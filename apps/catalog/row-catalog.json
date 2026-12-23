@@ -1050,6 +1050,15 @@
           "min": 1,
           "step": 1,
           "default": 3
+        },
+        {
+          "key": "settings.subagent.ticketWaitingTimeoutMs",
+          "label": "等人超时",
+          "type": "number",
+          "description": "派出任务的提问（等人）挂起多久算过期：子 Agent 提问后 run 收束等人，票面「等人」状态超过此时长即关闭该提问并出账——<active_tickets> 不再列它，子 Agent 不会自动续跑，此后代答返回 status=closed（要它继续用 send_subagent 发新指示）。单位毫秒；0 = 不超时（一直挂着直到代答 / 整票取消）。缺省 1800000（30 分钟）。",
+          "min": 0,
+          "step": 60000,
+          "default": 1800000
         }
       ]
     },
@@ -1432,6 +1441,15 @@
           "min": 1,
           "step": 1,
           "default": 3
+        },
+        {
+          "name": "ticketWaitingTimeoutMs",
+          "label": "等人超时",
+          "type": "number",
+          "description": "派出任务的提问（等人）挂起多久算过期：子 Agent 提问后 run 收束等人，票面「等人」状态超过此时长即关闭该提问并出账——<active_tickets> 不再列它，子 Agent 不会自动续跑，此后代答返回 status=closed（要它继续用 send_subagent 发新指示）。单位毫秒；0 = 不超时（一直挂着直到代答 / 整票取消）。缺省 1800000（30 分钟）。",
+          "min": 0,
+          "step": 60000,
+          "default": 1800000
         }
       ],
       "section": "collab",

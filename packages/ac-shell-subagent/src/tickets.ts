@@ -10,6 +10,8 @@
 // cr-1973 2026-12-23 第二步第一批：对账补结（reconcile——帧是通知不是账本，壳重启窗口丢帧的收束按子会话
 // 账本 run-end 事实补，与 inbound 行 cr-1622 同规则）、等人事实接账（onInteraction——durable-interaction
 // 开 / 关分流，cr-1613 同形）、lineage 来处词 'inbound' → 'external'（上游票不在本账，不谎称来源）。
+// cr-1974 2026-12-23 残余收口：等人超时出账（waitingInteractionIds——票扫按 durable-interaction 现况 close 超龄
+// pending，closed 事件走既有订阅出账）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -65,6 +67,11 @@ export class TicketStore {
 
   ids(): string[] {
     return this.table.toJSON().map((t) => t.ticketId);
+  }
+
+  /** 等人中的交互 id 集（全部票 blockers 并集——等人超时扫的候选，cr-1974；cancelled 票 cancel 即清 blockers） */
+  waitingInteractionIds(): string[] {
+    return [...new Set(this.table.toJSON().flatMap((t) => t.blockers.map((b) => b.interactionId)))];
   }
 
   /** 派活会话所属的票（最近登记的那张）——续聊投递随信带 ticketId 用 */

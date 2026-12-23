@@ -273,15 +273,17 @@ export class WorkspaceShim extends Service {
 
   /** Agent 专用空间（主线 files/<agentId> 同构——fs 工具沙箱基准） */
   sandboxWorkdir(agentId?: string, conversationId?: string): string {
-    // 会话挂载工作区最优先（主线 ac-workspace 同语义：挂载即基准——
-    // bash cwd / 相对路径锚随会话指向工作区根，cr-614）。带 agentId：同壳
-    // 子会话的挂载根沿 replyConversation 向发起会话继承（cr-1971）
-    const wsRoot = this.conversationWorkspaceRoot(conversationId, agentId);
-    if (wsRoot !== null) return wsRoot;
+    // 会话级根最优先：挂载工作区（主线 ac-workspace 同语义：挂载即基准——
+    // bash cwd / 相对路径锚随会话指向工作区根，cr-614；带 agentId 时同壳子会话
+    // 沿 replyConversation 向发起会话继承，cr-1971）> 会话快照 workdir（cr-1974：
+    // spawn / 宿主等价链写进 sessions/<cid>/session.json 的锚点此前只经
+    // conv.effectiveConfigOf 合成进 run 装配 config，本面读盘上 Agent 配置看不到，
+    // fs 工具的相对路径基准落回 files/<id>）
+    const sessionRoot = this.sessionRootOf(conversationId, agentId);
+    if (sessionRoot !== null) return sessionRoot;
     if (agentId === undefined) return this.dataRoot;
-    // 显式 settings['security'].workdir（主线同序第二层，cr-758）：Agent 级
-    // 盘上配置（agents.settingsOf 直读）。会话快照 workdir 不经此层——它只
-    // 由 conv.effectiveConfigOf 合成进 run 装配 config。
+    // 显式 settings['security'].workdir（cr-758）：Agent 级盘上配置（agents.settingsOf
+    // = 全局层 ∪ 工作区登记条目 ∪ Agent 层——不含会话快照，快照是上一层）
     const agents = this.ctx.get('agents', false) as
       | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
@@ -368,7 +370,8 @@ export class WorkspaceShim extends Service {
 
   /**
    * 沙箱允许根并出面（主线 ac-workspace.sandboxAllowedPaths 同语义，
-   * cr-614）：settings['security'].allowedPaths ∪ 会话挂载工作区根。
+   * cr-614）：settings['security'].allowedPaths ∪ 会话级根（挂载工作区根 >
+   * 会话快照 workdir，cr-1974——与 sandboxWorkdir 基准同源：基准落哪，哪就在允许根内）。
    * 此前缺席 = 工具行 createAgentSandboxCache 拿不到任何授予——
    * 「连工作区所在位置都越界」的根因（登记了工作区、会话挂了
    * workspaceId，沙箱消费面断链）。
@@ -385,7 +388,7 @@ export class WorkspaceShim extends Service {
         : undefined;
       if (Array.isArray(v)) out.push(...v.filter((p): p is string => typeof p === 'string' && p.trim().length > 0));
     }
-    const wsRoot = this.conversationWorkspaceRoot(conversationId, agentId);
+    const wsRoot = this.sessionRootOf(conversationId, agentId);
     if (wsRoot !== null) out.push(wsRoot);
     // cr-1654 共享授予：其他 Agent 共享给本 Agent 的根（每 call 现算——撤销
     // 即时生效；createAgentSandboxCache 的缓存键随 granted 集分桶同拍）
@@ -425,6 +428,29 @@ export class WorkspaceShim extends Service {
       cursor = parent;
     }
     return null;
+  }
+
+  /** 会话级根：挂载工作区根 > 会话快照 workdir（cr-1974）；都无 = null。sandboxWorkdir 基准与 sandboxAllowedPaths 允许根同源 */
+  private sessionRootOf(conversationId: string | undefined, agentId?: string): string | null {
+    const mounted = this.conversationWorkspaceRoot(conversationId, agentId);
+    return mounted !== null ? mounted : this.snapshotWorkdirOf(conversationId);
+  }
+
+  /**
+   * 会话快照锚点（cr-1974）：sessions/<cid>/session.json 的 workdir——当前唯一写者 = 同壳 spawn
+   *（spawnInProcess 写父挂载根 anchor）；跨壳 task / inbound 会话的快照**无 workdir 写者**（cr-1403
+   * 四键 = model/approval/tools/levels，不含 workdir）——读面不限来由是为写者补齐时不需再改。读面 = 壳侧
+   * conversation.readSessionSnapshot（cr-1437 寻址契约：重定向会话的快照随真身走——本垫片
+   * 不另读文件）；use-time 软取：会话行未装 / 快照缺席 / 无 workdir / 非字符串 = null。
+   * 不限来由（subagent / task / inbound 同层——快照有锚点即本会话的作业根）。
+   */
+  private snapshotWorkdirOf(conversationId: string | undefined): string | null {
+    if (!isSessionKey(conversationId)) return null;
+    const conversation = this.ctx.get('conversation', false) as
+      | { readSessionSnapshot?(cid: string): { workdir?: unknown } | undefined }
+      | undefined;
+    const workdir = conversation?.readSessionSnapshot?.(conversationId)?.workdir;
+    return typeof workdir === 'string' && workdir !== '' ? path.resolve(workdir) : null;
   }
 
   /** 会话自身的挂载根（meta/sessions/<cid>.json workspaceId → 登记表路径；缺席 / 未登记 / 损坏 = null） */

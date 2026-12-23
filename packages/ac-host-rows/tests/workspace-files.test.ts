@@ -80,6 +80,62 @@ describe('树基准（会话挂载工作区 > Agent 级基准 > 数据根）', (
   });
 });
 
+// cr-1974：会话快照 workdir 层——agents/<agentId>/sessions/<cid>/session.json 的 workdir（同壳
+// spawn 写父挂载根 / 跨壳任务会话随首信封 meta 落盘）接进树基准与读面基准（同源）；
+// 层序：挂载 > 快照 > Agent 级基准 > 数据根。
+describe('cr-1974 会话快照 workdir 层（树基准 + 读面基准）', () => {
+  const SNAP = path.join('sandbox', 'test-ws-files-snap-' + process.pid);
+  const seedSnapshot = (agentId: string, cid: string, snap: unknown): void => {
+    const dir = path.join(ROOT, 'agents', agentId, 'sessions', cid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'session.json'), typeof snap === 'string' ? snap : JSON.stringify(snap), 'utf-8');
+  };
+  beforeEach(() => {
+    fs.mkdirSync(path.join(SNAP, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(SNAP, 'src', 'snap.ts'), 'export const s = 1;\n');
+  });
+  afterEach(() => fs.rmSync(SNAP, { recursive: true, force: true }));
+
+  it('子会话快照 workdir（无 meta 条目、发起会话无挂载）→ 树基准 = 快照根（label = 登记名或 basename）；相对引用按同源基准命中', () => {
+    seedSnapshot('neko', 'child', { origin: 'subagent', replyConversation: 'parent', workdir: path.resolve(WS) });
+    // 快照根 = 已登记工作区 → label 取登记名
+    expect(workspaceTreeBase(ROOT, { agentId: 'neko', conversationId: 'child' })).toEqual({ dir: path.resolve(WS), label: '演示' });
+    // 快照根未登记 → label = basename
+    seedSnapshot('neko', 'child2', { origin: 'task', workdir: path.resolve(SNAP) });
+    const base = workspaceTreeBase(ROOT, { agentId: 'neko', conversationId: 'child2' });
+    expect(base).toEqual({ dir: path.resolve(SNAP), label: path.basename(path.resolve(SNAP)) });
+    expect(workspaceTree(ROOT, 'src', { agentId: 'neko', conversationId: 'child2' }).children).toEqual([{ name: 'snap.ts', type: 'file' }]);
+    // 读面基准同源：相对引用在快照根内命中（displayPath = 绝对路径）
+    expect(readWorkspaceFile(ROOT, 'src/snap.ts', { agentId: 'neko', conversationId: 'child2' }).path).toBe(path.resolve(SNAP, 'src', 'snap.ts'));
+    expect(resolveWorkspaceFile(ROOT, 'src/app.ts', { agentId: 'neko', conversationId: 'child' })).toBe(path.resolve(WS, 'src', 'app.ts'));
+  });
+
+  it('层序：挂载 > 快照 > Agent 级基准；无快照 = 原行为', () => {
+    seedSnapshot('neko', 'child', { workdir: path.resolve(SNAP) });
+    seedSnapshot('neko', 'conv-a', { workdir: path.resolve(SNAP) }); // conv-a 自身挂载 ws-1 → 挂载优先
+    expect(workspaceTreeBase(ROOT, { agentId: 'neko', conversationId: 'conv-a' })).toEqual({ dir: path.resolve(WS), label: '演示' });
+    // 无快照的会话：Agent 级基准（files/<id>）不变
+    expect(workspaceTreeBase(ROOT, { agentId: 'neko', conversationId: 'no-snap' })).toEqual({ dir: path.resolve(ROOT, 'files', 'neko'), label: 'Agent/neko' });
+    // 显式 security.workdir 在快照层之下
+    writeAgentConfig(ROOT, { id: 'tester', settings: { security: { workdir: path.resolve(WS) } } });
+    seedSnapshot('tester', 'child', { workdir: path.resolve(SNAP) });
+    expect(workspaceTreeBase(ROOT, { agentId: 'tester', conversationId: 'child' })).toEqual({ dir: path.resolve(SNAP), label: path.basename(path.resolve(SNAP)) });
+    expect(workspaceTreeBase(ROOT, { agentId: 'tester' })).toEqual({ dir: path.resolve(WS), label: 'Agent/tester' });
+  });
+
+  it('快照缺席 / 损坏 / 无 workdir / 非字符串 / 路径组件非法 / 缺 agentId = 跳过（Agent 级基准）', () => {
+    seedSnapshot('neko', 'broken', '{oops');
+    seedSnapshot('neko', 'no-key', { origin: 'subagent' });
+    seedSnapshot('neko', 'bad-type', { workdir: 42 });
+    seedSnapshot('neko', 'empty', { workdir: '' });
+    for (const cid of ['absent', 'broken', 'no-key', 'bad-type', 'empty', '../escape', 'a/b']) {
+      expect(workspaceTreeBase(ROOT, { agentId: 'neko', conversationId: cid }), cid).toEqual({ dir: path.resolve(ROOT, 'files', 'neko'), label: 'Agent/neko' });
+    }
+    // 只给 conversationId 不读快照（快照按 Agent 域寻址，缺 agentId 无从定位）
+    expect(workspaceTreeBase(ROOT, { conversationId: 'no-snap' })).toEqual({ dir: path.resolve(ROOT), label: '' });
+  });
+});
+
 describe('目录树', () => {
   it('数据根过滤 dotfile / 目录优先排序 / 外挂工作区如实列 / 不可读 = 空层', () => {
     const root = workspaceTree(ROOT);

@@ -10,3 +10,8 @@ export const DEFAULT_MAX_DEPTH = 1;
 /** 在飞任务并发上限缺省（settings['subagent'].maxConcurrent 缺席时的兜底）：本 Agent 发起、尚未收束的任务会话数
  *  达此值即 spawn 报 busy（不排队——harness-bridge-plan D4 同款裁决），缺省 3 与广度调研 3–5 并行的指引下沿对齐 */
 export const DEFAULT_MAX_CONCURRENT = 3;
+
+/** 等人超时 TTL 缺省（settings['subagent'].ticketWaitingTimeoutMs 缺席时的兜底）：票面 blocker 指向的交互 pending 超此龄即
+ *  close('timeout') 出账（cr-1974；null / 0 = 不超时）。缺省 30 分钟——比审批卡自身 noReply 超时（10 分钟，fail-closed）长，
+ *  只兜 ask_questions（cr-1610 起提问后 run 收束、等人无期限）留下的挂起 */
+export const DEFAULT_TICKET_WAITING_TIMEOUT_MS = 30 * 60 * 1000;

@@ -21,6 +21,7 @@ import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
 import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
 import { TICKET_UPDATES_CAP } from 'ac-ticket-core';
+import * as durableInteractionRow from 'ac-durable-interaction';
 import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
 import { renderTaskBrief } from '../src/brief.ts';
 import { firstRunEndOf, renderActiveTickets, TicketStore } from '../src/tickets.ts';
@@ -46,7 +47,7 @@ interface Tree {
   dispose: () => Promise<void>;
 }
 
-async function boot(input: { running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: () => unknown; interruptResult?: boolean } = {}): Promise<Tree> {
+async function boot(input: { running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: (id?: string, key?: string, cid?: string) => unknown; interruptResult?: boolean; durable?: boolean } = {}): Promise<Tree> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const delivered: Deliver[] = [];
@@ -77,6 +78,10 @@ async function boot(input: { running?: ReadonlySet<string>; records?: () => Prom
   } as never, undefined as never));
   if (input.records !== undefined) {
     fibers.push(ctx.plugin({ name: 'mock-session', apply(c: Context) { c.provide('session', { records: input.records }); } } as never, undefined as never));
+  }
+  // 真 durable-interaction 行（jsonl 落 agents/<a>/interactions.jsonl——与壳装配同形；cr-1974 等人超时扫经它 close）
+  if (input.durable === true) {
+    fibers.push(ctx.plugin(durableInteractionRow as never, { root: path.join(ROOT, 'agents', 'a') } as never));
   }
   fibers.push(ctx.plugin(makeSubagentRow({ dataRoot: ROOT, agentId: 'a', catalogFile: CATALOG, shellRows: SHELL_ROWS })));
   for (const f of fibers) await f;
@@ -750,6 +755,165 @@ describe('cr-1973 等人事实接账：durable-interaction 开 / 关 → 票 blo
       const injected = await runBefore(t);
       expect(injected[0]!.message.content.indexOf('等人票')).toBeLessThan(injected[0]!.message.content.indexOf('在飞票'));
       expect(storeOf(t).active().map((x) => x.ticketId)).toEqual([idA, String(w.output?.ticketId)]);
+    } finally { await t.dispose(); }
+  });
+});
+
+// cr-1974 残余收口（cr-1973 验收 L1）：done 票因 blockers 恒注入、无超时——票扫按 durable-interaction
+// 现况 close 超龄 pending（closed 事件经既有订阅出账）；TTL = settings.subagent.ticketWaitingTimeoutMs。
+describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事件经既有订阅出账）', () => {
+  // store 的 createdAt 是进程内单调钟（同毫秒 +1）——用例间各取一天为基线，防前例的高水位把后例的 open 顶到未来
+  const T0 = new Date('2026-12-23T12:00:00.000Z').getTime();
+  const DAY = 24 * 3600 * 1000;
+  /** 开一条子会话上的 pending 提问（行内 emit opened → 票记 blocker） */
+  const openAsk = (t: Tree, uuid: string) => t.ctx.durableInteraction.open({ key: uuid, kind: 'ask_questions', payload: { questions: [] } });
+
+  it('pending 超 TTL → close(timeout) 出账：blockers 移除、<active_tickets> 不再注；未超的不动；再扫幂等；不投通知', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ records: async () => records, durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '等人超时' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      const old = openAsk(t, uuid);
+      vi.setSystemTime(T0 + 800);
+      const fresh = openAsk(t, uuid);
+      expect(readTicket(id).blockers.map((b) => b.interactionId)).toEqual([old.id, fresh.id]);
+      // 子提问即收束 → 票 done 仍等人 → <active_tickets> 列该票
+      emitStarted(t, uuid, 'run-1', id);
+      emitAfterRun(t, uuid, 'run-1', { finish: 'completed' });
+      expect((await runBefore(t))[0]!.message.content).toContain('等人 2');
+      vi.setSystemTime(T0 + 1_001); // old 超 TTL，fresh 才 201ms
+      expect(t.svc.expireWaitingTickets()).toBe(1);
+      expect(t.ctx.durableInteraction.get(old.id)).toMatchObject({ state: 'closed', closedReason: 'timeout' });
+      expect(t.ctx.durableInteraction.get(fresh.id)?.state).toBe('pending');
+      expect(readTicket(id).blockers).toEqual([{ interactionId: fresh.id, requestId: 'spawn-' + uuid }]);
+      expect(t.svc.expireWaitingTickets()).toBe(0); // 已关闭不再计
+      expect(notices(t)).toHaveLength(0);           // 出账不是事件：不投 lead 通知
+      vi.setSystemTime(T0 + 2_001); // fresh 也超龄 → 票无在飞无等人 → 不注
+      expect(t.svc.expireWaitingTickets()).toBe(1);
+      expect(readTicket(id).blockers).toEqual([]);
+      expect(await runBefore(t)).toHaveLength(0);
+    } finally { await t.dispose(); }
+  });
+
+  it('TTL null / 0 = 不超时；durable-interaction 行缺席 = 不扫；answered 记录不碰', async () => {
+    vi.useFakeTimers();
+    const T1 = T0 + DAY;
+    vi.setSystemTime(T1);
+    for (const ttl of [null, 0]) {
+      const t = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: ttl }) });
+      try {
+        const r = await spawn(t, { ticket: 'new', brief: { objective: '不超时' } });
+        const ask = openAsk(t, String(r.output?.subagent_id));
+        vi.setSystemTime(T1 + 2 * 3600 * 1000);
+        expect(t.svc.expireWaitingTickets()).toBe(0);
+        expect(t.ctx.durableInteraction.get(ask.id)?.state).toBe('pending');
+        expect(readTicket(String(r.output?.ticketId)).blockers).toHaveLength(1);
+      } finally { await t.dispose(); }
+    }
+    // 行缺席：软取 miss = 不扫（下一拍再看）
+    const bare = await boot();
+    try {
+      const r = await spawn(bare, { ticket: 'new', brief: { objective: '无行' } });
+      bare.ctx.emit('durable-interaction/opened', { id: 'ask-x', key: String(r.output?.subagent_id), state: 'pending' } as never);
+      expect(readTicket(String(r.output?.ticketId)).blockers).toHaveLength(1);
+      expect(bare.svc.expireWaitingTickets()).toBe(0);
+    } finally { await bare.dispose(); }
+    // 已答（replied 事件已出账）的记录：不在候选集，不碰
+    vi.setSystemTime(T1 + 3 * 3600 * 1000);
+    const t2 = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1 }) });
+    try {
+      const r = await spawn(t2, { ticket: 'new', brief: { objective: '已答' } });
+      const id = String(r.output?.ticketId);
+      const ask = openAsk(t2, String(r.output?.subagent_id));
+      t2.ctx.durableInteraction.reply(ask.id, { answers: ['是'] });
+      expect(readTicket(id).blockers).toEqual([]);
+      vi.setSystemTime(T1 + 3 * 3600 * 1000 + 10_000);
+      expect(t2.svc.expireWaitingTickets()).toBe(0);
+      expect(t2.ctx.durableInteraction.get(ask.id)?.state).toBe('answered');
+    } finally { await t2.dispose(); }
+  });
+
+  it('超时出账后代答：工具路径报无待答提问（文案指路超时）；服务面带显式 interactionId 如实回 closed（不再报 answered）', async () => {
+    vi.useFakeTimers();
+    const T2 = T0 + 2 * DAY;
+    vi.setSystemTime(T2);
+    const t = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '过期代答' } });
+      const uuid = String(r.output?.subagent_id);
+      const ask = openAsk(t, uuid);
+      vi.setSystemTime(T2 + 1_001);
+      expect(t.svc.expireWaitingTickets()).toBe(1);
+      // 子快照：已无待答提问 → idle（不带 questions）
+      const snap = await t.tools.subagents!.execute({ subagent_id: uuid }, CALL);
+      expect(snap.output).toMatchObject({ state: 'idle' });
+      expect(snap.output?.questions).toBeUndefined();
+      // 工具路径（不带 interactionId）：pendingAskOf 只认 pending → fail-loud
+      await expect(t.tools.send_subagent!.execute({ subagent_id: uuid, answers: ['是'] }, CALL)).rejects.toThrow('已超时关闭的提问不可代答');
+      // 服务面显式 id：store 判 closed → 如实回 status
+      expect(await t.svc.answerOp(uuid, ['是'], ask.id)).toEqual({ interactionId: ask.id, status: 'closed' });
+      expect(readTicket(String(r.output?.ticketId)).blockers).toEqual([]);
+    } finally { await t.dispose(); }
+  });
+
+  it('壳重启形态（验收 M1）：盘上超龄 pending 在 boot 扫被 close——订阅先于扫注册，closed 事件有人听 → blocker 出账', async () => {
+    vi.useFakeTimers();
+    const T3 = T0 + 3 * DAY;
+    vi.setSystemTime(T3);
+    // 第一代壳：派活 + 子提问落盘（jsonl write-ahead）→ 壳退出
+    const first = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
+    let id = '';
+    let askId = '';
+    try {
+      const r = await spawn(first, { ticket: 'new', brief: { objective: '重启前等人' } });
+      id = String(r.output?.ticketId);
+      askId = openAsk(first, String(r.output?.subagent_id)).id;
+      expect(readTicket(id).blockers.map((b) => b.interactionId)).toEqual([askId]);
+    } finally { await first.dispose(); }
+    // 时钟越过 TTL → 第二代壳 boot：boot 扫 close 超龄提问，closed 事件须被本代订阅收到 → 票面出账
+    vi.setSystemTime(T3 + 2 * 3600 * 1000);
+    const second = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
+    try {
+      expect(second.ctx.durableInteraction.get(askId)).toMatchObject({ state: 'closed', closedReason: 'timeout' });
+      expect(readTicket(id).blockers).toEqual([]); // 修复前：closed 落空 → blocker 永久残留
+      // 票仍 working（子 run 未收束——票本身不动）→ 仍注，但行不带「等人」
+      const injected = await runBefore(second);
+      expect(injected).toHaveLength(1);
+      expect(injected[0]!.message.content).toContain('在飞 1 / 等人 0');
+      expect(second.svc.expireWaitingTickets()).toBe(0); // 已关闭不再计
+    } finally { await second.dispose(); }
+  });
+
+  it('超时扫只认提问卡：审批卡（kind 非 ask_questions）超 TTL 不关（卡期限归 permission-gate）', async () => {
+    vi.useFakeTimers();
+    const T4 = T0 + 4 * DAY;
+    vi.setSystemTime(T4);
+    const t = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '审批卡不超时' } });
+      const uuid = String(r.output?.subagent_id);
+      const approval = t.ctx.durableInteraction.open({ key: uuid, kind: 'approval', payload: {} }); // open 自带 emit opened → 票记 blocker
+      vi.setSystemTime(T4 + 60_000);
+      expect(t.svc.expireWaitingTickets()).toBe(0);
+      expect(t.ctx.durableInteraction.get(approval.id)?.state).toBe('pending');
+    } finally { await t.dispose(); }
+  });
+
+  it('TTL 读侧：缺席 / 非数 / 非正 = 缺省；正数取 floor；Agent 级扫不按会话键取工作区层', async () => {
+    const t = await boot({ settingsOf: (_id?: string, key?: string, cid?: string) => (key === 'subagent' ? { ticketWaitingTimeoutMs: cid === undefined ? 2500.7 : 1 } : undefined) });
+    try {
+      const ttlOf = (svc: ShellSubagentService) => (svc as unknown as { ticketWaitingTimeoutMs(): number | null }).ticketWaitingTimeoutMs();
+      await spawn(t, { ticket: 'new', brief: { objective: '有会话键' } }); // 工具调用后 currentConversationId = LEAD
+      expect(ttlOf(t.svc)).toBe(2500); // 扫仍按 Agent 级取（不按会话键）→ 不取到工作区层的 1
+      const cases: Array<[unknown, number | null]> = [[undefined, 1_800_000], ['x', 1_800_000], [-5, 1_800_000], [Number.NaN, 1_800_000], [Infinity, 1_800_000], [null, null], [0, null]];
+      for (const [v, want] of cases) {
+        const tt = await boot({ settingsOf: () => ({ ticketWaitingTimeoutMs: v }) });
+        try { expect(ttlOf(tt.svc), String(v)).toBe(want); } finally { await tt.dispose(); }
+      }
     } finally { await t.dispose(); }
   });
 });

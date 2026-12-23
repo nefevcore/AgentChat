@@ -6,8 +6,8 @@
 // preview 宿主树无此服务面、不可零改动导入（cr-583 交接列明的缺口）。
 // 本模块按 workspaces.ts 同款形态裁出纯函数面（零 cordis 依赖），语义
 // 照搬主线方法：
-//   · 树基准三级优先序：会话挂载工作区 > Agent 级基准（显式
-//     settings['security'].workdir > 专用空间 files/<id>）> 数据根；
+//   · 树基准优先序：会话挂载工作区 > 会话快照 workdir（cr-1974）> Agent 级基准
+//     （显式 settings['security'].workdir > 专用空间 files/<id>）> 数据根；
 //   · 读面定位两段：数据根快路径（无 context 时即原行为）→ 工作区基准
 //     推导（Agent 在工作区里作业时回复写的 `src/app.ts` 相对引用可预览）；
 //   · raw 直链与上传桶（内容寻址 sha1-12 + 原扩展名，同内容幂等）。
@@ -84,8 +84,8 @@ export function guessContentType(file: string): string {
   return CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 }
 
-/** 会话 id 词形闸（拼路径面：非空、无分隔符、无回溯） */
-function usableConversationId(id: string): boolean {
+/** 会话 / Agent id 词形闸（拼路径面：非空、无分隔符、无回溯） */
+function usableId(id: string): boolean {
   return id !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('..');
 }
 
@@ -95,7 +95,7 @@ function sessionMetaOf(
   dataRoot: string,
   conversationId: string | undefined,
 ): { agentId?: string; workspaceId?: string } {
-  if (conversationId === undefined || !usableConversationId(conversationId)) return {};
+  if (conversationId === undefined || !usableId(conversationId)) return {};
   const m = readUserMetaObject(dataRoot, conversationId) as { agentId?: unknown; workspaceId?: unknown } | null;
   if (m === null) return {};
   return {
@@ -113,6 +113,32 @@ export function conversationWorkspaceRoot(dataRoot: string, conversationId: stri
 /** 会话承载 Agent（上传桶推导用——agentId 缺席时经会话推导；缺席 = undefined） */
 export function conversationAgentId(dataRoot: string, conversationId: string | undefined): string | undefined {
   return sessionMetaOf(dataRoot, conversationId).agentId;
+}
+
+/**
+ * 会话快照锚点（cr-1974）：agents/<agentId>/sessions/<cid>/session.json 的 workdir——当前唯一写者 =
+ * 同壳 spawn（写父挂载根）；跨壳 task / inbound 会话快照暂无 workdir 写者（cr-1403 四键不含它）。
+ * 纯函数模块直读文件（与
+ * globalAgentSettings 同法）；与壳垫片 snapshotWorkdirOf 同一层。缺席 / 损坏 / 非字符串 /
+ * 路径组件非法 = null。
+ */
+function snapshotWorkdirOf(dataRoot: string, context: WorkspaceContext): string | null {
+  if (context.agentId === undefined || !usableId(context.agentId)
+    || context.conversationId === undefined || !usableId(context.conversationId)) return null;
+  try {
+    const raw: unknown = JSON.parse(fs.readFileSync(
+      path.join(dataRoot, 'agents', context.agentId, 'sessions', context.conversationId, 'session.json'), 'utf-8'));
+    const workdir = raw !== null && typeof raw === 'object' ? (raw as { workdir?: unknown }).workdir : undefined;
+    return typeof workdir === 'string' && workdir !== '' ? path.resolve(workdir) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 会话级根：挂载工作区根 > 会话快照 workdir（cr-1974）；都无 = null。树基准与读面基准同源 */
+function sessionRootOf(dataRoot: string, context: WorkspaceContext): string | null {
+  const mounted = conversationWorkspaceRoot(dataRoot, context.conversationId);
+  return mounted !== null ? mounted : snapshotWorkdirOf(dataRoot, context);
 }
 
 /** 全局默认设置层（<dataRoot>/config.json 顶层 settings——主线 settingsOf
@@ -148,13 +174,13 @@ export function agentWorkdirOf(dataRoot: string, agentId: string): string | unde
 }
 
 /**
- * 树基准（workspaceTree 单源）：会话挂载工作区 > Agent 级基准 > 数据根。
- * label = 基准名（前端标题展示）；数据根 = 空串。
+ * 树基准（workspaceTree 单源）：会话级根（挂载工作区 > 会话快照 workdir，cr-1974）> Agent 级基准 > 数据根。
+ * label = 基准名（登记名；快照根未登记 = 路径 basename；前端标题展示）；数据根 = 空串。
  */
 export function workspaceTreeBase(dataRoot: string, context?: WorkspaceContext): { dir: string; label: string } {
   const root = path.resolve(dataRoot);
   if (context !== undefined && (context.agentId !== undefined || context.conversationId !== undefined)) {
-    const convRoot = conversationWorkspaceRoot(dataRoot, context.conversationId);
+    const convRoot = sessionRootOf(dataRoot, context);
     if (convRoot !== null) {
       const name = listWorkspaces(dataRoot).find((w) => w.path === convRoot)?.name ?? path.basename(convRoot);
       return { dir: path.resolve(convRoot), label: name };
@@ -203,11 +229,11 @@ export function workspaceTree(
   return { path: relPath, children, root: base };
 }
 
-/** 读面工作区基准清单（locateReadable ②：会话挂载工作区 > Agent 级基准；数据根已被①覆盖） */
+/** 读面工作区基准清单（locateReadable ②：会话级根〔挂载 > 快照，与树基准同源〕> Agent 级基准；数据根已被①覆盖） */
 function readBases(dataRoot: string, context?: WorkspaceContext): string[] {
   if (context === undefined || (context.agentId === undefined && context.conversationId === undefined)) return [];
   const bases: string[] = [];
-  const conv = conversationWorkspaceRoot(dataRoot, context.conversationId);
+  const conv = sessionRootOf(dataRoot, context);
   if (conv !== null) bases.push(conv);
   if (context.agentId !== undefined) {
     const agent = agentWorkdirOf(dataRoot, context.agentId);

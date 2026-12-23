@@ -316,4 +316,78 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
       expect(shim.conversationWorkspaceRoot('c24', 'neko')).toBe(WS_DIR);
     });
   });
+  // cr-1974：会话快照 workdir 层——spawn 快照的锚点（sessions/<cid>/session.json workdir）
+  // 此前只经 conv.effectiveConfigOf 合成进 run 装配 config，垫片 sandboxWorkdir /
+  // sandboxAllowedPaths 读盘上 Agent 配置看不到 → fs 工具基准落回 files/<id>。层序：
+  // 挂载 > 快照 > 显式 settings.security.workdir > files/<id>；基准与允许根同源。
+  describe('cr-1974 会话快照 workdir 层', () => {
+    const WS2 = path.resolve(ROOT, 'proj2');
+    /** 会话快照表（conversation.readSessionSnapshot 语义：缺席 = undefined） */
+    const snaps = new Map<string, Record<string, unknown>>();
+    const withConv = (): Context => {
+      const ctx = new Context();
+      ctx.provide('conversation', { readSessionSnapshot: (cid: string) => snaps.get(cid) });
+      return ctx;
+    };
+    beforeEach(() => {
+      snaps.clear();
+      fs.mkdirSync(WS_DIR, { recursive: true });
+      fs.mkdirSync(WS2, { recursive: true });
+      fs.writeFileSync(path.join(ROOT, 'workspaces.json'), JSON.stringify([
+        { id: 'ws-1', name: '项目', path: WS_DIR }, { id: 'ws-2', name: '项目2', path: WS2 },
+      ]), 'utf-8');
+    });
+
+    it('子会话（origin subagent、发起会话无挂载）快照 workdir → 基准 = 快照根；允许根含它（与基准同源）', () => {
+      snaps.set('child', { origin: 'subagent', replyConversation: 'parent', workdir: WS_DIR });
+      const shim = new WorkspaceShim(withConv(), ROOT);
+      expect(shim.conversationWorkspaceRoot('child', 'neko')).toBeNull(); // 挂载层查不到（父无挂载）
+      expect(shim.sandboxWorkdir('neko', 'child')).toBe(WS_DIR);
+      expect(shim.sandboxAllowedPaths('neko', 'child')).toEqual([WS_DIR]);
+      // 不限来由：task / inbound 会话的快照同层
+      snaps.set('task', { origin: 'task', workdir: WS2 });
+      expect(shim.sandboxWorkdir('neko', 'task')).toBe(WS2);
+      expect(shim.sandboxAllowedPaths('neko', 'task')).toEqual([WS2]);
+      // 无 agentId 也认（快照是会话事实，不依赖 Agent 身份）
+      expect(shim.sandboxWorkdir(undefined, 'task')).toBe(WS2);
+    });
+
+    it('层序：挂载 > 快照 > 显式 settings.security.workdir > files/<id>', () => {
+      writeAgentConfig(ROOT, { id: 'neko', model: 'mock' });
+      writePluginConfigAt(path.join(ROOT, 'agents', 'neko'), 'security', { workdir: WS2 });
+      const ctx = withConv();
+      new AgentsShim(ctx, ROOT);
+      const shim = new WorkspaceShim(ctx, ROOT);
+      // 快照（ROOT/snap）> 显式 workdir（WS2）
+      snaps.set('child', { origin: 'subagent', replyConversation: 'parent', workdir: path.resolve(ROOT, 'snap') });
+      expect(shim.sandboxWorkdir('neko', 'child')).toBe(path.resolve(ROOT, 'snap'));
+      // 挂载（自身 meta 条目 WS_DIR）> 快照（ROOT/snap）
+      seed('child', 'ws-1');
+      expect(shim.sandboxWorkdir('neko', 'child')).toBe(WS_DIR);
+      expect(shim.sandboxAllowedPaths('neko', 'child')).toEqual([WS_DIR]);
+    });
+
+    it('无快照 / 快照无 workdir / 非字符串 / 会话行缺席 / 非法会话键 = 原行为（显式 workdir > 专用空间；允许根不含快照）', () => {
+      writeAgentConfig(ROOT, { id: 'neko', model: 'mock' });
+      writePluginConfigAt(path.join(ROOT, 'agents', 'neko'), 'security', { workdir: WS2 });
+      writeAgentConfig(ROOT, { id: 'plain', model: 'mock' });
+      const ctx = withConv();
+      new AgentsShim(ctx, ROOT);
+      const shim = new WorkspaceShim(ctx, ROOT);
+      snaps.set('no-workdir', { origin: 'subagent', replyConversation: 'parent' });
+      snaps.set('bad-type', { origin: 'subagent', workdir: 42 });
+      snaps.set('empty', { origin: 'subagent', workdir: '' });
+      for (const cid of ['absent', 'no-workdir', 'bad-type', 'empty']) {
+        expect(shim.sandboxWorkdir('neko', cid), cid).toBe(WS2);      // 显式层接住
+        expect(shim.sandboxWorkdir('plain', cid), cid).toBe(path.join(ROOT, 'files', 'plain'));
+        expect(shim.sandboxAllowedPaths('plain', cid), cid).toEqual([]);
+      }
+      expect(shim.sandboxWorkdir('plain', '../escape')).toBe(path.join(ROOT, 'files', 'plain'));
+      // 会话行未装（最小单测树）：快照层软取缺席 = 原行为
+      const bare = new WorkspaceShim(new Context(), ROOT);
+      snaps.set('child', { origin: 'subagent', workdir: WS_DIR });
+      expect(bare.sandboxWorkdir('plain', 'child')).toBe(path.join(ROOT, 'files', 'plain'));
+      expect(bare.sandboxAllowedPaths('plain', 'child')).toEqual([]);
+    });
+  });
 });

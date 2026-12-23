@@ -17,6 +17,10 @@
 // cr-1973 2026-12-23 第二步第一批：对账补结（reconcileTickets——boot 装表后立即 + 60s 扫子会话账本 run-end，
 // 壳重启窗口丢帧的收束按账补，账面修正不投通知）、等人事实接账（durable-interaction 开 / 关 → 票 blockers，
 // cr-1613 同形）、lineage 来处词 inbound → external（账面逻辑住 ./tickets.ts）。
+// cr-1974 2026-12-23 残余收口：等人超时出账（expireWaitingTickets——与对账补结同拍扫票面 blockers 指向的交互，
+// durable-interaction 仍 pending 且超 TTL → close('timeout')，closed 事件经既有订阅出账；TTL =
+// settings.subagent.ticketWaitingTimeoutMs，null / 0 = 不超时）；代答 answerOp 如实回 store 判定（closed 的提问
+// 代答落空不再报 answered）。
 // ============================================================
 import { widenToolsForGating } from 'ac-agents';
 import { usageOf, type DispatchSettled, type RunFinish, type TicketUpdate } from 'ac-ticket-core';
@@ -33,7 +37,7 @@ import { buildExecutorsBlock, executorsFingerprint } from 'ac-executor-core';
 import { nearestName } from 'ac-tool-disclosure';
 import { inReplay, parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
 import { filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
-import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH } from './defaults.ts';
+import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
 import { briefOf, renderTaskBrief, type TaskBrief } from './brief.ts';
 import { ExecutorRegistry } from './executors.ts';
 import { deriveProgress, type SubagentProgress } from './progress.ts';
@@ -187,8 +191,8 @@ const UPDATE_SUMMARY_MAX = 400;
 /** 票更新通知的 digest 窗口（cr-1970；ac-jobs wakeup 同值）：同票窗口内后续条目合并补投，N 条 → ≤2 次唤醒 */
 const TICKET_DIGEST_WINDOW_MS = 5_000;
 const TICKET_INJECT_SOURCE = 'ticket';
-/** 票对账补结扫拍（cr-1973；与 inbound 行 60s 扫同拍——帧是通知不是账本） */
-const TICKET_RECONCILE_MS = 60_000;
+/** 票扫拍（cr-1973 对账补结 + cr-1974 等人超时同一拍；与 inbound 行 60s 扫同拍——帧是通知不是账本） */
+const TICKET_SWEEP_MS = 60_000;
 /** update 记账的 run 键（cr-1970 验收跟进 M1）：与 ticket-core runIndex 同为 (conversationId, runId) 复合键；扫旧按会话前缀 */
 const RUN_KEY_SEP = '\u0000';
 const ticketRunKey = (conversationId: string, runId: string): string => conversationId + RUN_KEY_SEP + runId;
@@ -336,22 +340,26 @@ export class ShellSubagentService extends Service {
       this.ctx.get('workspace', false) as { agentWorkdir(agentId: string): string } | undefined);
     this.tickets = new TicketStore(this.dataRoot, this.agentId, (message) => this.ctx.logger.warn('[tickets] ' + message));
     this.ticketAnchorFile = ticketAnchorFile(this.dataRoot, this.agentId);
-    // cr-1973 对账补结：boot 装表后立即扫一次（壳重启窗口丢帧的收束当场补），其后 60s 定时扫（与 inbound 行
-    // 同拍——boot 时账本尚无 run-end 的派活留在飞，下一拍再扫，不猜）；定时器不阻塞进程退出，随 fiber 释放清理
-    this.reconcileTickets();
-    const reconcileTimer = setInterval(() => this.reconcileTickets(), TICKET_RECONCILE_MS);
-    reconcileTimer.unref();
-    this.ctx.effect(() => () => clearInterval(reconcileTimer));
     // cr-1973 等人事实接账（cr-1613 同形——等人是会话的待办事实，不是 run 的状态）：opened 按 key（= 子会话键）
     // 归「该会话最近的派活」记 blocker；replied ∪ closed 出账（审批卡消费方答复后不 close，只认 closed 会让
     // 人批准后等人仍挂——inbound 行同裁决）。状态不是事件：不投 lead 通知（子的卡走既有 answer 代答链路）；
     // key 非本账派活会话（lead 自己的提问）账面无归属不动。
+    // 订阅必须先于 boot 扫注册（cr-1974 验收 M1）：boot 扫 close 超龄提问 → emit closed 要有人听才出账；
+    // 先扫后订 = 重启形态下 closed 事件落空、blocker 永久残留（下一拍起 state≠pending 被跳过，永不自愈）
     const onTicketInteraction = (phase: 'opened' | 'closed') => (record: { id: string; key?: string }) => {
       this.tickets.onInteraction(phase === 'opened' ? { phase, interactionId: record.id, key: record.key } : { phase, interactionId: record.id });
     };
     this.ctx.on('durable-interaction/opened', onTicketInteraction('opened'), { description: '等人入账（cr-1973：按子会话键归派活记 blocker）' });
     this.ctx.on('durable-interaction/replied', onTicketInteraction('closed'), { description: '等人出账（cr-1973：代答即出）' });
     this.ctx.on('durable-interaction/closed', onTicketInteraction('closed'), { description: '等人出账（cr-1973：关闭即出）' });
+    // cr-1973 对账补结 + cr-1974 等人超时：boot 装表后立即扫一次（壳重启窗口丢帧的收束当场补；超龄等人当场出账），
+    // 其后 60s 定时扫（与 inbound 行同拍——boot 时账本尚无 run-end 的派活留在飞，下一拍再扫，不猜）；定时器不阻塞
+    // 进程退出，随 fiber 释放清理
+    this.reconcileTickets();
+    this.expireWaitingTickets();
+    const sweepTimer = setInterval(() => { this.reconcileTickets(); this.expireWaitingTickets(); }, TICKET_SWEEP_MS);
+    sweepTimer.unref();
+    this.ctx.effect(() => () => clearInterval(sweepTimer));
     this.ctx.on('loop/before-run', async (call, next) => {
       const req = call.request;
       if (req.dryRun === true || call.inject === undefined || req.agent === undefined || req.conversationId === undefined) return next();
@@ -610,6 +618,46 @@ export class ShellSubagentService extends Service {
     });
   }
 
+  /**
+   * 等人超时 TTL（settings['subagent'].ticketWaitingTimeoutMs，cr-1974）：null / 0 = 不超时；正有限数 = 毫秒；
+   * 其余（缺席 / 非数 / 非正）= 缺省。Agent 级扫——不按会话键取工作区层（扫不在任何会话的调用上下文里）。
+   */
+  private ticketWaitingTimeoutMs(): number | null {
+    const v = this.subagentSetting('ticketWaitingTimeoutMs', undefined);
+    if (v === null || v === 0) return null;
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : DEFAULT_TICKET_WAITING_TIMEOUT_MS;
+  }
+
+  /**
+   * 等人超时出账扫（cr-1974；boot + 60s 定时，与对账补结同拍——账的候选集住 TicketStore.waitingInteractionIds）：
+   * 票面 blockers 指向的交互在 durable-interaction 仍 pending 且 now − createdAt > TTL → close(id, 'timeout')，
+   * closed 事件经既有订阅出账（不另写出账逻辑）。close 只是出账：子 run 已收束（提问即收束），不自动续跑；
+   * 此后代答 answerOp 如实回 closed。TTL null / 0 = 不扫；durable-interaction 行缺席 = 不扫（下一拍再看）。
+   * 已非 pending（answered / closed）的交互由 replied / closed 事件出账，本扫不动。返回本拍关闭条数。
+   */
+  expireWaitingTickets(): number {
+    // 无等人票 = 本拍无事（先看候选再读设置——boot 时表空不碰 settingsOf）
+    const waiting = this.tickets.waitingInteractionIds();
+    if (waiting.length === 0) return 0;
+    const ttl = this.ticketWaitingTimeoutMs();
+    if (ttl === null) return 0;
+    const durable = this.ctx.get('durableInteraction', false) as
+      | { get(id: string): { state?: unknown; createdAt?: unknown; kind?: unknown } | undefined; close(id: string, reason?: string): boolean }
+      | undefined;
+    if (durable === undefined) return 0;
+    const now = Date.now();
+    let closed = 0;
+    for (const interactionId of waiting) {
+      const record = durable.get(interactionId);
+      // 记录缺失 / 非 pending / 无 createdAt = 不判超龄（不猜）；只超时提问卡（kind ask_questions）——
+      // 审批卡（permission-gate 开卡 key 同为会话键）由卡期限管，TTL 小于卡期限不得把它以 timeout 关成 deny
+      if (record === undefined || record.state !== 'pending' || record.kind !== 'ask_questions' || typeof record.createdAt !== 'number') continue;
+      if (now - record.createdAt <= ttl) continue;
+      if (durable.close(interactionId, 'timeout')) closed++;
+    }
+    return closed;
+  }
+
   /** 投 lead 会话：事件信封 origin 'job'（后台工作完成 → 唤醒发起会话，与子完成回执 / job 回执同词——
    *  'subagent' 是会话身份词不可作来由，cr-1765）+ steer（并入在途 run，省一次唤醒） */
   private deliverTicketNotice(lead: string, text: string): void {
@@ -741,19 +789,20 @@ export class ShellSubagentService extends Service {
     return { delivered: out.delivered ? 'started' : 'deduped', info: this.infoOf(id) };
   }
 
-  /** settings['subagent'] 单元单键读取（cr-1764 起全局层 config.json settings.subagent 经 settingsOf 合成打底，声明面可写；
-   *  工作区层按会话键取——cr-1812：currentConversationId 即工具调用所在会话；显式传键者按该键（cr-1969 第四段：指引段按 request 会话键））；单元非对象 → undefined。 */
-  private subagentSetting(key: string, conversationId: string | undefined = this.currentConversationId): unknown {
+  /** settings['subagent'] 单元单键读取（cr-1764 起全局层 config.json settings.subagent 经 settingsOf 合成打底，声明面可写）。
+   *  conversationId = 工作区层按哪个会话键取（cr-1812）——按调用会话读的调用方传 currentConversationId（cr-1969 第四段：
+   *  指引段按 request 会话键）；Agent 级读面（并发闸 maxConcurrent 按调用会话取 W 层；仅等人超时扫 cr-1974 传 undefined = 不取 W 层）。单元非对象 → undefined。 */
+  private subagentSetting(key: string, conversationId: string | undefined): unknown {
     const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, key?: string, conversationId?: string): unknown } | undefined;
     const raw = agents?.settingsOf?.(this.agentId, 'subagent', conversationId);
     return raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>)[key] : undefined;
   }
 
-  /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 DEFAULT_MAX_DEPTH） */
-  private maxDepth(conversationId?: string): number { return positiveIntOr(this.subagentSetting('maxDepth', conversationId), DEFAULT_MAX_DEPTH); }
+  /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 DEFAULT_MAX_DEPTH；键缺席 = 当前调用会话） */
+  private maxDepth(conversationId?: string): number { return positiveIntOr(this.subagentSetting('maxDepth', conversationId ?? this.currentConversationId), DEFAULT_MAX_DEPTH); }
 
-  /** 在飞任务并发上限（settings['subagent'].maxConcurrent，缺省 DEFAULT_MAX_CONCURRENT——与 maxDepth 同一读取路径，cr-1963 进声明面） */
-  private maxConcurrent(): number { return positiveIntOr(this.subagentSetting('maxConcurrent'), DEFAULT_MAX_CONCURRENT); }
+  /** 在飞任务并发上限（settings['subagent'].maxConcurrent，缺省 DEFAULT_MAX_CONCURRENT——与 maxDepth 同一读取路径，cr-1963 进声明面；Agent 级闸按调用会话键取） */
+  private maxConcurrent(): number { return positiveIntOr(this.subagentSetting('maxConcurrent', this.currentConversationId), DEFAULT_MAX_CONCURRENT); }
 
   /** 在飞任务数（cr-1963）：本 Agent 发起、尚未收束的同壳任务——沿用 displayStatus 'running' 的派生，不另造状态机：
    *  委派域 delegations/<uuid>/ 中 per-门活跃者（conversation.isRunActive，首步之前即准）。
@@ -1203,13 +1252,14 @@ export class ShellSubagentService extends Service {
    *（cr-1365 B1：控制帧 interaction-reply admin op 分支退役——在管/换管同一
    * 信封协议，子壳收信面转 durableInteraction.reply → replied 事件 → 两态
    * 分流〔run 在跑步边界注入 / 已收束唤起新 run〕全在本壳闭环）。投递结构与 sendOp 同构：在管句柄直投，死链/
-   * 无句柄降级 deliver() 盘面会合。duplicate / not-found 在子侧 store 判，
-   * 信封单向——父侧 status 恒 'answered'（信封投出即返回）。落 inbox =
+   * 无句柄降级 deliver() 盘面会合。status 如实回 store 判定（cr-1974：answered /
+   * duplicate / closed / not-found——同进程 store 直答，无信封单向盲区）。落 inbox =
    * 挂起方（子进程）已死、代答无消费面——fail-loud（对齐 cr-736 文案面）。 */
   async answerOp(childId: string, answers: Array<string | string[] | null>, interactionId?: string): Promise<{ interactionId: string; status: string }> {
     const asking = this.pendingAskOf(childId);
     const id = interactionId !== undefined && interactionId !== '' ? interactionId : asking?.interactionId;
-    if (id === undefined) throw new Error('子 Agent 无待答提问（subagents 快照可查待答提问——子须先发起提问并收束）');
+    // cr-1974：提问可能已超时关闭（等人超时出账）——文案指路，不让人误以为子从没问过
+    if (id === undefined) throw new Error('子 Agent 无待答提问（subagents 快照可查待答提问——子须先发起提问并收束；已超时关闭的提问不可代答，要它继续用 send_subagent（message）派新指示）');
     if (!this.ownsChild(childId)) throw new Error('子 Agent 不在管理面：' + childId + '（subagents 查询在场清单）');
     // cr-1391 F6 / cr-1396 E2：子 run 在本壳挂起等 durable 应答——**同进程同
     // store，直接 reply**（不经信封绕圈：conv 收 interactionReply 也是转
@@ -1218,11 +1268,13 @@ export class ShellSubagentService extends Service {
       throw new Error('存量子 Agent（' + childId + '）为旧铸子路径产物，无运行面可代答（cr-1396）');
     }
     const durable = this.ctx.get('durableInteraction', false) as
-      | { reply(id: string, answer: unknown): unknown }
+      | { reply(id: string, answer: unknown): { status: string } }
       | undefined;
     if (durable === undefined) throw new Error('durableInteraction 服务缺席——同壳任务无代答落点');
-    durable.reply(id, { answers });
-    return { interactionId: id, status: 'answered' };
+    // cr-1974：如实回 store 判定——此前恒报 'answered'（closed 的提问〔等人超时出账后〕代答落空也报已作答，
+    // lead 据此等一个不会来的续跑）；ok 保持 'answered' 词（既有消费口径），其余透传 store 词
+    const outcome = durable.reply(id, { answers });
+    return { interactionId: id, status: outcome.status === 'ok' ? 'answered' : outcome.status };
   }
 
   // —— 子域提问推送（cr-730）：watch 发现新 pending ask → 注入父会话 ——
@@ -1641,7 +1693,10 @@ export class ShellSubagentService extends Service {
           const answers = args.answers.map((a: unknown) =>
             typeof a === 'string' || a === null || (Array.isArray(a) && a.every((x) => typeof x === 'string')) ? a : String(a));
           const out = await this.answerOp(childOf(args, replyConversation), answers as Array<string | string[] | null>);
-          return { ok: true, output: { action: 'answer', ...out, note: '作答已投递（子侧 store 判重/判存——重复或过期作答不报错）——子 Agent 将自动继续（run 在跑则步边界注入 / 已收束则唤起新 run）；终稿稍后 subagents(timeout_s) 收取' } };
+          return { ok: true, output: { action: 'answer', ...out, note: out.status === 'answered'
+            ? '作答已投递——子 Agent 将自动继续（run 在跑则步边界注入 / 已收束则唤起新 run）；终稿稍后 subagents(timeout_s) 收取'
+            // cr-1974：closed = 提问已关闭（等人超时出账 / 人工关闭）；duplicate = 此前已答过；not-found = 不存在
+            : '作答未生效（status=' + out.status + '：closed = 提问已关闭——等人超时出账〔settings.subagent.ticketWaitingTimeoutMs〕或人工关闭；duplicate = 此前已答过；not-found = 不存在）——子 Agent 不会因此续跑；要它继续用 send_subagent（message）派新指示' } };
         }
         const message = String(args.message ?? '');
         if (message.trim() === '') return { ok: false, error: 'send_subagent 缺少 message（给子 Agent 的消息内容——给用户/其他 Agent 发消息用 send_agent；代答子 Agent 的提问用 answers）' };

@@ -2,7 +2,7 @@
 
 > 性质：域深设计——Agent 身份与数据（档案、人设、插件单元数据、积累性状态、写者治理）。
 > 读者：给 Agent 新增可编辑配置（<unit>.json）或积累性状态（目录/账本）的插件作者；装配切面先读 agent-assembly.md。
-> 状态：现行 · cr-1004 2026-11-11 立档（批2/批2b 已落地，见下）· cr-1971 2026-12-23（§四 security：同壳子会话继承父会话挂载工作区根）——cr-1008 2026-11-11 批1 检阅经代码核实（`agent.json` / `PROFILE_FILE` / 单元机制在 `ac-agents-core/patch-doc.ts` 均在位）。本文讲 **Agent 身份与数据**：
+> 状态：现行 · cr-1004 2026-11-11 立档（批2/批2b 已落地，见下）· cr-1971 2026-12-23（§四 security：同壳子会话继承父会话挂载工作区根）· cr-1974 2026-12-23（§四 security：会话快照 workdir 层——壳垫片与宿主文件树同接）——cr-1008 2026-11-11 批1 检阅经代码核实（`agent.json` / `PROFILE_FILE` / 单元机制在 `ac-agents-core/patch-doc.ts` 均在位）。本文讲 **Agent 身份与数据**：
 > 装配之外的 everything else——档案、人设、各插件单元数据、积累性状态。
 > 后继：cr-1022 2026-11-12 立项菜单代数（cr-1025 修订：patch = 行定义菜单片段，词汇白名单）——本文 rebase 相关表述届时随换轨：定义面升级 rebase → 指纹校准（[menu-assembly.md](menu-assembly.md) §2.3）；origin 对账继续服务 config/docs 升级判定。
 > 装配切面（`agent.patch.yml` 的合成代数）见 `agent-assembly.md`；
@@ -106,6 +106,16 @@ rebase 收窄为定义面指纹校准 + config 保留，origin 策略面只余 c
   `agents/<id>/sessions/<cid>/session.json`（`origin=subagent` + `replyConversation`）
   逐级向发起会话取挂载根——只认 `subagent` 来由（`task` / `inbound` 会话不借链），
   环 / 超长链由 16 步 guard 截断。
+- 会话快照 `workdir` 层（cr-1974）：层序 **挂载 > 快照 > 显式 `security.workdir` >
+  `files/<id>`**——快照的锚点（当前唯一写者 = 同壳 spawn 写父挂载根；跨壳 `task` / `inbound`
+  会话快照暂无 workdir 写者——cr-1403 四键不含它，读面不限来由、写者另 CR 补）此前只经 `conv.effectiveConfigOf` 合成进 run 装配 config，
+  垫片 `sandboxWorkdir` / `sandboxAllowedPaths` 读盘上 Agent 配置（`agents.settingsOf`
+  = 全局 ∪ 工作区登记条目 ∪ Agent 层）看不到，fs 工具相对路径基准落回 `files/<id>`。
+  现壳垫片经 `conversation.readSessionSnapshot(cid).workdir` 取（cr-1437 寻址契约：重定向
+  会话随真身走），基准与允许根同源；不限来由（快照有锚点即本会话的作业根）；宿主文件树
+  `workspaceTreeBase` / 读面基准 `readBases` 同层直读 `session.json`（label = 登记名或
+  basename）。快照不进 `agents.settingsOf`：它是会话事实不是 Agent 配置，合成只发生在
+  run 装配面（`effectiveConfigOf`）。
 - 编辑面（cr-1732）：Agent 设置「沙箱 → 允许路径」行，只编辑 `allowedPaths`
   （单元内其余键原样保留、如实列出）；清空 = 恢复默认（单元内无其余键即删单元）。
   本单元**不进声明面**（cr-1760）——多行胶囊清单是专属控件行（webui-standard-controls
