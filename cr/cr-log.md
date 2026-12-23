@@ -1993,4 +1993,5 @@
 - 【cr-1972 2026-12-23 锚同构并源：per-agent×会话水位锚读写 + 回放在场判定下沉 ac-core-utils（anchor-map / replay 纯库；skill / memory / env-pulse / datetime / executors / tickets 六处锚文件读写 + 五处回放在场判定并源，锚文件字节形态不变）+ ac-skill workspaceOf 传 agentId（cr-1971 验收 R1：子会话继承父挂载工作区技能）】
 - 【cr-1973 2026-12-23 通用任务账第二步第一批：壳内票表对账补结（boot 装表后 + 60s 扫子会话账本 run-end——已绑按 runId / 未绑按驱动信封 id 补绑再补结，走 onRunSettled 同一结算单点，账面修正不投通知）+ 等人事实接 blockers（durable-interaction opened 记 / replied·closed 出账，<active_tickets> 列等人票）+ lineage kind 词 inbound→external（parseTicket 宽进映射存量）】
 - 【cr-1974 2026-12-23 残余收口：子会话 workdir 物化（壳垫片 + 宿主文件树接会话快照 workdir 层）+ 等人超时出账（票扫 close timeout）】
+- 【cr-1975 2026-12-24 跨 run 回放带 reasoning（保留式思考 + 前缀缓存对齐）：ac-ledger fold.pushStep assistant 消息带 step/reasoning（与 live assistantOf 同形，有 reasoning 的空正文步不跳、末步去重让位加「无 reasoning」条件）+ 续跑前缀带 reasoning——GLM chat template 对无 reasoning 历史 assistant 渲染空 <think></think>，累计越多越跳过思考（glm-5.4 K=8 带 6/6 vs 不带 0/6）且 z.ai 前缀缓存零命中；M4「不回传」裁决撤销】
 
