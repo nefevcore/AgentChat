@@ -1,6 +1,6 @@
 {
- "scannedHead": "5a20b7eb08ec79de8a8df3e26196650ce4203c3c",
- "generatedAt": "2026-12-23T23:08:40.632Z",
+ "scannedHead": "87f56c43d6fb0a7581db2bafabfc8b91f78b17ea",
+ "generatedAt": "2026-12-23T23:19:11.085Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14638,6 +14638,11 @@
     "sha": "d10541c5967fadfbc3c2e3d8f05a817356b1a8c1",
     "date": "2026-12-24",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1975）"
+   },
+   {
+    "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
+    "date": "2026-12-24",
+    "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
    }
   ],
   "1976": [
@@ -14667,6 +14672,11 @@
     "sha": "44e51eaf3fc61efece71661a398ad48564ab42e1",
     "date": "2026-12-24",
     "subject": "fix(jobs): cr-1977 后台任务跨壳重启存活——根因两层：① executor.ts 壳退出补刀钩子（cr-382 防孤儿）把 fd 落盘、已 unref 的后台任务一并 taskkill /T（优雅重启 42 同样被杀）；② JobsService 纯内存 Map，新壳不认识（list 空 / 完成通知不发 / idle 守卫看不见）。修：钩子豁免后台条目（前台与超时 handoff 管道支撑仍杀）；ac-jobs 增 persist（agents/<agentId>/jobs/ 一任务一文件 tmp+rename）+ reattachable(kind, factory) + 首次服务访问 rehydrate（终态清理 / 无工厂 failed / 原 id·startedAt·meta 重登记 / 计数器种子）；ac-shell-tools 后台路径登记续接工厂（pid 1s unref 轮询）+ 命令尾哨兵 __AC_JOB_END__ <code>（真实退出码 + 防 PID 复用；pwsh 换行接尾防 # 注释吞尾）；jobs.start 抛错回收子进程；二次 rehydrate 不删在册活任务的盘面。真壳集成 4 例（exit 钩子路径→进程存活→新壳续接→哨兵→settled+通知回投）。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；integration 本 CR 三包全绿。记档独立 bug：host orphans.ts 指纹自 cr-1768 零命中"
+   },
+   {
+    "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
+    "date": "2026-12-24",
+    "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
    }
   ],
   "1978": [
@@ -14707,6 +14717,11 @@
     "sha": "4a21347245db1a24d301dcc454a547a1d22ba2b9",
     "date": "2026-12-24",
     "subject": "feat(archive): cr-1982 自主压缩——session_digest 开放非整理轮：discover 去 via 门（恒在基线面，tc-base / tc-programmatic 同）；execute 两形态同一入口——整理轮 via 命中 = 现状 submit（stop:true）/ 否则 archive.compactNow（四闸：在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget / 空·超长 text）→ 复用 archiveAndRebuild 同一边界写入路径（outcome self-summary）→ 普通回执无 submit 键（run 继续）；description 重写（时机 / 压前落盘 / 压缩后会丢失信息 / 本轮剩余步全量、下一轮起只剩总结）。裁决 ⑥ 硬门坐实并修根因：物理回收集排除轨迹仍靠主日志重建的 run（在飞 / 跨边界，runShadowedOf 取反）——否则长 run 中途压缩后下一回放缺前半步且收束后仍被截断（验收 M1 并入；keepRun 单列退役）；整理轮残留仍整轮随代出清。ac-invoke 去 session_digest 举例（前缀一次性失效搭车）。验证：typecheck / deps / eslint / gen 0；定向 87 文件 787 用例 + archive-row 55/55（含收束后二次压缩出清断言）；test:unit / test 红例皆非本批面"
+   },
+   {
+    "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
+    "date": "2026-12-24",
+    "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
    }
   ],
   "1983": [
@@ -14721,6 +14736,11 @@
     "sha": "b794b297d7c48a81a1f6816620a96da8e37e7361",
     "date": "2026-12-24",
     "subject": "feat(alerts): cr-1984 内部告警通道 v1——告警源（run/settled 文案分类 classifyLlmErrorText 单源：额度 / 限流 / 鉴权 / 异常中止；监护事件 declared-dead / shell-exit / circuit-broken）→ 新包 ac-alerts 宿主行（(kind,subject) 去重 + 5m/15m/1h/6h 冷却阶梯 + 健康复位；额度类默认 notify-only 零 LLM；judge 路由 = inbound 判定者同一 Agent 上独立会话 origin agent:alerts-global，判定 run 撞 QUOTA → judgeDegraded；回环两道防线：judgeConv 收束永不产告警 + origin alert 免疫）→ meta/alerts.jsonl + system-events alert + alert/raised 帧 + alert_resolve（只读诊断 / 通知 / 登记处置，不自动修复）。装配：host.yml 两行 + ac-base-version 7→8；RunOrigin 加 alert；run/settled 帧直通 origin。验收修（三条中级）：零用量 error run 仍落 model/provider（ac-ledger——首调 402 主体按 provider 折叠、可健康闭卷）；宿主 reap 前 stop 告警行（aborted 收束不记 run-error）；ac-env-pulse 对普通 Agent 例外注入告警类（notify-only 的唯一用户可见面，此前 cr-1550 门控恒假零可见）；judge 降级只认回锚 / origin alert；重投成功清 undelivered。验证：typecheck / deps / eslint / gen 0；ac-alerts 48 + env-pulse 10 + ledger 27 + 真宿主 e2e 三形态；test:unit 667 文件 6048"
+   },
+   {
+    "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
+    "date": "2026-12-24",
+    "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
    }
   ],
   "1985": [
@@ -14752,6 +14772,28 @@
     "sha": "4b489192224d0fd75b8e233ac9dcbb30c34ab2ea",
     "date": "2026-12-24",
     "subject": "feat(settings): cr-1987 标题模型设置改版——独立「辅助模型」节 + 声明字段 model 型 + 模型引用显示统一 name@model。契约：GlobalConfigFieldType 新增 model（值 = name@model 单键，与 Agent 模型同一引用语法）+ placeholder 键（「未设置」项文案），聚合闸同步。插槽-插头：settings 持选项源插槽 modelRefOptions（registerModelRefSource / ensureModelRefSource / withCurrentOption），llm-pool 启动时注册 modelRefSource（getPools + 无清单连接补拉；p@ 连接默认项不进——辅助模型解析器是纯函数），依赖方向 llm-pool → settings 不反，无源退化文本输入。声明：节 auxModels「辅助模型」order 14（llmPools 兜底节声明退役——只为 cr-1981 派生组而立）；单元 auto-title「自动标题」单字段 model 下拉，provider 字段退役；auxModelOf 并源 splitModelRef（含 @ 却拆不完整 = 未配置，残留 provider 键忽略）。渲染：DeclaredConfigField / DeclaredUnitFields 有源画 kit Select（Agent scope 首项仍「继承（X）」，''= 删键走既有 reset 路径，写口仍一份）；SettingField 透传 group / icon。文案：poolModelSelectOptions / poolModelPickerOptions 选项 name@model 全形，poolModelRefLabel 原样 / p@连接默认；kit Select 触发器撤「组名 · 」前缀（只有组首项带组名，文案自带 name@model 后成 zai · zai@glm-4.6），「已不可用」标记由构造方写进 label；ChatInput 菜单同步。验证：typecheck / webui:typecheck / check:deps / eslint 0；test:unit 672 文件 6070 用例；新增 3 测试文件 + jsdom 渲染用例；build:channel + webui:build 配对"
+   },
+   {
+    "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
+    "date": "2026-12-24",
+    "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
+   },
+   {
+    "sha": "3aab768b58327edcb13482ba3fd4b6800ff49df8",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1987）"
+   }
+  ],
+  "1988": [
+   {
+    "sha": "87f56c43d6fb0a7581db2bafabfc8b91f78b17ea",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1988 登记（#ledger）"
+   },
+   {
+    "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
+    "date": "2026-12-24",
+    "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
    }
   ]
  }
