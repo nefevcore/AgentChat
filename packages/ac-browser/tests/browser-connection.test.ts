@@ -131,6 +131,27 @@ describe('endpoint 模式（fake ws）：只拥有连接', () => {
     expect(ctx.browser.running).toBe(false);
   });
 
+  // cr-1954：浏览器级 auto-attach 的 page target 恒先放行（Runtime.runIfWaitingForDebugger）
+  // ——Edge 扣住新 target 等它，事件回报的 waitingForDebugger:false 不可信；放行先于附着链，
+  // 弹窗（opener 是自建页）登记为会话活动页
+  it('attachedToTarget 即便回报 waitingForDebugger:false 也先 runIfWaitingForDebugger，再附着跟随为活动页', async () => {
+    const s = await fake();
+    const ctx = await boot({ mode: 'endpoint', cdpEndpoint: s.url() });
+    await ctx.browser.run('tabs', {});
+    s.emit('Target.attachedToTarget', {
+      sessionId: 'sess-pop', waitingForDebugger: false,
+      targetInfo: { targetId: 't-pop', type: 'page', url: 'about:blank', title: '', openerId: 't-agent', attached: true },
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    const idx = s.calls.findIndex((c) => c.method === 'Runtime.runIfWaitingForDebugger');
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(s.calls[idx]!.sessionId).toBe('sess-pop');
+    const enableIdx = s.calls.findIndex((c) => c.method === 'Page.enable' && c.sessionId === 'sess-pop');
+    expect(enableIdx).toBeGreaterThan(idx);
+    // 弹窗成为会话活动页：后续动作（where 的 location 读）落在弹窗会话
+    expect(s.calls.some((c) => c.method === 'Runtime.evaluate' && c.sessionId === 'sess-pop')).toBe(true);
+  });
+
   it('缺端点 fail-loud（指路设置面）', async () => {
     const ctx = await boot({ mode: 'endpoint' });
     await expect(ctx.browser.run('tabs', {})).rejects.toThrow(/endpoint 需要浏览器 ws 地址/);

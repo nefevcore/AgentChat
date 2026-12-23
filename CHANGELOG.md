@@ -6,6 +6,14 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+### Fixed（browser 有界面窗口三处根修 + steps 批量别名——cr-1954）
+- 现场（2026-12-23 用户实测反馈四条）：① 调 steps 批量「没有 steps 工具」；② login 弹出的登录窗里页面不随窗口大小调整；③ 窗口里点会开新页的按钮 / 链接，弹出的是空白页；④ 显式展示页面只能 login，且 login 后页面回到更早的默认页（像被刷新）。
+- 根因（真机矩阵探针，Edge 159）：② attach 恒套 1280×720 仿真视口，有界面窗口里页面布局与窗口尺寸脱钩；③ 浏览器级 auto-attach 开启时 Edge 扣住新 target 等 `Runtime.runIfWaitingForDebugger`——`waitForDebuggerOnStart:false` 与事件回报的 `waitingForDebugger:false` 都不改变它，window.open 弹窗停在 about:blank、opener 的同步调用永不返回（整页冻结）；叠加弹窗继承 opener 的 locale 覆盖，`CdpPage.attach` 对它 `setLocaleOverride` 报 already in effect 即抛出、弹窗不被登记跟随；④ 每次 login 都 teardown → 重开整窗 → 导航到 Agent 复述的 url，页面状态全丢；① `steps` 只是参数不是 action，模型按描述「steps 批量依次执行」填 `action:'steps'` 即被 enum 拒，且 `steps.items` 是手抄的 8 参数子集（buildCmd 透传 30 个，schema 不认）。
+- 修法：`wireEvents` 对 attachedToTarget 的 page target 恒先 runIfWaitingForDebugger（非等待态 no-op）+ `adopting` 在途守卫；`CdpPage.attach` 对 locale / 时区的 already in effect 视为已到位、新增 `clearViewport`；服务记本代 `headful`，有界面下自建页与弹窗 `viewport:null`（跟随窗口），resize 不带参数回到跟随窗口（回显 `followsWindow`）；login 已是有界面时不重拉（原窗原页切前台，url 给了才导航）、url 可省略沿用当前页、重拉前 `snapshotRestore` 各会话页、重拉后 `restorePages` 恢复（与 background 同一恢复面）；adoptPage 登记后 `where()` 刷 url；`action` enum +`steps` 别名（无数组如实报错），参数 schema 抽 `ACTION_PARAMS` 顶层与步级单源、`buildCmd` 键清单同源派生。
+- 顺带根修一处既有竞态（运行时复验暴露）：`wireEvents` 的 ws `close` 回调读 `this.client?.closed` 判「意外断线」，而 `reboot` 的 teardown 先置 `client = null`、boot 已把 `this.client` 换成新一代——旧 ws 的 close 迟到即把刚起来的新一代 teardown 掉（background 后报「会话不可用」）。改比对闭包捕获的 client 是否仍是当前代。
+- 测试：真浏览器 +2（有界面：窗口 +200/+100 → 视口同幅变化 / window.open 弹窗真导航且 opener 不冻 / resize 回跟随 / background 带弹窗重拉恢复；login 无 url 无当前页 fail-loud）+ 既有弹窗段补 window.open、login→background 段补二次 login（pid 不变、window 变量保留）；fake ws +1（waitingForDebugger:false 仍先放行且先于附着链）；gate +1（action=steps 别名）。typecheck / test:unit 5739 / check:deps / 定向 eslint 全绿；tool-catalog 重生成。
+- 文档：browser-interaction-loop §3.1 / §3.3 / §五，browser-connection-modes §3.3b / §五 / §七。
+
 ### Added（tc-base 渐进暴露轴：invoke 能力行——整理轮 KV 前缀不再因载体进面重置，cr-1951）
 - 问题：cr-1942 稳住了整理轮的 system（冻结前缀），但 tc-base 面还有另一半——`request.tools` 在 system 之后、history 之前序列化，也是 KV cache 前缀的一部分。载体 `session_digest` 按 run meta（`deliverable.via`）进 discover 面 → 整理轮 tools 数组比基线多一项 → 其后整段 history 缓存失效，且整理轮恰在上下文最满时发生（最贵的一次 miss）。progressive-disclosure-plan §2.5 判据「搜索即改 request.tools 没有盈利区间」的被动形态。
 - 设计（run-level-slots §5.1）：面拆两层——`request.tools`（与无 run 事实基线逐字节一致）+ `request.deferred`（延迟面：只因 run meta 才被发现的工具——整理轮 `session_digest` / 非任务会话上契约指名的 `submit`）。拆分单点 `ac-agents` `splitDeferredFace(face, baselineDiscovered)`（基线 = 同上下文去掉 meta 再跑发现步；会话身份照算，任务会话的 submit 不拆）；前提 `invoke ∈ 面`——行未装 / 受限面没收窄到则不拆、载体照旧进 tools（fail-safe：前缀失效一次不丢功能）。tc-programmatic 请求面是入口集 → 不拆，SDK 桥口径不变（cr-1936 / 1942）。

@@ -168,6 +168,14 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     await sleep(600);
     expect(pidAlive(pidOf(ctx)!)).toBe(true); // 交接态：空闲回收不触发
     expect(ctx.browser.running).toBe(true);
+    // cr-1954：已有界面时再 login 不重拉——pid 不变、页面不重新加载（window 变量还在）；
+    // url 可省略沿用当前页
+    const pidLogin = pidOf(ctx);
+    await ctx.browser.run('eval', { js: 'window.__keep = 1' });
+    const again = await ctx.browser.run('login', {});
+    expect(again.output).toMatchObject({ shown: true, title: 'site' });
+    expect(pidOf(ctx)).toBe(pidLogin);
+    expect((await ctx.browser.run('eval', { js: 'window.__keep' })).output?.result).toBe(1);
     const back = await ctx.browser.run('background', {});
     expect(back.output?.background).toBe(true);
     expect((back.output!.restored as Array<{ url: string }>)[0]!.url).toContain('site.html');
@@ -176,6 +184,14 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     await waitUntil(() => !ctx.browser.running, '回后台后空闲回收', 5_000);
   }, 120_000);
 
+
+  // cr-1954：login 省略 url 且当前会话尚无页面 → 如实报错（不拉起浏览器）
+  it('login 无 url 且无当前页：fail-loud 不拉起', async () => {
+    const root = tmpRoot();
+    const ctx = await bootShellLike(root, { agentId: 'erin' });
+    await expect(ctx.browser.run('login', {})).rejects.toThrow(/login 需要 url/);
+    expect(pidOf(ctx)).toBeUndefined();
+  });
 
   it('endpoint 模式：外接浏览器在 close 后仍存活——只拥有连接', async () => {
     const root = tmpRoot();

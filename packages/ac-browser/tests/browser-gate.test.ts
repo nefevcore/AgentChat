@@ -152,6 +152,19 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
       expect((out?.results ?? []).some((x) => x.action === 'read')).toBe(false);
     }, 60_000);
 
+    // cr-1954：action 填 steps 是批量别名（描述里「steps 批量依次执行」的常见读法）；不带数组如实报错
+    it('action=steps 别名：带 steps 数组即批量执行（步级可用顶层全部参数）；不带数组如实报错', async () => {
+      const ctx = await boot();
+      ctx.agents.register({ id: 'b4', model: 'm', levels: { browser: 'inject' } });
+      const r = await execSteps(ctx, 'b4', { action: 'steps', steps: [{ action: 'eval', js: '1+1' }, { action: 'eval', js: '2*2', delay_ms: 10 }], continue_on_error: true });
+      expect(r.ok).toBe(true);
+      const out = (r as { output?: { results?: Array<{ result?: { result?: unknown } }> } }).output;
+      expect(out?.results?.map((x) => x.result?.result)).toEqual([2, 4]);
+      const bare = await execSteps(ctx, 'b4', { action: 'steps' });
+      expect(bare.ok).toBe(false);
+      expect(String((bare as { error?: unknown }).error)).toMatch(/steps 数组/);
+    }, 60_000);
+
     it('整批全越权 → 整批 veto（门禁文案直达，工具体不执行）', async () => {
       const ctx = await boot();
       ctx.agents.register({ id: 'b3', model: 'm', levels: { browser: 'observe' } });

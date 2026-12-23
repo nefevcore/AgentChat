@@ -205,6 +205,9 @@ export type LocateResult =
 /** 缺省视口（attach 未指定时；browser resize 不带参数即恢复到它） */
 export const DEFAULT_VIEWPORT: { width: number; height: number } = { width: 1280, height: 720 };
 
+/** 弹窗会从 opener 继承的覆盖项（attach 时重复设置报 already in effect，视为已到位） */
+const INHERITED_EMULATION = new Set(['Emulation.setLocaleOverride', 'Emulation.setTimezoneOverride']);
+
 /** 设备度量参数——attach 初始化与运行时 setViewport 同一形状（cr-1831） */
 function deviceMetricsParams(viewport: { width: number; height: number }, mobile: boolean): Record<string, unknown> {
   return { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile };
@@ -435,7 +438,15 @@ export class CdpPage {
     if (options.timezone) emu.push(['Emulation.setTimezoneOverride', { timezoneId: options.timezone }]);
     const vp = options.viewport === undefined ? DEFAULT_VIEWPORT : options.viewport;
     if (vp) emu.push(['Emulation.setDeviceMetricsOverride', deviceMetricsParams(vp, false)]);
-    for (const [method, params] of emu) await client.send(method, params, s);
+    for (const [method, params] of emu) {
+      await client.send(method, params, s).catch((err: unknown) => {
+        // cr-1954：window.open 弹窗继承 opener 的 locale / 时区覆盖——对它再设即报
+        // "already in effect"（Chromium 按 target 记该状态，不按 session）：目标态已到位，
+        // 不是失败；attach 若在此抛出，弹窗就不会被登记跟随。其余错误照常抛
+        if (INHERITED_EMULATION.has(method) && /already in effect/i.test(String(err instanceof Error ? err.message : err))) return;
+        throw err;
+      });
+    }
     return page;
   }
 
@@ -632,6 +643,11 @@ export class CdpPage {
    */
   async setViewport(viewport: { width: number; height: number }, mobile = false): Promise<void> {
     await this.send('Emulation.setDeviceMetricsOverride', deviceMetricsParams(viewport, mobile));
+  }
+
+  /** 清除设备度量覆盖：页面回到跟随窗口尺寸（有界面窗口的缺省态，cr-1954） */
+  async clearViewport(): Promise<void> {
+    await this.send('Emulation.clearDeviceMetricsOverride');
   }
 
   /** 截图（base64 PNG） */

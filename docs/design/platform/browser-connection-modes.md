@@ -1,7 +1,7 @@
 # browser 连接模式与登录态（browser-connection-modes）
 
 > 性质：域深设计——browser 工具如何连上浏览器（标准 / 外接两态）、连接所有权与登录态生命周期；「需要登录的站点绕不过去」的裁决面。
-> 状态：现行 · cr-1798 2026-12-17 成文（[browser-cdp-plan](../archive/platform/browser-cdp-plan.md) M4「登录态持久 profile」的落地档案；伴生扩展路线见 §六）；cr-1814 2026-12-17 增 `headless` 显式开关；cr-1816 2026-12-17 登录态持久目录缺省化 + 缺省 headless + `login` / `background` 动作（profile 模式退役为别名）。
+> 状态：现行 · cr-1798 2026-12-17 成文（[browser-cdp-plan](../archive/platform/browser-cdp-plan.md) M4「登录态持久 profile」的落地档案；伴生扩展路线见 §六）；cr-1814 2026-12-17 增 `headless` 显式开关；cr-1816 2026-12-17 登录态持久目录缺省化 + 缺省 headless + `login` / `background` 动作（profile 模式退役为别名）；cr-1954 2026-12-23 `login` 幂等（已有界面不重拉、url 可省略沿用当前页、重拉前快照各会话页）+ 有界面不套仿真视口 + auto-attach 恒放行。
 > 读者：改 `ac-browser` / `ac-cdp-core` 连接与生命周期代码的人；要给 Agent 配置登录态的操作者。
 
 ## 一、设计目标
@@ -51,7 +51,7 @@
 
 | 动作 | 做什么 | 等待 / 回收 |
 |---|---|---|
-| `login url` | `teardown` → 以 `headful` 强制重拉（`forcedHeadful`，登录态目录不变）→ 导航到 url | 置 `loginHold`：空闲回收挂起——窗口是给用户登录的，Agent 结束回合后它不会被收走 |
+| `login url?` | 本代已是有界面：原窗原页切前台（`Target.activateTarget`），url 给了才导航、省略 = 原页原样不重新加载（cr-1954）；否则 `teardown` → 以 `headful` 强制重拉（`forcedHeadful`，登录态目录不变）→ 按快照恢复各会话页面、发起会话导航到 url（省略 = 沿用其原页） | 置 `loginHold`：空闲回收挂起——窗口是给用户登录的，Agent 结束回合后它不会被收走 |
 | `background` | cookie flush 确认（`Network.getAllCookies` 触发 Chrome 写盘 + 等一拍）→ 清 `loginHold` → 以 headless 重拉 → 按会话页栈恢复 URL | 回后台后空闲回收恢复生效 |
 
 两者都在互斥锁外做（teardown → boot 是秒级；login 的「等用户」不是工具调用内的事）。endpoint 模式下如实报错（浏览器由用户保持打开）。
@@ -85,7 +85,8 @@
 - **纯 session cookie（无过期时间）随浏览器关闭丢弃**：Chrome 行为，不代管；「记住我」类站点的持久 cookie 跨代留存。需要常驻窗口的场景用 endpoint 模式（浏览器由用户保持打开）。
 - **endpoint 模式的端点无认证**：用户自开的调试口对本机其他进程同样可达——建议专用 profile 目录（不要用日常默认目录——Chrome 136+ 也开不了）且端口不外露。
 - **并行任务共享登录态**：同 profile 的所有会话共用一份 cookie jar，切换账号会互相覆盖（与腾讯 BrowserSkill 同款限制）；页面按会话隔离到各自的标签页，但同一站点仍是同一登录身份。
-- **弹窗与新标签页**：页面打开的弹窗 / target=_blank 自动跟随为该会话活动页（cr-1813 auto-attach）；外接浏览器里用户自己开的页只登记不抢，`tabs select:n` 可显式附着。
+- **弹窗与新标签页**：页面打开的弹窗 / target=_blank 自动跟随为该会话活动页（cr-1813 auto-attach）；外接浏览器里用户自己开的页只登记不抢，`tabs select:n` 可显式附着。auto-attach 到的新 target 恒先 `Runtime.runIfWaitingForDebugger`（cr-1954）——Edge 会扣住它等放行（window.open 弹窗尤甚，opener 同步调用随之冻结），且事件回报的 `waitingForDebugger:false` 不可信。
+- **有界面窗口的页面跟随窗口尺寸**（cr-1954）：login 交接窗 / `headless:false` 下 attach 不套仿真视口；resize 显式给尺寸仍可仿真，不带参数回到跟随窗口。headless → headless=false 的切换仍要重拉浏览器（Chrome 不可运行时换形态）——重拉前快照各会话页 URL、重拉后恢复，页面内存态（表单 / SPA 状态）不可跨代保留。
 
 ## 六、未采纳 / 后续路线
 
@@ -107,5 +108,6 @@
 | ~~headless 是显式开关，不改 profile 缺省有界面（cr-1814）~~ → 被 cr-1816 取代 | cr-1814 的前提「缺省有界面是首次登录的前提」被 `login` 动作消解：首次登录不再依赖缺省形态，而是显式开窗 |
 
 | 复用在役浏览器而非拒绝启动 | 硬退壳留下的同目录浏览器无法被别的壳回收（目录名不在按代回收名形内）；拒绝 = 用户必须手杀进程才能恢复。接管后所有权明确（本壳关闭它） |
+| login 已是有界面时不重拉、url 可省略（cr-1954） | 此前每次 login 都 teardown → 重开整窗再导航到 Agent 复述的 url：页面状态全丢、用户看到的是重新加载后的站点首页（反馈「页面回到更早的默认页面」）。窗口已在时重拉没有收益；沿用当前页省掉 Agent 复述地址（复述错 = 跳到别的页） |
 | 外接浏览器 teardown 只断连接 | `Browser.close` 对不属于自己的进程是越权——此前测试注入端点路径也会发它（fake 服务器无害，真浏览器会被关掉），本 CR 一并修正 |
 | 新开「浏览器」设置节承载派生全局组（能力与行为区，order 18） | 通用节只留跨域项是落点分布锁里的用户裁决（declared-field-write.test.ts ②：通用 = 开发者模式 + 时区）——连接模式是浏览器域参数，落通用违反该裁决；order 18 落在技能 17 与协作与委派 19 之间（cr-1771 避让同区已占用 order） |

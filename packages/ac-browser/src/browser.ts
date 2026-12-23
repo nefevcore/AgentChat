@@ -34,6 +34,15 @@
 //     空闲回收；scroll 以 scrollY 校验如实报未滚动；type 缺省替换；
 //     logs 的 network 条目带 requestId；query / back / forward / reload 新动作
 //   · 登录态跨源检查点（risk 面）：carriesIdentity × 非本机 origin 变化 → ask
+//
+// cr-1954 2026-12-23 有界面窗口三处根修（Agent 实测反馈）：
+//   · auto-attach 的 target 恒先 runIfWaitingForDebugger——Edge 对新 target（window.open
+//     弹窗尤甚）扣住等放行，事件回报 waitingForDebugger:false 不可信；不放行 = 弹窗空白
+//     + opener 同步 window.open 永不返回（整页冻结）
+//   · 有界面（login 窗口 / headless=false）不套仿真视口：页面跟随窗口尺寸（此前恒
+//     1280×720，窗口拉大缩小页面不动）
+//   · login 已是有界面时不重拉（重拉 = 整窗重开、页面状态全丢）；url 可省略沿用当前页；
+//     重拉前快照各会话页、重拉后按 URL 恢复（与 background 同一恢复面）
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -106,6 +115,8 @@ const WAIT_MAX_MS = 600_000;
 /** resize 视口边长上限（防误传天文数字撑爆渲染器） */
 const RESIZE_MAX_PX = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** login 交接回执的指引（两条路径同一句） */
+const LOGIN_HINT = '窗口已打开——请用户在浏览器窗口完成登录；登录后调用 browser background 回到后台继续';
 
 /**
  * open 动作的地址归一（cr-1712 2026-12-12；执行面与 risk 自评共用单源）：
@@ -213,6 +224,8 @@ export class BrowserService extends Service {
   private loginHold = false;
   /** 本次 boot 强制的窗口形态（login / background 重拉用；缺省按连接计划） */
   private forcedHeadful?: boolean;
+  /** 本代是否有界面（login 窗口 / 设置 headless=false）：页面跟随窗口尺寸，不套仿真视口（cr-1954） */
+  private headful = false;
   /** 外接端点基线（cdpEndpoint 配置：endpoint 模式 / 测试注入 fake endpoint） */
   private endpointOverride?: string;
   /** 本代连接的所有权：launch 拥有浏览器进程；endpoint 只拥有连接与自己开的标签页 */
@@ -244,6 +257,8 @@ export class BrowserService extends Service {
   private creating = 0;
   /** 自建中的 target（openPage 窗口期）——auto-attach 对它的镜像会话不重复附着 */
   private pending = new Set<string>();
+  /** 附着在途的 target（adoptPage 窗口期）——同一 target 的第二次 attachedToTarget（opener 会话镜像）不重复附着 */
+  private adopting = new Set<string>();
   private deferred: Array<{ sessionId: string; info: CdpTargetInfo }> = [];
   /** 每代浏览器判定一次：Mac 的全选是 Meta+A */
   private isMacPlatform: boolean | undefined;
@@ -338,6 +353,7 @@ export class BrowserService extends Service {
     // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     await this.teardownPromise;
     this.ownsBrowser = conn.mode !== 'endpoint';
+    this.headful = conn.headful;
     // 登录态目录缺省持久（cr-1816）：launch 落 login-<agentId>/，跨会话 / 跨重启复用；
     // 按代一次性目录（p-<pid>-<n>）只在行 options 显式 ephemeral 时用（测试 / 不留痕迹）
     this.persistProfile = conn.mode !== 'endpoint' && !this.optionEphemeral;
@@ -404,13 +420,16 @@ export class BrowserService extends Service {
     return plan;
   }
 
-  private emuOptions(): { userAgent?: string; locale: string; timezone: string } {
+  private emuOptions(): { userAgent?: string; locale: string; timezone: string; viewport?: { width: number; height: number } | null } {
     return {
       // 真实 UA（无覆盖时由 CDP 默认——headless new 模式 UA 自带 HeadlessChrome
       // 标记，显式覆盖去掉它是 stealth 基础项；浏览器自身 UA 经 evalExpr 取）
       userAgent: this.launchCfg.userAgent,
       locale: this.launchCfg.locale ?? 'zh-CN',
       timezone: this.launchCfg.timezone ?? 'Asia/Shanghai',
+      // 有界面窗口不套仿真视口（cr-1954）：页面跟随窗口尺寸——login 交接窗里用户拉大
+      // 缩小窗口，页面要跟着重排；缺省（无界面）仍按 DEFAULT_VIEWPORT 起，resize 可改
+      ...(this.headful ? { viewport: null } : {}),
     };
   }
 
@@ -428,12 +447,17 @@ export class BrowserService extends Service {
           const info = ev.params.targetInfo as CdpTargetInfo | undefined;
           const sessionId = String(ev.params.sessionId ?? '');
           if (!info || info.type !== 'page' || !sessionId) return;
-          if (this.pages.has(info.targetId) || this.pending.has(info.targetId)) return;
+          // cr-1954：恒先放行。Edge 对浏览器级 auto-attach 的新 target（window.open 弹窗尤甚）
+          // 会扣住等 Runtime.runIfWaitingForDebugger——即便 setAutoAttach 传了 waitForDebuggerOnStart:false、
+          // 事件也回报 waitingForDebugger:false。不放行 = 弹窗停在 about:blank、opener 的 window.open
+          // 同步调用永不返回（同渲染进程整页冻结，click / eval 一起超时）。非等待态下本命令是 no-op
+          void client.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => undefined);
+          if (this.pages.has(info.targetId) || this.pending.has(info.targetId) || this.adopting.has(info.targetId)) return;
           if (this.creating > 0) {
             this.deferred.push({ sessionId, info }); // 自建 target 的镜像会话：建完登记后再看
             return;
           }
-          void this.adoptPage(sessionId, info, ev.params.waitingForDebugger === true).catch(() => undefined);
+          void this.adoptPage(sessionId, info).catch(() => undefined);
           return;
         }
         case 'Target.detachedFromTarget': {
@@ -451,8 +475,11 @@ export class BrowserService extends Service {
       }
     });
     client.on('close', () => {
-      // 意外断线：世代推进 + 清状态（下次调用重新 boot——拒绝式收束）
-      if (this.client?.closed && this.launched) {
+      // 意外断线：世代推进 + 清状态（下次调用重新 boot——拒绝式收束）。
+      // 只认自己这一代：reboot 的 teardown 先置 this.client = null、done 体再关旧 ws，
+      // 而 reboot 的 boot 已把 this.client 换成新一代——close 事件迟到时不比对就会
+      // 把刚起来的新一代 teardown 掉（cr-1954 实锤：background 后报「会话不可用」）
+      if (this.client === client && this.launched) {
         this.generation++;
         void this.teardown();
       }
@@ -477,10 +504,12 @@ export class BrowserService extends Service {
     this.createdTargets.clear();
     this.convTabs.clear();
     this.pending.clear();
+    this.adopting.clear();
     this.deferred = [];
     this.lastElements.clear();
     this.isMacPlatform = undefined;
     this.loginHold = false;
+    this.headful = false;
     this.launched = null;
     const profileHome = this.profileHome;
     this.profileHome = null;
@@ -580,24 +609,33 @@ export class BrowserService extends Service {
   }
 
   /** 附着既有 page target（弹窗跟随的 auto-attach 会话 / tabs select 的用户标签页） */
-  private async adoptPage(sessionId: string, info: CdpTargetInfo, waiting: boolean): Promise<void> {
+  private async adoptPage(sessionId: string, info: CdpTargetInfo): Promise<void> {
     const client = this.client;
     if (!client || client.closed || this.pages.has(info.targetId)) return;
-    if (waiting) await client.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => undefined);
-    // 弹窗按本服务视口仿真（与自建页一致）；用户已开的标签页不覆盖视口（tabs select 路径）
-    const ours = info.openerId !== undefined && this.createdTargets.has(info.openerId);
-    const page = await CdpPage.attach(client, sessionId, info.targetId, ours ? this.emuOptions() : { ...this.emuOptions(), viewport: null });
-    if (info.url) page.url = info.url;
-    this.register(page, ours);
-    if (ours) {
-      // 弹窗跟随：打开者是某会话的活动页 → 该会话切到新页
-      for (const [cid, stack] of this.convTabs) {
-        if (stack[stack.length - 1] === info.openerId) {
-          this.selectPage(cid, page);
-          this.ctx.logger.info(`[browser] 跟随新标签页：${info.url.slice(0, 80)}`);
-          break;
+    this.adopting.add(info.targetId);
+    try {
+      // 恒放行（cr-1954，见 wireEvents）：事件回报的 waitingForDebugger 不可信，非等待态下是 no-op
+      await client.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => undefined);
+      // 弹窗按本服务视口策略附着（与自建页一致）；用户已开的标签页不覆盖视口（tabs select 路径）
+      const ours = info.openerId !== undefined && this.createdTargets.has(info.openerId);
+      const page = await CdpPage.attach(client, sessionId, info.targetId, ours ? this.emuOptions() : { ...this.emuOptions(), viewport: null });
+      this.register(page, ours);
+      // attach 窗口期的事件未被路由（注册在其后）：url 以当帧 location 为准——事件快照常是
+      // 弹窗的初始 about:blank / 空串，而 background 的恢复清单与跨源检查点都读它
+      if (info.url) page.url = info.url;
+      await page.where().catch(() => undefined);
+      if (ours) {
+        // 弹窗跟随：打开者是某会话的活动页 → 该会话切到新页
+        for (const [cid, stack] of this.convTabs) {
+          if (stack[stack.length - 1] === info.openerId) {
+            this.selectPage(cid, page);
+            this.ctx.logger.info(`[browser] 跟随新标签页：${page.url.slice(0, 80)}`);
+            break;
+          }
         }
       }
+    } finally {
+      this.adopting.delete(info.targetId);
     }
   }
 
@@ -605,7 +643,7 @@ export class BrowserService extends Service {
     const list = this.deferred.splice(0);
     for (const { sessionId, info } of list) {
       if (this.pages.has(info.targetId) || this.pending.has(info.targetId)) continue;
-      void this.adoptPage(sessionId, info, false).catch(() => undefined);
+      void this.adoptPage(sessionId, info).catch(() => undefined);
     }
   }
 
@@ -668,8 +706,12 @@ export class BrowserService extends Service {
       if (this.running) await this.exclusive(async () => this.shutdown());
       return { ok: true, output: { closed: true } };
     }
+    if (action === 'open' && !(typeof args.url === 'string' && args.url.trim())) throw new Error('open 需要 url（目标地址）');
     // open / login 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
-    if (action === 'open' || action === 'login') args = { ...args, url: resolveOpenUrl(typeof args.url === 'string' ? args.url : '') };
+    //（login 可省略 url——沿用当前页，cr-1954；空白串不归一，否则 'https://' 空主机落 DNS 错误页）
+    if ((action === 'open' || action === 'login') && typeof args.url === 'string' && args.url.trim()) {
+      args = { ...args, url: resolveOpenUrl(args.url) };
+    }
     // login / background：换窗口形态要重拉浏览器——在锁外做（teardown → boot 是秒级，且 login 的「等用户」
     // 不是工具调用内的事：login 返回即交接，Agent 结束回合告诉用户）
     if (action === 'login' || action === 'background') return this.switchWindow(action, args, cid);
@@ -693,8 +735,10 @@ export class BrowserService extends Service {
 
   /**
    * login / background（cr-1816）：换窗口形态。
-   *   · login：以有界面重拉（登录态目录不变——login-<agentId>/），导航到 url，置交接态（挂起空闲回收）；
-   *     返回后 Agent 告诉用户「窗口已开，登录后告诉我」并结束回合
+   *   · login：以有界面重拉（登录态目录不变——login-<agentId>/），按快照恢复各会话页面、发起会话
+   *     导航到 url（省略 = 沿用当前页，cr-1954），置交接态（挂起空闲回收）；返回后 Agent 告诉用户
+   *     「窗口已开，登录后告诉我」并结束回合。本代已是有界面时不重拉（cr-1954：重拉 = 整窗重开、
+   *     页面状态全丢，用户看到的是重新加载后的站点首页）——原窗原页切到前台，仅按需导航
    *   · background：确认 cookie 落盘（Chrome 写盘有延迟——Network.getAllCookies 触发 flush 后再等一拍），
    *     以无界面重拉，恢复各会话活动页的 URL
    * endpoint 模式下两者都无意义（浏览器由用户保持打开）→ 如实报错。
@@ -705,31 +749,70 @@ export class BrowserService extends Service {
       throw new Error(`外接浏览器（endpoint）模式下 browser ${action} 无意义——浏览器由你保持打开，登录态与窗口形态归你管理`);
     }
     if (action === 'login') {
-      const url = String(args.url ?? '');
-      if (!url) throw new Error('login 需要 url（要让用户登录的站点地址）');
+      // url 省略 = 沿用当前页（有页面可沿用即可，不必让 Agent 复述地址）
+      const url = typeof args.url === 'string' && args.url.trim() ? args.url : '';
+      const current = this.pages.get(this.convTabs.get(cid)?.at(-1) ?? '')?.url ?? '';
+      const hasCurrent = Boolean(current) && current !== 'about:blank';
+      if (!url && !hasCurrent) throw new Error('login 需要 url（要让用户登录的站点地址）——当前会话尚无页面可沿用');
+      if (this.headful && this.running) {
+        this.loginHold = true;
+        this.armIdleTimer(); // 交接态：arm 即「挂起」（armIdleTimer 内判 loginHold）
+        return this.exclusive(async () => {
+          const page = await this.ensurePage(cid);
+          if (url) await page.navigate(url, this.timeoutMs, 0); // 省略 = 原页原样（不重新加载）
+          await this.activate(page);
+          const now = await page.where();
+          return { ok: true, output: { shown: true, url: now.url, title: now.title, hint: LOGIN_HINT } };
+        });
+      }
+      const restore = this.snapshotRestore();
       await this.reboot({ headful: true }, cid);
       this.loginHold = true;
-      this.armIdleTimer(); // 交接态：arm 即「挂起」（armIdleTimer 内判 loginHold）
+      this.armIdleTimer();
       return this.exclusive(async () => {
-        const page = await this.ensurePage(cid);
-        const nav = await page.navigate(url, this.timeoutMs, 0);
-        return { ok: true, output: { shown: true, url: nav.url, title: nav.title, hint: '窗口已打开——请用户在浏览器窗口完成登录；登录后调用 browser background 回到后台继续' } };
+        const { page } = await this.restorePages(restore, cid, url);
+        await this.activate(page);
+        const now = await page.where();
+        return { ok: true, output: { shown: true, url: now.url, title: now.title, hint: LOGIN_HINT } };
       });
     }
     // background：落盘确认 → 无界面重拉 → 恢复各会话页面
     await this.flushCookies();
-    const restore = [...this.convTabs.entries()].map(([c, stack]) => ({ cid: c, url: this.pages.get(stack[stack.length - 1] ?? '')?.url ?? '' })).filter((x) => x.url && x.url !== 'about:blank');
+    const restore = this.snapshotRestore();
     this.loginHold = false;
     await this.reboot({ headful: false }, cid);
     return this.exclusive(async () => {
-      const restored: Array<{ conversation: string; url: string }> = [];
-      for (const r of restore) {
-        const page = await this.ensurePage(r.cid);
-        await page.navigate(r.url, this.timeoutMs, 0).catch(() => undefined);
-        restored.push({ conversation: r.cid, url: page.url });
-      }
+      const { restored } = await this.restorePages(restore, cid, '');
       return { ok: true, output: { background: true, restored, hint: '已回后台；登录态在 login-<agentId>/ profile 里，下次启动直接复用' } };
     });
+  }
+
+  /** 各会话活动页快照（重拉前取——teardown 清页栈；login / background 重拉后按 URL 恢复） */
+  private snapshotRestore(): Array<{ cid: string; url: string }> {
+    return [...this.convTabs.entries()]
+      .map(([c, stack]) => ({ cid: c, url: this.pages.get(stack[stack.length - 1] ?? '')?.url ?? '' }))
+      .filter((x) => x.url && x.url !== 'about:blank');
+  }
+
+  /**
+   * 重拉后按快照恢复各会话页面；发起会话 cid 带 target（login 显式给了 url）时改导航到它。
+   * 返回 cid 的活动页与各会话落定 URL（background 回显）。
+   */
+  private async restorePages(restore: Array<{ cid: string; url: string }>, cid: string, target: string): Promise<{ page: CdpPage; restored: Array<{ conversation: string; url: string }> }> {
+    const restored: Array<{ conversation: string; url: string }> = [];
+    for (const r of restore) {
+      const page = await this.ensurePage(r.cid);
+      await page.navigate(r.cid === cid && target ? target : r.url, this.timeoutMs, 0).catch(() => undefined);
+      restored.push({ conversation: r.cid, url: page.url });
+    }
+    const page = await this.ensurePage(cid);
+    if (target && !restore.some((r) => r.cid === cid)) await page.navigate(target, this.timeoutMs, 0);
+    return { page, restored };
+  }
+
+  /** 把页面切到其窗口前台（有界面交接：用户看到的就是会话活动页） */
+  private async activate(page: CdpPage): Promise<void> {
+    await this.client?.send('Target.activateTarget', { targetId: page.targetId }).catch(() => undefined);
   }
 
   /** 以指定窗口形态重拉浏览器（登录态目录不变；会话页栈清空，由调用方恢复 URL）。cid 同冷启动进 W 层（cr-1812） */
@@ -1004,10 +1087,21 @@ export class BrowserService extends Service {
         if (!this.createdTargets.has(page.targetId)) {
           throw new Error('resize 只对 browser 自建的标签页生效（tabs select 附着的用户标签页不改视口）——用 open 新开标签页再 resize');
         }
+        const mobile = args.mobile === true;
+        // 有界面窗口的缺省 = 页面跟随窗口尺寸（cr-1954）：不带参数即回到该态，而非 1280×720 仿真
+        if (this.headful && args.width === undefined && args.height === undefined) {
+          await page.clearViewport();
+          this.lastElements.delete(cid);
+          await sleep(150);
+          const vp = await this.viewportOf(page);
+          return {
+            ok: true,
+            output: { width: vp.width, height: vp.height, mobile, innerWidth: vp.width, innerHeight: vp.height, followsWindow: true, ...(withElements ? await this.followElements(page, cid) : {}) },
+          };
+        }
         const px = (k: string, d: number): number => Math.min(RESIZE_MAX_PX, Math.max(1, Math.floor(num(k, d))));
         const width = px('width', DEFAULT_VIEWPORT.width);
         const height = px('height', DEFAULT_VIEWPORT.height);
-        const mobile = args.mobile === true;
         await page.setViewport({ width, height }, mobile);
         // 视口变了，旧索引坐标全数失效
         this.lastElements.delete(cid);

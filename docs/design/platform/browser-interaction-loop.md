@@ -1,7 +1,7 @@
 # browser 感知-动作环与协作原语（browser-interaction-loop）
 
 > 性质：域深设计——browser 工具的 LLM 可见动作面（22 个 action）如何映射到人机协作工作流：目标定位与可达性判定、页面按会话隔离、弹窗跟随、登录态跨源检查点、结果回显纪律。
-> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权两态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）；cr-1831 2026-12-18 新增 `resize`（运行时改视口——移动端调试；只动自建页）。
+> 状态：现行 · cr-1813 2026-12-17 成文（评估与裁决明细见 `cr/logs/cr-1813.md`；连接所有权两态见 [browser-connection-modes](browser-connection-modes.md)，执行层协议映射见 [browser-cdp-plan](../archive/platform/browser-cdp-plan.md)）；cr-1815 2026-12-17 文本定位排序修正（trim / 精确先于可见性 / 固定列克隆）；cr-1831 2026-12-18 新增 `resize`（运行时改视口——移动端调试；只动自建页）；cr-1954 2026-12-23 有界面三处根修（auto-attach 恒放行 / 有界面不套仿真视口 / login 幂等沿用当前页）+ `action:steps` 批量别名与参数 schema 顶层·步级单源。
 > 读者：改 `ac-browser/src`（动作面 / 门禁 / risk）或 `ac-cdp-core/src`（page / perceive）的人；写 browser 工具调用指引的 Agent。
 
 ## 一、设计目标
@@ -36,7 +36,7 @@ observe 层（tier 1）：
 | elements | all?, coords? | `{count,elements[],marker,truncated?}`——行形 `[n] <tag role> name [disabled] [offscreen] [@x,y]`；视口模式上限 100 / all 模式 300 |
 | query | selector \| text, exact?, limit? | `{total,matches:[{tag,text,rect,inView,visible,disabled?,covered?}]}` |
 | scroll | direction, amount? | `{scrollY,pageHeight,scrolled,note?}` |
-| resize | width?, height?, mobile? | `{width,height,mobile,innerWidth,innerHeight}`——不带参数恢复缺省 1280×720；mobile:true 按手机处理 viewport meta；只对自建标签页生效（tabs select 附着的用户页拒绝）；旧索引失效 |
+| resize | width?, height?, mobile? | `{width,height,mobile,innerWidth,innerHeight}`——不带参数恢复缺省（后台 = 1280×720 仿真；有界面窗口 = 清除仿真、页面跟随窗口尺寸，回显 `followsWindow:true`，cr-1954）；mobile:true 按手机处理 viewport meta；只对自建标签页生效（tabs select 附着的用户页拒绝）；旧索引失效 |
 | wait | ms? \| text \| selector | `{found,text\|selector,waitedMs}` 或 `{waited}` |
 | back / forward / reload | — | `{moved,url,title}` / `{url,title}` |
 | screenshot | name?, fullPage?, annotate? | `{file,relPath,annotated?,hint?}` |
@@ -67,10 +67,10 @@ inject 层（tier 3）：eval（awaitPromise 缺省开；js 为纯 JS）。
 |---|---|
 | 隔离粒度 | `convTabs: conversationId → targetId[]`（末项 = 活动页）；`lastElements` 按会话存；无 conversationId 的调用落 `_` 桶 |
 | 浏览器 | 仍是一壳一代（cr-1798 所有权语义不变）；多会话共享浏览器、各有活动页 |
-| auto-attach | boot 末 `Target.setAutoAttach(autoAttach, waitForDebuggerOnStart:false, flatten)`；新 page target：打开者是某会话活动页（`openerId` ∈ `createdTargets`）→ 弹窗跟随切为该会话活动页；否则只登记（`tabs` 可见、`select` 可附着）不抢 |
-| 附着 | `CdpPage.attach(client, sessionId, targetId, options)`：与 open 同一域启用链（Page/Runtime/Network/Log/DOM）；弹窗按服务视口仿真，用户已开标签页 `viewport:null` 不覆盖；设备度量参数单源 `deviceMetricsParams`，运行时 `setViewport`（resize）同此边界 |
+| auto-attach | boot 末 `Target.setAutoAttach(autoAttach, waitForDebuggerOnStart:false, flatten)`；新 page target **恒先 `Runtime.runIfWaitingForDebugger`**（cr-1954：Edge 对浏览器级 auto-attach 的新 target 扣住等放行——事件回报 `waitingForDebugger:false` 不可信；不放行 = window.open 弹窗停在 about:blank、opener 的同步调用永不返回）；打开者是某会话活动页（`openerId` ∈ `createdTargets`）→ 弹窗跟随切为该会话活动页；否则只登记（`tabs` 可见、`select` 可附着）不抢 |
+| 附着 | `CdpPage.attach(client, sessionId, targetId, options)`：与 open 同一域启用链（Page/Runtime/Network/Log/DOM）；弹窗与自建页同一视口策略（后台 = 仿真视口；有界面 = `viewport:null` 跟随窗口，cr-1954），用户已开标签页恒 `viewport:null`；locale / 时区覆盖对 window.open 弹窗报 `already in effect` 视为已到位（弹窗继承 opener 的覆盖，Chromium 按 target 记该状态）；设备度量参数单源 `deviceMetricsParams`，运行时 `setViewport`（resize）同此边界；登记后 `where()` 刷 url（attach 窗口期事件未路由） |
 | tabs | 列表过滤浏览器内部页（edge:// / chrome://），按 targetId 排序确定化；`select:n` 附着 + 切换（栈内已有则提到栈顶）；`closeTab:n` 关闭 |
-| 自建 target 窗口期 | `pending` 集合 + `creating` 计数：auto-attach 对自建 target 的镜像会话延后到 `flushDeferred`，防重复附着 |
+| 自建 target 窗口期 | `pending` 集合 + `creating` 计数：auto-attach 对自建 target 的镜像会话延后到 `flushDeferred`，防重复附着；`adopting` 集合：attach 在途的 target 不重复附着（同一弹窗会再收到 opener 会话镜像的第二次 attachedToTarget） |
 | teardown | 外接：`detachExternalBrowser(client, ours)` 只收 `createdTargets`（含弹窗）——用户自己开的页不动 |
 
 ### 3.4 检查点（risk 面）
@@ -109,6 +109,9 @@ steps 回显不带 `params`（摘要从结果字段派生：`clicked` / `typed` 
 | 文本定位排序：精确先于可见性；克隆与容器降到最低档（cr-1815） | Agent 实测反馈（AutoDL / element-plus）：「开机」精确命中 button 但在视口外，而 tr / 容器只是子串命中却在视口——可见性优先会让离屏真身永远排在容器之后；固定列克隆在视口里可点但点的是「看」的那份，真身才是意图目标 |
 | 页面按会话隔离到标签页粒度，不做浏览器上下文隔离 | 一壳一实例（activation.lock）多会话并行是既有形态；标签页级隔离消除索引互踩与页面互抢，cookie 共享与「并行任务共享登录态」限制（browser-connection-modes §五）一致 |
 | 弹窗跟随按 opener 归属，用户自开标签页只登记 | 跟随是工作流需要（OAuth / target=_blank）；用户手开的页不是 Agent 的活动页，抢过来 = 人机互踩 |
+| auto-attach 的 target 恒先 `runIfWaitingForDebugger`，不信事件回报的 waitingForDebugger（cr-1954） | 真机矩阵（Edge 159）：浏览器级 auto-attach 开启时 window.open 弹窗被扣住、opener 同步调用不返回（click / eval 一起超时）——`waitForDebuggerOnStart:false` 与事件 `waitingForDebugger:false` 都不改变它，立即 detach 也不放行；唯一解是 runIfWaitingForDebugger。非等待态下 no-op，恒发无代价（Playwright 同款） |
+| 有界面不套仿真视口（cr-1954） | login 交接窗是给人用的：页面跟随窗口尺寸是用户对「窗口」的全部预期（反馈：窗口拉大缩小页面不动）；仿真视口是给后台 Agent 的确定性布局（elements 坐标 / 截图）——按形态分流，resize 显式给尺寸仍可仿真 |
+| login 已是有界面时不重拉；url 可省略沿用当前页（cr-1954） | 重拉 = 整窗重开 + 页面重新加载，用户填到一半的表单与 SPA 内存态全丢（反馈「页面回到更早的默认页面」）；窗口已在，剩下的事只是切前台 |
 | 登录态检查点落在 risk 面的导航粒度 | 层级门禁是行为级（能做什么），「去哪个站」是数据级（去哪）；前者不能表达后者，后者用 risk 弹卡一次即可，页内动作不重复弹 |
 | wait 轮询改 Node 侧 | 原 MutationObserver 注入受单命令超时（35s）约束；交接要等几分钟。Node 侧 250ms 轮询 + `evalExpr` 单次短求值，`waitedMs` 如实回报 |
 | `type` 缺省替换 | 账本语义：`type` 的调用意图九成是「填入此值」；追加是显式 `append:true` |

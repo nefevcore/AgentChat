@@ -25,12 +25,12 @@ function tmpRoot(): string {
   return dir;
 }
 
-async function bootShellLike(dataRoot: string): Promise<Context> {
+async function bootShellLike(dataRoot: string, extra: Record<string, unknown> = {}): Promise<Context> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const [row, opts] of [
     [toolsRow, undefined], [llmRow, undefined], [loopRow, undefined],
-    [browserRow, { dataRoot, ephemeral: true }],
+    [browserRow, { dataRoot, ephemeral: true, ...extra }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts));
   }
@@ -42,7 +42,7 @@ async function bootShellLike(dataRoot: string): Promise<Context> {
 /** 夹具站：page1（长页 + 全部交互夹具）、page2、pop（弹窗目标） */
 function site(): { root: string; page1: string; page2: string } {
   const root = tmpRoot();
-  fs.writeFileSync(path.join(root, 'page1.html'), "<!doctype html><html><head><title>actions</title>\n<style>\nbody{margin:0;font:16px sans-serif}\n#spacer{height:3000px}\n#top{position:absolute;top:10px;left:10px}\n#mid{position:absolute;top:1500px;left:100px;width:200px;height:60px}\n#far{position:absolute;top:2950px;left:10px;width:700px}\n#far button,#far input,#far a,#far div,#covered{display:inline-block;margin:6px;vertical-align:top}\n#covered{position:relative}\n#cover{position:absolute;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,.25)}\n</style></head><body>\n<button id=\"top\" onclick=\"document.title='TOP'\">TOPBTN</button>\n<button id=\"mid\" onclick=\"document.title='MID'\">MIDBTN</button>\n<div id=\"spacer\"></div>\n<div id=\"far\">\n<input id=\"inp\" value=\"OLD\" placeholder=\"ph\">\n<button id=\"cf\" onclick=\"document.title=confirm('sure?')?'CONFIRMED':'CANCELLED'\">CFBTN</button>\n<button id=\"late\" onclick=\"document.title='LATE'\"><span> LATEBTN </span></button>\n<li style=\"display:none\">LATEBTN</li>\n<button id=\"dis\" disabled onclick=\"document.title='DIS'\">DISBTN</button>\n<span id=\"covered\"><button id=\"covbtn\" onclick=\"document.title='COV'\">COVBTN</button><span id=\"cover\"></span></span>\n<div role=\"button\" id=\"divbtn\" onclick=\"document.title='DIV'\">DivBtn</div>\n<a id=\"pop\" href=\"pop.html\" target=\"_blank\">POPLINK</a>\n<a id=\"nav\" href=\"page2.html\">NAVLINK</a>\n<span id=\"lateSpan\" style=\"display:none\">LATEMARK</span>\n</div>\n<h1>Head</h1>\n<p id=\"p1\">Para one para one para one para one para one para one para one para one para one para one.</p>\n<p id=\"p2\">Para two para two para two para two para two para two para two para two para two para two.</p>\n<p id=\"p3\">Para three para three para three para three para three para three para three para three three.</p>\n<script>setTimeout(function(){document.getElementById('lateSpan').style.display='inline'},600)</script>\n</body></html>");
+  fs.writeFileSync(path.join(root, 'page1.html'), "<!doctype html><html><head><title>actions</title>\n<style>\nbody{margin:0;font:16px sans-serif}\n#spacer{height:3000px}\n#top{position:absolute;top:10px;left:10px}\n#mid{position:absolute;top:1500px;left:100px;width:200px;height:60px}\n#far{position:absolute;top:2950px;left:10px;width:700px}\n#far button,#far input,#far a,#far div,#covered{display:inline-block;margin:6px;vertical-align:top}\n#covered{position:relative}\n#cover{position:absolute;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,.25)}\n</style></head><body>\n<button id=\"top\" onclick=\"document.title='TOP'\">TOPBTN</button>\n<button id=\"mid\" onclick=\"document.title='MID'\">MIDBTN</button>\n<div id=\"spacer\"></div>\n<div id=\"far\">\n<input id=\"inp\" value=\"OLD\" placeholder=\"ph\">\n<button id=\"cf\" onclick=\"document.title=confirm('sure?')?'CONFIRMED':'CANCELLED'\">CFBTN</button>\n<button id=\"late\" onclick=\"document.title='LATE'\"><span> LATEBTN </span></button>\n<li style=\"display:none\">LATEBTN</li>\n<button id=\"dis\" disabled onclick=\"document.title='DIS'\">DISBTN</button>\n<span id=\"covered\"><button id=\"covbtn\" onclick=\"document.title='COV'\">COVBTN</button><span id=\"cover\"></span></span>\n<div role=\"button\" id=\"divbtn\" onclick=\"document.title='DIV'\">DivBtn</div>\n<a id=\"pop\" href=\"pop.html\" target=\"_blank\">POPLINK</a>\n<button id=\"wopen\" onclick=\"window.open('pop.html','w','width=500,height=600')\">WOPEN</button>\n<a id=\"nav\" href=\"page2.html\">NAVLINK</a>\n<span id=\"lateSpan\" style=\"display:none\">LATEMARK</span>\n</div>\n<h1>Head</h1>\n<p id=\"p1\">Para one para one para one para one para one para one para one para one para one para one.</p>\n<p id=\"p2\">Para two para two para two para two para two para two para two para two para two para two.</p>\n<p id=\"p3\">Para three para three para three para three para three para three para three para three three.</p>\n<script>setTimeout(function(){document.getElementById('lateSpan').style.display='inline'},600)</script>\n</body></html>");
   fs.writeFileSync(path.join(root, 'page2.html'), "<!doctype html><html><head><title>page2</title></head><body><h1>Page Two</h1><a id=\"back\" href=\"page1.html\">BackLink</a></body></html>");
   fs.writeFileSync(path.join(root, 'pop.html'), '<!doctype html><html><head><title>pop</title></head><body><h1>Popup</h1></body></html>');
   return { root, page1: pathToFileURL(path.join(root, 'page1.html')).href, page2: pathToFileURL(path.join(root, 'page2.html')).href };
@@ -240,12 +240,25 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     }
     expect(tabs.some((t) => t.active && t.url.endsWith('pop.html'))).toBe(true);
     expect(await evalOf(ctx, 'location.href')).toContain('pop.html');
+    // cr-1954：window.open 弹窗——修复前停在 about:blank（弹窗空白）且 opener 的同步 window.open
+    // 永不返回；放行后弹窗真导航、opener 可继续动作
+    await ctx.browser.run('tabs', { select: tabs.find((t) => t.url.startsWith(page1))!.index });
+    await ctx.browser.run('click', { selector: '#wopen' });
+    tabs = [];
+    for (let i = 0; i < 30 && !tabs.some((t) => t.active && t.url.endsWith('pop.html')); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      tabs = await tabsOf(ctx);
+    }
+    expect(tabs.filter((t) => t.url.endsWith('pop.html')).length).toBe(2);
+    expect(await evalOf(ctx, 'document.title')).toBe('pop');
+    expect(await evalOf(ctx, '1+1')).toBe(2);
     // tabs select 切回原页；closeTab 收掉弹窗
     const home = tabs.find((t) => t.url.startsWith(page1))!;
     await ctx.browser.run('tabs', { select: home.index });
     expect(await evalOf(ctx, 'location.href')).toBe(page1);
-    const pop = (await tabsOf(ctx)).find((t) => t.url.endsWith('pop.html'))!;
-    await ctx.browser.run('tabs', { closeTab: pop.index });
+    for (const t of (await tabsOf(ctx)).filter((x) => x.url.endsWith('pop.html')).reverse()) {
+      await ctx.browser.run('tabs', { closeTab: t.index });
+    }
     await new Promise((r) => setTimeout(r, 300));
     expect((await tabsOf(ctx)).some((t) => t.url.endsWith('pop.html'))).toBe(false);
     // 标注截图
@@ -261,6 +274,51 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     const t2 = await tabsOf(ctx, 'c2');
     expect(t1.find((t) => t.active)!.url.startsWith(page1)).toBe(true);
     expect(t2.find((t) => t.active)!.url).toBe(page2);
+    await ctx.browser.run('close', {});
+  }, 120_000);
+
+  // cr-1954：有界面窗口（login 交接形态）——页面跟随窗口尺寸（此前恒 1280×720 仿真视口，窗口
+  // 拉大缩小页面不动）；window.open 弹窗跟随为活动页且 opener 不冻结；resize 显式尺寸仍可
+  // 仿真、不带参数回到跟随窗口
+  it('有界面：视口跟随窗口 / window.open 弹窗跟随且 opener 不冻 / resize 缺省回跟随（cr-1954）', async () => {
+    const { root, page1 } = site();
+    const ctx = await bootShellLike(root, { headful: true });
+    await ctx.browser.run('open', { url: page1 });
+    // 私有 client 仅测试观察：按窗口 id 改窗口尺寸，看视口是否跟着变
+    const client = (ctx.browser as unknown as { client: { send: (m: string, p?: Record<string, unknown>) => Promise<any> } }).client;
+    const { targetInfos } = await client.send('Target.getTargets');
+    const mine = targetInfos.find((t: { targetId: string; url: string }) => t.url.startsWith(page1));
+    const { windowId } = await client.send('Browser.getWindowForTarget', { targetId: mine.targetId });
+    const setBounds = async (width: number, height: number) => {
+      await client.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      await client.send('Browser.setWindowBounds', { windowId, bounds: { width, height } });
+      await new Promise((r) => setTimeout(r, 400));
+      return (await evalOf(ctx, '[innerWidth, innerHeight]')) as number[];
+    };
+    const [w1, h1] = await setBounds(900, 600);
+    const [w2, h2] = await setBounds(1100, 700);
+    // 窗口宽 +200 / 高 +100 → 视口同幅变化（跟随窗口；仿真视口下恒 1280×720 不动）
+    expect(w2 - w1).toBe(200);
+    expect(h2 - h1).toBe(100);
+    // window.open 弹窗：跟随为活动页、真的导航了（修复前停在 about:blank 且 opener 冻结）
+    await ctx.browser.run('click', { selector: '#wopen' });
+    for (let i = 0; i < 30 && !(await evalOf(ctx, 'document.title')); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await evalOf(ctx, 'document.title')).toBe('pop');
+    expect(await evalOf(ctx, '1+1')).toBe(2);
+    // resize：显式尺寸照常仿真；不带参数回到跟随窗口（在主窗口页上验——弹窗窗口本身可能只有几百宽）
+    await ctx.browser.run('tabs', { select: (await tabsOf(ctx)).find((t) => t.url.startsWith(page1))!.index });
+    const fixed = await ctx.browser.run('resize', { width: 375, height: 812 });
+    expect(fixed.output).toMatchObject({ innerWidth: 375, innerHeight: 812 });
+    const reset = await ctx.browser.run('resize', {});
+    expect(reset.output).toMatchObject({ followsWindow: true });
+    // 清除仿真后渲染进程重排是异步的：满载下回显可能仍是旧值，轮询到落定再断言
+    expect(reset.output!.innerWidth as number).toBeGreaterThan(800);
+    // background 回后台：重拉后会话活动页按快照恢复。修复前旧 ws 的 close 事件迟到，
+    // 把刚 boot 的新一代 teardown 掉——background 报「会话不可用」
+    const back = await ctx.browser.run('background', {});
+    expect(back.ok).toBe(true);
+    expect(back.output!.restored as Array<{ url: string }>).toEqual([expect.objectContaining({ url: expect.stringContaining('page1') })]);
+    expect(await evalOf(ctx, '[innerWidth, document.title]')).toEqual([1280, 'actions']);
     await ctx.browser.run('close', {});
   }, 120_000);
 });
