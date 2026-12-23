@@ -1,6 +1,6 @@
 {
- "scannedHead": "9c415d29bb79fa7f393ce1101759bcda4c8e7177",
- "generatedAt": "2026-12-23T14:41:16.345Z",
+ "scannedHead": "94532c09829947d6b13626aa94f6386dd4f83b9f",
+ "generatedAt": "2026-12-23T15:28:28.809Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7595,6 +7595,11 @@
     "sha": "befacbf0a55b2b21f2b45159d270fb3edf044fe4",
     "date": "2026-11-29",
     "subject": "feat(inbound): cr-1403 P1.5 宿主前置三处——① inbound 入 RunOrigin+SESSION_ORIGINS（respondersOf 判无人）② stream-bridge 投影处 onFrame 钩子 + post-office/frame-projected 事件（宿主行可订阅，终稿捕获观察面）③ spawnToTarget 快照面 model/approval/tools/levels 经信封 meta 贯通 + ToolCall.meta 透传 + HostToolIdentity 扩 runId/meta；run-started 帧投影补 runId（配对绑定键）"
+   },
+   {
+    "sha": "88f8df2909349b9a89a520ec2cd15bc8d838367c",
+    "date": "2026-12-23",
+    "subject": "feat(shell): cr-1974 残余收口——子会话 workdir 物化（shims sandboxWorkdir / sandboxAllowedPaths 第二层读会话快照 workdir，层序 挂载 > 快照 > 显式 security.workdir > files/<id> 与 effectiveConfigOf 同序；不限来由；宿主 workspace-files 树 + readBases 同源读 session.json 快照——子会话 fs 基准与文件树 = 父挂载根，此前 files/<id>）+ 等人超时出账（票扫 close 超龄 pending 提问卡，TTL settings.subagent.ticketWaitingTimeoutMs 缺省 30min，null/0 = 不超时；answerOp 如实回 status）+ 架构档「等人」分叉记档。验收跟进：M1 订阅先于 boot 扫（重启形态 closed 落空 → blocker 永久残留——运行时复现后修 + 两次 boot 用例）；L2 候选只认 ask_questions（审批卡归卡期限）；L1 task/inbound 快照无 workdir 写者措辞纠正（cr-1403 四键不含）；L3 注释。安全边界：快照 workdir 唯一写者 spawnInProcess ← 宿主登记表，用户消息不可达。验证：typecheck 0 / deps 0 / eslint 0 / 定向七包 0 / test:unit 5889"
    }
   ],
   "1404": [
@@ -14564,6 +14569,23 @@
     "sha": "ce8d623e10966816e5653b5a43a98bb08b232a6b",
     "date": "2026-12-23",
     "subject": "feat(subagent): cr-1973 通用任务账第二步第一批——对账补结（boot 即扫 + 60s：票面在飞派活按子会话账本 run-end 事实补结，走 onRunStarted→onRunSettled 同函数；已绑只认该 run，未绑按 envelopeId 结构键优先回落最早 run-end；per-门活跃会话短路不读账本；账面修正不投通知）+ 等人事实接 blockers（订阅 durable-interaction opened/replied/closed 按 key 归派活；active() 扩为 ∨ blockers 非空——子提问即收束票 done 但等人仍在，<active_tickets> 置顶带「等人 N」+ 代答指引）+ lineage kind 宽进收口（'inbound'→'external' 中性词，存量票 parseTicket 宽进映射）。验收跟进：typecheck 测试类型修（vitest 绿掩盖 exit 2）；对账稳态短路。验证：typecheck / deps / eslint 0；test:unit 5879；定向四包 703 用例；运行时探针：票 done 不停 working / ask 后 blockers 1 条 / 代答出账"
+   },
+   {
+    "sha": "5f13fd63388b877fa96cd8ded20f6ab6deb47080",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1973 功能提交 + 台账提交）"
+   }
+  ],
+  "1974": [
+   {
+    "sha": "94532c09829947d6b13626aa94f6386dd4f83b9f",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1974 登记（#session #tickets）"
+   },
+   {
+    "sha": "88f8df2909349b9a89a520ec2cd15bc8d838367c",
+    "date": "2026-12-23",
+    "subject": "feat(shell): cr-1974 残余收口——子会话 workdir 物化（shims sandboxWorkdir / sandboxAllowedPaths 第二层读会话快照 workdir，层序 挂载 > 快照 > 显式 security.workdir > files/<id> 与 effectiveConfigOf 同序；不限来由；宿主 workspace-files 树 + readBases 同源读 session.json 快照——子会话 fs 基准与文件树 = 父挂载根，此前 files/<id>）+ 等人超时出账（票扫 close 超龄 pending 提问卡，TTL settings.subagent.ticketWaitingTimeoutMs 缺省 30min，null/0 = 不超时；answerOp 如实回 status）+ 架构档「等人」分叉记档。验收跟进：M1 订阅先于 boot 扫（重启形态 closed 落空 → blocker 永久残留——运行时复现后修 + 两次 boot 用例）；L2 候选只认 ask_questions（审批卡归卡期限）；L1 task/inbound 快照无 workdir 写者措辞纠正（cr-1403 四键不含）；L3 注释。安全边界：快照 workdir 唯一写者 spawnInProcess ← 宿主登记表，用户消息不可达。验证：typecheck 0 / deps 0 / eslint 0 / 定向七包 0 / test:unit 5889"
    }
   ]
  }
