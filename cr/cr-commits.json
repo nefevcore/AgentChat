@@ -1,6 +1,6 @@
 {
- "scannedHead": "82bf551b16d9eb76a6c854b043fdba8a5d110483",
- "generatedAt": "2026-12-23T01:00:39.022Z",
+ "scannedHead": "69122a4def1a0f3de63f60419eac49f98982e112",
+ "generatedAt": "2026-12-23T02:09:01.666Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14238,6 +14238,23 @@
     "sha": "e9d9e6c9418373aaa1b6c2c644748d2326e382bc",
     "date": "2026-12-23",
     "subject": "feat(host-face): cr-1953 注册面 contribute 源头校验——段位 + 工具名/段名唯一性 boot 期 throw，断「宿主拼错位」一类（cr-1952 边界项落地）；段位解析并源 resolveSectionPlacement（本地段 registerPromptSection 内联块退役，显式 order 优先、缺省回落惯例表——原壳侧表值优先静默忽略自报 order）；壳侧 registerSection catch-all 退役（hasPromptSection 前置判定：契约内重名 warn 拒装、本地 owner 在场跳过）；ac-host-face +依赖 ac-agent-loop；设计档案段位规则表；回归锁 +14 例"
+   },
+   {
+    "sha": "592f244e3aa1e1253420a55a84bfc5f03807e120",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1953 功能提交 + 台账提交）"
+   }
+  ],
+  "1954": [
+   {
+    "sha": "69122a4def1a0f3de63f60419eac49f98982e112",
+    "date": "2026-12-23",
+    "subject": "fix(browser): cr-1954 有界面窗口三处根修 + steps 批量别名——用户实测四条反馈：① steps 只是参数不是 action，按描述填 action:'steps' 即被 enum 拒、steps.items 是手抄 8 参数子集 → action enum +steps 别名、参数 schema 抽 ACTION_PARAMS 顶层/步级单源、buildCmd 键清单同源派生；② 登录窗页面不随窗口调整（attach 恒套 1280×720 仿真视口）→ 服务记本代 headful，有界面下自建页与弹窗 viewport:null、resize 不带参数回跟随窗口（followsWindow）；③ 点开新页的按钮弹空白页——真机矩阵实锤 Edge 对浏览器级 auto-attach 的新 target 扣住等 runIfWaitingForDebugger（waitForDebuggerOnStart:false 与事件回报 waitingForDebugger:false 均不可信；window.open 同步调用让 opener 整页冻结），叠加弹窗继承 opener locale 覆盖致 attach 抛 already in effect → wireEvents 恒先放行（非等待态 no-op）+ adopting 在途守卫、CdpPage.attach 容错继承覆盖；④ login 后页面回到更早默认页（每次 login 都 teardown 重开整窗再导航到 Agent 复述的 url）→ 已是有界面时不重拉（原窗原页切前台）、url 可省略沿用当前页、重拉前 snapshotRestore 各会话页重拉后 restorePages；adoptPage 登记后 where() 刷 url；顺带根修既有竞态：ws close 回调读 this.client?.closed 判断线，reboot 已把 this.client 换成新一代——旧 ws close 迟到即 teardown 新一代（background 后「会话不可用」），改比对闭包捕获的 client 是否仍是当前代。真浏览器 +2 用例（有界面视口跟随 / window.open 弹窗跟随且 opener 不冻 / resize 回跟随 / background 带弹窗恢复；login 无 url 无当前页 fail-loud）+ 既有 login→background 段补二次 login（pid 不变、状态保留）、fake ws +1、gate +1；设计档 interaction-loop §3.1/§3.3/§五、connection-modes §3.3b/§五/§七；tool-catalog 重生成；常驻隐藏窗口路线经评估不做（7×24 暴露带登录态的调试口，与 cdp-plan §6 暴露窗口裁决相悖）"
+   },
+   {
+    "sha": "69486f3430e4d33d8673d441b4aca5c334032fd2",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1954 登记（#browser #bugfix）——功能提交的事故 / 根因 / 改动面 / 探针矩阵 / 裁决见 cr/logs/cr-1954.md"
    }
   ]
  }
