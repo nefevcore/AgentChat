@@ -1,7 +1,7 @@
 # 全局配置声明契约（global-config-declaration）
 
 > 性质：域深设计——实例级全局配置键的元数据单源（owning 包自述）、构建期聚合投影，与设置「通用」节的声明驱动渲染；附全仓全局配置点普查与分流裁决。
-> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节；cr-1692 2026-12-10 同节并列「工具审批」新会话初值行（会话键，非本契约——分界见 §四 / §七）；cr-1694 2026-12-10 权限审批缺省处置迁回「通用」节；cr-1698 2026-12-10 字段 `section` 面板路由机制整体退役——实例级配置项一律渲染在「通用」节；cr-1757 2026-12-15 组级 `section` 路由 + 节声明 `globalConfigSections`——实例级配置按域归节（权限审批 / 文件 / 记忆归档 / 入向通道 / MCP 服务器 / 远程设备），通用只留跨域项（开发者模式 / 时区）；cr-1759 2026-12-15 审批 Agent 层并入四档（§四 permission-gate 行值域说明）；cr-1760 2026-12-15 **per-Agent 单元字段进声明面**（§八：`agentConfig` 契约 + 派生全局组 + Agent 设置「行配置」分区；`ExtensionMeta.fields` 退役，cr-1684「per-Agent 全局默认层不进声明面」裁决作废）；cr-1762 2026-12-15 基座视图写读分离修复（「行内 config」与「全局默认层」两个载体正名，§二分界表）；cr-1763 2026-12-15 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举 / 布尔补「缺省」徽章（§七裁决表）；cr-1764 2026-12-15 补齐 group / subagent / fs-tools 单元声明（协作与委派节；fs-tools.versioning 全局层键名统一——`settings.fileVersions.versioning` 分叉收编）；web-tools per-Agent 读取面退役；cr-1771 2026-12-16 节声明与域行叶增分区 `group`（§3.1 / §3.5——左树常用区置顶，order 收为组内序）；cr-1793/1794 2026-12-16 issue 功能退役（`issue-tools` 单元与「ISSUE 反馈」节摘除，存量 `settings.issue-tools.*` 旧字段忽略）；cr-1798 2026-12-17 补 `browser` 单元（连接模式 / 外接端点）与新节「浏览器」
+> 状态：现行 · cr-1684 2026-12-10；cr-1686 2026-12-10 增 `enumLabels` 候选文案、下拉绑现值；cr-1688 2026-12-10 `settings.permission-gate.onAsk` 开放 `allow-full`；cr-1690 2026-12-10 字段 `section` 面板路由——权限审批缺省处置迁入「默认会话设置」节；cr-1692 2026-12-10 同节并列「工具审批」新会话初值行（会话键，非本契约——分界见 §四 / §七）；cr-1694 2026-12-10 权限审批缺省处置迁回「通用」节；cr-1698 2026-12-10 字段 `section` 面板路由机制整体退役——实例级配置项一律渲染在「通用」节；cr-1757 2026-12-15 组级 `section` 路由 + 节声明 `globalConfigSections`——实例级配置按域归节（权限审批 / 文件 / 记忆归档 / 入向通道 / MCP 服务器 / 远程设备），通用只留跨域项（开发者模式 / 时区）；cr-1759 2026-12-15 审批 Agent 层并入四档（§四 permission-gate 行值域说明）；cr-1760 2026-12-15 **per-Agent 单元字段进声明面**（§八：`agentConfig` 契约 + 派生全局组 + Agent 设置「行配置」分区；`ExtensionMeta.fields` 退役，cr-1684「per-Agent 全局默认层不进声明面」裁决作废）；cr-1762 2026-12-15 基座视图写读分离修复（「行内 config」与「全局默认层」两个载体正名，§二分界表）；cr-1763 2026-12-15 「Agent 行为」目录派生节退役——五单元按域各归 + 枚举 / 布尔补「缺省」徽章（§七裁决表）；cr-1764 2026-12-15 补齐 group / subagent / fs-tools 单元声明（协作与委派节；fs-tools.versioning 全局层键名统一——`settings.fileVersions.versioning` 分叉收编）；web-tools per-Agent 读取面退役；cr-1771 2026-12-16 节声明与域行叶增分区 `group`（§3.1 / §3.5——左树常用区置顶，order 收为组内序）；cr-1793/1794 2026-12-16 issue 功能退役（`issue-tools` 单元与「ISSUE 反馈」节摘除，存量 `settings.issue-tools.*` 旧字段忽略）；cr-1798 2026-12-17 补 `browser` 单元（连接模式 / 外接端点）与新节「浏览器」；cr-1981 2026-12-24 补 `auto-title` 单元（会话命名模型 / 连接——辅助功能模型进声明面，派生组归「模型管理」节；§8.5）
 > 读者：要新增或修改 `config.json` 实例级配置键或 per-Agent 单元字段的行包作者；要给设置面板加配置点 / 设置节的人。
 
 ## 一、设计目标
@@ -119,7 +119,7 @@
 
 ### per-Agent 设置单元——进声明面（cr-1760，取代 cr-1684「不进声明面」裁决）
 
-同一单元键 `settings.<unit>.<name>` 在链上住三个层（Agent 差异层 `agents/<id>/<unit>.json` / 工作区层 `meta/workspaces.json` 条目 `settings.<unit>`〔cr-1803〕/ 全局默认层 `config.json settings.<unit>`）：owning 包在声明模块导出 `agentConfig: AgentConfigGroup[]`（§八），聚合器收进目录 `agentConfig` 并**派生**每组一份全局组——全局默认层有了声明驱动的编辑面（此前「插件与装配」抽屉是唯一编辑面，且写读载体分离——见 cr-1762）。已声明 10 单元（节落点按域各归，cr-1763 / cr-1764）：`shell-tools` / `run-code`（→「命令与执行」）/ `memory`（→「记忆归档」）/ `skill`（→「技能」）/ `group` / `subagent`（→「协作与委派」）/ `fs-tools`（→「文件」）/ `mcp`（→「MCP 服务器」）/ `permission-gate`（→「权限审批」）/ `browser`（→「浏览器」，cr-1798——连接模式 / 外接端点）。不进声明面（专属行承载）：`security`（沙箱允许路径——Agent 设置专属行 cr-1732）/ `persona`（人格文档分区承载 AGENTS.md；persona.json text/file 是装配内联兜底）。**退役**：`web-tools` per-Agent 键（UI 2026-09-03 退役，读取面 cr-1764 一并清——缺省源归「搜索引擎」池页，不复活）；`issue-tools` 单元与「ISSUE 反馈」节（cr-1794 随 issue 功能退役一并摘除；存量 `settings.issue-tools.*` 旧字段忽略不销毁）。注：`collab` 不是单元——是 `messaging-tools` 行的工具前缀，其 settings 键为 `group`。
+同一单元键 `settings.<unit>.<name>` 在链上住三个层（Agent 差异层 `agents/<id>/<unit>.json` / 工作区层 `meta/workspaces.json` 条目 `settings.<unit>`〔cr-1803〕/ 全局默认层 `config.json settings.<unit>`）：owning 包在声明模块导出 `agentConfig: AgentConfigGroup[]`（§八），聚合器收进目录 `agentConfig` 并**派生**每组一份全局组——全局默认层有了声明驱动的编辑面（此前「插件与装配」抽屉是唯一编辑面，且写读载体分离——见 cr-1762）。已声明 11 单元（节落点按域各归，cr-1763 / cr-1764）：`shell-tools` / `run-code`（→「命令与执行」）/ `memory`（→「记忆归档」）/ `skill`（→「技能」）/ `group` / `subagent`（→「协作与委派」）/ `fs-tools`（→「文件」）/ `mcp`（→「MCP 服务器」）/ `permission-gate`（→「权限审批」）/ `browser`（→「浏览器」，cr-1798——连接模式 / 外接端点）/ `auto-title`（→「模型管理」，cr-1981——会话命名的模型 / 连接）。不进声明面（专属行承载）：`security`（沙箱允许路径——Agent 设置专属行 cr-1732）/ `persona`（人格文档分区承载 AGENTS.md；persona.json text/file 是装配内联兜底）。**退役**：`web-tools` per-Agent 键（UI 2026-09-03 退役，读取面 cr-1764 一并清——缺省源归「搜索引擎」池页，不复活）；`issue-tools` 单元与「ISSUE 反馈」节（cr-1794 随 issue 功能退役一并摘除；存量 `settings.issue-tools.*` 旧字段忽略不销毁）。注：`collab` 不是单元——是 `messaging-tools` 行的工具前缀，其 settings 键为 `group`。
 
 ### 未纳入（缺口或裁决）
 
@@ -140,6 +140,7 @@
 | `scripts/gen-row-catalog.mjs` | 投影并入 `globalConfig`（gen 即红） |
 | `packages/ac-host-webui/src/web-api.ts` | `config/schema` RPC |
 | `packages/*/src/global-config.ts` | 各 owning 包声明模块（§四清单） |
+| `packages/ac-shell-rows/src/aux-model.ts` | 辅助功能模型引用纯解析（`resolveAuxModel`：工作区 > Agent > 全局 > run 路由模型，值按层整体采用）；单测 `tests/aux-model.test.ts`（§8.5） |
 | `packages/ac-client-ui-settings/client/generalModel.ts` | 声明 → 控件映射 / 取值 / 默认态 / 提交类型闸（纯函数）；单测 `tests/general-model.test.ts` |
 | `packages/ac-client-ui-settings/client/components/DeclaredGroupsSection.vue` | 声明驱动节：按 `props.section` 过滤目录组泛化渲染（通用 / 目录派生节 / 域行节追加三形态挂载） |
 | `packages/ac-client-ui-settings/client/sectionTree.ts` | 左树叶派生：`deriveSectionLeaves`（域行叶）+ `mergeSectionLeaves`（∪ 目录节叶，同 id 域行优先、order 同轴）+ `groupSectionLeaves`（按分区 `group` 分块，cr-1771） |
@@ -186,6 +187,8 @@
 | 声明字段加 `agentDescription`（可选，cr-1760） | 同一字段在两个面板的措辞按 scope 分述（审批 onAsk：全局说明讲「对未单独配置的全体 Agent 生效」、Agent 说明讲「对本 Agent 的全部会话生效；委派子任务不继承」）——一份值域 + 两份说明，比两份声明少一个走散面。派生全局组剥除该键 |
 | 基座视图对声明单元只读 + 行装载 config 正名（cr-1762） | cr-1682 基座视图的「配置 / 全局默认」钮写 `shell.patch.yml` 行条目 config（cordis options 基线），Agent 视图却按 `config.json settings.<unit>` 展示「继承」——写面与消费面载体分离，用户以为改了全局默认而消费方读不到。两个载体各有正当语义（装配 config vs 设置分层全局层），不能合并；修法 = 正名 + 分工：声明单元的参数配置归设置面板（cr-1760 两个 scope），基座对其只读；未声明单元保留行装载 config 编辑（装配轴唯一 UI 面）。不做「把钮改写 config.json」——那会让基座视图承担第二个设置面的职责 |
 | 设置左树按分区分块，分区随节声明 / 席位 meta 自述（cr-1771） | cr-1757 后左树 17 叶单轴平铺：目录节挑了 13–22 段，首配必需的「模型管理」（order 20）落到第 11 位；Agent 设置 / 通用 order 同为 10，先后靠注册序。根因 = `order` 一个数兼管「主次」与「组内序」，且三个叶源（域行 / 目录节 / 插件页签）共用一条轴而无约定。分区进声明（`group`，缺省 capability）：常用区必须显式认领，新节不再挤占常用位；延续「树叶不在壳内硬编码」——壳只持块序与呈现。呈现不折叠、不画区名（用户裁决）：17 叶三块靠分隔线即可辨主次，可折叠组多一层交互与折叠态记忆，不值 |
+| 辅助功能模型单元名取行 id `auto-title`，不立概念单元 `aux-models`（cr-1981） | Agent 面板「行配置」分区只列 `rows.includes(unit)` 的单元（未装备的行不跑，配置无意义）——仓库既有 10 单元名全部 = 行 id；概念单元在 Agent 层不可达，除非扩契约（组级 `rows` 消费行清单——单元 ↔ 行多对多）。单消费方不预埋（最少抽象）：审查行落地时按同形态立自己行的单元，解析器按单元原值取、与单元名无关 |
+| 缺省不是常量的单元不设 `default`，缺省语义写进 `description`（cr-1981） | `default` 契约 = 行实现的兜底常量本体（面板据此画 placeholder「缺省 X」/ 非默认态 / 恢复缺省参照）；标题模型未配置时的回落是 run 路由模型——每会话不同，无常量可引。写哨兵串进 `default` 会让「显式值 = default」的非默认判定失真；文本字段无「缺省」徽章（枚举 / 布尔才有），用户从说明位读缺省语义 |
 
 ## 八、per-Agent 单元字段声明（agentConfig，cr-1760）
 
@@ -231,3 +234,17 @@
 | 基座视图（`AgentBaseView` / `RowDrawer`）的内联 config 编辑按现值推断控件 | cr-1762：声明单元在基座三处（Shell / Agent 视图 + 抽屉）只读（指路设置面板）；Agent 视图内联编辑只认 `configKeys` 声明（不再按两层现值并集推断）；`shell.patch.yml` 行条目 config 正名「行装载 config」（此前错叫「全局默认」——写读分离事故根因） |
 | `settings.fileVersions.versioning`（陈旧写档位全局层旧键，cr-1764） | 分叉形态：Agent 层读 `settings['fs-tools'].versioning`、全局层却住 `fileVersions` 组——同一参数两个键名违背「同一单元键住两层」。统一为 `fs-tools` 单元派生组（声明跟随名字锚住 ac-fs-tools，缺省常量本地声明——伴生装配不入 deps，与 ac-file-snapshots 兜底常量的相等由源码对账锁把守）；消费方 `applySettings` 新键优先、旧键兼容读取一个版本期；`maxBytes` 留 `fileVersions`（它是版本链存储参数，非 fs-tools 行为参数） |
 | web-tools per-Agent `settings['web-tools']` 读取面（cr-1764） | UI 2026-09-03 已退役（缺省源归全局「搜索引擎」池页）但读取面留着——cr-1764 用户裁决不复活进声明面：`WebToolsSettings` 形状接口 + web_search / web_fetch 两处 `settingsOf(…, 'web-tools')` 一并删除，存量键静默忽略；缺省链收敛为 args → 池条目 → 行配置 → 内置缺省 |
+
+### 8.5 示例：缺省不是常量的单元（`auto-title`，cr-1981）
+
+会话命名（auto-title 行）用什么模型起标题——此前恒用 run 的路由模型（主模型干 24 字的活）。声明住 `packages/ac-shell-rows/src/global-config.ts`：
+
+| 要点 | 做法 |
+|---|---|
+| 单元 = 行 id `auto-title` | §8.3 行配置分区按已装备行筛单元——未装备 auto-title 行的 Agent 不跑该行、配置无意义，面板自然不列；不立概念单元 `aux-models`（裁决见 §七） |
+| 字段 `model` / `provider`（两个 `string`） | 无模型选择类控件（候选 = 模型管理的池条目，运行时数据、构建期声明不可知）。值是二元组，消费方按层整体采用——`resolveAuxModel`：工作区 > Agent > 全局 > run 路由模型；仅填 provider 不算配置；provider 不跨层继承（它限定的是自己那层登记的 model） |
+| 缺省 = 「回落会话模型」写进 `description`，不设 `default` | 回落值每会话不同，无实现常量可引；placeholder 由 `default` 派生、文本字段无「缺省」徽章——缺省语义只能由说明位承载（裁决见 §七） |
+| 派生组归「模型管理」节（`section: 'llmPools'`，节声明随组同居） | 用户按「哪个模型干什么」找配置——模型域节比通用节可发现；词条 / 分区 / 叶序同 ui-llm-pool 席位条目（域行在场时席位优先，节声明是摘掉域行后的兜底叶） |
+| 未知模型 fail-soft | 配置了的模型连接池解析不到 provider（未登记 / 连接已删）→ 消费方 `auto-title.ts` `titleModel` 经 `llm.resolveProvider` 现判 → stderr warn + 回落会话模型（标题是装饰性面，host-shell-decisions D13 判据 ⑤） |
+
+扩展位（cr-1981 记档）：tool 调用安全审查行落地时，审查模型按同形态立该行自己的单元字段（`auxModelOf` / `resolveAuxModel` 按单元原值取，与单元名无关）；整理轮（session_digest）不换模型——它是带工具的完整 run，牵动 frozen prefix / settingsFingerprint，另议。

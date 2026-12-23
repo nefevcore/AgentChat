@@ -11,6 +11,9 @@
 //   loop/run-started   暂存（路由终值 model/provider + 首条用户消息）
 //   loop/after-step    首个完成步 → 结合 Agent 首步思考/正文生成（标题
 //                      概括「这轮在谈什么」；工具轮里用户消息常只是「继续」）
+//   标题模型（cr-1981）：声明单元 auto-title 的 model / provider（工作区 > Agent >
+//                      全局，aux-model.ts）> 暂存的 run 路由模型；配置了的模型连接池
+//                      解析不到 provider → warn + 回落（装饰性面 fail-soft）
 //   → title.set 服务帧（cr-1175）→ 宿主 singles 行 write-if-absent
 //     + 前端 live 通知（D7——§4.5）
 //   loop/after-run     兜底（run 夭折/无步完成 → 截断回落，会话不留无名列）
@@ -28,6 +31,8 @@ import { DATE_SNAPSHOT_PREFIX, cleanTitle, fallbackTitle, isArchiveReviewRun, ti
 import { isSingleSessionId, readSessionTitle } from 'ac-ledger';
 import type { LoopRunRequest, LoopStepRecord } from 'ac-agent-loop';
 import { sessionOriginOf } from 'ac-agents'; // 会话身份归一（cr-1889：存量 'viewer' 读侧同 direct）
+import { settingLayers } from 'ac-agents-core'; // 设置分层读取器（标题模型三层取数，cr-1981）
+import { AUTO_TITLE_UNIT, resolveAuxModel, RUN_MODEL_LAYER, type AuxModelRef } from './aux-model.ts';
 
 /** 行配置（boot 装配参数） */
 export interface AutoTitleRowOptions {
@@ -37,16 +42,15 @@ export interface AutoTitleRowOptions {
   postOfficeAddress?: string;
 }
 
-/** 待命名 run（暂存态） */
-interface StagedTitle {
-  model: string;
-  provider?: string;
+/** 待命名 run（暂存态）——model / provider = run 路由模型，标题模型未配置 / 路由不到时的回落 */
+interface StagedTitle extends AuxModelRef {
   userText: string;
 }
 
-/** llm 服务面的结构子集（chat 聚合调用——思考型模型另行禁用思考） */
+/** llm 服务面的结构子集（chat 聚合调用——思考型模型另行禁用思考；resolveProvider = 连接池路由判定，抛错 = 未知模型） */
 interface LlmChatFace {
   chat(input: Record<string, unknown>): Promise<{ text: string }>;
+  resolveProvider?(query: AuxModelRef): string;
 }
 
 function errText(err: unknown): string {
@@ -96,6 +100,29 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
         }
       };
 
+      /**
+       * 标题模型（cr-1981）：声明单元 auto-title 的 model / provider（工作区 > Agent >
+       * 全局，resolveAuxModel）> 暂存的 run 路由模型。配置了的模型连接池解析不到
+       * provider（未登记 / 连接已删）→ warn + 回落——标题是装饰性面，不放大为失败。
+       * 每次 fire 现读（配置轴 = 文件 / config 服务，与设置链其他消费方同款不缓存）。
+       */
+      const titleModel = (service: LlmChatFace, item: StagedTitle, conversationId: string): StagedTitle => {
+        const layers = settingLayers(ctx, { agentId: options.agentId, conversationId });
+        const picked = resolveAuxModel({
+          workspace: layers.workspaceUnit(AUTO_TITLE_UNIT),
+          agent: layers.agentUnit(AUTO_TITLE_UNIT),
+          global: layers.globalUnit(AUTO_TITLE_UNIT),
+        }, item);
+        if (picked.layer === RUN_MODEL_LAYER) return item;
+        try {
+          service.resolveProvider?.(picked.value);
+        } catch (err: unknown) {
+          process.stderr.write('[auto-title] 标题模型（' + picked.layer + '）路由不到连接，回落会话模型：' + errText(err) + '\n');
+          return item;
+        }
+        return { userText: item.userText, ...picked.value };
+      };
+
       /** 处置暂存项：生成 → 回落 → 投递（全程不抛——装饰性面不放大为 run 失败） */
       const fire = async (conversationId: string | undefined, agentFirstOutput?: string): Promise<void> => {
         if (conversationId === undefined) return;
@@ -106,7 +133,7 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
         let title = '';
         try {
           const service = ctx.get('llm', false) as LlmChatFace | undefined;
-          if (service !== undefined) title = await generate(service, item, agentFirstOutput);
+          if (service !== undefined) title = await generate(service, titleModel(service, item, conversationId), agentFirstOutput);
         } catch (err: unknown) {
           process.stderr.write('[auto-title] 标题生成失败（回落截断）：' + errText(err) + '\n');
         }

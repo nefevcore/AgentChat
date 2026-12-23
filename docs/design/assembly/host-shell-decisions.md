@@ -393,6 +393,13 @@ DSML 残片都会变标题），材料行筛选跳过日期快照行（`[当前�
 （`config.tools.include`）壳内零命名。故进 `deriveShellRowset` 的 seat 行（原四条：
 conversation / persona / system-prompt / llm-pool）为第五条；`exclude` 仍可显式摘除。
 
+**补记（cr-1981 2026-12-24）**：标题所用模型可配——声明单元 `auto-title`（`model` / `provider`，
+Agent 差异层 + 全局默认层同键名）三层解析 工作区 > Agent > 全局 > run 路由模型；配置了的
+模型连接池解析不到 provider → warn + 回落会话模型（判据 ⑤ 的装饰性面语义不变）。判据 ①
+「模型调用只能在壳」不变——变的只是调用哪个模型。扩展位：审查行落地时同形态立自己行的
+单元；整理轮不换模型（完整 run，牵动 frozen prefix / settingsFingerprint，另议）。契约见
+platform/global-config-declaration.md §8.5。
+
 # 〈账目与修正史〉
 
 - ui 族账目：v1 记 27，yml 实数 31（25 域行 + 骨架 6）——v2 修正。

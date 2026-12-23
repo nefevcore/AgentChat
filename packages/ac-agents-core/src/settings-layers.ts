@@ -10,10 +10,13 @@
 //   · pickLayered：候选序列上取首个合法值 + 命中层归因（纯函数）；
 //   · settingLayers：从运行环境（Context.get 同形）读各层原值的统一
 //     读取器——宿主服务与壳侧垫片同软取同降级（服务缺席 = 该层空）。
-// 合成语义分两类，消费方按需选：
+// 合成语义分三类，消费方按需选：
 //   · 标量键（approval / timezone / archive 档键…）：chain + pickLayered
 //     逐层首见合法值——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值
 //     由消费方天然回落）；
+//   · 单元原值整体首见（二元组，cr-1981 auto-title）：chain + pickLayered 但
+//     accept 判「model 非空」，取首个合法候选所在层的整份原值（model +
+//     provider 一起）——不跨层拼接（provider 限定它那层登记的 model）；
 //   · 单元对象（settingsOf 口径）：全局层打底、工作区层覆盖、Agent 层覆盖
 //     （deepMerge，unit()）——逐字段回落缺省由消费方自持（shell-tools
 //     limitsOf 形态）；agents 面的 settingsOf 口（壳垫片 / 主线服务）同序，

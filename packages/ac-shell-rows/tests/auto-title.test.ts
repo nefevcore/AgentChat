@@ -3,7 +3,7 @@
 // 标题请求信封 → 邮局（本测监听真 ipc，帧捕获断言）；幂等 / 回落 / 无邮局
 // 三面。cr-1179：会话键闸（uuid 形 singles 键才命名）。数据根恒 sandbox（红线）。
 // ============================================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context, Service, FiberStates, type Fiber } from '@agentchat/cordis';
@@ -21,7 +21,13 @@ class StubLlm extends Service {
   readonly calls: ChatCall[] = [];
   reply = '会话命名标题';
   fail = false;
+  /** 连接池路由面（cr-1981）：不在 known 集合的模型名 = 路由不到（抛错——真 LlmService.resolveProvider 的 NO_PROVIDER 形态）；undefined = 全部可路由 */
+  known: ReadonlySet<string> | undefined;
   constructor(ctx: Context) { super(ctx, 'llm'); }
+  resolveProvider(query: { model: string; provider?: string }): string {
+    if (this.known !== undefined && !this.known.has(query.model)) throw new Error('model "' + query.model + '" 无法路由到任何 provider');
+    return query.provider ?? 'stub-pool';
+  }
   async chat(input: ChatCall): Promise<{ text: string }> {
     this.calls.push(input);
     if (this.fail) throw new Error('provider down');
@@ -55,15 +61,47 @@ const step = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
 
 const envelopeOf = (conversationId = '11111111-1111-4111-8111-111111111111'): Record<string, unknown> => ({ conversationId, sender: 'user', source: 'user' });
 
-async function boot(postOfficeAddress?: string) {
+// ── 设置层桩（cr-1981：标题模型三层取数经 settingLayers——agents.get(id).settings = Agent 差异层、
+//    config.get('settings') = 全局层、workspace.conversationSettings(cid) = 工作区层；形态同 permission-gate 门测）──
+class AgentsStub extends Service {
+  settings: Record<string, Record<string, unknown>> = {};
+  constructor(ctx: Context) { super(ctx, 'agents'); }
+  get(_id: string): { settings: Record<string, unknown> } { return { settings: this.settings }; }
+}
+
+class ConfigStub extends Service {
+  store: Record<string, unknown> = {};
+  constructor(ctx: Context) { super(ctx, 'config'); }
+  get<T>(key: string, fallback?: T): T | undefined { return (key === 'settings' ? this.store.settings : undefined) as T | undefined ?? fallback; }
+}
+
+class WorkspaceStub extends Service {
+  byCid: Record<string, Record<string, unknown>> = {};
+  constructor(ctx: Context) { super(ctx, 'workspace'); }
+  conversationSettings(cid: string): Record<string, unknown> | undefined { return this.byCid[cid]; }
+}
+
+/** 在场设置层（缺席 = 该层空——与 settingLayers 软取同语义） */
+interface Layers {
+  agent?: Record<string, Record<string, unknown>>;
+  global?: Record<string, unknown>;
+  workspace?: Record<string, Record<string, unknown>>;
+}
+
+async function boot(postOfficeAddress?: string, layers: Layers = {}) {
   const ctx = new Context();
-  const llmFiber = ctx.plugin(class extends StubLlm { constructor(c: Context) { super(c); } });
-  await llmFiber;
+  const fibers: Fiber[] = [];
+  const mount = async (fiber: Fiber): Promise<void> => { await fiber; fibers.push(fiber); };
+  await mount(ctx.plugin(class extends StubLlm { constructor(c: Context) { super(c); } }));
+  if (layers.agent !== undefined) { await mount(ctx.plugin(AgentsStub)); ((ctx as unknown as { agents: AgentsStub }).agents).settings = layers.agent; }
+  if (layers.global !== undefined) { await mount(ctx.plugin(ConfigStub)); ((ctx as unknown as { config: ConfigStub }).config).store = layers.global; }
+  if (layers.workspace !== undefined) { await mount(ctx.plugin(WorkspaceStub)); ((ctx as unknown as { workspace: WorkspaceStub }).workspace).byCid = layers.workspace; }
   const rowFiber = ctx.plugin(makeAutoTitleRow({ dataRoot: ROOT, agentId: 'alpha', ...(postOfficeAddress !== undefined ? { postOfficeAddress } : {}) }));
   await rowFiber;
+  fibers.unshift(rowFiber); // 释放序同改前：行先于服务桩
   expect(rowFiber.state).toBe(FiberStates.ACTIVE);
   const emit = (event: string, ...args: unknown[]): void => { (ctx.emit as unknown as (e: string, ...a: unknown[]) => void)(event, ...args); };
-  return { ctx, llm: (ctx as unknown as { llm: StubLlm }).llm, emit, fibers: [rowFiber, llmFiber] as Fiber[] };
+  return { ctx, llm: (ctx as unknown as { llm: StubLlm }).llm, emit, fibers };
 }
 
 async function dispose(fibers: Fiber[]): Promise<void> {
@@ -230,5 +268,83 @@ describe('壳侧会话命名行（cr-672）', () => {
     } finally {
       await dispose(offline.fibers);
     }
+  });
+});
+
+// cr-1981：标题模型按声明单元 auto-title 三层解析（工作区 > Agent > 全局 > run 路由模型）；
+// 配置了的模型连接池解析不到 provider → warn + 回落会话模型
+describe('cr-1981：标题模型三层解析', () => {
+  const CID = '88888888-8888-4888-8888-888888888888';
+
+  async function office(name: string): Promise<{ address: string; server: IpcServer; frames: unknown[] }> {
+    const frames: unknown[] = [];
+    const address = socketPathFor(ROOT, name);
+    const server = await listenIpc(address, (frame) => { frames.push(frame); return { reqId: (frame as { reqId?: string }).reqId ?? '', ok: true, result: { applied: true } }; });
+    return { address, server, frames };
+  }
+
+  /** 起一轮：run 路由模型 mock@pool-main（标题模型未配置 / 回落时的预期值） */
+  async function fire(h: Awaited<ReturnType<typeof boot>>): Promise<void> {
+    h.emit('loop/run-started', runRequest({ conversationId: CID, provider: 'pool-main' }));
+    h.emit('loop/after-step', 'alpha', step(), envelopeOf(CID));
+    await waitFor(() => h.llm.calls.length > 0);
+  }
+
+  it('Agent 层配置 → 标题用它的 model + provider；run 路由模型只作回落', async () => {
+    const { address, server, frames } = await office('po-cr1981-agent');
+    const h = await boot(address, { agent: { 'auto-title': { model: 'glm-flash', provider: 'pool-b' } } });
+    try {
+      await fire(h);
+      await waitFor(() => frames.length > 0);
+      expect(h.llm.calls).toHaveLength(1);
+      expect(h.llm.calls[0]).toMatchObject({ model: 'glm-flash', provider: 'pool-b' });
+    } finally { await dispose(h.fibers); await server.close(); }
+  });
+
+  it('全局层配置（Agent 未配）→ 用全局 model；provider 缺席不继承 run 的连接，按模型名路由', async () => {
+    const { address, server } = await office('po-cr1981-global');
+    const h = await boot(address, { global: { settings: { 'auto-title': { model: 'glm-flash' } } } });
+    try {
+      await fire(h);
+      expect(h.llm.calls[0]!.model).toBe('glm-flash');
+      expect(h.llm.calls[0]!.provider).toBeUndefined();
+    } finally { await dispose(h.fibers); await server.close(); }
+  });
+
+  it('层序 工作区 > Agent > 全局；仅填 provider 的层跳过', async () => {
+    const { address, server } = await office('po-cr1981-order');
+    const h = await boot(address, {
+      workspace: { [CID]: { 'auto-title': { model: 'ws-model' } } },
+      agent: { 'auto-title': { model: 'agent-model' } },
+      global: { settings: { 'auto-title': { model: 'global-model' } } },
+    });
+    try {
+      await fire(h);
+      expect(h.llm.calls[0]!.model).toBe('ws-model');
+    } finally { await dispose(h.fibers); await server.close(); }
+    const { address: a2, server: s2 } = await office('po-cr1981-order-2');
+    const h2 = await boot(a2, {
+      agent: { 'auto-title': { provider: 'pool-a' } },
+      global: { settings: { 'auto-title': { model: 'global-model', provider: 'pool-g' } } },
+    });
+    try {
+      await fire(h2);
+      expect(h2.llm.calls[0]).toMatchObject({ model: 'global-model', provider: 'pool-g' });
+    } finally { await dispose(h2.fibers); await s2.close(); }
+  });
+
+  it('配置了的模型连接池解析不到 provider → stderr warn + 回落会话模型（run 路由的 model + provider）', async () => {
+    const { address, server, frames } = await office('po-cr1981-unroutable');
+    const h = await boot(address, { agent: { 'auto-title': { model: 'ghost-model', provider: 'pool-b' } } });
+    h.llm.known = new Set(['mock', 'glm-flash']);
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await fire(h);
+      await waitFor(() => frames.length > 0);
+      expect(h.llm.calls[0]).toMatchObject({ model: 'mock', provider: 'pool-main' });
+      const text = warn.mock.calls.map((c) => String(c[0])).join('');
+      expect(text).toContain('[auto-title] 标题模型（Agent 设置）路由不到连接');
+      expect(text).toContain('ghost-model');
+    } finally { warn.mockRestore(); await dispose(h.fibers); await server.close(); }
   });
 });

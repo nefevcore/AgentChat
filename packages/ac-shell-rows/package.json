@@ -12,6 +12,7 @@
     "test": "node ../../scripts/run-tests.mjs ."
   },
   "ac": {
+    "globalConfig": { "module": "./src/global-config.ts" },
     "rows": [
       {
         "id": "session-query",
@@ -107,6 +108,7 @@
     "ac-system-events": "workspace:*"
   },
   "devDependencies": {
+    "ac-extension-core": "workspace:*",
     "ac-shell-conversation": "workspace:*",
     "vitest": "^4.1.10"
   }

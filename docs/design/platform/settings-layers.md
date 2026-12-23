@@ -1,7 +1,7 @@
 # 设置分层解析（settings-layers）
 
 > 性质：域深设计——「会话 → 工作区 → Agent → 全局 → 缺省」设置取值链的分层模型、解析词汇与读取器契约；消费方只写候选与缺省，取数与归因归单源。
-> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）· cr-1759 2026-12-15（`normalize` 收成单函数——Agent 层并入四档后各层值域分叉消解，唯一消费方两层同一归一）· cr-1803 2026-12-17（增**工作区层**：会话 → 工作区 → Agent → 全局 → 缺省——会话挂载工作区的登记条目内嵌 `settings`，经 `ctx.workspace.conversationSettings(cid)` 软取；`chain` 增 W 候选、`unit` 三层合成、新增 `workspaceUnit`；`unit` 无 agentId 改按在场层合成）· cr-1811 2026-12-17（`settingsOf` 口接工作区层：agents 面 `settingsOf(id, unit, conversationId)` 第三参——壳垫片 / 主线服务同序合成，W 取法收 `workspaceSettingsOf` 单源；10 处单层消费点穿会话键）· cr-1812 2026-12-17（普查补漏三处：file-snapshots 档位〔`VersionCall` 自带会话键〕/ subagent 深度 / browser 连接模式〔进程级资源按冷启动会话取〕）
+> 状态：现行 · cr-1561 2026-12-03 · cr-1586 2026-12-04（读取器 Agent 层契约面收窄为 `ctx.agents.get`——宿主 `AgentsEditService` 无 `settingsOf`，首条 QQ 消息掀翻宿主；宿主 agents 行补 `get`）· cr-1688 2026-12-10（`chain` 增 `normalize` 逐层归一——全局层 onAsk 开放 allow-full 后，同一单元键的 Agent / 全局两层值域分叉）· cr-1759 2026-12-15（`normalize` 收成单函数——Agent 层并入四档后各层值域分叉消解，唯一消费方两层同一归一）· cr-1803 2026-12-17（增**工作区层**：会话 → 工作区 → Agent → 全局 → 缺省——会话挂载工作区的登记条目内嵌 `settings`，经 `ctx.workspace.conversationSettings(cid)` 软取；`chain` 增 W 候选、`unit` 三层合成、新增 `workspaceUnit`；`unit` 无 agentId 改按在场层合成）· cr-1811 2026-12-17（`settingsOf` 口接工作区层：agents 面 `settingsOf(id, unit, conversationId)` 第三参——壳垫片 / 主线服务同序合成，W 取法收 `workspaceSettingsOf` 单源；10 处单层消费点穿会话键）· cr-1812 2026-12-17（普查补漏三处：file-snapshots 档位〔`VersionCall` 自带会话键〕/ subagent 深度 / browser 连接模式〔进程级资源按冷启动会话取〕）· cr-1981 2026-12-24（消费点 `ac-shell-rows/src/auto-title.ts` `titleModel`：三层原值 `workspaceUnit` / `agentUnit` / `globalUnit`——值是 model + provider 二元组，按层整体采用不走 `chain`）
 > 读者：要读任何一层设置（approval / timezone / archive 预算 / 行单元配置…）的消费方作者；新增设置键或新设置消费点前读。
 
 ## 一、设计目标
@@ -23,10 +23,11 @@
 | 全局层 | `config.json` 顶层 `settings` 域 | `ctx.config.get('settings')` | 恒在（config 行缺席 = 该层空） |
 | 缺省 | 行 options / 行内常量 | 消费方自持 | —— |
 
-## 三、两类合成语义
+## 三、三类合成语义
 
 | 语义 | 口 | 适用 |
 |---|---|---|
+| 单元原值整体首见（二元组） | `pickLayered(reader.chain(unit, 'model', …), accept = model 非空)`——取首个合法候选所在层的**整份原值**（model + provider 一起），不跨层拼接 | `auto-title` 标题模型 / 连接（cr-1981）：provider 限定它那层登记的 model，Agent 层只填 model 不继承全局 provider；全缺回落调用方传入的 run 路由模型（缺省非常量）。下一个二元组消费方（审查行）照此，不按字段拼 |
 | 标量键首见合法值 | `pickLayered(reader.chain(unit, key, { sessionKey }), accept?, 缺省, 缺省层名?)` | approval.onAsk / timezone / archive 档键 / inbound.enabled——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值天然回落） |
 | 单元对象合成 | `reader.unit(unit)` 或 agents 面 `ctx.agents.settingsOf(id, unit, conversationId)`（壳 `AgentsShim` / 主线 `AgentsService`，cr-1811）——两者同序：全局层打底 → 工作区层覆盖 → Agent 层覆盖（deepMerge；读取器各层原值自取不经服务口，服务口 W 取法同源 `workspaceSettingsOf`） | 行单元配置（shell-tools / memory / skill / mcp…）——逐字段校验回落缺省由消费方自持 |
 
@@ -79,6 +80,7 @@
 | `ac-inbound-row` `tzOf` / `globalInboundEnabled` / `agentAcceptsInbound` | 两层 `??`（通道 config → 全局层）；总开关 + Agent 层是 **AND 组合**非分层链（全局 false 压过 Agent true，inbound-channel-plan §8）——只换取数 |
 | `ac-shell-rows/src/archive.ts` `budgetsFor` + `ac-host-webui/src/face-ops.ts` `archiveBudgetOf` | 全局层经 `globalUnit('archive')`；Agent 层两侧保持单元文件直读（配置轴 = 文件文集，同源）；会话级读 **get 非 effective**（运营侧预算，机制桶也生效——有意例外）；解析归 `resolveArchiveBudgets` 单源（ac-archive-core 零依赖，不引本库） |
 | `ac-shell-tools` `limitsOf` / `extraLowRiskOf` | `unit('shell-tools')` 合成后逐字段回落基线 |
+| `ac-shell-rows/src/auto-title.ts` `titleModel`（cr-1981） | 三层原值（`workspaceUnit('auto-title')` / `agentUnit` / `globalUnit`）→ `resolveAuxModel`（`aux-model.ts` 纯函数）：首层有合法 model 即整体采用该层 model + provider（不跨层拼接——provider 限定它那层登记的 model），全缺回落调用方传入的 run 路由模型（缺省非常量）；配置了的模型再经 `llm.resolveProvider` 判可路由，未知 → warn + 回落 |
 
 未迁且不该迁：单层 `settingsOf` 消费点（memory / skill / mcp / persona / datetime / group 契约 / 垫片 security / file-snapshots 档位 / subagent 深度 / browser 连接…——只读合成单元，无链）——cr-1811/1812 起持会话键即传第三参，W 层经 settingsOf 口可达；`ac-host-rows/src/timers-row.ts` `layerOf`（宿主直读面——`settingsOf` 纯函数 + config 单源读法，cr-1202 已正；无 agents 服务依赖）；`effectiveToolMode`（两层 `??`，直白优先）。
 
