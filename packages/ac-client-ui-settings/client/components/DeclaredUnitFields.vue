@@ -24,7 +24,8 @@ import { computed, onMounted, reactive } from 'vue';
 import type { AgentConfigEntry, AgentConfigField, GlobalConfigField } from 'ac-client-ui-settings/client/api';
 import { FieldGroup, FieldRow, IconAction, Select, toastError } from '@agentchat/webui-kit';
 import { SettingField, editTextOf, isInstant, isShortControl, parseCommit } from 'ac-client-ui-settings/client/api';
-import { ensureModelRefSource, hasModelRefSource, modelRefOptions, withCurrentOption } from '../modelRefOptions.ts';
+// 选项源插槽经公开说明符取（模块身份与注册方 llm-pool 同一份——见 DeclaredConfigField 同注）
+import { ensureModelRefSource, hasModelRefSource, modelRefOptions, withCurrentOption } from 'ac-client-ui-settings/client/api';
 
 const props = defineProps<{
   unit: AgentConfigEntry;

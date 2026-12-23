@@ -17,7 +17,9 @@ import { FieldRow, IconAction, Select, toastError } from '@agentchat/webui-kit';
 import SettingField from './SettingField.vue';
 import { deleteConfigKey, setConfigKey } from '../settingsApi.ts';
 import type { ConfigWriter } from '../configWriter.ts';
-import { ensureModelRefSource, hasModelRefSource, modelRefOptions, withCurrentOption } from '../modelRefOptions.ts';
+// 选项源插槽必须经公开说明符取（cr-1488 模块身份）：注册方 llm-pool 经 'ac-client-ui-settings/client/api'
+// 写进宿主种子实例；本包组件若相对路径引 modelRefOptions.ts，通道包会另打一份——注册了也读不到
+import { ensureModelRefSource, hasModelRefSource, modelRefOptions, withCurrentOption } from 'ac-client-ui-settings/client/api';
 import {
   boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isDefaultState, isInstant, isNonDefault, isSet, isShortControl, parseCommit, valueAt,
 } from '../generalModel.ts';
