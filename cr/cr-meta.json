@@ -4904,9 +4904,10 @@
    ]
   },
   "1957": {
-   "status": "doing",
+   "status": "done",
    "scopes": [
-    "#quota"
+    "#quota",
+    "#tool-row"
    ],
    "refs": []
   },
@@ -4917,6 +4918,16 @@
    ],
    "refs": [
     1956
+   ]
+  },
+  "1959": {
+   "status": "done",
+   "scopes": [
+    "#quota",
+    "#webui"
+   ],
+   "refs": [
+    1957
    ]
   }
  }
