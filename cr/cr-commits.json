@@ -1,6 +1,6 @@
 {
- "scannedHead": "4a760829535c0de7dbaaaeb485b2d8801706c106",
- "generatedAt": "2026-12-23T03:35:58.745Z",
+ "scannedHead": "e3b37eea60ec042ecfb3ed2e9d855bd8e0bad8d6",
+ "generatedAt": "2026-12-23T12:20:17.396Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -854,6 +854,13 @@
     "sha": "4dc8ad640dc0f33c54a69a575c4fd8cc27b6c298",
     "date": "2026-10-04",
     "subject": "cr-136~212 合批：webui-kit 标准控件库重构为主线 + 视觉打磨链 + 若干后端修复"
+   }
+  ],
+  "196": [
+   {
+    "sha": "e3b37eea60ec042ecfb3ed2e9d855bd8e0bad8d6",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1963～1969 登记（#subagent #prompt #webui）——默认编排能力 P0 / 工具拆四 / 前端键控与卡自述 / 执行者角色库 / target 退役与递归闸归位；各 CR 详情见 cr/logs/cr-196x.md"
    }
   ],
   "200": [
@@ -3925,6 +3932,13 @@
     "sha": "4ca3b94b21693e3d6de73002c7e6656e6a86cced",
     "date": "2026-12-02",
     "subject": "perf(webui): cr-1528→1530 大 run 渲染优化——分段按卡数预算 + summary 档不丢信息 + 子调用平铺"
+   }
+  ],
+  "762": [
+   {
+    "sha": "9c9a992bc522f30bd75577a9f43f257e15297eb0",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1968 执行者角色库（executor，Agent 自生长）+ cr-1969 spawn target 退役 / 递归闸归位 / 深度感知指引——角色模板 files/<agentId>/executors/<name>.md（frontmatter name/description/tools/model/skills + 正文 system；纯库 ac-executor-core：js-yaml 解析 / 校验 / 序列化 / 目录扫描 / 指纹 = 注入块 hash）、ac-shell-subagent ExecutorRegistry（stat 签名缓存 + 原子写 + 会话锚）、spawn_subagent 增 executor / model（角色为底、显式完全替代仍 ⊆ 父面；快照就地求值）、define_executor / forget_executor（同名直接覆盖）、loop/before-run 目录指纹注入 <available_executors> + EXECUTORS 空段 384；target 形态整链退役（spawnToTarget / session.register 登记面 / snapshotMetaOf——向既有 Agent 派任务统一经 send_agent）、撤 cr-762 subagent 行恒拒补丁、maxDepth 闸移至同壳 spawnInProcess 入口（按 replyConversation 上溯 subagent 会话链计深度，并发闸先于递归闸）、GUIDELINES_SUBAGENT 四态深度文案、'task' 降级为存量只读词（零写方、词表不删）、subagents direction→sessions。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5826 用例；全量 1 红改动面外时序（定向复跑绿）；运行时探针：SDK 面无 target 有 executor / 子快照 tools 含 subagent 行 / maxDepth=1 子派被拒指路设置键 / maxDepth=2 子放行孙链深 2 / <available_executors> 指纹注入与 forget 收割"
    }
   ],
   "766": [
@@ -14431,6 +14445,65 @@
     "sha": "b324c46595f98f9d98da909916e3c9555a123ef8",
     "date": "2026-12-23",
     "subject": "refactor(webui): cr-1962 aux rail 选区序重编排——三层分组：会话运行时（运行跟踪 10 / 文件编辑 12 / System Prompt 14）→ 资源监视（Token 用量 20 / 模型额度 22）→ 全局配置（定时 30）→ 上下文参考（工作区 40 / 文件预览 42 / 网络搜索 44 / 群聊信息 46）。cr-1961 修复后真实序暴露三处不合理：同类被拆开（用量 / 额度与运行跟踪交错）、会话上下文与全局资源没分层、条件可见选区（群 10 / 搜索 12 / 预览 10）占据头部抢常驻监视位——「有才露出」的参考面退到参考组，组间距 10 留插入位。group 行顶层 order 10 与 def 45 两处不同值（cr-1961 漂移实证）同步为 46。验证：8 域行包 + layout 32 文件 / 181 用例全绿；typecheck / webui:typecheck / eslint 零错误；8 通道包 rev 更新 → restart_host 后真机 rail 序 = 运行跟踪 → 文件编辑 → System Prompt → Token 用量 → 模型额度 → 定时任务 → 工作区"
+   },
+   {
+    "sha": "9640708b30d2537afd2a694231f6f5c74c2aaa5c",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1962 功能提交 + 台账提交）"
+   }
+  ],
+  "1963": [
+   {
+    "sha": "e3b37eea60ec042ecfb3ed2e9d855bd8e0bad8d6",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1963～1969 登记（#subagent #prompt #webui）——默认编排能力 P0 / 工具拆四 / 前端键控与卡自述 / 执行者角色库 / target 退役与递归闸归位；各 CR 详情见 cr/logs/cr-196x.md"
+   },
+   {
+    "sha": "d35beca712fdaa0b5a8b4fcbdc4bcbd9140536ae",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1963 默认编排能力 P0 + cr-1965 工具拆四与 tools 词法升级 + cr-1966/1967 前端键控——spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）/ 指引段按任务类别分级（GUIDELINES_SUBAGENT 与 DEFAULT_GUIDANCE 并源 ac-run-code-core）/ 并发上限 maxConcurrent（声明面字段，达上限 ok 结果报 busy 不排队）/ subagent 按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留）/ tools 参数 string[] | {include, exclude}（行 id ∨ 工具名；faceOfConfig 单源加减法；exclude 就地求值、快照恒 string[]）/ 派生标题跳过任务书拼装行（cr-1964）/ 前端五处按名键控补齐（cr-1966）/ 工具卡错误态渲染由卡自述 def.renderOnError 取代 ToolMessage 工具名白名单、result-view 四解析面 election 并源（cr-1967）。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5797 用例；全量 2 红均改动面外时序（定向复跑绿）；运行时探针：brief 首信 / busy 3/3 / 收割释放 / SDK 投影含新名 / exclude 减法快照 / 通道 rev 一致"
+   }
+  ],
+  "1964": [
+   {
+    "sha": "d35beca712fdaa0b5a8b4fcbdc4bcbd9140536ae",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1963 默认编排能力 P0 + cr-1965 工具拆四与 tools 词法升级 + cr-1966/1967 前端键控——spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）/ 指引段按任务类别分级（GUIDELINES_SUBAGENT 与 DEFAULT_GUIDANCE 并源 ac-run-code-core）/ 并发上限 maxConcurrent（声明面字段，达上限 ok 结果报 busy 不排队）/ subagent 按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留）/ tools 参数 string[] | {include, exclude}（行 id ∨ 工具名；faceOfConfig 单源加减法；exclude 就地求值、快照恒 string[]）/ 派生标题跳过任务书拼装行（cr-1964）/ 前端五处按名键控补齐（cr-1966）/ 工具卡错误态渲染由卡自述 def.renderOnError 取代 ToolMessage 工具名白名单、result-view 四解析面 election 并源（cr-1967）。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5797 用例；全量 2 红均改动面外时序（定向复跑绿）；运行时探针：brief 首信 / busy 3/3 / 收割释放 / SDK 投影含新名 / exclude 减法快照 / 通道 rev 一致"
+   }
+  ],
+  "1965": [
+   {
+    "sha": "d35beca712fdaa0b5a8b4fcbdc4bcbd9140536ae",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1963 默认编排能力 P0 + cr-1965 工具拆四与 tools 词法升级 + cr-1966/1967 前端键控——spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）/ 指引段按任务类别分级（GUIDELINES_SUBAGENT 与 DEFAULT_GUIDANCE 并源 ac-run-code-core）/ 并发上限 maxConcurrent（声明面字段，达上限 ok 结果报 busy 不排队）/ subagent 按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留）/ tools 参数 string[] | {include, exclude}（行 id ∨ 工具名；faceOfConfig 单源加减法；exclude 就地求值、快照恒 string[]）/ 派生标题跳过任务书拼装行（cr-1964）/ 前端五处按名键控补齐（cr-1966）/ 工具卡错误态渲染由卡自述 def.renderOnError 取代 ToolMessage 工具名白名单、result-view 四解析面 election 并源（cr-1967）。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5797 用例；全量 2 红均改动面外时序（定向复跑绿）；运行时探针：brief 首信 / busy 3/3 / 收割释放 / SDK 投影含新名 / exclude 减法快照 / 通道 rev 一致"
+   }
+  ],
+  "1966": [
+   {
+    "sha": "d35beca712fdaa0b5a8b4fcbdc4bcbd9140536ae",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1963 默认编排能力 P0 + cr-1965 工具拆四与 tools 词法升级 + cr-1966/1967 前端键控——spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）/ 指引段按任务类别分级（GUIDELINES_SUBAGENT 与 DEFAULT_GUIDANCE 并源 ac-run-code-core）/ 并发上限 maxConcurrent（声明面字段，达上限 ok 结果报 busy 不排队）/ subagent 按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留）/ tools 参数 string[] | {include, exclude}（行 id ∨ 工具名；faceOfConfig 单源加减法；exclude 就地求值、快照恒 string[]）/ 派生标题跳过任务书拼装行（cr-1964）/ 前端五处按名键控补齐（cr-1966）/ 工具卡错误态渲染由卡自述 def.renderOnError 取代 ToolMessage 工具名白名单、result-view 四解析面 election 并源（cr-1967）。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5797 用例；全量 2 红均改动面外时序（定向复跑绿）；运行时探针：brief 首信 / busy 3/3 / 收割释放 / SDK 投影含新名 / exclude 减法快照 / 通道 rev 一致"
+   }
+  ],
+  "1967": [
+   {
+    "sha": "d35beca712fdaa0b5a8b4fcbdc4bcbd9140536ae",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1963 默认编排能力 P0 + cr-1965 工具拆四与 tools 词法升级 + cr-1966/1967 前端键控——spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）/ 指引段按任务类别分级（GUIDELINES_SUBAGENT 与 DEFAULT_GUIDANCE 并源 ac-run-code-core）/ 并发上限 maxConcurrent（声明面字段，达上限 ok 结果报 busy 不排队）/ subagent 按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留）/ tools 参数 string[] | {include, exclude}（行 id ∨ 工具名；faceOfConfig 单源加减法；exclude 就地求值、快照恒 string[]）/ 派生标题跳过任务书拼装行（cr-1964）/ 前端五处按名键控补齐（cr-1966）/ 工具卡错误态渲染由卡自述 def.renderOnError 取代 ToolMessage 工具名白名单、result-view 四解析面 election 并源（cr-1967）。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5797 用例；全量 2 红均改动面外时序（定向复跑绿）；运行时探针：brief 首信 / busy 3/3 / 收割释放 / SDK 投影含新名 / exclude 减法快照 / 通道 rev 一致"
+   }
+  ],
+  "1968": [
+   {
+    "sha": "9c9a992bc522f30bd75577a9f43f257e15297eb0",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1968 执行者角色库（executor，Agent 自生长）+ cr-1969 spawn target 退役 / 递归闸归位 / 深度感知指引——角色模板 files/<agentId>/executors/<name>.md（frontmatter name/description/tools/model/skills + 正文 system；纯库 ac-executor-core：js-yaml 解析 / 校验 / 序列化 / 目录扫描 / 指纹 = 注入块 hash）、ac-shell-subagent ExecutorRegistry（stat 签名缓存 + 原子写 + 会话锚）、spawn_subagent 增 executor / model（角色为底、显式完全替代仍 ⊆ 父面；快照就地求值）、define_executor / forget_executor（同名直接覆盖）、loop/before-run 目录指纹注入 <available_executors> + EXECUTORS 空段 384；target 形态整链退役（spawnToTarget / session.register 登记面 / snapshotMetaOf——向既有 Agent 派任务统一经 send_agent）、撤 cr-762 subagent 行恒拒补丁、maxDepth 闸移至同壳 spawnInProcess 入口（按 replyConversation 上溯 subagent 会话链计深度，并发闸先于递归闸）、GUIDELINES_SUBAGENT 四态深度文案、'task' 降级为存量只读词（零写方、词表不删）、subagents direction→sessions。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5826 用例；全量 1 红改动面外时序（定向复跑绿）；运行时探针：SDK 面无 target 有 executor / 子快照 tools 含 subagent 行 / maxDepth=1 子派被拒指路设置键 / maxDepth=2 子放行孙链深 2 / <available_executors> 指纹注入与 forget 收割"
+   }
+  ],
+  "1969": [
+   {
+    "sha": "9c9a992bc522f30bd75577a9f43f257e15297eb0",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1968 执行者角色库（executor，Agent 自生长）+ cr-1969 spawn target 退役 / 递归闸归位 / 深度感知指引——角色模板 files/<agentId>/executors/<name>.md（frontmatter name/description/tools/model/skills + 正文 system；纯库 ac-executor-core：js-yaml 解析 / 校验 / 序列化 / 目录扫描 / 指纹 = 注入块 hash）、ac-shell-subagent ExecutorRegistry（stat 签名缓存 + 原子写 + 会话锚）、spawn_subagent 增 executor / model（角色为底、显式完全替代仍 ⊆ 父面；快照就地求值）、define_executor / forget_executor（同名直接覆盖）、loop/before-run 目录指纹注入 <available_executors> + EXECUTORS 空段 384；target 形态整链退役（spawnToTarget / session.register 登记面 / snapshotMetaOf——向既有 Agent 派任务统一经 send_agent）、撤 cr-762 subagent 行恒拒补丁、maxDepth 闸移至同壳 spawnInProcess 入口（按 replyConversation 上溯 subagent 会话链计深度，并发闸先于递归闸）、GUIDELINES_SUBAGENT 四态深度文案、'task' 降级为存量只读词（零写方、词表不删）、subagents direction→sessions。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5826 用例；全量 1 红改动面外时序（定向复跑绿）；运行时探针：SDK 面无 target 有 executor / 子快照 tools 含 subagent 行 / maxDepth=1 子派被拒指路设置键 / maxDepth=2 子放行孙链深 2 / <available_executors> 指纹注入与 forget 收割"
    }
   ]
  }
