@@ -18,6 +18,12 @@ describe('孤儿判定（指纹 + 双护栏）', () => {
     ).toBe(true);
   });
 
+  it('cr-1983：cr-1768 BufferSize 前缀形状（旧指纹零命中）→ 孤儿；后台任务哨兵（cr-1977 续接面）→ 不扫', () => {
+    const prefixed = `pwsh -NoProfile -Command "try { $Host.UI.RawUI.BufferSize = New-Object Management.Automation.Host.Size(4000, 3000) } catch {}; ${FP} Get-ChildItem; `;
+    expect(isOrphanCandidate({ ppid: DEAD, startedAt: NOW - 3600_000, cmdline: prefixed }, NOW)).toBe(true);
+    expect(isOrphanCandidate({ ppid: DEAD, startedAt: NOW - 3600_000, cmdline: prefixed + ' Write-Output "__AC_JOB_END__ 0"; exit 0' }, NOW)).toBe(false);
+  });
+
   it('指纹不命中（其他 harness 的变体前缀）→ 非孤儿', () => {
     expect(
       isOrphanCandidate(

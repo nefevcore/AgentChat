@@ -25,11 +25,15 @@
 // ============================================================
 import { spawn, spawnSync } from 'node:child_process';
 
-// AgentChat shell 命令指纹：shells.ts 的 spec.args（-NoProfile -Command）+
-// preparePwsh 注入的 UTF-8 前缀拼出的命令行前缀形状。pwsh 与 powershell.exe
-// 回退共用同一形状；其他 harness 的变体前缀（如 UTF8Encoding::new($false)）
-// 不命中——只清自己的。
-const SHELL_FINGERPRINT = '-NoProfile -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;';
+// AgentChat shell 命令指纹：preparePwsh 注入的 UTF-8 输出编码行。cr-1983：原指纹
+// 锁「-NoProfile -Command " 紧贴 OutputEncoding」的前缀形状，cr-1768 在前面插入
+// BufferSize 前缀后对本执行体一切命令零命中（清扫静默失效）；改为只匹配编码行本身——
+// 前缀怎么变都命中。pwsh 与 powershell.exe 回退共用同一形状；其他 harness 的变体
+// 前缀（如 UTF8Encoding::new($false)）不含此行——只清自己的。
+const SHELL_FINGERPRINT = '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;';
+// 后台任务哨兵（cr-1977 ac-shell-tools shells.ts）：命令行含它的进程是可续接的后台任务——
+// 壳活着时护栏①已保护；宿主重启场景下也要留给新壳 rehydrate，不扫
+const BACKGROUND_JOB_MARK = '__AC_JOB_END__';
 
 interface ProcInfo {
   pid: number;
@@ -78,6 +82,7 @@ function isAlive(pid: number): boolean {
 /** 是否上一世孤儿：指纹命中 + 父已死 + 早于本次 boot（双护栏） */
 export function isOrphanCandidate(p: Pick<ProcInfo, 'ppid' | 'startedAt' | 'cmdline'>, bootAt: number): boolean {
   if (!p.cmdline.includes(SHELL_FINGERPRINT)) return false;
+  if (p.cmdline.includes(BACKGROUND_JOB_MARK)) return false;
   if (isAlive(p.ppid)) return false;
   return p.startedAt > 0 && p.startedAt < bootAt;
 }
