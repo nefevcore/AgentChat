@@ -1976,4 +1976,5 @@
 - 【cr-1955 2026-12-23 AuxActivityBar 栏底「收起」钮常驻占位（收起态 visibility 隐藏）——展开/收起不再改变栏底簇高度，选区钮竖向居中位置稳定】
 - 【cr-1956 2026-12-23 AuxActivityBar 动作簇移到栏顶（收起 → 占满）且两钮收起态均隐藏占位；toggleAuxMaximized 去掉收起态隐式展开】
 - 【cr-1957 2026-12-23 ac-quota 能力行：quota_check 工具——按连接池 provider 查 DeepSeek / MiniMax / 智谱 的余额与订阅窗口用量（三实测适配器归一化为 QuotaDoc；连接清单与凭据复用模型池 pool:<连接>，零额外配置）】
+- 【cr-1958 2026-12-23 AuxActivityBar 栏底对称占位（与栏顶动作簇等高，--aux-ab-cluster-h 单源）——选区钮居中参照回到整栏中点】
 
