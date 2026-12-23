@@ -1,6 +1,6 @@
 {
- "scannedHead": "9e7f10ba7fc71d56d83f0f3e78b6b504788b798e",
- "generatedAt": "2026-12-23T16:27:28.638Z",
+ "scannedHead": "e6e345f24fb23103a773d9053416fbd98a03c998",
+ "generatedAt": "2026-12-23T20:59:55.380Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -2337,6 +2337,11 @@
     "sha": "eab0c9b46b32ab09760ab73d61ab435e9258a5d6",
     "date": "2026-10-13",
     "subject": "fix(shell): 孤儿进程闭环修复（cr-382，postmortem cr-381 建议 1-4）\\n\\n断四条结构性成因：①desktop killBackendTree 无条件 taskkill /F /T——\\n旧「先礼后兵」在最常见的优雅退出路径上跳过 reap，shell 孙进程成孤儿（§3B）；\\n②executor 子进程台账 + process.on('exit') spawnSync 同步补刀——Windows 无\\nOS 级生命周期绑定（§3A 常用分支）；③killWithConfirm 宽限未确认死亡 → 显式\\n告警 + 泄漏清单，不再安静留活口（§3C）；④boot 期孤儿指纹对账（ac-app/src/\\norphans.ts，boot.ts/bootstrap.ts 双形态锁后接线）——指纹 + 双护栏（父已死 &\\n早于 boot），AGENTCHAT_ORPHAN_REAP=off 关闭、vitest setup 默认关（§3D 跨重启对账）。\\n销账点在 exit 事件（handoff 前台收束 ≠ 进程死亡）。附带：pwsh 工具描述劝阻\\n-Recurse 管道过滤（放大因素，8 例孤儿中 6 例形态）；报告状态更新为已落地。\\n\\n验证：typecheck / check:deps / 定向 lint 绿；unit 2608 + integration 591 全绿；\\n新增回归 orphans.test.ts（指纹+双护栏 5 例）/ shell-ledger.integration.test.ts /\\ndesktop-kill-tree.test.ts；真机验证活父护栏不误杀 + off 开关生效。"
+   },
+   {
+    "sha": "44e51eaf3fc61efece71661a398ad48564ab42e1",
+    "date": "2026-12-24",
+    "subject": "fix(jobs): cr-1977 后台任务跨壳重启存活——根因两层：① executor.ts 壳退出补刀钩子（cr-382 防孤儿）把 fd 落盘、已 unref 的后台任务一并 taskkill /T（优雅重启 42 同样被杀）；② JobsService 纯内存 Map，新壳不认识（list 空 / 完成通知不发 / idle 守卫看不见）。修：钩子豁免后台条目（前台与超时 handoff 管道支撑仍杀）；ac-jobs 增 persist（agents/<agentId>/jobs/ 一任务一文件 tmp+rename）+ reattachable(kind, factory) + 首次服务访问 rehydrate（终态清理 / 无工厂 failed / 原 id·startedAt·meta 重登记 / 计数器种子）；ac-shell-tools 后台路径登记续接工厂（pid 1s unref 轮询）+ 命令尾哨兵 __AC_JOB_END__ <code>（真实退出码 + 防 PID 复用；pwsh 换行接尾防 # 注释吞尾）；jobs.start 抛错回收子进程；二次 rehydrate 不删在册活任务的盘面。真壳集成 4 例（exit 钩子路径→进程存活→新壳续接→哨兵→settled+通知回投）。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；integration 本 CR 三包全绿。记档独立 bug：host orphans.ts 指纹自 cr-1768 零命中"
    }
   ],
   "383": [
@@ -7535,6 +7540,11 @@
     "sha": "928ff8ee42c88cb2f647dea6a73588a01543ac21",
     "date": "2026-11-28",
     "subject": "refactor(subagent): cr-1359~1396 同壳化落地——短任务 = 父壳内 uuid 会话，子壳进程退役"
+   },
+   {
+    "sha": "8ace196a66fbe57d9c139f3e9cc5f027e3346982",
+    "date": "2026-12-24",
+    "subject": "feat(tickets): cr-1978 等人沿链可见 + 等人对账 + 停滞判定（通用任务账第二批 A）——前提修正：嵌套子 Agent 同壳（cr-1396/1969），真缺口是不沿链归并 + 等人账本在 interactions.jsonl。① active() 候选扩「下游等人」、<active_tickets> 子票「↑ 票」/「下游等人 N」尾注、recoverable 最近结局尾注；ticketQuery lineage{children, waiting_downstream}；② reconcileInteractions(openOf) 加缺 / 去陈经 onInteraction 同函数（persist 单点 → tasks/updated 帧），自愈硬杀落盘与 emit 之间的丢事件；③ 停滞判定（会话级事实驱动）：在飞 ∧ 无 run-end ∧ 无 blocker ∧ inbox 无标记 ∧ !isRunActive ∧ 票龄 > 60s，连续两拍 → table.settle(requestId, 停滞原因) failed+reason → recoverable + 直投顶层 lead；不 nudge / 不重派 / 不伪造 finish。六防线各用例；ac-ticket-core 零改动；既有断言零修改。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；pnpm test 全量 684 文件 6098"
    }
   ],
   "1398": [
@@ -9003,6 +9013,11 @@
     "sha": "f08fdc6aa7ca8f1fc71f831774f4f868a11e4137",
     "date": "2026-12-03",
     "subject": "fix(session): cr-1550/1551/1552 群 IM 契约重申 + env-pulse 系统状态注入门控 + 终稿时刻单源。cr-1550：GROUP_CONTRACT_TEXT 解冻重申（引导文本没丢——cr-712 终稿回投期间「直接输出不会发到群聊」为假、模型习得直答；文案补「终稿 ≠ 群消息 / 沉默 = 不写终稿」）；ac-env-pulse [系统状态] 注入加工具面门控（restart_host/restart_shell 在场才注——普通 Agent 不注不建水位；ac-agents 升运行时依赖）。cr-1551：e2e-rsi adopt 改 waitForFingerprintRoot 轮询 + .catch(reject)。cr-1552：三处测试改谓词轮询牵出真缺陷——postReply 终稿回信直发不经 deliver() 打戳，user 域入站行 ts 回落落行时刻，满载下答一被排到问二之后；修 = 终稿时刻单源（同一 finalTs 作终稿行 timestamp 与回信 sentAt，writer.settle 接受显式 timestamp），群侧 groups-row / GroupShim.send 同补；顺手清 4 处既有 lint 债"
+   },
+   {
+    "sha": "b794b297d7c48a81a1f6816620a96da8e37e7361",
+    "date": "2026-12-24",
+    "subject": "feat(alerts): cr-1984 内部告警通道 v1——告警源（run/settled 文案分类 classifyLlmErrorText 单源：额度 / 限流 / 鉴权 / 异常中止；监护事件 declared-dead / shell-exit / circuit-broken）→ 新包 ac-alerts 宿主行（(kind,subject) 去重 + 5m/15m/1h/6h 冷却阶梯 + 健康复位；额度类默认 notify-only 零 LLM；judge 路由 = inbound 判定者同一 Agent 上独立会话 origin agent:alerts-global，判定 run 撞 QUOTA → judgeDegraded；回环两道防线：judgeConv 收束永不产告警 + origin alert 免疫）→ meta/alerts.jsonl + system-events alert + alert/raised 帧 + alert_resolve（只读诊断 / 通知 / 登记处置，不自动修复）。装配：host.yml 两行 + ac-base-version 7→8；RunOrigin 加 alert；run/settled 帧直通 origin。验收修（三条中级）：零用量 error run 仍落 model/provider（ac-ledger——首调 402 主体按 provider 折叠、可健康闭卷）；宿主 reap 前 stop 告警行（aborted 收束不记 run-error）；ac-env-pulse 对普通 Agent 例外注入告警类（notify-only 的唯一用户可见面，此前 cr-1550 门控恒假零可见）；judge 降级只认回锚 / origin alert；重投成功清 undelivered。验证：typecheck / deps / eslint / gen 0；ac-alerts 48 + env-pulse 10 + ledger 27 + 真宿主 e2e 三形态；test:unit 667 文件 6048"
    }
   ],
   "1551": [
@@ -12095,6 +12110,16 @@
     "sha": "26271795e9a90eb7179d376128e8fa76c2b591a4",
     "date": "2026-12-16",
     "subject": "chore(cr): 台账入册 cr-1767 / cr-1768 / cr-1769 / cr-1770 + cr-commits 投影同步"
+   },
+   {
+    "sha": "07e8ee663b23521de5c90e683829ce8da106cde0",
+    "date": "2026-12-24",
+    "subject": "fix(host): cr-1983 孤儿清扫指纹修复——cr-1768 BufferSize 前缀后 SHELL_FINGERPRINT 零命中（宿主启动期清扫静默失效）：改匹配 OutputEncoding UTF8 编码行（新旧前缀形状皆命中，其他 harness 变体仍不命中）+ 排除含 __AC_JOB_END__ 哨兵的后台任务（cr-1977 续接面，宿主重启场景留给新壳 rehydrate）。验证：typecheck / eslint 0；orphans 6/6"
+   },
+   {
+    "sha": "44e51eaf3fc61efece71661a398ad48564ab42e1",
+    "date": "2026-12-24",
+    "subject": "fix(jobs): cr-1977 后台任务跨壳重启存活——根因两层：① executor.ts 壳退出补刀钩子（cr-382 防孤儿）把 fd 落盘、已 unref 的后台任务一并 taskkill /T（优雅重启 42 同样被杀）；② JobsService 纯内存 Map，新壳不认识（list 空 / 完成通知不发 / idle 守卫看不见）。修：钩子豁免后台条目（前台与超时 handoff 管道支撑仍杀）；ac-jobs 增 persist（agents/<agentId>/jobs/ 一任务一文件 tmp+rename）+ reattachable(kind, factory) + 首次服务访问 rehydrate（终态清理 / 无工厂 failed / 原 id·startedAt·meta 重登记 / 计数器种子）；ac-shell-tools 后台路径登记续接工厂（pid 1s unref 轮询）+ 命令尾哨兵 __AC_JOB_END__ <code>（真实退出码 + 防 PID 复用；pwsh 换行接尾防 # 注释吞尾）；jobs.start 抛错回收子进程；二次 rehydrate 不删在册活任务的盘面。真壳集成 4 例（exit 钩子路径→进程存活→新壳续接→哨兵→settled+通知回投）。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；integration 本 CR 三包全绿。记档独立 bug：host orphans.ts 指纹自 cr-1768 零命中"
    }
   ],
   "1769": [
@@ -14603,6 +14628,86 @@
     "sha": "5e70b646fa4aeb33378c95ab8be4721b8d51f14d",
     "date": "2026-12-24",
     "subject": "fix(ledger): cr-1975 跨 run 回放带 reasoning——GLM chat template 对无 reasoning_content 的历史 assistant 恒渲染空 <think></think>，累计越多越跳过思考（实验 glm-5.4 K=8：带 6/6 有思考 vs 不带 0/6；全库账本：首 run 零推理 2.6% vs 后续 run 69.4%、黏住 92.1%），且 z.ai 前缀缓存以含 reasoning 序列为键——不带零命中（实验：带 99.6% / 不带 0%）。修：fold pushStep 与 resumeFromFacts 两个回放构造源与 live assistantOf 同形带中立 reasoning 键（有 reasoning 的空正文步不跳；末步让位时 reasoning 随终稿行走——不让位即双发）；provider 边界翻译不动；M4「不回传」裁决撤销（三处设计档随改）。验收：Anthropic 面无签名 reasoning 静默丢弃不 400（既有缺口记档）；补锁末步正文≠终稿不让位。验证：typecheck / deps / eslint 0；定向 480 用例；test:unit 5894（browser-gate 偶红单跑绿）"
+   },
+   {
+    "sha": "d10541c5967fadfbc3c2e3d8f05a817356b1a8c1",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1975）"
+   }
+  ],
+  "1976": [
+   {
+    "sha": "0c7c8f7c140d0a4dc7edf43d989c4a8ca893cbf7",
+    "date": "2026-12-24",
+    "subject": "feat(tickets): cr-1976 lead 票跨 Agent 可见的宿主侧读面——不立行、不建镜像（R0b 三问皆否；truth 在盘 agents/<leadId>/tickets/，壳 TicketStore 单写者）：ac-host-rows agent-tickets.ts 盘直读（parseTicket 单源、(size,mtime) 指纹缓存、坏文件跳过、等人置顶、limit+omitted、digest）+ ac-host-webui face-shell 注册 tasks/list|get（status 词表 fail-loud、get 全 id / 末段唯一 / 多义报错）+ 壳 TicketStore.persist 单点 onChange → ctx.emit tasks/updated → boot.ts 旁带 event 帧（push 只做触发器，权威值 RPC 盘直读）。验收修：负 limit 按缺省（此前 slice 负截断）；isTicketActive 并源 ac-ticket-core（壳 active() 与宿主读面同一份）。验证：typecheck / deps / eslint 0；定向 45 文件 520 用例；test:unit 658 文件 5915；pnpm test 全量 681 文件 6061（含 e2e-stream 真壳）"
+   }
+  ],
+  "1977": [
+   {
+    "sha": "07e8ee663b23521de5c90e683829ce8da106cde0",
+    "date": "2026-12-24",
+    "subject": "fix(host): cr-1983 孤儿清扫指纹修复——cr-1768 BufferSize 前缀后 SHELL_FINGERPRINT 零命中（宿主启动期清扫静默失效）：改匹配 OutputEncoding UTF8 编码行（新旧前缀形状皆命中，其他 harness 变体仍不命中）+ 排除含 __AC_JOB_END__ 哨兵的后台任务（cr-1977 续接面，宿主重启场景留给新壳 rehydrate）。验证：typecheck / eslint 0；orphans 6/6"
+   },
+   {
+    "sha": "44e51eaf3fc61efece71661a398ad48564ab42e1",
+    "date": "2026-12-24",
+    "subject": "fix(jobs): cr-1977 后台任务跨壳重启存活——根因两层：① executor.ts 壳退出补刀钩子（cr-382 防孤儿）把 fd 落盘、已 unref 的后台任务一并 taskkill /T（优雅重启 42 同样被杀）；② JobsService 纯内存 Map，新壳不认识（list 空 / 完成通知不发 / idle 守卫看不见）。修：钩子豁免后台条目（前台与超时 handoff 管道支撑仍杀）；ac-jobs 增 persist（agents/<agentId>/jobs/ 一任务一文件 tmp+rename）+ reattachable(kind, factory) + 首次服务访问 rehydrate（终态清理 / 无工厂 failed / 原 id·startedAt·meta 重登记 / 计数器种子）；ac-shell-tools 后台路径登记续接工厂（pid 1s unref 轮询）+ 命令尾哨兵 __AC_JOB_END__ <code>（真实退出码 + 防 PID 复用；pwsh 换行接尾防 # 注释吞尾）；jobs.start 抛错回收子进程；二次 rehydrate 不删在册活任务的盘面。真壳集成 4 例（exit 钩子路径→进程存活→新壳续接→哨兵→settled+通知回投）。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；integration 本 CR 三包全绿。记档独立 bug：host orphans.ts 指纹自 cr-1768 零命中"
+   }
+  ],
+  "1978": [
+   {
+    "sha": "8ace196a66fbe57d9c139f3e9cc5f027e3346982",
+    "date": "2026-12-24",
+    "subject": "feat(tickets): cr-1978 等人沿链可见 + 等人对账 + 停滞判定（通用任务账第二批 A）——前提修正：嵌套子 Agent 同壳（cr-1396/1969），真缺口是不沿链归并 + 等人账本在 interactions.jsonl。① active() 候选扩「下游等人」、<active_tickets> 子票「↑ 票」/「下游等人 N」尾注、recoverable 最近结局尾注；ticketQuery lineage{children, waiting_downstream}；② reconcileInteractions(openOf) 加缺 / 去陈经 onInteraction 同函数（persist 单点 → tasks/updated 帧），自愈硬杀落盘与 emit 之间的丢事件；③ 停滞判定（会话级事实驱动）：在飞 ∧ 无 run-end ∧ 无 blocker ∧ inbox 无标记 ∧ !isRunActive ∧ 票龄 > 60s，连续两拍 → table.settle(requestId, 停滞原因) failed+reason → recoverable + 直投顶层 lead；不 nudge / 不重派 / 不伪造 finish。六防线各用例；ac-ticket-core 零改动；既有断言零修改。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；pnpm test 全量 684 文件 6098"
+   }
+  ],
+  "1979": [
+   {
+    "sha": "090d770cd652117a8bb4e364634ac7141b86226a",
+    "date": "2026-12-24",
+    "subject": "feat(webui): cr-1979 注意力面板新根「Agent 任务」+ lead 票读面进面板（通用任务账第二批 C）——两源建树（inbound 通道根不变 + lead 票按 leadId 子组、空/不可用不画根）、叶只读钻会话（撤回权在 lead Agent 的 stop_subagent）、等人按账显式分叉（lead 票 done 仍等人）、事件触发重拉（subagents/updated ∪ durable-interaction/* ∪ tasks/updated 去抖 500ms，onOpen/onEpoch 退避恢复）+ 兜底 60s、digest 短路、ReceptionBuckets 抽件共用、I15 agentId 死字段收口。验收修：叶等人视觉按账分叉（account 透传）、stop 取消在途退避链、空态文案、注释归因。验证：typecheck / webui:typecheck / eslint 0；vitest 46；test:unit 661 文件 5964；build:channel 0"
+   }
+  ],
+  "1980": [
+   {
+    "sha": "dbd3d7dabad1ec9c64da4c2a1f00d0f185174ff6",
+    "date": "2026-12-24",
+    "subject": "refactor(help): cr-1980 help 两入口并源——注册 help（tc-base）与 SDK 内置 tools.help（tc-programmatic）此前只共享渲染词法，入口逻辑（面解析 / 目录 / 上限 / 最近名 / 格式化）两份。入口层下沉 ac-tool-disclosure 叶子纯库（buildHelpIndex / helpDirectory / helpLookup / formatHelp*，HELP_MAX_NAMES 单源），两入口薄适配：注册 help 输出对象形状不变；SDK renderHelp 薄包装、tools.help 接受 string | string[] | undefined（协议 v4→v5：init.toolDocs 形状 Record→HelpIndex，旧镜像经握手护栏拒用）。锁不变量「同面同参 → 注册 docs 与 SDK 字符串字节一致」。验收修：HELP_DECL 文案与上限插值；validateInvoke 未知名文案并源；协议错配拒用补用例 + 修测试竞态（并行文件共用镜像目录——overrideSnapshotDir 私有目录）；worker 数组 null 成员剔除。记档 O1：SDK 执行期面含注册 help（疑执行期丢 toolMode 回落 tc-base，另 CR）。验证：typecheck / deps / eslint 0；四包 23 文件 210 用例；test:unit 0"
+   }
+  ],
+  "1981": [
+   {
+    "sha": "811e1893f517c66553028b95e34ea9c305d9f2fc",
+    "date": "2026-12-24",
+    "subject": "feat(settings): cr-1981 辅助功能模型显式配置第一步——auto-title 此前用 run 的路由模型给会话起标题（forced-thinking 主模型干 24 字的活）。声明单元 auto-title（model / provider，Agent 差异层 + 工作区层 + 全局层同键名，声明驱动自动进 Agent 设置「行配置」与全局「模型管理」节）+ 纯解析器 resolveAuxModel（单元原值整体首见：provider 限定同层 model，不跨层拼接；全缺回落 run 路由模型）+ auto-title fire 前改读它（路由不到 → warn + 回落）。验收修：settings-layers 升三类合成语义补二元组行 + 头注；provider agentDescription；排版。扩展位（review 审查行 / digest 整理轮）记档不立键。验证：typecheck / deps / eslint / gen 0；ac-shell-rows 125 + rowset/ui-settings 213；test:unit 四红皆非本批面（节清单锁已修）"
+   }
+  ],
+  "1982": [
+   {
+    "sha": "4a21347245db1a24d301dcc454a547a1d22ba2b9",
+    "date": "2026-12-24",
+    "subject": "feat(archive): cr-1982 自主压缩——session_digest 开放非整理轮：discover 去 via 门（恒在基线面，tc-base / tc-programmatic 同）；execute 两形态同一入口——整理轮 via 命中 = 现状 submit（stop:true）/ 否则 archive.compactNow（四闸：在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget / 空·超长 text）→ 复用 archiveAndRebuild 同一边界写入路径（outcome self-summary）→ 普通回执无 submit 键（run 继续）；description 重写（时机 / 压前落盘 / 压缩后会丢失信息 / 本轮剩余步全量、下一轮起只剩总结）。裁决 ⑥ 硬门坐实并修根因：物理回收集排除轨迹仍靠主日志重建的 run（在飞 / 跨边界，runShadowedOf 取反）——否则长 run 中途压缩后下一回放缺前半步且收束后仍被截断（验收 M1 并入；keepRun 单列退役）；整理轮残留仍整轮随代出清。ac-invoke 去 session_digest 举例（前缀一次性失效搭车）。验证：typecheck / deps / eslint / gen 0；定向 87 文件 787 用例 + archive-row 55/55（含收束后二次压缩出清断言）；test:unit / test 红例皆非本批面"
+   }
+  ],
+  "1983": [
+   {
+    "sha": "07e8ee663b23521de5c90e683829ce8da106cde0",
+    "date": "2026-12-24",
+    "subject": "fix(host): cr-1983 孤儿清扫指纹修复——cr-1768 BufferSize 前缀后 SHELL_FINGERPRINT 零命中（宿主启动期清扫静默失效）：改匹配 OutputEncoding UTF8 编码行（新旧前缀形状皆命中，其他 harness 变体仍不命中）+ 排除含 __AC_JOB_END__ 哨兵的后台任务（cr-1977 续接面，宿主重启场景留给新壳 rehydrate）。验证：typecheck / eslint 0；orphans 6/6"
+   }
+  ],
+  "1984": [
+   {
+    "sha": "b794b297d7c48a81a1f6816620a96da8e37e7361",
+    "date": "2026-12-24",
+    "subject": "feat(alerts): cr-1984 内部告警通道 v1——告警源（run/settled 文案分类 classifyLlmErrorText 单源：额度 / 限流 / 鉴权 / 异常中止；监护事件 declared-dead / shell-exit / circuit-broken）→ 新包 ac-alerts 宿主行（(kind,subject) 去重 + 5m/15m/1h/6h 冷却阶梯 + 健康复位；额度类默认 notify-only 零 LLM；judge 路由 = inbound 判定者同一 Agent 上独立会话 origin agent:alerts-global，判定 run 撞 QUOTA → judgeDegraded；回环两道防线：judgeConv 收束永不产告警 + origin alert 免疫）→ meta/alerts.jsonl + system-events alert + alert/raised 帧 + alert_resolve（只读诊断 / 通知 / 登记处置，不自动修复）。装配：host.yml 两行 + ac-base-version 7→8；RunOrigin 加 alert；run/settled 帧直通 origin。验收修（三条中级）：零用量 error run 仍落 model/provider（ac-ledger——首调 402 主体按 provider 折叠、可健康闭卷）；宿主 reap 前 stop 告警行（aborted 收束不记 run-error）；ac-env-pulse 对普通 Agent 例外注入告警类（notify-only 的唯一用户可见面，此前 cr-1550 门控恒假零可见）；judge 降级只认回锚 / origin alert；重投成功清 undelivered。验证：typecheck / deps / eslint / gen 0；ac-alerts 48 + env-pulse 10 + ledger 27 + 真宿主 e2e 三形态；test:unit 667 文件 6048"
+   }
+  ],
+  "1985": [
+   {
+    "sha": "e6e345f24fb23103a773d9053416fbd98a03c998",
+    "date": "2026-12-24",
+    "subject": "refactor(webui): cr-1985 消息卡片精简 / 并源 / 令牌化（UI 美化第二批）——kit 新原语 CollapseLabel / CollapseBody（label 行与左竖线体单源，CardFrame 改用）；工具卡 .tool-output → RawCard（删吸底脚本）、color-mix → rgba、删双份忙指示与死码；用户 / 助手卡动作钮 → IconAction（命中区 ≥ 24）、删 sender 死 props 与 .avatar-fallback；AskCard 自建旋转环 → BusyRing、◻/✓ → Icon、胶囊 → .ui-badge；审批栏 / 队列 dock 的 IconAction / Button 副本 → kit 件；耗时统一 fmtElapsed；错误行与事件行同构左对齐；TodoGlyph 单源；附件缩略图并源；相位色 --phase-*-rgb ×16 与 --diff-* ×4 入令牌；机械令牌化只做等值替换。验收修：diff-stat / 耗时 / 提示图标误放默认插槽整段不渲染 → #meta；用户气泡动作钮嵌套恢复（曾跑到气泡右侧）；拒绝 / 跳过 hover 保 text-1（kit ghost hover 主色）；CollapseLabel line-height inherit + hit-min。新增 13 例 jsdom 渲染测试（回归形态下 6 红自证）。验证：typecheck / webui:typecheck / eslint 0；kit+conv+ask+todo+renderer+contrast 119 文件 677 用例；build:channel + webui:build 配对 0"
    }
   ]
  }
