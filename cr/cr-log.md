@@ -2006,4 +2006,5 @@
 - 【cr-1985 2026-12-24 消息卡片精简第二批：删死码/并源 kit 件/令牌等值替换（AskCard BusyRing、IconAction/Button 副本、RawCard、TodoGlyph 单源、CollapseLabel/Body、phase/diff 令牌）】
 - 【cr-1986 2026-12-24 修复参数属性致宿主 strip-only 直载崩溃（ac-alerts/ac-relay-server 等）并启用 tsconfig erasableSyntaxOnly 静态闸门】
 - 【cr-1987 2026-12-24 标题模型设置改版：独立「辅助模型」节 + 声明字段 model 型（池模型下拉：settings 持选项插槽、llm-pool 注册选项源）+ 模型引用显示统一 name@model + auto-title 单元值改单键 p@m（并源 splitModelRef，provider 字段退役）】
+- 【cr-1988 2026-12-24 系统提示文案随 cr-1975~1987 校准：后台任务跨壳存活进 GUIDELINES_JOBS / restart_shell 自述；系统告警尾注给处置指向；creator 模板 AGENTS.md 补前端行重启判据 / 自主压缩纪律 / 告警语义；plugin-dev 技能补声明配置面（model 型）】
 
