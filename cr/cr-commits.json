@@ -1,6 +1,6 @@
 {
- "scannedHead": "ee59293de9b95c3efbe6cd6483036c6ea594dc8e",
- "generatedAt": "2026-12-23T02:29:57.194Z",
+ "scannedHead": "8a2bcd136dd9cbcaadb12a9d1e5a3580c91ce0a8",
+ "generatedAt": "2026-12-23T02:34:00.780Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14309,6 +14309,33 @@
     "sha": "b42c452358571609f25cc9779f61bc72c41bec38",
     "date": "2026-12-23",
     "subject": "fix(webui): cr-1956 AuxActivityBar 动作簇移栏顶 + 收起态两钮均隐藏占位；toggleAuxMaximized 收起态 no-op。用户裁决（承 cr-1955）：收起态孤零一个「占满」钮突兀——与「收起」同隐藏；簇改栏顶（面板头部动作在上，符合操作习惯；钮序收起 → 占满）。uiStore：cr-1869 的「收起态点占满 = 隐式展开」随入口不可见而退役，但不能只删 openAux——收起态翻标志后 closeAux 走不到 auxVisible 下降沿、标志悬空成不可达态、下次 rail 直开意外铺满（测试实锤），改入口守卫 if (!auxVisible) return。测试三例改自洽（不再依赖跨用例残留的隐式展开态）。文档：ui-rows-and-slots 头部状态行 + .dsh webui-style 占满态条目。验证：layout 包 52 用例全绿；eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 5738/5739（agent-settings-panel Transition 离场并发抖动，单跑 53/53 绿、与本改动无关）；成对构建 + 真机四态对照：簇在栏顶 @4/@46、选区钮恒 273/317/361/405/449/493、两钮收起态 hidden 点击被拒、占满 ⇄ 还原 + 收起正常、console 零错误"
+   },
+   {
+    "sha": "8a2bcd136dd9cbcaadb12a9d1e5a3580c91ce0a8",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1958 登记（#webui →cr-1956）——动机 / 单源变量 / 真机数值见 cr/logs/cr-1958.md"
+   },
+   {
+    "sha": "23d2c294e2ac0ebbd256303eb8fb44004585539c",
+    "date": "2026-12-23",
+    "subject": "fix(webui): cr-1958 AuxActivityBar 栏底对称占位——选区钮居中参照回到整栏中点。cr-1956 簇移栏顶后 rails 的 flex 居中参照是「栏顶簇之下的余下空间」，钮簇中心 383 vs 整栏中点 360、整体偏下 23px。加 .aux-ab-foot 空块与栏顶簇等高（--aux-ab-cluster-h 单源 = padding 4 + 钮 40×2 + gap 2，不写第二份魔数），居中参照 = 整栏。验证：layout 包 52 用例全绿；eslint / typecheck / webui:typecheck 通过；真机 headH = footH = 86、选区钮 230/274/318/362/406/450、clusterCenterOffset = 0、两态一致"
+   },
+   {
+    "sha": "891546c69d9b9f95fe37690d7199a10e8516a49f",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1956 功能提交 + 台账提交）"
+   }
+  ],
+  "1958": [
+   {
+    "sha": "8a2bcd136dd9cbcaadb12a9d1e5a3580c91ce0a8",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1958 登记（#webui →cr-1956）——动机 / 单源变量 / 真机数值见 cr/logs/cr-1958.md"
+   },
+   {
+    "sha": "23d2c294e2ac0ebbd256303eb8fb44004585539c",
+    "date": "2026-12-23",
+    "subject": "fix(webui): cr-1958 AuxActivityBar 栏底对称占位——选区钮居中参照回到整栏中点。cr-1956 簇移栏顶后 rails 的 flex 居中参照是「栏顶簇之下的余下空间」，钮簇中心 383 vs 整栏中点 360、整体偏下 23px。加 .aux-ab-foot 空块与栏顶簇等高（--aux-ab-cluster-h 单源 = padding 4 + 钮 40×2 + gap 2，不写第二份魔数），居中参照 = 整栏。验证：layout 包 52 用例全绿；eslint / typecheck / webui:typecheck 通过；真机 headH = footH = 86、选区钮 230/274/318/362/406/450、clusterCenterOffset = 0、两态一致"
    }
   ]
  }
