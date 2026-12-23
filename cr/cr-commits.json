@@ -1,6 +1,6 @@
 {
- "scannedHead": "8a2bcd136dd9cbcaadb12a9d1e5a3580c91ce0a8",
- "generatedAt": "2026-12-23T02:34:00.780Z",
+ "scannedHead": "60512cc869e7cde6f6afe40311ce8a779138041a",
+ "generatedAt": "2026-12-23T03:12:35.821Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14326,6 +14326,18 @@
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1956 功能提交 + 台账提交）"
    }
   ],
+  "1957": [
+   {
+    "sha": "60512cc869e7cde6f6afe40311ce8a779138041a",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1959 登记（#quota #webui →cr-1957）+ cr-1957 收口（落位修订标注）——动机 / 裁决 / 配套清单 / 真机数值见 cr/logs/cr-1959.md"
+   },
+   {
+    "sha": "6e746d5e898bd3a3df80d7e794324b03e443375c",
+    "date": "2026-12-23",
+    "subject": "feat(webui): cr-1959 模型额度查询落宿主 / WebUI 域——quota/check RPC + aux 侧边栏「模型额度」面板；ac-quota 降为纯库。用户裁决（承 cr-1957）：额度是宿主与 WebUI 的能力、与 Agent 工具面无关——撤回 quota_check 工具行与全部壳侧接线（BUILTIN_TOOL_NAMES / IMPORTED_ROWS / 三模板 / 保留字与行数锚点），ac-quota 改为零 cordis 纯库（三实测适配器 DeepSeek / MiniMax / 智谱 → QuotaDoc 归一化，status 三态 live / unavailable / error——失败不当零）。宿主：face-ops registerQuota——按 config.llmProviders 枚举连接、凭据走池侧信道 POOL:<名>（与 llm/models 同源；宿主无 ctx.llm 池在壳内），provider 可选，全量并行单条失败收敛 status=error，前置错误 fail-loud；不另立服务行（与 llm/* 同源同域）。前端：新行 ac-client-ui-quota（aux 选区 quota，rail 序 17，comfyWidth 420，keepAlive + 激活重载）——每连接一行：连接名 + 套餐徽章 + 状态徽章（kit .ui-badge ok/warn/err/dim，阈值同 admin 巡检 ≤20 / ≤10）+ 大号读数 + 每窗口 Progress 条 / 剩余% / 重置倒计时，告急条覆 --err-status；QuotaDoc import type 零运行时痕迹。配套：webui.yml 重生成 v14、gen-webui-module-table 共享面 18 键、apps/ui 依赖声明、三处行数锚点 +1、icons 注册 gauge。真机：restart_host ×2 后 wire 32 行、rail 在位、4 连接真实读数（addon 周已用尽 → 告急红徽章 + 红条）。验证：ac-quota 13 / ui-quota 8 / face-quota 3（真实凭据加密→侧信道→鉴权头全链路）；typecheck / webui:typecheck / check:deps / eslint 零错误；build:channel 纯度门过；test:unit 5754 过 + 5 锚点配套后 13/13 复验绿"
+   }
+  ],
   "1958": [
    {
     "sha": "8a2bcd136dd9cbcaadb12a9d1e5a3580c91ce0a8",
@@ -14336,6 +14348,23 @@
     "sha": "23d2c294e2ac0ebbd256303eb8fb44004585539c",
     "date": "2026-12-23",
     "subject": "fix(webui): cr-1958 AuxActivityBar 栏底对称占位——选区钮居中参照回到整栏中点。cr-1956 簇移栏顶后 rails 的 flex 居中参照是「栏顶簇之下的余下空间」，钮簇中心 383 vs 整栏中点 360、整体偏下 23px。加 .aux-ab-foot 空块与栏顶簇等高（--aux-ab-cluster-h 单源 = padding 4 + 钮 40×2 + gap 2，不写第二份魔数），居中参照 = 整栏。验证：layout 包 52 用例全绿；eslint / typecheck / webui:typecheck 通过；真机 headH = footH = 86、选区钮 230/274/318/362/406/450、clusterCenterOffset = 0、两态一致"
+   },
+   {
+    "sha": "fde37343911465d90ad45ce2448b5b8adf15c2d7",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1958 功能提交 + 台账提交）"
+   }
+  ],
+  "1959": [
+   {
+    "sha": "60512cc869e7cde6f6afe40311ce8a779138041a",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1959 登记（#quota #webui →cr-1957）+ cr-1957 收口（落位修订标注）——动机 / 裁决 / 配套清单 / 真机数值见 cr/logs/cr-1959.md"
+   },
+   {
+    "sha": "6e746d5e898bd3a3df80d7e794324b03e443375c",
+    "date": "2026-12-23",
+    "subject": "feat(webui): cr-1959 模型额度查询落宿主 / WebUI 域——quota/check RPC + aux 侧边栏「模型额度」面板；ac-quota 降为纯库。用户裁决（承 cr-1957）：额度是宿主与 WebUI 的能力、与 Agent 工具面无关——撤回 quota_check 工具行与全部壳侧接线（BUILTIN_TOOL_NAMES / IMPORTED_ROWS / 三模板 / 保留字与行数锚点），ac-quota 改为零 cordis 纯库（三实测适配器 DeepSeek / MiniMax / 智谱 → QuotaDoc 归一化，status 三态 live / unavailable / error——失败不当零）。宿主：face-ops registerQuota——按 config.llmProviders 枚举连接、凭据走池侧信道 POOL:<名>（与 llm/models 同源；宿主无 ctx.llm 池在壳内），provider 可选，全量并行单条失败收敛 status=error，前置错误 fail-loud；不另立服务行（与 llm/* 同源同域）。前端：新行 ac-client-ui-quota（aux 选区 quota，rail 序 17，comfyWidth 420，keepAlive + 激活重载）——每连接一行：连接名 + 套餐徽章 + 状态徽章（kit .ui-badge ok/warn/err/dim，阈值同 admin 巡检 ≤20 / ≤10）+ 大号读数 + 每窗口 Progress 条 / 剩余% / 重置倒计时，告急条覆 --err-status；QuotaDoc import type 零运行时痕迹。配套：webui.yml 重生成 v14、gen-webui-module-table 共享面 18 键、apps/ui 依赖声明、三处行数锚点 +1、icons 注册 gauge。真机：restart_host ×2 后 wire 32 行、rail 在位、4 连接真实读数（addon 周已用尽 → 告急红徽章 + 红条）。验证：ac-quota 13 / ui-quota 8 / face-quota 3（真实凭据加密→侧信道→鉴权头全链路）；typecheck / webui:typecheck / check:deps / eslint 零错误；build:channel 纯度门过；test:unit 5754 过 + 5 锚点配套后 13/13 复验绿"
    }
   ]
  }
