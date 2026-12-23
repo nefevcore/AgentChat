@@ -1,6 +1,6 @@
 {
- "scannedHead": "e6e345f24fb23103a773d9053416fbd98a03c998",
- "generatedAt": "2026-12-23T20:59:55.380Z",
+ "scannedHead": "5a20b7eb08ec79de8a8df3e26196650ce4203c3c",
+ "generatedAt": "2026-12-23T23:08:40.632Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -8296,6 +8296,11 @@
     "sha": "d21f65230364b18b9ec94dcb51cb23776e17811e",
     "date": "2026-12-01",
     "subject": "fix(conversation): cr-1488 IM 视图状态卡恒显 calling——相位信号与渲染行解耦"
+   },
+   {
+    "sha": "c03d9208f9280845bf1849489e786679a9d5c140",
+    "date": "2026-12-24",
+    "subject": "fix(settings): cr-1987 选项源插槽经公开说明符取——通道包内相对路径引 modelRefOptions.ts 另打一份，注册方 llm-pool 写进的是宿主种子实例（共享说明符 ac-client-ui-settings/client/api），实拍字段退化为文本框（cr-1488 模块身份同根；jsdom 单测单模块图抓不到）。DeclaredConfigField / DeclaredUnitFields 改经说明符取；实拍：辅助模型节按连接分组 name@model 下拉 + 选中落盘 / 恢复缺省删键往返通"
    }
   ],
   "1489": [
@@ -14640,6 +14645,16 @@
     "sha": "0c7c8f7c140d0a4dc7edf43d989c4a8ca893cbf7",
     "date": "2026-12-24",
     "subject": "feat(tickets): cr-1976 lead 票跨 Agent 可见的宿主侧读面——不立行、不建镜像（R0b 三问皆否；truth 在盘 agents/<leadId>/tickets/，壳 TicketStore 单写者）：ac-host-rows agent-tickets.ts 盘直读（parseTicket 单源、(size,mtime) 指纹缓存、坏文件跳过、等人置顶、limit+omitted、digest）+ ac-host-webui face-shell 注册 tasks/list|get（status 词表 fail-loud、get 全 id / 末段唯一 / 多义报错）+ 壳 TicketStore.persist 单点 onChange → ctx.emit tasks/updated → boot.ts 旁带 event 帧（push 只做触发器，权威值 RPC 盘直读）。验收修：负 limit 按缺省（此前 slice 负截断）；isTicketActive 并源 ac-ticket-core（壳 active() 与宿主读面同一份）。验证：typecheck / deps / eslint 0；定向 45 文件 520 用例；test:unit 658 文件 5915；pnpm test 全量 681 文件 6061（含 e2e-stream 真壳）"
+   },
+   {
+    "sha": "8bc3436f42d75791bc450341f969fb454b46b003",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1976~1985）"
+   },
+   {
+    "sha": "e2a4819e92c34b0497611335a817f8bf86ed52c9",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账攒批 cr-1976~1985（宿主读面 / 后台任务存活 / 等人停滞 / 面板新根 / help 并源 / 辅助模型 / 自主压缩 / 告警通道 / 卡片并源 / 孤儿指纹）"
    }
   ],
   "1977": [
@@ -14680,6 +14695,11 @@
     "sha": "811e1893f517c66553028b95e34ea9c305d9f2fc",
     "date": "2026-12-24",
     "subject": "feat(settings): cr-1981 辅助功能模型显式配置第一步——auto-title 此前用 run 的路由模型给会话起标题（forced-thinking 主模型干 24 字的活）。声明单元 auto-title（model / provider，Agent 差异层 + 工作区层 + 全局层同键名，声明驱动自动进 Agent 设置「行配置」与全局「模型管理」节）+ 纯解析器 resolveAuxModel（单元原值整体首见：provider 限定同层 model，不跨层拼接；全缺回落 run 路由模型）+ auto-title fire 前改读它（路由不到 → warn + 回落）。验收修：settings-layers 升三类合成语义补二元组行 + 头注；provider agentDescription；排版。扩展位（review 审查行 / digest 整理轮）记档不立键。验证：typecheck / deps / eslint / gen 0；ac-shell-rows 125 + rowset/ui-settings 213；test:unit 四红皆非本批面（节清单锁已修）"
+   },
+   {
+    "sha": "4b489192224d0fd75b8e233ac9dcbb30c34ab2ea",
+    "date": "2026-12-24",
+    "subject": "feat(settings): cr-1987 标题模型设置改版——独立「辅助模型」节 + 声明字段 model 型 + 模型引用显示统一 name@model。契约：GlobalConfigFieldType 新增 model（值 = name@model 单键，与 Agent 模型同一引用语法）+ placeholder 键（「未设置」项文案），聚合闸同步。插槽-插头：settings 持选项源插槽 modelRefOptions（registerModelRefSource / ensureModelRefSource / withCurrentOption），llm-pool 启动时注册 modelRefSource（getPools + 无清单连接补拉；p@ 连接默认项不进——辅助模型解析器是纯函数），依赖方向 llm-pool → settings 不反，无源退化文本输入。声明：节 auxModels「辅助模型」order 14（llmPools 兜底节声明退役——只为 cr-1981 派生组而立）；单元 auto-title「自动标题」单字段 model 下拉，provider 字段退役；auxModelOf 并源 splitModelRef（含 @ 却拆不完整 = 未配置，残留 provider 键忽略）。渲染：DeclaredConfigField / DeclaredUnitFields 有源画 kit Select（Agent scope 首项仍「继承（X）」，''= 删键走既有 reset 路径，写口仍一份）；SettingField 透传 group / icon。文案：poolModelSelectOptions / poolModelPickerOptions 选项 name@model 全形，poolModelRefLabel 原样 / p@连接默认；kit Select 触发器撤「组名 · 」前缀（只有组首项带组名，文案自带 name@model 后成 zai · zai@glm-4.6），「已不可用」标记由构造方写进 label；ChatInput 菜单同步。验证：typecheck / webui:typecheck / check:deps / eslint 0；test:unit 672 文件 6070 用例；新增 3 测试文件 + jsdom 渲染用例；build:channel + webui:build 配对"
    }
   ],
   "1982": [
@@ -14708,6 +14728,30 @@
     "sha": "e6e345f24fb23103a773d9053416fbd98a03c998",
     "date": "2026-12-24",
     "subject": "refactor(webui): cr-1985 消息卡片精简 / 并源 / 令牌化（UI 美化第二批）——kit 新原语 CollapseLabel / CollapseBody（label 行与左竖线体单源，CardFrame 改用）；工具卡 .tool-output → RawCard（删吸底脚本）、color-mix → rgba、删双份忙指示与死码；用户 / 助手卡动作钮 → IconAction（命中区 ≥ 24）、删 sender 死 props 与 .avatar-fallback；AskCard 自建旋转环 → BusyRing、◻/✓ → Icon、胶囊 → .ui-badge；审批栏 / 队列 dock 的 IconAction / Button 副本 → kit 件；耗时统一 fmtElapsed；错误行与事件行同构左对齐；TodoGlyph 单源；附件缩略图并源；相位色 --phase-*-rgb ×16 与 --diff-* ×4 入令牌；机械令牌化只做等值替换。验收修：diff-stat / 耗时 / 提示图标误放默认插槽整段不渲染 → #meta；用户气泡动作钮嵌套恢复（曾跑到气泡右侧）；拒绝 / 跳过 hover 保 text-1（kit ghost hover 主色）；CollapseLabel line-height inherit + hit-min。新增 13 例 jsdom 渲染测试（回归形态下 6 红自证）。验证：typecheck / webui:typecheck / eslint 0；kit+conv+ask+todo+renderer+contrast 119 文件 677 用例；build:channel + webui:build 配对 0"
+   }
+  ],
+  "1986": [
+   {
+    "sha": "5a20b7eb08ec79de8a8df3e26196650ce4203c3c",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1986 / cr-1987 登记（#ledger）"
+   }
+  ],
+  "1987": [
+   {
+    "sha": "5a20b7eb08ec79de8a8df3e26196650ce4203c3c",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1986 / cr-1987 登记（#ledger）"
+   },
+   {
+    "sha": "c03d9208f9280845bf1849489e786679a9d5c140",
+    "date": "2026-12-24",
+    "subject": "fix(settings): cr-1987 选项源插槽经公开说明符取——通道包内相对路径引 modelRefOptions.ts 另打一份，注册方 llm-pool 写进的是宿主种子实例（共享说明符 ac-client-ui-settings/client/api），实拍字段退化为文本框（cr-1488 模块身份同根；jsdom 单测单模块图抓不到）。DeclaredConfigField / DeclaredUnitFields 改经说明符取；实拍：辅助模型节按连接分组 name@model 下拉 + 选中落盘 / 恢复缺省删键往返通"
+   },
+   {
+    "sha": "4b489192224d0fd75b8e233ac9dcbb30c34ab2ea",
+    "date": "2026-12-24",
+    "subject": "feat(settings): cr-1987 标题模型设置改版——独立「辅助模型」节 + 声明字段 model 型 + 模型引用显示统一 name@model。契约：GlobalConfigFieldType 新增 model（值 = name@model 单键，与 Agent 模型同一引用语法）+ placeholder 键（「未设置」项文案），聚合闸同步。插槽-插头：settings 持选项源插槽 modelRefOptions（registerModelRefSource / ensureModelRefSource / withCurrentOption），llm-pool 启动时注册 modelRefSource（getPools + 无清单连接补拉；p@ 连接默认项不进——辅助模型解析器是纯函数），依赖方向 llm-pool → settings 不反，无源退化文本输入。声明：节 auxModels「辅助模型」order 14（llmPools 兜底节声明退役——只为 cr-1981 派生组而立）；单元 auto-title「自动标题」单字段 model 下拉，provider 字段退役；auxModelOf 并源 splitModelRef（含 @ 却拆不完整 = 未配置，残留 provider 键忽略）。渲染：DeclaredConfigField / DeclaredUnitFields 有源画 kit Select（Agent scope 首项仍「继承（X）」，''= 删键走既有 reset 路径，写口仍一份）；SettingField 透传 group / icon。文案：poolModelSelectOptions / poolModelPickerOptions 选项 name@model 全形，poolModelRefLabel 原样 / p@连接默认；kit Select 触发器撤「组名 · 」前缀（只有组首项带组名，文案自带 name@model 后成 zai · zai@glm-4.6），「已不可用」标记由构造方写进 label；ChatInput 菜单同步。验证：typecheck / webui:typecheck / check:deps / eslint 0；test:unit 672 文件 6070 用例；新增 3 测试文件 + jsdom 渲染用例；build:channel + webui:build 配对"
    }
   ]
  }
