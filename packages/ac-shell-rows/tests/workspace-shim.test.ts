@@ -3,7 +3,7 @@
 // settings security.allowedPaths 并出——主线 ac-workspace 同语义。
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
@@ -240,4 +240,80 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     });
   });
 
+  // cr-1971：同壳子会话继承父会话挂载——spawn_subagent 开的 uuid 会话没有
+  // meta/sessions 条目，自身查不到挂载时按 agents/<agentId>/sessions/<cid>/
+  // session.json（origin='subagent' + replyConversation）逐级向发起会话取
+  // 挂载根；两面同愈（sandboxWorkdir 基准 + sandboxAllowedPaths 允许根）。
+  describe('cr-1971 同壳子会话继承父挂载', () => {
+    const WS2 = path.resolve(ROOT, 'proj2');
+    /** 同壳任务会话快照（spawnInProcess writeSessionSnapshot 的落盘词形） */
+    const seedLink = (agentId: string, id: string, link: Record<string, unknown>): void => {
+      const dir = path.join(ROOT, 'agents', agentId, 'sessions', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(link), 'utf-8');
+    };
+    beforeEach(() => {
+      fs.mkdirSync(WS_DIR, { recursive: true });
+      fs.mkdirSync(WS2, { recursive: true });
+      fs.writeFileSync(path.join(ROOT, 'workspaces.json'), JSON.stringify([
+        { id: 'ws-1', name: '项目', path: WS_DIR }, { id: 'ws-2', name: '项目2', path: WS2 },
+      ]), 'utf-8');
+    });
+
+    it('子 / 孙会话沿 replyConversation 取到发起会话的挂载根；基准与允许根两面同愈', () => {
+      seed('parent', 'ws-1');
+      seedLink('neko', 'child', { origin: 'subagent', replyConversation: 'parent' });
+      seedLink('neko', 'grandchild', { origin: 'subagent', replyConversation: 'child' });
+      const shim = new WorkspaceShim(new Context(), ROOT);
+      expect(shim.conversationWorkspaceRoot('child', 'neko')).toBe(WS_DIR);
+      expect(shim.conversationWorkspaceRoot('grandchild', 'neko')).toBe(WS_DIR);
+      expect(shim.sandboxWorkdir('neko', 'child')).toBe(WS_DIR);
+      expect(shim.sandboxAllowedPaths('neko', 'grandchild')).toEqual([WS_DIR]);
+    });
+
+    it('自身挂载最优先（有 meta 条目即不借链）；不传 agentId / 无身份 = 不上溯（行为同前）', () => {
+      seed('parent', 'ws-1');
+      seed('child', 'ws-2');
+      seedLink('neko', 'child', { origin: 'subagent', replyConversation: 'parent' });
+      seedLink('neko', 'orphan', { origin: 'subagent', replyConversation: 'parent' });
+      const shim = new WorkspaceShim(new Context(), ROOT);
+      expect(shim.conversationWorkspaceRoot('child', 'neko')).toBe(WS2);
+      expect(shim.conversationWorkspaceRoot('orphan')).toBeNull();
+      expect(shim.sandboxAllowedPaths(undefined, 'orphan')).toEqual([]);
+    });
+
+    it('不借链：origin≠subagent（task / inbound）、发起会话未挂载、快照缺席或损坏；快照只认本 Agent 域', () => {
+      seed('parent', 'ws-1');
+      seedLink('neko', 'task', { origin: 'task', replyConversation: 'parent' });
+      seedLink('neko', 'inbound', { origin: 'inbound', replyConversation: 'parent' });
+      seedLink('neko', 'unmounted', { origin: 'subagent', replyConversation: 'plain' });
+      seedLink('neko', 'no-reply', { origin: 'subagent' });
+      seedLink('other', 'foreign', { origin: 'subagent', replyConversation: 'parent' });
+      seedLink('neko', 'broken', { origin: 'subagent', replyConversation: 'parent' });
+      fs.writeFileSync(path.join(ROOT, 'agents', 'neko', 'sessions', 'broken', 'session.json'), '{oops', 'utf-8');
+      const shim = new WorkspaceShim(new Context(), ROOT);
+      for (const id of ['task', 'inbound', 'unmounted', 'no-reply', 'broken', 'absent']) {
+        expect(shim.conversationWorkspaceRoot(id, 'neko'), id).toBeNull();
+      }
+      expect(shim.conversationWorkspaceRoot('foreign', 'neko')).toBeNull();
+      expect(shim.conversationWorkspaceRoot('foreign', 'other')).toBe(WS_DIR);
+    });
+
+    it('replyConversation 非法键（路径分隔 / .. / 空）拒；环与超长链由 16 步 guard 截断（null、不抛）', () => {
+      const bad: Record<string, string> = { slash: 'a/b', dotdot: '../escape', backslash: 'a\\b', empty: '' };
+      for (const [id, reply] of Object.entries(bad)) seedLink('neko', id, { origin: 'subagent', replyConversation: reply });
+      seedLink('neko', 'self', { origin: 'subagent', replyConversation: 'self' });
+      seedLink('neko', 'a', { origin: 'subagent', replyConversation: 'b' });
+      seedLink('neko', 'b', { origin: 'subagent', replyConversation: 'a' });
+      // 链 c0 → c40：从 c0 走 16 步只查到 c16（挂载在 c40 = guard 外 → null）；从 c24 起 16 步内查到 c40
+      for (let i = 0; i < 40; i++) seedLink('neko', 'c' + i, { origin: 'subagent', replyConversation: 'c' + (i + 1) });
+      seed('c40', 'ws-1');
+      const shim = new WorkspaceShim(new Context(), ROOT);
+      for (const id of [...Object.keys(bad), 'self', 'a', 'b']) {
+        expect(shim.conversationWorkspaceRoot(id, 'neko'), id).toBeNull();
+      }
+      expect(shim.conversationWorkspaceRoot('c0', 'neko')).toBeNull();
+      expect(shim.conversationWorkspaceRoot('c24', 'neko')).toBe(WS_DIR);
+    });
+  });
 });

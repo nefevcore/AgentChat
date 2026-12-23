@@ -2,7 +2,7 @@
 
 > 性质：域深设计——Agent 身份与数据（档案、人设、插件单元数据、积累性状态、写者治理）。
 > 读者：给 Agent 新增可编辑配置（<unit>.json）或积累性状态（目录/账本）的插件作者；装配切面先读 agent-assembly.md。
-> 状态：现行 · cr-1004 2026-11-11 立档（批2/批2b 已落地，见下）——cr-1008 2026-11-11 批1 检阅经代码核实（`agent.json` / `PROFILE_FILE` / 单元机制在 `ac-agents-core/patch-doc.ts` 均在位）。本文讲 **Agent 身份与数据**：
+> 状态：现行 · cr-1004 2026-11-11 立档（批2/批2b 已落地，见下）· cr-1971 2026-12-23（§四 security：同壳子会话继承父会话挂载工作区根）——cr-1008 2026-11-11 批1 检阅经代码核实（`agent.json` / `PROFILE_FILE` / 单元机制在 `ac-agents-core/patch-doc.ts` 均在位）。本文讲 **Agent 身份与数据**：
 > 装配之外的 everything else——档案、人设、各插件单元数据、积累性状态。
 > 后继：cr-1022 2026-11-12 立项菜单代数（cr-1025 修订：patch = 行定义菜单片段，词汇白名单）——本文 rebase 相关表述届时随换轨：定义面升级 rebase → 指纹校准（[menu-assembly.md](menu-assembly.md) §2.3）；origin 对账继续服务 config/docs 升级判定。
 > 装配切面（`agent.patch.yml` 的合成代数）见 `agent-assembly.md`；
@@ -101,6 +101,11 @@ rebase 收窄为定义面指纹校准 + config 保留，origin 策略面只余 c
   `allowedPaths` ∪ 会话挂载工作区根 ∪ 共享授予 → 工具行基线
   `createAgentSandboxCache`；允许根 = 会话当前工作目录 ∪ 上述并集 ∪ Agent 专用
   空间，黑名单恒优先；deny 键经 `denyExtrasOf`。
+- 会话挂载工作区根（基准与允许根同源）对**同壳子会话继承**（cr-1971）：
+  `spawn_subagent` 开的 uuid 会话没有 `meta/sessions` 条目，自身查不到挂载时按
+  `agents/<id>/sessions/<cid>/session.json`（`origin=subagent` + `replyConversation`）
+  逐级向发起会话取挂载根——只认 `subagent` 来由（`task` / `inbound` 会话不借链），
+  环 / 超长链由 16 步 guard 截断。
 - 编辑面（cr-1732）：Agent 设置「沙箱 → 允许路径」行，只编辑 `allowedPaths`
   （单元内其余键原样保留、如实列出）；清空 = 恢复默认（单元内无其余键即删单元）。
   本单元**不进声明面**（cr-1760）——多行胶囊清单是专属控件行（webui-standard-controls

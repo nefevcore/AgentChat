@@ -30,6 +30,12 @@ function isUnderRoot(target: string, root: string): boolean {
   return !norm.startsWith('..');
 }
 
+/** 会话键合法性（与 readUserMetaObject 同口径：非空、禁路径分隔与 ..） */
+function isSessionKey(conversationId: unknown): conversationId is string {
+  return typeof conversationId === 'string' && conversationId !== '' && conversationId !== '.'
+    && !conversationId.includes('/') && !conversationId.includes('\\') && !conversationId.includes('..');
+}
+
 /** ctx.agents 最小面（沿用行消费口：get / settingsOf / ids / list）+ 模式注册面（cr-1049） */
 export class AgentsShim extends Service {
   private dataRoot: string;
@@ -268,13 +274,14 @@ export class WorkspaceShim extends Service {
   /** Agent 专用空间（主线 files/<agentId> 同构——fs 工具沙箱基准） */
   sandboxWorkdir(agentId?: string, conversationId?: string): string {
     // 会话挂载工作区最优先（主线 ac-workspace 同语义：挂载即基准——
-    // bash cwd / 相对路径锚随会话指向工作区根，cr-614）
-    const wsRoot = this.conversationWorkspaceRoot(conversationId);
+    // bash cwd / 相对路径锚随会话指向工作区根，cr-614）。带 agentId：同壳
+    // 子会话的挂载根沿 replyConversation 向发起会话继承（cr-1971）
+    const wsRoot = this.conversationWorkspaceRoot(conversationId, agentId);
     if (wsRoot !== null) return wsRoot;
     if (agentId === undefined) return this.dataRoot;
-    // 显式 settings['security'].workdir（主线同序第二层）：子 Agent 工作
-    // 区锚点快照（cr-758）经此层生效——子会话键 parent~sub-x 是新对桶，
-    // singles 挂载信息结构上到不了子壳，快照进 config 是唯一通道。
+    // 显式 settings['security'].workdir（主线同序第二层，cr-758）：Agent 级
+    // 盘上配置（agents.settingsOf 直读）。会话快照 workdir 不经此层——它只
+    // 由 conv.effectiveConfigOf 合成进 run 装配 config。
     const agents = this.ctx.get('agents', false) as
       | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
@@ -378,7 +385,7 @@ export class WorkspaceShim extends Service {
         : undefined;
       if (Array.isArray(v)) out.push(...v.filter((p): p is string => typeof p === 'string' && p.trim().length > 0));
     }
-    const wsRoot = this.conversationWorkspaceRoot(conversationId);
+    const wsRoot = this.conversationWorkspaceRoot(conversationId, agentId);
     if (wsRoot !== null) out.push(wsRoot);
     // cr-1654 共享授予：其他 Agent 共享给本 Agent 的根（每 call 现算——撤销
     // 即时生效；createAgentSandboxCache 的缓存键随 granted 集分桶同拍）
@@ -387,14 +394,41 @@ export class WorkspaceShim extends Service {
   }
 
   /**
-   * 会话挂载工作区根（主线 ac-workspace 同链路）：viewer/sessions/
-   * <id>/session.json 的 workspaceId → workspaces.json 路径。两处盘上
-   * 布局 = 宿主侧 owning 写者（ac-host-rows workspaces.ts / singles-row）
-   * ——主线 ac-workspace 同布局，冻结词形。
+   * 会话挂载工作区根（主线 ac-workspace 同链路）：meta/sessions/<id>.json 的
+   * workspaceId → workspaces.json 路径。两处盘上布局 = 宿主侧 owning 写者
+   *（ac-host-rows workspaces.ts / singles-row）——主线 ac-workspace 同布局，
+   * 冻结词形。
+   *
+   * cr-1971 同壳子会话继承：spawn_subagent 开的 uuid 会话没有 meta/sessions
+   * 条目，自身查不到挂载时按 agents/<agentId>/sessions/<cid>/session.json
+   *（origin='subagent' + replyConversation=发起会话键）逐级向发起会话取挂载根
+   * ——子与发起方同壳同 Agent、任务由发起方派下，发起方能写的工作区子没有
+   * 理由不能写（此前恒 null：基准落回 files/<id>、允许根不含该工作区，
+   * write/edit 越界）。只认 origin='subagent'（'task' / 'inbound' 会话由宿主侧
+   * 等价链开，挂载语义另议）；不传 agentId = 不上溯（只查会话自身挂载）。
+   * 环 / 超长链由 16 步 guard 截断（与 spawnChainDepth 同界）。
    */
-  conversationWorkspaceRoot(conversationId: string | undefined): string | null {
-    if (conversationId === undefined || conversationId === '') return null;
-    if (conversationId.includes('/') || conversationId.includes('\\') || conversationId.includes('..')) return null;
+  conversationWorkspaceRoot(conversationId: string | undefined, agentId?: string): string | null {
+    if (!isSessionKey(conversationId)) return null;
+    const own = this.mountedRootOf(conversationId);
+    if (own !== null || agentId === undefined) return own;
+    const visited = new Set<string>([conversationId]);
+    let cursor = conversationId;
+    for (let guard = 0; guard < 16; guard++) {
+      const link = this.sessionLinkOf(agentId, cursor);
+      if (link === undefined || link.origin !== 'subagent') return null;
+      const parent = link.replyConversation;
+      if (!isSessionKey(parent) || visited.has(parent)) return null;
+      visited.add(parent);
+      const inherited = this.mountedRootOf(parent);
+      if (inherited !== null) return inherited;
+      cursor = parent;
+    }
+    return null;
+  }
+
+  /** 会话自身的挂载根（meta/sessions/<cid>.json workspaceId → 登记表路径；缺席 / 未登记 / 损坏 = null） */
+  private mountedRootOf(conversationId: string): string | null {
     let wsId: string | undefined;
     // 元数据在第二层（meta/sessions/<id>.json）——读面单源 readUserMetaObject
     const meta = readUserMetaObject(this.dataRoot, conversationId);
@@ -427,6 +461,22 @@ export class WorkspaceShim extends Service {
       }
     } catch { /* 缺席/损坏 = 未挂载 */ }
     return null;
+  }
+
+  /**
+   * 同壳任务会话快照的链字段（agents/<agentId>/sessions/<cid>/session.json——
+   * spawnInProcess writeSessionSnapshot 落盘词形）；缺席 / 损坏 / 路径组件
+   * 非法（sessionDir 抛）= undefined（链断，不借）。
+   */
+  private sessionLinkOf(agentId: string, conversationId: string): { origin?: unknown; replyConversation?: unknown } | undefined {
+    try {
+      const raw: unknown = JSON.parse(fs.readFileSync(path.join(sessionDir(this.dataRoot, agentId, conversationId), 'session.json'), 'utf-8'));
+      return raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+        ? raw as { origin?: unknown; replyConversation?: unknown }
+        : undefined;
+    } catch {
+      return undefined;
+    }
   }
 }
 
