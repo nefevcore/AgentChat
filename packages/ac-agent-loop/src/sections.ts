@@ -105,6 +105,24 @@ export function sectionOrder(name: CoreSectionName): number {
   return SECTION_ORDER[name];
 }
 
+/**
+ * 段位解析（注册入口唯一通道——本地段 registerPromptSection / 远程段宿主注册面
+ * contribute 与壳消费面同一函数，cr-1953 并源）：段名词形合法、非核心保留名
+ * （owner = 保留名白名单判定；远程段不传 = 保留名一律拒）；显式 order 优先、
+ * 缺省回落 SECTION_ORDER 惯例表；既非显式又非惯例名 / 越界 → throw，调用方决定
+ * fail-loud 形态（注册 throw / 宿主 boot 期 throw / 壳 warn 拒装）。
+ */
+export function resolveSectionPlacement(name: string, order: number | undefined, owner?: string): number {
+  validateSectionName(name, owner);
+  const core: Record<string, number | undefined> = SECTION_ORDER;
+  const resolved = order ?? core[name];
+  if (resolved === undefined) {
+    throw new Error('[prompt-section] 段位未声明且非核心惯例名（动态段须显式 order）: ' + name);
+  }
+  // 核心保留名 owner（CONVERSATION）豁免 900 上界（位在惯例表 900）——非 owner 已在上方被拒
+  return validateSectionOrder(resolved, RESERVED_SECTION_NAMES.has(name));
+}
+
 /** 一条 system prompt 段贡献（注册输入）。text 为静态串或 per-run provider；
  * provider 返回空串 = 本 run 不贡献。KV 纪律（cr-944 §8 判据）：自报段 text 须
  * per-run 稳定；会话动态内容不进自报段（900+ 区或 context 行是正位）。 */

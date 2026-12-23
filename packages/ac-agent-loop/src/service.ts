@@ -51,10 +51,8 @@ import type {
 import { attachSubmitHint, mergeSubmissions, SUBMIT_MERGE_MAX, submissionIndexOf } from './contract.ts';
 import {
   assembleSystemPrompt,
-  RESERVED_SECTION_NAMES,
+  resolveSectionPlacement,
   SECTION_ORDER,
-  validateSectionName,
-  validateSectionOrder,
   type RegisteredSection,
   type SectionContribution,
   type SectionView,
@@ -287,6 +285,11 @@ export class AgentLoopService extends Service {
     return typeof s.text === 'function' ? s.text(request) : s.text;
   }
 
+  /** 段在册判定（纯读）——注册前区分「同名本地段在场」与「可注册」，替代 catch-all 吞错（cr-1953） */
+  hasPromptSection(name: string): boolean {
+    return this.promptSections.has(name);
+  }
+
   /**
    * 注册一条 system prompt 段（cr-881 次序数据化；cr-944 动态注册——name 任意
    * 非空串（CONVERSATION 核心保留）、order 自报 [0,900)，无词表审批）。
@@ -294,17 +297,10 @@ export class AgentLoopService extends Service {
    * @returns 注销函数（显式注销可选；行卸载由 fiber 归属自动回收）
    */
   registerPromptSection(section: SectionContribution, owner: string): () => void {
-    validateSectionName(section.name, owner);
-    // 段位解析（cr-944）：显式 order 优先；缺省回落 SECTION_ORDER 核心惯例表
-    //（核心行零改动——表值即单一来源）；既非显式又非惯例名 = fail-loud。
-    const CORE_ORDER: Record<string, number | undefined> = SECTION_ORDER;
-    const order = section.order ?? CORE_ORDER[section.name];
-    if (order === undefined) {
-      throw new Error('[prompt-section] 段位未声明且非核心惯例名（动态段须显式 order）: ' + section.name);
-    }
-    // 核心保留名 owner（CONVERSATION）豁免 900 上界（位在惯例表 900）
-    const reserved = RESERVED_SECTION_NAMES.has(section.name);
-    validateSectionOrder(order, reserved);
+    // 段名 / 段位解析走远程段同一函数（cr-1953 并源：显式 order 优先、缺省回落
+    // SECTION_ORDER 核心惯例表；既非显式又非惯例名 = fail-loud；核心保留名 owner
+    // 豁免 900 上界）
+    const order = resolveSectionPlacement(section.name, section.order, owner);
     if (this.promptSections.has(section.name)) {
       throw new Error('[prompt-section] 段名已注册: ' + String(section.name));
     }

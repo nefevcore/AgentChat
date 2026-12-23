@@ -35,7 +35,7 @@ export interface HostFaceToolSpec {
 
 /** 远程段贡献（cr-944 动态段位：核心惯例名可缺省 order 回落表值；动态段名+order 自报） */
 export interface HostFaceSectionSpec {
-  /** 段名（SECTION_ORDER 核心惯例名 → 壳侧回落表值；任意名须配 order——壳侧校验后拒装 fail-loud） */
+  /** 段名（缺省 order 回落 SECTION_ORDER 惯例表值、显式 order 优先——与本地段同序；任意名须配 order；注册面内唯一。宿主注册面 contribute 源头校验 boot 期 throw（cr-1953），壳侧拒装为第二道防线） */
   name: string;
   /** 段位（核心惯例名可缺省；动态段必填——[0,900)） */
   order?: number;

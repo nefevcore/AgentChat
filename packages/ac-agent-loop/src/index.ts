@@ -45,6 +45,7 @@ export {
   sectionOrder,
   validateSectionName,
   validateSectionOrder,
+  resolveSectionPlacement,
   assembleSystemPrompt,
 } from './sections.ts';
 export type { SectionContribution, CoreSectionName, RegisteredSection, AssembleSection, SectionView } from './sections.ts';

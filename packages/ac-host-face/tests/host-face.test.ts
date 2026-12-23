@@ -9,10 +9,10 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Context, type Fiber } from '@agentchat/cordis';
+import { Context, FiberStates, type Fiber } from '@agentchat/cordis';
 import { HostFaceClient } from 'ac-host-face-core';
 import { readAgentConfig, writeAgentConfig } from 'ac-agents-core';
-import { makeHostFaceRow, makeTimerFaceRow, makeProfileFaceRow, currentHostFace, contractCachePath } from '../src/index.ts';
+import { makeHostFaceRow, makeTimerFaceRow, makeProfileFaceRow, currentHostFace, contractCachePath, type HostFaceContribution } from '../src/index.ts';
 
 const tmps: string[] = [];
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -171,7 +171,97 @@ describe('宿主能力面注册面（cr-1121）', () => {
   });
 });
 
+describe('注册面段位源头校验（cr-1953）', () => {
+  // 四类 = 壳侧消费面 resolveSectionPlacement 的全部拒装分支（宿主/壳同一函数）
+  const badCases: Array<{ label: string; section: Record<string, unknown>; why: string }> = [
+    { label: '非惯例名缺 order', section: { name: 'GUIDELINES_DYN_NO_ORDER', text: 't' }, why: '显式 order' }, // cr-1404 GUIDELINES_INBOUND 原形态
+    { label: 'order 越界', section: { name: 'GUIDELINES_DYN_OOB', order: 900, text: 't' }, why: '越界' },
+    { label: '段名词形非法', section: { name: ' X ', order: 300, text: 't' }, why: '段名非法' },
+    { label: '核心保留名', section: { name: 'CONVERSATION', text: 't' }, why: '保留名' },
+  ];
+  for (const c of badCases) {
+    it(c.label + ' → contribute throw（报出贡献 key + 段名 + 原因），注册面 / 契约缓存不留半态', async () => {
+      const root = tmpRoot();
+      const { ctx } = await bootFace(root);
+      const cacheBefore = fs.readFileSync(contractCachePath(root), 'utf-8');
+      expect(() => ctx.get('hostFaceRegistry')!.contribute(ctx, 'bad-contrib', {
+        tools: [], sections: [c.section as never], executor: () => ({ ok: true }),
+      })).toThrow(new RegExp('bad-contrib.*' + c.why));
+      expect(currentHostFace()!.contributors()).not.toContain('bad-contrib');
+      // 校验先于登记 + sync：缓存字节不变（非法段从未进契约）
+      expect(fs.readFileSync(contractCachePath(root), 'utf-8')).toBe(cacheBefore);
+    });
+  }
+
+  it('惯例名缺省 order（GUIDELINES_TIMER 形态）照常登记——源头校验不误伤', async () => {
+    const root = tmpRoot();
+    await bootFace(root);
+    const cached = JSON.parse(fs.readFileSync(contractCachePath(root), 'utf-8')) as { sections: Array<{ name: string }> };
+    expect(cached.sections.map((s) => s.name)).toContain('GUIDELINES_TIMER');
+  });
+
+  it('贡献行 apply 内 contribute 非法段 → 行 fiber 非 ACTIVE（宿主装配终检据此拦 boot）', async () => {
+    const root = tmpRoot();
+    const { ctx } = await bootFace(root);
+    const f = ctx.plugin({
+      name: 'bad-contrib-row',
+      inject: ['hostFaceRegistry'],
+      apply(c: Context) {
+        c.get('hostFaceRegistry')!.contribute(c, 'bad-row', {
+          tools: [], sections: [{ name: 'X_NO_ORDER', text: 't' }], executor: () => ({ ok: true }),
+        });
+      },
+    } as any, undefined);
+    // apply 内 throw 经 fiber await 透传（composeError 带 cause 链）——宿主 boot 的
+    // `for (const fiber of fibers) await fiber` 据此 reject → 逆序收割 + 整体 fail-loud
+    await expect(f).rejects.toThrow(/bad-row 段 "X_NO_ORDER"/);
+    booted[booted.length - 1].fibers.push(f);
+    expect(f.state).not.toBe(FiberStates.ACTIVE);
+    expect(currentHostFace()!.contributors()).not.toContain('bad-row');
+  });
+
+  it('工具名跨贡献撞名 → throw（报两方 key），注册面不留半态', async () => {
+    const root = tmpRoot();
+    const { ctx } = await bootFace(root); // timer-face 已占 'timer'
+    expect(() => ctx.get('hostFaceRegistry')!.contribute(ctx, 'dup-tool', {
+      tools: [{ name: 'timer', description: 'd', parameters: { type: 'object' } }], sections: [], executor: () => ({ ok: true }),
+    })).toThrow(/工具撞名（timer-face × dup-tool）: timer/);
+    expect(currentHostFace()!.contributors()).not.toContain('dup-tool');
+  });
+
+  it('段名跨贡献撞名 → throw；贡献内工具 / 段重名 → throw（此前壳侧被同名 catch 静默吞）', async () => {
+    const root = tmpRoot();
+    const { ctx } = await bootFace(root); // timer-face 已占 GUIDELINES_TIMER 段
+    const reg = ctx.get('hostFaceRegistry')!;
+    expect(() => reg.contribute(ctx, 'dup-sec', {
+      tools: [], sections: [{ name: 'GUIDELINES_TIMER', text: 't' }], executor: () => ({ ok: true }),
+    })).toThrow(/段撞名（timer-face × dup-sec）: GUIDELINES_TIMER/);
+    const tool = (name: string) => ({ name, description: 'd', parameters: { type: 'object' } });
+    expect(() => reg.contribute(ctx, 'self-dup', {
+      tools: [tool('a'), tool('a')], sections: [], executor: () => ({ ok: true }),
+    })).toThrow(/工具贡献内重名: a/);
+    expect(() => reg.contribute(ctx, 'self-dup', {
+      tools: [], sections: [{ name: 'X_1', order: 300, text: 't' }, { name: 'X_1', order: 301, text: 't' }], executor: () => ({ ok: true }),
+    })).toThrow(/段贡献内重名: X_1/);
+    expect(currentHostFace()!.contributors()).not.toContain('dup-sec');
+    expect(currentHostFace()!.contributors()).not.toContain('self-dup');
+  });
+
+  it('resync 路径同守不变量：贡献项被原地塞入非法段 → resync throw，缓存不写', async () => {
+    const root = tmpRoot();
+    const { ctx } = await bootFace(root);
+    const reg = ctx.get('hostFaceRegistry')!;
+    const contribution: HostFaceContribution = { tools: [], sections: [], executor: () => ({ ok: true }) };
+    reg.contribute(ctx, 'mutable', contribution);
+    const cacheBefore = fs.readFileSync(contractCachePath(root), 'utf-8');
+    contribution.sections.push({ name: 'X_MUTATED', text: 't' });
+    expect(() => reg.resync()).toThrow(/mutable 段 "X_MUTATED"/);
+    expect(fs.readFileSync(contractCachePath(root), 'utf-8')).toBe(cacheBefore);
+  });
+});
+
 describe('timer-face 行为（cr-1167）', () => {
+
   async function bootWithTimers(dataRoot: string) {
     const ctx = new Context();
     const fibers: Fiber[] = [];

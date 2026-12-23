@@ -7,7 +7,7 @@
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
-import { assembleSystemPrompt, sectionOrder, validateSectionName, validateSectionOrder, type RegisteredSection } from '../src/sections.ts';
+import { assembleSystemPrompt, sectionOrder, resolveSectionPlacement, validateSectionName, validateSectionOrder, type RegisteredSection } from '../src/sections.ts';
 import * as loopRow from '../src/index.ts';
 import * as toolsRow from 'ac-tools';
 import * as llmRow from 'ac-llm';
@@ -54,6 +54,22 @@ describe('SECTION_ORDER 核心惯例表（cr-944 动态化后为惯例单源，�
     expect(() => validateSectionOrder(900)).toThrow();
     expect(() => validateSectionOrder(-1)).toThrow();
   });
+
+describe('resolveSectionPlacement 段位解析（cr-1953：本地段 / 宿主注册面 / 壳消费面同一函数）', () => {
+  it('显式 order 优先、缺省回落惯例表——惯例名自报 order 亦采信（不静默忽略）', () => {
+    expect(resolveSectionPlacement('GUIDELINES_TIMER', undefined)).toBe(360);
+    expect(resolveSectionPlacement('GUIDELINES_TIMER', 357)).toBe(357);
+    expect(resolveSectionPlacement('X_DYN', 358)).toBe(358);
+  });
+
+  it('非惯例名缺 order / 越界 → throw；核心保留名仅 owner 可解析（豁免 900 上界）', () => {
+    expect(() => resolveSectionPlacement('X_DYN', undefined)).toThrow(/显式 order/);
+    expect(() => resolveSectionPlacement('X_DYN', 900)).toThrow(/越界/);
+    expect(() => resolveSectionPlacement('GUIDELINES_TIMER', 900)).toThrow(/越界/);
+    expect(() => resolveSectionPlacement('CONVERSATION', undefined)).toThrow(/保留名/);
+    expect(resolveSectionPlacement('CONVERSATION', undefined, 'ac-shell-conversation')).toBe(900);
+  });
+});
 });
 
 describe('assembleSystemPrompt 纯函数', () => {
@@ -182,6 +198,7 @@ describe('registerPromptSection 注册面', () => {
     const dispose = ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P1' }, 'a');
     expect(() => ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P2' }, 'b')).toThrow();
     dispose();
+    expect(ctx.agentLoop.hasPromptSection('PERSONA')).toBe(false); // cr-1953：在册判定与注销同步
     const dispose2 = ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P2' }, 'b');
     dispose(); // 旧注销对新条目无害
     const platform = ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'm', messages: [] });

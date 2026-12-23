@@ -20,6 +20,8 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listenIpcConns, socketPathFor, encodeFrame } from 'ac-envelope-core';
 import { corrIdOf, type HostFaceFrame, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec, type HostToolExecutor, type HostToolIdentity } from 'ac-host-face-core';
+// 段位解析与壳侧 host-face-client 同一导出（SECTION_ORDER 惯例表同源，cr-1953）
+import { resolveSectionPlacement } from 'ac-agent-loop';
 
 export const name = 'ac-host-face';
 
@@ -39,7 +41,7 @@ export interface HostFaceRowOptions {
 export { makeTimerFaceRow } from './timer-face.ts';
 export { makeProfileFaceRow } from './profile-face.ts';
 
-/** 贡献注册形状（宿主侧贡献行 → registry） */
+/** 贡献注册形状（宿主侧贡献行 → registry）。工具名 / 段名在注册面内须唯一——跨贡献撞名 = execute 路由歧义 / 壳侧同名段被吞，contribute throw（cr-1953） */
 export interface HostFaceContribution {
   tools: HostFaceToolSpec[];
   sections: HostFaceSectionSpec[];
@@ -104,11 +106,6 @@ export class HostFaceRegistry extends Service {
   }
 
   /**
-   * 贡献登记（宿主侧能力行 apply 内调用——注册即归属：cleanup 挂 caller
-   * fiber effect，贡献行卸载自动回收 + 契约收敛，调用方零 dispose 代码）。
-   * key 撞名 fail-loud。
-   */
-  /**
    * 重同步契约（cr-1438）：贡献项内部可变字段（如 gate.agents）变更后调用——
    * 让契约缓存重写 + invalidate 广播，壳侧重 discover。无需拆行重装。
    */
@@ -116,8 +113,47 @@ export class HostFaceRegistry extends Service {
     this.sync();
   }
 
+  /**
+   * 契约不变量（cr-1953）：段位可解析（与壳侧消费面同一函数——壳侧必拒装的段不进
+   * 契约）；工具名 / 段名在注册面内唯一（跨贡献撞名 = execute 路由歧义 / 壳侧同名段
+   * 被吞；贡献内重名同判）。pending = 待登记贡献：contribute 登记前校验——拒绝不留半态。
+   */
+  private assertContractValid(pending?: [string, HostFaceContribution]): void {
+    const toolOwner = new Map<string, string>();
+    const sectionOwner = new Map<string, string>();
+    const clash = (kind: string, n: string, prev: string, key: string): Error =>
+      new Error('host-face ' + kind + (prev === key ? '贡献内重名: ' : '撞名（' + prev + ' × ' + key + '）: ') + n);
+    const check = (key: string, c: HostFaceContribution): void => {
+      for (const tool of c.tools) {
+        const prev = toolOwner.get(tool.name);
+        if (prev !== undefined) throw clash('工具', tool.name, prev, key);
+        toolOwner.set(tool.name, key);
+      }
+      for (const section of c.sections) {
+        try {
+          resolveSectionPlacement(section.name, section.order);
+        } catch (err) {
+          throw new Error('host-face 贡献段位非法: ' + key + ' 段 ' + JSON.stringify(section.name) + ' —— ' + (err instanceof Error ? err.message : String(err)), { cause: err });
+        }
+        const prev = sectionOwner.get(section.name);
+        if (prev !== undefined) throw clash('段', section.name, prev, key);
+        sectionOwner.set(section.name, key);
+      }
+    };
+    for (const [key, c] of this.entries) check(key, c);
+    if (pending !== undefined) check(pending[0], pending[1]);
+  }
+
+  /**
+   * 贡献登记（宿主侧能力行 apply 内调用——注册即归属：cleanup 挂 caller
+   * fiber effect，贡献行卸载自动回收 + 契约收敛，调用方零 dispose 代码）。
+   * key 撞名 fail-loud；段位 + 工具名 / 段名唯一性源头校验（cr-1953）：不过即
+   * throw——贡献行 apply 失败、fiber await reject → 宿主 boot 整体 fail-loud；
+   * 壳侧必拒装的段不进契约。校验先于登记——拒绝不留半态。
+   */
   contribute(caller: Context, key: string, contribution: HostFaceContribution): void {
     if (this.entries.has(key)) throw new Error('host-face 贡献撞名: ' + key);
+    this.assertContractValid([key, contribution]);
     this.entries.set(key, contribution);
     this.sync();
     caller.fiber.effect(() => () => {
@@ -135,8 +171,10 @@ export class HostFaceRegistry extends Service {
    * 契约缓存落盘 + invalidate 广播。缓存 = 壳 boot 静态面数据源（新拉
    * 壳首 run 前可见全集）；写失败仅 warn（缓存缺席 = 壳 boot 静态面空，
    * prepare 缝对账照常收敛）。同步调用——贡献登记都在宿主 boot 期。
+   * 落盘 / 广播前守契约不变量（cr-1953）——resync（贡献项原地改写）路径同闸。
    */
   sync(): void {
+    this.assertContractValid();
     const contract = this.contract();
     try {
       writeJsonAtomic(this.cacheFile, contract);

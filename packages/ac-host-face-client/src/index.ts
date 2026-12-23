@@ -24,7 +24,7 @@ import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { socketPathFor } from 'ac-envelope-core';
 import { HostFaceClient, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec } from 'ac-host-face-core';
 import type { ToolSource, ToolSourceFace } from 'ac-tools';
-import { SECTION_ORDER, validateSectionOrder } from 'ac-agent-loop';
+import { resolveSectionPlacement } from 'ac-agent-loop';
 import { widenToolsForGating } from 'ac-agents';
 
 export const name = 'ac-host-face-client';
@@ -179,14 +179,12 @@ class GroupShim extends Service {
   }
 }
 
-/** 段名校验+段位解析（cr-944 动态段位）：核心惯例名回落表值，动态段名读 spec.order；
- * 词形非法/越界/动态段缺 order → null 拒装（fail-loud 防宿主拼错位） */
-function resolveSectionPlacement(name: string, order: number | undefined): number | null {
-  const core: Record<string, number | undefined> = SECTION_ORDER;
-  const resolved = core[name] ?? order;
-  if (resolved === undefined) return null;
+/** 段位解析失败 → null 拒装（warn + 跳过，不阻塞壳 boot）。解析口径与宿主注册面
+ * contribute 同源（resolveSectionPlacement，cr-1953 源头已 throw）——此处保留为
+ * 第二道防线：契约缓存 / ipc 载荷可能来自旧宿主代或被手改 */
+function placementOrNull(name: string, order: number | undefined): number | null {
   try {
-    return validateSectionOrder(resolved);
+    return resolveSectionPlacement(name, order);
   } catch {
     return null;
   }
@@ -277,22 +275,27 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
       let liveSectionSpecs: HostFaceSectionSpec[] = [];
 
       const registerSection = (spec: HostFaceSectionSpec): void => {
-        const order = resolveSectionPlacement(spec.name, spec.order);
+        const order = placementOrNull(spec.name, spec.order);
         if (order === null) {
           ctx.logger.warn('[host-face-client] 契约段位无法解析（词形/越界/缺 order），拒装: ' + spec.name);
           return;
         }
-        try {
-          const d = ctx.agentLoop.registerPromptSection({
-            name: spec.name,
-            order,
-            text: sectionProvider(ctx, spec),
-          }, 'ac-host-face-client');
-          disposers.push(d);
-          liveSectionSpecs.push(spec);
-        } catch {
-          // 同名本地段在场（owner 行已注册）——本地优先，宿主补位段跳过
+        // 同名段在册的两种来由分开处理（cr-1953：不再 catch-all 吞错——registerPromptSection
+        // 的其它 throw 原样上抛）：① 本行已注册过同名 = 契约内重名（旧宿主代 / 手改缓存）
+        // → warn 拒装后者；② 本地 owner 行已注册 → 本地优先，宿主补位段跳过（cr-1114 语义）。
+        if (ctx.agentLoop.hasPromptSection(spec.name)) {
+          if (liveSectionSpecs.some((s) => s.name === spec.name)) {
+            ctx.logger.warn('[host-face-client] 契约段重名，后者拒装: ' + spec.name);
+          }
+          return;
         }
+        const d = ctx.agentLoop.registerPromptSection({
+          name: spec.name,
+          order,
+          text: sectionProvider(ctx, spec),
+        }, 'ac-host-face-client');
+        disposers.push(d);
+        liveSectionSpecs.push(spec);
       };
 
       // —— boot 静态面（cr-1114 批1 承诺面 → cr-1121 换缓存源）：宿主写契约

@@ -315,5 +315,72 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(warns.some((w) => w.includes('GUIDELINES_DYN_NO_ORDER'))).toBe(true);
     expect(warns.some((w) => w.includes('GUIDELINES_DYN_OOB'))).toBe(true);
   });
+
+  it('cr-1953 段名词形非法 / 核心保留名 → warn 拒装（词形此前被同名段 catch 静默吞掉，零 warn）', async () => {
+    const root = tmpRoot();
+    await fakeHost(root, {
+      ...HOST_CONTRACT,
+      sections: [
+        { name: ' X ', order: 300, text: 'X-BAD-NAME' },
+        { name: 'CONVERSATION', text: 'X-RESERVED' },
+        ...HOST_CONTRACT.sections,
+      ],
+    });
+    const ctx = await bootClient(root, false);
+    const warns: string[] = [];
+    const exporter: Exporter = {
+      colors: false,
+      maxLength: 2000,
+      levels: { default: 3 },
+      export: (m) => { if (m.type === 'warn') warns.push(Logger.format(exporter, m)); },
+    };
+    ctx.logger.exporter(exporter);
+    await runOnce(ctx);
+    const prompt = ctx.agentLoop.assemblePreview({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
+    expect(prompt).not.toContain('X-BAD-NAME');
+    expect(prompt).not.toContain('X-RESERVED');
+    expect(prompt).toContain('主动用 timer'); // 同批惯例段照常在册
+    expect(warns.filter((w) => w.includes('拒装')).length).toBe(2);
+  });
+
+  it('cr-1953 惯例名显式 order 采信（与本地段 registerPromptSection 同序：显式优先、缺省回落表值）', async () => {
+    const root = tmpRoot();
+    await fakeHost(root, {
+      ...HOST_CONTRACT,
+      sections: [
+        { name: 'GUIDELINES_TIMER', order: 357, text: 'T-EXPLICIT-357' },
+        { name: 'GUIDELINES_DYN_AFTER', order: 358, text: 'DYN-358' },
+      ],
+    });
+    const ctx = await bootClient(root, false);
+    await runOnce(ctx);
+    const view = ctx.agentLoop.sectionsView({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
+    expect(view.find((v) => v.name === 'GUIDELINES_TIMER')?.order).toBe(357);
+    const names = view.map((v) => v.name);
+    expect(names.indexOf('GUIDELINES_TIMER')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('GUIDELINES_TIMER')).toBeLessThan(names.indexOf('GUIDELINES_DYN_AFTER')); // 357 < 358
+  });
+
+  it('cr-1953 契约内段重名（旧宿主代 / 手改缓存形态）→ 后者 warn 拒装，不再静默', async () => {
+    const root = tmpRoot();
+    await fakeHost(root, {
+      ...HOST_CONTRACT,
+      sections: [{ name: 'X_DUP', order: 300, text: 'DUP-A' }, { name: 'X_DUP', order: 301, text: 'DUP-B' }],
+    });
+    const ctx = await bootClient(root, false);
+    const warns: string[] = [];
+    const exporter: Exporter = {
+      colors: false,
+      maxLength: 2000,
+      levels: { default: 3 },
+      export: (m) => { if (m.type === 'warn') warns.push(Logger.format(exporter, m)); },
+    };
+    ctx.logger.exporter(exporter);
+    await runOnce(ctx);
+    expect(warns.some((w) => w.includes('契约段重名') && w.includes('X_DUP'))).toBe(true);
+    const view = ctx.agentLoop.sectionsView({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
+    expect(view.filter((v) => v.name === 'X_DUP').map((v) => v.text)).toEqual(['DUP-A']);
+  });
 });
+
 
