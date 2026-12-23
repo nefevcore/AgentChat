@@ -1,6 +1,6 @@
 {
- "scannedHead": "7841844490738f5b6a85c3a7223a49bad9bf39b8",
- "generatedAt": "2026-12-23T03:33:08.147Z",
+ "scannedHead": "4a760829535c0de7dbaaaeb485b2d8801706c106",
+ "generatedAt": "2026-12-23T03:35:58.745Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14382,6 +14382,11 @@
     "sha": "7841844490738f5b6a85c3a7223a49bad9bf39b8",
     "date": "2026-12-23",
     "subject": "fix(fs-tools): cr-1960 write 版本保护删后死锁——票据所指文件已不在磁盘时作废票据、按新建放行。根因：StaleWriteDetector.check 把「磁盘无此文件（hashFile → null）」与「内容变了」一并归入「票据不符」分支，read 过的文件被命令/外部删除后 write 永久被拒（actual 空、报「已被其他进程修改」）；拒绝指引「重新 read」对不存在的文件必 ENOENT、noteRead 永不触发，shell 结束复哈希对 current null 也直接跳过——三条路都不刷新票据，工具面无出口只能绕 pwsh 落盘。修法：check 的无票据分支扩为 expected === undefined || current === null（唯一决策点——删除可经本流 pwsh / 他流 / IDE / git 任意途径发生，只有写前校验必然经过，单点断根）；删后他人重建不同内容 → 磁盘上又有可丢内容 → 照旧按陈旧拒，未开洞；read 刻意不动票据（重建后「已被修改」警告仍有价值）。陈旧分支此后只在文件在场时可达——actual: current ?? '' 与 if (current !== null) 两处多余条件收掉（eslint no-unnecessary-condition）。设计稿 file-versioning.md §2.1 加「有票据但磁盘已无此文件」行 + 外部变更行补「删除不落条目」事实 + 状态行追加。测试：versions.test +1（纯库：删后 write/edit 放行、prev null、删后他人重建仍拒）、integration.test +1（工具路径：read → rm → read ENOENT → write 放行、链尾 prev null → 重建后 write 拒）。验证：ac-file-snapshots 52/52；typecheck / check:deps / eslint 零错误；test:unit 5764 过 + 2 败均非本 CR（aux-election 为 cr-1961 在途改动、agent-settings-panel 为 Transition 时序偶发，两文件单独重跑 61/61）；cr-git check 通过。壳骨架行 file-snapshots 改动已 restart_shell 生效"
+   },
+   {
+    "sha": "1d99834dea99087c5479cc66ce2453ecd577361c",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1960 功能提交；cr-1960 台账行已随 ff10cc2b 入库）"
    }
   ],
   "1961": [
@@ -14404,6 +14409,28 @@
     "sha": "69082cff1a0c9617399fa390f9561af99cc66d27",
     "date": "2026-12-23",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1961 功能提交 + 台账提交）"
+   },
+   {
+    "sha": "4a760829535c0de7dbaaaeb485b2d8801706c106",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1962 登记（#webui →cr-1961）——三层分组编排表与理由见 cr/logs/cr-1962.md"
+   },
+   {
+    "sha": "b324c46595f98f9d98da909916e3c9555a123ef8",
+    "date": "2026-12-23",
+    "subject": "refactor(webui): cr-1962 aux rail 选区序重编排——三层分组：会话运行时（运行跟踪 10 / 文件编辑 12 / System Prompt 14）→ 资源监视（Token 用量 20 / 模型额度 22）→ 全局配置（定时 30）→ 上下文参考（工作区 40 / 文件预览 42 / 网络搜索 44 / 群聊信息 46）。cr-1961 修复后真实序暴露三处不合理：同类被拆开（用量 / 额度与运行跟踪交错）、会话上下文与全局资源没分层、条件可见选区（群 10 / 搜索 12 / 预览 10）占据头部抢常驻监视位——「有才露出」的参考面退到参考组，组间距 10 留插入位。group 行顶层 order 10 与 def 45 两处不同值（cr-1961 漂移实证）同步为 46。验证：8 域行包 + layout 32 文件 / 181 用例全绿；typecheck / webui:typecheck / eslint 零错误；8 通道包 rev 更新 → restart_host 后真机 rail 序 = 运行跟踪 → 文件编辑 → System Prompt → Token 用量 → 模型额度 → 定时任务 → 工作区"
+   }
+  ],
+  "1962": [
+   {
+    "sha": "4a760829535c0de7dbaaaeb485b2d8801706c106",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1962 登记（#webui →cr-1961）——三层分组编排表与理由见 cr/logs/cr-1962.md"
+   },
+   {
+    "sha": "b324c46595f98f9d98da909916e3c9555a123ef8",
+    "date": "2026-12-23",
+    "subject": "refactor(webui): cr-1962 aux rail 选区序重编排——三层分组：会话运行时（运行跟踪 10 / 文件编辑 12 / System Prompt 14）→ 资源监视（Token 用量 20 / 模型额度 22）→ 全局配置（定时 30）→ 上下文参考（工作区 40 / 文件预览 42 / 网络搜索 44 / 群聊信息 46）。cr-1961 修复后真实序暴露三处不合理：同类被拆开（用量 / 额度与运行跟踪交错）、会话上下文与全局资源没分层、条件可见选区（群 10 / 搜索 12 / 预览 10）占据头部抢常驻监视位——「有才露出」的参考面退到参考组，组间距 10 留插入位。group 行顶层 order 10 与 def 45 两处不同值（cr-1961 漂移实证）同步为 46。验证：8 域行包 + layout 32 文件 / 181 用例全绿；typecheck / webui:typecheck / eslint 零错误；8 通道包 rev 更新 → restart_host 后真机 rail 序 = 运行跟踪 → 文件编辑 → System Prompt → Token 用量 → 模型额度 → 定时任务 → 工作区"
    }
   ]
  }
