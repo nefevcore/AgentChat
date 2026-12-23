@@ -15,9 +15,11 @@
 //     点击收起）；占满 = 面板铺满主区（主区让位，左活动栏 / 主栏留任）。
 //     位置 = 栏顶（用户裁决：面板头部动作在上方，符合操作习惯；收起钮在
 //     占满钮之上——关闭是首要动作）。两钮**常驻占位、收起态仅 visibility
-//     隐藏**（cr-1955/1956）：簇高度不随展开态变，选区钮的居中参照（余下
-//     空间）恒定——否则展开即多钮、居中钮整体漂移；收起态不画「占满」是
-//     用户裁决（孤零零一个钮突兀，入口只在展开态有意义）。
+//     隐藏**（cr-1955/1956）：簇高度不随展开态变，选区钮的居中参照恒定——
+//     否则展开即多钮、居中钮整体漂移；收起态不画「占满」是用户裁决（孤零
+//     零一个钮突兀，入口只在展开态有意义）。
+//   · 栏底对称占位（cr-1958）：与栏顶簇等高的空块——选区钮居中参照 = 整栏
+//     而非「栏顶簇之下的余下空间」，视觉居中（高度经 --aux-ab-cluster-h 单源）。
 // 宿主 = AuxSidebarHost（DOM 序末位 = app-layout 行最右列）。
 // ============================================================
 import { Icon } from '@agentchat/webui-kit';
@@ -87,12 +89,18 @@ const emit = defineEmits<{
       </button>
     </div>
 
+    <!-- 栏底对称占位（cr-1958）：与栏顶动作簇等高——选区钮簇的 flex 居中
+         参照回到整栏中点（此前是「栏顶簇之下的余下空间」居中，整体偏下） -->
+    <div class="aux-ab-foot" aria-hidden="true" />
   </nav>
 </template>
 <style scoped>
 /* 辅助活动栏列（左侧活动栏同构；无底色透页面背景、窄列 40px、
-   选区钮竖向居中于余下空间〔栏顶动作簇之下〕；内侧描边 + 指示条镜像到右缘） */
+   选区钮竖向居中——栏顶动作簇与栏底对称占位等高，居中参照 = 整栏；
+   内侧描边 + 指示条镜像到右缘） */
 .aux-activity-bar {
+  /* 动作簇高度单源：padding-top 4 + 两钮 40×2 + gap 2（.aux-ab-head 消费） */
+  --aux-ab-cluster-h: 86px;
   width: 40px;
   display: flex; flex-direction: column; align-items: stretch;
   flex-shrink: 0;
@@ -103,11 +111,14 @@ const emit = defineEmits<{
   flex: 1; min-height: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
 }
-/* 区域动作簇（栏顶，cr-1956）：次级动作——图标 18px（选区钮 22px），不抢选区入口 */
+/* 区域动作簇（栏顶，cr-1956）：次级动作——图标 18px（选区钮 22px），不抢选区入口。
+   尺寸项须与 --aux-ab-cluster-h 同步（栏底占位靠它等高） */
 .aux-ab-head {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding-top: 4px;
 }
+/* 栏底对称占位（cr-1958）：与栏顶簇等高——选区钮居中参照回到整栏中点 */
+.aux-ab-foot { height: var(--aux-ab-cluster-h); flex-shrink: 0; }
 /* 收起态：两钮隐藏但占位（cr-1955）——v-if 会让簇少钮、下方居中的选区钮
    整体漂移；visibility 隐藏同时退出 Tab 序 / 命中 / 无障碍树 */
 .aux-ab-btn.is-hidden { visibility: hidden; }
