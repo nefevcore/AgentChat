@@ -8,8 +8,10 @@
 // 读者——无多进程并发写（第二写者出现时再加文件锁）。
 //
 // 词汇裁决（cr-1182）：事件 kind 开放词汇（后续生态行可扩展），当前
-// 最小集三事件全宿主进程内生产。timer 变更不进（写面 per-agent、作用域
-// per-agent、已有 timer 域状态文件为正位——全局公告流错配）。
+// 最小集三事件全宿主进程内生产；cr-1984 增 alert（ac-alerts 告警枢轴——额度 /
+// 鉴权 / 异常中止 / 壳崩溃的零 LLM 广播面，载荷带 alertId / alertKind / subject /
+// route / summary）。timer 变更不进（写面 per-agent、作用域 per-agent、已有
+// timer 域状态文件为正位——全局公告流错配）。
 //
 // 折叠裁决（cr-1648 → cr-1756 收口）：渲染层按 kind 折叠重复事件（同 kind
 // ≥ 2 → 一行：首末时刻 ×N + 末代载荷）——长离线窗里十几行「壳重启」同义句是
@@ -32,7 +34,7 @@ export interface SystemEvent {
   seq: number;
   /** 事件时刻（纪元毫秒） */
   ts: number;
-  /** 事件类（开放词汇：host-boot / shell-start / rowset-changed / 生态扩展） */
+  /** 事件类（开放词汇：host-boot / shell-start / rowset-changed / alert / 生态扩展） */
   kind: string;
   /**
    * 归属 Agent（数据面作用域词汇）：有 = per-agent 事件（读侧按 viewer 过滤，
@@ -151,6 +153,11 @@ function describeSystemEvent(ev: SystemEvent, count: number): string {
         : (p.pid !== undefined ? '新代 pid ' + String(p.pid) + '，' : '') + '进程内会话状态已重置') + '）';
     case 'rowset-changed':
       return '行集变化：' + (str('summary') ?? '指纹 ' + (str('rowsetFp') ?? '?'));
+    case 'alert':
+      // cr-1984：内部告警（ac-alerts 写）——summary 由告警枢轴按告警类渲染（词汇
+      // 单源在枢轴，本库不复制 kind 词表）；在场 route = judge 时附判定去向。
+      return '系统告警：' + (str('summary') ?? String(p.alertKind ?? '?') + ' · ' + String(p.subject ?? '?'))
+        + (str('route') === 'judge' ? '（已投判定会话）' : '（仅记账）');
     default:
       // 开放词汇容错：只带 kind 名（载荷不渲染）——重复条同样只剩时刻差异，×N 随折叠
       return '[系统事件] ' + ev.kind + times;
@@ -162,10 +169,11 @@ export function renderSystemEvent(ev: SystemEvent): string {
   return stampOf(ev.ts) + ' ' + describeSystemEvent(ev, 1);
 }
 
-/** 逐条保留的 kind：每条各带独立载荷（rowset-changed——每次 diff 摘要都不同，折叠
- *  会丢中间信息）。其余 kind 缺省折叠（同 kind ≥ 2 → 一行；判据见文件头）——新增
- *  渲染词若逐条有独立信息，须登记进本表。 */
-const PER_LINE_KINDS = new Set(['rowset-changed']);
+/** 逐条保留的 kind：每条各带独立载荷（rowset-changed——每次 diff 摘要都不同；alert
+ *  ——cr-1984 每条告警的类 / 主体 / 累计各异，折叠成「告警 ×N」丢掉全部信息）。
+ *  其余 kind 缺省折叠（同 kind ≥ 2 → 一行；判据见文件头）——新增渲染词若逐条有
+ *  独立信息，须登记进本表。 */
+const PER_LINE_KINDS = new Set(['rowset-changed', 'alert']);
 
 /** 折叠行（同 kind ≥ 2）：首–末时刻 + ×N + 末代载荷。跨天时两端带日期——长离线窗
  *  正是折叠的触发场景，裸 HH:mm 会把 23:50–00:10 读成倒流。 */

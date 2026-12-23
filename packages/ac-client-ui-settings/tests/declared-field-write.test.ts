@@ -57,6 +57,7 @@ describe('声明字段写入与落点对账门', () => {
     expect(Object.fromEntries(catalog.filter((g) => g.section !== undefined && !unitIds.has(g.id)).map((g) => [g.id, g.section]))).toEqual({
       fileSnapshots: 'files', fileVersions: 'files', fsSource: 'files',
       archive: 'archive', inbound: 'inbound', remoteLink: 'remote',
+      alerts: 'alerts', // cr-1984 内部告警枢轴组
     });
     expect(Object.fromEntries(units.map((u) => [u.unit, u.section]))).toEqual({
       'permission-gate': 'permission', mcp: 'mcp',
@@ -89,7 +90,7 @@ describe('声明字段写入与落点对账门', () => {
     expect(catalog.filter((g) => g.unit !== undefined).map((g) => g.id).sort()).toEqual([...unitIds].sort());
     expect(sections.map((s) => [s.id, s.label])).toEqual([
       ['execution', '命令与执行'], ['llmPools', '模型管理'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
-      ['skill', '技能'], ['browser', '浏览器'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['remote', '远程设备'],
+      ['skill', '技能'], ['browser', '浏览器'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['alerts', '内部告警'], ['remote', '远程设备'],
 
     ]); // inbound 22 避 llmPools 叶(20)撞值（cr-1764 评审 P3）——排 mcp(21) 之后是接受的代价
     expect(sections.find((s) => s.id === 'execution')!.owners).toEqual(['ac-shell-tools']); // 节声明由一包出，其余单元组只指 section

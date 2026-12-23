@@ -10,6 +10,7 @@ import {
   parseRetryAfter,
   isRetryableLlmHttpError,
   llmRetryWaitMs,
+  classifyLlmErrorText,
 } from '../src/index';
 
 /** undici 网络层失败的标准形状：TypeError "fetch failed" + cause 真实原因 */
@@ -138,5 +139,31 @@ describe('LlmHttpError 分类（cr-98）', () => {
     expect(llmRetryWaitMs(new LlmHttpError(429, 'x', 7000), 500)).toBe(7000);
     expect(llmRetryWaitMs(new LlmHttpError(429, 'x'), 500)).toBe(500);
     expect(llmRetryWaitMs(new Error('net'), 1500)).toBe(1500);
+  });
+});
+
+// cr-1984：错误文案分类（结构化 LlmHttpError 过旁带帧 / run-end 行后只剩 message——
+// ac-alerts 告警源按文案分类；解析协议库统一前缀后复用 classifyLlmHttpStatus，单源）
+describe('classifyLlmErrorText（cr-1984）', () => {
+  it('LLM HTTP <status>: 前缀 → 与 LlmHttpError.kind 同判（402 / 429 / 401 / 500 / 400）', () => {
+    expect(classifyLlmErrorText('LLM HTTP 402: insufficient quota')).toBe('QUOTA');
+    expect(classifyLlmErrorText('LLM HTTP 429: slow down')).toBe('RATE_LIMIT');
+    expect(classifyLlmErrorText('LLM HTTP 401: invalid api key')).toBe('AUTH');
+    expect(classifyLlmErrorText('LLM HTTP 500: boom')).toBe('SERVER');
+    expect(classifyLlmErrorText('LLM HTTP 400: bad')).toBe('INVALID');
+    expect(classifyLlmErrorText('  LLM HTTP 403: forbidden ← cause: x')).toBe('AUTH'); // 前导空白 / cause 链尾
+  });
+  it('无前缀：余额类文案兜底 QUOTA；其余 UNKNOWN（describeError 展开的 cause 链 / 空响应文案）', () => {
+    expect(classifyLlmErrorText('insufficient_balance for project')).toBe('QUOTA');
+    expect(classifyLlmErrorText('余额不足')).toBe('QUOTA');
+    expect(classifyLlmErrorText('fetch failed ← ECONNRESET: x')).toBe('UNKNOWN');
+    expect(classifyLlmErrorText('模型返回空响应')).toBe('UNKNOWN');
+    expect(classifyLlmErrorText('')).toBe('UNKNOWN');
+  });
+  it('与 LlmHttpError 同源：同文案两路分类一致', () => {
+    for (const status of [401, 402, 429, 500, 400, 403, 408]) {
+      const text = 'LLM HTTP ' + String(status) + ': body';
+      expect(classifyLlmErrorText(text)).toBe(new LlmHttpError(status, text).kind);
+    }
   });
 });

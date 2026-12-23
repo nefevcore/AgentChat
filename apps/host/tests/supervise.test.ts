@@ -286,3 +286,35 @@ describe('superviseShell 常驻监护', () => {
     } finally { h.stop(); }
   });
 });
+
+// cr-1984：监护事件出口 onEvent——每个编排事件入数组的同时同步回调（宿主 boot 接
+// ctx.emit('host/supervise-event')，ac-alerts 告警源消费）；观察者异常不阻断监护链。
+describe('superviseShell onEvent 出口（cr-1984）', () => {
+  it('adopted / shell-exit / respawned / declared-dead 逐条回调；回调抛错不影响事件入数组与重拉判定', async () => {
+    const clock = new ManualClock();
+    const adopter = new FakeAdopter();
+    const reach = new ReachabilityTable();
+    const seen: string[] = [];
+    let pump: (() => void) | null = null;
+    const h = await superviseShell(
+      { agentId: 'a1', dataRoot: ROOT, catalogFile: 'c.json', bootFile: 'b.ts', reach },
+      {
+        adopt: adopter.fn,
+        now: () => clock.now(),
+        tickIntervalMs: 30_000,
+        respawnDelayMs: 10,
+        tickPump: (onTick) => { pump = onTick; return () => { pump = null; }; },
+        onEvent: (e) => { seen.push(e.type + (e.type === 'declared-dead' ? ':' + e.reason : '')); throw new Error('观察者炸了'); },
+      },
+    );
+    try {
+      adopter.shells[0].emitBoot();
+      adopter.shells[0].exit(1);
+      await new Promise((r) => setTimeout(r, 60));
+      adopter.shells[1].emitBoot();
+      for (let i = 0; i < 3; i++) { clock.advance(30_001); pump!(); }
+      expect(seen).toEqual(['adopted', 'shell-exit', 'respawned', 'adopted', 'declared-dead:heartbeat-lost']);
+      expect(h.superviseEvents.map((e) => e.type)).toEqual(['adopted', 'shell-exit', 'respawned', 'adopted', 'declared-dead']);
+    } finally { h.stop(); }
+  });
+});

@@ -16,6 +16,7 @@
     "@agentchat/cordis": "workspace:*",
     "ac-host-face": "workspace:*",
     "ac-inbound-row": "workspace:*",
+    "ac-alerts": "workspace:*",
     "@agentchat/cordis-logger": "workspace:*",
     "@agentchat/cordis-timer": "workspace:*",
     "ac-config": "workspace:*",

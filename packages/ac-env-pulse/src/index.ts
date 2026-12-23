@@ -79,10 +79,11 @@ export function apply(ctx: Context, options: EnvPulseRowOptions = {}) {
     const agentId = (req as { agent?: string }).agent;
     if (convId === undefined || agentId === undefined) return next();
     if (call.inject === undefined) return next(); // 注入面缺席（宿主直调）——不注入（防重复）
-    // cr-1550 工具面门控：开发场景判据 = 重启工具在场（restart 行为创造预设
-    // 专属——普通 Agent 壳无此行，门控恒假 → 不注、不初始化水位）
+    // cr-1550 工具面门控：开发场景判据 = 重启工具在场（restart 行为创造预设专属——普通
+    // Agent 壳无此行，宿主 / 壳重启类不注）。cr-1984：普通 Agent 例外接收告警类（kind alert）
+    // ——notify-only 路由的唯一用户可见面（此前门控恒假，额度耗尽对普通 Agent 零可见）
     const toolFace = widenToolsForGating(ctx, agentId, convId, req.tools);
-    if (!toolFace.includes('restart_host') && !toolFace.includes('restart_shell')) return next();
+    const devAgent = toolFace.includes('restart_host') || toolFace.includes('restart_shell');
 
     const since = anchorOf(agentId, convId);
     if (since === undefined) {
@@ -92,6 +93,16 @@ export function apply(ctx: Context, options: EnvPulseRowOptions = {}) {
     }
     const delta = readSystemEventsSince(dataRoot, since);
     if (delta.length === 0) return next();
+    if (!devAgent) {
+      // 只留告警类；水位照推进到全量 delta 尾（非告警事件消费掉，否则每次 run 重扫同批）；
+      // 审批续跑 run 不注（cr-1643 同判）
+      const alerts = delta.filter((e) => e.kind === 'alert');
+      setAnchor(agentId, convId, maxSeqOfEvents(delta));
+      if (alerts.length === 0 || req.origin === 'interaction') return next();
+      const alertText = renderSystemEvents(alerts, agentId);
+      if (alertText !== undefined) call.inject({ role: 'user', content: alertText }, { injectSource: ENV_PULSE_SOURCE, label: '系统告警' });
+      return next();
+    }
     // cr-1643：审批续跑 run（origin=interaction——用户批准后由回放步兑现）不注
     // 系统状态。它的第一条上下文已是「用户已批准此前被中断的工具调用…」；再灌
     // 「宿主重启 / 壳重启」会让模型从「重启」推断「副作用未落盘」而多一轮核查

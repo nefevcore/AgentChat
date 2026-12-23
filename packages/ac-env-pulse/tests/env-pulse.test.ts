@@ -322,9 +322,26 @@ describe('env-pulse 注入链', () => {
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    // 无 restart 工具：首注语义不生效（水位文件不建）
-    expect(fs.existsSync(path.join(root, 'files', '__standard__', 'env-pulse'))).toBe(false);
-    // 装上 restart 工具（模拟开发场景壳）→ 首 run 初始化水位，事件增量后注入
+    // 无 restart 工具（普通 Agent）：cr-1984 起水位照常初始化，但宿主 / 壳重启类仍不注（cr-1550 保留）
+    expect(fs.existsSync(path.join(root, 'files', '__standard__', 'env-pulse'))).toBe(true);
+    appendSystemEvent(root, 'host-boot', { pid: 9 });
+    recorded.length = 0;
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      messages: [{ role: 'user', content: 'again' }],
+    });
+    expect(recorded).toHaveLength(0);
+    // 告警类（kind alert）例外：notify-only 的唯一用户可见面——普通 Agent 也注
+    appendSystemEvent(root, 'alert', { alertKind: 'quota', subject: 'prov-x', route: 'notify-only', count: 1, summary: '额度耗尽 · prov-x（累计 1 次）' });
+    recorded.length = 0;
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
+      messages: [{ role: 'user', content: 'again' }],
+    });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].content).toContain('系统告警：额度耗尽');
+    expect(recorded[0].content).not.toContain('宿主重启');
+    // 装上 restart 工具（模拟开发场景壳）→ 事件增量后全类注入
     await boot(ctx, [restartToolsRow()]);
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',

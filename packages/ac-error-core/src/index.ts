@@ -9,6 +9,8 @@
 //                            （"fetch failed ← ECONNRESET: …"）
 //   · isTransientNetworkError 网络层瞬时故障判定（可安全重试的
 //                            建连/握手/DNS 抖动；中止不是故障）
+//   · classifyLlmErrorText  错误文案 → HTTP 分类（只剩 message 的消费方：
+//                            ac-alerts 告警源按 run/settled 投影行文案分类，cr-1984）
 //
 // 消费方：ac-llm（瞬时错误重试判定 + HTTP 分类重试、重试日志）、
 // ac-agent-loop（run 收束错误描述）、ac-mcp-core（连接失败诊断——
@@ -127,6 +129,23 @@ function classifyLlmHttpStatus(status: number, message: string): LlmHttpErrorKin
   if (status === 408) return 'SERVER';
   if (status >= 500) return 'SERVER';
   return 'INVALID'; // 400/404/413/422…
+}
+
+/** 文案分类词：LlmHttpErrorKind ∪ UNKNOWN（非 HTTP 文案且无余额类关键词） */
+export type LlmErrorTextKind = LlmHttpErrorKind | 'UNKNOWN';
+
+const LLM_HTTP_TEXT = /^LLM HTTP (\d{3}):/;
+
+/**
+ * 错误文案 → 机器可读分类（cr-1984）：结构化 LlmHttpError 过旁带帧 / run-end 行后
+ * 只剩 message（encodeFrame 裸 JSON.stringify 丢 Error 字段），消费方按文案分类时
+ * 走这里——解析协议库统一前缀「LLM HTTP <status>:」后复用 classifyLlmHttpStatus
+ * （含余额类文案兜底），不写第二份分类正则。无前缀但含余额类文案 = QUOTA；其余 UNKNOWN。
+ */
+export function classifyLlmErrorText(message: string): LlmErrorTextKind {
+  const m = LLM_HTTP_TEXT.exec(message.trim());
+  if (m !== null) return classifyLlmHttpStatus(Number(m[1]), message);
+  return /quota|insufficient[_ ]balance|余额不足|arrears/i.test(message) ? 'QUOTA' : 'UNKNOWN';
 }
 
 /**

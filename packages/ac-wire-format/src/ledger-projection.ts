@@ -111,6 +111,9 @@ function runSettledFrame(meta: ProjectionMeta, rows: Array<Record<string, unknow
       finish: finishOf(end.finish),
       text: finalMsg !== undefined ? String(finalMsg.content ?? '') : '',
       ...(str(end.errorMessage) !== undefined ? { error: str(end.errorMessage) } : {}),
+      // run 成因直通（cr-1984）：宿主侧读者按 origin 判「本行是否免疫告警」——告警判定
+      // run（origin='alert'）的 error 收束不得再产告警（回环防线；行级持久锚 cr-1238 B5）
+      ...(str(end.origin) !== undefined ? { origin: str(end.origin) } : {}),
       ...(end.usage !== undefined ? { usage: end.usage } : {}),
       ...(str(end.model) !== undefined ? { model: str(end.model) } : {}),
       ...(str(end.provider) !== undefined ? { provider: str(end.provider) } : {}),

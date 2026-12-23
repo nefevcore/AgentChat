@@ -250,3 +250,15 @@ export const RECEPTION_SESSION_ORIGIN_PREFIX = 'agent:inbound-';
 export function isReceptionSessionOrigin(origin: string | undefined): boolean {
   return typeof origin === 'string' && origin.startsWith(RECEPTION_SESSION_ORIGIN_PREFIX);
 }
+
+/**
+ * 内部告警判定会话的注册表身份词形（cr-1984 单源）：ac-alerts 枢轴在判定 Agent
+ * （缺省 = 入向判定者）上开的独立会话 session.register meta.origin =
+ * `agent:alerts-global`。不入入向票账（告警无 sender / 无 inboundRequestId 锚），
+ * 前缀独立于 agent:inbound- ——消费面按前缀判「告警判定会话」。
+ */
+export const ALERTS_SESSION_ORIGIN_PREFIX = 'agent:alerts-';
+
+export function isAlertsSessionOrigin(origin: string | undefined): boolean {
+  return typeof origin === 'string' && origin.startsWith(ALERTS_SESSION_ORIGIN_PREFIX);
+}

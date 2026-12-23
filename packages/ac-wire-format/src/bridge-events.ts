@@ -194,6 +194,10 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
     { name: 'webui/extensions-changed', wire: (a) => a },
     { name: 'webui/boot-graph-changed', wire: (a) => a },
     { name: 'system/restarting', wire: (a) => a },
+    // cr-1984：内部告警（ac-alerts 枢轴 emit，载荷 = 告警账行视图 { seq, ts, event,
+    // alertId, kind, subject, count, route, detail?, … }）——前端本期不消费，只登记
+    // 目录（帧恒等直转；消费住 ac-client-ui-* 另批）
+    { name: 'alert/raised', wire: (a) => a },
   ];
 
   return { events };

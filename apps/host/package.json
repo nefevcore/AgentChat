@@ -11,7 +11,8 @@
     "./dev": "./dev.ts",
     "./boot": "./boot.ts",
     "./orchestrator": "./orchestrator.ts",
-    "./supervise": "./supervise.ts"
+    "./supervise": "./supervise.ts",
+    "./events": "./events.ts"
   },
   "dependencies": {
     "ac-conv-keys": "workspace:*",
@@ -36,6 +37,7 @@
     "@agentchat/cordis": "workspace:*"
   },
   "devDependencies": {
+    "ac-alerts": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

@@ -194,6 +194,7 @@ export type { PluginRegistryHostRowOptions, PluginRowsView, HostRowsView, Instal
 //    host-face 行不再持有工具清单 ——
 import { makeHostFaceRow, makeTimerFaceRow, makeProfileFaceRow } from 'ac-host-face';
 import { makeInboundHostRow, makeInboundFaceHostRow, type CustodyBucket } from 'ac-inbound-row';
+import { makeAlertsHostRow, makeAlertsFaceHostRow } from 'ac-alerts';
 export type { HostFaceRowOptions, HostFaceContribution } from 'ac-host-face';
 export { makeTimerFaceRow, makeProfileFaceRow };
 
@@ -218,6 +219,9 @@ export const HOST_ROW_FACTORIES: Record<string, ((options: never) => Plugin) | u
   // 入向通道（cr-1404 P2）：服务行 + 能力面贡献行（dispatch/conversations）
   'inbound': makeInboundHostRow as unknown as (options: never) => Plugin,
   'inbound-face': makeInboundFaceHostRow as unknown as (options: never) => Plugin,
+  // 内部告警枢轴（cr-1984）：服务行 + 能力面贡献行（alert_resolve）
+  alerts: makeAlertsHostRow as unknown as (options: never) => Plugin,
+  'alerts-face': (() => makeAlertsFaceHostRow()) as unknown as (options: never) => Plugin,
 } satisfies Record<string, ((options: never) => Plugin) | undefined>;
 
 export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
@@ -286,6 +290,11 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
       ...(opts.pollerSnapshot !== undefined ? { runStateSnapshot: opts.pollerSnapshot } : {}),
     };
     out['inbound-face'] = { dataRoot: opts.dataRoot };
+    // 内部告警枢轴（cr-1984）：数据根 + 邮局（判定信投递）+ 服务台（判定会话 session.register）
+    out.alerts = {
+      dataRoot: opts.dataRoot, postOffice: opts.postOffice,
+      ...(opts.desk !== undefined ? { desk: opts.desk } : {}),
+    };
   }
   // auth-registry 行（cr-545；cr-1175 批 2 起经 grant.apply 服务帧）：数据根
   // + 服务台（cr-1520 批 E：回执随 response 返回，不再经邮局投递）

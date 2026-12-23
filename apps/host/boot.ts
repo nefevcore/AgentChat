@@ -443,6 +443,9 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
         hostPort: web.port,
         tap: (agentId, hint) => web.tapAgent(agentId, hint),
         devModeOf,
+        // cr-1984：监护事件进进程内事件面（ac-alerts 订阅——壳崩溃 / 判死告警源；
+        // 事件目录 apps/host/events.ts）
+        onSuperviseEvent: (event) => ctx.emit('host/supervise-event', event),
         ...(options.mockProvider === true ? { mockProvider: true } : {}),
         ...(options.adopt !== undefined ? { adopt: options.adopt } : {}),
       })
@@ -624,6 +627,9 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
         return;
       }
       poller?.dispose(); // cr-748：先停轮询（后续收割不再产生对账事件）
+      // cr-1984 验收 中-2：告警行先于收割停源——收割打断在途 run 的 aborted 收束不得记成 run-error + 投判定信
+      //（alerts 行 dispose 在收割之后、邮局之前，靠序不可靠；显式 stop 幂等，行缺席则跳过）
+      (ctx as { alerts?: { stop(): void } }).alerts?.stop();
       if (supervisors !== null) {
         for (const handle of supervisors.handles().values()) {
           try { await handle.shutdown(); } catch { try { handle.kill(); } catch { /* 已退出 */ } }

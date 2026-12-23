@@ -106,6 +106,14 @@ export interface SuperviseOptions {
    * 返回停泵函数。缺省 = 真实 setInterval（unref）。
    */
   tickPump?(onTick: () => void, intervalMs: number): () => void;
+  /**
+   * 监护事件出口（cr-1984）：每个编排事件（adopted / respawned / shell-exit /
+   * declared-dead / circuit-broken）入数组的同时同步回调——宿主 boot 接到
+   * ctx.emit('host/supervise-event')，消费方 = ac-alerts 告警源（壳崩溃 / 判死）。
+   * 此前 superviseEvents 数组唯一消费是查 adopted（re-tap / shell-start），
+   * 注释自称「告警面」而无消费方。回调异常不阻断监护链（观察者语义）。
+   */
+  onEvent?: (e: SuperviseEvent) => void;
 }
 
 /** 监护句柄（宿主 boot 持有） */
@@ -177,7 +185,12 @@ export async function superviseShell(
   let current: AdoptedShellFace | null = null;
   let respawnTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const pushEvent = (e: SuperviseEvent): void => { superviseEvents.push(e); };
+  const pushEvent = (e: SuperviseEvent): void => {
+    superviseEvents.push(e);
+    if (options.onEvent !== undefined) {
+      try { options.onEvent(e); } catch { /* 观察者异常不阻断监护链 */ }
+    }
+  };
 
   // 文件心跳源（cr-1129 批4，§2.4 源①）：壳 30s touch 锁 mtime，宿主每拍
   // 读锁 stat——mtime 新鲜（< 2 拍心跳窗）即 warden 喂活（noteProbe 面，

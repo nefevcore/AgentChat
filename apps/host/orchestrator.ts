@@ -21,7 +21,7 @@ import { appendSystemEvent } from 'ac-system-events';
 import { manageRoundTrip } from 'ac-envelope-core';
 import { adoptShell } from './orchestrate.ts';
 import { hostLog } from './host-log.ts';
-import { superviseShell, type SuperviseHandle, type SuperviseSpawnInput, type SuperviseAdopter } from './supervise.ts';
+import { superviseShell, type SuperviseHandle, type SuperviseSpawnInput, type SuperviseAdopter, type SuperviseEvent } from './supervise.ts';
 import { adoptSocketShell } from './takeover.ts';
 
 /** 编排面装配入参 */
@@ -76,6 +76,13 @@ export interface OrchestratorOptions {
    * 归监护链，本面只投递。
    */
   onReconciled?: (event: ReconcileEvent) => void;
+  /**
+   * 监护事件下沉口（cr-1984）：superviseShell 的编排事件（adopted / respawned /
+   * shell-exit / declared-dead / circuit-broken）逐条透传——宿主 boot 接到
+   * ctx.emit('host/supervise-event')，消费方 = ac-alerts（壳崩溃 / 判死告警源）。
+   * 缺席 = 事件只留在句柄 superviseEvents 数组（既有诊断面语义不变）。
+   */
+  onSuperviseEvent?: (event: SuperviseEvent) => void;
 }
 
 /** cr-748 状态对账事件（宿主侧动作面） */
@@ -345,6 +352,7 @@ export function createOrchestrator(options: OrchestratorOptions): OrchestratorHa
             ...options.superviseOptions,
             ...{ onPluginLoadFailure: options.superviseOptions?.onPluginLoadFailure },
             ...options.superviseOptions,
+            ...(options.onSuperviseEvent !== undefined ? { onEvent: options.onSuperviseEvent } : {}),
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

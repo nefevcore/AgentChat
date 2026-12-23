@@ -248,7 +248,9 @@ export class LedgerService extends Service {
     // run 级聚合（无计量步的 run 不缓存——主线同判），settleRun 消费。
     ctx.on('loop/after-run', (request: LoopRunRequestLike, result: LoopRunResult) => {
       if (request.agent !== this.agentId || request.runId === undefined) return;
-      if (result.usage.steps === 0 && result.usage.completion === 0 && result.usage.prompt === 0) return;
+      // 无计量步的 run 不缓存（主线同判）——出错收束的 run 例外：首调 4xx（额度 / 鉴权）时 usage
+      // 全零，run-end 行仍要带 model / provider（归属键——cr-1984 告警按 provider 折叠额度类告警、判健康闭卷）
+      if (result.usage.steps === 0 && result.usage.completion === 0 && result.usage.prompt === 0 && result.finish !== 'error') return;
       // 步级缓存序列（KV 走势步粒度，cr-714）：仅含缓存字段——无计量步不
       // 入（走势点 = 「有计量的步」序列）；全 run 无步数据不写键（宿主聚
       // 并回退 run 合计单点）

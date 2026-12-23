@@ -93,3 +93,36 @@ describe('壳拉起系统事件（cr-1182 批1）', () => {
     }
   }, 20_000);
 });
+
+// cr-1984：监护事件下沉口——宿主 boot 接 ctx.emit('host/supervise-event')，ac-alerts 告警源
+// （壳崩溃 / 判死）消费。缺席 = 事件只留在句柄 superviseEvents 数组（既有诊断面不变）。
+describe('监护事件下沉口（cr-1984）', () => {
+  it('onSuperviseEvent 逐条透传 adopted / shell-exit / respawned；缺席时不抛', async () => {
+    const po = new PostOffice({ dataRoot: ROOT });
+    const shells: FakeShell[] = [];
+    const seen: Array<{ type: string; agentId?: string; code?: number | null }> = [];
+    const orch = createOrchestrator({
+      dataRoot: ROOT, catalogFile: 'c.json', bootFile: 'b.ts', postOffice: po, reach: new ReachabilityTable(),
+      adopt: async () => shellOf(shells),
+      onSuperviseEvent: (e) => seen.push(e),
+    });
+    try {
+      await orch.ensureAgent('gamma');
+      shells[0].exit(7);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(seen.map((e) => e.type)).toEqual(['adopted', 'shell-exit', 'respawned']);
+      expect(seen[1]).toMatchObject({ type: 'shell-exit', agentId: 'gamma', code: 7 });
+      expect(seen.every((e) => e.agentId === 'gamma')).toBe(true);
+    } finally {
+      orch.close();
+    }
+    // 缺席下沉口 = 无回调也照常（上面两项用例即此形态）
+    const orch2 = createOrchestrator({
+      dataRoot: ROOT, catalogFile: 'c.json', bootFile: 'b.ts', postOffice: po, reach: new ReachabilityTable(),
+      adopt: async () => shellOf(shells),
+    });
+    await orch2.ensureAgent('delta');
+    expect(orch2.handles().get('delta')!.superviseEvents.some((e) => e.type === 'adopted')).toBe(true);
+    orch2.close();
+  }, 20_000);
+});

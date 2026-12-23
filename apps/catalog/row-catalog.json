@@ -188,6 +188,18 @@
       "path": "packages/ac-inbound-row"
     },
     {
+      "id": "alerts",
+      "tree": "host",
+      "description": "内部告警枢轴（告警源 = run 收束 error 文案分类 + 宿主监护事件 → 去重 / 冷却 → 判定会话或仅记账；meta/alerts.jsonl + system-events 广播；无判定 Agent = 全部仅记账）",
+      "path": "packages/ac-alerts"
+    },
+    {
+      "id": "alerts-face",
+      "tree": "host",
+      "description": "能力面贡献行：alert_resolve（判定 Agent 登记处置；需 host-face 在集）",
+      "path": "packages/ac-alerts"
+    },
+    {
       "id": "logger-console",
       "tree": "shell",
       "zone": "skeleton",
@@ -672,6 +684,71 @@
       ],
       "order": 10,
       "owner": "ac-host-rows"
+    },
+    {
+      "id": "alerts",
+      "label": "内部告警",
+      "fields": [
+        {
+          "key": "settings.alerts.enabled",
+          "label": "启用告警枢轴",
+          "type": "boolean",
+          "description": "总开关：关闭后不记账、不通知、不投判定（行仍在场）。告警源 = run 收束 error（LLM HTTP 文案分类：额度 / 鉴权 / 限流 / 其余异常中止）+ 宿主监护事件（心跳判死 / 崩溃退出 / 熔断）。",
+          "default": true
+        },
+        {
+          "key": "settings.alerts.judgeAgentId",
+          "label": "判定 Agent",
+          "type": "string",
+          "description": "接收告警判定信的 Agent id。缺省 = 入向通道判定者（inbound.reception.agentId）；两者都缺席 = 全部告警仅记账 + 广播。判定会话是该 Agent 上的独立会话（无人身份：判定 run 不能提问、审批 fail-closed）。判定 Agent 不存在时同样降级为仅记账。"
+        },
+        {
+          "key": "settings.alerts.routes",
+          "label": "路由表",
+          "type": "json",
+          "description": "JSON 对象：按告警类选路由——quota / auth / rate-limit / run-error / shell-crash → \"judge\"（投判定会话起 run）或 \"notify-only\"（只记账 + 零 LLM 广播）。缺省额度 / 鉴权 / 限流仅记账（provider 挂了判定 run 同样会挂，运营者自担回环风险可显式开 judge），异常中止 / 壳崩溃投判定。",
+          "default": {
+            "quota": "notify-only",
+            "auth": "notify-only",
+            "rate-limit": "notify-only",
+            "run-error": "judge",
+            "shell-crash": "judge"
+          }
+        },
+        {
+          "key": "settings.alerts.cooldowns",
+          "label": "冷却阶梯（毫秒）",
+          "type": "json",
+          "description": "JSON 数组，升序正整数：同一 (告警类, 主体) 的复现在冷却窗内只累计次数不通知；冷却过期后复现才再次通知并进位到下一档（末位封顶）。缺省 5 分钟 / 15 分钟 / 60 分钟 / 360 分钟。健康信号（同 provider / 同 Agent 的 run 完成、壳重新拉起）复位到首档。",
+          "default": [
+            300000,
+            900000,
+            3600000,
+            21600000
+          ]
+        },
+        {
+          "key": "settings.alerts.maxPerHour",
+          "label": "每小时判定信上限",
+          "type": "number",
+          "description": "全局闸：一小时内投出的判定信超过此数后，后续告警降为仅记账（防告警风暴把额度烧在判定上）。判定 run 自身撞额度 / 鉴权错误时该告警也降为仅记账，直至健康复位。",
+          "min": 1,
+          "default": 6
+        },
+        {
+          "key": "settings.alerts.notifyVia",
+          "label": "通知面",
+          "type": "json",
+          "description": "JSON 字符串数组：零 LLM 通知落到哪些面——\"system-events\"（[系统状态] 注入到各 Agent 下一次 run）、\"frame\"（alert/raised 前端帧，前端本期不消费）。缺省两者都开。",
+          "default": [
+            "system-events",
+            "frame"
+          ]
+        }
+      ],
+      "order": 30,
+      "section": "alerts",
+      "owner": "ac-alerts"
     },
     {
       "id": "archive",
@@ -1271,6 +1348,15 @@
       "order": 22,
       "owners": [
         "ac-inbound-row"
+      ]
+    },
+    {
+      "id": "alerts",
+      "label": "内部告警",
+      "description": "系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃）的记账与通知：默认零 LLM 广播给所有会话；配置判定 Agent 后异常类告警投判定会话诊断。",
+      "order": 23,
+      "owners": [
+        "ac-alerts"
       ]
     },
     {

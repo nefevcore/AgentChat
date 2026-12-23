@@ -260,7 +260,7 @@ describe('8.5a 宿主 web 面接线', () => {
     expect(groups.length).toBeGreaterThan(0);
     expect(groups[0].id).toBe('devMode'); // order 10 头位（排序稳定：order → owner → id）
     expect(groups.every((g) => g.owner.startsWith('ac-'))).toBe(true);
-    expect(sections.map((s) => s.id)).toEqual(['execution', 'llmPools', 'permission', 'files', 'archive', 'skill', 'browser', 'collab', 'mcp', 'inbound', 'remote']); // order → id（cr-1763 拆节 + cr-1764 collab；inbound 22 避 llmPools 叶撞值，排 mcp 后；cr-1794 issue 节随 issue-tools 退役；cr-1798 browser 18 落 skill 17 与 collab 19 之间；cr-1981 llmPools 节声明 order 13 main 区、同序按 id 排 execution 后）
+    expect(sections.map((s) => s.id)).toEqual(['execution', 'llmPools', 'permission', 'files', 'archive', 'skill', 'browser', 'collab', 'mcp', 'inbound', 'alerts', 'remote']); // order → id（cr-1763 拆节 + cr-1764 collab；inbound 22 避 llmPools 叶撞值，排 mcp 后；cr-1794 issue 节随 issue-tools 退役；cr-1798 browser 18 落 skill 17 与 collab 19 之间；cr-1981 llmPools 节声明 order 13 main 区、同序按 id 排 execution 后；cr-1984 alerts 23 排 inbound 后）
 
     const sectionIds = new Set(sections.map((s) => s.id));
     for (const g of groups) {

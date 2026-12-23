@@ -40,7 +40,7 @@ interface WebRpcFace {
 }
 
 describe('宿主 boot（单树装配面）', () => {
-  it('偏好缺省全装：全部宿主行就位对账（30 全集——cr-1121 增 timer-face/profile-face 贡献行，cr-1165 增 fs-source 采集行，cr-1404 增 inbound/inbound-face 入向通道行，cr-1803 增 workspace 宿主薄面行，cr-701 B4 后无 ui 分流行）', async () => {
+  it('偏好缺省全装：全部宿主行就位对账（32 全集——cr-1121 增 timer-face/profile-face 贡献行，cr-1165 增 fs-source 采集行，cr-1404 增 inbound/inbound-face 入向通道行，cr-1803 增 workspace 宿主薄面行，cr-1984 增 alerts/alerts-face 内部告警枢轴行，cr-701 B4 后无 ui 分流行）', async () => {
     // 24 = cr-701 撤 25 ui 域行后的 cordis 全集 + cr-973 session-index 行
     //（指针索引行——宿主单写者）：web 表面 4 行（web-server/
     // webui/web-api + post-office 编排件）+ guardian / preset-builtin 为编排
@@ -53,7 +53,7 @@ describe('宿主 boot（单树装配面）', () => {
       dataRoot,
       catalogFile: CATALOG,
     });
-    const expected = ['agent-admin', 'agents', 'auth-registry', 'backup', 'config', 'conv-settings', 'event-policy', 'fs-source', 'group', 'guardian',
+    const expected = ['agent-admin', 'agents', 'alerts', 'alerts-face', 'auth-registry', 'backup', 'config', 'conv-settings', 'event-policy', 'fs-source', 'group', 'guardian',
       'host-face', 'inbound', 'inbound-face', 'logger-console', 'post-office', 'plugin-market', 'plugin-registry', 'preset-builtin', 'profile-face',
       'remote-link', 'session-index', 'singles', 'timer', 'timer-face', 'timers', 'usage',
       'ws-bridge', 'web-server', 'webui', 'web-api', 'workspace',
@@ -85,8 +85,9 @@ describe('宿主 boot（单树装配面）', () => {
     };
     // cr-1404：inbound-face 贡献 dispatch/conversations/reply/notify（宿主能力面工具集）
     // cr-1453：+ 判定者读面四工具（会话历史/检索/分派状态/工作区侦察）
+    // cr-1984：+ alerts-face 贡献 alert_resolve（告警判定登记处置；gate.agents 随判定者）
     expect(contract.tools.map((t) => t.name).sort()).toEqual([
-      'conversations', 'dispatch', 'dispatch_status', 'notify',
+      'alert_resolve', 'conversations', 'dispatch', 'dispatch_status', 'notify',
       'read_conversation', 'reply', 'search_history', 'timer', 'update_agent_profile', 'workspace_stat',
     ]);
 
@@ -280,7 +281,7 @@ describe('宿主 boot（单树装配面）', () => {
     fs.rmSync(dataRoot, { recursive: true, force: true });
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, preferences: [{ id: 'backup', disabled: true }] });
     expect(h.rowIds).not.toContain('backup');
-    expect(h.rowIds.length).toBe(30); // 31 - disabled backup（cr-1803 增 workspace 宿主薄面行后全集 31）
+    expect(h.rowIds.length).toBe(32); // 33 - disabled backup（cr-1803 增 workspace 宿主薄面行后 31；cr-1984 增 alerts/alerts-face 后全集 33）
     await h.close();
     fs.rmSync(dataRoot, { recursive: true, force: true });
   });

@@ -306,6 +306,37 @@ describe('usage 自报 stepCache（cr-714：KV 走势步级粒度）', () => {
     }
   });
 
+  // cr-1984 验收 中-1：零用量但出错收束的 run（首调 4xx——额度 / 鉴权）仍缓存 meter——run-end 行带
+  // model / provider（归属键：告警按 provider 折叠额度类告警、判健康闭卷；此前零用量不缓存 → 主体退化 agentId）
+  it('零用量 error run 的 run-end 行仍带 model / provider（cr-1984）', async () => {
+    const { Context } = await import('@agentchat/cordis');
+    const { makeLedgerRow } = await import('../src/service.ts');
+    const root = path.join('sandbox', 'test-ledger-zero-usage-error-' + process.pid);
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.mkdirSync(root, { recursive: true });
+    const ctx = new Context();
+    const fiber = ctx.plugin(makeLedgerRow({ dataRoot: root, agentId: 'zer', postOfficeAddress: 'unused' }));
+    await fiber;
+    try {
+      const svc = ctx.ledger as unknown as {
+        settleRun(uuid: string, participants: string[], kind: string, row: Record<string, unknown>, runId: string, finish: string): Promise<void>;
+        usageOutbound: { report(payload: Record<string, unknown>): void } | null;
+      };
+      svc.usageOutbound = { report: () => {} };
+      ctx.emit('loop/after-run', { agent: 'zer', model: 'mock', conversationId: 'user~zer', runId: 'run-z1' } as never, {
+        steps: [], text: '', finish: 'error', provider: 'mock-provider',
+        usage: { prompt: 0, completion: 0, promptAccumulated: 0, cacheHit: 0, cacheMiss: 0, steps: 0 },
+      } as never);
+      await svc.settleRun('user~zer', ['zer', 'user'], 'user', { role: 'agent', content: '', agent_id: 'zer', requestId: 'reply-z1' }, 'run-z1', 'error');
+      const end = (readLedger(sessionDir(root, 'zer', 'user~zer')).rows as unknown as Array<Record<string, unknown>>).find((r) => r.type === 'run-end');
+      expect(end).toMatchObject({ model: 'mock', provider: 'mock-provider', finish: 'error' });
+    } finally {
+      await fiber.dispose();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+
   // cr-760/761：after-step 即发步级缓存信（宿主 pending 实时段）——payload 带
   // 本步 prompt（真实上下文体积）；无缓存数据的步不发。
   it('after-step 步级缓存信即发（usage-step 信带 prompt）', async () => {
