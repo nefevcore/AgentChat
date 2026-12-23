@@ -1,6 +1,6 @@
 {
- "scannedHead": "e3b37eea60ec042ecfb3ed2e9d855bd8e0bad8d6",
- "generatedAt": "2026-12-23T12:20:17.396Z",
+ "scannedHead": "866499653f75f0d2b0d66891265603f17e30920a",
+ "generatedAt": "2026-12-23T14:03:24.609Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -861,6 +861,13 @@
     "sha": "e3b37eea60ec042ecfb3ed2e9d855bd8e0bad8d6",
     "date": "2026-12-23",
     "subject": "chore(cr): 台账 cr-1963～1969 登记（#subagent #prompt #webui）——默认编排能力 P0 / 工具拆四 / 前端键控与卡自述 / 执行者角色库 / target 退役与递归闸归位；各 CR 详情见 cr/logs/cr-196x.md"
+   }
+  ],
+  "197": [
+   {
+    "sha": "866499653f75f0d2b0d66891265603f17e30920a",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1970～1972 登记（#subagent #sandbox #refactor）——通用任务账第一步 / 同壳子会话继承父工作区授予 / 锚同构并源；详情见 cr/logs/cr-197x.md"
    }
   ],
   "200": [
@@ -14462,6 +14469,11 @@
     "sha": "d35beca712fdaa0b5a8b4fcbdc4bcbd9140536ae",
     "date": "2026-12-23",
     "subject": "feat(subagent): cr-1963 默认编排能力 P0 + cr-1965 工具拆四与 tools 词法升级 + cr-1966/1967 前端键控——spawn 任务书机制化（brief 四要素 → 首信任务书块 + 固定回传约定）/ 指引段按任务类别分级（GUIDELINES_SUBAGENT 与 DEFAULT_GUIDANCE 并源 ac-run-code-core）/ 并发上限 maxConcurrent（声明面字段，达上限 ok 结果报 busy 不排队）/ subagent 按生命周期拆四（spawn_subagent / send_subagent / subagents / stop_subagent，旧名不留）/ tools 参数 string[] | {include, exclude}（行 id ∨ 工具名；faceOfConfig 单源加减法；exclude 就地求值、快照恒 string[]）/ 派生标题跳过任务书拼装行（cr-1964）/ 前端五处按名键控补齐（cr-1966）/ 工具卡错误态渲染由卡自述 def.renderOnError 取代 ToolMessage 工具名白名单、result-view 四解析面 election 并源（cr-1967）。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5797 用例；全量 2 红均改动面外时序（定向复跑绿）；运行时探针：brief 首信 / busy 3/3 / 收割释放 / SDK 投影含新名 / exclude 减法快照 / 通道 rev 一致"
+   },
+   {
+    "sha": "8635b7f3b61b310ea0ad2fd58a89e7e60e45e4dc",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1963～1969 功能提交 + 台账提交）"
    }
   ],
   "1964": [
@@ -14504,6 +14516,37 @@
     "sha": "9c9a992bc522f30bd75577a9f43f257e15297eb0",
     "date": "2026-12-23",
     "subject": "feat(subagent): cr-1968 执行者角色库（executor，Agent 自生长）+ cr-1969 spawn target 退役 / 递归闸归位 / 深度感知指引——角色模板 files/<agentId>/executors/<name>.md（frontmatter name/description/tools/model/skills + 正文 system；纯库 ac-executor-core：js-yaml 解析 / 校验 / 序列化 / 目录扫描 / 指纹 = 注入块 hash）、ac-shell-subagent ExecutorRegistry（stat 签名缓存 + 原子写 + 会话锚）、spawn_subagent 增 executor / model（角色为底、显式完全替代仍 ⊆ 父面；快照就地求值）、define_executor / forget_executor（同名直接覆盖）、loop/before-run 目录指纹注入 <available_executors> + EXECUTORS 空段 384；target 形态整链退役（spawnToTarget / session.register 登记面 / snapshotMetaOf——向既有 Agent 派任务统一经 send_agent）、撤 cr-762 subagent 行恒拒补丁、maxDepth 闸移至同壳 spawnInProcess 入口（按 replyConversation 上溯 subagent 会话链计深度，并发闸先于递归闸）、GUIDELINES_SUBAGENT 四态深度文案、'task' 降级为存量只读词（零写方、词表不删）、subagents direction→sessions。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5826 用例；全量 1 红改动面外时序（定向复跑绿）；运行时探针：SDK 面无 target 有 executor / 子快照 tools 含 subagent 行 / maxDepth=1 子派被拒指路设置键 / maxDepth=2 子放行孙链深 2 / <available_executors> 指纹注入与 forget 收割"
+   }
+  ],
+  "1970": [
+   {
+    "sha": "866499653f75f0d2b0d66891265603f17e30920a",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1970～1972 登记（#subagent #sandbox #refactor）——通用任务账第一步 / 同壳子会话继承父工作区授予 / 锚同构并源；详情见 cr/logs/cr-197x.md"
+   },
+   {
+    "sha": "91ae93ca489804b4dd5b419188e26867f1d66526",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1970 通用任务账第一步——壳内票表（ac-ticket-core 复用：Ticket 加可选 parent / updates，对 inbound 账零影响；TicketStore 一票一文件 agents/<leadId>/tickets/<id>.json + boot 扫描装表）+ 工具面增量（spawn_subagent ticket new|uuid 铸票/续票、subagents ticket 查票、stop_subagent ticket 整票取消、任务书块所属票行）+ updates 时间线（登记型 submit 中途写票 tool/after-execute + lead 会话 digest 通知 / blocked 直投 / worker 间不推；run_code 冒泡与子调用同 toolCallId 族去重）+ 完成通知归一到票（挂票子收束投收束态不带终稿，conversation 行 notifyCompletion 对挂票子跳过）+ lead 在飞票 <active_tickets> 指纹注入 + lineage parent 自动取 call.meta.ticketId。验证：typecheck / deps / eslint / gen×2 0；test:unit 5860；全量 5994 exit 0；运行时探针：铸票 / 所属票行 / milestone 通知 / 收束态 / 票面 done"
+   }
+  ],
+  "1971": [
+   {
+    "sha": "654292af9f68c8e02ddf2864907394f470f53171",
+    "date": "2026-12-23",
+    "subject": "refactor(core-utils): cr-1972 锚同构并源——per-agent×会话水位锚（{<会话键>: <值>} 文件的按键读 + 整文件 RMW）七处同构实现下沉 anchor-map.ts（readAnchorMap / writeAnchorMap / parseNonEmptyString，parse 承载存量形态归一）+ 回放在场判定骨架下沉 replay.ts（inReplay 谓词形，session 面缺席 / 读失败 fail-open）。消费方：ac-skill（目录指纹 + 已通知指纹）/ ac-memory 注入水位 / ac-env-pulse 事件水位 / ac-datetime 小时桶 / executors.ts 执行者指纹 / tickets.ts 票注入锚（class AnchorMap 整类删）/ service.ts injectedInReplay——净删 156 行。顺带 cr-1971 R1：ac-skill workspaceOf 透传 agentId 接垫片上溯面（子会话看不到父挂载工作区技能，同根因）。行为分毫不变：消费方既有单测零改动；锚文件字节形态不变（存量零迁移）。验证：typecheck / deps / eslint 0；test:unit 5873；定向七包 502 用例"
+   },
+   {
+    "sha": "99035e1c203a1655f4d5af761bbf6723d589c2a5",
+    "date": "2026-12-23",
+    "subject": "fix(sandbox): cr-1971 同壳子会话继承父会话工作区授予——WorkspaceShim.conversationWorkspaceRoot(cid, agentId?) 自身挂载查不到时按 agents/<agentId>/sessions/<cid>/session.json（origin='subagent' + replyConversation）逐级向发起会话取挂载根（16 步 guard + visited 截环，只认 subagent）；sandboxWorkdir / sandboxAllowedPaths 两面同愈。根因：授予按 conversationId 读 meta/sessions/<cid>.json 的 workspaceId，spawn 开的 uuid 子会话无此条目 → 允许根不含父工作区 → write/edit 仓库根越界（此前实施者经 pwsh 命令体绕过——pwsh 只锚 workdir 不逐路径过白名单）。验证：typecheck / check:deps / eslint 0；test:unit 5852；定向 5 包 549 用例；运行时探针：子 write 仓库根相对路径落 sandbox/ 通过"
+   }
+  ],
+  "1972": [
+   {
+    "sha": "654292af9f68c8e02ddf2864907394f470f53171",
+    "date": "2026-12-23",
+    "subject": "refactor(core-utils): cr-1972 锚同构并源——per-agent×会话水位锚（{<会话键>: <值>} 文件的按键读 + 整文件 RMW）七处同构实现下沉 anchor-map.ts（readAnchorMap / writeAnchorMap / parseNonEmptyString，parse 承载存量形态归一）+ 回放在场判定骨架下沉 replay.ts（inReplay 谓词形，session 面缺席 / 读失败 fail-open）。消费方：ac-skill（目录指纹 + 已通知指纹）/ ac-memory 注入水位 / ac-env-pulse 事件水位 / ac-datetime 小时桶 / executors.ts 执行者指纹 / tickets.ts 票注入锚（class AnchorMap 整类删）/ service.ts injectedInReplay——净删 156 行。顺带 cr-1971 R1：ac-skill workspaceOf 透传 agentId 接垫片上溯面（子会话看不到父挂载工作区技能，同根因）。行为分毫不变：消费方既有单测零改动；锚文件字节形态不变（存量零迁移）。验证：typecheck / deps / eslint 0；test:unit 5873；定向七包 502 用例"
    }
   ]
  }
