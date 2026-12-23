@@ -39,6 +39,9 @@ export { default as DocTabs } from './base/DocTabs.vue';
 export { default as BusyRing } from './base/BusyRing.vue';
 // CardFrame（cr-765 批次A，cr-955 收口）：icon/tone/canExpand/controls 契约扩展
 export { default as CardFrame } from './base/CardFrame.vue';
+// 折叠行 label / 展开体两原语（cr-1985）：CardFrame 与链栏 / 工具卡 / 思考行同配方收口
+export { default as CollapseLabel } from './base/CollapseLabel.vue';
+export { default as CollapseBody } from './base/CollapseBody.vue';
 // 基准卡（cr-765 批次A §1.3）：纯展示内容渲染体——kit 两个无 markdown 依赖
 //（JsonCard 已删：测试反馈 #5——树状展开效果一般且数组不可点，兜底分支改
 //  CodeCard json 高亮直渲，renderer 侧单源）

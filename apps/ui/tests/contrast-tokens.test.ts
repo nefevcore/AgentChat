@@ -84,6 +84,21 @@ describe('对比度契约（cr-121）', () => {
     expect(tokensCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*--motion-scale: 0/);
   });
 
+  it('①b 相位色 / diff 底色令牌族（cr-1985）：两极各 8 相位三元组，diff 四值 = ok/err α 合成', () => {
+    const PHASES = ['waking', 'connecting', 'spawning', 'calling', 'thinking', 'tooling', 'replying', 'error'];
+    for (const [theme, t] of [['nebula', nebula], ['aurora', aurora]] as const) {
+      for (const p of PHASES) {
+        expect(t[`phase-${p}-rgb`], `${theme} --phase-${p}-rgb`).toMatch(/^\d{1,3}, \d{1,3}, \d{1,3}$/);
+      }
+    }
+    // 亮极下潜：同相位两极不同值（暗极亮档 / 亮极 600 级）
+    expect(nebula['phase-waking-rgb']).not.toBe(aurora['phase-waking-rgb']);
+    expect(root['diff-add-bg']).toBe('rgba(var(--ok-rgb), 0.18)');
+    expect(root['diff-del-bg']).toBe('rgba(var(--err-rgb), 0.18)');
+    expect(root['diff-add-mark']).toBe('rgba(var(--ok-rgb), 0.3)');
+    expect(root['diff-del-mark']).toBe('rgba(var(--err-rgb), 0.3)');
+  });
+
   it('② 文本/图标令牌 × 四种底 ≥ 4.5（双主题）', () => {
     const INKS = ['text-1', 'text-2', 'text-3', 'primary', 'primary-strong', 'ok', 'warn', 'err'];
     for (const theme of ['nebula', 'aurora'] as const) {

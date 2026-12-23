@@ -3,8 +3,9 @@
   #actions 行尾小折叠钮退役），eyebrow「任务」+ title 进度摘要，正文显隐
   归壳（v-show）。进度摘要 = 各状态计数 · 连接、零计数段省略（DSH
   progressLabel 语义）。空清单不渲染。
-  状态 glyph：completed 实心勾圈（--ok）/ in_progress kit BusyRing /
-  pending 虚线圈（--text-3）——DSH 同款三形（忙环 cr-129 R2 归 kit）。 -->
+  状态 glyph（TodoGlyph / BusyRing 单源，与工具卡 ToolResultTodo 同件）：completed
+  实心勾圈（--ok-status）/ in_progress kit BusyRing / pending 虚线圈 / cancelled
+  叉圈（--text-3）——DSH 同款形（忙环 cr-129 R2 归 kit）。 -->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { DockCard, BusyRing } from '@agentchat/webui-kit';
@@ -48,10 +49,10 @@ const progressText = computed(() => {
     <ul class="todo-list">
       <li v-for="(item, i) in todos" :key="i" class="todo-item" :data-status="item.status">
         <span class="todo-glyph">
-          <!-- 三形（cr-454 并源 TodoGlyph）：completed 勾圈 / pending 虚线圈；
-               in_progress = kit BusyRing（cr-129 R2：忙指示唯一源） -->
+          <!-- 四形（cr-454 并源 TodoGlyph）：completed 勾圈 / pending 虚线圈 /
+               cancelled 叉圈（cr-1985 补形）；in_progress = kit BusyRing（cr-129 R2） -->
           <BusyRing v-if="item.status === 'in_progress'" :size="13" />
-          <TodoGlyph v-else :status="item.status === 'completed' ? 'completed' : 'pending'" :size="14" />
+          <TodoGlyph v-else :status="item.status === 'completed' || item.status === 'cancelled' ? item.status : 'pending'" :size="14" />
         </span>
         <span class="todo-content">{{ item.content }}</span>
       </li>
@@ -73,7 +74,7 @@ const progressText = computed(() => {
   list-style: none;
   overflow-y: auto;
 }
-.todo-item { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-2); }
+.todo-item { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); line-height: 20px; color: var(--text-2); }
 .todo-item[data-status='completed'] .todo-content { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-3); }
 .todo-glyph { display: grid; place-items: center; width: 16px; height: 16px; flex: none; }
 /* 勾圈/虚线圈色档归 TodoGlyph 单源（cr-454）；in_progress 用 kit BusyRing

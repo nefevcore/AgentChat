@@ -3,7 +3,7 @@
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useMarkdown } from 'ac-client-ui-renderer/client/api';
 import { useChunkedMarkdown } from '../useChunkedMarkdown.ts';
-import { Avatar, BusyRing, Icon, IconAction, Tooltip } from '@agentchat/webui-kit';
+import { CollapseLabel, CollapseBody, IconAction, Tooltip } from '@agentchat/webui-kit';
 import { fmtElapsed } from '../feed.ts';
 import type { ChatMessage } from '../types.ts';
 
@@ -20,10 +20,6 @@ const props = withDefaults(defineProps<{
     flat?: boolean;
     /** 分支按钮可见性（single 形态 + 收束行有服务端锚点时宿主传入 true） */
     showFork?: boolean;
-    /** 发送者头像 URL */
-    senderAvatar?: string | null;
-    /** 发送者显示名称 */
-    senderName?: string;
 }>(), {
     showCopy: true,
     showActions: true,
@@ -100,17 +96,8 @@ const deliveredFinal = computed(() => props.message.delivered === 'final');
 // 时，折叠态 label 以预览文本实时反映思考进展），仅用户点击切换。
 const showThinking = ref(false);
 
-// 行首图标位：hover 换折叠方向箭头，平时保持思考涟漪图标（与
-// ToolMessage 工具卡、TurnDisplayItem 链栏同款交互）。
-const rowHover = ref(false);
-const rowIcon = computed(() => {
-    if (rowHover.value) return showThinking.value ? 'chevron-up' : 'chevron-down';
-    return 'thought';
-});
-
-function isThinkingExpanded(): boolean {
-    return showThinking.value;
-}
+// label 行（图标位 hover 换折叠方向箭头 / 思考中旋转环 / 标题省略）归 kit
+// CollapseLabel（cr-1985）——与 ToolMessage 工具卡、TurnDisplayItem 链栏同件。
 
 function toggleThinking() {
     showThinking.value = !showThinking.value;
@@ -122,7 +109,10 @@ function toggleThinking() {
 // 缓动追赶柔化（一顿一顿 → 连续流动），距底极近时直接吸收增量（视口
 // 视觉静止）；程序写入与用户滚动按「记账对账」区分——用户上滚帧粒度
 // 即察觉并停机让位，滚回底部附近自动恢复跟随。
-const thinkBodyEl = ref<HTMLElement | null>(null);
+// 展开体是 kit CollapseBody（左竖线体形态归 kit，cr-1985）；本组件自管滚动，
+// 元素经其透出的 el 取。
+const thinkBodyRef = ref<InstanceType<typeof CollapseBody> | null>(null);
+const thinkBodyEl = () => thinkBodyRef.value?.el ?? null;
 
 /** 用户停在底部附近（scroll 事件回读；跟随拉起的意图门槛） */
 const thinkAtBottom = ref(true);
@@ -142,7 +132,7 @@ let thinkExpectedTop = NaN;
 const thinkReduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function syncThinkScrollState() {
-    const el = thinkBodyEl.value;
+    const el = thinkBodyEl();
     if (!el) return;
     thinkAtBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < THINK_BOTTOM_EPS;
 }
@@ -151,7 +141,7 @@ function syncThinkScrollState() {
  *  用户上滚（当前值低于记账值超容差且未贴最大值）→ 帧粒度停机让位，
  *  用户向下助力 → 从用户当前位置续接缓动 */
 function thinkFollowTick() {
-    const el = thinkBodyEl.value;
+    const el = thinkBodyEl();
     if (!el) { thinkFollowRaf = 0; return; }
     const cur = el.scrollTop;
     if (cur < thinkExpectedTop - THINK_USER_EPS && cur < el.scrollHeight - el.clientHeight - THINK_USER_EPS) {
@@ -176,7 +166,7 @@ function thinkFollowTick() {
  *  平滑缓动追赶；用户在阅读上文 → 不打扰 */
 watch(reasoningText, () => {
     requestAnimationFrame(() => {
-        const el = thinkBodyEl.value;
+        const el = thinkBodyEl();
         if (!el || !isThinkingLive.value || !thinkAtBottom.value) return;
         if (thinkFollowRaf) return; // 引擎在跑：目标每帧重读，自动追新增量
         const dist = el.scrollHeight - el.clientHeight - el.scrollTop;
@@ -200,7 +190,7 @@ watch(showThinking, (expanded) => {
         return;
     }
     nextTick(() => {
-        const el = thinkBodyEl.value;
+        const el = thinkBodyEl();
         if (!el) return;
         if (isThinkingLive.value) {
             el.scrollTop = el.scrollHeight;
@@ -252,18 +242,18 @@ const thinkingPreview = computed(() => {
     const flat = reasoningText.value.replace(/\s+/g, ' ').trim();
     if (!flat) return '';
     if (isThinkingLive.value) {
-        return flat.length > THINKING_PREVIEW_CHARS ? `…${flat.slice(-THINKING_PREVIEW_CHARS)}` : flat;
+      return flat.length > THINKING_PREVIEW_CHARS ? `…${flat.slice(-THINKING_PREVIEW_CHARS)}` : flat;
     }
     return flat.length > THINKING_PREVIEW_CHARS ? `${flat.slice(0, THINKING_PREVIEW_CHARS)}…` : flat;
 });
 
 const thinkingLabel = computed(() => {
     if (isThinkingLive.value) {
-        // 思考中带实时秒数（每秒跳动；无预览文本时也单独可见）：
-        // 「思考中 · 12s」/「思考中 · 12s · …最新预览」
-        const sec = thinkingElapsedSec.value;
-        const head = sec > 0 ? `思考中 · ${fmtElapsed(sec)}` : '思考中';
-        return thinkingPreview.value ? `${head} · ${thinkingPreview.value}` : head;
+      // 思考中带实时秒数（每秒跳动；无预览文本时也单独可见）：
+      // 「思考中 · 12s」/「思考中 · 12s · …最新预览」
+      const sec = thinkingElapsedSec.value;
+      const head = sec > 0 ? `思考中 · ${fmtElapsed(sec)}` : '思考中';
+      return thinkingPreview.value ? `${head} · ${thinkingPreview.value}` : head;
     }
     const head = props.message.label?.trim() || '已思考';
     return thinkingPreview.value ? `${head} · ${thinkingPreview.value}` : head;
@@ -306,9 +296,12 @@ const shouldRender = computed(() => hasThinking.value || hasContent.value);
 // 判断是否为错误消息
 const isError = computed(() => props.message.isError === true);
 
-// 复制消息全文
+// 复制消息全文（钮内态：图标 / 提示随 copyState 切换——钮本体归 kit
+// IconAction，cr-1985 与 UserMessage 同件）
 const copyState = ref<'idle' | 'copied' | 'error'>('idle');
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
+const copyTip = computed(() => (copyState.value === 'copied' ? '已复制' : copyState.value === 'error' ? '复制失败' : '复制全文'));
+const copyIcon = computed(() => (copyState.value === 'copied' ? 'check' : copyState.value === 'error' ? 'x' : 'copy'));
 
 function copyMessageContent() {
     const text = props.message.content || '';
@@ -333,40 +326,32 @@ onBeforeUnmount(() => {
 <template>
     <div v-if="shouldRender" ref="messageRoot" class="message-item message-assistant">
         <div class="assistant-row">
-            <!-- 左侧头像：显式传了头像才渲染（链内思考卡/口述/final 不传 →
-                 无头像位，与旧版一致——恒渲染会让每条链内消息都冒出 bot 兜底
-                 图标）。无 URL = 纯 icon 占位，不打 404 探测请求；图片真挂时
-                 Avatar 内部仍回退 bot 图标 -->
-            <div v-if="senderAvatar || senderName" class="msg-avatar">
-                <Avatar :src="senderAvatar" :name="senderName" :size="32" fallback-icon="bot" plain-fallback />
-            </div>
-
-            <!-- 右侧列：名称 → 思维链 → 最终回复 -->
+            <!-- 右侧列：思维链 → 最终回复（头像/名称由 TurnDisplayItem 轮头外置画——
+                 cr-1985 删 sender 死路径：三处调用均不传） -->
             <div class="assistant-col">
-                <!-- ① 名称 -->
-                <div v-if="senderName" class="sender-name">{{ senderName }}</div>
-
-                <!-- ② 思考过程：图标位 hover 切换折叠箭头 -->
+                <!-- ① 思考过程：label 行归 kit CollapseLabel -->
                 <div v-if="hasThinking" class="think-content-section" :class="{ 'in-group': compact, 'no-content-below': hasOnlyThinking && !isStreaming }">
-                    <div
+                    <CollapseLabel
                         class="think-content-label"
-                        @click="toggleThinking()"
-                        @mouseenter="rowHover = true"
-                        @mouseleave="rowHover = false"
+                        :label="thinkingLabel"
+                        :title="thinkingLabel"
+                        icon="thought"
+                        :open="showThinking"
+                        :running="isThinkingLive"
+                        @toggle="toggleThinking"
+                    />
+                    <CollapseBody
+                        v-show="showThinking"
+                        ref="thinkBodyRef"
+                        class="think-content-body markdown-body"
+                        @scroll="syncThinkScrollState"
                     >
-                        <!-- 图标位：思考中且非 hover → 忙指示环（kit BusyRing，与工具卡/
-                             链栏同源）；hover 显示折叠箭头（交互优先） -->
-                        <BusyRing v-if="isThinkingLive && !rowHover" :size="13" class="think-spin" />
-                        <Icon v-else :name="rowIcon" :size="14" class="think-icon" />
-                        <span class="think-label-text" :title="thinkingLabel">{{ thinkingLabel }}</span>
-                    </div>
-                    <div v-show="isThinkingExpanded()" ref="thinkBodyEl" class="think-content-body markdown-body" @scroll="syncThinkScrollState">
                         <div class="think-content-rendered" v-html="reasoningHtml" />
                         <span v-if="reasoningPendingText" class="streaming-pending">{{ reasoningPendingText }}</span>
-                    </div>
+                    </CollapseBody>
                 </div>
 
-                <!-- ③ AI 回复正文（md-bleed：启用代码块全出血等气泡调和样式；
+                <!-- ② AI 回复正文（md-bleed：启用代码块全出血等气泡调和样式；
                      flat：去气泡壳——链内中间口述为纯文本流，全出血/裁剪一并关闭） -->
                 <div v-if="hasContent" class="assistant-bubble" :class="flat ? 'is-flat' : 'md-bleed'">
                     <div v-if="isError" class="markdown-body error-message" v-html="contentHtml" />
@@ -377,27 +362,20 @@ onBeforeUnmount(() => {
                 <!-- cr-1332 终稿投递标记：delivered:'final' 徽标（观察打标效果的用户裁决显示面——chat/im 双档可见） -->
                 <div v-if="deliveredFinal" class="delivered-final-tag" title="终稿投递标记（delivered:'final'——cr-1332 白名单词汇）">已投递 · 终稿</div>
 
+                <!-- ③ 动作行：操作序 非破坏（复制/分支）→ 改写（重新推理）→ 破坏（删除）收尾；
+                     全部 kit IconAction（cr-171 / cr-1985） -->
                 <div v-if="showCopy !== false && hasContent" class="copy-btn-row">
-                    <Tooltip :text="copyState === 'copied' ? '已复制' : copyState === 'error' ? '复制失败' : '复制全文'" placement="top">
-                        <button
+                    <Tooltip :text="copyTip" placement="top">
+                        <IconAction
                             class="copy-message-btn"
                             :class="{ copied: copyState === 'copied', error: copyState === 'error' }"
-                            :aria-label="copyState === 'copied' ? '已复制' : copyState === 'error' ? '复制失败' : '复制全文'"
+                            :icon="copyIcon"
+                            :label="copyTip"
+                            :size="14"
+                            suppress-title
                             @click="copyMessageContent"
-                        >
-                            <svg v-if="copyState === 'idle'" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                            </svg>
-                            <svg v-else-if="copyState === 'copied'" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <polyline points="20 6 9 17 4 12"/>
-                            </svg>
-                            <svg v-else xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                            </svg>
-                        </button>
+                        />
                     </Tooltip>
-                    <!-- 操作序：非破坏（复制/分支）→ 改写（重新推理）→ 破坏（删除）收尾（kit IconAction，cr-171） -->
                     <Tooltip v-if="showFork" text="从此处新建分支会话" placement="top">
                         <IconAction
                             icon="git-branch"
@@ -448,15 +426,14 @@ onBeforeUnmount(() => {
     align-items: flex-start;
 }
 
-/* 左右区域：左侧头像 + 右侧列（名称 → 思维链 → 最终回复） */
+/* 内容列（思维链 → 最终回复）：width 由 TurnDisplayItem 的 .turn-item
+   max-width:70% 统一管控 */
 .assistant-row {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    /* width 由 TurnDisplayItem 的 .turn-item max-width:70% 统一管控 */
 }
 
 .assistant-col {
@@ -469,7 +446,7 @@ onBeforeUnmount(() => {
 
 /* cr-1332 终稿投递标记徽标：轻量小字标签（与文本次要色同档——观察面非装饰） */
 .delivered-final-tag {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     line-height: 1;
     color: var(--text-3);
     user-select: none;
@@ -477,53 +454,12 @@ onBeforeUnmount(() => {
     padding: 0 2px;
 }
 
-
-.msg-avatar {
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    align-self: flex-start;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-/* 头像与纯 icon 占位（plainFallback）共用圆坑裁切：图片模式由 Avatar
- * 内部 border-radius 承担，这里不裁 icon 模式的透明占位 */
-.msg-avatar:has(.ui-avatar--circle) {
-    border-radius: 50%;
-    overflow: hidden;
-}
-.msg-avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    position: relative;
-    z-index: 1;
-}
-.avatar-fallback {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--primary);
-}
-
-.sender-name {
-    font-size: 12px;
-    color: var(--text-2);
-    padding: 0 2px;
-    line-height: 1;
-}
-
 .assistant-bubble {
     padding: 12px 16px;
     background: var(--bg-surface);
     /* 描边与气泡底色一致，视觉上无描边感 */
     border: 1px solid var(--bg-surface);
-    border-radius: var(--radius-lg, 14px);
+    border-radius: var(--r-lg);
     box-shadow: var(--shadow-hover);
     min-width: 0;
     max-width: 100%;
@@ -569,7 +505,7 @@ onBeforeUnmount(() => {
     color: var(--err);
     background: rgba(var(--err-rgb), 0.08);
     padding: 12px;
-    border-radius: var(--radius-md);
+    border-radius: var(--r-md);
     border: 1px solid var(--err);
 }
 
@@ -586,46 +522,10 @@ onBeforeUnmount(() => {
     margin-bottom: 8px;
 }
 
-.think-content-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-    user-select: none;
-    cursor: pointer;
-    padding: 2px 0;
-    transition: color 0.15s;
-}
-
-.think-content-label:hover {
-    color: var(--text-1);
-}
-
-
-/* label 单行截断：折叠态携带思考预览文本时，超宽部分尾部省略 */
-.think-label-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.think-icon {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-    color: var(--text-2);
-    /* 图标位切换（涟漪 ⇄ 折叠箭头）：无位移淡入淡出 */
-    transition: opacity 0.12s ease;
-}
-
-/* 思考中忙指示环：形状/色/动效走 kit BusyRing，本处只留 14px 图标位内的居中外边距 */
-.think-spin { margin: 0.5px; /* (14-13)/2 */ }
-
+/* 思考正文：kit CollapseBody 给左竖线体（margin 7 / border-left / padding-left 14，
+   cr-1985），本处只留滚动视口与排版 */
 .think-content-body {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     line-height: 1.7;
     color: var(--text-2);
     display: flex;
@@ -643,12 +543,9 @@ onBeforeUnmount(() => {
     overscroll-behavior: contain;
     /* 槽位常驻：滚动条出现/消失时内容宽度不跳变 */
     scrollbar-gutter: stable;
-    margin-left: 7px;
-    border-left: 1px solid var(--line);
-    /* 右侧避让滚动条 */
-    padding: 0 8px 0 14px;
+    /* 右侧避让滚动条（左侧 14px 归 CollapseBody） */
+    padding-right: 8px;
     /* 防止思考区代码块（含 hljs-string 超长）撑破 */
-    min-width: 0;
     max-width: 100%;
 }
 /* 滚动条配方与显隐归 kit 全站单源（cr-1773；原 5px 自写变体退役） */
@@ -667,14 +564,14 @@ onBeforeUnmount(() => {
 }
 
 .think-content-body :deep(code) {
-    font-size: 11px;
+    font-size: var(--fs-xs);
 }
 
 /* 思考卡内代码块：字号与行内 code 同档（11px，经 --md-code-fs 联动），
    间距/内边距/横幅同步收紧——与链内口述正文（is-flat）同款紧凑节奏，
    消除"12px 正文旁嵌 13px 大代码块"的割裂感 */
 .think-content-body {
-    --md-code-fs: 11px;
+    --md-code-fs: var(--fs-xs);
 }
 .think-content-body :deep(.md-code-block) {
     margin: 8px 0;
@@ -689,7 +586,7 @@ onBeforeUnmount(() => {
 .think-content-body :deep(h1),
 .think-content-body :deep(h2),
 .think-content-body :deep(h3) {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     margin: 8px 0 4px;
     color: var(--text-2);
@@ -707,7 +604,7 @@ onBeforeUnmount(() => {
     margin-bottom: 0;
 }
 
-/* ===== 复制按钮 ===== */
+/* ===== 动作行 ===== */
 .copy-btn-row {
     display: flex;
     justify-content: flex-start;
@@ -716,77 +613,48 @@ onBeforeUnmount(() => {
     gap: 2px;
 }
 
-.copy-message-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 4px;
-    color: var(--text-3);
-    background: transparent;
-    border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: color 0.15s ease;
-    line-height: 0;
-}
-
-.copy-message-btn:hover {
-    color: var(--text-2);
-}
-
-.copy-message-btn.copied {
+/* 复制钮状态色（IconAction 本体恒中性；成功 ok / 失败 err 经修饰类保留，
+   hover 档同写防被 kit hover 色压回） */
+.copy-message-btn.copied,
+.copy-message-btn.copied:hover:not(:disabled) {
     color: var(--ok);
 }
 
-.copy-message-btn.error {
+.copy-message-btn.error,
+.copy-message-btn.error:hover:not(:disabled) {
     color: var(--err);
 }
 
-/* 消息动作钮已归 kit IconAction（cr-171）；删除钮 danger hover 经 scoped
-   修饰类保留（IconAction 本体恒中性） */
+/* 删除钮 danger hover 经 scoped 修饰类保留（IconAction 本体恒中性） */
 .msg-action-btn.danger:hover:not(:disabled) {
     color: var(--err);
 }
 
-/* ===== 文件路径链接 ===== */
-:deep(.file-path-link) {
+/* ===== 文件路径链接 + <file> 标签（同一链接形态，cr-1985 合一） ===== */
+:deep(.file-path-link),
+:deep(.file-tag) {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 1px 6px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: var(--primary-light);
     color: var(--primary);
     cursor: pointer;
-    font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
     font-size: 0.9em;
     text-decoration: none;
     border: 1px solid transparent;
     transition: all 0.15s ease;
     word-break: break-all;
 }
-:deep(.file-path-link):hover {
-    background: var(--primary-light);
-    border-color: var(--primary);
-    color: var(--primary-strong);
-    text-decoration: underline;
+/* 两者仅差：路径链接 mono 字体 + 紧内距；<file> 标签随正文字体、留图标位 */
+:deep(.file-path-link) {
+    padding: 1px 6px;
+    font-family: var(--font-mono);
 }
-
-/* ===== <file> 标签（带文件图标） ===== */
 :deep(.file-tag) {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
     padding: 1px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--primary-light);
-    color: var(--primary);
-    cursor: pointer;
-    font-size: 0.9em;
-    text-decoration: none;
-    border: 1px solid transparent;
-    transition: all 0.15s ease;
 }
+:deep(.file-path-link):hover,
 :deep(.file-tag):hover {
     background: var(--primary-light);
     border-color: var(--primary);

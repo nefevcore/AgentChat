@@ -72,17 +72,6 @@ export function lastViewerTs(d: RunStatusDialog): number {
   return 0;
 }
 
-/** 整体耗时中文完整格式：47 秒 / 1 分 23 秒 / 1 小时 2 分 5 秒（不压缩） */
-export function formatDurationCn(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = s % 60;
-  if (h > 0) return `${h} 小时 ${m} 分 ${ss} 秒`;
-  if (m > 0) return `${m} 分 ${ss} 秒`;
-  return `${ss} 秒`;
-}
-
 // ── 相位判据（全部就地推导，不依赖帧序）──
 
 /** 运行中 toolCall 判定（宽松形状收窄——直播 toolCalls 是宽松对象；

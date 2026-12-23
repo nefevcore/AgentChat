@@ -16,7 +16,7 @@ import { chainSteps } from '../feed.ts';
 import { chainLabelOf } from './chainLabel.ts';
 import { stepWindow } from './stepWindow.ts';
 import { splitInjectSlots } from './injectSlots.ts';
-import { Avatar, BusyRing, Icon } from '@agentchat/webui-kit';
+import { Avatar, CollapseBody, CollapseLabel, Icon } from '@agentchat/webui-kit';
 import type { Turn, TurnStep, ChatMessage } from '../types.ts';
 
 const props = defineProps<{
@@ -165,13 +165,8 @@ const chainLabel = computed(() =>
 // 缺席回落默认。
 const isExpanded = ref(chainExpandInit(props.itemKey ?? '', isStreaming.value));
 
-// 行首图标位：hover 换折叠方向箭头，平时保持脑电波图标；链活动中且非 hover
-// 时整位让给忙指示环（模板 v-if 优先）。
-const rowHover = ref(false);
-const rowIcon = computed(() => {
-  if (rowHover.value) return isExpanded.value ? 'chevron-up' : 'chevron-down';
-  return 'chain';
-});
+// 行首图标位（hover 换折叠箭头 / 链活动中让给忙指示环）与 label 行配方归 kit
+// CollapseLabel（cr-1985）——与工具卡 / 思考行 / CardFrame 同件。
 
 function isThinkingStreamingNow(sIdx: number): boolean {
   if (!isStreaming.value || sIdx !== meaningfulSteps.value.length - 1) return false;
@@ -311,26 +306,24 @@ function stepKey(step: TurnStep, sIdx: number): string {
         />
 
         <template v-if="hasChain">
-          <div
+          <!-- 链栏 label 行：kit CollapseLabel（图标位 = 脑电波 ⇄ 折叠箭头 / 链活动中
+               忙指示环；标题单行截断，title 悬浮看全文） -->
+          <CollapseLabel
             class="chain-header"
             :class="{ 'chain-streaming': isStreaming, expanded: isExpanded }"
-            @click="toggleExpand"
-            @mouseenter="rowHover = true"
-            @mouseleave="rowHover = false"
-          >
-            <!-- 图标位：链活动中且非 hover → 忙指示环（kit BusyRing，与思考卡/工具卡
-                 同源）；hover 显示折叠箭头（交互优先） -->
-            <BusyRing v-if="isStreaming && !rowHover" :size="13" class="chain-spin" />
-            <Icon v-else :name="rowIcon" :size="14" class="chain-icon" />
-            <!-- 单行截断（容器窄时尾部省略不换行），title 悬浮看全文 -->
-            <span class="chain-label" :title="chainLabel">{{ chainLabel }}</span>
-          </div>
+            :label="chainLabel"
+            :title="chainLabel"
+            icon="chain"
+            :open="isExpanded"
+            :running="isStreaming"
+            @toggle="toggleExpand"
+          />
 
           <!-- v-if（2026-09-24 大会话切换卡顿终修）：历史轮默认折叠，此前 v-show
                仍全量构建链体组件树（大会话 470 步/923 工具卡 + markdown 渲染
                只是 display:none 藏着——切换卡 1-2s 的真正主体）。折叠 = 不构建，
                用户展开才付费；流式轮 isExpanded 恒 true，直播路径无变化。 -->
-          <div v-if="isExpanded" class="chain-body">
+          <CollapseBody v-if="isExpanded" class="chain-body">
             <!-- 挂靠注入卡（afterStep=0 组）：链体展开才构建（与步链同款付费策略）——
                  宿主按 kind 查 inject-card:view 席位（cr-765 #4 问答卡） -->
             <InjectCardHost
@@ -391,7 +384,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
                 @preview-file="onPreviewFile"
               />
             </template>
-          </div>
+          </CollapseBody>
         </template>
 
         <!-- 终稿气泡：插件 message-view 渲染器优先（仅收束后；内置 assistant 无 renderer）；
@@ -471,7 +464,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
 .turn-chain-row.is-cont { padding-left: 42px; }
 /* 非正常收束标注（cr-1618）：与链栏 header 同款小字弱色——只陈述收束事实，不用语义红
    （红只留给阻断/错误；error 收束另有红条行） */
-.turn-finish-note { font-size: 12px; color: var(--text-2); padding: 0 2px; }
+.turn-finish-note { font-size: var(--fs-sm); color: var(--text-2); padding: 0 2px; }
 .turn-chain-col {
   flex: 1;
   min-width: 0;
@@ -487,20 +480,14 @@ function stepKey(step: TurnStep, sIdx: number): string {
   flex-shrink: 0;
 }
 .turn-sender-name {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
   padding: 0 2px;
 }
 
-.chain-header {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 12px; font-weight: 500;
-  color: var(--text-2);
-  user-select: none; cursor: pointer; padding: 2px 0; transition: color 0.15s;
-  /* 允许随容器收缩（侧边栏压缩会话宽度时），label 单行省略 */
-  min-width: 0;
-}
-/* 仅展开的思维链：折叠栏吸附在消息区顶部（抵消容器 padding），滚动途中可快速折叠。
+/* label 行配方（flex / gap / 字号 / hover / 单行省略 / 图标位切换）归 kit
+   CollapseLabel；本处只留链栏专属的 sticky 渐隐与直播态着色。
+   仅展开的思维链：折叠栏吸附在消息区顶部（抵消容器 padding），滚动途中可快速折叠。
    渐隐底色常驻 .expanded：吸附中，卷入 header 下缘的链体内容经此渐变带
    柔化淡出（macOS 式纯色渐变遮罩——header 恒居可视顶，遮罩常驻即可，
    无需 JS 判定吸附态）。底部 8px 遮蔽余量带（padding 撑高 + 负 margin
@@ -510,49 +497,34 @@ function stepKey(step: TurnStep, sIdx: number): string {
    视觉不可辨。 */
 .chain-header.expanded {
   position: sticky;
-  top: calc(var(--space-md) * -1);
+  top: calc(var(--space-4) * -1);
   z-index: 5;
   padding-bottom: 8px;
   margin-bottom: -8px;
   background: linear-gradient(to bottom, var(--bg-base) calc(100% - 8px), transparent);
 }
-.chain-header:hover, .chain-streaming .chain-label { color: var(--text-1); }
-.chain-icon { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-2); transition: opacity 0.12s ease; }
-/* 忙指示环占 14px 图标位：环径 13（BusyRing 默认），0.5px 外边距居中 */
-.chain-spin { margin: 0.5px; }
-/* 链栏 label：单行截断——容器宽度不足时尾部「…」，悬浮 title 看全文 */
-.chain-label {
-  font-weight: 500;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* 直播态：标题提亮到 text-1（hover 提亮归 CollapseLabel） */
+.chain-streaming :deep(.cl-title) { color: var(--text-1); }
 
 /* 「显示更多」（cr-1546 起居中折叠位）：与 chain-header 同款小字弱色行 */
 .chain-more {
   display: flex; align-items: center; gap: 6px; width: fit-content;
-  font-size: 12px; color: var(--text-2);
+  font-size: var(--fs-sm); color: var(--text-2);
   user-select: none; cursor: pointer; padding: 2px 0; transition: color 0.15s;
 }
 .chain-more:hover { color: var(--text-1); }
 .chain-toggle-icon { width: 12px; height: 12px; flex-shrink: 0; }
 
-.chain-body {
-  display: flex; flex-direction: column; gap: 10px;
-  /* flex item 收缩许可：链内卡（尤其 subcall 三层缩进后可用宽最窄）
-     的长内容（代码最长行等 min-content）不再把链撑出容器宽被裁，
-     横向滚动收进各卡自己的滚动区 */
-  min-width: 0;
-  border-left: 1px solid var(--line);
-  margin-left: 7px; /* 对齐 chain-icon（14px）中心 */
-  padding: 0 0 0 14px;
-}
+/* 左竖线体形态归 kit CollapseBody（margin 7 / border-left / padding-left 14 /
+   min-width 0——cr-1985；v-if 不建树的折叠策略不变，2026-09-24 性能裁决）；
+   本处只留链内排布。flex item 收缩许可让链内卡（尤其 subcall 三层缩进后
+   可用宽最窄）的长内容不再把链撑出容器宽被裁，横向滚动收进各卡自己的滚动区 */
+.chain-body { display: flex; flex-direction: column; gap: 10px; }
 
 .chain-body :deep(.assistant-row) { max-width: 100% !important; }
 /* 思维链内的 AI 气泡正文对齐 12px（与思维链内容一致）；内联代码与代码块
    字号随之联动（默认 0.88em/13px，此处均压到 11px 视觉均衡） */
-.chain-body :deep(.assistant-bubble .markdown-body) { font-size: 12px; --md-inline-fs: 11px; --md-code-fs: 11px; }
+.chain-body :deep(.assistant-bubble .markdown-body) { font-size: var(--fs-sm); --md-inline-fs: var(--fs-xs); --md-code-fs: var(--fs-xs); }
 /* chain-step-content 在 chain-body 内部，无需额外缩进 */
 .chain-step-content {
   display: flex; flex-direction: column; gap: 10px;

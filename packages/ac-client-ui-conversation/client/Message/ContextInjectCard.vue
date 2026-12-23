@@ -11,12 +11,15 @@
 // 评审/排障需要逐字节可复制的纯文本——Q2 定案）。
 // 挂位：TurnDisplayItem chain-body 头/尾（随链栏折叠）或 TranscriptList
 // 独立降级位——本组件无位置假设，数据即 InjectCard。
+// cr-1985：附件缩略图归 AttachmentThumb（与 UserMessage 同件）；载入态字节
+// 数走 kit formatFileSize。
 // ============================================================
 import { ref, computed, watch } from 'vue';
-import { CardFrame, Chip } from '@agentchat/webui-kit';
+import { CardFrame, Chip, formatFileSize } from '@agentchat/webui-kit';
 import { MarkdownCard } from 'ac-client-ui-renderer/client/api';
 import type { FileAttachment, InjectCard } from '../types.ts';
 import { isImageRef, filePreviewUrl } from '../media.ts';
+import AttachmentThumb from './AttachmentThumb.vue';
 
 /** kind（= 存储 source 决策词）→ 语义图标（cr-765 #2）：注入卡与工具卡/
  *  思考卡的「图标位」语言对齐——未识别 kind 落 puzzle 不空白。图标名一律
@@ -57,15 +60,10 @@ const emit = defineEmits<{
 
 // 注入附件（cr-1581：read_image 图片注入）：图片附件直接渲染为缩略图
 // （卡默认展开——图片即注入体本体，不藏在收起态后）；非图片附件退文件
-// chip；缩略图加载失败回退 chip（与 UserMessage 同款）。
+// chip；缩略图加载失败回退 chip（形态与回退归 AttachmentThumb）。
 const isImage = (f: FileAttachment) => isImageRef(f.text, f.filename);
 const images = computed(() => (props.card.files ?? []).map((f, i) => ({ f, i })).filter(({ f }) => isImage(f)));
 const others = computed(() => (props.card.files ?? []).filter((f) => !isImage(f)));
-const thumbFailed = ref(new Set<number>());
-function onThumbError(i: number) {
-  thumbFailed.value.add(i);
-  thumbFailed.value = new Set(thumbFailed.value);
-}
 const thumbSrc = (f: FileAttachment): string | undefined =>
   f.text ? filePreviewUrl(f.text, { agentId: props.agentId, conversationId: props.conversationId }) : undefined;
 
@@ -88,7 +86,6 @@ const toggle = () => {
 // 直播载入态（cr-765 #5）：content 缺席窗口（落账 → settlement 重拉完成）
 // 显示「载入中 · N KB」+ 旋转环（running 语义）——不再是「点击无反应」。
 const isLoading = () => !props.card.content && !!props.card.bytes;
-const fmtKB = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`);
 
 // 原文态会话持久化（localStorage 键式）：一次选择对全部注入卡生效
 const RAW_KEY = 'agentchat.injectRaw';
@@ -104,24 +101,18 @@ function onToggleRaw(raw: boolean) {
     class="inject-card"
     :title="card.label"
     :icon="injectIcon(card.kind)"
-    :meta="degraded ? '独立上下文' : isLoading() ? `载入中 · ${fmtKB(card.bytes ?? 0)}` : ''"
+    :meta="degraded ? '独立上下文' : isLoading() ? `载入中 · ${formatFileSize(card.bytes ?? 0)}` : ''"
     :open="isExpanded"
     :running="isLoading()"
     :can-expand="canExpand()"
     @toggle="toggle"
   >
     <div v-if="images.length > 0 || others.length > 0" class="inject-files">
-      <template v-for="{ f, i } in images" :key="i">
-        <div
-          v-if="!thumbFailed.has(i) && thumbSrc(f)"
-          class="inject-file-chip--image"
-          :title="f.filename || f.text"
-          @click="f.text && emit('previewFile', f.text)"
-        >
-          <img class="inject-file-thumb" :src="thumbSrc(f)" :alt="f.filename" @error="onThumbError(i)" />
-        </div>
-        <Chip v-else dim icon="paperclip" :title="f.text || f.filename" @click="f.text && emit('previewFile', f.text)">{{ f.filename }}</Chip>
-      </template>
+      <AttachmentThumb
+        v-for="{ f, i } in images" :key="i"
+        image :src="thumbSrc(f)" :filename="f.filename" :text="f.text"
+        @preview="f.text && emit('previewFile', f.text)"
+      />
       <Chip v-for="f in others" :key="f.text" dim icon="paperclip" :title="f.text || f.filename" @click="f.text && emit('previewFile', f.text)">{{ f.filename }}</Chip>
     </div>
     <MarkdownCard v-if="card.content" :text="card.content" raw-toggle :initial-raw="showRaw" @toggle-raw="onToggleRaw" />
@@ -136,8 +127,8 @@ function onToggleRaw(raw: boolean) {
   width: 100%;
 }
 
-/* 注入附件（cr-1581）：图片附件缩略图形态与 UserMessage 同款（kit Chip 只
-   承载文本附件——图片点击预览大图的形态特异保留）；新样式取本源令牌 */
+/* 注入附件（cr-1581）：图片缩略图 / 文件 chip 形态归 AttachmentThumb（与
+   UserMessage 同件）；本处只留附件区排布 */
 .inject-files {
   display: flex;
   flex-wrap: wrap;
@@ -146,25 +137,5 @@ function onToggleRaw(raw: boolean) {
 
 .inject-files:not(:last-child) {
   margin-bottom: 6px;
-}
-
-.inject-file-chip--image {
-  display: inline-flex;
-  cursor: pointer;
-  border-radius: var(--r-sm);
-}
-
-.inject-file-thumb {
-  display: block;
-  width: 132px;
-  height: 88px;
-  object-fit: cover;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--bg-surface);
-}
-
-.inject-file-chip--image:hover .inject-file-thumb {
-  border-color: var(--primary);
 }
 </style>

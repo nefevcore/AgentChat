@@ -12,7 +12,7 @@
   顶/右裁剪。原生提示浮于顶层无此患，IconAction 同款 title+aria-label 双通道）。 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { DockCard, Icon } from '@agentchat/webui-kit';
+import { DockCard, Icon, IconAction } from '@agentchat/webui-kit';
 import type { QueuedMessage } from './useQueuedMessages.ts';
 
 const props = defineProps<{
@@ -49,25 +49,17 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
         <span v-if="items.length === 1" class="queue-lead" aria-hidden="true"><Icon name="clock" :size="14" /></span>
         <span class="queue-preview" :title="q.preview">{{ q.preview || '（空消息）' }}</span>
         <span class="queue-actions">
-          <button
-            type="button"
+          <!-- 行内动作归 kit IconAction（cr-1985）：label 同写 title + aria-label——原生
+               title 提示保留（cr-226 裁决：Tooltip 在滚动容器内被裁） -->
+          <IconAction
             class="queue-act steer"
+            icon="zap"
+            :size="13"
+            :label="busy ? '立即发送：插入当前运行（下一步生效）' : '仅运行中可立即发送'"
             :disabled="!busy"
-            :title="busy ? '立即发送：插入当前运行（下一步生效）' : '仅运行中可立即发送'"
-            :aria-label="busy ? '立即发送：插入当前运行（下一步生效）' : '仅运行中可立即发送'"
             @click="onSteer(q)"
-          >
-            <Icon name="zap" :size="13" />
-          </button>
-          <button
-            type="button"
-            class="queue-act"
-            title="删除排队消息"
-            aria-label="删除排队消息"
-            @click="onRemove(q.id)"
-          >
-            <Icon name="x" :size="13" />
-          </button>
+          />
+          <IconAction class="queue-act" icon="x" :size="13" label="删除排队消息" @click="onRemove(q.id)" />
         </span>
       </div>
     </div>
@@ -95,7 +87,7 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
   align-items: center;
   gap: 10px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 20px;
   color: var(--text-2);
 }
@@ -107,25 +99,11 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
   white-space: nowrap;
 }
 
-/* 行级动作（22px 图标钮 · radius-sm · dur-fast——InteractionBar 同款） */
+/* 行级动作归 kit IconAction（cr-1985：22px 视觉 · --hit-min 命中 · disabled 档） */
 .queue-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.queue-act {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: background var(--dur-fast), color var(--dur-fast);
-}
-.queue-act:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
-.queue-act:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* 立即发送（插话）：运行中着警示色——"着急"的主操作位（原输入框按钮移此） */
+/* 立即发送（插话）：运行中着警示色——"着急"的主操作位（原输入框按钮移此；
+   IconAction 本体恒中性，语义色经修饰类保留） */
 .queue-act.steer:not(:disabled) { color: var(--warn); }
 .queue-act.steer:not(:disabled):hover {
   background: rgba(var(--warn-rgb), 0.12);

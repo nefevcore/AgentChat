@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue';
 import type { ChatMessage } from '../types.ts';
-import { Avatar, Chip, Icon, Tooltip, formatRelativeTime } from '@agentchat/webui-kit';
+import { Avatar, Icon, IconAction, Tooltip, formatRelativeTime, formatFileSize } from '@agentchat/webui-kit';
+import AttachmentThumb from './AttachmentThumb.vue';
 import { isImageRef, filePreviewUrl } from '../media.ts';
 import { formatAskAnswer, isAskAnswer } from '../feed.ts';
 
@@ -38,21 +39,15 @@ const editing = ref(false);
 const editText = ref('');
 const editInput = ref<HTMLTextAreaElement | null>(null);
 
-// ---- 附件图片缩略图（多模态 M3）：image 附件走 /api/file 直链预览，
-//      加载失败回退通用文件 chip 图标（判定/直链单源 utils/media） ----
-const thumbFailed = ref(new Set<string>());
-
+// ---- 附件图片缩略图（多模态 M3）：image 附件走 /api/file 直链预览，加载失败
+//      回退通用文件 chip（判定 / 直链单源 utils/media；回退逻辑与形态归
+//      AttachmentThumb） ----
 function isImageAttachment(f: { filename?: string; text?: string }): boolean {
     return isImageRef(f.text, f.filename);
 }
 
 function thumbSrc(f: { text?: string }): string | undefined {
     return f.text ? filePreviewUrl(f.text) : undefined;
-}
-
-function onThumbError(key: string) {
-    thumbFailed.value.add(key);
-    thumbFailed.value = new Set(thumbFailed.value);
 }
 
 function startEdit() {
@@ -85,8 +80,12 @@ function onEditKeydown(e: KeyboardEvent) {
     }
 }
 
+// 复制钮内态（钮自身的图标 / 提示切换，非反馈条——FeedbackNotice 不适用）；
+// 钮本体归 kit IconAction（cr-1985：命中区 --hit-min ≥ 24，与助手侧同件）
 const copyState = ref<'idle' | 'copied' | 'error'>('idle');
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
+const copyTip = computed(() => (copyState.value === 'copied' ? '已复制' : copyState.value === 'error' ? '复制失败' : '复制'));
+const copyIcon = computed(() => (copyState.value === 'copied' ? 'check' : copyState.value === 'error' ? 'x' : 'copy'));
 
 function copyContent() {
     navigator.clipboard.writeText(props.message.content).then(() => {
@@ -128,24 +127,14 @@ function copyContent() {
                     </div>
                     <!-- 正常显示 -->
                     <template v-else>
-                      <!-- 附件列表（图片附件显示缩略图，点击预览；失败回退文件 chip） -->
+                      <!-- 附件列表（图片附件显示缩略图，点击预览；失败回退文件 chip——
+                           形态与回退逻辑归 AttachmentThumb，cr-1985） -->
                       <div v-if="message.files && message.files.length > 0" class="user-files">
-                        <template v-for="(f, fi) in message.files" :key="f.hash + fi">
-                          <!-- 图片附件：只显缩略图（文件名退 hover 提示，点击预览大图） -->
-                          <div
-                            v-if="isImageAttachment(f) && !thumbFailed.has(f.hash + fi) && thumbSrc(f)"
-                            class="user-file-chip--image"
-                            :title="f.filename || f.text"
-                            @click="f.text && emit('previewFile', f.text)"
-                          >
-                            <img class="user-file-thumb" :src="thumbSrc(f)" :alt="f.filename" @error="onThumbError(f.hash + fi)" />
-                          </div>
-                          <Chip
-                            v-else dim icon="paperclip"
-                            :title="f.text || f.filename"
-                            @click="f.text && emit('previewFile', f.text)"
-                          >{{ f.filename }}<span v-if="f.filesize" class="user-file-size">{{ (f.filesize / 1024).toFixed(1) }}KB</span></Chip>
-                        </template>
+                        <AttachmentThumb
+                          v-for="(f, fi) in message.files" :key="f.hash + fi"
+                          :image="isImageAttachment(f)" :src="thumbSrc(f)" :filename="f.filename" :text="f.text"
+                          @preview="f.text && emit('previewFile', f.text)"
+                        >{{ f.filename }}<span v-if="f.filesize" class="user-file-size">{{ formatFileSize(f.filesize) }}</span></AttachmentThumb>
                       </div>
                       <!-- ask 作答（cr-1737）：QA 两行专用气泡，多题之间画线分隔；
                            复制仍取 message.content（answerLines 文本） -->
@@ -158,56 +147,29 @@ function copyContent() {
                       <p v-else class="user-text">{{ message.content }}</p>
                     </template>
                 </div>
-            <div v-if="!editing" class="user-btn-row">
-                <Tooltip :text="copyState === 'copied' ? '已复制' : copyState === 'error' ? '复制失败' : '复制'" placement="top">
-                    <button
-                        class="user-msg-btn"
-                        :class="{ copied: copyState === 'copied', error: copyState === 'error' }"
-                        :aria-label="copyState === 'copied' ? '已复制' : copyState === 'error' ? '复制失败' : '复制'"
-                        @click="copyContent"
-                    >
-                        <svg v-if="copyState === 'idle'" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                        </svg>
-                        <svg v-else-if="copyState === 'copied'" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="20 6 9 17 4 12"/>
-                        </svg>
-                        <svg v-else xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                        </svg>
-                    </button>
-                </Tooltip>
-                <!-- 操作序：非破坏（复制/分支）→ 改写（修改）收尾（与 assistant 侧同原则） -->
-                <Tooltip v-if="showFork" text="从此处新建分支会话" placement="top">
-                    <button
-                        class="user-msg-btn"
-                        aria-label="从此处新建分支会话"
-                        @click="emit('fork')"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="6" cy="6" r="3"/>
-                            <circle cx="6" cy="18" r="3"/>
-                            <circle cx="18" cy="6" r="3"/>
-                            <path d="M18 9a9 9 0 0 1-9 9"/>
-                            <path d="M6 9v6"/>
-                        </svg>
-                    </button>
-                </Tooltip>
-                <!-- 作答行不可「修改」：改的是落账文本，答案事实不变 -->
-                <Tooltip v-if="!qa" text="修改" placement="top">
-                    <button
-                        class="user-msg-btn"
-                        aria-label="修改"
-                        @click="startEdit"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                        </svg>
-                    </button>
-                </Tooltip>
-            </div>
+                <!-- 动作行是气泡体的子元素（气泡下方右对齐；.user-message 是行向 flex——
+                     挂到它下面会跑到气泡右侧，cr-1985 验收 S1-2） -->
+                <div v-if="!editing" class="user-btn-row">
+                    <Tooltip :text="copyTip" placement="top">
+                        <IconAction
+                            class="user-copy-btn"
+                            :class="{ copied: copyState === 'copied', error: copyState === 'error' }"
+                            :icon="copyIcon"
+                            :label="copyTip"
+                            :size="14"
+                            suppress-title
+                            @click="copyContent"
+                        />
+                    </Tooltip>
+                    <!-- 操作序：非破坏（复制/分支）→ 改写（修改）收尾（与 assistant 侧同原则） -->
+                    <Tooltip v-if="showFork" text="从此处新建分支会话" placement="top">
+                        <IconAction icon="git-branch" label="从此处新建分支会话" :size="14" suppress-title @click="emit('fork')" />
+                    </Tooltip>
+                    <!-- 作答行不可「修改」：改的是落账文本，答案事实不变 -->
+                    <Tooltip v-if="!qa" text="修改" placement="top">
+                        <IconAction icon="pencil" label="修改" :size="14" suppress-title @click="startEdit" />
+                    </Tooltip>
+                </div>
             </div>
             <div class="msg-avatar" v-if="senderAvatar">
                 <Avatar :src="senderAvatar" :name="senderName" :size="32" />
@@ -237,7 +199,6 @@ function copyContent() {
     /* width 由 TurnDisplayItem 的 .turn-item max-width:70% 统一管控 */
 }
 
-
 .user-msg-body {
     order: -1;
     min-width: 0;
@@ -246,7 +207,7 @@ function copyContent() {
 
 .user-bubble {
     background: var(--primary-light);
-    border-radius: var(--radius-lg, 14px);
+    border-radius: var(--r-lg);
     padding: 12px 16px;
     box-shadow: var(--shadow-hover);
     /* 防止超长内容（URL/文本）撑破气泡 */
@@ -284,7 +245,7 @@ function copyContent() {
     align-items: center;
     gap: 5px;
     padding: 0 4px 2px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     line-height: 1.4;
     color: var(--warn);
 }
@@ -331,30 +292,10 @@ function copyContent() {
     margin-bottom: 6px;
 }
 
-/* 文本附件 chip 已迁 kit Chip dim（cr-157）；图片附件（点击预览大图）形态特异保留 */
-.user-file-chip--image {
-    display: inline-flex;
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-}
-
-.user-file-thumb {
-    display: block;
-    width: 132px;
-    height: 88px;
-    object-fit: cover;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--line);
-    background: var(--bg-surface);
-}
-
-.user-file-chip--image:hover .user-file-thumb {
-    border-color: var(--primary);
-}
-
+/* 文本附件 chip 内的文件大小（chip 本体与图片缩略图归 AttachmentThumb） */
 .user-file-size {
     color: var(--text-3);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     flex-shrink: 0;
 }
 
@@ -369,23 +310,6 @@ function copyContent() {
     align-items: center;
     justify-content: center;
 }
-.msg-avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    position: relative;
-    z-index: 1;
-}
-.avatar-fallback {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--primary);
-}
 
 /* ===== 按钮行 ===== */
 .user-btn-row {
@@ -396,29 +320,15 @@ function copyContent() {
     padding-right: 2px;
 }
 
-.user-msg-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 3px;
-    color: var(--text-3);
-    background: transparent;
-    border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: color 0.15s ease;
-    line-height: 0;
-}
-
-.user-msg-btn:hover {
-    color: var(--text-2);
-}
-
-.user-msg-btn.copied {
+/* 动作钮已归 kit IconAction（cr-1985：命中区 ≥ --hit-min，WCAG 2.2 · 2.5.8）；
+   复制钮状态色经 scoped 修饰类保留（IconAction 本体恒中性，hover 档同写防被压回） */
+.user-copy-btn.copied,
+.user-copy-btn.copied:hover:not(:disabled) {
     color: var(--ok);
 }
 
-.user-msg-btn.error {
+.user-copy-btn.error,
+.user-copy-btn.error:hover:not(:disabled) {
     color: var(--err);
 }
 
@@ -438,7 +348,7 @@ function copyContent() {
     color: var(--text-1);
     background: var(--bg-base);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     resize: vertical;
     font-family: inherit;
     outline: none;
@@ -456,15 +366,15 @@ function copyContent() {
 }
 
 .edit-hint {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-3);
     margin-right: auto;
 }
 
 .edit-btn {
     padding: 2px 8px;
-    font-size: 12px;
-    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
+    border-radius: var(--r-sm);
     border: none;
     cursor: pointer;
     transition: background 0.15s;

@@ -1,12 +1,15 @@
 <!-- ToolResultTodo.vue —— todo 工具会话流卡片（cr-765 #12 TodoCard 形态）
-  CardFrame(meta = X/Y 已完成 + 细进度条) + 语义图标清单行（§1.7：
-  check-circle 完成 / loader-circle 进行中 / circle 待办；行尾状态词）。
+  CardFrame(meta = X/Y 已完成 + 细进度条) + 语义图标清单行（§1.7）。
   折叠态即可读出进度（进度提前到 label）；展开体只有清单行。
   数据经 normalizeTodoCard：扁平终值优先（cr-765 A-3）、调用中回落
-  args.todos 预览。注册面 = 行 client 插件出厂贡献 tool-card:result-view。 -->
+  args.todos 预览。注册面 = 行 client 插件出厂贡献 tool-card:result-view。
+  cr-1985：清单 glyph 与 TodoPanel dock 卡同源 TodoGlyph / BusyRing（原 kit Icon 名
+  另成一套图标语言）；行尾状态词砍（图标 + 删除线已表意，dock 版无此词）；
+  「更新中…」文字砍（CardFrame :running 的 BusyRing 已是忙指示，不双份）。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CardFrame, Icon, Progress } from '@agentchat/webui-kit';
+import { CardFrame, BusyRing, Progress } from '@agentchat/webui-kit';
+import TodoGlyph from './TodoGlyph.vue';
 import { normalizeTodoCard, type TaskTodo } from './tasks.ts';
 
 const props = defineProps<{ data: Record<string, unknown>; loading?: boolean }>();
@@ -24,15 +27,9 @@ const actionLabel = computed(() => {
   return a === 'read' ? ' · 读取' : a === 'write' ? ' · 更新' : '';
 });
 
-const STATUS_LABELS: Record<string, string> = {
-  pending: '待办',
-  in_progress: '进行中',
-  completed: '已完成',
-  cancelled: '已取消',
-};
-/** §1.7 行首图标：完成 check-circle / 进行中 loader-circle / 待办 circle / 取消 x-circle */
-const statusIcon = (s: string) => (s === 'completed' ? 'check-circle' : s === 'in_progress' ? 'loader-circle' : s === 'cancelled' ? 'x-circle' : 'circle');
-const statusTone = (s: string) => (s === 'completed' ? 'ok' : s === 'in_progress' ? 'run' : '');
+/** §1.7 glyph 形：完成勾圈 / 进行中 BusyRing / 取消叉圈 / 待办虚线圈（TodoPanel 同款） */
+const glyphStatus = (s: string): 'completed' | 'pending' | 'cancelled' =>
+  (s === 'completed' || s === 'cancelled' ? s : 'pending');
 </script>
 
 <template>
@@ -44,14 +41,15 @@ const statusTone = (s: string) => (s === 'completed' ? 'ok' : s === 'in_progress
     :running="loading"
   >
     <template #meta>
-      <span v-if="loading" class="todo-updating">更新中…</span>
       <Progress :value="percent" class="todo-progress" />
     </template>
     <div v-if="card" class="todo-list">
       <div v-for="(item, i) in todos" :key="i" class="todo-item" :data-status="item.status">
-        <Icon :name="statusIcon(item.status)" :size="14" class="todo-icon" :class="'is-' + statusTone(item.status)" />
+        <span class="todo-glyph">
+          <BusyRing v-if="item.status === 'in_progress'" :size="13" />
+          <TodoGlyph v-else :status="glyphStatus(item.status)" :size="14" />
+        </span>
         <span class="todo-content">{{ item.content }}</span>
-        <span class="todo-status">{{ STATUS_LABELS[item.status] ?? item.status }}</span>
       </div>
     </div>
     <div v-else-if="loading" class="todo-empty">正在更新任务清单…</div>
@@ -61,17 +59,13 @@ const statusTone = (s: string) => (s === 'completed' ? 'ok' : s === 'in_progress
 
 <style scoped>
 .todo-card { width: 100%; }
-.todo-updating { font-size: var(--fs-2xs); color: var(--text-3); font-style: italic; font-family: var(--font-ui); }
 .todo-progress { width: 56px; }
 .todo-list { display: flex; flex-direction: column; gap: 4px; }
 .todo-item { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-2); line-height: 20px; }
 .todo-item[data-status='completed'] .todo-content,
 .todo-item[data-status='cancelled'] .todo-content { color: var(--text-3); text-decoration: line-through; }
-.todo-icon { flex: none; }
-/* §1.7 着色：成功 --ok-status / 运行 --primary / 默认随行 --text-3 */
-.todo-icon.is-ok { color: var(--ok-status); }
-.todo-icon.is-run { color: var(--primary); }
+/* glyph 色档归 TodoGlyph / BusyRing 单源（cr-454）；槽位 16px 容 14px glyph / 13px 环 */
+.todo-glyph { display: grid; place-items: center; width: 16px; height: 16px; flex: none; }
 .todo-content { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: var(--fs-sm); }
-.todo-status { flex: none; font-size: var(--fs-2xs); color: var(--text-3); }
 .todo-empty { font-style: italic; color: var(--text-3); font-size: var(--fs-sm); }
 </style>

@@ -1,13 +1,13 @@
 <!-- ToolMessage.vue -->
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed } from 'vue';
 import type { ChatMessage } from '../types.ts';
 import { useToolResult } from '../useToolResult.ts';
 import { toolDisplayLabel, toolDiffStat } from 'ac-client-ui-tool/client/api';
 import { fmtElapsed } from '../feed.ts';
 import { toolIconName } from 'ac-client-ui-tool/client/api';
 import { resolveToolLabelAction } from 'ac-client-ui-tool/client/api';
-import { BusyRing, Icon, RawCard } from '@agentchat/webui-kit';
+import { CollapseLabel, CollapseBody, Icon, RawCard } from '@agentchat/webui-kit';
 import { CodeCard } from 'ac-client-ui-renderer/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 
@@ -16,10 +16,6 @@ const props = defineProps<{
     /** 所在会话键（M32 文件预览工作区推导——透传写类工具卡展开读取） */
     conversationId?: string;
 }>();
-
-// 行首图标位：hover 展示折叠箭头，平时展示工具图标（同款交互见
-// AssistantMessage 思考行 / TurnDisplayItem 链栏）。
-const rowHover = ref(false);
 
 // 思维链内工具卡默认折叠（无流式自动展开等其他控制），仅用户点击展开
 const isExpanded = ref(false);
@@ -99,13 +95,6 @@ const durationText = computed(() => {
     return fmtElapsed(ms / 1000);
 });
 
-/** 行首图标：默认工具图标，hover 换折叠方向箭头（点哪行都知道能展开/收起） */
-const rowIcon = computed(() => {
-    // write/web_search 卡点击直达对应面板、无展开体 → hover 不换折叠箭头（保持工具图标）
-    if (rowHover.value && !isWriteTool.value && !isSearchTool.value) return isExpanded.value ? 'chevron-up' : 'chevron-down';
-    return iconName.value;
-});
-
 /** 失败红：error（含结果 error）/ blocked 时 label 整行红字（无徽章） */
 const isFailed = computed(() => {
     if (props.message.isStreaming) return false;
@@ -156,6 +145,12 @@ const noOutput = computed(() => {
     return true;
 });
 
+/** label 行可展开：非直达动作行（write→预览 / web_search→侧栏）且非无输出卡
+ *  （#7：无输出卡不响应展开——点开只有一句话占位） */
+const canExpandLabel = computed(() => !isWriteTool.value && !isSearchTool.value && !noOutput.value);
+/** label 整行色：失败红 / 无输出黄（与失败红区分——执行了但空手而归 vs 报错） */
+const labelTone = computed(() => (isFailed.value ? 'err' : noOutput.value ? 'warn' : ''));
+
 function handleLabelClick() {
   if (isWriteTool.value) {
     // write：点击直达文件预览（全局单例 uiStore——宽屏右侧辅助侧边栏
@@ -163,7 +158,7 @@ function handleLabelClick() {
     ui.openPreview(writeFilePath.value, props.message.agent_id || '', props.conversationId || '');
     return;
   }
-  // 域行直达动作（web_search 直达搜索侧边栏等）：经 tool-card:result-view
+  // 域行直达动作（web_search 直达搜索侧栏等）：经 tool-card:result-view
   // 席位 def 的 onLabelClick 钩子（2026-09-21 R7 相位整改——base 不 import
   // domain 行；窄屏 helper 返 false → 走默认展开；行卸载 → def 消失 →
   // 回落展开，可摘除性保持）。
@@ -177,92 +172,51 @@ function toggleExpand() {
     if (noOutput.value) return; // #7：无输出卡不响应展开（点开只有一句话占位）
     isExpanded.value = !isExpanded.value;
 }
-
-// ── 纯文本兜底输出限高滚动 + 流式吸底 ──
-// 超长纯文本结果收进固定视口（--card-viewport-max 统一令牌，与思考卡
-// 及各工具卡同高，样式见 .tool-output），不再把消息流撑出数屏。流式
-// 输出增长时：
-// 用户停在底部附近 → 直接吸底看最新输出（思考卡跟随的轻量版——工具
-// 输出整块到达而非逐 token 流，无需缓动引擎）；用户上滚阅读 → 不打扰。
-const outputEl = ref<HTMLElement | null>(null);
-
-/** 用户停在底部附近（scroll 事件回读；吸底跟随的意图门槛） */
-const outputAtBottom = ref(true);
-const OUTPUT_BOTTOM_EPS = 16;
-
-function syncOutputScrollState() {
-    const el = outputEl.value;
-    if (!el) return;
-    outputAtBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < OUTPUT_BOTTOM_EPS;
-}
-
-// 流式增量到达：底部附近 → 吸底跟随（rAF 等限高容器高度就位）
-watch(() => props.message.content, () => {
-    requestAnimationFrame(() => {
-        const el = outputEl.value;
-        if (!el || !outputAtBottom.value) return;
-        el.scrollTop = el.scrollHeight;
-    });
-});
-
-// 展开初始化（nextTick 等 v-show 完成 display 切换）：历史结果停在顶部；
-// 流式中展开 → 吸底直接看最新输出（与思考卡同款）
-watch(isExpanded, (expanded) => {
-    if (!expanded) return;
-    nextTick(() => {
-        const el = outputEl.value;
-        if (!el) return;
-        if (isRunning.value) el.scrollTop = el.scrollHeight;
-        syncOutputScrollState();
-    });
-});
 </script>
 
 <template>
     <div class="message-item message-tool" :class="{ 'tool-subcall': isSubcall }">
         <div class="tool-section">
-            <!-- 标签栏：图标位 = 工具图标 ⇄ 折叠箭头（hover 切换）；
-                 失败（error/blocked）label 整行红字，不再渲染 OK/ERR 状态徽章 -->
-            <div
+            <!-- 标签栏（kit CollapseLabel，cr-1985）：图标位 = 工具图标 ⇄ 折叠箭头（hover 切换）；
+                 失败（error/blocked）label 整行红字、无输出整行黄字，不渲染 OK/ERR 状态徽章 -->
+            <CollapseLabel
                 class="tool-label"
-                :class="{ 'is-failed': isFailed, 'is-no-output': noOutput }"
-                @click="handleLabelClick()"
-                @mouseenter="rowHover = true"
-                @mouseleave="rowHover = false"
+                :class="{ 'is-direct': isWriteTool || isSearchTool }"
+                :label="noOutput ? displayName + ' · 无输出' : displayName"
+                :title="displayName"
+                :icon="iconName"
+                :open="isExpanded"
+                :running="isRunning"
+                :can-expand="canExpandLabel"
+                :tone="labelTone"
+                @click="handleLabelClick"
             >
-                <!-- 行首图标位：运行中且非 hover → 忙指示环（kit BusyRing，与思考卡/
-                     链栏同源）；hover 显示折叠箭头（交互优先） -->
-                <BusyRing v-if="isRunning && !rowHover" :size="13" class="tool-spin" />
-                <Icon v-else :name="rowIcon" :size="14" class="tool-label-icon" />
-                <!-- 单行截断（容器窄时尾部省略不换行），title 悬浮看全文 -->
-                <span class="tool-label-name" :title="displayName">{{ noOutput ? displayName + ' · 无输出' : displayName }}</span>
+                <!-- Label 尾缀进 #meta 槽（标题后、控件前）：CollapseLabel 不渲染默认插槽——
+                     cr-1985 首轮误放默认插槽致 diff-stat / 耗时 / 直达提示整段静默消失（验收 S1-1） -->
+                <template #meta>
+                    <!-- fs 写类工具：行变更统计 +N -M（增绿删红，GitHub 风格；
+                         结果返回后出现——运行中不显示） -->
+                    <span v-if="diffStat" class="tool-diff-stat" aria-hidden="true">
+                        <span v-if="diffStat.added > 0" class="diff-stat-add">+{{ diffStat.added }}</span>
+                        <span v-if="diffStat.removed > 0" class="diff-stat-remove">-{{ diffStat.removed }}</span>
+                    </span>
 
-                <!-- fs 写类工具：行变更统计 +N -M（增绿删红，GitHub 风格；
-                     结果返回后出现——运行中不显示） -->
-                <span v-if="diffStat" class="tool-diff-stat" aria-hidden="true">
-                    <span v-if="diffStat.added > 0" class="diff-stat-add">+{{ diffStat.added }}</span>
-                    <span v-if="diffStat.removed > 0" class="diff-stat-remove">-{{ diffStat.removed }}</span>
-                </span>
+                    <!-- 执行耗时（cr-766）：历史/收束后的 Label 尾缀，≥1s 才显示 -->
+                    <span v-if="durationText" class="tool-diff-stat" aria-hidden="true">· {{ durationText }}</span>
 
-                <!-- 执行耗时（cr-766）：历史/收束后的 Label 尾缀，≥1s 才显示 -->
-                <span v-if="durationText" class="tool-diff-stat" aria-hidden="true">· {{ durationText }}</span>
+                    <!-- write 工具：点击预览图标 -->
+                    <span v-if="isWriteTool" class="tool-label-hint" title="点击预览文件">
+                      <Icon name="file" :size="13" />
+                    </span>
+                    <!-- web_search 工具：点击侧边栏查看图标 -->
+                    <span v-if="isSearchTool" class="tool-label-hint" title="点击在侧边栏查看搜索结果">
+                      <Icon name="search" :size="13" />
+                    </span>
+                </template>
+            </CollapseLabel>
 
-                <!-- write 工具：点击预览图标 -->
-                <span v-if="isWriteTool" class="tool-label-hint" title="点击预览文件">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
-                  </svg>
-                </span>
-                <!-- web_search 工具：点击侧边栏查看图标 -->
-                <span v-if="isSearchTool" class="tool-label-hint" title="点击在侧边栏查看搜索结果">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
-                  </svg>
-                </span>
-            </div>
-
-            <!-- 内容体（#7：无输出时不渲染） -->
-            <div v-show="isExpanded && !noOutput" class="tool-body">
+            <!-- 内容体（#7：无输出时不渲染；左竖线体归 kit CollapseBody，cr-1985） -->
+            <CollapseBody v-show="isExpanded && !noOutput" class="tool-body">
                 <!-- JSON 结构化结果 -->
                 <template v-if="isJson && parsed">
                     <!-- 状态条（cr-765 #15：三态统一——图标 + 短语 + 正文，语义分层：
@@ -297,9 +251,10 @@ watch(isExpanded, (expanded) => {
                         />
                         <!-- 无专用卡兜底（A-6 + 反馈 #5）：可解析结果走 CodeCard json 高亮
                              （自定义树状 JsonCard 效果一般且数组不可展开——直接 json 文本渲染
-                             更实用；信封已由 useToolResult 剥掉），原始载荷值喂 RawCard -->
+                             更实用；信封已由 useToolResult 剥掉），原始载荷值喂 RawCard；
+                             原始文本亦走 RawCard（限高 + 流式吸底归卡内，cr-1985 并源） -->
                         <CodeCard v-else-if="parsed.data && fallbackJson" :code="fallbackJson" lang="json" title="output" />
-                        <pre v-else ref="outputEl" class="tool-output" @scroll="syncOutputScrollState"><code>{{ message.content }}</code></pre>
+                        <RawCard v-else-if="hasContent" :text="message.content" />
                     </template>
                 </template>
 
@@ -317,14 +272,10 @@ watch(isExpanded, (expanded) => {
                     />
                 </template>
 
-                <!-- 非 JSON 原始文本（未知工具）——RawCard 兜底（A-6，流式吸底归卡内） -->
+                <!-- 非 JSON 原始文本（未知工具）——RawCard 兜底（A-6，流式吸底归卡内）；
+                     无内容时体为空（忙指示已在 label 行，不再写文字——cr-1985） -->
                 <RawCard v-else-if="hasContent" :text="message.content" />
-
-                <div v-else-if="isRunning" class="tool-loading">
-                    <span class="loading-text">正在执行...</span>
-                </div>
-                <div v-else class="tool-empty">（无输出内容）</div>
-            </div>
+            </CollapseBody>
         </div>
     </div>
 </template>
@@ -361,58 +312,9 @@ watch(isExpanded, (expanded) => {
     min-width: 0;
 }
 
-.tool-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-    user-select: none;
-    cursor: pointer;
-    padding: 2px 0;
-    transition: color 0.15s;
-    /* 允许随容器收缩（侧边栏压缩会话宽度时），文本位单行省略 */
-    min-width: 0;
-}
-
-.tool-label:hover {
-    color: var(--text-1);
-}
-
-/* 无输出（#7）：label 标黄——与失败红区分（执行了但空手而归 vs 报错） */
-.tool-label.is-no-output,
-.tool-label.is-no-output:hover {
-    color: var(--warn);
-}
-
-/* 失败（error/blocked）：label 整行红字（替代原 OK/ERR/BLK 徽章） */
-.tool-label.is-failed,
-.tool-label.is-failed:hover {
-    color: var(--err);
-}
-
-/* 失败红要覆盖行首图标（Icon 继承 currentColor，随行色走） */
-.tool-label.is-failed .tool-label-icon {
-    color: var(--err);
-}
-
-.tool-label-icon {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-    color: var(--text-2);
-}
-
-/* label 文本：单行截断（min-width:0 覆盖 flex 项 auto 下限才能收缩出
-   省略空间）——容器宽度不足时尾部「…」，悬浮 title 看全文 */
-.tool-label-name {
-    font-weight: 500;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+/* label 行配方归 kit CollapseLabel（cr-1985）。直达动作行（write→预览 /
+   web_search→侧栏）：无展开体但可点——pointer 从 no-expand 的 default 拉回 */
+.tool-label.is-direct { cursor: pointer; }
 
 .tool-label-hint {
   display: flex; align-items: center; opacity: 0;
@@ -427,8 +329,8 @@ watch(isExpanded, (expanded) => {
     align-items: center;
     gap: 5px;
     flex-shrink: 0;
-    font-family: 'SF Mono', 'Consolas', monospace;
-    font-size: 11px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
     font-weight: 600;
     line-height: 1;
     user-select: none;
@@ -437,23 +339,12 @@ watch(isExpanded, (expanded) => {
 .diff-stat-add { color: var(--ok-status); white-space: nowrap; }
 .diff-stat-remove { color: var(--err-status); white-space: nowrap; }
 
-/* 行首图标切换（工具图标 ⇄ 折叠箭头 ⇄ 运行中旋转环）：无位移的淡入淡出 */
-.tool-label-icon { transition: opacity 0.12s ease; }
-
-/* 运行中忙指示环：替换行首工具图标位——形状/色/动效走 kit BusyRing（环径 13，
- * 与图标位 14px 同档不跳动），本处只留居中外边距 */
-.tool-spin { margin: 0.5px; /* (14-13)/2 */ }
-
 .tool-body {
     margin-top: 4px;
-    margin-left: 7px;
-    border-left: 1px solid var(--line);
-    padding-left: 14px;
     display: flex;
     flex-direction: column;
     justify-content: center;
     min-height: calc(12px * 1.7 + 12px);
-    min-width: 0;
 }
 
 /* 各专用结果卡根（本组件 scoped 命中子组件根元素）：同样允许收缩——
@@ -463,62 +354,18 @@ watch(isExpanded, (expanded) => {
     min-width: 0;
 }
 
-.tool-output {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.7;
-    overflow-x: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
-    color: var(--text-2);
-    background: transparent;
-    /* 限高滚动：超长纯文本结果收进固定视口（--card-viewport-max 统一
-       令牌——与思考卡及各工具卡同高），不再把消息流撑出数屏；流式输出
-       增长时底部附近自动吸底（见 script） */
-    max-height: var(--card-viewport-max);
-    overflow-y: auto;
-    /* 同主容器（TranscriptList）：自管跟随引擎的视口禁锚定 */
-    overflow-anchor: none;
-    overscroll-behavior: contain;
-    /* 槽位常驻：滚动条出现/消失时内容宽度不跳变 */
-    scrollbar-gutter: stable;
-}
-
-.tool-output code {
-    font-family: inherit;
-    color: inherit;
-}
-
 /* 滚动条配方与显隐归 kit 全站单源（cr-1773；原 5px 自写变体退役） */
 
-.tool-loading {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.loading-text {
-    font-size: 12px;
-    color: var(--text-2);
-    font-style: italic;
-}
-
-.tool-empty {
-    font-size: 12px;
-    color: var(--text-2);
-    font-style: italic;
-}
-
 /* 状态条（#15）：底色 + 描边分层——err 底 8%；blocked 底 10%（未执行比
-   error 更重）；warn 底 8%。文字走墨色档（4.5 线）。
+   error 更重）；warn 底 8%。文字走墨色档（4.5 线）。底/描边走 rgba(var(--x-rgb), α)
+   （badge.css 同配方；cr-1985 去 color-mix 直写）。
    反馈 #2 对齐：首行整体基线对齐（图标与首行文字同高），文本换行悬挂
    缩进到词后——icon 居中 + 文本顶对齐的旧组合在长文本下错位。 */
 .tool-status-note {
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 5px 8px;
     border-radius: var(--r-sm);
     border: 1px solid transparent;
@@ -529,25 +376,24 @@ watch(isExpanded, (expanded) => {
 /* 词 + 文本同行流式（display:inline 包裹）——文本换行从词右侧续排 */
 .tool-status-note .tsn-flow { min-width: 0; overflow-wrap: anywhere; }
 .tool-status-note .tsn-word { font-weight: 600; margin-right: 2px; }
-.tool-status-note .tsn-text { }
 .tool-status-note.is-error {
     color: var(--err);
-    background: color-mix(in srgb, var(--err) 8%, transparent);
-    border-color: color-mix(in srgb, var(--err) 24%, transparent);
+    background: rgba(var(--err-rgb), 0.08);
+    border-color: rgba(var(--err-rgb), 0.24);
 }
 .tool-status-note.is-blocked {
     color: var(--err);
-    background: color-mix(in srgb, var(--err) 10%, transparent);
-    border-color: color-mix(in srgb, var(--err) 28%, transparent);
+    background: rgba(var(--err-rgb), 0.1);
+    border-color: rgba(var(--err-rgb), 0.28);
 }
 .tool-status-note.is-warning {
     color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 8%, transparent);
-    border-color: color-mix(in srgb, var(--warn) 24%, transparent);
+    background: rgba(var(--warn-rgb), 0.08);
+    border-color: rgba(var(--warn-rgb), 0.24);
 }
 
 .tool-json-title {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text-1);
     margin-bottom: 4px;

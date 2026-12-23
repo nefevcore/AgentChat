@@ -235,9 +235,7 @@ defineExpose({
             <p>正在加载历史消息…</p>
           </template>
           <template v-else>
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity="0.2">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
+            <Icon name="message-square" :size="48" class="empty-state-icon" />
             <p>{{ emptyText }}</p>
           </template>
         </div>
@@ -342,7 +340,7 @@ defineExpose({
       >
         <Tooltip text="回到底部" placement="top">
           <button class="scroll-to-bottom-btn" aria-label="回到底部" @click="shell.scrollToBottom('glide')">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
+            <Icon name="chevron-down" :size="20" />
           </button>
         </Tooltip>
       </div>
@@ -379,9 +377,9 @@ defineExpose({
      补偿由 useChatShell 豁免逻辑自管，锚定是多余的第二引擎。 */
   overflow-anchor: none;
   overflow-x: hidden;
-  padding: var(--space-md);
+  padding: var(--space-4);
 }
-.messages-content { display: flex; flex-direction: column; gap: var(--space-sm); width: 100%; max-width: 100%; margin: 0 auto; min-height: 100%; }
+.messages-content { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: 100%; margin: 0 auto; min-height: 100%; }
 /* 尾部留白块：基础高度 = bottomTail（inline，= 内容浮在 composer 栈后的深度，
    dock 高度已含在内），额外呼吸位吃 --composer-extra（默认 0，声明在
    apps/ui 布局令牌）；flex: none 保证不被压缩 */
@@ -391,11 +389,12 @@ defineExpose({
    指针移走 thumb 仍停在显色态 */
 
 .empty-state { text-align: center; padding: 40px; color: var(--text-3); }
-.empty-state svg { margin-bottom: 12px; }
-.empty-state p { font-size: 15px; }
+/* 空态气泡：kit Icon（cr-1985 原内联 SVG 同图）；弱化到 0.2 不透明度 */
+.empty-state-icon { margin-bottom: 12px; opacity: 0.2; }
+.empty-state p { font-size: var(--fs-lg); }
 
 .time-separator { display: flex; align-items: center; justify-content: center; user-select: none; }
-.time-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 12px; letter-spacing: 0.5px; }
+.time-separator-text { font-size: var(--fs-sm); color: var(--text-3); padding: 2px 12px; letter-spacing: 0.5px; }
 /* 事件行：容器居中（max-width + auto margin）+ 内容左对齐（cr-1535 2026-12-02）——
    居中排版下多行事件文本每行起点漂移、与消息列阅读线不齐；时间与正文共用容器
    内衬这条左边线（正文 span 不再自带横向 padding），主区 ≥420px 时恰与轮次
@@ -407,11 +406,11 @@ defineExpose({
    延续轮（is-cont 同为 42px）文本列同线 */
 .event-separator--inline { margin: 1px auto; }
 .event-separator--inline .event-separator-time { display: none; }
-.event-separator-time { font-size: 11px; color: var(--text-3); letter-spacing: 0.3px; line-height: 1.4; }
+.event-separator-time { font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.3px; line-height: 1.4; }
 /* 事件文本（cr-1820 起单行省略）：短行 = 纯文本 span；长行（is-expandable，判据
    eventLineExpandable）= 复位原生 button——文本体省略 + 尾随 chevron 示可点，点击
    弹窗显式全文（多段 jobs 回执不再把会话流撑成长列；原生 button 键盘可达） */
-.event-separator-text { font-size: 12px; color: var(--text-3); padding: 2px 0; letter-spacing: 0.5px; white-space: nowrap; text-align: left; max-width: 100%; }
+.event-separator-text { font-size: var(--fs-sm); color: var(--text-3); padding: 2px 0; letter-spacing: 0.5px; white-space: nowrap; text-align: left; max-width: 100%; }
 .event-separator-text:not(.is-expandable) { display: block; overflow: hidden; text-overflow: ellipsis; }
 .event-separator-text.is-expandable { display: inline-flex; align-items: center; gap: 4px; min-width: 0; border: 0; background: transparent; margin: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 .event-separator-text.is-expandable:hover { color: var(--text-1); }
@@ -420,11 +419,13 @@ defineExpose({
 .event-separator-text.is-expandable:hover .event-separator-expand-icon { color: var(--text-1); }
 /* 弹窗全文：pre-wrap 保留通知的段落换行；可选可复制（分隔行本体 user-select:none） */
 .event-full-text { padding: 14px 16px; font-size: var(--fs-md); line-height: 1.6; color: var(--text-1); white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; user-select: text; }
-.error-separator { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; user-select: none; margin: 4px 0; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
-.error-separator-time { font-size: 11px; color: rgba(var(--err-rgb), 0.7); letter-spacing: 0.3px; line-height: 1.4; }
-.error-separator-text { font-size: 12px; color: var(--err); padding: 2px 12px; letter-spacing: 0.5px; text-align: center; word-break: break-word; }
+/* 错误行：与事件行同构（cr-1985 对齐——左对齐 + 同容器内衬；原居中排版多行起点
+   漂移，cr-1535 事件行已改而错误行未跟进）。正文 err 墨色，时间 err 70% */
+.error-separator { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; user-select: none; width: 100%; max-width: 720px; margin: 4px auto; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
+.error-separator-time { font-size: var(--fs-xs); color: rgba(var(--err-rgb), 0.7); letter-spacing: 0.3px; line-height: 1.4; }
+.error-separator-text { font-size: var(--fs-sm); color: var(--err); padding: 2px 0; letter-spacing: 0.5px; text-align: left; word-break: break-word; }
 
-.history-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; color: var(--text-3); font-size: 13px; }
+.history-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; color: var(--text-3); font-size: var(--fs-md); }
 /* 空态加载占位（kit BusyRing 居中大号；对齐空态 svg 的 margin-bottom） */
 .empty-state-spinner { margin-bottom: 12px; }
 .history-loading-text { user-select: none; }
@@ -436,15 +437,15 @@ defineExpose({
   border-radius: 50%; background: var(--bg-base); color: var(--text-2);
   display: flex; align-items: center; justify-content: center; cursor: pointer;
   box-shadow: var(--shadow-pop); padding: 0;
-  transition: box-shadow 0.2s, transform 0.2s, background 0.2s;
+  transition: box-shadow var(--dur-base), transform var(--dur-base), background var(--dur-base);
 }
 .scroll-to-bottom-btn:hover { transform: translateY(-1px); background: var(--bg-surface); }
 .scroll-to-bottom-btn:active { transform: translateY(0); }
-.scroll-btn-enter-active, .scroll-btn-leave-active { transition: opacity 0.2s, transform 0.2s; }
+.scroll-btn-enter-active, .scroll-btn-leave-active { transition: opacity var(--dur-base), transform var(--dur-base); }
 .scroll-btn-enter-from, .scroll-btn-leave-to { opacity: 0; transform: translateY(8px); }
 
 @media (max-width: 768px) {
-  .messages-container { padding: var(--space-sm); }
+  .messages-container { padding: var(--space-2); }
   .scroll-to-bottom-anchor { right: 12px; }
 }
 </style>

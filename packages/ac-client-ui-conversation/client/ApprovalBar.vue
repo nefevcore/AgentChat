@@ -10,7 +10,7 @@
   外壳与密度对齐 dock 卡族规范（InteractionBar/QueueDock 同族）。 -->
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted } from 'vue';
-import { DockCard, Icon, Tooltip } from '@agentchat/webui-kit';
+import { Button, DockCard, IconAction, Tooltip } from '@agentchat/webui-kit';
 import { useChatStore } from './chatStore.ts';
 
 const chatStore = useChatStore();
@@ -69,9 +69,7 @@ function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
     >
       <template #actions>
         <Tooltip text="拒绝本次请求" placement="bottom">
-          <button type="button" class="ab-icon-btn" aria-label="拒绝本次请求" @click="decide(false)">
-            <Icon name="x" :size="13" />
-          </button>
+          <IconAction icon="x" :size="13" label="拒绝本次请求" suppress-title @click="decide(false)" />
         </Tooltip>
       </template>
 
@@ -93,9 +91,9 @@ function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
             : '批准仅对本次调用生效；持久授权请在 Agent 配置 tags 中添加档位标签。' }}
         </div>
         <div class="ab-actions">
-          <button type="button" class="ab-btn outline" @click="decide(false)">拒绝</button>
+          <Button size="sm" class="ab-reject" @click="decide(false)">拒绝</Button>
           <div class="ab-approve-split">
-            <button type="button" class="ab-btn primary" @click="decide(true, approveScope)">通过（{{ approveScope === 'run' ? '本轮全部' : '本次' }}）</button>
+            <Button variant="primary" size="sm" class="ab-approve-main" @click="decide(true, approveScope)">通过（{{ approveScope === 'run' ? '本轮全部' : '本次' }}）</Button>
             <select v-model="approveScope" class="ab-scope-select" title="批准范围：仅本次 / 本轮 run 全部" aria-label="批准范围">
               <option value="call">通过（本次）</option>
               <option value="run">通过（本轮全部）</option>
@@ -116,27 +114,12 @@ function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
 /* 档位说明（原 ab-header/ab-heading/ab-eyebrow 已随 DockCard 壳归位） */
 .ab-need {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 500;
   line-height: 20px;
   color: var(--text-1);
   word-break: break-word;
 }
-
-.ab-icon-btn {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
-  cursor: pointer;
-  transition: background var(--dur-fast), color var(--dur-fast);
-}
-.ab-icon-btn:hover { background: var(--bg-hover); color: var(--text-1); }
 
 /* ── 参数全文（滚动兜底：超长时内部滚） ── */
 .ab-body {
@@ -148,8 +131,8 @@ function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
 .ab-args {
   margin: 0;
   padding: 6px 12px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
   line-height: 18px;
   color: var(--text-2);
   white-space: pre-wrap;
@@ -166,50 +149,37 @@ function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
 .ab-note {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 16px;
   color: var(--text-3);
 }
 .ab-actions { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
-.ab-btn {
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  cursor: pointer;
-  transition: opacity var(--dur-fast), background var(--dur-fast), border-color var(--dur-fast);
-}
-.ab-btn.outline {
-  background: transparent;
-  border: 1px solid var(--line-strong);
-  color: var(--text-2);
-}
-.ab-btn.outline:hover { color: var(--text-1); border-color: var(--text-3); }
-.ab-btn.primary {
-  background: var(--primary);
-  border: 1px solid var(--primary);
-  color: var(--on-primary);
-}
-.ab-btn.primary:hover { background: var(--primary-strong); border-color: var(--primary-strong); }
+/* 拒绝 / 通过两档归 kit Button（ghost / primary，size sm——cr-1985 原 .ab-btn 副本退役）。
+   拒绝钮 hover 保中性 text-1：kit ghost hover 落 --primary，会与「通过」实底同色相——审批卡的
+   拒绝 / 通过色彩语言经修饰类保住（先例 QueueDock .queue-act.steer）；hover 档同写防被 kit
+   规则压回（cr-1985 验收修复 S3-1） */
+.ab-actions .ab-reject:hover:not(:disabled) { color: var(--text-1); }
 
 /* ── 批准两档：主钮 + 范围下拉（覆盖式 select，视觉融合为分组按钮） ── */
 .ab-approve-split { display: flex; align-items: stretch; }
-.ab-approve-split .ab-btn.primary { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* 右半圆角收口：主钮右缘与下拉左缘贴合（外角随 kit Button 的 --r-md） */
+.ab-approve-split .ab-approve-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .ab-scope-select {
   width: 18px;
   padding: 0 2px;
   border: 1px solid var(--primary);
   border-left: none;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
   background: var(--primary);
   color: transparent; /* 收起态只显示箭头指示（文本对视觉无用——当前档位在主钮上） */
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
   text-align: center;
   text-indent: 100%;
   overflow: hidden;
-  /* 一次性 SVG 数据色（%23ffffff = 下拉箭头白描边，跟 ab-btn.primary 实底；
+  /* 一次性 SVG 数据色（%23ffffff = 下拉箭头白描边，跟 kit Button primary 实底；
      非调色板色值，按指南 R1 例外保留）。 */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='M1 1l3 3 3-3' stroke='%23ffffff' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;

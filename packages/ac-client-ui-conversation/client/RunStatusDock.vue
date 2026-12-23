@@ -26,11 +26,11 @@
   状态点 = 运行语义载体：主呼吸（scale + opacity）+ 外扩余波（心跳—余波）。
 
   主题正确性（cr-773 根因修复）：文字一律走令牌——--text-2 / 错误 --err，
-  点与色域用组件私有 --tone（亮极 html.light 下潜一档）。此前写死 rgba(255,255,255,…)
-  且以 [data-theme="aurora"] 判亮极：内置主题 classic 下 data-theme 属性不存在
-  （ac-client-ui-theme 对 classic 撤属性，只留 html.dark/.light），选择器永不命中 →
-  亮色下白字白底隐形。明暗极一律以 html.light 触发（明暗 class 与色板 id 正交，
-  主题包同样带）。无壳后不再有「底」，因此也没有需要令牌化的结构面——只剩文字与光。
+  点与色域的相位色走 --tone（cr-1985 起引 tokens.css --phase-*-rgb 族：暗极 / 亮极各一套，
+  主题包可换色）。此前写死 rgba(255,255,255,…) 且以 [data-theme="aurora"] 判亮极：内置
+  主题 classic 下 data-theme 属性不存在（ac-client-ui-theme 对 classic 撤属性，只留
+  html.dark/.light），选择器永不命中 → 亮色下白字白底隐形。tokens.css 的亮极块同时挂
+  html.light，classic 下照样命中。无壳后不再有「底」——只剩文字与光。
 
   相位 = 色相 × 呼吸周期（读文案之前先读颜色与节律）：
     waking    冷灰 3.6s 慢呼吸——投递/冷启动窗
@@ -49,7 +49,8 @@
   a11y：相位文案独占 role=status（计时每秒进位不进播报面）。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
-import { formatDurationCn, type RunStatus } from './runStatus.ts';
+import type { RunStatus } from './runStatus.ts';
+import { fmtElapsed } from './feed.ts';
 
 const props = defineProps<{
   status: RunStatus;
@@ -74,11 +75,12 @@ const PHRASES: Record<string, string> = {
   replying: '正在回复…',
 };
 
-/** 整体耗时（自发送起算） */
+/** 整体耗时（自发送起算）：fmtElapsed「1m23s」——与链栏 / 思考 / 工具卡同一格式
+ *  （cr-1985：原 formatDurationCn「1 分 23 秒」与同屏链栏两种写法，统一） */
 const elapsedText = computed(() => {
   const s = props.status;
   if (!('sinceMs' in s) || s.sinceMs <= 0) return '';
-  return formatDurationCn((nowTick.value - s.sinceMs) / 1000);
+  return fmtElapsed((nowTick.value - s.sinceMs) / 1000);
 });
 
 /** 状态文案（error 直接显示错误） */
@@ -110,7 +112,7 @@ const phrase = computed(() => {
    .run-signal 自身不设 background——容器恒透明 */
 .run-signal {
   --breath: 2.8s;
-  --tone: 148, 163, 184; /* RGB 分量：相位色（点 + 色域共用） */
+  --tone: var(--phase-waking-rgb); /* 相位色 RGB 三元组（tokens.css --phase-*-rgb，cr-1985）：点 + 色域共用 */
   --scrim-a: 0.22; /* 色域浓度（亮极减档，见 html.light 覆盖） */
   --ease-breath: cubic-bezier(0.45, 0, 0.55, 1); /* 对称缓动：起伏像呼吸不像脉冲 */
   /* 色域内边距：横向留出的距离（> 横向淡化宽度 10px）；纵向是「色带有多高」——
@@ -129,7 +131,7 @@ const phrase = computed(() => {
   display: flex;
   justify-content: flex-start;
   /* 左缩进扣掉色域内边距：文字左缘仍精确落在消息正文起点 */
-  margin: 0 16px 4px calc(var(--space-md) + 42px - var(--rs-pad-x));
+  margin: 0 16px 4px calc(var(--space-4) + 42px - var(--rs-pad-x));
 }
 
 /* 读数行（cr-786）：色域载体从「文案区 / 计时区」两块收敛为整行一条——读数
@@ -239,30 +241,22 @@ const phrase = computed(() => {
   animation: rs-label calc(2.8s * var(--motion-scale)) var(--ease-breath) infinite;
 }
 
-/* ── 相位：色相 × 呼吸周期 ── */
-.phase-waking { --tone: 148, 163, 184; --breath: 3.6s; }
+/* ── 相位：色相 × 呼吸周期 ──
+   色相（cr-1985）入 tokens.css --phase-*-rgb 族：暗极亮档 / 亮极 600 级（Aurora 块，
+   html.light 与 data-theme 同触发——主题包可换相位色）；呼吸周期留本组件（节律是
+   本控件的相位语义，非色令牌）。 */
+.phase-waking { --tone: var(--phase-waking-rgb); --breath: 3.6s; }
 /* connecting/spawning（cr-840）：等待相位——同族冷色阶但更慢更深。冰蓝与
    calling 的蓝同族不同档（更暗 = 更「远」）；靛青取 primary 族偏冷档。 */
-.phase-connecting { --tone: 125, 155, 190; --breath: 4s; }
-.phase-spawning { --tone: 129, 140, 248; --breath: 3.2s; }
-.phase-calling { --tone: 96, 165, 250; --breath: 2.8s; }
-.phase-thinking { --tone: 167, 139, 250; --breath: 2.4s; }
-.phase-tooling { --tone: 251, 191, 36; --breath: 1.6s; }
-.phase-replying { --tone: 74, 222, 128; --breath: 2.2s; }
-.phase-error { --tone: 251, 113, 133; }
-/* 亮极：色域浓度减一档（浅底上同浓度显脏），色相另在下方下潜到 600 级 */
+.phase-connecting { --tone: var(--phase-connecting-rgb); --breath: 4s; }
+.phase-spawning { --tone: var(--phase-spawning-rgb); --breath: 3.2s; }
+.phase-calling { --tone: var(--phase-calling-rgb); --breath: 2.8s; }
+.phase-thinking { --tone: var(--phase-thinking-rgb); --breath: 2.4s; }
+.phase-tooling { --tone: var(--phase-tooling-rgb); --breath: 1.6s; }
+.phase-replying { --tone: var(--phase-replying-rgb); --breath: 2.2s; }
+.phase-error { --tone: var(--phase-error-rgb); }
+/* 亮极：色域浓度减一档（浅底上同浓度显脏）；色相下潜已归 tokens.css */
 :global(html.light) .run-signal { --scrim-a: 0.16; }
-
-/* 亮极一律以 html.light 触发（明暗 class 与色板 id 正交：内置主题与主题包都带；
-   data-theme 属性只在非 classic 主题包存在——不可作为明暗判据） */
-:global(html.light) .phase-waking { --tone: 100, 116, 139; }
-:global(html.light) .phase-connecting { --tone: 87, 117, 144; }
-:global(html.light) .phase-spawning { --tone: 109, 40, 217; }
-:global(html.light) .phase-calling { --tone: 37, 99, 235; }
-:global(html.light) .phase-thinking { --tone: 124, 58, 237; }
-:global(html.light) .phase-tooling { --tone: 180, 83, 9; }
-:global(html.light) .phase-replying { --tone: 21, 128, 61; }
-:global(html.light) .phase-error { --tone: 190, 18, 60; }
 
 /* ── error：停摆档（失败不是活动——一切呼吸关掉，只余静态点） ── */
 .run-signal.phase-error .rs-dot { animation: none; box-shadow: 0 0 8px rgba(var(--tone), 0.5); }

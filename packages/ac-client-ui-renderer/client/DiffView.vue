@@ -312,16 +312,17 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
    直设半透明 tint：它铺在行自身的同色 tint 之上，两层叠成 ≈ α 0.33 的深块（cr-1917 用户反馈；
    cr-1840 的 .dv-chg 是同类叠加）。改 code-bg 实底 + 单层 tint 的双层 background——叠出的色
    恰等于行 tint 单层，整体仍不透明、遮得住横滚内容（不走 color-mix：cr-180 基线闸 + WebView 92
-   需回退；solid linear-gradient 叠实底是最老的半透明着色写法）。 */
+   需回退；solid linear-gradient 叠实底是最老的半透明着色写法）。
+   diff 底色走 tokens.css --diff-* 族（cr-1985 仅令牌化，色值不动）。 */
 .dv-pane .dv-line.is-del > .dv-num,
 .dv-pane .dv-line.is-del > .dv-sign {
   background-color: var(--code-bg);
-  background-image: linear-gradient(rgba(var(--err-rgb), 0.18), rgba(var(--err-rgb), 0.18));
+  background-image: linear-gradient(var(--diff-del-bg), var(--diff-del-bg));
 }
 .dv-pane .dv-line.is-add > .dv-num,
 .dv-pane .dv-line.is-add > .dv-sign {
   background-color: var(--code-bg);
-  background-image: linear-gradient(rgba(var(--ok-rgb), 0.18), rgba(var(--ok-rgb), 0.18));
+  background-image: linear-gradient(var(--diff-add-bg), var(--diff-add-bg));
 }
 /* 对侧缺席的空行（单侧新增 / 删除的对面）：淡中性 tint——看出"这一侧没有对应行"。
    bg-inset 实底太重会夺焦点（cr-1837 用户反馈），改 text-1 低 α（双主题随令牌走） */
@@ -334,13 +335,13 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
 }
 /* 增删行：语义由行底 tint + 符号列承载，正文回归码色 */
 .is-add {
-  background: rgba(var(--ok-rgb), 0.18);
+  background: var(--diff-add-bg);
 }
 .is-add .dv-sign {
   color: var(--ok);
 }
 .is-del {
-  background: rgba(var(--err-rgb), 0.18);
+  background: var(--diff-del-bg);
 }
 .is-del .dv-sign {
   color: var(--err);
@@ -362,10 +363,10 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
    字色本来就原样透出。明暗同 α（实测两主题皆可辨）。 */
 .dv :deep(.dv-chg) {
   border-radius: 2px;
-  background: rgba(var(--err-rgb), 0.3);
+  background: var(--diff-del-mark);
 }
 .dv-line.is-add :deep(.dv-chg) {
-  background: rgba(var(--ok-rgb), 0.3);
+  background: var(--diff-add-mark);
 }
 
 

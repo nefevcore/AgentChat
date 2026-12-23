@@ -149,6 +149,10 @@ import IconMaximize2 from '~icons/lucide/maximize-2';
 import IconMinimize2 from '~icons/lucide/minimize-2';
 import IconPanelRightClose from '~icons/lucide/panel-right-close';
 import IconCircle from '~icons/lucide/circle';
+// cr-1985：问答卡选项空框（AskCard 原 ◻ 文本符号 → 图标）
+import IconSquare from '~icons/lucide/square';
+// cr-1985：会话空态气泡（TranscriptList 原内联 SVG 即此图）
+import IconMessageSquare from '~icons/lucide/message-square';
 // 检查更新象形（ActivityBar 更多菜单 + MobileMoreSheet 常用项——cr-332 归一：
 // 盾形勾选 = 「待确认的版本信息」；原两处一处内联 info 圆 i 形、一处
 // refresh-cw（与「刷新」语义混用）已走散，统一本图）
@@ -318,6 +322,8 @@ export const iconMap: Record<string, Component> = {
   'minimize-2': IconMinimize2, // 还原（占满态的逆动作，cr-1869）
   'panel-right-close': IconPanelRightClose, // 收起右侧列（辅助侧边栏收起，cr-1869）
   circle: IconCircle,
+  square: IconSquare,
+  'message-square': IconMessageSquare,
   // 检查更新象形（见顶部 import 注释）
   'badge-check': IconBadgeCheck,
   // 组成透视象形（System Prompt 面板段清单开关，cr-1802）

@@ -83,6 +83,13 @@
   /* 清单行 hover 微影 与 开关滑块影（row.css 配方专用） */
   --shadow-hover: 0 1px 3px rgba(0, 0, 0, 0.05);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.25);
+
+  /* ── diff 底色族（cr-1985 仅令牌化，色值不动）：增删行底 α0.18 / 行内变更区间
+     α0.3——ok/err 的 α 合成，主题随 *-rgb 走（DiffView 原 rgba 散点收口） ── */
+  --diff-add-bg: rgba(var(--ok-rgb), 0.18);
+  --diff-del-bg: rgba(var(--err-rgb), 0.18);
+  --diff-add-mark: rgba(var(--ok-rgb), 0.3);
+  --diff-del-mark: rgba(var(--err-rgb), 0.3);
 }
 
 /* ═══════════════ 深空 Nebula（默认 / html.dark） ═══════════════ */
@@ -165,6 +172,18 @@ html.dark {
      默认」动作）——与警示 warn 分家（此前星标借 warn，读作"警告"误导）。
      暗底 #fbbf24 六底全 ≥7.2。 */
   --star: #fbbf24;
+
+  /* ── 运行相位色（cr-1985 入令牌；cr-773 裁决原为 RunStatusDock 组件私有 --tone）：
+     8 相位 RGB 三元组——状态点与色域共用，写法 rgb(var(--phase-x-rgb)) /
+     rgba(var(--phase-x-rgb), α)；暗极取亮档，亮极在 Aurora 块下潜 ── */
+  --phase-waking-rgb: 148, 163, 184;
+  --phase-connecting-rgb: 125, 155, 190;
+  --phase-spawning-rgb: 129, 140, 248;
+  --phase-calling-rgb: 96, 165, 250;
+  --phase-thinking-rgb: 167, 139, 250;
+  --phase-tooling-rgb: 251, 191, 36;
+  --phase-replying-rgb: 74, 222, 128;
+  --phase-error-rgb: 251, 113, 133;
 
   /* ── RGB 三元组（cr-32：color-mix 的等价回退）──
      color-mix(in srgb, C N%, transparent) 语义 = C 以 N% 不透明度着色；
@@ -287,6 +306,16 @@ html.light {
   /* 星标语义色（cr-171，Nebula 块同注；cr-172 用户反馈 #854d0e 观感偏棕，
      提金一档 #a16207（yellow-600/700 间）——白底 4.92 / surface 4.60 仍过 4.5 线） */
   --star: #a16207;
+
+  /* 运行相位色（cr-1985，Nebula 块同注）：亮极下潜到 600 级（浅底上同浓度显脏） */
+  --phase-waking-rgb: 100, 116, 139;
+  --phase-connecting-rgb: 87, 117, 144;
+  --phase-spawning-rgb: 109, 40, 217;
+  --phase-calling-rgb: 37, 99, 235;
+  --phase-thinking-rgb: 124, 58, 237;
+  --phase-tooling-rgb: 180, 83, 9;
+  --phase-replying-rgb: 21, 128, 61;
+  --phase-error-rgb: 190, 18, 60;
 
   /* RGB 三元组（cr-32：color-mix 的等价回退）——与上方色值逐位同步，
      改色必须同改（有测试锁）。 */

@@ -89,7 +89,7 @@ describe('InteractionBar 作答草稿响应式（cr-960）', () => {
       for (const h of rpc.eventHandlers) h('durable-interaction/opened', [openedFrame('dur-1', 1000, '选一个')]);
       await new Promise((r) => setTimeout(r, 10));
       await nextTick();
-      const primary = () => root.querySelector<HTMLButtonElement>('.ib-actions .ib-btn.primary')!;
+      const primary = () => root.querySelector<HTMLButtonElement>('.ib-actions .ib-submit')!;
       // 未作答：主按钮禁用
       expect(primary().disabled).toBe(true);
       // 填自定义回答（受控 input 的 input 事件——onCustomInput 写草稿 custom）
@@ -118,7 +118,7 @@ describe('InteractionBar 作答草稿响应式（cr-960）', () => {
       for (const h of rpc.eventHandlers) h('durable-interaction/opened', [openedFrame('dur-2', 2000, '勾选', true)]);
       await new Promise((r) => setTimeout(r, 10));
       await nextTick();
-      const primary = () => root.querySelector<HTMLButtonElement>('.ib-actions .ib-btn.primary')!;
+      const primary = () => root.querySelector<HTMLButtonElement>('.ib-actions .ib-submit')!;
       expect(primary().disabled).toBe(true);
       const optA = Array.from(root.querySelectorAll('.ui-opt')).find((el) => el.textContent?.includes('是'))!;
       optA.dispatchEvent(new MouseEvent('click'));

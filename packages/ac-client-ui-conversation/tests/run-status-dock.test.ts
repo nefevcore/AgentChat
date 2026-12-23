@@ -4,7 +4,7 @@
 // 起点（末条 viewer ts）+ 中文耗时格式 + 错误优先级。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { deriveRunStatus, formatDurationCn, lastViewerTs, type RunStatusDialog } from '../client/runStatus.ts';
+import { deriveRunStatus, lastViewerTs, type RunStatusDialog } from '../client/runStatus.ts';
 
 function dialog(partial: Partial<RunStatusDialog>): RunStatusDialog {
   return { streaming: false, rawMessages: [], ...partial };
@@ -287,10 +287,6 @@ describe('辅助函数', () => {
     expect(lastViewerTs(dialog({ rawMessages: [{ role: 'agent', agent_id: 'user', timestamp: 5 }, { role: 'agent', agent_id: 'user', timestamp: 9 }] }))).toBe(9);
     expect(lastViewerTs(dialog({ rawMessages: [{ role: 'agent', agent_id: 'alpha', timestamp: 5 }] }))).toBe(0);
   });
-
-  it('formatDurationCn：中文完整耗时（不压缩）', () => {
-    expect(formatDurationCn(47)).toBe('47 秒');
-    expect(formatDurationCn(83)).toBe('1 分 23 秒');
-    expect(formatDurationCn(3725)).toBe('1 小时 2 分 5 秒');
-  });
+  // formatDurationCn 用例随函数一并退役（cr-1985：耗时格式统一 feed.ts fmtElapsed，
+  // 其用例住 feed 测试）
 });

@@ -49,7 +49,8 @@ describe('RunStatusDock 视觉契约', () => {
     const root = mount({ kind: 'tooling', sinceMs: Date.now() - 5000 });
     const signal = root.querySelector('.run-signal');
     expect(signal?.classList.contains('phase-tooling')).toBe(true);
-    expect(signal?.querySelector('.rs-clock')?.textContent).toContain('秒');
+    // 计时格式 = feed.ts fmtElapsed「5s」（cr-1985：与链栏 / 思考 / 工具卡同一写法，原「5 秒」退役）
+    expect(signal?.querySelector('.rs-clock')?.textContent).toMatch(/^\d+s$/);
     expect(signal?.querySelector('.rs-status')).not.toBeNull();
     expect(signal?.querySelector('.rs-dot')?.getAttribute('aria-hidden')).toBe('true');
   });
@@ -96,6 +97,16 @@ describe('RunStatusDock 视觉契约', () => {
     expect(signal?.classList.contains('phase-error')).toBe(true);
     expect(signal?.querySelector('.rs-clock')).toBeNull();
     expect(signal?.querySelector('.rs-label')?.textContent).toBe('发送失败：超时');
+  });
+});
+
+describe('相位色令牌化（cr-1985，承 cr-773 组件私有 --tone 裁决）', () => {
+  it('--tone 全部引 tokens.css --phase-*-rgb，组件内零硬编码 RGB 三元组', () => {
+    expect(source).not.toMatch(/--tone:\s*\d{1,3},\s*\d{1,3},\s*\d{1,3}/);
+    // 缺省 + 8 相位 = 9 处引用
+    expect(source.match(/--tone: var\(--phase-[a-z]+-rgb\)/g)?.length).toBe(9);
+    // 亮极下潜归 tokens.css Aurora 块——组件不再自写 html.light 色相覆盖
+    expect(source).not.toMatch(/html\.light\) \.phase-/);
   });
 });
 

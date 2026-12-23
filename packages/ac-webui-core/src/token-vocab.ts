@@ -27,6 +27,9 @@ export const TOKEN_VOCAB: ReadonlySet<string> = new Set([
   'line', 'line-strong',
   'ok', 'warn', 'err', 'ok-status', 'warn-status', 'err-status', 'star',
   'ok-rgb', 'warn-rgb', 'err-rgb',
+  // 运行相位色（cr-1985）：RunStatusDock 8 相位 RGB 三元组，两极各给一值
+  'phase-waking-rgb', 'phase-connecting-rgb', 'phase-spawning-rgb', 'phase-calling-rgb',
+  'phase-thinking-rgb', 'phase-tooling-rgb', 'phase-replying-rgb', 'phase-error-rgb',
   'code-bg', 'code-text',
   'shadow-panel', 'shadow-pop', 'shadow-input', 'shadow-dock',
   // shadow-primary-hover 仅 aurora 块内定义（nebula 取 :root 缺省）——词汇口径 = 两极并集

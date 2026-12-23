@@ -15,7 +15,7 @@
     亦按卡 id 保留，切走再回不丢）。 -->
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onUnmounted } from 'vue';
-import { DockCard, FeedbackNotice, Icon, OptionRow, Tooltip } from '@agentchat/webui-kit';
+import { Button, DockCard, FeedbackNotice, Icon, IconAction, OptionRow, Tooltip } from '@agentchat/webui-kit';
 import { useChatStore } from './chatStore.ts';
 
 const chatStore = useChatStore();
@@ -220,9 +220,7 @@ function step(delta: number) {
     >
       <template #actions>
         <Tooltip text="关闭（Agent 仍在等待，刷新页面可恢复作答入口）" placement="bottom">
-          <button type="button" class="ib-icon-btn" aria-label="关闭（Agent 仍在等待，刷新页面可恢复作答入口）" @click="chatStore.dismissInteraction()">
-            <Icon name="x" :size="13" />
-          </button>
+          <IconAction icon="x" :size="13" label="关闭（Agent 仍在等待，刷新页面可恢复作答入口）" suppress-title @click="chatStore.dismissInteraction()" />
         </Tooltip>
       </template>
 
@@ -263,15 +261,11 @@ function step(delta: number) {
         <footer class="ib-footer">
           <div v-if="questions.length > 1" class="ib-pager">
             <Tooltip text="上一题" placement="top">
-              <button type="button" class="ib-icon-btn" :disabled="index === 0" aria-label="上一题" @click="step(-1)">
-                <Icon name="chevron-left" :size="13" />
-              </button>
+              <IconAction icon="chevron-left" :size="13" label="上一题" suppress-title :disabled="index === 0" @click="step(-1)" />
             </Tooltip>
             <span class="ib-progress">{{ index + 1 }} / {{ questions.length }}</span>
             <Tooltip text="下一题" placement="top">
-              <button type="button" class="ib-icon-btn" :disabled="isLast" aria-label="下一题" @click="step(1)">
-                <Icon name="chevron-right" :size="13" />
-              </button>
+              <IconAction icon="chevron-right" :size="13" label="下一题" suppress-title :disabled="isLast" @click="step(1)" />
             </Tooltip>
           </div>
           <!-- 同会话排队中的其他提问（FIFO：先问先答，新提问不顶换本卡） -->
@@ -279,10 +273,10 @@ function step(delta: number) {
           <!-- 作答校验反馈：kit FeedbackNotice（error tone；文案仍由本组件持有） -->
         <div class="ib-feedback"><FeedbackNotice :text="feedback" tone="error" /></div>
           <div class="ib-actions">
-            <button type="button" class="ib-btn outline" @click="skipQuestion">跳过</button>
-            <button type="button" class="ib-btn primary" :disabled="!answered" @click="continueFlow">
+            <Button size="sm" class="ib-skip" @click="skipQuestion">跳过</Button>
+            <Button variant="primary" size="sm" class="ib-submit" :disabled="!answered" @click="continueFlow">
               {{ isLast ? '提交回答' : '下一题' }}
-            </button>
+            </Button>
           </div>
         </footer>
     </DockCard>
@@ -298,7 +292,7 @@ function step(delta: number) {
 /* ── 题干（原 ib-header/ib-heading/ib-eyebrow 已随 DockCard 壳归位） ── */
 .ib-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 500;
   line-height: 20px;
   color: var(--text-1);
@@ -306,23 +300,6 @@ function step(delta: number) {
 }
 /* 多选题徽标＝ui-badge info（形状/配色归 kit 徽章族，此处只留专属修饰） */
 .ib-multi-tag { margin-left: 6px; vertical-align: 1px; }
-
-/* 方形图标按钮（收起/关闭/翻页共用；对齐 QueueDock queue-act：22px · radius-sm） */
-.ib-icon-btn {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
-  cursor: pointer;
-  transition: background var(--dur-fast), color var(--dur-fast);
-}
-.ib-icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
-.ib-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── 选项区（滚动兜底：题干/选项超长时内部滚） ── */
 .ib-body {
@@ -347,7 +324,7 @@ function step(delta: number) {
   min-height: 30px;
   padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
   transition: background-color var(--dur-fast), border-color var(--dur-fast);
 }
 .ib-number {
@@ -356,10 +333,10 @@ function step(delta: number) {
   flex: 0 0 18px;
   width: 18px;
   height: 18px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
   background: var(--bg-inset);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   line-height: 1;
 }
@@ -375,7 +352,7 @@ function step(delta: number) {
   border: none;
   background: transparent;
   outline: none;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 20px;
   color: var(--text-1);
 }
@@ -393,13 +370,13 @@ function step(delta: number) {
 .ib-queue {
   flex-shrink: 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 22px;
   padding-left: 4px;
 }
 .ib-progress {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 22px;
   font-variant-numeric: tabular-nums;
@@ -412,26 +389,10 @@ function step(delta: number) {
   text-align: right;
 }
 .ib-actions { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
-.ib-btn {
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  cursor: pointer;
-  transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
-}
-.ib-btn.outline {
-  background: transparent;
-  border: 1px solid var(--line-strong);
-  color: var(--text-2);
-}
-.ib-btn.outline:hover { color: var(--text-1); border-color: var(--text-3); }
-.ib-btn.primary {
-  background: var(--primary);
-  border: 1px solid var(--primary);
-  color: var(--on-primary);
-}
-.ib-btn.primary:disabled { opacity: 0.4; cursor: not-allowed; }
-.ib-btn.primary:not(:disabled):hover { background: var(--primary-strong); border-color: var(--primary-strong); }
+/* 跳过 / 下一题·提交归 kit Button（ghost / primary，size sm——cr-1985 原 .ib-btn 副本退役；
+   .ib-submit 只是测试与样式钩子）。跳过钮 hover 保中性 text-1：kit ghost hover 落 --primary，
+   会与「提交」实底同色相——经修饰类保住（同 ApprovalBar .ab-reject；cr-1985 验收修复 S3-1） */
+.ib-actions .ib-skip:hover:not(:disabled) { color: var(--text-1); }
 
 /* ── 卡片入场（自下 6px 淡入上浮） ── */
 .ib-card-in-enter-active { transition: opacity 0.16s var(--ease-out), transform 0.16s var(--ease-out); }
