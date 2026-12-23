@@ -1974,4 +1974,6 @@
 - 【cr-1953 2026-12-23 feat(host-face): 注册面 contribute 段位源头校验——与壳侧消费面同口径（词形/越界/缺 order）boot 期 throw 断「宿主拼错位」一类；解析函数 resolveSectionPlacement 下沉 ac-agent-loop sections 单源，壳侧拒装防线保留（缓存/ipc 载荷可能来自旧宿主代）】
 - 【cr-1954 2026-12-23 browser 工具反馈四项根修：有界面窗口页面不随窗口尺寸（headful 不套仿真视口）/ window.open 弹窗空白且 opener 冻结（Edge 对 auto-attach 新 target 恒等 runIfWaitingForDebugger，waitingForDebugger 回报失真；弹窗继承 opener 的 locale 覆盖致 attach 抛错）/ login 已有界面时不重拉、url 可省略沿用当前页、重拉前快照各会话页恢复 / steps 可作 action 别名 + 步级 schema 与顶层参数单源】
 - 【cr-1955 2026-12-23 AuxActivityBar 栏底「收起」钮常驻占位（收起态 visibility 隐藏）——展开/收起不再改变栏底簇高度，选区钮竖向居中位置稳定】
+- 【cr-1956 2026-12-23 AuxActivityBar 动作簇移到栏顶（收起 → 占满）且两钮收起态均隐藏占位；toggleAuxMaximized 去掉收起态隐式展开】
+- 【cr-1957 2026-12-23 ac-quota 能力行：quota_check 工具——按连接池 provider 查 DeepSeek / MiniMax / 智谱 的余额与订阅窗口用量（三实测适配器归一化为 QuotaDoc；连接清单与凭据复用模型池 pool:<连接>，零额外配置）】
 
