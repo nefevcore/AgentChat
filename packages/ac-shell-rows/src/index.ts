@@ -178,6 +178,10 @@ export function rowOptionsFor(dataRoot: string, agentDir?: string, agentId?: str
     // 任务日志锚数据根（cr-718）：%TEMP% 被杀软/沙箱拒写的环境下后台
     // 任务恒不可用——落点与 .runtime/logs 同域（leftovers B3 方向）
     'shell-tools': { logDir: path.join(dataRoot, '.runtime', 'tmp') },
+    // 后台任务持久登记（cr-1977）：agents/<agentId>/jobs/<jobId>.json——壳
+    // 重启后 ac-jobs rehydrate 续接的真相源（本壳单写者，与 durable-
+    // interaction 同锚 agentDir；路径注入同 logDir 先例）
+    jobs: { persist: jobsRow.fileJobPersist(path.join(agentDir ?? path.join(dataRoot, 'agents', '_shell'), 'jobs')) },
   };
 }
 

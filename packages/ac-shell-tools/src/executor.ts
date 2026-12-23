@@ -20,6 +20,7 @@ import { bashCommandViolation, hostKillViolation, AUTHZ_FILE_PATTERNS, type Sand
 import { isFullAccessCall } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
 import { buildErrorMessage, isProcessAlive, killProcessTree, looksLikeInvocationError, stripAnsi, tailLogFile, truncateMiddle } from './process.ts';
+import type { JobHooks, JobOutcome, JobSnapshot } from 'ac-jobs';
 import { spawnSync } from 'node:child_process';
 import type { ShellSpec } from './shells.ts';
 
@@ -118,16 +119,46 @@ const OUTCOME_TAIL_LINES_FAIL = 150;
 const OUTCOME_TAIL_CHARS_FAIL = 8_000;
 
 /**
+ * 后台命令结束哨兵（cr-1977）：prepareFn 在后台命令尾部注入——退出前输出一行
+ * `__AC_JOB_END__ <exitcode>`（字面住在 shells.ts 两族 tail，与此处 RE 同形）。
+ * 壳重启后的续接轮询据日志尾判终态：有哨兵 = 真实退出码（任务在重启窗口内
+ * 已结束 / pid 已被复用都不影响判定）；pid 死且无哨兵 = 退出码未知。live 路径
+ * 的 outcomeTail 同样剥掉该行（不进 meta.output——通知与 webui 预览里它是噪音）。
+ */
+const JOB_END_SENTINEL = '__AC_JOB_END__';
+const JOB_END_RE = /^__AC_JOB_END__ (-?\d+)$/;
+
+/** 哨兵扫描窗口（末 N 行）：哨兵是主进程最后输出，但命令派生的后代进程
+ *  可能继承日志 fd 在其后继续写——窗口放宽到 50 行仍 O(文件) 一次读 */
+const JOB_END_SCAN_LINES = 50;
+
+/** 日志尾部最近一条哨兵的退出码（无 = null） */
+export function jobEndExitCode(logFile: string): number | null {
+  const lines = tailLogFile(logFile, JOB_END_SCAN_LINES).split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = JOB_END_RE.exec(lines[i]);
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+/** 剥掉文本里的哨兵行（按行过滤，CRLF / LF 皆认；单行命中即空串） */
+export function stripJobEndSentinel(text: string): string {
+  if (!text.includes(JOB_END_SENTINEL)) return text;
+  return text.split(/\r?\n/).filter((l) => !JOB_END_RE.test(l)).join('\n');
+}
+
+/**
  * 终态尾部输出（cr-1323）：close 触发 = 子进程退出且写端已关，日志文件
  * 内容完整——同步尾读 + ANSI 清理 + 字符 clamp，作为 JobOutcome.output
  * 随 settle 回写 meta.output。全文恒在日志文件（job logs 走 tailLogFile
- * 独立预算，不经此值）。
+ * 独立预算，不经此值）。多取 1 行再剥哨兵——行数预算不被哨兵占位。
  */
 function outcomeTail(logFile: string, code: number | null): string {
   const failed = code !== 0;
   const maxLines = failed ? OUTCOME_TAIL_LINES_FAIL : OUTCOME_TAIL_LINES;
   const maxChars = failed ? OUTCOME_TAIL_CHARS_FAIL : OUTCOME_TAIL_CHARS;
-  const text = tailLogFile(logFile, maxLines);
+  const text = stripJobEndSentinel(tailLogFile(logFile, maxLines + 1));
   if (!text) return '';
   return text.length > maxChars ? '…' + text.slice(-(maxChars - 1)) : text;
 }
@@ -167,8 +198,8 @@ function shellChangedNote(changed: number): string {
 
  * （completed/killed + detail）+ 尾部输出。first-wins 归 JobsService.settle。
  */
-function doneFromClose(child: ChildProcess, logFile: string): Promise<import('ac-jobs').JobOutcome> {
-  return new Promise<import('ac-jobs').JobOutcome>((resolve) => {
+function doneFromClose(child: ChildProcess, logFile: string): Promise<JobOutcome> {
+  return new Promise<JobOutcome>((resolve) => {
     child.on('close', (code, signal) => {
       const tail = outcomeTail(logFile, code);
       resolve(
@@ -278,11 +309,20 @@ const CLOSE_FALLBACK_MS = 2500;
 const KILL_CONFIRM_MS = 4000;
 
 // ---- 子进程台账（cr-382 孤儿进程复盘建议二，postmortem §3D）----
-// 每条 spawn 记 {pid, startedAt, command, ownerAgentId}，进程退出时销账。
+// 每条 spawn 记 {pid, startedAt, command, ownerAgentId, background}，进程退出时销账。
 // 双用途：①process.on('exit') 同步补刀（taskkill /F /T）兜住「宿主死时
 // 子进程仍在跑」的 OS 无绑定缺口；②内存台账即事后审计面（job list 之外
 // 的活子进程清单）。不落盘——跨重启对账由宿主 boot 期指纹清扫（apps/host/orphans.ts）负责。
-const childLedger = new Map<number, { startedAt: number; command: string; ownerAgentId?: string }>();
+// background（cr-1977）：后台任务（stdio 落日志 fd + unref）本就该比壳活得久
+// ——退出钩子豁免，跨壳重启由 ac-jobs 持久登记 + 续接工厂接管；前台与超时
+// handoff（管道支撑，壳退即 EPIPE）不标，补刀照旧。
+interface ChildLedgerEntry {
+  startedAt: number;
+  command: string;
+  ownerAgentId?: string;
+  background?: boolean;
+}
+const childLedger = new Map<number, ChildLedgerEntry>();
 
 // ---- 泄漏清单（cr-382 建议 4）：kill 未确认死亡的进程登记于此，宿主退出 ----
 // 钩子重试补刀（kill 失败 = 可能泄漏；成功则从清单移除）
@@ -321,8 +361,12 @@ export interface ExecutorDeps {
   stickyCwd?: Map<string, string>;
 }
 
-/** 命令预处理钩子（pwsh = 翻译+编码前缀；bash = 纯透传） */
-export type PrepareFn = (command: string, cwdFile?: string) => { commandToRun: string; translatedCommand?: string };
+/**
+ * 命令预处理钩子（pwsh = 翻译+编码前缀；bash = 纯透传）。cwdFile = 前台
+ * 粘性 cwd 回报收尾（cr-1868）；jobEnd = 后台命令尾部注入结束哨兵（cr-1977）
+ * ——两者互斥（后台路径不挂 cwdFile）。
+ */
+export type PrepareFn = (command: string, cwdFile?: string, jobEnd?: boolean) => { commandToRun: string; translatedCommand?: string };
 
 /**
  * 平台无关执行体：一次命令调用的全生命周期。
@@ -418,7 +462,7 @@ export function executeShellCommand(
   const cwdFile = args.background === true || call.conversationId === undefined || deps.stickyCwd === undefined
     ? undefined
     : stickyCwdFile(logDirOf(deps));
-  const { commandToRun, translatedCommand } = prepare(command, cwdFile);
+  const { commandToRun, translatedCommand } = prepare(command, cwdFile, args.background === true);
 
   // Python 默认 UTF-8：消除 Windows 下 print 中文的 GBK UnicodeEncodeError
   const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
@@ -442,26 +486,35 @@ export function executeShellCommand(
       if (child.pid == null) {
         return Promise.resolve({ ok: false, error: '后台启动失败：未取得子进程 PID' });
       }
-      trackChild(child.pid, command, call.agentId);
+      trackChild(child.pid, command, call.agentId, true);
       child.on('exit', () => untrackChild(child.pid!));
       // owner = 执行身份；conversationId = 发起会话（完成通知回投本会话）；
       // label = 意图优先展示标签，原始命令恒存 meta.command
       const intent = typeof args.description === 'string' ? args.description.trim() : '';
-      const jobId = deps.jobs.start({
-        kind: deps.family,
-        label: intent || command,
-        ...(call.agentId !== undefined ? { ownerAgentId: call.agentId } : {}),
-        ...(call.conversationId ? { conversationId: call.conversationId } : {}),
-        meta: { pid: child.pid, command, cwd: dir, logFile },
-        // cr-1653：close 后对本流 read-set 复哈希（后台命令落盘结束时刻）
-        run: () => ({
-          cancel: () => killProcessTree(child.pid!),
-          done: doneFromClose(child, logFile).then((o) => {
-            noteShellFinished(ctx, call, deps.toolName);
-            return o;
+      let jobId: string;
+      try {
+        jobId = deps.jobs.start({
+          kind: deps.family,
+          label: intent || command,
+          ...(call.agentId !== undefined ? { ownerAgentId: call.agentId } : {}),
+          ...(call.conversationId ? { conversationId: call.conversationId } : {}),
+          meta: { pid: child.pid, command, cwd: dir, logFile },
+          // cr-1653：close 后对本流 read-set 复哈希（后台命令落盘结束时刻）
+          run: () => ({
+            cancel: () => killProcessTree(child.pid!),
+            done: doneFromClose(child, logFile).then((o) => {
+              noteShellFinished(ctx, call, deps.toolName);
+              return o;
+            }),
           }),
-        }),
-      });
+        });
+      } catch (err: unknown) {
+        // 登记失败（owner 活跃上限等）必须回收已 spawn 的子进程：后台条目被退出钩子豁免（cr-1977），
+        // 不回收即无主常驻且 job kill 够不着（验收 Medium-2）
+        killProcessTree(child.pid);
+        untrackChild(child.pid);
+        throw err;
+      }
       return Promise.resolve({
         ok: true,
         output: {
@@ -853,8 +906,13 @@ export function executeShellCommand(
 // 子进程台账与退出钩子（cr-382 孤儿进程复盘建议二/四）
 // ============================================================
 
-function trackChild(pid: number, command: string, ownerAgentId?: string): void {
-  childLedger.set(pid, { startedAt: Date.now(), command, ...(ownerAgentId !== undefined ? { ownerAgentId } : {}) });
+function trackChild(pid: number, command: string, ownerAgentId?: string, background = false): void {
+  childLedger.set(pid, {
+    startedAt: Date.now(),
+    command,
+    ...(ownerAgentId !== undefined ? { ownerAgentId } : {}),
+    ...(background ? { background: true } : {}),
+  });
 }
 
 function untrackChild(pid: number): void {
@@ -871,13 +929,61 @@ export function noteUnconfirmedKill(pid: number, command: string): void {
   leakedChildren.set(pid, { startedAt: Date.now(), command });
 }
 
-// 宿主退出补刀（postmortem §3A 根因）：Windows 上父进程退出不会连带杀
-// 子进程，唯一的生命周期绑定是本钩子 + 桌面壳 taskkill /T。exit 只允许
-// 同步工作——spawnSync 是唯一可用形态（与 apps/host boot 释放数据
-// 根锁同一姿势）。台账 ∪ 泄漏清单里仍存活的进程一律补刀；泄漏清单的
-// 存在本身说明常规 kill 路径没杀干净，双来源并集兜底。
-process.on('exit', () => {
+/** 续接轮询间隔（unref 定时器——续接任务不钉住壳的事件循环；idle-exit 守卫另算） */
+const REATTACH_POLL_MS = 1_000;
+
+/**
+ * 后台任务续接工厂（cr-1977）：持久快照 → 轮询钩子（ac-shell-tools 行 apply
+ * 期经 jobs.reattachable 登记，ac-jobs 首次服务访问时 rehydrate 调用）。每轮：
+ * 日志尾见哨兵 → completed 带真实退出码；pid 活 → 继续；pid 死且无哨兵 →
+ * failed「退出码未知」（被外力杀 / 哨兵前崩溃 / handoff 管道随壳断裂）。首测
+ * 立即执行——壳重启窗口内已结束的任务不等一个周期。meta 缺 pid / logFile →
+ * null（无法续接，settle failed）。
+ * 不调 noteShellFinished（cr-1653 的 read-set 属上一世壳的会话流）。
+ */
+export function reattachBackgroundJob(snap: JobSnapshot): JobHooks | null {
+  const pid = snap.meta?.pid;
+  const logFile = snap.meta?.logFile;
+  if (typeof pid !== 'number' || typeof logFile !== 'string') return null;
+  return {
+    cancel: () => killProcessTree(pid),
+    readOutput: () => stripJobEndSentinel(tailLogFile(logFile, 50)),
+    done: new Promise<JobOutcome>((resolve) => {
+      const settleWith = (outcome: JobOutcome, code: number | null): void => {
+        const tail = outcomeTail(logFile, code);
+        resolve(tail ? { ...outcome, output: tail } : outcome);
+      };
+      const tick = (): void => {
+        const code = jobEndExitCode(logFile);
+        if (code !== null) {
+          settleWith({ status: 'completed', detail: `exit code: ${code}` }, code);
+          return;
+        }
+        if (!isProcessAlive(pid)) {
+          settleWith({ status: 'failed', detail: '退出码未知（壳重启窗口：进程已退出且日志无结束哨兵）' }, null);
+          return;
+        }
+        setTimeout(tick, REATTACH_POLL_MS).unref();
+      };
+      tick();
+    }),
+  };
+}
+
+/**
+ * 宿主退出补刀（postmortem §3A 根因）：Windows 上父进程退出不会连带杀
+ * 子进程，唯一的生命周期绑定是本钩子 + 桌面壳 taskkill /T。exit 只允许
+ * 同步工作——spawnSync 是唯一可用形态（与 apps/host boot 释放数据
+ * 根锁同一姿势）。台账 ∪ 泄漏清单里仍存活的进程一律补刀；泄漏清单的
+ * 存在本身说明常规 kill 路径没杀干净，双来源并集兜底。
+ * 后台任务豁免（cr-1977）：台账 background 条目跳过——stdio 已落日志 fd，
+ * 壳退后仍可独立跑完，新壳经 ac-jobs rehydrate 续接（完成通知照常回投）；
+ * 前台 / handoff 条目（管道支撑，壳退即 EPIPE 活不了）照杀；泄漏清单里的
+ * 不豁免——用户 kill 过没死的是泄漏，补刀照旧。函数化以便单测直驱。
+ */
+export function killChildrenOnExit(): void {
   for (const pid of new Set([...childLedger.keys(), ...leakedChildren.keys()])) {
+    if (childLedger.get(pid)?.background === true && !leakedChildren.has(pid)) continue;
     if (!isProcessAlive(pid)) continue;
     const info = childLedger.get(pid);
     console.warn(`[shell] 宿主退出，补刀子进程 pid=${pid}：${info?.command.slice(0, 120) ?? '(泄漏清单)'}…`);
@@ -893,4 +999,6 @@ process.on('exit', () => {
       }
     }
   }
-});
+}
+
+process.on('exit', killChildrenOnExit);

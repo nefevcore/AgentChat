@@ -20,6 +20,13 @@ describe('rowOptionsFor（cr-754 沙箱基准退役）', () => {
     expect(opts['str-replace-editor']).toBeUndefined();
     // cr-718：任务日志锚数据根 .runtime/tmp（%TEMP% 拒写环境下后台任务仍可用）
     expect(opts['shell-tools']).toEqual({ logDir: path.join(ROOT, '.runtime', 'tmp') });
+    // cr-1977：后台任务持久登记锚 agents/<agentId>/jobs/<jobId>.json（壳重启续接真相源）
+    const persist = (opts['jobs'] as { persist: import('ac-jobs').JobPersist }).persist;
+    persist.save({ id: 'pwsh-1', kind: 'pwsh', label: 'x', status: 'running', startedAt: 1 });
+    expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'jobs', 'pwsh-1.json'))).toBe(true);
+    expect(persist.load().map((j) => j.id)).toEqual(['pwsh-1']);
+    persist.remove('pwsh-1');
+    expect(persist.load()).toEqual([]);
     // 死目录物种不再生产：sandbox/<agentId> 不建
     expect(fs.existsSync(path.join(ROOT, 'sandbox'))).toBe(false);
   });

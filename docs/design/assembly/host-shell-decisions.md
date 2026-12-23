@@ -58,6 +58,20 @@ job-wakeup 三投递策略随迁壳 jobs（digest 窗口聚合 / killedBy='owner
 sub owner 不唤醒）；webui 观测 = 壳 started/settled 自报快照信 → 宿主聚合镜像
 （只观测，usage 同构）。
 
+cr-1977（2026-12-24）修订〈壳死 = job 蒸发〉——**后台命令任务不再随壳蒸发**：
+「壳死」对后台任务不成立——ac-shell-tools 后台路径 stdio 已落日志 fd + unref，
+进程本可比壳活得久，蒸发的是**登记**（内存 Map）加壳退出钩子（cr-382 补刀）
+误杀。修法两层：① executor 退出钩子豁免后台条目（泄漏清单不豁免；前台与
+超时 handoff 是管道支撑、壳退即 EPIPE，维持补刀）；② ac-jobs 持久登记
+（`agents/<agentId>/jobs/<jobId>.json`，start 落盘 / settle 删盘——层归属见
+`meta/state-lifecycle-conventions.md`）+ 续接：producer 经 `jobs.reattachable`
+登记工厂，新壳首次服务访问时 rehydrate 以原 id / startedAt / meta / owner /
+conversationId 重登记，pwsh / bash 工厂 = pid 轮询 + 结束哨兵（`__AC_JOB_END__`，
+真实退出码；pid 死无哨兵 = 退出码未知）→ done → settle → job/settled → 通知
+照常回投原会话。rehydrate 不在行 apply 期（装配循环内 settle 会拉起 run，见到
+半装工具面且先于装配后挂的 tools 授权门），不在构造期（工厂未就位）——首访问
+是两约束的交。跨宿主重启存活不在本裁（宿主 boot 期孤儿清扫另议）。
+
 # 〈webui 读投影〉（2026-10-15 定向历史读与流式；2026-10-16 定向 user 账本聚合）
 
 三拆：

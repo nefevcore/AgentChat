@@ -1,7 +1,7 @@
 # 状态生命周期规约（state-lifecycle-conventions）
 
 > 性质：规约——状态面的寿命对齐与失效契约：如何判定一个内存态/持久态该住哪个域、由谁持有、怎么失效。
-> 状态：现行 · cr-1481 2026-12-01 立档（源自 session_digest 幽灵指令事故复盘 cr-1480 + 全仓 15 处实证调研）· cr-1502 2026-12-01 整理批收口（换行坏档修复 + 判例回填）
+> 状态：现行 · cr-1481 2026-12-01 立档（源自 session_digest 幽灵指令事故复盘 cr-1480 + 全仓 15 处实证调研）· cr-1502 2026-12-01 整理批收口（换行坏档修复 + 判例回填）· cr-1977 2026-12-24 ac-jobs store 待裁决项收口（层 4 → 层 2）
 > 读者：任何要引入「会跨 run / 跨重启存活的状态面」的人——落笔写第一个 Map/Set/文件字段前读一遍。
 
 ---
@@ -38,9 +38,9 @@
 | 层 | 形态 | 判据 | 实证样本 |
 |---|---|---|---|
 | 1 · 派生态 | 无独立状态，从 durable 面现算 | 同一事实恒可重建，无崩溃回退态 | memory seq 铸造（max(主文件, forget 文件)+1，cr-1252）；timers entriesByAgent（boot 读 entries/timer.json）；post-office byUuid（boot 扫描重建）；ac-usage 聚合 |
-| 2 · 持久登记 | durable 文件 + 内存镜像 | 真相源在磁盘，内存丢了可恢复 | conversation 投递幂等（.deliver-seen.json）；M15 排队队列（persistQueue 全量落盘 + boot 恢复）；timers state.json；dream 水位（.dream.json） |
+| 2 · 持久登记 | durable 文件 + 内存镜像 | 真相源在磁盘，内存丢了可恢复 | conversation 投递幂等（.deliver-seen.json）；M15 排队队列（persistQueue 全量落盘 + boot 恢复）；timers state.json；dream 水位（.dream.json）；ac-jobs 后台任务登记（agents/<id>/jobs/<jobId>.json，start 落盘 / settle 删盘，首访问 rehydrate 续接——cr-1977） |
 | 3 · 可丢瞬态 | 显式声明「重启丢失无害」+ 自愈路径 | 丢了的语义有 durable 兜底，自愈路径明确 | timers cooldownUntil（lastSeq 已持久化，cooldown 只是节流瞬态）；dream pending（lastAttemptAt 持久化互为兜底 + TTL 超窗自愈）；inFlight / lastSkip / catchupStreak（投递瞬态/诊断计数） |
-| 4 · 裸瞬态 | 内存态 + 语义跨重启 + 无恢复面 | 答不出三问中的任何一问 | archive pending（已修，cr-1480 → run meta 绑定）；archive lastCompactionAt（可从账本派生——本可层 1）；ac-jobs store（任务瞬态语义，待裁决） |
+| 4 · 裸瞬态 | 内存态 + 语义跨重启 + 无恢复面 | 答不出三问中的任何一问 | archive pending（已修，cr-1480 → run meta 绑定）；archive lastCompactionAt（可从账本派生——本可层 1）；ac-jobs store（已修，cr-1977 → 层 2 持久登记 + 续接） |
 
 配对状态关系（寿命契约）——层分类之外的独立一问：
 
@@ -63,7 +63,7 @@
 ## 五、例外与边界
 
 - 「所有 Map 必须持久化」是错误读法：全仓 343 处 new Map/Set 绝大多数是运行时索引（缓存/订阅/去重），进程寿命 = 正确寿命，不在本规约管辖内。规约只管语义跨重启的判断。
-- ac-jobs store 层属待裁决（任务瞬态语义可能是有意的），不是已判定缺陷。
+- ac-jobs store 已裁（cr-1977）：后台命令任务的语义确实跨壳重启（完成通知要回投原会话、idle-exit 守卫要看得见它）→ 层 2 最小登记（一任务一文件，仅身份 + producer 元数据）；「进程本体还活着吗」是 durable 面派生不了的存活证明——由 producer 续接工厂以 pid 轮询 + 结束哨兵（真实退出码）近似，不另立载体。超时 handoff（管道支撑）不在此列：壳退即 EPIPE，续接时如实报 failed。
 - 崩溃完备性的极限：纯计算（层 1 谓词）判不出「编排方存活」——存活证明只能近似（TTL）或登记（层 2）。这是事实的域本质，不是实现缺陷。
 
 ## 六、先例（判例登记处）
@@ -75,6 +75,7 @@
 | 层 3 注释范本 | cr-1164 | timers cooldownUntil 重启丢失无害声明——lastSeq 已持久化 |
 | 配对关系范本 | cr-1480 | 授权从时间窗改 run meta 绑定——配对状态构造寿命重合 |
 | 层 4→层 1+2 迁移范本 | cr-1500 | inbound digesting Map 退役为配对表派生（completed∧未sent∧无undelivered）+ 通知字段落行——规约立档当天即被采用的首个实战判例 |
+| 存活证明登记范本 | cr-1977 | ac-jobs store 裸瞬态 → 持久登记 + 首访问 rehydrate：登记只存 durable 面派生不了的身份 / 元数据，进程存活与退出码交 producer 续接工厂（pid 轮询 + 结束哨兵）；rehydrate 推迟到首次服务访问——壳装配循环内 settle 会经通知拉起 run，见到半装工具面 |
 
 判例持续登记：后续涉及状态面寿命的裁决，收口时在 CR 详情里记一笔并回填本表。
 

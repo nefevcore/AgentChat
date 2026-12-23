@@ -49,6 +49,28 @@ export interface JobStartSpec {
   run: () => JobHooks;
 }
 
+/**
+ * 持久登记面（cr-1977）：JobsRowOptions.persist 注入，ac-jobs 本体零 fs 语义——
+ * 壳侧文件形态（agents/<agentId>/jobs/<jobId>.json）由同包 fileJobPersist 实现、
+ * 装配点注入路径（同 logDir 注入先例 cr-718）。同步 IO：start / settle 路径
+ * 内联调用（登记非热路径；settle 删盘必须先于进程可能退出的任何异步点）。
+ */
+export interface JobPersist {
+  /** 载入全部持久记录（目录缺失 / 空 = []；损坏或形状不符的条目跳过） */
+  load(): JobSnapshot[];
+  /** 落一条运行态快照（start / rehydrate 登记；同 id 覆盖） */
+  save(job: JobSnapshot): void;
+  /** 删除（settle；缺失静默） */
+  remove(id: string): void;
+}
+
+/**
+ * 续接工厂（cr-1977）：持久快照 → 任务钩子。producer 按 kind 登记到
+ * jobs.reattachable；壳重启后 rehydrate 以原 id 重登记。null = 无法续接
+ * （meta 缺 pid / 日志路径等）——该任务 settle failed，通知照常回投。
+ */
+export type JobReattachFactory = (job: JobSnapshot) => JobHooks | null;
+
 /** 注册表快照（只读投影；供 list/get/kill/read 与 job/settled 消费） */
 export interface JobSnapshot {
   id: string;

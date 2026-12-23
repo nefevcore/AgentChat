@@ -6,6 +6,9 @@
 // bash / subagent 等异步能力 producer inject ['jobs'] 登记；
 // job 完成通知回投（job/settled → conversation.deliver sender:'event'）
 // 在 ./wakeup.ts——cr-453 裁决 job-wakeup 随迁壳 jobs 行内，cr-992 补齐。
+// 持久登记（cr-1977）：options.persist 注入即跨壳重启存活——文件形态
+// fileJobPersist（./persist.ts）由装配点接线，producer 经 reattachable
+// 登记续接工厂（service.ts rehydrate）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import { JobsService, type JobsRowOptions } from './service.ts';
@@ -18,7 +21,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'jobs',
   label: '后台任务',
-  description: '后台任务服务（ctx.jobs）：进程内 job 注册/查询/中止 + job/settled 完成事件',
+  description: '后台任务服务（ctx.jobs）：job 注册/查询/中止 + job/settled 完成事件；options.persist 注入即持久登记，壳重启后经续接工厂重登记',
   automatic: true,
 };
 
@@ -35,3 +38,4 @@ export type {} from './events.ts';
 
 export { JobsService } from './service.ts';
 export type { JobsRowOptions } from './service.ts';
+export { fileJobPersist } from './persist.ts';

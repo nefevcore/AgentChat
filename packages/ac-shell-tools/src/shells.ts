@@ -17,6 +17,12 @@
 // 退出码语义原样保持（pwsh 捕 $? 再按原规则 exit；bash 捕 $? 后
 // exit）。用户命令自己 exit / throw 的，收尾不跑、cwd 不更新（丢一次
 // 便利，不是错误）。不给 cwdFile = 包装零变化。
+//
+// 后台结束哨兵（cr-1977）：jobEnd=true（仅后台路径）在命令尾部追加「退出前
+// 输出一行 __AC_JOB_END__ <exitcode>」——退出码口径与各自 exitPass 同源
+// （pwsh：跑过原生命令取 $LASTEXITCODE，纯 cmdlet 按 $? 0/1；bash：$?）。
+// 壳重启后 executor 续接轮询据日志尾判终态（真实退出码 / pid 死无哨兵 =
+// 未知）。用户命令自己 exit 的，哨兵同样不跑（续接时报退出码未知）。
 // ============================================================
 import { spawnSync } from 'node:child_process';
 import { translateUnixToPowerShell } from './unix-translate.ts';
@@ -39,6 +45,15 @@ export interface PreparedCommand {
   translatedCommand?: string;
 }
 
+/**
+ * 后台结束哨兵尾（pwsh）：$__acOk 先捕用户命令的 $?，再按 exitPass 同一
+ * 口径定退出码（跑过原生命令 = $LASTEXITCODE；纯 cmdlet = $? 0/1），输出
+ * 哨兵后 exit。与 cwdFile 互斥（后台路径不挂 cwdFile）。
+ */
+const PWSH_JOB_END_TAIL =
+  '$__acOk = $?; if ($null -ne $LASTEXITCODE) { $__acCode = $LASTEXITCODE } elseif ($__acOk) { $__acCode = 0 } else { $__acCode = 1 }; ' +
+  'Write-Output "__AC_JOB_END__ $__acCode"; exit $__acCode';
+
 /** PowerShell 单引号字面量（' → ''） */
 function psSingleQuoted(s: string): string {
   return "'" + s.replace(/'/g, "''") + "'";
@@ -50,8 +65,9 @@ function bashSingleQuoted(s: string): string {
 }
 
 /** pwsh：Unix→PS 翻译（fail-closed：不认识的形状原样透传）+ UTF-8 前缀；
- * cwdFile 给定时追加 cwd 回报收尾（cr-1868，见文件头） */
-export function preparePwsh(command: string, cwdFile?: string): PreparedCommand {
+ * cwdFile 给定时追加 cwd 回报收尾（cr-1868）；jobEnd 给定时追加结束哨兵
+ * （cr-1977）——见文件头 */
+export function preparePwsh(command: string, cwdFile?: string, jobEnd = false): PreparedCommand {
   let commandToRun = command;
   let translatedCommand: string | undefined;
   const translated = translateUnixToPowerShell(command);
@@ -73,23 +89,30 @@ export function preparePwsh(command: string, cwdFile?: string): PreparedCommand 
   // cr-1868：收尾语句成为「最后语句」后，纯 cmdlet 失败 → exit 1 不再由
   // pwsh 默认行为给出——显式捕 $? 补回。写文件走 .NET（无 BOM 无换行，
   // PS 5.1 回退同样可用），cmdlet 不动 $LASTEXITCODE
-  const cwdTail = cwdFile === undefined
-    ? exitPass
-    : `$__acOk = $?; try { [System.IO.File]::WriteAllText(${psSingleQuoted(cwdFile)}, (Get-Location).ProviderPath) } catch {}; ${exitPass}; if (-not $__acOk) { exit 1 }`;
+  const tail = jobEnd
+    ? PWSH_JOB_END_TAIL
+    : cwdFile === undefined
+      ? exitPass
+      : `$__acOk = $?; try { [System.IO.File]::WriteAllText(${psSingleQuoted(cwdFile)}, (Get-Location).ProviderPath) } catch {}; ${exitPass}; if (-not $__acOk) { exit 1 }`;
   return {
     commandToRun:
       `try { $Host.UI.RawUI.BufferSize = New-Object Management.Automation.Host.Size(4000, 3000) } catch {}; ` +
-      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${commandToRun}; ` +
-      cwdTail,
+      // jobEnd 换行接尾（验收 Low）：用户命令以 # 注释结尾时同行 `; ` 后的哨兵整段被注释吞掉；换行是语句分隔，与 bash 分支同款
+      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${commandToRun}${jobEnd ? '\n' : '; '}` +
+      tail,
     translatedCommand,
   };
 }
 
 /** bash：纯透传（Unix 原生方言，零预处理）；cwdFile 给定时换行追加 cwd
- * 回报收尾（cr-1868）。不包裹 { }——用户命令以 # 注释结尾时花括号会被
+ * 回报收尾（cr-1868）；jobEnd 给定时换行追加结束哨兵（cr-1977，与 cwdFile
+ * 同款 $? 捕获形态）。不包裹 { }——用户命令以 # 注释结尾时花括号会被
  * 注释吞掉，换行拼接无此问题。命令以 \ 续行符结尾会把下一行吞进去
  * （该形态本身即语法错，不另防） */
-export function prepareBash(command: string, cwdFile?: string): PreparedCommand {
+export function prepareBash(command: string, cwdFile?: string, jobEnd = false): PreparedCommand {
+  if (jobEnd) {
+    return { commandToRun: `${command}\n__ac_rc=$?\necho "__AC_JOB_END__ $__ac_rc"\nexit $__ac_rc` };
+  }
   if (cwdFile === undefined) return { commandToRun: command };
   return {
     commandToRun:

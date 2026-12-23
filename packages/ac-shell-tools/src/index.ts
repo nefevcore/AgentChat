@@ -26,7 +26,7 @@ import { createAgentSandboxCache, isLowRiskCommand, type SandboxResolverOptions,
 import { extraLowRiskListOf, hitsAllowlist } from './allowlist.ts';
 import { DEFAULT_DEFAULT_TIMEOUT, DEFAULT_MAX_TIMEOUT, DEFAULT_OUTPUT_MAX_LEN, DEFAULT_TIMEOUT_ACTION } from './defaults.ts';
 import { bashSpec, prepareBash, preparePwsh, pwshSpec } from './shells.ts';
-import { executeShellCommand, type ExecLimits } from './executor.ts';
+import { executeShellCommand, reattachBackgroundJob, stripJobEndSentinel, type ExecLimits } from './executor.ts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isProcessAlive, stripAnsi } from './process.ts';
@@ -209,6 +209,10 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // 会话粘性 cwd（cr-1868）：key = conversationId，行闭包持有——卸载即回收
   // （丢的只是便利，下次 cd 重建）。读写 / 淘汰 / 回报文件住 executor
   const stickyCwd = new Map<string, string>();
+  // 后台任务续接（cr-1977）：按家族登记续接工厂——ac-jobs 在首次服务访问时
+  // rehydrate（上一世壳留下的持久记录以原 id 重登记，pid 轮询 + 哨兵判终态，
+  // 完成通知照常回投原会话）。登记在本行 apply 期完成 = 装配期不拉起 run。
+  ctx.jobs.reattachable(shellTool, reattachBackgroundJob);
   const deps = {
     sandboxOf,
     agentsOf,
@@ -324,8 +328,9 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
           let content: string;
           let total = 0;
           // 空文件（跑完零输出）视同无日志——回落终态 detail，不留空数组占位
+          // （结束哨兵行同剥——cr-1977：退出码已在 status/detail，不再作为日志行出现）
           const all = logFile !== undefined && fs.existsSync(logFile)
-            ? stripAnsi(fs.readFileSync(logFile, 'utf-8')).split(/\r?\n/).filter(Boolean)
+            ? stripJobEndSentinel(stripAnsi(fs.readFileSync(logFile, 'utf-8'))).split(/\r?\n/).filter(Boolean)
             : [];
           if (grepArg !== '' && all.length > 0) {
             content = all.filter((l) => jobLogMatch(l, grepArg)).slice(0, lines).join('\n');

@@ -5,7 +5,8 @@
 // 可自动化等价物——真实 taskkill 失败注入不可移植）直接驱动
 // noteUnconfirmedKill：断言不再静默（warn 带 pid 与命令摘要）。
 // 宿主 exit 钩子的真实树杀由 desktop-kill-tree.test.ts 与 orphans
-// 对账（ac-supervisor-core）分层覆盖。
+// 对账（ac-supervisor-core）分层覆盖；钩子豁免后台条目（cr-1977）与跨壳
+// 续接由 bg-reattach.test.ts / shell-reattach.integration.test.ts 覆盖。
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 import { CMD_TOOL, exec, tmpRoot, boot } from './helpers.ts';
