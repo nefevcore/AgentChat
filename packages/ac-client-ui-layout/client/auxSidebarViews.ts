@@ -107,14 +107,27 @@ export function safeAuxSidebarPanelProps(def: AuxSidebarPanelDef): Record<string
   }
 }
 
-/** 候选清单（order 升序——SlotRegistry entries 轴；无 runtime = 空） */
+/** 选区 order 缺省（AuxSidebarPanelDef.order 缺席时——与 main 轴同值） */
+const DEFAULT_AUX_ORDER = 100;
+
+/**
+ * 候选清单（def.order 升序，缺席 = 100，同序保持注册序；无 runtime = 空）。
+ *
+ * cr-1961：此前直接沿用 SlotRegistry entries() 的序——那条轴排的是席位条目**顶层**
+ * order，而选区 order 住 meta.def（契约单源）；出厂 9 个选区里 8 个只在 def 写了
+ * order，顶层缺省 100 全部平局 → rail 退化为 wire 装载序（真机实锤 35/24/17/20/
+ * 30/15/40）。排序在消费侧按 def.order 做：事实源只有 def 一处，不要求各域行再向
+ * 顶层复写一份（group 行的「传了」正是漂移的另一半——两处声明迟早走散）。
+ * Array.prototype.sort 稳定（ES2019），同 order 平局保持注册先后。
+ */
 export function auxSidebarPanelDefs(): AuxSidebarPanelDef[] {
   void auxSidebarPanelVersion.value; // 依赖锚
   const ctx = clientRuntime();
   if (!ctx) return [];
   return ctx.slots.entries(AUX_SIDEBAR_SLOT)
     .map((e) => e.meta?.def as AuxSidebarPanelDef | undefined)
-    .filter((d): d is AuxSidebarPanelDef => !!d && typeof d.active === 'function' && !!d.component);
+    .filter((d): d is AuxSidebarPanelDef => !!d && typeof d.active === 'function' && !!d.component)
+    .sort((a, b) => (a.order ?? DEFAULT_AUX_ORDER) - (b.order ?? DEFAULT_AUX_ORDER));
 }
 
 /** 当前当选的区域选区（第一个 active 候选；无 = null——区域整体消失：

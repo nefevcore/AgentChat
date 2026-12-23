@@ -86,7 +86,11 @@ export function mainViewEntries(): MainViewCandidate[] {
   if (!ctx) return [];
   return ctx.slots.entries(MAIN_VIEW_SLOT)
     .map((e) => ({ def: e.meta?.def as MainViewDef | undefined, entry: e }))
-    .filter((x): x is MainViewCandidate => !!x.def && typeof x.def.active === 'function' && !!x.def.component);
+    .filter((x): x is MainViewCandidate => !!x.def && typeof x.def.active === 'function' && !!x.def.component)
+    // cr-1961 同根加固：选举序按 def.order（事实源）排，不依赖域行向席位顶层复写 order
+    //（aux 轴 8/9 行漏传实锤；main 轴现行全传故未发作——排序在消费侧做，漂移面归零）。
+    // 缺席 = 100（与 chat 兜底同值：第三方视图缺省 order 不抢占，先注册者胜——既有语义不变）
+    .sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100));
 }
 
 /** 当前当选的主区视图（第一个 active 候选；无 = null——主区空态） */

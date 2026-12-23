@@ -78,6 +78,25 @@ describe('aux 选区选举（显式优先 + 谓词回落）', () => {
     offA(); offB();
   });
 
+  it('cr-1961 rail 序 = def.order 升序（顶层 order 不传——出厂 9 选区 8 个如此）；缺席按 100；同序保持注册序', async () => {
+    const ctx = await makeCtx();
+    // 注册序刻意打乱（模仿 wire 装载序）：顺序 = usage(15) → prompt(35) → workspace(40) → web(12) → timer(30)
+    const reg = (id: string, order?: number) => ctx.slots.register(AUX_SIDEBAR_SLOT, {
+      id: 'webui-x.' + id, component: { render: () => null }, // ⚠ 顶层不传 order——真实注册姿势
+      meta: { def: makeDef({ id, ...(order !== undefined ? { order } : {}), rail: { icon: 'i', title: id } }) },
+    });
+    const offs = [reg('usage', 15), reg('prompt', 35), reg('workspace', 40), reg('web', 12), reg('timer', 30), reg('legacy'), reg('legacy2')].reverse();
+    expect(auxSidebarRailDefs().map((d) => d.id)).toEqual(['web', 'usage', 'timer', 'prompt', 'workspace', 'legacy', 'legacy2']);
+    // 选举轴同源：无显式选区时谓词选举按同一序扫（首个 active 者当选）
+    let timerActive = true; let workspaceActive = true;
+    const offT = ctx.slots.register(AUX_SIDEBAR_SLOT, { id: 'webui-x.timer', component: { render: () => null }, meta: { def: makeDef({ id: 'timer', order: 30, active: () => timerActive, rail: { icon: 'i', title: 'timer' } }) } });
+    const offW = ctx.slots.register(AUX_SIDEBAR_SLOT, { id: 'webui-x.workspace', component: { render: () => null }, meta: { def: makeDef({ id: 'workspace', order: 40, active: () => workspaceActive }) } });
+    expect(electedAuxSidebarPanel(null)?.id).toBe('timer');
+    timerActive = false;
+    expect(electedAuxSidebarPanel(null)?.id).toBe('workspace');
+    for (const off of [...offs, offT, offW]) off();
+  });
+
   it('安全求值：active 抛错 = 失去资格不击穿；props 抛错 = 空 props', async () => {
     const ctx = await makeCtx();
     const warn = await (async () => {
