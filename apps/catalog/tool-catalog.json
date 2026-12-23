@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T14:24:00.184Z",
+  "generatedAt": "2026-12-23T17:06:05.125Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -4207,6 +4207,16 @@
     },
     {
       "name": "subagents/updated",
+      "listeners": [
+        {
+          "owner": "root",
+          "prepend": false,
+          "global": false
+        }
+      ]
+    },
+    {
+      "name": "tasks/updated",
       "listeners": [
         {
           "owner": "root",

@@ -2,9 +2,9 @@
 // face-shell.ts —— 壳内服务面的宿主 RPC 半边（cr-569）
 //
 // 读面分类（cr-824 读面搬迁批一）：
-//   · goal/get、todo/get、interaction/list = **盘直读**（truth 在盘上：
-//     entries/{goal,todo}.json / interactions.jsonl——壳不在场 100% 可靠，
-//     读操作不拉起壳）；投影复用 owning 包导出的纯函数，禁 webui 重写第二份。
+//   · goal/get、todo/get、interaction/list、tasks/list|get = **盘直读**（truth 在盘上：
+//     entries/{goal,todo}.json / interactions.jsonl / agents/<leadId>/tickets/*.json——壳不在场
+//     100% 可靠，读操作不拉起壳）；投影复用 owning 包导出的纯函数，禁 webui 重写第二份。
 //   · 其余（写动作 / 真壳内瞬态）仍走控制帧（cr-552：stdin 行协议 → 壳
 //     control() → ctrl.done 回执），编排面按需拉起壳（ensureAgent 幂等）。
 //
@@ -23,6 +23,7 @@ import { todoListOf } from 'ac-todo';
 import { ReadOnlyJsonlDurableInteractionStore, type DurableInteraction } from 'ac-durable-interaction';
 import { answerLines, answerPayload } from 'ac-ask-questions';
 import { foldSession, foldViewRecords, metaSessionsDir, readSubcalls } from 'ac-ledger';
+import { listAgentTickets, readAgentTicket, ticketStatusOf } from 'ac-host-rows';
 import type { Context } from '@agentchat/cordis';
 
 interface WebFace {
@@ -403,6 +404,33 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       } catch { /* 单域损坏不殃及整面——其余域照答 */ }
     }
     return { interactions };
+  });
+
+  // lead 票读面（cr-1976 通用任务账第二批 B）——盘直读（cr-824 判定式：truth 在盘上）：
+  // agents/<leadId>/tickets/ 一票一文件（壳 TicketStore 单写者），解析经 ac-ticket-core parseTicket
+  // 单源（ac-host-rows agent-tickets 纯函数——不立行）；壳不在场 100% 可答、零控制帧。聚合维度：
+  // by leadId / by worker（conversation = 派活会话键）/ 全局；等人置顶、盘面时刻新→旧；limit 截断
+  // + omitted；digest 短路同 runs/snapshot（指纹相等即 unchanged 轻载荷）。帧 tasks/updated（壳 boot
+  // 旁带 event 直通）只触发重拉，权威值恒在本 RPC。
+  web.registerRpc('tasks/list', async (params) => {
+    const p = obj(params);
+    const result = listAgentTickets(deps.dataRoot, {
+      leadId: optStr(p.leadId),
+      conversation: optStr(p.conversation),
+      status: ticketStatusOf(p.status),
+      waiting: typeof p.waiting === 'boolean' ? p.waiting : undefined,
+      active: typeof p.active === 'boolean' ? p.active : undefined,
+      limit: typeof p.limit === 'number' ? p.limit : undefined,
+    });
+    const reqDigest = optStr(p.digest);
+    if (reqDigest !== undefined && reqDigest === result.digest) {
+      return { unchanged: true, digest: reqDigest, generatedAt: Date.now() };
+    }
+    return { ...result, generatedAt: Date.now() };
+  });
+  web.registerRpc('tasks/get', async (params) => {
+    const p = obj(params);
+    return { task: readAgentTicket(deps.dataRoot, reqStr(p, 'leadId'), reqStr(p, 'ticketId')) };
   });
 
   // 后台任务清单/终止：jobs 住壳进程（worker = 壳子进程），按活壳枚举汇总

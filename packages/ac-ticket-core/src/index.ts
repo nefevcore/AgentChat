@@ -29,6 +29,8 @@
 // appendUpdate 写）——两键缺席即省略，inbound 行不写、存量盘面零迁移。
 // cr-1973 2026-12-23：parent.kind 词 'inbound' 退役为 'external'（上游票不在本账——可能是 inbound 票 /
 // 他 Agent 票 / 已裁剪票，本账不校验其存在故不谎称来源）；盘面存量 'inbound' 宽进映射（parseTicket）。
+// cr-1976 2026-12-24 通用任务账第二批 B：parseTicket / TICKET_STATUSES 导出——宿主侧 lead 票读面
+//（ac-host-rows agent-tickets）盘直读经同一解析，不重写第二份。
 // ============================================================
 
 import { randomUUID } from 'node:crypto';
@@ -317,7 +319,14 @@ export interface TicketTableOptions {
 // TicketTable —— 任务账（状态唯一写入口）
 // ============================================================
 
-const TICKET_STATUS_SET = new Set<string>(['observed', 'working', 'recoverable', 'done', 'cancelled']);
+/** 票面五态词表（cr-1976 导出：宿主读面 tasks/list 的 status 入参按它校验——词表单源，读面不抄第二份） */
+export const TICKET_STATUSES: readonly TicketStatus[] = ['observed', 'working', 'recoverable', 'done', 'cancelled'];
+
+/** 在飞 / 等人票（<active_tickets> 候选集）：working / recoverable，或收束后仍等人（blockers 非空——等人是会话的待办事实，run 收束不出账）。壳 TicketStore.active() 与宿主读面同一份（cr-1976 并源） */
+export function isTicketActive(t: Ticket): boolean {
+  return t.status !== 'cancelled' && (t.status === 'working' || t.status === 'recoverable' || t.blockers.length > 0);
+}
+const TICKET_STATUS_SET = new Set<string>(TICKET_STATUSES);
 const OUTCOME_SET = new Set<string>(['ok', 'failed', 'cancelled']);
 /** 介入级别的高低序（recordIntervention 的 floor 抬升用） */
 const LEVEL_RANK: Record<CustodyLevel, number> = { nudge: 0, escalate: 1, stop: 2 };
@@ -905,7 +914,11 @@ function parseBlocker(raw: unknown, id: string): TicketBlocker {
   };
 }
 
-function parseTicket(raw: unknown, now: number): Ticket {
+/**
+ * 单票解析（cr-1976 导出：宿主侧 lead 票读面经本函数盘直读——与 TicketTable.fromJSON 同一解析，
+ * 读面不重写第二份）。now 只用于 createdAt 缺失的补值；坏形状抛错（fail-loud）。
+ */
+export function parseTicket(raw: unknown, now: number): Ticket {
   if (typeof raw !== 'object' || raw === null) bad('条目非对象', String(raw));
   const r = raw as Record<string, unknown>;
   const id = str(r.ticketId) ?? bad('条目缺 ticketId', String(r.ticketId));

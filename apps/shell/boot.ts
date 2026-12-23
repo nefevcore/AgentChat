@@ -1343,6 +1343,19 @@ export async function bootShell(
       meta: { agent: info.parentId ?? args.agentId },
     });
   });
+  // 票面变更旁带（cr-1976）：tasks/updated（壳内 subagent 行 emit——TicketStore 每次落盘后）→ event 帧
+  //（宿主直转同名前端帧——任务面板帧驱动重拉 tasks/list；载荷仅触发器，票体权威值 = RPC 盘直读）。
+  // 发射失败静默（瞬态；boot 期 reconcile 的落盘发生在 uplink 建立前——帧丢无害，RPC 读盘即真）。
+  ctx.on('tasks/updated', (change: { leadId?: string; ticketId?: string }) => {
+    if (change.ticketId === undefined) return;
+    emitStreamFrame({
+      stream: change.ticketId,
+      kind: 'event',
+      name: 'tasks/updated',
+      payload: change,
+      meta: { agent: change.leadId ?? args.agentId },
+    });
+  });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(transportHint, () => {

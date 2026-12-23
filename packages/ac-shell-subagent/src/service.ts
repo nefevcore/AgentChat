@@ -21,6 +21,8 @@
 // durable-interaction 仍 pending 且超 TTL → close('timeout')，closed 事件经既有订阅出账；TTL =
 // settings.subagent.ticketWaitingTimeoutMs，null / 0 = 不超时）；代答 answerOp 如实回 store 判定（closed 的提问
 // 代答落空不再报 answered）。
+// cr-1976 2026-12-24 第二批 B：TicketStore.onChange → emit tasks/updated（壳 boot 旁带成 event 帧；宿主读面
+// tasks/list | tasks/get 盘直读为权威——帧只决定前端何时重拉）。
 // ============================================================
 import { widenToolsForGating } from 'ac-agents';
 import { usageOf, type DispatchSettled, type RunFinish, type TicketUpdate } from 'ac-ticket-core';
@@ -338,7 +340,9 @@ export class ShellSubagentService extends Service {
     // 判定补「模型手里还有没有」（压缩边界 shadow 旧行而锚不动——cr-1645 同因）。
     this.executors = new ExecutorRegistry(this.dataRoot, this.agentId, () =>
       this.ctx.get('workspace', false) as { agentWorkdir(agentId: string): string } | undefined);
-    this.tickets = new TicketStore(this.dataRoot, this.agentId, (message) => this.ctx.logger.warn('[tickets] ' + message));
+    // cr-1976：每次落盘后 emit tasks/updated（载荷只做触发器——票体由宿主 RPC 盘直读；boot 旁带成 event 帧）
+    this.tickets = new TicketStore(this.dataRoot, this.agentId, (message) => this.ctx.logger.warn('[tickets] ' + message),
+      (change) => this.ctx.emit('tasks/updated', { leadId: this.agentId, ...change }));
     this.ticketAnchorFile = ticketAnchorFile(this.dataRoot, this.agentId);
     // cr-1973 等人事实接账（cr-1613 同形——等人是会话的待办事实，不是 run 的状态）：opened 按 key（= 子会话键）
     // 归「该会话最近的派活」记 blocker；replied ∪ closed 出账（审批卡消费方答复后不 close，只认 closed 会让

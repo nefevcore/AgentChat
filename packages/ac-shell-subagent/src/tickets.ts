@@ -12,6 +12,8 @@
 // 开 / 关分流，cr-1613 同形）、lineage 来处词 'inbound' → 'external'（上游票不在本账，不谎称来源）。
 // cr-1974 2026-12-23 残余收口：等人超时出账（waitingInteractionIds——票扫按 durable-interaction 现况 close 超龄
 // pending，closed 事件走既有订阅出账）。
+// cr-1976 2026-12-24 第二批 B：onChange 落盘回调——persist 是全部写方法的单一落盘口，rename 成功后
+// 恰一次回调（对账补结 / 等人出账等账面修正同样上报），service 据此 emit tasks/updated；写失败零回调。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -19,6 +21,7 @@ import { createHash } from 'node:crypto';
 import {
   RUN_FINISH_WORDS,
   TicketTable,
+  isTicketActive,
   usageOf,
   type DispatchSettled,
   type InteractionEvent,
@@ -32,6 +35,15 @@ import {
   type TicketUpdate,
 } from 'ac-ticket-core';
 
+/** 票面变更种类（cr-1976 tasks/updated 载荷）：按写方法命名——对账补结的落盘与帧路径同为 settled */
+export type TicketChangeKind = 'registered' | 'run-started' | 'settled' | 'interaction' | 'cancelled' | 'update';
+
+/** 票面变更（TicketStore.onChange 载荷；service 补 leadId 后 emit tasks/updated——帧只做触发器） */
+export interface TicketChange {
+  ticketId: string;
+  kind: TicketChangeKind;
+}
+
 /** 派活 requestId 词形：'spawn-' + 子会话 uuid（同壳任务一派活一会话；首信 deliver 的 requestId 同值——stop 整票时未起 run 的 removeQueued 以它为队列条目 id） */
 export const spawnRequestId = (uuid: string): string => 'spawn-' + uuid;
 
@@ -39,12 +51,15 @@ export class TicketStore {
   private readonly dir: string;
   private readonly scope: TicketScope;
   private readonly warn: (message: string) => void;
+  /** 落盘后回调（cr-1976）：全部写方法的单一落盘口是 persist——每次 rename 成功后恰一次；写失败零回调 */
+  private readonly onChange: ((change: TicketChange) => void) | undefined;
   private table: TicketTable;
 
-  constructor(dataRoot: string, leadId: string, warn: (message: string) => void) {
+  constructor(dataRoot: string, leadId: string, warn: (message: string) => void, onChange?: (change: TicketChange) => void) {
     this.dir = path.join(dataRoot, 'agents', leadId, 'tickets');
     this.scope = { channel: 'agent', openid: leadId };
     this.warn = warn;
+    this.onChange = onChange;
     this.table = this.load();
   }
 
@@ -87,25 +102,25 @@ export class TicketStore {
    *  cr-1613 等人是会话的待办事实，run 收束不出账；子提问即收束，不计就看不到等人）；等人置顶、新→旧 */
   active(): Ticket[] {
     return this.table.toJSON()
-      .filter((t) => t.status !== 'cancelled' && (t.status === 'working' || t.status === 'recoverable' || t.blockers.length > 0))
+      .filter(isTicketActive) // 谓词并源 ac-ticket-core（cr-1976）
       .sort((a, b) => Number(b.blockers.length > 0) - Number(a.blockers.length > 0) || b.createdAt - a.createdAt);
   }
 
   register(input: Omit<RegisterInput, 'scope'>): Ticket {
     const ticket = this.table.register({ scope: this.scope, ...input });
-    this.persist(ticket);
+    this.persist(ticket, 'registered');
     return ticket;
   }
 
   onRunStarted(frame: RunStartedFrame): boolean {
     const bound = this.table.onRunStarted(frame);
-    if (bound) this.persist(this.table.get(frame.ticketId)!);
+    if (bound) this.persist(this.table.get(frame.ticketId)!, 'run-started');
     return bound;
   }
 
   onRunSettled(frame: RunSettledFrame): DispatchSettled | null {
     const settled = this.table.onRunSettled(frame);
-    if (settled !== null) this.persist(this.table.get(settled.ticketId)!);
+    if (settled !== null) this.persist(this.table.get(settled.ticketId)!, 'settled');
     return settled;
   }
 
@@ -122,7 +137,7 @@ export class TicketStore {
     const dirty = holders();
     if (!this.table.onInteraction(event)) return false;
     for (const id of holders()) dirty.add(id);
-    for (const id of dirty) this.persist(this.table.get(id)!);
+    for (const id of dirty) this.persist(this.table.get(id)!, 'interaction');
     return true;
   }
 
@@ -161,24 +176,25 @@ export class TicketStore {
         this.table.onRunStarted({ conversationId: dispatch.conversationId, runId: end.run, ticketId: ticket.ticketId, requestId: dispatch.requestId });
       }
       if (this.table.onRunSettled({ conversationId: dispatch.conversationId, runId: end.run, finish: end.finish as RunFinish, usage: usageOf(end.usage) }) === null) continue;
-      this.persist(this.table.get(ticket.ticketId)!);
+      this.persist(this.table.get(ticket.ticketId)!, 'settled');
       settled++;
     }
     return settled;
   }
 
-  /** 取消：账面 cancelled（确定）；返回取消前的票面快照（在飞派活清单供调用方 interrupt / removeQueued）；未知票 → undefined */
+  /** 取消：账面 cancelled（确定）；返回取消前的票面快照（在飞派活清单供调用方 interrupt / removeQueued）；未知票 → undefined；
+   *  已撤回再撤 → 账面不变不落盘（幂等——此前无脑重写同内容，cr-1976 起零回调不发触发帧） */
   cancel(ticketId: string): Ticket | undefined {
     const before = this.table.get(ticketId);
-    if (before === undefined) return undefined;
+    if (before === undefined || before.status === 'cancelled') return before;
     this.table.cancel(ticketId);
-    this.persist(this.table.get(ticketId)!);
+    this.persist(this.table.get(ticketId)!, 'cancelled');
     return before;
   }
 
   appendUpdate(ticketId: string, update: Omit<TicketUpdate, 'at'>): TicketUpdate | undefined {
     const entry = this.table.appendUpdate(ticketId, update);
-    if (entry !== undefined) this.persist(this.table.get(ticketId)!);
+    if (entry !== undefined) this.persist(this.table.get(ticketId)!, 'update');
     return entry;
   }
 
@@ -213,8 +229,9 @@ export class TicketStore {
     }
   }
 
-  /** 一票一文件原子写（tmp + rename）；写失败告警不抛——账是增强不是依赖（架构档 P8） */
-  private persist(ticket: Ticket): void {
+  /** 一票一文件原子写（tmp + rename）；写失败告警不抛——账是增强不是依赖（架构档 P8）。rename 成功后经
+   *  onChange 报变更（cr-1976——单点：账面修正与事件性写点同一口径）；返回是否落盘成功 */
+  private persist(ticket: Ticket, kind: TicketChangeKind): boolean {
     const file = path.join(this.dir, ticket.ticketId + '.json');
     try {
       fs.mkdirSync(this.dir, { recursive: true });
@@ -222,7 +239,10 @@ export class TicketStore {
       fs.renameSync(file + '.tmp', file);
     } catch (err: unknown) {
       this.warn('票落盘失败（' + ticket.ticketId + '）：' + String(err));
+      return false;
     }
+    this.onChange?.({ ticketId: ticket.ticketId, kind });
+    return true;
   }
 }
 

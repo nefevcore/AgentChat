@@ -9,9 +9,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
+  TICKET_STATUSES,
   TICKET_UPDATES_CAP,
   TicketRejectedError,
   TicketTable,
+  parseTicket,
   usageOf,
   type RegisterInput,
   type TicketScope,
@@ -680,6 +682,22 @@ describe('序列化往返（toJSON / fromJSON）', () => {
       dispatches: [{ requestId: 'R1', conversationId: CONV, delivery: 'queue', round: 1 }],
       blockers: [], interventions: [], createdAt: 42,
     });
+  });
+
+  // cr-1976：宿主侧 lead 票读面（ac-host-rows agent-tickets）盘直读经 parseTicket——导出面即 fromJSON 的单票解析
+  it('parseTicket 导出（cr-1976）：与 fromJSON 同口径——旧词 inbound 宽进 / 坏形状 fail-loud / createdAt 缺失补 now；TICKET_STATUSES 词表', () => {
+    const ok = {
+      ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
+      dispatches: [], blockers: [], interventions: [],
+    };
+    expect(parseTicket({ ...ok, parent: { ticketId: 'in-1', kind: 'inbound' } }, 42))
+      .toEqual({ ...ok, parent: { ticketId: 'in-1', kind: 'external' }, createdAt: 42 });
+    expect(() => parseTicket({ ...ok, status: 'paused' }, 42)).toThrow('未知状态');
+    expect(() => parseTicket({ ...ok, updates: 'x' }, 42)).toThrow('updates 非数组');
+    expect(() => parseTicket('x', 42)).toThrow('非对象');
+    expect(TICKET_STATUSES).toEqual(['observed', 'working', 'recoverable', 'done', 'cancelled']);
+    // 词表即 fromJSON 的判据：五态全部可解析
+    for (const s of TICKET_STATUSES) expect(parseTicket({ ...ok, status: s }, 42).status).toBe(s);
   });
 
   it('零 cordis 依赖：package.json 无运行时依赖，源码只 import node 内建', () => {

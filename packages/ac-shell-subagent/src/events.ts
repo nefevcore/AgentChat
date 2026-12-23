@@ -13,6 +13,7 @@
 // 'timeout'（主线词汇；本服务不发但类型面不窄于主线）。
 // ============================================================
 import type {} from '@agentchat/cordis';
+import type { TicketChangeKind } from './tickets.ts';
 
 /** 变更后投影载荷（主线 SubagentInfo 同形——status/displayStatus 开放串） */
 export interface SubagentUpdatedInfo {
@@ -46,5 +47,13 @@ declare module '@agentchat/cordis' {
      * @scope subagent
      */
     'subagents/ask'(asking: { childId: string; interactionId: string; questions: Array<{ question: string; options: string[]; multi?: true }> }): void;
+    /**
+     * 票面变更通知（emit，cr-1976）：ShellSubagentService 在 TicketStore 每次落盘后发射（persist 单点——
+     * 对账补结 / 等人出账等账面修正同样上报）。载荷只做触发器（lead / 票 / 变更种类），票体权威值由
+     * 宿主 tasks/list | tasks/get 盘直读；壳 boot 旁带成 event 帧直通前端（面板帧驱动重拉）。
+     * @mode emit
+     * @scope subagent
+     */
+    'tasks/updated'(change: { leadId: string; ticketId: string; kind: TicketChangeKind }): void;
   }
 }

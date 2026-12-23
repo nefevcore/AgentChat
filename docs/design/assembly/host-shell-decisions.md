@@ -489,6 +489,15 @@ cr-825 批三（工具目录静态化）：声明面定形「生成器真装配 
 （bootShell 真装配 dump，注册代码单源派生）+ parity 对账锁，tools/list
 冷面零拉起、tool-defs 壳缺席静态算（ac-agents 收窄纯函数复用）。
 
+cr-1976（2026-12-24）判例——lead 票读面（`agents/<leadId>/tickets/*.json`，壳
+TicketStore 单写者）：truth 在盘 → web-api 行内 RPC `tasks/list` / `tasks/get` 盘直读
+（读函数住 ac-host-rows 纯模块 `agent-tickets.ts`、解析经 ac-ticket-core `parseTicket`
+单源 + per-file 指纹缓存），**不立宿主读服务行**（R0b 三问皆否：无宿主侧跨行消费方 /
+摘除降级对任何读面都成立 / 与 `subagents/list` 同生命周期同 deps）；变更通知 = 壳
+persist 单点 emit `tasks/updated` → boot 旁带 `kind:'event'` 直通帧，帧载荷仅触发器
+（lead / 票 / 变更种类）、权威值恒在 RPC——subagents / jobs 面板同构。升格为行的触发
+条件 = 宿主侧跨行消费方出现（custody 跨账停滞判定 / 注意力聚合 / 保留策略）。
+
 # 〈菜单合成原语与行词汇纪律〉（2026-11-12 立项定向，cr-1022/1025——批1 引擎已落地〔cr-1027〕，批 2-4 换轨中）
 
 装配第二模型（menu-assembly.md）的词汇层裁决。根因定性（cr-1025）：行集层的

@@ -2850,6 +2850,9 @@ importers:
       ac-source-core:
         specifier: workspace:*
         version: link:../ac-source-core
+      ac-ticket-core:
+        specifier: workspace:*
+        version: link:../ac-ticket-core
       ac-timer-core:
         specifier: workspace:*
         version: link:../ac-timer-core

@@ -41,7 +41,8 @@
     "ac-session-index": "workspace:*",
     "ac-credentials-core": "workspace:*",
     "ac-core-utils": "workspace:*",
-    "ac-sandbox-core": "workspace:*"
+    "ac-sandbox-core": "workspace:*",
+    "ac-ticket-core": "workspace:*"
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",

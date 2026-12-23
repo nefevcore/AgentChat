@@ -13,6 +13,8 @@
 //   ticket·delete 互斥、interrupt 落空不计、表级坏空表、续聊 run 不绑账
 // 第二步第一批（cr-1973）：对账补结（已绑按 runId / 未绑按驱动信封 id 补绑 / boot 即扫 / 坏账本跳过 / 不投通知）、
 //   等人事实接账（opened 记 / replied·closed 出 / <active_tickets> 列等人票）、lineage 词 external
+// 第二批 B（cr-1976）：TicketStore.onChange 落盘单点回调 → 壳 emit tasks/updated（每种写方法恰一次；写失败 /
+//   无落盘零回调；对账补结与超时出账等账面修正同样上报）——帧只做触发器，票体由宿主 RPC 盘直读
 // 轻量桩（cr1963 / cr1968 同形）：tools 按名捕获 / conversation 记录投递与快照——不起 LLM 与账本。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -914,6 +916,101 @@ describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事�
         const tt = await boot({ settingsOf: () => ({ ticketWaitingTimeoutMs: v }) });
         try { expect(ttlOf(tt.svc), String(v)).toBe(want); } finally { await tt.dispose(); }
       }
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1976 tasks/updated：TicketStore.onChange 单点回调 → 壳 emit（帧只做触发器，票体由宿主 RPC 盘直读）', () => {
+  /** 订阅在 boot 之后——只收订阅后的落盘（boot 期 reconcile 的 emit 发生在 uplink 建立前，帧丢无害） */
+  const listen = (t: Tree) => {
+    const seen: Array<{ leadId: string; ticketId: string; kind: string }> = [];
+    t.ctx.on('tasks/updated', (c: { leadId: string; ticketId: string; kind: string }) => { seen.push({ ...c }); });
+    return seen;
+  };
+
+  it('每种写方法落盘后恰一次 emit { leadId, ticketId, kind }：registered / run-started / update / interaction / settled / cancelled；无落盘的调用零 emit', async () => {
+    const t = await boot();
+    try {
+      const seen = listen(t);
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '帧' } });
+      const id = String(a.output?.ticketId);
+      const uuid = String(a.output?.subagent_id);
+      emitStarted(t, uuid, 'run-a', id);
+      submit(t, uuid, id, { result: '中途进展' }, {}, 'run-a');
+      t.ctx.emit('durable-interaction/opened', { id: 'dur-1', key: uuid } as never);
+      t.ctx.emit('durable-interaction/replied', { id: 'dur-1' } as never);
+      emitAfterRun(t, uuid, 'run-a', { finish: 'completed' });
+      expect(seen).toEqual([
+        { leadId: 'a', ticketId: id, kind: 'registered' },
+        { leadId: 'a', ticketId: id, kind: 'run-started' },
+        { leadId: 'a', ticketId: id, kind: 'update' },
+        { leadId: 'a', ticketId: id, kind: 'interaction' },
+        { leadId: 'a', ticketId: id, kind: 'interaction' },
+        { leadId: 'a', ticketId: id, kind: 'settled' },
+      ]);
+      // 无落盘零回调：续聊 run 不绑账 / 已结算的帧重放 / 非派活会话 / lead 自己的提问（无派活归属）
+      emitStarted(t, uuid, 'run-a2', id);
+      emitAfterRun(t, uuid, 'run-a', { finish: 'completed' });
+      emitStarted(t, 'other-conv', 'run-z', id);
+      t.ctx.emit('durable-interaction/opened', { id: 'dur-2', key: LEAD } as never);
+      expect(seen).toHaveLength(6);
+      // 整票取消 → cancelled；再撤幂等零回调
+      await t.tools.stop_subagent!.execute({ ticket: id }, CALL);
+      expect(seen[6]).toEqual({ leadId: 'a', ticketId: id, kind: 'cancelled' });
+      await t.tools.stop_subagent!.execute({ ticket: id }, CALL);
+      expect(seen).toHaveLength(7);
+    } finally { await t.dispose(); }
+  });
+
+  it('TicketStore 直构：写失败（票目录被普通文件占位 → mkdir 失败）零回调 + 告警；未传 onChange 的三参形态照常；onInteraction 跨票出账持票各一次', () => {
+    const warns: string[] = [];
+    const changes: string[] = [];
+    fs.writeFileSync(TICKETS_DIR, 'not a dir'); // 装表 readdir 抛 → 空表；落盘 mkdir 撞文件 → 失败
+    const store = new TicketStore(ROOT, 'a', (m) => warns.push(m), (c) => changes.push(c.kind + ':' + c.ticketId));
+    const failed = store.register({ requestId: 'r-1', conversationId: 'c-1', delivery: 'queue', decision: 'x' }); // 账面照记（账是增强不是依赖）
+    expect(warns.join('\n')).toContain('票落盘失败（' + failed.ticketId + '）');
+    expect(changes).toEqual([]);
+    expect(fs.readFileSync(TICKETS_DIR, 'utf-8')).toBe('not a dir');
+    fs.rmSync(TICKETS_DIR);
+    // 同一 interaction 先后由两张票持有：开 → 票一；再按票二的会话开同 id → 持票前后并集都落盘（票一重写一次）；
+    // 关 → 两票各落盘一次——每次落盘各一次回调
+    const t1 = store.register({ requestId: 'r-2', conversationId: 'c-2', delivery: 'queue', decision: 'x' });
+    const t2 = store.register({ requestId: 'r-3', conversationId: 'c-3', delivery: 'queue', decision: 'x' });
+    changes.length = 0;
+    expect(store.onInteraction({ phase: 'opened', interactionId: 'dur-x', key: 'c-2' })).toBe(true);
+    expect(store.onInteraction({ phase: 'opened', interactionId: 'dur-x', key: 'c-3' })).toBe(true);
+    expect(store.onInteraction({ phase: 'closed', interactionId: 'dur-x' })).toBe(true);
+    expect(changes).toEqual(['interaction:' + t1.ticketId, 'interaction:' + t1.ticketId, 'interaction:' + t2.ticketId, 'interaction:' + t1.ticketId, 'interaction:' + t2.ticketId]);
+    // 既有调用形态（三参）照常
+    const bare = new TicketStore(ROOT, 'a', () => { throw new Error('不该告警'); });
+    expect(bare.register({ requestId: 'r-4', conversationId: 'c-4', delivery: 'queue', decision: 'x' }).ticketId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('账面修正同样上报：对账补结 → settled；等人超时 close(timeout) 经 closed 事件出账 → interaction；再扫幂等零回调', async () => {
+    vi.useFakeTimers();
+    // durable store 的 createdAt 是进程内单调钟（cr-1974 用例基线到 T0 + 4 天）——本例取 T0 + 5 天，防前例高水位把 open 顶到未来
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z').getTime());
+    const t = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
+    try {
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '补结' } });
+      const id = String(a.output?.ticketId);
+      const uuid = String(a.output?.subagent_id);
+      emitStarted(t, uuid, 'run-a', id);
+      const seen = listen(t);
+      seedRunEnd(uuid, [runEndRow('run-a', 'completed', { timestamp: Date.now(), seq: 2 })]);
+      expect(t.svc.reconcileTickets()).toBe(1);
+      expect(seen).toEqual([{ leadId: 'a', ticketId: id, kind: 'settled' }]);
+      expect(t.svc.reconcileTickets()).toBe(0); // 已收口不再计、不再报
+      expect(seen).toHaveLength(1);
+      // 等人入账（opened）→ 超 TTL → close(timeout) → closed 事件走既有订阅出账
+      const ask = t.ctx.durableInteraction.open({ key: uuid, kind: 'ask_questions', payload: { questions: [] } });
+      expect(seen[1]).toEqual({ leadId: 'a', ticketId: id, kind: 'interaction' });
+      vi.setSystemTime(Date.now() + 1_001);
+      expect(t.svc.expireWaitingTickets()).toBe(1);
+      expect(t.ctx.durableInteraction.get(ask.id)).toMatchObject({ state: 'closed', closedReason: 'timeout' });
+      expect(seen.slice(2)).toEqual([{ leadId: 'a', ticketId: id, kind: 'interaction' }]);
+      expect(t.svc.expireWaitingTickets()).toBe(0);
+      expect(seen).toHaveLength(3);
     } finally { await t.dispose(); }
   });
 });

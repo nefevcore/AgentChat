@@ -169,6 +169,10 @@ export {
   workspaceTree,
   workspaceTreeBase,
 } from './workspace-files.ts';
+// lead 票宿主侧只读面（cr-1976）：agents/<leadId>/tickets/ 盘直读纯函数（解析经 ac-ticket-core parseTicket 单源；
+// RPC 编排住 ac-host-webui face-shell——不立行；未来立 ctx.tasks 行时零搬运）
+export { listAgentTickets, readAgentTicket, ticketStatusOf } from './agent-tickets.ts';
+export type { TaskListFilter, TaskListResult, TaskView } from './agent-tickets.ts';
 export type {
   WorkspaceContext,
   WorkspaceFileResult,
