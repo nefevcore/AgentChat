@@ -5064,6 +5064,102 @@
    "refs": [
     1974
    ]
+  },
+  "1976": {
+   "status": "done",
+   "scopes": [
+    "#subagent",
+    "#tickets"
+   ],
+   "refs": [
+    1970,
+    1973
+   ]
+  },
+  "1977": {
+   "status": "done",
+   "scopes": [
+    "#bugfix",
+    "#shell"
+   ],
+   "refs": [
+    382,
+    718,
+    1481
+   ]
+  },
+  "1978": {
+   "status": "done",
+   "scopes": [
+    "#tickets",
+    "#shell"
+   ],
+   "refs": [
+    1970,
+    1973,
+    1974,
+    1976
+   ]
+  },
+  "1979": {
+   "status": "done",
+   "scopes": [
+    "#tickets",
+    "#webui"
+   ],
+   "refs": [
+    1976,
+    1978,
+    1890
+   ]
+  },
+  "1980": {
+   "status": "done",
+   "scopes": [
+    "#help",
+    "#disclosure"
+   ],
+   "refs": [
+    1801,
+    1935
+   ]
+  },
+  "1981": {
+   "status": "done",
+   "scopes": [
+    "#settings",
+    "#shell"
+   ],
+   "refs": []
+  },
+  "1982": {
+   "status": "done",
+   "scopes": [
+    "#session",
+    "#archive"
+   ],
+   "refs": [
+    1932,
+    1951
+   ]
+  },
+  "1983": {
+   "status": "done",
+   "scopes": [
+    "#bugfix",
+    "#host"
+   ],
+   "refs": [
+    1977
+   ]
+  },
+  "1985": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#ui-cards"
+   ],
+   "refs": []
   }
  }
 }
