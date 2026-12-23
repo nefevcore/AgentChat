@@ -1,6 +1,6 @@
 {
- "scannedHead": "c3e9b0beb8efec4af0b20de7916c18c1ccadd91a",
- "generatedAt": "2026-12-22T15:58:20.010Z",
+ "scannedHead": "785ea3864e8be397594f8f4709723fed4c1c8299",
+ "generatedAt": "2026-12-23T00:34:07.060Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4238,6 +4238,11 @@
     "sha": "f5a3dd1579562fb474fc12a8750be49afe43d52a",
     "date": "2026-12-19",
     "subject": "feat(prompt): cr-1865/1866 system prompt 环境域补全 + 预览面快照陈旧检测。cr-1865：新增 ENV_PLATFORM@205 [平台环境]（ac-agent-loop 静态段——AgentChat 平台身份：Agent 常驻实体 / 能力插件行装配可插拔 / 工作区分层）；复活 ENV_WORKDIR@200 [工作目录] 段（cr-955 随 ac-workspace 行整体删除后无注册方、位号空悬——注册方改 ac-shell-conversation workdir-section.ts，正文 = 工作目录 / Agent 私有工作区 / 路径穿透白名单，路径全走 ctx.workspace 垫片与沙箱执行同源；挂载变化由 ④ 通知升 ③ 重算，workspaceNotice 单源句在重算路径补发、deliverSettingsNotice 两通道共用）；GUIDELINES_ARTIFACTS 补图片内嵌展示引导（markdown 图片语法 + 前端路径词表 files/…/绝对路径 + 数据根内可内嵌 / 范围外 <file> 入口——按 useMarkdown 真实链路写，不承诺范围外内嵌）；SystemPromptPanel 段名补「平台环境」。cr-1866：singles 预览读前缀快照前比对注册面 sectionSet/sectionOrders（复用 sectionFingerprintKeys，与 syncPrefixSnapshot 的 orderDrift 同源）——段集新增 / 段位漂移 → 预览改走注册面求值（只读不落盘，③ 重算仍是真实 run 入口唯一重写通道）；正文域 sectionTexts 不在判定面；cr-944 前无指纹键存量快照按陈旧处理。根因：__standard__ 会话自部署后未跑 run、③ 重算未触发，面板镜像旧快照 → 新段不可见。存量精确断言适配 10 处（预览 system 恒以 [平台环境] 开头 / 段缺席改 not.toContain）；新增 sections 位序恒注册 / workdir 三形态 / 挂载变化重算+通知幂等 / artifacts 门控正文 / cr-1866 四形态用例。unit 5444 + 全量 5571 全绿（ac-browser 真 Chromium 用例全量并发抖动单跑绿）；设计文档 decentralization-plan §3 表更正 + materialization-plan 状态行；详情 cr/logs/cr-1865.md、cr-1866.md"
+   },
+   {
+    "sha": "766379463296763ac2e659a213c6ac5fd3b9aed1",
+    "date": "2026-12-23",
+    "subject": "fix(inbound): cr-1952 GUIDELINES_INBOUND 段补显式 order 358——非 SECTION_ORDER 惯例名缺 order 被壳侧 host-face-client 段位解析拒装（cr-1404 起判定者 system prompt 从未含该段；warn 自 cr-1941 stderr exporter 才落盘可见）；face.test + client-row.test 补回归锁（壳侧段位解析此前零覆盖）"
    }
   ],
   "946": [
@@ -7581,6 +7586,11 @@
     "sha": "57857ae9c6f4b30023b91bcf9cfca5ba902bfa58",
     "date": "2026-12-01",
     "subject": "fix(archive): cr-1480 session_digest 幽灵指令修复——授权从 pending 时间窗改 run meta 绑定（cr-1404 通道：deliver.meta → LoopRunRequest.meta → ToolCall.meta，run_code 子调用继承）；拒绝文案可行动化（旧指令已失效勿重试）；waitForReviewRun 弃 runId 前缀猜测改收束时刻判据（busy 排队不再必然空等 11 分钟）"
+   },
+   {
+    "sha": "766379463296763ac2e659a213c6ac5fd3b9aed1",
+    "date": "2026-12-23",
+    "subject": "fix(inbound): cr-1952 GUIDELINES_INBOUND 段补显式 order 358——非 SECTION_ORDER 惯例名缺 order 被壳侧 host-face-client 段位解析拒装（cr-1404 起判定者 system prompt 从未含该段；warn 自 cr-1941 stderr exporter 才落盘可见）；face.test + client-row.test 补回归锁（壳侧段位解析此前零覆盖）"
    }
   ],
   "1434": [
@@ -14076,6 +14086,11 @@
     "sha": "368409c8e5a1d21debaa7b954bd5e834abc145d4",
     "date": "2026-12-22",
     "subject": "feat(session,inbound): cr-1932/1936/1938/1941/1942/1944~1950 投递槽会话链路——deliverable 派生、归档整理轮载体、dispatch 契约文案、结束通知转投、inbox 归属闸、read_conversation 缺省带 meta"
+   },
+   {
+    "sha": "766379463296763ac2e659a213c6ac5fd3b9aed1",
+    "date": "2026-12-23",
+    "subject": "fix(inbound): cr-1952 GUIDELINES_INBOUND 段补显式 order 358——非 SECTION_ORDER 惯例名缺 order 被壳侧 host-face-client 段位解析拒装（cr-1404 起判定者 system prompt 从未含该段；warn 自 cr-1941 stderr exporter 才落盘可见）；face.test + client-row.test 补回归锁（壳侧段位解析此前零覆盖）"
    }
   ],
   "1942": [
@@ -14179,6 +14194,23 @@
     "sha": "c6d49fe709e3f7d0874d4c33e9c4eb9d6134dcf5",
     "date": "2026-12-22",
     "subject": "feat(platform): cr-1951 渐进暴露轴——invoke 能力行：tc-base 面 run 事实进面的载体不进 request.tools（拆延迟面经 invoke 按名可达），整理轮 KV 前缀不再因 session_digest 进面重置"
+   },
+   {
+    "sha": "60e35abf87b61f1c21f1481b523954d860f3717c",
+    "date": "2026-12-22",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1951 三笔功能提交）"
+   }
+  ],
+  "1952": [
+   {
+    "sha": "785ea3864e8be397594f8f4709723fed4c1c8299",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1952 登记 + 详情正本（cr/logs/cr-1952.md：现场 / 根因 / 改动面 / 验证 / 边界）"
+   },
+   {
+    "sha": "766379463296763ac2e659a213c6ac5fd3b9aed1",
+    "date": "2026-12-23",
+    "subject": "fix(inbound): cr-1952 GUIDELINES_INBOUND 段补显式 order 358——非 SECTION_ORDER 惯例名缺 order 被壳侧 host-face-client 段位解析拒装（cr-1404 起判定者 system prompt 从未含该段；warn 自 cr-1941 stderr exporter 才落盘可见）；face.test + client-row.test 补回归锁（壳侧段位解析此前零覆盖）"
    }
   ]
  }
