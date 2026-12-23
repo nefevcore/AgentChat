@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-tickets/client/ticketsApi.ts —— 任务账 RPC 前端契约
+// ac-client-ui-tickets/client/ticketsApi.ts —— 任务账 RPC 前端契约 + 前台树派生
 //
 // 读面与控面，与 ac-inbound-row 的注册面一一对应（superagent-tickets-plan
 // §3.7 / §9；cr-1890 前台会话入口；cr-1899 判定会话全局一条）：
@@ -8,16 +8,31 @@
 //   {action:'stop'|'retry', ticketId}
 //     → {ok, revoked?} / {ok:false, error}
 //
-// 票面 = ac-ticket-core Ticket 的 JSON（读面整票回传；派活条目由宿主补执行者
-// agentId——注册表 meta 反查，账面不存）；reception[] = 判定会话索引（恒 ≤ 1 条
-// ——置顶于树之上）；channels[] = 通道索引（树根）。本文件只取展示与控面需要的
-// 字段，多余字段原样留存不解释。RPC 失败 → null（面板按不可用空态降级——前端行与
-// 后端行双向可摘除，不抛错）。
+// 票面 = ac-ticket-core Ticket 的 JSON（读面整票回传；两账同源——lead 票读面
+// tasks/list 住 leadTickets.ts，复用本文件的票面窄化 asTicket）；reception[] = 判定会话
+// 索引（恒 ≤ 1 条——置顶于树之上）；channels[] = 通道索引（树根）。本文件只取展示
+// 与控面需要的字段，多余字段原样留存不解释。RPC 失败 → null（面板按不可用空态降级
+// ——前端行与后端行双向可摘除，不抛错）。
+//
+// cr-1979：前台树两源建树 buildReceptionTree(snap, leads)——inbound 通道根 + lead 票
+// 「Agent 任务」根按 lead 子组；两本账不合并成一个列表再切，账的边界在签名上可见。
+// 等人口径按账显式分叉（waitingOf：inbound = working ∧ blockers；lead = ¬cancelled ∧
+// blockers——宿主 isTicketWaiting 同式；与 isTicketActive 的差集 = done/recoverable ∧ blockers，done 仍等人可见）。派活条目的执行者
+// agentId 不再窄化（I15 死字段收口：面板无显示消费方，cr-1892 起票叶不画执行者名）。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
+import type { LeadSnapshot, WireLeadTicket } from './leadTickets.ts';
 
 export type TicketStatus = 'observed' | 'working' | 'recoverable' | 'done' | 'cancelled';
 export type DispatchOutcome = 'ok' | 'failed' | 'cancelled';
+
+/** 派活用量（run 收束落条目；预算看护的累计面——面板只透传不解释） */
+export interface WireUsage {
+  readonly promptAccumulated: number;
+  readonly completion: number;
+  readonly totalAccumulated?: number;
+  readonly steps: number;
+}
 
 /** 派活边（票 → 会话）——只取展示字段 */
 export interface WireDispatch {
@@ -31,8 +46,7 @@ export interface WireDispatch {
   /** 缺席 = 在飞 */
   outcome?: DispatchOutcome;
   reason?: string;
-  /** 执行者（宿主读侧补：注册表 meta 的 agentId；不可辨 = 缺席） */
-  agentId?: string;
+  usage?: WireUsage;
 }
 
 /** 等人事实：在飞派活上未关闭的 interaction */
@@ -67,10 +81,32 @@ export interface WireTicket {
   thread?: string;
   readonly createdAt: number;
   endedAt?: number;
+  /** 来处（cr-1970 lineage）：另一张 agent 票 / external——面板不消费（并列呈现，不嵌套），契约整票同形故窄化 */
+  parent?: WireTicketParent;
+  /** 时间线（cr-1970）：执行会话中途登记型 submit；缺席 = 从未更新（叶 title 取末条） */
+  updates?: WireTicketUpdate[];
+}
+
+/** 票的来处（external = 上游不在本账 / agent = 子开孙） */
+export interface WireTicketParent {
+  readonly ticketId: string;
+  readonly kind: 'external' | 'agent';
+}
+
+export type TicketUpdateKind = 'note' | 'milestone' | 'blocked';
+
+/** 票面更新（append-only 时间线条目） */
+export interface WireTicketUpdate {
+  readonly at: number;
+  readonly from: string;
+  readonly kind: TicketUpdateKind;
+  readonly summary: string;
+  readonly artifacts?: string[];
 }
 
 /**
- * 判定会话索引项（cr-1899 全局一条：key 恒 'global'）。channel / openid 是旧宿主
+ * 判定会话索引项（cr-1899 全局一条：key 恒 'global'）。
+channel / openid 是旧宿主
  * （每通道 / channel:openid 一条时代）的词形——可选只读兼容，树不再按它分根。
  */
 export interface WireReception {
@@ -105,6 +141,19 @@ export interface TicketActionResult {
   revoked?: string[];
 }
 
+/** 派活用量窄化（形状不对整条缺席——面板只透传） */
+function asUsage(v: unknown): WireUsage | undefined {
+  if (v === null || typeof v !== 'object') return undefined;
+  const u = v as Record<string, unknown>;
+  if (typeof u.promptAccumulated !== 'number' || typeof u.completion !== 'number' || typeof u.steps !== 'number') return undefined;
+  return {
+    promptAccumulated: u.promptAccumulated,
+    completion: u.completion,
+    ...(typeof u.totalAccumulated === 'number' ? { totalAccumulated: u.totalAccumulated } : {}),
+    steps: u.steps,
+  };
+}
+
 /** 派活条目窄化：缺主键的条目丢弃（渲染只依赖 requestId / conversationId） */
 function asDispatches(v: unknown): WireDispatch[] {
   if (!Array.isArray(v)) return [];
@@ -113,6 +162,7 @@ function asDispatches(v: unknown): WireDispatch[] {
     if (x === null || typeof x !== 'object') continue;
     const d = x as Record<string, unknown>;
     if (typeof d.requestId !== 'string' || typeof d.conversationId !== 'string') continue;
+    const usage = asUsage(d.usage);
     out.push({
       requestId: d.requestId,
       conversationId: d.conversationId,
@@ -122,7 +172,7 @@ function asDispatches(v: unknown): WireDispatch[] {
       ...(typeof d.finish === 'string' ? { finish: d.finish } : {}),
       ...(d.outcome === 'ok' || d.outcome === 'failed' || d.outcome === 'cancelled' ? { outcome: d.outcome } : {}),
       ...(typeof d.reason === 'string' ? { reason: d.reason } : {}),
-      ...(typeof d.agentId === 'string' && d.agentId !== '' ? { agentId: d.agentId } : {}),
+      ...(usage !== undefined ? { usage } : {}),
     });
   }
   return out;
@@ -152,41 +202,76 @@ function asInterventions(v: unknown): WireIntervention[] {
   });
 }
 
-/** 票面形状窄化（坏载荷按无票处理，不让渲染崩；缺失的后加字段给安全缺省） */
+/** 票的来处窄化（两键皆合法才带） */
+function asParent(v: unknown): WireTicketParent | undefined {
+  if (v === null || typeof v !== 'object') return undefined;
+  const p = v as Record<string, unknown>;
+  if (typeof p.ticketId !== 'string' || (p.kind !== 'external' && p.kind !== 'agent')) return undefined;
+  return { ticketId: p.ticketId, kind: p.kind };
+}
+
+/** 时间线窄化（缺主键 / 词形不符的条目丢弃；非数组 = 字段缺席） */
+function asUpdates(v: unknown): WireTicketUpdate[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.flatMap((x): WireTicketUpdate[] => {
+    if (x === null || typeof x !== 'object') return [];
+    const u = x as Record<string, unknown>;
+    if (typeof u.at !== 'number' || typeof u.from !== 'string' || typeof u.summary !== 'string') return [];
+    if (u.kind !== 'note' && u.kind !== 'milestone' && u.kind !== 'blocked') return [];
+    return [{
+      at: u.at,
+      from: u.from,
+      kind: u.kind,
+      summary: u.summary,
+      ...(Array.isArray(u.artifacts) ? { artifacts: u.artifacts.filter((a): a is string => typeof a === 'string') } : {}),
+    }];
+  });
+}
+
+/** 单票形状窄化（两账共用：inbound 读面 + lead 读面 leadTickets.ts）；坏载荷 → null，缺失的后加字段给安全缺省 */
+export function asTicket(x: unknown): WireTicket | null {
+  if (x === null || typeof x !== 'object') return null;
+  const t = x as Record<string, unknown>;
+  const scope = t.scope as Record<string, unknown> | null | undefined;
+  if (typeof t.ticketId !== 'string'
+    || scope === null || typeof scope !== 'object'
+    || typeof scope.channel !== 'string'
+    || typeof scope.openid !== 'string'
+    || typeof t.status !== 'string'
+    || typeof t.round !== 'number'
+    || typeof t.decision !== 'string'
+    || typeof t.createdAt !== 'number'
+    || !Array.isArray(t.dispatches)
+    || !Array.isArray(t.blockers)) return null;
+  const parent = asParent(t.parent);
+  const updates = asUpdates(t.updates);
+  return {
+    ticketId: t.ticketId,
+    scope: { channel: scope.channel, openid: scope.openid },
+    status: t.status as TicketStatus,
+    round: t.round,
+    origin: Array.isArray(t.origin) ? t.origin.filter((o): o is string => typeof o === 'string') : [],
+    decision: t.decision,
+    dispatches: asDispatches(t.dispatches),
+    blockers: asBlockers(t.blockers),
+    interventions: asInterventions(t.interventions),
+    ...(typeof t.thread === 'string' ? { thread: t.thread } : {}),
+    ...(parent !== undefined ? { parent } : {}),
+    ...(updates !== undefined ? { updates } : {}),
+    createdAt: t.createdAt,
+    ...(typeof t.endedAt === 'number' ? { endedAt: t.endedAt } : {}),
+  };
+}
+
+/** 票面列表窄化（坏载荷按无票处理，不让渲染崩） */
 function asTickets(v: unknown): WireTicket[] {
   if (!Array.isArray(v)) return [];
-  const out: WireTicket[] = [];
-  for (const x of v) {
-    if (x === null || typeof x !== 'object') continue;
-    const t = x as Record<string, unknown>;
-    const scope = t.scope as Record<string, unknown> | null | undefined;
-    if (typeof t.ticketId !== 'string'
-      || scope === null || typeof scope !== 'object'
-      || typeof scope.channel !== 'string'
-      || typeof scope.openid !== 'string'
-      || typeof t.status !== 'string'
-      || typeof t.round !== 'number'
-      || typeof t.decision !== 'string'
-      || typeof t.createdAt !== 'number'
-      || !Array.isArray(t.dispatches)
-      || !Array.isArray(t.blockers)) continue;
-    out.push({
-      ticketId: t.ticketId,
-      scope: { channel: scope.channel, openid: scope.openid },
-      status: t.status as TicketStatus,
-      round: t.round,
-      origin: Array.isArray(t.origin) ? t.origin.filter((o): o is string => typeof o === 'string') : [],
-      decision: t.decision,
-      dispatches: asDispatches(t.dispatches),
-      blockers: asBlockers(t.blockers),
-      interventions: asInterventions(t.interventions),
-      ...(typeof t.thread === 'string' ? { thread: t.thread } : {}),
-      createdAt: t.createdAt,
-      ...(typeof t.endedAt === 'number' ? { endedAt: t.endedAt } : {}),
-    });
-  }
-  return out;
+  return v.flatMap((x) => {
+    const t = asTicket(x);
+    return t === null ? [] : [t];
+  });
 }
+
 
 /** 判定会话索引窄化（缺主键 / 词形不符的条目丢弃——置顶叶不凭空捏造；channel 可选兼容旧宿主） */
 function asReception(v: unknown): WireReception[] {
@@ -225,8 +310,8 @@ function asChannels(v: unknown): WireChannel[] {
   return out;
 }
 
-/** RPC 回执按记录读（call<T> 的 T 由调用方声明；此处以 unknown 收再窄化） */
-function recordOf(v: unknown): Record<string, unknown> {
+/** RPC 回执按记录读（call<T> 的 T 由调用方声明；此处以 unknown 收再窄化；lead 读面同用） */
+export function recordOf(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' ? v as Record<string, unknown> : {};
 }
 
@@ -295,9 +380,22 @@ export function statusBadgeTone(status: string): 'ok' | 'warn' | 'info' | 'dim' 
   return 'dim';
 }
 
-/** 等人 = working ∧ blockers 非空（与 ac-ticket-core isWaiting 同义） */
+/** 两本账（面板按源分叉的口径维度——账的边界在签名上可见，不合并成一个列表再切） */
+export type TicketAccount = 'inbound' | 'lead';
+
+/** inbound 票等人 = working ∧ blockers 非空（与 ac-ticket-core isWaiting 同义） */
 export function isWaiting(t: WireTicket): boolean {
   return t.status === 'working' && t.blockers.length > 0;
+}
+
+/** lead 票等人 = ¬cancelled ∧ blockers 非空（宿主 isTicketWaiting 同式——ac-host-rows agent-tickets.ts；与 isTicketActive 的差集 = done/recoverable ∧ blockers，done 仍等人要可见，cr-1973 分叉） */
+export function isLeadWaiting(t: WireTicket): boolean {
+  return t.status !== 'cancelled' && t.blockers.length > 0;
+}
+
+/** 等人谓词按账分叉（cr-1979 R4）：两账对「等人」定义不同，面板不统一口径 */
+export function waitingOf(account: TicketAccount, t: WireTicket): boolean {
+  return account === 'lead' ? isLeadWaiting(t) : isWaiting(t);
 }
 
 /** 在飞派活（票未撤回 ∧ 无 outcome） */
@@ -312,9 +410,9 @@ export function isChainPending(t: WireTicket): boolean {
   return t.dispatches.some((d) => d.outcome === undefined && d.runId !== undefined);
 }
 
-/** 等人置顶，其余新→旧（与宿主 forScope 同序——面板与判定输入读同一秩序） */
-export function sortTickets(list: readonly WireTicket[]): WireTicket[] {
-  return [...list].sort((a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) || b.createdAt - a.createdAt);
+/** 等人置顶，其余新→旧（与宿主 forScope 同序——面板与判定输入读同一秩序）；等人按账口径 */
+export function sortTickets(list: readonly WireTicket[], account: TicketAccount = 'inbound'): WireTicket[] {
+  return [...list].sort((a, b) => Number(waitingOf(account, b)) - Number(waitingOf(account, a)) || b.createdAt - a.createdAt);
 }
 
 /** 票面出现过的通道（升序） */
@@ -350,6 +448,14 @@ export function dispatchStateLabel(outcome: DispatchOutcome | undefined): string
   return '在飞';
 }
 
+const UPDATE_LABEL: Record<TicketUpdateKind, string> = { note: '进展', milestone: '里程碑', blocked: '受阻' };
+
+/** 时间线末条（cr-1979：lead 票叶 title 追加——kind · summary；无更新 → undefined） */
+export function lastUpdateOf(t: WireTicket): string | undefined {
+  const last = t.updates?.at(-1);
+  return last === undefined ? undefined : UPDATE_LABEL[last.kind] + ' · ' + last.summary;
+}
+
 /** 相对时间（面板行尾；列表刷新即重算） */
 export function relativeAge(at: number, now = Date.now()): string {
   const diff = Math.max(0, now - at);
@@ -380,9 +486,9 @@ export function bucketDefaultOpen(bucket: TicketBucket): boolean {
   return bucket !== 'closed';
 }
 
-/** 分桶：等人（working ∧ blockers）> working > recoverable > 其余收束（done / cancelled / observed） */
-export function bucketOf(t: WireTicket): TicketBucket {
-  if (isWaiting(t)) return 'waiting';
+/** 分桶：等人（按账口径 waitingOf）> working > recoverable > 其余收束（done / cancelled / observed） */
+export function bucketOf(t: WireTicket, account: TicketAccount = 'inbound'): TicketBucket {
+  if (waitingOf(account, t)) return 'waiting';
   if (t.status === 'working') return 'working';
   if (t.status === 'recoverable') return 'recoverable';
   return 'closed';
@@ -396,6 +502,12 @@ export function webuiChannelIdOf(snap: Pick<TicketsSnapshot, 'channels'>): strin
   return snap.channels.find((c) => c.adapter === WEBUI_ADAPTER)?.id;
 }
 
+/** 分桶结果（通道根 / lead 组共用形；空桶不列） */
+export interface TicketBuckets {
+  bucket: TicketBucket;
+  tickets: WireTicket[];
+}
+
 /** 通道根（入口）：在场通道 ∪ 票面出现但不在场的 scope.channel；票按 scope.channel 归根 */
 export interface ReceptionRoot {
   key: string;
@@ -406,22 +518,46 @@ export interface ReceptionRoot {
   /** 通道在运行（索引面在场） */
   running: boolean;
   tickets: WireTicket[];
-  buckets: Array<{ bucket: TicketBucket; tickets: WireTicket[] }>;
+  buckets: TicketBuckets[];
+  waiting: number;
+}
+
+/** lead 票组（cr-1979）：「Agent 任务」根之下按发起 Agent 分组；组名 / 头像经名册解析，面板画 */
+export interface LeadGroup {
+  /** = leadId（折叠态键同用） */
+  key: string;
+  leadId: string;
+  tickets: WireLeadTicket[];
+  buckets: TicketBuckets[];
+  /** 等人票数（lead 口径：done 仍算） */
   waiting: number;
 }
 
 /**
- * 前台树（cr-1899）：判定会话固定置顶于树之上（全局一条——reception[] 恒 ≤ 1 条；
- * 职位不可用 / 行缺席 → 缺席，只画通道根）+ 通道根。根 = channels[]（在场运行时）
- * ∪ 票面出现但不在场的 scope.channel（running:false——通道已删 / 未启的票有根可归）；
- * 票按 scope.channel 归根；每根内分桶（桶序 BUCKET_ORDER，桶内 sortTickets——等人置顶新→旧）。
+ * 前台树（cr-1899 / cr-1979）：判定会话固定置顶于树之上（全局一条——reception[]
+ * 恒 ≤ 1 条；职位不可用 / 行缺席 → 缺席，只画通道根）+ 通道根 + lead 根。根 = channels[]
+ * （在场运行时）∪ 票面出现但不在场的 scope.channel（running:false——通道已删 / 未启的
+ * 票有根可归）；票按 scope.channel 归根。lead 票（第二源，与通道根并列不嵌套）按
+ * leadId 分组（leads 缺席 / 不可用 = 空组——面板据此不画根）。每根 / 组内分桶（桶序
+ * BUCKET_ORDER，桶内 sortTickets——等人置顶新→旧；等人按账口径）。
  */
 export interface ReceptionTree {
   reception?: WireReception;
   roots: ReceptionRoot[];
+  leads: LeadGroup[];
 }
 
-export function buildReceptionTree(snap: TicketsSnapshot): ReceptionTree {
+/** 分桶 + 桶内排序（空桶不列）；等人口径按账 */
+function bucketize(tickets: readonly WireTicket[], account: TicketAccount): TicketBuckets[] {
+  const out: TicketBuckets[] = [];
+  for (const bucket of BUCKET_ORDER) {
+    const list = sortTickets(tickets.filter((t) => bucketOf(t, account) === bucket), account);
+    if (list.length > 0) out.push({ bucket, tickets: list });
+  }
+  return out;
+}
+
+export function buildReceptionTree(snap: TicketsSnapshot, leads: LeadSnapshot | null = null): ReceptionTree {
   const roots = new Map<string, ReceptionRoot>();
   const rootOf = (channel: string): ReceptionRoot => {
     let root = roots.get(channel);
@@ -445,27 +581,33 @@ export function buildReceptionTree(snap: TicketsSnapshot): ReceptionTree {
   // 运营者前台置顶（运营者自己的入口），其余按通道序
   const webui = webuiChannelIdOf(snap);
   const ordered = [...roots.values()].sort((a, b) => Number(b.channel === webui) - Number(a.channel === webui) || a.channel.localeCompare(b.channel));
-  for (const root of ordered) {
-    for (const bucket of BUCKET_ORDER) {
-      const tickets = sortTickets(root.tickets.filter((t) => bucketOf(t) === bucket));
-      if (tickets.length > 0) root.buckets.push({ bucket, tickets });
+  for (const root of ordered) root.buckets = bucketize(root.tickets, 'inbound');
+  // lead 票按 leadId 分组（第二源）：等人多的组置顶，其余按 lead id
+  const groups = new Map<string, LeadGroup>();
+  for (const t of leads?.tickets ?? []) {
+    let group = groups.get(t.leadId);
+    if (group === undefined) {
+      group = { key: t.leadId, leadId: t.leadId, tickets: [], buckets: [], waiting: 0 };
+      groups.set(t.leadId, group);
     }
+    group.tickets.push(t);
+    if (isLeadWaiting(t)) group.waiting += 1;
   }
-  return { reception: snap.reception.at(0), roots: ordered };
+  const leadGroups = [...groups.values()].sort((a, b) => b.waiting - a.waiting || a.key.localeCompare(b.key));
+  for (const g of leadGroups) g.buckets = bucketize(g.tickets, 'lead');
+  return { reception: snap.reception.at(0), roots: ordered, leads: leadGroups };
 }
-
 
 /** 钻取条目（= 一个派活会话；同会话多轮去重后取最近一轮的结局） */
 export interface DrillItem {
   conversationId: string;
-  agentId?: string;
   outcome?: DispatchOutcome;
   round: number;
 }
 
 /** 钻取目标：单派活 → 直接打开该会话；多派活 → 浮层列会话；零派活 → null（叶不可钻） */
 export type DrillTarget =
-  | { kind: 'single'; conversationId: string; agentId?: string }
+  | { kind: 'single'; conversationId: string }
   | { kind: 'multi'; items: DrillItem[] };
 
 /** 可钻的派活（同会话多轮去重——按会话取最近一条派活的结局 / 轮次） */
@@ -474,7 +616,7 @@ export function dispatchesOf(t: WireTicket): DrillItem[] {
   for (const d of t.dispatches) {
     const prev = byConv.get(d.conversationId);
     if (prev === undefined || d.round >= prev.round) {
-      byConv.set(d.conversationId, { conversationId: d.conversationId, ...(d.agentId !== undefined ? { agentId: d.agentId } : {}), ...(d.outcome !== undefined ? { outcome: d.outcome } : {}), round: d.round });
+      byConv.set(d.conversationId, { conversationId: d.conversationId, ...(d.outcome !== undefined ? { outcome: d.outcome } : {}), round: d.round });
     }
   }
   return [...byConv.values()];
@@ -483,10 +625,7 @@ export function dispatchesOf(t: WireTicket): DrillItem[] {
 export function drillTargetOf(t: WireTicket): DrillTarget | null {
   const items = dispatchesOf(t);
   if (items.length === 0) return null;
-  if (items.length === 1) {
-    const it = items[0]!;
-    return { kind: 'single', conversationId: it.conversationId, ...(it.agentId !== undefined ? { agentId: it.agentId } : {}) };
-  }
+  if (items.length === 1) return { kind: 'single', conversationId: items[0]!.conversationId };
   return { kind: 'multi', items };
 }
 

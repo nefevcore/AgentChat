@@ -1,7 +1,7 @@
 # 前台（reception）会话入口 WebUI 开工计划（reception-web-entry-plan）
 
 > 性质：实施计划——WebUI 端前台入口：活动栏第四面板、左栏前台树（判定会话 + 票叶，票行钻会话）、主区会话视图（人工介入 / 决策卡作答 / 补充材料注入）、入站消息用户气泡、退役 aux 注意力面板。
-> 状态：现行 · cr-1878 2026-12-19 立项（设计定稿 cr-1875 / 原型 cr-1870；前置 run-origin-vocabulary-plan cr-1882）· **cr-1890 2026-12-19 B1–B3 实施完毕**（落地偏离见文末「实施记录」；§2.3 介入判据按前置 cr-1889 落地事实改读会话身份）· cr-1892 2026-12-20 票叶去执行者名 / 钻取条目改会话标题（§2.2、§七 I15）· cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) §2.7：树 = 置顶判定会话 + 通道根；进面板落单 uuid；chip 按 webui 通道在场判；§七 I17）· cr-1911 2026-12-21 会话头身份徽章退役（§2.3 / §六 改写，§七 I18）
+> 状态：现行 · cr-1878 2026-12-19 立项（设计定稿 cr-1875 / 原型 cr-1870；前置 run-origin-vocabulary-plan cr-1882）· **cr-1890 2026-12-19 B1–B3 实施完毕**（落地偏离见文末「实施记录」；§2.3 介入判据按前置 cr-1889 落地事实改读会话身份）· cr-1892 2026-12-20 票叶去执行者名 / 钻取条目改会话标题（§2.2、§七 I15）· cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16）· cr-1900 2026-12-20 判定会话全局一条（[reception-global-session-plan.md](reception-global-session-plan.md) §2.7：树 = 置顶判定会话 + 通道根；进面板落单 uuid；chip 按 webui 通道在场判；§七 I17）· cr-1911 2026-12-21 会话头身份徽章退役（§2.3 / §六 改写，§七 I18）· cr-1979 2026-12-24 lead 票根「Agent 任务」（§2.2 树加根 / 组两行、账停用行补注；§七 I19：I15 agentId 死字段收口）
 > 读者：实施 B1–B3 的开发者；评估「前台在 WebUI 里长什么样」的人。
 
 ## 〇、一句话
@@ -65,10 +65,12 @@
 |---|---|
 | 置顶 | 判定会话（全局一条，cr-1899：判定者头像 + `agent:inbound-global` 身份；`reception[]` 恒 ≤ 1 条，职位不可用则缺席）——点 = `selectSingle(reception[0].conversationId)`；固定置顶于树之上，不再挂根下 |
 | 根 | 通道一棵（入口；`channels[]` ∪ 票面出现但不在场的 `scope.channel`——后者 `running:false`，通道已删的票有根可归）；票按 `scope.channel` 归根（`userIsolation` 隔离根退役）；webui 根名「运营者前台」置顶；计数 = 等人中 / 总票数；hover 动作 = 通道设置（预留，可先不画） |
-| 桶 | 等人中（warn 色标签 + 展开缺省）/ 进行中 / 待续投（recoverable）/ 已收束（done + cancelled + observed，缺省折叠）——桶头 SessionList `.bucket-head` 同配方 |
+| 根（Agent 任务） | cr-1979：lead 票（Agent 自己的任务账，superagent-tickets-plan §七——与 inbound 账**并列不合并**，账的边界在 `buildReceptionTree(snap, leads)` 签名上可见）一棵「Agent 任务」根，排在通道根之后；lead 票为空 / 读面（`tasks/list`）不可用 → 不画；计数 = 等人（lead 口径）/ 总票数 |
+| 组 | 根下按发起 Agent（`leadId`）分组：头像 + 名册名（不可辨回落 id），可折叠；组内复用桶与票叶——**等人按账分叉**：lead 票 `¬cancelled ∧ blockers` 即等人（done 仍等人可见，壳 `TicketStore.active()` 同口径），inbound 票仍 `working ∧ blockers`；叶只读（不画 stop / retry——撤回权在 lead Agent 的 `stop_subagent({ticket})`，面板无对应 RPC） |
+| 桶 | 等人中（warn 色标签 + 展开缺省）/ 进行中 / 待续投（recoverable）/ 已收束（done + cancelled + observed，缺省折叠）——桶头 SessionList `.bucket-head` 同配方；桶块住 `ReceptionBuckets.vue`（通道根 / lead 组共用） |
 | 票叶 | 30px 单行：decision（单行省略，title 全文带状态 / 轮次 / 时间）+ 多派活「N 条会话」；等人中叶琥珀底 + `待答` 徽章；hover 动作 = 撤回（stop，working/recoverable）/ 重试（retry，recoverable/done）。**不显示执行者名**（cr-1892：worker 预设名「创造模式」等对票无信息量，读作「模式徽标」——见 §七 I15） |
 | 钻取 | `dispatches.length === 1` → 直接打开该 conversationId；多派活 → `useAnchoredMenu` 浮层列会话（在飞 primary 点 / ok 绿点 / failed 红点），条目主标签 = 会话标题（singles 域 `board.titleOf` 单源；未装载回落「会话 <id 尾>」）· 结局 · 轮次，点条目打开 |
-| 账停用 | `disabled:true` → 树只画置顶判定会话 + 通道根 + 一行说明；空态文案见原型（零通道在场 → 只有置顶判定会话；`reception[]` 空 + 零根 → 「未配置入向通道」） |
+| 账停用 | `disabled:true` → 树只画置顶判定会话 + 通道根 + 一行说明（Agent 任务根不受 inbound 开关影响，照画）；空态文案见原型（零通道在场 → 只有置顶判定会话；`reception[]` 空 + 零根 → 「未配置入向通道」） |
 
 ### 2.3 三种用户侧气泡（同一右侧位）
 
@@ -126,7 +128,7 @@
 | inbound 读面 | `packages/ac-inbound-row/src/service.ts` `ticketsRpc` |
 | 浮层条目标签 | `ReceptionPanel.vue` `drillLabelOf`（`board.singles` + `board.titleOf`——ac-client-ui-singles client 单源） |
 
-> 变更登记：cr-1878 2026-12-19 立项（裁决链 cr-1870 / cr-1875；前置 cr-1877）；cr-1890 2026-12-19 实施（§七）；cr-1891 2026-12-20 钻取浮层样式修复（`useAnchoredMenu` 漏解构 `{ style }`——浮层贴 body 下沿落视口外）；cr-1892 2026-12-20 票叶去执行者名 + 浮层条目改会话标题（§2.2 票叶 / 钻取行改写，§七 I15）；cr-1893 2026-12-20 入口策略落地（§1.1 #4 落地细则——面板挂载即进前台，cr-1890 实施漏项）；cr-1896 2026-12-20 入口策略泛化到壳 `meta.enter` 契约（§1.1 #4——前台 / Agent 列表 / 会话列表三面板同一机制，组件内落点块迁出为 `client/panelEntry.ts`）；cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16——取代 cr-1895 的来源解析方案）；cr-1900 2026-12-20 判定会话全局一条（§2.1 / §2.2 树改形、§2.3 chip 判据、§2.4 介入语义、§七 I17）；cr-1911 2026-12-21 会话头身份徽章退役（§2.3 / §六 改写，§七 I18）。
+> 变更登记：cr-1878 2026-12-19 立项（裁决链 cr-1870 / cr-1875；前置 cr-1877）；cr-1890 2026-12-19 实施（§七）；cr-1891 2026-12-20 钻取浮层样式修复（`useAnchoredMenu` 漏解构 `{ style }`——浮层贴 body 下沿落视口外）；cr-1892 2026-12-20 票叶去执行者名 + 浮层条目改会话标题（§2.2 票叶 / 钻取行改写，§七 I15）；cr-1893 2026-12-20 入口策略落地（§1.1 #4 落地细则——面板挂载即进前台，cr-1890 实施漏项）；cr-1896 2026-12-20 入口策略泛化到壳 `meta.enter` 契约（§1.1 #4——前台 / Agent 列表 / 会话列表三面板同一机制，组件内落点块迁出为 `client/panelEntry.ts`）；cr-1898 2026-12-20 channel:webui 运营者前台虚拟通道（§2.3 chip 分形、§2.4 介入语义、§七 I16——取代 cr-1895 的来源解析方案）；cr-1900 2026-12-20 判定会话全局一条（§2.1 / §2.2 树改形、§2.3 chip 判据、§2.4 介入语义、§七 I17）；cr-1911 2026-12-21 会话头身份徽章退役（§2.3 / §六 改写，§七 I18）；cr-1979 2026-12-24 lead 票根「Agent 任务」（§2.2 树加「根（Agent 任务）」/「组」两行、账停用行补注；§七 I19）。
 
 ## 七、实施记录（cr-1890 2026-12-19）
 
@@ -153,6 +155,7 @@
 
 | I17 | **cr-1900 判定会话全局一条**（[reception-global-session-plan.md](reception-global-session-plan.md) §2.7）：判定者住 `inbound.reception` 全局块，`userIsolation` 退役——「每通道一棵根 + 第一叶判定会话」与「进面板优先落运营者前台」（I16）失去前提 | 树改形：判定会话固定置顶于树之上（`buildReceptionTree` 返回 `{ reception?, roots }`，`reception[]` 恒 ≤ 1 条、`WireReception.channel` 改可选兼容旧宿主）；根 = `channels[]` ∪ 票面 `scope.channel`（不在场 `running:false`），票按 `scope.channel` 归根；进面板落 `reception[0]` 单 uuid（`panelEntry` 去「优先落运营者前台」分支）；`InterveneContextChip` 改按 webui 通道在场判（不再解析 origin 的通道键）；`SpeakerChip` 去通道标签（头部席位读不到消息行——通道按 InboundBubble 行标注，宁可不标不标错——与计划「改取消息行 payload」偏离）；`WireChannel` 去 `receptionAgentId` / `userIsolation` |
 | I18 | **cr-1911 2026-12-21 运营者裁决**：§2.3 / §六「身份 chip（SpeakerChip）」——判定会话「前台」/ 任务会话「任务」或「票短 id + 票状态」徽章排在会话头右侧，与左栏前台树（置顶判定会话、票叶 → 任务会话 + 状态）重复，且与 cr-1792 统一后的头部工具条争位 | 整体退役：删 `SpeakerChip.vue` 与 `conversation:header-widget#speaker(5)` 贡献（`ac.faces.web.seats` 四席 → 三席，webui.yml 重生成 v13）；头部右侧只留 cr-1792 控件组（视图下拉 / 刷新 / 任务 chip / Token 环 / 动作钮 / 更多菜单），左侧标题与左栏不动。会话身份仍由标题「判定会话 · <判定者>」、介入气泡、输入上下文 chip（→ tk-xxx · steer）与左栏前台树陈述；`ticketsStore.receptionOf`（本就无消费方）顺手删除。信息损失点：票状态「等人中 / 进行中」不再在头部常显（前台树叶仍在）；无票任务会话（subagent / Agent 开立）前台树不列，身份只剩输入 chip 与介入气泡可辨 |
+| I19 | **cr-1979 2026-12-24 lead 票根「Agent 任务」**（通用任务账第二批 C；裁决 D-1 ~ D-11 见 `workspace/home/files/__creator__/research/attention-panel-root.decisions.md`）：新根落本面板树内（D-1——elect 席每 panel 一个贡献，并存只能同包内扩展；零壳 / 基座改动）；lead 票按 `leadId` 子组、排通道根之后、空 / 读面不可用不画（D-2）；徽章只计 inbound 等人（D-3）；等人按账分叉（D-4——§2.2 组行）；叶只读 + 钻会话，不画 stop / retry（D-5）；数据通道 = 事件触发重拉（`subagents/updated` ∪ `durable-interaction/*` ∪ `tasks/updated`，去抖 500ms；`onOpen` / `onEpoch` 经 resyncRetry 退避恢复——两源皆不可用才重试）+ 兜底轮询 15s → 60s（D-6 / D-10）；不新增 `./client/api`（D-7——shared-modules 不触及，无需 webui:build 配对）；lineage 并列呈现不嵌套（D-8）；输入 chip 对 lead 票派活会话同文案（D-9——`ticketOf` 两账并查）。**I15 agentId 死字段收口**（D-11）：`WireDispatch.agentId` / `DrillItem.agentId` / `drillTargetOf` 的 agentId 删除（宿主读侧 `withDispatchAgents` 仍在——后端契约不动，前端不再窄化）。桶块自面板抽成 `ReceptionBuckets.vue`（通道根 / lead 组共用，去模板重复）；inbound 账不可用而 lead 账在场 → Agent 任务照画 + 说明 |
 
 验证：`pnpm typecheck`（改动面 0 错）/ `pnpm webui:typecheck` / 定向 vitest（ac-ledger / ac-ledger-core / ac-session-index / ac-inbound-row / ac-host-rows / ac-client-ui-layout / ac-client-ui-tickets / ac-client-ui-conversation）/ `build:channel` + `webui:build` 双构建；运行时生效：inbound 读面 + 壳账本寻址 + 宿主 web-api 读面均改 → `restart_host` + 壳换代。
 

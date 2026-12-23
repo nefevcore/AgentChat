@@ -4,8 +4,10 @@
 //
 // 贡献面：
 //   · primary-sidebar:domain（meta.panel='reception'）——前台树（cr-1899 判定会话全局
-//     一条）：置顶判定会话 + 通道根 → 票叶（等人置顶、五桶、票行钻会话）；meta.badge = 等人中票数
-//     （活动栏第四钮徽章，与 aux rail.badge 同契约）；meta.enter = 面板入口策略
+//     一条；cr-1979 两源）：置顶判定会话 + 通道根 → 票叶（等人置顶、五桶、票行钻会话）
+//     + 「Agent 任务」根 → 按 Agent 分组的 lead 票（只读、钻会话；空 / 读面不可用不画）；
+//     meta.badge = inbound 等人中票数（lead 票等人不计——D-3；活动栏第四钮徽章，与 aux
+//     rail.badge 同契约）；meta.enter = 面板入口策略
 //     （cr-1893 → cr-1896 壳契约：进面板缺省落判定会话，落点逻辑住 panelEntry.ts）。
 //     原 aux-sidebar 选区 'tickets'（注意力面板）随之退役——存量
 //     agentchat.auxPanel='tickets' 由 aux 选举回落（无该 id 候选 → 谓词选举）。
@@ -13,9 +15,10 @@
 //   · conversation:composer-hint——输入上下文 chip（介入 · 不经判定 / → tk · steer）
 //     （cr-1911：会话头身份徽章席位 header-widget#speaker 退役——左栏前台树 / 会话
 //     列表已陈述会话身份，头部右侧只留 cr-1792 控件组）
-// 数据面 = ctx.rpc 契约（inbound/tickets——ac-inbound-row 宿主侧注册）；读面随本
-// 行装载常驻轮询（ticketsStore——面板未挂载时活动栏徽章也要在场）。后端行缺席
-// 或账停用 → 空态降级，不报错（双向可摘除）。
+// 数据面 = ctx.rpc 契约（inbound/tickets——ac-inbound-row 宿主侧注册；tasks/list——
+// cr-1976 宿主读面，lead 票）；两源随本行装载常驻（ticketsStore：事件触发重拉 + 60s
+// 兜底轮询——面板未挂载时活动栏徽章也要在场）。后端行缺席或账停用 → 空态降级，
+// 不报错（双向可摘除）。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
@@ -33,7 +36,7 @@ export const ticketsClientPlugin = clientPlugin({
   name: 'ac-client-ui-tickets.client',
   inject: ['slots', 'rpc'],
   apply(ctx: ClientContext) {
-    // 读面常驻轮询（仅页面可见时 15s；面板 / 徽章 / 输入 chip 共读）——随行卸载停止
+    // 读面常驻（仅页面可见时兜底轮询；事件触发重拉；面板 / 徽章 / 输入 chip 共读）——随行卸载停止
     ctx.effect(() => ticketsStore().start(ctx.rpc));
     // 前台树：主侧边栏域面板选举席贡献（PrimarySidebarHost 按 ui.primaryPanel 选举）
     ctx.slots.inject('primary-sidebar:domain', () =>
@@ -44,7 +47,7 @@ export const ticketsClientPlugin = clientPlugin({
           panel: 'reception',
           title: '前台',
           icon: 'bell',
-          // 徽章 = 等人中票数（快照 ref 在求值中读到——活动栏帧自动跟随）
+          // 徽章 = inbound 等人中票数（快照 ref 在求值中读到——活动栏帧自动跟随；lead 票等人不计，cr-1979 D-3）
           badge: () => ticketsStore().waitingCount.value,
           // 入口策略（cr-1896）：进面板落判定会话——跨域服务可选探测（singles 行
           // 缺席 → 不动主区；壳在启动链之后调用、调前先收覆盖层）

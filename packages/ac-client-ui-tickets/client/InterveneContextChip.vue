@@ -5,7 +5,8 @@
          ——发言经入站链进判定会话，判定者 dispatch 即登记进任务账，结果回本会话
        · reception · webui 通道缺席 → warn「介入 · 不经判定 · 不进账」（cr-1890——替 IM 用户
          查询 / 纠偏，不铸运营者的票；要进账请配置 webui 通道）
-       · task（任务会话）→ 「→ tk-xxx · steer」+「作答 = 替用户答复」
+       · task（任务会话）→ 「→ <票短 id> · steer」+「作答 = 替用户答复」（cr-1979：票经
+         store.ticketOf 两账并查——inbound 票 ∪ lead 票派活会话同文案，D-9）
      direct / group 形态不画（本件渲染空）。数据 = single.origin + ticketsStore。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -38,7 +39,7 @@ const webui = computed(() => role.value === 'reception' && webuiChannelIdOf(stor
     </span>
   </template>
   <template v-else-if="role === 'task'">
-    <span class="ui-badge rc-ctx" title="补充材料注入该任务（steer / queue）——不回前台、不记账">
+    <span class="ui-badge rc-ctx" title="补充材料注入该任务（steer / queue）——不回前台、不新铸票">
       <Icon name="send" :size="12" />
       → {{ taskId || '任务' }} · steer
     </span>

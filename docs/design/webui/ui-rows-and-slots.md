@@ -75,7 +75,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-subagent` | ui-subagent | 子 Agent 卡 + 子会话视角 + 域投影（ctx.subagentBoard）+ 会话头子Agent chip | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) |
 | `ac-client-ui-system` | ui-system | 版本 / 备份（systemApi） | overlay#version-dialog(97) |
 | `ac-client-ui-onboarding` | ui-onboarding | 首启向导（五步覆盖层：用户/模型/搜索/Agent/导览；首启 localStorage 标记一次 + 未配模型跳过确认） | overlay#wizard(98)；activity-bar:more-menu#onboarding(10) |
-| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890；cr-1900 判定会话全局一条）：主侧边栏前台树（置顶判定会话 + 通道根 → 票叶；inbound/tickets 常驻轮询）+ 入站消息气泡 + 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:composer-hint#context(1) |
+| `ac-client-ui-tickets` | ui-tickets | 前台会话入口（cr-1890；cr-1900 判定会话全局一条；cr-1979 lead 票根）：主侧边栏前台树（置顶判定会话 + 通道根 → 票叶 + 「Agent 任务」根 → 按 Agent 分组的 lead 票〔只读〕；inbound/tickets + tasks/list 常驻——事件触发重拉 + 60s 兜底）+ 入站消息气泡 + 输入上下文 chip | primary-sidebar:domain#reception（meta.badge = inbound 等人中数 → 活动栏第四钮徽章）；inject-card:view#im-inbound（placement timeline）；conversation:composer-hint#context(1) |
 | `ac-client-ui-timer` | ui-timer | 定时器视图 + 定时数据面（timerApi） | aux-sidebar#timers(30) |
 | `ac-client-ui-todo` | ui-todo | todo 域 | tool-card:result-view#todo；conversation:dock-widget#todo(40) |
 | `ac-client-ui-usage` | ui-usage | Token 用量（usageApi） | overlay#panel(96)；aux-sidebar#usage(15) |
@@ -114,7 +114,7 @@ root 〔k:single·factory——layout 出厂占用 webui-base-layout.app-frame(0
    │     本域缺省上下文——可异步等自身数据就绪；同面板重挂载只重跑落点、不收覆盖层〕
    │     ├─ agents    → AgentListHost（meta.panel=agents；meta.enter → Agent 直聊：上次 Agent 可恢复则恢复 / 名册首位，client/panelEntry.ts）[ui-agents]
    │     ├─ sessions  → SessionListHost（meta.panel=sessions；meta.enter → 会话列表域：主区在用户会话〔origin 缺席 / user〕不动 / 前缀外重物化；判定 / 任务会话属前台域不留——落实义草稿 → 上一次用户会话〔域内记录 agentchat.lastUserSingle〕→ fresh，SingleBoardService.enterDefault，cr-1897）[ui-singles]
-   │     ├─ reception → ReceptionPanel（meta.panel=reception；meta.badge → 活动栏第四钮徽章，cr-1890；meta.enter → 判定会话，client/panelEntry.ts，cr-1893 → cr-1896）[ui-tickets]
+   │     ├─ reception → ReceptionPanel（meta.panel=reception；meta.badge → 活动栏第四钮徽章，cr-1890；meta.enter → 判定会话，client/panelEntry.ts，cr-1893 → cr-1896；cr-1979 树加「Agent 任务」根〔lead 票按 Agent 分组、只读〕）[ui-tickets]
    │     └─ tracking  → RunTrackingPanel（meta.panel=tracking；无入口策略——进面板不动主区）[ui-runview]
 
    ├─ main 〔k:list·elect——主区视图选举：active() 谓词 × order 小者先〕
@@ -281,7 +281,7 @@ tool-card:result-view 〔k:list·elect·pub——非 DOM 席位：精确名 → 
 | ui-singles | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) | |
 | ui-subagent | tool-card:result-view#subagent；main:perspective#subagent(9)；conversation:header-widget#subagent-chip(12) | perspective order 9 显式居 pair(10) 前（互斥置位，防御序）；chip 承 cr-1799 拆分位，cr-1846 换源 subagentBoard 会话域清单后自 ui-jobs 迁入 |
 | ui-system | overlay#version-dialog(97) | |
-| ui-tickets | primary-sidebar:domain#reception；inject-card:view#im-inbound；conversation:composer-hint#context(1) | 三处均 `inject`；cr-1890 自 aux-sidebar#tickets(26) 单选区扩展（aux 面板退役）；cr-1911 撤 header-widget#speaker(5) |
+| ui-tickets | primary-sidebar:domain#reception；inject-card:view#im-inbound；conversation:composer-hint#context(1) | 三处均 `inject`；cr-1890 自 aux-sidebar#tickets(26) 单选区扩展（aux 面板退役）；cr-1911 撤 header-widget#speaker(5)；cr-1979 lead 票根进同面板（席位不变——elect 席每 panel 一个贡献，并存只能同包内扩展；不新增 ./client/api，shared-modules 不触及） |
 | ui-timer | aux-sidebar#timers(30) | 定时任务聚合 aux 选区（settings sys.timer 节已撤，见裁决链） |
 | ui-todo | tool-card:result-view#todo；conversation:dock-widget#todo(40) | 经 `slots.inject` 落位（注 8；cr-454 后改） |
 | ui-usage | overlay#panel(96)；aux-sidebar#usage(15) | |

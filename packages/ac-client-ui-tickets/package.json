@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "tickets 域前端行（cr-1605 任务账 B5 → cr-1890 前台会话入口 B2）：主侧边栏前台树（primary-sidebar:domain 'reception'——通道根 → 判定会话第一叶 + 票叶，等人置顶 / 五桶 / 票行钻会话；活动栏徽章 = 等人中数）+ 入站消息气泡（inject-card:view im-inbound）+ 输入上下文 chip；读 inbound/tickets（常驻轮询），stop / retry 调同一 RPC 控面；只经 rpc 契约面耦合，无后端行（与 ac-inbound-row 双向可独立摘除）",
+  "description": "tickets 域前端行（cr-1605 任务账 B5 → cr-1890 前台会话入口 B2 → cr-1979 lead 票根）：主侧边栏前台树（primary-sidebar:domain 'reception'——置顶判定会话 + 通道根 → 票叶 + 「Agent 任务」根 → 按 Agent 分组的 lead 票〔只读，等人按账分叉〕，等人置顶 / 五桶 / 票行钻会话；活动栏徽章 = inbound 等人中数）+ 入站消息气泡（inject-card:view im-inbound）+ 输入上下文 chip；读 inbound/tickets + tasks/list（事件触发重拉 + 兜底轮询），stop / retry 调 inbound 同一 RPC 控面；只经 rpc 契约面耦合，无后端行（与 ac-inbound-row / 宿主 tasks 读面双向可独立摘除）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*",

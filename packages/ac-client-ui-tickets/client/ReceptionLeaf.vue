@@ -1,12 +1,14 @@
-<!-- ReceptionLeaf.vue —— 前台树票叶（cr-1890）
+<!-- ReceptionLeaf.vue —— 前台树票叶（cr-1890；cr-1979 只读形态）
      30px 单行叶（SessionList .ws-children .list-item 同配方，缩进 28px）：
-     票根图标 · decision（单行省略，title 全文）· 等人中「待答」徽章 ·
+     票根图标 · decision（单行省略，title 全文 + 时间线末条）· 等人中「待答」徽章 ·
      hover 动作（撤回 stop / 重试 retry / 多派活钻取角标）。点叶 = 钻会话：
-     单派活直接打开；多派活由面板弹浮层列会话（本件只上抛 activate + 触发器）。 -->
+     单派活直接打开；多派活由面板弹浮层列会话（本件只上抛 activate + 触发器）。
+     readonly（lead 票）：不画 stop / retry——系统只记账，撤回权在 lead Agent 的
+     stop_subagent({ticket})，面板无对应 RPC（裁决 D-5）；钻会话照旧。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { BusyRing, Icon, IconAction } from '@agentchat/webui-kit';
-import { canRetry, canStop, dispatchesOf, isWaiting, relativeAge, statusLabel, type WireTicket } from './ticketsApi.ts';
+import { canRetry, canStop, dispatchesOf, lastUpdateOf, relativeAge, statusLabel, waitingOf, type TicketAccount, type WireTicket } from './ticketsApi.ts';
 
 const props = defineProps<{
   ticket: WireTicket;
@@ -14,6 +16,10 @@ const props = defineProps<{
   selected: boolean;
   busy: boolean;
   rpcPresent: boolean;
+  /** 只读（lead 票）：不画 stop / retry */
+  readonly?: boolean;
+  /** 等人口径所属账（cr-1979 验收 M-1：lead 票 done 仍等人——叶的「待答」/ 琥珀底 / title 必须按账分叉，缺省 inbound） */
+  account?: TicketAccount;
 }>();
 
 const emit = defineEmits<{
@@ -23,17 +29,20 @@ const emit = defineEmits<{
   activate: [ticket: WireTicket, el: HTMLElement];
 }>();
 
-const waiting = computed(() => isWaiting(props.ticket));
+const waiting = computed(() => waitingOf(props.account ?? 'inbound', props.ticket));
 const dispatchCount = computed(() => dispatchesOf(props.ticket).length);
 const multi = computed(() => dispatchCount.value > 1);
-const stoppable = computed(() => canStop(props.ticket));
-const retryable = computed(() => canRetry(props.ticket));
+const stoppable = computed(() => !props.readonly && canStop(props.ticket));
+const retryable = computed(() => !props.readonly && canRetry(props.ticket));
+/** 时间线末条（lead 票中途登记型 submit；无更新 → 不加行） */
+const lastUpdate = computed(() => lastUpdateOf(props.ticket));
 const cancelled = computed(() => props.ticket.status === 'cancelled');
-/** 悬停全文：decision + 状态 / 执行者 / 时间 / 轮次（行内只留 decision） */
+/** 悬停全文：decision + 状态 / 时间 / 轮次 + 时间线末条（行内只留 decision） */
 const fullTitle = computed(() => [
   props.ticket.decision || '（无任务描述）',
   [statusLabel(props.ticket.status) + (waiting.value ? '（等人中）' : ''), '第 ' + props.ticket.round + ' 轮', relativeAge(props.ticket.createdAt)].join(' · '),
-].join('\n'));
+  lastUpdate.value ?? '',
+].filter((line) => line !== '').join('\n'));
 </script>
 
 <template>

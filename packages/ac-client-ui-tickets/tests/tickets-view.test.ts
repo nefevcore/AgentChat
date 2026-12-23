@@ -2,7 +2,9 @@
 // ac-client-ui-tickets/tests/tickets-view.test.ts —— 注意力面板纯逻辑
 //
 // 覆盖（cr-1605 B5）：等人置顶排序 / chainPending 派生 / 五态标签与色档 /
-// 控面可用性 / scope 过滤选项 / 相对时间 / RPC 读面与控面（含降级）。
+// 控面可用性 / scope 过滤选项 / 相对时间 / RPC 读面与控面（含降级）；cr-1899 前台树 /
+// cr-1896 入口策略；cr-1979 lead 票读面 + 两源建树（按 lead 分组 / 等人按账分叉 /
+// 窄化 parent·updates·usage / digest 短路）。
 // 组件渲染不在本档（apps/ui 的 vue-tsc 覆盖类型面）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -13,10 +15,11 @@ import { dirname, join } from 'node:path';
 import type { RpcClientFace } from 'ac-client-runtime';
 import {
   bucketDefaultOpen, bucketOf, buildReceptionTree, canRetry, canStop, channelsOf, convTail, dispatchStateLabel,
-  dispatchesOf, drillTargetOf, fetchTickets, inflightCount, isChainPending, isWaiting, openidTail, relativeAge,
-  retryTicket, sortTickets, statusBadgeTone, statusLabel, webuiChannelIdOf, stopTicket, ticketShortId,
-  type TicketsSnapshot, type WireTicket,
+  dispatchesOf, drillTargetOf, fetchTickets, inflightCount, isChainPending, isLeadWaiting, isWaiting, lastUpdateOf, openidTail,
+  relativeAge, retryTicket, sortTickets, statusBadgeTone, statusLabel, waitingOf, webuiChannelIdOf, stopTicket, ticketShortId,
+  type LeadGroup, type TicketsSnapshot, type WireTicket,
 } from '../client/ticketsApi.ts';
+import { fetchLeadTickets, LEAD_LIST_LIMIT, type LeadSnapshot, type WireLeadTicket } from '../client/leadTickets.ts';
 import { enterReceptionPanel } from '../client/panelEntry.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -174,8 +177,9 @@ describe('cr-1899 前台树派生（判定会话全局一条：置顶 + 通道�
   it('钻取：单派活 → single；多派活 → multi（同会话多轮去重取最近一轮结局）；零派活 → null', () => {
     expect(drillTargetOf(ticket({ dispatches: [] }))).toBeNull();
     expect(drillTargetOf(ticket({ dispatches: [d('c1'), d('c1', 2, 'ok')] }))).toEqual({ kind: 'single', conversationId: 'c1' });
-    const multi = drillTargetOf(ticket({ dispatches: [d('c1'), d('c1', 2, 'failed'), { ...d('c2'), agentId: 'worker' }] }));
-    expect(multi).toEqual({ kind: 'multi', items: [{ conversationId: 'c1', outcome: 'failed', round: 2 }, { conversationId: 'c2', agentId: 'worker', round: 1 }] });
+    const multi = drillTargetOf(ticket({ dispatches: [d('c1'), d('c1', 2, 'failed'), d('c2')] }));
+    expect(multi).toEqual({ kind: 'multi', items: [{ conversationId: 'c1', outcome: 'failed', round: 2 }, { conversationId: 'c2', round: 1 }] });
+    expect(drillTargetOf(ticket({ dispatches: [d('c1')] }))).toEqual({ kind: 'single', conversationId: 'c1' });
     expect(dispatchesOf(ticket({ dispatches: [d('c1'), d('c1', 2, 'ok')] })).map((x) => x.outcome)).toEqual(['ok']);
   });
 
@@ -242,10 +246,10 @@ describe('B5 读面：inbound/tickets list', () => {
     expect(snap?.tickets[0]?.blockers.map((b) => b.interactionId)).toEqual(['i1']);
   });
 
-  it('cr-1890 / cr-1899 索引面窄化：reception[] 缺主键条目丢弃、channel / openid 可选（旧宿主词形兼容读）；channels[] 词形不符给安全缺省（退役键不读）；派活带执行者 agentId', async () => {
+  it('cr-1890 / cr-1899 索引面窄化：reception[] 缺主键条目丢弃、channel / openid 可选（旧宿主词形兼容读）；channels[] 词形不符给安全缺省（退役键不读）；派活执行者 agentId 不再窄化（cr-1979 I15 死字段收口）', async () => {
     const rpc = fakeRpc(async () => ({
       disabled: false,
-      tickets: [ticket({ dispatches: [{ requestId: 'r1', conversationId: 'c1', delivery: 'queue', round: 1, agentId: 'worker' }] })],
+      tickets: [ticket({ dispatches: [{ requestId: 'r1', conversationId: 'c1', delivery: 'queue', round: 1, agentId: 'worker' } as never] })],
       reception: [
         { key: 'global', conversationId: 'conv-j', agentId: 'admin' },
         { key: 'qq-main:u1', conversationId: 'conv-j2', agentId: 'admin', channel: 'qq-main', openid: 'u1' },
@@ -259,7 +263,7 @@ describe('B5 读面：inbound/tickets list', () => {
       { key: 'qq-main:u1', conversationId: 'conv-j2', agentId: 'admin', channel: 'qq-main', openid: 'u1' },
     ]);
     expect(snap?.channels).toEqual([{ id: 'qq-main', adapter: '', running: false }]);
-    expect(snap?.tickets[0]?.dispatches[0]?.agentId).toBe('worker');
+    expect(snap?.tickets[0]?.dispatches[0]).toEqual({ requestId: 'r1', conversationId: 'c1', delivery: 'queue', round: 1 });
   });
 
 
@@ -396,5 +400,128 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     expect(tree.reception?.conversationId).toBe('conv-global');
     expect(webuiChannelIdOf(snapOf())).toBeUndefined();
     expect(webuiChannelIdOf(snapOfWebui)).toBe('webui');
+  });
+});
+
+describe('cr-1979 lead 票读面：tasks/list 窄化 + digest 短路', () => {
+  const lead = (over: Partial<WireLeadTicket> = {}): WireLeadTicket => ({
+    ...ticket({ ticketId: '0320e735-144a-4eb1-9a7a-9958e26921c1', scope: { channel: 'agent', openid: 'lead-a' } }),
+    leadId: 'lead-a', updatedAt: 5_000, ...over,
+  });
+
+  it('正常快照：tasks → tickets（leadId / updatedAt 必填——目录归属是分组键）；limit 取上限、不带 leadId / status（全部 = 缺席，词表外 fail-loud）', async () => {
+    const calls: unknown[] = [];
+    const rpc = fakeRpc(async (_m, params) => {
+      calls.push(params);
+      return { tasks: [lead(), { ...lead(), ticketId: 'no-lead', leadId: undefined }, { ...lead(), ticketId: 'bad-updated', updatedAt: 'x' }, null], total: 3, activeCount: 2, waitingCount: 0, omitted: 0, digest: 'd1', generatedAt: 1 };
+    });
+    const snap = await fetchLeadTickets(rpc);
+    expect(calls).toEqual([{ limit: LEAD_LIST_LIMIT }]);
+    expect(LEAD_LIST_LIMIT).toBe(100);
+    expect(snap?.tickets.map((t) => t.ticketId)).toEqual(['0320e735-144a-4eb1-9a7a-9958e26921c1']);
+    expect(snap?.tickets[0]).toMatchObject({ leadId: 'lead-a', updatedAt: 5_000, scope: { channel: 'agent', openid: 'lead-a' } });
+    expect(snap).toMatchObject({ omitted: 0, digest: 'd1' });
+  });
+
+  it('整票同形窄化：parent / updates（坏条目丢弃、artifacts 过滤）/ dispatch usage（形状不对整条缺席）；末条 = kind 词 · summary', async () => {
+    const rpc = fakeRpc(async () => ({ tasks: [lead({
+      parent: { ticketId: 'parent-1', kind: 'external' },
+      // 坏载荷按原始 JSON 形给（as never——类型面本就不该接受它们）
+      updates: [
+        { at: 1, from: 'conv-w', kind: 'milestone', summary: '阶段产出', artifacts: ['a.md', 7] },
+        { at: 2, from: 'conv-w', kind: 'whatever', summary: 'bad' },
+        { at: 3, from: 'conv-w', kind: 'note' },
+      ] as never,
+      dispatches: [
+        { requestId: 'r1', conversationId: 'conv-w', delivery: 'queue', round: 1, outcome: 'ok', usage: { promptAccumulated: 10, completion: 20, steps: 3 } },
+        { requestId: 'r2', conversationId: 'conv-x', delivery: 'queue', round: 1, usage: { completion: 1 } },
+      ] as never,
+    })], digest: '' }));
+    const t = (await fetchLeadTickets(rpc))?.tickets[0];
+    expect(t?.parent).toEqual({ ticketId: 'parent-1', kind: 'external' });
+    expect(t?.updates).toEqual([{ at: 1, from: 'conv-w', kind: 'milestone', summary: '阶段产出', artifacts: ['a.md'] }]);
+    expect(t?.dispatches[0]?.usage).toEqual({ promptAccumulated: 10, completion: 20, steps: 3 });
+    expect(t?.dispatches[1]?.usage).toBeUndefined();
+    expect(lastUpdateOf(t!)).toBe('里程碑 · 阶段产出');
+    expect(lastUpdateOf(ticket())).toBeUndefined();
+    expect(lastUpdateOf(ticket({ updates: [] }))).toBeUndefined();
+    expect(lastUpdateOf(ticket({ updates: [{ at: 1, from: 'c', kind: 'blocked', summary: '缺凭据' }, { at: 2, from: 'c', kind: 'note', summary: '已读到一半' }] }))).toBe('进展 · 已读到一半');
+  });
+
+  it('digest 短路：带上一轮 digest 请求；unchanged → 原样返回上一轮（引用不变 → 面板 computed 短路）；无 previous / digest 为空 → 不带 digest 键', async () => {
+    const calls: unknown[] = [];
+    let reply: unknown = { tasks: [lead()], omitted: 0, digest: 'abc' };
+    const rpc = fakeRpc(async (_m, params) => { calls.push(params); return reply; });
+    const first = await fetchLeadTickets(rpc);
+    expect(first?.digest).toBe('abc');
+    reply = { unchanged: true, digest: 'abc', generatedAt: 9 };
+    const second = await fetchLeadTickets(rpc, first);
+    expect(calls[1]).toEqual({ limit: LEAD_LIST_LIMIT, digest: 'abc' });
+    expect(second).toBe(first);
+    // 宿主未给指纹（旧宿主）：digest '' → 下轮不带键，不短路
+    reply = { tasks: [] };
+    const third = await fetchLeadTickets(rpc);
+    expect(third).toEqual({ tickets: [], omitted: 0, digest: '' });
+    await fetchLeadTickets(rpc, third);
+    expect(calls[3]).toEqual({ limit: LEAD_LIST_LIMIT });
+  });
+
+  it('RPC 抛错 / 行缺席 → null（根不画，不抛）；omitted 非正按 0；tasks 非数组按空', async () => {
+    expect(await fetchLeadTickets(fakeRpc(async () => { throw new Error('no route'); }))).toBeNull();
+    expect(await fetchLeadTickets(fakeRpc(async () => ({ tasks: 'nope', omitted: -2 })))).toEqual({ tickets: [], omitted: 0, digest: '' });
+  });
+});
+
+describe('cr-1979 两源建树：lead 票按 lead 分组、等人按账分叉', () => {
+  const snap = (over: Partial<TicketsSnapshot> = {}): TicketsSnapshot => ({
+    disabled: false, tickets: [], omitted: 0,
+    reception: [{ key: 'global', conversationId: 'conv-global', agentId: 'admin' }],
+    channels: [{ id: 'qq-main', adapter: 'qqbot', running: true }],
+    ...over,
+  });
+  const d = (conversationId: string, round = 1, outcome?: 'ok' | 'failed'): WireTicket['dispatches'][number] => ({ requestId: 'r-' + conversationId, conversationId, delivery: 'queue', round, ...(outcome !== undefined ? { outcome } : {}) });
+  const lead = (ticketId: string, leadId: string, over: Partial<WireLeadTicket> = {}): WireLeadTicket => ({ ...ticket({ ticketId, scope: { channel: 'agent', openid: leadId }, dispatches: [d('conv-' + ticketId)] }), leadId, updatedAt: 1_000, ...over });
+  const blocker = [{ interactionId: 'i', requestId: 'r' }];
+
+  it('等人谓词按账分叉：inbound 只认 working ∧ blockers；lead 认 ¬cancelled ∧ blockers（done / recoverable 仍等人，cancelled 不算）；分桶 / 排序同口径，缺省账 = inbound 不变', () => {
+    const doneWaiting = ticket({ status: 'done', blockers: blocker });
+    expect(waitingOf('inbound', doneWaiting)).toBe(false);
+    expect(waitingOf('lead', doneWaiting)).toBe(true);
+    expect(isLeadWaiting(ticket({ status: 'cancelled', blockers: blocker }))).toBe(false);
+    expect(isLeadWaiting(ticket({ status: 'recoverable', blockers: blocker }))).toBe(true);
+    expect(isLeadWaiting(ticket({ status: 'working', blockers: [] }))).toBe(false);
+    expect(bucketOf(doneWaiting, 'lead')).toBe('waiting');
+    expect(bucketOf(ticket({ status: 'cancelled', blockers: blocker }), 'lead')).toBe('closed');
+    expect(bucketOf(ticket({ status: 'working', blockers: blocker }), 'lead')).toBe('waiting');
+    expect(bucketOf(doneWaiting)).toBe('closed');
+    const sorted = sortTickets([ticket({ ticketId: 'w', createdAt: 1, status: 'done', blockers: blocker }), ticket({ ticketId: 'n', createdAt: 9 })], 'lead');
+    expect(sorted.map((t) => t.ticketId)).toEqual(['w', 'n']);
+  });
+
+  it('建树：通道根只认 inbound 源；leads 按 leadId 分组（等人多的组置顶、其余按 id）、组内按 lead 口径分桶（done 等人进等人中）；空 / 不可用 → leads 空', () => {
+    const leads: LeadSnapshot = { omitted: 2, digest: 'x', tickets: [
+      lead('a1', 'lead-b', { status: 'done', blockers: blocker, createdAt: 10 }),
+      lead('a2', 'lead-b', { status: 'working', createdAt: 20 }),
+      lead('a3', 'lead-a', { status: 'working', blockers: blocker, createdAt: 30 }),
+      lead('a4', 'lead-a', { status: 'cancelled', createdAt: 40 }),
+      lead('a5', 'lead-c', { status: 'recoverable', createdAt: 50 }),
+    ] };
+    const tree = buildReceptionTree(snap({ tickets: [ticket({ scope: { channel: 'qq-main', openid: 'u1' } })] }), leads);
+    expect(tree.roots.map((r) => r.key)).toEqual(['qq-main']);
+    expect(tree.roots[0]!.tickets.map((t) => t.ticketId)).toEqual(['tk-1']); // inbound 票不混入 lead 组
+    expect(tree.reception?.conversationId).toBe('conv-global');
+    expect(tree.leads.map((g): [string, number, number] => [g.key, g.waiting, g.tickets.length])).toEqual([['lead-a', 1, 2], ['lead-b', 1, 2], ['lead-c', 0, 1]]);
+    expect(tree.leads[1]!.buckets.map((b) => [b.bucket, b.tickets.map((t) => t.ticketId)])).toEqual([['waiting', ['a1']], ['working', ['a2']]]);
+    expect(tree.leads[0]!.buckets.map((b) => [b.bucket, b.tickets.map((t) => t.ticketId)])).toEqual([['waiting', ['a3']], ['closed', ['a4']]]);
+    expect(tree.leads[2]!.buckets.map((b) => b.bucket)).toEqual(['recoverable']);
+    expect(tree.leads[0]!.buckets[0]!.tickets[0]).toMatchObject({ leadId: 'lead-a' }); // 组内票保 leadId（面板组头不读它，根键已带）
+    expect(buildReceptionTree(snap()).leads).toEqual([]);
+    expect(buildReceptionTree(snap(), null).leads).toEqual([]);
+    expect(buildReceptionTree(snap(), { tickets: [], omitted: 0, digest: '' }).leads).toEqual([]);
+  });
+
+  it('lead 票钻取与 inbound 同路径：单派活 → single；零派活 → null（只读形态由面板按组传 readonly，不在票面）', () => {
+    expect(drillTargetOf(lead('a1', 'lead-a'))).toEqual({ kind: 'single', conversationId: 'conv-a1' });
+    expect(drillTargetOf(lead('a0', 'lead-a', { dispatches: [] }))).toBeNull();
   });
 });

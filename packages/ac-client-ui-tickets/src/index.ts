@@ -13,7 +13,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'ui-tickets',
   label: '前台 · 任务账（前端）',
-  description: '前台会话入口（cr-1605 任务账 B5 → cr-1890 reception-web-entry B2）：主侧边栏前台树（通道 → 判定会话 + 票叶，票行钻会话）+ 入站消息气泡 + 输入上下文 chip；读 inbound/tickets 常驻轮询，stop / retry 调同一 RPC 控面。无后端行',
+  description: '前台会话入口（cr-1605 任务账 B5 → cr-1890 reception-web-entry B2 → cr-1979 lead 票根）：主侧边栏前台树（置顶判定会话 + 通道根 → 票叶 + 「Agent 任务」根 → 按 Agent 分组的 lead 票〔只读〕，票行钻会话）+ 入站消息气泡 + 输入上下文 chip；读 inbound/tickets + tasks/list 常驻（事件触发重拉 + 兜底轮询），stop / retry 调 inbound 同一 RPC 控面。无后端行',
   automatic: true,
 };
 
