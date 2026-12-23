@@ -1,6 +1,6 @@
 {
- "scannedHead": "866499653f75f0d2b0d66891265603f17e30920a",
- "generatedAt": "2026-12-23T14:03:24.609Z",
+ "scannedHead": "9c415d29bb79fa7f393ce1101759bcda4c8e7177",
+ "generatedAt": "2026-12-23T14:41:16.345Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14528,6 +14528,11 @@
     "sha": "91ae93ca489804b4dd5b419188e26867f1d66526",
     "date": "2026-12-23",
     "subject": "feat(subagent): cr-1970 通用任务账第一步——壳内票表（ac-ticket-core 复用：Ticket 加可选 parent / updates，对 inbound 账零影响；TicketStore 一票一文件 agents/<leadId>/tickets/<id>.json + boot 扫描装表）+ 工具面增量（spawn_subagent ticket new|uuid 铸票/续票、subagents ticket 查票、stop_subagent ticket 整票取消、任务书块所属票行）+ updates 时间线（登记型 submit 中途写票 tool/after-execute + lead 会话 digest 通知 / blocked 直投 / worker 间不推；run_code 冒泡与子调用同 toolCallId 族去重）+ 完成通知归一到票（挂票子收束投收束态不带终稿，conversation 行 notifyCompletion 对挂票子跳过）+ lead 在飞票 <active_tickets> 指纹注入 + lineage parent 自动取 call.meta.ticketId。验证：typecheck / deps / eslint / gen×2 0；test:unit 5860；全量 5994 exit 0；运行时探针：铸票 / 所属票行 / milestone 通知 / 收束态 / 票面 done"
+   },
+   {
+    "sha": "bf7081341f4bb4eb64fa866de6b4601669b38442",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1970～1972 功能提交 + 台账提交）"
    }
   ],
   "1971": [
@@ -14547,6 +14552,18 @@
     "sha": "654292af9f68c8e02ddf2864907394f470f53171",
     "date": "2026-12-23",
     "subject": "refactor(core-utils): cr-1972 锚同构并源——per-agent×会话水位锚（{<会话键>: <值>} 文件的按键读 + 整文件 RMW）七处同构实现下沉 anchor-map.ts（readAnchorMap / writeAnchorMap / parseNonEmptyString，parse 承载存量形态归一）+ 回放在场判定骨架下沉 replay.ts（inReplay 谓词形，session 面缺席 / 读失败 fail-open）。消费方：ac-skill（目录指纹 + 已通知指纹）/ ac-memory 注入水位 / ac-env-pulse 事件水位 / ac-datetime 小时桶 / executors.ts 执行者指纹 / tickets.ts 票注入锚（class AnchorMap 整类删）/ service.ts injectedInReplay——净删 156 行。顺带 cr-1971 R1：ac-skill workspaceOf 透传 agentId 接垫片上溯面（子会话看不到父挂载工作区技能，同根因）。行为分毫不变：消费方既有单测零改动；锚文件字节形态不变（存量零迁移）。验证：typecheck / deps / eslint 0；test:unit 5873；定向七包 502 用例"
+   }
+  ],
+  "1973": [
+   {
+    "sha": "9c415d29bb79fa7f393ce1101759bcda4c8e7177",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1973 登记（#subagent）——通用任务账第二步第一批"
+   },
+   {
+    "sha": "ce8d623e10966816e5653b5a43a98bb08b232a6b",
+    "date": "2026-12-23",
+    "subject": "feat(subagent): cr-1973 通用任务账第二步第一批——对账补结（boot 即扫 + 60s：票面在飞派活按子会话账本 run-end 事实补结，走 onRunStarted→onRunSettled 同函数；已绑只认该 run，未绑按 envelopeId 结构键优先回落最早 run-end；per-门活跃会话短路不读账本；账面修正不投通知）+ 等人事实接 blockers（订阅 durable-interaction opened/replied/closed 按 key 归派活；active() 扩为 ∨ blockers 非空——子提问即收束票 done 但等人仍在，<active_tickets> 置顶带「等人 N」+ 代答指引）+ lineage kind 宽进收口（'inbound'→'external' 中性词，存量票 parseTicket 宽进映射）。验收跟进：typecheck 测试类型修（vitest 绿掩盖 exit 2）；对账稳态短路。验证：typecheck / deps / eslint 0；test:unit 5879；定向四包 703 用例；运行时探针：票 done 不停 working / ask 后 blockers 1 条 / 代答出账"
    }
   ]
  }
