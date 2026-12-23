@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T13:37:53.576Z",
+  "generatedAt": "2026-12-23T14:24:00.184Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -3830,6 +3830,12 @@
           "global": false
         },
         {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false,
+          "description": "等人出账（cr-1973：关闭即出）"
+        },
+        {
           "owner": "root",
           "prepend": false,
           "global": false
@@ -3848,6 +3854,12 @@
           "owner": "shell-conversation-row",
           "prepend": false,
           "global": false
+        },
+        {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false,
+          "description": "等人入账（cr-1973：按子会话键归派活记 blocker）"
         },
         {
           "owner": "root",
@@ -3875,6 +3887,12 @@
           "owner": "shell-conversation-row",
           "prepend": false,
           "global": false
+        },
+        {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false,
+          "description": "等人出账（cr-1973：代答即出）"
         },
         {
           "owner": "root",

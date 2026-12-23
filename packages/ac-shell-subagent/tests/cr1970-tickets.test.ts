@@ -6,11 +6,13 @@
 //   · 登记型 submit 中途写票（tool/after-execute）：kind 推导 / 上限 / stop:true 不写 / 无票不写
 //   · lead 通知：首条即投 + 同票 5s 窗口 digest；blocked 直投；子开孙上溯到顶层 lead；无发起地不投
 //   · stop_subagent ticket：整票 cancelled + 在飞子 interrupt / 未起 removeQueued；幂等
-//   · lineage：parent 自动取 call.meta.ticketId（本账的票 → agent，否则 inbound）
+//   · lineage：parent 自动取 call.meta.ticketId（本账的票 → agent，否则 external——cr-1973 起；原词 inbound）
 //   · boot 扫描装表（坏文件跳过）；<active_tickets> 注入（lead 有在飞票才注、块变才重注、子会话不注）
 //   · subagents ticket 查询投影；续聊投递随信带 ticketId
 // 验收跟进（同 CR）：完成通知归一到票（记账 / after-run 收束态 / 读面消费即清 / 扫旧）、末段多义文案、
 //   ticket·delete 互斥、interrupt 落空不计、表级坏空表、续聊 run 不绑账
+// 第二步第一批（cr-1973）：对账补结（已绑按 runId / 未绑按驱动信封 id 补绑 / boot 即扫 / 坏账本跳过 / 不投通知）、
+//   等人事实接账（opened 记 / replied·closed 出 / <active_tickets> 列等人票）、lineage 词 external
 // 轻量桩（cr1963 / cr1968 同形）：tools 按名捕获 / conversation 记录投递与快照——不起 LLM 与账本。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -21,7 +23,7 @@ import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
 import { TICKET_UPDATES_CAP } from 'ac-ticket-core';
 import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
 import { renderTaskBrief } from '../src/brief.ts';
-import { renderActiveTickets, TicketStore } from '../src/tickets.ts';
+import { firstRunEndOf, renderActiveTickets, TicketStore } from '../src/tickets.ts';
 
 const ROOT = path.join('sandbox', 'test-cr1970-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
@@ -89,7 +91,17 @@ const storeOf = (t: Tree) => (t.svc as unknown as { tickets: TicketStore }).tick
 /** 委派域占位：delegations/<uuid>/ 在场 = 我发起的同壳任务（activeSpawnCount 的盘面判据） */
 const seedDelegation = (uuid: string) => fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
 const ticketFile = (id: string) => path.join(TICKETS_DIR, id + '.json');
-const readTicket = (id: string) => JSON.parse(fs.readFileSync(ticketFile(id), 'utf-8')) as { status: string; decision: string; round: number; dispatches: Array<Record<string, unknown>>; parent?: unknown; updates?: Array<Record<string, unknown>> };
+const readTicket = (id: string) => JSON.parse(fs.readFileSync(ticketFile(id), 'utf-8')) as { status: string; decision: string; round: number; dispatches: Array<Record<string, unknown>>; parent?: unknown; updates?: Array<Record<string, unknown>>; blockers: Array<Record<string, unknown>> };
+/** 子会话账本夹具（v2 单文件：session-header + 给定行；对账补结经 readDomainFacts 读它的 runs.end——cr-1973） */
+const seedRunEnd = (uuid: string, rows: Array<Record<string, unknown>>) => {
+  const dir = path.join(ROOT, 'agents', 'a', 'sessions', uuid);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+    JSON.stringify({ type: 'session-header', version: 2, createdAt: '2026-12-23T00:00:00.000Z', participants: ['a', 'user'], kind: 'user' }),
+    ...rows.map((r) => JSON.stringify(r)),
+  ].join('\n') + '\n', 'utf-8');
+};
+const runEndRow = (run: string, finish: string, extra: Record<string, unknown> = {}) => ({ type: 'run-end', run, finish, ...extra });
 /** run 帧（载荷按需最小形状——账只读这三键） */
 const emitStarted = (t: Tree, conversationId: string, runId: string, ticketId: string) => t.ctx.emit('loop/run-started', { conversationId, runId, meta: { ticketId } } as never);
 const emitAfterRun = (t: Tree, conversationId: string, runId: string, result: Record<string, unknown>) => t.ctx.emit('loop/after-run', { conversationId, runId } as never, result as never);
@@ -344,11 +356,11 @@ describe('cr-1970 updates：登记型 submit 中途写票 + lead 通知', () => 
 });
 
 describe('cr-1970 lineage：parent 自动取 call.meta.ticketId', () => {
-  it('run meta 带的票不在本账 → kind inbound；在本账 → kind agent；不带 → 无 parent', async () => {
+  it('run meta 带的票不在本账 → kind external（cr-1973：不谎称 inbound——上游票可能是 inbound 票 / 他 Agent 票 / 已裁剪票）；不带 → 无 parent', async () => {
     const t = await boot();
     try {
       const r = await spawn(t, { ticket: 'new', brief: { objective: '来处' } }, { agentId: 'a', conversationId: LEAD, meta: { ticketId: 'inbound-ticket-1' } });
-      expect(readTicket(String(r.output?.ticketId)).parent).toEqual({ ticketId: 'inbound-ticket-1', kind: 'inbound' });
+      expect(readTicket(String(r.output?.ticketId)).parent).toEqual({ ticketId: 'inbound-ticket-1', kind: 'external' });
       const plain = await spawn(t, { ticket: 'new', brief: { objective: '无来处' } });
       expect(readTicket(String(plain.output?.ticketId)).parent).toBeUndefined();
     } finally { await t.dispose(); }
@@ -589,6 +601,155 @@ describe('cr-1970 验收跟进：末段多义 / ticket·delete 互斥 / interrup
       expect(readTicket(id).dispatches[0]!.runId).toBe('run-1');
       emitAfterRun(t, uuid, 'run-2', { finish: 'error' });
       expect(readTicket(id).dispatches[0]).toMatchObject({ outcome: 'ok', finish: 'completed' });
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1973 对账补结：壳重启窗口丢帧的收束按子会话账本 run-end 补（账面修正，不投通知）', () => {
+  it('已绑 run 的在飞派活：账本有该 run 的 run-end → done / recoverable + usage 落条目；无 run-end 仍 working；不投 lead 通知；再扫幂等', async () => {
+    const t = await boot();
+    try {
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '对账' } });
+      const id = String(a.output?.ticketId);
+      const uuidA = String(a.output?.subagent_id);
+      const b = await spawn(t, { ticket: id });
+      const uuidB = String(b.output?.subagent_id);
+      emitStarted(t, uuidA, 'run-a', id);
+      emitStarted(t, uuidB, 'run-b', id);
+      // A：账本有 run-a 的收束（驱动信封 id = 派活 requestId，usage 在场）；B：账本只有别的 run（续聊形态）
+      seedRunEnd(uuidA, [runEndRow('run-a', 'completed', { usage: { promptAccumulated: 30, completion: 5, steps: 3 }, envelopeId: 'spawn-' + uuidA, timestamp: Date.now(), seq: 2 })]);
+      seedRunEnd(uuidB, [runEndRow('run-other', 'error', { timestamp: Date.now(), seq: 2 })]);
+      const deliveredBefore = t.delivered.length;
+      expect(t.svc.reconcileTickets()).toBe(1);
+      const ticket = readTicket(id);
+      expect(ticket.dispatches[0]).toMatchObject({ runId: 'run-a', outcome: 'ok', finish: 'completed', usage: { promptAccumulated: 30, completion: 5, steps: 3 } });
+      expect(ticket.dispatches[1]!.outcome).toBeUndefined(); // 已绑 runId 只认该 run 的收束
+      expect(ticket.status).toBe('working');
+      expect(t.delivered).toHaveLength(deliveredBefore); // 账面修正不是事件：不投 lead 通知
+      expect(t.svc.reconcileTickets()).toBe(0);           // 已收口不再计
+      // 该 run 的收束落账后下一拍补上 → recoverable（interrupted 记 failed）
+      seedRunEnd(uuidB, [runEndRow('run-b', 'interrupted', { timestamp: Date.now(), seq: 2 })]);
+      expect(t.svc.reconcileTickets()).toBe(1);
+      expect(readTicket(id)).toMatchObject({ status: 'recoverable' });
+      expect(readTicket(id).dispatches[1]).toMatchObject({ runId: 'run-b', outcome: 'failed', finish: 'interrupted' });
+    } finally { await t.dispose(); }
+  });
+
+  it('未绑 runId 的派活（run-started 也丢）：按驱动信封 id 结构命中补绑；行缺该键取派活后最早一条；票面随结局收口', async () => {
+    const t = await boot();
+    try {
+      const T = Date.now();
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '补绑' } });
+      const id = String(a.output?.ticketId);
+      const uuidA = String(a.output?.subagent_id);
+      const b = await spawn(t, { ticket: id });
+      const uuidB = String(b.output?.subagent_id);
+      // A：结构键命中 run-first（另一条无键的更早——不被认）
+      seedRunEnd(uuidA, [runEndRow('run-x', 'error', { timestamp: T + 500, seq: 2 }), runEndRow('run-first', 'completed', { envelopeId: 'spawn-' + uuidA, timestamp: T + 1000, seq: 4 })]);
+      // B：行缺 envelopeId → 派活时刻起最早（T - 1000 早于派活不认）
+      seedRunEnd(uuidB, [runEndRow('run-old', 'error', { timestamp: T - 1000, seq: 2 }), runEndRow('run-b2', 'error', { timestamp: T + 9000, seq: 6 }), runEndRow('run-b1', 'completed', { timestamp: T + 3000, seq: 4 })]);
+      expect(t.svc.reconcileTickets()).toBe(2);
+      const ticket = readTicket(id);
+      expect(ticket.dispatches[0]).toMatchObject({ runId: 'run-first', outcome: 'ok', finish: 'completed' });
+      expect(ticket.dispatches[1]).toMatchObject({ runId: 'run-b1', outcome: 'ok', finish: 'completed' });
+      expect(ticket.status).toBe('done');
+      expect(notices(t)).toHaveLength(0);
+    } finally { await t.dispose(); }
+  });
+
+  it('firstRunEndOf 纯函数：结构键优先于更早的无键行；无结构键取派活后最早；只有派活前的 → 无', () => {
+    const T = 1_000;
+    // b 带结构键但更晚；a 更早无键；c 早于派活时刻
+    const ends = [{ run: 'a', finish: 'completed', timestamp: T + 500 }, { run: 'b', finish: 'error', timestamp: T + 800, envelopeId: 'spawn-x' }, { run: 'c', finish: 'completed', timestamp: T - 1 }];
+    expect(firstRunEndOf(ends, 'spawn-x', T)?.run).toBe('b');
+    expect(firstRunEndOf(ends, 'spawn-y', T)?.run).toBe('a');
+    expect(firstRunEndOf([ends[2]!], 'spawn-y', T)).toBeUndefined();
+    expect(firstRunEndOf([], 'spawn-y', T)).toBeUndefined();
+  });
+
+  it('boot 装表后立即扫（壳重启形态：票面 working 已绑 run + 账本 run-end → 装表即 done，<active_tickets> 不再注）；坏账本（撕裂行）跳过仍 working', async () => {
+    const t = await boot();
+    let id = '';
+    let uuid = '';
+    let id2 = '';
+    let uuid2 = '';
+    try {
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '重启前' } });
+      id = String(a.output?.ticketId);
+      uuid = String(a.output?.subagent_id);
+      emitStarted(t, uuid, 'run-1', id);
+      const b = await spawn(t, { ticket: 'new', brief: { objective: '坏账本' } });
+      id2 = String(b.output?.ticketId);
+      uuid2 = String(b.output?.subagent_id);
+      emitStarted(t, uuid2, 'run-2', id2);
+    } finally { await t.dispose(); }
+    seedRunEnd(uuid, [runEndRow('run-1', 'completed', { timestamp: Date.now(), seq: 2 })]);
+    const dir = path.join(ROOT, 'agents', 'a', 'sessions', uuid2);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), '{"type":"session-header"\nnot json at all\n' + JSON.stringify({ type: 'run-end', run: 7, finish: 'completed', timestamp: 'x' }) + '\n', 'utf-8');
+    const t2 = await boot();
+    try {
+      expect(readTicket(id)).toMatchObject({ status: 'done' });
+      expect(readTicket(id).dispatches[0]).toMatchObject({ runId: 'run-1', outcome: 'ok', finish: 'completed' });
+      expect(readTicket(id2).status).toBe('working'); // 坏账本读不出本 run 的收束 → 不动
+      const injected = await runBefore(t2);            // 只剩坏账本那张在飞票
+      expect(injected).toHaveLength(1);
+      expect(injected[0]!.message.content).toContain('坏账本');
+      expect(injected[0]!.message.content).not.toContain('重启前');
+    } finally { await t2.dispose(); }
+  });
+});
+
+describe('cr-1973 等人事实接账：durable-interaction 开 / 关 → 票 blockers（cr-1613 同形）', () => {
+  it('opened 按子会话键记 blocker（落盘 + subagents({ticket}) 可见 + <active_tickets> 行带等人）；replied / closed 出账；lead 自己的提问不动账；不投通知', async () => {
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ records: async () => records });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '等人' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      const ask = { kind: 'ask_questions', state: 'pending' as const, payload: { questions: [{ question: '继续？', options: ['是', '否'] }] }, createdAt: 1, updatedAt: 1 };
+      t.ctx.emit('durable-interaction/opened', { ...ask, id: 'ask-1', key: uuid });
+      expect(readTicket(id).blockers).toEqual([{ interactionId: 'ask-1', requestId: 'spawn-' + uuid }]);
+      const q = await t.tools.subagents!.execute({ ticket: id }, CALL);
+      expect((q.output!.ticket as { blockers: unknown[] }).blockers).toEqual([{ interactionId: 'ask-1', requestId: 'spawn-' + uuid }]);
+      // 子提问即收束：run 收束票 done，等人仍在（run 收束不出账）→ <active_tickets> 仍列该票、行带「等人 1」
+      emitStarted(t, uuid, 'run-1', id);
+      emitAfterRun(t, uuid, 'run-1', { finish: 'completed' });
+      expect(readTicket(id)).toMatchObject({ status: 'done', blockers: [{ interactionId: 'ask-1', requestId: 'spawn-' + uuid }] });
+      const injected = await runBefore(t);
+      expect(injected).toHaveLength(1);
+      expect(injected[0]!.message.content).toContain('票 ' + id.slice(-8) + ' · done · 等人 · 在飞 0 / 等人 1');
+      expect(injected[0]!.message.content).toContain('send_subagent（answers）代答');
+      // 代答（replied）即出账——审批卡消费方答复后不 close，只认 closed 会让人批准后等人仍挂
+      t.ctx.emit('durable-interaction/replied', { ...ask, id: 'ask-1', key: uuid, state: 'answered' });
+      expect(readTicket(id).blockers).toEqual([]);
+      expect(await runBefore(t)).toHaveLength(0); // 无在飞无等人 → 不注
+      // 再开再关（超时 / aborted）→ 出账
+      t.ctx.emit('durable-interaction/opened', { ...ask, id: 'ask-2', key: uuid });
+      expect(readTicket(id).blockers).toHaveLength(1);
+      t.ctx.emit('durable-interaction/closed', { ...ask, id: 'ask-2', key: uuid, state: 'closed' });
+      expect(readTicket(id).blockers).toEqual([]);
+      // lead 自己会话的提问：key 非本账派活会话 → 账面无归属不动
+      t.ctx.emit('durable-interaction/opened', { ...ask, id: 'ask-3', key: LEAD });
+      expect(readTicket(id).blockers).toEqual([]);
+      expect(notices(t)).toHaveLength(0); // 等人是状态不是事件：不投 lead 通知
+    } finally { await t.dispose(); }
+  });
+
+  it('等人票在 <active_tickets> 置顶（done+等人 先于 working）', async () => {
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ records: async () => records });
+    try {
+      const w = await spawn(t, { ticket: 'new', brief: { objective: '在飞票' } });
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '等人票' } });
+      const idA = String(a.output?.ticketId);
+      emitStarted(t, String(a.output?.subagent_id), 'run-a', idA);
+      emitAfterRun(t, String(a.output?.subagent_id), 'run-a', { finish: 'completed' });
+      t.ctx.emit('durable-interaction/opened', { id: 'ask-9', key: String(a.output?.subagent_id), kind: 'ask_questions', state: 'pending', payload: {}, createdAt: 1, updatedAt: 1 });
+      const injected = await runBefore(t);
+      expect(injected[0]!.message.content.indexOf('等人票')).toBeLessThan(injected[0]!.message.content.indexOf('在飞票'));
+      expect(storeOf(t).active().map((x) => x.ticketId)).toEqual([idA, String(w.output?.ticketId)]);
     } finally { await t.dispose(); }
   });
 });

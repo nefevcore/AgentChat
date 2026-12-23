@@ -7,14 +7,21 @@
 //（坏文件跳过 + 告警——不因一张票坏掉整账）。scope = {channel:'agent', openid:<leadId>}：
 // 账不解语义，只是本壳全部票的相等键。inbound 行的票在另一本账（meta/inbound-tickets.json），
 // 本账不读它——来处只经 parent.ticketId 引用（lineage）。
+// cr-1973 2026-12-23 第二步第一批：对账补结（reconcile——帧是通知不是账本，壳重启窗口丢帧的收束按子会话
+// 账本 run-end 事实补，与 inbound 行 cr-1622 同规则）、等人事实接账（onInteraction——durable-interaction
+// 开 / 关分流，cr-1613 同形）、lineage 来处词 'inbound' → 'external'（上游票不在本账，不谎称来源）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
+  RUN_FINISH_WORDS,
   TicketTable,
+  usageOf,
   type DispatchSettled,
+  type InteractionEvent,
   type RegisterInput,
+  type RunFinish,
   type RunSettledFrame,
   type RunStartedFrame,
   type Ticket,
@@ -69,11 +76,12 @@ export class TicketStore {
     return hit?.ticketId;
   }
 
-  /** 在飞票（working / recoverable）：等人置顶、新→旧——<active_tickets> 注入与通知面的候选集 */
+  /** 在飞 / 等人票（<active_tickets> 注入的候选集）：working / recoverable，或收束后仍等人（blockers 非空——
+   *  cr-1613 等人是会话的待办事实，run 收束不出账；子提问即收束，不计就看不到等人）；等人置顶、新→旧 */
   active(): Ticket[] {
-    return this.table.forScope(this.scope.channel, this.scope.openid).tickets
-      .filter((p) => p.status === 'working' || p.status === 'recoverable')
-      .map((p) => this.table.get(p.ticketId)!);
+    return this.table.toJSON()
+      .filter((t) => t.status !== 'cancelled' && (t.status === 'working' || t.status === 'recoverable' || t.blockers.length > 0))
+      .sort((a, b) => Number(b.blockers.length > 0) - Number(a.blockers.length > 0) || b.createdAt - a.createdAt);
   }
 
   register(input: Omit<RegisterInput, 'scope'>): Ticket {
@@ -91,6 +99,64 @@ export class TicketStore {
   onRunSettled(frame: RunSettledFrame): DispatchSettled | null {
     const settled = this.table.onRunSettled(frame);
     if (settled !== null) this.persist(this.table.get(settled.ticketId)!);
+    return settled;
+  }
+
+  /**
+   * 等人事实入账（cr-1973；cr-1613 同形）：开 → 按 key 归「该会话最近的派活」记 blocker；关 → 按 interactionId
+   * 出账（可能跨票——持该 interaction 的票前后并集都落盘）。账面有变 → true；无主（key 非本账派活会话）→ false。
+   */
+  onInteraction(event: InteractionEvent): boolean {
+    const holders = (): Set<string> => {
+      const ids = new Set<string>();
+      for (const t of this.table.toJSON()) if (t.blockers.some((b) => b.interactionId === event.interactionId)) ids.add(t.ticketId);
+      return ids;
+    };
+    const dirty = holders();
+    if (!this.table.onInteraction(event)) return false;
+    for (const id of holders()) dirty.add(id);
+    for (const id of dirty) this.persist(this.table.get(id)!);
+    return true;
+  }
+
+  /**
+   * 对账补结（cr-1973——帧是通知不是账本，与 inbound 行 cr-1622 同规则）：壳重启窗口丢帧（run-started /
+   * after-run 都不来）的在飞派活按子会话账本 run-end 事实补——已绑 run 按 runId 命中；未绑派活先按驱动
+   * 信封 id 结构命中、否则取派活后的最早收束（firstRunEndOf）。补结走 onRunStarted → onRunSettled 与帧路径
+   * 同一结算单点（outcome 口径同函数）；是账面修正不是事件——不投 lead 通知。无 run-end / 词外 / 账本
+   * 读失败 → 不动（下拍再扫）。返回本拍补结条数。
+   */
+  reconcile(runEndsOf: (conversationId: string) => RunEndFact[]): number {
+    const endsByConv = new Map<string, RunEndFact[]>();
+    const endsOf = (conversationId: string): RunEndFact[] => {
+      let ends = endsByConv.get(conversationId);
+      if (ends === undefined) {
+        try { ends = runEndsOf(conversationId); } catch (err: unknown) {
+          this.warn('账本读取跳过（' + conversationId + '）：' + String(err));
+          ends = [];
+        }
+        endsByConv.set(conversationId, ends);
+      }
+      return ends;
+    };
+    let settled = 0;
+    for (const { ticket, dispatch } of this.table.inFlightDispatches()) {
+      const ends = endsOf(dispatch.conversationId);
+      const end = dispatch.runId !== undefined
+        ? ends.find((e) => e.run === dispatch.runId)
+        : firstRunEndOf(ends, dispatch.requestId, ticket.createdAt);
+      if (end === undefined || !RUN_FINISH_WORDS.has(end.finish)) continue;
+      // 以现况为准（inFlightDispatches 是快照：同拍更早一条可能已收口同票）
+      const live = this.table.get(ticket.ticketId);
+      const liveDispatch = live?.dispatches.find((d) => d.requestId === dispatch.requestId);
+      if (live === undefined || live.status === 'cancelled' || liveDispatch === undefined || liveDispatch.outcome !== undefined) continue;
+      if (liveDispatch.runId === undefined) {
+        this.table.onRunStarted({ conversationId: dispatch.conversationId, runId: end.run, ticketId: ticket.ticketId, requestId: dispatch.requestId });
+      }
+      if (this.table.onRunSettled({ conversationId: dispatch.conversationId, runId: end.run, finish: end.finish as RunFinish, usage: usageOf(end.usage) }) === null) continue;
+      this.persist(this.table.get(ticket.ticketId)!);
+      settled++;
+    }
     return settled;
   }
 
@@ -153,9 +219,34 @@ export class TicketStore {
   }
 }
 
-/** 票的来处（lineage）：run meta 带的 ticketId 是本账的票 → agent（子开孙）；否则 → inbound（判定派活带进来的） */
+/** 账本 run-end 事实（对账回读面——readDomainFacts(dir).runs 的 end 投影，cr-1973） */
+export interface RunEndFact {
+  run: string;
+  finish: string;
+  usage?: unknown;
+  /** 驱动信封 id（cr-1618）——未绑派活的结构命中键：首信 deliver 定形 'spawn-<uuid>' = 派活 requestId */
+  envelopeId?: string;
+  /** 收束时刻（epoch ms） */
+  timestamp: number;
+}
+
+/**
+ * 未绑派活的收束命中（cr-1973）：驱动信封 id = 派活 requestId 优先（结构键）；行缺该键时取派活时刻起的
+ * 最早一条——派活条目无自身时刻，以票 createdAt 为下界（一派活一会话，该会话首 run 即派活的 run；
+ * 续聊 run 不绑账，与帧路径同形）。无命中 → undefined。
+ */
+export function firstRunEndOf(ends: readonly RunEndFact[], requestId: string, since: number): RunEndFact | undefined {
+  const structural = ends.find((e) => e.envelopeId === requestId);
+  if (structural !== undefined) return structural;
+  let earliest: RunEndFact | undefined;
+  for (const e of ends) if (e.timestamp >= since && (earliest === undefined || e.timestamp < earliest.timestamp)) earliest = e;
+  return earliest;
+}
+
+/** 票的来处（lineage）：run meta 带的 ticketId 是本账的票 → agent（子开孙）；否则 → external（上游票不在本账——
+ *  判定派活带来的 inbound 票 / 他 Agent 的票 / 已裁剪票，本账不校验，不谎称来源；cr-1973 起 'inbound' 词退役） */
 export function parentOf(ticketId: string, store: TicketStore): TicketParent {
-  return { ticketId, kind: store.get(ticketId) !== undefined ? 'agent' : 'inbound' };
+  return { ticketId, kind: store.get(ticketId) !== undefined ? 'agent' : 'external' };
 }
 
 /** 首行（空串原样）；决策首行投影用 */
@@ -163,7 +254,8 @@ export function firstLineOf(text: string): string {
   return text.split('\n')[0] ?? '';
 }
 
-/** <active_tickets> 块（cr-1970 D）：每票一行「末 8 位 · status · decision 首行 · 在飞 / 等人」；无票 → 空串（不注入） */
+/** <active_tickets> 块（cr-1970 D）：每票一行「末 8 位 · status · decision 首行 · 在飞 / 等人」（等人 = 该票派活
+ *  会话上未关闭的提问，cr-1973 接账）；无在飞 / 等人票 → 空串（不注入） */
 export function renderActiveTickets(tickets: readonly Ticket[]): string {
   if (tickets.length === 0) return '';
   const lines = tickets.map((t) => {
@@ -173,7 +265,7 @@ export function renderActiveTickets(tickets: readonly Ticket[]): string {
   });
   return [
     '<active_tickets>',
-    '本 Agent 派出的在飞票（子会话不注入；同票其他派活与阶段产出可经 subagents({ticket}) 查询，整票取消 stop_subagent({ticket})）：',
+    '本 Agent 派出的在飞 / 等人票（子会话不注入；等人 = 派活会话有提问待答——subagents({subagent_id}) 看提问、send_subagent（answers）代答；同票其他派活与阶段产出可经 subagents({ticket}) 查询，整票取消 stop_subagent({ticket})）：',
     ...lines,
     '</active_tickets>',
   ].join('\n');

@@ -878,17 +878,17 @@ describe('cr-1970 parent / updates：通用任务账第一步（inbound 行零�
 
   it('register 带 parent：铸新即定；续投带不同来处不覆写、缺键时补；往返保形', () => {
     const t = newTable();
-    const tk = newTicket(t, 'R1', { parent: { ticketId: 'in-1', kind: 'inbound' } });
-    expect(tk.parent).toEqual({ ticketId: 'in-1', kind: 'inbound' });
+    const tk = newTicket(t, 'R1', { parent: { ticketId: 'in-1', kind: 'external' } });
+    expect(tk.parent).toEqual({ ticketId: 'in-1', kind: 'external' });
     register(t, 'R2', { ticketId: tk.ticketId, parent: { ticketId: 'ag-9', kind: 'agent' } });
-    expect(t.get(tk.ticketId)!.parent).toEqual({ ticketId: 'in-1', kind: 'inbound' });
+    expect(t.get(tk.ticketId)!.parent).toEqual({ ticketId: 'in-1', kind: 'external' });
     const bare = newTicket(t, 'R3');
     register(t, 'R4', { ticketId: bare.ticketId, parent: { ticketId: tk.ticketId, kind: 'agent' } });
     expect(t.get(bare.ticketId)!.parent).toEqual({ ticketId: tk.ticketId, kind: 'agent' });
     expect(reload(t).get(bare.ticketId)!.parent).toEqual({ ticketId: tk.ticketId, kind: 'agent' });
     // 快照是副本：改返回值不污染表
     (tk.parent as unknown as { kind: string }).kind = 'agent';
-    expect(t.get(tk.ticketId)!.parent!.kind).toBe('inbound');
+    expect(t.get(tk.ticketId)!.parent!.kind).toBe('external');
   });
 
   it('appendUpdate：追加带时钟、返回副本；未知票 / 已撤回 → undefined；首次追加后 updates 键出现', () => {
@@ -925,10 +925,10 @@ describe('cr-1970 parent / updates：通用任务账第一步（inbound 行零�
 
   it('序列化往返含 parent / updates；坏形状 fail-loud（种类词外 / parent 来处词外 / 缺 summary / updates 非数组）', () => {
     const t = newTable();
-    const tk = newTicket(t, 'R1', { parent: { ticketId: 'in-1', kind: 'inbound' } });
+    const tk = newTicket(t, 'R1', { parent: { ticketId: 'in-1', kind: 'external' } });
     t.appendUpdate(tk.ticketId, { from: CONV, kind: 'note', summary: '进展' });
     const back = reload(t).get(tk.ticketId)!;
-    expect(back.parent).toEqual({ ticketId: 'in-1', kind: 'inbound' });
+    expect(back.parent).toEqual({ ticketId: 'in-1', kind: 'external' });
     expect(back.updates).toEqual(t.get(tk.ticketId)!.updates);
     const base = { ...t.toJSON()[0]! };
     expect(() => TicketTable.fromJSON([{ ...base, updates: [{ ...base.updates![0], kind: 'paused' }] }])).toThrow('种类');
@@ -939,5 +939,7 @@ describe('cr-1970 parent / updates：通用任务账第一步（inbound 行零�
     const { updates: _dropped, ...withoutUpdates } = base;
     expect(TicketTable.fromJSON([withoutUpdates]).get(base.ticketId)!.updates).toBeUndefined();
     expect(() => TicketTable.fromJSON([{ ...base, parent: { ticketId: 'in-1', kind: 'other' } }])).toThrow('parent');
+    // cr-1973：旧词 'inbound'（cr-1970 落的存量）宽进映射到 external——不因改名变坏文件
+    expect(TicketTable.fromJSON([{ ...base, parent: { ticketId: 'in-1', kind: 'inbound' } }]).get(base.ticketId)!.parent).toEqual({ ticketId: 'in-1', kind: 'external' });
   });
 });

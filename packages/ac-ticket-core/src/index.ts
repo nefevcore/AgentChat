@@ -27,6 +27,8 @@
 // scope = {channel:'agent', openid:<leadId>}——账不解语义）；Ticket 加可选 parent（lineage：
 // 来处是 inbound 票还是另一张 agent 票）与 updates[]（执行会话中途登记型 submit 的时间线，
 // appendUpdate 写）——两键缺席即省略，inbound 行不写、存量盘面零迁移。
+// cr-1973 2026-12-23：parent.kind 词 'inbound' 退役为 'external'（上游票不在本账——可能是 inbound 票 /
+// 他 Agent 票 / 已裁剪票，本账不校验其存在故不谎称来源）；盘面存量 'inbound' 宽进映射（parseTicket）。
 // ============================================================
 
 import { randomUUID } from 'node:crypto';
@@ -135,10 +137,11 @@ export interface TicketIntervention {
   readonly detail: string;
 }
 
-/** 票的来处（cr-1970 lineage）：inbound 票（判定派活带进 run meta 的 ticketId）或另一张 agent 票（子开孙） */
+/** 票的来处（cr-1970 lineage）：另一张 agent 票（子开孙），或 external——上游票不在本账（判定派活带来的
+ *  inbound 票 / 他 Agent 的票 / 已裁剪票；本账不读别账、不校验其存在，故用中性词——cr-1973） */
 export interface TicketParent {
   readonly ticketId: string;
-  readonly kind: 'inbound' | 'agent';
+  readonly kind: 'external' | 'agent';
 }
 
 /** 更新种类（cr-1970）：note 进展 / milestone 阶段产出（带 artifacts）/ blocked 受阻 */
@@ -932,7 +935,8 @@ function parseTicket(raw: unknown, now: number): Ticket {
   // cr-1970：来处与时间线可选（inbound 行存量盘面无此键）
   if (r.parent !== undefined) {
     const p = typeof r.parent === 'object' && r.parent !== null ? (r.parent as Record<string, unknown>) : undefined;
-    const parentKind = p?.kind === 'inbound' || p?.kind === 'agent' ? p.kind : undefined;
+    // cr-1973：'inbound' 是 cr-1970 落的旧词——宽进映射到 external（存量票不因改名变坏文件）
+    const parentKind = p?.kind === 'external' || p?.kind === 'agent' ? p.kind : p?.kind === 'inbound' ? 'external' : undefined;
     const parentId = p !== undefined ? str(p.ticketId) : undefined;
     if (parentId === undefined || parentKind === undefined) bad('parent 形状不对', id);
     ticket.parent = { ticketId: parentId, kind: parentKind };
