@@ -9,7 +9,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Context, type Fiber } from '@agentchat/cordis';
+import { Context, Logger, type Exporter, type Fiber } from '@agentchat/cordis';
 import * as toolsRow from 'ac-tools';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
@@ -284,4 +284,36 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     const prompt = ctx.agentLoop.assemblePreview({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
     expect(prompt).toContain('主动用 timer'); // 静态面保持
   });
+
+  it('cr-1952 段位解析：非惯例名显式 order → 在册；缺 order / 越界 → warn 拒装，不饿死同批其它段', async () => {
+    const root = tmpRoot();
+    await fakeHost(root, {
+      ...HOST_CONTRACT,
+      sections: [
+        { name: 'GUIDELINES_DYN_OK', order: 358, text: 'DYN-OK' },
+        { name: 'GUIDELINES_DYN_NO_ORDER', text: 'DYN-NO-ORDER' }, // cr-1404 GUIDELINES_INBOUND 原形态
+        { name: 'GUIDELINES_DYN_OOB', order: 900, text: 'DYN-OOB' },
+        ...HOST_CONTRACT.sections,
+      ],
+    });
+    const ctx = await bootClient(root, false);
+    const warns: string[] = [];
+    const exporter: Exporter = {
+      colors: false,
+      maxLength: 2000,
+      levels: { default: 3 },
+      export: (m) => { if (m.type === 'warn') warns.push(Logger.format(exporter, m)); },
+    };
+    ctx.logger.exporter(exporter);
+    await runOnce(ctx); // 首连对账 → 全批段经 registerSection
+    const prompt = ctx.agentLoop.assemblePreview({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
+    expect(prompt).toContain('DYN-OK');
+    expect(prompt).not.toContain('DYN-NO-ORDER');
+    expect(prompt).not.toContain('DYN-OOB');
+    expect(prompt).toContain('主动用 timer'); // 同批惯例段照常在册
+    expect(warns.filter((w) => w.includes('拒装')).length).toBe(2);
+    expect(warns.some((w) => w.includes('GUIDELINES_DYN_NO_ORDER'))).toBe(true);
+    expect(warns.some((w) => w.includes('GUIDELINES_DYN_OOB'))).toBe(true);
+  });
 });
+

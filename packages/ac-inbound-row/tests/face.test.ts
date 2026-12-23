@@ -96,9 +96,9 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
   });
 
   it('inbound-face 贡献的工具与段都带 gate.agents（配置驱动）', async () => {
-    const contributions = new Map<string, { tools: Array<{ name: string; gate?: { agents?: string[] } }>; sections: Array<{ name: string; gate?: { agents?: string[] } }> }>();
+    const contributions = new Map<string, { tools: Array<{ name: string; gate?: { agents?: string[] } }>; sections: Array<{ name: string; order?: number; gate?: { agents?: string[] } }> }>();
     const registry = {
-      contribute(_c: unknown, key: string, x: { tools: Array<{ name: string; gate?: { agents?: string[] } }>; sections: Array<{ name: string; gate?: { agents?: string[] } }> }): void {
+      contribute(_c: unknown, key: string, x: { tools: Array<{ name: string; gate?: { agents?: string[] } }>; sections: Array<{ name: string; order?: number; gate?: { agents?: string[] } }> }): void {
         contributions.set(key, x);
       },
       resync(): void { /* noop */ },
@@ -129,6 +129,9 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     // 判定者提示段也带门控
     const sec = all.flatMap((c) => c.sections).find((s) => s.name === 'GUIDELINES_INBOUND')!;
     expect(sec.gate?.agents).toEqual(['bot-a']);
+    // cr-1952：非 SECTION_ORDER 惯例名——壳侧段位解析要求显式 order ∈ [0,900)，缺省即拒装
+    //（cr-1404 起该段从未进过判定者 system prompt；358 = DIRECT_IM_CONTRACT 356 后、GUIDELINES_TIMER 360 前）
+    expect(sec.order).toBe(358);
   });
 });
 describe('face 工具执行层', () => {
