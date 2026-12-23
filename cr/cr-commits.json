@@ -1,6 +1,6 @@
 {
- "scannedHead": "69122a4def1a0f3de63f60419eac49f98982e112",
- "generatedAt": "2026-12-23T02:09:01.666Z",
+ "scannedHead": "af9dd1ccc019a8f5e4e7ae7e0aac3135b396b4cc",
+ "generatedAt": "2026-12-23T02:16:18.440Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -13245,6 +13245,11 @@
     "sha": "263e1d953c3dab6a3fc5e507dbbd43253c759a03",
     "date": "2026-12-19",
     "subject": "feat(webui): cr-1869 会话页右键菜单 + 刷新钮；辅助侧边栏占满（主区）/ 收起——右键菜单与窄屏溢出菜单并源 HeaderMenuItems（刷新 → 视图组 → conversation:header-menu 动作项；kit 新增 useContextMenu 指针锚定组合式：视口夹紧 / 滚动·resize·ESC 即关 / z 随宿主层）；useConversationHistory.refreshHistory 四形态收敛到服务端权威（direct·single 走 convergeDialog(force) 禁指纹短路，pair·group 直接重拉首屏；首屏在途互斥；收口走首载姿势）；刷新三入口同一执行面（宽屏头部图标钮 BusyRing 忙指示 / 窄屏溢出菜单项 / 右键菜单项）；可编辑目标与选中文本让位原生菜单。aux：uiStore auxMaximized 纯呈现态（不动 auxWidth / 让位 / primaryVisible，区域收起即复位、不持久化）+ AuxActivityBar 栏底「占满（含主区）⇄ 还原」「收起」动作簇；占满 = 主区 v-show 让位、左活动栏 / 主栏留任（用户裁决：主栏本就可收起，占满占主区不是占整行）。验证：新测 4 件（kit useContextMenu 真事件 / refreshHistory 三形态 / 接线源码锁 / uiStore 占满四例）；webui:typecheck / check:deps / eslint 零错误；unit 5468/5469（ac-browser 真网络用例全量并发 60s 超时、单跑绿）；成对构建 + restart_host 真机宽屏 / 700 窄屏 / 占满·还原·收起复核、console 零错误。设计文档 ui-rows-and-slots：header-menu 第二宿主 + aux 占满态同步。详情 cr/logs/cr-1869.md"
+   },
+   {
+    "sha": "af9dd1ccc019a8f5e4e7ae7e0aac3135b396b4cc",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1955 登记（#webui →cr-1869）——根因 / 改动面 / 否决备选 / 验证见 cr/logs/cr-1955.md"
    }
   ],
   "1870": [
@@ -14255,6 +14260,23 @@
     "sha": "69486f3430e4d33d8673d441b4aca5c334032fd2",
     "date": "2026-12-23",
     "subject": "chore(cr): 台账 cr-1954 登记（#browser #bugfix）——功能提交的事故 / 根因 / 改动面 / 探针矩阵 / 裁决见 cr/logs/cr-1954.md"
+   },
+   {
+    "sha": "3b56c26b5da566bcc179685012add5ef639337e1",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1954 功能提交 + 台账提交）"
+   }
+  ],
+  "1955": [
+   {
+    "sha": "af9dd1ccc019a8f5e4e7ae7e0aac3135b396b4cc",
+    "date": "2026-12-23",
+    "subject": "chore(cr): 台账 cr-1955 登记（#webui →cr-1869）——根因 / 改动面 / 否决备选 / 验证见 cr/logs/cr-1955.md"
+   },
+   {
+    "sha": "843cc6616f0745ed94848b1354a196df6072982e",
+    "date": "2026-12-23",
+    "subject": "fix(webui): cr-1955 AuxActivityBar 栏底「收起」钮常驻占位——展开 / 收起不再让选区钮居中漂移。根因：「收起」钮 v-if 只在展开态挂载，选区钮簇 flex:1 居中的参照是「栏高 − 栏底簇」余下空间，栏底两态差一钮（42px）致居中点整体上移 21px（真机 208 → 187）。修法：去 v-if、收起态 visibility:hidden（常驻占位——退出 Tab 序 / 命中 / 无障碍树，语义仍是收起态无可收），栏底簇高度两态恒定。验证：eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 645 文件 5739 用例全绿；成对构建（改动只进宿主 main bundle，通道 rev 不变）+ 真机 1280×720 三态对照：选区钮恒 187/231/275/319/363/407、收起态点隐藏钮被拒、展开态收起正常、console 无新增错误"
    }
   ]
  }
