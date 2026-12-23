@@ -193,6 +193,24 @@ describe('StaleWriteDetector —— 票据与校验', () => {
     expect(det.check(writer, k, f, 'strict', 'edit', noDiff).ok).toBe(false);
   });
 
+  it('cr-1960：票据所指文件已被删（磁盘无此文件）→ 票据作废、write 按新建放行；删后他人重建不同内容仍拒', () => {
+    const det = new StaleWriteDetector(store);
+    const f = path.join(dir, 'gone.ts');
+    fs.writeFileSync(f, 'v1');
+    const k = versionPathKey(f);
+    const writer = w('me~c');
+    det.noteRead(writer, k, hashFile(f)!);
+    // 命令/外部删掉文件——此前落入「票据不符」分支被拒（actual 空、指引「重新 read」必 ENOENT）
+    fs.rmSync(f);
+    const r = det.check(writer, k, f, 'strict', 'write', noDiff);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.current).toBeNull(); // 新建语义：写方以 null 为 prev 落链
+    expect(det.check(writer, k, f, 'strict', 'edit', noDiff).ok).toBe(true); // edit 自行报文件不存在
+    // 删后他人重建了不同内容——磁盘上又有可丢的内容，陈旧视图照拒
+    fs.writeFileSync(f, 'v2');
+    expect(det.check(writer, k, f, 'strict', 'write', noDiff).ok).toBe(false);
+  });
+
   it('off 档不检测；noteRead 哈希变化返回 true（分页洗白预警）；forgetStream 清票据', () => {
     const det = new StaleWriteDetector(store);
     const f = path.join(dir, 'd.ts');

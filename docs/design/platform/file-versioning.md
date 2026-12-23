@@ -1,7 +1,7 @@
 # 文件版本保护（file-versioning）
 
 > 性质：域深设计——多执行流并发改同一文件时的陈旧写检测与变更归因（read-set 票据 + 内容寻址 blob 版本链）。
-> 状态：现行 · cr-1653 2026-12-08
+> 状态：现行 · cr-1653 2026-12-08；cr-1960 2026-12-23 补「票据所指文件已不在磁盘」规则
 > 读者：改 fs-tools / str-replace-editor / shell-tools 写路径、或动 `file-versions/` 数据面的人。
 
 ## 一、设计目标
@@ -38,6 +38,7 @@
 | 校验位置 | 突变队列内、写盘前；edit 须先于 old_string 匹配 |
 | 有票据一致 | 放行 |
 | 有票据不一致 | strict：拒；foreign：链上票据版本的写入者是本流（自己的 shell 直改）→ 放行，否则拒 |
+| 有票据但磁盘已无此文件 | 票据作废、等同无票据（cr-1960）：write 按新建放行、链上 prev 落 null——磁盘上没有可丢的在途内容；若按「不一致」拒，拒绝指引「重新 read」对不存在的文件必 ENOENT、票据永不刷新，write 永久被拒 |
 | 无票据 | edit 类放行（old_string 兜底）；write 对已存在文件拒（无兜底）；新建文件放行 |
 | 写成功后 | 票据 = 新哈希（同一步并行多个 edit 不被自己拒） |
 | 档位 | Agent 级 `settings['fs-tools'].versioning` > 全局层 `settings.fs-tools.versioning`（cr-1764 同键住两层，面板「文件」节可改；旧键 `settings.fileVersions.versioning` 启动期一次性迁移）= off/foreign/strict；缺省 strict；行配置 `versioning` 为 cordis options 基线 |
@@ -60,7 +61,7 @@
 | 多写者 | blob 天然不冲突；versions.jsonl 跨进程并发整写有极小概率丢一行索引（弱一致可接受——日志是索引不是真值） |
 | diff | 不落盘；拒绝时用 expected/current 两个 blob 现算 |
 | 观察锚点 | read 到的内容在链上无 blob 时落一条 `tool='read'` 条目（不是变更，`changesSince` 跳过）——保证票据版本有全文可 diff |
-| 外部变更 | shell 命令结束（前台 finish / 后台与 handoff 的 job done）对本流 read-set 复哈希，变化的落归因本流 shell 的条目，票据**不更新**；IDE/git 直改只在下一次写被拒时才被记下 |
+| 外部变更 | shell 命令结束（前台 finish / 后台与 handoff 的 job done）对本流 read-set 复哈希，变化的落归因本流 shell 的条目，票据**不更新**（删除不落条目——无 next 哈希，票据留待下一次写按「磁盘已无此文件」作废）；IDE/git 直改只在下一次写被拒时才被记下 |
 | 回滚 | 本批不做 restore 工具；blob 全文在场，格式不堵死 |
 
 ### 2.3 GC（双限）

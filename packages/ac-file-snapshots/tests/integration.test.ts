@@ -320,6 +320,29 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     expect(chain.every((e) => e.blob)).toBe(true); // 全文 blob 在场（回滚能力预留）
   });
 
+  it('cr-1960：read 过的文件被命令删除 → write 放行（按新建；此前按「票据不符」永久拒、read 又 ENOENT）；删后他人重建则仍拒', async () => {
+    const root = tmpRoot();
+    const target = path.join(root, 'gone.md');
+    fs.writeFileSync(target, 'v1\n', 'utf-8');
+    const { ctx } = await boot(root, path.join(root, 'snaps'));
+    const a = { agentId: 'A', conversationId: 'c1' };
+    expect((await exec(ctx, { name: 'read', args: { file_path: 'gone.md' }, ...a })).ok).toBe(true);
+    // 本流 pwsh 删掉它（不经工具写路径、不落链、票据不动）；read 必 ENOENT、票据不刷新
+    fs.rmSync(target);
+    expect((await exec(ctx, { name: 'read', args: { file_path: 'gone.md' }, ...a })).ok).toBe(false);
+    const r1 = await exec(ctx, { name: 'write', args: { file_path: 'gone.md', content: 'v2\n' }, ...a });
+    expect(r1.ok).toBe(true);
+    expect(fs.readFileSync(target, 'utf-8')).toBe('v2\n');
+    const chain = (ctx.fileVersions as FileVersionsService).chainOf(target);
+    expect(chain[chain.length - 1].prev).toBeNull(); // 链上按新建记（prev null），旧版 blob 仍在场
+    // 删后他人重建了不同内容——磁盘上又有可丢的内容，陈旧视图照拒
+    fs.rmSync(target);
+    fs.writeFileSync(target, 'v3\n', 'utf-8');
+    const r2 = await exec(ctx, { name: 'write', args: { file_path: 'gone.md', content: 'v4\n' }, ...a });
+    expect(r2.ok).toBe(false);
+    expect(fs.readFileSync(target, 'utf-8')).toBe('v3\n');
+  });
+
   it('write 覆盖从未 read 的已存在文件 → 拒（无兜底主口）；新建文件放行；read 后放行', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'exists.md'), 'old\n', 'utf-8');

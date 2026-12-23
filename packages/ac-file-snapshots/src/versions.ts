@@ -329,6 +329,9 @@ export type VersionCheckResult = VersionCheckOk | VersionCheckStale;
  *     edit 类（有 old_string 兜底）放行；write 类（整文件覆盖，无兜底）
  *     对已存在文件拒绝——由调用方按工具形态传 kind；
  *   · 有票据且一致 → 放行；
+ *   · 有票据但磁盘上已无此文件（自票据后被删/移走）→ 票据作废、等同无票据
+ *     （没有可丢的在途内容；按「不一致」拒会让 write 永久被拒——拒绝指引
+ *     「重新 read」对不存在的文件必 ENOENT、票据永不刷新，cr-1960）；
  *   · 有票据但不一致 → 按严格度判：strict 任何变更都拒；foreign 只拒
  *     「变更来自别的流」（本流自己的 pwsh 直改放行——foreign 的语义是
  *     协作者之间的互不覆盖，不是对本流的约束）。
@@ -391,9 +394,12 @@ export class StaleWriteDetector {
     if (mode === 'off' || writer.key === null) return { ok: true, current: null };
     const current = hashFile(absPath);
     const expected = this.ticketOf(writer, pathKey);
-    if (expected === undefined) {
-      // 无票据：write 类对已存在文件拒绝（无任何兜底的 lost update 主口）；
-      // 新建文件（current null）/ edit 类放行
+    // 无票据 / 票据所指文件已不在磁盘（自票据后被删——票据作废、等同无票据：
+    // 磁盘上没有可丢的在途内容；若按「不一致」拒，拒绝指引「重新 read」对不存在
+    // 的文件必 ENOENT、票据永不刷新，write 永久被拒——cr-1960）：
+    // write 类对已存在文件拒绝（无任何兜底的 lost update 主口）；
+    // 新建文件（current null）/ edit 类放行
+    if (expected === undefined || current === null) {
       if (kind === 'write' && current !== null) {
         return {
           ok: false,
@@ -412,17 +418,16 @@ export class StaleWriteDetector {
         return { ok: true, current };
       }
     }
+    // 到此文件必在场（不在场已按新建放行）——actual 恒为真实哈希，diff 两侧 blob 现取
     const info: StaleWriteInfo = {
       expected,
-      actual: current ?? '',
+      actual: current,
       changes: this.store.changesSince(pathKey, expected),
       diff: null,
     };
-    if (current !== null) {
-      const before = this.store.readBlob(pathKey, expected);
-      const after = this.store.readBlob(pathKey, current) ?? safeReadText(absPath);
-      if (before !== null && after !== null) info.diff = renderDiff(before, after);
-    }
+    const before = this.store.readBlob(pathKey, expected);
+    const after = this.store.readBlob(pathKey, current) ?? safeReadText(absPath);
+    if (before !== null && after !== null) info.diff = renderDiff(before, after);
     return { ok: false, info };
   }
 
