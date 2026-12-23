@@ -12,7 +12,9 @@
 //   · 活动指示条镜像：左侧活动栏在按钮左缘，本栏在右缘。
 //   · 区域动作簇（cr-1869，栏底常驻）：「占满（含主区）⇄ 还原」+「收起」
 //     ——区域级宽度形态的显式入口（此前只有拖把手 / 当选钮二次点击收起）；
-//     占满 = 面板铺满主区（主区让位，左活动栏 / 主栏留任）。
+//     占满 = 面板铺满主区（主区让位，左活动栏 / 主栏留任）。「收起」钮
+//     常驻占位、收起态仅隐藏（cr-1955）：栏底簇高度不随展开态变，选区钮
+//     的居中参照（余下空间）恒定——否则展开即多一钮、居中钮整体上漂半钮。
 // 宿主 = AuxSidebarHost（DOM 序末位 = app-layout 行最右列）。
 // ============================================================
 import { Icon } from '@agentchat/webui-kit';
@@ -23,7 +25,7 @@ defineProps<{
   defs: AuxSidebarPanelDef[];
   /** 当选选区 id（展开中才高亮；收起态无高亮） */
   activeId: string | null | undefined;
-  /** 区域展开态（「收起」钮仅展开时画——收起态无可收） */
+  /** 区域展开态（「收起」钮收起态隐藏——无可收；占位保留，见文件头 cr-1955） */
   expanded: boolean;
   /** 占满态（「占满」钮换「还原」图标 + 激活态） */
   maximized: boolean;
@@ -55,7 +57,8 @@ const emit = defineEmits<{
     </div>
 
     <!-- 区域动作簇（cr-1869）：占满 ⇄ 还原（占满 = 铺满主区，主区让位）+
-         收起（= 当选钮二次点击的显式版） -->
+         收起（= 当选钮二次点击的显式版；收起态隐藏但占位——栏底簇高度
+         恒定，cr-1955） -->
     <div class="aux-ab-foot">
       <button
         type="button"
@@ -69,9 +72,9 @@ const emit = defineEmits<{
         <Icon :name="maximized ? 'minimize-2' : 'maximize-2'" :size="18" />
       </button>
       <button
-        v-if="expanded"
         type="button"
         class="aux-ab-btn"
+        :class="{ 'is-hidden': !expanded }"
         aria-label="收起"
         title="收起"
         @click="emit('collapse')"
@@ -101,6 +104,9 @@ const emit = defineEmits<{
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding-bottom: 4px;
 }
+/* 收起钮收起态：隐藏但占位（cr-1955）——v-if 会让栏底簇少一钮、上方居中的
+   选区钮整体上漂半钮；visibility 隐藏同时退出 Tab 序 / 命中 / 无障碍树 */
+.aux-ab-btn.is-hidden { visibility: hidden; }
 
 .aux-ab-btn {
   display: flex; align-items: center; justify-content: center;
