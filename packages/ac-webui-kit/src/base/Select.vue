@@ -15,9 +15,11 @@
   标准行为——跟随滚动需持续重算，收益低复杂度高）。
 
   cr-1722 分组：options[].group——同组连续选项在组首项带组名，弹层在组名变化处画
-  组标题（.ui-dd-group 配方，与 ChatInput 模型菜单同语言）；触发器对带组名的选中项
-  显示「组名 · 选项名」。首例 = Agent 设置 /「默认会话设置」的模型单下拉（连接 ×
-  模型双下拉合并）。同批顺带修复两处键盘 / 指针缺陷：禁选项指针路径无守卫（说明性
+  组标题（.ui-dd-group 配方，与 ChatInput 模型菜单同语言）；触发器只显选项 label——
+  组名只在弹层作标题（cr-1722 至 cr-1987 前触发器对带组名的选中项前缀「组名 · 」，但只有
+  组首项带组名、同组其余项仍裸显；cr-1987 起池模型选项文案自带 name@model，收起态
+  天然可辨，前缀撤除——需要在收起态可见的标记〔如「已不可用」〕由选项构造方写进 label）。
+  首例 = Agent 设置 /「默认会话设置」的模型单下拉（连接 × 模型双下拉合并）。同批顺带修复两处键盘 / 指针缺陷：禁选项指针路径无守卫（说明性
   占位项一点即被选中）；方向键开菜单不走 toggle（定位未就位——弹层不渲染）。
 -->
 <script setup lang="ts">
@@ -27,8 +29,8 @@ import { hostZIndex } from './float.ts';
 
 const props = withDefaults(defineProps<{
   /** 选项（icon = 行首图标名，iconColor = 品牌色覆盖；缺省继承 currentColor；
-   *  group = 分组名——同组连续选项只在组首项带，弹层在组名变化处画组标题，
-   *  触发器对带组名的选中项显示「组名 · 选项名」，cr-1722） */
+   *  group = 分组名——同组连续选项只在组首项带，弹层在组名变化处画组标题；触发器只显
+   *  label，cr-1722 / cr-1987） */
   options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconColor?: string; group?: string }>;
   modelValue?: string;
   placeholder?: string;
@@ -43,12 +45,8 @@ const menuEl = ref<HTMLElement>();
 const activeIdx = ref(0);
 
 const selected = computed(() => props.options.find(o => o.value === props.modelValue));
-/** 触发器文案：带组名的选中项显示「组名 · 选项名」——跨组同名选项（不同连接的
- *  同名模型）在收起态可辨 */
-const selectedText = computed(() => {
-  const s = selected.value;
-  return s ? (s.group ? `${s.group} · ${s.label}` : s.label) : '';
-});
+/** 触发器文案 = 选中项 label 原样（跨组同名选项的消歧由 label 自带——池模型选项文案 name@model，cr-1987） */
+const selectedText = computed(() => selected.value?.label ?? '');
 
 /** 弹层视口坐标（fixed）：打开时锚定触发器；down = 向下开（不足翻上）。
  *  y 语义随方向：down = 弹层顶的 top；up = 弹层底的 y（换算距视口底）。

@@ -17,17 +17,18 @@ export function effectTextOf(field: GlobalConfigField): string {
   }
 }
 
-/** 是否即时提交型控件（布尔开关 / 枚举下拉——选择即写；其余失焦提交） */
+/** 是否即时提交型控件（布尔开关 / 枚举下拉 / 池模型下拉〔cr-1987〕——选择即写；其余失焦提交） */
 export function isInstant(field: GlobalConfigField): boolean {
-  return field.type === 'boolean' || (field.type === 'string' && field.enum !== undefined);
+  return field.type === 'boolean' || field.type === 'model' || (field.type === 'string' && field.enum !== undefined);
 }
 
-/** 短控件行（cr-1715）：数字 / 枚举下拉——定宽控件，所在组够宽时与标签并排（FieldRow
+
+/** 短控件行（cr-1715）：数字 / 枚举下拉 / 池模型下拉——定宽控件，所在组够宽时与标签并排（FieldRow
  *  short-control）；文本 / 清单 / JSON / 路径的值可长，保持上下布局不吃横排挤压。
  *  说明超过 120 字（整段文字）同样通栏——并排后标签列只有半幅，长文折成多行反比
  *  上下布局高（实测 337 字的说明：并排 7 行 181px > 上下 153px）。 */
 export function isShortControl(field: GlobalConfigField): boolean {
-  const fixedWidth = field.type === 'number' || (field.type === 'string' && field.enum !== undefined);
+  const fixedWidth = field.type === 'number' || field.type === 'model' || (field.type === 'string' && field.enum !== undefined);
   return fixedWidth && (field.description ?? '').length <= 120;
 }
 
@@ -41,7 +42,8 @@ function defaultPlaceholder(field: GlobalConfigField): string | undefined {
 /**
  * 声明字段 → SettingField 控件元数据。boolean 不走 SettingField（开关行
  * 自绘）；file = 路径字符串走文本输入（浏览器无原生文件对话框——browseFile
- * 恒失败，不画无效的选择钮）；list / json / text → 多行文本。
+ * 恒失败，不画无效的选择钮）；list / json / text → 多行文本；model = 池模型
+ * 引用的文本退化形（无选项源时的控件——有源时渲染件改画 kit Select，cr-1987）。
  */
 export function fieldMetaOf(field: GlobalConfigField): FieldMeta {
   const base = { key: field.key, label: field.label, description: field.description ?? '' };
@@ -58,6 +60,8 @@ export function fieldMetaOf(field: GlobalConfigField): FieldMeta {
       return { ...base, type: 'textarea', placeholder: 'JSON', rows: 5 };
     case 'text':
       return { ...base, type: 'textarea', rows: 4 };
+    case 'model':
+      return { ...base, type: 'text', placeholder: field.placeholder };
     default:
       return { ...base, type: 'text' }; // file
   }

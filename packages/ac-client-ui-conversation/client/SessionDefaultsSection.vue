@@ -85,7 +85,7 @@ const modelOptions = computed<PoolModelSelectOption[]>(() => {
   const cur = defaults.value.model ?? '';
   if (cur && !opts.some((o) => o.value === cur)) {
     const gone = !poolModelReachable(pools.value, cur);
-    opts.push(gone ? { value: cur, label: poolModelRefLabel(cur), group: '已不可用' } : { value: cur, label: poolModelRefLabel(cur) });
+    opts.push(gone ? { value: cur, label: '已不可用 · ' + poolModelRefLabel(cur), group: '已不可用' } : { value: cur, label: poolModelRefLabel(cur) });
   }
   return opts;
 });

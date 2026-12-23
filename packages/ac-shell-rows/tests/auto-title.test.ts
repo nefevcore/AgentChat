@@ -271,9 +271,9 @@ describe('壳侧会话命名行（cr-672）', () => {
   });
 });
 
-// cr-1981：标题模型按声明单元 auto-title 三层解析（工作区 > Agent > 全局 > run 路由模型）；
-// 配置了的模型连接池解析不到 provider → warn + 回落会话模型
-describe('cr-1981：标题模型三层解析', () => {
+// cr-1981 / cr-1987：标题模型按声明单元 auto-title 三层解析（工作区 > Agent > 全局 > run 路由模型）；
+// 单元值是 `name@model` 引用串（cr-1987 改单键）；配置了的模型连接池解析不到 → warn + 回落会话模型
+describe('cr-1981 / cr-1987：标题模型三层解析', () => {
   const CID = '88888888-8888-4888-8888-888888888888';
 
   async function office(name: string): Promise<{ address: string; server: IpcServer; frames: unknown[] }> {
@@ -290,9 +290,9 @@ describe('cr-1981：标题模型三层解析', () => {
     await waitFor(() => h.llm.calls.length > 0);
   }
 
-  it('Agent 层配置 → 标题用它的 model + provider；run 路由模型只作回落', async () => {
+  it('Agent 层配置 `pool-b@glm-flash` → 标题用该连接的该模型；run 路由模型只作回落', async () => {
     const { address, server, frames } = await office('po-cr1981-agent');
-    const h = await boot(address, { agent: { 'auto-title': { model: 'glm-flash', provider: 'pool-b' } } });
+    const h = await boot(address, { agent: { 'auto-title': { model: 'pool-b@glm-flash' } } });
     try {
       await fire(h);
       await waitFor(() => frames.length > 0);
@@ -311,7 +311,7 @@ describe('cr-1981：标题模型三层解析', () => {
     } finally { await dispose(h.fibers); await server.close(); }
   });
 
-  it('层序 工作区 > Agent > 全局；仅填 provider 的层跳过', async () => {
+  it('层序 工作区 > Agent > 全局；引用不完整的层（`pool-a@`）跳过；盘上残留的 provider 键被忽略', async () => {
     const { address, server } = await office('po-cr1981-order');
     const h = await boot(address, {
       workspace: { [CID]: { 'auto-title': { model: 'ws-model' } } },
@@ -324,8 +324,8 @@ describe('cr-1981：标题模型三层解析', () => {
     } finally { await dispose(h.fibers); await server.close(); }
     const { address: a2, server: s2 } = await office('po-cr1981-order-2');
     const h2 = await boot(a2, {
-      agent: { 'auto-title': { provider: 'pool-a' } },
-      global: { settings: { 'auto-title': { model: 'global-model', provider: 'pool-g' } } },
+      agent: { 'auto-title': { model: 'pool-a@' } },
+      global: { settings: { 'auto-title': { model: 'pool-g@global-model', provider: 'stale-ignored' } } },
     });
     try {
       await fire(h2);
@@ -335,7 +335,7 @@ describe('cr-1981：标题模型三层解析', () => {
 
   it('配置了的模型连接池解析不到 provider → stderr warn + 回落会话模型（run 路由的 model + provider）', async () => {
     const { address, server, frames } = await office('po-cr1981-unroutable');
-    const h = await boot(address, { agent: { 'auto-title': { model: 'ghost-model', provider: 'pool-b' } } });
+    const h = await boot(address, { agent: { 'auto-title': { model: 'pool-b@ghost-model' } } });
     h.llm.known = new Set(['mock', 'glm-flash']);
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {

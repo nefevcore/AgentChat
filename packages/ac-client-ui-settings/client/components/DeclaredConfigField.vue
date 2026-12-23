@@ -7,14 +7,17 @@
   （已设置 → 恢复缺省；非默认 → 左分栏条）与生效时机说明。写入经节持有的
   写编排面（useConfigWriter：串行化 + 回读 + 反馈）；本件只管草稿 / 格式闸 /
   失败回滚。实例级配置项一律住「通用」节（字段 section 路由 cr-1698 退役）。
+  池模型下拉（cr-1987）：type 'model' 字段画 kit Select（选项源 = 池域行注册的插槽，
+  modelRefOptions.ts；无源走 SettingField 文本退化形）——「未设置」项 value '' = 删键回落。
   ============================================================ -->
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import type { GlobalConfigField } from 'ac-extension-core';
-import { FieldRow, IconAction, toastError } from '@agentchat/webui-kit';
+import { FieldRow, IconAction, Select, toastError } from '@agentchat/webui-kit';
 import SettingField from './SettingField.vue';
 import { deleteConfigKey, setConfigKey } from '../settingsApi.ts';
 import type { ConfigWriter } from '../configWriter.ts';
+import { ensureModelRefSource, hasModelRefSource, modelRefOptions, withCurrentOption } from '../modelRefOptions.ts';
 import {
   boolOf, controlValueOf, editTextOf, effectTextOf, fieldMetaOf, isDefaultState, isInstant, isNonDefault, isSet, isShortControl, parseCommit, valueAt,
 } from '../generalModel.ts';
@@ -39,9 +42,18 @@ const drafts = reactive<Record<string, string | undefined>>({});
 const remount = ref(0);
 const busy = computed(() => props.writer.busyKey.value !== '');
 
-/** 即时型（布尔 / 枚举）：选择即写 */
+// ── 池模型下拉（cr-1987）：选项源插槽在挂载时 ensure 一次；源缺席 = 文本退化形（走 SettingField） ──
+const modelSource = computed(() => hasModelRefSource());
+const modelOptions = computed(() => withCurrentOption(modelRefOptions(props.field.placeholder ?? '默认'), valueAt(props.config, props.field.key)));
+onMounted(() => ensureModelRefSource());
+
+/** 即时型（布尔 / 枚举 / 池模型）：选择即写；池模型的「未设置」项（''）= 删键回落缺省，不落 '' 到盘 */
 async function onPick(v: unknown): Promise<void> {
   const f = props.field;
+  if (f.type === 'model' && v === '') {
+    await reset(); // 「未设置」项 = 删键回落缺省（不落 '' 到盘）
+    return;
+  }
   await props.writer.write(f, () => setConfigKey(f.key, v), '已保存 · ' + effectTextOf(f), '保存失败：');
 }
 
@@ -115,6 +127,14 @@ function commitText(): void {
       <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
     </label>
   </div>
+  <!-- 池模型下拉（cr-1987）：kit Select 直挂控件列（同「默认会话设置」节的模型行）；选择即写 -->
+  <FieldRow v-else-if="field.type === 'model' && modelSource" :label="label" :description="field.description" :non-default="isNonDefault(config, field)" :short-control="isShortControl(field)">
+    <div class="dc-ctrl">
+      <Select :options="modelOptions" :model-value="String(valueAt(config, field.key) ?? '')" @update:model-value="onPick" />
+      <IconAction v-if="isSet(config, field)" icon="rotate-ccw" label="恢复缺省" @click="reset" />
+      <span v-if="owner" class="ui-badge dim dc-owner" :title="'声明方：' + owner">{{ owner }}</span>
+    </div>
+  </FieldRow>
   <!-- 其余：kit FieldRow + SettingField（即时型选择即写；文本型失焦提交；短控件并排、长输入上下——cr-1715） -->
   <FieldRow v-else :label="label" :description="field.description" :non-default="isNonDefault(config, field)" :short-control="isShortControl(field)">
     <div class="dc-ctrl" @focusout="commitText">

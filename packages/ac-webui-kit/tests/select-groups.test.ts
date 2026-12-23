@@ -5,7 +5,7 @@
 //
 // 真渲染（createApp 直 mount——项目惯例，@vue/test-utils 不可用）：弹层
 // Teleport 到 body，断言落在 document.body。锁定：组标题只在组名变化处
-// 渲染（首组前无分隔线、组间有）；带组名的选中项触发器显示「组名 · 选项名」；
+// 渲染（首组前无分隔线、组间有）；触发器只显选项 label（cr-1987 起组名不前缀）；
 // 禁选项指针 / 键盘都不可选；方向键开菜单即渲染弹层（此前 open 置位但
 // 定位未就位——弹层不出现）。
 // ============================================================
@@ -71,12 +71,12 @@ describe('Select 分组（cr-1722）', () => {
     expect(Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim())).toEqual(['默认', 'x', 'y', 'x']);
   });
 
-  it('带组名的选中项：触发器显示「组名 · 选项名」（跨组同名可辨）；无组名的选项只显示选项名', async () => {
+  it('触发器只显选项 label（cr-1987：组名不前缀——跨组同名的消歧由 label 自带，池模型选项文案 name@model）；完整文本进 title；无匹配值回落占位', async () => {
     const a = mountSelect(GROUPED, 'a@x');
-    expect(a.valueText()).toBe('a · x');
-    expect(a.valueTitle()).toBe('a · x'); // 完整文本进 title（触发器窄列 ellipsis 时悬停可读）
+    expect(a.valueText()).toBe('x');
+    expect(a.valueTitle()).toBe('x'); // 完整文本进 title（触发器窄列 ellipsis 时悬停可读）
     const b = mountSelect(GROUPED, 'b@x');
-    expect(b.valueText()).toBe('b · x');
+    expect(b.valueText()).toBe('x');
     const d = mountSelect(GROUPED, '');
     expect(d.valueText()).toBe('默认');
     const none = mountSelect(GROUPED, 'zzz');

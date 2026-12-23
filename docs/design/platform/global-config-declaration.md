@@ -31,13 +31,14 @@
 | 组 `label` / `description` / `order` | — | 面板组标题 / 说明 / 排序轴（升序，缺省 100） |
 | 组 `section` | 单段词 | 渲染落点节 id（缺省 = 「通用」节）；须指向节声明内的 id——gen 引用闸（cr-1757） |
 | 字段 `key` | 点路径 ≥ 2 段 | 首段 = `config.json` 顶层可写域（如 `settings.fileSnapshots.maxBytes`） |
-| 字段 `type` | `string` / `text` / `number` / `boolean` / `list` / `json` / `file` | 控件类型；`list` = 字符串数组（每行一项），`file` = 路径字符串；无 `password`（config.json 不落机密） |
+| 字段 `type` | `string` / `text` / `number` / `boolean` / `list` / `json` / `file` / `model` | 控件类型；`list` = 字符串数组（每行一项），`file` = 路径字符串；`model` = 模型池引用——值是 `name@model` 单键字符串（与 Agent 模型同一引用语法），控件是按连接分组的池模型下拉，选项由池域前端行向设置基座注册的选项源提供（settings 持插槽、llm-pool 持池知识，依赖方向 llm-pool → settings 不可反；池域行缺席退化为文本输入，cr-1987）；无 `password`（config.json 不落机密） |
 | `enum` | 非空去重 `string[]` | 仅 `type: 'string'`——渲染下拉 |
 | `enumLabels` | `{ 值: 文案 }` | 仅带 `enum` 的 `string` 字段——下拉选项显示文案（键 ⊆ `enum`、文案非空；未覆盖的候选回落裸值；cr-1686） |
 | `min` / `max` / `step` | 有限数 | 仅 `type: 'number'` |
 | `default` | 与类型自洽的值 | 键缺失时行实现的兜底值——**声明直接引用实现侧同一常量** |
 | `effect` | `immediate`（缺省）/ `new-shell` / `restart` | 保存后的生效语义提示（行实现自持，声明只陈述） |
 | `pattern` | 正则源串 | 非空值须匹配；空串语义由 `description` 陈述 |
+| `placeholder` | 非空字符串 | 仅 `type: 'model'`：下拉「未设置」项的文案——陈述不配置时生效的是什么（如「会话模型（与对话同一路由）」）；Agent scope 的下拉首项是「继承」，不用此文案（cr-1987） |
 
 节声明 `GlobalConfigSection`（cr-1757；声明模块可选导出 `globalConfigSections`）：
 

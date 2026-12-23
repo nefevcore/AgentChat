@@ -32,7 +32,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { resetClientRuntime, setClientRuntime } from 'ac-client-runtime';
-import { initSettingsTabs } from 'ac-client-ui-settings/client/api';
+import { initSettingsTabs, registerModelRefSource } from 'ac-client-ui-settings/client/api';
 import AgentSettingsHost from '../client/AgentSettingsHost.vue';
 import AgentListPane from '../client/AgentListPane.vue';
 // cr-1803：清单列 / 搜索 / 开合归 ui-settings 双栏节壳——本组用例挂「壳 + Agent 行插槽」
@@ -337,12 +337,12 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     const menu = await open();
     expect(Array.from(menu.querySelectorAll('.ui-dd-group'), (g) => g.textContent?.trim())).toEqual(['zai', 'gw']);
     expect(Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim())).toEqual([
-      '默认（全局默认模型）', '连接默认（glm-4.6）', 'glm-4.6', 'glm-5', '连接默认（g-1）', 'g-1',
+      '默认（全局默认模型）', 'zai@glm-4.6（连接默认）', 'zai@glm-4.6', 'zai@glm-5', 'gw@g-1（连接默认）', 'gw@g-1',
     ]);
     await toggle(); // 关（未选）
     const picks = [
-      ['连接默认（glm-4.6）', { name: '新同学', provider: 'zai' }], // 跟随该连接默认模型（引用）
-      ['glm-5', { name: '新同学', provider: 'zai', model: 'glm-5' }], // 钉死
+      ['zai@glm-4.6（连接默认）', { name: '新同学', provider: 'zai' }], // 跟随该连接默认模型（引用）
+      ['zai@glm-5', { name: '新同学', provider: 'zai', model: 'glm-5' }], // 钉死
       ['默认（全局默认模型）', { name: '新同学' }], // 不指定
     ] as const;
     for (const [label, expected] of picks) {
@@ -670,6 +670,48 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     expect(enumRow.textContent).toContain('继承全局：kill');
   });
 
+  it('池模型字段（cr-1987）：type model 有选项源 → kit Select 按连接分组、选项 name@model 全形、「继承」首项；选择写草稿；覆盖态首项读出继承来源', async () => {
+    registerModelRefSource({
+      ensure: () => undefined,
+      options: (d) => [{ value: '', label: d }, { value: 'zai@glm-4.6', label: 'zai@glm-4.6', group: 'zai' }, { value: 'gw@g-1', label: 'gw@g-1', group: 'gw' }],
+    });
+    const { root, updates } = mountEditor({
+      rows: ['browser', 'fs-tools', 'shell-tools', 'auto-title'],
+      schemaUnits: [
+        { unit: 'auto-title', label: '自动标题', owner: 'ac-shell-rows', fields: [{ name: 'model', label: '自动标题', type: 'model', placeholder: '会话模型（与对话同一路由）' }] },
+      ],
+      globalSettings: {},
+    });
+    await tick();
+    const section = Array.from(root.querySelectorAll('.as-sec')).find((s) => s.querySelector('.as-sec-title')?.textContent?.trim() === '自动标题') as HTMLElement;
+    const menu = await openSelect(section, '自动标题');
+    expect(Array.from(menu.querySelectorAll('.ui-dd-group'), (g) => g.textContent?.trim())).toEqual(['zai', 'gw']);
+    expect(optionNames(menu)).toEqual(['继承', 'zai@glm-4.6', 'gw@g-1']); // 源的「未设置」首项被「继承」取代
+    optionNamed(menu, 'zai@glm-4.6').click();
+    await tick();
+    expect(updates.at(-1)?.units).toEqual({ 'auto-title': { model: 'zai@glm-4.6' } });
+    // Agent 层已覆盖 → 左条 + 恢复继承钮；触发器显选项文案
+    const { root: root2 } = mountEditor({
+      rows: ['auto-title'], schemaUnits: [
+        { unit: 'auto-title', label: '自动标题', owner: 'ac-shell-rows', fields: [{ name: 'model', label: '自动标题', type: 'model' }] },
+      ], raw: { name: '甲', units: { 'auto-title': { model: 'zai@glm-4.6' } } }, globalSettings: {},
+    });
+    await tick();
+    const row = rowOf(root2, '自动标题');
+    expect(row.querySelector('.ui-sel-value')?.textContent?.trim()).toBe('zai@glm-4.6');
+    expect(row.classList.contains('is-non-default')).toBe(true);
+    expect(row.querySelector('button[aria-label^="恢复继承"]')).not.toBeNull();
+    // 全局层有值、Agent 未覆盖 → 首项读出继承来源
+    const { root: root3 } = mountEditor({
+      rows: ['auto-title'], schemaUnits: [
+        { unit: 'auto-title', label: '自动标题', owner: 'ac-shell-rows', fields: [{ name: 'model', label: '自动标题', type: 'model' }] },
+      ], globalSettings: { 'auto-title': { model: 'gw@g-1' } },
+    });
+    await tick();
+    const menu3 = await openSelect(root3, '自动标题');
+    expect(optionNames(menu3)[0]).toBe('继承（gw@g-1）');
+  });
+
   it('行配置覆盖态：raw.units 有该单元 → 节头「覆盖 N」+ 字段行左条 + 恢复继承钮；恢复继承删键，单元删空即从 raw.units 删单元', async () => {
     const { root, updates } = mountEditor({ raw: { name: '甲', units: { 'shell-tools': { defaultTimeout: 45000 } } } });
     await tick();
@@ -745,26 +787,26 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
     const menu = await openSelect(root, '模型');
     expect(Array.from(menu.querySelectorAll('.ui-dd-group'), (g) => g.textContent?.trim())).toEqual(['zai', 'gw']);
     expect(optionNames(menu)).toEqual([
-      '默认（全局默认模型）', '连接默认（glm-4.6）', 'glm-4.6', 'glm-5', '连接默认（g-1）', 'g-1',
+      '默认（全局默认模型）', 'zai@glm-4.6（连接默认）', 'zai@glm-4.6', 'zai@glm-5', 'gw@g-1（连接默认）', 'gw@g-1',
     ]);
-    optionNamed(menu, '连接默认（glm-4.6）').click(); // 组首项 = 跟随该连接的默认模型（引用）
+    optionNamed(menu, 'zai@glm-4.6（连接默认）').click(); // 组首项 = 跟随该连接的默认模型（引用）
     expect(updates.at(-1)?.llm).toEqual({ provider: 'zai', model: '' });
-    optionNamed(await openSelect(root, '模型'), 'glm-5').click(); // 逐个模型 = 钉死
+    optionNamed(await openSelect(root, '模型'), 'zai@glm-5').click(); // 逐个模型 = 钉死
     expect(updates.at(-1)?.llm).toEqual({ provider: 'zai', model: 'glm-5' });
     optionNamed(await openSelect(root, '模型'), '默认（全局默认模型）').click();
     expect(updates.at(-1)?.llm).toEqual({ provider: '', model: '' }); // 继承全局（保存时转 null）
   });
 
-  it('模型单下拉选中值（cr-1722）：钉死与跟随连接默认显示「连接 · 选项名」；不可达引用与存量裸名保显', async () => {
+  it('模型单下拉选中值（cr-1722 / cr-1987）：触发器只显选项文案（name@model 全形）；不可达引用与存量裸名保显', async () => {
     const pools = { llmProviders: { zai: { defaultModel: 'glm-4.6', models: ['glm-4.6'] } } };
     const valueText = async (llm: Record<string, unknown>) => {
       const { root } = mountEditor({ pools, raw: { name: '甲', llm } });
       await tick();
       return rowOf(root, '模型').querySelector('.ui-sel-value')?.textContent?.trim();
     };
-    expect(await valueText({ provider: 'zai', model: 'glm-4.6' })).toBe('zai · glm-4.6');
-    expect(await valueText({ provider: 'zai', model: '' })).toBe('zai · 连接默认（glm-4.6）');
-    expect(await valueText({ provider: 'zai', model: 'gone' })).toBe('已不可用 · zai · gone'); // 模型不在清单
+    expect(await valueText({ provider: 'zai', model: 'glm-4.6' })).toBe('zai@glm-4.6');
+    expect(await valueText({ provider: 'zai', model: '' })).toBe('zai@glm-4.6（连接默认）');
+    expect(await valueText({ provider: 'zai', model: 'gone' })).toBe('已不可用 · zai@gone'); // 模型不在清单
     // 存量裸名（连接未指定）：全部连接清单都不含 = 确证不可达；有连接清单未出 = 拿不准按可达，不标「不可用」
     expect(await valueText({ model: 'bare-model' })).toBe('已不可用 · bare-model');
     const { root } = mountEditor({

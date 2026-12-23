@@ -8,9 +8,13 @@
 // meta.label 叶词条 + 顶层 order 叶序——壳按席位条目派生左树叶）；
 // 池更新/默认同步/定向落盘编排随 Host 走（settings 共享 store 经跨包
 // import，domain→base 合法）。
+// 插槽插头（cr-1987）：向 settings 基座的声明字段 model 型注册池模型选项源——
+// 「辅助模型」节 / Agent「能力配置」的池模型下拉由此取选项；本行摘除 = 那些字段退化为文本输入。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
+import { registerModelRefSource } from 'ac-client-ui-settings/client/api';
+import { createModelRefSource } from './modelRefSource.ts';
 
 // 节宿主（异步：node 环境消费本模块不求值 .vue 视图链）
 const LlmPoolsHostAsync = defineAsyncComponent(() => import('./LlmPoolsHost.vue'));
@@ -30,6 +34,8 @@ export const llmPoolClientPlugin = clientPlugin({
         meta: { section: 'llmPools', label: '模型管理', group: 'main' },
       }),
     );
+    // 声明字段 model 型的选项源（cr-1987）：装载在首个消费控件挂载时才触发（ensure）
+    registerModelRefSource(createModelRefSource());
   },
 });
 

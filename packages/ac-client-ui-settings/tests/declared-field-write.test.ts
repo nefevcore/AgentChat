@@ -64,7 +64,7 @@ describe('声明字段写入与落点对账门', () => {
       'shell-tools': 'execution', memory: 'archive', skill: 'skill', 'run-code': 'execution',
       group: 'collab', subagent: 'collab', 'fs-tools': 'files', // cr-1764 补齐
       browser: 'browser', // cr-1798 连接模式
-      'auto-title': 'llmPools', // cr-1981 会话命名模型——辅助功能模型归模型管理
+      'auto-title': 'auxModels', // cr-1981 会话命名模型；cr-1987 独立「辅助模型」节（model 型字段 + 池模型下拉）
     });
 
     // cr-1764 键名统一：陈旧写档位全局层此前住 fileVersions 组（与 Agent 层 fs-tools 键名分叉）——现只走 fs-tools 单元派生组
@@ -89,10 +89,10 @@ describe('声明字段写入与落点对账门', () => {
     }
     expect(catalog.filter((g) => g.unit !== undefined).map((g) => g.id).sort()).toEqual([...unitIds].sort());
     expect(sections.map((s) => [s.id, s.label])).toEqual([
-      ['execution', '命令与执行'], ['llmPools', '模型管理'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
+      ['execution', '命令与执行'], ['auxModels', '辅助模型'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
       ['skill', '技能'], ['browser', '浏览器'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['alerts', '内部告警'], ['remote', '远程设备'],
 
-    ]); // inbound 22 避 llmPools 叶(20)撞值（cr-1764 评审 P3）——排 mcp(21) 之后是接受的代价
+    ]); // inbound 22 避模型管理叶撞值（cr-1764 评审 P3）——排 mcp(21) 之后是接受的代价；llmPools 节声明随 cr-1987 退役（模型管理叶由域行派生，cr-1981 的兜底声明只为 auto-title 派生组而立）
     expect(sections.find((s) => s.id === 'execution')!.owners).toEqual(['ac-shell-tools']); // 节声明由一包出，其余单元组只指 section
     expect(sections.find((s) => s.id === 'collab')!.owners).toEqual(['ac-messaging-tools']);
     expect(catalog.filter((g) => g.section === 'archive').map((g) => g.id)).toEqual(['archive', 'memory']); // 记忆时间线并入记忆归档节

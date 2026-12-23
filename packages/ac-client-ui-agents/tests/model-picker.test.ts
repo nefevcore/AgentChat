@@ -62,8 +62,8 @@ describe('useModelPicker（加载编排）', () => {
     await settle();
     expect(calls.map((c) => c.method)).toEqual(['config/get']); // 有清单的连接不补拉
     expect(values(options.value)).toEqual(['', 'zai@', 'zai@glm-5.4', 'bare@', 'bare@b-2', 'bare@b-1']);
-    expect(options.value[1]!.label).toBe('连接默认（glm-5.4）');
-    expect(options.value[3]!.label).toBe('连接默认（b-2）'); // 未设 defaultModel → 清单「最新」一项
+    expect(options.value[1]!.label).toBe('zai@glm-5.4（连接默认）');
+    expect(options.value[3]!.label).toBe('bare@b-2（连接默认）'); // 未设 defaultModel → 清单「最新」一项
   });
 
   it('无清单的连接补拉一次（不带 refresh），结果渐进上屏；失败静默——该连接不出组', async () => {

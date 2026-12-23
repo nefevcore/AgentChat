@@ -62,8 +62,11 @@ export interface ExtensionMeta {
 // 节由同模块可选导出 globalConfigSections 声明），不在任何一处写死键清单。
 
 /** 配置字段控件类型（全局字段与 Agent 单元字段共用一套词汇；无 password——config.json 与
- *  单元文件均不落机密，凭据走凭据库侧信道） */
-export type GlobalConfigFieldType = 'string' | 'text' | 'number' | 'boolean' | 'list' | 'json' | 'file';
+ *  单元文件均不落机密，凭据走凭据库侧信道）。model = 模型池引用（cr-1987 2026-12-24）：值是
+ *  `name@model` 单键字符串（与 Agent 模型 / 会话默认模型同一引用语法，解析并源 ac-llm
+ *  splitModelRef）；控件是按连接分组的池模型下拉——选项由池域前端行向设置基座注册的选项源
+ *  提供（settings 不知池、llm-pool 不知声明），池域行缺席时退化为文本输入 */
+export type GlobalConfigFieldType = 'string' | 'text' | 'number' | 'boolean' | 'list' | 'json' | 'file' | 'model';
 
 /** 生效时机（保存后的生效语义提示——行实现自持，声明只陈述） */
 export type GlobalConfigEffect = 'immediate' | 'new-shell' | 'restart';
@@ -76,7 +79,7 @@ export interface GlobalConfigField {
   label: string;
   /** 说明（含缺省行为与生效语义——面板直出） */
   description?: string;
-  /** 控件类型（list = 字符串数组〔每行一项〕；file = 文件路径；json = 结构化值） */
+  /** 控件类型（list = 字符串数组〔每行一项〕；file = 文件路径；json = 结构化值；model = 池模型引用） */
   type: GlobalConfigFieldType;
   /** 枚举候选（type 'string' 可配——渲染下拉而非自由输入） */
   enum?: string[];
@@ -102,6 +105,8 @@ export interface GlobalConfigField {
   effect?: GlobalConfigEffect;
   /** 值格式校验（正则源串——非空值须匹配；空串语义由 description 陈述） */
   pattern?: string;
+  /** 控件占位文案（type 'model'：下拉「未设置」项的文案——陈述不配置时生效的是什么，如「会话模型（与对话同一路由）」） */
+  placeholder?: string;
 }
 
 /** 全局配置声明组（一行 / 一单元一组——组内字段同归属） */
@@ -156,7 +161,7 @@ export interface AgentConfigField {
   description?: string;
   /** Agent scope 面板的说明（可选——同一字段在两个面板的措辞按 scope 分述时给；缺省同 description） */
   agentDescription?: string;
-  /** 控件类型（list = 字符串数组〔每行一项〕；file = 文件路径；json = 结构化值） */
+  /** 控件类型（list = 字符串数组〔每行一项〕；file = 文件路径；json = 结构化值；model = 池模型引用） */
   type: GlobalConfigFieldType;
   /** 枚举候选（type 'string' 可配——渲染下拉而非自由输入） */
   enum?: string[];
@@ -168,6 +173,8 @@ export interface AgentConfigField {
   max?: number;
   /** 数字字段步进 */
   step?: number;
+  /** 控件占位文案（type 'model'：下拉「未设置」项的文案——Agent scope 下拉首项是「继承」，本文案只在全局 / 工作区 scope 用） */
+  placeholder?: string;
   /** 缺省值（键缺失时行实现的兜底常量——声明直接引用实现侧同一常量，防两处漂移） */
   default?: unknown;
   /** 生效时机（缺省 immediate——消费方逐调用现读；run 装配点读的键应声明 new-shell） */

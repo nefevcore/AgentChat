@@ -17,11 +17,14 @@
 // 继承来源的值（全局层 settings.<unit>.<name> 在场 =「继承全局：X」，否则 = 声明缺省
 // 「缺省：X」）。枚举下拉多一个「继承」首项（'' 值——写回 = 从草稿删键）。
 // scope 只分叉文案（说明来源 / 继承去向 / 钮标签），控件与草稿语义两 scope 同款。
+// 池模型字段（type 'model'，cr-1987）：有选项源画 kit Select（首项仍是「继承」——其后是
+// 池域行给的 name@model 选项）；无源走 SettingField 文本退化形。
 // ============================================================
-import { computed, reactive } from 'vue';
+import { computed, onMounted, reactive } from 'vue';
 import type { AgentConfigEntry, AgentConfigField, GlobalConfigField } from 'ac-client-ui-settings/client/api';
-import { FieldGroup, FieldRow, IconAction, toastError } from '@agentchat/webui-kit';
+import { FieldGroup, FieldRow, IconAction, Select, toastError } from '@agentchat/webui-kit';
 import { SettingField, editTextOf, isInstant, isShortControl, parseCommit } from 'ac-client-ui-settings/client/api';
+import { ensureModelRefSource, hasModelRefSource, modelRefOptions, withCurrentOption } from '../modelRefOptions.ts';
 
 const props = defineProps<{
   unit: AgentConfigEntry;
@@ -42,6 +45,8 @@ const emit = defineEmits<{ (e: 'set', name: string, value: unknown): void }>();
 const drafts = reactive<Record<string, string | undefined>>({});
 /** 控件重挂计数（按字段——一个字段回显时只重挂它自己的控件，不丢其它字段的焦点） */
 const remounts = reactive<Record<string, number>>({});
+const modelSource = computed(() => hasModelRefSource());
+onMounted(() => ensureModelRefSource());
 
 /** 继承值：全局层在场 > 声明缺省（undefined = 无来源——说明位不读出值） */
 function inheritedOf(f: AgentConfigField): unknown {
@@ -68,8 +73,12 @@ function isOverridden(f: AgentConfigField): boolean {
 /** 下拉选项：枚举 + 「继承」首项（文案含继承去向）。继承项文案 = 「继承（X）」，X 取 enumLabels——
  *  可带括号说明（如「转后台继续（推荐）」），整体较长：枚举行的控件列放宽到 240 且下拉撑满列宽
  *  （见模板内联 --field-ctrl-w 与 .auf-ctrl 的覆盖规则，cr-1779） */
-function selectOptionsOf(f: AgentConfigField): Array<{ label: string; value: string }> {
-  const opts = (f.enum ?? []).map((v) => ({ label: f.enumLabels?.[v] ?? v, value: v }));
+function selectOptionsOf(f: AgentConfigField): Array<{ label: string; value: string; group?: string; icon?: string; iconColor?: string }> {
+  // 池模型字段（cr-1987）：候选项 = 池域行给的 name@model（去掉源的「未设置」首项——本件的
+  // 首项是带继承语义的「继承（X）」）；草稿现值不在清单（连接已删 / 模型下架）保留可见可改
+  const opts: Array<{ label: string; value: string; group?: string; icon?: string; iconColor?: string }> = f.type === 'model'
+    ? withCurrentOption(modelRefOptions('').filter((o) => o.value !== ''), props.draft?.[f.name])
+    : (f.enum ?? []).map((v) => ({ label: f.enumLabels?.[v] ?? v, value: v }));
   const v = inheritedOf(f);
   const text = v !== undefined && typeof v !== 'object' ? (f.enumLabels?.[String(v)] ?? String(v)) : undefined;
   const inheritWord = isWorkspace.value ? '未设置' : '继承';
@@ -158,6 +167,8 @@ const fieldMetaOf = (f: AgentConfigField) => {
       return { ...base, type: 'textarea' as const, placeholder: 'JSON', rows: 5 };
     case 'text':
       return { ...base, type: 'textarea' as const, rows: 4 };
+    case 'model':
+      return { ...base, type: 'text' as const, placeholder: g.placeholder };
     default:
       return { ...base, type: 'text' as const };
   }
@@ -189,9 +200,24 @@ const fields = computed(() => props.unit.fields);
         <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
       </label>
     </div>
+    <!-- 池模型字段（cr-1987，有选项源）：kit Select 直挂控件列；首项「继承」= 删键 -->
+    <FieldRow
+      v-for="f in fields.filter((x) => x.type === 'model' && modelSource)"
+      :key="f.name"
+      :label="f.label"
+      :description="descOf(f)"
+      :non-default="isOverridden(f)"
+      :short-control="isShortControl(toGlobalShape(f))"
+      :style="{ '--field-ctrl-w': '240px' }"
+    >
+      <div class="auf-ctrl">
+        <Select :options="selectOptionsOf(f)" :model-value="String(controlValueOf(f) ?? '')" @update:model-value="onUpdate(f, $event)" />
+        <IconAction v-if="isOverridden(f)" icon="rotate-ccw" :label="inheritLabel" @click="inherit(f)" />
+      </div>
+    </FieldRow>
     <!-- 其余：kit FieldRow + SettingField -->
     <FieldRow
-      v-for="f in fields.filter((x) => x.type !== 'boolean')"
+      v-for="f in fields.filter((x) => x.type !== 'boolean' && !(x.type === 'model' && modelSource))"
       :key="f.name"
       :label="f.label"
       :description="descOf(f)"

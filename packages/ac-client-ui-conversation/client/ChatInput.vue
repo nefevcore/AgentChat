@@ -1825,7 +1825,7 @@ function onThumbError(i: number) {
                   @click="selectModel(g.name + '@' + m.model)"
                 >
                   <span class="ui-dd-opt-icon" :style="g.iconColor ? { color: g.iconColor } : undefined"><Icon :name="g.icon ?? (m.vision ? 'eye' : 'cpu')" :size="16" /></span>
-                  <span class="ui-dd-opt-name">{{ m.model }}</span>
+                  <span class="ui-dd-opt-name">{{ g.name + '@' + m.model }}</span>
                   <!-- 元数据徽：默认（池 defaultModel）/ 视觉（能力探测收图）——
                        复用 .ui-dd-value 位（text-3 弱化语言，不抢主信息） -->
                   <span v-if="m.isDefault" class="ui-dd-value">默认</span>

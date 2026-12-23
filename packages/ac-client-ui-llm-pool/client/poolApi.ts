@@ -239,6 +239,8 @@ export function poolModelGroups(pools: unknown): PoolModelGroup[] {
 export interface PoolModelSelectOption {
   /** name@model 单值引用（与输入栏模型菜单同引用形态） */
   value: string;
+  /** 显示文案 = `name@model` 全形（cr-1987 用户裁决：同一模型登记在多个连接时，光看模型名
+   *  无法一眼区分——组标题只在组首画，平铺后更不可辨；所有模型选择控件统一此形） */
   label: string;
   group?: string;
   icon?: string;
@@ -250,32 +252,32 @@ export interface PoolModelSelectOption {
 export function poolModelSelectOptions(groups: PoolModelGroup[]): PoolModelSelectOption[] {
   return groups.flatMap((g) => g.models.map((m, i) => ({
     value: `${g.name}@${m.model}`,
-    label: m.model,
+    label: `${g.name}@${m.model}`,
     ...(i === 0 ? { group: g.name } : {}),
     ...(g.icon ? { icon: g.icon, iconColor: g.iconColor } : {}),
   })));
 }
 
-/** 模型引用的读出文案：'p@m' → 'p · m'；'p@' → 'p 的默认模型'；裸名原样 */
+/** 模型引用的读出文案（cr-1987 统一 name@model 形）：'p@m' 原样；'p@' → 'p@连接默认'；裸名原样 */
 export function poolModelRefLabel(ref: string): string {
   const at = ref.indexOf('@');
   if (at < 0) return ref;
   const pool = ref.slice(0, at);
   const model = ref.slice(at + 1);
-  return model ? `${pool} · ${model}` : `${pool} 的默认模型`;
+  return model ? ref : `${pool}@连接默认`;
 }
 
 /** 「模型」单下拉的完整选项表（cr-1723：Agent 设置模型行与新建 Agent 弹窗共用）：
- *  默认项 + 按连接分组（组首「连接默认（模型）」= 跟随该连接默认模型——provider
- *  显式 + model 空的引用形态 'p@'；其后逐个模型 'p@m'）+ 无可选模型时的禁选说明项。
- *  defaultLabel = 默认项文案（各消费方按语境措辞） */
+ *  默认项 + 按连接分组（组首「p@模型（连接默认）」= 跟随该连接默认模型——provider
+ *  显式 + model 空的引用形态 'p@'；其后逐个模型 'p@m'，文案皆 name@model 全形）+ 无可选
+ *  模型时的禁选说明项。defaultLabel = 默认项文案（各消费方按语境措辞） */
 export function poolModelPickerOptions(pools: unknown, defaultLabel: string): PoolModelSelectOption[] {
   const opts: PoolModelSelectOption[] = [{ value: '', label: defaultLabel }];
   const entries = (pools ?? {}) as Record<string, unknown>;
   for (const g of poolModelGroups(pools)) {
     const brand = g.icon ? { icon: g.icon, iconColor: g.iconColor } : {};
     const dm = poolDefaultModel(entries[g.name]); // 组内可见清单非空 ⇒ 必可解析
-    opts.push({ value: `${g.name}@`, label: dm ? `连接默认（${dm}）` : '连接默认', group: g.name, ...brand });
+    opts.push({ value: `${g.name}@`, label: dm ? `${g.name}@${dm}（连接默认）` : `${g.name}@（连接默认）`, group: g.name, ...brand });
     opts.push(...poolModelSelectOptions([g]));
   }
   if (opts.length === 1) {

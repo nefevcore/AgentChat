@@ -23,7 +23,13 @@ function displayValue(): unknown {
   return props.modelValue ?? props.field.default;
 }
 
-const selectOptions = computed(() => (props.field.options ?? []).map(o => ({ value: String(o.value), label: o.label })));
+// 分组 / 品牌图标 / 禁选随行（模型池引用选项，cr-1987）——枚举选项不带这些键，形态不变
+const selectOptions = computed(() => (props.field.options ?? []).map(o => ({
+  value: String(o.value), label: o.label,
+  ...(o.group !== undefined ? { group: o.group } : {}),
+  ...(o.icon !== undefined ? { icon: o.icon, ...(o.iconColor !== undefined ? { iconColor: o.iconColor } : {}) } : {}),
+  ...(o.disabled ? { disabled: true } : {}),
+})));
 
 async function onBrowse() {
   if (browsing.value) return;

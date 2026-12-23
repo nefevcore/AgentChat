@@ -64,12 +64,12 @@ const SECTION_KEYS: readonly string[] = ['id', 'label', 'description', 'order', 
 /** 字段词汇按形状分白名单（cr-1760 评审 M2：一张表服务两种形状有洞——全局字段误写 agentDescription 会落盘、
  *  Agent 字段误写 key 被合成覆盖而非 fail-loud）：key 只属全局字段；agentDescription 只属 Agent 字段 */
 const GLOBAL_FIELD_KEYS: readonly string[] = [
-  'key', 'label', 'description', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern',
+  'key', 'label', 'description', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern', 'placeholder',
 ];
 const AGENT_FIELD_KEYS: readonly string[] = [
-  'name', 'label', 'description', 'agentDescription', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern',
+  'name', 'label', 'description', 'agentDescription', 'type', 'enum', 'enumLabels', 'min', 'max', 'step', 'default', 'effect', 'pattern', 'placeholder',
 ];
-const FIELD_TYPES: readonly string[] = ['string', 'text', 'number', 'boolean', 'list', 'json', 'file'];
+const FIELD_TYPES: readonly string[] = ['string', 'text', 'number', 'boolean', 'list', 'json', 'file', 'model'];
 const EFFECTS: readonly string[] = ['immediate', 'new-shell', 'restart'];
 /** 节分区词汇（cr-1771——左树呈现序同此：常用 / 能力与行为 / 系统；缺省 capability） */
 const SECTION_GROUPS: readonly SettingsSectionGroup[] = ['main', 'capability', 'system'];
@@ -160,7 +160,7 @@ function checkDefault(field: GlobalConfigField, where: string): void {
       break;
     }
     default: {
-      // string / text / file
+      // string / text / file / model
       if (typeof d !== 'string') bad('字符串');
       if (field.enum !== undefined && !field.enum.includes(d)) bad('enum 候选之一');
       if (field.pattern !== undefined && d !== '' && !new RegExp(field.pattern).test(d)) bad('匹配 pattern 的值');
@@ -237,6 +237,13 @@ function validateField(raw: unknown, where: string, shape: 'global' | 'agent' = 
     if (typeof raw.pattern !== 'string') fail(where + ' ' + key, 'pattern 须为正则源串');
     try { new RegExp(raw.pattern); } catch (err) { fail(where + ' ' + key, 'pattern 非合法正则：' + String(err)); }
     field.pattern = raw.pattern;
+  }
+  if (raw.placeholder !== undefined) {
+    // cr-1987：model 型下拉的「未设置」项文案——控件占位；其它类型控件自派占位（文本型读 default），不收
+    if (type !== 'model' || typeof raw.placeholder !== 'string' || raw.placeholder.trim() === '') {
+      fail(where + ' ' + key, 'placeholder 须为 type model 上的非空字符串（下拉「未设置」项文案）');
+    }
+    field.placeholder = raw.placeholder;
   }
   // 缺省自洽闸置于全部约束就位之后——enum / min-max / pattern 都参与缺省值判定
   if (raw.default !== undefined) {

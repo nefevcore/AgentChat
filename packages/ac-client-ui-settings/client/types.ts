@@ -37,7 +37,8 @@ export interface FieldMeta {
   label: string;
   description?: string;
   type: 'text' | 'password' | 'number' | 'ratio' | 'checkbox' | 'select' | 'file' | 'textarea';
-  options?: Array<{ label: string; value: string | number }>;
+  /** select 选项（group = 分组标题——kit Select 在组名变化处画组标题；icon = 品牌图标〔模型池引用，cr-1987〕） */
+  options?: Array<{ label: string; value: string | number; group?: string; icon?: string; iconColor?: string; disabled?: boolean }>;
   min?: number;
   max?: number;
   step?: number;

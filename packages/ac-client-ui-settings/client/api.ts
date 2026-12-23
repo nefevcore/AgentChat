@@ -18,6 +18,8 @@ export { default as SettingsListFormLayout } from './components/SettingsListForm
 export { default as SettingField } from './components/SettingField.vue';
 export * from './configWriter.ts';
 export * from './generalModel.ts';
+// 声明字段 model 型的选项源插槽（cr-1987）：池域前端行注册、声明渲染件读
+export * from './modelRefOptions.ts';
 // 声明契约类型经本包公开面转出（消费方不直连 ac-extension-core——通道包 client
 // 面跨包只许 <pkg>/client/api，webui-channel-split §3）
 export type { AgentConfigEntry, AgentConfigField, GlobalConfigEntry, GlobalConfigField, GlobalConfigGroup } from 'ac-extension-core';

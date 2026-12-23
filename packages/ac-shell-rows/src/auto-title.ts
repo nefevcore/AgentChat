@@ -11,9 +11,10 @@
 //   loop/run-started   暂存（路由终值 model/provider + 首条用户消息）
 //   loop/after-step    首个完成步 → 结合 Agent 首步思考/正文生成（标题
 //                      概括「这轮在谈什么」；工具轮里用户消息常只是「继续」）
-//   标题模型（cr-1981）：声明单元 auto-title 的 model / provider（工作区 > Agent >
-//                      全局，aux-model.ts）> 暂存的 run 路由模型；配置了的模型连接池
-//                      解析不到 provider → warn + 回落（装饰性面 fail-soft）
+//   标题模型（cr-1981 / cr-1987）：声明单元 auto-title 的 model（`name@model` 引用，
+//                      工作区 > Agent > 全局，aux-model.ts）> 暂存的 run 路由模型；配置了的
+//                      模型连接池解析不到 → warn + 回落（装饰性面 fail-soft）
+
 //   → title.set 服务帧（cr-1175）→ 宿主 singles 行 write-if-absent
 //     + 前端 live 通知（D7——§4.5）
 //   loop/after-run     兜底（run 夭折/无步完成 → 截断回落，会话不留无名列）
@@ -101,8 +102,8 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
       };
 
       /**
-       * 标题模型（cr-1981）：声明单元 auto-title 的 model / provider（工作区 > Agent >
-       * 全局，resolveAuxModel）> 暂存的 run 路由模型。配置了的模型连接池解析不到
+       * 标题模型（cr-1981 / cr-1987）：声明单元 auto-title 的 model（`name@model` 引用，
+       * 工作区 > Agent > 全局，resolveAuxModel）> 暂存的 run 路由模型。配置了的模型连接池解析不到
        * provider（未登记 / 连接已删）→ warn + 回落——标题是装饰性面，不放大为失败。
        * 每次 fire 现读（配置轴 = 文件 / config 服务，与设置链其他消费方同款不缓存）。
        */
