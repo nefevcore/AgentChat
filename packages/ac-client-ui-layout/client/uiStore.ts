@@ -333,11 +333,10 @@ export const useUiStore = defineStore('ui', () => {
   }
   /** 收起辅助区域（移动端全屏 Sheet 关闭/返回键消费/AuxActivityBar「收起」钮共用） */
   function closeAux() { auxVisible.value = false; }
-  /** 占满 ⇄ 还原（AuxActivityBar「占满（含主区）/ 还原」钮）：收起态下点占满 =
-   *  按当前宽度形态展开并铺满（openAux 的让位判定照常——还原后分屏与直开一致） */
+  /** 占满 ⇄ 还原（AuxActivityBar「占满（含主区）/ 还原」钮——仅展开态可见，\n   *  cr-1956：收起态隐式展开退役）。收起态下 no-op：入口不可见 = 操作\n   *  无意义；若收起态仍翻标志，closeAux 走不到 auxVisible 下降沿、标志\n   *  悬空成不可达态，下次 rail 直开会意外铺满。 */
   function toggleAuxMaximized() {
+    if (!auxVisible.value) return;
     auxMaximized.value = !auxMaximized.value;
-    if (auxMaximized.value) openAux();
   }
 
   /** aux 选区宿主宽度样式单源（cr-30）：窄屏 = 全屏（100%——固定舒适宽会

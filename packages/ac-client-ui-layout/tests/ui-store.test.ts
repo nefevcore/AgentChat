@@ -264,8 +264,13 @@ describe('aux 让位恢复（cr-1705：让位因消失即回展开，手动收�
 });
 
 describe('aux 占满态（cr-1869：纯呈现态——不动让位 / 宽度状态机，区域收起即复位）', () => {
-  it('toggle：占满 ⇄ 还原；收起态下点占满 = 展开并铺满；还原只回分屏不收区', () => {
+  it('toggle：占满 ⇄ 还原，不碰展开态（cr-1956：入口仅展开态可见，收起态 no-op——隐式展开退役）；还原只回分屏不收区', () => {
     const ui = useUiStore();
+    ui.toggleAuxMaximized(); // 收起态 no-op：不翻标志、不展开（悬空标志会让下次直开意外铺满）
+    expect(ui.auxMaximized).toBe(false);
+    expect(ui.auxVisible).toBe(false);
+    ui.openAux();
+    expect(ui.auxPaneStyle).toEqual({ width: ui.auxWidth + 'px' }); // 直开 = 分屏
     ui.toggleAuxMaximized();
     expect(ui.auxMaximized).toBe(true);
     expect(ui.auxVisible).toBe(true);
@@ -291,20 +296,25 @@ describe('aux 占满态（cr-1869：纯呈现态——不动让位 / 宽度状�
 
   it('不动让位 / 宽度：占满不改 auxWidth，让位判据仍只看 auxWidth', () => {
     const ui = useUiStore();
+    ui.openAux();
     const w = ui.auxWidth;
     ui.toggleAuxMaximized();
     expect(ui.auxWidth).toBe(w);
     expect(ui.primaryVisible).toBe(true); // 280 ≤ 让位阈 384：占满本身不触发让位
     expect(ui.primaryYielded).toBe(false);
-    // 残留超宽（此前拖宽）下占满：展开按直开同口径让位，还原后分屏一致
-    drag(ui, 'aux', -200); // 280 → 480 > 384
-    ui.closeAux();
+    ui.toggleAuxMaximized(); // 回分屏
+    // 残留超宽（此前拖宽）下占满态展开：按直开同口径让位，还原后分屏一致
+    drag(ui, 'aux', -200); // 280 → 480 > 384：拖拽当场让位
+    expect(ui.primaryVisible).toBe(false);
+    ui.closeAux(); // 让位因消失即回展开（cr-1705）
     expect(ui.primaryVisible).toBe(true);
-    ui.toggleAuxMaximized();
+    ui.openAux(); // 残留 480 超宽：直开重新让位（与占满无关）
     expect(ui.primaryVisible).toBe(false);
     expect(ui.primaryYielded).toBe(true);
-    ui.toggleAuxMaximized();
-    expect(ui.primaryVisible).toBe(false); // 还原 = 回到 480 宽直开的分屏态（主栏让位中）
+    ui.toggleAuxMaximized(); // 占满态展开 = 同一分屏语义（主栏仍让位中）
+    ui.toggleAuxMaximized(); // 还原 = 回到 480 宽直开的分屏态
+    expect(ui.auxVisible).toBe(true);
+    expect(ui.primaryVisible).toBe(false);
   });
 
   it('窄屏：Sheet 全屏与占满同为 100%', () => {

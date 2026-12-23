@@ -10,11 +10,14 @@
 //   · 交互 = 活动栏同款：点非当选区 = 展开该选区（显式选区置位 +
 //     activate 域侧激活），点当选且展开 = 二次点击收起区域；
 //   · 活动指示条镜像：左侧活动栏在按钮左缘，本栏在右缘。
-//   · 区域动作簇（cr-1869，栏底常驻）：「占满（含主区）⇄ 还原」+「收起」
-//     ——区域级宽度形态的显式入口（此前只有拖把手 / 当选钮二次点击收起）；
-//     占满 = 面板铺满主区（主区让位，左活动栏 / 主栏留任）。「收起」钮
-//     常驻占位、收起态仅隐藏（cr-1955）：栏底簇高度不随展开态变，选区钮
-//     的居中参照（余下空间）恒定——否则展开即多一钮、居中钮整体上漂半钮。
+//   · 区域动作簇（cr-1869 立于栏底，cr-1956 移栏顶）：「收起」+「占满（含
+//     主区）⇄ 还原」——区域级形态的显式入口（此前只有拖把手 / 当选钮二次
+//     点击收起）；占满 = 面板铺满主区（主区让位，左活动栏 / 主栏留任）。
+//     位置 = 栏顶（用户裁决：面板头部动作在上方，符合操作习惯；收起钮在
+//     占满钮之上——关闭是首要动作）。两钮**常驻占位、收起态仅 visibility
+//     隐藏**（cr-1955/1956）：簇高度不随展开态变，选区钮的居中参照（余下
+//     空间）恒定——否则展开即多钮、居中钮整体漂移；收起态不画「占满」是
+//     用户裁决（孤零零一个钮突兀，入口只在展开态有意义）。
 // 宿主 = AuxSidebarHost（DOM 序末位 = app-layout 行最右列）。
 // ============================================================
 import { Icon } from '@agentchat/webui-kit';
@@ -25,7 +28,7 @@ defineProps<{
   defs: AuxSidebarPanelDef[];
   /** 当选选区 id（展开中才高亮；收起态无高亮） */
   activeId: string | null | undefined;
-  /** 区域展开态（「收起」钮收起态隐藏——无可收；占位保留，见文件头 cr-1955） */
+  /** 区域展开态（动作簇两钮收起态均隐藏——无可收 / 无可占满；占位保留，见文件头 cr-1955/1956） */
   expanded: boolean;
   /** 占满态（「占满」钮换「还原」图标 + 激活态） */
   maximized: boolean;
@@ -40,6 +43,34 @@ const emit = defineEmits<{
 
 <template>
   <nav class="aux-activity-bar" aria-label="辅助面板">
+    <!-- 区域动作簇（cr-1869 立于栏底，cr-1956 移栏顶——面板头部动作在上，
+         符合操作习惯）：收起（= 当选钮二次点击的显式版）+ 占满 ⇄ 还原
+         （占满 = 铺满主区，主区让位）；两钮收起态隐藏但占位——簇高度
+         恒定，选区钮居中不漂（cr-1955） -->
+    <div class="aux-ab-head">
+      <button
+        type="button"
+        class="aux-ab-btn"
+        :class="{ 'is-hidden': !expanded }"
+        aria-label="收起"
+        title="收起"
+        @click="emit('collapse')"
+      >
+        <Icon name="panel-right-close" :size="18" />
+      </button>
+      <button
+        type="button"
+        class="aux-ab-btn"
+        :class="{ active: maximized, 'is-hidden': !expanded }"
+        :aria-label="maximized ? '还原宽度' : '占满（含主区）'"
+        :title="maximized ? '还原宽度' : '占满（含主区）'"
+        :aria-pressed="maximized"
+        @click="emit('toggleMaximized')"
+      >
+        <Icon :name="maximized ? 'minimize-2' : 'maximize-2'" :size="18" />
+      </button>
+    </div>
+
     <div class="aux-ab-rails">
       <button
         v-for="d in defs"
@@ -56,38 +87,11 @@ const emit = defineEmits<{
       </button>
     </div>
 
-    <!-- 区域动作簇（cr-1869）：占满 ⇄ 还原（占满 = 铺满主区，主区让位）+
-         收起（= 当选钮二次点击的显式版；收起态隐藏但占位——栏底簇高度
-         恒定，cr-1955） -->
-    <div class="aux-ab-foot">
-      <button
-        type="button"
-        class="aux-ab-btn"
-        :class="{ active: maximized }"
-        :aria-label="maximized ? '还原宽度' : '占满（含主区）'"
-        :title="maximized ? '还原宽度' : '占满（含主区）'"
-        :aria-pressed="maximized"
-        @click="emit('toggleMaximized')"
-      >
-        <Icon :name="maximized ? 'minimize-2' : 'maximize-2'" :size="18" />
-      </button>
-      <button
-        type="button"
-        class="aux-ab-btn"
-        :class="{ 'is-hidden': !expanded }"
-        aria-label="收起"
-        title="收起"
-        @click="emit('collapse')"
-      >
-        <Icon name="panel-right-close" :size="18" />
-      </button>
-    </div>
   </nav>
 </template>
-
 <style scoped>
 /* 辅助活动栏列（左侧活动栏同构；无底色透页面背景、窄列 40px、
-   选区钮竖向居中于余下空间；内侧描边 + 指示条镜像到右缘） */
+   选区钮竖向居中于余下空间〔栏顶动作簇之下〕；内侧描边 + 指示条镜像到右缘） */
 .aux-activity-bar {
   width: 40px;
   display: flex; flex-direction: column; align-items: stretch;
@@ -99,13 +103,13 @@ const emit = defineEmits<{
   flex: 1; min-height: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
 }
-/* 区域动作簇（栏底）：次级动作——图标 18px（选区钮 22px），不抢选区入口 */
-.aux-ab-foot {
+/* 区域动作簇（栏顶，cr-1956）：次级动作——图标 18px（选区钮 22px），不抢选区入口 */
+.aux-ab-head {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding-bottom: 4px;
+  padding-top: 4px;
 }
-/* 收起钮收起态：隐藏但占位（cr-1955）——v-if 会让栏底簇少一钮、上方居中的
-   选区钮整体上漂半钮；visibility 隐藏同时退出 Tab 序 / 命中 / 无障碍树 */
+/* 收起态：两钮隐藏但占位（cr-1955）——v-if 会让簇少钮、下方居中的选区钮
+   整体漂移；visibility 隐藏同时退出 Tab 序 / 命中 / 无障碍树 */
 .aux-ab-btn.is-hidden { visibility: hidden; }
 
 .aux-ab-btn {
