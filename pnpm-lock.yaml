@@ -3997,6 +3997,9 @@ importers:
       ac-run-code-core:
         specifier: workspace:*
         version: link:../ac-run-code-core
+      ac-ticket-core:
+        specifier: workspace:*
+        version: link:../ac-ticket-core
       ac-tool-disclosure:
         specifier: workspace:*
         version: link:../ac-tool-disclosure

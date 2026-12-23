@@ -4,7 +4,8 @@
 // 角色模板住 Agent 私有文件区 files/<agentId>/executors/<name>.md（正文可被
 // Agent read 回看；沙箱白名单天然覆盖）。解析 / 校验 / 序列化 / 扫描收敛在
 // 纯库 ac-executor-core，本模块只做 IO 编排：目录扫描的指纹缓存 + 原子写 +
-// per-agent×会话目录锚（before-run 注入判重——ac-skill cr-1249 同构）。
+// per-agent×会话目录锚（before-run 注入判重——ac-skill cr-1249 同构；锚读写经
+// ac-core-utils anchor-map，cr-1972）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -19,6 +20,7 @@ import {
   type ExecutorDiscovery,
   type ExecutorManifest,
 } from 'ac-executor-core';
+import { parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 目录锚读写（cr-1972：六处同构并源）
 
 /** workspace 服务最小结构面（agentWorkdir 唯一事实源） */
 interface WorkdirSource {
@@ -91,29 +93,14 @@ export class ExecutorRegistry {
     return path.join(this.dir(), '.anchors.json');
   }
 
-  /** 锚读（缺席 / 坏文件 → undefined = 视为变化） */
+  /** 锚读（缺席 / 坏文件 / 值非法 → undefined = 视为变化） */
   readAnchor(conversationId: string): string | undefined {
-    try {
-      const v = (JSON.parse(fs.readFileSync(this.anchorFile(), 'utf-8')) as Record<string, unknown>)[conversationId];
-      return typeof v === 'string' ? v : undefined;
-    } catch {
-      return undefined;
-    }
+    return readAnchorMap(this.anchorFile(), conversationId, parseNonEmptyString);
   }
 
-  /** 锚写（tmp + rename；fail-soft——写失败下次重注同目录一次，幂等收敛） */
+  /** 锚写（整文件 RMW + tmp + rename；fail-soft——写失败下次重注同目录一次，幂等收敛） */
   writeAnchor(conversationId: string, fingerprint: string): void {
-    const file = this.anchorFile();
-    let anchors: Record<string, string> = {};
-    try {
-      anchors = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, string>;
-    } catch { /* 缺席 / 坏文件 → 重建 */ }
-    anchors[conversationId] = fingerprint;
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file + '.tmp', JSON.stringify(anchors), 'utf-8');
-      fs.renameSync(file + '.tmp', file);
-    } catch { /* fail-soft */ }
+    writeAnchorMap(this.anchorFile(), conversationId, fingerprint, parseNonEmptyString);
   }
 }
 

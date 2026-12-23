@@ -3910,6 +3910,37 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 30_000);
 
+  // cr-1970 验收跟进 M1：挂票子的完成通知归一到票——subagents 行读面命中（该 run 在票上追加过 update，
+  // 收束态已由它投出）→ 不叠带终稿的完成回执；读面落空 → 照投。subagents 行缺席的形态即上一用例（cr-1576）。
+  it('cr-1970 M1：同壳任务收束 → subagents.ticketUpdateNotified(子会话, runId) 命中则发起会话无完成回执行；落空照投', async () => {
+    seedAgent('alpha');
+    const { ctx, fibers, conv } = await bootTree('alpha');
+    const asked: Array<[string, string]> = [];
+    let verdict = true;
+    const mockFiber = ctx.plugin({
+      name: 'mock-subagents', apply(c: Context) { c.provide('subagents', { ticketUpdateNotified: (cid: string, run: string) => { asked.push([cid, run]); return verdict; } }); },
+    } as never, undefined as never);
+    fibers.push(mockFiber);
+    await mockFiber;
+    try {
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a197000000001';
+      const INIT = 'u-cr1970m1-init';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent' });
+      const task = (requestId: string) => makeEnvelope({ uuid: TASK, requestId, sender: 'alpha', to: 'alpha', kind: 'message', payload: { text: '执行子任务', replyConversation: INIT, meta: { origin: 'subagent', ticketId: 'tk-1' } } });
+      expect(await conv.receiveEnvelope(task('t1970a'), { fresh: true })).toBe('settled');
+      expect(asked).toEqual([[TASK, 'run-t1970a']]);
+      expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT))).toBe(false); // 发起会话没被回执拉起
+      verdict = false;
+      expect(await conv.receiveEnvelope(task('t1970b'), { fresh: true })).toBe('settled');
+      expect(asked).toEqual([[TASK, 'run-t1970a'], [TASK, 'run-t1970b']]);
+      const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      expect(initRows.find((r) => r.requestId === 'subagent-done-t1970b')?.content).toContain('[子 Agent alpha 完成]');
+      expect(initRows.some((r) => r.requestId === 'subagent-done-t1970a')).toBe(false);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 30_000);
+
   it('cr-1918/cr-1932：writeSessionSnapshot 合并语义——部分键补写不吃既有键（toolMode / deliverable / tools 原样保留；在场键覆盖）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');

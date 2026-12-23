@@ -1,7 +1,7 @@
 # Super-agent 架构（superagent-architecture）
 
 > 性质：域深设计——super-agent 的结构、不变量与边界：以判定会话（前台，reception）为中枢、reception 持有任务账的事件驱动多 Agent 架构。本文只写决策与理由；实现细节在 [superagent-tickets-plan.md](superagent-tickets-plan.md)，通道机制在 [inbound-channel-plan.md](inbound-channel-plan.md)。
-> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）· cr-1616 2026-12-06 结局口径改词 `completed`（§4.2 #4——run 收束词表统一）· cr-1622 2026-12-06 对账补结（§4.2 #1、§4.3——丢帧的收束连回程一起补，配对表不再等超时）· cr-1624 2026-12-06 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）· cr-1861 2026-12-19 定时唤醒经判定的 reception 落点随全局定时任务退役（§三 定时唤醒行、§五 G4 缺口重开）· cr-1890 2026-12-19 前台会话入口落地（§五 G6：aux 注意力面板退役，改主侧边栏前台树 + 判定会话可从 WebUI 打开介入——reception-web-entry-plan §七）· cr-1898 2026-12-20 channel:webui——WebUI 运营者前台作为虚拟通道（§2.2 直聊注、§三 边界线：运营者任务经入站链 → 判定 → dispatch 登记；IM 判定会话介入保持不进账）· cr-1900 2026-12-20 判定会话全局一条（§〇 中枢在哪：判定者是职位不是 Agent，`inbound.reception` 全局块；通道级判定者与 userIsolation 退役——reception-global-session-plan）。
+> 状态：现行 · cr-1569 2026-12-03 成文 · cr-1582 / 1583 / 1584 2026-12-04 任务账定稿 / 对照现码修订 / 路线 B · cr-1585 2026-12-04 拆分（实现细节下潜 -plan）· cr-1592 2026-12-05 任务回归账定位、归 reception · cr-1593 2026-12-05 精简 · cr-1595 2026-12-05 命名统一 ticket · cr-1596 会话契约引用（关联住 dispatches[]）· cr-1601 / cr-1602 / cr-1603 2026-12-05 B3 强度 Gate / B6 线程键 / B4 看护落地（§2.3 I1 注、§三 边界两行、§4.1 形状、§4.3、§五）· cr-1605 2026-12-05 B5 注意力面板落地（§五 G6）· cr-1608 2026-12-05 预算闸退役（§4.3：缺省不限，只观测不介入）· cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（§2.3 I1 注、§三、§4 概念表、§4.1、§4.2、§4.3、§六）· cr-1616 2026-12-06 结局口径改词 `completed`（§4.2 #4——run 收束词表统一）· cr-1622 2026-12-06 对账补结（§4.2 #1、§4.3——丢帧的收束连回程一起补，配对表不再等超时）· cr-1624 2026-12-06 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）· cr-1861 2026-12-19 定时唤醒经判定的 reception 落点随全局定时任务退役（§三 定时唤醒行、§五 G4 缺口重开）· cr-1890 2026-12-19 前台会话入口落地（§五 G6：aux 注意力面板退役，改主侧边栏前台树 + 判定会话可从 WebUI 打开介入——reception-web-entry-plan §七）· cr-1898 2026-12-20 channel:webui——WebUI 运营者前台作为虚拟通道（§2.2 直聊注、§三 边界线：运营者任务经入站链 → 判定 → dispatch 登记；IM 判定会话介入保持不进账）· cr-1900 2026-12-20 判定会话全局一条（§〇 中枢在哪：判定者是职位不是 Agent，`inbound.reception` 全局块；通道级判定者与 userIsolation 退役——reception-global-session-plan）· cr-1970 2026-12-23 通用任务账第一步（§4.1 形状 parent / updates；Agent 自己派活的票与 inbound 票同表不同卷）；同 CR 验收跟进（§〇 账位行 / §三 分界线注：壳内 lead 票为第二本账）。
 > 读者：动判定会话 / 任务账 / 配对表 / 事件接入的人；评估「系统里哪些路径受结构化分派保护」的人。
 
 ## 〇、一句话
@@ -12,7 +12,7 @@
 |---|---|
 | super-agent 是什么 | 一个**判定中枢** + **一本任务账**：无人在场的触发先经判定，再决定派给谁、以什么授权派；账让「一件事」跨消息、跨会话、跨轮次之后仍被当作一件事 |
 | 中枢在哪 | inbound 前台——**全局一条**长滚动判定会话（cr-1899：判定者是职位不是 Agent，`inbound.reception` 全局块指定 agentId / tools / workspace / timezone；所有入口通道的判定都落同一会话，跨源不并批），工具面只有路由 / 读面 / 回执 |
-| 任务账在哪 | inbound 行内——`ac-ticket-core` 纯库 + 行装配，与配对表同根不同卷；**业务账，不是系统基础** |
+| 任务账在哪 | inbound 行内——`ac-ticket-core` 纯库 + 行装配，与配对表同根不同卷；**业务账，不是系统基础**。Agent 壳内另有第二本账（cr-1970：lead 票——`ac-shell-subagent` 装配同一纯库，一票一文件 `agents/<leadId>/tickets/`），与 inbound 账互不读字段、来处只经 `parent.ticketId` 引用；定位仍是业务账（cr-1592 不改） |
 
 ## 一、为什么是账、为什么归 reception
 
@@ -95,7 +95,7 @@ ticket ↔ conversation 关联不另设表：`dispatches[].conversationId` 即�
 | agent → agent / subagent | 否 | 发起方是运营者配置的智能，再过判定等于不信任它 |
 | WebUI 直聊 | 否 | 人在场 |
 
-分界线：**有应答能力的端点发起的投递不经判定；无人在场的触发源必经判定。** 不经判定的源若要进账，须经 reception 登记——**运营者是第一个这样的源**（cr-1898 channel:webui）：WebUI 运营者前台建成虚拟通道，运营者发言走 IM 同一条入站链（白名单 / 幂等 / 配对登记 / 判定信带入站锚），判定者派活即登记；差别只在出向——webui 适配器不发送，终稿 / reply / 结束通知产出落判定会话通信卷给运营者读，决策卡不转发（WebUI 待答卡作答）。
+分界线：**有应答能力的端点发起的投递不经判定；无人在场的触发源必经判定。** 不经判定的源若要进账，须经 reception 登记——**运营者是第一个这样的源**（cr-1898 channel:webui）：WebUI 运营者前台建成虚拟通道，运营者发言走 IM 同一条入站链（白名单 / 幂等 / 配对登记 / 判定信带入站锚），判定者派活即登记；差别只在出向——webui 适配器不发送，终稿 / reply / 结束通知产出落判定会话通信卷给运营者读，决策卡不转发（WebUI 待答卡作答）。**不经判定的 Agent 自己派活另有账**（cr-1970）：agent → subagent 不经 reception、也不进 inbound 账——壳内 lead 票（第二本账，与 inbound 账互不读字段）记它自己的派活；定位仍业务账（cr-1592 不改）。
 
 ## 四、四个概念
 
@@ -120,11 +120,15 @@ Ticket
   blockers[]    派活所在会话上未关闭的 interaction（归属 = 该会话最近的派活；run 收束不清，随交互关闭出账）
   thread?       来源消息的线程键（cr-1602——同键后续消息直通本票）
   interventions[]  看护介入记录（append-only：level / kind / round / at / detail，cr-1603）
+  parent?       来处（cr-1970：{ticketId, kind: inbound | agent}——Agent 自己派活铸票时自动取 run meta 的 ticketId；inbound 行不写）
+  updates[]?    时间线（cr-1970：执行会话中途登记型 submit 写入 {at, from, kind: note | milestone | blocked, summary, artifacts?}；append-only 上限 20；inbound 行不写）
 ```
 
 **边是派活，不是会话**：Ticket → 派活 → 会话两层 N:M，成员关系从 `dispatches[]` 派生；收束帧只带 (conversationId, runId)，归属靠派活条目上的 runId 反查。
 
 **授权不入账**：每次 dispatch 过三闸，重派即重校验；explicit 走 register、inferred 走 observe，是登记时的入参。
+
+**两本账同一张表**（cr-1970 第一步）：Agent 自己派子 Agent 的活也记成票——同一 `ac-ticket-core` TicketTable（§4.2 的管理规则原样复用），由 `ac-shell-subagent` 装配（一票一文件 `agents/<leadId>/tickets/`，scope = `{channel:'agent', openid:<leadId>}`）。它不经判定（§三「agent → subagent 否」——发起方是运营者配置的智能），与 inbound 行的票互不读：来处只经 `parent.ticketId` 引用，blocked 沿链上报到 inbound 票是第二步。落地细则见 [superagent-tickets-plan.md](superagent-tickets-plan.md) §七。
 
 ### 4.2 账怎么管
 
@@ -170,4 +174,4 @@ Ticket
 
 概念与 DeepSeek Harness 团队《Super-agent 设计探索》（2026-10-31）及其开源原型同源（调研底稿 `sandbox/research/superagent-research-report.md`）；原型 Ticket 自带 Engine / 事务 / SQLite 并独立成域，本档只取一张账。前序计划档已归档 `archive/platform/superagent-master-plan.md` / `superagent-increment-plan.md`；各版裁决的来龙去脉见 `cr/logs/cr-1582` / `cr-1584` / `cr-1592`。
 
-> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）；cr-1616 结局口径改词 completed（§4.2 #4——run 收束词表统一）；cr-1622 对账补结（§4.2 #1、§4.3——配对表侧对账落地，任务账单边 reconcile 退役）；cr-1624 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）；cr-1890 前台会话入口（G6 改写）；cr-1895 运营者介入进账（判定会话内 dispatch 来源解析——已被 cr-1898 取代，实现撤回）；cr-1898 channel:webui 运营者前台虚拟通道（§2.2 直聊注、§三 边界线）。
+> 变更登记：cr-1569 成文；cr-1582 任务账定稿；cr-1583 对照现码修订；cr-1584 路线 B；cr-1585 拆分；cr-1592 任务回归账定位、归 reception；cr-1593 精简；cr-1595 命名统一 ticket（`ac-ticket-core` / `inbound-tickets.json` / `inbound/tickets` / `ticketLedger`，计划档改名 superagent-tickets-plan.md）；cr-1596 关联住 dispatches[]、dispatch→会话链契约引用；cr-1601 / 1602 / 1603 B3 / B6 / B4 落地（I1 两条不违路径、边界表两行、Ticket 形状 thread / interventions、§4.3 看护落地、§五 缺口标注）；cr-1605 B5 落地（G6 标注）；cr-1607 B7 落地（§三 事件源行 / §五 G2）；cr-1608 预算闸退役（§4.3：缺省不限、只观测不介入）；cr-1612 / cr-1613 2026-12-06 看护三级只通知 / 停滞判据改相位、等人归会话（I1 注、§三、§4、§4.1、§4.2、§4.3、§六）；cr-1616 结局口径改词 completed（§4.2 #4——run 收束词表统一）；cr-1622 对账补结（§4.2 #1、§4.3——配对表侧对账落地，任务账单边 reconcile 退役）；cr-1624 落地标注补齐（§1.2 缺席态措辞、§三 定时唤醒行、§五 G0 / G4 / G7）；cr-1890 前台会话入口（G6 改写）；cr-1895 运营者介入进账（判定会话内 dispatch 来源解析——已被 cr-1898 取代，实现撤回）；cr-1898 channel:webui 运营者前台虚拟通道（§2.2 直聊注、§三 边界线）；cr-1970 通用任务账第一步（§4.1 parent / updates、两本账同一张表注）；cr-1970 验收跟进（§〇「任务账在哪」/ §三 分界线：壳内 lead 票为第二本账，与 inbound 账互不读，定位仍业务账）。

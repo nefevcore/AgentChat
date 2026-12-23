@@ -9,6 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
+  TICKET_UPDATES_CAP,
   TicketRejectedError,
   TicketTable,
   usageOf,
@@ -861,5 +862,82 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 在
     expect(back.forScope().tickets[0].interventions).toBe(0);
     expect(TicketTable.fromJSON([{ ...ok, interventions: [{ level: 'nudge', kind: 'loop', round: 1, at: 1, detail: 'x' }] }]).get('t-1')!.interventions)
       .toEqual([{ level: 'nudge', kind: 'loop', round: 1, at: 1, detail: 'x' }]);
+  });
+});
+
+describe('cr-1970 parent / updates：通用任务账第一步（inbound 行零影响）', () => {
+  it('无 parent / updates 的票：序列化不出现这两个键（存量盘面字节不变）；载入后同样缺席', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1');
+    expect(JSON.stringify(t.toJSON())).not.toContain('"updates"');
+    expect(JSON.stringify(t.toJSON())).not.toContain('"parent"');
+    const back = reload(t).get(tk.ticketId)!;
+    expect('updates' in back).toBe(false);
+    expect('parent' in back).toBe(false);
+  });
+
+  it('register 带 parent：铸新即定；续投带不同来处不覆写、缺键时补；往返保形', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1', { parent: { ticketId: 'in-1', kind: 'inbound' } });
+    expect(tk.parent).toEqual({ ticketId: 'in-1', kind: 'inbound' });
+    register(t, 'R2', { ticketId: tk.ticketId, parent: { ticketId: 'ag-9', kind: 'agent' } });
+    expect(t.get(tk.ticketId)!.parent).toEqual({ ticketId: 'in-1', kind: 'inbound' });
+    const bare = newTicket(t, 'R3');
+    register(t, 'R4', { ticketId: bare.ticketId, parent: { ticketId: tk.ticketId, kind: 'agent' } });
+    expect(t.get(bare.ticketId)!.parent).toEqual({ ticketId: tk.ticketId, kind: 'agent' });
+    expect(reload(t).get(bare.ticketId)!.parent).toEqual({ ticketId: tk.ticketId, kind: 'agent' });
+    // 快照是副本：改返回值不污染表
+    (tk.parent as unknown as { kind: string }).kind = 'agent';
+    expect(t.get(tk.ticketId)!.parent!.kind).toBe('inbound');
+  });
+
+  it('appendUpdate：追加带时钟、返回副本；未知票 / 已撤回 → undefined；首次追加后 updates 键出现', () => {
+    const t = newTable();
+    expect(t.appendUpdate('nope', { from: CONV, kind: 'note', summary: 'x' })).toBeUndefined();
+    const tk = newTicket(t, 'R1');
+    tick(5);
+    const u = t.appendUpdate(tk.ticketId, { from: CONV, kind: 'milestone', summary: '阶段一完成', artifacts: ['a.md'] })!;
+    expect(u).toEqual({ at: clock, from: CONV, kind: 'milestone', summary: '阶段一完成', artifacts: ['a.md'] });
+    expect(t.get(tk.ticketId)!.updates).toEqual([u]);
+    u.artifacts!.push('hacked');
+    (u as { summary: string }).summary = 'hacked';
+    expect(t.get(tk.ticketId)!.updates![0]).toEqual({ at: clock, from: CONV, kind: 'milestone', summary: '阶段一完成', artifacts: ['a.md'] });
+    t.cancel(tk.ticketId);
+    expect(t.appendUpdate(tk.ticketId, { from: CONV, kind: 'note', summary: 'late' })).toBeUndefined();
+  });
+
+  it('上限：到顶丢最旧 note；milestone / blocked 不丢（全是阶段产出时允许超限）', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1');
+    for (let i = 0; i < TICKET_UPDATES_CAP + 3; i++) t.appendUpdate(tk.ticketId, { from: CONV, kind: 'note', summary: 'n' + i });
+    expect(t.get(tk.ticketId)!.updates).toHaveLength(TICKET_UPDATES_CAP);
+    expect(t.get(tk.ticketId)!.updates![0]!.summary).toBe('n3'); // 最旧三条 note 被挤掉
+    // 一条 blocked 夹在中间：丢的仍只是 note
+    t.appendUpdate(tk.ticketId, { from: CONV, kind: 'blocked', summary: '卡住' });
+    const kinds = t.get(tk.ticketId)!.updates!.map((u) => u.kind);
+    expect(kinds).toHaveLength(TICKET_UPDATES_CAP);
+    expect(kinds.filter((k) => k === 'blocked')).toHaveLength(1);
+    const t2 = newTable();
+    const tk2 = newTicket(t2, 'R1');
+    for (let i = 0; i < TICKET_UPDATES_CAP + 2; i++) t2.appendUpdate(tk2.ticketId, { from: CONV, kind: 'milestone', summary: 'm' + i });
+    expect(t2.get(tk2.ticketId)!.updates).toHaveLength(TICKET_UPDATES_CAP + 2);
+  });
+
+  it('序列化往返含 parent / updates；坏形状 fail-loud（种类词外 / parent 来处词外 / 缺 summary / updates 非数组）', () => {
+    const t = newTable();
+    const tk = newTicket(t, 'R1', { parent: { ticketId: 'in-1', kind: 'inbound' } });
+    t.appendUpdate(tk.ticketId, { from: CONV, kind: 'note', summary: '进展' });
+    const back = reload(t).get(tk.ticketId)!;
+    expect(back.parent).toEqual({ ticketId: 'in-1', kind: 'inbound' });
+    expect(back.updates).toEqual(t.get(tk.ticketId)!.updates);
+    const base = { ...t.toJSON()[0]! };
+    expect(() => TicketTable.fromJSON([{ ...base, updates: [{ ...base.updates![0], kind: 'paused' }] }])).toThrow('种类');
+    expect(() => TicketTable.fromJSON([{ ...base, updates: [{ at: 1, from: CONV, kind: 'note' }] }])).toThrow('summary');
+    // 验收跟进 L2：在场非数组不再静默丢弃（与 parent 同严）；缺席仍合法（存量盘面无此键）
+    expect(() => TicketTable.fromJSON([{ ...base, updates: 'x' }])).toThrow('updates 非数组');
+    expect(() => TicketTable.fromJSON([{ ...base, updates: null }])).toThrow('updates 非数组');
+    const { updates: _dropped, ...withoutUpdates } = base;
+    expect(TicketTable.fromJSON([withoutUpdates]).get(base.ticketId)!.updates).toBeUndefined();
+    expect(() => TicketTable.fromJSON([{ ...base, parent: { ticketId: 'in-1', kind: 'other' } }])).toThrow('parent');
   });
 });

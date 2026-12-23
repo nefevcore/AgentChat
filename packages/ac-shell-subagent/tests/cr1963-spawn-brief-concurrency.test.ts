@@ -263,12 +263,13 @@ describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 闸位序', ()
       // cr-1968：执行者角色库增 define_executor / forget_executor
       expect(Object.keys(t.tools).sort()).toEqual(['define_executor', 'forget_executor', 'send_subagent', 'spawn_subagent', 'stop_subagent', 'subagents']);
       const propsOf = (name: string) => Object.keys((t.tools[name] as unknown as { parameters: { properties: Record<string, unknown> } }).parameters.properties);
-      expect(propsOf('spawn_subagent')).toEqual(['task', 'brief', 'executor', 'name', 'tools', 'system', 'model', 'wait_time']);
-      expect(propsOf('subagents')).toEqual(['subagent_id', 'timeout_s', 'query', 'all', 'sessions']);
+      // cr-1970：票参数增量——spawn 铸票 / 续票、subagents 查票、stop 整票取消（不新增工具）
+      expect(propsOf('spawn_subagent')).toEqual(['task', 'brief', 'executor', 'name', 'tools', 'system', 'model', 'wait_time', 'ticket']);
+      expect(propsOf('subagents')).toEqual(['subagent_id', 'timeout_s', 'query', 'all', 'sessions', 'ticket']);
       expect(propsOf('define_executor')).toEqual(['name', 'description', 'system', 'tools', 'model']);
       expect(propsOf('forget_executor')).toEqual(['name']);
       expect(propsOf('send_subagent')).toEqual(['subagent_id', 'message', 'mode', 'answers']);
-      expect(propsOf('stop_subagent')).toEqual(['subagent_id', 'delete']);
+      expect(propsOf('stop_subagent')).toEqual(['subagent_id', 'delete', 'ticket']);
       // tools 词形 = 数组 ∨ {include, exclude}（与 rows 同词法；SDK 投影经 anyOf 展开为联合类型）
       const tools = (t.tools.spawn_subagent as unknown as { parameters: { properties: { tools: { anyOf: unknown[] } } } }).parameters.properties.tools;
       expect(tools.anyOf).toHaveLength(2);

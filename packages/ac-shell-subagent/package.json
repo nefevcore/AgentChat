@@ -38,6 +38,7 @@
     "ac-envelope-core": "workspace:*",
     "ac-post-office": "workspace:*",
     "ac-ledger": "workspace:*",
+    "ac-ticket-core": "workspace:*",
     "ac-ledger-core": "workspace:*",
     "ac-llm": "workspace:*",
     "ac-tool-disclosure": "workspace:*",

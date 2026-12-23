@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T11:43:18.025Z",
+  "generatedAt": "2026-12-23T13:37:53.576Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -3095,6 +3095,10 @@
             "type": "number",
             "description": "正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必再用 subagents 等它）。要「同步拿结果」用本参数——续聊 / 查询参数属 send_subagent / subagents，本工具不接受",
             "minimum": 0
+          },
+          "ticket": {
+            "type": "string",
+            "description": "任务账（可选）：填 new = 本次派活挂到一张新铸的票（判定摘要 = brief.objective ?? task 首行；返回值带 ticketId；来处自动取本会话 run 所带的票）；给已有 ticketId（可只给末段）= 续票追加派活（同票多子并行 / 开新轮，票面派活序由账记；票已撤回则拒）；缺省 = 不入账（现状）。挂票后子的中途 submit 登记会写进票的时间线并通知本会话，其完成通知随之只报收束态（结局 / 用量，不带终稿——全文 subagents({subagent_id}) 收取；子无中途登记时回执照常带终稿）；subagents({ticket}) 查票面，stop_subagent({ticket}) 整票取消"
           }
         }
       },
@@ -3102,7 +3106,7 @@
     },
     {
       "name": "stop_subagent",
-      "description": "停止子 Agent 当前推理（中断活跃 run，收束 interrupted；会话保留——可继续 send_subagent 续聊）。delete=true 收割：先停再归档（会话账本保留供审计回放，从看板 / subagents 清单隐去，不可再 send_subagent / subagents）。",
+      "description": "停止子 Agent 当前推理（中断活跃 run，收束 interrupted；会话保留——可继续 send_subagent 续聊）。delete=true 收割：先停再归档（会话账本保留供审计回放，从看板 / subagents 清单隐去，不可再 send_subagent / subagents）。ticket=整票取消（cr-1970）：票面落 cancelled（终态，不可再续投）+ 该票在飞子逐个停（已起 run 中断、未起 run 出队，尽力）——与 subagent_id / delete 互斥（票取消无「收割」语义：在飞子只停不归档；要收割某个子会话另给 subagent_id + delete）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3112,12 +3116,13 @@
           },
           "delete": {
             "type": "boolean",
-            "description": "true = 停止并收割归档（账本留档、清单隐去，不可再续）；缺省 false = 仅停止当前 run（会话保留，可续聊）"
+            "description": "true = 停止并收割归档（账本留档、清单隐去，不可再续）；缺省 false = 仅停止当前 run（会话保留，可续聊）；与 ticket 互斥（整票取消无收割语义）"
+          },
+          "ticket": {
+            "type": "string",
+            "description": "整票取消（与 subagent_id / delete 互斥）：ticketId（可只给末段）——票 cancelled + 在飞子逐个停 + 未起 run 的派活出队；票是终态，要继续请 spawn_subagent({ticket:\"new\"}) 铸新票"
           }
-        },
-        "required": [
-          "subagent_id"
-        ]
+        }
       },
       "owner": "shell-subagent-row"
     },
@@ -3199,6 +3204,10 @@
           "sessions": {
             "type": "boolean",
             "description": "列清单时 true = 会话实例面：本 Agent 发起的全部任务会话（同壳委派域 ∪ 存量铸子，跨会话）；缺省按会话域列子 Agent"
+          },
+          "ticket": {
+            "type": "string",
+            "description": "查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）"
           }
         }
       },
@@ -3984,6 +3993,11 @@
           "description": "记忆整理轮（dream）触发检测：间隔 ∧（新增 ∨ 超阈）→ 自会话唤醒整理 run"
         },
         {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false
+        },
+        {
           "owner": "ac-goal",
           "prepend": false,
           "global": false,
@@ -4079,6 +4093,12 @@
           "prepend": false,
           "global": false,
           "description": "执行者角色清单指纹注入（cr-1968：目录变化才落 context 行）"
+        },
+        {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false,
+          "description": "在飞票注入（cr-1970：lead 会话有在飞票才注 <active_tickets>，块变才重注）"
         },
         {
           "owner": "ac-goal",
@@ -4190,6 +4210,12 @@
           "row": "ac-skill",
           "prepend": false,
           "global": false
+        },
+        {
+          "owner": "shell-subagent-row",
+          "prepend": false,
+          "global": false,
+          "description": "登记型 submit 写票（cr-1970：时间线追加 + lead 会话通知）"
         }
       ]
     },

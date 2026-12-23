@@ -1,0 +1,594 @@
+// ============================================================
+// cr1970-tickets.test.ts —— 通用任务账第一步：壳内票表 + 工具面增量 + lineage + updates（cr-1970）
+//   · spawn_subagent ticket:'new' 铸票 + 文件落盘（agents/<lead>/tickets/<id>.json）+ 首信任务书「所属票」行
+//     + meta.ticketId / requestId 定形随信；续票追加派活（同轮扇出）；不存在 / 已撤回 / 缺判定摘要 → ok:false
+//   · run 帧 → 账（run-started 绑 run / after-run 结算落 outcome + finish + usage）
+//   · 登记型 submit 中途写票（tool/after-execute）：kind 推导 / 上限 / stop:true 不写 / 无票不写
+//   · lead 通知：首条即投 + 同票 5s 窗口 digest；blocked 直投；子开孙上溯到顶层 lead；无发起地不投
+//   · stop_subagent ticket：整票 cancelled + 在飞子 interrupt / 未起 removeQueued；幂等
+//   · lineage：parent 自动取 call.meta.ticketId（本账的票 → agent，否则 inbound）
+//   · boot 扫描装表（坏文件跳过）；<active_tickets> 注入（lead 有在飞票才注、块变才重注、子会话不注）
+//   · subagents ticket 查询投影；续聊投递随信带 ticketId
+// 验收跟进（同 CR）：完成通知归一到票（记账 / after-run 收束态 / 读面消费即清 / 扫旧）、末段多义文案、
+//   ticket·delete 互斥、interrupt 落空不计、表级坏空表、续聊 run 不绑账
+// 轻量桩（cr1963 / cr1968 同形）：tools 按名捕获 / conversation 记录投递与快照——不起 LLM 与账本。
+// ============================================================
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { Context, type Fiber } from '@agentchat/cordis';
+import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
+import { TICKET_UPDATES_CAP } from 'ac-ticket-core';
+import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
+import { renderTaskBrief } from '../src/brief.ts';
+import { renderActiveTickets, TicketStore } from '../src/tickets.ts';
+
+const ROOT = path.join('sandbox', 'test-cr1970-' + process.pid);
+const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
+const SHELL_ROWS = [{ id: 'fs-tools', tree: 'shell' as const, zone: 'capability' as const }];
+const LEAD = 'c1';
+const RUNNING = '11111111-1111-4111-8111-111111111111';
+const CALL = { agentId: 'a', conversationId: LEAD } as never;
+const TICKETS_DIR = path.join(ROOT, 'agents', 'a', 'tickets');
+
+type ToolLike = { name: string; execute: (args: Record<string, unknown>, call: unknown) => Promise<{ ok: boolean; output?: Record<string, unknown>; error?: string }> };
+type Deliver = { agentId: string; message: string; options: Record<string, unknown> | undefined };
+type Injected = { message: { role: string; content: string }; meta: { injectSource: string; label?: string } };
+interface Tree {
+  ctx: Context;
+  tools: Record<string, ToolLike>;
+  delivered: Deliver[];
+  interrupted: string[];
+  removed: string[];
+  svc: ShellSubagentService;
+  dispose: () => Promise<void>;
+}
+
+async function boot(input: { running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: () => unknown; interruptResult?: boolean } = {}): Promise<Tree> {
+  const ctx = new Context();
+  const fibers: Fiber[] = [];
+  const delivered: Deliver[] = [];
+  const interrupted: string[] = [];
+  const removed: string[] = [];
+  const tools: Record<string, ToolLike> = {};
+  const toolDefs = [{ name: 'run_code', modeEntry: 'tc-programmatic' }, { name: 'spawn_subagent' }, { name: 'read' }];
+  fibers.push(ctx.plugin({
+    name: 'mock-tools', apply(c: Context) { c.provide('tools', { register: (d: ToolLike) => { tools[d.name] = d; }, list: () => toolDefs }); },
+  } as never, undefined as never));
+  fibers.push(ctx.plugin({
+    name: 'mock-agents', apply(c: Context) { c.provide('agents', { settingsOf: input.settingsOf ?? (() => undefined) }); },
+  } as never, undefined as never));
+  fibers.push(ctx.plugin({
+    name: 'mock-agent-loop', apply(c: Context) { c.provide('agentLoop', { registerPromptSection: () => () => {} }); },
+  } as never, undefined as never));
+  fibers.push(ctx.plugin({
+    name: 'mock-conversation', apply(c: Context) {
+      c.provide('conversation', {
+        isRunActive: (cid: string) => input.running?.has(cid) === true,
+        // 快照真落盘：isInProcessTask / originConversationOf 的盘面判据要读 session.json
+        writeSessionSnapshot: (uuid: string, snap: Record<string, unknown>) => { writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', uuid), 'session', snap); },
+        deliver: async (agentId: string, message: string, options?: Record<string, unknown>) => { delivered.push({ agentId, message, options }); return {}; },
+        interrupt: (cid: string) => { interrupted.push(cid); return input.interruptResult ?? true; },
+        removeQueued: (id: string) => { removed.push(id); return true; },
+      });
+    },
+  } as never, undefined as never));
+  if (input.records !== undefined) {
+    fibers.push(ctx.plugin({ name: 'mock-session', apply(c: Context) { c.provide('session', { records: input.records }); } } as never, undefined as never));
+  }
+  fibers.push(ctx.plugin(makeSubagentRow({ dataRoot: ROOT, agentId: 'a', catalogFile: CATALOG, shellRows: SHELL_ROWS })));
+  for (const f of fibers) await f;
+  return {
+    ctx, tools, delivered, interrupted, removed,
+    svc: ctx.get('subagents', false) as unknown as ShellSubagentService,
+    dispose: async () => { for (const f of fibers.reverse()) await f.dispose(); },
+  };
+}
+
+const storeOf = (t: Tree) => (t.svc as unknown as { tickets: TicketStore }).tickets;
+/** 委派域占位：delegations/<uuid>/ 在场 = 我发起的同壳任务（activeSpawnCount 的盘面判据） */
+const seedDelegation = (uuid: string) => fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
+const ticketFile = (id: string) => path.join(TICKETS_DIR, id + '.json');
+const readTicket = (id: string) => JSON.parse(fs.readFileSync(ticketFile(id), 'utf-8')) as { status: string; decision: string; round: number; dispatches: Array<Record<string, unknown>>; parent?: unknown; updates?: Array<Record<string, unknown>> };
+/** run 帧（载荷按需最小形状——账只读这三键） */
+const emitStarted = (t: Tree, conversationId: string, runId: string, ticketId: string) => t.ctx.emit('loop/run-started', { conversationId, runId, meta: { ticketId } } as never);
+const emitAfterRun = (t: Tree, conversationId: string, runId: string, result: Record<string, unknown>) => t.ctx.emit('loop/after-run', { conversationId, runId } as never, result as never);
+const spawn = (t: Tree, args: Record<string, unknown>, call: unknown = CALL) => t.tools.spawn_subagent!.execute({ task: '整理清单', ...args }, call);
+const notices = (t: Tree) => t.delivered.filter((d) => d.options?.origin === 'job');
+const submit = (t: Tree, conversationId: string, ticketId: string, body: Record<string, unknown>, meta: Record<string, unknown> = {}, runId?: string) =>
+  t.ctx.emit('tool/after-execute', { name: 'submit', conversationId, ...(runId !== undefined ? { runId } : {}), meta: { ticketId, ...meta } } as never, { ok: true, submit: { result: '进展', status: 'completed', ...body } } as never);
+
+/** 触发一次 loop/before-run waterfall（只验 <active_tickets> 注入面） */
+async function runBefore(t: Tree, conversationId = LEAD): Promise<Injected[]> {
+  const injected: Injected[] = [];
+  const call = {
+    request: { agent: 'a', conversationId, tools: ['spawn_subagent', 'read'], messages: [] },
+    inject: (message: { role: string; content: string }, meta: { injectSource: string; label?: string }) => { injected.push({ message, meta }); return true; },
+  };
+  await t.ctx.waterfall('loop/before-run', call as never, (async () => ({ finish: 'stop' })) as never);
+  return injected;
+}
+
+beforeEach(() => {
+  fs.mkdirSync(path.join(ROOT, 'agents', 'a'), { recursive: true });
+  writeAgentConfig(ROOT, { id: 'a', model: 'mock-1' } as never, { shellRows: SHELL_ROWS.map((r) => ({ ...r, path: undefined })) });
+});
+afterEach(() => { vi.useRealTimers(); fs.rmSync(ROOT, { recursive: true, force: true }); });
+
+describe('cr-1970 spawn_subagent ticket：铸票 / 续票 / 拒派', () => {
+  it('ticket:"new" → 铸新票落盘（working / round 1 / decision = brief.objective）+ 返回 ticketId + 首信带「所属票」行与 meta.ticketId + requestId 定形', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '重构登录模块' } });
+      expect(r.ok).toBe(true);
+      const id = String(r.output?.ticketId);
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(String(r.output?.note)).toContain('已挂票 ' + id);
+      const uuid = String(r.output?.subagent_id);
+      const ticket = readTicket(id);
+      expect(ticket.status).toBe('working');
+      expect(ticket.round).toBe(1);
+      expect(ticket.decision).toBe('重构登录模块');
+      expect(ticket.dispatches).toEqual([{ requestId: 'spawn-' + uuid, conversationId: uuid, delivery: 'queue', round: 1 }]);
+      expect(ticket.parent).toBeUndefined();
+      expect(ticket.updates).toBeUndefined();
+      expect(t.delivered).toHaveLength(1);
+      expect(t.delivered[0]!.message).toBe(renderTaskBrief('整理清单', { objective: '重构登录模块' }, id));
+      expect(t.delivered[0]!.message).toContain('- 所属票：' + id + '（');
+      expect(t.delivered[0]!.options).toMatchObject({ conversationId: uuid, requestId: 'spawn-' + uuid, meta: { origin: 'subagent', ticketId: id } });
+    } finally { await t.dispose(); }
+  });
+
+  it('decision 缺省 = task 首行（无 brief.objective）；不带 ticket → 不入账、返回无 ticketId、首信无所属票行', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', task: '第一行任务\n第二行细节' });
+      const id = String(r.output?.ticketId);
+      expect(readTicket(id).decision).toBe('第一行任务');
+      const plain = await spawn(t, {});
+      expect(plain.output?.ticketId).toBeUndefined();
+      expect(t.delivered[1]!.message).not.toContain('所属票');
+      expect((t.delivered[1]!.options?.meta as Record<string, unknown>).ticketId).toBeUndefined();
+      expect(fs.readdirSync(TICKETS_DIR).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+    } finally { await t.dispose(); }
+  });
+
+  it('续票（给已有 id，可只给末段）追加派活：同票、同轮扇出、两张派活条目；票面 decision 不被覆写', async () => {
+    const t = await boot();
+    try {
+      const first = await spawn(t, { ticket: 'new', brief: { objective: '总目标' } });
+      const id = String(first.output?.ticketId);
+      const second = await spawn(t, { ticket: id.slice(-8), task: '第二路' });
+      expect(second.ok).toBe(true);
+      expect(second.output?.ticketId).toBe(id);
+      const ticket = readTicket(id);
+      expect(ticket.decision).toBe('总目标');
+      expect(ticket.round).toBe(1);
+      expect(ticket.dispatches.map((d) => d.conversationId)).toEqual([String(first.output?.subagent_id), String(second.output?.subagent_id)]);
+      expect(t.delivered[1]!.message).toContain('- 所属票：' + id);
+    } finally { await t.dispose(); }
+  });
+
+  it('续票不存在 → ok:false 带最近名（零投递）；铸新缺判定摘要 → ok:false；票参数校验先于并发闸', async () => {
+    const t = await boot();
+    try {
+      const near = await spawn(t, { ticket: 'nonexist' });
+      expect(near.ok).toBe(false);
+      expect(near.error).toContain('票不存在');
+      expect(near.error).toContain('spawn_subagent({ticket:"new"})');
+      const noDecision = await spawn(t, { ticket: 'new', task: '   ' });
+      expect(noDecision.ok).toBe(false);
+      expect(noDecision.error).toContain('铸新票缺判定摘要');
+      expect(t.delivered).toEqual([]);
+      // 校验错先于容量信号（cr-1965 位序）：满载时坏票参数报的是校验错不是 busy；票参数合法才是 busy
+      seedDelegation(RUNNING);
+      const busy = await boot({ running: new Set([RUNNING]), settingsOf: () => ({ maxConcurrent: 1 }) });
+      try {
+        const r = await spawn(busy, { ticket: 'nonexist' });
+        expect(r.ok).toBe(false);
+        expect(r.error).toContain('票不存在');
+        const b = await spawn(busy, { ticket: 'new', brief: { objective: '合法票参数' } });
+        expect(b.output).toMatchObject({ busy: true, active: 1, max: 1 });
+      } finally { await busy.dispose(); }
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1970 run 帧 → 账：run-started 绑 run / after-run 结算', () => {
+  it('run-started 带 meta.ticketId 绑 runId 落盘；after-run 按索引结算：outcome ok + finish + usage，票面 done；非本账的 run 不动', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '帧链' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      emitStarted(t, 'other', 'run-0', id);
+      expect(readTicket(id).dispatches[0]!.runId).toBeUndefined();
+      emitStarted(t, uuid, 'run-1', id);
+      expect(readTicket(id).dispatches[0]!.runId).toBe('run-1');
+      emitAfterRun(t, uuid, 'run-x', { finish: 'completed', usage: { promptAccumulated: 1, completion: 1, steps: 1 } });
+      expect(readTicket(id).status).toBe('working');
+      emitAfterRun(t, uuid, 'run-1', { finish: 'max-steps', usage: { promptAccumulated: 30, completion: 5, steps: 3 } });
+      const ticket = readTicket(id);
+      expect(ticket.status).toBe('recoverable');
+      expect(ticket.dispatches[0]).toMatchObject({ runId: 'run-1', outcome: 'failed', finish: 'max-steps', usage: { promptAccumulated: 30, completion: 5, steps: 3 } });
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1970 updates：登记型 submit 中途写票 + lead 通知', () => {
+  it('kind 由 submit 推导（blocked / 带 artifacts = milestone / 否则 note）；无票 / stop:true / ok:false 不写；快照副本', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '时间线' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      submit(t, uuid, 'nope', {});
+      submit(t, uuid, id, {}, { deliverable: { kind: 'result', via: 'submit', stop: true } });
+      t.ctx.emit('tool/after-execute', { name: 'submit', conversationId: uuid, meta: { ticketId: id } } as never, { ok: false, submit: { result: 'x', status: 'completed' } } as never);
+      expect(readTicket(id).updates).toBeUndefined();
+      submit(t, uuid, id, { result: '已完成阶段一', artifacts: ['out/a.md'] });
+      submit(t, uuid, id, { result: '卡在权限', status: 'blocked' });
+      submit(t, uuid, id, { result: '继续推进' });
+      const ticket = readTicket(id);
+      expect(ticket.updates!.map((u) => (u as { kind: string }).kind)).toEqual(['milestone', 'blocked', 'note']);
+      expect(ticket.updates![0]).toMatchObject({ from: uuid, summary: '已完成阶段一', artifacts: ['out/a.md'] });
+      expect(ticket.updates![0]!.at).toBeTypeOf('number');
+      // 摘要截断
+      submit(t, uuid, id, { result: 'x'.repeat(500) });
+      expect((ticket.updates!.length)).toBe(3);
+      expect((readTicket(id).updates![3] as { summary: string }).summary).toHaveLength(400);
+    } finally { await t.dispose(); }
+  });
+
+  it('run_code 冒泡去重：子调用 <id>#1 与外层 <id> 同族只写一次（运行时探针实锤 2026-12-23：tc-programmatic 子经 run_code 调 submit 写票两次）', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '去重' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      const emit = (toolCallId: string) => t.ctx.emit('tool/after-execute', { name: 'submit', conversationId: uuid, runId: 'run-1', toolCallId, meta: { ticketId: id } } as never, { ok: true, submit: { result: '阶段产出', status: 'completed', artifacts: ['a.md'] } } as never);
+      emit('call_x#1'); // 子调用
+      emit('call_x');   // 外层 run_code 冒泡同一 submit 键
+      expect(readTicket(id).updates).toHaveLength(1);
+      expect(notices(t).filter((n) => String(n.message).includes('milestone'))).toHaveLength(1);
+      // 不同 toolCallId 族 = 另一次提交，照常写
+      emit('call_y#1');
+      expect(readTicket(id).updates).toHaveLength(2);
+      // 链跑已尽 → 族键清账，同 id 再用（新 run）不被误去重
+      t.ctx.emit('conversation/run-settled', { conversationId: uuid } as never);
+      emit('call_y#1');
+      expect(readTicket(id).updates).toHaveLength(3);
+    } finally { await t.dispose(); }
+  });
+
+  it('上限 20：到顶丢最旧 note，milestone / blocked 不丢', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '上限' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      submit(t, uuid, id, { result: '里程碑', artifacts: ['m.md'] });
+      for (let i = 0; i < TICKET_UPDATES_CAP + 2; i++) submit(t, uuid, id, { result: 'n' + i });
+      const updates = readTicket(id).updates! as Array<{ kind: string; summary: string }>;
+      expect(updates).toHaveLength(TICKET_UPDATES_CAP);
+      expect(updates[0]).toMatchObject({ kind: 'milestone', summary: '里程碑' });
+      expect(updates[1]!.summary).toBe('n3');
+    } finally { await t.dispose(); }
+  });
+
+  it('lead 通知：首条即投 + 同票 5s 窗口内暂存、窗口收束合并一条 digest（origin job + steer 投发起会话）', async () => {
+    vi.useFakeTimers();
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '通知' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      submit(t, uuid, id, { result: '第一条' });
+      submit(t, uuid, id, { result: '第二条' });
+      submit(t, uuid, id, { result: '第三条', artifacts: ['a.md'] });
+      expect(notices(t)).toHaveLength(1);
+      expect(notices(t)[0]!.message).toBe('[票 ' + id.slice(-8) + '] note：第一条（subagents({ticket:"' + id.slice(-8) + '"}) 查同票全貌）');
+      expect(notices(t)[0]!.options).toMatchObject({ origin: 'job', conversationId: LEAD, delivery: 'steer' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(notices(t)).toHaveLength(2);
+      expect(notices(t)[1]!.message).toBe('[票 ' + id.slice(-8) + '] 窗口内另有 2 条进展：\n- [票 ' + id.slice(-8) + '] note：第二条（subagents({ticket:"' + id.slice(-8) + '"}) 查同票全貌）\n- [票 ' + id.slice(-8) + '] milestone：第三条 artifacts：a.md（subagents({ticket:"' + id.slice(-8) + '"}) 查同票全貌）');
+      // 窗口关闭后的下一条又是首条即投
+      submit(t, uuid, id, { result: '第四条' });
+      expect(notices(t)).toHaveLength(3);
+    } finally { await t.dispose(); }
+  });
+
+  it('blocked 绕过 digest 直投（窗口开着也立即投）', async () => {
+    vi.useFakeTimers();
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '受阻直投' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      submit(t, uuid, id, { result: '第一条' });
+      submit(t, uuid, id, { result: '中间条' });
+      submit(t, uuid, id, { result: '卡住', status: 'blocked' });
+      expect(notices(t)).toHaveLength(2);
+      expect(notices(t)[1]!.message).toContain('blocked：卡住');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(notices(t)).toHaveLength(3);
+      expect(notices(t)[2]!.message).toContain('中间条');
+    } finally { await t.dispose(); }
+  });
+
+  it('子开孙：孙的票 parent 指向子的票（kind agent），孙的更新通知上溯到顶层 lead；无发起地的更新不投', async () => {
+    // maxDepth 2：子可再派一层（缺省 1 时递归闸拒孙——cr-1969）
+    const t = await boot({ settingsOf: () => ({ maxDepth: 2 }) });
+    try {
+      const child = await spawn(t, { ticket: 'new', brief: { objective: '父票' } });
+      const childTicket = String(child.output?.ticketId);
+      const childId = String(child.output?.subagent_id);
+      const grand = await spawn(t, { ticket: 'new', brief: { objective: '孙票' } }, { agentId: 'a', conversationId: childId, meta: { ticketId: childTicket } });
+      const grandTicket = String(grand.output?.ticketId);
+      const grandId = String(grand.output?.subagent_id);
+      expect(readTicket(grandTicket).parent).toEqual({ ticketId: childTicket, kind: 'agent' });
+      // lead 面：子票的 lead = c1，孙票的 lead 上溯子 → c1（子会话不通知）
+      submit(t, grandId, grandTicket, { result: '孙的进展' });
+      expect(notices(t)).toHaveLength(1);
+      expect(notices(t)[0]!.options).toMatchObject({ conversationId: LEAD });
+      expect(notices(t)[0]!.message).toContain('孙的进展');
+      // 无发起地（会话不在本壳任务域）→ 不投
+      submit(t, 'stranger', grandTicket, { result: '无家可归' });
+      expect(notices(t)).toHaveLength(1);
+      // 续聊投递随信带 ticketId（续聊后的 run 里 submit 仍写回票）
+      await t.tools.send_subagent!.execute({ subagent_id: grandId, message: '继续' }, CALL);
+      const last = t.delivered.at(-1)!;
+      expect(last.options).toMatchObject({ conversationId: grandId, meta: { origin: 'subagent', ticketId: grandTicket } });
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1970 lineage：parent 自动取 call.meta.ticketId', () => {
+  it('run meta 带的票不在本账 → kind inbound；在本账 → kind agent；不带 → 无 parent', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '来处' } }, { agentId: 'a', conversationId: LEAD, meta: { ticketId: 'inbound-ticket-1' } });
+      expect(readTicket(String(r.output?.ticketId)).parent).toEqual({ ticketId: 'inbound-ticket-1', kind: 'inbound' });
+      const plain = await spawn(t, { ticket: 'new', brief: { objective: '无来处' } });
+      expect(readTicket(String(plain.output?.ticketId)).parent).toBeUndefined();
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1970 stop_subagent ticket：整票取消', () => {
+  it('账 cancelled + 在飞子逐个停（已绑 run → interrupt；未起 → removeQueued）；再派拒；再撤幂等；与 subagent_id 互斥', async () => {
+    const t = await boot();
+    try {
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '整票' } });
+      const id = String(a.output?.ticketId);
+      const b = await spawn(t, { ticket: id });
+      const uuidA = String(a.output?.subagent_id);
+      const uuidB = String(b.output?.subagent_id);
+      emitStarted(t, uuidA, 'run-a', id);
+      const both = await t.tools.stop_subagent!.execute({ ticket: id.slice(-8), subagent_id: uuidA }, CALL);
+      expect(both.ok).toBe(false);
+      expect(both.error).toContain('互斥');
+      const out = await t.tools.stop_subagent!.execute({ ticket: id.slice(-8) }, CALL);
+      expect(out.output).toMatchObject({ action: 'ticket', ticketId: id, cancelled: true, stopped: 1, removed: 1 });
+      expect(t.interrupted).toEqual([uuidA]);
+      expect(t.removed).toEqual(['spawn-' + uuidB]);
+      const ticket = readTicket(id);
+      expect(ticket.status).toBe('cancelled');
+      expect(ticket.dispatches.map((d) => d.outcome)).toEqual(['cancelled', 'cancelled']);
+      const again = await spawn(t, { ticket: id });
+      expect(again.ok).toBe(false);
+      expect(again.error).toContain('票已撤回');
+      const twice = await t.tools.stop_subagent!.execute({ ticket: id }, CALL);
+      expect(twice.output).toMatchObject({ cancelled: false });
+      expect(t.interrupted).toEqual([uuidA]);
+      // 未知票 / 两者皆缺 → fail-loud（与缺 subagent_id 的既有形态一致：工具体抛错，运行时收敛为 ok:false）
+      await expect(t.tools.stop_subagent!.execute({ ticket: 'zzz' }, CALL)).rejects.toThrow('票不存在');
+      await expect(t.tools.stop_subagent!.execute({}, CALL)).rejects.toThrow('缺少 subagent_id');
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1970 boot 扫描装表 + subagents ticket 查询 + <active_tickets> 注入', () => {
+  it('重启后目录扫描装表（坏文件跳过不炸）；subagents({ticket}) 投影：票头 / 派活 / 时间线 / 等人', async () => {
+    const t = await boot();
+    let id = '';
+    let uuid = '';
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '跨重启' } });
+      id = String(r.output?.ticketId);
+      uuid = String(r.output?.subagent_id);
+      submit(t, uuid, id, { result: '阶段', artifacts: ['x.md'] });
+    } finally { await t.dispose(); }
+    fs.writeFileSync(path.join(TICKETS_DIR, 'broken.json'), '{', 'utf-8');
+    fs.writeFileSync(path.join(TICKETS_DIR, '.anchors.json'), '{"c1":"x"}', 'utf-8');
+    const t2 = await boot();
+    try {
+      expect(storeOf(t2).ids()).toEqual([id]);
+      const q = await t2.tools.subagents!.execute({ ticket: id.slice(-8) }, CALL);
+      expect(q.ok).toBe(true);
+      expect(q.output).toMatchObject({
+        action: 'ticket',
+        ticket: {
+          ticketId: id, status: 'working', round: 1, decision: '跨重启', dispatches: [{ subagent_id: uuid, round: 1, displayStatus: 'idle' }],
+          updates: [{ from: uuid, kind: 'milestone', summary: '阶段', artifacts: ['x.md'] }], blockers: [],
+        },
+      });
+      expect((q.output!.ticket as { parent?: unknown }).parent).toBeUndefined();
+      const miss = await t2.tools.subagents!.execute({ ticket: 'nope' }, CALL);
+      expect(miss.ok).toBe(false);
+    } finally { await t2.dispose(); }
+  });
+
+  it('<active_tickets>：lead 有在飞票才注（每票一行）；块不变且回放在场不重注、块变重注；子会话不注；无在飞票不注', async () => {
+    const records: Array<{ source?: string; content?: unknown }> = [];
+    const t = await boot({ records: async () => records });
+    try {
+      expect(await runBefore(t)).toHaveLength(0);
+      const a = await spawn(t, { ticket: 'new', brief: { objective: '在飞一\n第二行' } });
+      const id = String(a.output?.ticketId);
+      const first = await runBefore(t);
+      expect(first).toHaveLength(1);
+      expect(first[0]!.meta).toEqual({ injectSource: 'ticket', label: '在飞票' });
+      expect(first[0]!.message.content).toBe(renderActiveTickets(storeOf(t).active()));
+      expect(first[0]!.message.content).toContain('票 ' + id.slice(-8) + ' · working · 在飞一 · 在飞 1 / 等人 0');
+      expect(first[0]!.message.content.startsWith('<active_tickets>\n')).toBe(true);
+      // 锚命中但回放无行 → 重注（cr-1645 同因）
+      expect(await runBefore(t)).toHaveLength(1);
+      records.push({ source: 'ticket', content: first[0]!.message.content });
+      expect(await runBefore(t)).toHaveLength(0);
+      // 块变（多一张票）→ 重注
+      await spawn(t, { ticket: 'new', brief: { objective: '在飞二' } });
+      const changed = await runBefore(t);
+      expect(changed).toHaveLength(1);
+      expect(changed[0]!.message.content).toContain('在飞二');
+      // 子会话不注（即便有在飞票）
+      expect(await runBefore(t, String(a.output?.subagent_id))).toHaveLength(0);
+    } finally { await t.dispose(); }
+  });
+
+  it('renderActiveTickets 纯函数：recoverable 票计入；在飞数按无结局派活计；decision 首行截 80', () => {
+    const base = { scope: { channel: 'agent', openid: 'a' }, round: 1, origin: [], dispatches: [], blockers: [], interventions: [], createdAt: 1 };
+    const ticket = { ...base, ticketId: 't-1', status: 'recoverable' as const, decision: 'x'.repeat(100), dispatches: [{ requestId: 'r', conversationId: 'c', delivery: 'queue', round: 1, outcome: 'failed' as const }] };
+    const out = renderActiveTickets([ticket as never]);
+    expect(out).toContain('票 t-1 · recoverable · ' + 'x'.repeat(80) + ' · 在飞 0 / 等人 0');
+    expect(renderActiveTickets([])).toBe('');
+  });
+});
+
+describe('cr-1970 验收跟进 M1：挂票子的完成通知归一到票', () => {
+  it('有 update 的 run：after-run 投收束态（结局 / 步数 / 用量，不带终稿）+ 读面消费即清；无 update 的 run 不投、读面 false', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '归一' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      emitStarted(t, uuid, 'run-1', id);
+      submit(t, uuid, id, { result: '中途' }, {}, 'run-1');
+      expect(notices(t)).toHaveLength(1); // update 通知（首条即投）
+      emitAfterRun(t, uuid, 'run-1', { finish: 'completed', usage: { promptAccumulated: 30, completion: 5, steps: 3 } });
+      expect(notices(t)).toHaveLength(2);
+      expect(notices(t)[1]!.message).toBe('[票 ' + id.slice(-8) + '] 子 ' + uuid + ' 收束：ok（3 步 / 35 tokens）——终稿全文 subagents({subagent_id}) 收取，票面 subagents({ticket:"' + id.slice(-8) + '"})');
+      expect(notices(t)[1]!.options).toMatchObject({ origin: 'job', conversationId: LEAD, delivery: 'steer' });
+      // 读面：消费即清（conversation 行 notifyCompletion 据此跳过带终稿回执；再问 = false）
+      expect(t.svc.ticketUpdateNotified(uuid, 'run-1')).toBe(true);
+      expect(t.svc.ticketUpdateNotified(uuid, 'run-1')).toBe(false);
+      // 无 update 的 run（同票第二路）：收束照常结算、不投收束态、读面 false → conversation 行照投带终稿回执
+      const b = await spawn(t, { ticket: id });
+      const uuidB = String(b.output?.subagent_id);
+      emitStarted(t, uuidB, 'run-b', id);
+      emitAfterRun(t, uuidB, 'run-b', { finish: 'error' });
+      expect(readTicket(id).dispatches[1]!.outcome).toBe('failed');
+      expect(notices(t)).toHaveLength(2);
+      expect(t.svc.ticketUpdateNotified(uuidB, 'run-b')).toBe(false);
+      // 未绑派活的 run（run-started 丢帧形态）：记账在 → 仍投收束态，结局位写明未绑 + finish、用量未知
+      submit(t, uuid, id, { result: '后续' }, {}, 'run-u');
+      emitAfterRun(t, uuid, 'run-u', { finish: 'interrupted' });
+      expect(notices(t).at(-1)!.message).toContain('收束：未绑派活（finish=interrupted）（用量未知）');
+    } finally { await t.dispose(); }
+  });
+
+  it('没人消费的记账在 conversation/run-settled（链跑已尽）按会话扫掉；无发起地可回 → 撤记账不投', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '扫旧' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      submit(t, uuid, id, { result: 'sync 形态' }, {}, 'run-s');
+      emitAfterRun(t, uuid, 'run-s', { finish: 'completed' });
+      t.ctx.emit('conversation/run-settled', { agentId: 'a', conversationId: uuid, run: 'run-s' } as never);
+      expect(t.svc.ticketUpdateNotified(uuid, 'run-s')).toBe(false);
+      // 其他会话的扫旧不动本会话的记账
+      submit(t, uuid, id, { result: '另一 run' }, {}, 'run-o');
+      t.ctx.emit('conversation/run-settled', { agentId: 'a', conversationId: 'other', run: 'run-x' } as never);
+      expect(t.svc.ticketUpdateNotified(uuid, 'run-o')).toBe(true);
+      // 无发起地（会话不在本壳任务域）：记账撤、不投
+      submit(t, 'stranger', id, { result: 'y' }, {}, 'run-z');
+      emitAfterRun(t, 'stranger', 'run-z', { finish: 'completed' });
+      expect(t.svc.ticketUpdateNotified('stranger', 'run-z')).toBe(false);
+      expect(notices(t).filter((n) => n.message.includes(' 收束：'))).toHaveLength(1);
+    } finally { await t.dispose(); }
+  });
+});
+
+describe('cr-1970 验收跟进：末段多义 / ticket·delete 互斥 / interrupt 落空 / 表级坏空表 / 续聊不绑账', () => {
+  it('L3 末段多义：查票 / 续票 / 整票取消都报「匹配多张票：<ids>——给全 id」；全 id 精确命中照常', async () => {
+    const base = { scope: { channel: 'agent', openid: 'a' }, status: 'working', round: 1, origin: [], decision: '多义', dispatches: [], blockers: [], interventions: [], createdAt: 1 };
+    fs.mkdirSync(TICKETS_DIR, { recursive: true });
+    fs.writeFileSync(ticketFile('tk-aaaaaaaa-deadbeef'), JSON.stringify({ ...base, ticketId: 'tk-aaaaaaaa-deadbeef' }), 'utf-8');
+    fs.writeFileSync(ticketFile('tk-bbbbbbbb-deadbeef'), JSON.stringify({ ...base, ticketId: 'tk-bbbbbbbb-deadbeef' }), 'utf-8');
+    const t = await boot();
+    try {
+      const want = '末段 deadbeef 匹配多张票：tk-aaaaaaaa-deadbeef、tk-bbbbbbbb-deadbeef——给全 id';
+      expect(await t.tools.subagents!.execute({ ticket: 'deadbeef' }, CALL)).toEqual({ ok: false, error: want });
+      const s = await spawn(t, { ticket: 'deadbeef' });
+      expect(s.ok).toBe(false);
+      expect(s.error).toBe(want);
+      await expect(t.tools.stop_subagent!.execute({ ticket: 'deadbeef' }, CALL)).rejects.toThrow(want);
+      expect(t.interrupted).toEqual([]);
+      const full = await t.tools.subagents!.execute({ ticket: 'tk-aaaaaaaa-deadbeef' }, CALL);
+      expect(full.output).toMatchObject({ action: 'ticket', ticket: { ticketId: 'tk-aaaaaaaa-deadbeef' } });
+    } finally { await t.dispose(); }
+  });
+
+  it('L5 stop_subagent({ticket, delete:true}) → ok:false 互斥（票取消无收割语义），账不动', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '互斥' } });
+      const id = String(r.output?.ticketId);
+      const out = await t.tools.stop_subagent!.execute({ ticket: id.slice(-8), delete: true }, CALL);
+      expect(out.ok).toBe(false);
+      expect(out.error).toContain('ticket 与 delete 互斥');
+      expect(readTicket(id).status).toBe('working');
+      expect(t.interrupted).toEqual([]);
+    } finally { await t.dispose(); }
+  });
+
+  it('整票取消：interrupt 落空的在飞派活不计 stopped、不发 stopped 帧（只在真中断成功时计）', async () => {
+    const t = await boot({ interruptResult: false });
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '落空' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      emitStarted(t, uuid, 'run-1', id);
+      const actions: string[] = [];
+      t.ctx.on('subagents/updated', (_info: unknown, action: string) => { actions.push(action); });
+      const out = await t.tools.stop_subagent!.execute({ ticket: id }, CALL);
+      expect(out.output).toMatchObject({ cancelled: true, stopped: 0, removed: 0 });
+      expect(t.interrupted).toEqual([uuid]); // 调了 interrupt，但落空
+      expect(actions).not.toContain('stopped');
+    } finally { await t.dispose(); }
+  });
+
+  it('表级坏（重复主键文件）→ 空表起步 + 告警；单文件坏跳过不影响其余', () => {
+    const base = { scope: { channel: 'agent', openid: 'a' }, status: 'working', round: 1, origin: [], decision: 'x', dispatches: [], blockers: [], interventions: [], createdAt: 1 };
+    fs.mkdirSync(TICKETS_DIR, { recursive: true });
+    fs.writeFileSync(ticketFile('tk-dup'), JSON.stringify({ ...base, ticketId: 'tk-dup' }), 'utf-8');
+    fs.writeFileSync(ticketFile('tk-dup-copy'), JSON.stringify({ ...base, ticketId: 'tk-dup' }), 'utf-8');
+    const warns: string[] = [];
+    expect(new TicketStore(ROOT, 'a', (m) => warns.push(m)).ids()).toEqual([]);
+    expect(warns.some((w) => w.includes('票表装载失败'))).toBe(true);
+    fs.rmSync(ticketFile('tk-dup-copy'));
+    fs.writeFileSync(ticketFile('broken'), '{', 'utf-8');
+    const warns2: string[] = [];
+    expect(new TicketStore(ROOT, 'a', (m) => warns2.push(m)).ids()).toEqual(['tk-dup']);
+    expect(warns2.some((w) => w.includes('票文件跳过'))).toBe(true);
+  });
+
+  it('续聊 run 不绑账：首 run 结算后，同会话带票新 run 的 run-started 不改绑、after-run 不改写结局', async () => {
+    const t = await boot();
+    try {
+      const r = await spawn(t, { ticket: 'new', brief: { objective: '续聊' } });
+      const id = String(r.output?.ticketId);
+      const uuid = String(r.output?.subagent_id);
+      emitStarted(t, uuid, 'run-1', id);
+      emitAfterRun(t, uuid, 'run-1', { finish: 'completed' });
+      expect(readTicket(id).status).toBe('done');
+      await t.tools.send_subagent!.execute({ subagent_id: uuid, message: '继续' }, CALL);
+      expect(t.delivered.at(-1)!.options?.meta).toMatchObject({ ticketId: id });
+      emitStarted(t, uuid, 'run-2', id);
+      expect(readTicket(id).dispatches[0]!.runId).toBe('run-1');
+      emitAfterRun(t, uuid, 'run-2', { finish: 'error' });
+      expect(readTicket(id).dispatches[0]).toMatchObject({ outcome: 'ok', finish: 'completed' });
+    } finally { await t.dispose(); }
+  });
+});

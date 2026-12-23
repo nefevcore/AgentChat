@@ -45,12 +45,19 @@ const RETURN_PACT = '【回传约定】经 submit 显式交付；长产出写入
  * brief 缺席 = task 之后一段简短提示（告知无结构化任务书，同样要求注明假设）。
  * 两形态末尾固定【回传约定】。task 与 brief 皆空 → 原样返回空串
  *（「省略 task 仅创建不启动」语义不变——不得因拼装提示块把空任务变成一轮 run）。
+ * ticketId 在场（cr-1970 通用任务账）：【任务书】块加「所属票」一行——子据此知道自己在哪张票上
+ *（快照是配置不存票，票随首信正文到子）；brief 缺席时块只有这一行，【说明】照出。
  */
-export function renderTaskBrief(task: string, brief: TaskBrief | undefined): string {
+export function renderTaskBrief(task: string, brief: TaskBrief | undefined, ticketId?: string): string {
   // 空白串视同空 task（cr-1965：判定走 trim——纯空白任务同样不得被提示块点成一轮 run）
   if (task.trim() === '' && brief === undefined) return '';
-  const head = brief !== undefined
-    ? ['【任务书】', ...SLOT_LABELS.map(([key, label]) => '- ' + label + '：' + (brief[key] ?? UNSPECIFIED))].join('\n') + '\n\n'
+  const ticketLine = ticketId !== undefined
+    ? '- 所属票：' + ticketId + '（同票其他派活与阶段产出可经 subagents 查询；阶段产出经 submit 登记型提交写票，摘要 + artifacts 路径）'
+    : undefined;
+  const head = brief !== undefined || ticketLine !== undefined
+    ? ['【任务书】',
+      ...(brief !== undefined ? SLOT_LABELS.map(([key, label]) => '- ' + label + '：' + (brief[key] ?? UNSPECIFIED)) : []),
+      ...(ticketLine !== undefined ? [ticketLine] : [])].join('\n') + '\n\n'
     : '';
   const note = brief === undefined
     ? '\n\n【说明】派活方未提供结构化任务书（目标 / 输出格式 / 边界 / 完成判据四要素）——请按任务正文推断，并在产出中注明所做假设。'

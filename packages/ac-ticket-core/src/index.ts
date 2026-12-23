@@ -23,6 +23,10 @@
 //     forScope 出判定输入投影，chainPending 派生派活序（I14）。
 // 装配行、持久化（meta/inbound-tickets.json）、开关与 inbound/tickets RPC
 // 在 ac-inbound-row（B1 起）。
+// cr-1970 2026-12-23 通用任务账第一步：同一张表装 Agent 自己派的活（ac-shell-subagent 装配，
+// scope = {channel:'agent', openid:<leadId>}——账不解语义）；Ticket 加可选 parent（lineage：
+// 来处是 inbound 票还是另一张 agent 票）与 updates[]（执行会话中途登记型 submit 的时间线，
+// appendUpdate 写）——两键缺席即省略，inbound 行不写、存量盘面零迁移。
 // ============================================================
 
 import { randomUUID } from 'node:crypto';
@@ -131,6 +135,28 @@ export interface TicketIntervention {
   readonly detail: string;
 }
 
+/** 票的来处（cr-1970 lineage）：inbound 票（判定派活带进 run meta 的 ticketId）或另一张 agent 票（子开孙） */
+export interface TicketParent {
+  readonly ticketId: string;
+  readonly kind: 'inbound' | 'agent';
+}
+
+/** 更新种类（cr-1970）：note 进展 / milestone 阶段产出（带 artifacts）/ blocked 受阻 */
+export type TicketUpdateKind = 'note' | 'milestone' | 'blocked';
+
+/**
+ * 票面更新（cr-1970 2026-12-23 通用任务账第一步）：执行会话**中途**的登记型 submit 写成
+ * 一条时间线（appendUpdate；上限 TICKET_UPDATES_CAP，到顶丢最旧 note——milestone / blocked
+ * 不丢）。from = 写它的派活会话键；artifacts = 产出物坐标。inbound 行不写本字段。
+ */
+export interface TicketUpdate {
+  readonly at: number;
+  readonly from: string;
+  readonly kind: TicketUpdateKind;
+  readonly summary: string;
+  readonly artifacts?: string[];
+}
+
 export interface Ticket {
   /** 任务账铸造 */
   readonly ticketId: string;
@@ -153,6 +179,10 @@ export interface Ticket {
    * 即直通续投、不经判定（行侧 byThread）。
    */
   thread?: string;
+  /** 来处（cr-1970）：铸新即定、续投只补缺；inbound 行不写 */
+  parent?: TicketParent;
+  /** 时间线（cr-1970）：登记型 submit 中途写票；缺席 = 从未更新 */
+  updates?: TicketUpdate[];
   readonly createdAt: number;
   /** 离开在飞（done / recoverable / cancelled）的时刻——保留策略的裁剪锚；续投开新轮清空 */
   endedAt?: number;
@@ -177,6 +207,8 @@ export interface RegisterInput {
   origin?: string;
   /** 来源入站消息的线程键：铸新即继承；续投只在票面缺键时补（不覆写） */
   thread?: string;
+  /** 来处（cr-1970）：铸新即定；续投只在票面缺键时补（不覆写） */
+  parent?: TicketParent;
 }
 
 /** observe 入参（inbound 强度 Gate：inferred 触发——无 run 的事实，只登记） */
@@ -286,6 +318,9 @@ const TICKET_STATUS_SET = new Set<string>(['observed', 'working', 'recoverable',
 const OUTCOME_SET = new Set<string>(['ok', 'failed', 'cancelled']);
 /** 介入级别的高低序（recordIntervention 的 floor 抬升用） */
 const LEVEL_RANK: Record<CustodyLevel, number> = { nudge: 0, escalate: 1, stop: 2 };
+const UPDATE_KIND_SET = new Set<string>(['note', 'milestone', 'blocked']);
+/** 时间线上限（cr-1970）：到顶先丢最旧 note；milestone / blocked 不丢（全是阶段产出时允许超限——不丢事实） */
+export const TICKET_UPDATES_CAP = 20;
 
 /** 结局口径（架构档 §4.2 #4）：ok ⇔ 自然收束（completed）；其余四词一律 failed */
 function outcomeOf(finish: RunFinish): DispatchOutcome {
@@ -311,7 +346,13 @@ function snapshotOf(ticket: Ticket): Ticket {
     dispatches: ticket.dispatches.map((d) => ({ ...d })),
     blockers: ticket.blockers.map((b) => ({ ...b })),
     interventions: ticket.interventions.map((i) => ({ ...i })),
+    ...(ticket.parent !== undefined ? { parent: { ...ticket.parent } } : {}),
+    ...(ticket.updates !== undefined ? { updates: ticket.updates.map(copyUpdate) } : {}),
   };
+}
+
+function copyUpdate(u: TicketUpdate): TicketUpdate {
+  return { ...u, ...(u.artifacts !== undefined ? { artifacts: [...u.artifacts] } : {}) };
 }
 
 export class TicketTable {
@@ -353,6 +394,8 @@ export class TicketTable {
     const ticket = existing ?? this.mint(input.scope, decision, input.origin, at);
     // 线程键：铸新即继承；续投只补缺不覆写（线程身份在诞生时确立）
     if (input.thread !== undefined && ticket.thread === undefined) ticket.thread = input.thread;
+    // 来处（cr-1970）：与线程键同规则——铸新即定、续投只补缺
+    if (input.parent !== undefined && ticket.parent === undefined) ticket.parent = { ...input.parent };
     // 轮次：无在飞（observed / 已收束）→ 开新轮；有在飞 → 同轮扇出
     if (!ticket.dispatches.some((d) => this.inFlight(ticket, d))) ticket.round += 1;
     if (decision !== '') ticket.decision = decision;
@@ -477,6 +520,23 @@ export class TicketTable {
     const record: TicketIntervention = { level, kind, round: ticket.round, at: this.now(), detail };
     ticket.interventions.push(record);
     return { ...record };
+  }
+
+  /**
+   * 时间线追加（cr-1970）：append-only 落一条；到顶（TICKET_UPDATES_CAP）先丢最旧的 note，
+   * milestone / blocked 不丢（全是阶段产出 / 受阻时允许超限）。未知票 / 已撤回 → undefined。
+   */
+  appendUpdate(ticketId: string, update: Omit<TicketUpdate, 'at'>): TicketUpdate | undefined {
+    const ticket = this.tickets.get(ticketId);
+    if (ticket === undefined || ticket.status === 'cancelled') return undefined;
+    ticket.updates ??= [];
+    if (ticket.updates.length >= TICKET_UPDATES_CAP) {
+      const oldestNote = ticket.updates.findIndex((u) => u.kind === 'note');
+      if (oldestNote >= 0) ticket.updates.splice(oldestNote, 1);
+    }
+    const entry: TicketUpdate = copyUpdate({ at: this.now(), ...update });
+    ticket.updates.push(entry);
+    return copyUpdate(entry);
   }
 
   /** 票的累计用量（跨轮：各派活之和，totalAccumulated 缺席按 prompt + completion 计；cr-1603） */
@@ -822,6 +882,18 @@ function parseIntervention(raw: unknown, id: string): TicketIntervention {
   };
 }
 
+function parseUpdate(raw: unknown, id: string): TicketUpdate {
+  const u = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : bad('时间线条目非对象', id);
+  const artifacts = u.artifacts === undefined ? undefined : strArray(u.artifacts, 'artifacts 非字符串数组', id);
+  return {
+    at: typeof u.at === 'number' ? u.at : bad('时间线条目缺 at', id),
+    from: str(u.from) ?? bad('时间线条目缺 from', id),
+    kind: enumOf<TicketUpdateKind>(u.kind, UPDATE_KIND_SET, '未知更新种类', id),
+    summary: str(u.summary) ?? bad('时间线条目缺 summary', id),
+    ...(artifacts !== undefined ? { artifacts } : {}),
+  };
+}
+
 function parseBlocker(raw: unknown, id: string): TicketBlocker {
   const b = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : bad('blocker 非对象', id);
   return {
@@ -857,5 +929,15 @@ function parseTicket(raw: unknown, now: number): Ticket {
   // cr-1602：线程键可选（存量盘面无此键）
   const thread = str(r.thread);
   if (thread !== undefined) ticket.thread = thread;
+  // cr-1970：来处与时间线可选（inbound 行存量盘面无此键）
+  if (r.parent !== undefined) {
+    const p = typeof r.parent === 'object' && r.parent !== null ? (r.parent as Record<string, unknown>) : undefined;
+    const parentKind = p?.kind === 'inbound' || p?.kind === 'agent' ? p.kind : undefined;
+    const parentId = p !== undefined ? str(p.ticketId) : undefined;
+    if (parentId === undefined || parentKind === undefined) bad('parent 形状不对', id);
+    ticket.parent = { ticketId: parentId, kind: parentKind };
+  }
+  // 在场须是数组（与 parent 同严：坏形状 fail-loud，不静默丢弃——验收跟进 L2）
+  if (r.updates !== undefined) ticket.updates = (Array.isArray(r.updates) ? r.updates : bad('updates 非数组', id)).map((u) => parseUpdate(u, id));
   return ticket;
 }

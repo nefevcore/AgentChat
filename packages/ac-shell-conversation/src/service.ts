@@ -1171,11 +1171,18 @@ export class ConversationService extends Service {
    * 对等 Agent 回执（fromChild=false）维持话语 notice：它有真实说话人
    *（agent_id 归属）且带防自激引导，是会话发言而非机制事件。
    */
-  private async notifyCompletion(env: Envelope, text: string, fromChild: boolean): Promise<void> {
+  private async notifyCompletion(env: Envelope, text: string, fromChild: boolean, runId?: string): Promise<void> {
     const target = replyConversationOf(env);
     if (target === undefined) return;
     const requestId = 'subagent-done-' + env.requestId;
     if (this.ctx.ledger.hasInboundRow(target, requestId)) return; // 已投过（重放）
+    // cr-1970 验收跟进 M1：挂票子的完成通知归一到票——该 run 在票上追加过 update 时，subagents 行已在
+    // loop/after-run 投「收束态」（不带终稿；全文走 subagents({subagent_id})），此处不再叠一份带终稿的回执
+    //（此前双份、闲时两次拉起）。只有同壳任务回执路径（带 runId）查；subagents 行 use-time 软取——缺席即现状。
+    if (fromChild && runId !== undefined) {
+      const subagents = this.ctx.get('subagents', false) as { ticketUpdateNotified?(conversationId: string, runId: string): boolean } | undefined;
+      if (subagents?.ticketUpdateNotified?.(env.uuid, runId) === true) return;
+    }
     if (fromChild) {
       const notice = '[子 Agent ' + env.sender + ' 完成]' + (text.trim() === '' ? '（无文本终稿）' : '\n' + text);
       try {
@@ -1644,7 +1651,7 @@ export class ConversationService extends Service {
           // 「已确认 / 受阻 / 未提交 / 无提交面」）；cr-1939：判读走 runDeliveryStateOf 单点——
           // 壳侧此前自判四态文案，与账本五态读面口径分叉；载体缺席（载体行未装）与未提交分两态
           const submitNote = deliveryNoteOf(runDeliveryStateOf({ deliverable: deliverableFacts, submission: result.submission }));
-          await this.notifyCompletion(env, submitNote + replyText, true);
+          await this.notifyCompletion(env, submitNote + replyText, true, runId);
         }
         // peer 代答桥回投（cr-1366）：本会话登记了 opened 提问 → 本次终稿即代答
         // 答案。独立于 postReply 的邮局门（deliver() 双层会合本身无邮局也能投）。
