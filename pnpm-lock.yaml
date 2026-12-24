@@ -566,9 +566,6 @@ importers:
       ac-envelope-core:
         specifier: workspace:*
         version: link:../../packages/ac-envelope-core
-      ac-fingerprint-core:
-        specifier: workspace:*
-        version: link:../../packages/ac-fingerprint-core
       ac-guardian:
         specifier: workspace:*
         version: link:../../packages/ac-guardian
@@ -593,9 +590,6 @@ importers:
       ac-rowset-core:
         specifier: workspace:*
         version: link:../../packages/ac-rowset-core
-      ac-snapshot-core:
-        specifier: workspace:*
-        version: link:../../packages/ac-snapshot-core
       ac-supervisor-core:
         specifier: workspace:*
         version: link:../../packages/ac-supervisor-core
@@ -3838,6 +3832,9 @@ importers:
       ac-agent-loop:
         specifier: workspace:*
         version: link:../ac-agent-loop
+      ac-agents:
+        specifier: workspace:*
+        version: link:../ac-agents
       ac-agents-core:
         specifier: workspace:*
         version: link:../ac-agents-core
@@ -4046,9 +4043,6 @@ importers:
       ac-rowset-core:
         specifier: workspace:*
         version: link:../ac-rowset-core
-      ac-run-code-core:
-        specifier: workspace:*
-        version: link:../ac-run-code-core
       ac-ticket-core:
         specifier: workspace:*
         version: link:../ac-ticket-core
@@ -4153,12 +4147,6 @@ importers:
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
   packages/ac-skill-core:
-    devDependencies:
-      vitest:
-        specifier: ^4.1.10
-        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
-
-  packages/ac-snapshot-core:
     devDependencies:
       vitest:
         specifier: ^4.1.10

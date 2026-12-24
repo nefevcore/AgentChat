@@ -1,7 +1,7 @@
 # 信封分形实施计划（话语信封与事件信封类型分离）
 
 > 性质：实施计划——把「谁对谁说话」与「因果机器点火」两类投递在信封**类型层**分开，根除 `sender` 伪造族缺陷。
-> 状态：现行 · cr-1520 2026-12-02（方向已由用户拍板：新顶层类型 / receipt 直接删；同日按系统核实修订——事实校正与改造面重组见 §八）**· 批 A～E 已实施 2026-12-02（cr-1521 / cr-1524 / cr-1525 / cr-1526——实施中发现的计划缺口与处置见 §九）** · cr-1889 2026-12-19 注记：`origin` 词面拆话语词 `direct`（`SPEECH_ORIGINS`）与事件词 `EventOrigin`——`DeliverOptions.origin` 收窄为事件词 + 运行时闸，话语信封 `payload.meta.origin` 发信点显式；见 §十
+> 状态：现行 · cr-1520 2026-12-02（方向已由用户拍板：新顶层类型 / receipt 直接删；同日按系统核实修订——事实校正与改造面重组见 §八）**· 批 A～E 已实施 2026-12-02（cr-1521 / cr-1524 / cr-1525 / cr-1526——实施中发现的计划缺口与处置见 §九）** · cr-1889 2026-12-19 注记：`origin` 词面拆话语词 `direct`（`SPEECH_ORIGINS`）与事件词 `EventOrigin`——`DeliverOptions.origin` 收窄为事件词 + 运行时闸，话语信封 `payload.meta.origin` 发信点显式；见 §十；cr-2001 2026-12-24 注记：§九 G5 后继——`validateReceiptPayload` 随 RSI 换装线退役删除
 > 读者：新开会话实施本计划的人；改 `ac-envelope-core` / `ac-post-office` / `ac-shell-conversation` / 任何宿主侧机制发信点的人。
 
 ## 一、背景与根因
@@ -276,8 +276,9 @@ receipt 信封的实际效果是**会话账本里一条来自 `host` 的空发�
 | G2 | 发信点清单漏 `apps/host/boot.ts` restart_host「宿主已重启」通知（凑桶对端 sender + mechanism 标记）与 `ac-memory/src/index.ts` 迁移整理轮（sender + source:'event'） | 同为 B 类机制点火 | 随 C7 / C13 同款迁事件信封（origin:'mechanism'）；host boot 的 parseKey 凑法随之删除 |
 | G3 | 判定投递现状**不带** mechanism 标记——落 `role:'agent', agent_id:'event'` 发言行并携带 attachments（cr-1460 图片多模态） | 迁事件信封后落 context 行，附件若无槽即丢失 | context 行增 attachments 旁路：`ContextEvent.attachments`（ac-ledger-core 两处行→事件构造）+ `fold.ts` 回放投 user 位 + 壳 inboundRowOf 事件分支携带；cr-1460 测试改事件形 |
 | G4 | C2 timer 唤醒现状按「user 在键内用 user、否则凑 target」分派 sender | user⇄agent 会话上的定时唤醒会 postReply 到 user 域 | 按计划全迁事件；代价：user⇄agent 定时唤醒不再 postReply 到 user 域（结果仍在 agent 域账本，会话视图并读两域；IM 出向本就按 origin 门控不推 timer 轮）。session-design §4.1 timer 注同步 |
-| G5 | E2「删 validateReceiptPayload 等」 | `validateReceiptPayload` 被 apps/host e2e-rsi 用于校验 RSI evolve 返回的回执；`ReceiptPayload` / `GrantReceiptPayload` / `PluginReceiptPayload` 是结构化回执的数据形状（非信封） | 只删三个信封构造器与 `kind:'receipt'`；payload 类型与校验器保留（归宿 = 服务帧 response / evolve 返回值） |
-| G6 | grant.apply 服务帧无壳侧调用方（仅宿主 handler + 测试） | — | E1 按「response 增 receipt」落地即可；auth-registry 行的 postOffice 选项随 receipt 投递删除一并退役 |
+| G5 | E2「删 validateReceiptPayload 等」 | `validateReceiptPayload` 被 apps/host e2e-rsi 用于校验 RSI evolve 返回的回执；`ReceiptPayload` / `GrantReceiptPayload` / `PluginReceiptPayload` 是结构化回执的数据形状（非信封） | 只删三个信封构造器与 `kind:'receipt'`；payload 类型与校验器保留（归宿 = 服务帧 response / evolve 返回值）。后继 cr-2001 2026-12-24：e2e-rsi 随 RSI 换装线退役，`validateReceiptPayload` / `ReceiptPayload` / `RollbackTargetRef` 同批删除——grant / plugin 两份回执 schema 不受影响 |
+| G6 |
+ grant.apply 服务帧无壳侧调用方（仅宿主 handler + 测试） | — | E1 按「response 增 receipt」落地即可；auth-registry 行的 postOffice 选项随 receipt 投递删除一并退役 |
 | G7 | `ac-post-office` 对 `ac-agents-core` 的依赖只剩 `isMechanismEndpointId` | E3 删函数后成无用声明 | 三包（ac-post-office / ac-goal / ac-inbound-row）的对应依赖声明一并移除（D5 精神），check:deps 绿 |
 
 ## 十、cr-1889 注记（2026-12-19）——origin 词面按信封类型分治

@@ -12,7 +12,6 @@ export const name = 'ac-envelope-core';
 
 export * from './envelope.ts';
 export * from './issue.ts';
-export * from './receipt.ts';
 export * from './usage-report.ts';
 export * from './grant.ts';
 export * from './plugin-request.ts';

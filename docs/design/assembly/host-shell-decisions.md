@@ -32,6 +32,8 @@ conversation 行内（激活仪式化，R-2）；usage-report → ledger 行内�
 ac-auth-core + tools 门。立行者 4：邮局 / 监护 / 授权注册表 / 账本（各为独立
 关切 + 各有消费面）。
 
+> 2026-12-24 后继（cr-2001）：snapshot-chain 的实现件（`ac-snapshot-core` 快照链，R-8）随 RSI 换装线退役——「归 backup 行内」的归位裁决保留，快照链本身已无实现；ac-backup 行只承数据轴备份。
+
 # 〈timer 归属〉（2026-10-15 定向）
 
 **timer 基座不进壳树。** 壳内禀定时（心跳 / run 超时 / 防自激监测）= unref 本地

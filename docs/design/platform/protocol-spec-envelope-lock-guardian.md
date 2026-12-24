@@ -1,7 +1,7 @@
 # 协议规格 · 信封 / 锁 / 监护（工程规格草稿）
 
 > 性质：协议规格现行事实源——信封 / 锁 / 监护三节的工程规格；`packages/ac-envelope-core` 各文件按章回引本档。
-> 状态：现行 · cr-419 2026-10-14 立稿，2026-10-15 补 A4（inbox 边界）与 F-8（budget 链式语义），cr-528 钉监护三参数，cr-1130 D 节重写（监护信令离 stdio——承接 shell-protocol-off-stdio-plan），cr-1542 2026-12-03 A1/A4 改写为投递方式 delivery（steer/queue/silent 取代 budget 与 lane/placement 两轴，F-8 撤销——实施计划见 platform/envelope-delivery-plan.md）。
+> 状态：现行 · cr-419 2026-10-14 立稿，2026-10-15 补 A4（inbox 边界）与 F-8（budget 链式语义），cr-528 钉监护三参数，cr-1130 D 节重写（监护信令离 stdio——承接 shell-protocol-off-stdio-plan），cr-1542 2026-12-03 A1/A4 改写为投递方式 delivery（steer/queue/silent 取代 budget 与 lane/placement 两轴，F-8 撤销——实施计划见 platform/envelope-delivery-plan.md），cr-2001 2026-12-24 receipt 词退役收尾（A1 kind 词表去 receipt——信封形态 cr-1520 批 E 已删而词表未回填，回执 schema 随 RSI 换装线删除）。
 > 读者：实现或审计信封投递 / activation 锁 / 宿主监护信号的人。
 >
 > 依据：per-agent 档案 D2/D4（投递原语与行协议）、R-1/R-3（uuid 签发与确认）、R-7（指纹）、R-4（授权信）；
@@ -30,10 +30,10 @@ interface Envelope {
   sender: EndpointId;    // 发送方端点：user | <agentId> | host | <childId>
   to: EndpointId;        // 接收方端点（扇出时为多播地址，邮局展开）
   // —— 会话（D4：participants 进 header，不进信封）——
-  kind: 'message' | 'grant' | 'revoke' | 'receipt';
+  kind: 'message' | 'grant' | 'revoke';
   //   message = 普通发言 / 任务信 / 终稿回复（回复不是特殊事件，R-2）
   //   grant/revoke = 授权状态变更信（域外唯一动作类，R-4/D3 修订）
-  //   receipt = 观察回执（指纹 + 快照对位，R-7 五步闭环步 4）
+  //   receipt = 观察回执——已退役：信封形态随 cr-1520 批 E、回执 schema 随 cr-2001（RSI 换装线）删除
   // —— 投递方式（cr-1542；话语住 payload.delivery，事件信封住本体字段 delivery）——
   // type Delivery = 'steer' | 'queue' | 'silent'：发信方声明「这封信以什么形态进入
   // 会话」，收方状态机决策。steer = 唤起，活跃 run 的下一个步边界注入（无活跃 run

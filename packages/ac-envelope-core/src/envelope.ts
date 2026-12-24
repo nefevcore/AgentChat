@@ -24,7 +24,7 @@ import { isAgentIdentity } from 'ac-conv-keys';
  * 状态变更信（域外唯一动作类）。receipt 词随 cr-1520 批 E 退役——观察回执
  * 不再是信封（它既不给用户看也不给模型看，只在会话账本留一条来自 host 的
  * 空发言）：结构化回执归服务帧 response（plugin.request / grant.apply 的
- * receipt 字段）与 RSI evolve 的返回值。 */
+ * receipt 字段）——RSI evolve 换装线随 cr-2001 退役。 */
 export type EnvelopeKind = 'message' | 'grant' | 'revoke';
 
 /** 投递方式（cr-1542）：这封信以什么形态进入会话——发信方声明意图，收方

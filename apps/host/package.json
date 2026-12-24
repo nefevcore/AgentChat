@@ -6,7 +6,6 @@
   "description": "宿主编排面（M5.3）：spawn 壳 → guardian adopt → 可达表 → 邮局直投",
   "exports": {
     ".": "./orchestrate.ts",
-    "./evolve": "./evolve.ts",
     "./user-stub": "./user-stub.ts",
     "./dev": "./dev.ts",
     "./boot": "./boot.ts",
@@ -21,8 +20,6 @@
     "ac-supervisor-core": "workspace:*",
     "ac-guardian": "workspace:*",
     "ac-post-office": "workspace:*",
-    "ac-snapshot-core": "workspace:*",
-    "ac-fingerprint-core": "workspace:*",
     "ac-agents-core": "workspace:*",
     "ac-webui-core": "workspace:*",
     "ac-ledger": "workspace:*",

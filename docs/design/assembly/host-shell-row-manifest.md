@@ -14,6 +14,7 @@
 > 管道拆出——骨架零工具面禁令恢复全文；invoke 新增独立包 ac-invoke——渐进暴露轴，run-level-slots §5.1）**。原「src/cordis.yml + ac-app TREE」
 > 双事实源已随 cr-696/cr-703 退役。行集口径：基座行两树各计；拆分件按「面」计。
 > 后继：cr-1022 批2 2026-11-12 换轨完成——行集口径已转为骨架/能力双区（shell.yml v4）+ 行词汇白名单（tools/packs/bundle 退役）；现行口径见 [menu-assembly.md](menu-assembly.md)，本文行表保留为沿革史册（tools/packs/bundle 字段退役、parity 锁退役、spawn 词运行时解析、boot 指纹足迹改依赖闭包）。本文在实施批落地前仍为**运行现状事实源**，落地时行表与 R 条目同步换轨（menu-assembly.md §七 批 4）；论据见裁决簿〈菜单合成原语与行词汇纪律〉。
+> cr-2001 2026-12-24：RSI 换装线退役（`apps/host/evolve.ts`、bench-gate 适配器、`ac-snapshot-core` 快照链、观察回执 schema）——行表 backup / bench 两行与 R8 条同步；R-7 指纹纯库与壳 boot 自报在役不变。
 
 # R0. 分类判据
 
@@ -63,7 +64,7 @@
 | 数据服务 | session-index | ac-session-index | **会话源文件指针索引**（cr-973 / cr-972 第一刀）：SQLite WAL 纯缓存（`<dataRoot>/index/session-index.db`——files/records/journal_lines/subcalls 四表，只指真源零语义，可全量重建）；读面消费 = session/history 指纹短路（与 historyView stat 公式跨互认）+ subcall 档案按 run 定位 seek（重度会话不再全文件解析）；增量尾读维护 + 打开对账（size/mtime/consumed 三键，重写即重建该文件条目——loud 重建不静默） | **新增**（cr-973——插槽-插头：行摘除 = 读面回落全扫投影，行为等价测试对拍） |
 | 数据服务 | conv-settings | ac-conv-settings | **会话级覆盖写面**（模型 / 工具档 / 实验键）：写者单源 = 宿主 web RPC（输入框模型菜单、设置面板），壳经数据根垫片只读直取（cr-565，2026-10-22）。模型覆盖经 deliver 合并点随信封投递（显式入参 > 存盘覆盖），壳内 run 装配按信封 model 取 provider/model；cr-1633（2026-12-07）：无 model 位的信封（事件信封 / 存量话语信封）在壳侧 run 装配补读会话模型（`runModelRefOf`：显式 > 会话模型 > 会话快照 / Agent 默认 + 池回落；快照对账同引——此前事件轮恒落 Agent 默认，restart_shell 续跑由另一档模型执行） | 改树（cr-565——写权 = 用户动作面住宿主；读面壳垫片） |
 | 数据服务 | group | ac-host-rows（groups-row.ts）+ ac-post-office | **群存储写面**（cr-576，2026-10-22）：owns `groups/<gid>/group.json`（GroupConfig 成员表 + 名称/简介）；`group/list|create|delete|join|leave|rename|set-description|send|history` 九方法 + 六变更帧广播（group/created 等 → 前端列表刷新）+ group/message-posted；send = **信封扇出**（除发送者外每成员一封，uuid = 成员流键 `gid~<member>`——主线 memberStreamKey 同形；不可达走发件箱 + ensureHook 拉壳转投）；history = 全成员流合并读面（跨流同 requestId 去重 + 成员终稿各留各）；多发送方 uuid 登记 = 群行按全名册（members ∪ user）预登记每条成员流 + registry 子集一致校验（cr-576——conflict 只拦名册外端点） | **新增**（cr-576——group 域 RPC 收口） |
-| 数据服务 | backup | ac-backup | 数据轴备份 + 快照链 GFS（分轴共行） | 改造（吸收 snapshot-chain） |
+| 数据服务 | backup | ac-backup | 数据轴备份（数据根全量 zip，WebUI 手工触发，keep 轮转；定时自动备份随 cr-1861 退役） | 沿用（snapshot-chain「分轴共行」未兑现——快照链实现随 cr-2001 退役） |
 | 数据服务 | ~~session-query~~ | — | **已改树（cr-544，2026-10-19）**：会话查询是**工具行**（grep_history / read_history），按 R0a 判据 1 工具执行只能住壳——已移入 R2 工具面（宿主 47→46 / 壳 34→35，总数 81 不变） | 改树 |
 | 传输/web | web-server / ws-bridge / webui / web-api | ac-host-webui（web-api/web-server/ws-bridge 面）+ webui 行 path = apps/ui + ac-client-ui-{layout,renderer,theme} | 传输基座 + 桥接 + web 表面 + RPC 编排；**webui 行 = `apps/ui` 应用 + 三骨架包**（服务半边导出 `apps/ui/src/webui-row.ts`；裁决簿〈骨架归并〉的「单包表面」已被 cr-702/703 改写，`packages/ac-webui` 仍在但仅测试深路径消费）；会话历史读 = 文件直读，流式 token = 宿主转发（〈webui 读投影〉） | 沿用 |
 | 插件治理 | plugin-registry | ac-host-rows（plugin-registry-row.ts）+ ac-plugin-core | 装载裁决 + 熔断闸门 + 动态插件行集条目注入（install = 授权动作 → 壳行集，第三方代码零宿主驻留）+ 宿主行集偏好急救 RPC（写偏好文件，恒冷生效——〈patch 机制退役〉）+ client 半边 manifest 注入（〈插件 client 通道〉）；**preview 侧落地（cr-543，2026-10-19）= ac-host-rows/plugin-registry-row.ts（PluginRegistryHostService：staging 人审复用 ac-plugin-core 纯库 → 批准物化 `<dataRoot>/plugin-rows.json` 插件行集条目 → 壳 boot 合并派生化 → 壳内动态装载；熔断 fail-closed 剔除行集条目 + `rows/*` 急救 RPC 恒冷生效 + `plugin/updated` 变更帧；本行不 import 任何插件代码）** | 改造（吸收 patch-rpc + plugin-gates；patch 热通道与 patch-rpc 形态退役） |
@@ -96,7 +97,7 @@
 | 域服务 | jobs | ac-jobs | 后台任务基座（worker = 壳子进程；完成 = 进程内事件直投 inbox；跨壳走邮局信；观测自报快照信——裁决簿〈jobs 归属〉） | 沿用（吸收 job-wakeup） |
 | 域服务 | restart | ac-shell-rows | **安全重启双件**（cr-629，2026-10-24 补记）：restart_shell（cr-658 自然收束语义——只挂标记不中断 run，收束后 exit 42，宿主重拉 + 新壳注入「已重启」开续跑轮）/ restart_host（信封请求宿主 graceful 重启，保壳保 run）；bundle = creator（创造预设专属） | **新增**（吸收 restart 域工具面；宿主进程生命周期仍归 guardian 行） |
 | 域服务 | auto-title | ac-shell-rows + ac-core-utils | **会话命名**（cr-672，2026-10-24，裁决 D13）：`loop/run-started` 暂存 → 首个 `loop/after-step` 结合 Agent 首步思考/正文 LLM 一句概括 → **标题请求信**（`ac-envelope-core/title-request`，uuid = `title-<会话键>` 的 host 请求域独立键）→ 邮局 → 宿主 singles 行 `HostInbox` 受理 → `session.json` **write-if-absent** 落盘 + `singles/updated`；`loop/after-run` 兜底截断回落。只命名用户会话（run source='user'）——agent↔agent / 机制 run 归宿主派生面；无邮局（CLI 直连）形态不命名。标题词法（上限 24 / 提示词 / 清洗 / 截断回落 / 日期快照前缀）单源 = `ac-core-utils/session-title.ts`（主线 ac-singles 与 preview 派生面同口径）。**标题模型（cr-1981）**：声明单元 `auto-title`（`model` / `provider`——Agent 设置「行配置」分区 + 全局「模型管理」派生组，platform/global-config-declaration.md §8.5）三层解析 工作区 > Agent > 全局（`ac-shell-rows/src/aux-model.ts` 纯函数）> run 路由模型；配置了的模型连接池解析不到 provider → warn + 回落会话模型。扩展位：tool 调用安全审查行落地时按同形态立自己行的单元字段；整理轮（session_digest）不换模型（带工具的完整 run，牵动 frozen prefix / settingsFingerprint，另议）。**恒并基座**（rowset 四条 seat 行新增第五条）：无 tools / 无 requires、不在工具标签面——不恒并则点名形态壳内零命名 | **新增**（主线 ac-singles 自动标题的 preview 形态——生成归壳、写权归宿主） |
-| 评测 | bench | ac-bench | 评测域（影子壳跑 bench 门，R-8 快速通道） | 沿用 |
+| 评测 | bench | ac-bench | 评测域（scripted mock 全链 / 真 LLM 对拍；壳 bench 控制帧入口） | 沿用（影子壳随 cr-1396、换装验收门适配器随 cr-2001 退役——不再承担换装门语义） |
 
 # R3. 非行形态
 
@@ -140,7 +141,7 @@ fiber dispose、不钉事件循环）；持久定时唤醒恒宿主 timers 投�
 
 | 被归并 | 去向 | 依据 |
 |---|---|---|
-| activation-lock / fingerprint ×2 / agents-readonly / user-stub / usage-report / snapshot-chain / security-exec（v1 虚拟行） | boot 编排 / 共享纯库 + guardian 节拍 / ac-agents-core / conversation 行内 / ledger 行内 / backup 行内 / ac-auth-core + tools 门 | 行资格三问皆否——裁决簿〈新增件资格判定〉 |
+| activation-lock / fingerprint ×2 / agents-readonly / user-stub / usage-report / snapshot-chain / security-exec（v1 虚拟行） | boot 编排 / 共享纯库 + guardian 节拍 / ac-agents-core / conversation 行内 / ledger 行内 / backup 行内（快照链实现随 cr-2001 退役）/ ac-auth-core + tools 门 | 行资格三问皆否——裁决簿〈新增件资格判定〉 |
 | agents-dir / agent-store | agents 行内（物理布局 + 写引擎） | 编辑面内部实现 |
 | patch-rpc / plugin-gates / sap-adt-preset | 本体包内 | 包内文件 / 小包 / 子行。patch 机制终态补钉（cr-485）：patch-rpc 形态与热通道整体退役，急救能力转宿主行集偏好 RPC（写偏好文件）——裁决簿〈patch 机制退役〉 |
 | restart | guardian 行内 | 宿主进程生命周期 = 监护职责 |
@@ -217,7 +218,7 @@ preview 出现对 A 类成员的新导入（如经 ac-skill 的 devDep 之类测
 | 5 | workspace 残留面核查 | ✅ 七面解散收口（③⑤⑥ 重组 ac-files 模块 / ② 纯库化 sandbox-core / ⑦ 工作区语境面）→ ui-tree.md §6-7 + 裁决簿〈ui 树定调〉 |
 | 6 | 重工具行按需 boot | ✅ 消解（tag 机制解体连锁）——装载信号 = AgentConfig 引用行即声明，无特例；「默认胖瘦」降格为默认预设模板含哪些行的产品题 → 裁决簿〈tag 机制解体〉 |
 | 7 | patch 机制归属 | ✅ 整体退役，两树同形 boot（清单驱动装配：宿主 = 偏好文件 → 派生，壳 = argv 派生清单）→ 裁决簿〈patch 机制退役〉 |
-| 8 | AgentConfig 变更生效路径 | ✅ 自然生灭（cr-528）——shell-model S5 换版本 = 重启壳；变更在 boot 时点读取（boot 内 config 直读一次，无热重载面）；guardian 不观察指纹变更（主动重拉 = 编排越权——宿主邮局/监护不持 agent 定义知识）；显式换装走 evolve（M6.4 换装编排已有线）。重拉三节拍时 config 新读即生效 |
+| 8 | AgentConfig 变更生效路径 | ✅ 自然生灭（cr-528）——shell-model S5 换版本 = 重启壳；变更在 boot 时点读取（boot 内 config 直读一次，无热重载面）；guardian 不观察指纹变更（主动重拉 = 编排越权——宿主邮局/监护不持 agent 定义知识）；显式重启走 restart_shell / restart_host（cr-629）——换装编排 evolve 已随 cr-2001（2026-12-24）退役，自迭代不另立换装线。重拉三节拍时 config 新读即生效 |
 | 9 | 插件 client 通道（ui 树装配） | ✅ 设计成文（cr-687）→ `docs/cutover/design-plugin-client-channel.md`（cutover 归档，只读）：schema 三词形（`new:` 席位 / `view` 视角 / `theme` 主题包）+ seats 双向对账语义 + 换壳三级裁决（主题本批开 / 渲染管线 ◐ / 形态壳 v2）+ 存量四批 B1-B4；上游定调 ui-tree.md §3/§5。**实施完成：B1 cr-690 / B2 cr-693 / B3 cr-694 / B4 cr-701**（B4 = 宿主树 ui 组清空，86→61） |
 
 # R8. 规模盘点与对账
