@@ -1,6 +1,6 @@
 {
- "scannedHead": "73437d7eee599317a88f1c71665df38d245f69a3",
- "generatedAt": "2026-12-24T12:21:58.324Z",
+ "scannedHead": "fcdfd7ee6fe067d1069edd16f5fc36d8927b83e1",
+ "generatedAt": "2026-12-24T13:12:02.098Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7562,6 +7562,11 @@
     "sha": "8ace196a66fbe57d9c139f3e9cc5f027e3346982",
     "date": "2026-12-24",
     "subject": "feat(tickets): cr-1978 等人沿链可见 + 等人对账 + 停滞判定（通用任务账第二批 A）——前提修正：嵌套子 Agent 同壳（cr-1396/1969），真缺口是不沿链归并 + 等人账本在 interactions.jsonl。① active() 候选扩「下游等人」、<active_tickets> 子票「↑ 票」/「下游等人 N」尾注、recoverable 最近结局尾注；ticketQuery lineage{children, waiting_downstream}；② reconcileInteractions(openOf) 加缺 / 去陈经 onInteraction 同函数（persist 单点 → tasks/updated 帧），自愈硬杀落盘与 emit 之间的丢事件；③ 停滞判定（会话级事实驱动）：在飞 ∧ 无 run-end ∧ 无 blocker ∧ inbox 无标记 ∧ !isRunActive ∧ 票龄 > 60s，连续两拍 → table.settle(requestId, 停滞原因) failed+reason → recoverable + 直投顶层 lead；不 nudge / 不重派 / 不伪造 finish。六防线各用例；ac-ticket-core 零改动；既有断言零修改。验证：typecheck / deps / eslint 0；test:unit 660 文件 5948；pnpm test 全量 684 文件 6098"
+   },
+   {
+    "sha": "df2b48d9e9891969ef187d944eda0ca7cbc6173f",
+    "date": "2026-12-24",
+    "subject": "refactor(host): cr-2001 退役 RSI 换装线——删 apps/host evolve 编排 + bench-gate 适配器 + ac-snapshot-core 快照链 + ac-envelope-core 观察回执 schema（零生产调用方；影子随 cr-1396 退役、cordis 原子换装随壳恒为进程失效、快照事件触发与验收判据从未实现）；apps/host 去 ac-fingerprint-core 无用声明；protocol-spec kind 词表去 receipt（cr-1520 回填）；lock 追平 ac-shell-rows / ac-shell-subagent 两处既有落后；现行档 6 份同步（D6 逃生门失去快照链载体）。验证：typecheck ✓ / test:unit 6092 ✓ / check:deps ✓ / eslint ✓ / 全量 6240 过（2 红 = ac-browser 真网络 flaky，单跑 9/9 绿）"
    }
   ],
   "1398": [
@@ -8672,6 +8677,11 @@
     "sha": "48ec3809031408577fbda2f67209da01ee29fcbd",
     "date": "2026-12-02",
     "subject": "docs(platform): cr-1520 信封分形实施计划——话语/事件信封类型分离、sender 硬闸、receipt 删除"
+   },
+   {
+    "sha": "df2b48d9e9891969ef187d944eda0ca7cbc6173f",
+    "date": "2026-12-24",
+    "subject": "refactor(host): cr-2001 退役 RSI 换装线——删 apps/host evolve 编排 + bench-gate 适配器 + ac-snapshot-core 快照链 + ac-envelope-core 观察回执 schema（零生产调用方；影子随 cr-1396 退役、cordis 原子换装随壳恒为进程失效、快照事件触发与验收判据从未实现）；apps/host 去 ac-fingerprint-core 无用声明；protocol-spec kind 词表去 receipt（cr-1520 回填）；lock 追平 ac-shell-rows / ac-shell-subagent 两处既有落后；现行档 6 份同步（D6 逃生门失去快照链载体）。验证：typecheck ✓ / test:unit 6092 ✓ / check:deps ✓ / eslint ✓ / 全量 6240 过（2 红 = ac-browser 真网络 flaky，单跑 9/9 绿）"
    }
   ],
   "1521": [
@@ -14991,6 +15001,23 @@
     "sha": "523776d3028732ebc1aaa08df5c69aecc6a9845e",
     "date": "2026-12-24",
     "subject": "fix(webui): cr-2000 midnight 主题包词表补齐 cr-1985 相位令牌 --phase-*-rgb 两极各 8（值同 kit，深海色板未另行调色）——auditThemeTokens 61/61 全覆盖；--diff-* 在 :root 非极性词不补。验证：ac-webui-core 39 用例绿；build:channel 单包纯样式拷贝档"
+   },
+   {
+    "sha": "0b0562b6a554655743517c27583799e3b2d7cce3",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2000）"
+   }
+  ],
+  "2001": [
+   {
+    "sha": "fcdfd7ee6fe067d1069edd16f5fc36d8927b83e1",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-2001（#assembly）"
+   },
+   {
+    "sha": "df2b48d9e9891969ef187d944eda0ca7cbc6173f",
+    "date": "2026-12-24",
+    "subject": "refactor(host): cr-2001 退役 RSI 换装线——删 apps/host evolve 编排 + bench-gate 适配器 + ac-snapshot-core 快照链 + ac-envelope-core 观察回执 schema（零生产调用方；影子随 cr-1396 退役、cordis 原子换装随壳恒为进程失效、快照事件触发与验收判据从未实现）；apps/host 去 ac-fingerprint-core 无用声明；protocol-spec kind 词表去 receipt（cr-1520 回填）；lock 追平 ac-shell-rows / ac-shell-subagent 两处既有落后；现行档 6 份同步（D6 逃生门失去快照链载体）。验证：typecheck ✓ / test:unit 6092 ✓ / check:deps ✓ / eslint ✓ / 全量 6240 过（2 红 = ac-browser 真网络 flaky，单跑 9/9 绿）"
    }
   ]
  }
