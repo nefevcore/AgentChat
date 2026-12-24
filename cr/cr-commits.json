@@ -1,6 +1,6 @@
 {
- "scannedHead": "222e402744d1c08831c0de2b70448b29fea30bba",
- "generatedAt": "2026-12-24T00:02:43.093Z",
+ "scannedHead": "1835426fc2a4f49dd6b5e130eb2601cdfba2a52d",
+ "generatedAt": "2026-12-24T00:57:32.237Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14821,6 +14821,23 @@
     "sha": "30edec7dee095d7e968825732ceae107623e5550",
     "date": "2026-12-24",
     "subject": "feat(archive): cr-1989 空闲压缩——大会话（活跃估算 ≥200K）空闲约 54 分钟、供应商前缀缓存过期前发起整理轮（实测 z.ai 隐式缓存空闲保留 51–78 分：缓存热时整理轮全文读取走缓存价，边界落后下一 run 从小前缀起步）。壳内实现：archive 行活动锚（收束点 triggerCtxOf 顺带记 at / activeTokens，不重读账本）+ 60s tick（unref，ctx.effect 随 fiber 回收）+ 纯函数 idleCompactDue / idleCompactWaiting（ac-archive-core）；idle-exit 探针第⑤条软取 idleCompactPending——壳 15 分钟 idle-exit，无续命定时器永远响不到，续命到窗口关闭（最长 afterMin+windowMin 分）。红线：候选只认内存锚不扫会话目录（cr-1888 批量面不复活）、半开窗口 [54, 60) 出窗永不触发、每 tick 至多 1 个、走 requestArchive 唯一入口复用冷却 / 在途合并 / 并发闸。参数进 archive 声明面（idleCompactEnabled / AfterMin 54 / WindowMin 6 / MinTokens 200000，Agent 层 > 全局 > 缺省）。顺带：cr-1988 回归修复——creator 人设文档预算 <400 → <2000（恒需项四条每 run 注入，orchestrate-preset 测试）。验证：typecheck / check:deps / eslint 0；test:unit 673 文件全绿（新 13 用例：纯函数 7 + 行级 4 + 探针 1 + 预算 1）"
+   },
+   {
+    "sha": "27ac0d20ce29439d40aa37b5b6524615928c1bca",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1989）"
+   }
+  ],
+  "1990": [
+   {
+    "sha": "1835426fc2a4f49dd6b5e130eb2601cdfba2a52d",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1990 登记（#ledger）"
+   },
+   {
+    "sha": "1483a33290104182b6fae81d0f67bc6fe0a31f8e",
+    "date": "2026-12-24",
+    "subject": "feat(archive): cr-1990 空闲压缩区间调整——起始 54 → 45 分、窗口 [45, 51) 贴实测缓存保留下界（用户裁决：按下界倒推，不留 51–54 的不确定区）；缺省 / 声明文案 / 注释 / 设计稿 / 测试边界同步，row-catalog 重生成"
    }
   ]
  }
