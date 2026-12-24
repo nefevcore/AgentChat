@@ -2025,4 +2025,5 @@
 - 【cr-2004 2026-12-24 子 Agent 进度停滞看门狗：在飞任务 N 分钟无步进 → 向 lead 会话投一次停滞通知（settings.subagent.stallNotifyMs）；subagents 列清单加 active 过滤】
 - 【cr-2005 2026-12-24 可用模型清单改为独立工具 list_models（从 read_agent_info 自查里拆出——工具名自解释，不必在 spawn_subagent / define_executor 的参数描述与报错里写引导）；保留字表 / 图标表登记】
 - 【cr-2006 2026-12-24 自主压缩跨边界 run 改步级出清：回放/估算按步粒度 shadow（前半摘要承载、后半轨迹承载）、边界对齐步末不拆 tool 对、图片附件计入估算——cr-1982 裁决⑥修正】
+- 【cr-2007 2026-12-24 LLM 错误分类：配额文案先于通用 429——「已达到每周/每月使用上限」这类 429 形态的配额耗尽判 QUOTA（不再当可重试限流）；QUOTA 文案正则并源（status 路径与文案路径同一份）】
 
