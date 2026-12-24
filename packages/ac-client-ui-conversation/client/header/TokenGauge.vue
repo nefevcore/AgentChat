@@ -6,7 +6,8 @@
 //  控件、环心 10px 数值与同排 chip 字号不成比例，kit RingProgress 随之退役；
 //  cr-1800：象形位从 gauge 图标改回 16px 内联进度环〔环内无数字〕——环编码
 //  占用比例、弧色走状态档〔cr-140 图形件 3.0 线〕，数字承担读数、走墨色档）
-//  + 点击详情弹层（四段堆叠条 + KV 走势，cr-231）。数据面：
+//  + 点击详情弹层（四段堆叠条 cr-231 + 缓存摘要条 cr-1991——KV 走势退役为
+//  按钮开弹窗 KvTimelineDialog、压缩历史逐代行退役只留计数）。数据面：
 //  fetchSessionTokens（agents rosterApi）+ chatStore 固定开销估算 +
 //  session/kv-timeline；归档入口随弹层底部。cr-1194：idle 态 P+delta
 //  外推（末 run 真实 prompt + 锚后新行估算增量）——收束点按构造连续，
@@ -24,7 +25,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { BusyRing, Tooltip, useClickOutside } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { fetchSessionTokens } from 'ac-client-ui-agents/client/api';
-import { downsampleKvSteps, estimateTokens, fetchKvTimeline, fmtTokenCount, gaugeDialogIdOf, gaugeViewKeyOf, inflightTokensSince, type KvSample, type KvTimelinePoint } from '../tokens.ts';
+import { estimateTokens, fetchKvTimeline, fmtTokenCount, gaugeDialogIdOf, gaugeViewKeyOf, inflightTokensSince, kvSummaryOf, type KvTimelinePoint } from '../tokens.ts';
+import KvTimelineDialog from './KvTimelineDialog.vue';
 import type { SingleSession } from 'ac-client-ui-singles/client';
 import { useChatStore } from '../chatStore.ts';
 import type { ChatMessage } from '../types.ts';
@@ -159,6 +161,9 @@ watch(turnActive, (on) => {
 // 条目被 EntryErrorBoundary 捕获退位，仪表整枝消失。原内核 2026-09-05
 // 事故同款，随抽取迁移时须保持此声明序）
 const tokenPanelOpen = ref(false);
+/** KV 走势弹窗开关（cr-1991）——同上必须先于下方 immediate watch 声明：切换会话
+ *  的回调同步执行，后置声明即 TDZ ReferenceError、席位整枝退位（cr-1991 实拍） */
+const kvDialogOpen = ref(false);
 
 // 重取时机（cr-1838 数据拥有者驱动）：
 //   · 切换会话（Agent / single 任一变）→ 清空 + 刷新中态重取（单 watcher：
@@ -180,11 +185,12 @@ const tokenPanelOpen = ref(false);
 // 就地清空会作废 SystemPromptPanel 正在飞的响应、让它空白且不重试）。
 watch(() => [props.data.agentId, props.data.single?.id] as const, () => {
   tokenPanelOpen.value = false;
+  kvDialogOpen.value = false;
   resetLive();
   fetchTokenBaseline({ clear: true });
 }, { immediate: true });
 watch(() => chatStore.lastStepEndAt, () => {
-  if (tokenPanelOpen.value || turnActive.value) fetchKv();
+  if (tokenPanelOpen.value || kvDialogOpen.value || turnActive.value) fetchKv();
 });
 // 归档（cr-1194）：本地 pdelta 先清（后端跨代守卫在重取响应前不留旧代
 // 外推值，回落净估算）；KV 尾点同清（cr-1191——livePrompt 倒序捞
@@ -396,77 +402,16 @@ async function fetchKv() {
   } catch { /* 失败保留旧值 */ }
   finally { if (seq === kvFetchSeq) kvLoading.value = false; }
 }
-/** 走势代表点（cr-311 min-max 降采样）：x 定位用原始步号 i——超限降采样后
- *  横向比例仍与全量一致；hover 显示真实步号。empty = 无计量（null 不绘点）。
- *  ≤440 点直通，走势形状分毫不变。 */
-const kvSamples = computed(() => downsampleKvSteps(kvPoints.value));
-
-// sparkline 几何（等距步序号；逻辑宽 220 = 面板 min-width 248 - padding 28——
-// 与容器同尺寸避免 preserveAspectRatio="none" 的非均匀拉伸歪描边）
-const kvView = { W: 220, H: 44, padT: 4, padB: 4 } as const;
-// x 定位基准 = 原始步号全域（kvPoints 长度，非样本数）：降采样后样本稀疏段
-// 仍按真实步序落位，首末样本贴边框两端（0 与 W）
-const kvCx = (i: number): number => {
-  const n = kvPoints.value.length;
-  if (n <= 1) return kvView.W / 2;
-  return (i / (n - 1)) * kvView.W;
-};
-const kvCy = (rate: number): number => {
-  const inner = kvView.H - kvView.padT - kvView.padB;
-  return kvView.padT + (1 - rate) * inner;
-};
-/** 95% 健康基准虚线（cr-243：使用情况定——命中率跌破即缓存接近
- *  失效；50% 弱线已删（cr-244：太浅未察觉——信息价值低于视觉噪音）） */
-const kvGridY = [{ y: kvCy(0.95) }];
-/** 折线段数组：empty 样本断线——无计量的步不连线糊弄（cr-311 降采样后占位语义不变） */
-const kvPolyline = computed(() => {
-  const segs: string[] = [];
-  let cur: string[] = [];
-  kvSamples.value.forEach((s) => {
-    if (s.empty) {
-      if (cur.length > 1) segs.push(cur.join(' '));
-      cur = [];
-    } else {
-      const total = s.hit + s.miss;
-      cur.push(`${kvCx(s.i).toFixed(2)},${kvCy(s.hit / total).toFixed(2)}`);
-    }
-  });
-  if (cur.length > 1) segs.push(cur.join(' '));
-  return segs;
-});
-/** hover 样本索引（-1 = 无）：mousemove 在 svg 上捕获，按原始步号反推最近样本 */
-const kvHoverIdx = ref(-1);
-function onKvMove(e: MouseEvent): void {
-  const svg = e.currentTarget as SVGSVGElement;
-  const rect = svg.getBoundingClientRect();
-  const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-  const total = kvPoints.value.length;
-  if (total <= 1) { kvHoverIdx.value = 0; return; }
-  // 原始步号 → 样本索引：取 |x(i) - 鼠标x| 最小者（样本按 i 升序，可提前终止）
-  const stepNo = frac * (total - 1);
-  let best = 0, bestD = Infinity;
-  for (let k = 0; k < kvSamples.value.length; k++) {
-    const d = Math.abs(kvSamples.value[k].i - stepNo);
-    if (d < bestD) { bestD = d; best = k; }
-    if (kvSamples.value[k].i > stepNo + 1) break;
-  }
-  kvHoverIdx.value = best;
+/** 缓存摘要（cr-1991）：累计命中 / 未命中、冷启动清单（含推测原因——压缩时刻
+ *  来自压缩史 detail 拉取，面板打开即有）、run 分界。面板摘要条与走势弹窗同源
+ *  （纯函数 kvSummaryOf 住 tokens.ts——归因规则与依据见其头注）。 */
+const kvSummary = computed(() => kvSummaryOf(kvPoints.value, sessionTokens.value?.compactions ?? []));
+/** 走势弹窗（cr-1991）：面板内 220×44 的 sparkline 退役为按钮开弹窗。弹窗
+ *  Teleport 到 body——点其内部即触发本面板的点外关闭，开弹窗时主动关面板。 */
+function openKvDialog(): void {
+  tokenPanelOpen.value = false;
+  kvDialogOpen.value = true;
 }
-/** hover 提示文案（kit Tooltip 即显；无 hover = 引导语）。样本反查用原始步号域：
- *  kvHoverIdx(-1) 越界在 TS 索引签名上不可判空——noUncheckedIndexedAccess 关闭时
- *  索引访问恒非空，判空即 no-unnecessary-condition（cr-311 踩坑） */
-const kvHoverText = computed(() => {
-  if (kvHoverIdx.value < 0) return 'hover 查看各步命中率';
-  const s = kvSamples.value[kvHoverIdx.value];
-  const rateText = s.empty ? '无计量' : `${((s.hit / (s.hit + s.miss)) * 100).toFixed(1)}%`;
-  return `步 #${s.i + 1} · ${rateText} · ${kvTimeOf(s.ts)}`;
-});
-function kvTimeOf(ts: number): string {
-  if (!ts) return '';
-  const d = new Date(ts);
-  return Number.isNaN(d.getTime()) ? '' : `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 /** 归档动作行文案（tooltip / aria 同源）：整理中 > 本会话回复中 > 缺省 */
 const archiveActionText = computed(() => chatStore.compressPending
   ? '正在归档整理记忆…'
@@ -557,61 +502,46 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
             </div>
           </div>
         </div>
-        <!-- KV 缓存区（cr-232 反馈：原「最近一次」行已被走势覆盖删除）：走势 +
-             本会话累计。命中部分按服务商折扣价计费。 -->
-        <template v-if="kvSamples.length > 0 || kvLoading">
-          <div class="token-panel__cache">
-            <!-- KV 缓存率走势（cr-231/232 步粒度）：等距步序号，X = 步序，Y = 命中率；
-                 hover 竖线 + 数值气泡（时间/命中率进 meta——步间隔不均，
-                 序号等距避免长间隔把最近走势挤扁） -->
-            <div v-if="kvLoading" class="kv-spark kv-spark--loading"><BusyRing :size="13" label="正在拉取 KV 缓存走势…" /></div>
-            <div v-else-if="kvSamples.length > 0" class="kv-spark">
-              <span class="kv-spark__label">KV 缓存率走势 · 全部 {{ kvPoints.length }} 步<template v-if="kvSamples.length < kvPoints.length">（{{ kvSamples.length }} 代表点）</template></span>
-              <Tooltip :text="kvHoverText" placement="bottom">
-                <svg
-                  class="kv-spark__svg"
-                  :viewBox="`0 0 ${kvView.W} ${kvView.H}`"
-                  role="img"
-                  aria-label="KV 缓存命中率走势（最近若干步）"
-                  @mousemove="onKvMove"
-                  @mouseleave="kvHoverIdx = -1"
-                >
-                  <line v-for="g in kvGridY" :key="g.y" class="kv-spark__grid is-base" :x1="0" :y1="g.y" :x2="kvView.W" :y2="g.y" />
-                  <polyline v-for="(seg, si) in kvPolyline" :key="si" class="kv-spark__line" :points="seg" />
-                  <!-- 单点圆标记：折线段需 ≥2 点，单计量步无折线可画（cr-235 删点
-                       针对多步走势噪点——此处是唯一视觉表达，不属该裁决辖域） -->
-                  <circle
-                    v-if="kvSamples.length === 1 && !kvSamples[0].empty"
-                    class="kv-spark__dot"
-                    :cx="kvCx(0)"
-                    :cy="kvCy(kvSamples[0].hit / (kvSamples[0].hit + kvSamples[0].miss))"
-                    r="2"
-                  />
-
-                  <line v-if="kvHoverIdx >= 0 && kvSamples[kvHoverIdx]" class="kv-spark__cursor" :x1="kvCx(kvSamples[kvHoverIdx].i)" :y1="kvView.padT" :x2="kvCx(kvSamples[kvHoverIdx].i)" :y2="kvView.H - kvView.padB" />
-                </svg>
-              </Tooltip>
+        <!-- 缓存摘要条（cr-1991）：交叉验证结论——未命中几乎全在每轮首请求，逐步
+             走势信息量低；面板只留三个有行动意义的读数（冷启动轮数 / 未命中
+             token / 总命中率），走势图与冷启动清单退化为按钮开弹窗 -->
+        <div class="token-panel__cache">
+          <div v-if="kvLoading && kvPoints.length === 0" class="cache-loading"><BusyRing :size="13" label="正在拉取缓存计量…" /></div>
+          <template v-else-if="kvSummary.steps > 0">
+            <div class="cache-stats">
+              <div class="cache-stat" :class="{ 'is-warn': kvSummary.coldStarts.length > 0 }">
+                <span class="cache-stat__v">{{ kvSummary.coldStarts.length }}<small> / {{ kvSummary.runs }} 轮</small></span>
+                <span class="cache-stat__k">冷启动</span>
+              </div>
+              <div class="cache-stat">
+                <span class="cache-stat__v">{{ fmtTokenCount(kvSummary.miss) }}</span>
+                <span class="cache-stat__k">未命中 token</span>
+              </div>
+              <div class="cache-stat">
+                <span class="cache-stat__v">{{ kvSummary.hitRate === null ? '—' : (kvSummary.hitRate * 100).toFixed(1) + '%' }}</span>
+                <span class="cache-stat__k">总命中率</span>
+              </div>
             </div>
-          </div>
-        </template>
-
-        <!-- 压缩历史（cr-1160 §2.8）：每代一行——时刻/压缩前估算/shadowed 行数；
-             无压缩事件的会话不渲染 -->
-        <template v-if="sessionTokens?.compactions?.length">
-          <div class="token-panel__compactions">
-            <span class="compactions-label">压缩历史 · {{ sessionTokens.compactions.length }} 轮</span>
-            <div v-for="c in sessionTokens.compactions" :key="c.domain + c.generation" class="compactions-row">
-              <span class="compactions-gen">#{{ c.generation }}</span>
-              <span class="compactions-at">{{ kvTimeOf(c.endTs) }}</span>
-              <span class="compactions-stats">{{ c.summaryLen === null ? '概要未更新' : (c.summaryTokens != null ? '概要 ~' + fmtTokenCount(c.summaryTokens) : '') }}{{ c.stats?.shadowedRows != null ? ' · 移出 ' + c.stats.shadowedRows + ' 行' : '' }}</span>
-            </div>
-          </div>
-        </template>
+            <Tooltip text="每轮首请求几乎全部未命中（命中 <50%）——多因空闲过久缓存过期、压缩后新前缀、或改配置 / 人格 / 工具面；点开看每次的推测原因" placement="top">
+              <button type="button" class="token-panel__action is-secondary" @click="openKvDialog">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 15 8 10 13 14 21 6" /><polyline points="15 6 21 6 21 12" /></svg>
+                走势与冷启动明细
+              </button>
+            </Tooltip>
+          </template>
+          <div v-else class="cache-empty">本会话暂无缓存计量</div>
+        </div>
+        <!-- 会话统计（cr-1991：压缩历史逐代行退役——只留计数；概要 / 移出行数
+             对「要不要现在归档」没有决策价值，占用条已回答这个问题） -->
+        <div class="token-panel__stats">
+          消息 {{ sessionTokens!.messageCount }} 条<template v-if="sessionTokens!.compactions?.length"> · 已压缩 {{ sessionTokens!.compactions.length }} 轮</template>
+        </div>
 
         <!-- 归档入口：占用量与归档动作同屏——超阈值时顺手整理；本会话 run 进行中
              / 整理中禁用（忙态门读分区级 turnActive——全局 turnInProgress 会被
              他会话 run 点亮，cr-1843）。群形态不显示（群归档走后端轮转：达阈值
              先给群主跑 [群归档整理] run） -->
+        <div class="token-panel__foot">
         <Tooltip
           v-if="props.data.form !== 'group'"
           :text="archiveActionText"
@@ -628,8 +558,11 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
             {{ chatStore.compressPending ? '正在归档整理记忆…' : '归档对话' }}
           </button>
         </Tooltip>
+        </div>
       </div>
     </transition>
+    <!-- KV 走势弹窗（cr-1991）：Teleport 到 body，与面板互斥（开弹窗即关面板） -->
+    <KvTimelineDialog v-if="kvDialogOpen" :visible="kvDialogOpen" :points="kvPoints" :summary="kvSummary" @close="kvDialogOpen = false" />
   </div>
 </template>
 
@@ -692,35 +625,29 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
 .token-row .v { color: var(--text-1); font-variant-numeric: tabular-nums; text-align: right; }
 .token-row--sub .k { color: var(--text-3); padding-left: 6px; }
 .token-row--sub .v { color: var(--text-2); }
-/* 压缩历史区（cr-1160 §2.8——上分隔线同款） */
-.token-panel__compactions { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--line-strong); padding-top: 8px; margin-top: 2px; }
-.compactions-label { font-size: 10px; color: var(--text-3); }
-.compactions-row { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.compactions-gen { color: var(--text-3); min-width: 22px; }
-.compactions-at { min-width: 84px; }
-.compactions-stats { margin-left: auto; text-align: right; }
-
-/* 缓存命中区（上分隔线） */
-.token-panel__cache { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line-strong); padding-top: 8px; margin-top: 2px; }
-/* KV 缓存率走势（cr-231）：等距 run 序号 sparkline；线 = ok 状态档（缓存好=绿）
-   与命中条同语义；50% 参考线 = 弱线 */
-.kv-spark { display: flex; flex-direction: column; gap: 3px; }
-.kv-spark--loading { align-items: flex-start; }
-.kv-spark__label { font-size: 10px; color: var(--text-3); }
-.kv-spark__svg { display: block; width: 100%; height: 44px; }
-/* 95% 健康基准虚线（唯一参考线，cr-244 删 50% 弱线） */
-.kv-spark__grid.is-base { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 2; }
-.kv-spark__line { fill: none; stroke: var(--ok-status); stroke-width: 1.5; stroke-linejoin: round; }
-
-.kv-spark__cursor { stroke: var(--primary); stroke-width: 0.8; }
-.kv-spark__dot { fill: var(--ok-status); }
-/* Tooltip 根（.ui-tip inline-flex）随走势块拉满——svg 与提示锚同宽 */
-.kv-spark :deep(.ui-tip) { width: 100%; }
+/* 缓存摘要区（上分隔线）：三格读数 + 走势弹窗入口（cr-1991） */
+.token-panel__cache { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line-strong); padding-top: 8px; margin-top: 2px; }
+.cache-loading { display: flex; }
+.cache-empty { font-size: var(--fs-2xs); color: var(--text-3); }
+.cache-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cache-stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cache-stat__v { font-size: var(--fs-sm); font-weight: 700; color: var(--text-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cache-stat__v small { font-size: var(--fs-2xs); font-weight: 400; color: var(--text-3); }
+.cache-stat__k { font-size: var(--fs-2xs); color: var(--text-3); white-space: nowrap; }
+/* 有冷启动：数值走墨色档 err（文字用墨色档、图形件才用状态档——kit 铁律 3），分母仍弱色 */
+.cache-stat.is-warn .cache-stat__v { color: var(--err); }
+.token-panel__cache :deep(.ui-tip) { width: 100%; }
+/* 次级入口钮：同归档钮规格、透明底——与主操作（归档）分层级 */
+.token-panel__action.is-secondary { background: transparent; }
+.token-panel__action.is-secondary:hover:not(:disabled) { background: var(--bg-hover); }
+/* 会话统计行 */
+.token-panel__stats { font-size: var(--fs-2xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
 
 /* 归档动作行（占用量与归档动作同屏；cr-233 #4 填满面板宽——Tooltip 根
-   同步拉满，按钮 100%） */
-/* 归档行上缘分割线（cr-238 #2：与走势图分隔；随归档行 v-if 同显隐） */
-.token-panel :deep(.ui-tip:last-of-type) { width: 100%; margin-top: 4px; border-top: 1px solid var(--line-strong); padding-top: 8px; }
+   同步拉满，按钮 100%）；上缘分割线归 foot 容器（cr-1991：原 :deep(.ui-tip:last-of-type)
+   按序选行——缓存区也放 Tooltip 后不再唯一） */
+.token-panel__foot { border-top: 1px solid var(--line-strong); padding-top: 8px; margin-top: 4px; }
+.token-panel__foot :deep(.ui-tip) { width: 100%; }
 .token-panel__action {
   display: flex; align-items: center; justify-content: center; gap: 6px;
   width: 100%; padding: 6px 10px; font-size: 12px; cursor: pointer;

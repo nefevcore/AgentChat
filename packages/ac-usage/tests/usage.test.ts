@@ -276,6 +276,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(tl).toHaveLength(3); // 每 run 1 步（mock usage: hit 6 / miss 4）
     expect(tl[0]).toMatchObject({ hit: 6, miss: 4 });
     expect(tl[0].ts).toBeGreaterThan(0); // 步收束 ts
+    expect(tl.map((p) => p.run)).toEqual([0, 1, 2]); // cr-1991：run 序号按记账轮次递增
     // 升序（追加序即时间序）
     expect(tl[1].ts >= tl[0].ts).toBe(true);
     expect(tl[2].ts >= tl[1].ts).toBe(true);

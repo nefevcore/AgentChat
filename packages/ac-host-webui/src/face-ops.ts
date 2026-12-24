@@ -1284,7 +1284,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   web.registerRpc('session/kv-timeline', (params) => {
     const conversationId = reqStr(obj(params), 'conversationId');
     const usage = ctx.get('usage') as
-      | { conversationTimeline(id: string): Array<{ ts: number; hit: number; miss: number; prompt?: number }> }
+      | { conversationTimeline(id: string): Array<{ ts: number; hit: number; miss: number; prompt?: number; run: number }> }
       | undefined;
     return {
       conversationId,

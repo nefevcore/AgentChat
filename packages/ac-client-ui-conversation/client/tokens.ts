@@ -121,6 +121,8 @@ export interface KvTimelinePoint {
   miss: number;
   /** 本步请求真实上下文 token（cr-761 上下文占用实时驱动；旧宿主/无计量步缺席） */
   prompt?: number;
+  /** 所属 run 在本会话时间线内的序号（cr-1991 宿主随点附——run 分界 / 每轮首请求识别；旧宿主缺席） */
+  run?: number;
 }
 
 /** 会话步级 KV 缓存序列（全量；弹层打开时懒加载）。points 缺席时回落
@@ -188,5 +190,111 @@ export function downsampleKvSteps(points: KvTimelinePoint[], maxSamples = 440): 
     if (last !== first) out.push(asSample(last));
   }
   return out;
+}
+
+// ── KV 摘要 / 冷启动归因（cr-1991）──
+// 依据：缓存报告交叉验证（2026-12-24）——run 内步 1+ 命中率常态 ≥99%，未命中
+// 几乎全在每轮首请求（step 0）：开发期改前缀 49% / 空闲过期 18% / 压缩后
+// 新前缀 3%。所以「逐步命中率走势」信息量低（一条 99% 直线偶有深谷），有意义
+// 的是：冷启动次数（看事件数而非平均）、未命中总量（按全价付的 token）、
+// 以及每次冷启动的推测原因（按间隔 / 压缩时刻归因——报告同款规则，推测非事实）。
+
+/** 冷启动判定：首请求命中率低于本值（报告口径 <50%） */
+export const KV_COLD_RATE = 0.5;
+/** 与上一步间隔 ≥ 本分钟数 → 推测「空闲过期」（实测保留 51–78 分，取下界内） */
+export const KV_IDLE_GAP_MIN = 50;
+/** 压缩收束后本窗口内的首请求 → 推测「压缩后新前缀」 */
+export const KV_COMPACTION_WINDOW_MS = 3 * 60_000;
+/** 无 run 序号（旧宿主）时的 run 分界回落判据：间隔 ≥ 本分钟数视为新轮 */
+export const KV_RUN_GAP_FALLBACK_MIN = 5;
+
+export type KvColdCause = 'idle' | 'compaction' | 'other';
+export interface KvColdStart {
+  /** 步序号（0 起，原始步域） */
+  i: number;
+  /** run 序号（时间线内第几轮；旧宿主 = 按回落分界计） */
+  run: number;
+  ts: number;
+  hit: number;
+  miss: number;
+  rate: number;
+  /** 距上一步的间隔（分）；首步 = null */
+  gapMin: number | null;
+  cause: KvColdCause;
+  causeText: string;
+}
+export interface KvSummary {
+  steps: number;
+  runs: number;
+  hit: number;
+  miss: number;
+  /** 总命中率（无计量 = null） */
+  hitRate: number | null;
+  coldStarts: KvColdStart[];
+  /** 每轮首请求的步序号（升序；画 run 分界用） */
+  runStarts: number[];
+}
+
+/** 每轮首请求的步序号：有 run 序号按序号变判；无（旧宿主）按间隔回落 */
+export function kvRunStartsOf(points: KvTimelinePoint[]): number[] {
+  const hasRun = points.length > 0 && typeof points[0].run === 'number';
+  const out: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    if (i === 0) { out.push(0); continue; }
+    if (hasRun) {
+      if (points[i].run !== points[i - 1].run) out.push(i);
+    } else if (points[i].ts - points[i - 1].ts >= KV_RUN_GAP_FALLBACK_MIN * 60_000) {
+      out.push(i);
+    }
+  }
+  return out;
+}
+
+function kvColdCauseOf(ts: number, gapMin: number | null, compactions: Array<{ endTs: number }>): { cause: KvColdCause; causeText: string } {
+  if (gapMin !== null && gapMin >= KV_IDLE_GAP_MIN) {
+    return { cause: 'idle', causeText: `空闲 ${Math.round(gapMin)} 分——缓存已过期（实测保留 51–78 分）` };
+  }
+  if (compactions.some((c) => ts - c.endTs >= 0 && ts - c.endTs <= KV_COMPACTION_WINDOW_MS)) {
+    return { cause: 'compaction', causeText: '压缩后首请求——新前缀必然未命中' };
+  }
+  return { cause: 'other', causeText: '前缀变化（改配置 / 人格 / 工具面）或缓存未及生效' };
+}
+
+/** 会话 KV 摘要：累计命中 / 未命中、冷启动清单（含推测原因）、run 分界 */
+export function kvSummaryOf(points: KvTimelinePoint[], compactions: Array<{ endTs: number }> = []): KvSummary {
+  let hit = 0, miss = 0;
+  for (const p of points) { hit += p.hit; miss += p.miss; }
+  const runStarts = kvRunStartsOf(points);
+  const runStartSet = new Set(runStarts);
+  const hasRun = points.length > 0 && typeof points[0].run === 'number';
+  const coldStarts: KvColdStart[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const total = p.hit + p.miss;
+    if (total <= 0) continue;
+    const rate = p.hit / total;
+    if (rate >= KV_COLD_RATE) continue;
+    // 有 run 序号 = 只认每轮首请求；无（旧宿主）= 逐点判（步 1+ 常态 ≥99%，<50% 几乎只在首请求）
+    if (hasRun && !runStartSet.has(i)) continue;
+    const gapMin = i > 0 ? (p.ts - points[i - 1].ts) / 60_000 : null;
+    const { cause, causeText } = kvColdCauseOf(p.ts, gapMin, compactions);
+    coldStarts.push({
+      i, run: typeof p.run === 'number' ? p.run : runStarts.filter((x) => x <= i).length - 1, ts: p.ts,
+      hit: p.hit, miss: p.miss, rate, gapMin, cause, causeText,
+    });
+  }
+  return {
+    steps: points.length, runs: runStarts.length, hit, miss,
+    hitRate: hit + miss > 0 ? hit / (hit + miss) : null, coldStarts, runStarts,
+  };
+}
+
+/** 时刻短格式 MM-DD HH:mm（无效 ts = 空串） */
+export function fmtClockShort(ts: number): string {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 

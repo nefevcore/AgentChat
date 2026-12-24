@@ -637,28 +637,34 @@ export class UsageService extends Service {
    *  cr-251 实时）：每点 = 一次有计量的 LLM 调用（步）；无 stepCache 的
    *  旧 run 回退合计单点；运行中 run 的步拼接尾段（ts 晚于正式尾的
    *  pending 步——严格大于判重：正式记账与 pending 清理间的窗口内两者短暂并存，同
-   *  ts 不重复拉入）。时间升序全量返回。 */
-  conversationTimeline(conversationId: string): Array<{ ts: number; hit: number; miss: number; prompt?: number }> {
+   *  ts 不重复拉入）。时间升序全量返回。cr-1991：每点附 run 序号（时间线内
+   *  第几轮——消费方画 run 分界 / 识别每轮首请求）；运行中尾段 = 已记账 run 数。 */
+  conversationTimeline(conversationId: string): Array<{ ts: number; hit: number; miss: number; prompt?: number; run: number }> {
     const rows = this.timelineMap.get(conversationId);
     const pending = this.pendingTimelineMap.get(conversationId);
     if ((!rows || rows.length === 0) && (!pending || pending.length === 0)) return [];
-    const steps: Array<{ ts: number; hit: number; miss: number; prompt?: number }> = [];
+    const steps: Array<{ ts: number; hit: number; miss: number; prompt?: number; run: number }> = [];
     let lastTs = 0;
-    for (const run of rows ?? []) {
+    // cr-1991：每点带 run 序号（本会话时间线内的第几轮——消费方据此画 run 分界、
+    // 精确识别每轮首请求〔冷启动归因〕；旧宿主无此键 = 消费方回落逐点命中率判）
+    const runCount = rows?.length ?? 0;
+    for (let r = 0; r < runCount; r++) {
+      const run = rows![r];
       if (run.steps !== undefined) {
         for (const s of run.steps) {
-          steps.push(s);
+          steps.push({ ...s, run: r });
           lastTs = s.ts;
         }
       } else {
         // 旧流水行（无 stepCache）：run 合计单点——ts 用 run 时间戳
         const ts = Date.parse(run.timestamp) || 0;
-        steps.push({ ts, hit: run.cacheHit, miss: run.cacheMiss });
+        steps.push({ ts, hit: run.cacheHit, miss: run.cacheMiss, run: r });
         lastTs = ts;
       }
     }
+    // 运行中 run 的尾段：run 序号 = 已记账 run 数（下一轮）
     for (const s of pending ?? []) {
-      if (s.ts > lastTs) steps.push({ ...s });
+      if (s.ts > lastTs) steps.push({ ...s, run: runCount });
     }
     // 快照拷贝：正式步直引内部对象——统一拷贝防外部改写穿透
     return steps.map((p) => ({ ...p }));
