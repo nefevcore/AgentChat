@@ -6,7 +6,9 @@
 //   · 读 config.llmProviders（池 v2 = 连接定义）：条目名 = provider 名，
 //     base_url 为连接必要条件（OpenAI 兼容端点）；defaultModel 为该连接
 //     默认模型；models 为 /models 发现缓存（拉通才存在）；timeout_ms /
-//     headers 为连接参数透传（D3：无进展超时 + 网关自定义头）。
+//     headers 为连接参数透传（D3：无进展超时 + 网关自定义头）；maxConcurrent
+//     为连接并发额度（cr-2008：经注册 meta 交给 LlmService 排队限流——不进
+//     provider 实例，变更走 replaceMeta 不重挂）。
 //   · api_key 不进工厂——凭据注入（./credentials.ts，2026-09-05 自
 //     ac-credentials 迁入：LLM 域感知凭据横切服务，方向修正）按
 //     pool:<名> per-request 注入；无凭据即 401（未配置 = 不可用，如实呈现）。
@@ -73,6 +75,8 @@ interface Desired {
   visionModels: string[];
   /** 无进展超时毫秒（正有限数才透传；缺省回落协议层 180s） */
   timeoutMs?: number;
+  /** 连接并发额度（cr-2008：正整数才收；缺省 = 不限）——只进注册 meta，闸在 LlmService */
+  maxConcurrent?: number;
   /** 接口格式（'responses' = Responses API 端点；缺省 chat/completions） */
   api: 'completions' | 'responses';
   /** 自定义请求头（string 值项过滤后透传；空对象按未配置） */
@@ -166,6 +170,8 @@ export function desiredProviders(
     const timeoutRaw = entry.timeout_ms;
     const timeoutMs =
       typeof timeoutRaw === 'number' && Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : undefined;
+    const capRaw = entry.maxConcurrent;
+    const maxConcurrent = typeof capRaw === 'number' && Number.isInteger(capRaw) && capRaw > 0 ? capRaw : undefined;
     const headers = normalizePoolHeaders(entry.headers);
     const authHeader = typeof entry.authHeader === 'string' && entry.authHeader ? entry.authHeader : undefined;
     const sessionHeader = resolveSessionHeader(entry.base_url, entry.sessionHeader);
@@ -185,6 +191,7 @@ export function desiredProviders(
         ? entry.visionModels.filter((m) => typeof m === 'string' && m)
         : [],
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
       api: entry.api === 'responses' ? 'responses' : 'completions',
       ...(headers !== undefined ? { headers } : {}),
       ...(authHeader !== undefined ? { authHeader } : {}),
@@ -193,19 +200,20 @@ export function desiredProviders(
   return desired;
 }
 
-/** 内容签名（变更检测；models 序列化稳定性由发现端字典序保证——
- *  modelMeta 随附，探测标志/隐藏位变更即热更重挂；timeout_ms/headers/
- *  api 同批进签名（D3/D4）——连接参数与接口格式变更即重挂） */
+/** 全量签名（变更检测；models 序列化稳定性由发现端字典序保证）：意图字段
+ *  同 intentSignatureOf，另含观测字段（modelMeta 的 hidden 位）与并发额度
+ *  maxConcurrent（cr-2008）——它们变化时全量签名变、意图签名不变 → replaceMeta 原位生效 */
 function signatureOf(d: Desired): string {
-  return JSON.stringify([d.protocol, d.baseUrl, d.defaultModel ?? '', d.models, d.modelMeta, d.visionModels, d.timeoutMs ?? -1, d.headers ?? null, d.authHeader ?? null, d.api, d.sessionHeader ?? null]);
+  return JSON.stringify([d.protocol, d.baseUrl, d.defaultModel ?? '', d.models, d.modelMeta, d.visionModels, d.timeoutMs ?? -1, d.headers ?? null, d.authHeader ?? null, d.api, d.sessionHeader ?? null, d.maxConcurrent ?? -1]);
 }
 
 /**
- * 意图签名（cr-99 观测/意图分离）：剔除纯展示性观测字段——modelMeta 的
- * hidden 位（前端下拉过滤，UI 呈现语义）。hidden 切换是最高频的观测性回写，
- * 经 replaceMeta 原位更新即可。models 清单与 vision/手工位保留在意图签名：
- * 清单与门控（visionModels 并集在实例上）变化必须重挂才生效——宁可多挂，
- * 不可门控过期（探测刷新语义不回退）。
+ * 意图签名（cr-99 观测/意图分离）：剔除不需要重挂的字段——modelMeta 的
+ * hidden 位（前端下拉过滤，UI 呈现语义）与并发额度 maxConcurrent（cr-2008：
+ * 闸参数不在 provider 实例上，调额度不该 close 在途流）。hidden 切换是最高频的
+ * 观测性回写，经 replaceMeta 原位更新即可。models 清单与 vision/手工位保留在
+ * 意图签名：清单与门控（visionModels 并集在实例上）变化必须重挂才生效——
+ * 宁可多挂，不可门控过期（探测刷新语义不回退）。
  */
 function intentSignatureOf(d: Desired): string {
   const meta: Record<string, { vision?: true }> = {};
@@ -213,8 +221,8 @@ function intentSignatureOf(d: Desired): string {
     // hidden 位剔除（纯 UI 呈现语义——replaceMeta 通道）；vision 位保留（门控）
     if (m.vision === true) meta[model] = { vision: true };
   }
-  const intent = { ...d, modelMeta: meta };
-  return JSON.stringify(intent);
+  const { maxConcurrent: _cap, ...rest } = d;
+  return JSON.stringify({ ...rest, modelMeta: meta });
 }
 
 /**
@@ -393,6 +401,7 @@ export function apply(ctx: Context) {
       protocol: d.protocol,
       ...(Object.keys(d.modelMeta).length > 0 ? { modelMeta: d.modelMeta } : {}),
       ...(effectiveVision.length > 0 ? { visionModels: effectiveVision } : {}),
+      ...(d.maxConcurrent !== undefined ? { maxConcurrent: d.maxConcurrent } : {}),
     };
   };
 

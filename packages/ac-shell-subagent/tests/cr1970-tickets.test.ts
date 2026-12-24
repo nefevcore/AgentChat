@@ -37,7 +37,6 @@ const ROOT = path.join('sandbox', 'test-cr1970-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
 const SHELL_ROWS = [{ id: 'fs-tools', tree: 'shell' as const, zone: 'capability' as const }];
 const LEAD = 'c1';
-const RUNNING = '11111111-1111-4111-8111-111111111111';
 const CALL = { agentId: 'a', conversationId: LEAD } as never;
 const TICKETS_DIR = path.join(ROOT, 'agents', 'a', 'tickets');
 
@@ -55,7 +54,9 @@ interface Tree {
 }
 
 async function boot(input: {
-  running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: (id?: string, key?: string, cid?: string) => unknown;
+  /** 在飞会话集（isRunActive 桩——cr-1978 防线·42 的慢思考形态） */
+  running?: ReadonlySet<string>;
+  records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: (id?: string, key?: string, cid?: string) => unknown;
   interruptResult?: boolean; durable?: boolean;
   /** ledger 桩（cr-1978 停滞判定的 inbox 标记读面；缺席 = 读面缺席 → 不判） */
   ledger?: { inboxList(cid: string): Array<{ requestId: string }> };
@@ -114,11 +115,6 @@ async function boot(input: {
 }
 
 const storeOf = (t: Tree) => (t.svc as unknown as { tickets: TicketStore }).tickets;
-/** 委派域占位：delegations/<uuid>/ + 会话快照 origin 'subagent'（cr-2002：在飞只数子任务会话——快照是盘面判据的一半） */
-const seedDelegation = (uuid: string) => {
-  fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
-  writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', uuid), 'session', { origin: 'subagent' });
-};
 const ticketFile = (id: string) => path.join(TICKETS_DIR, id + '.json');
 const readTicket = (id: string) => JSON.parse(fs.readFileSync(ticketFile(id), 'utf-8')) as { status: string; decision: string; round: number; dispatches: Array<Record<string, unknown>>; parent?: unknown; updates?: Array<Record<string, unknown>>; blockers: Array<Record<string, unknown>> };
 /** 子会话账本夹具（v2 单文件：session-header + 给定行；对账补结经 readDomainFacts 读它的 runs.end——cr-1973） */
@@ -225,16 +221,6 @@ describe('cr-1970 spawn_subagent ticket：铸票 / 续票 / 拒派', () => {
       expect(noDecision.ok).toBe(false);
       expect(noDecision.error).toContain('铸新票缺判定摘要');
       expect(t.delivered).toEqual([]);
-      // 校验错先于容量信号（cr-1965 位序）：满载时坏票参数报的是校验错不是 busy；票参数合法才是 busy
-      seedDelegation(RUNNING);
-      const busy = await boot({ running: new Set([RUNNING]), settingsOf: () => ({ maxConcurrent: 1 }) });
-      try {
-        const r = await spawn(busy, { ticket: 'nonexist' });
-        expect(r.ok).toBe(false);
-        expect(r.error).toContain('票不存在');
-        const b = await spawn(busy, { ticket: 'new', brief: { objective: '合法票参数' } });
-        expect(b.output).toMatchObject({ busy: true, active: 1, max: 1 });
-      } finally { await busy.dispose(); }
     } finally { await t.dispose(); }
   });
 });

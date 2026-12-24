@@ -691,33 +691,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
     } finally { await dispose(t); }
   }, 40_000);
 });
-describe('cr-1963 任务书机制化 + 并发上限（真链：conversation.deliver → run → per-门活跃）', () => {
-  it('缺省上限 3：慢任务连派 3 个在飞 → 第 4 个 spawn ok 结果 busy{active:3,max:3}；收束释放名额后放行', async () => {
-    seedAgent('papa', { settings: { subagent: { inProcess: true } } });
-    const t = await bootTreeWithGate();
-    try {
-      const tool = t.ctx.tools.list().find((x) => x.name === 'spawn_subagent')!;
-      const call = { agentId: 'papa', conversationId: 'user~papa' } as never;
-      const running = (id: string) => { try { return t.sub.childBriefOf(id).state === 'running'; } catch { return false; } };
-      const ids: string[] = [];
-      for (const task of ['慢任务一', '慢任务二', '慢任务三']) {
-        const r = await tool.execute({ task }, call) as { output: { subagent_id: string; busy?: boolean } };
-        expect(r.output.busy).toBeUndefined();
-        ids.push(r.output.subagent_id);
-        await waitFor(() => running(ids.at(-1)!)); // 占名额以 per-门活跃为准——等它真起跑再派下一个
-      }
-      const busy = await tool.execute({ task: '第四个' }, call) as { ok: boolean; output: Record<string, unknown> };
-      expect(busy.ok).toBe(true);
-      expect(busy.output).toMatchObject({ busy: true, active: 3, max: 3 });
-      expect(String(busy.output.hint)).toContain('settings.subagent.maxConcurrent');
-      t.gateResolve();
-      await waitFor(() => ids.every((id) => !running(id)));
-      const fifth = await tool.execute({ task: '收束后再派' }, call) as { output: { subagent_id: string; busy?: boolean } };
-      expect(fifth.output.busy).toBeUndefined();
-      expect(fifth.output.subagent_id).toMatch(/^[0-9a-f-]{36}$/);
-    } finally { t.gateResolve(); await dispose(t); }
-  }, 60_000);
-
+describe('cr-1963 任务书机制化（真链：conversation.deliver → run；任务数并发上限 cr-2008 退役，用例随之删）', () => {
   it('spawn 带 brief：首信正文（子会话账本首行）= 【任务书】块 + task + 【回传约定】；快照不携带 brief', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();

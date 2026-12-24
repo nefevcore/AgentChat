@@ -55,6 +55,19 @@ describe('list_models（cr-2005）', () => {
     expect(r3.ok).toBe(false);
     expect(r3.error).toContain('llm 行未装');
   });
+
+  it('cr-2008：声明了并发额度的连接进 concurrency_limits（max / inflight / queued）；未声明的连接不列、无额度连接时键缺席', async () => {
+    const { registered } = bootCtx({ llm: { stats: () => [
+      { name: 'glm', models: ['glm-5.4'], concurrency: { max: 5, inflight: 3, queued: 2 } },
+      { name: 'ds', models: ['ds-flash'] },
+    ] } });
+    const r = await registered.get('list_models')!.execute({}, CALL) as Out;
+    expect(r.output?.concurrency_limits).toEqual([{ connection: 'glm', max: 5, inflight: 3, queued: 2 }]);
+    expect(r.output?.models).toEqual(['glm@glm-5.4', 'ds@ds-flash']);
+    const none = bootCtx({ llm: { stats: () => [{ name: 'a', models: ['m'] }] } });
+    const r2 = await none.registered.get('list_models')!.execute({}, CALL) as Out;
+    expect(r2.output?.concurrency_limits).toBeUndefined();
+  });
 });
 
 describe('read_agent_info 自查生效模型（cr-2003；清单归 list_models）', () => {

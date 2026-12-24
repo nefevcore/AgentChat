@@ -24,7 +24,13 @@
 //   · 首字延迟遥测（cr-1631）：dispatch 按尝试计时——请求发起 → 首个
 //     有效载荷片（非空正文/推理/工具分片）到达，按 provider 入滚动窗口
 //     （lastErrors 同族的健康面），stats 透出 lastMs/p50Ms/p95Ms。
-//
+//   · 连接并发闸（cr-2008）：并发的真实约束在提供商 / 账号侧，按连接的注册
+//     meta.maxConcurrent 限流（ac-llm-pool 按池条目透传）——dispatch 在解析
+//     连接后、取 provider 实例前取名额，超额排队（FIFO、可被 signal 中止），
+//     整个重试流占一个名额。额度变更经 replaceMeta 原位生效（不重挂）。
+//     此前按「在飞子任务数」限流（settings.subagent.maxConcurrent，cr-1963 →
+//     cr-2008 撤）：限错了对象——低并发连接下 3 个子任务已超额，高并发连接
+//     下又被人为压到 3。//
 // 关键语义：路由发生在拦截【之后】——拦截器改写 input.model 即改写路由。
 // 升级 llm provider = 换一行：inject 的依赖方 fiber 由 cordis 自动回滚重载。
 // ============================================================
@@ -85,6 +91,25 @@ export interface LlmRegisterMeta {
    * `visionOf()` 查询口（系统提示词模型能力注入）同一判定单源。
    */
   visionModels?: string[];
+  /** 连接并发额度（cr-2008：注册行按池条目 maxConcurrent 透传；dispatch 据此排队限流。
+   *  额度是闸的参数而非连接意图——变更经 replaceMeta 原位生效，不重挂、不中断在途流） */
+  maxConcurrent?: number;
+}
+
+/**
+ * 跨进程名额仲裁器（cr-2009）：并发的真实约束在提供商侧、额度跨壳共享——本地闸只管
+ * 本进程，宿主级仲裁由壳侧管道行（ac-host-face-client 的 HostFacePipe）注册进来；
+ * LlmService 不认识宿主，只认本接口。
+ */
+export interface LlmSlotArbiter {
+  /**
+   * 向宿主取一个连接名额（调用方已持本地名额）。宿主准许 → resolve 释放函数；宿主
+   * 不可达 → resolve undefined（fail-open：只持本地名额——宿主缺席不该让模型调用失败）；
+   * 排队中被调用方中止 → reject（中止原因）。
+   */
+  acquire(provider: string, max: number, signal?: AbortSignal): Promise<(() => void) | undefined>;
+  /** 额度变更（replaceMeta 时调用——叫醒宿主侧按旧额度排队的请求）；max undefined = 解除 */
+  limitChanged?(provider: string, max: number | undefined): void;
 }
 
 /** 路由查询（provider 与 model 至少给一项；provider 优先） */
@@ -131,6 +156,9 @@ export interface LlmProviderStats {
   lastError?: { kind: string; at: number; message: string };
   /** 首字延迟遥测（cr-1631；该 provider 尚无成功出首字的调用 = 缺席） */
   ttft?: LlmTtftStats;
+  /** 并发闸快照（cr-2008；未声明额度的 provider 缺席）：max = 声明额度，inflight = 在途，
+   *  queued = 排队等名额的请求数 */
+  concurrency?: { max: number; inflight: number; queued: number };
 }
 
 /**
@@ -244,6 +272,8 @@ export class LlmService extends Service {
     const entry = this.factories.get(name);
     if (entry === undefined) throw new LlmError('NO_PROVIDER', `未注册的 llm provider "${name}"（${this.roster()}）`);
     this.factories.set(name, { ...entry, meta });
+    this.drain(name); // 额度调大 / 解除：排队者按旧额度入队，按新额度放行
+    this.arbiter?.limitChanged?.(name, this.limitOf(name)); // 宿主侧排队者同款
   }
 
   /** 已注册 provider 名单 */
@@ -264,6 +294,7 @@ export class LlmService extends Service {
       ...(meta.visionModels && meta.visionModels.length > 0 ? { visionModels: meta.visionModels } : {}),
       ...(this.lastErrors.get(name) ? { lastError: this.lastErrors.get(name) } : {}),
       ...(this.ttft.has(name) ? { ttft: this.ttftOf(name) } : {}),
+      ...(this.limitOf(name) !== undefined ? { concurrency: { max: this.limitOf(name)!, inflight: this.inflight.get(name) ?? 0, queued: this.waiters.get(name)?.length ?? 0 } } : {}),
     }));
   }
 
@@ -486,11 +517,91 @@ export class LlmService extends Service {
   private readonly ttft = new Map<string, { samples: number[]; at: number }>();
 
   /**
-   * 分发到 provider 实例，含瞬时网络错误退避重试（2026-09-05 nana 事故）：
-   * 仅【首块 chunk 产出前】的失败可重试——重放已部分输出的流会向
-   * chat()/stream() 消费方重复产出（文本翻倍）。退避等待可被调用方
-   * signal 中止（中止优先于重试）。最终失败才发射 llm/chat-error；
-   * 每次重试经 logger.warn 留痕（describeError 展开 cause 链）。
+   * 连接并发闸（cr-2008）：provider → 在途数 / 排队等待者（FIFO）。额度读注册
+   * meta.maxConcurrent（正整数才生效，缺省 = 不限）。不变量：在途数或额度每次
+   * 变化后调 drain——释放方先减在途再唤醒（同一同步段内完成，新到请求无法插队），
+   * 被唤醒者由 drain 记在途数（自己不再加，避免双重计数）。
+   */
+  private readonly inflight = new Map<string, number>();
+  private readonly waiters = new Map<string, Array<() => void>>();
+  private arbiter: LlmSlotArbiter | undefined;
+
+  /** 宿主级仲裁器注册（壳侧管道行 apply 内调用；注册归属调用方 fiber——行卸载自动撤销） */
+  setSlotArbiter(arbiter: LlmSlotArbiter): void {
+    this.arbiter = arbiter;
+    this.ctx.fiber.effect(() => () => {
+      if (this.arbiter === arbiter) this.arbiter = undefined;
+    }, 'llm.slot-arbiter');
+  }
+
+  private limitOf(provider: string): number | undefined {
+    const max = this.factories.get(provider)?.meta.maxConcurrent;
+    return typeof max === 'number' && Number.isInteger(max) && max > 0 ? max : undefined;
+  }
+
+  /**
+   * 取名额（cr-2008 本地闸 → cr-2009 跨壳）：本地先取；声明了额度且有仲裁器 → 再向
+   * 宿主取（总量准确）。宿主不可达只持本地（fail-open）；宿主侧排队被中止 → 本地名额
+   * 一并退还再抛。释放序：先还宿主再还本地。
+   */
+  private async acquire(provider: string, signal?: AbortSignal): Promise<() => void> {
+    const releaseLocal = await this.acquireLocal(provider, signal);
+    const max = this.limitOf(provider);
+    if (max === undefined || this.arbiter === undefined) return releaseLocal;
+    let releaseRemote: (() => void) | undefined;
+    try {
+      releaseRemote = await this.arbiter.acquire(provider, max, signal);
+    } catch (err) {
+      releaseLocal();
+      throw err;
+    }
+    if (releaseRemote === undefined) return releaseLocal;
+    const remote = releaseRemote;
+    return () => {
+      remote();
+      releaseLocal();
+    };
+  }
+
+  /** 本地闸取名额：未超额即占；超额排队，排队中被调用方中止 → 出队并以中止原因拒绝 */
+  private async acquireLocal(provider: string, signal?: AbortSignal): Promise<() => void> {
+    const max = this.limitOf(provider);
+    if (max === undefined || (this.inflight.get(provider) ?? 0) < max) {
+      this.inflight.set(provider, (this.inflight.get(provider) ?? 0) + 1);
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const queue = this.waiters.get(provider) ?? [];
+        this.waiters.set(provider, queue);
+        let waiter: () => void;
+        const onAbort = () => { const i = queue.indexOf(waiter); if (i >= 0) queue.splice(i, 1); reject(signal!.reason); };
+        waiter = () => { signal?.removeEventListener('abort', onAbort); resolve(); };
+        if (signal?.aborted) { onAbort(); return; }
+        signal?.addEventListener('abort', onAbort, { once: true });
+        queue.push(waiter);
+      });
+    }
+    return () => this.release(provider);
+  }
+
+  private release(provider: string): void {
+    const n = (this.inflight.get(provider) ?? 1) - 1;
+    if (n > 0) this.inflight.set(provider, n); else this.inflight.delete(provider);
+    this.drain(provider);
+  }
+
+  /** 按当前额度放行排队者（额度解除 = 全放） */
+  private drain(provider: string): void {
+    const max = this.limitOf(provider);
+    const queue = this.waiters.get(provider);
+    while (queue !== undefined && queue.length > 0 && (max === undefined || (this.inflight.get(provider) ?? 0) < max)) {
+      this.inflight.set(provider, (this.inflight.get(provider) ?? 0) + 1);
+      queue.shift()!();
+    }
+  }
+
+  /**
+   * 分发到 provider 实例：解析连接 → 并发闸 → 带重试的流。最终失败才发射
+   * llm/chat-error（排队被中止同款如实上报）；重试语义见 streamWithRetry。
    */
   private async *dispatch(call: LlmChatCall): AsyncIterable<LlmStreamChunk> {
     const input = call.input; // 读取时机在拦截之后：改写生效
@@ -500,6 +611,27 @@ export class LlmService extends Service {
     // 头透传）；其剥离在协议库序列化边界（ac-openai-completions 与
     // api_key 同纪律：OpenAI 对未知顶层字段严格 400）
     const { meta: _meta, ...providerInput } = input;
+    // 并发闸（cr-2008）：连接额度已满则排队等名额。排队中被调用方中止 → 出队并
+    // 如实上报（与退避等待中止同款），不记健康态错误（中止不是故障）。
+    const release = await this.acquire(provider, input.signal).catch((err: unknown) => {
+      this.ctx.emit('llm/chat-error', input, err);
+      throw err;
+    });
+    try {
+      yield* this.streamWithRetry(call, provider, providerInput);
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * 持名额的单次分发（含瞬时网络错误退避重试，2026-09-05 nana 事故）：仅【首块
+   * chunk 产出前】的失败可重试——重放已部分输出的流会向 chat()/stream() 消费方
+   * 重复产出（文本翻倍）。provider 实例在拿到名额后才取：排队期间连接可能已
+   * 重挂（撤注册 close 旧实例），先取会用到已关闭的实例。
+   */
+  private async *streamWithRetry(call: LlmChatCall, provider: string, providerInput: LlmChatInput): AsyncIterable<LlmStreamChunk> {
+    const input = call.input;
     const instance = this.instance(provider);
     const { retries, backoffMs } = this.transientRetry;
     // API 计时（token/秒速率统计源）：每次尝试单独计时（发起 → 该尝试
@@ -562,7 +694,7 @@ export class LlmService extends Service {
     this.lastErrors.set(provider, { kind, at: Date.now(), message: describeError(err).slice(0, 200) });
   }
 
-  /** 首字样本入窗（dispatch 在首个有效载荷片到达时调用；超窗逐最旧） */
+  /** 首字样本入窗（streamWithRetry 在首个有效载荷片到达时调用；超窗逐最旧） */
   private recordTtft(provider: string, ms: number, at: number): void {
     const w = this.ttft.get(provider) ?? { samples: [], at: 0 };
     w.samples.push(ms);

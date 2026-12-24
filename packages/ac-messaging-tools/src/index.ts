@@ -759,11 +759,11 @@ export function apply(ctx: Context) {
   // ---- list_models：连接池可用模型清单（cr-2005）——spawn_subagent / define_executor 的 model、会话模型覆盖的取值面 ----
   ctx.tools.register({
     name: 'list_models',
-    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）。无参数。',
+    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）与各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）。无参数。',
     parameters: { type: 'object', properties: {} },
     async execute(): Promise<ToolResult> {
       const llm = ctx.get('llm', false) as
-        | { stats(): Array<{ name: string; models: string[]; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string } }> }
+        | { stats(): Array<{ name: string; models: string[]; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string }; concurrency?: { max: number; inflight: number; queued: number } }> }
         | undefined;
       if (llm === undefined) return err('llm 行未装——无连接池可列');
       const stats = llm.stats();
@@ -772,11 +772,14 @@ export function apply(ctx: Context) {
       const unhealthy = stats
         .filter((s) => s.lastError !== undefined && (s.lastError.kind === 'AUTH' || s.lastError.kind === 'QUOTA'))
         .map((s) => ({ connection: s.name, kind: s.lastError!.kind, at: new Date(s.lastError!.at).toISOString(), message: s.lastError!.message }));
+      // 并发额度（cr-2008）：只列声明了额度的连接——并行派活的并行数依据
+      const limits = stats.flatMap((s) => s.concurrency ? [{ connection: s.name, max: s.concurrency.max, inflight: s.concurrency.inflight, queued: s.concurrency.queued }] : []);
       return {
         ok: true,
         output: {
           models,
           ...(unhealthy.length > 0 ? { unhealthy_connections: unhealthy } : {}),
+          ...(limits.length > 0 ? { concurrency_limits: limits } : {}),
           ...(models.length === 0 ? { note: '连接池为空——运营者在设置「模型池」页添加连接' } : {}),
         },
       };

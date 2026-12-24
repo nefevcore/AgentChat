@@ -23,6 +23,7 @@ import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { socketPathFor } from 'ac-envelope-core';
 import { HostFaceClient, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec } from 'ac-host-face-core';
+import type { LlmSlotArbiter } from 'ac-llm'; // 连接名额仲裁器形状（cr-2009；type-only——ctx.llm 服务经 ac-llm 模块增强）
 import type { ToolSource, ToolSourceFace } from 'ac-tools';
 import { resolveSectionPlacement } from 'ac-agent-loop';
 import { widenToolsForGating } from 'ac-agents';
@@ -98,6 +99,63 @@ export class HostFacePipe extends Service {
   gateAllows(spec: { gate?: { agents?: string[] } }): boolean {
     const g = spec.gate;
     return g?.agents === undefined || this.options.agentId === undefined || g.agents.includes(this.options.agentId);
+  }
+
+  /**
+   * LLM 连接名额仲裁器（cr-2009）：桥 ctx.llm ↔ 宿主 slot 机制帧。宿主不可达（缺席 /
+   * 重启中 / 断连）= acquire 返回 undefined——LlmService 只持本地名额（fail-open：宿主
+   * 缺席不该让模型调用失败，降级为 cr-2008 的进程内闸）；排队中被中止 → 撤销宿主侧等待
+   * 并以中止原因拒绝。宿主侧的陈旧名额（换代 / 断连）不在账——release 即 no-op。
+   */
+  slotArbiter(): LlmSlotArbiter {
+    const client = this.client;
+    if (client === undefined) throw new Error('[host-face-client] 管道未接线');
+    const address = socketPathFor(this.options.dataRoot, 'host-face');
+    const prefix = Math.random().toString(36).slice(2, 8);
+    let seq = 0;
+    let warned = false;
+    const warnUnreachable = (err: unknown): void => {
+      if (warned) return;
+      warned = true;
+      this.ctx.logger.warn('[host-face-client] 宿主不可达——LLM 连接名额回落本地闸（跨壳额度暂不共享）: ' + String(err instanceof Error ? err.message : err));
+    };
+    return {
+      acquire: async (provider, max, signal) => {
+        if (signal?.aborted) throw signal.reason;
+        try {
+          await client.connect(address);
+        } catch (err) {
+          warnUnreachable(err);
+          return undefined;
+        }
+        warned = false;
+        const waiterId = prefix + '-' + (++seq).toString(36);
+        const pending = client.acquireSlot(provider, max, waiterId);
+        // 中止与准许竞速：中止即刻拒绝（不等宿主的「已撤销」回帧——回帧丢失 / 宿主卡住不该让中止挂起）；
+        // 撤销未赶上准许时归还这名额
+        let rejectAbort: ((err: unknown) => void) | undefined;
+        const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject; });
+        const onAbort = (): void => {
+          client.cancelSlot(waiterId);
+          void pending.then((leaseId) => { if (leaseId !== null) client.releaseSlot(leaseId); }, () => {});
+          rejectAbort!(signal!.reason);
+        };
+        if (signal?.aborted) onAbort();
+        else signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+          const leaseId = await (signal === undefined ? pending : Promise.race([pending, aborted]));
+          if (leaseId === null) throw signal?.reason ?? new Error('LLM 连接名额排队被撤销');
+          return () => client.releaseSlot(leaseId);
+        } catch (err) {
+          if (signal?.aborted) throw signal.reason;
+          warnUnreachable(err); // 传输失败（断连）≠ 中止：fail-open
+          return undefined;
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
+        }
+      },
+      limitChanged: (provider, max) => client.setSlotLimit(provider, max ?? null),
+    };
   }
   bridge(): HostFaceToolBridge {
     const client = this.client;
@@ -260,11 +318,13 @@ export function makeHostFaceClientRow(options: HostFaceClientRowOptions): Plugin
     // tools 进 inject：对账 diff 读注册面（tools/source-changed 事件目录）+ 能力行
     // host-face-tools 经 ctx.hostFace 注册（cr-886 实测：缺此声明 register 挂死）。
     // 本行零工具面（cr-1934）：工具注册归属能力行 fiber。
-    inject: ['agentLoop', 'tools'],
+    // llm（cr-2009）：连接名额仲裁器注册进 ctx.llm——骨架行恒装，限流是 maxConcurrent 的正确实现而非可选能力面。
+    inject: ['agentLoop', 'tools', 'llm'],
     apply(ctx: Context) {
       const client = new HostFaceClient();
       const pipe = new HostFacePipe(ctx, options);
       pipe.attach(client);
+      ctx.llm.setSlotArbiter(pipe.slotArbiter()); // 注册归属本行 fiber，卸载自动撤销
       // facts Shim 无条件先建（apply 同步段——行自身 fiber 域）：Shim 是数据根
       // 直读，不依赖宿主进程在场；契约 facts 字段只是「宿主保证注册表可达」的声明。
       // 本地行已提供同名服务时跳过（本地优先）。

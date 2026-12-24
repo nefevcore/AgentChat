@@ -1,31 +1,28 @@
 // ============================================================
-// cr1963-spawn-brief-concurrency.test.ts —— 任务书机制化拼装 + 并发上限（cr-1963）
+// cr1963-spawn-brief-concurrency.test.ts —— 任务书机制化拼装（cr-1963）
+// cr-2008：任务数并发上限（settings.subagent.maxConcurrent → 达限 spawn 报 busy）退役——限错了对象，并发的真实
+//   约束是提供商 / 账号的模型并发额度（池条目 maxConcurrent，LlmService 按连接排队限流）；相关用例随之删。
 //   · renderTaskBrief / briefOf 纯函数：两形态 + 缺省槽标注 + 空 task 不拼提示
-//   · settings['subagent'].maxConcurrent 读取：缺省 / 正整数 / 非法回落（与 maxDepth 同路径）
-//   · 并发闸：在飞（同壳 per-门活跃）达上限 → ok 结果 busy、零投递；未达 → 放行
 //   · 同壳投递路径（spawnInProcess）首信正文走 renderTaskBrief
 // cr-1969：spawn target 形态退役（用例随之删）；GUIDELINES_SUBAGENT 深度感知（per-run provider）
 //   · GUIDELINES_SUBAGENT：两形态同一正文（调用形态词按模式拼，cr-1992——SDK 版 DEFAULT_GUIDANCE 复写与去重特判退役）
 // cr-1965 工具拆分：注册面 = spawn_subagent / send_subagent / subagents / stop_subagent 四件（旧名 subagent 不留）；
-// 参数归一路由（subagents 无 id 列清单 / 有 id 查单个；send_subagent answers 代答）；闸位序（校验错先于 busy）。
+// 参数归一路由（subagents 无 id 列清单 / 有 id 查单个；send_subagent answers 代答）；递归闸位。
 // 轻量桩（max-depth.test 同形）：tools 按名捕获注册 / agents settingsOf / agentLoop 捕获段 /
-// conversation 记录投递——不起 LLM 与账本，只验服务面的拼装与闸门（真 run 链见 cr1381）。
+// conversation 记录投递——不起 LLM 与账本，只验服务面的拼装与递归闸（真 run 链见 cr1381）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
-import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
+import { writeAgentConfig } from 'ac-agents-core';
 import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
 import { briefOf, renderTaskBrief } from '../src/brief.ts';
-import { DEFAULT_MAX_CONCURRENT } from '../src/defaults.ts';
 import { subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE } from '../src/inherit.ts';
 
 const ROOT = path.join('sandbox', 'test-cr1963-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
 const SHELL_ROWS = [{ id: 'fs-tools', tree: 'shell' as const, zone: 'capability' as const }];
-const RUNNING_A = '11111111-1111-4111-8111-111111111111';
-const RUNNING_B = '22222222-2222-4222-8222-222222222222';
 const CALL = { agentId: 'a', conversationId: 'c1' } as never;
 const PACT = '【回传约定】经 submit 显式交付；长产出写入工作区文件并以 artifacts 带路径，result 只给摘要与要点（长回复会被截断）。';
 const UNSPECIFIED = '派活方未指定——按任务正文最合理解释，并在产出中注明所做假设';
@@ -43,7 +40,6 @@ interface Tree {
 
 async function boot(input: {
   settingsOf?: (id: string, key?: string, cid?: string) => unknown;
-  running?: ReadonlySet<string>;
 } = {}): Promise<Tree> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
@@ -66,7 +62,6 @@ async function boot(input: {
   fibers.push(ctx.plugin({
     name: 'mock-conversation', apply(c: Context) {
       c.provide('conversation', {
-        isRunActive: (cid: string) => input.running?.has(cid) === true,
         writeSessionSnapshot: () => {},
         deliver: async (agentId: string, message: string) => { delivered.push({ agentId, message }); return {}; },
         interrupt: () => true,
@@ -81,15 +76,6 @@ async function boot(input: {
     dispose: async () => { for (const f of fibers.reverse()) await f.dispose(); },
   };
 }
-
-/** 委派域占位：delegations/<uuid>/ + 会话快照 origin 'subagent'（cr-2002：在飞只数子任务会话——快照是盘面判据的一半，定时唤醒
- *  信封登记进委派域的父会话〔origin 'direct'〕不算） */
-function seedDelegation(uuid: string): void {
-  fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
-  writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', uuid), 'session', { origin: 'subagent' });
-}
-
-const capOf = (svc: ShellSubagentService) => (svc as unknown as { maxConcurrent(): number }).maxConcurrent();
 
 beforeEach(() => {
   fs.mkdirSync(path.join(ROOT, 'agents', 'a'), { recursive: true });
@@ -126,55 +112,6 @@ describe('cr-1963 renderTaskBrief：首信正文拼装（history 层）', () => 
     expect(briefOf({})).toEqual({});
     expect(briefOf({ objective: ' ', boundaries: 7, output_format: 'md' })).toEqual({ output_format: 'md' });
   });
-});
-
-describe('cr-1963 settings.subagent.maxConcurrent 读取（与 maxDepth 同一 settingsOf 路径）', () => {
-  it('settingsOf 缺席 → DEFAULT_MAX_CONCURRENT（声明缺省与实现兜底同源）', async () => {
-    expect(DEFAULT_MAX_CONCURRENT).toBe(3);
-    const t = await boot();
-    try { expect(capOf(t.svc)).toBe(3); } finally { await t.dispose(); }
-  });
-
-  it('合成值给正整数 → floor 生效；<1 / 字符串 / 非对象 → 回落缺省', async () => {
-    const answers: unknown[] = [{ maxConcurrent: 2 }, { maxConcurrent: 4.9 }, { maxConcurrent: 0 }, { maxConcurrent: '3' }, null];
-    let i = 0;
-    const t = await boot({ settingsOf: (_id: string, key?: string) => (key === 'subagent' ? answers[i++ % answers.length] : undefined) });
-    try {
-      expect(capOf(t.svc)).toBe(2);
-      expect(capOf(t.svc)).toBe(4);
-      expect(capOf(t.svc)).toBe(3);
-      expect(capOf(t.svc)).toBe(3);
-      expect(capOf(t.svc)).toBe(3);
-    } finally { await t.dispose(); }
-  });
-});
-
-describe('cr-1963 spawn 并发闸：达上限 ok 结果报忙不排队，未达放行', () => {
-  it('同壳在飞（委派域 ∪ per-门活跃）2/2 → busy{active,max,hint}，零投递', async () => {
-    seedDelegation(RUNNING_A);
-    seedDelegation(RUNNING_B);
-    const t = await boot({ running: new Set([RUNNING_A, RUNNING_B]), settingsOf: (_id, key) => (key === 'subagent' ? { maxConcurrent: 2 } : undefined) });
-    try {
-      const r = await t.tools.spawn_subagent!.execute({ task: '第三个任务' }, CALL);
-      expect(r.ok).toBe(true);
-      expect(r.output).toMatchObject({ action: 'spawn', busy: true, active: 2, max: 2 });
-      expect(String(r.output?.hint)).toContain('等某个子 Agent 收束后再派');
-      expect(t.delivered).toEqual([]);
-    } finally { await t.dispose(); }
-  });
-
-  it('委派域有目录但 run 已收束（per-门不活跃）→ 不占名额：1/2 放行', async () => {
-    seedDelegation(RUNNING_A);
-    seedDelegation(RUNNING_B);
-    const t = await boot({ running: new Set([RUNNING_A]), settingsOf: (_id, key) => (key === 'subagent' ? { maxConcurrent: 2 } : undefined) });
-    try {
-      const r = await t.tools.spawn_subagent!.execute({ task: '第二个任务' }, CALL);
-      expect(r.output?.busy).toBeUndefined();
-      expect(String(r.output?.subagent_id)).toMatch(/^[0-9a-f-]{36}$/);
-      expect(t.delivered).toHaveLength(1);
-    } finally { await t.dispose(); }
-  });
-
 });
 
 describe('cr-1963 两条投递路径的首信正文都走 renderTaskBrief', () => {
@@ -257,14 +194,15 @@ describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用
     } finally { await t.dispose(); }
   });
 
-  it('正文单源锁：不写死并发上限数字；两形态正文除调用形态词外逐字节相同', () => {
-    expect(SUBAGENT_DISPATCH_GUIDANCE).not.toMatch(/\d+ 个并行.*上限 3/); // KV 纪律：上限是行配置
-    expect(SUBAGENT_DISPATCH_GUIDANCE).toContain('上限以行配置为准');
+  it('正文单源锁：不写死并发数字、并行度指向连接额度（{list_models} 现查）、不再有 busy 语义；两形态正文除调用形态词外逐字节相同', () => {
+    expect(SUBAGENT_DISPATCH_GUIDANCE).not.toMatch(/\d+\s*[–-]\s*\d+ 个并行/); // KV 纪律：额度按连接配置
+    expect(SUBAGENT_DISPATCH_GUIDANCE).not.toContain('busy');
+    expect(SUBAGENT_DISPATCH_GUIDANCE).toContain('{list_models}');
     expect(subagentGuidanceText(0, 1, true).replaceAll('tools.', '')).toBe(baseText);
   });
 });
 
-describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 闸位序', () => {
+describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 递归闸位', () => {
   it('注册面 = spawn_subagent / send_subagent / subagents / stop_subagent（旧名 subagent 不留）；参数归属单一工具，无 action / 错位参数', async () => {
     const t = await boot();
     try {
@@ -290,21 +228,11 @@ describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 闸位序', ()
     } finally { await t.dispose(); }
   });
 
-  it('闸位序（cr-1969）：并发闸在工具 execute，递归闸在 spawnInProcess 入口——满载时到底的子会话派活先报 busy；有空位时报递归深度错（ok:false，零投递）', async () => {
-    seedDelegation(RUNNING_A);
-    seedDelegation(RUNNING_B);
-    // 本会话 c1 是子（父 = 顶层 c0），maxDepth 1 → 到底
+  it('递归闸（cr-1969）在 spawnInProcess 入口：到底的子会话派活 ok:false，零投递（并发闸 cr-2008 退役——spawn 不再报 busy）', async () => {
+    // 本会话 c1 是子（父 = 顶层 c0），maxDepth 缺省 1 → 到底
     fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'sessions', 'c1'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'agents', 'a', 'sessions', 'c1', 'session.json'), JSON.stringify({ origin: 'subagent', replyConversation: 'c0' }));
-    const settingsOf = (_id: string, key?: string) => (key === 'subagent' ? { maxConcurrent: 2 } : undefined);
-    const full = await boot({ running: new Set([RUNNING_A, RUNNING_B]), settingsOf });
-    try {
-      // 满载：并发闸（工具 execute）先报 busy——递归闸在 spawnInProcess 入口，还没走到
-      const busy = await full.tools.spawn_subagent!.execute({ task: 'x' }, { agentId: 'a', conversationId: 'c1' } as never);
-      expect(busy.output).toMatchObject({ busy: true, active: 2, max: 2 });
-    } finally { await full.dispose(); }
-    // 有空位：走到 spawnInProcess 入口的递归闸——到底的子会话派活 ok:false，零投递
-    const t = await boot({ running: new Set([RUNNING_A]), settingsOf });
+    const t = await boot();
     try {
       const r = await t.tools.spawn_subagent!.execute({ task: 'x' }, { agentId: 'a', conversationId: 'c1' } as never);
       expect(r.ok).toBe(false);

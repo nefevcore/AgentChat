@@ -42,6 +42,8 @@ const emit = defineEmits<{
 const LLM_CONN_FIELDS: FieldMeta[] = [
   { key: 'api_key', label: 'API Key', description: '加密存于凭据库（不入 config.json）；显示 •• 为已设置，留空保存即删除', type: 'password', sensitive: true },
   { key: 'defaultModel', label: '默认模型', description: '该连接的默认模型（填入 API Key 自动读取清单后选择；缺省取第一个）', type: 'text' },
+  // cr-2008：并发的真实约束在提供商 / 账号侧——按连接声明额度，超额请求由 LLM 服务排队等名额（不失败）
+  { key: 'maxConcurrent', label: '并发上限', description: '该连接同时在途的模型请求数上限（提供商 / 账号级并发额度——主会话与子 Agent 等并行调用共用这份额度；超出的请求自动排队等名额，不失败）。按提供商实际额度填，留空 = 不限', type: 'number', min: 1, step: 1, placeholder: '不限' },
 ];
 
 const API_FORMAT_FIELD: FieldMeta = {
@@ -309,6 +311,7 @@ async function saveEntry() {
   for (const [k, v] of Object.entries(entry)) {
     if ((v === '' || v === undefined) && k !== 'api_key') delete entry[k];
   }
+  if (entry.maxConcurrent === 0) delete entry.maxConcurrent; // number 控件清空落 0（parseNum）——额度清空 = 不限 = 不落键
   if (!(await guardDestructiveSave(entry, props.editingName ? props.pools[props.editingName] : undefined))) return;
   if (props.editingName && props.editingName !== name) {
     try {

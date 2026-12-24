@@ -13,6 +13,14 @@
 //   execute    壳→宿主：远程工具执行请求（响应同 corrId，kind=exec-result）
 //   invalidate 宿主→壳：单向通知契约已变（壳收到后重拉 discover）
 //   ping       壳→宿主：活性探测（响应 kind=pong）
+//   ---- 连接名额机制帧（cr-2009）：不是模型工具、不进契约 / 工具路由，宿主行内直接
+//   处理（SlotArbiter）。并发的真实约束在提供商侧且额度跨壳共享，壳内本地闸只管
+//   本进程——取名额在宿主仲裁才是准确的总量；宿主不可达时壳回落本地闸（fail-open）----
+//   slot-acquire  壳→宿主：取连接名额（长挂到准许；响应 kind=slot-result 带 leaseId，
+//                 排队中被撤销则 cancelled）
+//   slot-release  壳→宿主：归还名额（单向，无回帧；陈旧 leaseId 不在账 = no-op）
+//   slot-cancel   壳→宿主：撤销排队（单向——排队中被调用方中止）
+//   slot-limit    壳→宿主：连接额度变更（null = 解除）→ 宿主侧按新额度放行排队者
 // 多路复用：每帧携带 corrId（壳侧生成，单调递增 + 随机前缀防重启撞号），
 // client 按 corrId 分发回帧——同连接可并发多在途请求（IpcClient 单飞语义
 // 不满足工具 execute 并发面，故 client 直连 socket 自管分发）。
@@ -105,16 +113,22 @@ export type HostFaceFrame =
   | { kind: 'invalidate' }
   | { kind: 'contract'; corrId: string; contract: HostFaceContract }
   | { kind: 'exec-result'; corrId: string; ok: boolean; result?: unknown; error?: string }
-  | { kind: 'pong'; corrId: string };
+  | { kind: 'pong'; corrId: string }
+  // ---- 连接名额机制帧（cr-2009，见文件头）----
+  | { kind: 'slot-acquire'; corrId: string; connection: string; max: number; waiterId: string }
+  | { kind: 'slot-result'; corrId: string; leaseId?: string; cancelled?: true }
+  | { kind: 'slot-release'; leaseId: string }
+  | { kind: 'slot-cancel'; waiterId: string }
+  | { kind: 'slot-limit'; connection: string; max: number | null };
 
 /** 帧类别判定（协议面小词表——非法 kind 帧丢弃并计数） */
 export function isHostFaceFrame(v: unknown): v is HostFaceFrame {
   if (v === null || typeof v !== 'object') return false;
   const k = (v as { kind?: unknown }).kind;
-  return typeof k === 'string' && ['discover', 'execute', 'ping', 'invalidate', 'contract', 'exec-result', 'pong'].includes(k);
+  return typeof k === 'string' && ['discover', 'execute', 'ping', 'invalidate', 'contract', 'exec-result', 'pong', 'slot-acquire', 'slot-result', 'slot-release', 'slot-cancel', 'slot-limit'].includes(k);
 }
 
-/** 回帧的 corrId 提取（invalidate 无 corrId——宿主侧回帧构造用） */
+/** 回帧的 corrId 提取（invalidate 与 slot-* 单向帧无 corrId → ''；宿主侧回帧构造 / 壳侧分发共用） */
 export function corrIdOf(frame: HostFaceFrame): string {
-  return frame.kind === 'invalidate' ? '' : frame.corrId;
+  return 'corrId' in frame ? frame.corrId : '';
 }

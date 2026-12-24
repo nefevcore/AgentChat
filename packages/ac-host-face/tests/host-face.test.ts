@@ -389,6 +389,78 @@ describe('timer-face 行为（cr-1167）', () => {
   });
 });
 
+describe('连接名额机制帧（cr-2009）：宿主行内 SlotArbiter——不经注册面 / 契约', () => {
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  it('契约不含 slot（不是工具）；额度 1：A 取得、B 排队，A 还即 B 得；cancel → null；slot-limit 调大放行排队者', async () => {
+    const root = tmpRoot();
+    await bootFace(root);
+    const a = new HostFaceClient();
+    const b = new HostFaceClient();
+    const c = new HostFaceClient();
+    try {
+      await a.connect(pipeOf(root));
+      await b.connect(pipeOf(root));
+      await c.connect(pipeOf(root));
+      expect((await a.discover()).tools.some((t) => t.name.startsWith('slot'))).toBe(false);
+      const la = await a.acquireSlot('glm', 1, 'a1');
+      expect(la).toMatch(/^slot-/);
+      let got: string | null | undefined;
+      const pb = b.acquireSlot('glm', 1, 'b1').then((v) => { got = v; return v; });
+      await sleep(30);
+      expect(got).toBeUndefined(); // 排队：宿主不回帧
+      a.releaseSlot(la!);
+      expect(await pb).toMatch(/^slot-/);
+      let cg: string | null | undefined;
+      const pc = c.acquireSlot('glm', 1, 'c1').then((v) => { cg = v; return v; });
+      await sleep(30);
+      expect(cg).toBeUndefined();
+      c.cancelSlot('c1');
+      expect(await pc).toBeNull(); // 撤销 → cancelled
+      let c2: string | null | undefined;
+      const pc2 = c.acquireSlot('glm', 1, 'c2').then((v) => { c2 = v; return v; });
+      await sleep(30);
+      expect(c2).toBeUndefined(); // b 仍占着
+      c.setSlotLimit('glm', 2); // 调大 → 排队者放行
+      expect(await pc2).toMatch(/^slot-/);
+    } finally {
+      a.close(); b.close(); c.close();
+    }
+  });
+
+  it('peer 断连：回收其全部在途名额 → 他人排队放行；其排队撤销 → 后来者只等一次释放', async () => {
+    const root = tmpRoot();
+    await bootFace(root);
+    const a = new HostFaceClient();
+    const b = new HostFaceClient();
+    const c = new HostFaceClient();
+    try {
+      await a.connect(pipeOf(root));
+      await b.connect(pipeOf(root));
+      await c.connect(pipeOf(root));
+      const l1 = await a.acquireSlot('glm', 1, 'a1'); // a 占满
+      const pa2 = a.acquireSlot('glm', 1, 'a2'); // a 自己再排队（断连时被撤销——客户端侧以断连拒绝观察）
+      let bg: string | null | undefined;
+      const pb = b.acquireSlot('glm', 1, 'b1').then((v) => { bg = v; return v; });
+      await sleep(30);
+      expect(bg).toBeUndefined();
+      a.close();
+      await expect(pa2).rejects.toThrow();
+      await sleep(30);
+      expect(bg).toMatch(/^slot-/); // a 的在途回收 → b 得
+      let cg: string | null | undefined;
+      const pc = c.acquireSlot('glm', 1, 'c1').then((v) => { cg = v; return v; });
+      await sleep(30);
+      expect(cg).toBeUndefined();
+      b.releaseSlot(bg!); // 一次释放：若 a 的排队未撤销，c 前面还排着一个幽灵
+      expect(await pc).toMatch(/^slot-/);
+      void l1;
+    } finally {
+      b.close(); c.close();
+    }
+  });
+});
+
 /** 测试本地 pipe 地址（与 socketPathFor win32 分支同归一——避免引 socketPathFor 重复实现） */
 function pipeOf(dataRoot: string): string {
   const posixPath = path.join(dataRoot.replaceAll('\\', '/'), 'ipc', 'host-face.sock');

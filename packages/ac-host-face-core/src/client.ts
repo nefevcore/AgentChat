@@ -7,7 +7,7 @@
 // ============================================================
 import * as net from 'node:net';
 import { encodeFrame, FrameDecoder } from 'ac-envelope-core';
-import { isHostFaceFrame, type HostFaceContract, type HostFaceFrame } from './contract.ts';
+import { corrIdOf, isHostFaceFrame, type HostFaceContract, type HostFaceFrame } from './contract.ts';
 
 /** 连接失败/断连语义：调用方各自良定义降级（discover 失败 = 能力缺席） */
 export class HostFaceClient {
@@ -81,9 +81,10 @@ export class HostFaceClient {
         this.onInvalidate?.();
         continue;
       }
-      const waiter = this.pending.get(f.corrId);
+      const corrId = corrIdOf(f); // slot-release / slot-cancel / slot-limit 单向帧壳侧不会收到（壳→宿主），兜底 '' 不命中任何在途
+      const waiter = this.pending.get(corrId);
       if (waiter !== undefined) {
-        this.pending.delete(f.corrId);
+        this.pending.delete(corrId);
         waiter.resolve(f);
       }
     }
@@ -133,6 +134,36 @@ export class HostFaceClient {
   async ping(): Promise<boolean> {
     const reply = await this.roundtrip({ kind: 'ping' });
     return reply.kind === 'pong';
+  }
+
+  /** 机制帧单向写（不等回帧；未连接 = 丢弃——宿主换代 / 断连后陈旧名额本就不在宿主账上） */
+  private send(frame: Record<string, unknown>): void {
+    if (this.socket === null) return;
+    try {
+      this.socket.write(encodeFrame(frame));
+    } catch {
+      this.socket.destroy();
+    }
+  }
+
+  /** 取连接名额（cr-2009）：长挂到宿主准许；resolve leaseId，null = 排队中被撤销。断连 = reject（调用方降级） */
+  async acquireSlot(connection: string, max: number, waiterId: string): Promise<string | null> {
+    const reply = await this.roundtrip({ kind: 'slot-acquire', connection, max, waiterId });
+    if (reply.kind !== 'slot-result') throw new Error('host-face slot-acquire 回帧非 slot-result');
+    return reply.leaseId ?? null;
+  }
+
+  releaseSlot(leaseId: string): void {
+    this.send({ kind: 'slot-release', leaseId });
+  }
+
+  cancelSlot(waiterId: string): void {
+    this.send({ kind: 'slot-cancel', waiterId });
+  }
+
+  /** 连接额度变更（null = 解除） */
+  setSlotLimit(connection: string, max: number | null): void {
+    this.send({ kind: 'slot-limit', connection, max });
   }
 
   close(): void {

@@ -29,6 +29,9 @@
 // 同拍序 reconcile → interactions → expire → stall → progress-stall（boot + 60s，订阅之后）。
 // cr-2002 2026-12-24 并发闸自排除：在飞 = 委派域中**子任务会话**（isInProcessTask）且 per-门活跃者——定时唤醒 / 自投信封同样把会话
 // 登记进委派域（origin 'direct'），此前按 isRunActive 全数，发起会话一活跃就占一个名额（max 3 实际只能跑 2 子）；busy 回执附 holders。
+// cr-2008 2026-12-24 任务数并发闸退役（cr-1963 / cr-2002 的 settings.subagent.maxConcurrent 与 spawn busy 回执撤）：限错了对象——
+// 并发的真实约束是提供商 / 账号的模型并发额度，不是「派了几个子任务」；改由连接池条目 maxConcurrent 声明、LlmService 按连接
+// 排队限流（超额等名额，不拒）。activeSpawns 保留给进度停滞看门狗（cr-2004）与 subagents({active}) 列在飞。
 // cr-2003 2026-12-24 模型校验：spawn_subagent / define_executor 的 model 不在连接池 → ok:false 附 roster（不再铸注定失败的任务）；
 // 连接最近 AUTH/QUOTA 失败、模型不在连接声明清单 → 随回执告警。
 // cr-2004 2026-12-24 进度停滞看门狗（sweepProgressStalls，同拍）：在飞任务账本最近一行距今 ≥ stallNotifyMs → 直投 lead 一次事实级
@@ -48,7 +51,7 @@ import { buildExecutorsBlock, executorsFingerprint } from 'ac-executor-core';
 import { nearestName } from 'ac-tool-disclosure';
 import { inReplay, parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
 import { filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
-import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH, DEFAULT_STALL_NOTIFY_MS, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
+import { DEFAULT_MAX_DEPTH, DEFAULT_STALL_NOTIFY_MS, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
 import { briefOf, renderTaskBrief, type TaskBrief } from './brief.ts';
 import { ExecutorRegistry } from './executors.ts';
 import { deriveProgress, type SubagentProgress } from './progress.ts';
@@ -963,7 +966,7 @@ export class ShellSubagentService extends Service {
 
   /** settings['subagent'] 单元单键读取（cr-1764 起全局层 config.json settings.subagent 经 settingsOf 合成打底，声明面可写）。
    *  conversationId = 工作区层按哪个会话键取（cr-1812）——按调用会话读的调用方传 currentConversationId（cr-1969 第四段：
-   *  指引段按 request 会话键）；Agent 级读面（并发闸 maxConcurrent 按调用会话取 W 层；仅等人超时扫 cr-1974 传 undefined = 不取 W 层）。单元非对象 → undefined。 */
+   *  指引段按 request 会话键）；Agent 级读面（递归闸 maxDepth 按调用会话取 W 层；仅等人超时扫 cr-1974 传 undefined = 不取 W 层）。单元非对象 → undefined。 */
   private subagentSetting(key: string, conversationId: string | undefined): unknown {
     const agents = this.ctx.get('agents', false) as { settingsOf?(id: string, key?: string, conversationId?: string): unknown } | undefined;
     const raw = agents?.settingsOf?.(this.agentId, 'subagent', conversationId);
@@ -973,15 +976,11 @@ export class ShellSubagentService extends Service {
   /** Agent 级递归深度上限（settings['subagent'].maxDepth，缺省 DEFAULT_MAX_DEPTH；键缺席 = 当前调用会话） */
   private maxDepth(conversationId?: string): number { return positiveIntOr(this.subagentSetting('maxDepth', conversationId ?? this.currentConversationId), DEFAULT_MAX_DEPTH); }
 
-  /** 在飞任务并发上限（settings['subagent'].maxConcurrent，缺省 DEFAULT_MAX_CONCURRENT——与 maxDepth 同一读取路径，cr-1963 进声明面；Agent 级闸按调用会话键取） */
-  private maxConcurrent(): number { return positiveIntOr(this.subagentSetting('maxConcurrent', this.currentConversationId), DEFAULT_MAX_CONCURRENT); }
-
   /**
-   * 在飞任务（cr-1963 → cr-2002 收窄）：本 Agent 发起、尚未收束的同壳任务 = 委派域 delegations/<uuid>/ 中**子任务会话**
-   * （快照 origin 'subagent'——isInProcessTask）且 per-门活跃者（conversation.isRunActive，首步之前即准）。收束（含 stop 中断 /
-   * 提问即收束）即释放名额；带 wait_time 的同步等待在等待期间同样在计。子孙任务同在本 Agent 域的 delegations/ 下——共享同一上限。
-   * 不计 self（调用会话）：定时唤醒 / 自投信封同样把会话登记进委派域（origin 'direct'），它不是任务——此前按 isRunActive 全数，
-   * 发起会话一活跃就占一个名额（max 3 实际只能跑 2 子）；嵌套派活时子会话自身同理。返回带名称 / 发起会话的占位者清单（busy 回执 holders）。
+   * 在飞任务（cr-1963 → cr-2002 收窄；cr-2008 起不再作并发闸，供进度停滞看门狗与 subagents({active}) 列在飞）：
+   * 本 Agent 发起、尚未收束的同壳任务 = 委派域 delegations/<uuid>/ 中**子任务会话**（快照 origin 'subagent'——isInProcessTask）
+   * 且 per-门活跃者（conversation.isRunActive，首步之前即准）。不计 self（调用会话）：定时唤醒 / 自投信封同样把会话登记进
+   * 委派域（origin 'direct'），它不是任务。返回带名称 / 发起会话的在飞清单。
    */
   activeSpawns(self?: string): Array<{ id: string; name?: string; origin_session?: string }> {
     const conversation = this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined;
@@ -1796,9 +1795,10 @@ export class ShellSubagentService extends Service {
           return { ok: false, error: 'task 疑似被截断（以冒号结尾）：' + task.slice(0, 40) + '…——引导语后的正文没有出现在 task 参数里。请把完整内容一并放进 task（子 Agent 看不到你的其他参数或会话）' };
         }
         // cr-1969：target 形态退役——向既有 Agent 派任务走 send_agent（工具描述指路）。
-        // 校验序：executor 角色存在性 → 票参数 → 并发闸 → 递归闸——校验错先于容量信号（cr-1965）
+        // 校验序：executor 角色存在性 → 票参数 → 模型 → 递归闸（cr-1965 位序）。并发闸 cr-2008 退役：
+        // 容量约束下移到模型连接的并发额度（池条目 maxConcurrent，超额由 LlmService 排队）——spawn 不再报 busy
         const executor = typeof args.executor === 'string' && args.executor.trim() !== '' ? args.executor.trim() : undefined;
-        // cr-1968：角色解析在并发闸之前
+        // cr-1968：角色解析最先（后续校验读角色模板的 model）
         const role = executor !== undefined ? this.executors.read(executor) : undefined;
         if (executor !== undefined && role === undefined) return { ok: false, error: this.unknownExecutor(executor) };
         const brief = briefOf(args.brief);
@@ -1807,20 +1807,12 @@ export class ShellSubagentService extends Service {
         const ticket = this.ticketArg(args.ticket);
         const ticketErr = ticket !== undefined ? this.ticketSpawnError(ticket, brief, task) : undefined;
         if (ticketErr !== undefined) return { ok: false, error: ticketErr };
-        // cr-2003：模型校验（显式 > 角色模板——与 spawnInProcess 同优先级；会话覆盖 / Agent 档缺省不在此校验）：不在连接池 → 校验错
-        // 先于容量信号（cr-1965 位序）；在池内但连接最近 AUTH/QUOTA 失败 / 模型不在连接声明清单 → 随回执告警（notes）
+        // cr-2003：模型校验（显式 > 角色模板——与 spawnInProcess 同优先级；会话覆盖 / Agent 档缺省不在此校验）：不在连接池 → 校验错；
+        // 在池内但连接最近 AUTH/QUOTA 失败 / 模型不在连接声明清单 → 随回执告警（notes）
         const model = typeof args.model === 'string' && args.model.trim() !== '' ? args.model.trim() : role?.model;
         const modelCheck = model !== undefined ? this.checkModelRef(model) : {};
         if (modelCheck.error !== undefined) return { ok: false, error: modelCheck.error };
-        // 并发闸（cr-1963）：在飞任务数达上限 → ok 结果报忙不排队（模型可读可决策——harness-bridge-plan D4 同款裁决）；
-        // cr-2002：占位者随回执列出（谁在占、哪个会话发起的）——不必再靠 subagents 列表反查
-        const holders = this.activeSpawns(replyConversation);
-        const active = holders.length;
-        const max = this.maxConcurrent();
-        if (active >= max) {
-          return { ok: true, output: { action: 'spawn', busy: true, active, max, holders, hint: '在飞任务已达并发上限（' + active + '/' + max + '；占位者见 holders）——等某个子 Agent 收束后再派，或减少并行数（subagents({active:true}) 可查在跑状态）；上限由运营者在设置「协作与委派」节或 Agent 设置「行配置」分区调整（settings.subagent.maxConcurrent）' } };
-        }
-        // cr-1969：递归闸——到底的子会话 ok:false（校验错形态；闸位在并发闸之后、写快照之前）
+        // cr-1969：递归闸——到底的子会话 ok:false（校验错形态；写快照之前）
         const depthErr = this.spawnDepthError();
         if (depthErr !== undefined) return { ok: false, error: depthErr };
         // cr-1968：角色为底、显式参数完全替代（tools 按归一后有无判定——显式 [] = 纯推理子，同样替代角色 tools）
@@ -1920,7 +1912,7 @@ export class ShellSubagentService extends Service {
           timeout_s: { type: 'number', description: '查单个时的短超时上限秒数（缺省 0 = 零等待快照不取结果；小正值如 30-120 = 短暂等待新终稿——已收束即返最新终稿，超时返回 pending + 子状态快照〔state / progress / hint〕；大值长阻塞干等无益——后台子完成后终稿自动回投，本工具只作兜底查询）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 send_subagent（answers）代答，回答到达自动唤起它续跑', minimum: 0 },
           query: { type: 'string', description: '列清单时按 id/名称子串过滤' },
           all: { type: 'boolean', description: '列清单时 true = 全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的' },
-          active: { type: 'boolean', description: '列清单时 true = 只列在飞（busy）的任务，已收束 / 已退出的不列——查「谁占着并发名额」用它（与 spawn_subagent busy 回执的 holders 同口径）；缺省列全部状态' },
+          active: { type: 'boolean', description: '列清单时 true = 只列在飞（busy）的任务，已收束 / 已退出的不列——查「谁还在跑」用它；缺省列全部状态' },
           sessions: { type: 'boolean', description: '列清单时 true = 会话实例面：本 Agent 发起的全部任务会话（同壳委派域 ∪ 存量铸子，跨会话）；缺省按会话域列子 Agent' },
           ticket: { type: 'string', description: '查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers + lineage（children 直接子票 / waiting_downstream 子孙票上的等人——<active_tickets> 行尾「↑ 票」「下游等人」的全 id 形态）；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）' },
         },
@@ -1954,7 +1946,7 @@ export class ShellSubagentService extends Service {
           }
           // 会话域过滤（cr-738 域；cr-1197 收紧）：缺省只列当前会话派生的子；
           // all = 全量（跨会话与无键历史经 all 管理——防孤儿不进缺省面）
-          // cr-2004：active = 只列在飞（busy）——「谁占着并发名额」一步到位，与 spawn_subagent busy 回执的 holders 同口径
+          // cr-2004：active = 只列在飞（busy）——「谁还在跑」一步到位
           const activeOnly = args.active === true;
           const scope = args.all === true || replyConversation === undefined ? undefined : replyConversation;
           const entries = this.listOp(scope)

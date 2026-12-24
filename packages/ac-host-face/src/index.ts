@@ -14,12 +14,17 @@
 // 原子落盘——壳侧 boot 静态面数据源（首 boot 后零盲窗；壳侧对账语义
 // 不变——缓存陈旧由 prepare 缝 discover 对账修正）。写失败不阻断
 // discover（缓存 = 加速面，非一致性承重件）。
+//
+// cr-2009 连接名额仲裁：slot-* 机制帧不经注册面（不是模型工具、不进契约），
+// 行内 SlotArbiter 直接处理——按连接（提供商）计在途与 FIFO 排队；peer = 壳
+// 连接 socket，断连即回收它的全部名额与排队（壳硬死不占满连接）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { Socket } from 'node:net';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listenIpcConns, socketPathFor, encodeFrame } from 'ac-envelope-core';
-import { corrIdOf, type HostFaceFrame, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec, type HostToolExecutor, type HostToolIdentity } from 'ac-host-face-core';
+import { corrIdOf, SlotArbiter, type HostFaceFrame, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec, type HostToolExecutor, type HostToolIdentity } from 'ac-host-face-core';
 // 段位解析与壳侧 host-face-client 同一导出（SECTION_ORDER 惯例表同源，cr-1953）
 import { resolveSectionPlacement } from 'ac-agent-loop';
 
@@ -200,13 +205,43 @@ export function makeHostFaceRow(options: HostFaceRowOptions): Plugin {
       const svc = new HostFaceRegistry(ctx, options);
       service = svc;
       const address = socketPathFor(options.dataRoot, 'host-face');
-      const fiber = listenIpcConns(address, async (payload) => {
+      // cr-2009：名额仲裁器 + peer 跟踪——首个 slot 帧到达时登记 close 回收
+      const slots = new SlotArbiter<Socket>();
+      const peers = new Set<Socket>();
+      const trackPeer = (socket: Socket): void => {
+        if (peers.has(socket)) return;
+        peers.add(socket);
+        socket.once('close', () => {
+          peers.delete(socket);
+          slots.dropPeer(socket);
+        });
+      };
+      const fiber = listenIpcConns(address, async (payload, socket) => {
         if (payload === null || typeof payload !== 'object' || typeof (payload as { kind?: unknown }).kind !== 'string') {
           return undefined;
         }
         const frame = payload as HostFaceFrame;
         const corrId = corrIdOf(frame);
         if (frame.kind === 'ping') return { kind: 'pong', corrId };
+        // 连接名额机制帧（cr-2009）：单向帧无回帧（undefined = 不写）
+        if (frame.kind === 'slot-acquire') {
+          trackPeer(socket);
+          const leaseId = await slots.acquire(frame.connection, frame.max, socket, frame.waiterId);
+          return leaseId === null ? { kind: 'slot-result', corrId, cancelled: true } : { kind: 'slot-result', corrId, leaseId };
+        }
+        if (frame.kind === 'slot-release') {
+          trackPeer(socket);
+          slots.release(frame.leaseId);
+          return undefined;
+        }
+        if (frame.kind === 'slot-cancel') {
+          slots.cancel(frame.waiterId);
+          return undefined;
+        }
+        if (frame.kind === 'slot-limit') {
+          slots.setLimit(frame.connection, typeof frame.max === 'number' && Number.isInteger(frame.max) && frame.max > 0 ? frame.max : undefined);
+          return undefined;
+        }
         if (frame.kind === 'discover') {
           const contract = svc.contract();
           try {

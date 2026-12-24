@@ -10,3 +10,4 @@ export const name = 'ac-host-face-core';
 
 export * from './contract.ts';
 export { HostFaceClient } from './client.ts';
+export { SlotArbiter } from './slot-arbiter.ts';

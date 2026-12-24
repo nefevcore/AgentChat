@@ -1,7 +1,7 @@
 # 模型池加固记录（llm-pool-hardening-cr99）
 
 > 性质：域深设计——模型池（`ac-llm-pool`）加固记录：三脆弱点 + 三缺口的修法与边界裁决（cr-99，2026-10-01）。
-> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
+> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）；cr-2008 2026-12-24 增补 §⑤ 连接并发额度闸（池条目 `maxConcurrent` → LlmService 按连接排队限流；额度变更经 replaceMeta 不重挂）；cr-2009 2026-12-24 §⑤ 升级为宿主级跨壳仲裁（host-face slot 机制帧 + SlotArbiter，宿主不可达回落本地闸）；cr-2010 2026-12-24 模板额度缺省（GLM 系 5 / DeepSeek 128）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
 > 读者：动模型池、路由消歧、传输键或连接健康面的开发者。
 
 背景：模型池设计评估（对齐 pi-ai 对照）识别出三个真实缺口与三个结构性
@@ -19,7 +19,8 @@
 边界裁决：models 清单与 vision 位留在意图签名。vision 探测位改变
 effectiveVision（物化门控在实例上）——必须重挂才生效；宁可多挂，不可门控
 过期。发现缓存刷新若带新 vision 位会重挂（小概率、语义正确），纯清单扩容
-与 hidden 切换不重挂。
+与 hidden 切换不重挂。cr-2008 增补：并发额度 `maxConcurrent` 同走 replaceMeta 通道——它是闸的
+参数、不在 provider 实例上，调额度不该 close 在途流（§⑤）。
 
 ### B. 传输层键靠约定剥离（每加一键 × 4 协议库 = 静默 400 面）
 
@@ -86,9 +87,47 @@ samples / at。边界裁决：
 
 由脆弱点 C 修复覆盖（字典序 + warn）。
 
+### ⑤ 连接并发额度闸（增补，cr-2008 → cr-2009 跨壳仲裁）
+
+根因：子 Agent 行此前按「在飞任务数」限流（`settings.subagent.maxConcurrent`，cr-1963）——限错了
+对象。并发的真实约束在提供商 / 账号侧：同一账号的 GLM 只有个位数并发、DeepSeek 可到数百；按任务数
+限流在低并发连接下照样超额（只剩 429 退避兜底），在高并发连接下又人为压到 3。任务数闸随本增补退役，
+限流对象改为**连接**。
+
+修法：池条目 `LlmPoolEntry.maxConcurrent`（正整数；缺省 = 不限）→ 注册行 `desiredProviders` 解析
+进 `Desired` → `metaOf` 透传 `LlmRegisterMeta.maxConcurrent` → `LlmService.dispatch` 在解析连接
+后、取 provider 实例前取名额；超额请求排队（FIFO），整个重试流占一个名额，流结束 / 失败即释放
+（finally；消费方提前 break 经 generator.return() 触发同一出口）并移交队首。
+
+跨壳仲裁（cr-2009）：本地闸是进程内信号量，多壳共用同一连接时总量 = Σ各壳——cr-2008 的显式缩水在此
+收口。宿主进程内的 `SlotArbiter`（`ac-host-face-core`，纯库）按连接记在途与 FIFO；壳经 host-face
+协议的 slot-* 机制帧取 / 还名额（不是模型工具、不进契约与工具路由，宿主行内直接处理）。
+`LlmService` 只认 `LlmSlotArbiter` 接口（`setSlotArbiter` 注册，归属注册方 fiber）——桥接住在壳侧
+骨架管道行 `host-face-client`（`HostFacePipe.slotArbiter`）：限流是 `maxConcurrent` 的正确实现而非
+可选能力面，随骨架行恒装。组合序：本地闸先取（节流本壳对宿主的请求数）→ 再向宿主取；释放先还宿主
+再还本地。模板推荐额度（cr-2010）：`LlmProviderTemplate.maxConcurrent`——GLM 系三个模板 5、
+DeepSeek 128，新建连接时带入表单（可改；存量连接不动）。
+
+| 问题 | 裁决 |
+|---|---|
+| 超额形态 | 排队等名额，不拒——LLM 调用层没有「模型自行决定等待策略」的语义（harness-bridge-plan D4 的报忙裁决不适用于此）：拒 = 子任务 run 直接 error 收束 |
+| 排队中被中止 | 出队、以中止原因拒绝、`llm/chat-error` 如实上报（与退避等待中止同款）；不记 `lastErrors`（中止不是故障） |
+| 实例取用时机 | 拿到名额后才取 provider 实例——排队期间连接可能已重挂（撤注册 close 旧实例） |
+| 额度变更通道 | 全量签名含 `maxConcurrent`、意图签名不含 → `replaceMeta` 原位生效（不 close 在途流）；调大 / 解除即唤醒排队者（`drain`），同步段内完成无插队窗口 |
+| 不变量 | 在途数或额度每次变化后调 `drain`：释放方先减在途再唤醒，被唤醒者的在途由 drain 记（自己不加，避免双计） |
+| 作用域 | 进程内闸 + 宿主级仲裁（cr-2009）：同壳子 Agent 全部由本地闸覆盖；跨壳总量由宿主 `SlotArbiter` 准确计 |
+| 宿主不可达 | fail-open：仲裁器 `acquire` 返回 undefined，只持本地名额照常放行（宿主缺席 / 重启中不该让模型调用失败——宿主不是模型调用的单点）；warn 一次每次断连期 |
+| 壳断连 | 宿主按 peer（socket）归属名额：断连即回收其全部在途名额、撤销其排队（resolve cancelled）→ 他壳放行——壳硬死不会把连接永久占满 |
+| 中止竞速 | 壳侧中止即刻拒绝（与宿主准许竞速），不等宿主的「已撤销」回帧（回帧丢失 / 宿主卡住不该让中止挂起）；撤销未赶上准许时归还该名额 |
+| 宿主换代 | 仲裁器内存态清零：壳的陈旧 release 不在账 = no-op；换代窗口内在途流不受宿主计（短暂超额由 429 退避兜底） |
+| 可观测 | `stats().concurrency = { max, inflight, queued }`（本壳视角；未声明额度的连接缺席）；`list_models` 以 `concurrency_limits` 透出——GUIDELINES_SUBAGENT「并行数按连接额度拿捏」的数据面；池表单「并发上限」字段。跨壳合计在宿主仲裁器内存态，尚未透出（遗留） |
+| 测试 | `packages/ac-llm/tests/concurrency-gate.test.ts`（门控 provider：本地闸 + 仲裁器组合——准许 / 不可达 / 宿主侧排队被中止 / 额度通知 / 随 fiber 撤销）；`ac-llm-pool/tests/pool.test.ts` 额度进 meta + 变更不重挂；`ac-host-face-core/tests/slot-arbiter.test.ts` 纯仲裁器；`ac-host-face` 真 ipc 回环分帧 + peer 断连；`ac-host-face-client` 接线（chat 取 / 还、limit 帧、缺席 fail-open、中止 cancel 帧） |
+
 ## 遗留（未入活清单——待挂 gap-backlog 或单独立项）
 
 - per-route 重试策略（transientRetry 仍服务级全局量）
+- 跨壳额度合计可观测：§⑤ 的宿主 `SlotArbiter` 在途 / 排队是宿主内存态，壳侧 `stats().concurrency` 与
+  `list_models` 只见本壳视角——合计透出需 slot-result 回带快照或加 slot-stats 帧，未做
 - 健康面前端徽章呈现：运行期健康态（`lastError` / `ttft`）住各壳进程的 `LlmService`；宿主侧 `llm/providers` RPC 自 `config.json` 投影、无 `ctx.llm`（`packages/ac-host-webui/src/face-ops.ts` 的 `registerLlm`），呈现需先补壳→宿主通道
 - 改名引用自动迁移（需用户确认交互设计）
 - `llm/pool-references` 后端注册（缺口①遗留，见上注记）

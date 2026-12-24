@@ -45,6 +45,14 @@ export interface LlmPoolEntry {
    */
   timeout_ms?: number;
   /**
+   * 连接并发额度（cr-2008）：该连接同时在途的模型请求数上限。并发的真实约束在
+   * 提供商 / 账号侧（同一账号的 GLM 只有个位数并发、DeepSeek 可到数百），不在
+   * 「派了几个子 Agent」——额度按连接声明，超额请求由 LlmService 排队等名额
+   * （FIFO、可被 signal 中止，不拒）。正整数才生效，缺省 = 不限。作用域是本进程
+   * （每壳各计），多壳共用同一连接的超额由既有 429 退避重试兜底。
+   */
+  maxConcurrent?: number;
+  /**
    * 接口格式（2026-09-10 Responses 扩展，对齐 DSH/pi-ai 的 api 键）：
    * 'responses' = POST {base}/responses（OpenAI 新模型 / xAI 等支持的
    * 格式）；缺省/其余值 = chat/completions。仅换线格式——messages 进 /

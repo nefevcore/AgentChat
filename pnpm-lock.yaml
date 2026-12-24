@@ -2790,6 +2790,9 @@ importers:
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
+      ac-llm:
+        specifier: workspace:*
+        version: link:../ac-llm
       ac-tools:
         specifier: workspace:*
         version: link:../ac-tools

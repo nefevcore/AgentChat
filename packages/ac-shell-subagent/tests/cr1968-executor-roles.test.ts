@@ -21,8 +21,6 @@ const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'app
 const SHELL_ROWS = ['fs-tools', 'shell-tools'].map((id) => ({ id, tree: 'shell' as const, zone: 'capability' as const }));
 const EXEC_DIR = path.join(ROOT, 'files', 'a', 'executors');
 const CALL = { agentId: 'a', conversationId: 'c1' } as never;
-const RUNNING_A = '11111111-1111-4111-8111-111111111111';
-const RUNNING_B = '22222222-2222-4222-8222-222222222222';
 
 type ToolLike = { name: string; execute: (args: Record<string, unknown>, call: unknown) => Promise<{ ok: boolean; output?: Record<string, unknown>; error?: string }> };
 interface Injected { message: { role: string; content: string }; meta: { injectSource: string; label?: string } }
@@ -36,7 +34,7 @@ interface Tree {
 
 const rowToolFace = (): Record<string, string[]> => ({ 'fs-tools': ['read', 'write'], 'shell-tools': ['pwsh'] });
 
-async function boot(input: { running?: ReadonlySet<string>; records?: () => Promise<Array<{ source?: string; content?: unknown }>>; convModel?: string } = {}): Promise<Tree> {
+async function boot(input: { records?: () => Promise<Array<{ source?: string; content?: unknown }>>; convModel?: string } = {}): Promise<Tree> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const delivered: Tree['delivered'] = [];
@@ -58,7 +56,6 @@ async function boot(input: { running?: ReadonlySet<string>; records?: () => Prom
   fibers.push(ctx.plugin({
     name: 'mock-conversation', apply(c: Context) {
       c.provide('conversation', {
-        isRunActive: (cid: string) => input.running?.has(cid) === true,
         writeSessionSnapshot: (_uuid: string, snap: Record<string, unknown>) => { snapshots.push(snap); },
         deliver: async (agentId: string, message: string) => { delivered.push({ agentId, message }); return {}; },
         interrupt: () => true,
@@ -183,14 +180,13 @@ describe('cr-1968 spawn_subagent executor：角色为底、显式完全替代', 
     } finally { await t.dispose(); }
   });
 
-  it('角色不存在 ok:false 最近名且先于并发闸（cr-1969 后 schema 无 target——旧提示带它也被忽略，走同壳）', async () => {
-    const t = await boot({ running: new Set([RUNNING_A, RUNNING_B]) });
+  it('角色不存在 ok:false 最近名（cr-1969 后 schema 无 target——旧提示带它也被忽略，走同壳）', async () => {
+    const t = await boot();
     try {
       await defineReviewer(t);
       const ghost = await t.tools.spawn_subagent!.execute({ task: 'x', executor: 'revieeer', target: 'other' }, CALL);
       expect(ghost.ok).toBe(false);
       expect(ghost.error).toContain('执行者角色 "revieeer" 不存在（最近名：reviewer）');
-      expect(ghost.output?.busy).toBeUndefined(); // 校验错不是 busy（角色解析在并发闸之前）
       expect(t.delivered).toEqual([]);
     } finally { await t.dispose(); }
   });

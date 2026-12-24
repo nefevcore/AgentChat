@@ -1,8 +1,8 @@
 // ============================================================
-// cr2002-2004-gate-model-stall.test.ts —— 并发闸自排除 / 模型校验 / 进度停滞看门狗 / active 过滤
-//   · cr-2002 在飞 = 委派域中子任务会话（快照 origin 'subagent'）∧ per-门活跃：父会话自身（origin 'direct'——定时唤醒
-//     信封把会话登记进委派域的形态）/ 只有目录无快照 / 调用会话本身 → 都不占名额；busy 回执 holders 带名称 + 发起会话
-//   · cr-2003 spawn_subagent / define_executor 的 model 不在连接池 → ok:false 带 roster（校验错先于容量信号、零投递）；
+// cr2002-2004-gate-model-stall.test.ts —— 模型校验 / 进度停滞看门狗 / active 过滤
+//   · cr-2002 并发闸自排除的用例随闸退役删除（cr-2008：限流对象改为连接的模型并发额度，见 ac-llm concurrency-gate）；
+//     本文件的 seedTask / running 夹具仍供 cr-2004 停滞看门狗与 active 过滤使用
+//   · cr-2003 spawn_subagent / define_executor 的 model 不在连接池 → ok:false 带 roster（校验错、零投递）；
 //     连接最近 AUTH/QUOTA 失败 / name@model 的 model 不在声明清单 → 回执 note 告警；llm 行缺席不校验
 //   · cr-2004 sweepProgressStalls：在飞任务账本最近一行 ≥ stallNotifyMs → 向 lead 投一次（origin job + steer），同停滞不重报、
 //     恢复步进重新武装、无发起会话计数不投、阈值 0 不扫、无在飞不读设置；subagents({active:true}) 只列在飞
@@ -92,40 +92,6 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-2002 并发闸：只数子任务会话，不计调用会话自身', () => {
-  it('父会话自身在委派域且活跃（origin direct——定时唤醒信封形态）+ 两个子在飞，max 3 → 放行（此前 3/3 误报 busy）', async () => {
-    seedTask(TASK_A, { reply: SELF }); seedTask(TASK_B, { reply: SELF }); seedTask(SELF, { origin: 'direct' });
-    const t = await boot({ running: new Set([TASK_A, TASK_B, SELF]), settingsOf: (_id, key) => (key === 'subagent' ? { maxConcurrent: 3 } : undefined) });
-    try {
-      const r = await t.tools.spawn_subagent!.execute({ task: '第三个' }, CALL);
-      expect(r.output?.busy).toBeUndefined();
-      expect(String(r.output?.subagent_id)).toMatch(/^[0-9a-f-]{36}$/);
-    } finally { await t.dispose(); }
-  });
-
-  it('满载 → busy 附 holders（id + 名称 + 发起会话），hint 指向 holders', async () => {
-    seedTask(TASK_A, { reply: SELF, name: 'audit-1' }); seedTask(TASK_B, { reply: 'other-session' });
-    const t = await boot({ running: new Set([TASK_A, TASK_B]), settingsOf: (_id, key) => (key === 'subagent' ? { maxConcurrent: 2 } : undefined) });
-    try {
-      const r = await t.tools.spawn_subagent!.execute({ task: '第三个' }, CALL);
-      expect(r.output).toMatchObject({ busy: true, active: 2, max: 2 });
-      expect(r.output?.holders).toEqual([{ id: TASK_A, name: 'audit-1', origin_session: SELF }, { id: TASK_B, origin_session: 'other-session' }]);
-      expect(String(r.output?.hint)).toContain('占位者见 holders');
-      expect(t.delivered).toEqual([]);
-    } finally { await t.dispose(); }
-  });
-
-  it('只有委派目录没有子任务快照（非任务）→ 不占名额；嵌套形态下调用会话自身是子任务会话也排除', async () => {
-    seedTask(TASK_A, { dirOnly: true });
-    seedTask(SELF, { origin: 'subagent', reply: 'top' });
-    const t = await boot({ running: new Set([TASK_A, SELF]), settingsOf: (_id, key) => (key === 'subagent' ? { maxConcurrent: 1 } : undefined) });
-    try {
-      const r = await t.tools.spawn_subagent!.execute({ task: 'x' }, CALL);
-      expect(r.output?.busy).toBeUndefined();
-    } finally { await t.dispose(); }
-  });
-});
-
 describe('cr-2003 模型校验：连接池是唯一事实源', () => {
   const rosterErr = () => new Error('model "zz-probe-invalid" 无法路由到任何 provider（deepseek[deepseek-flash] · zai[glm-5.4]）');
   const llmOf = (extra: Array<{ name: string; models: string[]; lastError?: { kind: string; at: number; message: string } }> = []): LlmMock => ({
@@ -137,9 +103,8 @@ describe('cr-2003 模型校验：连接池是唯一事实源', () => {
     stats: () => [{ name: 'deepseek', models: ['deepseek-flash'], ...extra.find((s) => s.name === 'deepseek')?.lastError !== undefined ? { lastError: extra.find((s) => s.name === 'deepseek')!.lastError } : {} }, ...extra.filter((s) => s.name !== 'deepseek')],
   });
 
-  it('model 不在池 → ok:false 带 roster，零投递；满载时仍先报校验错（校验先于容量信号）', async () => {
-    seedTask(TASK_A);
-    const t = await boot({ running: new Set([TASK_A]), settingsOf: (_id, key) => (key === 'subagent' ? { maxConcurrent: 1 } : undefined), llm: llmOf() });
+  it('model 不在池 → ok:false 带 roster，零投递', async () => {
+    const t = await boot({ llm: llmOf() });
     try {
       const r = await t.tools.spawn_subagent!.execute({ task: '探测', model: 'zz-probe-invalid' }, CALL);
       expect(r.ok).toBe(false);

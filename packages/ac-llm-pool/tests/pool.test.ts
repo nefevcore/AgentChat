@@ -44,8 +44,10 @@ async function boot(root?: string) {
 /** boot + workspace 桩（M4：真实物化路径只依赖 resolveFile 语义——
  *  构造真 WorkspaceService 会拉起 agentStore 默认 Agent 链，超出本域） */
 class StubWorkspaceService extends Service {
-  constructor(ctx: Context, private rootDir: string) {
+  private rootDir: string;
+  constructor(ctx: Context, rootDir: string) {
     super(ctx, 'workspace');
+    this.rootDir = rootDir;
   }
   resolveFile(relPath: string): string {
     if (!relPath.startsWith('files/')) throw new Error('越界');
@@ -161,6 +163,32 @@ describe('ac-llm-pool：热更与生命周期', () => {
     ctx.config.set('llmProviders', { myds: { base_url: 'https://b/v1', models: ['a-1'] } });
     const afterIntent = ctx.llm.stats().find((s) => s.name === 'myds');
     expect(afterIntent?.baseUrl).toBe('https://b/v1');
+  });
+
+  it('并发额度 maxConcurrent 进注册 meta（stats.concurrency）；额度变更走 replaceMeta 不重挂；非法额度不收（cr-2008）', async () => {
+    expect(desiredProviders({ a: { base_url: 'x', maxConcurrent: 3 } }).get('a')?.maxConcurrent).toBe(3);
+    expect(desiredProviders({ a: { base_url: 'x', maxConcurrent: 0 } }).get('a')?.maxConcurrent).toBeUndefined();
+    expect(desiredProviders({ a: { base_url: 'x', maxConcurrent: '3' } }).get('a')?.maxConcurrent).toBeUndefined();
+    const root = tmpRoot({ myds: { base_url: 'https://a/v1', models: ['a-1'], maxConcurrent: 2 } });
+    const { ctx } = await boot(root);
+    const of = () => ctx.llm.stats().find((s) => s.name === 'myds');
+    expect(of()?.concurrency).toEqual({ max: 2, inflight: 0, queued: 0 });
+    // 先实例化（懒加载——让「不 close」有实际观察对象）；fetch 打桩同上
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('stub', { status: 404 })) as unknown as typeof fetch;
+    try {
+      await ctx.llm.chat({ provider: 'myds', model: 'a-1', messages: [] }).catch(() => {});
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(of()?.instantiated).toBe(true);
+    // 额度变更：意图签名不变 → replaceMeta 原位（实例未回收、在途流不受影响）
+    ctx.config.set('llmProviders', { myds: { base_url: 'https://a/v1', models: ['a-1'], maxConcurrent: 5 } });
+    expect(of()?.concurrency).toEqual({ max: 5, inflight: 0, queued: 0 });
+    expect(of()?.instantiated).toBe(true);
+    // 清空额度 = 不限：键消失
+    ctx.config.set('llmProviders', { myds: { base_url: 'https://a/v1', models: ['a-1'] } });
+    expect(of()?.concurrency).toBeUndefined();
   });
 
   it('行卸载 → 全部注册回收', async () => {

@@ -37,13 +37,16 @@ function tmpRoot(): string {
   return dir;
 }
 
-/** 最小宿主替身：discover 回给定契约；execute 回固定结果 */
-async function fakeHost(dataRoot: string, contract: HostFaceContract): Promise<void> {
+/** 最小宿主替身：discover 回给定契约；execute 回固定结果；record = 记录到达的帧；
+ *  holdSlots = slot-acquire 不回帧（宿主侧排队形态，cr-2009 中止用例） */
+async function fakeHost(dataRoot: string, contract: HostFaceContract, record?: HostFaceFrame[], holdSlots = false): Promise<void> {
   const { server } = await listenIpcConns(socketPathFor(dataRoot, 'host-face'), (payload) => {
     const f = payload as HostFaceFrame;
+    record?.push(f);
     if (f.kind === 'discover') return { kind: 'contract', corrId: f.corrId, contract };
     if (f.kind === 'ping') return { kind: 'pong', corrId: f.corrId };
     if (f.kind === 'execute') return { kind: 'exec-result', corrId: f.corrId, ok: true, result: { via: 'host', tool: f.tool } };
+    if (f.kind === 'slot-acquire') return holdSlots ? new Promise(() => {}) : { kind: 'slot-result', corrId: f.corrId, leaseId: 'lease-' + f.waiterId };
     return undefined;
   });
   servers.push(server);
@@ -380,6 +383,59 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(warns.some((w) => w.includes('契约段重名') && w.includes('X_DUP'))).toBe(true);
     const view = ctx.agentLoop.sectionsView({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
     expect(view.filter((v) => v.name === 'X_DUP').map((v) => v.text)).toEqual(['DUP-A']);
+  });
+});
+describe('LLM 连接名额仲裁器接线（cr-2009）：管道行注册进 ctx.llm', () => {
+  const tick = () => new Promise<void>((r) => setTimeout(r, 30));
+  const register = (ctx: Context, maxConcurrent: number) => ctx.llm.register('glm', () => ({
+    stream: async function* () { yield { delta: 'ok', stopReason: 'stop' }; },
+  }), { models: ['glm-5'], maxConcurrent });
+
+  it('宿主在场：chat 先向宿主取名额（slot-acquire 带连接与额度）、流结束归还；replaceMeta → slot-limit', async () => {
+    const root = tmpRoot();
+    const frames: HostFaceFrame[] = [];
+    await fakeHost(root, HOST_CONTRACT, frames);
+    const ctx = await bootClient(root, false);
+    register(ctx, 5);
+    const r = await ctx.llm.chat({ provider: 'glm', model: 'glm-5', messages: [] });
+    expect(r.text).toBe('ok');
+    await tick(); // slot-release 为单向写——等一拍到对端
+    const slots = frames.filter((f) => f.kind.startsWith('slot'));
+    expect(slots.map((f) => f.kind)).toEqual(['slot-acquire', 'slot-release']);
+    expect(slots[0]).toMatchObject({ connection: 'glm', max: 5 });
+    expect(slots[1]).toMatchObject({ leaseId: 'lease-' + (slots[0] as { waiterId: string }).waiterId });
+    ctx.llm.replaceMeta('glm', { models: ['glm-5'], maxConcurrent: 7 });
+    await tick();
+    expect(frames.at(-1)).toMatchObject({ kind: 'slot-limit', connection: 'glm', max: 7 });
+  });
+
+  it('宿主侧排队中被中止：撤销宿主等待（slot-cancel）、以中止原因拒绝、不进 provider', async () => {
+    const root = tmpRoot();
+    const frames: HostFaceFrame[] = [];
+    await fakeHost(root, HOST_CONTRACT, frames, true);
+    const ctx = await bootClient(root, false);
+    let entered = 0;
+    ctx.llm.register('glm', () => ({
+      stream: async function* () { entered++; yield { delta: 'ok', stopReason: 'stop' }; },
+    }), { models: ['glm-5'], maxConcurrent: 1 });
+    const ac = new AbortController();
+    const p = ctx.llm.chat({ provider: 'glm', model: 'glm-5', messages: [], signal: ac.signal });
+    await tick();
+    expect(frames.some((f) => f.kind === 'slot-acquire')).toBe(true);
+    expect(entered).toBe(0);
+    ac.abort(new Error('user stop'));
+    await expect(p).rejects.toThrow('user stop');
+    await tick();
+    const acquire = frames.find((f) => f.kind === 'slot-acquire') as { waiterId: string };
+    expect(frames).toContainEqual({ kind: 'slot-cancel', waiterId: acquire.waiterId });
+  });
+
+  it('宿主缺席：fail-open——只持本地名额照常放行（宿主不该成为模型调用的单点）', async () => {
+    const ctx = await bootClient(tmpRoot(), false);
+    register(ctx, 1);
+    const r = await ctx.llm.chat({ provider: 'glm', model: 'glm-5', messages: [] });
+    expect(r.text).toBe('ok');
+    expect(ctx.llm.stats().find((s) => s.name === 'glm')?.concurrency).toEqual({ max: 1, inflight: 0, queued: 0 });
   });
 });
 

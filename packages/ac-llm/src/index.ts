@@ -35,7 +35,7 @@ export type {} from './events.ts';
 
 export { LlmService } from './service.ts';
 export { TTFT_WINDOW } from './service.ts';
-export type { LlmRegisterMeta, LlmProviderStats, LlmRouteQuery, LlmServiceOptions, LlmTtftStats, TransientRetryPolicy } from './service.ts';
+export type { LlmRegisterMeta, LlmProviderStats, LlmRouteQuery, LlmServiceOptions, LlmSlotArbiter, LlmTtftStats, TransientRetryPolicy } from './service.ts';
 
 // name@model 引用语法（llm-provider-model-plan P1：纯函数，边界拆分单点）
 export { splitModelRef, joinModelRef } from './refs.ts';
