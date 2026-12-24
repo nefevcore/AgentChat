@@ -1,6 +1,6 @@
 {
- "scannedHead": "b3c4875e4b09e1b295e7acdf1e86a1142e069443",
- "generatedAt": "2026-12-24T13:57:34.275Z",
+ "scannedHead": "7113f134fa673f67b42113fe67e02c5c7983aa14",
+ "generatedAt": "2026-12-24T14:33:14.135Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14759,6 +14759,16 @@
     "sha": "10751ba8df91ea246e8eee9ad402e7eb689b350f",
     "date": "2026-12-24",
     "subject": "docs(prompt): cr-1988 系统提示文案随 cr-1975~1987 校准——GUIDELINES_JOBS / restart_shell 自述补「后台任务跨壳存活」（cr-1977）；系统告警尾注从枢轴内部词「仅记账」改为处置指向（cr-1984）；creator 模板 AGENTS.md 恒需项重组：前端行 build:channel + webui:build 配对 → restart_host、声明面 → gen-row-catalog、自主压缩纪律（cr-1982）、告警是记账不是指令；plugin-dev 技能补前端行重启判据 + 配置项声明节（ac.globalConfig，含 model 型 cr-1987）。定向 542 用例绿"
+   },
+   {
+    "sha": "7113f134fa673f67b42113fe67e02c5c7983aa14",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-2006（#session #archive →cr-1982，done）"
+   },
+   {
+    "sha": "a3a416f1d7d609328ce8aa60ab2a1a49b107ed22",
+    "date": "2026-12-24",
+    "subject": "fix(archive): cr-2006 跨压缩代 run 步级出清——cr-1982 裁决 ⑥ 修正：回放与估算按步粒度 shadow（整步在同一边界内才出清、边界落步中间整步保留不拆 tool 对、inject 按 seq）、边界写入对齐步末（在飞 run 末步视为无上界）、图片附件按张计入估算、runShadowedOf 改「每步出清 ∧ 每条 inject 出清」。现场 01a2a82f：自主压缩回执 61220→45157 而下一 run 真实 prompt 158280→158394（整轮回放含技能注入与 100 张图，零效果）；「收束点静默应用」经复核对末尾长 run 无效（末单元恒保留）——出清单位对齐回放单位到步。ac-ledger-core 新增 stepShadowMapOf / firstSeenStepOrderOf / snapBoundaryToStep / shadowedByAny；trajectoryOfFacts 增 boundaries；replayTokensOf 计入附件；archiveAndRebuild 边界 snap + archivedCount 按对齐后重算；session_digest 描述与回执改「下一轮起回放 = 总结 + 压缩点之后的步骤 + 最近消息」。测试：core / compaction / projection / archive-row 新增 6 例 + 裁决 ⑥ 用例改写；tool-catalog 重生成。设计档 compaction-v3 §2.2 / §6 V4 / §7 / §8 #24 残余收口 + #26；详情 cr/logs/cr-2006.md。验证：typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 675 文件 6113 ✓ / test:integration 149 绿 + browser-modes EPERM 复验 7/7 ✓"
    }
   ],
   "1983": [
@@ -15076,6 +15086,23 @@
     "sha": "376074d2c967df701c90ab7446e71c8111168da0",
     "date": "2026-12-24",
     "subject": "feat(messaging-tools): cr-2005 可用模型清单改为独立工具 list_models——从 read_agent_info 自查拆出（用户裁决：工具名自解释，spawn_subagent / define_executor 的参数描述与 checkModelRef 报错只点名工具、不再写「read_agent_info 自查 available_models」引导语）：list_models 无参，ctx.llm.stats 软取 → models = name@model 全形（隐藏模型不列，与前端下拉同口径）+ unhealthy_connections 只列 AUTH/QUOTA + 池空 note + llm 行缺席 ok:false；read_agent_info 只保留 cr-2003 生效模型读面（并源不留两份）。BUILTIN_TOOL_NAMES 补登 list_models（apps/shell reserved-consistency 门禁）；ac-client-ui-tool 图标表补 cpu；tool-catalog 重生成（91 工具）。测试：ac-messaging-tools/tests/list-models.test.ts 取代 read-agent-info-models.test.ts；cr2002-2004 报错断言同步；设计档 endpoint-session-model §3「模型校验」行同步。验证：typecheck ✓ / check:deps ✓ / eslint 0 / 定向 25 文件 258 用例（含 reserved-consistency）✓ / test:unit 675 文件 6105 ✓"
+   },
+   {
+    "sha": "b4431e5d274bd1edd647994192ec23f303482975",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2005）"
+   }
+  ],
+  "2006": [
+   {
+    "sha": "7113f134fa673f67b42113fe67e02c5c7983aa14",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-2006（#session #archive →cr-1982，done）"
+   },
+   {
+    "sha": "a3a416f1d7d609328ce8aa60ab2a1a49b107ed22",
+    "date": "2026-12-24",
+    "subject": "fix(archive): cr-2006 跨压缩代 run 步级出清——cr-1982 裁决 ⑥ 修正：回放与估算按步粒度 shadow（整步在同一边界内才出清、边界落步中间整步保留不拆 tool 对、inject 按 seq）、边界写入对齐步末（在飞 run 末步视为无上界）、图片附件按张计入估算、runShadowedOf 改「每步出清 ∧ 每条 inject 出清」。现场 01a2a82f：自主压缩回执 61220→45157 而下一 run 真实 prompt 158280→158394（整轮回放含技能注入与 100 张图，零效果）；「收束点静默应用」经复核对末尾长 run 无效（末单元恒保留）——出清单位对齐回放单位到步。ac-ledger-core 新增 stepShadowMapOf / firstSeenStepOrderOf / snapBoundaryToStep / shadowedByAny；trajectoryOfFacts 增 boundaries；replayTokensOf 计入附件；archiveAndRebuild 边界 snap + archivedCount 按对齐后重算；session_digest 描述与回执改「下一轮起回放 = 总结 + 压缩点之后的步骤 + 最近消息」。测试：core / compaction / projection / archive-row 新增 6 例 + 裁决 ⑥ 用例改写；tool-catalog 重生成。设计档 compaction-v3 §2.2 / §6 V4 / §7 / §8 #24 残余收口 + #26；详情 cr/logs/cr-2006.md。验证：typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 675 文件 6113 ✓ / test:integration 149 绿 + browser-modes EPERM 复验 7/7 ✓"
    }
   ]
  }
