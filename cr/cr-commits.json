@@ -1,6 +1,6 @@
 {
- "scannedHead": "fcdfd7ee6fe067d1069edd16f5fc36d8927b83e1",
- "generatedAt": "2026-12-24T13:12:02.098Z",
+ "scannedHead": "e6ac3e3e66e50b182a49d49c9ee71b7d6dc5e1b7",
+ "generatedAt": "2026-12-24T13:44:42.688Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14653,6 +14653,11 @@
     "sha": "5fb3982c442a7a9064884700d2e58deb5e62138f",
     "date": "2026-12-23",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1974）"
+   },
+   {
+    "sha": "ee9d111f98d0b7cbff4eb8ea665f7f8a2ba79b95",
+    "date": "2026-12-24",
+    "subject": "feat(subagent): cr-2002 并发闸自排除——在飞只数子任务会话（快照 origin subagent ∧ per-门活跃），不计发起会话自身（定时唤醒 / 自投信封把会话登记进 delegations/ 的形态 origin direct；实拍 max 3 实际只能跑 2 子、13 次 busy 误拒）；busy 回执附 holders（id / 名称 / 发起会话）。cr-2003 模型校验——spawn_subagent / define_executor 的 model 经 splitModelRef + resolveProvider（与运行时同一求值点）：不在连接池 ok:false 附 roster（校验错先于容量信号、零投递——此前照建任务空跑到 NO_PROVIDER 还投误告警），连接最近 AUTH/QUOTA 失败、name@model 不在声明清单随回执 note 告警；read_agent_info 自查带生效模型（conversation.modelRefFor）+ available_models（name@model 全形、隐藏不列）+ unhealthy_connections。cr-2004 进度停滞看门狗——60s 票扫拍补 sweepProgressStalls：在飞任务账本最近一行距今 ≥ settings.subagent.stallNotifyMs（新声明，缺省 15 分钟，0 关闭）→ 直投 lead 一次「疑似停滞」（origin job + steer，按最近步时刻去重、恢复步进重新武装；无在飞不读设置）；msThresholdOf 并源 cr-1974 阈值读法；deliverTicketNotice 正名 deliverLeadNotice；subagents 列清单加 active（只列在飞）。设计档 endpoint-session-model §3 三行同步；row-catalog 重生成。验证：typecheck ✓ / test:unit 675 文件 6105 ✓ / check:deps ✓ / eslint 0；两包定向 13 文件 184 用例（新增 cr2002-2004 10 例 + read-agent-info-models 3 例；cr1963 / cr1970 夹具补子任务快照）"
    }
   ],
   "1975": [
@@ -15018,6 +15023,37 @@
     "sha": "df2b48d9e9891969ef187d944eda0ca7cbc6173f",
     "date": "2026-12-24",
     "subject": "refactor(host): cr-2001 退役 RSI 换装线——删 apps/host evolve 编排 + bench-gate 适配器 + ac-snapshot-core 快照链 + ac-envelope-core 观察回执 schema（零生产调用方；影子随 cr-1396 退役、cordis 原子换装随壳恒为进程失效、快照事件触发与验收判据从未实现）；apps/host 去 ac-fingerprint-core 无用声明；protocol-spec kind 词表去 receipt（cr-1520 回填）；lock 追平 ac-shell-rows / ac-shell-subagent 两处既有落后；现行档 6 份同步（D6 逃生门失去快照链载体）。验证：typecheck ✓ / test:unit 6092 ✓ / check:deps ✓ / eslint ✓ / 全量 6240 过（2 红 = ac-browser 真网络 flaky，单跑 9/9 绿）"
+   },
+   {
+    "sha": "42c1b12020b09739bb593a327d4281b9019864bb",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2001）"
+   }
+  ],
+  "2002": [
+   {
+    "sha": "e6ac3e3e66e50b182a49d49c9ee71b7d6dc5e1b7",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-2002~2004（#subagent #llm）"
+   },
+   {
+    "sha": "ee9d111f98d0b7cbff4eb8ea665f7f8a2ba79b95",
+    "date": "2026-12-24",
+    "subject": "feat(subagent): cr-2002 并发闸自排除——在飞只数子任务会话（快照 origin subagent ∧ per-门活跃），不计发起会话自身（定时唤醒 / 自投信封把会话登记进 delegations/ 的形态 origin direct；实拍 max 3 实际只能跑 2 子、13 次 busy 误拒）；busy 回执附 holders（id / 名称 / 发起会话）。cr-2003 模型校验——spawn_subagent / define_executor 的 model 经 splitModelRef + resolveProvider（与运行时同一求值点）：不在连接池 ok:false 附 roster（校验错先于容量信号、零投递——此前照建任务空跑到 NO_PROVIDER 还投误告警），连接最近 AUTH/QUOTA 失败、name@model 不在声明清单随回执 note 告警；read_agent_info 自查带生效模型（conversation.modelRefFor）+ available_models（name@model 全形、隐藏不列）+ unhealthy_connections。cr-2004 进度停滞看门狗——60s 票扫拍补 sweepProgressStalls：在飞任务账本最近一行距今 ≥ settings.subagent.stallNotifyMs（新声明，缺省 15 分钟，0 关闭）→ 直投 lead 一次「疑似停滞」（origin job + steer，按最近步时刻去重、恢复步进重新武装；无在飞不读设置）；msThresholdOf 并源 cr-1974 阈值读法；deliverTicketNotice 正名 deliverLeadNotice；subagents 列清单加 active（只列在飞）。设计档 endpoint-session-model §3 三行同步；row-catalog 重生成。验证：typecheck ✓ / test:unit 675 文件 6105 ✓ / check:deps ✓ / eslint 0；两包定向 13 文件 184 用例（新增 cr2002-2004 10 例 + read-agent-info-models 3 例；cr1963 / cr1970 夹具补子任务快照）"
+   }
+  ],
+  "2003": [
+   {
+    "sha": "ee9d111f98d0b7cbff4eb8ea665f7f8a2ba79b95",
+    "date": "2026-12-24",
+    "subject": "feat(subagent): cr-2002 并发闸自排除——在飞只数子任务会话（快照 origin subagent ∧ per-门活跃），不计发起会话自身（定时唤醒 / 自投信封把会话登记进 delegations/ 的形态 origin direct；实拍 max 3 实际只能跑 2 子、13 次 busy 误拒）；busy 回执附 holders（id / 名称 / 发起会话）。cr-2003 模型校验——spawn_subagent / define_executor 的 model 经 splitModelRef + resolveProvider（与运行时同一求值点）：不在连接池 ok:false 附 roster（校验错先于容量信号、零投递——此前照建任务空跑到 NO_PROVIDER 还投误告警），连接最近 AUTH/QUOTA 失败、name@model 不在声明清单随回执 note 告警；read_agent_info 自查带生效模型（conversation.modelRefFor）+ available_models（name@model 全形、隐藏不列）+ unhealthy_connections。cr-2004 进度停滞看门狗——60s 票扫拍补 sweepProgressStalls：在飞任务账本最近一行距今 ≥ settings.subagent.stallNotifyMs（新声明，缺省 15 分钟，0 关闭）→ 直投 lead 一次「疑似停滞」（origin job + steer，按最近步时刻去重、恢复步进重新武装；无在飞不读设置）；msThresholdOf 并源 cr-1974 阈值读法；deliverTicketNotice 正名 deliverLeadNotice；subagents 列清单加 active（只列在飞）。设计档 endpoint-session-model §3 三行同步；row-catalog 重生成。验证：typecheck ✓ / test:unit 675 文件 6105 ✓ / check:deps ✓ / eslint 0；两包定向 13 文件 184 用例（新增 cr2002-2004 10 例 + read-agent-info-models 3 例；cr1963 / cr1970 夹具补子任务快照）"
+   }
+  ],
+  "2004": [
+   {
+    "sha": "ee9d111f98d0b7cbff4eb8ea665f7f8a2ba79b95",
+    "date": "2026-12-24",
+    "subject": "feat(subagent): cr-2002 并发闸自排除——在飞只数子任务会话（快照 origin subagent ∧ per-门活跃），不计发起会话自身（定时唤醒 / 自投信封把会话登记进 delegations/ 的形态 origin direct；实拍 max 3 实际只能跑 2 子、13 次 busy 误拒）；busy 回执附 holders（id / 名称 / 发起会话）。cr-2003 模型校验——spawn_subagent / define_executor 的 model 经 splitModelRef + resolveProvider（与运行时同一求值点）：不在连接池 ok:false 附 roster（校验错先于容量信号、零投递——此前照建任务空跑到 NO_PROVIDER 还投误告警），连接最近 AUTH/QUOTA 失败、name@model 不在声明清单随回执 note 告警；read_agent_info 自查带生效模型（conversation.modelRefFor）+ available_models（name@model 全形、隐藏不列）+ unhealthy_connections。cr-2004 进度停滞看门狗——60s 票扫拍补 sweepProgressStalls：在飞任务账本最近一行距今 ≥ settings.subagent.stallNotifyMs（新声明，缺省 15 分钟，0 关闭）→ 直投 lead 一次「疑似停滞」（origin job + steer，按最近步时刻去重、恢复步进重新武装；无在飞不读设置）；msThresholdOf 并源 cr-1974 阈值读法；deliverTicketNotice 正名 deliverLeadNotice；subagents 列清单加 active（只列在飞）。设计档 endpoint-session-model §3 三行同步；row-catalog 重生成。验证：typecheck ✓ / test:unit 675 文件 6105 ✓ / check:deps ✓ / eslint 0；两包定向 13 文件 184 用例（新增 cr2002-2004 10 例 + read-agent-info-models 3 例；cr1963 / cr1970 夹具补子任务快照）"
    }
   ]
  }
