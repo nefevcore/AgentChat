@@ -11,6 +11,7 @@
 // ============================================================
 import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { ASSUMED_MODEL_WINDOW_TOKENS, BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
+import { DEFAULT_IDLE_COMPACT } from './idle-compact.ts'; // cr-1989：空闲压缩缺省（纯常量，经 index 再导出亦可——直引避免 gen 链多走一跳）
 
 /** 面板落点节（cr-1757）：记忆归档——实例级预算归域节，通用只留跨域项 */
 export const globalConfigSections: GlobalConfigSection[] = [
@@ -51,6 +52,20 @@ export const globalConfig: GlobalConfigGroup[] = [
         description: '机制桶：群聊内每个成员流的上下文上限——群消息 ×N 成员各自 run，纯机制成本。' },
       { ...budget(BUCKET_SETTING_KEYS.reception, '接待会话上下文上限（token）', BUCKET_DEFAULTS.reception, false),
         description: '机制桶：入向通道判定会话的上下文上限。' },
+      // cr-1989：空闲压缩四参数——窗口 [afterMin, afterMin + windowMin) 有界；只在缓存仍热时整理才省
+      {
+        key: 'settings.archive.idleCompactEnabled',
+        label: '空闲时趁缓存未过期压缩',
+        type: 'boolean',
+        default: DEFAULT_IDLE_COMPACT.enabled,
+        description: '大会话空闲到「空闲多少分钟后压缩」时自动发起一次归档整理——此时供应商的前缀缓存（实测空闲保留 51–78 分钟）仍热，整理轮的全文读取按缓存价计；整理后下一次对话只付新前缀的未命中，而不是整段会话。关闭 = 只在上下文超阈值时归档。',
+      },
+      { ...budget('idleCompactAfterMin', '空闲多少分钟后压缩（分）', DEFAULT_IDLE_COMPACT.afterMin, false, 1),
+        description: '会话最近一次收束后空闲满本分钟数即发起整理（缺省 54——落在缓存保留窗内、离下界留余量）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。' },
+      { ...budget('idleCompactWindowMin', '压缩窗口（分）', DEFAULT_IDLE_COMPACT.windowMin, false, 1), min: 1,
+        description: '空闲满起始分钟后的触发窗口长度：窗口 [起始, 起始 + 窗口) 内每分钟检查一次、至多发起一次整理；超过窗口的会话不再触发，等下一次对话收束重新计时。' },
+      { ...budget('idleCompactMinTokens', '空闲压缩的会话大小门槛（token）', DEFAULT_IDLE_COMPACT.minTokens, false, 1_000),
+        description: '活跃估算（上下文 token）达到本值的会话才值得空闲压缩——小会话的缓存未命中代价低，不为它多跑一轮整理。' },
     ],
   },
 ];

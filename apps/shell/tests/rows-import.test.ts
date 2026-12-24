@@ -305,6 +305,35 @@ describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-
       await boot.close();
     }
   }, 20_000);
+
+  it('idle-exit 探针第 ⑤ 条（cr-1989）：archive 行报「待空闲压缩」→ 阻止收割；出窗 / 行缺席 / 不待压缩 → 原四条件结果', async () => {
+    const { shellIsIdle } = await import('../boot.ts');
+    seedAgent('idleProbe');
+    const boot = await bootShell({ dataRoot: ROOT, agentId: 'idleProbe', catalogFile: CATALOG, mockProvider: true });
+    try {
+      const archive = boot.ctx.get('archive', false) as { idleCompactPending(): boolean } | undefined;
+      expect(archive).toBeDefined(); // archive 骨架行在基座 shell.yml
+      // 不待压缩（无活动锚）→ 原四条件（空闲）→ 可收割
+      expect(archive!.idleCompactPending()).toBe(false);
+      expect(shellIsIdle(boot.ctx)).toBe(true);
+      // 注入一条窗口内的活动锚（大会话，刚收束）→ 探针阻止收割（壳 15 分钟 idle-exit 不能在 54 分定时器前把它收走）
+      const anchors = (archive as unknown as { lastActivityAt: Map<string, { at: number; activeTokens: number }> }).lastActivityAt;
+      anchors.set('user~idleProbe', { at: Date.now(), activeTokens: 300_000 });
+      expect(shellIsIdle(boot.ctx)).toBe(false);
+      // 出窗（60 分前收束）→ 缓存已过期 → 不阻止
+      anchors.set('user~idleProbe', { at: Date.now() - 60 * 60_000, activeTokens: 300_000 });
+      expect(shellIsIdle(boot.ctx)).toBe(true);
+      // 会话太小 → 不阻止
+      anchors.set('user~idleProbe', { at: Date.now(), activeTokens: 1_000 });
+      expect(shellIsIdle(boot.ctx)).toBe(true);
+      anchors.clear();
+    } finally {
+      await boot.close();
+    }
+    // archive 行缺席（裸 Context——行集裁剪的合法降级）→ 视闲
+    const bare = new Context();
+    expect(shellIsIdle(bare as unknown as typeof boot.ctx)).toBe(true);
+  }, 20_000);
   it('bench 真装配 + scripted 全链路（mock provider → loop → 临时工具 → 对拍 → 报告）', async () => {
     seedAgent('the', { rows: { include: ['bench'] } });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'the', catalogFile: CATALOG });

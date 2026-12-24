@@ -80,10 +80,12 @@ describe('adoptShell 预设身份模板物化（cr-615）', () => {
     expect(rows).toContain('persona'); // persona 行入集——settings.persona 才有消费方
     expect(rows).toContain('skill'); // skill 行入集——own 技能目录才有消费方
     expect(cfg.settings?.['persona']).toEqual({ file: 'AGENTS.md' });
-    // 人设收缩为指路残句（cr-879：知识本体迁技能面）
+    // 人设 = 指路残句 + 恒需项（cr-879 知识本体迁技能面；cr-1988 恒需项四条「技能不载也有效」：
+    // 重启判据 / 生成物 / 长会话 / 系统告警——每 run 注入，预算 <2000 字符 ≈ 1.2K token，知识本体仍在技能面）
     const doc = fs.readFileSync(path.join(dataRoot, 'agents/__creator__/AGENTS.md'), 'utf-8');
     expect(doc).toContain('load_skill');
-    expect(doc.length).toBeLessThan(400);
+    expect(doc.length).toBeLessThan(2000);
+
     // 技能本体随物化落地 Agent 专属技能目录
     const skill = fs.readFileSync(path.join(dataRoot, 'files/__creator__/skills/plugin-dev/SKILL.md'), 'utf-8');
     expect(skill).toContain('name: plugin-dev');

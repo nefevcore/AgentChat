@@ -68,9 +68,9 @@ export function installStderrLogExporter(ctx: Context): () => void {
   return ctx.logger.exporter(exporter);
 }
 
-// —— idle-exit 四条件探针（协议 D2：收割判据——run / inbox 待消费 / 在途
-// 交互 / 活跃 job 四面全空才可收割；任一在场 = 阻止。软取服务面，缺席 =
-// 行不在集 → 该面视闲——行集裁剪的合法降级） ——
+// —— idle-exit 探针（协议 D2 四条件 + cr-1989 续命：收割判据——run / inbox 待消费 /
+// 在途交互 / 活跃 job 四面全空、且无待空闲压缩的大会话才可收割；任一在场 = 阻止。
+// 软取服务面，缺席 = 行不在集 → 该面视闲——行集裁剪的合法降级） ——
 
 export function shellIsIdle(ctx: Context): boolean {
   // ① run 在途（conversation busy——串行化门状态）
@@ -87,6 +87,12 @@ export function shellIsIdle(ctx: Context): boolean {
   // ④ 活跃 job（jobs running/stopping——壳子进程 job 随进程蒸发，活跃 job 阻止收割）
   const jobs = ctx.get('jobs', false) as { list(): Array<{ status: string }> } | undefined;
   if (jobs !== undefined && jobs.list().some((j) => j.status === 'running' || j.status === 'stopping')) return false;
+  // ⑤ 待空闲压缩（cr-1989）：大会话要在空闲约 54 分钟、供应商前缀缓存过期前发起整理轮
+  // ——壳 15 分钟就 idle-exit，定时器若无续命永远不会响。archive 行报「窗口未关」
+  //（含尚未到点的，它将会触发）即续命到窗口关闭（最长 afterMin + windowMin 分）；
+  // 出窗 / 关闭 / 会话太小 = 不阻止，照常收割。archive 行缺席 = 视闲。
+  const archive = ctx.get('archive', false) as { idleCompactPending?: () => boolean } | undefined;
+  if (archive !== undefined && archive.idleCompactPending?.() === true) return false;
   return true;
 }
 

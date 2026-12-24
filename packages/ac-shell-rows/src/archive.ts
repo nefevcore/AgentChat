@@ -41,6 +41,12 @@
 //     archive-summary 行 + 回收判定），不投递整理轮、run-end 不落 submission，
 //     本 run 继续跑完；防滥用四闸（在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget /
 //     载体侧 text 护栏），冷却锚与收束点共用 → 无双重压缩；
+//   · 空闲压缩（cr-1989）：大会话空闲约 54 分钟（供应商前缀缓存实测保留 51–78 分）
+//     趁缓存未过期发起整理轮——整理轮的全文读取走缓存价，下一 run 从小前缀起步。
+//     候选只认本壳内存里见过的会话（收束点活动锚 triggerCtxOf），每 60s tick 至多
+//     发起 1 个、复用 requestArchive 闸门（pending / 冷却 / 并发闸）；窗口
+//     [afterMin, afterMin + windowMin) 有界，出窗永不触发；壳 idle-exit 探针第 ⑤ 条
+//     按 idleCompactPending 续命到窗口关闭。不扫会话目录（cr-1888 红线）。
 
 //   · 失控防线：maxSteps 硬上限随 run 装配（用户配置）+ 编排超时兜底
 //     （等待窗 + 60s 缓冲后落边界）。
@@ -58,6 +64,11 @@ import {
   archiveMaxTokensOfConvSettings,
   contextOverflowOf,
   effectiveModelWindow,
+  idleCompactDue,
+  idleCompactWaiting,
+  DEFAULT_IDLE_COMPACT,
+  idleCompactBool,
+  idleCompactNum,
   keepBudgetOf,
   learnedKeyOf,
   learnedWindowsFile,
@@ -74,6 +85,7 @@ import {
   truncateTail,
   thresholdOf,
   type ArchiveBudgets,
+  type IdleCompactSettings,
   type LearnedWindow,
   type ModelRef,
 } from 'ac-archive-core';
@@ -208,6 +220,9 @@ const MIN_RUNS_AFTER_COMPACTION = 2;
 /** 触发冷却窗（cr-1245 B5）：压缩收束后本窗内不再触发整编——收束点触发与自主压缩（cr-1982）同一锚 */
 const COMPACTION_COOLDOWN_MS = 10 * 60_000;
 
+/** 空闲压缩 tick 周期（cr-1989）：窗口 6 分钟 → 窗内 6 次检查机会，每 tick 至多发起 1 个整理轮 */
+const IDLE_COMPACT_TICK_MS = 60_000;
+
 /**
  * 活跃账本字节（ledger-bytes 触发器口径，cr-1752）：只计未被最新压缩代 shadow 的
  * 行（rowShadowedBy 同谓词；无压缩代 = 整文件；无 seq 无数字 ts 的行保守计入）。
@@ -281,6 +296,13 @@ export class ArchiveShellService extends Service {
   private static readonly MAX_REVIEW_IN_FLIGHT = 1;
   /** 最近一次整理轮收束时刻（cr-1245 B5 触发冷却——防循环归档；cr-1884：整理轮失败同样进冷却——立即重试只会再撞同一个供应商错误） */
   private lastCompactionAt = new Map<string, number>();
+  /**
+   * 活动锚（cr-1989 空闲压缩的唯一候选面）：uuid → { at 最近收束时刻, activeTokens 该刻
+   * 活跃估算 }。只在收束点（triggerCtxOf——活跃估算本来就在此算）与压缩收束（completedOf）
+   * 写入；tick 与探针只读缓存值、不重读账本。**不扫会话目录**——本壳没见过的会话不在表里，
+   * 陈旧会话随出窗被 tick 清掉（cr-1888：批量面是 31 并发 429 的根因）。
+   */
+  private lastActivityAt = new Map<string, { at: number; activeTokens: number }>();
   /** 触发器注册表（cr-1189 机制注册式——token 阈值缺省注册，V2 口径平移） */
   private triggers: ArchiveTrigger[] = [
     {
@@ -347,6 +369,11 @@ export class ArchiveShellService extends Service {
     // 本行零工具面（cr-1932）：整理轮的提交载体 session_digest 住能力行
     // session-digest（同包 session-digest.ts）——骨架只管编排，不管工具
     //（menu-assembly §2.1 全文禁令，cr-1918 例外撤）。
+    // 空闲压缩 tick（cr-1989）：随本 fiber 回收（ctx.effect 归属范式，ac-config watchFile 同款）；
+    // unref——定时器不得独自撑住进程（壳的存活由 idle-exit 探针按 idleCompactPending 续命决定）。
+    const tick = setInterval(() => this.idleCompactTick(), IDLE_COMPACT_TICK_MS);
+    tick.unref();
+    ctx.effect(() => () => clearInterval(tick));
   }
 
   /** 会话目录（本 agent 域——经 ledger.sessionDirOf 单源：cr-1380 A2 起
@@ -597,9 +624,14 @@ export class ArchiveShellService extends Service {
     const overflow = latest !== undefined && latest.finish === 'error' && contextOverflowOf(latest.errorMessage) !== null
       ? { errorMessage: latest.errorMessage ?? '' }
       : undefined;
+    const activeTokens = this.estimateOf(uuid, { activeOnly: true, rows, facts });
+    // 活动锚（cr-1989 空闲压缩）：活跃估算本来就在此算——顺带记下「此刻 / 多大」，
+    // tick 与 idle-exit 探针只读缓存值不重读账本。冷却窗内的收束点不走本函数
+    //（triggerDue 先短路）——刚压缩过的会话已在 completedOf 重锚为 0 token，无需再记。
+    this.lastActivityAt.set(uuid, { at: Date.now(), activeTokens });
     return {
       uuid,
-      activeTokens: this.estimateOf(uuid, { activeOnly: true, rows, facts }),
+      activeTokens,
       runCountSinceCompaction: runCount,
       compacted: lastGen !== undefined,
       lastRunAt,
@@ -617,7 +649,73 @@ export class ArchiveShellService extends Service {
    *  cr-1941：载荷带 reason——archived=0 既可能是「未超保留水位」也可能是「归档未发生」，前端据此分报 */
   private completedOf(uuid: string, archived: number, reason: ArchiveOutcome): void {
     this.lastCompactionAt.set(uuid, Date.now()); // cr-1245 B5 冷却锚
+    // cr-1989：压缩收束重锚为 0 token——整理轮 / 自主压缩刚跑完，活跃估算按保留水位
+    // 已很小，不重读账本；下一次收束点（冷却后）重新量。失败（review-failed）同样重锚：
+    // 冷却 + 新锚 → 最早再过一个完整 afterMin 才可能重试（有界，不叠加失败）。
+    this.lastActivityAt.set(uuid, { at: Date.now(), activeTokens: 0 });
     this.ctx.emit('archive/completed', { agentId: this.agentId, conversationId: uuid, archived, reason });
+  }
+
+  /**
+   * 空闲压缩参数读面（cr-1989）：settings.archive.idleCompact*，取值序与归档预算同口径
+   *（Agent 层 archive.json → 全局层 config.json settings.archive → 缺省）；非布尔 /
+   * 非有限负数跳层回落（cr-1091 落盘即真相，垃圾值由消费方回落）。无会话层——这是
+   * 壳进程级节拍，不按会话配置。每次 tick 现读不缓存（配置轴 = 文件文集）。
+   */
+  private idleCompactSettingsOf(): IdleCompactSettings {
+    const global = recordOf(settingLayers(this.ctx, { agentId: this.agentId }).globalUnit('archive'));
+    const merged = { ...(global ?? {}), ...(this.archiveSettingsOf() ?? {}) }; // Agent 层覆盖全局层（resolveArchiveBudgets 同合成语义）
+    const num = (key: string, d: number) => idleCompactNum(merged[key]) ?? d;
+    return {
+      enabled: idleCompactBool(merged.idleCompactEnabled) ?? DEFAULT_IDLE_COMPACT.enabled,
+      afterMin: num('idleCompactAfterMin', DEFAULT_IDLE_COMPACT.afterMin),
+      windowMin: num('idleCompactWindowMin', DEFAULT_IDLE_COMPACT.windowMin),
+      minTokens: num('idleCompactMinTokens', DEFAULT_IDLE_COMPACT.minTokens),
+    };
+  }
+
+  /**
+   * 空闲压缩 tick（cr-1989）：遍历活动锚，首个 idleCompactDue 命中即 requestArchive
+   *（唯一编排入口——在途合并 / 冷却 / 并发闸全在其中，不另开面），每 tick 至多 1 个
+   *（break——多会话同拍达窗时逐分钟错开，不重演 12-19 的 31 并发 429 全灭〔cr-1887 立闸 / cr-1888 退役批量面〕）。顺带清出窗
+   * 的锚（窗口已关 = 永不触发，表有界）。done 的失败无人 join——挂 catch 记日志。
+   */
+  private idleCompactTick(): void {
+    if (this.lastActivityAt.size === 0) return;
+    const now = Date.now();
+    const settings = this.idleCompactSettingsOf();
+    for (const [uuid, anchor] of this.lastActivityAt) {
+      if (now - anchor.at >= (settings.afterMin + settings.windowMin) * 60_000) {
+        this.lastActivityAt.delete(uuid); // 出窗：缓存已过期，整理不再省
+        continue;
+      }
+      const due = idleCompactDue({
+        now, lastActivityAt: anchor.at, activeTokens: anchor.activeTokens, settings,
+        pending: this.pending.has(uuid), lastCompactionAt: this.lastCompactionAt.get(uuid), cooldownMs: COMPACTION_COOLDOWN_MS,
+      });
+      if (!due.due) continue;
+      process.stderr.write('[archive] 空闲压缩（cr-1989）：' + uuid.slice(0, 8) + ' 活跃估算 ' + anchor.activeTokens + ' token，空闲 '
+        + Math.round((now - anchor.at) / 60_000) + ' 分——趁缓存过期前整理\n');
+      void this.requestArchive(uuid).catch((err: unknown) => {
+        this.ctx.logger.warn('[archive] 空闲压缩编排失败（' + uuid + '）：' + String(err));
+      });
+      break;
+    }
+  }
+
+  /**
+   * 是否有待空闲压缩的大会话（壳 idle-exit 探针第 ⑤ 条续命面，cr-1989）：壳 15 分钟
+   * idle-exit，54 分钟的定时器若无续命永远不会响。窗口未关（含尚未到 afterMin 的——
+   * 它将会触发）即阻止收割；出窗 / 关闭 / 会话太小 = 不阻止。最长续命 afterMin + windowMin 分。
+   */
+  idleCompactPending(): boolean {
+    if (this.lastActivityAt.size === 0) return false;
+    const now = Date.now();
+    const settings = this.idleCompactSettingsOf();
+    for (const anchor of this.lastActivityAt.values()) {
+      if (idleCompactWaiting({ now, lastActivityAt: anchor.at, activeTokens: anchor.activeTokens, settings })) return true;
+    }
+    return false;
   }
 
   /**

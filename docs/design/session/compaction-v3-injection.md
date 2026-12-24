@@ -1,7 +1,7 @@
 # 会话压缩 V3：注入驱动整理轮 + session_digest 结构化提交（compaction-v3-injection）
 
 > 性质：域深设计——压缩机制 V2（cr-1160）之后对「整理轮驱动方式」与「概要提交协议」的重设计（用户裁决 2026-11-21）。
-> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）· cr-1637 / cr-1638 2026-12-07 总结内容引导换轴（保留正确的行动轨迹为主线；请求指令与提交回执的篇幅建议值 / 精炼提示一并退役，§2.4 / §8 #12）· cr-1645 2026-12-07 续修（引导注入行压缩后在场按回放口径 + recordsFor 时刻维键名笔误，§8 #13）· cr-1701 / cr-1702 2026-12-11 续修（总结换轴为交接快照——重写而非续写、按接续需要取舍；整理轮残留不占保留尾部、随本代压缩出清，§2.3 / §2.4 / §8 #14-15）· cr-1754 / cr-1755 2026-12-15 续修（总结长度失控护栏 maxDigestChars；旧代摘要行随代物理归档，§2.2 / §2.3 / §2.4 / §8 #16-17）· cr-1858 2026-12-19 续修（触发检测移到每轮收束点 turn-settled——轮间让位：整理信 priority 插队头、整理轮自身收束点落边界，取代链尾触发与轮询等待窗，§2.8 / §8 #18）· cr-1876 2026-12-19 续修（归档预算与模型上下文窗口对齐——生效上限 = min(配置, 模型窗口)：窗口来源 连接池 contextWindow 手配 / 超限 400 自学习 / 未知假定 256K；超限事实作为资源事实触发器不受滞回约束，§2.8 / §7 / §8 #19）· cr-1888 2026-12-19 续修（boot 自愈 archiveAll 退役——触发面收敛为每轮收束点 + 续跑注入 settle 钩子 + 手工归档，逐会话；§8 #20）· cr-1940 / cr-1941 2026-12-22 续修（提交闭环的宿主桥缺口——run_code 冒泡 × archive 单源读取叠加致总结静默丢失；归档可观测性——壳 logger warn/error 落 stderr、archive/completed 带 reason；§8 #21-22）· cr-1942 2026-12-22 续修（整理轮前缀稳定——撤销 cr-1938 的契约轮冻结失效，载体声明写进归档请求行；§8 #23）· cr-1982 2026-12-24 续修（session_digest 开放非整理轮自主压缩——恒可见进基线面、两形态同一入口、四闸、发起 run 的行不进物理回收集；§2.2 / §4 / §8 #24）。
+> 状态：现行（B1-B6 已实施 · cr-1190 2026-11-21；实施偏差见 §8）· cr-1189 2026-11-21 · 承接 cr-1160（P1-P4 骨架保留）/ cr-1188（archive/completed 发射链保留）· cr-1632 2026-12-07 续修（排队形态指令行回放位 / 等待窗判据换 exact run / restart_shell 续跑定序，§8 #9-11）· cr-1637 / cr-1638 2026-12-07 总结内容引导换轴（保留正确的行动轨迹为主线；请求指令与提交回执的篇幅建议值 / 精炼提示一并退役，§2.4 / §8 #12）· cr-1645 2026-12-07 续修（引导注入行压缩后在场按回放口径 + recordsFor 时刻维键名笔误，§8 #13）· cr-1701 / cr-1702 2026-12-11 续修（总结换轴为交接快照——重写而非续写、按接续需要取舍；整理轮残留不占保留尾部、随本代压缩出清，§2.3 / §2.4 / §8 #14-15）· cr-1754 / cr-1755 2026-12-15 续修（总结长度失控护栏 maxDigestChars；旧代摘要行随代物理归档，§2.2 / §2.3 / §2.4 / §8 #16-17）· cr-1858 2026-12-19 续修（触发检测移到每轮收束点 turn-settled——轮间让位：整理信 priority 插队头、整理轮自身收束点落边界，取代链尾触发与轮询等待窗，§2.8 / §8 #18）· cr-1876 2026-12-19 续修（归档预算与模型上下文窗口对齐——生效上限 = min(配置, 模型窗口)：窗口来源 连接池 contextWindow 手配 / 超限 400 自学习 / 未知假定 256K；超限事实作为资源事实触发器不受滞回约束，§2.8 / §7 / §8 #19）· cr-1888 2026-12-19 续修（boot 自愈 archiveAll 退役——触发面收敛为每轮收束点 + 续跑注入 settle 钩子 + 手工归档，逐会话；§8 #20）· cr-1940 / cr-1941 2026-12-22 续修（提交闭环的宿主桥缺口——run_code 冒泡 × archive 单源读取叠加致总结静默丢失；归档可观测性——壳 logger warn/error 落 stderr、archive/completed 带 reason；§8 #21-22）· cr-1942 2026-12-22 续修（整理轮前缀稳定——撤销 cr-1938 的契约轮冻结失效，载体声明写进归档请求行；§8 #23）· cr-1982 2026-12-24 续修（session_digest 开放非整理轮自主压缩——恒可见进基线面、两形态同一入口、四闸、发起 run 的行不进物理回收集；§2.2 / §4 / §8 #24）· cr-1989 2026-12-24 续修（空闲压缩——大会话空闲约 54 分钟、供应商前缀缓存过期前发起整理轮；窗口 [54, 60) 有界、候选只认壳内存里见过的会话、每 tick 至多 1 个、复用 requestArchive 闸门；壳 idle-exit 探针第 ⑤ 条续命；§2.9 / §8 #25）。
 > 读者：动 ac-shell-rows archive 行 / ac-conversation 注入面 / ac-ledger 压缩事件 / session-index 入账白名单的人；实施前必读。
 
 ---
@@ -164,6 +164,31 @@ eval 时机：每轮收束点（conversation/turn-settled，链跑 await——�
 | 手工触发 | session/archive RPC（cr-1188 受理语义）不经过触发器——用户显式指令恒直达 |
 | 与阈值口径的关系 | token-threshold 仍是缺省注册——「三口径收敛」（V2 P4/C5 根修）语义不变，只是从「唯一机制」变「机制之一」 |
 
+### 2.9 空闲压缩（cr-1989 2026-12-24）
+
+**动机**：供应商隐式前缀缓存（z.ai 实测）空闲保留 51–78 分钟；大会话（活跃估算 200K–370K）空闲超过保留窗后，下一次用户 run 要付一次全文未命中。收束点触发器只看「超不超阈」——一个 300K 的会话在 1M 预算下可以一直不压缩，直到缓存过期后由用户付全价。空闲压缩 = **在缓存仍热时主动发起整理轮**：整理轮的全文读取走缓存价，边界落后下一 run 从小前缀起步（实测：空闲 54 分钟前压缩，下一 run 只 miss 新前缀 29–48K，而非 200–370K）。
+
+**不是触发器注册**（不走 §2.8 的 `shouldTrigger`——收束点只在一轮结束时求值，而空闲压缩恰恰要在**没有 run** 的时刻发起），而是 archive 行自带的一条独立节拍：
+
+```
+活动锚：lastActivityAt[uuid] = { at, activeTokens }——收束点 triggerCtxOf 写（活跃估算本来就在此算，
+        不多读账本）；压缩收束 completedOf 重锚为 0 token（刚压缩过 = 不是候选）。
+tick（60s，unref，随 fiber 回收）：遍历活动锚 → idleCompactDue 命中 → requestArchive(uuid)（非 priority，
+        队尾——不插用户 run 的队）→ break。每 tick 至多 1 个整理轮。
+续命：idleCompactPending()——存在 enabled ∧ activeTokens ≥ minTokens ∧ now − at < afterMin + windowMin 分
+      的会话 → 壳 idle-exit 探针第 ⑤ 条阻止收割（壳 15 分钟 idle-exit，54 分钟的定时器若无续命永远不会响）。
+```
+
+| 设计点 | 裁决 |
+|---|---|
+| 参数 | `settings.archive.idleCompactEnabled`(bool, true) / `idleCompactAfterMin`(54) / `idleCompactWindowMin`(6) / `idleCompactMinTokens`(200000)——归档声明面（ac-archive-core global-config）同组，取值序与归档预算同口径（Agent 层 archive.json → 全局层 → 缺省）；无会话层（壳进程级节拍） |
+| 窗口语义 | 空闲 ∈ [afterMin, afterMin + windowMin) 才触发；**上界是红线**——出窗永不触发（缓存已过期，整理不再省；陈旧会话天然排除）。tick 顺带清掉出窗的锚（表有界） |
+| 红线 A：不扫目录 | 候选只认本壳内存里见过的会话（收束点载荷新增的活动锚）——**绝不**枚举 sessions/ 或会话清单找候选。cr-1888 的事故面（阈值变 → 全量重评 → 集中整理轮 → 31 并发 429 全灭）不得以任何形式复活；壳换代丢内存态 = 本次不触发（best-effort，下一次收束点重新建锚） |
+| 红线 B：窗口有界 | 见上；参数调大只平移窗口，不改变「出窗永不触发」 |
+| 红线 C：闸门不绕 | 走 `requestArchive` 唯一编排入口——在途合并（pending）/ 冷却（COMPACTION_COOLDOWN_MS 10 分）/ 整理轮并发闸（reviewInFlight / reviewQueue）全部生效；`idleCompactDue` 自身也判 pending 与冷却（纯函数可单测，不等编排拒绝）。每 tick 至多发起 1 个：多会话同拍达窗时逐分钟错开 |
+| 自然收口 | 整理轮是 run → 收束点更新活动锚；成功后活跃估算变小（< minTokens）→ 不再 pending、不再触发 → 15 分钟后正常 idle-exit。失败（review-failed）→ 冷却锚 + 重锚 → 最早再过一个完整 afterMin 才可能重试（有界，不叠加失败） |
+| 可观测 | 命中时壳 stderr 一行 `[archive] 空闲压缩（cr-1989）：<uuid8> 活跃估算 N token，空闲 M 分——趁缓存过期前整理`（info 级 logger 不落 stderr，cr-1941 口径） |
+
 ## 3. 与代码的映射点（实施批切分）
 
 | 批 | 改动面包 | 内容 |
@@ -263,4 +288,6 @@ eval 时机：每轮收束点（conversation/turn-settled，链跑 await——�
 | 22 | 归档未发生的可见性 | **壳 logger warn/error 落 stderr + archive/completed 带 reason**（cr-1941）：`installStderrLogExporter`（apps/shell/boot.ts）把 warn/error 以 `[shell] <type> <name>:` 写 stderr——宿主 orchestrate 既有捕获面（shell-<agent>.log 滚动 + 转控制台）；完成广播载荷带 `reason`（summary / carried / stale / carrier-absent / no-summary / review-failed），前端对 no-summary / review-failed 报「归档未完成」（tone error） | 现场：首代不落边界的 warn 在 .runtime/logs 零记录——ConsoleExporter 只写 stdout，宿主 adopted 后 stdout 行订阅面 `onLine()` 零调用方（cr-1129 批 4 后）= 无 sink（cr-1123 计划把它列为「可选优化」的前提「批 4 后自然可见」未成立）；且 cordis 把 WARN 编在 INFO 之上，缺省 INFO 门的 exporter 收不到 warn。前端 `archived===0` 把「归档未发生」与「未超保留水位」同报「记忆整理完成」。载体无 output 键致模型防御式打印必撞 undefined——记待议，不在本 CR |
 | 23 | 整理轮前缀稳定 | **载体声明写进归档请求行，契约轮吃冻结段**（cr-1942，取代 cr-1938 的实现形态）：system 冻结字节不动；`reviewPrompt` 第 1 条追加「调用方式」句（`session_digest({ text })` 不在常驻 SDK 索引、本轮直接可调）；删 driveRun 的 `deliverable.via 在场 → frozen = undefined` | cr-1938 现场求值形态实测 cacheHit=0 vs 前轮 11.7K——system 在 history 之前，改 system 任一字节 = 其后整段 history 缓存一并失效，每次归档多付一次 ~15K 全价前缀。可行性：校验面 `projectionFace` 按 call.meta 现算、载体可达，cr-1938 的唯一理由（可见性）由请求行承担。预期命中 ≈ 12.6K（system + history），丢失只剩请求行 + 载体声明 ≈ 1K |
 | 24 | 自主压缩的在途 run 轨迹 | **发起 run 的行不进物理回收集**（`archiveAndRebuild` opts.keepRun，cr-1982）：fold 的 run 伪行由主日志 run 事实重建（`readDomainFacts` 不读归档段）；长 run 中途自主压缩时伪行体量 > keep×1.5 → keep 只剩伪行 → 兜底闸取末 20 条真实行 → run 更早的行划入归档集（边界盖过它们）→ 阴影体量超回收闸即搬段 → 下一 run 回放缺前半步（初测：8 步只剩 6 步的 content 行）。keepRun 只排除物理回收，逻辑出清照旧；run 收束后的下一次压缩照常出清 | 裁决 ⑥ 验证点坐实：提案预期「前半由摘要承载、后半由轨迹承载」，发起方裁决改为轨迹必须完整。残余（非本 CR 引入）：run 收束后的下一次压缩若边界落在该 run 中段（伪行进 keep、早期行进归档集），早期行被回收而伪行仍活跃——同类缺步面在既有流程已存在，候选修法 = 回收集排除未出清 run 的行，待裁 |
+| 25 | 大会话的缓存过期税 | **空闲压缩**（cr-1989，§2.9）：archive 行活动锚（收束点写）+ 60s tick + `idleCompactDue` 纯函数（ac-archive-core `idle-compact.ts`）→ `requestArchive`（非 priority）；壳 idle-exit 探针第 ⑤ 条按 `idleCompactPending` 续命到窗口关闭 | z.ai 隐式前缀缓存空闲保留实测 51–78 分钟；300K 会话在 1M 预算下收束点不触发，缓存过期后用户付全文未命中。在 54 分（窗内、离下界有余量）发起整理轮：整理轮全文走缓存价，下一 run 只 miss 新前缀（实测 29–48K）。不做触发器注册（收束点只在 run 结束时求值，而本机制要在无 run 时发起）；不扫目录（cr-1888 红线——候选只认壳内存里见过的会话）；窗口 [54, 60) 有界、出窗永不触发；每 tick 至多 1 个；闸门全复用。壳 15 分钟 idle-exit 是关键约束——无第 ⑤ 条续命定时器永远不会响；续命最长 afterMin + windowMin 分，出窗即放行收割 |
+
 

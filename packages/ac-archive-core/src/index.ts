@@ -26,6 +26,8 @@ import { estimateTokens } from 'ac-text-budget';
 export * from './projection.ts';
 // cr-1876：模型上下文窗口（归档预算的物理上限面——手配 / 400 自学习 / 假定 256K）
 export * from './model-window.ts';
+// cr-1989：空闲压缩判定（趁供应商前缀缓存过期前发起整理轮——窗口有界、仅内存内会话）
+export * from './idle-compact.ts';
 
 /** 归档相关预算（缺省值对齐 src DEFAULT_SESSION_CFG） */
 export interface ArchiveBudgets {

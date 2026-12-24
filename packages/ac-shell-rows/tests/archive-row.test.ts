@@ -2112,3 +2112,121 @@ describe('cr-1982 自主压缩（session_digest 非整理轮形态）', () => {
   }, 10_000);
 });
 
+// —— 空闲压缩（cr-1989）——
+// 候选 = 本壳内存里见过的会话（收束点活动锚），tick 60s、窗口 [afterMin, afterMin + windowMin)、
+// 每 tick 至多 1 个、复用 requestArchive（非 priority——队尾，不插用户 run 的队）；探针续命面
+// idleCompactPending 窗口未关为真。假定时器只伪造 setInterval / Date（setTimeout 保真——账本 I/O
+// 与编排等待窗照常）。
+describe('空闲压缩（cr-1989）', () => {
+  const MIN = 60_000;
+  const anchorsOf = (h: { archive: ArchiveShellService }) =>
+    (h.archive as unknown as { lastActivityAt: Map<string, { at: number; activeTokens: number }> }).lastActivityAt;
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('收束点记活动锚 → 空闲 54 分 tick 命中 → 整理信恰好 1 次（非 priority）→ 出窗再推进不再触发；pending 窗口内真、出窗假', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    seedAgent('idle1989', { archive: { maxContextTokens: 1_000_000, idleCompactMinTokens: 1_000 } });
+    const h = await bootShellRows('idle1989');
+    try {
+      const uuid = 'user~idle1989';
+      await seedBulkyConversation(h.ledger, uuid, 'idle1989', 6);
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, Promise<void>> }).pending;
+      const compactions = () => readLedger(path.join(ROOT, 'agents', 'idle1989', 'sessions', uuid)).rows.filter((r) => (r as { type?: string }).type === 'compaction').length;
+      // 非整理轮收束点：未超阈（500K）不触发归档，但活动锚记下「此刻 ~3K token」
+      await ctx.parallel('conversation/turn-settled', { agentId: 'idle1989', conversationId: uuid, run: 'run-t-1' });
+      expect(h.stub.seenRunIds).toEqual([]);
+      expect(anchorsOf(h).get(uuid)?.activeTokens).toBeGreaterThan(1_000);
+      expect(h.archive.idleCompactPending()).toBe(true); // 窗口内（0 分）——壳 idle-exit 探针据此续命
+      expect(h.archive.idleCompactPending()).toBe(true); // 幂等读（探针每 30s 调一次）
+      await vi.advanceTimersByTimeAsync(53 * MIN);
+      expect(h.stub.seenRunIds).toEqual([]); // 未到 afterMin
+      expect(h.archive.idleCompactPending()).toBe(true);
+      await vi.advanceTimersByTimeAsync(2 * MIN); // 54 分：tick 命中 → requestArchive → 整理轮（stub 同步跑完）
+      for (let i = 0; i < 200 && (pendingOf().has(uuid) || h.stub.seenRunIds.length === 0); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(h.stub.seenRunIds.length).toBe(1); // 恰好 1 次
+      expect(h.stub.seenPriorities).toEqual([undefined]); // 非 priority——手工归档同款队尾，不插用户 run 的队
+      expect(compactions()).toBe(1);
+      expect(anchorsOf(h).get(uuid)?.activeTokens).toBe(0); // 压缩收束重锚 0 token
+      expect(h.archive.idleCompactPending()).toBe(false); // 不再待压缩 → 15 分钟后正常 idle-exit
+      // 再推进 10 分（相对原收束点出窗 60 分）：无新收束点 → 不再触发
+      await vi.advanceTimersByTimeAsync(10 * MIN);
+      expect(h.stub.seenRunIds.length).toBe(1);
+      expect(compactions()).toBe(1);
+      expect(anchorsOf(h).has(uuid)).toBe(true); // 锚以重锚时刻（54 分）计窗——此刻才过 10 分
+      // 再推进 51 分（相对重锚时刻满 60 分 = 出窗）：tick 清掉该锚（表有界），全程无第二次整理
+      await vi.advanceTimersByTimeAsync(51 * MIN);
+      expect(anchorsOf(h).has(uuid)).toBe(false);
+      expect(h.stub.seenRunIds.length).toBe(1);
+      expect(compactions()).toBe(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it('窗口边界由探针面直读：59 分 pending 真、60 分（上界）假——不跑 tick（setSystemTime 只拨钟）', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    seedAgent('idleWin', { archive: { maxContextTokens: 1_000_000, idleCompactMinTokens: 1_000 } });
+    const h = await bootShellRows('idleWin');
+    try {
+      const uuid = 'user~idleWin';
+      await seedBulkyConversation(h.ledger, uuid, 'idleWin', 6);
+      await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'idleWin', conversationId: uuid, run: 'run-w-1' });
+      const base = Date.now();
+      vi.setSystemTime(base + 59 * MIN);
+      expect(h.archive.idleCompactPending()).toBe(true);
+      vi.setSystemTime(base + 60 * MIN);
+      expect(h.archive.idleCompactPending()).toBe(false); // 出窗 = 缓存已过期，不阻止收割
+    } finally {
+      await h.dispose();
+    }
+  }, 20_000);
+
+  it('enabled=false：pending 恒假且 tick 不触发；minTokens 门槛下的会话也不触发', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    seedAgent('idleOff', { archive: { maxContextTokens: 1_000_000, idleCompactEnabled: false, idleCompactMinTokens: 1_000 } });
+    const h = await bootShellRows('idleOff');
+    try {
+      const uuid = 'user~idleOff';
+      await seedBulkyConversation(h.ledger, uuid, 'idleOff', 6);
+      await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'idleOff', conversationId: uuid, run: 'run-o-1' });
+      expect(anchorsOf(h).has(uuid)).toBe(true); // 锚照记（关闭只是不触发）
+      expect(h.archive.idleCompactPending()).toBe(false);
+      await vi.advanceTimersByTimeAsync(70 * MIN);
+      expect(h.stub.seenRunIds).toEqual([]);
+      // 门槛：关闭改回开启但 minTokens 高于会话 → 不触发
+      fs.writeFileSync(path.join(ROOT, 'agents', 'idleOff', 'archive.json'), JSON.stringify({ maxContextTokens: 1_000_000, idleCompactMinTokens: 10_000_000 }), 'utf-8');
+      await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
+        .parallel('conversation/turn-settled', { agentId: 'idleOff', conversationId: uuid, run: 'run-o-2' });
+      expect(h.archive.idleCompactPending()).toBe(false);
+      await vi.advanceTimersByTimeAsync(70 * MIN);
+      expect(h.stub.seenRunIds).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it('冷却不绕过：收束点触发归档（冷却锚）后立刻到点的空闲压缩被拒，冷却过后才放行', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    seedAgent('idleCool', { archive: { maxContextTokens: 100, archiveTokenRatio: 0.5, keepRecentRatio: 0.03, idleCompactMinTokens: 1_000 } });
+    const h = await bootShellRows('idleCool');
+    try {
+      const uuid = 'user~idleCool';
+      await seedBulkyConversation(h.ledger, uuid, 'idleCool', 6);
+      const ctx = h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> };
+      const pendingOf = () => (h.archive as unknown as { pending: Map<string, Promise<void>> }).pending;
+      // 超阈 → 收束点触发归档（第 1 次整理轮）→ completedOf 重锚 0 token + 冷却锚
+      await ctx.parallel('conversation/turn-settled', { agentId: 'idleCool', conversationId: uuid, run: 'run-c-1' });
+      for (let i = 0; i < 200 && pendingOf().has(uuid); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(h.stub.seenRunIds.length).toBe(1);
+      expect(h.archive.idleCompactPending()).toBe(false); // 重锚 0 token：刚压缩过的会话不是候选
+      await vi.advanceTimersByTimeAsync(70 * MIN);
+      expect(h.stub.seenRunIds.length).toBe(1); // 全程不再触发
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+});
+
