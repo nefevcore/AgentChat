@@ -96,8 +96,8 @@ export function isTransientNetworkError(err: unknown): boolean {
 /** LLM HTTP 错误的机器可读分类 */
 export type LlmHttpErrorKind =
   | 'AUTH'          // 401/403：凭据失效或无权
-  | 'QUOTA'         // 配额耗尽（余额/订阅限额）
-  | 'RATE_LIMIT'    // 429：限流（可重试，尊重 Retry-After）
+  | 'QUOTA'         // 配额耗尽（余额/订阅限额；含 429 形态的「使用上限」——cr-2007）
+  | 'RATE_LIMIT'    // 429：限流（可重试，尊重 Retry-After；每分钟配额文案也归此）
   | 'INVALID'       // 400/404/413：请求或配置错误（重试无意义）
   | 'SERVER';       // 5xx：服务端故障（可重试）
 
@@ -121,11 +121,21 @@ export class LlmHttpError extends Error {
   }
 }
 
+/** 配额耗尽文案（任意状态码的兜底判据：余额 / 欠费 / 配额 / 使用上限——部分网关把余额类错误走 400 文案） */
+const QUOTA_TEXT = /quota|insufficient[_ ]balance|余额不足|arrears|使用上限/i;
+
+/**
+ * 429 形态只认「耗尽」强信号（cr-2007）：zai 1310「已达到每周/每月使用上限」、OpenAI insufficient_quota「exceeded your current quota」、
+ * 余额 / 欠费类——到重置 / 充值前重试无益，判 QUOTA（不重试、告警归额度类）。裸 quota 不算：Gemini 每分钟配额的 429 文案也写
+ * "Quota exceeded for metric … per minute"，那是限流不是耗尽，仍走 RATE_LIMIT（可重试）。
+ */
+const QUOTA_EXHAUSTED_TEXT = /exceeded your current quota|insufficient_quota|使用上限|insufficient[_ ]balance|余额不足|arrears|credit balance/i;
+
 /** 状态码 + 文案 → 机器可读分类（文案兜底：部分网关 429 也走 400 文案） */
 function classifyLlmHttpStatus(status: number, message: string): LlmHttpErrorKind {
   if (status === 401 || status === 403) return 'AUTH';
-  if (status === 429) return 'RATE_LIMIT';
-  if (status === 402 || /quota|insufficient[_ ]balance|余额不足|arrears/i.test(message)) return 'QUOTA';
+  if (status === 429) return QUOTA_EXHAUSTED_TEXT.test(message) ? 'QUOTA' : 'RATE_LIMIT';
+  if (status === 402 || QUOTA_TEXT.test(message)) return 'QUOTA';
   if (status === 408) return 'SERVER';
   if (status >= 500) return 'SERVER';
   return 'INVALID'; // 400/404/413/422…
@@ -145,7 +155,7 @@ const LLM_HTTP_TEXT = /^LLM HTTP (\d{3}):/;
 export function classifyLlmErrorText(message: string): LlmErrorTextKind {
   const m = LLM_HTTP_TEXT.exec(message.trim());
   if (m !== null) return classifyLlmHttpStatus(Number(m[1]), message);
-  return /quota|insufficient[_ ]balance|余额不足|arrears/i.test(message) ? 'QUOTA' : 'UNKNOWN';
+  return QUOTA_TEXT.test(message) ? 'QUOTA' : 'UNKNOWN';
 }
 
 /**

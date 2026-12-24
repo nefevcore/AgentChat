@@ -122,6 +122,19 @@ describe('LlmHttpError 分类（cr-98）', () => {
     expect(isRetryableLlmHttpError(new Error('plain'))).toBe(false);
   });
 
+  // cr-2007：429 形态的配额耗尽——耗尽强信号判 QUOTA（不可重试、告警归额度类）；每分钟配额 / 普通限流文案仍 RATE_LIMIT
+  it('429 + 使用上限 / exceeded your current quota / insufficient_balance → QUOTA；429 + 每分钟 quota / slow down → RATE_LIMIT', () => {
+    const zai = new LlmHttpError(429, 'LLM HTTP 429: {"error":{"code":"1310","message":"您已达到每周/每月使用上限，您的限额将在 2026-12-26 11:12:17 重置。"}}');
+    expect(zai.kind).toBe('QUOTA');
+    expect(isRetryableLlmHttpError(zai)).toBe(false);
+    expect(new LlmHttpError(429, 'You exceeded your current quota, please check your plan and billing details').kind).toBe('QUOTA');
+    expect(new LlmHttpError(429, 'insufficient_balance').kind).toBe('QUOTA');
+    expect(new LlmHttpError(429, 'Quota exceeded for metric: generate_content_requests_per_minute').kind).toBe('RATE_LIMIT');
+    expect(new LlmHttpError(429, 'Rate limit reached for gpt-4o').kind).toBe('RATE_LIMIT');
+    // 非 429 路径不受影响：裸 quota 文案仍兜底 QUOTA，429 裸 quota 不算
+    expect(new LlmHttpError(400, 'quota').kind).toBe('QUOTA');
+  });
+
   it('parseRetryAfter：秒数与 HTTP 日期；上限 5 分钟；垃圾值 undefined', () => {
     expect(parseRetryAfter('2')).toBe(2000);
     expect(parseRetryAfter(' 3 ')).toBe(3000);
@@ -152,10 +165,14 @@ describe('classifyLlmErrorText（cr-1984）', () => {
     expect(classifyLlmErrorText('LLM HTTP 500: boom')).toBe('SERVER');
     expect(classifyLlmErrorText('LLM HTTP 400: bad')).toBe('INVALID');
     expect(classifyLlmErrorText('  LLM HTTP 403: forbidden ← cause: x')).toBe('AUTH'); // 前导空白 / cause 链尾
+    // cr-2007：带前缀的 429「使用上限」= QUOTA（与 LlmHttpError.kind 同判）；每分钟配额的 429 仍是限流
+    expect(classifyLlmErrorText('LLM HTTP 429: 您已达到每周/每月使用上限，您的限额将在 2026-12-26 11:12:17 重置。')).toBe('QUOTA');
+    expect(classifyLlmErrorText('LLM HTTP 429: Quota exceeded for metric: requests_per_minute')).toBe('RATE_LIMIT');
   });
   it('无前缀：余额类文案兜底 QUOTA；其余 UNKNOWN（describeError 展开的 cause 链 / 空响应文案）', () => {
     expect(classifyLlmErrorText('insufficient_balance for project')).toBe('QUOTA');
     expect(classifyLlmErrorText('余额不足')).toBe('QUOTA');
+    expect(classifyLlmErrorText('您已达到每周/每月使用上限')).toBe('QUOTA'); // cr-2007
     expect(classifyLlmErrorText('fetch failed ← ECONNRESET: x')).toBe('UNKNOWN');
     expect(classifyLlmErrorText('模型返回空响应')).toBe('UNKNOWN');
     expect(classifyLlmErrorText('')).toBe('UNKNOWN');

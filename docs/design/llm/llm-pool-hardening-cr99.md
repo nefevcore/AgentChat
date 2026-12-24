@@ -1,7 +1,7 @@
 # 模型池加固记录（llm-pool-hardening-cr99）
 
 > 性质：域深设计——模型池（`ac-llm-pool`）加固记录：三脆弱点 + 三缺口的修法与边界裁决（cr-99，2026-10-01）。
-> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
+> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
 > 读者：动模型池、路由消歧、传输键或连接健康面的开发者。
 
 背景：模型池设计评估（对齐 pi-ai 对照）识别出三个真实缺口与三个结构性
@@ -64,6 +64,11 @@ stats 透出（观测面）。发现端点容量回写（协议库 listModels �
 修法：`LlmService.lastErrors`（provider → {kind, at, message}），dispatch 最终
 失败时记录（LlmHttpError 结构化分类，其余 UNKNOWN），`LlmProviderStats.lastError`
 透出。前端徽章消费（AUTH=换 key / RATE_LIMIT=稍后 / QUOTA=充值）待 UI 批次。
+
+分类修正（cr-2007）：`classifyLlmHttpStatus` 对 429 先看「耗尽」强信号——zai 1310「已达到每周/每月使用上限」、
+OpenAI insufficient_quota（exceeded your current quota）、余额 / 欠费类判 QUOTA（不重试、告警归额度类〔主体 provider〕、
+`list_models` 标不健康连接）；裸 `quota` 不算——Gemini 每分钟配额的 429 文案「Quota exceeded for metric … per minute」
+是限流不是耗尽，仍 RATE_LIMIT。非 429 路径的文案兜底不变，两条路径共用 `QUOTA_TEXT`（补「使用上限」）。
 
 首字延迟遥测（cr-1631）：`LlmProviderStats.ttft`（`LlmTtftStats`）——
 dispatch 按尝试计时，请求发起 → 首个有效载荷片到达；按 provider 入滚动

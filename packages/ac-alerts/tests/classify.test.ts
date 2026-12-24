@@ -21,6 +21,8 @@ describe('signalOfRunSettled（run/settled 投影行文案分类）', () => {
     expect(q!.detail!.length).toBe(DETAIL_MAX_CHARS + 1); // 截断 + 省略号
     expect(signalOfRunSettled({ agent: 'a', finish: 'error', error: 'LLM HTTP 401: invalid api key', provider: 'glm' })).toMatchObject({ kind: 'auth', subject: 'glm' });
     expect(signalOfRunSettled({ agent: 'a', finish: 'error', error: 'LLM HTTP 429: slow down', provider: 'glm' })).toMatchObject({ kind: 'rate-limit', subject: 'glm' });
+    // cr-2007：429 形态的「每周/每月使用上限」是配额耗尽不是限流——归额度类（主体 provider，到重置前不自愈）
+    expect(signalOfRunSettled({ agent: 'a', finish: 'error', error: 'LLM HTTP 429: {"error":{"code":"1310","message":"您已达到每周/每月使用上限，您的限额将在 2026-12-26 11:12:17 重置。"}}', provider: 'zai-coding-cn-addon' })).toMatchObject({ kind: 'quota', subject: 'zai-coding-cn-addon' });
     // 文案兜底（ac-error-core 单源）：无 HTTP 前缀但含余额类词 = 额度
     expect(signalOfRunSettled({ agent: 'a', finish: 'error', error: 'insufficient_balance', provider: 'glm' })).toMatchObject({ kind: 'quota', subject: 'glm' });
   });
