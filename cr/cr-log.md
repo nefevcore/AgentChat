@@ -2023,4 +2023,6 @@
 - 【cr-2002 2026-12-24 并发闸不再把父会话自己算成在飞任务（定时唤醒信封把本会话登记进 delegations/，activeSpawnCount 按 isRunActive 全数——max 3 实际只能跑 2 子）；busy 回执附 holders 占位者清单】
 - 【cr-2003 2026-12-24 spawn_subagent / define_executor 的 model 校验：不在连接池 → ok:false 附 roster（不再铸一个注定失败的任务）；连接最近 AUTH/QUOTA 失败随回执告警；read_agent_info 自查带生效模型 + 连接池可用模型清单】
 - 【cr-2004 2026-12-24 子 Agent 进度停滞看门狗：在飞任务 N 分钟无步进 → 向 lead 会话投一次停滞通知（settings.subagent.stallNotifyMs）；subagents 列清单加 active 过滤】
+- 【cr-2005 2026-12-24 可用模型清单改为独立工具 list_models（从 read_agent_info 自查里拆出——工具名自解释，不必在 spawn_subagent / define_executor 的参数描述与报错里写引导）；保留字表 / 图标表登记】
+- 【cr-2006 2026-12-24 自主压缩跨边界 run 改步级出清：回放/估算按步粒度 shadow（前半摘要承载、后半轨迹承载）、边界对齐步末不拆 tool 对、图片附件计入估算——cr-1982 裁决⑥修正】
 

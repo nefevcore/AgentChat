@@ -5341,6 +5341,24 @@
     "#subagent"
    ],
    "refs": []
+  },
+  "2005": {
+   "status": "done",
+   "scopes": [
+    "#subagent",
+    "#llm"
+   ],
+   "refs": []
+  },
+  "2006": {
+   "status": "doing",
+   "scopes": [
+    "#session",
+    "#archive"
+   ],
+   "refs": [
+    1982
+   ]
   }
  }
 }
