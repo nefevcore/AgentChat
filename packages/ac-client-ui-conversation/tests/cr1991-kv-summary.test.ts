@@ -33,42 +33,49 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
     expect(kvSummaryOf([]).hitRate).toBeNull();
   });
 
-  it('有 run 序号：只认每轮首请求——步 1+ 命中 <50% 不算冷启动；首请求 <50% 算', () => {
+  it('有 run 序号：只认每轮首请求——步 1+ 命中 <50% 不算冷启动；轮 1 首请求 <50% 算', () => {
     const s = kvSummaryOf([
-      pt(0, 0, 100, 0),        // 轮 0 首请求：0% → 冷启动
+      pt(0, 0, 100, 0),        // 会话首请求：0% 但不算（见下一用例）
       pt(1, 60, 50, 0),        // 轮 0 步 1：54.5% → 不是
       pt(2, 40, 60, 0),        // 轮 0 步 2：40% 但非首请求 → 不是（run 序号口径）
-      pt(3, 100, 2, 1),        // 轮 1 首请求：热
+      pt(3, 0, 100, 1),        // 轮 1 首请求：0% → 冷启动
     ]);
     expect(s.runs).toBe(2);
     expect(s.runStarts).toEqual([0, 3]);
-    expect(s.coldStarts.map((c) => c.i)).toEqual([0]);
-    expect(s.coldStarts[0].run).toBe(0);
-    expect(s.coldStarts[0].gapMin).toBeNull(); // 首步无「上一步」
+    expect(s.coldStarts.map((c) => c.i)).toEqual([3]);
+    expect(s.coldStarts[0].run).toBe(1);
+    expect(s.coldStarts[0].gapMin).toBe(1); // 距上一步（步 2 在第 2 分）
+  });
+
+  it('cr-1994：会话首请求不算冷启动——新会话第一个请求必然无缓存可命中（两种口径都跳）', () => {
+    expect(kvSummaryOf([pt(0, 0, 100_000, 0), pt(1, 100_000, 2_000, 0)]).coldStarts).toEqual([]);
+    expect(kvSummaryOf([pt(0, 0, 100_000), pt(1, 100_000, 2_000)]).coldStarts).toEqual([]); // 旧宿主口径
+    expect(kvSummaryOf([pt(0, 0, 100_000, 0)]).coldStarts).toEqual([]);
   });
 
   it('无 run 序号（旧宿主）：逐点判 <50%，run 按回落分界计', () => {
     const s = kvSummaryOf([pt(0, 0, 100), pt(2, 40, 60), pt(30, 100, 1)]);
-    expect(s.coldStarts.map((c) => c.i)).toEqual([0, 1]);
-    expect(s.coldStarts[1].run).toBe(0); // 回落分界只有 [0]——30 分那点才是新轮
+    expect(s.coldStarts.map((c) => c.i)).toEqual([1]); // 首请求不算（cr-1994）
+    expect(s.coldStarts[0].run).toBe(0); // 回落分界只有 [0, 2]——30 分那点才是新轮
     expect(s.runs).toBe(2);
   });
 
   it('推测原因：间隔 ≥ 50 分 → 空闲过期；压缩收束 3 分内 → 压缩后首请求；其余 → 其他', () => {
     const compactions = [{ endTs: T0 + 100 * MIN + 30_000 }];
     const s = kvSummaryOf([
-      pt(0, 0, 100, 0),         // 首步：无间隔、无压缩 → other
+      pt(0, 0, 100, 0),         // 会话首请求：不算（cr-1994）
       pt(60, 0, 100, 1),        // 隔 60 分 → idle
+      pt(61, 0, 50, 1),         // 同轮步 1：40% 非首请求 → 不算
       pt(101, 0, 50, 2),        // 压缩后 30 秒 → compaction
     ], compactions);
-    expect(s.coldStarts.map((c) => c.cause)).toEqual(['other', 'idle', 'compaction']);
-    expect(s.coldStarts[1].gapMin).toBe(60);
-    expect(s.coldStarts[1].causeText).toContain('空闲 60 分');
-    expect(s.coldStarts[2].causeText).toContain('压缩后首请求');
+    expect(s.coldStarts.map((c) => c.cause)).toEqual(['idle', 'compaction']);
+    expect(s.coldStarts[0].gapMin).toBe(60);
+    expect(s.coldStarts[0].causeText).toContain('空闲 60 分');
+    expect(s.coldStarts[1].causeText).toContain('压缩后首请求');
     // 压缩窗口边界（间隔 < 50 分排除 idle 分支）：压缩后恰 3 分算、3.5 分不算
     const c36 = [{ endTs: T0 + 36 * MIN }];
-    expect(kvSummaryOf([pt(0, 0, 1, 0), pt(39, 0, 1, 1)], c36).coldStarts[1].cause).toBe('compaction');
-    expect(kvSummaryOf([pt(0, 0, 1, 0), pt(39.5, 0, 1, 1)], c36).coldStarts[1].cause).toBe('other');
+    expect(kvSummaryOf([pt(0, 0, 1, 0), pt(39, 0, 1, 1)], c36).coldStarts[0].cause).toBe('compaction');
+    expect(kvSummaryOf([pt(0, 0, 1, 0), pt(39.5, 0, 1, 1)], c36).coldStarts[0].cause).toBe('other');
     expect(KV_IDLE_GAP_MIN).toBe(50);
     expect(KV_COMPACTION_WINDOW_MS).toBe(3 * 60_000);
   });

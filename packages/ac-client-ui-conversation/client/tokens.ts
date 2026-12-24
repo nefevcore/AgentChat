@@ -199,7 +199,7 @@ export function downsampleKvSteps(points: KvTimelinePoint[], maxSamples = 440): 
 // 的是：冷启动次数（看事件数而非平均）、未命中总量（按全价付的 token）、
 // 以及每次冷启动的推测原因（按间隔 / 压缩时刻归因——报告同款规则，推测非事实）。
 
-/** 冷启动判定：首请求命中率低于本值（报告口径 <50%） */
+/** 冷启动判定：每轮首请求命中率低于本值（报告口径 <50%）；会话首请求不计（cr-1994） */
 export const KV_COLD_RATE = 0.5;
 /** 与上一步间隔 ≥ 本分钟数 → 推测「空闲过期」（实测保留 51–78 分，取下界内） */
 export const KV_IDLE_GAP_MIN = 50;
@@ -274,6 +274,9 @@ export function kvSummaryOf(points: KvTimelinePoint[], compactions: Array<{ endT
     if (total <= 0) continue;
     const rate = p.hit / total;
     if (rate >= KV_COLD_RATE) continue;
+    // cr-1994：会话首请求不算——新会话第一个请求前面没有任何东西可命中，是「必然」
+    // 不是冷启动（计入会让每个新会话一开场就报一次红字）
+    if (i === 0) continue;
     // 有 run 序号 = 只认每轮首请求；无（旧宿主）= 逐点判（步 1+ 常态 ≥99%，<50% 几乎只在首请求）
     if (hasRun && !runStartSet.has(i)) continue;
     const gapMin = i > 0 ? (p.ts - points[i - 1].ts) / 60_000 : null;
