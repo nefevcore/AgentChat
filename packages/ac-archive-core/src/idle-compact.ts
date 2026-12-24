@@ -4,7 +4,7 @@
 // 动机：供应商隐式前缀缓存（z.ai 实测）空闲保留 51–78 分钟；大会话（活跃估算
 // 200K–370K）空闲超过保留窗后，下一次用户 run 要付一次全文未命中。在缓存仍热
 // 时发起整理轮（整理轮的全文读取走缓存价），边界落后下一 run 从小前缀起步
-//（实测：空闲 54 分钟前压缩，下一 run 只 miss 新前缀 29–48K）。
+//（实测：缓存仍热时压缩，下一 run 只 miss 新前缀 29–48K）。
 //
 // 本模块 = 判定纯函数 + 缺省参数（零 cordis / fs 依赖）：候选发现、活动锚、
 // 定时器与续命探针都住消费方（ac-shell-rows archive.ts）。红线：
@@ -14,10 +14,10 @@
 //    （陈旧会话天然排除——缓存早已过期，整理轮全文读取不再省）。
 // ============================================================
 
-/** 空闲压缩参数（settings.archive.idleCompact*；缺省 = 54 分钟起、6 分钟窗、200K 门槛） */
+/** 空闲压缩参数（settings.archive.idleCompact*；缺省 = 45 分钟起、6 分钟窗〔[45, 51)——按实测保留下界 51 分倒推，cr-1990〕、200K 门槛） */
 export interface IdleCompactSettings {
   enabled: boolean;
-  /** 空闲多少分钟起触发（缓存保留实测 51–78 分——54 分在保留窗内、离下界有余量） */
+  /** 空闲多少分钟起触发（缓存保留实测 51–78 分；缺省 45 起探、窗 6 止于 51——贴着下界收口，cr-1990 自 54 调低） */
   afterMin: number;
   /** 触发窗宽度（分钟）：窗口 [afterMin, afterMin + windowMin)；每 tick 60s，窗内至多几次机会 */
   windowMin: number;
@@ -27,7 +27,7 @@ export interface IdleCompactSettings {
 
 export const DEFAULT_IDLE_COMPACT: Readonly<IdleCompactSettings> = {
   enabled: true,
-  afterMin: 54,
+  afterMin: 45,
   windowMin: 6,
   minTokens: 200_000,
 };

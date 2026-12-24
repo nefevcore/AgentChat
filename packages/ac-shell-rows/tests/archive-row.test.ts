@@ -2123,7 +2123,7 @@ describe('空闲压缩（cr-1989）', () => {
     (h.archive as unknown as { lastActivityAt: Map<string, { at: number; activeTokens: number }> }).lastActivityAt;
   afterEach(() => { vi.useRealTimers(); });
 
-  it('收束点记活动锚 → 空闲 54 分 tick 命中 → 整理信恰好 1 次（非 priority）→ 出窗再推进不再触发；pending 窗口内真、出窗假', async () => {
+  it('收束点记活动锚 → 空闲 45 分 tick 命中 → 整理信恰好 1 次（非 priority）→ 出窗再推进不再触发；pending 窗口内真、出窗假', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     seedAgent('idle1989', { archive: { maxContextTokens: 1_000_000, idleCompactMinTokens: 1_000 } });
     const h = await bootShellRows('idle1989');
@@ -2139,22 +2139,22 @@ describe('空闲压缩（cr-1989）', () => {
       expect(anchorsOf(h).get(uuid)?.activeTokens).toBeGreaterThan(1_000);
       expect(h.archive.idleCompactPending()).toBe(true); // 窗口内（0 分）——壳 idle-exit 探针据此续命
       expect(h.archive.idleCompactPending()).toBe(true); // 幂等读（探针每 30s 调一次）
-      await vi.advanceTimersByTimeAsync(53 * MIN);
+      await vi.advanceTimersByTimeAsync(44 * MIN);
       expect(h.stub.seenRunIds).toEqual([]); // 未到 afterMin
       expect(h.archive.idleCompactPending()).toBe(true);
-      await vi.advanceTimersByTimeAsync(2 * MIN); // 54 分：tick 命中 → requestArchive → 整理轮（stub 同步跑完）
+      await vi.advanceTimersByTimeAsync(2 * MIN); // 46 分：45 分 tick 已命中 → requestArchive → 整理轮（stub 同步跑完）
       for (let i = 0; i < 200 && (pendingOf().has(uuid) || h.stub.seenRunIds.length === 0); i++) await new Promise((r) => setTimeout(r, 20));
       expect(h.stub.seenRunIds.length).toBe(1); // 恰好 1 次
       expect(h.stub.seenPriorities).toEqual([undefined]); // 非 priority——手工归档同款队尾，不插用户 run 的队
       expect(compactions()).toBe(1);
       expect(anchorsOf(h).get(uuid)?.activeTokens).toBe(0); // 压缩收束重锚 0 token
       expect(h.archive.idleCompactPending()).toBe(false); // 不再待压缩 → 15 分钟后正常 idle-exit
-      // 再推进 10 分（相对原收束点出窗 60 分）：无新收束点 → 不再触发
+      // 再推进 10 分：无新收束点 → 不再触发（重锚 0 token，不是候选）
       await vi.advanceTimersByTimeAsync(10 * MIN);
       expect(h.stub.seenRunIds.length).toBe(1);
       expect(compactions()).toBe(1);
-      expect(anchorsOf(h).has(uuid)).toBe(true); // 锚以重锚时刻（54 分）计窗——此刻才过 10 分
-      // 再推进 51 分（相对重锚时刻满 60 分 = 出窗）：tick 清掉该锚（表有界），全程无第二次整理
+      expect(anchorsOf(h).has(uuid)).toBe(true); // 锚以重锚时刻（~46 分）计窗——此刻才过 10 分
+      // 再推进 51 分（相对重锚时刻 61 分，远出 51 分窗）：tick 清掉该锚（表有界），全程无第二次整理
       await vi.advanceTimersByTimeAsync(51 * MIN);
       expect(anchorsOf(h).has(uuid)).toBe(false);
       expect(h.stub.seenRunIds.length).toBe(1);
@@ -2164,7 +2164,7 @@ describe('空闲压缩（cr-1989）', () => {
     }
   }, 30_000);
 
-  it('窗口边界由探针面直读：59 分 pending 真、60 分（上界）假——不跑 tick（setSystemTime 只拨钟）', async () => {
+  it('窗口边界由探针面直读：50 分 pending 真、51 分（上界 = 实测保留下界）假——不跑 tick（setSystemTime 只拨钟）', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     seedAgent('idleWin', { archive: { maxContextTokens: 1_000_000, idleCompactMinTokens: 1_000 } });
     const h = await bootShellRows('idleWin');
@@ -2174,9 +2174,9 @@ describe('空闲压缩（cr-1989）', () => {
       await (h.ctx as unknown as { parallel(name: string, ...args: unknown[]): Promise<void> })
         .parallel('conversation/turn-settled', { agentId: 'idleWin', conversationId: uuid, run: 'run-w-1' });
       const base = Date.now();
-      vi.setSystemTime(base + 59 * MIN);
+      vi.setSystemTime(base + 50 * MIN);
       expect(h.archive.idleCompactPending()).toBe(true);
-      vi.setSystemTime(base + 60 * MIN);
+      vi.setSystemTime(base + 51 * MIN);
       expect(h.archive.idleCompactPending()).toBe(false); // 出窗 = 缓存已过期，不阻止收割
     } finally {
       await h.dispose();

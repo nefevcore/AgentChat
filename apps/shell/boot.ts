@@ -87,7 +87,7 @@ export function shellIsIdle(ctx: Context): boolean {
   // ④ 活跃 job（jobs running/stopping——壳子进程 job 随进程蒸发，活跃 job 阻止收割）
   const jobs = ctx.get('jobs', false) as { list(): Array<{ status: string }> } | undefined;
   if (jobs !== undefined && jobs.list().some((j) => j.status === 'running' || j.status === 'stopping')) return false;
-  // ⑤ 待空闲压缩（cr-1989）：大会话要在空闲约 54 分钟、供应商前缀缓存过期前发起整理轮
+  // ⑤ 待空闲压缩（cr-1989）：大会话要在空闲 45 分钟起（51 分前）、供应商前缀缓存过期前发起整理轮
   // ——壳 15 分钟就 idle-exit，定时器若无续命永远不会响。archive 行报「窗口未关」
   //（含尚未到点的，它将会触发）即续命到窗口关闭（最长 afterMin + windowMin 分）；
   // 出窗 / 关闭 / 会话太小 = 不阻止，照常收割。archive 行缺席 = 视闲。

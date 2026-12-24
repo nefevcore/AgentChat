@@ -830,10 +830,10 @@
           "key": "settings.archive.idleCompactAfterMin",
           "label": "空闲多少分钟后压缩（分）",
           "type": "number",
-          "description": "会话最近一次收束后空闲满本分钟数即发起整理（缺省 54——落在缓存保留窗内、离下界留余量）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。",
+          "description": "会话最近一次收束后空闲满本分钟数即发起整理（缺省 45——实测保留下界 51 分，45 起探、6 分窗在 51 前收口，cr-1990）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。",
           "min": 0,
           "step": 1,
-          "default": 54
+          "default": 45
         },
         {
           "key": "settings.archive.idleCompactWindowMin",

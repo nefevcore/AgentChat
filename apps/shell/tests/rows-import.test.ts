@@ -316,7 +316,7 @@ describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-
       // 不待压缩（无活动锚）→ 原四条件（空闲）→ 可收割
       expect(archive!.idleCompactPending()).toBe(false);
       expect(shellIsIdle(boot.ctx)).toBe(true);
-      // 注入一条窗口内的活动锚（大会话，刚收束）→ 探针阻止收割（壳 15 分钟 idle-exit 不能在 54 分定时器前把它收走）
+      // 注入一条窗口内的活动锚（大会话，刚收束）→ 探针阻止收割（壳 15 分钟 idle-exit 不能在 45 分定时器前把它收走）
       const anchors = (archive as unknown as { lastActivityAt: Map<string, { at: number; activeTokens: number }> }).lastActivityAt;
       anchors.set('user~idleProbe', { at: Date.now(), activeTokens: 300_000 });
       expect(shellIsIdle(boot.ctx)).toBe(false);

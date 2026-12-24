@@ -41,7 +41,7 @@
 //     archive-summary 行 + 回收判定），不投递整理轮、run-end 不落 submission，
 //     本 run 继续跑完；防滥用四闸（在途 / 10 分钟冷却 / 活跃估算 ≤ 2×keepBudget /
 //     载体侧 text 护栏），冷却锚与收束点共用 → 无双重压缩；
-//   · 空闲压缩（cr-1989）：大会话空闲约 54 分钟（供应商前缀缓存实测保留 51–78 分）
+//   · 空闲压缩（cr-1989）：大会话空闲 45 分钟起、51 分前（供应商前缀缓存实测保留 51–78 分——按下界倒推，cr-1990）
 //     趁缓存未过期发起整理轮——整理轮的全文读取走缓存价，下一 run 从小前缀起步。
 //     候选只认本壳内存里见过的会话（收束点活动锚 triggerCtxOf），每 60s tick 至多
 //     发起 1 个、复用 requestArchive 闸门（pending / 冷却 / 并发闸）；窗口
@@ -705,7 +705,7 @@ export class ArchiveShellService extends Service {
 
   /**
    * 是否有待空闲压缩的大会话（壳 idle-exit 探针第 ⑤ 条续命面，cr-1989）：壳 15 分钟
-   * idle-exit，54 分钟的定时器若无续命永远不会响。窗口未关（含尚未到 afterMin 的——
+   * idle-exit，45 分钟的定时器若无续命永远不会响。窗口未关（含尚未到 afterMin 的——
    * 它将会触发）即阻止收割；出窗 / 关闭 / 会话太小 = 不阻止。最长续命 afterMin + windowMin 分。
    */
   idleCompactPending(): boolean {

@@ -61,7 +61,7 @@ export const globalConfig: GlobalConfigGroup[] = [
         description: '大会话空闲到「空闲多少分钟后压缩」时自动发起一次归档整理——此时供应商的前缀缓存（实测空闲保留 51–78 分钟）仍热，整理轮的全文读取按缓存价计；整理后下一次对话只付新前缀的未命中，而不是整段会话。关闭 = 只在上下文超阈值时归档。',
       },
       { ...budget('idleCompactAfterMin', '空闲多少分钟后压缩（分）', DEFAULT_IDLE_COMPACT.afterMin, false, 1),
-        description: '会话最近一次收束后空闲满本分钟数即发起整理（缺省 54——落在缓存保留窗内、离下界留余量）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。' },
+        description: '会话最近一次收束后空闲满本分钟数即发起整理（缺省 45——实测保留下界 51 分，45 起探、6 分窗在 51 前收口，cr-1990）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。' },
       { ...budget('idleCompactWindowMin', '压缩窗口（分）', DEFAULT_IDLE_COMPACT.windowMin, false, 1), min: 1,
         description: '空闲满起始分钟后的触发窗口长度：窗口 [起始, 起始 + 窗口) 内每分钟检查一次、至多发起一次整理；超过窗口的会话不再触发，等下一次对话收束重新计时。' },
       { ...budget('idleCompactMinTokens', '空闲压缩的会话大小门槛（token）', DEFAULT_IDLE_COMPACT.minTokens, false, 1_000),
