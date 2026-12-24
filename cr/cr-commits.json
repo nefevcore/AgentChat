@@ -1,6 +1,6 @@
 {
- "scannedHead": "f0875cca67c21ea026e5ebcf19ab3c1be5fd2f5c",
- "generatedAt": "2026-12-24T11:40:15.752Z",
+ "scannedHead": "73437d7eee599317a88f1c71665df38d245f69a3",
+ "generatedAt": "2026-12-24T12:21:58.324Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14770,6 +14770,11 @@
     "sha": "e6e345f24fb23103a773d9053416fbd98a03c998",
     "date": "2026-12-24",
     "subject": "refactor(webui): cr-1985 消息卡片精简 / 并源 / 令牌化（UI 美化第二批）——kit 新原语 CollapseLabel / CollapseBody（label 行与左竖线体单源，CardFrame 改用）；工具卡 .tool-output → RawCard（删吸底脚本）、color-mix → rgba、删双份忙指示与死码；用户 / 助手卡动作钮 → IconAction（命中区 ≥ 24）、删 sender 死 props 与 .avatar-fallback；AskCard 自建旋转环 → BusyRing、◻/✓ → Icon、胶囊 → .ui-badge；审批栏 / 队列 dock 的 IconAction / Button 副本 → kit 件；耗时统一 fmtElapsed；错误行与事件行同构左对齐；TodoGlyph 单源；附件缩略图并源；相位色 --phase-*-rgb ×16 与 --diff-* ×4 入令牌；机械令牌化只做等值替换。验收修：diff-stat / 耗时 / 提示图标误放默认插槽整段不渲染 → #meta；用户气泡动作钮嵌套恢复（曾跑到气泡右侧）；拒绝 / 跳过 hover 保 text-1（kit ghost hover 主色）；CollapseLabel line-height inherit + hit-min。新增 13 例 jsdom 渲染测试（回归形态下 6 红自证）。验证：typecheck / webui:typecheck / eslint 0；kit+conv+ask+todo+renderer+contrast 119 文件 677 用例；build:channel + webui:build 配对 0"
+   },
+   {
+    "sha": "523776d3028732ebc1aaa08df5c69aecc6a9845e",
+    "date": "2026-12-24",
+    "subject": "fix(webui): cr-2000 midnight 主题包词表补齐 cr-1985 相位令牌 --phase-*-rgb 两极各 8（值同 kit，深海色板未另行调色）——auditThemeTokens 61/61 全覆盖；--diff-* 在 :root 非极性词不补。验证：ac-webui-core 39 用例绿；build:channel 单包纯样式拷贝档"
    }
   ],
   "1986": [
@@ -14969,6 +14974,23 @@
     "sha": "d58439ccdddfd431495de6d46dd196bbfac5207d",
     "date": "2026-12-24",
     "subject": "fix(webui): cr-1999 模型下拉 p@m 全形 label 结构化渲染——连接段作可缩前缀（text-3 + ellipsis）、模型名不缩；kit Select options[].prefix + dropdown.css 分段名配方 + ChatInput 模型菜单同款；顺带 composer 菜单 maxWidth 夹到视口右缘（cr-202 x 夹紧按 260 估、菜单实际 324+ 越视口切掉末行模型名）"
+   },
+   {
+    "sha": "94eb6ecca70ab220b52a11e1029622ca9aeae0c5",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1999）"
+   }
+  ],
+  "2000": [
+   {
+    "sha": "73437d7eee599317a88f1c71665df38d245f69a3",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-2000"
+   },
+   {
+    "sha": "523776d3028732ebc1aaa08df5c69aecc6a9845e",
+    "date": "2026-12-24",
+    "subject": "fix(webui): cr-2000 midnight 主题包词表补齐 cr-1985 相位令牌 --phase-*-rgb 两极各 8（值同 kit，深海色板未另行调色）——auditThemeTokens 61/61 全覆盖；--diff-* 在 :root 非极性词不补。验证：ac-webui-core 39 用例绿；build:channel 单包纯样式拷贝档"
    }
   ]
  }
