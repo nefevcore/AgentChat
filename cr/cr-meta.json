@@ -5217,6 +5217,24 @@
     "#session"
    ],
    "refs": []
+  },
+  "1992": {
+   "status": "done",
+   "scopes": [
+    "#prompt-section",
+    "#tool-schema"
+   ],
+   "refs": []
+  },
+  "1993": {
+   "status": "done",
+   "scopes": [
+    "#subagent",
+    "#prompt-section"
+   ],
+   "refs": [
+    1992
+   ]
   }
  }
 }
