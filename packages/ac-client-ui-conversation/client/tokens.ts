@@ -195,11 +195,13 @@ export function downsampleKvSteps(points: KvTimelinePoint[], maxSamples = 440): 
 // ── KV 摘要 / 冷启动归因（cr-1991）──
 // 依据：缓存报告交叉验证（2026-12-24）——run 内步 1+ 命中率常态 ≥99%，未命中
 // 几乎全在每轮首请求（step 0）：开发期改前缀 49% / 空闲过期 18% / 压缩后
-// 新前缀 3%。所以「逐步命中率走势」信息量低（一条 99% 直线偶有深谷），有意义
-// 的是：冷启动次数（看事件数而非平均）、未命中总量（按全价付的 token）、
-// 以及每次冷启动的推测原因（按间隔 / 压缩时刻归因——报告同款规则，推测非事实）。
+// 新前缀 3%；例外是跨首个 16K 边界的清零（run 内第二步，cr-1998）。所以
+//「逐步命中率走势」信息量低（一条 99% 直线偶有深谷），有意义的是：冷启动
+// 次数（看事件数而非平均）、未命中总量（按全价付的 token）、以及每次冷启动的
+// 推测原因（按间隔 / 前缀大小 / 压缩时刻归因——报告同款规则，推测非事实）。
 
-/** 冷启动判定：每轮首请求命中率低于本值（报告口径 <50%）；会话首请求不计（cr-1994） */
+/** 冷启动判定：一步命中率低于本值（报告口径 <50%；任何步，run 内第二步也会因跨首个
+ *  16K 边界清零——cr-1998）；会话首请求不计（cr-1994） */
 export const KV_COLD_RATE = 0.5;
 /** 与上一步间隔 ≥ 本分钟数 → 推测「空闲过期」（实测保留 51–78 分，取下界内） */
 export const KV_IDLE_GAP_MIN = 50;
@@ -207,8 +209,12 @@ export const KV_IDLE_GAP_MIN = 50;
 export const KV_COMPACTION_WINDOW_MS = 3 * 60_000;
 /** 无 run 序号（旧宿主）时的 run 分界回落判据：间隔 ≥ 本分钟数视为新轮 */
 export const KV_RUN_GAP_FALLBACK_MIN = 5;
+/** 首个缓存块边界（token）：前缀从不足本值涨过本值的那一步，缓存整段归零（glm 实测
+ *  2026-12-24：9.7K→25.7K hit 0 / 8K→22K hit 0；≥16K 后的 32K / 48K… 边界不触发——
+ *  大会话 80 次跨界 79 次命中正常。典型场景：小会话里 load_skill 一步注入十几 K） */
+export const KV_FIRST_BLOCK = 16 * 1024;
 
-export type KvColdCause = 'idle' | 'compaction' | 'other';
+export type KvColdCause = 'idle' | 'boundary' | 'compaction' | 'other';
 export interface KvColdStart {
   /** 步序号（0 起，原始步域） */
   i: number;
@@ -250,9 +256,17 @@ export function kvRunStartsOf(points: KvTimelinePoint[]): number[] {
   return out;
 }
 
-function kvColdCauseOf(ts: number, gapMin: number | null, compactions: Array<{ endTs: number }>): { cause: KvColdCause; causeText: string } {
+function kvColdCauseOf(
+  ts: number, gapMin: number | null, compactions: Array<{ endTs: number }>, prevSize: number | null, size: number,
+): { cause: KvColdCause; causeText: string } {
   if (gapMin !== null && gapMin >= KV_IDLE_GAP_MIN) {
     return { cause: 'idle', causeText: `空闲 ${Math.round(gapMin)} 分——缓存已过期（实测保留 51–78 分）` };
+  }
+  if (prevSize !== null && prevSize < KV_FIRST_BLOCK && size >= KV_FIRST_BLOCK) {
+    return {
+      cause: 'boundary',
+      causeText: `跨首个 16K 边界（${Math.round(prevSize / 1024)}K→${Math.round(size / 1024)}K）——前缀自不足 16K 涨过 16K，缓存整段重算`,
+    };
   }
   if (compactions.some((c) => ts - c.endTs >= 0 && ts - c.endTs <= KV_COMPACTION_WINDOW_MS)) {
     return { cause: 'compaction', causeText: '压缩后首请求——新前缀必然未命中' };
@@ -265,22 +279,22 @@ export function kvSummaryOf(points: KvTimelinePoint[], compactions: Array<{ endT
   let hit = 0, miss = 0;
   for (const p of points) { hit += p.hit; miss += p.miss; }
   const runStarts = kvRunStartsOf(points);
-  const runStartSet = new Set(runStarts);
-  const hasRun = points.length > 0 && typeof points[0].run === 'number';
   const coldStarts: KvColdStart[] = [];
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
-    const total = p.hit + p.miss;
-    if (total <= 0) continue;
-    const rate = p.hit / total;
+    const size = p.prompt ?? (p.hit + p.miss);
+    if (size <= 0) continue;
+    const rate = p.hit / size;
     if (rate >= KV_COLD_RATE) continue;
     // cr-1994：会话首请求不算——新会话第一个请求前面没有任何东西可命中，是「必然」
     // 不是冷启动（计入会让每个新会话一开场就报一次红字）
     if (i === 0) continue;
-    // 有 run 序号 = 只认每轮首请求；无（旧宿主）= 逐点判（步 1+ 常态 ≥99%，<50% 几乎只在首请求）
-    if (hasRun && !runStartSet.has(i)) continue;
-    const gapMin = i > 0 ? (p.ts - points[i - 1].ts) / 60_000 : null;
-    const { cause, causeText } = kvColdCauseOf(p.ts, gapMin, compactions);
+    // cr-1998：任何命中率 <50% 的步都是冷启动事件（原只认每轮首请求——跨 16K 边界的
+    // 清零发生在 run 内第二步〔load_skill 注入后〕，首请求口径漏判）
+    const prev = points[i - 1];
+    const prevSize = prev.prompt ?? (prev.hit + prev.miss);
+    const gapMin = (p.ts - prev.ts) / 60_000;
+    const { cause, causeText } = kvColdCauseOf(p.ts, gapMin, compactions, prevSize > 0 ? prevSize : null, size);
     coldStarts.push({
       i, run: typeof p.run === 'number' ? p.run : runStarts.filter((x) => x <= i).length - 1, ts: p.ts,
       hit: p.hit, miss: p.miss, rate, gapMin, cause, causeText,

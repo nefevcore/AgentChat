@@ -4,7 +4,7 @@
 // 在步数多时只剩一条 99% 直线——交叉验证报告结论：run 内步 1+ 命中率常态
 // ≥99%，未命中几乎全在每轮首请求）。弹窗给足尺寸画三件事：命中率折线
 //（降采样同 cr-311）、轮次分界（虚线，kv-timeline 的 run 序号）、冷启动点
-//（红点 = 每轮首请求命中 <50%）；下方冷启动清单按推测原因归因（纯函数
+//（红点 = 该步命中 <50%——多为每轮首请求，含跨首个 16K 边界的清零）；下方冷启动清单按推测原因归因（纯函数
 // kvSummaryOf，与面板摘要条同源）。数据由父组件传入——本件零 rpc。
 // ============================================================
 
@@ -128,7 +128,7 @@ const coldRows = computed(() => props.summary.coldStarts.slice(-LIST_MAX).revers
       <div class="kvd-legend">
         <span><i class="kvd-legend__line"></i>命中率</span>
         <span v-if="runLines.length > 0"><i class="kvd-legend__run"></i>轮次分界</span>
-        <span><i class="kvd-legend__cold"></i>冷启动（首请求命中 &lt;50%）</span>
+        <span><i class="kvd-legend__cold"></i>冷启动（该步命中 &lt;50%）</span>
       </div>
 
       <div class="kvd-list">
