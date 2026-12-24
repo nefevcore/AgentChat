@@ -86,13 +86,13 @@ describe('poolModelReachable（模型引用可达性——保守：拿不准 = �
 });
 
 describe('poolModelSelectOptions（单下拉平铺选项——cr-1722）', () => {
-  it('值 = name@model，文案同形（cr-1987：同一模型登记在多个连接时收起态可辨）；组名只在组首项带（Select 在组名变化处画组标题）；品牌图标随行；hidden 不进', () => {
+  it('值 = name@model，文案同形（cr-1987：同一模型登记在多个连接时收起态可辨）+ 前导弱化段 prefix = name@（cr-1999：弹层行分段渲染，省略只吃连接段、模型名不缩）；组名只在组首项带（Select 在组名变化处画组标题）；品牌图标随行；hidden 不进', () => {
     const opts = poolModelSelectOptions(poolModelGroups(POOLS));
     expect(opts).toEqual([
-      { value: 'zai@glm-5.3', label: 'zai@glm-5.3', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
-      { value: 'zai@glm-4', label: 'zai@glm-4', icon: 'si-zai', iconColor: '#134cff' },
-      { value: 'bare@b-2', label: 'bare@b-2', group: 'bare' },
-      { value: 'bare@b-1', label: 'bare@b-1' },
+      { value: 'zai@glm-5.3', label: 'zai@glm-5.3', prefix: 'zai@', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'zai@glm-4', label: 'zai@glm-4', prefix: 'zai@', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'bare@b-2', label: 'bare@b-2', prefix: 'bare@', group: 'bare' },
+      { value: 'bare@b-1', label: 'bare@b-1', prefix: 'bare@' },
     ]);
     expect(poolModelSelectOptions([])).toEqual([]);
   });
@@ -107,15 +107,15 @@ describe('poolModelRefLabel（模型引用读出文案）', () => {
 });
 
 describe('poolModelPickerOptions（模型单下拉完整选项表——cr-1723）', () => {
-  it('默认项文案取入参；每组组首「p@模型（连接默认）」+ 逐个模型（值 p@ / p@m，文案 name@model 全形）；品牌图标随行；hidden 不进', () => {
+  it('默认项文案取入参；每组组首「p@模型（连接默认）」+ 逐个模型（值 p@ / p@m，文案 name@model 全形 + 前导弱化段 prefix = p@，cr-1999）；品牌图标随行；hidden 不进', () => {
     expect(poolModelPickerOptions(POOLS, '默认（全局默认模型）')).toEqual([
       { value: '', label: '默认（全局默认模型）' },
-      { value: 'zai@', label: 'zai@glm-5.3（连接默认）', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
-      { value: 'zai@glm-5.3', label: 'zai@glm-5.3', group: 'zai', icon: 'si-zai', iconColor: '#134cff' }, // 组首模型仍带组名——与前一项「连接默认」同组，Select 不重复画标题
-      { value: 'zai@glm-4', label: 'zai@glm-4', icon: 'si-zai', iconColor: '#134cff' },
-      { value: 'bare@', label: 'bare@b-2（连接默认）', group: 'bare' }, // 未设 defaultModel → 清单「最新」一项
-      { value: 'bare@b-2', label: 'bare@b-2', group: 'bare' },
-      { value: 'bare@b-1', label: 'bare@b-1' },
+      { value: 'zai@', label: 'zai@glm-5.3（连接默认）', prefix: 'zai@', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'zai@glm-5.3', label: 'zai@glm-5.3', prefix: 'zai@', group: 'zai', icon: 'si-zai', iconColor: '#134cff' }, // 组首模型仍带组名——与前一项「连接默认」同组，Select 不重复画标题
+      { value: 'zai@glm-4', label: 'zai@glm-4', prefix: 'zai@', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'bare@', label: 'bare@b-2（连接默认）', prefix: 'bare@', group: 'bare' }, // 未设 defaultModel → 清单「最新」一项
+      { value: 'bare@b-2', label: 'bare@b-2', prefix: 'bare@', group: 'bare' },
+      { value: 'bare@b-1', label: 'bare@b-1', prefix: 'bare@' },
     ]);
   });
 

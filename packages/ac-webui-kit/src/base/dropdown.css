@@ -73,6 +73,16 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-1);
 }
+/* 分段名（cr-1999）：前导弱化段 + 主段同行——.ui-dd-opt-body.is-split 行布局；前导段
+   text-3 + 可缩省略（min-width:0），主段不缩（flex-shrink:0；max-width:100% 兜底自身
+   超长时仍省略）。首例 = 池模型选项 `连接@模型`（cr-1987 全形）：窄弹层下省略只吃
+   连接段，模型名始终完整——连接已由组标题 + 品牌图标标出，模型名才是行内区分信息。 */
+.ui-dd-opt-body.is-split { flex-direction: row; gap: 0; }
+.ui-dd-opt-prefix {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-3);
+}
+.ui-dd-opt-name.is-tail { flex-shrink: 0; max-width: 100%; }
 .ui-dd-opt-desc {
   font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-tight);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

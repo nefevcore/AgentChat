@@ -240,8 +240,13 @@ export interface PoolModelSelectOption {
   /** name@model 单值引用（与输入栏模型菜单同引用形态） */
   value: string;
   /** 显示文案 = `name@model` 全形（cr-1987 用户裁决：同一模型登记在多个连接时，光看模型名
-   *  无法一眼区分——组标题只在组首画，平铺后更不可辨；所有模型选择控件统一此形） */
+   *  无法一眼区分——组标题只在组首画，平铺后更不可辨；所有模型选择控件统一此形）。
+   *  cr-1999 起全形只作触发器文案 / title / aria，弹层选项行按 prefix 分段渲染 */
   label: string;
+  /** label 的前导弱化段（= `name@`，cr-1999）：弹层行画成 text-3 可缩省略段，其后 label
+   *  剩余部分（模型名）不缩——窄弹层下省略只吃连接段，模型名始终完整（连接已由组标题 +
+   *  品牌图标标出，模型名才是行内唯一区分信息） */
+  prefix?: string;
   group?: string;
   icon?: string;
   iconColor?: string;
@@ -253,6 +258,7 @@ export function poolModelSelectOptions(groups: PoolModelGroup[]): PoolModelSelec
   return groups.flatMap((g) => g.models.map((m, i) => ({
     value: `${g.name}@${m.model}`,
     label: `${g.name}@${m.model}`,
+    prefix: `${g.name}@`,
     ...(i === 0 ? { group: g.name } : {}),
     ...(g.icon ? { icon: g.icon, iconColor: g.iconColor } : {}),
   })));
@@ -277,7 +283,7 @@ export function poolModelPickerOptions(pools: unknown, defaultLabel: string): Po
   for (const g of poolModelGroups(pools)) {
     const brand = g.icon ? { icon: g.icon, iconColor: g.iconColor } : {};
     const dm = poolDefaultModel(entries[g.name]); // 组内可见清单非空 ⇒ 必可解析
-    opts.push({ value: `${g.name}@`, label: dm ? `${g.name}@${dm}（连接默认）` : `${g.name}@（连接默认）`, group: g.name, ...brand });
+    opts.push({ value: `${g.name}@`, label: dm ? `${g.name}@${dm}（连接默认）` : `${g.name}@（连接默认）`, prefix: `${g.name}@`, group: g.name, ...brand });
     opts.push(...poolModelSelectOptions([g]));
   }
   if (opts.length === 1) {

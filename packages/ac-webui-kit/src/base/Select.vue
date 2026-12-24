@@ -21,6 +21,10 @@
   天然可辨，前缀撤除——需要在收起态可见的标记〔如「已不可用」〕由选项构造方写进 label）。
   首例 = Agent 设置 /「默认会话设置」的模型单下拉（连接 × 模型双下拉合并）。同批顺带修复两处键盘 / 指针缺陷：禁选项指针路径无守卫（说明性
   占位项一点即被选中）；方向键开菜单不走 toggle（定位未就位——弹层不渲染）。
+
+  cr-1999 分段名：options[].prefix = label 的前导弱化段（池模型 `连接@`），弹层行画成
+  text-3 可缩省略段 + 不缩主段（模型名）——cr-1987 全形 label 在窄弹层下省略曾吃掉模型名
+  （尾部省略 + 触发器同宽）；触发器仍显 label 全形不受影响。
 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -30,8 +34,9 @@ import { hostZIndex } from './float.ts';
 const props = withDefaults(defineProps<{
   /** 选项（icon = 行首图标名，iconColor = 品牌色覆盖；缺省继承 currentColor；
    *  group = 分组名——同组连续选项只在组首项带，弹层在组名变化处画组标题；触发器只显
-   *  label，cr-1722 / cr-1987） */
-  options: Array<{ value: string; label: string; disabled?: boolean; icon?: string; iconColor?: string; group?: string }>;
+   *  label，cr-1722 / cr-1987；prefix = label 的前导弱化段〔`连接@`〕——弹层行分段渲染，
+   *  省略只吃前导段、主段不缩，触发器仍显 label 全形，cr-1999） */
+  options: Array<{ value: string; label: string; prefix?: string; disabled?: boolean; icon?: string; iconColor?: string; group?: string }>;
   modelValue?: string;
   placeholder?: string;
   disabled?: boolean;
@@ -218,6 +223,7 @@ watch(activeIdx, () => { void nextTick(revealActive); });
             type="button"
             class="ui-dd-opt"
             :class="{ 'is-selected': o.value === modelValue, 'is-disabled': o.disabled }"
+            :title="o.prefix ? o.label : undefined"
             role="option"
             :aria-selected="o.value === modelValue"
             :aria-disabled="o.disabled || undefined"
@@ -226,7 +232,11 @@ watch(activeIdx, () => { void nextTick(revealActive); });
             @click="choose(o)"
           >
             <span v-if="o.icon" class="ui-dd-opt-icon" :style="o.iconColor ? { color: o.iconColor } : undefined"><Icon :name="o.icon" :size="16" /></span>
-            <span class="ui-dd-opt-body"><span class="ui-dd-opt-name">{{ o.label }}</span></span>
+            <!-- 分段名（cr-1999）：prefix 弱化可缩、主段 = label 去前导段不缩；无 prefix 整串一名 -->
+            <span class="ui-dd-opt-body" :class="{ 'is-split': o.prefix }">
+              <span v-if="o.prefix" class="ui-dd-opt-prefix">{{ o.prefix }}</span>
+              <span class="ui-dd-opt-name" :class="{ 'is-tail': o.prefix }">{{ o.prefix ? o.label.slice(o.prefix.length) : o.label }}</span>
+            </span>
             <Icon v-if="o.value === modelValue" name="check" :size="14" class="ui-dd-opt-check" />
           </button>
         </template>
@@ -238,7 +248,8 @@ watch(activeIdx, () => { void nextTick(revealActive); });
 <style scoped>
 /* 弹层选项行配方单源：base/dropdown.css（.ui-dd-menu / .ui-dd-opt）——
    本件只补触发器与 fixed 弹层定位；弹层 Teleport 到 body（cr-175：
-   脱离滚动容器剪裁），宽度 = 触发器同宽（长选项名 ellipsis 收敛）。 */
+   脱离滚动容器剪裁），宽度 = 触发器同宽（长选项名 ellipsis 收敛；带 prefix 的分段名选项
+   省略只吃前导段、主段不缩——cr-1999）。 */
 .ui-sel { position: relative; display: inline-flex; width: 100%; }
 .ui-sel-trigger {
   display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;

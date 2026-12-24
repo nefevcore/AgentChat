@@ -328,7 +328,11 @@ const menuFloatStyle = computed(() => {
   // 两向都显式写 top/bottom：kit .ui-dd-menu:not(.up) 配方给 top:calc(100%+6px)
   // ——不压掉会与 bottom 同设过约束（菜单被拉成 10px 高、选项溢出不可点）。
   const maxH = p.down ? window.innerHeight - p.y - 8 : p.y - 8;
-  const common = { position: 'fixed' as const, ...z, left: p.x + 'px', maxHeight: Math.max(160, maxH) + 'px' };
+  // 宽同款夹紧（cr-1999）：placeMenuFloat 的 x 夹紧按 260 底宽估，菜单实际按内容收缩到
+  // 324px+ 时右缘越过视口——末行模型名被视口切掉（非 ellipsis）。内联 maxWidth 夹到视口
+  // 右缘留 8px，kit 配方上限（100vw-32 / 420）取最小；窄下来后省略由分段名承接。
+  const maxW = Math.min(420, window.innerWidth - Math.max(p.x + 8, 32));
+  const common = { position: 'fixed' as const, ...z, left: p.x + 'px', maxWidth: maxW + 'px', maxHeight: Math.max(160, maxH) + 'px' };
   return p.down
     ? { ...common, top: p.y + 'px', bottom: 'auto' }
     : { ...common, top: 'auto', bottom: (window.innerHeight - p.y) + 'px' };
@@ -1822,10 +1826,15 @@ function onThumbError(i: number) {
                 <button
                   v-for="m in g.models" :key="g.name + '@' + m.model" type="button"
                   class="ui-dd-opt" :class="{ 'is-selected': selModel === g.name + '@' + m.model }"
+                  :title="g.name + '@' + m.model"
                   @click="selectModel(g.name + '@' + m.model)"
                 >
                   <span class="ui-dd-opt-icon" :style="g.iconColor ? { color: g.iconColor } : undefined"><Icon :name="g.icon ?? (m.vision ? 'eye' : 'cpu')" :size="16" /></span>
-                  <span class="ui-dd-opt-name">{{ g.name + '@' + m.model }}</span>
+                  <!-- 分段名（cr-1999）：连接段弱化可缩、模型名不缩——窄菜单下省略只吃连接段 -->
+                  <span class="ui-dd-opt-body is-split">
+                    <span class="ui-dd-opt-prefix">{{ g.name }}@</span>
+                    <span class="ui-dd-opt-name is-tail">{{ m.model }}</span>
+                  </span>
                   <!-- 元数据徽：默认（池 defaultModel）/ 视觉（能力探测收图）——
                        复用 .ui-dd-value 位（text-3 弱化语言，不抢主信息） -->
                   <span v-if="m.isDefault" class="ui-dd-value">默认</span>

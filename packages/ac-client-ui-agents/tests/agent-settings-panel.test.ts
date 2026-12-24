@@ -336,7 +336,8 @@ describe('cr-1700 · 新建弹窗（AgentCreateDialog）', () => {
     const open = async () => { if (!menuOf()) await toggle(); return menuOf()!; };
     const menu = await open();
     expect(Array.from(menu.querySelectorAll('.ui-dd-group'), (g) => g.textContent?.trim())).toEqual(['zai', 'gw']);
-    expect(Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim())).toEqual([
+    // 选项全文读 body（cr-1999：池模型选项 prefix 连接@ 与模型名分段，.ui-dd-opt-name 只含主段）
+    expect(Array.from(menu.querySelectorAll('.ui-dd-opt-body'), (b) => b.textContent?.trim())).toEqual([
       '默认（全局默认模型）', 'zai@glm-4.6（连接默认）', 'zai@glm-4.6', 'zai@glm-5', 'gw@g-1（连接默认）', 'gw@g-1',
     ]);
     await toggle(); // 关（未选）
@@ -425,7 +426,8 @@ describe('cr-1700 / cr-1687 · 表单列（AgentPane）', () => {
   }
   const optionNamed = (menu: HTMLElement, name: string) => Array.from(menu.querySelectorAll<HTMLButtonElement>('.ui-dd-opt'))
     .find((b) => b.textContent?.trim() === name)!;
-  const optionNames = (menu: HTMLElement) => Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim());
+  // 选项全文（cr-1999：池模型选项分段——prefix 连接@ 与模型名是两个 span，.ui-dd-opt-name 只含主段；读 body 得全文）
+  const optionNames = (menu: HTMLElement) => Array.from(menu.querySelectorAll('.ui-dd-opt-body'), (b) => b.textContent?.trim());
 
   it('分区单页纵排、无页签；表单头出身份（名称可编辑 + 换图入口）与常驻撤销 / 保存（无未保存更改时禁用）；表单无删除入口', async () => {
     const events: string[] = [];

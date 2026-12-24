@@ -35,9 +35,9 @@ describe('createModelRefSource（辅助模型下拉的池选项源）', () => {
     expect(calls).toEqual(['config/get']); // 有清单的连接不补拉
     expect(src.options('会话模型')).toEqual([
       { value: '', label: '会话模型' },
-      { value: 'zai@glm-5.4', label: 'zai@glm-5.4', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
-      { value: 'zai@glm-4.6', label: 'zai@glm-4.6', icon: 'si-zai', iconColor: '#134cff' },
-      { value: 'gw@g-1', label: 'gw@g-1', group: 'gw' },
+      { value: 'zai@glm-5.4', label: 'zai@glm-5.4', prefix: 'zai@', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'zai@glm-4.6', label: 'zai@glm-4.6', prefix: 'zai@', icon: 'si-zai', iconColor: '#134cff' },
+      { value: 'gw@g-1', label: 'gw@g-1', prefix: 'gw@', group: 'gw' },
     ]);
   });
 
