@@ -2013,4 +2013,5 @@
 - 【cr-1992 2026-12-24 引导归位：工具 schema 只留选型+调用语义、行为纪律迁 PromptSection；SDK 纪律 DEFAULT_GUIDANCE 拆段去重；预览面补工具面视图】
 - 【cr-1993 2026-12-24 subagent 派发积极性：GUIDELINES_SUBAGENT 改正向触发优先（何时该派 / 上下文隔离收益）+ spawn_subagent 选型扩面】
 - 【cr-1994 2026-12-24 KV 冷启动判定排除会话首请求——新会话第一个请求必然无缓存可命中，不是冷启动（用户裁决）】
+- 【cr-1995 2026-12-24 preset-origin configHash 读写口径分裂修复：origin 写面（物化 / follow 落盘后）改经 readAgentConfig 读面取 config 指纹——cr-1022 菜单代数后写面记「模板 config 换 id」形态、reconcile 比「骨架 ∪ 菜单合成」形态恒不等，模板升级跟随分支实际走不到】
 
