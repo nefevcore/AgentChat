@@ -190,7 +190,7 @@ export function apply(ctx: Context) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('todo')) return '';
-      return '目标与待办：多步工作先写 todo(action="write") 清单，随做随更新状态（开工标 in_progress、完成即标）；单步/琐碎任务不写 todo，直接做。';
+      return '目标与待办：多步工作先写 todo(action="write") 清单，随做随更新状态（开工标 in_progress、完成即标，不批量补记）；跨 run 推进时先 read 对齐当前清单再改；单步/琐碎任务不写 todo，直接做。';
     },
   }, 'ac-todo');
 
@@ -199,7 +199,7 @@ export function apply(ctx: Context) {
     name: 'todo',
     summary: '管理工作清单：write 整表全量重写（替换旧表；空数组 = 清空）、read 查看；条目状态随做随更',
     description:
-      '管理工作清单：write 整表全量重写（todos 数组，每次发送完整清单替换旧表；空数组 = 清空；返回计数摘要——查看完整清单用 read）、read 查看。action 缺省按携带面推定：带 todos = write、其余 = read。条目 = { content, status: pending|in_progress|completed|cancelled（缺省 pending；不再相关标 cancelled）}；随做随更——开工标 in_progress、完成即标，不批量补记；跨 run 推进时先 read 对齐当前清单。',
+      '管理工作清单：write 整表全量重写（todos 数组，每次发送完整清单替换旧表；空数组 = 清空；返回计数摘要——查看完整清单用 read）、read 查看。action 缺省按携带面推定：带 todos = write、其余 = read。条目 = { content, status: pending|in_progress|completed|cancelled（缺省 pending；不再相关标 cancelled）}。',
     parameters: {
       type: 'object',
       properties: {

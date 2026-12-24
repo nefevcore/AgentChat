@@ -15,15 +15,23 @@
 //     全文（切换钮隐藏）。
 //   · 行级着色只分色不改字节——复制出去的仍是精确全文。
 //   · 复制反馈收回面板局部（chatStore.copyFeedback 退役——它只剩本面板消费）。
+//
+// cr-1992 引导归位——第三视图「工具面」：工具 schema 与 system prompt 是两个独立的模型
+// 输入面（schema 走 request.tools → provider tools[]，不进 system），此前前端没有任何面
+// 展示 schema 正文、TokenGauge 只拿它算 token 数——纪律塞进 schema 就成了预览盲区。
+// 现归位：行为纪律住 PromptSection（组成视图可审），schema 只留选型 + 调用语义，并由本视图
+// 按工具折叠呈现（数据 = agents/tool-defs 模型面：摘要 + 参数首分句，与真 run 同口径压缩
+// cr-1819；全文经 help 工具按需取回，不在此呈现）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
-import { BusyRing, Icon, IconAction, Tooltip } from '@agentchat/webui-kit';
+import { BusyRing, Icon, IconAction, Segmented, Tooltip } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useChatStore } from './chatStore.ts';
 import type { SystemPromptSection } from './chat-core.ts';
 import { estimateTokens, fmtTokenCount } from './tokens.ts';
+import { toolRowsOf } from './promptTools.ts';
 
 const ctx = useClientContext();
 const roster = useRosterCore();
@@ -87,6 +95,19 @@ function requestForView() {
   if (groupConversationId.value) chatStore.requestSystemPrompt(id, { conversationId: groupConversationId.value });
   else chatStore.requestSystemPrompt(id);
 }
+/** 工具面请求（cr-1992）：target / 会话键推导同 requestForView；toolDefs 是 chatStore
+ *  全局态（TokenGauge 亦写）——每次进面 / 刷新重取，不信任可能属别的 Agent 的存量 */
+function requestToolsForView() {
+  const id = agentId.value;
+  if (!id) return;
+  if (groupConversationId.value) chatStore.requestToolDefs(id, { conversationId: groupConversationId.value });
+  else chatStore.requestToolDefs(id);
+}
+/** 刷新钮：system prompt 恒重取；工具面视图下连工具定义一起重取 */
+function refreshAll() {
+  requestForView();
+  if (view.value === 'tools') requestToolsForView();
+}
 
 /** 会话工具调用模式变化（ChatInput 写口 bump——run 间隙生效）→ 重取： */
 watch(() => chatStore.convToolMode, () => {
@@ -109,17 +130,24 @@ watch(() => [agentId.value, groupConversationId.value] as const, ([id, gid], old
   }
 });
 
-// ── 呈现模式：'text' 全文 / 'sections' 组成 ──
+// ── 呈现模式：'text' 全文 / 'sections' 组成 / 'tools' 工具面（cr-1992）──
+type ViewMode = 'text' | 'sections' | 'tools';
 const sections = computed<SystemPromptSection[]>(() => chatStore.systemPromptSections);
 /** 段清单可用（拦截链未整体改写且宿主为 cr-1802+）——否则只能看全文 */
 const sectionsAvailable = computed(() => sections.value.length > 0);
 /** 用户显式选择（null = 未选）。生效视图 = 显式选择 ?? 缺省：段清单可用 → 组成
  *  视图（用户裁决：打开先看结构），不可用 → 全文。加载中 sections 为空时不会把
- *  缺省锁死成全文（此前 immediate watch 在挂载瞬间把 view 永久写成 text）。 */
-const userView = ref<'text' | 'sections' | null>(null);
-const view = computed<'text' | 'sections'>(() => userView.value ?? (sectionsAvailable.value ? 'sections' : 'text'));
-function toggleView() {
-  userView.value = view.value === 'text' ? 'sections' : 'text';
+ *  缺省锁死成全文（此前 immediate watch 在挂载瞬间把 view 永久写成 text）。
+ *  cr-1992 加「工具面」：只经显式选择进入（不参与缺省推导——缺省仍是先看 prompt 结构）。 */
+const userView = ref<ViewMode | null>(null);
+const view = computed<ViewMode>(() => userView.value ?? (sectionsAvailable.value ? 'sections' : 'text'));
+const viewItems = computed(() => [
+  { id: 'text', label: '全文' },
+  { id: 'sections', label: '组成', disabled: !sectionsAvailable.value },
+  { id: 'tools', label: '工具面' },
+]);
+function setView(mode: string) {
+  userView.value = mode as ViewMode;
 }
 
 /** 段级派生：token 估算 + 占比（展示口径与 TokenGauge 固定开销拆分一致） */
@@ -144,11 +172,32 @@ function toggleSection(name: string) {
 function isCollapsed(name: string): boolean {
   return collapsed.value === null || collapsed.value.has(name);
 }
-/** 全部折叠 / 全部展开（至少一段折叠时 = 全展开动作） */
-const anyCollapsed = computed(() => sectionRows.value.some((r) => isCollapsed(r.sec.name)));
+/** 全部折叠 / 全部展开（至少一段折叠时 = 全展开动作）——组成 / 工具面两视图共用（各折叠各的集合） */
+const anyCollapsed = computed(() => view.value === 'tools'
+  ? toolRows.value.some((r) => isToolCollapsed(r.name))
+  : sectionRows.value.some((r) => isCollapsed(r.sec.name)));
 function toggleAll() {
-  collapsed.value = anyCollapsed.value ? new Set() : null;
+  if (view.value === 'tools') toolCollapsed.value = toolRows.value.some((r) => isToolCollapsed(r.name)) ? new Set() : null;
+  else collapsed.value = anyCollapsed.value ? new Set() : null;
 }
+
+// ── 工具面视图（cr-1992）：agents/tool-defs 模型面按工具折叠 + 参数表——行派生住 promptTools.ts（纯函数可单测）──
+const toolRows = computed(() => toolRowsOf(chatStore.toolDefs));
+const toolTokensTotal = computed(() => toolRows.value.reduce((n, r) => n + r.tokens, 0));
+/** 工具折叠态（缺省全折叠——先看面有哪些工具，再按需展开参数表） */
+const toolCollapsed = ref<Set<string> | null>(null);
+watch(toolRows, () => { toolCollapsed.value = null; });
+function toggleTool(name: string) {
+  const cur = toolCollapsed.value ?? new Set(toolRows.value.map((r) => r.name));
+  const next = new Set(cur);
+  if (next.has(name)) next.delete(name); else next.add(name);
+  toolCollapsed.value = next;
+}
+function isToolCollapsed(name: string): boolean {
+  return toolCollapsed.value === null || toolCollapsed.value.has(name);
+}
+/** 进入工具面即拉取（显式选择才进——缺省视图不付这笔请求） */
+watch(view, (mode) => { if (mode === 'tools') requestToolsForView(); });
 
 // ── 全文行级着色（纯分色：文本字节不动） ──
 type LineKind = 'tag' | 'heading' | 'label' | 'body' | 'blank';
@@ -212,6 +261,7 @@ const SECTION_LABEL: Record<string, string> = {
   ENV_WORKDIR: '工作目录',
   ENV_PLATFORM: '平台环境',
   GUIDELINES_SHELL: '命令执行',
+  GUIDELINES_RESTART: '安全重启',
   GUIDELINES_JOBS: '后台任务',
   GUIDELINES_FS: '文件操作',
   GUIDELINES_BROWSER: '浏览器',
@@ -221,6 +271,7 @@ const SECTION_LABEL: Record<string, string> = {
   GUIDELINES_ASK: '不可逆操作',
   GUIDELINES_GOAL: '目标与待办',
   GUIDELINES_TODO: '待办清单',
+  GUIDELINES_PTC: '程序化纪律',
   GUIDELINES_WEB: '网络结果',
   GUIDELINES_SUBAGENT: '子 Agent 委派',
   REFERENCE_FS: '文件引用',
@@ -239,13 +290,11 @@ function sectionLabel(name: string): string {
     <div class="spp-head">
       <span class="spp-title">System Prompt</span>
       <span class="spp-sub">{{ agentName || '未选择' }}</span>
+      <Segmented :items="viewItems" :model-value="view" @update:model-value="setView" />
       <span v-if="viewBadge" class="ui-badge info">{{ viewBadge }}</span>
       <div class="spp-actions">
-        <Tooltip v-if="sectionsAvailable" :text="view === 'text' ? '组成透视（按段折叠 / 来源 / 占比）' : '回到全文'" placement="bottom">
-          <IconAction icon="layers" label="切换全文 / 组成视图" :class="{ on: view === 'sections' }" @click="toggleView" />
-        </Tooltip>
-        <Tooltip text="刷新（重新组装当前 Agent 提示词）" placement="bottom">
-          <IconAction icon="refresh-cw" label="刷新（重新组装当前 Agent 提示词）" :disabled="chatStore.systemPromptLoading || !agentId" @click="requestForView()">
+        <Tooltip text="刷新（重新组装当前 Agent 提示词；工具面视图下连工具定义一起重取）" placement="bottom">
+          <IconAction icon="refresh-cw" label="刷新（重新组装当前 Agent 提示词）" :disabled="chatStore.systemPromptLoading || !agentId" @click="refreshAll()">
             <template #icon><BusyRing v-if="chatStore.systemPromptLoading" :size="13" /><Icon v-else name="refresh-cw" :size="14" /></template>
           </IconAction>
         </Tooltip>
@@ -255,15 +304,41 @@ function sectionLabel(name: string): string {
       </div>
     </div>
 
-    <div v-if="sectionsAvailable && view === 'sections'" class="spp-toolbar">
+    <div v-if="(view === 'sections' && sectionsAvailable) || view === 'tools'" class="spp-toolbar">
       <button class="spp-fold-all" type="button" @click="toggleAll">{{ anyCollapsed ? '全部展开' : '全部折叠' }}</button>
-      <span class="spp-toolbar-meta">{{ sections.length }} 段</span>
+      <span class="spp-toolbar-meta">{{ view === 'tools' ? toolRows.length + ' 个工具' : sections.length + ' 段' }}</span>
     </div>
 
     <div class="spp-body">
-      <div v-if="inGroupView" class="spp-empty">群聊无单一 System Prompt——切换到 1v1 或独立会话查看</div>
+      <div v-if="inGroupView && view !== 'tools'" class="spp-empty">群聊无单一 System Prompt——切换到 1v1 或独立会话查看</div>
       <template v-else>
-        <div v-if="chatStore.systemPromptLoading" class="spp-state"><BusyRing :size="13" /><span>正在组装 System Prompt…</span></div>
+        <!-- 工具面视图（cr-1992）：schema 面独立于 system prompt——按工具折叠 + 参数表 -->
+        <template v-if="view === 'tools'">
+          <div v-if="chatStore.toolDefsLoading" class="spp-state"><BusyRing :size="13" /><span>正在拉取工具面…</span></div>
+          <div v-else-if="toolRows.length === 0" class="spp-empty">工具面为空（tc-none 会话 / 未装配工具行）——程序化会话的 LLM 面只有 run_code 入口，其余工具见「程序化 SDK」段</div>
+          <section v-for="row in toolRows" :key="row.name" class="spp-sec" :class="{ collapsed: isToolCollapsed(row.name) }">
+            <div class="spp-sec-head" role="button" tabindex="0" :aria-expanded="!isToolCollapsed(row.name)" @click="toggleTool(row.name)" @keydown.enter.prevent="toggleTool(row.name)" @keydown.space.prevent="toggleTool(row.name)">
+              <Icon name="chevron-down" :size="12" class="spp-sec-chevron" />
+              <span class="spp-sec-name spp-tool-name">{{ row.name }}</span>
+              <span class="spp-tool-desc" :title="row.description">{{ row.description }}</span>
+              <span class="spp-sec-tokens">{{ fmtTokenCount(row.tokens) }} tok</span>
+            </div>
+            <div v-show="!isToolCollapsed(row.name)" class="spp-tool-body">
+              <p v-if="row.description" class="spp-tool-full">{{ row.description }}</p>
+              <table v-if="row.params.length > 0" class="spp-params">
+                <thead><tr><th>参数</th><th>类型</th><th>说明</th></tr></thead>
+                <tbody>
+                  <tr v-for="p in row.params" :key="p.name">
+                    <td class="spp-param-name">{{ p.name }}<span v-if="p.required" class="spp-req" title="必填">★</span></td>
+                    <td class="spp-param-type">{{ p.type }}</td>
+                    <td>{{ p.description }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </template>
+        <div v-else-if="chatStore.systemPromptLoading" class="spp-state"><BusyRing :size="13" /><span>正在组装 System Prompt…</span></div>
         <div v-else-if="chatStore.systemPromptError" class="spp-error">
           <div>{{ chatStore.systemPromptError }}</div>
           <button class="spp-retry" type="button" @click="requestForView()">点此重试</button>
@@ -296,7 +371,11 @@ function sectionLabel(name: string): string {
       </template>
     </div>
 
-    <div v-if="chatStore.systemPromptContent" class="spp-foot">
+    <div v-if="view === 'tools'" class="spp-foot">
+      {{ toolRows.length }} 个工具 · ≈ {{ fmtTokenCount(toolTokensTotal) }} tokens
+      <span class="spp-foot-note">· 模型面 = 摘要 + 参数首分句（与真 run 同口径压缩）；用法全文经 help 按需取回</span>
+    </div>
+    <div v-else-if="chatStore.systemPromptContent" class="spp-foot">
       {{ charCount }} 字符 · ≈ {{ fmtTokenCount(totalTokens) }} tokens
       <span v-if="chatStore.systemPromptContent && !sectionsAvailable" class="spp-foot-note">· 段清单不可用（拦截链改写或宿主旧版）</span>
     </div>
@@ -363,6 +442,18 @@ function sectionLabel(name: string): string {
   white-space: pre-wrap; word-break: break-word;
   color: var(--text-1);
 }
+
+/* ── 工具面视图（cr-1992）：工具行摘要省略 + 参数表 ── */
+.spp-tool-name { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.spp-tool-desc { flex: 1; min-width: 0; margin-left: var(--space-2); font-size: var(--fs-2xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spp-tool-body { padding: var(--space-1) 16px var(--space-3) 24px; }
+.spp-tool-full { margin: 0 0 var(--space-2); font-size: var(--fs-sm); line-height: 1.7; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+.spp-params { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+.spp-params th { text-align: left; padding: 2px var(--space-2) 2px 0; color: var(--text-3); font-weight: 500; border-bottom: 1px solid var(--line); }
+.spp-params td { vertical-align: top; padding: 3px var(--space-2) 3px 0; line-height: 1.5; color: var(--text-2); }
+.spp-param-name { font-family: var(--font-mono); color: var(--text-1); white-space: nowrap; }
+.spp-param-type { font-family: var(--font-mono); color: var(--primary-strong); white-space: nowrap; }
+.spp-req { color: var(--primary); margin-left: 2px; }
 
 /* ── 全文视图：单块文本 + 行级着色（分色不改字节） ── */
 .spp-content {

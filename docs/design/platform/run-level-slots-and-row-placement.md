@@ -1,7 +1,7 @@
 # 工具面的 run 级槽位与行集实现——机制归机制、工具归工具
 
 > 性质：域深设计——工具可见性 / 协议载体 / 自省工具三类「特殊工具」的统一归位模型：run 级槽位（契约声明位 + 单点解释者）与行集实现（骨架 / 能力行的职责边界）。取代 cr-1921～1924 调研轨迹（tool-visibility-dimensions-survey / introspection-tool-ownership-survey，cr-1925 删——事实层发现全部吸收进本文）。
-> 状态：现行 · cr-1925 2026-12-22 成文（合并 cr-1923 可见性维度调研 + cr-1924 自省工具归属调研）；**cr-1932 2026-12-22 项目所有者裁决采纳，cr-1928～1934 同日实施完毕、cr-1937 / cr-1939 审查修正**（§八 裁决落定、§8.1 实施修正）；**cr-1951 2026-12-22 补渐进暴露轴**（§5.1：run 事实进面的工具经 invoke 路由，tools 数组与基线逐字节一致）——cr-1918 判例已翻转为被取代；**cr-1980 2026-12-24 §五补入口并源**（注册 help 与 SDK tools.help 入口逻辑单源 ac-tool-disclosure）；**cr-1982 2026-12-24 §四载体 discover 改恒可见**（session_digest 开放非整理轮自主压缩——两形态同一入口；§5.1 延迟面用例只剩契约指名的 submit）
+> 状态：现行 · cr-1925 2026-12-22 成文（合并 cr-1923 可见性维度调研 + cr-1924 自省工具归属调研）；**cr-1932 2026-12-22 项目所有者裁决采纳，cr-1928～1934 同日实施完毕、cr-1937 / cr-1939 审查修正**（§八 裁决落定、§8.1 实施修正）；**cr-1951 2026-12-22 补渐进暴露轴**（§5.1：run 事实进面的工具经 invoke 路由，tools 数组与基线逐字节一致）——cr-1918 判例已翻转为被取代；**cr-1980 2026-12-24 §五补入口并源**（注册 help 与 SDK tools.help 入口逻辑单源 ac-tool-disclosure）；**cr-1982 2026-12-24 §四载体 discover 改恒可见**（session_digest 开放非整理轮自主压缩——两形态同一入口；§5.1 延迟面用例只剩契约指名的 submit）；**cr-1992 2026-12-24 §5.2 schema 内容归位**（行为纪律只住段、schema 只留选型 + 调用语义——SDK 纪律拆 `GUIDELINES_PTC`、`GUIDELINES_RESTART` 立段、预览面补「工具面」视图；cr-1993 `GUIDELINES_SUBAGENT` 正向触发优先）
 > 读者：裁决工具可见性模型与披露层设计的维护者；给新增工具 / 机制选落位的人。
 
 ## 〇、结论速查
@@ -180,6 +180,25 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 **help 的物理落位**：独立薄行包（依赖 ac-tool-disclosure + ac-tools，`ac.rows` 能力行 requires tools）。不并入纯库——零依赖是 R3 与 worker 镜像零膨胀的前提（cr-1819「独立成包」裁决的理由）；不留骨架——§三立法。红利：ac-tools 回归纯注册中心，`index.ts` L25-34 的自注册 / `ctx.get` 自取 / fiber 名桥三件机制随之删。
 
 **双实现是合法的模式投影，不是双源**：注册 help（`call.face` / markdown 全文）与 worker 内置 `tools.help`（宽面 / JSDoc + TS 签名）共享词法（ac-tool-disclosure），渲染形态随消费者、面的来源随模式——与「SDK 索引是面的模式投影」同性质。该锁的不是实现合一，是不变量：**两种 help 描述的集合 = 该模式下模型可调集**（现无交叉测试——cr-1819-help.test 测 helpFace、projection.test 测 buildToolDocs，各测各的）。
+
+### 5.2 schema 内容归位：纪律住段、schema 留语义（cr-1992 2026-12-24）
+
+**证据**：90 工具注册面 description + 参数描述 69K 字符、help 全文面 95K，同一纪律写两三处——`edit 锚点 / 大文件改写`（SDK 纪律 ↔ `GUIDELINES_FS` ↔ `edit` 描述）、`pwsh 退出码 / 超时 handoff`（SDK 纪律 ↔ `GUIDELINES_SHELL` / `JOBS` ↔ `pwsh.timeout` 描述）、`并行子任务`（SDK 纪律 ↔ `GUIDELINES_SUBAGENT`，为去重加「程序化互斥形态不出段」特判）、`restart_*` 判据（两工具描述各 450-630 字符 ↔ plugin-dev 人格三写）、`todo / goal / define_executor` 的行为句描述与段各一份。病根两条：三面分离（cr-1284）只管「注册面 → 模型面怎么压」，没管「什么内容允许进注册面」；预览面结构又决定可见性——schema 走 `request.tools` → provider `tools[]` 不进 system，`SystemPromptPanel` 只渲染 `agents/system-prompt` 回执，`agents/tool-defs` 只被 TokenGauge 用来算 token 数：纪律塞进 schema 即预览盲区，SDK 纪律又与十余 KB 代码块同段不可分、不能单独算占比。
+
+**设计——按内容类型归位**：
+
+| 内容类型 | 归位 | 模型面 / 检阅面 |
+|---|---|---|
+| 选型（是什么、何时选它而非别的工具） | schema `description` | 摘要（`summary` ?? 首句派生） |
+| 调用语义（参数怎么填、动作↔参数映射、返回 / 错误形状） | schema 参数描述 + `def.help()` | 首分句 + help 全文 |
+| 行为纪律（并行串行、何时停 / 问、生命周期流程、协作顺序、事故教训） | owner 行 PromptSection（`GUIDELINES_*`），按能力在场门控（`widenToolsForGating`——程序化形态同样注入） | 段清单可审、标 owner、算占比 |
+| SDK API 签名语义（help / console / lib 的签名与返回） | SDK 块 JSDoc | 原样 |
+
+判据：一句话是「调这个工具时该怎么填」还是「作为 Agent 该怎么行事」——前者进 schema，后者进段。描述里出现「不要 / 优先 / 必须 / 流程」且主语不是参数，就是纪律。
+
+**实施（cr-1992 / cr-1993）**：① ac-run-code：`DEFAULT_GUIDANCE` 拆——跨工具半删除（既有 `GUIDELINES_FS / SHELL / JOBS / SUBAGENT` 承担），run_code 自有半独立成 `GUIDELINES_PTC`（395，与 `PTC_SDK` 参考块分离）；`buildSdkProjection` 去 guidance 选项（代码块只含 API 声明）；`GUIDELINES_SUBAGENT` 两形态同一正文（调用形态词按模式拼，`{工具名}` 占位），程序化去重特判与 ac-run-code-core 的 SDK 版复写退役，正文改正向触发优先（cr-1993：先说何时该派与收益〔上下文隔离 / 并行 / 独立视角〕）；`GUIDELINES_RESTART`（312）承接 restart 双件判据。② 工具 schema 瘦身：spawn_subagent / subagents / run_code / pwsh·bash / browser / restart×2 / todo / goal 的纪律句迁段。③ 前端 `SystemPromptPanel` 第三视图「工具面」（`agents/tool-defs` 模型面按工具折叠 + 参数表——schema 面本来就不进 system，它需要自己的检阅面）。④ 立法：本节 + plugin-dev 技能反模式。
+
+**token 账**：模型面基本持平——纪律从「help 全文 / SDK 块后正文」挪到段，段按能力在场门控；描述瘦身减的是 help 全文与维护双源，不是常驻面。
 
 ## 六、自省工具与面的回显
 

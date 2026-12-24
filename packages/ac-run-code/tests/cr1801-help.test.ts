@@ -107,6 +107,21 @@ describe('cr-1801：tools.help 按需披露', () => {
     expect(text).not.toContain('@param');
     // 非程序化请求面（常规工具直调）不注入
     expect(ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code', 'echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
+    // cr-1992：代码块内不再嵌书写纪律（纪律独立成 GUIDELINES_PTC 段）
+    expect(text).not.toContain('程序化纪律：');
+    expect(text.endsWith('```')).toBe(true);
+  });
+
+  it('cr-1992 GUIDELINES_PTC 段：与 PTC_SDK 同门控（程序化互斥形态才出）、只含 run_code 自有纪律、不含跨工具纪律', async () => {
+    const { ctx } = await boot();
+    const text = ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);
+    expect(text.startsWith('程序化纪律：')).toBe(true);
+    // 自有语义：并行/串行、help 披露、return/console、解包、vars、lib
+    for (const needle of ['Promise.all 并行', 'tools.help(\'name\')', 'console.log', 'r.output?.xxx', '=== 名字 ===', 'lib.define', 'status === "injected"']) expect(text).toContain(needle);
+    // 跨工具纪律已归各 GUIDELINES_* 段（FS / SHELL / JOBS / SUBAGENT）——不再复写
+    for (const gone of ['old_string 从 read 输出', '退出码非 0', 'spawn_subagent', '转后台 job 继续执行']) expect(text).not.toContain(gone);
+    expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['run_code', 'echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
+    expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
   });
 });
 

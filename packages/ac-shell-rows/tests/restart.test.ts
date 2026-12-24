@@ -12,13 +12,25 @@ import { listenIpc, socketPathFor } from 'ac-envelope-core';
 
 const ROOT = path.resolve('sandbox', 'test-restart-' + process.pid);
 
-interface ToolDef { name: string; execute?: (args: Record<string, unknown>, call: unknown) => Promise<unknown> }
+interface ToolDef { name: string; modeEntry?: string; description?: string; execute?: (args: Record<string, unknown>, call: unknown) => Promise<unknown> }
 class StubToolsService extends Service {
   readonly tools = new Map<string, ToolDef>();
   constructor(ctx: Context) { super(ctx, 'tools'); }
   register(tool: ToolDef) {
     this.tools.set(tool.name, tool);
     this.ctx.fiber.effect(() => () => { this.tools.delete(tool.name); }, 'tools.register(' + tool.name + ')');
+  }
+  /** 注册面清单（widenToolsForGating 门控读面，cr-1992） */
+  list(): ToolDef[] { return [...this.tools.values()]; }
+}
+
+/** 段注册面桩（cr-1992：restart 行注册 GUIDELINES_RESTART 段） */
+class StubAgentLoopService extends Service {
+  readonly sections = new Map<string, { name: string; text: (request: { agent?: string; conversationId?: string; tools?: string[] }) => string }>();
+  constructor(ctx: Context) { super(ctx, 'agentLoop'); }
+  registerPromptSection(section: { name: string; text: (request: { agent?: string; conversationId?: string; tools?: string[] }) => string }) {
+    this.sections.set(section.name, section);
+    this.ctx.fiber.effect(() => () => { this.sections.delete(section.name); }, 'agentLoop.registerPromptSection(' + section.name + ')');
   }
 }
 
@@ -40,13 +52,17 @@ async function boot(postOfficeAddress?: string) {
   await toolsFiber;
   const convFiber = ctx.plugin(class extends StubConversationService { constructor(c: Context) { super(c); } });
   await convFiber;
+  const loopFiber = ctx.plugin(class extends StubAgentLoopService { constructor(c: Context) { super(c); } });
+  await loopFiber;
   const fiber = ctx.plugin(makeRestartRow({ dataRoot: ROOT, agentId: 'alpha', ...(postOfficeAddress !== undefined ? { postOfficeAddress } : {}) }));
   await fiber;
   expect(fiber.state).toBe(FiberStates.ACTIVE);
   return {
     tools: (ctx as unknown as { tools: StubToolsService }).tools,
+    toolsSvc: (ctx as unknown as { tools: StubToolsService }).tools,
     conv: (ctx as unknown as { conversation: StubConversationService }).conversation,
-    fibers: [fiber, convFiber, toolsFiber] as Fiber[],
+    loop: (ctx as unknown as { agentLoop: StubAgentLoopService }).agentLoop,
+    fibers: [fiber, loopFiber, convFiber, toolsFiber] as Fiber[],
   };
 }
 
@@ -152,6 +168,27 @@ describe('安全重启行（cr-629）', () => {
       expect(out.ok).toBe(false);
       expect(out.error).toContain('CLI 直连形态无宿主重拉面');
       expect(h.conv.calls).toEqual([]);
+    } finally {
+      for (const f of h.fibers) if (f.uid !== null) await f.dispose();
+    }
+  });
+
+  // cr-1992 引导归位：判据与时序自两工具 description 迁出成 GUIDELINES_RESTART 段——描述只留选型
+  it('GUIDELINES_RESTART 段：重启工具在场才出段（常规面直读 / 程序化面经 widenToolsForGating 展开）；描述不再复写判据', async () => {
+    const h = await boot(socketPathFor(ROOT, 'po-c'));
+    try {
+      const section = h.loop.sections.get('GUIDELINES_RESTART')!;
+      expect(section).toBeDefined();
+      expect(section.text({ tools: ['restart_shell', 'read'] })).toContain('安全重启：');
+      expect(section.text({ tools: ['restart_host'] })).toContain('restart_host：');
+      expect(section.text({ tools: ['read', 'write'] })).toBe('');
+      // 程序化互斥形态：请求面 = 入口集 → 门控按注册面展开（两重启工具在场）
+      h.toolsSvc.register({ name: 'run_code', modeEntry: 'tc-programmatic' });
+      expect(section.text({ tools: ['run_code'] })).toContain('安全重启：');
+      // 工具描述只留选型 + 指路（判据句不再复写）
+      const desc = String(h.tools.tools.get('restart_shell')!.description ?? '') + String(h.tools.tools.get('restart_host')!.description ?? '');
+      expect(desc).not.toContain('触发判据');
+      expect(desc).toContain('「安全重启」段');
     } finally {
       for (const f of h.fibers) if (f.uid !== null) await f.dispose();
     }

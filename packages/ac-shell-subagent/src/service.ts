@@ -38,11 +38,10 @@ import { isSingleSessionId, readLedger, readDomainFacts } from 'ac-ledger';
 import { runDeliveryStateOf, type RunDeliveryState } from 'ac-ledger-core';
 import { fitInstalledRows, type RowDescriptor } from 'ac-rowset-core';
 import { effectiveToolMode, isModeToolFace } from 'ac-agents';
-import { SUBAGENT_DISPATCH_GUIDANCE } from 'ac-run-code-core';
 import { buildExecutorsBlock, executorsFingerprint } from 'ac-executor-core';
 import { nearestName } from 'ac-tool-disclosure';
 import { inReplay, parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
-import { filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
+import { filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
 import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
 import { briefOf, renderTaskBrief, type TaskBrief } from './brief.ts';
 import { ExecutorRegistry } from './executors.ts';
@@ -1682,15 +1681,14 @@ export class ShellSubagentService extends Service {
 
     this.ctx.tools.register({
       name: 'spawn_subagent',
+      // cr-1992 引导归位：描述只留选型 + 调用语义——派发纪律（何时该派 / 长产出写文件 /
+      // 子不能替你转达）住 GUIDELINES_SUBAGENT 段，不在此复写
       description:
-        '派出子 Agent 执行可并行的调研/验证类子任务（全新独立会话——子 Agent 看不到你的会话，不接触任何接收方）。创建并启动首条任务（任务角色定位/专业人设/输出约束 → system 参数，或按名取 <available_executors> 里的角色模板 → executor 参数；任务书四要素 → brief 参数）。不带 wait_time 即转后台：完成终稿自动回投发起会话，不要再靠 subagents 等它。要给既有 Agent 派独立任务用 send_agent（它以自己的身份服务、可 wait 等回执、可续聊）——本工具只派同壳子 Agent。'
-        + '注意：子 Agent 的回复只返回给你——它不能替你向用户或其他 Agent 转达/推送/通知任何内容；要给其他 Agent 或用户发消息用 send_agent，要发群消息用 send_group。续聊 / 代答用 send_subagent，查进度 / 取终稿 / 列清单用 subagents，停止 / 收割用 stop_subagent。'
-        + '长输出指引：预期产出长文本（报告/清单/多文件分析等）时，在输出约束里要求子 Agent 把完整产出写入文件（给明确路径），回复只报路径与要点摘要——长回复走回传通道会撞输出体积预算被截断（头尾保留、中段丢失）；需要细节时再 read 该文件（可分页无损读取）。'
-        + '带 wait_time 同步等待时回执 result 的提交态字段（submitted / delivery / status / artifacts）语义见 subagents 工具说明。',
+        '派出子 Agent 执行独立子任务（全新独立会话——子 Agent 看不到你的会话、不接触任何接收方；探索过程不占你的上下文，只把终稿回投给你）。创建并启动首条任务：角色定位 / 人设 / 输出约束 → system 参数（或 executor 按名取 <available_executors> 角色），任务书四要素 → brief 参数。不带 wait_time 即转后台（完成终稿自动回投发起会话）；wait_time 正值 = 同步等首条终稿。要给既有 Agent 派任务用 send_agent（它以自己的身份服务、可 wait 等回执、可续聊）——本工具只派同壳子 Agent；续聊 / 代答 send_subagent、查进度 / 取终稿 subagents、停止 / 收割 stop_subagent。回执 result 的提交态字段（submitted / delivery / status / artifacts）语义见 subagents 工具说明。',
       parameters: {
         type: 'object',
         properties: {
-          task: { type: 'string', description: '首条任务消息，需完整自包含（子 Agent 看不到你的会话）——把内容完整写进本参数，不要请转交式截断。任务书尽量覆盖四要素——目标 / 输出格式 / 边界 / 完成判据（或直接用 brief 参数结构化给出）。任务的角色定位/专业人设/输出约束放 system 参数（固化人设，勿混进 task）。长文本产出类任务的输出约束建议写明：完整结果写入指定文件、回复只给路径+要点（长回复会被截断）。省略则仅创建不启动，之后用 send_subagent 发首条' },
+          task: { type: 'string', description: '首条任务消息，须完整自包含（子 Agent 看不到你的会话——把目标与必要背景完整写进本参数，不要转交式截断）。角色定位 / 人设 / 输出约束放 system 参数，不混进 task；任务书尽量覆盖四要素（目标 / 输出格式 / 边界 / 完成判据），或直接用 brief 参数结构化给出。省略则仅创建不启动，之后用 send_subagent 发首条' },
           brief: { type: 'object', description: '结构化任务书（四要素均可选、建议齐备）——渲染进首信正文【任务书】块（置于 task 之前）；未给的槽会标注「派活方未指定」并要求子 Agent 按任务正文合理解释、在产出中注明假设', properties: { objective: { type: 'string', description: '目标：要做成什么' }, output_format: { type: 'string', description: '输出格式：产出形态（如 Markdown 报告 / JSON 清单 / 文件路径 + 摘要）' }, boundaries: { type: 'string', description: '边界：做什么 / 不做什么、与其他并行任务的互斥范围' }, done_when: { type: 'string', description: '完成判据：怎样算做完（可验证的条件）' } } },
           executor: { type: 'string', description: '怎么当：执行者角色名（<available_executors> 清单里的 name——define_executor 固化的模板）。角色为底、显式参数完全替代：system / tools / model 未显式传入时取角色正文 / 角色 tools / 角色 model，name 缺省取角色名；显式传入即替代对应字段（tools 替代但仍须 ⊆ 你的面）。角色 tools 在 spawn 时就地求值进快照——之后改 / 删角色文件不影响本任务' },
           name: { type: 'string', description: '子 Agent 名称（同壳任务形态）。缺省 = executor 角色名；无角色时为会话 uuid' },
@@ -1817,12 +1815,12 @@ export class ShellSubagentService extends Service {
     this.ctx.tools.register({
       name: 'subagents',
       description:
-        '子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。勿设大 timeout_s 长阻塞干等：后台子完成后终稿会自动回投发起会话，拿到 pending 即收手转做其他工作，稍后短超时再查或等通知到达。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。',
+        '子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。',
       parameters: {
         type: 'object',
         properties: {
           subagent_id: { type: 'string', description: '目标子 Agent ID（spawn_subagent 返回；在场 = 查单个：timeout_s > 0 等新终稿，否则零等待快照；缺席 = 列清单）' },
-          timeout_s: { type: 'number', description: '查单个时的短超时上限秒数（缺省 0 = 零等待快照不取结果；小正值如 30-120 = 短暂等待新终稿——已收束即返最新终稿，超时返回 pending + state 状态快照〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄〕+ hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置。勿设大值长阻塞干等——后台子完成后回执自动回到本会话，拿到 pending 即收手转做其他工作；spawn_subagent 未带 wait_time 的后台子**不要**再靠本工具等终稿：先返回、回执再注入 = 同一份结果到两次）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 send_subagent（answers）代答，回答到达自动唤起它续跑', minimum: 0 },
+          timeout_s: { type: 'number', description: '查单个时的短超时上限秒数（缺省 0 = 零等待快照不取结果；小正值如 30-120 = 短暂等待新终稿——已收束即返最新终稿，超时返回 pending + 子状态快照〔state / progress / hint〕；大值长阻塞干等无益——后台子完成后终稿自动回投，本工具只作兜底查询）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 send_subagent（answers）代答，回答到达自动唤起它续跑', minimum: 0 },
           query: { type: 'string', description: '列清单时按 id/名称子串过滤' },
           all: { type: 'boolean', description: '列清单时 true = 全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的' },
           sessions: { type: 'boolean', description: '列清单时 true = 会话实例面：本 Agent 发起的全部任务会话（同壳委派域 ∪ 存量铸子，跨会话）；缺省按会话域列子 Agent' },
@@ -1999,24 +1997,24 @@ export function makeSubagentRow(options: SubagentRowOptions): Plugin {
       ctx.plugin(class extends ShellSubagentService {
         constructor(c: Context) { super(c, options); }
       });
-      // ---- GUIDELINES_SUBAGENT 段（cr-881，自 ac-system-prompt 指引迁）：
-      //      并行子任务（派发克制/续用优先/mode 决策/止损清理）；门控 = 派活工具 spawn_subagent 在场。
-      //      cr-1969 深度感知：会话在委托链哪一层是会话事实（诞生即定、per-run 稳定——KV 合规），
-      //      按深度出文案；派发纪律正文仍单源 SUBAGENT_DISPATCH_GUIDANCE ----
+      // ---- GUIDELINES_SUBAGENT 段（cr-881，自 ac-system-prompt 指引迁）：子 Agent 委派纪律
+      //      （何时该派 / 怎么派 / 并行度与边界 / 生命周期——cr-1993 正向触发优先）；门控 = 派活工具
+      //      spawn_subagent 在场（程序化形态经 widenToolsForGating 展开）。cr-1969 深度感知：会话在委托链
+      //      哪一层是会话事实（诞生即定、per-run 稳定——KV 合规），按深度出文案。正文单源
+      //      SUBAGENT_DISPATCH_GUIDANCE（inherit.ts），两形态同一正文、调用形态词按模式拼（cr-1992：
+      //      此前程序化形态靠 SDK 版 DEFAULT_GUIDANCE 复写一份再在此特判去重，随引导归位撤除）----
       ctx.agentLoop.registerPromptSection({
         name: 'GUIDELINES_SUBAGENT',
         text: (request) => {
           const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
           if (!names.has('spawn_subagent')) return '';
-          // cr-1963：程序化互斥形态下 SDK 版（ac-run-code-core DEFAULT_GUIDANCE——与本段同一正文
-          // SUBAGENT_DISPATCH_GUIDANCE）已随 run_code 提示段注入，此处不重出；并存形态无 SDK 段，照常出段
           const modeToolNames = (ctx.get('tools', false) as { list(): Array<{ name: string; modeEntry?: string }> } | undefined)
             ?.list().filter((d) => d.modeEntry !== undefined).map((d) => d.name) ?? [];
-          if (isModeToolFace(request.tools, modeToolNames)) return '';
+          const sdk = isModeToolFace(request.tools, modeToolNames);
           // 服务缺席（行装配序）回落顶层缺省——段注册在服务之后，常态恒在场
           const svc = ctx.get('subagents', false) as { depthGuidance?(conversationId: string | undefined): { depth: number; max: number } } | undefined;
           const depth = svc?.depthGuidance?.(request.conversationId) ?? { depth: 0, max: DEFAULT_MAX_DEPTH };
-          return subagentGuidanceText(depth.depth, depth.max, SUBAGENT_DISPATCH_GUIDANCE);
+          return subagentGuidanceText(depth.depth, depth.max, sdk);
         },
       }, 'ac-shell-subagent');
       // cr-1968：EXECUTORS 段只占段位与预览面，text 恒空——角色清单是会话动态量（目录随 Agent

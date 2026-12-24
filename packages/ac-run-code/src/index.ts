@@ -63,17 +63,17 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
     // 计时对自带墙钟的工具纯属冗余。调用方 signal（loop abort / 用户中止）
     // 经 timeoutMs:0 路径原样透传，不受影响。
     timeoutMs: 0,
+    // cr-1992 引导归位：描述只留选型 + 指路——书写纪律（并行/串行、return/console 出口、vars
+    // 格式、lib 用法）住系统提示 GUIDELINES_PTC 段（模型面参数描述截首分句，长格式写在此处
+    // 模型也看不到；全文面经 tools.help 本就重复一份）
     description:
-      '以代码编排成批工具调用，大幅降低 token 消耗：写一段 TypeScript 程序（限可擦除语法），经 tools.<name>(args) 组合多步操作，控制流（循环/条件/并行）进代码，最终结论经 return 或 console.log 回上下文'
-      + '（return 末端一次合成 / console.log 沿途收集——无 return 值〔含 return null / undefined〕时 console 各行按序合成返回，按任务形态自选）。'
-      + '跨程序复用的函数经 lib.define(名, 函数) 注册（须自包含；存小型函数而非大结果数据——大数据跨程序传递 = 把读取/加工逻辑包成 lib 函数调用时现算），后续程序 lib.resolve(名) 取用（同会话有效；resolve() 无参返回纯静态清单摘要，不执行任何库）。'
-      + '确定性多步编排用本工具；探索性研究用 spawn_subagent。调用时带 description 参数写明本次程序意图（工具卡 Label）。只读工具可 Promise.all 并行；写路径（write/edit/str_replace_editor）与命令（pwsh/bash）自动按提交序串行。墙钟预算耗尽或中止时程序被杀并返回失败结果（error 含原因）——拆分程序或换策略续跑即可，已完成子调用的轨迹随 output.summary 保留。前台命令超时自动转后台 job 继续执行（结果带 job_id + 输出快照，job 工具接力）。工具用法渐进披露：SDK 块常驻摘要 + 签名，描述全文与参数语义按需 tools.help(name) 同步取（不计子调用）。',
+      '以代码编排成批工具调用，大幅降低 token 消耗：写一段可擦除 TypeScript 程序，经 tools.<name>(args) 组合多步操作，控制流（循环/条件/并行）进代码，只有最终结论回上下文。确定性多步编排用本工具；探索性研究用 spawn_subagent。调用带 description 参数写明本次程序意图（工具卡 Label）。书写纪律（并行/串行、return/console 出口、vars、lib）见系统提示「程序化纪律」段；工具用法按需 tools.help(name) 取全文。',
     parameters: {
       type: 'object',
       properties: {
         description: { type: 'string', description: '本次程序的一句话意图（做什么/要什么结论）——工具卡 Label 用；程序内不必重复书写' },
-        code: { type: 'string', description: '可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，最终结论经 return 或 console.log("…") 给出（无 return 值〔含 return null / undefined〕时 console 各行按序合成返回）' },
-        vars: { type: 'string', description: '常量入参（纯文本字符串，cr-1673 起不收 JSON 对象）：每个常量一段——段头行「=== 名字 ===」顶格（名字 = 程序内常量名，单个标识符，不是保留字/全局名/tools/lib），其后直到下一段头的全部行逐字即该常量的字符串值（不写引号、不写 JSON 结构；值要以换行结尾就在下一段头前留一空行）。多行或含引号/反斜杠/反引号/${ 的大段内容（文件正文等）经此传入、代码里只写名字——不进字符串字面量、不套 JSON 结构。示例："=== page ===\\n<!DOCTYPE html>\\n<p>hi</p>\\n\\n=== title ===\\n你好" → 程序里 page、title 直接可用' },
+        code: { type: 'string', description: '可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，结论经 return 或 console.log 给出' },
+        vars: { type: 'string', description: '常量入参（纯文本字符串，不收 JSON 对象）：按「=== 名字 ===」段头分段，每段即一个常量（格式与示例见系统提示「程序化纪律」段）' },
         max_output_bytes: { type: 'number', minimum: 0, description: '输出字节上限（return 值与单条 console 条目共用口径；缺省 64KB；0 = 不限）' },
       },
       required: ['code'],

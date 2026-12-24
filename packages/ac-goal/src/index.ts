@@ -667,7 +667,7 @@ export function apply(ctx: Context) {
       if (!names.has('goal')) return '';
       // cr-1819 瘦身：action/status 词形住工具参数描述（[action] 前缀映射型，模型面
       // 恒不截）；提示词只留工具描述教不了的——何时用 + blocked 纪律
-      return '目标与待办：承担跨会话的长期任务时，用 goal 登记目标——登记后宿主自动逐轮推进直至完成/受阻；达成即标 completed 收口，受阻才标 blocked（困难、不确定、还有可做的事都不是 blocked）。';
+      return '目标与待办：承担跨会话的长期任务时，用 goal 登记目标——登记后宿主自动逐轮推进直至完成/受阻；达成即标 completed 收口，受阻才标 blocked——同一阻塞条件连续多个轮次仍无法绕开才标（困难、不确定、还有可做的事都不是 blocked，仍有可推进的工作时继续推进）。';
     },
   }, 'ac-goal');
 
@@ -677,7 +677,7 @@ export function apply(ctx: Context) {
     // cr-1819 authored 摘要：派生首句切在括号中段
     summary: '管理跨会话长期目标：create 登记后宿主自动逐轮推进直至完成/受阻；update 流转 paused/active/blocked/completed；get 查看；delete 放弃',
     description:
-      '管理跨会话长期目标：create 登记（一句话、可判完成；登记后宿主自动逐轮推进直至完成/受阻，max_rounds 为轮次预算；有在途后台任务/子 Agent 时自动暂缓开轮，其完成后续推——无需自行催轮）/ get 查看（当前目标 + 历史 + 轮次进度）/ update 流转（paused 暂停停轮、active 恢复、blocked 受阻[必填 blocked_reason；同一阻塞条件连续多个轮次仍无法绕开才标，困难或不确定不算受阻，仍有可推进的工作时继续推进而不是 blocked]、completed 达成收口；可改 objective/note/max_rounds）/ delete 删除当前目标（放弃，不入历史）。',
+      '管理跨会话长期目标：create 登记（一句话、可判完成；登记后宿主自动逐轮推进直至完成/受阻，max_rounds 为轮次预算；有在途后台任务/子 Agent 时自动暂缓开轮，其完成后续推——无需自行催轮）/ get 查看（当前目标 + 历史 + 轮次进度）/ update 流转（paused 暂停停轮、active 恢复、blocked 受阻[必填 blocked_reason；判据见系统提示「目标与待办」段]、completed 达成收口；可改 objective/note/max_rounds）/ delete 删除当前目标（放弃，不入历史）。',
     parameters: {
       type: 'object',
       properties: {

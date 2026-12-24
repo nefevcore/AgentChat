@@ -180,7 +180,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('bash') && !names.has('pwsh')) return '';
-      return '命令执行：命令以非零退出码结束时，先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令本身有错。长输出超出上限时中段截断，完整体自动落盘（结果带 output_file）——用 read 分页读取或 grep 定位，不必重跑命令。';
+      return '命令执行：命令以非零退出码结束时，先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令本身有错。长输出超出上限时中段截断，完整体自动落盘（结果带 output_file）——用 read 分页读取或 grep 定位，不必重跑命令。枚举/检索文件优先用 glob/grep 工具——shell 里递归整棵目录再管道过滤（Get-ChildItem -Recurse / find . 等）在本仓库是准死循环（node_modules 照爬、CPU 满载且长时间零输出，cr-382 孤儿事故 8 例中占 6）。';
     },
   }, 'ac-shell-tools');
   // GUIDELINES_JOBS 段住本行（cr-881：指引主体是后台命令生命周期；job 工具是
@@ -191,7 +191,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('job') && !names.has('bash') && !names.has('pwsh')) return '';
-      return '后台任务：后台命令会返回 job_id，记住 id 即可——任务完成时通知会自动送达（自带输出尾部预览，多数情况无需再查日志；需要完整/更早输出时才用 job logs），不要用轮询命令或睡眠等待（sleep / Start-Sleep / ping -n 等都是等待，一样浪费）；确需等待完成时，用前台命令工具配合较长 timeout 更直接。给出最终回答前，先收集仍在运行的相关任务的结果；不再重要的任务用 job kill 及时清理，避免占用并发额度。后台任务在跑时继续推进不依赖它的独立步骤，不要重复执行正在运行任务的工作。后台任务跨壳重启存活（cr-1977：restart_shell 不杀它们，新壳 job list 续接、完成通知照常回投）——重启前不必等它们跑完或清理；宿主与壳同时退出（整机重启 / 宿主被杀）时任务随之终止，重启后查 job list 核对。';
+      return '后台任务：后台命令会返回 job_id，记住 id 即可——任务完成时通知会自动送达（自带输出尾部预览，多数情况无需再查日志；需要完整/更早输出时才用 job logs），不要用轮询命令或睡眠等待（sleep / Start-Sleep / ping -n 等都是等待，一样浪费）；确需等待完成时，用前台命令工具配合较长 timeout 更直接（timeout 单位毫秒——300000 = 5 分钟，30 不是 30 秒；超本 Agent 的 maxTimeout 上限会被静默截断，调大参数可能无效）。前台命令超时 ≠ 命令死亡：缺省处置是自动转后台 job 续跑（结果带 job_id + 已收集输出快照）——用 job 接力跟进，不要原样重跑长命令；可预期的长任务（构建 / 测试 / 远程 / CI 等待）直接 background:true。给出最终回答前，先收集仍在运行的相关任务的结果；不再重要的任务用 job kill 及时清理，避免占用并发额度。后台任务在跑时继续推进不依赖它的独立步骤，不要重复执行正在运行任务的工作。后台任务跨壳重启存活（cr-1977：restart_shell 不杀它们，新壳 job list 续接、完成通知照常回投）——重启前不必等它们跑完或清理；宿主与壳同时退出（整机重启 / 宿主被杀）时任务随之终止，重启后查 job list 核对。';
     },
   }, 'ac-shell-tools');
 
@@ -239,9 +239,11 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
         ? 'allow'
         : 'ask';
     },
+    // cr-1992 引导归位：描述只留选型 + 调用语义——「枚举/检索优先 glob/grep」是跨工具选型纪律，
+    // 住 GUIDELINES_SHELL 段（此前连事故考证一起写在描述里：模型面只见摘要、全文面才可见）
     description: isWin
-      ? '在 PowerShell 中执行命令并返回输出（常见 Unix 命令自动 fail-closed 翻译；background=true 转后台任务）。需要 shell 能力标签。枚举/检索文件优先用 glob/grep 工具——shell 里 Get-ChildItem -Recurse 递归整棵目录再管道过滤在本仓库是准死循环（node_modules 照爬、CPU 满载且长时间零输出，cr-382 孤儿事故 8 例中占 6）。'
-      : '在 bash 中执行命令并返回输出（background=true 转后台任务）。需要 shell 能力标签。枚举/检索文件优先用 glob/grep 工具。',
+      ? '在 PowerShell 中执行命令并返回输出（常见 Unix 命令自动 fail-closed 翻译；background=true 转后台任务）。需要 shell 能力标签。'
+      : '在 bash 中执行命令并返回输出（background=true 转后台任务）。需要 shell 能力标签。',
     parameters: COMMAND_TOOL_PARAMETERS,
     async execute(args: Record<string, unknown>, call: ToolCall): Promise<ToolResult> {
       const spec = isWin ? pwshSpec() : bashSpec();

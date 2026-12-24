@@ -6,7 +6,7 @@
 //   数组/嵌套对象）；用法全文（toolDoc）按需——描述多行 / @param / 含 */ 转义
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc, deriveSummary, DEFAULT_GUIDANCE, type ProjectedToolDef } from '../src/index.ts';
+import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc, deriveSummary, type ProjectedToolDef } from '../src/index.ts';
 
 const READ = {
   name: 'read',
@@ -82,42 +82,18 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
     expect(out).not.toContain('declare const log:');
   });
 
-  it('指引文案：console 是唯一输出通道，不再提 log(...)', () => {
+  it('console 是唯一输出通道声明（cr-1818），不再提闭包参数 log(...)', () => {
     const out = buildSdkProjection([READ]);
-    expect(out).toContain('console.log');
+    expect(out).toContain('log(...args: unknown[]): void;');
     expect(out).not.toMatch(/沿途 log\(/);
   });
 
-  it('guidance 头部注释注入（默认程序书写纪律）', () => {
+  it('代码块不嵌书写纪律（cr-1992 引导归位：纪律住 ac-run-code GUIDELINES_PTC 段，块内只有 API 声明）', () => {
     const out = buildSdkProjection([READ]);
-    expect(out).toContain(DEFAULT_GUIDANCE.split('\n')[0]);
-  });
-  it('guidance 含注释纪律行（cr-59：# 不是 TS 注释符）', () => {
-    const out = buildSdkProjection([READ]);
-    expect(out).toContain('# 不是 TS 注释符');
-  });
-
-  it('guidance 含内容书写纪律（cr-1670 vars 教学——大段内容经 vars 传入）', () => {
-    const out = buildSdkProjection([READ]);
-    expect(out).toContain('一律经 vars 参数传入');
-    expect(out).toContain('擦除失败源');
-  });
-
-  it('guidance 含思考内容不入注释纪律（cr-187）', () => {
-    const out = buildSdkProjection([READ]);
-    expect(out).toContain('思考过程');
-    expect(out).toContain('不写入注释');
-  });
-
-  it('guidance 含按需披露纪律（cr-1801：常规工具直调、不熟的先 help）', () => {
-    const out = buildSdkProjection([READ]);
-    expect(out).toContain('工具用法按需披露（cr-1801）');
-    expect(out).toContain('tools.help(\'name\')');
-  });
-
-  it('guidance 含并行子任务编排条目（cr-268）', () => {
-    expect(DEFAULT_GUIDANCE).toContain('并行子任务');
-    expect(DEFAULT_GUIDANCE).toContain('tools.spawn_subagent');
+    expect(out).not.toContain('# 不是 TS 注释符');
+    expect(out).not.toContain('vars 参数传入');
+    expect(out).not.toContain('思考过程');
+    expect(out).toContain('tools.help(name)'); // 签名语义（help / console / lib 的 JSDoc）留在块内
   });
 
   it('空集与空名防御', () => {

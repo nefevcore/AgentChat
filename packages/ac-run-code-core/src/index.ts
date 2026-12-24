@@ -39,7 +39,7 @@ export interface ProjectedToolDef {
   help?: () => string;
 }
 
-/** 投影选项 */
+/** 词法 / vars 解析面再导出（实现住 ./normalize.ts——ac-run-code 行包与测试经本入口取用） */
 export {
   normalizeSource,
   normalizeStringNewlines,
@@ -58,55 +58,12 @@ export {
   HASH_HINT,
 } from './normalize.ts';
 
-export interface ProjectionOptions {
-  /** 头部附加指引（程序书写纪律；缺省用内置文案） */
-  guidance?: string;
-}
-
 // 投影剔除名单 PROJECTION_EXCLUDE 已退役（cr-1934）：名单存在的理由是投影跳过了
 // 发现步——递归防护（run_code）/ 回显面（list_tools）/ 双轨 help 只能靠名字兜。
 // 现行：resolveEffectiveTools 按 modeEntry 排入口、过 discoverTools（help 的 discover
 // tc-base only → tc-programmatic 不进投影；submit 按会话身份 / run meta 进出；session_digest 恒可见 cr-1982）；
 // list_tools 退役吸收进 help 目录态。校验面 = 投影面：validateInvoke 只认传入的 defs
 //（调用方恒传 resolveEffectiveTools 产物），不在 defs 里即未知名拦截。
-
-/** 子任务派发纪律（cr-1963：按任务类别分级——广度调研 / 写类 / 依赖链 / 小读直做；并发上限以行配置为界，
- *  达上限 spawn 返回 busy 不排队）。tc-base 的 GUIDELINES_SUBAGENT 段（ac-shell-subagent）与本库 DEFAULT_GUIDANCE
- *  的 SDK 版同源于此：调用形态词（tools.spawn_subagent({...}) / spawn_subagent）由各面自拼，正文只此一份防两处走散。
- *  纯库零依赖——行包可 import，反向不行。SDK 版是静态串拿不到 request——不感知委托链深度
- *（cr-1969 已知边界：tc-programmatic 子 Agent 读不到「到底不可再派」文案，闸仍拒）。 */
-export const SUBAGENT_DISPATCH_GUIDANCE = '按任务类别定并行度：广度调研 / 验证类（读多写少、子任务相互独立、信息量大）可 3–5 个并行，每个任务书四要素齐备（目标 / 输出格式 / 边界 / 完成判据）、边界互斥（防重复劳动与遗漏）；写类任务同一时刻只让一个执行者写同一工作区（并行写会互相覆盖），需并行写则各自独立工作区；后续步骤依赖其输出的任务不派（直接做）；读特定文件 / 小范围搜索直接用 read/glob/grep 更快，不起子 Agent。并发以行配置的并发上限为界：达上限的 spawn 返回 busy（不排队）——等某个子 Agent 收束后再派或减少并行数，不要原地重试。补充指示或追问续聊既有子 Agent（保留上下文，优先续用而非新开），跑偏的 stop 及时止损、不再需要的 delete。审查/评审类任务先报发现（按严重度排序、带文件行号），无发现时明说并报残余风险，再给综述。有 <available_executors> 时优先按角色委派（spawn_subagent 的 executor 参数——角色为底，system / tools / model 显式传入即替代）；同类任务手写 system ≥ 2 次可 define_executor 固化成角色，不再需要的 forget_executor 删除。';
-
-/** 内置程序书写纪律（程序化互斥形态注入用；并存形态不注入投影块） */
-export const DEFAULT_GUIDANCE = [
-  '工具调用纪律：',
-  '- 只读工具（read/glob/grep/web_search 等）可用 Promise.all 并行（上限 5）；',
-  '- 写路径（write/edit/str_replace_editor）与命令（pwsh/bash）按提交序串行执行；',
-  '- 工具用法按需披露（cr-1801）：SDK 块常驻摘要 + 签名（参数名/类型/必填/枚举齐全）——常规工具按签名直接调；要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）先 tools.help(\'name\') 取全文（同步、不计子调用，可与其他调用同程序）；参数校验失败时错误自带该工具用法全文，按它改参即可；',
-  '- 返回结论的两种方式（按任务形态自选）：① return——程序末尾一次合成压缩后的结论（读文件/搜索结果取摘要，不回传全文；技能正文等指令全文已由注入机制进入上下文，无需也不应搬运；超限会被截断）；② console.log——沿途按序打印结论，程序无 return 值（undefined/null 均视为无值）时各行按序合成返回；',
-  '- return 适合在信息完备时一次合成完整结论；console.log 适合边执行边给结论、失败时留下过程现场——同一程序内不要混用两通道给结论；console 是本环境唯一输出通道（直接写 process.stdout/stderr 不进结果）；',
-  '- 结果解包后再 return/console.log：用 r.output?.xxx 取值，勿透传 {ok, output} 信封或整个结果对象；子调用失败返回 {ok:false, error}（无 output）——取值链用 ?.，需判成败看 ok；',
-  '- 程序体不做类型检查（可擦除语法）——类型标注可自由省略，访问属性直接写 r.output?.total，无需 as any；',
-  '- 语法限可擦除 TS（类型标注/接口可用，enum/命名空间/参数属性不可用）；',
-  '- 注释一律 // 或 /* */——# 不是 TS 注释符（#x 是 class 私有字段语法，shell/Python 语感的 # 注释会导致校验失败）；',
-  '- 注释只写代码事实（为什么这样做/非显然边界）；思考过程（计划、猜测、备选分析）不写入注释——结论经 return/console.log 回上下文，注释不是草稿纸；',
-  '- 预算耗尽或中止时程序按 interrupted 收束，已完成的子调用如实计数；',
-  '- 内容书写纪律（cr-1670——防擦除失败）：多行或含引号/反斜杠/反引号/${ 的大段内容（HTML、Markdown 正文、代码片段、JSON 文本）一律经 vars 参数传入，代码里只写名字——不要塞进字符串字面量（引号、反引号、${、Windows 路径反斜杠都是擦除失败源，程序越大失败率越高：≥8k 字符的程序约 1/4 失败，主因即此）；单行无特殊字符的短串仍可内联。',
-  '- vars 是纯文本字符串（cr-1673 起不收 JSON 对象）：每个常量一段——段头行「=== 名字 ===」顶格，名字即程序内常量名（单个标识符，不是保留字/全局名/tools/lib），其后直到下一段头的全部行逐字即该常量的字符串值（不写引号、不写 JSON 结构；值要以换行结尾就在下一段头前留一空行）。示例：vars = "=== page ===\\n<!DOCTYPE html>\\n<p>It\'s `raw` ${x}</p>\\n\\n=== title ===\\n你好" → 程序里 page / title 直接可用（结构化数据在程序体里 JSON.parse(文本) 或就地写小字面量）。',
-  '- edit 锚点纪律（防 old_string 失配）：old_string 从 read 输出原样复制（缩进/Tab/Unicode 全保真），须在文件中唯一——精确唯一即可，仅当 old_string 自身重复时才扩大上下文；替换文本 new_string 经 vars 传入，不进字符串字面量。连续编辑同一文件时，上一次编辑的产物 ≠ 记忆中的文本——old_string 须按 readback 或重新 read 获取。',
-  '- 大文件改写纪律（防 read 截断 → write 回写半文）：read 大文件可能截断（size/total_lines 远超所读行数时警惕），把读到的片段当全文 write 回去会静默毁文件——同一文件禁用「read 全文 → 内存拼改 → write 整写」链路；改用 edit（old_string 精确替换，不触碰未读区段）或 pwsh 原生读改写，写前核对 total_lines 与预期一致。',
-  '临时库（lib）：',
-  '- 注册：lib.define(\'名\', 函数或源码串)——本程序起生效，同会话后续程序可用；源码串推荐具名 async function 名(...) {...} 或箭头 fn => …（匿名 function 表达式串不可用），程序体字符串按同步求值（可含 return 取预计算值，不能含 await——要调 tools 用 async 函数形态）；value 须为源码字符串或函数（对象/数组等数据本体无法注册——跨程序经序列化传递），resolve 取到的是调用即执行的结果，不是缓存数据。',
-  '- 取用：const clip = lib.resolve(\'clip\') 返回库本体直接调用，或直调糖 lib.clip(...)（两形态等价——Proxy 代理已注册名到同一求值通道）；对单名结果解构得 undefined 是头号误用；lib.resolve() 无参返回清单摘要 { 名: { kind, size, preview } }（纯静态不执行任何库源码——查看有什么库用，用哪个库还是 resolve(名) 取本体）。最小示例：lib.define(\'clip\', (s, n = 80) => (s.length > n ? s.slice(0, n) + \'…\' : s)) 注册 → const clip = lib.resolve(\'clip\') 取用。',
-  '- 库函数必须自包含——引用外部变量会在调用时报 ReferenceError（外部值经参数或内联常量进入；define 返回值带 warning 即此警告）。',
-  '- 容量：lib 存小型工具函数（建议 ≤ 数 KB；容量闸 64KB/32 条，超容即拒），勿存大结果数据——跨程序传递大数据的正解：把「读取+加工」逻辑包成 lib 函数，后续程序调用它现算，不缓存数据本体。',
-  '- 典型场景：同一对象会被多个程序反复读/改（如大文件源码多次取用）——注册 readXxx()/patchXxx(args) 一类函数，省去每程序重写取数与加工步骤；跨程序只需传递键名/参数等小值。',
-  '结果语义：',
-  '- pwsh/bash 退出码非 0 ≠ 工具错误：output.failure_class 区分两类——command-feedback（命令按预期运行后的非零退出：测试红灯/断言失败/grep 无命中——输出在 output 字段，ok=true）与 invocation-error（命令未跑起来/语法失败——ok=false + error）。判断测试结果看 exit_code 与 output，不要因非零退出码误判链路故障绕路重试；',
-  '- 前台命令超时 ≠ 命令死亡：超时处置缺省 handoff——命令自动转后台 job 继续执行（结果带 timeout_action:handoff + job_id/log_file + 已收集输出快照），用 job 工具（logs/kill）接力跟进即可，不要原样重跑长命令；timeout 单位是毫秒（300000 = 5 分钟，30 不是 30 秒）；可预期的长任务（构建/测试/远程/CI 等待）优先 background:true 显式后台——前台 timeout 会被本 Agent 的 maxTimeout 上限静默截断，调大参数可能无效；确需前台完整结果时增大 timeout 参数；',
-  '- load_skill 是注入型工具：返回值只有 name/scope/baseDir/status 回执，正文不进返回值（由注入机制随后进入上下文）——程序内判定成功看 status==="injected"，不要把返回值当数据处理；',
-  '- 并行子任务：独立、可并行的调研/验证类子任务用 tools.spawn_subagent({task}) 派出（不带 wait_time 即转后台，完成终稿自动回投发起会话）——task 须完整自包含（子 Agent 看不到你的会话），人设/输出约束进 system 参数，任务书四要素可经 brief 参数结构化给出；tools.subagents({subagent_id, timeout_s}) 用小 timeout_s 短查取结果（拿到 pending 即收手转做其他工作，勿长阻塞干等——长任务占墙钟预算）；' + SUBAGENT_DISPATCH_GUIDANCE,
-].join('\n');
 
 /**
  * JSON Schema 单值 → 可擦除 TS 类型标注（宽松：不强校验 additionalProperties）。
@@ -411,19 +368,15 @@ function visibleDefs(defs: readonly ProjectedToolDef[]): ProjectedToolDef[] {
  * tools.help 同步查表）。字典序稳定输出；可见性由调用方 resolveEffectiveTools 判定
  * （入口 run_code 经 modeEntry 排除——递归防护；help 经 discover 不进 tc-programmatic 投影）。
  *
- * guidance 传空串 '' = 不嵌注释（系统提示注入方的纪律经代码块外的
- * 纯文本走一份——块内双份是纯重复，2026-09-21 裁决）；undefined = 内置
- * DEFAULT_GUIDANCE。两形态输出都字节确定（KV cache 前缀不变量保持）。
+ * 代码块只含 API 声明，不嵌书写纪律：纪律是行为指令，cr-1992 起住 ac-run-code
+ * 的 GUIDELINES_PTC 段（与 PTC_SDK 参考块分离——预览面可单独审阅 / 算占比；
+ * 此前块后正文的 DEFAULT_GUIDANCE 已拆：跨工具半归各 GUIDELINES_* 段，自有半
+ * 归 GUIDELINES_PTC）。输出字节确定（KV cache 前缀不变量保持）。
  */
-export function buildSdkProjection(
-  defs: readonly ProjectedToolDef[],
-  options: ProjectionOptions = {},
-): string {
-  const guidance = options.guidance ?? DEFAULT_GUIDANCE;
+export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
   const body = visibleDefs(defs).map(indexEntry).join('\n');
   return [
     `// tools SDK —— 本次 run 生效工具的索引（字典序；声明与运行时桥接同名同构）。cr-1801 渐进披露：常驻面 = 摘要 + 类型签名（可直接调用）；描述全文与参数语义按需 tools.help(name) 同步取`,
-    ...(guidance !== '' ? [`// ${guidance.split('\n').join('\n// ')}`] : []),
     `declare const tools: {`,
     HELP_DECL,
     body,

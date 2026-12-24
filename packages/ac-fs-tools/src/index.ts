@@ -271,7 +271,7 @@ type VersionsFace = {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (names.has('read') && names.has('write') && names.has('edit')) {
-        return '文件操作：改现有文件用 edit，old_string 从 read 的输出中原样复制（自拟文本会匹配失败；连续编辑同一文件段落时必须重新 read 获取——上次编辑的产物 ≠ 记忆中的文本）；同一文件有多处独立修改时，并行发多个 edit 调用。write 是整文件覆盖，只用于新建文件；对已存在文件 write 前必须先 read（版本保护会拒绝覆盖你没读过的文件）。版本保护：read 登记文件版本，其他执行流/Agent/命令改了该文件后你的 edit/write 会被拒绝并附「谁改了什么」的 diff——按提示重新 read 再改，不要盲试；pwsh 改过自己 read 过的文件后同样要重读。找文件用 glob，搜内容用 grep；不确定文件位置时先用 glob 确认，不要凭记忆拼路径。文件存在重复/相似文本块时优先用命令工具或 write 整段重写而非 edit。改动前发现文件已存在非本会话产物的未预期内容（他人/其他 Agent 的在途工作），先停下询问而非直接覆盖——宁可中断也不要毁掉别人的工作。';
+        return '文件操作：改现有文件用 edit，old_string 从 read 的输出中原样复制（自拟文本会匹配失败；连续编辑同一文件段落时必须重新 read 获取——上次编辑的产物 ≠ 记忆中的文本）；同一文件有多处独立修改时，并行发多个 edit 调用。write 是整文件覆盖，只用于新建文件；对已存在文件 write 前必须先 read（版本保护会拒绝覆盖你没读过的文件）。版本保护：read 登记文件版本，其他执行流/Agent/命令改了该文件后你的 edit/write 会被拒绝并附「谁改了什么」的 diff——按提示重新 read 再改，不要盲试；pwsh 改过自己 read 过的文件后同样要重读。找文件用 glob，搜内容用 grep；不确定文件位置时先用 glob 确认，不要凭记忆拼路径。文件存在重复/相似文本块时优先用命令工具或 write 整段重写而非 edit。改动前发现文件已存在非本会话产物的未预期内容（他人/其他 Agent 的在途工作），先停下询问而非直接覆盖——宁可中断也不要毁掉别人的工作。大文件改写纪律（防 read 截断 → write 回写半文）：read 大文件可能截断（size/total_lines 远超所读行数时警惕），把读到的片段当全文 write 回去会静默毁文件——同一文件禁用「read 全文 → 内存拼改 → write 整写」链路；改用 edit（old_string 精确替换，不触碰未读区段）或命令工具原生读改写，写前核对 total_lines 与预期一致。';
       }
       if (names.has('read') && names.has('write') && !names.has('edit')) {
         return '文件操作：edit 不可用，修改文件需先 read 再用 write 写入完整内容。';

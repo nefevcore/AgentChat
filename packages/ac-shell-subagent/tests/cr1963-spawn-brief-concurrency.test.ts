@@ -5,7 +5,7 @@
 //   · 并发闸：在飞（同壳 per-门活跃）达上限 → ok 结果 busy、零投递；未达 → 放行
 //   · 同壳投递路径（spawnInProcess）首信正文走 renderTaskBrief
 // cr-1969：spawn target 形态退役（用例随之删）；GUIDELINES_SUBAGENT 深度感知（per-run provider）
-//   · GUIDELINES_SUBAGENT：正文与 SDK 版 DEFAULT_GUIDANCE 同源；程序化互斥形态去重
+//   · GUIDELINES_SUBAGENT：两形态同一正文（调用形态词按模式拼，cr-1992——SDK 版 DEFAULT_GUIDANCE 复写与去重特判退役）
 // cr-1965 工具拆分：注册面 = spawn_subagent / send_subagent / subagents / stop_subagent 四件（旧名 subagent 不留）；
 // 参数归一路由（subagents 无 id 列清单 / 有 id 查单个；send_subagent answers 代答）；闸位序（校验错先于 busy）。
 // 轻量桩（max-depth.test 同形）：tools 按名捕获注册 / agents settingsOf / agentLoop 捕获段 /
@@ -16,11 +16,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
 import { writeAgentConfig } from 'ac-agents-core';
-import { DEFAULT_GUIDANCE, SUBAGENT_DISPATCH_GUIDANCE } from 'ac-run-code-core';
 import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
 import { briefOf, renderTaskBrief } from '../src/brief.ts';
 import { DEFAULT_MAX_CONCURRENT } from '../src/defaults.ts';
-import { subagentGuidanceText } from '../src/inherit.ts';
+import { subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE } from '../src/inherit.ts';
 
 const ROOT = path.join('sandbox', 'test-cr1963-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
@@ -198,13 +197,19 @@ describe('cr-1963 两条投递路径的首信正文都走 renderTaskBrief', () =
   });
 });
 
-describe('cr-1963 GUIDELINES_SUBAGENT：正文与 SDK 版同源，程序化互斥形态去重', () => {
-  it('常规面：spawn_subagent 在场 → 调用形态一句 + SUBAGENT_DISPATCH_GUIDANCE（顶层缺省：逐字节 = 现行全文）；不在场 → 空段', async () => {
+describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用形态词按模式拼', () => {
+  /** 常规面正文 = 占位符替换为裸工具名 */
+  const baseText = SUBAGENT_DISPATCH_GUIDANCE.replace(/\{(\w+)\}/g, '$1');
+
+  it('常规面：spawn_subagent 在场 → 委派纪律全文（裸工具名、正向触发优先）；不在场 → 空段', async () => {
     const t = await boot();
     try {
       const text = t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: 'c1', tools: ['spawn_subagent', 'read'] });
-      expect(text).toBe(subagentGuidanceText(0, 1, SUBAGENT_DISPATCH_GUIDANCE));
-      expect(text).toBe('并行子任务：独立、可并行的子任务用 spawn_subagent 派出（带 brief 四要素任务书更稳——缺省槽会要求子 Agent 注明假设）、subagents 收结果；' + SUBAGENT_DISPATCH_GUIDANCE);
+      expect(text).toBe(subagentGuidanceText(0, 1));
+      expect(text.startsWith('子 Agent 委派：spawn_subagent 派出独立子任务')).toBe(true);
+      expect(text).toContain('就该派'); // cr-1993：先说何时该派
+      expect(text).not.toContain('tools.spawn_subagent');
+      expect(text).not.toContain('{spawn_subagent}'); // 占位符全部替换
       expect(text).not.toContain('action=');
       expect(t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: 'c1', tools: ['read'] })).toBe('');
     } finally { await t.dispose(); }
@@ -223,36 +228,37 @@ describe('cr-1963 GUIDELINES_SUBAGENT：正文与 SDK 版同源，程序化互�
     const t = await boot({ settingsOf: (_id, key) => (key === 'subagent' ? { maxDepth: 2 } : undefined) });
     try {
       const textAt = (cid: string) => t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: cid, tools: ['spawn_subagent'] });
-      expect(textAt('c1')).toBe(subagentGuidanceText(0, 2, SUBAGENT_DISPATCH_GUIDANCE));
+      expect(textAt('c1')).toBe(subagentGuidanceText(0, 2));
       expect(textAt('c1')).toContain('子 Agent 可再委派（深度上限 2）');
-      expect(textAt('s1')).toBe(subagentGuidanceText(1, 2, SUBAGENT_DISPATCH_GUIDANCE));
+      expect(textAt('s1')).toBe(subagentGuidanceText(1, 2));
       expect(textAt('s1')).toContain('你处于委托链第 1 层，可再委派至第 2 层');
-      expect(textAt('s1')).toContain(SUBAGENT_DISPATCH_GUIDANCE);
-      expect(textAt('s2')).toBe(subagentGuidanceText(2, 2, SUBAGENT_DISPATCH_GUIDANCE));
+      expect(textAt('s1')).toContain(baseText);
+      expect(textAt('s2')).toBe(subagentGuidanceText(2, 2));
       expect(textAt('s2')).toContain('不可再派子 Agent');
-      expect(textAt('s2')).not.toContain(SUBAGENT_DISPATCH_GUIDANCE);
+      expect(textAt('s2')).not.toContain(baseText);
       expect(textAt('s3').startsWith('你处于委托链第 16 层')).toBe(true);
-      // 纯函数边界：顶层缺省 maxDepth 1 = 现行全文逐字节
-      expect(subagentGuidanceText(0, 1, 'X')).toBe('并行子任务：独立、可并行的子任务用 spawn_subagent 派出（带 brief 四要素任务书更稳——缺省槽会要求子 Agent 注明假设）、subagents 收结果；X');
+      // 纯函数边界：顶层缺省 maxDepth 1 = 正文逐字节
+      expect(subagentGuidanceText(0, 1)).toBe(baseText);
     } finally { await t.dispose(); }
   });
 
-  it('程序化互斥面（请求面 = 入口集）：SDK 版已随 run_code 提示段注入 → 本段不重出', async () => {
+  it('程序化互斥面（请求面 = 入口集）：同一正文、调用形态词带 tools. 前缀（cr-1992：SDK 版复写与去重特判退役）', async () => {
     const t = await boot();
     try {
-      expect(t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: 'c1', tools: ['run_code'] })).toBe('');
+      const text = t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: 'c1', tools: ['run_code'] });
+      expect(text).toBe(subagentGuidanceText(0, 1, true));
+      expect(text).toContain('tools.spawn_subagent 派出独立子任务');
+      expect(text).toContain('tools.subagents 用小 timeout_s');
+      expect(text).not.toContain('tools.tools.');
       // cr-1968：EXECUTORS 段恒空（清单走 before-run 注入，不进 system）
       expect(t.sections['EXECUTORS']!.text({ agent: 'a', conversationId: 'c1', tools: ['spawn_subagent'] })).toBe('');
     } finally { await t.dispose(); }
   });
 
-  it('SDK 版 DEFAULT_GUIDANCE 的并行子任务行与段正文同源（并源锁：两处不再各写一份）', () => {
-    expect(DEFAULT_GUIDANCE).toContain('tools.spawn_subagent');
-    expect(DEFAULT_GUIDANCE).toContain('tools.subagents');
-    expect(DEFAULT_GUIDANCE).not.toContain('tools.subagent(');
-    expect(DEFAULT_GUIDANCE).toContain(SUBAGENT_DISPATCH_GUIDANCE);
-    expect(SUBAGENT_DISPATCH_GUIDANCE).toContain('并发以行配置的并发上限为界');
-    expect(SUBAGENT_DISPATCH_GUIDANCE).not.toMatch(/\d+ 个并行.*上限 3/); // 不写死上限数字（KV 纪律：上限是行配置）
+  it('正文单源锁：不写死并发上限数字；两形态正文除调用形态词外逐字节相同', () => {
+    expect(SUBAGENT_DISPATCH_GUIDANCE).not.toMatch(/\d+ 个并行.*上限 3/); // KV 纪律：上限是行配置
+    expect(SUBAGENT_DISPATCH_GUIDANCE).toContain('上限以行配置为准');
+    expect(subagentGuidanceText(0, 1, true).replaceAll('tools.', '')).toBe(baseText);
   });
 });
 

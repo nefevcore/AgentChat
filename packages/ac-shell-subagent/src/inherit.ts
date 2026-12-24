@@ -116,21 +116,33 @@ export function spawnChainDepth(readLink: (conversationId: string) => SpawnChain
 }
 
 /**
+ * 派发纪律正文（cr-1963 按任务类别分级 → cr-1993 改正向触发优先）：此前通篇是
+ * 「不派 / 不起 / 以…为界」的约束清单，lead 读到的多是何时不该派——现在先说何时该派
+ * 与收益（上下文隔离 / 并行 / 独立视角），再说怎么派、并行度与边界、生命周期。
+ * 单源：GUIDELINES_SUBAGENT 段两形态（tc-base / tc-programmatic）同一正文——调用形态词
+ * 以 {工具名} 占位，由 subagentGuidanceText 按模式拼（tools. 前缀 = SDK 调用形态）；
+ * 此前程序化形态靠 ac-run-code-core 的 SDK 版复写一份再特判去重（cr-1963），cr-1992 随
+ * 引导归位撤除。不写死并发上限数字（KV 纪律：上限是行配置 settings.subagent.maxConcurrent）。
+ */
+export const SUBAGENT_DISPATCH_GUIDANCE = '子 Agent 委派：{spawn_subagent} 派出独立子任务——子 Agent 是全新独立会话（看不到你的会话、不接触任何接收方），它的探索过程不占你的上下文，只把终稿回投给你。该派的场合：广度调研（多来源 / 多候选并行摸底）、独立验证或评审（换一双眼睛复核你的方案或产出）、与主线无关的实现或实验（给它独立工作区或明确的文件边界）、任何「自包含、产出可文件化、你只需结论」的子链——判断标准：结果只需回传结论、过程会撑大你的上下文，就该派；小到读几个文件、小范围搜索直接 read/glob/grep 更快，不起子 Agent。怎么派：task 自包含（子 Agent 看不到你的会话——把目标与必要背景完整写进去，一段话即可，不必搬运会话）；人设 / 输出约束进 system（或 executor 按名取 <available_executors> 角色）；任务书四要素（目标 / 输出格式 / 边界 / 完成判据）经 brief 结构化给出；长产出（报告 / 清单 / 多文件分析）要求写入工作区文件、回复只报路径 + 要点（长回复走回传会被截断）。不带 wait_time 即转后台，完成终稿自动回投发起会话——派出后继续推进不依赖它的工作，不要干等；{subagents} 用小 timeout_s 短查（拿到 pending 即收手转做其他工作）。并行度与边界：相互独立的子任务可 3–5 个并行（上限以行配置为准，达上限 {spawn_subagent} 返回 busy 不排队——等一个收束再派，不要原地重试），任务书边界互斥防重复劳动与遗漏；写类任务同一时刻只让一个执行者写同一工作区（需并行写则各自独立工作区）；一条依赖链整体交给同一个子 Agent 串行做完——不要按步拆成多次派发，也不要因为「后面还有一步」就自己做。生命周期：补充指示 / 追问续聊既有子 Agent（保留上下文，优先续用而非新开）；跑偏的 {stop_subagent} 及时止损、不再需要的 delete；子 Agent 的回复只回给你——它不能替你向用户或其他 Agent 转达 / 推送，要发消息你自己用 send_agent / send_group。审查 / 评审类任务先报发现（按严重度排序、带文件行号），无发现时明说并报残余风险，再给综述。有 <available_executors> 时优先按角色委派（executor 参数——角色为底，system / tools / model 显式传入即替代）；同类任务手写 system ≥ 2 次可 {define_executor} 固化成角色，不再需要的 {forget_executor} 删除。';
+
+/**
  * 指引段的深度文案（cr-1969；与闸同一深度算法 spawnChainDepth——文案是前置告知，闸是硬保障）：
- *   · depth 0 且 maxDepth 1（缺省）：现行全文（顶层派一层、子不可再派——派发纪律正文已自足）；
+ *   · depth 0 且 maxDepth 1（缺省）：派发纪律全文（顶层派一层、子不可再派——正文已自足）；
  *   · depth 0 且 maxDepth ≥ 2：全文 + 「子可再委派」提示（任务书该说清能否继续拆分）；
  *   · depth ≥ maxDepth（子，到底）：**替换**为「不可再派」——到底的子不需要派发纪律全文；
  *   · 0 < depth < maxDepth（子，未到底）：全文 + 层数提示（每层扇出放大 token）。
+ * sdk = 程序化互斥形态（调用形态词带 tools. 前缀）；两形态同一正文（cr-1992 并源）。
  */
-export function subagentGuidanceText(depth: number, maxDepth: number, dispatch: string): string {
-  const head = '并行子任务：独立、可并行的子任务用 spawn_subagent 派出（带 brief 四要素任务书更稳——缺省槽会要求子 Agent 注明假设）、subagents 收结果；';
+export function subagentGuidanceText(depth: number, maxDepth: number, sdk = false): string {
+  const c = (name: string): string => (sdk ? 'tools.' + name : name);
   if (depth >= maxDepth) {
-    return '你处于委托链第 ' + depth + ' 层（上限 ' + maxDepth + '），不可再派子 Agent——spawn_subagent 对本会话不可用：任务需要拆分时自己做，或在产出中说明哪部分适合独立派发。';
+    return '你处于委托链第 ' + depth + ' 层（上限 ' + maxDepth + '），不可再派子 Agent——' + c('spawn_subagent') + ' 对本会话不可用：任务需要拆分时自己做，或在产出中说明哪部分适合独立派发。';
   }
   const tail = depth === 0
     ? (maxDepth >= 2 ? ' 子 Agent 可再委派（深度上限 ' + maxDepth + '）——派给子的任务书应说明它是否可以继续拆分。' : '')
     : ' 你处于委托链第 ' + depth + ' 层，可再委派至第 ' + maxDepth + ' 层；每层扇出都放大 token，只在确有并行收益时拆。';
-  return head + dispatch + tail;
+  return SUBAGENT_DISPATCH_GUIDANCE.replace(/\{(\w+)\}/g, (_m, name: string) => c(name)) + tail;
 }
 
 /**

@@ -22,6 +22,10 @@
 // DATETIME 910 位随 cr-1182 退役——日期行改 before-run 消息流注入（落账回放，
 // KV 零失效），system 全静态；位号不回收不复用（存量快照读面墓碑见
 // ac-shell-conversation/src/prefix-snapshot.ts）。
+// cr-1992 引导归位：行为纪律只住段、工具 schema 只留选型 + 调用语义——新增
+// GUIDELINES_RESTART（312，restart 双件判据与收尾纪律自工具描述迁出）与
+// GUIDELINES_PTC（395，run_code 书写纪律自 PTC_SDK 代码块后正文拆出成段，
+// 预览面可单独审阅 / 算占比；跨工具纪律半删除，由既有 GUIDELINES_* 段承担）。
 //
 // 不引入（cr-881 延续）：complete 排他段、变量插值、PromptContext 快照化。
 // ============================================================
@@ -46,6 +50,7 @@ export const SECTION_ORDER = {
   ENV_MODEL: 220, // [模型能力]
   GUIDELINES_FS: 300, // 指引：文件操作
   GUIDELINES_SHELL: 310, // 指引：命令执行
+  GUIDELINES_RESTART: 312, // 指引：安全重启（cr-1992：restart_shell / restart_host 判据与时序，ac-shell-rows restart 行）
   GUIDELINES_JOBS: 320, // 指引：后台任务
   GUIDELINES_WEB: 330, // 指引：网络结果防注入
   GUIDELINES_ARTIFACTS: 340, // 指引：产出物引用
@@ -58,6 +63,7 @@ export const SECTION_ORDER = {
   GUIDELINES_SUBMIT: 382, // 指引：显式提交（cr-1918——任务会话 submit 收束；ac-submit 骨架行）
   GUIDELINES_GOAL: 390, // 指引：目标与待办（goal）
   GUIDELINES_TODO: 391, // 指引：目标与待办（todo）
+  GUIDELINES_PTC: 395, // 指引：程序化纪律（cr-1992：run_code 书写纪律，ac-run-code——与 PTC_SDK 参考块分离）
   CONDUCT: 410, // 专业客观
   PTC_SDK: 450, // run_code SDK 投影（cr-944 D：150→450 参考材料让出框架位）
   CONVERSATION: 900, // 对话信息块（会话动态；system 绝对收尾段——DATETIME 910 位已随 cr-1182 退役）
