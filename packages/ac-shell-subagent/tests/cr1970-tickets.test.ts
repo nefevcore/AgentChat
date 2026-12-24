@@ -114,8 +114,11 @@ async function boot(input: {
 }
 
 const storeOf = (t: Tree) => (t.svc as unknown as { tickets: TicketStore }).tickets;
-/** 委派域占位：delegations/<uuid>/ 在场 = 我发起的同壳任务（activeSpawnCount 的盘面判据） */
-const seedDelegation = (uuid: string) => fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
+/** 委派域占位：delegations/<uuid>/ + 会话快照 origin 'subagent'（cr-2002：在飞只数子任务会话——快照是盘面判据的一半） */
+const seedDelegation = (uuid: string) => {
+  fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
+  writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', uuid), 'session', { origin: 'subagent' });
+};
 const ticketFile = (id: string) => path.join(TICKETS_DIR, id + '.json');
 const readTicket = (id: string) => JSON.parse(fs.readFileSync(ticketFile(id), 'utf-8')) as { status: string; decision: string; round: number; dispatches: Array<Record<string, unknown>>; parent?: unknown; updates?: Array<Record<string, unknown>>; blockers: Array<Record<string, unknown>> };
 /** 子会话账本夹具（v2 单文件：session-header + 给定行；对账补结经 readDomainFacts 读它的 runs.end——cr-1973） */

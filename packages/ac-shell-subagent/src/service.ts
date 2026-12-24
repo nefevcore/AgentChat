@@ -26,7 +26,13 @@
 // cr-1978 2026-12-24 第二批 A：等人沿链可见（<active_tickets> 子票「↑ 票」/「下游等人 N」尾注，subagents({ticket}) 加
 // lineage）、等人对账 reconcileTicketInteractions（durable-interaction 行 list({state:'pending', key}) 对账，账面逻辑住
 // ./tickets.ts）、停滞判定 sweepStalls（inbox / isRunActive 读面按拍注入 + 连续两拍表 stallSeen + 直投顶层 lead）；
-// 同拍序 reconcile → interactions → expire → stall（boot + 60s，订阅之后）。
+// 同拍序 reconcile → interactions → expire → stall → progress-stall（boot + 60s，订阅之后）。
+// cr-2002 2026-12-24 并发闸自排除：在飞 = 委派域中**子任务会话**（isInProcessTask）且 per-门活跃者——定时唤醒 / 自投信封同样把会话
+// 登记进委派域（origin 'direct'），此前按 isRunActive 全数，发起会话一活跃就占一个名额（max 3 实际只能跑 2 子）；busy 回执附 holders。
+// cr-2003 2026-12-24 模型校验：spawn_subagent / define_executor 的 model 不在连接池 → ok:false 附 roster（不再铸注定失败的任务）；
+// 连接最近 AUTH/QUOTA 失败、模型不在连接声明清单 → 随回执告警。
+// cr-2004 2026-12-24 进度停滞看门狗（sweepProgressStalls，同拍）：在飞任务账本最近一行距今 ≥ stallNotifyMs → 直投 lead 一次事实级
+// 通知（按最近步时刻去重）；subagents 列清单加 active 过滤。
 // ============================================================
 import { widenToolsForGating } from 'ac-agents';
 import { usageOf, type DispatchSettled, type RunFinish, type TicketUpdate } from 'ac-ticket-core';
@@ -42,12 +48,13 @@ import { buildExecutorsBlock, executorsFingerprint } from 'ac-executor-core';
 import { nearestName } from 'ac-tool-disclosure';
 import { inReplay, parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
 import { filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
-import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
+import { DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DEPTH, DEFAULT_STALL_NOTIFY_MS, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
 import { briefOf, renderTaskBrief, type TaskBrief } from './brief.ts';
 import { ExecutorRegistry } from './executors.ts';
 import { deriveProgress, type SubagentProgress } from './progress.ts';
 import { TicketStore, firstLineOf, hash16, parentOf, renderActiveTickets, spawnRequestId, stallReasonOf, ticketAnchorFile, type RunEndFact, type StallCandidate } from './tickets.ts';
 import { deliver, issueConversationId, type RendezvousPaths, type Envelope } from 'ac-envelope-core';
+import { splitModelRef } from 'ac-llm'; // name@model 引用拆分（cr-2003 模型校验与运行时路由同一语法单源）
 
 import type { ToolResult } from 'ac-tools';
 
@@ -264,6 +271,8 @@ export class ShellSubagentService extends Service {
   private ticketSubmitSeen = new Set<string>();
   /** 停滞两拍确认表（cr-1978）：上一拍判为停滞候选的派活 requestId——本拍仍在候选即结算，不在即出表（条件消失）；随 fiber 释放清理 */
   private stallSeen = new Set<string>();
+  /** 进度停滞已报记账（cr-2004）：任务 uuid → 已报那次停滞的最近步时刻（last_step_at）——同一停滞只报一次，步进恢复即重新武装 */
+  private progressStallNotified = new Map<string, number>();
 
   constructor(ctx: Context, options: SubagentRowOptions) {
     super(ctx, 'subagents');
@@ -340,6 +349,7 @@ export class ShellSubagentService extends Service {
       this.ticketRunUpdates.clear();
       this.ticketSubmitSeen.clear();
       this.stallSeen.clear();
+      this.progressStallNotified.clear();
     });
     // cr-1968：执行者角色清单注入（ac-skill cr-1249 同构）——目录指纹变化才落一行 context 行，
     // 不变且回放在场不重注；无角色 / 派活工具不在面不注入。锚只答「目录变没变」，回放在场
@@ -401,6 +411,34 @@ export class ShellSubagentService extends Service {
       writeAnchorMap(this.ticketAnchorFile, req.conversationId, fp, parseNonEmptyString);
       return next();
     }, { description: '在飞票注入（cr-1970：lead 会话有在飞票才注 <active_tickets>，块变才重注）' });
+  }
+
+  /**
+   * 模型引用校验（cr-2003）：name@model / 裸模型名（splitModelRef 单源）→ llm 注册面路由（与运行时同一求值点）。
+   * 不在池内 → error（此前照建任务：子 Agent 空跑到首次 LLM 调用才以 NO_PROVIDER 收场，还投一条 run 异常中止告警）；
+   * 在池内但连接最近 AUTH/QUOTA 失败（不自愈类）或模型不在该连接声明清单 → warning（软信号：刚修过凭据 / 连接支持透传任意模型 id
+   * 时可忽略）。llm 行缺席 = 不校验（现状）。
+   */
+  private checkModelRef(model: string): { error?: string; warning?: string } {
+    const llm = this.ctx.get('llm', false) as
+      | { resolveProvider(query: { provider?: string; model: string }): string; stats(): Array<{ name: string; models: string[]; lastError?: { kind: string; at: number; message: string } }> }
+      | undefined;
+    if (llm === undefined) return {};
+    const ref = splitModelRef(model);
+    let provider: string;
+    try { provider = llm.resolveProvider(ref); } catch (err) {
+      return { error: 'model "' + model + '" 不在连接池（' + (err instanceof Error ? err.message : String(err)) + '）——可用模型 read_agent_info 自查（available_models，name@model 全形）' };
+    }
+    const stat = llm.stats().find((s) => s.name === provider);
+    if (stat?.lastError !== undefined && (stat.lastError.kind === 'AUTH' || stat.lastError.kind === 'QUOTA')) {
+      const at = new Date(stat.lastError.at).toLocaleTimeString('zh-CN', { hour12: false });
+      return { warning: '连接 ' + provider + ' 最近一次失败是 ' + stat.lastError.kind + '（' + at + '）：' + stat.lastError.message
+        + '——凭据 / 配额问题不会自愈，子 Agent 大概率同样失败；换连接或先修凭据' };
+    }
+    if (ref.provider !== undefined && stat !== undefined && !stat.models.includes(ref.model)) {
+      return { warning: '连接 ' + provider + ' 的声明模型清单里没有 ' + ref.model + '（有：' + stat.models.join(', ') + '）——连接支持透传任意模型 id 时可忽略，否则子 Agent 首次调用会报 INVALID' };
+    }
+    return {};
   }
 
   /** 角色不存在的报错文案（最近名与在场清单一并给出——help 工具的模糊提示同风格） */
@@ -553,7 +591,7 @@ export class ShellSubagentService extends Service {
       + (update.artifacts !== undefined && update.artifacts.length > 0 ? ' artifacts：' + update.artifacts.join('、') : '')
       + '（subagents({ticket:"' + ticketId.slice(-8) + '"}) 查同票全貌）';
     if (update.kind === 'blocked') {
-      this.deliverTicketNotice(lead, text);
+      this.deliverLeadNotice(lead, text);
       return;
     }
     const existing = this.ticketWindows.get(ticketId);
@@ -561,7 +599,7 @@ export class ShellSubagentService extends Service {
       existing.pending.push({ lead, text });
       return;
     }
-    this.deliverTicketNotice(lead, text);
+    this.deliverLeadNotice(lead, text);
     const timer = setTimeout(() => this.flushTicketWindow(ticketId), TICKET_DIGEST_WINDOW_MS);
     this.ticketWindows.set(ticketId, { timer, pending: [] });
   }
@@ -576,7 +614,7 @@ export class ShellSubagentService extends Service {
     for (const [lead, texts] of byLead) {
       const body = texts.length === 1 ? texts[0]!
         : '[票 ' + ticketId.slice(-8) + '] 窗口内另有 ' + texts.length + ' 条进展：\n' + texts.map((t) => '- ' + t).join('\n');
-      this.deliverTicketNotice(lead, body);
+      this.deliverLeadNotice(lead, body);
     }
   }
 
@@ -596,7 +634,7 @@ export class ShellSubagentService extends Service {
     const usage = usageOf(result.usage);
     const usageText = usage === undefined ? '用量未知' : usage.steps + ' 步 / ' + (usage.totalAccumulated ?? usage.promptAccumulated + usage.completion) + ' tokens';
     const tail = ticketId.slice(-8);
-    this.deliverTicketNotice(lead, '[票 ' + tail + '] 子 ' + conversationId + ' 收束：' + (settled?.outcome ?? '未绑派活（finish=' + result.finish + '）')
+    this.deliverLeadNotice(lead, '[票 ' + tail + '] 子 ' + conversationId + ' 收束：' + (settled?.outcome ?? '未绑派活（finish=' + result.finish + '）')
       + '（' + usageText + '）——终稿全文 subagents({subagent_id}) 收取，票面 subagents({ticket:"' + tail + '"})');
   }
 
@@ -645,14 +683,20 @@ export class ShellSubagentService extends Service {
   }
 
   /**
-   * 等人超时 TTL（settings['subagent'].ticketWaitingTimeoutMs，cr-1974）：null / 0 = 不超时；正有限数 = 毫秒；
+   * settings['subagent'] 毫秒阈值读取（cr-1974 等人超时 / cr-2004 停滞通知同形）：null / 0 = 关闭；正有限数 = 毫秒；
    * 其余（缺席 / 非数 / 非正）= 缺省。Agent 级扫——不按会话键取工作区层（扫不在任何会话的调用上下文里）。
    */
-  private ticketWaitingTimeoutMs(): number | null {
-    const v = this.subagentSetting('ticketWaitingTimeoutMs', undefined);
+  private msThresholdOf(key: string, fallback: number): number | null {
+    const v = this.subagentSetting(key, undefined);
     if (v === null || v === 0) return null;
-    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : DEFAULT_TICKET_WAITING_TIMEOUT_MS;
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
   }
+
+  /** 等人超时 TTL（settings['subagent'].ticketWaitingTimeoutMs，cr-1974） */
+  private ticketWaitingTimeoutMs(): number | null { return this.msThresholdOf('ticketWaitingTimeoutMs', DEFAULT_TICKET_WAITING_TIMEOUT_MS); }
+
+  /** 停滞通知阈值（settings['subagent'].stallNotifyMs，cr-2004）：在飞任务账本最近一行距今超此龄即通知 lead */
+  private stallNotifyMs(): number | null { return this.msThresholdOf('stallNotifyMs', DEFAULT_STALL_NOTIFY_MS); }
 
   /**
    * 等人超时出账扫（cr-1974；boot + 60s 定时，与对账补结同拍——账的候选集住 TicketStore.waitingInteractionIds）：
@@ -732,28 +776,63 @@ export class ShellSubagentService extends Service {
     return settled;
   }
 
+  /**
+   * 进度停滞看门狗（cr-2004；boot + 60s 拍，票停滞判定之后）：在飞同壳任务（activeSpawns）的账本最近一行距今 ≥ stallNotifyMs →
+   * 直投 lead 一次事实级通知（与票停滞通知同通道：origin job + steer；不 nudge 不重派，决定权在 lead——长工具调用也会静默，
+   * 所以是「疑似」而非判定）。去重按「最近步时刻」：同一次停滞只报一次，步进恢复（last_step_at 变）即重新武装；不在飞的记账随拍清出。
+   * 账本未立 / 无 run 事实 / 读面缺席 = 不判；阈值 null = 不扫。无在飞 = 本拍无事（先看候选再读设置——boot 时表空不碰 settingsOf，
+   * 与 cr-1974 同约束）。返回本拍通知条数。
+   */
+  sweepProgressStalls(now: number = Date.now()): number {
+    const live = this.activeSpawns();
+    if (live.length === 0) { this.progressStallNotified.clear(); return 0; }
+    const ttl = this.stallNotifyMs();
+    if (ttl === null) return 0;
+    const liveIds = new Set(live.map((s) => s.id));
+    for (const id of this.progressStallNotified.keys()) if (!liveIds.has(id)) this.progressStallNotified.delete(id);
+    let notified = 0;
+    for (const s of live) {
+      const dir = this.sessionDirOf(s.id);
+      if (!fs.existsSync(path.join(dir, 'messages.jsonl'))) continue;
+      const derived = deriveProgress(readDomainFacts(dir, this.agentId), now);
+      if (!derived.available || derived.value.last_step_at === undefined) continue;
+      if (this.progressStallNotified.get(s.id) === derived.value.last_step_at) continue; // 本次停滞已报
+      if ((derived.value.since_last_step_ms ?? 0) < ttl) { this.progressStallNotified.delete(s.id); continue; } // 在前进：重新武装
+      this.progressStallNotified.set(s.id, derived.value.last_step_at);
+      notified++;
+      const lead = this.leadConversationOf(s.id);
+      if (lead === undefined) continue;
+      const p = derived.value;
+      this.deliverLeadNotice(lead, '[子 Agent ' + (s.name ?? s.id.slice(-8)) + '] 在飞但已 ' + Math.round((p.since_last_step_ms ?? 0) / 60_000)
+        + ' 分钟无步进（steps ' + p.steps + ' / tools ' + p.tool_calls + (p.tokens !== null ? ' / tokens ' + p.tokens : '')
+        + '）——疑似停滞：subagents({subagent_id:"' + s.id + '"}) 查进度确认；确认卡死就 stop_subagent 中止后重派，不要原样叠派同任务');
+    }
+    return notified;
+  }
+
   /** 停滞通知（cr-1978）：直投顶层 lead（origin job + steer，同链）；无发起地可回 / 接收者即制造者 → 不投 */
   private noteTicketStalled(candidate: StallCandidate, reason: string): void {
     const cid = candidate.dispatch.conversationId;
     const lead = this.leadConversationOf(cid);
     if (lead === undefined || lead === cid) return;
     const tail = candidate.ticket.ticketId.slice(-8);
-    this.deliverTicketNotice(lead, '[票 ' + tail + '] 子 ' + cid + ' ' + reason
+    this.deliverLeadNotice(lead, '[票 ' + tail + '] 子 ' + cid + ' ' + reason
       + '——续投 spawn_subagent({ticket:"' + tail + '"}) / 续聊 send_subagent({subagent_id}) / 收口 stop_subagent({ticket:"' + tail + '"})');
   }
 
-  /** 票扫拍（boot + 60s）：对账补结 → 等人对账 → 等人超时 → 停滞判定——账本 run-end 读面同拍只读一次 */
+  /** 票扫拍（boot + 60s）：对账补结 → 等人对账 → 等人超时 → 票停滞判定 → 进度停滞看门狗（cr-2004）——账本 run-end 读面同拍只读一次 */
   private sweepTickets(): void {
     const runEndsOf = this.runEndsReader();
     this.reconcileTickets(runEndsOf);
     this.reconcileTicketInteractions();
     this.expireWaitingTickets();
     this.sweepStalls(runEndsOf);
+    this.sweepProgressStalls();
   }
 
-  /** 投 lead 会话：事件信封 origin 'job'（后台工作完成 → 唤醒发起会话，与子完成回执 / job 回执同词——
+  /** 投 lead 会话（票通知与 cr-2004 进度停滞通知共用）：事件信封 origin 'job'（后台工作完成 → 唤醒发起会话，与子完成回执 / job 回执同词——
    *  'subagent' 是会话身份词不可作来由，cr-1765）+ steer（并入在途 run，省一次唤醒） */
-  private deliverTicketNotice(lead: string, text: string): void {
+  private deliverLeadNotice(lead: string, text: string): void {
     const conversation = this.ctx.get('conversation', false) as { deliver(agentId: string, message: string, options?: Record<string, unknown>): Promise<unknown> } | undefined;
     if (conversation === undefined) return;
     void conversation.deliver(this.agentId, text, { origin: 'job', conversationId: lead, delivery: 'steer' }).catch((err: unknown) => {
@@ -897,15 +976,26 @@ export class ShellSubagentService extends Service {
   /** 在飞任务并发上限（settings['subagent'].maxConcurrent，缺省 DEFAULT_MAX_CONCURRENT——与 maxDepth 同一读取路径，cr-1963 进声明面；Agent 级闸按调用会话键取） */
   private maxConcurrent(): number { return positiveIntOr(this.subagentSetting('maxConcurrent', this.currentConversationId), DEFAULT_MAX_CONCURRENT); }
 
-  /** 在飞任务数（cr-1963）：本 Agent 发起、尚未收束的同壳任务——沿用 displayStatus 'running' 的派生，不另造状态机：
-   *  委派域 delegations/<uuid>/ 中 per-门活跃者（conversation.isRunActive，首步之前即准）。
-   *  收束（含 stop 中断 / 提问即收束）即释放名额；带 wait_time 的同步等待在等待期间同样在计。
-   *  子孙任务同在本 Agent 域的 delegations/ 下——共享同一上限（在飞按发起 Agent 计）。 */
-  private activeSpawnCount(): number {
+  /**
+   * 在飞任务（cr-1963 → cr-2002 收窄）：本 Agent 发起、尚未收束的同壳任务 = 委派域 delegations/<uuid>/ 中**子任务会话**
+   * （快照 origin 'subagent'——isInProcessTask）且 per-门活跃者（conversation.isRunActive，首步之前即准）。收束（含 stop 中断 /
+   * 提问即收束）即释放名额；带 wait_time 的同步等待在等待期间同样在计。子孙任务同在本 Agent 域的 delegations/ 下——共享同一上限。
+   * 不计 self（调用会话）：定时唤醒 / 自投信封同样把会话登记进委派域（origin 'direct'），它不是任务——此前按 isRunActive 全数，
+   * 发起会话一活跃就占一个名额（max 3 实际只能跑 2 子）；嵌套派活时子会话自身同理。返回带名称 / 发起会话的占位者清单（busy 回执 holders）。
+   */
+  activeSpawns(self?: string): Array<{ id: string; name?: string; origin_session?: string }> {
     const conversation = this.ctx.get('conversation', false) as { isRunActive?(cid: string): boolean } | undefined;
-    let n = 0;
-    for (const uuid of this.listDelegationIds()) if (conversation?.isRunActive?.(uuid) === true) n++;
-    return n;
+    const out: Array<{ id: string; name?: string; origin_session?: string }> = [];
+    for (const uuid of this.listDelegationIds()) {
+      if (uuid === self || !this.isInProcessTask(uuid)) continue;
+      if (conversation?.isRunActive?.(uuid) !== true) continue;
+      let snap: { name?: unknown; replyConversation?: unknown } | undefined;
+      try { snap = readPluginConfigsAt(path.join(this.dataRoot, 'agents', this.agentId, 'sessions', uuid)).session as typeof snap; } catch { /* 快照缺席 */ }
+      out.push({ id: uuid,
+        ...(typeof snap?.name === 'string' && snap.name !== '' ? { name: snap.name } : {}),
+        ...(typeof snap?.replyConversation === 'string' && snap.replyConversation !== '' ? { origin_session: snap.replyConversation } : {}) });
+    }
+    return out;
   }
 
   /** 会话快照单元（session.json）——递归闸与深度指引的盘面读口；读不到 = undefined（链断，按当前深度止） */
@@ -1694,7 +1784,7 @@ export class ShellSubagentService extends Service {
           name: { type: 'string', description: '子 Agent 名称（同壳任务形态）。缺省 = executor 角色名；无角色时为会话 uuid' },
           tools: toolsParam('子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（子 Agent 不能程序化编排）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面（run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错'),
           system: { type: 'string', description: '子 Agent 的 system prompt（人设/行为约束）。传入即固化（跨轮/跨重启）并完全接管人格语义——不继承父 Agent 的人设与 persona 配置；缺省 = executor 在场时取角色正文，否则继承父。executor 在场时显式传入完全替代角色正文' },
-          model: { type: 'string', description: '子 Agent 的模型（连接池里的模型名）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档' },
+          model: { type: 'string', description: '子 Agent 的模型（连接池里的模型名——name@model 或裸模型名；可用清单 read_agent_info 自查 available_models，不在池内直接报错）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档' },
           wait_time: { type: 'number', description: '正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必再用 subagents 等它）。要「同步拿结果」用本参数——续聊 / 查询参数属 send_subagent / subagents，本工具不接受', minimum: 0 },
           ticket: { type: 'string', description: '任务账（可选）：填 new = 本次派活挂到一张新铸的票（判定摘要 = brief.objective ?? task 首行；返回值带 ticketId；来处自动取本会话 run 所带的票）；给已有 ticketId（可只给末段）= 续票追加派活（同票多子并行 / 开新轮，票面派活序由账记；票已撤回则拒）；缺省 = 不入账（现状）。挂票后子的中途 submit 登记会写进票的时间线并通知本会话，其完成通知随之只报收束态（结局 / 用量，不带终稿——全文 subagents({subagent_id}) 收取；子无中途登记时回执照常带终稿）；subagents({ticket}) 查票面，stop_subagent({ticket}) 整票取消' },
         },
@@ -1717,11 +1807,18 @@ export class ShellSubagentService extends Service {
         const ticket = this.ticketArg(args.ticket);
         const ticketErr = ticket !== undefined ? this.ticketSpawnError(ticket, brief, task) : undefined;
         if (ticketErr !== undefined) return { ok: false, error: ticketErr };
-        // 并发闸（cr-1963）：在飞任务数达上限 → ok 结果报忙不排队（模型可读可决策——harness-bridge-plan D4 同款裁决）
-        const active = this.activeSpawnCount();
+        // cr-2003：模型校验（显式 > 角色模板——与 spawnInProcess 同优先级；会话覆盖 / Agent 档缺省不在此校验）：不在连接池 → 校验错
+        // 先于容量信号（cr-1965 位序）；在池内但连接最近 AUTH/QUOTA 失败 / 模型不在连接声明清单 → 随回执告警（notes）
+        const model = typeof args.model === 'string' && args.model.trim() !== '' ? args.model.trim() : role?.model;
+        const modelCheck = model !== undefined ? this.checkModelRef(model) : {};
+        if (modelCheck.error !== undefined) return { ok: false, error: modelCheck.error };
+        // 并发闸（cr-1963）：在飞任务数达上限 → ok 结果报忙不排队（模型可读可决策——harness-bridge-plan D4 同款裁决）；
+        // cr-2002：占位者随回执列出（谁在占、哪个会话发起的）——不必再靠 subagents 列表反查
+        const holders = this.activeSpawns(replyConversation);
+        const active = holders.length;
         const max = this.maxConcurrent();
         if (active >= max) {
-          return { ok: true, output: { action: 'spawn', busy: true, active, max, hint: '在飞任务已达并发上限（' + active + '/' + max + '）——等某个子 Agent 收束后再派，或减少并行数（subagents 可查在跑状态）；上限由运营者在设置「协作与委派」节或 Agent 设置「行配置」分区调整（settings.subagent.maxConcurrent）' } };
+          return { ok: true, output: { action: 'spawn', busy: true, active, max, holders, hint: '在飞任务已达并发上限（' + active + '/' + max + '；占位者见 holders）——等某个子 Agent 收束后再派，或减少并行数（subagents({active:true}) 可查在跑状态）；上限由运营者在设置「协作与委派」节或 Agent 设置「行配置」分区调整（settings.subagent.maxConcurrent）' } };
         }
         // cr-1969：递归闸——到底的子会话 ok:false（校验错形态；闸位在并发闸之后、写快照之前）
         const depthErr = this.spawnDepthError();
@@ -1730,7 +1827,6 @@ export class ShellSubagentService extends Service {
         const name = typeof args.name === 'string' && args.name.trim() !== '' ? args.name.trim() : role?.name;
         const system = typeof args.system === 'string' && args.system.trim() !== '' ? args.system : role?.system;
         const tools = spawnToolsOf(args.tools) !== undefined ? args.tools as string[] | SpawnToolSpec : role?.tools;
-        const model = typeof args.model === 'string' && args.model.trim() !== '' ? args.model.trim() : role?.model;
         // cr-1970 lineage：本会话 run 所带的票（本账的票 → agent / 其余 → external）即新票的来处
         const lineage = call.meta?.ticketId;
         const out = await this.spawnOp({
@@ -1747,6 +1843,7 @@ export class ShellSubagentService extends Service {
           ...(typeof lineage === 'string' ? { lineage } : {}),
         });
         const notes: string[] = [];
+        if (modelCheck.warning !== undefined) notes.push(modelCheck.warning);
         if (out.filtered !== undefined) notes.push('以下 tools 词未命中你已装载的行 / 不在你的工具面内，已过滤（tools 词形 = 行 id〔如 fs-tools / shell-tools〕或工具名〔如 read / pwsh〕；run_code 行恒不可派）：' + out.filtered.join(', '));
         if (out.reply === undefined) notes.push('已转后台（未带 wait_time / 等待超时）——完成后回执自动回到本会话，不要再靠 subagents 等它（同一份结果会到两次）；subagents(timeout_s) 仅作长时间无回执时的兜底查询，subagents 随时查进度');
         if (out.ticketId !== undefined) notes.push('已挂票 ' + out.ticketId + '——子的中途 submit 登记会写进票的时间线并通知本会话，其完成通知随之只报收束态（结局 / 用量，不带终稿：全文 subagents({subagent_id}) 收取；子无中途登记时回执照常带终稿）；subagents({ticket}) 查票面，stop_subagent({ticket}) 整票取消');
@@ -1815,7 +1912,7 @@ export class ShellSubagentService extends Service {
     this.ctx.tools.register({
       name: 'subagents',
       description:
-        '子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。',
+        '子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕，active = 只列在飞〔排障查占位〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。',
       parameters: {
         type: 'object',
         properties: {
@@ -1823,6 +1920,7 @@ export class ShellSubagentService extends Service {
           timeout_s: { type: 'number', description: '查单个时的短超时上限秒数（缺省 0 = 零等待快照不取结果；小正值如 30-120 = 短暂等待新终稿——已收束即返最新终稿，超时返回 pending + 子状态快照〔state / progress / hint〕；大值长阻塞干等无益——后台子完成后终稿自动回投，本工具只作兜底查询）。子 Agent 提问后即收束（state=idle 带 interaction_id / questions）——用 send_subagent（answers）代答，回答到达自动唤起它续跑', minimum: 0 },
           query: { type: 'string', description: '列清单时按 id/名称子串过滤' },
           all: { type: 'boolean', description: '列清单时 true = 全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的' },
+          active: { type: 'boolean', description: '列清单时 true = 只列在飞（busy）的任务，已收束 / 已退出的不列——查「谁占着并发名额」用它（与 spawn_subagent busy 回执的 holders 同口径）；缺省列全部状态' },
           sessions: { type: 'boolean', description: '列清单时 true = 会话实例面：本 Agent 发起的全部任务会话（同壳委派域 ∪ 存量铸子，跨会话）；缺省按会话域列子 Agent' },
           ticket: { type: 'string', description: '查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers + lineage（children 直接子票 / waiting_downstream 子孙票上的等人——<active_tickets> 行尾「↑ 票」「下游等人」的全 id 形态）；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）' },
         },
@@ -1839,6 +1937,7 @@ export class ShellSubagentService extends Service {
           // children 存量），跨会话全量语义；served 分向随 target 形态退役
           if (args.sessions === true) {
             const sessions = this.listSessions()
+              .filter((e) => args.active !== true || e.displayStatus === 'running')
               .filter((e) => query === '' || e.id.includes(query) || (e.name ?? '').includes(query));
             return {
               ok: true,
@@ -1855,8 +1954,12 @@ export class ShellSubagentService extends Service {
           }
           // 会话域过滤（cr-738 域；cr-1197 收紧）：缺省只列当前会话派生的子；
           // all = 全量（跨会话与无键历史经 all 管理——防孤儿不进缺省面）
+          // cr-2004：active = 只列在飞（busy）——「谁占着并发名额」一步到位，与 spawn_subagent busy 回执的 holders 同口径
+          const activeOnly = args.active === true;
           const scope = args.all === true || replyConversation === undefined ? undefined : replyConversation;
-          const entries = this.listOp(scope).filter((e) => query === '' || e.childId.includes(query) || (e.name ?? '').includes(query));
+          const entries = this.listOp(scope)
+            .filter((e) => !activeOnly || e.busy)
+            .filter((e) => query === '' || e.childId.includes(query) || (e.name ?? '').includes(query));
           // LLM 面词形 snake_case（同 subagent_id）；origin 缺席不携带
           const agents = entries.map((e) => ({
             childId: e.childId,
@@ -1948,11 +2051,16 @@ export class ShellSubagentService extends Service {
           description: { type: 'string', description: '一两句：什么任务该派它（何时用）——编排者据此委派，清单行只显示这一句。不写「是什么」（角色定位 / 人设 / 行为约束属于 system）。≤ 200 字' },
           system: { type: 'string', description: '角色正文 = 子 Agent 的 system prompt（角色定位 / 专业人设 / 输出约束——与 spawn_subagent 的 system 参数同义；具体任务不写在这里）' },
           tools: toolsParam('角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报'),
-          model: { type: 'string', description: '角色指定的模型（连接池里的模型名）；缺省 = 继承发起会话的模型' },
+          model: { type: 'string', description: '角色指定的模型（连接池里的模型名——name@model 或裸模型名；可用清单 read_agent_info 自查 available_models，不在池内直接报错）；缺省 = 继承发起会话的模型' },
         },
         required: ['name', 'description', 'system'],
       },
       execute: async (args: Record<string, unknown>) => {
+        // cr-2003：角色 model 在此校验（此前要到 spawn_subagent 用它时才报）
+        if (typeof args.model === 'string' && args.model.trim() !== '') {
+          const check = this.checkModelRef(args.model.trim());
+          if (check.error !== undefined) return { ok: false, error: check.error };
+        }
         const out = this.executors.define(args);
         if (!out.ok) return { ok: false, error: out.error };
         return { ok: true, output: { name: out.manifest.name, path: out.path.replace(/\\/g, '/'), overwritten: out.overwritten, ...catalogOf() } };

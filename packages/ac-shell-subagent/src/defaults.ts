@@ -15,3 +15,8 @@ export const DEFAULT_MAX_CONCURRENT = 3;
  *  close('timeout') 出账（cr-1974；null / 0 = 不超时）。缺省 30 分钟——比审批卡自身 noReply 超时（10 分钟，fail-closed）长，
  *  只兜 ask_questions（cr-1610 起提问后 run 收束、等人无期限）留下的挂起 */
 export const DEFAULT_TICKET_WAITING_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** 进度停滞通知阈值缺省（settings['subagent'].stallNotifyMs 缺席时的兜底，cr-2004）：在飞任务账本最近一行距今超此龄即向 lead 投一次
+ *  「疑似停滞」通知。缺省 15 分钟——比 LLM 侧 180s 无进展超时 + 瞬时重试长得多，只兜「run 活着但再也不动」的形态；前台长工具
+ *  （测试 / 构建）也会静默，通知只是事实级提示、不处置，阈值取宽避免误报噪声（null / 0 = 关闭） */
+export const DEFAULT_STALL_NOTIFY_MS = 15 * 60 * 1000;

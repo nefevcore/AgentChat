@@ -1173,7 +1173,7 @@
           "key": "settings.subagent.maxConcurrent",
           "label": "并发任务上限",
           "type": "number",
-          "description": "本 Agent 同时在飞的任务会话数上限（同壳子任务按发起 Agent 计——子孙共享同一上限；run 收束即释放名额，带 wait_time 的同步等待同样占名额）。已达上限再 spawn 不排队、直接返回 busy（active/max/hint），由模型决定等待或减少并行数；send_subagent 续聊 / 代答（answers）不计入也不受其限——闸只管新派活。缺省 3。",
+          "description": "本 Agent 同时在飞的任务会话数上限（同壳子任务按发起 Agent 计——子孙共享同一上限；run 收束即释放名额，带 wait_time 的同步等待同样占名额）。已达上限再 spawn 不排队、直接返回 busy（active/max/holders 占位者/hint），由模型决定等待或减少并行数；send_subagent 续聊 / 代答（answers）不计入也不受其限——闸只管新派活。缺省 3。",
           "min": 1,
           "step": 1,
           "default": 3
@@ -1186,6 +1186,15 @@
           "min": 0,
           "step": 60000,
           "default": 1800000
+        },
+        {
+          "key": "settings.subagent.stallNotifyMs",
+          "label": "停滞通知阈值",
+          "type": "number",
+          "description": "派出的任务在飞但账本多久没有新行就向你投一次「疑似停滞」通知（按最近步时刻去重，恢复步进后才会再报；只是事实级提示，不自动中止 / 重派——前台长工具调用也会静默，所以阈值取宽）。单位毫秒；0 = 不通知。缺省 900000（15 分钟）。",
+          "min": 0,
+          "step": 60000,
+          "default": 900000
         }
       ]
     },
@@ -1598,7 +1607,7 @@
           "name": "maxConcurrent",
           "label": "并发任务上限",
           "type": "number",
-          "description": "本 Agent 同时在飞的任务会话数上限（同壳子任务按发起 Agent 计——子孙共享同一上限；run 收束即释放名额，带 wait_time 的同步等待同样占名额）。已达上限再 spawn 不排队、直接返回 busy（active/max/hint），由模型决定等待或减少并行数；send_subagent 续聊 / 代答（answers）不计入也不受其限——闸只管新派活。缺省 3。",
+          "description": "本 Agent 同时在飞的任务会话数上限（同壳子任务按发起 Agent 计——子孙共享同一上限；run 收束即释放名额，带 wait_time 的同步等待同样占名额）。已达上限再 spawn 不排队、直接返回 busy（active/max/holders 占位者/hint），由模型决定等待或减少并行数；send_subagent 续聊 / 代答（answers）不计入也不受其限——闸只管新派活。缺省 3。",
           "min": 1,
           "step": 1,
           "default": 3
@@ -1611,6 +1620,15 @@
           "min": 0,
           "step": 60000,
           "default": 1800000
+        },
+        {
+          "name": "stallNotifyMs",
+          "label": "停滞通知阈值",
+          "type": "number",
+          "description": "派出的任务在飞但账本多久没有新行就向你投一次「疑似停滞」通知（按最近步时刻去重，恢复步进后才会再报；只是事实级提示，不自动中止 / 重派——前台长工具调用也会静默，所以阈值取宽）。单位毫秒；0 = 不通知。缺省 900000（15 分钟）。",
+          "min": 0,
+          "step": 60000,
+          "default": 900000
         }
       ],
       "section": "collab",

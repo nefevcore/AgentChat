@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context, type Fiber } from '@agentchat/cordis';
-import { writeAgentConfig } from 'ac-agents-core';
+import { writeAgentConfig, writePluginConfigAt } from 'ac-agents-core';
 import { makeSubagentRow, type ShellSubagentService } from '../src/service.ts';
 import { briefOf, renderTaskBrief } from '../src/brief.ts';
 import { DEFAULT_MAX_CONCURRENT } from '../src/defaults.ts';
@@ -82,9 +82,11 @@ async function boot(input: {
   };
 }
 
-/** 委派域占位：delegations/<uuid>/ 在场 = 我发起的同壳任务（listDelegationIds 盘面判据） */
+/** 委派域占位：delegations/<uuid>/ + 会话快照 origin 'subagent'（cr-2002：在飞只数子任务会话——快照是盘面判据的一半，定时唤醒
+ *  信封登记进委派域的父会话〔origin 'direct'〕不算） */
 function seedDelegation(uuid: string): void {
   fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'delegations', uuid), { recursive: true });
+  writePluginConfigAt(path.join(ROOT, 'agents', 'a', 'sessions', uuid), 'session', { origin: 'subagent' });
 }
 
 const capOf = (svc: ShellSubagentService) => (svc as unknown as { maxConcurrent(): number }).maxConcurrent();
@@ -269,9 +271,9 @@ describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 闸位序', ()
       // cr-1968：执行者角色库增 define_executor / forget_executor
       expect(Object.keys(t.tools).sort()).toEqual(['define_executor', 'forget_executor', 'send_subagent', 'spawn_subagent', 'stop_subagent', 'subagents']);
       const propsOf = (name: string) => Object.keys((t.tools[name] as unknown as { parameters: { properties: Record<string, unknown> } }).parameters.properties);
-      // cr-1970：票参数增量——spawn 铸票 / 续票、subagents 查票、stop 整票取消（不新增工具）
+      // cr-1970：票参数增量——spawn 铸票 / 续票、subagents 查票、stop 整票取消（不新增工具）；cr-2004：subagents 加 active（只列在飞）
       expect(propsOf('spawn_subagent')).toEqual(['task', 'brief', 'executor', 'name', 'tools', 'system', 'model', 'wait_time', 'ticket']);
-      expect(propsOf('subagents')).toEqual(['subagent_id', 'timeout_s', 'query', 'all', 'sessions', 'ticket']);
+      expect(propsOf('subagents')).toEqual(['subagent_id', 'timeout_s', 'query', 'all', 'active', 'sessions', 'ticket']);
       expect(propsOf('define_executor')).toEqual(['name', 'description', 'system', 'tools', 'model']);
       expect(propsOf('forget_executor')).toEqual(['name']);
       expect(propsOf('send_subagent')).toEqual(['subagent_id', 'message', 'mode', 'answers']);
