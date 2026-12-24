@@ -1,6 +1,6 @@
 {
- "scannedHead": "ec01741c347feafde542d479c2f1bd0b35bce4c5",
- "generatedAt": "2026-12-24T02:38:16.210Z",
+ "scannedHead": "babcf5757f02c00eb83e242495e33cc79e53f308",
+ "generatedAt": "2026-12-24T02:42:33.880Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14889,6 +14889,23 @@
     "sha": "5fe59dce6bbf1fd5e8348675ea6d6c66661bc84c",
     "date": "2026-12-24",
     "subject": "refactor(prompt): cr-1992 引导归位——行为纪律只住段、工具 schema 只留选型 + 调用语义；SDK 纪律拆段去重、预览面补「工具面」视图；cr-1993 GUIDELINES_SUBAGENT 正向触发优先"
+   },
+   {
+    "sha": "70320503283e712e7848c19566471a8a3cbdac7e",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1993）"
+   }
+  ],
+  "1994": [
+   {
+    "sha": "babcf5757f02c00eb83e242495e33cc79e53f308",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1994 登记（#ledger）"
+   },
+   {
+    "sha": "efde89d496964467fea141ce40e65a538c754e2d",
+    "date": "2026-12-24",
+    "subject": "fix(webui): cr-1994 KV 冷启动判定排除会话首请求——新会话第一个请求必然无缓存可命中，是「必然」不是冷启动（用户裁决）；有 run 序号 / 旧宿主逐点判两口径都跳，分母仍计全部轮。实拍 44 → 43"
    }
   ]
  }
