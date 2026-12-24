@@ -1,6 +1,6 @@
 {
- "scannedHead": "a5d21f9d7a63d523db9628368b092d0eb4b97365",
- "generatedAt": "2026-12-24T11:25:02.974Z",
+ "scannedHead": "f0875cca67c21ea026e5ebcf19ab3c1be5fd2f5c",
+ "generatedAt": "2026-12-24T11:40:15.752Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -875,6 +875,13 @@
     "sha": "4dc8ad640dc0f33c54a69a575c4fd8cc27b6c298",
     "date": "2026-10-04",
     "subject": "cr-136~212 合批：webui-kit 标准控件库重构为主线 + 视觉打磨链 + 若干后端修复"
+   }
+  ],
+  "202": [
+   {
+    "sha": "d58439ccdddfd431495de6d46dd196bbfac5207d",
+    "date": "2026-12-24",
+    "subject": "fix(webui): cr-1999 模型下拉 p@m 全形 label 结构化渲染——连接段作可缩前缀（text-3 + ellipsis）、模型名不缩；kit Select options[].prefix + dropdown.css 分段名配方 + ChatInput 模型菜单同款；顺带 composer 菜单 maxWidth 夹到视口右缘（cr-202 x 夹紧按 260 估、菜单实际 324+ 越视口切掉末行模型名）"
    }
   ],
   "213": [
@@ -14945,6 +14952,23 @@
     "sha": "ed4dabb370b5bcdbc831c735302216f4794fe65f",
     "date": "2026-12-24",
     "subject": "feat(webui): cr-1998 KV 冷启动归因补「跨首个 16K 边界缓存重算」——前缀自不足 16K 涨过 16K 的那一步整段清零（glm 实测：load_skill 注入 9.7K→25.7K hit 0；大会话 80 次跨界 79 次正常，仅首界触发），判定从只认每轮首请求放宽为任何命中率 <50% 的步（会话首请求仍不计）；真实审计数据回归 01a2a611 → boundary"
+   },
+   {
+    "sha": "9a43aa0b0d4e9805abb85a6d2f96a7aecb2a16c2",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1998）"
+   }
+  ],
+  "1999": [
+   {
+    "sha": "f0875cca67c21ea026e5ebcf19ab3c1be5fd2f5c",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1999 收口 doing→done（#ledger）"
+   },
+   {
+    "sha": "d58439ccdddfd431495de6d46dd196bbfac5207d",
+    "date": "2026-12-24",
+    "subject": "fix(webui): cr-1999 模型下拉 p@m 全形 label 结构化渲染——连接段作可缩前缀（text-3 + ellipsis）、模型名不缩；kit Select options[].prefix + dropdown.css 分段名配方 + ChatInput 模型菜单同款；顺带 composer 菜单 maxWidth 夹到视口右缘（cr-202 x 夹紧按 260 估、菜单实际 324+ 越视口切掉末行模型名）"
    }
   ]
  }
