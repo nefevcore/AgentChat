@@ -5318,6 +5318,29 @@
     1067,
     1520
    ]
+  },
+  "2002": {
+   "status": "done",
+   "scopes": [
+    "#subagent",
+    "#bugfix"
+   ],
+   "refs": []
+  },
+  "2003": {
+   "status": "done",
+   "scopes": [
+    "#subagent",
+    "#llm"
+   ],
+   "refs": []
+  },
+  "2004": {
+   "status": "done",
+   "scopes": [
+    "#subagent"
+   ],
+   "refs": []
   }
  }
 }

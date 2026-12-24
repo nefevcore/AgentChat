@@ -2020,4 +2020,7 @@
 - 【cr-1999 2026-12-24 模型下拉 p@m 全形 label 结构化渲染：连接段作可缩前缀、模型名不截（kit Select + ChatInput，cr-1987 起窄弹层省略吃掉模型名的根修）】
 - 【cr-2000 2026-12-24 midnight 主题包词表补齐 cr-1985 新增令牌（--phase-*-rgb ×8 / --diff-* ×4，两极各一值）】
 - 【cr-2001 2026-12-24 退役 RSI 换装线：evolve 编排 + bench-gate 适配器 + ac-snapshot-core 快照链 + 观察回执 schema——零生产调用方，周边前提已消亡（影子随 cr-1396 退役、cordis 原子换装随壳恒为进程失效、快照事件触发与验收判据从未实现）；R-7 主体指纹与 ac-bench 行保留，现行档同步】
+- 【cr-2002 2026-12-24 并发闸不再把父会话自己算成在飞任务（定时唤醒信封把本会话登记进 delegations/，activeSpawnCount 按 isRunActive 全数——max 3 实际只能跑 2 子）；busy 回执附 holders 占位者清单】
+- 【cr-2003 2026-12-24 spawn_subagent / define_executor 的 model 校验：不在连接池 → ok:false 附 roster（不再铸一个注定失败的任务）；连接最近 AUTH/QUOTA 失败随回执告警；read_agent_info 自查带生效模型 + 连接池可用模型清单】
+- 【cr-2004 2026-12-24 子 Agent 进度停滞看门狗：在飞任务 N 分钟无步进 → 向 lead 会话投一次停滞通知（settings.subagent.stallNotifyMs）；subagents 列清单加 active 过滤】
 
