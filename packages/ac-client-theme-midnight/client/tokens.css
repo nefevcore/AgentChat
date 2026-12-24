@@ -1,7 +1,7 @@
 /* ============================================================
    midnight · 示例主题包（cr-693；cr-936 迁 v3 形态）——纯样式行
    （ac.faces.web theme+styles 声明；apps/ui/themes 旧链位迁本包）
-   深海色板：暗极深蓝黑 + 青主色；亮极冷纸白 + teal。53 词两极全覆盖
+   深海色板：暗极深蓝黑 + 青主色；亮极冷纸白 + teal。61 词两极全覆盖
    （TOKEN_VOCAB 对账测试锁）；选择器词形契约：暗极 html[data-theme='midnight']
    （特异性 0,2,0 > html.dark）+ 亮极 html.light[data-theme='midnight']（0,2,1）。
    词表对齐 packages/ac-webui-kit/src/base/tokens.css（cr-936 迁入后手工维护）。
@@ -30,6 +30,16 @@
   --ok-rgb: 155, 211, 154;
   --ok-status: #4AC26B;
   --on-primary: #06202a;
+  /* 运行相位色（cr-2000 补齐，承 cr-1985 入令牌）：RunStatusDock 状态点 + 色域共用；
+     值同 kit 两极——深海色板下未另行调色，换色即改此处 */
+  --phase-waking-rgb: 148, 163, 184;
+  --phase-connecting-rgb: 125, 155, 190;
+  --phase-spawning-rgb: 129, 140, 248;
+  --phase-calling-rgb: 96, 165, 250;
+  --phase-thinking-rgb: 167, 139, 250;
+  --phase-tooling-rgb: 251, 191, 36;
+  --phase-replying-rgb: 74, 222, 128;
+  --phase-error-rgb: 251, 113, 133;
   --placeholder: #adb2b8;
   --primary: #22d3ee;
   --primary-border: #2b6478;
@@ -87,6 +97,16 @@ html.light[data-theme='midnight'] { /* 亮极 */
   --ok-rgb: 53, 111, 67;
   --ok-status: #2DA44E;
   --on-primary: #ffffff;
+  /* 运行相位色（cr-2000 补齐，承 cr-1985 入令牌）：RunStatusDock 状态点 + 色域共用；
+     值同 kit 两极——深海色板下未另行调色，换色即改此处 */
+  --phase-waking-rgb: 100, 116, 139;
+  --phase-connecting-rgb: 87, 117, 144;
+  --phase-spawning-rgb: 109, 40, 217;
+  --phase-calling-rgb: 37, 99, 235;
+  --phase-thinking-rgb: 124, 58, 237;
+  --phase-tooling-rgb: 180, 83, 9;
+  --phase-replying-rgb: 21, 128, 61;
+  --phase-error-rgb: 190, 18, 60;
   --placeholder: #83868d;
   --primary: #0e7490;
   --primary-border: #6fb8cf;
