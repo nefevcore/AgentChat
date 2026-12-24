@@ -1,6 +1,6 @@
 {
- "scannedHead": "644bbcc83fb647f14ff62ffe717f53da6f8ee27b",
- "generatedAt": "2026-12-24T01:20:52.589Z",
+ "scannedHead": "ec01741c347feafde542d479c2f1bd0b35bce4c5",
+ "generatedAt": "2026-12-24T02:38:16.210Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -7039,6 +7039,11 @@
     "sha": "cb39af5d521d1f38e9f23380b92a0c249027c044",
     "date": "2026-12-17",
     "subject": "feat(tools): cr-1819 工具面渐进披露推广到标准调用（cr-1284 P1–P4 落地）：normalizeToolSpecs 缺省压缩——description = summary ?? 首句派生、参数描述首分句 ≤80、[a/b] 映射型恒不截，结构逐字节不变（__standard__ tc-base 面 21.5K→16.1K 字符 −25%）；词法独立零依赖纯包 ac-tool-disclosure（R3 深路径禁 + worker 镜像不拖 js-yaml），loop 真面 / toolDefs 与宿主 staticToolDefs 估算面 / SDK 块 / help 工具四面同源；契约 ToolDefinition.summary / help() + ToolCall.face（loop 透传 request.tools）；ac-tools 骨架行自注册 help 工具（目录 / 全文 schema + help() / 最近名，face 限定可见集，不挂 discover，PROJECTION_EXCLUDE）；ToolsService.execute 入口报错即文档（缺 required / enum 错值 / 未知键 → 内联用法全文，waterfall 前拒绝不弹审批卡）；authored summary 六工具（read/edit/goal/todo/restart_*）；GUIDELINES_GOAL/SUBAGENT 瘦身；fs-tools edit 旧形态迁移引导退役；tool-catalog 重生成（84 工具，rows.tools=[help]）；设计档 §九 + 批次表注记"
+   },
+   {
+    "sha": "5fe59dce6bbf1fd5e8348675ea6d6c66661bc84c",
+    "date": "2026-12-24",
+    "subject": "refactor(prompt): cr-1992 引导归位——行为纪律只住段、工具 schema 只留选型 + 调用语义；SDK 纪律拆段去重、预览面补「工具面」视图；cr-1993 GUIDELINES_SUBAGENT 正向触发优先"
    }
   ],
   "1285": [
@@ -14855,6 +14860,35 @@
     "sha": "649ab77ffdda51f4ae8faa454580bfea607badf4",
     "date": "2026-12-24",
     "subject": "feat(webui): cr-1991 上下文占用面板改版——KV 走势退居弹窗、压缩历史只留计数、缓存摘要条"
+   },
+   {
+    "sha": "a7051d2e71fe277ce944ac9aa6c625ace3c56aad",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1991）"
+   }
+  ],
+  "1992": [
+   {
+    "sha": "ec01741c347feafde542d479c2f1bd0b35bce4c5",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1992 / cr-1993 登记（#ledger）"
+   },
+   {
+    "sha": "5fe59dce6bbf1fd5e8348675ea6d6c66661bc84c",
+    "date": "2026-12-24",
+    "subject": "refactor(prompt): cr-1992 引导归位——行为纪律只住段、工具 schema 只留选型 + 调用语义；SDK 纪律拆段去重、预览面补「工具面」视图；cr-1993 GUIDELINES_SUBAGENT 正向触发优先"
+   }
+  ],
+  "1993": [
+   {
+    "sha": "ec01741c347feafde542d479c2f1bd0b35bce4c5",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1992 / cr-1993 登记（#ledger）"
+   },
+   {
+    "sha": "5fe59dce6bbf1fd5e8348675ea6d6c66661bc84c",
+    "date": "2026-12-24",
+    "subject": "refactor(prompt): cr-1992 引导归位——行为纪律只住段、工具 schema 只留选型 + 调用语义；SDK 纪律拆段去重、预览面补「工具面」视图；cr-1993 GUIDELINES_SUBAGENT 正向触发优先"
    }
   ]
  }
