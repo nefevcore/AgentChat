@@ -1,6 +1,6 @@
 {
- "scannedHead": "450b290fd9e5d72e3b5cf741f7b25e88e8679aa2",
- "generatedAt": "2026-12-24T03:06:37.632Z",
+ "scannedHead": "a5d21f9d7a63d523db9628368b092d0eb4b97365",
+ "generatedAt": "2026-12-24T11:25:02.974Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14928,6 +14928,23 @@
     "sha": "083e8b5e03f0c0dd8ca4d17f71ea85124be6bfec",
     "date": "2026-12-24",
     "subject": "fix(assembly): cr-1995 preset-origin configHash 读写口径统一为读面投影——写面（物化 / follow 落盘后）经 recordOriginOf 读回记指纹（presetLiveConfigOf：readAgentConfig 投影 + 菜单 defs 清单去骨架；stableStringify 键序无关）；follow 改带模板指纹由调用方记 origin。此前写面记内存「模板 config 换 id」形态、读面比骨架 ∪ 菜单合成投影恒不等，模板升级跟随分支 cr-1022 后走不到"
+   },
+   {
+    "sha": "17f64506a2705caea227185742393442de09c96b",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1995）"
+   }
+  ],
+  "1998": [
+   {
+    "sha": "a5d21f9d7a63d523db9628368b092d0eb4b97365",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1998 登记（#ledger）"
+   },
+   {
+    "sha": "ed4dabb370b5bcdbc831c735302216f4794fe65f",
+    "date": "2026-12-24",
+    "subject": "feat(webui): cr-1998 KV 冷启动归因补「跨首个 16K 边界缓存重算」——前缀自不足 16K 涨过 16K 的那一步整段清零（glm 实测：load_skill 注入 9.7K→25.7K hit 0；大会话 80 次跨界 79 次正常，仅首界触发），判定从只认每轮首请求放宽为任何命中率 <50% 的步（会话首请求仍不计）；真实审计数据回归 01a2a611 → boundary"
    }
   ]
  }
