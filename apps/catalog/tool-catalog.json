@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T02:01:57.595Z",
+  "generatedAt": "2026-12-24T13:53:45.436Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2184,7 +2184,7 @@
           },
           "model": {
             "type": "string",
-            "description": "角色指定的模型（连接池里的模型名）；缺省 = 继承发起会话的模型"
+            "description": "角色指定的模型（连接池里的模型名——name@model 或裸模型名，list_models 列可用清单；不在池内直接报错）；缺省 = 继承发起会话的模型"
           }
         },
         "required": [
@@ -2501,6 +2501,15 @@
       "owner": "ac-messaging-tools"
     },
     {
+      "name": "list_models",
+      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）。无参数。",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "owner": "ac-messaging-tools"
+    },
+    {
       "name": "load_skill",
       "description": "按名称加载一个技能的完整指令正文（<available_skills> 中列出的技能：会话工作区、全局与本 Agent 专属均可；加载后按其指令执行，不再重复加载）。注意：注入型工具——返回值只有 name/scope/baseDir/status:\"injected\" 回执，正文不进返回值（由注入机制随后进入上下文）；程序内判定成功看 status 字段，不要把返回值当数据处理。",
       "parameters": {
@@ -2679,7 +2688,7 @@
     },
     {
       "name": "read_agent_info",
-      "description": "查看一个 Agent 的资料（不传 agent_id 看自己；模型配置仅自查可见）。",
+      "description": "查看一个 Agent 的资料（不传 agent_id 看自己；模型配置仅自查可见——model 为本会话生效模型）。可用模型清单用 list_models。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3089,7 +3098,7 @@
           },
           "model": {
             "type": "string",
-            "description": "子 Agent 的模型（连接池里的模型名）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档"
+            "description": "子 Agent 的模型（连接池里的模型名——name@model 或裸模型名，list_models 列可用清单；不在池内直接报错）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档"
           },
           "wait_time": {
             "type": "number",
@@ -3180,7 +3189,7 @@
     },
     {
       "name": "subagents",
-      "description": "子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。",
+      "description": "子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕，active = 只列在飞〔排障查占位〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3200,6 +3209,10 @@
           "all": {
             "type": "boolean",
             "description": "列清单时 true = 全部子 Agent（跨会话 + 无会话归属的历史条目，origin_session 字段标注发起会话）；缺省只列当前会话派生的"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "列清单时 true = 只列在飞（busy）的任务，已收束 / 已退出的不列——查「谁占着并发名额」用它（与 spawn_subagent busy 回执的 holders 同口径）；缺省列全部状态"
           },
           "sessions": {
             "type": "boolean",
@@ -3693,7 +3706,8 @@
       "send_group",
       "list_agents",
       "list_groups",
-      "read_agent_info"
+      "read_agent_info",
+      "list_models"
     ],
     "sap-adt": [
       "adt_list_destinations",

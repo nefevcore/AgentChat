@@ -37,7 +37,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // ac-messaging-tools（list_tools 已退役 cr-1934——保留字留名：第三方抢注会让存量
   // 会话回放 / 旧提示里的调用名指向非自省工具，语义反转）
   'send_agent', 'send_group', 'list_agents', 'list_groups', 'list_tools',
-  'read_agent_info', 'update_agent_profile',
+  'read_agent_info', 'update_agent_profile', 'list_models', // list_models cr-2005 补登（连接池可用模型清单）
   // ac-dev-tools / ac-shell-rows restart 能力行（restart_shell / restart_host
   // cr-1928 补登）/ ac-submit（协议载体——ToolResult.submit 收束，cr-1918）/
   // ac-shell-rows archive（session_digest 协议载体，cr-1189）/ ac-help（help

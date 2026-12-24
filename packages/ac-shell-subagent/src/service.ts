@@ -427,7 +427,7 @@ export class ShellSubagentService extends Service {
     const ref = splitModelRef(model);
     let provider: string;
     try { provider = llm.resolveProvider(ref); } catch (err) {
-      return { error: 'model "' + model + '" 不在连接池（' + (err instanceof Error ? err.message : String(err)) + '）——可用模型 read_agent_info 自查（available_models，name@model 全形）' };
+      return { error: 'model "' + model + '" 不在连接池（' + (err instanceof Error ? err.message : String(err)) + '）——可用模型 list_models 列出（name@model 全形）' };
     }
     const stat = llm.stats().find((s) => s.name === provider);
     if (stat?.lastError !== undefined && (stat.lastError.kind === 'AUTH' || stat.lastError.kind === 'QUOTA')) {
@@ -1784,7 +1784,7 @@ export class ShellSubagentService extends Service {
           name: { type: 'string', description: '子 Agent 名称（同壳任务形态）。缺省 = executor 角色名；无角色时为会话 uuid' },
           tools: toolsParam('子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（子 Agent 不能程序化编排）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面（run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错'),
           system: { type: 'string', description: '子 Agent 的 system prompt（人设/行为约束）。传入即固化（跨轮/跨重启）并完全接管人格语义——不继承父 Agent 的人设与 persona 配置；缺省 = executor 在场时取角色正文，否则继承父。executor 在场时显式传入完全替代角色正文' },
-          model: { type: 'string', description: '子 Agent 的模型（连接池里的模型名——name@model 或裸模型名；可用清单 read_agent_info 自查 available_models，不在池内直接报错）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档' },
+          model: { type: 'string', description: '子 Agent 的模型（连接池里的模型名——name@model 或裸模型名，list_models 列可用清单；不在池内直接报错）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档' },
           wait_time: { type: 'number', description: '正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必再用 subagents 等它）。要「同步拿结果」用本参数——续聊 / 查询参数属 send_subagent / subagents，本工具不接受', minimum: 0 },
           ticket: { type: 'string', description: '任务账（可选）：填 new = 本次派活挂到一张新铸的票（判定摘要 = brief.objective ?? task 首行；返回值带 ticketId；来处自动取本会话 run 所带的票）；给已有 ticketId（可只给末段）= 续票追加派活（同票多子并行 / 开新轮，票面派活序由账记；票已撤回则拒）；缺省 = 不入账（现状）。挂票后子的中途 submit 登记会写进票的时间线并通知本会话，其完成通知随之只报收束态（结局 / 用量，不带终稿——全文 subagents({subagent_id}) 收取；子无中途登记时回执照常带终稿）；subagents({ticket}) 查票面，stop_subagent({ticket}) 整票取消' },
         },
@@ -2051,7 +2051,7 @@ export class ShellSubagentService extends Service {
           description: { type: 'string', description: '一两句：什么任务该派它（何时用）——编排者据此委派，清单行只显示这一句。不写「是什么」（角色定位 / 人设 / 行为约束属于 system）。≤ 200 字' },
           system: { type: 'string', description: '角色正文 = 子 Agent 的 system prompt（角色定位 / 专业人设 / 输出约束——与 spawn_subagent 的 system 参数同义；具体任务不写在这里）' },
           tools: toolsParam('角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报'),
-          model: { type: 'string', description: '角色指定的模型（连接池里的模型名——name@model 或裸模型名；可用清单 read_agent_info 自查 available_models，不在池内直接报错）；缺省 = 继承发起会话的模型' },
+          model: { type: 'string', description: '角色指定的模型（连接池里的模型名——name@model 或裸模型名，list_models 列可用清单；不在池内直接报错）；缺省 = 继承发起会话的模型' },
         },
         required: ['name', 'description', 'system'],
       },

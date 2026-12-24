@@ -10,8 +10,10 @@
 //   list_groups     → ctx.group.listForAgent（执行身份定"自己"）
 //   （list_tools 已退役 cr-1934——自省读面唯一口径 call.face，help 目录态吸收）
 //   read_agent_info → ctx.agents.get（model/provider/settings 仅自查——
-//                     查他人不暴露模型配置，src 脱敏语义；cr-2003 自查带生效模型
-//                     〔conversation.modelRefFor〕+ 连接池 available_models / 不健康连接〔llm stats 软取〕）
+//                     查他人不暴露模型配置，src 脱敏语义；cr-2003 自查 model 为生效模型
+//                     〔conversation.modelRefFor〕）
+//   list_models     → ctx.llm.stats 软取（cr-2005：连接池可用模型 name@model 全形 + 不健康连接——
+//                     独立工具名自解释，spawn_subagent / define_executor 的 model 取值不必靠引导语指路）
 //   update_agent_profile → ctx.agentStore 落盘（可选能力）+ ctx.agents
 //                     覆盖注册；persona 写 Agent 目录 AGENTS.md（文档
 //                     唯一写口）并挂载人设装载；改他人需 admin 能力
@@ -712,7 +714,7 @@ export function apply(ctx: Context) {
   // ---- read_agent_info：读取 Agent 资料（不传 agent_id 看自己） ----
   ctx.tools.register({
     name: 'read_agent_info',
-    description: '查看一个 Agent 的资料（不传 agent_id 看自己；模型配置仅自查可见——生效模型 + 连接池可用模型清单 available_models〔spawn_subagent / define_executor 的 model 取值面〕+ 不健康连接）。',
+    description: '查看一个 Agent 的资料（不传 agent_id 看自己；模型配置仅自查可见——model 为本会话生效模型）。可用模型清单用 list_models。',
     parameters: {
       type: 'object',
       properties: {
@@ -749,21 +751,35 @@ export function apply(ctx: Context) {
         if (info.rows) output.rows = info.rows;
         if (info.maxSteps != null) output.max_steps = info.maxSteps;
         if (info.settings) output.settings_keys = Object.keys(info.settings);
-        // cr-2003：连接池可用模型（spawn_subagent / define_executor 的 model 取值面）——name@model 全形可直接填；隐藏模型不列；
-        // 连接最近 AUTH/QUOTA 失败（不自愈类）单列——派活前先避开，不必等子 Agent 空跑一轮才知
-        const llm = ctx.get('llm', false) as
-          | { stats(): Array<{ name: string; models: string[]; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string } }> }
-          | undefined;
-        if (llm !== undefined) {
-          const stats = llm.stats();
-          output.available_models = stats.flatMap((s) => s.models.filter((m) => s.modelMeta?.[m]?.hidden !== true).map((m) => s.name + '@' + m));
-          const unhealthy = stats
-            .filter((s) => s.lastError !== undefined && (s.lastError.kind === 'AUTH' || s.lastError.kind === 'QUOTA'))
-            .map((s) => ({ connection: s.name, kind: s.lastError!.kind, at: new Date(s.lastError!.at).toISOString(), message: s.lastError!.message }));
-          if (unhealthy.length > 0) output.unhealthy_connections = unhealthy;
-        }
       }
       return { ok: true, output };
+    },
+  });
+
+  // ---- list_models：连接池可用模型清单（cr-2005）——spawn_subagent / define_executor 的 model、会话模型覆盖的取值面 ----
+  ctx.tools.register({
+    name: 'list_models',
+    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）。无参数。',
+    parameters: { type: 'object', properties: {} },
+    async execute(): Promise<ToolResult> {
+      const llm = ctx.get('llm', false) as
+        | { stats(): Array<{ name: string; models: string[]; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string } }> }
+        | undefined;
+      if (llm === undefined) return err('llm 行未装——无连接池可列');
+      const stats = llm.stats();
+      // 隐藏模型不列（modelMeta.hidden——前端下拉同口径）；name@model 全形可直接填
+      const models = stats.flatMap((s) => s.models.filter((m) => s.modelMeta?.[m]?.hidden !== true).map((m) => s.name + '@' + m));
+      const unhealthy = stats
+        .filter((s) => s.lastError !== undefined && (s.lastError.kind === 'AUTH' || s.lastError.kind === 'QUOTA'))
+        .map((s) => ({ connection: s.name, kind: s.lastError!.kind, at: new Date(s.lastError!.at).toISOString(), message: s.lastError!.message }));
+      return {
+        ok: true,
+        output: {
+          models,
+          ...(unhealthy.length > 0 ? { unhealthy_connections: unhealthy } : {}),
+          ...(models.length === 0 ? { note: '连接池为空——运营者在设置「模型池」页添加连接' } : {}),
+        },
+      };
     },
   });
 

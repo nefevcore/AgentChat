@@ -52,6 +52,7 @@ const TOOL_ICONS: Record<string, string> = {
   list_groups: 'users-round',
   read_agent_info: 'id-card',
   update_agent_profile: 'user-cog',
+  list_models: 'cpu', // cr-2005：连接池可用模型清单
   // ── 任务追踪 ──
   todo: 'clipboard-list',
   goal: 'target',

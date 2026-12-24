@@ -145,7 +145,7 @@ describe('cr-2003 模型校验：连接池是唯一事实源', () => {
       expect(r.ok).toBe(false);
       expect(r.error).toContain('不在连接池');
       expect(r.error).toContain('deepseek-flash');
-      expect(r.error).toContain('read_agent_info');
+      expect(r.error).toContain('list_models');
       expect(t.delivered).toEqual([]);
     } finally { await t.dispose(); }
   });
