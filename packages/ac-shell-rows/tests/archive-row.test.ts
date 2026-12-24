@@ -1904,7 +1904,7 @@ describe('cr-1982 自主压缩（session_digest 非整理轮形态）', () => {
       expect(r.submit).toBeUndefined(); // 无 submit 键 = 无契约 run 不收束（ac-agent-loop stopsOnSubmit）
       expect(r.output).toMatchObject({ compacted: true });
       expect(String(r.output?.note)).toContain('本轮剩余步骤仍跑在全量上下文里');
-      expect(String(r.output?.note)).toContain('从下一轮起回放只剩这份总结 + 最近消息 + 本 run 轨迹');
+      expect(String(r.output?.note)).toContain('从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息');
       expect(String(r.output?.note)).toContain('不可回读');
       expect(r.output?.tokensBefore as number).toBeGreaterThan(r.output?.tokensAfter as number);
       expect(completed).toEqual([{ agentId: 'selfA', conversationId: uuid, archived: expect.any(Number), reason: 'self-summary' }]);
@@ -1929,11 +1929,14 @@ describe('cr-1982 自主压缩（session_digest 非整理轮形态）', () => {
     }
   }, 20_000);
 
-  it('裁决 ⑥：在途 run 前半步事件行落在压缩边界内且物理回收发生 → 发起 run 自己的行留在主日志，下一 run 回放本 run 轨迹完整（前半 + 后半不缺步）', async () => {
+  it('裁决 ⑥ 修正（cr-2006）：在途 run 前半步事件行落在压缩边界内且物理回收发生 → 发起 run 自己的行留在主日志；下一 run 回放按步出清前半（整步、不拆 tool 对）、后半完整', async () => {
     // 形态：长 run 中途自主压缩——伪行体量 > keep×1.5 使 keep 只剩伪行、兜底闸取「末 20 条
     // 真实行」→ run 更早的行划入归档集（边界盖过它们）；阴影体量（bulky 行）≫ 回收闸 →
-    // 物理回收搬段。fold 的 run 伪行由主日志事实重建（readDomainFacts 不读归档段）：
-    // 发起 run 的行若被搬走，下一 run 回放即缺前半步。
+    // 物理回收搬段。发起 run 的行不进回收集（fold 的 run 伪行由主日志事实重建，
+    // readDomainFacts 不读归档段）；逻辑出清按步判（stepShadowMapOf）：边界内的整步
+    // （tool-call 与 result 同出）出清、边界后的步完整回放——cr-1982 原提案「前半由摘要
+    // 承载、后半由轨迹承载」落地。此前整轮回放致自主压缩对下一 run 上下文零效果
+    // （01a2a82f 现场：估算 61220→45157，真实 prompt 158280→158394）。
     seedAgent('selfB', { archive: { maxContextTokens: 1000, archiveTokenRatio: 0.5, keepRecentRatio: 0.03 } }); // keep 30 / 门槛 60 / 回收闸 60
     const h = await bootShellRows('selfB');
     try {
@@ -1972,14 +1975,40 @@ describe('cr-1982 自主压缩（session_digest 非整理轮形态）', () => {
         toolResults: [{ ok: true, output: 'G' }],
       });
       await h.ledger.settleRun(uuid, ['selfB'], 'user', { role: 'agent', content: '完成', agent_id: 'selfB', requestId: 'reply-self-2', uuid, run }, run, 'completed');
-      // 下一 run 回放：本 run 轨迹完整——前半 8 个调用 + 后半 1 个调用 + 两段正文都在
+      // 下一 run 回放：边界盖过的整步（调用 + 结果同出，无孤儿 tool 行）不在；边界后的步
+      // （前半余步 + 后半）完整；回放头 = 新总结，其后首个轨迹消息是 assistant（不拆 tool 对）
       const hist = h.ledger.historyMessagesFor(uuid);
       const callIds = hist.flatMap((m) => (Array.isArray(m.tool_calls) ? m.tool_calls.map((tc) => tc.id) : []));
-      expect(callIds).toEqual(expect.arrayContaining(['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c9']));
-      expect(hist.map((m) => m.tool_call_id).filter((id) => id !== undefined)).toEqual(expect.arrayContaining(['c0', 'c7', 'c9']));
-      expect(hist.some((m) => String(m.content).includes('前半步0'))).toBe(true);
-      expect(hist.some((m) => String(m.content).includes('前半步7'))).toBe(true);
+      const resultIds = hist.map((m) => m.tool_call_id).filter((id) => id !== undefined);
+      const b2 = readDomainFacts(dir, 'selfB').compactions.at(-1)!.boundarySeq;
+      const stepRows = readLedger(dir).rows.filter((x) => ['step/tool-call', 'step/content'].includes(String((x as { type?: string }).type)));
+      const below = (x: { seq?: number }) => (x.seq ?? 0) <= b2;
+      const shadowedCalls = stepRows.filter((x) => (x as { type?: string }).type === 'step/tool-call' && below(x)).map((x) => String((x as { toolCallId?: string }).toolCallId));
+      const keptCalls = stepRows.filter((x) => (x as { type?: string }).type === 'step/tool-call' && !below(x)).map((x) => String((x as { toolCallId?: string }).toolCallId));
+      expect(shadowedCalls.length).toBeGreaterThan(0); // 前提：边界确实盖过了前半步
+      expect(keptCalls).toContain('c9');
+      for (const id of shadowedCalls) { expect(callIds).not.toContain(id); expect(resultIds).not.toContain(id); }
+      expect(callIds).toEqual(expect.arrayContaining(keptCalls));
+      expect(resultIds).toEqual(expect.arrayContaining(keptCalls));
+      // 协议合法：每个 tool 行的 id 此前已由某 assistant.tool_calls 发出，且无悬空调用
+      const pending = new Set<string>();
+      for (const m of hist) {
+        for (const tc of (Array.isArray(m.tool_calls) ? m.tool_calls : [])) pending.add(tc.id as string);
+        if (m.tool_call_id !== undefined) { expect(pending.has(m.tool_call_id)).toBe(true); pending.delete(m.tool_call_id); }
+      }
+      expect([...pending]).toEqual([]);
+      // 正文按步同判：边界前的前半步正文不在、边界后的在；后半与终稿在
+      for (const x of stepRows.filter((x) => (x as { type?: string }).type === 'step/content' && below(x))) {
+        expect(hist.some((m) => String(m.content).includes(String((x as { text?: string }).text).slice(0, 4)))).toBe(false);
+      }
+      for (const x of stepRows.filter((x) => (x as { type?: string }).type === 'step/content' && !below(x) && String((x as { text?: string }).text) !== '')) {
+        expect(hist.some((m) => String(m.content).includes(String((x as { text?: string }).text).slice(0, 4)))).toBe(true);
+      }
       expect(hist.some((m) => String(m.content).includes('后半步'))).toBe(true);
+      const headIdx = hist.findIndex((m) => m.role === 'user' && String(m.content).includes('自主总结（在途 run 中途压缩）'));
+      expect(headIdx).toBeGreaterThanOrEqual(0);
+      expect(hist[headIdx + 1]?.role).toBe('assistant');
+
       // 回放头 = 新总结；本 run 终稿在场
       expect(hist.some((m) => m.role === 'user' && String(m.content).includes('自主总结（在途 run 中途压缩）'))).toBe(true);
       expect(hist.some((m) => m.role === 'assistant' && String(m.content).includes('完成'))).toBe(true);

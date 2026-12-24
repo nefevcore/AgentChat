@@ -16,7 +16,8 @@
 // 非整理轮调用 = 自主形态：archive.compactNow 当场落边界（与整理轮收束点同一条
 // archiveAndRebuild 路径），返普通 output 回执——**不带 submit 键**（无契约 run 带
 // submit 键 = 提交即收束，ac-agent-loop stopsOnSubmit），本 run 继续跑完；下一 run
-// 起回放 = 新摘要 + keep 尾部 + 本 run 轨迹。整理轮形态不受自主四闸限制（授权随
+// 起回放 = 新摘要 + keep 尾部 + 本 run 在压缩点之后的步骤（cr-2006 步级出清：之前的
+// 整步出清、不拆工具对——此前整轮回放致长 run 自主压缩对上下文零效果）。整理轮形态不受自主四闸限制（授权随
 // run 生灭：重启时 run 与授权同灭，天然对称；run_code 子调用继承宿主 meta）。
 //
 // 体量不引导（cr-1637 / 1638 / 1701）：描述不写篇幅建议值 / 精炼提示——总结的体量
@@ -55,7 +56,7 @@ function selfReceipt(r: CompactNowResult): Record<string, unknown> {
     tokensBefore: r.tokensBefore,
     tokensAfter: r.tokensAfter,
     note: '已压缩：出清 ' + r.archived + ' 行，活跃估算 ' + r.tokensBefore + ' → ' + r.tokensAfter + ' token。'
-      + '本轮剩余步骤仍跑在全量上下文里；从下一轮起回放只剩这份总结 + 最近消息 + 本 run 轨迹。'
+      + '本轮剩余步骤仍跑在全量上下文里；从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息。'
       + '被出清的细节不可回读——下次压缩前先把要留的内容写进 todo / 文件 / 记忆。',
   };
 }
@@ -71,7 +72,7 @@ export function makeSessionDigestRow(): Plugin {
         name: SESSION_DIGEST_NAME,
         // cr-1982：恒可见进基线面（tc-none 恒空面）；此前读 deliverable.via——整理轮才进面
         discover: (f: ToolFaceContext) => f.toolMode !== 'tc-none',
-        description: '会话压缩：把到此为止的会话写成一份接续用的总结并当场生效。时机由你判断——阶段收口后、开大任务前。压缩后：本轮剩余步骤仍跑在全量上下文里；从下一轮起回放只剩这份总结 + 最近消息 + 本 run 轨迹，被出清的细节不可回读——压前先把要留的内容写进 todo / 文件 / 记忆。归档整理轮内调用 = 提交整理结果（按归档整理请求的指令写）。会被拒绝：归档编排在途 / 10 分钟冷却内 / 活跃上下文还小（≤ 尾部保留预算 ×2，压缩无收益）/ text 为空或超长。',
+        description: '会话压缩：把到此为止的会话写成一份接续用的总结并当场生效。时机由你判断——阶段收口后、开大任务前。压缩后：本轮剩余步骤仍跑在全量上下文里；从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息，被出清的细节不可回读——压前先把要留的内容写进 todo / 文件 / 记忆。归档整理轮内调用 = 提交整理结果（按归档整理请求的指令写）。会被拒绝：归档编排在途 / 10 分钟冷却内 / 活跃上下文还小（≤ 尾部保留预算 ×2，压缩无收益）/ text 为空或超长。',
         parameters: {
           type: 'object',
           properties: { text: { type: 'string', description: '总结全文——写给之后的自己的交接快照（重写而非续写，按之后是否还需要取舍）：进行中的工作写到可照着接续的粒度，已收口的只留一行结论 + 去处。整理轮内按归档整理请求的指令取舍' } },

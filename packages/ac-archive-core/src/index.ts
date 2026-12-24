@@ -83,6 +83,8 @@ export interface ArchiveMessage {
   partial?: boolean;
   /** run 内轨迹（viewer 自己的回复行经 expandTrajectory 全量注入回放） */
   steps?: ArchiveStep[];
+  /** 多模态附件引用（cr-2006：图片注入按张计入回放口径——正文只是标签文本） */
+  attachments?: Array<{ kind?: string; detail?: string }>;
 }
 
 /** 轨迹步骤（SessionRecord.steps 的结构子集；reasoning 回放计入见 replayTokensOf） */
@@ -98,6 +100,20 @@ export interface ArchiveStep {
     /** run_code 程序内子调用平铺卡（cr-760：不进回放注入/估算——展示面专属） */
     subcall?: boolean;
   }>;
+}
+
+/** 图片附件估算（cr-2006）：多模态注入的真实占用与行正文（只是标签文本）无关——
+ *  按图片 detail 档给常量（实测 GLM high 档 ≈ 840 token/张，取 1000 宁早勿晚；low 档
+ *  供应商侧缩略 ≈ 1/4）。非图片附件不计。 */
+export const IMAGE_TOKENS_BY_DETAIL: Readonly<Record<string, number>> = { low: 256, high: 1000, original: 1600 };
+
+export function estimateAttachmentsTokens(atts: Array<{ kind?: string; detail?: string }> | undefined): number {
+  let total = 0;
+  for (const a of atts ?? []) {
+    if (a.kind !== 'image') continue;
+    total += IMAGE_TOKENS_BY_DETAIL[a.detail ?? 'high'] ?? IMAGE_TOKENS_BY_DETAIL.high!;
+  }
+  return total;
 }
 
 /** 估算消息数组的 token 数（仅 content——content-only 对比锚；步 reasoning 计入走 replayTokensOf） */
@@ -157,9 +173,9 @@ export function replayTokensOf(m: ArchiveMessage, viewer?: string): number {
         total += estimateTokens(JSON.stringify(tc.result ?? null));
       }
     }
-    return total;
+    return total + estimateAttachmentsTokens(m.attachments);
   }
-  return estimateTokens(m.content ?? '');
+  return estimateTokens(m.content ?? '') + estimateAttachmentsTokens(m.attachments);
 }
 
 // summaryCommittable 启发式校验随 V2 概要提交协议退役（cr-1189 §2.4）——

@@ -7,7 +7,7 @@ import type { LlmMessage } from 'ac-llm';
 import { readSubcalls } from './reader.ts';
 import { sessionDir } from './writer.ts';
 import { pairIncludes } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
-import { readDomainFacts, readDomainFactsWithArchive, type DomainFacts, type RunFactsV2, type SpeechEvent, type ContextEvent, type StepMeter } from './events-v2.ts';
+import { readDomainFacts, readDomainFactsWithArchive, type DomainFacts, type RunFactsV2, type SpeechEvent, type ContextEvent, type StepMeter, type InjectEvent, type CompactionFacts } from './events-v2.ts';
 import { conversationDirs } from './manage.ts';
 import { conversationFingerprint } from './fingerprint.ts';
 import type { JournalToolResult, LedgerAttachment, ProjectedStep } from './records.ts';
@@ -17,13 +17,13 @@ import { wrapForReplay, REPLAY_BUILTIN_NONE, type ReplayKind } from './replay.ts
 import type { ViewRow } from './view.ts';
 // cr-1245 B1：纯核 re-export（消费方 import 路径不变）
 export {
-  foldStepsOf, foldFromFacts, emptyFold, rowShadowedBy, stepBucketKeyer,
+  foldStepsOf, foldFromFacts, emptyFold, rowShadowedBy, stepBucketKeyer, stepShadowMapOf, firstSeenStepOrderOf, snapBoundaryToStep, shadowedByAny,
   foldDigestOf, foldUserReplay, foldTextReplay, ARCHIVE_SUMMARY_SOURCE,
   ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_RUN_PREFIX, isArchiveReviewResidue, archiveReviewRunShadowed,
   COMPACTION_RUN_INFIX, isCompactionRun,
   type SessionFold,
 } from 'ac-ledger-core/src/fold-core.ts';
-import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, isArchiveReviewResidue, archiveReviewRunShadowed, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
+import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, isArchiveReviewResidue, archiveReviewRunShadowed, stepShadowMapOf, shadowedByAny, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
 import { RUN_FINISH_LABEL, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 // foldStepsOf 依赖注入卡（core reader-core）——壳内继续可用
 import { injectSubcallCards } from 'ac-ledger-core/src/reader-core.ts';
@@ -910,7 +910,7 @@ export function foldLlmReplay(
       // cr-1101 孤儿 run 轨迹：无终稿行锚也回放（once 绝不允许）；无终稿
       // 行 = 无末步去重对象，全量直发
       const rf = fold.runs.get(slot.orphan);
-      if (rf !== undefined) out.push(...trajectoryOfFacts(rf, slot.orphan, subcallsFor));
+      if (rf !== undefined) out.push(...trajectoryOfFacts(rf, slot.orphan, subcallsFor, undefined, fold.compactions));
       continue;
     }
     const r = slot.speech!;
@@ -921,7 +921,7 @@ export function foldLlmReplay(
       traced.add(run);
       const rf = fold.runs.get(run);
       if (rf !== undefined) {
-        const traj = trajectoryOfFacts(rf, run, subcallsFor, opts.replayOf);
+        const traj = trajectoryOfFacts(rf, run, subcallsFor, opts.replayOf, fold.compactions);
         // 末步去重（v1 trajFromRows 消费点同款）：自然收束 run 的末步 content
         // 即终稿——轨迹末条无工具 assistant 与终稿行同文时让位给终稿行
         const last = traj.at(-1);
@@ -976,6 +976,8 @@ export function trajectoryOfFacts(
   run: string,
   subcallsFor: (domain: string, run: string) => JournalToolResult[],
   replayOf?: (word: string) => ReplayKind | undefined,
+  // cr-2006：压缩代边界——跨边界 run 按步级出清（整步在边界内才丢，不拆 tool 对）；inject 按 seq
+  boundaries?: CompactionFacts[],
 ): LlmMessage[] {
   // cr-1104 注册制分档（trajectory 内 inject 同口径；缺省 wrapper）
   const kindOfT = (word: string | undefined): ReplayKind =>
@@ -996,9 +998,21 @@ export function trajectoryOfFacts(
   // 事件行序 → 步/注入交错（步号按首见序对应 foldStepsOf 的 acc 序）
   const stepOrder: number[] = [];
   const seenStep = new Set<number>();
+  // cr-2006 跨压缩代 run 的步级出清：整步落在同一边界内才丢（不拆 tool 对——stepShadowMapOf）；
+  // inject 行按自身 seq/时刻判（与 notice 槽同谓词）。整 run 在边界前的已由槽位过滤整轮出清，
+  // 此处只处理边界落在 run 中段的形态（自主压缩 / 长 run 跨 keep 窗口）。
+  const shadowOfStep = boundaries !== undefined && boundaries.length > 0 ? stepShadowMapOf(rf, boundaries) : undefined;
+  const injectShadowed = (ev: InjectEvent): boolean => boundaries !== undefined && shadowedByAny(
+    { ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.timestamp !== undefined ? { timestamp: ev.timestamp } : {}) },
+    boundaries,
+  );
   const slots: Array<{ kind: 'step'; step: number } | { kind: 'inject'; content: string; injectSource?: string; delivered?: boolean | 'final'; attachments?: LedgerAttachment[] }> = [];
   for (const ev of rf.events) {
-    if (ev.kind === 'inject') { slots.push({ kind: 'inject', content: ev.content, ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}), ...(ev.delivered !== undefined ? { delivered: ev.delivered } : {}), ...(ev.attachments !== undefined ? { attachments: ev.attachments } : {}) }); continue; }
+    if (ev.kind === 'inject') {
+      if (injectShadowed(ev)) continue;
+      slots.push({ kind: 'inject', content: ev.content, ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}), ...(ev.delivered !== undefined ? { delivered: ev.delivered } : {}), ...(ev.attachments !== undefined ? { attachments: ev.attachments } : {}) });
+      continue;
+    }
     if (ev.kind === 'tool-call-result') continue;
     if (!seenStep.has(ev.step)) { seenStep.add(ev.step); stepOrder.push(ev.step); slots.push({ kind: 'step', step: ev.step }); }
   }
@@ -1017,6 +1031,8 @@ export function trajectoryOfFacts(
       });
       continue;
     }
+    // cr-2006：步槽位仍占序（byStep 对齐），整步在边界内 → 不发
+    if (shadowOfStep?.get(slot.step) === true) { covered++; continue; }
     pushStep(out, byStep.get(slot.step));
     covered++;
   }

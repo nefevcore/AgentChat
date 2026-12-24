@@ -70,3 +70,33 @@ describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', 
     expect(full.pseudo).toHaveLength(1);
   });
 });
+
+describe('cr-2006 估算 = 注入口径（跨边界 run 步级过滤 + 图片附件计入）', () => {
+  const straddle = (): LedgerRow[] => [
+    { type: 'step/content', run: 'r9', step: 0, text: 'a', timestamp: 10, seq: 1 } as unknown as LedgerRow,
+    { type: 'step/tool-call', run: 'r9', step: 0, toolCallId: 't0', name: 'x', arguments: '{}', timestamp: 10, seq: 2 } as unknown as LedgerRow,
+    { type: 'step/tool-call-result', run: 'r9', toolCallId: 't0', result: { ok: true }, timestamp: 11, seq: 3 } as unknown as LedgerRow,
+    { type: 'step/content', run: 'r9', step: 1, text: 'b', timestamp: 20, seq: 4 } as unknown as LedgerRow,
+    { type: 'step/tool-call', run: 'r9', step: 1, toolCallId: 't1', name: 'x', arguments: '{}', timestamp: 20, seq: 5 } as unknown as LedgerRow,
+    { type: 'step/tool-call-result', run: 'r9', toolCallId: 't1', result: { ok: true }, timestamp: 21, seq: 6 } as unknown as LedgerRow,
+    { type: 'run-end', run: 'r9', finish: 'completed', timestamp: 22, seq: 7 } as unknown as LedgerRow,
+    { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm9', timestamp: 30, seq: 8 } as LedgerRow,
+  ];
+  const withGen = (boundarySeq: number): LedgerRow[] => [...straddle(), { type: 'compaction', run: 'c9', boundarySeq, timestamp: 1000, seq: 9 } as unknown as LedgerRow];
+  const pseudoStepsOf = (boundarySeq: number) => {
+    const rows = withGen(boundarySeq);
+    return replayProjection(rows, domainFactsOf('a', 2, rows, [], []), null, { activeOnly: true, viewer: 'a' }).pseudo[0]?.steps ?? [];
+  };
+  it('跨边界 run：伪行 steps 按步过滤——步中间边界整步保留（不是按行切）、步末边界整步出清、全在边界内伪行消失', () => {
+    expect(pseudoStepsOf(2).map((s) => s.content)).toEqual(['a', 'b']); // 步 0 中间 → 步 0 整步保留
+    expect(pseudoStepsOf(3).map((s) => s.content)).toEqual(['b']); // 步 0 末行 → 步 0 出清
+    expect(pseudoStepsOf(5).map((s) => s.content)).toEqual(['b']); // 步 1 中间（result 未过）→ 步 1 整步保留
+    expect(pseudoStepsOf(5)[0]?.toolCalls?.[0]?.result).toEqual({ ok: true }); // 保留的是整步（含 result）
+    expect(pseudoStepsOf(6)).toEqual([]); // 全部整步在边界内 → 伪行消失
+  });
+  it('图片附件按张计入（正文只是标签文本）——high 1000 / low 256 / 缺省按 high', () => {
+    const base = replayTokensFor(replayProjection([{ type: 'message', role: 'agent', content: '已注入图片 a.png、b.png', agent_id: 'a', message_id: 'i', timestamp: 1, seq: 1 } as LedgerRow], domainFactsOf('a', 2, [], [], []), null, { viewer: 'a' }), 'a');
+    const withImg = replayTokensFor(replayProjection([{ type: 'message', role: 'agent', content: '已注入图片 a.png、b.png', agent_id: 'a', message_id: 'i', timestamp: 1, seq: 1, attachments: [{ kind: 'image', detail: 'high' }, { kind: 'image', detail: 'low' }, { kind: 'image' }] } as unknown as LedgerRow], domainFactsOf('a', 2, [], [], []), null, { viewer: 'a' }), 'a');
+    expect(withImg - base).toBe(1000 + 256 + 1000);
+  });
+});

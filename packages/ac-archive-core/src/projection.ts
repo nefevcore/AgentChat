@@ -10,7 +10,7 @@
 // 依赖方向：ac-archive-core → ac-ledger-core（纯库 → 纯库）。
 // ============================================================
 import { estimateReplayTokens, type ArchiveMessage } from './index.ts';
-import { rowShadowedBy, foldStepsOf, foldDigestOf, isArchiveReviewResidue, archiveReviewRunShadowed, type SessionFold, type DomainFacts, type CompactionFacts } from 'ac-ledger-core';
+import { rowShadowedBy, foldStepsOf, foldDigestOf, isArchiveReviewResidue, archiveReviewRunShadowed, firstSeenStepOrderOf, stepShadowMapOf, shadowedByAny, type SessionFold, type DomainFacts, type CompactionFacts } from 'ac-ledger-core';
 import type { LedgerRow, ProjectedStep } from 'ac-ledger-core';
 
 /**
@@ -31,14 +31,27 @@ export function rowTsOf(r: { timestamp?: unknown }): number | undefined {
 }
 
 /**
- * run 级 shadow 判定（与 foldLlmReplay 孤儿槽同源）：末事实 seq +
- * 末时刻（事件 timestamp + 步 ts 并入）——整 run 属压缩前代则伪行不计。
+ * run 级 shadow 判定：有步事件 = 每步整步出清 ∧ 每条 inject 出清（cr-2006，与
+ * trajectoryOfFacts 同判）；无步事件回落末事实 seq + 末时刻（事件 timestamp + 步 ts 并入）——
+ * 整 run 属压缩前代则伪行不计。
  * 整理轮（cr-1702 残留）例外：archiveReviewRunShadowed 整轮判——起步不
  * 晚于某代压缩收束时刻即随该代出清，不看末事实（与 foldLlmReplay 同口径）。
  */
 export function runShadowedOf(rf: DomainFacts['runs'] extends Map<string, infer R> ? R : never, run: string, boundaries: CompactionFacts[]): boolean {
   if (boundaries.length === 0) return false;
   if (isArchiveReviewResidue({ run })) return archiveReviewRunShadowed(rf, boundaries);
+  // cr-2006：有步事件时整 run 出清 = 每步整步出清 ∧ 每条 inject 出清（与 trajectoryOfFacts
+  // 步级过滤同判）——此前按末非结果事实判，末步 result 过界（边界落在步中间）时估算丢整轮、
+  // 回放却保留该步（估算 ≠ 注入口径）。无步事件（聚合轨迹兜底 / 步事件已搬走）走原末事实判。
+  const stepShadow = stepShadowMapOf(rf, boundaries);
+  if (stepShadow.size > 0) {
+    if ([...stepShadow.values()].some((s) => !s)) return false;
+    const injectOf = (ev: { seq?: number; timestamp?: number }): boolean => shadowedByAny(
+      { ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.timestamp !== undefined ? { timestamp: ev.timestamp } : {}) },
+      boundaries,
+    );
+    return rf.events.every((ev) => (ev.kind !== 'inject' ? true : injectOf(ev)));
+  }
   let runSeq: number | undefined;
   let runTs: number | undefined;
   for (const ev of rf.events) {
@@ -96,7 +109,19 @@ export function replayProjection(
       const steps = foldStepsOf(rf, facts.subcallArchive.filter((s) => s.run === run))?.steps ?? [];
       if (steps.length === 0) continue;
       if (boundaries.length > 0 && runShadowedOf(rf, run, boundaries)) continue;
-      pseudo.push({ role: 'agent', content: '', agent_id: facts.domain, steps: steps as unknown as ArchiveMessage['steps'], message_id: 'v2-' + run });
+      // cr-2006：跨边界 run 按步过滤——与 foldLlmReplay.trajectoryOfFacts 同判（估算 = 注入口径，
+      // 此前伪行整轮计、回放却按步丢 → tokensAfter 失真）。首见序与 steps 长度不齐（聚合轨迹兜底 /
+      // 步事件已搬走）= 无法对齐 → 保守全计。
+      let kept = steps;
+      if (boundaries.length > 0) {
+        const order = firstSeenStepOrderOf(rf);
+        if (order.length === steps.length) {
+          const shadow = stepShadowMapOf(rf, boundaries);
+          kept = steps.filter((_, i) => shadow.get(order[i]!) !== true);
+        }
+      }
+      if (kept.length === 0) continue;
+      pseudo.push({ role: 'agent', content: '', agent_id: facts.domain, steps: kept as unknown as ArchiveMessage['steps'], message_id: 'v2-' + run });
     }
   }
   const picked = boundaries.length > 0

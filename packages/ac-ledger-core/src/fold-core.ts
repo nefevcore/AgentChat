@@ -231,6 +231,89 @@ export function rowShadowedBy(
   if (typeof row.timestamp === 'number' && boundary.endTs > 0) return row.timestamp <= boundary.endTs;
   return beforeEvent === true;
 }
+/** 任一代边界命中即 shadow（cr-2006：多轮叠加判定的组合口——inject 行 / 伪行步过滤的公共形） */
+export function shadowedByAny(row: { seq?: number; timestamp?: number }, boundaries: CompactionFacts[]): boolean {
+  return boundaries.some((b) => rowShadowedBy(row, b));
+}
+
+/** 步事件归集（cr-2006）：run 事件流按步号**首见序**归集——相位行 + 经 toolCallId
+ *  归位的 host tool-call-result（子调用卡不进回放，不参与）。trajectoryOfFacts 槽位序、
+ *  foldStepsOf 开桶序、估算侧伪行 steps 序三者同此首见序——步级过滤按它对齐。 */
+function stepEventsOf(rf: RunFactsV2): Map<number, Array<{ seq?: number; timestamp?: number }>> {
+  const byStep = new Map<number, Array<{ seq?: number; timestamp?: number }>>();
+  const stepOfCall = new Map<string, number>();
+  for (const ev of rf.events) {
+    if (ev.kind === 'inject') continue;
+    if (ev.kind === 'tool-call-result') {
+      if (ev.subcall === true) continue;
+      const step = stepOfCall.get(ev.toolCallId);
+      if (step !== undefined) byStep.get(step)!.push(ev);
+      continue;
+    }
+    if (ev.kind === 'tool-call') stepOfCall.set(ev.toolCallId, ev.step);
+    const list = byStep.get(ev.step);
+    if (list !== undefined) list.push(ev);
+    else byStep.set(ev.step, [ev]);
+  }
+  return byStep;
+}
+
+/** 步首见序（cr-2006）：伪行 steps 与事件槽位的对齐键（foldStepsOf 跳过 inject/result 后按首见开桶） */
+export function firstSeenStepOrderOf(rf: RunFactsV2): number[] {
+  return [...stepEventsOf(rf).keys()];
+}
+
+/**
+ * 步级 shadow 判定（cr-2006）：步是最小出清单元——相位行与其 tool-call-result 的
+ * seq / 时刻全部落在同一边界内才整步出清；边界落在步中间（tool-call 已过界、result
+ * 未过）= 整步保留，不拆 tool 对（回放与物理回收同判）。返回 step → 是否出清（缺席 =
+ * 保留；无 seq 无时刻的 v1 事件经 rowShadowedBy 保守放行）。
+ *
+ * 跨压缩代的 run（终稿在边界后、起步在边界前）由此兑现「前半由摘要承载、后半由
+ * 轨迹承载」（cr-1982 原提案；裁决 ⑥「轨迹必须完整」的真病因是在飞 run 行被物理
+ * 回收致伪行缺步——由回收集排除在飞 run 解，不在回放侧整轮放行）；整 run 在边界前
+ * 的仍由 runShadowedOf / 槽位 seq 整轮出清。
+ */
+export function stepShadowMapOf(rf: RunFactsV2, boundaries: CompactionFacts[]): Map<number, boolean> {
+  const out = new Map<number, boolean>();
+  if (boundaries.length === 0) return out;
+  for (const [step, events] of stepEventsOf(rf)) {
+    out.set(step, boundaries.some((b) => events.every((e) => rowShadowedBy(
+      { ...(e.seq !== undefined ? { seq: e.seq } : {}), ...(e.timestamp !== undefined ? { timestamp: e.timestamp } : {}) },
+      b,
+    )))); // 同一代盖过整步才出清——与 shadowedByAny 逐行判在单调边界下等价，此处取「同代」语义更显
+  }
+  return out;
+}
+
+/**
+ * 边界对齐步末（cr-2006）：行级切点落在某步中间（min ≤ boundary < max）→ 退到该步
+ * 首行之前——整步保留，与 stepShadowMapOf 同判；物理回收集 = seq ≤ boundary 的行，
+ * 搬走半个步会在事实面拆散 tool 对。在飞 run 的末步 result 尚未落账——视为无上界
+ * （此刻任何切进它的切点都在步中间）。多 run / 交错行：循环回退直到不再切任何步
+ * （boundary 单调递减、下界 0，必有界）。
+ */
+export function snapBoundaryToStep(boundary: number, facts: Pick<DomainFacts, 'runs'>): number {
+  let b = boundary;
+  for (;;) {
+    let moved = false;
+    for (const rf of facts.runs.values()) {
+      const steps = [...stepEventsOf(rf).values()];
+      for (let i = 0; i < steps.length; i++) {
+        const seqs = steps[i]!.flatMap((e) => (typeof e.seq === 'number' ? [e.seq] : []));
+        if (seqs.length === 0) continue;
+        const min = Math.min(...seqs);
+        const max = rf.end === undefined && i === steps.length - 1 ? Number.POSITIVE_INFINITY : Math.max(...seqs);
+        if (b >= min && b < max) {
+          b = min - 1;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  return Math.max(0, b);
+}
 
 /** V3 归档摘要行 source 词（cr-1189）——archive-summary context 行判别键 */
 export const ARCHIVE_SUMMARY_SOURCE = 'archive-summary';
@@ -279,8 +362,8 @@ export function isCompactionRun(run: unknown): boolean {
  * 归档段搬走时（主日志只剩终稿与 run-end）回落收束时刻——收束早于压缩
  * 收束，起步必然更早。不按末事实判：整理轮若在压缩收束后仍有落账（超窗
  * 兜底时仍在途），其后半不该留在下一代回放里——产物（摘要行）另有单源，
- * 轨迹只是提交过程。非整理轮的 run 仍按末事实判（跨压缩代的 run 轨迹必须
- * 整轮回放），不经过本判据。
+ * 轨迹只是提交过程。非整理轮的 run 仍按末事实判整轮出清；跨压缩代的 run 自 cr-2006
+ * 起按步级出清（stepShadowMapOf——前半由摘要承载、后半由轨迹承载），不经过本判据。
  */
 export function archiveReviewRunShadowed(rf: RunFactsV2, boundaries: CompactionFacts[]): boolean {
   let firstTs: number | undefined = rf.end?.timestamp;

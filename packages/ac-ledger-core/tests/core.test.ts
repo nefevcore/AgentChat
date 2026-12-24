@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { compactionBoundaryOf, domainFactsOf, runDeliveryStateOf, runDeliverableOf, runSubmissionOf } from '../src/events-core.ts';
 import { foldStepsOf } from '../src/fold-core.ts';
-import { rowShadowedBy, isArchiveReviewResidue, archiveReviewRunShadowed, ARCHIVE_REVIEW_RUN_PREFIX } from '../src/fold-core.ts';
+import { rowShadowedBy, isArchiveReviewResidue, archiveReviewRunShadowed, ARCHIVE_REVIEW_RUN_PREFIX, stepShadowMapOf, snapBoundaryToStep, firstSeenStepOrderOf } from '../src/fold-core.ts';
 import type { LedgerRow } from '../src/records.ts';
 
 describe('compactionBoundaryOf（cr-1245 B1 单源——cr-1192/cr-1156 回归锚）', () => {
@@ -205,5 +205,41 @@ describe('cr-1775 run-end 行 provider 往返', () => {
     const end = domainFactsOf('a', 2, legacy, [], []).runs.get('r2')!.end!;
     expect(end.model).toBe('glm-5.4');
     expect('provider' in end).toBe(false);
+  });
+});
+
+describe('步级出清（cr-2006——跨压缩代 run：前半由摘要承载、后半由轨迹承载）', () => {
+  // run-x：步 0 [seq 1..3]、步 1 [4..6]（子调用卡 seq 7 不参与）、inject seq 8、步 2 [9]
+  const rows = (): LedgerRow[] => [
+    { type: 'step/content', run: 'run-x', step: 0, text: 's0', timestamp: 10, seq: 1 } as unknown as LedgerRow,
+    { type: 'step/tool-call', run: 'run-x', step: 0, toolCallId: 't0', name: 'read', arguments: '{}', timestamp: 10, seq: 2 } as unknown as LedgerRow,
+    { type: 'step/tool-call-result', run: 'run-x', toolCallId: 't0', result: { ok: true }, timestamp: 11, seq: 3 } as unknown as LedgerRow,
+    { type: 'step/content', run: 'run-x', step: 1, text: 's1', timestamp: 20, seq: 4 } as unknown as LedgerRow,
+    { type: 'step/tool-call', run: 'run-x', step: 1, toolCallId: 't1', name: 'read', arguments: '{}', timestamp: 20, seq: 5 } as unknown as LedgerRow,
+    { type: 'step/tool-call-result', run: 'run-x', toolCallId: 't1', result: { ok: true }, timestamp: 21, seq: 6 } as unknown as LedgerRow,
+    { type: 'step/tool-call-result', run: 'run-x', toolCallId: 't1#1', subcall: true, name: 'read', result: { ok: true }, timestamp: 21, seq: 7 } as unknown as LedgerRow,
+    { type: 'inject', run: 'run-x', content: '注入', injectSource: 'skill', timestamp: 25, seq: 8 } as unknown as LedgerRow,
+    { type: 'step/content', run: 'run-x', step: 2, text: 's2', timestamp: 30, seq: 9 } as unknown as LedgerRow,
+  ];
+  const b = (boundarySeq: number) => ({ run: 'c', summary: '', boundarySeq, endTs: 1000 });
+  it('stepShadowMapOf：边界落在步中间 → 整步保留；整步在边界内 → 出清；result 经 toolCallId 归步、子调用卡不参与', () => {
+    const rf = domainFactsOf('a', 2, rows(), [], []).runs.get('run-x')!;
+    expect(firstSeenStepOrderOf(rf)).toEqual([0, 1, 2]);
+    expect(stepShadowMapOf(rf, [b(5)]).get(0)).toBe(true); // [1,3] 全在边界内
+    expect(stepShadowMapOf(rf, [b(5)]).get(1)).toBe(false); // tool-call(5) 过界、result(6) 未过 → 整步保留
+    expect(stepShadowMapOf(rf, [b(6)]).get(1)).toBe(true); // host result 也过界 → 整步出清
+    expect(stepShadowMapOf(rf, [b(5)]).get(2)).toBe(false);
+    expect(stepShadowMapOf(rf, []).size).toBe(0); // 无边界 → 空表（消费方视为全保留）
+  });
+  it('snapBoundaryToStep：切点在步中间 → 退到该步首行之前；对齐步末不动；在飞 run 末步视为无上界', () => {
+    const flying = domainFactsOf('a', 2, rows(), [], []); // 无 run-end = 在飞
+    expect(snapBoundaryToStep(5, flying)).toBe(3); // 步 1 [4..6] 中间 → 退到 3
+    expect(snapBoundaryToStep(6, flying)).toBe(6); // 步 1 末行——对齐，不动
+    expect(snapBoundaryToStep(8, flying)).toBe(8); // inject 行不是步——不动
+    expect(snapBoundaryToStep(9, flying)).toBe(8); // 在飞末步 [9, ∞) → 退到 8
+    expect(snapBoundaryToStep(0, flying)).toBe(0);
+    const settled = domainFactsOf('a', 2, [...rows(), { type: 'run-end', run: 'run-x', finish: 'completed', timestamp: 40, seq: 10 } as unknown as LedgerRow], [], []);
+    expect(snapBoundaryToStep(9, settled)).toBe(9); // 已收束：末步有上界（9）——步末对齐
+    expect(snapBoundaryToStep(10, settled)).toBe(10);
   });
 });

@@ -227,3 +227,71 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     expect(llm.some((m) => m.content === '新问')).toBe(true);
   });
 });
+
+describe('cr-2006 跨压缩代 run：步级出清（前半由摘要承载、后半由轨迹承载）', () => {
+  const T0 = Date.parse('2026-12-24T10:00:01.000Z');
+  /** 终稿在边界之后、起步在边界之前的 run：步 0/1 各带 tool 对，步 1 后一条 inject，步 2 纯正文 */
+  async function seedStraddling(w: LedgerWriter) {
+    await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: UUID, timestamp: T0 - 1000 });
+    await w.appendEvents([
+      { type: 'step/content', run: 'run-s', step: 0, stepId: 'run-s:0', text: '步零', timestamp: T0 },
+      { type: 'step/tool-call', run: 'run-s', step: 0, stepId: 'run-s:0', toolCallId: 'tc0', name: 'read', arguments: '{}', timestamp: T0 },
+      { type: 'step/tool-call-result', run: 'run-s', toolCallId: 'tc0', result: { ok: true, output: 'R0' }, timestamp: T0 + 1 },
+      { type: 'step/content', run: 'run-s', step: 1, stepId: 'run-s:1', text: '步一', timestamp: T0 + 10 },
+      { type: 'step/tool-call', run: 'run-s', step: 1, stepId: 'run-s:1', toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: T0 + 10 },
+      { type: 'step/tool-call-result', run: 'run-s', toolCallId: 'tc1', result: { ok: true, output: 'R1' }, timestamp: T0 + 11 },
+      { type: 'inject', run: 'run-s', content: '中途注入', injectSource: 'skill', timestamp: T0 + 20 },
+      { type: 'step/content', run: 'run-s', step: 2, stepId: 'run-s:2', text: '步二', timestamp: T0 + 30 },
+    ]);
+    await w.runEnd('run-s', 'completed');
+    await w.settle({ role: 'agent', content: '答', agent_id: AGENT, requestId: 'a1', uuid: UUID, run: 'run-s' } as never, 'run-s', 'completed');
+    const rows = readRows(sessionDir(ROOT, AGENT, UUID));
+    return { seqOf: (pred: (r: Record<string, unknown>) => boolean) => Number(rows.find(pred)?.seq) };
+  }
+  type Msg = Record<string, unknown>;
+  const replay = (): Msg[] => foldLlmReplay(foldSession(ROOT, UUID), AGENT, ROOT, UUID) as unknown as Msg[];
+  /** 协议合法：每个 tool 行的 id 此前已由某 assistant.tool_calls 发出；末尾无悬空调用 */
+  function assertProtocol(llm: Msg[]) {
+    const pending = new Set<string>();
+    for (const m of llm) {
+      for (const tc of (Array.isArray(m.tool_calls) ? m.tool_calls : []) as Array<{ id: string }>) pending.add(tc.id);
+      if (m.tool_call_id !== undefined) {
+        expect(pending.has(m.tool_call_id as string), '孤儿 tool 行 ' + m.tool_call_id).toBe(true);
+        pending.delete(m.tool_call_id as string);
+      }
+    }
+    expect([...pending]).toEqual([]);
+  }
+  it('边界落在步中间（tool-call 过界、result 未过）→ 该步整步保留、不拆 tool 对；边界内整步出清；inject 按 seq 出清', async () => {
+    const w = v2Writer();
+    const { seqOf } = await seedStraddling(w);
+    await w.compaction('cmp-s1', { shadowedSeq: seqOf((r) => r.type === 'step/tool-call' && r.toolCallId === 'tc1') });
+    const llm = replay();
+    const text = JSON.stringify(llm);
+    expect(llm.some((m) => String(m.content).includes('问'))).toBe(false); // 边界前的用户行
+    expect(llm.some((m) => String(m.content).includes('步零'))).toBe(false); // 整步在边界内 → 出清
+    expect(text).not.toContain('R0');
+    expect(llm.some((m) => String(m.content).includes('步一'))).toBe(true); // 步中间 → 整步保留
+    expect(text).toContain('R1');
+    expect(llm.some((m) => String(m.content).includes('中途注入'))).toBe(true); // inject 落在步 1 之后、seq > 边界 → 保留
+    expect(llm.some((m) => String(m.content).includes('步二'))).toBe(true);
+    expect(llm.some((m) => m.role === 'assistant' && String(m.content).includes('答'))).toBe(true); // 终稿锚仍在
+    expect(llm[0]?.role).toBe('assistant'); // 回放首条 = 步一（content 先于 tool_calls）——不以 tool 行开场
+    assertProtocol(llm);
+  });
+  it('边界盖过 inject（按自身 seq 出清）且步 1 整步在边界内 → 两步与 inject 都出清，轨迹从步 2 起', async () => {
+    const w = v2Writer();
+    const { seqOf } = await seedStraddling(w);
+    await w.compaction('cmp-s2', { shadowedSeq: seqOf((r) => r.type === 'inject') });
+    const llm = replay();
+    const text = JSON.stringify(llm);
+    expect(llm.some((m) => String(m.content).includes('步零'))).toBe(false);
+    expect(llm.some((m) => String(m.content).includes('步一'))).toBe(false);
+    expect(text).not.toContain('R0');
+    expect(text).not.toContain('R1');
+    expect(llm.some((m) => String(m.content).includes('中途注入'))).toBe(false); // inject seq ≤ 边界
+    expect(llm.some((m) => String(m.content).includes('步二'))).toBe(true);
+    expect(llm[0]?.role).toBe('assistant');
+    assertProtocol(llm);
+  });
+});

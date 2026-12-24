@@ -93,7 +93,7 @@ import type { ToolCall, ToolResult } from 'ac-tools';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
 import { ARCHIVE_RUN_ORIGIN } from 'ac-core-utils'; // 整理轮成因词单源（cr-1751——usage 记账 / 群节奏刻度按它判）
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器（cr-1561）
-import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, COMPACTION_RUN_INFIX, foldDigestOf, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, type LedgerRow } from 'ac-ledger';
+import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, COMPACTION_RUN_INFIX, foldDigestOf, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, snapBoundaryToStep, type LedgerRow } from 'ac-ledger';
 import { runSubmissionOf } from 'ac-ledger-core';
 import { SESSION_DIGEST_NAME } from './session-digest.ts';
 
@@ -1371,11 +1371,17 @@ export class ArchiveShellService extends Service {
       // 永在），它是逻辑 shadow 的 durable 事实源；anchor 只是物理段尾的去重
       // 锚，两口径解耦——anchor 撞 seq 重叠（视为无锚）或无雨量轮（
       // archivedMaxSeq 塌 0）时，事件地板保证 boundary 单调不回退。
-      const boundary = Math.max(
+      // cr-2006：边界对齐步末——split 是行级切点，落在步中间（tool-call 已过界、result
+      // 未过）会把 archived 集的前半行变成「宣称出清却整步仍在回放」（回放按步判不拆
+      // tool 对），物理回收再搬走半个步 = 事实面拆对。退到该步首行之前；在飞 run 末步
+      // 视为无上界（result 尚未落账）。对齐后退出的行仍在 archivedOriginal 里——出清计数
+      // 按对齐后边界重算（回执 / stats 不虚报）；回收集按边界谓词取，天然一致。
+      const boundary = snapBoundaryToStep(Math.max(
         facts.compactions.at(-1)?.boundarySeq ?? 0,
         archivedMaxSeq,
         summary !== undefined && archivedOriginal.length === 0 ? baselineSeq : 0,
-      );
+      ), facts);
+      const archivedCount = archivedOriginal.filter((r) => typeof r.seq !== 'number' || r.seq <= boundary).length;
       // 语义边界先 durable（cr-1160 P1 单事件 + cr-1189 V3：**不携带 summary
       // 字段**——摘要全文住 archive-summary 注入行，单一事实源；无新总结压缩
       // 时摘要行缺席、回放头沿用上一代。stats 随行审计面。摘要滚动即使零移出
@@ -1391,7 +1397,7 @@ export class ArchiveShellService extends Service {
         // 与阈值/doctor 对拍同口径；本代事件即将生效，此刻 activeOnly 值 ≈
         // 事件后活跃集。此前落全量值与 doctor 重算口径错位，cr-1229 化石对拍
         // 即因此炸 error）。
-        stats: { shadowedRows: archivedOriginal.length, estimatedTokens: this.estimateOf(uuid, { activeOnly: true }) },
+        stats: { shadowedRows: archivedCount, estimatedTokens: this.estimateOf(uuid, { activeOnly: true }) },
       });
       // cr-1192 调序：compaction 事件先落（分界线就位），摘要行随后落账——
       // 新代首行，seq 天然 > boundary（时刻维双保险：timestamp > endTs 恒 kept），
@@ -1479,7 +1485,7 @@ export class ArchiveShellService extends Service {
           eventIdx >= 0 && i < eventIdx,
         ))));
       const shadowedStock = this.estimateOf(uuid) - this.estimateOf(uuid, { activeOnly: true });
-      if (shadowedStock <= keepBudgetOf(budgetsNow) * 2) return archivedOriginal.length; // 未超回收阈——只落事件（行已逻辑 shadow，回放排除）
+      if (shadowedStock <= keepBudgetOf(budgetsNow) * 2) return archivedCount; // 未超回收阈——只落事件（行已逻辑 shadow，回放排除）
       if (recycleRows.length === 0) return 0; // 零移出（尾部水位未越）——只滚摘要
       // 尾部保留 = 引用不在搬移集的行 + compaction 事件行（永留主日志——
       // 边界前的机制行不随 shadowed 前缀搬移，audit 面跨轮在场）+ 未被 shadow
