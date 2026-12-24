@@ -1,6 +1,6 @@
 {
- "scannedHead": "babcf5757f02c00eb83e242495e33cc79e53f308",
- "generatedAt": "2026-12-24T02:42:33.880Z",
+ "scannedHead": "450b290fd9e5d72e3b5cf741f7b25e88e8679aa2",
+ "generatedAt": "2026-12-24T03:06:37.632Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -4757,6 +4757,11 @@
     "sha": "357cbe74d33c4eb066e8c2459cd701b71b610d68",
     "date": "2026-11-12",
     "subject": "docs(meta): cr-1041 agentchat-dev 技能同步架构现状（登记行入库——技能目录 .dsh/ 本地态不入库）"
+   },
+   {
+    "sha": "083e8b5e03f0c0dd8ca4d17f71ea85124be6bfec",
+    "date": "2026-12-24",
+    "subject": "fix(assembly): cr-1995 preset-origin configHash 读写口径统一为读面投影——写面（物化 / follow 落盘后）经 recordOriginOf 读回记指纹（presetLiveConfigOf：readAgentConfig 投影 + 菜单 defs 清单去骨架；stableStringify 键序无关）；follow 改带模板指纹由调用方记 origin。此前写面记内存「模板 config 换 id」形态、读面比骨架 ∪ 菜单合成投影恒不等，模板升级跟随分支 cr-1022 后走不到"
    }
   ],
   "1026": [
@@ -14906,6 +14911,23 @@
     "sha": "efde89d496964467fea141ce40e65a538c754e2d",
     "date": "2026-12-24",
     "subject": "fix(webui): cr-1994 KV 冷启动判定排除会话首请求——新会话第一个请求必然无缓存可命中，是「必然」不是冷启动（用户裁决）；有 run 序号 / 旧宿主逐点判两口径都跳，分母仍计全部轮。实拍 44 → 43"
+   },
+   {
+    "sha": "4592e8cefca4c06f62d3fae49e3c648f79cfcbc4",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1994）"
+   }
+  ],
+  "1995": [
+   {
+    "sha": "450b290fd9e5d72e3b5cf741f7b25e88e8679aa2",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1995 登记（#ledger）"
+   },
+   {
+    "sha": "083e8b5e03f0c0dd8ca4d17f71ea85124be6bfec",
+    "date": "2026-12-24",
+    "subject": "fix(assembly): cr-1995 preset-origin configHash 读写口径统一为读面投影——写面（物化 / follow 落盘后）经 recordOriginOf 读回记指纹（presetLiveConfigOf：readAgentConfig 投影 + 菜单 defs 清单去骨架；stableStringify 键序无关）；follow 改带模板指纹由调用方记 origin。此前写面记内存「模板 config 换 id」形态、读面比骨架 ∪ 菜单合成投影恒不等，模板升级跟随分支 cr-1022 后走不到"
    }
   ]
  }
