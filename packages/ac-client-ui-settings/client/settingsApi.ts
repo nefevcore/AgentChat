@@ -111,6 +111,9 @@ export interface LlmProviderTemplate {
    *  Bearer`（Bearer-only 兼容网关）。key 值经凭据库（pool:<名>）注入，绝不进
    *  headers 字段（明文落盘纪律） */
   authHeader?: string;
+  /** 连接并发额度推荐值（cr-2010）：提供商 / 账号级的模型并发上限——新建连接时带入
+   *  「并发上限」字段（留空 = 不限；用户可改）。按各家账号实测口径维护 */
+  maxConcurrent?: number;
 }
 export const LLM_PROVIDER_TEMPLATES: LlmProviderTemplate[] = [
   // 按 id 字母序维护（cr-183）。扩容沿革：2026-09-10 对齐 DSH（pi-ai）
@@ -135,7 +138,7 @@ export const LLM_PROVIDER_TEMPLATES: LlmProviderTemplate[] = [
   { id: 'azure-openai', label: 'Azure OpenAI（v1 统一路由）', baseUrl: 'https://<资源名>.openai.azure.com/openai/v1', authHeader: 'api-key' },
   { id: 'bedrock', label: 'Amazon Bedrock（OpenAI 兼容端点）', baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1' },
   { id: 'cerebras', label: 'Cerebras（极速推理）', baseUrl: 'https://api.cerebras.ai/v1', defaultModel: 'gpt-oss-120b' },
-  { id: 'deepseek', label: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com/', defaultModel: 'deepseek-v4-flash' },
+  { id: 'deepseek', label: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com/', defaultModel: 'deepseek-v4-flash', maxConcurrent: 128 },
   { id: 'fireworks', label: 'Fireworks AI（模型聚合）', baseUrl: 'https://api.fireworks.ai/inference/v1' },
   { id: 'gemini', label: 'Google Gemini（OpenAI 兼容端点）', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-flash-latest' },
   { id: 'github-copilot', label: 'GitHub Copilot（Anthropic 协议）', baseUrl: 'https://api.individual.githubcopilot.com', protocol: 'anthropic' },
@@ -165,18 +168,18 @@ export const LLM_PROVIDER_TEMPLATES: LlmProviderTemplate[] = [
   { id: 'xai', label: 'xAI Grok', baseUrl: 'https://api.x.ai/v1', defaultModel: 'grok-4.5' },
   { id: 'xiaomi', label: '小米 MiMo 开放平台', baseUrl: 'https://api.xiaomimimo.com/v1', defaultModel: 'mimo-v2.5-pro' },
   { id: 'xiaomi-token-plan-cn', label: '小米 MiMo 套餐（订阅制端点）', baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1' },
-  { id: 'zai', label: '智谱 GLM 开放平台', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', defaultModel: 'glm-5.3' },
+  { id: 'zai', label: '智谱 GLM 开放平台', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', defaultModel: 'glm-5.3', maxConcurrent: 5 },
   // ZAI Coding Plan（编程套餐独立端点）——套餐模型集与开放平台不同，
   // 不设 defaultModel：填 Key 读取清单后自动取第一个。同一订阅国际/
   // 国内两入口（cr-185）：需国际端点时把 base_url 改为
   // https://api.z.ai/api/coding/paas/v4（原 glm-coding 模板已并入）
-  { id: 'zai-coding-cn', label: '智谱 GLM Coding Plan（编程套餐）', baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4' },
+  { id: 'zai-coding-cn', label: '智谱 GLM Coding Plan（编程套餐）', baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4', maxConcurrent: 5 },
   // GLM Coding Plan 的 Anthropic 原生协议入口（cr-1910）：与 zai-coding-cn 同一
   // 订阅 Key，走 /v1/messages 线格式（Claude 系模型形态；多模态附件按 anthropic
   // 原生块物化，cr-1909）。该网关只认 Authorization: Bearer（标准 x-api-key 回
   // 401「未收到 Authorization」）——模板带 authHeader。国际入口把 base_url 改为
   // https://api.z.ai/api/anthropic
-  { id: 'zai-coding-cn-anthropic', label: '智谱 GLM Coding Plan（Anthropic 协议入口）', baseUrl: 'https://open.bigmodel.cn/api/anthropic', protocol: 'anthropic', authHeader: 'authorization' },
+  { id: 'zai-coding-cn-anthropic', label: '智谱 GLM Coding Plan（Anthropic 协议入口）', baseUrl: 'https://open.bigmodel.cn/api/anthropic', protocol: 'anthropic', authHeader: 'authorization', maxConcurrent: 5 },
 ];
 
 /** 模板 → 字段默认值（getLlmSchemas 的 model 默认同源） */

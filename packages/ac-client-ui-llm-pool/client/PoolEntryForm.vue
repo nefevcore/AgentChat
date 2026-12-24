@@ -125,6 +125,7 @@ function onTemplateChange(templateId: string) {
   draft.value.api = ''; // 切换提供方重置接口格式
   draft.value.protocol = tpl?.protocol ?? '';
   draft.value.authHeader = tpl?.authHeader ?? '';
+  draft.value.maxConcurrent = tpl?.maxConcurrent ?? ''; // 模板推荐额度（cr-2010；无推荐 = 清空 = 不限）
   const name = (draft.value.poolName || '').trim();
   if (!name && tpl) draft.value.poolName = tpl.id;
 }
