@@ -1,6 +1,6 @@
 {
- "scannedHead": "1835426fc2a4f49dd6b5e130eb2601cdfba2a52d",
- "generatedAt": "2026-12-24T00:57:32.237Z",
+ "scannedHead": "644bbcc83fb647f14ff62ffe717f53da6f8ee27b",
+ "generatedAt": "2026-12-24T01:20:52.589Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14838,6 +14838,23 @@
     "sha": "1483a33290104182b6fae81d0f67bc6fe0a31f8e",
     "date": "2026-12-24",
     "subject": "feat(archive): cr-1990 空闲压缩区间调整——起始 54 → 45 分、窗口 [45, 51) 贴实测缓存保留下界（用户裁决：按下界倒推，不留 51–54 的不确定区）；缺省 / 声明文案 / 注释 / 设计稿 / 测试边界同步，row-catalog 重生成"
+   },
+   {
+    "sha": "cc55e939c3e5a0b1a57ed77e8530ff13439f89e6",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1990）"
+   }
+  ],
+  "1991": [
+   {
+    "sha": "644bbcc83fb647f14ff62ffe717f53da6f8ee27b",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 台账 cr-1991 登记（#ledger）"
+   },
+   {
+    "sha": "649ab77ffdda51f4ae8faa454580bfea607badf4",
+    "date": "2026-12-24",
+    "subject": "feat(webui): cr-1991 上下文占用面板改版——KV 走势退居弹窗、压缩历史只留计数、缓存摘要条"
    }
   ]
  }
