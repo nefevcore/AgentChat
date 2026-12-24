@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-  templateFingerprint, originOf, readOrigin, writeOrigin, reconcilePresetOrigin,
+  templateFingerprint, configFingerprintOf, originOf, readOrigin, writeOrigin, reconcilePresetOrigin,
 } from '../src/preset-origin.ts';
 import { materializeConfigOf } from '../src/preset-builtin.ts';
 import { isPresetId, presetTemplateKeyOf, readAgentPatch, writeAgentPatch } from 'ac-agents-core';
@@ -59,7 +59,7 @@ describe('reconcilePresetOrigin 四态', () => {
     if ('follow' in r) {
       expect(r.follow.config.rows).toContain('run-code');
       expect(r.follow.overwriteDocs[0]?.content).toContain('v2');
-      expect(r.follow.nextOrigin.hash).toBe(templateFingerprint({ config: tplV2, docs: tplV2Docs }));
+      expect(r.follow.hash).toBe(templateFingerprint({ config: tplV2, docs: tplV2Docs }));
     }
   });
 
@@ -79,7 +79,7 @@ describe('reconcilePresetOrigin 四态', () => {
     expect('follow' in r1).toBe(true);
     if ('follow' in r1) {
       expect(r1.follow.overwriteSkills).toEqual(tplSkills);
-      expect(r1.follow.nextOrigin.skills?.['plugin-dev']).toBeTruthy();
+      expect(r1.follow.hash).toBe(templateFingerprint({ config: tplConfig, docs: tplDocs, skills: tplSkills }));
     }
     // 未编辑（活体 == origin 指纹）→ follow 覆盖
     const origin2 = originOf('creator', templateFingerprint({ config: tplConfig, docs: tplDocs, skills: tplSkills }), live, tplDocs, tplSkills);
@@ -97,6 +97,13 @@ describe('reconcilePresetOrigin 四态', () => {
     const r = reconcilePresetOrigin({ agentId: '__creator__', templateKey: 'creator', liveConfig: live, liveDocs: {}, liveSkills: { 'plugin-dev': '# 已在场\n' }, origin: undefined, currentTemplate: { config: tplConfig, docs: tplDocs, skills: tplSkills } });
     expect('baseline' in r).toBe(true);
     if ('baseline' in r) expect(r.baseline.skills?.['plugin-dev']).toBeTruthy();
+  });
+
+  it('cr-1995 configHash 口径：stableStringify 键序无关——读面投影与内存形态键序不同，指纹仍同；数组保序（rows 排序归 presetLiveConfigOf）', () => {
+    const a = { id: '__creator__', name: 'x', rows: ['b', 'a'], settings: { persona: { file: 'AGENTS.md' } } } as unknown as AgentConfig;
+    const b = { settings: { persona: { file: 'AGENTS.md' } }, rows: ['b', 'a'], name: 'x', id: '__creator__' } as unknown as AgentConfig;
+    expect(configFingerprintOf(a)).toBe(configFingerprintOf(b));
+    expect(configFingerprintOf({ ...a, rows: ['a', 'b'] } as AgentConfig)).not.toBe(configFingerprintOf(a));
   });
 
   it('readOrigin/writeOrigin 落盘往返（缺席 = undefined；无 patch 根 = 镜像兜底分支）', () => {

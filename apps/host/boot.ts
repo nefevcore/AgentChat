@@ -29,8 +29,8 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Context, FiberStates, type Fiber, type Plugin } from '@agentchat/cordis';
-import { IMPORTED_ROWS, HOST_ROW_FACTORIES, rowOptionsFor, makeAgentAdminRow, makeAgentsHostRow, HostServiceDesk, type EntriesEditFace, readTemplate, materializeConfigOf, materializeTemplateSkills, readAgentSkills, templateFingerprint, originOf, readOrigin, writeOrigin, reconcilePresetOrigin, DOC_NAME } from 'ac-host-rows';
-import { isPresetId, presetTemplateKeyOf, isReservedEndpointId, readAgentConfig, writeAgentConfig } from 'ac-agents-core';
+import { IMPORTED_ROWS, HOST_ROW_FACTORIES, rowOptionsFor, makeAgentAdminRow, makeAgentsHostRow, HostServiceDesk, type EntriesEditFace, readTemplate, materializeTemplateSkills, readAgentSkills, presetLiveConfigOf, recordOriginOf, readOrigin, writeOrigin, reconcilePresetOrigin, DOC_NAME } from 'ac-host-rows';
+import { isPresetId, presetTemplateKeyOf, isReservedEndpointId, writeAgentConfig } from 'ac-agents-core';
 import { readCatalog, deriveHostRowset, fitInstalledRows, materializeBaseDocs, profileDirOf, readAssemblyPatch, type HostRowPreference, type RowsetCatalog, type RowDescriptor } from 'ac-rowset-core';
 import { guardPluginModule } from 'ac-plugin-core';
 import { pathToFileURL } from 'node:url';
@@ -850,9 +850,10 @@ function reconcilePresets(dataRoot: string, templatesDir: string): void {
     if (!isPresetId(d.name)) continue;
     const key = presetTemplateKeyOf(d.name)!;
     const dir = path.join(agentsDir, d.name);
-    // 活体 config 读面 = readAgentConfig（patch 赢——cr-918 后写口恒 patch
-    // 形态；缺席 = reconcile 内部按重建处理）
-    const liveConfig = readAgentConfig(dataRoot, d.name);
+    // 活体 config 读面 = presetLiveConfigOf（readAgentConfig 投影、rows 换为菜单
+    // defs 清单去骨架——cr-1995 与 origin.configHash 写面同口径；缺席 = reconcile
+    // 内部按重建处理）
+    const liveConfig = presetLiveConfigOf(dataRoot, d.name);
     const liveDocs: Record<string, string> = {};
     const template = readTemplate(key, templatesDir);
     const names = new Set<string>((template?.docs ?? []).map((doc) => doc.name));
@@ -890,7 +891,8 @@ function reconcilePresets(dataRoot: string, templatesDir: string): void {
       }
       // 技能跟随（cr-879）：判定已确证未编辑 → overwrite 落盘
       materializeTemplateSkills(dataRoot, d.name, follow.overwriteSkills, true);
-      writeOrigin(dataRoot, d.name, follow.nextOrigin);
+      // cr-1995：configHash 取落盘后的读面形态——经 recordOriginOf 读回记
+      recordOriginOf(dataRoot, d.name, key, follow.hash, follow.overwriteDocs, follow.overwriteSkills);
       const docCount = String(follow.overwriteDocs.length);
       const skillCount = String(follow.overwriteSkills.length);
       hostLog('I', 'host', '预设模板升级跟随：' + d.name + ' ← ' + key + '（config 重物化 + ' + docCount + ' 文档 + ' + skillCount + ' 技能覆盖）');

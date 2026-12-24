@@ -102,9 +102,9 @@ export type { AvatarFields } from './agents-row.ts';
 export type { AgentsHostRowOptions } from './agents-row.ts';
 export { TEMPLATE_DIR, DOC_NAME, listTemplates, readTemplate, materializeConfigOf, agentSkillsRoot, materializeTemplateSkills, readAgentSkills } from './preset-builtin.ts';
 export type { AgentTemplate, TemplateDoc, TemplateSkill } from './preset-builtin.ts';
-// —— 预设模板升级通路（cr-812 copy-on-write；cr-879 skills 纳入）：origin 指纹 + reconcile 纯库 ——
+// —— 预设模板升级通路（cr-812 copy-on-write；cr-879 skills 纳入；cr-1995 configHash 读面口径）：origin 指纹 + reconcile 纯库 ——
 export {
-  templateFingerprint, originOf, readOrigin, writeOrigin, reconcilePresetOrigin,
+  templateFingerprint, configFingerprintOf, presetLiveConfigOf, originOf, recordOriginOf, readOrigin, writeOrigin, reconcilePresetOrigin,
 } from './preset-origin.ts';
 export type { PresetOrigin, ReconcileResult, TemplateCorpus } from './preset-origin.ts';
 

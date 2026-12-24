@@ -16,7 +16,7 @@ import { writeRecipe } from 'ac-supervisor-core';
 import { ShellWarden, type GuardianEvent } from 'ac-guardian';
 import type { PostOffice, ReachabilityTable } from 'ac-post-office';
 import { isPresetId, presetTemplateKeyOf, readAgentConfig, writeAgentConfig, type AgentConfig } from 'ac-agents-core';
-import { DOC_NAME, readTemplate, materializeConfigOf, materializeTemplateSkills, templateFingerprint, originOf, writeOrigin, type AgentTemplate } from 'ac-host-rows';
+import { readTemplate, materializeConfigOf, materializeTemplateSkills, templateFingerprint, recordOriginOf, type AgentTemplate } from 'ac-host-rows';
 import { resolveAnchors } from './anchors.ts';
 import { hostLog } from './host-log.ts';
 
@@ -284,9 +284,10 @@ export async function adoptShell(
       // 模板自带技能随物化落地 files/<id>/skills/（cr-879；skip-if-present
       // 同语义）——origin 记账只记实际写入集
       const skills = materializeTemplateSkills(input.dataRoot, input.agentId, template.skills ?? []);
-      const presetKey = presetTemplateKeyOf(input.agentId)!;
-      writeOrigin(input.dataRoot, input.agentId,
-        originOf(presetKey, templateFingerprint(template), config as never, docs, skills));
+      // origin 按落盘后的读面形态记指纹（cr-1995 写/读单源——此前记内存「模板
+      // config 换 id」形态，与 boot reconcile 的读面投影恒不等，跟随分支走不到）
+      recordOriginOf(input.dataRoot, input.agentId, presetTemplateKeyOf(input.agentId)!,
+        templateFingerprint(template), docs, skills);
     }
   }
   // 持续订阅面（cr-550 常驻监护）：adopted 后 stdout 行继续分发（心跳/

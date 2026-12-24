@@ -54,6 +54,12 @@ origin 对账决定是否对 assembly.patch.yml 触发 rebase（agent-assembly.m
 的调用方）；docs/skills 指纹继续服务 copy-on-write 升级判定。（cr-1022 落地后：
 rebase 收窄为定义面指纹校准 + config 保留，origin 策略面只余 config/docs。）
 
+configHash 口径（cr-1995）= 活体读面投影指纹（`presetLiveConfigOf`：readAgentConfig
+投影、rows 换为菜单片段 defs id 清单——去骨架、排序；stableStringify 键序无关），
+写面（adoptShell 物化 / boot follow）一律落盘后经 `recordOriginOf` 读回记，与
+reconcile 比对同源——此前写面记内存「模板 config 换 id」形态，cr-1022 后与读面
+合成投影恒不等，模板升级跟随分支实际走不到（恒判「config 已被编辑」）。
+
 ## 四、插件单元数据（<unit>.json 机制——cr-906 切片二已落）
 
 机制单源：**各插件自定自读**——框架不解释内容；单元文件赢、装配文档内联

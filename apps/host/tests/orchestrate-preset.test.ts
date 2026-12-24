@@ -9,7 +9,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { adoptShell, type SpawnFn } from '../orchestrate.ts';
-import { readAgentConfig } from 'ac-agents-core';
+import { readAgentConfig, writeAgentConfig } from 'ac-agents-core';
+import { readTemplate, TEMPLATE_DIR, readAgentSkills, readOrigin, presetLiveConfigOf, configFingerprintOf, recordOriginOf, reconcilePresetOrigin } from 'ac-host-rows';
 import { ReachabilityTable } from 'ac-post-office';
 import { fileURLToPath } from 'node:url';
 
@@ -110,4 +111,45 @@ describe('adoptShell 预设身份模板物化（cr-615）', () => {
     // 单源：rows 缺省 = 行集全集——批3 起旧差量语义只存在于迁移工具）
     expect(new Set(cfg.rows?.include ?? [])).toEqual(new Set(SHELL_IDS));
   });
+
+  it('cr-1995：origin.configHash 口径 = 读面投影——物化后未编辑，模板升级走 follow（此前写面记内存形态 / 读面比合成投影恒不等，恒判「已被编辑」）', async () => {
+    const dataRoot = seedDataRoot();
+    await adoptShell({
+      agentId: '__standard__',
+      dataRoot,
+      catalogFile: 'C',
+      bootFile: 'B',
+      reach: new ReachabilityTable(),
+      spawnFn: fakeSpawn,
+      timeoutMs: 5_000,
+    });
+    const origin = readOrigin(dataRoot, '__standard__')!;
+    expect(origin.configHash).toBe(configFingerprintOf(presetLiveConfigOf(dataRoot, '__standard__')!));
+    // 骨架不进指纹：基座加骨架行后活体指纹不变（基座演化不该让下次模板升级全判已编辑）
+    const catalogFile = path.join(dataRoot, 'row-catalog.json');
+    const catalog = JSON.parse(fs.readFileSync(catalogFile, 'utf-8')) as { rows: Array<Record<string, unknown>> };
+    catalog.rows.push({ id: 'zz-skeleton-probe', tree: 'shell', zone: 'skeleton', name: 'x' });
+    fs.writeFileSync(catalogFile, JSON.stringify(catalog));
+    expect(configFingerprintOf(presetLiveConfigOf(dataRoot, '__standard__')!)).toBe(origin.configHash);
+    // 模板升级（rows 加 persona + description 改）+ 活体未编辑 → follow；按 follow 落盘并记 origin → 再 reconcile = noop
+    const tpl = readTemplate('standard', TEMPLATE_DIR)!;
+    const tplV2 = { ...tpl, config: { ...tpl.config, description: (tpl.config.description ?? '') + ' v2', rows: [...(tpl.config.rows as string[]), 'persona'] } } as typeof tpl;
+    const liveSkills = readAgentSkills(dataRoot, '__standard__');
+    const r = reconcilePresetOrigin({ agentId: '__standard__', templateKey: 'standard', liveConfig: presetLiveConfigOf(dataRoot, '__standard__'), liveDocs: {}, liveSkills, origin, currentTemplate: tplV2 });
+    expect('follow' in r).toBe(true);
+    if ('follow' in r) {
+      expect(r.follow.config.rows).toContain('persona');
+      writeAgentConfig(dataRoot, r.follow.config);
+      recordOriginOf(dataRoot, '__standard__', 'standard', r.follow.hash, r.follow.overwriteDocs, r.follow.overwriteSkills);
+    }
+    const r2 = reconcilePresetOrigin({ agentId: '__standard__', templateKey: 'standard', liveConfig: presetLiveConfigOf(dataRoot, '__standard__'), liveDocs: {}, liveSkills, origin: readOrigin(dataRoot, '__standard__'), currentTemplate: tplV2 });
+    expect('noop' in r2).toBe(true);
+    // 用户编辑（档案 name）后再升级 → notice 保留现状（用户数据优先）
+    const agentJson = path.join(dataRoot, 'agents/__standard__/agent.json');
+    fs.writeFileSync(agentJson, JSON.stringify({ ...JSON.parse(fs.readFileSync(agentJson, 'utf-8')), name: '我的标准' }));
+    const tplV3 = { ...tplV2, config: { ...tplV2.config, description: 'v3' } } as typeof tpl;
+    const r3 = reconcilePresetOrigin({ agentId: '__standard__', templateKey: 'standard', liveConfig: presetLiveConfigOf(dataRoot, '__standard__'), liveDocs: {}, liveSkills, origin: readOrigin(dataRoot, '__standard__'), currentTemplate: tplV3 });
+    expect('notice' in r3).toBe(true);
+  });
+
 });

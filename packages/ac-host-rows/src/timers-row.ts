@@ -59,6 +59,7 @@ import {
 } from 'ac-timer-core';
 import { readMeta, readRowsSince } from 'ac-source-core';
 import { hasSourceView } from 'ac-auth-core';
+import { stableStringify } from './stable-json.ts';
 
 /** entries 写口插槽（agents 编辑面服务键 'agents'——cr-551 单写者收口） */
 export interface EntriesEditFace {
@@ -122,21 +123,6 @@ interface TimerLayerSettings {
 
 /** 哨兵：磁盘无文件 */
 const ABSENT = '__ABSENT__';
-
-/** 稳定序列化（键排序——内容比较用，外部写入改变键序不误判冲突） */
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== 'object') return String(JSON.stringify(value));
-  if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
-  const obj = value as Record<string, unknown>;
-  return (
-    '{' +
-    Object.keys(obj)
-      .sort()
-      .map((k) => JSON.stringify(k) + ':' + stableStringify(obj[k]))
-      .join(',') +
-    '}'
-  );
-}
 
 /** 存量 config timer.tasks 的条目数（cr-1861 退役提示用：数组 / {entries} 两形态，缺席 = 0） */
 function legacyGlobalTaskCount(raw: unknown): number {
