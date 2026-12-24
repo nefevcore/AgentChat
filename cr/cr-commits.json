@@ -1,6 +1,6 @@
 {
- "scannedHead": "1da953c2f6b6a144433d0cd23aa477e0fc3a968b",
- "generatedAt": "2026-12-24T14:37:45.879Z",
+ "scannedHead": "6a8976a5af44cd7ab92fd9dad5f80f2bc91a6a30",
+ "generatedAt": "2026-12-24T23:36:04.040Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14541,6 +14541,11 @@
     "sha": "8635b7f3b61b310ea0ad2fd58a89e7e60e45e4dc",
     "date": "2026-12-23",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1963～1969 功能提交 + 台账提交）"
+   },
+   {
+    "sha": "eb3d5a274e47929b4fd46275ad2fdc51a0531a03",
+    "date": "2026-12-25",
+    "subject": "feat(llm): cr-2008 cr-2009 并发限流归位——连接级模型并发额度 + 跨壳名额仲裁"
    }
   ],
   "1964": [
@@ -15125,6 +15130,57 @@
     "sha": "d67fbf1f844285f0a5a26fb4e7964a6f1d244749",
     "date": "2026-12-24",
     "subject": "fix(error-core): cr-2007 LLM 错误分类——429 形态的配额耗尽判 QUOTA：classifyLlmHttpStatus 先看「耗尽」强信号（zai 1310「已达到每周/每月使用上限」/ OpenAI insufficient_quota「exceeded your current quota」/ insufficient balance / 余额不足 / arrears / credit balance）再落通用 429→RATE_LIMIT；裸 quota 不算（Gemini 每分钟配额的 429 文案「Quota exceeded for metric … per minute」是限流不是耗尽）。非 429 路径不变，QUOTA_TEXT（补「使用上限」）在 status 路径与 classifyLlmErrorText 文案路径并源。连带生效：isRetryableLlmHttpError 对 QUOTA 不再按 Retry-After 重试；ac-alerts 归 quota（主体 provider、notify-only）；list_models / spawn 回执标不健康连接（cr-2005 验证时 zai-coding-cn-addon 漏标的根因）。设计档 llm-pool-hardening-cr99 §③ 补注。验证：typecheck ✓ / check:deps ✓ / eslint 0 / 五包定向 27 文件 344 用例 ✓（error-core 新增 429 使用上限 / 每分钟 quota / 非 429 裸 quota 边界；alerts classify 新增 429 使用上限→quota）/ test:unit 675 文件 6114 ✓"
+   },
+   {
+    "sha": "f26d53f29ead9862c92616306ad3e8a3501f4c3f",
+    "date": "2026-12-24",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2007）"
+   }
+  ],
+  "2008": [
+   {
+    "sha": "6a8976a5af44cd7ab92fd9dad5f80f2bc91a6a30",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2008 cr-2009 cr-2010（#llm #subagent，done）"
+   },
+   {
+    "sha": "a103cce3158f6e6075909f4988ddadbd026cb838",
+    "date": "2026-12-25",
+    "subject": "feat(settings): cr-2010 连接模板并发额度缺省——GLM 系 5 / DeepSeek 128"
+   },
+   {
+    "sha": "eb3d5a274e47929b4fd46275ad2fdc51a0531a03",
+    "date": "2026-12-25",
+    "subject": "feat(llm): cr-2008 cr-2009 并发限流归位——连接级模型并发额度 + 跨壳名额仲裁"
+   }
+  ],
+  "2009": [
+   {
+    "sha": "6a8976a5af44cd7ab92fd9dad5f80f2bc91a6a30",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2008 cr-2009 cr-2010（#llm #subagent，done）"
+   },
+   {
+    "sha": "a103cce3158f6e6075909f4988ddadbd026cb838",
+    "date": "2026-12-25",
+    "subject": "feat(settings): cr-2010 连接模板并发额度缺省——GLM 系 5 / DeepSeek 128"
+   },
+   {
+    "sha": "eb3d5a274e47929b4fd46275ad2fdc51a0531a03",
+    "date": "2026-12-25",
+    "subject": "feat(llm): cr-2008 cr-2009 并发限流归位——连接级模型并发额度 + 跨壳名额仲裁"
+   }
+  ],
+  "2010": [
+   {
+    "sha": "6a8976a5af44cd7ab92fd9dad5f80f2bc91a6a30",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2008 cr-2009 cr-2010（#llm #subagent，done）"
+   },
+   {
+    "sha": "a103cce3158f6e6075909f4988ddadbd026cb838",
+    "date": "2026-12-25",
+    "subject": "feat(settings): cr-2010 连接模板并发额度缺省——GLM 系 5 / DeepSeek 128"
    }
   ]
  }
