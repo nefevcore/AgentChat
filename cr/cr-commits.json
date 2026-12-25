@@ -1,6 +1,6 @@
 {
- "scannedHead": "6a8976a5af44cd7ab92fd9dad5f80f2bc91a6a30",
- "generatedAt": "2026-12-24T23:36:04.040Z",
+ "scannedHead": "67d1ee6e5a493db7d593a1fcfc359b9bfaf10b56",
+ "generatedAt": "2026-12-25T01:00:49.007Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14581,6 +14581,11 @@
     "sha": "9c9a992bc522f30bd75577a9f43f257e15297eb0",
     "date": "2026-12-23",
     "subject": "feat(subagent): cr-1968 执行者角色库（executor，Agent 自生长）+ cr-1969 spawn target 退役 / 递归闸归位 / 深度感知指引——角色模板 files/<agentId>/executors/<name>.md（frontmatter name/description/tools/model/skills + 正文 system；纯库 ac-executor-core：js-yaml 解析 / 校验 / 序列化 / 目录扫描 / 指纹 = 注入块 hash）、ac-shell-subagent ExecutorRegistry（stat 签名缓存 + 原子写 + 会话锚）、spawn_subagent 增 executor / model（角色为底、显式完全替代仍 ⊆ 父面；快照就地求值）、define_executor / forget_executor（同名直接覆盖）、loop/before-run 目录指纹注入 <available_executors> + EXECUTORS 空段 384；target 形态整链退役（spawnToTarget / session.register 登记面 / snapshotMetaOf——向既有 Agent 派任务统一经 send_agent）、撤 cr-762 subagent 行恒拒补丁、maxDepth 闸移至同壳 spawnInProcess 入口（按 replyConversation 上溯 subagent 会话链计深度，并发闸先于递归闸）、GUIDELINES_SUBAGENT 四态深度文案、'task' 降级为存量只读词（零写方、词表不删）、subagents direction→sessions。验证：typecheck / check:deps / eslint / gen×2 全绿；test:unit 5826 用例；全量 1 红改动面外时序（定向复跑绿）；运行时探针：SDK 面无 target 有 executor / 子快照 tools 含 subagent 行 / maxDepth=1 子派被拒指路设置键 / maxDepth=2 子放行孙链深 2 / <available_executors> 指纹注入与 forget 收割"
+   },
+   {
+    "sha": "9733e7f68751ad9a160d832d1619fe8417f0fe99",
+    "date": "2026-12-25",
+    "subject": "feat(subagent): cr-2011 cr-2012 子工具调用模式恒随父 + submit 投递载体 spawn 时自动补授予 + 子完成回执文案重构"
    }
   ],
   "1969": [
@@ -15152,6 +15157,11 @@
     "sha": "eb3d5a274e47929b4fd46275ad2fdc51a0531a03",
     "date": "2026-12-25",
     "subject": "feat(llm): cr-2008 cr-2009 并发限流归位——连接级模型并发额度 + 跨壳名额仲裁"
+   },
+   {
+    "sha": "e4de25b1fe11bc6952826be9f456993954e0fff2",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2008–cr-2010）"
    }
   ],
   "2009": [
@@ -15181,6 +15191,35 @@
     "sha": "a103cce3158f6e6075909f4988ddadbd026cb838",
     "date": "2026-12-25",
     "subject": "feat(settings): cr-2010 连接模板并发额度缺省——GLM 系 5 / DeepSeek 128"
+   },
+   {
+    "sha": "e4de25b1fe11bc6952826be9f456993954e0fff2",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2008–cr-2010）"
+   }
+  ],
+  "2011": [
+   {
+    "sha": "67d1ee6e5a493db7d593a1fcfc359b9bfaf10b56",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2011 cr-2012（#subagent #prompt，done）"
+   },
+   {
+    "sha": "9733e7f68751ad9a160d832d1619fe8417f0fe99",
+    "date": "2026-12-25",
+    "subject": "feat(subagent): cr-2011 cr-2012 子工具调用模式恒随父 + submit 投递载体 spawn 时自动补授予 + 子完成回执文案重构"
+   }
+  ],
+  "2012": [
+   {
+    "sha": "67d1ee6e5a493db7d593a1fcfc359b9bfaf10b56",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2011 cr-2012（#subagent #prompt，done）"
+   },
+   {
+    "sha": "9733e7f68751ad9a160d832d1619fe8417f0fe99",
+    "date": "2026-12-25",
+    "subject": "feat(subagent): cr-2011 cr-2012 子工具调用模式恒随父 + submit 投递载体 spawn 时自动补授予 + 子完成回执文案重构"
    }
   ]
  }
