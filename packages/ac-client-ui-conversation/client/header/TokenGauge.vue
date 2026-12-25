@@ -403,8 +403,9 @@ async function fetchKv() {
   finally { if (seq === kvFetchSeq) kvLoading.value = false; }
 }
 /** 缓存摘要（cr-1991）：累计命中 / 未命中、冷启动清单（含推测原因——压缩时刻
- *  来自压缩史 detail 拉取，面板打开即有）、run 分界。面板摘要条与走势弹窗同源
- *  （纯函数 kvSummaryOf 住 tokens.ts——归因规则与依据见其头注）。 */
+ *  来自压缩史 detail 拉取，面板打开即有）、run 分界。面板摘要条恒全量口径；走势
+ *  弹窗按其时间范围自算（cr-2024）——两条口径走同一纯函数 kvSummaryOf（住 tokens.ts，
+ *  归因规则与依据见其头注），弹窗只收压缩时刻。 */
 const kvSummary = computed(() => kvSummaryOf(kvPoints.value, sessionTokens.value?.compactions ?? []));
 /** 走势弹窗（cr-1991）：面板内 220×44 的 sparkline 退役为按钮开弹窗。弹窗
  *  Teleport 到 body——点其内部即触发本面板的点外关闭，开弹窗时主动关面板。 */
@@ -562,7 +563,7 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
       </div>
     </transition>
     <!-- KV 走势弹窗（cr-1991）：Teleport 到 body，与面板互斥（开弹窗即关面板） -->
-    <KvTimelineDialog v-if="kvDialogOpen" :visible="kvDialogOpen" :points="kvPoints" :summary="kvSummary" @close="kvDialogOpen = false" />
+    <KvTimelineDialog v-if="kvDialogOpen" :visible="kvDialogOpen" :points="kvPoints" :compactions="sessionTokens?.compactions ?? []" @close="kvDialogOpen = false" />
   </div>
 </template>
 
