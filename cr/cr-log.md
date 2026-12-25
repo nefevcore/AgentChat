@@ -2033,4 +2033,5 @@
 - 【cr-2012 2026-12-25 spawn 时把 submit 当投递载体自动补授予（include 路径、父装有 submit 行、授予非空、未 exclude——任务会话契约按身份派生、载体随契约不随点名清单；继承路径不重复；不回报 note；载体缺席文案改成因清单）】
 - 【cr-2013 2026-12-25 KV 冷启动「跨首个 16K 边界」文案去机制断言——「缓存整段重算」改为「缓存归零、成因未明」】
 - 【cr-2014 2026-12-25 模型额度面板：用尽（exhausted）窗口照报重置时刻——模板 v-if 与 ac-quota formatSummary 曾把 exhausted 当「无重置时间」吞掉副行（两字段正交，适配器对用尽窗口也给 resetsAt；用尽时「何时恢复」正是要看的）】
+- 【cr-2015 2026-12-25 fix(alerts): 系统告警改进入入向通道——judge 路由经 system 虚拟通道 deliverSystem 入站、由 reception 判定分派会话；撤 [系统状态] 告警注入（system-events alert kind + env-pulse 普通_agent 分支）与独立判定会话 / 邮局直投 / 重投链；judgeAgentId·notifyVia 退役】
 
