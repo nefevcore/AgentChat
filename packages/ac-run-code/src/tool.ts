@@ -26,7 +26,7 @@ import type { Context } from '@agentchat/cordis';
 import type { ToolCall, ToolResult, ToolSubmission } from 'ac-tools';
 import { resolveEffectiveTools } from 'ac-agents';
 import { deliverableOf } from 'ac-agent-loop';
-import { parseVarsText, validateInvoke, buildToolDocs } from 'ac-run-code-core';
+import { parseVarsObject, validateInvoke, buildToolDocs } from 'ac-run-code-core';
 import type { MainToWorker, WorkerDone, WorkerToMain, RunSummary, SubcallTrace } from './protocol.ts';
 import { bootRunCodeWorker, persistWorkerImage, degradedNotice, __bootTestHooks } from './boot.ts';
 
@@ -171,17 +171,14 @@ export async function executeRunCode(
   // ——宿主侧单源，不进参数表（Agent 不可见/不可改）。定标依据见 DEFAULTS。
   const maxWallMs = options.defaultMaxWallMs ?? DEFAULTS.maxWallMs;
   const maxOutputBytes = num(args.max_output_bytes, options.defaultMaxOutputBytes ?? DEFAULTS.maxOutputBytes);
-  // vars 常量入参（cr-1670；cr-1673 改纯文本段格式）：大段内容不进字符串
-  // 字面量——主线程 parseVarsText 解析「=== 名字 ===」段（段名经 isVarsKeySafe
-  // 校验；非字符串 / 首段前非空行 / 形似段头 / 段名重复整体拒绝，fail-fast
-  // 不静默丢段）。
+  // vars 常量入参（cr-1670；cr-2019 载体定稿 Record<string,string>——cr-1673 的
+  // 纯文本段格式是对「任意 JSON 值 → 只收字符串」的误读，键位声明名字本就是对的）：
+  // 大段内容不进字符串字面量——主线程 parseVarsObject 校验（键名经 isVarsKeySafe、
+  // 值恒为字符串；非对象 / 键名不安全 / 值非字符串整体拒绝，fail-fast 不静默丢键）。
   const varsInput = args.vars;
   let vars: Record<string, string> | undefined;
   if (varsInput !== undefined) {
-    if (typeof varsInput !== 'string') {
-      return { ok: false, error: 'vars 参数须为纯文本字符串（「=== 名字 ===」段头行 + 正文；不收 JSON 对象/数组）' };
-    }
-    const parsed = parseVarsText(varsInput);
+    const parsed = parseVarsObject(varsInput);
     if (!parsed.ok) return { ok: false, error: parsed.error };
     vars = parsed.vars;
   }

@@ -402,67 +402,35 @@ export function isVarsKeySafe(key: string): boolean {
 }
 
 /**
- * vars 段头行（cr-1673）：`=== 名字 ===`——顶格、名字为单个标识符、等号与
- * 名字间空白容忍。选 `===` 而非 Markdown 系的 `#`/`---`：正文（尤其 Markdown
- * 文档）里几乎不会出现整行恰为此形的文本，段头与内容的冲突面最小；名字限定
- * 标识符形态，`==========` 一类纯等号分隔线不会被误判成段头。
+ * vars 对象入参校验（cr-2019；取代 cr-1673 纯文本段格式 parseVarsText）：
+ * `vars: { 名字: 字符串值 }`——键即程序内常量名，值恒为字符串。cr-1670 的对象
+ * 形态本就只该收窄值类型（任意 JSON 值 → 字符串）；cr-1673 把这次收窄误做成了
+ * 换载体（段头文本），此处把类型收窄落回值校验。
+ * 拒绝项（错误面向模型自修，fail-fast 不静默丢键）：非纯对象 / 键名不安全
+ * （isVarsKeySafe 同口径）/ 值非字符串。重复键不可检——JSON.parse 后者覆盖前者，
+ * 传输层已丢信息，是对象形态的既定代价（cr-1673 段格式能检出，此处放弃）。
  */
-const VARS_HEADER = /^===\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*===$/;
-
-/**
- * vars 纯文本解析（cr-1673，取代 cr-1670 的 JSON 对象入参）：每个常量一段
- * ——段头行 `=== 名字 ===`，其后直到下一段头的全部行即该常量的字符串值
- * （逐字保留，行间以 \n 连接；段末留一空行 = 值以换行结尾）。
- * 为什么不收 JSON 对象：工具调用参数本身已是 JSON，对象形态要求正文在其中
- * 再套一层 JSON 字符串转义（\n/\"/\\）外加 JSON 结构（引号键/逗号/花括号）；
- * 纯文本段格式下书写面只剩传输层那一道转义，不再有 JSON 结构可写错。
- * 拒绝项（错误面向模型自修，fail-fast 不静默丢段）：首段头前出现非空行 /
- * 段头形似但名字不是标识符 / 段名不安全（isVarsKeySafe 同口径）/ 段名重复 /
- * 全文无段头。
- */
-export function parseVarsText(text: string): { ok: true; vars: Record<string, string> } | { ok: false; error: string } {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const sections = new Map<string, string>();
-  let current: string | undefined;
-  let buf: string[] = [];
-  const flush = (): void => {
-    if (current !== undefined) sections.set(current, buf.join('\n'));
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const line = raw.trimEnd();
-    const m = VARS_HEADER.exec(line);
-    if (m !== null) {
-      flush();
-      const name = m[1];
-      if (!isVarsKeySafe(name)) {
-        return { ok: false, error: `vars 段名不安全：${name}（第 ${i + 1} 行——须为合法标识符，且不是保留字/全局名/tools/lib）` };
-      }
-      if (sections.has(name)) {
-        return { ok: false, error: `vars 段名重复：${name}（第 ${i + 1} 行）` };
-      }
-      current = name;
-      buf = [];
-      continue;
-    }
-    if (current === undefined) {
-      // 首段头之前：空行放行；形似段头（名字不是标识符）给格式提示，其余非空行报缺段头
-      if (/^===\s+\S+\s+===$/.test(line)) {
-        return { ok: false, error: `vars 段头格式不对（第 ${i + 1} 行）：须为「=== 名字 ===」，名字是单个标识符——${line.slice(0, 60)}` };
-      }
-      if (line.trim() !== '') {
-        return { ok: false, error: `vars 须以「=== 名字 ===」段头行开始（第 ${i + 1} 行在首个段头前出现了非空行）：${line.slice(0, 60)}` };
-      }
-      continue;
-    }
-    buf.push(raw);
+export function parseVarsObject(input: unknown): { ok: true; vars: Record<string, string> } | { ok: false; error: string } {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: `vars 参数须为 JSON 对象（键 = 常量名，值 = 字符串；不收字符串/数组/null）——收到 ${describeVarsKind(input)}` };
   }
-  flush();
-  if (sections.size === 0) {
-    return { ok: false, error: 'vars 文本没有任何「=== 名字 ===」段头' };
+  const vars: Record<string, string> = {};
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (!isVarsKeySafe(key)) {
+      return { ok: false, error: `vars 键名不安全：${key}（须为合法标识符，且不是保留字/全局名/tools/lib）` };
+    }
+    if (typeof value !== 'string') {
+      return { ok: false, error: `vars 值须为字符串：${key}（收到 ${describeVarsKind(value)}；结构化数据在程序体里 JSON.parse(文本) 或就地写小字面量）` };
+    }
+    vars[key] = value;
   }
-  return { ok: true, vars: Object.fromEntries(sections) };
+  return { ok: true, vars };
 }
+/** 入参形态描述（vars 错误文案用）：null / 数组 / 对象 / 基本类型名 */
+function describeVarsKind(v: unknown): string {
+  return v === null ? 'null' : Array.isArray(v) ? '数组' : typeof v === 'object' ? '对象' : typeof v;
+}
+
 
 /**
  * 对象键名尾随引号归一（cr-1651）：`{ offset": 2215 }` → `{ offset: 2215 }`。

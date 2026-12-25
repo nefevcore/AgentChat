@@ -28,9 +28,9 @@ const code = computed(() => {
   return typeof c === 'string' ? c : '';
 });
 
-// ---- vars 常量入参（cr-1674；格式归 ac-run-code-core parseVarsText——cr-1673 纯文本段）
-// 展示面只做切分不做校验：段头「=== 名字 ===」顶格；正文逐字。历史行（cr-1670
-// 对象形态）不是字符串 → 不渲染 vars 区（保持现状，不崩）。
+// ---- vars 常量入参（cr-1674；cr-2019 起载体为 JSON 对象 { 名字: 字符串 }，格式归
+// ac-run-code-core parseVarsObject）。展示面只做切分不做校验：对象 → 每键一段、值逐字；
+// 历史行里的字符串（cr-1673 段头格式）仍按段头切分——保证旧会话回放不变形。
 interface VarSection { name: string; value: string; lang: string; bytes: number }
 const VARS_HEADER = /^===\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*===$/;
 /** 语言推断（展示用，仅影响高亮）：html / json / markdown / text */
@@ -46,21 +46,27 @@ function inferLang(v: string): string {
 }
 const varSections = computed<VarSection[]>(() => {
   const raw = props.data.vars;
-  if (typeof raw !== 'string' || raw === '') return [];
   const out: VarSection[] = [];
-  let cur: VarSection | undefined;
-  for (const line of raw.replace(/\r\n?/g, '\n').split('\n')) {
-    const m = VARS_HEADER.exec(line.trimEnd());
-    if (m !== null) {
-      cur = { name: m[1], value: '', lang: 'text', bytes: 0 };
-      out.push(cur);
-      continue;
+  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+      // cr-1670 时代的历史行值可为任意 JSON——非字符串按 JSON 文本展示
+      out.push({ name, value: typeof value === 'string' ? value : String(JSON.stringify(value, null, 2)), lang: 'text', bytes: 0 });
     }
-    if (cur === undefined) continue;
-    cur.value += line + '\n';
+  } else if (typeof raw === 'string' && raw !== '') {
+    // cr-1673 历史段头格式：逐行拼接恒带尾换行（含段末空行 = 值以换行结尾）
+    let cur: VarSection | undefined;
+    for (const line of raw.replace(/\r\n?/g, '\n').split('\n')) {
+      const m = VARS_HEADER.exec(line.trimEnd());
+      if (m !== null) {
+        cur = { name: m[1], value: '', lang: 'text', bytes: 0 };
+        out.push(cur);
+        continue;
+      }
+      if (cur === undefined) continue;
+      cur.value += line + '\n';
+    }
   }
   for (const s of out) {
-    // 逐行拼接恒带尾换行（含段末空行）——与 parseVarsText 的「段末空行 = 值以换行结尾」一致
     s.lang = inferLang(s.value);
     s.bytes = new TextEncoder().encode(s.value).length;
   }

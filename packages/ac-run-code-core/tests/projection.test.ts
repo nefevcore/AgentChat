@@ -100,6 +100,14 @@ describe('buildSdkProjection（cr-1801 索引形态）', () => {
     expect(buildSdkProjection([])).toContain('declare const tools: {');
     expect(buildSdkProjection([{ name: '' } as never, READ])).not.toContain('(: ');
   });
+
+  it('映射型对象按 additionalProperties 投影值类型（cr-2019：run_code.vars → Record<string, string>；缺省 / true 仍 unknown）', () => {
+    const map = { name: 'x', description: '映射入参', parameters: { type: 'object', properties: { vars: { type: 'object', additionalProperties: { type: 'string' } }, open: { type: 'object' }, anyV: { type: 'object', additionalProperties: true } }, required: ['vars'] } } as never;
+    const out = buildSdkProjection([map]);
+    expect(out).toContain('vars: Record<string, string>;');
+    expect(out).toContain('open?: Record<string, unknown>;');
+    expect(out).toContain('anyV?: Record<string, unknown>;');
+  });
 });
 
 describe('toolDoc（用法全文——tools.help 返回值 / 校验失败内联同一份）', () => {

@@ -1,9 +1,10 @@
 // ============================================================
-// ac-run-code 测试：cr-1670 vars 常量入参 → cr-1673 纯文本段格式（回归锁）
-// · 段名注入：程序体按名引用、零字面量；值恒为字符串（不再收 JSON 对象/任意类型）
-// · 大内容保真：反引号 / ${ / 反斜杠 / 引号 逐字直达子调用参数（不进字符串字面量、不套 JSON）
-// · 校验（主线程 fail-fast）：非字符串 vars / 段名不安全 / 首段前非空行 / 段名重复 /
-//   形似段头——整体拒绝、不执行程序，不静默丢段
+// ac-run-code 测试：cr-1670 vars 常量入参 → cr-2019 载体定稿 Record<string,string>（回归锁）
+// · 键名注入：程序体按名引用、零字面量；值恒为字符串（cr-1670 的任意 JSON 值收窄为
+//   string；cr-1673 的纯文本段格式撤销——那是对类型收窄的误读）
+// · 大内容保真：反引号 / ${ / 反斜杠 / 引号 逐字直达子调用参数（不进字符串字面量）
+// · 校验（主线程 fail-fast）：非对象 vars（含 cr-1673 段头文本）/ 键名不安全 / 值非字符串
+//   ——整体拒绝、不执行程序，不静默丢键
 // · 无 vars 时行为不变（闭包参数路径不受影响）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -42,14 +43,14 @@ afterEach(async () => {
   }
 });
 type R = { ok: boolean; error?: string; output?: { value?: unknown } };
-const run = (ctx: Context, code: string, vars: string | undefined, id: string) =>
-  ctx.tools.execute({ name: 'run_code', args: vars === undefined ? { code } : { code, vars }, agentId: 'tester', conversationId: 'conv-1673', toolCallId: id }) as Promise<R>;
+const run = (ctx: Context, code: string, vars: unknown, id: string) =>
+  ctx.tools.execute({ name: 'run_code', args: vars === undefined ? { code } : { code, vars }, agentId: 'tester', conversationId: 'conv-2019', toolCallId: id }) as Promise<R>;
 
-describe('cr-1673 vars 纯文本：段名注入', () => {
-  it('多段按名可达、零字面量；值恒为字符串（结构化数据由程序 JSON.parse）', { timeout: 15000 }, async () => {
+describe('cr-2019 vars 对象：键名注入', () => {
+  it('多键按名可达、零字面量；值恒为字符串（结构化数据由程序 JSON.parse）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
-    const vars = '=== page ===\n<p>hi</p>\n=== cfg ===\n{"rows":[{"id":1,"label":"a\\"b"}]}\n=== n ===\n21\n';
+    const vars = { page: '<p>hi</p>', cfg: '{"rows":[{"id":1,"label":"a\\"b"}]}', n: '21' };
     const r = await run(ctx, 'return { pageLen: page.length, rows: JSON.parse(cfg).rows.length, first: JSON.parse(cfg).rows[0], n: Number(n) * 2, types: [typeof page, typeof cfg, typeof n] };', vars, 'tc-vars-1');
     expect(r.ok).toBe(true);
     expect(r.output?.value).toEqual({ pageLen: 9, rows: 1, first: { id: 1, label: 'a"b' }, n: 42, types: ['string', 'string', 'string'] });
@@ -66,7 +67,7 @@ describe('cr-1673 vars 纯文本：段名注入', () => {
       '</html>',
       '',
     ].join('\n');
-    const r = await run(ctx, 'const e = await tools.sink({ body: page, tag: "html" }); return e.output;', '=== page ===\n' + page, 'tc-vars-2');
+    const r = await run(ctx, 'const e = await tools.sink({ body: page, tag: "html" }); return e.output;', { page }, 'tc-vars-2');
     expect(r.ok).toBe(true);
     expect(seen).toHaveLength(1);
     expect((seen[0] as { body: string }).body).toBe(page);
@@ -76,44 +77,43 @@ describe('cr-1673 vars 纯文本：段名注入', () => {
   it('程序体内仍可配合 tools 调用与控制流（vars 与常规语法共存）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
-    const r = await run(ctx, 'const parts = items.split("\\n").map((x) => `<li>${x}</li>`).join("");\nawait tools.sink({ body: parts });\nreturn parts;', '=== items ===\na\nb', 'tc-vars-3');
+    const r = await run(ctx, 'const parts = items.split("\\n").map((x) => `<li>${x}</li>`).join("");\nawait tools.sink({ body: parts });\nreturn parts;', { items: 'a\nb' }, 'tc-vars-3');
     expect(r.ok).toBe(true);
     expect(r.output?.value).toBe('<li>a</li><li>b</li>');
   });
 });
 
-describe('cr-1673 vars 纯文本：校验（主线程 fail-fast）', () => {
-  it('JSON 对象 / 数组 / null：拒绝并指明纯文本格式，不执行程序', { timeout: 15000 }, async () => {
+describe('cr-2019 vars 对象：校验（主线程 fail-fast）', () => {
+  it('非对象（cr-1673 段头文本 / 字符串 / 数组 / null）：拒绝并指明对象格式，不执行程序', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
-    const call = (vars: unknown, id: string) => ctx.tools.execute({ name: 'run_code', args: { code: 'await tools.sink({ body: "ran" }); return 1;', vars }, agentId: 'tester', conversationId: 'conv-1673', toolCallId: id }) as Promise<R>;
-    for (const [i, bad] of ([{ html: 'x' }, ['a'], null] as unknown[]).entries()) {
-      const r = await call(bad, 'tc-vars-bad-obj' + i);
+    for (const [i, bad] of (['=== page ===\n<p>x</p>', 'hello', ['a'], null] as unknown[]).entries()) {
+      const r = await run(ctx, 'await tools.sink({ body: "ran" }); return 1;', bad, 'tc-vars-bad-obj' + i);
       expect(r.ok, String(i)).toBe(false);
-      expect(r.error, String(i)).toContain('vars 参数须为纯文本字符串');
+      expect(r.error, String(i)).toContain('vars 参数须为 JSON 对象');
     }
     expect(seen).toHaveLength(0);
   });
 
-  it('段名不安全 / 首段前非空行 / 段名重复 / 形似段头：整体拒绝、不执行程序', { timeout: 15000 }, async () => {
+  it('键名不安全 / 值非字符串：整体拒绝、不执行程序', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
     const bad = [
-      ['=== Promise ===\nx', 'vars 段名不安全：Promise'],
-      ['hello\n=== a ===\nx', '段头行开始'],
-      ['=== a ===\nx\n=== a ===\ny', 'vars 段名重复：a'],
-      ['=== bad-key ===\nx', '段头格式不对'],
+      [{ Promise: 'x' }, 'vars 键名不安全：Promise'],
+      [{ n: 21 }, 'vars 值须为字符串：n'],
+      [{ cfg: { a: 1 } }, 'vars 值须为字符串：cfg'],
+      [{ list: ['a'] }, 'vars 值须为字符串：list'],
     ] as const;
     for (const [i, [vars, needle]] of bad.entries()) {
       const r = await run(ctx, 'await tools.sink({ body: "ran" }); return 1;', vars, 'tc-vars-bad' + i);
-      expect(r.ok, vars).toBe(false);
-      expect(r.error, vars).toContain(needle);
+      expect(r.ok, needle).toBe(false);
+      expect(r.error, needle).toContain(needle);
     }
     expect(seen).toHaveLength(0);
   });
 });
 
-describe('cr-1673 vars：无 vars 兼容', () => {
+describe('cr-2019 vars：无 vars 兼容', () => {
   it('不传 vars：程序照常（闭包参数仅 tools/lib）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);

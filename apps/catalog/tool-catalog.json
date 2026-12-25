@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T14:13:17.652Z",
+  "generatedAt": "2026-12-25T03:07:25.921Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2180,7 +2180,7 @@
                 }
               }
             ],
-            "description": "角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报"
+            "description": "角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报。submit 不必写——它是任务会话的投递载体，spawn 时自动补授予（exclude submit = 明确不要）"
           },
           "model": {
             "type": "string",
@@ -2502,7 +2502,7 @@
     },
     {
       "name": "list_models",
-      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）。无参数。",
+      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）与各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）。无参数。",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -2810,8 +2810,11 @@
             "description": "可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，结论经 return 或 console.log 给出"
           },
           "vars": {
-            "type": "string",
-            "description": "常量入参（纯文本字符串，不收 JSON 对象）：按「=== 名字 ===」段头分段，每段即一个常量（格式与示例见系统提示「程序化纪律」段）"
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "常量入参：JSON 对象，键 = 程序内常量名（单个标识符，不是保留字/全局名/tools/lib），值 = 该常量的字符串（只收字符串；示例见系统提示「程序化纪律」段）"
           },
           "max_output_bytes": {
             "type": "number",
@@ -3090,7 +3093,7 @@
                 }
               }
             ],
-            "description": "子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（子 Agent 不能程序化编排）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面（run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错"
+            "description": "子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（它是工具调用模式的入口，不是可派的工具——子的工具调用模式恒随你的生效模式，与 tools 怎么给无关：你是程序化模式则子也是，run_code 入口在、SDK 投影按授予清单收窄）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面；传空数组 [] = 纯推理子 Agent（零工具，固化无工具模式）。submit 不必写：它是任务会话的投递载体，父装有 submit 行且未 exclude 时自动授予（纯推理子除外；exclude submit = 明确不要）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错"
           },
           "system": {
             "type": "string",
@@ -3189,7 +3192,7 @@
     },
     {
       "name": "subagents",
-      "description": "子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕，active = 只列在飞〔排障查占位〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。",
+      "description": "子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕，active = 只列在飞〔排障查占位〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话缺省带 submit——继承面原样含它、点名清单自动补授予；只有纯推理子 / 显式 exclude submit / Agent 未装 submit 行时才没有提交面，回执照常标注；自动回投的完成回执同款标注）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3212,7 +3215,7 @@
           },
           "active": {
             "type": "boolean",
-            "description": "列清单时 true = 只列在飞（busy）的任务，已收束 / 已退出的不列——查「谁占着并发名额」用它（与 spawn_subagent busy 回执的 holders 同口径）；缺省列全部状态"
+            "description": "列清单时 true = 只列在飞（busy）的任务，已收束 / 已退出的不列——查「谁还在跑」用它；缺省列全部状态"
           },
           "sessions": {
             "type": "boolean",

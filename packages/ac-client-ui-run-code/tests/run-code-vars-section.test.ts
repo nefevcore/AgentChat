@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-run-code/tests/run-code-vars-section.test.ts
-// —— cr-1674 vars 常量段区验收：cr-1673 纯文本段格式逐段 CodeCard 展示、
-// 缺省折叠（切换钮 → 展开/收起）、段名/字节/行数/语言推断；历史对象形态
-// 与无 vars 时不渲染；程序体行号不受 vars 影响（独立卡，不拼接）。
+// —— cr-1674 vars 常量段区验收：cr-2019 起对象形态 { 名字: 字符串 } 逐键 CodeCard
+// 展示、缺省折叠（切换钮 → 展开/收起）、键名/字节/行数/语言推断；历史 cr-1673
+// 段头文本仍逐段回放；无 vars / 空对象不渲染；程序体行号不受 vars 影响（独立卡，不拼接）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
@@ -20,6 +20,7 @@ async function mountCard(data: Record<string, unknown>): Promise<Mount> {
 }
 
 const SUMMARY = { calls: 1, ok: 1, failed: 0, computeMs: 5, wallMs: 8, denied: [], serialized: [], trace: [] };
+// cr-1673 历史段头文本——现行载体为对象（cr-2019），字符串只出现在旧会话回放
 const VARS = [
   '=== page ===',
   '<!DOCTYPE html>',
@@ -34,7 +35,7 @@ const VARS = [
 ].join('\n');
 const CODE = 'const w = await tools.write({ file_path: "a.html", content: page });\nreturn w.output;';
 
-describe('run_code 卡 · vars 常量段区（cr-1674）', () => {
+describe('run_code 卡 · vars 常量段区（cr-1674；cr-2019 对象载体）', () => {
   it('缺省折叠：只有切换钮（段数 + 总字节），段卡不渲染', async () => {
     const { root, unmount } = await mountCard({ code: CODE, vars: VARS, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
     const btn = root.querySelector('.rc-vars-toggle') as HTMLButtonElement;
@@ -88,15 +89,33 @@ describe('run_code 卡 · vars 常量段区（cr-1674）', () => {
     unmount();
   });
 
-  it('历史对象形态 vars（cr-1670）/ 无 vars：不渲染 vars 区', async () => {
-    const m1 = await mountCard({ code: CODE, vars: { page: 'x' }, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
+  it('对象形态（cr-2019 现行载体）：切换钮键数、展开逐键 CodeCard、值逐字、语言推断', async () => {
+    const { root, unmount } = await mountCard({ code: CODE, vars: { page: '<!DOCTYPE html>\n<p>hi</p>\n', cfg: '{"rows":[1,2]}', note: '# 标题\n正文' }, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
+    const btn = root.querySelector('.rc-vars-toggle') as HTMLButtonElement;
+    expect(btn.textContent).toContain('vars 3 段');
+    btn.click(); await nextTick();
+    const cards = root.querySelectorAll('.rc-vars-card');
+    const text = (sel: string) => Array.from(cards).map(c => c.querySelector(sel)?.textContent?.trim());
+    expect(text('.cc-title')).toEqual(['page', 'cfg', 'note']);
+    expect(text('.cc-lang')).toEqual(['html', 'json', 'markdown']);
+    unmount();
+  });
+
+  it('历史行值非字符串（cr-1670 任意 JSON 值）：按 JSON 文本展示，不崩', async () => {
+    const { root, unmount } = await mountCard({ code: CODE, vars: { cfg: { rows: [1, 2] } }, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
+    (root.querySelector('.rc-vars-toggle') as HTMLButtonElement).click(); await nextTick();
+    expect(root.querySelectorAll('.rc-vars-card').length).toBe(1);
+    unmount();
+  });
+
+  it('无 vars / 空对象：不渲染 vars 区', async () => {
+    const m1 = await mountCard({ code: CODE, vars: {}, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
     expect(m1.root.querySelector('.rc-vars-toggle')).toBeNull();
     m1.unmount();
     const m2 = await mountCard({ code: CODE, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
     expect(m2.root.querySelector('.rc-vars-toggle')).toBeNull();
     m2.unmount();
   });
-
   it('程序体缺席（历史行无 args 投影）但 vars 在场：切换钮仍可见，展开可看段', async () => {
     const { root, unmount } = await mountCard({ vars: VARS, summary: SUMMARY, programHash: 'ab12cd34' });
     expect(root.querySelector('.rc-code-card')).toBeNull();

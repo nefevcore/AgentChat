@@ -73,7 +73,7 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
       properties: {
         description: { type: 'string', description: '本次程序的一句话意图（做什么/要什么结论）——工具卡 Label 用；程序内不必重复书写' },
         code: { type: 'string', description: '可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，结论经 return 或 console.log 给出' },
-        vars: { type: 'string', description: '常量入参（纯文本字符串，不收 JSON 对象）：按「=== 名字 ===」段头分段，每段即一个常量（格式与示例见系统提示「程序化纪律」段）' },
+        vars: { type: 'object', additionalProperties: { type: 'string' }, description: '常量入参：JSON 对象，键 = 程序内常量名（单个标识符，不是保留字/全局名/tools/lib），值 = 该常量的字符串（只收字符串；示例见系统提示「程序化纪律」段）' },
         max_output_bytes: { type: 'number', minimum: 0, description: '输出字节上限（return 值与单条 console 条目共用口径；缺省 64KB；0 = 不限）' },
       },
       required: ['code'],

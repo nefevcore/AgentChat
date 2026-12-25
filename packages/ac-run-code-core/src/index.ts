@@ -53,7 +53,7 @@ export {
   scanFreeVariables,
   LEXER_KEYWORDS,
   isVarsKeySafe,
-  parseVarsText,
+  parseVarsObject,
   snippetAt,
   HASH_HINT,
 } from './normalize.ts';
@@ -94,7 +94,13 @@ function schemaTypeToTs(schema: unknown): string {
       case 'array': base = `Array<${schemaTypeToTs(s.items)}>`; break;
       case 'object': {
         const props = s.properties;
-        if (props === undefined || typeof props !== 'object' || props === null) { base = 'Record<string, unknown>'; break; }
+        if (props === undefined || typeof props !== 'object' || props === null) {
+          // 映射型对象（cr-2019）：additionalProperties 为 schema 时投影其值类型
+          // （run_code.vars → Record<string, string>）；true / 缺省 = 开放世界，仍 unknown
+          const ap = s.additionalProperties;
+          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap)}>` : 'Record<string, unknown>';
+          break;
+        }
         const inner: string[] = [];
         const req = new Set(Array.isArray(s.required) ? (s.required as unknown[]) .filter((x): x is string => typeof x === 'string') : []);
         for (const [key, sub] of Object.entries(props as Record<string, unknown>)) {

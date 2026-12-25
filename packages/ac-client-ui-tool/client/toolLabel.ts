@@ -249,13 +249,15 @@ export function toolDisplayLabel(name: string | undefined, label: string | undef
   // 统一表述：label 与参数摘要以「·」连接（与思考行「已思考 · XmYs · 预览」
   // 同款构造）；摘要内部的子段亦用「·」连接（见 argDetail）
   const head = detail ? `${base} · ${detail}` : base;
-  // cr-1674：run_code 带 vars 常量段（cr-1673 纯文本段格式）时尾缀段数——拼在
-  // 截断之后（不被 80 字符上限挤压掉；description 满长时尾缀仍可见）。
-  // 对象形态（cr-1670 历史行）不尾缀。
+  // cr-1674：run_code 带 vars 常量（cr-2019 起为对象 { 名字: 字符串 }；历史行为
+  // cr-1673 段头文本）时尾缀键数——拼在截断之后（不被 80 字符上限挤压掉；
+  // description 满长时尾缀仍可见）。
   if (toolName === 'run_code') {
     const a = asArgs(args);
-    const vars = typeof a.vars === 'string' ? a.vars : '';
-    const n = vars ? (vars.match(/^===\s*[A-Za-z_$][A-Za-z0-9_$]*\s*===$/gm) ?? []).length : 0;
+    const v = a.vars;
+    const n = v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.keys(v as Record<string, unknown>).length
+      : typeof v === 'string' ? (v.match(/^===\s*[A-Za-z_$][A-Za-z0-9_$]*\s*===$/gm) ?? []).length : 0;
     if (n > 0) return `${head} · vars ${n}`;
   }
   return head;
