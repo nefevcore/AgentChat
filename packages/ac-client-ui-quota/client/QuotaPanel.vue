@@ -7,7 +7,8 @@
 // 套餐徽章 + 状态徽章（kit .ui-badge ok/warn/err/dim——文字 + 颜色双通道即由它
 // 承担，不另画色点：StatusDot 的词表是会话忙闲语义，无静态「偏低」档）+ 读数
 // （余额金额 / 窗口剩余%），副行 = 细进度条（剩余）+ 重置时刻。三态如实呈现：error 行文字 --err、unavailable
-// 行 text-3 弱化——失败不当零。
+// 行 text-3 弱化——失败不当零。用尽（exhausted）窗口同样报重置时刻：exhausted 与 resetsAt 正交（适配器对
+// 用尽窗口也给 resetsAt，null 才是未知），用尽时「何时恢复」正是要看的（cr-2014 前按 exhausted 吞掉副行）。
 // 状态表达 = 文字 + 颜色双通道（webui-style 铁律 3）；判读阈值与 admin 巡检同口径。
 // 窄侧栏布局：主行两段——名字行（连接名 + 套餐 / 状态徽章）与读数行（大号读数），
 // 窗口行的重置时刻另起副行（窄列放不下「标签 | 条 | 文字」三栏不折行）。
@@ -102,7 +103,7 @@ function docHeadline(doc: QuotaDoc): string {
                 <Progress class="qp-bar" :value="w.remainingPct" tone="primary" />
                 <span class="qp-wtext">{{ windowText(w) }}</span>
               </div>
-              <div v-if="w.resetsAt && !w.exhausted" class="qp-wreset">重置 {{ fmtReset(w.resetsAt) }}（{{ fmtCountdown(w.resetsAt) }}）</div>
+              <div v-if="w.resetsAt" class="qp-wreset">重置 {{ fmtReset(w.resetsAt) }}（{{ fmtCountdown(w.resetsAt) }}）</div>
             </div>
           </div>
         </div>

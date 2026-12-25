@@ -12,7 +12,8 @@ import { zhipu } from '../src/adapters/zhipu.ts';
 import { QuotaFetchError } from '../src/adapters/shared.ts';
 import { ADAPTERS, detectAdapter, supportedLabel } from '../src/index';
 import { checkQuota, formatSummary, QuotaCheckError } from '../src/index';
-import type { QuotaFetchInput } from '../src/types.ts';
+import type { QuotaCheckResult } from '../src/index';
+import type { QuotaFetchInput, QuotaWindow } from '../src/types.ts';
 
 type Capture = { url?: string; headers?: Record<string, string> };
 
@@ -210,5 +211,18 @@ describe('checkQuota 编排', () => {
     await expect(checkQuota({ pool: POOL, credentials: creds, provider: 'nope' })).rejects.toThrow(/可用：deepseek, zai-coding-cn, minimax-coding-plan, some-gateway/);
     await expect(checkQuota({ pool: POOL, credentials: creds, provider: 'some-gateway' })).rejects.toThrow(supportedLabel());
     await expect(checkQuota({ pool: [], credentials: creds, provider: 'deepseek' })).rejects.toBeInstanceOf(QuotaCheckError);
+  });
+});
+
+describe('formatSummary（文本摘要）', () => {
+  const exhausted = (over: Partial<QuotaWindow> = {}): QuotaWindow => ({ name: 'weekly', seconds: 604800, usedPct: 100, remainingPct: 0, resetsAt: iso(T1), exhausted: true, ...over });
+  const result = (windows: QuotaWindow[]): QuotaCheckResult => ({
+    checkedAt: iso(T0), skipped: [],
+    results: [{ provider: 'zhipu', account: 'addon', plan: 'pro', kind: 'quota', status: 'live', error: null, retrievedAt: iso(T0), balances: [], windows, details: {} }],
+  });
+
+  it('用尽窗口照报重置时刻（cr-2014：exhausted 与 resetsAt 正交）；resetsAt 缺席只报已用尽', () => {
+    expect(formatSummary(result([exhausted()]))).toEqual([expect.stringMatching(/^addon \[pro\]：周 已用尽（重置 \d{2}-\d{2} \d{2}:\d{2}）$/)]); // 本地时区
+    expect(formatSummary(result([exhausted({ resetsAt: null })]))).toEqual(['addon [pro]：周 已用尽']);
   });
 });

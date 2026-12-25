@@ -90,11 +90,12 @@ function fmtTime(iso: string | null): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** 窗口一行：状态词（剩 N% / 已用尽）+ 重置时刻后缀。用尽窗口照报重置——exhausted 与 resetsAt 正交，null 才是未知（cr-2014） */
 function fmtWindow(w: QuotaWindow): string {
   const label = WINDOW_LABEL[w.name] ?? w.name;
-  if (w.exhausted) return `${label} 已用尽`;
+  const state = w.exhausted ? '已用尽' : `剩 ${w.remainingPct}%`;
   const t = fmtTime(w.resetsAt);
-  return `${label} 剩 ${w.remainingPct}%${t ? `（重置 ${t}）` : ''}`;
+  return `${label} ${state}${t ? `（重置 ${t}）` : ''}`;
 }
 
 /** 可读摘要（每连接一行；进程本地时区报重置时刻） */
