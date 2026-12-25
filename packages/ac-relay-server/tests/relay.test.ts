@@ -18,7 +18,8 @@ class FakeConn implements RelayConn {
   closed = false;
   private msgHandlers: ((raw: string) => void)[] = [];
   private closeHandlers: (() => void)[] = [];
-  constructor(readonly ip: string) {}
+  readonly ip: string;
+  constructor(ip: string) { this.ip = ip; }
   send(s: string): void { this.sent.push(s); }
   close(): void { if (this.closed) return; this.closed = true; this.closeHandlers.forEach((h) => h()); }
   terminate(): void { this.close(); }

@@ -168,8 +168,9 @@ export class RelayCore {
   private readonly frameBuckets = new Map<string, TokenBucket>();
   private totalConns = 0;
   private closed = false;
+  private readonly limits: RelayLimits;
 
-  constructor(private readonly limits: RelayLimits = DEFAULT_LIMITS) {}
+  constructor(limits: RelayLimits = DEFAULT_LIMITS) { this.limits = limits; }
 
   /** 周期性全局清扫（心跳超时成员 + 残留频控 bucket） */
   sweep(now = Date.now()): void {

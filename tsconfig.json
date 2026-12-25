@@ -10,6 +10,9 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
+    // Node 原生 TS strip-only 直载红线（类参数属性 / enum / namespace /
+    // import= 等不可擦除语法在 tsc 与 vitest 下无感、运行时才炸）——cr-1986
+    "erasableSyntaxOnly": true,
     "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,

@@ -30,7 +30,8 @@ class FakeShell implements AdoptedShellFace {
   private lineCb: ((line: string) => void) | null = null;
   private exitCb: ((code: number | null, signal: string | null) => void) | null = null;
   exited = false;
-  constructor(readonly bootLines: string[]) {}
+  readonly bootLines: string[];
+  constructor(bootLines: string[]) { this.bootLines = bootLines; }
   emitBoot(): void { for (const l of this.bootLines) this.lineCb?.(l); }
   /** 模拟壳 stdout 持续行（boot.ready 后——runbeat/心跳面） */
   emitLine(line: string): void { this.lineCb?.(line); }

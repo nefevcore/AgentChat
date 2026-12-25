@@ -15,7 +15,8 @@ afterEach(async () => {
 });
 
 class StubLedger extends Service {
-  constructor(ctx: Context, private rows: Array<Record<string, unknown>>) { super(ctx, 'ledger'); }
+  private rows: Array<Record<string, unknown>>;
+  constructor(ctx: Context, rows: Array<Record<string, unknown>>) { super(ctx, 'ledger'); this.rows = rows; }
   recordsFor(_uuid: string) { return this.rows; }
 }
 

@@ -17,7 +17,8 @@ import * as agentLoopRow from 'ac-agent-loop';
 import * as skillRow from '../src/index.ts';
 
 class WorkspaceStub extends Service {
-  constructor(c: Context, private miss: boolean) { super(c, 'workspace'); tmps.push(this.dataDir); }
+  private miss: boolean;
+  constructor(c: Context, miss: boolean) { super(c, 'workspace'); this.miss = miss; tmps.push(this.dataDir); }
   conversationWorkspaceRoot(_cid: string): string | null { return this.miss ? null : this.mounted; }
   agentWorkdir(_agentId?: string): string { return this.dataDir; }
   private mounted = '';
@@ -26,7 +27,8 @@ class WorkspaceStub extends Service {
 }
 
 class AgentsStub extends Service {
-  constructor(c: Context, private security: unknown) { super(c, 'agents'); }
+  private security: unknown;
+  constructor(c: Context, security: unknown) { super(c, 'agents'); this.security = security; }
   settingsOf(_id: string, name?: string): unknown { return name === 'security' ? this.security : undefined; }
 }
 

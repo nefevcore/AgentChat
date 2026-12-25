@@ -53,9 +53,11 @@ export class AlertLedger {
   private readonly open = new Map<string, AlertRecord>();
   private seq = 0;
   private ladder: readonly number[];
+  private readonly issueId: () => string;
 
-  constructor(ladder: readonly number[], private readonly issueId: () => string = () => 'al-' + issueRequestId()) {
+  constructor(ladder: readonly number[], issueId: () => string = () => 'al-' + issueRequestId()) {
     this.ladder = ladder;
+    this.issueId = issueId;
   }
 
   /** 热更阶梯（config/changed——开卷状态保留） */

@@ -84,7 +84,10 @@ export class ClientModuleSystem {
   private readonly loading = new Map<string, Promise<void>>();
   private readonly materializing = new Set<string>();
 
-  constructor(private options: ClientModuleSystemOptions) {
+  private options: ClientModuleSystemOptions;
+
+  constructor(options: ClientModuleSystemOptions) {
+    this.options = options;
     const self = this;
     // 装载协议面：bundle 执行只经 load 注册工厂（副作用延迟首物化）
     (globalThis as Record<string, unknown>).__ModuleLoader__ = {

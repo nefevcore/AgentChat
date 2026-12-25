@@ -33,7 +33,8 @@ class FakeShell implements AdoptedShellFace {
   exited = false;
   /** cr-662 诊断面：退出现场尾行（缺省空——事件不带 stderrTail 字段） */
   tail: string[] = [];
-  constructor(private readonly bootLines: string[]) {}
+  private readonly bootLines: string[];
+  constructor(bootLines: string[]) { this.bootLines = bootLines; }
   emitBoot(): void {
     for (const line of this.bootLines) this.lineCb?.(line);
   }

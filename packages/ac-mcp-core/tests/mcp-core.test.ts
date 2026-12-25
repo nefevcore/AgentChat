@@ -78,10 +78,13 @@ function fakeSdk() {
       callTool = client.callTool.bind(client);
     } as unknown as McpSdk['Client'],
     StreamableHTTPClientTransport: class {
-      constructor(public url: URL, public options?: unknown) {}
+      url: URL;
+      options?: unknown;
+      constructor(url: URL, options?: unknown) { this.url = url; this.options = options; }
     } as unknown as McpSdk['StreamableHTTPClientTransport'],
     StdioClientTransport: class {
-      constructor(public options: unknown) {}
+      options: unknown;
+      constructor(options: unknown) { this.options = options; }
     } as unknown as McpSdk['StdioClientTransport'],
   };
   return { state, sdk };
