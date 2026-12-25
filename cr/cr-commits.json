@@ -1,6 +1,6 @@
 {
- "scannedHead": "01905aa20a484c6e1bf05c32099a2851deceaf83",
- "generatedAt": "2026-12-25T19:46:26.802Z",
+ "scannedHead": "551146d2a3bc77306e61cf124680a5b3d59fe46d",
+ "generatedAt": "2026-12-25T19:48:17.568Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15449,6 +15449,11 @@
     "sha": "01905aa20a484c6e1bf05c32099a2851deceaf83",
     "date": "2026-12-26",
     "subject": "chore(cr): 台账 cr-2021 cr-2022 cr-2023"
+   },
+   {
+    "sha": "551146d2a3bc77306e61cf124680a5b3d59fe46d",
+    "date": "2026-12-26",
+    "subject": "fix(usage): cr-2021 对账回填 × 在途帧竞态双计——入账口按 (agent, runId) 幂等 + 对账 grace 让位 + 对拍身份同源"
    }
   ],
   "2022": [
@@ -15461,6 +15466,11 @@
     "sha": "0d8afd236ecd759924a98252bb6c7e8c777f0bc6",
     "date": "2026-12-26",
     "subject": "fix(browser): cr-2022 浏览器拉起缺省参数精简——禁组件扩展后台页 + about:blank 起始页（Edge 单实例私有内存 777→361MB、进程 19→12；浏览器集成件 2 路并发 msedge 私有峰值 +1337→+652MB）"
+   },
+   {
+    "sha": "54d1ddb6480012403d73595682ec1361495f65fe",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2022 cr-2023）"
    }
   ],
   "2023": [
@@ -15473,6 +15483,11 @@
     "sha": "f9d5c5e5a0173eb0da9eff7f17b4c4b70dc6c4b9",
     "date": "2026-12-26",
     "subject": "test(timers): cr-2023 gates hours 窗外用例窗口按行时区当前小时动态取——原硬编码 03:00–04:00，该时段跑全量必假红"
+   },
+   {
+    "sha": "54d1ddb6480012403d73595682ec1361495f65fe",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2022 cr-2023）"
    }
   ]
  }
