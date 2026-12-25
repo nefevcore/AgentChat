@@ -3900,11 +3900,32 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576');
       expect(noticeRow).toMatchObject({ role: 'context', source: 'event', origin: 'job', delivery: 'steer' });
-      expect(noticeRow?.content).toContain('[子 Agent alpha 完成]');
+      // cr-2011 回执头身份 = 快照 name · 会话 uuid（无名只出 uuid）——同壳任务 sender = 本壳自身，不再是「[子 Agent alpha 完成]」
+      expect(noticeRow?.content).toContain('[子 Agent ' + TASK + ' 完成]');
       expect(initRows.some((r) => r.role === 'agent' && r.requestId === 'subagent-done-t1576')).toBe(false);
       // 续跑轮真开了（任务 run + 发起会话 run = 两次模型调用），终稿行带 run 键
       expect(initRows.some((r) => r.agent_id === 'alpha' && typeof r.run === 'string')).toBe(true);
       expect(chatMessages).toHaveLength(2);
+    } finally {
+      await dispose(fibers);
+    }
+  }, 30_000);
+
+  // cr-2011：回执头身份取快照 name（executor 角色名 / 自定义名）· 会话 uuid——多子并行时按头分得清谁是谁，
+  // uuid 是续聊 / 取终稿的句柄；无名只出 uuid（上一用例）
+  it('cr-2011：同壳任务快照带 name → 回执头「[子 Agent <name> · <uuid> 完成]」', async () => {
+    seedAgent('alpha');
+    const { fibers, conv } = await bootTree('alpha');
+    try {
+      const INIT = 'u-cr2011-init';
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a201100000001';
+      conv.writeSessionSnapshot(TASK, { origin: 'subagent', name: 'v3-adjudicator' });
+      expect(await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't2011', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '裁决', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true })).toBe('settled');
+      const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
+      expect(initRows.find((r) => r.requestId === 'subagent-done-t2011')?.content).toContain('[子 Agent v3-adjudicator · ' + TASK + ' 完成]');
     } finally {
       await dispose(fibers);
     }
@@ -3934,7 +3955,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       expect(await conv.receiveEnvelope(task('t1970b'), { fresh: true })).toBe('settled');
       expect(asked).toEqual([[TASK, 'run-t1970a'], [TASK, 'run-t1970b']]);
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
-      expect(initRows.find((r) => r.requestId === 'subagent-done-t1970b')?.content).toContain('[子 Agent alpha 完成]');
+      expect(initRows.find((r) => r.requestId === 'subagent-done-t1970b')?.content).toContain('[子 Agent ' + TASK + ' 完成]');
       expect(initRows.some((r) => r.requestId === 'subagent-done-t1970a')).toBe(false);
     } finally {
       await dispose(fibers);
@@ -4116,6 +4137,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       expect(out).toBe('settled');
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576e');
+      expect(noticeRow?.content).toContain('[子 Agent ' + TASK + ' 运行出错]'); // cr-2011：收束态按 RUN_FINISH_LABEL，error 不写成「完成」
       expect(noticeRow?.content).toContain('[执行失败：LLM 响应超时');
     } finally {
       await dispose(fibers);
@@ -4161,7 +4183,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       // 流调用数不等于 run 数——占门轮吸收 steer 注入后多跑一步是预期行为
       expect(started.filter((id) => id.startsWith('run-')).length).toBe(2);
       // 回执文本进了占门轮的上下文：吸收注入后的那一步模型输入可见（steer 即可见）
-      expect(chatMessages.some((msgs) => msgs.some((m) => m.content.includes('[子 Agent alpha 完成]')))).toBe(true);
+      expect(chatMessages.some((msgs) => msgs.some((m) => m.content.includes('[子 Agent ' + TASK + ' 完成]')))).toBe(true);
     } finally {
       release();
       await dispose(fibers);

@@ -28,6 +28,12 @@ export function spawnToolsOf(raw: unknown): SpawnToolSpec | undefined {
   };
 }
 
+/** 投递载体工具名：任务 / 子 Agent 会话的 deliverable 按会话身份派生（driveRun，via 恒 submit）——
+ *  载体随契约不随点名清单（cr-2012；与 run_code 入口不吃行集收窄同理，cr-1930）。首信【回传约定】
+ *  无条件要求经 submit 交付，点名清单（executor 角色 tools / 显式 tools）漏写它时此前整份回执标
+ *  「无提交面」——而 ac-submit 设想的良定义降级只有「Agent 不装本行」一种。 */
+export const DELIVERY_CARRIER = 'submit';
+
 /** 父面判据集（服务侧按父配置 / 壳活行集现算，注入 filterSpawnTools） */
 export interface SpawnToolParent {
   /** 父可分派的行 id：父 rows ∪ 已装行 ∩ 壳活装配行集——行 id 词形的合法域 */
@@ -40,6 +46,9 @@ export interface SpawnToolParent {
   rowTools: Readonly<Record<string, string[] | undefined>>;
   /** 继承基准：父能力行集原样（run-code 保留，cr-1920；cr-1969 起不减 subagent 行——闸归位后子面可见 spawn_subagent）；include 缺席时的起点 */
   inheritBase: string[];
+  /** 投递载体（cr-2012）：include 路径求解后补授予——授予非空 ∧ 载体行在父面（rowIds）∧ 未被 exclude ∧ 清单未含。
+   *  继承路径不补（inheritBase 本含载体行 id）；缺席 = 不补（纯库调用方自决） */
+  carrier?: string;
 }
 
 /**
@@ -49,6 +58,9 @@ export interface SpawnToolParent {
  *   · exclude 逐词校验（防幻觉词；恒拒词可减——减法只收窄不扩面）后展开到工具名再做差：
  *     工具名词形直接减；行 id 只在**被 exclude 触及**时才展开为剩余工具名——未触及的行保留行 id
  *     （懒注册行〔cr-1114〕读时展开仍能拿到后注册的工具；快照形态与无 exclude 时一致）。
+ *   · 投递载体补授予（cr-2012，parent.carrier 在场时）：include 路径求解后授予非空 ∧ 载体在父面 ∧
+ *     未被 exclude ∧ 清单未含 → 追加到末尾。显式 exclude 是「明确不要」的退出开关；空授予（纯推理子）
+ *     不补——零工具承诺连载体也不给，交付就是终稿文本。
  * 词面 = 父壳活装配行集（cr-1022 批4：bootShell 注入——静态目录不查）。
  */
 export function filterSpawnTools(spec: SpawnToolSpec | undefined, parent: SpawnToolParent): { granted: string[]; rejected: string[] } {
@@ -62,9 +74,8 @@ export function filterSpawnTools(spec: SpawnToolSpec | undefined, parent: SpawnT
       else base.push(token);
     }
   }
-  if (spec?.exclude === undefined) return { granted: base, rejected };
   const excludeTokens: string[] = [];
-  for (const token of spec.exclude) {
+  for (const token of spec?.exclude ?? []) {
     if (parent.rowIds.has(token) || parent.toolNames.has(token)) excludeTokens.push(token);
     else rejected.push(token);
   }
@@ -74,6 +85,9 @@ export function filterSpawnTools(spec: SpawnToolSpec | undefined, parent: SpawnT
     if (names === undefined) return excluded.has(token) ? [] : [token]; // 工具名词形：直接减
     return names.some((n) => excluded.has(n)) ? names.filter((n) => !excluded.has(n)) : [token]; // 行 id：被触及才展开
   });
+  const carrier = parent.carrier;
+  if (carrier !== undefined && spec?.include !== undefined && granted.length > 0
+    && parent.rowIds.has(carrier) && !excluded.has(carrier) && !granted.includes(carrier)) granted.push(carrier);
   return { granted, rejected };
 }
 

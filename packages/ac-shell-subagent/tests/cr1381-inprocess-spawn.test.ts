@@ -25,6 +25,8 @@ const ROOT = path.join('sandbox', 'test-inprocess-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
 const SHELL_ROWS = ['fs-tools', 'fs-search', 'shell-tools', 'subagent', 'run-code', 'math', 'ask-probe-row', 'ask-questions']
   .map((id) => ({ id, tree: 'shell' as const, zone: 'capability' as const }));
+/** submit 能力行（cr-2012 投递载体补授予用例：缺省树不装——既有用例的快照清单断言不含它） */
+const SUBMIT_ROW = { id: 'submit', tree: 'shell' as const, zone: 'capability' as const };
 
 function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
   writeAgentConfig(ROOT, { id: agentId, model: 'mock-1', ...extra } as never, { shellRows: SHELL_ROWS.map((r) => ({ ...r, path: undefined })) });
@@ -36,7 +38,7 @@ const delegationsDir = (id = 'papa') => path.join(ROOT, 'agents', id, 'delegatio
 
 interface Tree { ctx: Context; fibers: Fiber[]; sub: any; conv: any; gateResolve: () => void }
 
-async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false): Promise<Tree> {
+async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false, withSubmitRow = false): Promise<Tree> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const row of [toolsRow, llmRow, loopRow] as Array<unknown>) fibers.push(ctx.plugin(row as never, undefined as never));
@@ -95,14 +97,27 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
       },
     } as never, undefined as never));
   }
+  if (withSubmitRow) {
+    // cr-2012：submit 载体（可见性与 ac-submit 同源：读会话身份）——真面断言（toolDefs）需要注册面有它
+    fibers.push(ctx.plugin({
+      name: 'submit-row', inject: ['tools'],
+      apply(c: Context) {
+        c.tools.register({
+          name: 'submit', discover: (f) => f.sessionOrigin === 'task' || f.sessionOrigin === 'subagent', description: '显式提交',
+          parameters: { type: 'object', properties: { result: { type: 'string' } } },
+          execute: (args) => ({ ok: true, submit: { result: String(args.result ?? ''), status: 'completed' } }),
+        });
+      },
+    } as never, undefined as never));
+  }
   // 行 id → 工具名词汇（cr-1965：conversation 与 subagent 两行同一回调——spawn tools 工具名词形的父面判据同源）
-  const rowToolFace = (): Record<string, string[]> => ({ 'fs-tools': ['read', 'write'], 'shell-tools': ['pwsh'], math: ['math'], 'ask-probe-row': ['ask_probe'], 'ask-questions': ['ask_questions'], 'run-code': ['run_code'], subagent: ['spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent'] });
+  const rowToolFace = (): Record<string, string[]> => ({ 'fs-tools': ['read', 'write'], 'shell-tools': ['pwsh'], math: ['math'], 'ask-probe-row': ['ask_probe'], 'ask-questions': ['ask_questions'], 'run-code': ['run_code'], subagent: ['spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent'], ...(withSubmitRow ? { submit: ['submit'] } : {}) });
   fibers.push(ctx.plugin(makeConversationRow({
     dataRoot: ROOT, agentId,
     rowToolFace,
   })));
   fibers.push(ctx.plugin(makeSubagentRow({
-    dataRoot: ROOT, agentId, catalogFile: CATALOG, shellRows: SHELL_ROWS, rowToolFace,
+    dataRoot: ROOT, agentId, catalogFile: CATALOG, shellRows: withSubmitRow ? [...SHELL_ROWS, SUBMIT_ROW] : SHELL_ROWS, rowToolFace,
   })));
   for (const f of fibers) await f;
   let gateResolve: () => void = () => {};
@@ -655,7 +670,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
       expect(out.filtered).toEqual(['ghost']);
       const snap = snapOf(out.childId as string);
       expect(snap.tools).toEqual(['read', 'math', 'spawn_subagent']);
-      expect(snap.toolMode).toBeUndefined(); // 点名清单走 Agent 档（不继承父模式——cr-1920 语义不变）
+      expect(snap.toolMode).toBe('tc-base'); // cr-2011：点名清单也继承父模式（父未设 → 缺省档）——模式是父的形态属性，与 tools 怎么给无关
       const face = t.conv.toolFaceOf(out.childId as string)!;
       expect(face).toEqual(['read', 'math', 'spawn_subagent']);
     } finally { await dispose(t); }
@@ -688,6 +703,51 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
       const snap = snapOf(out.childId as string);
       expect(snap.tools).toEqual(['read', 'shell-tools']); // math 整行减光；shell-tools 未触及保留行 id
       expect(t.conv.toolFaceOf(out.childId as string)).toEqual(['read', 'pwsh']);
+    } finally { await dispose(t); }
+  }, 40_000);
+
+  it('cr-2011：点名清单也继承父模式——父 tc-programmatic + 显式 include → 快照 toolMode 固化 tc-programmatic、SDK 投影源 = 清单展开', async () => {
+    seedAgent('papa', { toolMode: 'tc-programmatic', settings: { subagent: { inProcess: true } } });
+    const t = await bootTree('papa', undefined, true);
+    try {
+      const out = await t.sub.spawnOp({ task: '角色子', tools: ['fs-tools'] });
+      expect(out.filtered).toBeUndefined();
+      const snap = snapOf(out.childId as string);
+      expect(snap.tools).toEqual(['fs-tools']); // run-code 行恒不可派（点名侧）——入口由模式合成，不靠清单
+      expect(snap.toolMode).toBe('tc-programmatic');
+      expect(t.conv.toolFaceOf(out.childId as string)).toEqual(['read', 'write']); // SDK 投影按授予清单收窄
+    } finally { await dispose(t); }
+  }, 40_000);
+
+  it('cr-2011：空授予（纯推理子）固化 tc-none——父是程序化模式也不合成 run_code 入口', async () => {
+    seedAgent('papa', { toolMode: 'tc-programmatic', settings: { subagent: { inProcess: true } } });
+    const t = await bootTree('papa', undefined, true);
+    try {
+      const out = await t.sub.spawnOp({ task: '只想一下', tools: [] });
+      const snap = snapOf(out.childId as string);
+      expect(snap.tools).toEqual([]);
+      expect(snap.toolMode).toBe('tc-none');
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a201100000001';
+      t.conv.writeSessionSnapshot(TASK, { origin: 'subagent', tools: [], toolMode: snap.toolMode });
+      expect(t.conv.toolDefs(TASK).names).toEqual([]); // 估算面与真 run 同口径：无工具
+    } finally { await dispose(t); }
+  }, 40_000);
+
+  it('cr-2012：投递载体 submit 不吃点名清单——父装 submit 行时 include 路径自动补授予（快照 tools 末尾）；显式 exclude 可减；空授予不补', async () => {
+    // 缺省树不装 submit 行（上一用例的点名清单无 submit = 「父未装行不补」）；本例装行
+    writeAgentConfig(ROOT, { id: 'papa', model: 'mock-1', settings: { subagent: { inProcess: true } } } as never,
+      { shellRows: [...SHELL_ROWS, SUBMIT_ROW].map((r) => ({ ...r, path: undefined })) });
+    const t = await bootTree('papa', undefined, false, true);
+    try {
+      const a = await t.sub.spawnOp({ task: '评审', tools: ['fs-tools'] });
+      expect(a.filtered).toBeUndefined(); // 补授予不是异常，不进 filtered 回报
+      expect(snapOf(a.childId as string).tools).toEqual(['fs-tools', 'submit']);
+      expect(t.conv.toolFaceOf(a.childId as string)).toEqual(['read', 'write', 'submit']); // SDK 投影源含载体
+      expect(t.conv.toolDefs(a.childId as string).names).toContain('submit'); // 子的 LLM 面：任务会话 discover 可见 ∧ 行集含它
+      const b = await t.sub.spawnOp({ task: '评审', tools: { include: ['read'], exclude: ['submit'] } });
+      expect(snapOf(b.childId as string).tools).toEqual(['read']); // exclude submit = 明确不要
+      const c = await t.sub.spawnOp({ task: '只想', tools: [] });
+      expect(snapOf(c.childId as string).tools).toEqual([]); // 纯推理子不补（零工具承诺）
     } finally { await dispose(t); }
   }, 40_000);
 });

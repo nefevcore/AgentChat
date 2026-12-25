@@ -32,7 +32,7 @@ import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, workspaceNot
 import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
 import { registerWorkdirSection } from './workdir-section.ts'; // cr-1865 ENV_WORKDIR 段（cr-955 随 ac-workspace 误删后复活）
 import { SPEECH_ORIGINS, deliverableOf, type DeliverableSpec, type EventOrigin, type FrozenPromptSection, type LoopFinish, type LoopRunPhaseFact, type LoopRunRequest, type RunDeliverable, type RunOrigin } from 'ac-agent-loop';
-import { runDeliveryStateOf, type RunDeliverableFacts, type RunDeliveryState } from 'ac-ledger-core'; // 投递态判读单点（cr-1939：任务回执与账本读面同一份词表）
+import { RUN_FINISH_LABEL, runDeliveryStateOf, type RunDeliverableFacts, type RunDeliveryState, type RunFinish } from 'ac-ledger-core'; // 投递态判读单点（cr-1939：任务回执与账本读面同一份词表）；收束词人读标注单点（cr-2011：回执头与结束通知同表）
 
 /** System Prompt 装配预览回执（cr-1802）：systemPrompt = 拦截链后终值；sections =
  * 组装面段明细（name / order / owner / text）。终值被 before-run 拦截器整体改写时
@@ -81,12 +81,14 @@ export interface SessionSnapshot {
 /**
  * 任务回执的投递态标注（cr-1931 / cr-1939）：态的判读归 runDeliveryStateOf（ac-ledger-core 单点——
  * 账本读面 / 机制消费方 / 本回执同一份词表），本函数只是态 → 文案的呈现。
+ * cr-2011 文案：只说事实与可行的下一步——载体缺席此前写成「submit 载体未装配…续问或重派」，每份回执都像
+ * 系统故障；续问对无提交面的子也不可行。cr-2012 起点名清单自动补授予载体，缺席只剩三种刻意 / Agent 级成因。
  */
 function deliveryNoteOf(state: RunDeliveryState): string {
   switch (state) {
-    case 'carrier-absent': return '[子任务无提交面：submit 载体未装配，以下内容未经显式提交——按需续问或重派] ';
-    case 'unsubmitted': return '[子任务未显式提交：收束时未调 submit，以下内容未经子 Agent 确认，视为草稿——按需续问或重派] ';
-    case 'blocked': return '[子任务受阻提交] ';
+    case 'carrier-absent': return '[子任务无提交面：该子没有 submit（tools 为空的纯推理子、显式 exclude，或 Agent 未装 submit 行）——以下为普通终稿，不是显式提交] ';
+    case 'unsubmitted': return '[子任务未显式提交：收束时未调 submit，以下内容未经它确认、按草稿对待——要确认就 send_subagent 续问并要求完成后 submit] ';
+    case 'blocked': return '[子任务受阻提交：子声明任务未完成，正文是卡点与下一步建议] ';
     default: return ''; // none（无契约——普通会话）/ submitted（已确认，正文自明）
   }
 }
@@ -1170,8 +1172,14 @@ export class ConversationService extends Service {
    * job 完成唤醒同性质（后台工作完成 → 唤醒发起会话），取同词。
    * 对等 Agent 回执（fromChild=false）维持话语 notice：它有真实说话人
    *（agent_id 归属）且带防自激引导，是会话发言而非机制事件。
+   *
+   * 回执头（cr-2011）：`[子 Agent <身份> <收束态>]`——同壳任务 sender = 本壳自身（此前头部恒为父
+   * Agent 自己的 id，多子并行时分不出谁是谁），身份改取快照 name（executor 角色名 / 自定义名）· 会话
+   * uuid（续聊 / 取终稿的句柄），无名则只出 uuid；存量跨壳形态（sender = 子 Agent id，对桶键不是
+   * 会话句柄）沿用 sender。收束态取 RUN_FINISH_LABEL（与入向结束通知同表）——非 completed 的 run
+   * 不再一律写成「完成」。
    */
-  private async notifyCompletion(env: Envelope, text: string, fromChild: boolean, runId?: string): Promise<void> {
+  private async notifyCompletion(env: Envelope, text: string, fromChild: boolean, runId?: string, finish?: RunFinish): Promise<void> {
     const target = replyConversationOf(env);
     if (target === undefined) return;
     const requestId = 'subagent-done-' + env.requestId;
@@ -1184,7 +1192,12 @@ export class ConversationService extends Service {
       if (subagents?.ticketUpdateNotified?.(env.uuid, runId) === true) return;
     }
     if (fromChild) {
-      const notice = '[子 Agent ' + env.sender + ' 完成]' + (text.trim() === '' ? '（无文本终稿）' : '\n' + text);
+      const inProcess = env.sender === this.agentId;
+      const name = inProcess ? this.readSessionSnapshot(env.uuid)?.name : undefined;
+      const who = !inProcess ? env.sender
+        : name !== undefined && name !== env.uuid ? name + ' · ' + env.uuid : env.uuid;
+      const settled = finish === undefined || finish === 'completed' ? '完成' : RUN_FINISH_LABEL[finish];
+      const notice = '[子 Agent ' + who + ' ' + settled + ']' + (text.trim() === '' ? '（无文本终稿）' : '\n' + text);
       try {
         await this.receiveEnvelope(makeEventEnvelope({
           uuid: target,
@@ -1651,7 +1664,7 @@ export class ConversationService extends Service {
           // 「已确认 / 受阻 / 未提交 / 无提交面」）；cr-1939：判读走 runDeliveryStateOf 单点——
           // 壳侧此前自判四态文案，与账本五态读面口径分叉；载体缺席（载体行未装）与未提交分两态
           const submitNote = deliveryNoteOf(runDeliveryStateOf({ deliverable: deliverableFacts, submission: result.submission }));
-          await this.notifyCompletion(env, submitNote + replyText, true, runId);
+          await this.notifyCompletion(env, submitNote + replyText, true, runId, finish);
         }
         // peer 代答桥回投（cr-1366）：本会话登记了 opened 提问 → 本次终稿即代答
         // 答案。独立于 postReply 的邮局门（deliver() 双层会合本身无邮局也能投）。

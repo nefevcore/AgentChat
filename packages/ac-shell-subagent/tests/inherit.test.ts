@@ -67,6 +67,34 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     expect(inheritSpawnTools([])).toEqual([]);
   });
 
+  describe('cr-2012 投递载体补授予（parent.carrier 在场时）', () => {
+    /** 父装了 submit 行：行集 / 工具面含它、展开为同名工具 */
+    const WITH_SUBMIT: SpawnToolParent = {
+      ...PARENT,
+      rowIds: new Set([...PARENT.rowIds, 'submit']),
+      toolNames: new Set([...PARENT.toolNames, 'submit']),
+      rowTools: { ...PARENT.rowTools, submit: ['submit'] },
+      carrier: 'submit',
+    };
+
+    it('include 路径：授予非空 ∧ 载体行在父面 ∧ 未 exclude ∧ 清单未含 → 追加到末尾（行 id / 工具名 / 带 exclude 三形态）', () => {
+      expect(filterSpawnTools({ include: ['fs-tools'] }, WITH_SUBMIT).granted).toEqual(['fs-tools', 'submit']);
+      expect(filterSpawnTools({ include: ['read', 'math'] }, WITH_SUBMIT).granted).toEqual(['read', 'math', 'submit']);
+      expect(filterSpawnTools({ include: ['fs-tools'], exclude: ['write'] }, WITH_SUBMIT).granted).toEqual(['read', 'edit', 'submit']);
+      expect(filterSpawnTools({ include: ['fs-tools'] }, WITH_SUBMIT).rejected).toEqual([]); // 补授予不进 rejected
+    });
+
+    it('退出开关与边界：显式 exclude 不补；清单已含不重复；空授予（纯推理子 / 减光）不补；父未装行不补；carrier 缺席不补；继承路径不补', () => {
+      expect(filterSpawnTools({ include: ['read'], exclude: ['submit'] }, WITH_SUBMIT).granted).toEqual(['read']); // 明确不要
+      expect(filterSpawnTools({ include: ['fs-tools', 'submit'] }, WITH_SUBMIT).granted).toEqual(['fs-tools', 'submit']); // 不重复
+      expect(filterSpawnTools({ include: [] }, WITH_SUBMIT).granted).toEqual([]);
+      expect(filterSpawnTools({ include: ['fs-tools'], exclude: ['fs-tools'] }, WITH_SUBMIT).granted).toEqual([]);
+      expect(filterSpawnTools({ include: ['fs-tools'] }, { ...WITH_SUBMIT, rowIds: PARENT.rowIds }).granted).toEqual(['fs-tools']); // 父未装 submit 行
+      expect(filterSpawnTools({ include: ['fs-tools'] }, PARENT).granted).toEqual(['fs-tools']); // carrier 缺席 = 纯库调用方自决
+      expect(filterSpawnTools(undefined, WITH_SUBMIT).granted).toEqual(PARENT.inheritBase); // 继承路径：载体行 id 本在 inheritBase
+    });
+  });
+
   it('convInheritOf（cr-1082 access 臂退役；cr-1794 issueSubmit 退役）：仅 browserTier 层级映射；access/tc-*/issueSubmit 无继承面', () => {
     const full = convInheritOf({ access: 'full-access', toolMode: 'tc-programmatic', browserTier: 'inject', issueSubmit: 'enabled' });
     expect(full).toEqual({ browserLevel: 'inject' }); // access 不继承（子档位 = 沙箱常量）

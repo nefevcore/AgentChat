@@ -50,7 +50,7 @@ import { effectiveToolMode, isModeToolFace } from 'ac-agents';
 import { buildExecutorsBlock, executorsFingerprint } from 'ac-executor-core';
 import { nearestName } from 'ac-tool-disclosure';
 import { inReplay, parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
-import { filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
+import { DELIVERY_CARRIER, filterSpawnTools, inheritSpawnTools, convInheritOf, spawnToolsOf, spawnChainDepth, subagentGuidanceText, SUBAGENT_DISPATCH_GUIDANCE, type SpawnChainLink, type SpawnToolSpec } from './inherit.ts';
 import { DEFAULT_MAX_DEPTH, DEFAULT_STALL_NOTIFY_MS, DEFAULT_TICKET_WAITING_TIMEOUT_MS } from './defaults.ts';
 import { briefOf, renderTaskBrief, type TaskBrief } from './brief.ts';
 import { ExecutorRegistry } from './executors.ts';
@@ -162,7 +162,7 @@ function resultOf(reply: SubagentReply): Record<string, unknown> {
     ...(reply.status !== undefined ? { status: reply.status } : {}),
     ...(reply.artifacts !== undefined ? { artifacts: reply.artifacts } : {}),
     ...(reply.delivery === 'unsubmitted' ? { note: '子 Agent 收束时未调 submit（未显式提交）——以上内容未经它确认，按草稿对待；需要确认交付就 send_subagent 续问并要求完成后 submit' } : {}),
-    ...(reply.delivery === 'carrier-absent' ? { note: '子 Agent 会话无提交面（未装 submit 能力行）——以上内容为普通终稿，不是子 Agent 经 submit 确认的交付' } : {}),
+    ...(reply.delivery === 'carrier-absent' ? { note: '子 Agent 会话无提交面（它没有 submit：tools 为空的纯推理子、显式 exclude，或本 Agent 未装 submit 行）——以上内容为普通终稿，不是经 submit 确认的交付' } : {}),
   };
 }
 
@@ -1076,6 +1076,9 @@ export class ShellSubagentService extends Service {
       forbidden: new Set(['run-code', ...expand(['run-code'])]),
       rowTools,
       inheritBase: inheritSpawnTools([...parentRowIds].filter((id) => capabilityIds.has(id))),
+      // cr-2012：投递载体随契约不随点名清单——任务会话 deliverable.via 恒 submit，角色 tools / 显式 tools
+      // 漏写它时按 filterSpawnTools 规则补授予（父装了 submit 行 ∧ 授予非空 ∧ 未 exclude）；不回报 note
+      carrier: DELIVERY_CARRIER,
     });
     const filtered = rejected.length > 0 ? rejected : undefined;
     // 会话设置继承面（与铸子路径同源）
@@ -1087,15 +1090,17 @@ export class ShellSubagentService extends Service {
       : {};
     // cr-1920：子的工具调用模式跟随父**生效**模式（会话覆盖 ?? Agent 档——与 effectiveToolMode
     // 同口径）：父 tc-programmatic → 子 tc-programmatic（run_code 入口在，SDK 投影按上方
-    // 物化清单收窄）；父 tc-base → 子 tc-base（run_code 不进面）。继承路径专用。
+    // 物化清单收窄）；父 tc-base → 子 tc-base（run_code 不进面）。
     // 只固化核心三词（SessionSnapshot.toolMode 词面；生态扩展档不落——子与父同一 Agent，
     // 回落 Agent 档即等价继承）。ToolMode 是开放词（string & {} 吸收字面量），收窄走运行时集合。
     const CORE_TOOL_MODES: ReadonlySet<string> = new Set(['tc-none', 'tc-base', 'tc-programmatic']);
-    // 继承 / 减法形态（include 缺席——{exclude} 单独出现同属继承路径的减法）才继承父模式；点名清单走 Agent 档
-    const parentToolMode: string | undefined = toolsSpec?.include === undefined
-      ? effectiveToolMode(parent, input.replyConversation, { convSettings })
-      : undefined;
-    const snapshotToolMode = parentToolMode !== undefined && CORE_TOOL_MODES.has(parentToolMode) ? parentToolMode : undefined;
+    // cr-2011：任何 tools 形态都继承父模式——模式是父的形态属性，授予清单只收窄 SDK 投影。此前点名清单
+    //（含 executor 角色 tools，cr-1968）走 Agent 档：程序化会话派出的角色子没有 run_code。授予为空
+    //（纯推理子）固化 tc-none——零工具承诺在任何父模式下成立（入口不吃行集收窄，tc-programmatic 下
+    // 空面仍会合成 run_code 入口）
+    const parentToolMode = effectiveToolMode(parent, input.replyConversation, { convSettings });
+    const snapshotToolMode = tools.length === 0 ? 'tc-none'
+      : CORE_TOOL_MODES.has(parentToolMode) ? parentToolMode : undefined;
     const inherit = convInheritOf(convOf);
     const workspace = this.ctx.get('workspace', false) as
       | { conversationWorkspaceRoot?(cid?: string): string | null | undefined }
@@ -1142,7 +1147,7 @@ export class ShellSubagentService extends Service {
       ...(typeof anchor === 'string' && anchor !== '' ? { workdir: anchor } : {}),
       ...(inherit.browserLevel !== undefined ? { levels: { browser: inherit.browserLevel } } : {}),
       ...(inherit.approval !== undefined ? { approval: inherit.approval } : {}), // cr-1393：审批继承
-      ...(snapshotToolMode !== undefined ? { toolMode: snapshotToolMode as 'tc-none' | 'tc-base' | 'tc-programmatic' } : {}), // cr-1920：继承路径固化父工具模式
+      ...(snapshotToolMode !== undefined ? { toolMode: snapshotToolMode as 'tc-none' | 'tc-base' | 'tc-programmatic' } : {}), // cr-1920 / cr-2011：固化父工具模式（任何 tools 形态；空授予 tc-none）
     });
     this.inProcessTasks.add(uuid);
     // cr-1970：票登记（子快照写好后、投递之前——派活条目诞生即带会话键；工具面已前置校验，
@@ -1781,7 +1786,7 @@ export class ShellSubagentService extends Service {
           brief: { type: 'object', description: '结构化任务书（四要素均可选、建议齐备）——渲染进首信正文【任务书】块（置于 task 之前）；未给的槽会标注「派活方未指定」并要求子 Agent 按任务正文合理解释、在产出中注明假设', properties: { objective: { type: 'string', description: '目标：要做成什么' }, output_format: { type: 'string', description: '输出格式：产出形态（如 Markdown 报告 / JSON 清单 / 文件路径 + 摘要）' }, boundaries: { type: 'string', description: '边界：做什么 / 不做什么、与其他并行任务的互斥范围' }, done_when: { type: 'string', description: '完成判据：怎样算做完（可验证的条件）' } } },
           executor: { type: 'string', description: '怎么当：执行者角色名（<available_executors> 清单里的 name——define_executor 固化的模板）。角色为底、显式参数完全替代：system / tools / model 未显式传入时取角色正文 / 角色 tools / 角色 model，name 缺省取角色名；显式传入即替代对应字段（tools 替代但仍须 ⊆ 你的面）。角色 tools 在 spawn 时就地求值进快照——之后改 / 删角色文件不影响本任务' },
           name: { type: 'string', description: '子 Agent 名称（同壳任务形态）。缺省 = executor 角色名；无角色时为会话 uuid' },
-          tools: toolsParam('子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（子 Agent 不能程序化编排）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面（run_code 随你的工具调用模式继承——你是程序化模式则子也是，SDK 投影按继承清单收窄）；传空数组 [] = 纯推理子 Agent（零工具）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错'),
+          tools: toolsParam('子 Agent 可用的工具面——词形 = 行 id（如 fs-tools / shell-tools / math）或工具名（如 read / pwsh），与 Agent 配置的 rows 同词法：数组 = 点名清单；{include} 同义；{exclude} = 从继承面（你的行集）减去；{include, exclude} = 点名清单减 exclude。行 id 与工具名并列合法（exclude 里写行 id = 整行工具都减）。须是你有权分派的能力的子集——未命中 / 越权 / 幻觉词会被过滤并回报；run_code 行恒不可派（它是工具调用模式的入口，不是可派的工具——子的工具调用模式恒随你的生效模式，与 tools 怎么给无关：你是程序化模式则子也是，run_code 入口在、SDK 投影按授予清单收窄）。缺省不传 = executor 在场时取角色的 tools，否则继承你的工具面；传空数组 [] = 纯推理子 Agent（零工具，固化无工具模式）。submit 不必写：它是任务会话的投递载体，父装有 submit 行且未 exclude 时自动授予（纯推理子除外；exclude submit = 明确不要）。executor 在场时显式传入完全替代角色的 tools（替代但仍须 ⊆ 你的面）。子能否再派由递归深度上限决定（settings.subagent.maxDepth）——子到上限时 spawn_subagent 对它报错'),
           system: { type: 'string', description: '子 Agent 的 system prompt（人设/行为约束）。传入即固化（跨轮/跨重启）并完全接管人格语义——不继承父 Agent 的人设与 persona 配置；缺省 = executor 在场时取角色正文，否则继承父。executor 在场时显式传入完全替代角色正文' },
           model: { type: 'string', description: '子 Agent 的模型（连接池里的模型名——name@model 或裸模型名，list_models 列可用清单；不在池内直接报错）。缺省 = executor 角色的 model，再缺省继承发起会话的模型覆盖 ?? 父 Agent 档' },
           wait_time: { type: 'number', description: '正值 = 阻塞等首条任务终稿、结果随本次返回值交付（秒；超时返回已转后台，回执仍会自动回到本会话，不必再用 subagents 等它）。要「同步拿结果」用本参数——续聊 / 查询参数属 send_subagent / subagents，本工具不接受', minimum: 0 },
@@ -1904,7 +1909,7 @@ export class ShellSubagentService extends Service {
     this.ctx.tools.register({
       name: 'subagents',
       description:
-        '子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕，active = 只列在飞〔排障查占位〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话工具面恒有 submit，自动回投的完成回执同款标注）。',
+        '子 Agent 查询面。无 subagent_id = 列清单（query 按 id/名称子串过滤；缺省只列当前会话派生的，all = 跨会话 + 无会话归属的历史条目〔origin_session 标注发起会话〕，active = 只列在飞〔排障查占位〕；sessions = 会话实例面——本 Agent 发起的全部任务会话〔同壳委派 ∪ 存量铸子〕）。有 subagent_id 且 timeout_s > 0 = 短超时收取终稿（本质是查询动作：已收束即返最新终稿；落空返回 pending + 子状态快照）；否则 = 零等待快照（state〔running/idle/exited/aborted/detached/archived〕+ progress 进度统计〔steps/tokens/tool_calls/最近步龄——账本步投影现算、四数同源，直观确认子确实在前进；progress_available=false 表示读不到（不是 0），此时看 progress_unavailable_reason〕+ interaction_id / questions 待答提问 + hint 下一步引导——据 hint 决定续等/代答/重发/收割，勿凭猜测处置；随时可查不打扰子运行）。回执 result 带 submitted：true = 子已经 submit 显式交付（status=blocked 为受阻提交、artifacts 为产出物坐标）；false = 子收束时未调 submit——内容未经它确认，按草稿对待，要确认交付就 send_subagent 续问并要求完成后 submit（任务会话缺省带 submit——继承面原样含它、点名清单自动补授予；只有纯推理子 / 显式 exclude submit / Agent 未装 submit 行时才没有提交面，回执照常标注；自动回投的完成回执同款标注）。',
       parameters: {
         type: 'object',
         properties: {
@@ -2042,7 +2047,7 @@ export class ShellSubagentService extends Service {
           name: { type: 'string', description: '角色名（kebab-case，如 code-reviewer；与文件名同——spawn_subagent 的 executor 参数与清单行都用它）' },
           description: { type: 'string', description: '一两句：什么任务该派它（何时用）——编排者据此委派，清单行只显示这一句。不写「是什么」（角色定位 / 人设 / 行为约束属于 system）。≤ 200 字' },
           system: { type: 'string', description: '角色正文 = 子 Agent 的 system prompt（角色定位 / 专业人设 / 输出约束——与 spawn_subagent 的 system 参数同义；具体任务不写在这里）' },
-          tools: toolsParam('角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报'),
+          tools: toolsParam('角色的工具面（与 spawn_subagent.tools 同词法：行 id / 工具名数组，或 {include, exclude}）；缺省 = 继承派活方面。只校验词形——是否 ⊆ 父面在 spawn 时求值并回报。submit 不必写——它是任务会话的投递载体，spawn 时自动补授予（exclude submit = 明确不要）'),
           model: { type: 'string', description: '角色指定的模型（连接池里的模型名——name@model 或裸模型名，list_models 列可用清单；不在池内直接报错）；缺省 = 继承发起会话的模型' },
         },
         required: ['name', 'description', 'system'],

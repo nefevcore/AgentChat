@@ -163,6 +163,21 @@ describe('cr-1968 spawn_subagent executor：角色为底、显式完全替代', 
     } finally { await t.dispose(); }
   });
 
+  it('cr-2011：子的工具调用模式恒随父——角色 tools / 显式点名清单此前走 Agent 档（程序化会话派出的角色子无 run_code）；空授予固化 tc-none', async () => {
+    // 父 Agent 档 tc-programmatic（树里无 convSettings 覆盖——effectiveToolMode 读 Agent 档）
+    writeAgentConfig(ROOT, { id: 'a', model: 'mock-1', toolMode: 'tc-programmatic' } as never, { shellRows: SHELL_ROWS.map((r) => ({ ...r, path: undefined })) });
+    const t = await boot();
+    try {
+      await defineReviewer(t);
+      await t.tools.spawn_subagent!.execute({ task: '审一下', executor: 'reviewer' }, CALL);
+      expect(t.snapshots[0]).toMatchObject({ tools: ['fs-tools'], toolMode: 'tc-programmatic' }); // 角色 tools = 点名清单，模式仍随父
+      await t.tools.spawn_subagent!.execute({ task: 'x', executor: 'reviewer', tools: ['read'] }, CALL);
+      expect(t.snapshots[1]).toMatchObject({ tools: ['read'], toolMode: 'tc-programmatic' }); // 显式点名清单同
+      await t.tools.spawn_subagent!.execute({ task: 'x', executor: 'reviewer', tools: [] }, CALL);
+      expect(t.snapshots[2]).toMatchObject({ tools: [], toolMode: 'tc-none' }); // 纯推理子：零工具承诺在任何父模式下成立
+    } finally { await t.dispose(); }
+  });
+
   it('L6②：model 优先级第三层 = 发起会话覆盖——executor 与显式都缺席时快照取 convSettings 的 model；角色 model 在场则角色优先', async () => {
     const t = await boot({ convModel: 'mock-conv' });
     try {
