@@ -1,6 +1,6 @@
 {
- "scannedHead": "551146d2a3bc77306e61cf124680a5b3d59fe46d",
- "generatedAt": "2026-12-25T19:48:17.568Z",
+ "scannedHead": "ecc7d632dfe29dae8684b0cf07877e9d812dbb1a",
+ "generatedAt": "2026-12-25T19:49:10.166Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15454,6 +15454,16 @@
     "sha": "551146d2a3bc77306e61cf124680a5b3d59fe46d",
     "date": "2026-12-26",
     "subject": "fix(usage): cr-2021 对账回填 × 在途帧竞态双计——入账口按 (agent, runId) 幂等 + 对账 grace 让位 + 对拍身份同源"
+   },
+   {
+    "sha": "ecc7d632dfe29dae8684b0cf07877e9d812dbb1a",
+    "date": "2026-12-26",
+    "subject": "docs(cr): cr-2021 详情补记——三对回填重复行已按用户裁决物理删除，流水重复键归零"
+   },
+   {
+    "sha": "a6ee9c799e8fd60ad872e6294cb967b4a98c9a4e",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2021）"
    }
   ],
   "2022": [
