@@ -5524,6 +5524,24 @@
     "#test"
    ],
    "refs": []
+  },
+  "2024": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1991
+   ]
+  },
+  "2025": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1854
+   ]
   }
  }
 }
