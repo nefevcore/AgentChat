@@ -40,7 +40,7 @@ import { runNativeOpen } from 'ac-workspace/src/native-open.ts';
 import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac-workspace/src/open-targets.ts';
 import { assocIconOfExt, folderIconOf } from 'ac-workspace/src/file-assoc-icons.ts';
 import { readCatalog } from 'ac-rowset-core';
-import { isPairKey } from 'ac-conv-keys'; // cr-1854：对桶键形判别（矩阵只展开对桶会话）
+import { parseKey } from 'ac-conv-keys'; // cr-1854 / cr-2025：对桶与群成员流的键形判别（矩阵展开的会话键集合）
 import type { LedgerWindows } from 'ac-session-index'; // cr-1854：账本级时间窗计数形状（纯类型）
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
 import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
@@ -1304,8 +1304,9 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   //     stat 扫；周期空闲对账兜底外部写（crash 壳收束尾部 / 绕过通知的写）。
   // cr-1854 双账本：载荷 = 账本行 ledgers[]（对桶会话 × 账本持有人域——矩阵格
   //   (行,列) = 行端点账本中的该会话：发言 / 时间窗 / 字节 / 活跃时刻；两端账本
-  //   各算各的，上下三角不再对称）。只展开对桶会话（矩阵唯一消费面；singles /
-  //   群读面各有归属，旧全量 conversations[] 无读侧）；messageCount / windows =
+  //   各算各的，上下三角不再对称）。展开对桶会话 + 在册群成员流（cr-2025：格
+  //   (成员, 群) = 该成员在群内的私有流账本——群具备轨迹，故入列轴；孤儿流不入；
+  //   singles 读面另有归属，旧全量 conversations[] 无读侧）；messageCount / windows =
   //   sessionIndex 账本级 SQL 只读聚合（行摘除 = 0 / 缺省，色阶回退总量）；
   //   时间窗随墙钟老化 → 指纹带 5 分钟时间桶。
   // cr-1855 上下文热力：账本行附 contextTokens（ledgerStats 活跃代估算）+ maxContextTokens
@@ -1414,19 +1415,25 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     ].join('::');
     const digest = hashFingerprint(fingerprint);
     lastRunsDigest = digest;
-    // 账本级展开（cr-1854）：只展开对桶会话（两端 ~ 键形；群成员流
-    // g-<gid>~<member> 键面同形但归群读面——不入矩阵）。messageCount / windows =
-    // sessionIndex 账本级 SQL 只读聚合（未入账 = 0 / 缺省——轮询 / 帧驱动 /
-    // warm-up 三通道分钟内补齐，冷首拍短暂；行摘除 = 无统计面，色阶回退总量）；
+    // 账本级展开（cr-1854）：两段 ~ 键形的会话——对桶会话照旧；g- 开头 = 群成员流
+    // g-<gid>~<member>（parseKey 落 pair，left = 群 id），仅当 left 命中在册群 id 集合才入
+    //（cr-2025）——孤儿流（群已注销、目录残留）不入，与 activity 分类同以在册为准。
+    // messageCount / windows = sessionIndex 账本级 SQL 只读聚合（未入账 = 0 / 缺省——轮询 /
+    // 帧驱动 / warm-up 三通道分钟内补齐，冷首拍短暂；行摘除 = 无统计面，色阶回退总量）；
     // size / updatedAt = 该域三源文件账面。时间片让出保留（cr-980 #2）。
-    const pairIds = [...new Set(convsMeta.map((c) => c.cid).filter((cid) => isPairKey(cid) && !cid.startsWith('g-')))].sort();
-    const pairSet = new Set(pairIds);
-    const statsOf = new Map((index !== undefined ? index.ledgerStats(pairIds, Date.now()) : []).map((s) => [s.conv + '@' + s.domain, s]));
+    const groupIds = new Set(groups.map((g) => g.id));
+    const inMatrix = (cid: string): boolean => {
+      const shape = parseKey(cid);
+      return shape.shape === 'pair' && (!cid.startsWith('g-') || groupIds.has(shape.left));
+    };
+    const matrixCids = [...new Set(convsMeta.map((c) => c.cid).filter(inMatrix))].sort();
+    const matrixCidSet = new Set(matrixCids);
+    const statsOf = new Map((index !== undefined ? index.ledgerStats(matrixCids, Date.now()) : []).map((s) => [s.conv + '@' + s.domain, s]));
     const ledgers: Array<{ conversationId: string; domain: string; messageCount: number; size: number; updatedAt: number; windows?: LedgerWindows; contextTokens?: number; maxContextTokens?: number }> = [];
     const budgetBeat: BudgetBeatCache = new Map();
     let sliceAt = Date.now();
     for (const c of convsMeta) {
-      if (!pairSet.has(c.cid)) continue;
+      if (!matrixCidSet.has(c.cid)) continue;
       const stat = statsOf.get(c.cid + '@' + c.domain);
       ledgers.push({
         conversationId: c.cid, domain: c.domain, messageCount: stat?.speech ?? 0, size: c.size, updatedAt: c.mtimeMs,
@@ -1449,7 +1456,8 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       generatedAt: Date.now(),
       ledgers,
       activity,
-      // 群面（cr-579）：主线 runs/snapshot groups 同形（矩阵视图成员轴 + 名册合成）
+      // 群面（cr-579）：主线 runs/snapshot groups 同形——在册群全体进矩阵列轴（cr-2025：
+      // 成员流账本的列端点；members 随载，群读面同源）
       groups: groups.map((g) => ({
         groupId: g.id,
         name: g.name,

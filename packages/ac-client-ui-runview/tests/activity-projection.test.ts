@@ -71,6 +71,37 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
     expect(s.coverage.pairSessions).toBe(2);
   });
 
+  it('列轴加群（cr-2025）：在册群全体进 groups（kind group，无成员流也占列）；成员流账本行 → group~gid / 持有人 = 成员 / peer = 群；他域行与非名册持有人丢弃；pairSessions 只数对桶', () => {
+    const s = toRunsSnapshot({
+      ledgers: [
+        { conversationId: 'g-1~alpha', domain: 'alpha', messageCount: 4, size: 400, updatedAt: 5, windows: { h1: 1, d1: 4, d3: 4, d7: 4, d30: 4 }, contextTokens: 50, maxContextTokens: 1000 },
+        { conversationId: 'g-1~beta', domain: 'beta', messageCount: 2, size: 200, updatedAt: 6 },
+        // 持有人 ≠ 右段成员（他域投递行）→ 无行可落
+        { conversationId: 'g-1~alpha', domain: 'beta', messageCount: 9, size: 900, updatedAt: 9 },
+        // 持有人不在名册 → 无行可落
+        { conversationId: 'g-1~ghost', domain: 'ghost', messageCount: 1, size: 10, updatedAt: 1 },
+        // 孤儿群流（群不在册）→ 不认（宿主已滤，前端同口径）
+        { conversationId: 'g-gone~alpha', domain: 'alpha', messageCount: 1, size: 10, updatedAt: 1 },
+        // 对桶行不受影响
+        { conversationId: 'alpha~beta', domain: 'alpha', messageCount: 3, size: 300, updatedAt: 7 },
+      ],
+      activity: [],
+      groups: [{ groupId: 'g-1', name: '群一', memberCount: 3 }, { groupId: 'g-2', name: '群二', memberCount: 1 }],
+    } satisfies PRunsSnapshot, AGENTS);
+    expect(s.groups).toEqual([
+      { id: 'g-1', name: '群一', kind: 'group', memberCount: 3 },
+      { id: 'g-2', name: '群二', kind: 'group', memberCount: 1 },
+    ]);
+    expect(s.ledgers).toEqual([
+      { key: 'group~g-1', owner: 'alpha', peer: 'g-1', messageCount: 4, lastActivity: 5, bytes: 400, windows: { h1: 1, d1: 4, d3: 4, d7: 4, d30: 4 }, contextTokens: 50, maxContextTokens: 1000 },
+      { key: 'group~g-1', owner: 'beta', peer: 'g-1', messageCount: 2, lastActivity: 6, bytes: 200 },
+      { key: 'chat~alpha~beta', owner: 'alpha', peer: 'beta', messageCount: 3, lastActivity: 7, bytes: 300 },
+    ]);
+    // 行轴不含群（群只有列）；覆盖面只数对桶
+    expect(s.members.some((m) => m.kind === 'group')).toBe(false);
+    expect(s.coverage.pairSessions).toBe(1);
+  });
+
   it('sessionActivityCount：快照缺席（域件未装载 / 首拉前）= 0 → 徽章不渲染', () => {
     expect(sessionActivityCount(null)).toBe(0);
     expect(sessionActivityCount(undefined)).toBe(0);

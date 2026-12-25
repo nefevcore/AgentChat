@@ -1,7 +1,9 @@
 // AgentChat — 矩阵快照（主区视图：由右侧栏「运行跟踪」面板标题栏的「矩阵快照」入口打开）
 //
 // 头部：标题 + 日期范围筛选 + 图例（少 ■■■■■■ 多）+ 快照时间。矩阵：
-//   · 轴集合 = Agent 清单 ∪ user（2026-09-21 收窄——两轴只含真实会话端点）；轴标签用头像；
+//   · 轴集合（cr-2025 列轴加群）：行轴 = Agent 清单 ∪ user（2026-09-21 收窄——真实会话端点）；
+//     列轴 = 行轴 ∪ 在册群——群只有列（群无自有账本），格 (成员, 群) = 该成员在群内的私有流
+//     账本；在册群全体占列（轴不随数据闪）；轴标签用头像，群列 = users 群标识；
 //   · 会话有方向（cr-1854 双账本）：格 (行=R, 列=C) = R 域账本中的 R~C 会话——入站 / 自著 /
 //     轨迹 / 压缩史两端各记各的，上下三角不再对称（cr-1852 对称同色态随之退役）；自会话落
 //     对角线；两端账本格都指向同一会话（点击同归）；
@@ -13,8 +15,9 @@
 //   · hover：十字聚焦分级 —— hover 格细主色描边，十字行列次高亮，其余区域置灰；tooltip
 //     跟随鼠标（两端点 / 范围内与总量 / 活跃时间）；
 //   · 点击格子 → 主区切到该会话（显式导航互斥：进入即收矩阵）：viewer 参与的 pair → 直接
-//     对话（显式加载 direct 历史，修复从矩阵进入时空白会话的 bug）；其余 → ConversationView
-//     readonly 形态（会话对只读视角：双方左气泡，视角由矩阵快照入口拥有）。
+//     对话（显式加载 direct 历史，修复从矩阵进入时空白会话的 bug）；群格 → 进群（群服务
+//     selectGroup，RunTrackingPanel 跳转同款仪式）；其余 → ConversationView readonly 形态
+//     （会话对只读视角：双方左气泡，视角由矩阵快照入口拥有）。
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
@@ -28,7 +31,7 @@ import { useChatStore, VIEWER_ID, traceSwitch, fmtTokenCount } from 'ac-client-u
 import type { RunsSnapshot, RunsMember, RunsLedger, WindowCounts } from './index.ts';
 
 const roster = useRosterCore();
-const groupSvc = useClientContext()?.groups; // deselectGroup（进 1v1 前清群选中）
+const groupSvc = useClientContext()?.groups; // 群服务面：群格进群（selectGroup / 清单未载 init，cr-2025）+ 进 1v1 前 deselectGroup
 const singlesBoard = useClientContext()?.singleBoard;
 const ui = useUiStore();
 // runview 域投影（M27 S2）：跨域消费走客户端服务面（ctx.runs）——
@@ -98,14 +101,18 @@ function windowValue(s: { messageCount: number; windows?: WindowCounts }): numbe
  */
 const RANGE_CAP: Record<RangeId, number> = { h1: 30, d1: 100, d3: 300, d7: 600, d30: 1500, all: 3000 };
 
-// 轴序：agent 前、user(virtual) 殿后（投影管线只产此二形态）
-const KIND_RANK: Record<RunsMember['kind'], number> = { agent: 0, virtual: 1 };
+// 轴序：agent 前、user(virtual) 殿后（行轴 = 投影 members 只产此二形态）；group 只在列轴殿后
+const KIND_RANK: Record<RunsMember['kind'], number> = { agent: 0, virtual: 1, group: 2 };
 
-/** 轴成员：按类别分组 + 组内 AgentID 字典序（与目录扫描/名册返回序
+/** 轴成员排序：按类别分组 + 组内 id 字典序（与目录扫描/名册返回序
  *  无关——两轴同源同序，行列对角线稳定） */
-const axis = computed<RunsMember[]>(() =>
-  [...(snapshot.value?.members ?? [])]
-    .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || a.id.localeCompare(b.id, undefined, { numeric: true })));
+const sortAxis = (ms: RunsMember[]): RunsMember[] =>
+  [...ms].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+/** 行轴 = Agent 端点（含 user）；列轴 = 行轴 ∪ 在册群（cr-2025：群只有列——群无自有账本，
+ *  格 (成员, 群) = 成员在群内的私有流账本；群排末、按 id 稳定排序，前段与行轴逐位相同） */
+const rowAxis = computed<RunsMember[]>(() => sortAxis(snapshot.value?.members ?? []));
+const colAxis = computed<RunsMember[]>(() => [...rowAxis.value, ...sortAxis(snapshot.value?.groups ?? [])]);
 
 interface MatrixCell {
   row: RunsMember;
@@ -121,17 +128,20 @@ interface MatrixCell {
   contextRatio?: number;
 }
 
-/** 账本行索引：owner|peer 有向键——(R,C) 与 (C,R) 各取各的账本 */
+/** 账本行索引：列类别 + owner|peer 有向键——(R,C) 与 (C,R) 各取各的账本。列类别必须入键
+ *  （cr-2025）：Agent id 创建闸不拒 g- 前缀（ac-agents-core write.ts 只拒 ~ / 端点保留字 /
+ *  预设词形），群 g-x 与同名 Agent 可共存——pair 账本 (a, g-x) 与群成员流账本 (a, g-x)
+ *  同 owner|peer 会撞键；账本行 key 前缀（chat~ / group~）即列类别 */
+function cellKey(owner: string, peer: string, group: boolean): string { return (group ? 'g|' : 'p|') + owner + '|' + peer; }
+
 const ledgerMap = computed(() => {
   const m = new Map<string, RunsLedger>();
-  for (const l of snapshot.value?.ledgers ?? []) m.set(cellKey(l.owner, l.peer), l);
+  for (const l of snapshot.value?.ledgers ?? []) m.set(cellKey(l.owner, l.peer, l.key.startsWith('group~')), l);
   return m;
 });
 
-function cellKey(owner: string, peer: string): string { return owner + '|' + peer; }
-
 function cellOf(row: RunsMember, col: RunsMember): MatrixCell | null {
-  const ledger = ledgerMap.value.get(cellKey(row.id, col.id));
+  const ledger = ledgerMap.value.get(cellKey(row.id, col.id, col.kind === 'group'));
   if (!ledger) return null;
   return {
     row, col, ledger,
@@ -147,11 +157,12 @@ function cellOf(row: RunsMember, col: RunsMember): MatrixCell | null {
 interface CellView { col: RunsMember; cell: MatrixCell | null; diag: boolean; j: number }
 interface RowView { row: RunsMember; i: number; cells: CellView[] }
 
-const matrixRows = computed<RowView[]>(() => axis.value.map((row, i) => ({
+const matrixRows = computed<RowView[]>(() => rowAxis.value.map((row, i) => ({
   row,
   i,
-  // 有向落格：(i,j) = 行端点账本、(j,i) = 列端点账本——同一会话两份账本，色阶可不同
-  cells: axis.value.map((col, j): CellView => ({ col, cell: cellOf(row, col), diag: j === i, j })),
+  // 有向落格：(i,j) = 行端点账本、(j,i) = 列端点账本——同一会话两份账本，色阶可不同；
+  // diag 按 j === i：列轴前段与行轴逐位相同，群列永不落对角线
+  cells: colAxis.value.map((col, j): CellView => ({ col, cell: cellOf(row, col), diag: j === i, j })),
 })));
 
 /**
@@ -291,10 +302,22 @@ const tipStyle = computed(() => {
   };
 });
 
-// ── 点击格子 → 主区切到该会话（两端账本格指向同一会话）──
+// ── 点击格子 → 主区切到该会话（两端账本格指向同一会话；群格进群）──
 function openCell(mr: RowView, v: CellView) {
   if (!v.cell) return;
   const { row, col } = v.cell;
+
+  // 群格 → 进群（RunTrackingPanel.jumpTo 群分支同款仪式）：清 Agent / 独立会话选中；
+  // 群清单未载该群则先拉（init 幂等——已初始化只刷列表，选中不等拉取）；进入即收矩阵
+  if (col.kind === 'group') {
+    traceSwitch('click-matrix', 'group:' + col.id);
+    roster.activeAgentId.value = '';
+    singlesBoard?.deselectSingle();
+    if (!groupSvc?.groups.value.some(g => g.group_id === col.id)) groupSvc?.init();
+    groupSvc?.selectGroup(col.id);
+    ui.exitOverlays();
+    return;
+  }
 
   // viewer 参与的 pair → 直接对话（右气泡 = 用户侧）。
   // 矩阵入口没有经过列表中转，必须显式加载 direct 历史 + 订阅流式
@@ -368,26 +391,34 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
     <div class="tab-body">
       <div class="matrix-scroll">
         <div class="matrix-wrap" @mouseleave="clearHover" @mousemove="onCellMove">
-          <div v-if="axis.length === 0" class="empty">暂无成员{{ snapshot ? '' : '（加载中…）' }}</div>
+          <div v-if="rowAxis.length === 0" class="empty">暂无成员{{ snapshot ? '' : '（加载中…）' }}</div>
           <div
             v-else
             ref="gridEl"
             class="matrix-grid"
             :class="{ 'cross-active': !!hover }"
-            :style="{ gridTemplateColumns: `${CROSS.headW}px repeat(${axis.length}, var(--cell))` }"
+            :style="{ gridTemplateColumns: `${CROSS.headW}px repeat(${colAxis.length}, var(--cell))` }"
           >
             <!-- 十字底色带（整行/整列铺色，画在格子图层之下：格子底色不透明，色带只透出在 gap；
                  十字上的无数据格由 .hl 同色点亮补回通道 —— 高亮不触碰浓度色；绝对定位不占 grid 单元） -->
             <div v-if="track" class="cross-track cross-row" :style="{ top: `${track.row.top}px`, height: `${track.row.height}px` }"></div>
             <div v-if="track" class="cross-track cross-col" :style="{ left: `${track.col.left}px`, width: `${track.col.width}px` }"></div>
-            <!-- 角 + 列头（头像，sticky 顶；hover 十字高亮） -->
+            <!-- 列轴群段分隔线（cr-2025）：末 Agent 列与首个群列之间 gap 中央的一道竖线。坐标与 CROSS
+                 色带同一系：末 Agent 格右缘 = headW + n×(cell+gap)（格 k 左缘 = headW + gap + k×(cell+gap)），
+                 gap 宽 gap → 线落右缘 + floor(gap/2)；负向取值会落进末 Agent 格内被格子盖住 -->
+            <div
+              v-if="colAxis.length > rowAxis.length"
+              class="col-sep"
+              :style="{ left: `${CROSS.headW + rowAxis.length * (CROSS.cell + CROSS.gap) + Math.floor(CROSS.gap / 2)}px` }"
+            ></div>
+            <!-- 角 + 列头（头像，sticky 顶；hover 十字高亮；列轴末段 = 群：users 群标识 + 成员数 title） -->
             <div class="corner"></div>
             <div
-              v-for="(m, j) in axis" :key="'c-' + m.id"
+              v-for="(m, j) in colAxis" :key="'c-' + m.kind + '-' + m.id"
               class="col-head" :class="{ hl: headActive('col', j) }"
-              :title="`${m.name}（${m.id}）`"
+              :title="m.kind === 'group' ? `${m.name}（群 · ${m.memberCount ?? 0} 人）` : `${m.name}（${m.id}）`"
             >
-              <Avatar :src="memberAvatar(m)" :name="m.name" :size="26" />
+              <Avatar :src="memberAvatar(m)" :name="m.name" :size="26" :fallback-icon="m.kind === 'group' ? 'users' : undefined" />
             </div>
             <!-- 行头（头像 + 名称，sticky 左）+ 格子（有账本即可交互，两端账本格同归一会话） -->
             <template v-for="mr in matrixRows" :key="'r-' + mr.row.id">
@@ -396,7 +427,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
                 <span class="row-head-name">{{ mr.row.name }}</span>
               </div>
               <div
-                v-for="v in mr.cells" :key="`cell-${mr.row.id}-${v.col.id}`"
+                v-for="v in mr.cells" :key="`cell-${mr.row.id}-${v.col.kind}-${v.col.id}`"
                 class="cell"
                 :class="[densityClass(v.cell), { diag: v.diag, hl: inCross(mr, v), 'has-data': !!v.cell }]"
                 @mouseenter="onCellEnter(mr, v, $event)"
@@ -414,7 +445,14 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
         <div class="tip-head">
           <Avatar :src="memberAvatar(tip.mr.row)" :name="tip.mr.row.name" :size="22" />
           <span class="tip-name">{{ tip.mr.row.name }}</span>
-          <template v-if="!tip.v.diag">
+          <!-- 群格（cr-2025）：行 = 成员 × 列 = 群——「群」徽章标明列端点是群而非 Agent -->
+          <template v-if="tip.v.col.kind === 'group'">
+            <span class="tip-x"><Icon name="x" :size="9" /></span>
+            <Avatar :name="tip.v.col.name" :size="22" fallback-icon="users" />
+            <span class="tip-name">{{ tip.v.col.name }}</span>
+            <span class="ui-badge info">群</span>
+          </template>
+          <template v-else-if="!tip.v.diag">
             <span class="tip-x"><Icon name="x" :size="9" /></span>
             <Avatar :src="memberAvatar(tip.v.col)" :name="tip.v.col.name" :size="22" />
             <span class="tip-name">{{ tip.v.col.name }}</span>
@@ -423,7 +461,11 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
         </div>
         <template v-if="tip.v.cell">
           <div class="tip-row">
-            <span class="tip-k">账本</span><span class="tip-v">{{ tip.mr.row.name }} 的账本（行 = 账本持有人）</span>
+            <span class="tip-k">账本</span>
+            <span class="tip-v">
+              <template v-if="tip.v.col.kind === 'group'">{{ tip.mr.row.name }} 在群 {{ tip.v.col.name }} 的成员流（行 = 账本持有人）</template>
+              <template v-else>{{ tip.mr.row.name }} 的账本（行 = 账本持有人）</template>
+            </span>
           </div>
           <div v-if="tip.v.cell.messageCount > 0" class="tip-row">
             <span class="tip-k">消息</span>
@@ -443,7 +485,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 
         </template>
         <div v-else class="tip-empty">无会话记录</div>
-        <div v-if="tip.v.cell" class="tip-foot">点击进入会话</div>
+        <div v-if="tip.v.cell" class="tip-foot">{{ tip.v.col.kind === 'group' ? '点击进入群聊' : '点击进入会话' }}</div>
       </div>
     </Teleport>
   </div>
@@ -485,6 +527,9 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 .cross-row{left:0;right:0}
 .cross-col{top:0;bottom:0}
 .matrix-grid > .cell{z-index:1}
+/* 列轴群段分隔线（cr-2025）：1px 竖线落在 Agent 列与首个群列之间的 gap 内，不占 grid 单元、
+ * 不压格子；top/bottom 铺满整列（含列头），画在色带图层之上（DOM 序在后） */
+.col-sep{position:absolute;top:0;bottom:0;width:1px;background:var(--line-strong);z-index:0;pointer-events:none}
 
 .corner{position:sticky;top:0;left:0;z-index:5;background:var(--bg-base)}
 

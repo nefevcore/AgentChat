@@ -13,7 +13,10 @@
 //   · tooltip 自会话头 = 单名 + 「自会话」徽章；有向格头 = 两端点 + 「账本」视角行；
 //   · 无头像成员走 Avatar 自带回退（alert-circle 占位退役）；
 //   · 上下文量度（cr-1855）：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、
-//     tooltip 上下文行；宿主无数据 → 量度项禁用。
+//     tooltip 上下文行；宿主无数据 → 量度项禁用；
+//   · 列轴加群（cr-2025）：群列头在 Agent 列之后（users 群标识 + 成员数 title）+ 分隔线；
+//     (成员, 群) 格按成员流账本着色（与对桶同口径）；点击群格 → 群服务 selectGroup；
+//     tooltip 群格 = 两端名 + 「群」徽章 + 成员流账本行。
 // ============================================================
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, reactive, ref } from 'vue';
@@ -205,7 +208,82 @@ describe('矩阵快照主区视图', () => {
     const btn = Array.from(root.querySelectorAll<HTMLButtonElement>('.page-header .ui-seg-btn')).find((b) => b.textContent?.trim() === '上下文')!;
     expect(btn.disabled).toBe(true);
   });
+
+  it('列轴加群（cr-2025）：群列头在 Agent 列之后（users 群标识 + 成员数 title）+ 分隔线；(甲, 群) 格按成员流账本着色，(乙, 群) 格空；行轴无群', async () => {
+    const root = mount(groupCtx({ deselectGroup() {}, selectGroup() {} }));
+    await tick();
+    // 列轴 = 甲 / 乙 / 群九；行轴仍只有甲 / 乙（群无自有账本）
+    const heads = root.querySelectorAll('.col-head');
+    expect(heads.length).toBe(3);
+    expect(heads[0]!.getAttribute('title')).toBe('甲（a1）');
+    expect(heads[2]!.getAttribute('title')).toBe('群九（群 · 2 人）');
+    expect(heads[0]!.querySelector('.ui-avatar-icon')).toBeNull(); // Agent 列仍是头像（图 / 首字回退）
+    // 群列头 = users 群标识（Avatar 图标回退位：svg，无首字文本）——与群 UI 的群标识同一枚图标
+    expect(heads[2]!.querySelector('.ui-avatar-icon svg')).not.toBeNull();
+    expect(heads[2]!.querySelector('.ui-avatar-fallback')?.textContent?.trim()).toBe('');
+    expect(root.querySelectorAll('.row-head').length).toBe(2);
+    // 分隔线落在末 Agent 格右缘（190 + 2×45）之后的 gap 中央（+floor(5/2)）——不落进末 Agent 格内
+    expect(root.querySelector('.col-sep')?.getAttribute('style')).toContain('left: 282px');
+    expect(root.querySelector('.matrix-grid')?.getAttribute('style')).toContain('repeat(3, var(--cell))');
+    // 2 行 × 3 列；群格着色与对桶同口径（20/600 对数归一 → c3）；无成员流的格空且非对角
+    expect(cells(root).length).toBe(6);
+    expect(tier(cellAt(root, 0, 2))).toBe('c3');
+    expect(cellAt(root, 0, 2).classList.contains('has-data')).toBe(true);
+    expect(cellAt(root, 1, 2).classList.contains('has-data')).toBe(false);
+    expect(cellAt(root, 0, 2).classList.contains('diag')).toBe(false);
+    // 无群快照 → 无分隔线（轴 = 行轴）
+    const plain = mount(makeCtx());
+    await tick();
+    expect(plain.querySelector('.col-sep')).toBeNull();
+    expect(plain.querySelectorAll('.col-head').length).toBe(2);
+  });
+
+  it('点击群格 → 进群：selectGroup 以群 id 被调（清单已有该群不重拉、未载则 init）；不走 pair 视角；tooltip 群格 = 两端名 + 「群」徽章 + 成员流账本行', async () => {
+    const selectGroup = vi.fn();
+    const init = vi.fn();
+    const groups = ref([{ group_id: 'g-9' }]);
+    const root = mount(groupCtx({ deselectGroup() {}, selectGroup, init, groups }));
+    await tick();
+    await enter(cellAt(root, 0, 2));
+    const tip = document.querySelector('.mx-tip')!;
+    expect(Array.from(tip.querySelectorAll('.tip-name'), (e) => e.textContent?.trim())).toEqual(['甲', '群九']);
+    expect(tip.querySelector('.ui-badge.info')?.textContent?.trim()).toBe('群');
+    expect(tip.textContent).toContain('甲 在群 群九 的成员流');
+    expect(tip.textContent).toContain('1周内 20 条');
+    expect(tip.textContent).toContain('共 100 条');
+    expect(tip.textContent).toContain('点击进入群聊');
+    cellAt(root, 0, 2).click();
+    expect(selectGroup).toHaveBeenCalledWith('g-9');
+    expect(init).not.toHaveBeenCalled();
+    expect(ui.pairs).toEqual([]);
+    // 群清单未载该群 → 先 init 再选中
+    groups.value = [];
+    cellAt(root, 0, 2).click();
+    expect(init).toHaveBeenCalledTimes(1);
+    expect(selectGroup).toHaveBeenCalledTimes(2);
+  });
 });
+
+/** 列轴加群夹具（cr-2025）：两成员 + 在册群 g-9「群九」（2 人）；甲在群内有成员流账本
+ *  （1周内 20 条共 100 条——与 makeCtx 甲账本同值，便于对照色档），乙无；甲乙对桶照旧 */
+function groupCtx(groupsSvc: unknown): unknown {
+  const snapshot = ref({
+    generatedAt: '2026-12-26T00:00:00Z',
+    members: [{ id: 'a1', name: '甲', kind: 'agent' }, { id: 'a2', name: '乙', kind: 'agent' }],
+    groups: [{ id: 'g-9', name: '群九', kind: 'group', memberCount: 2 }],
+    ledgers: [
+      { key: 'chat~a1~a2', owner: 'a1', peer: 'a2', messageCount: 345, lastActivity: 2, bytes: 2048, windows: { h1: 0, d1: 5, d3: 9, d7: 20, d30: 100 } },
+      { key: 'group~g-9', owner: 'a1', peer: 'g-9', messageCount: 100, lastActivity: 3, bytes: 4096, windows: { h1: 0, d1: 5, d3: 9, d7: 20, d30: 100 } },
+    ],
+    running: [], queued: [], pending: [],
+    coverage: { pairSessions: 1, runningTotal: 0 },
+  });
+  return {
+    runs: { snapshot, loading: ref(false), loadError: ref(''), ensurePolling() {} },
+    groups: groupsSvc,
+    singleBoard: { deselectSingle() {} },
+  };
+}
 
 /** 三成员（甲 a1 / 乙 a2 / 用户 user）+ 上下文热力字段：甲自会话 800K/1M = 80%、甲账本 60K/1M = 6%、
  *  乙账本 400K/1M = 40%、user 镜像账本无分母（留空）；消息量 400/周 vs 2/周（对数档 c5 vs c1） */

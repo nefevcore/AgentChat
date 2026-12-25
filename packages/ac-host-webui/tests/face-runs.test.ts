@@ -505,6 +505,66 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
+  it('群成员流入账本行（cr-2025）：在册群 g-<gid>~<member> 账本行展开（windows / messageCount / size / updatedAt）；孤儿群流排除；对桶行不受影响', async () => {
+    const root = tmpRoot('snap-group-stream');
+    const ts = (minutesAgo: number) => Date.now() - minutesAgo * 60_000;
+    // 对桶会话（甲 ⇄ user）——与群格并存
+    writeSession(root, 'a1', 'a1~user', [
+      { role: 'agent', agent_id: 'user', content: '问', message_id: 'm1', timestamp: ts(30) },
+    ]);
+    // 在册群 g-team 的成员流：a1 / a2 各一份账本（持有人 = 成员，各记各的）
+    writeSession(root, 'a1', 'g-team~a1', [
+      { role: 'agent', agent_id: 'a2', content: '群里说', message_id: 'g1', timestamp: ts(10) },
+      { role: 'agent', agent_id: 'a1', content: '收到', message_id: 'g2', timestamp: ts(20) },
+    ]);
+    writeSession(root, 'a2', 'g-team~a2', [
+      { role: 'agent', agent_id: 'a2', content: '群里说', message_id: 'g1', timestamp: ts(10) },
+    ]);
+    // 孤儿群流：群 g-gone 已注销（无 group.json），账本目录残留——不入矩阵
+    writeSession(root, 'a1', 'g-gone~a1', [
+      { role: 'agent', agent_id: 'a2', content: '旧群', message_id: 'o1', timestamp: ts(5) },
+    ]);
+    const gdir = path.join(root, 'meta', 'groups', 'g-team');
+    fs.mkdirSync(gdir, { recursive: true });
+    fs.writeFileSync(path.join(gdir, 'group.json'), JSON.stringify({ id: 'g-team', name: '团队', members: ['a1', 'a2'], createdAt: 1 }), 'utf-8');
+    // 甲的 Agent 层通用上限 500：对桶行吃它；群成员流走机制群档（档键缺席 → 档缺省 120K，不回落通用上限）
+    writeAgentConfig(root, { id: 'a1', settings: { archive: { maxContextTokens: 500 } } });
+    // 真 SessionIndex 账面（SQL 口径的发言行数 / 时间窗——与 cr-1854 warm 用例同款）
+    const { SessionIndex } = await import('ac-session-index/src/core.ts');
+    const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
+    const idxCtx = { get: (key: string) => (key === 'sessionIndex' ? {
+      refreshStats: (cid: string) => real.refreshStats(root, cid),
+      catalog: () => real.catalog(),
+      ledgerCatalog: () => real.ledgerCatalog(),
+      ledgerStats: (ids: string[], at: number) => real.ledgerStats(ids, at),
+      drop: (cid: string) => real.drop(cid),
+    } : undefined) } as unknown as Context;
+    try {
+      for (const cid of ['a1~user', 'g-team~a1', 'g-team~a2', 'g-gone~a1']) real.refreshConversation(root, cid);
+      const { web, handlers } = collect();
+      registerOpsFace(web, idxCtx, { dataRoot: root });
+      const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
+      const ledgers = snap.ledgers as Array<Record<string, unknown>>;
+      // 孤儿流排除（与 activity 分类同以在册为准）；对桶行照旧
+      expect(ledgers.map((l) => l.conversationId + '@' + l.domain).sort()).toEqual(['a1~user@a1', 'g-team~a1@a1', 'g-team~a2@a2']);
+      const cell = ledgers.find((l) => l.conversationId === 'g-team~a1' && l.domain === 'a1')!;
+      expect(cell.messageCount).toBe(2);
+      expect(cell.windows).toEqual({ h1: 2, d1: 2, d3: 2, d7: 2, d30: 2 });
+      expect(cell.size).toBe(fs.statSync(path.join(root, 'agents', 'a1', 'sessions', 'g-team~a1', 'messages.jsonl')).size);
+      expect(cell.updatedAt).toBeGreaterThan(0);
+      // 上下文热力分母（cr-1855 同链）：成员流 = 群档缺省 120K（模型窗口未知假定 256K 不钳），
+      // 分子 = 该账本活跃代估算；对照对桶行吃甲的 Agent 层 500
+      expect(cell.maxContextTokens).toBe(120_000);
+      expect(cell.contextTokens).toBeGreaterThan(0);
+      expect(ledgers.find((l) => l.conversationId === 'a1~user')!.maxContextTokens).toBe(500);
+      // 群面载荷照旧（列轴成员 + 成员数）
+      expect(snap.groups).toEqual([{ groupId: 'g-team', name: '团队', memberCount: 2, members: ['a1', 'a2'] }]);
+    } finally {
+      real.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('多 run 壳（cr-746 per-门）：老壳 runs 数组 / 顶层单 run 字段回填为会话桶，新壳 conversations 分桶透传', async () => {
     const root = tmpRoot('snap-multirun');
     writeSession(root, 'a1', 'c1', [
