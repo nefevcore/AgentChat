@@ -42,8 +42,10 @@ function isItemDef(v: unknown): v is HeaderMenuItemDef {
   return typeof d.id === 'string' && typeof d.label === 'string' && typeof d.onClick === 'function';
 }
 
-/** 席位条目 → 有序菜单项（宿主消费面）：形态 gate 求值 + 形状校验（坏条目静默
- *  跳过——单条贡献不得拖垮整个菜单）+ order 升序（缺省与 SlotEntry 同值） */
+/** 席位条目 → 有序菜单项（宿主消费面）：形态 gate 求值 + 形状校验 + order 升序
+ *  （缺省与 SlotEntry 同值）。单条贡献不得拖垮整个菜单：坏形状静默跳过（纯
+ *  数据），求值抛错 warn 后跳过（贡献方代码缺陷——cr-1997：本函数跑在响应式
+ *  computed 里，异常上抛 = 渲染边界捕获 = perspective-host entry 退位、主区崩） */
 export function resolveHeaderMenuItems(
   entries: ReadonlyArray<{ id?: string; order?: number; meta?: Record<string, unknown> }>,
   data: unknown,
@@ -51,7 +53,13 @@ export function resolveHeaderMenuItems(
   const pairs: Array<{ order: number; def: HeaderMenuItemDef }> = [];
   for (const e of entries) {
     const raw = e.meta?.def;
-    const def = typeof raw === 'function' ? (raw as (d: unknown) => unknown)(data) : raw;
+    let def: unknown;
+    try {
+      def = typeof raw === 'function' ? (raw as (d: unknown) => unknown)(data) : raw;
+    } catch (error) {
+      console.warn('[header-menu] 贡献求值失败（跳过该条）:', e.id, error);
+      continue;
+    }
     if (!isItemDef(def)) continue;
     pairs.push({ order: e.order ?? DEFAULT_SLOT_ORDER, def });
   }

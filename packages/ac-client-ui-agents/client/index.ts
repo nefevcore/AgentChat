@@ -498,7 +498,12 @@ export const rosterClientPlugin = clientPlugin({
           meta: {
             def: (data: unknown) => {
               const d = data as HeaderWidgetOwnerData;
-              return d.form === 'direct' && d.agentId && !ctx.roster.isPreset(d.agentId)
+              // roster 经 ctx.get 软取（cr-1997）：本插件 fiber 只 inject rpc / slots，
+              // 直接属性访问 ctx.roster 撞 cordis inject 检查（cannot get property
+              // without inject）——def 在渲染期求值，异常上抛 = perspective-host
+              // entry 退位（主区崩）。roster 由本插件自提供，use-time 软取恒在场
+              //（同款：上方 primary-sidebar enter 的 ctx.get('roster')）。
+              return d.form === 'direct' && d.agentId && ctx.get('roster')?.isPreset(d.agentId) !== true
                 ? { id: 'agent-settings', label: 'Agent 配置', icon: 'settings', onClick: () => requestAgentHeaderAction('settings') }
                 : null;
             },

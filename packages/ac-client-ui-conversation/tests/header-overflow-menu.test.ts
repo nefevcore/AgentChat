@@ -5,7 +5,7 @@
 // 转交挂载中的组件执行）。三段接线任何一处走散，表现都是「窄屏头部挤爆」
 // 或「菜单项点了没反应」这类肉眼才发现的回归——本测试锁死接线与席位账。
 // ============================================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -100,6 +100,18 @@ describe('resolveHeaderMenuItems（数据席解析面）', () => {
     expect(out.map((i) => i.id)).toEqual(['late']);
     const gated = resolveHeaderMenuItems([{ id: 'b', order: 30, meta: { def: renameDef } }], { form: 'group' });
     expect(gated).toEqual([]);
+  });
+
+  it('求值异常隔离（cr-1997）：单条 def 抛错 → warn 跳过该条，其余条目照常（主区不崩）', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const out = resolveHeaderMenuItems([
+      { id: 'boom', order: 10, meta: { def: () => { throw new Error('cannot get property "roster" without inject'); } } },
+      { id: 'b', order: 30, meta: { def: renameDef } },
+    ], { form: 'single' });
+    expect(out.map((i) => i.id)).toEqual(['ren']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][1])).toBe('boom');
+    warn.mockRestore();
   });
 });
 
