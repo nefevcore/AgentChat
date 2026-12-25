@@ -1,6 +1,6 @@
 {
- "scannedHead": "b71601f943c31a3d6d07bac4efea78287c195400",
- "generatedAt": "2026-12-25T01:23:51.321Z",
+ "scannedHead": "541d17a5f9ad6debc8552bc253ed5792ba2d0f50",
+ "generatedAt": "2026-12-25T01:32:04.107Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -3029,6 +3029,13 @@
     "subject": "feat(preview): M1+M2 协议与领域纯库六包（cr-492…512）——ac-envelope-core：信封 schema（A1 字段表 + EndpointId 开放词汇）+ requestId 幂等准入 + budget 语义 + 确认状态机 + ipc 长度前缀帧 + activation.lock（O_EXCL/pid 探活/陈锁接管）+ B3 流式帧族（delta/end/run-started/step-started/after-step/after-step 前置 flush/tool 三帧/run-settled/queue-changed，cr-586/591/592/593 增量）；ac-fingerprint-core：Merkle 内容树 + 规范化 + 主体指纹组合（宿主/壳同函数同参）；ac-auth-core：授权投影算法（全局层 ∩ per-agent 层 ∩ 行集 + 墓碑/InlineAsset + deriveChildAuth）；ac-agents-core：AgentConfig 契约 owning + 词汇纯函数（tierOf/toolModeOf/resolveToolNames/narrowToolsByMode/settingsOf）+ agents 树直读 + children 嵌套 + materializeChild 影子物化；ac-rowset-core：行集推导器（AgentConfig × 全局行集目录 → 壳行集派生 + per-agent 目录投影 + 宿主偏好派生 + 装配基座恒并集 cr-602 + 行 id→工具名词形 toolFaceOf）；ac-credentials-core：凭据注入纯库（单副本 credentials/ 条目文件 + %XX 文件名转义 cr-556 + credentialState/removeCredential/池凭据侧信道）"
    }
   ],
+  "501": [
+   {
+    "sha": "2772b41a1f29ea1abf77003ba51e2236f393276c",
+    "date": "2026-12-25",
+    "subject": "fix(host): cr-1986 参数属性致宿主 strip-only 直载崩溃——ac-alerts AlertLedger 构造器用类参数属性（tsc / vitest 均无感，Node 原生 TS strip-only 直载抛 ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX，宿主 boot 失败被 supervisor 熔断；cr-501/518/526/1254/1797 同族多次复发）：显式字段声明 + 构造赋值（ac-alerts/backoff.ts 崩溃点、ac-relay-server RelayCore 同类潜雷）；根 tsconfig 开 erasableSyntaxOnly（TS 5.9.3）静态闸门——类参数属性 / enum / namespace / import= 等不可擦除语法让 typecheck 直接红，断掉「vitest 绿、运行时炸」的检测缺口；为保 typecheck 绿等价改写同款写法：apps/ui module-system.ts + 测试文件 ac-mcp-core / ac-relay-server / ac-shell-rows / ac-skill / apps/host ×3（无行为变化）。验证：node --experimental-strip-types 直载两处 src 实例化 AlertLedger / RelayCore ✓ / tsc --noEmit 0 / check:deps ✓ / 定向 30 文件 334 用例 ✓ / test:unit 670 文件 6062 ✓ / eslint 0。详情 cr/logs/cr-1986.md"
+   }
+  ],
   "513": [
    {
     "sha": "122ac0998db246e70e712f580805260f49a1885e",
@@ -4307,6 +4314,11 @@
     "sha": "456bcad0fa5c1397397d8675efddd303deed088a",
     "date": "2026-11-08",
     "subject": "fix(webui): cr-948 WS 重连恢复链修复——WS_READY epoch 代数面（宿主换代可识别）+ healthz 探测快连 + 换代全量 resync（wire/名册/子面板）+ 恢复钩子退避重试"
+   },
+   {
+    "sha": "795798663ebd4913747ae9f93e2381a47a0586e1",
+    "date": "2026-12-25",
+    "subject": "feat(webui): cr-1996 会话页刷新扩为页内全量对账——rpc.reconcile 复用 cr-948 换代恢复链（RpcClientFace 加可选 reconcile()，onEpoch 契约泛化：回调须幂等全量重拉、不得假设宿主已重启）；wire 侧 reconcile() 与 WS_READY epoch 变化共用 fireEpoch()（单订阅者异常不殃及）；rpc-host 服务壳补 reconcile 转发（首版漏此层——ctx.rpc 是逐方法转发的服务壳、可选链掩盖缺席致静默 no-op，运行时冒烟抓到，rpc-host.test 新建回归锁）；ConversationView 三入口（刷新钮 / 溢出菜单项 / 右键菜单项）并源 refreshPage = refreshHistory 首屏收敛 + roster.requestAgents 名册重取 + rpc.reconcile；chat-core restorePending / jobs / group / goal 补挂 onEpoch 对账位；singles doRefresh 修「首页前缀替换挤掉选中会话行 → activeSingle 为 null → 主区空态」：旧列表有该行即并回首位（行值沿用、loadedCount 仍按服务端前缀计），无旧行不无中生有（入口策略按 id 重物化语义不变）。裁决：不触发 onOpen（断供收口不适用于 run 在途的人工刷新）、unreadStore 不接入（take 语义重发即丢未读）、三入口同一动作。设计档 ui-rows-and-slots 状态行 + conversation:header-menu 席位同步。测试：rpc-wire / goal-tracking / draft-single / conversation-context-menu 新增用例。验证：typecheck ✓ / webui:typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 676 文件 6099 ✓ / 双构建成对 + 真机冒烟三轮 23 帧全量对账、前缀外会话刷新后仍在场 ✓。详情 cr/logs/cr-1996.md"
    }
   ],
   "950": [
@@ -12504,6 +12516,11 @@
     "sha": "e7d330e6b25bb6414ad0ca61b7cc8c538a95cfb2",
     "date": "2026-12-17",
     "subject": "feat(webui): cr-1799 会话头控件改版——窄屏动作折叠进「更多」/ 任务 chip 拆分 / Token 环退役；cr-1800 象形位定 16px 内联进度环"
+   },
+   {
+    "sha": "541d17a5f9ad6debc8552bc253ed5792ba2d0f50",
+    "date": "2026-12-25",
+    "subject": "fix(webui): cr-1997 Agent 会话右键 / 溢出菜单崩溃——ui-agents 的 conversation:header-menu 贡献 def 直接属性访问 ctx.roster.isPreset（fiber 只 inject rpc / slots，撞 cordis inject 检查 cannot get property \"roster\" without inject；def 条件 direct 形态才读到 roster，cr-1799 引入、cr-1869 并源右键菜单后宽屏亦可触发）；resolveHeaderMenuItems 跑在响应式 computed 里，单条求值异常上抛 = 渲染边界捕获 = perspective-host entry 退位（主区整体消失）。修：def 改 ctx.get('roster')?.isPreset(id) !== true 软取（roster 本插件自提供、use-time 恒在场；不 inject——会等自己提供的服务）；resolveHeaderMenuItems 求值包 try/catch，抛错 console.warn 带贡献 id 后跳过该条、其余照常，兑现「单条贡献不得拖垮整个菜单」。测试：ac-client-ui-agents header-menu-def.test 新建（真 cordis Context 装载 rosterClientPlugin；反向验证回退修复即复现同款报错）+ header-overflow-menu 求值异常隔离用例。验证：typecheck ✓ / webui:typecheck ✓ / eslint 0 / test:unit 677 文件 6102 ✓ / 双构建 + 真机复验 Agent 直聊会话右键五项不崩 ✓。详情 cr/logs/cr-1997.md"
    }
   ],
   "1800": [
@@ -13338,6 +13355,11 @@
     "sha": "b42c452358571609f25cc9779f61bc72c41bec38",
     "date": "2026-12-23",
     "subject": "fix(webui): cr-1956 AuxActivityBar 动作簇移栏顶 + 收起态两钮均隐藏占位；toggleAuxMaximized 收起态 no-op。用户裁决（承 cr-1955）：收起态孤零一个「占满」钮突兀——与「收起」同隐藏；簇改栏顶（面板头部动作在上，符合操作习惯；钮序收起 → 占满）。uiStore：cr-1869 的「收起态点占满 = 隐式展开」随入口不可见而退役，但不能只删 openAux——收起态翻标志后 closeAux 走不到 auxVisible 下降沿、标志悬空成不可达态、下次 rail 直开意外铺满（测试实锤），改入口守卫 if (!auxVisible) return。测试三例改自洽（不再依赖跨用例残留的隐式展开态）。文档：ui-rows-and-slots 头部状态行 + .dsh webui-style 占满态条目。验证：layout 包 52 用例全绿；eslint 零错误；typecheck / check:deps / webui:typecheck 通过；test:unit 5738/5739（agent-settings-panel Transition 离场并发抖动，单跑 53/53 绿、与本改动无关）；成对构建 + 真机四态对照：簇在栏顶 @4/@46、选区钮恒 273/317/361/405/449/493、两钮收起态 hidden 点击被拒、占满 ⇄ 还原 + 收起正常、console 零错误"
+   },
+   {
+    "sha": "541d17a5f9ad6debc8552bc253ed5792ba2d0f50",
+    "date": "2026-12-25",
+    "subject": "fix(webui): cr-1997 Agent 会话右键 / 溢出菜单崩溃——ui-agents 的 conversation:header-menu 贡献 def 直接属性访问 ctx.roster.isPreset（fiber 只 inject rpc / slots，撞 cordis inject 检查 cannot get property \"roster\" without inject；def 条件 direct 形态才读到 roster，cr-1799 引入、cr-1869 并源右键菜单后宽屏亦可触发）；resolveHeaderMenuItems 跑在响应式 computed 里，单条求值异常上抛 = 渲染边界捕获 = perspective-host entry 退位（主区整体消失）。修：def 改 ctx.get('roster')?.isPreset(id) !== true 软取（roster 本插件自提供、use-time 恒在场；不 inject——会等自己提供的服务）；resolveHeaderMenuItems 求值包 try/catch，抛错 console.warn 带贡献 id 后跳过该条、其余照常，兑现「单条贡献不得拖垮整个菜单」。测试：ac-client-ui-agents header-menu-def.test 新建（真 cordis Context 装载 rosterClientPlugin；反向验证回退修复即复现同款报错）+ header-overflow-menu 求值异常隔离用例。验证：typecheck ✓ / webui:typecheck ✓ / eslint 0 / test:unit 677 文件 6102 ✓ / 双构建 + 真机复验 Agent 直聊会话右键五项不崩 ✓。详情 cr/logs/cr-1997.md"
    }
   ],
   "1870": [
@@ -14817,6 +14839,11 @@
     "sha": "5a20b7eb08ec79de8a8df3e26196650ce4203c3c",
     "date": "2026-12-24",
     "subject": "chore(cr): 台账 cr-1986 / cr-1987 登记（#ledger）"
+   },
+   {
+    "sha": "2772b41a1f29ea1abf77003ba51e2236f393276c",
+    "date": "2026-12-25",
+    "subject": "fix(host): cr-1986 参数属性致宿主 strip-only 直载崩溃——ac-alerts AlertLedger 构造器用类参数属性（tsc / vitest 均无感，Node 原生 TS strip-only 直载抛 ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX，宿主 boot 失败被 supervisor 熔断；cr-501/518/526/1254/1797 同族多次复发）：显式字段声明 + 构造赋值（ac-alerts/backoff.ts 崩溃点、ac-relay-server RelayCore 同类潜雷）；根 tsconfig 开 erasableSyntaxOnly（TS 5.9.3）静态闸门——类参数属性 / enum / namespace / import= 等不可擦除语法让 typecheck 直接红，断掉「vitest 绿、运行时炸」的检测缺口；为保 typecheck 绿等价改写同款写法：apps/ui module-system.ts + 测试文件 ac-mcp-core / ac-relay-server / ac-shell-rows / ac-skill / apps/host ×3（无行为变化）。验证：node --experimental-strip-types 直载两处 src 实例化 AlertLedger / RelayCore ✓ / tsc --noEmit 0 / check:deps ✓ / 定向 30 文件 334 用例 ✓ / test:unit 670 文件 6062 ✓ / eslint 0。详情 cr/logs/cr-1986.md"
    }
   ],
   "1987": [
@@ -14980,6 +15007,20 @@
     "sha": "17f64506a2705caea227185742393442de09c96b",
     "date": "2026-12-24",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-1995）"
+   }
+  ],
+  "1996": [
+   {
+    "sha": "795798663ebd4913747ae9f93e2381a47a0586e1",
+    "date": "2026-12-25",
+    "subject": "feat(webui): cr-1996 会话页刷新扩为页内全量对账——rpc.reconcile 复用 cr-948 换代恢复链（RpcClientFace 加可选 reconcile()，onEpoch 契约泛化：回调须幂等全量重拉、不得假设宿主已重启）；wire 侧 reconcile() 与 WS_READY epoch 变化共用 fireEpoch()（单订阅者异常不殃及）；rpc-host 服务壳补 reconcile 转发（首版漏此层——ctx.rpc 是逐方法转发的服务壳、可选链掩盖缺席致静默 no-op，运行时冒烟抓到，rpc-host.test 新建回归锁）；ConversationView 三入口（刷新钮 / 溢出菜单项 / 右键菜单项）并源 refreshPage = refreshHistory 首屏收敛 + roster.requestAgents 名册重取 + rpc.reconcile；chat-core restorePending / jobs / group / goal 补挂 onEpoch 对账位；singles doRefresh 修「首页前缀替换挤掉选中会话行 → activeSingle 为 null → 主区空态」：旧列表有该行即并回首位（行值沿用、loadedCount 仍按服务端前缀计），无旧行不无中生有（入口策略按 id 重物化语义不变）。裁决：不触发 onOpen（断供收口不适用于 run 在途的人工刷新）、unreadStore 不接入（take 语义重发即丢未读）、三入口同一动作。设计档 ui-rows-and-slots 状态行 + conversation:header-menu 席位同步。测试：rpc-wire / goal-tracking / draft-single / conversation-context-menu 新增用例。验证：typecheck ✓ / webui:typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 676 文件 6099 ✓ / 双构建成对 + 真机冒烟三轮 23 帧全量对账、前缀外会话刷新后仍在场 ✓。详情 cr/logs/cr-1996.md"
+   }
+  ],
+  "1997": [
+   {
+    "sha": "541d17a5f9ad6debc8552bc253ed5792ba2d0f50",
+    "date": "2026-12-25",
+    "subject": "fix(webui): cr-1997 Agent 会话右键 / 溢出菜单崩溃——ui-agents 的 conversation:header-menu 贡献 def 直接属性访问 ctx.roster.isPreset（fiber 只 inject rpc / slots，撞 cordis inject 检查 cannot get property \"roster\" without inject；def 条件 direct 形态才读到 roster，cr-1799 引入、cr-1869 并源右键菜单后宽屏亦可触发）；resolveHeaderMenuItems 跑在响应式 computed 里，单条求值异常上抛 = 渲染边界捕获 = perspective-host entry 退位（主区整体消失）。修：def 改 ctx.get('roster')?.isPreset(id) !== true 软取（roster 本插件自提供、use-time 恒在场；不 inject——会等自己提供的服务）；resolveHeaderMenuItems 求值包 try/catch，抛错 console.warn 带贡献 id 后跳过该条、其余照常，兑现「单条贡献不得拖垮整个菜单」。测试：ac-client-ui-agents header-menu-def.test 新建（真 cordis Context 装载 rosterClientPlugin；反向验证回退修复即复现同款报错）+ header-overflow-menu 求值异常隔离用例。验证：typecheck ✓ / webui:typecheck ✓ / eslint 0 / test:unit 677 文件 6102 ✓ / 双构建 + 真机复验 Agent 直聊会话右键五项不崩 ✓。详情 cr/logs/cr-1997.md"
    }
   ],
   "1998": [
@@ -15242,6 +15283,11 @@
     "sha": "8fbf305ea3d77e1bf56a4849741e8fa672e91e57",
     "date": "2026-12-25",
     "subject": "fix(webui): cr-2013 KV 冷启动归因「跨首个 16K 边界」文案去机制断言——「缓存整段重算」改为「缓存归零、成因未明」（仅文案与注释，判定不变；16K 缓存块 / 整段重算两断言均不成立，排除依据写进 KV_FIRST_BLOCK 注释）"
+   },
+   {
+    "sha": "d334fe617a4aa42a69d2d2edf4216acc9d297c1a",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2013）"
    }
   ]
  }
