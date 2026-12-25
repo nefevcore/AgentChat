@@ -22,6 +22,11 @@
 //   经 reuse 直连不 spawn；closeBrowserSettled（拥有进程——关闭协议）与
 //   detachExternalBrowser（外接——只收自己开的标签页 + 断连接）是两种所有权
 //   的收尾面，外接浏览器永不 Browser.close
+// · 缺省参数面（cr-2022）：--disable-component-extensions-with-background-pages
+//   + 起始页 about:blank——Edge 新 profile 起动即拉 7 个内置扩展上下文并开
+//   edge://newtab（重定向拉 MSN 信息流），各占渲染进程且无人消费；
+//   --disable-extensions 对组件扩展无效，只有前者管用。会话页面都经 createTarget
+//   自建，起始页不是工作页（puppeteer / playwright 同款缺省）
 // ============================================================
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -215,6 +220,14 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
     '--disable-background-networking',
     '--disable-sync',
     '--no-sandbox',
+    // 组件扩展的后台页（Edge 内置：Edge 反馈 / WebRTC Internals / Microsoft Voices /
+    // Media Internals + 3 个 service worker——各占一个渲染进程，自动化无人消费；
+    // --disable-extensions 对组件扩展无效）。cr-2022 2026-12-26 实测 Edge 159 新
+    // profile：单实例私有内存 777→361MB、进程 19→12
+    '--disable-component-extensions-with-background-pages',
+    // 起始页 about:blank：Edge 无 URL 起动开 edge://newtab 并重定向到 ntp.msn.cn 拉
+    // 信息流——会话页面都经 Target.createTarget 自建，起始页不是工作页
+    'about:blank',
     ...(options.headless === false ? [] : ['--headless=new']),
     ...(options.extraArgs ?? []),
   ];
