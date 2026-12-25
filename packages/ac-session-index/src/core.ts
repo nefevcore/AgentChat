@@ -22,14 +22,17 @@
 //
 // 枚举 = ac-ledger conversationDirs(includeJournalOnly) 同形（重定向表
 // 真身 + agents/* readdir 序——cr-1890 起两侧同认 meta/session-redirects）——
-// 本包禁 import ac-ledger 服务面（索引层与行装配零依赖；cr-1245 B1 起
-// 域协议纯库 ac-ledger-core 除外——判据词汇与寻址契约单源正是拆包目的）；
+// 本包禁 import ac-ledger 服务面（索引层与行装配零依赖；纯库例外两件：
+// cr-1245 B1 起域协议纯库 ac-ledger-core——判据词汇与寻址契约单源正是拆包
+// 目的；cr-2017 起估算纯库 ac-archive-core——图片附件 token 表与壳侧
+// replayTokensOf 单源，宿主列表 / 仪表口径不再分叉）；
 // 本地实现；指纹公式与 view.ts historyView 逐字节同形（跨互认）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { compactionBoundaryOf, sessionRedirectOf } from 'ac-ledger-core';
+import { estimateAttachmentsTokens } from 'ac-archive-core';
 
 /** 刷新回执：本次入账行数 + 全量重建的文件路径集 */
 export interface RefreshReport {
@@ -55,8 +58,10 @@ const FILE_SHAPES: FileShape[] = [
  *  旧三连摘要长度经 summary→end 回填；v3 = 旧三连 boundary_seq 回落修正
  *  （boundarySeq ≤0 视为无效 → 取 end 行自身 seq，cr-974 原语义）；
  *  v4 = compactions 增 summary_tokens 列 + activeContextTokens 计入摘要头
- *  （与 estimateReplayTokens 的 opts.summary 同口径）。 */
-const EST_TOKENS_VERSION = '4';
+ *  （与 estimateReplayTokens 的 opts.summary 同口径）；v5 = 消息行 attachments
+ *  的图片按张计入（cr-2017，cr-2006 残余收口——ac-archive-core
+ *  estimateAttachmentsTokens 单源，与壳侧 replayTokensOf 同口径）。 */
+const EST_TOKENS_VERSION = '5';
 
 /** cr-1185 名册小表行（会话列表预览——IM thread 表形态）：发言口径
  *  末行身份/时标/正文摘录 + 活动口径末时标，refreshConversation 事务外
@@ -98,6 +103,13 @@ function estimateTextTokens(s: string | null | undefined): number {
   let t = 0;
   for (const ch of s) t += ch.charCodeAt(0) > 0x2e7f ? 0.6 : 0.3;
   return Math.ceil(t);
+}
+
+/** 附件面窄化（账本行是不可信 JSON：非数组 / 非对象元素安全剔除——坏行不许
+ *  炸入账事务；kind 判别仍归 estimateAttachmentsTokens 单源） */
+function attachmentListOf(v: unknown): Array<{ kind?: string; detail?: string }> {
+  if (!Array.isArray(v)) return [];
+  return v.filter((a): a is { kind?: string; detail?: string } => typeof a === 'object' && a !== null);
 }
 
 function isSafeId(id: string): boolean {
@@ -455,7 +467,11 @@ export class SessionIndex {
    *  注入，实测占体量大头——news~news 现场 1.7M→0.4M）；
    *  compaction 行不计（非会话载荷）；cr-1189 V3：archive-review-request
    *  机制请求行不计（非会话载荷，回放由压缩边界出清）；archive-summary
-   *  摘要行计入（Q2 裁定——新代头部事实，与 est_tokens 同源）。 */
+   *  摘要行计入（Q2 裁定——新代头部事实，与 est_tokens 同源）。
+   *  cr-2017：消息行（v1 user/agent 行、v2 message 行——read_image 等 inject
+   *  图片的载体）的 attachments 图片按张计入——多模态注入的真实占用与正文
+   *  （只是标签文本）无关，壳侧 replayTokensOf 自 cr-2006 起已计入，索引漏计
+   *  = 宿主列表 / 仪表与壳侧估算分叉。step/* 相位行与工具行不带附件。 */
   private static estimateRowTokens(row: Record<string, unknown>): number | null {
     const est = estimateTextTokens;
     const type = row.type;
@@ -464,7 +480,7 @@ export class SessionIndex {
     if (type === 'step/tool-call') return est(String(row.name ?? '') + String(row.arguments ?? ''));
     if (type === 'step/tool-call-result') return row.subcall === true ? 0 : est(JSON.stringify(row.result ?? null));
     if (row.source === 'archive-review-request') return null;
-    return est(row.content as string);
+    return est(row.content as string) + estimateAttachmentsTokens(attachmentListOf(row.attachments));
   }
 
   /** 单行解析入账（返回是否计入 appended——判别/坏行跳过但已消费） */

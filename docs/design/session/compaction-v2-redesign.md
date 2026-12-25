@@ -157,7 +157,7 @@ records 表增列: generation INTEGER   // 行所属压缩代（0 = 从未压缩
 | 设计点 | 裁决 |
 |---|---|
 | est_tokens 增量列 | 索引入账时逐行估算并累计——占用/阈值/仪表从索引直读，零盘读零 fold。**口径同源要点（实施期实证修正）**：`step/tool-call-result` 的 `subcall: true` 行不计（与 `replayTokensOf` 的 `if (tc.subcall === true) continue` 一致——run_code 程序内子调用不进回放注入，news~news 现场该口径差 2.7 倍）；估算语义由 `EST_TOKENS_VERSION` 标记，版本不符整库弃重建（纯缓存自愈，不迁数据）。索引仍是纯缓存：est_tokens 可由真源重算 |
-| est_tokens 口径 | 与 ac-archive-core replayTokensOf 同源（viewer 视角轨迹展开）——按压缩代分桶：阈值检测读「最新活跃代合计」，不与 shadowed 行混合。**摘要头必须计入**（compactions 表 `summary_tokens` 列，入账时按摘要内容实算；取「最新可用摘要」——summaryOmitted 代跳过，与 foldSummaryOf 回落同判）：漏计会让压缩后只剩 run-end 行的会话仪表显示 0%，而回落路径 `estimateReplayTokens` 是含 summary 的，两路径必须同口径 |
+| est_tokens 口径 | 与 ac-archive-core replayTokensOf 同源（viewer 视角轨迹展开）——按压缩代分桶：阈值检测读「最新活跃代合计」，不与 shadowed 行混合。**摘要头必须计入**（compactions 表 `summary_tokens` 列，入账时按摘要内容实算；取「最新可用摘要」——summaryOmitted 代跳过，与 foldSummaryOf 回落同判）：漏计会让压缩后只剩 run-end 行的会话仪表显示 0%，而回落路径 `estimateReplayTokens` 是含 summary 的，两路径必须同口径。**图片附件按张计入**（cr-2017，口径 v5：消息行 attachments 经 ac-archive-core `estimateAttachmentsTokens` 单源——high 1000 / low 256 / original 1600，与壳侧 `replayTokensOf` 同口径；此前索引只算标签文本，宿主列表 / 仪表对多模态注入失明，cr-2006 残余） |
 | generation 概念 | 行的 generation 就是它的边界坐标：行 r 落账于第 j 与第 j+1 次 compaction 之间则 gen(r) = j。简化不变量：**compaction 事件自身与其后新落账的行恒属最新活跃代**。generation 由入账时已见 compaction 行数内联推导，无第二事实源 |
 | 聚合白名单 | **compaction 事件族一律不进 records**（单事件 + 旧三连 start/summary/end 全族）——摘要/边界是机制产物不是会话活动，进了会污染 sessionMeta.total 与 ts_num 活跃度（实施期实证：admin~admin 4 轮旧三连曾污染聚合）。旧三连摘要长度经 summary→end 回填 compactions 表（per-file pending），供压缩历史展示面 |
 

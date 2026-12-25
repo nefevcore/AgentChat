@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { SessionIndex } from '../src/core.ts';
 import { LedgerWriter, sessionDir } from 'ac-ledger';
 
@@ -252,5 +253,55 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     } finally {
       idx.close();
     }
+  });
+});
+describe('cr-2017 est_tokens 计入图片附件（与 replayTokensOf 同口径）', () => {
+  const CONV = 'conv-img-est';
+  const DB = path.join(ROOT, 'index', 'session-index.db');
+  const probe = <T>(sql: string, ...params: unknown[]): T => {
+    const p = new DatabaseSync(DB);
+    try { return p.prepare(sql).get(...params) as T; } finally { p.close(); }
+  };
+  const write = (): void => {
+    const dir = sessionDir(ROOT, 'epsilon', CONV);
+    fs.mkdirSync(dir, { recursive: true });
+    const ts = Date.parse('2026-12-25T08:30:00.000Z');
+    const rows: Array<Record<string, unknown>> = [
+      { type: 'session-header', version: 2, createdAt: '2026-12-25T08:00:00.000Z', participants: ['epsilon', 'user'], kind: 'user' },
+      // v2 message 行：high / low / 缺省 high 三张图计入；非图片附件不计；脏元素（null / 标量）不炸入账
+      { type: 'message', role: 'user', content: '看图', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: ts, seq: 1,
+        attachments: [{ kind: 'image', detail: 'high' }, { kind: 'image', detail: 'low' }, { kind: 'image' }, { kind: 'file', ref: 'a.pdf' }, null, 'x'] },
+      // v1 行：一张 low 图
+      { role: 'user', content: 'hi', agent_id: 'user', requestId: 'q2', timestamp: ts + 1, seq: 2, attachments: [{ kind: 'image', detail: 'low' }] },
+    ];
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  };
+  it('消息行 attachments 图片按张计入；非图片附件不计；v1 行与 v2 message 行同判', () => {
+    write();
+    const idx = new SessionIndex(DB);
+    try {
+      idx.refreshConversation(ROOT, CONV);
+      // 看图 = ceil(2×0.6)=2；hi = ceil(2×0.3)=1
+      expect(probe<{ n: number }>('SELECT est_tokens AS n FROM records WHERE conv = ? AND seq = 1', CONV).n).toBe(2 + 1000 + 256 + 1000);
+      expect(probe<{ n: number }>('SELECT est_tokens AS n FROM records WHERE conv = ? AND seq = 2', CONV).n).toBe(1 + 256);
+      expect(idx.activeContextTokens(ROOT, CONV)).toBe(2 + 1000 + 256 + 1000 + 1 + 256);
+    } finally { idx.close(); }
+  });
+  it('口径版本对账：旧版（v4）库打开即整库弃重建，重刷按新口径入账', () => {
+    write();
+    const first = new SessionIndex(DB);
+    try { first.refreshConversation(ROOT, CONV); } finally { first.close(); }
+    // 模拟 v4 口径残留：版本戳回拨 + 一行 est 置旧值（只算正文）
+    const p = new DatabaseSync(DB);
+    try {
+      p.exec("UPDATE meta SET value = '4' WHERE key = 'est_tokens_version'; UPDATE records SET est_tokens = 2 WHERE seq = 1;");
+    } finally { p.close(); }
+    const idx = new SessionIndex(DB);
+    try {
+      expect(probe<{ c: number }>('SELECT COUNT(*) AS c FROM records').c).toBe(0); // 开库即弃
+      idx.refreshConversation(ROOT, CONV);
+      expect(probe<{ n: number }>('SELECT est_tokens AS n FROM records WHERE conv = ? AND seq = 1', CONV).n).toBe(2 + 1000 + 256 + 1000);
+      expect(probe<{ value: string }>("SELECT value FROM meta WHERE key = 'est_tokens_version'").value).toBe('5');
+    } finally { idx.close(); }
   });
 });

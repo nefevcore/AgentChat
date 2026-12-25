@@ -3749,6 +3749,9 @@ importers:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      ac-archive-core:
+        specifier: workspace:*
+        version: link:../ac-archive-core
       ac-conv-keys:
         specifier: workspace:*
         version: link:../ac-conv-keys
