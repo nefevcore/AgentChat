@@ -47,6 +47,15 @@ describe('parseInboundConfig · 全局判定职位块（cr-1899）', () => {
 });
 
 describe('parseInboundConfig · 通道', () => {
+  it('system 通道（cr-2015）allowFrom 缺省 = [system]（入口封闭——只有宿主内部源从它进来）；显式配置以配置为准；其余适配器缺省仍空（fail-closed）', () => {
+    const cfg = parseInboundConfig({ reception: RECEPTION, channels: [
+      { id: 'alerts', adapter: 'system' },
+      { id: 'alerts-2', adapter: 'system', allowFrom: ['x'] },
+      { id: 'qq', adapter: 'qqbot' },
+    ] });
+    expect(cfg.channels.map((c) => c.allowFrom)).toEqual([['system'], ['x'], []]);
+    expect(cfg.diagnostics).toEqual([]);
+  });
   it('空/非法输入 → 零通道（装配安全）', () => {
     expect(parseInboundConfig(undefined).channels).toEqual([]);
     expect(parseInboundConfig({}).channels).toEqual([]);

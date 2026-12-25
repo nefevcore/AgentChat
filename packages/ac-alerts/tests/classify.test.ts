@@ -1,19 +1,16 @@
 // ============================================================
 // ac-alerts/tests/classify.test.ts —— 告警源归类纯函数（cr-1984）
-// run/settled 投影行：finish × 文案分类 → 四源；origin='alert' 免疫；监护事件三词。
+// run/settled 投影行：finish × 文案分类 → 四源；监护事件三词；健康判定。（判定会话上的
+// 收束行免疫归枢轴 service.onFrame，不在归类纯函数——见 service.test。）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { signalOfRunSettled, signalOfSupervise, healthyFor, DETAIL_MAX_CHARS } from '../src/classify.ts';
-import { ALERTS_SESSION_ORIGIN_PREFIX, isAlertsSessionOrigin } from 'ac-agents-core';
 
 describe('signalOfRunSettled（run/settled 投影行文案分类）', () => {
   it('非 error 收束不告警（completed / interrupted / max-steps / veto）', () => {
     for (const finish of ['completed', 'interrupted', 'max-steps', 'veto']) {
       expect(signalOfRunSettled({ agent: 'a', conversationId: 'c', run: 'r', finish, error: 'LLM HTTP 402: x', provider: 'p' })).toBeNull();
     }
-  });
-  it('origin=alert 的 error 收束免疫（告警判定 run 不再产告警——回环防线）', () => {
-    expect(signalOfRunSettled({ agent: 'j', conversationId: 'jc', run: 'r', finish: 'error', origin: 'alert', error: 'LLM HTTP 402: x', provider: 'p' })).toBeNull();
   });
   it('额度类三词主体 = provider（N 个 Agent 同挂同主体）；文案 500 字封顶', () => {
     const q = signalOfRunSettled({ agent: 'a', conversationId: 'c', run: 'r', finish: 'error', error: 'LLM HTTP 402: ' + 'x'.repeat(600), provider: 'glm' });
@@ -69,14 +66,5 @@ describe('healthyFor（健康信号复位判据）', () => {
     expect(healthyFor('quota', 'other', done)).toBe(false);
     expect(healthyFor('run-error', 'a', done)).toBe(true);
     expect(healthyFor('shell-crash', 'b', done)).toBe(false);
-  });
-});
-
-describe('告警会话前缀（ac-agents-core 单源）', () => {
-  it('agent:alerts- 前缀判定；入向判定会话前缀不混', () => {
-    expect(ALERTS_SESSION_ORIGIN_PREFIX).toBe('agent:alerts-');
-    expect(isAlertsSessionOrigin('agent:alerts-global')).toBe(true);
-    expect(isAlertsSessionOrigin('agent:inbound-global')).toBe(false);
-    expect(isAlertsSessionOrigin(undefined)).toBe(false);
   });
 });

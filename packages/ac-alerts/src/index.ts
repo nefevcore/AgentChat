@@ -1,12 +1,12 @@
 // ============================================================
-// ac-alerts —— 内部告警枢轴宿主行（cr-1984）
+// ac-alerts —— 内部告警枢轴宿主行（cr-1984；cr-2015 判定经入向通道）
 //
 // 行形态装配：apply → ctx.plugin(AlertsService)。宿主 boot 经 host.yml 装配
 //（id: alerts / alerts-face，name: link:packages/ac-alerts；options 由 ac-host-rows
-// rowOptionsFor 注入：dataRoot / postOffice / desk）。无判定 Agent（settings.alerts.
-// judgeAgentId ∨ inbound.reception.agentId 均缺席）= 全部 notify-only；settings.alerts.
-// enabled=false = 行在场但不记账不投递（运营者可关——R0b 独立装载决策）。
-// 摘除 = 不告警 fail-soft：无消费方依赖本行激活。
+// rowOptionsFor 注入：dataRoot）。judge 路由 = 经入向通道入站（use-time 软取 ctx.inbound：
+// 行缺席或 system 通道未配置 = 全部 notify-only）；settings.alerts.enabled=false = 行在场
+// 但不记账不投递（运营者可关——R0b 独立装载决策）。摘除 = 不告警 fail-soft：无消费方
+// 依赖本行激活。
 // ============================================================
 import type { Context, Plugin } from '@agentchat/cordis';
 import { AlertsService, type AlertsRowOptions } from './service.ts';
@@ -17,7 +17,7 @@ import { readAlertsFile } from './backoff.ts';
 export const name = 'ac-alerts';
 
 export { AlertsService } from './service.ts';
-export type { AlertsRowOptions, PostOfficeLike, DeskLike } from './service.ts';
+export type { AlertsRowOptions, InboundLike } from './service.ts';
 export { makeAlertsFaceRow, ALERT_RESOLVE_TOOL } from './face.ts';
 export { readAlertsFile } from './backoff.ts';
 export { ALERT_KINDS, ALERTS_SETTINGS_UNIT, resolveAlertsConfig } from './config.ts';

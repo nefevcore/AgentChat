@@ -127,11 +127,7 @@ export type RunOrigin =
   | 'plugin'      // 插件续跑信（cr-1520 批 A5：插件装卸后宿主注入的续跑事件——
                   // EventEnvelope.origin 词，原以 sender:'host' 伪造投递）
   | 'dream'       // dream 整理轮（cr-1520 批 A5：ac-memory/dream.ts 已在用的类型外泄词入表）
-  | 'mechanism'   // 其余机制注入（技能加载/上下文注入/记忆等）；loop 入口最后防线缺省词
-  | 'alert';      // 内部告警判定 run（cr-1984：宿主 ac-alerts 枢轴把额度 / 鉴权 / 异常
-                  // 中止 / 壳崩溃投到判定会话的成因词——**不入 SESSION_ORIGINS**，判定
-                  // 会话无人身份、ask 类 fail-closed；告警源对 origin='alert' 的 run-end
-                  // 行免疫，防告警→判定→再告警回环）
+  | 'mechanism';  // 其余机制注入（技能加载/上下文注入/记忆等）；loop 入口最后防线缺省词
 
 /** 事件成因词 = RunOrigin 去掉话语词（EventEnvelope.origin / DeliverOptions.origin 的合法值） */
 export type EventOrigin = Exclude<RunOrigin, SpeechOrigin>;

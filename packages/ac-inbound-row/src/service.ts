@@ -27,6 +27,8 @@
 //   channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道——webui 适配器无连接、出向只落通信卷；
 //   web-api 对其判定会话的发言经 deliverInbound 走本条入站链（白名单 / 幂等 / 配对 / 判定信），
 //   dispatch 核心路径零改动；回程（终稿 / reply / 结束通知产出）由判定会话通信卷 im 视图呈现给运营者。
+//   channel:system（cr-2015）：系统内部源作为虚拟通道——内部告警枢轴（ac-alerts）经 deliverSystem
+//   走本条入站链进判定会话，由判定者 dispatch 决定哪个会话处理（无人在场的触发源必经判定）。
 //   出口显式化（cr-1908）：通道出口 = 配置 egress × 适配器能力 → self / none / redirect（resolveEgress），
 //   全部出向点经 sendRouted 按出口路由——不再默认「来源通道能发」（事件源 / webui = none，CI 可 redirect 到 IM）。
 //   判定会话全局一条（cr-1899）：判定者是职位不是 Agent——agentId / tools / workspace /
@@ -58,6 +60,7 @@ import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type Rece
 import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
+import { createSystemAdapter, SYSTEM_ADAPTER_ID, SYSTEM_SENDER_ID } from './system-adapter.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
 import { readAgentConfig, recordOf, resolveToolNames, settingLayers } from 'ac-agents-core';
 import { ExternalLedgerWriter, RUN_FINISH_LABEL, runDeliveryStateOf, type RunDeliveryState } from 'ac-ledger-core';
@@ -197,9 +200,11 @@ export type AdapterFactory = (cfg: InboundChannelConfig) => ChannelAdapter | nul
 /**
  * 内置适配器（cr-1913 起与第三方同一注册面的第一个提供者——构造期经
  * registerAdapter 注册；id 与 ac-plugin-core BUILTIN_INBOUND_ADAPTER_IDS 对齐）。
+ * webui / system 是无连接虚拟通道（入站分别经 deliverInbound / deliverSystem 直送）。
  */
 const DEFAULT_FACTORIES: Record<string, AdapterFactory> = {
   webui: () => createWebuiAdapter(),
+  system: () => createSystemAdapter(),
   qqbot: (cfg) => {
     const creds = credentialsOf(cfg);
     if (creds === null) return null;
@@ -1034,6 +1039,34 @@ export class InboundService extends Service {
     return [...this.runtimes.values()].find((rt) => rt.cfg.adapter === WEBUI_CHANNEL);
   }
 
+  /**
+   * 系统内部源入口（cr-2015）：内部告警枢轴（ac-alerts）把告警信经本面送进入站链——与适配器
+   * onMessage / deliverInbound 同一条链（白名单 / 幂等 / 配对登记 / 判定信带入站锚），判定者据此
+   * dispatch 决定哪个会话处理（无人在场的触发源必经判定）。msgId = 告警幂等键（同 alertId × level
+   * 重投被配对表去重）。system 通道未配置 / 未运行 → false（调用方只记账）。
+   */
+  async deliverSystem(text: string, options: { msgId?: string } = {}): Promise<boolean> {
+    const rt = this.systemRuntime();
+    if (rt === undefined) return false;
+    await this.onInbound(rt, {
+      channel: rt.cfg.id,
+      from: { id: SYSTEM_SENDER_ID, name: '系统告警枢轴' },
+      text,
+      msgId: options.msgId ?? '',
+      at: Date.now(),
+    });
+    return true;
+  }
+
+  /** system 通道是否在场（通道在场 ⟹ 判定职位在场——告警枢轴据此裁断 judge 路由可用性） */
+  systemChannelReady(): boolean {
+    return this.systemRuntime() !== undefined;
+  }
+
+  private systemRuntime(): ChannelRuntime | undefined {
+    return [...this.runtimes.values()].find((rt) => rt.cfg.adapter === SYSTEM_ADAPTER_ID);
+  }
+
   private async onInbound(rt: ChannelRuntime, msg: InboundMessage): Promise<void> {
     const { cfg } = rt;
     // 群消息明确拒收（cr-1410）：群会话语义（g- 键 / 群内回发）未接通——
@@ -1647,17 +1680,27 @@ export class InboundService extends Service {
         + '③ 纯闲聊 / ack → 合并成一句回复即可；'
         + '④ 逐条判重按各自 requestId，同一件事不要重复分派。）');
     }
-    if (rt.cfg.adapter === WEBUI_CHANNEL) {
+    // cr-2015：system 通道——宿主内部的告警（来源无人在场）：判定者据 dispatch 分派会话处理，不向来源提问；
+    // alert_resolve 不在场（alerts-face 行缺席）则不提登记（cr-1419 同款：不教判定者调不存在的工具）
+    const resolveHint = this.faceHasTool('alert_resolve') ? '；处置后 alert_resolve{alert_id} 登记闭卷（alert_id 在正文）' : '';
+    if (rt.cfg.adapter === SYSTEM_ADAPTER_ID) {
+      lines.push(this.faceHasTool('dispatch')
+        ? [
+          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → notify / reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。本条 requestId = ' + reqIds + '）',
+          '（终稿须知：按通道出口发出（none = 只落本会话通信卷；redirect = 发给配置的收件人）。简洁给结论——分派只需一句「已交给 X 处理」；无实质内容可说时宁可不发。）',
+        ].join('')
+        : '（本条来自系统告警枢轴。本次未装配任务分派能力（inbound-face 行缺席）——直接作答' + resolveHint + '。本条 requestId = ' + reqIds + '）');
+    } else if (rt.cfg.adapter === WEBUI_CHANNEL) {
       // cr-1898：WebUI 运营者前台——发言人是坐在电脑前的运营者（指令，不是待判定的用户消息）；
       // 终稿进本会话通信卷给运营者看，不是 IM 消息。内部 id 可提（运营者看得懂），但仍要简洁。
-      lines.push(this.dispatchAvailable()
+      lines.push(this.faceHasTool('dispatch')
         ? [
           '（本条来自 WebUI 运营者前台——发言人是运营者，按指令执行：① 要派活 → dispatch（continue / new，可用模板与任务账，与 IM 路径同一闸面；派活进任务账，worker 收束后结束通知回本会话）；② 直接提问 → 直接作答。不要再次判定意图。本条 requestId = ' + reqIds + '）',
           '（终稿须知：你的终稿进本会话，运营者在 WebUI 读——直接给结论，可以提会话 id / 票 id / 文件路径等运营者要用的坐标；不必写成 IM 口吻。无实质内容可说时宁可不发。）',
         ].join('')
         : '（本条来自 WebUI 运营者前台。本次未装配任务分派能力（inbound-face 行缺席）——直接作答。本条 requestId = ' + reqIds + '）');
     } else {
-      lines.push(this.dispatchAvailable()
+      lines.push(this.faceHasTool('dispatch')
         ? [
           '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
           // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
@@ -2474,11 +2517,14 @@ export class InboundService extends Service {
     return settingLayers(this.ctx, { agentId }).unit('inbound')?.enabled !== false;
   }
 
-  /** dispatch 工具是否在场（cr-1419 可摘除性：inbound-face 行缺席 → 降级直答） */
-  private dispatchAvailable(): boolean {
+  /**
+   * 宿主能力面是否含某工具（cr-1419 可摘除性：行缺席 → 提示词不教判定者调不存在的工具——
+   * dispatch 缺席降级直答；alert_resolve 缺席不提登记，cr-2015）。
+   */
+  private faceHasTool(name: string): boolean {
     const registry = this.ctx.get('hostFaceRegistry', false) as { contract?(): { tools: Array<{ name: string }> } } | undefined;
     try {
-      return registry?.contract?.().tools.some((t) => t.name === 'dispatch') === true;
+      return registry?.contract?.().tools.some((t) => t.name === name) === true;
     } catch { return false; }
   }
 

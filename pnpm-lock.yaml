@@ -950,15 +950,9 @@ importers:
       ac-host-face:
         specifier: workspace:*
         version: link:../ac-host-face
-      ac-host-face-core:
-        specifier: workspace:*
-        version: link:../ac-host-face-core
       ac-inbound-row:
         specifier: workspace:*
         version: link:../ac-inbound-row
-      ac-system-events:
-        specifier: workspace:*
-        version: link:../ac-system-events
     devDependencies:
       ac-config:
         specifier: workspace:*

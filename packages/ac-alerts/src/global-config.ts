@@ -1,5 +1,5 @@
 // ============================================================
-// global-config.ts —— 全局配置声明（cr-1984）
+// global-config.ts —— 全局配置声明（cr-1984；cr-2015 判定经入向通道）
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 → 构建期
 // ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json → 宿主 config/schema
@@ -8,11 +8,11 @@
 // 缺省值即实现兜底常量本体。键位 settings.alerts.*（可写域 settings 已注册）。
 // ============================================================
 import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
-import { ALERT_KINDS, ALERTS_SETTINGS_UNIT, DEFAULT_COOLDOWNS_MS, DEFAULT_MAX_PER_HOUR, DEFAULT_NOTIFY_VIA, DEFAULT_ROUTES } from './config.ts';
+import { ALERT_KINDS, ALERTS_SETTINGS_UNIT, DEFAULT_COOLDOWNS_MS, DEFAULT_MAX_PER_HOUR, DEFAULT_ROUTES } from './config.ts';
 
 /** 面板落点节：内部告警——额度 / 鉴权 / 异常中止 / 壳崩溃的告警枢轴 */
 export const globalConfigSections: GlobalConfigSection[] = [
-  { id: 'alerts', label: '内部告警', order: 23, description: '系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃）的记账与通知：默认零 LLM 广播给所有会话；配置判定 Agent 后异常类告警投判定会话诊断。' },
+  { id: 'alerts', label: '内部告警', order: 23, description: '系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃）的记账与分派：judge 路由的告警经入向通道（inbound.channels 里 adapter 为 system 的通道）进入判定会话，由判定者分派会话处理；其余只记账。' },
 ];
 
 const KIND_LABELS = ALERT_KINDS.join(' / ');
@@ -29,20 +29,14 @@ export const globalConfig: GlobalConfigGroup[] = [
         label: '启用告警枢轴',
         type: 'boolean',
         default: true,
-        description: '总开关：关闭后不记账、不通知、不投判定（行仍在场）。告警源 = run 收束 error（LLM HTTP 文案分类：额度 / 鉴权 / 限流 / 其余异常中止）+ 宿主监护事件（心跳判死 / 崩溃退出 / 熔断）。',
-      },
-      {
-        key: 'settings.' + ALERTS_SETTINGS_UNIT + '.judgeAgentId',
-        label: '判定 Agent',
-        type: 'string',
-        description: '接收告警判定信的 Agent id。缺省 = 入向通道判定者（inbound.reception.agentId）；两者都缺席 = 全部告警仅记账 + 广播。判定会话是该 Agent 上的独立会话（无人身份：判定 run 不能提问、审批 fail-closed）。判定 Agent 不存在时同样降级为仅记账。',
+        description: '总开关：关闭后不记账、不投判定（行仍在场）。告警源 = run 收束 error（LLM HTTP 文案分类：额度 / 鉴权 / 限流 / 其余异常中止）+ 宿主监护事件（心跳判死 / 崩溃退出 / 熔断）。',
       },
       {
         key: 'settings.' + ALERTS_SETTINGS_UNIT + '.routes',
         label: '路由表',
         type: 'json',
         default: DEFAULT_ROUTES,
-        description: 'JSON 对象：按告警类选路由——' + KIND_LABELS + ' → "judge"（投判定会话起 run）或 "notify-only"（只记账 + 零 LLM 广播）。缺省额度 / 鉴权 / 限流仅记账（provider 挂了判定 run 同样会挂，运营者自担回环风险可显式开 judge），异常中止 / 壳崩溃投判定。',
+        description: 'JSON 对象：按告警类选路由——' + KIND_LABELS + ' → "judge"（经入向通道进判定会话，由判定者 dispatch 分派会话处理）或 "notify-only"（只记账 + alert/raised 帧）。缺省额度 / 鉴权 / 限流仅记账（provider 挂了判定 run 同样会挂，运营者自担回环风险可显式开 judge），异常中止 / 壳崩溃投判定。入向通道未配 system 通道时 judge 退化为仅记账。',
       },
       {
         key: 'settings.' + ALERTS_SETTINGS_UNIT + '.cooldowns',
@@ -57,14 +51,7 @@ export const globalConfig: GlobalConfigGroup[] = [
         type: 'number',
         default: DEFAULT_MAX_PER_HOUR,
         min: 1,
-        description: '全局闸：一小时内投出的判定信超过此数后，后续告警降为仅记账（防告警风暴把额度烧在判定上）。判定 run 自身撞额度 / 鉴权错误时该告警也降为仅记账，直至健康复位。',
-      },
-      {
-        key: 'settings.' + ALERTS_SETTINGS_UNIT + '.notifyVia',
-        label: '通知面',
-        type: 'json',
-        default: DEFAULT_NOTIFY_VIA,
-        description: 'JSON 字符串数组：零 LLM 通知落到哪些面——"system-events"（[系统状态] 注入到各 Agent 下一次 run）、"frame"（alert/raised 前端帧，前端本期不消费）。缺省两者都开。',
+        description: '全局闸：一小时内投入向通道的判定信超过此数后，后续告警降为仅记账（防告警风暴把判定者的额度烧在告警上）。判定会话的 run 撞额度 / 鉴权错误时该告警也降为仅记账，直至健康复位。',
       },
     ],
   },

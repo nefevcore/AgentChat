@@ -1,4 +1,4 @@
-# ac-base-version: 8
+# ac-base-version: 9
 # host 进程基座源文档（cr-902 / cr-1022 批2 行词汇瘦身）——行→包映射单一事实源。
 # 顶层 = cordis-plugin-loader 官方方言条目数组（host 单区——骨架/能力分区
 # 立法只辖 shell，menu-assembly §2.1）；tree 字段由所在文档隐含（id 仅基座
@@ -100,7 +100,7 @@
   description: 能力面贡献行：dispatch/conversations（判定 Agent 通道工具；需 host-face 在集）
 - id: alerts
   name: link:packages/ac-alerts
-  description: 内部告警枢轴（告警源 = run 收束 error 文案分类 + 宿主监护事件 → 去重 / 冷却 → 判定会话或仅记账；meta/alerts.jsonl + system-events 广播；无判定 Agent = 全部仅记账）
+  description: 内部告警枢轴（告警源 = run 收束 error 文案分类 + 宿主监护事件 → 去重 / 冷却 → judge 路由经入向通道〔system 虚拟通道〕进判定会话由判定者分派，或仅记账；meta/alerts.jsonl；入向通道未配 system 通道 = 全部仅记账）
 - id: alerts-face
   name: link:packages/ac-alerts
-  description: 能力面贡献行：alert_resolve（判定 Agent 登记处置；需 host-face 在集）
+  description: 能力面贡献行：alert_resolve（入向判定 Agent 登记处置；需 host-face 在集）

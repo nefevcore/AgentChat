@@ -11,6 +11,7 @@
 // ——调用方告警，不静默（防「配了以为生效」）。
 // ============================================================
 import { normalizeCustody, type CustodyConfig } from './custody.ts';
+import { SYSTEM_ADAPTER_ID, SYSTEM_SENDER_ID } from './system-adapter.ts';
 
 /**
  * 路由模板（运营者预定义的会话配置组合——dispatch new/pair 形态的默认派活契约）。
@@ -151,7 +152,8 @@ export interface ReceptionConfig {
 export interface InboundChannelConfig {
   id: string;
   /**
-   * 适配器 id——取值 = inbound 注册面已注册的 id（内置 qqbot / webui；第三方经插件
+   * 适配器 id——取值 = inbound 注册面已注册的 id（内置 qqbot / webui / system——system =
+   * 系统内部源的虚拟通道：告警枢轴经 deliverSystem 入站，无连接无出向，cr-2015；第三方经插件
    * provides.inboundAdapters 声明 + 宿主面注册，cr-1913）。未知 id：boot 期 fail-loud，
    * 热更期 error + 通道跳过；文案指路「装提供该适配器的插件」。
    */
@@ -299,7 +301,9 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     if (retired.length > 0) {
       diagnostics.push('通道 ' + id + ' 的退役键被忽略：' + retired.join(', ') + '（判定者 / 工具面 / 工作区 / 时区已上提为全局块 inbound.reception；userIsolation 已退役——cr-1899）');
     }
-    const allowFrom = strList(c.allowFrom) ?? [];
+    // 白名单 fail-closed（空 = 全拒）。system 通道（cr-2015）入口封闭——只有宿主内部源会从它进来，
+    // allowFrom 缺席即取 ['system']（运营者不必写咒语；显式配置则以配置为准）
+    const allowFrom = strList(c.allowFrom) ?? (adapter === SYSTEM_ADAPTER_ID ? [SYSTEM_SENDER_ID] : []);
     const workspaceMenu = strList(c.workspaceMenu);
     const mergeWindowMs = typeof c.mergeWindowMs === 'number' && Number.isFinite(c.mergeWindowMs) && c.mergeWindowMs >= 0
       ? c.mergeWindowMs : undefined;

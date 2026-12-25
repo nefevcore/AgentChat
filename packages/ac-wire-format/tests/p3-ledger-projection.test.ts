@@ -147,13 +147,4 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(out[0]!.type).toBe(TOOL_RESULT_FRAME);
     expect(out[0]!.args[0]).toMatchObject({ toolCallId: 'r1#0', subcall: true, name: 'pwsh', arguments: '{"command":"ls"}' });
   });
-
-  // cr-1984：run 成因直通——宿主侧 ac-alerts 按 origin='alert' 判「本行免疫告警」
-  it('run-end 行 origin 直通（缺席不带键——存量帧形不变）', () => {
-    const withOrigin = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'error', errorMessage: 'LLM HTTP 402: x', origin: 'alert', seq: 3, timestamp: 1 }]);
-    expect(withOrigin[0]!.type).toBe(RUN_SETTLED_FRAME);
-    expect(withOrigin[0]!.args[0]).toMatchObject({ run: 'r1', finish: 'error', error: 'LLM HTTP 402: x', origin: 'alert' });
-    const without = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r2', finish: 'completed', seq: 4, timestamp: 2 }]);
-    expect((without[0]!.args[0] as Record<string, unknown>)['origin']).toBeUndefined();
-  });
 });

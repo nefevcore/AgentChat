@@ -290,11 +290,8 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
       ...(opts.pollerSnapshot !== undefined ? { runStateSnapshot: opts.pollerSnapshot } : {}),
     };
     out['inbound-face'] = { dataRoot: opts.dataRoot };
-    // 内部告警枢轴（cr-1984）：数据根 + 邮局（判定信投递）+ 服务台（判定会话 session.register）
-    out.alerts = {
-      dataRoot: opts.dataRoot, postOffice: opts.postOffice,
-      ...(opts.desk !== undefined ? { desk: opts.desk } : {}),
-    };
+    // 内部告警枢轴（cr-1984）：数据根（judge 路由经入向通道——use-time 软取 ctx.inbound，cr-2015）
+    out.alerts = { dataRoot: opts.dataRoot };
   }
   // auth-registry 行（cr-545；cr-1175 批 2 起经 grant.apply 服务帧）：数据根
   // + 服务台（cr-1520 批 E：回执随 response 返回，不再经邮局投递）

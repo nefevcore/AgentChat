@@ -65,10 +65,11 @@ async function bootWith(preConfig?: unknown): Promise<{ ctx: Context; svc: Inbou
 const runningIds = (svc: InboundService): string[] => (svc.status() as Array<{ id: string }>).map((s) => s.id);
 
 describe('registerAdapter 注册面（cr-1913）', () => {
-  it('内置 qqbot / webui 经同一注册面在场（adapterIds 可见）；重名 fail-loud 不覆盖', async () => {
+  it('内置 qqbot / webui / system 经同一注册面在场（adapterIds 可见；system = 系统内部源通道，cr-2015）；重名 fail-loud 不覆盖', async () => {
     const h = await bootWith();
-    expect(h.svc.adapterIds().sort()).toEqual(['qqbot', 'webui']);
+    expect(h.svc.adapterIds().sort()).toEqual(['qqbot', 'system', 'webui']);
     expect(() => h.svc.registerAdapter('qqbot', () => new FakeAdapter('x'))).toThrow(/已注册/);
+    expect(() => h.svc.registerAdapter('system', () => new FakeAdapter('x'))).toThrow(/已注册/);
     expect(() => h.svc.registerAdapter('', () => new FakeAdapter('x'))).toThrow(/不得为空/);
     // 第三方先注册者保留：后来者撞名被拒
     h.svc.registerAdapter('third-a', () => new FakeAdapter('third-a'));

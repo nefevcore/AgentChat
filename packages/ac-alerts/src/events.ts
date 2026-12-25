@@ -12,8 +12,8 @@ import type { AlertRecord } from './contract.ts';
 declare module '@agentchat/cordis' {
   interface Events {
     /**
-     * 告警通知行（emit，宿主侧）：raised / escalated / degraded 三类通知时刻随
-     * system-events 同步发出；订阅方 = ws-bridge（直转前端帧）及后续面板 / 生态行。
+     * 告警通知行（emit，宿主侧）：raised / escalated / degraded 三类通知时刻发出
+     *（账行是帧的唯一来源）；订阅方 = ws-bridge（直转前端帧）及后续面板 / 生态行。
      * 载荷 = alerts.jsonl 同序账行（append-only 事实的视图）。
      * @mode emit
      * @scope host

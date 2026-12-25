@@ -91,10 +91,11 @@ export const BUILTIN_LLM_PROVIDER_NAMES: readonly string[] = ['openai', 'deepsee
 
 /**
  * 内置入向通道适配器 id（cr-1913：inbound 行经 ctx.inbound.registerAdapter 注册面
- * 注册的第一方提供者——qqbot / webui）。动态插件抢注会让内置适配器被覆盖
- * （通道配置 adapter:'qqbot' 被劫持到第三方实现），与工具 / provider 面同款护栏。
+ * 注册的第一方提供者——qqbot / webui / system〔cr-2015：系统内部源——告警枢轴入站口〕）。
+ * 动态插件抢注会让内置适配器被覆盖（通道配置 adapter:'qqbot' 被劫持到第三方实现），
+ * 与工具 / provider 面同款护栏。
  */
-export const BUILTIN_INBOUND_ADAPTER_IDS: readonly string[] = ['qqbot', 'webui'];
+export const BUILTIN_INBOUND_ADAPTER_IDS: readonly string[] = ['qqbot', 'webui', 'system'];
 
 /**
  * 内置 Agent id（workspace 的 user/admin + ac-agent-presets-builtin 数据行

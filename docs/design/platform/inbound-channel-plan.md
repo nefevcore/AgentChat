@@ -154,7 +154,8 @@ delegations/<agent>~<agent>`（发起方 timer 无域，与接收方同域）。
 
 **适配器注册面与扩展点（cr-1913）**：行提供 `ctx.inbound.registerAdapter(id, factory)`
 服务面（对齐 `ctx.llm.register` 形态——注册随调用方 fiber 生命周期，行卸载自动撤注册并
-停掉用它的通道；重名 fail-loud，内置 qqbot / webui 是同一注册面的第一个提供者）。
+停掉用它的通道；重名 fail-loud，内置 qqbot / webui / system 是同一注册面的第一个提供者
+——system = 系统内部源的虚拟通道，告警枢轴经 deliverSystem 入站，cr-2015）。
 第三方适配器经**宿主面插件行**注册：插件 manifest 声明 `permissions: ['host']` +
 `provides.inboundAdapters: ['<id>']` + 一条 `rows` 条目（`requires: ['inbound']`），
 经插件面板 staging 审批卡**人签勾选 host**安装（对话免审路径对 host 位恒拒——

@@ -4,8 +4,9 @@
 // 两个采集点各一个归类函数，产出 AlertSignal（去重 / 记账 / 处置都按它）：
 //   · run/settled 投影行（post-office/frame-projected）：finish='error' ∧ 文案分类
 //     （ac-error-core classifyLlmErrorText 单源——结构化 kind 过旁带帧序列化后只剩
-//     文案，不写第二份正则）；origin='alert' 的收束行免疫（告警判定 run 的失败
-//     不得再产告警——回环防线）；interrupted / max-steps / veto 不告警。
+//     文案，不写第二份正则）；interrupted / max-steps / veto 不告警。判定会话上的
+//     收束行免疫归枢轴（service.onFrame 按 inbound.isReception 判——判定 run 的失败
+//     不得再产告警，回环防线）。
 //   · 监护事件（host/supervise-event）：declared-dead(heartbeat-lost) / shell-exit
 //     (code≠0 ∨ signal；42 = restart_shell 有意重启除外) / circuit-broken；
 //     idle-exit 正常收割不告警。
@@ -23,7 +24,6 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
 /** run/settled 投影行 → 告警信号；null = 不告警（非 error / 免疫 / 无主体） */
 export function signalOfRunSettled(view: RunSettledView): AlertSignal | null {
   if (view.finish !== 'error') return null;
-  if (view.origin === 'alert') return null;
   const agentId = str(view.agent);
   const provider = str(view.provider);
   const base = {

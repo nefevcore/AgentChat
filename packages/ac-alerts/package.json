@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "内部告警枢轴宿主行（cr-1984）：告警源（run/settled 投影行文案分类 + 监护事件 host/supervise-event）→ (kind,subject) 去重 + 冷却阶梯 → 判定会话（origin alert 事件信封，判定 Agent 上独立会话）或 notify-only（零 LLM：meta/alerts.jsonl 记账 + system-events 广播 + alert/raised 帧）；alert_resolve 能力面工具；settings.alerts.* 经 ac.globalConfig 声明",
+  "description": "内部告警枢轴宿主行（cr-1984；cr-2015）：告警源（run/settled 投影行文案分类 + 监护事件 host/supervise-event）→ (kind,subject) 去重 + 冷却阶梯 → judge 路由经入向通道入站（system 虚拟通道 deliverSystem，由 inbound.reception 判定者分派会话处理）或 notify-only（meta/alerts.jsonl 记账 + alert/raised 帧）；alert_resolve 能力面工具；settings.alerts.* 经 ac.globalConfig 声明",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -18,9 +18,7 @@
     "ac-error-core": "workspace:*",
     "ac-guardian": "workspace:*",
     "ac-host-face": "workspace:*",
-    "ac-host-face-core": "workspace:*",
-    "ac-inbound-row": "workspace:*",
-    "ac-system-events": "workspace:*"
+    "ac-inbound-row": "workspace:*"
   },
   "ac": {
     "globalConfig": {

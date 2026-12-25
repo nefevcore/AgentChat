@@ -222,24 +222,3 @@ describe('水位与指纹', () => {
   });
 });
 
-// cr-1984：alert kind——ac-alerts 枢轴写；summary 由枢轴渲染（词汇单源在枢轴），本库
-// 只拼前缀与路由注；逐条保留（每条告警类 / 主体 / 累计各异，折叠丢信息）。
-describe('alert kind（cr-1984）', () => {
-  it('渲染：summary 直出 + 路由注；summary 缺席回落 alertKind · subject', () => {
-    appendSystemEvent(root, 'alert', { alertId: 'al-1', alertKind: 'quota', subject: 'glm', route: 'notify-only', count: 2, summary: '额度耗尽 · glm（累计 2 次）：LLM HTTP 402' });
-    appendSystemEvent(root, 'alert', { alertId: 'al-2', alertKind: 'shell-crash', subject: 'a1', route: 'judge' }, 'a1');
-    const all = readSystemEventsSince(root, 0);
-    const text = renderSystemEvents(all)!;
-    expect(text).toContain('系统告警：额度耗尽 · glm（累计 2 次）：LLM HTTP 402（仅记账、未投判定——自行处置：换连接 / 模型或等额度重置，不要原样重试）');
-    expect(text).toContain('系统告警：shell-crash · a1（已投判定会话——处置归判定 Agent，不要重复告警）');
-    expect(text).not.toContain('×2'); // 两条 alert 不折叠
-  });
-  it('作用域：带 agentId 的告警只对该 Agent 可见；无 agentId（额度类）全员可见', () => {
-    appendSystemEvent(root, 'alert', { alertKind: 'quota', subject: 'glm', summary: '额度耗尽 · glm' });
-    appendSystemEvent(root, 'alert', { alertKind: 'run-error', subject: 'a1', summary: 'run 异常中止 · a1' }, 'a1');
-    const all = readSystemEventsSince(root, 0);
-    expect(renderSystemEvents(all, 'bob')).not.toContain('run 异常中止');
-    expect(renderSystemEvents(all, 'bob')).toContain('额度耗尽');
-    expect(renderSystemEvents(all, 'a1')).toContain('run 异常中止');
-  });
-});

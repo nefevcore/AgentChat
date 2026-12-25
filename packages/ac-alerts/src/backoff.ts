@@ -126,16 +126,6 @@ export class AlertLedger {
     return this.mutate(alertId, now, { event: 'degraded', judgeDegraded: true, route: 'notify-only' });
   }
 
-  /** 判定信重投超限 */
-  markUndelivered(alertId: string, now: number): AlertRecord | null {
-    return this.mutate(alertId, now, { event: 'undelivered', undelivered: true });
-  }
-
-  /** 重投成功 → 清 undelivered */
-  markDelivered(alertId: string, now: number): AlertRecord | null {
-    return this.mutate(alertId, now, { event: 'delivered', undelivered: false });
-  }
-
   /** 闭卷（健康复位 / 判定登记处置）；非开卷 id = null */
   resolve(alertId: string, now: number, reason: 'healthy' | 'judge'): AlertRecord | null {
     return this.mutate(alertId, now, { event: 'resolved', reason });

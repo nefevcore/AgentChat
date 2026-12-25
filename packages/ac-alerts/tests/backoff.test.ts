@@ -114,24 +114,20 @@ describe('cooldownFor / resolveAlertsConfig', () => {
     expect(cooldownFor(LADDER, 9)).toBe(6 * 60 * 60_000);
     expect(cooldownFor([], 2)).toBe(0);
   });
-  it('缺省：开 / 无判定者 / 额度类 notify-only 其余 judge / 阶梯 5m-15m-1h-6h / 每小时 6 / 双通知面', () => {
-    const c = resolveAlertsConfig(undefined, undefined);
-    expect(c).toEqual({ enabled: true, routes: DEFAULT_ROUTES, cooldowns: DEFAULT_COOLDOWNS_MS, maxPerHour: 6, notifyVia: ['system-events', 'frame'] });
+  it('缺省：开 / 额度类 notify-only 其余 judge / 阶梯 5m-15m-1h-6h / 每小时 6（cr-2015：判定者 = 入向判定者，无判定 Agent 键）', () => {
+    const c = resolveAlertsConfig(undefined);
+    expect(c).toEqual({ enabled: true, routes: DEFAULT_ROUTES, cooldowns: DEFAULT_COOLDOWNS_MS, maxPerHour: 6 });
     expect(c.routes).toEqual({ quota: 'notify-only', auth: 'notify-only', 'rate-limit': 'notify-only', 'run-error': 'judge', 'shell-crash': 'judge' });
-    expect(resolveAlertsConfig({}, 'inbound-judge').judgeAgentId).toBe('inbound-judge');
   });
-  it('显式配置：judgeAgentId 覆盖入向判定者、路由逐类覆盖、非法值回落缺省', () => {
+  it('显式配置：路由逐类覆盖、非法值回落缺省', () => {
     const c = resolveAlertsConfig({
-      enabled: false, judgeAgentId: 'ops', routes: { quota: 'judge', 'run-error': 'notify-only', auth: 'bogus' },
-      cooldowns: [1000, 2000], maxPerHour: 2, notifyVia: ['system-events', 'nope'],
-    }, 'inbound-judge');
+      enabled: false, routes: { quota: 'judge', 'run-error': 'notify-only', auth: 'bogus' },
+      cooldowns: [1000, 2000], maxPerHour: 2,
+    });
     expect(c.enabled).toBe(false);
-    expect(c.judgeAgentId).toBe('ops');
     expect(c.routes).toEqual({ ...DEFAULT_ROUTES, quota: 'judge', 'run-error': 'notify-only' });
     expect(c.cooldowns).toEqual([1000, 2000]);
     expect(c.maxPerHour).toBe(2);
-    expect(c.notifyVia).toEqual(['system-events']);
-    expect(resolveAlertsConfig({ cooldowns: [0, -1], maxPerHour: 0, judgeAgentId: '' }, undefined)).toMatchObject({ cooldowns: DEFAULT_COOLDOWNS_MS, maxPerHour: 6 });
-    expect(resolveAlertsConfig({ cooldowns: [0, -1] }, undefined).judgeAgentId).toBeUndefined();
+    expect(resolveAlertsConfig({ cooldowns: [0, -1], maxPerHour: 0 })).toMatchObject({ cooldowns: DEFAULT_COOLDOWNS_MS, maxPerHour: 6 });
   });
 });
