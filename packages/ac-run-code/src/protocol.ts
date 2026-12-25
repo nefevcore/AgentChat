@@ -14,7 +14,7 @@ import type { HelpIndex } from 'ac-run-code-core';
  * 旧快照 protocolVersion < 当前 → 拒用并告警（宁可重试坏 dev 也让错误
  * 可见，防陈旧快照跑新协议消息出错）。
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** 主线程 → worker：启动载荷（worker 就绪后第一条消息） */
 export interface WorkerInit {
@@ -103,6 +103,8 @@ export interface WorkerDone {
   interrupted?: boolean;
   /** 失败/中止时程序已收集 console 输出的末 5 条（诊断线索；成功不带） */
   logsTail?: string[];
+  /** return 有值时未回流的 console 条目数（已收集 + 超限丢弃；>0 才带——主线程合成一行丢弃提示，cr-2018，协议 v6） */
+  consoleDropped?: number;
   /** 执行摘要（子调用计数/耗时/被拒清单） */
   summary: RunSummary;
   /** 本程序内 lib.define 成功注册的库名（失败收束时也带——宿主据此提示注册丢弃） */

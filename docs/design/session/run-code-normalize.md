@@ -1,7 +1,7 @@
 # run_code 程序体处理链：归一、预检与错误归因
 
 > 性质：域深设计——模型提交的可擦除 TS 程序体从进入到返回的全链路：词法归一、模块语法预检、擦除护栏、错误定位、lib 运行时与返回面。各环节的判据、边界与代码映射点。
-> 状态：现行 · cr-1652 2026-12-08 成文（精简批：预检并入共享骨架 / 子系统提出 / 死代码清理）；cr-1818 2026-12-17 输出通道 log → console（§二步 5、§六）。
+> 状态：现行 · cr-1652 2026-12-08 成文（精简批：预检并入共享骨架 / 子系统提出 / 死代码清理）；cr-1818 2026-12-17 输出通道 log → console（§二步 5、§六）；cr-2018 2026-12-25 return 有值时 console 丢弃提示（§6.1）。
 > 读者：改 run_code 归一逻辑、worker 侧错误提示、lib 机制，或排查「合法程序被改坏 / 被误拒 / 报错无法定位」的人。
 
 ## 一、设计目标
@@ -129,6 +129,7 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 - `warn`/`error` 行首 `[warn]`/`[error]` 标签（原生与 log 无区分；`assert`/`trace` 内部经 `this.warn`/`this.error` 自动带标签）；`table` 换 Markdown 表（原生 box 表 20×4 实测 1956B/25 行 vs Markdown 729B/22 行）；`profile`/`profileEnd`/`timeStamp` 在 `Console` 实例上不存在（只在全局 console 上是 no-op）——补 no-op 防 TypeError。
 - 不重定向 `process.stdout/stderr`：直接 `write` 仍漏到壳进程，SDK 注释声明 console 是唯一输出通道。`console.error` 不让程序失败。
 - 复合返回协议不变：return 有值 → `valueVia='return'`（条目不回流）；无值有条目 → 合成文本 `valueVia='logs'`（字段名沿用，仅包内消费）。旧写法 `log(...)` 报 ReferenceError 并经 `hintRuntime` 定向提示。
+- return 有值时的条目不回流**不再静默**（cr-2018）：worker 把条目数（已收集 + 超限丢弃）作 `consoleDropped` 随 done 带出（协议 v6），主线程在 `output.consoleDropped` 合成一行提示「…[return 有值：console 条目 N 条未回流（结论出口二选一——console 只在无 return 值时合成返回）]」——此前模型以为 console.log 与 return 是叠加通道而混用，条目丢了自己不知道。失败路径不走此字段（末 3 条已并入 error）。
 - `isVarsKeySafe` 不再排除 `log`（`=== log ===` 是合法段名，传日志文件内容正合用）；`console` 仍被全局名规则拒。
 
 ## 七、与代码的映射点
@@ -152,7 +153,7 @@ lib.define 走同一条链的子集（归一 → 预检 → 擦除 → 求值）
 | `ac-run-code-core/tests/cr1651-lexical.test.ts` | 正则识别 / 除法消歧 / 键名尾随引号 / **账本真实语料 2000 条：归一后仍擦除通过 + 不被预检误拒** |
 | `ac-run-code/tests/diagnostics.test.ts` | 两种 stack 帧格式 / errText 截断边界 / hint 四类嫌疑与无嫌疑形态 / hintRuntime |
 | `ac-run-code/tests/console-collector.test.ts` | 条目口径 / 占位符 / 标签透传 / time·count·group 族 / Markdown 表 / 上限与预算截断 |
-| `ac-run-code/tests/cr1818-console-channel.test.ts` | 端到端（经 worker）：`const log = 子调用结果` 后 console 照常 / 旧写法报错带提示 / return 优先 / 解构 console |
+| `ac-run-code/tests/cr1818-console-channel.test.ts` | 端到端（经 worker）：`const log = 子调用结果` 后 console 照常 / 旧写法报错带提示 / return 优先 + 丢弃提示行（cr-2018）/ 解构 console |
 | `ac-run-code/tests/lib-runtime.test.ts` | define 七步自检链 / rot 同步与 Promise 路径 / 静态清单 |
 | `ac-run-code/tests/cr1651-error-position.test.ts` | 端到端错误位置（经 worker） |
 

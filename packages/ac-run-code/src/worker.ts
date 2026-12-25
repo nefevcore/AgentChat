@@ -198,8 +198,9 @@ async function main(): Promise<void> {
   // ── console：输出收集通道（复合返回协议，cr-1818）——与 return 通道同预算口径 ──
   // 程序内 console.* 按序收集（替换 worker 的 globalThis.console——worker 一程序
   // 一线程、done 后 terminate，替换零外溢）；return 有值 → valueVia='return'
-  // （return 优先）；无值有条目 → 合成 value（valueVia='logs'）；失败/中止 → 末 5 条
-  // 随 done 作 logsTail（诊断线索）。收集器实现与口径裁决见 console-collector.ts。
+  // （return 优先，条目数作 consoleDropped 随 done——主线程合成丢弃提示，cr-2018）；
+  // 无值有条目 → 合成 value（valueVia='logs'）；失败/中止 → 末 5 条随 done 作
+  // logsTail（诊断线索）。收集器实现与口径裁决见 console-collector.ts。
   const collector = createConsoleCollector(init.maxOutputBytes);
   globalThis.console = collector.console;
   const logs = collector.logs;
@@ -306,7 +307,10 @@ async function main(): Promise<void> {
   const libRotted = libRottedNames.size > 0 ? [...libRottedNames] : undefined;
   // 失败/中止且程序已有 console 输出 → 末 5 条随行（诊断线索；成功路径不带）
   const logsTail = !result.ok && logs.length > 0 ? logs.slice(-5) : undefined;
-  send({ type: 'done', ...result, summary: finishSummary(summary, wallStart), ...(libExports !== undefined ? { libExports } : {}), ...(libDefined !== undefined ? { libDefined } : {}), ...(libRotted !== undefined ? { libRotted } : {}), ...(logsTail !== undefined ? { logsTail } : {}) });
+  // return 有值时 console 条目不回流（复合协议上半）——条目数随 done 带出，主线程
+  // 合成一行丢弃提示（cr-2018：此前静默丢，模型以为 console.log 与 return 是叠加通道）
+  const consoleDropped = result.ok && result.valueVia === 'return' ? logs.length + collector.dropped : 0;
+  send({ type: 'done', ...result, summary: finishSummary(summary, wallStart), ...(libExports !== undefined ? { libExports } : {}), ...(libDefined !== undefined ? { libDefined } : {}), ...(libRotted !== undefined ? { libRotted } : {}), ...(logsTail !== undefined ? { logsTail } : {}), ...(consoleDropped > 0 ? { consoleDropped } : {}) });
 }
 
 function finishSummary(summary: RunSummary, wallStart: number): RunSummary {

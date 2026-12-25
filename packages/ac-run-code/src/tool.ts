@@ -552,6 +552,9 @@ export async function executeRunCode(
     ...(done.value !== undefined ? { value: done.value } : {}),
     ...(done.valueVia !== undefined ? { valueVia: done.valueVia } : {}),
     ...(done.logsTail !== undefined ? { logsTail: done.logsTail } : {}),
+    // cr-2018：return 有值时 console 条目不回流——此前静默丢，模型以为 console.log
+    // 与 return 是叠加通道而混用；带一行丢弃提示（口径句同 SDK 纪律：结论出口二选一）
+    ...(done.consoleDropped !== undefined ? { consoleDropped: `…[return 有值：console 条目 ${done.consoleDropped} 条未回流（结论出口二选一——console 只在无 return 值时合成返回）]` } : {}),
   };
   if (done.interrupted) {
     // 预算耗尽/用户中止是工具级失败反馈，非宿主级行为请求（cr-783）——
