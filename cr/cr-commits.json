@@ -1,6 +1,6 @@
 {
- "scannedHead": "231c30bca3fa7fe331888dc5b9b04fc929bfc141",
- "generatedAt": "2026-12-25T02:27:29.332Z",
+ "scannedHead": "87efa766f1f46d5ab9d612b8444930bc1bb5912c",
+ "generatedAt": "2026-12-25T02:47:53.969Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15184,6 +15184,11 @@
     "sha": "6b90c78798e2c1714c514017ac4f774643dde6fd",
     "date": "2026-12-24",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2006）"
+   },
+   {
+    "sha": "317f79a21bc0ef5f686128c968658c14b9b09cf3",
+    "date": "2026-12-25",
+    "subject": "fix(session-index): cr-2017 est_tokens 计入图片附件——宿主列表 / 仪表口径与壳侧 replayTokensOf 并源（cr-2006 残余）：estimateRowTokens 消息行分支（v1 user/agent 行、v2 message 行）追加 ac-archive-core estimateAttachmentsTokens 单源（high 1000 / low 256 / original 1600，非图片不计；附件面窄化剔除脏元素，坏行不炸入账事务）；EST_TOKENS_VERSION 4→5 整库弃重建；ac-session-index 增 ac-archive-core 依赖（纯库例外第二件，check:deps R5 无环）。测试：compaction-index 新增按张计入 + v4 库弃重建两例。文档：compaction-v2-redesign 口径行。验证：typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 679 文件 6138 ✓ / test:integration 149 绿 + 1 例 ac-browser EPERM 存量 flake / restart_host 后索引按 v5 重建 ✓。详情 cr/logs/cr-2017.md"
    }
   ],
   "2007": [
@@ -15354,6 +15359,35 @@
     "sha": "08de62889e2935fa4c2a22d5ab6f8a8cebb40371",
     "date": "2026-12-25",
     "subject": "refactor(webui): cr-2016 主题选择器精简——删 html[data-theme=nebula/aurora] 死分支 ×13（运行时从未写入：data-theme 只由主题包 applyThemeClass 写，内置两极只靠 :root/html.dark/html.light 命中）；tokens.css 两极块头 / 别名块 / prefers-color-scheme 对冲规则、badge.css .tt-* 亮极 9 条；contrast-tokens / token-vocab 测试锚点同步。行为不变：vitest 131 绿、typecheck 0、webui:build 后实测两极令牌值逐一相同"
+   },
+   {
+    "sha": "6cebfad93129454b7361fc98ab5021c7a4a3ad04",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2016）"
+   }
+  ],
+  "2017": [
+   {
+    "sha": "87efa766f1f46d5ab9d612b8444930bc1bb5912c",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2017 cr-2018（#session #archive / #run-code，done）"
+   },
+   {
+    "sha": "317f79a21bc0ef5f686128c968658c14b9b09cf3",
+    "date": "2026-12-25",
+    "subject": "fix(session-index): cr-2017 est_tokens 计入图片附件——宿主列表 / 仪表口径与壳侧 replayTokensOf 并源（cr-2006 残余）：estimateRowTokens 消息行分支（v1 user/agent 行、v2 message 行）追加 ac-archive-core estimateAttachmentsTokens 单源（high 1000 / low 256 / original 1600，非图片不计；附件面窄化剔除脏元素，坏行不炸入账事务）；EST_TOKENS_VERSION 4→5 整库弃重建；ac-session-index 增 ac-archive-core 依赖（纯库例外第二件，check:deps R5 无环）。测试：compaction-index 新增按张计入 + v4 库弃重建两例。文档：compaction-v2-redesign 口径行。验证：typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 679 文件 6138 ✓ / test:integration 149 绿 + 1 例 ac-browser EPERM 存量 flake / restart_host 后索引按 v5 重建 ✓。详情 cr/logs/cr-2017.md"
+   }
+  ],
+  "2018": [
+   {
+    "sha": "87efa766f1f46d5ab9d612b8444930bc1bb5912c",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2017 cr-2018（#session #archive / #run-code，done）"
+   },
+   {
+    "sha": "f3cc576eda0bf444556b7e00dd20b5cafa5eaf68",
+    "date": "2026-12-25",
+    "subject": "fix(run-code): cr-2018 有 return 值时 console 条目不再静默丢弃——worker done 增 consoleDropped 计数（已收集 + 超限丢弃；PROTOCOL_VERSION 5→6：done 字段有增、旧镜像拒用），主线程在 output.consoleDropped 合成一行提示（条目数 + 结论出口二选一口径句；放 output 顶层不并进 value——value 是模型可能再解析的数据；失败路径不带，末 3 条已并入 error）。SDK 投影 / 纪律文案不动（改前缀 = KV 换代）。测试：cr1818 return 优先用例改写（提示行在场 / 无 console 不带字段）。文档：run-code-normalize §6.1 + 状态行。验证：ac-run-code(-core) 21 文件 169 ✓ / typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 6138 ✓ / integration 149 绿 + 1 存量 flake；运行时生效 restart_shell。详情 cr/logs/cr-2018.md"
    }
   ]
  }
