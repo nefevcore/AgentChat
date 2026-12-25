@@ -26,10 +26,9 @@ function blockTokens(anchor: string): Set<string> {
   return out;
 }
 
-// :root,html[data-theme='nebula'],html.dark { — 一块三选择器，
-// 第一个 } 即块尾；nebula 词集 = 该块词集
-const nebula = blockTokens(`html[data-theme='nebula']`);
-const aurora = blockTokens(`html[data-theme='aurora']`);
+// :root,html.dark { — 一块两选择器，第一个 } 即块尾；nebula 词集 = 该块词集
+const nebula = blockTokens('html.dark {');
+const aurora = blockTokens('html.light {');
 
 describe('B2 · TOKEN_VOCAB 对账（常量 == tokens.css 双极性块并集）', () => {
   it('常量词集 == 两极块提取的并集（shadow-primary-hover 只在 aurora 块——既有不对称，并集口径）', () => {

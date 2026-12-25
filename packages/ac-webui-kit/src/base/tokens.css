@@ -5,7 +5,8 @@
 
    约定：
    - 所有 UI 库组件只引用本文件的变量，禁止硬编码色值
-   - 主题切换：html[data-theme="nebula|aurora"]；同时兼容旧 html.dark/.light
+   - 主题切换：html.dark / html.light（:root 为暗极缺省档）；色板轴 data-theme 只由主题包写入
+     （ac-client-ui-theme applyThemeClass），内置两极不占 id——选择器不留 nebula/aurora 分支（cr-2016）
    - tint 一律取 --primary-* 档位或 rgba(var(--x-rgb), α)——禁 color-mix 直写与 α 散点（WebView 92 兼容，cr-170）
    ============================================================ */
 
@@ -94,7 +95,6 @@
 
 /* ═══════════════ 深空 Nebula（默认 / html.dark） ═══════════════ */
 :root,
-html[data-theme='nebula'],
 html.dark {
   color-scheme: dark; /* cr-252：原生控件（日期选择弹层等）随主题——nebula 是缺省暗档 */
   --bg-base: #1a1a1a;
@@ -234,7 +234,6 @@ html.dark {
 }
 
 /* ═══════════════ 晨曦 Aurora（html.light） ═══════════════ */
-html[data-theme='aurora'],
 html.light {
   color-scheme: light; /* cr-252 */
   /* 底色微暖（cr-138）：纯白+冷蓝灰中性 → 纸感暖白，散「无影灯」冷调；
@@ -416,10 +415,10 @@ body {
   html { scroll-behavior: auto; }
 }
 
-/* ── 原生控件配色档跟随系统（cr-252）：主题行只写 html.dark/.light 与 data-theme——
+/* ── 原生控件配色档跟随系统（cr-252）：主题行只写 html.dark/.light——
     :root 的 dark 缺省档在系统亮色下会反过来污染原生件，媒体侧单独声明对冲 ── */
 @media (prefers-color-scheme: light) {
-  html:not(.dark):not([data-theme='nebula']) { color-scheme: light; }
+  html:not(.dark) { color-scheme: light; }
 }
 
 /* ═══════════════ 业务兼容别名层（--radius- 与 --space- 前缀 → 本文件令牌）═══════════════
@@ -430,7 +429,6 @@ body {
    main.css 独有且无 tokens 对应者（--layout-*、--transition-fast、--color-code-* 等）
    保留在 main.css。 */
 :root,
-html[data-theme='nebula'], html[data-theme='aurora'],
 html.dark, html.light {
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);

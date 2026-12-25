@@ -58,8 +58,8 @@ function themeBlock(anchor: string): Record<string, string> {
   for (const m of tokensCss.slice(start, end).matchAll(/--([\w-]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.trim();
   return out;
 }
-const nebula = themeBlock("html[data-theme='nebula']");
-const aurora = themeBlock("html[data-theme='aurora']");
+const nebula = themeBlock('html.dark {');
+const aurora = themeBlock('html.light {');
 const root = themeBlock(':root {');
 
 /** 底色三档（令牌都在两侧主题块里） */
@@ -194,7 +194,7 @@ describe('对比度契约（cr-121）', () => {
       return map;
     };
     const dark = parse('');
-    const light = parse("html[data-theme='aurora'] ");
+    const light = parse('html.light ');
     expect(dark.size, '暗底色相档数').toBeGreaterThanOrEqual(9);
     expect([...light.keys()].sort(), '亮底必须逐类给档（继承暗底色相必不达标）').toEqual([...dark.keys()].sort());
     /** 标签底色 tint 透明度：从 .ui-badge.tag 配方读，避免测试与配方漂移 */
