@@ -1,6 +1,6 @@
 {
- "scannedHead": "87efa766f1f46d5ab9d612b8444930bc1bb5912c",
- "generatedAt": "2026-12-25T02:47:53.969Z",
+ "scannedHead": "01905aa20a484c6e1bf05c32099a2851deceaf83",
+ "generatedAt": "2026-12-25T19:46:26.802Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -10770,6 +10770,11 @@
     "sha": "3c8c0d307c3ed8ef6e051f4b2f43d485ef0033c7",
     "date": "2026-12-08",
     "subject": "feat(run-code): cr-1670 vars 常量入参——大内容经 JSON 层直传、闭包参数注入，消字符串字面量层转义税"
+   },
+   {
+    "sha": "06eba5ec52c7cffa39efcdc4081bec9b7e7e1f70",
+    "date": "2026-12-25",
+    "subject": "feat(run-code): cr-2019 vars 载体定稿 Record<string,string>——对象键位声明常量名、值恒字符串，撤 cr-1673 段头格式"
    }
   ],
   "1672": [
@@ -10809,6 +10814,11 @@
     "sha": "5a2e24527054b9656fbb436524e14c498a8dd151",
     "date": "2026-12-08",
     "subject": "chore(cr): 台账同步 cr-1673~cr-1677（含 cr-1676 done；cr-log.md + cr-meta.json + cr-commits 投影——攒批含并行会话条目）"
+   },
+   {
+    "sha": "06eba5ec52c7cffa39efcdc4081bec9b7e7e1f70",
+    "date": "2026-12-25",
+    "subject": "feat(run-code): cr-2019 vars 载体定稿 Record<string,string>——对象键位声明常量名、值恒字符串，撤 cr-1673 段头格式"
    }
   ],
   "1674": [
@@ -15376,6 +15386,11 @@
     "sha": "317f79a21bc0ef5f686128c968658c14b9b09cf3",
     "date": "2026-12-25",
     "subject": "fix(session-index): cr-2017 est_tokens 计入图片附件——宿主列表 / 仪表口径与壳侧 replayTokensOf 并源（cr-2006 残余）：estimateRowTokens 消息行分支（v1 user/agent 行、v2 message 行）追加 ac-archive-core estimateAttachmentsTokens 单源（high 1000 / low 256 / original 1600，非图片不计；附件面窄化剔除脏元素，坏行不炸入账事务）；EST_TOKENS_VERSION 4→5 整库弃重建；ac-session-index 增 ac-archive-core 依赖（纯库例外第二件，check:deps R5 无环）。测试：compaction-index 新增按张计入 + v4 库弃重建两例。文档：compaction-v2-redesign 口径行。验证：typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 679 文件 6138 ✓ / test:integration 149 绿 + 1 例 ac-browser EPERM 存量 flake / restart_host 后索引按 v5 重建 ✓。详情 cr/logs/cr-2017.md"
+   },
+   {
+    "sha": "4915b689ba87149639bb71cd7510654c85e13121",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2017 cr-2018）"
    }
   ],
   "2018": [
@@ -15388,6 +15403,76 @@
     "sha": "f3cc576eda0bf444556b7e00dd20b5cafa5eaf68",
     "date": "2026-12-25",
     "subject": "fix(run-code): cr-2018 有 return 值时 console 条目不再静默丢弃——worker done 增 consoleDropped 计数（已收集 + 超限丢弃；PROTOCOL_VERSION 5→6：done 字段有增、旧镜像拒用），主线程在 output.consoleDropped 合成一行提示（条目数 + 结论出口二选一口径句；放 output 顶层不并进 value——value 是模型可能再解析的数据；失败路径不带，末 3 条已并入 error）。SDK 投影 / 纪律文案不动（改前缀 = KV 换代）。测试：cr1818 return 优先用例改写（提示行在场 / 无 console 不带字段）。文档：run-code-normalize §6.1 + 状态行。验证：ac-run-code(-core) 21 文件 169 ✓ / typecheck ✓ / check:deps ✓ / eslint 0 / test:unit 6138 ✓ / integration 149 绿 + 1 存量 flake；运行时生效 restart_shell。详情 cr/logs/cr-2018.md"
+   },
+   {
+    "sha": "4915b689ba87149639bb71cd7510654c85e13121",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2017 cr-2018）"
+   }
+  ],
+  "2019": [
+   {
+    "sha": "68700cac87d37f8b04d36b99b83367e0c9285fcb",
+    "date": "2026-12-25",
+    "subject": "fix(edit): cr-2020 失配诊断——未找到 old_string 时给转义形态 + 尾部换行/空白定向线索（匹配语义不变）"
+   },
+   {
+    "sha": "3c67c67c68cbed1fe0af209579ef6e0612d372ac",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2019"
+   },
+   {
+    "sha": "06eba5ec52c7cffa39efcdc4081bec9b7e7e1f70",
+    "date": "2026-12-25",
+    "subject": "feat(run-code): cr-2019 vars 载体定稿 Record<string,string>——对象键位声明常量名、值恒字符串，撤 cr-1673 段头格式"
+   }
+  ],
+  "2020": [
+   {
+    "sha": "9b3bd71420c67087dd69949b21be98296842643a",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2020 收口（done + 冒烟回填）"
+   },
+   {
+    "sha": "8e1dc535b5cdfe882e70d427a2a5d389bf7a0a6a",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2020"
+   },
+   {
+    "sha": "68700cac87d37f8b04d36b99b83367e0c9285fcb",
+    "date": "2026-12-25",
+    "subject": "fix(edit): cr-2020 失配诊断——未找到 old_string 时给转义形态 + 尾部换行/空白定向线索（匹配语义不变）"
+   }
+  ],
+  "2021": [
+   {
+    "sha": "01905aa20a484c6e1bf05c32099a2851deceaf83",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2021 cr-2022 cr-2023"
+   }
+  ],
+  "2022": [
+   {
+    "sha": "01905aa20a484c6e1bf05c32099a2851deceaf83",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2021 cr-2022 cr-2023"
+   },
+   {
+    "sha": "0d8afd236ecd759924a98252bb6c7e8c777f0bc6",
+    "date": "2026-12-26",
+    "subject": "fix(browser): cr-2022 浏览器拉起缺省参数精简——禁组件扩展后台页 + about:blank 起始页（Edge 单实例私有内存 777→361MB、进程 19→12；浏览器集成件 2 路并发 msedge 私有峰值 +1337→+652MB）"
+   }
+  ],
+  "2023": [
+   {
+    "sha": "01905aa20a484c6e1bf05c32099a2851deceaf83",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2021 cr-2022 cr-2023"
+   },
+   {
+    "sha": "f9d5c5e5a0173eb0da9eff7f17b4c4b70dc6c4b9",
+    "date": "2026-12-26",
+    "subject": "test(timers): cr-2023 gates hours 窗外用例窗口按行时区当前小时动态取——原硬编码 03:00–04:00，该时段跑全量必假红"
    }
   ]
  }
