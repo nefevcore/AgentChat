@@ -2,13 +2,14 @@
 // 宿主 usage 行单测（cr-538；cr-1175 批 2 起服务帧形态）：usage.report
 // 受理 → 聚合并入账 → 非法 payload 拒收。cr-842 对账回填 + cr-871 水位
 // 增量；cr-1904 对账事实源改账本 run-end 行（journal 退役）+ runId 精确对拍
-// + origin 随补录。
+// + origin 随补录；cr-2021 在途让位窗口（ISSUE-51：boot 对账回填 × 在途帧
+// 双计）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';
-import { makeUsageHostRow } from '../src/usage-row.ts';
+import { makeUsageHostRow, RECONCILE_GRACE_MS } from '../src/usage-row.ts';
 import { HostServiceDesk } from '../src/service-desk.ts';
 
 const ROOT = path.join('sandbox', 'test-host-usage-' + process.pid);
@@ -32,6 +33,23 @@ const meterPayload = (runId: string) => ({
   usage: { prompt: 100, completion: 20, promptAccumulated: 150, steps: 2 },
   conversationId: 'user~alpha', runId,
 });
+
+/** cr-2021 在途让位用例的账本：run-old 远在窗口外（真丢失形态）、
+ *  run-inflight 刚结束（帧在途形态——ISSUE-51 的 run-local-2f2823ec…） */
+const USAGE_IN_FLIGHT = { prompt: 200, completion: 40, promptAccumulated: 300, steps: 3 };
+function seedInFlightLedger(inFlightTs: number = Date.now() - 5_000): void {
+  const sessDir = path.join(ROOT, 'agents', 'alpha', 'sessions', 's1');
+  fs.mkdirSync(sessDir, { recursive: true });
+  fs.writeFileSync(path.join(sessDir, 'messages.jsonl'), [
+    { type: 'run-end', run: 'run-old', finish: 'completed', model: 'mock', timestamp: Date.now() - 3_600_000, usage: { prompt: 100, completion: 20, promptAccumulated: 150, steps: 2 } },
+    { type: 'run-end', run: 'run-inflight', finish: 'completed', model: 'mock', timestamp: inFlightTs, usage: USAGE_IN_FLIGHT },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+const readAudit = (): any[] => {
+  const dir = path.join(ROOT, 'usage');
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()
+    .flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf-8').split('\n')).filter(Boolean).map((l) => JSON.parse(l));
+};
 
 describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
   it('usage 帧 → 聚合并入账（byAgent prompt = 累加轨）+ 审计流水落盘', async () => {
@@ -165,11 +183,80 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
+  it('cr-2021 在途让位（ISSUE-51）：boot 前 grace 窗口内结束的 run 不回填、帧后到入账单行；水位卡在窗口起点', async () => {
+    seedInFlightLedger();
+    const h = await boot();
+    try {
+      // 窗口外（1h 前）补回；窗口内（5s 前）让位——审计面无回填行，等帧
+      expect(h.ctx.usage.byConversation()['s1'].runs).toBe(1);
+      expect(readAudit().map((l) => l.runId)).toEqual(['run-old']);
+      // 水位 = 扫描时刻 − 窗口：让位行的 session 下次重扫，不被误跳过
+      const wm = Date.parse(JSON.parse(fs.readFileSync(path.join(ROOT, 'usage', 'reconcile-watermark.json'), 'utf-8')).at);
+      expect(Date.now() - wm).toBeGreaterThanOrEqual(RECONCILE_GRACE_MS);
+      // 在途帧到达（壳侧键 = 会话 uuid，带 stepCache 的第一手数据）→ 正常入账单行，不退化成回填行
+      await report(h.desk, { ...meterPayload('run-inflight'), conversationId: 's1', usage: USAGE_IN_FLIGHT, stepCache: [{ ts: 1, hit: 1, miss: 1 }] });
+      expect(h.ctx.usage.byConversation()['s1'].runs).toBe(2);
+      expect(readAudit()).toHaveLength(2);
+      expect(readAudit()[1].stepCache).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+    // 二次 boot：run-inflight 已到账（runId 精确对拍）→ 不补；聚合回放仍 2
+    const h2 = await boot();
+    try {
+      expect(h2.ctx.usage.byConversation()['s1'].runs).toBe(2);
+      expect(readAudit()).toHaveLength(2);
+    } finally {
+      await h2.dispose();
+    }
+  });
+
+  it('cr-2021 窗口内让位的 run 帧真丢失 → 窗口过期后的 boot 补回（水位卡窗口起点，session 不被跳过）', async () => {
+    seedInFlightLedger();
+    const h = await boot();
+    await h.dispose();
+    expect(readAudit().map((l) => l.runId)).toEqual(['run-old']);
+    // 模拟时间越过窗口：账本行时刻相对「现在」变老（≡ 下次 boot 发生在窗口后）
+    seedInFlightLedger(Date.now() - 3_600_000);
+    const h2 = await boot();
+    try {
+      expect(h2.ctx.usage.byConversation()['s1'].runs).toBe(2);
+      expect(readAudit().map((l) => l.runId)).toEqual(['run-old', 'run-inflight']);
+    } finally {
+      await h2.dispose();
+    }
+  });
+
+  it('cr-2021 对拍身份含 agent（群扇出）：成员 A 帧已到账不遮蔽成员 B 的丢失帧——同 runId 按 (agent, runId) 补 B', async () => {
+    const ts = Date.now() - 3_600_000;
+    // 同一条群消息派生的 run-g-fan：nana 与 news 各成员壳各一行 run-end（计量不同）
+    for (const [agent, usage] of [['nana', { prompt: 10, completion: 1, promptAccumulated: 10, steps: 1 }], ['news', { prompt: 20, completion: 2, promptAccumulated: 20, steps: 1 }]] as const) {
+      const sessDir = path.join(ROOT, 'agents', agent, 'sessions', 'g1');
+      fs.mkdirSync(sessDir, { recursive: true });
+      fs.writeFileSync(path.join(sessDir, 'messages.jsonl'), JSON.stringify({ type: 'run-end', run: 'run-g-fan', finish: 'completed', model: 'mock', timestamp: ts, usage }) + '\n');
+    }
+    // nana 的帧已到账（流水带 runId）；news 的帧丢失
+    fs.mkdirSync(path.join(ROOT, 'usage'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'usage', 'usage-2026-12-22.jsonl'), JSON.stringify({
+      timestamp: new Date(ts).toISOString(), agent: 'nana', model: 'mock', finish: 'completed', usage: { prompt: 10, completion: 1, promptAccumulated: 10, steps: 1 }, conversationId: 'g~nana', runId: 'run-g-fan',
+    }) + '\n');
+    const h = await boot();
+    try {
+      // nana 不补（已到账）、news 补回——纯 runId 对拍会把 news 误判已到账
+      expect(readAudit().map((l) => l.agent)).toEqual(['nana', 'news']);
+      expect(h.ctx.usage.byAgent().news.runs).toBe(1);
+      expect(h.ctx.usage.byAgent().nana.runs).toBe(1);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('cr-871 水位增量：已覆盖 session 跳过；回拨水位 → 照常补录且幂等', async () => {
     const s1 = path.join(ROOT, 'agents', 'alpha', 'sessions', 's1');
     fs.mkdirSync(s1, { recursive: true });
     fs.writeFileSync(path.join(s1, 'messages.jsonl'), JSON.stringify({
-      type: 'run-end', run: 'run-l1', finish: 'completed', model: 'mock', timestamp: Date.now(),
+      // 窗口外（cr-2021 让位不干预水位用例）
+      type: 'run-end', run: 'run-l1', finish: 'completed', model: 'mock', timestamp: Date.now() - 3_600_000,
       usage: { prompt: 10, completion: 2, promptAccumulated: 30, totalAccumulated: 32, steps: 1 },
     }) + '\n');
     const h0 = await boot();
@@ -180,7 +267,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     const s2 = path.join(ROOT, 'agents', 'alpha', 'sessions', 's2');
     fs.mkdirSync(s2, { recursive: true });
     fs.writeFileSync(path.join(s2, 'messages.jsonl'), JSON.stringify({
-      type: 'run-end', run: 'run-l2', finish: 'completed', model: 'mock', timestamp: Date.now(),
+      type: 'run-end', run: 'run-l2', finish: 'completed', model: 'mock', timestamp: Date.now() - 3_600_000,
       usage: { prompt: 20, completion: 4, promptAccumulated: 60, totalAccumulated: 64, steps: 2 },
     }) + '\n');
     fs.writeFileSync(wm, JSON.stringify({ at: new Date(Date.now() + 3600_000).toISOString() }));

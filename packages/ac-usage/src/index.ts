@@ -23,7 +23,9 @@
 // 内存聚合（src /api/usage 的"重启即恢复"语义；单机量级全量回读
 // 毫秒级，不引入 src 式快照缓存——SNAPSHOT_VERSION 演进成本
 // 大于收益，有性能证据再议）。流水行新增 conversationId（byPair
-// 维度的数据基础）。损坏行/缺字段行宽容跳过（对齐 src 读取口径）。
+// 维度的数据基础）。损坏行/缺字段行宽容跳过（对齐 src 读取口径）；同 agent
+// 同 runId 重复行只取首行（cr-2021 回放去重，身份键必须含 agent——群扇出各成员
+// 共享 run-g-* 各自计量不互斥；入账口幂等前的存量双计在聚合面修正）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -282,6 +284,13 @@ export class UsageService extends Service {
    *  conversationTimeline 查询拼接尾段；after-run 正式记账后清空（正式 timeline
    *  接管）。进程崩溃丢失——与现状一致（那部分本来就没落盘）。 */
   private pendingTimelineMap = new Map<string, Array<{ ts: number; hit: number; miss: number; prompt?: number }>>();
+  /** 已入账 run 身份集（cr-2021 审计面幂等的持证面，键 = agent + runId）：回放
+   *  收集 + reportMeter 入账登记；无 runId 行（主线 after-run / cr-1904 前存量）
+   *  不入集。量级 = 带 runId 的流水行数（单机每日百级），不裁剪。
+   *  键必须含 agent——runId 跨 agent 不唯一：群扇出同一条群消息派生的 run-g-*
+   *  由各成员壳共享（各自跑 run 各自计量），归档 run 按毫秒派生也会跨 agent
+   *  碰撞；纯 runId 幂等会把成员 2..N 的计量当重复拒掉（流水行随之丢失）。 */
+  private recordedRunIds = new Set<string>();
 
   constructor(ctx: Context, options: UsageRowOptions = {}) {
     super(ctx, 'usage');
@@ -353,6 +362,12 @@ export class UsageService extends Service {
    * 外部计量入账（cr-538 additive——preview 宿主 usage 行消费事件信入口）：
    * 与 loop/after-run 订阅共用 mergeIntoMaps + 审计流水单源。主线行为
    * 零变化（无调用方时零效果）。
+   *
+   * 按 (agent, runId) 幂等（cr-2021）：同 run 的计量有两条到达路径——壳
+   * usage-run 帧（带 stepCache）与宿主 boot 对账回填（账本事实源）；run-end
+   * 落账到帧送达之间在途的 run 在 boot 快照上与真丢失不可分，曾致审计流水
+   * 双行（ISSUE-51）。入账口单点持证：已入账身份再次到达直接拒绝（不进聚合 /
+   * 不写流水 / 不发帧），返回是否入账。回放同款去重——存量重复行在聚合面修正。
    */
   reportMeter(meter: {
     agent: string;
@@ -366,7 +381,8 @@ export class UsageService extends Service {
     stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }>;
     /** 计量时刻（ISO——对账回填传历史时间；缺省 = 当前时刻） */
     timestamp?: string;
-  }): void {
+  }): boolean {
+    if (!this.admitRun(meter.agent, meter.runId)) return false;
     const line: UsageAuditLine = {
       timestamp: meter.timestamp ?? new Date().toISOString(),
       agent: meter.agent,
@@ -406,6 +422,18 @@ export class UsageService extends Service {
     } catch (err: unknown) {
       this.ctx.logger.warn(`[usage] 审计流水写入失败: ${String(err)}`);
     }
+    return true;
+  }
+
+  /** run 准入（cr-2021 幂等持证面单点——reportMeter 与回放共用；键含 agent，
+   *  见 recordedRunIds）：首次到达登记放行，同 agent 同 runId 重复到达拒绝；
+   *  无 runId（主线 after-run / 存量行）不持证恒放行 */
+  private admitRun(agent: string, runId: string | undefined): boolean {
+    if (runId === undefined) return true;
+    const key = `${agent}\u0000${runId}`;
+    if (this.recordedRunIds.has(key)) return false;
+    this.recordedRunIds.add(key);
+    return true;
   }
 
   /** 记一次 run（聚合 + 审计流水；origin = run 成因，归档整理轮分流覆盖轨） */
@@ -526,6 +554,8 @@ export class UsageService extends Service {
         if (!row.trim()) continue;
         const line = parseAuditLine(row);
         if (!line) continue;
+        // 同 agent 同 runId 多行只取首行（cr-2021 入账口幂等前的存量重复——ISSUE-51）
+        if (!this.admitRun(line.agent, line.runId)) continue;
         this.mergeIntoMaps(line.agent, line.model, line.conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, line.usage, line.origin);
         replayed++;
       }

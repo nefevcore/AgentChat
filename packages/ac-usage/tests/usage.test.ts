@@ -310,6 +310,38 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationOf('ghost')).toBeUndefined();
   });
 
+  it('cr-2021 入账口按 runId 幂等（ISSUE-51）：同 run 二次到达（对账回填 × 在途帧）拒重——不进聚合 / 不写流水 / 不发帧；回放同 runId 重复行只取首行', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    const seen: Array<Record<string, unknown>> = [];
+    ctx.on('usage/reported', (p: UsageReportedEvent) => { seen.push(p as unknown as Record<string, unknown>); });
+    const meter = (extra: Record<string, unknown>) => ({ agent: 'b', model: 'mock-1', finish: 'completed', conversationId: 'b~user', usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 2 }, ...extra });
+    expect(ctx.usage.reportMeter(meter({ runId: 'run-x' }))).toBe(true);
+    // 对账回填形态（历史时间戳）与帧重发形态（带 stepCache）同 run 再到 → 拒重
+    expect(ctx.usage.reportMeter(meter({ runId: 'run-x', timestamp: '2026-12-21T14:36:11.805Z' }))).toBe(false);
+    expect(ctx.usage.reportMeter(meter({ runId: 'run-x', stepCache: [{ ts: 1, hit: 1, miss: 1 }] }))).toBe(false);
+    expect(ctx.usage.conversationOf('b~user')!.runs).toBe(1);
+    expect(seen).toHaveLength(1);
+    // 群扇出：同 runId 不同 agent（各成员壳共享 run-g-*）各自计量——不互斥
+    expect(ctx.usage.reportMeter({ ...meter({ runId: 'run-g-fan' }), agent: 'c', conversationId: 'g~c' })).toBe(true);
+    expect(ctx.usage.reportMeter({ ...meter({ runId: 'run-g-fan' }), agent: 'd', conversationId: 'g~d' })).toBe(true);
+    expect(ctx.usage.conversationOf('g~c')!.runs).toBe(1);
+    expect(ctx.usage.conversationOf('g~d')!.runs).toBe(1);
+    // 无 runId 的行不持证（主线 after-run / 存量形态）照常入账
+    expect(ctx.usage.reportMeter(meter({}))).toBe(true);
+    expect(ctx.usage.conversationOf('b~user')!.runs).toBe(2);
+    const auditFile = path.join(root, 'usage', fs.readdirSync(path.join(root, 'usage'))[0]);
+    expect(fs.readFileSync(auditFile, 'utf-8').trim().split('\n')).toHaveLength(4);
+    // 回放去重：追加同 runId 的存量重复行（ISSUE-51 形态——回填行 + 帧行）→ 二次 boot 聚合只计首行
+    fs.appendFileSync(auditFile, JSON.stringify(meter({ runId: 'run-x', timestamp: '2026-12-21T14:36:22.305Z' })) + '\n');
+    const again = await boot(root);
+    expect(again.ctx.usage.conversationOf('b~user')!.runs).toBe(2);
+    expect(again.ctx.usage.conversationOf('b~user')!.prompt).toBe(2);
+    // 群扇出两成员回放各自在账（身份含 agent——纯 runId 去重会把 d 当 c 的重复）
+    expect(again.ctx.usage.conversationOf('g~c')!.runs).toBe(1);
+    expect(again.ctx.usage.conversationOf('g~d')!.runs).toBe(1);
+  });
+
   it('reportStepPending：事件信形态的运行中步流入账（cr-760 宿主面）+ reportMeter 接管清理', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);

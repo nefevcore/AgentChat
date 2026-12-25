@@ -18,6 +18,9 @@
 // boot 扫账本：run-end 计量与 audit 流水对拍，差额行经 reportMeter
 // (timestamp=账本时间) 补录——丢的信从事实源补回，逐日数据恢复。
 // cr-871 水位增量：已覆盖 session 跳过 + messages 懒读（稳态零全读）。
+// cr-2021 在途让位：boot 前 grace 窗口内结束的 run 不回填（帧可能在路上——
+// 与真丢失在 boot 快照上不可分，回填会与后到的帧双计，ISSUE-51）；入账口
+// 按 runId 幂等兜底（ac-usage admitRun），窗口内真丢失由下次 boot 补回。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -68,13 +71,14 @@ function readReconcileWatermark(dataRoot: string): number | null {
   } catch { return null; }
 }
 
-/** 水位写（尽力面：失败不抛——下次全量重扫，幂等无害）。值 = 本次扫描的
- *  开始时刻：扫描期间新写的 messages（mtime ≥ 开始时刻）不会被误跳过。 */
-function writeReconcileWatermark(dataRoot: string, scanStartMs: number): void {
+/** 水位写（尽力面：失败不抛——下次全量重扫，幂等无害）。值 = 本次扫描开始
+ *  时刻 − 在途窗口（见 reconcileUsage）：窗口内让位的行保持未对账，其 session
+ *  下次重扫；mtime < 水位的 messages 才视为已对账跳过。 */
+function writeReconcileWatermark(dataRoot: string, watermarkMs: number): void {
   try {
     const dir = path.join(dataRoot, 'usage');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'reconcile-watermark.json'), JSON.stringify({ at: new Date(scanStartMs).toISOString() }), 'utf-8');
+    fs.writeFileSync(path.join(dir, 'reconcile-watermark.json'), JSON.stringify({ at: new Date(watermarkMs).toISOString() }), 'utf-8');
   } catch { /* 尽力面 */ }
 }
 
@@ -118,10 +122,17 @@ function scanLedgerMeters(dataRoot: string, watermarkMs: number | null): LedgerC
   return out;
 }
 
-/** audit 流水已记账键集：runId 集（cr-1904 起流水带 runId——精确对拍）+
- *  无 runId 存量行的五元组指纹计数（agent, conversationId, promptAccumulated,
- *  completion, steps——同 run 重投与对账补录不撞新指纹；同指纹多 run 按计数
- *  容差）。 */
+/** 对拍身份键（cr-2021：runId 跨 agent 不唯一——群扇出同一条群消息派生的
+ *  run-g-* 由各成员壳共享、各自计量；纯 runId 对拍会让成员 A 已到账遮蔽成员 B
+ *  的丢失帧）。与 ac-usage 入账口 admitRun 同键。 */
+function runKeyOf(agent: string, runId: string): string {
+  return `${agent}\u0000${runId}`;
+}
+
+/** audit 流水已记账键集：(agent, runId) 键集（cr-1904 起流水带 runId——精确
+ *  对拍）+ 无 runId 存量行的五元组指纹计数（agent, conversationId,
+ *  promptAccumulated, completion, steps——同 run 重投与对账补录不撞新指纹；
+ *  同指纹多 run 按计数容差）。 */
 interface AuditKeys {
   runIds: Set<string>;
   fingerprints: Map<string, number>;
@@ -140,7 +151,7 @@ function scanAuditKeys(dataRoot: string): AuditKeys {
       if (!row.trim()) continue;
       let l: any; try { l = JSON.parse(row); } catch { continue; }
       if (typeof l?.agent !== 'string' || !l?.usage) continue;
-      if (typeof l?.runId === 'string') runIds.add(l.runId);
+      if (typeof l?.runId === 'string') runIds.add(runKeyOf(l.agent, l.runId));
       // stepCache 字段变化不进指纹（同 run 重投时 stepCache 可能有无两态）
       const key = [l.agent, l.conversationId ?? l.agent, l.usage.promptAccumulated, l.usage.completion, l.usage.steps].join('\u0000');
       fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
@@ -153,26 +164,37 @@ function fingerprintOf(c: { agent: string; conversationId: string; usage: LoopRu
   return [c.agent, c.conversationId, c.usage.promptAccumulated, c.usage.completion, c.usage.steps].join('\u0000');
 }
 
+/** 在途让位窗口（cr-2021）：run-end 落账到壳 usage 帧送达之间的常规在途期
+ *  （宿主刚换代时壳侧重连邮局，实测秒级——ISSUE-51 为 11s）；窗口内结束的
+ *  run 不回填，帧到了即入账（带 stepCache 的第一手数据优先，不退化成回填
+ *  行）。窗口内真丢失的帧由下次 boot 补回（水位卡在窗口起点）。 */
+export const RECONCILE_GRACE_MS = 120_000;
+
 /** 对账补录：账本有而 audit 无的计量行 → reportMeter(timestamp=账本时间,
- *  带 runId/origin) 补入。返回补录条数（boot 日志观测）。幂等：补录后 audit
- *  即持 runId，下次对拍为空。无候选（水位全覆盖）时零全读；补录中途抛错
- *  则水位不推进（下次重扫，幂等兜底）。 */
+ *  带 runId/origin) 补入。返回实际补录条数（boot 日志观测——快照后帧先到
+ *  的被入账口拒重不计，cr-2021）。幂等：补录后 audit 即持 runId，下次对拍
+ *  为空。无候选（水位全覆盖）时零全读；补录中途抛错则水位不推进（下次
+ *  重扫，幂等兜底）。 */
 function reconcileUsage(svc: UsageService, dataRoot: string): number {
   const scanStartMs = Date.now();
   const wmOld = readReconcileWatermark(dataRoot);
   const candidates = scanLedgerMeters(dataRoot, wmOld);
-  const missing: LedgerCandidateRow[] = [];
+  let backfilled = 0;
   if (candidates.length > 0) {
     const audit = scanAuditKeys(dataRoot);
+    const inFlightAfter = scanStartMs - RECONCILE_GRACE_MS;
+    const missing: LedgerCandidateRow[] = [];
     for (const c of candidates) {
-      if (audit.runIds.has(c.runId)) continue; // 已到账（精确）
+      if (audit.runIds.has(runKeyOf(c.agent, c.runId))) continue; // 已到账（精确——身份含 agent）
+      if (Date.parse(c.timestamp) > inFlightAfter) continue; // 在途窗口：让位给帧（cr-2021）
       const fp = fingerprintOf(c);
       const seen = audit.fingerprints.get(fp) ?? 0;
       if (seen > 0) { audit.fingerprints.set(fp, seen - 1); continue; } // 已到账（存量行指纹容差消撞）
       missing.push(c);
     }
     for (const m of missing) {
-      svc.reportMeter({
+      // 快照与补录之间帧先到（窗口外仍可能在途）→ 入账口拒重，不计补录
+      if (svc.reportMeter({
         agent: m.agent,
         model: m.model,
         finish: m.finish,
@@ -181,13 +203,15 @@ function reconcileUsage(svc: UsageService, dataRoot: string): number {
         runId: m.runId,
         ...(m.origin !== undefined ? { origin: m.origin } : {}),
         timestamp: m.timestamp,
-      });
+      })) backfilled++;
     }
   }
   // 单调推进（max）：时钟回拨/人工改水位时不收窄覆盖面——不变式
-  // 「mtime < 水位的 messages 已对账」只进不退。
-  writeReconcileWatermark(dataRoot, Math.max(scanStartMs, wmOld ?? 0));
-  return missing.length;
+  // 「mtime < 水位的 messages 已对账」只进不退。水位 = 窗口起点而非扫描时刻：
+  // 窗口内让位的行仍未对账，其 session 下次重扫（帧到了 runId 精确跳过 /
+  // 真丢补回）。
+  writeReconcileWatermark(dataRoot, Math.max(scanStartMs - RECONCILE_GRACE_MS, wmOld ?? 0));
+  return backfilled;
 }
 
 export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
@@ -205,7 +229,7 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
           svc = this;
           try {
             const backfilled = reconcileUsage(this, options.root ?? './data');
-            if (backfilled > 0) c.logger.info(`[usage] 对账回填 ${backfilled} 条丢失计量（journal → audit）`);
+            if (backfilled > 0) c.logger.info(`[usage] 对账回填 ${backfilled} 条丢失计量（账本 run-end → audit）`);
           } catch (err: unknown) {
             c.logger.warn('[usage] 对账回填失败: ' + String(err));
           }
