@@ -14,6 +14,7 @@ import { ConfigService } from 'ac-config';
 import { PostOffice } from 'ac-post-office';
 import { makeTimersHostRow, HostTimersService } from '../src/timers-row.ts';
 import { writeAgentConfig } from 'ac-agents-core';
+import { DEFAULT_TZ, zonedHour } from 'ac-core-utils';
 import type { TimerEntry } from 'ac-timer-core';
 
 const ROOT = path.join('sandbox', 'test-host-timers-' + process.pid);
@@ -357,7 +358,12 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
   }, 20_000);
 
   it('gates hours 窗外：刻度跳过（lastSkipReason=gate）不投递', async () => {
-    seedAgent('alpha', [{ ...everyQuick, id: 'gated', gates: [{ kind: 'hours', from: '03:00', to: '04:00' }] }]);
+    // 窗口按行时区的当前小时动态取（cr-2023：此前硬编码 03:00–04:00，跑到该时段即窗内
+    // 假红）。from = (h+2)%22+1 ∈ [1,22]、to = from+1：与当前小时至少差 3（晚间折回凌晨），
+    // 不跨午夜、不触 24:00 边界——6s 等待期内不可能进窗
+    const from = (zonedHour(Date.now(), DEFAULT_TZ) + 2) % 22 + 1; // 行缺省时区 = timers-row baseTz
+    const hh = (n: number) => String(n).padStart(2, '0') + ':00';
+    seedAgent('alpha', [{ ...everyQuick, id: 'gated', gates: [{ kind: 'hours', from: hh(from), to: hh(from + 1) }] }]);
     const h = await boot();
     try {
       await wait(6_000);
