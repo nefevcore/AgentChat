@@ -77,6 +77,36 @@ describe('applyEditsToNormalizedContent 校验', () => {
     ).toThrow(/未找到 old_string/);
   });
 
+  it('失配诊断（cr-2020）：尾部多出换行——转义形态可见，线索指出尾换行与文件中其后内容', () => {
+    let err = '';
+    try {
+      applyEditsToNormalizedContent("const needle = ['a', 'b', 'c'];\nnext();\n", [{ oldText: ", 'b',\n", newText: ", 'B',\n" }], 'f.ts');
+    } catch (e) {
+      err = String((e as Error).message);
+    }
+    expect(err).toContain('未找到 old_string');
+    expect(err).toContain('转义形态（换行 / 首尾空白可见）：", \'b\',\\n"');
+    expect(err).toContain('定位线索：old_string 尾部多出换行/空白（"\\n"），而文件中该文本其后是 " \'c\'];\\nnext();\\n"——去掉尾部换行/空白后重试');
+  });
+
+  it('失配诊断（cr-2020）：尾换行但文件该处非行尾 → 尾部线索；尾空格无换行走 Level 1 落编辑；首部空白由 Level 2 既有拒绝兜住；无首尾差异的失配不出线索', () => {
+    const content = 'value = compute(arg); // note\n';
+    const msg = (oldText: string): string => {
+      try {
+        applyEditsToNormalizedContent(content, [{ oldText, newText: 'X' }], 'f.ts');
+        return '';
+      } catch (e) {
+        return String((e as Error).message);
+      }
+    };
+    expect(msg('compute(arg);\n')).toContain('尾部多出换行/空白（"\\n"），而文件中该文本其后是 " // note\\n"');
+    expect(msg('compute(arg);')).toBe(''); // 精确命中
+    expect(msg('compute(arg); ')).toBe(''); // 尾空格无换行：Level 1 逐行 trimEnd 归一化命中即落编辑——既有语义
+    expect(msg('compute[arg];')).not.toContain('多出换行/空白'); // 无首尾差异的失配走行级线索
+    expect(msg('  compute(arg);')).toContain('不允许模糊替换'); // 首部空白：Level 2 命中即拒，既有语义
+    expect(msg('  compute(arg);')).not.toContain('多出换行/空白');
+  });
+
   it('多次出现 → 唯一性错误（含三级计数）', () => {
     expect(() =>
       applyEditsToNormalizedContent('x x x', [{ oldText: 'x', newText: 'y' }], 'f.txt'),

@@ -70,6 +70,9 @@ export function applyEditsToNormalizedContent(
         `在 "${filePath}" 中未找到 old_string（精确与归一化匹配均未命中）。` +
           `\n未找到的文本："""\n${edit.oldText.slice(0, 300)}"""` +
           (edit.oldText.length > 300 ? '\n...（已截断）' : '') +
+          // cr-2020：转义形态让换行 / 首尾空白可见——三引号块里尾换行肉眼不可见，
+          // 曾把「尾部多一个换行」的失配误判成匹配逻辑问题
+          `\n转义形态（换行 / 首尾空白可见）：${JSON.stringify(edit.oldText.slice(0, 120))}${edit.oldText.length > 120 ? '…' : ''}` +
           (hint !== '' ? `\n${hint}` : '') +
           `\n恢复建议：用 read 重新读取该文件当前内容，从输出原样复制目标段落（连续编辑同一文件时，上一次编辑的产物 ≠ 记忆中的文本，old_string 必须重新 read 获取）。`,
       );
@@ -158,11 +161,20 @@ function clipLine(line: string): string {
 }
 
 /**
- * 失配定位线索（2026-09-21 画像 Ⓑ.3 / 09-20 ③号）：old_string 的行在文件里
- * 找全等行（首 5 行候选）→「old_string 第 N 行与文件第 M 行一致，失配在附近
- * 其他行」；找不到全等再按归一化包含找最接近行。一行线索顶十次盲试。
+ * 失配定位线索（2026-09-21 画像 Ⓑ.3 / 09-20 ③号）：⓪ 首尾空白差异（cr-2020）→
+ * ① old_string 的行在文件里找全等行（首 5 行候选）→「old_string 第 N 行与文件第
+ * M 行一致，失配在附近其他行」；② 找不到全等再按归一化包含找最接近行。一行线索顶十次盲试。
  */
 function nearestLineHint(content: string, oldText: string): string {
+  // ⓪ 尾部换行/空白差异（cr-2020）：old_string 尾部多出换行或空白、trimEnd 后即可精确命中。
+  //    必须先于 ①② 给出——② 把 needle trim 后做包含匹配，会把这形态报成「细微差异」，
+  //    排查方向被引错（实拍 cr-2019：尾多一个换行，两次改写 old_string 都没看出原因）。
+  //    首部空白差异到不了这里——Level 2（逐行 trim）会先命中并以「不允许模糊替换」拒绝。
+  const endTrimmed = oldText.trimEnd();
+  const endAt = content.indexOf(endTrimmed);
+  if (endTrimmed.length >= 6 && endAt !== -1 && endTrimmed !== oldText) {
+    return `定位线索：old_string 尾部多出换行/空白（${JSON.stringify(oldText.slice(endTrimmed.length))}），而文件中该文本其后是 ${JSON.stringify(content.slice(endAt + endTrimmed.length, endAt + endTrimmed.length + 40))}——去掉尾部换行/空白后重试`;
+  }
   const lines = content.split('\n');
   const needles = oldText
     .split('\n')
