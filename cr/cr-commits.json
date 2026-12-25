@@ -1,6 +1,6 @@
 {
- "scannedHead": "dbf0a8140e4ac305d8008fbaaf36091bbc585e3a",
- "generatedAt": "2026-12-25T02:19:51.111Z",
+ "scannedHead": "231c30bca3fa7fe331888dc5b9b04fc929bfc141",
+ "generatedAt": "2026-12-25T02:27:29.332Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15337,6 +15337,23 @@
     "sha": "dfa4a89f76360aa377bc9b3819f0db46a41bb61c",
     "date": "2026-12-25",
     "subject": "fix(alerts): cr-2015 系统告警改进入入向通道——judge 路由经 system 虚拟通道 deliverSystem 入站（ac-inbound-row 新内置适配器：无连接无出向，allowFrom 缺省 [system] 入口封闭；与 webui 运营者通道同形，入站链零改动：白名单 / 幂等 / 配对登记 / 判定信带入站锚 / 任务账照用），由 inbound.reception 判定者 dispatch 分派会话处理（架构分界线：无人在场的触发源必经判定）；撤 [系统状态] 告警注入——system-events alert kind 与 env-pulse 普通 Agent 例外分支一起撤（回到 cr-1550 门控原形）；撤独立判定会话 agent:alerts-global / 邮局直投 / 2-4-8s 重投链 / undelivered / alerts-state.json；judgeAgentId·notifyVia 退役（判定者恒为入向判定者）；回环防线改「判定会话（inbound.isReception）收束不产告警」，降级回锚 = 最近投入向通道的卷（判定信 envelopeId 由 inbound 行随机铸造不可外部锚；已降级不重复记账）；alert_resolve 门控 = inbound.reception、alert_id 显式必给（run meta 无锚）；判定输入 system 分支文案（dispatch 分派 / egress 出口 / alert_resolve 闭卷 / 不向来源提问；faceHasTool 按在场性提示）；连带撤 RunOrigin alert / alerts 会话前缀 / run-settled 帧 origin 直通；保留字表 +system；host.yml 描述 + ac-base-version 8→9 + gen-row-catalog；ac-alerts deps -ac-system-events -ac-host-face-core；creator 模板 AGENTS.md 撤「系统告警」恒需项。文档：alert-channel.md 改写、docs/README、架构档分界线补「内部告警是第一个无人在场的机器源」、inbound-channel-plan 内置适配器清单。验证：typecheck / check:deps / eslint 0；定向 14 文件 140 用例 + 真宿主 e2e 5 形态绿；全量 pnpm test 703 文件 702 绿（1 红 = settlement-converge ≤50ms 计时抖动，隔离复跑 3/3 绿）。详情 cr/logs/cr-2015.md"
+   },
+   {
+    "sha": "f0aa8fa1f47d79633807e3e1d5920f690f8f7989",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2015）"
+   }
+  ],
+  "2016": [
+   {
+    "sha": "231c30bca3fa7fe331888dc5b9b04fc929bfc141",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2016"
+   },
+   {
+    "sha": "08de62889e2935fa4c2a22d5ab6f8a8cebb40371",
+    "date": "2026-12-25",
+    "subject": "refactor(webui): cr-2016 主题选择器精简——删 html[data-theme=nebula/aurora] 死分支 ×13（运行时从未写入：data-theme 只由主题包 applyThemeClass 写，内置两极只靠 :root/html.dark/html.light 命中）；tokens.css 两极块头 / 别名块 / prefers-color-scheme 对冲规则、badge.css .tt-* 亮极 9 条；contrast-tokens / token-vocab 测试锚点同步。行为不变：vitest 131 绿、typecheck 0、webui:build 后实测两极令牌值逐一相同"
    }
   ]
  }
