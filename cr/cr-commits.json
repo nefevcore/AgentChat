@@ -1,6 +1,6 @@
 {
- "scannedHead": "ecc7d632dfe29dae8684b0cf07877e9d812dbb1a",
- "generatedAt": "2026-12-25T19:49:10.166Z",
+ "scannedHead": "b4534306edb8245de98d2e867e196220ae7ec49d",
+ "generatedAt": "2026-12-25T21:01:57.592Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15464,6 +15464,11 @@
     "sha": "a6ee9c799e8fd60ad872e6294cb967b4a98c9a4e",
     "date": "2026-12-26",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2021）"
+   },
+   {
+    "sha": "ef81829badcced9537290aa704adbff88bdafcd6",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2021）"
    }
   ],
   "2022": [
@@ -15498,6 +15503,30 @@
     "sha": "54d1ddb6480012403d73595682ec1361495f65fe",
     "date": "2026-12-26",
     "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2022 cr-2023）"
+   }
+  ],
+  "2024": [
+   {
+    "sha": "b4534306edb8245de98d2e867e196220ae7ec49d",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2024 cr-2025"
+   },
+   {
+    "sha": "065bec05fc584e06e8eadbaab1bad4e9b3e01638",
+    "date": "2026-12-26",
+    "subject": "feat(webui): cr-2024 KV 缓存走势弹窗加时间范围预设（1h/1天/1周/1月/全部，缺省全部）——范围内步点重算走势与冷启动摘要（弹窗自算 kvSummaryOf(scoped, compactions) 单一路径）、空态整段退位、hover 轮序按范围内计、换档复位 hover；6 用例 + §2.8 文档追记"
+   }
+  ],
+  "2025": [
+   {
+    "sha": "b4534306edb8245de98d2e867e196220ae7ec49d",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2024 cr-2025"
+   },
+   {
+    "sha": "eaa3754b0871723710a16885eb152d44eade38a2",
+    "date": "2026-12-26",
+    "subject": "feat(runview): cr-2025 矩阵快照列轴加群——runs/snapshot 账本展开纳入在册群成员流（g-<gid>~<member>，孤儿流不入），格 = 成员在群的轨迹（消息量/上下文同口径），群列头 users 标识 + .col-sep 分隔、cellKey 含列类别防碰撞、点击进群；宿主/投影/视图 +4 用例"
    }
   ]
  }
