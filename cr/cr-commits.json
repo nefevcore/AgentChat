@@ -1,6 +1,6 @@
 {
- "scannedHead": "67d1ee6e5a493db7d593a1fcfc359b9bfaf10b56",
- "generatedAt": "2026-12-25T01:00:49.007Z",
+ "scannedHead": "b71601f943c31a3d6d07bac4efea78287c195400",
+ "generatedAt": "2026-12-25T01:23:51.321Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15208,6 +15208,11 @@
     "sha": "9733e7f68751ad9a160d832d1619fe8417f0fe99",
     "date": "2026-12-25",
     "subject": "feat(subagent): cr-2011 cr-2012 子工具调用模式恒随父 + submit 投递载体 spawn 时自动补授予 + 子完成回执文案重构"
+   },
+   {
+    "sha": "7fca2b4bbf30c918f7f5085828afceb467ad7f7a",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2011–cr-2012）"
    }
   ],
   "2012": [
@@ -15220,6 +15225,23 @@
     "sha": "9733e7f68751ad9a160d832d1619fe8417f0fe99",
     "date": "2026-12-25",
     "subject": "feat(subagent): cr-2011 cr-2012 子工具调用模式恒随父 + submit 投递载体 spawn 时自动补授予 + 子完成回执文案重构"
+   },
+   {
+    "sha": "7fca2b4bbf30c918f7f5085828afceb467ad7f7a",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2011–cr-2012）"
+   }
+  ],
+  "2013": [
+   {
+    "sha": "b71601f943c31a3d6d07bac4efea78287c195400",
+    "date": "2026-12-25",
+    "subject": "chore(cr): 台账 cr-2013（#webui #session，done）"
+   },
+   {
+    "sha": "8fbf305ea3d77e1bf56a4849741e8fa672e91e57",
+    "date": "2026-12-25",
+    "subject": "fix(webui): cr-2013 KV 冷启动归因「跨首个 16K 边界」文案去机制断言——「缓存整段重算」改为「缓存归零、成因未明」（仅文案与注释，判定不变；16K 缓存块 / 整段重算两断言均不成立，排除依据写进 KV_FIRST_BLOCK 注释）"
    }
   ]
  }
