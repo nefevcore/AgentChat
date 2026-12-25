@@ -2039,4 +2039,7 @@
 - 【cr-2018 2026-12-25 run_code 有 return 值时 console 条目不再静默丢弃——output 增一行丢弃提示 consoleDropped（条目数 + 结论出口二选一口径句），worker done 协议增 consoleDropped 计数、PROTOCOL_VERSION 5→6】
 - 【cr-2019 2026-12-25 run_code vars 载体定稿 Record<string,string>（对象键位声明常量名、值恒字符串；撤 cr-1673 纯文本段头格式——该格式是对「any→只收字符串值」的误读，用户裁决 2026-12-25）】
 - 【cr-2020 2026-12-25 edit 失配诊断微调：未找到 old_string 时给出转义形态（换行/首尾空白可见）+ 首尾空白差异定向线索（trim 后能命中即报「尾部/首部多出换行」）——匹配语义不变】
+- 【cr-2021 2026-12-26 fix(usage): ISSUE-51 对账回填 × 在途 usage 帧竞态双计——入账口按 runId 幂等（reportMeter 拒重 + 回放去重）+ 对账回填 grace 窗口让位在途帧（水位卡窗口起点）】
+- 【cr-2022 2026-12-26 浏览器拉起缺省参数精简：禁组件扩展后台页 + about:blank 起始页——Edge 新 profile 起动即拉起 7 个内置扩展上下文（Edge 反馈 / WebRTC Internals / Microsoft Voices / Media Internals + 3 个 service worker）并打开 edge://newtab（重定向拉 MSN 信息流），无人消费却各占渲染进程；实测单实例私有内存 777→361MB（-54%）、进程 19→12——全量测试里浏览器集成件并发拉起时的内存主因】
+- 【cr-2023 2026-12-26 timers 行单测「gates hours 窗外」窗口改为按行时区当前小时动态取——原硬编码 03:00–04:00，跑到该时段即窗内假红（2026-12-26 03:17 全量实锤 3 刻投递）】
 
