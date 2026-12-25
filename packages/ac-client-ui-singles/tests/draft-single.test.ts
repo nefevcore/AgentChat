@@ -617,3 +617,43 @@ describe('面板入口策略 enterDefault（cr-1896 / cr-1897）：进会话列�
 
   });
 });
+
+describe('刷新不挤掉选中的前缀外会话（cr-1996）', () => {
+  // 页内全量刷新 / 宿主换代都走 singleBoard.refresh——首页前缀替换会让已物化
+  // 进列表的当前会话行缺席（activeSingle 找不到行 → 主区空态：用户正看的会话
+  // 一点刷新就没了）。刷新自身保证「选中会话行在场」：旧列表有该行即并回。
+  const session = (id: string) => ({
+    id, status: 'active', title: '会话 ' + id,
+    createdAt: '2026-11-10T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z',
+  });
+
+  it('选中会话已物化进列表 → refresh 后行仍在（主区不空态）；loadedCount 仍按服务端前缀计', async () => {
+    boardTrueListRef.value = [session('s1')];
+    singleGetRef.value = [session('s-deep')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    board.selectSingle('s-deep'); // 前缀外：按 id 物化并入列表（cr-1774）
+    await new Promise((r) => setTimeout(r, 0));
+    expect(board.activeSingle.value?.id).toBe('s-deep');
+    rpcCalls.length = 0;
+    await board.refresh(); // 全量刷新重建首页前缀
+    expect(board.activeSingle.value?.id).toBe('s-deep'); // 行未被挤掉
+    expect(board.singles.value.map((s) => s.id)).toEqual(['s-deep', 's1']);
+    expect(board.loadedSingles).toBe(1); // 翻页 offset 轴不含并回行
+    expect(activeSingleId.value).toBe('s-deep');
+    expect(rpcCalls.some((c) => c.method === 'singles/get')).toBe(false); // 并回旧值，不额外单点拉取
+  });
+
+  it('选中会话从未物化（列表无旧行）→ refresh 不无中生有：行缺席语义不变，由入口策略按 id 重物化', async () => {
+    boardTrueListRef.value = [session('s1')];
+    singleGetRef.value = [session('s-deep')];
+    const { board, activeSingleId } = makeBoard();
+    await board.refresh();
+    activeSingleId.value = 's-deep';
+    await board.refresh();
+    expect(board.activeSingle.value).toBeNull();
+    expect(rpcCalls.filter((c) => c.method === 'singles/get')).toHaveLength(0);
+    expect(await board.enterDefault()).toBe('s-deep');
+    expect(board.activeSingle.value?.id).toBe('s-deep');
+  });
+});

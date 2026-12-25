@@ -45,7 +45,7 @@ const props = defineProps<{
   firstPageBusy: boolean;
 }>();
 const emit = defineEmits<{
-  /** 手动刷新（刷新钮 / 溢出菜单项 / 右键菜单项——执行面住 useConversationHistory.refreshHistory） */
+  /** 手动刷新（刷新钮 / 溢出菜单项 / 右键菜单项——执行面住 ConversationView.refreshPage：首屏收敛 + 页内全量对账） */
   (e: 'refresh'): void;
 }>();
 /** 会话页右键菜单实例（ConversationView 的 contextmenu 入口经 expose 转交） */
@@ -178,8 +178,10 @@ const headerBusyFeedback = computed(() => {
       />
 
       <!-- 刷新（cr-1869）：重拉首屏收敛到服务端权威——直播行换权威行 / 断连窗口
-           漏掉的收束补齐，此前只能 F5 整页刷新。在途 = BusyRing + 禁用；窄屏
-           （cr-1799）动作钮不占格，收进溢出菜单的「刷新」项 -->
+           漏掉的收束补齐，此前只能 F5 整页刷新；cr-1996 起同拍页内全量对账
+           （会话列表 / 名册 / 群 / runs / jobs 等各域重拉——F5 的页内替代）。
+           在途 = BusyRing + 禁用；窄屏（cr-1799）动作钮不占格，收进溢出菜单的
+           「刷新」项 -->
       <Tooltip v-if="!ui.narrow" text="刷新" placement="bottom">
         <button
           type="button"

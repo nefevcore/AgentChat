@@ -112,9 +112,14 @@ export class JobBoardService extends Service {
     if (this.started) return;
     this.started = true;
     void this.refresh();
-    this.own.fiber.effect(() => this.own.rpc.onEvent((type) => {
-      if (type === 'job/started' || type === 'job/settled') void this.refresh();
-    }), 'jobBoard.wire');
+    this.own.fiber.effect(() => {
+      const off = this.own.rpc.onEvent((type) => {
+        if (type === 'job/started' || type === 'job/settled') void this.refresh();
+      });
+      // 全量对账位（cr-1996：宿主换代 / 页内人工刷新——断连窗口 job/* 帧丢失）
+      const offEpoch = this.own.rpc.onEpoch?.(() => { void this.refresh(); }) ?? (() => {});
+      return () => { off(); offEpoch(); };
+    }, 'jobBoard.wire');
   }
 }
 

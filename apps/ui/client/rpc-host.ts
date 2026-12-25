@@ -18,6 +18,8 @@ export interface RpcWire {
   onAck(handler: (ack: unknown) => void): () => void;
   onClose(handler: () => void): () => void;
   onEpoch?(handler: () => void): () => void;
+  /** 页内全量对账（cr-1996）——真面 = WireRpcClient.reconcile；桩可省略 */
+  reconcile?(): void;
   connected(): boolean;
 }
 
@@ -55,6 +57,10 @@ export class RpcHostService extends Service {
 
   onEpoch(handler: () => void): () => void {
     return this.wire.onEpoch?.(handler) ?? (() => {});
+  }
+
+  reconcile(): void {
+    this.wire.reconcile?.();
   }
 }
 

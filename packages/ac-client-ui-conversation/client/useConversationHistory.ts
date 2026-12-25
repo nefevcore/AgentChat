@@ -313,7 +313,8 @@ export function useConversationHistory(opts: {
   const topLoading = computed(() => isLoadingMore.value || (isPair.value ? feedDialog.value?.status === 'loading' : chatStore.loadingHistory));
   const firstLoadPending = computed(() => (isPair.value ? feedDialog.value?.status === 'loading' : chatStore.loadingHistory));
 
-  /** 手动刷新（头部刷新钮 / 右键菜单，cr-1869）：重拉首屏收敛到服务端权威。
+  /** 首屏收敛（cr-1869 头部刷新钮 / 右键菜单的会话面；页面级全量对账由
+   *  ConversationView.refreshPage 叠加，cr-1996）：重拉首屏收敛到服务端权威。
    *  direct / single 走 convergeDialog(force)——禁指纹短路（本地直播行可能从未
    *  落盘，服务端「未变」时也要换回权威行）；pair / group 的内容源不走收敛写口，
    *  直接重拉首屏。首屏在途时 no-op（与上翻同一互斥口径）。收口姿势同首载：

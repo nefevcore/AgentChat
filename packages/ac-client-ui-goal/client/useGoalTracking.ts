@@ -64,7 +64,9 @@ export function useGoalTracking(
       if (p?.conversationId === c) void refresh();
     }
   }) ?? (() => undefined);
-  onUnmounted(() => off());
+  // 全量对账位（cr-1996：宿主换代 / 页内人工刷新——同 rpc.reconcile 广播）
+  const offEpoch = rpc?.onEpoch?.(() => { void refresh(); }) ?? (() => undefined);
+  onUnmounted(() => { off(); offEpoch(); });
 
   return { goal, refresh, rpc: rpc ?? null };
 }

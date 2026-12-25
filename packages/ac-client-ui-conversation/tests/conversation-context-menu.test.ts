@@ -9,7 +9,8 @@
 //   · 清单并源：两菜单都渲染 HeaderMenuItems（刷新 / 视图组 / header-menu 项），
 //     数据席解析单源 useHeaderMenuItems；
 //   · 刷新钮：宽屏图标钮（cr-1792 规格）+ 窄屏让位溢出菜单项，三入口同一
-//     emit('refresh') → refreshHistory。
+//     emit('refresh') → ConversationView.refreshPage（cr-1996：首屏收敛 +
+//     名册重取 + 页内全量对账——范围锁见末段）。
 // node 环境（fs 直读，零组件渲染）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -27,6 +28,9 @@ const overflow = read('../client/header/HeaderOverflowMenu.vue');
 const items = read('../client/header/HeaderMenuItems.vue');
 const headerMenu = read('../client/header/headerMenu.ts');
 const history = read('../client/useConversationHistory.ts');
+const chatCore = read('../client/chat-core.ts');
+const jobsClient = read('../../ac-client-ui-jobs/client/index.ts');
+const groupClient = read('../../ac-client-ui-group/client/index.ts');
 
 describe('会话页右键菜单（cr-1869）', () => {
   it('入口：页面根 @contextmenu → 会话头 expose openContextMenu 转交', () => {
@@ -81,7 +85,7 @@ describe('刷新钮 / 刷新项（cr-1869）', () => {
   it('窄屏让位溢出菜单（cr-1799）：同一 refresh emit + refreshing 供菜单项禁用；三入口同一执行面', () => {
     expect(header).toMatch(/<HeaderOverflowMenu\s+v-if="ui\.narrow"[^>]*:refreshing="firstPageBusy"[^>]*@refresh="emit\('refresh'\)"/);
     expect(header).toMatch(/<ConversationContextMenu\s+ref="contextMenuRef"[^>]*:refreshing="firstPageBusy"[^>]*@refresh="emit\('refresh'\)"/);
-    expect(view).toContain('@refresh="refreshHistory"');
+    expect(view).toContain('@refresh="refreshPage"');
     expect(view).toContain('firstPageBusy, refreshHistory } = useConversationHistory(');
     // 头部动作区不再按形态整体退场（刷新对 pair 只读形态同样适用）
     expect(header).toContain('<div class="header-actions">');
@@ -94,6 +98,21 @@ describe('刷新钮 / 刷新项（cr-1869）', () => {
     expect(history).toContain('feed.loadGroupHistory(groupDialog(gid), gid).then(settle)');
     expect(history).toMatch(/function refreshHistory\(\): void \{\s*if \(firstPageBusy\.value\) return;/);
     expect(history).toContain('isInitialHistoryLoad.value = true;'); // 收口走首载姿势（滚底 / 自动续拉）
+  });
+});
+
+describe('刷新范围（cr-1996：首屏收敛 + 页内全量对账）', () => {
+  it('三入口 → ConversationView.refreshPage：首屏收敛 + 名册重取 + rpc.reconcile 广播', () => {
+    expect(view).toContain('@refresh="refreshPage"');
+    expect(view).toMatch(/function refreshPage\(\): void \{[^}]*refreshHistory\(\);[^}]*roster\.requestAgents\(\);[^}]*rpc\.reconcile\?\.\(\);/);
+  });
+
+  it('各域接入对账面（onEpoch 订阅——与宿主换代同一条恢复链）', () => {
+    // pending 交互恢复：刷新后关闭过的问卡入口重挂（与 F5 同义）
+    expect(chatCore).toContain('rpc.onEpoch?.(() => { void restorePending(); });');
+    // jobs / 群列表此前无重连 / 换代恢复位——断连窗口帧丢失即陈旧
+    expect(jobsClient).toContain('this.own.rpc.onEpoch?.(() => { void this.refresh(); })');
+    expect(groupClient).toContain('this.own.rpc.onEpoch?.(() => { void this.fetchGroups(); })');
   });
 });
 

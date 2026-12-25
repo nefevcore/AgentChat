@@ -437,7 +437,17 @@ export class SingleBoardService extends Service {
       for (const id of ids) this.track(id);
       this.knownIds = new Set(ids);
       this.idsLoaded = true;
-      this.singles.value = d.singles;
+      // 选中会话行不被刷新挤掉（cr-1996）：首页前缀替换会让前缀外的当前会话
+      // 行缺席——activeSingle 按已装载列表找行 → 主区空态。此前只有进面板
+      // 路径（enterDefault）事后重物化；页内全量刷新 / 换代 onEpoch 直接走本
+      // 刷新，用户正看的会话一点刷新就没了。旧列表有该行即并回（行值沿用，
+      // 后续 singles/updated 帧照常覆盖；loadedCount 仍按服务端前缀计——翻页
+      // 以 have 去重，并回行不重复）。
+      const keepId = this.activeSingleId.value;
+      const kept = keepId && keepId !== PENDING_SINGLE_ID && !d.singles.some((s) => s.id === keepId)
+        ? this.singles.value.find((s) => s.id === keepId)
+        : undefined;
+      this.singles.value = kept ? [kept, ...d.singles] : d.singles;
       this.loadedCount = d.singles.length;
       this.hasMore.value = d.hasMore;
       this.loaded.value = true;

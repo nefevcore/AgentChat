@@ -169,17 +169,22 @@ export class GroupsClientService extends Service {
       return;
     }
     this.initialized = true;
-    this.own.fiber.effect(() => this.own.rpc.onEvent((type, args) => {
-      if (type === 'group/created' || type === 'group/deleted'
-        || type === 'group/renamed' || type === 'group/description-set'
-        || type === 'group/member-added' || type === 'group/member-removed') {
-        void this.fetchGroups();
-        return;
-      }
-      if (type === 'group/message-posted') {
-        this.handleGroupMessage({ group_id: String((args[0] as unknown) ?? '') });
-      }
-    }), 'groups.wire');
+    this.own.fiber.effect(() => {
+      const off = this.own.rpc.onEvent((type, args) => {
+        if (type === 'group/created' || type === 'group/deleted'
+          || type === 'group/renamed' || type === 'group/description-set'
+          || type === 'group/member-added' || type === 'group/member-removed') {
+          void this.fetchGroups();
+          return;
+        }
+        if (type === 'group/message-posted') {
+          this.handleGroupMessage({ group_id: String((args[0] as unknown) ?? '') });
+        }
+      });
+      // 全量对账位（cr-1996：宿主换代 / 页内人工刷新——断连窗口 group/* 帧丢失）
+      const offEpoch = this.own.rpc.onEpoch?.(() => { void this.fetchGroups(); }) ?? (() => {});
+      return () => { off(); offEpoch(); };
+    }, 'groups.wire');
     void this.fetchGroups().then(() => {
       // 恢复守卫：群组已被删除/不存在 → 放弃恢复（清掉过期记录）
       if (this.activeGroupId.value && !this.groups.value.some(g => g.group_id === this.activeGroupId.value)) {

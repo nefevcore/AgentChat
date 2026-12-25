@@ -90,4 +90,17 @@ describe('cr-586 · rpc-wire 批帧解包', () => {
     expect(fired).toHaveLength(1);
     off();
   });
+
+  it('cr-1996 · reconcile 触发换代恢复链（onEpoch）——不触发 onOpen、单订阅者异常不殃及', () => {
+    const epoch: number[] = [];
+    const opened: number[] = [];
+    const offEpoch = wireRpcBrowser.onEpoch(() => epoch.push(1));
+    const offThrow = wireRpcBrowser.onEpoch(() => { throw new Error('boom'); });
+    const offAfter = wireRpcBrowser.onEpoch(() => epoch.push(2));
+    const offOpen = wireRpcBrowser.onOpen(() => opened.push(1));
+    wireRpcBrowser.reconcile();
+    expect(epoch).toEqual([1, 2]);
+    expect(opened).toEqual([]);
+    offEpoch(); offThrow(); offAfter(); offOpen();
+  });
 });

@@ -7,8 +7,10 @@
 //   · 事件帧解包直转（批帧 llm/delta-batch 展开为逐帧 llm/delta——
 //     feed-core 消费面，主线 wire.ts 同款）；
 //   · 断线重连（退避 2s→30s + healthz 探测快路，onOpen 通知）；
-//   · 换代检测（cr-948）：WS_READY epoch 变化 = 宿主已重启 → 广播
-//     ws/epoch-restart（域层全量 resync——feed/名册/wire/子面板）；
+//   · 换代检测（cr-948）：WS_READY epoch 变化 = 宿主已重启 → 触发 onEpoch
+//     钩子（域层全量对账——wire/名册/会话列表/子面板等各域幂等重拉）；
+//   · 页内全量对账（cr-1996）：reconcile() 复用同一订阅面——会话页刷新的
+//     页内广播，不重连、不触发 onOpen；
 //   · 身份守卫（isCurrent——被顶替连接的迟到回调一律忽略）。
 // 主线终态 = apps/ui/src/api/wire.ts 整体平移进 ac-webui 单包
 // client/ 半边（cutover 收编本文件——ui-tree §4）。
@@ -105,6 +107,20 @@ class WireRpcClient {
     };
   }
 
+  /** 页内全量对账（cr-1996：会话页刷新钮 / 右键菜单项）：与换代同一订阅面
+   *  ——不重连、不触发 onOpen（断供收口不适用于 run 在途的人工刷新；会话
+   *  首屏由调用方自行收敛） */
+  reconcile(): void {
+    this.fireEpoch();
+  }
+
+  /** 换代 / 人工对账共用：广播 epoch 钩子（单订阅者异常不殃及） */
+  private fireEpoch(): void {
+    for (const h of [...this.epochHooks]) {
+      try { h(); } catch { /* 单订阅者异常不殃及 */ }
+    }
+  }
+
   connected(): boolean {
     return this.ws?.readyState === WebSocket.OPEN;
   }
@@ -159,11 +175,7 @@ class WireRpcClient {
       if (type === WS_READY && typeof d.epoch === 'string') {
         const prev = this.lastEpoch;
         this.lastEpoch = d.epoch;
-        if (prev !== null && prev !== d.epoch) {
-          for (const h of [...this.epochHooks]) {
-            try { h(); } catch { /* 单订阅者异常不殃及 */ }
-          }
-        }
+        if (prev !== null && prev !== d.epoch) this.fireEpoch();
       }
       if (type === RPC_RESULT && typeof d.requestId === 'string') {
         const p = this.pending.get(d.requestId);

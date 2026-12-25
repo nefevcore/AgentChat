@@ -17,9 +17,12 @@ interface RecordedCall { method: string }
 function recordingRpc(snapshot: unknown) {
   const calls: RecordedCall[] = [];
   const handlers: Array<(type: string, args: unknown[]) => void> = [];
+  const epochHandlers: Array<() => void> = [];
   return {
     calls,
     emit(type: string, args: unknown[]) { for (const h of handlers) h(type, args); },
+    /** 全量对账广播（cr-1996：rpc.reconcile → onEpoch 订阅面） */
+    epoch() { for (const h of epochHandlers) h(); },
     rpc: {
       call(method: string) {
         calls.push({ method });
@@ -27,6 +30,10 @@ function recordingRpc(snapshot: unknown) {
       },
       onEvent(handler: (type: string, args: unknown[]) => void) {
         handlers.push(handler);
+        return () => undefined;
+      },
+      onEpoch(handler: () => void) {
+        epochHandlers.push(handler);
         return () => undefined;
       },
     },
@@ -79,5 +86,14 @@ describe('useGoalTracking（cr-976 B 案帧族刷新——cr-1143）', () => {
     t.emit('run/settled', [{ conversationId: 'b2~user' }]);
     await new Promise((r) => setTimeout(r, 10));
     expect(t.calls).toHaveLength(0);
+  });
+
+  it('全量对账（cr-1996）：onEpoch 广播〔宿主换代 / 页内刷新 rpc.reconcile〕触发刷新', async () => {
+    const t = await mountTracking('a1', CONV, goalSnapshot);
+    await new Promise((r) => setTimeout(r, 10));
+    t.calls.length = 0;
+    t.epoch();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(t.calls.filter((c) => c.method === 'goal/get')).toHaveLength(1);
   });
 });

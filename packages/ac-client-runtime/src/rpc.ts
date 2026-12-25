@@ -44,12 +44,19 @@ export interface RpcClientFace {
    */
   onClose?(handler: () => void): () => void;
   /**
-   * 宿主换代重启回调（cr-948：WS_READY epoch 变化的重连——区别于普通
-   * onOpen；断连窗口的帧全部不可追，订阅方须全量对账而非增量 resync）。
-   * 可选成员（旧 wire/桩实现无需提供）。
+   * 全量对账回调（cr-948 宿主换代重启：WS_READY epoch 变化的重连——区别于
+   * 普通 onOpen；断连窗口的帧全部不可追，订阅方须全量对账而非增量 resync）。
+   * cr-1996 起同面承载页内人工刷新（reconcile）——回调须幂等全量重拉，
+   * 不得假设宿主已重启。可选成员（旧 wire/桩实现无需提供）。
    * @returns 撤销订阅的 disposer
    */
   onEpoch?(handler: () => void): () => void;
+  /**
+   * 页内全量对账请求（cr-1996：会话页刷新钮 / 右键菜单项）：触发 onEpoch
+   * 订阅面——与宿主换代同一条恢复链，各域幂等重拉。不触发 onOpen：重连的
+   * 直播断供收口（feed 关流式占位等）不适用于 run 在途的人工刷新。可选成员。
+   */
+  reconcile?(): void;
 }
 
 declare module './context.ts' {

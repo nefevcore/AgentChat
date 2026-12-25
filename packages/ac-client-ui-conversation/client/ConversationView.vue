@@ -193,6 +193,19 @@ async function forkFromMessage(msgId: string) {
   await clientCtx?.get('singleBoard')?.fork(props.single.id, msgId);
 }
 
+// ── 手动刷新（cr-1869 刷新钮 / 溢出菜单项 / 右键菜单项——三入口同一）：
+//    当前会话首屏收敛到服务端权威 + 页内全量对账（cr-1996）。刷新此前只覆盖
+//    首屏——会话列表 / 群 / runs / jobs / 子 Agent / 票 / 装配视图 / pending
+//    交互停在陈旧态时只能 F5。对账走 rpc.reconcile = 宿主换代的同一条恢复链
+//    （各域幂等重拉）；feed 例外——断供收口不适用于 run 在途的人工刷新，由
+//    上面的首屏收敛承担。名册走 RosterCore 公开面（与 AgentList 下拉刷新
+//    同源）。首屏在途时入口已禁用（firstPageBusy）。──
+function refreshPage(): void {
+  refreshHistory();
+  void roster.requestAgents();
+  clientCtx?.rpc.reconcile?.();
+}
+
 // ── composer 浮层栈测高（cr-778 → 787）──
 // 栈内含数量不定的 dock 卡 + 高度可变的输入卡（多行输入/附件/mention 弹层），
 // 高度必须实测。ResizeObserver 在内容变更时同步回写。
@@ -277,7 +290,7 @@ onBeforeUnmount(() => {
     <ConversationHeader
       ref="headerRef"
       :first-page-busy="firstPageBusy"
-      @refresh="refreshHistory"
+      @refresh="refreshPage"
       :is-pair="isPair"
       :is-group="isGroup"
       :a="props.a"

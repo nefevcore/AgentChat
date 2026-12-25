@@ -1017,6 +1017,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     // call 自带等连接语义；失败静默——恢复尽力而为；首屏两路同拍经
     // restoreFlight 只发一趟）
     rpc.onOpen?.(() => { void restorePending(); });
+    // 页内全量对账同走恢复链（cr-1996）：右键刷新 / 刷新钮后关闭过的问卡入口
+    // 重挂——与 F5 同义；换代时与 onOpen 同拍，restoreFlight 合一
+    rpc.onEpoch?.(() => { void restorePending(); });
     void restorePending();
     // ── Init：wire 订阅（Port B 单一入口） ──
     feed.init(); // 统一信息流（消息类事件，wire 帧分发）
