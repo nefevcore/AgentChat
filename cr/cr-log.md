@@ -2038,4 +2038,5 @@
 - 【cr-2017 2026-12-25 ac-session-index est_tokens 计入图片附件——宿主列表 / 仪表口径与壳侧 replayTokensOf 并源（ac-archive-core estimateAttachmentsTokens 单源：按张 high 1000 / low 256 / original 1600；消息行 attachments 计入、非图片不计），EST_TOKENS_VERSION 4→5 整库弃重建——cr-2006 残余收口】
 - 【cr-2018 2026-12-25 run_code 有 return 值时 console 条目不再静默丢弃——output 增一行丢弃提示 consoleDropped（条目数 + 结论出口二选一口径句），worker done 协议增 consoleDropped 计数、PROTOCOL_VERSION 5→6】
 - 【cr-2019 2026-12-25 run_code vars 载体定稿 Record<string,string>（对象键位声明常量名、值恒字符串；撤 cr-1673 纯文本段头格式——该格式是对「any→只收字符串值」的误读，用户裁决 2026-12-25）】
+- 【cr-2020 2026-12-25 edit 失配诊断微调：未找到 old_string 时给出转义形态（换行/首尾空白可见）+ 首尾空白差异定向线索（trim 后能命中即报「尾部/首部多出换行」）——匹配语义不变】
 
