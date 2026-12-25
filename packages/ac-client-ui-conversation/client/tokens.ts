@@ -209,9 +209,12 @@ export const KV_IDLE_GAP_MIN = 50;
 export const KV_COMPACTION_WINDOW_MS = 3 * 60_000;
 /** 无 run 序号（旧宿主）时的 run 分界回落判据：间隔 ≥ 本分钟数视为新轮 */
 export const KV_RUN_GAP_FALLBACK_MIN = 5;
-/** 首个缓存块边界（token）：前缀从不足本值涨过本值的那一步，缓存整段归零（glm 实测
- *  2026-12-24：9.7K→25.7K hit 0 / 8K→22K hit 0；≥16K 后的 32K / 48K… 边界不触发——
- *  大会话 80 次跨界 79 次命中正常。典型场景：小会话里 load_skill 一步注入十几 K） */
+/** 首次跨界阈值（token）：前缀从不足本值涨过本值的那一步，缓存归零（glm 实测 2026-12-24：
+ *  9.7K→25.7K hit 0 / 8K→22K hit 0，上一步还命中的短前缀一并归零；≥16K 后的 32K / 48K… 边界
+ *  不触发——大会话 80 次跨界 79 次命中正常。典型场景：小会话里 load_skill 一步注入十几 K）。
+ *  成因未明（cr-2013 修正，原记「16K 缓存块 → 整段重算」不成立）：命中非块对齐、16K 以下
+ *  照常命中 → 非缓存块；旧前缀 KV 不随总长失效 → 非整段重算。疑提供商按长度分桶路由 /
+ *  缓存分层在此阈值切换，旧前缀缓存对 ≥16K 请求不可达——推测非事实 */
 export const KV_FIRST_BLOCK = 16 * 1024;
 
 export type KvColdCause = 'idle' | 'boundary' | 'compaction' | 'other';
@@ -265,7 +268,7 @@ function kvColdCauseOf(
   if (prevSize !== null && prevSize < KV_FIRST_BLOCK && size >= KV_FIRST_BLOCK) {
     return {
       cause: 'boundary',
-      causeText: `跨首个 16K 边界（${Math.round(prevSize / 1024)}K→${Math.round(size / 1024)}K）——前缀自不足 16K 涨过 16K，缓存整段重算`,
+      causeText: `跨首个 16K 边界（${Math.round(prevSize / 1024)}K→${Math.round(size / 1024)}K）——前缀自不足 16K 涨过 16K，缓存归零（仅首次跨界触发；提供商侧成因未明）`,
     };
   }
   if (compactions.some((c) => ts - c.endTs >= 0 && ts - c.endTs <= KV_COMPACTION_WINDOW_MS)) {

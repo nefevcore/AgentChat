@@ -522,7 +522,7 @@ const readoutLabel = computed(() => baselineLoading.value && !sessionTokens.valu
                 <span class="cache-stat__k">总命中率</span>
               </div>
             </div>
-            <Tooltip text="某一步几乎全部未命中（命中 <50%）——多在每轮首请求：空闲过久缓存过期 / 压缩后新前缀 / 改配置 · 人格 · 工具面；另有一类在 run 内：前缀自不足 16K 涨过 16K 时缓存整段重算（如加载技能）。点开看每次的推测原因" placement="top">
+            <Tooltip text="某一步几乎全部未命中（命中 <50%）——多在每轮首请求：空闲过久缓存过期 / 压缩后新前缀 / 改配置 · 人格 · 工具面；另有一类在 run 内：前缀自不足 16K 涨过 16K 时缓存归零（如加载技能；仅首次跨界触发，成因未明）。点开看每次的推测原因" placement="top">
               <button type="button" class="token-panel__action is-secondary" @click="openKvDialog">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 15 8 10 13 14 21 6" /><polyline points="15 6 21 6 21 12" /></svg>
                 走势与冷启动明细

@@ -101,7 +101,7 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
     const c36 = [{ endTs: T0 + 36 * MIN }];
     expect(kvSummaryOf([pt(0, 0, 1, 0), pt(39, 0, 1, 1)], c36).coldStarts[0].cause).toBe('compaction');
     expect(kvSummaryOf([pt(0, 0, 1, 0), pt(39.5, 0, 1, 1)], c36).coldStarts[0].cause).toBe('other');
-    // 归因顺序：空闲 > 首个 16K 边界 > 压缩 > 其他——隔 60 分且跨界的清零记空闲（保留期先于块机制）
+    // 归因顺序：空闲 > 首个 16K 边界 > 压缩 > 其他——隔 60 分且跨界的清零记空闲（保留期先于跨界归因）
     expect(kvSummaryOf([pt(0, 0, 9_000, 0), pt(1, 8_900, 100, 0), pt(61, 0, 25_000, 1)]).coldStarts[0].cause).toBe('idle');
     expect(KV_IDLE_GAP_MIN).toBe(50);
     expect(KV_COMPACTION_WINDOW_MS).toBe(3 * 60_000);
