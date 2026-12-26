@@ -1,12 +1,10 @@
 // ============================================================
 // client/AgentHeaderActions.vue —— 会话头 Agent 动作族
-//（会话区重构自 ConversationView 内联迁域归位：conversation:header-widget
-//  贡献 order 30——direct 形态的「Agent 配置」按钮 + 更多菜单（删除
-//  Agent）；确认弹窗随件内迁〔GroupDrawer 同款姿势——M29 P1-2 先例〕，
-//  conversation 零删除编排。ownerProps = { form, agentId }，非 direct
-//  形态整体自隐。cr-1799：窄屏动作钮不占格——配置 / 删除收进头部溢出
-//  菜单（conversation:header-menu 贡献，index.ts 注册），本组件按 ui.narrow
-//  自隐按钮、保留确认弹窗，经 headerActionsBus 接菜单请求执行。）
+//（conversation:header-widget 贡献 order 30——direct 形态的「Agent 配置」按钮 +
+//  更多菜单（删除 Agent）；确认弹窗随件内住本组件，conversation 零删除编排。
+//  ownerProps = { form, agentId }，非 direct 形态整体自隐。窄屏动作钮不占格：
+//  配置 / 删除收进头部溢出菜单（conversation:header-menu 贡献，index.ts 注册），
+//  本组件按 ui.narrow 自隐按钮、保留确认弹窗，经 headerActionsBus 接菜单请求执行。）
 // ============================================================
 
 <script setup lang="ts">
@@ -19,7 +17,7 @@ import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useAgentHeaderActionsBus } from './headerActionsBus.ts';
 
 const props = defineProps<{
-  /** 席位 owner 上下文透传（D16-③：ConversationView 经 SlotOutlet data 传入） */
+  /** 席位 owner 上下文透传（ConversationView 经 SlotOutlet data 传入） */
   data: {
     form?: 'direct' | 'group' | 'single' | 'pair';
     /** 头部目标 Agent（direct = 激活 Agent） */
@@ -49,7 +47,7 @@ function openSettings() {
   if (agentId.value) ui.openAgentSettings(agentId.value);
 }
 
-// ── 窄屏溢出菜单请求（cr-1799：菜单项经 headerActionsBus 转交——本组件是
+// ── 窄屏溢出菜单请求（菜单项经 headerActionsBus 转交——本组件是
 // 有态面的执行方；设置项的菜单贡献已按 showSettings 自 gate，此处仍守一道）──
 useAgentHeaderActionsBus((action) => {
   if (action === 'settings') {
@@ -60,14 +58,14 @@ useAgentHeaderActionsBus((action) => {
 });
 
 // ── 更多菜单（危险操作：删除 Agent）──
-// cr-1540：菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）——
-// 原 absolute 形态被 .chat-view 裁剪且与右侧 aux 活动栏同层比序（见 SingleHeaderActions）。
+// 菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）：absolute 形态
+// 会被 .chat-view 裁剪且与右侧 aux 活动栏同层比序（见 SingleHeaderActions）。
 const showMoreMenu = ref(false);
 const moreTriggerRef = ref<HTMLElement>();
 const { style: moreMenuStyle } = useAnchoredMenu(showMoreMenu, moreTriggerRef, closeMoreMenu, { width: 180, align: 'right', estHeight: 60 });
 /** 菜单根（Teleport 到 body——与触发器不同树，isInside 要两处都判） */
 const moreMenuRef = ref<HTMLElement | null>(null);
-// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside）
+// 点外关闭 + 弹层互斥（kit useClickOutside）
 useClickOutside(showMoreMenu, closeMoreMenu, (t) => !!((moreMenuRef.value && moreMenuRef.value.contains(t)) || (moreTriggerRef.value && moreTriggerRef.value.contains(t))));
 function toggleMoreMenu() {
   showMoreMenu.value = !showMoreMenu.value;
@@ -75,7 +73,7 @@ function toggleMoreMenu() {
 function closeMoreMenu() { showMoreMenu.value = false; }
 
 
-// ── 删除确认（自内核原样迁入；群删除已随 GroupDrawer 住 ui-group）──
+// ── 删除确认（群删除随 GroupDrawer 住 ui-group）──
 const deleteOpen = ref(false);
 const deleteError = ref('');
 const deleting = ref(false);
@@ -105,7 +103,7 @@ async function confirmDelete() {
 
 <template>
   <template v-if="applicable">
-    <!-- 窄屏（cr-1799）：动作钮让位头部溢出菜单，只留弹窗与总线执行面 -->
+    <!-- 窄屏：动作钮让位头部溢出菜单，只留弹窗与总线执行面 -->
     <template v-if="!ui.narrow">
       <!-- Agent 配置（预设 Agent 无实体配置，不显示设置入口） -->
       <Tooltip v-if="showSettings" text="Agent 配置" placement="bottom">
@@ -114,8 +112,7 @@ async function confirmDelete() {
         </button>
       </Tooltip>
 
-      <!-- 更多操作菜单（危险操作：删除 Agent；工具定义预览已移除——
-           Agent 配置的插件工具面覆盖） -->
+      <!-- 更多操作菜单（危险操作：删除 Agent） -->
       <div class="more-menu-wrapper">
         <button
           ref="moreTriggerRef"
@@ -142,7 +139,7 @@ async function confirmDelete() {
       </div>
     </template>
 
-    <!-- 删除确认对话框（kit ConfirmBody——cr-157 归一三份 delete-dialog 副本） -->
+    <!-- 删除确认对话框（kit ConfirmBody） -->
     <Modal :visible="deleteOpen" :width="380" @close="deleteOpen = false">
       <ConfirmBody
         title="永久删除 Agent"
@@ -163,7 +160,7 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
-/* cr-1792：对齐头部工具条控件规格（32px 命中盒 / --r-sm / 16px 图标 / hover·active 走 --bg-hover） */
+/* 对齐头部工具条控件规格（32px 命中盒 / --r-sm / 16px 图标 / hover·active 走 --bg-hover） */
 .settings-btn {
   display: flex; align-items: center; justify-content: center;
   width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
@@ -174,10 +171,10 @@ async function confirmDelete() {
 .settings-btn:hover:not(:disabled), .settings-btn.active { background: var(--bg-hover); color: var(--text-1); }
 .settings-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* 更多菜单：容器/选项已归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt，
-   cr-157——与 Select/ChatInput/TagChoice 同语言）；定位/宽度/右锚定全由 kit
-   useAnchoredMenu inline 给（cr-1540——cr-1538 的 .right 变体是 absolute 形态的
-   右锚定，teleport 后不再适用）；此处仅留 danger 语义着色 */
+/* 更多菜单：容器/选项已归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt——
+   与 Select/ChatInput/TagChoice 同语言）；定位/宽度/右锚定全由 kit
+   useAnchoredMenu inline 给（kit .right 变体是 absolute 形态的右锚定，
+   teleport 后不适用）；此处仅留 danger 语义着色 */
 .more-menu-wrapper { display: flex; }
 .dropdown-item.danger { color: var(--err); }
 .dropdown-item.danger:hover { background: rgba(var(--err-rgb), 0.12); color: var(--err); }
@@ -186,7 +183,7 @@ async function confirmDelete() {
 </style>
 
 <style>
-/* 弹体框架已迁 kit ConfirmBody（cr-157）；此处仅留富文本正文修饰 */
+/* 弹体框架住 kit ConfirmBody；此处仅留富文本正文修饰 */
 .delete-warning { margin: 0 0 4px; font-size: 14px; color: var(--text-2); }
 .delete-warning strong { color: var(--err); }
 .delete-detail { margin: 0 0 4px; font-size: 12px; color: var(--text-3); line-height: 1.6; }

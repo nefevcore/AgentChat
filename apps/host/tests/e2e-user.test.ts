@@ -1,10 +1,9 @@
 // ============================================================
-// M8.4 级联验收：user 壳半边端到端——真子进程壳 + 邮局真投递 +
-// user 壳桩（宿主内极薄）：
-//   ① user send 全链：签发（R-1）→ 邮局 dispatch → 壳 ipc 直投 →
+// user 壳半边端到端——真子进程壳 + 邮局真投递 + user 壳桩（宿主内极薄）：
+//   ① user send 全链：签发（UUIDv7）→ 邮局 dispatch → 壳 ipc 直投 →
 //      conversation 全链（mock run + 账本终稿）→ 终稿回链通知；
-//      cr-973 起 viewer 停写——发言行 = agent 域入站行，终稿层经
-//      projectUserReplay 读时投影（不再物化 viewer 账本）；
+//      发言行 = agent 域入站行，终稿层经 projectUserReplay 读时投影
+//      （无 viewer 物化账本）；
 //   ② 多轮：同 uuid 续聊，历史延续；
 //   ③ 幂等：同 requestId 重发 → 壳 deduped + agent 域不重复入账。
 // ============================================================
@@ -31,7 +30,7 @@ afterEach(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
-// v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
+// v3 播种（boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
 function seedConfig(agentId: string): void {
   fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
   writeAgentConfig(ROOT, { id: agentId, model: 'mock' });
@@ -44,13 +43,13 @@ async function spawnShell(agentId: string): Promise<{ child: ChildProcess; hint:
     '--mock-provider', '1', '--post-office', socketPathFor(path.resolve(ROOT), 'post-office')],
     { stdio: ['pipe', 'pipe', 'inherit'] });
   spawned.push(child);
-  child.stdout.on('data', () => {}); // cr-1129 批4：排水防反压（stdout 信号退役）
+  child.stdout.on('data', () => {}); // 排水防反压（就绪信号不走 stdout，但管道不排会反压壳）
   const lock = await waitForShellReady(path.join(ROOT, 'agents', agentId), 25_000);
   return { child, hint: lock.transportHint };
 }
 
-describe('M8.4 user 壳半边端到端', () => {
-  it('user send 全链 + 终稿回链（R-1 签发 / cr-973 读时投影）', async () => {
+describe('user 壳半边端到端', () => {
+  it('user send 全链 + 终稿回链（UUIDv7 签发 / 读时投影）', async () => {
     seedConfig('alpha');
     const po = new PostOffice({ dataRoot: ROOT });
     await po.listen();
@@ -59,12 +58,11 @@ describe('M8.4 user 壳半边端到端', () => {
     const { hint } = await spawnShell('alpha');
     po.reach.markReachable('alpha', hint);
     try {
-      // user 发言（R-1 签发 + 邮局投递；发言行由壳落 agent 域入站行）
+      // user 发言（UUIDv7 签发 + 邮局投递；发言行由壳落 agent 域入站行）
       const { uuid, dispatched } = await user.send('alpha', '第一问');
       expect(uuid).toMatch(/-7/); // UUIDv7 签发
       expect(dispatched[0]).toMatchObject({ to: 'alpha', channel: 'direct' });
-      // 等终稿回链：agent 域账本出现终稿行（mock 回声）——viewer 不再
-      // 物化（cr-973），终稿层经 projectUserReplay 读时投影
+      // 等终稿回链：agent 域账本出现终稿行（mock 回声）——终稿层经 projectUserReplay 读时投影
       const adir = path.join(ROOT, 'agents', 'alpha', 'sessions', uuid);
       const deadline = Date.now() + 10_000;
       let arows: ReturnType<typeof readLedger>['rows'];
@@ -75,13 +73,13 @@ describe('M8.4 user 壳半边端到端', () => {
         if (Date.now() > deadline) throw new Error('终稿未回链：' + JSON.stringify(arows));
         await new Promise((r) => setTimeout(r, 100));
       }
-      // cr-1251：datetime 精简树注入照常——首轮 mock 回显时间行（cr-1863 起带 HH:MM）
+      // datetime 精简树注入照常——首轮 mock 回显时间行（含 HH:MM）
       expect(arows.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/)]);
-      // 读时投影（cr-973）：user 视角终稿层 = agent 域账本纯函数
+      // 读时投影：user 视角终稿层 = agent 域账本纯函数
       const replay = user.replay(uuid);
       expect(replay.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/)]);
-      // run 键盖戳（cr-595）：投影行 run 与 agent 终稿行 run 一致——webui
-      // history 按此联查 agent journal 带出思考/工具卡（D4.2）。
+      // run 键盖戳：投影行 run 与 agent 终稿行 run 一致——webui
+      // history 按此联查 agent journal 带出思考/工具卡。
       expect(replay[1].run).toBe(arows[1].run);
     } finally {
       user.stop();
@@ -99,8 +97,8 @@ describe('M8.4 user 壳半边端到端', () => {
     po.reach.markReachable('alpha', hint);
     try {
       const first = await user.send('alpha', '第一问');
-      // cr-973：等待面 = agent 域账本（viewer 不再物化）；cr-974 v2：相位/
-      // run-end 行无 role——终稿层只看发言行（段行/注入行不计）
+      // 等待面 = agent 域账本（读时投影的底座）；相位/run-end 行运行时无 role，
+      // 终稿层只看发言行（段行/注入行不计）
       const adir = path.join(ROOT, 'agents', 'alpha', 'sessions', first.uuid);
       const talkRows = (): ReturnType<typeof readLedger>['rows'] =>
         readLedger(adir).rows.filter((r) => 'role' in r && r.source !== 'segment' && r.source !== 'inject'); // v2 相位/run-end 行运行时无 role
@@ -116,13 +114,12 @@ describe('M8.4 user 壳半边端到端', () => {
       // 第二问（同 uuid 续聊）
       const second = await user.send('alpha', '第二问', { uuid: first.uuid });
       expect(second.uuid).toBe(first.uuid);
-      // cr-1251：首轮 mock 回显时间行（datetime 精简树注入）；同小时第二轮锚已定不重注——回显用户消息
+      // 首轮 mock 回显时间行（datetime 精简树注入）；同小时第二轮锚已定不重注——回显用户消息
       const ANSWER = /^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/;
       const replayOf = (): string[] => user.replay(first.uuid).map((r) => r.content);
-      // cr-1552：等双域归并后的「两问两答」形态而非 agent 域行数——replay 按
-      // ts 归并 user 域（出站=send 时刻）与 agent 域；终稿回信须带 sentAt
-      //（cr-1485 漏网点，本 CR 补 postReply）否则 user 域入站行回落落行时刻，
-      // 满载下晚于第二问出站行 → 答一被排到第二问之后
+      // 等双域归并后的「两问两答」形态而非 agent 域行数——replay 按 ts 归并
+      // user 域（出站=send 时刻）与 agent 域；终稿回信须带 sentAt，否则 user 域
+      // 入站行回落落行时刻，满载下晚于第二问出站行 → 答一被排到第二问之后
       const shapeDeadline = Date.now() + 10_000;
       while (replayOf().length < 4) {
         if (Date.now() > shapeDeadline) throw new Error('两问两答未就位：' + JSON.stringify(replayOf()));
@@ -130,7 +127,7 @@ describe('M8.4 user 壳半边端到端', () => {
       }
       const replay = user.replay(first.uuid);
       expect(replay.map((r) => r.content)).toEqual(['第一问', expect.stringMatching(ANSWER), '第二问', '[mock 回复 第二问]']);
-      // 双域时刻口径锁（cr-1552）：user 域答一入站行 timestamp = agent 域终稿行 timestamp
+      // 双域时刻口径锁：user 域答一入站行 timestamp = agent 域终稿行 timestamp
       //（终稿时刻单源——回信 sentAt 与终稿行 timestamp 同值），不随投递延迟漂移
       const udir = path.join(ROOT, 'agents', 'user', 'sessions', first.uuid);
       const q1 = readLedger(udir).rows.find((r) => r.role === 'agent' && (r as { agent_id?: string }).agent_id === 'user' && r.content === '第一问')!;
@@ -140,12 +137,12 @@ describe('M8.4 user 壳半边端到端', () => {
       expect(agentFinal).toBeDefined();
       expect(userInbound).toBeDefined();
       expect(userInbound?.timestamp).toBe(agentFinal?.timestamp);
-      // 幂等（R-3）：同 requestId 重投 → 接收方去重不重复入账（壳收信面
-      // AdmissionGate + ledger writer 双层承载——cr-973 起 user 桩无本地
-      // 账本，幂等锚全在 agent 域入站行）
+      // 幂等：同 requestId 重投 → 接收方去重不重复入账（壳收信面
+      // AdmissionGate + ledger writer 双层承载——user 桩无本地账本，
+      // 幂等锚全在 agent 域入站行）
       const dupReq = 'dup-e2e';
       await user.send('alpha', '幂等问', { uuid: first.uuid, requestId: dupReq });
-      // 先等首投的入站行落账（cr-973：落账在壳侧异步——计数基准须等行在场）
+      // 先等首投的入站行落账（落账在壳侧异步——计数基准须等行在场）
       const landed = Date.now() + 10_000;
       while (!user.replay(first.uuid).some((r) => r.role === 'user' && r.content === '幂等问')) {
         if (Date.now() > landed) throw new Error('幂等问入站行未落账：' + JSON.stringify(user.replay(first.uuid)));
@@ -164,7 +161,7 @@ describe('M8.4 user 壳半边端到端', () => {
   }, 45_000);
 });
 
-describe('会话新行通知（cr-870/973：onAppend 回调——宿主装配点连 ctx.emit）', () => {
+describe('会话新行通知（onAppend 回调——宿主装配点连 ctx.emit）', () => {
   it('send 投递后触发（uuid 载荷——发言行由壳落 agent 域，通知 = 宜失效语义）', async () => {
     seedConfig('alpha');
     const po = new PostOffice({ dataRoot: ROOT });
@@ -204,7 +201,7 @@ describe('会话新行通知（cr-870/973：onAppend 回调——宿主装配点
         payload: { text: '终稿回复' },
       }));
       expect(ack[0]).toMatchObject({ to: 'user', channel: 'local' });
-      expect(seen).toEqual([uuid]); // 终稿信到达 → 通知一次（cr-973：纯通知）
+      expect(seen).toEqual([uuid]); // 终稿信到达 → 通知一次（纯通知）
     } finally {
       user.stop();
       await po.close();
@@ -212,7 +209,7 @@ describe('会话新行通知（cr-870/973：onAppend 回调——宿主装配点
   });
 });
 
-describe('独立私信直播帧（cr-1144：onStandalone——send_agent(to:user) 非回信信封）', () => {
+describe('独立私信直播帧（onStandalone——send_agent(to:user) 非回信信封）', () => {
   it('非回信信封 → 出帧（message_id = requestId 幂等锚）；回信信封（payload.run）跳过', async () => {
     seedConfig('alpha');
     const po = new PostOffice({ dataRoot: ROOT });
@@ -245,11 +242,11 @@ describe('独立私信直播帧（cr-1144：onStandalone——send_agent(to:user
   });
 });
 
-// cr-1547：IM 视图 = user 账本直读——群账本同住 user 域：writeOutbound（user
+// IM 视图 = user 账本直读——群账本同住 user 域：writeOutbound（user
 // 群发 / ask 作答出站行）+ 群广播收信（成员发言/终稿补投 user 端点）落
 // agents/user/sessions/<gid>/ 并走群帧面（不走私信帧）。
-describe('群 IM 账本（cr-1547：user 桩 = user 域唯一写者）', () => {
-  // cr-1737：ask 作答出站行携带问答载荷（前端 QA 气泡数据面）——随行落盘、幂等键不变
+describe('群 IM 账本（user 桩 = user 域唯一写者）', () => {
+  // ask 作答出站行携带问答载荷（前端 QA 气泡数据面）——随行落盘、幂等键不变
   it('writeOutbound 带 payload → user 域出站行携带 payload', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     await po.listen();
@@ -315,9 +312,7 @@ describe('群 IM 账本（cr-1547：user 桩 = user 域唯一写者）', () => {
   });
 });
 
-// cr-1278：多模态附件旁路——UserStub 是 deliver → 壳侧入站行的唯一信道，
-// 此前 UserSendOptions 无 attachments（V3 重写丢账），图片只剩 [附件] 文本行。
-describe('user 域落账（cr-1344 user 域对称化：桩 = user 域唯一写者）', () => {
+describe('user 域落账（桩 = user 域唯一写者）', () => {
   it('收信落 agents/user/sessions/<uuid>/：入站行 agent_id=sender + delivered；回信信封 run/runMs 透传；机制信 context+event；requestId 幂等', async () => {
     seedConfig('alpha');
     const po = new PostOffice({ dataRoot: ROOT });
@@ -337,7 +332,7 @@ describe('user 域落账（cr-1344 user 域对称化：桩 = user 域唯一写�
         payload: { text: '终稿正文', run: 'run-q1', runMs: 4200 },
       }));
       // ③ 同键重投 → 幂等（requestId 准入）
-      // （cr-1520：机制信不再以话语形投 user——事件信封没有 user 收信面）
+      // （机制信不投 user——事件信封没有 user 收信面）
       await po.dispatch(makeEnvelope({
         uuid: conv, requestId: 'sa-1', sender: 'alpha', to: 'user',
         payload: { text: '中途通报（重投）' },
@@ -359,7 +354,9 @@ describe('user 域落账（cr-1344 user 域对称化：桩 = user 域唯一写�
   });
 });
 
-describe('附件旁路（cr-1278：send 携带 attachments 随信封透传）', () => {
+// 多模态附件旁路：UserStub 是 deliver → 壳侧入站行的唯一信道——send 选项
+// 不带 attachments 时图片只剩 [附件] 文本行。
+describe('附件旁路（send 携带 attachments 随信封透传）', () => {
   it('UserSendOptions.attachments → 信封 payload；无附件形态零键', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     await po.listen();
@@ -373,7 +370,7 @@ describe('附件旁路（cr-1278：send 携带 attachments 随信封透传）', 
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({ uuid, sender: 'user', to: 'alpha' });
       expect(seen[0]!.payload).toEqual({ text: '看图', attachments: atts });
-      // 回归：普通消息不背包（空键也不许——GLM additionalProperties:false 口径）
+      // 普通消息不背包（空键也不许——GLM additionalProperties:false 口径）
       seen.length = 0;
       await user.send('alpha', '纯文本');
       expect((seen[0]!.payload as { attachments?: unknown }).attachments).toBeUndefined();

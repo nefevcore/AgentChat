@@ -1,18 +1,17 @@
 // ============================================================
-// e2e-title.test.ts —— 会话标题生成端到端（cr-672；cr-1175 起服务帧链）：真宿主
+// e2e-title.test.ts —— 会话标题生成端到端（服务帧链）：真宿主
 // boot（singles 行 + 服务台 title.set 受理面）+ 真子进程壳（mock provider 当 LLM）
 // ——user 发一句 → 壳内 auto-title 首步后生成 → title.set 服务帧 → 邮局 →
 // 宿主 singles 行落盘。
-// 断言只取盘上事实（meta/sessions/<uuid>.json——cr-973 迁 meta 层）。
+// 断言只取盘上事实（meta/sessions/<uuid>.json）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
-// 数据根 = mkdtemp 绝对路径（cr-705）：此前相对路径 sandbox/... 在 vitest
-// setup chdir 后落入 workspace/test/w<N>/——与 global setup 清理面解耦（同批
-// e2e-admin-preview；此前靠 afterEach 先杀壳才没炸）。
+// 数据根 = mkdtemp 绝对路径：相对路径 sandbox/... 在 vitest setup chdir 后
+// 会落入 workspace/test/w<N>/——撞 global setup 清理面。
 import { fileURLToPath } from 'node:url';
 import { socketPathFor, waitForShellReady } from 'ac-envelope-core';
 import { writeAgentConfig } from 'ac-agents-core';
@@ -32,7 +31,7 @@ afterEach(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
-// v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud——「先迁移」）。
+// v3 播种（boot 对 config.json-only 旧形态 fail-loud——「先迁移」）。
 // 基座文档先物化进数据根：bootHost 部署链会写 profile/shell.yml（行目录
 // 单源——播种与 boot 两侧对同一 profile 态求值）。
 function seedConfig(agentId: string): void {
@@ -47,11 +46,11 @@ async function spawnShell(agentId: string): Promise<string> {
     '--mock-provider', '1', '--post-office', socketPathFor(path.resolve(ROOT), 'post-office')],
     { stdio: ['pipe', 'pipe', 'inherit'] });
   spawned.push(child);
-  child.stdout.on('data', () => {}); // cr-1129 批4：排水防反压（stdout 信号退役）
+  child.stdout.on('data', () => {}); // 排水防反压（就绪信号不走 stdout，但管道不排会反压壳）
   return (await waitForShellReady(path.join(ROOT, 'agents', agentId), 30_000)).transportHint;
 }
 
-describe('会话标题生成端到端（cr-672）', () => {
+describe('会话标题生成端到端', () => {
   it('user 发一句 → 壳首步后生成标题 → 宿主 singles 行落盘', async () => {
     seedConfig('alpha');
     const host = await bootHost({ dataRoot: ROOT, catalogFile: CATALOG, orchestrate: false, port: 0 });

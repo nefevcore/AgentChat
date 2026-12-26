@@ -1,12 +1,12 @@
 // ============================================================
-// MainActivity —— 安卓单 App 的装配点（M3.3）
+// MainActivity —— 安卓单 App 的装配点
 //
 // 两种启动形态（据 PairingStore 判定）：
 //   · 已配对：启前台服务 → 等回环桥就绪 → WebView 加载桥（http://127.0.0.1:<port>）
 //     —— 与本地开发完全同构，webui 零改动（方案 §4.4「UI」行）；
 //   · 未配对：显示配对面板（粘贴/深链二维码 URI → XK 握手 → 显示 SAS → 等核心端确认）。
 //
-// 切后台即断开（方案「锁」行，丢机缓解纵深）：onStop 停服务会话。
+// 切后台：链路活动期保活，其余形态即断开（丢机缓解纵深）——见 onStop。
 // ============================================================
 package com.agentchat.mobile
 
@@ -62,15 +62,15 @@ class MainActivity : BridgeActivity() {
     private var watchJob: Job? = null
     private var updateBar: TextView? = null
     private var pairingInput: EditText? = null
-    /** 连接期全屏状态覆盖层（cr-43 ⑫：WebView 未加载时给用户可视反馈，免黑屏盲等） */
+    /** 连接期全屏状态覆盖层：WebView 未加载时给用户可视反馈，免黑屏盲等 */
     private var connectOverlay: android.widget.FrameLayout? = null
-    /** web 主题 → 状态栏同步轮询（cr-286）；onStop 停、回前台/web 就绪起 */
+    /** web 主题 → 状态栏同步轮询；onStop 停、回前台/web 就绪起 */
     private var themeWatchJob: Job? = null
     /** 状态栏当前色态（幂等去重；null = 尚未涂过） */
     private var statusBarDark: Boolean? = null
-    /** web 主题已知（首次轮询到 html class 即真）——此前系统夜间档只有兜底资格 */
+    /** web 主题已知（首次轮询到 html class 即真）——未就绪期系统夜间档只作兜底底色 */
     private var webThemeKnown = false
-    /** 消息通知轮询（cr-291）：WebView 后台被节流，壳侧轮询 webui 的通知队列 */
+    /** 消息通知轮询：WebView 后台被节流，壳侧轮询 webui 的通知队列 */
     private var notifyWatchJob: Job? = null
     /** POST_NOTIFICATIONS 已授（Android 13+ 运行时权限；一次性判定，拒绝不重问） */
     private var notifyPermAsked = false
@@ -84,30 +84,29 @@ class MainActivity : BridgeActivity() {
         // WebView CDP 调试口（debug 构建）——真机 UI 自动化/现场排障用：
         // chrome://inspect → agentchat WebView。仅 debug 生效，不进 release。
         if (BuildConfig.DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
-        // 异形屏状态栏对齐（cr-284）：壳层此前从未声明状态栏颜色——AppCompat
-        // 主题缺省灰条悬在 webui 深底之上（真机反馈「上方一块灰色」）。webui 虽按
-        // edge-to-edge 设计（viewport-fit=cover + --safe-top 避让），但普通窗口下
-        // WebView 的 env(safe-area-inset-*) 恒 0，真全屏需 setDecorFitsSystemWindows
-        // (false) 并自管 IME inset——会破坏 adjustResize 的键盘实测行为（cr-31 ③）。
-        // 稳态方案：状态栏涂 webui bg-base 同色（nebula #1a1a1a / aurora #fdfdfb，
-        // 对齐 tokens.css）。事实源 = web 实际主题（html.dark class——system 跟随/
-        // 手动切换/启动恢复一律落定于此；cr-286），web 就绪后轮询同步；
+        // 异形屏状态栏对齐：不声明状态栏颜色时 AppCompat 主题缺省灰条会悬在
+        // webui 深底之上。webui 虽按 edge-to-edge 设计（viewport-fit=cover +
+        // --safe-top 避让），但普通窗口下 WebView 的 env(safe-area-inset-*) 恒 0，
+        // 真全屏需 setDecorFitsSystemWindows(false) 并自管 IME inset——会破坏
+        // adjustResize 的键盘行为。故状态栏涂 webui bg-base 同色（nebula #1a1a1a /
+        // aurora #fdfdfb，对齐 tokens.css）。事实源 = web 实际主题（html.dark
+        // class——system 跟随/手动切换/启动恢复一律落定于此），web 就绪后轮询同步；
         // 未就绪期以系统夜间档先涂（配对面板/连接覆盖层期的兜底色）。
         applyStatusBarStyle(isSystemNight())
-        // 消息通知运行时权限（cr-291）：Android 13+ POST_NOTIFICATIONS 必须请求；
+        // 消息通知运行时权限：Android 13+ POST_NOTIFICATIONS 必须请求；
         // 拒绝过系统会静默 deny（notifyWatch 轮询照跑，弹不出系统通知而已——
         // 前台服务常驻通知在低版本不受影响）。33 以下系统安装即授。
         requestNotifyPermissionIfNeeded()
         val store = PairingStore(this)
         val deepLink = intent?.data?.toString()
-        // 更新检查与配对状态无关：**任何**启动形态下都该知道有没有新版（M3.5）
+        // 更新检查与配对状态无关：**任何**启动形态下都该知道有没有新版
         checkForUpdate()
 
         if (store.paired && store.deviceId != null) {
             // 「锁」行第一步：生物识别解锁**才**连 relay（顺序即语义——没解锁就没链路）
             gateAndLoad()
             // 已配对态扫了新配对码（冷启深链）：同样要开配对——否则深链被无视，
-            // 用户扫完毫无反应（cr-83）。SAS 显示由 pairWith 内的面板保证接管。
+            // 用户扫完毫无反应。SAS 显示由 pairWith 内的面板保证接管。
             if (deepLink != null && deepLink.startsWith("agentchat://pair")) {
                 lifecycleScope.launch { pairWith(deepLink) }
             }
@@ -123,7 +122,7 @@ class MainActivity : BridgeActivity() {
     }
 
     /**
-     * Android 返回键（cr-29 Phase①）：先问 WebView UI 是否消费——
+     * Android 返回键：先问 WebView UI 是否消费——
      * 会话页 push 态/全屏覆盖层开着时由 webui 关闭之（栈式导航），
      * 未消费才退后台（moveTaskToBack——不 finish，链路不断）。
      * 配对面板期（WebView 未加载）直接退后台。
@@ -131,8 +130,8 @@ class MainActivity : BridgeActivity() {
     override fun onBackPressed() {
         val webView = bridge?.webView
         if (webView == null) { moveTaskToBack(true); return }
-        // 双通道（cr-43 真机实锤：WebView 加载失败/崩溃态 evaluateJavascript 永不回调，
-        // 返回键失灵黑屏困死）——JS 应答 + 600ms 超时兜底，谁先到谁算；两通道都
+        // 双通道：WebView 加载失败/崩溃态 evaluateJavascript 永不回调（返回键
+        // 失灵黑屏困死）——JS 应答 + 600ms 超时兜底，谁先到谁算；两通道都
         // 幂等（moveTaskToBack 重复无害）。
         var settled = false
         android.os.Handler(mainLooper).postDelayed({ if (!settled) { settled = true; moveTaskToBack(true) } }, 600)
@@ -144,7 +143,7 @@ class MainActivity : BridgeActivity() {
         }
     }
 
-    /** 扫码回填（cr-43 ③）：ScanActivity RESULT_OK → 回填输入框并直接开配（扫码本身即用户意图） */
+    /** 扫码回填：ScanActivity RESULT_OK → 回填输入框并直接开配（扫码本身即用户意图） */
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -171,14 +170,14 @@ class MainActivity : BridgeActivity() {
     }
 
     /**
-     * 过生物识别门再起链路（M3.4「锁」行）。
+     * 过生物识别门再起链路（「锁」行）。
      *
      * 降级策略在 BiometricGate 内（无硬件/未录入 → 记日志放行）——设备不可用
      * 比「锁没开」更糟，故降级是显式的、可见的。
      */
     private fun gateAndLoad() {
-        // debug 构建跳过生物锁（M3 真机自动化验证：无人在场时反复冷启/重连不被
-        // 指纹门挡住；release 构建不受影响，A/B 开关语义全部保留）
+        // debug 构建跳过生物锁（无人在场自动化验证时反复冷启/重连不被指纹门
+        // 挡住；release 构建不受影响，A/B 开关语义全部保留）
         if (BuildConfig.DEBUG) { startAndLoad(); return }
         BiometricGate.request(
             this,
@@ -214,19 +213,17 @@ class MainActivity : BridgeActivity() {
                 when (st.phase) {
                     LinkPhase.ONLINE -> {
                         val port = st.bridgePort
-                        // 端口变化即重载（cr-43：链路抖动重建桥后端口已换——原一次性
-                        // loadedBridge 门闩让二次会合后 WebView 停留在死端口白屏）。
-                        // cr-49 桥与链路解耦后重连不再换端口——此分支只在桥真重启时触发。
+                        // 端口变化即重载：桥真重启后端口已换，不重载 WebView 会停留在
+                        // 死端口白屏。桥与链路解耦后重连不换端口——此分支只在桥重启时触发。
                         if (port != null && port != loadedPort) {
                             loadedBridge = true
                             loadedPort = port
                             wasOnline = true
                             setStatus(null)
                             hidePanel()
-                            // 覆盖层撤除时机（cr-274）：ONLINE 只说明 relay 链路通，
-                            // webui 静态资源仍在经桥逐个拉取（cr-101 变体B：核心端
-                            // dist 是唯一事实源）——此刻撤层 = WebView 白屏盲等。
-                            // 改为覆盖层文案过渡到「正在加载界面」，等 webui boot
+                            // 覆盖层撤除时机：ONLINE 只说明 relay 链路通，webui 静态
+                            // 资源仍在经桥从核心端 dist 逐个拉取——此刻撤层 = WebView
+                            // 白屏盲等。故文案过渡到「正在加载界面」，等 webui boot
                             // 完成挂起 __agentchatBootReady 标志再撤（超时兜底：极慢
                             // 链路下 60s 后也撤，WebView 自身的加载态接管）。
                             showConnectOverlay("正在加载界面…", showUnpair = false)
@@ -238,18 +235,18 @@ class MainActivity : BridgeActivity() {
                     }
                     LinkPhase.CONNECTING -> {
                         setStatusIfPanel("连接中…")
-                        // 防抖（cr-49）：曾 ONLINE 过的短暂断线秒级自愈——全屏覆盖层
+                        // 防抖：曾 ONLINE 过的短暂断线秒级自愈——全屏覆盖层
                         // 只会闪一下眼，不弹；首次连接仍弹（用户需要反馈）。
                         if (!wasOnline) showConnectOverlay("正在连接你的电脑…")
                     }
                     LinkPhase.AWAIT_CONFIRM -> {
                         setStatusIfPanel("请在核心端确认短码")
-                        // SAS 画进覆盖层（cr-83：覆盖层盖住面板，面板 sasView 不可见）
+                        // SAS 画进覆盖层：覆盖层盖住面板，面板 sasView 不可见
                         showConnectOverlay("请在电脑端核对短码", showUnpair = false, sas = st.sas)
                         showSas(st.sas)
                     }
                     LinkPhase.ERROR -> {
-                        // 终态（cr-43 ⑪：重连超上限/对端移除）——黑屏静默不可接受，
+                        // 终态（重连超上限/对端移除）——黑屏静默不可接受，
                         // 覆盖层给文案 + 解除配对出口。
                         setStatus(st.message ?: "连接失败")
                         showConnectOverlay(st.message ?: "连接失败")
@@ -261,7 +258,7 @@ class MainActivity : BridgeActivity() {
     }
 
     /**
-     * 等 webui boot 完成再撤覆盖层（cr-274）。
+     * 等 webui boot 完成再撤覆盖层。
      *
      * webui main.ts 在装配序列末尾挂 window.__agentchatBootReady = true（等价
      * 通道 CustomEvent 亦派发）；壳在 WebView 侧轮询该标志（500ms 一次，与返回键
@@ -324,7 +321,7 @@ class MainActivity : BridgeActivity() {
         pairingInput = input
         root.addView(input, lp)
 
-        // 扫码按钮（cr-43 ③：App 自带扫码——扫得 URI 自动回填配对，免跳微信/系统相机）
+        // 扫码按钮：App 自带扫码——扫得 URI 自动回填配对，免跳微信/系统相机
         root.addView(Button(this).apply {
             text = "扫码"
             setOnClickListener { scanForPairing() }
@@ -340,7 +337,7 @@ class MainActivity : BridgeActivity() {
             }
         }, lp)
 
-        // 已配对态区块（cr-43 ⑪：核心端移除设备/长期连不上时的自救出口——
+        // 已配对态区块（核心端移除设备/长期连不上时的自救出口——
         // 未配对时隐藏，不留死胡同）
         val storeEarly = PairingStore(this)
         if (storeEarly.paired) {
@@ -408,10 +405,10 @@ class MainActivity : BridgeActivity() {
     private suspend fun pairWith(uri: String) {
         if (pairingStarted) return
         pairingStarted = true
-        // 配对面板在位保证（根修：SAS 视图归属配对面板——已配对态重新扫码时
+        // 配对面板在位保证：SAS 视图归属配对面板——已配对态重新扫码时
         // onCreate/onNewIntent 走在线分支，面板从未创建，showSas 遇 null 静默丢，
-        // 用户只看到「请在电脑端核对短码」却看不到本机应显示的 8 位数字，配对
-        // 无法完成。幂等：面板已建/未隐藏则原样复用（重建会丢已填的 URI 输入）。）
+        // 用户只看到「请在电脑端核对短码」却看不到本机应显示的 8 位数字。幂等：
+        // 面板已建/未隐藏则原样复用（重建会丢已填的 URI 输入）。
         if (panel == null || panel?.visibility != android.view.View.VISIBLE) {
             if (panel != null) {
                 (panel?.parent as? ViewGroup)?.removeView(panel)
@@ -468,7 +465,7 @@ class MainActivity : BridgeActivity() {
         panel?.visibility = android.view.View.GONE
     }
 
-    // ---- 连接期状态覆盖层（cr-43 ⑫：WebView 未加载时的用户反馈面） ----
+    // ---- 连接期状态覆盖层（WebView 未加载时的用户反馈面） ----
 
     private fun showConnectOverlay(message: String, showUnpair: Boolean = true, sas: String? = null) {
         if (connectOverlay != null) {
@@ -498,8 +495,8 @@ class MainActivity : BridgeActivity() {
             setPadding(0, dp(16), 0, 0)
         }
         root.addView(msg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // SAS 短码区（cr-83 真根因修）：AWAIT_CONFIRM 的覆盖层盖在配对面板之上，
-        // 面板 sasView 被完全遮挡——数字必须画在用户正看着的这一层。
+        // SAS 短码区：AWAIT_CONFIRM 的覆盖层盖在配对面板之上，面板 sasView 被
+        // 完全遮挡——数字必须画在用户正看着的这一层。
         addSasViewTo(root, sas)
         // 动态提示（呼吸点）——不引动画资源，文本省略号循环由系统 marquee 处理不必要，静态即可
         if (showUnpair && PairingStore(this).paired) {
@@ -546,7 +543,7 @@ class MainActivity : BridgeActivity() {
         connectOverlay = null
     }
 
-    /** 解除配对确认（cr-43 ⑪： irreversible 动作先确认）——清身份绑定 + 停链路 + 回扫码面 */
+    /** 解除配对确认（不可逆动作先确认）——清身份绑定 + 停链路 + 回扫码面 */
     private fun confirmUnpair() {
         android.app.AlertDialog.Builder(this)
             .setTitle("解除配对？")
@@ -566,7 +563,7 @@ class MainActivity : BridgeActivity() {
             .show()
     }
 
-    // ---- 消息通知（cr-291：后台/锁屏收到 Agent 消息或会话收尾弹系统通知） ----
+    // ---- 消息通知（后台/锁屏收到 Agent 消息或会话收尾弹系统通知） ----
 
     private fun requestNotifyPermissionIfNeeded() {
         if (android.os.Build.VERSION.SDK_INT < 33) return
@@ -667,10 +664,9 @@ class MainActivity : BridgeActivity() {
     private fun dp(v: Int): Int = ((v * resources.displayMetrics.density).toInt())
 
     override fun onStop() {
-        // 锁行语义演进（cr-109 后台保活）：链路活动期（在线/重连中）不再断链——
-        // 真机实锤 MIUI 后台静默杀 TCP，切后台即断让「回前台必重连」成为常态；
-        // 改持 CPU 部分锁 + 前台服务通知扛省电策略（用户可见）。其余形态保持
-        // 「切后台即断开」（丢机缓解纵深）。
+        // 锁行语义：链路活动期（在线/重连中）不断链——MIUI 后台静默杀 TCP，
+        // 切后台即断会让「回前台必重连」成为常态；改持 CPU 部分锁 + 前台服务
+        // 通知扛省电策略（用户可见）。其余形态保持「切后台即断开」（丢机缓解纵深）。
         watchJob?.cancel()
         themeWatchJob?.cancel()
         notifyWatchJob?.cancel()
@@ -680,13 +676,12 @@ class MainActivity : BridgeActivity() {
 
     override fun onStart() {
         super.onStart()
-        // 回前台（cr-109）：先释放保活锁（前台进程自身保 CPU）+ 通知服务，再做
-        // cr-81 的链路停摆兜底。
+        // 回前台：先释放保活锁（前台进程自身保 CPU）+ 通知服务，再做链路停摆兜底。
         RemoteLinkService.resume(this)
-        // 回前台自愈（cr-81）：两处「链路停摆、无人重拉」的恢复缺口——
+        // 回前台自愈：两处「链路停摆、无人重拉」的恢复缺口——
         //   ① ERROR 终态（重连超 10 分钟上限后 startReconnectLoop 已退出）；
-        //   ② 后台非保活形态 stop() 后的 IDLE（原实现回前台无任何恢复路径，
-        //     WebView 停在死桥上白屏 ERR_CONNECTION_REFUSED）。
+        //   ② 后台非保活形态 stop() 后的 IDLE（否则 WebView 停在死桥上白屏
+        //     ERR_CONNECTION_REFUSED）。
         // 用户切回前台的意图就是「连上」。CONNECTING/AWAIT_CONFIRM/ONLINE 不动
         // （正在推进或已在线——后台保活期链路未断，直接可用）；首启期 session
         // 尚未建好（null）也自然跳过。
@@ -704,7 +699,7 @@ class MainActivity : BridgeActivity() {
         }
         // web 主题同步轮询随前台恢复（onStop 已停；WebView 活着才有意义）
         if (loadedBridge && themeWatchJob?.isActive != true) startThemeWatch()
-        // 消息通知轮询随前台恢复（cr-291；WebView 未就绪期轮询空转自然跳过）
+        // 消息通知轮询随前台恢复（WebView 未就绪期轮询空转自然跳过）
         if (loadedBridge && notifyWatchJob?.isActive != true) startNotifyWatch()
     }
 
@@ -714,7 +709,7 @@ class MainActivity : BridgeActivity() {
             Configuration.UI_MODE_NIGHT_YES
 
     /**
-     * 状态栏着色（cr-284）：与 webui bg-base 双主题同色——缘由见 onCreate 注释。
+     * 状态栏着色：与 webui bg-base 双主题同色——缘由见 onCreate 注释。
      * 幂等去重：同色态重复调用零副作用（轮询高频触达）。
      */
     private fun applyStatusBarStyle(dark: Boolean) {
@@ -726,7 +721,7 @@ class MainActivity : BridgeActivity() {
     }
 
     /**
-     * web 主题 → 状态栏同步（cr-286）：轮询 html.dark class（ThemeCore
+     * web 主题 → 状态栏同步：轮询 html.dark class（ThemeCore
      * .applyThemeClass 即时维护），变化即重涂——webui 内切主题、系统昼夜牵动
      * system 档、启动恢复固定档，全走这一条。WebView 未就绪回调 null = 无从
      * 判定，保持现涂不动。页面重载瞬间 class 为空会先亮后暗闪一下（≤1 个轮询
@@ -755,13 +750,13 @@ class MainActivity : BridgeActivity() {
         if (!webThemeKnown) applyStatusBarStyle(isSystemNight())
     }
 
-    // ---- 版本更新提醒（M3.5）----
+    // ---- 版本更新提醒 ----
 
     /**
      * 拉版本清单并判定。清单是**外部输入**，任何失败都只当「没检查到更新」
      * ——更新检查绝不该阻断启动或打扰用户。
      *
-     * 日志是验收锚点（「版本更新提醒走通」由它判定）：本地 versionCode 与结论。
+     * 日志记本地 versionCode 与结论，是判定检查是否走通的锚点。
      */
     private fun checkForUpdate() {
         val url = BuildConfig.UPDATE_MANIFEST_URL

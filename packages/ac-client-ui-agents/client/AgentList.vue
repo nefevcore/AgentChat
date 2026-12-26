@@ -1,4 +1,4 @@
-// AgentChat — Agent + 群组 列表（按时间混排；独立会话已移至 SessionList 会话列表页）
+// AgentChat — Agent + 群组 列表（按时间混排；独立会话住 SessionList 会话列表页）
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, inject, ref, computed, watch } from 'vue';
@@ -13,7 +13,7 @@ import { Icon, PullToRefresh, SearchInput, StarAvatar } from '@agentchat/webui-k
 import AgentCreateDialog from './AgentCreateDialog.vue';
 import { starColor } from '@agentchat/webui-kit';
 import { directDialog } from 'ac-client-ui-conversation/client/api';
-// 未读徽章（cr-1157 计数器方案——sessions 服务面；缺服务 = 0 徽章降级）
+// 未读徽章（计数器方案——sessions 服务面；缺服务 = 0 徽章降级）
 const unreadStore = (useClientContext()?.sessions ?? null)?.unread ?? null;
 import { traceSwitch } from 'ac-client-ui-conversation/client/api';
 import type { AgentInfo, GroupInfo } from 'ac-client-ui-conversation/client/api';
@@ -31,7 +31,7 @@ function colorOf(id: string) { return starColor(id, themeStore.theme === 'dark' 
 /** Agent 是否正在回复（其 direct 对话处于流式运行中 → 头像显示流转光环） */
 function isAgentRunning(id: string): boolean { return feedStore.getDialog(directDialog(id))?.streaming ?? false; }
 
-/** 未读数（cr-1157：Agent 行 = 其 direct 对桶轴 + single 会话聚合；群行 = gid 轴） */
+/** 未读数（Agent 行 = 其 direct 对桶轴 + single 会话聚合；群行 = gid 轴） */
 function unreadCountOf(type: 'agent' | 'group', id: string): number {
   if (!unreadStore) return 0;
   return type === 'group' ? (unreadStore.counts.value[id] ?? 0) : unreadStore.countOfAgent(id);
@@ -44,7 +44,7 @@ function unreadCountOf(type: 'agent' | 'group', id: string): number {
  * 可靠判断「群聊正在回复」的。因此群头像不做 running 判断，正式回复经
  * send_group → group.message 事件落进群组对话即可。 */
 
-// 窄屏导航（cr-29）：选中即 push 会话页（宽屏 no-op——布局不动）
+// 窄屏导航：选中即 push 会话页（宽屏 no-op——布局不动）
 const pushMainIfNarrow = inject<() => void>('pushMainIfNarrow', () => {});
 
 const emit = defineEmits<{
@@ -56,13 +56,13 @@ const emit = defineEmits<{
 const props = defineProps<{
   groups: GroupInfo[];
   activeGroupId: string;
-  /** 群名册刷新（Host 供——下拉刷新数据面之一，cr-80） */
+  /** 群名册刷新（Host 供——下拉刷新数据面之一） */
   refreshGroups: () => Promise<void>;
 }>();
 
 const searchQuery = ref('');
 const showCreateMenu = ref(false);
-/** 新建 Agent 弹窗（AgentCreateDialog——与 Agent 设置清单列共用一件，cr-1726） */
+/** 新建 Agent 弹窗（AgentCreateDialog——与 Agent 设置清单列共用一件） */
 const showAddDialog = ref(false);
 
 function toggleCreateMenu() { showCreateMenu.value = !showCreateMenu.value; if (showCreateMenu.value) showAddDialog.value = false; }
@@ -144,20 +144,20 @@ function selectAgent(id: string) {
   const a = roster.agents.value.find(a => a.id === id);
   if (a?.hasActiveSession) chatStore.subscribeAgent(id);
   ui.exitOverlays(); // 进入会话：收矩阵 + 清 pair 视角（含同值重选边界）
-  pushMainIfNarrow(); // 窄屏：push 会话页（cr-29）
+  pushMainIfNarrow(); // 窄屏：push 会话页
 }
 function selectGroup(groupId: string) { roster.activeAgentId.value = ''; singlesBoard?.deselectSingle(); emit('selectGroup', groupId); ui.exitOverlays(); pushMainIfNarrow(); }
 
 function formatLastMessage(lm: AgentInfo['lastMessage']): string { if (!lm?.content) return ''; return (lm.agent_id === 'user' ? '你: ' : '') + lm.content; }
 
-/** 新建成功回执（弹窗自管提交与失败呈现，cr-1726）：名册重拉即见 */
+/** 新建成功回执（弹窗自管提交与失败呈现）：名册重拉即见 */
 function onAgentCreated() { roster.requestAgents(); }
 
 interface PAv { avatar: string | null; name: string; }
 function getGroupAvatars(g: GroupInfo): PAv[] { return g.participants.slice(0, 9).map(id => ({ avatar: roster.getAgentAvatar(id), name: roster.getAgentName(id) })); }
 function gridLayout(n: number): { cols: number; rows: number } { if (n <= 1) return { cols: 1, rows: 1 }; if (n === 2) return { cols: 2, rows: 1 }; if (n <= 4) return { cols: 2, rows: 2 }; if (n <= 6) return { cols: 3, rows: 2 }; return { cols: 3, rows: 3 }; }
 
-/** 下拉刷新（cr-80）：名册 + 群名册双源同步（各自失败静默） */
+/** 下拉刷新：名册 + 群名册双源同步（各自失败静默） */
 async function refreshAll() {
   await Promise.all([roster.requestAgents(), props.refreshGroups()]);
 }
@@ -187,38 +187,35 @@ async function refreshAll() {
 
 <style scoped>
 .agent-list{flex:1;min-width:0;background:var(--bg-surface);display:flex;flex-direction:column;z-index:210;transition:transform .25s ease}
-/* 右缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当（与 handle 线重叠曾呈双线） */
-/* 暗色层级修复：列表用最深底，与内容区（--bg-base）拉开层次 */
+/* 右缘不画分界线：分界由布局骨架 ResizeHandle 细线担当（重叠会呈双线） */
+/* 暗色层级：列表用最深底，与内容区（--bg-base）拉开层次 */
 html.dark .agent-list{background:var(--bg-base)}
-/* 窄屏整页形态（cr-289）：surface/base 两种白在单页导航里成「色缝」——统一 base（同 SessionList cr-287） */
+/* 窄屏整页形态：surface/base 两种白在单页导航里成「色缝」——统一 base（同 SessionList） */
 @media (max-width:768px){.agent-list{background:var(--bg-base)}}
 .header{height:var(--layout-header-height);padding:0 12px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);flex-shrink:0}
 .search-box{flex:1;display:flex;align-items:center}
 .add-btn{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-2);cursor:pointer;flex-shrink:0}
 .add-btn:hover{background:var(--bg-base);color:var(--primary)}
 .add-btn-wrap{position:relative;flex-shrink:0}
-/* 新建菜单已归 ui-dd-menu/ui-dd-opt 配方（cr-171）；右锚定经 kit .right（cr-1538——
-   此处 right:0 被配方 left:0 过约束压掉，菜单右溢出侧栏被裁）；本地只留紧凑间距 */
+/* 新建菜单走 ui-dd-menu/ui-dd-opt 配方；右锚定经 kit .right（本地 right:0
+   会被配方 left:0 过约束压掉，菜单右溢出侧栏被裁）；本地只留紧凑间距 */
 .create-menu{top:100%;margin-top:4px;min-width:180px}
 .menu-fade-enter-active,.menu-fade-leave-active{transition:opacity .12s ease,transform .12s ease}
 .menu-fade-enter-from,.menu-fade-leave-to{opacity:0;transform:translateY(-4px)}
-/* 列表滚动容器：背景与 .agent-list 一致；滚动条配方与显隐归 kit 全站单源（cr-1773）——
-   此前自写 scrollbar-width/color 标准属性，Chromium 121+ 据此弃用伪元素定制 */
+/* 列表滚动容器：背景与 .agent-list 一致；滚动条配方与显隐归 kit 全站单源——
+   本地写 scrollbar-width/color 标准属性会让 Chromium 121+ 弃用伪元素定制 */
 .list-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);background:var(--bg-surface)}
 /* 暗色：列表背景为最深底 */
 html.dark .list-scroll{background:var(--bg-base)}
 @media (max-width:768px){.list-scroll{background:var(--bg-base)}}
 
 .list-item{padding:10px 12px;margin-bottom:var(--space-xs);cursor:pointer;gap:10px}
-/* hover 亮底由 .ui-row 承担（cr-122：hover 去边框、去微影） */
+/* hover 亮底由 .ui-row 承担（hover 去边框、去微影） */
 /* 选中态 = .ui-row.is-selected（--role-selected-bg 角色底 + 主色描边） */
 .item-avatar-wrap{position:relative;flex-shrink:0}
-/* 未读角标（cr-1157 徽章重建；cr-196 ui-avatar-badge 14px 配方谱系） */
+/* 未读角标：14px 对齐 kit badge.css .ui-avatar-badge 配方；底色走 --danger 令牌（兜底 #e5484d）+ #fff 字 */
 .unread-badge{position:absolute;top:-4px;right:-6px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--danger,#e5484d);color:#fff;font-size:10px;line-height:14px;text-align:center;font-weight:600;pointer-events:none;box-sizing:border-box}
 .group-avatar-wrap{position:relative;flex-shrink:0}
-/* 通知计数色保留字面值（#ef4444 底 + #fff 字）：非语义状态色、kit 无计数徽章原语，
-   已归一 kit badge.css .ui-avatar-badge（cr-157——err 令牌族替代 #ef4444 硬编码；
-   ActivityBar/MobileTabBar 等同款角标同批切换） */
 .item-info{flex:1;min-width:0}
 .item-name{font-size:13px;font-weight:600;line-height:17px;margin-bottom:1px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item-last-msg{font-size:11px;line-height:18px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

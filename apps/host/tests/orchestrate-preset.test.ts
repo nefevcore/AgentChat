@@ -1,8 +1,8 @@
 // ============================================================
-// orchestrate-preset.test.ts —— 预设身份模板物化回归锁（cr-615）：
-// adoptShell 兜底写对 __<template_key>__ 身份物化出厂模板（cr-880：preset
-// 字段退役，词形判类属；tools 全量），其余身份维持裸 {id}——此前裸兜底让 __standard__ 落到
-// 基础壳行集（90 工具词）而非模板行全集。
+// orchestrate-preset.test.ts —— 预设身份模板物化（adoptShell 首启写面）：
+// adoptShell 兜底写对 __<template_key>__ 身份物化出厂模板（预设类属由 id 词形
+// 判定，无 preset 字段；tools 全量），其余身份维持裸 {id}——裸兜底会让 __standard__
+// 落到基础壳行集（90 工具词）而非模板行全集。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -14,7 +14,7 @@ import { readTemplate, TEMPLATE_DIR, readAgentSkills, readOrigin, presetLiveConf
 import { ReachabilityTable } from 'ac-post-office';
 import { fileURLToPath } from 'node:url';
 
-// 仓库行目录投影（cr-1022 批2 v3 物化链需能力目录：定义拷贝面 = 数据根
+// 仓库行目录投影（v3 物化链需能力目录：定义拷贝面 = 数据根
 // row-catalog.json——宿主 boot 物化后恒在场；测试数据根预置同款投影）
 const REPO_CATALOG = fileURLToPath(new URL('../../catalog/row-catalog.json', import.meta.url));
 const CATALOG_TEXT = fs.readFileSync(REPO_CATALOG, 'utf-8');
@@ -39,7 +39,7 @@ const fakeSpawn: SpawnFn = () => ({
   kill: () => { /* 测试替身无进程 */ },
 });
 
-describe('adoptShell 预设身份模板物化（cr-615）', () => {
+describe('adoptShell 预设身份模板物化', () => {
   it('__standard__ 首启兜底写 = 模板 config（preset 剥除 + tools 全量）', async () => {
     const dataRoot = seedDataRoot();
     await adoptShell({
@@ -53,18 +53,18 @@ describe('adoptShell 预设身份模板物化（cr-615）', () => {
     });
     const cfg = readAgentConfig(dataRoot, '__standard__') as { id: string; rows: string[] | { include?: string[] }; levels?: Record<string, string>; description?: string };
     expect(cfg.id).toBe('__standard__');
-    expect('preset' in cfg).toBe(false); // cr-880：字段退役——预设类属由 id 词形承载
-    // cr-1004 批2：rows 投影为差量 {include}（白名单 = 加法面）
+    expect('preset' in cfg).toBe(false); // 无 preset 字段——预设类属由 id 词形承载
+    // rows 投影为差量 {include}（白名单 = 加法面）
     const rows = Array.isArray(cfg.rows) ? cfg.rows : cfg.rows.include ?? [];
     expect(rows).toContain('browser');
-    expect(rows).toContain('goal'); // 模板 15 行（cr-790：协作面/历史回放移出标准预设）
+    expect(rows).toContain('goal'); // 模板 15 行（协作面/历史回放不属标准预设）
     expect(rows).not.toContain('memory');
-    // browser 层级随模板物化（cr-953：能力 tags 退役——levels.browser 单源）
+    // browser 层级随模板物化（levels.browser 单源，不看能力 tags）
     expect(cfg.levels?.browser).toBe('observe');
     expect(cfg.description).toBeTruthy();
   });
 
-  it('__creator__ 首启物化 = 人设指路 AGENTS.md + 技能落地 files/<id>/skills（cr-810/879）', async () => {
+  it('__creator__ 首启物化 = 人设指路 AGENTS.md + 技能落地 files/<id>/skills', async () => {
     const dataRoot = seedDataRoot();
     await adoptShell({
       agentId: '__creator__',
@@ -81,9 +81,9 @@ describe('adoptShell 预设身份模板物化（cr-615）', () => {
     expect(rows).toContain('persona'); // persona 行入集——settings.persona 才有消费方
     expect(rows).toContain('skill'); // skill 行入集——own 技能目录才有消费方
     expect(cfg.settings?.['persona']).toEqual({ file: 'AGENTS.md' });
-    // 人设 = 指路残句 + 恒需项（cr-879 知识本体迁技能面；cr-1988 恒需项三条「技能不载也有效」：
-    // 重启判据 / 生成物 / 长会话——每 run 注入，预算 <2000 字符 ≈ 1.2K token，知识本体仍在技能面；
-    // cr-2015 撤「系统告警」条：告警改经入向通道进判定会话，不再注入 [系统状态]）
+    // 人设 = 指路残句 + 恒需项（知识本体住技能面，人设只留指路）。恒需项三条须
+    // 「技能不载也有效」：重启判据 / 生成物 / 长会话——每 run 注入，预算 <2000 字符
+    // ≈ 1.2K token；系统告警不在此列（告警经入向通道进判定会话，不走 [系统状态] 注入）
     const doc = fs.readFileSync(path.join(dataRoot, 'agents/__creator__/AGENTS.md'), 'utf-8');
     expect(doc).toContain('load_skill');
     expect(doc.length).toBeLessThan(2000);
@@ -94,7 +94,7 @@ describe('adoptShell 预设身份模板物化（cr-615）', () => {
     expect(skill).toContain('迭代铁律');
   });
 
-  it('非预设身份首启兜底写 = 裸档案（cr-561 语义：无模板字段；cr-1022 批2 v3 组合读口径：rows 面 = 骨架正清单）', async () => {
+  it('非预设身份首启兜底写 = 裸档案（无模板字段；v3 组合读口径：rows 面 = 骨架正清单）', async () => {
     const dataRoot = seedDataRoot();
     await adoptShell({
       agentId: 'alpha',
@@ -109,11 +109,11 @@ describe('adoptShell 预设身份模板物化（cr-615）', () => {
     expect(cfg.id).toBe('alpha');
     expect(Object.keys(cfg).filter((k) => k !== 'id' && k !== 'rows')).toEqual([]); // 无模板字段
     // v3 组合读：裸身份 rows 面 = 骨架 ∪ 全部能力行（rowsToMenuDefs 写侧
-    // 单源：rows 缺省 = 行集全集——批3 起旧差量语义只存在于迁移工具）
+    // 单源：rows 缺省 = 行集全集；旧差量语义只存在于迁移工具）
     expect(new Set(cfg.rows?.include ?? [])).toEqual(new Set(SHELL_IDS));
   });
 
-  it('cr-1995：origin.configHash 口径 = 读面投影——物化后未编辑，模板升级走 follow（此前写面记内存形态 / 读面比合成投影恒不等，恒判「已被编辑」）', async () => {
+  it('origin.configHash 口径 = 读面投影——物化后未编辑，模板升级走 follow', async () => {
     const dataRoot = seedDataRoot();
     await adoptShell({
       agentId: '__standard__',

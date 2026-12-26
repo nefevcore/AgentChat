@@ -1,49 +1,26 @@
 <script setup lang="ts">
 // ============================================================
-// AgentPane.vue —— Agent 设置 · 表单列（cr-1687 2026-12-10 重写；
-// cr-1700 2026-12-12 改单屏双栏的右栏；cr-1720 2026-12-12 细节收口；cr-1721
-// 2026-12-12「移除头像」钮退役；cr-1722 2026-12-12 模型行改单下拉；cr-1730
-// 2026-12-12「基本信息」+「模型」合并为「默认会话设置」并补「工具审批」行；
-// cr-1732 2026-12-12 增「沙箱」分区——允许路径的编辑面；cr-1734 2026-12-13
-// 定时任务分区的条目清单改扁平行、不再装字段组）
+// AgentPane.vue —— Agent 设置 · 表单列
 //
 // 头（常驻）：身份 + 撤销 / 保存——身份即编辑面：点头像换图（即时落盘），
 // 名称是标题样式的输入框（草稿字段，随保存落盘）。体：分区单页纵排——
-// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 已装备行的声明单元（cr-1760 立名「行配置」、cr-1787
-// 改名「能力配置」、cr-1862 拆成单元各成分区）+ 插件分区（settings-tab:agent 槽，order 由
-// 扩展侧管）。顺序规则（cr-1777）：人格置顶（先定「是谁」再定「怎么跑」）；静态分区在前、
-// 随装备 / 安装变化的动态分区殿后——声明单元分区是宿主自有分区里唯一随装备出现的，排宿主
-// 分区末位；第三方分区恒在最后。
-// 分区形态（cr-1779）：人格 = 开关 + 入口行 → 弹窗编辑长文本（草稿仍是编排层那一份，
-// 弹窗只是编辑面）；声明单元 = 一单元一分区（cr-1862：节头 + 组说明在卡片外、渲染器自框
-// ——与工作区设置节 / 手写分区同形，伞形组退役）+ 顶部锚点索引（chip 点击滚到分区——
-// 是导航不是页签，全部字段恒在页上）。
-// 删除入口在清单行（宿主出确认，cr-1720）——表单不设
-// 页脚。页签分布取消：tag 退役后配置面只剩几组，分区纵排一屏可读，不必逐
-// 页签翻。定时任务并入统一保存（保存钮覆盖配置与定时任务，本区不出保存钮）——
-// 其条目清单是 kit .ui-row 扁平行（条目行不是字段行，不装 FieldGroup）。
-// 字段行 = kit FieldRow short-control 装紧凑组（FieldGroup compact）：说明在
-// 左、控件贴右——与「通用」节同一并排形态，阈值随窄栏下调；多行文本（人格
-// 文档）不并排。默认会话设置 = 本 Agent 会话的缺省值，行序同全局设置的同名节
-//（模型 / 思考强度 / 工具调用模式 / 浏览器层级 / 工具审批）：模型行 = 单下拉按
-// 连接分组（cr-1722），思考强度之外的 schema 字段只在存量覆盖时保显（可复位
-// ——不制造看不见的覆盖）；工具审批 = Agent 层审批单元（settings['permission-
-// gate'].onAsk 四档——cr-1759 与全局层同值域，审批链第二层：会话键 > Agent 层
-// > 全局层；cr-1760 起按声明渲染——与全局设置「权限审批」节同一份字段声明，
-// 专属词面退役），
-// 「行配置」分区（cr-1760）：已装备行的声明单元字段——config/schema 的 agentConfig
-// 按 scope=agent 草稿态渲染（raw.units[unit]，保存时 rosterApi diff 成 patch.settings）；
-// 与全局设置 scope=global 同一份声明两处渲染，三套手工面（ExtensionMeta.fields /
-// ac.rows[].configKeys 现值推断 / GlobalConfigField 手写组）收编为一个契约。
-// 值经 raw.units['permission-gate'].onAsk 读写（cr-1760 声明通道；cr-1730 的 raw.approval
-// 映射退役），未设置 = 跟随全局、恢复继承 = 删
-// 单元。档位抉择 = kit Segmented + 选中档说明进说明位；带「未设置」态的行
-//（模型 / 思考强度 / 工具审批）用 Select + 恢复钮，词面同源 agentVocab。编辑写
-// 沙箱分区 = 沙箱轴的编辑面（settings.security.allowedPaths，与审批轴正交；对本
-// Agent 全部会话生效，会话内不可覆盖）。编辑写 raw（差异），展示读 effective。
-// 「插件配置」分区
-// cr-1682 退役：行装备 / 行内 config 归「插件与装配 → Agent 基座」；本件不
-// 触碰装配。
+// 人格 / 默认会话设置 / 沙箱 / 定时任务 / 已装备行的声明单元（「能力配置」）
+// + 插件分区（settings-tab:agent 槽，order 由扩展侧管）。
+//
+// 不变量：
+// · 编辑写 raw（差异），展示读 effective；定时任务并入统一保存（本区不出
+//   保存钮）。删除入口在清单行（宿主出确认）——表单不设页脚。
+// · 分区顺序：人格置顶（先定「是谁」再定「怎么跑」）；静态分区在前、随装备 /
+//   安装变化的动态分区殿后；第三方分区恒在最后。
+// · 声明单元（config/schema 的 agentConfig，scope=agent）草稿态 = raw.units[unit]，
+//   保存时 rosterApi diff 成 patch.settings；与全局设置 scope=global 同一份声明。
+//   审批行走同一通道（单元 'permission-gate'）。未设置 = 跟随全局，恢复继承 =
+//   删单元。
+// · 档位抉择 = kit Segmented + 选中档说明进说明位；带「未设置」态的行（模型 /
+//   思考强度 / 工具审批）用 Select + 恢复钮；词面同源 agentVocab。
+// · 字段行 = FieldRow short-control 装紧凑组（说明在左、控件贴右，与「通用」节
+//   同一并排形态）；多行文本不并排。顶部锚点索引是导航不是页签，全部字段恒在页上。
+// · 行装备 / 行内 config 归「插件与装配 → Agent 基座」，本件不触碰装配。
 // ============================================================
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { FieldMeta } from 'ac-client-ui-settings/client/api';
@@ -56,7 +33,7 @@ import { TimerPane } from 'ac-client-ui-timer/client/api';
 import { discoverPoolModels, fetchPoolModels, poolDefaultModel, poolModelPickerOptions, poolModelReachable, poolModelRefLabel, type PoolModelSelectOption } from 'ac-client-ui-llm-pool/client/api';
 import { avatarUrl, uploadAvatar } from './rosterApi.ts';
 import { DEFAULT_TOOL_MODE, securityAllowedPathsOf, browserLevelEditable, browserLevelItems, browserLevelOf, browserLevelVocabOf, toolModeItems, toolModeVocabOf } from './agentVocab.ts';
-// 声明单元渲染器（cr-1803 自本包 AgentUnitFields 下沉 ui-settings：DeclaredUnitFields，scope=agent）
+// 声明单元渲染器（住 ui-settings：DeclaredUnitFields，scope=agent）
 import type { AgentConfigEntry } from 'ac-client-ui-settings/client/api';
 import { globalDefaultModelOf, type ModelPools } from './modelSummary.ts';
 
@@ -72,7 +49,7 @@ const props = defineProps<{
   timers: TimerEntry[];
   llmSchemas: Record<string, any[]>;
   pools: ModelPools;
-  /** 声明单元组（cr-1760：config/schema 的 agentConfig——审批行 + 「行配置」分区的数据源） */
+  /** 声明单元组（config/schema 的 agentConfig——审批行 + 能力配置分区的数据源） */
   schemaUnits: AgentConfigEntry[];
   /** 全局默认层 settings.<unit>（继承态说明读出） */
   globalSettings: Record<string, unknown>;
@@ -135,8 +112,8 @@ const llmRaw = computed<Record<string, any>>(() => {
 });
 /** 当前连接：raw 显式（'' = 「默认」跟随池默认连接）> effective；均无 = ''。
  *  raw.llm 含 provider 键（含 ''）即视为显式选择。供字段表取 schema 与「跟随连接
- *  默认」的解析读出（cr-1722：不再兜底注册面首个连接——未选即默认，默认的解析
- *  是全局默认连接，未必是首个连接） */
+ *  默认」的解析读出（未选即默认——默认的解析是全局默认连接，不兜底注册面首个
+ *  连接） */
 const llmProvider = computed(() => {
   if ('provider' in llmRaw.value) return String(llmRaw.value.provider ?? '') || '';
   const p = llmEffective.value.provider;
@@ -148,9 +125,8 @@ const llmFields = computed<FieldMeta[]>(() => {
   const first = Object.keys(schemas).at(0);
   return toFields(schemas[llmProvider.value] ?? (first !== undefined ? schemas[first] : []));
 });
-// 移除：logprobs / top_logprobs / tool_choice（工具默认 auto，无需配置）；
-// thinking（「思考输出」勾选退役——由「思考强度=无」替代：'none' 在投递
-// 边界翻译为 thinking disabled）
+// 隐藏：logprobs / top_logprobs / tool_choice（工具默认 auto，无需配置）；thinking
+//（由「思考强度=无」表达：'none' 在投递边界翻译为 thinking disabled）
 const HIDDEN_LLM_KEYS = new Set(['logprobs', 'top_logprobs', 'tool_choice']);
 const llmVisible = computed(() => filterFields(llmFields.value, llmRaw.value, '').filter((f) => !HIDDEN_LLM_KEYS.has(f.key)));
 
@@ -190,7 +166,7 @@ const llmSelectValue = computed(() => {
 });
 /** 单下拉选项：默认项 + 按连接分组（组首项「连接默认」= 跟随该连接默认模型，其后
  *  逐个模型——【只列真实存在的模型】，调不通的模型选了没意义）+ 现值保显。
- *  前三段并源池域 poolModelPickerOptions（cr-1723：与新建 Agent 弹窗同一张表） */
+ *  前三段来自池域 poolModelPickerOptions（与新建 Agent 弹窗同一张表） */
 const llmSelectOptions = computed<PoolModelSelectOption[]>(() => {
   const opts = poolModelPickerOptions(llmPools.value, '默认（全局默认模型）');
   const cur = llmSelectValue.value;
@@ -203,7 +179,7 @@ const llmSelectOptions = computed<PoolModelSelectOption[]>(() => {
   }
   return opts;
 });
-/** 模型行说明：未覆盖模型时读出「默认」解析到哪个模型（连接感知——cr-313：
+/** 模型行说明：未覆盖模型时读出「默认」解析到哪个模型（连接感知：
  *  连接显式 → 该连接默认模型；「默认」→ 全局默认连接） */
 const llmModelDefaultHint = computed(() => {
   if (llmProvider.value) {
@@ -255,16 +231,15 @@ function isLlmOverridden(key: string): boolean {
 /** 恢复字段为"继承"：显式写清除词形——model 置 ''（saveAgentConfig 转 null）、
  *  其余字段置 null（llmParams 原样透传）。服务端合成 = 深合并 + null 删键
  *  （ac-agents-core write.ts applyConfigPatch）：缺键只表示「未提及 = 不动」，
- *  把键 delete 掉的保存清不掉存量覆盖（cr-1720 实测：思考强度「恢复继承」
- *  保存后落盘仍是旧档）。null 标记留在草稿里无害——读取侧视同未覆盖 */
+ *  把键 delete 掉的保存清不掉存量覆盖。null 标记留在草稿里无害——读取侧视同
+ *  未覆盖 */
 function revertLlmToInherit(key: string): void {
   const next = { ...props.raw };
   next.llm = { ...llmRaw.value, [key]: key === 'model' ? '' : null };
   emit('update:raw', next);
 }
 
-// ── 模型区 = 「模型」+「思考强度」两行（cr-1720：当前生效读出 / 来源徽章 /
-//    字段平铺退役） ──
+// ── 模型区 = 「模型」+「思考强度」两行（当前生效读出 / 来源徽章） ──
 /** 思考强度行在场 = 字段表含该键（连接 schema 未声明的参数不出抉择） */
 const llmHasEffort = computed(() => llmVisible.value.some((f) => f.key === 'reasoning_effort'));
 /** 模型行非默认态：连接或模型任一本 Agent 覆盖（左条点亮 + 恢复默认钮） */
@@ -307,9 +282,9 @@ function revertLabelOf(key: string): string {
     : '恢复为继承（删除本 Agent 覆盖，回退全局默认）';
 }
 
-// ── 档位编辑（cr-953：AgentConfig.tags 退役——编辑面 = 结构化抉择；cr-1082：
-//    访问档位随轴退役——权限语义迁 permission-gate，非本面板域）。词面与
-//    抉择组同源 agentVocab；未收录的开放词原样显示为一段（保显）。 ──
+// ── 档位编辑（结构化抉择：toolMode / levels；访问档位的权限语义归
+//    permission-gate，非本面板域）。词面与抉择组同源 agentVocab；未收录的
+//    开放词原样显示为一段（保显）。 ──
 /** 当前工具模式（raw.toolMode；缺席 / 空 = 缺省档） */
 const modeValue = computed<string>(() => (typeof props.raw.toolMode === 'string' && props.raw.toolMode ? props.raw.toolMode : DEFAULT_TOOL_MODE));
 const modeItems = computed(() => toolModeItems(modeValue.value));
@@ -320,7 +295,7 @@ function setToolMode(v: string): void {
 
 const browserValue = computed(() => browserLevelOf(props.raw.levels));
 /** browser 行在菜单才可设层级——行不在菜单则档位不落盘（见 agentVocab）；
- *  cr-1719：未装备时整行收成单行提示（行未装备 = 无 browser 工具），不出抉择组 */
+ *  未装备时整行收成单行提示（行未装备 = 无 browser 工具），不出抉择组 */
 const browserEquipped = computed(() => browserLevelEditable(props.rows));
 const browserItems = computed(() => browserLevelItems(browserValue.value));
 const browserVocab = computed(() => browserLevelVocabOf(browserValue.value));
@@ -331,18 +306,18 @@ function setBrowserLevel(v: string): void {
   emit('update:raw', { ...props.raw, levels: Object.keys(levels).length > 0 ? levels : null });
 }
 
-// ── 声明单元（cr-1760）：审批行 + 「行配置」分区共用草稿通道 raw.units[unit]──
-/** 审批单元（Agent 设置「默认会话设置 → 工具审批」行——按声明渲染；cr-1730 的专属词面退役） */
+// ── 声明单元：审批行 + 「行配置」分区共用草稿通道 raw.units[unit]──
+/** 审批单元（Agent 设置「默认会话设置 → 工具审批」行——按声明渲染） */
 const APPROVAL_UNIT = 'permission-gate';
 const approvalEntry = computed(() => props.schemaUnits.find((u) => u.unit === APPROVAL_UNIT));
 const approvalField = computed(() => approvalEntry.value?.fields.find((f) => f.name === 'onAsk'));
 /** 「行配置」分区：除审批外的声明单元，且对应行在本 Agent 菜单内（未装备 = 该行不跑，配置无意义） */
 const rowConfigUnits = computed(() => props.schemaUnits.filter((u) => u.unit !== APPROVAL_UNIT && props.rows.includes(u.unit)));
-// ── 锚点索引（cr-1779 行配置单元级；cr-1785 抽成工厂、加分区级）：一排 chip 点击滚到目标、
-//    当前目标（视口内最靠近顶缘的那个）随滚动高亮。索引是导航不是页签：全部内容恒在页上
-//    （可 Ctrl+F、非默认左条不会被藏起来）。当前目标在表单体的 scroll 事件里读位置判定
-//    （滚动容器是表单体而非视口——IntersectionObserver 以视口为根，不对口）。
-//    offset = 吸顶层的高度（分区级索引吸在表单体顶部，跳转落点与「当前」判定都要扣掉它）──
+// ── 锚点索引：一排 chip 点击滚到目标、当前目标（视口内最靠近顶缘的那个）随
+//    滚动高亮。索引是导航不是页签：全部内容恒在页上（可 Ctrl+F、非默认左条不会
+//    被藏起来）。当前目标在表单体的 scroll 事件里读位置判定（滚动容器是表单体而非
+//    视口——IntersectionObserver 以视口为根，不对口）。offset = 吸顶层的高度（索引
+//    吸在表单体顶部，跳转落点与「当前」判定都要扣掉它）──
 function useAnchorIndex(offset: () => number) {
   const refs = new Map<string, HTMLElement>();
   function setRef(key: string, el: unknown): void {
@@ -378,11 +353,11 @@ function useAnchorIndex(offset: () => number) {
   return { setRef, active, jump, track };
 }
 
-// 顶部锚点索引（cr-1785 分区级；cr-1786 扁平化；cr-1787 拆平）：表单体通栏、吸顶——扁平清单 =
-// 手写分区 + 已装备行的各声明单元（平级，与沙箱 / 定时任务同等——对使用者它们都是「一项设置」，
-// 声明驱动是实现方式不是用户心智）+ 插件分区。首个声明单元前一道竖向细分隔线（equipped = 以下
-// 来自装备行），不放组名文字。内容层仍是一个分区（同一套取值序 / 继承语义，一条尾注说清）。
-// 分区项与模板 <section> 一一对应；单元项与分区项同在一张 refs 表：一次 track 判定所有目标
+// 顶部锚点索引：表单体通栏、吸顶——扁平清单 = 手写分区 + 已装备行的各声明单元
+// （平级，与沙箱 / 定时任务同等——对使用者它们都是「一项设置」，声明驱动是实现
+// 方式不是用户心智）+ 插件分区。首个声明单元前一道竖向细分隔线（equipped = 以下
+// 来自装备行），不放组名文字。分区项与模板 <section> 一一对应；单元项与分区项同在
+// 一张 refs 表：一次 track 判定所有目标
 const sectionIndexBar = ref<HTMLElement | null>(null);
 const index = useAnchorIndex(() => sectionIndexBar.value?.offsetHeight ?? 0);
 const setIndexRef = index.setRef;
@@ -406,7 +381,7 @@ function trackActiveUnit(): void {
 // 初态不能等它
 onMounted(trackActiveUnit);
 watch(indexEntries, () => nextTick(trackActiveUnit));
-// 横滚容器与箭头（cr-1789）：索引条外壳内——项在容器里横向滚，箭头在外壳两端。鼠标用户没有横滚
+// 横滚容器与箭头：索引条外壳内——项在容器里横向滚，箭头在外壳两端。鼠标用户没有横滚
 // 手势，箭头是显式入口；到头置灰（scroll 事件 + 尺寸变化时更新）
 const indexScrollRef = ref<HTMLElement | null>(null);
 const indexCanLeft = ref(false);
@@ -423,7 +398,7 @@ function scrollIndexBy(ratio: number): void {
   const el = indexScrollRef.value;
   if (el) el.scrollBy({ left: el.clientWidth * ratio, behavior: 'smooth' });
 }
-// 当前项滚入横滚容器视口（cr-1788）：容器自身 scrollLeft 定位——不用 scrollIntoView（它会连带
+// 当前项滚入横滚容器视口：容器自身 scrollLeft 定位——不用 scrollIntoView（它会连带
 // 纵向滚动表单体，把用户正在看的内容拉走）；两侧各留一项的余量，不让当前项贴边
 watch(activeKey, async (key) => {
   await nextTick();
@@ -490,7 +465,7 @@ const approvalOverridden = computed(() => {
   const d = unitDraft(APPROVAL_UNIT);
   return d !== undefined && 'onAsk' in d;
 });
-// ── 沙箱允许路径（cr-1732）：Agent 层安全单元 settings.security 的 allowedPaths——
+// ── 沙箱允许路径：Agent 层安全单元 settings.security 的 allowedPaths——
 //    沙箱轴（与审批轴正交）：允许根 = 会话当前工作目录 ∪ 本清单 ∪ 会话挂载的工作区
 //    根 / 共享授予 / Agent 专用空间，黑名单恒优先；相对路径按会话当前工作目录解析。
 //    值读 raw.security（rosterApi 原样物化——单元内其余键随行，保存只写 allowedPaths）。
@@ -517,11 +492,11 @@ function addAllowedPath(): void {
   pathInput.value = '';
 }
 
-// ── 人格文档弹窗（cr-1779）：AGENTS.md / SYSTEM.md 是长文本——嵌在设置页里编辑区窄、
+// ── 人格文档弹窗：AGENTS.md / SYSTEM.md 是长文本——嵌在设置页里编辑区窄、
 //    与页面滚动打架；改「开关 + 入口行 → 弹窗编辑」。弹窗只是编辑面的容器：编辑的就是
 //    编排层草稿（agentContent / sysContent 经 emit 写回），关闭 = 草稿保留，随「保存
 //    配置」落盘、「撤销更改」还原——不引入第二份状态。未启用的文档不出入口
-//    （未启用 = 不使用自定义内容，与空文档同义，cr-1687 语义不变）──
+//    （未启用 = 不使用自定义内容，与空文档同义）──
 type DocKind = 'agents' | 'system';
 const docEditing = ref<DocKind | null>(null);
 function openDoc(kind: DocKind): void {
@@ -550,7 +525,7 @@ function lineCountOf(content: string): number {
 const timerRef = ref<InstanceType<typeof TimerPane> | null>(null);
 
 // ── 头像：名册条目（brief.avatar——版本化 URL，null = 无头像）为底，本地覆盖
-//    承接选图预览与上载回执（kit Avatar 自带破图回退，不再自管失败态）。
+//    承接选图预览与上载回执（kit Avatar 自带破图回退，此处不自管失败态）。
 //    头像是即时动作面（非草稿字段）：失败反馈归全局 toast（铁律「tone 反馈
 //    同轴」），不占表单头的高度 ──
 const brief = computed(() => props.agents.find((a) => a.id === props.agentId));
@@ -560,7 +535,7 @@ const avatarUploading = ref(false);
 const avatarInput = ref<HTMLInputElement | null>(null);
 let avatarBlob = '';
 
-/** 切换预览源；blob 引用换出即 revoke（每次换图不再泄漏一个 blob 引用） */
+/** 切换预览源；blob 引用换出即 revoke（否则每次换图泄漏一个 blob 引用） */
 function showAvatar(url: string | null, isBlob = false): void {
   if (avatarBlob) URL.revokeObjectURL(avatarBlob);
   avatarBlob = isBlob ? (url ?? '') : '';
@@ -660,12 +635,8 @@ async function onAvatarFile(e: Event) {
 
     <!-- 表单体：分区单页纵排，仅此处滚动 -->
     <div ref="bodyRef" class="as-form-body as-scroll" @scroll.passive="trackActiveUnit">
-      <!-- 顶部锚点索引（cr-1785；cr-1786 扁平化；cr-1787 拆平；cr-1789 按参考稿调样式）：通栏吸顶——
-           长滚动页的快速导航。外壳 = 左右箭头 + 横滚容器（项在内）：药丸项，当前项主色实底白字；
-           hover 主色淡底。扁平清单 = 手写分区 + 已装备行的声明单元（平级）+ 插件分区；首个声明
-           单元前一道竖线（以下来自装备行）。点击滚到目标、随滚动高亮当前、当前项自动滚入视口；
-           箭头到头置灰（鼠标用户没有横滚手势，箭头是显式入口）。是索引不是页签（全部内容恒在页上）。
-           多于一项才出 -->
+      <!-- 顶部锚点索引：通栏吸顶——长滚动页的快速导航。外壳 = 左右箭头 + 横滚容器（项在内）；
+           箭头到头置灰（鼠标用户没有横滚手势，箭头是显式入口）。多于一项才出 -->
       <nav v-if="indexEntries.length > 1" ref="sectionIndexBar" class="ap-sec-index" aria-label="设置项索引">
         <IconAction icon="chevron-left" label="向左滚动索引" :disabled="!indexCanLeft" @click="scrollIndexBy(-0.7)" />
         <div ref="indexScrollRef" class="ap-sec-scroll sb-hide" @scroll.passive="updateIndexArrows">
@@ -684,16 +655,15 @@ async function onAvatarFile(e: Event) {
         <IconAction icon="chevron-right" label="向右滚动索引" :disabled="!indexCanRight" @click="scrollIndexBy(0.7)" />
       </nav>
 
-      <!-- ====== 人格（cr-1777 置顶：先定「是谁」，再定「怎么跑」）====== -->
+      <!-- ====== 人格（置顶：先定「是谁」，再定「怎么跑」）====== -->
       <section :ref="(el) => setIndexRef('persona', el)" class="as-sec">
         <h4 class="as-sec-title">人格</h4>
         <div class="as-banner">
           <Icon name="book-open" :size="14" />
           <div><b>AGENTS.md</b> 是人格文档（persona 行装载进提示词）；<b>SYSTEM.md</b> 覆盖平台装配的系统提示词（进阶）。未启用 = 不使用自定义内容。</div>
         </div>
-        <!-- 两文档各一行：开关在上，启用后入口条紧随其下（同在行内——行附属物留在行内，cr-1699；
-             cr-1783 收回：此前入口条在组外，AGENTS.md 的入口被 SYSTEM.md 行隔开，从属关系读不出）
-             → 弹窗编辑（cr-1779） -->
+        <!-- 两文档各一行：开关在上，启用后入口条紧随其下（行附属物留在行内——放组外会被
+             另一文档的行隔开，从属关系读不出）→ 弹窗编辑 -->
         <FieldGroup>
           <FieldRow label="AGENTS.md" description="定义 Agent 的角色、行为和能力边界">
             <div class="ap-doc">
@@ -734,16 +704,14 @@ async function onAvatarFile(e: Event) {
       </section>
 
 
-      <!-- ====== 默认会话设置（cr-1730：原「基本信息」+「模型」合并——本 Agent 会话
-           的缺省值，行序同全局设置的同名节）====== -->
+      <!-- ====== 默认会话设置（本 Agent 会话的缺省值，行序同全局设置的同名节）====== -->
       <section :ref="(el) => setIndexRef('session', el)" class="as-sec">
         <h4 class="as-sec-title">默认会话设置</h4>
         <!-- 选中档 / 继承态说明进说明位（并排形态下控件列放不下动态文案）：选择即变 -->
         <FieldGroup compact>
-          <!-- 模型：单下拉按连接分组（cr-1722——同输入栏模型菜单 /「默认会话设置」
-               的模型行）。连接定义归模型管理——此处只选用；「默认」= 跟随模型池
-               的默认连接；组首项「连接默认」= 跟随该连接的默认模型（引用）。恢复
-               默认钮 = 连接与模型双清（pickLlmModel('')） -->
+          <!-- 模型：单下拉按连接分组（同输入栏模型菜单）。连接定义归模型管理——此处
+               只选用；「默认」= 跟随模型池的默认连接；组首项「连接默认」= 跟随该连接
+               的默认模型（引用）。恢复默认钮 = 连接与模型双清（pickLlmModel('')） -->
           <FieldRow
             label="模型"
             :description="llmModelDesc"
@@ -773,8 +741,7 @@ async function onAvatarFile(e: Event) {
           <FieldRow label="工具调用模式" :description="modeVocab.description" short-control>
             <Segmented :items="modeItems" :model-value="modeValue" @update:model-value="setToolMode" />
           </FieldRow>
-          <!-- cr-1719：行未装备 = 无 browser 工具（cr-1717 行↔插件 1:1）——收成单行
-               提示（说明位），不出置灰抉择组 -->
+          <!-- 行未装备 = 无 browser 工具——收成单行提示（说明位），不出置灰抉择组 -->
           <FieldRow
             v-if="!browserEquipped"
             label="浏览器层级"
@@ -783,10 +750,10 @@ async function onAvatarFile(e: Event) {
           <FieldRow v-else label="浏览器层级" :description="browserVocab.description" short-control style="--field-ctrl-w: 220px">
             <Segmented :items="browserItems" :model-value="browserValue" @update:model-value="setBrowserLevel" />
           </FieldRow>
-          <!-- 工具审批（cr-1730 立行；cr-1760 改声明渲染——审批单元 permission-gate 的 onAsk
-               字段，与全局设置「权限审批」节同一份声明）：审批链第二层（会话键 > Agent 层
-               > 全局层），四档同值域（cr-1759）；未设置 = 跟随全局，恢复继承 = 删单元
-              （保存时）。会话的「工具审批」压过本行；委派子任务只认发起会话的审批 -->
+          <!-- 工具审批（审批单元 permission-gate 的 onAsk 字段，与全局设置「权限审批」节
+               同一份声明）：审批链第二层（会话键 > Agent 层 > 全局层），四档同值域；
+               未设置 = 跟随全局，恢复继承 = 删单元（保存时）。会话的「工具审批」压过
+               本行；委派子任务只认发起会话的审批 -->
           <template v-if="approvalField">
             <FieldRow
               :label="approvalField.label"
@@ -803,8 +770,8 @@ async function onAvatarFile(e: Event) {
       </section>
 
 
-      <!-- ====== 沙箱（cr-1732：沙箱轴——与「工具审批」的审批轴正交；对本 Agent 全部
-           会话生效，会话内不可覆盖）====== -->
+      <!-- ====== 沙箱（沙箱轴——与「工具审批」的审批轴正交；对本 Agent 全部会话
+           生效，会话内不可覆盖）====== -->
       <section :ref="(el) => setIndexRef('sandbox', el)" class="as-sec">
         <h4 class="as-sec-title">沙箱</h4>
         <FieldGroup>
@@ -843,9 +810,8 @@ async function onAvatarFile(e: Event) {
       </section>
 
       <!-- ====== 定时任务（并入统一保存——本区不出保存钮）。条目清单 = kit .ui-row
-           扁平行（同「模型管理」连接清单的行语言；行结构 = ui-timer 的 TimerRow，
-           as-timers 声明本面的行内边距语境）——条目行不是字段行，不装
-           FieldGroup（框里套行读作盒中盒，cr-1734） ====== -->
+           扁平行（行结构 = ui-timer 的 TimerRow，as-timers 声明本面的行内边距语境）
+           ——条目行不是字段行，不装 FieldGroup（框里套行读作盒中盒） ====== -->
       <section :ref="(el) => setIndexRef('timers', el)" class="as-sec">
         <div class="as-sec-head">
           <h4 class="as-sec-title">定时任务</h4>
@@ -856,13 +822,12 @@ async function onAvatarFile(e: Event) {
       </section>
 
 
-      <!-- ====== 声明单元分区（cr-1760 立「行配置」，cr-1787 改名「能力配置」，cr-1862 拆成单元各成分区
-           ——对使用者是「已装备能力的参数」，声明驱动是实现方式不是用户心智）：已装备行的声明单元字段
-           ——同一份声明两个 scope（全局设置按 scope=global 渲染全局默认层，此处 scope=agent 写 Agent
-           差异层 agents/<id>/<unit>.json）。一单元一分区：节头 = 单元名 + 弱化单元 id + 状态徽章，
-           组说明在卡片外，卡片 = 渲染器自框（DeclaredUnitFields 非 flat）——与工作区设置节（cr-1806）
-           及手写分区同形，不套伞形组。导航在顶部索引（各单元平级列出，cr-1787）。未装备的行不列
-           （行不跑，配置无意义）。位置：宿主自有分区的末位（cr-1777）——内容随装备变化，
+      <!-- ====== 声明单元分区（「能力配置」——对使用者是「已装备能力的参数」，声明驱动是
+           实现方式不是用户心智）：已装备行的声明单元字段——同一份声明两个 scope（全局设置按
+           scope=global 渲染全局默认层，此处 scope=agent 写 Agent 差异层 agents/<id>/<unit>.json）。
+           一单元一分区：节头 = 单元名 + 弱化单元 id + 状态徽章，组说明在卡片外，卡片 = 渲染器
+           自框（DeclaredUnitFields 非 flat）——与工作区设置节及手写分区同形，不套伞形组。
+           未装备的行不列（行不跑，配置无意义）。位置：宿主自有分区的末位——内容随装备变化，
            静态分区在前、动态殿后 ====== -->
       <section v-for="u in rowConfigUnits" :key="u.unit" :ref="(el) => setIndexRef('unit:' + u.unit, el)" class="as-sec">
         <div class="as-sec-head">
@@ -889,7 +854,7 @@ async function onAvatarFile(e: Event) {
       </section>
     </div>
 
-    <!-- 人格文档弹窗（cr-1779）：宽编辑区——设置面板 z-index 1000，弹窗须在其上。
+    <!-- 人格文档弹窗：宽编辑区——设置面板 z-index 1000，弹窗须在其上。
          关闭 = 草稿保留（随「保存配置」落盘），不是取消；未保存态由表单头承担 -->
     <Modal
       :visible="docEditing !== null"
@@ -923,7 +888,7 @@ async function onAvatarFile(e: Event) {
 
 
 <style scoped>
-/* 表单列根 .ap（占满列高、头固定、仅表单体滚动）住 ui-settings settingsForm.css——与工作区设置节共用（cr-1805） */
+/* 表单列根 .ap（占满列高、头固定、仅表单体滚动）住 ui-settings settingsForm.css——与工作区设置节共用 */
 /* 头像入口：原生 button（键盘可达）+ 右上角编辑徽章（引导「可点」） */
 .as-avatar {
   position: relative; flex: none; padding: 0; border: 0; background: none; cursor: pointer;
@@ -951,15 +916,13 @@ async function onAvatarFile(e: Event) {
 /* 聚焦态须在此重申：上方基础规则抬过特异性，kit Input 的 :focus 配方被压掉 */
 .as-form-head .as-form-name:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
 
-/* 人格文档行内块（cr-1783）：开关在上、入口条紧随其下——纵排容器撑满行的控件区。
-   入口条是行附属物，留在行内（cr-1699：夹在行间会被当作行画线）；此前放在组外，
-   AGENTS.md 的入口被 SYSTEM.md 行隔开 */
+/* 人格文档行内块：开关在上、入口条紧随其下——纵排容器撑满行的控件区。
+   入口条是行附属物，留在行内（夹在行间会被当作行画线） */
 .ap-doc { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .ap-doc > .ui-check { align-self: flex-start; }
-/* 入口条（cr-1779；cr-1784 去灰底）：图标 + 首行预览 + 行数 + 编辑钮（文档名 = 行标，不重复）。
-   常态透明无边——kit .ui-row 扁平行同语言：可点性由悬停亮底 + 主色编辑钮表达，不靠常驻底色。
-   （cr-1779 的 inset 灰底是入口条独立在组外时的「读作入口」手段；收回行内后位置已表达从属，
-   常驻底色反而在行里造了一块框中框） */
+/* 入口条：图标 + 首行预览 + 行数 + 编辑钮（文档名 = 行标，不重复）。常态透明
+   无边——kit .ui-row 扁平行同语言：可点性由悬停亮底 + 主色编辑钮表达，不靠常驻
+   底色（位置已表达从属，常驻底色反而在行里造一块框中框） */
 .ap-doc-entry {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 4px 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm);
@@ -982,11 +945,11 @@ async function onAvatarFile(e: Event) {
 .ap-doc-modal-hint { font-size: var(--fs-sm); color: var(--text-3); line-height: var(--lh-loose); }
 .ap-doc-modal-area :deep(textarea) { font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.6; min-height: 320px; }
 .ap-llm-extra { flex: 1; min-width: 140px; max-width: 320px; }
-/* 顶部锚点索引（cr-1785；cr-1789 按参考稿调样式）：通栏吸顶于表单体（滚动容器即表单体）。
-   外壳 = 左右箭头（kit IconAction）+ 横滚容器（项在内）；与表单头同一分隔语言——下缘 1px 细线、
-   无面板底色；吸顶时底色取面板底遮内容。项 = 药丸（cr-1786 的下划线式退役：指示线贴底边与
-   分隔线叠、横向滚时不如自成整体的药丸好定位）：选中态 = 设置左树叶同款淡主色底（cr-1790——
-   主色实底在面板里过重），hover 更淡一档。单行不折（cr-1788）——溢出横滚，滚动条隐藏走 kit .sb-hide */
+/* 顶部锚点索引：通栏吸顶于表单体（滚动容器即表单体）。外壳 = 左右箭头（kit IconAction）
+   + 横滚容器（项在内）；与表单头同一分隔语言——下缘 1px 细线、无面板底色；吸顶时底色取
+   面板底遮内容。项 = 药丸（下划线式的指示线贴底边与分隔线叠、横向滚时不如自成整体的药丸
+   好定位）：选中态 = 设置左树叶同款淡主色底（主色实底在面板里过重），hover 更淡一档。
+   单行不折——溢出横滚，滚动条隐藏走 kit .sb-hide */
 .ap-sec-index {
   position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; gap: 2px;
@@ -994,7 +957,7 @@ async function onAvatarFile(e: Event) {
   padding: var(--space-1) 0;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--line);
-  flex: none; /* 表单体是 flex 列：成滚动容器后 min-height:auto 不再按内容撑——会被压成细缝 */
+  flex: none; /* 表单体是 flex 列：成滚动容器后 min-height:auto 不按内容撑——会被压成细缝 */
 }
 /* 横滚容器：position:relative 让项的 offsetLeft 相对它算（当前项自动滚入用） */
 .ap-sec-scroll {
@@ -1013,8 +976,7 @@ async function onAvatarFile(e: Event) {
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast), box-shadow var(--dur-fast);
 }
 /* hover = 主色淡底（--primary-tint，比选中底淡一档）；选中 = 设置左树叶同款（--role-selected-bg +
-   text-1 + 500 字重）——cr-1789 首版用主色实底 + 白字，在「中性底 + 主色只做点缀」的面板里
-   比保存钮还抢眼（cr-1790 改）。 */
+   text-1 + 500 字重）——不用主色实底 + 白字：在「中性底 + 主色只做点缀」的面板里比保存钮还抢眼 */
 .ap-sec-tab:hover { background: var(--primary-tint); color: var(--primary-strong); }
 .ap-sec-tab:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 2px; }
 .ap-sec-tab.is-active { background: var(--role-selected-bg); color: var(--text-1); font-weight: 500; }

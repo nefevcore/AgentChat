@@ -1,28 +1,21 @@
 // ============================================================
 // client/useAgentSettings.ts —— Agent 设置节编排（清单 / 表单共用）
-//（M29 P1-3b 自 settings/useSettings 的 agent 编辑半边归域迁入）
 //
-// 动机（复审 F3 + M28 P2.5 遗留修复）：节迁入本行时编辑编排曾留 settings 的
-// useSettings——每 useSettings() 调用是独立闭包，节宿主实例无人 loadMeta /
-// save 断链（列表空 / 编辑不可保存的静默回归）。归域后本 composable 自足：
-// agent CRUD（rosterApi 同宿）+ schemas / pools 元数据 + 定时任务 + wire 热刷新。
-//
-// cr-1687 2026-12-10 随面板重写收口三点：
+// 本 composable 自足：agent CRUD（rosterApi 同宿）+ schemas / pools 元数据 +
+// 定时任务 + wire 热刷新——每 useSettings() 调用是独立闭包，若依赖外部
+// useSettings 实例，节宿主的 loadMeta / save 会断链（列表空 / 编辑不可保存）。
+// 关键不变量：
 //   · 装配通道（agents/assembly 读写）只在第三方插件页签在场时走——页签组件
 //     经 raw.tools / raw.settings 读写装配差异是其唯一消费方；面板自有的装配
-//     UI 已随 cr-1682 迁「插件与装配 → Agent 基座」。此前无条件加载：
-//     agents/assembly 的工具目录要经编排面到壳内干跑，开一次表单可能拉起
-//     该 Agent 的壳。
+//     UI 在「插件与装配 → Agent 基座」。无条件加载时，agents/assembly 的工具
+//     目录要经编排面到壳内干跑，开一次表单可能拉起该 Agent 的壳。
 //   · 动作回执：loadAgent 失败回 false（宿主留在列表并呈现错误）。
 //   · 装配热刷新只替换 tools / settings 两键时同步改写脏检测基线的同两键——
-//     不再把未保存的档案编辑（名称等）静默基线化。
-//
-// cr-1700 2026-12-12 随面板改「清单 + 表单」单屏双栏：页头常驻「撤销更改」
-// （revertAgent——草稿回到保存基线）；定时任务并入统一保存（表单不再单独出
-// 定时保存钮——saveAgent 本就携带定时任务）。
-// cr-1726 2026-12-12 新建的 RPC 归 AgentCreateDialog 自管（忙态 / 在途守卫 / 失败
-// 就地呈现——聊天名册与设置清单列共用一件），本 composable 的 createAgent 退役：
-// 宿主接弹窗 created 回执后 loadMeta + 选中。
+//     不把未保存的档案编辑（名称等）静默基线化。
+//   · 页头常驻「撤销更改」（revertAgent——草稿回到保存基线）；定时任务并入
+//     统一保存（saveAgent 本就携带定时任务）。
+//   · 新建的 RPC 归 AgentCreateDialog 自管（忙态 / 在途守卫 / 失败就地呈现——
+//     聊天名册与设置清单列共用一件）；宿主接弹窗 created 回执后 loadMeta + 选中。
 // ============================================================
 import { ref, computed } from 'vue';
 import type { AgentConfigViews, AssemblyData, AssemblyPatch, PoolData } from 'ac-client-ui-settings/client/api';
@@ -34,8 +27,8 @@ import { fetchAgents } from './index.ts';
 import { deleteAgent as deleteAgentRpc, getAgentConfig, saveAgentConfig } from './rosterApi.ts';
 import type { AgentConfigView } from './rosterApi.ts';
 
-/** 定时任务数据面注入口（M29 P1-3c：timerApi 归 ui-timer——本包 .ts 不直连
- *  domain 行数据面〔R6〕，由宿主 .vue 注入 ui-timer 的 timerApi） */
+/** 定时任务数据面注入口（timerApi 归 ui-timer——本包 .ts 不直连
+ *  domain 行数据面，由宿主 .vue 注入 ui-timer 的 timerApi） */
 export interface AgentTimerFace {
   getAgentTimers(agentId: string, rpc: { call: unknown }): Promise<{ entries: TimerEntry[] }>;
   saveAgentTimers(agentId: string, entries: TimerEntry[], rpc: { call: unknown }): Promise<{ entries: TimerEntry[] }>;
@@ -57,7 +50,7 @@ export interface AgentBrief {
 }
 
 /** 新建 Agent 的表单载荷（AgentCreateDialog → rosterApi.createAgent）——名称与 ID
- *  皆可省但至少一项；名称唯一 / ID 未占用由服务端写面闸裁决（cr-1727） */
+ *  皆可省但至少一项；名称唯一 / ID 未占用由服务端写面闸裁决 */
 export interface CreateAgentPayload {
   /** 未命名身份在名册 / 表单头回落显示 ID */
   name?: string;
@@ -98,7 +91,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
   const llmSchemas = ref<Record<string, any[]>>({});
   const pools = ref<PoolData>({ llmProviders: {}, searchProviders: {} });
   const agents = ref<AgentBrief[]>([]);
-  /** 声明单元组（cr-1760：config/schema 的 agentConfig——「行配置」分区的数据源；Agent 面板
+  /** 声明单元组（config/schema 的 agentConfig——「行配置」分区的数据源；Agent 面板
    *  在场即取一次：宿主 useSettings 的同次 loadMeta 不共享闭包，本编排自足） */
   const schemaUnits = ref<AgentConfigEntry[]>([]);
   /** 全局默认层 settings.<unit> 现值（继承态说明位读出「继承全局：X」；缺省态回落声明 default） */
@@ -107,7 +100,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
   const agentUnitsSaved = ref<Record<string, Record<string, unknown>>>({});
   const loading = ref(false);
   /** 最近一次动作的错误（宿主就地渲染 FeedbackNotice；每次动作开头清空——
-   *  此前只写不渲染，保存 / 加载失败对用户不可见） */
+   *  只写不渲染则保存 / 加载失败对用户不可见） */
   const error = ref('');
 
   // ── 当前 Agent（表单编辑状态：双视图 + 菜单行 + 文档 + 定时任务 + 装配） ──
@@ -316,7 +309,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
       const hasAssembly = agentAssembly.value !== null;
       if (hasAssembly && agentAssemblyDirty.value) {
         const a = assemblyOf(rawSnapshot);
-        // settings per-name 浅合并（服务端语义——M22 D5）：全量快照幂等，
+        // settings per-name 浅合并（服务端语义）：全量快照幂等，
         // 既有未编辑字段原样回写（值不变 = 合并无操作）。
         const patch: AssemblyPatch = {
           rows: { include: a.tools.include, exclude: a.tools.exclude },
@@ -383,7 +376,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
   }
 
   // ── Agent 删除（RPC 经 rosterApi 同宿直连；成功后重拉元数据刷新清单——
-  //    新建的 RPC 归 AgentCreateDialog 自管，cr-1726） ──
+  //    新建的 RPC 归 AgentCreateDialog 自管） ──
   async function removeAgent(id: string): Promise<boolean> {
     error.value = '';
     try {
@@ -431,7 +424,7 @@ export function useAgentSettings(timerApi: AgentTimerFace) {
       if (agentId.value) void refreshAssembly(agentId.value);
     }
   });
-  // 重连恢复位（cr-948）：断连窗口 agents/updated / plugin/updated 帧丢失
+  // 重连恢复位：断连窗口 agents/updated / plugin/updated 帧丢失
   //  → 装配视图停在旧态。onOpen（普通闪断）按需刷当前 Agent；onEpoch（宿主
   //  换代——插件装载面可能整体变化）元数据 + 装配全刷。失败退避重试。
   //  loadMeta 内部 allSettled 不外抛——重试链需显式失败信号，包一层判 error。

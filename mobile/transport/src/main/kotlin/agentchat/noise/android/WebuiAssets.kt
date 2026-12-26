@@ -1,5 +1,5 @@
 // ============================================================
-// WebuiAssets —— 把 APK 内置的 webui dist 释放到文件系统（M3.3）
+// WebuiAssets —— 把 APK 内置的 webui dist 释放到文件系统
 //
 // 为什么需要：回环桥（Ktor）的静态面从**文件系统目录**读资源，而 APK 里
 // 的 webui 资源在 assets/public（zip 内，无路径）。故首次运行释放一次。
@@ -20,8 +20,8 @@ object WebuiAssets {
     fun ensure(context: Context): File {
         val dest = File(context.filesDir, "webui")
         val stampFile = File(dest, STAMP)
-        // 版本标记在 assets/public/ 下（cr-43 ⑫：原读 assets 根永远 null →
-        // 幂等失效每次全量重释放 274 文件 + stamp 恒 unknown，真机实锤）
+        // 版本标记在 assets/public/ 下而非 assets 根——路径读错恒 null，幂等失效
+        // 会让每次启动全量重释放、stamp 恒 unknown
         val version = readAssetText(context, "$ASSET_ROOT/webui-version.txt")
         if (stampFile.exists() && version != null && stampFile.readText() == version) {
             return dest

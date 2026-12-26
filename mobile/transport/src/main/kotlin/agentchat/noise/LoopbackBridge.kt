@@ -1,5 +1,5 @@
 // ============================================================
-// LoopbackBridge —— 原生到 WebView 的回环桥（M3.2 核心）
+// LoopbackBridge —— 原生到 WebView 的回环桥
 //
 // 形态（remote-client-relay-plan §4.4「传输」行）：WebView 只见 loopback 明文，
 // 与本地开发完全同构。因此桥必须与 ac-web-server 同构：
@@ -12,9 +12,9 @@
 // 纪律（照 remote-link 服务端 handleDevicePayload）：只转发入站 rpc/call，
 // 其余类型忽略——出站语义的帧不应入站。
 //
-// 静态面（cr-101 变体B）：在线时 GET 静态路径原样投核心端（http/static RPC，
-// read 档）——核心端 dist 是 webui 唯一事实源，前端更新免重装 APK；断链或
-// 上游失败回落本地 dist（离线兜底 = 旧壳行为）。
+// 静态面：在线时 GET 静态路径原样投核心端（http/static RPC，read 档）——
+// 核心端 dist 是 webui 唯一事实源，前端更新免重装 APK；断链或确定性失败
+// 回落本地 dist（离线兜底）。策略细节见 proxyStaticSafely。
 //
 // 书写坑（Kotlin 专属，踩过一次）：**块注释可嵌套**——KDoc/块注释里出现
 // 通配路径字面量（斜杠 + 星号）会开启嵌套注释，需多一个收尾符，否则整文件
@@ -73,7 +73,7 @@ interface Upstream {
 /**
  * 回环桥：同口 HTTP 静态资源 + WS 业务面。
  *
- * 端口语义（cr-56）：WebView 的 localStorage 按 origin（含端口）分区——端口
+ * 端口语义：WebView 的 localStorage 按 origin（含端口）分区——端口
  * 漂移即换分区，webui 全部持久化清零。故固定端口是产品语义不是偏好；被占
  * （其他 App 先拿到同端口）才回退 port=0 随机，由调用方把实际端口记下来
  * 下次优先复用，避免漂移固化。
@@ -106,11 +106,11 @@ class LoopbackBridge(
     /** 当前上行通道（swapUpstream 可换——链路重连时桥不死） */
     @Volatile private var currentUpstream: Upstream = upstream
 
-    /** 上行通道可用（cr-101 变体B：静态面在线代理的前提；断链回落本地 dist） */
+    /** 上行通道可用（静态面在线代理的前提；断链回落本地 dist） */
     @Volatile private var upstreamLive = false
 
     /**
-     * 换上行通道（cr-49：KK 重连成功后桥不死、端口不变，只换通道——WebView 零感知）。
+     * 换上行通道：KK 重连成功后桥不死、端口不变，只换通道——WebView 零感知。
      * 旧通道静默废弃（调用方已 close）；pendingRpc 的在途请求随旧链丢失，由请求方超时自愈。
      */
     fun swapUpstream(newUpstream: Upstream) {
@@ -122,7 +122,7 @@ class LoopbackBridge(
     /**
      * 启动桥，返回实际监听端口（port=0 时由系统分配）。
      * 固定端口 bind 失败（被占）时回退 port=0 随机——fail-soft，不因端口冲突
-     * 断链路；实际端口由调用方持久化、下次优先复用，避免漂移固化（cr-56）。
+     * 断链路；实际端口由调用方持久化、下次优先复用，避免漂移固化。
      */
     fun start(awaitMs: Long = 10_000): Int {
         currentUpstream.onPayload = { json -> handleDownlink(json) }
@@ -157,21 +157,17 @@ class LoopbackBridge(
                         sockets.remove(connId)
                     }
                 }
-                // ---- 核心端 HTTP 面：通用转发（M3.4）----
+                // ---- 核心端 HTTP 面：通用转发 ----
                 // WebView 只见 loopback，而 webui 除 RPC 面外还依赖 /api/* 同源 HTTP
-                // 端点。**不逐端点 bridge**——那要一直追着 webui 的新端点跑（M3.2 的
-                // boot-graph、M3.3 的 extensions/workspace 已是同一模式两次）。
+                // 端点。**不逐端点 bridge**——那要一直追着 webui 的新端点跑
+                // （boot-graph、extensions/workspace 皆是同一模式）。
                 // 这里把任何 /api/* 原样投给核心端自身 web-server，桥不理解端点语义。
                 get("/api/{...}") { call.proxyApiSafely() }
                 post("/api/{...}") { call.proxyApiSafely() }
                 put("/api/{...}") { call.proxyApiSafely() }
                 patch("/api/{...}") { call.proxyApiSafely() }
                 delete("/api/{...}") { call.proxyApiSafely() }
-                // ---- 静态面：在线代理核心端（cr-101 变体B）----
-                // 在线时 GET 静态路径原样投核心端（WebView 永远跑核心端匹配的 dist
-                // ——前端更新免重装 APK；缓存协商走 If-None-Match/cacheHeaders，
-                // assets/* 内容哈希文件名 + immutable 命中 WebView 缓存零流量）；
-                // 上游失败回落本地 dist（离线兜底，行为等同旧壳）。
+                // ---- 静态面：在线代理核心端（策略见 proxyStaticSafely）----
                 get("/{...}") { call.proxyStaticSafely() }
                 get("/") { call.proxyStaticSafely() }
             }
@@ -207,7 +203,7 @@ class LoopbackBridge(
         val obj = runCatching { gson.fromJson(json, JsonObject::class.java) }.getOrNull()
         if (obj?.get("type")?.asString == "rpc/result") {
             val data = obj.getAsJsonObject("data")
-            // 压缩应答还原（cr-259）：gz 形态 { gz, resultB64 } → 普通 { result }。
+            // 压缩应答还原：gz 形态 { gz, resultB64 } → 普通 { result }。
             // 桥自身请求与 WebView 请求的应答都要还原（后者经 broadcast 达 WebView——
             // wire.ts 只认 result/error 形态），还原后统一走既有分发
             var payload = data
@@ -251,9 +247,9 @@ class LoopbackBridge(
         }
     }
 
-    /** 在途请求合并键（cr-52：移动网络下大应答慢，webui 重试同 path 的 GET 会
-     *  打出重发风暴——宿主每秒重发 1.35MB 应答把上行带宽打满，形成拥塞死循环。
-     *  相同 (method,path) 的在途请求合并等同一个应答，不重发。） */
+/** 在途请求合并键：移动网络下大应答慢，webui 重试同 path 的 GET 会打出重发
+     *  风暴——宿主每秒重发 1.35MB 应答把上行带宽打满，形成拥塞死循环。相同
+     *  (method,path) 的在途请求合并等同一个应答，不重发。 */
     private val inflightHttp = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
 
     /** 经加密链路调核心端 RPC（桥自身使用；解包 ok/result，失败抛错） */
@@ -280,7 +276,7 @@ class LoopbackBridge(
             add("data", JsonObject().apply {
                 addProperty("method", method)
                 addProperty("requestId", rid)
-                addProperty("supportsGzip", true) // cr-259：本壳可解压 gz 应答
+                addProperty("supportsGzip", true) // 本壳可解压 gz 应答
                 params?.let { add("params", it) }
             })
         }
@@ -300,20 +296,20 @@ class LoopbackBridge(
 
     /**
      * /api/ 任意子路径的通用转发：方法 / 路径（含 query）/ Content-Type / body 字节原样上行，
-     * 核心端响应的状态码 / Content-Type / 字节 / 缓存头（cr-82 白名单）原样下行。
+     * 核心端响应的状态码 / Content-Type / 字节 / 缓存头（核心端白名单）原样下行。
      *
      * 读写分流到不同档位：GET → http/read（read 档）；其余 → http/write（files 档，
      * 须显式开启）——读权限不该能写。
      *
      * 上游失败一律显式 JSON + 502，**绝不回落 index.html**（回落 HTML 会让前端解析出
-     * undefined 而非可控错误，掩盖真实缺口——M3.2 实测教训）。
+     * undefined 而非可控错误，掩盖真实缺口）。
      */
     private suspend fun ApplicationCall.proxyApiSafely() {
         try {
             proxyToUpstream()
         } catch (t: Throwable) {
             // Ktor 的未捕获异常默认是**空体 500**（且 SLF4J 被静音时零输出）——
-            // 现场排查等于瞎猜。这里一律转成带原因的 JSON（M3.4 实测教训）。
+            // 现场排查等于瞎猜。这里一律转成带原因的 JSON。
             println("[bridge] 代理异常: " + t)
             respondText(
                 gson.toJson(mapOf("error" to ("remote bridge handler: " + t))),
@@ -332,18 +328,18 @@ class LoopbackBridge(
             addProperty("path", request.uri)
             request.headers[HttpHeaders.ContentType]?.let { addProperty("contentType", it) }
             if (body.isNotEmpty()) addProperty("bodyB64", b64u(body))
-            // cr-257：本壳能解压 gzip 应答——协商位上行，核心端见 true 才压缩
+            // 本壳能解压 gzip 应答——协商位上行，核心端见 true 才压缩
             addProperty("supportsGzip", true)
-            // 条件请求上行（cr-82）：核心端头像等 /api/* 资源已带 ETag——WebView
+            // 条件请求上行：核心端头像等 /api/* 资源已带 ETag——WebView
             // 重协商请求的 If-None-Match 原样上行，核心端才有机会回 304 零字节。
             request.headers[HttpHeaders.IfNoneMatch]?.let { addProperty("ifNoneMatch", it) }
         }
         // 诊断口：本模块同时被 JVM 轨（测试/CLI）与 Android 轨编译，不能用 android.util.Log
         // （android 子包被 JVM 轨排除）。println 两端都可达（Android 侧进 logcat 的 System.out）。
         println("[bridge] 代理 → " + method + " " + request.uri + " (body " + body.size + "B)")
-        // 写面超时放宽（cr-280）：上传体经 base64 单帧过 relay，移动网络上行
-        // 兆级 body 需分钟级——缺省 15s 必超时。读面维持 15s（在途合并已挡重发
-        // 风暴，见 cr-52）。
+        // 写面超时放宽：上传体经 base64 单帧过 relay，移动网络上行兆级 body
+        // 需分钟级——缺省 15s 必超时。读面维持 15s（在途合并已挡重发风暴，
+        // 见 inflightHttp）。
         val outcome = runCatching {
             callUpstream(if (isRead) "http/read" else "http/write", params, timeoutMs = if (isRead) 15_000 else 120_000)
         }
@@ -362,15 +358,16 @@ class LoopbackBridge(
     }
 
     /**
-     * 静态面代理（cr-101 变体B）：核心端 dist 是 webui 的唯一事实源。
+     * 静态面代理：核心端 dist 是 webui 的唯一事实源。缓存协商走 If-None-Match 与
+     * cacheHeaders——assets 目录的内容哈希文件名 + immutable，命中 WebView 缓存零流量。
      *
      * 在线时 GET 静态路径 → http/static RPC（read 档，核心端对路径再做白名单
      * 闸——/api/ 前缀原路、dist 顶层白名单放行）；断链（upstreamLive=false）直接
      * 回落本地 dist。确定性失败（旧核心端不认方法/RPC 错误应答）回落本地；
-     * **超时不回落**（cr-246 真机实锤：启动期并发拉 chunk 打满 15s 超时 →
-     * 回落本地旧 dist → 新 chunk 本地缺失 404 →「页面资源已更新」弹窗死循环。
-     * 超时 = 上游忙/慢 ≠ 资源不存在，回落只会造成哈希断代）——直报 504，
-     * WebView 侧的 import 重试机制自会再拉。资源拉取非交互面，窗放宽到 60s。
+     * **超时不回落**：启动期并发拉 chunk 可能打满超时 → 回落本地旧 dist →
+     * 新 chunk 本地缺失 404 →「页面资源已更新」弹窗死循环。超时 = 上游忙/慢
+     * ≠ 资源不存在，回落只会造成哈希断代——故直报 504，WebView 侧的 import
+     * 重试机制自会再拉。资源拉取非交互面，窗放宽到 60s。
      */
     private suspend fun ApplicationCall.proxyStaticSafely() {
         if (!upstreamLive) { serveLocal(); return }
@@ -378,9 +375,9 @@ class LoopbackBridge(
             addProperty("method", "GET")
             addProperty("path", request.uri)
             request.headers[HttpHeaders.IfNoneMatch]?.let { addProperty("ifNoneMatch", it) }
-            addProperty("supportsGzip", true) // cr-257 协商位
+            addProperty("supportsGzip", true) // 协商位：本壳可解压 gz 应答
         }
-        // 静态拉取超时的恢复策略（cr-256）：超时主因是链路静默死（WiFi 半开——OkHttp
+        // 静态拉取超时的恢复策略：超时主因是链路静默死（WiFi 半开——OkHttp
         // 判死需两个 ping 周期 ~30s，期间所有 RPC 白等 60s）。第一次超时后等链路恢复
         // （最多 20s，500ms 轮询 upstreamLive）再重试一次；仍失败才 504——把「链路瞬断」
         // 吸收在桥内，WebView 的 import 不至于立刻失败弹窗。
@@ -418,8 +415,8 @@ class LoopbackBridge(
     }
 
     /** 代理应答写回（API 面与静态面共源）：状态码 / 缓存头 / 字节原样下行。
-     *  gzip 标记（cr-257）：核心端桥侧压缩的大应答在此解压——回环面是明文 HTTP，
-     *  压缩只服务于 relay 链路段，到 WebView 手里必须是原文。旧核心端无标记 = 原样。 */
+     *  gzip 标记：核心端桥侧压缩的大应答在此解压——回环面是明文 HTTP，
+     *  压缩只服务于 relay 链路段，到 WebView 手里必须是原文。核心端未压缩（无标记）= 原样。 */
     private suspend fun ApplicationCall.replyProxied(o: JsonObject) {
         val status = o.get("status")?.asInt ?: 200
         var bytes = o.get("bodyB64")?.asString?.let { unb64u(it) } ?: ByteArray(0)
@@ -432,7 +429,7 @@ class LoopbackBridge(
         respondBytes(bytes, contentTypeOf(o.get("contentType")?.asString), HttpStatusCode.fromValue(status))
     }
 
-    /** 本地静态（离线兜底 = 旧壳行为）；本地也缺失才 404 */
+    /** 本地静态（离线兜底）；本地也缺失才 404 */
     private suspend fun ApplicationCall.serveLocal() {
         val sub = request.path().trimStart('/')
         serveStatic(if (sub.isEmpty()) "index.html" else sub)
@@ -445,7 +442,7 @@ class LoopbackBridge(
     private fun handleUplink(text: String) {
         val obj = runCatching { gson.fromJson(text, JsonObject::class.java) }.getOrNull() ?: return
         if (obj.get("type")?.asString != "rpc/call") return // 出站语义帧不入站
-        // 协商位注入（cr-259）：WebView 的 rpc/call 统一在桥层加 supportsGzip——
+        // 协商位注入：WebView 的 rpc/call 统一在桥层加 supportsGzip——
         // 下行解压在 handleDownlink 的 pendingRpc 分支与 gz 广播还原处，webui 零感知
         val data = obj.getAsJsonObject("data")
         var out = text

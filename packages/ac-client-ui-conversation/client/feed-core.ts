@@ -1,17 +1,16 @@
 // ============================================================
 // ac-client-ui-conversation/client/feed-core.ts —— 统一信息流核心
-//（M27 S2；M27.2-2 随 conversation 件出包）
 //
 // per-dialog 分区（scope 键 = conversationId 形态的 DialogId）+ 流式
 // ingest 状态机 + 历史分页投影管线。归属 conversation 基础件
-//（ConversationService.ctx.sessions.feed——§0.3 归属表）；双模门面
+//（ConversationService.ctx.sessions.feed）；双模门面
 //（webui stores/feed.ts）回落独立实例供既有测试族（传 wireRpc）。
-// M27.2-2：rpc 传输参数化（RpcClientFace 契约面注入——包不 import
-// webui wire 胶水；onOpen 可选面 = 重连恢复链）。
+// rpc 传输参数化（RpcClientFace 契约面注入——包不 import webui wire
+// 胶水；onOpen 可选面 = 重连恢复链）。
 // ============================================================
 import { ref, computed, type ComputedRef, type Ref } from 'vue';
 import { resyncRetry, type RpcClientFace } from 'ac-client-runtime';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import type { ChatMessage, Turn } from './types.ts';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { RosterCore } from 'ac-client-ui-agents/client';
@@ -25,8 +24,6 @@ import {
   chatPresence, extractPartialJsonString, uid,
   type StreamState,
 } from './chatOps.ts';
-// cr-1152：cr-1146 服务端权威源消费面下线（批量对账/读位写穿/首屏旁带
-// 退役）；cr-1139 localStorage 快照不回潮——未读为纯本地态（见下方 §未读）。
 import { agentInFlight } from './runStatus.ts';
 import { notifyUser, pageHidden } from './notifyBridge.ts';
 import { traceSwitch, histReqSentAt } from './switchTrace.ts';
@@ -42,9 +39,9 @@ const GROUP_HISTORY_PAGE_SIZE = 50;
 const TURN_DONE_DELAY = 300;
 
 /**
- * 入站卡回显身份（cr-1912）：webui 运营者前台（cr-1898）的发言不经 user 域落
- * 账，服务端形态是判定会话通信卷的 im-inbound context 行（时间线入站卡，
- * cr-1890），其 payload.platformMessageId = 前端 requestId（web-api 透传
+ * 入站卡回显身份：webui 运营者前台的发言不经 user 域落
+ * 账，服务端形态是判定会话通信卷的 im-inbound context 行，
+ * 其 payload.platformMessageId = 前端 requestId（web-api 透传
  * msgId）= 本地乐观行 id。返回该 id 供 mergeHistory 锚保护按身份互认；非入站
  * 卡 / 无平台消息 id（旧形行、IM 通道真实消息 id 与本地行无关联）→ undefined。
  */
@@ -61,28 +58,28 @@ interface DialogFeed {
   /** pair: 对端 agentId（viewer 相对；group: null） */
   partner: string | null;
   /**
-   * 流式帧的 run 目标 Agent（M19）：非 viewer 对桶（a|b）没有确定的对端
+   * 流式帧的 run 目标 Agent：非 viewer 对桶（a|b）没有确定的对端
    * 身份，按最近一次帧的 agentId 记录（占位气泡/头像身份源）；
    * viewer 对桶用 pairPartnerOf 即可，本字段仅兜底。
    */
   streamAgent?: string;
   /** 唯一真相源（append-only；流式消息原地更新对象） */
   rawMessages: ChatMessage[];
-  // 历史分页。三态见 loadingHistory 投影注释（cr-793）
+  // 历史分页。三态见 loadingHistory 投影注释
   status: 'idle' | 'loading' | 'converging' | 'ready';
   hasMore: boolean;
   offset: number;
   /**
-   * 首屏历史的会话文件指纹（size:mtimeMs；2026-09-19 切换重入优化）：
+   * 首屏历史的会话文件指纹（size:mtimeMs）：
    * 服务端 session/history 首屏响应携带。切换会话重入时带上——文件未变
    * → 服务端 unchanged 短路（零读零序列化），前端保留现有渲染。分区
    * resetDialog/归档重载时清空（强制全量）。
    */
   historyFingerprint?: string;
   /**
-   * 已见行级 seq 水位（B1）：mergeHistory 时取页内 max(seq) 维护——多域
+   * 已见行级 seq 水位：mergeHistory 时取页内 max(seq) 维护——多域
    * seq 空间各自单调（单会话域固定），max 跨域取最大恒安全（只增不减）。
-   * B2 帧携带 runId+seq 后作重放帧过滤水位；resetDialog/淘汰时清零。
+   * 帧携带 runId+seq 后作重放帧过滤水位；resetDialog/淘汰时清零。
    */
   historySeqHigh?: number;
   // 元数据（供列表/社区流/星图）
@@ -90,7 +87,7 @@ interface DialogFeed {
   lastMessage: { role: string; content: string; agentId: string; ts: number } | null;
   streaming: boolean;
   /**
-   * 本 run 计时状态（2026-09-21 计时反馈；run 级——每轮 run 独立，重置于
+   * 本 run 计时状态（run 级——每轮 run 独立，重置于
    * run-started。多轮会话不得从会话首条消息起算）：
    *   runStartAt         前端起点（run-started 帧到达时刻；过渡期计时源，
    *                      step-started 建占位时转驻消息）
@@ -103,30 +100,30 @@ interface DialogFeed {
   runAnchorMs?: number;
   runAnchorBackendTs?: number;
   /**
-   * 最近一次分区活动时刻（cr-107 悬挂流探针基线；bump 刷新）：streaming
+   * 最近一次分区活动时刻（悬挂流探针基线；bump 刷新）：streaming
    * 分区静默超阈（STREAM_STALE_PROBE_MS）→ 查 conversation/stats 权威
    * 判死活——防收尾帧永远缺席的悬挂 run 把占位/忙态无限期残留
    * （「临时态等收束」体系的逃生口）。
    */
   lastStreamAt?: number;
   /**
-   * 消息 id → rawMessages 槽位索引（P3-2 cr-1282 keyed store）：push 与
+   * 消息 id → rawMessages 槽位索引（keyed store）：push 与
    * 结构性替换时维护；reviseMsg 换身后同步刷新。id 唯一性 = 现行约定
    * （渲染 key / mergeHistoryPage 双键去重同源）。
    */
   slotOf: Map<string, number>;
   /**
-   * 视图档（cr-1326 dual-view P2）：'trace' 缺省 = 轨迹视图（run 因果——
+   * 视图档：'trace' 缺省 = 轨迹视图（run 因果——
    * 现状 UI）；'im' = IM 视图（投递事实流——fold im 档：终稿剥 steps、
    * 剔注入卡/在途步）。切换 = 重拉历史（行键族同源，双视图行身份恒同）。
    */
   viewMode: ViewMode;
-  /** 首屏请求收口计数（cr-1647）：merged / unchanged / 失败皆 +1——视图侧
+  /** 首屏请求收口计数：merged / unchanged / 失败皆 +1——视图侧
    *  「被在途窗口挡下的上翻意图」据此补判顶部阈值。续拉落地不计（那由滚动
    *  补偿接管，重触发会与空页响应成环）。 */
   firstPageSettleCount: number;
   /**
-   * 相位戳（cr-1488）：IM 档直播帧不建行（cr-1331/1336）——载体判据（占位
+   * 相位戳：IM 档直播帧不建行——载体判据（占位
    * content/thinking/toolCalls）在 IM 档无源，deriveRunStatus 退化恒显
    * calling。相位信号载体与渲染行解耦：路由层帧到达即记（viewMode 无关，
    * trace 档 carrier 优先、此字段只在无载体时接管）；步收束/工具终值/
@@ -135,7 +132,7 @@ interface DialogFeed {
   phase?: 'thinking' | 'tooling' | 'replying';
 }
 
-/** 分区视图档词汇（cr-1750 导出：头部视图选择器与 feed 同源取型） */
+/** 分区视图档词汇（导出供头部视图选择器与 feed 同源取型） */
 export type ViewMode = 'trace' | 'im';
 
 function blankDialog(id: DialogId, kind: DialogKind, partner: string | null): DialogFeed {
@@ -150,17 +147,17 @@ function blankDialog(id: DialogId, kind: DialogKind, partner: string | null): Di
   };
 }
 
-/** createFeedCore 可选面（cr-1146：persistUnread 随 localStorage 快照退役）。 */
+/** createFeedCore 可选面 */
 export interface FeedCoreOptions {
-  /** 热集 LRU 上限（A2；缺省 30 个非空分区）——测试可注入小值 */
+  /** 热集 LRU 上限（缺省 30 个非空分区）——测试可注入小值 */
   lruMaxDialogs?: number;
-  /** 热集字节预算（A2；缺省 ~30MB，按 rawMessages 内容长度估算） */
+  /** 热集字节预算（缺省 ~30MB，按 rawMessages 内容长度估算） */
   lruByteBudget?: number;
 }
 
 /** 信息流核心工厂（每次调用 = 独立状态实例；rpc = 宿主传输面——webui
  * 门面传 wireRpc，ConversationService 传 ctx.rpc；roster = 名册核心
- * 取用器（M28 §4.2：惰性解析——app 内 ctx.roster.core，缺省 useRosterCore；
+ * 取用器（惰性解析——app 内 ctx.roster.core，缺省 useRosterCore；
  * 单测可显式注入 () => roster 隔离状态） */
 export function createFeedCore(
   rpc: RpcClientFace,
@@ -171,10 +168,10 @@ export function createFeedCore(
   const lruByteBudget = options.lruByteBudget ?? 30 * 1024 * 1024;
   // ── State ──
   const dialogs = ref<Partial<Record<DialogId, DialogFeed>>>({});
-  /** A2 热集 LRU 新鲜度序（声明须早于 persistUnread 水合的 ensureById 调用） */
+  /** 热集 LRU 新鲜度序（须声明早于任何 ensureById 调用） */
   const _lru = new Map<DialogId, void>();
   /** 版本号：rawMessages 变更时 bump，驱动派生 turns 重算。
-   *  per-dialog 独立 ref（cr-844）：单一 Record ref 时 bump 整对象替换会
+   *  per-dialog 独立 ref：单一 Record ref 时 bump 整对象替换会
    *  把依赖「整本 _version」的所有分区 turns computed 一并弄脏——多会话
    *  并行流式时，后台会话每个 delta 都触发活跃视图全列表签名重算（跨分区
    *  放大 = 多开会话前端卡顿的根因）。字典化后 bump 只失效本分区。 */
@@ -185,7 +182,7 @@ export function createFeedCore(
     return v;
   }
 
-  // ── 相位旁带（cr-1488）──
+  // ── 相位旁带──
   /** 工具在途集（toolCallId → started 时刻）：并行工具各自独立在飞，
    * 全部闭合才退出 tooling——单帧序不可靠（result 乱序/并行交错）。
    * per-dialog Map 非 reactive 载体：内容变更经 notePhase/clearRunPhase
@@ -230,17 +227,16 @@ export function createFeedCore(
     }
   }
 
-  // ── 未读功能面已下线（cr-1152）──
-  //   cr-1146 服务端权威源消费面（session/unread 批量对账 / mark-read 读位
-  //   写穿 / 首屏旁带）与 cr-1139 前端锚定计数徽章面（bumpUnread/clearUnread/
-  //   聚合单源/组件角标）全部退役：对账面性能影响过大，待重新设计。
+  // ── 未读面不由本模块承载──
+  //   服务端权威源消费（session/unread 批量对账 / mark-read 读位写穿 /
+  //   首屏旁带）与前端锚定计数徽章对账面性能影响过大，待重新设计。
   //   重设计原料保留在 ac-core-utils/unread.ts 与 ac-session-index 谓词列。
 
   const _turnsCache = new Map<DialogId, ComputedRef<Turn[]>>();
-  /** 派生 turns 状态（P3-2 cr-1282 引用 diff）：完成轮次复用对象身份，避免每个 token 全列表重渲染 */
+  /** 派生 turns 状态（引用 diff）：完成轮次复用对象身份，避免每个 token 全列表重渲染 */
   const _turnsMemo = new Map<DialogId, TurnsState>();
 
-  // ── P3-2 keyed store 不可变化身基建（cr-1282）──
+  // ── keyed store 不可变化身基建──
   /** 入位：push + 冻结 + 槽位登记（一切新增消息的唯一入口） */
   function pushMsg(d: DialogFeed, m: ChatMessage): void {
     d.rawMessages.push(freezeMsg(m));
@@ -270,8 +266,8 @@ export function createFeedCore(
     return next;
   }
   /** 已落地的续拉页游标（轮），按 history 目标键（session ?? agentId）。请求
-   *  时刻不预推进（cr-1646）：续拉页合并落地才写（onHistory），首屏整体替换
-   *  落地归零（mergeHistory），清场归零（resetDialog）——此前请求时刻预推进，
+   *  时刻不预推进：续拉页合并落地才写（onHistory），首屏整体替换
+   *  落地归零（mergeHistory），清场归零（resetDialog）——请求时刻预推进会在
    *  响应被丢弃 / 失败时页未合并而游标已跳，下一页跳段。在途请求的首屏/续拉
    *  身份另记（onHistory 的 firstPage 标记），不借游标兼任。 */
   const _historyOffset: Record<string, number> = {};
@@ -281,23 +277,22 @@ export function createFeedCore(
   const turnInProgress = ref(false);
   /**
    * 活跃会话最近一次步终值时刻（loop/after-step——工具步先于工具执行，
-   * 长工具运行中即触发派生数据重取；此前挂 after-run 的 token 仪表
+   * 长工具运行中即触发派生数据重取；挂 after-run 则 token 仪表
    * 刷新要等整轮收束）。仅活跃 Agent 的 run 置位；多工具 run 每步
    * 各置一次（幂等 bump，驱动 watch 重取）。
    */
   const lastStepEndAt = ref(0);
   /**
-   * 活跃会话最近一次 run 收束时刻（run/settled——cr-1135）：token 仪表
+   * 活跃会话最近一次 run 收束时刻（run/settled）：token 仪表
    * 锚点采样的重取信号。usage 自报信（lastRunPrompt 更新）经邮局异步
    * 到达宿主聚合面——收束帧先到、计量桶后落，消费方需双拍重取。
    */
   const lastRunSettledAt = ref(0);
   /**
-   * 归档整理进行中的对话（cr-1189 V3）：压缩轮 = 会话内可见的普通 run
-   * （meta 判定随 reviewRun 机制退役），"正在整理"态驱动源改请求注入卡
-   * （session/context-injected 帧 source=archive-review-request——archive
-   * 行落请求行时发射）——archive/completed 帧收口。archivePending 供输入
-   * 框占位与会话头状态条点亮。
+   * 归档整理进行中的对话：压缩轮 = 会话内可见的普通 run，"正在整理"态
+   * 驱动源 = 请求注入卡（session/context-injected 帧
+   * source=archive-review-request——archive 行落请求行时发射）——
+   * archive/completed 帧收口。archivePending 供输入框占位与会话头状态条点亮。
    */
   const archiveReviewing = ref<ReadonlySet<DialogId>>(new Set());
   const archivePending = computed(() => {
@@ -335,7 +330,7 @@ export function createFeedCore(
   const activeGroupId = ref('');
   const activeSingleId = ref('');
   /** single 会话 → 目标 Agent（消息 agent_id 的正确身份源；激活 / 帧路由两源经
-   *  registerSingleAgent 登记，cr-2044） */
+   *  registerSingleAgent 登记） */
   const _singleAgent: Record<string, string> = {};
   const activeDialogId = computed<DialogId | null>(() => {
     if (activeSingleId.value) return singleDialog(activeSingleId.value);
@@ -353,7 +348,7 @@ export function createFeedCore(
    * pair = 对端（viewer 相对另一端；非 viewer 对用 streamAgent 兜底）；
    * single = 登记身份（帧路由 / 激活，见 registerSingleAgent）；group = key（gid）。
    * single 末位回落 key（session uuid）仅剩「帧不带 agent 且从未登记」一域——
-   * 首个身份落定时由 registerSingleAgent 就地改写（cr-2044）。
+   * 首个身份落定时由 registerSingleAgent 就地改写。
    */
   function agentKeyOf(id: DialogId): string {
     const { kind, key } = parseDialogId(id);
@@ -376,8 +371,8 @@ export function createFeedCore(
   }
 
   /** 流式帧路由入站：登记 run 目标身份（非 viewer 对桶的身份源）。single 分区
-   *  的帧携带权威 agentId——与激活登记同口回填（cr-2044：后台 run 流进尚未打开
-   *  的会话时激活登记缺席，此前占位只能回落 session key）。 */
+   *  的帧携带权威 agentId——与激活登记同口回填（后台 run 流进尚未打开的会话
+   *  时激活登记缺席，占位只能回落 session key）。 */
   function noteStreamAgent(keys: { dialogId: DialogId; agentId?: string }): void {
     if (!keys.agentId) return;
     const d = ensureById(keys.dialogId);
@@ -397,11 +392,11 @@ export function createFeedCore(
     activeGroupId.value = '';
   }
   /**
-   * single 会话身份登记（激活 / 帧路由两源同口，cr-2044）：身份落定即把此前误打
+   * single 会话身份登记（激活 / 帧路由两源同口）：身份落定即把误打
    * session key 的本地行就地改写。泄漏面 = 登记缺席窗口期建的直播占位 / 收束兜底
    * 行（agentKeyOf 末位回落）——名册查不到即原样显示 uuid，与后来正确行在
-   * buildTurns 按 agent_id 裂成两组；mergeHistory 在途保留 streamingTail 使页内
-   * 刷新换不掉它们，此前只能 F5。只改写 agent_id === 会话 key 的行（真实 agent
+   * buildTurns 按 agent_id 裂成两组；mergeHistory 在途保留 streamingTail，页内
+   * 刷新换不掉它们。只改写 agent_id === 会话 key 的行（真实 agent
    * id 不等于会话 key——命中即误标，无误伤面）。同身份重登记 O(1) 早退（帧热
    * 路径零扫描）。
    */
@@ -431,7 +426,7 @@ export function createFeedCore(
 
   // ── Dialog 基础工具 ──
   function ensureById(id: DialogId): DialogFeed {
-    noteLru(id); // A2 热集新鲜度（访问 = 最近使用）
+    noteLru(id); // 热集新鲜度（访问 = 最近使用）
     if (!dialogs.value[id]) {
       const { kind, key } = parseDialogId(id);
       dialogs.value = {
@@ -442,14 +437,14 @@ export function createFeedCore(
     return dialogs.value[id]!;
   }
   function bump(id: DialogId) {
-    noteLru(id); // A2 热集新鲜度（变更 = 最近使用；每 delta O(1) 重插）
+    noteLru(id); // 热集新鲜度（变更 = 最近使用；每 delta O(1) 重插）
     versionOf(id).value += 1;
-    // ingest 活动打点（cr-1287 P4-2）：一切 rawMessages 变更经本函数——
+    // ingest 活动打点：一切 rawMessages 变更经本函数——
     // 调度器静默判据据此感知「本帧仍在流」（markdown idle-commit 共用）
     markActivity();
-    // 活动 ↔ 存活信号（cr-107 悬挂流探针）：分区任何变更刷新基线；流式中
+    // 活动 ↔ 存活信号（悬挂流探针）：分区任何变更刷新基线；流式中
     // 的分区顺手挂探针（懒启动——每分区至多一个在途，fire 后按需重排）。
-    // 在途判据与 runInFlight 同口径（cr-763）：占位在场即 run 在途——
+    // 在途判据与 runInFlight 同口径：占位在场即 run 在途——
     // 单押 d.streaming 会漏「run-started 丢失但 delta 已建占位」的分区
     //（该形态探针不挂，收尾帧再丢即永悬）。
     const d = dialogs.value[id];
@@ -457,7 +452,7 @@ export function createFeedCore(
       d.lastStreamAt = Date.now();
       if (d.streaming || d.rawMessages.some(m => m.isStreaming)) scheduleStaleProbe(id);
     }
-    // 新帧到达 = 权威 miss 的死行标记作废（本地帧重新自治——cr-756）
+    // 新帧到达 = 权威 miss 的死行标记作废（本地帧重新自治）
     if (authoritativeRuns.value[id] === false) {
       delete authoritativeRuns.value[id];
     }
@@ -469,7 +464,7 @@ export function createFeedCore(
     if (ts > d.lastActivity) d.lastActivity = ts;
     d.lastMessage = { role: 'agent', content: content.slice(0, 80), agentId, ts };
   }  
-  // ── 热集 LRU + 字节预算（session-cache-and-frame-ordering-plan A2）──
+  // ── 热集 LRU + 字节预算 ──
   // dialogs 字典多会话保留（切走不清空）但无上界——多开长会话时 rawMessages
   // + turns memo 无限增长。淘汰策略：
   //   · 新鲜度：ensureById / bump 时 delete+set 重插（Map 迭代序 = LRU 序）；
@@ -483,7 +478,7 @@ export function createFeedCore(
     _lru.delete(id);
     _lru.set(id, undefined);
   }
-  /** 分区驻留字节估算：内容长度求和 ×2（对象化开销近似；量级对齐实测
+  /** 分区驻留字节估算：内容长度求和 ×2（对象化开销近似；量级对齐
    *  rawMessages 对象化 ×1.5 + turns memo +10-20% 的保守上界）。 */
   function estimateDialogBytes(d: DialogFeed): number {
     let n = 0;
@@ -538,14 +533,13 @@ export function createFeedCore(
     let c = _turnsCache.get(id);
     if (!c) {
       c = computed<Turn[]>(() => {
-        void versionOf(id).value; // 依赖登记：仅本分区版本（跨分区 bump 不失效——cr-844）
+        void versionOf(id).value; // 依赖登记：仅本分区版本（跨分区 bump 不失效）
         const d = dialogs.value[id];
         if (!d) return [];
         // run 级流式态参与派生（d.streaming 跨步边界不熄灭，覆盖步间
         // 静默窗口——上一步 after-step 关闭消息级标记后、下一步
         // step-started 前的整个 LLM API 往返期，final 仍须悬置）。
-        // P3-2 cr-1282：引用 diff 派生（前缀消息引用相同 ⇒ 复用旧 Turn
-        // 对象）——签名枚举与手工失效契约整体退役
+        // 引用 diff 派生：前缀消息引用相同 ⇒ 复用旧 Turn 对象
         const state = deriveTurns(_turnsMemo.get(id) ?? null, d.rawMessages, d.streaming);
         _turnsMemo.set(id, state);
         return state.turns;
@@ -599,12 +593,12 @@ export function createFeedCore(
     d.slotOf.clear();
     d.hasMore = false;
     d.offset = 0;
-    _historyOffset[historyKeyOf(id)] = 0; // 轮游标同清：空分区的落地游标必为 0（cr-1646）
+    _historyOffset[historyKeyOf(id)] = 0; // 轮游标同清：空分区的落地游标必为 0
     d.status = 'idle';
     d.streaming = false;
     d.historyFingerprint = undefined; // 重置（归档 compact/编辑后）：下次首屏强制全量
-    d.historySeqHigh = undefined; // B1 水位同清（compact 重写后 seq 空间可能重排）
-    clearRunPhase(id); // 切档/淘汰清场：相位旁带走（cr-1488）
+    d.historySeqHigh = undefined; // seq 水位同清（compact 重写后 seq 空间可能重排）
+    clearRunPhase(id); // 切档/淘汰清场：相位旁带走
     bump(id);
   }
   /** 整体替换 rawMessages（编辑/重新推理等场景） */
@@ -615,19 +609,15 @@ export function createFeedCore(
     bump(id);
   }
 
-  //（cr-1152：cr-1139 锚定未读计数机制（bumpUnread/clearUnread/锚表）
-  //  随未读功能面整体下线删除——徽章消费面（useUnreadBadges/组件角标）
-  //  同批退役。重设计时按服务端原料重建，此处不留死代码。）
-
   // ── 历史分页 ──
   /** 每个 history 目标（session ?? agentId）最新发出的 requestId：响应回显后
    *  与之比对，不匹配即在途旧请求的迟到响应（快速切换/大历史量时响应到达序
    *  ≠ 发送序）——直接丢弃，防止旧分页被当作首屏合并进刚重置的分区。
-   *  cr-1336：键并入视图档（slotKey）——两档行集不同，单槽会让切档前在途的
+   *  键并入视图档（slotKey）——两档行集不同，单槽会让切档前在途的
    *  异档响应顶掉新档 reqId，新档响应反被 stale 守卫丢弃（分区卡 loading /
    *  异档行集合并进本档）。 */
   const _historyReq: Record<string, string> = {};
-  /** reqId → 请求时的视图档（cr-1336）：响应按档位与分区现档比对，不符即弃。
+  /** reqId → 请求时的视图档：响应按档位与分区现档比对，不符即弃。
    *  只靠 slotKey 分槽仍不够——同档旧请求迟到（切走再切回）也要拦。 */
   const histReqView = new Map<string, 'trace' | 'im'>();
   /** 历史请求槽键：视图档是行集维度，参与请求身份 */
@@ -639,7 +629,7 @@ export function createFeedCore(
     return dialogs.value[dialogId]?.viewMode === 'im' ? 'im' : 'trace';
   }
   /** 分区 → history 请求目标键（session ?? 裸 agentId），与 loadHistory 的
-   *  寻址同词表。M19 对桶键统一后 direct 分区的 parsed.key 是对桶键
+   *  寻址同词表。direct 分区的 parsed.key 是对桶键
    *  （alpha|user）：直传会把 conversationId 叠成 bucketKey(viewer, 对桶键)，
    *  且响应路由 directDialog(对桶键) 落进不存在的分区 → mergeHistory 早退，
    *  原分区 status 永久 'loading'——上翻卡「加载历史消息中…」根因（single
@@ -648,12 +638,12 @@ export function createFeedCore(
     const { kind, key } = parseDialogId(dialogId);
     return kind === 'single' ? key : agentKeyOf(dialogId);
   }
-  /** 首屏请求收口（cr-1647）：merged / unchanged / 失败皆计——视图侧补判
+  /** 首屏请求收口：merged / unchanged / 失败皆计——视图侧补判
    *  顶部阈值的信号（见 DialogFeed.firstPageSettleCount）。 */
   function noteFirstPageSettled(d: DialogFeed | undefined): void {
     if (d) d.firstPageSettleCount += 1;
   }
-  /** run 收束 → 重拉首屏。两驱动（cr-94 D1 收敛协议）：
+  /** run 收束 → 重拉首屏。两驱动（收敛协议）：
    *  · session/run-settled 事件（settlement durable 落盘后端确证）→ delay=0
    *    即时重拉——构造保证下无赌窗；
    *  · loop/after-run +500ms 兜底（事件丢失/旧后端/无 journal 直落 run）。
@@ -662,25 +652,25 @@ export function createFeedCore(
    *  loadHistory。 */
   // 无条件重拉（两驱动同覆盖面）：一直开着的会话直播行未经历过历史合并，
   // 不重拉就永远换不成权威收束行（persistedMsgId 缺失 → 分支/编辑/删除
-  // 按钮要刷新页面才出现，2026-09-21 分支功能反馈）。
+  // 按钮要刷新页面才出现）。
   //
-  // B3 缩面（不整除役——服务端锚点操作 singles/fork、session/truncate 按
+  // 缩面（不整除役——服务端锚点操作 singles/fork、session/truncate 按
   // message_id 定位，权威行仍须重拉换取；行级 seq 只是身份锚不是服务端
   // 寻址键）：durable 确证驱动（run-settled，delay=0）刚触发过的分区，
   // after-run 的 500ms 兜底重拉跳过——兜底只服务「run-settled 事件丢失 /
   // 旧后端」的形态，durable 驱动已到场时它是纯冗余往返（fingerprint
   // 短路虽省读，RPC 往返与 requestId 竞态窗口仍在）。
   //
-  // 分区相关性门控（cr-1660）：重拉只对【已落过首屏】的分区生效。后台会话
-  //（定时/子 Agent/别的 Agent 自会话）的收束帧同样广播到前端——此前无条件
-  // 为它重拉首屏：用户从未打开的分区被灌入全量历史（实测某定时会话
+  // 分区相关性门控：重拉只对【已落过首屏】的分区生效。后台会话
+  //（定时/子 Agent/别的 Agent 自会话）的收束帧同样广播到前端——无条件
+  // 为它重拉首屏会把用户从未打开的分区灌入全量历史（某定时会话
   // messages 2.6MB、每次收束拉 100–200KB，随后台 run 频率线性发生，与用户
   // 操作无关）。判据 = 空壳分区（status 仍为 blankDialog 的 idle：从未发过首屏
   // 请求）→ 本地只有直播帧建的行，权威行由用户切入时的首屏请求自然换取，
   // 无需在此预拉。不用 historyFingerprint 判「落过首屏」——它还合取了「服务端
   // 支持指纹」（旧后端 / 桩下首屏落了也为空）。发过首屏的分区不跳（含失败
   // 回落 ready 的）：在途首屏可能早于收束行落盘读文件，重拉顶掉它才能补
-  // persistedMsgId（上方 2026-09-21 原始问题）。
+  // persistedMsgId（见上方无条件重拉）。
   const _durableReloadAt = new Map<DialogId, number>();
   function scheduleSettlementReload(dialogId: DialogId, conversationId: string | undefined, delayMs = 500) {
     const target = dialogs.value[dialogId];
@@ -703,7 +693,7 @@ export function createFeedCore(
     }, delayMs);
   }
 
-  /** 收敛指定分区到服务端权威（cr-107 checkpoint-B/C 共用写口）：force =
+  /** 收敛指定分区到服务端权威（切回重拉与探针判死收敛共用写口）：force =
    *  禁用指纹短路（判死收敛必须拿到权威行；普通切回由 live 判定自动全量）。 */
   function convergeDialog(id: DialogId, force = false): void {
     const { kind, key } = parseDialogId(id);
@@ -716,7 +706,7 @@ export function createFeedCore(
     loadHistory(id, VIEWER_ID.value, agentKeyOf(id), kind === 'single' ? key : undefined, force, true);
   }
 
-  // ── 悬挂流探针（cr-107 checkpoint-C：「临时态等收束」的逃生口）──
+  // ── 悬挂流探针（「临时态等收束」体系的逃生口）──
   // 体系内大量「先临时、后权威」过渡由 after-run / run-settled 重拉收口——
   // 收尾帧永远缺席的悬挂 run（进程重启丢簿记 / 帧丢失无重连信号）会让占位
   // 与忙态无限期残留（发送看门狗只救「无占位」形态，有占位恒判活）。
@@ -739,8 +729,8 @@ export function createFeedCore(
   async function onStaleProbeFire(id: DialogId): Promise<void> {
     _staleProbe.delete(id);
     const d = dialogs.value[id];
-    // 在途判据与挂载同口径（cr-763）：占位在场即探——run-started 丢失但
-    // delta 已建占位的分区此前在此早退，探针白挂。
+    // 在途判据与挂载同口径：占位在场即探——run-started 丢失但
+    // delta 已建占位的分区若在此早退，探针白挂。
     if (!d || !(d.streaming || d.rawMessages.some(m => m.isStreaming))) return;
     // 排程后又有活动（bump 刷新基线）→ 顺延到活动点起算的满阈值
     const idleFor = Date.now() - (d.lastStreamAt ?? 0);
@@ -757,7 +747,7 @@ export function createFeedCore(
       const stats = await rpc.call<{ running?: Array<{ agentId: string; conversationId: string }>; spawning?: string[] }>('conversation/stats');
       const { kind, key } = parseDialogId(id);
       const conv = kind === 'single' ? key : pairConversationKey(key); // 对桶 tilde 形
-      // 定活口径单源（cr-887）：running ∪ spawning——超长拉壳窗不被探针补刀
+      // 定活口径单源：running ∪ spawning——超长拉壳窗不被探针补刀
       live = agentInFlight(stats, agentKeyOf(id), conv);
     } catch {
       return; // 后端不可达：不定罪（悬挂与断网不可区分，重连链 owns 恢复）
@@ -770,7 +760,7 @@ export function createFeedCore(
       return;
     }
     // 权威判死：关停全部临时态（消息级占位 + toolCalls 运行标记——探针
-    // 判死后该分区一切运行态都是死行，cr-763）+ 强制收敛到服务端真相
+    // 判死后该分区一切运行态都是死行）+ 强制收敛到服务端真相
     closeAllStreaming(dd.rawMessages);
     closeRunningToolCalls(dd.rawMessages);
     dd.streaming = false;
@@ -779,23 +769,23 @@ export function createFeedCore(
   }
   /** 历史加载（Port B 直连）：session/history RPC + 轮次 offset → 消息游标换算；
    *  响应处理复用 onHistory（stale 判定/首屏合并/resume 补合全保留）。
-   *  M19：直答会话键 = pairKey(viewer, to)（与后端边界同款推导）；single = sid。 */
+   *  直答会话键 = pairKey(viewer, to)（与后端边界同款推导）；single = sid。 */
   function requestHistoryPage(to: string, session: string | undefined, srcOffset: number, reqId: string, force = false) {
-    // 轮级分页直传（cr-1509）：srcOffset 单位 = 用户轮（服务端 pageByTurns
-    // 同口径）——此前经 historyPage/historyServed 把轮 offset 换算成行 offset
-    // （limit=50 行 + 已服务行数游标），大 run 一页可能只含 1 轮、短回复
-    // 一页 30 轮，页大小语义漂移；现由服务端按轮精确切页。
+    // 轮级分页直传：srcOffset 单位 = 用户轮（服务端 pageByTurns
+    // 同口径）——不把轮 offset 换算成行 offset（limit=50 行 + 已服务行数
+    // 游标）：那会让大 run 一页可能只含 1 轮、短回复一页 30 轮，页大小
+    // 语义漂移；由服务端按轮精确切页。
     const conversationId = session ?? bucketKey(VIEWER_ID.value, to);
-    // 视图档（cr-1326 P2）：im 档请求投递事实流（服务端 fold im 投影——
+    // 视图档：im 档请求投递事实流（服务端 fold im 投影——
     // 终稿剥 steps/剔注入卡）；trace 缺省不带 view（chat 档——现状行为）
     const fpDialogId = session ? singleDialog(session) : directDialog(to);
     const viewKind = viewOf(fpDialogId) === 'im' ? 'im' : undefined;
-    // cr-1336：档位随 reqId 登记（响应侧校验；调用方已登记则同值幂等）
+    // 档位随 reqId 登记（响应侧校验；调用方已登记则同值幂等）
     histReqView.set(reqId, viewKind ?? 'trace');
-    // fingerprint 短路（2026-09-19）：首屏请求带分区现有指纹——文件未变时
+    // fingerprint 短路：首屏请求带分区现有指纹——文件未变时
     // 服务端 unchanged 轻载荷，本地分区原样保留（内容仍是最新：切走期间的
     // 新消息经 WS 直播帧持续路由进分区，不依赖历史通道）。
-    // 两条禁用短路（cr-107 checkpoint-B）：
+    // 两条禁用短路：
     //   · live 分区（流式中/占位/未闭合工具行）——unchanged 会原样保留可能
     //     帧丢失的临时态（重连窗口漏扫/多端竞态），live 重入一律全量：切回
     //     时点 = 确定性收敛点，服务端真相覆盖本地（对齐合并归 mergeHistory）；
@@ -808,13 +798,13 @@ export function createFeedCore(
       conversationId,
       turns: HISTORY_PAGE_SIZE,
       turnOffset: srcOffset,
-      // 步摘要档（cr-1511）：收起态只要小字段；展开链栏时按 run 懒加载全量
+      // 步摘要档：收起态只要小字段；展开链栏时按 run 懒加载全量
       steps: 'summary',
       ...(fp !== undefined ? { fingerprint: fp } : {}),
       ...(viewKind !== undefined ? { view: viewKind } : {}),
     })
       .then((r) => {
-        // cr-1336 档位校验：响应档位 ≠ 分区现档（切档前发出 / 切走后迟到）→
+        // 档位校验：响应档位 ≠ 分区现档（切档前发出 / 切走后迟到）→
         // 整响应弃用。同档行集不同档互不兼容——错档合并会把轨迹行写进 IM
         // 分区（双视图切换的脏数据根因）；分区状态由新档请求自身收口。
         const reqView = histReqView.get(reqId) ?? 'trace';
@@ -825,7 +815,7 @@ export function createFeedCore(
           return;
         }
         // 指纹命中：分区已是最新（status 回 ready；rawMessages 与分页状态原样
-        // 保留——首屏在途期间它们本就未动，cr-1646）。迟到的旧首屏（同槽已有
+        // 保留——首屏在途期间它们本就未动）。迟到的旧首屏（同槽已有
         // 更新的在途请求——重入的 loadHistory）不碰分区：置 ready 会提前解开
         // 新请求的互斥，状态归新请求收口。
         if (r.unchanged === true) {
@@ -849,32 +839,32 @@ export function createFeedCore(
           agentId: to,
           ...(session ? { session } : {}),
           requestId: reqId,
-          // 首屏/续拉身份 + 轮游标随请求显式携带（cr-1646：此前借「轮游标 === 0」
-          // 判首屏——在途期间游标不再预清，不能兼任请求身份）
+          // 首屏/续拉身份 + 轮游标随请求显式携带（轮游标在途期间不预清，
+          // 不能借「=== 0」兼任首屏判据）
           firstPage: srcOffset === 0,
           turnOffset: srcOffset,
-          // 服务端分页回显（M16）：hasMore = offset+limit < total（原始记录
+          // 服务端分页回显：hasMore = offset+limit < total（原始记录
           // 口径，精确）。透传给 mergeHistory 优先于页内 viewer 消息数
           // 启发式——single 机制驱动会话（timer/goal/子 Agent 接力）尾部
           // 整页可无 viewer 消息，启发式误判「没有更早历史」→ 上翻续拉
-          // 被 hasMore 守卫挡死（2026-09-15 反馈：single 只见尾部消息）。
+          // 被 hasMore 守卫挡死（single 会话只见尾部消息）。
           ...(typeof r.hasMore === 'boolean' ? { serverHasMore: r.hasMore } : {}),
         });
       })
       .catch((err: unknown) => {
         logger.warn('[FeedStore] 历史加载失败', err);
         const reqView = histReqView.get(reqId) ?? 'trace';
-        histReqView.delete(reqId); // cr-1336：失败路径同清档位表
+        histReqView.delete(reqId); // 失败路径同清档位表
         const dialogId = session ? singleDialog(session) : directDialog(to);
         // 被更新的在途请求顶掉的旧请求失败：不碰分区（置 ready 会提前解开新
         // 请求的互斥），状态归新请求收口。本地行与分页状态在途期间未动，失败
-        // 无需回滚（cr-1646）
+        // 无需回滚
         const d = dialogs.value[dialogId];
         if (_historyReq[slotKey(session ?? to, reqView)] === reqId) {
           if (d && (d.status === 'loading' || d.status === 'converging')) d.status = 'ready';
           if (srcOffset === 0) noteFirstPageSettled(d);
         }
-        // 首屏失败重试一次（2026-09-21 反馈 #3）：静默 ready + 空会话 = 刷新后
+        // 首屏失败重试一次：静默 ready + 空会话 = 刷新后
         // 「没回放前面 steps」的主要形态（run 进行中 journal 回放全依赖此
         // 请求）。重试复用同 reqId（stale 守卫天然放行）；再失败维持静默
         // ——切会话/收束 settlement 会再拉。
@@ -888,7 +878,7 @@ export function createFeedCore(
   }
 
   /** 首屏装载入口（切会话 / 重连对账 / 收束收敛共用）。分页状态（hasMore /
-   *  轮游标）在途期间不动（cr-1646，取代 cr-1641 的「预清 + 未落地回滚」）：
+   *  轮游标）在途期间不动：
    *  它们是落地状态，由应答结局定稿——整体替换落地归零（mergeHistory）、
    *  更早页保留时原样、unchanged / 失败时本地行未动故状态亦不动。在途互斥
    *  由 status 挡（loadMoreHistory 不与对账竞写）。 */
@@ -897,7 +887,7 @@ export function createFeedCore(
     d.status = silent ? 'converging' : 'loading';
     const key = session ?? to;
     const reqId = uid('histreq');
-    // cr-1336：请求身份含视图档（slotKey）——异档在途请求不互踩
+    // 请求身份含视图档（slotKey）——异档在途请求不互踩
     const vk = viewOf(dialogId);
     _historyReq[slotKey(key, vk)] = reqId;
     histReqView.set(reqId, vk);
@@ -907,7 +897,7 @@ export function createFeedCore(
   }
 
   /**
-   * 步懒加载（cr-1511）：链栏展开时按 run 拉全量 steps，换身该 run 的摘要
+   * 步懒加载：链栏展开时按 run 拉全量 steps，换身该 run 的摘要
    * 行（stepsLazy 标记——服务端 steps:'summary' 投影展开）。匹配键：
    * assistant 行 = stepId（v2 步恒带；缺席按 run 内步序兜底）；tool 行 =
    * tool_call_id。换身面：assistant 行 content/thinking/toolCalls[].arguments；
@@ -972,11 +962,11 @@ export function createFeedCore(
     }
   }
 
-  /** 视图档设置（cr-1326 dual-view P2；cr-1750 由 toggle 改显式目标档——头部
-   *  视图选择器按值派发，同档重选 no-op）：trace（轨迹——run 因果，现状
-   *  UI）/ im（投递事实流——fold im 档）。换档 = 重拉首屏（行键族同源：
-   *  im 行与 trace 行同 turnId/run——mergeHistory 双键去重换血，直播行
-   *  不动）。仅 pair/single 分区（group 分区内容源 = post 行，IM 即现状）。 */
+  /** 视图档设置（显式目标档——头部视图选择器按值派发，同档重选 no-op）：
+   *  trace（轨迹——run 因果，现状 UI）/ im（投递事实流——fold im 档）。
+   *  换档 = 重拉首屏（行键族同源：im 行与 trace 行同 turnId/run——
+   *  mergeHistory 双键去重换血，直播行不动）。仅 pair/single 分区
+   *  （group 分区内容源 = post 行，IM 即现状）。 */
   function setViewMode(dialogId: DialogId, mode: ViewMode): void {
     const { kind, key } = parseDialogId(dialogId);
     if (kind === 'group') return;
@@ -984,10 +974,10 @@ export function createFeedCore(
     if (!d || d.viewMode === mode) return;
     d.viewMode = mode;
     d.historyFingerprint = undefined; // 换档必全量——指纹是 chat 档行的指纹
-    // 换投影 = 换血（cr-1331）：首屏只拉 HISTORY_PAGE_SIZE 条，其余靠 mergeHistory
+    // 换投影 = 换血：首屏只拉 HISTORY_PAGE_SIZE 条，其余靠 mergeHistory
     // 保留本地行——不先清场会让轨迹档的带 steps 行残留在 IM 档（「思考过程 · N 步」
     // 折叠链照显）。resetDialog 清空后首屏重建，两档各自纯净。
-    // cr-1488：换档只换内容投影，不改「run 是否在途」——resetDialog 会连带
+    // 换档只换内容投影，不改「run 是否在途」——resetDialog 会连带
     // 清 streaming/相位戳/工具在途集（那是给淘汰/归档清场用的），切档后现场
     // 态必须原样恢复，否则 dock 在切档瞬间熄灭、且若落在长工具窗口（只有
     // progress 帧）会持续熄灭到下一步。
@@ -1024,8 +1014,8 @@ export function createFeedCore(
     if (!d) return null;
     const mergeT0 = performance.now();
     d.status = 'ready';
-    // 更早页保留（cr-1646）：首屏只换首屏区间——已上翻续拉加载的更早页行原位
-    // 保留（run 收束重拉 / 重连对账 / 切回重入此前整体替换：「上翻阅读中收束
+    // 更早页保留：首屏只换首屏区间——已上翻续拉加载的更早页行原位
+    // 保留（run 收束重拉 / 重连对账 / 切回重入若整体替换：「上翻阅读中收束
     // → 历史塌回最近一页」）。连续性判据见 olderPrefixOf；无重叠 = 无法对齐 →
     // 整体替换。
     const older = isFirstPage ? olderPrefixOf(msgs, d.rawMessages) : [];
@@ -1044,7 +1034,7 @@ export function createFeedCore(
     // 首屏整体替换前，保留活跃 run 的直播行。直播行是工具结果的【唯一】载体
     // ——后端 run 进行中只落 partial 检查点行（result 恒 null，结果在收束行
     // 才落盘），整体替换若丢直播行：已完成步的工具卡永久转圈、续流新步正常
-    // OK——同名工具连排时视觉即"同一调用两张卡"（2026-09-04 反馈）。
+    // OK——同名工具连排时视觉即"同一调用两张卡"。
     // 保留范围 = 本 run 全部直播行（最后一条 viewer 消息之后，不只流式占位
     // ——已完成步的直播结果同样只在内存里）；历史页中同 run 的行按键识别
     // 剔除，防同一调用两张卡。
@@ -1060,19 +1050,17 @@ export function createFeedCore(
           if (d.rawMessages[i].agent_id === VIEWER_ID.value) { lastUserIdx = i; break; }
         }
         streamingTail = d.rawMessages.slice(lastUserIdx + 1);
-        // ── P3-1 键控单机制（cr-1281）：直播/历史合并对齐只认身份键 ──
+        // ── 键控单机制：直播/历史合并对齐只认身份键 ──
         // 键族 = 注入行 injectionId（→persistedMsgId 同锚）/ 工具行
         // tool_call_id / agent 步行 stepId（absorbLongerInto 长度取胜回写保
-        // 全内容）。四代内容猜测层积（内容前缀互验 / 内容配额抵扣 / 内容
-        // 等值兜底 / liveRunInFlight 死变量）退役；同锚覆盖兜底与影子断言
-        // 亦已删（cr-1294——双静态扫描零命中，缺键行统一保留）。缺键历史
-        // 行不猜——保留至收束（run/settled delay=0）重拉换权威行（宁重不丢）。
+        // 全内容）。缺键历史行不猜——保留至收束（run/settled delay=0）重拉换
+        // 权威行（宁重不丢）。
         const liveIds = new Set(streamingTail.map(m => m.tool_call_id).filter((x): x is string => !!x));
         const liveStepIds = new Map<string, ChatMessage>();
         for (const m of streamingTail) {
           if (m.role === 'agent' && typeof m.stepId === 'string' && m.stepId) liveStepIds.set(m.stepId, m);
         }
-        // 长度取胜回写（P3-2 cr-1282 换身式）：journal 全量比直播占位长（断线
+        // 长度取胜回写（换身式）：journal 全量比直播占位长（断线
         // 丢帧）时把完整内容搬进占位——占位是唯一流式载体（后续 delta 只认
         // 它），历史行丢弃后其内容必须在此保全，否则本步只剩部分内容。
         // 返回新身（不可变消息），调用方经 reviseMsg 写回分区并刷新索引。
@@ -1085,7 +1073,7 @@ export function createFeedCore(
           if (hist.content.length > hit.content.length) next = { ...next, content: hist.content };
           return next;
         };
-        // 同锚注入行吸收（cr-767；P3-2 换身式）：注入行正文的唯一载体 = 历史
+        // 同锚注入行吸收（换身式）：注入行正文的唯一载体 = 历史
         // 行（直播帧按瘦身纪律不广播 contextContent）——同锚命中不能只丢历
         // 史行，须先把 contextContent 补进直播行（否则 run 存续期间注入卡裸
         // label、点击无反应）。
@@ -1093,16 +1081,13 @@ export function createFeedCore(
         for (const m of streamingTail) {
           if (m.role === 'event' && m.persistedMsgId) liveEventById.set(m.persistedMsgId, m);
         }
-        // 同锚覆盖兜底已删（cr-1294 anchor-cover 删除批）：cr-1281 观察
-        // 窗关闭（双静态扫描零命中——275 会话 + 全根 1440 会话生产形态 0 候
-        // 选），键控单机制终态收敛为「键命中即吸收，缺键保留（收束重拉换
-        // 权威行）」。同锚无键终稿行此后不再丢弃——宁重不丢语义的统一。
+        // 同锚无键终稿行不丢弃——宁重不丢。
         msgs = msgs.filter(m => {
           // 注入行：injectionId 贯通——同锚即同一份注入事实，直播行承载位
           // 次，历史行丢弃；正文吸收先行（历史值不回卷直播值）。
           if (m.role === 'event' && m.persistedMsgId && liveEventById.has(m.persistedMsgId)) {
             const live = liveEventById.get(m.persistedMsgId);
-            // cr-1581：附件同吸收（注入卡图片面——历史行是附件唯一载体，同 contextContent）
+            // 附件同吸收（注入卡图片面——历史行是附件唯一载体，同 contextContent）
             if (live && ((m.contextContent !== undefined && live.contextContent === undefined) || (m.files !== undefined && live.files === undefined))) {
               const swapped = reviseMsg(dialogId, live.id, (x) => ({
                 ...x,
@@ -1125,13 +1110,12 @@ export function createFeedCore(
             return false;
           }
           // 缺键历史行：不猜——保留（收束重拉 delay=0 兜底换权威行）。
-          //（同锚覆盖兜底已随 cr-1294 删除——观察窗关闭零命中）
           return true;
         });
       }
     }
-    // 首屏未落盘 viewer 消息保护（2026-09-21 反馈 #1：新会话发送后切走再切回，
-    // 用户消息丢失）：本地已上屏的 viewer 气泡若 incoming 中无同内容行
+    // 首屏未落盘 viewer 消息保护（新会话发送后切走再切回，用户消息会丢失）：
+    // 本地已上屏的 viewer 气泡若 incoming 中无同内容行
     // （后端 record+flushBestEffort 异步——首次 flush 前 records() 读不到），
     // 整体替换会把它吃掉，直到收束 settlement 重拉才回来——中途整段缺失。
     // 保护范围 = streamingTail 锚点（最后一条 viewer 消息）本身：run 进行中
@@ -1141,11 +1125,11 @@ export function createFeedCore(
     // 只保护本地行（persistedMsgId 缺席——chatStore 发送时刻意不设）：带服务端
     // 锚的行来自历史页 = 已落盘，不在首屏只因分页（切走期间追加整页以上的轮，
     // 页界漂移把它挤出首屏）——复制保护会在整体替换后留下一条无锚副本，上翻
-    // 到它真正的页时双现（cr-1646）。
-    // cr-1912 身份互认：webui 运营者前台（cr-1898）的发言经入站链落账，服务端
-    // 恒无 viewer 行——同一事实的形态是通信卷 im-inbound 卡（payload.platformMessageId
-    // = 本地行 id）。此前只认 viewer 行，判定会话里本地「介入」气泡被保护拷贝、与
-    // 入站卡双现直到刷新。入站卡已在页内 = 已落盘，同样不拷贝。
+    // 到它真正的页时双现。
+    // 身份互认：webui 运营者前台的发言经入站链落账，服务端恒无 viewer 行
+    // ——同一事实的形态是通信卷 im-inbound 卡（payload.platformMessageId
+    // = 本地行 id）。只认 viewer 行会让判定会话里本地「介入」气泡被保护拷贝、
+    // 与入站卡双现。入站卡已在页内 = 已落盘，同样不拷贝。
     if (isFirstPage) {
       let anchor: ChatMessage | null = null;
       for (let i = d.rawMessages.length - 1; i >= 0; i--) {
@@ -1161,7 +1145,7 @@ export function createFeedCore(
         if (!inIncoming) {
           const copy = { ...anchor };
           (copy as any).persistedMsgId = undefined; // 本地行无服务端 id：防与后续历史行去重互吞
-          // 按 timestamp 插入正确位置（2026-09-24 首条消息错位修复）：run 进行中
+          // 按 timestamp 插入正确位置（防首条消息错位）：run 进行中
           // 保护拷贝其后接 streamingTail，尾部即正确；run 空闲时（streamingTail
           // 空、后端 flush 延迟窗口的首屏合并）incoming 里可能已有更晚的行
           //（agent 收束行已落盘而 viewer 行 flush 未完成）——无条件追加尾部
@@ -1179,18 +1163,18 @@ export function createFeedCore(
     }
     // 更早页保留时按续拉语义并集（首屏在前、更早页在后，去重 + 时序排序）
     const deduped = mergeHistoryPage(msgs, older.length > 0 ? older : d.rawMessages, isFirstPage && older.length === 0);
-    // 直播尾重取（P3-2 cr-1282）：filter 期间的吸收换身写进了分区槽位——
+    // 直播尾重取：filter 期间的吸收换身写进了分区槽位——
     // streamingTail 是换身前的旧引用切片，须按 id 重取新身防吸收丢失
     const tailFresh = streamingTail.map((m) => d.rawMessages[d.slotOf.get(m.id) ?? -1]?.id === m.id
       ? d.rawMessages[d.slotOf.get(m.id)!] : m);
-    // 首屏：历史块 + 活跃 run 直播尾按**时间序**归并（cr-707）——原样拼接会把
+    // 首屏：历史块 + 活跃 run 直播尾按**时间序**归并——原样拼接会把
     // 直播期已上屏的注入行整体押到历史块之后（注入卡「始终在最下方」的根因）
     const nextRaw = isFirstPage
       ? (tailFresh.length > 0 && !deduped.some(m => m.isStreaming) ? mergeTimeOrdered(deduped, tailFresh) : deduped)
       : deduped;
     d.rawMessages = nextRaw.map(freezeMsg);
     rebuildSlots(d);
-    // B1 行级 seq 水位维护：页内 max(seq) 只增不减（重放/回退页不拉低水位）
+    // 行级 seq 水位维护：页内 max(seq) 只增不减（重放/回退页不拉低水位）
     for (const m of nextRaw) {
       if (typeof (m as { seq?: unknown }).seq === 'number') {
         const s = (m as { seq: number }).seq;
@@ -1198,21 +1182,21 @@ export function createFeedCore(
       }
     }
     // 首屏落地：重置 resume 合并标记（切走再切回/刷新竞态后允许按快照重新
-    // 合并）+ 收口计数（视图侧补判顶部阈值，cr-1647）
+    // 合并）+ 收口计数（视图侧补判顶部阈值）
     if (isFirstPage) {
       resumeMerged.delete(dialogId);
       noteFirstPageSettled(d);
     }
     bump(dialogId);
-    maybeEvict(); // A2：热集增长主路径——首屏/续拉合并后对账淘汰
+    maybeEvict(); // 热集增长主路径——首屏/续拉合并后对账淘汰
     traceSwitch('merge', `${dialogId} ${isFirstPage ? '首屏' : '续拉'}${older.length > 0 ? `（保留更早页 ${older.length} 条）` : ''} → ${nextRaw.length} 条，merge 耗时 ${(performance.now() - mergeT0).toFixed(1)}ms`);
     return d;
   }
 
-  /** 对外单值：当前活跃 dialog 的加载态（兼容旧接口）。加载态三档（cr-793）：
+  /** 对外单值：当前活跃 dialog 的加载态（兼容旧接口）。加载态三档：
    *  'loading'     = 用户可见加载（切会话首屏装载/上翻分页）——点亮「加载历史消息」
    *                 指示器与装载 watch；
-   *  'converging'  = 后台静默收敛（cr-793）——run 收束/settlement/重连/链路重同步
+   *  'converging'  = 后台静默收敛——run 收束/settlement/重连/链路重同步
    *                 的首屏重拉对账。此时消息内容已在屏上，对用户而言没有「正在
    *                 加载」的事实：不点亮指示器、不触发滚底/自动续拉，行为与
    *                 ready 等价。互斥锁语义保留（≠'ready' 即挡 loadMoreHistory），
@@ -1232,9 +1216,9 @@ export function createFeedCore(
       const data = await fetchGroupHistory(groupId, 0, 50, rpc);
       const msgs = data.messages.map(m => historyRowToChatMessage(m, { idPrefix: 'grp' }));
       const liveTail = d.rawMessages.slice(preLen);
-      // 更早页保留（cr-1646，同 mergeHistory）：已上翻加载的更早页不随首屏重载丢弃
+      // 更早页保留（同 mergeHistory）：已上翻加载的更早页不随首屏重载丢弃
       const older = olderPrefixOf(msgs, d.rawMessages);
-      // 活尾部与新页双键去重后时序归并（cr-1555：群行历史/直播同键 =
+      // 活尾部与新页双键去重后时序归并（群行历史/直播同键 =
       // requestId——fetch 窗口内已上屏且已落账的行不双显）
       d.rawMessages = mergeHistoryPage(msgs.map(freezeMsg), [...older, ...liveTail], false);
       rebuildSlots(d);
@@ -1246,7 +1230,7 @@ export function createFeedCore(
       }
       d.status = 'ready';
       bump(dialogId);
-      maybeEvict(); // A2：群历史整页装载同样计入热集
+      maybeEvict(); // 群历史整页装载同样计入热集
     } catch {
       d.status = 'ready';
     }
@@ -1275,20 +1259,20 @@ export function createFeedCore(
   // ── pair（Agent 会话对只读视角）：REST /api/history 分页灌入分区 ──
   const PAIR_HISTORY_PAGE_SIZE = 50;
 
-  /** 加载会话对历史（首屏：整体替换；a/b 端点任意顺序；cr-1326 P2 im 档透传）。
-   *  cr-1328 P4a：member 流形态（对话键 = gid~member 原序——键库规格 member
-   *  恒最右，不能过 sort 重排）经 convKey 直传寻址。 */
+  /** 加载会话对历史（首屏：整体替换；a/b 端点任意顺序；im 档透传）。
+   *  member 流形态（对话键 = gid~member 原序——键库规格 member 恒最右，
+   *  不能过 sort 重排）经 convKey 直传寻址。 */
   async function loadPairHistory(dialogId: DialogId, a: string, b: string, silent = false, convKey?: string) {
     const d = ensureById(dialogId);
     d.status = silent ? 'converging' : 'loading';
-    // cr-1337：请求时档位快照——响应落地前再比对（首屏是整体替换，异档
+    // 请求时档位快照——响应落地前再比对（首屏是整体替换，异档
     // 响应会整段覆盖本档行集；pair 面与 single/direct 面同款竞态）
     const reqView = d.viewMode;
     try {
       const data = await fetchPairHistory(a, b, PAIR_HISTORY_PAGE_SIZE, 0, rpc, d.viewMode === 'im' ? 'im' : undefined, convKey);
       if (viewOf(dialogId) !== reqView) return; // 档位已变：整响应弃用
       const msgs = data.messages.map(m => historyRowToChatMessage(m, { idPrefix: 'pair', fallbackAgentId: a }));
-      // 更早页保留（cr-1646，同 mergeHistory）：已上翻加载的更早页不随首屏重载丢弃
+      // 更早页保留（同 mergeHistory）：已上翻加载的更早页不随首屏重载丢弃
       const older = olderPrefixOf(msgs, d.rawMessages);
       d.rawMessages = older.length > 0
         ? mergeHistoryPage(msgs.map(freezeMsg), older, false)
@@ -1305,11 +1289,11 @@ export function createFeedCore(
   }
 
   /** 上翻加载更早会话对历史：前插并返回新增消息（调用方保持滚动位置）；
-   *  cr-1328 P4a：convKey = 成员流原序键透传 */
+   *  convKey = 成员流原序键透传 */
   async function loadOlderPairHistory(dialogId: DialogId, a: string, b: string, convKey?: string): Promise<ChatMessage[] | null> {
     const d = dialogs.value[dialogId];
     if (!d || d.status === 'loading' || d.status === 'converging' || !d.hasMore) return null;
-    const reqView = d.viewMode; // cr-1337：档位快照（同 loadPairHistory）
+    const reqView = d.viewMode; // 档位快照（同 loadPairHistory）
     try {
       const data = await fetchPairHistory(a, b, PAIR_HISTORY_PAGE_SIZE, d.offset, rpc, d.viewMode === 'im' ? 'im' : undefined, convKey);
       if (viewOf(dialogId) !== reqView) return null;
@@ -1326,7 +1310,7 @@ export function createFeedCore(
     }
   }
 
-  /** 群成员轨迹下钻（cr-1328 P4a）：开 pair 只读视角承载成员流（gid~member
+  /** 群成员轨迹下钻：开 pair 只读视角承载成员流（gid~member
    *  原序键——键库规格 member 恒最右，sort 重排会指错目录）。分区键 =
    *  pairDialog(gid, member)——g- 前缀与真实 agent 对桶不撞（键库 group
    *  词形）。渲染复用 pair 只读面（思维链/工具卡/折叠栏全套）。 */
@@ -1363,7 +1347,7 @@ export function createFeedCore(
     if (active) markActive();
     const d = ensureById(id);
     d.streaming = true;
-    // 重复 step.start（WS 重连重放/事件重发）不再追加第二个空占位——
+    // 重复 step.start（WS 重连重放/事件重发）不追加第二个空占位——
     // 空占位叠加即"测/测试双气泡"问题的另一入口
     const msgs = d.rawMessages;
     const last = msgs.at(-1);
@@ -1378,21 +1362,21 @@ export function createFeedCore(
       asst.runStartAt = d.runStartAt;
       pushMsg(d, asst);
     }
-    // 身份贯通：stepId 驻留载体 + carrier 索引登记（后续 delta 帧 O(1) 直达
-    // ——取代 lastStreaming 位置扫描）。同一 run 的多步各自独立条目；重放
+    // 身份贯通：stepId 驻留载体 + carrier 索引登记（后续 delta 帧 O(1) 直达，
+    // 不走 lastStreaming 位置扫描）。同一 run 的多步各自独立条目；重放
     //（同 stepId 已登记）保持原对象不换。
     if (stepKeys?.stepId) {
       if (!asst.stepId) asst = reviseMsg(id, asst.id, (x) => ({ ...x, stepId: stepKeys.stepId })) ?? asst;
-      // cr-1289 直播键落位：runId 驻留载体（步帧 meta 恒带——stepId 前缀的
-      // 显式形）。驻留后 buildTurns runsInWindow/lastTurn.runId 直读命中——
-      // 直播窗口的 run 键挂靠（P3-4）与同 run 拆轮豁免不再依赖历史合并后的
-      // 键补；turnId 派生 = run（fold 投影同语义：run 承载行 = run）。
+      // runId 驻留载体（步帧 meta 恒带——stepId 前缀的显式形）。驻留后
+      // buildTurns runsInWindow/lastTurn.runId 直读命中——直播窗口的 run
+      // 键挂靠与同 run 拆轮豁免不依赖历史合并后的键补；turnId 派生 = run
+      //（fold 投影同语义：run 承载行 = run）。
       if (stepKeys.runId && !asst.runId) {
         asst = reviseMsg(id, asst.id, (x) => ({ ...x, runId: stepKeys.runId, turnId: stepKeys.runId })) ?? asst;
       }
       const st = streamOf(streams, id);
-      // 相位标志按步重置：StreamState 寿命已延至 run 收束（delta-end 不再
-      // 丢弃——carrier 要活到步收束），sawReasoning/sawText/sawToolCall 若
+      // 相位标志按步重置：StreamState 寿命延至 run 收束（delta-end 不丢弃
+      // ——carrier 要活到步收束），sawReasoning/sawText/sawToolCall 若
       // 不在此清零，第二步起思考计时起点与 textBeforeTools 自判全部失效
       //（改造前每步全新 state 天然重置；同 stepId 重放不重置——相位沿用）
       if (st.phaseStepId !== stepKeys.stepId) {
@@ -1416,7 +1400,7 @@ export function createFeedCore(
     const msgs = d.rawMessages;
     // 身份贯通：优先按本步 stepId 定位载体（收束的就是发出它的那一步）；
     // miss 回落 lastStreaming（旧后端帧）。步收束即从 carrier 索引摘除
-    // ——后续帧（下一步）不再命中本条
+    // ——后续帧（下一步）不命中本条
     const st = streams.get(id);
     const asst = (stepKeys?.stepId && st?.carrier.get(stepKeys.stepId)) || lastStreaming(msgs, 'agent');
     if (asst) reviseMsg(id, asst.id, (x) => ({ ...x, isStreaming: false }));
@@ -1451,7 +1435,7 @@ export function createFeedCore(
       if (hit) return hit;
     }
     const fallback = lastStreaming(msgs, 'agent');
-    // cr-1200 跨步冒领防护：回落命中【驻留了别步 stepId】的载体 = 步边界
+    // 跨步冒领防护：回落命中【驻留了别步 stepId】的载体 = 步边界
     // 乱序形态（上一步收束帧 step/journaled 丢失/迟到，下一步 delta 已另
     // 立载体在流）——不冒领不登记：终值帧（onMessageEnd）打到他步载体上
     // 会以全量替换把两个步的内容一并抹掉（「思考+正文消失、只剩工具卡」
@@ -1531,9 +1515,9 @@ export function createFeedCore(
     if (!asst) return;
     // 身份贯通驻留：步终值把 stepId 盖到载体上——settlement 重拉时
     // 历史行（steps[].stepId 展开）与本条直播行按键互认（mergeHistory 键控）
-    // P3-2 cr-1282：步终值全量替换 = 单次换身（draft 内取 x 现值兜底）
-    // cr-1289 直播键落位：runId/turnId 同驻（终值帧带键时补——onStepStart
-    // 未驻留的场景：journal 兜底建卡路径 / 旧载体复用）。
+    // 步终值全量替换 = 单次换身（draft 内取 x 现值兜底）
+    // runId/turnId 同驻（终值帧带键时补——onStepStart 未驻留的场景：
+    // journal 兜底建卡路径 / 旧载体复用）。
     const bumpPreview = reviseMsg(id, asst.id, (x) => ({
       ...x,
       ...(stepKeys?.stepId ? { stepId: stepKeys.stepId } : {}),
@@ -1579,7 +1563,7 @@ export function createFeedCore(
         }
       }
       closeAllStreaming(msgs);
-      clearRunPhase(id); // 错误路径 = run 边界：相位旁带整清（cr-1488）
+      clearRunPhase(id); // 错误路径 = run 边界：相位旁带整清
     }
     // 与持久化统一：role='error' 走红色错误分隔符（buildTurns 独立 system turn）
     append(id, {
@@ -1587,27 +1571,27 @@ export function createFeedCore(
       isStreaming: false, timestamp: Date.now(),
     });
   }
-  // ── 工具占位（preparing）与最短转圈（2026-09-13 反馈修复）──
+  // ── 工具占位（preparing）与最短转圈 ──
   //
-  // 反馈现象：「前端不存在工具消息的 running 等待状态，只有工具执行完才
-  // 出现」。链路核对结论：running 态机制上存在，但可见窗口极窄——
+  // 问题形态：「前端不存在工具消息的 running 等待状态，只有工具执行完才
+  // 出现」。running 态机制上存在，但可见窗口极窄——
   //   ① llm/delta 工具分片阶段（模型流式生成参数，通常数秒——一个 step
-  //     的大头）此前只累积不建卡：思考已闭合、正文常为空 → 界面纯静默；
+  //     的大头）若只累积不建卡：思考已闭合、正文常为空 → 界面纯静默；
   //   ② 本地快工具（read/glob/math 等）执行毫秒级，delta-end → after-execute
   //     几乎同批到达，Vue 同一渲染批次提交「建占位 + 写终态」——首帧
   //     paint 出来就是已完成，dots 中间态在 paint 层面从未存在过。
   //
-  // 修复（两件）：
-  //   A. 参数阶段占位：首个工具分片到达即建 preparing 卡（2026-09-04
-  //     同名并行调用错位的教训——preparing 升级按 name 匹配最后一条流式
-  //     tool 会抢错；本次占位本身仍按 index 建/升级。id 判定改累积式（对齐
-  //     chat() 聚合器）：id/name 分片各自到达即记，双全才建卡——provider
-  //     拆片（id 先于 name 到达或反之）也能建卡，幻影分片（id/name 空
-  //     冲洗片）不建卡。分片已带 provider 真 id 时卡片直接用真 id（无
-  //     "prep 占位 → delta-end 升级"窗口）；占位 id 仅作无早期 id provider
-  //     的兜底，升级按 id 精确配对优先、name 配对兜底）；
+  // 对策（两件）：
+  //   A. 参数阶段占位：首个工具分片到达即建 preparing 卡（preparing 升级
+  //     按 name 匹配最后一条流式 tool 会抢错同名并行调用；占位本身按 index
+  //     建/升级。id 判定累积式（对齐 chat() 聚合器）：id/name 分片各自到达
+  //     即记，双全才建卡——provider 拆片（id 先于 name 到达或反之）也能
+  //     建卡，幻影分片（id/name 空冲洗片）不建卡。分片已带 provider 真 id
+  //     时卡片直接用真 id（无"prep 占位 → delta-end 升级"窗口）；占位 id
+  //     仅作无早期 id provider 的兜底，升级按 id 精确配对优先、name 配对
+  //     兜底）；
   //   B. 最短转圈：onToolEnd 若距占位建立不足 TOOL_MIN_SPIN_MS 则延迟关闭
-  //      （保证 dots 至少可见一瞬——快工具的终态不再瞬间吞掉运行态）。
+  //      （保证 dots 至少可见一瞬——快工具的终态不会瞬间吞掉运行态）。
   //      数据先落（content/running 即写），只延迟视觉关停；after-step /
   //      after-run / 中断 / 重连等边界事件强制 flush，防止 300ms 悬挂
   //      破坏「步终值全量替换」与收束重拉的时序假设。
@@ -1680,7 +1664,7 @@ export function createFeedCore(
     const d = ensureById(id);
     const msgs = d.rawMessages;
     const asst = lastStreaming(msgs, 'agent');
-    /** 换身改写宿主步 toolCalls（P3-2 cr-1282：数组级重建） */
+    /** 换身改写宿主步 toolCalls（数组级重建） */
     const withToolCalls = (mut: (tcs: any[]) => any[]) => {
       if (!asst) return;
       reviseMsg(id, asst.id, (x) => ({ ...x, toolCalls: mut([...(x.toolCalls ?? [])]) }));
@@ -1688,7 +1672,7 @@ export function createFeedCore(
     // 升级 prepareToolCall 建立的占位（参数流式阶段已显示"正在调用工具"）：
     // 同名并行只认【未被认领】的 preparing 条目（find 不回头）——已被升级的
     // 条目 preparing=false，不会二次认领（旧按 name 全查会抢已升级的）。
-    // 真 id 占位（C1）按 id 精确配对优先——同名并行调用不靠 name 也能对上；
+    // 真 id 占位按 id 精确配对优先——同名并行调用不靠 name 也能对上；
     // name 配对仅作 prep- 占位（无早期 id provider）的兜底。
     const tcsPrep = (asst?.toolCalls ?? []) as any[];
     const prep = tcsPrep.find((tc: any) => tc.preparing && tc.id === data.tool_call_id)
@@ -1709,7 +1693,7 @@ export function createFeedCore(
     }
     // 占位复用仅限【同一调用重放】（tool_call_id 相同）：按名字匹配会把同名
     // 并行调用的前一个占位抢走（如并行建两个 destination——第一个调用的
-    // 结果再无落点，卡片永久转圈，2026-09-04 "只有最后一个 OK"反馈）。
+    // 结果再无落点，卡片永久转圈——"只有最后一个 OK"）。
     const existing = lastStreaming(msgs, 'tool');
     if (existing && existing.tool_call_id === data.tool_call_id) {
       reviseMsg(id, existing.id, (x) => ({ ...x, id: `tool-${data.tool_call_id}`, label: data.label || data.tool_name, name: data.tool_name, toolName: data.tool_name, tool_call_id: data.tool_call_id, arguments: data.arguments }));
@@ -1752,8 +1736,8 @@ export function createFeedCore(
   }
 
   /**
-   * run_code 子调用开始占位（2026-09-21 反馈 #2）：tool/started（before-execute
-   * 放行后 emit）到达即建 running 平铺卡——此前终值到达才建卡（onSubcallEnd
+   * run_code 子调用开始占位：tool/started（before-execute 放行后 emit）到达
+   * 即建 running 平铺卡——若终值到达才建卡（onSubcallEnd
    * 直接终态），串行链阻塞（approval 等待/长工具/checkpoint veto）时后续
    * 子调用无卡无状态，视觉即「堆积在 run_code 卡下不动」。占位语义与
    * onSubcallEnd 完全同构（同 tool_call_id upsert——先到建立、后到填值，
@@ -1797,12 +1781,12 @@ export function createFeedCore(
     bump(id);
   }
   /**
-   * run_code 子调用平铺落卡（2026-09-17 方向 B）：程序内调用的结果到达
+   * run_code 子调用平铺落卡：程序内调用的结果到达
    * 即建独立 tool 消息（subcall 标记）+ 追加进当前流式 agent 步的
    * toolCalls（fileEdits 等追踪层扫 toolCalls 收录——diff 追踪修复）。
    * 与 onToolEnd 的差别：无占位可匹配（toolCallId 无模型侧 id），恒建
    * 新条目；直接终态（run_code 桥接逐个 await 子调用——结果到达即完成，
-   * 无独立 running 窗口）。onSubcallStart 占位在场时（2026-09-21 #2）原地
+   * 无独立 running 窗口）。onSubcallStart 占位在场时原地
    * 填终值关停——同 tool_call_id upsert，帧乱序不双卡。
    */
   function onSubcallEnd(id: DialogId, data: { tool_call_id: string; tool_name: string; arguments: unknown; result: string; runId?: string }) {
@@ -1848,12 +1832,12 @@ export function createFeedCore(
         reviseMsg(id, m.id, (x) => ({ ...x, content: data.result ?? '' })); closedById = true; break;
       }
     }
-    void closedById; // 精确匹配 miss = 结果行无占位（已被历史合并吸收）——不回退位置匹配（cr-1275：旧无 id 事件窗口已过）
+    void closedById; // 精确匹配 miss = 结果行无占位（已被历史合并吸收）——不回退位置匹配（事件恒带 id）
     const asst = subcallHostFallback(msgs);
     const tc = ((asst?.toolCalls ?? []) as any[]).find((x: any) => x.id === data.tool_call_id);
     if (asst && tc) reviseMsg(id, asst.id, (x) => ({ ...x, toolCalls: (x.toolCalls as any[]).map((e: any) => e.id === data.tool_call_id ? { ...e, running: false, result: data.result ?? '' } : e) }));
     // 最短转圈：数据已落（content/result 上面即写），视觉关停延至占位建立
-    // 后满 TOOL_MIN_SPIN_MS——快工具的终态不再同帧吞掉 running dots。
+    // 后满 TOOL_MIN_SPIN_MS——快工具的终态不会同帧吞掉 running dots。
     // 边界事件（步终/收束/中断/重连）经 flushSpinHolds 强制收口。
     const row = msgs.find((m) => m.role === 'tool' && m.tool_call_id === data.tool_call_id && m.isStreaming);
     if (row) {
@@ -1905,7 +1889,7 @@ export function createFeedCore(
     }
     closeAllStreaming(msgs);
     d.streaming = false;
-    clearRunPhase(id); // 中断 = run 边界：相位旁带整清（cr-1488）
+    clearRunPhase(id); // 中断 = run 边界：相位旁带整清
     bump(id);
     if (active) scheduleDone(msgs);
   }
@@ -1918,8 +1902,8 @@ export function createFeedCore(
 
     // 兜底：chat.message.* 增量事件丢失时，用 chat.end 携带的最终内容补出回复，
     // 避免「发送后无流式回复、刷新后才能看到」。
-    // cr-1334：IM 视图档不建内容载体（与 llm/delta / subcall 直播帧同口径）
-    // ——IM 只投影 user 账本行（cr-1547：出站/入站投递事实；终稿归轨迹档）；
+    // IM 视图档不建内容载体（与 llm/delta / subcall 直播帧同口径）
+    // ——IM 只投影 user 账本行（出站/入站投递事实；终稿归轨迹档）；
     // 权威行由收束重拉补（下方 scheduleSettlementReload）。
     if (content && d.viewMode !== 'im') {
       const msgs = d.rawMessages;
@@ -1943,7 +1927,7 @@ export function createFeedCore(
 
     d.streaming = false;
     closeAllStreaming(d.rawMessages);
-    clearRunPhase(id); // run 收束：相位旁带整清（cr-1488——与 streaming 同拍）
+    clearRunPhase(id); // run 收束：相位旁带整清（与 streaming 同拍）
     bump(id);
     if (fallbackAdded && isViewerDialog(id)) {
       const agentId = agentKeyOf(id);
@@ -2032,7 +2016,7 @@ export function createFeedCore(
       // 离——同走剥离后比较/上屏，去重不失效、气泡与历史同形
       const split = splitAttachmentLines(String(um.content ?? ''));
       if (viewerTexts.has(split.content)) continue;
-      // 按 timestamp 定位插入（cr-60 用户消息掉底）：快照补合时历史页可能
+      // 按 timestamp 定位插入（防用户消息掉底）：快照补合时历史页可能
       // 只带回 journal 活投影步（user 行 flush 延迟未落盘）——无锚（分区无
       // viewer 行）时盲 push 尾部会把首条 user 消息压到已完成步之后渲染
       //（[steps, user, 续流步] 错序形态）。与 mergeHistory 首屏 anchor 保护
@@ -2050,8 +2034,7 @@ export function createFeedCore(
       } as ChatMessage);
     }
 
-    // ② 已完成的 ReAct 步骤（跳过已落盘部分）。镜像剔除已退役（cr-1275：
-    // 旧载荷「进行中步骤并入 steps 尾部」形态的窗口已过——现载荷 steps 恒已完成步骤）。
+    // ② 已完成的 ReAct 步骤（跳过已落盘部分；载荷 steps 恒为已完成步骤）。
     const steps: any[] = (d.steps || []).map((s: any) => ({
       thinking: s.thinking || '',
       label: s.label || '',
@@ -2082,7 +2065,7 @@ export function createFeedCore(
     }
 
     // ③ 进行中的 assistant（当前正在流式的部分）：优先复用已有载体
-    // P3-2 cr-1282：复用 = 换身合并（长度取胜——subscribe 往返期间直播 delta
+    // 复用 = 换身合并（长度取胜——subscribe 往返期间直播 delta
     // 可能已渗出更长的内容，按快照整体覆盖会"回卷"）。
     let asst: ChatMessage;
     const dd3 = ensureById(dialogId);
@@ -2148,7 +2131,7 @@ export function createFeedCore(
    *  丢弃后分区状态可能停留在 loading，由更新请求自己的响应负责回落。 */
   function isStaleHistoryResponse(key: string, data: any): boolean {
     if (!data?.requestId) return false;
-    // cr-1336：槽键含视图档后缀，按 requestId 反查其所属槽——仍是最新即放行
+    // 槽键含视图档后缀，按 requestId 反查其所属槽——仍是最新即放行
     // （异档响应由 requestHistoryPage 的档位校验拦截，不在此处误伤）；
     // 已不在表中 = 被同槽新请求顶掉 → stale。槽数极少（每会话 ≤2），线性扫无成本。
     const rid = String(data.requestId);
@@ -2158,7 +2141,7 @@ export function createFeedCore(
     return Object.keys(_historyReq).some(k => k === key || k.startsWith(key + '#'));
   }
 
-  /** 历史页落地：合并 + 续拉游标推进（cr-1646——游标 = 已落地页，不随请求
+  /** 历史页落地：合并 + 续拉游标推进（游标 = 已落地页，不随请求
    *  预推进；首屏/续拉身份由请求携带，见 requestHistoryPage 的 firstPage） */
   function landHistoryPage(key: string, dialogId: DialogId, msgs: ChatMessage[], data: any): boolean {
     const isFirstPage = data.firstPage === true;
@@ -2214,15 +2197,15 @@ export function createFeedCore(
 
   // ── 事件路由 ──
   function eventAgentId(d: any): string { return d?.agentId || d?.agent || ''; }
-  /** 流式输出处理门控（M19）：viewer 发起的 run（sender=viewer）照常；
+  /** 流式输出处理门控：viewer 发起的 run（sender=viewer）照常；
    *  非 viewer 对桶（矩阵格子视角）的流式帧是本分区内容，同样放行——
    *  其余（他人发起且落 viewer 会话的帧）拦截，防推理结果串台。
-   *  机制唤醒豁免（2026-09-16）：source='event' 的 run（ask_questions
+   *  机制唤醒豁免：source='event' 的 run（ask_questions
    *  late-reply 回投 / timer 定点等）由后端 ws-bridge 判定落在用户可见
    *  会话才广播（自会话桶 a~a 与归档整理仍隐藏）——即本会话内容而非
-   *  串台，此处放行。此前按 sender 一刀切拦截：表现为回执（系统事件行）
+   *  串台，此处放行。按 sender 一刀切拦截会表现为回执（系统事件行）
    *  可见但整轮隐形、收束瞬间终稿一次性弹出，中途思考与分步正文全部
-   *  丢失（修复前 bug 现场）。 */
+   *  丢失。 */
   function isForCurrentUser(d: any): boolean {
     if (!d?.sender || d.sender === VIEWER_ID.value) return true;
     if (d?.source === 'event') return true;
@@ -2256,7 +2239,7 @@ export function createFeedCore(
   });
   /** UI 信号门控：仅当前查看会话的运行更新全局指示器（turnInProgress/
    *  archivePending/lastRunEndAt）。两重判定：
-   *  ① 分区级（2026-08-28 反馈 #1）：帧路由到的 dialog ≠ 激活 dialog → 不算——同
+   *  ① 分区级：帧路由到的 dialog ≠ 激活 dialog → 不算——同
    *  Agent 的自会话（a~a）/委托（a~b）run 点亮 viewer 会话的"生成中"即
    *  串台；无 dialogId 的载荷退回 ②。
    *  ② Agent 级（原判定）：事件 Agent = 激活上下文 Agent。
@@ -2289,9 +2272,9 @@ export function createFeedCore(
   const streams = new Map<string, StreamState>();
 
   // ── busy 排队发送的回显登记 ──
-  // DSH queue 语义（2026-09-06 顺序反馈）：Agent 运行中发送 → 消息进
-  // next-turn 队列，本地【不上屏】（此前立即 append 造成"既在 QueueDock
-  // 又在会话流"的双现，插在在途回复中间渲染顺序错乱）；消息只住排队
+  // DSH queue 语义：Agent 运行中发送 → 消息进 next-turn 队列，本地【不上屏】
+  // （立即 append 会造成"既在 QueueDock 又在会话流"的双现，插在在途回复
+  // 中间渲染顺序错乱）；消息只住排队
   // dock，消费投递（当前 run 结束后作为独立 run 经 router.send）时的
   // router/message-received 回显才落会话流——位置恰在新 run 流式之前。
   // 登记键 = 剥离 [附件] 行后的正文（与回显侧同规格化）；计数制——同文
@@ -2316,7 +2299,7 @@ export function createFeedCore(
     else m!.set(content, n - 1);
     return true;
   }
-  /** 回退登记：投递失败 / 排队条目被插话或删除（回显不再到来），防同文
+  /** 回退登记：投递失败 / 排队条目被插话或删除（回显不会到来），防同文
    *  后续回显经登记命中误补重复气泡 */
   function dropQueuedSend(id: DialogId, content: string): void {
     takeQueuedSend(id, content);
@@ -2364,7 +2347,7 @@ export function createFeedCore(
     const keys = routeDialog(agent, conversationId, from);
     if (!keys) return;
     // 群分区唯一内容源 = group/message-posted 的 post 行——入站帧不进群
-    // 视图（2026-09-04 反馈：等待群回复时逐成员 hint 信封被渲染成 N-1 条
+    // 视图（否则等待群回复时逐成员 hint 信封会渲染成 N-1 条
     // 「<msg …>…</msg>\n[当前时间]」幽灵消息，刷新即消失——与落盘历史
     // 无对应；服务端桥接面已同口径过滤，此处为前端兜底）
     if (parseDialogId(keys.dialogId).kind === 'group') return;
@@ -2375,15 +2358,15 @@ export function createFeedCore(
       return;
     }
     const d = ensureById(dialogId);
-    // 出生带键（cr-1320 B1b）：入站帧携带 message_id（= requestId 落盘锚——
+    // 出生带键：入站帧携带 message_id（= requestId 落盘锚——
     // user-stub 私信路径已带）时行身份直采——run 收束重拉后与历史行同值互认
-    //（mergeHistoryPage 双键去重生效，不再依赖首屏整体替换的内容比对兜底）。
+    //（mergeHistoryPage 双键去重生效，不依赖首屏整体替换的内容比对兜底）。
     // 缺席（agent⇄agent 委托/旧后端）回落 uid 随机形——judges 兜底到换身。
     const mid = typeof (message as { message_id?: unknown }).message_id === 'string' && (message as { message_id?: string }).message_id
       ? (message as { message_id: string }).message_id
       : undefined;
-    // 幂等（邮局重投/WS 重连重放同帧——cr-1157 服务端未读已幂等，前端行面
-    // 此前靠 uid 唯一性天然免疫；带 mid 后同帧重投双条，须在场即弃）
+    // 幂等（邮局重投/WS 重连重放同帧——uid 随机 id 天然免疫，带 mid 后
+    // 同帧重投双条，须在场即弃）
     if (mid !== undefined && d.rawMessages.some(m => m.id === mid)) return;
     pushMsg(d, {
       ...(mid !== undefined ? { id: mid, turnId: mid } : { id: uid('msg') }),
@@ -2397,8 +2380,8 @@ export function createFeedCore(
       parseDialogId(dialogId).kind === 'pair' && pairHasViewer(parseDialogId(dialogId).key);
     if (viewerRelevant && dialogId !== activeDialogId.value) {
       roster().bumpAgentById(from, 'assistant', payload);
-      // 后台唤回（cr-291）：页面隐藏时的 Agent 私信弹系统通知（前台切走
-      // 只看别的会话 = 会话内容自身可见，不弹；未读徽章面已随 cr-1152 下线）
+      // 后台唤回：页面隐藏时的 Agent 私信弹系统通知（前台切走
+      // 只看别的会话 = 会话内容自身可见，不弹）
       if (pageHidden()) {
         notifyUser({
           title: agentDisplayName(from),
@@ -2413,7 +2396,7 @@ export function createFeedCore(
    *  steered 忙路径共用）：系统事件行（分隔符渲染），与落盘 role:'event' /
    *  刷新历史同形。群分区同样不进（内容源 = post 行；群历史无 event 行）。 */
   function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent'): void {
-    // anchor（injectionId）双重职责：消息行去重键 + 未读幂等锚（cr-1139）
+    // anchor（injectionId）双重职责：消息行去重键 + 未读幂等锚
     const keys = routeDialog(agent, conversationId, agent);
     if (!keys) return;
     const dialogId = keys.dialogId;
@@ -2422,28 +2405,24 @@ export function createFeedCore(
     pushMsg(d, {
       // 注入身份键（injectionId）贯通：直播行带服务端锚点——与刷新后的
       // 活投影行/提升行同 message_id，mergeHistoryPage 双键去重直接生效
-      //（运行中切换会话回视的重复 context 行根修）；缺席（旧后端）回落本地 id
-      // cr-1111:agent_id 真值(注入目标)——群聊挂轮归属匹配生效;缺席回落 'system'(= 不代表归属,feed 特赦口径)
+      //（防运行中切换会话回视时 context 行双现）；缺席（旧后端）回落本地 id
+      // agent_id 真值(注入目标)——群聊挂轮归属匹配生效;缺席回落 'system'(= 不代表归属,feed 特赦口径)
         id: anchor ?? uid('msg'), role: 'event', content, agent_id: agent || 'system', timestamp: Date.now(),
       ...(anchor !== undefined ? { persistedMsgId: anchor } : {}),
-      // 注入型行（source 非机制词）挂 source meta（2026-09-26 注入卡）：
-      // useTurnDisplayItems 读 kind 判卡片化 + 挂轮；bytes/payload 随行
-      //（cr-765 #4/#5：载入态与问答卡数据面）
-      // cr-1112:kind 开放 string 后 as never 宽化退役
+      // 注入型行（source 非机制词）挂 source meta：useTurnDisplayItems 读
+      // kind 判卡片化 + 挂轮；bytes/payload 随行（载入态与问答卡数据面）
       ...(injectSource !== undefined ? { source: { kind: injectSource, summary: '' } } : {}),
       ...(injectBytes !== undefined ? { injectBytes } : {}),
       ...(payload !== undefined ? { payload } : {}),
-      // run 归口键（cr-1285 P3-4）：直播注入卡与刷新投影行同键挂靠
+      // run 归口键：直播注入卡与刷新投影行同键挂靠
       ...(runId !== undefined ? { runId } : {}),
-      // cr-1565：成因词 + 投递方式（事件行注入卡 kind / silent 便签判定）
+      // 成因词 + 投递方式（事件行注入卡 kind / silent 便签判定）
       ...(origin !== undefined ? { origin } : {}),
       ...(delivery !== undefined ? { delivery } : {}),
     });
     touch(dialogId, 'system', content, Date.now());
     bump(dialogId);
-    // 未读单源（cr-1144）：机制注入行（memory/skill/resume/ask 答案等）一律
-    // 不计未读——它们是一轮回复的附属分隔行，终稿的收束帧已计；此前逐帧
-    // +1 与 run/settled 叠加致「每轮恰好两倍」未读。roster 活动刷新保留
+    // 机制注入行（memory/skill/resume/ask 答案等）只做 roster 活动刷新
     // （列表预览仍反映会话动静）。
     if (isViewerDialog(dialogId) && dialogId !== activeDialogId.value) {
       roster().bumpAgentById(agentKeyOf(dialogId), 'assistant', content);
@@ -2460,8 +2439,8 @@ export function createFeedCore(
         //     （agentic run 的主要耗时）会被判空闲——忙态投递不带 lane，
         //     后端缺省 next-step+steer 直接插话进运行中 run（消息队列
         //     形同虚设）。run 边界恒广播，故以 run 为粒度点亮。
-        //   · cr-1189 V3：归档整理轮 = 普通 run（可见，照常点亮）；"正在
-        //     整理"态由请求注入卡驱动（context-injected 分支）。
+        //   · 归档整理轮 = 普通 run（可见，照常点亮）；"正在整理"态由
+        //     请求注入卡驱动（context-injected 分支）。
         const [request] = args as [any];
         const agent = frameAgentId(request?.agent);
         if (!isUserConversation(agent, request?.conversationId)) return;
@@ -2477,7 +2456,7 @@ export function createFeedCore(
         }
         // 本 run 计时状态重置（每轮 run 独立计时——严禁沿用上一轮锚；
         // run-started 先于首步 step-started/首个 delta 到达）。相位旁带
-        // 同拍整清（cr-1488）：上一轮残留相位/在途集不跨轮。
+        // 同拍整清：上一轮残留相位/在途集不跨轮。
         d.runStartAt = Date.now();
         d.runAnchorMs = undefined;
         d.runAnchorBackendTs = undefined;
@@ -2492,10 +2471,10 @@ export function createFeedCore(
         const keys = routeDialog(agent, conv, meta?.sender ?? input?.meta?.sender, meta?.source ?? input?.meta?.source);
         if (!keys || !isForCurrentUser(keys)) return;
         noteStreamAgent(keys);
-        // IM 视图档（cr-1331）：过程帧不建行——口述/思考/工具卡是轨迹面事实，
+        // IM 视图档：过程帧不建行——口述/思考/工具卡是轨迹面事实，
         // IM 只消费投递事实（终稿——run/settled 重拉补权威行）。streaming
         // 态照常点亮（忙信号/排队手势依赖），仅跳过内容载体。
-        // cr-1488 相位旁带：按 chunk 形状记相位（与载体判据同语义——IM 档
+        // 相位旁带：按 chunk 形状记相位（与载体判据同语义——IM 档
         // 载体无源，这是 dock 状态机的相位来源）。notePhase 值不变跳 bump。
         if (viewOf(keys.dialogId) === 'im') {
           const d = ensureById(keys.dialogId);
@@ -2511,7 +2490,7 @@ export function createFeedCore(
           runId: meta?.runId ?? input?.meta?.runId,
           stepId: meta?.stepId ?? input?.meta?.stepId,
         });
-        // B2 步级 seq 配对去重：帧携带 meta.seq 且 stepId 在场时按步记水位
+        // 步级 seq 配对去重：帧携带 meta.seq 且 stepId 在场时按步记水位
         //（st.lastStepSeq）——同 stepId 的回退帧（seq < 已见：重放/迟到旧批）
         // 整帧丢弃（重放不回退），且先于下方 streaming 重点亮（过期帧不得
         // 复活光环）。stepId 前缀已含 runId——水位天然按 run 分段，跨 run
@@ -2524,40 +2503,40 @@ export function createFeedCore(
           if (seen !== undefined && frameSeq < seen) return;
           st.lastStepSeq.set(stepKeys.stepId, frameSeq);
         }
-        // 步载体惰性创建（cr-976 B 案：step-started 帧退役）：首个携带 stepId
-        // 的 delta 到达即建载体并登记 carrier 索引——流时序帧先行（D3-1），
-        // durable 步事实（step/journaled）随后收束。缺席回落启发式路径不变
-        //（carrierOf 的 lastStreaming 兜底与补登记仍在职）。
-        // cr-1200 乱序收口：lastStreaming 在场但驻留【别步 stepId】= 上一步
+        // 步载体惰性创建（无 step-started 帧）：首个携带 stepId 的 delta
+        // 到达即建载体并登记 carrier 索引——流时序帧先行，durable 步事实
+        //（step/journaled）随后收束。缺席回落启发式路径不变（carrierOf 的
+        // lastStreaming 兜底与补登记仍在职）。
+        // 乱序收口：lastStreaming 在场但驻留【别步 stepId】= 上一步
         // 收束帧丢失/迟到的残留载体——先定格收口（isStreaming=false，内容
         // 原样保留：步事实已在账本，settlement 重拉/收敛对账补权威行），再为
-        // 本步建新载体。此前条件因「有 lastStreaming」不满足而跳过建卡 →
-        // carrierOf 回落冒领 → 两步内容并轨一个气泡 + 终值全量替换抹空
-        //（「思考+正文消失只剩工具卡」根因链第二环）。
+        // 本步建新载体。若因「有 lastStreaming」跳过建卡 → carrierOf 回落
+        // 冒领 → 两步内容并轨一个气泡 + 终值全量替换抹空（「思考+正文消失
+        // 只剩工具卡」根因链第二环）。
         if (stepKeys?.stepId !== undefined && !st.carrier.get(stepKeys.stepId)) {
           const stale = lastStreaming(dialogs.value[keys.dialogId]?.rawMessages ?? [], 'agent');
           if (stale === null
             || (stale.stepId !== undefined && stale.stepId !== stepKeys.stepId)) {
             // 残留他步载体：定格收口（内容原样保留——步事实在账本，重拉对账
             // 补权威行）后必须建本步新载体——只收不建会让本步首个 delta 被
-            // carrierOf 回落判无载体而丢弃（cr-1200）。
+            // carrierOf 回落判无载体而丢弃。
             if (stale !== null) reviseMsg(keys.dialogId, stale.id, (x) => ({ ...x, isStreaming: false }));
             onStepStart(keys.dialogId, isForActiveAgent(keys), stepKeys);
           }
           // stale 无驻留键/同键：carrierOf 回落认领（补登记）——不建第二卡
         }
-        // run 级流式态重点亮（cr-802 光环偶发消失根修）：delta 到达 = run
-        // 确凿在流。断连 onOpen 清场 / 前端刷新撞边界帧丢失 / 发送看门狗
-        // 误判回落之后，此前只等 run-started/step-started 重建分区态——新
-        // 架构 B3 旁带为瞬态语义，run 边界帧一丢即无帧可落，光环熄到收束。
-        // delta 是最高频最确凿的在场证据，路由成功即点亮（幂等）；收束仍归
-        // 自然收束步/after-run/onOpen——边界语义不变。
+        // run 级流式态重点亮（防光环偶发消失）：delta 到达 = run 确凿在流。
+        // 断连 onOpen 清场 / 前端刷新撞边界帧丢失 / 发送看门狗误判回落之后，
+        // 若只等 run-started/step-started 重建分区态——run 边界旁带为瞬态
+        // 语义，边界帧一丢即无帧可落，光环熄到收束。delta 是最高频最确凿的
+        // 在场证据，路由成功即点亮（幂等）；收束仍归自然收束步/after-run/
+        // onOpen——边界语义不变。
         const d = ensureById(keys.dialogId);
         if (!d.streaming) {
           d.streaming = true;
           bump(keys.dialogId);
         }
-        // cr-1488 相位旁带（trace 档也记）：本档判据是载体，旁带不参与显示，
+        // 相位旁带（trace 档也记）：本档判据是载体，旁带不参与显示，
         // 但切档/重连要把相位快照带到 IM 档——不记则切档瞬间相位源断档，
         // dock 闪一下「唤醒中」。值未变时 notePhase 不 bump，高频帧零额外重算。
         if (typeof chunk?.reasoning === 'string' && chunk.reasoning) notePhase(keys.dialogId, 'thinking');
@@ -2569,9 +2548,9 @@ export function createFeedCore(
             st.sawReasoning = true;
             // 思考相位起点：收束时定格「已思考 · XmYs」用
             st.reasoningStartAt = Date.now();
-            // 思考消息 label 由组件按思考相位派生（思考中/已思考），不再写占位 label
+            // 思考消息 label 由组件按思考相位派生（思考中/已思考），不写占位 label
             onThinkingStart(keys.dialogId, {}, isForActiveAgent(keys), st, stepKeys);
-            // 起点驻留消息（2026-09-21 计时反馈）：「思考中 · Xs」实时计时与收束
+            // 起点驻留消息：「思考中 · Xs」实时计时与收束
             // label 共用同源起点——组件重挂载/跨步重建不丢，收束不倒跳
             const liveAsst = carrierOf(keys.dialogId, st, stepKeys?.stepId);
             if (liveAsst && liveAsst.reasoningStartAt === undefined && st.reasoningStartAt) {
@@ -2602,7 +2581,7 @@ export function createFeedCore(
           if (st.sawReasoning && !st.reasoningClosed) closeThinking(keys.dialogId, st, stepKeys);
           for (const tc of chunk.toolCalls) {
             const idx = typeof tc?.index === 'number' ? tc.index : 0;
-            // 累积式判定（C2，对齐 chat() 聚合器的 if (frag.id) acc.id = frag.id）：
+            // 累积式判定（对齐 chat() 聚合器的 if (frag.id) acc.id = frag.id）：
             // id/name 分片各自到达即记、双全才建卡——消灭"provider 拆片则
             // 永不建卡"的脆弱点。provider 的空冲洗片（"" id/name）不成为调用。
             if (!st.tools.has(idx)) st.tools.set(idx, { buf: '' });
@@ -2610,20 +2589,20 @@ export function createFeedCore(
             if (typeof tc?.id === 'string' && tc.id && !acc.id) acc.id = tc.id;
             if (typeof tc?.name === 'string' && tc.name && !acc.name) acc.name = tc.name;
             if (typeof tc?.argumentsDelta === 'string') acc.buf += tc.argumentsDelta;
-            // 参数流式阶段即建 preparing 占位卡（2026-09-13 反馈：此前只累积，
-            // 模型打参数的数秒里界面纯静默）。按 index 去重（st.preps）；
-            // 双全（id+name）即建；分片带真 id 时卡片直接用真 id（C1），
+            // 参数流式阶段即建 preparing 占位卡（只累积不建卡则模型打参数的
+            // 数秒里界面纯静默）。按 index 去重（st.preps）；
+            // 双全（id+name）即建；分片带真 id 时卡片直接用真 id，
             // 无占位升级窗口。
             if (acc.id && acc.name) {
               prepareToolCall(keys.dialogId, st, idx, acc.name, acc.id);
             }
-            // run_code 参数草稿（2026-09-21 前端反馈 #1）：code 字段可达数 KB，
+            // run_code 参数草稿：code 字段可达数 KB，
             // 参数流式全程（数十秒）占位卡只有裸 spinner——粗提取已生成部分
             // 同步进 prep 条目与占位行，程序卡边生成边可见。终值由 delta-end
             // 的全量 arguments 覆盖。
-            // cr-1674：vars（cr-1673 起为纯文本段串）同款粗提取——vars 常是整份
-            // 文件正文、体量大于 code，不提取则参数阶段 vars 区空白。只增长才
-            // 更新（两字段独立比较，避免每 delta 重建消息）。
+            // vars（纯文本段串）同款粗提取——vars 常是整份文件正文、体量大于
+            // code，不提取则参数阶段 vars 区空白。只增长才更新（两字段独立
+            // 比较，避免每 delta 重建消息）。
             if (acc.name === 'run_code') {
               const codeDraft = extractPartialJsonString(acc.buf, 'code');
               const varsDraft = extractPartialJsonString(acc.buf, 'vars');
@@ -2659,10 +2638,10 @@ export function createFeedCore(
         const keys = routeDialog(agent, conv, meta?.sender ?? input?.meta?.sender, meta?.source ?? input?.meta?.source);
         if (!keys) return;
         noteStreamAgent(keys);
-        // cr-1336：IM 档不建工具卡（本帧经 onToolStart 升级占位——过程面事实）
+        // IM 档不建工具卡（本帧经 onToolStart 升级占位——过程面事实）
         if (viewOf(keys.dialogId) === 'im') return;
         const st = streamOf(streams, keys.dialogId);
-        // 身份贯通寿命修正：StreamState 不再随 delta-end 丢弃——carrier 索引
+        // 身份贯通：StreamState 不随 delta-end 丢弃——carrier 索引
         // 要活到步收束（after-step 按 stepId 定位载体收束 + 摘除索引）与
         // run 收束（工具事件经 call.runId 归宿）。参数累积态照旧清空。
         const toolAccs = [...st.tools.entries()].sort((x, y) => x[0] - y[0]);
@@ -2686,23 +2665,23 @@ export function createFeedCore(
         if (!isUserConversation(agent, call?.conversationId)) return;
         const keys = routeDialog(agent, call?.conversationId);
         if (!keys || typeof call?.toolCallId !== 'string' || !isForCurrentUser(keys)) return;
-        // cr-1336：IM 档无工具载体——进度增量无处落，跳过。cr-1488：进度帧
-        // 是长工具窗口里唯一的在途证据（模型侧无 delta、工具侧只有 progress）
-        // ——记 tooling 相位并点亮 streaming，切档/重连窗口据此恢复 dock。
+        // IM 档无工具载体——进度增量无处落，跳过。但进度帧是长工具窗口里
+        // 唯一的在途证据（模型侧无 delta、工具侧只有 progress）——记 tooling
+        // 相位并点亮 streaming，切档/重连窗口据此恢复 dock。
         if (viewOf(keys.dialogId) === 'im') {
           const d = ensureById(keys.dialogId);
           if (!d.streaming) { d.streaming = true; bump(keys.dialogId); }
           notePhase(keys.dialogId, 'tooling');
           return;
         }
-        // cr-1488：trace 档同记（进度帧是刷新后长工具窗口的唯一相位证据——
-        // started/delta 都在刷新前，只余 progress 时切档不至于落到「唤醒中」）
+        // trace 档同记（进度帧是刷新后长工具窗口的唯一相位证据——started/
+        // delta 都在刷新前，只余 progress 时切档不至于落到「唤醒中」）
         notePhase(keys.dialogId, 'tooling');
         onToolUpdate(keys.dialogId, { tool_call_id: call.toolCallId, delta: String(chunk) });
         return;
       }
       case 'tool/started': {
-        // 工具开始执行（before-execute 放行后 emit；2026-09-21 反馈 #2）：
+        // 工具开始执行（before-execute 放行后 emit）：
         // run_code 子调用据此建 running 占位卡——终值前串行链阻塞可见。
         // 模型直调工具有模型侧占位（preparing/真 id 升级链），不在此建卡
         // （防与 onToolStart 双卡）；非 subcall 帧忽略。
@@ -2711,8 +2690,8 @@ export function createFeedCore(
         if (!isUserConversation(agent, call?.conversationId)) return;
         const keys = routeDialog(agent, call?.conversationId);
         if (!keys || typeof call?.toolCallId !== 'string' || !call.toolCallId) return;
-        // IM 视图档（cr-1331）：subcall 占位卡是过程面事实——不建（终值帧
-        // 亦不消费，收束重拉补权威行）。cr-1488 相位旁带：工具在途登记照做
+        // IM 视图档：subcall 占位卡是过程面事实——不建（终值帧
+        // 亦不消费，收束重拉补权威行）。相位旁带：工具在途登记照做
         // （ac-tools 放行后必发——模型直调与 subcall 全覆盖，并行工具各自
         // 独立计数）；终值 tool/result 闭合。trace 档不记——载体判据在职。
         if (viewOf(keys.dialogId) === 'im') {
@@ -2721,7 +2700,7 @@ export function createFeedCore(
           toolStarted(keys.dialogId, call.toolCallId);
           return;
         }
-        // cr-1488：执行窗口的相位快照（切档带去 IM 档——本档显示仍归载体）
+        // 执行窗口的相位快照（切档带去 IM 档——本档显示仍归载体）
         notePhase(keys.dialogId, 'tooling');
         if (call?.runCodeSubcall === true) {
           onSubcallStart(keys.dialogId, {
@@ -2734,10 +2713,10 @@ export function createFeedCore(
         return;
       }
       case 'tool/result': {
-        // cr-976 B 案：工具终值 = durable 事实投影（step/tool-call-result 行
-        // → seq 锚直通；帧身份 = 事件身份）。subcall 标记/名/参随行内联
-        //（D-1 全文入主日志，投影随行）；result 已是 {ok,output?,error?} 形
-        //（落账面组装），stringify 与旧 after-execute 同源。
+        // 工具终值 = durable 事实投影（step/tool-call-result 行 → seq 锚直通；
+        // 帧身份 = 事件身份）。subcall 标记/名/参随行内联（全文入主日志，
+        // 投影随行）；result 已是 {ok,output?,error?} 形（落账面组装），
+        // stringify 与 after-execute 帧同源。
         const [p] = args as [{ agent?: string; conversationId?: string; run?: string; toolCallId?: string; result?: any; subcall?: boolean; name?: string; arguments?: string; seq?: number } | undefined];
         const agent = frameAgentId(p?.agent);
         if (!isUserConversation(agent, p?.conversationId)) return;
@@ -2745,9 +2724,9 @@ export function createFeedCore(
         // toolCallId 须非空：空 id 是聚合层的幻影调用（unknown tool 错误），
         // 放行会经位置回退把错误结果写进别的工具占位
         if (!keys || typeof p?.toolCallId !== 'string' || !p.toolCallId || !isForCurrentUser(keys)) return;
-        // cr-1336：IM 档工具终值是过程面事实——IM 只消费投递事实（历史面由
-        // 收束重拉补权威行）；trace 档维持既有行为。cr-1488 相位旁带：闭合
-        // 在途工具（集合空 → 相位回落，等下一帧）。
+        // IM 档工具终值是过程面事实——IM 只消费投递事实（历史面由收束重拉
+        // 补权威行）；trace 档维持既有行为。相位旁带：闭合在途工具（集合空
+        // → 相位回落，等下一帧）。
         if (viewOf(keys.dialogId) === 'im') {
           const d = ensureById(keys.dialogId);
           if (!d.streaming) { d.streaming = true; bump(keys.dialogId); }
@@ -2774,26 +2753,25 @@ export function createFeedCore(
         if (!isUserConversation(agent, conv)) return;
         const keys = routeDialog(agent, conv, input?.meta?.sender, input?.meta?.source);
         if (!keys) return;
-        // cr-1336：IM 档 error 红条不建——与 cr-1334 终稿/error 行同门控口径
-        //（服务端 im 投影已不投该行，直播建行会在收束重拉后闪没）
+        // IM 档 error 红条不建——与终稿/error 行同门控口径（服务端 im 投影
+        // 不投该行，直播建行会在收束重拉后闪没）
         if (viewOf(keys.dialogId) === 'im') return;
         onMessageError(keys.dialogId, { content: errText(error) }, isForActiveAgent(keys));
         return;
       }
       case 'step/journaled': {
-        // cr-976 B 案：步相位行批（journalStep 落账切片）的投影帧——行序
-        // 即步内序，聚合归前端（reasoning → 正文/工具调用，cr-946 相位序的
-        // 事件承载）；步末计量挂末行。并承载原 ledger/step-journaled 锚帧
-        // 职责：seq 水位补记 + 直播行 seq 身份锚（B3 供料）。
+        // 步相位行批（journalStep 落账切片）的投影帧——行序即步内序，聚合
+        // 归前端（reasoning → 正文/工具调用）；步末计量挂末行。并承载
+        // ledger/step-journaled 锚帧职责：seq 水位补记 + 直播行 seq 身份锚。
         const [p] = args as [{ agent?: string; conversationId?: string; run?: string; step?: number; stepId?: string; seq?: number; rows?: Array<Record<string, unknown>> } | undefined];
         const agent = frameAgentId(p?.agent);
         if (!isUserConversation(agent, p?.conversationId)) return;
         const keys = routeDialog(agent, p?.conversationId);
         if (!keys) return;
         noteStreamAgent(keys);
-        // cr-1336：IM 档不消费步相位帧（思考/正文/工具卡都是轨迹面事实）。
-        // 此前缺门：活跃 run 期间 IM 视图仍建步行（「思考过程 · N 步」链栏），
-        // 收束重拉才消失——直播与历史两套口径不一致（闪变）。
+        // IM 档不消费步相位帧（思考/正文/工具卡都是轨迹面事实）——不拦则
+        // 活跃 run 期间 IM 视图仍建步行（「思考过程 · N 步」链栏），收束重拉
+        // 才消失——直播与历史两套口径不一致（闪变）。
         if (viewOf(keys.dialogId) === 'im') return;
         const rows = Array.isArray(p?.rows) ? p.rows : [];
         if (rows.length === 0) return;
@@ -2833,9 +2811,9 @@ export function createFeedCore(
           ...(usage !== undefined ? { usage } : {}),
           ...(lastTs !== undefined ? { ts: lastTs } : {}),
         };
-        // 载体缺席（delta 全丢/重放窗口）→ 惰性建卡后落终值（step-started
-        // 帧退役后的兜底创建面——与 delta 路径同一 onStepStart）。
-        // cr-1200 乱序收口（与 delta 前沿同款判定）：lastStreaming 驻留别步
+        // 载体缺席（delta 全丢/重放窗口）→ 惰性建卡后落终值（无 step-started
+        // 帧时的兜底创建面——与 delta 路径同一 onStepStart）。
+        // 乱序收口（与 delta 前沿同款判定）：lastStreaming 驻留别步
         // stepId = 残留载体——同样先定格收口再建本步新卡（迟到收束帧补投
         // 到已流一步的分区即此形态）；同步收尾依赖（后到 carrier 定位后
         // onStepEnd 只关尾扫 isStreaming——收口在此先行无冲突）。
@@ -2843,7 +2821,7 @@ export function createFeedCore(
           const staleJ = lastStreaming(dialogs.value[keys.dialogId]?.rawMessages ?? [], 'agent');
           if (staleJ === null
             || (staleJ.stepId !== undefined && staleJ.stepId !== stepId)) {
-            // 与 delta 前沿同款收口+建卡（cr-1200）：残留他步载体定格后建本步
+            // 与 delta 前沿同款收口+建卡：残留他步载体定格后建本步
             // 新卡（终值随 onMessageEnd 落进新卡）；无驻留键/同键留给下方
             // carrier 定位（onStepStart 复用空占位逻辑也在职）。
             if (staleJ !== null) reviseMsg(keys.dialogId, staleJ.id, (x) => ({ ...x, isStreaming: false }));
@@ -2865,11 +2843,11 @@ export function createFeedCore(
         // 步终值：message.end（全量替换语义）+ step.end（关闭占位；
         // toolCalls 透传 = run 是否继续的判定依据——见 onStepEnd）
         if (isForCurrentUser(keys)) {
-          // 链栏耗时校准（2026-09-21 计时反馈）：每轮 run 独立计时，锚推进 =
-          // 前锚 + 相邻两步 step.ts 差分（后端时钟域——客户端/服务器时钟
-          // 偏差在差分中抵消；首步无前锚 → 前端计时定格，帧传播延迟在首
-          // 校准即被吸收）。锚驻分区 run 级状态（run-started 重置），随步
-          // 驻留消息（跨组件重挂载/切走切回不丢）
+          // 链栏耗时校准：每轮 run 独立计时，锚推进 = 前锚 + 相邻两步 step.ts
+          // 差分（后端时钟域——客户端/服务器时钟偏差在差分中抵消；首步无
+          // 前锚 → 前端计时定格，帧传播延迟在首次校准即被吸收）。锚驻分区
+          // run 级状态（run-started 重置），随步驻留消息（跨组件重挂载/切走
+          // 切回不丢）
           const dCal = dialogs.value[keys.dialogId];
           let calibMs: number | undefined;
           if (typeof step?.ts === 'number' && dCal) {
@@ -2887,7 +2865,7 @@ export function createFeedCore(
           }
           onMessageEnd(keys.dialogId, {
             content: String(step?.text ?? ''), reasoning: String(step?.reasoning ?? ''),
-            // 中止步标记（cr-766）：中断态渲染依据——直播与历史同形
+            // 中止步标记：中断态渲染依据——直播与历史同形
             ...(step?.aborted === true ? { aborted: true } : {}),
             // 思考耗时（后端权威 reasoningMs——与直播 closeThinking 同源定义）：
             // 覆盖前端推定的「已思考 · XmYs」label，消除流式帧延迟误差；
@@ -2909,19 +2887,19 @@ export function createFeedCore(
         return;
       }
       case 'run/settled': {
-        // cr-976 B 案：run 收束 = run-end 行 durable 落盘的投影（E-2 根治
-        // ——「落盘通知」与「重拉权威」合为一条因果链，无第二触发源）。
-        // finish = 账本 run-end 行的收束词原样（cr-1616 五词：completed / max-steps /
-        // veto / error / interrupted）；text = 同批终稿 message 行（对账补投形缺席
-        // = ''，终稿以重拉权威行为准）。
+        // run 收束 = run-end 行 durable 落盘的投影（「落盘通知」与「重拉
+        // 权威」合为一条因果链，无第二触发源）。
+        // finish = 账本 run-end 行的收束词原样（五词：completed / max-steps /
+        // veto / error / interrupted）；text = 同批终稿 message 行（对账补投
+        // 形缺席 = ''，终稿以重拉权威行为准）。
         const [p] = args as [{ agent?: string; conversationId?: string; run?: string; seq?: number; finish?: string; text?: string; error?: string } | undefined];
         const agent = frameAgentId(p?.agent);
         if (!isUserConversation(agent, p?.conversationId)) return;
         const keys = routeDialog(agent, p?.conversationId);
         if (!keys) return;
         noteStreamAgent(keys);
-        // cr-1189 V3：整理轮收尾清"正在整理"标记（请求卡点亮、run 收束
-        // 熄灭 + archive/completed 双保险收口；非整理分区本无标记，等价）。
+        // 整理轮收尾清"正在整理"标记（请求卡点亮、run 收束熄灭 +
+        // archive/completed 双保险收口；非整理分区本无标记，等价）。
         markArchiveReview(keys.dialogId, false);
         const finish = String(p?.finish ?? 'error'); // 缺席不猜成成功（收束帧恒带 finish）
         if (finish === 'interrupted') {
@@ -2933,9 +2911,9 @@ export function createFeedCore(
         // 终稿文本对 completed / max-steps / veto 照显示（末步文本、拦截说明都是可读事实）；
         // error / interrupted 已有各自的红条 / 中断收口，不重复落终稿
         onChatEnd(keys.dialogId, { content: finish === 'error' || finish === 'interrupted' ? '' : String(p?.text ?? '') }, active);
-        // cr-1135：收束信号（活跃会话）——token 仪表锚点采样重取驱动
+        // 收束信号（活跃会话）——token 仪表锚点采样重取驱动
         if (active) lastRunSettledAt.value = Date.now();
-        // run 收束后台唤回（cr-291）：独立会话/直答的长任务在后台跑完——
+        // run 收束后台唤回：独立会话/直答的长任务在后台跑完——
         // 页面隐藏且不在该会话时弹系统通知（错误/中断已有红条反馈，只在
         // 正常完成时唤回；正在看的会话直播已可见，不打扰）。「正看该会话」
         // 用 activeDialogId 直比——isForActiveAgent 是 UI 信号门控语义，无激活
@@ -2948,62 +2926,47 @@ export function createFeedCore(
             tag: keys.dialogId,
           });
         }
-        // 流式回复未读增量（cr-1057）：私信（showInbound）/ 群
-        // （group/message-posted）路径各自 +1，流式路径此前无增量——用户
-        // 发消息后切走、run 在后台收束时徽章不亮（cr-291 通知注释
-        // 「未读徽章已足够」的前提从未成立）。口径与通知门控同源：正常
-        // 完成 + 非当前会话 + viewer 参与会话（群已被上方
-        // isUserConversation 过滤；agent⇄agent 对不进名册）。text 缺席
-        // 不代表无产出（对账补投形缺席 = ''，终稿以重拉权威行为准）——
-        // 不以 text 门控。
-        //（cr-1152：未读增量随未读功能面下线删除——run/settled 分支只保留
-        // 收束后重拉。）
-        // 收束后即时重拉首屏（delay=0，durable 确证——原 session/run-settled
-        // 路径语义并此；+500ms 兜底驱动随 after-run 帧退役，可达性保险改归
-        // 重连对账重拉 + cr-107 探针 + 发送 watchdog——§5 #4 重论证）：权威
-        // 收束行替换 partial 检查点行与直播行，补 persistedMsgId 供分支/编辑/
-        // 删除定位——不止覆盖「run 中做过历史合并」的分区（一直开着的会话
-        // 同样需要换权威行）
+        // 收束后即时重拉首屏（delay=0，durable 确证；可达性保险归重连对账
+        // 重拉 + 悬挂探针 + 发送 watchdog）：权威收束行替换 partial 检查点行
+        // 与直播行，补 persistedMsgId 供分支/编辑/删除定位——不止覆盖「run 中
+        // 做过历史合并」的分区（一直开着的会话同样需要换权威行）
         scheduleSettlementReload(keys.dialogId, p?.conversationId, 0);
         return;
       }
       case 'session/context-injected': {
-        // 流式运行期 context 注入可见性（2026-09-21 反馈 #3）：技能注入等
-        // context 行落账即通知——渲染为事件分隔行（与刷新后的 context 行
-        // 同渲染位）。正文不广播（瘦身纪律）——文案 = label 直出，与刷新后
-        // toHistoryMessages 的 r.label ?? r.content 同源同形（2026-09-21 前端
-        // 反馈：此前 skill 行再拼「已注入技能上下文：」前缀，落账 label 本身
-        // 已是完整文案，流式与刷新文本不一致）；label 缺席回落摘要词。
+        // 流式运行期 context 注入可见性：技能注入等 context 行落账即通知——
+        // 渲染为事件分隔行（与刷新后的 context 行同渲染位）。正文不广播
+        //（瘦身纪律）——文案 = label 直出，与刷新后 toHistoryMessages 的
+        // r.label ?? r.content 同源同形（label 已是完整文案，不拼前缀）；
+        // label 缺席回落摘要词。
         const [conversationId, agentId, meta] = args as [string | undefined, string | undefined, { source?: unknown; label?: unknown; injectionId?: unknown; run?: unknown; bytes?: unknown; payload?: unknown; origin?: unknown; delivery?: unknown } | undefined];
         if (!conversationId) return;
         const source = typeof meta?.source === 'string' ? meta.source : '';
         const label = typeof meta?.label === 'string' && meta.label ? meta.label : '';
-        // cr-1565：成因词 + 投递方式（silent 便签 / steer 忙路径事件的卡 kind）
+        // 成因词 + 投递方式（silent 便签 / steer 忙路径事件的卡 kind）
         const frameOrigin = typeof meta?.origin === 'string' && meta.origin ? meta.origin : undefined;
         const frameDelivery = meta?.delivery === 'steer' || meta?.delivery === 'queue' || meta?.delivery === 'silent' ? meta.delivery : undefined;
-        // 轻量 meta（cr-765 #4/#5）：bytes = 载入态显示；payload = 问答卡数据面
+        // 轻量 meta：bytes = 载入态显示；payload = 问答卡数据面
         const injectBytes = typeof meta?.bytes === 'number' && meta.bytes > 0 ? meta.bytes : undefined;
         const payload = (meta?.payload && typeof meta.payload === 'object' ? meta.payload : undefined) as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } | undefined;
-        // cr-1109:skill 写死文案退役——label 数据面同源直出,缺席统一通用文案
         const text = label || '已注入上下文';
         // injectionId（注入身份键）：直播行带锚——与刷新后的活投影行/提升行
         // 同 message_id，历史合并去重恒等生效；缺席（旧后端帧）回落本地 id
         const anchor = typeof meta?.injectionId === 'string' && meta.injectionId ? meta.injectionId : undefined;
-        // run 归口键（cr-1285 P3-4）：帧携带（recordContext 发射时查活 run）——
+        // run 归口键：帧携带（recordContext 发射时查活 run）——
         // run 死窗口注入缺席，直播行回落位置启发（与直落投影行同形）
         const injectRun = typeof meta?.run === 'string' && meta.run ? meta.run : undefined;
-        // 注入型行（source 非机制词）带 source 挂直播行（2026-09-26 注入卡）：
-        // 挂轮判定读 source.kind；正文仍不广播（瘦身纪律——延迟重拉补：cr-767
-        // 修复前 run 存续期间直播卡恒裸 label 无从展开，收束重拉对长 run 迟到）。
-        // cr-1336：IM 档不建注入卡（服务端 im 投影剔 context 行——直播建行
-        // 会在收束重拉后闪没）；「正在整理」态照常点亮（下方逻辑不受此门影响）。
+        // 注入型行（source 非机制词）带 source 挂直播行：
+        // 挂轮判定读 source.kind；正文仍不广播（瘦身纪律——延迟重拉补；
+        // 否则 run 存续期间直播卡恒裸 label 无从展开，收束重拉对长 run 迟到）。
+        // IM 档不建注入卡（服务端 im 投影剔 context 行——直播建行会在收束
+        // 重拉后闪没）；「正在整理」态照常点亮（下方逻辑不受此门影响）。
         const imView = viewOf((routeDialog(frameAgentId(agentId), conversationId) ?? { dialogId: '' as DialogId }).dialogId);
         if (imView !== 'im') showEventNotice(frameAgentId(agentId), conversationId, text, anchor, source || undefined, injectBytes, payload, injectRun, frameOrigin, frameDelivery);
-        // 注入落账即调度延迟重拉（500ms，cr-767）：权威行带 contextContent，与
-        // 直播行同锚合并（吸收语义）后卡片即可展开。与 settlement 重拉共用同一
-        // 函数（指纹短路 + requestId 守卫天然幂等，不产生风暴）。
-        // cr-1189 V3：归档整理请求卡 = "正在整理"态点亮源（原 run meta
-        // 判定随 reviewRun 机制退役）；archive/completed 帧收口。
+        // 注入落账即调度延迟重拉（500ms）：权威行带 contextContent，与直播行
+        // 同锚合并（吸收语义）后卡片即可展开。与 settlement 重拉共用同一函数
+        //（指纹短路 + requestId 守卫天然幂等，不产生风暴）。
+        // 归档整理请求卡 = "正在整理"态点亮源；archive/completed 帧收口。
         if (source === ARCHIVE_REVIEW_REQUEST_SOURCE) {
           const rk0 = routeDialog(frameAgentId(agentId), conversationId);
           if (rk0) markArchiveReview(rk0.dialogId, true);
@@ -3025,7 +2988,7 @@ export function createFeedCore(
         const from = String(message.from ?? '');
         const gDialog = groupDialog(groupId);
         const gd = ensureById(gDialog);
-        // 行身份直采（cr-1555）：帧 message.id = 行 requestId（宿主群行 /
+        // 行身份直采：帧 message.id = 行 requestId（宿主群行 /
         // user 桩桥接面两源恒带）——与历史行同键（刷新重拉双键去重、重投帧
         // 在场即弃）+ 轮身份键（同发言人连续帧不并轮——并轮即吞行）
         const mid = typeof message.id === 'string' && message.id ? message.id : undefined;
@@ -3043,12 +3006,12 @@ export function createFeedCore(
         return;
       }
       case 'router/message-received': {
-        // M19 统一路由：说话人 = sender 端点 id。viewer 自己的发送（本地
-        // 已上屏）跳过；其余（Agent→viewer 私信 / agent⇄agent 委托入站）
-        // 按对桶路由进对应 pair 分区实时显示 + 未读。
-        // source='event'（机制通知，空闲路径）上屏已退役：通知面统一后由
-        // ac-session 在事件行落账时发 session/context-injected（带注入身份
-        // 锚 injectionId——直播行与刷新行同锚去重）；此处再渲染会双份。
+        // 统一路由：说话人 = sender 端点 id。viewer 自己的发送（本地已上屏）
+        // 跳过；其余（Agent→viewer 私信 / agent⇄agent 委托入站）按对桶路由
+        // 进对应 pair 分区实时显示 + 未读。
+        // source='event'（机制通知，空闲路径）不上屏：通知面由 ac-session 在
+        // 事件行落账时发 session/context-injected（带注入身份锚 injectionId
+        // ——直播行与刷新行同锚去重）；此处再渲染会双份。
         const [agentId, message, conversationId, sender, source] = args as
           [string, any, string, string?, string?, ...unknown[]];
         if (source === 'event') return;
@@ -3065,9 +3028,9 @@ export function createFeedCore(
         // 会话忙时注入活跃 run 的消息（busy 发送 / 机制通知的 steer 通道）
         // ——不经 router/message-received（busy 时无该帧），需在此上屏：
         //  · viewer 自己的发送（busy 排队）本地已上屏 → 跳过；
-        //  · source='event'（如后台任务完成通知）上屏已退役：通知面统一后
-        //    由 ac-session 在事件行落账/stash 时发 session/context-injected
-        //    （带注入身份锚）；此处再渲染会双份。
+        //  · source='event'（如后台任务完成通知）不上屏：通知面由 ac-session
+        //    在事件行落账/stash 时发 session/context-injected（带注入身份锚）；
+        //    此处再渲染会双份。
         //  · 其余（agent⇄agent 注入）与 message-received 同款 agent 行。
         const [agentId, message, conversationId, , sender, source] = args as
           [string, any, string, string, string?, string?, ...unknown[]];
@@ -3100,16 +3063,16 @@ export function createFeedCore(
     rpc.onOpen?.(() => {
       // 重连 = 直播帧断供：延迟关闭全部作废（计时器到点查表扑空）
       _spinHold.clear();
-      // 全局忙态复位（cr-659）：收束帧（run-settled/after-run）在断线窗口
+      // 全局忙态复位：收束帧（run-settled/after-run）在断线窗口
       // 丢失时无事件可落、忙态指示死锁——历史对账后由真实新帧重新点亮
       turnInProgress.value = false;
       for (const d of Object.values(dialogs.value)) {
         if (!d) continue;
         if (d.status === 'loading' || d.status === 'converging') d.status = 'ready';
-        // 工具卡收口（cr-660）：断连窗口丢失 after-execute 帧的运行中卡片
+        // 工具卡收口：断连窗口丢失 after-execute 帧的运行中卡片
         // 在此停转（无论分区是否 streaming——工具执行窗口分区可能尚未置位）
         closeRunningToolCalls(d.rawMessages);
-        // 占位收口不再以 d.streaming 为前提（cr-763）：run-started 帧在冷启动/
+        // 占位收口不以 d.streaming 为前提：run-started 帧在冷启动/
         // 刷新窗口丢失时分区 streaming 未置位而占位在场——按 streaming 门控
         // 则该形态的占位/工具行永不被收口（转圈不死）。重连 = 直播帧断供的
         // 确定性事实，任何 isStreaming 残留都是死行；真在跑的 run 由后续新帧
@@ -3123,7 +3086,7 @@ export function createFeedCore(
       }
       // 断线期间整理 run 的 after-run 帧丢失——"正在整理"态一并回落
       if (archiveReviewing.value.size > 0) archiveReviewing.value = new Set();
-      // 历史对账（2026-11-28 可见性恢复缺口补齐）：断线窗口丢失的帧只能
+      // 历史对账：断线窗口丢失的帧只能
       // 靠兜底轮询（最坏一个 interval）或用户切会话补回——重连成功的这一
       // 刻是唯一确定性补偿时机。与切会话同管线（loadHistory 签名零改写），
       // requestId 时序守卫天然防乱序合并；首屏 fingerprint 短路服务端
@@ -3132,7 +3095,7 @@ export function createFeedCore(
       const resume = activeDialogId.value;
       if (resume) {
         const { kind, key } = parseDialogId(resume);
-        // resyncRetry（cr-948）：restart_host 后首连常撞宿主 boot 早期窗口，
+        // resyncRetry：restart_host 后首连常撞宿主 boot 早期窗口，
         // 一次性拉取失败即静默——历史对账失败退避重试（loadGroupHistory 自带
         //  requestId 守卫，重复触发安全）
         if (kind === 'single') resyncRetry('feed.reconnect', () => { loadHistory(resume, VIEWER_ID.value, key, key); return Promise.resolve(); });
@@ -3143,17 +3106,17 @@ export function createFeedCore(
     });
   }
 
-  /** 权威在途登记表（cr-756）：dialogId → true（shell conversation/stats
+  /** 权威在途登记表：dialogId → true（shell conversation/stats
    *  确认在跑）/ false（权威判死——本地帧残留为死行）。写口归消费方轮询
    *  （RunStatusDockHost）；读口 runInFlight 优先权威 miss 判死（20s 静默
    *  豁免窗对齐悬挂探针 STREAM_STALE_PROBE_MS 口径），无记录 = 本地帧自治。
-   *  判死联动消息行收口（cr-763）：settleDeadDialog 由 Dock 在「权威 miss +
+   *  判死联动消息行收口：settleDeadDialog 由 Dock 在「权威 miss +
    *  静默超窗」确证时调用——状态卡 hidden 之外，把该分区消息行的运行态
-   *  一并收口（此前只收状态卡，工具卡 running 残留 = 「状态条消失、卡片
-   *  还在转」的割裂形态）。 */
+   *  一并收口（只收状态卡会留工具卡 running 残留 = 「状态条消失、卡片还在
+   *  转」的割裂形态）。 */
   const authoritativeRuns = ref<Record<DialogId, boolean>>({});
 
-  /** 权威判死联动消息行收口（cr-763）：分区死行的一切运行态关停（幂等）。
+  /** 权威判死联动消息行收口：分区死行的一切运行态关停（幂等）。
    *  与 onStaleProbeFire 判死路径同款双收口；不做 convergeDialog（重拉由
    *  探针/切回路径负责，本原语只管关停——避免 Dock 轮询触发额外 RPC 放大）。 */
   function settleDeadDialog(id: DialogId): void {
@@ -3165,20 +3128,19 @@ export function createFeedCore(
     closeAllStreaming(d.rawMessages);
     closeRunningToolCalls(d.rawMessages);
     d.streaming = false;
-    clearRunPhase(id); // 权威判死：相位旁带整清（cr-1488——死行运行态全收口）
+    clearRunPhase(id); // 权威判死：相位旁带整清（死行运行态全收口）
     bump(id);
   }
 
-  // 观察窗读面接线（cr-1289 P4-1 收尾）：dev 控制台暴露——cr-1276 预留
-  // （readFallbackProbes 接控制台/遥测即可）的落地。计数器模块级、页面级
+  // 观察窗读面接线：dev 控制台暴露 readFallbackProbes。计数器模块级、页面级
   // 生命周期（刷新清零）——观察语义即「本页面会话累计」。非浏览器（Node
   // 测试进程）无 window，typeof 守卫跳过；非安全边界（module-system 同款
   // 定界——仅诊断面）。
   if (typeof window !== 'undefined') {
     (window as unknown as Record<string, unknown>)['__AC_FALLBACK_PROBES__'] = readFallbackProbes;
-    // P0-B 探针读面（cr-1296）：frameScheduler 统计挂 window——「每帧恰一次
-    // 提交」等 P4-2 验收口径经 CDP/控制台可观测（frameStats 只读快照，
-    // 复位走 resetFrameScheduler——诊断面，同 FALLBACK_PROBES 定界）。
+    // 帧调度器统计挂 window——「每帧恰一次提交」等口径经 CDP/控制台可观测
+    //（frameStats 只读快照，复位走 resetFrameScheduler——诊断面，同
+    // FALLBACK_PROBES 定界）。
     (window as unknown as Record<string, unknown>)['__AC_FRAME_STATS__'] = frameStats;
   }
 
@@ -3192,21 +3154,21 @@ export function createFeedCore(
     getDialog, getRaw, getTurns,
     // 原语
     ensureById, append, removeMessage, replaceMessage, truncateAfter, resetDialog, setRaw,
-    maybeEvict, // A2：热集对账（测试面显式调用）
+    maybeEvict, // 热集对账（测试面显式调用）
     // busy 排队发送回显登记（chat store 排队路径专用）
     registerQueuedSend, dropQueuedSend,
     // 历史
     loadHistory, loadMoreHistory, mergeHistory, convergeDialog,
     loadGroupHistory, loadOlderGroupHistory, loadPairHistory, loadOlderPairHistory,
-    // 视图档（cr-1326 dual-view P2；cr-1750 显式目标档）
+    // 视图档（dual-view 显式目标档）
     setViewMode,
-    // 步懒加载（cr-1511）：链栏展开时按 run 拉全量 steps 换身摘要行
+    // 步懒加载：链栏展开时按 run 拉全量 steps 换身摘要行
     loadRunSteps,
-    // 群成员轨迹下钻（cr-1328 P4a）
+    // 群成员轨迹下钻
     openMemberStream,
     // 事件
     ingestFrame, init, handleResume: onSessionResume,
-    // 传输面（消费方轮询 RPC 用——cr-756 权威对账；测试独立实例 = offlineRpc）
+    // 传输面（消费方轮询 RPC 用——权威对账；测试独立实例 = offlineRpc）
     rpc,
   };
 }

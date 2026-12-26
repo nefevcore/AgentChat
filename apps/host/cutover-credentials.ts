@@ -1,12 +1,12 @@
 // ============================================================
-// cutover-credentials.ts —— 凭据换轨（8.9 cr-556）：主线单文件
-// credentials.json {key: "v1:…"} → 新架构 credentials/<name>.enc 条目文件
+// cutover-credentials.ts —— 凭据迁移：单文件 credentials.json
+// {key: "v1:…"} → credentials/<name>.enc 条目文件
 //
-// 算法同源（AES-256-GCM + PBKDF2-SHA512 600k + 同 SALT + 机器绑定材料
-// hostname:username——ac-credentials-core 自主线原样平移），同机解密重写；
+// 算法与 ac-credentials-core 同源（AES-256-GCM + PBKDF2-SHA512 600k + 同
+// SALT + 机器绑定材料 hostname:username），同机解密重写；
 // key 词汇零转换（credentialKey 单源同形：__GLOBAL___POOL:DEEPSEEK_API_KEY
 // 等池域 key 原样成条目名——冒号在 Windows 文件名合法，路径闸只拦 / \）。
-// 单向换轨：只读旧文件、只写新目录，不触碰旧文件（R-10 原样保留）。
+// 单向迁移：只读旧文件、只写新目录，旧文件不动。
 // ============================================================
 import { readFileSync, existsSync } from 'node:fs';
 import { deriveKey, machineMaterial, decryptValue, writeCredential } from 'ac-credentials-core';
@@ -20,8 +20,8 @@ export interface CredentialMigrationReport {
 
 /**
  * 逐 key 解密重写。旧文件缺席 = 空报告（无凭据环境）。解密失败（换机/
- * 密钥变更）的条目记 failures——调用方决定 fail-fast 或继续（换轨语义：
- * 失败条目缺失即「未设置」，新架构 readCredential 归 null 同义）。
+ * 密钥变更）的条目记 failures——调用方决定 fail-fast 或继续（迁移语义：
+ * 失败条目缺失即「未设置」，与 readCredential 对缺席条目归 null 同义）。
  */
 export function migrateCredentials(oldDataRoot: string, newDataRoot: string): CredentialMigrationReport {
   const oldFile = oldDataRoot + '/credentials.json';

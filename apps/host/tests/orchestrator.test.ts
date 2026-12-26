@@ -1,5 +1,5 @@
 // ============================================================
-// orchestrator.test.ts —— 编排面纯域测试（cr-551）
+// orchestrator.test.ts —— 编排面纯域测试
 // 按需拉起触发链：邮局 ensure 钩子 → 句柄池幂等 → adopted re-tap →
 // 死态重拉。拉起链全注入（无真子进程）。
 // ============================================================
@@ -16,7 +16,7 @@ import type { RouteTarget } from 'ac-post-office';
 
 const ROOT = path.join('sandbox', 'test-orchestrator-' + process.pid);
 
-// 用例内建目录无 afterEach 清理（cr-549 同族漏网——cr-554）：历届运行在 sandbox 积压 test-orchestrator-<pid>
+// 用例内建目录须 afterEach 清理，否则历届运行在 sandbox 积压 test-orchestrator-<pid>
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 /** 可控假壳（AdoptedShellFace 最小面） */
@@ -44,8 +44,8 @@ class FakeShell implements AdoptedShellFace {
   control(frame: Record<string, unknown>): Promise<unknown> { this.controlFrames.push(frame); return Promise.resolve({ ok: true }); }
 }
 
-describe('run 节拍落盘（cr-740→cr-1127 批3：宿主 sink 退役，壳侧直写）', () => {
-  it('壳 run 节拍 TSV 行 → 宿主不再落 runbeat-<agent>.log（V3：文件归壳侧产出）', async () => {
+describe('run 节拍落盘（runbeat 日志归壳侧直写）', () => {
+  it('壳 run 节拍 TSV 行 → 宿主不落 runbeat-<agent>.log（文件归壳侧产出）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     const shells: FakeShell[] = [];
@@ -65,8 +65,8 @@ describe('run 节拍落盘（cr-740→cr-1127 批3：宿主 sink 退役，壳侧
       await orch.ensureAgent('rb-agent');
       shells[0].emitLine('run.started	r-1	conv-1	user	mock');
       shells[0].emitLine('run.settled	r-1	conv-1	stop	2	340	1200');
-      // cr-1127 批3：宿主缺省 sink 退役——runbeat-<agent>.log 由壳侧直写
-      //（壳面断言见 apps/shell/tests/boot.test.ts runbeat 直写用例），宿主不再产出
+      // runbeat-<agent>.log 由壳侧直写，宿主不产出（壳面断言见
+      // apps/shell/tests/boot.test.ts runbeat 直写用例）
       expect(fs.existsSync(path.join(ROOT, '.runtime', 'logs', 'runbeat-rb-agent.log'))).toBe(false);
     } finally {
       orch.close();
@@ -74,7 +74,7 @@ describe('run 节拍落盘（cr-740→cr-1127 批3：宿主 sink 退役，壳侧
   });
 });
 
-describe('开发者模式 env 注入（cr-1097）', () => {
+describe('开发者模式 env 注入', () => {
   it('adopter 层现取开关态：首拉后开关翻转，restart 重拉反映当前态（不停留首拉快照）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
@@ -110,11 +110,11 @@ describe('开发者模式 env 注入（cr-1097）', () => {
   });
 });
 
-describe('撞活锁救援（cr-612 D5 边 2 配套；cr-647 前置化）', () => {
+describe('撞活锁救援', () => {
   it('活壳持锁且 pipe 已 listen → ensureHook 前置探活回登记 + 转投发件箱（不 spawn 必被拒的子壳）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
-    // cr-1115：登记以 pipe 实连为据——假 pipe 路径探连必败，需真 listener
+    // 登记以 pipe 实连为据——假 pipe 路径探连必败，需真 listener
     const betaHint = socketPathFor(path.resolve(ROOT), 'beta');
     const betaServer = await listenIpc(betaHint, () => undefined);
     const agentDir = path.join(ROOT, 'agents', 'beta');
@@ -127,8 +127,8 @@ describe('撞活锁救援（cr-612 D5 边 2 配套；cr-647 前置化）', () =>
     let flushed = 0;
     const poFlush = po.flushOutbox.bind(po);
     po.flushOutbox = async () => { flushed += 1; return poFlush(); };
-    // cr-647：真链 adoptShell 撞活锁只产「壳进程早退（code=…）」——壳内
-    // 「activation 锁被进程…」永不到宿主，救援不得依赖该错误文本。
+    // 真链 adoptShell 撞活锁只产「壳进程早退（code=…）」——壳内「activation 锁被进程…」
+    // 文本永不到宿主，救援不得依赖该错误文本。
     let spawned = 0;
     const orch = createOrchestrator({
       dataRoot: ROOT, catalogFile: 'c.json', bootFile: 'b.ts', postOffice: po, reach,
@@ -146,12 +146,12 @@ describe('撞活锁救援（cr-612 D5 边 2 配套；cr-647 前置化）', () =>
     }
   });
 
-  it('【cr-1115】boot 窗口（锁活、ipc 未 listen）→ 不登记不冲刷不 spawn；listen 后收敛', async () => {
+  it('boot 窗口（锁活、ipc 未 listen）→ 不登记不冲刷不 spawn；listen 后收敛', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     // 现场形态：壳 spawn 后早期即持 activation.lock，ipc listen 在整段行集
-    // 装配之后——窗口内「锁在 = 可达」误登记 → connect ENOENT → cr-885
-    // 摘项 + 「转投失败」W 刷屏（可达表抖动）。收口：登记前探 pipe 实连。
+    // 装配之后——窗口内「锁在 = 可达」误登记 → connect ENOENT → 信被摘项 +
+    // 「转投失败」W 刷屏（可达表抖动）。收口：登记前探 pipe 实连。
     const bwHint = socketPathFor(path.resolve(ROOT), 'bw-beta');
     const agentDir = path.join(ROOT, 'agents', 'bw-beta');
     fs.mkdirSync(agentDir, { recursive: true });
@@ -173,7 +173,7 @@ describe('撞活锁救援（cr-612 D5 边 2 配套；cr-647 前置化）', () =>
       await new Promise((r) => setTimeout(r, 150));
       expect(spawned).toBe(0); // 锁在必拒——不 spawn
       expect(reach.hintFor('bw-beta')).toBeUndefined(); // 不登记
-      expect(flushed).toBe(0); // 不冲刷（ENOENT 不再被当端点死）
+      expect(flushed).toBe(0); // 不冲刷（ENOENT 不当端点死）
       // pipe 就绪（壳 ipc listen 完成）→ 下拍收敛：登记 + 转投
       server = await listenIpc(bwHint, () => undefined);
       orch.ensureHook('bw-beta');
@@ -211,11 +211,11 @@ describe('撞活锁救援（cr-612 D5 边 2 配套；cr-647 前置化）', () =>
   });
 });
 
-describe('换代壳完整接管（cr-967——socket-only 句柄入池）', () => {
+describe('换代壳完整接管（socket-only 句柄入池）', () => {
   it('adoptLiveShells：活壳句柄入池 + 可达登记 + re-tap；死锁/无锁跳过；不 spawn', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
-    // 活壳 beta（本测试进程 pid + 真 listener——cr-1115 登记以 pipe 实连为据）
+    // 活壳 beta（本测试进程 pid + 真 listener——登记以 pipe 实连为据）
     // + 陈锁 gamma + 无锁 delta
     const liveHint = socketPathFor(path.resolve(ROOT), 'adopt-live');
     const liveServer = await listenIpc(liveHint, () => undefined);
@@ -421,7 +421,7 @@ describe('编排面（orchestrator——按需拉起触发链）', () => {
     }
   });
 
-  it('【cr-840】spawningIds：拉壳在飞窗可见，adopt 完成即退场', async () => {
+  it('spawningIds：拉壳在飞窗可见，adopt 完成即退场', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     let resolveAdopt: ((s: FakeShell) => void) | null = null;
@@ -434,7 +434,7 @@ describe('编排面（orchestrator——按需拉起触发链）', () => {
       expect(orch.spawningIds()).toEqual([]); // 初始无在飞
       const p = orch.ensureAgent('alpha');
       expect(orch.spawningIds()).toEqual(['alpha']); // spawn → boot.ready 窗口在飞
-      await new Promise((r) => setTimeout(r, 0)); // cr-962 并发门：adopt 在并发位取得后构造
+      await new Promise((r) => setTimeout(r, 0)); // 并发门：adopt 在并发位取得后构造
       resolveAdopt!(new FakeShell(['boot.ready\tb1\tpipe\\\\.\\mock-3\troot3']));
       await p;
       expect(orch.spawningIds()).toEqual([]); // adopt 完成、句柄池登记——退场
@@ -475,7 +475,7 @@ describe('编排面（orchestrator——按需拉起触发链）', () => {
     }
   });
 });
-describe('拉起链冷启韧性（cr-962：并发门 / 超时补拉 / 冷却窗）', () => {
+describe('拉起链冷启韧性（并发门 / 超时补拉 / 冷却窗）', () => {
   it('并发门：maxConcurrentSpawns=1 → 第二个 agent 排队等先行者 adopt 完成', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
@@ -554,7 +554,7 @@ describe('拉起链冷启韧性（cr-962：并发门 / 超时补拉 / 冷却窗�
   });
 });
 
-describe('双源喂活接线（换代接管 D1——peek 探测喂池内句柄）', () => {
+describe('双源喂活接线（换代接管——peek 探测喂池内句柄）', () => {
   it('stdout 静默 + peek 成功在喂 → 不判死；探测断供 → 双源齐断判死', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
@@ -612,7 +612,7 @@ describe('双源喂活接线（换代接管 D1——peek 探测喂池内句柄�
   });
 });
 
-describe('控制面通道选择（cr-675——控制点不绑 spawn 所有权）', () => {
+describe('控制面通道选择（控制点不绑 spawn 所有权）', () => {
   it('池内句柄优先：不打 socket 也不 spawn', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
@@ -666,7 +666,7 @@ describe('控制面通道选择（cr-675——控制点不绑 spawn 所有权）
     }
   });
 
-  it('不应答壳（连接照收、帧静默丢）：探针超时 → 控制帧原样上抛，不降级拉起（cr-968 退役黑名单/降级路径）', async () => {
+  it('不应答壳（连接照收、帧静默丢）：探针超时 → 控制帧原样上抛，不降级拉起', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     const hint = socketPathFor(path.resolve(ROOT), 'gamma');
@@ -698,7 +698,7 @@ describe('控制面通道选择（cr-675——控制点不绑 spawn 所有权）
       await po.close();
     }
   });
-  it('boot 窗口竞态（cr-681）：锁已在而 ipc 后起——探针重试等到 listen，不黑名单不 spawn', async () => {
+  it('boot 窗口竞态：锁已在而 ipc 后起——探针重试等到 listen，不黑名单不 spawn', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     const hint = socketPathFor(path.resolve(ROOT), 'epsilon');
@@ -727,7 +727,7 @@ describe('控制面通道选择（cr-675——控制点不绑 spawn 所有权）
     try {
       const out = await orch.control('epsilon', { ctrl: 'admin', op: 'run-state' }) as { echo: Record<string, unknown> };
       expect(out.echo.op).toBe('run-state'); // 等到 listen 后受控
-      expect(spawned).toBe(0); // 不 spawn——单例锁在，spawn 必拒（cr-681 现场 spawn 风暴）
+      expect(spawned).toBe(0); // 不 spawn——单例锁在，spawn 必拒（否则 spawn 风暴）
       expect(notes.join('')).not.toContain('活壳 manage 通道不可用'); // 不误记黑名单
     } finally {
       process.stderr.write = stderrWrite;
@@ -773,7 +773,7 @@ describe('控制面通道选择（cr-675——控制点不绑 spawn 所有权）
     }
   });
 
-  it('cr-805：池内句柄 start 失败（幽灵持锁）→ 窗内退避快速失败，不再逐拍 spawn；盘上活锁壳 ipc 可达则借道完成帧', async () => {
+  it('池内句柄 start 失败（幽灵持锁）→ 窗内退避快速失败，不逐拍 spawn；盘上活锁壳 ipc 可达则借道完成帧', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     // 盘上活锁壳 = 本测试进程持有（pid 恒活），ipc server 应答 manage 帧
@@ -813,10 +813,10 @@ describe('控制面通道选择（cr-675——控制点不绑 spawn 所有权）
       const out = await orch.control('theta', { ctrl: 'admin', op: 'run-state' }) as { echo: Record<string, unknown> };
       expect(out.echo.op).toBe('run-state');
       expect(spawns).toBe(2); // 只 spawn 过一次（被拒）
-      // 退避窗内第三帧：不再 spawn（快速失败 → 借道）
+      // 退避窗内第三帧：不 spawn（快速失败 → 借道）
       const out2 = await orch.control('theta', { ctrl: 'admin', op: 'run-state' }) as { echo: Record<string, unknown> };
       expect(out2.echo.op).toBe('run-state');
-      expect(spawns).toBe(2); // 风暴根修：窗内零重复 spawn
+      expect(spawns).toBe(2); // 窗内零重复 spawn（防 spawn 风暴）
     } finally {
       process.stderr.write = stderrWrite;
       orch.close();

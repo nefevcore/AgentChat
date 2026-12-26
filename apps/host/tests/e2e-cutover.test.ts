@@ -1,12 +1,11 @@
 // ============================================================
-// e2e-cutover.test.ts —— 8.8 级联验收：恒等门 + 宿主 boot 回放对齐
+// e2e-cutover.test.ts —— 恒等门 + 宿主 boot 回放对齐（legacy 根全量导入 → 新账本）
 //
-// 双断言面（plan 8.8）：
+// 双断言面：
 //   ① 恒等门：fixture 旧根 → importRoot（--full 语义）→ 恒等门校验全过；
 //   ② 宿主 boot 读新账本回放对齐：bootHost 挂导入产物数据根 →
-//      agents/list 读到换轨身份 / singles/list 读到投影会话 /
+//      agents/list 读到导入后身份 / singles/list 读到投影会话 /
 //      session/history 回放与 agent 侧账本恒等（条数 + 内容）。
-// 数据根恒 sandbox/（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -40,14 +39,14 @@ afterEach(async () => {
 
 /** fixture 旧根：1 agent（tags 装载词 + 扁平 entries + 身份文件）+ 2 singles 会话 */
 function seedLegacy(): void {
-  // agents 树（旧形态扁平混居）
+  // agents 树（legacy 布局：扁平混居）
   const agentDir = path.join(legacyRoot, 'agents', 'alpha');
   fs.mkdirSync(agentDir, { recursive: true });
   fs.writeFileSync(path.join(agentDir, 'config.json'), JSON.stringify({
     // model 'mock' = legacy 已配 mock 连接的 agent 形态（导入恒等保留——
     // 壳侧 mock provider 按此路由命中）
     id: 'alpha', name: '甲', model: 'mock',
-    tags: ['shell', 'infra', 'full-access', 'observe'], // 存量旧词形（导入换轨面）
+    tags: ['shell', 'infra', 'full-access', 'observe'], // legacy tags 词形（导入时按档位词处理）
   }));
   fs.writeFileSync(path.join(agentDir, 'todo.json'), '{"items":[]}');
   fs.writeFileSync(path.join(agentDir, 'AGENT.md'), '# 甲');
@@ -71,9 +70,8 @@ function seedLegacy(): void {
   mk('01999aaa-0000-7000-8000-000000000002', [['user', '单问'], ['assistant', '单答'], ['assistant', '再答']]);
 }
 
-/** cr-1022 批3 → cr-1036 批3：importRoot 产物已是 v3 形态（ac-import 写面
- * 换轨），宿主/壳消费前只补物化基座 + 幂等重写（cr-1067 基线戳退役，
- * 无戳面需对齐）。 */
+/** importRoot 产物已是 v3 形态（写面直写新布局），宿主/壳消费前只补
+ * 物化基座 + 幂等重写（不依赖基线戳）。 */
 function migrateTargetAgent(): void {
   materializeBaseDocs(profileDirOf(CATALOG), targetRoot);
   const cfg = readAgentConfig(targetRoot, 'alpha');
@@ -115,9 +113,9 @@ function rpc<T>(ws: WebSocket, method: string, params: Record<string, unknown>):
   });
 }
 
-describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
-  // 壳半边收割登记（cr-548）：adoptShell 拉起的真子进程壳按精确 pid 收割，
-  // 绝不扫进程表（2026-10-17 事故防复发）。
+describe('恒等门 + 宿主 boot 回放对齐', () => {
+  // 壳半边收割登记：adoptShell 拉起的真子进程壳按精确 pid 收割，
+  // 绝不扫进程表（按名扫杀会连带宿主与其他壳）。
   const adoptedShells: Array<{ pid: number; kill(): void; shutdown(): Promise<number | null> }> = [];
   afterEach(async () => {
     for (const s of adoptedShells.splice(0)) {
@@ -130,19 +128,18 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
     // 会话恒等门：importSession 内联校验失败即 throw——到达这里 = 全过
     expect(report.results.map((r) => r.uuid).sort()).toEqual(['01999aaa-0000-7000-8000-000000000001', '01999aaa-0000-7000-8000-000000000002']);
     expect(report.skipped).toEqual([]);
-    // agents 树：config 换轨 + entries 归拢 + 身份文件
+    // agents 树：config 转为 v3 形态 + entries 归拢 + 身份文件
     expect(report.agentsTreeResults).toEqual([{ agentId: 'alpha', configConverted: true, entriesMoved: 1, identityFilesCopied: 1 }]);
-    // cr-1036 批3：导入产物 = v3（agent.json 档案 + agent.patch.yml 菜单片段——
-    // config.json 产线退役）。换轨语义验收走组合读投影。
+    // 导入产物 = v3 形态（agent.json 档案 + agent.patch.yml 菜单片段）。
+    // 转换语义以组合读投影为准。
     const cfg = readAgentConfig(targetRoot, 'alpha')!;
     expect(cfg.rows).toBeDefined();
-    expect(cfg.access).toBeUndefined(); // cr-1082：access 轴退役——tags 档位词导入即丢弃
-    // levels.browser 归位需 rows 点名 browser 行（cr-1004 批2b 不进即不装——
+    expect(cfg.access).toBeUndefined(); // 无 access 轴——tags 档位词导入即丢弃
+    // levels.browser 归位需 rows 点名 browser 行（rows 不进即不装——
     // 导入白名单无 browser，档位不落为既定语义）
     expect(cfg.levels?.browser).toBeUndefined();
     expect(fs.existsSync(path.join(targetRoot, 'agents/alpha/entries/todo.json'))).toBe(true);
-    // cr-973：viewer 物化退役（userProjection 选项删除）——终稿层 =
-    // agent 域账本读时投影；两 singles 会话各自可投影出全量行
+    // 终稿层 = agent 域账本读时投影（无 viewer 物化层）；两 singles 会话各自可投影出全量行
     expect(projectUserReplay(targetRoot, '01999aaa-0000-7000-8000-000000000001').map((r) => [r.role, r.content])).toEqual([
       ['user', '问一'], ['peer', '答一'], ['peer', '补充'], ['user', '追问'], ['peer', '终答'],
     ]);
@@ -153,9 +150,9 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
     seedLegacy();
     await importRoot(legacyRoot, targetRoot, path.join(tmp, 'staging'), { agentsTree: true });
     migrateTargetAgent();
-    // cr-973：viewer 物化退役——singles 身份元数据（引用/覆盖配置，非消息
-    // 派生物）由 importRoot 自 legacy singles/<sid>/session.json 迁
-    // meta/sessions/<sid>.json（清单身份源；消息流与回放走 agent 域读时投影）
+    // singles 身份元数据（引用/覆盖配置，非消息派生物）由 importRoot 自 legacy
+    // singles/<sid>/session.json 迁 meta/sessions/<sid>.json（清单身份源；
+    // 消息流与回放走 agent 域读时投影，不从 meta 派生）
     for (const sid of ['01999aaa-0000-7000-8000-000000000001', '01999aaa-0000-7000-8000-000000000002']) {
       const migrated = JSON.parse(fs.readFileSync(path.join(targetRoot, 'meta', 'sessions', sid + '.json'), 'utf-8')) as { id: string; agentId: string };
       const legacy = JSON.parse(fs.readFileSync(path.join(legacyRoot, 'singles', sid, 'session.json'), 'utf-8')) as { id: string; agentId: string };
@@ -165,7 +162,7 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
     host = await bootHost({ dataRoot: targetRoot, catalogFile: CATALOG });
     const ws = await connect(host.web.port);
 
-    // ① agents/list：换轨身份可读（name 直读；普通词形 = 进名册）
+    // ① agents/list：导入后身份可读（name 直读；普通词形 = 进名册）
     const list = await rpc<{ agents: Array<{ id: string; name?: string }> }>(ws, 'agents/list', {});
     expect(list.agents.map((a) => a.id)).toContain('alpha');
     expect(list.agents.find((a) => a.id === 'alpha')?.name).toBe('甲');
@@ -183,7 +180,7 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
     expect(history.records.map((r) => r.role)).toEqual(agentRows.map((r) => (r.agent_id === 'user' ? 'user' : 'assistant')));
 
     // ④ 导入后新会话可续（user 桩 deliver 到既有投影会话——续聊同 uuid）。
-    // cr-973：deliver 只投递——入站行按壳侧形态落 agent 域（fixture；同键
+    // deliver 只投递不落账——入站行按壳侧形态落 agent 域（fixture；同键
     // 壳侧重落被投影去重）
     const outcome = await rpc<{ kind: string; uuid: string }>(ws, 'conversation/deliver', {
       agentId: 'alpha', message: '导入后新问', conversationId: '01999aaa-0000-7000-8000-000000000001', requestId: 'rq-c1',
@@ -197,7 +194,7 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
     ws.close();
   });
 
-  it('壳半边全链：adoptShell 真子进程 mock 壳 → user deliver → run 终稿 → 双账本回链（8.8 级联收口）', async () => {
+  it('壳半边全链：adoptShell 真子进程 mock 壳 → user deliver → run 终稿 → 双账本回链', async () => {
     seedLegacy();
     await importRoot(legacyRoot, targetRoot, path.join(tmp, 'staging'), { agentsTree: true });
     migrateTargetAgent();
@@ -220,21 +217,19 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
       const outcome = await rpc<{ kind: string; uuid: string }>(ws, 'conversation/deliver', {
         agentId: 'alpha', message: '壳半边全链问',
       });
-      // cr-1059：无显式 conversationId 的直答归一对桶键（此前新签发 uuid——
-      // 直答会话碎化的根因；断言从「/-7/ 新签发」改为对桶键语义）
+      // 无显式 conversationId 的直答归一对桶键（新签发 uuid 会让直答会话碎化）
       expect(outcome.uuid).toBe('alpha~user');
-      // 等 mock run 终稿落账（cr-973：终稿行落 agent 域——终稿层读时投影）
+      // 等 mock run 终稿落账（终稿行落 agent 域——终稿层读时投影）
       const deadline = Date.now() + 15_000;
       for (;;) {
         const rows = projectUserReplay(targetRoot, outcome.uuid);
         if (rows.length >= 2) {
-          // 双账本对拍（D4 视角主义）：终稿层读时投影 == agent 侧账本
-          // cr-1251：datetime 精简树注入照常（防重归锚文件）——mock 回显时间行
+          // 双账本对拍（视角主义）：终稿层读时投影 == agent 侧账本
+          // datetime 精简树注入照常（防重归锚文件）——mock 回显时间行
           expect(rows.map((r) => r.content)).toEqual(['壳半边全链问', expect.stringMatching(/^\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]$/)]);
-          // agent 侧账本 = 终稿层投影 + cr-697 物化段行（steps 载体）——对拍过滤
+          // agent 侧账本 = 终稿层投影 + 物化段行（steps 载体）——对拍过滤
           const arows = readLedger(path.join(targetRoot, 'agents', 'alpha', 'sessions', outcome.uuid)).rows
-            // cr-974 v2：相位/run-end 行无 role——终稿层只看发言行
-      .filter((r) => 'role' in r && r.source !== 'segment' && r.source !== 'inject'); // v2 相位行运行时无 role（类型必填——in 判真实）
+      .filter((r) => 'role' in r && r.source !== 'segment' && r.source !== 'inject'); // 相位/run-end 行运行时无 role（类型必填——in 判真实）；终稿层只看发言行
           expect(arows.map((r) => r.content)).toEqual(rows.map((r) => r.content));
           break;
         }
@@ -242,12 +237,12 @@ describe('8.8 级联验收：恒等门 + 宿主 boot 回放对齐', () => {
         await new Promise((r) => setTimeout(r, 100));
       }
       // web 读面回放（webui 消费面同链）：session/history 与账本对齐
-      //（cr-1182 批2：datetime 时间行 context 行计入 records——内容断言过滤锚行）
+      //（datetime 时间行 context 行计入 records——内容断言过滤锚行）
       const history = await rpc<{ records: Array<{ role: string; content: string }>; total: number }>(ws, 'session/history', { conversationId: outcome.uuid });
-      // cr-1182 批2：datetime 时间行 context 行入账（时序与用户消息入账竞态——不锁位，锁存在性）
+      // datetime 时间行 context 行入账（时序与用户消息入账竞态——不锁位，锁存在性）
       const contents = history.records.map((r) => r.content);
       expect(contents).toContain('壳半边全链问');
-      expect(contents.some((c: string) => /\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]/.test(c))).toBe(true); // cr-1251：回显时间行
+      expect(contents.some((c: string) => /\[mock 回复 <system-reminder>\[当前时间\] \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}<\/system-reminder>\]/.test(c))).toBe(true); // 回显时间行
       expect(contents.filter((c) => c.startsWith('[当前时间] '))).toHaveLength(1);
       expect(history.total).toBe(3);
     } finally {

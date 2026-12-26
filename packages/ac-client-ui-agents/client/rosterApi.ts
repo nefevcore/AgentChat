@@ -1,18 +1,13 @@
 // ============================================================
 // ac-client-ui-agents/client/rosterApi.ts —— 名册/池/Token/Agent 配置
-// 直连数据面（M28 P1 域资产归位 → M29 P1-3b agent CRUD 归并同宿——
-// T3「数据面跟域走」+ agent 数据面双宿主收口：settings/api.ts 的
-// createAgent/getAgentConfig/saveAgentConfig 随域迁入，本包成为
-// agent 数据面唯一宿主。2026-09-11 模型发现/池模型归一化面迁出——
-// 实为池域词汇，归宿 ui-llm-pool/client/poolApi〔fetchPoolModels/
-// poolModelEntries/visibleModelNames〕，消费方换源）
+// 直连数据面（agent 数据面唯一宿主：createAgent/getAgentConfig/
+// saveAgentConfig 住此；模型发现/池模型归一化是池域词汇，住
+// ui-llm-pool/client/poolApi〔fetchPoolModels/poolModelEntries/
+// visibleModelNames〕，不在此处）
 //
 // ConversationView 族（TokenGauge 仪表 + AgentHeaderActions 删除 Agent，
 //  均经 conversation:header-widget 席位贡献）与 ChatInput（模型菜单）经
-// 跨包 import 消费；rpc 必传（RpcClientFace 契约面——
-// 原 webui api/roster.ts 门面已退役〔M28 §4.2〕）。其余名册
-// 写面（createAgent/头像 HTTP 面/llm providers 等）消费面在 settings/
-// sidebar，已随门面退役归本包〔M28 §4.2〕。
+// 跨包 import 消费；rpc 必传（RpcClientFace 契约面）。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 import { VIEWER_ID } from 'ac-client-runtime';
@@ -21,7 +16,7 @@ import type { AgentConfigViews } from 'ac-client-ui-settings/client/api';
 
 type Rpc = Pick<RpcClientFace, 'call'>;
 
-// ── Agent 配置面（M29 P1-3b 自 settings/api.ts 归并——rpc 必传同宿形态） ──
+// ── Agent 配置面（rpc 必传同宿形态） ──
 
 /** llmParams 透传键全集（与 ac-agents LLM_SAMPLING_KEYS 白名单逐键一致——
  *  纯手工镜像，交叉锁定测试 tests/sampling-keys-parity.test.ts 单源对齐） */
@@ -30,7 +25,7 @@ export const LLM_SAMPLING_KEYS = [
   'reasoning_effort', 'thinking', 'logprobs', 'top_logprobs', 'tool_choice',
 ] as const;
 
-/** 模型池反查（P5 口径：池条目名 = provider 名——双字段引用无别名形态，
+/** 模型池反查（池条目名 = provider 名——双字段引用无别名形态，
  *  ref 回显只按 provider 名匹配；无匹配 → undefined） */
 function llmPoolRefOf(pools: Record<string, any>, provider: unknown): string | undefined {
   if (typeof provider !== 'string' || !provider) return undefined;
@@ -39,10 +34,10 @@ function llmPoolRefOf(pools: Record<string, any>, provider: unknown): string | u
 }
 
 /** Agent 配置双视图 + 菜单行清单（rows = 骨架 ∪ 装备行 id——v3 读面投影恒为
- *  include 形态，数组形态容忍存量；档位可编辑性等 UI 判定消费，cr-1687） */
+ *  include 形态，数组形态容忍存量；档位可编辑性等 UI 判定消费） */
 export interface AgentConfigView extends AgentConfigViews {
   rows: string[];
-  /** 声明单元原始快照（cr-1760——保存 diff 基线） */
+  /** 声明单元原始快照（保存 diff 基线） */
   unitsSaved?: Record<string, Record<string, unknown>>;
 }
 
@@ -51,7 +46,7 @@ export interface AgentConfigView extends AgentConfigViews {
 
 
 /** Agent 配置双视图（get-config + SYSTEM/AGENTS.md 双 read-doc 并取 + 池名回显）。
- *  persona 文档双名同义（2026-09-16 对齐生态事实标准 AGENTS.md）：读序
+ *  persona 文档双名同义（对齐生态事实标准 AGENTS.md）：读序
  *  AGENTS.md 优先、AGENT.md（存量名）回退；保存归一写 AGENTS.md。 */
 export async function getAgentConfig(agentId: string, rpc: Rpc, declaredUnits: readonly string[] = []): Promise<AgentConfigView> {
   const agentDoc = await rpc
@@ -67,13 +62,12 @@ export async function getAgentConfig(agentId: string, rpc: Rpc, declaredUnits: r
     // 池反查（快照语义）：后端 AgentConfig 不存池引用——保存时引用被拆为
     // provider/model 双字段，读回按 provider 名（= 连接条目名）回显 $ref
     // （仅展示定位；池内容后续变更不追踪）。config/get 失败容忍 → 不设 $ref。
-    //（同宿 fetchPools 并源——原 settings getPools 跨包导入为迁移残留）
     fetchPools(rpc).catch(() => ({ llmProviders: {} as Record<string, any>, searchProviders: {} as Record<string, any> })),
   ]);
   const c = cfgR.config ?? {};
   const ref = llmPoolRefOf(poolsR.llmProviders, c.provider);
   const settings = (c.settings ?? {}) as Record<string, unknown>;
-  // 声明单元（cr-1760）：按调用方给的单元名清单（config/schema 的 agentConfig——
+  // 声明单元：按调用方给的单元名清单（config/schema 的 agentConfig——
   // owning 包自述 per-Agent 参数面）原样物化为 raw.units[unit]；缺席单元不落键（= 继承态），
   // 单元值须为非空对象（旧 string 形状 / 空对象视同未设置——不在声明面的形状不编辑）。
   // 原始快照随行（保存时 diff——只写草稿动过的单元）
@@ -82,7 +76,7 @@ export async function getAgentConfig(agentId: string, rpc: Rpc, declaredUnits: r
     const u = settings[unit];
     if (u !== null && typeof u === 'object' && !Array.isArray(u) && Object.keys(u).length > 0) units[unit] = { ...u };
   }
-  // 沙箱（cr-1732）：Agent 层安全单元 settings.security 原样物化为 raw.security（非空
+  // 沙箱：Agent 层安全单元 settings.security 原样物化为 raw.security（非空
   // 对象才落键——缺席 / 空对象 = 未设置）。单元内其余键（workdir / 追加黑名单等）随行：
   // 表单只编辑 allowedPaths，保存时不触碰它们。security 不进声明单元面（专属行）——
   // 与 raw.units 互斥（调用方的单元清单由 schema 派生，不含 security）
@@ -120,8 +114,8 @@ export async function getAgentConfig(agentId: string, rpc: Rpc, declaredUnits: r
 }
 
 /** 保存 Agent 配置（patch 映射 + 文档双写）。
- *  连接凭据已退役（P4/D3）：llm.api_key 不再上送——apiKey 归 Provider
- *  连接定义（设置 → 模型管理），Agent 面不可覆盖。 */
+ *  llm.api_key 不上送——apiKey 归 Provider 连接定义（设置 → 模型管理），
+ *  Agent 面不可覆盖。 */
 export async function saveAgentConfig(
   agentId: string,
   payload: {
@@ -149,18 +143,18 @@ export async function saveAgentConfig(
   }
   if (Object.keys(lp).length) patch.llmParams = lp;
   if (bodyCfg.max_steps !== undefined) patch.maxSteps = bodyCfg.max_steps;
-  // cr-953：tags 编辑面退役——档位/模式/行内档位走 access/toolMode/levels
-  //（AgentPane 抉择组直写）；此处不再透传 tags。
+  // 档位/模式/行内档位走 access/toolMode/levels（AgentPane 抉择组直写）；
+  // tags 不透传。
   if (bodyCfg.access !== undefined) patch.access = bodyCfg.access || null;
   if (bodyCfg.toolMode !== undefined) patch.toolMode = bodyCfg.toolMode || null;
   if (bodyCfg.levels !== undefined) patch.levels = bodyCfg.levels;
-  // 设置单元补丁（按单元名聚拢；服务端深合并、null 删键——单元级 null 删单元文件，
-  // cr-1729）。只写表单编辑的单元：其余设置单元归装配通道（raw.settings）与
+  // 设置单元补丁（按单元名聚拢；服务端深合并、null 删键——单元级 null 删单元文件）。
+  // 只写表单编辑的单元：其余设置单元归装配通道（raw.settings）与
   // Agent 基座视图，不经此映射。
   const units: Record<string, unknown> = {};
-  // 声明单元（cr-1760）：草稿 units vs 原始快照逐单元 diff——有差异的单元写字段级补丁
+  // 声明单元：草稿 units vs 原始快照逐单元 diff——有差异的单元写字段级补丁
   //（草稿缺的键 = null 删键 → 回落全局层 / 行缺省；草稿整单元清空 = 单元级 null 删单元）。
-  // 审批行（cr-1730 的专属 raw.approval 映射退役）走本通道：单元 'permission-gate'
+  // 审批行走本通道：单元 'permission-gate'
   const draftUnits: Partial<Record<string, Record<string, unknown>>> = (bodyCfg.units ?? {}) as Record<string, Record<string, unknown>>;
   for (const [unit, saved] of Object.entries(payload.unitsSaved ?? {})) {
     const draft = draftUnits[unit];
@@ -184,7 +178,7 @@ export async function saveAgentConfig(
     if (draft === undefined || unit in savedUnits || Object.keys(draft).length === 0) continue;
     units[unit] = { ...draft };
   }
-  // 沙箱允许路径（cr-1732）：只写 allowedPaths 一个键（单元内其余键不动）。清空 =
+  // 沙箱允许路径：只写 allowedPaths 一个键（单元内其余键不动）。清空 =
   // 恢复默认：单元内无其余键 → 单元级 null（回到未设置）；有 → 键级 null
   const security = bodyCfg.security;
   if (security !== undefined) {
@@ -194,9 +188,9 @@ export async function saveAgentConfig(
   }
   if (Object.keys(units).length > 0) patch.settings = units;
   await rpc.call('agents/update-config', { agentId, patch });
-  // 回传确认后的单元快照：按服务端 patch 语义（applyConfigPatch：字段 null 删键、单元 null 删单元——
-  // cr-1729 删单元落盘）把已发补丁应用到旧快照。调用方据此刷新 diff 基线——否则「删键保存 →
-  // 加回原值再保存」会被陈旧基线判为未改动而静默丢失（cr-1760 评审 H1）
+  // 回传确认后的单元快照：按服务端 patch 语义（applyConfigPatch：字段 null 删键、单元 null 删单元）
+  // 把已发补丁应用到旧快照。调用方据此刷新 diff 基线——否则「删键保存 →
+  // 加回原值再保存」会被陈旧基线判为未改动而静默丢失
   const unitsAfter: Record<string, Record<string, unknown>> = {};
   for (const [unit, saved] of Object.entries(payload.unitsSaved ?? {})) unitsAfter[unit] = { ...saved };
   for (const [unit, p] of Object.entries(units)) {
@@ -220,17 +214,17 @@ export async function saveAgentConfig(
   return { success: true, unitsAfter };
 }
 
-/** 会话 Token 用量返回形（session/tokens 热面——cr-1838 只保留仪表消费面：
- *  比例 / 档位前端按含固定开销的分子本地算，cache 面随 cr-232 删行后无读点） */
+/** 会话 Token 用量返回形（session/tokens 热面——只保留仪表消费面：
+ *  比例 / 档位前端按含固定开销的分子本地算） */
 export interface SessionTokens {
   tokenCount?: number;
   /** 发言行数（索引口径跨域镜像近似——前端只作非空判定） */
   messageCount?: number;
   maxContextTokens?: number;
-  /** P+delta 外推面（cr-1194）：P = 末 run 真实 prompt；estSince = 锚后新行
+  /** P+delta 外推面：P = 末 run 真实 prompt；estSince = 锚后新行
    *  est 合计（后端跨代守卫已滤——出场即有效）。缺席 = 降级净估算。 */
   pdelta?: { prompt: number; estSince: number };
-  /** 压缩史（cr-1160 §2.8——弹层「压缩历史」区数据源；detail 拉取才附） */
+  /** 压缩史（弹层「压缩历史」区数据源；detail 拉取才附） */
   compactions?: Array<{
     domain: string;
     generation: number;
@@ -242,8 +236,8 @@ export interface SessionTokens {
 }
 
 /** 会话 Token 用量（session/tokens 热面透传；会话键 = single sid / 直答
- *  viewer 对桶键）。cr-1838：agentId 恒传——直答形态此前不传，后端要靠
- *  owningAgentOf 扫全部 agent 目录推导承载 Agent；前端本就持有该值。
+ *  viewer 对桶键）。agentId 恒传——否则后端要靠 owningAgentOf 扫全部
+ *  agent 目录推导承载 Agent；前端本就持有该值。
  *  detail = 附压缩史（弹层打开时拉；步 / 收束 / 轮询的热面不要）。 */
 export async function fetchSessionTokens(
   agentId: string,
@@ -288,13 +282,7 @@ export async function fetchPools(
   };
 }
 
-//（2026-09-11 模型发现/池模型归一化面迁出：PoolModelMeta/poolModelEntries/
-//  visibleModelNames/fetchAgentModels → ui-llm-pool/client/poolApi.ts
-//  〔fetchPoolModels——池域词汇语义归位〕，消费方 AgentPane/ChatInput/
-//  PoolManager 已换源）
-
-// ---- 头像（preview 真实 HTTP multipart 面，浏览器直连——M27.2-2
-//      settings 件出包随件迁；原 webui api/roster.ts 门面已退役〔M28 §4.2〕） ----
+// ---- 头像（preview 真实 HTTP multipart 面，浏览器直连） ----
 
 export function uploadAvatar(agentId: string, file: File): Promise<{ success?: boolean; version?: string; error?: string }> {
   const form = new FormData();
@@ -312,20 +300,18 @@ export async function deleteAvatar(agentId: string): Promise<{ success?: boolean
 }
 
 
-/** Agent 头像 URL（版本化——cr-82：v=avatarVersion〔size:mtimeMs〕恒 immutable
+/** Agent 头像 URL（版本化：v=avatarVersion〔size:mtimeMs〕恒 immutable
  *  长缓存；无版本〔旧后端/初始装载〕退时间戳防缓存粘连）。名册合成与上传
- *  成功后的即时同步共用单源（cr-329 并源——此前四处内联已出现旧后端回退
- *  参数〔t= vs ?t=〕细节走散） */
+ *  成功后的即时同步共用单源（回退参数形态〔t= vs ?t=〕只写一处） */
 export function avatarUrl(agentId: string, version?: string): string {
   const q = version ? `v=${encodeURIComponent(version)}` : `t=${Date.now()}`;
   return `/api/agents/${encodeURIComponent(agentId)}/avatar?${q}`;
 }
 
-// ---- 名册写面 + Provider 注册面（M27.2-2 sidebar 面板壳随件迁；
-//      原 webui api/roster.ts 门面已退役〔M28 §4.2〕） ----
+// ---- 名册写面 ----
 
-/** 创建 Agent（src 形状 → preview AgentConfig 白名单）。cr-953：tags 透传
- *  退役——授权 = 行装载；system 可选透传（cr-300 首启向导第 4 步人格字段） */
+/** 创建 Agent（src 形状 → preview AgentConfig 白名单）。tags 不透传——
+ *  授权 = 行装载；system 可选透传（首启向导的人格字段） */
 export async function createAgent(
   payload: { id?: string; name?: string; provider?: string; llm?: Record<string, unknown>; tools?: unknown; system?: string },
   rpc: Pick<RpcClientFace, 'call'>,

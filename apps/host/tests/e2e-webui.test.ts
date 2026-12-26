@@ -1,5 +1,5 @@
 // ============================================================
-// M7.5 级联验收：webui 三拆 + 通道 端到端（真子进程壳 + 宿主半边）
+// webui 三拆 + 通道 端到端（真子进程壳 + 宿主半边）
 //
 // ① 历史读：真壳多轮会话 → user 账本终稿投影 → webui 读面回放对齐；
 // ② 流式：run 进行中 delta 帧经宿主 tap 到达 + run 收束账本对齐
@@ -30,8 +30,8 @@ afterEach(() => {
 
 
 
-describe('M7.5 webui 三拆 + 通道 端到端', () => {
-  // v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
+describe('webui 三拆 + 通道 端到端', () => {
+  // v3 播种（boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
   function seedConfig(agentId: string): void {
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: agentId, model: 'mock' });
@@ -54,9 +54,9 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     await send('第一问', 'rq-a1');
     await send('第二问', 'rq-a2');
     client.destroy();
-    // 账本落地（cr-973：viewer 物化退役——入站 user 行 + agent 自著终稿行
-    // 都落 agent 域）。入站行壳侧已落（上方 ipc 直投，同键重落被投影去重）；
-    // 终稿行时刻取壳侧两问之间/其后（投影按行时刻排序——先问后答的事实序）
+    // 账本落地：入站 user 行 + agent 自著终稿行都落 agent 域（无 viewer 物化层）。
+    // 入站行壳侧已落（上方 ipc 直投，同键重落被投影去重）；终稿行时刻取壳侧
+    // 两问之间/其后（投影按行时刻排序——先问后答的事实序）
     const ts = (offsetMs: number): number => Date.now() + offsetMs;
     const midTs = (a: number, b: number): number => (a + b) / 2;
     const { readLedger } = await import('ac-ledger');
@@ -69,7 +69,7 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     await w.deliver({ role: 'agent', content: '[alpha 回复 第一问]', agent_id: 'alpha', requestId: 'rr-1', uuid: 'u-e2e-a', run: 'run-1', timestamp: mid });
     await w.deliver({ role: 'agent', content: '第二问', agent_id: 'user', requestId: 'rq-a2', uuid: 'u-e2e-a', timestamp: t2 });
     await w.deliver({ role: 'agent', content: '[alpha 回复 第二问]', agent_id: 'alpha', requestId: 'rr-2', uuid: 'u-e2e-a', run: 'run-2', timestamp: ts(4_000) });
-    // webui 读面——终稿层读时投影（projectUserReplay，cr-973 唯一读面）
+    // webui 读面——终稿层读时投影（projectUserReplay 唯一读面）
     const replayOf = (): string[] => projectUserReplay(ROOT, 'u-e2e-a').map((r) => r.content);
     expect(replayOf()).toEqual(['第一问', '[alpha 回复 第一问]', '第二问', '[alpha 回复 第二问]']);
     await w.deliver({ role: 'agent', content: '[alpha 回复 第三问]', agent_id: 'alpha', requestId: 'rr-3', uuid: 'u-e2e-a', run: 'run-3', timestamp: ts(5_000) });
@@ -84,24 +84,22 @@ describe('M7.5 webui 三拆 + 通道 端到端', () => {
     const frames: Array<{ stream: string; kind: string; text?: string; stopReason?: string }> = [];
     const tap = await tapShellStream(boot.transportHint, (f) => frames.push(f as { stream: string; kind: string }));
     await new Promise((r) => setTimeout(r, 50)); // tap 就位
-    // run 模拟（M5 e2e 同构：步进发射——emitStream = shell-loop observer 接线面）
+    // run 模拟（步进发射——emitStream = shell-loop observer 接线面）
     const ok1 = boot.emitStream({ stream: 'st-1', kind: 'delta', text: '思考' });
     const ok2 = boot.emitStream({ stream: 'st-1', kind: 'delta', text: '…终稿前' });
     expect(ok1).toBe(true);
     expect(ok2).toBe(true);
     await new Promise((r) => setTimeout(r, 150));
-    // 收束：end 帧 + 账本终稿对齐（账本兜底；cr-973 终稿行落 agent 域，
-    // 回放走读时投影）
+    // 收束：end 帧 + 账本终稿对齐（账本兜底；终稿行落 agent 域，回放走读时投影）
     boot.emitStream({ stream: 'st-1', kind: 'end', stopReason: 'ok' });
     await new Promise((r) => setTimeout(r, 100));
     const bw = new LedgerWriter(sessionDir(ROOT, 'beta', 'u-e2e-b'), { participants: ['beta', 'user'], kind: 'user' });
     await bw.deliver({ role: 'agent', content: '流式终稿', agent_id: 'beta', uuid: 'u-e2e-b', run: 'st-1', requestId: 'rr-b1' });
     const replay = projectUserReplay(ROOT, 'u-e2e-b');
-    // toEqual 全等：timestamp（cr-716）/ requestId（cr-739）/ seq（B1 行级
-    // seq 持久化）是 replay 行合法字段，期望补齐；messageId（cr-1286 升格
-    // 透出）经 cr-1344 并源 foldUserReplay 后随行（两实现走散面收口）。
-    // cr-1588：deliveredAt 只在送达点（排队信消费点补落 / steer 落空转投）
-    // 携带——本行是常规落账，恒缺席
+    // toEqual 全等：timestamp / requestId / seq（行级 seq 持久化）是 replay 行
+    // 合法字段，期望补齐；messageId 由 foldUserReplay 随行透出。
+    // deliveredAt 只在送达点（排队信消费点补落 / steer 落空转投）携带——
+    // 本行是常规落账，恒缺席
     expect(replay[0]).toEqual({
       role: 'peer', agentId: 'beta', content: '流式终稿', run: 'st-1',
       requestId: 'rr-b1',

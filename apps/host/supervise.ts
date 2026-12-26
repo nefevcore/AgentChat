@@ -1,20 +1,20 @@
 // ============================================================
-// supervise.ts —— 宿主常驻监护面（8.9 前置收敛第一批，cr-550）
+// supervise.ts —— 宿主常驻监护面
 //
 // adoptShell 只消费 boot 三节拍（拉起→adopt→可达登记）；壳常驻后的监护
-// 语义（协议 D2：心跳判死 / idle 收割确认 / 崩溃重拉熔断）此前无宿主
-// 接线。本模块 = 常驻监护循环：
+// 语义（心跳判死 / idle 收割确认 / 崩溃重拉熔断）由本模块承担——常驻
+// 监护循环：
 //
 //   · 心跳判死（declare-dead）→ kill（假死壳强杀后 pid 真死，重拉
 //     acquireActivationLock 自然获锁——陈锁接管面）；
 //   · idle 收割（kill-idle）→ 壳侧 idle-exit 退码 0 自杀（四条件探针
 //     壳内自持），宿主清可达表即可；
 //   · 壳退出 → shellExited：respawn（指数退避重拉同链）/ broken（熔断
-//     ——不再自动拉起）/ done（正常退出——来件按需拉起）；
-//   · 插件装载失败回报（cr-543 → cr-1129 批4）：boot-progress.json 的
+//     ——不自动拉起）/ done（正常退出——来件按需拉起）；
+//   · 插件装载失败回报：boot-progress.json 的
 //     pluginLoadFailures 字段 → 宿主 pluginRegistry.reportLoadFailure
 //    （阈值 3 熔断 → 行集条目剔除——fail-closed）。
-//   · 心跳喂活（cr-1129 批4，§2.4 双源）：① 锁 mtime 文件心跳（壳 30s
+//   · 心跳喂活（双源）：① 锁 mtime 文件心跳（壳 30s
 //     touch）② 编排面 peek run-state 探测（noteProbe）——任一源新鲜即活。
 //
 // 纯域可测：拉起函数 / 时钟 / 回报面全注入。
@@ -35,12 +35,12 @@ export interface SuperviseSpawnInput {
   reach: ReachabilityTable;
   /** 邮局（可选——在场时 adopted 即转投 outbox 滞留信） */
   postOffice?: PostOffice;
-  /** 宿主 boot 入口 + 端口（D5 边 2 cr-612：重拉同链透传壳 argv） */
+  /** 宿主 boot 入口 + 端口（重拉同链透传壳 argv） */
   hostBoot?: string;
   hostPort?: number;
   mockProvider?: boolean;
-  /** 拉壳时注入壳进程的额外 env（cr-1097 开发者模式——orchestrator
-   *  adopter 层现取合成；缺省无注入 = 继承宿主 env） */
+  /** 拉壳时注入壳进程的额外 env（开发者模式——orchestrator adopter 层
+   *  现取合成；缺省无注入 = 继承宿主 env） */
   devEnv?: Record<string, string>;
 }
 
@@ -52,13 +52,13 @@ export interface AdoptedShellFace {
   events: GuardianEvent[];
   shutdown(): Promise<number | null>;
   kill(): void;
-  /** stdout 行订阅（cr-1129 批4 后纯诊断转发面——监护/协议语义已迁文件与 manage 通道） */
+  /** stdout 行订阅（纯诊断转发面——监护/协议语义走文件与 manage 通道，不经 stdout） */
   onLine(cb: (line: string) => void): void;
   /** 进程退出订阅（signal = 崩溃现场） */
   onExit(cb: (code: number | null, signal: string | null) => void): void;
-  /** 控制帧往返（cr-552 跨进程 dry-run——adoptShell 同面） */
+  /** 控制帧往返（跨进程 dry-run 面——adoptShell 同面） */
   control(frame: Record<string, unknown>): Promise<unknown>;
-  /** stderr 尾行快照（cr-662 诊断面——crash 退出现场；测试替身可缺） */
+  /** stderr 尾行快照（诊断面——crash 退出现场；测试替身可缺） */
   stderrTail?(): string[];
 }
 
@@ -85,8 +85,8 @@ export interface SuperviseOptions {
   /** 监护 tick 周期（缺省 = 心跳周期） */
   tickIntervalMs?: number;
   /**
-   * 重拉延迟基数（缺省 1.5s）。指数退避档（cr-551）：延迟 = base ×
-   * factor^crashCount，cap 60s，jitter ±20%（主线 supervisor-core 默认档
+   * 重拉延迟基数（缺省 1.5s）。指数退避档：延迟 = base ×
+   * factor^crashCount，cap 60s，jitter ±20%（与 supervisor-core 默认档
    * 同源值内联——壳级档与宿主进程级一致）。基档复位时机 = warden 计数
    * 复位（正常退出 code 0 / 崩溃窗外滚动）。
    */
@@ -96,7 +96,7 @@ export interface SuperviseOptions {
   /** 退避上限 ms（缺省 60s） */
   backoffCapMs?: number;
   /**
-   * 崩溃存活判定窗（缺省 30s——主线 supervisor-core bootOkMs 同值）：壳
+   * 崩溃存活判定窗（缺省 30s——与 supervisor-core bootOkMs 同值）：壳
    * 活过该窗后崩溃 = 稳定壳偶发崩，退避归零基档；窗内即崩 = 启动失败
    * 族，指数位累计。
    */
@@ -107,11 +107,10 @@ export interface SuperviseOptions {
    */
   tickPump?(onTick: () => void, intervalMs: number): () => void;
   /**
-   * 监护事件出口（cr-1984）：每个编排事件（adopted / respawned / shell-exit /
+   * 监护事件出口：每个编排事件（adopted / respawned / shell-exit /
    * declared-dead / circuit-broken）入数组的同时同步回调——宿主 boot 接到
    * ctx.emit('host/supervise-event')，消费方 = ac-alerts 告警源（壳崩溃 / 判死）。
-   * 此前 superviseEvents 数组唯一消费是查 adopted（re-tap / shell-start），
-   * 注释自称「告警面」而无消费方。回调异常不阻断监护链（观察者语义）。
+   * 回调异常不阻断监护链（观察者语义）。
    */
   onEvent?: (e: SuperviseEvent) => void;
 }
@@ -127,9 +126,9 @@ export interface SuperviseHandle {
   shutdown(): Promise<number | null>;
   /** 强杀兜底（+ 停监护循环） */
   kill(): void;
-  /** 停监护循环（宿主 close 面调用——不再重拉） */
+  /** 停监护循环（宿主 close 面调用——停后不重拉） */
   stop(): void;
-  /** 是否熔断（熔断后不再自动拉起） */
+  /** 是否熔断（熔断后不自动拉起） */
   isBroken(): boolean;
   /**
    * 按需拉起（幂等——已在监护即复用）：邮局判不可达触发链的拉起面。
@@ -137,15 +136,15 @@ export interface SuperviseHandle {
    */
   restart(): Promise<void>;
   /** adopted 订阅（每次拉起/重拉成功后回调——re-tap 面经此接线；pid = 本代壳进程，
-   *  cr-1649 系统事件载荷用） */
+   *  系统事件载荷用） */
   onAdopted(cb: (hint: string, pid: number) => void): void;
   /**
-   * socket 探测喂活（换代接管 D1 双源之二）：编排面 peek 成功后接线——
+   * socket 探测喂活（双源之二，另一源 = 锁 mtime 文件心跳）：编排面 peek 成功后接线——
    * spawn 壳与接管壳共用（双源任一在喂即活）。
    */
   noteProbe(busy?: boolean): void;
   /**
-   * 控制帧往返（cr-552）：经当前壳实例转发；无活壳（idle 自杀/崩溃后）
+   * 控制帧往返：经当前壳实例转发；无活壳（idle 自杀/崩溃后）
    * 经 restart 按需拉起后转发。熔断态抛错（同 restart 语义——不静默半拉起）。
    */
   control(frame: Record<string, unknown>): Promise<unknown>;
@@ -159,19 +158,17 @@ export async function superviseShell(
   const config = { ...DEFAULT_GUARDIAN_CONFIG, ...options.config };
   const now = options.now ?? Date.now;
   const tickMs = options.tickIntervalMs ?? config.heartbeatIntervalMs;
-  // 退避档（cr-551）：respawnDelayMs 语义从「固定档」改为「基数」；缺省值
-  // 与主线 supervisor-core DEFAULT_SUPERVISION_POLICY 同源（base 1.5s / factor
-  // 2 / cap 60s / jitter 0.2 / bootOk 30s）——壳级与宿主进程级监护档一致。
-  // 指数位 = 自持 streak（存活驱动，主线语义）：壳活过 bootOkMs 后崩溃 =
-  // 稳定壳偶发崩归零基档；窗内即崩（启动失败族）才累计抬档。
+  // 指数位 = 自持 streak（存活驱动——归零/累计判据见 bootOkMs）；缺省档
+  // 与 supervisor-core DEFAULT_SUPERVISION_POLICY 同源（base 1.5s / factor 2 /
+  // cap 60s / jitter 0.2 / bootOk 30s）。
   const respawnBaseMs = options.respawnDelayMs ?? 1_500;
   const backoffFactor = options.backoffFactor ?? 2;
   const backoffCapMs = options.backoffCapMs ?? 60_000;
   const bootOkMs = options.bootOkMs ?? 30_000;
   let backoffStreak = 0;
   let adoptedAt = 0;
-  // adopt 失败退避窗（cr-805）：窗内的按需 start() 快速失败不再 spawn——
-  // 此前控制帧每拍轮询都重新 spawn 再被单例锁拒（幽灵持锁期叠加成风暴）。
+  // adopt 失败退避窗：窗内的按需 start() 快速失败，不 spawn——
+  // 否则控制帧每拍轮询都重新 spawn 再被单例锁拒（幽灵持锁期叠加成风暴）。
   // 窗长 = 退避基档（首次档，不指数）；拉起成功即复位——正常拉起不受罚。
   let adoptFailedUntil = 0;
   const warden = new ShellWarden(input.agentId, config);
@@ -192,7 +189,7 @@ export async function superviseShell(
     }
   };
 
-  // 文件心跳源（cr-1129 批4，§2.4 源①）：壳 30s touch 锁 mtime，宿主每拍
+  // 文件心跳源（双源之①）：壳 30s touch 锁 mtime，宿主每拍
   // 读锁 stat——mtime 新鲜（< 2 拍心跳窗）即 warden 喂活（noteProbe 面，
   // 与 peek 探测源同构）。锁缺席/过期不喂——判死链交 warden tick 既有语义。
   const lockFile = path.join(input.dataRoot, 'agents', input.agentId, 'activation.lock');
@@ -204,10 +201,10 @@ export async function superviseShell(
     } catch { return false; /* 锁缺席（壳退出窗）——不喂 */ }
   };
 
-  /** 退避延迟（主线 decideOnExit 同构：delay 用累计前 streak） */
+  /** 退避延迟（与 supervisor-core decideOnExit 同构：delay 用累计前 streak） */
   const backoffDelay = (streak: number): number => {
     const raw = Math.min(backoffCapMs, respawnBaseMs * Math.pow(backoffFactor, streak));
-    // jitter ±20%（防同批崩溃风暴同步重拉）——主线 applyJitter 同式内联
+    // jitter ±20%（防同批崩溃风暴同步重拉）——与 supervisor-core applyJitter 同式
     const jitter = 1 + (Math.random() * 2 - 1) * 0.2;
     return Math.max(0, Math.round(raw * jitter));
   };
@@ -228,21 +225,21 @@ export async function superviseShell(
       const adopted = shell.events.find((e) => e.type === 'adopted');
       if (adopted !== undefined) {
         adoptedAt = now();
-        // cr-1129 批4：warden adopt 收口——stdout 三节拍行退役，直接合成
-        // boot.ready 喂入（adoptShell 探测面/takeover 同款语义单点收敛于此）
+        // 直接合成 boot.ready 喂入 warden 收口 adopt（adoptShell 探测面 /
+        // takeover 同款语义单点收敛于此，不依赖壳 stdout 节拍行）
         if (!warden.isAdopted()) {
           warden.feedLine('boot.ready\t' + shell.bootId + '\t' + shell.transportHint
             + (adopted.fingerprintRoot !== undefined ? '\t' + adopted.fingerprintRoot : ''), now());
         }
         pushEvent({ type: 'adopted', agentId: input.agentId, bootId: adopted.bootId, transportHint: adopted.transportHint, pid: shell.pid });
-        // adopted 订阅面（cr-551 编排面）：re-tap 等消费方经此接线，每次
-        // 拉起/重拉成功都触发（新壳新连接——旧 tap 由消费方幂等收旧）
+        // adopted 订阅面：re-tap 等消费方经此接线，每次拉起/重拉成功都触发
+        // （新壳新连接——旧 tap 由消费方幂等收旧）
         for (const cb of adoptedCallbacks) {
           try { cb(adopted.transportHint, shell.pid); } catch { /* 订阅方异常不阻断监护链 */ }
         }
       }
-      // 装载失败回报（cr-543 → cr-1129 批4）：承载面 = boot-progress.json
-      //（pluginLoadFailures 字段；stdout TSV 行退役）；代际对齐本代 bootId。
+      // 装载失败回报：承载面 = boot-progress.json（pluginLoadFailures 字段）；
+      // 代际对齐本代 bootId。
       if (options.onPluginLoadFailure !== undefined) {
         const progress = readBootProgress(path.join(input.dataRoot, 'agents', input.agentId));
         if (progress !== null && progress.bootId === shell.bootId) {
@@ -254,7 +251,7 @@ export async function superviseShell(
         }
       }
       // 壳退出 → warden 判定（respawn / broken / done）；退出现场
-      //（cr-662：signal + stderr 尾行）随编排事件面上报宿主
+      //（signal + stderr 尾行）随编排事件面上报宿主
       shell.onExit((code, signal) => {
         hostLog('I', 'host.supervise', `壳 ${input.agentId} 退出：code=${code ?? 'null'} signal=${signal ?? ''}——warden 判定中`);
         events.push({ type: 'shell-exit', agentId: input.agentId, code });
@@ -275,10 +272,8 @@ export async function superviseShell(
           return;
         }
         if (ruling === 'respawn') {
-          // respawn 观测（cr-993）：判定结果与退避延迟落日志——空窗第一段可算
-          // 存活驱动 streak（主线 supervisor-core decideOnExit 同构）：活过
-          // bootOkMs 的崩溃归零（稳定壳偶发），窗内即崩累计（启动失败族）；
-          // 延迟用累计前 streak（首崩 = 基档）
+          // respawn 观测：判定结果与退避延迟落日志——空窗第一段可算。
+          // 延迟用累计前 streak（首崩 = 基档）；归零/累计判据见 bootOkMs
           const livedMs = adoptedAt > 0 ? now() - adoptedAt : 0;
           const streak = livedMs >= bootOkMs ? 0 : backoffStreak;
           const delayMs = backoffDelay(streak);
@@ -293,7 +288,7 @@ export async function superviseShell(
         if (ruling === 'done') hostLog('I', 'host.supervise', `壳 ${input.agentId} 判定 done：正常退出不重拉（等来件按需拉起）`);
       });
     } catch (err) {
-      adoptFailedUntil = now() + backoffDelay(0); // 拉起失败退避门（cr-805）
+      adoptFailedUntil = now() + backoffDelay(0); // 拉起失败退避门
       hostLog('E', 'host.supervise', `壳 ${input.agentId} 拉起失败：${String(err).slice(0, 160)}——退避门打开（死态等来件）`);
       throw err;
     } finally {
@@ -332,7 +327,7 @@ export async function superviseShell(
     stopPump();
   };
 
-  /** 控制帧转发（cr-552 跨进程 dry-run）：无活壳按需拉起（idle 自杀/正常
+  /** 控制帧转发（跨进程 dry-run 面）：无活壳按需拉起（idle 自杀/正常
    * 退出后——与 ensureAgent 同语义）；熔断态抛错（不静默半拉起）。 */
   const doControl = async (frame: Record<string, unknown>): Promise<unknown> => {
     if (broken) throw new Error('壳已熔断（' + input.agentId + '）——控制帧无面');

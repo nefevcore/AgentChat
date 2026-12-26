@@ -23,8 +23,8 @@ class PairingStore(context: Context) {
         set(v) { prefs.edit().putString("relayUrl", v).apply() }
 
     /**
-     * relay TLS 证书 sha256 pin（hex，cr-65）。配对二维码带出、此后 KK 重连复用——
-     * 堵 KCI 场景「relay 真伪无从验证」缺口。null = 部署方未配置（行为同旧）。
+     * relay TLS 证书 sha256 pin（hex）。配对二维码带出、此后 KK 重连复用——
+     * 堵 KCI 场景「relay 真伪无从验证」缺口。null = 部署方未配置，不校验。
      */
     var tlsPin: String?
         get() = prefs.getString("tlsPin", null)
@@ -57,7 +57,7 @@ class PairingStore(context: Context) {
         set(v) { prefs.edit().putBoolean("biometricLockEnabled", v).apply() }
 
     /**
-     * 回环桥上次实际监听端口（cr-56）。持久化的不是偏好而是**身份事实**：
+     * 回环桥上次实际监听端口。持久化的不是偏好而是**身份事实**：
      * WebView 的 localStorage 按 origin（含端口）分区，端口漂移 = 换分区 =
      * webui 持久化清零。优先复用上次值，固定端口被占回退随机时由
      * RemoteSession 写回——漂移一次，不固化。

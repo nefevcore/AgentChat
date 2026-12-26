@@ -1,12 +1,12 @@
 // ============================================================
-// gen-icons.mjs —— 安卓图标资产单源生成（cr-43 ①）
+// gen-icons.mjs —— 安卓图标资产单源生成
 //
 // 从 apps/ui/public/logo.svg 派生安卓全套图标资产：
 //   · ic_launcher{,_round}.png     各密度（48 基准）——整标直出
 //   · ic_launcher_foreground.png   各密度（108dp 基准）——前景层（logo 66% 居中，透明底）
 //   · splash_logo.png              各密度（透明底 logo+品牌字卡片）——layer-list 的等比居中层
 //   · drawable/splash.xml          layer-list（渐变 shape 铺满 + bitmap 居中）——
-//                                  cr-57：全幅位图做窗口背景必然被拉伸失真（屏比
+//                                  全幅位图做窗口背景必然被拉伸失真（屏比
 //                                  千差万别），拆「底色 + 独立居中图」任意屏比不变形
 //   · values/ic_launcher_background.xml 底色（logo 渐变顶色）
 //
@@ -27,7 +27,7 @@ const resDir = join(repo, 'mobile/app/android/app/src/main/res');
 const DENSITIES = [['mdpi', 1], ['hdpi', 1.5], ['xhdpi', 2], ['xxhdpi', 3], ['xxxhdpi', 4]];
 const BASE_ICON = 48;
 const BASE_FG = 108;
-// splash 居中卡片（cr-57）：宽 = 竖屏基准 320（铺不满也不裁——bitmap 层 gravity=center），
+// splash 居中卡片：宽 = 竖屏基准 320（铺不满也不裁——bitmap 层 gravity=center），
 // 高按内容（logo 30% + 品牌字距）；横竖共用一张（layer-list 不关心方向）
 const SPLASH_CARD = { w: 320, h: 480 };
 
@@ -73,7 +73,7 @@ function fgSvg(size) {
 }
 
 /**
- * 启动图居中卡片（cr-57）：透明底 + logo + 品牌字。渐变底由 layer-list 的
+ * 启动图居中卡片：透明底 + logo + 品牌字。渐变底由 layer-list 的
  * shape 层承担（可无损拉伸），本图只做等比居中内容——任意屏比不变形。
  */
 function splashCardSvg(w, h) {
@@ -110,8 +110,8 @@ for (const [d, scale] of DENSITIES) {
   console.log('[gen-icons] ' + d + ' ok');
 }
 
-// layer-list：渐变 shape（可无损拉伸）+ splash_logo 等比居中（cr-57 替代全幅
-// 位图——窗口背景拉伸下 logo 不再失真）。bitmap 引用走资源系统密度自适应，
+// layer-list：渐变 shape（可无损拉伸）+ splash_logo 等比居中（全幅位图做
+// 窗口背景会被拉伸失真）。bitmap 引用走资源系统密度自适应，
 // 不需要 -port/-land 变体（居中与方向无关）。
 place('drawable/splash.xml', [
   '<?xml version="1.0" encoding="utf-8"?>',

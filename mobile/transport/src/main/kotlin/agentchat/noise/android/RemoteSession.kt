@@ -1,5 +1,5 @@
 // ============================================================
-// RemoteSession —— Android 侧远程链路会话（M3.3/M3.4 的中枢）
+// RemoteSession —— Android 侧远程链路会话
 //
 // 职责（方案 §4.4「传输」「锁」行）：
 //   · 持有 KeystoreIdentity（设备身份）；
@@ -7,7 +7,7 @@
 //     核心端经加密通道下发 {type:"remote/paired", data:{deviceId, scopes}} →
 //     本类落库（deviceId 是 KK 重连房间派生的必需输入，手机无从自算）；
 //   · 在线：起回环桥喂 WebView；断线后按 deviceId 派生房间做 KK 重连；
-//   · 切后台即断开（锁行语义）——由 Service 生命周期调用 stop()。
+//   · 切后台：链路活动期持 CPU 锁保链，其余形态即断开（锁行语义），见 shouldHoldBackground。
 //
 // 入站帧分发：relay 链路上的下行帧有两类消费者——配对信令（本类）与
 // WebView 业务帧（回环桥）。用单一分发器按类型分流，避免两处抢同一个回调。
@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "AgentChatRemote"
 
-/** 回环桥缺省固定端口（cr-56：稳定 origin 保 localStorage 分区；被占回退随机） */
+/** 回环桥缺省固定端口：稳定 origin 保 localStorage 分区；被占回退随机 */
 private const val DEFAULT_BRIDGE_PORT = 27182
 
 /**
@@ -56,18 +56,16 @@ private const val DEFAULT_BRIDGE_PORT = 27182
  * 相位错开而永久错过；短超时 + 快速重试让本端在对方的等待窗内多次"撞门"。
  *
  * 节奏取值受 relay join 频控约束：ac-relay-server DEFAULT_LIMITS.joinBucket
- * = burst 20 / 每分钟 30 次（per IP，cr-43 ⑬ 提容后），**每次重试都是一次新 join**。
+ * = burst 20 / 每分钟 30 次（per IP），**每次重试都是一次新 join**。
  * 3s 握手超时 + 4s 间隔 ≈ 8.6s/轮 ≈ 7 次/分钟，留有余量不触顶
- * （早期实测用 1s 级重试会烧穿 bucket → relay 回 room-unavailable）。
+ * （1s 级重试会烧穿 bucket → relay 回 room-unavailable）。
  * 10 轮 ≈ 86s，覆盖核心端 70s 长驻 + 2s 间隙的完整循环。
  */
 private const val KK_RECONNECT_ATTEMPTS = 10
-// 4s（cr-63 会合提速：3s 超时 + 4s 间隔 ≈ 8.6s/轮 ≈ 7/min。cr-43 ⑬ 时代调 7s 的前提
-// 〔频控 10/min、核心端 1s×10 连发〕已双双失效：频控现为 30/min（burst 20），核心端
-// 改为 70s 长驻 + 2s 间隙（每 72s 一次 join）——双端合计 ~8/min，余量充足）
+// 4s：与 3s 握手超时合计 ≈ 8.6s/轮；频控与核心端节奏的推导见 KK_RECONNECT_ATTEMPTS
 private const val KK_RETRY_DELAY_MS = 4_000L
 
-/** 退避重连总时长上限（cr-43 ⑪：防「对端已移除设备」下的无限重连卡死） */
+/** 退避重连总时长上限：防「对端已移除设备」下的无限重连卡死 */
 private const val RECONNECT_GIVE_UP_MS = 10 * 60_000L
 
 /** 链路状态（UI 直接投影） */
@@ -84,7 +82,7 @@ data class SessionState(
     val scopes: List<String> = emptyList(),
     /** 回环桥端口（ONLINE 期 WebView 的加载目标） */
     val bridgePort: Int? = null,
-    /** 后台保活中（cr-109：链路活动期切后台持 CPU 部分锁不断链） */
+    /** 后台保活中：链路活动期切后台持 CPU 部分锁不断链 */
     val backgroundHold: Boolean = false,
     val message: String? = null,
 )
@@ -106,22 +104,21 @@ class RemoteSession(
     private var reconnectJob: Job? = null
 
     /**
-     * 会话代数（cr-109 重连风暴修复）：stop() 递增。在途 KK 尝试循环逐轮校验，
-     * 过期即自弃——stop 之后不再有残余 dial 撞门（真机 relay 日志实锤：切后台
-     * 后仍每 ~15s join→1006 一分多钟，正是内层尝试循环不感知 stop 的残响）。
+     * 会话代数：stop() 递增。在途 KK 尝试循环逐轮校验，过期即自弃——否则内层
+     * 尝试循环不感知 stop，切后台后残余 dial 仍会每轮 join→1006 撞门一分多钟。
      */
     private val epoch = AtomicInteger(0)
 
-    /** CPU 部分锁（cr-109 后台保活）：持锁期 = 后台链路活动期，见 updateWakeLock */
+    /** CPU 部分锁：持锁期 = 后台链路活动期，见 updateWakeLock */
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private var wakeLock: PowerManager.WakeLock? = null
 
-    /** 网络切换监听（cr-283）：default network 变化即主动换链，见 registerNetworkWatch */
+    /** 网络切换监听：default network 变化即主动换链，见 registerNetworkWatch */
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
-    /** 用户主动断开（切后台 / dispose）——置位后重连循环与 onClose 都不再拉新链 */
+    /** 用户主动断开（切后台 / dispose）——置位后重连循环与 onClose 都不拉新链 */
     @Volatile private var manualStop = false
 
     /** 回环桥的下行出口（bridge.start() 会写入；分发器转发非信令帧给它） */
@@ -140,7 +137,7 @@ class RemoteSession(
             deviceId = pairing.deviceId,
             scopes = pairing.scopes,
         )
-        // 链路状态投影到 WebView（cr-274）：桥与链路解耦（cr-49）后链路死而桥活，
+        // 链路状态投影到 WebView：桥与链路解耦后链路死而桥活，
         // webui 的 wire WS（连本地桥）无感断线——RPC 只会慢慢超时，无即时提示。
         // 状态流已是唯一事实源，此处把它以 remote/link-state 事件帧广播（remote/*
         // 是 wire-format 直发词汇，合法），webui 全局连接条消费。online 视为「无帧」
@@ -168,8 +165,8 @@ class RemoteSession(
         val relayUrl = kv["relay"] ?: throw IllegalArgumentException("二维码缺 relay")
         val room = kv["room"] ?: throw IllegalArgumentException("二维码缺 room")
         val corePub = kv["pk"] ?: throw IllegalArgumentException("二维码缺 pk")
-        val tlsPin = kv["pin"] // cr-65：可选——部署方配了才带出
-        // exp 校验（cr-65 配对面）：过期码拒绝——旧码重放是钓鱼面（攻击者出示
+        val tlsPin = kv["pin"] // 可选——部署方配了才带出
+        // exp 校验：过期码拒绝——旧码重放是钓鱼面（攻击者出示
         // 历史截图诱导连到抢先占座的房间；过期即拒，配对面缩小到 TTL 内）
         kv["exp"]?.toLongOrNull()?.let { exp ->
             if (System.currentTimeMillis() > exp) throw IllegalArgumentException("二维码已过期——请刷新核心端重新生成")
@@ -185,7 +182,7 @@ class RemoteSession(
         val sas = try {
             rc.pairAndHandshake(relayUrl, room, unb64u(corePub), identity, deviceName)
         } catch (e: Exception) {
-            // 失败必须留痕：静默只更新 UI 时，真机排障无从下手（M3.3 实测教训）
+            // 失败必须留痕：静默只更新 UI 时，真机排障无从下手
             Log.e(TAG, "startPairing 失败：" + e, e)
             _state.value = _state.value.copy(phase = LinkPhase.ERROR, message = e.message)
             throw e
@@ -213,7 +210,6 @@ class RemoteSession(
             return false
         }
         // 配对完成即接管断线：配对房会随任一方离线销毁，此后走 KK 重连
-        // （此前 onClose 只打日志——配对完成后断线就永久掉线了）
         val cp = pairing.corePubkey
         val rid = pairing.deviceId
         val rurl = pairing.relayUrl
@@ -221,12 +217,12 @@ class RemoteSession(
             manualStop = false
             rc.onClose = { reason ->
                 Log.w(TAG, "链路关闭: " + reason)
-                // 只认现行链路（cr-109）：旧链残骸迟到的关闭不得触发重连
+                // 只认现行链路：旧链残骸迟到的关闭不得触发重连
                 if (!manualStop && relay === rc) startReconnectLoop(cp, rid, rurl)
             }
         }
         // 顺序要紧：先起桥拿到端口，再置 ONLINE——否则 UI 收到 ONLINE 时
-        // bridgePort 仍为 null，加载分支永远不触发（实测踩坑）
+        // bridgePort 仍为 null，加载分支永远不触发
         startBridge(rc)
         _state.value = _state.value.copy(
             phase = LinkPhase.ONLINE,
@@ -241,15 +237,15 @@ class RemoteSession(
     /**
      * 已配对设备的启动路径：KK 重连（核心端未 connect 是常态——失败即退避重试）。
      *
-     * 「断线重连」是本产品的基本语义（方案 §4.4 断线语义：真相源在核心端，
-     * 手机离线期间消息全部入账，重连后补齐）——因此**一次失败不能停在 ERROR**：
+     * 「断线重连」是本产品的基本语义（真相源在核心端，手机离线期间消息全部
+     * 入账，重连后补齐）——因此**一次失败不能停在 ERROR**：
      * 手机切回前台、核心端刚开机、relay 抖动，都要求自动恢复。
      */
     suspend fun resumeOnline(): Boolean {
         val corePub = pairing.corePubkey ?: return false
         val deviceId = pairing.deviceId ?: return false
         val relayUrl = pairing.relayUrl ?: return false
-        // 去重（cr-109）：退避循环已在跑 = 链路有人看护，并发再跑一轮 tryReconnect
+        // 去重：退避循环已在跑 = 链路有人看护，并发再跑一轮 tryReconnect
         // 会双循环同房互踩（双连接占满 2 席把 PC 关在门外）。等循环自己成功即可。
         if (reconnectJob?.isActive == true) return false
         manualStop = false
@@ -267,13 +263,13 @@ class RemoteSession(
         val myEpoch = epoch.get()
         _state.value = _state.value.copy(phase = LinkPhase.CONNECTING)
         val room = deriveRoom(unb64u(corePub), deviceId, b64u(identity.publicKey))
-        val tlsPin = pairing.tlsPin?.takeIf { it.isNotEmpty() } // cr-65：配对时带出的 pin 持久复用
+        val tlsPin = pairing.tlsPin?.takeIf { it.isNotEmpty() } // 配对时带出的 pin 持久复用
         // 发起方短超时重试（根因见 KK_RECONNECT_ATTEMPTS 常量说明）。
         // 每轮用**全新实例**：onClose 只在握手成功后才订阅——否则失败轮的自我关闭
         // 会误触发 startReconnectLoop，与外层退避循环并发抢链。
         var connected: RelayClient? = null
         for (attempt in 1..KK_RECONNECT_ATTEMPTS) {
-            // 代数校验（cr-109）：stop() 已发生 → 立即弃轮，残余 dial 一轮不留
+            // 代数校验：stop() 已发生 → 立即弃轮，残余 dial 一轮不留
             if (epoch.get() != myEpoch) return false
             val candidate = RelayClient(tlsPin)
             candidate.onPayload = { json -> dispatch(json) }
@@ -301,8 +297,8 @@ class RemoteSession(
         }
         rc.onClose = { reason ->
             Log.w(TAG, "链路关闭: " + reason)
-            // 只认现行链路（cr-109 风暴根因之一）：旧链残骸迟到的关闭回调会把健康
-            // 新链当 stale 清掉重连（stop→resume 间旧 ws 的 onClose 迟到即触发），
+            // 只认现行链路：旧链残骸迟到的关闭回调会把健康新链当 stale 清掉重连
+            // （stop→resume 间旧 ws 的 onClose 迟到即触发），
             // 链路反复重置。断链重连只由现行链路的关闭启动。
             if (!manualStop && relay === rc) startReconnectLoop(corePub, deviceId, relayUrl)
         }
@@ -324,8 +320,8 @@ class RemoteSession(
      * 退避重连循环（1s 起、上限 15s、±20% 抖动）。
      * 幂等：已在跑则不重入。用户主动 stop() 置 manualStop 后自然退出。
      *
-     * 总时长上限 RECONNECT_GIVE_UP_MS（cr-43 ⑪：核心端移除设备/长期离线时，手机端
-     * 不该无限重连卡死——超时置 ERROR 终态，UI 引导「解除配对重新开始」自救）。
+     * 总时长上限 RECONNECT_GIVE_UP_MS：核心端移除设备/长期离线时，手机端不该
+     * 无限重连卡死——超时置 ERROR 终态，UI 引导「解除配对重新开始」自救。
      */
     private fun startReconnectLoop(corePub: String, deviceId: String, relayUrl: String) {
         if (reconnectJob?.isActive == true) return
@@ -344,7 +340,7 @@ class RemoteSession(
                         message = "长时间无法连接核心端：电脑可能不在线，或已在电脑端移除了本设备。可解除配对后重新扫码。",
                         backgroundHold = false,
                     )
-                    // 后台保活收尾（cr-109）：ERROR 终态不再值得保——App 在后台时没有
+                    // 后台保活收尾：ERROR 终态无需保活——App 在后台时没有
                     // Activity 生命周期回调会来解锁，锁必须在此随终态释放。
                     updateWakeLock(false)
                     return@launch
@@ -358,9 +354,9 @@ class RemoteSession(
 
     /**
      * 起回环桥；返回端口（WebView 加载 http://127.0.0.1:<port>/）。
-     * 幂等（cr-49）：桥已活则只换上行通道——重连不换端口，WebView 不整页重载。
+     * 幂等：桥已活则只换上行通道——重连不换端口，WebView 不整页重载。
      *
-     * 端口选择（cr-56）：优先上次实际端口（PairingStore），无记录用缺省
+     * 端口选择：优先上次实际端口（PairingStore），无记录用缺省
      * 27182，仍被占由桥回退随机。实际端口写回持久化——localStorage 按
      * origin 分区，端口漂移 = webui 全部持久化清零，故稳定端口是产品语义。
      */
@@ -387,7 +383,7 @@ class RemoteSession(
 
     fun stop() {
         manualStop = true
-        epoch.incrementAndGet() // 在途 KK 尝试循环自弃（cr-109：防 stop 后残余 dial 撞门）
+        epoch.incrementAndGet() // 在途 KK 尝试循环自弃：防 stop 后残余 dial 撞门
         reconnectJob?.cancel()
         reconnectJob = null
         bridge?.stop()
@@ -399,11 +395,11 @@ class RemoteSession(
         _state.value = _state.value.copy(phase = LinkPhase.IDLE, bridgePort = null, backgroundHold = false)
     }
 
-    // ---- 后台保活（cr-109）----
+    // ---- 后台保活 ----
 
     /**
      * 后台保活判定：已配对且链路活动（在线/重连中）才值得保——前台服务通知常驻 +
-     * CPU 部分锁让系统省电策略（MIUI 真机实锤：后台 TCP 被静默杀）不冻结网络；
+     * CPU 部分锁让系统省电策略（MIUI 会静默杀后台 TCP）不冻结网络；
      * 其余形态（未配对/终态 ERROR/配对确认期）保持「切后台即断开」锁行语义
      * （丢机缓解纵深——生物锁管入口，后台断链管闲置面）。重连循环自带 10 分钟
      * 上限，后台持锁时长有界，不会无限耗电。
@@ -432,7 +428,7 @@ class RemoteSession(
     /**
      * CPU 部分锁：链路与回环桥是纯 CPU + 网络负载，PARTIAL 锁即可（不亮屏）。
      * 无超时——持锁期 = 后台链路活动期，onAppForeground/stop 释放；进程被杀由
-     * 系统自动回收。acquire 失败（厂商 ROM 极端限制）静默降级：等价旧行为
+     * 系统自动回收。acquire 失败（厂商 ROM 极端限制）静默降级：不持锁
      * （后台断链、回前台自愈），不阻断。
      */
     private fun updateWakeLock(hold: Boolean) {
@@ -456,7 +452,7 @@ class RemoteSession(
         scope.cancel()
     }
 
-    // ---- 网络切换即时换链（cr-283）----
+    // ---- 网络切换即时换链 ----
 
     /**
      * 监听系统默认网络变化（WiFi↔蜂窝切换、WiFi 恢复）。
@@ -465,9 +461,9 @@ class RemoteSession(
      * 要等 OkHttp 协议 ping 两周期超时（最坏 ~30-45s「在线但卡死」）才触发重连。
      * 而系统在切换后 ~1s 内就发出 default network 回调。
      *
-     * 修法：default network 变化且当前在线 → 显式触发旧链 onClose（对齐 peer-left
+     * 做法：default network 变化且当前在线 → 显式触发旧链 onClose（对齐 peer-left
      * 先例——不赌 OkHttp cancel 的回调时序，重连链必达）+ cancel 拆链（RST 立断）。
-     * 既有 startReconnectLoop 自动接管（幂等防重入、1s 起退避）。零新状态机。
+     * startReconnectLoop 自动接管（幂等防重入、1s 起退避）。零新状态机。
      *
      * onAvailable 既覆盖「切到新网络」也覆盖「当前网络恢复」。初始注册时系统会
      * 立即回放一次 onAvailable——会话刚建 phase 尚为 IDLE，自然无事发生。
@@ -501,7 +497,7 @@ class RemoteSession(
         val type = obj?.get("type")?.takeIf { it.isJsonPrimitive }?.asString
         if (type != null && type.startsWith("remote/")) Log.i(TAG, "收到信令 " + type)
         if (type == "remote/resync") {
-            // 重同步信令（cr-112）：链路重握手——转 WebView 触发对账拉取，不落库
+            // 重同步信令：链路重握手——转 WebView 触发对账拉取，不落库
             downlink?.invoke(json)
             return
         }

@@ -1,40 +1,44 @@
 // ============================================================
 // ac-client-ui-conversation/client/feed.ts —— 统一信息流纯函数层
-//（M27.2-2 随 conversation 件自 webui utils/feed 迁入）
 //
-// 单一真相源原则：
-//   rawMessages（append-only 事件流） → buildTurns() 纯函数 → Turn[]
+// 单一真相源：rawMessages（append-only 事件流）→ buildTurns() 纯函数 → Turn[]；
 //   视图只消费派生结果，不直接维护第二份展示数据。
 //
-// 设计文档：docs/design/webui/render-contract.md（现行渲染契约——渲染管线五段与键控口径）
+// 不变量：
+//   · 消息入位即冻结（freezeMsg），一切变异经换身产生新引用——deriveTurns 据引用
+//     diff 复用前缀轮对象，漏改的原地变异在严格模式当场 throw；
+//   · 轮边界由 turnId 键控（同值恒并轮、异值恒拆轮），行身份靠键族配对
+//     （stepId/runId/persistedMsgId/seq），不靠位置或内容猜测。
+//
+// 设计文档：docs/design/webui/render-contract.md（渲染管线五段与键控口径）
 // ============================================================
 
 import type { ChatMessage, FileAttachment, InjectCard, Turn, TurnStep } from './types.ts';
 import { VIEWER_ID } from './viewer.ts';
 import { hasInjectCardView, injectPlacementOf } from './injectCardViews.ts';
 import { probeHit } from './fallback-probes.ts';
-import { pairKey } from 'ac-conv-keys'; // 对桶键词法单源（cr-1238 B4——bucketKey 转发，不再本地镜像）
+import { pairKey } from 'ac-conv-keys'; // 对桶键词法单源——bucketKey 在此转发，不本地镜像
 
 // ── Dialog 标识 ──
 
 /**
- * DialogKind（M19/D4：direct 分区废除——viewer 直答也是对桶）：
+ * DialogKind（viewer 直答也是对桶，无独立 direct 分区）：
  *   pair   = 对桶（含 viewer ⇒ 直答可写会话；不含 ⇒ 矩阵只读视角）
  *   group  = 群聊
- *   single = 独立会话（P3：同一 Agent 的多个隔离上下文）
+ *   single = 独立会话（同一 Agent 的多个隔离上下文）
  */
 export type DialogKind = 'pair' | 'group' | 'single';
 
 /**
- * 对话 ID（前端统一信息流的路由键，M19/D4 全对键统一）：
- *   pair:${a}|${b}（对桶：两端点排序后 | 连接——含 viewer 的即原直答
- *                会话，可写；不含 viewer 为 Agent 对只读视角）
+ * 对话 ID（前端统一信息流的路由键）：
+ *   pair:${a}|${b}（对桶：两端点排序后 | 连接——含 viewer 的即直答会话，
+ *                可写；不含 viewer 为 Agent 对只读视角）
  *   group:${groupId}（群聊）
  *   single:${sessionId}（独立会话）
  */
 export type DialogId = `pair:${string}` | `group:${string}` | `single:${string}`;
 
-/** 后端对桶键的镜像——转发 ac-conv-keys pairKey（键词法单源 cr-1238 B4；历史导出面保留） */
+/** 后端对桶键的镜像——转发 ac-conv-keys pairKey（键词法单源；历史导出面保留） */
 export const bucketKey = pairKey;
 
 /** 构造 pair 对话 ID（两端点排序去序，保证同对会话共享分区缓存） */
@@ -43,8 +47,8 @@ export function pairDialog(a: string, b: string): DialogId {
 }
 
 /**
- * 直答会话 ID（viewer⇄agent 对桶）：M19/D4 废除 direct: 分区——统一
- * pair: 键，本函数是"点开 Agent 即对话"的 viewer 相对糖（对端 = agent）。
+ * 直答会话 ID（viewer⇄agent 对桶）：统一 pair: 键（无 direct: 分区），
+ * 本函数是"点开 Agent 即对话"的 viewer 相对糖（对端 = agent）。
  */
 export function directDialog(agentId: string): DialogId {
   return pairDialog(VIEWER_ID.value, agentId);
@@ -69,8 +73,8 @@ export function pairHasViewer(key: string): boolean {
 }
 
 /** pair 分区键（`a|b`，pairDialog 构造时已排序）→ 会话桶键（`a~b`）——
- *  stats/探针/看门狗按会话键寻址时的单源换算（此前 feed-core/chat-core/
- *  RunStatusDockHost 三处手写 split.join，词法走散风险随消费面增长）。 */
+ *  stats/探针/看门狗按会话键寻址时的单源换算（各消费方手写 split.join 会令
+ *  词法走散）。 */
 export function pairConversationKey(key: string): string {
   return key.split('|').join('~');
 }
@@ -93,7 +97,7 @@ export function parseDialogId(id: DialogId): { kind: DialogKind; key: string } {
   return { kind, key };
 }
 
-// ── 历史分页合并（原 chat.ts 迁移，保持纯函数）──
+// ── 历史分页合并（纯函数）──
 
 /** 行去重键（mergeHistoryPage / olderPrefixOf 同源）：persistedMsgId + id
  *  双键——多步轮步行共享收束行 message_id（同锚）但 id（sid）各异，单键会把
@@ -117,8 +121,7 @@ export function fmtElapsed(sec: number): string {
 
 /**
  * 历史分页合并：新返回的较早消息在前 + 已有较晚消息在后，按 message_id 去重防重复。
- *（cr-1509：userCount 返回值退役——服务端按用户轮精确分页，页内 viewer
- * 消息数不再参与 offset 校准。）
+ * 服务端按用户轮精确分页，页内 viewer 消息数不参与 offset 校准。
  */
 export function mergeHistoryPage(
   incoming: ChatMessage[],
@@ -126,10 +129,8 @@ export function mergeHistoryPage(
   isFirstPage: boolean,
 ): ChatMessage[] {
   const raw = isFirstPage ? incoming : [...incoming, ...existing];
-  // 去重键 = persistedMsgId + id 双键（2026-09-21 步行锚点修复）：多步轮步行
-  // 共享收束行 message_id（同锚）但 id（sid）各异——单键去重会把同轮第二条
-  // 起的步行全部吞掉；双键下「锚+渲染 id 都相同」才判重（历史行与直播行
-  // 重复投递的场景两者皆同，去重语义不回归）。
+  // 去重键 = rowKeyOf 双键（判据见其注释）：历史行与直播行重复投递的场景
+  // 两键皆同，仍判重。
   const seen = new Set<string>();
   const merged = raw.filter((m) => {
     const key = rowKeyOf(m);
@@ -137,14 +138,13 @@ export function mergeHistoryPage(
     if (key) seen.add(key);
     return true;
   });
-  // 前插后稳定 ts 排序（P1-4 cr-1269，toHistoryMessages 同款）：上翻续拉
-  // 的拼接假设「incoming 全部早于 existing」在直播中续拉（incoming 尾与
-  // existing 头 ts 交叉）被打破——拼接把本该插中的行顶到头部，指纹短路
-  // 把乱序固化到手动刷新。交叉输入按 ts 局部有序 + 等时刻保持输入序
-  //（首屏路径输入已有序，稳定排序幂等——行为不变；缺时刻行沉底与
-  // toHistoryMessages 缺时刻继承前驱的口径差由调用方输入已带 ts 保证）。
-  // cr-1588：排序键 = 送达时刻优先（deliveredAt ?? 发言时刻）——排队信按实际
-  // 进入会话的位置落位，与落账序一致。
+  // 前插后稳定排序（toHistoryMessages 同款）：上翻续拉的拼接假设「incoming
+  // 全部早于 existing」在直播中续拉（incoming 尾与 existing 头 ts 交叉）被
+  // 打破——拼接把本该插中的行顶到头部，指纹短路把乱序固化到手动刷新。
+  // 交叉输入按 ts 局部有序 + 等时刻保持输入序（首屏路径输入已有序，稳定
+  // 排序幂等；缺时刻行沉底与 toHistoryMessages 缺时刻继承前驱的口径差由
+  // 调用方输入已带 ts 保证）。排序键 = 送达时刻优先（deliveredAt ?? 发言
+  // 时刻）——排队信按实际进入会话的位置落位，与落账序一致。
   const ordered = merged
     .map((m, idx) => ({ m, idx, t: m.deliveredAt ?? m.timestamp }))
     .sort((a, b) => (a.t || 0) - (b.t || 0) || a.idx - b.idx)
@@ -153,10 +153,10 @@ export function mergeHistoryPage(
 }
 
 /**
- * 首屏整体替换时保留的「更早页」行（cr-1646）：existing 中位于首屏区间之前
+ * 首屏整体替换时保留的「更早页」行：existing 中位于首屏区间之前
  * 的行——已上翻续拉加载的更早页。首屏重载（run 收束重拉 / 重连对账 / 切回
- * 重入）只换首屏区间，不把它们整段丢弃（此前整体替换：「上翻阅读中收束 →
- * 历史塌回最近一页」）。
+ * 重入）只换首屏区间，不把它们整段丢弃（否则「上翻阅读中收束 → 历史塌回
+ * 最近一页」）。
  * 连续性判据 = 同键行重叠（键与 mergeHistoryPage 去重同源）：existing 中首个
  * 与首屏同键的行之前 = 更早页。无重叠（切走期间追加整页以上的轮 / 行被
  * 重写 / 本地行无服务端锚）= 无法对齐 → 不保留，调用方整体替换。
@@ -173,13 +173,13 @@ export function olderPrefixOf(incoming: ChatMessage[], existing: ChatMessage[]):
 }
 
 /**
- * 时序归并（cr-707）：历史块（按 ts 有序）与直播尾（到达序 = ts 序）按
- * timestamp 稳定归并。此前首屏合并恒 `[...历史, ...直播尾]`——直播期已上屏
- * 的注入行会被整体押到历史块之后（每次合并再往后挪一截），用户实测表现
- * 为「已收到用户回复」挂在倒数第二。同 ts 保持「历史在前、直播在后」的
+ * 时序归并：历史块（按 ts 有序）与直播尾（到达序 = ts 序）按
+ * timestamp 稳定归并。若恒 `[...历史, ...直播尾]` 拼接，直播期已上屏的
+ * 注入行会被整体押到历史块之后（每次合并再往后挪一截）——表现为「已收到
+ * 用户回复」挂在倒数第二。同 ts 保持「历史在前、直播在后」的
  * 输入序（去重已由 persistedMsgId 双键承担，这里只负责次序）。
  */
-/** 归并排序键（cr-1588）：送达时刻优先——历史行带 deliveredAt，直播行缺席
+/** 归并排序键：送达时刻优先——历史行带 deliveredAt，直播行缺席
  *  回落到达时刻（直播本就在落账后到达，口径一致）。 */
 function mergeKey(m: ChatMessage): number {
   return m.deliveredAt ?? m.timestamp;
@@ -224,8 +224,8 @@ interface FeedAgentMsg {
   textBeforeTools?: boolean;
   /** 流式中（用于派生 turns 保留 isStreaming，驱动流式渲染与思考相位判定） */
   isStreaming?: boolean;
-  /** 原始消息 id：final 沿用之（此前合成 `final-<ts>` → edit/regenerate/delete
-   *  按 id 查找 rawMessages 永远 -1，操作按钮静默失效） */
+  /** 原始消息 id：final 沿用之——合成 id 在 rawMessages 里查不到，edit/
+   *  regenerate/delete 按 id 定位会静默失效 */
   id?: string;
   /** 服务端消息锚点（历史/收束行才有；final 沿用——分支按钮等按行定位
    *  的操作据此门控，直播行/本地行无权威边界不显示） */
@@ -233,61 +233,57 @@ interface FeedAgentMsg {
   /** 用户附件（final 渲染附件 chips 用；派生时丢失会导致附件不显示） */
   files?: any[];
   agent_id?: string;
-  /** run 身份键（cr-699：历史 steps 展开透传——注入卡 run 键挂靠判定源） */
+  /** run 身份键（历史 steps 展开透传——注入卡 run 键挂靠判定源） */
   runId?: string;
-  /** run 墙钟耗时（cr-772 历史透传——终稿行 runMs；链栏「用时」段权威锚） */
+  /** run 墙钟耗时（历史透传——终稿行 runMs；链栏「用时」段权威锚） */
   runMs?: number;
-  /** 合并回复计数（cr-1544 历史透传——终稿行 mergedCount；链栏标注源） */
+  /** 合并回复计数（历史透传——终稿行 mergedCount；链栏标注源） */
   mergedCount?: number;
-  /** run 收束词与可读标注（cr-1618 历史透传——非 completed 的 run 才在场；链栏 / 纯文本轮标注源） */
+  /** run 收束词与可读标注（历史透传——非 completed 的 run 才在场；链栏 / 纯文本轮标注源） */
   finish?: string;
   finishLabel?: string;
-  /** 轮身份键（cr-1286 P4-1）：轮分组权威键——flush 时随产物写 Turn */
+  /** 轮身份键：轮分组权威键——flush 时随产物写 Turn */
   turnId?: string;
-  /** 投递标记（cr-1332 历史行透传——final 物化随行携带，徽标显示面） */
+  /** 投递标记（历史行透传——final 物化随行携带，徽标显示面） */
   delivered?: boolean | 'final';
-  /** 结构化载荷（cr-1737 历史行透传——ask 作答用户行的问答 Q/A，final 物化沿用） */
+  /** 结构化载荷（历史行透传——ask 作答用户行的问答 Q/A，final 物化沿用） */
   payload?: InjectCard['payload'];
 }
 
-/** 注入型 event 行判定（2026-09-26 注入卡）：source.kind 非机制词
- *  （event/error 的 UI 决策词）= 注入材料行（skill 等）——不拆轮，
- *  原位挂进当前在场轮。机制行（timer 触发等）与无 source 行维持
- *  event 分隔符通道。kind 收窄 string 再比：toHistoryMessages 把存储
- *  source 决策词原样塞进 source.kind，运行时值域宽于 MessageSourceKind
- *  枚举（仅收窄比较，不改数据）。
- *  cr-890：会话设置变更通知行（cr-889，source:event + label/content
- *  双在场）同卡片化——判据与 toHistoryMessages.isInjectionRow 单源对齐
- *  （该层已把正文透传 contextContent）：contextContent 在场（历史投影
- *  已判注入）或直播行带注载体（contextContent/injectBytes/payload）
- *  即注入卡；纯机制 event 行（无载体）维持分隔符。
- *  cr-1565 渲染归位（delivery 矩阵——cr-1542 契约落地后前端判定跟进）：
- *  事件行的结构位置由投递方式决定——steer/queue 是唤起（行 = 轮首，分隔行
- *  如实标出轮边界）；silent 是便签（不唤起，关于刚收束/在途 run 的注记）
- *  → 挂轮成卡，不拆轮。delivery 缺席（存量行）= queue 语义不变。 */
+/** 注入型 event 行判定：true = 注入材料行（不拆轮，原位挂进当前在场轮）；
+ *  false = 机制行 / 无 source 行，走 event 分隔符通道。
+ *  · source.kind 非机制词（event/error 之外，如 skill）= 注入材料。kind 收窄
+ *    string 再比：toHistoryMessages 把存储 source 决策词原样塞进 source.kind，
+ *    运行时值域宽于 MessageSourceKind 枚举（仅收窄比较，不改数据）。
+ *  · 机制词行（event/error）带注载体亦成卡：contextContent 在场（历史投影已判
+ *    注入——与 toHistoryMessages.isInjectionRow 单源对齐）或直播行带
+ *    contextContent/injectBytes/payload；纯机制行（无载体）维持分隔符。
+ *  · 结构位置由投递方式决定：steer/queue 是唤起（行 = 轮首，分隔行如实标出
+ *    轮边界）；silent 是便签（不唤起，关于刚收束/在途 run 的注记）→ 成卡不
+ *    拆轮。delivery 缺席（存量行）= queue 语义。 */
 function isInjectEvent(m: ChatMessage): boolean {
   const kind = m.source?.kind as string | undefined;
-  // cr-1109 渲染契约(方案 A):注册声明优先——词已注册专用卡即卡(o owning
-  // 插件自声明通道);未注册走兜底启发式(历史存量/行未装载降级)——
-  // 兜底命中挂探针（P2-C cr-1276 观察窗：归零即退役该分支）
+  // 渲染契约：注册声明优先——词已注册专用卡即卡（owning 插件自声明通道）；
+  // 未注册走兜底启发式（历史存量 / 行未装载降级）——兜底命中挂探针，
+  // 观察窗归零即删该分支
   if (kind !== undefined && hasInjectCardView(kind)) return true;
   if (!!kind && kind !== 'event' && kind !== 'error') { probeHit('inject-heuristic', m.id); return true; }
   if (kind !== 'event' && kind !== 'error') return false;
-  // cr-1565：silent 便签即载体（无数据面也成卡——它是注记不是边界）
+  // silent 便签即载体（无数据面也成卡——它是注记不是边界）
   if (m.delivery === 'silent') return true;
   return m.contextContent !== undefined || m.injectBytes !== undefined || m.payload !== undefined;
 }
 
 /** 注入 event 消息 → 注入卡（afterStep 由调用方按挂靠时刻补）。
- *  agent_id 透传（cr-765 #6）：注入行自带归属——挂轮按 agent 归属匹配，
- *  而非「当前 cur 是哪个」（群聊/多 agent 会话注入曾被挂到别人的轮上）。 */
+ *  agent_id 透传：注入行自带归属——挂轮按 agent 归属匹配，而非「当前 cur
+ *  是哪个」（否则群聊/多 agent 会话注入会挂到别人的轮上）。 */
 function toInjectCard(m: ChatMessage): InjectCard {
-  // cr-1565：卡 kind——事件行（source.kind 机制词 event/error）取成因词 origin
+  // 卡 kind——事件行（source.kind 机制词 event/error）取成因词 origin
   //（timer / job / mechanism…→ 卡语义图标）；非事件行沿用 source.kind（skill /
   // durable-interaction…专用卡注册键）
   const kind = m.source?.kind as string | undefined;
   const cardKind = (kind === 'event' || kind === 'error') ? m.origin : kind;
-  // silent 便签（cr-1565）：事件行无数据面——正文进展开体，标题取首行
+  // silent 便签：事件行无数据面——正文进展开体，标题取首行
   //（通知全文作标题会把链栏撑开；多行通知首行即摘要）
   const silentNote = m.delivery === 'silent' && m.contextContent === undefined ? m.content : undefined;
   const silentLabel = silentNote !== undefined ? (silentNote.split('\n')[0] ?? '').trim() : undefined;
@@ -303,7 +299,7 @@ function toInjectCard(m: ChatMessage): InjectCard {
     ...(m.agent_id ? { agent_id: m.agent_id } : {}),
     ...(m.payload !== undefined ? { payload: m.payload } : {}),
     ...(m.injectBytes !== undefined ? { bytes: m.injectBytes } : {}),
-    // cr-1581：注入附件随卡（read_image 图片注入——图片即注入体本体，直接渲染）
+    // 注入附件随卡（read_image 图片注入——图片即注入体本体，直接渲染）
     ...(m.files !== undefined ? { files: m.files } : {}),
     ...(m.anchor !== undefined ? { anchor: m.anchor } : {}),
     ...(m.runId !== undefined ? { runId: m.runId } : {}),
@@ -312,7 +308,7 @@ function toInjectCard(m: ChatMessage): InjectCard {
   };
 }
 
-/** ask 作答载荷判据（cr-1737）：outcome='answered' + 关联键 + 题目在场——作答行
+/** ask 作答载荷判据：outcome='answered' + 关联键 + 题目在场——作答行
  *  （agent 域事件行 / user 域出站行）与提问行的对账依据；UserMessage 据此切 QA 气泡。 */
 export function isAskAnswer(p: InjectCard['payload'] | undefined): p is InjectCard['payload'] & { interactionId: string; outcome: 'answered'; questions: NonNullable<InjectCard['payload']>['questions'] } {
   return !!p && p.outcome === 'answered' && typeof p.interactionId === 'string' && Array.isArray(p.questions);
@@ -325,7 +321,7 @@ export function formatAskAnswer(v: string | string[] | null | undefined): string
 }
 
 /**
- * 将 AgentMsg 数组转换为 TurnStep[] + final ChatMessage（原 _agentMsgsToSteps）。
+ * 将 AgentMsg 数组转换为 TurnStep[] + final ChatMessage。
  * 纯函数：输入不可变，输出全新对象。
  */
 function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentId: string): Turn {
@@ -347,12 +343,11 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
       toolCalls: t.tool_calls.map((tc: any) => ({ id: tc.id, name: tc.name, arguments: tc.arguments })) as any,
       isStreaming: stepStreaming && i === msgs.length - 1, timestamp: ts,
     };
-    // 工具卡在途判定与 asst 行 isStreaming 同口径（cr-763）：只在末尾步
-    // 流式期判在途——running 显标记（直播执行窗口）或 result 终值缺席
-    //（undefined/null）。空串 = 空输出工具的合法终值（stringifyToolResult
-    // 空输出 → ''），此前 !tc.result 把空串当未到：收束后/刷新前恒转圈
-    //（中段已收束步同病）；历史路径 projectStep 合成 {ok:true} 不转——
-    // 同一工具两态漂移的根因。
+    // 工具卡在途判定与 asst 行 isStreaming 同口径：只在末尾步流式期判在途
+    //——running 显标记（直播执行窗口）或 result 终值缺席（undefined/null）。
+    // 空串 = 空输出工具的合法终值（stringifyToolResult 空输出 → ''），不能当
+    // 未到：否则收束后/刷新前恒转圈（中段已收束步同病），而历史路径
+    // projectStep 合成 {ok:true} 不转——同一工具两态漂移。
     const toolsLive = stepStreaming && i === msgs.length - 1;
     const tools: ChatMessage[] = t.tool_calls.map((tc: any) => {
       const pending = toolsLive && (tc.running === true || tc.result === undefined || tc.result === null);
@@ -377,12 +372,10 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
   //   · after-run（熄灭点 = 自然收束步（无工具调用）/ loop/after-run 帧
   //     → closeAllStreaming 关闭全部标记）——final 一次性物化为「最后
   //     step 的正文」：取最后一条有正文的消息（与收束行 result.text
-  //     一致；末步无正文时为其前最后的正文），全轮无正文退回末条
-  //     （与原行为一致），恒非流式。
-  // 修复史：final 曾 ≡ 字面末条消息——新步以空 thinking 开始即翻空 →
-  // 正文气泡闪退 + stableKey（含 final 正文长度）反复变化整轮重挂载；
-  // 又曾只看消息级标记——步间静默窗口被误判收束，口述正文闪现成 final。
-  // steps 内与 final 同正文的步由展示层去重（既有逻辑）。
+  //     一致；末步无正文时为其前最后的正文），全轮无正文退回末条，
+  //     恒非流式。不能取字面末条：新步以空 thinking 开始即翻空 → 气泡
+  //     闪退 + stableKey（含 final 正文长度）反复变化整轮重挂载。
+  // steps 内与 final 同正文的步由展示层去重。
   const inFlight = streaming || msgs.some(m => m.isStreaming);
   let src = msgs[msgs.length - 1];
   for (let i = msgs.length - 1; i >= 0; i--) {
@@ -396,9 +389,9 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
     reasoning_content: '', thinking: '',
     files: src.files, agent_id: src.agent_id,
     ...(src.persistedMsgId !== undefined ? { persistedMsgId: src.persistedMsgId } : {}),
-    // cr-1332：终稿投递标记随 final 物化透传（徽标显示面——delivered:'final'）
+    // 终稿投递标记随 final 物化透传（徽标显示面——delivered:'final'）
     ...(src.delivered !== undefined ? { delivered: src.delivered } : {}),
-    // cr-1737：结构化载荷随 final 物化透传——用户气泡渲染的是 turn.final（非原始
+    // 结构化载荷随 final 物化透传——用户气泡渲染的是 turn.final（非原始
     // 消息），ask 作答行的问答载荷不带到 final 即 QA 气泡判据恒假、回落纯文本
     ...(src.payload !== undefined ? { payload: src.payload } : {}),
     isStreaming: false,
@@ -408,13 +401,13 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
 }
 
 /**
- * 思维链承载的步（cr-946 纯函数——TurnDisplayItem 与回归测试共用）：
+ * 思维链承载的步（纯函数——TurnDisplayItem 与回归测试共用）：
  *   · 有思考/工具活动的步恒入链；
  *   · 纯正文步只在本轮**另有活动**时入链（中间口述：合轮/续跑场景下，前
- *     一段 run 的终稿在此位置只是链内一步）；
+ *     一段 run 的终稿在此位置只是链内一步；只收思考/工具步会把非 final
+ *     的纯正文步整段吞掉）；
  *   · 纯正文轮（全轮无活动）返回空数组——维持 final 气泡路径。
- * 此前只收思考/工具步：非 final 的纯正文步被整段吞掉（一次完整回答凭空
- * 消失）。终稿由模板侧「正文 == final 正文」去重，不会双投。
+ * 终稿由模板侧「正文 == final 正文」去重，不会双投。
  */
 export function chainSteps(steps: TurnStep[]): TurnStep[] {
   const hasActivity = steps.some((s) =>
@@ -427,17 +420,17 @@ export function chainSteps(steps: TurnStep[]): TurnStep[] {
 }
 
 /**
- * 由原始消息流构建 Turn[]（原 _buildAgentTurnsForHistory）。
+ * 由原始消息流构建 Turn[]。
  * - event 消息（定时/归档/继续/重启等系统事件）→ 独立 system turn（渲染为分隔符）
- * - agent/user 消息按 sender 分组为 turn 链，轮边界 = turnId 键控（cr-1321
- *   判据退役终态——时间/形态启发族已删，冗余性证明见 cr-1320 对拍）
+ * - agent/user 消息按 sender 分组为 turn 链，轮边界 = turnId 键控（同值恒
+ *   并轮、异值恒拆轮；无时间/形态启发）
  * - tool 消息匹配 tool_call_id 补 result/label
  */
 export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   const allTurns: Turn[] = [];
   let cur: { agent_id: string; turns: FeedAgentMsg[] } | null = null;
-  // 本轮影响域末界（P3-2 cr-1282）：产出轮依赖的最后一条消息索引——flush
-  // 时盖到 Turn 上作 _end 界标（deriveTurns 前缀复用的依赖边界）
+  // 本轮影响域末界：产出轮依赖的最后一条消息索引——flush 时盖到 Turn 上
+  // 作 _end 界标（deriveTurns 前缀复用的依赖边界）
   let curEnd = -1;
 
   // live：run 级流式态只作用于「末尾轮」——中段 flush 的轮次被后续消息
@@ -447,14 +440,14 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   let curInjects: InjectCard[] = [];
   const flush = (live = false) => {
     if (cur?.turns.length) {
-      // P3-4：flush 快照本轮各 run 步数终值 + run→轮映射（迟到 run 卡回挂）
+      // flush 快照本轮各 run 步数终值 + run→轮映射（迟到 run 卡回挂）
       for (const t0 of cur.turns) {
         if (t0.runId !== undefined) {
           doneRunStep.set(t0.runId, (doneRunStep.get(t0.runId) ?? 0) + 1);
         }
       }
       const t = buildTurnFromAgentMsgs([...cur.turns], live, cur.agent_id);
-      // cr-1286 P4-1：轮身份键随产物携带（渲染 key 源——useTurnDisplayItems 消费）
+      // 轮身份键随产物携带（渲染 key 源——useTurnDisplayItems 消费）
       if (cur.turns[0]?.turnId !== undefined) t.turnId = cur.turns[0].turnId;
       if (curInjects.length) t.injects = curInjects;
       for (const t0 of cur.turns) {
@@ -470,36 +463,35 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   // 暂存注入卡（cur 为空 / viewer 轮在场时挂下一 agent 轮头部；
   // 收尾仍积压 = 无 agent 轮 → 由 useTurnDisplayItems 降级独立卡）
   const pendingInjects: InjectCard[] = [];
-  // cr-1132 锚挂靠（投影层锚定，启发式坍缩）：投影为无 run 锚直落卡派生了
-  // anchor（时间线上最近 agent 发言行 message_id，全会话视野——群聊/跨轮
-  // 交错下精确）。窗口内目标在场 → 精确挂（目标在卡后挂其轮头、在卡前挂
-  // 最近 agent 轮尾）；目标被分页边界切掉 → 剥锚走位置启发（挂窗口内下一
-  // agent 轮头）。降级 system 空轮仅服务「窗口内无任何 agent 轮」场景。
+  // 锚挂靠（投影层锚定）：投影为无 run 键的直落卡派生 anchor（时间线上最近
+  // agent 发言行 message_id，全会话视野——群聊/跨轮交错下精确）。窗口内目标
+  // 在场 → 精确挂（目标在卡后挂其轮头、在卡前挂最近 agent 轮尾）；目标被
+  // 分页边界切掉 → 剥锚走位置启发（挂窗口内下一 agent 轮头）。降级 system
+  // 空轮仅服务「窗口内无任何 agent 轮」场景。
   const anchorTargets = new Set<string>();
   for (const m of msgs) {
     if (m.role === 'agent' && m.agent_id !== undefined && m.agent_id !== VIEWER_ID.value && m.persistedMsgId) anchorTargets.add(m.persistedMsgId);
   }
   const seenAgentIds = new Set<string>();
   const deferredAnchored: InjectCard[] = [];
-  // P3-4 run 键挂靠索引（cr-1285）：窗口内出现的 run 键集 + 各 run 当前已积
-  // 步数（消息流推进到卡时 cur 内同 run 步数）+ 延迟卡（run 首步晚于卡到窗）
-  // 只认轮承载域行（agent/user/tool）的 runId——注入 event 行自带的键
-  // 不算「run 在窗」（否则卡恒自证在窗，剥键路径不可达）
+  // run 键挂靠索引：窗口内出现的 run 键集 + 各 run 当前已积步数（消息流
+  // 推进到卡时 cur 内同 run 步数）+ 延迟卡（run 首步晚于卡到窗）。
+  // 只认轮承载域行（agent/user/tool）的 runId——注入 event 行自带的键不算
+  // 「run 在窗」（否则卡恒自证在窗，剥键路径不可达）
   const runsInWindow = new Set<string>();
   for (const m of msgs) {
-    // cr-1482：只认会承载步/轮的实心行——空终稿行（error 收束零步 run）
-    // 带 run 键但不承载任何步，若计入则该 run 的注入卡 defer 永悬（首步
-    // 永不到来），收尾兜底漂挂会话末轮链尾。与下方注释同纪律：注入 event
-    // 行自带的键不算「run 在窗」（否则卡恒自证在窗，剥键路径不可达）。
+    // 只认会承载步/轮的实心行——空终稿行（error 收束零步 run）带 run 键但
+    // 不承载任何步，若计入则该 run 的注入卡 defer 永悬（首步永不到来），
+    // 收尾兜底漂挂会话末轮链尾。
     const carries = (m.role === 'tool') || (m.role === 'user')
       || (m.role === 'agent' && !!(m.content || m.thinking || m.reasoning_content || m.toolCalls?.length || m.files?.length));
     if (carries && m.runId !== undefined) runsInWindow.add(m.runId);
   }
   const deferredByRun: InjectCard[] = [];
-  // cr-1737 问答回并：窗口内已见的提问卡 interactionId 集 + 作答补丁（提问行先于
-  // 作答行入窗——账本序）。补丁在收尾写到各轮已挂载的提问卡上：挂载路径对卡做
-  // 展开拷贝（pendingInjects / deferred* / curInjects 落位全是 {...card}），原地改
-  // 发起卡对象到不了轮上。
+  // 问答回并：窗口内已见的提问卡 interactionId 集 + 作答补丁（提问行先于
+  // 作答行入窗——账本序）。补丁在收尾写到各轮已挂载的提问卡上：挂载路径对卡
+  // 做展开拷贝（pendingInjects / deferred* / curInjects 落位全是 {...card}），
+  // 原地改发起卡对象到不了轮上。
   const askIds = new Set<string>();
   const askPatches = new Map<string, { answers: NonNullable<InjectCard['payload']>['answers']; outcome: 'answered' }>();
   // 各 run 当前已积步数（cur 内同 run 步数——agent 分支推进）与已收束轮的
@@ -528,20 +520,18 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
     const msg = msgs[k];
     if (msg.role !== 'agent' && msg.role !== 'user' && msg.role !== 'tool') curEnd = k; // 非轮承载域行也推进影响域界
     // event 系统事件消息：渲染为独立系统分隔符，不进普通 turn 链。
-    // （cr-1108：旧 trigger 兼容分支随 legacyRole 退役删除——生产恒缺席）
     const isEventMsg = msg.role === 'event';
-    // 注入型 event（source.kind 非机制词）：不 flush 不拆轮——原位挂进
-    // 当前在场轮（afterStep = 已积步数，run 中途注入落在两步之间还原
-    // 落盘序；此前走 event 分隔符通道会把同一 run 拆成两个「思考过程」
-    // 轮——折叠态割裂的根因）。cur 为空 / viewer 轮 → 暂存挂下一轮头部。
+    // 注入型 event：不 flush 不拆轮——原位挂进当前在场轮（afterStep = 已积
+    // 步数，run 中途注入落在两步之间还原落盘序；走分隔符通道会把同一 run
+    // 拆成两个「思考过程」轮——折叠态割裂）。cur 为空 / viewer 轮 → 暂存
+    // 挂下一轮头部。
     if (isEventMsg && isInjectEvent(msg)) {
       const card0 = toInjectCard(msg);
-      // cr-1737 问答回并：作答行（outcome='answered' + interactionId）不另出卡 /
-      // 分隔行——并回同 interactionId 的发起卡（就地翻「用户已回答」+ 所选答案）。
-      // 此前 late-reply 作答行无数据面 → 给模型看的全文当机制事件行直出，而原
-      // 提问卡永远停在「等待中」。发起卡不在窗口（分页切掉）→ 作答行独立成卡
-      //（回落，不丢事实）；专用卡未注册（ac-client-ui-ask 摘除）→ 不并——通用卡
-      // 不认 payload，并了就丢「已回答」这个事实。
+      // 问答回并：作答行（outcome='answered' + interactionId）不另出卡 / 分隔行
+      //——并回同 interactionId 的发起卡（就地翻「用户已回答」+ 所选答案）。
+      // 发起卡不在窗口（分页切掉）→ 作答行独立成卡（回落，不丢事实）；专用卡
+      // 未注册（ac-client-ui-ask 摘除）→ 不并——通用卡不认 payload，并了就丢
+      // 「已回答」这个事实。
       const askId = card0.payload?.interactionId;
       if (askId !== undefined) {
         if (isAskAnswer(card0.payload)) {
@@ -553,21 +543,20 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
           askIds.add(askId);
         }
       }
-      // cr-1890 时间线位卡：注册视图声明 placement:'timeline'（入站消息一类
-      // 「用户侧事实」——右侧气泡，不进 agent 轮链体）→ 不挂轮，独立成 system
-      // 空轮占时间线原位（useTurnDisplayItems 降级位逐卡直出；服务端派生的
-      // anchor / run 归口在此不消费——位置即行时刻）
+      // 时间线位卡：注册视图声明 placement:'timeline'（入站消息一类「用户侧
+      // 事实」——右侧气泡，不进 agent 轮链体）→ 不挂轮，独立成 system 空轮占
+      // 时间线原位（useTurnDisplayItems 降级位逐卡直出；服务端派生的 anchor /
+      // run 归口在此不消费——位置即行时刻）
       if (injectPlacementOf(card0.kind) === 'timeline') {
         flush();
         allTurns.push({ agent_id: 'system', steps: [], final: null, injects: [card0], turnId: card0.key });
         continue;
       }
-      // P3-4（cr-1285）：run 键挂靠——主机制。直播帧与刷新投影行同键
-      //（journal-inject 落账恒带 run，context-injected 帧随发），注入卡
-      // 归属 run 在窗口内 → 挂到该 run 步序所在轮（afterStep = 卡时刻
-      // 前同 run 已积步数——run 中途注入还原落盘序）；run 起点被分页
-      // 边界切掉（卡先于首步到窗）→ 剥键走后续路径并挂探针（观察窗归零
-      // 即删——与 P3-1 anchor-cover 同款收敛法）。
+      // run 键挂靠——主机制。直播帧与刷新投影行同键（journal-inject 落账恒带
+      // run，context-injected 帧随发），注入卡归属 run 在窗口内 → 挂到该 run
+      // 步序所在轮（afterStep = 卡时刻前同 run 已积步数——run 中途注入还原
+      // 落盘序）；run 起点被分页边界切掉（卡先于首步到窗）→ 剥键走后续路径
+      // 并挂探针（观察窗归零即删该兜底）。
       if (card0.runId !== undefined && runsInWindow.has(card0.runId)) {
         // 目标 run 已过（其轮已 flush——穿插会话中注入行按 ts 落在轮收束后）
         // → 回挂该 run 所在轮尾；在跑（cur 内）→ 挂已积步数处；首步未到 →
@@ -588,9 +577,9 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       }
       if (card0.runId !== undefined) {
         probeHit('inject-run-miss', card0.key);
-        card0.runId = undefined; // 剥键走兜底（窗口边界态——cr-1132 同义处理）
+        card0.runId = undefined; // 剥键走兜底（窗口边界态——与下方剥锚同义）
       }
-      // cr-1132：锚有效性——窗口内目标在场才精确挂，被分页边界切掉剥锚走启发
+      // 锚有效性——窗口内目标在场才精确挂，被分页边界切掉剥锚走启发
       const card = card0.anchor !== undefined && !anchorTargets.has(card0.anchor) ? { ...card0, anchor: undefined } : card0;
       if (card.anchor !== undefined) {
         // 目标已过（前向回落锚）→ 挂最近 agent 轮尾；目标在后 → 延迟到目标轮头
@@ -601,9 +590,8 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       // 无键卡（旧后端帧 / 旧投影行）：位置启发——cur 在场（注入时刻有进行
       // 中/已收束的 agent 轮）→ 原位挂入：afterStep = 已积步数（消息序 =
       // ts 序——历史路径 toHistoryMessages 已稳定排序；直播路径 append
-      // 尾部即当前轮），挂靠时刻即落盘位。归属匹配（cr-765 #6）：注入行
-      // 自带 agent_id 时只挂同归属轮——群聊/多 agent 会话里「cur 是谁」≠
-      // 「注入给谁」。
+      // 尾部即当前轮），挂靠时刻即落盘位。归属匹配：注入行自带 agent_id 时
+      // 只挂同归属轮——群聊/多 agent 会话里「cur 是谁」≠「注入给谁」。
       const curOwner = cur && cur.agent_id !== VIEWER_ID.value ? cur : null;
       // 归属可挂：无归属标记（agent_id 缺席）或 'system'（直播行恒系值——
       // showEventNotice 写死，不代表归属）或与轮主同归——只拦真归属异轮
@@ -650,24 +638,20 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       const senderId = msg.agent_id || '';
       const ts = msg.timestamp || Date.now();
       const lastTurn = cur?.turns.at(-1);
-      // cr-1482：空终稿行（error 收束零步 run）在 run 步序推进前跳过——
-      // runStepIndex 不推进 = 该 run 无承载步，与 runsInWindow 判据同源
-      //（迟到的非空行仍正常推进；延迟卡由首条非空行落位）。
-      // 键控拆轮（cr-1286 P4-1 → cr-1321 判据退役终态）：双方 turnId
-      // 在场 = 分组权威判据——同值恒并轮（跨间隔/中途总结步/平文插
-      // 行，run 事实先行）、异值恒拆轮（run 边界）；跨 sender 键撞车由
-      // sender 判据承接（cr-1544：原 keyedBreak 项恒冗余已折叠——其蕴含
-      // 于下方 sender 判据）。启发判据族（gapTooLong/plainAfterComplete/runCut/solo/
-      // afterSolo + MERGE_GAP_MS + sameRun）已删——冗余性证明：1223 主流
-      // 域会话对拍恒等（cr-1320）+ 直播窗归零实证（B1a/B1b 出生带键）；
-      // 键缺席域收窄为 sub_* v0 旧写面存量（读侧按 sender 拆轮）。
+      // 空终稿行（error 收束零步 run）在 run 步序推进前跳过——runStepIndex
+      // 不推进 = 该 run 无承载步，与 runsInWindow 判据同源（迟到的非空行仍
+      // 正常推进；延迟卡由首条非空行落位）。
+      // 键控拆轮：双方 turnId 在场 = 分组权威判据——同值恒并轮（跨间隔/中途
+      // 总结步/平文插行，run 事实先行）、异值恒拆轮（run 边界）；跨 sender
+      // 键撞车由下方 sender 判据承接。无时间/形态启发判据；键缺席域仅
+      // sub_* v0 旧写面存量（读侧按 sender 拆轮）。
       const keyedDiff = !!msg.turnId && !!lastTurn?.turnId && msg.turnId !== lastTurn.turnId;
       if (!cur || keyedDiff || cur.agent_id !== senderId) {
         flush();
         cur = { agent_id: senderId, turns: [] };
         // 暂存注入卡落地：本轮即其服务对象（注入行在本轮之前落账——
         // pre-run 手势注入 / 前一轮结束后的收束注入），挂头部 afterStep=0。
-        // 归属匹配（cr-765 #6）：只落同归属（或无归属/system 标记）的注入卡
+        // 归属匹配：只落同归属（或无归属/system 标记）的注入卡
         if (pendingInjects.length && senderId !== VIEWER_ID.value) {
           const ownable = (c: InjectCard) => !c.agent_id || c.agent_id === 'system' || c.agent_id === senderId;
           const mine = pendingInjects.filter(ownable);
@@ -677,11 +661,11 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
           }
         }
       }
-      // cr-1132：锚目标登记 + 延迟锚卡落位（目标轮头）——agent 发言行处。
+      // 锚目标登记 + 延迟锚卡落位（目标轮头）——agent 发言行处。
       // 锚目标 = 该消息所在轮：afterStep = 落位时刻已积步数（目标在卡后
       // → 卡挂其轮头即 0 步处；同轮后续消息累积时此值即轮内位次）。
       if (msg.persistedMsgId) seenAgentIds.add(msg.persistedMsgId);
-      // cur 恒非空（上方 if 已保证；turns.push 同款裸用）——冗余判空随 cr-1267 精简
+      // cur 恒非空（上方 if 已保证；turns.push 同款裸用）
       const anchorOwner: { agent_id: string; turns: FeedAgentMsg[] } | null = cur.agent_id !== VIEWER_ID.value ? cur : null;
       if (msg.persistedMsgId !== undefined && anchorOwner !== null) {
         const pid = msg.persistedMsgId;
@@ -694,8 +678,8 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
           curInjects = [...curInjects, ...hits.map((c) => ({ ...c, afterStep: step }))];
         }
       }
-      // P3-4（cr-1285）：run 步数推进（run 键挂靠的 afterStep 源——含多 run
-      // 并轮：Map 按 run 分段计数）+ 同步处理该 run 的延迟卡（挂头 afterStep=0）
+      // run 步数推进（run 键挂靠的 afterStep 源——含多 run 并轮：Map 按 run
+      // 分段计数）+ 同步处理该 run 的延迟卡（挂头 afterStep=0）
       if (msg.runId !== undefined) {
         const rid = msg.runId;
         runStepIndex.set(rid, (runStepIndex.get(rid) ?? 0) + 1);
@@ -732,19 +716,19 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         content: msg.content || '',
         ts,
         isStreaming: msg.isStreaming,
-        // run 身份键透传（cr-699：注入卡 run 键挂靠——runsInWindow 判定源）
+        // run 身份键透传（注入卡 run 键挂靠——runsInWindow 判定源）
         ...(msg.runId !== undefined ? { runId: msg.runId } : {}),
-        // 轮身份键透传（cr-1286 P4-1 键装配判据源）
+        // 轮身份键透传（键装配判据源）
         ...(msg.turnId !== undefined ? { turnId: msg.turnId } : {}),
-        // run 墙钟耗时透传（cr-772 历史首步在场——链栏「用时」段权威锚）
+        // run 墙钟耗时透传（历史首步在场——链栏「用时」段权威锚）
         ...(typeof (msg as any).runMs === 'number' ? { runMs: (msg as any).runMs } : {}),
-        // 合并回复计数透传（cr-1544）
+        // 合并回复计数透传
         ...(msg.mergedCount !== undefined ? { mergedCount: msg.mergedCount } : {}),
-        // 非正常收束标注透传（cr-1618）
+        // 非正常收束标注透传
         ...(msg.finishLabel !== undefined ? { finish: msg.finish, finishLabel: msg.finishLabel } : {}),
-        // 投递标记透传（cr-1332：终稿行 final 物化随行——徽标显示面）
+        // 投递标记透传（终稿行 final 物化随行——徽标显示面）
         ...(msg.delivered !== undefined ? { delivered: msg.delivered } : {}),
-        // 结构化载荷透传（cr-1737：ask 作答用户行的问答 Q/A——final 物化沿用，
+        // 结构化载荷透传（ask 作答用户行的问答 Q/A——final 物化沿用，
         // UserMessage 的 QA 气泡判据源）
         ...(msg.payload !== undefined ? { payload: msg.payload } : {}),
         // 透传原始 id/附件/身份/锚点：final 沿用（edit/regenerate/delete 按 id 命中、
@@ -759,9 +743,9 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       curEnd = k;
       const last = cur.turns[cur.turns.length - 1];
       const tc = last.tool_calls.find((t: any) => t.id === msg.tool_call_id);
-      // running 随 tool 行回填（cr-763）：直播在途信号源 = 工具行 isStreaming
-      //（onToolStart 置位 / onToolEnd 收口）——此前重建只回填 result，派生层
-      // 拿不到在途态，只能靠「result 空」反推（空输出工具被误判永转的根因）。
+      // running 随 tool 行回填：直播在途信号源 = 工具行 isStreaming
+      //（onToolStart 置位 / onToolEnd 收口）——只回填 result 的话派生层拿不到
+      // 在途态，只能靠「result 空」反推（空输出工具会被误判永转）。
       if (tc) { tc.result = msg.content || ''; tc.label = msg.label || msg.name || tc.name; tc.running = msg.isStreaming === true; }
     }
   }
@@ -774,14 +758,13 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   // allTurns）。cur 置空（flush 已收束闭包态——下段尾挂分支只看 allTurns）。
   cur = null;
   for (const card of deferredAnchored) mountAnchoredTail(card);
-  // P3-4：残留 run 延迟卡（run 首步晚于窗口尾 → 目标轮不在窗内）——同
+  // 残留 run 延迟卡（run 首步晚于窗口尾 → 目标轮不在窗内）——同
   // deferredAnchored 语义挂窗口内最近 agent 轮尾；无轮降级
   for (const card of deferredByRun) mountAnchoredTail(card);
-  // 无轮可挂的注入卡处置（cr-765 #6）：尾挂优先——最后一条在场是
-  // agent 轮时挂其尾部（afterStep = steps.length，链尾注入不再降级成
-  // 独立卡割裂读序：run 收束后的 after-run 兜底落账、收束后记忆写入
-  // 等常见形态）；仅「整个会话无任何 agent 轮」（首条即注入）保留降级
-  // system 空轮（useTurnDisplayItems 转独立卡）。
+  // 无轮可挂的注入卡处置：尾挂优先——最后一条在场是 agent 轮时挂其尾部
+  //（afterStep = steps.length，链尾注入不降级成独立卡割裂读序：run 收束后
+  // 的 after-run 兜底落账、收束后记忆写入等常见形态）；仅「整个会话无任何
+  // agent 轮」（首条即注入）保留降级 system 空轮（useTurnDisplayItems 转独立卡）。
   if (pendingInjects.length) {
     const lastTurn = allTurns.length > 0 ? allTurns[allTurns.length - 1]! : null;
     if (lastTurn !== null && lastTurn.agent_id !== 'system' && lastTurn.agent_id !== VIEWER_ID.value && lastTurn.steps.length) {
@@ -792,7 +775,7 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       (allTurns[allTurns.length - 1] as any)[TURN_END] = msgs.length - 1;
     }
   }
-  // cr-1737：问答回并落地——作答补丁写到已挂载的提问卡（换新卡对象，不改挂在
+  // 问答回并落地——作答补丁写到已挂载的提问卡（换新卡对象，不改挂在
   // 别处的同一卡）
   if (askPatches.size) {
     for (const t of allTurns) {
@@ -806,16 +789,14 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   return allTurns;
 }
 
-// ── P3-2 keyed store 引用 diff 派生（cr-1282）──
+// ── keyed store 引用 diff 派生──
 
 /**
- * keyed store 派生状态：rawMessages（不可变消息引用）→ Turn[] 的引用
- * diff 复用。前缀消息引用全部相同（且边界后首条 agent/user 行引用相同——
- * 分组判据的外部依赖防护——cr-1321 判据退役后仅剩 sender 维度）⇒ 由它们
- * 产出的轮对象整体复用
- *（Turn 记非枚举 _end 界标 = 产出该轮的末条消息索引）。任何变异必经
- * reviseMsg 换身（Object.freeze 构造性强制）——引用不同即重建，不再依赖
- * 字段枚举签名（msgSig/turnContentSig 手工失效契约随本刀退役）。
+ * keyed store 派生状态：rawMessages（不可变消息引用）→ Turn[] 的引用 diff
+ * 复用。前缀消息引用全部相同（且边界后首条 agent/user 行引用相同——分组
+ * 判据的外部依赖防护，仅 sender 维度）⇒ 由它们产出的轮对象整体复用（Turn
+ * 记非枚举 _end 界标 = 产出该轮的末条消息索引）。任何变异必经 reviseMsg
+ * 换身（Object.freeze 构造性强制）——引用不同即重建，不依赖字段枚举签名。
  */
 export interface TurnsState {
   turns: Turn[];
@@ -829,14 +810,13 @@ export interface TurnsState {
 export const TURN_END = '_end';
 
 /**
- * 引用 diff 派生 Turn[]（P3-2 核心）：前缀引用相同 ⇒ 复用旧 Turn 对象身
- * 份（Vue props 稳定 → 组件跳过重渲染；判据从 36 字段哈希枚举改为 O(n)
- * 引用比较——换身变异构造性覆盖一切字段变化，漏改即冻结 throw）。
+ * 引用 diff 派生 Turn[]：前缀引用相同 ⇒ 复用旧 Turn 对象身份（Vue props
+ * 稳定 → 组件跳过重渲染）。O(n) 引用比较即可——换身变异构造性覆盖一切
+ * 字段变化，漏改即冻结 throw。
  */
 export function deriveTurns(prev: TurnsState | null, msgs: ChatMessage[], streaming: boolean): TurnsState {
   // 尾部公共前缀之外任一引用变化 → 从头重算（buildTurns 为消息序的确定
-  // 函数，前缀一致即产物一致——与签名版的正确性论证同构，判据更强：引
-  // 用不同必是换身变异，不存在等值漏检）
+  // 函数，前缀一致即产物一致；引用不同必是换身变异，不存在等值漏检）
   let common = 0;
   if (prev && prev.streaming === streaming) {
     const n = Math.min(prev.msgs.length, msgs.length);
@@ -875,24 +855,23 @@ export function lastStreaming(msgs: ChatMessage[], role?: 'agent' | 'tool'): Cha
   return null;
 }
 
-/** 冻结消息（P3-2 cr-1282 keyed store）：入位后不再原地变异——一切变异
- *  经 reviseMsg 换身（feed-core）。冻结使漏改的原地变异在严格模式当场
- *  throw——取代签名枚举的构造性防线（任何变异必换引用，漏改不可能静默）。
- *  cr-1292 invariant 根修：入参可能是 vue reactive proxy（merge 写回的
- *  streamingTail/吸收换身引用经深层 reactive 包装）——冻结 proxy 会把属性
- *  变只读不可配置，而其 get trap 仍返回深层包装值 ≠ 原值，后续经 reactive
- *  容器读取即抛 proxy invariant TypeError（restart_host converge 重拉时
- *  视角宿主崩溃退位）。先剥壳：__v_raw 是 reactive proxy 的公开内部约定
- *  （vue get trap 特判直回 target；普通对象无此键，恒等通过）。 */
+/** 冻结消息：入位后不再原地变异——一切变异经 reviseMsg 换身（feed-core）。
+ *  冻结使漏改的原地变异在严格模式当场 throw（任何变异必换引用，漏改不可能
+ *  静默）。
+ *  入参可能是 vue reactive proxy（merge 写回的 streamingTail / 吸收换身引用经
+ *  深层 reactive 包装）——冻结 proxy 会把属性变只读不可配置，而其 get trap
+ *  仍返回深层包装值 ≠ 原值，后续经 reactive 容器读取即抛 proxy invariant
+ *  TypeError（restart_host converge 重拉时视角宿主崩溃退位）。先剥壳：
+ *  __v_raw 是 reactive proxy 的公开内部约定（vue get trap 特判直回 target；
+ *  普通对象无此键，恒等通过）。 */
 export function freezeMsg(m: ChatMessage): ChatMessage {
   return Object.freeze((m as { __v_raw?: ChatMessage }).__v_raw ?? m);
 }
 
-/** 关闭流式标记（换身式关闭——P3-2 cr-1282 不可变消息）。返回是否有变化；
- *  调用方负责同步槽位索引（feed-core rebuildSlots）。
- *  cr-1293 收口补修：换身产物须经 freezeMsg——索引赋值绕过入位冻结面，
- *  收口后消息退化为未冻结对象（cr-1282「入位即冻结、漏改必抛」防线每
- *  run 收束被撕开一次；与 broadcast 缺标记同类的「防线走散」形态）。 */
+/** 关闭流式标记（换身式关闭——不可变消息）。返回是否有变化；调用方负责
+ *  同步槽位索引（feed-core rebuildSlots）。换身产物须经 freezeMsg——索引赋值
+ *  绕过入位冻结面，不冻结则收口后消息退化为未冻结对象，「入位即冻结、漏改
+ *  必抛」防线每 run 收束被撕开一次。 */
 export function closeAllStreaming(msgs: ChatMessage[]): boolean {
   let changed = false;
   for (let i = 0; i < msgs.length; i++) {
@@ -901,7 +880,7 @@ export function closeAllStreaming(msgs: ChatMessage[]): boolean {
   return changed;
 }
 
-/** 收口运行中工具卡（cr-660 重连清理面）：tool/after-execute（含
+/** 收口运行中工具卡（重连清理面）：tool/after-execute（含
  * run_code subcall 结果帧）是旁带瞬态帧——断连窗口丢失后卡片 running
  * 永真（转圈不死）。重连即收口：running=false + 空结果补断连标注
  *（非空结果也置位防 onToolProgress 按「结果为空」重开）；subcall
@@ -913,8 +892,8 @@ export function closeRunningToolCalls(msgs: ChatMessage[]): boolean {
     const m = msgs[i];
     if ((m.toolCalls ?? []).some((tc: any) => tc.running)) {
       // 宽松类型（feed-core toolCallsOf 同款）：running/result/preparing 是
-      // 直播运行期字段，不在 ToolCall 契约上
-      // cr-1293 收口补修：换身产物经 freezeMsg（同 closeAllStreaming）
+      // 直播运行期字段，不在 ToolCall 契约上。换身产物经 freezeMsg（同
+      // closeAllStreaming）
       msgs[i] = freezeMsg({
         ...m,
         toolCalls: (m.toolCalls as any[]).map((tc: any) => {
@@ -933,8 +912,8 @@ export function closeRunningToolCalls(msgs: ChatMessage[]): boolean {
   return changed;
 }
 
-/** 附件引用数组 → ChatMessage.files（多模态 M3/M4：text=ref 即 workspace
- *  路径，chips 点击预览/图片缩略图共用；无合法项 → undefined 不落键） */
+/** 附件引用数组 → ChatMessage.files（text=ref 即 workspace 路径，chips 点击
+ *  预览/图片缩略图共用；无合法项 → undefined 不落键） */
 export function attachmentFilesOf(
   atts: Array<{ kind?: string; ref?: string; filename?: string }> | undefined,
 ): import('./types.ts').FileAttachment[] | undefined {
@@ -961,7 +940,7 @@ const UNREGISTERED_SUFFIX = '（已上传，路径未记录）';
 
 /** ref 是否可安全视为附件引用（防误吞用户手打的同形文本行）：已有 chips
  *  覆盖（attachments 旁挂，text=ref）、workspace 上传路径（files/ 前缀）、
- *  绝对路径（cr-22 上传引用主形态：POSIX 根 / 或 Windows 盘符锚定）、
+ *  绝对路径（上传引用主形态：POSIX 根 / 或 Windows 盘符锚定）、
  *  或路径未登记降级形——皆否即用户正文，原样保留。 */
 const ABS_PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
 function isAttachmentRef(ref: string, files: FileAttachment[] | undefined): boolean {
@@ -1005,7 +984,7 @@ export function splitAttachmentLines(
     const unregistered = ref.endsWith(UNREGISTERED_SUFFIX);
     return {
       hash: '',
-      // basename 双分隔符（/ 与 \——cr-22 绝对路径引用 Windows 形）
+      // basename 双分隔符（/ 与 \——绝对路径引用 Windows 形）
       filename: unregistered ? ref : (ref.split(/[\\/]/).pop() || ref),
       filesize: 0,
       ...(unregistered ? {} : { text: ref }),
@@ -1015,17 +994,15 @@ export function splitAttachmentLines(
   return { content: lines.join('\n'), files: merged };
 }
 
-// ── 历史行转换单源（cr-1283 2026-11-24 P3-3 转换器并轨）──
-// historyMsg（single/direct）/ pairMessage / groupMessage 三份视角转换器
-// 并轨。三路输入行已同源：single/direct/pair = toHistoryMessages 输出行、
-// group = expandGroupRecord 输出行（词汇一致）；此前差异纯在透传面走散——
-// pair 漏 stepId/runId/seq/anchor/persistedMsgId（键控收敛 P3-1/P3-2 在
-// 只读视角失效）、group 漏 aborted/apiMs/toolName 与注入面、id 全靠随机数
-// （每次刷新 Vue key 全变）。并轨后同一行三视角恒同一 ChatMessage，键族
-// 全量透传。群链只并轨转换——投影端扩字段（§八-1 R2 搁置）后零改动即得。
+// ── 历史行转换单源 ──
+// single/direct 历史、pair 只读、group 群历史三视角共用 historyRowToChatMessage。
+// 三路输入行已同源（single/direct/pair = toHistoryMessages 输出行、group =
+// expandGroupRecord 输出行，词汇一致），同一行三视角恒同一 ChatMessage，键族
+// 全量透传——分视角各写一份会让透传面走散（漏键 / id 靠随机数致每次刷新 Vue
+// key 全变）。群链只做行转换——投影端扩字段后零改动即得。
 
-/** 并轨输入行：历史投影输出行词汇（toHistoryMessages / expandGroupRecord
- *  产物）。运行时未知键 tolerated——投影扩字段（§八-1 R2）零改动即透传。 */
+/** 历史投影输出行词汇（toHistoryMessages / expandGroupRecord 产物）。运行时
+ *  未知键 tolerated——投影扩字段零改动即透传。 */
 export interface HistoryRow {
   role: string;
   content: unknown;
@@ -1038,7 +1015,7 @@ export interface HistoryRow {
   /** 渲染 key 合成基（多步轮步行——toHistoryMessages 派生） */
   sid?: string;
   message_id?: string;
-  /** 群行读位锚（group/history 行 id——cr-1150） */
+  /** 群行读位锚（group/history 行 id） */
   id?: string;
   reasoning_content?: string | null;
   tool_calls?: unknown[];
@@ -1051,7 +1028,7 @@ export interface HistoryRow {
   /** 原始 run 词（PSessionRecord.run——toHistoryMessages 转成 runId 透传） */
   run?: string;
   seq?: number;
-  /** 送达时刻（cr-1588——见 ChatMessage.deliveredAt） */
+  /** 送达时刻（见 ChatMessage.deliveredAt） */
   deliveredAt?: number;
   apiMs?: number;
   apiCompletion?: number;
@@ -1061,25 +1038,25 @@ export interface HistoryRow {
   payload?: unknown;
   injectBytes?: number;
   anchor?: string;
-  /** 轮身份键（cr-1286 P4-1 投影分组）：run 承载行 = run；用户行 = message_id */
+  /** 轮身份键：run 承载行 = run；用户行 = message_id */
   turnId?: string;
-  /** 合并回复计数（cr-1544——见 ChatMessage.mergedCount） */
+  /** 合并回复计数（见 ChatMessage.mergedCount） */
   mergedCount?: number;
-  /** run 收束词与可读标注（cr-1618——见 ChatMessage.finish / finishLabel） */
+  /** run 收束词与可读标注（见 ChatMessage.finish / finishLabel） */
   finish?: string;
   finishLabel?: string;
-  /** 投递标记（cr-1332 白名单词汇）：入站 = true / 终稿 = 'final'（运行时未知键 tolerated——投影扩字段零改动即透传，此处声明词汇） */
+  /** 投递标记：入站 = true / 终稿 = 'final'（运行时未知键 tolerated——投影扩字段零改动即透传，此处声明词汇） */
   delivered?: boolean | 'final';
-  /** 投递方式 / 成因词（cr-1565——见 ChatMessage.delivery / origin） */
+  /** 投递方式 / 成因词（见 ChatMessage.delivery / origin） */
   delivery?: 'steer' | 'queue' | 'silent';
   origin?: string;
-  /** 以下键 = toHistoryMessages 实际产词（thinking 声明词汇、其余三键 cr-1316 起消费透传） */
+  /** 以下键 = toHistoryMessages 实际产词（thinking 声明词汇、其余三键消费透传） */
   thinking?: string;
-  /** 步摘要标记（cr-1511——见 ChatMessage.stepsLazy） */
+  /** 步摘要标记（见 ChatMessage.stepsLazy） */
   stepsLazy?: boolean;
   subcall?: boolean;
   arguments?: unknown;
-  /** 工具执行耗时（毫秒，cr-1316——工具卡 Label 尾缀） */
+  /** 工具执行耗时（毫秒——工具卡 Label 尾缀） */
   durationMs?: number;
 }
 
@@ -1096,7 +1073,7 @@ export function historyRowToChatMessage(
   const prefix = opts.idPrefix ?? 'hist';
   const sid = typeof m.sid === 'string' && m.sid ? m.sid : undefined;
   const messageId = typeof m.message_id === 'string' && m.message_id ? m.message_id : undefined;
-  // group 落盘锚（群读位键 cr-1150——行身份去重；mark-read 读位面已随 cr-1152 下线）
+  // group 落盘锚（群读位键——行身份去重）
   const grpAnchor = typeof m.id === 'string' && m.id !== '' ? m.id : undefined;
   const role = (m.role === 'tool' ? 'tool'
     : m.role === 'event' || m.role === 'system' ? 'event'
@@ -1115,7 +1092,7 @@ export function historyRowToChatMessage(
   return {
     // id 优先 sid（多步轮步行合成 key——同轮步行共享收束行 message_id，
     // Vue key 须唯一；sid 仅渲染去重用，服务端锚点恒走 persistedMsgId）。
-    // 群行（cr-1555）：无 sid/message_id、落盘锚在场 = 锚即行身份——与直播
+    // 群行：无 sid/message_id、落盘锚在场 = 锚即行身份——与直播
     // 帧（id = 帧 message.id）同键，mergeHistoryPage 双键去重对历史/直播生效
     id: sid ?? messageId ?? grpAnchor ?? `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     role,
@@ -1126,8 +1103,8 @@ export function historyRowToChatMessage(
     label: m.label,
     thinking: reasoning,
     reasoning_content: reasoning,
-    // 键族全量透传（cr-1283 并轨）：历史行与直播行按键控对齐——同键 = 同
-    // 一事实，mergeHistory/挂靠/去重不再内容猜测
+    // 键族全量透传：历史行与直播行按键控对齐——同键 = 同一事实，
+    // mergeHistory/挂靠/去重不靠内容猜测
     ...(m.stepsLazy === true ? { stepsLazy: true } : {}),
     ...(m.tool_calls !== undefined ? { toolCalls: m.tool_calls as ChatMessage['toolCalls'] } : {}),
     ...(m.tool_call_id !== undefined ? { tool_call_id: m.tool_call_id as string } : {}),
@@ -1144,15 +1121,12 @@ export function historyRowToChatMessage(
     // single/pair = 收束行真实 message_id（多步轮步行同锚——fork/truncate
     // 按整轮命中）。两键生产中从不同时在场（词汇不交叉），并列时群键优先
     persistedMsgId: grpAnchor ?? messageId,
-    // 注入面透传（2026-09-26 注入卡 + cr-1132 锚挂靠）：source 供挂轮判定、
-    // contextContent 供展开体、payload = 问答卡 outcome 判据（cr-765 #4）、
-    // anchor = 投影层派生的时间线锚、injectBytes = 载入态 meta
+    // 注入面透传：source 供挂轮判定、contextContent 供展开体、payload = 问答卡
+    // outcome 判据、anchor = 投影层派生的时间线锚、injectBytes = 载入态 meta
     ...(m.source !== undefined ? { source: m.source as ChatMessage['source'] } : {}),
-    // cr-1316 工具行三键补齐（P3-3 并轨收尾）：arguments（工具卡按参数渲染
-    // 专用视图——edit diff / write 预览 / read 路径 / subcall 参数查询）、
-    // subcall（平铺卡缩进样式——视觉归属 run_code 程序卡）、durationMs
-    //（历史工具卡耗时）。HistoryRow 声明已久（L974-977「词汇如实声明」），
-    // 此前映射体不消费 → 刷新后 subcall 平铺卡参数恒空、缩进样式失效。
+    // 工具行三键：arguments（工具卡按参数渲染专用视图——edit diff / write
+    // 预览 / read 路径 / subcall 参数查询）、subcall（平铺卡缩进样式——视觉
+    // 归属 run_code 程序卡）、durationMs（历史工具卡耗时）。
     ...(m.arguments !== undefined ? { arguments: m.arguments } : {}),
     ...(m.subcall === true ? { subcall: true } : {}),
     ...(m.durationMs !== undefined ? { durationMs: m.durationMs } : {}),
@@ -1160,15 +1134,15 @@ export function historyRowToChatMessage(
     ...(m.payload !== undefined ? { payload: m.payload as ChatMessage['payload'] } : {}),
     ...(typeof m.injectBytes === 'number' ? { injectBytes: m.injectBytes } : {}),
     ...(typeof m.anchor === 'string' && m.anchor ? { anchor: m.anchor } : {}),
-    // 轮身份键透传（cr-1286 P4-1）：buildTurns 键装配 + 渲染 key 源
+    // 轮身份键透传：buildTurns 键装配 + 渲染 key 源
     ...(typeof m.turnId === 'string' && m.turnId ? { turnId: m.turnId } : {}),
-    // 合并回复计数透传（cr-1544）：历史首步在场——链栏标注源
+    // 合并回复计数透传：历史首步在场——链栏标注源
     ...(typeof m.mergedCount === 'number' ? { mergedCount: m.mergedCount } : {}),
-    // 非正常收束标注透传（cr-1618）：历史首步 / 无步终稿行在场——链栏与纯文本轮标注源
+    // 非正常收束标注透传：历史首步 / 无步终稿行在场——链栏与纯文本轮标注源
     ...(typeof m.finishLabel === 'string' && m.finishLabel ? { finish: m.finish, finishLabel: m.finishLabel } : {}),
-    // 投递标记透传（cr-1332）：白名单模式会话的行集判据/终稿标记显示面
+    // 投递标记透传：白名单模式会话的行集判据/终稿标记显示面
     ...(m.delivered !== undefined ? { delivered: m.delivered as ChatMessage['delivered'] } : {}),
-    // 投递方式 + 成因词透传（cr-1565）：事件行渲染归位判据 / 卡语义图标
+    // 投递方式 + 成因词透传：事件行渲染归位判据 / 卡语义图标
     ...(m.delivery !== undefined ? { delivery: m.delivery } : {}),
     ...(typeof m.origin === 'string' && m.origin ? { origin: m.origin } : {}),
     ...(split.files ? { files: split.files } : {}),

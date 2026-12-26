@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
-// cr-702 发布链换轨：前端产物源 = apps/ui/dist
+// 前端产物源 = apps/ui/dist
 const src = join(repo, 'apps/ui/dist');
-// 双落点（cr-43 真机实锤）：www 是 Capacitor 工具链中转，gradle 实际打包的
-// 是 android/app/src/main/assets/public——只写 www 时 APK 里永远是旧 webui
-// （真机加载旧 chunk、html class 空——首个症状）。两处都写，免踩同坑。
+// 双落点：www 是 Capacitor 工具链中转，gradle 实际打包的是
+// android/app/src/main/assets/public——只写 www 时 APK 里永远是旧 webui
+// （真机加载旧 chunk、html class 空）。两处都写。
 const dests = [
   join(repo, 'mobile/app/www'),
   join(repo, 'mobile/app/android/app/src/main/assets/public'),
@@ -24,7 +24,7 @@ if (!existsSync(join(src, 'index.html'))) {
 }
 
 // 自洽校验：index.html 引用的入口 chunk 必须在 assets/ 里存在
-// （缺它 WebView 加载后白屏，且现场难查——M3.2 实测教训）
+// （缺它 WebView 加载后白屏，且现场难查）
 const html = readFileSync(join(src, 'index.html'), 'utf8');
 const refs = [...html.matchAll(/(?:src|href)="\/([^"]+)"/g)].map((m) => m[1]);
 const missing = refs.filter((r) => !existsSync(join(src, r)));

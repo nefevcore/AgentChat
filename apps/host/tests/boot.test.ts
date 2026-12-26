@@ -1,9 +1,9 @@
 // ============================================================
-// 宿主 boot 测试（8.8 前置第一批 cr-537；cr-542 单树装配 + ACTIVE 终检）
+// 宿主 boot 测试（单树装配 + ACTIVE 终检）
 //
 // 覆盖：偏好派生 → 单树 cordis 装配 → web 表面 → 装配终检；webServer
 // 消费者的活性（ws-bridge/remote-link/agent-admin——双 ctx 形态下恒 PENDING
-// 的静默面，cr-542 根因修复的回归锁）；agent-admin 写侧 RPC 面。
+// 的静默面，终检即断根点）；agent-admin 写侧 RPC 面。
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
 import { describe, it, expect, afterAll } from 'vitest';
@@ -40,14 +40,13 @@ interface WebRpcFace {
 }
 
 describe('宿主 boot（单树装配面）', () => {
-  it('偏好缺省全装：全部宿主行就位对账（32 全集——cr-1121 增 timer-face/profile-face 贡献行，cr-1165 增 fs-source 采集行，cr-1404 增 inbound/inbound-face 入向通道行，cr-1803 增 workspace 宿主薄面行，cr-1984 增 alerts/alerts-face 内部告警枢轴行，cr-701 B4 后无 ui 分流行）', async () => {
-    // 24 = cr-701 撤 25 ui 域行后的 cordis 全集 + cr-973 session-index 行
-    //（指针索引行——宿主单写者）：web 表面 4 行（web-server/
-    // webui/web-api + post-office 编排件）+ guardian / preset-builtin 为编排
-    // 与数据面；cordis 直装面 = 导入行 + options 工厂行（usage/timers/agents/
-    // plugin-registry/auth-registry/group）+ agent-admin（写侧 RPC 编排）。
-    // archive 已改树入壳（cr-546，D11）——宿主数据服务组无 archive 行，
-    // cr-565 conv-settings 改树入宿主、cr-576 group 全新增（全就位）。
+  it('偏好缺省全装：全部宿主行就位对账（全集对账，无 ui 分流行）', async () => {
+    // 期望清单即全集正本：web 表面 4 行（web-server/webui/web-api + post-office
+    // 编排件）、guardian / preset-builtin（编排与数据面）、cordis 直装面 = 导入行
+    // + options 工厂行（usage/timers/agents/plugin-registry/auth-registry/group）
+    // + agent-admin（写侧 RPC 编排）、session-index（指针索引行，宿主单写者）
+    // 及各贡献行；无 ui 域行（通道装载面恒在 webui 行 boot graph），archive 行
+    // 住壳树不进宿主数据服务组。
     const dataRoot = ROOT;
     host = await bootHost({
       dataRoot,
@@ -58,54 +57,55 @@ describe('宿主 boot（单树装配面）', () => {
       'remote-link', 'session-index', 'singles', 'timer', 'timer-face', 'timers', 'usage',
       'ws-bridge', 'web-server', 'webui', 'web-api', 'workspace',
     ];
-    // 派生集即全集（cr-701：ui 域行已撤——通道装载面恒在 webui 行 boot graph）
+    // 派生集即全集（无 ui 域行——通道装载面恒在 webui 行 boot graph）
     expect(host.rowIds.slice().sort()).toEqual(expected.sort());
     expect(host.rowIds.every((id) => !id.startsWith('ui-'))).toBe(true);
     expect(host.web.port).toBeGreaterThan(0);
 
-    // 装配终检（cr-542）：全部 fiber ACTIVE——无静默半激活面
+    // 装配终检：全部 fiber ACTIVE——无静默半激活面
     for (const fiber of host.fibers) expect(fiber.state).toBe(FiberStates.ACTIVE);
 
-    // cr-806：宿主事实源落盘（restart_host 回执探测锚点——pid/port/bootAt）
+    // 宿主事实源落盘（restart_host 回执探测锚点——pid/port/bootAt）
     const facts = JSON.parse(fs.readFileSync(path.join(dataRoot, '.runtime', 'host-facts.json'), 'utf-8')) as {
       pid: number; port: number; bootAt: string;
     };
     expect(facts.pid).toBe(process.pid);
     expect(facts.port).toBe(host.web.port);
     expect(Number.isNaN(Date.parse(facts.bootAt))).toBe(false);
-    // cr-1532：WS_READY epoch 与 host-facts bootAt 同代同值（此前 epoch 读盘取
-    // 上一代 bootAt——文件在 web-server 行装配之后才落盘，每代滞后一代）。
+    // WS_READY epoch 与 host-facts bootAt 同代同值：host-facts 在 web-server 行
+    // 装配之后才落盘，epoch 不能读盘取（否则每代滞后一代）。
     // epoch 经 WS_READY/healthz 对外——healthz 与 WS_READY 同一服务字段，HTTP 直测
     const health = JSON.parse(await (await fetch(`http://127.0.0.1:${host.web.port}/healthz`)).text()) as { epoch: string };
     expect(health.epoch).toBe(facts.bootAt);
-    // cr-1121 真动态化：契约 = 注册面聚合——贡献行（timer-face/profile-face）
-    // boot 即注册，契约缓存落盘（壳侧 boot 静态面数据源）
+    // 契约 = 注册面聚合：贡献行（timer-face/profile-face）boot 即注册，
+    // 契约缓存落盘（壳侧 boot 静态面数据源）
     const contract = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'host-face-contract.json'), 'utf-8')) as {
       tools: Array<{ name: string }>;
     };
-    // cr-1404：inbound-face 贡献 dispatch_task / send_reply（宿主能力面工具集；cr-2034 改名方案 A，notify 删）
-    // cr-1453：+ 判定者读面四工具（list_conversations / read_conversation / search_history / dispatch_status / probe_path）
-    // cr-1984：+ alerts-face 贡献 resolve_alert（告警判定登记处置；gate.agents 随判定者）
+    // 工具集 = 各贡献行注册面聚合：inbound-face 贡献 dispatch_task / send_reply
+    //（宿主能力面）；判定者读面五工具（list_conversations / read_conversation /
+    // search_history / dispatch_status / probe_path）；alerts-face 贡献
+    // resolve_alert（告警判定登记处置；gate.agents 随判定者）
     expect(contract.tools.map((t) => t.name).sort()).toEqual([
       'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path',
       'read_conversation', 'resolve_alert', 'search_history', 'send_reply',
       'timer', 'update_agent_profile',
     ]);
 
-    // 回归锁：webServer 消费者在单树形态下必须真激活（双 ctx 形态恒 PENDING）
+    // webServer 消费者在单树形态下必须真激活（双 ctx 形态恒 PENDING 的静默面）
     const names = host.fibers.map((fiber) => fiber.name);
     for (const name of ['ac-ws-bridge', 'ac-remote-link', 'ac-host-rows/agent-admin']) {
       expect(names).toContain(name);
     }
 
-    // 身份编辑面行真在册（cr-540）：写口活 + 模板面经 preset-builtin 行注入
+    // 身份编辑面行真在册：写口活 + 模板面经 preset-builtin 行注入
     const agents = (host.ctx as unknown as { agents: HostAgentsFace }).agents;
     expect(agents.templates().map((t) => t.id)).toEqual(['standard', 'creator', 'abap-dev']);
     agents.saveAgent({ id: 'wired', model: 'mock' });
-    expect(fs.existsSync(path.join(dataRoot, 'agents', 'wired', 'agent.patch.yml'))).toBe(true); // cr-918 patch 主写
+    expect(fs.existsSync(path.join(dataRoot, 'agents', 'wired', 'agent.patch.yml'))).toBe(true); // 写口 = agent.patch.yml
     expect(agents.agentIds()).toContain('wired');
 
-    // agent-admin 写侧 RPC 面（cr-542）：六方法在册 + 全链真跑（写口单源落盘）
+    // agent-admin 写侧 RPC 面：六方法在册 + 全链真跑（写口单源落盘）
     const web = (host.ctx as unknown as { webServer: WebRpcFace }).webServer;
     const methods = web.rpcMethods();
     for (const method of ['agents/get-config', 'agents/create', 'agents/update-config',
@@ -128,7 +128,7 @@ describe('宿主 boot（单树装配面）', () => {
     expect(removed.removed).toBe(true);
     expect(fs.existsSync(path.join(dataRoot, 'agents', 'write-face'))).toBe(false);
 
-    // 群存储行（cr-576）：成员表 CRUD + 成员流预登记 + 读面（send 扇出归 e2e）
+    // 群存储行：成员表 CRUD + 成员流预登记 + 读面（send 扇出归 e2e）
     for (const method of ['group/list', 'group/create', 'group/delete', 'group/join', 'group/leave',
       'group/rename', 'group/set-description', 'group/send', 'group/history']) {
       expect(methods).toContain(method);
@@ -144,7 +144,7 @@ describe('宿主 boot（单树装配面）', () => {
     const deleted = await web.callRpc('group/delete', { groupId: grp.group.id }) as { deleted: boolean };
     expect(deleted.deleted).toBe(true);
 
-    // 插件治理面（cr-543）：装载裁决 + 熔断 + 行偏好急救 + 市场行（沿用
+    // 插件治理面：装载裁决 + 熔断 + 行偏好急救 + 市场行（沿用
     // 导入，inject ['webServer','pluginRegistry']——两服务同树才激活）
     for (const method of ['plugin/installed', 'plugin/stage', 'plugin/approve', 'plugin/reject',
       'plugin/uninstall', 'plugin/rows', 'plugin/load-health', 'plugin/load-failure',
@@ -155,14 +155,14 @@ describe('宿主 boot（单树装配面）', () => {
       state: string; restartRequired: boolean; rows: Array<{ id: string; disabled: boolean }>;
     };
     expect(setRows.state).toBe('written');
-    // 恒冷生效（〈patch 机制退役〉——偏好文件写即生效于下次 boot）
+    // 恒冷生效（偏好文件写即生效于下次 boot，不热更）
     expect(setRows.restartRequired).toBe(true);
     expect(setRows.rows.find((row) => row.id === 'backup')?.disabled).toBe(true);
     expect(fs.existsSync(path.join(dataRoot, 'host-rows.json'))).toBe(true);
     await web.callRpc('rows/reset');
     expect(JSON.parse(fs.readFileSync(path.join(dataRoot, 'host-rows.json'), 'utf-8'))).toEqual([]);
 
-    // 全局配置写面（cr-564）：单树里 web-api 经 ctx.get('config') 拿到 config 行
+    // 全局配置写面：单树里 web-api 经 ctx.get('config') 拿到 config 行
     // 服务（配置落盘单源），池 api_key 走 credentials/ 侧信道
     for (const method of ['config/get', 'config/set', 'config/delete', 'config/save', 'llm/pool-credential']) {
       expect(methods).toContain(method);
@@ -175,7 +175,7 @@ describe('宿主 boot（单树装配面）', () => {
     expect(fs.readFileSync(path.join(dataRoot, 'config.json'), 'utf-8')).not.toContain('sk-boot-probe');
     expect(fs.readdirSync(path.join(dataRoot, 'credentials'))).toContain('__GLOBAL___POOL%3APROBE_API_KEY.enc');
     await web.callRpc('config/delete', { key: 'llmProviders' });
-    // 宿主直读面（cr-567）：timer / 预设 / 标签 / 技能 / 快照 / 用量 / 版本 / 事件治理
+    // 宿主直读面：timer / 预设 / 标签 / 技能 / 快照 / 用量 / 版本 / 事件治理
     const saved = await web.callRpc('timer/save', {
       agentId: 'wired', entries: [{ id: 't1', enabled: true, when: [{ kind: 'daily', at: '09:00' }], action: { text: '早' } }],
     }) as { saved: boolean; owner: string };
@@ -187,7 +187,7 @@ describe('宿主 boot（单树装配面）', () => {
     const presets = await web.callRpc('agents/presets') as { presets: Array<{ id: string }> };
     // id = 预设 Agent 身份（物化时用的 __name__ 形式——独立会话可选用）
     expect(presets.presets.map((t) => t.id).sort()).toEqual(['__abap_dev__', '__creator__', '__standard__']);
-    // tags/catalog RPC 已随 cr-953 退役（目录消费面拆除）——方法不在册
+    // 无 tags/catalog RPC（能力 tags 目录消费面不存在）——方法不在册
     await expect(web.callRpc('tags/catalog')).rejects.toThrow();
     // 技能目录 = 数据根 <root>/skills 直读（frontmatter name/description）
     fs.mkdirSync(path.join(dataRoot, 'skills', 'demo-skill'), { recursive: true });
@@ -200,7 +200,7 @@ describe('宿主 boot（单树装配面）', () => {
     fs.writeFileSync(noteFile, '你好', 'utf-8');
     const current = await web.callRpc('fileSnapshots/read-current', { paths: [noteFile] }) as { contents: Record<string, string | null> };
     expect(current.contents[noteFile]).toBe('你好');
-    // 文件版本链读面（cr-1664）：三方法在册 + 空链往返（limits = GC 双限单源）+ blob 缺席
+    // 文件版本链读面：三方法在册 + 空链往返（limits = GC 双限单源）+ blob 缺席
     for (const method of ['fileVersions/chain', 'fileVersions/diff', 'fileVersions/content']) {
       expect(methods).toContain(method);
     }
@@ -225,9 +225,9 @@ describe('宿主 boot（单树装配面）', () => {
     const policy = await web.callRpc('events/policy-set', { key: 'logger-console::config/changed', disabled: true }) as { set: boolean; disabledList: string[] };
     expect(policy.set).toBe(true);
     expect(policy.disabledList).toContain('logger-console::config/changed');
-    // 事件目录面（cr-826 接真）：宿主树活态 ≥ eventPolicy 自己的注册面
-    //（快照底座 + 宿主 _hooks 并——bootHost 无 catalogFile 传参时快照走
-    // 包相对缺省，仍非空）；policy-list 同源可读
+    // 事件目录面：宿主树活态 ≥ eventPolicy 自己的注册面（快照底座 + 宿主
+    // _hooks 并——bootHost 无 catalogFile 传参时快照走包相对缺省，仍非空）；
+    // policy-list 同源可读
     const listeners = await web.callRpc('events/listeners') as { events: Array<{ name: string }> };
     expect(listeners.events.length).toBeGreaterThan(0);
     const policyView = await web.callRpc('events/policy-list') as { disabled: string[]; live: string[] };
@@ -235,7 +235,7 @@ describe('宿主 boot（单树装配面）', () => {
     expect(policyView.live.length).toBeGreaterThan(0);
     const after = JSON.parse(fs.readFileSync(path.join(dataRoot, 'config.json'), 'utf-8')) as Record<string, unknown>;
     expect(after.llmProviders).toBeUndefined();
-    // 工作区域（cr-568）：本机目录浏览（原生选择/系统打开只在真机手动验证——
+    // 工作区域：本机目录浏览（原生选择/系统打开只在真机手动验证——
     // 测试面不触发窗口副作用，只验错误分支与参数闸）
     const roots = await web.callRpc('workspace/browse-dirs', {}) as { roots?: Array<{ path: string }>; dirs: unknown[] };
     expect(Array.isArray(roots.roots)).toBe(true);
@@ -245,11 +245,11 @@ describe('宿主 boot（单树装配面）', () => {
     expect(listed.dirs.map((d) => d.name)).toContain('agents');
     expect((await web.callRpc('workspace/browse-dirs', { path: 'relative/path' }) as { error?: string }).error).toMatch(/绝对路径/);
     expect((await web.callRpc('workspace/open-local', { path: 'no-such-file.txt' }) as { error?: string }).error).toMatch(/不存在/);
-    // open-dir（cr-676 与主线 resolveOpenDir 对齐）：workspaceId 未登记 = error；
+    // open-dir（与主线 resolveOpenDir 同语义）：workspaceId 未登记 = error；
     // 未知 agentId 走 treeBase 语义落数据根（会真开资源管理器，测试面不触达）
     expect((await web.callRpc('workspace/open-dir', { workspaceId: 'ws-ghost' }) as { error?: string }).error)
       .toMatch(/工作区不存在/);
-    // 插件目录面（cr-568）：builtin = 行集目录（宿主行 assembled），local/pending 空
+    // 插件目录面：builtin = 行集目录（宿主行 assembled），local/pending 空
     const catalog = await web.callRpc('plugin/catalog') as {
       builtin: Array<{ name: string; assembled: boolean; entryId: string }>; local: unknown[]; pending: unknown[]; note?: string;
     };
@@ -282,7 +282,7 @@ describe('宿主 boot（单树装配面）', () => {
     fs.rmSync(dataRoot, { recursive: true, force: true });
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, preferences: [{ id: 'backup', disabled: true }] });
     expect(h.rowIds).not.toContain('backup');
-    expect(h.rowIds.length).toBe(32); // 33 - disabled backup（cr-1803 增 workspace 宿主薄面行后 31；cr-1984 增 alerts/alerts-face 后全集 33）
+    expect(h.rowIds.length).toBe(32); // 全集 33 - disabled backup
     await h.close();
     fs.rmSync(dataRoot, { recursive: true, force: true });
   });
@@ -297,8 +297,8 @@ describe('宿主 boot（单树装配面）', () => {
       catalogFile: CATALOG,
       preferences: [{ id: 'agents', disabled: true }],
     })).rejects.toThrow(/未激活/);
-    // fail-loud 路径的行卸载是异步收尾（cr-973 session-index 的 SQLite 句柄
-    // 随 effect disposer 关闭）——Windows 上句柄未及释放即删目录会 EPERM，
+    // fail-loud 路径的行卸载是异步收尾（session-index 的 SQLite 句柄随
+    // effect disposer 关闭）——Windows 上句柄未及释放即删目录会 EPERM，
     // 短暂重试后仍锁则留待进程退出（sandbox 目录不入库）
     for (let i = 0; i < 10; i++) {
       try { fs.rmSync(dataRoot, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 200)); }
@@ -306,7 +306,7 @@ describe('宿主 boot（单树装配面）', () => {
   });
 });
 
-describe('cr-1553 restart_host 完成通知 × 保留字端点闸', () => {
+describe('restart_host 完成通知 × 保留字端点闸', () => {
   it('host.restart：agentId 为保留字（user）→ accepted:false 且不落标记、不触重启；省略 agentId → 只重启不通知', async () => {
     const dataRoot = path.join(SANDBOX, 'host-boot-restart-notify-test');
     fs.rmSync(dataRoot, { recursive: true, force: true });
@@ -342,20 +342,20 @@ describe('cr-1553 restart_host 完成通知 × 保留字端点闸', () => {
   });
 });
 
-describe('boot viewer 投影对账自愈（cr-973 退役：读时投影固有属性）', () => {
-  it('agent 账本在场 viewer 缺席 → boot 不再物化；终稿层读时投影恒可读（清 viewer/ 自愈成为读面属性）', async () => {
+describe('boot viewer 投影对账自愈（读时投影固有属性）', () => {
+  it('agent 账本在场 viewer 缺席 → boot 不物化；终稿层读时投影恒可读（清 viewer/ 自愈成为读面属性）', async () => {
     const dataRoot = path.join(SANDBOX, 'host-boot-projection-test');
     fs.rmSync(dataRoot, { recursive: true, force: true });
-    // 第一层真值在场、第三层投影缺席（清 viewer/ 事故形态）
+    // 第一层真值在场、第三层投影缺席（清 viewer/ 后的形态）
     const uuid = 'proj-1';
     const w = new LedgerWriter(path.join(dataRoot, 'agents', 'helper', 'sessions', uuid),
       { participants: ['helper', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '你好，投影对账', agent_id: 'helper', uuid, requestId: 'r1' });
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, orchestrate: false });
-    // cr-973：boot 不再补建 viewer 文件（物化派生退役——boot 对账块删除）
+    // boot 不补建 viewer 文件（无物化派生）
     const proj = path.join(dataRoot, 'viewer', 'sessions', uuid, 'messages.jsonl');
     expect(fs.existsSync(proj)).toBe(false);
-    // 自愈语义迁至读面：终稿层 = agent 域账本读时投影，恒可读、恒幂等
+    // 自愈是读面属性：终稿层 = agent 域账本读时投影，恒可读、恒幂等
     expect(projectUserReplay(dataRoot, uuid).map((r) => [r.role, r.content]))
       .toEqual([['peer', '你好，投影对账']]);
     await h.close();
@@ -367,7 +367,7 @@ describe('boot viewer 投影对账自愈（cr-973 退役：读时投影固有属
   }, 60000);
 });
 
-describe('host.patch.yml 用户差量层（cr-909 批6 切片三 / cr-1004 改名）', () => {
+describe('host.patch.yml 用户差量层', () => {
   it('custom 停用一行 = 派生行集少一行（∪ host-rows 镜像窗口）', async () => {
     const dataRoot = path.join('sandbox', 'test-host-custom-' + process.pid);
     try {

@@ -1,13 +1,11 @@
 // ============================================================
-// client/agentVocab.ts —— Agent 档位词面单源（cr-1687 2026-12-10）
+// client/agentVocab.ts —— Agent 档位词面单源
 //
-// tag 退役（cr-953 / cr-1082）后 AgentConfig 的档位面是结构化字段：
-//   · toolMode        工具调用模式（cr-1049 开放词——核心两档之外由模式行注册）
+// AgentConfig 的档位面是结构化字段：
+//   · toolMode        工具调用模式（开放词——核心两档之外由模式行注册）
 //   · levels.browser  浏览器层级（observe ⊂ manipulate ⊂ inject）
-// 表单抉择组与选中档说明用本词面（cr-1687 建立时列表行卡徽章共用——此前
-// 两处各写一份，走散成「编辑器叫程序化、列表直接显示原词 tc-programmatic」；
-// cr-1700 清单列只陈述身份，徽章函数随列表页形态退役）。开放词未收录时原词
-// 显示（扩展档由模式行注册，面板不预知词表——不谎报、不丢弃）。
+// 表单抉择组与选中档说明用本词面（词面单源，防多处各写一份走散）。开放词
+// 未收录时原词显示（扩展档由模式行注册，面板不预知词表——不谎报、不丢弃）。
 //
 // 纯模块（零 vue / 零 rpc）：tests/agent-vocab.test.ts 直测。
 // ============================================================
@@ -102,18 +100,18 @@ export function browserLevelItems(current: string): Array<{ id: string; label: s
 }
 
 /** 浏览器层级可编辑的前提 = browser 行在菜单：v3 存储把 levels.browser 归位到
- *  该行条目的 config.level，行不在菜单则档位不落盘（cr-1022「不进即不装」）。
- *  行未装备 = 无 browser 工具（cr-1717）：整行收成单行提示（cr-1719）——不给
+ *  该行条目的 config.level，行不在菜单则档位不落盘（「不进即不装」）。
+ *  行未装备 = 无 browser 工具：整行收成单行提示——不给
  *  「选了却不生效」的空操作。 */
 export function browserLevelEditable(equippedRows: readonly string[]): boolean {
   return equippedRows.includes(BROWSER_ROW_ID);
 }
 
-// 工具审批词面（cr-1730）自 cr-1760 起退役：Agent 设置「工具审批」行按声明渲染——值词 /
-// 文案 / 说明住 ac-permission-gate/src/global-config.ts 的 agentConfig（与全局设置「权限
-// 审批」节同一份声明），面板不再自持词面。
+// 工具审批词面不在本模块：Agent 设置「工具审批」行按声明渲染，值词 / 文案 /
+// 说明住 ac-permission-gate/src/global-config.ts 的 agentConfig（与全局设置「权限
+// 审批」节同一份声明）。
 
-// ── 沙箱允许路径（cr-1732 2026-12-12）──
+// ── 沙箱允许路径 ──
 // Agent 层安全单元 settings.security 的 allowedPaths——沙箱轴（与审批轴正交）：
 // 允许根 = 会话当前工作目录 ∪ 本清单 ∪ 会话挂载的工作区根 / 共享授予 / Agent
 // 专用空间，黑名单恒优先。壳侧只认非空字符串条目（workspace 垫片的

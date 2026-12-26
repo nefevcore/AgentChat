@@ -32,14 +32,14 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
 /**
- * 配对扫码面（cr-43 ③）——App 自带扫码，替代「打开微信/系统相机扫二维码再深链跳回」。
+ * 配对扫码面——App 自带扫码，替代「打开微信/系统相机扫二维码再深链跳回」。
  *
  * CameraX 预览 + ImageAnalysis 逐帧喂 zxing MultiFormatReader（QR_ONLY）；
  * 扫得 agentchat://pair 开头的 URI 即 setResult 返回 MainActivity 走既有 pairWith 路径。
  * 相机权限运行时申请（Manifest 已声明 CAMERA）；拒绝则提示并关闭。
  *
  * 基类 AppCompatActivity：bindToLifecycle 需要 LifecycleOwner、扫码回主线程走
- * lifecycleScope——纯 Activity 两者皆缺（真机编译实锤），appcompat 已在依赖树。
+ * lifecycleScope——纯 Activity 两者皆缺，appcompat 已在依赖树。
  */
 class ScanActivity : androidx.appcompat.app.AppCompatActivity() {
 

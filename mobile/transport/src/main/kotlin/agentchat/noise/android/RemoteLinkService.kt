@@ -1,5 +1,5 @@
 // ============================================================
-// RemoteLinkService —— 远程链路前台服务（M3.3）
+// RemoteLinkService —— 远程链路前台服务
 //
 // 方案 §4.4「锁」行：生物识别解锁才连 relay；切后台即断开。
 // Android 的现实约束：Activity 后台后系统随时可回收进程，而 relay 连接与
@@ -9,7 +9,7 @@
 //   · 返回 START_NOT_STICKY：进程被杀后不该悄悄复活一条远程链路。
 //
 // 启动分支：已配对（有 deviceId）→ resumeOnline()（KK 重连）；
-// 未配对 → 停在 IDLE，由配对界面（M3.3 配对面）驱动 startPairing。
+// 未配对 → 停在 IDLE，由配对界面驱动 startPairing。
 // ============================================================
 package agentchat.noise.android
 
@@ -44,7 +44,7 @@ class RemoteLinkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stopSelf()
-            // 回前台（cr-109）：Activity onStart 唤起——解锁保活回落 + 兜底链路自愈
+            // 回前台：Activity onStart 唤起——解锁保活回落 + 兜底链路自愈
             ACTION_RESUME -> {
                 ensureSession()
                 SessionHolder.session?.onAppForeground()
@@ -58,10 +58,10 @@ class RemoteLinkService : Service() {
     private fun ensureSession() {
         if (SessionHolder.session != null) return
         // 构建标识：adb install -r 在部分 adb/Windows 组合下**不真正替换** APK，
-        // 导致真机跑旧代码却看新源码排障（M3.3 实测踩了两次）。有这行就能一眼确认。
+        // 真机实际跑的可能不是刚装的包——这一行即可确认版本。
         println("AgentChatMobile build " + BuildConfig.BUILD_TAG)
         // 平台密码学能力一次性入日志：Android 的 JCA 算法名注册集与桌面 JDK 不同，
-        // 真机兼容性问题只能实测（M3.3 实测：X25519 在部分 Android 上无 KeyPairGenerator）。
+        // 真机兼容性问题只能运行时探测（X25519 在部分 Android 上无 KeyPairGenerator）。
         // 保留此日志——换设备/刷系统后的第一个排查锚点。
         println(agentchat.noise.probeX25519Support())
         val s = RemoteSession(applicationContext, WebuiAssets.ensure(applicationContext))
@@ -72,7 +72,7 @@ class RemoteLinkService : Service() {
             if (store.paired && store.deviceId != null) {
                 s.resumeOnline() // 失败由退避循环接管，通知文案交给下面的状态流
             }
-            // 通知 = 状态流投影（cr-109）：链路状态变化即更新——后台保活期用户靠它
+            // 通知 = 状态流投影：链路状态变化即更新——后台保活期用户靠它
             // 知道链路死活（「已连接 · 后台保活中」/「连接中…」/「未配对」）。
             s.state.collect { st ->
                 val text = when {
@@ -100,11 +100,10 @@ class RemoteLinkService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val mgr = getSystemService(NotificationManager::class.java)
-        // cr-292 静默降噪：请求 MIN（mOriginalImp=1）——NMS 对 FGS 通知会钳到
-        // LOW 下限（后台服务必须用户可感知，AOSP 红线；真机 K20/MIUI 实测同样
-        // 钳制），即无声/无振动/无横幅/无锁屏，但通知栏仍有折叠条目。完全隐藏
-        // 需用户在系统设置里关「远程链路」channel（服务照跑）。旧 id
-        // agentchat.remote.link 的持久化记录带 LOW 无法代码降级，故换 id 从零建。
+        // 静默降噪：请求 MIN（mOriginalImp=1）——NMS 对 FGS 通知会钳到
+        // LOW 下限（后台服务必须用户可感知，AOSP 红线，MIUI 亦然），
+        // 即无声/无振动/无横幅/无锁屏，但通知栏仍有折叠条目。完全隐藏
+        // 需用户在系统设置里关「远程链路」channel（服务照跑）。
         mgr.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "远程链路", NotificationManager.IMPORTANCE_MIN),
         )
@@ -136,7 +135,7 @@ class RemoteLinkService : Service() {
     companion object {
         const val ACTION_STOP = "agentchat.remote.STOP"
         const val ACTION_RESUME = "agentchat.remote.RESUME"
-        // v2（cr-292）：旧 id agentchat.remote.link 的 NMS 持久化记录带 LOW 档，
+        // id 带 .v2：旧 id agentchat.remote.link 的 NMS 持久化记录带 LOW 档，
         // 代码无法降级——换 id 从零建 MIN
         private const val CHANNEL_ID = "agentchat.remote.link.v2"
         private const val NOTIFICATION_ID = 4711
@@ -149,7 +148,7 @@ class RemoteLinkService : Service() {
             context.startService(Intent(context, RemoteLinkService::class.java).setAction(ACTION_STOP))
         }
 
-        /** 回前台通知（cr-109：释放保活锁 + 兜底链路自愈） */
+        /** 回前台通知：释放保活锁 + 兜底链路自愈 */
         fun resume(context: Context) {
             runCatching { context.startService(Intent(context, RemoteLinkService::class.java).setAction(ACTION_RESUME)) }
         }

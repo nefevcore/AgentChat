@@ -30,7 +30,7 @@ class RelayClientException(message: String) : Exception(message)
 
 /** 一次 relay 会话（房间 = 连接生命周期；断线整体废弃重来） */
 class RelayClient(
-    /** relay TLS 证书 sha256 pin（hex；cr-65——null/空 = 不校验，行为同旧）。wss 才生效 */
+    /** relay TLS 证书 sha256 pin（hex；null/空 = 不校验）。wss 才生效 */
     tlsPinHex: String? = null,
     private val client: OkHttpClient = RelayClient.defaultClient(tlsPinHex),
 ) : Upstream {
@@ -50,23 +50,22 @@ class RelayClient(
          * KK 单次尝试的 m2 等待窗。
          *
          * **短超时是刻意的**：relay 只转发实时帧，m1 若早于对端进房即被丢弃
-         * （双方进房时序不定——M3 真机实录：RELAY_DEBUG 显示设备 join 即发 m1 时
-         * 宿主尚未进房，帧无 peer 可投 → 双方各自超时 → 退避错开反复错过）。
-         * 单次长等待只会让两端各自退避到上限；正确解法是发起方**短超时 + 整链
-         * 重试**（每次新 dial、新握手、新临时密钥）——对齐 scripts/remote-loopback-client.ts
-         * reconnect() 的既有裁决，本端 M3.1 移植时漏了该重试层。
+         * （双方进房时序不定：设备 join 即发 m1 时宿主可能尚未进房，帧无 peer
+         * 可投 → 双方各自超时 → 退避错开反复错过）。单次长等待只会让两端各自
+         * 退避到上限；正确解法是发起方**短超时 + 整链重试**（每次新 dial、新握手、
+         * 新临时密钥），对齐 scripts/remote-loopback-client.ts reconnect()。
          */
         const val KK_HANDSHAKE_TIMEOUT_MS = 3_000L
 
         fun defaultClient(tlsPinHex: String? = null): OkHttpClient = OkHttpClient.Builder()
             // 协议层 ping（TCP 保活 + pong 监视——OkHttp 两个周期无 pong 即杀链，是
-            // 手机端唯一的死链检测器）。15s：死链最坏 30s 检出（cr-48 真机轮 25s 时
-            // 「sent ping but no pong in 25s」断链后重连等待分钟级，检出越快恢复越快）。
-            // 注意：relay 的活跃判定只看应用层 ping 帧，此项不能替代 startHeartbeat（M3.2 实测）
+            // 手机端唯一的死链检测器）。15s：死链最坏 30s 检出；间隔越长检出越慢
+            // （25s 时断链后重连等待分钟级）。
+            // 注意：relay 的活跃判定只看应用层 ping 帧，此项不能替代 startHeartbeat
             .pingInterval(15, TimeUnit.SECONDS)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
-            // TLS pin（cr-65）：二维码带出的证书 sha256。注意与自签 trustAll 的层
+            // TLS pin：二维码带出的证书 sha256。注意与自签 trustAll 的层
             // 次分工——trustAll 过连接关（自签链无 CA 可验），CertificatePinner 在其
             // 后比对 pin：对不上即 SSLPeerUnverifiedException 断链。pin 语义是
             // 「这个 relay 必须还是配对时那台」，堵 KCI 下伪 relay 对接。
@@ -77,9 +76,9 @@ class RelayClient(
                 certificatePinner(
                     okhttp3.CertificatePinner.Builder().add("*", "sha256/$b64").build())
             }
-            // relay 自签证书（M3 方案 §4.3：认证职责在 Noise 层，TLS 仅混淆——对齐
-            // PC 侧 relay-connection.ts 的 rejectUnauthorized:false；公网 wss 自签在
-            // Android 默认信任链下 CertPathValidatorException，真机 cr-43 轮实锤）
+            // relay 自签证书：认证职责在 Noise 层，TLS 仅混淆——对齐 PC 侧
+            // relay-connection.ts 的 rejectUnauthorized:false；公网 wss 自签在
+            // Android 默认信任链下会 CertPathValidatorException
             .sslSocketFactory(trustAllSslContext().socketFactory, trustAllManager)
             .hostnameVerifier { _, _ -> true }
             .build()
@@ -126,7 +125,7 @@ class RelayClient(
 
     private var pendingHandshake: CompletableDeferred<ByteArray>? = null
 
-    /** KK 首握 m1 缓存（cr-249）：peer-arrived 到达（对端进房晚于 m1 发出）时重发——
+    /** KK 首握 m1 缓存：peer-arrived 到达（对端进房晚于 m1 发出）时重发——
      *  relay 只转发实时帧，早发的 m1 已丢；responder 对重复 m1 幂等，重发无害 */
     @Volatile private var lastM1: ByteArray? = null
 
@@ -139,7 +138,7 @@ class RelayClient(
     /**
      * 应用层心跳（relay 协议要求）：ac-relay-server 只把 **应用层 {op:"ping"}**、
      * join 与 frame 计入活跃（touch），60s 未见即销毁房间。
-     * OkHttp 的协议层 pingInterval **不计入**——空闲连接照样被判死（M3.2 实测教训）。
+     * OkHttp 的协议层 pingInterval **不计入**——空闲连接照样被判死。
      */
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
@@ -181,16 +180,16 @@ class RelayClient(
             "room-unavailable" -> joinedOnce?.completeExceptionally(
                 RelayClientException("relay: room-unavailable"))
             "pong" -> {}
-            // 占座会合（cr-249）：对端进房信令。KK 首握在途（m1 已发但 m2 未回）时
+            // 占座会合：对端进房信令。KK 首握在途（m1 已发但 m2 未回）时
             // m1 极可能早于对端进房而丢失——重发缓存 m1，等待窗内对端即可响应。
             "peer-arrived" -> {
                 lastM1?.let { m1 -> sendHandshake(m1) }
             }
-            // cr-70/71 常住方模型：对端（PC）的连接走了，但房间保留——PC 若活着
+            // 常住方模型：对端（PC）的连接走了，但房间保留——PC 若活着
             // 会立刻回来（常住），死透了则本端撞门永远无人应答后自然退避。
             // 正确动作 = 断开本连接并走既有重连循环（onClose 驱动 startReconnectLoop），
-            // 绝不能守死幽灵连接，也不能只 cancel 不通知（cr-71 真机实锤：
-            // 发消息瞬间 PC 侧换轮触发 peer-left，旧处理自杀了健康链路）。
+            // 绝不能守死幽灵连接，也不能只 cancel 不通知（不通知则无人重拉，
+            // 链路就此停摆）。
             "peer-left" -> {
                 onClose?.invoke("peer-left")
                 heartbeatJob?.cancel()
@@ -258,7 +257,7 @@ class RelayClient(
      * 失败即抛错，**重试由调用方负责**（RemoteSession.tryReconnect 逐轮全新建链）——
      * 本函数只保证"一轮尝试干净"，这样调用方可以自由决定节奏与次数。
      *
-     * m1 丢失自愈（cr-249 占座会合）：relay 只转发实时帧——m1 早于对端进房即丢失。
+     * m1 丢失自愈（占座会合）：relay 只转发实时帧——m1 早于对端进房即丢失。
      * 本端 join 后收 peer-arrived（对端此刻进房）即重发 m1 缓存帧。responder 侧
      * 对重复 m1 幂等（每次到达重新响应），重发无害。
      */
@@ -296,8 +295,8 @@ class RelayClient(
     }
 
     /**
-     * 立即断开（cr-43 真机实锤）：KK 重试轮的超时放弃必须用 cancel——close(1000)
-     * 是优雅关闭（等对端 close ACK），relay 侧若未及处理 close 帧，TCP 挂成僵尸；
+     * 立即断开：KK 重试轮的超时放弃必须用 cancel——close(1000) 是优雅关闭
+     * （等对端 close ACK），relay 侧若未及处理 close 帧，TCP 挂成僵尸；
      * 每轮重试漏一条，几分钟即爬满 relay 的 per-IP 连接上限（1013 try-again-later
      * 互杀）。cancel 直接切 TCP，无等待。
      */

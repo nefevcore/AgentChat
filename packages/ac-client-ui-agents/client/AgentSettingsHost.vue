@@ -1,14 +1,11 @@
 <script setup lang="ts">
 // ============================================================
-// client/AgentSettingsHost.vue —— Agent 设置节宿主（settings:section 贡献）
-//（M28 P2：原 SettingsPanel 内联 agents 节迁入；M29 P1-3b 编辑编排归域——
-// useAgentSettings 本包自足）
+// client/AgentSettingsHost.vue —— Agent 设置节宿主（settings:section 贡献）；
+// 编辑编排归 useAgentSettings（本包自足）。
 //
-// 形态（cr-1700 2026-12-12）：「清单 + 表单」单屏双栏——左清单即选即显，右
-// 表单分区纵排；容器窄时清单列收成选择条（开合见 ui-settings settingsListForm.css）。此前
-// 的列表页 ⇄ 编辑器页切页服务于 tag 时代「一次显式大量」的列表页；tag 退役
-// （cr-953 / cr-1082）后配置面只剩几组，换一位 Agent 要「返回 → 点下一行」
-// 是纯开销。宿主管五件事：
+// 形态：「清单 + 表单」单屏双栏——左清单即选即显，右表单分区纵排；容器窄时
+// 清单列收成选择条（开合见 ui-settings settingsListForm.css）。配置面只有几组，
+// 切页会让换一位 Agent 变成「返回 → 点下一行」的纯开销。宿主管五件事：
 //   · 取数编排（useAgentSettings）与选中态——「当前是谁」以编排层的 agentId
 //     为单一事实源（装载内容到达即有值，失败 / 取消即空），宿主不另持镜像；
 //     装载中的那一位经 pendingId 即时高亮（点选有即时反馈）；
@@ -21,7 +18,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { BusyRing, Button, FeedbackNotice, IconAction, toastOk } from '@agentchat/webui-kit';
 
-// 双栏节壳（cr-1803：开合 / 清单列 / 选择条 / 滚动面单源——工作区设置节同款）
+// 双栏节壳（开合 / 清单列 / 选择条 / 滚动面单源——工作区设置节同款）
 import { SettingsListFormLayout } from 'ac-client-ui-settings/client/api';
 import AgentPane from './AgentPane.vue';
 import AgentListPane from './AgentListPane.vue';
@@ -31,10 +28,10 @@ import { useRosterCore } from './rosterAccess.ts';
 import { avatarUrl } from './rosterApi.ts';
 import { ConfirmDialog } from 'ac-client-ui-settings/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
-// 定时任务数据面（M29 P1-3c：timerApi 归 ui-timer——.vue 媒介注入编排
+// 定时任务数据面（timerApi 归 ui-timer——.vue 媒介注入编排
 // composable，agents .ts 不直连 domain 行数据面）
 import * as timerApi from 'ac-client-ui-timer/client/api';
-// 节样式由壳 SettingsListFormLayout 引入（settingsListForm.css 编排 + settingsForm.css 表单体语义——cr-1803）
+// 节样式由壳 SettingsListFormLayout 引入（settingsListForm.css 编排 + settingsForm.css 表单体语义）
 
 const settings = useAgentSettings(timerApi);
 const roster = useRosterCore();
@@ -54,7 +51,7 @@ const showCreate = ref(false);
 const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 
 const dirty = computed(() => settings.agentDirty.value || settings.agentAssemblyDirty.value);
-/** 就地错误（配置动作 / 装配通道——装配错误此前只写不渲染） */
+/** 就地错误（配置动作 / 装配通道——装配错误也在此呈现） */
 const notice = computed(() => settings.error.value || settings.agentAssemblyError.value);
 /** 双栏节壳的清单条目（显示名 · ID；搜索按两者匹配） */
 const listItems = computed(() => settings.agents.value.map((a) => {
@@ -81,7 +78,7 @@ let openSeq = 0;
 /** 守护弹窗在场：期间的再次点选不重复弹（取消后可重点） */
 let guarding = false;
 /** 选中并装载：配置内容到达编排层即换人（失败 = 无选中，错误经 notice 呈现）。
- *  openSeq：更晚的选中请求到达后，早先那次的结果不再驱动页面。 */
+ *  openSeq：更晚的选中请求到达后，早先那次的结果作废、不驱动页面。 */
 async function selectAgent(agentId: string, opts: { force?: boolean } = {}): Promise<void> {
   if (agentId === activeId.value || guarding) return;
   if (!opts.force && dirty.value) {
@@ -93,7 +90,7 @@ async function selectAgent(agentId: string, opts: { force?: boolean } = {}): Pro
   pendingId.value = agentId;
   switching.value = selectedId.value !== '';
   await settings.loadAgent(agentId);
-  if (seq !== openSeq) return; // 已被更晚的选中请求取代
+  if (seq !== openSeq) return; // 装载期间有更晚的选中请求 → 本次结果作废
   switching.value = false;
   pendingId.value = '';
 }
@@ -151,8 +148,8 @@ async function removeAgent(target: string): Promise<void> {
 
 /** 头像上传成功（AgentPane avatar-changed）：名册（侧栏 / 会话 / 气泡）经 store
  *  改写 URL 强制 <img> 重取；清单条目同步。
- *  版本来自上传响应（cr-82）——版本化 URL 恒 immutable 缓存。present=false（删除）
- *  分支 cr-1721 起无发送方（表单头「移除头像」钮退役）——通道与后端删除接口
+ *  版本来自上传响应——版本化 URL 恒 immutable 缓存。present=false（删除）
+ *  分支暂无发送方（表单头没有「移除头像」钮）——通道与后端删除接口
  *  保留，待头像方案重议。 */
 function onAgentAvatarChanged(agentId: string, present: boolean, version?: string) {
   roster.refreshAvatar(agentId, present, version);
@@ -164,14 +161,14 @@ function onAgentAvatarChanged(agentId: string, present: boolean, version?: strin
   };
 }
 
-/** 新建成功回执（弹窗自管提交与失败呈现，cr-1726）：清单重拉后新建即选中——
+/** 新建成功回执（弹窗自管提交与失败呈现）：清单重拉后新建即选中——
  *  服务端派生 id 经回执带回；新建无编辑可丢，免离开确认 */
 async function onAgentCreated(id: string): Promise<void> {
   await settings.loadMeta();
   if (id) await selectAgent(id, { force: true });
 }
 
-// 节挂载即装载元数据（M28 P2.5：清单 / 模型字段的数据此前无人装载）
+// 节挂载即装载元数据（清单 / 模型字段的数据源）
 void settings.loadMeta();
 /** 首次进入未带定位目标：自动选中清单首位——表单即有内容，不必先点一下。
  *  只做一次：装载失败不重试成环（错误经 notice 呈现，用户可再点选）。 */
@@ -211,7 +208,7 @@ watch(
 </script>
 
 <template>
-  <!-- 双栏节壳（cr-1803：开合 / 清单列 / 选择条 / 滚动面归 SettingsListFormLayout——
+  <!-- 双栏节壳（开合 / 清单列 / 选择条 / 滚动面归 SettingsListFormLayout——
        与工作区设置节同一份编排；本宿主只剩选中编排、未保存守护、新建 / 删除。
        清单搜索由壳过滤——「新建」钮经 list-head 插槽补位 -->
   <SettingsListFormLayout

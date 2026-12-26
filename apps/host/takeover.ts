@@ -1,13 +1,13 @@
 // ============================================================
 // takeover.ts —— 换代接管：socket-only 壳句柄形态
-//（host-generation-takeover §4.1/4.2，cr-967）
+//（正本：host-generation-takeover §4.1/4.2）
 //
 // 根因（§1）：监护权的载体（spawn stdin/stdout 管道）不可继承——「host
 // 管 shell」只在一代宿主内成立。本模块把无管道的接管壳（盘上活锁壳）包装
 // 成 AdoptedShellFace，superviseShell 监护链全量复用：
 //
-//   · 心跳源：编排面 peek 的 run-state 探测成功 → handle.noteProbe（D1
-//     双源——接管壳的唯一源，spawn 壳的第二源）；
+//   · 心跳源：编排面 peek 的 run-state 探测成功 → handle.noteProbe（双源
+//     之一——接管壳的唯一源，spawn 壳的第二源）；
 //   · 判死：探测连续失败跨 warden 心跳窗 → supervise tick 判死；
 //   · kill：socket system/shutdown 帧（优雅），不应答 → 按 activation.lock
 //     内 pid 点名强杀（锁 = 壳自写的 kill 凭证——非进程表扫描）；
@@ -33,10 +33,10 @@ export interface LiveShellLock {
 export interface SocketOnlyDeps {
   /** agents/<agentId> 目录（锁观察面） */
   agentDir: string;
-  /** restart_shell 复活标记文件（cr-994）：壳退出前落盘——锁观察器据此把
+  /** restart_shell 复活标记文件：壳退出前落盘——锁观察器据此把
    * 退出映射为 42（有意重启 → warden 快路 respawn），而非 0（done 不重拉） */
   restartMarkerFile: string;
-  /** socket manage 往返（编排面注入——每次独立连接，cr-656） */
+  /** socket manage 往返（编排面注入——每次往返独立连接） */
   manageCall(hint: string, frame: Record<string, unknown>, ms: number): Promise<unknown>;
   /** 探测/关停帧超时档 */
   manageProbeMs: number;
@@ -75,14 +75,12 @@ export function adoptSocketShell(lock: LiveShellLock, deps: SocketOnlyDeps): Ado
   const waitForExit = (): Promise<void> => (exited ? Promise.resolve() : new Promise((res) => exitWaiters.push(res)));
 
   // 锁观察器（退出感知——接管壳无进程退出事件，锁 = 生命周期投影）。
-  // restart 意图识别（cr-994）：锁消失时读 restart marker——在场 = 壳因
+  // restart 意图识别：锁消失时读 restart marker——在场 = 壳因
   // restart_shell 退出，映射 42（warden 快路 respawn）并领取 marker；
   // 缺席才是正常退出/idle 自杀（0 不重拉）。marker 领取放观察器：42 语义
-  // 单点成立（boot 扫描面只管宿主换代场景，同代不扫——marker 滞留是
-  // 既有缺口，此处一并收口）。
-  // 领取 = rename 成 .claimed 承载原文（cr-663 语义），不删——换代壳
-  // boot 自清读取 conversationId 注入「已重启」续跑（cr-658 链路；
-  // cr-994 曾实现成删除断链，cr-1034 修正）。观察器只探 .json 精确名，
+  // 单点成立（boot 扫描面只管宿主换代场景，同代不扫）。
+  // 领取 = rename 成 .claimed 承载原文，不删——换代壳 boot 自清读取
+  // 其中的 conversationId 注入「已重启」续跑。观察器只探 .json 精确名，
   // 滞留 .claimed 不参与 42 判定（陈旧领取由宿主 boot 扫描面 TTL 清扫）。
   const consumeRestartMarker = (): boolean => {
     try {
@@ -124,8 +122,8 @@ export function adoptSocketShell(lock: LiveShellLock, deps: SocketOnlyDeps): Ado
     pid: lock.pid,
     events: [{ type: 'adopted', agentId: lock.agentId, bootId: lock.bootId, transportHint: lock.hint }],
     onLine() {
-      // cr-1129 批4：合成 boot.ready 行退役——supervise 直接由 events 收口
-      // warden adopt（喂活走 noteProbe / 锁 mtime 双源）。
+      // 空实现：supervise 直接由 events 收口 warden adopt（喂活走 noteProbe /
+      // 锁 mtime 双源），不需要合成 boot.ready 行。
     },
     onExit(cb) { exitCb = cb; },
     async shutdown() {

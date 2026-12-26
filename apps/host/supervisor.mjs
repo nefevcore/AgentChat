@@ -1,17 +1,15 @@
 // ============================================================
-// supervisor.mjs —— 测试沙箱宿主监护进程（8.9 前置收敛第一批，cr-550；
-// cr-527 裁定 supervisor 拉起脚本归 8.9——D6 回退通道物理外置件）
+// supervisor.mjs —— 测试沙箱宿主监护进程
 //
-// 【双 supervisor 布局，cr-706 注明】与仓库根 supervisor.mjs 的分工：
-//   · 根 supervisor.mjs = 产品入口（品牌 exe 自重 exec、读
-//     AGENTCHAT_DATA_ROOT、缺省 workspace/home、stdio inherit）——
-//     pnpm dev 用（apps/system/supervisor.mjs）；
+// 【双 supervisor 布局】与产品入口 apps/system/supervisor.mjs 的分工：
+//   · 产品入口 = 品牌 exe 自重 exec、读 AGENTCHAT_DATA_ROOT、缺省
+//     workspace/home、stdio inherit——pnpm dev 用；
 //   · 本文件 = 测试沙箱入口（缺省 sandbox/supervised-home、刻意不读
 //     env〔隔离红线——env 随 shell 继承会落到主线数据根〕、stdio tee 落
-//     dataRoot/.runtime/logs/host-<ts>.log〔cr-662 诊断面〕）。
+//     dataRoot/.runtime/logs/host-<ts>.log 保诊断现场）。
 // 两者的监护策略同源 ac-supervisor-core 纯函数（策略改一处即双入口生效
-// ——该一致性由 apps/host/tests/supervisor-parity.test.ts 回归锁）。
-// worker 均为 boot.ts（cr-703 后两轨合一）。
+// ——该一致性由 apps/host/tests/supervisor-parity.test.ts 守住）。
+// worker 均为 boot.ts。
 //
 // 本文件纯 JS（.mjs 不经 TS strip-only 加载器——supervisor 不能依赖被监护物）。
 // 用法：node apps/host/supervisor.mjs [--data-root <dir>] [--port <n>]
@@ -45,13 +43,13 @@ function log(msg) {
 // ── argv（--data-root / --port 透传 worker） ──
 // 数据根优先级：显式 --data-root > sandbox 缺省。**不读
 // AGENTCHAT_DATA_ROOT env**——那是主线宿主的通道（env 随 shell 继承，
-// 读它会让 preview supervisor 落到主线数据根——隔离红线，冒烟实证）。
+// 读它会让 preview supervisor 落到主线数据根——隔离红线）。
 const passthrough = [];
 let dataRootOverride = null;
 const rawArgs = process.argv.slice(2);
-// 逐项扫描（cr-670 修复）：--data-root 取值消费；值形参数成对透传；无值
-// 旗标（--mock-provider 等）单独透传——此前固定步进 2 的成对循环会把尾随
-// 无值旗标直接丢弃（宿主收不到诊断档标志，壳零 provider run 瞬间 error）。
+// 逐项扫描：--data-root 取值消费；值形参数成对透传；无值旗标（--mock-provider
+// 等）单独透传——固定步进 2 的成对循环会丢弃尾随无值旗标（宿主收不到诊断档
+// 标志，壳零 provider run 瞬间 error）。
 for (let i = 0; i < rawArgs.length; i++) {
   if (rawArgs[i] === '--data-root') { dataRootOverride = rawArgs[i + 1] ?? null; i += 1; continue; }
   if (rawArgs[i].startsWith('--') && rawArgs[i + 1] !== undefined && !rawArgs[i + 1].startsWith('--')) {
@@ -72,7 +70,7 @@ try {
 }
 log(`已获取单写者锁: ${RUNTIME_LOCK}`);
 
-// ── system 心跳面 + 配方盘面（cr-859 §五.1/§五.2——产品入口同款接线）──
+// ── system 心跳面 + 配方盘面（产品入口同款接线）──
 // 心跳住数据根 .runtime/（对象侧同根对拍）；本入口不读 env（隔离红线），
 // 数据根解析与 startChild 同链。
 const HB_INTERVAL_MS = 2_000;
@@ -115,16 +113,16 @@ function startChild() {
   restartAttempts += 1;
   const dataRoot = dataRootOverride ?? DEFAULT_DATA_ROOT;
   const args = ['--experimental-strip-types', WORKER_ENTRY, '--data-root', dataRoot, ...passthrough];
-  writeHostRecipe(dataRoot); // §五.1：argv 落盘
+  writeHostRecipe(dataRoot); // 配方盘面：argv 落盘
   log(`spawn 宿主: ${process.execPath} ${args.join(' ')}`);
   log(`AGENTCHAT_DATA_ROOT=${dataRoot}（宿主持久化目录——sandbox 红线）`);
-  // 监护状态跨代延续（cr-428 同款）：仅更新 childStartedAt
+  // 监护状态跨代延续：仅更新 childStartedAt
   policyState = policyState === null
     ? initialSupervisionState(Date.now())
     : { ...policyState, childStartedAt: Date.now() };
-  // stderr/stdout tee（cr-662 诊断面）：宿主 stdio 不再 inherit——同时转发
-  // supervisor 终端与落 dataRoot/.runtime/logs/host-<ts>.log（每代宿主一文件），
-  // 终端关了/滚屏过去诊断现场仍在。
+  // stderr/stdout tee：宿主 stdio 不 inherit——同时转发 supervisor 终端与落
+  // dataRoot/.runtime/logs/host-<ts>.log（每代宿主一文件），终端关了/滚屏
+  // 过去诊断现场仍在。
   const logsDir = path.join(dataRoot, '.runtime', 'logs');
   fs.mkdirSync(logsDir, { recursive: true });
   const logPath = path.join(logsDir, `host-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
@@ -137,7 +135,7 @@ function startChild() {
   };
   child = spawn(process.execPath, args, {
     cwd: TRACK_DIR,
-    // cr-859 §三.1：AGENTCHAT_SUPERVISED env 退役——system 在场判定改双证据探测
+    // system 在场判定走双证据探测，不设 AGENTCHAT_SUPERVISED env
     env: { ...process.env, AGENTCHAT_DATA_ROOT: dataRoot },
     stdio: ['inherit', 'pipe', 'pipe'],
     shell: false,

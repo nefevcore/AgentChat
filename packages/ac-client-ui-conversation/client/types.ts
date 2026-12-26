@@ -4,8 +4,8 @@ import type { MessageSource, ToolCall as SharedToolCall } from '@agentchat/proto
 // 前端 WebSocket 消息类型
 // ============================================================
 
-// AgentInfo 已随行走迁 ac-client-ui-agents/client（M27 S3-1b——owning = 行包双半边；
-// re-export 维持旧路径；行包版含 tags 能力标签超集，结构兼容本处旧形）
+// AgentInfo 正本住 ac-client-ui-agents/client（owning = 行包）；re-export 维持
+// 旧导入路径——行包版含 tags 能力标签超集，结构兼容
 export type { AgentInfo } from 'ac-client-ui-agents/client';
 
 /** 思维链中的一个子步骤：一次 assistant thinking + 其触发的工具执行 */
@@ -21,24 +21,21 @@ export interface TurnStep {
 /** 一个完整的对话轮次：任意 Agent（含用户）的思考+回复 */
 export interface Turn {
   agent_id: string;
-  /** 轮身份键（cr-1286 P4-1）：轮首行 turnId（启发域轮缺席）——渲染 key 源 */
+  /** 轮身份键 = 轮首行 turnId（旧写面存量行缺席）——渲染 key 源 */
   turnId?: string;
   steps: TurnStep[];
   /** 最终纯文本回复（无 toolCalls 的 assistant），可为 null */
   final: ChatMessage | null;
   /**
-   * 挂靠注入卡（2026-09-26 注入卡·数据层归位）：buildTurns 中注入型
-   * context 行不拆轮，原位挂进当前在场轮（afterStep = 挂靠时刻步数
-   * ——run 中途注入落在两步之间，还原落盘序）；cur 为空/viewer 轮时
-   * 暂存挂下一 agent 轮头部。渲染位按 afterStep 分流（cr-1665）：链内
-   *（afterStep < 步数）在思考过程折叠链内按位插卡；链尾（afterStep ≥
-   * 步数 > 0 = run 收束后注入）在终稿气泡之后、不随链栏折叠；零步轮
-   *（纯文本轮）的卡是轮头材料，常显在回复之前（见 Message/injectSlots.ts）。
+   * 挂靠注入卡：buildTurns 中注入型 context 行不拆轮，原位挂进当前在场轮
+   *（afterStep = 挂靠时刻步数——run 中途注入落在两步之间，还原落盘序）；
+   * cur 为空/viewer 轮时暂存挂下一 agent 轮头部。渲染位按 afterStep 分流
+   *（规则见 InjectCard.afterStep）。
    */
   injects?: InjectCard[];
 }
 
-/** 问答载荷（cr-765 #4 / cr-1737）：提问行 / 作答行 / user 域作答出站行三处同形。
+/** 问答载荷：提问行 / 作答行 / user 域作答出站行三处同形。
  *  interactionId = 提问 ↔ 作答关联键——提问与作答跨 run 落账、账本只追加不更新，
  *  buildTurns 据此把作答并回原提问卡（就地翻「用户已回答」）。 */
 export interface AskPayload {
@@ -53,7 +50,7 @@ export interface AskPayload {
  * label = 落账行 UI 文案（如「已加载技能 demo」）；content = 注入体原文
  * （缺席 = 直播行，仅收起态可看）；kind = 存储 source 决策词（降级位
  * 重建 event turn 用）；afterStep = 挂靠时刻所在轮已积步数——渲染落位
- * 判据（cr-1665）：< 步数 = 链内，插在该步之后（0/缺省 = 链头，随链栏
+ * 判据：< 步数 = 链内，插在该步之后（0/缺省 = 链头，随链栏
  * 折叠）；≥ 步数（步数 > 0）= 链尾（run 收束后注入），渲染在终稿气泡
  * 之后、常显；零步轮的卡 = 轮头，常显在回复之前。
  */
@@ -61,21 +58,20 @@ export interface InjectCard {
   label: string;
   content?: string;
   kind?: string;
-  /** 注入归属 agent（cr-765 #6）：挂轮按归属匹配轮次，群聊不挂错轮 */
+  /** 注入归属 agent：挂轮按归属匹配轮次，群聊不挂错轮 */
   agent_id?: string;
-  /** 结构化载荷（cr-765 #4：问答卡 Q/A——questions/answers/outcome；
-   *  旧行缺席 → UI 回落纯文本） */
+  /** 结构化载荷：问答卡 Q/A（questions/answers/outcome）；缺席 → UI 回落纯文本 */
   payload?: AskPayload;
-  /** 注入体字节数（cr-765 #5：直播行载入态 meta——content 缺席窗口期显示「载入中 · N KB」） */
+  /** 注入体字节数：直播行载入态 meta——content 缺席窗口期显示「载入中 · N KB」 */
   bytes?: number;
-  /** 注入携带的附件（cr-1581：read_image 图片注入——注入卡直接渲染图片；
-   *  直播行缺席，同锚吸收/刷新投影行在场） */
+  /** 注入携带的附件（read_image 图片注入——注入卡直接渲染图片）；直播行
+   *  缺席，同锚吸收 / 刷新投影行在场 */
   files?: FileAttachment[];
-  /** 挂靠锚（cr-1132：投影层派生——时间线上最近 agent 发言行 message_id；
-   *  窗口内按锚精确挂轮，锚被窗口边界切掉时挂下一 agent 轮头） */
+  /** 挂靠锚：投影层派生——时间线上最近 agent 发言行 message_id；窗口内按锚
+   *  精确挂轮，锚被窗口边界切掉时挂下一 agent 轮头 */
   anchor?: string;
-  /** run 归口键（cr-1285 P3-4）：直播帧与刷新投影行同键——注入卡挂到
-   *  该 run 所在轮（afterStep 按同 run 步序定位），取代位置启发 */
+  /** run 归口键：直播帧与刷新投影行同键——注入卡挂到该 run 所在轮（afterStep
+   *  按同 run 步序定位），优先于位置启发 */
   runId?: string;
   ts?: number;
   afterStep?: number;
@@ -93,7 +89,7 @@ export interface DisplayItem {
   showTime?: boolean;
   /** （event）run 中插播：前后均為同 agent 轮（仅被 event 打断）→ 紧凑内联样式 */
   midRun?: boolean;
-  /** （turn）延续轮：前面仅隔 event 分隔的同 agent 轮 → 不再重复头像/名称 */
+  /** （turn）延续轮：前面仅隔 event 分隔的同 agent 轮 → 不重复头像/名称 */
   continuation?: boolean;
   /** 稳定渲染 key（内容标识而非数组下标）：历史前插时下标全量平移会导致
    *  整个消息列表重建（展开态/卡片内部状态丢失、长会话上翻闪烁卡顿） */
@@ -110,63 +106,60 @@ export interface ChatMessage {
   role: 'agent' | 'user' | 'tool' | 'event' | 'error';
   content: string;
   /**
-   * 步身份键（2026-09-24 身份贯通）：直播行由流式帧 meta 驻留、历史行由
-   * steps[].stepId 展开透传——两表示同键 = 同一事实。历史合并与 subcall
-   * 宿主定位按键配对（取代位置/内容前缀猜测）；旧行无键回落启发式路径。
+   * 步身份键：直播行由流式帧 meta 驻留、历史行由 steps[].stepId 展开透传
+   * ——两表示同键 = 同一事实。历史合并与 subcall 宿主定位按键配对（不靠
+   * 位置/内容前缀猜测）；旧行无键回落启发式路径。
    */
   stepId?: string;
   /**
-   * run 身份键（cr-699 run 内连续性）：历史 steps 展开行由记录 run 透传。
-   * buildTurns 对同 run 相邻消息豁免 solo/平文/时间间隔拆分——中断-续跑
-   * 的长程 run 恒为一条思考链（run 边界（信封/收束行）才是拆轮判据）。
+   * run 身份键：历史 steps 展开行由记录 run 透传。中断-续跑的长程 run 恒为
+   * 一条思考链——run 边界（信封/收束行）才是拆轮判据，run 内相邻消息不拆。
    */
   runId?: string;
   /**
-   * 轮身份键（cr-1286 P4-1 投影分组）：前端轮分组的权威键——投影行 =
-   * run（run 承载行）/ message_id（用户行）；直播步行随步帧 run 键驻留
-   * （cr-1289：= run，与投影同语义）；用户本地行出生带键（cr-1319：
-   * id = requestId = 落盘 message_id）。双方在场同值恒并轮、异值恒拆轮；
-   * 缺席域收窄为 v0 旧写面存量（读侧按 sender 拆轮——cr-1321 判据退役）。
+   * 轮身份键：前端轮分组的权威键——投影行 = run（run 承载行）/ message_id
+   * （用户行）；直播步行随步帧 run 键驻留（= run，与投影同语义）；用户本地行
+   * 出生带键（id = requestId = 落盘 message_id）。双方在场同值恒并轮、异值恒
+   * 拆轮；缺席域仅 v0 旧写面存量（读侧按 sender 拆轮）。
    */
   turnId?: string;
   /**
-   * 投递标记（cr-1332 白名单词汇——历史行透传/直播行缺省）：入站 = true /
-   *  终稿 = 'final'。白名单模式会话的行集判据（终稿独特值——用户裁决便于
-   *  观察打标/不打标效果）；渲染层 IM 档终稿标记显示面。
+   * 投递标记（历史行透传/直播行缺省）：入站 = true / 终稿 = 'final'。白名单
+   * 模式会话的行集判据——终稿取独特值便于观察打标/不打标效果；渲染层 IM 档
+   * 终稿标记显示面。
    */
   delivered?: boolean | 'final';
   /**
-   * 步摘要标记（cr-1511 懒加载）：历史行由服务端 steps:'summary' 投影展开
-   * ——content/thinking/arguments 截断、tool result output 为占位。链栏
-   * 展开时 feed.loadRunSteps 按 run 拉全量换身并清除本标记。直播行与全量
-   * 历史行无此标记。
+   * 步摘要标记（懒加载）：历史行由服务端 steps:'summary' 投影展开——
+   * content/thinking/arguments 截断、tool result output 为占位。链栏展开时
+   * feed.loadRunSteps 按 run 拉全量换身并清除本标记。直播行与全量历史行无
+   * 此标记。
    */
   stepsLazy?: boolean;
   /** 持久化消息 ID，用于后端删除操作 */
   persistedMsgId?: string;
   /**
-   * 行级单调序号（B1 行级 seq 持久化）：历史行随 session/history 行携带
-   *（writer 跨实例续接后单调；存量行缺席）。直播帧侧配对/去重的水位锚
-   *（B2 帧携带 runId+seq 后启用过滤）。
+   * 行级单调序号：历史行随 session/history 行携带（writer 跨实例续接后单调；
+   * 存量行缺席）。直播帧侧配对/去重的水位锚（帧携带 runId+seq 时启用过滤）。
    */
   seq?: number;
   /**
-   * 送达时刻（epoch ms，cr-1588/cr-1591）：历史行随 session/history 携带——仅
-   * 送达点显式落盘（排队信消费点落账 / steer 落空转投补落），其余行缺席。
-   * 展示排序键 = deliveredAt ?? timestamp——排队信（run 在途时发出）的
-   * timestamp 是发送时刻、早于落账，按它排会插到在途 run 的终稿之前（展示序
-   * ≠ 落账序）。存量行/直播行缺席 → 回落 timestamp。
+   * 送达时刻（epoch ms）：历史行随 session/history 携带——仅送达点显式落盘
+   * （排队信消费点落账 / steer 落空转投补落），其余行缺席。展示排序键 =
+   * deliveredAt ?? timestamp——排队信（run 在途时发出）的 timestamp 是发送
+   * 时刻、早于落账，按它排会插到在途 run 的终稿之前（展示序 ≠ 落账序）。
+   * 存量行/直播行缺席 → 回落 timestamp。
    */
   deliveredAt?: number;
   /** 消息来源 Agent ID */
   agent_id?: string;
   /** 事件/入站消息来源元数据（event 分隔符渲染用） */
   source?: MessageSource;
-  /** 投递方式（cr-1565：事件行携带——渲染归位判据：分隔行 ⟺ 事件行且
-   *  delivery≠silent；steer/queue 行是轮边界，silent 便签挂轮成卡） */
+  /** 投递方式：事件行携带——渲染归位判据：分隔行 ⟺ 事件行且 delivery≠silent；
+   *  steer/queue 行是轮边界，silent 便签挂轮成卡 */
   delivery?: 'steer' | 'queue' | 'silent';
-  /** run 成因词（cr-1565：事件行携带——卡语义图标源；历史行自 PSessionRecord
-   *  透传，直播行由 context-injected 帧携带） */
+  /** run 成因词：事件行携带——卡语义图标源；历史行自 PSessionRecord 透传，
+   *  直播行由 context-injected 帧携带 */
   origin?: string;
   toolCalls?: ToolCall[];
   toolName?: string;
@@ -185,7 +178,7 @@ export interface ChatMessage {
    */
   textBeforeTools?: boolean;
   /**
-   * 中止步标记（cr-766）：LLM 流被 abort 时的部分聚合步——历史展开行
+   * 中止步标记：LLM 流被 abort 时的部分聚合步——历史展开行
    * 透传（journal aborted）。渲染层据此显示中断态（部分正文 + 已中断
    * 标识）；工具卡无结果（调用未执行）。
    */
@@ -193,27 +186,26 @@ export interface ChatMessage {
   /** 思考标签（后端推送，含耗时信息） */
   label?: string;
   /**
-   * 注入正文（context 注入行专用——2026-09-26 注入卡）：role:'event' 行的
-   * content 是 label 文案；注入体原文（<system-reminder>…）放本字段随行
-   * 透传，卡片展开体渲染之。历史行由 toHistoryMessages 展开携带；直播
-   * 行缺席（帧不广播正文——瘦身纪律），settlement 重拉权威行后在场。
+   * 注入正文（context 注入行专用）：role:'event' 行的 content 是 label 文案；
+   * 注入体原文（<system-reminder>…）放本字段随行透传，卡片展开体渲染之。
+   * 历史行由 toHistoryMessages 展开携带；直播行缺席（帧不广播正文——瘦身
+   * 纪律），settlement 重拉权威行后在场。
    */
   contextContent?: string;
   /**
-   * 注入结构化载荷（cr-765 #4 问答卡：context 注入行专用）——Q/A 数据面
-   *（questions/answers/outcome）；旧行缺席 → UI 回落纯文本正文。
+   * 注入结构化载荷（问答卡：context 注入行专用）——Q/A 数据面（questions/
+   * answers/outcome）；缺席 → UI 回落纯文本正文。
    */
   payload?: InjectCard['payload'];
   /**
-   * 注入体字节数（cr-765 #5：context 注入行专用——直播帧轻量 meta）。
-   * content 缺席窗口期（落账 → settlement 重拉完成）卡片显示
-   * 「载入中 · N KB」，不再「点击无反应」。
+   * 注入体字节数（context 注入行专用——直播帧轻量 meta）。content 缺席
+   * 窗口期（落账 → settlement 重拉完成）卡片显示「载入中 · N KB」，避免
+   * 「点击无反应」。
    */
   injectBytes?: number;
   /**
-   * 挂靠锚（cr-1132：context 注入行专用——投影层派生的时间线锚，
-   * 指向最近 agent 发言行 message_id）。buildTurns 据此挂轮，不再窗口
-   * 局部猜测归属。
+   * 挂靠锚（context 注入行专用——投影层派生的时间线锚，指向最近 agent
+   * 发言行 message_id）。buildTurns 据此挂轮，不靠窗口局部猜测归属。
    */
   anchor?: string;
   /**
@@ -244,25 +236,24 @@ export interface ChatMessage {
    * 「截至最近步收束」耗时锚（ms）+ 该锚到达本机的时刻（epoch ms）。
    * 显示 = anchorMs + (now - anchorAt)——前端在 backend 耗时基础上
    * 重新计时，下步收束再次覆盖（逐步收敛于真实值，消除前端计时随
-   * 流式帧延迟漂移）。驻留消息分区，跨步重建不丢；run 收束后不再变化
-   * （定格末次校准值，最终以收束重拉的权威行为准）。
+   * 流式帧延迟漂移）。驻留消息分区，跨步重建不丢；run 收束后定格（取末次
+   * 校准值，最终以收束重拉的权威行为准）。
    */
   runCalibMs?: number;
   runCalibAt?: number;
   /**
-   * run 墙钟耗时（毫秒，cr-772；历史首步在场——终稿行 runMs 取源）。
-   * 历史链栏「用时」段权威锚：无校准对（非流式回放）时直接消费；
-   * 直播期缺席（校准对承担）。
+   * run 墙钟耗时（毫秒；历史首步在场——终稿行 runMs 取源）。历史链栏
+   * 「用时」段权威锚：无校准对（非流式回放）时直接消费；直播期缺席（校准对承担）。
    */
   runMs?: number;
-  /** 合并回复计数（cr-1544；历史终稿行首步在场——投影行 mergedCount 取源）。
-   * 链栏「合并回复 N 条」段：一次 run 消费的排队信数（cr-1543 合并消费）。
-   * 直播期缺席（run-end 落账前的流式窗口），收束重拉补齐。 */
+  /** 合并回复计数（历史终稿行首步在场——投影行 mergedCount 取源）。
+   * 链栏「合并回复 N 条」段：一次 run 消费的排队信数。直播期缺席（run-end
+   * 落账前的流式窗口），收束重拉补齐。 */
   mergedCount?: number;
   /**
-   * run 收束词与可读标注（cr-1618；历史终稿行首步在场——投影行 finish / finishLabel
-   * 取源；仅非 completed 的 run 携带）。链栏 / 纯文本轮的「非正常收束」段：步数预算
-   * 耗尽 / 起跑前被拦截 / 运行出错 / 被中断。直播期缺席，收束重拉补齐。
+   * run 收束词与可读标注（历史终稿行首步在场——投影行 finish / finishLabel
+   * 取源；仅非 completed 的 run 携带）。链栏 / 纯文本轮的「非正常收束」段：
+   * 步数预算耗尽 / 起跑前被拦截 / 运行出错 / 被中断。直播期缺席，收束重拉补齐。
    */
   finish?: string;
   finishLabel?: string;
@@ -270,7 +261,7 @@ export interface ChatMessage {
   status?: 'running' | 'success' | 'error';
   isError?: boolean;
   /**
-   * run_code 子调用标记（2026-09-17 方向 B）：true = 本工具卡由 run_code
+   * run_code 子调用标记：true = 本工具卡由 run_code
    * 程序内子调用产生（直播 = after-execute runCodeSubcall 平铺；历史 =
    * session subcalls 投影注入 steps）。渲染层加缩进样式（视觉归属
    * run_code 卡）；fileEdits 等追踪层据 toolCalls 天然收录。

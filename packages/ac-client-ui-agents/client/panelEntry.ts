@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-agents/client/panelEntry.ts —— Agent 列表面板入口策略（cr-1896，壳
+// ac-client-ui-agents/client/panelEntry.ts —— Agent 列表面板入口策略（壳
 // primary-sidebar:domain meta.enter 契约——前台 / Agent 列表 / 会话列表三面板同一机制）
 //
 // 进面板 → 主区落本域（Agent 直聊 / 群聊——面板列的是 Agent 与群，二者皆算「已在
@@ -7,7 +7,7 @@
 // 后落 RosterCore.enterDefaultAgent（上次 Agent 可恢复则恢复，再回落名册首位）。
 // 先等名册刷新落定（共享在途航班——chat-core 启动链 / 列表挂载补拉同一趟；
 // chat-core 的 tryRestoreLastAgent 挂在更早的航班回调上先跑，本处恢复是其幂等
-// 补位——切换面板时名册早已装载、chat-core 不再跑恢复链，只有本处在补）。
+// 补位——切换面板时名册早已装载、chat-core 不跑恢复链，只有本处在补）。
 // 跨域服务经结构子集注入（groups / singles 行缺席 → 对应面跳过，不击穿）。
 // ============================================================
 import type { Ref } from 'vue';
