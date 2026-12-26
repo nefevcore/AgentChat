@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 // ============================================================
 // full-mount-regression.test.ts —— 全行真产物整树挂载回归门
-//（crash-hardening 批收口：2026-11-07 会话面板空白事故）
 //
 // 与 seats-audit-v3（装载三轴）互补的第四轴——渲染轴：全部通道行按
 // 真实构建产物（client/dist/index.js eval 注入——与浏览器 <script> 同
-// 语义）装载后整树挂载 root，断言主区会话视图真实渲染。事故形态：
+// 语义）装载后整树挂载 root，断言主区会话视图真实渲染。典型失败形态：
 // 种子 .vue 深词 = 命名空间对象，默认导入未取 .default → 组件静默空
 // 渲染（"Component is missing template or render function"）——装载/
 // 选举/席位三轴全绿也测不出，只有真挂载能拦。
@@ -44,7 +43,7 @@ function wireRows(): WireRow[] {
   return rows;
 }
 
-describe('crash-hardening · 渲染轴（真产物整树挂载）', () => {
+describe('渲染轴（真产物整树挂载）', () => {
   it('全行真 bundle 装载 + 整树挂载 → 主区会话视图真实渲染（视角非空）', async () => {
     setActivePinia(createPinia());
     const rows = wireRows();
@@ -94,7 +93,7 @@ describe('crash-hardening · 渲染轴（真产物整树挂载）', () => {
     await new Promise((r) => setTimeout(r, 300));
     try {
       const pane = el.querySelector('.main-view-pane');
-      // 主区 pane 在场且非空（事故形态 = pane 内只剩 <!----> 注释）
+      // 主区 pane 在场且非空（典型失败形态 = pane 内只剩 <!----> 注释）
       expect(pane, '主区 pane 缺席——main 席位选举/渲染断链').not.toBeNull();
       // 静默空渲染的标志告警不得出现
       const missingRender = warnNotes.some((x) => x.includes('missing template or render function'));
