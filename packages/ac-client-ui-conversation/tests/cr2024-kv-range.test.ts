@@ -3,11 +3,11 @@
 // cr2024-kv-range.test.ts —— KV 走势弹窗时间范围过滤（cr-2024 2026-12-26）
 // 真渲染 KvTimelineDialog（createApp 直 mount——项目惯例；kit Modal Teleport 到
 // body，断言查 document.body）。锁定：
-//   · 缺省「全部」= 过滤前行为：全部点入图、摘要 steps / runs 全量；
+//   · 缺省「1周」（cr-2026 用户裁决）：一周内的点入图、更早的滤掉；切到全部恢复全量；
 //   · 选「1天」→ 旧点滤掉：摘要 steps / runs、折线顶点数、x 域按范围内点重算，
 //     说明行「近 1天 · 自 … · a / b 步」、aria-label 反映范围；压缩时刻经
 //     compactions prop 参与归因（单一路径：摘要由弹窗按范围自算）；
-//   · 逐档收窄（1h 只剩最后一轮）与切回全部恢复全量；
+//   · 逐档收窄（1h 只剩最后一轮）与切到全部；
 //   · 范围内无点 → 空态替换图表区（不是一张空 SVG），图例 / 冷启动清单一体退位；
 //   · 换档复位 hover（旧样本序号失效）；轮次分界 RUN_LINE_MAX 按范围内轮数判（验收补锁）。
 // 点以 Date.now() 为锚构造（档位最短 1h，毫秒级漂移不影响分档）。
@@ -67,15 +67,21 @@ async function pick(label: string): Promise<void> {
 }
 
 describe('cr-2024 · KvTimelineDialog 时间范围过滤', () => {
-  it('缺省「全部」：全部点入图、摘要全量（与过滤前行为一致）', async () => {
-    await mountDialog(fixture(Date.now()));
-    expect(segButton('全部').getAttribute('aria-selected')).toBe('true');
+  it('缺省「1周」（cr-2026）：一周内的点入图、更早的滤掉；切到全部恢复全量', async () => {
+    const now = Date.now();
+    // 8 天前的一点落缺省档外（边界余量 1 天）；其余三点均在三天内
+    await mountDialog([pt(now - 8 * 86_400_000, 0, 1_000, 0), ...fixture(now)]);
+    expect(segButton('1周').getAttribute('aria-selected')).toBe('true');
     expect(meta()).toContain('3 轮 · 6 次请求');
-    expect(causes()).toHaveLength(2); // 全部档：轮 1、2 首请求都是冷启动（对照切片后的 i===0 跳过）
-    expect(note()).toBe('全部 6 步');
-    expect(ariaLabel()).toBe('KV 缓存命中率走势（全部）');
+    expect(note()).toBe(`近 1周 · 自 ${fmtClockShort(now - 3 * 86_400_000)} · 6 / 7 步`);
+    expect(ariaLabel()).toBe('KV 缓存命中率走势（近 1周）');
     expect(vertices()).toHaveLength(6);
+    // 窗口首点 = 轮 0 首请求，按 i===0 跳过（与全部档同）；轮 1、2 首请求是冷启动
+    expect(causes()).toHaveLength(2);
     expect(q('.kvd-empty')).toBeNull();
+    await pick('全部');
+    expect(note()).toBe('全部 7 步');
+    expect(vertices()).toHaveLength(7);
   });
 
   it('选「1天」：旧点滤掉——摘要 / 折线 / 说明行 / aria-label 按范围内点重算；压缩时刻经 compactions 参与归因', async () => {
@@ -97,7 +103,7 @@ describe('cr-2024 · KvTimelineDialog 时间范围过滤', () => {
     expect(causes()).toEqual(['压缩后首请求——新前缀必然未命中']);
   });
 
-  it('逐档收窄与切回：1h 只剩最后一轮；切回全部恢复全量', async () => {
+  it('逐档收窄与切到全部：1h 只剩最后一轮；全部档恢复全量', async () => {
     const now = Date.now();
     await mountDialog(fixture(now));
     await pick('1h');

@@ -211,7 +211,7 @@ run 收束（loop/after-run）
 | 层 | 形态 | 数据源 |
 |---|---|---|
 | 数据面 | compactionFactsOf(convId, domain)：每代 boundarySeq / endTs / generation / stats / model / 摘要指针（对桶每域独立压缩史——键含 domain） | 索引（B2） |
-| 展示面 | TokenGauge 弹层「压缩历史」区：每轮一行（时间 · 压缩前后估算 token · 摘要首行；点开摘要全文）——挂既有 session/tokens 面。**cr-1991 修订**：逐代行退役，只留「已压缩 N 轮」计数并入会话统计行（概要 / 移出行数对「要不要现在归档」无决策价值，占用条已回答）；压缩史数据面不变——改作 KV 冷启动归因的「压缩后首请求」判据（`kvSummaryOf`，compaction endTs 3 分内的首请求）。**cr-2024 追记**（2026-12-26）：KV 走势弹窗 `KvTimelineDialog` 加时间范围预设 1h / 1天 / 1周 / 1月 / 全部（缺省全部 = 全量，不持久化）；范围内重算走势与冷启动摘要——单一路径 `kvSummaryOf(scoped, compactions)`，切片首点按首请求规则不计冷启动；面板摘要条仍恒全量口径 | 索引 surface + 既有 RPC |
+| 展示面 | TokenGauge 弹层「压缩历史」区：每轮一行（时间 · 压缩前后估算 token · 摘要首行；点开摘要全文）——挂既有 session/tokens 面。**cr-1991 修订**：逐代行退役，只留「已压缩 N 轮」计数并入会话统计行（概要 / 移出行数对「要不要现在归档」无决策价值，占用条已回答）；压缩史数据面不变——改作 KV 冷启动归因的「压缩后首请求」判据（`kvSummaryOf`，compaction endTs 3 分内的首请求）。**cr-2024 追记**（2026-12-26）：KV 走势弹窗 `KvTimelineDialog` 加时间范围预设 1h / 1天 / 1周 / 1月 / 全部（缺省 1 周——cr-2026 用户裁决，不持久化）；范围内重算走势与冷启动摘要——单一路径 `kvSummaryOf(scoped, compactions)`，切片首点按首请求规则不计冷启动；面板摘要条仍恒全量口径 | 索引 surface + 既有 RPC |
 | 深查面 | 归档段回查（跨压缩边界检索，B2b 索引化）+ 压缩轮 run 轨迹只读视图（run 键取步事件——机制 run 三不只挡「进会话视图」，不挡显式查档） | 归档段 + 主日志步事件 |
 | 问询面 | 即席分析会话 + compactionFactsOf 材料注入（context 行既有机制）——按需开，无常驻桶 | 注入机制 |
 

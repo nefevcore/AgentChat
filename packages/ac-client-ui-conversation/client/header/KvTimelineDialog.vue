@@ -8,7 +8,7 @@
 // 冷启动清单按推测原因归因（纯函数 kvSummaryOf，与面板摘要条同一函数）。
 // 数据由父组件传入——本件零 rpc。
 // 时间范围（cr-2024 2026-12-26）：长任务会话里太久远的步对分析作用不大——工具行
-// Segmented 选 1h / 1天 / 1周 / 1月 / 全部（缺省全部 = 过滤前行为，不持久化），
+// Segmented 选 1h / 1天 / 1周 / 1月 / 全部（缺省 1周——cr-2026 用户裁决，不持久化），
 // 本件内按 ts 客户端过滤；一切派生量（降采样 / 摘要 / 轮次分界 / 冷启动 / hover）
 // 一律以范围内点为基。摘要由本件按范围自算（父组件只传压缩时刻）——面板摘要条
 // 仍持全量口径。
@@ -30,7 +30,7 @@ const emit = defineEmits<{ close: [] }>();
 
 // ── 时间范围（cr-2024 2026-12-26）──
 type RangeId = 'h1' | 'd1' | 'd7' | 'd30' | 'all';
-/** 预设档：标签与 RunTracking 范围分段器同词汇；ms = null 即全部（缺省档，行为同过滤前） */
+/** 预设档：标签与 RunTracking 范围分段器同词汇；ms = null 即全部 */
 const RANGES: Array<{ id: RangeId; label: string; ms: number | null }> = [
   { id: 'h1', label: '1h', ms: 3_600_000 },
   { id: 'd1', label: '1天', ms: 86_400_000 },
@@ -38,7 +38,7 @@ const RANGES: Array<{ id: RangeId; label: string; ms: number | null }> = [
   { id: 'd30', label: '1月', ms: 30 * 86_400_000 },
   { id: 'all', label: '全部', ms: null },
 ];
-const range = ref<RangeId>('all');
+const range = ref<RangeId>('d7'); // cr-2026：缺省近一周——开弹窗即看近期，太久远的步不再入图
 const rangeDef = computed(() => RANGES.find((r) => r.id === range.value)!);
 /** 范围内步点：全部档原样；其余取 ts ≥ now − 档位时长。Date.now() 在 computed 内取——
  *  时钟非响应式，重算只随 points / range（弹窗开着跨过窗口边界不自动漂移，可接受） */
