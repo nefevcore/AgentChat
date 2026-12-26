@@ -334,7 +334,8 @@ export function createFeedCore(
   // ── 当前活跃对话（pair 由 agents store 派生；group/single 由 App 显式设置，优先）──
   const activeGroupId = ref('');
   const activeSingleId = ref('');
-  /** single 会话 → 目标 Agent（消息 agent_id 的正确身份源；激活时登记） */
+  /** single 会话 → 目标 Agent（消息 agent_id 的正确身份源；激活 / 帧路由两源经
+   *  registerSingleAgent 登记，cr-2044） */
   const _singleAgent: Record<string, string> = {};
   const activeDialogId = computed<DialogId | null>(() => {
     if (activeSingleId.value) return singleDialog(activeSingleId.value);
@@ -350,8 +351,9 @@ export function createFeedCore(
   /**
    * dialog → 消息归属 Agent id（流式占位/活动记录的身份源）。
    * pair = 对端（viewer 相对另一端；非 viewer 对用 streamAgent 兜底）；
-   * single = 激活时登记的 agentId（key 是 sessionId，直接用会导致消息
-   * sender 显示成 session-id）；group = key（gid）。
+   * single = 登记身份（帧路由 / 激活，见 registerSingleAgent）；group = key（gid）。
+   * single 末位回落 key（session uuid）仅剩「帧不带 agent 且从未登记」一域——
+   * 首个身份落定时由 registerSingleAgent 就地改写（cr-2044）。
    */
   function agentKeyOf(id: DialogId): string {
     const { kind, key } = parseDialogId(id);
@@ -373,11 +375,15 @@ export function createFeedCore(
     return roster().agents.value.find((a) => a.id === agentId)?.name ?? agentId;
   }
 
-  /** 流式帧路由入站：登记 run 目标身份（非 viewer 对桶的身份源） */
+  /** 流式帧路由入站：登记 run 目标身份（非 viewer 对桶的身份源）。single 分区
+   *  的帧携带权威 agentId——与激活登记同口回填（cr-2044：后台 run 流进尚未打开
+   *  的会话时激活登记缺席，此前占位只能回落 session key）。 */
   function noteStreamAgent(keys: { dialogId: DialogId; agentId?: string }): void {
     if (!keys.agentId) return;
     const d = ensureById(keys.dialogId);
     d.streamAgent = keys.agentId;
+    const { kind, key } = parseDialogId(keys.dialogId);
+    if (kind === 'single') registerSingleAgent(key, keys.agentId);
   }
 
   /** 激活群聊对话（与 direct/single 互斥）。调用方 ui-group selectGroup
@@ -390,11 +396,33 @@ export function createFeedCore(
   function clearActiveGroup() {
     activeGroupId.value = '';
   }
+  /**
+   * single 会话身份登记（激活 / 帧路由两源同口，cr-2044）：身份落定即把此前误打
+   * session key 的本地行就地改写。泄漏面 = 登记缺席窗口期建的直播占位 / 收束兜底
+   * 行（agentKeyOf 末位回落）——名册查不到即原样显示 uuid，与后来正确行在
+   * buildTurns 按 agent_id 裂成两组；mergeHistory 在途保留 streamingTail 使页内
+   * 刷新换不掉它们，此前只能 F5。只改写 agent_id === 会话 key 的行（真实 agent
+   * id 不等于会话 key——命中即误标，无误伤面）。同身份重登记 O(1) 早退（帧热
+   * 路径零扫描）。
+   */
+  function registerSingleAgent(sessionId: string, agentId: string | undefined): void {
+    if (!agentId || _singleAgent[sessionId] === agentId) return;
+    _singleAgent[sessionId] = agentId;
+    const d = dialogs.value[singleDialog(sessionId)];
+    if (!d) return;
+    let restamped = false;
+    for (const m of d.rawMessages) {
+      if (m.agent_id !== sessionId) continue;
+      reviseMsg(d.id, m.id, (x) => ({ ...x, agent_id: agentId }));
+      restamped = true;
+    }
+    if (restamped) bump(d.id);
+  }
   /** 激活独立会话对话（与 direct/group 互斥；agentId = 消息身份源，激活时登记） */
   function setActiveSingle(sessionId: string, agentId?: string) {
     activeSingleId.value = sessionId;
     activeGroupId.value = '';
-    if (agentId) _singleAgent[sessionId] = agentId;
+    registerSingleAgent(sessionId, agentId);
   }
   /** 取消独立会话激活（回到 direct） */
   function clearActiveSingle() {
