@@ -1,5 +1,5 @@
 // ============================================================
-// webui-graph.test.ts —— 打脏/flush 穿透测试（cr-926 切片①；webui-v3 §5 切片①「最先写」）
+// webui-graph.test.ts —— 打脏/flush 穿透测试（正本：webui-v3 设计 §5）
 //
 // 全方案地基：fiber 事件时序（internal/plugin 构造/销毁）与 loader
 // 内部表可读性（entries 活态）。三动作穿透：
@@ -157,7 +157,7 @@ describe('WebuiWireGraph 打脏/flush 穿透', () => {
     expect(warnings).not.toContain('plain-row');
   });
 
-  it('纯样式 theme 行（cr-936）：无 entry 进 wire，themeId 投影 + 恒非隔离', async () => {
+  it('纯样式 theme 行：无 entry 进 wire，themeId 投影 + 恒非隔离', async () => {
     const { root, ctx } = await makeRoot();
     await writePkg(root, {
       name: 'ac-client-theme-x',
@@ -176,7 +176,7 @@ describe('WebuiWireGraph 打脏/flush 穿透', () => {
     expect(graph.wire().warnings).toEqual([]);
   });
 
-  it('同名包重建（卸载→装载）行回归位；产物 rev 变化 → entry URL 随之', async () => {
+  it('同名包重建（卸载→装载）行回位；产物 rev 变化 → entry URL 随之', async () => {
     const { root, ctx } = await makeRoot();
     await writePkg(root, { name: 'plug-a', web: { entry: './client/dist/index.js', seats: [] }, manifest: { rev: 'r1', builtAt: 1, files: {} } });
     const id = await (ctx.loader as any).create({ name: './plug-a/src/index.mjs' });

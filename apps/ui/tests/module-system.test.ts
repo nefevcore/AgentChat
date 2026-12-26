@@ -1,5 +1,5 @@
 // ============================================================
-// module-system.test.ts —— ClientModuleSystem 四支解析序（cr-929 切片①）
+// module-system.test.ts —— ClientModuleSystem 四支解析序
 //
 // ①种子词→壳活实例（单例恒等）②memo（物化一次，副作用仅一次）
 // ③wire 行→bundle 到达→注册 ④factory 物化；其余 throw loud。

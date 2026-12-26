@@ -1,16 +1,15 @@
 // ============================================================
 // ac-client-ui-system/client/systemApi.ts —— 系统域数据面
-//（M28 P1 §4.1 随 sidebar 件迁入并成行：版本/备份/changelog/更新）
+//（版本 / 备份 / changelog / 更新）
 //
 // rpc 经调用方传入（ac-client-runtime 契约面注入的组件取 ctx.rpc）；
 // runVersionUpdate 的 10min 超时经 call timeoutMs 透传（超出 ctx.rpc
-// 基本契约面，签名收 FullRpc）。原 webui api/system 门面已退役〔M28
-// §4.2〕。
+// 基本契约面，签名收 FullRpc）。
 // ============================================================
 type Rpc = { call<T>(m: string, p?: Record<string, unknown>): Promise<T> };
 
-/** 更新模拟测试通道（localStorage 开关；弹窗手动检查与挂载即查双读侧单源——
- *  键名漂移即双口径走散，cr-462 并源） */
+/** 更新模拟测试通道（localStorage 开关；弹窗手动检查与挂载即查共用此单源——
+ *  键名漂移即双口径走散） */
 export function simulateUpdateChannel(): boolean {
   return localStorage.getItem('agentchat.simulateUpdate') === '1';
 }
@@ -52,17 +51,14 @@ export async function fetchVersion(simulate: boolean, rpc: Rpc): Promise<Version
 }
 
 /** 立即备份（Sidebar 菜单；名字与 src 端点契约一致，最小组件 diff）。
- *  count = 当前盘上备份份数（BackupResult.backups.length）——非保留上限，
- *  旧名 keep 系语义漂移（cr-388 订正）。 */
+ *  count = 当前盘上备份份数（BackupResult.backups.length）——非保留上限。 */
 export async function backupNow(rpc: Rpc): Promise<{ status?: string; file?: string; size?: number; count?: number; error?: string }> {
   const r = await rpc.call<{ backup?: { file?: string; path?: string; size?: number; backups?: Array<unknown> } }>('backup/run');
   const b = r.backup ?? {};
   return { status: 'ok', file: b.file ?? b.path, size: b.size, count: b.backups?.length };
 }
 
-// ---- 版本面其余两接口（M27.2-2 layout 件出包随件迁：VersionDialog
-//      消费——rpc 契约面注入；runVersionUpdate 的 10min 超时经
-//      call timeoutMs 透传） ----
+// ---- 版本面其余两接口（VersionDialog 消费；rpc 契约面注入） ----
 
 type FullRpc = { call<T>(m: string, p?: Record<string, unknown>, requestId?: string, timeoutMs?: number): Promise<T> };
 
@@ -119,7 +115,7 @@ export async function fetchDesktopUpdateStatus(): Promise<DesktopUpdateStatus | 
       const r = await fetch(`${base}/desktop-bridge/update`, { signal: AbortSignal.timeout(1500) });
       // 非 200 应答同样失效缓存基址：壳重启桥口漂移后，旧口若被其他
       // HTTP 服务占用（404/500 应答），只 continue 会把客户端钉死在死
-      // 基址——缓存只承载 200 应答过的基址（cr-462）
+      // 基址——缓存只承载 200 应答过的基址
       if (!r.ok) { cachedUpdateBase = null; continue; }
       cachedUpdateBase = base;
       return (await r.json()) as DesktopUpdateStatus;

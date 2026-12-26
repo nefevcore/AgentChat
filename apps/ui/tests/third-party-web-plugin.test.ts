@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // ============================================================
-// third-party-web-plugin.test.ts —— 第三方 UI 插件全链（cr-1642；
-// docs/design/webui/webui-channel-split.md §3.3 / §五 切片 1e）
+// third-party-web-plugin.test.ts —— 第三方 UI 插件全链
+// 正本：docs/design/webui/webui-channel-split.md
 //
 // 验证目标「Agent 写的 UI 插件不经仓库构建链即可装载」的回归锁：
 //   脚手架（ac plugin init --web 形态，夹具内联）→ installPackage
@@ -65,7 +65,7 @@ function scaffold(dir: string): void {
   ].join('\n'));
 }
 
-describe('第三方 UI 插件全链（cr-1642 切片 1e）', () => {
+describe('第三方 UI 插件全链', () => {
   let root = '';
   let svc: WebServerService | undefined;
   const ctxs: Context[] = [];

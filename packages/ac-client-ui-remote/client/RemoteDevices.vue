@@ -1,5 +1,5 @@
 <!-- ============================================================ -->
-<!-- RemoteDevices.vue —— 远程设备管理节（remote-link P1）
+<!-- RemoteDevices.vue —— 远程设备管理节
 <!--     设计对齐 webui-kit 令牌体系（tokens.css：--primary/--line/
 <!--     --text-*/--bg-*/--r-*）与 Button/StatusDot 组件——双主题自适应。 -->
 <!-- ============================================================ -->
@@ -45,7 +45,7 @@ const sasInput = ref('');
 const revoking = ref<string | null>(null);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-/** 传输面链路状态（cr-246 两维度：此处只表达本机↔relay 可达性，设备进度看各行） */
+/** 传输面链路状态：只表达本机↔relay 可达性，设备进度看各行 */
 const linkDot = computed(() => {
   switch (linkState.value) {
     case 'ok': return 'ok';
@@ -67,8 +67,8 @@ async function refresh() {
     tlsPinConfigured.value = !!r.tlsPinConfigured;
     const st = await rpc.call<{ link: string; pairing: PairingState | null }>('remote/status');
     linkState.value = st.link;
-    // 会话对账（cr-43）：服务端是配对会话的单一事实源——本地 pairing 为空而服务端
-    // 有活动会话（含 SAS 确认态）时恢复之（关页/换窗口不再丢「一致」按钮）；
+    // 会话对账：服务端是配对会话的单一事实源——本地 pairing 为空而服务端
+    // 有活动会话（含 SAS 确认态）时恢复之（关页 / 换窗口不丢「一致」按钮）；
     // 服务端已释放时同步清空本地残留。
     if (st.pairing && (st.pairing.state === 'wait-join' || st.pairing.state === 'sas-confirm')) {
       pairing.value = st.pairing;
@@ -94,8 +94,8 @@ async function startPairing() {
   }
 }
 
-/** 接受配对（R-2：须输入手机屏显 SAS 数字——服务端核对握手产物，
- * 堵「不看数字直接点确认」的社会工程残余；拒绝路径无需输入） */
+/** 接受配对：须输入手机屏显 SAS 数字——服务端核对握手产物，
+ * 堵「不看数字直接点确认」的社会工程残余；拒绝路径无需输入 */
 async function confirmPairing(accept: boolean) {
   if (!pairing.value) return;
   if (accept && sasInput.value.trim() === '') {
@@ -145,9 +145,8 @@ function fmtTime(ts?: number): string {
 }
 
 // 中继地址 / TLS 指纹的配置面 = 本节下方「远程链路」声明组（ac-remote-link 经
-// ac.globalConfig 声明，面板壳追加渲染，cr-1757）——此处只读生效值（remote/devices
-// 回传）；原内联编辑器（config/set 字面量键 + 自带校验正则）随之退役，消掉声明之外
-// 的第二份键名与 pattern。
+// ac.globalConfig 声明，面板壳追加渲染）——此处只读生效值（remote/devices 回传），
+// 不在声明之外另立第二份键名与校验 pattern。
 
 onMounted(() => {
   void refresh();
@@ -186,7 +185,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 未配置引导（编辑面 = 下方「远程链路」声明组，cr-1757） -->
+    <!-- 未配置引导（编辑面 = 下方「远程链路」声明组） -->
     <div v-if="!relayUrl" class="card guide-card">
       中继服务器未配置。在下方「远程链路」填入中继服务器地址（wss://…）即可启用远程接入——即时生效，无需重启。
     </div>
@@ -209,9 +208,9 @@ onUnmounted(() => {
       </template>
       <template v-else-if="pairing.state === 'sas-confirm'">
         <div class="pair-title">核对数字（SAS）</div>
-        <!-- SAS 大数字展示区已退役（cr-84）：R-2 防盲确认要求用户读手机屏显数字回传，
-             本侧再显示同一串 = 把答案贴在考卷旁，照抄即可绕过核对。数字只在手机屏。 -->
-        <!-- 指纹行（cr-65）：设备名可伪造不作信任提示；指纹绑定密码学身份。
+        <!-- 防盲确认：用户须读手机屏显数字回传，本侧不显示同一串——否则等于把答案贴在
+             考卷旁，照抄即可绕过核对。数字只在手机屏。 -->
+        <!-- 指纹行：设备名可伪造不作信任提示；指纹绑定密码学身份。
              显示 base64url 公钥前 22 字符（≈128bit 遮蔽），真机「远程设备 → 本机信息」可核对同值 -->
         <p class="pair-fp center" v-if="pairing.devicePubkey">设备指纹 <code>{{ pairing.devicePubkey.slice(0, 22) }}</code>…<br />（与手机 App「本机信息」页显示一致方可信任）</p>
         <p class="pair-hint center">查看手机屏幕上显示的 8 位数字并输入：核对一致 = 信任此设备；不一致或手机未显示 = 可能存在中间人，拒绝并重试。</p>
@@ -269,7 +268,7 @@ onUnmounted(() => {
 <style scoped>
 .remote-pane { display: flex; flex-direction: column; gap: var(--space-3); }
 
-/* 卡片：--r-md + line 描边、透明底（cr-178 去 surface 实底，承 cr-172 扁平方向） */
+/* 卡片：--r-md + line 描边、透明底（扁平方向：不铺 surface 实底） */
 .card { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--space-3) var(--space-4); }
 
 /* 错误横幅：role-active 语义（琥珀警示，非红——错误细节由文案承载） */
@@ -297,13 +296,12 @@ onUnmounted(() => {
 .pair-title.expired { color: var(--warn); }
 .pair-actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-3); }
 
-/* SAS 输入（R-2 盲确认修复）：等宽数字输入，居中 */
 .pin-state { font-size: 12px; }
 .pin-state.on { color: var(--ok); }
 .pin-state.off { color: var(--text-3); }
 .pair-fp { font-size: 12px; color: var(--text-2); margin: var(--space-1) 0; }
 .pair-fp code { font-family: var(--font-mono); font-size: 12px; color: var(--text-1); background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 var(--space-1); }
-/* SAS 输入（R-2 盲确认修复）：等宽数字输入，居中 */
+/* SAS 输入：等宽数字，居中 */
 .sas-input { display: block; width: 100%; max-width: 260px; margin: 0 auto; background: transparent; border: 1px solid var(--input-border, var(--line)); border-radius: var(--r-sm); color: var(--text-1); padding: 6px 10px; font-size: 15px; font-family: var(--font-mono); letter-spacing: 2px; text-align: center; outline: none; transition: border-color var(--dur-fast) var(--ease-out); }
 .sas-input:focus { border-color: var(--input-focus, var(--primary)); }
 .sas-input::placeholder { font-family: var(--font-sans, inherit); font-size: 12px; letter-spacing: normal; }
@@ -316,6 +314,6 @@ onUnmounted(() => {
 .device-row:first-of-type { border-top: none; }
 .dev-info { flex: 1; min-width: 0; }
 .dev-name { font-size: 13px; color: var(--text-1); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-/* cr-129 R3：在线标记 = ui-badge ok；scope 胶囊 = ui-badge dim（cr-171 归一） */
+/* 徽标归一：在线标记 = ui-badge ok；scope 胶囊 = ui-badge dim */
 .dev-meta { color: var(--text-3); font-size: 11px; margin-top: 2px; }
 </style>

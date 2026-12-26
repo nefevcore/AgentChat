@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-system/tests/desktop-update-client.test.ts —— 桌面更新
-// 桥客户端行为锁（cr-462：此前 fetchDesktopUpdateStatus / triggerDesktopUpdateDownload
-// / installDesktopUpdate 全仓零测试覆盖——探测/缓存/回落语义裸奔；并锁定
-// 非 200 应答失效缓存基址的壳重启漂移防线）。
+// 桥客户端行为锁：fetchDesktopUpdateStatus / triggerDesktopUpdateDownload
+// / installDesktopUpdate 的探测、缓存、回落语义，以及非 200 应答失效
+// 缓存基址的壳重启漂移防线。
 // ============================================================
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { DesktopUpdateStatus } from '../client/systemApi.ts';
@@ -73,7 +73,7 @@ describe('fetchDesktopUpdateStatus（探测序列与缓存）', () => {
     expect(await fetchDesktopUpdateStatus()).toBeNull();
   });
 
-  it('缓存基址非 200 应答 → 本轮 null + 缓存失效，下一轮重扫候选序列（壳重启桥口漂移防线，cr-462）', async () => {
+  it('缓存基址非 200 应答 → 本轮 null + 缓存失效，下一轮重扫候选序列（壳重启桥口漂移防线）', async () => {
     const { fetchDesktopUpdateStatus } = await freshApi();
     const ready = JSON.stringify(status({ status: 'ready' }));
     // 第一轮：次候选 200 → 缓存基址
@@ -85,7 +85,7 @@ describe('fetchDesktopUpdateStatus（探测序列与缓存）', () => {
     const s2 = stubBridge([{ code: 500 }, { code: 500 }, { body: ready }], {});
     expect(await fetchDesktopUpdateStatus()).toBeNull();
     expect(s2.urls().filter((u) => u.includes(STATUS_PATH))).toHaveLength(1);
-    // 第三轮：缓存已清 → 重扫候选序列（p+1 500 → p+2 ready），不再钉死旧基址
+    // 第三轮：缓存已清 → 重扫候选序列（p+1 500 → p+2 ready），不回退到旧基址
     expect((await fetchDesktopUpdateStatus())?.status).toBe('ready');
     expect(s2.urls().filter((u) => u.includes(STATUS_PATH))).toHaveLength(3); // 1 + 2
     void urls;

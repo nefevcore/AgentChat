@@ -1,10 +1,10 @@
 // ============================================================
-// cr-1507 / ISSUE-37：web_search query 长度前置治理
+// web_search query 长度前置治理
 //
-// 现场：DeepSeek 搜索端点限 128 字符，超长 query 原样透传 → 400
+// DeepSeek 搜索端点限 128 字符，超长 query 透传 → 400
 // `'query' must be at most 128 characters` 抛给模型，模型不知上限在哪、
-// 放弃搜索（11-27 实测 1 例）。修法：按 provider 判定截断到 128 并把
-// 截断事实回执进 output（query_truncated + 原长）——模型可改写重搜。
+// 放弃搜索。修法：按 provider 判定截断到 128 并把截断事实回执进
+// output（query_truncated + 原长）——模型可改写重搜。
 // 只截 DeepSeek（服务端约束）；tavily 等无此限不碰。
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -66,7 +66,7 @@ function stubFetch(): { bodies: Array<Record<string, unknown>> } {
   return { bodies };
 }
 
-describe('cr-1507 / ISSUE-37：web_search query 长度前置治理', () => {
+describe('web_search query 长度前置治理', () => {
   it('DeepSeek：超 128 字符 → 截断到 128 发出，output 回执 query_truncated', async () => {
     const ctx = await boot('deepseek');
     const { bodies } = stubFetch();

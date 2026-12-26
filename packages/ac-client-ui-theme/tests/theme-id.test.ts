@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 // ============================================================
-// theme-id.test.ts —— 色板主题 id 轴（B2 cr-693：data-theme 选择轴——
-// ui-tree §2「选择轴预留 data-theme id 升格」的实装锁）。
-// 明暗档（dark/light）与色板 id 正交：id 只走 data-theme 属性通道，
-// classic = 内置缺省（撤属性）。
+// theme-id.test.ts —— 色板主题 id 轴（正本：ui-tree §2）：
+// data-theme 选择轴。明暗档（dark/light）与色板 id 正交：id 只走
+// data-theme 属性通道，classic = 内置缺省（撤属性）。
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 
-describe('B2 · 色板主题 id 轴', () => {
+describe('色板主题 id 轴', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.className = '';

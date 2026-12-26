@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 // ============================================================
-// rpc-wire.test.ts —— 浏览器 wire 事件帧解包验收（cr-586）
+// rpc-wire.test.ts —— 浏览器 wire 事件帧解包测试
 //
-// 根因回归锁：preview rpc-wire 曾是主线 wire.ts 的旧平移——事件帧直转
-// 不解包批帧，llm/delta-batch（stream-bridge 经 LlmDeltaBatcher 合帧的
-// 下行词汇）原样到达 feed-core，而 feed-core 只有 case 'llm/delta' →
-// 流式 delta 全部静默丢弃（前端不流式的根因）。本件锁：批帧在 wire
-// 入口展开为逐帧 llm/delta（参数序 [input(投影), chunk, meta]）。
+// 不变量：批帧在 wire 入口展开为逐帧 llm/delta（参数序 [input(投影), chunk, meta]）。
+// llm/delta-batch 是 stream-bridge 经 LlmDeltaBatcher 合帧的下行词汇——
+// 若原样到达 feed-core（只认 case 'llm/delta'），流式 delta 会被全部静默丢弃。
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import { wireRpcBrowser, setWireSocketFactory, RECONNECT_BASE_MS } from '../client/rpc-wire.ts';
@@ -39,7 +37,7 @@ function currentSocket(): FakeWebSocket {
   return FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
 }
 
-describe('cr-586 · rpc-wire 批帧解包', () => {
+describe('rpc-wire 批帧解包', () => {
   beforeEach(() => {
     setWireSocketFactory(FakeWebSocket as unknown as typeof WebSocket);
   });
@@ -75,7 +73,7 @@ describe('cr-586 · rpc-wire 批帧解包', () => {
     expect(RECONNECT_BASE_MS).toBe(2000);
   });
 
-  it('cr-948 · WS_READY epoch 变化触发换代钩子（同代不触发）', async () => {
+  it('WS_READY epoch 变化触发换代钩子（同代不触发）', async () => {
     const fired: number[] = [];
     const off = wireRpcBrowser.onEpoch(() => fired.push(1));
     const ws = currentSocket();
@@ -91,7 +89,7 @@ describe('cr-586 · rpc-wire 批帧解包', () => {
     off();
   });
 
-  it('cr-1996 · reconcile 触发换代恢复链（onEpoch）——不触发 onOpen、单订阅者异常不殃及', () => {
+  it('reconcile 触发换代恢复链（onEpoch）——不触发 onOpen、单订阅者异常不殃及', () => {
     const epoch: number[] = [];
     const opened: number[] = [];
     const offEpoch = wireRpcBrowser.onEpoch(() => epoch.push(1));

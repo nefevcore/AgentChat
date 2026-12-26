@@ -1,7 +1,7 @@
 // ============================================================
-// ac-im-qqbot 单测（cr-1404）：消息解析纯函数面（零 IO）——
-// C2C/群@ 来源 openid、附件保真、纯图片消息不丢（附录 A #6）、
-// 真空消息才丢（附录 A #3 事件帧形状）。
+// ac-im-qqbot 单测：消息解析纯函数面（零 IO）——
+// C2C/群@ 来源 openid、附件保真、纯图片消息不丢、
+// 真空消息才丢（事件帧形状缺字段）。
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createQqBotAdapter, msgSeqCounters, nextMsgSeq } from '../src/index.ts';
@@ -32,7 +32,7 @@ describe('来源判定', () => {
     expect(msg?.from.id).toBe('u-2');
   });
 
-  it('群消息带 groupId（cr-1410：行侧据此明确拒收，不误当私聊）', () => {
+  it('群消息带 groupId（行侧据此明确拒收，不误当私聊）', () => {
     expect(toInboundMessage(GROUP, 'qq')?.groupId).toBe('g-1');
     expect(toInboundMessage(C2C, 'qq')?.groupId).toBeUndefined();
   });
@@ -61,7 +61,7 @@ describe('toInboundMessage', () => {
     expect(msg?.at).toBe(Date.parse('2026-11-29T10:00:00+08:00'));
   });
 
-  it('纯图片消息：text 空但地址非空 → 不丢弃（附录 A #6）', () => {
+  it('纯图片消息：text 空但地址非空 → 不丢弃', () => {
     const msg = toInboundMessage({ t: 'C2C_MESSAGE_CREATE', d: { id: 'm-3', content: '', author: { user_openid: 'u-1' }, attachments: [{ content_type: 'image/png', url: 'https://a/x' }] } }, 'qq');
     expect(msg).not.toBeNull();
     expect(msg?.text).toBe('');
@@ -80,7 +80,7 @@ describe('toInboundMessage', () => {
   });
 });
 
-describe('cr-1796 出向 msg_seq：行侧供给（Recipient.seq）优先，进程内计数只兜底', () => {
+describe('出向 msg_seq：行侧供给（Recipient.seq）优先，进程内计数只兜底', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); msgSeqCounters.clear(); });
 
   /** 桩 fetch：token 端点发 token；消息端点记录请求体（返回 200 + id） */
@@ -100,7 +100,7 @@ describe('cr-1796 出向 msg_seq：行侧供给（Recipient.seq）优先，进�
   it('Recipient.seq 在场 → 原样作 msg_seq（不触碰进程内计数）', async () => {
     const bodies = stubFetch();
     const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
-    const r = await adapter.send!({ id: 'u1', seq: 7 }, '终稿', 'm-1'); // qqbot 实现了 send（可选面 cr-1908——事件源 / webui 才不实现）
+    const r = await adapter.send!({ id: 'u1', seq: 7 }, '终稿', 'm-1'); // qqbot 实现了 send（可选面：事件源 / webui 才不实现）
     expect(r.ok).toBe(true);
     expect(bodies[0]).toMatchObject({ msg_type: 0, msg_id: 'm-1', msg_seq: 7, content: '终稿' });
     expect(msgSeqCounters.size).toBe(0);
@@ -117,7 +117,7 @@ describe('cr-1796 出向 msg_seq：行侧供给（Recipient.seq）优先，进�
   });
 });
 
-describe('cr-1445 msg_seq 递增（QQ 被动回复去重键）', () => {
+describe('msg_seq 递增（QQ 被动回复去重键）', () => {
   it('同一 msg_id 连续发送 → seq 递增（1,2,3…）', () => {
     msgSeqCounters.clear();
     expect(nextMsgSeq('mid-a')).toBe(1);

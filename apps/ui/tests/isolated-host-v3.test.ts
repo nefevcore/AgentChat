@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // ============================================================
-// isolated-host-v3.test.ts —— isolated 档 v3 壳侧验收（cr-934；
-// webui-v3 §4.6 裁决八）。jsdom 不跑 iframe 脚本——沙盒内语义靠
-// srcdoc 字串断言（生成器为纯函数）+ 父窗半边真跑（消息/席位/代理）。
+// isolated-host-v3.test.ts —— isolated 档 v3 壳侧（正本：webui-v3 设计 §4.6 裁决八）。
+// jsdom 不跑 iframe 脚本——沙盒内语义靠 srcdoc 字串断言（生成器为纯函数）
+// + 父窗半边真跑（消息/席位/代理）。
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -146,7 +146,7 @@ describe('loadIsolatedRowV3 · 父窗宿主', () => {
 // ---------------- boot-v3 接线面 ----------------
 
 describe('boot-v3 · isolated 行接线', () => {
-  it('isolated 行不再跳过：iframe 宿主 + 席位占位 + styles 注入；rev 变化 = 重建', async () => {
+  it('isolated 行：iframe 宿主 + 席位占位 + styles 注入；rev 变化 = 重建', async () => {
     setActivePinia(createPinia());
     let current: Wire = {
       rev: 'r1',

@@ -1,20 +1,18 @@
 /// <reference lib="dom" />
 // ============================================================
 // ac-client-ui-theme/client/index.ts —— theme 基础件 client 半边
-//（M27.2-2 出包首件；原 webui/src/clients/base/theme.ts 原样迁入）
 //
-// ctx.theme（服务名与服务端占名无碰撞，D22）：
-//   · 视图状态（明暗主题）归本件私有（§0.3 层 1）——不跨插件暴露
+// ctx.theme（服务名与服务端占名不碰撞）：
+//   · 视图状态（明暗主题）归本件私有——不跨插件暴露
 //     store 本体；他件影响主题走服务方法（toggle/set/followSystem）；
 //   · 持久化 localStorage('agentchat.theme') + html class 应用 +
-//     highlight.js 主题切换事件（theme-changed）原样继承；
-//   · 偏好三档 system|light|dark（cr-43 ②）：缺省 system 实时跟随
+//     highlight.js 主题切换事件（theme-changed）；
+//   · 偏好三档 system|light|dark：缺省 system 实时跟随
 //     prefers-color-scheme（含运行时 change 监听——安卓下拉切深色即跟），
 //     toggle/set 从 system 切出时落定生效值为固定档；
 //   · 双模门面（同目录 themeStore.ts）：runtime 在场 → 绑
-//     ctx.theme.core（单一事实源）；无 runtime（单测）→ 独立 Core
-//     ——roster 门面同款。
-// 行 client 不 import webui 内部模块（依赖一律 inject 声明，D6）。
+//     ctx.theme.core（单一事实源）；无 runtime（单测）→ 独立 Core。
+// 行 client 不 import webui 内部模块（依赖一律 inject 声明）。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
@@ -25,7 +23,7 @@ export type ThemeMode = 'light' | 'dark';
 export type ThemePreference = 'system' | ThemeMode;
 
 const STORAGE_KEY = 'agentchat.theme';
-/** 色板主题 id 持久化键（B2 cr-693：data-theme 选择轴——与明暗偏好正交） */
+/** 色板主题 id 持久化键（data-theme 选择轴，与明暗偏好正交） */
 const THEME_ID_KEY = 'agentchat.theme.id';
 
 function readStoredPreference(): ThemePreference {
@@ -51,7 +49,7 @@ function systemTheme(): ThemeMode {
 /**
  * 已登记色板主题 id 集（data-theme 选择轴词汇）。'classic' = 内置缺省
  * （tokens.css 的 nebula/aurora——不写 data-theme 即命中）。通道主题包
- * （theme:{tokensOnly}）装载后登记（B2 cr-693）；登记面开放 = 第三方
+ * （theme:{tokensOnly}）装载后登记；登记面开放 = 第三方
  * 主题可见性的单源，主题选择 UI 消费面（◐）从这取清单。
  */
 const registeredThemeIds = new Set<string>(['classic']);
@@ -62,7 +60,7 @@ export class ThemeCore {
   readonly theme: Ref<ThemeMode>;
   /** 用户偏好档位（持久化对象） */
   readonly preference: Ref<ThemePreference>;
-  /** 生效色板主题 id（'classic' = 内置；持久化 + data-theme 通道，B2 cr-693） */
+  /** 生效色板主题 id（'classic' = 内置；持久化 + data-theme 通道） */
   readonly themeId: Ref<string>;
 
   /** 系统主题变化 → system 档实时跟随（固定档不受扰） */
@@ -133,7 +131,7 @@ export class ThemeCore {
       el.classList.add('light');
       el.classList.remove('dark');
     }
-    // data-theme 选择轴（B2 cr-693）：'classic' 撤属性（命中 :root / html.dark
+    // data-theme 选择轴：'classic' 撤属性（命中 :root / html.dark
     // 内置缺省），其余写属性命中主题包选择器
     if (this.themeId.value === 'classic') el.removeAttribute('data-theme');
     else el.setAttribute('data-theme', this.themeId.value);
@@ -159,7 +157,7 @@ export class ThemeService extends Service {
 
   get theme(): Ref<ThemeMode> { return this.core.theme; }
   get preference(): Ref<ThemePreference> { return this.core.preference; }
-  /** 生效色板主题 id（'classic' = 内置；B2 cr-693） */
+  /** 生效色板主题 id（'classic' = 内置） */
   get themeId(): Ref<string> { return this.core.themeId; }
   toggleTheme(): void { this.core.toggleTheme(); }
   setTheme(mode: ThemeMode): void { this.core.setTheme(mode); }

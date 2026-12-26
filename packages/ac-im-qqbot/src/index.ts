@@ -1,12 +1,10 @@
 // ============================================================
-// ac-im-qqbot —— QQ 官方机器人适配器纯库（cr-1404 inbound P2）
+// ac-im-qqbot —— QQ 官方机器人适配器纯库
 //
 // 实现 ac-inbound-core 的 ChannelAdapter 契约；协议实现是数据不是行
 //（新增 IM 平台 = 新增适配器包，ac-inbound-row 零改动）。
 //
-// 网关移植自 scripts/qq-bridge/qqgateway.mjs（附录 B 明言移植；该桥接脚本已于
-// cr-1458 退役——历史见 git），保留
-// 四道实测修复（附录 A #4 的 10 小时重连风暴事故教训）：
+// 网关的四道重连不变量（防重连风暴）：
 //   ① READY/RESUMED 才重置退避——ws open 只是传输握手，IDENTIFY 仍可能
 //      4004 失败；早清零 = 恒定 2s 重连 → 平台限流封禁
 //   ② 4004 强制 token 失效重取（token 2h 过期）
@@ -119,7 +117,7 @@ export function toInboundMessage(event: QqEvent, channel: string): InboundMessag
   const fromId = group ? (d.author?.member_openid ?? openidOf(event)) : (d.author?.user_openid ?? '');
   return {
     channel,
-    // 群标记（cr-1410）：行侧据 groupId 在场判「群消息未支持」而非误当私聊
+    // 群标记：行侧据 groupId 在场判「群消息未支持」而非误当私聊
     ...(group && openidOf(event) !== '' ? { groupId: openidOf(event) } : {}),
     from: {
       id: fromId,
@@ -162,9 +160,9 @@ async function fetchToken(cfg: QqBotConfig, state: TokenState, force: boolean, l
 }
 
 /**
- * C2C 富媒体发送（cr-1492）：URL 形态上传（POST /v2/users/{openid}/files，
+ * C2C 富媒体发送：URL 形态上传（POST /v2/users/{openid}/files，
  * 官方支持 url/file 两种）拿 file_info → msg_type=7 发送。文件上限 100MB；
- * 与文本同享被动锚（60 分钟窗口，cr-1490）与 msg_seq 递增（cr-1445）。
+ * 与文本同享被动锚（60 分钟窗口）与 msg_seq 递增。
  */
 async function sendC2CMedia(
   cfg: QqBotConfig,
@@ -191,7 +189,7 @@ async function sendC2CMedia(
     if (typeof fileInfo !== 'string' || fileInfo === '') {
       return { ok: false, error: 'upload media 响应无 file_info: ' + upTxt.slice(0, 160) };
     }
-    // 2) 发送（msg_type=7；seq 与文本同规——行侧供给优先，cr-1796）
+    // 2) 发送（msg_type=7；seq 与文本同规——行侧供给优先）
     const body: Record<string, unknown> = { msg_type: 7, msg_seq: outboundSeq(to, msgRef), media: { file_info: fileInfo } };
     if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
     const r = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/messages', {
@@ -213,9 +211,9 @@ async function sendC2CMedia(
 
 /**
  * per-msg_id 发送序号（进程内）——被动回复去重键 (msg_id, msg_seq)，分片/多次回复
- * 须递增（cr-1445）。cr-1796 起只是**兜底**：适配器被行侧装配时序号由行经 Recipient.seq
+ * 须递增。这里只是**兜底**：适配器被行侧装配时序号由行经 Recipient.seq
  * 持久化供给（outboundSeq）——本 Map 随宿主重启清零回 1，与重启前已发的回复撞键，
- * QQ 静默丢弃（12-16 实锤：派活终稿整条丢失、平台 2xx、日志零痕迹）。
+ * QQ 静默丢弃（平台 2xx、日志零痕迹）。
  * QQ 官方另限同 msg_id 最多 5 条被动回复（被动窗口内）。
  */
 export const msgSeqCounters = new Map<string, number>();
@@ -228,7 +226,7 @@ export function nextMsgSeq(msgId: string): number {
 }
 
 /**
- * 出向 msg_seq 取值（cr-1796）：行侧供给（Recipient.seq，随配对表持久化）优先；
+ * 出向 msg_seq 取值：行侧供给（Recipient.seq，随配对表持久化）优先；
  * 无供给（适配器独立使用）退进程内计数。主动消息（无 msgRef）不进 msg_id 空间，seq 恒 1 合法。
  */
 function outboundSeq(to: Recipient, msgRef: string | undefined): number {
@@ -236,7 +234,7 @@ function outboundSeq(to: Recipient, msgRef: string | undefined): number {
   return to.seq ?? nextMsgSeq(msgRef);
 }
 
-/** C2C 发送（msgRef 在场即被动回复锚——单聊 60 分钟窗口内有效，cr-1490） */
+/** C2C 发送（msgRef 在场即被动回复锚——单聊 60 分钟窗口内有效） */
 async function sendC2C(
   cfg: QqBotConfig,
   state: TokenState,
@@ -247,9 +245,9 @@ async function sendC2C(
 ): Promise<SendResult> {
   try {
     const tk = await fetchToken(cfg, state, false, log);
-    // cr-1445 msg_seq 按 msg_id 递增：QQ 官方被动回复（同 msg_id）以 (msg_id, msg_seq)
-    // 去重——恒 msg_seq:1 时同一消息的多个分片/多次回复只有第一条送达（实测：长终稿
-    // 分片只收到第一片）。cr-1796：序号由行侧持久化供给（outboundSeq），进程内计数只兜底。
+    // msg_seq 按 msg_id 递增：QQ 官方被动回复（同 msg_id）以 (msg_id, msg_seq)
+    // 去重——恒 msg_seq:1 时同一消息的多个分片/多次回复只有第一条送达（长终稿
+    // 分片只收到第一片）。序号优先取行侧持久化供给（outboundSeq），进程内计数只兜底。
     const body: Record<string, unknown> = { msg_type: 0, content, msg_seq: outboundSeq(to, msgRef) };
     if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
     const r = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/messages', {

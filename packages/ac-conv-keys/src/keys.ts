@@ -1,9 +1,9 @@
 // ============================================================
-// keys.ts —— 会话键词法学单源（cr-1238 B2）
+// keys.ts —— 会话键词法学单源
 //
 // 三层权威之词法层：string → KeyShape「这串字符长什么样」。只答形状，
-// 不答语义（会话是什么归登记层 cr-1213；run 为何存在归 origin B5）。
-// 总函数：任何字符串都有一档——解析在无 ~ 键上的行为未定义（cr-1192）
+// 不答语义（会话是什么归登记层；run 为何存在归 origin）。
+// 总函数：任何字符串都有一档——解析在无 ~ 键上的行为未定义
 // 在类型上不可能。两段键键面不可辨（gid~member 与 gid~aid 同形）是
 // 公理不是缺陷：pair 档不携带语义主张。
 // ============================================================
@@ -28,17 +28,17 @@ export type KeyShape =
 /**
  * 键形解析（总函数）：任何字符串都返回一档，无异常无 undefined。
  * 判序：uuid → 两段~（pair，段空落 plain）→ g- → plain。
- * 键面不可辨公理（cr-1213）：gid~member 群成员流与群 runAddress 同形，
+ * 键面不可辨公理：gid~member 群成员流与群 runAddress 同形，
  * 一律落 pair——名册语义问登记层，不问键面。子 Agent id 不设专档
- *（cr-1364：铸造词 `sub-` 与旧判词 `sub_` 本就分裂，「是不是子」
- * 归注册面 subagents.get 判定，键库不承载）。
+ *（铸造词 `sub-` 与判词 `sub_` 本就分裂，「是不是子」归注册面
+ * subagents.get 判定，键库不承载）。
  */
 export function parseKey(key: string): KeyShape {
   if (UUID_KEY_RE.test(key)) return { shape: 'uuid', id: key };
   if (key.includes('~')) {
     const parts = key.split('~');
     // 恰好两段且非空才是对键形：群 runAddress gid~aid 与成员流 gid~member
-    // 同为此形；三段+（多 ~）= 退化串落 plain（旧 participantsOfKey 同语义）
+    // 同为此形；三段+（多 ~）= 退化串落 plain
     if (parts.length === 2 && parts[0] !== '' && parts[1] !== '') {
       return { shape: 'pair', left: parts[0], right: parts[1] };
     }
@@ -48,7 +48,7 @@ export function parseKey(key: string): KeyShape {
   return { shape: 'plain', id: key };
 }
 
-/** uuid 形（singles 判词——cr-1120/1179 收口，前端副本 dialogIdLex 同批退役） */
+/** uuid 形（singles 判词） */
 export function isUuidKey(key: string): boolean { return parseKey(key).shape === 'uuid'; }
 
 /** 对键形 a~b（两段非空；含 a~a 自会话对角线；gid~member 同形落此） */
@@ -59,14 +59,14 @@ export function isGroupKey(key: string): boolean { return parseKey(key).shape ==
 
 /**
  * 段成员资格（形状事实，非语义）：键含段 id（对键两端之一 / 群成员流右段）。
- * fold:340、archive:142/860、web-api:172 的 split('~').includes(x) 收口于此。
+ * 各调用点的 split('~').includes(x) 判法收口于此。
  */
 export function pairIncludes(key: string, id: string): boolean {
   const s = parseKey(key);
   return s.shape === 'pair' && (s.left === id || s.right === id);
 }
 
-// ---- 构造词（自 ac-core-utils 迁入，cr-1238 D1——词法协议全仓单源） ----
+// ---- 构造词（词法协议全仓单源） ----
 
 /** 对键构造：两端排序后 ~ 连接（a===b 即自会话对角线） */
 export function pairKey(a: string, b: string): string { return [a, b].sort().join('~'); }
@@ -81,7 +81,7 @@ export function runAddress(agent: string | undefined, conversationId: string | u
   return conversationId + '~' + agent;
 }
 
-/** 会话键键形反演（cr-1213）：1v1 对键两端点；其余键面无权威名册恒 undefined */
+/** 会话键键形反演：1v1 对键两端点；其余键面无权威名册恒 undefined */
 export function participantsOfKey(key: string): string[] | undefined {
   const s = parseKey( key );
   if (s.shape === 'pair') return [s.left, s.right];
@@ -91,7 +91,7 @@ export function participantsOfKey(key: string): string[] | undefined {
 /** 群成员私有转录流键：gid~member（member 恒最右，gid 禁 ~ 使拆分唯一） */
 export function memberStreamKey(groupId: string, member: string): string { return groupId + '~' + member; }
 
-// ---- 端点保留字（自 ac-agents-core/tree.ts 迁入，cr-1238 D3） ----
+// ---- 端点保留字 ----
 
 /** 端点保留字：host = 宿主服务帧域；user = 虚拟端点但真会话参与者 */
 export const RESERVED_ENDPOINT_IDS: ReadonlySet<string> = new Set(['host', 'user']);
@@ -99,13 +99,12 @@ export const RESERVED_ENDPOINT_IDS: ReadonlySet<string> = new Set(['host', 'user
 export function isReservedEndpointId(id: string): boolean {
   return RESERVED_ENDPOINT_IDS.has(id) || id.startsWith('@');
 }
-// isMechanismEndpointId（cr-1213 R-1 豁免面：host / event / @群）随 cr-1520 批 E 退役——
-// 机制信走 EventEnvelope（无 sender 面），host 不再发信（receipt 删除），@群地址
-// 从不作 sender（群广播 sender = 发言成员）。
+// event 不是端点保留字：机制信走 EventEnvelope（无 sender 面），host 不发信，
+// @群地址从不作 sender（群广播 sender = 发言成员）。
 
 /**
- * Agent 身份词形（纯词形单义，cr-1186）：id 禁 ~——对键桶词形，非身份词。
- * 不拒保留字（user 是合法虚拟身份，名册投影源）；保留字拒斥归创建闸三处。
+ * Agent 身份词形（纯词形单义）：id 禁 ~——对键桶词形，非身份词。
+ * 不拒保留字（user 是合法虚拟身份，名册投影源）；保留字拒斥归创建闸。
  */
 export function isAgentIdentity(id: string): boolean {
   return id !== '' && !id.includes('~');

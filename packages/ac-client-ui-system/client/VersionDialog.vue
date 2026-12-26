@@ -261,7 +261,7 @@ async function doUpdate() {
   box-shadow: var(--shadow-panel);
 }
 
-/* 窄屏全屏（cr-34：overlay 系统性适配——自建遮罩同 Modal 原语形态） */
+/* 窄屏全屏：自建遮罩与 Modal 原语同形态的 overlay 适配 */
 @media (max-width: 768px) {
   .version-overlay { align-items: stretch; }
   .version-panel {
@@ -317,7 +317,7 @@ async function doUpdate() {
   font-size: 13px; margin-bottom: 12px;
   display: flex; align-items: center; justify-content: center; gap: 6px;
 }
-/* 语义横幅归一令牌（cr-122：原硬编码 #92400e/#065f46 是旧语义档位值，随令牌漂移） */
+/* 语义横幅取令牌（不硬编码色值——随主题令牌漂移） */
 .version-status.update {
   background: rgba(var(--warn-rgb), 0.12); color: var(--warn);
 }
@@ -326,7 +326,7 @@ async function doUpdate() {
 }
 .version-status.unknown {
   /* 中性档（第三态「无法检查」）：按 .version-status 同款配方取 tint + 中性墨色——
-     原值是旧 slate 常量化石（暗色主题下不可读），cr-128 归一令牌 */
+     用带 rgb 变量的令牌，暗色主题下仍可读 */
   background: rgba(var(--text-3-rgb), 0.12); color: var(--text-2);
 }
 .version-status-icon { font-size: 14px; }

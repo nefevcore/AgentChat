@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 // ============================================================
-// host-endpoint.test.ts —— webui 独立部署切片一验收（cr-917，
-// webui-standalone-protocol §3.1/§3.2）
+// host-endpoint.test.ts —— webui 独立部署（正本：webui-standalone-protocol §3.1/§3.2）
 //
 // 锁三面：①端点四层解析（前者赢 / 非法值落层 / 同源零变化）
-// ②同源形态请求 URL 逐字节等价（回归判据——同源托管现状不破）
+// ②同源形态请求 URL 逐字节等价（判据——同源托管现状不破）
 // ③跨源前缀化（boot-graph / WS）+ hello 握手三态。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -30,7 +29,7 @@ function layerInputs(overrides: Partial<Parameters<typeof resolveHostEndpoint>[0
   };
 }
 
-describe('cr-917 · 端点四层发现', () => {
+describe('端点四层发现', () => {
   it('①URL 参数最优先', () => {
     const ep = resolveHostEndpoint(layerInputs({
       queryHost: 'http://127.0.0.1:3830',
@@ -58,7 +57,7 @@ describe('cr-917 · 端点四层发现', () => {
   });
 });
 
-describe('cr-917 · 请求 URL 前缀化', () => {
+describe('请求 URL 前缀化', () => {
   it('同源：hostUrl 原样返回相对路径（逐字节等价）', () => {
     const same = resolveHostEndpoint(layerInputs());
     expect(hostUrl('/api/ui/boot-graph', same)).toBe('/api/ui/boot-graph');
@@ -73,7 +72,7 @@ describe('cr-917 · 请求 URL 前缀化', () => {
   });
 });
 
-describe('cr-917 · WS URL 随宿主端点', () => {
+describe('WS URL 随宿主端点', () => {
   const urls: string[] = [];
   class CapturingSocket {
     readyState = 1;
@@ -116,7 +115,7 @@ describe('cr-917 · WS URL 随宿主端点', () => {
   });
 });
 
-describe('cr-917 · hello 握手（§3.2）', () => {
+describe('hello 握手', () => {
   const cross = resolveHostEndpoint(layerInputs({ queryHost: 'http://127.0.0.1:3830' }));
   const okFetch = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
 
