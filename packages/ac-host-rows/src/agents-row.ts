@@ -1,13 +1,13 @@
 // ============================================================
-// agents-row.ts —— 宿主 agents 行（cr-540；行集清单 R1「身份编辑面」
-// 改造落地：config / entries / 文档唯一写口 + 模板目录）
+// agents-row.ts —— 宿主 agents 行（行集清单「身份编辑面」：
+// config / entries / 文档唯一写口 + 模板目录）
 //
-// 裁决簿〈注册表解体〉：活注册表退役——配置轴 = agents/<id>/ 文件文集
+// 裁决簿〈注册表解体〉：配置轴 = agents/<id>/ 文件文集
 //（文件即注册），在场轴 = guardian 可达表（监护编排件，非本行）。本行 =
 // 该文件文集的唯一写口，吸收主线 agent-store 写引擎 + agents-dir 布局 +
 // agent-presets 目录三件事；读面单源 = ac-agents-core（tree.ts/config.ts）。
 //
-// agents/<id>/ 布局（D4.1 + 授权草稿 A 节）：
+// agents/<id>/ 布局：
 //   config.json          AgentConfig（身份全量）
 //   auth.json            per-agent 授权层（auth-registry 行写者面——本行不碰）
 //   entries/<key>.json   机制数据（timer / timer-archive / goal …）
@@ -17,8 +17,7 @@
 //                        —— 后两者不在本行写权内
 //
 // 写入原子性：临时文件 + rename（继承主线 agent-store 口径）。读面零归一：
-// 开发期零兼容（R-10）——旧键（hooks/conductor 等）不在此翻译，归 cutover
-// 导入脚本（8.7 B 段）一次处理。
+// 旧键（hooks/conductor 等）不在此翻译，归 cutover 导入脚本一次处理。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -62,7 +61,7 @@ export function avatarPathOf(dataRoot: string, id: string): string | undefined {
 }
 
 /**
- * 生效头像路径（cr-1739）：数据根活体优先；预设 id（__<key>__ 词形）无活体 →
+ * 生效头像路径：数据根活体优先；预设 id（__<key>__ 词形）无活体 →
  * 回落模板自带头像（templatesDir 缺席 = 模板面不可用，不回落）。读侧单源
  *（预设清单 / 头像静态路由）；写删侧走 avatarPathOf 活体口径——删的是用户
  * 自传那份，模板文件（出厂默认）永不被删。
@@ -79,8 +78,8 @@ export interface AvatarFields {
 }
 
 /**
- * 头像读侧载荷（cr-1739：agents/list 名册与 agents/presets 预设清单同口径单源；
- * 主线 cr-82/cr-588 版本化 URL 面）。stat 失败 = 有头像无版本（前端回退无参 URL）。
+ * 头像读侧载荷（agents/list 名册与 agents/presets 预设清单同口径单源；
+ * 版本化 URL 面）。stat 失败 = 有头像无版本（前端回退无参 URL）。
  */
 export function avatarFieldsOf(dataRoot: string, id: string, templatesDir: string | undefined): AvatarFields {
   const file = effectiveAvatarPathOf(dataRoot, id, templatesDir);
@@ -138,15 +137,15 @@ export class AgentsEditService extends Service {
   }
 
   /** 身份在场判定（主线 ctx.agents.has 契约面——usage 等沿用行按它区分
-   *  Agent/端点；cr-567 补：缺此方法 ac-usage 的 byAgent/byPair 直接抛 TypeError） */
+   *  Agent/端点；缺此方法 ac-usage 的 byAgent/byPair 直接抛 TypeError） */
   has(id: string): boolean {
     return readAgentConfig(this.dataRoot, id) !== null;
   }
 
   /**
    * 读身份（主线 ctx.agents.get 契约面——设置读取器 settingLayers 的 Agent 层
-   * 消费口，宿主行经 ctx.agents 取 settings 即走这里）。cr-1586 补：缺此方法
-   * 宿主进程里取 Agent 层直接 TypeError——与 has 的 cr-567 同款漏补。
+   * 消费口，宿主行经 ctx.agents 取 settings 即走这里）。缺此方法宿主进程里
+   * 取 Agent 层直接 TypeError。
    */
   get(id: string): AgentConfig | undefined {
     return this.getAgent(id);
@@ -162,7 +161,7 @@ export class AgentsEditService extends Service {
     writeAgentConfig(this.dataRoot, config);
   }
 
-  /** 删设置单元文件（cr-1729：saveAgent 只写合成档里的单元、不删盘上多出来的
+  /** 删设置单元文件（saveAgent 只写合成档里的单元、不删盘上多出来的
    *  ——删哪些由调用方按补丁语义判定，本面不按「缺席」推断） */
   removeUnit(id: string, unit: string): void {
     removePluginConfig(this.dataRoot, id, unit);
@@ -240,7 +239,7 @@ export class AgentsEditService extends Service {
   }
 
   /**
-   * 生效头像路径（读侧：头像静态路由消费——cr-1739 数据根活体优先、预设 id
+   * 生效头像路径（读侧：头像静态路由消费——数据根活体优先、预设 id
    * 回落模板自带；不存在 = undefined）。删除走 avatarPathOf 活体口径（见 removeAvatar）。
    */
   avatarPath(id: string): string | undefined {
@@ -264,13 +263,13 @@ export class AgentsEditService extends Service {
 
   /**
    * 从模板创建身份（create-from-template）：一步写全 config 文集 + 模板
-   * 自带 .md 文档（cr-810）与技能（cr-879：skills/ 落地 files/<id>/skills/）。
+   * 自带 .md 文档与技能（skills/ 落地 files/<id>/skills/）。
    * skip-if-present（用户数据优先的文件版语义）：已存在 config.json、同名
    * 文档或同名技能不覆盖，原样返回现值——重入幂等，不吞掉用户编辑。
    */
   createFromTemplate(templateId: string, id: string, overrides: Partial<AgentConfig> = {}): AgentConfig {
     if (isReservedEndpointId(id)) {
-      throw new Error(`Agent id "${id}" 非法（端点保留字：host/user 与 @ 前缀——cr-1175 D6）`);
+      throw new Error(`Agent id "${id}" 非法（端点保留字：host/user 与 @ 前缀）`);
     }
     const existing = this.getAgent(id);
     if (existing !== undefined) return existing;
@@ -287,7 +286,7 @@ export class AgentsEditService extends Service {
 
   // ---- 内部 ----
 
-  /** 模板读取（行缺席/模板缺席 fail-loud——与 templateConfigOf 原口径一致） */
+  /** 模板读取（行缺席/模板缺席 fail-loud——与 templateConfigOf 口径一致） */
   private templateOf(templateId: string): AgentTemplate {
     if (this.templatesDir === undefined) {
       throw new Error('模板面不可用：行集无 preset-builtin 行');
@@ -297,7 +296,7 @@ export class AgentsEditService extends Service {
     return template;
   }
 
-  /** 模板 → 身份：剥除词法单源 materializeConfigOf（cr-812 三处并源）+ 覆盖项 */
+  /** 模板 → 身份：剥除词法单源 materializeConfigOf + 覆盖项 */
   private templateConfigOf(template: AgentTemplate, id: string, overrides: Partial<AgentConfig>): AgentConfig {
     assertAgentId(id);
     return { ...materializeConfigOf(template.config, id), ...overrides };
@@ -329,7 +328,7 @@ function assertDocName(name: string): void {
 /**
  * 宿主 agents 行工厂（服务实例经构造器捕获——同 fiber 自注册场景不依赖
  * ctx.agents getter）。capture = 装配方取实例引用面（timers 行 entries
- * 单写者注入——cr-551；可选，缺省无副作用）。
+ * 单写者注入；可选，缺省无副作用）。
  */
 export function makeAgentsHostRow(
   options: AgentsHostRowOptions,

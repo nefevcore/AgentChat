@@ -1,10 +1,10 @@
 // ============================================================
-// build.ts —— 插件 web 面构建入口（cr-1642；docs/design/webui/
-// webui-channel-split.md §3.3 第三方通路）
+// build.ts —— 插件 web 面构建入口（docs/design/webui/webui-channel-split.md
+// §3.3 第三方通路）
 //
 // 第三方 UI 插件的可插拔前提：作者（含 Agent）只写 TS/Vue 源码，产物由
 // 统一构建器生成——与第一方同一脚本同一产物形态（factory 注册 bundle +
-// revision 清单），零特权路径（cr-474）在构建面兑现。
+// revision 清单），零特权路径在构建面兑现。
 //
 // 调用链：installPackage（stage 前）→ buildWebFace(sourceDir) →
 // apps/ui/scripts/build-channel.mjs --root <父目录> <包名>。
@@ -60,7 +60,7 @@ export async function buildWebFace(dir: string): Promise<WebBuildResult> {
   if (!needsWebBuild(dir)) return { ok: true, reasons: [] };
   const script = findBuildChannel();
   if (script === null) {
-    return { ok: false, reasons: ['web 面需构建但构建器不可达（仓库 dev 态外需随发布包分发 apps/ui/scripts——cr-1642 后继项）'] };
+    return { ok: false, reasons: ['web 面需构建但构建器不可达（仓库 dev 态外需随发布包分发 apps/ui/scripts）'] };
   }
   // 包过滤按 package.json name（目录名可与包名不同——数据根物化目录 / 作者工作目录皆然）
   const name = String((JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: unknown }).name ?? '');

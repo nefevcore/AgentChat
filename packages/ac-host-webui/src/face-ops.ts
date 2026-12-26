@@ -1,12 +1,12 @@
 // ============================================================
-// face-ops.ts —— 宿主 RPC 补全面（cr-567）：宿主可直读的一批能力域
+// face-ops.ts —— 宿主 RPC 补全面：宿主可直读的一批能力域
 //
 // 原则：能直通 owning 实现就不写第二份——
 //   timer/*        → ctx.timers（HostTimersService，宿主行）
 //   usage/tokens   → ctx.usage（ac-usage 行零改动导入）
 //   events/policy  → ctx.eventPolicy（ac-event-policy 行）
 //   fileSnapshots  → ac-file-snapshots 的 SnapshotStore（纯库，同一 owning 实现）
-//   fileVersions   → ac-file-snapshots 的 VersionStore（纯库，同一 owning 实现——cr-1664）
+//   fileVersions   → ac-file-snapshots 的 VersionStore（纯库，同一 owning 实现）
 //   agents/presets → 宿主模板目录（preset-builtin）
 //   skills/list    → 数据根技能目录直读（ac-skill 同布局：<root>/skills、files/<agent>/skills）
 //   system/version → 仓库 package.json + CHANGELOG.md
@@ -28,7 +28,7 @@ import {
   workspaceTreeBase,
   resolveWorkspaceFile,
 } from 'ac-host-rows';
-import { validateTimerEntries } from 'ac-timer-core'; // cr-886 下沉单源（cr-1164 v3 换轨）
+import { validateTimerEntries } from 'ac-timer-core'; // 条目校验单源
 import { createPoolCredentials, maskSecrets } from './config-face.ts';
 import type { ShellAdminPort } from './face-shell.ts';
 import { readCatalogSnapshot } from './face-shell.ts';
@@ -40,19 +40,19 @@ import { runNativeOpen } from 'ac-workspace/src/native-open.ts';
 import { resolveOpenTargets, refreshTarget, runOpenWith, targetIconOf } from 'ac-workspace/src/open-targets.ts';
 import { assocIconOfExt, folderIconOf } from 'ac-workspace/src/file-assoc-icons.ts';
 import { readCatalog } from 'ac-rowset-core';
-import { parseKey } from 'ac-conv-keys'; // cr-1854 / cr-2025：对桶与群成员流的键形判别（矩阵展开的会话键集合）
-import type { LedgerWindows } from 'ac-session-index'; // cr-1854：账本级时间窗计数形状（纯类型）
+import { parseKey } from 'ac-conv-keys'; // 对桶与群成员流的键形判别（矩阵展开的会话键集合）
+import type { LedgerWindows } from 'ac-session-index'; // 账本级时间窗计数形状（纯类型）
 import { conversationDirs, foldSession, projectUserReplay, readDomainFacts, readJournal, readLedger } from 'ac-ledger';
 import { displayNameOf, readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
 import { estimateTokens } from 'ac-text-budget';
 import { DEFAULT_ARCHIVE_BUDGETS, MODEL_WINDOWS_FILE, archiveMaxTokensOfConvSettings, effectiveModelWindow, parseLearnedWindows, replayProjection, replayTokensFor, resolveArchiveBudgets } from 'ac-archive-core';
-import { checkQuota, QuotaCheckError } from 'ac-quota'; // 额度 / 余额查询纯库（cr-1959：quota/check RPC——池条目 + 凭据侧信道喂适配器）
-import { normalizePoolModels, poolFallbackRef, splitModelRef } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并，cr-1580）+ 模型引用拆分 / 池回落（仪表分母的模型解析，cr-1876）
+import { checkQuota, QuotaCheckError } from 'ac-quota'; // 额度 / 余额查询纯库（quota/check RPC——池条目 + 凭据侧信道喂适配器）
+import { normalizePoolModels, poolFallbackRef, splitModelRef } from 'ac-llm'; // 池条目 models 宽容归一（读侧唯一解析点——发现回写合并）+ 模型引用拆分 / 池回落（仪表分母的模型解析）
 import { AnthropicCompletions } from 'ac-anthropic-completions';
 import { GeminiCompletions } from 'ac-gemini-completions';
 import { OllamaCompletions } from 'ac-ollama-completions';
-import { OpenAICompletions, type LlmModelEntry } from 'ac-openai-completions'; // 视觉探测实现单源（cr-1580）；清单发现按协议直构协议库（cr-1881）
-import type { RunStateRunBucket, RunStateSnapshot } from 'ac-host-app/orchestrator'; // 宿主镜像类型单源（cr-1611）
+import { OpenAICompletions, type LlmModelEntry } from 'ac-openai-completions'; // 视觉探测实现单源；清单发现按协议直构协议库
+import type { RunStateRunBucket, RunStateSnapshot } from 'ac-host-app/orchestrator'; // 宿主镜像类型单源
 
 interface WebFace {
   registerRpc(method: string, handler: (params: unknown) => unknown): void;
@@ -67,10 +67,10 @@ export interface FaceOpsDeps {
   catalogFile?: string;
   /** 编排面惰性端口（runs/snapshot 活跃集——活壳 run-state 帧；缺席 = 无活跃面） */
   shellPort?: () => ShellAdminPort | null;
-  /** 宿主壳状态镜像（cr-824 批二：poller 每拍 peek 的宿主内存镜像——
+  /** 宿主壳状态镜像（poller 每拍 peek 的宿主内存镜像）：
    *  在场时活跃面读它（零现探、无观测失败态——永阻塞不了）；缺席 = 退回
    *  collectActivity 现探（独立形态/旧接线兼容）。类型 = 宿主镜像单源
-   *  RunStateSnapshot（cr-1611——不再手写形状）。 */
+   *  RunStateSnapshot。 */
   pollerSnapshot?: () => Map<string, RunStateSnapshot> | null;
 }
 
@@ -94,8 +94,7 @@ function optStr(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined;
 }
 
-/** 会话活动条目（runs/snapshot 的 activity[] 载荷——cr-1611 分桶一贯到底：壳 →
- *  镜像 → RPC 同形，不在中途拍平）。run 缺席 = 该会话此刻只有排队或等人。 */
+/** 会话活动条目（runs/snapshot 的 activity[] 载荷——分桶一贯到底：壳 → 镜像 → RPC 同形，不在中途拍平）。run 缺席 = 该会话此刻只有排队或等人。 */
 export interface ActivityEntry {
   agentId: string;
   conversationId: string;
@@ -109,11 +108,10 @@ export interface ActivityEntry {
 }
 
 /** 活跃面投影（活壳逐个 run-state 帧——有活动的会话才成桶，闲壳在跑不算）。
- * 观测态三值（cr-802 光环偶发消失根修）：port 缺席 = []（无编排面是稳定部署
- * 形态——确定无活跃面）；探测全部失败（有壳在场但一帧未答）= null（本拍无
- * 活跃面数据——观测失败≠没在跑；此前聚成空集会让 runs/snapshot digest 步进，
- * 前端把运行中条目清掉 = 光环消失，下一拍观测恢复才回来——「偶发」形态的
- * 宿主侧源头）。部分失败 = 精确集（成功壳照答，退出中壳本拍缺席）。 */
+ * 观测态三值：port 缺席 = []（无编排面是稳定部署形态——确定无活跃面）；
+ * 探测全部失败（有壳在场但一帧未答）= null（本拍无活跃面数据——观测失败≠
+ * 没在跑；若聚成空集会令 runs/snapshot digest 步进，前端把运行中条目清掉 =
+ * 光环闪烁）。部分失败 = 精确集（成功壳照答，退出中壳本拍缺席）。 */
 export type ActivityProjection = ActivityEntry[] | null;
 
 function activityEntry(agentId: string, conversationId: string, run: RunStateRunBucket | undefined, queue: ActivityEntry['queue'], pending: ActivityEntry['pending']): ActivityEntry {
@@ -127,9 +125,9 @@ function activityEntry(agentId: string, conversationId: string, run: RunStateRun
   };
 }
 
-/** 活跃面读面单源（cr-598 提为共享件；cr-824 批二）：poller 镜像在场 → 读它
- *  （宿主内存，零现探、无观测失败态——cr-802 的 null 两难随失败态一起消解：
- *  镜像不会 null）；缺席 → collectActivity 现探（独立形态/旧接线）。
+/** 活跃面读面单源：poller 镜像在场 → 读它
+ *  （宿主内存，零现探、无观测失败态——镜像不会 null）；缺席 →
+ *  collectActivity 现探（独立形态/旧接线）。
  *  runs/snapshot 直接出分桶；conversation/stats、session/history 经 activeRunsOf
  *  拍平。 */
 export function activityOf(deps: FaceOpsDeps): Promise<ActivityProjection> {
@@ -148,7 +146,7 @@ export function activityOf(deps: FaceOpsDeps): Promise<ActivityProjection> {
 }
 
 /** 在跑 run 集（分桶拍平——只取 run 在场的桶）：conversation/stats 与
- *  session/history 的活跃集口径（cr-1611：两读面载荷形状不变，只换数据源）。 */
+ *  session/history 的活跃集口径。 */
 export async function activeRunsOf(deps: FaceOpsDeps): Promise<Array<{ agentId: string; conversationId: string; runId: string | null; startedAt: number }> | null> {
   const activity = await activityOf(deps);
   if (activity === null) return null;
@@ -158,8 +156,8 @@ export async function activeRunsOf(deps: FaceOpsDeps): Promise<Array<{ agentId: 
 }
 
 /** run-state 回执 → 会话活动条目（现探退路的容错抄写——镜像路径不经此处）：
- *  cr-1611 分桶回执 conversations[] 优先；老壳 runs[]（cr-746 per-门）回填无相位
- *  的桶；更老的单 run 顶层字段兼容。形状不符的条目丢弃。 */
+ *  分桶回执 conversations[] 优先；老壳 runs[] 回填无相位的桶；更老的
+ *  单 run 顶层字段兼容。形状不符的条目丢弃。 */
 function bucketsOfRunState(st: { busy?: unknown; conversationId?: unknown; runId?: unknown; startedAt?: unknown; runs?: unknown; conversations?: unknown } | null, agentId: string): ActivityEntry[] {
   if (Array.isArray(st?.conversations)) {
     return (st.conversations as Array<Record<string, unknown> | null>).flatMap((c) => {
@@ -186,7 +184,7 @@ export async function collectActivity(deps: FaceOpsDeps): Promise<ActivityProjec
   const activity: ActivityEntry[] = [];
   const port = deps.shellPort?.() ?? null;
   if (port === null) return [];
-  // 活壳清单 + 控制通道（cr-675）：优先编排面统一入口（盘上活锁壳——宿主换代
+  // 活壳清单 + 控制通道：优先编排面统一入口（盘上活锁壳——宿主换代
   // 后的孤壳仍在跑 run，活跃面不能因换代而空）；无统一入口时退回句柄池枚举。
   const unified = port.control;
   const shells: Array<{ agentId: string; control(frame: Record<string, unknown>): Promise<unknown> }> = [];
@@ -213,8 +211,7 @@ export async function collectActivity(deps: FaceOpsDeps): Promise<ActivityProjec
 }
 
 /** 定时任务面（ctx.timers = 宿主 timers 行；行缺席 = fail-loud）。条目恒归属
- *  Agent——agentId 必填（cr-1861：全局 owner〔不带 agentId = 全局条目〕与
- *  timer/list〔跨 owner 清单〕随全局定时任务退役） */
+ *  Agent——agentId 必填（全局 owner 与 timer/list 跨 owner 清单不存在） */
 function registerTimers(web: WebFace, ctx: Context): void {
   const timers = (): {
     entries(owner: string): TimerEntry[];
@@ -242,9 +239,8 @@ function registerTimers(web: WebFace, ctx: Context): void {
   });
 }
 
-/** 身份目录面：预设清单（标签轴 cr-484 已退役、tags 目录随 cr-953 退役）。头像
- *  字段与 agents/list 名册同口径（cr-1739：预设不进名册〔cr-607〕，头像经本面
- *  下发——模板自带 / 数据根活体，avatarFieldsOf 单源） */
+/** 身份目录面：预设清单。头像字段与 agents/list 名册同口径（预设不进名册，
+ *  头像经本面下发——模板自带 / 数据根活体，avatarFieldsOf 单源） */
 function registerIdentity(web: WebFace, deps: Pick<FaceOpsDeps, 'dataRoot'>): void {
   web.registerRpc('agents/presets', () => ({
     presets: listTemplates().map((t) => ({
@@ -304,7 +300,7 @@ function registerSkills(web: WebFace, deps: FaceOpsDeps): void {
   web.registerRpc('skills/list', (params) => {
     const p = obj(params);
     const agentId = optStr(p.agentId);
-    // 会话挂载工作区根（cr-627 语义，单源 = ac-host-rows workspace-files.ts）
+    // 会话挂载工作区根（单源 = ac-host-rows workspace-files.ts）
     const wsRoot = conversationWorkspaceRoot(deps.dataRoot, optStr(p.conversationId));
     return {
       skills: {
@@ -322,7 +318,7 @@ function registerSnapshots(web: WebFace, ctx: Context, deps: FaceOpsDeps): void 
   const store = new SnapshotStore({ root: path.join(deps.dataRoot, 'file-snapshots') });
   // 磁盘终版读取（无快照存量文件的重建数据源）：准入闸与 owning 行同源——
   // 上限取 settings.fileSnapshots.maxBytes（缺省 SNAPSHOT_MAX_BYTES）。
-  // cr-1653：实现下沉纯库 SnapshotStore.readCurrent（此前此处与壳内服务各一份）
+  // 实现单源 = 纯库 SnapshotStore.readCurrent
   const limitOf = (): number => {
     const config = ctx.get('config') as { get<T>(key: string): T | undefined } | undefined;
     const layer = config?.get<Record<string, unknown>>('settings.fileSnapshots');
@@ -333,7 +329,7 @@ function registerSnapshots(web: WebFace, ctx: Context, deps: FaceOpsDeps): void 
     store.maxBytes = limitOf();
     return store.readCurrent(absPath);
   };
-  // metaOnly（cr-1822）：文件编辑面板只要路径清单——不逐条读快照全文
+  // metaOnly：文件编辑面板只要路径清单——不逐条读快照全文
   web.registerRpc('fileSnapshots/list', (params) => {
     const p = obj(params);
     return { snapshots: store.list(reqStr(p, 'conversationId'), p.metaOnly === true) };
@@ -355,7 +351,7 @@ function reqHex(source: Record<string, unknown>, key: string, len: 32 | 64): str
   return v;
 }
 
-/** 文件版本链读面（cr-1664）：同一 owning 实现 ac-file-snapshots 的 VersionStore，
+/** 文件版本链读面：同一 owning 实现 ac-file-snapshots 的 VersionStore，
  *  直读落盘链——壳内 fileVersions 行不必在场（版本链是落盘事实）。面板「全时间线」
  *  的数据源：跨会话/跨 Agent 的版本变迁 + 任两版 diff / 单版全文。
  *  agentName 经 displayNameOf（name ?? description）解析；两者皆缺 / 外部修改
@@ -365,8 +361,8 @@ function registerFileVersions(web: WebFace, deps: FaceOpsDeps): void {
   web.registerRpc('fileVersions/chain', (params) => {
     const p = obj(params);
     // 路径口径：absPath 直用；path 绝对形态直用；相对形态按会话挂载工作区 /
-    // Agent 基准解析（resolveWorkspaceFile 单源——workspace/open-local 同源，
-    // cr-827）；定位不到 = 抛（前端视为无链）
+    // Agent 基准解析（resolveWorkspaceFile 单源——workspace/open-local 同源）；
+    // 定位不到 = 抛（前端视为无链）
     const raw = optStr(p.absPath) ?? reqStr(p, 'path');
     let absPath = raw;
     if (!path.isAbsolute(raw)) {
@@ -401,9 +397,9 @@ function registerFileVersions(web: WebFace, deps: FaceOpsDeps): void {
     const before = store.readBlob(pathKey, reqHex(p, 'from', 64));
     const after = store.readBlob(pathKey, reqHex(p, 'to', 64));
     if (before === null || after === null) return { available: false };
-    // 上下文行数 3 = cr-1653 拒绝引导同口径
-    // cr-1827：同一比对结果两形态并出——lines（结构化：kind / 双行号 / 文本，渲染面
-    // 直取，不再从文本反解析）+ diff（文本契约不变：提示词 / 版本保护消费面）
+    // 上下文行数 3 = 拒绝引导同口径
+    // 同一比对结果两形态并出——lines（结构化：kind / 双行号 / 文本，渲染面
+    // 直取，不从文本反解析）+ diff（文本契约不变：提示词 / 版本保护消费面）
     const r = generateDiffLines(before, after, 3);
     return { available: true, lines: r.lines, diff: formatDiffLines(r.lines), added: r.diffAdded, removed: r.diffRemoved };
   });
@@ -477,7 +473,7 @@ function registerSystem(web: WebFace, deps: FaceOpsDeps): void {
   });
 }
 
-/** 事件治理面（cr-826 目录数据化）：policy 写口 + 目录三面。
+/** 事件治理面：policy 写口 + 目录三面。
  *  目录数据源 = tool-catalog.json 快照（生成器真装配 dump——壳树注册面
  *  单源派生）∪ 宿主树活态（宿主自有行现算——两树并集，同名事件
  *  listeners 追加）。治理键 owner 原文两侧一致（fiber 名）。 */
@@ -556,7 +552,7 @@ function registerEvents(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 export const DEFAULT_CATALOG_FILE = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
 
 /**
- * 工作区域（cr-568）：本机目录浏览 / 原生文件夹选择 / 系统打开。
+ * 工作区域：本机目录浏览 / 原生文件夹选择 / 系统打开。
  * 原生编排复用 ac-workspace 的纯模块（native-dialog / native-open——同一实现，
  * 不写第二份平台分支）；preview 无 workspace 行 → 树基准 = 数据根 / Agent 空间。
  */
@@ -574,7 +570,7 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
     }
     const home = process.env.USERPROFILE ?? process.env.HOME;
     if (home !== undefined && fs.existsSync(home)) out.push({ name: '主目录', path: home });
-    // 已登记工作区（cr-583：主线 browseRoots 同义——登记表缺席 = 空集不追加）
+    // 已登记工作区（主线 browseRoots 同义——登记表缺席 = 空集不追加）
     for (const w of listWorkspaces(deps.dataRoot)) out.push({ name: '工作区：' + w.name, path: w.path });
     return out;
   };
@@ -613,8 +609,7 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
 
   // 本地打开文件（系统默认程序）：定位与守卫同读面单源 resolveWorkspaceFile
   //（数据根快路径 → 会话挂载工作区/Agent 基准推导——与 /api/workspace/raw
-  //  同源；前端文件编辑卡传的相对路径按挂载工作区解析，此前恒按数据根
-  // 解析致挂载工作区文件打不开，cr-827）
+  //  同源；前端文件编辑卡传的相对路径按挂载工作区解析）
   web.registerRpc('workspace/open-local', async (params) => {
     const p = obj(params);
     const raw = reqStr(p, 'path');
@@ -635,7 +630,7 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
     return runNativeOpen(file, { select: false });
   });
 
-  // 「打开方式」目标清单（cr-829）：解析 map 投影（每进程一次惰性解析，
+  // 「打开方式」目标清单：解析 map 投影（每进程一次惰性解析，
   // 点击不重探测——纯模块行为面由 open-targets.test.ts 锁）；前端按 kind
   // 过滤（notepad 只能开文件、terminal 只能开目录）
   web.registerRpc('workspace/open-targets', async () => {
@@ -650,7 +645,7 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
     return { targets };
   });
 
-  // 文件关联图标批量查询（cr-833）：树内出现的扩展名清单 → 原生关联图标
+  // 文件关联图标批量查询：树内出现的扩展名清单 → 原生关联图标
   // dataURL（null = 无关联/非 win——前端回落静态表）。ext 白名单拒键注入；
   // 每扩展名一次注册表决议 + 提取，进程内缓存（树刷新零重复查询）。
   web.registerRpc('workspace/assoc-icons', async (params) => {
@@ -665,7 +660,7 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
     return { icons, dirIcon };
   });
 
-  // 指定应用打开（cr-829）：id = 目录表条目；路径定位同 open-local 单源
+  // 指定应用打开：id = 目录表条目；路径定位同 open-local 单源
   // （文件 resolveWorkspaceFile / 目录 = 树基准推导——与 open-dir 同源）。
   // 启动遇 ENOENT 重解析该条目一次（自愈），证不出 → error。
   web.registerRpc('workspace/open-with', async (params) => {
@@ -709,8 +704,7 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
   });
 
   // 本地资源管理器（workspace/open-dir）：workspaceId = 登记工作区；缺席按
-  // 树基准推导（会话挂载工作区 > Agent 空间 > 数据根——与树面板同源，
-  // cr-676；此前恒开 Agent 空间/数据根，登记工作区点了开错文件夹）
+  // 树基准推导（会话挂载工作区 > Agent 空间 > 数据根——与树面板同源）
   web.registerRpc('workspace/open-dir', async (params) => {
     const p = obj(params);
     const workspaceId = optStr(p.workspaceId);
@@ -732,11 +726,11 @@ function registerWorkspace(web: WebFace, deps: FaceOpsDeps): void {
 }
 
 /**
- * 插件目录面（cr-568）：preview 形态的语义裁定——
- *   插件 = **行集条目**（宿主行 + 壳行），第三方代码零宿主驻留（R0a）；
+ * 插件目录面：preview 形态的语义裁定——
+ *   插件 = **行集条目**（宿主行 + 壳行），第三方代码零宿主驻留；
  *   builtin 组 = 行集目录（assembled = 该行在宿主树），local 组 = 安装态 +
  *   待审暂存；plugin/load|unload 在宿主无意义（装载发生在壳 boot），patch-*
- *   机制已整体退役（cr-485）——两条都以可读原因 fail-loud，不空转。
+ *   机制不存在（行集偏好走 rows/*）——这些入口都以可读原因 fail-loud，不空转。
  */
 function registerPlugin(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   const registry = (): {
@@ -785,19 +779,19 @@ function registerPlugin(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   });
 
   web.registerRpc('plugin/load', () => {
-    throw new Error('宿主不装载第三方代码（R0a）：preview 的插件装载发生在壳 boot（安装态 → 行集条目 → 壳内动态 import）。请用 plugin/stage → plugin/approve 安装。');
+    throw new Error('宿主不装载第三方代码：插件装载发生在壳 boot（安装态 → 行集条目 → 壳内动态 import）。请用 plugin/stage → plugin/approve 安装。');
   });
   web.registerRpc('plugin/unload', () => {
     throw new Error('宿主不驻留第三方代码，无「卸载已装载实例」语义：永久卸载用 plugin/uninstall；会话级装卸由壳内 plugin-dev 行的工具面完成。');
   });
   for (const method of ['plugin/patch-list', 'plugin/patch-set', 'plugin/patch-reset']) {
     web.registerRpc(method, () => {
-      throw new Error('patch 机制已整体退役（cr-485）：行集偏好改用 rows/list|rows/set|rows/reset（恒冷生效）。');
+      throw new Error('patch 机制已退役：行集偏好改用 rows/list|rows/set|rows/reset（恒冷生效）。');
     });
   }
 }
 
-/** 发现面回包：models = 裸名清单（既有消费方口径不变——ChatInput 菜单补拉 / Agent 面）；modelMeta = 端点暴露的上下文窗口（cr-1881） */
+/** 发现面回包：models = 裸名清单（既有消费方口径不变——ChatInput 菜单补拉 / Agent 面）；modelMeta = 端点暴露的上下文窗口 */
 interface DiscoveredModels {
   models: string[];
   modelMeta: Record<string, { contextWindow?: number } | undefined>;
@@ -816,11 +810,11 @@ type ListModelsParams = { api_key?: string; headers?: Record<string, string>; si
 
 /**
  * 模型清单探测：按连接协议直构协议库 listModels（端点路径 / 鉴权头 / 响应
- * 形状的单源在协议库，cr-1881 归一）。此前宿主自写 openai-compat 形态的
- * GET <base>/models + Bearer：anthropic / gemini / ollama 原生协议连接的
- * 「读取模型」恒 404，连接的 headers / authHeader（Azure api-key 形态）不带
- * ——同一次收口。容量元数据随条目回填 modelMeta（端点未暴露的协议为空）；
- * 未知协议按 openai-compat（配置校验在池注册行 fail-loud，此处只是兜底）。
+ * 形状的单源在协议库——宿主不自写 GET <base>/models + Bearer，否则
+ * anthropic / gemini / ollama 原生协议恒 404，且连接的 headers / authHeader
+ * （Azure api-key 形态）不带。容量元数据随条目回填 modelMeta（端点未暴露
+ * 的协议为空）；未知协议按 openai-compat（配置校验在池注册行 fail-loud，
+ * 此处只是兜底）。
  */
 async function discoverModels(conn: {
   protocol: string;
@@ -834,7 +828,7 @@ async function discoverModels(conn: {
   const opts = { baseUrl: conn.baseUrl, headers: conn.headers };
   let entries: LlmModelEntry[];
   switch (conn.protocol) {
-    // authHeader：anthropic 库自 cr-1910 消费（'authorization' = Bearer 网关）
+    // authHeader：anthropic 库消费（'authorization' = Bearer 网关）
     case 'anthropic': entries = await list(new AnthropicCompletions({ ...opts, ...(conn.authHeader ? { authHeader: conn.authHeader as 'x-api-key' | 'authorization' } : {}) })); break;
     case 'gemini': entries = await list(new GeminiCompletions(opts)); break;
     case 'ollama': entries = await list(new OllamaCompletions(opts)); break;
@@ -895,8 +889,8 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   });
 
   // 免注册探测（新建弹窗「填 Key 即读清单」）：base_url + api_key 直调，不落缓存。
-  // protocol 缺省 openai-compat（cr-39 协议多态）；authHeader / headers 随表单草稿
-  // 透传（Azure api-key 形态 / 网关自定义头——cr-1881，与注册路径同取连接参数）
+  // protocol 缺省 openai-compat；authHeader / headers 随表单草稿透传
+  //（Azure api-key 形态 / 网关自定义头——与注册路径同取连接参数）
   web.registerRpc('llm/probe-models', async (params) => {
     const p = obj(params);
     return discoverModels({
@@ -933,11 +927,11 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       authHeader: typeof e.authHeader === 'string' && e.authHeader ? e.authHeader : undefined,
     });
     if (found.models.length === 0) throw new Error('清单端点未返回模型：' + name);
-    // 回写合并（cr-1580 2026-12-04）：models 不只是发现缓存——条目还承载手配
-    // 元数据（vision/hidden/manual）与手工条目。既有项原样保留，端点新暴露的
-    // 名字追加（端点带容量即对象形态 {model, contextWindow}，否则裸名——此前裸名
-    // 清单整表覆盖 = 刷新后不保存即丢全部视觉/隐藏标志）；既有项未声明窗口而端点
-    // 暴露 → 只补缺不覆盖（手配是刻意声明：网关侧收紧 / 纠正，cr-1881）
+    // 回写合并：models 不只是发现缓存——条目还承载手配元数据（vision/hidden/manual）
+    // 与手工条目。既有项原样保留，端点新暴露的名字追加（端点带容量即对象形态
+    // {model, contextWindow}，否则裸名——整表覆盖会丢光全部视觉/隐藏标志）；
+    // 既有项未声明窗口而端点暴露 → 只补缺不覆盖（手配是刻意声明：网关侧收紧 /
+    // 纠正）
     const known = new Map(normalizePoolModels(e.models).map((m) => [m.model, m] as const));
     const merged: unknown[] = (Array.isArray(e.models) ? e.models : []).map((raw) => {
       const k = known.get(typeof raw === 'string' ? raw : String((raw as { model?: unknown }).model ?? ''));
@@ -953,12 +947,11 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     return found;
   });
 
-  // 视觉能力探测（cr-1580 2026-12-04 补注册）：原实现住主线 ac-web-api，
-  // cr-696 旧树退役随包删除，而前端调用面（ui-llm-pool probeLlmVision）一直
-  // 在、失败被静默吞——此后新发现的模型不再被自动标视觉，附件在适配层按
-  // fail-closed 剥离（多模态模型「看不到图片」）。宿主无 ctx.llm（池在壳内）：
-  // 按连接协议直构协议库（探测实现单源——1×1 PNG 最小请求三态：2xx 收图 /
-  // 400 拒图 / 其余未知不猜；cr-1910 起 anthropic 协议同样可探测）。
+  // 视觉能力探测：宿主无 ctx.llm（池在壳内），按连接协议直构协议库（探测实现
+  // 单源——1×1 PNG 最小请求三态：2xx 收图 / 400 拒图 / 其余未知不猜；openai-compat
+  // 与 anthropic 协议可探测）。前端调用面（ui-llm-pool probeLlmVision）失败被
+  // 静默吞——本面缺席即新发现模型漏标视觉，附件在适配层按 fail-closed 剥离
+  // （多模态模型「看不到图片」）。
   //   · 免注册（base_url + api_key）：新建弹窗保存前可用，不落任何状态
   //     （仅 openai-compat 线格式——前端此路径不带协议）；
   //   · 注册（provider = 池条目名）：连接参数取 config 条目，api_key 取凭据
@@ -990,7 +983,6 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       const entryKey = createPoolCredentials(deps.dataRoot).get('POOL:' + name) || undefined;
       // 探测实现按协议分发（探测图与三态判定在协议库单源）：openai-compat /
       // anthropic 可探测；gemini / ollama 库尚无 probeVision → fail-loud 请手标
-      //（cr-1910 前此处只认 openai-compat——anthropic 连接的新模型永远标不上视觉）
       if (protocol === 'anthropic') {
         client = new AnthropicCompletions({
           baseUrl: e.base_url,
@@ -1031,11 +1023,10 @@ function registerLlm(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 }
 
 // ============================================================
-// 会话计量 + 运行矩阵（cr-574）：宿主聚合面——对齐主线 ac-web-api
+// 会话计量 + 运行矩阵：宿主聚合面——对齐主线 ac-web-api
 // sessionTokensPayload 与 runs/snapshot 口径，数据源换 preview 拓扑：
 //   session/tokens → 索引活跃代合计 / 账本回放估算（contextTokens）+
-//                    usage 覆盖轨 P + P+delta 锚（热面；compactions 走 detail，
-//                    cr-1838）
+//                    usage 覆盖轨 P + P+delta 锚（热面；compactions 走 detail）
 //   runs/snapshot  → user 会话目录扫描（stat 指纹 + 展开读）+
 //                    活壳 run-state 控制帧（活跃 run 集）+ digest 短路
 // ============================================================
@@ -1052,13 +1043,13 @@ function hashFingerprint(s: string): string {
 
 function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   /** 会话的承载 Agent（agent 域账本在场者——预算分母与回执归属解析）。
-   *  journal-only 域也认（cr-714）：会话零终稿（崩溃孤儿 run 只有 journal
+   *  journal-only 域也认：会话零终稿（崩溃孤儿 run 只有 journal
    *  步行）时 messages.jsonl 可能缺席——计量与 KV 走势仍在 journal。 */
   const owningAgentOf = (conversationId: string): string | undefined => {
     let agents: fs.Dirent[] = [];
     try { agents = fs.readdirSync(path.join(deps.dataRoot, 'agents'), { withFileTypes: true }); } catch { return undefined; }
     for (const a of agents) {
-      // cr-1344：user 域是收信镜像账本（非承载 Agent）——恒非 owning
+      // user 域是收信镜像账本（非承载 Agent）——恒非 owning
       if (a.name === 'user' || !a.isDirectory()
         || !fs.existsSync(path.join(deps.dataRoot, 'agents', a.name, 'sessions', conversationId))) {
         continue;
@@ -1068,7 +1059,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     return undefined;
   };
 
-  /** 回放口径会话估算（cr-714：主线 estimateReplayTokens 同源）：agent 域
+  /** 回放口径会话估算（主线 estimateReplayTokens 同源）：agent 域
    *  账本 = 完整事实源（入站 user 行 + 自著行含物化段行 steps 轨迹——与
    *  主线 records() 同形状），viewer = 承载 Agent（自著行按注入形状展开
    *  工具调用/结果/reasoning）；概要头计入（与归档阈值同口径，会话占用
@@ -1078,17 +1069,16 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     let agentRows = 0;
     for (const dir of conversationDirs(deps.dataRoot, conversationId, { includeJournalOnly: true, redirect: 'session' })) {
       const domain = path.basename(path.dirname(path.dirname(dir)));
-      // cr-1344：user 域（收信账本）不进 LLM 回放计量——foldLlmReplay 单域
-      // 读语义对齐（回放占用 = agent 域事实；user 域行是投递镜像，计入即双计）
+      // user 域（收信账本）不进 LLM 回放计量——foldLlmReplay 单域读语义
+      // 对齐（回放占用 = agent 域事实；user 域行是投递镜像，计入即双计）
       if (domain === 'user') continue;
       const { rows } = readLedger(dir);
       agentRows += rows.length;
       const facts = readDomainFacts(dir, domain);
-      // cr-1245 B2 投影单源：shadow 过滤 + 伪行合成（版本判据 = 行面，
-      // cr-1214——此前本面只判 facts.version 漏混合会话伪行）全在
-      // ac-archive-core replayProjection（activeOnly 恒 true——回落路径
-      // 与索引 activeContextTokens 口径对齐，cr-1191）。摘要头恒 null
-      //（cr-1274 V3 单源——archive-summary 行正文在 picked 内计量）。
+      // 投影单源：shadow 过滤 + 伪行合成（版本判据 = 行面，不只看
+      // facts.version——混合会话亦有伪行）全在 ac-archive-core replayProjection
+      //（activeOnly 恒 true——回落路径与索引 activeContextTokens 口径对齐）。
+      // 摘要头恒 null（archive-summary 行正文在 picked 内计量）。
       const proj = replayProjection(rows, facts, null, {
         activeOnly: true,
         viewer: agentId ?? domain,
@@ -1096,18 +1086,18 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       total += replayTokensFor(proj, agentId ?? domain);
     }
     if (agentRows > 0) return total;
-    // 终稿层直估（cr-973 读时投影——agent 域无行 = 空会话，0）
+    // 终稿层直估（读时投影——agent 域无行 = 空会话，0）
     return projectUserReplay(deps.dataRoot, conversationId)
       .reduce((n: number, r: { content: string }) => n + estimateTokens(r.content), 0);
   };
 
-  /** 归档预算分母（cr-1548/1549/1556：解析链与 shell archive budgetsFor 同源
+  /** 归档预算分母（解析链与 shell archive budgetsFor 同源
    * resolveArchiveBudgets——会话级 conv-settings 上限、机制桶档键（self /
    * group / reception：Agent 层 → 全局层 → 档缺省）仪表同样识别；全局
    * settings.archive 与 Agent 单元文件分层传入，合成归解析单源；各层取数经
-   * settingLayers 读取器与 shell 侧同形——cr-1561。Agent 层保持单元文件直读
+   * settingLayers 读取器与 shell 侧同形。Agent 层保持单元文件直读
    *（配置轴 = 文件文集，与 shell archiveSettingsOf 同源——不经注册表内存态） */
-  /** 预算分母解析链的拍级缓存键（cr-1855 热力矩阵：账本行逐行解析分母时，与账本
+  /** 预算分母解析链的拍级缓存键（热力矩阵：账本行逐行解析分母时，与账本
    *  无关的三项输入按拍一次——Agent 单元文件读 ~2.7ms/次、群名册目录扫 ~0.4ms/次、
    *  全局 settings 深拷贝；203 行逐行调 ≈ 620ms/拍，拍级缓存后只剩会话级 conv-settings
    *  与机制桶判定。单次调用（session/tokens）不传缓存——每拍一建，拍内配置编辑不反映，
@@ -1119,7 +1109,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     return beat.get(key) as T;
   };
   /**
-   * 会话生效模型（cr-1876，仪表分母钳位用）：与壳侧 conversation.modelRefFor 同一求值序
+   * 会话生效模型（仪表分母钳位用）：与壳侧 conversation.modelRefFor 同一求值序
    * （会话模型 conv-settings effective > Agent 配置 model/provider > 池回落）。宿主无会话
    * 服务——两进程各自算自己需要的那份（与 archive 行 estimateOf 注释同口径，不跨进程递话）。
    * 模型不可辨（Agent 配置缺席 / 'mock' 占位 / 无池回落）= undefined → 不钳。
@@ -1156,7 +1146,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     const unit = agentId === undefined
       ? undefined
       : beatGet(beat, 'agent:' + agentId, () => recordOf(readAgentConfig(deps.dataRoot, agentId)?.settings?.archive));
-    // 模型窗口钳位（cr-1876）：min(配置, 模型窗口)——窗口 = min(池手配 contextWindow, 壳侧
+    // 模型窗口钳位：min(配置, 模型窗口)——窗口 = min(池手配 contextWindow, 壳侧
     // 400 自学习 agents/<id>/archive-model-windows.json) 或未知假定 256K；与壳侧 budgetsFor
     // 同一合成函数，分母不与触发口径走散。学习记录读面缺席 = 空表。
     const learned = beatGet(beat, 'learned:' + (agentId ?? ''), () => {
@@ -1189,15 +1179,14 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     }, modelWindow).maxContextTokens;
   };
 
-  // 会话 Token 仪表（cr-714 根修；cr-1160 三口径收敛；cr-1838 热/冷拆分）：
-  // 热面（每次收束/切换/轮询都走）= 索引活跃代合计（activeContextTokens，
-  // 压缩边界已滤、与 LLM 注入同向）+ usage 覆盖轨单键 + P+delta 锚 + 预算
-  // 分母 + 非空判定；索引行缺席/未入账回落 replayTokensOf 全量盘读（保守
-  // 上界，行为等价降级）。冷面 = detail:true 才附 compactions（弹层「压缩
-  // 历史」区数据源——compactionFactsOf 自带刷新，与热面刷新二选一）。
-  // cr-1838 前每次调用附带：compactionFactsOf 二次刷新、byConversation 全表
-  // 拷贝取一键、projectUserReplay 全读仅为数消息、owningAgentOf 全 agent
-  // 扫描（直答形态前端不传 agentId 时）——头部小 chip 每步付整个看板的钱。
+  // 会话 Token 仪表：热面（每次收束/切换/轮询都走）= 索引活跃代合计
+  // （activeContextTokens，压缩边界已滤、与 LLM 注入同向）+ usage 覆盖轨单键
+  // + P+delta 锚 + 预算分母 + 非空判定；索引行缺席/未入账回落 replayTokensOf
+  // 全量盘读（保守上界，行为等价降级）。冷面 = detail:true 才附 compactions
+  // （弹层「压缩历史」区数据源——compactionFactsOf 自带刷新，与热面刷新二选一）。
+  // 热面不得附带冷面工作（compactionFactsOf 二次刷新、byConversation 全表拷贝
+  // 取一键、全量 projectUserReplay、owningAgentOf 全 agent 扫描）——头部小
+  // chip 每步不应付整个看板的钱。
   web.registerRpc('session/tokens', (params) => {
     const p = obj(params);
     const conversationId = reqStr(p, 'conversationId');
@@ -1217,7 +1206,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     let compactions: CompactionFact[] = [];
     if (idx !== undefined) {
       try {
-        // 刷新二选一（cr-1160 顺序敏感同源——先刷新后读值，首访不回落全量盘读）：
+        // 刷新二选一（顺序敏感——先刷新后读值，首访不回落全量盘读）：
         // 热面自刷 refresh:true = 增量对账（已入账会话 = stat + 尾读，与
         // session/history 的 fingerprintOf 同款惰性对账；首访 = 全量建索引）；
         // detail 走 compactionFactsOf（内部自带 refreshConversation）。
@@ -1229,7 +1218,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     }
     if (promptTokens === null) promptTokens = replayTokensOf(conversationId, agentId);
     if (speechCount === undefined) speechCount = projectUserReplay(deps.dataRoot, conversationId).length;
-    // 覆盖轨 P = usage 桶 lastContextPrompt（单键直取，cr-1838）；桶缺席
+    // 覆盖轨 P = usage 桶 lastContextPrompt（单键直取）；桶缺席
     //（usage 行未装 / 会话未入账）回退 journal-settled 盘读取末 run prompt。
     let lastRunPrompt = 0;
     const usage = ctx.get('usage') as
@@ -1246,11 +1235,11 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
         }
       }
     }
-    // P+delta 外推面（cr-1194）：P = usage 桶 lastContextPrompt（usage.prompt
+    // P+delta 外推面：P = usage 桶 lastContextPrompt（usage.prompt
     // 覆盖轨 = 末步 prompt，天然含 system/工具定义/模板/本 run 轨迹全部真实
     // 开销）；锚/delta 由索引锚面给（跨代守卫在彼——末次 run 的 LLM 首调
-    // 不晚于末代 compaction 即 null，cr-2028）。P 无效（0/无计量）或锚面缺席 = pdelta 不出场，前端回落
-    // 净估算（cr-1193 降级路径）。
+    // 不晚于末代 compaction 即 null）。P 无效（0/无计量）或锚面缺席 = pdelta
+    // 不出场，前端回落净估算（降级路径）。
     let pdelta: { prompt: number; estSince: number } | undefined;
     if (lastRunPrompt > 0) {
       try {
@@ -1259,9 +1248,9 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       } catch { /* 索引故障回落净估算 */ }
     }
     const maxContextTokens = archiveBudgetOf(agentId, conversationId);
-    // 载荷只带前端消费面（cr-1838：usagePercent / status / avg* / estimated* /
-    // cache 在 TokenGauge 侧均无读点——比例与档位前端按含固定开销的分子本地
-    // 算，cache 面随 cr-232 删「最近一次」行后已是死数据）。
+    // 载荷只带前端消费面（usagePercent / status / avg* / estimated* / cache 在
+    // TokenGauge 侧均无读点——比例与档位前端按含固定开销的分子本地算，cache
+    // 面是死数据）。
     return {
       conversationId,
       /** 发言行数（索引口径跨域镜像近似——前端只作非空判定） */
@@ -1270,16 +1259,16 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       maxContextTokens,
       ...(agentId !== undefined ? { agentId } : {}),
       ...(pdelta !== undefined ? { pdelta } : {}),
-      // cr-1160 §2.8 展示面：压缩史（每代时刻/摘要长/stats）——detail 才附
+      // 压缩史（每代时刻/摘要长/stats）——detail 才附
       ...(detail && compactions.length > 0 ? { compactions } : {}),
     };
   });
 
-  // KV 缓存率走势（cr-714 去 stub）：ac-usage timeline 留存的透传面——每点
-  // = 一次有计量的 LLM 调用（步），运行中 run 拼接 pending 尾段（步收束即
-  // 可见，cr-251）；重启由审计流水回放重建。记账户号桶键 = 会话键本身
-  //（usage 自报信 conversationId 原样）。usage 行缺席 = 空序列（前端空态）。
-  // 点带 prompt（cr-761）= 本步请求真实上下文 token——上下文占用的实时
+  // KV 缓存率走势：ac-usage timeline 留存的透传面——每点 = 一次有计量的
+  // LLM 调用（步），运行中 run 拼接 pending 尾段（步收束即可见）；重启由审计
+  // 流水回放重建。记账户号桶键 = 会话键本身（usage 自报信 conversationId 原样）。
+  // usage 行缺席 = 空序列（前端空态）。
+  // 点带 prompt= 本步请求真实上下文 token——上下文占用的实时
   // 驱动信号（TokenGauge 运行中以最新步 prompt 展示）。
   web.registerRpc('session/kv-timeline', (params) => {
     const conversationId = reqStr(obj(params), 'conversationId');
@@ -1295,23 +1284,23 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   // 运行矩阵快照（主线 runs/snapshot 同构）：指纹阶段只 stat（零文件读）；
   // 活跃面 = 活壳 run-state 帧（有活动的会话才成桶——run / 排队 / 等人；闲壳在跑不算）。
   // digest 短路：请求带上一轮 digest 且当前一致 → unchanged 轻载荷。
-  // cr-980 性能收口（perf-followups 2026-11-10 #1-#3）：
-  //   · single-flight——冷启动期并发调用共享同一趟扫描（曾 5 路并发各 ~8s
-  //     全量展开在单线程宿主上串行叠加，把 singles/list 与首批轻 RPC 拖住）；
+  // 性能约束：
+  //   · single-flight——冷启动期并发调用共享同一趟扫描（否则多路并发各做全量
+  //     展开，在单线程宿主上串行叠加，把 singles/list 与首批轻 RPC 拖住）；
   //   · boot 即预热一趟——首屏 RPC 到达时 memo / 索引账面已热；
   //   · 指纹源优先 sessionIndex 行账面（零盘 IO）：变更面（running 集 ∪
   //     近期 running 余温 ∪ 未入账新会话）定向 stat 入账；行缺席回落全量
   //     stat 扫；周期空闲对账兜底外部写（crash 壳收束尾部 / 绕过通知的写）。
-  // cr-1854 双账本：载荷 = 账本行 ledgers[]（对桶会话 × 账本持有人域——矩阵格
+  // 双账本：载荷 = 账本行 ledgers[]（对桶会话 × 账本持有人域——矩阵格
   //   (行,列) = 行端点账本中的该会话：发言 / 时间窗 / 字节 / 活跃时刻；两端账本
-  //   各算各的，上下三角不再对称）。展开对桶会话 + 在册群成员流（cr-2025：格
+  //   各算各的，上下三角不对称）。展开对桶会话 + 在册群成员流（格
   //   (成员, 群) = 该成员在群内的私有流账本——群具备轨迹，故入列轴；孤儿流不入；
   //   singles 读面另有归属，旧全量 conversations[] 无读侧）；messageCount / windows =
   //   sessionIndex 账本级 SQL 只读聚合（行摘除 = 0 / 缺省，色阶回退总量）；
   //   时间窗随墙钟老化 → 指纹带 5 分钟时间桶。
-  // cr-1855 上下文热力：账本行附 contextTokens（ledgerStats 活跃代估算）+ maxContextTokens
-  //   （archiveBudgetOf 同链，拍级缓存——账本无关输入每拍一次）；user 镜像账本（cr-1344
-  //   收信域）不带——无 LLM 上下文。预算配置编辑不进指纹，分母新鲜度上限 = 时间桶。
+  // 上下文热力：账本行附 contextTokens（ledgerStats 活跃代估算）+ maxContextTokens
+  //   （archiveBudgetOf 同链，拍级缓存——账本无关输入每拍一次）；user 镜像账本
+  //   （收信域）不带——无 LLM 上下文。预算配置编辑不进指纹，分母新鲜度上限 = 时间桶。
 
   let lastRunsDigest: string | null = null;
   /** 近期活跃会话余温集（cid → 最近在 running 集的时刻）：run 收束发生在
@@ -1330,12 +1319,12 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   > => {
     // 会话目录单趟枚举（readdir only——指纹 / stat 面共用；目录缺席容错）
     const dirsByConv = scanConversationDirs(deps.dataRoot);
-    // 群面（cr-579）：groups/<gid>/group.json 扫描（主线 ctx.group.list 同源形状）
+    // 群面：groups/<gid>/group.json 扫描（主线 ctx.group.list 同源形状）
     const groups = listGroupConfigs(deps.dataRoot);
-    // 活跃面（cr-598 共享件；cr-824 批二 poller 镜像优先、现探仅退路；cr-1611
-    // 分桶：run / queue / pending 一贯到载荷）。观测失败（null，cr-802——仅现探
-    // 退路可达）= 本拍无活跃面数据：跳过 digest 步进、响应沿用上次投影——观测
-    // 抖动不得表现成「运行中条目清空再回来」的光环闪烁。
+    // 活跃面（共享件：poller 镜像优先、现探仅退路；分桶：run / queue / pending
+    // 一贯到载荷）。观测失败（null——仅现探退路可达）= 本拍无活跃面数据：跳过
+    // digest 步进、响应沿用上次投影——观测抖动不得表现成「运行中条目清空再回来」
+    // 的光环闪烁。
     const activity = await activityOf(deps);
     if (activity === null) {
       return { unchanged: true, digest: lastRunsDigest ?? '', generatedAt: Date.now() };
@@ -1343,12 +1332,12 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     // 在跑 run 面（run 在场的桶）——余温 / 指纹变更面的「running 集」口径不变
     const running = activity.filter((a) => a.run !== undefined);
 
-    // ---- 会话清单与指纹源（cr-973 viewer 停写）：agent 域账本是事实源 ----
+    // ---- 会话清单与指纹源：agent 域账本是事实源 ----
     // sessionIndex 行在场 → files 表账面聚合（零盘 IO）+ 变更面定向 stat
     // 入账；行缺席（摘行/独立形态）→ 全量 stat 扫回落（时间片让出，慢但
-    // 同构——插槽-插头验收：摘行读面降级不空转）。
+    // 同构——摘行读面降级不空转）。
     const index = ctx.get('sessionIndex') as SessionIndexStatsFace | undefined;
-    // 账本级（cr-1854）：cid × domain（账本持有人）——同一对桶会话两端账本各一行
+    // 账本级：cid × domain（账本持有人）——同一对桶会话两端账本各一行
     const convsMeta: Array<{ cid: string; domain: string; size: number; mtimeMs: number }> = [];
     let windowBucket = '';
     if (index !== undefined) {
@@ -1402,7 +1391,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 
     const fingerprint = [
       convsMeta.map((c) => c.cid + '@' + c.domain + ':' + c.size + ':' + c.mtimeMs).sort().join('|'),
-      // cr-1611：相位 / 工具名 / since / 排队 id / 等人 id 进指纹（只在转移时变）；
+      // 相位 / 工具名 / since / 排队 id / 等人 id 进指纹（只在转移时变）；
       // step 不进（否则每步推整份载荷）
       activity.map((a) => a.agentId + '@' + a.conversationId + '#'
         + (a.run !== undefined
@@ -1415,12 +1404,12 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     ].join('::');
     const digest = hashFingerprint(fingerprint);
     lastRunsDigest = digest;
-    // 账本级展开（cr-1854）：两段 ~ 键形的会话——对桶会话照旧；g- 开头 = 群成员流
+    // 账本级展开：两段 ~ 键形的会话——对桶会话照旧；g- 开头 = 群成员流
     // g-<gid>~<member>（parseKey 落 pair，left = 群 id），仅当 left 命中在册群 id 集合才入
-    //（cr-2025）——孤儿流（群已注销、目录残留）不入，与 activity 分类同以在册为准。
+    //——孤儿流（群已注销、目录残留）不入，与 activity 分类同以在册为准。
     // messageCount / windows = sessionIndex 账本级 SQL 只读聚合（未入账 = 0 / 缺省——轮询 /
     // 帧驱动 / warm-up 三通道分钟内补齐，冷首拍短暂；行摘除 = 无统计面，色阶回退总量）；
-    // size / updatedAt = 该域三源文件账面。时间片让出保留（cr-980 #2）。
+    // size / updatedAt = 该域三源文件账面。时间片让出保留。
     const groupIds = new Set(groups.map((g) => g.id));
     const inMatrix = (cid: string): boolean => {
       const shape = parseKey(cid);
@@ -1438,9 +1427,9 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       ledgers.push({
         conversationId: c.cid, domain: c.domain, messageCount: stat?.speech ?? 0, size: c.size, updatedAt: c.mtimeMs,
         ...(stat !== undefined ? { windows: stat.windows } : {}),
-        // 上下文热力度量（cr-1855）：分母 = 持有人 Agent 的归档预算上限（索引在场才算——无索引
+        // 上下文热力度量：分母 = 持有人 Agent 的归档预算上限（索引在场才算——无索引
         // 行即无分子），分子 = 该账本活跃代估算（未入账缺省 → 前端「索引未入账」）；user 镜像
-        // 账本（cr-1344 收信域）无 LLM 上下文——两者都不带（前端留空，不按缺省预算算占比）
+        // 账本（收信域）无 LLM 上下文——两者都不带（前端留空，不按缺省预算算占比）
         ...(index !== undefined && c.domain !== 'user'
           ? { maxContextTokens: archiveBudgetOf(c.domain, c.cid, budgetBeat), ...(stat !== undefined ? { contextTokens: stat.contextTokens } : {}) }
           : {}),
@@ -1456,8 +1445,8 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       generatedAt: Date.now(),
       ledgers,
       activity,
-      // 群面（cr-579）：主线 runs/snapshot groups 同形——在册群全体进矩阵列轴（cr-2025：
-      // 成员流账本的列端点；members 随载，群读面同源）
+      // 群面：主线 runs/snapshot groups 同形——在册群全体进矩阵列轴（成员流
+      // 账本的列端点；members 随载，群读面同源）
       groups: groups.map((g) => ({
         groupId: g.id,
         name: g.name,
@@ -1467,7 +1456,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     };
   };
 
-  // single-flight（cr-980 #1）：在途 Promise 共享——并发调用等同一趟；航班
+  // single-flight：在途 Promise 共享——并发调用等同一趟；航班
   // 落定即释放（下一拍重算指纹——digest 的新鲜度按拍维持，不缓存载荷）。
   let snapFlight: Promise<Awaited<ReturnType<typeof computeSnapshot>>> | null = null;
   const snapshotOnce = (): Promise<Awaited<ReturnType<typeof computeSnapshot>>> => {
@@ -1487,11 +1476,11 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     return result;
   });
 
-  // boot 预热（cr-980 #1）：注册即发一趟——首屏 RPC 到达前完成 memo / 索引
-  // 账面的冷填充（首调用直接 join 本航班）。不 await：boot 继续走，扫描
-  // 时间片让出不挡装配；预热无观测面，失败静默。
-  // cr-1185：预热航班收尾接名册 warm-up（首屏 session/roster 通常已暖）。
-  // 尾链自带兜底（桩 ctx 无 get 的测试面不产 unhandled——预热本就静默）。
+  // boot 预热：注册即发一趟——首屏 RPC 到达前完成 memo / 索引账面的冷填充
+  // （首调用直接 join 本航班）。不 await：boot 继续走，扫描时间片让出不挡
+  // 装配；预热无观测面，失败静默。预热航班收尾接名册 warm-up（首屏
+  // session/roster 通常已暖）；尾链自带兜底（桩 ctx 无 get 的测试面不产
+  // unhandled——预热本就静默）。
   void snapshotOnce()
     .catch(() => undefined)
     .then(() => {
@@ -1500,7 +1489,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     })
     .catch(() => undefined);
 
-  // 周期空闲对账（cr-980 #3 外部写兜底）：全量 stat 入账一轮——crash 壳
+  // 周期空闲对账（外部写兜底）：全量 stat 入账一轮——crash 壳
   // 收束尾部 / 绕过通知的外部写（digest 新鲜度上限 = 对账周期 + 一拍）。
   // unref：纯后台兜底不续命进程（测试 / 独立形态）。
   const reconcile = async (): Promise<void> => {
@@ -1520,15 +1509,14 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
       for (const row of index.catalog()) {
         if (!dirs.has(row.conv)) index.drop(row.conv);
       }
-      // cr-1185 名册罗盘缺口填充：stat 对账后跑一趟（boot 预热之外的常规
+      // 名册罗盘缺口填充：stat 对账后跑一趟（boot 预热之外的常规
       // 兜底——外部写绕过帧驱动的会话由此在分钟级补齐）。增量语义：无
       // 缺口时零成本；缺口面通常只在冷启动后首轮出现。
       await warmRoster(index);
     } catch { /* 数据根暂不可访问（测试清理竞态）——下轮再试 */ }
   };
-  // cr-1185 名册 warm-up（性能修复后形态）：**全量对账逐会话分片**——
-  // 全量版 rosterGaps 曾是秒级同步段（千级会话全量 stat 扫），在 RPC 路径
-  // 冻结宿主 ~6s。循环体：枚举（零 stat）→ 逐会话 rosterGapOf（单会话
+  // 名册 warm-up：**全量对账逐会话分片**——千级会话全量 stat 扫是秒级同步段
+  //（曾把宿主在 RPC 路径冻结 ~6s）。循环体：枚举（零 stat）→ 逐会话 rosterGapOf（单会话
   // stat，微秒级）→ 缺口 refreshConversation；12ms 时间片让出（SLICE_MS
   // 同款纪律）。孤儿行（目录已消失）随 drop 清。有填充才广播
   // session/roster-warmed——冷态拉过 session/roster 的前端借此帧重拉。
@@ -1561,7 +1549,7 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   (reconcileTimer as { unref?: () => void }).unref?.();
 }
 
-/** 模型额度 / 余额（cr-1959）：宿主按 config.llmProviders 枚举连接，凭据走池侧信道
+/** 模型额度 / 余额：宿主按 config.llmProviders 枚举连接，凭据走池侧信道
  *  POOL:<名>（与 llm/models 同源），喂 ac-quota 适配器归一化。参数 provider 可选（指定
  *  连接）；不传 = 全部可识别连接并行查，单条失败收敛为 status=error（前端按三态呈现，
  *  失败不当零）。 */
@@ -1605,14 +1593,14 @@ export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): 
   registerRunsFace(web, ctx, deps);
 }
 
-// ---- runs/snapshot 支撑件（cr-980）----
+// ---- runs/snapshot 支撑件----
 
-/** 时间片让出阈值（~12ms——批粒度计数让出的替代：冷扫描按墙钟切片，
- *  不独占宿主事件循环，首批轻 RPC 不再排队秒级） */
+/** 时间片让出阈值（~12ms）：冷扫描按墙钟切片，不独占宿主事件循环，
+ *  首批轻 RPC 不排队秒级。 */
 const SLICE_MS = 12;
 
 /** 会话目录单趟枚举（conv → 源目录集，readdir only 零 stat）：
- *  agents 各域 sessions（cr-998 viewer 兼容窗退役——消息流单源 agent 域）。 */
+ *  agents 各域 sessions（消息流单源 agent 域）。 */
 function scanConversationDirs(dataRoot: string): Map<string, string[]> {
   const dirsByConv = new Map<string, string[]>();
   const agentsRoot = path.join(dataRoot, 'agents');
@@ -1640,16 +1628,16 @@ interface SessionIndexStatsFace {
   refreshStats(convId: string): void;
   /** files 表按 conv 聚合（零盘 IO——周期对账清账用） */
   catalog(): Array<{ conv: string; size: number; mtimeMs: number }>;
-  /** files 表按 conv×domain 聚合（零盘 IO——账面新鲜度由 refreshStats 维护；cr-1854） */
+  /** files 表按 conv×domain 聚合（零盘 IO——账面新鲜度由 refreshStats 维护） */
   ledgerCatalog(): Array<{ conv: string; domain: string | null; size: number; mtimeMs: number }>;
-  /** 账本级聚合（cr-1854——发言 / 时间窗 / 活跃代上下文；只读，未入账会话无行） */
+  /** 账本级聚合（发言 / 时间窗 / 活跃代上下文；只读，未入账会话无行） */
   ledgerStats(convIds: string[], now: number): Array<{ conv: string; domain: string; speech: number; windows: LedgerWindows; contextTokens: number }>;
   /** 会话索引行全清（目录已消失） */
   drop(convId: string): void;
 
-  /** 会话指针行增量入账（含 roster 同源重算——cr-1185 名册通道） */
+  /** 会话指针行增量入账（含 roster 同源重算——名册通道） */
   refresh(convId: string): unknown;
-  /** 名册缺口判定（单会话原子——全量对账由 warmRoster 分片，cr-1185） */
+  /** 名册缺口判定（单会话原子——全量对账由 warmRoster 分片） */
   rosterGapOf(convId: string): boolean;
   /** 全部会话键枚举（零 stat——分片全量对账数据源） */
   allConversationIds(): string[];

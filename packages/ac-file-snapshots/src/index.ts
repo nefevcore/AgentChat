@@ -8,15 +8,14 @@
 // 存量文件的初版 diff。
 //
 // 存储：<dataRoot>/file-snapshots/<conversationId>/<absPath 编码>。
-// 准入（2026-09-22 收敛——快照面只服务文本 diff 重建）：仅文本文件
-// （前 8 KiB 嗅探）且单文件 ≤ maxBytes（缺省 2 MiB）；超限/二进制
-// 只落 skipped 标记，不复制内容。
+// 准入（快照面只服务文本 diff 重建）：仅文本文件（前 8 KiB 嗅探）
+// 且单文件 ≤ maxBytes（缺省 2 MiB）；超限/二进制只落 skipped 标记，
+// 不复制内容。
 //
-// 会话删除级联（cr-1208）：归位宿主删除 RPC（singles/delete、
-// group/delete、group/leave 在删除时直接调 SnapshotStore.
-// dropConversation——同进程同数据根）。本行装载在壳进程（fs-tools
-// 伴生），cr-376 的事件订阅是跨进程不可达的死接线（宿主删除只
-// web.broadcast 不 emit 总线），已随批删除。对桶（a~b）无删除面——
+// 会话删除级联：在宿主删除 RPC（singles/delete、group/delete、
+// group/leave）里同进程直调 SnapshotStore.dropConversation（同数据根）。
+// 本行装载在壳进程（fs-tools 伴生），事件订阅跨进程不可达（宿主删除只
+// web.broadcast 不 emit 总线）——别改回订阅。对桶（a~b）无删除面——
 // 快照随数据根生命周期（无界增长已由 PERSISTENCE_TREES 收录承认）。
 // ============================================================
 import * as path from 'node:path';
@@ -114,8 +113,8 @@ export class FileSnapshotsService extends Service {
   }
 
   /**
-   * 读文件当前磁盘内容（cr-1653 下沉纯库 SnapshotStore.readCurrent——
-   * 壳内服务与宿主 face-ops 此前各一份同构复制，此处转发）。
+   * 读文件当前磁盘内容（转发纯库 SnapshotStore.readCurrent——
+   * 壳内服务与宿主 face-ops 共用这一份）。
    *
    * 威胁模型说明：AgentChat 是本地单机宿主（webui 用户 = 本机用户，
    * 本就有文件系统全权）；本行本就持有 Agent 写路径的绝对路径读写面。
@@ -126,7 +125,7 @@ export class FileSnapshotsService extends Service {
 
 
   /**
-   * 会话删除级联清理（cr-1208：宿主删除 RPC 同进程直调）。返回清理
+   * 会话删除级联清理（宿主删除 RPC 同进程直调）。返回清理
    * 目录数（0 = 无快照——常见，不刷日志噪音）。壳内无调用方。
    */
   dropConversation(conversationId: string): number {
@@ -138,7 +137,7 @@ declare module '@agentchat/cordis' {
   interface Context {
     /** 会话文件首见快照服务（ac-file-snapshots 提供） */
     fileSnapshots: FileSnapshotsService;
-    /** 文件版本链服务（cr-1653：陈旧写检测 + 版本归因） */
+    /** 文件版本链服务（陈旧写检测 + 版本归因） */
     fileVersions: FileVersionsService;
   }
 }
@@ -146,7 +145,7 @@ declare module '@agentchat/cordis' {
 
 export const name = 'ac-file-snapshots';
 
-// ── 扩展自述（A1 注册制目录）：实例级配置键的声明住 global-config.ts（cr-1684）——
+// ── 扩展自述（A1 注册制目录）：实例级配置键的声明住 global-config.ts——
 //    快照上限是实例级（config.get settings.fileSnapshots），不是 per-Agent 单元。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
@@ -177,14 +176,14 @@ export interface VersionGateStale {
 }
 
 /**
- * 文件版本链服务（ctx.fileVersions，cr-1653）：
+ * 文件版本链服务（ctx.fileVersions）：
  *   · 工具行写路径：beforeWrite（校验，突变队列内）→ 写 → afterWrite
  *     （落链 + 更新票据）——两步分开而非包装，因为 fs-tools edit 的
  *     突变队列在 ac-edit-core 内部、sre 在自己的队列回调里；
  *   · read 工具：noteRead 入票据，返回是否变更（分页洗白预警）；
  *   · 档位：Agent 级 settings['fs-tools'].versioning（off/foreign/strict）> 工作区层
- *     settings.fs-tools.versioning（会话挂载工作区，cr-1812）> 全局层 settings.fs-tools.
- *     versioning（cr-1764 同键住两层）> 行配置 versioning > 缺省 strict。
+ *     settings.fs-tools.versioning（会话挂载工作区）> 全局层 settings.fs-tools.
+ *     versioning（与 Agent 层同键）> 行配置 versioning > 缺省 strict。
  */
 export class FileVersionsService extends Service {
   private readonly store: VersionStore;
@@ -217,8 +216,8 @@ export class FileVersionsService extends Service {
   }
 
   /** 全局层热更：maxBytes 读 settings.fileVersions；陈旧写档位读 settings.fs-tools.versioning
-   *  （cr-1764 键名统一——与 Agent 层 settings['fs-tools'].versioning 同键住两层）。
-   *  旧键 settings.fileVersions.versioning 一次性迁移（评审 P1-1）：旧键在场且新键缺席 →
+   *  （与 Agent 层 settings['fs-tools'].versioning 同键住两层）。
+   *  旧键 settings.fileVersions.versioning 一次性迁移：旧键在场且新键缺席 →
    *  值搬到新键 + 删旧键（config.set 落盘 + 广播 → 重入本方法时旧键已不在，迁移只做一次）。
    *  不迁移会让「缺省」徽章说谎：面板按新键缺席显示「缺省 strict」，运行时却按旧键的
    *  off/foreign 跑——旧键在面板已无落点，用户看不到也无从修正（off 档尤其危险）。 */
@@ -239,22 +238,21 @@ export class FileVersionsService extends Service {
     const versions = unit('settings.fileVersions');
     const mb = versions?.maxBytes;
     if (typeof mb === 'number' && Number.isFinite(mb) && mb >= 0) this.store.maxBytes = mb;
-    const legacy = versions?.versioning; // 旧键（cr-1764 前全局层键位）
+    const legacy = versions?.versioning; // 旧键（全局层旧键位）
     if (legacy !== undefined && unit('settings.fs-tools')?.versioning === undefined) {
       const fresh = { ...versions };
       delete fresh.versioning;
       config.set('settings.fs-tools', { versioning: legacy });
       config.set('settings.fileVersions', fresh); // 删旧键（其余键保留）；广播后重入本方法读新键
-      this.ctx.logger.info('[file-versions] settings.fileVersions.versioning → settings.fs-tools.versioning 已迁移（cr-1764 键名统一）');
+      this.ctx.logger.info('[file-versions] settings.fileVersions.versioning → settings.fs-tools.versioning 已迁移');
       return;
     }
     const mode = unit('settings.fs-tools')?.versioning;
     if (mode === 'off' || mode === 'foreign' || mode === 'strict') this.defaultMode = mode;
   }
 
-  /** 当前调用方的档位：settingsOf(agent, 'fs-tools', cid) 合成（Agent 级 > 工作区层 > 全局层，
-   *  cr-1812：VersionCall 自带会话键——此前未传，工作区 settings.fs-tools.versioning 不生效）
-   *  > 行/全局兜底 */
+  /** 当前调用方的档位：settingsOf(agent, 'fs-tools', cid) 合成（Agent 级 > 工作区层 > 全局层 > 行/全局兜底；
+   *  工作区层靠 VersionCall.conversationId 传入的会话键生效，缺会话键即不到该层） */
   modeOf(call: VersionCall): VersioningMode {
     const agents = this.ctx.get('agents', false) as
       | { settingsOf?(id: string, name?: string, conversationId?: string): unknown }
@@ -267,7 +265,7 @@ export class FileVersionsService extends Service {
   /**
    * read 工具入票据：返回 true = 文件相对本流上次读取已变更（附警告用）。
    *
-   * 观察锚点（cr-1653）：read 到的内容若在版本链上无对应 blob（首次接触
+   * 观察锚点：read 到的内容若在版本链上无对应 blob（首次接触
    * 一个非工具写入的文件——用户已有文件、git checkout 产物），把当前
    * 全文落一条 tool='read' 的锚点条目。它不是变更（changesSince 跳过），
    * 只保证票据指向的版本有全文可 diff——否则拒绝引导只能是「请重读」。
@@ -355,9 +353,9 @@ export class FileVersionsService extends Service {
   }
 
   /**
-   * 连续编辑风暴提示（cr-1677）：同文件 60 秒内本流已落 ≥5 条 edit 类条目 →
-   * 提示合并。群聊复盘（cr-1677 现场）：news 对一 30 KB 稿件 6 分钟 40 次
-   * +1/−1 串行 edit——每轮模型往返带整段 readback，token 成本远超改动量。
+   * 连续编辑风暴提示：同文件 60 秒内本流已落 ≥5 条 edit 类条目 →
+   * 提示合并。实例：news 对一 30 KB 稿件 6 分钟 40 次 +1/−1 串行 edit——
+   * 每轮模型往返带整段 readback，token 成本远超改动量。
    * 只提示不强制（可观测优先；同一步并行的多个 edit 是合法用法，不在此列
    * ——并行落链时刻几乎相同，但 count 同样上升，故阈值取 5 而非 2）。
    */
@@ -381,11 +379,11 @@ export class FileVersionsService extends Service {
   private readonly pathOfKey = new Map<string, string>();
 
   /**
-   * 单文件 shell 结束复哈希（cr-1677 归因判据）：
+   * 单文件 shell 结束复哈希（归因判据）：
    *   · 链上已有 current 哈希的工具归因 → 变化不是本命令改的（本流只是
-   *     pwsh 读了文件，别的流改了它）→ **不落条目**（此前误记为「本流经
-   *     pwsh 修改」——cr-1664 读面的毒数据），票据刷新到 current（模型经
-   *     shell 看到的就是新内容，下次写不该被「陈旧」拒）；
+   *     pwsh 读了文件，别的流改了它）→ **不落条目**（记成本流经 pwsh 修改
+   *     会让读面归因出错），票据刷新到 current（模型经 shell 看到的就是
+   *     新内容，下次写不该被「陈旧」拒）；
    *   · 链上查无归因 → 本命令直改（sed/Set-Content 等）→ 落归因本流 shell
    *     的条目，票据**不更新**（模型视图确实陈旧）。
    * 返回 true = 有变化（调用方计数附感知提示）。
@@ -418,11 +416,11 @@ export class FileVersionsService extends Service {
   }
 
   /**
-   * shell 命令结束后对本流 read-set 复哈希（cr-1653 shell-tools 接入点）：
+   * shell 命令结束后对本流 read-set 复哈希（shell-tools 接入点）：
    * 哈希变化的文件各落一条归因本流 shell 的条目（工具名 pwsh/bash），
    * 票据**不更新**（模型视图确实陈旧了——下一次写要么 strict 被拒重读，
    * 要么 foreign 档识别「最后写入者是本流」放行）。只扫本流读过的文件，
-   * 不扫目录（递归扫工作区在本仓是准死循环——cr-382）。
+   * 不扫目录（递归扫工作区在本仓是准死循环）。
    * 返回变化文件数（调用方据 >0 在命令输出附感知提示）。
    */
   noteShellFinished(call: VersionCall, tool: string): number {

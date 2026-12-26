@@ -1,39 +1,37 @@
 // ============================================================
-// timers-row.ts —— 宿主 timers 行（cr-1164 v3 换轨：哑触发层）
+// timers-row.ts —— 宿主 timers 行（v3 哑触发层）
 //
-// timer = 哑的事件匹配器 + 排程器——不采集、不判定、不执行任何用户
-// 代码（cr-1161：v2 worker 求值面随三病灶全砍，timer-check-worker 删除）。
+// timer = 哑的事件匹配器 + 排程器——不采集、不判定、不执行任何用户代码。
 // 本行承载：
 //   · 时间触发：setTimeout 自续链——下一刻由 ac-timer-core 纯函数推导
 //     （wall / anchor / after-last 三 base + jitter），触投后算下一个；
 //   · 门与终结：gates AND 求值（刻度不命中直接跳过）；until count/date
 //     （count 按投递次数记账）；missed（skip / catchup-once）停机策略；
-//   · 源触发（cr-1165 采集层上线）：订阅 source/updated 推送匹配（push
+//   · 源触发：订阅 source/updated 推送匹配（push
 //     为主）+ pull 兜底（10s 地板扫 meta.seq）+ stale 判定（generatedAt
 //     超 staleAfter → on:'stale' 条目唤醒）；条目级 cooldown 节流（lastSeq
 //     照常推进——判断不丢，投递节流）；源行缺席/无权限 → 条目 dormant；
 //   · 投递面原样保留：agents/<id>/entries/timer.json 数据面、agentsEdit
 //     单写者口、邮局唤醒信（conversationId 烘焙/对角线缺省）、乐观并发
-//     storedSnapshot（ISSUE-24）、诊断面、心跳。cr-1861：全局 owner（__global__
-//     / config timer.tasks）、target 扇出、机制任务直调（archive-all /
-//     backup-all）、reception 落点（cr-1604）随全局定时任务退役——条目恒归属
-//     Agent，唤醒恒投 Agent 会话。
-//   · 停用但保留（cr-1180）：entriesByAgent 装载全量条目（停用条目留在
+//     乐观并发 storedSnapshot、诊断面、心跳。全局 owner（__global__ / config
+//     timer.tasks）、target 扇出、机制任务直调（archive-all / backup-all）、
+//     reception 落点不承载——条目恒归属 Agent，唤醒恒投 Agent 会话。
+//   · 停用但保留：entriesByAgent 装载全量条目（停用条目留在
 //     条目面——list 可见、update/cancel 可达、不参与排程分发）；停用落
 //     pausedAt 记号；重新启用即基点快进（armedAt 抬到恢复时刻、lastSeq
 //     快进到源现值）——停用期间刻度不回补、事件不补投。
 // 记账（state.json）：lastFiredAt / firedCount / armedAt（catchup 下界
 // 与 after-last 锚）/ nextAtCache（时钟跳变检测——nextAt 恒可由 entry +
-// now 重算，缓存只剩告警价值，断点不再承载排程语义）。审计行落
+// now 重算，缓存只剩告警价值，断点不承载排程语义）。审计行落
 // meta/timer/audit.jsonl（滚动）。投递失败退避 1m→5m→30m、连续 5 次
-// 停排 fail-loud（沿用 v2）。
+// 停排 fail-loud。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listAgentIds, readAgentConfig, settingsOf } from 'ac-agents-core';
-import { DEFAULT_TZ } from 'ac-core-utils'; // 缺省时区基线（cr-1053 单源）
-import { parseKey, isPairKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { DEFAULT_TZ } from 'ac-core-utils'; // 缺省时区基线（单源）
+import { parseKey, isPairKey } from 'ac-conv-keys'; // 会话键词法单源
 import { makeEventEnvelope, issueRequestId } from 'ac-envelope-core';
 import type { Envelope } from 'ac-envelope-core';
 import { ExternalLedgerWriter } from 'ac-ledger-core';
@@ -61,7 +59,7 @@ import { readMeta, readRowsSince } from 'ac-source-core';
 import { hasSourceView } from 'ac-auth-core';
 import { stableStringify } from './stable-json.ts';
 
-/** entries 写口插槽（agents 编辑面服务键 'agents'——cr-551 单写者收口） */
+/** entries 写口插槽（agents 编辑面服务键 'agents'——单写者收口） */
 export interface EntriesEditFace {
   saveEntry(id: string, key: string, data: unknown): void;
   readEntry<T>(id: string, key: string): T | undefined;
@@ -79,8 +77,8 @@ export interface TimersHostRowOptions {
 }
 
 /** 持久化记账（meta/timer/state.json）。时刻字段一律纪元毫秒（数值）——
- * 秒级 ISO 截断会让 catchup 判据（lastFired > due）在亚秒刻永真（实测
- * once 7ms 循环重投）；显示层再经 localISO 转 owner 时区。nextAtCache
+ * 秒级 ISO 截断会让 catchup 判据（lastFired > due）在亚秒刻永真
+ * （once 7ms 循环重投）；显示层再经 localISO 转 owner 时区。nextAtCache
  * 仅时钟跳变检测用。 */
 interface TimerPersistedState {
   /** 条目首次装载时刻（catchup 下界与 after-last 锚——一经写入不变） */
@@ -90,18 +88,18 @@ interface TimerPersistedState {
   nextAtCache?: number;
   dormantReason?: string;
   /**
-   * 源触发已消费 seq（键 = source/view——设计 §六「源触发按 lastSeq 续读」）。
-   * cr-1169：此前只在内存 Map——宿主重启即丢，pull 兜底首扫判「落后」重读
-   * 全部行，同 seq 二次投递（news 实测 seq10 双触发）。持久化后续读从断点起。
+   * 源触发已消费 seq（键 = source/view——按 lastSeq 续读）。
+   * 必须持久化：仅放内存时宿主重启即丢，pull 兜底首扫会判「落后」重读
+   * 全部行，同 seq 二次投递（news seq10 双触发）。持久化后续读从断点起。
    */
   lastSeq?: Record<string, number>;
   /** 心跳存活信号（诊断面——不参与任何逻辑） */
   heartbeatAt?: string;
-  /** 停用时刻（cr-1180 停用但保留——list 投影；启用着落不写） */
+  /** 停用时刻（停用但保留——list 投影；启用着落不写） */
   pausedAt?: number;
 }
 
-/** 完成条目归档记录（cancelled = 用户撤销——cr-1171 cancel 归档） */
+/** 完成条目归档记录（cancelled = 用户撤销） */
 interface TimerArchiveRecord {
   id: string;
   status: 'completed' | 'dropped' | 'cancelled';
@@ -124,7 +122,7 @@ interface TimerLayerSettings {
 /** 哨兵：磁盘无文件 */
 const ABSENT = '__ABSENT__';
 
-/** 存量 config timer.tasks 的条目数（cr-1861 退役提示用：数组 / {entries} 两形态，缺席 = 0） */
+/** 存量 config timer.tasks 的条目数（旧全局任务提示用：数组 / {entries} 两形态，缺席 = 0） */
 function legacyGlobalTaskCount(raw: unknown): number {
   if (Array.isArray(raw)) return raw.length;
   const list = (raw as { entries?: unknown[] } | null)?.entries;
@@ -145,23 +143,23 @@ const AUDIT_ROLL_BYTES = 1_000_000;
 const CLOCK_JUMP_MS = 10 * 60_000;
 
 /**
- * catchup-all 单轮补跑上限（cr-1459）：一次装载期内最多逐格补这么多格，
+ * catchup-all 单轮补跑上限：一次装载期内最多逐格补这么多格，
  * 超出即跳到现在并记 lastNote。断档 2 小时 × 30 分档 = 4 格，正常远低于
  * 上限；上限只防「离线数天 + 高频档」把一轮变成补跑风暴。
  */
 const MAX_CATCHUP_ALL = 8;
 
-/** 源触发 cooldown 缺省（§十一开放决策：5m） */
+/** 源触发 cooldown 缺省（5m） */
 const DEFAULT_SOURCE_COOLDOWN = '5m';
 
-/** pull 兜底扫描地板（防兜底扫描风暴——§六防线表） */
+/** pull 兜底扫描地板（防兜底扫描风暴） */
 const PULL_FLOOR_MS = 10_000;
 
 /**
- * 排程看门狗节拍（cr-1228）。任何一次「排程静默消失」都必须被一个与
- * 排程链无关的独立节拍发现并重建——2026-11-22 现场：11:06~13:05 全量
- * 停摆约 2 小时（audit 空白、fc 停在 49、nextAt 直接从 11:00 跳到 14:00），
- * 而宿主进程存活、日志不断，无任何错误行。看门狗把此类静默死亡从
+ * 排程看门狗节拍。任何一次「排程静默消失」都必须被一个与
+ * 排程链无关的独立节拍发现并重建——11:06~13:05 全量停摆约 2 小时
+ * （audit 空白、fc 停在 49、nextAt 直接从 11:00 跳到 14:00），而宿主
+ * 进程存活、日志不断，无任何错误行。看门狗把此类静默死亡从
  * 「直到重启」压到「至多一拍」。
  */
 const WATCHDOG_MS = 60_000;
@@ -203,14 +201,14 @@ export class HostTimersService extends Service {
   private persisted = new Map<string, TimerPersistedState>();
   private nextAtMs = new Map<string, number>();
   private lastSkip = new Map<string, { at: string; reason: string; streak: number }>();
-  /** catchup-all 连续补跑计数（cr-1459：单轮上限守卫；正常触发即清零） */
+  /** catchup-all 连续补跑计数（单轮上限守卫；正常触发即清零） */
   private catchupStreak = new Map<string, number>();
   private lastError = new Map<string, { at: string; message: string; streak: number }>();
   /** 非致命提示（时钟跳变等）——同文本不重复记 */
   private lastNote = new Map<string, { at: string; text: string }>();
   private storedSnapshot = new Map<string, string>();
   private migrating = false;
-  // ── 源触发运行时（cr-1165/1169）：lastSeq 走 persisted（重启续读）、cooldown 内存 ──
+  // ── 源触发运行时：lastSeq 走 persisted（重启续读）、cooldown 内存 ──
   /** 条目键 → 各源触发器 cooldown 窗口截止时刻（纪元毫秒；重启丢失无害——
    *  lastSeq 已持久化，无「新行」可重投，cooldown 只是投递节流瞬态） */
   private cooldownUntil = new Map<string, Record<string, number>>();
@@ -307,10 +305,10 @@ export class HostTimersService extends Service {
 
   private layerOf(owner: string): TimerLayerSettings {
     const agent = readAgentConfig(this.dataRoot, owner);
-    // cr-1202：全局层键对齐主线合成口（ac-agents settingsOf 读顶层 'settings'
-    // ——config.json 全局默认层；cr-1147 起此处误读 'agents.settings' 死键，
-    // 全局层 timezone/holidays 恒不生效）。每现查不缓存——config/changed 后
-    // 新值即生效（订阅刷新模式，与 ConfigService 订阅刷新语义同源）。
+    // 全局层键对齐主线合成口（ac-agents settingsOf 读顶层 'settings'——config.json
+    // 全局默认层；读 'agents.settings' 是死键，全局层 timezone/holidays 恒不生效）。
+    // 每现查不缓存——config/changed 后新值即生效（订阅刷新模式，与 ConfigService
+    // 订阅刷新语义同源）。
     const globalSettings = this.configService()?.get<Record<string, unknown>>('settings') ?? {};
     const s = settingsOf(globalSettings, agent?.settings, 'timers') as TimerLayerSettings | undefined;
     if (s && typeof s === 'object' && !Array.isArray(s)) return s;
@@ -333,13 +331,13 @@ export class HostTimersService extends Service {
     );
   }
 
-  // ── 迁移（cr-1164：boot 时旧形态一次性转 v3） ──
+  // ── 迁移（boot 时旧形态一次性转 v3） ──
 
   /**
-   * 旧条目 → v3（migrateLegacyEntry 单源，§八映射表）。两类旧形态：
+   * 旧条目 → v3（migrateLegacyEntry 单源）。两类旧形态：
    *   · v1 5 模式（mode 字段）→ 直译；
    *   · v2 脚本条目（kind:'script'）→ 丢弃归档（code 存量为零——执行面
-   *     砍除是换轨本体，脚本语义无法数据化直译）。
+   *     不保留，脚本语义无法数据化直译）。
    * 记账 key 迁移：executedCount→firedCount / lastTriggeredAt→lastFiredAt；
    * scriptState / persistNextAt 丢弃。timer.json.bak 备份后写 {version:3}。
    */
@@ -407,15 +405,15 @@ export class HostTimersService extends Service {
     this.saveState();
     for (const agentId of listAgentIds(this.dataRoot)) {
       const stored = this.readStored(agentId);
-      // cr-1180：全量装载（含停用条目）——条目面不因 enabled:false 蒸发；
+      // 全量装载（含停用条目）——条目面不因 enabled:false 蒸发；
       // 排程/分发点按启用过滤（arm / onSourceUpdated / syncPull）。
       const entries = stored?.entries ?? [];
       if (entries.length > 0) this.entriesByAgent.set(agentId, entries);
     }
-    // cr-1861：全局定时任务已退役——config timer.tasks 不再装载。存量键非空即提示
-    //（fail-loud：静默不生效比退役本身更难排查；不自动删用户数据）
+    // 全局定时任务面不装载——config timer.tasks 的存量条目一律不生效。非空即提示
+    //（fail-loud：静默不生效更难排查；不自动删用户数据）
     const legacyTasks = legacyGlobalTaskCount(this.configService()?.get<unknown>('timer.tasks'));
-    if (legacyTasks > 0) this.ctx.logger.warn(`[timers] 全局定时任务已退役（cr-1861）：config timer.tasks 的 ${legacyTasks} 条不再生效——需要定时唤醒的改配到 Agent 的定时器`);
+    if (legacyTasks > 0) this.ctx.logger.warn(`[timers] 全局定时任务已退役：config timer.tasks 的 ${legacyTasks} 条不再生效——需要定时唤醒的改配到 Agent 的定时器`);
     const valid = new Set<string>();
     for (const [owner, entries] of this.entriesByAgent) {
       for (const e of entries) valid.add(`${owner}/${e.id}`);
@@ -439,8 +437,8 @@ export class HostTimersService extends Service {
   /**
    * 排程态快照（诊断面）。
    *
-   * **时间字段一律用 owner 时区的带偏移 ISO**（localISO）：曾出现 lastAt 带
-   * +08:00 而 nextAt 是 UTC Z，直接字符串相减差 8 小时——同类字段必须同
+   * **时间字段一律用 owner 时区的带偏移 ISO**（localISO）：混用格式（lastAt 带
+   * +08:00 而 nextAt 是 UTC Z）直接字符串相减差 8 小时——同类字段必须同
    * 格式，「能算但算错」比「不能算」更危险。
    *
    * 惰性字段（lastSkip* / lastError* / lastNote*）只在事件发生后才出现，
@@ -452,9 +450,9 @@ export class HostTimersService extends Service {
     nextAt?: string;
     chained?: boolean;
     dormantReason?: string;
-    /** 停用时刻（cr-1180 停用但保留——list 投影；启用着落不写） */
+    /** 停用时刻（停用但保留——list 投影；启用着落不写） */
     pausedAt?: string;
-    /** 源健康（cr-1172：§七「list 源健康」——meta 现读，数组 = 条目全部订阅） */
+    /** 源健康（meta 现读，数组 = 条目全部订阅） */
     sources?: Array<{ source: string; view: string; generatedAt: string; seq: number; stale: boolean }>;
     lastSkipAt?: string;
     lastSkipReason?: string;
@@ -475,7 +473,7 @@ export class HostTimersService extends Service {
     const tz = this.tzOf(owner);
     const entry = this.entriesByAgent.get(owner)?.find((e) => e.id === entryId);
     const chained = entry?.when.some((t) => t.kind === 'every' && (t.base ?? 'wall') === 'after-last') ?? false;
-    // 源健康投影（cr-1172）：条目全部源订阅 → meta 现读。stale 判据与
+    // 源健康投影：条目全部源订阅 → meta 现读。stale 判据与
     // staleSweep 同口径（generatedAt 超 staleAfterMs）；meta 缺席 = 源
     // 不可用（dormantReason: source-unavailable 已另有投影，不在此重复）。
     const sources = entry?.when.filter((t): t is SourceTrigger => t.kind === 'source') ?? [];
@@ -504,7 +502,7 @@ export class HostTimersService extends Service {
   }
 
   /**
-   * 幂等改写单条（cr-1171 update 语义）：按 id 替换，记账（armedAt/
+   * 幂等改写单条（update 语义）：按 id 替换，记账（armedAt/
    * firedCount/lastSeq）保留——改触发词汇不丢历史；条目不存在报错。
    */
   update(owner: string, entry: TimerEntry): { ok: boolean; error?: string } {
@@ -521,7 +519,7 @@ export class HostTimersService extends Service {
   }
 
   /**
-   * 撤单条并归档留痕（cr-1171 cancel 语义）：不走 save 过滤（那会静默蒸发），
+   * 撤单条并归档留痕（cancel 语义）：不走 save 过滤（那会静默蒸发），
    * 经 completeEntry 同款归档链——status 'cancelled'，firedCount 固化，
    * timer-archive.json 可查。条目不存在报错。
    */
@@ -555,7 +553,7 @@ export class HostTimersService extends Service {
     }
     this.writeStored(owner, stored);
     this.stopAgent(owner);
-    // cr-1180：全量装载（含停用条目——UI 整表保存后 list 仍可见）；
+    // 全量装载（含停用条目——UI 整表保存后 list 仍可见）；
     // 翻转检测基准 = 覆盖前内存表（wasEnabled 在 set 之前取）
     const prev = this.entriesByAgent.get(owner);
     const wasEnabledOf = (id: string): boolean => prev?.find((x) => x.id === id)?.enabled !== false;
@@ -566,7 +564,7 @@ export class HostTimersService extends Service {
       if (key.startsWith(`${owner}/`) && !validKeys.has(key)) this.forget(key);
     }
     // 新条目 armedAt = 现在；既有条目保留原 armedAt（catchup 下界稳定）；
-    // 启停翻转（cr-1180 停用但保留）：停用落 pausedAt（启停时刻记号），
+    // 启停翻转（停用但保留）：停用落 pausedAt（启停时刻记号），
     // 启用即基点快进——armedAt 抬到恢复时刻（停用期间刻度不回补）、
     // lastSeq 快进到各订阅源现值（停用期间事件不补投）。save 是整表写，
     // 同一次保存里 UI 可能翻转多条——逐条对照覆盖前状态判定。
@@ -605,7 +603,7 @@ export class HostTimersService extends Service {
   }
 
   private adoptStored(owner: string, disk: TimerStoreEntry | null): void {
-    // cr-1180：全量装载（含停用条目）——与 reload/save 同口径
+    // 全量装载（含停用条目）——与 reload/save 同口径
     const entries = disk?.entries ?? [];
     if (entries.length > 0) this.entriesByAgent.set(owner, entries);
     else this.entriesByAgent.delete(owner);
@@ -624,7 +622,7 @@ export class HostTimersService extends Service {
   preview(owner: string, entry: TimerEntry): { fires: Array<{ at: string; trigger: string; chained: boolean }> } {
     const now = Date.now();
     return {
-      // cr-1225/ISSUE-23③：预览应用 gates——与运行期 fire 同一 resolver。
+      // 预览应用 gates——与运行期 fire 同一 resolver。
       fires: previewFires(entry, now, { tz: this.tzOf(owner), armedAt: now }, 3, this.resolverOf(owner)).map((f) => ({
         at: localISO(new Date(f.at), this.tzOf(owner)),
         trigger: f.trigger.kind,
@@ -646,11 +644,11 @@ export class HostTimersService extends Service {
   // ============================================================
 
   /**
-   * 自有 fiber 的定时器（cr-1228）。**不再借 ctx.timeout()**：那是
+   * 自有 fiber 的定时器。**不借 ctx.timeout()**：那是
    * TimerService 的 effect，挂在 timer 行的 fiber 上（mixin 的 this.ctx
    * 恒解析为服务自身 ctx）——timer 行一旦重载，宿主全域所有排程会被
    * 静默清空，而本行的 schedules 表仍持有陈旧 dispose → 永不重排，
-   * 且无异常、无日志、进程存活（2026-11-22 现场形态）。挂到本行 fiber
+   * 且无异常、无日志、进程存活。挂到本行 fiber
    * 上后，排程生命周期 = 本行生命周期，语义自洽。
    */
   private ownTimeout(fn: () => void, ms: number): () => void {
@@ -669,7 +667,7 @@ export class HostTimersService extends Service {
   }
 
   /**
-   * 排程看门狗（cr-1228 纵深防线）：与排程链完全独立的一拍，逐条目核对
+   * 排程看门狗（纵深防线）：与排程链完全独立的一拍，逐条目核对
    * 「启用的时间触发条目必须有在途排程，且到期后宽限内必须已动手」。
    * 不满足即重排并记 warn——静默死亡从此有界且可观测。
    */
@@ -725,7 +723,7 @@ export class HostTimersService extends Service {
   }
 
   // ============================================================
-  // 源触发运行时（cr-1165：push 分发 + pull 兜底 + stale + cooldown）
+  // 源触发运行时（push 分发 + pull 兜底 + stale + cooldown）
   // ============================================================
 
   private stopSourceRuntime(): void {
@@ -738,7 +736,7 @@ export class HostTimersService extends Service {
   }
 
   /**
-   * 源视图授权判定（cr-1166 双闸之一）：per-agent inline grant 投影
+   * 源视图授权判定（双闸之一）：per-agent inline grant 投影
    * （hasSourceView 单源——timer-face set 校验与本行分发共用口径）。
    */
   maySubscribe(owner: string, source: string, view: string): boolean {
@@ -746,10 +744,10 @@ export class HostTimersService extends Service {
   }
 
   /**
-   * 会话键归属判定（cr-1170 set 校验用）：唤醒信投到 owner 的哪条会话线程
+   * 会话键归属判定（set 校验用）：唤醒信投到 owner 的哪条会话线程
    * 由 conversationId 决定——必须属于本 owner，防跨 Agent 注入（news 指定
    * nana~user = 向 nana 的会话线程投信）。合法形态：
-   *   · a~b 键 owner 为任一侧（含 owner~owner 对角线自会话——v1 语义回归，
+   *   · a~b 键 owner 为任一侧（含 owner~owner 对角线自会话——
    *     会话线程按需物化，不要求已存在）；
    *   · 单段键（用户会话 / 群 gid）须已存在于 owner 的 sessions 目录。
    */
@@ -759,7 +757,7 @@ export class HostTimersService extends Service {
     return fs.existsSync(path.join(this.dataRoot, 'agents', owner, 'sessions', conversationId));
   }
 
-  /** 源在场（cr-1167 test 预警用）：物化 meta 在场 = 源行已产数据（与 arm 的 dormant 判据同口径） */
+  /** 源在场（test 预警用）：物化 meta 在场 = 源行已产数据（与 arm 的 dormant 判据同口径） */
   sourcePresent(source: string, view: string): boolean {
     try {
       return readMeta(path.join(this.dataRoot, 'exports', source, view)) !== null;
@@ -776,10 +774,10 @@ export class HostTimersService extends Service {
   private onSourceUpdated(source: string, view: string, seq: number): void {
     for (const [owner, entries] of this.entriesByAgent) {
       for (const entry of entries) {
-        if (entry.enabled === false) continue; // cr-1180：停用条目不投
+        if (entry.enabled === false) continue; // 停用条目不投
         const trigs = this.sourceTriggersOf(entry).filter((t) => t.source === source && t.view === view);
         if (trigs.length === 0) continue;
-        // 二道闸（cr-1166）：未授权条目不投——直改 timer.json 注入的订阅绕不过
+        // 二道闸：未授权条目不投——直改 timer.json 注入的订阅绕不过
         // set 校验（磁盘文件在 Agent 双禁域内，此闸防将来任何旁路写入口）。
         // 授权变更（吊销）后已存条目自动失效——每事件现查。
         if (!this.maySubscribe(owner, source, view)) continue;
@@ -794,7 +792,7 @@ export class HostTimersService extends Service {
   /**
    * 增量匹配与投递：新行对触发器逐条求值（match 缺席 = 新行即命中）；
    * cooldown 窗口内不投但 lastSeq 照常推进（判断不丢，投递节流）。
-   * 窗口外首次命中即投——本次事件的其余新行不再重复投递。
+   * 窗口外首次命中即投——本次事件的其余新行不重复投递。
    */
   private async matchAndFire(
     owner: string,
@@ -808,7 +806,7 @@ export class HostTimersService extends Service {
     const since = this.lastSeqOf(key, source, view);
     const rows = readRowsSince(path.join(this.dataRoot, 'exports', source, view), since);
     if (rows.length === 0) return;
-    // 读后即占位（cr-1169）：投递是异步的——若投递完才推进，窗口期内的
+    // 读后即占位：投递是异步的——若投递完才推进，窗口期内的
     // pull 兜底/后续事件会重读同批行再投一次。先推进 seq 再投；投递失败
     // 不回退（at-least-once 由邮局 outbox 承担——与时间触发记账语义一致）。
     const maxSeq = Math.max(seq, ...rows.map((r) => r.seq as number));
@@ -834,7 +832,7 @@ export class HostTimersService extends Service {
     return this.persisted.get(key)?.lastSeq?.[source + '/' + view] ?? 0;
   }
 
-  /** lastSeq 推进并立即落盘（cr-1169：持久化——重启后续读从断点起，防同 seq 重投） */
+  /** lastSeq 推进并立即落盘（持久化——重启后续读从断点起，防同 seq 重投） */
   private advanceLastSeq(key: string, source: string, view: string, seq: number): void {
     const cur = this.persisted.get(key);
     if (cur === undefined) return; // 条目已清理（fire 链 completeEntry 竞态）——无记账面
@@ -847,10 +845,10 @@ export class HostTimersService extends Service {
   /**
    * pull 兜底（源声明 fallbackPoll——事件驱动为主，push 断了（行崩溃）
    * 也有第二通道）：扫订阅源 meta.seq，比记账推进多即当一次事件处理。
-   * 10s 地板（防兜底扫描风暴——§六防线表）。
+   * 10s 地板（防兜底扫描风暴）。
    */
   private syncPull(): void {
-    // cr-1180：仅启用条目参与 pull/stale 扫描（停用条目不订阅源事件面）
+    // 仅启用条目参与 pull/stale 扫描（停用条目不订阅源事件面）
     const needPull = [...this.entriesByAgent.values()].some((entries) => entries.some((e) => e.enabled !== false && this.sourceTriggersOf(e).length > 0));
     if (needPull && this.pullDispose === undefined) {
       let lastSweep = 0;
@@ -891,7 +889,7 @@ export class HostTimersService extends Service {
   }
 
   /**
-   * stale 判定与唤醒（监控监控者——§五）：源 staleAfter 过期即投递
+   * stale 判定与唤醒（监控监控者）：源 staleAfter 过期即投递
    * on:'stale' 条目。由 pull 兜底扫描顺带执行（事件通道断了的 stale
    * 也要能发现——meta.generatedAt 是源活性心跳）。
    */
@@ -928,7 +926,7 @@ export class HostTimersService extends Service {
     const key = owner + '/' + entry.id;
     const now = Date.now();
     const tz = this.tzOf(owner);
-    // 门不命中的事件轮不投（事件丢弃，由下一物化接续——§三）；手动语义不适用
+    // 门不命中的事件轮不投（事件丢弃，由下一物化接续）；手动语义不适用
     if (!gatesPass(entry.gates, now, tz, this.resolverOf(owner))) return false;
     const plan: FirePlan = { due: now, trigger: trig, cause: 'source' };
     const ok = await this.dispatch(owner, entry, key);
@@ -980,7 +978,7 @@ export class HostTimersService extends Service {
     const key = `${owner}/${entry.id}`;
     this.cancel(key);
     if (entry.enabled === false) {
-      // cr-1180：直接落盘/adopt 的停用条目（未经 save 翻转链）补 pausedAt——
+      // 直接落盘/adopt 的停用条目（未经 save 翻转链）补 pausedAt——
       // boot reload 的 arm 调用点在这，启动装载即有停用记号（list 投影完整）。
       // 无记账记录也建（显示记号；armedAt 不写——从未武装，无快进基准可言）
       const ps = this.persisted.get(key);
@@ -1020,7 +1018,7 @@ export class HostTimersService extends Service {
         if (lastDueMs(t, now, deriveCtx) === null) continue;
       }
       const due = lastDueMs(t, now, deriveCtx);
-      // cr-1459：两种补跑策略的起点不同——
+      // 两种补跑策略的起点不同——
       //   catchup-once：只补「最近一格」（lastDueMs——错过多次也只补最后一次，
       //                 语义是「恢复后跑一遍就够」）；
       //   catchup-all ：逐格追平，必须从「最后触发之后**最早**的那一格」起补
@@ -1073,9 +1071,9 @@ export class HostTimersService extends Service {
     const wait = Math.max(plan.due - Date.now(), 0);
     const relay = wait > MAX_TIMEOUT_MS;
     const dispose = this.ownTimeout(() => {
-      // 回调里任何异常都不得让链条静默断掉（cr-1228）：catch 后按退避重排，
-      // 并记 warn——「fire 抛错 → 无 re-arm → 该条目永久停摆」是本次事故
-      // 的同族风险面（fire 为 async，裸 void 调用会吞成 unhandled rejection）。
+      // 回调里任何异常都不得让链条静默断掉：catch 后按退避重排，
+      // 并记 warn——「fire 抛错 → 无 re-arm → 该条目永久停摆」
+      // 是高危风险面（fire 为 async，裸 void 调用会吞成 unhandled rejection）。
       const guard = (): void => {
         try {
           if (relay || Date.now() < plan.due - 1_000) {
@@ -1111,7 +1109,7 @@ export class HostTimersService extends Service {
    */
   private async fire(owner: string, entry: TimerEntry, plan: FirePlan, manual: boolean): Promise<void> {
     const key = `${owner}/${entry.id}`;
-    // 在途标记（cr-1228）：看门狗据此跳过正在跑的条目（否则会在投递窗口内
+    // 在途标记：看门狗据此跳过正在跑的条目（否则会在投递窗口内
     // 抢着补排，导致同一刻度双投）。
     this.inFlight.add(key);
     try {
@@ -1150,7 +1148,7 @@ export class HostTimersService extends Service {
       return;
     }
 
-    // 投递（手动触发跳过会话存活门——诊断面语义）。cr-1228：包一层超时——
+    // 投递（手动触发跳过会话存活门——诊断面语义）。包一层超时——
     // dispatch 内部含无超时的连接面（client.connect），挂死会让整条排程链
     // 永久悬停（无 audit / 无日志 / 进程存活），与本行其余静默面同型。
     const ok = await this.dispatchWithin(owner, entry, key);
@@ -1162,7 +1160,7 @@ export class HostTimersService extends Service {
     this.lastSkip.delete(key);
     const cur = this.persisted.get(key);
     const newCount = firedCount + 1;
-    // cr-1459 catchup-all 逐格追平：记账推进到「本应触发的时刻」而非 now——
+    // catchup-all 逐格追平：记账推进到「本应触发的时刻」而非 now——
     // 下一轮 derive 因而仍能看到剩余错档（lastDueMs 以 lastFiredAt 为下界），
     // 逐格补跑直到追平。once/catchup-once 语义不变（恒记 now，只补一格）。
     // 上限守卫：单次装载期内最多补 MAX_CATCHUP_ALL 格，超出即跳到现在
@@ -1249,7 +1247,7 @@ export class HostTimersService extends Service {
     return false;
   }
 
-  /** 有界投递（cr-1228）：超时按失败处置（走退避重试，不悬停） */
+  /** 有界投递：超时按失败处置（走退避重试，不悬停） */
   private async dispatchWithin(owner: string, entry: TimerEntry, key: string): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<boolean>((resolve) => {
@@ -1272,25 +1270,24 @@ export class HostTimersService extends Service {
         return true; // 会话消亡按已处置（不退避不重试）
       }
       const convId = action.conversationId ?? `${owner}~${owner}`;
-      // cr-1520 C2（承 cr-1244）：定时唤醒 = 事件——没有发送方。此前按「user 在键
-      // 内用 user、否则凑 target」的 sender 分派（为绕 uuid 登记冲突），类型分离
-      // 后无槽可塞；origin 是信封本体字段（不再经 payload.meta 转 run 成因）。
-      // 代价：user⇄agent 会话上的定时唤醒不再 postReply 到 user 域——结果仍在
-      // agent 域账本（会话视图并读两域），IM 出向本就按 origin 门控不推 timer 轮。
+      // 定时唤醒 = 事件——没有发送方。sender 分派（user 在键内用 user、否则凑
+      // target，为绕 uuid 登记冲突）在事件与消息类型分离后无槽可塞；origin 是
+      // 信封本体字段（不经 payload.meta 转 run 成因）。
+      // 代价：user⇄agent 会话上的定时唤醒不 postReply 到 user 域——结果仍在
+      // agent 域账本（会话视图并读两域），IM 出向按 origin 门控不推 timer 轮。
       await this.po.dispatch(makeEventEnvelope({
         uuid: convId,
         requestId: 't-' + issueRequestId(),
         to: owner,
         origin: 'timer',
         text: action.text,
-        // cr-1543：定时唤醒显式 steer——「到期做一件事」并入在途 run 省一次唤醒；
-        // 当年「steer 把隐藏机制 run 当宿主致回答被丢」是 M20 隐藏 run 的事，
-        // cr-1520 后 timer 事件是一等 context 行，约束已不存在。
+        // 定时唤醒显式 steer——「到期做一件事」并入在途 run 省一次唤醒；
+        // timer 事件是一等 context 行，「 steer 把隐藏机制 run 当宿主致回答被丢」
+        // 的约束不存在。
         delivery: 'steer',
       }));
-      // cr-1438 场景 3 修复：timer 唤醒的委派账开卷——发起方（timer）无域，
-      // 与接收方同域（agents/<owner>/delegations/<convId>，与自会话键同形——
-      // 全系统 delegations 原无任何自会话键卷，双端账本在 timer 链断链）。
+      // timer 唤醒的委派账开卷——发起方（timer）无域，与接收方同域
+      // （agents/<owner>/delegations/<convId>，与自会话键同形）。
       // 经 ExternalLedgerWriter 纯库面直写（宿主行无壳侧 ledger 服务）。
       // fail-soft：记账失败不影响投递结果。
       this.recordTimerDelegation(owner, convId, action.text).catch(() => { /* 记账失败不阻断 */ });
@@ -1335,8 +1332,8 @@ export class HostTimersService extends Service {
         try { fs.renameSync(this.auditFile, this.auditFile + '.old'); } catch { /* 无旧件 */ }
       }
       fs.mkdirSync(path.dirname(this.auditFile), { recursive: true });
-      // 投递方式恒 steer 并入在途 run（cr-1543）——cr-1861 起 reception 落点
-      // （queue）与机制任务（不投会话）随全局条目退役，只剩一种
+      // 投递方式恒 steer 并入在途 run——全局条目下的 reception 落点（queue）
+      // 与机制任务（不投会话）无来源，只剩一种
       const target = owner;
       const delivery = 'steer';
       fs.appendFileSync(this.auditFile, JSON.stringify({
@@ -1370,7 +1367,7 @@ export class HostTimersService extends Service {
     const archive = this.readArchive(owner);
     archive.push({
       ...entry,
-      // 归档状态随终结语义（cr-1171）：until/expired/manual = completed、
+      // 归档状态随终结语义：until/expired/manual = completed、
       // 用户撤销 = cancelled、迁移丢弃 = dropped（migrateLegacy 另路写）
       status: reason === 'cancelled' ? 'cancelled' : 'completed',
       reason,

@@ -1,37 +1,27 @@
 // ============================================================
-// custom-layer.ts —— <proc>.patch.yml 用户全局差量层（cr-909 / cr-1003
-// 词形扩展 / cr-1004 文件族改名：原 <proc>-custom.patch.yml——「patch」
-// 中缀专属差量文档，装配+管控混名的旧名退役）。写者 = 设置 UI/用户
-//（repo 不部署本文件——用户域；数据根 profile/ 下）。
-// cr-1682：writeAssemblyPatch 落地——设置 UI 的基座装配视图成为首个程序化
-// 写者（此前仅用户手写）；读面不变。
+// custom-layer.ts —— <proc>.patch.yml 用户全局差量层
 //
-// 词形（cr-1004 §四——全层共用一套，cordis 方言邻接；层权限表在
-// assembly-governance.md §一）：
+// 写者 = 设置 UI / 用户（repo 不部署本文件——用户域；数据根 profile/ 下）。
+// 词形（全层共用一套，cordis 方言邻接；层权限表在 assembly-governance.md §一）：
 //   - { id, config: {...} }               行内配置（levels 归位——cordis 原生）
-// 注意：cr-1022 批2 起本层**不再支持加法**（{ id } 裸条目只对已在菜单内的行
-// 有意义，用于配置/停用；点名新行会被静默忽略——定义入口禁入，防第二定义
-// 入口）。加行请改 agent.patch.yml（实例菜单片段）或预设模板（物化）。
 //   - { id, disabled: true }              停用基座行（全局减法）
 //   - { id, disabled: true, except: [agentId…] }
-//                                         停用豁免——「全局关、单个
-//                                         Agent 开」；否决权与豁免权都
-//                                         住用户手写文档（仅壳面消费：
-//                                         宿主无 Agent 维度，except 忽略）
+//                                         停用豁免——「全局关、单个 Agent 开」；
+//                                         仅壳面消费（宿主无 Agent 维度，except 忽略）
 //   - { id, replace: 'link:<dir>' ∨ 裸包名 }
-//                                         实现替换——id 不变、path 换向
-//                                         （词形分轨同 installed 单源）；
-//                                         授权住用户域：插件 manifest 不
-//                                         得自述替换基座（保留字护栏）。
-//                                         替换件 manifest.rows 声明同 id
-//                                         条目时覆盖 tools/requires，未
-//                                         声明 = 纯实现替换（继承基座面）。
-//   恒并基座席位停用拒绝生效——防「能 boot 缺收信面」的静默半激活
-//   （席位替换允许——这正是 replace 的主场景）；护栏由求值引擎经
-//   seatIds 注入（cr-1004 evaluate.ts）。
-//
-// 全层 fail-soft：用户域文件缺席/损坏/词形冲突 = 警告 + 降级继续，不
-// 阻断 boot（设置 UI 可自修复）。
+//                                         实现替换——id 不变、path 换向（词形分轨
+//                                         同 installed 单源）；插件 manifest 不得
+//                                         自述替换基座（保留字护栏）；替换件
+//                                         manifest.rows 声明同 id 条目时覆盖
+//                                         tools/requires，未声明 = 纯实现替换
+//                                         （继承基座面）。
+// 本层**不支持加法**（定义入口禁入，防第二定义入口）：{ id } 裸条目只对已在
+// 菜单内的行有意义（配置 / 停用），点名新行会被静默忽略；加行请改
+// agent.patch.yml（实例菜单片段）或预设模板（物化）。
+// 恒并基座席位停用拒绝生效——防「能 boot 缺收信面」的静默半激活（席位替换
+// 允许——这正是 replace 的主场景）；护栏由求值引擎经 seatIds 注入。
+// 全层 fail-soft：用户域文件缺席 / 损坏 / 词形冲突 = 警告 + 降级继续，不阻断
+// boot（设置 UI 可自修复）。
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -50,8 +40,7 @@ export interface AssemblyPatchEntryDoc {
   replace?: string;
 }
 
-/** 差量层条目（cr-1022 批2 起专属用户全局层 <base>.patch.yml——只做停用
- * 与 config；定义入口禁入。随 cr-1022 批3 存量迁移收口进一步收窄） */
+/** 差量层条目（专属用户全局层 <base>.patch.yml——只做停用与 config；定义入口禁入） */
 export interface AssemblyEntry {
   /** 行 id */
   id: string;
@@ -74,7 +63,7 @@ export interface AssemblyPatchLayer {
 
 /** 读 <proc>.patch.yml（缺席 = 空层；损坏 = 空层 + 警告——用户域
  * 文件不阻断 boot，设置 UI 可自修复）。旧名 <proc>-custom.patch.yml
- * 只读兼容（cr-1004 改名窗口——用户手写域无单写者，不强制迁移）。 */
+ * 只读兼容（用户手写域无单写者，不强制迁移）。 */
 export function readAssemblyPatch(profileDir: string, proc: 'host' | 'shell' | 'webui'): AssemblyPatchLayer {
   let file = path.join(profileDir, proc + '.patch.yml');
   if (!fs.existsSync(file)) file = path.join(profileDir, proc + '-custom.patch.yml');
@@ -121,7 +110,7 @@ export function readAssemblyPatch(profileDir: string, proc: 'host' | 'shell' | '
 }
 
 /**
- * webui 基座文档点名行 id ∪ installed 登记（cr-1682——基座装配视图「界面」
+ * webui 基座文档点名行 id ∪ installed 登记（基座装配视图「界面」
  * 写面的合法集：界面行非行集面，row-catalog 不收录，id 只在文档里）。
  * 两文件缺席 / 坏形 = 空集（写面自然拒绝一切——fail-loud 由调用方给）。
  */
@@ -142,8 +131,8 @@ export function readWebuiDocIds(profileDir: string): string[] {
 }
 
 /**
- * 用户层文件位（cr-1682）：现名 <proc>.patch.yml 在场用现名；仅有旧名
- * <proc>-custom.patch.yml（改名窗口期手写件）时沿用旧名位——写回旧位，
+ * 用户层文件位：现名 <proc>.patch.yml 在场用现名；仅有旧名
+ * <proc>-custom.patch.yml（改名前的存量手写件）时沿用旧名位——写回旧位，
  * 不制造两份层文件（读面新旧双读，写面单点）。
  */
 export function assemblyPatchFile(profileDir: string, proc: 'host' | 'shell' | 'webui'): string {
@@ -154,7 +143,7 @@ export function assemblyPatchFile(profileDir: string, proc: 'host' | 'shell' | '
 }
 
 /**
- * 写用户层（cr-1682——设置 UI 基座装配视图的写口；此前本层仅用户手写）。
+ * 写用户层（设置 UI 基座装配视图的写口）。
  * 整写：entries 即层全文（调用方持读-改-写）。只写非缺省字段（undefined
  * 不落键）；与 readAssemblyPatch 词形同构——读回等值是写面契约。
  * 原子写（临时文件 + rename）+ 留一代备份 .bak（与 agent.patch.yml 写侧
@@ -179,8 +168,8 @@ export function writeAssemblyPatch(
     return doc;
   });
   const header = '# ' + path.basename(file) + ' —— 用户全局层（数据根 profile/，用户域文件——repo 不部署）\n'
-    + '# 本层只做停用 / 豁免 / 行内 config（cr-1022 装配模型：定义入口禁入——点名新行会被忽略）。\n'
-    + '# cr-1682 起可经 设置 → 基座装配 视图编辑；也可手写。\n';
+    + '# 本层只做停用 / 豁免 / 行内 config（定义入口禁入——点名新行会被忽略）。\n'
+    + '# 可经 设置 → 基座装配 视图编辑；也可手写。\n';
   const body = header + (docs.length > 0 ? yaml.dump(docs, { lineWidth: 120, noRefs: true, flowLevel: 1 }) : '[]\n');
   try {
     fs.copyFileSync(file, file + '.bak'); // 留一代备份（首写无源 = 无备份）
@@ -199,7 +188,7 @@ function stringsOf(value: unknown): string[] | undefined {
 }
 
 /**
- * replace 先行换向解析（§四：replace 在 <base>.patch.yml 层先行换向，
+ * replace 先行换向解析（replace 在 <base>.patch.yml 层先行换向，
  * agent.patch.yml 对换向后的行正常加法点名）：id 不变、path 换向；席位
  * 替换的主场景在此放行。全程警告降级，不 throw——用户域 fail-soft。
  */

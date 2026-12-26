@@ -1,16 +1,14 @@
 // ============================================================
-// installed.ts —— installed.yml 登记文档（cr-903 / cr-901 v2.1 批2
-// 切片一 §4.3 / cr-1004 文件族改名 + scope 退役）
+// installed.ts —— installed.yml 登记文档
 //
 // <dataRoot>/profile/installed.yml：安装器代写的第三方行登记（与基座
 // 源文档同方言：cordis-plugin-loader 官方条目数组）。行条目以 name 定位
 // 插件（npm / link: 多物化形态）；owner 锚 = 行仅进 owner Agent 候选集。
-// **登记的是事实，适配是求值**（cr-1004 §三）：无 scope 投影字段——
+// **登记的是事实，适配是求值**：无 scope 投影字段——
 // 各基座求值器反向分析包 face 声明（ac-rowset-core fitInstalledRows）。
 //
-// 唯一装载输入：cr-908 批6 装配菜单合流后即单源；plugin-rows.json 旧读
-// 路径已退役（cr-1001）；旧文件名 installed.patch.yml 读侧兼容（首次
-// 写新名即消亡）。
+// 唯一装载输入（plugin-rows.json 不读）；installed.patch.yml 读侧兼容
+// （首次写入 installed.yml 即消亡）。
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -31,8 +29,8 @@ export interface InstalledEntry {
   disabled?: boolean;
 }
 
-/** installed.yml 文档位（旧名 installed.patch.yml 只读兼容——安装器单写者
- * 首次写新名即消亡） */
+/** installed.yml 文档位（安装器单写者；installed.patch.yml 只读兼容，
+ * 首次写入 installed.yml 即消亡） */
 function installedDocFile(dataRoot: string): string {
   return path.join(dataRoot, 'profile', 'installed.yml');
 }
@@ -74,7 +72,7 @@ export function readInstalledDoc(dataRoot: string): InstalledEntry[] {
       id: obj.id,
       name: obj.name,
       ...(typeof obj.owner === 'string' && obj.owner !== '' ? { owner: obj.owner } : {}),
-      // 存量 scope 字段容忍读取、不再投影（cr-1004：适配是求值非登记）
+      // 遗留 scope 字段容忍读取、不投影（适配是求值非登记）
       ...(obj.config !== null && typeof obj.config === 'object' && !Array.isArray(obj.config)
         ? { config: obj.config as Record<string, unknown> } : {}),
       ...(obj.disabled === true ? { disabled: true } : {}),
@@ -98,9 +96,9 @@ export function writeInstalledDoc(dataRoot: string, entries: InstalledEntry[]): 
     ...(e.disabled === true ? { disabled: true } : {}),
   })), { lineWidth: 120, noRefs: true });
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
-  fs.writeFileSync(tmp, '# 安装器代写（cr-903 / cr-1004）——行定位 name + owner 锚；适配分析在基座求值器（scope 已退役）；手改会被下次安装覆盖' + String.fromCharCode(10) + body, 'utf-8');
+  fs.writeFileSync(tmp, '# 安装器代写——行定位 name + owner 锚；适配分析在基座求值器；手改会被下次安装覆盖' + String.fromCharCode(10) + body, 'utf-8');
   fs.renameSync(tmp, file);
-  // 旧名副本清除（改名收敛——单写者域，无歧义窗口）
+  // installed.patch.yml 副本清除（单写者域，无歧义窗口）
   const legacy = legacyInstalledDocFile(dataRoot);
   if (fs.existsSync(legacy)) fs.rmSync(legacy, { force: true });
 }

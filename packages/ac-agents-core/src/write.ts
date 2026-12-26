@@ -1,22 +1,19 @@
 // ============================================================
-// write.ts —— 身份写面词汇（cr-542；M8.8 前置 agent-admin 写侧 RPC 编排的
-// 纯库半边）
+// write.ts —— 身份写面词汇（纯库半边）
 //
 // 主线 ac-agent-admin 的 sanitize（白名单 + model 引用归一 + id 派生）与
-// 变更键报告是「写口语义」——各域 owning 化后属 AgentConfig 契约邻域，按
-// 机制归位表（纯算法 → 纯库）落 ac-agents-core（契约 owning 包）。三处
-// 语义订正（每处都是主线形态的缝，见下）：
-//   · 变更键 = 并集 JSON 比较：主线 computeDiff 只从 subject 侧比较——键删除
-//     （null 删 settings[name]）恒漏报，只能靠调用点补丁键兜底（updateAssembly
-//     曾如此）；本实现一次断根。
-//   · 清除词形 = null 标记 + 合成时删键（applyConfigPatch）：主线以「null 覆盖
-//     落盘 + 消费侧 falsy 回落」双轨表达清除（deepMerge 删不掉键的绕道）；
-//     文件即注册的写面里键存在性本身有语义，故清除 = 删键单轨。
+// 变更键报告是「写口语义」——属 AgentConfig 契约邻域，落 ac-agents-core
+// （契约 owning 包）。关键语义（都有约束撑着）：
+//   · 变更键 = 并集 JSON 比较：键删除（null 删 settings[name]）与键新增
+//     都是变更——只从 subject 侧比较会恒漏报删除。
+//   · 清除词形 = null 标记 + 合成时删键（applyConfigPatch）：文件即注册
+//     的写面里键存在性本身有语义，故清除 = 删键单轨（「null 覆盖落盘 +
+//     消费侧 falsy 回落」双轨做不到删键）。
 //   · 缺 model 的非 virtual 身份不物化默认连接（缺键 = 跟随全局默认）：写口
 //     固化创建时点的默认模型会让全局换默认对存量身份失效。
 //
-// cr-1729：settings 单元拆文件存储——本文件两个 apply* 只管内存档（删键 / 删
-// 单元），落盘的删除半边归编辑面调用方（writeAgentConfig 只写不删；宿主
+// settings 单元拆文件存储——本文件两个 apply* 只管内存档（删键 / 删单元），
+// 落盘的删除半边归编辑面调用方（writeAgentConfig 只写不删；宿主
 // agent-admin 行按「现值有、合成后无」显式删单元文件）。返回档是「写什么」，
 // 不是盘上终态的全部。
 // ============================================================
@@ -25,7 +22,7 @@ import { isPresetId } from './config.ts';
 import type { AgentConfig } from './config.ts';
 
 /** AgentConfig 字段白名单（fail-closed：未知键拒绝而非静默剔除——全局专属键
- *  已随各域 owning 化退役；连接凭据归 provider 定义，身份面不可覆盖） */
+ *  不属身份面；连接凭据归 provider 定义，身份面不可覆盖） */
 export const AGENT_CONFIG_FIELDS: ReadonlySet<string> = new Set([
   'id', 'model', 'provider', 'virtual', 'system', 'rows', 'llmParams',
   'maxSteps', 'name', 'description', 'access', 'toolMode', 'levels', 'settings',
@@ -52,8 +49,8 @@ export function agentNameKey(name: unknown): string {
  * 唯一性闸 → model 引用拆分。返回**补丁形**（只含白名单键；null = 清除标记）。
  *   · current 给出 = update 语义（id 由现值固定，补丁未覆盖的键不动）
  *   · current 缺席 = create 语义（id 缺省按 name 派生 slug，词法闸生效）
- *   · 唯一性闸（cr-1727）：id 是主键——create 的显式 id 已被占用即拒绝（此前落到
- *     saveAgent 静默覆盖既有 Agent 的整份配置）；非 virtual 身份的名称须唯一
+ *   · 唯一性闸：id 是主键——create 的显式 id 已被占用即拒绝（否则 saveAgent
+ *     会静默覆盖既有 Agent 的整份配置）；非 virtual 身份的名称须唯一
  */
 export function sanitizeAgentInput(
   input: Record<string, unknown>,
@@ -71,17 +68,17 @@ export function sanitizeAgentInput(
   const name = agentNameKey(rest.name);
   const agentId = current?.id
     ?? (typeof id === 'string' && id !== '' ? id : undefined)
-    // create 缺 id 按 name 派生；name 亦空不派生——落到下行缺 id 报错（不再落随机 id）
+    // create 缺 id 按 name 派生；name 亦空不派生——落到下行缺 id 报错（不落随机 id）
     ?? (current === undefined && name !== '' ? deriveAgentId(name, options.idTaken) : undefined);
   if (agentId === undefined) throw new Error('缺少 agent id（create 须携带 id 或 name；update 按 agentId 定位）');
-  // create 词法闸：路径安全 + 身份词形（禁 `~`——对键桶承重墙，主线同款；
-  // 预设保留字 __<key>__ 拒斥——词形判定单源的反面闸门（cr-880：预设类属
+  // create 词法闸：路径安全 + 身份词形（禁 `~`——对键桶承重墙；
+  // 预设保留字 __<key>__ 拒斥——词形判定单源的反面闸门（预设类属
   // 由 id 词形承载，普通身份出生口不得占用该词形，否则会被名册/协作/调度
   // 面误判为预设；预设只经宿主模板物化路径出生）。update 的 id 由现值固定，
   // 存量域不改判。
   if (current === undefined) {
     assertAgentId(agentId);
-    if (isReservedEndpointId(agentId)) throw new Error(`Agent id "${agentId}" 非法（端点保留字：host/user 与 @ 前缀是基础设施/虚拟端点词形——cr-1175 D6）`);
+    if (isReservedEndpointId(agentId)) throw new Error(`Agent id "${agentId}" 非法（端点保留字：host/user 与 @ 前缀是基础设施/虚拟端点词形）`);
     if (!isAgentIdentity(agentId)) throw new Error(`Agent id "${agentId}" 非法（禁 ~——对键桶会话键词形，非身份词）`);
     if (isPresetId(agentId)) throw new Error(`Agent id "${agentId}" 非法（__<key>__ 词形为预设保留，不可用于普通身份）`);
     // 主键闸：显式 id 已被占用 = 新建会覆盖既有 Agent 的整份配置——拒绝（改配置走 update）
@@ -128,10 +125,9 @@ export function configFromPatch(patch: Record<string, unknown>): AgentConfig {
 }
 
 /**
- * 装配补丁（agents/assembly/update 写口——cr-552）：rows 意图 + settings
- * per-name 合并语义（主线 M22 D5 形态；◐b cr-691 字段更名 tools→rows——
- * 盘上旧键 tools 由 readAgentConfig 归一后恒 rows，补丁面只认 rows）。
- * 纯函数（合成 + 变更键，不落盘）：
+ * 装配补丁（agents/assembly/update 写口）：rows 意图 + settings
+ * per-name 合并语义（盘上旧键 tools 由 readAgentConfig 归一后恒 rows，补丁面
+ * 只认 rows）。纯函数（合成 + 变更键，不落盘）：
  *   · patch.rows：include/exclude 全空意图 = 删 rows 键（恢复缺省全行集）；
  *   · patch.settings[name]：object = 浅合并进既有（字段级 null = 删单字段，
  *     清空到无字段 = 删 name）；null = 删整段；
@@ -197,8 +193,8 @@ export function applyConfigPatch(
 
 /**
  * 变更键报告（并集 JSON 比较）：两侧键并集逐键比对，身份键 id 不报
- * （差异补丁语义恒保留身份键）。键删除与键新增都是变更——单轨比较断根
- * 主线「只从 subject 侧比较」的漏报。
+ * （差异补丁语义恒保留身份键）。键删除与键新增都是变更——单轨比较，
+ * 避免只从 subject 侧比较的漏报。
  */
 export function changedConfigKeysOf(
   next: Record<string, unknown>,
@@ -286,7 +282,7 @@ function deriveAgentId(name: string, idTaken?: (id: string) => boolean): string 
 
 /**
  * 模型引用拆分：'provider@model' → 两字段（'@' 在首位或缺失 = 裸模型 id）。
- * 语义单源 = ac-llm splitModelRef（宿主侧不引模型行包——cutover 归并单源）。
+ * 语义单源 = ac-llm splitModelRef（宿主侧不引模型行包，拆分语义只归 ac-llm）。
  */
 function splitModelRef(ref: string): { provider?: string; model: string } {
   const at = ref.indexOf('@');
