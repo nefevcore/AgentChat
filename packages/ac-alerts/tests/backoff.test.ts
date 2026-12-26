@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/tests/backoff.test.ts —— 去重 / 冷却阶梯 / 账折叠纯域（cr-1984）
+// ac-alerts/tests/backoff.test.ts —— 去重 / 冷却阶梯 / 账折叠纯域
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { AlertLedger, alertKeyOf, cooldownFor, readAlertsFile } from '../src/backoff.ts';
@@ -114,7 +114,7 @@ describe('cooldownFor / resolveAlertsConfig', () => {
     expect(cooldownFor(LADDER, 9)).toBe(6 * 60 * 60_000);
     expect(cooldownFor([], 2)).toBe(0);
   });
-  it('缺省：开 / 额度类 notify-only 其余 judge / 阶梯 5m-15m-1h-6h / 每小时 6（cr-2015：判定者 = 入向判定者，无判定 Agent 键）', () => {
+  it('缺省：开 / 额度类 notify-only 其余 judge / 阶梯 5m-15m-1h-6h / 每小时 6（判定者 = 入向判定者，无判定 Agent 键）', () => {
     const c = resolveAlertsConfig(undefined);
     expect(c).toEqual({ enabled: true, routes: DEFAULT_ROUTES, cooldowns: DEFAULT_COOLDOWNS_MS, maxPerHour: 6 });
     expect(c.routes).toEqual({ quota: 'notify-only', auth: 'notify-only', 'rate-limit': 'notify-only', 'run-error': 'judge', 'shell-crash': 'judge' });

@@ -1,23 +1,8 @@
 // ============================================================
 // ac-skill-core/src/index.ts —— 技能发现/解析/渲染纯库
 //
-// src agent-skill 的 skills.ts 平移（零 cordis 依赖；发现算法住
-// 纯库、注入行为住 ac-skill 行——"协议实现/重算法 → 纯库包"）：
-//   · parseSkillFrontmatter  SKILL.md frontmatter 解析（name/description，
-//                           纯函数：吃内容字符串，测试零 IO）
-//   · readSkillBody          剥离 frontmatter 取正文（load_skill 工具用）
-//   · isSkillName            技能名合法性校验（load_skill 参数面）
-//   · discoverSkills         扫描 <skillsRoot>/<dirName>/SKILL.md，
-//                           按名称排序返回清单（每条带全文 contentHash——
-//                           cr-1465：变更检测的指纹源）
-//   · filterSkills           白名单过滤（name 或 dirName；空白名单 = 全部）
-//   · discoverWorkspaceSkills 扫描工作区根下的多生态约定技能目录
-//                           （.claude/skills、.github/skills、skills、
-//                           .agents/skills、.dsh/skills——同名先命中先得）
-//   · buildSkillsBlock       渲染 <available_skills> 区块（system prompt
-//                            尾部追加用；支持多来源分组：会话工作区
-//                            约定目录 + 全局目录 + 本 Agent 私有技能目录，
-//                            各自带 location 前缀）
+// 零 cordis 依赖：发现算法住纯库、注入行为住 ac-skill 行
+// （"协议实现/重算法 → 纯库包"）。
 //
 // 目录形态：<skillsRoot>/<dirName>/SKILL.md，frontmatter 需
 // name/description（description 支持单行与 | 多行两种）。
@@ -37,7 +22,7 @@ export interface SkillManifest {
   /** 技能目录名（定位 SKILL.md 用） */
   dirName: string;
   /**
-   * SKILL.md 全文指纹（sha256 前 16 hex；cr-1465）——发现时顺带计算。
+   * SKILL.md 全文指纹（sha256 前 16 hex）——发现时顺带计算。
    * 消费面：目录指纹（描述/正文变更 → 目录卡重注）与已加载技能的变更
    * 检测（注入体在场但指纹已变 → 通知 Agent 重新加载）。纯函数解析面
    * （parseSkillFrontmatter）不产此字段——指纹是文件事实，不是 frontmatter 事实。
@@ -46,7 +31,7 @@ export interface SkillManifest {
 }
 
 /**
- * 正文指纹（sha256 前 16 hex；cr-1465 变更检测的比对键）。只认正文
+ * 正文指纹（sha256 前 16 hex，变更检测的比对键）。只认正文
  * （readSkillBody）不认 frontmatter：已加载技能的历史注入体落盘的是正文，
  * 存量行无指纹属性——正文哈希让旧数据同样可比（描述改动走目录卡重注，
  * 与「已加载正文是否过期」是两个问题）。
@@ -83,7 +68,7 @@ export function escapeXml(str: string): string {
  * description 支持单行（`description: xxx`）与多行（`description: |`）；
  * 多行块可止于后续顶格键或 frontmatter 末尾（description 殿后是
  * 社区常见写法——终止若只认后续键，末键形态落入单行分支渲染成
- * 字面 "|"，cr-429）。
+ * 字面 "|"）。
  */
 export function parseSkillFrontmatter(content: string, dirName: string): SkillManifest | null {
   const fmMatch = content.match(/^---\s*\n([\s\S]*?)\n---/);

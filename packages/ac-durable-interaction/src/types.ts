@@ -20,11 +20,11 @@ export type JsonValue =
 export type DurableInteractionState = 'pending' | 'answered' | 'closed';
 
 /**
- * 无人场景无回音兜底超时（毫秒，cr-1366 上提——原住 ac-ask-questions 本地常量；
- * cr-1610 起 ask 侧不再使用：提问后 run 收束、等人无期限）：approval 侧 open 时
- * 记入 payload.noReplyDeadlineMs，等待轮询超龄即 close('timeout')，由 closed 支线
+ * 无人场景无回音兜底超时（毫秒）：approval 侧 open 时记入
+ * payload.noReplyDeadlineMs，等待轮询超龄即 close('timeout')，由 closed 支线
  * 按拒处（fail-closed：无人 = 不执行）。期间任何作答先到先得（reply 落盘即
- * answered，超时 close 对 answered 幂等空操作）。
+ * answered，超时 close 对 answered 幂等空操作）。ask 侧不使用（提问后 run
+ * 收束、等人无期限）。
  */
 export const NO_REPLY_TIMEOUT_MS = 10 * 60 * 1000;
 

@@ -138,7 +138,7 @@ export class MemoryDurableInteractionStore implements DurableInteractionStore {
 // ============================================================
 
 /**
- * 只读盘读形态（cr-824 读面搬迁批一）：宿主 RPC 读面（interaction/list）经
+ * 只读盘读形态：宿主 RPC 读面（interaction/list）经
  * 它读壳侧落盘的 interactions.jsonl——零写面（不 sweep、不 compact、不动
  * 文件），构造即读（与写侧 store 同一折叠语义：按行序 last-write-wins、
  * 忽略 torn tail），盘上无文件 = 空投影。文件锁态对读侧只影响一致性瞬态

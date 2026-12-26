@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-layout/client/mainViews.ts —— 主区视图选举解析面
-//（2026-09-11 主区语义纯化：main 席位 keyed 选举多选一）
+//（main 席位 keyed 选举多选一）
 //
 // 「main-area ⤷ 会话/运行矩阵/其他 多选一」：主区视图 = { active 判定 +
 // 渲染组件 + props + keepAlive 生命周期旗标 }，与 main:perspective
@@ -12,8 +12,8 @@
 // 注册面：owning 行直接 ctx.slots.register('main', { id, component,
 // order, meta: { def } })——与视角行的注册姿势一致（无独立 register
 // API）；壳侧消费面 = MainViewHost（渲染）+ 本模块（选举解析，供测试
-// 与宿主共用）。原 main:tracking 专座收编为本席位条目（让位协议随
-// active() 谓词住 owning 行——壳零域知识）。
+// 与宿主共用）。运行矩阵等覆盖视图与 chat 同为本席位条目（让位协议
+// 随 active() 谓词住 owning 行——壳零域知识，不设独立专座）。
 // ============================================================
 
 import { ref, type Component } from 'vue';
@@ -87,9 +87,9 @@ export function mainViewEntries(): MainViewCandidate[] {
   return ctx.slots.entries(MAIN_VIEW_SLOT)
     .map((e) => ({ def: e.meta?.def as MainViewDef | undefined, entry: e }))
     .filter((x): x is MainViewCandidate => !!x.def && typeof x.def.active === 'function' && !!x.def.component)
-    // cr-1961 同根加固：选举序按 def.order（事实源）排，不依赖域行向席位顶层复写 order
-    //（aux 轴 8/9 行漏传实锤；main 轴现行全传故未发作——排序在消费侧做，漂移面归零）。
-    // 缺席 = 100（与 chat 兜底同值：第三方视图缺省 order 不抢占，先注册者胜——既有语义不变）
+    // 选举序按 def.order（事实源）在消费侧排，不依赖域行向席位顶层复写 order——
+    // 域行漏传 order 也不会排序漂移。
+    // 缺席 = 100（与 chat 兜底同值：第三方视图缺省 order 不抢占，先注册者胜）
     .sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100));
 }
 

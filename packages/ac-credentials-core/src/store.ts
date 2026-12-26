@@ -3,9 +3,9 @@
 // 引用不复制——auth.json 只存条目名）
 //
 // 布局：数据根/credentials/<name>.enc（每条目一文件——授权条目 ref =
-// 文件名；写入面 = 宿主侧（auth-registry 行〔M4〕授权条目 / web-api 行
-// 池 api_key 侧信道〔cr-564〕），壳恒只读直取）。
-// 单文件多 key 形态（现状 credentials.json）不迁移——物理单副本指数据
+// 文件名；写入面 = 宿主侧（auth-registry 行授权条目 / web-api 行
+// 池 api_key 侧信道），壳恒只读直取）。
+// 单文件多 key 形态（credentials.json）不迁移——物理单副本指数据
 // 根内唯一，不指文件形状；分条目文件与引用制对齐。
 // ============================================================
 
@@ -22,7 +22,7 @@ export type CredentialState = 'set' | 'locked' | 'none';
 /**
  * 条目名 → 文件名（Windows 非法字符 : * ? " < > | 及控制符 → %XX 转义，
  * 双向可还原——ac-import pathSegment 同款先例。池域 key 形如
- * __GLOBAL___POOL:DEEPSEEK_API_KEY 的冒号是首个实消费者，cr-556。）
+ * __GLOBAL___POOL:DEEPSEEK_API_KEY 的冒号是首个实消费者。）
  */
 function fileNameFor(name: string): string {
   return name.replace(/[:*?"<>|\x00-\x1f]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
@@ -105,7 +105,7 @@ export function removeCredential(dataRoot: string, name: string): void {
 /**
  * 条目三态（主线 CredentialsService.state 同义）：'set' 在盘可解密 /
  * 'locked' 在盘但解密失败（换机/密钥变更——密文仍可恢复）/ 'none' 无条目。
- * 「读不了」≠「不存在」：空串删除指令不得销毁 locked 密文（cr-310 守卫）。
+ * 「读不了」≠「不存在」：空串删除指令不得销毁 locked 密文。
  */
 export function credentialState(dataRoot: string, key: Buffer, name: string): CredentialState {
   if (!listCredentialNames(dataRoot).includes(name)) return 'none';

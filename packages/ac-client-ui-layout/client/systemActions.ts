@@ -1,10 +1,9 @@
 // ============================================================
-// client/systemActions.ts —— 备份执行器 + 版本检查（cr-332 并源：
-// ActivityBar 更多菜单与 MobileMoreSheet 常用项的公共数据面。
+// client/systemActions.ts —— 备份执行器 + 版本检查
 //
-// 归并前两份内联实现已走散（模板串 vs 拼接、sizeMB 保留位差异）——
-// 本模块是唯一实现；toast 同 key 'backup' 原位刷新（busy → ok/error）
-// 的反馈语义保持不变。
+// 本模块是 ActivityBar 更多菜单与 MobileMoreSheet 常用项的公共数据面
+// （唯一实现，勿在调用处内联副本）；toast 同 key 'backup' 原位刷新
+// （busy → ok/error）。
 // ============================================================
 import { ref } from 'vue';
 import { toastBusy, toastOk, toastError } from '@agentchat/webui-kit';

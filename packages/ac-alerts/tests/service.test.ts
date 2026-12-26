@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/tests/service.test.ts —— 枢轴宿主行全链（cr-1984；cr-2015 判定经入向通道）
+// ac-alerts/tests/service.test.ts —— 枢轴宿主行全链
 // 告警源帧 / 监护事件 → 去重 / 冷却 → 路由 → 记账 / alert/raised 帧 / 判定信经入向通道
 // 入站（deliverSystem 替身）→ 健康复位 / 判定降级 / 回环免疫。裸 Context 装 AlertsService
 // + ConfigService + 入向通道替身（Service 子类名 inbound：捕获判定信 / isReception 按会话 /

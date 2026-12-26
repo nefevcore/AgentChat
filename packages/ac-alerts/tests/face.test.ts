@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/tests/face.test.ts —— resolve_alert 能力面贡献行（cr-1984；cr-2015 门控 = 入向判定者）
+// ac-alerts/tests/face.test.ts —— resolve_alert 能力面贡献行
 // 门控 = inbound.reception（receptionAgentId 单源在枢轴）；alert_id 显式必给（判定信由
 // inbound 行铸造、run meta 无告警锚）；登记处置回执。
 // ============================================================
@@ -61,7 +61,7 @@ describe('resolve_alert 贡献行', () => {
       open: () => open,
     };
     const { exec } = mountFace(svc);
-    const r = await exec(null, { alert_id: 'al-1', note: '已通知用户' }, { meta: {} }); // identity 不再被读（无锚回落）
+    const r = await exec(null, { alert_id: 'al-1', note: '已通知用户' }, { meta: {} }); // identity 不作告警锚（无锚回落）
     expect(r).toEqual({ ok: true, result: { resolved: { alertId: 'al-1', event: 'resolved' }, open } });
     expect(calls).toEqual([['al-1', 'judge']]);
   });

@@ -37,7 +37,7 @@ describe('usageApi · toUsageSummary 回退口径', () => {
     expect(empty.range).toEqual({ from: null, to: null });
   });
 
-  it('byDayHour 映射 + 范围过滤按日裁切（热力图维，cr-1570）', () => {
+  it('byDayHour 映射 + 范围过滤按日裁切（热力图维）', () => {
     const u: PUsageResult = {
       byAgent: {}, byModel: {}, byConversation: {},
       byDay: [{ date: DAY_A, prompt: 1, completion: 1 }, { date: DAY_B, prompt: 2, completion: 2 }],
@@ -108,7 +108,7 @@ describe('usageApi · filterUsageRange 边界', () => {
     expect(f.overall).toMatchObject({ total_tokens: 12, total_records: 2, total_elapsed_ms: 1000 });
   });
 
-  it('窗口重算含 cache 与步数（漏算会让命中率 >100%——cr-1567）', () => {
+  it('窗口重算含 cache 与步数（漏算会让命中率 >100%）', () => {
     const withCache = toUsageSummary({
       byAgent: {},
       byModel: {},
@@ -138,7 +138,7 @@ describe('usageApi · filterUsageRange 边界', () => {
   });
 
   it('days 窗口：cutoff 边界当日行保留（>= 语义）', () => {
-    const today = new Date().toISOString().slice(0, 10); // UTC 日键——与后端 byDay 聚合同口径（cr-1052）
+    const today = new Date().toISOString().slice(0, 10); // UTC 日键——与后端 byDay 聚合同口径
     const withToday = toUsageSummary({
       byAgent: {},
       byModel: {},

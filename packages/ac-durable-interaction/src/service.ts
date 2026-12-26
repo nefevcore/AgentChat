@@ -4,7 +4,7 @@
 // ctx.durableInteraction：通用持久化暂停点服务。
 // 领域无关：open/reply/close/get/list/listOpen +
 // durable-interaction/{opened,replied,closed} 三事件（谁 emit 谁声明）。
-// 缺省 jsonl 落盘（2026-09-12 修正，见 createStore 注释）。
+// 缺省 jsonl 落盘（理由见 createStore 注释）。
 // ============================================================
 
 import { Service, type Context } from '@agentchat/cordis';
@@ -135,12 +135,11 @@ export class DurableInteractionService extends Service {
   }
 
   private createStore(config: DurableInteractionConfig): DurableInteractionStore {
-    // 缺省 jsonl（2026-09-12 反馈修正：Single 会话 ask_questions 后端重启后
-    // 无法继续回复）：生产装配（行目录裸行）无 config，
-    // 旧缺省 memory 使"durable"挂起交互实际不持久——后端重启 pending 全丢，
-    // 前端 interaction/list 恢复链无从恢复。与 ac-session 等持久化行惯例
-    // 对齐：缺省落盘（root ?? env ?? './data'，boot.ts 锚定数据根），显式
-    // backend:'memory' 才走内存（嵌入式/单测隔离）。
+    // 缺省 jsonl：生产装配（行目录裸行）无 config，缺省若为 memory，
+    // "durable"挂起交互实际不持久——后端重启 pending 全丢（Single 会话
+    // ask_questions 即无法继续回复），前端 interaction/list 恢复链无从恢复。
+    // 与 ac-session 等持久化行惯例对齐：缺省落盘（root ?? env ?? './data'，
+    // boot.ts 锚定数据根），显式 backend:'memory' 才走内存（嵌入式/单测隔离）。
     if (config.backend === 'memory') {
       return new MemoryDurableInteractionStore();
     }
@@ -169,7 +168,7 @@ declare module '@agentchat/cordis' {
     'durable-interaction/opened'(payload: DurableInteraction): void;
     /**
      * 交互回答通知（先落盘再通知；duplicate 不发）。等待中的工具据此唤醒；
-     * late-reply 场景宿主据此发事件信封（origin:'interaction'，cr-1520）唤醒 Agent。
+     * late-reply 场景宿主据此发事件信封（origin:'interaction'）唤醒 Agent。
      * @mode emit
      * @scope host
      */

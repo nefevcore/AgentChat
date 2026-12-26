@@ -29,7 +29,7 @@ describe('parseSkillFrontmatter', () => {
     expect(m?.description).toBe('对输入进行分类， 输出类别标签。');
   });
 
-  it('多行 description 为 frontmatter 末键（块止于 ---，社区常见写法——曾渲染成字面 |，cr-429）', () => {
+  it('多行 description 为 frontmatter 末键（块止于 ---，社区常见写法）', () => {
     const md = ['---', 'name: triage', 'description: |', '  对输入进行分类，', '  输出类别标签。', '---', 'body'].join('\n');
     const m = parseSkillFrontmatter(md, 'triage-dir');
     expect(m?.description).toBe('对输入进行分类， 输出类别标签。');
@@ -129,7 +129,7 @@ describe('escapeXml', () => {
 });
 
 describe('discoverWorkspaceSkills', () => {
-  it('cr-1465：发现清单带 SKILL.md 全文指纹（contentHash）——正文变更即变，内容相同即同', () => {
+  it('发现清单带 SKILL.md 全文指纹（contentHash）——正文变更即变，内容相同即同', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'ac-skill-hash-'));
     try {
       mkdirSync(join(tmp, 'skills', 'demo'), { recursive: true });

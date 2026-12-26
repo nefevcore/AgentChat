@@ -1,5 +1,5 @@
 // ============================================================
-// ac-credentials-core 单测（M2.4 验收）：加解密往返 / 机器绑定语义 /
+// ac-credentials-core 单测：加解密往返 / 机器绑定语义 /
 // 目录直读 / 路径防护
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -30,7 +30,7 @@ describe('加密算法半边', () => {
     expect(decryptValue(otherKey, enc)).toBeNull();
   });
 
-  it('旧明文兼容（无 v1 前缀原样返回）', () => {
+  it('无 v1 前缀原样返回', () => {
     expect(decryptValue(fastKey, 'plain-legacy')).toBe('plain-legacy');
   });
 
@@ -41,7 +41,7 @@ describe('加密算法半边', () => {
     expect(decryptValue(k, encryptValue(k, 'roundtrip'))).toBe('roundtrip');
   }, 20_000);
 
-  it('异步派生与同步派生同值（cr-1629：boot 期预热 + 首读同步兜底两路等价）', async () => {
+  it('异步派生与同步派生同值（boot 期预热 + 首读同步兜底两路等价）', async () => {
     const material = machineMaterial();
     expect((await deriveKeyAsync(material)).equals(deriveKey(material))).toBe(true);
   }, 20_000);
