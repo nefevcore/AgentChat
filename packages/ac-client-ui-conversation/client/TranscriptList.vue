@@ -278,15 +278,17 @@ defineExpose({
             <span class="error-separator-text">{{ item.timeText }}</span>
           </div>
           <!-- 注入卡独立降级位（前后皆无 agent 轮可挂——会话仅机制行/失败
-               run 收尾）：与挂轮卡同组件，占独立一行 -->
-          <InjectCardHost
-            v-else-if="item.type === 'inject' && item.inject"
-            :card="item.inject"
-            :agent-id="item.inject?.agent_id"
-            :conversation-id="conversationId"
-            degraded
-            @preview-file="(fp: string) => emit('preview-file', { filePath: fp, agentId: item.inject?.agent_id, conversationId })"
-          />
+               run 收尾）：与挂轮卡同组件，占独立一行；外框与轮次同宽同缩进
+               （cr-2047：此前 width:100% 横跨会话宽，与 70% 轮次列错位） -->
+          <div v-else-if="item.type === 'inject' && item.inject" class="standalone-inject">
+            <InjectCardHost
+              :card="item.inject"
+              :agent-id="item.inject?.agent_id"
+              :conversation-id="conversationId"
+              degraded
+              @preview-file="(fp: string) => emit('preview-file', { filePath: fp, agentId: item.inject?.agent_id, conversationId })"
+            />
+          </div>
           <!-- data-item-key 透传组件根 .turn-item = reveal 定位锚 -->
           <TurnDisplayItem
             v-else
@@ -425,6 +427,13 @@ defineExpose({
 .error-separator-time { font-size: var(--fs-xs); color: rgba(var(--err-rgb), 0.7); letter-spacing: 0.3px; line-height: 1.4; }
 .error-separator-text { font-size: var(--fs-sm); color: var(--err); padding: 2px 0; letter-spacing: 0.5px; text-align: left; word-break: break-word; }
 
+/* 注入卡独立降级位外框（cr-2047）：与 .turn-item 同宽约束 + 头像列 42px 内衬——
+   独立卡与轮次文本列同线，不再横跨会话宽 */
+.standalone-inject {
+  max-width: min(100%, max(70%, 440px));
+  padding-left: 42px;
+}
+
 .history-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; color: var(--text-3); font-size: var(--fs-md); }
 /* 空态加载占位（kit BusyRing 居中大号；对齐空态 svg 的 margin-bottom） */
 .empty-state-spinner { margin-bottom: 12px; }
@@ -447,5 +456,6 @@ defineExpose({
 @media (max-width: 768px) {
   .messages-container { padding: var(--space-2); }
   .scroll-to-bottom-anchor { right: 12px; }
+  .standalone-inject { max-width: 88%; }
 }
 </style>
