@@ -4,7 +4,7 @@
 // 网关 = 一个本地 harness CLI 的程序化委托面。适配器只依赖文档化的
 // 一次性 exec JSONL 面（claude -p --output-format stream-json /
 // codex exec --json——Agent SDK / App Server / MCP 等交互式协议零依赖，
-// 版本漂移面最小化 D7）。
+// 版本漂移面最小化）。
 //
 // 本模块住跨家共用编排：spawn、stdin 写入、行流解析、看门狗、中止
 // （kill 子树——Windows taskkill /T 递斩孙进程，posix 进程组）、finish
@@ -26,7 +26,7 @@ export interface HarnessRunRequest {
   /** harness 侧模型（可选） */
   model?: string;
   /**
-   * 会话续接凭据（P2/cr-279）：claude session_id / codex thread_id。
+   * 会话续接凭据：claude session_id / codex thread_id。
    * 适配器拼进命令行（claude --resume <id>；codex exec resume <id>）——
    * 过期/不存在由 harness 侧报错，走 error 终态如实收敛（模型可读改 new 重试）。
    */
@@ -98,7 +98,7 @@ export function runGateway(
     let unknownEvents = 0;
     let terminal: TerminalFacts | undefined;
     // started 事件携带的会话 id（claude session_id / codex thread_id）——两家
-    // terminal 都不带，续接凭据的唯一来源（行侧 recordSession 靠它，cr-345）
+    // terminal 都不带，续接凭据的唯一来源（行侧 recordSession 靠它）
     let startedRunKey: string | undefined;
     const deltas: string[] = [];
     let stderrTail = '';

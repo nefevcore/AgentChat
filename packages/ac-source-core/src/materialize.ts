@@ -1,5 +1,5 @@
 // ============================================================
-// materialize.ts —— source 物化纯函数（cr-1165 timer-v3 §五采集层）
+// materialize.ts —— source 物化纯函数
 //
 // 物化形态（宿主属主目录——不放 agents/<id>/files/ 下，那是 Agent
 // write 可写域，会被用来向另一 Agent 语境投喂伪造数据）：
@@ -11,7 +11,7 @@
 // 语义是「目录里出现了什么」，不是「目录里少了什么」）。零变化也刷新
 // generatedAt（源活性心跳——stale 判定靠它）。
 //
-// 采集与探测正交（timer-v3 §五）：本模块不知道 timer 的存在；消费方
+// 采集与探测正交：本模块不知道 timer 的存在；消费方
 // （timers 行）经 readMeta / readRowsSince 读物化面。
 // ============================================================
 import * as fs from 'node:fs';
@@ -80,7 +80,7 @@ function writeAtomic(file: string, text: string): void {
 
 /**
  * 快照物化（追加变化行 + 刷新 meta）。返回追加行数与终态 seq。
- * staleAfterMs 由源按自身 cadence 的 2 倍声明（timer-v3 §五）。
+ * staleAfterMs 由源按自身 cadence 的 2 倍声明。
  */
 export function materializeSnapshot(
   dir: string,

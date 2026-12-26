@@ -1,5 +1,5 @@
 // ============================================================
-// face-quota.test.ts —— 模型额度 / 余额 RPC（cr-1959）：quota/check 协议——
+// face-quota.test.ts —— 模型额度 / 余额 RPC：quota/check 协议——
 // 池条目枚举（config.llmProviders）、凭据侧信道 POOL:<名> 解密喂适配器、
 // 单条失败收敛 status=error、provider 指定连接、前置错误 fail-loud。
 // 凭据经 ac-credentials-core 真实写入临时数据根（与生产同算法，非桩）。
@@ -51,7 +51,7 @@ function stubFetch(): Array<{ url: string; auth: string }> {
   return seen;
 }
 
-describe('quota/check RPC（cr-1959）', () => {
+describe('quota/check RPC', () => {
   it('全量：池条目按 base_url host 识别 → 并行查；凭据缺席 / HTTP 失败收敛 status=error；无适配器连接进 skipped', async () => {
     fs.rmSync(DATA_ROOT, { recursive: true, force: true });
     const key = deriveKey(machineMaterial());

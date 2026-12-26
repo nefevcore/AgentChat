@@ -1,5 +1,5 @@
 // ============================================================
-// ac-run-code 测试：cr-1651 归一化误伤根治 + 错误带位置
+// ac-run-code 测试：归一化不误伤 + 错误带位置
 // · 词法失步形态（正则含 * / 除法）合法程序零破坏（真实 worker 跑通）
 // · 键名尾随引号笔误归一救活
 // · 擦除失败 / 运行时错误附「程序第 N 行〔第 M 列〕」
@@ -38,8 +38,8 @@ afterEach(async () => {
 type R = { ok: boolean; error?: string; output?: { value?: unknown } };
 const run = (ctx: Context, code: string, id: string) => ctx.tools.execute({ name: 'run_code', args: { code }, agentId: 'tester', conversationId: 'conv-1651', toolCallId: id }) as Promise<R>;
 
-describe('cr-1651 词法失步形态：合法程序零破坏', () => {
-  it('同行正则 + 含 / 字符串 + 除法（账本事故形态）跑通', async () => {
+describe('词法失步形态：合法程序零破坏', () => {
+  it('同行正则 + 含 / 字符串 + 除法：词法扫描不失步，程序跑通', async () => {
     const { ctx } = await boot();
     const code = [
       'const p = (x) => x.replace(/ab.*$/, "").replace(/cd/, "e/f") + " :: " + x.name;',
@@ -54,7 +54,7 @@ describe('cr-1651 词法失步形态：合法程序零破坏', () => {
   });
 });
 
-describe('cr-1651 键名尾随引号归一', () => {
+describe('键名尾随引号归一', () => {
   it('{ offset": 1 } 笔误救活', async () => {
     const { ctx } = await boot();
     const r = await run(ctx, 'const a = { offset": 1, limit: 2 };\nreturn a;', 'tc-keyq');
@@ -63,7 +63,7 @@ describe('cr-1651 键名尾随引号归一', () => {
   });
 });
 
-describe('cr-1651 错误带位置', () => {
+describe('错误带位置', () => {
   it('擦除失败（第 3 行模板串内嵌反引号）附「程序第 3 行」+ 定向提示', async () => {
     const { ctx } = await boot();
     const bad = 'const a = 1;\nconst b = 2;\nconst c = `line with ` inner tick`;';

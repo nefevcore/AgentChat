@@ -1,10 +1,9 @@
 // ============================================================
-// rolling-log.ts —— 滚动追加日志（host/shell 双端运维日志共用，cr-1127）
+// rolling-log.ts —— 滚动追加日志（host/shell 双端运维日志共用）
 //
-// 自 ac-envelope-core 迁入（原 apps/host/orchestrate.ts 内定义）：runbeat
-// 改壳侧直写（shell-protocol-off-stdio-plan 批 3）后宿主/壳两侧同语义
-// 落盘——单实现单源，语义：超 capBytes 滚成 .1（旧 .1 覆弃）；日志面
-// 自身失败（磁盘满/权限）静默——诊断写不得反噬监护链。
+// 宿主 stderr 日志与壳侧 runbeat 直写共用一份实现（单实现单源，两侧同
+// 语义落盘）。语义：超 capBytes 滚成 .1（旧 .1 覆弃）；日志面自身失败
+// （磁盘满/权限）静默——诊断写不得反噬监护链。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';

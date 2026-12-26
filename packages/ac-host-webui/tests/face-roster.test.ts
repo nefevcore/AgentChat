@@ -1,5 +1,5 @@
 // ============================================================
-// face-roster.test.ts —— session/roster RPC（cr-1185）
+// face-roster.test.ts —— session/roster RPC
 //
 // 桩 web 面捕获 RPC 处理器 + 真 SessionIndex 服务（ctx.get 注入）+
 // 真数据根文件：warm:true 填缺口 → 全量行（发言口径身份/时标 + 正文
@@ -40,7 +40,7 @@ function captureRpcs(root: string, real: SessionIndex): Map<string, (p: unknown)
   return handlers;
 }
 
-describe('session/roster RPC（cr-1185）', () => {
+describe('session/roster RPC', () => {
   it('纯读子集 + warmRoster 分片填充后全量（身份/时标/正文 + 群折叠）', async () => {
     const root = tmpRoot('warm');
     writeSession(root, 'alpha', 'alpha~user', [

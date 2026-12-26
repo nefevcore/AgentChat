@@ -1,12 +1,10 @@
 // ============================================================
-// deliver.ts —— 对等投递纯库（盘面会合 §一/§三，cr-861）
+// deliver.ts —— 对等投递纯库（设计正本：docs/design/session/subagent-disk-rendezvous.md）
 //
-// 双层会合：活体会合（对端 activation.lock 的 transportHint 直连投
-// 递）失败或无锁 → 离线会合（原子写对端 sessions/<对桶>/inbox/，
-// 落盘即完成送达——只剩「接收方何时来取」，等是合法状态）。正确性
-// 全在盘面与协议层（requestId 幂等在接收方、投递方式 delivery 随信走），
-// 本库零 cordis 依赖、零进程假设，每个壳内嵌一份；邮局是它的第一个
-// 增值消费者（连接池/重试/ensureHook 拉起/uuid 全局校验）。
+// 正确性全在盘面与协议层（requestId 幂等在接收方、投递方式 delivery 随信走）；
+// 本库零 cordis 依赖、零进程假设，每个壳内嵌一份。邮局是它的第一个
+// 增值消费者（连接池/重试/ensureHook 拉起/uuid 全局校验）；双层会合
+// 投递步骤见 deliver()。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';

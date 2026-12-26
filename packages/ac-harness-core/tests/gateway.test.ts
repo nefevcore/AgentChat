@@ -91,7 +91,7 @@ describe('runGateway 编排', () => {
     expect(r.text).toContain('安装');
   });
 
-  it('续接凭据链（cr-345）：started 会话 id 捕获 → terminal 不带时回填 runKey', async () => {
+  it('续接凭据链：started 会话 id 捕获 → terminal 不带时回填 runKey', async () => {
     const script = [
       "console.log(JSON.stringify({type:'start',id:'sess-7'}));",
       "console.log(JSON.stringify({type:'end',text:'终稿'}));",

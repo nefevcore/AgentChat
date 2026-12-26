@@ -1,11 +1,11 @@
 // ============================================================
-// cr-1577：零参子调用 `tools.x()` 不得崩壳（回归锁）
-//   现场：模型在程序里写 `tools.read_agent_info()`（无参）→ worker 把 args=undefined
-//   过桥 → 主线程 validateInvoke 的 Object.entries(undefined) 同步抛错 →
-//   `void invoke(...)` 裸调用逃逸成 uncaughtException → 整壳 exit 1、在途 run 全丢
-//   （2026-12-03 __creator__ 壳两代同夜崩溃实证）。
-//   三道锁：① worker 源头归一 {}；② validateInvoke 非对象 args 按空参面校验；
-//   ③ 桥接监听器兜底——前置链任何抛错只失败该次子调用并回程错误结果。
+// 零参子调用 `tools.x()` 不得崩壳（回归锁）
+//
+// 机理：模型在程序里写 `tools.read_agent_info()`（无参）→ worker 把 args=undefined
+// 过桥 → 主线程 validateInvoke 的 Object.entries(undefined) 同步抛错 →
+// `void invoke(...)` 裸调用逃逸成 uncaughtException → 整壳 exit 1、在途 run 全丢。
+// 三道锁：① worker 源头归一 {}；② validateInvoke 非对象 args 按空参面校验；
+// ③ 桥接监听器兜底——前置链任何抛错只失败该次子调用并回程错误结果。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -49,7 +49,7 @@ afterEach(async () => {
   for (const { fibers } of booted.splice(0)) for (const f of [...fibers].reverse()) if (f.uid !== null) await f.dispose();
 });
 
-describe('cr-1577：零参子调用不崩壳', () => {
+describe('零参子调用不崩壳', () => {
   it('tools.probe() 零参过桥：子调用成功、主线程实收 args={}、程序正常收束', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
@@ -57,7 +57,7 @@ describe('cr-1577：零参子调用不崩壳', () => {
       name: 'run_code', args: { code: 'await tools.probe(); return { done: true };' },
       agentId: 'tester', conversationId: '01a2222c-0000-7000-8000-0000000015771', toolCallId: 'tc-1577a',
     });
-    expect(r.ok).toBe(true); // 修前：桥接层 uncaughtException（进程级）
+    expect(r.ok).toBe(true); // 缺锁时这里是桥接层 uncaughtException（进程级）
     expect(seen).toHaveLength(1);
     expect(seen[0]).toEqual({});
   });

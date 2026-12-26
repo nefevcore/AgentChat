@@ -1,5 +1,5 @@
 // ============================================================
-// ac-guardian 单测（M4.3 验收）：三节拍 adopt / 心跳 3 拍判死 /
+// ac-guardian 单测：三节拍 adopt / 心跳 3 拍判死 /
 // idle 收割 / 崩溃退避熔断 / 正常退出清零
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -40,7 +40,7 @@ describe('心跳监视', () => {
   });
 });
 
-describe('socket 探测喂活（换代接管 D1 双源）', () => {
+describe('socket 探测喂活（换代接管双源）', () => {
   it('noteProbe = 等价心跳：stdout 静默、探测在喂 → 不判死', () => {
     const w = adopted();
     // 无 ping，仅探测喂活（每拍一次）
@@ -99,7 +99,7 @@ describe('idle-exit 收割', () => {
 });
 
 describe('崩溃退避熔断', () => {
-  it('退出码 42 = 安全重启（cr-629）：立即 respawn、崩溃计数归零——连续安全重启不熔断', () => {
+  it('退出码 42 = 安全重启：立即 respawn、崩溃计数归零——连续安全重启不熔断', () => {
     const w = adopted();
     expect(w.shellExited(1, 100)).toBe('respawn');
     expect(w.shellExited(42, 200)).toBe('respawn'); // 有意重启不计崩溃
@@ -108,7 +108,7 @@ describe('崩溃退避熔断', () => {
     expect(w.shellExited(42, 500)).toBe('respawn');
     expect(w.isBroken()).toBe(false);
   });
-  it('60s 窗内连续 ≥3 → broken（不再自动拉起）；正常退出清零', () => {
+  it('60s 窗内连续 ≥3 → broken（熔断后不自动拉起）；正常退出清零', () => {
     const w = adopted();
     expect(w.shellExited(1, 100)).toBe('respawn');
     expect(w.shellExited(1, 200)).toBe('respawn');
@@ -124,7 +124,7 @@ describe('崩溃退避熔断', () => {
     expect(w2.shellExited(1, 400)).toBe('respawn');
     expect(w2.shellExited(1, 500)).toBe('broken');
   });
-  it('窗外崩溃不计入连续数（F 表 60s 窗——窗滚动重置计数）', () => {
+  it('窗外崩溃不计入连续数（60s 窗——窗滚动重置计数）', () => {
     const w = adopted();
     expect(w.shellExited(1, 100)).toBe('respawn');
     // 第二次崩在窗外（100 + 61s）→ 窗重置从头累计

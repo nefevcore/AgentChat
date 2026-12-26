@@ -1,7 +1,7 @@
 // ============================================================
-// ac-source-core —— source 采集域 owning 包（cr-1165 timer-v3 再下一批）
+// ac-source-core —— source 采集域 owning 包
 //
-// 三段架构（timer-v3 §二）：采集层（本包，受信代码）→ 触发层
+// 三段架构（正本 docs/design/session/timer-v3.md）：采集层（本包，受信代码）→ 触发层
 // （timers 行，哑）→ 判定/执行层（Agent run）。本包承载：
 //   · 物化契约与纯函数 —— materialize.ts（rows.jsonl / meta.json、
 //     快照 diff、seq 单调、滚动、readRowsSince）
@@ -9,7 +9,7 @@
 //   · fs-source 万能适配行 —— watch 任意目录物化 rows + 发事件的
 //     适配器（OS cron / 任意外部工具写目录 → timer 可见，平台零执行）
 //
-// 采集与探测正交（§五）：采集节奏（行配置 cadence）与触发节奏（条目）
+// 采集与探测正交：采集节奏（行配置 cadence）与触发节奏（条目）
 // 互不绑架；采集失败只导致导出陈旧（staleAfter），不进 timer 错误链。
 // 摘除良定义降级：导出停更 → 订阅条目 stale 唤醒或 dormant。
 // ============================================================
@@ -92,9 +92,9 @@ export const name = 'ac-source-core';
 /**
  * fs-source 行（Service 形态——static inject = ['timer','config']：
  * ctx.interval 由 cordis-timer 服务激活后挂上、roots 配置面恒在场；
- * fiber 依赖等待保证构造期两者就位，cr-282 start-time 软取坑）。
+ * fiber 依赖等待保证构造期两者就位（start-time 软取依赖无就位保证，miss 即静默漏注册）。
  * 按配置节奏扫描 roots → 快照 diff 物化 → 变化即 source/updated。
- * 无 roots = 空行（零定时器）；config/changed 热重载 roots（增删源不重启）。
+ * 无 roots = 空行（零定时器）；config/changed 热重载 roots（增删源不重启））。
  */
 export class FsSourceService extends Service {
   static inject = ['timer', 'config'];

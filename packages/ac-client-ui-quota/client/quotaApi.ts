@@ -4,7 +4,6 @@
 // QuotaDoc 类型单源 = ac-quota 纯库（import type——构建产物里零运行时痕迹，通道
 // bundle 不因纯库体量膨胀）。视图模型归本模块：状态档（ok / warn / err / dim）、
 // 文案、重置时刻倒计时——宿主只给归一化读数，判读在前端。
-// cr-1959
 // ============================================================
 import { defaultRpc as wireRpc } from 'ac-client-ui-settings/client/api';
 import type { QuotaCheckResult, QuotaDoc, QuotaWindow } from 'ac-quota';

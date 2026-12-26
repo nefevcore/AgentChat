@@ -1,13 +1,12 @@
 // ============================================================
-// cr-1504 / ISSUE-41：run_code 的外层执行超时不得架空内部墙钟
+// run_code 的外层执行超时不得架空内部墙钟
 //
-// 现场：ac-tools 缺省 120s（cr-1384）先于 run_code 自带的 maxWallMs
-//（缺省 720s）到点——长编排 120s 被砍断、context 全额重发（11-29/11-30
-// 各 4 例，每例 ~20 万 token）。修法：run_code def 声明 timeoutMs: 0（外层
-// 不限，交给自带墙钟）。本测试锁两件事：① def 的 timeoutMs 恒为 0（有人
-// 删掉即红——无论换成什么硬编码值，defaultMaxWallMs 调大时都会再次架空）；
-// ② 超时文案面向模型可行动——不再指向 ToolDefinition 字段 timeoutMs
-//（对调用方不可见不可改的旋钮）。
+// 约束：ac-tools 缺省外层超时 120s，短于 run_code 自带的 maxWallMs
+// （缺省 720s）——长编排到 120s 被砍断，context 全额重发。故 run_code def
+// 声明 timeoutMs: 0（外层不限，交给自带墙钟）。本测试锁两件事：
+// ① def 的 timeoutMs 恒为 0（删掉即回落 120s，defaultMaxWallMs 调大时
+// 会再次架空）；② 超时文案对模型可行动，不指向 ToolDefinition 字段
+// timeoutMs（对调用方不可见不可改的旋钮）。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -38,12 +37,12 @@ afterEach(async () => {
   }
 });
 
-describe('cr-1504 / ISSUE-41：外层超时不架空 run_code 墙钟', () => {
+describe('外层超时不架空 run_code 墙钟', () => {
   it('run_code 注册 def 的 timeoutMs 恒为 0（外层不限，墙钟由工具自管）', async () => {
     const { ctx } = await boot();
     const def = ctx.tools.get('run_code');
     expect(def).toBeDefined();
-    // 判别式：删掉声明 → undefined → 回落 ac-tools 缺省 120s → ISSUE-41 复活
+    // 判别式：删掉声明 → undefined → 回落 ac-tools 缺省 120s → 墙钟被架空
     expect(def!.timeoutMs).toBe(0);
   });
 
@@ -57,7 +56,7 @@ describe('cr-1504 / ISSUE-41：外层超时不架空 run_code 墙钟', () => {
     expect(out.ok).toBe(false);
     expect(out.error).toContain('超时');
     expect(out.error).toContain('hang-1504');
-    // 旧文案「请声明 timeoutMs」把模型引向不存在的旋钮——不得回潮
+    // 文案不得把模型引向「声明 timeoutMs」这个不存在的旋钮
     expect(out.error).not.toContain('声明 timeoutMs');
   });
 });

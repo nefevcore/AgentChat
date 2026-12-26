@@ -1,7 +1,7 @@
 // ============================================================
 // ac-harness-core/src/adapters.ts —— claude-code / codex 适配器
 //
-// 只依赖官方文档化的一次性委托 exec 面（D7：交互式协议零依赖）：
+// 只依赖官方文档化的一次性委托 exec 面（交互式协议零依赖）：
 //   · claude: `claude -p --output-format stream-json --verbose`
 //     stream-json 事件序：system(init: session_id/model) → assistant
 //     (text/tool_use 块, usage) → result(终稿, cost_usd_usd7, duration_ms,
@@ -63,7 +63,7 @@ export const claudeCodeAdapter: HarnessAdapter = {
   name: 'claude-code',
   buildArgs(req) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose'];
-    // 会话续接（P2）：--resume <session_id>——过期由 CLI 报错走 error 终态
+    // 会话续接：--resume <session_id>——过期由 CLI 报错走 error 终态
     if (req.resumeKey !== undefined) args.push('--resume', req.resumeKey);
     // plan 只读 / acceptEdits 写工作区（无 bypass 档——§5.5 两档收死）
     args.push('--permission-mode', req.sandbox === 'plan' ? 'plan' : 'acceptEdits');
@@ -188,9 +188,9 @@ export const codexAdapter: HarnessAdapter = {
   },
 };
 
-/** 终态收敛（两家族共用，cr-345 并源——原两份已走散：codex 非零退出缺 runKey）：
+/** 终态收敛（两家族共用——非零退出分支同样透传 runKey/usage/stats，保持家族形态一致）：
  *  非零退出且无终稿 → 错误形态带 stderr 尾；其余按 terminal 事实组装（空稿
- *  给可读说明）。runKey/usage/stats 如实透传（续接凭据链）。 */
+ *  给可读说明）。 */
 function finalizeRun(who: string, factsIn: TerminalFacts | undefined, exitCode: number | null, stderrTail: string): HarnessRunResult {
   const facts = factsIn ?? { finish: exitCode === 0 ? 'stop' : 'error', text: '' };
   if (facts.text === '' && exitCode !== 0) {

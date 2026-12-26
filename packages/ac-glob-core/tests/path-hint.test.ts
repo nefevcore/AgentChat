@@ -1,5 +1,5 @@
 // ============================================================
-// ac-glob-core：pathNotFoundHint —— 「路径不存在」纠偏提示（cr-1564 / ISSUE-46）
+// ac-glob-core：pathNotFoundHint —— 「路径不存在」纠偏提示
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe('pathNotFoundHint', () => {
-  it('① 最近存在的祖先 + 缺失段；② 旧包名形态按前缀近似命中（ac-session → ac-session-core）', async () => {
+  it('① 最近存在的祖先 + 缺失段；② 包名简写形态按前缀近似命中（ac-session → ac-session-core）', async () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, 'packages', 'ac-session-core', 'src'), { recursive: true });
     fs.writeFileSync(path.join(root, 'packages', 'ac-session-core', 'src', 'x.ts'), '1');

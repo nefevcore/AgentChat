@@ -1,11 +1,10 @@
 // ============================================================
-// subagent-history-steps-dedup.test.ts —— 子会话回放 step 重复回归锁
+// subagent-history-steps-dedup.test.ts —— 子会话回放 step 不重复的锁
 //
-// 事故形态：前端回放 subagent 会话每个 step 重复 N 次（实测 5 次）。
-// 根因：subagents/history 对账本每条带 run 键的 agent 行都挂
-// stepsOfLedger/stepsOfRun 的**整 run 全量** steps——而收束 run 在账本是
-// 多行形态（段行×N + 注入行 + 终稿行），全量步行重复投 N 遍。
-// 修复：steps 按 run 单锚挂载；段行折叠、注入行投 context 注入卡。
+// 不变量：subagents/history 的 steps 按 run 单锚挂载。账本里带 run 键的每条
+// agent 行若都挂 stepsOfLedger/stepsOfRun 的整 run 全量 steps，收束 run 的
+// 多行形态（段行×N + 注入行 + 终稿行）就会把全量步行重复投 N 遍。
+// 约定：段行折叠、注入行投 context 注入卡、steps 并入终稿行。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import type { Context } from '@agentchat/cordis';
@@ -19,7 +18,7 @@ function collect() {
 }
 const ctx = { get: () => undefined } as unknown as Context;
 
-describe('subagents/history steps 按 run 单锚（step 重复回归）', () => {
+describe('subagents/history steps 按 run 单锚（防重复）', () => {
   it('注入边界多段行形态：全量 steps 只投一次，注入行进 context 卡，终稿行不重挂', async () => {
     const rootDir = 'sandbox/test-sub-dedup-' + process.pid;
     const sessDir = rootDir + '/agents/parent1/children/kid1/sessions/c1';
@@ -50,14 +49,14 @@ describe('subagents/history steps 按 run 单锚（step 重复回归）', () => 
       expect(inj).toMatchObject({ content: '注入' });
       // 终稿行仍在（无 steps 重复挂载）
       expect(out.records.find((r) => r.content === '终稿')).toMatchObject({ role: 'assistant', run: 'run-1' });
-      // cr-1132 起 fold 单源（主投影语义）：steps 并入终稿行（一非二）
+      // fold 单源（主投影语义）：steps 并入终稿行，只挂一份
       expect(out.total).toBe(3); // 任务行 + 注入卡 + 终稿行(带 steps)
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
 
-  it('纯终稿 run（无段行）：终稿行作锚挂 steps（原路径不回归）', async () => {
+  it('纯终稿 run（无段行）：终稿行作锚挂 steps', async () => {
     const rootDir = 'sandbox/test-sub-dedup2-' + process.pid;
     const sessDir = rootDir + '/agents/parent1/children/kid1/sessions/c1';
     fs.mkdirSync(sessDir + '/journal', { recursive: true });

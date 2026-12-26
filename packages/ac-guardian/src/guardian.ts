@@ -1,11 +1,11 @@
 // ============================================================
-// guardian.ts —— 宿主监护（S2 监护职责；协议规格 D 节）
+// guardian.ts —— 宿主监护
 //
 // 拉起三节拍：spawn 壳 → 消费 stdout TSV（boot.lock.acquired /
 // boot.rows.ready / boot.ready）→ adopt（可达表登记 transportHint）。
 // 心跳监视：guardian.ping 周期（缺省 30s；3 拍丢失判死）；
 // idle-exit 收割：空闲超时优雅终止（壳按需拉起——省内存是产品题）；
-// 崩溃退避熔断：连续崩溃 ≥3 → 熔断（不再自动拉起，宿主重启入口解）。
+// 崩溃退避熔断：连续崩溃 ≥3 → 熔断（熔断后不自动拉起，宿主重启入口解除）。
 // 进程 IO（spawn/kill）注入——状态机纯域可测。
 // ============================================================
 
@@ -16,18 +16,18 @@ export type GuardianEvent =
   | { type: 'declared-dead'; agentId: string; reason: 'heartbeat-lost' | 'idle-exit' | 'crash' }
   | { type: 'circuit-broken'; agentId: string; consecutiveCrashes: number };
 
-/** 监护配置（协议规格 F 表钉值 cr-528：心跳 30s×3 拍 / idle-exit 15min / 熔断 60s 内 3 次） */
+/** 监护配置（协议规格 F 表钉值：心跳 30s×3 拍 / idle-exit 15min / 熔断 60s 内 3 次） */
 export interface GuardianConfig {
   heartbeatIntervalMs: number;
   heartbeatMissLimit: number;
   idleExitMs: number;
   crashBackoffLimit: number;
-  /** 崩溃熔断时间窗（ms）：窗外的崩溃不计入连续数（D2 节拍 3 崩溃退避） */
+  /** 崩溃熔断时间窗（ms）：窗外的崩溃不计入连续数 */
   crashWindowMs: number;
 }
 
-/** 安全重启退出码（cr-629：壳侧 restart_shell 优雅退出——有意重启语义，
- * 与主线宿主 supervisor 协议 42 = restart 同码位） */
+/** 安全重启退出码：壳侧 restart_shell 优雅退出——有意重启语义，
+ * 与主线宿主 supervisor 协议 42 = restart 同码位 */
 export const SHELL_RESTART_EXIT = 42;
 
 export const DEFAULT_GUARDIAN_CONFIG: GuardianConfig = {
@@ -109,7 +109,7 @@ export class ShellWarden {
   }
 
   /**
-   * socket 探测喂活（换代接管 D1 双源之二）：poller peek 的 run-state
+   * socket 探测喂活（换代接管双源之二）：poller peek 的 run-state
    * 探测成功 = 等价心跳（stdout push ping 之外的 pull 源）——任一源在喂
    * 即判活，双源齐断才跨窗判死（管道损伤与壳假死两类故障由此可区分）。
    * busy = 在途 run：兼喂活跃时钟（idle 收割面——接管壳无 stdout，idle
@@ -147,8 +147,8 @@ export class ShellWarden {
 
   /**
    * 壳退出处理：崩溃计数 + 熔断判定。返回 'respawn' = 宿主应重拉。
-   * 计数带时间窗（F 表：60s 内 3 次）：窗外崩不累加，窗起算点重置。
-   * 退出码 42 = 安全重启（cr-629 restart_shell）：有意重启——立即重拉、
+   * 计数带时间窗（60s 内 3 次）：窗外崩不累加，窗起算点重置。
+   * 退出码 42 = 安全重启（restart_shell）：有意重启——立即重拉、
    * 崩溃计数归零（重启不是崩溃，连续安全重启不熔断）。
    */
   shellExited(code: number | null, now: number): 'respawn' | 'broken' | 'done' {
