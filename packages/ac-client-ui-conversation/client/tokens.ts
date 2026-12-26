@@ -112,6 +112,19 @@ export function fmtTokenCount(n: number): string {
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
 }
 
+/** 间隔约化（KV 弹窗 hover「距上一步」，cr-2042）：< 60 秒按秒（原按分取整把秒级间隔
+ *  显示成「0 分」）、< 60 分按分、其余「H 小时 M 分」（整点省分）。无效 / 负 → 空串。 */
+export function fmtGapShort(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} 秒`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} 分`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return rm === 0 ? `${h} 小时` : `${h} 小时 ${rm} 分`;
+}
+
 /** KV 缓存走势点（session/kv-timeline 返回形；cr-232 步粒度：每点 = 一次
  *  有计量的 LLM 调用——hit+miss=0 的步无计量不入序列） */
 export interface KvTimelinePoint {

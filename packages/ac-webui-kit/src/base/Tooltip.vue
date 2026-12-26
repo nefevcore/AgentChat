@@ -1,6 +1,8 @@
 <!--
   webui-kit/src/base/Tooltip.vue —— 轻量提示（hover / 键盘焦点）
   用法：<Tooltip text="发送"> <Icon name="send" /> </Tooltip>
+ 富内容（多行卡片，cr-2042）：默认插槽放触发器，#content 插槽放弹层正文；text 仍必填（显隐 /
+ 文案变化重定位的驱动位，兼作回退）——插槽根自行 white-space:normal（弹层缺省 nowrap）。
  可达性：提示节点读屏读不到（无 aria 关联）——宿主控件必须自带 aria-label（title 会与本组件视觉
  提示同屏双显，内嵌控件不设 title）；本组件只管视觉，键盘可达只认键盘焦点（cr-221：鼠标
  点击聚焦不算）。
@@ -109,7 +111,8 @@ watch(() => props.text, () => { if (visible.value) void show(); });
   </span>
   <Teleport to="body">
     <Transition name="tip-fade">
-      <div v-if="visible" ref="popEl" class="ui-tip__pop" :style="popStyle">{{ text }}</div>
+      <!-- 富内容经 #content 具名插槽（cr-2042）；text 仍必填——驱动显隐 / 文案变化重定位，兼作无插槽回退 -->
+      <div v-if="visible" ref="popEl" class="ui-tip__pop" :style="popStyle"><slot name="content">{{ text }}</slot></div>
     </Transition>
   </Teleport>
 </template>

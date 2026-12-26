@@ -6,7 +6,7 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
-  KV_COMPACTION_WINDOW_MS, KV_IDLE_GAP_MIN, fmtClockShort, kvRunStartsOf, kvSummaryOf, type KvTimelinePoint,
+  KV_COMPACTION_WINDOW_MS, KV_IDLE_GAP_MIN, fmtClockShort, fmtGapShort, kvRunStartsOf, kvSummaryOf, type KvTimelinePoint,
 } from '../client/tokens.ts';
 
 const MIN = 60_000;
@@ -118,5 +118,17 @@ describe('fmtClockShort', () => {
     expect(fmtClockShort(new Date(2026, 0, 5, 7, 8).getTime())).toBe('01-05 07:08');
     expect(fmtClockShort(0)).toBe('');
     expect(fmtClockShort(Number.NaN)).toBe('');
+  });
+});
+
+describe('fmtGapShort（cr-2042）', () => {
+  it('< 60 秒按秒、< 60 分按分、其余「H 小时 M 分」（整点省分）；无效 / 负 → 空串', () => {
+    expect(fmtGapShort(20_000)).toBe('20 秒');
+    expect(fmtGapShort(59_600)).toBe('1 分'); // 四舍五入进分
+    expect(fmtGapShort(90_000)).toBe('2 分');
+    expect(fmtGapShort(75 * 60_000)).toBe('1 小时 15 分');
+    expect(fmtGapShort(2 * 3_600_000)).toBe('2 小时');
+    expect(fmtGapShort(-1)).toBe('');
+    expect(fmtGapShort(Number.NaN)).toBe('');
   });
 });

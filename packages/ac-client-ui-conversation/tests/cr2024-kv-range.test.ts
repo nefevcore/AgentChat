@@ -141,6 +141,27 @@ describe('cr-2024 · KvTimelineDialog 时间范围过滤', () => {
     expect(q('.kvd-cursor')).toBeNull();
   });
 
+  it('cr-2042：hover 弹层分行——标题 / 全量·命中（含率）·未命中 / 时间行；间隔不足 1 分按秒', async () => {
+    const now = Date.now();
+    await mountDialog([pt(now - 3 * MIN, 0, 20_000, 0), pt(now - 80_000, 19_000, 500, 0), pt(now - 60_000, 19_500, 300, 1)]);
+    const svg = q('.kvd-svg') as SVGSVGElement;
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 150, right: 600, bottom: 150, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    // jsdom 无布局：Tooltip 锚点矩形置非零，弹层才肯定位（show → place 守卫）
+    const anchor = q('.ui-tip') as HTMLElement;
+    anchor.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 150, right: 600, bottom: 150, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    anchor.dispatchEvent(new MouseEvent('mouseenter'));
+    svg.dispatchEvent(new MouseEvent('mousemove', { clientX: 600, clientY: 50 })); // 末步
+    await nextTick();
+    await nextTick();
+    expect(q('.kvd-tip')).not.toBeNull();
+    expect(q('.kvd-tip__head')?.textContent?.trim()).toBe('步 #3 · 第 2 轮');
+    const cells = Array.from(document.body.querySelectorAll('.kvd-tip__rows dt, .kvd-tip__rows dd'))
+      .map((e) => e.textContent?.replace(/\s+/g, ' ').trim());
+    expect(cells).toEqual(['全量', '19.8K', '命中', '19.5K98.5%', '未命中', '300']);
+    expect(q('.kvd-tip__rate')?.classList.contains('is-cold')).toBe(false);
+    expect(q('.kvd-tip__meta')?.textContent).toContain('距上一步 20 秒');
+  });
+
   it('轮次分界 RUN_LINE_MAX 按范围内轮数判：>80 轮不画且图例隐藏；切窄档 ≤80 轮后分界线与图例回来', async () => {
     const now = Date.now();
     // 100 轮 × 2 步，每轮隔 1 分、整体错开 30 秒——边界两侧留 ≥10 秒，不踩 1h 档沿

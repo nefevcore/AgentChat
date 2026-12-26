@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { Modal, Segmented, Tooltip } from '@agentchat/webui-kit';
-import { downsampleKvSteps, fmtClockShort, fmtTokenCount, kvSummaryOf, type KvTimelinePoint } from '../tokens.ts';
+import { KV_COLD_RATE, downsampleKvSteps, fmtClockShort, fmtGapShort, fmtTokenCount, kvSummaryOf, type KvTimelinePoint } from '../tokens.ts';
 
 const props = defineProps<{
   visible: boolean;
@@ -121,16 +121,29 @@ function onMove(e: MouseEvent): void {
   }
   hoverIdx.value = best;
 }
-/** hover 文案：步号 / 轮序都是范围内序——与摘要「N 轮」同域（p.run 是全程 run 序号，切片后
- *  对不上）；轮序取 runStarts 里 ≤ 本步的分界数（旧宿主无 run 序号时 runStarts 按间隔回落，同样成立） */
-const hoverText = computed(() => {
-  if (hoverIdx.value < 0) return '悬停查看每步命中率';
+/** hover 卡片（cr-2042）：步号 / 轮序都是范围内序——与摘要「N 轮」同域（p.run 是全程 run
+ *  序号，切片后对不上）；轮序取 runStarts 里 ≤ 本步的分界数（旧宿主无 run 序号时 runStarts 按间隔
+ *  回落，同样成立）。单行曾承载步号 / 率 / 未命中 / 时间 / 间隔五事且缺全量——现分三层：标题 /
+ *  量三行（全量 · 命中〔含率〕· 未命中）/ 时间行，经 Tooltip #content 插槽渲染；text（单行）仍是
+ *  Tooltip 的显隐 / 重定位驱动与无插槽回退。 */
+interface HoverRow { label: string; value: string; rate?: string; cold?: boolean }
+const hover = computed<{ text: string; title: string; rows: HoverRow[]; meta: string }>(() => {
+  if (hoverIdx.value < 0) return { text: '悬停查看每步命中率', title: '', rows: [], meta: '' };
   const s = samples.value[hoverIdx.value];
   const clock = fmtClockShort(s.ts);
-  const gap = s.i > 0 ? ` · 距上一步 ${Math.round((s.ts - scoped.value[s.i - 1].ts) / 60_000)} 分` : '';
-  const run = ` · 第 ${summary.value.runStarts.filter((x) => x <= s.i).length} 轮`;
-  if (s.empty) return `步 #${s.i + 1}${run} · 无计量${clock ? ' · ' + clock : ''}`;
-  return `步 #${s.i + 1}${run} · 命中 ${((s.hit / (s.hit + s.miss)) * 100).toFixed(1)}% · 未命中 ${fmtTokenCount(s.miss)} · ${clock}${gap}`;
+  const run = `第 ${summary.value.runStarts.filter((x) => x <= s.i).length} 轮`;
+  const title = `步 #${s.i + 1} · ${run}`;
+  if (s.empty) return { text: `${title} · 无计量${clock ? ' · ' + clock : ''}`, title: `${title} · 无计量`, rows: [], meta: clock };
+  const total = s.hit + s.miss;
+  const rate = (s.hit / total) * 100;
+  const gap = s.i > 0 ? fmtGapShort(s.ts - scoped.value[s.i - 1].ts) : '';
+  const rows: HoverRow[] = [
+    { label: '全量', value: fmtTokenCount(total) },
+    { label: '命中', value: fmtTokenCount(s.hit), rate: rate.toFixed(1) + '%', cold: rate < KV_COLD_RATE * 100 },
+    { label: '未命中', value: fmtTokenCount(s.miss) },
+  ];
+  const meta = [clock, gap !== '' ? '距上一步 ' + gap : ''].filter(Boolean).join(' · ');
+  return { text: `${title} · 命中 ${rate.toFixed(1)}% · 未命中 ${fmtTokenCount(s.miss)} · 全量 ${fmtTokenCount(total)}${meta !== '' ? ' · ' + meta : ''}`, title, rows, meta };
 });
 
 /** 清单只列最近 12 条（冷启动多的会话通常是开发期改前缀，老事件无需逐条看） */
@@ -154,7 +167,19 @@ const coldRows = computed(() => summary.value.coldStarts.slice(-LIST_MAX).revers
       <!-- 图表 / 图例 / 冷启动清单一体退位：空态下「没有冷启动」与零计数并读失实 -->
       <template v-else>
         <div class="kvd-chart">
-          <Tooltip :text="hoverText" placement="bottom">
+          <Tooltip :text="hover.text" placement="bottom">
+            <template #content>
+              <div class="kvd-tip">
+                <div class="kvd-tip__head">{{ hover.title || hover.text }}</div>
+                <dl v-if="hover.rows.length > 0" class="kvd-tip__rows">
+                  <template v-for="r in hover.rows" :key="r.label">
+                    <dt>{{ r.label }}</dt>
+                    <dd>{{ r.value }}<span v-if="r.rate" class="kvd-tip__rate" :class="{ 'is-cold': r.cold }">{{ r.rate }}</span></dd>
+                  </template>
+                </dl>
+                <div v-if="hover.meta" class="kvd-tip__meta">{{ hover.meta }}</div>
+              </div>
+            </template>
             <svg
               class="kvd-svg"
               :viewBox="`0 0 ${VIEW.W} ${VIEW.H}`"
@@ -220,6 +245,17 @@ const coldRows = computed(() => summary.value.coldStarts.slice(-LIST_MAX).revers
 /* 冷启动点：状态档 err（图形件 3.0 线）——与图例文字双通道 */
 .kvd-cold { fill: var(--err-status); }
 .kvd-cursor { stroke: var(--primary); stroke-width: 0.8; }
+
+/* hover 卡片（cr-2042）：经 kit Tooltip #content 插槽承载——弹层缺省 nowrap，根自行 normal；
+ * 标题 / 量三行（dt 弱、dd 右对齐 tabular）/ 时间行三层；率走语义墨色档（文字 4.5 线），冷启动步转 err */
+.kvd-tip { display: grid; gap: 6px; padding: 2px 2px; white-space: normal; min-width: 176px; }
+.kvd-tip__head { font-weight: 600; color: var(--text-1); }
+.kvd-tip__rows { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0; font-variant-numeric: tabular-nums; }
+.kvd-tip__rows dt { color: var(--text-3); }
+.kvd-tip__rows dd { margin: 0; text-align: right; color: var(--text-1); }
+.kvd-tip__rate { color: var(--ok); margin-left: 6px; }
+.kvd-tip__rate.is-cold { color: var(--err); }
+.kvd-tip__meta { color: var(--text-3); font-size: var(--fs-2xs); }
 
 .kvd-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-2xs); color: var(--text-3); }
 .kvd-legend span { display: inline-flex; align-items: center; gap: 5px; }
