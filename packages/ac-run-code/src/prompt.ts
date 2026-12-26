@@ -51,7 +51,7 @@ export const PTC_GUIDANCE = [
   '- 程序体是可擦除 TS（不做类型检查）：类型标注可自由省略，访问属性直接写 r.output?.total，无需 as any；enum / 命名空间 / 类参数属性不可用；不允许 import。',
   '- 注释只写代码事实（为什么这样做 / 非显然边界），用 // 或 /* */——# 不是 TS 注释符（#x 是 class 私有字段语法，shell/Python 语感的 # 注释会导致校验失败）；思考过程（计划、猜测、备选分析）不写注释——结论经 return / console.log 回上下文，注释不是草稿纸。',
   '- 大段内容经 vars 传入（防擦除失败）：多行或含引号 / 反斜杠 / 反引号 / ${ 的大段内容（HTML、Markdown 正文、代码片段、JSON 文本）一律走 vars、代码里只写名字——这些字符是擦除失败源，程序越大失败率越高（≥8k 字符的程序约 1/4 失败）；edit 的 new_string / write 的 content 同理。单行无特殊字符的短串仍可内联。',
-  '- vars 是 JSON 对象（名字 → 字符串值）：键即程序内常量名（单个标识符，不是保留字/全局名/tools/lib），值是该常量的字符串（只收字符串——结构化数据在程序体里 JSON.parse(文本) 或就地写小字面量）。示例：vars = { page: "<!DOCTYPE html>\n<p>It\'s `raw` ${x}</p>", title: "你好" } → 程序里 page / title 直接可用。',
+  '- vars 是 JSON 对象（名字 → 字符串值）：键即程序内常量名（单个标识符，不是保留字/全局名/tools/lib/vars），值是该常量的字符串（只收字符串——结构化数据在程序体里 JSON.parse(文本) 或就地写小字面量）。示例：vars = { page: "<!DOCTYPE html>\n<p>It\'s `raw` ${x}</p>", title: "你好" } → 程序里 page / title 直接可用；vars 对象本身也在作用域内：vars.title ≡ title，按名动态取值写 vars[name]（只读）。',
   '- 临时库（lib）：跨程序复用的函数经 lib.define(\'名\', 函数或源码串) 注册（本程序起生效，同会话后续程序可用；源码串推荐具名 async function 名(...) {...} 或箭头 fn => …，匿名 function 表达式串不可用；程序体字符串按同步求值——要调 tools 用 async 函数形态；value 须为源码字符串或函数，对象 / 数组等数据本体无法注册）。取用：lib.resolve(\'名\') 返回库本体直接调用，或直调糖 lib.clip(...)（两形态等价）；对单名结果解构得 undefined 是头号误用；lib.resolve() 无参返回纯静态清单摘要 { 名: { kind, size, preview } }。库函数必须自包含——引用外部变量会在调用时报 ReferenceError（外部值经参数或内联常量进入；define 返回值带 warning 即此警告）。容量：只存小型工具函数（≤ 数 KB；容量闸 64KB / 32 条，超容即拒），勿存大结果数据——跨程序传递大数据的正解是把「读取+加工」逻辑包成 lib 函数，后续程序调用它现算。典型场景：同一对象会被多个程序反复读 / 改（如大文件源码多次取用）——注册 readXxx() / patchXxx(args) 一类函数，跨程序只传键名 / 参数。',
   '- 预算耗尽或中止时程序按 interrupted 收束，已完成的子调用如实计数——拆分程序或换策略续跑即可。',
 ].join('\n');

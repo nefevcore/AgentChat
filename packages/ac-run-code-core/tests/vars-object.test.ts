@@ -32,7 +32,7 @@ describe('cr-2019 parseVarsObject：拒绝（fail-fast）', () => {
   });
 
   it('键名不安全（全局名 / 保留字 / 内置注入名 / 非标识符 / 空串）', () => {
-    for (const bad of ['Promise', 'class', 'tools', 'lib', 'console', 'bad-key', '']) {
+    for (const bad of ['Promise', 'class', 'tools', 'lib', 'vars', 'console', 'bad-key', '']) {
       const r = parseVarsObject({ [bad]: 'x' });
       expect(r.ok, bad).toBe(false);
       if (!r.ok) expect(r.error).toContain('vars 键名不安全：' + bad);

@@ -6,6 +6,9 @@
 // · 校验（主线程 fail-fast）：非对象 vars（含 cr-1673 段头文本）/ 键名不安全 / 值非字符串
 //   ——整体拒绝、不执行程序，不静默丢键
 // · 无 vars 时行为不变（闭包参数路径不受影响）
+// · cr-2029：vars 对象本身注入作用域（闭包第三参）——vars.<键> ≡ 裸名、vars[name] 动态取值；
+//   只读（写入抛错；未知键按 JS 常规 undefined——抛错型 get 会误伤 JSON.stringify / String 的属性探测）；
+//   键名 vars 禁用（与 tools/lib 同槽互斥）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -114,11 +117,59 @@ describe('cr-2019 vars 对象：校验（主线程 fail-fast）', () => {
 });
 
 describe('cr-2019 vars：无 vars 兼容', () => {
-  it('不传 vars：程序照常（闭包参数仅 tools/lib）', { timeout: 15000 }, async () => {
+  it('不传 vars：程序照常（闭包参数 tools/lib/vars——vars 为空对象）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
     const r = await run(ctx, 'await tools.sink({ body: "plain" }); return "ok";', undefined, 'tc-vars-none');
     expect(r.ok).toBe(true);
     expect(r.output?.value).toBe('ok');
+  });
+});
+
+describe('cr-2029 vars 作用域对象：vars.<键> ≡ 裸名', () => {
+  it('点取 / 按名动态取值 / Object.keys / JSON 序列化——与裸名同源', { timeout: 15000 }, async () => {
+    const seen: unknown[] = [];
+    const { ctx } = await boot(seen);
+    const code = [
+      'const k = "page";',
+      'const r = await tools.sink({ body: vars[k], tag: vars.cfg });',
+      'return { got: r.output?.tag, same: page === vars.page, keys: Object.keys(vars), json: JSON.stringify(vars) === JSON.stringify({ page, cfg }), str: String(vars), u: typeof vars.typo };',
+    ].join('\n');
+    const r = await run(ctx, code, { page: '<p>hi</p>', cfg: '{"a":1}' }, 'tc-vars-scope-1');
+    expect(r.ok).toBe(true);
+    expect(r.output?.value).toEqual({ got: '{"a":1}', same: true, keys: ['page', 'cfg'], json: true, str: '[object Object]', u: 'undefined' });
+  });
+
+  it('未知键：按 JS 常规得 undefined（不做抛错型 get——JSON.stringify / String 的属性探测不被误伤；拼错键名由子调用参数校验兜底）', { timeout: 15000 }, async () => {
+    const seen: unknown[] = [];
+    const { ctx } = await boot(seen);
+    const r = await run(ctx, 'return { t: typeof vars.typo, has: "typo" in vars };', { page: 'x' }, 'tc-vars-scope-2');
+    expect(r.ok).toBe(true);
+    expect(r.output?.value).toEqual({ t: 'undefined', has: false });
+  });
+
+  it('写入：只读报错', { timeout: 15000 }, async () => {
+    const seen: unknown[] = [];
+    const { ctx } = await boot(seen);
+    const r = await run(ctx, 'vars.page = "y"; return 1;', { page: 'x' }, 'tc-vars-scope-3');
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('只读');
+  });
+
+  it('键名 vars：主线程拒绝（与 tools/lib 同槽互斥），不执行程序', { timeout: 15000 }, async () => {
+    const seen: unknown[] = [];
+    const { ctx } = await boot(seen);
+    const r = await run(ctx, 'await tools.sink({ body: "ran" }); return 1;', { vars: 'x' }, 'tc-vars-scope-4');
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('vars 键名不安全：vars');
+    expect(seen).toHaveLength(0);
+  });
+
+  it('无 vars 时取键：undefined（不 ReferenceError），vars 为空对象', { timeout: 15000 }, async () => {
+    const seen: unknown[] = [];
+    const { ctx } = await boot(seen);
+    const r = await run(ctx, 'return { t: typeof vars, x: typeof vars.x, n: Object.keys(vars).length };', undefined, 'tc-vars-scope-5');
+    expect(r.ok).toBe(true);
+    expect(r.output?.value).toEqual({ t: 'object', x: 'undefined', n: 0 });
   });
 });

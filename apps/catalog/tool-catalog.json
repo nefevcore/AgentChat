@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T03:07:25.921Z",
+  "generatedAt": "2026-12-26T02:49:16.834Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2814,7 +2814,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "常量入参：JSON 对象，键 = 程序内常量名（单个标识符，不是保留字/全局名/tools/lib），值 = 该常量的字符串（只收字符串；示例见系统提示「程序化纪律」段）"
+            "description": "常量入参：JSON 对象，键 = 程序内常量名（单个标识符，不是保留字/全局名/tools/lib/vars），值 = 该常量的字符串（只收字符串；vars 对象本身也在作用域内，vars.title ≡ title；示例见系统提示「程序化纪律」段）"
           },
           "max_output_bytes": {
             "type": "number",

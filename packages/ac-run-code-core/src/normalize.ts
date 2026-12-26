@@ -393,12 +393,13 @@ export function normalizeStringNewlines(src: string): string {
 
 /**
  * vars 键安全判定（cr-1670）：可作闭包参数名——标识符 + 非保留字 + 不撞
- * 内置注入名（tools/lib）与 JS 全局名（撞了会把 Promise 等遮蔽成字符串，
+ * 内置注入名（tools/lib/vars）与 JS 全局名（撞了会把 Promise 等遮蔽成字符串，
  * 后续子调用静默走坏）。log 自 cr-1818 起是合法段名（不再被闭包参数占用；
- * console 仍被全局名规则拒）。
+ * console 仍被全局名规则拒）。vars 自 cr-2029 起是作用域内对象名（闭包第三参
+ * ——vars.<键> ≡ 裸名），同槽互斥。
  */
 export function isVarsKeySafe(key: string): boolean {
-  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && !LEXER_KEYWORDS.has(key) && !LEXER_GLOBALS.has(key) && key !== 'tools' && key !== 'lib';
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && !LEXER_KEYWORDS.has(key) && !LEXER_GLOBALS.has(key) && key !== 'tools' && key !== 'lib' && key !== 'vars';
 }
 
 /**
@@ -417,7 +418,7 @@ export function parseVarsObject(input: unknown): { ok: true; vars: Record<string
   const vars: Record<string, string> = {};
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     if (!isVarsKeySafe(key)) {
-      return { ok: false, error: `vars 键名不安全：${key}（须为合法标识符，且不是保留字/全局名/tools/lib）` };
+      return { ok: false, error: `vars 键名不安全：${key}（须为合法标识符，且不是保留字/全局名/tools/lib/vars）` };
     }
     if (typeof value !== 'string') {
       return { ok: false, error: `vars 值须为字符串：${key}（收到 ${describeVarsKind(value)}；结构化数据在程序体里 JSON.parse(文本) 或就地写小字面量）` };

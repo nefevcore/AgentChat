@@ -51,6 +51,20 @@ function checkAbort(): void {
 }
 
 /**
+ * vars 作用域对象（cr-2029）：init.vars 的只读视图——vars.<键> ≡ 裸名闭包参数，
+ * 按名动态取值写 vars[name]。写入抛错（freeze 在 sloppy 模式下静默失败，不够响）。
+ * 不做抛错型 get 拦截（未知键按 JS 常规得 undefined）：JSON.stringify 探 toJSON、
+ * String() 探 toString 都会撞上未知键，抛错会把正常代码炸掉。
+ */
+function createVarsView(source: Record<string, string>): Record<string, string> {
+  return new Proxy(Object.freeze({ ...source }), {
+    set(_target, key) {
+      throw new TypeError(`vars 只读：vars.${String(key)} 不可赋值（要改值另立 const）`);
+    },
+  });
+}
+
+/**
  * 判定返回值可序列化并序列化（结构化克隆口）。
  * 降级链（实测复盘 0d55714a-W1：return 大 grep 结果时 stringify 抛错被包装成
  * 程序级失败——子调用全部成功却因出口序列化丢弃全部结果，模型还误读为
@@ -248,11 +262,16 @@ async function main(): Promise<void> {
     // log 闭包参数退役，根因与裁决见 console-collector.ts）。
     // vm.compileFunction 替代 new Function（cr-1651）：filename + lineOffset:-1
     // 让运行时错误 stack 带程序体 行:列（new Function 的 eval 帧只有 <anonymous>）
-    // vars 常量入参（cr-1670；cr-1673 起值为纯文本段解析所得字符串）：键名经主线程
+    // vars 常量入参（cr-1670；cr-2019 载体定稿 Record<string,string>）：键名经主线程
     // isVarsKeySafe 校验，按名追加为闭包参数——程序体零改动即可按名引用；不前置源码，lineOffset 不变。
-    const varKeys = Object.keys(init.vars ?? {});
-    const fn = compileFunction(`return ${js};`, ['tools', 'lib', ...varKeys], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, ...vs: unknown[]) => Promise<unknown>;
-    const value = await fn(tools, lib, ...Object.values(init.vars ?? {}));
+    // cr-2029：vars 对象本身固定注入为闭包第三参（只读视图 createVarsView，vars.<键> ≡ 裸名）——
+    // 模型按参数名取值（vars.text / vars[name]）是账本里跨 5 个 Agent 的稳定直觉，裸名形态下报
+    // vars is not defined 整程序重发；按名动态取值裸名也做不到。主线程同步禁 vars 作键名（同槽互斥）。
+    const varSource: Record<string, string> = init.vars ?? {};
+    const varKeys = Object.keys(varSource);
+    const varsObj = createVarsView(varSource);
+    const fn = compileFunction(`return ${js};`, ['tools', 'lib', 'vars', ...varKeys], { filename: 'program.ts', lineOffset: -1 }) as (t: typeof tools, l: typeof lib, v: typeof varsObj, ...vs: unknown[]) => Promise<unknown>;
+    const value = await fn(tools, lib, varsObj, ...Object.values(varSource));
     checkAbort();
     if (value !== undefined && value !== null) {
       // return 有值（null 视为无值——走 log 回退）→ return 优先（复合协议上半）
