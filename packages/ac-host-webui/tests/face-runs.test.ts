@@ -1,5 +1,5 @@
 // ============================================================
-// face-runs.test.ts —— 宿主聚合面（cr-574）：session/tokens +
+// face-runs.test.ts —— 宿主聚合面：session/tokens +
 // runs/snapshot（digest 短路 + 活壳 run-state 合并）
 //
 // 数据源 = 临时数据根真文件（user 投影账本 + agent 域 journal 计量）；
@@ -46,7 +46,7 @@ function tmpRoot(tag: string): string {
 }
 
 function writeSession(root: string, agent: string, cid: string, rows: Array<Record<string, unknown>>): void {
-  // cr-998：消息流单源 agent 域（viewer 投影域退役）
+  // 消息流单源 agent 域（无 viewer 投影域账本）
   const dir = path.join(root, 'agents', agent, 'sessions', cid);
   fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
@@ -74,24 +74,23 @@ describe('session/tokens（宿主聚合）', () => {
       registerOpsFace(web, ctx, { dataRoot: root });
       const out = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
       expect(out.messageCount).toBe(2);
-      // 回放口径（cr-714）：'你好' = 1.2 → 2；'在的' = 1.2 → 2（agent 域
+      // 回放口径：'你好' = 1.2 → 2；'在的' = 1.2 → 2（agent 域
       // 终稿行与 viewer 投影行同源直估，无轨迹时两口径等值）
       expect(out.contextTokens).toBe(4);
       expect(out.maxContextTokens).toBe(1_000_000);
       expect(out.agentId).toBe('a1');
-      // cr-1838 热面载荷无死字段：比例/档位前端按含固定开销分子本地算，
-      // cache 面随 cr-232 删「最近一次」行后无读点
+      // 热面载荷无死字段：比例/档位前端按含固定开销分子本地算，cache 面无读点
       expect(out).not.toHaveProperty('status');
       expect(out).not.toHaveProperty('cache');
       expect(out).not.toHaveProperty('usagePercent');
 
-      // agent 差异层覆盖预算分母（cr-1036 批3：v3 写口——settings 拆 archive 单元）
+      // agent 差异层覆盖预算分母（settings.archive 单元）
       fs.mkdirSync(path.join(root, 'agents', 'a1'), { recursive: true });
       writeAgentConfig(root, { id: 'a1', settings: { archive: { maxContextTokens: 500 } } });
       const out2 = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
       expect(out2.maxContextTokens).toBe(500);
 
-      // 会话级上限（cr-1549：conv-settings 域 archiveMaxContextTokens——压过 agent 差异层；
+      // 会话级上限（conv-settings 域 archiveMaxContextTokens——压过 agent 差异层；
       // 与判定者 Agent 无关）。ctx 带宿主 conv-settings 服务窄面（get）
       const ctxConv = {
         get: (name: string) => (name === 'convSettings' ? { get: (id: string) => (id === 'c1' ? { archiveMaxContextTokens: '300' } : {}) } : undefined),
@@ -104,7 +103,7 @@ describe('session/tokens（宿主聚合）', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
-  it('cr-1876：预算分母按模型窗口钳位——手配 contextWindow / 壳侧 400 学习取 min；未知假定 256K；模型不可辨不钳（与壳侧 budgetsFor 同合成）', async () => {
+  it('预算分母按模型窗口钳位——手配 contextWindow / 壳侧 400 学习取 min；未知假定 256K；模型不可辨不钳（与壳侧 budgetsFor 同合成）', async () => {
     const root = tmpRoot('tokens-window');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -124,7 +123,7 @@ describe('session/tokens（宿主聚合）', () => {
       fs.writeFileSync(path.join(root, 'agents', 'a1', 'archive-model-windows.json'), JSON.stringify({ v: 1, models: { 'intranet/qwen-72b': { window: 200_000, at: 1 } } }), 'utf-8');
       const out2 = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
       expect(out2.maxContextTokens).toBe(200_000);
-      // 手配与学习皆无（窗口未知）→ 假定 256K（2026-10-08 承诺：探测失败默认 256K）
+      // 手配与学习皆无（窗口未知）→ 假定 256K（探测失败的缺省值）
       fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llmProviders: { intranet: { base_url: 'http://x', models: ['qwen-72b'] } } }), 'utf-8');
       fs.rmSync(path.join(root, 'agents', 'a1', 'archive-model-windows.json'));
       const out3 = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
@@ -150,7 +149,7 @@ describe('session/tokens（宿主聚合）', () => {
     }
   });
 
-  it('轨迹展开计入（cr-714）：物化段行 steps 轨迹按注入形状估算——工具型会话不再低估', async () => {
+  it('轨迹展开计入：物化段行 steps 轨迹按注入形状估算——工具型会话不低估', async () => {
     const root = tmpRoot('tokens-traj');
     writeSession(root, 'a1', 't1', [
       { role: 'agent', agent_id: 'user', content: '查', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -170,17 +169,17 @@ describe('session/tokens（宿主聚合）', () => {
       const { web, handlers } = collect();
       registerOpsFace(web, ctx, { dataRoot: root });
       const out = await handlers.get('session/tokens')!({ conversationId: 't1' }) as Record<string, unknown>;
-      // viewer 终稿（'查' + '结果'）+ agent 自著段行轨迹（工具名+参数+结果
-      // JSON）都计入——旧口径（终稿层直估）只有 viewer 行
+      // 终稿（'查' + '结果'）+ agent 自著段行轨迹（工具名+参数+结果 JSON）
+      // 都计入——只直估终稿层会低估工具型会话
       expect((out.contextTokens as number) > 6).toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it('cr-1191：压缩会话回落路径不计 shadowed 旧代 + V3 digest 行单源不双计（sessionIndex 缺席 = replayTokensOf 盘读）', async () => {
+  it('压缩会话回落路径不计 shadowed 旧代 + V3 digest 行单源不双计（sessionIndex 缺席 = replayTokensOf 盘读）', async () => {
     const root = tmpRoot('tokens-archived');
-    // 现场形态（01a1fd60）：旧代 user 行 + 旧代技能注入行 + digest 行 + compaction 事件
+    // 现场形态：旧代 user 行 + 旧代技能注入行 + digest 行 + compaction 事件
     const digestText = '# 会话总结（归档整理版）';
     writeSession(root, 'a1', 'c9', [
       { role: 'agent', agent_id: 'user', content: '旧代消息（很长——足以让旧代读数显著大于新代）' + 'x'.repeat(4000), message_id: 'm1', timestamp: Date.parse('2026-11-21T12:00:00Z'), seq: 10 },
@@ -202,7 +201,7 @@ describe('session/tokens（宿主聚合）', () => {
     }
   });
 
-  it('cr-1194：P+delta 载荷——lastRunPrompt 有效时组装 pdelta；P=0 / 锚面缺席 / 跨代时不出场', async () => {
+  it('P+delta 载荷——lastRunPrompt 有效时组装 pdelta；P=0 / 锚面缺席 / 跨代时不出场', async () => {
     const root = tmpRoot('tokens-pdelta');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: '你好', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -222,8 +221,8 @@ describe('session/tokens（宿主聚合）', () => {
       registerOpsFace(web, ctxFull, { dataRoot: root });
       const out = await handlers.get('session/tokens')!({ conversationId: 'c1' }) as Record<string, unknown>;
       expect(out.pdelta).toEqual({ prompt: 1200, estSince: 37 });
-      // cr-1838：usage 行缺席 → P 回退 journal-settled 末行 prompt（盘读的唯一
-      // 保留用途）；messageCount 走索引 speech 聚合
+      // usage 行缺席 → P 回退 journal-settled 末行 prompt（盘读的唯一保留
+      // 用途）；messageCount 走索引 speech 聚合
       const ctxJournal = { get: (k: string) => (k === 'sessionIndex' ? idxFace({ anchorTs: 1, estSince: 37 }) : undefined) } as unknown as Context;
       const { web: wj, handlers: hj } = collect();
       registerOpsFace(wj, ctxJournal, { dataRoot: root });
@@ -269,7 +268,7 @@ describe('session/tokens（宿主聚合）', () => {
   });
 });
 
-describe('session/kv-timeline（cr-714 去 stub）', () => {
+describe('session/kv-timeline', () => {
   it('usage 服务在场 → conversationTimeline 透传（points 键）', async () => {
     const root = tmpRoot('kv');
     try {
@@ -308,7 +307,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       { role: 'agent', agent_id: 'user', content: '问题', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
       { role: 'agent', agent_id: 'a1', content: '长回答'.repeat(50), message_id: 'm2', timestamp: Date.parse('2026-10-22T01:00:01Z') },
     ]);
-    // 同一对桶会话的 user 镜像域账本（cr-1854 双账本：两端各一行）
+    // 同一对桶会话的 user 镜像域账本（双账本：两端各一行）
     writeSession(root, 'user', 'a1~user', [
       { role: 'agent', agent_id: 'user', content: '问题', message_id: 'u1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
     ]);
@@ -329,15 +328,15 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       const snap = await handlers.get('runs/snapshot')!({}) as Record<string, unknown>;
       expect(typeof snap.digest).toBe('string');
       expect(snap.groups).toEqual([]);
-      expect(snap.conversations).toBeUndefined(); // 旧全量会话面退役（无读侧）
-      expect(snap.usageTotals).toBeUndefined(); // 死载荷退役（前端无读点）
-      // cr-1611：活跃面 = activity[]（分桶一贯到载荷）；老壳顶层单 run 回执回填为桶
+      expect(snap.conversations).toBeUndefined(); // 不带全量会话面（无读侧）
+      expect(snap.usageTotals).toBeUndefined(); // 死载荷不带（前端无读点）
+      // 活跃面 = activity[]（分桶一贯到载荷）；老壳顶层单 run 回执回填为桶
       expect(snap.activity).toEqual([{ agentId: 'a1', conversationId: 'a1~user', handle: 'a1~user~a1', run: { runId: 'r1', startedAt: 42 }, queue: [], pending: [] }]);
       const ledgers = snap.ledgers as Array<Record<string, unknown>>;
       expect(ledgers.map((l) => l.conversationId + '@' + l.domain).sort()).toEqual(['a1~user@a1', 'a1~user@user', 'a2~user@a2']);
       const own = ledgers.find((l) => l.domain === 'a1')!;
       // 无索引行（collect ctx 无 sessionIndex）= messageCount 0 / 无 windows 诚实值
-      //（SQL 单源——尾部摘要 last 已随名册脱离退役）；size = 该域账本字节
+      //（SQL 单源，不带尾部摘要 last）；size = 该域账本字节
       expect(own.messageCount).toBe(0);
       expect(own.windows).toBeUndefined();
       expect(own.size).toBe(fs.statSync(path.join(root, 'agents', 'a1', 'sessions', 'a1~user', 'messages.jsonl')).size);
@@ -360,7 +359,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  it('观测失败（cr-802）：全部壳探测失败 → unchanged 轻载荷（activity 不清空）；恢复后正常步进', async () => {
+  it('观测失败：全部壳探测失败 → unchanged 轻载荷（activity 不清空）；恢复后正常步进', async () => {
     const root = tmpRoot('snap-observe-fail');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -402,9 +401,9 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  // cr-824 批二：poller 镜像优先——在场时读镜像（零现探），缺席退回现探。
-  // cr-1611：activity[] 分桶载荷 + 指纹纳相位 / 工具名 / since / 排队 id / 等人 id（step 不进）。
-  it('activityOf（cr-824 批二 / cr-1611）：读镜像出分桶；相位转移与排队 / 等人入指纹、step 不进；缺席 → 现探退路（老壳回执回填）', async () => {
+  // poller 镜像优先——在场时读镜像（零现探），缺席退回现探。
+  // activity[] 分桶载荷 + 指纹纳相位 / 工具名 / since / 排队 id / 等人 id（step 不进）。
+  it('activityOf：读镜像出分桶；相位转移与排队 / 等人入指纹、step 不进；缺席 → 现探退路（老壳回执回填）', async () => {
     const root = tmpRoot('snap-poller');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -480,7 +479,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  it('群面（cr-579）：groups/<gid>/group.json 扫描 → 主线同形载荷 + 入指纹（成员变更 digest 变）', async () => {
+  it('群面：groups/<gid>/group.json 扫描 → 主线同形载荷 + 入指纹（成员变更 digest 变）', async () => {
     const root = tmpRoot('snap-groups');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -505,7 +504,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  it('群成员流入账本行（cr-2025）：在册群 g-<gid>~<member> 账本行展开（windows / messageCount / size / updatedAt）；孤儿群流排除；对桶行不受影响', async () => {
+  it('群成员流入账本行：在册群 g-<gid>~<member> 账本行展开（windows / messageCount / size / updatedAt）；孤儿群流排除；对桶行不受影响', async () => {
     const root = tmpRoot('snap-group-stream');
     const ts = (minutesAgo: number) => Date.now() - minutesAgo * 60_000;
     // 对桶会话（甲 ⇄ user）——与群格并存
@@ -529,7 +528,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     fs.writeFileSync(path.join(gdir, 'group.json'), JSON.stringify({ id: 'g-team', name: '团队', members: ['a1', 'a2'], createdAt: 1 }), 'utf-8');
     // 甲的 Agent 层通用上限 500：对桶行吃它；群成员流走机制群档（档键缺席 → 档缺省 120K，不回落通用上限）
     writeAgentConfig(root, { id: 'a1', settings: { archive: { maxContextTokens: 500 } } });
-    // 真 SessionIndex 账面（SQL 口径的发言行数 / 时间窗——与 cr-1854 warm 用例同款）
+    // 真 SessionIndex 账面（SQL 口径的发言行数 / 时间窗——与下方「索引已入账」warm 用例同款）
     const { SessionIndex } = await import('ac-session-index/src/core.ts');
     const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
     const idxCtx = { get: (key: string) => (key === 'sessionIndex' ? {
@@ -552,7 +551,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
       expect(cell.windows).toEqual({ h1: 2, d1: 2, d3: 2, d7: 2, d30: 2 });
       expect(cell.size).toBe(fs.statSync(path.join(root, 'agents', 'a1', 'sessions', 'g-team~a1', 'messages.jsonl')).size);
       expect(cell.updatedAt).toBeGreaterThan(0);
-      // 上下文热力分母（cr-1855 同链）：成员流 = 群档缺省 120K（模型窗口未知假定 256K 不钳），
+      // 上下文热力分母（与 session/tokens 同一解析链）：成员流 = 群档缺省 120K（模型窗口未知假定 256K 不钳），
       // 分子 = 该账本活跃代估算；对照对桶行吃甲的 Agent 层 500
       expect(cell.maxContextTokens).toBe(120_000);
       expect(cell.contextTokens).toBeGreaterThan(0);
@@ -565,7 +564,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
     }
   });
 
-  it('多 run 壳（cr-746 per-门）：老壳 runs 数组 / 顶层单 run 字段回填为会话桶，新壳 conversations 分桶透传', async () => {
+  it('多 run 壳：老壳 runs 数组 / 顶层单 run 字段回填为会话桶，新壳 conversations 分桶透传', async () => {
     const root = tmpRoot('snap-multirun');
     writeSession(root, 'a1', 'c1', [
       { role: 'agent', agent_id: 'user', content: 'q1', message_id: 'm1', timestamp: Date.parse('2026-10-22T01:00:00Z') },
@@ -586,7 +585,7 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
         },
         // 旧形状：单 run 顶层字段（升级壳共存期）
         a2: { busy: true, conversationId: 'c3', runId: 'r3', startedAt: 30, queuedTurns: 0 },
-        // cr-1611 新形状：分桶回执（在跑会话 + 仅等人会话）
+        // 新形状：分桶回执（在跑会话 + 仅等人会话）
         a3: {
           busy: true,
           conversations: [
@@ -629,8 +628,8 @@ describe('runs/snapshot（宿主聚合 + digest 短路）', () => {
   });
 });
 
-describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () => {
-  it('索引未入账：messageCount 0 / 无 windows 诚实值 + last 退役，且高频面不隐式建索引', async () => {
+describe('runs/snapshot 展开单源（SQL roster 小表）', () => {
+  it('索引未入账：messageCount 0 / 无 windows 诚实值 + 无 last，且高频面不隐式建索引', async () => {
     const root = tmpRoot('roster-auth-cold');
     // 账本形态：发言行之后还有 v2 事件行（run-end 晚于终稿——真实数据常态）
     writeSession(root, 'a1', 'a1~user', [
@@ -657,13 +656,13 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
       const ledgers = snap.ledgers as Array<Record<string, unknown>>;
       expect(ledgers).toHaveLength(1);
       const c1 = ledgers[0]!;
-      // 未入账（records 无行 → 账本级聚合无行）= 0 / 无 windows 诚实值；尾部摘要 last 退役
+      // 未入账（records 无行 → 账本级聚合无行）= 0 / 无 windows 诚实值；不带尾部摘要 last
       expect(c1).toMatchObject({ conversationId: 'a1~user', domain: 'a1', messageCount: 0 });
       expect(c1.windows).toBeUndefined();
       expect(c1.size).toBeGreaterThan(0); // stat 面账本行在场（ledgerCatalog 不依赖 records）
       expect(c1.last).toBeUndefined();
       expect(real.ledgerStats(['a1~user'], Date.now())).toEqual([]); // 只读聚合不建索引
-      // 硬约束：高频聚合面绝不可触发索引建立（cr-1138：全量预热是显式动作）。
+      // 硬约束：高频聚合面绝不可触发索引建立（全量预热是显式动作）。
       // 探针 = 只读 sessionMeta 仍返回 null（records 表无行）；files 表 stat 面
       // 由 refreshStats 正常入账，不作建索引证据。
       expect(real.sessionMeta(root, 'a1~user', { refresh: false })).toBeNull();
@@ -673,7 +672,7 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
     }
   });
 
-  it('索引已入账：账本行 = 该域账本发言行数 + 时间窗（cr-1854 双账本——同一会话两端各一行，上下不对称）；时间窗老化入指纹', async () => {
+  it('索引已入账：账本行 = 该域账本发言行数 + 时间窗（双账本——同一会话两端各一行，上下不对称）；时间窗老化入指纹', async () => {
     const root = tmpRoot('roster-auth-warm');
     // 墙钟锚定（时间窗相对 now 统计；时间桶入指纹——用假 Date 推进 6 分钟验 digest 步进）
     const base = Date.parse('2026-12-18T08:00:00Z');
@@ -695,7 +694,7 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
     writeSession(root, 'a2', 'c-single', [
       { role: 'agent', agent_id: 'user', content: '早', message_id: 'n1', timestamp: ts(60) },
     ]);
-    // Agent 层预算覆盖（cr-1855 分母 = session/tokens 同一解析链）
+    // Agent 层预算覆盖（分母 = session/tokens 同一解析链）
     writeAgentConfig(root, { id: 'a1', settings: { archive: { maxContextTokens: 500 } } });
     const { SessionIndex } = await import('ac-session-index/src/core.ts');
     const real = new SessionIndex(path.join(root, 'index', 'session-index.db'));
@@ -727,7 +726,7 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
       expect(mirror.messageCount).toBe(3);
       expect(mirror.windows).toEqual({ h1: 1, d1: 2, d3: 3, d7: 3, d30: 3 });
       expect(snap.usageTotals).toBeUndefined();
-      // 上下文热力（cr-1855）：a1 账本 = 活跃代估算 / Agent 层预算上限（同 session/tokens 链）；
+      // 上下文热力：a1 账本 = 活跃代估算 / Agent 层预算上限（同 session/tokens 链）；
       // user 镜像账本无 LLM 上下文——两字段都不带
       expect(own.contextTokens).toBeGreaterThan(0);
       expect(own.maxContextTokens).toBe(500);
@@ -735,7 +734,7 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
       expect(mirror).not.toHaveProperty('maxContextTokens');
 
 
-      // 时间窗随墙钟老化：无文件变更，跨过 5 分钟时间桶 → digest 步进、不再 unchanged
+      // 时间窗随墙钟老化：无文件变更，跨过 5 分钟时间桶 → digest 步进（响应省略 unchanged）
       vi.setSystemTime(base + 6 * 60_000);
       const later = await warm.handlers.get('runs/snapshot')!({ digest: snap.digest as string }) as Record<string, unknown>;
       expect(later.unchanged).toBeUndefined();
@@ -753,7 +752,7 @@ describe('runs/snapshot 展开单源（cr-1185 批3：SQL roster 小表）', () 
 
 });
 
-describe('runs/snapshot single-flight（cr-980 #1）', () => {
+describe('runs/snapshot single-flight', () => {
   it('并发调用共享同一趟（慢活跃集探测只发生一次），digest 各自对账', async () => {
     const root = tmpRoot('flight');
     writeSession(root, 'a1', 'a1~user', [

@@ -1,5 +1,5 @@
 // ============================================================
-// agent-cascade.ts —— agent 删除的会话面级联（cr-1209，D1 裁决：硬删全部）
+// agent-cascade.ts —— agent 删除的会话面级联（裁决：硬删全部）
 //
 // agents/delete 删树只覆盖 agents/<id>/ 本体——meta/sessions 元数据、
 // 对端 agent 域的会话副本、群名册与成员流、会话快照都在树外，删树不触及
@@ -67,7 +67,7 @@ export function collectAgentTraces(dataRoot: string, agentId: string): AgentTrac
   for (const e of metas) {
     if (!e.isFile() || !e.name.endsWith('.json') || e.name.startsWith('.')) continue;
     const id = e.name.slice(0, -5);
-    if (id.includes('.')) continue; // 词汇锁（cr-1100）：meta/sessions 只收裸 <sid>.json
+    if (id.includes('.')) continue; // 词汇锁：meta/sessions 只收裸 <sid>.json
     try {
       const raw: unknown = JSON.parse(fs.readFileSync(path.join(metaDir, e.name), 'utf-8'));
       if (raw !== null && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>).agentId === agentId) {

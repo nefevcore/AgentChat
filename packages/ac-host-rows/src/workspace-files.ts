@@ -1,17 +1,17 @@
 // ============================================================
-// workspace-files.ts —— 工作区文件面（cr-676）
+// workspace-files.ts —— 工作区文件面
 //
 // 主线 owning = ac-workspace 服务（tree/readFile/resolveFile/
 // saveUpload），该服务 inject 主线 agents/agentStore/session 三服务，
-// preview 宿主树无此服务面、不可零改动导入（cr-583 交接列明的缺口）。
+// preview 宿主树无此服务面、不可零改动导入。
 // 本模块按 workspaces.ts 同款形态裁出纯函数面（零 cordis 依赖），语义
 // 照搬主线方法：
-//   · 树基准优先序：会话挂载工作区 > 会话快照 workdir（cr-1974）> Agent 级基准
+//   · 树基准优先序：会话挂载工作区 > 会话快照 workdir> Agent 级基准
 //     （显式 settings['security'].workdir > 专用空间 files/<id>）> 数据根；
 //   · 读面定位两段：数据根快路径（无 context 时即原行为）→ 工作区基准
 //     推导（Agent 在工作区里作业时回复写的 `src/app.ts` 相对引用可预览）；
 //   · raw 直链与上传桶（内容寻址 sha1-12 + 原扩展名，同内容幂等）。
-// HTTP 编排住 ac-host-webui/web-api.ts（与 cr-583 登记面同款分工）。
+// HTTP 编排住 ac-host-webui/web-api.ts。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -54,7 +54,7 @@ export interface WorkspaceUploadResult {
   size: number;
   /** 数据根相对引用形（树/raw 直链传统形） */
   path: string;
-  /** 落点绝对路径（Agent read 工具跨锚点可达——主线 cr-22 同语义） */
+  /** 落点绝对路径（Agent read 工具跨锚点可达——主线同语义） */
   absPath: string;
 }
 
@@ -89,8 +89,7 @@ function usableId(id: string): boolean {
   return id !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('..');
 }
 
-/** 会话元数据（meta/sessions/<sid>.json 第二层——宿主 singles 行单写，
- *  cr-998 起单源；缺席/损坏 = 空对象） */
+/** 会话元数据（meta/sessions/<sid>.json 第二层——宿主 singles 行单写；缺席/损坏 = 空对象） */
 function sessionMetaOf(
   dataRoot: string,
   conversationId: string | undefined,
@@ -116,8 +115,8 @@ export function conversationAgentId(dataRoot: string, conversationId: string | u
 }
 
 /**
- * 会话快照锚点（cr-1974）：agents/<agentId>/sessions/<cid>/session.json 的 workdir——当前唯一写者 =
- * 同壳 spawn（写父挂载根）；跨壳 task / inbound 会话快照暂无 workdir 写者（cr-1403 四键不含它）。
+ * 会话快照锚点：agents/<agentId>/sessions/<cid>/session.json 的 workdir——当前唯一写者 =
+ * 同壳 spawn（写父挂载根）；跨壳 task / inbound 会话快照暂无 workdir 写者。
  * 纯函数模块直读文件（与
  * globalAgentSettings 同法）；与壳垫片 snapshotWorkdirOf 同一层。缺席 / 损坏 / 非字符串 /
  * 路径组件非法 = null。
@@ -135,15 +134,14 @@ function snapshotWorkdirOf(dataRoot: string, context: WorkspaceContext): string 
   }
 }
 
-/** 会话级根：挂载工作区根 > 会话快照 workdir（cr-1974）；都无 = null。树基准与读面基准同源 */
+/** 会话级根：挂载工作区根 > 会话快照 workdir；都无 = null。树基准与读面基准同源 */
 function sessionRootOf(dataRoot: string, context: WorkspaceContext): string | null {
   const mounted = conversationWorkspaceRoot(dataRoot, context.conversationId);
   return mounted !== null ? mounted : snapshotWorkdirOf(dataRoot, context);
 }
 
 /** 全局默认设置层（<dataRoot>/config.json 顶层 settings——主线 settingsOf
- * 第一层；cr-1203：修正 cr-1147 起的 'agents.settings' 死键漂移，security.workdir
- * 全局层自此生效）。纯函数模块无 ctx——直读文件（改值经 config 行写，本读
+ * 第一层）。纯函数模块无 ctx——直读文件（改值经 config 行写，本读
  * 每现查）。 */
 function globalAgentSettings(dataRoot: string): Record<string, unknown> {
   try {
@@ -174,7 +172,7 @@ export function agentWorkdirOf(dataRoot: string, agentId: string): string | unde
 }
 
 /**
- * 树基准（workspaceTree 单源）：会话级根（挂载工作区 > 会话快照 workdir，cr-1974）> Agent 级基准 > 数据根。
+ * 树基准（workspaceTree 单源）：会话级根（挂载工作区 > 会话快照 workdir）> Agent 级基准 > 数据根。
  * label = 基准名（登记名；快照根未登记 = 路径 basename；前端标题展示）；数据根 = 空串。
  */
 export function workspaceTreeBase(dataRoot: string, context?: WorkspaceContext): { dir: string; label: string } {
@@ -244,9 +242,8 @@ function readBases(dataRoot: string, context?: WorkspaceContext): string[] {
 
 /**
  * 读面定位（readFile/resolveFile 单源）：
- *   ① 数据根快路径（无 context 时即原行为）：根内词法解析，文件存在即中；
- *      不存在不抛，继续工作区基准（相对引用常根内不存在）。无 context 时
- *      保持原语义：不存在/越界照抛。
+ *   ① 数据根快路径：根内词法解析，文件存在即中；不存在不抛，继续工作区基准
+ *      （相对引用常根内不存在）。无 context 时只走本段：不存在/越界照抛。
  *   ② 工作区基准（仅 context 在场）：候选 resolve(base, p)，包含判定须落在
  *      base 内（../ 逃逸照拒）；存在且为文件 → 命中（displayPath = 绝对路径）。
  * 全部未命中 → 抛「文件不存在或不可读」（调用方转 404）。
@@ -331,7 +328,7 @@ export function resolveWorkspaceFile(
  * 上传落盘：<root>/files/<bucket>/_tmp/<hash><ext>（bucket = 承载 Agent，
  * 缺省 shared）。内容寻址：同内容同名、已存在即跳过写入（重复粘贴/跨刷新/
  * 多标签页天然幂等）。conversationId 在场且 agentId 缺席时经会话推导承载
- * Agent（独立会话上传此前恒落 shared 的根因）。
+ * Agent（不然独立会话的上传恒落 shared）。
  */
 export function saveWorkspaceUpload(
   dataRoot: string,

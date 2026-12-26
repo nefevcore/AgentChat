@@ -1,15 +1,12 @@
 // ============================================================
-// conversation-dirs.ts —— 某会话在数据根内的全部账本目录（cr-1890 认重定向表；
-// cr-2035 自 ac-ledger manage.ts 下沉并源）
+// conversation-dirs.ts —— 某会话在数据根内的全部账本目录（认重定向表）。
+// 宿主侧读面 / 管理面（ac-ledger view / fold / fingerprint … 经 ac-ledger
+// re-export）与判定者读面（ac-inbound-row history——只认处理账真身，
+// redirect:'session'）共用同一枚举：越界判据与目录类型判定同一口径。
 //
-// 两处消费同一枚举：宿主侧读面 / 管理面（ac-ledger view / fold / fingerprint …
-// 经 ac-ledger re-export）与判定者读面（ac-inbound-row history——只认处理账
-// 真身，redirect:'session'）。此前判定者读面自写一份 agent 域扫描 + 重定向表
-// 读，越界判据与目录类型判定各有一套——并源后同一口径。
-//
-// 不在并源范围的近似物：壳 LedgerService.resolveDir（cr-1437）是**写路径**单目录
-// 解析——表值 ?? 布局根/<uuid>，不查存在性、不做越界检查（写者不需要「已存在
-// 的目录全集」）；它只与本枚举共用重定向表读面（redirect.ts，cr-1890 已并源）。
+// 与壳 LedgerService.resolveDir 的边界：那是**写路径**单目录解析——表值 ??
+// 布局根/<uuid>，不查存在性、不做越界检查（写者不需要「已存在的目录全集」）；
+// 两者只共用重定向表读面（redirect.ts）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -17,17 +14,17 @@ import { sessionRedirectOf } from './redirect.ts';
 
 const MESSAGES_FILE = 'messages.jsonl';
 
-/** 目录解析档（cr-1890）：'all' = 重定向表两视角都在场（缺省——读面/指纹/管理面
+/** 目录解析档：'all' = 重定向表两视角都在场（缺省——读面/指纹/管理面
  *  对「该会话的全部账本」生效）；'session' = 只认处理账真身（LLM 回放口径——
  *  壳回放只读 session 卷，通道通信账不是模型侧事实源，计入即双计）。 */
 export type ConversationDirsOptions = { includeJournalOnly?: boolean; redirect?: 'all' | 'session' };
 
 /** 某会话在数据根内的全部账本目录（存在的才算；agent 侧按 agents/<agentId>/sessions/<id> 扫描
  *  + 重定向表命中时并入真身：session 卷〔处理账——run 轨迹〕在前、delegation 卷
- *  〔通道通信账——入站消息 / 出向回执〕在后；cr-1437 寻址契约，cr-1890 起宿主
- *  读面认表——此前 WebUI 对 reception 判定会话只见 user 域回信行）。
+ *  〔通道通信账——入站消息 / 出向回执〕在后；reception 判定会话的真身不在
+ *  agents/ 下，读面不认表则只剩 user 域回信行）。
  *  includeJournalOnly = 连仅存 journal（messages.jsonl 缺席）的域也带出——
- *  cr-698 steps 盲区投影的消费形态（崩溃孤儿 run 只有 journal 步行）；
+ *  steps 盲区投影的消费形态（崩溃孤儿 run 只有 journal 步行）；
  *  管理面（删行/截断/分支）维持缺省 messages 档——无行可改。
  *  重定向域的域名由目录推导为 'reception'（domainOfDir——与 agents/<id> 的
  *  agent 域名不同轴；发言行 agent_id 才是归属正源，投影不依赖域名）。

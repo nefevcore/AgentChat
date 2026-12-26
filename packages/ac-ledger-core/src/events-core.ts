@@ -1,36 +1,34 @@
 // ============================================================
-// events-core.ts —— 事件词汇 v2 + 跨版本归一化·纯核（cr-974 / cr-972；cr-1245 B1 自 ac-ledger events-v2 拆入——零 fs，fs 壳 readDomainFacts/readConversationFacts 留 ac-ledger）
+// events-core.ts —— 事件词汇 v2 + 跨版本归一化·纯核（零 fs；fs 壳
+// readDomainFacts / readConversationFacts 留 ac-ledger）
 //
 // 单文件事件日志（messages.jsonl 头行 version:2）的一等事件词汇
-//（D-2：标记行 run-end + step/* 细粒度相位族；行序即步内序——cr-946
-// textBeforeTools 退役）。归一化层 readSessionFacts 把 v1 三文件形态
-//（messages 行 + journal 双判别行 + subcalls 档案）映射进同一词汇——
-// fold 单源只认本文件词汇（fold.ts）。
+//（标记行 run-end + step/* 细粒度相位族；行序即步内序）。归一化层
+// readSessionFacts 把 v1 三文件形态（messages 行 + journal 双判别行 + subcalls
+// 档案）映射进同一词汇——fold 单源只认本文件词汇（fold.ts）。
 //
 // v1 映射要点：journal-step 按相位拆行（textBeforeTools 存量保留）；
 // journal-settled → run-end（ok→completed）；段行（source='segment'）是
 // journal 的物化产物——归一化不展开进事件流，作为该 run 的**聚合轨迹**
 // 直入（与 journal 相位事件互斥优先，沿用 stepsOfLedger ?? stepsOfRun
-// 回落语义）；subcalls.jsonl 档案行 → subcall 结果事件（D-1 内联的 v1 形）。
-// cr-1307：aggOrder 顺序簿退役（段行/注入行的插位还原账）——cr-1306
-// 存量归一后盘上段行/注入行归零、迁移边直产 v2 相位行，记账分支删除。
+// 回落语义）；subcalls.jsonl 档案行 → subcall 结果事件（v1 的内联形）。
 // ============================================================
 import { normalizeAttachments, type JournalLine, type JournalStep, type JournalToolResult, type LedgerAttachment, type LedgerRow, type ProjectedStep, type RunUsage } from './records.ts';
 
-/** 附件旁挂（cr-1278）：行体 → 事件的可选键片段（非法/空 = 零键） */
+/** 附件旁挂：行体 → 事件的可选键片段（非法/空 = 零键） */
 function attachOf(v: unknown): { attachments?: LedgerAttachment[] } {
   const a = normalizeAttachments(v);
   return a !== undefined ? { attachments: a } : {};
 }
 
-/** 行时刻归一（cr-1589：盘面恒 epoch ms；缺时刻的裸行归 0——排序键恒有限） */
+/** 行时刻归一（盘面恒 epoch ms；缺时刻的裸行归 0——排序键恒有限） */
 function msOf(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
 
 /**
- * run 收束词（run-end.finish；cr-1616 全链单源——循环结果 / 收束帧 / 任务账同拼写，
+ * run 收束词（run-end.finish；全链单源——循环结果 / 收束帧 / 任务账同拼写，
  * 契约见 docs/design/session/run-finish-vocabulary.md）。只陈述循环为何停下；v1
  * journal-settled.finish 的 ok 只在 v1→v2 归一处（下方 domainFactsOf）映射。
  */
@@ -45,14 +43,14 @@ export function isRunFinish(v: unknown): v is RunFinish {
 
 /**
  * 盘面收束词归一：词表内原样；缺席 / 词外表落 error——读侧不把未知猜成成功
- *（此前词外一律归 completed，max-steps 一类新词会被读成自然收束）。
+ *（若归 completed，读侧尚未收录的新词如 max-steps 会被读成自然收束）。
  */
 export function runFinishOf(v: unknown): RunFinish {
   return isRunFinish(v) ? v : 'error';
 }
 
 /**
- * 收束词的人读标注（cr-1618 消费端同源）：读侧投影的视图行标注、入向通道的结束通知
+ * 收束词的人读标注（消费端同源）：读侧投影的视图行标注、入向通道的结束通知
  * 与失败文案都取本表——词是事实，标注只是它的展示，消费端不各写一套（两处各写迟早走散）。
  */
 export const RUN_FINISH_LABEL: Readonly<Record<RunFinish, string>> = {
@@ -64,10 +62,10 @@ export const RUN_FINISH_LABEL: Readonly<Record<RunFinish, string>> = {
 };
 
 /**
- * run 中断原因（run-end 行 interruptReason；finish=interrupted 时在场，cr-1619）：循环产出
+ * run 中断原因（run-end 行 interruptReason；finish=interrupted 时在场）：循环产出
  * 的 LoopInterruptReason 同形（`type` 开放词汇，现仅 `user-abort`；`reason` 人读细节）。
- * 账本不依赖循环包，形状并存——入账后读侧可区分「谁停的」（此前只有 finish=interrupted
- * 一个词，人停 / 看护超时 / 停机前中止无从分辨）。
+ * 账本不依赖循环包，形状并存——入账后读侧可区分「谁停的」（只有 finish=interrupted
+ * 一个词时，人停 / 看护超时 / 停机前中止无从分辨）。
  */
 export interface RunInterruptReason {
   type: string;
@@ -75,7 +73,7 @@ export interface RunInterruptReason {
 }
 
 /**
- * 显式提交载荷（cr-1918：run-end 行 submission；循环产出的 ToolSubmission 同形——
+ * 显式提交载荷（run-end 行 submission；循环产出的 ToolSubmission 同形——
  * 账本不依赖工具包，形状并存）。status 区分做完 / 受阻；artifacts = 产出物坐标。
  * 在场 = run 由 submit 工具收束（终稿行 content 即 result）；缺席 ≠ 失败，是
  * 「产出未经显式确认」的判据。
@@ -84,7 +82,7 @@ export interface RunSubmission {
   result: string;
   status: 'completed' | 'blocked';
   artifacts?: string[];
-  /** 载体工具名（cr-1931：loop 盖章——产出 submit 键的调用名；消费方按 deliverable.via 校验） */
+  /** 载体工具名（loop 盖章——产出 submit 键的调用名；消费方按 deliverable.via 校验） */
   via?: string;
 }
 
@@ -102,7 +100,7 @@ export function runSubmissionOf(v: unknown): RunSubmission | undefined {
 }
 
 /**
- * run 级投递契约回声（cr-1931 投递槽；设计 run-level-slots §四）：发起方对这轮 run
+ * run 级投递契约回声：发起方对这轮 run
  * 的结构化产出要求，随 run-end 行落盘——跨重启在账本，机制读行即知「这轮该交什么」。
  *   · kind —— 开放词标签（result / summary / …），loop 不解释、消费方校验；
  *   · via —— 载体工具名（缺省 = 任意带 submit 键的调用）；
@@ -127,11 +125,11 @@ export function runDeliverableOf(v: unknown): RunDeliverableFacts | undefined {
   };
 }
 
-/** 投递五态（cr-1931；cr-1939 正名——此前误称四态）：机制无关的收束判读——无契约 / 载体缺席 / 未提交 / 受阻 / 已提交 */
+/** 投递五态：机制无关的收束判读——无契约 / 载体缺席 / 未提交 / 受阻 / 已提交 */
 export type RunDeliveryState = 'none' | 'carrier-absent' | 'unsubmitted' | 'blocked' | 'submitted';
 
 /**
- * run-end 行投递态判读（cr-1931 单点；cr-1939 收口——账本读面 / 壳侧任务回执 / 机制消费方同一份
+ * run-end 行投递态判读（单点——账本读面 / 壳侧任务回执 / 机制消费方同一份
  * 词表）：契约缺席 = none；有提交按 status；无提交按载体在场性分 carrier-absent / unsubmitted。
  * 边界：
  *   · finish 非 completed 的 run 不在此判（整理轮失败 = 零总结出清，归调用方按 finish 先判）；
@@ -159,31 +157,31 @@ export interface SpeechEvent {
   /** 归属域（事件行投影的 agent_id 取源） */
   domain: string;
   content: string;
-  /** 多模态附件引用（cr-1278：入站发言行旁挂——回放还原为 LlmMessage.attachments） */
+  /** 多模态附件引用（入站发言行旁挂——回放还原为 LlmMessage.attachments） */
   attachments?: LedgerAttachment[];
   messageId: string;
   requestId?: string;
   run?: string;
   runMs?: number;
-  /** 发言时刻（epoch ms）——入站/出站行继承信封 sentAt（cr-1485） */
+  /** 发言时刻（epoch ms）——入站/出站行继承信封 sentAt */
   timestamp: number;
   seq?: number;
-  /** 送达时刻（cr-1588/cr-1591——见 LedgerRow.deliveredAt：仅送达点显式携带，
+  /** 送达时刻（见 LedgerRow.deliveredAt：仅送达点显式携带，
    *  缺省缺席；投影排序键 = deliveredAt ?? timestamp） */
   deliveredAt?: number;
   /** v1 viewer 存量行的 run 键落形（source=run:<id>） */
   sourceRun?: string;
-  /** 发言行来源词（cr-1890）：通道通信账的投递标记 im-inbound / im-outbound
-   *  （cr-1447 前入站行的 message 落形 / 出向回执行）——webui 视图归位判据：
+  /** 发言行来源词：通道通信账的投递标记 im-inbound / im-outbound
+   *  （存量入站行的 message 落形 / 出向回执行）——webui 视图归位判据：
    *  出向行是 reply/notify 工具事实的通道侧回声不重投，旧形入站行归一为
    *  context 行。其余发言行无此词（缺席）。 */
   source?: string;
-  /** 投递标记（cr-1332 落盘词）：通道投递入站/出站行 = true；终稿行 =
-   *  'final'（origin 门控——用户裁决独特值便于观察）；机制行/存量行/第三方
-   *  写面缺省不打标。cr-1547 起 IM 视图 = user 域账本直读，本字段不再是 IM
-   *  行集判据（前端 'final' 徽标观察面仍在）。 */
+  /** 投递标记：通道投递入站/出站行 = true；终稿行 =
+   *  'final'（origin 门控——独立值便于观察）；机制行/存量行/第三方
+   *  写面缺省不打标。IM 视图 = user 域账本直读，本字段不是 IM 行集判据
+   *  （前端 'final' 徽标观察面仍在）。 */
   delivered?: boolean | 'final';
-  /** 结构化载荷（cr-1737：发言行公共数据面——ask 作答 user 域出站行携带问答
+  /** 结构化载荷（发言行公共数据面——ask 作答 user 域出站行携带问答
    *  Q/A，前端渲染专用气泡；存量行/普通发言缺席） */
   payload?: Record<string, unknown>;
 }
@@ -192,7 +190,7 @@ export interface SpeechEvent {
 export interface ContextEvent {
   kind: 'context';
   agentId: string;
-  /** 归属域（cr-1132：viewer 域恒值归属归一判据——落账域目录，读侧单源） */
+  /** 归属域（viewer 域恒值归属归一判据——落账域目录，读侧单源） */
   domain?: string;
   source: string;
   content: string;
@@ -205,17 +203,17 @@ export interface ContextEvent {
   /** 行时刻（epoch ms） */
   timestamp: number;
   seq?: number;
-  /** 送达时刻（cr-1588：见 SpeechEvent 同名注释） */
+  /** 送达时刻（见 SpeechEvent 同名注释） */
   deliveredAt?: number;
-  /** 投递标记（cr-1332）：error 红条行随终稿同门控打标（失败须可见——IM 白名单含红条） */
+  /** 投递标记：error 红条行随终稿同门控打标（失败须可见——IM 白名单含红条） */
   delivered?: boolean | 'final';
-  /** 入站附件（cr-1520：事件信封落 context 行——附件旁路随行，回放还原到 user 位；
-   *  此前只有发言行携带，inbound 判定投递从 sender:'event' 发言行迁事件行后不丢） */
+  /** 入站附件（事件信封落 context 行——附件旁路随行，回放还原到 user 位；
+   *  旁路若只挂发言行，入站判定投递落 context 行时会丢图） */
   attachments?: LedgerAttachment[];
-  /** 投递方式（cr-1565：事件信封入站 context 行携带——前端渲染归位判据，
+  /** 投递方式（事件信封入站 context 行携带——前端渲染归位判据，
    *  见 LedgerRow.delivery） */
   delivery?: 'steer' | 'queue' | 'silent';
-  /** run 成因词（cr-1565：事件信封入站行携带——前端卡语义图标源；见 LedgerRow.origin） */
+  /** run 成因词（事件信封入站行携带——前端卡语义图标源；见 LedgerRow.origin） */
   origin?: string;
 }
 
@@ -226,8 +224,8 @@ export type PhaseEvent =
   | { kind: 'content'; run: string; step: number; stepId?: string; text: string; timestamp?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number; stopReason?: string }
   // 步末计量挂步内**末相位行**（写侧 ac-ledger service.journalStep 的
   // Object.assign(last, meter)）——纯工具步 / 正文先于工具调用的步，末行都是
-  // tool-call，故本变体与 reasoning/content 同等承载计量（cr-1489：此前不承载，
-  // 步计量整步丢失 → 步数/token 归零而 tool_calls 仍有值）
+  // tool-call，故本变体与 reasoning/content 同等承载计量（不承载则步计量
+  // 整步丢失 → 步数/token 归零而 tool_calls 仍有值）
   | { kind: 'tool-call'; run: string; step: number; stepId?: string; toolCallId: string; name: string; arguments: string; timestamp?: number; seq?: number; usage?: StepMeter['usage']; elapsedMs?: number; aborted?: boolean; textMs?: number; stopReason?: string }
   | { kind: 'tool-call-result'; run: string; toolCallId: string; result: { ok: boolean; output?: unknown; error?: string }; durationMs?: number; subcall?: boolean; name?: string; arguments?: string; timestamp?: number; seq?: number };
 
@@ -237,11 +235,11 @@ export interface StepMeter {
   elapsedMs?: number;
   aborted?: boolean;
   textMs?: number;
-  /** 步级停因原值（cr-1761 落盘——诊断字段：流截断 vs 正常停事后可分辨） */
+  /** 步级停因原值（诊断字段：流截断 vs 正常停事后可分辨） */
   stopReason?: string;
 }
 
-/** 注入事件（v2 type='inject'；cr-707 全字段快照） */
+/** 注入事件（v2 type='inject'；全字段快照） */
 export interface InjectEvent {
   kind: 'inject';
   run: string;
@@ -249,14 +247,14 @@ export interface InjectEvent {
   requestId?: string;
   injectionId?: string;
   injectSource?: string;
-  /** 事件成因词（cr-1579：事件信封 steer 并入——injectSource='event' 的配套词；
+  /** 事件成因词（事件信封 steer 并入——injectSource='event' 的配套词；
    *  刷新路径事件行判定与卡图标） */
   origin?: string;
   label?: string;
   payload?: unknown;
-  /** 多模态附件引用（cr-1278：busy-steer 插话携带的图——消费点落账、回放还原） */
+  /** 多模态附件引用（busy-steer 插话携带的图——消费点落账、回放还原） */
   attachments?: LedgerAttachment[];
-  /** 用户参与注入标记（cr-1333）：steer 插话/ask 作答（answered）——IM 白名单词 */
+  /** 用户参与注入标记：steer 插话/ask 作答（answered）——IM 白名单词 */
   delivered?: boolean | 'final';
   /** 行时刻（epoch ms） */
   timestamp?: number;
@@ -270,40 +268,40 @@ export interface RunEndEvent {
   finish: RunFinish;
   usage?: RunUsage;
   model?: string;
-  /** 实际路由 provider（cr-1775——与 model 并列的 run 归属键：model 是请求模型名，
+  /** 实际路由 provider（与 model 并列的 run 归属键：model 是请求模型名，
    * provider 是路由器解析到的执行方；存量行 / 无计量 run 缺席） */
   provider?: string;
   errorMessage?: string;
   runMs?: number;
-  /** run 成因（cr-1242 落盘透传；cr-1331 im 档消费——机制 run 终稿不进 IM 流） */
+  /** run 成因（落盘透传；im 档消费——机制 run 终稿不进 IM 流） */
   origin?: string;
-  /** 合并消费（cr-1543）一次 run 消费的排队信 id 集（cr-1544 落盘——读侧
+  /** 合并消费一次 run 消费的排队信 id 集（读侧
    *  投影给终稿行：前端链栏「合并回复 N 条」标注） */
   inboundRequestIds?: string[];
   /**
-   * 驱动本 run 的信封 requestId（cr-1618）：run 由哪封信触发。入向通道收束兜底匹配的
+   * 驱动本 run 的信封 requestId：run 由哪封信触发。入向通道收束兜底匹配的
    * 结构键——起跑前拦截（veto）不发 run-started 帧，派活条目绑不上 run，收束帧带本键
-   * 即按它命中。机制 run 与 cr-1618 前的存量行缺席。
+   * 即按它命中。机制 run 与存量行缺席。
    *
    * 键名不复用行级 `requestId`：那个键在发言/上下文行上的语义是「本行即该信封的投递」
    * （幂等键——按它定位/删除消息行的读方不少），run-end 行是 run 事实不是投递，同键
    * 会让「按 requestId 删一行」连带删掉 run-end（run 变未闭合）。
    */
   envelopeId?: string;
-  /** 中断原因（cr-1619：finish=interrupted 时在场——循环 interruptReason 原样入账） */
+  /** 中断原因（finish=interrupted 时在场——循环 interruptReason 原样入账） */
   interruptReason?: RunInterruptReason;
-  /** 显式提交（cr-1918：run 由 submit 工具收束时在场） */
+  /** 显式提交（run 由 submit 工具收束时在场） */
   submission?: RunSubmission;
-  /** 投递契约回声（cr-1931：发起方声明本轮须交结构化产物时在场——五态判读见 runDeliveryStateOf） */
+  /** 投递契约回声（发起方声明本轮须交结构化产物时在场——五态判读见 runDeliveryStateOf） */
   deliverable?: RunDeliverableFacts;
   /** 收束时刻（epoch ms） */
   timestamp: number;
   seq?: number;
 }
 
-/** 压缩事件族（v2 compaction/*——§2.3；fold 三态的语义边界）
- *  cr-1160 P1：新增单事件形态 compaction（三连的收编——一行携带全部
- *  压缩语义；append+fsync 行级原子，无需两阶段）。旧三连读侧归并。 */
+/** 压缩事件族（v2 compaction/*；fold 三态的语义边界）
+ *  单事件形态 compaction 一行携带全部压缩语义（append+fsync 行级原子，无需
+ *  两阶段）；三连 start/summary/end 仅存量，读侧归并。 */
 export type CompactionEvent =
   | { kind: 'compaction'; run: string; boundarySeq?: number; endTs: number; summary?: string; stats?: { shadowedRows?: number; estimatedTokens?: number }; model?: string; generation?: number; timestamp: number; seq?: number }
   | { kind: 'compaction-start'; run: string; timestamp: number; seq?: number }
@@ -323,31 +321,31 @@ export interface RunFactsV2 {
   aggregated?: ProjectedStep[];
 }
 
-/** 压缩事实（§2.3 fold 三态语义边界——最新一次压缩）
+/** 压缩事实（fold 三态语义边界——最新一次压缩）
  *
- * cr-1160 P2：边界升级为多轮叠加——DomainFacts.compactions 按文件序记
- * 全部压缩代（compaction 单事件 + 旧三连归并；facts.compaction 保留最新
- * 一代兼容既有消费面）。行 shadow 判定 = 被任一代命中（fold 层
- * rowShadowedBy 谓词——位置/时刻/文件位置三级裁决）。 */
+ * 边界多轮叠加——DomainFacts.compactions 按文件序记全部压缩代（compaction
+ * 单事件 + 旧三连归并；facts.compaction 保留最新一代兼容既有消费面）。
+ * 行 shadow 判定 = 被任一代命中（fold 层 rowShadowedBy 谓词——位置/时刻/
+ * 文件位置三级裁决）。 */
 export interface CompactionFacts {
   /** 压缩 run */
   run: string;
   /** 摘要全文（compaction/summary 事件携带——回放注入 system 头取源；
-   *  cr-1160 P3 起形态校验不合格的代落空串——回放头回落上一代概要） */
+   *  形态校验不合格的代落空串——回放头回落上一代概要） */
   summary: string;
   /** 覆盖边界（shadowed 前缀的最大 seq——exclusive；compaction/end 行
    *  携带，缺席回落该 run 三事件最大 seq） */
   boundarySeq: number;
-  /** 压缩收束时刻（compaction/end 的 ts——cr-1156 时刻维兜底：物理重写
+  /** 压缩收束时刻（compaction/end 的 ts——时刻维兜底：物理重写
    *  后 writer 重启小 seq 空间，事件后落账行 seq 可能 ≤ boundarySeq——seq
    *  比较只对事件前 shadowed 前缀负责。缺省 0 = 时刻维不生效（纯 seq）。 */
   endTs: number;
-  /** 压缩代序（1 起，cr-1160 P4：行 generation 坐标，域内单调） */
+  /** 压缩代序（1 起——行 generation 坐标，域内单调） */
   generation?: number;
-  /** 本代概要缺席标记（cr-1160 P3：形态不合格 → 概要未更新——回放头
+  /** 本代概要缺席标记（形态不合格 → 概要未更新——回放头
    *  取上一代概要；stats/model 仍记） */
   summaryOmitted?: boolean;
-  /** 审计面（cr-1160 P1：单事件携带；旧三连无） */
+  /** 审计面（单事件携带；旧三连无） */
   stats?: { shadowedRows?: number; estimatedTokens?: number };
   /** 摘要生成模型（审计面） */
   model?: string;
@@ -365,10 +363,10 @@ export interface DomainFacts {
   subcallArchive: JournalToolResult[];
   /** 日志版本（头行） */
   version: number;
-  /** 最新压缩事实（compaction/* 事件——§2.3；缺席 = 无压缩；兼容面——
+  /** 最新压缩事实（compaction/* 事件；缺席 = 无压缩；兼容面——
    *  最新代恒等于 compactions 末位） */
   compaction?: CompactionFacts;
-  /** 全部压缩代（cr-1160 P2：按文件序——单事件 + 旧三连归并；多轮边界
+  /** 全部压缩代（按文件序——单事件 + 旧三连归并；多轮边界
    *  叠加判定的事实源） */
   compactions: CompactionFacts[];
 }
@@ -413,7 +411,7 @@ function v2RowToEvent(row: Record<string, unknown>): SessionEvent | 'segment' | 
 }
 
 /** v1 journal-step → 相位事件序列（含步末计量挂末行；行序即步内序——
- *  textBeforeTools 存量行按其标注还原相位序，v2 起该字段退役） */
+ *  textBeforeTools 存量行按其标注还原相位序） */
 function expandJournalStep(line: JournalStep): { phases: Array<PhaseEvent | InjectEvent>; meter: StepMeter } {
   const phases: Array<PhaseEvent | InjectEvent> = [];
   const base = { run: line.run, step: line.step, ...(line.stepId !== undefined ? { stepId: line.stepId } : {}) };
@@ -421,13 +419,13 @@ function expandJournalStep(line: JournalStep): { phases: Array<PhaseEvent | Inje
   if (line.reasoning !== undefined && line.reasoning !== '') {
     phases.push({ kind: 'reasoning', ...base, text: line.reasoning, ...(line.reasoningMs !== undefined ? { reasoningMs: line.reasoningMs } : {}), timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
   }
-  // cr-946 相位序：textBeforeTools = 正文先于工具调用；缺省工具先行
+  // 相位序：textBeforeTools = 正文先于工具调用；缺省工具先行
   if (line.textBeforeTools === true && contentEv !== undefined) phases.push(contentEv);
   for (const tc of line.toolCalls ?? []) {
     phases.push({ kind: 'tool-call', ...base, toolCallId: tc.id, name: tc.name, arguments: tc.arguments, timestamp: line.ts, ...(line.seq !== undefined ? { seq: line.seq } : {}) });
   }
   if (line.textBeforeTools !== true && contentEv !== undefined) phases.push(contentEv);
-  // 早期形态（cr-596 前）：步行自带 toolResults 按位对应 → 结果补行事件
+  // 早期形态：步行自带 toolResults 按位对应 → 结果补行事件
   for (let i = 0; i < (line.toolResults?.length ?? 0); i++) {
     const tr = line.toolResults![i]!;
     const tc = (line.toolCalls ?? []).at(i);
@@ -489,7 +487,7 @@ export function domainFactsOf(
       f.events.push(ev);
       continue;
     }
-    if (String(r.message_id).startsWith('seg-')) continue; // cr-640 存量文本段行（无 source 标记）——过滤防双计；String 容忍异常缺 id 行（手写夹具/极端存量）
+    if (String(r.message_id).startsWith('seg-')) continue; // 存量文本段行（无 source 标记）——过滤防双计；String 容忍异常缺 id 行（手写夹具/极端存量）
     out.speech.push({ kind: 'speech', role: 'agent', agentId: r.agent_id, domain, content: r.content, ...attachOf(r.attachments), messageId: r.message_id, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), ...(r.run !== undefined && r.run !== '' ? { run: r.run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), timestamp: msOf(r.timestamp), ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(r.deliveredAt !== undefined ? { deliveredAt: r.deliveredAt } : {}), ...(typeof r.source === 'string' && r.source.startsWith('run:') ? { sourceRun: r.source.slice(4) } : {}), ...(typeof r.source === 'string' && r.source !== '' && !r.source.startsWith('run:') ? { source: r.source } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}) });
   }
   // v1 journal 行（v2 会话恒空）
@@ -512,11 +510,10 @@ export function domainFactsOf(
 }
 
 /**
- * 压缩代边界判定（cr-1245 B1 单源）：declared > 0 取声明值；≤0/缺席
+ * 压缩代边界判定（单源）：declared > 0 取声明值；≤0/缺席
  * （存量老 writer 显式写 0 的现场形态）= 无有效边界 → 回落事件自身
- * seq（边界 = 事件落账位置，其后行必属新一代）。此前 ac-session-index
- * boundaryOf 与本处 placeEvent 两份实现靠注释同步——现单源于此，
- * 摄取面（session-index）与折叠面（placeEvent）一律 import 本函数。
+ * seq（边界 = 事件落账位置，其后行必属新一代）。摄取面（session-index）
+ * 与折叠面（placeEvent）一律 import 本函数，不各写一份。
  */
 export function compactionBoundaryOf(declared: number | undefined, eventSeq: number | undefined): number {
   return (declared ?? 0) > 0 ? declared! : (eventSeq ?? 0);
@@ -529,7 +526,7 @@ function placeEvent(facts: DomainFacts, ev: SessionEvent, pending: Map<string, C
     case 'reasoning': case 'content': case 'tool-call': case 'tool-call-result': case 'inject': {
       const f = runOf(facts.runs, ev.run);
       f.events.push(ev);
-      // 计量行判据（cr-1489）：reasoning / content / tool-call 三词同等——
+      // 计量行判据：reasoning / content / tool-call 三词同等——
       // 写侧把步末计量挂在步内末行，末行是哪一词由相位序决定，读侧不能只认两种。
       if ((ev.kind === 'reasoning' || ev.kind === 'content' || ev.kind === 'tool-call') && (ev.usage !== undefined || ev.elapsedMs !== undefined || ev.aborted !== undefined || ev.textMs !== undefined || ev.stopReason !== undefined)) {
         const prev = f.meters.get(ev.step) ?? {};
@@ -538,7 +535,7 @@ function placeEvent(facts: DomainFacts, ev: SessionEvent, pending: Map<string, C
       return;
     }
     case 'run-end': runOf(facts.runs, ev.run).end = ev; return;
-    // 压缩代累积（cr-1160 P1/P2）：单事件直入一代；旧三连按 run 归并成
+    // 压缩代累积：单事件直入一代；旧三连按 run 归并成
     // 一代（start 开档 → summary 填文 → end 回填边界；end 到达才入列——
     // 崩溃残留的孤 summary 不建代，回放不受未完成压缩影响）。generation
     // = 入列序 + 1；facts.compaction 恒指最新代（兼容面）。
@@ -563,14 +560,13 @@ function placeEvent(facts: DomainFacts, ev: SessionEvent, pending: Map<string, C
     case 'compaction-end': {
       const pend = pending.get(ev.run);
       if (pend === undefined) return; // 孤 end（崩溃残留）——不建代
-      // 边界语义（cr-1160 重写期回归修复）：boundarySeq **≤ 0 视为无有效边界**
-      // ——存量老 writer 曾显式写 boundarySeq:0（admin~admin 现场 4 代全 0），
-      // 此时回落该 end 行**自身 seq**（边界 = 事件落账位置，其后行必属新一代）。
-      // 曾只写 `?? 0`：缺字段路径都救不了，boundary=0 让 rowShadowedBy 恒判
-      // 不 shadow（seq≥1），壳侧阈值估算把已压缩内容全当活跃 → 老会话每 run
-      // 收束反复触发整理压缩（花钱且账面不降）。
+      // 边界语义：boundarySeq **≤ 0 视为无有效边界**——存量老 writer 显式写
+      // boundarySeq:0（admin~admin 现场 4 代全 0），此时回落该 end 行**自身
+      // seq**（边界 = 事件落账位置，其后行必属新一代）。不能只按字面取 0：
+      // boundary=0 让 rowShadowedBy 恒判不 shadow（seq≥1），壳侧阈值估算把
+      // 已压缩内容全当活跃 → 老会话每 run 收束反复触发整理压缩（花钱且账面不降）。
       pend.boundarySeq = compactionBoundaryOf(ev.boundarySeq, ev.seq);
-      pend.endTs = ev.timestamp; // cr-1156：收束时刻（时刻维度兜底的判据）
+      pend.endTs = ev.timestamp; // 收束时刻（时刻维度兜底的判据）
       appendGeneration(facts, pend);
       pending.delete(ev.run);
       return;

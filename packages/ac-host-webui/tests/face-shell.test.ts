@@ -1,5 +1,5 @@
 // ============================================================
-// face-shell.test.ts —— 宿主 RPC → 壳内控制帧（cr-569）
+// face-shell.test.ts —— 宿主 RPC → 壳内控制帧
 //
 // 只验端口契约与帧形（真壳往返由 e2e 覆盖）：惰性端口、ensureAgent 幂等
 // 调用、帧载荷 {ctrl:'admin', op, agentId, conversationId} 逐字段对齐。
@@ -54,7 +54,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(ensured).toEqual(['a1', 'a1']); // 写面保持拉起（ensureAgent 幂等）
   });
 
-  // cr-824 批一 1-1/1-2：goal/get、todo/get 盘直读——壳不在场也 100% 可答，
+  // goal/get、todo/get 盘直读——壳不在场也 100% 可答，
   // 响应形状与壳内半边逐字段一致（{goal:{current,history}} / {todos:[...]}）。
   it('goal/get、todo/get：entries 盘直读（零控制帧），损坏/缺席 = 零值', async () => {
     const rootDir = 'sandbox/test-face-entry-' + process.pid;
@@ -94,7 +94,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  it('conversation/interrupt：走既有 interrupt 帧，conversationId 透传（cr-1060 键命中 = 会话级精确中止）；缺席不携带（全中止旧语义）', async () => {
+  it('conversation/interrupt：走既有 interrupt 帧，conversationId 透传（键命中 = 会话级精确中止）；缺席不携带（全壳中止）', async () => {
     const { web, handlers } = collect();
     const { port, frames } = fakePort();
     registerShellFace(web, ctx, { dataRoot: 'X', port: () => port });
@@ -103,7 +103,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     await handlers.get('conversation/interrupt')!({ agentId: 'a1' });
     expect(frames).toEqual([{ ctrl: 'interrupt', conversationId: 'sid-1' }, { ctrl: 'interrupt' }]);
   });
-  it('控制面统一入口优先（cr-675）：有 control 即直连，不 ensureAgent', async () => {
+  it('控制面统一入口优先：有 control 即直连，不 ensureAgent', async () => {
     const { web, handlers } = collect();
     const calls: Array<{ agentId: string; frame: Record<string, unknown> }> = [];
     const ensured: string[] = [];
@@ -127,12 +127,12 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
   it('编排面缺席 fail-loud（bootHostWeb / orchestrate:false）', async () => {
     const { web, handlers } = collect();
     registerShellFace(web, ctx, { dataRoot: 'X', port: () => null });
-    // goal/get 盘直读不受编排面缺席影响（cr-824 批一——空数据根零值照答）
+    // goal/get 盘直读不受编排面缺席影响（空数据根零值照答）
     expect(await handlers.get('goal/get')!({ agentId: 'a1', conversationId: 'c1' })).toEqual({ goal: { history: [] } });
     await expect(handlers.get('conversation/interrupt')!({ agentId: 'a1' })).rejects.toThrow(/编排面未就绪/);
   });
 
-  it('jobs/list：逐壳容错（cr-675——单只不应答的壳不拖垮整张面板）', async () => {
+  it('jobs/list：逐壳容错（单只不应答的壳不拖垮整张面板）', async () => {
     const { web, handlers } = collect();
     const port: ShellAdminPort = {
       async ensureAgent() { return { control: async () => ({ jobs: [] }) }; },
@@ -166,8 +166,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(calls).toEqual(['a1:interaction-reply', 'b1:interaction-reply']);
   });
 
-  // cr-1547：ask 作答落 user 域出站行（IM 视图 = user 账本——作答是用户的发言；
-  // cr-1333 agent 域注入行打标退役）。正文 = owning 包 answerLines 单源。
+  // ask 作答落 user 域出站行（IM 视图 = user 账本——作答是用户的发言）。
+  // 正文 = owning 包 answerLines 单源。
   it('interaction/reply：ask_questions ok → user 桩 writeOutbound（requestId=ask-<id>）；其他 kind / duplicate 不落', async () => {
     const { web, handlers } = collect();
     const record = (kind: string, status: string) => ({
@@ -185,7 +185,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       user: { writeOutbound: async (uuid, text, options) => { written.push({ uuid, text, ...options }); return options?.requestId ?? 'u'; } },
     });
     await handlers.get('interaction/reply')!({ id: 'i1', answer: { answers: ['是'] } });
-    // cr-1737：行载荷 = 问答 Q/A + 关联键（owning 包 answerPayload 单源——前端 QA 气泡数据面）
+    // 行载荷 = 问答 Q/A + 关联键（owning 包 answerPayload 单源——前端 QA 气泡数据面）
     expect(written).toEqual([{ uuid: 'alpha~user', text: '- 「继续？」: 是', requestId: 'ask-i1', payload: { interactionId: 'i1', questions: [{ question: '继续？', options: ['是', '否'] }], answers: ['是'], outcome: 'answered' } }]);
     reply = record('approval', 'ok');
     await handlers.get('interaction/reply')!({ id: 'i1', answer: true });
@@ -194,8 +194,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(written).toHaveLength(1);
   });
 
-  // cr-580 恢复链 + cr-824 批一 1-3：读面盘聚合——per-agent 域文件
-  //（agents/<id>/ + children 嵌套域）全量聚合，壳不在场照样可读。
+  // 读面盘聚合——per-agent 域文件（agents/<id>/ + children 嵌套域）全量聚合，
+  // 壳不在场照样可读。
   it('interaction/list：盘聚合（agents 域 + children 域），filter 白名单窄化；坏域跳过不殃及', async () => {
     const rootDir = 'sandbox/test-face-inter-' + process.pid;
     const mk = (dir: string, rows: Array<Record<string, unknown>>) => {
@@ -235,9 +235,9 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     await expect(handlers.get('interaction/reply')!({ id: 'i1', answer: null })).rejects.toThrow(/未找到待答条目/);
   });
 
-  // cr-1176：重启后壳不在场（按需拉起是常态）——盘上定位持有 Agent 并拉起后
-  // 重投，回复自身即唤醒面（反馈原形：先发一条新消息让壳起来，同一回复才成功）。
-  it('interaction/reply：无活壳 → 盘上定位持有 Agent 拉起后重投（cr-1176）', async () => {
+  // 重启后壳不在场（按需拉起是常态）——盘上定位持有 Agent 并拉起后重投，
+  // 回复自身即唤醒面（否则用户得先发一条新消息让壳起来，同一回复才成功）。
+  it('interaction/reply：无活壳 → 盘上定位持有 Agent 拉起后重投', async () => {
     const rootDir = 'sandbox/test-face-reply-' + process.pid;
     fs.mkdirSync(rootDir + '/agents/a1', { recursive: true });
     const now = Date.now();
@@ -267,7 +267,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  it('interaction/reply：拉起失败 fail-loud 带归属（cr-1176）', async () => {
+  it('interaction/reply：拉起失败 fail-loud 带归属', async () => {
     const rootDir = 'sandbox/test-face-reply-fail-' + process.pid;
     fs.mkdirSync(rootDir + '/agents/a1', { recursive: true });
     const now = Date.now();
@@ -337,7 +337,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       registerShellFace(web, ctx, { dataRoot: rootDir, port: () => port });
       const history = await handlers.get('subagents/history')!({ id: 'kid1' }) as { records: Array<{ role: string; content: string }>; total: number };
       expect(history.total).toBe(2);
-      // cr-1132 起 fold 单源：子会话无 user 域——父行同为 assistant + agent_id
+      // fold 单源：子会话无 user 域——父行同为 assistant + agent_id
       //（下游 toHistoryMessages/buildTurns 按 agent_id 分组，渲染不变）
       expect(history.records).toEqual([
         { role: 'assistant', agent_id: 'parent1', content: '干活', timestamp: Date.parse('2026-11-09T10:00:00.000Z') },
@@ -351,7 +351,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-1369 B5：任务会话（meta/sessions origin=agent:*）三面接入
+  // 任务会话（meta/sessions origin=agent:*）三面接入：list / history / stop
   it('任务会话：list 聚合 kind=task / history 按服务方域读 / stop 走服务方壳 interrupt', async () => {
     const rootDir = 'sandbox/test-sub-task-' + process.pid;
     const SID = '0198b2c1-7a2e-7d1e-9f0a-c9e00000abcd';
@@ -393,12 +393,12 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-677：子 Agent 持久化清单——跨父盘读聚合（children 树 + 会话账本统计）
+  // 子 Agent 持久化清单——跨父盘读聚合（children 树 + 会话账本统计）
   it('subagents/list：跨父盘读聚合（runs/task 统计 + query 过滤 + limit 截断）；无 children = 空清单', async () => {
     const rootDir = 'sandbox/test-sub-list-' + process.pid;
     const childDir = rootDir + '/agents/parent1/children/kid1';
     fs.mkdirSync(childDir + '/sessions/s1', { recursive: true });
-    writeAgentPatchV3At(childDir, [], {}); fs.writeFileSync(childDir + '/agent.json', JSON.stringify({ name: '调研员' })); // cr-1036 批3：v3
+    writeAgentPatchV3At(childDir, [], {}); fs.writeFileSync(childDir + '/agent.json', JSON.stringify({ name: '调研员' }));
     fs.writeFileSync(childDir + '/sessions/s1/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1 }),
       JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '去查证 X' }),
@@ -406,7 +406,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     ].join('\n') + '\n', 'utf-8');
     // 第二父：物化但未开跑（无 sessions）
     fs.mkdirSync(rootDir + '/agents/parent2/children/kid2', { recursive: true });
-    writeAgentPatchV3At(rootDir + '/agents/parent2/children/kid2', [], {}); // cr-1036 批3：v3
+    writeAgentPatchV3At(rootDir + '/agents/parent2/children/kid2', [], {});
     try {
       const { web, handlers } = collect();
       registerShellFace(web, ctx, { dataRoot: rootDir, port: () => null });
@@ -432,9 +432,8 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-1020：cr-1004 批2起子物化写 agent.json（v2 档案）不再写 config.json
-  // ——此前 list 面只读 config.json，读不到 name 即 continue，新物化子整条
-  // 被静默丢弃（前端新建子不可见的根因）。回归锁：新物化子必须列出。
+  // 子物化只写 agent.json（档案）、不写 config.json——list 面必须读 agent.json，
+  // 否则读不到 name 即 continue，新物化子整条被静默丢弃（前端新建子不可见）。
   it('subagents/list 新物化读面：agent.json（无 config.json）子照常列出，name 正确', async () => {
     const rootDir = 'sandbox/test-sub-v2-' + process.pid;
     const childDir = rootDir + '/agents/parent1/children/kid9';
@@ -442,7 +441,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     fs.writeFileSync(childDir + '/agent.json', JSON.stringify({ name: '新式子' }), 'utf-8');
     const oldChild = rootDir + '/agents/parent1/children/kid8';
     fs.mkdirSync(oldChild, { recursive: true });
-    writeAgentPatchV3At(oldChild, [], {}); fs.writeFileSync(oldChild + '/agent.json', JSON.stringify({ name: '存量子' })); // cr-1036 批3：v3（档案在场）
+    writeAgentPatchV3At(oldChild, [], {}); fs.writeFileSync(oldChild + '/agent.json', JSON.stringify({ name: '存量子' }));
     // 两者都缺席档案（无 agent.json 也无 config.json）——条目保留、name 空串
     const bare = rootDir + '/agents/parent1/children/kid7';
     fs.mkdirSync(bare, { recursive: true });
@@ -461,7 +460,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-1846：会话头子Agent chip——subagents/list 按发起会话键过滤（服务端、截断前）
+  // 会话头子Agent chip——subagents/list 按发起会话键过滤（服务端、截断前）
   // + 同壳任务（delegations 域，默认 spawn 形态）纳入清单 + 三类行各带发起键
   //（铸子 origin.json / 同壳 session.json replyConversation / meta originConversation）
   // + history/stop 识别同壳任务（父壳 = delegations 持有者）
@@ -533,9 +532,9 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-1531：账本派生缓存——task/runs 按 messages.jsonl (size, mtime) 指纹、
-  // name 按档案 mtime 驻留；账本追加 / 档案改名后下一次 list 必须反映新值
-  //（指纹失配重读），不得吐陈旧派生值。
+  // 账本派生缓存——task/runs 按 messages.jsonl (size, mtime) 指纹、name 按档案
+  // mtime 驻留；账本追加 / 档案改名后下一次 list 必须反映新值（指纹失配重读），
+  // 不得吐陈旧派生值。
   it('subagents/list 派生缓存：账本追加与档案改名后下一次 list 反映新值', async () => {
     const rootDir = 'sandbox/test-sub-cache-' + process.pid;
     const childDir = rootDir + '/agents/parent1/children/kid1';
@@ -563,9 +562,9 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-1772：任务会话 meta 派生缓存——meta/sessions 每文件 (size, mtime) 指纹，
-  // 正负结果都缓存（「是否 agent: 发起」也要读完整个文件）；title 改写 / 用户
-  // 会话改登记为任务后下一次 list 必须反映（指纹失配重读），不得吐陈旧值。
+  // 任务会话 meta 派生缓存——meta/sessions 每文件 (size, mtime) 指纹，正负结果
+  // 都缓存（「是否 agent: 发起」也要读完整个文件）；title 改写 / 用户会话改登记
+  // 为任务后下一次 list 必须反映（指纹失配重读），不得吐陈旧值。
   it('subagents/list 任务会话 meta 派生缓存：title 改写与 origin 登记变更后下一次 list 反映', async () => {
     const rootDir = 'sandbox/test-sub-metacache-' + process.pid;
     const metaDir = rootDir + '/meta/sessions';
@@ -596,13 +595,13 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-725：busy/exited 是父壳进程内态，盘读不可见——subagents/list 叠加
-  // 活壳 subagents-list 回执（只问在跑的壳；壳答错 = 盘读值兜底）。
+  // busy/exited 是父壳进程内态，盘读不可见——subagents/list 叠加活壳
+  // subagents-list 回执（只问在跑的壳；壳答错 = 盘读值兜底）。
   it('subagents/list 活壳态叠加：busy → running（activeCount 口径同步）；壳死兜底盘读值', async () => {
     const rootDir = 'sandbox/test-sub-live-' + process.pid;
     const childDir = rootDir + '/agents/parent1/children/kid1';
     fs.mkdirSync(childDir + '/sessions/s1', { recursive: true });
-    writeAgentPatchV3At(childDir, [], {}); fs.writeFileSync(childDir + '/agent.json', JSON.stringify({ name: '调研员' })); // cr-1036 批3：v3
+    writeAgentPatchV3At(childDir, [], {}); fs.writeFileSync(childDir + '/agent.json', JSON.stringify({ name: '调研员' }));
     fs.writeFileSync(childDir + '/sessions/s1/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1 }),
       JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '去查证 X' }),
@@ -623,26 +622,26 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       const { web, handlers } = collect();
       registerShellFace(web, ctx, { dataRoot: rootDir, port: () => port });
       const out = await handlers.get('subagents/list')!({}) as { activeCount: number; subs: Array<{ displayStatus: string }> };
-      expect(out.activeCount).toBe(1); // 运行中不再是空闲
+      expect(out.activeCount).toBe(1); // 运行中不算空闲
       expect(out.subs.find(() => true)!.displayStatus).toBe('running');
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
 
-  // cr-725：在途 run 内容只住 journal/partials.jsonl（收束才物化进账本）——
+  // 在途 run 内容只住 journal/partials.jsonl（收束才物化进账本）——
   // subagents/history 按 run 键投影 journal 步行，运行中点开子会话可见过程。
   it('subagents/history journal 活投影：在途 run 步行投出（steps + partial）；未知 id fail-loud', async () => {
     const rootDir = 'sandbox/test-sub-hist-' + process.pid;
     const sessDir = rootDir + '/agents/parent1/children/kid1/sessions/c1';
     fs.mkdirSync(sessDir + '/journal', { recursive: true });
-    writeAgentPatchV3At(rootDir + '/agents/parent1/children/kid1', [], {}); // cr-1036 批3：v3
+    writeAgentPatchV3At(rootDir + '/agents/parent1/children/kid1', [], {});
     fs.writeFileSync(sessDir + '/messages.jsonl', [
       JSON.stringify({ type: 'session-header', version: 1, participants: ['kid1', 'parent1'] }),
       JSON.stringify({ role: 'agent', agent_id: 'parent1', content: '干活', message_id: 't1', timestamp: Date.parse('2026-02-08T10:00:00Z') }),
     ].join('\n') + '\n', 'utf-8');
     fs.writeFileSync(sessDir + '/journal/partials.jsonl', [
-      // ts 用真实 epoch（cr-1132 时间全序后 fake epoch 会漂移位次）
+      // ts 用真实 epoch（history 按时间全序，fake epoch 会漂移位次）
       JSON.stringify({ type: 'journal-step', run: 'run-9', step: 1, content: '先查证路径', ts: Date.parse('2026-02-08T10:00:01Z') }),
       JSON.stringify({ type: 'journal-step', run: 'run-9', step: 2, content: '再读源码', ts: Date.parse('2026-02-08T10:00:02Z') }),
     ].join('\n') + '\n', 'utf-8');
@@ -654,7 +653,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
         records: Array<{ role: string; content: string; run?: string; partial?: boolean; steps?: Array<{ content: string }> }>;
       };
       expect(out.total).toBe(2); // 任务行 + 在途 run 投影行
-      expect(out.records[0]).toMatchObject({ role: 'assistant', agent_id: 'parent1', content: '干活' }); // cr-1132：子会话无 user 域
+      expect(out.records[0]).toMatchObject({ role: 'assistant', agent_id: 'parent1', content: '干活' }); // 子会话无 user 域
       const inFlight = out.records[1]!;
       expect(inFlight).toMatchObject({ role: 'assistant', run: 'run-9', content: '', partial: true });
       expect(inFlight.steps?.map((s) => s.content)).toEqual(['先查证路径', '再读源码']);
@@ -663,14 +662,14 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     }
   });
 
-  // cr-856（cr-803 续）：子 Agent 会话视角的 run_code 编排可见性回归锁——
-  // 段行物化剥离 subcall 卡 + subcalls.jsonl 档案分流后，读面必须联查注入
-  // 复原平铺（漏同步任一调用点 = 「回放看不到 run_code 编排」复发）。
+  // 子 Agent 会话视角的 run_code 编排可见性——段行物化剥离 subcall 卡 +
+  // subcalls.jsonl 档案分流后，读面必须联查注入复原平铺（漏同步任一调用点
+  // = 回放看不到 run_code 编排）。
   it('subagents/history 子域 run_code 编排：subcalls.jsonl 联查平铺复原', async () => {
     const rootDir = 'sandbox/test-sub-subcall-' + process.pid;
     const sessDir = rootDir + '/agents/parent1/children/kid1/sessions/parent1~kid1';
     fs.mkdirSync(sessDir + '/journal', { recursive: true });
-    writeAgentPatchV3At(rootDir + '/agents/parent1/children/kid1', [], {}); // cr-1036 批3：v3
+    writeAgentPatchV3At(rootDir + '/agents/parent1/children/kid1', [], {});
     const header = { type: 'session-header', version: 1, participants: ['kid1', 'parent1'] };
     const taskRow = { role: 'agent', agent_id: 'parent1', content: '调研任务', requestId: 't1' };
     const finalRow = { role: 'agent', content: '终稿', agent_id: 'kid1', run: 'run-1', requestId: 'reply-t1', message_id: 'm1', timestamp: new Date().toISOString(), seq: 3 };
@@ -716,13 +715,13 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(out).toEqual({ aborted: 1 });
     expect(frames).toEqual([
       { ctrl: 'admin', agentId: 'a1', op: 'run-state' },
-      { ctrl: 'interrupt', conversationId: 'c1' }, // cr-746：多 run 壳按会话键中止
+      { ctrl: 'interrupt', conversationId: 'c1' }, // 多 run 壳按会话键中止
       { ctrl: 'admin', agentId: 'b1', op: 'run-state' },
     ]);
     expect(await handlers.get('runs/interrupt')!({ conversationId: 'ghost' })).toEqual({ aborted: 0 });
   });
 
-  it('队列面（cr-575）：活壳帧往返（会话键缺省 = user 对桶）；无活壳 = 空清单/not-found 不拉起', async () => {
+  it('队列面：活壳帧往返（会话键缺省 = user 对桶）；无活壳 = 空清单/not-found 不拉起', async () => {
     const { web, handlers } = collect();
     const frames: Array<Record<string, unknown>> = [];
     const port: ShellAdminPort = {
@@ -750,12 +749,12 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(await handlers.get('conversation/queue-remove')!({ agentId: 'zz', id: 'x' })).toEqual({ removed: false });
     expect(await handlers.get('conversation/queue-steer')!({ agentId: 'zz', id: 'x' })).toEqual({ outcome: 'not-found' });
   });
-  // cr-582 工具面 + cr-825 批三：估算面活壳真值优先、壳缺席静态算；目录 = 静态底座 ∪ 活壳增量（零拉起）
+  // 工具面：估算面活壳真值优先、壳缺席静态算；目录 = 静态底座 ∪ 活壳增量（零拉起）
   it('agents/tool-defs：活壳真值往返；壳缺席静态算（mode 收窄 + 行展开），不拉起', async () => {
     const rootDir = 'sandbox/test-face-tdefs-' + process.pid;
     const dir = rootDir + '/agents/a1';
     fs.mkdirSync(dir, { recursive: true });
-    writeAgentConfig(rootDir, { id: 'a1', model: 'mock', rows: ['fs-tools'] }, { shellRows: MINI_SHELL_ROWS }); // cr-1036 批3：v3 写口
+    writeAgentConfig(rootDir, { id: 'a1', model: 'mock', rows: ['fs-tools'] }, { shellRows: MINI_SHELL_ROWS });
     try {
       // 活壳真值：壳在句柄池 → tool-defs 帧往返（与 run 同口径）
       const frames: Array<Record<string, unknown>> = [];
@@ -776,10 +775,10 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
       const { web: w2, handlers: h2 } = collect();
       registerShellFace(w2, ctx, { dataRoot: rootDir, port: () => absent, catalogFile: REPO + '/apps/catalog/row-catalog.json' });
       const out = await h2.get('agents/tool-defs')!({ agentId: 'a1' }) as { names: string[]; defs: Array<{ name: string }> };
-      // cr-1352：fs-tools 行现含 read_image（注入型多模态读图）；cr-1654：share / unshare
-      //（tool-catalog 快照重生成后入列——此前快照停留在其加入之前）
+      // fs-tools 行展开含 read_image（注入型多模态读图）与 share / unshare
+      //（以 tool-catalog 快照为准）
       expect(out.names.sort()).toEqual(['edit', 'read', 'read_image', 'share', 'unshare', 'write']);
-      expect(ensured).toEqual([]); // 读面零拉起（cr-825 批三——估算不 spawn 壳）
+      expect(ensured).toEqual([]); // 读面零拉起（估算不 spawn 壳）
       await expect(h2.get('agents/tool-defs')!({})).rejects.toThrow(/agentId/);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
@@ -789,7 +788,7 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
   it('tools/list：静态底座 ∪ 活壳增量（活壳真值覆盖）；冷启动零拉起', async () => {
     const { web, handlers } = collect();
     const port: ShellAdminPort = {
-      async ensureAgent() { throw new Error('冷启动不得拉起壳（cr-825）'); },
+      async ensureAgent() { throw new Error('冷启动不得拉起壳'); },
       handles() {
         return new Map([
           ['a1', { control: async () => ({ tools: [{ name: 'read', description: '活壳真值' }, { name: 'dyn-plugin-tool', owner: 'x' }] }) }],

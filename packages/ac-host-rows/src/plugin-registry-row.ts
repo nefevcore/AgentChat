@@ -1,15 +1,15 @@
 // ============================================================
-// plugin-registry-row.ts —— 宿主插件治理行（cr-543；行集清单 R1「插件治理」
-// 改造落地：装载裁决 + 熔断闸门 + 行集偏好急救 RPC + client manifest 注入）
+// plugin-registry-row.ts —— 宿主插件治理行：装载裁决 + 熔断闸门 + 行集偏好
+// 急救 RPC + client manifest 注入。
 //
-// 与主线 ac-plugin-registry 的形态差（改造的实质，不是缩水）：
+// 与主线 ac-plugin-registry 的形态差：
 //   主线：装载 = 把第三方代码 dynamic import 进**宿主进程**（ctx.plugin），
 //         行因此住宿主，熔断/健康记录围绕宿主内装载。
-//   本行：装载 = 授权动作（A7/A10）——批准安装后插件登记进
-//         installed.yml（安装器代写），装载发生在**壳进程**（壳 boot
-//         读目录 + installed 菜单合并 → 行集派生 → 动态装配）。agent 代码
-//         零宿主驻留（R0a 判据 1）；宿主面扩展经 host 权限位人签门控进宿主
-//         （cr-1913——apps/host/boot.ts 装载，本行 pluginRows 按 registry 授予裁树）。
+//   本行：装载 = 授权动作——批准安装后插件登记进 installed.yml（安装器
+//         代写），装载发生在**壳进程**（壳 boot 读目录 + installed 菜单合并
+//         → 行集派生 → 动态装配）。agent 代码零宿主驻留；宿主面扩展经 host
+//         权限位人签门控进宿主（apps/host/boot.ts 装载，本行 pluginRows 按
+//         registry 授予裁树）。
 
 //
 // 行内四件事：
@@ -19,10 +19,11 @@
 //      阈值熔断 → 现算视图剔除该插件行（fail-closed；熔断态住
 //      .load-health，installed 登记不动）；
 //   ③ 行集偏好急救 RPC（rows/*）：写 <dataRoot>/host-rows.json，恒冷
-//      生效（restartRequired——〈patch 机制退役〉：无热通道无 patch 文件）；
+//      生效（restartRequired——无热通道、无 patch 文件）；
 //   ④ client manifest 注入：安装目录即 boot graph 源
 //      （<dataRoot>/plugins/<name>/manifest.json —— webui 行 pluginsDir
-//      扫描单源，R7-9 唯一通道），安装/卸载后广播 plugin/updated 事件帧。
+//      扫描单源，唯一通道），安装/卸载后广播 plugin/updated 事件帧。
+// 正本：docs/design/assembly/host-shell-row-manifest.md。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -97,7 +98,7 @@ export interface PluginRegistryHostRowOptions {
   dataRoot: string;
   /** 行集目录（宿主偏好视图 + 插件行撞名对账；缺省 <dataRoot>/row-catalog.json） */
   catalogFile?: string;
-  /** 宿主服务台（cr-1175 批 2 起装卸请求受理面；缺席 = 服务面下线，RPC/装载裁决照常） */
+  /** 宿主服务台（装卸请求受理面；缺席 = 服务面下线，RPC/装载裁决照常） */
   desk?: HostServiceDesk;
   /** 邮局（回执 + 续跑信投递——受理编排件注入，测试可替身） */
   postOffice?: { dispatch(env: AnyEnvelope): Promise<unknown> };
@@ -116,7 +117,7 @@ export interface HostRowsView {
   warnings: string[];
 }
 
-/** 行目录条目（cr-1682：设置 UI 基座装配视图的行清单面——RowDescriptor
+/** 行目录条目（设置 UI 基座装配视图的行清单面——RowDescriptor
  * 原形直传，第三方行附来源包名） */
 export interface CatalogRowView {
   id: string;
@@ -131,13 +132,13 @@ export interface CatalogRowView {
   plugin?: string;
 }
 
-/** 基座行目录视图（出厂行 ∪ 第三方行；cr-1682） */
+/** 基座行目录视图（出厂行 ∪ 第三方行） */
 export interface BaseCatalogView {
   rows: CatalogRowView[];
   warnings: string[];
 }
 
-/** 用户层视图（<proc>.patch.yml 读写面——cr-1682）：entries = 停用 / 豁免 /
+/** 用户层视图（<proc>.patch.yml 读写面）：entries = 停用 / 豁免 /
  * config 三词形；replace 单列（读面拆半，本视图暂不开编辑）。 */
 export interface AssemblyLayerView {
   entries: AssemblyPatchEntryDoc[];
@@ -210,13 +211,12 @@ export class PluginRegistryHostService extends Service {
   /** 人审批准：安装落盘 → 清熔断记录 → 刷新插件行集 → 审计入账 */
   async approve(id: string, grants?: unknown): Promise<{ approved: ApproveResult; rows: RowDescriptor[]; warnings: string[] }> {
     const approved = await approveStaging(this.dataRoot, id, grants);
-    // installed.yml 登记（cr-903 批2：市场人审路径与免审路径同登记面；
-    // cr-1004 scope 退役——适配分析在基座求值器）
+    // installed.yml 登记（市场人审路径与免审路径同登记面；适配分析在基座求值器）
     registerInstalled(this.dataRoot, {
       id: approved.manifest.name,
       name: 'link:' + path.join(this.root(), approved.manifest.name),
-      // 人签安装（webui 审批）= 全体候选——owner 锚留空（§4.3：owner 行
-      // 仅进 owner Agent 候选集；市场公共插件不设锚）
+      // 人签安装（webui 审批）= 全体候选——owner 锚留空（owner 行仅进
+      // owner Agent 候选集；市场公共插件不设锚）
     });
     const installedDir = path.join(this.root(), approved.manifest.name);
     const rows = this.pluginRows();
@@ -241,10 +241,10 @@ export class PluginRegistryHostService extends Service {
   }
 
   /**
-   * 免审定型安装（cr-553——装卸请求信的文件域半边；主线 installFromDir
+   * 免审定型安装（装卸请求信的文件域半边；主线 installFromDir
    * 语义的宿主形态：stage → 自动批准〔免审快照 = manifest permissions
    * 全集〕→ 刷新行集 + 审计。装载归壳 boot（重启/下轮 boot 即装载）——
-   * 宿主不装载代码（R0a 判据 1）。三态：rejected / idempotent / installed。
+   * 宿主不装载代码。三态：rejected / idempotent / installed。
    */
   async installFromDir(sourceDir: string, owner: string): Promise<
     | { status: 'rejected'; name?: string; error: string }
@@ -257,7 +257,7 @@ export class PluginRegistryHostService extends Service {
       idempotent: boolean;
       backupDir?: string;
       warnings: string[];
-      /** 生效轴（cr-903 两轴回执：live / restart-required / …——壳侧续跑提示用） */
+      /** 生效轴（两轴回执：live / restart-required / …——壳侧续跑提示用） */
       effective?: 'live' | 'restart-required' | 'overridden' | 'blocked-by-live-process';
     }
   > {
@@ -272,7 +272,7 @@ export class PluginRegistryHostService extends Service {
     if (conflict) {
       return { status: 'rejected', name: manifest.name, error: reservedConflictError(conflict, manifest.name) };
     }
-    // 同 name+version 幂等（主线 G8 语义）：内容一致 → 已装状态；不一致 → 教 bump version
+    // 同 name+version 幂等（与主线同语义）：内容一致 → 已装状态；不一致 → 教 bump version
     const hash = hashPluginDir(resolved);
     const installed = listInstalled(this.dataRoot).find((record) => record.manifest.name === manifest.name);
     if (installed !== undefined && installed.manifest.version === manifest.version) {
@@ -287,9 +287,9 @@ export class PluginRegistryHostService extends Service {
         error: '插件 "' + manifest.name + '@' + manifest.version + '" 已安装且内容哈希不一致——同版本改动必须先在 manifest.json bump version 再重装',
       };
     }
-    // v2 统一安装器（cr-903 批2 切片四）：门禁（engines 自求值/保留字/
-    // 权限边界）→ stage→approve 补偿事务 → installed.yml 登记 →
-    // 两轴回执。免审快照 = manifest permissions 全集（主线 F14/L5）。
+    // 统一安装器：门禁（engines 自求值/保留字/权限边界）→ stage→approve
+    // 补偿事务 → installed.yml 登记 → 两轴回执。免审快照 = manifest
+    // permissions 全集。
     const receipt = await installPackage({
       root: this.dataRoot,
       sourceDir: resolved,
@@ -317,7 +317,7 @@ export class PluginRegistryHostService extends Service {
 
   /** 永久卸载：移出安装态 + 旧版本进 .backup + installed.yml 撤销 + 刷新插件行集 */
   async uninstall(name: string): Promise<{ name: string; backupDir?: string; rows: RowDescriptor[]; warnings: string[] }> {
-    // v2 统一安装器卸载面（cr-903 切片四）：事务 + 登记撤销 + 两轴回执
+    // 统一安装器卸载面：事务 + 登记撤销 + 两轴回执
     const receipt = await uninstallPackage({
       root: this.dataRoot,
       name,
@@ -362,9 +362,9 @@ export class PluginRegistryHostService extends Service {
 
   /**
    * 插件行集现算：已安装插件的 manifest.rows → 行集条目（树归属按 face：
-   * registry 授予快照含 host 位的进 host 树，其余 shell——cr-1913）。
-   * 熔断（.load-health disabled）与撞名（保留字护栏）在此剔除
-   *（cr-1001 镜像退役后纯现算视图——壳 boot 经 installed.yml 单源）。
+   * registry 授予快照含 host 位的进 host 树，其余 shell）。
+   * 熔断（.load-health disabled）与撞名（保留字护栏）在此剔除。纯现算
+   * 视图、不落镜像——壳 boot 经 installed.yml 单源。
    */
   pluginRows(): PluginRowsView {
     const warnings: string[] = [];
@@ -426,7 +426,7 @@ export class PluginRegistryHostService extends Service {
     return readLoadHealth(this.dataRoot);
   }
 
-  /** 安装态健康对账（cr-903 批2：installed/registry/物化三方一致性 + 恢复钩子 + 熔断） */
+  /** 安装态健康对账（installed/registry/物化三方一致性 + 恢复钩子 + 熔断） */
   healthz(): ReturnType<typeof pluginHealthz> {
     return pluginHealthz(this.dataRoot);
   }
@@ -458,7 +458,7 @@ export class PluginRegistryHostService extends Service {
   }
 
   /**
-   * 写一条行偏好（恒冷生效：restartRequired 恒 true——新架构无热通道）。
+   * 写一条行偏好（恒冷生效：restartRequired 恒 true——无热通道）。
    * disabled=false = 删条目（偏好文件只记差异）。
    */
   setRowPreference(id: string, disabled: boolean): HostRowsView {
@@ -474,7 +474,7 @@ export class PluginRegistryHostService extends Service {
     return this.hostRows();
   }
 
-  // ---- ③b 基座装配视图面（cr-1682：行目录 + 用户层读写） ----
+  // ---- ③b 基座装配视图面（行目录 + 用户层读写） ----
 
   /**
    * 基座行目录（出厂目录 ∪ 已安装插件行）：宿主 + 壳两树全量，附
@@ -522,7 +522,7 @@ export class PluginRegistryHostService extends Service {
   }
 
   /**
-   * 写用户层（整写——entries 即层全文；cr-1682 设置 UI 写口）。
+   * 写用户层（整写——entries 即层全文；设置 UI 写口）。
    * 防御：非 host 层拒写骨架行（骨架 = 恒装面，停用由引擎拒绝生效——
    * 写面直接 fail-loud，不让用户保存一个注定不生效的开关）；点名不在
    * 目录的行同样拒绝（定义入口禁入——静默忽略对 UI 是「保存了没反应」）。
@@ -560,8 +560,6 @@ export class PluginRegistryHostService extends Service {
 
   // ---- 审计（install/uninstall/reject/load 四类，ac-plugin-core 流水） ----
 
-  // ---- 审计（install/uninstall/reject/load 四类，ac-plugin-core 流水） ----
-
   private audit(entry: Omit<PluginAuditEntry, 'ts'>): Promise<void> {
     return appendAudit(this.dataRoot, { ts: new Date().toISOString(), ...entry });
   }
@@ -588,7 +586,7 @@ function reqStr(source: Record<string, unknown>, key: string): string {
 }
 
 /**
- * 装卸请求受理编排（cr-553；cr-1175 批 2 起经服务帧 plugin.request）：
+ * 装卸请求受理编排（经服务帧 plugin.request）：
  * install → svc.installFromDir（免审三态）；uninstall → svc.uninstall
  * （永久卸载）。回执 payload + 续跑文案一体返回（回执进经验流 / 续跑
  * 驱动下一轮——主线 receiptAndRetrigger 同义）。相对目录按发起方沙箱
@@ -668,16 +666,16 @@ export function makePluginRegistryRow(options: PluginRegistryHostRowOptions): Pl
         web.broadcast('plugin/updated', { name });
       };
 
-      // —— ④ 装卸请求受理（cr-553；cr-1175 批 2 迁服务帧 plugin.request）——
+      // —— ④ 装卸请求受理（服务帧 plugin.request）——
       // 壳 install_plugin / unregister_plugin（永久档）的落点：服务帧 →
       // installFromDir / uninstall（免审——admin 边界在壳侧工具面把守）→
       // 回执 { applied, receipt } + 续跑信（message → 驱动下一轮——主线
       // receiptAndRetrigger 语义：成败都回投，失败文案可独立驱动 bump
       // version / 修复重装）。源目录相对路径按发起方沙箱（files/<agentId>/）
       // 基准解析。desk 缺席 = 服务面下线，RPC 与装载裁决照常（良定义降级）。
-      // 回程（cr-1520 批 E）：结构化回执走服务帧 response（工具卡显示名称/版本/
-      // 生效轴/warnings——此前 kind=receipt 信封在会话账本留一条来自 host 的空
-      // 发言，信息量更低）；续跑信（事件信封 origin:'plugin'）经邮局 dispatch 触发
+      // 回程：结构化回执走服务帧 response（工具卡显示名称/版本/生效轴/
+      // warnings；kind=receipt 信封只会在会话账本留一条来自 host 的空发言，
+      // 信息量更低）；续跑信（事件信封 origin:'plugin'）经邮局 dispatch 触发
       // 下一轮。uuid = 会话键原值。
       if (options.desk !== undefined && options.postOffice !== undefined) {
         const dispatch = options.postOffice.dispatch.bind(options.postOffice);
@@ -686,8 +684,8 @@ export function makePluginRegistryRow(options: PluginRegistryHostRowOptions): Pl
           const agent = typeof p?.agent === 'string' && p.agent !== '' ? p.agent : 'unknown';
           const receipt = await applyPluginRequest(svc, payload, agent);
           if (receipt.nextPrompt !== null) {
-            // cr-1520 C9：续跑信 = 事件（origin:'plugin'——宿主装卸后的因果点火，此前
-            // 裸对象 sender:'host' 绕过构造器投递，是 A3 闸必须落在 dispatch 的实证）
+            // 续跑信 = 事件（origin:'plugin'——宿主装卸后的因果点火）；信封必须
+            // 经构造器铸——裸对象投递会绕过闸，闸落在 dispatch
             await dispatch(makeEventEnvelope({
               uuid: reqConversationId(payload),
               requestId: 'retrigger-plugin-' + issueRequestId(),
@@ -795,7 +793,7 @@ export function makePluginRegistryRow(options: PluginRegistryHostRowOptions): Pl
         return { state: 'reset', restartRequired: true, ...view };
       });
 
-      // —— ④ 基座装配视图面（cr-1682：行目录字段透出 + 用户层读写。
+      // —— ④ 基座装配视图面（行目录字段透出 + 用户层读写。
       //      恒冷生效——与 rows/* 同纪律：写盘即落，重启后装载） ——
       web.registerRpc('base/catalog', () => svc.baseCatalog());
 
@@ -820,7 +818,7 @@ export function makePluginRegistryRow(options: PluginRegistryHostRowOptions): Pl
   };
 }
 
-/** 活壳清单（两轴回执求值输入，cr-903 批2）：扫 agents 下各 Agent 的
+/** 活壳清单（两轴回执求值输入）：扫 agents 下各 Agent 的
  * activation.lock 探活——pid 0 信号探测（与宿主 boot 活锁救援同判据）。 */
 function liveShellProcesses(dataRoot: string): Array<{ kind: 'shell'; pid: number }> {
   const agentsDir = path.join(dataRoot, 'agents');

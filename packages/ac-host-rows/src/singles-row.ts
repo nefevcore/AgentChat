@@ -1,30 +1,28 @@
 // ============================================================
-// singles-row.ts —— 宿主独立会话行（cr-566）
+// singles-row.ts —— 宿主独立会话行
 //
 // owns：meta/sessions/<sid>.json（元数据：agentId / title / workspaceId /
-// status / 时间戳——数据分层第二层，自 viewer 投影目录迁出；cr-998 起
-// 单源——viewer 旧位置读窗退役，数据根已一次性迁移归零）
-// + meta/sessions/.singles-registry.json
-//（清单注册表，cr-869：整表视图驻留内存，写点同步维护，list 零读——
-// cr-845 摘要索引的延伸；cr-973 自 viewer 树迁出——viewer 整树可删）。
-// 消息流 = agent 域账本 + user 域收信账本（cr-973 viewer 停写、cr-1344
-// user 域对称化——终稿层经 ac-ledger projectUserReplay 读时投影全域并读，
-// 本行不触碰消息文件；模型覆盖归 conv-settings（D12 单源，不落
-// session.json）。
+// status / 时间戳——数据分层第二层，本行单写）
+// + meta/sessions/.singles-registry.json（清单注册表：整表视图驻留内存，
+// 写点同步维护，list 热路径零读）。
+// 消息流 = agent 域账本 + user 域收信账本——终稿层经 ac-ledger
+// projectUserReplay 读时投影，本行不触碰消息文件；模型覆盖归 conv-settings
+// 行（单源，不落 session.json）。
 //
 // RPC 面与主线 ac-web-api 同形（前端零改动）：
 //   singles/list | create | update | fork | archive | delete
 // 事件：singles/updated —— 帧 args = [session, 'created'|'updated'|'archived'|'removed']
 //（前端 singleBoard 增量合并的单源；断连重连走 list 兜底）。
 //
-// 导入存量兼容：旧根导入的 827 个会话只有 messages.jsonl 无 session.json——
-// 视图按账本派生（agentId = 首条对端行、title = 首条**用户**行截断、时间 =
-// 目录 mtime），首次 update 时才落 session.json（纯增量，不迁移）。
+// 存量兼容：只有 messages.jsonl 无 session.json 的会话，视图按账本派生
+//（agentId = 首条对端行、title = 首条**用户**行截断、时间 = 目录 mtime），
+// 首次 update 时才落 session.json（纯增量，不迁移）。
 //
-// 标题生成面（cr-672）：LLM 概括只住壳（llm 行在壳树）而 session.json 写权
+// 标题生成面：LLM 概括只住壳（llm 行在壳树）而 session.json 写权
 // 在本行——壳侧 auto-title 行经信封（title-request）上报标题，本行
 // write-if-absent 落盘 + singles/updated 广播。派生面仍是兜底：存量会话、
 // 非用户会话（agent↔agent / 机制触发）与生成失败线都走它。
+// 正本：docs/platform/dispatch-session-contract.md（会话登记契约）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -39,25 +37,25 @@ import type { HostServiceDesk } from './service-desk.ts';
 
 export interface SinglesHostRowOptions {
   dataRoot: string;
-  /** 宿主服务台（壳侧命名行 title.set 受理——cr-672；cr-1175 批 2 起迁服务帧；缺省 = 只走派生标题） */
+  /** 宿主服务台（壳侧命名行 title.set 服务帧受理；缺省 = 只走派生标题） */
   desk?: HostServiceDesk;
 }
 
 /**
  * 会话元数据（session.json 形态——模型覆盖不在此，见 conv-settings）。
  *
- * cr-1368 B4（D3 统一登记面）：uuid 会话三态同形（user 开的 singles / user
- * 发起者任务 / Agent 发起者任务），形状分不出谁开的——答案在元信息：
- *   · origin：谁发起（'user' / 'agent:<id>'）——清单分向的登记面（D4：singles
- *     列表缺省只列用户会话；任务视图列 origin=agent）。缺席（cr-1368 前存量 /
- *     子 Agent 会话无 meta）按账本头名册解析（originOf，cr-1534）；
+ * uuid 会话三态同形（user 开的 singles / user 发起者任务 / Agent 发起者
+ * 任务），形状分不出谁开的——答案在元信息：
+ *   · origin：谁发起（'user' / 'agent:<id>'）——清单分向的登记面（singles
+ *     列表缺省只列用户会话；任务视图列 origin=agent）。缺席（存量 / 子 Agent
+ *     会话无 meta）按账本头名册解析（originOf）；
  *   · participants：会话参与者（发起方 + 服务方）——服务方视角按
  *     「participants 含本 Agent ∧ origin.agent ≠ 本 Agent」分列；
- *   · system：per-session system 覆写（cr-1363 用户裁决：target 形态不铸
- *     身份，故无身份可写——覆写落会话元信息，run 装配时替换 CALLER 前缀，
- *     PERSONA 段静音）。user 路径不写。
- *   · channel：经哪条通道、代表哪个远程用户开立（'<channelId>@<openid>'，契约
- *     C4 cr-1596）——仅通道分派（inbound dispatch new）登记；缺席 = 非通道来源。
+ *   · system：per-session system 覆写（target 形态不铸身份，故无身份可写——
+ *     覆写落会话元信息，run 装配时替换 CALLER 前缀，PERSONA 段静音）。
+ *     user 路径不写。
+ *   · channel：经哪条通道、代表哪个远程用户开立（'<channelId>@<openid>'，
+ *     见契约正本）——仅通道分派（inbound dispatch new）登记；缺席 = 非通道来源。
  */
 export interface SingleMeta {
   id: string;
@@ -73,11 +71,11 @@ export interface SingleMeta {
   participants?: string[];
   /** per-session system 覆写（仅 session.register 落——target 形态专用） */
   system?: string;
-  /** 发起会话键（cr-1846：任务会话由哪个会话的 subagent 调用派出——子 Agent
+  /** 发起会话键（任务会话由哪个会话的 subagent 调用派出——子 Agent
    *  清单「按发起会话过滤」的依据；仅 session.register 落，缺席 = 存量 / 非
    *  Agent 发起 / 直调） */
   originConversation?: string;
-  /** 经哪条通道、代表哪个远程用户开立（契约 C4 cr-1596）：'<channelId>@<openid>'；
+  /** 经哪条通道、代表哪个远程用户开立（契约）：'<channelId>@<openid>'；
    *  无用户身份的事件源只给 channelId。仅 session.register 落，缺席 = 非通道来源 */
   channel?: string;
 }
@@ -93,14 +91,14 @@ export interface SingleView {
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
-  /** 发起方（cr-1890：RPC 读面自注册表条目的分向词并入——'user' = 用户开的会话 /
+  /** 发起方（RPC 读面自注册表条目的分向词并入——'user' = 用户开的会话 /
    *  'agent:<id>' = Agent 或通道开的任务 / 判定会话；前端据此区分「我」与「介入」
-   *  气泡、输入上下文 chip。缺席 = cr-1368 前存量，按用户会话呈现）。词形
+   *  气泡、输入上下文 chip。缺席 = 存量，按用户会话呈现）。词形
    *  agent:inbound-<key> = 前台判定会话（ac-agents-core isReceptionSessionOrigin） */
   origin?: string;
 }
 
-/** 会话设置窄接口（ctx.convSettings——D12 宿主行提供；行缺席 = 无覆盖语义） */
+/** 会话设置窄接口（ctx.convSettings——宿主 conv-settings 行提供；行缺席 = 无覆盖语义） */
 interface ConvSettingsFace {
   get(conversationId: string): Record<string, string>;
   set(conversationId: string, patch: Record<string, string | null | undefined>): Record<string, string>;
@@ -121,8 +119,8 @@ interface WebFace {
 
 
 
-// singles 键词法锁（cr-1120）判词已并源 ac-ledger/user.ts isSingleSessionId
-//（cr-1179——壳侧 auto-title 行同源共用法）。
+// singles 键词法锁判词住 ac-ledger/user.ts isSingleSessionId（壳侧 auto-title
+// 行同源共用）。
 function assertSingleId(id: string): void {
   if (!isSingleSessionId(id)) {
     throw new Error('会话 id "' + id + '" 非法（须 uuid 形独立会话键）');
@@ -144,7 +142,7 @@ function readMeta(dataRoot: string, id: string): SingleMeta | null {
     status: m.status === 'archived' ? 'archived' : 'active',
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : new Date(0).toISOString(),
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : new Date(0).toISOString(),
-    // cr-1368 B4 登记面字段窄化（非空串 / 非法词形一律视同缺席，不抛；cr-1596 增 channel）
+    // 登记面字段窄化（非空串 / 非法词形一律视同缺席，不抛）
     ...(typeof m.origin === 'string' && (m.origin === 'user' || m.origin.startsWith('agent:')) ? { origin: m.origin as SingleMeta['origin'] } : {}),
     ...(Array.isArray(m.participants) && m.participants.every((p) => typeof p === 'string') ? { participants: m.participants as string[] } : {}),
     ...(typeof m.system === 'string' && m.system !== '' ? { system: m.system } : {}),
@@ -155,19 +153,19 @@ function readMeta(dataRoot: string, id: string): SingleMeta | null {
 
 
 function writeMeta(dataRoot: string, meta: SingleMeta): void {
-  // cr-973 viewer 停写：会话身份不再物化 viewer 目录（清单身份源 =
-  // meta/sessions，消息流在 agent 域）——元数据本体落第二层 meta/sessions/。
+  // 会话身份只落 meta/sessions/（清单身份源；消息流在 agent 域，本行不写
+  // viewer 目录）——元数据本体落第二层。
   const file = userMetaFile(dataRoot, meta.id);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(meta, null, 2) + '\n', 'utf-8');
-  renameWithRetry(tmp, file); // cr-1772：Windows 瞬时占用（EPERM）有界重试——裸 rename 吞错丢写
+  renameWithRetry(tmp, file); // Windows 瞬时占用（EPERM）有界重试——裸 rename 吞错丢写
 }
 
-/** 登记面身份字段（cr-1368 B4：origin 分向 / participants / system 覆写；cr-1596：
- *  channel）——meta 重建时随既有档带上（title.set / update / archive 同源；view 不
- *  携带它们，重建只看 view 会顺手丢掉——丢身份字段即任务会话被当用户会话收编
- *  〔丢 origin 收编进用户清单，cr-1534；丢 channel 丢通道权限入口，契约 C3〕） */
+/** 登记面身份字段（origin 分向 / participants / system 覆写 / channel）——meta
+ *  重建时随既有档带上（title.set / update / archive 同源；view 不携带它们，
+ *  重建只看 view 会顺手丢掉——丢身份字段即任务会话被当成用户会话进用户清单，
+ *  丢 channel 丢通道权限入口） */
 function identityFieldsOf(meta: SingleMeta | null): Pick<SingleMeta, 'origin' | 'participants' | 'system' | 'channel' | 'originConversation'> {
   return {
     ...(meta?.origin !== undefined ? { origin: meta.origin } : {}),
@@ -183,21 +181,17 @@ interface LedgerSummary {
   agentId?: string; title?: string; lastActivity?: string; count: number;
 }
 
-// 清单注册表（cr-682 进程内缓存 → cr-845 落盘摘要索引 → cr-869 全视图清单 →
-// cr-870 事件失效）：list 载荷整表驻留内存——装载时盘对账重建一次（唯一
-// 全量读），此后 list 热路径 = 直吐 + 每条目 1 次 stat 指纹复验（失配/stale
-// 条目才读账本重算）。全部写点同步
-// 维护条目 + 落盘；账本追加经 ledger/viewer-appended 事件标记条目 stale
-//（写者通知面 = UserStub send/receive + web-api 读前派生/账本管理面——宿主
-// 单进程全覆盖），装载对账保留为跨进程写兜底。
-// 防线（承 cr-845）：正确性永不依赖注册表内容——条目形状逐项窄化校验，
-// 损坏/漂移即整表重建覆写；写点维护恒先写 session.json 真值、再同步注册表
-//（读路径探测差异亦回源重算——缓存自愈，无双源漂移窗口）。
+// 清单注册表：list 载荷整表驻留内存——装载时盘对账重建一次（唯一全量读），
+// 此后 list 热路径 = 直吐 + 每条目 1 次 stat 指纹复验（失配/stale 条目才读
+// 账本重算）。全部写点同步维护条目 + 落盘；账本追加经 ledger/viewer-appended
+// 事件标记条目 stale（写者通知面 = UserStub send/receive + web-api 读前派生/
+// 账本管理面——宿主单进程全覆盖），装载对账保留为跨进程写兜底。
+// 防线：正确性永不依赖注册表内容——条目形状逐项窄化校验，损坏/漂移即整表
+// 重建覆写；写点维护恒先写 session.json 真值、再同步注册表（读路径探测差异
+// 亦回源重算——缓存自愈，无双源漂移窗口）。
 
 
 function registryFileOf(dataRoot: string): string {
-  // cr-973 自 viewer/sessions 迁 meta/sessions（注册表是派生缓存——迁址
-  // 即一次性冷对账重建，旧文件留投影树不动）
   return path.join(metaSessionsDir(dataRoot), '.singles-registry.json');
 }
 
@@ -207,19 +201,19 @@ interface RegistryEntry {
   mtimeMs: number;
   /** session.json 指纹（装载复验——手工改元数据/外部写后该条目回源重算） */
   metaMtimeMs: number;
-  /** 账本有追加事件未重算（cr-870：ledger/viewer-appended 标记，list 时该条目回源） */
+  /** 账本有追加事件未重算（ledger/viewer-appended 标记，list 时该条目回源） */
   stale?: boolean;
   /** count>0 时的账本摘要（派生 title/agentId/lastActivity——session.json 缺席时兜底） */
   summary: LedgerSummary;
   /** 装载对账时的完整视图（写点维护后的现状——list 直吐） */
   view: SingleView | null;
-  /** 发起方分向判据（cr-1531：驻留条目——list 分向过滤零盘读；与视图同
-   *  生命周期〔buildEntry / 写点维护〕）。解析单源 originOf（cr-1534）：meta
-   *  显式 origin 优先，缺席按账本头名册——v2 表「缺席一律 user」的存量
-   *  条目装载时一次性重判（REGISTRY_VERSION 升代）。 */
+  /** 发起方分向判据（驻留条目——list 分向过滤零盘读；与视图同生命周期
+   *  〔buildEntry / 写点维护〕）。解析单源 originOf：meta 显式 origin 优先，
+   *  缺席按账本头名册；v2 表「缺席一律 user」的条目装载时一次性重判
+   *  （REGISTRY_VERSION 升代）。 */
   origin?: SingleMeta['origin'];
 }
-/** 注册表形态版本：2 = cr-869 清单注册表；3 = cr-1534 origin 按账本名册解析 */
+/** 注册表形态版本：3 = origin 按账本名册解析（2 及以下的表装载时重判后升代） */
 const REGISTRY_VERSION = 3;
 interface RegistryFile { version: typeof REGISTRY_VERSION; entries: Record<string, RegistryEntry> }
 
@@ -237,7 +231,7 @@ function writeRegistry(dataRoot: string, entries: Map<string, RegistryEntry>): v
   const file = registryFileOf(dataRoot);
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify({ version: REGISTRY_VERSION, entries: Object.fromEntries(entries) } satisfies RegistryFile), 'utf-8');
-  renameWithRetry(tmp, file); // cr-1772：宿主日志实锤 EPERM rename（Defender/索引器瞬时占用）——裸 rename 抛穿 conv-settings 写链
+  renameWithRetry(tmp, file); // Defender/索引器瞬时占用致 EPERM rename——裸 rename 抛穿写链
 }
 
 /** 元数据指纹（装载复验）：meta 文件 mtime——外部手改都会被看见。 */
@@ -245,7 +239,7 @@ function metaMtimeOf(dataRoot: string, id: string): number {
   try { return fs.statSync(userMetaFile(dataRoot, id)).mtimeMs; } catch { return 0; }
 }
 
-/** 视图并入分向词（cr-1890：条目驻留 origin 是注册表事实源——视图本体不落它，
+/** 视图并入分向词（条目驻留 origin 是注册表事实源——视图本体不落它，
  *  读时并入；user 会话同样带 'user' / 存量缺席） */
 function withOrigin(e: RegistryEntry): SingleView {
   return e.origin === undefined ? e.view! : { ...e.view!, origin: e.origin };
@@ -269,13 +263,12 @@ function buildEntry(dataRoot: string, id: string, conv: ConvSettingsFace | undef
 }
 
 /**
- * 发起方分向判据（cr-1534 单源化——listIds 收编 / 未读轴 / 面板跳转同问
- * 「这是不是用户的会话」）。uuid 键三态同形（用户 singles / 子 Agent 任务 /
- * Agent 间任务），此前「meta 缺 origin 一律按 user 收编」把后两者并进了用户
- * 会话列表。判据：meta 显式 origin 优先（登记面 session.register / singles
- * 写点）；缺席（cr-1368 前存量）按账本头名册——含 user = 用户会话，否则
- * 发起方 = 名册中非本域一端（子 Agent 的父 / 任务发起方）；无账本（meta
- * 先行的空会话）= user（cr-1120 存量语义不破）。
+ * 发起方分向判据（单源——listIds / 未读轴 / 面板跳转同问「这是不是用户的
+ * 会话」）。uuid 键三态同形（用户 singles / 子 Agent 任务 / Agent 间任务），
+ * 不能按「meta 缺 origin 即 user」判——那会把后两者并进用户会话列表。
+ * 判据：meta 显式 origin 优先（登记面 session.register / singles 写点）；
+ * 缺席（存量）按账本头名册——含 user = 用户会话，否则发起方 = 名册中非本域
+ * 一端（子 Agent 的父 / 任务发起方）；无账本（meta 先行的空会话）= user。
  */
 function originOf(dataRoot: string, id: string, meta: SingleMeta | null): NonNullable<SingleMeta['origin']> {
   if (meta?.origin !== undefined) return meta.origin;
@@ -329,7 +322,7 @@ function loadRegistry(dataRoot: string, conv: () => ConvSettingsFace | undefined
       else entries.set(id, rebuilt);
     } else if (legacyOrigin || e.origin === undefined) {
       // 视图已复验一致，只重判分向（meta 读 + 账本头行读，不回源重建摘要）：
-      // v2 表 origin 不可信（cr-1534）；v3 表 origin 缺席只出现在旧形态
+      // v2 表 origin 不可信；v3 表 origin 缺席只出现在旧形态
       entries.set(id, { ...e, origin: originOf(dataRoot, id, readMeta(dataRoot, id)) });
     }
   }
@@ -338,7 +331,7 @@ function loadRegistry(dataRoot: string, conv: () => ConvSettingsFace | undefined
   return entries;
 }
 
-/** 账本指纹（cr-973：agent 域 messages.jsonl 聚合——size 求和、mtime 取
+/** 账本指纹（agent 域 messages.jsonl 聚合——size 求和、mtime 取
  *  最大）。null = 无账本。 */
 function ledgerFingerprint(dataRoot: string, id: string): { size: number; mtimeMs: number } | null {
   let size = 0;
@@ -360,12 +353,12 @@ function ledgerFingerprint(dataRoot: string, id: string): { size: number; mtimeM
 }
 
 function computeLedgerSummary(dataRoot: string, id: string): LedgerSummary {
-  // cr-973：终稿层读时投影（agent 域账本——viewer 不再物化）
+  // 终稿层读时投影（agent 域账本——viewer 不物化）
   const rows = projectUserReplay(dataRoot, id);
   let agentId: string | undefined;
-  // 标题候选两档：用户自己的首条发言（正解）> 任意首条有内容行（旧会话
-  // 兜底）。旧实现取「首条非空内容行」，对端台词/定时触发词/DSML 残片都会
-  // 变成标题；且按换行符切分不剥 CR 尾（CRLF 会话标题带脏尾，cr-672）。
+  // 标题候选两档：用户自己的首条发言（正解）> 任意首条有内容行（存量会话
+  // 兜底）——不筛角色会让对端台词/定时触发词/DSML 残片变成标题；
+  // 且按换行符切分不剥 CR 尾（CRLF 会话标题带脏尾）。
   let userTitle: string | undefined;
   let anyTitle: string | undefined;
   for (const r of rows) {
@@ -381,7 +374,7 @@ function computeLedgerSummary(dataRoot: string, id: string): LedgerSummary {
     if (userTitle === undefined && r.role === 'user') userTitle = candidate;
   }
   const title = userTitle ?? anyTitle;
-  // 账本行时刻（epoch ms，cr-1589）→ 会话视图 ISO 文本（singles 载荷形态不变）
+  // 账本行时刻（epoch ms）→ 会话视图 ISO 文本（singles 载荷形态不变）
   const lastRow = rows.at(-1);
   const lastActivity = lastRow !== undefined ? new Date(lastRow.timestamp).toISOString() : undefined;
   return {
@@ -399,7 +392,7 @@ function viewOf(dataRoot: string, id: string, conv: ConvSettingsFace | undefined
   let iso = meta?.updatedAt ?? new Date(0).toISOString();
   try { iso = fs.statSync(path.dirname(userMetaFile(dataRoot, id))).mtime.toISOString(); } catch { /* 元数据目录缺席：用元数据时刻 */ }
   const model = conv?.get(id).model;
-  // 判定会话缺省标题「判定会话」（cr-1890）：账本派生标题会取首条对端发言（判定者
+  // 判定会话缺省标题「判定会话」：账本派生标题会取首条对端发言（判定者
   // 终稿的 markdown 标题），对前台会话无意义——身份来自注册表，标题随身份定
   const title = meta?.title ?? (isReceptionSessionOrigin(meta?.origin) ? '判定会话' : sum.title);
   const agentId = meta?.agentId ?? sum.agentId;
@@ -414,16 +407,16 @@ function viewOf(dataRoot: string, id: string, conv: ConvSettingsFace | undefined
     updatedAt: meta?.updatedAt ?? iso,
     // lastActivity 仅在有消息时携带（主线 ac-singles 同义：无消息空会话
     // 不带该键——前端 isSingleFresh 据此呈现新会话开场居中态，创建时刻
-    // 兜底会把空会话钉成「非开场」形态，cr-601）
+    // 兜底会把空会话钉成「非开场」形态）
     ...(sum.lastActivity !== undefined ? { lastActivity: sum.lastActivity } : {}),
   };
 }
 
-/** 旧落点前缀快照搬空（cr-1100 分居迁移：meta/sessions/*.prefix-snapshot.json
+/** 旧落点前缀快照搬空（meta/sessions/*.prefix-snapshot.json
  *  → meta/prefix-snapshots/<sid>.json；新位在场优先，同名残留即清）。
  *
  *  装载期调用一次，幂等归零——旧位清空后退化为一次目录枚举直通。
- *  逐文件独立容错：迁移期活壳仍可能按旧路径写（Windows 文件锁挡
+ *  逐文件独立容错：活壳仍可能按旧路径写（Windows 文件锁挡
  *  rename/rm），单文件失败不得中断整批——失败者留待下次装载重试；
  *  其残留对 listIds 已无害（词汇锁排除含点文件名）。
  *
@@ -455,14 +448,13 @@ export function migrateLegacyPrefixSnapshots(
 
 /** 全部会话 id：meta/sessions（singles 身份源）∪ agent 域会话目录
  *  （消息先行、meta 未落的会话兜底——buildEntry 对无 meta 会话按账本
- *  派生标题/agentId；cr-998 viewer 存量目录并集窗退役，身份事实源
- *  改指 agent 域）。
- *  词汇锁（cr-1100）：meta/sessions/ 只收裸 <sid>.json 会话元数据——
+ *  派生标题/agentId；身份事实源是 agent 域）。
+ *  词汇锁：meta/sessions/ 只收裸 <sid>.json 会话元数据——
  *  文件名含点即非会话 id；新的会话级产物勿再入本目录，独占目录或入
  *  meta/ 平级子域。
- *  词汇锁（cr-1120）：id 必须 uuid 形（isSingleSessionId）——agents 域
+ *  词汇锁：id 必须 uuid 形（isSingleSessionId）——agents 域
  *  sessions/ 还住对桶键 'a~b'（agent⇄agent / 群成员流 gid~member）与
- *  子 Agent 键 'sub_*'，meta 层也有 title-request 历史误写残留；无差别
+ *  子 Agent 键 'sub_*'，meta 层也有 title-request 误写残留；无差别
  *  并集会把它们收进用户会话清单（未分组幻影行 + 帧路由串台）。 */
 function listIds(dataRoot: string): string[] {
   const ids = new Set<string>();
@@ -500,8 +492,7 @@ function optStr(v: unknown): string | undefined {
 
 /**
  * 宿主独立会话行。元数据写者单源 = 本行（写 session.json）；消息流写者 =
- * 壳侧 agent 域账本（cr-973 viewer 物化退役后 UserStub 不再写 messages.jsonl
- * ——原注释「UserStub 写同类目录」是那一代的事实，cr-1329 校准）。
+ * 壳侧 agent 域账本（UserStub 不写 messages.jsonl）。
  */
 export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
   return {
@@ -511,14 +502,14 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       const dataRoot = options.dataRoot;
       const web = ctx.webServer as unknown as WebFace;
       const conv = (): ConvSettingsFace | undefined => ctx.get('convSettings') as ConvSettingsFace | undefined;
-      // 会话快照纯库实例（cr-1208 级联：删除 RPC 同数据根直清——与
+      // 会话快照纯库实例（删除 RPC 同数据根直清——与
       // ac-host-webui face-ops 读面同一 owning 实现，无服务依赖）
       const snapshots = new SnapshotStore({ root: path.join(dataRoot, 'file-snapshots') });
-      // 快照按时间 GC（cr-1655）：启动一次 + 每小时；参数 settings.fileSnapshots.
+      // 快照按时间 GC：启动一次 + 每小时；参数 settings.fileSnapshots.
       // maxAgeDays（缺省 30，0 = 关闭）——与 maxBytes 同层热更（每轮现读）。
-      // 归宿主：删除级联已在此（cr-1208 跨进程不可达裁决），GC 同进程同 store。
-      // cr-1772：gc 异步分片（目录 mtime 预判 + 时间片让出）——此前同步全扫
-      // 在宿主事件循环冻结 ~9.6s（实测 397 目录 / 17k meta），期间 RPC 全体排队。
+      // 归宿主：删除级联已在此（跨进程不可达），GC 同进程同 store。
+      // gc 异步分片（目录 mtime 预判 + 时间片让出）——同步全扫会在宿主
+      // 事件循环冻结 ~9.6s（397 目录 / 17k meta），期间 RPC 全体排队。
       const gcSnapshots = async (): Promise<void> => {
         try {
           const config = ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
@@ -539,9 +530,9 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       const emit = (view: SingleView, kind: 'created' | 'updated' | 'archived' | 'removed'): void => {
         web.broadcast('singles/updated', { args: [view, kind] });
       };
-      // 旧落点快照搬空（cr-1100 分居一次性迁移，幂等归零）
+      // 旧落点快照搬空（一次性迁移，幂等归零）
       migrateLegacyPrefixSnapshots(dataRoot);
-      // 清单注册表（cr-869）：装载对账一次驻留，写点 upsert + 落盘；list 直吐
+      // 清单注册表：装载对账一次驻留，写点 upsert + 落盘；list 直吐
       const registry = loadRegistry(dataRoot, conv);
       /** 写点收口：emit 后同步注册表条目（真值已落盘，条目 = 回执视图 + 现指纹；
        *  账本指纹未变复用旧摘要——写点改的是 session.json/conv，不碰消息流；
@@ -567,7 +558,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         registry.set(conversationId, { ...e, view: viewOf(dataRoot, conversationId, conv(), e.summary) });
         writeRegistry(dataRoot, registry);
       });
-      // 账本追加通知（cr-870）：条目标记 stale——list 时该条目回源重算（摘要在
+      // 账本追加通知：条目标记 stale——list 时该条目回源重算（摘要在
       // 追加后重取新 lastActivity/count；重算面收口在 list 而非事件内，通知零
       // 读盘开销）。不在册 id 忽略：追加可先于会话物化（首条消息触发 create）。
       ctx.on('ledger/viewer-appended', (conversationId: string) => {
@@ -576,10 +567,10 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         registry.set(conversationId, { ...e, stale: true });
       });
 
-      // ---- 标题落盘受理（cr-672；cr-1175 批 2 起迁 title.set 服务帧——request 档）----
+      // ---- 标题落盘受理（title.set 服务帧——request 档）----
       // 写权归本行（session.json 单写者）；write-if-absent——用户手改标题 /
-      // fork 继承标题 / 换代壳重复上报一律不覆盖。已有标题 = 幂等成功
-      //（{ applied: true } 回执）。落盘即 emit singles/updated 广播——D7
+      // fork 继承标题 / 换代壳重复上报一律不覆盖。已有标题 = 不覆盖
+      //（{ applied: false } 回执）。落盘即 emit singles/updated 广播——
       // 前端 live 通知（发一次即忘，前端刷新 = 重读盘面兜底）。
       if (options.desk !== undefined) {
         options.desk.register('title.set', async (payloadRaw: unknown) => {
@@ -587,8 +578,8 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           const issues = validateTitleRequestPayload(payload);
           if (issues.length > 0) throw new Error('标题请求非法：' + issues.join('；'));
           const id = String(payload.conversationId);
-          // cr-1120：受理前按词汇锁拒绝非 singles 会话键（对桶/子Agent 键
-          // 的 auto-title 上报不落 meta/sessions——历史误写即本次未分组
+          // 受理前按词汇锁拒绝非 singles 会话键（对桶/子Agent 键
+          // 的 auto-title 上报不落 meta/sessions——误写即未分组
           // 幻影行的来源之一）；非法键 fail-loud（协议错误，回执面可见）。
           assertSingleId(id);
           const title = String(payload.title).trim().slice(0, TITLE_MAX_LEN);
@@ -607,7 +598,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             status: 'active',
             createdAt: before.createdAt,
             updatedAt: new Date().toISOString(),
-            // cr-1368 B4：重建 meta 时保留登记面身份字段（title.set 不得顺手丢掉
+            // 重建 meta 时保留登记面身份字段（title.set 不得顺手丢掉
             // 会话身份——origin 分向与 system 覆写都靠它们）
             ...identityFieldsOf(existing),
           });
@@ -617,14 +608,14 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         });
       }
 
-      // ---- 任务会话登记（cr-1368 B4 / D4）：发起方侧写者 ----
+      // ---- 任务会话登记：发起方侧写者 ----
       // 发起方 B 向服务方 A 开任务会话时，经本服务帧在宿主登记
-      // meta/sessions/<uuid>.json——B 不能写 A 的 sessions/ 域（D4 单写者约束），
+      // meta/sessions/<uuid>.json——B 不能写 A 的 sessions/ 域（单写者约束），
       // 故元信息由发起方经宿主受理面落盘（同 title.set 服务帧先例）。
       // 幂等：已登记（origin 在场）即返回现状，不覆盖（首见固化）。
-      // 契约 C3 登记即入册（cr-1596 dispatch-session-contract）：会话身份
+      // 登记即入册：会话身份
       //（origin / participants / workspace / channel）在登记时定，重复登记不补写。
-      // cr-1899 例外 rebind:true：登记方重绑自己会话的**服务方**（agentId / participants /
+      // 例外 rebind:true：登记方重绑自己会话的**服务方**（agentId / participants /
       // workspaceId 随判定者走——判定是职位不是 Agent，热切换后注册表与视图同步刷新，
       // 前台树 / 取消协作按 agentId 反查才是新判定者）；身份字段（origin / channel / system /
       // originConversation）仍固化。唯一调用方 = inbound 行的判定职位热切换。
@@ -645,14 +636,14 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
             : undefined;
           // system 窄化（同 title 请求口径）：非空字符串或缺席
           const system = typeof p.system === 'string' && p.system !== '' ? p.system : undefined;
-          // 契约 C4（cr-1596）：channel = '<channelId>@<openid>'（通道分派登记）——
+          // channel = '<channelId>@<openid>'（通道分派登记）——
           // 可缺席（subagent 路径 / 存量调用方不带）；首见固化与 origin 同判
           const channel = optStr(p.channel);
-          // cr-1846：发起会话键（subagent 调用所在会话——子 Agent 清单按会话过滤任务会话行的依据）
+          // 发起会话键（subagent 调用所在会话——子 Agent 清单按会话过滤任务会话行的依据）
           const originConversation = optStr(p.originConversation);
           const existing = readMeta(dataRoot, id);
           const now = new Date().toISOString();
-          // cr-1448 工作区挂靠（与 singles/create 同形）：分派新会话可指定
+          // 工作区挂靠（与 singles/create 同形）：分派新会话可指定
           // 工作区——判定者按用户意图选择，与 WebUI 前端发起会话同一条链
           const workspaceId = optStr(p.workspaceId);
 
@@ -699,15 +690,14 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         });
       }
 
-      // list（cr-869/870）：驻留快照直吐。每条目 1 次账本指纹复验（cr-973
-      // 起指纹 = agent 域 messages.jsonl 聚合 stat）
-      //（兜底事件丢失——绕过通知的外部写/删除仍被看见），失配或 stale（追加
-      // 事件标记）才读账本重算（cr-870 前是全条目三重 stat + meta 读）。
-      // 让出按 ~12ms 时间片（cr-980 perf #4：批计数 32 → 墙钟切片——千级
-      // 条目的指纹复验 stat 段不再成块独占事件循环）。
+      // list：驻留快照直吐。每条目 1 次账本指纹复验（指纹 = agent 域
+      // messages.jsonl 聚合 stat；兜底事件丢失——绕过通知的外部写/删除仍被
+      // 看见），失配或 stale（追加事件标记）才读账本重算。
+      // 让出按 ~12ms 墙钟时间片（千级条目的指纹复验 stat 段不成块独占
+      // 事件循环）。
 
-      // 指纹复验源（cr-981）：sessionIndex 在场 → messages 账面一次读
-      //（零盘 IO——逐条目 stat×agents 复验是 list 最后的大头，实测千级
+      // 指纹复验源：sessionIndex 在场 → messages 账面一次读
+      //（零盘 IO——逐条目 stat×agents 复验是 list 最后的大头，千级
       // 条目 ~1.1s/次；账面 ~2ms）。账面新鲜度由 runs/snapshot 变更面
       // 定向入账 + 60s 周期对账维护（running 会话拍内新鲜，其余 ≤ 对账
       // 周期）；行缺席 → 逐条目 stat 复验回落（同构降级）。
@@ -715,15 +705,15 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         const index = ctx.get('sessionIndex') as SessionIndexFace | undefined;
         return index !== undefined ? new Map(index.messagesCatalog().map((r) => [r.conv, r])) : null;
       };
-      // 会话「最近活动」排序键（cr-1774 分页游标轴）：视图 lastActivity（有
+      // 会话「最近活动」排序键（分页游标轴）：视图 lastActivity（有
       // 消息）→ 回落 updatedAt（空会话 / 元数据改写）；NaN 归 0。与前端
       // sessionItems 排序 / mention sessionActivityOf 同口径。
       const activityOf = (v: SingleView): number => {
         const t = Date.parse(v.lastActivity ?? v.updatedAt);
         return Number.isFinite(t) ? t : 0;
       };
-      // 注册表全量对账（cr-869/870 装载语义随 list 走）：指纹失配 / stale /
-      // 账本消失的条目回源重算；时间片让出（cr-980 perf #4）。分页前必须
+      // 注册表全量对账：指纹失配 / stale /
+      // 账本消失的条目回源重算；时间片让出。分页前必须
       // 全量跑——截断只动输出面，账本变化在未翻到的页同样要被看见。
       const reconcileRegistry = async (): Promise<void> => {
         let dirty = false;
@@ -746,18 +736,18 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         }
         if (dirty) writeRegistry(dataRoot, registry);
       };
-      // 分页上限（cr-1774：首屏只拉最近一页——全量 1481 条 / 379KB 已无
-      // 意义：树按工作区分桶分批展开，首屏可见的只有首桶 + 激活桶各一页；
+      // 分页上限（首屏只拉最近一页——全量 1481 条 / 379KB 无意义：
+      // 树按工作区分桶分批展开，首屏可见的只有首桶 + 激活桶各一页；
       // 深史靠翻页 / 搜索。页大小由前端决定，服务端只设上限防误传）。
       const SINGLES_PAGE_MAX = 500;
       web.registerRpc('singles/list', async (params) => {
         const p = obj(params);
-        // cr-1368 B4（D3 统一登记面分向）：uuid 会话三态同形——缺省只列
-        // 用户会话（origin 解析单源 originOf：meta 显式来由 / 账本头名册含
-        // user——cr-1534 前按「meta 缺 origin 即 user」收编，子 Agent 与
-        // Agent 间任务会话曾混入）；all=true 列全部（任务视图用）。
+        // 统一登记面分向：uuid 会话三态同形——缺省只列用户会话
+        //（origin 解析单源 originOf：meta 显式来由 / 账本头名册含
+        // user；不能按「meta 缺 origin 即 user」判定，否则子 Agent 与
+        // Agent 间任务会话会混入）；all=true 列全部（任务视图用）。
         const all = p.all === true;
-        // cr-1774 分页：offset 游标（最近活动降序位的数值偏移——列表是
+        // 分页：offset 游标（最近活动降序位的数值偏移——列表是
         // 本地可排序的驻留表，游标 = 偏移比键游标简单且同稳：对账会让
         // 条目重排，键游标在并发活动下会漏/重，偏移游标只保证「本次响应
         // 内有序」）；limit 缺席 = 全量（旧调用方契约不变）。
@@ -765,34 +755,34 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         const limit = typeof p.limit === 'number' && Number.isFinite(p.limit) && p.limit > 0
           ? Math.min(Math.floor(p.limit), SINGLES_PAGE_MAX)
           : undefined;
-        // 服务端标题搜索（cr-1774）：query 非空 → 按 view.title 包含匹配
+        // 服务端标题搜索：query 非空 → 按 view.title 包含匹配
         //（大小写不敏感；含账本派生标题）。全量驻留表上做——分页后前端
-        // 不再持有深史，前端过滤搜不到。
+        // 不持有深史，前端过滤搜不到。
         const q = typeof p.query === 'string' ? p.query.trim().toLowerCase() : '';
         await reconcileRegistry();
         const sorted = [...registry.values()]
           .filter((e) => e.view != null && e.view.status === 'active')
-          // 分向判据驻留条目（cr-1531：此前每条目一次 readMeta——千级
-          // 条目 ~75ms 同步盘读；写点/装载维护，与视图同生命周期）。缺席只出现
-          // 在旧表形态（v3 表恒在场，装载补判）。all=true 跳过过滤（任务
+          // 分向判据驻留条目（逐条目一次 readMeta 是千级条目 ~75ms 同步
+          // 盘读；写点/装载维护，与视图同生命周期）。缺席只出现在
+          // 旧表形态（v3 表恒在场，装载补判）。all=true 跳过过滤（任务
           // 视图用）。
           .filter((e) => all || e.origin === undefined || e.origin === 'user')
           .filter((e) => q === '' || (e.view!.title ?? '').toLowerCase().includes(q))
           .sort((a, b) => activityOf(b.view!) - activityOf(a.view!));
         const total = sorted.length;
         const page = limit === undefined ? sorted : sorted.slice(offset, offset + limit);
-        // cr-1890：视图带分向词（注册表条目驻留的 origin——cr-1531；缓存视图不随
+        // 视图带分向词（注册表条目驻留的 origin；缓存视图不随
         // meta 改写重建，读时自条目并入，存量条目同样在场）
         const out = page.map((e) => withOrigin(e));
         return {
           singles: out,
-          // 分页面（cr-1774）：total = 过滤后全量；hasMore = 翻页是否还有
+          // 分页面：total = 过滤后全量；hasMore = 翻页是否还有
           //（limit 缺席 = 全量，恒 false）
           total,
           hasMore: limit !== undefined && offset + out.length < total,
         };
       });
-      // 单点读面（cr-1774）：分页后前端只持有首页前缀——按 id 取单条视图
+      // 单点读面：分页后前端只持有首页前缀——按 id 取单条视图
       //（列表外的会话被外部入口激活：运行跟踪面板点击 / 跳转链接）。不在册
       // 或非 active = null（调用方按不存在处理）。
       web.registerRpc('singles/get', (params) => {
@@ -804,14 +794,14 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         if (e === undefined || e.view === null || e.view.status !== 'active') return { single: null };
         return { single: withOrigin(e) };
       });
-      // presence 面（cr-1774）：帧路由表（routeDialog 的 knownSingles）与
+      // presence 面：帧路由表（routeDialog 的 knownSingles）与
       // 未读门控（isUserSession）需要「全部用户会话 id」——分页后首屏载荷
       // 只有一页，id 集单独下发（纯 id，1481 条 ≈ 20KB，不含视图）。all 同
       // list 语义（任务视图 presence）。
       web.registerRpc('singles/ids', async () => {
         // 不跑对账：与 list 同拍并行发（首屏两路），各跑一遍 = 对账成本 ×2
-        //（实测 ~60ms/遍）。presence 面只需 id 集——注册表条目由写点同步入册、
-        // 分向判据驻留（cr-1531），账本变化对 id 集无影响（只影响视图/排序）。
+        //（~60ms/遍）。presence 面只需 id 集——注册表条目由写点同步入册、
+        // 分向判据驻留，账本变化对 id 集无影响（只影响视图/排序）。
         const ids = [...registry.values()]
           .filter((e) => e.view != null && e.view.status === 'active')
           .filter((e) => e.origin === undefined || e.origin === 'user')
@@ -830,7 +820,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         if (p.reuse === true) {
           for (const [id, e] of registry) {
             if (e.view === null || e.view.status !== 'active') continue;
-            // 只复用用户的空会话（cr-1534：session.register 先于首信落账的任务会话
+            // 只复用用户的空会话（session.register 先于首信落账的任务会话
             // 也是「活跃 + 零行 + 同 Agent」——复用会把用户的草稿写进任务会话）
             if (e.origin !== undefined && e.origin !== 'user') continue;
             if (agentId !== undefined && e.view.agentId !== agentId) continue;
@@ -856,7 +846,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           status: 'active',
           createdAt: now,
           updatedAt: now,
-          // 用户在界面开的会话——来由显式固化（cr-1534：分向判据不再依赖
+          // 用户在界面开的会话——来由显式固化（分向判据不依赖
           // 「meta 缺 origin 即 user」缺省，账本头名册异常也不影响归属）
           origin: 'user',
         };
@@ -886,8 +876,8 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           status: before.status,
           createdAt: before.createdAt,
           updatedAt: now,
-          // 登记面字段随重建保留（cr-1534：与 title.set 同款——此前 update /
-          // archive 重建会顺手丢掉 origin，任务会话丢 origin 即被当用户会话收编）
+          // 登记面字段随重建保留（与 title.set 同款——不保留 origin 会让
+          // 任务会话被当用户会话）
           ...identityFieldsOf(existing),
         };
         // agentId：'' = 清空待选；已有消息时拒绝（换 Agent = 换上下文——主线 409 语义）
@@ -914,7 +904,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           else meta.workspaceId = ws;
         }
         writeMeta(dataRoot, meta);
-        // 模型覆盖：undefined = 不变 / null = 清除 / 字符串 = 设（D12 单源）
+        // 模型覆盖：undefined = 不变 / null = 清除 / 字符串 = 设（单源）
         if (p.model !== undefined) {
           const service = conv();
           if (service === undefined) throw new Error('convSettings 服务未装配——模型覆盖不可用');
@@ -935,7 +925,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         if (from === null) throw new Error('会话不存在：' + id);
         const nextId = issueConversationId();
         const anchor = optStr(p.anchorMessageId);
-        // cr-973：消息流在 agent 域——逐域分支拷贝（新会话只有 agent 域 + meta）
+        // 消息流在 agent 域——逐域分支拷贝（新会话只有 agent 域 + meta）
         let forked = false;
         for (const dir of conversationDirs(dataRoot, id)) {
           const domain = path.basename(path.dirname(path.dirname(dir)));
@@ -981,7 +971,7 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           status: 'archived',
           createdAt: before.createdAt,
           updatedAt: new Date().toISOString(),
-          ...identityFieldsOf(readMeta(dataRoot, id)), // 登记面字段随重建保留（cr-1534）
+          ...identityFieldsOf(readMeta(dataRoot, id)), // 登记面字段随重建保留
         };
         writeMeta(dataRoot, meta);
         const view = viewOf(dataRoot, id, conv());
@@ -1002,11 +992,11 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         // 元数据在第二层（meta/sessions/）——连带摘除
         fs.rmSync(userMetaFile(dataRoot, id), { force: true });
         conv()?.set(id, { model: null });
-        // 未读计数连带清（cr-1184）：会话已不存在，滞留计数 = 永不可消的僵尸徽章
+        // 未读计数连带清：会话已不存在，滞留计数 = 永不可消的僵尸徽章
         clearUnread(dataRoot, id);
-        // 会话快照连带清（cr-1208）：级联口归位删除 RPC 本身——壳内事件
-        // 订阅跨进程不可达（宿主只 web.broadcast 不 emit 总线），cr-376
-        // 事件接线在生产从未触发过，本行与快照根同进程直清。
+        // 会话快照连带清：级联口归位删除 RPC 本身——壳内事件
+        // 订阅跨进程不可达（宿主只 web.broadcast 不 emit 总线），
+        // 本行与快照根同进程直清。
         snapshots.dropConversation(id);
         emit(before ?? { id, agentId: '', status: 'archived', createdAt: '', updatedAt: '' }, 'removed');
         upsertEntry(id, null);

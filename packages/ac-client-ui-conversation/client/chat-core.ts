@@ -1,12 +1,10 @@
 // ============================================================
 // ac-client-ui-conversation/client/chat-core.ts —— 会话动作核心
-//（M27 S2；M27.2-2 随 conversation 件出包）
 //
 // 业务动作（发送/中断/排队/交互/预览/压缩反馈）+ 非消息状态；委托
-// feed 核心（§0.3：发送/中断/排队归 conversation 服务，
-// interaction/compress 段随域走）。M27.2-2：rpc 传输参数化
-//（RpcClientFace 契约面注入——webui 门面传 wireRpc，
-// ConversationService 传 ctx.rpc；deliver 长超时经可选
+// feed 核心（发送/中断/排队归 conversation 服务，interaction/compress
+// 段随域走）。rpc 传输参数化（RpcClientFace 契约面注入——webui 门面
+// 传 wireRpc，ConversationService 传 ctx.rpc；deliver 长超时经可选
 // requestId/timeoutMs 透传）。
 // ============================================================
 import { ref, computed, toRefs } from 'vue';
@@ -23,16 +21,16 @@ import { agentInFlight } from './runStatus.ts';
 import type { FeedView } from './feed-core.ts';
 
 /** deliver RPC 等整轮 run 收束才返回（web-api 语义）——长 run 专属超时
- *  （普通 RPC 缺省 60s；工具密集的 run 轻松超过，曾把"运行中"误报成
+ *  （普通 RPC 缺省 60s；工具密集的 run 轻松超过，60s 会把"运行中"误报成
  *  "发送失败：rpc conversation/deliver 超时"） */
 const DELIVER_RPC_TIMEOUT_MS = 10 * 60_000;
 
 /**
- * 会话上下文（ChatContext 抽象，P3）：
- *   pair = 用户↔Agent 一对一（现状唯一形态，行为零变化）
+ * 会话上下文（ChatContext 抽象）：
+ *   pair = 用户↔Agent 一对一
  *   single = 独立会话（sessionId 决定历史/投递维度；agentId 仍是消息路由目标）
  * 动作层统一经 resolveContext() 取上下文：WS 载荷带 session、feed 分区用
- * single dialog、pair 场景完全保持原路径。
+ * single dialog。
  */
 interface ChatContext {
   kind: 'pair' | 'single';
@@ -46,9 +44,9 @@ interface ChatContext {
 
 /** 会话动作核心工厂（feed 依赖注入：pinia store 或 reactive(core) 同构；
  *  rpc = 宿主传输面——webui 门面传 wireRpc，ConversationService 传
- *  ctx.rpc；roster = 名册核心取用器（M28 §4.2：惰性解析，缺省
- *  useRosterCore——app 内 ctx.roster.core，单测可显式注入隔离实例） */
-/** system-prompt 预览段（cr-1802）：与宿主 SystemPromptPreview.sections 同形——
+ *  ctx.rpc；roster = 名册核心取用器（惰性解析，缺省 useRosterCore——
+ *  app 内 ctx.roster.core，单测可显式注入隔离实例） */
+/** system-prompt 预览段：与宿主 SystemPromptPreview.sections 同形——
  *  owner = 注册行 id（CALLER 前缀 / 快照冻结段为 null） */
 export interface SystemPromptSection {
   name: string;
@@ -99,21 +97,21 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   /**
    * conversation/stats → resume 恢复（刷新/切回时的运行中会话）。
    * 命中 running → 先拉一次 session/history（journal 活投影已带回全部
-   * 已完成步——2026-09-21 反馈 #3：此前合成 steps:[] 空壳快照，历史 RPC 慢/
-   * 失败时界面 = 空会话 + 转圈，「没回放前面 steps」）。历史响应经
-   * feed.onHistory 常规管线（journal 步行展开 + resume 快照补合），失败
-   * 回落最小空壳快照（保底：至少点亮流式占位与忙态）。空闲 → active:false。
-   * 拉壳窗（仅 spawning 命中，cr-887）：run 尚未诞生、无帧可并——不定罪
-   * 也不造空快照，本地 streaming 已撑住「正在启动 Agent 壳」显示；壳起
-   * 来 run-started 直播帧自然接管。定活口径 = agentInFlight（唯一定源）。
+   * 已完成步——若只合成 steps:[] 空壳快照，历史 RPC 慢/失败时界面 =
+   * 空会话 + 转圈）。历史响应经 feed.onHistory 常规管线（journal 步行
+   * 展开 + resume 快照补合），失败回落最小空壳快照（保底：至少点亮流式
+   * 占位与忙态）。空闲 → active:false。
+   * 拉壳窗（仅 spawning 命中）：run 尚未诞生、无帧可并——不定罪也不造
+   * 空快照，本地 streaming 已撑住「正在启动 Agent 壳」显示；壳起来
+   * run-started 直播帧自然接管。定活口径 = agentInFlight（唯一定源）。
    */
-  /** 子/任务会话 presence 首拉（cr-1369 §五 #7）：一次性——页面刷新后已知 id
-   *  册从空开始，靠本拉取补齐（此后由 subagents/updated 帧维护）。失败静默
-   *  （presence 就绪前窗口仍可能漏，就绪后正常路由——与 knownSingles 同款）。
-   *  清单源 = subagentBoard 投影（cr-1531：RunTrackingPanel / SubagentConversationView
-   *  同页已拉同一清单——此前此处独立再发一次 subagents/list，宿主盘读面双倍；
-   *  refresh 在途合并 = 多消费方共一次 RPC）。board 行缺席（无 runtime / 行未装，
-   *  结构子集经 cast 取——跨行不引用对方类型）→ RPC 自取，语义同前。 */
+  /** 子/任务会话 presence 首拉：一次性——页面刷新后已知 id 册从空开始，
+   *  靠本拉取补齐（此后由 subagents/updated 帧维护）。失败静默（presence
+   *  就绪前窗口仍可能漏，就绪后正常路由——与 knownSingles 同款）。
+   *  清单源 = subagentBoard 投影（RunTrackingPanel / SubagentConversationView
+   *  同页已拉同一清单，refresh 在途合并 = 多消费方共一次 RPC，不独立
+   *  发 subagents/list）。board 行缺席（无 runtime / 行未装，结构子集经 cast
+   *  取——跨行不引用对方类型）→ RPC 自取，语义同前。 */
   let childrenPresenceFetched = false;
   async function ensureChildrenPresence(): Promise<void> {
     if (childrenPresenceFetched) return;
@@ -145,8 +143,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       }
       // 真实数据源：feed.loadHistory（session/history + subcalls 投影 +
       // onHistory 路由 + journal 步行展开 + resume 快照补合——与切会话
-      // 完全同管线，2026-09-21 反馈 #3：此前只有空壳快照，历史 RPC 慢/失败
-      // 时界面 = 空会话 + 转圈）。到达序两种都正确：先快照后历史 →
+      // 完全同管线）。到达序两种都正确：先快照后历史 →
       // onSessionResume 挂起、onHistory 首屏后补合；先历史后快照 → 直接合并。
       const dialogId = session ? singleDialog(session) : directDialog(agentId);
       feed.loadHistory(dialogId, VIEWER_ID.value, agentId, session);
@@ -168,12 +165,10 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
    * 当前会话上下文是否生成中（per-dialog 流式态）。全局 turnInProgress 会被
    * 任何会话的运行点亮——用它驱动输入框会让别的会话流式时当前会话误显
    * 「打断并发送」，且发送前的自动打断会误杀其他会话的运行（隔离缺陷）。
-   * cr-1303：无活跃会话时（activeDialogId = null——移动端导航态/选中被清空）
-   * 此前回落全局 turnInProgress → **任何其他会话的 run 都把输入框点亮成
-   * 「停止」**，点主按钮走 interruptGeneration 而非 send，消息发不出去
-   * （真机实测：creator run 在跑时 designer 会话输入框恒「停止」；把
-   * turnInProgress 置 false 即恢复「发送」——因果已实证）。无活跃会话 =
-   * 没有可归属的生成目标，恒 false（发送走 send，忙态由壳侧 lane 决策兜底）。
+   * 无活跃会话时（activeDialogId = null——移动端导航态/选中被清空）恒 false：
+   * 没有可归属的生成目标；否则别的会话的 run 会把主按钮点亮成「停止」，
+   * 点它走 interruptGeneration 而非 send，消息发不出去。发送走 send，忙态
+   * 由壳侧 lane 决策兜底。
    */
   const contextBusy = computed(() => {
     const id = feed.activeDialogId;
@@ -188,8 +183,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   } = toRefs(feed);
 
   // ══ 归档 / 记忆整理反馈（非消息状态；tone 语义态 → FeedbackNotice 派生图标/配色）══
-  // cr-1189 §2.7 术语分层：编排层符号统一 archive 族（compressSession →
-  // archiveSession 改名留 B5 全仓消费面一起做，此处先别名导出）。
+  // 编排层术语统一 archive 族（compress* 态名与 archive 同指归档整理）。
   const compressPending = ref(false);
   /** 手工归档进行中的会话键（conversationId）——完成帧按它精确复位
    *  pending（后台自动归档的完成帧不误清手工进行中的状态） */
@@ -223,7 +217,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   /** 当前上下文的待答提问：会话键路由（pair = viewer 对桶 / single = sid，
    *  与 interaction record 的 key 同词表）精确匹配优先；旧载荷无 key 回落
    *  agent 匹配（无 agent_id 放行——兼容）。切到哪个会话就答哪个会话的题，
-   *  别家更新的提问不再占槽遮挡。 */
+   *  别家更新的提问不会占槽遮挡。 */
   const interaction = computed(() => {
     const ctx = resolveContext();
     if (!ctx) return null;
@@ -254,7 +248,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     pendingInteractions.value = pendingInteractions.value.filter((it) => it.interaction_id !== id);
   }
 
-  // ══ approval 提权审批（access-tier §六：base+有人桶的询问提权桥）══
+  // ══ approval 提权审批（access-tier：base+有人桶的询问提权桥）══
   /** 全部待审批（按 created_at 降序）——live opened 帧与 interaction/list
    *  恢复记录共同维护；作答/拒绝/关闭按 id 移除（与 ask_questions 同构）。 */
   const pendingApprovals = ref<Array<import('./chatOps.ts').ApprovalUiState>>([]);
@@ -300,7 +294,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       id: current.interaction_id,
       answer,
     }).then((outcome) => {
-      // 多端竞态（cr-113）：duplicate 且已落盘答案与本端不同源 = 其他端已先
+      // 多端竞态：duplicate 且已落盘答案与本端不同源 = 其他端已先
       // 批/先拒——如实提示（先答者赢是 store 状态机保证，此处只补反馈面）。
       if (outcome.status === 'duplicate' && JSON.stringify(outcome.answer) !== JSON.stringify(answer)) {
         setBusyFeedback('该审批已在其他端处理，本端操作未生效');
@@ -311,13 +305,13 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     removeApproval(current.interaction_id);
   }
 
-  /** pending 恢复在途共享（cr-1776）：onOpen / 首屏 init / remote/resync 多路
+  /** pending 恢复在途共享：onOpen / 首屏 init / remote/resync 多路
    *  同拍只发一趟 interaction/list——落定即释放（重连后的恢复是新航班）。 */
   let restoreFlight: Promise<void> | null = null;
 
   /** 刷新/重连恢复：一次拉取全部 pending 交互，按 kind 分发两列——approval
-   *  重挂审批卡、ask_questions 重挂弹窗（每条各有会话归属，按上下文路由展示。
-   *  此前两函数对同一载荷各发一次 RPC，cr-1776 合一）。opened 事件只在工具
+   *  重挂审批卡、ask_questions 重挂弹窗（每条各有会话归属，按上下文路由展示；
+   *  两列共用同一份载荷，只发一次 RPC）。opened 事件只在工具
    *  调用时刻广播一次——页面刷新后无人重推；write-ahead store 是唯一恢复源。
    *  对账语义：快照是 pending 真源——发出请求时已在本地、快照里却没有的
    *  条目 = 离线期间已被答/关闭（事件错过），剔除；请求在途期间新到的
@@ -356,24 +350,24 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   // ══ System Prompt 预览 ══
   const systemPromptLoading = ref(false);
   const systemPromptContent = ref('');
-  /** 段清单（cr-1802）：agents/system-prompt 回执 sections——面板按段折叠 /
+  /** 段清单：agents/system-prompt 回执 sections——面板按段折叠 /
    *  标来源行 / 算占比的构成面。拦截链整体改写或旧宿主回执时为空（按单块终值呈现）。 */
   const systemPromptSections = ref<SystemPromptSection[]>([]);
   const systemPromptError = ref('');
 
-  // ══ 工具定义（Token 弹层固定开销估算用；预览弹窗已由 Agent 配置的插件工具面取代）══
+  // ══ 工具定义（Token 弹层固定开销估算用；工具面的预览/编辑走 Agent 配置的插件工具面）══
   const toolDefsLoading = ref(false);
   const toolDefs = ref<any[]>([]);
 
-  /** 固定开销面请求代（cr-1162）：迟到响应按号丢弃——快速切换时旧会话的
-   *  systemPrompt/toolDefs 不得回写覆盖新的。cr-1838：两面各用独立序号轴
-   *  （此前共享一轴：TokenGauge 弹层打开时两请求连发，system-prompt 的响应
-   *  恒被 toolDefs 抬号丢弃 → loading 卡 true、无锚态分子恒少算系统提示词）。 */
+  /** 固定开销面请求代：迟到响应按号丢弃——快速切换时旧会话的
+   *  systemPrompt/toolDefs 不得回写覆盖新的。两面各用独立序号轴：TokenGauge
+   *  弹层打开时两请求连发，共享一轴会让 system-prompt 的响应恒被 toolDefs
+   *  抬号丢弃 → loading 卡 true、无锚态分子恒少算系统提示词。 */
   let systemPromptSeq = 0;
   let toolDefsSeq = 0;
 
 
-  // ══ 会话工具调用模式快照（2026-09-21 预览失真修复）══
+  // ══ 会话工具调用模式快照 ══
   /** 当前会话的工具调用模式覆盖（''=跟随；ChatInput 写口 conv-settings
    *  成功后同步 bump——system-prompt 预览/Token 估算面据此得知装配面
    *  已变，重取反映程序化 SDK 投影块/收窄后的工具 schema）。 */
@@ -393,13 +387,12 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
 
   /** 发送后流式态看门狗：后端重启/事件丢失时无 stepStart/stepEnd/chatEnd，
    *  分区 streaming 永真 → contextBusy 永久卡"停止"态。到期检查：
-   *  分区里已无任何流式占位仍标记 streaming → 先问权威（cr-887：本地静默
-   *  不再单独定罪——spawning/慢 run 由 stats 澄清）；权威也说不在跑才回落
-   *  并提示；RPC 失败（后端不可达与死行不可区分）不定罪——重新武装下一轮
-   *  （cr-999，悬挂探针/Dock 对账同口径；真死 run 由探针 3min + Dock 20s
-   *  静默判死兜底收敛）。在途判据含未闭合工具行（content 空）：streaming
-   *  升格 run 级后，工具执行窗口（after-step 已关占位、结果未回）run 仍
-   *  活着——长工具不误报。 */
+   *  分区里已无任何流式占位仍标记 streaming → 先问权威（本地静默不单独
+   *  定罪——spawning/慢 run 由 stats 澄清）；权威也说不在跑才回落并提示；
+   *  RPC 失败（后端不可达与死行不可区分）不定罪——重新武装下一轮（悬挂
+   *  探针/Dock 对账同口径；真死 run 由探针 3min + Dock 20s 静默判死兜底
+   *  收敛）。在途判据含未闭合工具行（content 空）：streaming 升格 run 级后，
+   *  工具执行窗口（after-step 已关占位、结果未回）run 仍活着——长工具不误报。 */
   function armSendWatchdog(dialogId: DialogId) {
     setTimeout(() => void (async () => {
       const d = feed.getDialog(dialogId);
@@ -407,10 +400,10 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       const hasLive = d.rawMessages.some(m => m.isStreaming || (m.role === 'tool' && !m.content));
       if (!hasLive) {
         const { kind, key } = parseDialogId(dialogId);
-        // single 权威键 = 激活时登记的目标 Agent（agentKeyOf 同口径）。此前
-        // feed.activeAgentId || key 依赖 roster 选中——进入独立会话时选中被
+        // single 权威键 = 激活时登记的目标 Agent（agentKeyOf 同口径）。若回落
+        // feed.activeAgentId || key 会依赖 roster 选中——进入独立会话时选中被
         // 显式清空（SessionList.selectSingle），回落 sessionId 匹配 stats 的
-        // agentId 恒 miss → 步边界空窗采样必误杀（cr-999）。
+        // agentId 恒 miss → 步边界空窗采样必误杀。
         const agent = kind === 'single' ? (singleMeta.get(key)?.agentId ?? key) : pairPartnerOf(key);
         const conv = kind === 'single' ? key : pairConversationKey(key);
         try {
@@ -421,15 +414,15 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
           }
         } catch {
           // 后端不可达与死行不可区分——不定罪（悬挂探针/Dock 对账同口径），
-          // 重新武装下一轮（cr-999：此前按断链杀，网络瞬断即闪红条）。
+          // 重新武装下一轮（网络瞬断若按断链杀会闪红条）。
           armSendWatchdog(dialogId);
           return;
         }
         d.streaming = false;
         turnInProgress.value = false;
-        // 收敛（cr-107 checkpoint-C）：看门狗触发 = 事件链断裂确证——关停
-        // 已由上文 streaming=false 完成，此处再拉权威首屏替换本地猜测
-        //（run 实际已在别处收束/被中断的窗口，临时态由服务端真相拉直）。
+        // 收敛：看门狗触发 = 事件链断裂确证——关停已由上文 streaming=false
+        // 完成，此处再拉权威首屏替换本地猜测（run 实际已在别处收束/被中断
+        // 的窗口，临时态由服务端真相拉直）。
         feed.convergeDialog(dialogId, true);
         setBusyFeedback('发送后长时间无响应（连接可能已中断），请重试或检查后端状态', 'error');
         if (busyFeedbackTimer) clearTimeout(busyFeedbackTimer);
@@ -438,13 +431,12 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     })(), 30_000);
   }
 
-  /** 投递（Port B，M19/D3）：requestId 直达传输层幂等键（重连 flush 重发同 id → 后端 deduped ack）。
-   *  直答路径前端透传——会话键（pairKey(viewer, agent)）与 sender 由后端
-   *  web-api 边界显式计算（D3：边界算则前端透传）；single 显式传 sid。
-   *  delivery（DSH 忙态语义，cr-1542 与后端 delivery 同词）：'queue' = 排队等
-   *  本轮结束后独立 run 投递；'steer' = 立即注入活跃 run 的下一步；
-   *  undefined = 空闲普通发送（后端缺省 queue）。
-   *  （cr-1082：access 随消息透传已随 access 轴退役——后端剥除遗留值） */
+  /** 投递（Port B）：requestId 直达传输层幂等键（重连 flush 重发同 id → 后端
+   *  deduped ack）。直答路径前端透传——会话键（pairKey(viewer, agent)）与
+   *  sender 由后端 web-api 边界显式计算；single 显式传 sid。
+   *  delivery（与后端同名）：'queue' = 排队等本轮结束后独立 run 投递；
+   *  'steer' = 立即注入活跃 run 的下一步；undefined = 空闲普通发送（后端
+   *  缺省 queue）。 */
   async function deliver(
     ctx: ChatContext | null,
     target: string,
@@ -455,8 +447,6 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   ): Promise<void> {
     const composed = composeContent(content, files);
     const attachments = imageAttachmentsOf(files);
-    //（cr-1093：会话键写入已前移到 ChatInput 发送链——deliver 前不再需要
-    // 等待「偏好继承写」落定，继承写机制整体退役）
     if (requestId) deliverTargets.set(requestId, target);
     void rpc.call('conversation/deliver', {
       agentId: target,
@@ -469,9 +459,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
         : {}),
     }, requestId, DELIVER_RPC_TIMEOUT_MS).catch((err: unknown) => {
       // 投递失败：红条反馈（feed 流式态由 watchdog 兜底回落）。驻留 12s
-      //（2026-09-02 反馈：6s 一闪而过来不及看清/截图；完整错误恒在
-      // 控制台——logger.warn '[ChatStore] 投递失败'）。
-      // 超时降级（2026-09-02 反馈 #1）：deliver RPC 等整轮 run 收束才返回
+      //（6s 一闪而过来不及看清/截图；完整错误恒在控制台——
+      // logger.warn '[ChatStore] 投递失败'）。
+      // 超时降级：deliver RPC 等整轮 run 收束才返回
       //（web-api 语义），工具密集的长 run 轻松超过缺省 60s——超时≠失败：
       // 会话流式态仍活着（分区 streaming / 全局 turnInProgress）说明 run
       // 正常进行，只记日志不打扰用户；流式已死才是真失败。
@@ -503,9 +493,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   function composeContent(content: string, files: import('./types.ts').FileAttachment[] | undefined): string {
     if (!files?.length) return content;
     const lines = files.map((f) => {
-      // cr-1279：第三层回退 f.text（上传返回的 absPath 随附件对象携带）——
-      // 刷新后 chatPresence 内存登记丢失时，此前只剩「路径未记录」降级行，
-      // 连 read 工具路径都断（与 imageAttachmentsOf 同款三层回退口径一致）。
+      // 第三层回退 f.text（上传返回的 absPath 随附件对象携带）——刷新后
+      // chatPresence 内存登记丢失时不至于只剩「路径未记录」降级行、断掉
+      // read 工具路径（与 imageAttachmentsOf 同款三层回退口径）。
       const path = chatPresence.uploadPaths.get(f.hash) ?? chatPresence.uploadPaths.get(f.filename) ?? (f.text || '');
       return path ? `[附件] ${path}` : `[附件] ${f.filename}（已上传，路径未记录）`;
     });
@@ -541,11 +531,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   function sendMessage(content: string, to?: string, options?: {
     deepThink?: boolean; reasoningEffort?: 'low' | 'high' | 'max'; files?: import('./types.ts').FileAttachment[];
     /** 忙态投递方式（DSH 语义）：缺省 = 运行中排队（next-turn 队列，
-     *  本轮结束后独立投递——不再打断在途 run）；'steer' = 立即注入
+     *  本轮结束后独立投递——不打断在途 run）；'steer' = 立即注入
      *  活跃 run 下一步。空闲时两者等价（普通发送）。 */
     mode?: 'steer';
-    /**（cr-1082：access 档位选择已随 access 轴退役——会话级预授权正路 =
-     *  conv-settings approval 键） */
   }) {
     const ctx = resolveContext();
     const target = to ?? ctx?.agentId;
@@ -553,19 +541,19 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     const dialogId = to || !ctx ? directDialog(target) : ctxDialog(ctx);
     // DSH 忙态决策点：目标会话流式中 → 排队/插话（先于 streaming 置位
     // 判定——sendMessage 自己会点亮 streaming）。此处不 interrupt：
-    // 停止是停止按钮的唯一职责（发送不再隐式打断在途 run）。
+    // 停止是停止按钮的唯一职责（发送不隐式打断在途 run）。
     const busy = feed.getDialog(dialogId)?.streaming === true;
     const delivery = busy ? (options?.mode === 'steer' ? 'steer' : 'queue') : undefined;
-    // requestId 先铸后用（cr-1319 B1a 本地行出生带键）：本地乐观行 id =
-    // requestId = 落盘 message_id（客户端铸造单源）；turnId = 同值——用户行
-    // 分组键与 fold 投影同语义（run 收束重拉后同值恒等，mergeHistory 双键
-    // 去重直接互认，不再依赖启发拆轮兜底）。刻意不设 persistedMsgId：本地
-    // 行无权威边界（deliver 失败不该带分支按钮等操作面——L197 语义）。
+    // requestId 先铸后用（本地行出生带键）：本地乐观行 id = requestId =
+    // 落盘 message_id（客户端铸造单源）；turnId = 同值——用户行分组键与
+    // fold 投影同语义（run 收束重拉后同值恒等，mergeHistory 双键去重直接
+    // 互认，不依赖启发拆轮兜底）。刻意不设 persistedMsgId：本地行无权威
+    // 边界（deliver 失败不该带分支按钮等操作面）。
     const rid = uid('send');
     if (delivery === 'queue') {
-      // 排队路径本地不上屏（2026-09-06 顺序反馈）：消息只住 QueueDock——
-      // 此前立即 append 会造成"既在队列又在会话流"双现，插在在途回复
-      // 中间渲染顺序错乱。登记回显待补：消费投递（本轮结束后独立 run）
+      // 排队路径本地不上屏：消息只住 QueueDock——立即 append 会造成"既在
+      // 队列又在会话流"双现，插在在途回复中间渲染顺序错乱。登记回显待补：
+      // 消费投递（本轮结束后独立 run）
       // 的 router/message-received 回显按登记补气泡（feed.showOwnEcho）。
       feed.registerQueuedSend(
         dialogId,
@@ -615,7 +603,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
 
   /** 停止当前生成：中断 Agent 正在运行的 LLM/工具执行。
    *  single 上下文带 session（后端会话级精确中断，不牵连同 Agent 的其他会话）；
-   *  直答 = viewer 对桶键（M19） */
+   *  直答 = viewer 对桶键 */
   function interruptGeneration() {
     const ctx = resolveContext();
     if (!ctx) return;
@@ -626,12 +614,11 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   }
 
   /**
-   * 重新推理（2026-09-21 架构对齐重写）：删除该 assistant 回复及其触发消息，
-   * 保留更早历史，重发原消息（含附件）。
+   * 重新推理：删除该 assistant 回复及其触发消息，保留更早历史，重发原消息
+   * （含附件）。
    *   · 持久层：单次 session/truncate（服务端原子重写——段行/注入行/
-   *     injected 行同 run 成组被清，M17-C 语义；此前逐条 delete-message
-   *     且 kind==='pair' 恒真导致 single 会话删错对桶键、pair 会话删不掉
-   *     段行——刷新后旧回复复活）；
+   *     injected 行同 run 成组被清；逐条 delete-message 既非原子，且 single
+   *     会话删错对桶键、pair 会话删不掉段行——刷新后旧回复复活）；
    *   · 前端：feed.truncateAfter(userIdx) 对齐（旧行手动 setRaw 保留 idx
    *     之后消息，与新回复错位交叠）；
    *   · 无 persistedMsgId（直播行/本地行）→ 只动前端（历史权威态以
@@ -683,9 +670,8 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   }
 
   /**
-   * 删除消息（2026-09-21 架构对齐）：仅删除指定气泡（assistant/user），持久层
-   * 按会话形态算键（single = sid——此前 kind==='pair' 恒真，single 删错
-   * viewer 对桶键，等于永远删不到）。
+   * 删除消息：仅删除指定气泡（assistant/user），持久层按会话形态算键
+   * （single = sid——按 pair 恒算会删错 viewer 对桶键，等于永远删不到）。
    */
   function deleteMessage(msgId: string) {
     if (turnInProgress.value) return;
@@ -707,12 +693,10 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   }
 
   /**
-   * 修改用户消息（2026-09-21 架构对齐重写）：更新内容，删除该消息及其后全部
-   * 记录，重发（含原附件——此前附件被丢弃，图片消息编辑后 chips 消失）。
-   *   · 持久层：单次 session/truncate（M17-C 语义——编辑 = 删其后重发；
-   *     此前逐条 delete-message 是 N 次原子重写，且 single 会话因
-   *     kind==='pair' 恒真完全跳过持久层）；
-   *   · 前端：replaceMessage + truncateAfter（与此前同形）。
+   * 修改用户消息：更新内容，删除该消息及其后全部记录，重发（含原附件）。
+   *   · 持久层：单次 session/truncate（编辑 = 删其后重发；逐条
+   *     delete-message 是 N 次原子重写）；
+   *   · 前端：replaceMessage + truncateAfter。
    */
   function editMessage(msgId: string, newContent: string) {
     if (turnInProgress.value) return;
@@ -752,8 +736,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     feed.loadMoreHistory(dialogId);
   }
 
-  /** 手工归档入口（cr-1189 §2.7 术语分层：compressSession 更名 archiveSession
-   *  ——编排层符号统一 archive 族，行为零变） */
+  /** 手工归档入口 */
   function archiveSession() {
     const ctx = resolveContext();
     // 1v1 与独立会话均可触发（/archive 快捷命令同一入口）：single 的会话键
@@ -778,17 +761,16 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   // ── ask_questions 交互 ──
   /** 作答投递重试间隔（ws 断连窗口期——rpc.call 会 reject，静默吞 = 答案蒸发） */
   const REPLY_RETRY_MS = 1500;
-  /** 作答投递重试上限（约 30s——超过后提示重试，不再静默丢失） */
+  /** 作答投递重试上限（约 30s——超过后提示重试，不静默丢失） */
   const REPLY_RETRY_MAX = 20;
   /**
    * 提交回答：answers 与 questions 对齐（未答/跳过的题传 null——工具结果如实
    * 呈现"用户跳过"，Agent 自行决断）；单题提交场景传 [choice]。多选题的
    * 答案为勾选项数组（answer 侧 JsonValue 原样落账，Agent 侧数组呈现）。
-   * 可靠投递（2026-09-12 反馈修正）：此前 fire-and-forget + catch 吞错 + 提交即
-   * 出列——ws 断连/后端重启窗口期作答被静默丢弃（弹窗已关、后端 pending 永久
-   * 残留、Agent 永久等待，表现为"答了没反应/刷新后无法继续回答"）。现改为：
-   * 成功后才出列；失败重试（后端 reply 幂等——duplicate 语义，重试无副作用）；
-   * 超上限提示重试——弹窗未出列，用户作答入口不失联。
+   * 可靠投递：成功后才出列；失败重试（后端 reply 幂等——duplicate 语义，
+   * 重试无副作用）；超上限提示重试——弹窗未出列，用户作答入口不失联。
+   * （fire-and-forget + catch 吞错 + 提交即出列在 ws 断连/后端重启窗口期
+   * 会让作答被静默丢弃：弹窗已关、后端 pending 永久残留、Agent 永久等待。）
    * id 由调用点传入（绑定用户看到并作答的那张卡）：提交瞬间全局 interaction
    * computed 可能已被新到达的提问顶换（同会话双 ask 场景），取现值会把
    * 答案提交到另一条 interaction 上——「后续提问被前面回答直接回复」的根因。
@@ -799,9 +781,9 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       attempts++;
       rpc.call<{ status?: string; answer?: unknown }>('interaction/reply', { id, answer: { answers } })
         .then((outcome) => {
-          // 多端竞态（cr-113）：先答者赢在 store 状态机已是结构保证——answered
-          // 不覆盖、不再发事件。本端迟到时 outcome.status = 'duplicate'：
-          // · 已落盘答案与本端提交同源（深比对）= 自己此前送达的重试 → 成功；
+          // 多端竞态：先答者赢在 store 状态机已是结构保证——answered
+          // 不覆盖、不发事件。本端迟到时 outcome.status = 'duplicate'：
+          // · 已落盘答案与本端提交同源（深比对）= 自己先前送达的重试 → 成功；
           // · 不同源 = 其他端已先答 → 如实提示，不冒充成功。
           if (outcome.status === 'duplicate' && !answersMatch(outcome.answer, { answers })) {
             setBusyFeedback('该提问已在其他端回答，本端回复未生效');
@@ -823,7 +805,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     attempt();
   }
 
-  /** answer 同源深比对（cr-113）：区分「自己的重试」与「他端先答」 */
+  /** answer 同源深比对：区分「自己的重试」与「他端先答」 */
   function answersMatch(a: unknown, b: unknown): boolean {
     return JSON.stringify(a) === JSON.stringify(b);
   }
@@ -838,14 +820,14 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
    *  工作区白名单/工作区技能组/记忆桶按 sid 解析）；pair 场景不传（服务端
    *  落 viewer 对桶键，与 deliver 边界同口径）。
    *  options.conversationId（群视角）：显式会话键——群 gid 下后端按
-   *  群成员视角装配（cr-4：记忆归人格时间线，会话键只影响装配上下文），
+   *  群成员视角装配（记忆归人格时间线，会话键只影响装配上下文），
    *  不回落 viewer 对桶死键。 */
   function requestSystemPrompt(agentId?: string, options?: { conversationId?: string }) {
     const ctx = resolveContext();
     const target = agentId ?? (ctx?.kind === 'single' ? ctx.agentId : activeAgent());
     if (!target) return;
     const sessionId = options?.conversationId ?? (ctx?.kind === 'single' ? ctx.sessionId : undefined);
-    const seq = ++systemPromptSeq; // cr-1162 竞态守卫（见 systemPromptSeq 声明）
+    const seq = ++systemPromptSeq; // 竞态守卫（见 systemPromptSeq 声明）
     systemPromptLoading.value = true;
     systemPromptContent.value = '';
     systemPromptSections.value = [];
@@ -858,7 +840,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
         if (seq !== systemPromptSeq) return; // 已清面/新请求接管——迟到响应丢弃
         systemPromptLoading.value = false;
         systemPromptContent.value = r.systemPrompt ?? '';
-        // 旧宿主（cr-1802 前回执无 sections）= 空数组 → 面板按单块终值呈现
+        // 旧宿主回执无 sections = 空数组 → 面板按单块终值呈现
         systemPromptSections.value = Array.isArray(r.sections) ? r.sections : [];
       })
       .catch((err: unknown) => {
@@ -877,7 +859,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   /** 工具定义请求（target 推导同 requestSystemPrompt：显式 agentId 优先，
    *  否则当前会话上下文——single = 会话引用 Agent，pair = 激活 Agent）。
    *  独立会话引用 Agent ≠ 全局激活 Agent 时，缺省取错会污染固定开销估算。
-   *  conversationId（2026-09-21 估算失真修复）：透传会话键 → 后端按「会话
+   *  conversationId：透传会话键 → 后端按「会话
    *  覆盖（conv-settings toolMode）?? Agent tags」收窄生效集——与 router
    *  真实 run 的 LLM 可见面同口径（程序化会话仅 run_code、tc-none 空）。 */
   function requestToolDefs(agentId?: string, options?: { conversationId?: string }) {
@@ -885,7 +867,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     const target = agentId ?? (ctx?.kind === 'single' ? ctx.agentId : activeAgent());
     if (!target) return;
     const sessionId = options?.conversationId ?? (ctx?.kind === 'single' ? ctx.sessionId : undefined);
-    const seq = ++toolDefsSeq; // cr-1162 竞态守卫（见 toolDefsSeq 声明）
+    const seq = ++toolDefsSeq; // 竞态守卫（见 toolDefsSeq 声明）
     toolDefsLoading.value = true;
     toolDefs.value = [];
     void rpc.call<{ defs?: Array<{ name: string; description: string; parameters: Record<string, unknown> }> }>('agents/tool-defs', { agentId: target, ...(sessionId ? { conversationId: sessionId } : {}) })
@@ -925,7 +907,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
 
   /** 归档完成（archive/completed 广播）——重置状态并重载会话。
    *  archived 条数区分反馈：0 条 = 未超尾部保留水位（仅完成整理，
-   *  会话流无变化——不再误报"已归档"）。
+   *  会话流无变化——不误报"已归档"）。
    *  会话关联按载荷 conversationId 判定（1v1 对桶键 / 独立会话 sid）：
    *  single 视图 activeAgent 恒空，按 agent 对齐会恒早退——完成帧丢失
    *  即 compressPending 永不复位（全 app 归档入口锁死）且 single 分区
@@ -951,8 +933,8 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     if (minePending) pendingArchiveConv.value = '';
     compressPending.value = false;
     const archived = payload?.archived;
-    // cr-1941：reason 区分「归档发生（含 0 条移出）」与「归档未发生」——后者是异常态，
-    // 此前与「未超保留水位」同报「记忆整理完成」，整理轮失败 / 未提交对用户不可见
+    // reason 区分「归档发生（含 0 条移出）」与「归档未发生」——后者是异常态，
+    // 若与「未超保留水位」同报「记忆整理完成」，整理轮失败 / 未提交对用户不可见
     const reason = payload?.reason;
     const notArchived = reason === 'no-summary'
       ? '归档未完成：整理轮未提交总结，会话未压缩（下次收束点会重试）'
@@ -1017,7 +999,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     // call 自带等连接语义；失败静默——恢复尽力而为；首屏两路同拍经
     // restoreFlight 只发一趟）
     rpc.onOpen?.(() => { void restorePending(); });
-    // 页内全量对账同走恢复链（cr-1996）：右键刷新 / 刷新钮后关闭过的问卡入口
+    // 页内全量对账同走恢复链：右键刷新 / 刷新钮后关闭过的问卡入口
     // 重挂——与 F5 同义；换代时与 onOpen 同拍，restoreFlight 合一
     rpc.onEpoch?.(() => { void restorePending(); });
     void restorePending();
@@ -1027,10 +1009,10 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     roster().requestAgents((list) => onAgentListResponse(list as never));
   rpc.onEvent((type, args) => {
     if (type === 'remote/resync') {
-      // 链路重同步信令（cr-112）：relay 链路重握手成功——离线期间可能丢失
+      // 链路重同步信令：relay 链路重握手成功——离线期间可能丢失
       // 问卡/审批卡帧，对账拉取恢复（WS 本身没断，onOpen 恢复钩子不会触发）。
-      // cr-281 补全对账面：链路死窗期 boot 的页面（刷新撞上后台杀链）历史拉取
-      // 静默失败后无重试——当前分区强制收敛（禁指纹短路，必拿权威行），其余
+      // 补全对账面：链路死窗期 boot 的页面（刷新撞上后台杀链）历史拉取静默
+      // 失败后无重试——当前分区强制收敛（禁指纹短路，必拿权威行），其余
       // 分区按需重拉由用户切入时触发；名册一并重取（boot 期 agents/list 同样
       // 可能落在死窗内静默失败——侧栏空直到重启的姊妹症状）。
       void restorePending();
@@ -1048,8 +1030,8 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       roster().requestAgents();
       return;
     }
-    // cr-1185：宿主名册 warm-up 补齐完成（冷启动首轮缺口填充后广播）——
-    // 冷态首拉过的名册重拉拿全量（零轮询：转纯事件驱动的收口帧）。
+    // 宿主名册 warm-up 补齐完成（冷启动首轮缺口填充后广播）——冷态首拉过的
+    // 名册重拉拿全量（零轮询：纯事件驱动的收口帧）。
     if (type === 'session/roster-warmed') {
       roster().requestAgents();
       return;
@@ -1073,7 +1055,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     }
     if (type === 'durable-interaction/replied' || type === 'durable-interaction/closed') {
       // 本端或其他端已作答/后端超时关闭：按 id 出列（respondInteraction 已
-      // 本地移除；这里覆盖"别处回答/后端超时"场景——弹窗不再悬空，同会话
+      // 本地移除；这里覆盖"别处回答/后端超时"场景——弹窗不悬空，同会话
       // 下一条 pending 自然接棒）
       const id = String((args[0] as Record<string, unknown> | undefined)?.id ?? '');
       if (id) {
@@ -1083,7 +1065,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       return;
     }
     if (type === 'subagents/updated') {
-      // cr-1369 §五 #7：子/任务会话 presence（routeDialog 兜底闸的数据源）
+      // 子/任务会话 presence（routeDialog 兜底闸的数据源）
       const [info, action] = args as [Record<string, unknown> | undefined, string];
       if (typeof info?.id === 'string' && info.id !== '') {
         if (action === 'removed') chatPresence.knownChildren.delete(info.id);
@@ -1116,7 +1098,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   return {
     // 视图状态
     contextBusy,
-    /** 分区状态只读访问（cr-1838：TokenGauge run 中在途行估算读 rawMessages） */
+    /** 分区状态只读访问（TokenGauge run 中在途行估算读 rawMessages） */
     getDialog: feed.getDialog,
     turnInProgress, loadingHistory, hasMoreHistory, lastStepEndAt, lastRunSettledAt, archivePending,
     // 压缩/反馈（tone 语义态随文案设置——FeedbackNotice 派生图标/配色）
@@ -1127,7 +1109,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     // 全部待答 ask_questions（会话列表徽标等跨面板消费面——live 帧 +
     // interaction/list 恢复共源维护，本文件内弹窗路由仍走 interaction computed）
     pendingInteractions,
-    // 提权审批（access-tier §六消费面）
+    // 提权审批（access-tier 消费面）
     approval,
     respondApproval,
     // 预览
@@ -1148,7 +1130,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     requestToolDefs,
     /** 运行中 Agent 的 resume 订阅（列表点击运行项跳转等场景） */
     subscribeAgent: subscribeResume,
-    // 会话上下文（P3 single；pair 场景零影响）
+    // 会话上下文（single；pair 场景零影响）
     resolveContext, setSingleContext, clearSingleContext,
     // 生命周期（幂等）：wire 订阅 + 名册启动链（门面创建时调用/服务面显式）
     init,
