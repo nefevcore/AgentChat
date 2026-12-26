@@ -104,8 +104,7 @@ const gradId = `star-run-grad-${++gidSeed}`;
 .run-grad-head { stop-color: var(--primary); }
 .run-grad-mid { stop-color: var(--sc, var(--primary)); }
 .run-grad-tail { stop-color: var(--sc, var(--primary)); stop-opacity: 0; }
-/* 副流光：主色亮档短弧（cr-122：原 --accent 单消费令牌已删，改用
-   primary-strong 与主流光亮头同源） */
+/* 副流光：主色亮档短弧（primary-strong，与主流光亮头同源） */
 .run-sub { stroke: var(--primary-strong); opacity: 0.85; }
 /* 旋转：transform-box 对齐 viewBox，绕圆心匀速流转 */
 .run-spin {

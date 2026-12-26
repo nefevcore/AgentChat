@@ -1,8 +1,8 @@
 // ============================================================
 // ac-computer-use/src/index.ts —— 电脑操作行（computer / ui_* 工具：computer use）
 //
-// cr-1791 2026-12-16：参考 Anthropic computer-use-demo / UI-TARS-desktop /
-// Agent-S 的共同形态——「截屏 → 模型定位 → 动作 → 再截屏」闭环：
+// 形态对齐 Anthropic computer-use-demo / UI-TARS-desktop / Agent-S 的
+// 「截屏 → 模型定位 → 动作 → 再截屏」闭环：
 //   · 单工具多动作（computer，词表 = computer_20250124，归一见 actions.ts）
 //   · 截图不走工具返回值，经 run 级 durable 注入（read_image 同通道，
 //     injectSource:image）——输入动作后缺省自动截屏注入，模型下一步即见
@@ -11,14 +11,13 @@
 //     同步阻塞不伤壳；壳与单测零原生加载
 //   · 安全：输入动作 risk 自评 ask（读类 allow）走权限门审批链；执行器
 //     预检急停（光标甩角落 / 检测到用户移动鼠标即中止，见 host.ts）
-//
-// cr-1797 2026-12-17：Windows 无障碍动作族 ui_read / ui_invoke / ui_set_value /
-// ui_expand（UIA 常驻 PowerShell 宿主 uia.ts ⇄ uia-host.ps1）——免坐标按名操作、
-// 文本化读取；坐标折算到截图坐标系（uia-actions.ts 单源），与 computer 的
-// 点动作互通。仅 win32 注册。
-//
-// cr-2053 2026-12-26：computer 顶层 description 参数（一句话意图——与 pwsh / run_code
-// 的 description 同语义，前端工具卡 Label 意图优先）；buildCommand 白名单构造，不触达执行器。
+//   · Windows 无障碍动作族 ui_read / ui_invoke / ui_set_value / ui_expand
+//     （UIA 常驻 PowerShell 宿主 uia.ts ⇄ uia-host.ps1）：免坐标按名操作、
+//     文本化读取；坐标折算到截图坐标系（uia-actions.ts 单源），与 computer
+//     的点动作互通。仅 win32 注册
+//   · computer 顶层 description 参数（一句话意图——与 pwsh / run_code 的
+//     description 同语义，前端工具卡 Label 意图优先）；buildCommand 白名单
+//     构造，不触达执行器
 // ============================================================
 import * as os from 'node:os';
 import * as path from 'node:path';

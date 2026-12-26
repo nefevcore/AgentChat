@@ -1,11 +1,9 @@
 // ============================================================
-// webui-kit/src/base/useClickOutside.ts —— 「点外关闭」+ 弹层互斥组合式（cr-1859）
+// webui-kit/src/base/useClickOutside.ts —— 「点外关闭」+ 弹层互斥组合式
 //
-// 头部 chip / Token 面板 / 更多菜单 / 溢出菜单此前各自手写同一份配方：
-//   toggle() 开层时 setTimeout(() => document.addEventListener('click', close, { once: true }))
-// 两个缺陷（cr-1859 真机：连续点两个控件，两弹层重叠）：
+// 要防的两个缺陷（连续点两个控件时两弹层重叠）：
 //   ① 触发器带 @click.stop——点第二个控件时事件不冒泡到 document，先开者的
-//      once 监听器收不到关闭信号，两弹层同时在屏；
+//      document 冒泡 / once 监听器收不到关闭信号，两弹层同时在屏；
 //   ② 各管各的 open ref，没有「同时只能开一个」的约束。
 // 本组合式：
 //   · 模块级「当前打开的弹层」登记（active）——open 变 true 时若已有别的弹层打开，

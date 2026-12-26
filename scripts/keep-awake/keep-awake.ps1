@@ -1,5 +1,5 @@
 # ============================================================
-# keep-awake.ps1 —— 阻止系统进入待机（cr-1459，可一键开关）
+# keep-awake.ps1 —— 阻止系统进入待机（可一键开关）
 #
 # 为什么不是改电源计划：这台机器是 **S0 现代待机（Modern Standby / S0ix）**，
 #   powercfg /a 只列「待机(S0 低电量待机)」，S1/S2/S3 均不支持；
@@ -21,7 +21,7 @@
 #   pwsh -File keep-awake.ps1 -Action uninstall   # 卸自启（不杀进程）
 #   pwsh -File keep-awake.ps1 -Action run         # 前台守护（start 内部用）
 #
-# 缺省不启用：断档的兜底靠「错档补跑 + 启动自检告警」（cr-1459 另一条），
+# 缺省不启用：断档的兜底靠「错档补跑 + 启动自检告警」，
 # 保活只是减少断档发生的可选加速器。
 # ============================================================
 param(
@@ -127,7 +127,7 @@ switch ($Action) {
   'install' {
     $cmd = '"' + $self + '" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $scriptPath + '" -Action run'
     $vbs = @(
-      "' AgentChat keep-awake 开机自启（cr-1459）——删除本文件即取消",
+      "' AgentChat keep-awake 开机自启——删除本文件即取消",
       'Set sh = CreateObject("WScript.Shell")',
       'sh.Run "' + $cmd + '", 0, False'
     )

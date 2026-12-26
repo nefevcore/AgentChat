@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ============================================================
-// useClickOutside.test.ts —— 「点外关闭」+ 弹层互斥组合式契约（cr-1859）
+// useClickOutside.test.ts —— 「点外关闭」+ 弹层互斥组合式契约
 //
 // 锁的是真事件时序（源码对拍锁不住）：
 //   ① 开层时同一 tick 的触发点击不算点外（延后挂监听）；
@@ -51,7 +51,7 @@ const click = (el: Element) => {
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 };
 
-describe('useClickOutside（cr-1859）', () => {
+describe('useClickOutside', () => {
   it('① 开层时同一 tick 的触发点击不算点外；点自身区域不关；点外关', async () => {
     const a = mountPopover('a');
     click(a.trigger());          // 开层（监听延后挂，此点击不算点外）
@@ -67,8 +67,8 @@ describe('useClickOutside（cr-1859）', () => {
     expect(a.closedCount()).toBe(1);
   });
 
-  // 回退验证：监听退回冒泡（旧配方）+ 去互斥 → 本例红——B 触发器的 stopPropagation 挡住 A 的
-  // 冒泡监听，A 关不掉（真机症状：两弹层重叠）。捕获监听 + 互斥登记任一在位即可过。
+  // 监听只走冒泡 + 无互斥 → 本例红——B 触发器的 stopPropagation 挡住 A 的冒泡监听，
+  // A 关不掉（真机症状：两弹层重叠）。捕获监听 + 互斥登记任一在位即可过。
   it('③ 互斥：A 开着再开 B（B 触发器 @click.stop 形态）→ A 被关、B 开', async () => {
     const a = mountPopover('a');
     const b = mountPopover('b', { stopOnTrigger: true });
@@ -97,7 +97,7 @@ describe('useClickOutside（cr-1859）', () => {
     expect(a.closedCount()).toBe(0); // A 已让出，不被 B 的开层误关
   });
 
-  it('⑤ 卸载让出登记：A 开着被卸载，再开 B 不调 A 的 onClose（已卸载的组件不再被写）', async () => {
+  it('⑤ 卸载让出登记：A 开着被卸载，再开 B 不调 A 的 onClose（不写已卸载组件）', async () => {
     const a = mountPopover('a');
     const b = mountPopover('b');
     click(a.trigger()); await nextTick(); await tick();

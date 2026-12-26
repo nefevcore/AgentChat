@@ -31,7 +31,7 @@ jobs:
 
       # 注意：trusted publishing（OIDC）下【不能】设 registry-url——setup-node 会写
       # .npmrc 的 _authToken 引用（NODE_AUTH_TOKEN 未设 = 空 token），npm 走 legacy
-      # 认证路径 → E401（v0.8.14 publish 失败根因之一）。
+      # 认证路径 → E401。
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -44,10 +44,10 @@ jobs:
         run: pnpm check:deps
 
       # 前端构建先于测试：csp-audit 审计的就是构建产物（dist 缺席会红）
-      # 诊断模式（2026-09-24 v0.8.14 三连败均折在此步且匿名 API 拿不到日志）：
+      # 诊断模式（匿名 API 拿不到日志）：
       # 构建输出 tee 落盘 + 失败时上传 artifact（匿名可拉），环境信息一并落盘。
-      # cr-702 发布链换轨：前端 = apps/ui（ac-ui-app）；出厂 UI 通道
-      #（29 通道 + midnight 主题包）随同构建——bundle 资产面消费。
+      # 前端 = apps/ui（ac-ui-app）；出厂 UI 通道（29 通道 + midnight 主题包）
+      # 随同构建——bundle 资产面消费。
       - name: 构建前端
         run: |
           set -o pipefail
@@ -76,7 +76,7 @@ jobs:
         run: pnpm build:bundle
 
       # npm ≥ 11.5 才支持 trusted publishing（OIDC）。node 自带 npm 版本随小版本波动
-      #（24.21 自带 10.9.9 → E401；0.8.13 时 24.2x 自带 11.x 恰好过）——显式升级钉死
+      #（24.21 自带 10.9.9 → E401）——显式升级钉死
       - name: 升级 npm ≥ 11.5（OIDC trusted publishing 最低要求）
         run: |
           npm install -g npm@11

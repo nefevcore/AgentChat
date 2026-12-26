@@ -1,21 +1,20 @@
 // ============================================================
 // ac-error-core/src/index.ts —— 错误描述纯库（零 cordis 依赖）
 //
-// 背景（2026-09-05 nana run 事故）：Node 全局 fetch（undici）失败时
-// 抛出的 TypeError message 只有 "fetch failed"——真实原因（ECONNRESET/
-// ETIMEDOUT/DNS/TLS…）在 err.cause 链上。只取 err.message 的错误记录
-// 全部退化为裸 "fetch failed"，无法诊断。本库两个函数：
+// Node 全局 fetch（undici）失败时抛出的 TypeError message 只有 "fetch failed"——
+// 真实原因（ECONNRESET/ETIMEDOUT/DNS/TLS…）在 err.cause 链上；只取 err.message
+// 的错误记录全部退化为裸 "fetch failed"，无法诊断。导出：
 //   · describeError           展开 cause 链为单行诊断文本
 //                            （"fetch failed ← ECONNRESET: …"）
 //   · isTransientNetworkError 网络层瞬时故障判定（可安全重试的
 //                            建连/握手/DNS 抖动；中止不是故障）
-//   · classifyLlmErrorText  错误文案 → HTTP 分类（只剩 message 的消费方：
-//                            ac-alerts 告警源按 run/settled 投影行文案分类，cr-1984）
+//   · classifyLlmErrorText   错误文案 → HTTP 分类（只剩 message 的消费方：
+//                            ac-alerts 告警源按 run/settled 投影行文案分类）
 //
 // 消费方：ac-llm（瞬时错误重试判定 + HTTP 分类重试、重试日志）、
-// ac-agent-loop（run 收束错误描述）、ac-mcp-core（连接失败诊断——
-// 原址迁入）、四协议库（openai/anthropic/gemini/ollama-completions：
-// LlmHttpError/parseRetryAfter 抛结构化 HTTP 错误，cr-98）。
+// ac-agent-loop（run 收束错误描述）、ac-mcp-core（连接失败诊断）、
+// 四协议库（openai/anthropic/gemini/ollama-completions：
+// LlmHttpError/parseRetryAfter 抛结构化 HTTP 错误）。
 // ============================================================
 
 /**
@@ -27,11 +26,10 @@
 export function describeError(err: unknown): string {
   const e = err as { message?: string; cause?: unknown } | null;
   const parts: string[] = [e?.message ?? String(err)];
-  // cr-1477 空产出语义化：无参 reject / 上游丢 reason 的输入，err=undefined
-  // 时 e?.message 为 undefined、String(err) 产出裸 'undefined' 字面量（非
-  // 空串）；空 message 的 Error 产出空串。两者此前直落 error 收束链（吞
-  // 字段或裸 undefined 文本——前端红条「生成失败：undefined」根因）。
-  // 空串与裸 undefined/null 字面量都换可读占位。
+  // 空产出语义化：无参 reject / 上游丢 reason 的输入，err=undefined 时
+  // e?.message 为 undefined、String(err) 产出裸 'undefined' 字面量（非空串）；
+  // 空 message 的 Error 产出空串。两者直落 error 收束链会产出裸 undefined 文本
+  //（前端红条「生成失败：undefined」）。空串与裸 undefined/null 字面量都换可读占位。
   if (parts[0] === 'undefined' || parts[0] === 'null' || String(parts[0]).trim() === '') parts[0] = '（未知错误——异常无文本）';
   let cause = e?.cause;
   let depth = 0;
@@ -90,13 +88,13 @@ export function isTransientNetworkError(err: unknown): boolean {
 }
 
 // ============================================================
-// LLM HTTP 错误分类（cr-98，对齐 pi-ai classifyPiAiError 语义）
+// LLM HTTP 错误分类（对齐 pi-ai classifyPiAiError 语义）
 // ============================================================
 
 /** LLM HTTP 错误的机器可读分类 */
 export type LlmHttpErrorKind =
   | 'AUTH'          // 401/403：凭据失效或无权
-  | 'QUOTA'         // 配额耗尽（余额/订阅限额；含 429 形态的「使用上限」——cr-2007）
+  | 'QUOTA'         // 配额耗尽（余额/订阅限额；含 429 形态的「使用上限」）
   | 'RATE_LIMIT'    // 429：限流（可重试，尊重 Retry-After；每分钟配额文案也归此）
   | 'INVALID'       // 400/404/413：请求或配置错误（重试无意义）
   | 'SERVER';       // 5xx：服务端故障（可重试）
@@ -125,7 +123,7 @@ export class LlmHttpError extends Error {
 const QUOTA_TEXT = /quota|insufficient[_ ]balance|余额不足|arrears|使用上限/i;
 
 /**
- * 429 形态只认「耗尽」强信号（cr-2007）：zai 1310「已达到每周/每月使用上限」、OpenAI insufficient_quota「exceeded your current quota」、
+ * 429 形态只认「耗尽」强信号：zai 1310「已达到每周/每月使用上限」、OpenAI insufficient_quota「exceeded your current quota」、
  * 余额 / 欠费类——到重置 / 充值前重试无益，判 QUOTA（不重试、告警归额度类）。裸 quota 不算：Gemini 每分钟配额的 429 文案也写
  * "Quota exceeded for metric … per minute"，那是限流不是耗尽，仍走 RATE_LIMIT（可重试）。
  */
@@ -147,7 +145,7 @@ export type LlmErrorTextKind = LlmHttpErrorKind | 'UNKNOWN';
 const LLM_HTTP_TEXT = /^LLM HTTP (\d{3}):/;
 
 /**
- * 错误文案 → 机器可读分类（cr-1984）：结构化 LlmHttpError 过旁带帧 / run-end 行后
+ * 错误文案 → 机器可读分类：结构化 LlmHttpError 过旁带帧 / run-end 行后
  * 只剩 message（encodeFrame 裸 JSON.stringify 丢 Error 字段），消费方按文案分类时
  * 走这里——解析协议库统一前缀「LLM HTTP <status>:」后复用 classifyLlmHttpStatus
  * （含余额类文案兜底），不写第二份分类正则。无前缀但含余额类文案 = QUOTA；其余 UNKNOWN。

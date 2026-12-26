@@ -1,11 +1,11 @@
 // ============================================================
 // ac-computer-use/src/host-process.ts —— 子进程宿主客户端基类（请求配对 / 生命周期）
 //
-// cr-1797 2026-12-17：robotjs（fork IPC）与 UIA（PowerShell 行协议）两个宿主
-// 共用同一套生命周期——惰性启动、hello 握手（后端不可用 fail-loud）、请求
-// 按子进程归属配对（旧进程迟到的 exit 不拒新进程的在途请求）、崩溃自愈、
-// dispose 回收。传输差异收敛在 HostTransport：怎么起进程、怎么发一条、
-// 收到的每条消息怎么交给基类。
+// robotjs（fork IPC）与 UIA（PowerShell 行协议）两个宿主共用同一套生命周期
+// ——惰性启动、hello 握手（后端不可用 fail-loud）、请求按子进程归属配对
+// （旧进程迟到的 exit 不拒新进程的在途请求）、崩溃自愈、dispose 回收。
+// 传输差异收敛在 HostTransport：怎么起进程、怎么发一条、收到的每条消息
+// 怎么交给基类。
 // 协议（与传输无关）：子 → { type:'hello', ok, ... } | { id, ok, result | error }
 // ============================================================
 import type { ChildProcess } from 'node:child_process';

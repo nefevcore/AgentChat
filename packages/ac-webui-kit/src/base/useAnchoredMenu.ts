@@ -1,9 +1,7 @@
 // ============================================================
-// webui-kit/src/base/useAnchoredMenu.ts —— 锚定菜单定位组合式（cr-1540）
-// Teleport 到 body 的菜单需要：open 态 → nextTick 实测触发器 rect → fixed 坐标；
-// 显示期滚动/resize 跟随重定位；触发器离场即关。Select / DatePicker / OpenWithButton
-// 各自内联了一份（cr-175/184），ChatInput 又一份（cr-1539）——两个头部动作件
-//（AgentHeaderActions / SingleHeaderActions）同款再复制就是第五、六份，收口于此。
+// webui-kit/src/base/useAnchoredMenu.ts —— 锚定菜单定位组合式
+// Teleport 到 body 的菜单需要：open 态 → nextTick 量取触发器 rect → fixed 坐标；
+// 显示期滚动/resize 跟随重定位；触发器离场即关。
 // 约定：菜单根 class 带 .ui-dd-menu（kit 配方 left:0 / :not(.up) top:calc(100%+6px)），
 // 两向都显式写 top/bottom（另一向 auto）压掉配方，防过约束把菜单拉成一条。
 // ============================================================

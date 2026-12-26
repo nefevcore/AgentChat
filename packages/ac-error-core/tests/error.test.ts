@@ -1,6 +1,6 @@
 // ============================================================
 // ac-error-core/tests/error.test.ts —— describeError / isTransientNetworkError
-// / LlmHttpError 分类（cr-98）
+// / LlmHttpError 分类
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -47,9 +47,9 @@ describe('describeError（cause 链展开）', () => {
     expect(describeError('裸字符串')).toBe('裸字符串');
   });
 
-  // cr-1477：空产出语义化——undefined/null/空 message 不落裸字面量或空串
+  // 空产出语义化——undefined/null/空 message 不落裸字面量或空串
   //（error 收束链吞字段或前端红条裸 undefined 的根因形态）
-  it('空产出输入产出可读占位（cr-1477）', () => {
+  it('空产出输入产出可读占位', () => {
     expect(describeError(undefined)).toBe('（未知错误——异常无文本）');
     expect(describeError(null)).toBe('（未知错误——异常无文本）');
     expect(describeError(new Error(''))).toBe('（未知错误——异常无文本）');
@@ -98,7 +98,7 @@ describe('isTransientNetworkError（瞬时网络故障判定）', () => {
   });
 });
 
-describe('LlmHttpError 分类（cr-98）', () => {
+describe('LlmHttpError 分类', () => {
   it('状态码 → 分类映射（经 LlmHttpError.kind 间接断言：401/403=AUTH，429=RATE_LIMIT，402/文案=QUOTA，5xx=SERVER，其余=INVALID）', () => {
     expect(new LlmHttpError(401, 'x').kind).toBe('AUTH');
     expect(new LlmHttpError(403, 'x').kind).toBe('AUTH');
@@ -122,7 +122,7 @@ describe('LlmHttpError 分类（cr-98）', () => {
     expect(isRetryableLlmHttpError(new Error('plain'))).toBe(false);
   });
 
-  // cr-2007：429 形态的配额耗尽——耗尽强信号判 QUOTA（不可重试、告警归额度类）；每分钟配额 / 普通限流文案仍 RATE_LIMIT
+  // 429 形态的配额耗尽——耗尽强信号判 QUOTA（不可重试、告警归额度类）；每分钟配额 / 普通限流文案仍 RATE_LIMIT
   it('429 + 使用上限 / exceeded your current quota / insufficient_balance → QUOTA；429 + 每分钟 quota / slow down → RATE_LIMIT', () => {
     const zai = new LlmHttpError(429, 'LLM HTTP 429: {"error":{"code":"1310","message":"您已达到每周/每月使用上限，您的限额将在 2026-12-26 11:12:17 重置。"}}');
     expect(zai.kind).toBe('QUOTA');
@@ -155,9 +155,9 @@ describe('LlmHttpError 分类（cr-98）', () => {
   });
 });
 
-// cr-1984：错误文案分类（结构化 LlmHttpError 过旁带帧 / run-end 行后只剩 message——
+// 错误文案分类（结构化 LlmHttpError 过旁带帧 / run-end 行后只剩 message——
 // ac-alerts 告警源按文案分类；解析协议库统一前缀后复用 classifyLlmHttpStatus，单源）
-describe('classifyLlmErrorText（cr-1984）', () => {
+describe('classifyLlmErrorText', () => {
   it('LLM HTTP <status>: 前缀 → 与 LlmHttpError.kind 同判（402 / 429 / 401 / 500 / 400）', () => {
     expect(classifyLlmErrorText('LLM HTTP 402: insufficient quota')).toBe('QUOTA');
     expect(classifyLlmErrorText('LLM HTTP 429: slow down')).toBe('RATE_LIMIT');
@@ -165,14 +165,14 @@ describe('classifyLlmErrorText（cr-1984）', () => {
     expect(classifyLlmErrorText('LLM HTTP 500: boom')).toBe('SERVER');
     expect(classifyLlmErrorText('LLM HTTP 400: bad')).toBe('INVALID');
     expect(classifyLlmErrorText('  LLM HTTP 403: forbidden ← cause: x')).toBe('AUTH'); // 前导空白 / cause 链尾
-    // cr-2007：带前缀的 429「使用上限」= QUOTA（与 LlmHttpError.kind 同判）；每分钟配额的 429 仍是限流
+    // 带前缀的 429「使用上限」= QUOTA（与 LlmHttpError.kind 同判）；每分钟配额的 429 仍是限流
     expect(classifyLlmErrorText('LLM HTTP 429: 您已达到每周/每月使用上限，您的限额将在 2026-12-26 11:12:17 重置。')).toBe('QUOTA');
     expect(classifyLlmErrorText('LLM HTTP 429: Quota exceeded for metric: requests_per_minute')).toBe('RATE_LIMIT');
   });
   it('无前缀：余额类文案兜底 QUOTA；其余 UNKNOWN（describeError 展开的 cause 链 / 空响应文案）', () => {
     expect(classifyLlmErrorText('insufficient_balance for project')).toBe('QUOTA');
     expect(classifyLlmErrorText('余额不足')).toBe('QUOTA');
-    expect(classifyLlmErrorText('您已达到每周/每月使用上限')).toBe('QUOTA'); // cr-2007
+    expect(classifyLlmErrorText('您已达到每周/每月使用上限')).toBe('QUOTA');
     expect(classifyLlmErrorText('fetch failed ← ECONNRESET: x')).toBe('UNKNOWN');
     expect(classifyLlmErrorText('模型返回空响应')).toBe('UNKNOWN');
     expect(classifyLlmErrorText('')).toBe('UNKNOWN');

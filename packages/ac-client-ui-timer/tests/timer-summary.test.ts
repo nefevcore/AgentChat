@@ -1,7 +1,7 @@
 // ============================================================
-// ac-client-ui-timer/tests/timer-summary.test.ts —— 条目清单摘要的词面验收
-//（cr-1734：触发摘要自 TimerPane 模板抽到 timerSummary 纯函数——行渲染只读；
-// cr-1860：无标签条目主行回落唤醒文本首句 + 段头计数词）
+// ac-client-ui-timer/tests/timer-summary.test.ts —— 条目清单摘要的词面测试
+//（摘要抽到 timerSummary 纯函数——行渲染只读；
+// 无标签条目主行回落唤醒文本首句 + 段头计数词）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import type { TimerEntry } from 'ac-timer-core';
@@ -18,7 +18,7 @@ function localText(iso: string): string {
   return `单次 ${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-describe('cr-1734 · 触发摘要 triggerText', () => {
+describe('触发摘要 triggerText', () => {
   it('四类时间触发 + 源触发', () => {
     const iso = '2026-12-20T01:00:00.000Z';
     expect(triggerText({ kind: 'once', at: iso })).toBe(localText(iso));
@@ -38,14 +38,14 @@ describe('cr-1734 · 触发摘要 triggerText', () => {
   });
 });
 
-describe('cr-1734 / cr-1860 · 条目行摘要 timerTitle / timerMeta', () => {
+describe('条目行摘要 timerTitle / timerMeta', () => {
   it('名称：标签优先，缺省 / 空白标签回落唤醒文本首句', () => {
     expect(timerTitle(entry({ label: '晨间简报' }))).toBe('晨间简报');
     expect(timerTitle(entry({}))).toBe('汇总昨日动态'); // 无切点 = 整句
     expect(timerTitle(entry({ label: '   ' }))).toBe('汇总昨日动态');
   });
 
-  it('首句回落（cr-1860）：首行在首个「：/ : / ——」处截断；切点前不足 2 字不切；多行只取首行', () => {
+  it('首句回落：首行在首个「：/ : / ——」处截断；切点前不足 2 字不切；多行只取首行', () => {
     const text = (s: string) => entry({ action: { text: s } });
     expect(timerTitle(text('🌅 早间简报（09:15）：①先查 data/TIMERS_PAUSED.json，再…'))).toBe('🌅 早间简报（09:15）');
     expect(timerTitle(text('Agent 内参刷新（22:30）: 用 grep_history…'))).toBe('Agent 内参刷新（22:30）');
@@ -72,7 +72,7 @@ describe('cr-1734 / cr-1860 · 条目行摘要 timerTitle / timerMeta', () => {
   });
 });
 
-describe('cr-1860 · 段头计数词 countText', () => {
+describe('段头计数词 countText', () => {
   it('全部启用 = 总数；有停用 = 启用/总数', () => {
     const on = (id: string): TimerEntry => entry({ id });
     const off = (id: string): TimerEntry => entry({ id, enabled: false });

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-webui-kit/tests/select-groups.test.ts —— 表单下拉标准件 Select 的
-// 分组 / 禁选 / 键盘契约（cr-1722）
+// 分组 / 禁选 / 键盘契约
 //
 // 真渲染（createApp 直 mount——项目惯例，@vue/test-utils 不可用）：弹层
 // Teleport 到 body，断言落在 document.body。锁定：组标题只在组名变化处
-// 渲染（首组前无分隔线、组间有）；触发器只显选项 label（cr-1987 起组名不前缀）；
-// 禁选项指针 / 键盘都不可选；方向键开菜单即渲染弹层（此前 open 置位但
-// 定位未就位——弹层不出现）。cr-1999 分段名：options[].prefix 画成前导弱化段 +
+// 渲染（首组前无分隔线、组间有）；触发器只显选项 label（组名不前缀——跨组
+// 同名的消歧由 label 自带，池模型选项文案 name@model）；禁选项指针 / 键盘
+// 都不可选；方向键开菜单即渲染弹层。分段名：options[].prefix 画成前导弱化段 +
 // 不缩主段（label 去前导段），触发器仍显 label 全形。
 // ============================================================
 import { afterEach, describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ const GROUPED = [
   { value: 'b@x', label: 'x', group: 'b' },
 ];
 
-describe('Select 分组（cr-1722）', () => {
+describe('Select 分组', () => {
   it('组标题只在组名变化处渲染：首组前无分隔线、组间有；选项行数与 options 一致', async () => {
     const s = mountSelect(GROUPED);
     s.trigger().click();
@@ -72,7 +72,7 @@ describe('Select 分组（cr-1722）', () => {
     expect(Array.from(menu.querySelectorAll('.ui-dd-opt-name'), (n) => n.textContent?.trim())).toEqual(['默认', 'x', 'y', 'x']);
   });
 
-  it('触发器只显选项 label（cr-1987：组名不前缀——跨组同名的消歧由 label 自带，池模型选项文案 name@model）；完整文本进 title；无匹配值回落占位', async () => {
+  it('触发器只显选项 label（组名不前缀——跨组同名的消歧由 label 自带，池模型选项文案 name@model）；完整文本进 title；无匹配值回落占位', async () => {
     const a = mountSelect(GROUPED, 'a@x');
     expect(a.valueText()).toBe('x');
     expect(a.valueTitle()).toBe('x'); // 完整文本进 title（触发器窄列 ellipsis 时悬停可读）
@@ -140,7 +140,7 @@ describe('Select 分组（cr-1722）', () => {
   });
 });
 
-describe('Select 分段名（cr-1999）', () => {
+describe('Select 分段名', () => {
   /** 池模型选项形态：label = 连接@模型全形，prefix = 连接@（poolModelSelectOptions 同源） */
   const SPLIT = [
     { value: '', label: '默认' },

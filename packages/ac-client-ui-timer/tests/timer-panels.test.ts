@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-timer/tests/timer-panels.test.ts —— 侧栏定时任务面板的
-// 渲染与数据面验收（cr-1735 行式归一；cr-1860 2×2 行布局 + 即时保存 + 归属回落；
-// cr-1861 全局任务段退役——面板只有当前 Agent 的定时器）
+// 渲染与数据面测试（面板只管当前 Agent 的定时器，无全局任务段；2×2 行布局 +
+// 即时保存 + 归属回落）
 //
 // 真渲染（createApp 直 mount——项目惯例）；rpc 以 ctx 桩代（经
 // CLIENT_CONTEXT_KEY 注入——两个组件都从 useClientContext 取 rpc），名册
@@ -13,7 +13,7 @@
 //   · 编辑弹窗：选停机策略写回字符串；校验失败就地报错不关窗；
 //   · 聚合面板：改动即 timer/save 整表写回（无保存钮），写失败就地反馈并
 //     重取；归属回落活跃 single 会话的 Agent；未选 Agent 只在段体提示一次；
-//     段头计数徽章；面板无全局任务段。
+//     段头计数徽章。
 // ============================================================
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
@@ -107,7 +107,7 @@ async function pick(idx: number, name: string): Promise<void> {
 const entriesCalls = () => stub.log.filter((l) => l.method === 'timer/entries').map((l) => l.params);
 const agentSection = (root: ParentNode) => root.querySelector('.tmp-section')!;
 
-describe('cr-1735 / cr-1860 · 条目行 TimerRow', () => {
+describe('条目行 TimerRow', () => {
   it('2×2：主行 = 名称（通栏）；副行 = 摘要 + 状态徽章 + 动作槽；开关槽在右上；停用弱化名称；hint 进悬停提示', () => {
     const root = mount(TimerRow, { title: '晨间简报', meta: '每天 09:00', badge: '已停用', paused: true, hint: '完整唤醒文本' }, {
       switch: () => h('input', { class: 'sw', type: 'checkbox' }),
@@ -135,8 +135,8 @@ describe('cr-1735 / cr-1860 · 条目行 TimerRow', () => {
   });
 });
 
-describe('cr-1860 · Agent 定时器清单 TimerPane（受控草稿件）', () => {
-  it('无自带头部 / 保存钮；编辑条目选停机策略 → update:entries 的 missed 是字符串（原写成 Ref 本体，宿主校验拒收）', async () => {
+describe('Agent 定时器清单 TimerPane（受控草稿件）', () => {
+  it('无自带头部 / 保存钮；编辑条目选停机策略 → update:entries 的 missed 是字符串（宿主校验拒收 Ref 本体）', async () => {
     const e: TimerEntry = { id: 't1', enabled: true, when: [{ kind: 'daily', at: '09:00' }], action: { text: '甲' } };
     const updates: TimerEntry[][] = [];
     const root = mount(TimerPane, { entries: [e], 'onUpdate:entries': (v: TimerEntry[]) => updates.push(v) });
@@ -155,8 +155,8 @@ describe('cr-1860 · Agent 定时器清单 TimerPane（受控草稿件）', () =
   });
 });
 
-describe('cr-1735 / cr-1860 / cr-1861 · 定时任务面板 TimersPanel', () => {
-  it('未选 Agent：段体一句提示（头部 / 段头不再重复「未选」）、添加钮禁用、无计数徽章、不发 RPC；面板无全局任务段', async () => {
+describe('定时任务面板 TimersPanel', () => {
+  it('未选 Agent：段体一句提示（头部 / 段头不重复「未选」）、添加钮禁用、无计数徽章、不发 RPC；面板无全局任务段', async () => {
     const root = mount(TimersPanel, {}, {}, installRpc());
     await settle(2);
     expect(root.querySelector('.timer-empty')?.textContent).toContain('选择 Agent 或会话');
@@ -225,7 +225,7 @@ describe('cr-1735 / cr-1860 / cr-1861 · 定时任务面板 TimersPanel', () => 
     expect(stub.log.at(-1)).toEqual({ method: 'timer/entries', params: { agentId: 'a1' } });
   });
 
-  it('归属回落（cr-1860）：名册无选中时取活跃 single 会话的 Agent；Agent 聊天选中优先', async () => {
+  it('归属回落：名册无选中时取活跃 single 会话的 Agent；Agent 聊天选中优先', async () => {
     stub.agent = [{ id: 't1', enabled: true, when: [{ kind: 'daily', at: '09:00' }], action: { text: '甲' } }];
     const single = ref<{ agentId: string } | null>({ agentId: 's1' });
     const root = mount(TimersPanel, {}, {}, installRpc({ singleBoard: { activeSingle: single } }));

@@ -1,12 +1,11 @@
 <!-- webui-kit/src/feedback/FeedbackNotice.vue —— 语义反馈条（tone 状态 → 图标/配色派生）
-  语义控件化：文案只承载文本，成功/失败/提示由 tone 表达（替代文案内嵌
-  emoji 前缀的旧形态——形态与文本解耦，主题/读屏/复用三受益）。
+  语义控件化：文案只承载文本，成功/失败/提示由 tone 表达（形态与文本解耦，
+  主题/读屏/复用三受益）。
     · ok    成功终态（check-circle，success 色）
     · error 失败警告（alert-circle，error 色）
     · info  中性提示（info，弱化色）
     · busy  进行中（loader-circle 旋转，primary 色——灰色与"正在做"语义不符）
-  形态恒 chip 胶囊（cr-122 删 inline 变体——业务消费 3 处全 chip，
-  inline 0 消费）。定位（absolute 等）由调用方 class 叠加。 -->
+  形态恒 chip 胶囊。定位（absolute 等）由调用方 class 叠加。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import Icon from '../base/Icon.vue';
@@ -51,7 +50,7 @@ const icon = computed(() => TONE_ICON[props.tone]);
 .feedback-icon { flex-shrink: 0; }
 .feedback-text { overflow: hidden; text-overflow: ellipsis; }
 
-/* 语义配色（chip 胶囊：浅语义底 + 描边，文字随本色；图标不再单独着色——
+/* 语义配色（chip 胶囊：浅语义底 + 描边，文字随本色；图标不单独着色——
    由 chip 底色统一承载。进行中：形状轴（旋转）由 BusyRing 承担） */
 .feedback-notice {
   padding: 2px 8px;

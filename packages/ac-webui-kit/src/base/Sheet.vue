@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Sheet.vue —— 底部上滑面板原语（cr-29 Phase② 前置落地）
+  webui-kit/src/base/Sheet.vue —— 底部上滑面板原语
   用法：<Sheet :visible="show" title="标题" @close="show = false">...</Sheet>
   全屏遮罩 + 底部滑入面板（≤200ms）；Modal 的移动端同位原语。
 -->
@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<{
   full?: boolean;
   /** 保活形态（v-show 代替 v-if——隐藏不卸载，内部状态/滚动保留） */
   keepAlive?: boolean;
-  /** 滑入侧（cr-157）：bottom 底部上滑 / right 右侧滑入（抽屉——宽 sideWidth） */
+  /** 滑入侧：bottom 底部上滑 / right 右侧滑入（抽屉——宽 sideWidth） */
   side?: 'bottom' | 'right';
   /** right 侧抽屉宽 */
   sideWidth?: number;
@@ -74,7 +74,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 }
 /* 全屏 body = 纯填充容器（面板自带内部滚动区；外层不滚，避免双滚动条） */
 .ui-sheet.full .ui-sheet-body { padding: 0; overflow: hidden; }
-/* 右抽屉形态（cr-157）：右侧滑入、左缘圆角、抓手不适用（横向面板无拖拽语义） */
+/* 右抽屉形态：右侧滑入、左缘圆角、抓手不适用（横向面板无拖拽语义） */
 .ui-sheet.right { align-items: stretch; justify-content: flex-end; }
 .ui-sheet.right .ui-sheet-panel {
   border-radius: var(--r-lg) 0 0 var(--r-lg); border-bottom: 1px solid var(--line);

@@ -1,7 +1,7 @@
 <!--
-  webui-kit/src/base/Slider.vue —— 滑杆标准件（cr-168）
-  原生 range + mono 数值回显（配比/阈值类设置位）；轨道已走过段主色填充
-  （cr-1715——当前值在量程里的位置一眼可见）。
+  webui-kit/src/base/Slider.vue —— 滑杆标准件
+  原生 range + mono 数值回显（配比/阈值类设置位）；轨道已走过段主色填充，
+  当前值在量程里的位置一眼可见。
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -39,7 +39,7 @@ const pct = computed(() => {
 
 <style scoped>
 .ui-slider { display: flex; align-items: center; gap: 10px; width: 100%; }
-/* 轨道（cr-1715）：已走过段主色、余段中性（与开关轨道同配方），焦点环画在轨道上。
+/* 轨道：已走过段主色、余段中性（与开关轨道同配方），焦点环画在轨道上。
    轨道 6px 居中于 24px 高的输入盒——命中区不小于 --hit-min */
 .ui-slider input {
   flex: 1; min-width: 0;

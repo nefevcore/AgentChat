@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ============================================================
-// useContextMenu.test.ts —— 右键菜单定位组合式契约（cr-1869）
+// useContextMenu.test.ts —— 右键菜单定位组合式契约
 //
 // 锁真事件时序（源码对拍锁不住）：
 //   ① 落点打开：preventDefault 压原生菜单 + fixed 坐标 = 指针 + z 随宿主层；
@@ -8,7 +8,7 @@
 //   ③ 已开着再右键 = 原菜单重定位（不关不开、不重挂监听）；
 //   ④ 滚动 / resize / ESC 即关，但菜单自身的内部滚动不关（overflow-y:auto 的
 //      scroll 同走 capture 监听——不排除会把菜单滚没）；
-//   ⑤ closeOnScroll:false（cr-1927，页面级清单）：外部滚动不关，resize / ESC 仍关。
+//   ⑤ closeOnScroll:false（页面级清单）：外部滚动不关，resize / ESC 仍关。
 // 挂载姿势：createApp + 极简宿主（组合式须在 setup 内调用；菜单 Teleport
 // 语义与定位无关，此处直接渲染在宿主内）。
 // ============================================================
@@ -53,7 +53,7 @@ const contextmenu = (el: Element, x: number, y: number) => {
 const scroll = (el: Element) => { el.dispatchEvent(new Event('scroll')); };
 const styleOf = (m: Api) => m.style.value as Record<string, string>;
 
-describe('useContextMenu（cr-1869）', () => {
+describe('useContextMenu', () => {
   it('① 落点打开：压原生菜单 + fixed 坐标 = 指针（向下）+ z 随宿主层', async () => {
     const t = mountMenu();
     const e = contextmenu(t.target(), 100, 200);
@@ -119,7 +119,7 @@ describe('useContextMenu（cr-1869）', () => {
     t.api.close();
   });
 
-  it('⑤ closeOnScroll:false（cr-1927 页面级清单）：外部滚动不关；resize / ESC 仍关', async () => {
+  it('⑤ closeOnScroll:false（页面级清单）：外部滚动不关；resize / ESC 仍关', async () => {
     const t = mountMenu(false);
     contextmenu(t.target(), 100, 100);
     await nextTick();

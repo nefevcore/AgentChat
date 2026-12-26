@@ -1,10 +1,10 @@
 // ============================================================
 // ac-computer-use/src/uia.ts —— Windows UIA 宿主客户端（PowerShell 行协议传输）
 //
-// cr-1797 2026-12-17：System.Windows.Automation 住 uia-host.ps1（常驻 PowerShell
-// 子进程；Add-Type 一次、后续请求毫秒级）。宿主与 robotjs 子进程分属两个进程
-// ——托管 UIA 与原生输入互不拖累。仅 win32 可用：非 win32 首次调用即 reject
-// （可读文案），不拉进程。
+// System.Windows.Automation 住 uia-host.ps1（常驻 PowerShell 子进程；Add-Type
+// 一次、后续请求毫秒级）。宿主与 robotjs 子进程分属两个进程——托管 UIA 与
+// 原生输入互不拖累。仅 win32 可用：非 win32 首次调用即 reject（可读文案），
+// 不拉进程。
 // 行协议：父 → stdin 每行 { id, action, …params }（扁平）；子 → stdout 每行
 // hello | { id, ok, … }
 // ============================================================

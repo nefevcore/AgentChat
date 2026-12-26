@@ -1,10 +1,10 @@
 // ============================================================
 // ac-computer-use/src/executor.ts —— robotjs 执行器（fork IPC 传输）
 //
-// cr-1791 2026-12-16：@jitsi/robotjs 原生模块住 host.ts（子进程）——原生崩溃
-// 不伤壳、同步阻塞不卡壳事件循环，单测与壳本体零原生加载。
-// cr-1797：生命周期（惰性启动 / 握手 / 配对 / 自愈 / 回收）上提 HostProcess
-// 基类（host-process.ts，与 UIA 宿主共用）；本文件只剩 fork + IPC 传输。
+// @jitsi/robotjs 原生模块住 host.ts（子进程）——原生崩溃不伤壳、同步阻塞
+// 不卡壳事件循环，单测与壳本体零原生加载。生命周期（惰性启动 / 握手 / 配对 /
+// 自愈 / 回收）在 HostProcess 基类（host-process.ts，与 UIA 宿主共用），
+// 本文件只剩 fork + IPC 传输。
 // ============================================================
 import { fork, type ChildProcess, type Serializable } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

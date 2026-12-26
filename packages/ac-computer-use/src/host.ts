@@ -1,9 +1,8 @@
 // ============================================================
 // ac-computer-use/src/host.ts —— 执行器宿主（子进程）：@jitsi/robotjs 独占
 //
-// cr-1791 2026-12-16：全仓库唯一加载原生桌面自动化模块的文件（N-API
-// 预编译覆盖 win32 / darwin / linux，node-gyp-build 免编译）。协议见
-// executor.ts。安全预检（输入动作前）：
+// 全仓库唯一加载原生桌面自动化模块的文件（N-API 预编译覆盖 win32 / darwin /
+// linux，node-gyp-build 免编译）。协议见 executor.ts。安全预检（输入动作前）：
 //   · 急停手势：光标在屏幕角落（PyAutoGUI failsafe 同款）→ 拒绝执行
 //   · 用户接管：自上次动作后光标被外部移动（> USER_MOVE_PX）→ 拒绝并
 //     重新基线（用户在争抢鼠标时 Agent 让路；模型重试即恢复）
@@ -105,7 +104,7 @@ async function screenshot(params: Record<string, unknown>): Promise<Record<strin
 
 /** 键入速率（字符 / 分钟）：5000 cpm ≈ 12ms/字符，与 Anthropic computer-use-demo 的
  *  xdotool type --delay 12 同速；全速 typeString 的同批按键会被应用吞字 / 错位（"22" → "2"、
- *  "58⏎59" 错位，实测 Win11 记事本，仅重复处分段 20ms 仍偶发）——限速逐字符投递 */
+ *  "58⏎59" 错位，Win11 记事本可复现；仅重复处分段 20ms 仍偶发）——限速逐字符投递 */
 const TYPE_CPM = 5000;
 /** 相同连续字符分段间的额外停顿（ms） */
 const REPEAT_GAP_MS = 20;
@@ -142,7 +141,7 @@ async function run(params: Record<string, unknown>): Promise<Record<string, unkn
   preflight();
   const point = params.point as Point | undefined;
   // 动作起点光标：无坐标的动作（原地点击 / 键入）不动光标——用户接管基线取起点
-  // 而非动作结束时的实测位置（动作期间被外部移动也能被下一次预检识别）
+  // 而非动作结束时的实际位置（动作期间被外部移动也能被下一次预检识别）
   const startPos = robot.getMousePos();
   switch (action) {
     case 'mouse_move':

@@ -12,7 +12,7 @@ describe('ac-extension-core', () => {
     expect(Object.keys(core)).toEqual([]);
   });
 
-  it('ExtensionMeta：满足接口的对象可构造（字段级形状锁定；fields 已随 cr-1760 退役）', () => {
+  it('ExtensionMeta：满足接口的对象可构造（字段级形状锁定）', () => {
     const meta: ExtensionMeta = {
       name: 'smoke-extension',
       label: '冒烟扩展',
@@ -33,7 +33,7 @@ describe('ac-extension-core', () => {
     expect(meta.label).toBe('冒烟扩展');
     expect(meta.automatic).toBe(true);
     expect(meta.listeners?.[0]).toMatchObject({ event: 'tool/after-execute', facet: 'log', respectsEnabled: true });
-    expect('fields' in meta).toBe(false); // per-Agent 参数面字段住声明模块 agentConfig（cr-1760）
+    expect('fields' in meta).toBe(false); // per-Agent 参数面字段住声明模块 agentConfig
   });
 
   it('AgentConfigGroup：一单元一组——unit / label / fields 必填，字段词汇与全局字段同轴（编译期形状锁定）', () => {

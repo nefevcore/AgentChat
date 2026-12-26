@@ -1,9 +1,9 @@
 name: mobile
 
-# 移动端 AgentChat Remote 发布 —— APK 构建 → 上传下载服务器（cr-306）
+# 移动端 AgentChat Remote 发布 —— APK 构建 → 上传下载服务器
 #
 # 与 desktop.yml（v* tag 触发）完全独立：m* tag 单独触发，互不干扰。
-# 产物：AgentChat-Remote-x.y.z-universal.apk（debug 签名——v1 阶段未做
+# 产物：AgentChat-Remote-x.y.z-universal.apk（debug 签名——未做
 # release 签名证书，装机走「允许未知来源」路径；证书就绪后在此接入）。
 # 分发：/downloads/mobile/<ver>/ + mobile-manifest.json（gen-manifest
 # --product mobile 生成，与桌面 manifest 分道——桌面 consumers 不受影响）。

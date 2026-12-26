@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-webui-kit/tests/collapse-label.test.ts —— 折叠行 label 的插槽契约与配方锁
-// （cr-1985 验收修复）
 //
 // 契约：只渲染 #meta / #controls 两个具名插槽，默认插槽不渲染——ToolMessage 的
-// diff-stat / 耗时 / 直达提示曾误放默认插槽而整段静默消失（独立验收 S1-1，
-// 703 用例全绿漏网）。本文件把契约钉死：若日后决定渲染默认插槽，必须有意识地
-// 同时改这里与 CollapseLabel 头注。
+// diff-stat / 耗时 / 直达提示经默认插槽传入会整段静默消失。本文件把契约钉死：
+// 若日后决定渲染默认插槽，须同时改这里与 CollapseLabel 头注。
 // 配方锁：.cl 的 line-height 继承（button 的 UA 字体重置会归 normal，body 的 1.6
-// 丢失——S3-2）与命中区 --hit-min 托底（S4-2）是 CSS 属性，jsdom 不计算样式，
-// 按组件源文本锁（run-status-dock-markup 同款手法）。
+// 丢失）与命中区 --hit-min 托底是 CSS 属性，jsdom 不计算样式，按组件源文本锁
+// （run-status-dock-markup 同款手法）。
 // ============================================================
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -74,10 +72,10 @@ describe('CollapseLabel 插槽契约', () => {
 
 describe('CollapseLabel 行配方（源文本锁）', () => {
   const clBlock = () => source.match(/\.cl \{[^}]*\}/)?.[0] ?? '';
-  it('line-height 显式继承：button 的 UA 字体重置会把它归 normal（S3-2）', () => {
+  it('line-height 显式继承：button 的 UA 字体重置会把它归 normal', () => {
     expect(clBlock()).toMatch(/line-height:\s*inherit/);
   });
-  it('命中区托底 --hit-min：label 行是折叠开关，触发面即行盒（S4-2）', () => {
+  it('命中区托底 --hit-min：label 行是折叠开关，触发面即行盒', () => {
     expect(clBlock()).toMatch(/min-height:\s*var\(--hit-min\)/);
   });
   it('模板只有 meta / controls 两个具名槽，不含默认 <slot/>', () => {

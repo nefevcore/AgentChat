@@ -10,10 +10,10 @@
         android:theme="@style/AppTheme"
         android:networkSecurityConfig="@xml/network_security_config">
 
-        <!-- windowSoftInputMode=adjustResize（cr-31 Phase③）：键盘弹出时压缩 WebView
+        <!-- windowSoftInputMode=adjustResize：键盘弹出时压缩 WebView
              视口（而非整页上移）——100vh 高度链随之收缩，聊天输入框与消息区
              自然让位；不声明则交给系统 heuristics（pan/resize 因厂商而异，输入框
-             会被键盘盖住）。真机验证见 m3-realdevice-checklist.md。 -->
+             会被键盘盖住）。 -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
@@ -38,7 +38,7 @@
 
         </activity>
 
-        <!-- 配对扫码面（cr-43 ③：App 自带扫码） -->
+        <!-- 配对扫码面 -->
         <activity
             android:name="agentchat.noise.android.ScanActivity"
             android:exported="false"
@@ -65,14 +65,14 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 网络切换监听（cr-283）：ConnectivityManager 回调需要 -->
+    <!-- 网络切换监听：ConnectivityManager 回调需要 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 前台服务（持链路）；Android 14 起 dataSync 型需显式声明 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 通知（前台服务常驻通知） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 后台保活（cr-109）：链路活动期 CPU 部分锁，防厂商省电策略冻结网络 -->
+    <!-- 后台保活：链路活动期 CPU 部分锁，防厂商省电策略冻结网络 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 配对：扫码需相机；agentchat:// 深链唤起本 App -->

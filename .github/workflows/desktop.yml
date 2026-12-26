@@ -3,16 +3,16 @@
 # 触发：推送 v* 标签（与 publish.yml 的 npm 发布同标签并行、互不依赖）。
 # 产物：Windows nsis 安装包（AgentChat-Setup-x.y.z.exe）+ Linux AppImage
 #       + macOS dmg/zip（arm64 + x64 双架构，未签名——Gatekeeper 首启需右键打开）。
-#       2026-09-15 分发自托管裁决（remote-client-relay-plan §4.6）：不再上传
-#       GitHub Releases——windows 腿 rsync 安装包到下载服务器（secrets：
-#       SERVER_HOST/SERVER_USER/SSH_PRIVATE_KEY），服务器侧 gen-manifest
-#       生成 manifest.json，后续版本拉回 git 双写（git = sha256 信任锚）。
-#       未配 secrets 时优雅降级：跳过上传，安装包留在 Actions artifact。
+#       分发（remote-client-relay-plan §4.6）：自托管下载服务器是唯一正本——
+#       三腿产物 scp 到 /var/www/agentchat/staging/<ver>/，manifest job 校验
+#       文件数齐全后原子换入 /var/www/agentchat/downloads/<ver>/，服务器侧
+#       gen-manifest 重算 manifest.json，并上传 GitHub Releases 作信任锚
+#       （secrets：SERVER_HOST/SERVER_USER/SSH_PRIVATE_KEY）。未配 secrets
+#       时优雅降级：跳过上传，安装包留在 Actions artifact。
 #
-# 依赖顺序（cr-702 换轨；cr-921 起 bundle 自构通道）：pnpm build:frontend
-# （apps/ui dist）→ pnpm build:bundle 产出 dist/（宿主 + 壳双 bundle +
-# row-catalog/templates/plugins/webui 资产面），extraResources
-# 原样带入 resources/agentchat/——与 npm 包同源。
+# 依赖顺序：pnpm build:frontend（apps/ui dist）→ pnpm build:bundle 产出 dist/
+# （宿主 + 壳双 bundle + row-catalog/templates/plugins/webui 资产面），
+# extraResources 原样带入 resources/agentchat/——与 npm 包同源。
 name: desktop
 
 on:
@@ -58,10 +58,6 @@ jobs:
       - name: 构建发布 bundle（dist/）
         run: pnpm build:bundle
 
-      # 产物上传走 GitHub Releases draft（2026-09-24 提速裁决）：runner → Releases
-      # 走 GitHub 内网秒传；下载服务器在收尾 job 反向拉取（服务器 → GitHub 方向
-      # 带宽好）——取代此前三腿 scp 直推（境外 → 境内 ~5Mbps，600MB 传 16 分钟/腿，
-      # 三腿累计 40+ 分钟）。draft 不公开，下载面仍指向自托管（分发裁决不变）。
       - name: 打包桌面安装包（--publish never——产物走下方 staging 直推）
         working-directory: desktop
         shell: bash   # 必须：多行 bash 脚本（windows 缺省 pwsh——set -o pipefail 会被 PS 解析崩溃）
@@ -103,7 +99,7 @@ jobs:
           echo "日志已转存：http://$SERVER_HOST/ci-logs/$GITHUB_RUN_ID/${{ matrix.os }}.log"
 
       # ---- 三腿各传各的产物（文件名不冲突）；manifest 重算在收尾 job ----
-      # ---- 发布闸基准（2026-09-24 用户反馈安装包损坏）：上传前算 CI 侧
+      # ---- 发布闸基准：上传前算 CI 侧
       # sha256 清单进 artifact——manifest job 读回服务器字节比对，不一致
       # = 发布 fail，异常包绝不进 manifest/下载面。
       - name: 计算产物 sha256 清单（CI 侧基准）
@@ -111,8 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           # 写 workspace 相对路径（sha-baseline/）：/tmp 在 windows 腿有 git-bash（映射
-          # %TEMP%）与 upload-artifact node 进程（当 C:\tmp）的路径语义分裂——v0.8.14
-          # 首发 windows 腿 artifact 找不到文件的根因。
+          # %TEMP%）与 upload-artifact node 进程（当 C:\tmp）的路径语义分裂。
           mkdir -p sha-baseline
           : > sha-baseline/SHA256SUMS
           shopt -s nullglob
@@ -128,7 +123,7 @@ jobs:
           path: sha-baseline/SHA256SUMS
           if-no-files-found: error
 
-      # ---- 三腿并行直推 staging（2026-09-25 恢复：draft 中转链退役）----
+      # ---- 三腿并行直推 staging ----
       # staging = /var/www/agentchat/staging/<ver>/（不进 nginx 下载面），manifest job
       # 校验齐后服务器本地原子换入 downloads——任一时刻下载面目录完整。
       - name: 上传安装包到 staging（linux/macos 腿）
@@ -188,8 +183,6 @@ jobs:
           done
 
 
-      # （windows 腿 scp 同上退役）
-
   # ---- 收尾：三腿产物齐后重算 manifest（消除并发写冲突）----
   manifest:
     needs: build
@@ -198,7 +191,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ---- 发布闸（2026-09-25 用户反馈安装包损坏）：拉三腿 CI 侧 sha256 基准，
+      # ---- 发布闸：拉三腿 CI 侧 sha256 基准，
       # 与服务器上已上传字节逐文件比对——不一致 = 本 job fail，gen-manifest
       # 不执行，异常包绝不进 manifest/下载面（scp 传输损坏/磁盘坏块/并发
       # 写串包在此拦下）。客户端侧另有第二道闸（壳层下载后 sha256 校验）。
@@ -207,12 +200,7 @@ jobs:
           pattern: sha-baseline-*
           path: sha-baseline
           merge-multiple: true
-      # ---- 服务器从 Releases draft 拉取产物（2026-09-24 提速裁决）----
-      # 方向反转：服务器 → GitHub（境内 → 境外，带宽好）取代三腿 scp 直推。
-      # draft 不公开：服务器侧带 GH_TOKEN 走 assets API 拉取；token 经 SSH 环境
-      # 变量注入，只在会话内存中用完即弃（不落盘）。拉完删除 draft release
-      #（GitHub 不留安装包——分发裁决不变，服务器是唯一正本）。
-      # ---- staging → downloads 服务器本地换入（draft 链退役后的收尾）----
+      # ---- staging → downloads 服务器本地换入 ----
       # 三腿已把产物 scp 到 /var/www/agentchat/staging/<ver>/；此处校验文件数后
       # 原子换入 downloads（旧目录挪 .old 再替换），任一时刻下载面目录完整。
       - name: staging 换入 downloads（服务器本地原子换入）
@@ -316,11 +304,11 @@ jobs:
           echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          # gen-manifest 顺带同步最新脚本（--keep 3：保留最近 3 版，更旧版本目录退役——
+          # gen-manifest 顺带同步最新脚本（--keep 3：保留最近 3 版，更旧版本目录清理——
           # 小磁盘防膨胀；每版约 600MB，3 版 ≈ 1.8GB 上限）
           scp -i ~/.ssh/deploy_key packages/ac-relay-server/scripts/gen-manifest.mjs "${SERVER_USER:-deploy}@$SERVER_HOST:/opt/agentchat-relay/gen-manifest.mjs"
           ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "node /opt/agentchat-relay/gen-manifest.mjs /var/www/agentchat/downloads --keep 3"
-          echo "manifest 已重算（三腿产物齐全，旧版本已按 --keep 3 退役）"      # ---- 信任锚上传（R-1，2026-10-01 审计）：manifest.json 同步上传 GitHub
+          echo "manifest 已重算（三腿产物齐全，旧版本已按 --keep 3 退役）"      # ---- 信任锚上传：manifest.json 同步上传 GitHub
       # Releases 本 tag release——下载面与锚分属独立信道（GitHub HTTPS + 签发
       # CA vs 自托管 HTTP），壳层更新检查双源比对，单侧被篡改即拒绝更新。
       # 仅 tag 推送发布（workflow_dispatch 无 release 语义，跳过）。

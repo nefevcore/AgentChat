@@ -1,14 +1,14 @@
 // ============================================================
 // ac-computer-use/src/actions.ts —— computer 工具动作词表与参数归一（纯函数）
 //
-// cr-1791 2026-12-16：动作词表对齐 Anthropic computer-use 参考实现的
-// computer_20250124（screenshot / cursor_position / mouse_move / left_click /
-// right_click / middle_click / double_click / triple_click / left_click_drag /
-// left_mouse_down / left_mouse_up / scroll / key / hold_key / type / wait）
-// ——GUI 微调模型（Claude computer-use / UI-TARS 系）原样可发。按键用
-// xdotool 风格组合（ctrl+s / alt+Tab / Return / super），在此归一为执行器
-// 键名。坐标以截图像素为模型坐标系，按轴独立比例换算到屏幕（截图被缩小
-// 时非恒等），边界校验先于换算。
+// 动作词表对齐 Anthropic computer-use 的 computer_20250124（screenshot /
+// cursor_position / mouse_move / left_click / right_click / middle_click /
+// double_click / triple_click / left_click_drag / left_mouse_down /
+// left_mouse_up / scroll / key / hold_key / type / wait）——GUI 微调模型
+// （Claude computer-use / UI-TARS 系）原样可发。按键用 xdotool 风格组合
+// （ctrl+s / alt+Tab / Return / super），在此归一为执行器键名。坐标以截图
+// 像素为模型坐标系，按轴独立比例换算到屏幕（截图被缩小时非恒等），边界
+// 校验先于换算。
 // ============================================================
 
 export const COMPUTER_ACTIONS = [

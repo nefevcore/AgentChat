@@ -1,7 +1,6 @@
 // ============================================================
-// webui-kit/src/format.ts —— 通用格式化纯函数（M28 P3 自
-// ac-client-ui-conversation/client/format.ts 下沉——跨域消费面
-//〔runview/singles〕经 kit 直连，conversation re-export 维持旧路径）
+// webui-kit/src/format.ts —— 通用格式化纯函数
+// 跨域消费面（runview/singles）经 kit 直连，conversation re-export 维持旧路径。
 // ============================================================
 
 export function formatFileSize(bytes: number): string {
@@ -23,7 +22,7 @@ export function formatDurationMs(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(ss)}` : `${pad(m)}:${pad(ss)}`;
 }
 
-/** 相对时间格式化（浏览器本地时区——展示语义，cr-1052 声明；勿用于键派生/服务端） */
+/** 相对时间格式化（浏览器本地时区——展示语义；勿用于键派生/服务端） */
 export function formatRelativeTime(ts: number): string {
   const d = new Date(ts);
   const now = new Date();

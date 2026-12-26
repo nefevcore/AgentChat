@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-workspace/tests/workspace-settings.test.ts —— 「工作区设置」节（cr-1803）
+// ac-client-ui-workspace/tests/workspace-settings.test.ts —— 「工作区设置」节
 //   · 纯函数：草稿对象单元视图 / 改键 / 按单元 diff → PATCH 载荷
 //   · 接线对拍（纯源码——节宿主是 .vue，按 session-defaults-section 同款锁定）：
 //     席位贡献形态 / 数据面契约 / 渲染器 scope / 写口单实现 / seats 声明
@@ -50,7 +50,7 @@ describe('工作区设置草稿纯函数', () => {
   });
 });
 
-describe('工作区设置节接线（cr-1803）', () => {
+describe('工作区设置节接线', () => {
   it('settings:section 贡献：section 选举键 + 叶词条 + 分区 + order 11（Agent 设置 10 之后、默认会话设置 12 之前）；不贡献 meta.description（自带头部双栏节——壳层画节头即节根 100% 溢出，整面板跟滚）；seats 声明含 settings:section', () => {
     expect(index).toContain("ctx.slots.inject('settings:section', () =>");
     expect(index).toContain("id: 'webui-domain-workspace.settings',");
@@ -78,7 +78,7 @@ describe('工作区设置节接线（cr-1803）', () => {
     expect(host).toContain('settingsPatchOf(draft.value, savedUnits.value)');
     expect(host).toContain('ui.agentEditorDirty = v;');
     expect(host).toContain('<ConfirmDialog ref="confirmRef" />');
-    // 清单列 / 搜索 / 开合归 ui-settings 双栏节壳（cr-1803 UI 收口三：不另造一套 UI）——
+    // 清单列 / 搜索 / 开合归 ui-settings 双栏节壳（不另造一套 UI）——
     // 本节不得自持 ws-root / ws-list 类与节样式文件
     expect(host).toContain('<SettingsListFormLayout');
     expect(host).toContain("import { ConfirmDialog, DeclaredUnitFields, getGlobalConfig, getGlobalConfigSchema, SettingsListFormLayout, type AgentConfigEntry } from 'ac-client-ui-settings/client/api';");
@@ -89,14 +89,14 @@ describe('工作区设置节接线（cr-1803）', () => {
     const layout = read('../ac-client-ui-settings/client/components/SettingsListFormLayout.vue');
     expect(layout).toContain('<slot name="list-head-suffix" />');
     expect(read('../ac-client-ui-settings/client/settingsListForm.css')).toContain('.slf-list-head { display: flex; align-items: center; gap: var(--space-1); flex: none; }');
-    // 滚动条槽位（cr-1808）：表单体（滚动面）右内边距 = kit 细滚动条槽 6 + 留白 6——成框卡片描边不与条重叠
+    // 滚动条槽位：表单体（滚动面）右内边距 = kit 细滚动条槽 6 + 留白 6——成框卡片描边不与条重叠
     expect(read('../ac-client-ui-settings/client/settingsForm.css')).toContain('flex: 1; min-height: 0; overflow-y: auto; padding-right: 12px;');
     // 壳不贡献 meta.description 的约定在 index 侧（见上一用例）；表单体语义样式随壳引入
     expect(layout).toContain("import '../settingsForm.css';");
   });
 
 
-  it('表单列内容包裹 .ap 的样式住共享 settingsForm.css（cr-1805：此前只在 AgentPane scoped——本节抄了标记没抄到样式，表单体被节根 overflow:hidden 整段裁掉不可滚）；AgentPane 不再自持；路径文本尾部优先省略', () => {
+  it('表单列内容包裹 .ap 的样式住共享 settingsForm.css（只在 AgentPane scoped 则本节表单体缺样式、被节根 overflow:hidden 整段裁掉不可滚）；AgentPane 不另持；路径文本尾部优先省略', () => {
     const form = read('../ac-client-ui-settings/client/settingsForm.css');
     expect(form).toContain('.ap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }');
     expect(host).toContain('<div class="ap">');
@@ -108,7 +108,7 @@ describe('工作区设置节接线（cr-1803）', () => {
     expect(host).toContain('<BusyRing v-if="!listLoaded" :size="16" label="加载工作区清单" />');
   });
 
-  it('单元各成分区（cr-1806）：一单元一节、标题在卡片外、渲染器自框——不套「能力配置」伞形组（一个框塞十个单元段 = 组中组，观感与其他节不同）；分区头末项贴右、组说明同「通用」节规格', () => {
+  it('单元各成分区：一单元一节、标题在卡片外、渲染器自框——不套「能力配置」伞形组（一个框塞十个单元段 = 组中组，观感与其他节不同）；分区头末项贴右、组说明同「通用」节规格', () => {
     expect(host).toContain('<section v-for="u in units" :key="u.unit" class="as-sec">');
     expect(host).not.toContain('能力配置</h4>');
     expect(host).not.toContain('ap-units');
@@ -119,11 +119,11 @@ describe('工作区设置节接线（cr-1803）', () => {
     expect(form).toContain('.as-sec-head > :last-child { margin-left: auto; }');
     expect(form).not.toContain('.as-sec-head > .as-sec-title { flex: 1; }');
     expect(form).toContain('.as-sec-desc { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-3); }');
-    // cr-1862：表单体直系尾注与末卡片留出间距（此前贴 0px）
+    // 表单体直系尾注与末卡片留出间距（否则贴 0px）
     expect(form).toContain('.as-sec + .as-anno { margin-top: var(--space-3); }');
   });
 
-  it('渲染器作用域无关（cr-1803 自 ui-agents 下沉）：agent / workspace 两 scope 只分叉文案，控件与草稿语义同款；ui-settings 公开面导出', () => {
+  it('渲染器作用域无关：agent / workspace 两 scope 只分叉文案，控件与草稿语义同款；ui-settings 公开面导出', () => {
 
     expect(renderer).toContain("scope?: 'agent' | 'workspace';");
     expect(renderer).toContain("const base = isWorkspace.value ? (f.description ?? '') : (f.agentDescription ?? f.description ?? '');");

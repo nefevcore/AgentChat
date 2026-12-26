@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ============================================================
-// ac-webui-kit/tests/auto-hide-scrollbar.test.ts —— 滚动条自动显隐委托（cr-1773）
+// ac-webui-kit/tests/auto-hide-scrollbar.test.ts —— 滚动条自动显隐委托
 //
 // 配方在 tokens.css（.sb-on 显色），事件面是 installAutoHideScrollbars 的 document 级
 // 委托。锁三件事：指针下的可滚动祖先链整链显形（嵌套滚动容器同显）、离开链即隐、
@@ -42,7 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => { uninstall(); vi.useRealTimers(); });
 
-describe('installAutoHideScrollbars（cr-1773）', () => {
+describe('installAutoHideScrollbars', () => {
   it('指针进入内层：指针下的可滚动祖先链整链 .sb-on；裁剪容器与非溢出元素不算', () => {
     over(inner);
     expect(outer.classList.contains('sb-on')).toBe(true);

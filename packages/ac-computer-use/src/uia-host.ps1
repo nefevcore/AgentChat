@@ -1,7 +1,7 @@
 # ============================================================
 # ac-computer-use/src/uia-host.ps1 —— Windows UIA 宿主（常驻 PowerShell 子进程）
 #
-# cr-1797 2026-12-17：System.Windows.Automation（托管 UIA，无需原生模块）。
+# System.Windows.Automation（托管 UIA，无需原生模块）。
 # 行协议：stdin 每行一个 JSON 请求 { id, action, ...params }；stdout 每行一个 JSON
 # 响应 { id, ok, result | error }；启动先发 { type:'hello', ok, screen }。
 #   · read      ：前台窗口（或指定 hwnd / 根）子树 → 精简节点清单（类型 / 名 / 矩形 / patterns / 离屏）

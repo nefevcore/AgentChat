@@ -1,11 +1,10 @@
 // ============================================================
 // ac-computer-use/src/image.ts —— 截图像素处理（纯函数，零依赖）
 //
-// cr-1791 2026-12-16：robotjs screen.capture 产出 BGRA 原始位图（byteWidth
-// 行距），这里做两件事：面积平均降采样（大屏缩到模型友好的上限尺寸，保持
-// 宽高比、不放大）与 PNG 编码（8bit RGBA、filter 0、node:zlib）——仓库
-// 不引入图像库。坐标换算（截图像素 ↔ 屏幕）住 actions.ts，尺寸随截图回执
-// 一并回给模型。
+// robotjs screen.capture 产出 BGRA 原始位图（byteWidth 行距），这里做两件事：
+// 面积平均降采样（大屏缩到模型友好的上限尺寸，保持宽高比、不放大）与 PNG
+// 编码（8bit RGBA、filter 0、node:zlib）——仓库不引入图像库。坐标换算
+// （截图像素 ↔ 屏幕）住 actions.ts，尺寸随截图回执一并回给模型。
 // ============================================================
 import * as zlib from 'node:zlib';
 

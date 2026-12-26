@@ -1,10 +1,10 @@
 // ============================================================
 // ac-computer-use/src/uia-actions.ts —— ui_* 动作的纯函数层（参数校验 / 坐标折算 / 输出格式化）
 //
-// cr-1797 2026-12-17：UIA BoundingRectangle 是物理像素（2560×1440），screenshot
-// 经 robotjs 非 DPI 感知进程是虚拟化像素（1707×960）——两套坐标差一个缩放比。
-// 本模块是折算单源：所有回给模型的矩形都折算到「截图坐标系」，与 left_click
-// coordinate 完全互通（ui_read 看到的点可直接喂给 left_click）。
+// UIA BoundingRectangle 是物理像素（2560×1440），screenshot 经 robotjs 非 DPI
+// 感知进程是虚拟化像素（1707×960）——两套坐标差一个缩放比。本模块是折算
+// 单源：所有回给模型的矩形都折算到「截图坐标系」，与 left_click coordinate
+// 完全互通（ui_read 看到的点可直接喂给 left_click）。
 // ============================================================
 import type { Size } from './actions.ts';
 
