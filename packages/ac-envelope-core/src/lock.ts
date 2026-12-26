@@ -1,5 +1,5 @@
 // ============================================================
-// lock.ts —— activation 文件锁（协议规格 C1；S2 后果 4）
+// lock.ts —— activation 文件锁（协议规格 C1）
 //
 // 锁 = activation 单例（谁在跑），锁辖域恒 agent 级（A3）:
 //   锁文件   agents/<agentId>/activation.lock
@@ -11,11 +11,11 @@
 //            = 进程生命周期，崩溃即放锁）
 // 陈锁副本 stale-<bootId> 保留 1 个（接管时清更旧的）——诊断证据。
 //
-// 持有者裁决（cr-1255）：pid 存活不再单证——Windows pid 复用后 isAlive
-// 恒真，Agent 永久锁死（writer 实测 12h）。接管权威 = 任一证死因子：
+// 持有者裁决：pid 存活不作单证——Windows pid 复用后 isAlive
+// 恒真，Agent 永久锁死。接管权威 = 任一证死因子：
 //   ① pid 已死（内核裁决，不可骗）；
-//   ② 心跳租约超限（壳按 LOCK_HEARTBEAT_MS touch 锁 mtime——cr-1126
-//      喂活源 ①；锁文件创建即起租）。pid 复用现场：真壳死后无人 touch，
+//   ② 心跳租约超限（壳按 LOCK_HEARTBEAT_MS touch 锁 mtime——
+//      喂活源 ①；锁文件创建即起租）。pid 复用：真壳死后无人 touch，
 //      租约必然超限——与 pid 假活无关，此类问题整类关死。
 // pid 活 ∧ 租约在效 = 不能证死 → refused（近期崩溃的租约残温 ≤
 // LOCK_DEADLINE_MS，重试即接管；探针不授权接管——装配窗口的真壳尚无
@@ -27,7 +27,7 @@ import * as path from 'node:path';
 
 /** 锁文件内容（持锁 activation 身份） */
 export interface ActivationLockInfo {
-  /** 持锁进程 OS pid（诊断 / 监护对账——cr-1255 起非权威判据） */
+  /** 持锁进程 OS pid（诊断 / 监护对账——非权威判据） */
   pid: number;
   /** 本次 activation 的 UUIDv7（壳进程生命周期标识，日志关联键） */
   bootId: string;
@@ -41,7 +41,7 @@ export type AcquireResult =
   | { kind: 'acquired'; info: ActivationLockInfo; /** 接管判死凭据（诊断；首获无） */ staleEvidence?: string }
   | { kind: 'refused'; holder: ActivationLockInfo };
 
-/** 获取选项（cr-1255）：deadline = 心跳租约判死阈值 ms（0 = 关闭租约判据——测试面） */
+/** 获取选项：deadline = 心跳租约判死阈值 ms（0 = 关闭租约判据——测试面） */
 export interface AcquireOptions {
   deadline?: number;
 }
@@ -56,9 +56,9 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** 壳文件心跳周期（cr-1126 喂活源 ①——touch 锁 mtime；boot.ts 心跳同值单源） */
+/** 壳文件心跳周期（喂活源 ①——touch 锁 mtime；boot.ts 心跳同值单源） */
 export const LOCK_HEARTBEAT_MS = 30_000;
-/** 心跳租约判死阈值（4 周期：约 3 周期宽限 + 1 周期送达余量——cr-1255） */
+/** 心跳租约判死阈值（4 周期：约 3 周期宽限 + 1 周期送达余量） */
 export const LOCK_DEADLINE_MS = 4 * LOCK_HEARTBEAT_MS;
 
 /**

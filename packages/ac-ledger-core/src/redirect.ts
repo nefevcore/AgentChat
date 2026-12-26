@@ -1,12 +1,12 @@
 // ============================================================
-// redirect.ts —— 会话重定向表读面（cr-1437 寻址契约的跨进程单源；cr-1890 并源）
+// redirect.ts —— 会话重定向表读面（寻址契约的跨进程单源）
 //
 // meta/session-redirects.json：宿主通道行写（如 reception 真身），各进程只读——
 // 表只增不改。条目 = { session: 数据根相对目录, delegation: 数据根相对目录 }：
 //   · session    = 该会话的处理账真身（判定者的 run 轨迹——壳 LedgerService
 //                  resolveDir('session') 与 WebUI 会话视图同此一卷）
 //   · delegation  = 通道端通信账（入站用户消息 + 出向回执——WebUI 入站气泡源）
-// 本文件是三处读面的并源点（壳 LedgerService / 宿主 conversationDirs /
+// 本文件是三处读面的共用单源（壳 LedgerService / 宿主 conversationDirs /
 // 判定者读面 history）：轻缓存 = 载入时刻 mtime 键，mtime 前进即重读（表增长
 // 立即可见）；缺席 / 损坏 = 空表（fail-soft 回退布局根——缺席的后果由通道行
 // 启动一致性校验兜底，读面不 fail）。

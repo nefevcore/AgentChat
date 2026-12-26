@@ -1,5 +1,5 @@
 // ============================================================
-// ac-run-code-core：precheckInvokeArgs 参数侧可克隆预检（cr-1216）
+// ac-run-code-core：precheckInvokeArgs 参数侧可克隆预检
 // 口径：与 postMessage（structured clone）序列化同向——BigInt / 循环引用 /
 // 函数 / Symbol 值 → 拒（含嵌套与 Map/Set 内部）；干净参数（含 undefined、
 // Map/Set/Date 等可克隆形态）→ undefined 放行。
@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { precheckInvokeArgs } from '../src/index.ts';
 
-describe('precheckInvokeArgs（cr-1216 参数侧可克隆预检）', () => {
+describe('precheckInvokeArgs（参数侧可克隆预检）', () => {
   it('干净参数放行：基元 / undefined / Date / Map / Set / 深嵌套对象', () => {
     expect(precheckInvokeArgs('read', { path: 'a.ts', offset: 1, limit: 2000 })).toBeUndefined();
     expect(precheckInvokeArgs('read', { x: undefined, y: null, z: [1, 'two', false] })).toBeUndefined();

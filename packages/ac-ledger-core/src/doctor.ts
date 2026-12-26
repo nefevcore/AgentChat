@@ -1,18 +1,18 @@
 // ============================================================
-// doctor.ts —— ledger doctor 纯核（cr-1245 B4）
+// doctor.ts —— ledger doctor 纯核
 //
 // 账本不变量校验器：逐会话重算 fold 对拍落盘主张（compaction stats /
 // 索引 est_tokens）+ seq 合法性扫描 + 文法未知词报告。doctor 是审计层
 // ——架构（单源投影/验证转移）让未来违例不可表达，doctor 管存量债与
 // 实现自身 bug。
-// severity 词汇（B6）：info 观测 / warn 偏差待归因 / error 不变量失守。
+// severity 词汇：info 观测 / warn 偏差待归因 / error 不变量失守。
 // 零 fs——输入 = 归一化事实（DomainFacts）+ 行流；CLI 壳负责枚举。
 // ============================================================
 import type { DomainFacts } from './events-core.ts';
 import type { LedgerRow } from './records.ts';
 import { foldFromFacts, emptyFold, type SessionFold } from './fold-core.ts';
 
-/** 违例严重度（与迁移链校验器共享词汇——cr-1036 轻共基座） */
+/** 违例严重度（与迁移链校验器共享词汇——轻共基座） */
 export type DoctorSeverity = 'info' | 'warn' | 'error';
 
 /** 单条违例（报告结构化——session × invariant × severity × 行锚） */
@@ -24,7 +24,7 @@ export interface DoctorFinding {
 }
 
 /**
- * INV1 seq 合法性（cr-1156/1234 族）：洞合法（tailMaxSeq 窗口 miss、
+ * INV1 seq 合法性：洞合法（tailMaxSeq 窗口 miss、
  * 压缩重写后小 seq 空间），**回退可疑**——同文件内 seq 先增后减
  * 且无压缩代边界解释 = 报 warn（行落账时刻晚于代收束 = 重写窗口放行）。
  * v1 无 seq 行不参与。
@@ -67,7 +67,7 @@ export function scanGrammar(rows: LedgerRow[]): DoctorFinding[] {
 }
 
 /**
- * INV3 主张对拍（cr-1214/1229 族核心）：compaction 事件携带的
+ * INV3 主张对拍：compaction 事件携带的
  * stats.estimatedTokens 是「关于 fold 的主张」——重算回放口径对拍。
  * 重算函数由调用方注入（CLI 组合 replayTokensFor；core 不依赖
  * archive-core——依赖方向 archive-core → core 不反向）。

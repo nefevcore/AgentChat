@@ -1,21 +1,21 @@
 // AgentChat — 矩阵快照（主区视图：由右侧栏「运行跟踪」面板标题栏的「矩阵快照」入口打开）
 //
 // 头部：标题 + 日期范围筛选 + 图例（少 ■■■■■■ 多）+ 快照时间。矩阵：
-//   · 轴集合（cr-2025 列轴加群）：行轴 = Agent 清单 ∪ user（2026-09-21 收窄——真实会话端点）；
+//   · 轴集合：行轴 = Agent 清单 ∪ user（真实会话端点）；
 //     列轴 = 行轴 ∪ 在册群——群只有列（群无自有账本），格 (成员, 群) = 该成员在群内的私有流
 //     账本；在册群全体占列（轴不随数据闪）；轴标签用头像，群列 = users 群标识；
-//   · 会话有方向（cr-1854 双账本）：格 (行=R, 列=C) = R 域账本中的 R~C 会话——入站 / 自著 /
-//     轨迹 / 压缩史两端各记各的，上下三角不再对称（cr-1852 对称同色态随之退役）；自会话落
+//   · 会话有方向（双账本）：格 (行=R, 列=C) = R 域账本中的 R~C 会话——入站 / 自著 /
+//     轨迹 / 压缩史两端各记各的，上下三角不对称；自会话落
 //     对角线；两端账本格都指向同一会话（点击同归）；
-//   · 着色（量度二选一，cr-1855）：消息量 = 选中日期范围内的消息量做对数归一化 5 档；上下文 =
+//   · 着色（量度二选一）：消息量 = 选中日期范围内的消息量做对数归一化 5 档；上下文 =
 //     行端点账本的活跃代上下文估算 / 持有人 Agent 的归档预算上限，固定阈值 5 档（10 / 30 / 50 /
 //     75%——占比有绝对语义，顶档即 TokenGauge high 档；user 镜像账本无 LLM 上下文留空）。
-//     主色 α 五档递进（与 Token 用量热力图 cr-1575 同一色阶——tint 档位亮色前三档不可辨）；
-//     运行态展示已退役（2026-09-18 简化）：矩阵只认落盘快照——正在发生的运行看运行面板；
+//     主色 α 五档递进（与 Token 用量热力图同一色阶——tint 档位亮色前三档不可辨）；
+//     矩阵只认落盘快照——正在发生的运行看运行面板；
 //   · hover：十字聚焦分级 —— hover 格细主色描边，十字行列次高亮，其余区域置灰；tooltip
 //     跟随鼠标（两端点 / 范围内与总量 / 活跃时间）；
 //   · 点击格子 → 主区切到该会话（显式导航互斥：进入即收矩阵）：viewer 参与的 pair → 直接
-//     对话（显式加载 direct 历史，修复从矩阵进入时空白会话的 bug）；群格 → 进群（群服务
+//     对话（显式加载 direct 历史，否则从矩阵进入时空白会话）；群格 → 进群（群服务
 //     selectGroup，RunTrackingPanel 跳转同款仪式）；其余 → ConversationView readonly 形态
 //     （会话对只读视角：双方左气泡，视角由矩阵快照入口拥有）。
 
@@ -31,11 +31,11 @@ import { useChatStore, VIEWER_ID, traceSwitch, fmtTokenCount } from 'ac-client-u
 import type { RunsSnapshot, RunsMember, RunsLedger, WindowCounts } from './index.ts';
 
 const roster = useRosterCore();
-const groupSvc = useClientContext()?.groups; // 群服务面：群格进群（selectGroup / 清单未载 init，cr-2025）+ 进 1v1 前 deselectGroup
+const groupSvc = useClientContext()?.groups; // 群服务面：群格进群（selectGroup / 清单未载 init）+ 进 1v1 前 deselectGroup
 const singlesBoard = useClientContext()?.singleBoard;
 const ui = useUiStore();
-// runview 域投影（M27 S2）：跨域消费走客户端服务面（ctx.runs）——
-// 域件未装载/已摘除 → undefined → 空态渲染（可摘除性，D19）
+// runview 域投影：跨域消费走客户端服务面（ctx.runs）——
+// 域件未装载 / 已摘除 → undefined → 空态渲染（可摘除性）
 const runSvc = useClientContext()?.runs;
 const chatStore = useChatStore();
 
@@ -67,7 +67,7 @@ const hasWindows = computed(() => (snapshot.value?.ledgers ?? []).some(l => l.wi
 watch(hasWindows, (ok) => { if (!ok) range.value = 'all'; }, { immediate: true });
 
 // ============================================================
-// 量度（cr-1855）：消息量（范围内发言，对数归一化）| 上下文（活跃代估算 / 归档预算上限）。
+// 量度：消息量（范围内发言，对数归一化）| 上下文（活跃代估算 / 归档预算上限）。
 // 上下文用固定阈值而非对数刻度：占比有绝对语义（顶档 75% = TokenGauge high 档），对数刻度
 // 会把 50%+ 全压进顶档且图例区间不可读。上下文无窗口维度 → 范围筛选只属消息量。
 // ============================================================
@@ -96,7 +96,7 @@ function windowValue(s: { messageCount: number; windows?: WindowCounts }): numbe
 /**
  * 浓度上限（固定值，按范围直觉标定）：v 封顶后 log(1+v)/log(1+CAP) 归一。
  * 固定上限的好处：① 图例区间确定（不随数据重算）；② 上限不依赖快照 →
- * 轮询时浓度分档稳定，不触发全矩阵重着色；③ 极值热点不再"吃掉"色阶。
+ * 轮询时浓度分档稳定，不触发全矩阵重着色；③ 极值热点不吃掉色阶。
  * 超过上限一律最深档（活跃度已饱和，精确数值看 tooltip）。
  */
 const RANGE_CAP: Record<RangeId, number> = { h1: 30, d1: 100, d3: 300, d7: 600, d30: 1500, all: 3000 };
@@ -109,7 +109,7 @@ const KIND_RANK: Record<RunsMember['kind'], number> = { agent: 0, virtual: 1, gr
 const sortAxis = (ms: RunsMember[]): RunsMember[] =>
   [...ms].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || a.id.localeCompare(b.id, undefined, { numeric: true }));
 
-/** 行轴 = Agent 端点（含 user）；列轴 = 行轴 ∪ 在册群（cr-2025：群只有列——群无自有账本，
+/** 行轴 = Agent 端点（含 user）；列轴 = 行轴 ∪ 在册群（群只有列——群无自有账本，
  *  格 (成员, 群) = 成员在群内的私有流账本；群排末、按 id 稳定排序，前段与行轴逐位相同） */
 const rowAxis = computed<RunsMember[]>(() => sortAxis(snapshot.value?.members ?? []));
 const colAxis = computed<RunsMember[]>(() => [...rowAxis.value, ...sortAxis(snapshot.value?.groups ?? [])]);
@@ -117,19 +117,19 @@ const colAxis = computed<RunsMember[]>(() => [...rowAxis.value, ...sortAxis(snap
 interface MatrixCell {
   row: RunsMember;
   col: RunsMember;
-  /** 行端点账本（cr-1854：格 = 该账本中对列端点的会话统计） */
+  /** 行端点账本（格 = 该账本中对列端点的会话统计） */
   ledger: RunsLedger;
   /** 总消息数（tooltip 展示） */
   messageCount: number;
   lastActivity: number;
   /** 选中日期范围内的消息量（消息量浓度数据源；0 = 范围内无活动） */
   value: number;
-  /** 上下文占比 = contextTokens / maxContextTokens（cr-1855；缺省 = 无 LLM 上下文 / 未入账） */
+  /** 上下文占比 = contextTokens / maxContextTokens（缺省 = 无 LLM 上下文 / 未入账） */
   contextRatio?: number;
 }
 
 /** 账本行索引：列类别 + owner|peer 有向键——(R,C) 与 (C,R) 各取各的账本。列类别必须入键
- *  （cr-2025）：Agent id 创建闸不拒 g- 前缀（ac-agents-core write.ts 只拒 ~ / 端点保留字 /
+ *  ：Agent id 创建闸不拒 g- 前缀（ac-agents-core write.ts 只拒 ~ / 端点保留字 /
  *  预设词形），群 g-x 与同名 Agent 可共存——pair 账本 (a, g-x) 与群成员流账本 (a, g-x)
  *  同 owner|peer 会撞键；账本行 key 前缀（chat~ / group~）即列类别 */
 function cellKey(owner: string, peer: string, group: boolean): string { return (group ? 'g|' : 'p|') + owner + '|' + peer; }
@@ -167,7 +167,7 @@ const matrixRows = computed<RowView[]>(() => rowAxis.value.map((row, i) => ({
 
 /**
  * 浓度分档：消息量 = 范围内 v 封顶 CAP 后 log(1+v)/log(1+CAP) 归一 5 档（v=0 无色）；
- * 上下文（cr-1855）= 占比按固定阈值 5 档（≤10 / 30 / 50 / 75%，超 = 顶档；无占比或 0 无色）。
+ * 上下文= 占比按固定阈值 5 档（≤10 / 30 / 50 / 75%，超 = 顶档；无占比或 0 无色）。
  */
 function densityClass(cell: MatrixCell | null): string {
   if (!cell) return 'heat-none';
@@ -223,7 +223,7 @@ function memberAvatar(m: RunsMember): string | null {
 
 // ── hover 十字高亮 + tooltip ──
 // hover 只存格子身份（ri/ci，仅进出格子时变化）；tooltip 坐标独立 ref——
-// 此前每次 mousemove 都替换 hover 对象引用 → 单组件渲染作用域内全部
+// 否则每次 mousemove 都替换 hover 对象引用 → 单组件渲染作用域内全部
 // 绑定（含 N² 格子的 inCross class、色带、表头高亮）每帧全量重算重 patch。
 const hover = ref<{ ri: number; ci: number } | null>(null);
 const tipPos = ref({ x: 0, y: 0 });
@@ -321,7 +321,7 @@ function openCell(mr: RowView, v: CellView) {
 
   // viewer 参与的 pair → 直接对话（右气泡 = 用户侧）。
   // 矩阵入口没有经过列表中转，必须显式加载 direct 历史 + 订阅流式
-  // （此前只切 activeAgentId 不加载历史 → 进入空白会话的 bug）
+  // （只切 activeAgentId 不加载历史 → 进入空白会话）
   const viewer = VIEWER_ID.value;
   if (row.id === viewer || col.id === viewer) {
     const other = row.id === viewer ? col.id : row.id;
@@ -357,7 +357,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
     <div class="page-header">
       <span class="page-title">矩阵快照</span>
       <span class="page-sub">格 = 行端点账本 · 上下不对称</span>
-      <!-- 量度（cr-1855）：同一矩阵换着色口径；上下文无窗口维度 → 范围筛选只属消息量 -->
+      <!-- 量度：同一矩阵换着色口径；上下文无窗口维度 → 范围筛选只属消息量 -->
       <Tooltip :text="metricTip" placement="bottom">
         <Segmented
           :items="METRICS.map(m => ({ id: m.id, label: m.label, disabled: m.id === 'context' && !hasContext }))"
@@ -403,7 +403,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
                  十字上的无数据格由 .hl 同色点亮补回通道 —— 高亮不触碰浓度色；绝对定位不占 grid 单元） -->
             <div v-if="track" class="cross-track cross-row" :style="{ top: `${track.row.top}px`, height: `${track.row.height}px` }"></div>
             <div v-if="track" class="cross-track cross-col" :style="{ left: `${track.col.left}px`, width: `${track.col.width}px` }"></div>
-            <!-- 列轴群段分隔线（cr-2025）：末 Agent 列与首个群列之间 gap 中央的一道竖线。坐标与 CROSS
+            <!-- 列轴群段分隔线：末 Agent 列与首个群列之间 gap 中央的一道竖线。坐标与 CROSS
                  色带同一系：末 Agent 格右缘 = headW + n×(cell+gap)（格 k 左缘 = headW + gap + k×(cell+gap)），
                  gap 宽 gap → 线落右缘 + floor(gap/2)；负向取值会落进末 Agent 格内被格子盖住 -->
             <div
@@ -445,7 +445,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
         <div class="tip-head">
           <Avatar :src="memberAvatar(tip.mr.row)" :name="tip.mr.row.name" :size="22" />
           <span class="tip-name">{{ tip.mr.row.name }}</span>
-          <!-- 群格（cr-2025）：行 = 成员 × 列 = 群——「群」徽章标明列端点是群而非 Agent -->
+          <!-- 群格：行 = 成员 × 列 = 群——「群」徽章标明列端点是群而非 Agent -->
           <template v-if="tip.v.col.kind === 'group'">
             <span class="tip-x"><Icon name="x" :size="9" /></span>
             <Avatar :name="tip.v.col.name" :size="22" fallback-icon="users" />
@@ -497,13 +497,13 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 /* ── 头部：标题 + 范围筛选 + 图例 + 快照时间（头高 / 横内边距对齐会话头 ConversationHeader） ── */
 .page-header{display:flex;align-items:center;gap:var(--space-4);height:var(--layout-header-height,48px);padding:0 var(--space-4);border-bottom:1px solid var(--line);flex-shrink:0}
 .page-title{font-size:var(--fs-lg);font-weight:600;color:var(--text-1);white-space:nowrap;flex-shrink:0}
-/* 方向说明（cr-1854 双账本）：紧随标题的轻说明——格子统计取自行端点账本。主区窄
+/* 方向说明（双账本）：紧随标题的轻说明——格子统计取自行端点账本。主区窄
  * （右栏展开）时由它吸收收缩（省略号），标题 / 范围分段器 / 图例不折行 */
 .page-header > :not(.page-sub){flex-shrink:0}
 .page-sub{font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 
 
-/* 范围分段器 / 图例 / 快照时间三处轻提示走 kit Segmented / Tooltip（原生 title 退役） */
+/* 范围分段器 / 图例 / 快照时间三处轻提示走 kit Segmented / Tooltip（不用原生 title） */
 .header-side{margin-left:auto;display:flex;align-items:center;gap:var(--space-3)}
 .snap-time{font-size:var(--fs-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
 .snap-time.loading{opacity:.45}
@@ -527,7 +527,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 .cross-row{left:0;right:0}
 .cross-col{top:0;bottom:0}
 .matrix-grid > .cell{z-index:1}
-/* 列轴群段分隔线（cr-2025）：1px 竖线落在 Agent 列与首个群列之间的 gap 内，不占 grid 单元、
+/* 列轴群段分隔线：1px 竖线落在 Agent 列与首个群列之间的 gap 内，不占 grid 单元、
  * 不压格子；top/bottom 铺满整列（含列头），画在色带图层之上（DOM 序在后） */
 .col-sep{position:absolute;top:0;bottom:0;width:1px;background:var(--line-strong);z-index:0;pointer-events:none}
 
@@ -557,8 +557,8 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 .matrix-grid.cross-active .cell:not(.hl){opacity:.22}
 .matrix-grid.cross-active .row-head:not(.hl),.matrix-grid.cross-active .col-head:not(.hl){opacity:.35}
 
-/* ── 浓度色阶：主色 α 五档递进（c1 最浅 → c5；与 Token 用量热力图 cr-1575 同一 α 梯度——
-   rgba(var(--primary-rgb), α) 是令牌通道允许的 tint 形态；原 tint 档位亮色前三档
+/* ── 浓度色阶：主色 α 五档递进（c1 最浅 → c5；与 Token 用量热力图同一 α 梯度——
+   rgba(var(--primary-rgb), α) 是令牌通道允许的 tint 形态；tint 档位亮色前三档
    #eff3ff/#e6ecff/#dbe2ff 亮度差 <0.07 不可辨。顶档不取 1.0：纯主色块在暗底上过突兀） ── */
 .c1{background:rgba(var(--primary-rgb), 0.22)}
 .c2{background:rgba(var(--primary-rgb), 0.36)}
@@ -580,7 +580,7 @@ const loadError = computed(() => runSvc?.loadError.value ?? '');
 <style>
 .mx-tip{position:fixed;pointer-events:none;background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-pop);padding:var(--space-2) var(--space-3);display:flex;flex-direction:column;gap:5px;font-size:var(--fs-sm);color:var(--text-2)}
 .mx-tip .tip-head{display:flex;align-items:center;gap:6px;min-width:0;padding-bottom:6px;border-bottom:1px dashed var(--line)}
-/* 名字可收缩省略（固定宽 270：自会话长名重复两遍时第二个名字曾被硬裁） */
+/* 名字可收缩省略（固定宽 270：自会话长名重复两遍时第二个名字会被硬裁） */
 .mx-tip .tip-name{font-size:var(--fs-md);font-weight:600;color:var(--text-1);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mx-tip .tip-x{display:inline-flex;align-items:center;color:var(--text-3);flex-shrink:0}
 .mx-tip .tip-row{display:flex;align-items:flex-start;gap:var(--space-2);line-height:1.5}

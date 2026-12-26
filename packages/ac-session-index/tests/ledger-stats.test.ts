@@ -1,5 +1,5 @@
 // ============================================================
-// ledger-stats.test.ts —— 账本级账面 / 聚合（cr-1854 双账本矩阵快照）
+// ledger-stats.test.ts —— 账本级账面 / 聚合（双账本矩阵快照）
 //
 // 覆盖：files 表 domain 列迁移回填（存量库 ALTER + 路径回填，Σ域 = catalog）；
 // ledgerCatalog 按 conv×domain 聚合；ledgerStats 发言 / 时间窗 / 活跃代上下文
@@ -49,10 +49,10 @@ const runEnd = (run: string, ts: number) => JSON.stringify({ type: 'run-end', ru
 const H = 3_600_000;
 const NOW = Date.parse('2026-12-18T12:00:00Z');
 
-describe('cr-1854 · 账本级账面 / 聚合', () => {
+describe('账本级账面 / 聚合', () => {
   it('存量库迁移：files 表补 domain 列并按路径回填；新写入带列；Σ域账面 = catalog', () => {
     writeSession('alpha', 'alpha~beta', [speech('m1', 'beta', 'x', NOW - H)]);
-    // 旧 schema 形态：无 domain 列的 files 表（cr-1854 前建库）
+    // 旧 schema 形态：无 domain 列的 files 表（domain 列加列前建库）
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
     const db = new DatabaseSync(dbFile);
     db.exec('CREATE TABLE files (path TEXT PRIMARY KEY, conv TEXT NOT NULL, consumed INTEGER NOT NULL, size INTEGER NOT NULL, mtimeMs REAL NOT NULL)');

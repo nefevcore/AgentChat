@@ -1,11 +1,9 @@
 // ============================================================
-// prefix-snapshot.test.ts —— cr-888 singles system prompt 物化验收
-//
-// §7-5 测试面：物化/冻结/重算触发（仅 model）/十类注入文本（措辞按 §4
-// 表逐条锁定）/幂等/崩溃窗口/非 singles 不激活/预览镜像/指纹缺 model
-// 红线（快照 ENV_MODEL 与 request.model 一致性断言）。
-// 夹具：真 cordis 树（复用 service.test.ts 形态）× .singles-registry.json
-// 直投（SinglesShim 同款判定面）。
+// prefix-snapshot.test.ts —— singles system prompt 物化：物化 / 冻结 / 重算触发（仅 model）/
+// 注入文本措辞锁定 / 幂等 / 崩溃窗口 / 非 singles 不激活 / 预览镜像 / 指纹缺 model
+// 红线（快照 ENV_MODEL 与 request.model 一致）。
+// 夹具：真 cordis 树（复用 service.test.ts 形态）× .singles-registry.json 直投
+// （SinglesShim 同款判定面）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -25,7 +23,7 @@ class SinglesShim extends Service {
   }
   get(conversationId: string): unknown {
     try {
-      // cr-998 对齐生产 SinglesShim（ac-host-face-client）：注册表住 meta/sessions/
+      // 对齐生产 SinglesShim（ac-host-face-client）：注册表住 meta/sessions/
       const raw = JSON.parse(fs.readFileSync(
         path.join(this.dataRoot, 'meta', 'sessions', '.singles-registry.json'), 'utf-8'),
       ) as { entries?: Record<string, unknown> };
@@ -36,8 +34,8 @@ class SinglesShim extends Service {
   }
 }
 /** conv-settings 读面垫片（壳内 ConvSettingsShim 同款——直读 <root>/conv-settings/<sid>.json）。
- *  effective 带人类门（cr-1083 conv-scope，与真实垫片同语义：无人桶恒 {}）——
- *  cr-1633 起会话模型进 run 装配，无人桶用例（agent~agent）须走真实门。 */
+ *  effective 带人类门（与真实垫片同语义：无人桶恒 {}）——会话模型进 run 装配，
+ *  无人桶用例（agent~agent）须走真实门。 */
 class ConvSettingsShim extends Service {
   private dataRoot: string;
   constructor(ctx: Context, dataRoot: string) {
@@ -71,11 +69,11 @@ beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
-  // cr-1036 批3：v3 写口（config.json 读窗退役）
+  // v3 写口：seed 走 writeAgentConfig
   writeAgentConfig(ROOT, { id: agentId, model: 'mock-1', ...extra } as import('ac-agents-core').AgentConfig);
 }
 
-/** singles 注册表直投（SinglesShim 读面——cr-973 迁 meta/sessions/） */
+/** singles 注册表直投（SinglesShim 读面——注册表住 meta/sessions/） */
 function seedSingles(sid: string): void {
   const dir = path.join(ROOT, 'meta', 'sessions');
   fs.mkdirSync(dir, { recursive: true });
@@ -89,7 +87,7 @@ function seedConvSettings(sid: string, patch: Record<string, string>): void {
   fs.writeFileSync(path.join(dir, sid + '.json'), JSON.stringify(patch), 'utf-8');
 }
 
-/** cr-1865：ctx.workspace 测试垫片（WorkspaceShim 子集——挂载根可变，模拟会话挂载/移除；
+/** ctx.workspace 测试垫片（WorkspaceShim 子集——挂载根可变，模拟会话挂载/移除；
  *  基准 / 允许根语义与 ac-shell-rows WorkspaceShim 同构） */
 class TestWorkspaceShim extends Service {
   private dataRoot: string;
@@ -144,14 +142,14 @@ async function bootTree(agentId: string): Promise<Boot> {
 }
 
 function msg(sid: string, requestId: string, text: string, model?: string): Envelope {
-  // cr-1889：发信点显式 meta.origin:'direct'（web-api conversation/deliver 同形）
+  // 发信点显式 meta.origin:'direct'（web-api conversation/deliver 同形）
   return makeEnvelope({ uuid: sid, requestId, sender: 'user', to: 'alpha', payload: { text, meta: { origin: 'direct' } }, ...(model !== undefined ? { model } : {}) });
 }
 
 const SID = 'sid-snap-1';
 
-describe('cr-888 singles system prompt 物化', () => {
-  it('① 物化：首 run 落 prefix-snapshot.json（段数组 + 指纹）；② 正文域漂移（cr-1114）→ ③ 重算：注册面段变化进正文', async () => {
+describe('singles system prompt 物化', () => {
+  it('① 物化：首 run 落 prefix-snapshot.json（段数组 + 指纹）；② 正文域漂移 → ③ 重算：注册面段变化进正文', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
@@ -165,8 +163,8 @@ describe('cr-888 singles system prompt 物化', () => {
       const first = sysPrompts[0];
       expect(first).toContain('[模型能力]');
       // 注册面后续变化：新注册一个段（模拟行装卸/描述更新）——sectionTexts
-      // 漂移升 ③ 重算（cr-1114 批1：正文域字节变 = KV cache 前缀必死，重算
-      // 白纸无代价；旧「冻结」语义正是懒注册工具三面失明的根因）
+      // 漂移升 ③ 重算：正文域字节变 = KV cache 前缀必死，重算白纸无代价
+      // （冻结不动会让懒注册工具三面失明）
       ctx.agentLoop.registerPromptSection({ name: 'TERMINOLOGY', text: '后注册段' }, 'test');
       await conv.receiveEnvelope(msg(SID, 'r2', '第二问'), { fresh: true });
       expect(sysPrompts[1]).not.toBe(first); // 正文已重算（新段进正文）
@@ -179,12 +177,12 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  // cr-1942（取代 cr-1938 的「契约轮不吃冻结前缀」）：冻结前缀 = 无 run 事实的基线，带投递契约的机制轮
-  //（archive 整理轮 meta.deliverable.via=session_digest）**同样吃冻结段**——system 字节与基线轮一致，KV cache
+  // 冻结前缀 = 无 run 事实的基线，带投递契约的机制轮（archive 整理轮
+  // meta.deliverable.via=session_digest）**同样吃冻结段**——system 字节与基线轮一致，KV cache
   // 前缀命中；读 run meta 的段在契约轮按快照（基线值）出，载体可见性归机制入站指令（归档请求行正文写明
-  // 载体名与调用方式）。cr-1938 现场求值形态实测 cacheHit=0（system 在 history 之前，改 system = 其后
-  // history 缓存一并失效）。
-  it('cr-1942：带投递契约的机制轮吃冻结前缀——system 与基线轮字节一致；快照不变、下一用户轮仍冻结', async () => {
+  // 载体名与调用方式）。契约轮若现场求值则 cacheHit=0：system 在 history 之前，改 system 则其后
+  // history 缓存一并失效。
+  it('带投递契约的机制轮吃冻结前缀——system 与基线轮字节一致；快照不变、下一用户轮仍冻结', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
@@ -260,12 +258,12 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  it('§4 注入措辞锁定（diffFingerprints 纯函数——cr-947 起 tier/elevation 合并为 access 单类；cr-1082 起新指纹无 access 键）', () => {
+  it('注入措辞锁定（diffFingerprints 纯函数——tier/elevation 合并为 access 单类；新指纹无 access 键）', () => {
     const base: Record<string, string> = {
       provider: '', model: 'm', tools: 'read,write', toolMode: 'tc-base', browserTier: '',
       workspace: '', ptcSdk: 'h1', skills: '',
     };
-    // #1 工具集（cr-1114 批1：tools 漂移升 ③ 重算抢先——diff 句退役，零通知）
+    // #1 工具集（tools 漂移升 ③ 重算抢先，零通知）
     expect(diffFingerprints(base, { ...base, tools: 'read' }, { defaultWorkdir: '/w' }).notices)
       .toEqual([]);
     // #2 toolMode →tc-programmatic / →tc-none / →tc-base 恢复
@@ -282,7 +280,7 @@ describe('cr-888 singles system prompt 物化', () => {
       .toEqual(['[会话设置] 浏览器工具本会话已停用。']);
     expect(diffFingerprints({ ...base, browserTier: 'disabled' }, { ...base, browserTier: 'observe' }, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] 浏览器工具已恢复可用（档位 observe）。']);
-    // #4 issueSubmit（已随 issue 功能退役 cr-1794）：存量快照旧键变化不产生通知
+    // #4 issueSubmit（非指纹键，无消费面）：存量快照旧键变化不产生通知
     expect(diffFingerprints({ ...base, issueSubmit: 'disabled' }, base, { defaultWorkdir: '/w' }).notices)
       .toEqual([]);
     // #5 workspace 切换 / 移除
@@ -295,18 +293,18 @@ describe('cr-888 singles system prompt 物化', () => {
       .toEqual(['[会话设置] 技能 a 已卸载，其指引不再适用。']);
     expect(diffFingerprints({ ...base, skills: 'b' }, { ...base, skills: 'a,b' }, { defaultWorkdir: '/w' }).notices)
       .toEqual([]);
-    // #7 安全档位（cr-1082 起仅存量快照迁移：旧值在场 → 新缺键，一次性通知；两边缺席零噪声）
+    // #7 安全档位（仅存量快照迁移：旧值在场 → 新缺键，一次性通知；两边缺席零噪声）
     expect(diffFingerprints({ ...base, access: 'full-access' }, base, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] 安全档位已调整：full-access → 默认，部分工具调用将需要授权。']);
     expect(diffFingerprints(base, base, { defaultWorkdir: '/w' }).notices)
       .toEqual([]);
-    // #9 PTC_SDK 漂移（cr-1114 批1：ptcSdk 漂移升 ③ 重算抢先——diff 句退役，零通知）
+    // #9 PTC_SDK 漂移（ptcSdk 漂移升 ③ 重算抢先，零通知）
     expect(diffFingerprints({ ...base, ptcSdk: 'h1' }, { ...base, ptcSdk: 'h2' }, { defaultWorkdir: '/w' }).notices)
       .toEqual([]);
     // #10 扩展键
     expect(diffFingerprints(base, { ...base, 'ext.ui-theme': 'dark' }, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] ui-theme 已变化：无 → dark。']);
-    // 合并规则：多项变化 → 多句并列（一条 context 行）——tools 漂移句已退役
+    // 合并规则：多项变化 → 多句并列（一条 context 行）
     const multi = diffFingerprints(base, { ...base, tools: 'read', browserTier: 'disabled' }, { defaultWorkdir: '/w' });
     expect(multi.notices.length).toBe(1);
     // toolMode 连带的清单变化归 toolMode 一句
@@ -351,7 +349,7 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  it('预览镜像：previewSystemPrompt 读快照（正文域微调不出现在预览；段集新增按 cr-1866 改走注册面）；非 singles 会话预览走注册面', async () => {
+  it('预览镜像：previewSystemPrompt 读快照（正文域微调不出现在预览；段集新增走注册面）；非 singles 会话预览走注册面', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -359,7 +357,7 @@ describe('cr-888 singles system prompt 物化', () => {
       await conv.receiveEnvelope(msg(SID, 'r1', '第一问'), { fresh: true });
       const p1 = await conv.previewSystemPrompt(SID);
       expect(p1).toContain('[模型能力]'); // ENV_MODEL 段冻结进快照（树上真实段）
-      // cr-1866：注册面新增段 = 段集指纹变 → 预览不再镜像旧快照，改走注册面
+      // 注册面新增段 = 段集指纹变 → 预览不镜像旧快照，改走注册面
       //（新段可见；盘上快照不动——③ 重算仍是真实 run 入口的唯一重写通道）
       ctx.agentLoop.registerPromptSection({ name: 'TERMINOLOGY', text: '后注册段' }, 'test');
       const p2 = await conv.previewSystemPrompt(SID);
@@ -375,9 +373,9 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  // cr-1866 预览面陈旧检测：段集 / 段位相对注册面不符 → 预览改走注册面（不落盘）；
-  // 正文域微调仍镜像冻结正文（模型此刻看到的）；cr-944 前无指纹键的存量快照按陈旧处理。
-  it('cr-1866：快照段位漂移 / 无指纹键存量快照 → 预览走注册面；正文微调仍镜像；判定只读不落盘', async () => {
+  // 预览面陈旧检测：段集 / 段位相对注册面不符 → 预览改走注册面（不落盘）；
+  // 正文域微调仍镜像冻结正文（模型此刻看到的）；无指纹键的存量快照按陈旧处理。
+  it('快照段位漂移 / 无指纹键存量快照 → 预览走注册面；正文微调仍镜像；判定只读不落盘', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -405,7 +403,7 @@ describe('cr-888 singles system prompt 物化', () => {
       const view = await conv.previewSystemPromptView(SID);
       expect(view.sections.find((s) => s.name === 'TERMINOLOGY')?.order).toBe(130);
       expect(readPrefixSnapshot(ROOT, SID)!.settingsFingerprint.sectionOrders).toBe(snap1.settingsFingerprint.sectionOrders);
-      // cr-944 前存量快照：无 sectionSet / sectionOrders 键 → 按陈旧处理（注册面预览恒安全）
+      // 存量快照：无 sectionSet / sectionOrders 键 → 按陈旧处理（注册面预览恒安全）
       const legacy = { ...snap1, createdAt: created0, settingsFingerprint: { ...snap1.settingsFingerprint } as Record<string, string> };
       delete legacy.settingsFingerprint.sectionSet;
       delete legacy.settingsFingerprint.sectionOrders;
@@ -417,13 +415,13 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  it('cr-1658：存量快照冻结的已退役段（DATETIME）读面剔除——预览不再带出旧日期行；真实 run ③ 重算收编盘上快照', async () => {
+  it('存量快照冻结的 DATETIME 段读面剔除——预览不带出旧日期行；真实 run ③ 重算重写盘上快照', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { fibers, conv } = await bootTree('alpha');
     try {
       await conv.receiveEnvelope(msg(SID, 'r1', '第一问'), { fresh: true });
-      // 模拟 cr-1182 前物化的存量快照：段数组尾部冻结旧日期行，指纹为旧注册面
+      // 模拟旧物化的存量快照：段数组尾部冻结旧日期行，指纹为旧注册面
       const snap = readPrefixSnapshot(ROOT, SID)!;
       const legacy = {
         ...snap,
@@ -433,7 +431,7 @@ describe('cr-888 singles system prompt 物化', () => {
       fs.writeFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), JSON.stringify(legacy));
       expect(readPrefixSnapshot(ROOT, SID)!.sections.some((s) => s.name === 'DATETIME')).toBe(false);
       expect(await conv.previewSystemPrompt(SID)).not.toContain('[当前时间]');
-      // 真实 run：指纹 sectionTexts 键变 → ③ 重算，盘上快照收编（墓碑只兜读面窗口）
+      // 真实 run：指纹 sectionTexts 键变 → ③ 重算，盘上快照被重写（墓碑只兜读面窗口）
       await conv.receiveEnvelope(msg(SID, 'r2', '第二问'), { fresh: true });
       const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), 'utf-8')) as { sections: Array<{ name: string }> };
       expect(raw.sections.some((s) => s.name === 'DATETIME')).toBe(false);
@@ -457,8 +455,8 @@ describe('cr-888 singles system prompt 物化', () => {
       const broken = { ...snap, settingsFingerprint: { ...snap.settingsFingerprint } as Record<string, string> };
       delete broken.settingsFingerprint.model;
       const fsmod = await import('node:fs');
-      // cr-1100：快照落点分居 meta/prefix-snapshots/<sid>.json（cr-973 曾寄居
-      // meta/sessions/——被宿主 listIds 通配误收成幻影会话后分居）
+      // 快照落点 meta/prefix-snapshots/<sid>.json（与 meta/sessions/ 分居：
+      // 住 sessions 会被宿主 listIds 通配误收成幻影会话）
       fsmod.writeFileSync(path.join(ROOT, 'meta', 'prefix-snapshots', SID + '.json'), JSON.stringify(broken));
       await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
       expect(readPrefixSnapshot(ROOT, SID)!.settingsFingerprint.model).toBe('mock-1');
@@ -467,10 +465,10 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  // cr-1633：run 生效模型 = 信封显式 > 会话模型（conv-settings）> Agent 默认。事件信封
-  // 无 model 位——此前恒落 Agent 默认（restart_shell 续跑轮由另一档模型执行），且与
-  // 用户轮（会话模型）交替逐轮触发快照 ③ 重算（指纹 model 域变）。
-  it('cr-1633：会话模型对接事件轮 / 无 model 位的信封生效；快照指纹与 request.model 同值（不再交替重算）', async () => {
+  // run 生效模型 = 信封显式 > 会话模型（conv-settings）> Agent 默认。事件信封无
+  // model 位——若回落 Agent 默认，restart_shell 续跑轮由另一档模型执行，且与用户轮
+  // （会话模型）交替逐轮触发快照 ③ 重算（指纹 model 域变）。
+  it('会话模型对接事件轮 / 无 model 位的信封生效；快照指纹与 request.model 同值（不交替重算）', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     seedConvSettings(SID, { model: 'mock-2' });
@@ -494,7 +492,7 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  it('cr-1633：无人桶不受会话模型影响（cr-1083 conv-scope：残留值不压 Agent 配置）', async () => {
+  it('无人桶不受会话模型影响（残留值不压 Agent 配置）', async () => {
     seedAgent('alpha');
     const PAIR = 'alpha~beta';
     seedConvSettings(PAIR, { model: 'mock-2' });
@@ -507,10 +505,10 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  // cr-1865：工作区事实进正文（ENV_WORKDIR 段：工作目录 / Agent 私有工作区 / 穿透
-  // 白名单）——挂载变化从 ④ 通知升 ③ 重算（段正文携带挂载根 = sectionTexts 漂移），
-  // #5 工作区通知句在重算路径补发（切换事实正文表达不了），requestId 同 ④ 幂等键。
-  it('cr-1865：ENV_WORKDIR 段随会话挂载工作区进正文——挂载变化 ③ 重算 + #5 通知句照发、幂等', async () => {
+  // 工作区事实进正文（ENV_WORKDIR 段：工作目录 / Agent 私有工作区 / 穿透白名单）——
+  // 挂载变化走 ③ 重算（段正文携带挂载根 = sectionTexts 漂移），工作区通知句在重算
+  // 路径补发（切换事实正文表达不了），requestId 同幂等键。
+  it('ENV_WORKDIR 段随会话挂载工作区进正文——挂载变化 ③ 重算 + 工作区通知句照发、幂等', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
@@ -537,7 +535,7 @@ describe('cr-888 singles system prompt 物化', () => {
       await conv.receiveEnvelope(msg(SID, 'r3', '问三'), { fresh: true });
       expect(sysPrompts[2]).toBe(sysPrompts[1]);
       expect(noticesOf()).toHaveLength(1);
-      // 移除挂载 → 回落私有工作区，通知句同口径（#5 单源 workspaceNotice）
+      // 移除挂载 → 回落私有工作区，通知句同口径（单源 workspaceNotice）
       ws!.mounted = null;
       await conv.receiveEnvelope(msg(SID, 'r4', '问四'), { fresh: true });
       expect(sysPrompts[3]).toContain(`[工作目录] ${own}（`);
@@ -550,10 +548,10 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  // cr-2039：快照求值请求携带会话身份（sessionOrigin 与真实 run 同源——session.json.origin）。
-  // 按会话身份求值的段（审批档位的子任务 / 入向臂）此前在冻结快照里按标准链算，模型看到的
-  // 档位与门的实际裁决不一致。
-  it('cr-2039：会话身份进快照求值请求——按 sessionOrigin 求值的段冻结正确正文；身份变化 ③ 重算', async () => {
+  // 快照求值请求携带会话身份（sessionOrigin 与真实 run 同源——session.json.origin）。
+  // 按会话身份求值的段（审批档位的子任务 / 入向臂）若不携带身份，冻结快照按标准链算，
+  // 模型看到的档位与门的实际裁决不一致。
+  it('会话身份进快照求值请求——按 sessionOrigin 求值的段冻结正确正文；身份变化 ③ 重算', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
@@ -574,7 +572,7 @@ describe('cr-888 singles system prompt 物化', () => {
     }
   });
 
-  it('cr-2041：driftedKeysOf 只报差异键——值取短哈希、缺键记 ∅、无差异为空', () => {
+  it('driftedKeysOf 只报差异键——值取短哈希、缺键记 ∅、无差异为空', () => {
     const d = driftedKeysOf({ a: '1', b: 'same', c: 'x' }, { a: '2', b: 'same', d: 'y' });
     expect(d).toHaveLength(3); // a 变、c 移除、d 新增；b 同值不报
     expect(d[0]).toMatch(/^a [0-9a-f]{8}→[0-9a-f]{8}$/);
@@ -583,10 +581,10 @@ describe('cr-888 singles system prompt 物化', () => {
     expect(driftedKeysOf({ a: '1' }, { a: '1' })).toEqual([]);
   });
 
-  // cr-2041：对账先于物化——prepare 缝（host-face 契约对账的生产形态）在首 run 补注册的
-  // 段必须进首 run 的冻结快照；此前物化抢在 run() 入口的 prepare 之前，首 run 冻结旧面、
-  // 下一 run ③ 自愈（同代代码一次冷前缀——2026-12-26 压缩轮 0% 的机制侧来源）。
-  it('cr-2041：prepare 缝首 run 补注册的段进首 run 冻结快照——同代不得 ③', async () => {
+  // 对账先于物化——prepare 缝（host-face 契约对账的生产形态）在首 run 补注册的段
+  // 必须进首 run 的冻结快照；物化若抢在 run() 入口的 prepare 之前，首 run 冻结旧面、
+  // 下一 run 才 ③ 自愈（同代代码一次冷前缀）。
+  it('prepare 缝首 run 补注册的段进首 run 冻结快照——同代不得 ③', async () => {
     seedAgent('alpha');
     seedSingles(SID);
     const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');

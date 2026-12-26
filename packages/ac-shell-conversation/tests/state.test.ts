@@ -1,7 +1,6 @@
 // ============================================================
-// ac-shell-conversation 状态机单测（M3.4 验收）：投递方式三值决策表 /
-// 串行化门 / 控制面不入 inbox
-// cr-1542：delivery 单轴（steer / queue / silent）取代 lane + placement + budget。
+// ac-shell-conversation 状态机单测：投递方式三值决策表（delivery 单轴：
+// steer / queue / silent）/ 串行化门 / 控制面不入 inbox
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { ConversationMachine } from '../src/state.ts';
@@ -12,14 +11,14 @@ const msg = (sender: string, requestId: string, extra: Partial<PlanInput> = {}):
   kind: 'message', sender, requestId, admitted: true, delivery: 'queue', ...extra,
 });
 
-describe('投递决策（cr-1542 三值决策表）', () => {
+describe('投递决策（三值决策表）', () => {
   it('idle + 三值 → run（silent 除外）', () => {
     for (const delivery of ['steer', 'queue'] as Delivery[]) {
       expect(new ConversationMachine('alpha').plan(msg('user', 'r-' + delivery, { delivery }))).toEqual({ action: 'run' });
     }
   });
 
-  it('grant / revoke → ledger-only（A4 不进 inbox；receipt 词随 cr-1520 批 E 退役）', () => {
+  it('grant / revoke → ledger-only（控制面不进 inbox）', () => {
     const m = new ConversationMachine('alpha');
     expect(m.plan({ kind: 'grant', sender: 'user', requestId: 'r2', admitted: true, delivery: 'queue' }))
       .toEqual({ action: 'ledger-only', reason: 'control' });
@@ -64,7 +63,7 @@ describe('busy 路由（steer / queue）', () => {
     expect(m.state().queuedTurns).toBe(1);
   });
 
-  it('steer 在 idle 时开新轮（忙即注 / 闲即跑的决策归状态机，cr-1367 B3.1）', () => {
+  it('steer 在 idle 时开新轮（忙即注 / 闲即跑的决策归状态机）', () => {
     const m = new ConversationMachine('alpha');
     expect(m.plan(msg('user', 'r1', { delivery: 'steer' }))).toEqual({ action: 'run' });
     m.runStarted('run-1');
@@ -78,7 +77,7 @@ describe('busy 路由（steer / queue）', () => {
     m.plan(msg('user', 'r1', { delivery: 'queue' }));
     m.plan(msg('user', 'r2', { delivery: 'queue' }));
     expect(m.state().queuedTurns).toBe(2);
-    // cr-1543：runSettled 只清门 + 报有货；取件归消费方（removeQueued 逐条）
+    // runSettled 只清门 + 报有货；取件归消费方（removeQueued 逐条）
     expect(m.runSettled()).toBe(true);
     expect(m.state().busy).toBe(false);
     expect(m.queued().map((q) => q.id)).toEqual(['r1', 'r2']);
@@ -87,7 +86,7 @@ describe('busy 路由（steer / queue）', () => {
     expect(m.runSettled()).toBe(false);
   });
 
-  it('cr-1543：清门后队列原位保留——消费方按快照批量取件，未取的不丢', () => {
+  it('清门后队列原位保留——消费方按快照批量取件，未取的不丢', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0'));
     m.runStarted('run-1');
@@ -103,7 +102,7 @@ describe('busy 路由（steer / queue）', () => {
     expect(m.state().queuedTurns).toBe(0);
   });
 
-  it('cr-627 requeue 补入队尾（steer 落空转投）；条目随行 conversationId', () => {
+  it('requeue 补入队尾（steer 落空转投）；条目随行 conversationId', () => {
     const m = new ConversationMachine('alpha');
     m.plan(msg('user', 'r0', { conversationId: 'c0' }));
     m.runStarted('run-1');

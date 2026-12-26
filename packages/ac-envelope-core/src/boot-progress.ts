@@ -1,11 +1,11 @@
 // ============================================================
-// boot-progress.ts —— 壳 boot 进度文件（协议离 stdio 批 1/2，cr-1125）
+// boot-progress.ts —— 壳 boot 进度文件
 //
-// shell-protocol-off-stdio-plan §2.1：boot.rows.ready / plugin.load-failed /
-// fingerprint.root 三类 stdout TSV 信号的落盘承接形态。单文件覆写（§八
-// 裁决：temp + rename 原子写，宿主读无流语义负担）。
+// 承接 shell-protocol-off-stdio-plan：boot.rows.ready / plugin.load-failed /
+// fingerprint.root 三类 stdout TSV 信号的落盘形态。单文件覆写（temp + rename
+// 原子写，宿主读无流语义负担）。
 //
-// 代际校验（调研缺口钉补）：bootId 必填——壳退出不清文件，宿主只采信
+// 代际校验：bootId 必填——壳退出不清文件，宿主只采信
 // 与 activation.lock 同 bootId 的进度（上代残留文件不得误判本代节拍）。
 // 零 cordis 依赖。
 // ============================================================
@@ -26,11 +26,11 @@ export interface BootProgress {
   writtenAt: string;
   /** 行集装配完成行数（boot.rows.ready 承接） */
   rows?: number;
-  /** 主体指纹根（fingerprint.root 承接，R-7 对拍） */
+  /** 主体指纹根（fingerprint.root 承接） */
   fingerprintRoot?: string;
   /** 装载失败清单（plugin.load-failed 承接） */
   pluginLoadFailures?: PluginLoadFailure[];
-  /** activation 锁接管凭据（cr-1255：判死因子快照——pid 死/租约超限等） */
+  /** activation 锁接管凭据（判死因子快照——pid 死/租约超限等） */
   lockTakeover?: string;
 }
 

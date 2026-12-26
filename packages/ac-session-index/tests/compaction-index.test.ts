@@ -1,5 +1,5 @@
 // ============================================================
-// compaction-index.test.ts —— 压缩回收后的索引对账（cr-974 §2.3/S5）
+// compaction-index.test.ts —— 压缩回收后的索引对账
 // 归档重写（shrink）+ compaction 事件追加后：refreshConversation 首刷
 // 必须 loud 重建（rebuilt 命中该文件），再刷幂等（零追加零重建）。
 // ============================================================
@@ -16,7 +16,7 @@ const ROOT = ROOT0;
 beforeEach(() => { fs.rmSync(ROOT, { recursive: true, force: true }); fs.mkdirSync(ROOT, { recursive: true }); });
 afterEach(() => { fs.rmSync(ROOT, { recursive: true, force: true }); });
 
-describe('压缩回收后的索引对账（cr-974）', () => {
+describe('压缩回收后的索引对账', () => {
   it('归档重写 → 首刷重建、再刷幂等；指纹随重写翻转', async () => {
     const uuid = 'conv-ci';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
@@ -51,7 +51,7 @@ describe('压缩回收后的索引对账（cr-974）', () => {
     }
   });
 });
-describe('cr-1160 压缩 V2 索引面（generation/est_tokens/compactions）', () => {
+describe('压缩 V2 索引面（generation/est_tokens/compactions）', () => {
   const uuid = 'conv-v2-idx';
   it('单事件入 compactions 表 + 单事件行不进 records 聚合 + 活跃代合计', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
@@ -110,7 +110,7 @@ describe('cr-1160 压缩 V2 索引面（generation/est_tokens/compactions）', (
     }
   });
 });
-describe('cr-1160 est_tokens 口径同源（subcall 不计）', () => {
+describe('est_tokens 口径同源（subcall 不计）', () => {
   it('run_code 子调用结果行不计入活跃代估算（与 replayTokensOf 同源）', async () => {
     const uuid = 'conv-subcall';
     const w = new LedgerWriter(sessionDir(ROOT, 'gamma', uuid), { participants: ['gamma', 'user'], kind: 'user' });
@@ -138,7 +138,7 @@ describe('cr-1160 est_tokens 口径同源（subcall 不计）', () => {
     }
   });
 });
-describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）', () => {
+describe('旧三连索引面（聚合白名单 + 摘要长度回填）', () => {
   it('compaction/* 三行全不入 records；摘要长度经 summary→end 回填；代数不重复推进', () => {
     const uuid = 'conv-legacy-tri';
     const dir = sessionDir(ROOT, 'alpha', uuid);
@@ -175,7 +175,7 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     }
   });
 
-  it('boundary_seq 回落：end 行缺 boundarySeq → 取自身 seq（cr-974 原语义）', () => {
+  it('boundary_seq 回落：end 行缺 boundarySeq → 取自身 seq', () => {
     const uuid = 'conv-boundary-fallback';
     const dir = sessionDir(ROOT, 'gamma', uuid);
     fs.mkdirSync(dir, { recursive: true });
@@ -185,7 +185,7 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
       { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: Date.parse('2026-11-19T08:00:01.000Z'), seq: 1 },
       { type: 'compaction/start', run: 'c1', ts, seq: 2 },
       { type: 'compaction/summary', run: 'c1', summary: '此前，概要。', ts, seq: 3 },
-      // 现场形态：end 行显式写 boundarySeq:0（老 writer 实证——admin~admin 4 代全 0）
+      // end 行显式写 boundarySeq:0（老 writer 形态——admin~admin 4 代全 0）
       { type: 'compaction/end', run: 'c1', boundarySeq: 0, ts, seq: 42 },
     ];
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
@@ -255,7 +255,7 @@ describe('cr-1160 旧三连索引面（聚合白名单 + 摘要长度回填）',
     }
   });
 });
-describe('cr-2017 est_tokens 计入图片附件（与 replayTokensOf 同口径）', () => {
+describe('est_tokens 计入图片附件（与 replayTokensOf 同口径）', () => {
   const CONV = 'conv-img-est';
   const DB = path.join(ROOT, 'index', 'session-index.db');
   const probe = <T>(sql: string, ...params: unknown[]): T => {

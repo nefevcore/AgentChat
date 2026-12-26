@@ -1,33 +1,27 @@
 // ============================================================
-// groups.ts —— 群配置纯读面（cr-712 从 ac-host-rows/groups-row 下沉）
+// groups.ts —— 群配置纯读面
 //
-// 收录判据（index 头同款）：groups/<gid>/group.json 的读侧词汇现由
-// 宿主 groups 行与壳侧 group 垫片（ac-shell-rows shims）两处消费——
-// 垫片若 import 宿主行包即壳→宿主反向依赖，随 owning 行导出必成环，
-// 故下沉纯库（memberStreamKey/GROUP_HINT_META 先例；cr-1562 成员流键
-// 判定 memberStreamGroupOf 同入）。写面（writeConfig/扇出/RPC）仍归宿主
+// 收录判据（index 头同款）：群配置（meta/groups/<gid>/group.json，兼容窗
+// 回落旧位置）的读侧词汇现由宿主 groups 行与壳侧 group 垫片
+// （ac-shell-rows shims）两处消费——垫片若 import 宿主行包即壳→宿主反向
+// 依赖，随 owning 行导出必成环，故下沉纯库（与 memberStreamKey /
+// GROUP_HINT_META 同理）。写面（writeConfig/扇出/RPC）仍归宿主
 // groups 行——本库只收「会成环的那一小块」。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 /**
- * 群聊行为契约（M26 主线验证有效——cr-712 自退役 src/ac-group 单源
- * 复活，文案冻结：修改需过真实群沉默率/回复质量验收）。经 loop/
+ * 群聊行为契约（文案冻结：修改需过真实群沉默率 / 回复质量检验）。经 loop/
  * before-run 注入群会话 run 的决策点：成员被群消息唤起后，回复走
  * send_group 主动发言；回声由本契约调控（无话可说保持沉默、不刷屏）。
  * per-Agent 覆盖：settings['group'].contractText（消费方 messaging-tools
- * contractFor 同主线语义）。
+ * contractFor 同语义）。
  *
- * cr-1550 重申（文案解冻）：「直接输出文本不会发送到群聊」在 M26 为真、
- * cr-712 终稿回投+成员流合并期间为假（终稿直答在群里可见——模型轨迹
- * 习得「直答有效」）、cr-1547 终稿不进群账本后复真。
- *
- * cr-1557 通讯系统视角（用户裁决）：实测 cr-1550 文案对 news/neko 仍直答
- * ——归档清空上下文后依旧，说明「终稿 ≠ 群消息」是实现细节视角，模型
- * 不按实现思考。改为先锚定「当前处于群聊通讯系统」（通讯介质认知），
- * 再讲通道（send_group 发给群成员：Agent 与用户）与静默许可，不提终稿 /
- * 工作总结 / run 等平台内部词。
+ * 措辞约束：先锚定「当前处于群聊通讯系统」（通讯介质认知），再讲通道
+ * （send_group 发给群成员：Agent 与用户）与静默许可；不提终稿 / 工作总结 /
+ * run 等平台内部词——「终稿 ≠ 群消息」是实现细节视角，模型不按实现思考，
+ * 按实现措辞会让人误以为直接输出也算发言。
  */
 export const GROUP_CONTRACT_TEXT =
   '当前处于群聊：成员包括其他 Agent 和用户。发言只能调用工具 send_group（送达全体成员）；不经工具调用的输出不会发进群聊，无人看到。'
@@ -78,7 +72,7 @@ export function readGroupConfig(dataRoot: string, gid: string): GroupConfig | nu
 }
 
 /**
- * 群成员流键判定（cr-1562）：pair 形键的左段是在册群、右段是其成员 → 该群；
+ * 群成员流键判定：pair 形键的左段是在册群、右段是其成员 → 该群；
  * 其余一律 null。键面不可辨公理（a~b 与 gid~member 同形）——语义问名册，
  * 不问键面。消费方：壳 GroupShim.isMemberStream（群档登记面）、ledger
  * historyMessagesFor（群成员流回放补说话人标注）。
@@ -92,7 +86,7 @@ export function memberStreamGroupOf(dataRoot: string, key: string): GroupConfig 
 }
 
 /**
- * 群成员流回放的说话人标注（cr-1562 / cr-1563）：`[成员 <显示名> (<id>)] `
+ * 群成员流回放的说话人标注：`[成员 <显示名> (<id>)] `
  * ——显示名缺席回落 `[成员 <id>] `；user 端点同款（用户也是群成员，
  * 其显示名住 agents/user/agent.json，与成员同一读面）。标注是回放投影层
  * 的知识（账本行落裸正文——IM 视图 / 轨迹视图不受影响）；词形与
@@ -105,7 +99,7 @@ export function groupSpeakerLabelOf(agentId: string, displayName?: string): stri
 }
 
 /**
- * 帖文是否 `@` 了给定名字之一（cr-1650 群节奏引导的提及判定；@ 紧贴全名，
+ * 帖文是否 `@` 了给定名字之一（群节奏引导的提及判定；@ 紧贴全名，
  * id 与显示名皆可——群内称呼约定用显示名）。群广播把每条帖扇给全体成员
  * （被唤醒 ≠ 被点名）——判出「这几条里几条真的在叫我」归群域消费方。
  */
@@ -114,14 +108,13 @@ export function groupPostMentions(content: string, names: string[]): boolean {
 }
 
 // ============================================================
-// 群节奏档位（cr-1728；cr-1731 刻度改 token；cr-1733 刻度改计费口径）——刻度 =
-// 窗内群 token 的**计费等效量**（以缓存未命中输入价为 1）。
+// 群节奏档位——刻度 = 窗内群 token 的**计费等效量**（以缓存未命中输入价为 1）。
 // 帖数只数「说了几句」，数不出上下文大小：风暴期单 run 上下文越滚越大，同样
 // 的帖数花的钱差数倍。token 总量又数不出钱：群内缓存命中 97–99%，命中价是
-// 未命中价的 1/50、输出价是 4 倍——2026-11-24 至 2026-12-12 群累计 16 亿 token
-// 里计费等效只有 1.9 亿（12%）。档位词汇现由壳侧会话行（失控档唤醒熔断 + 引导
-// 行分档）与群垫片（send_group 回执的冷却说明）两处消费：垫片 import 会话行包
-// 会多出一条行间依赖，故与群配置读面同册下沉纯库。
+// 未命中价的 1/50、输出价是 4 倍——群累计 16 亿 token 里计费等效只有 1.9 亿
+// （12%）。档位词汇由壳侧会话行（失控档唤醒熔断 + 引导行分档）与群垫片
+// （send_group 回执的冷却说明）两处消费：垫片 import 会话行包会多出一条行间
+// 依赖，故与群配置读面同册下沉纯库。
 // ============================================================
 
 /** 群节奏窗（近窗群 token 消耗的统计窗）——行文「近 1 小时」由此派生 */
@@ -137,9 +130,8 @@ export const GROUP_RHYTHM_WEIGHTS_DEFAULT = { cacheHit: 0.02, completion: 4 } as
 
 /**
  * 群节奏失控线缺省（窗内群计费等效 token；settings.group.rhythmTokenThreshold
- * 覆盖）。实测（四成员群 2026-11-24 至 2026-12-12 的 11 个活动段，按真实读面
- * GroupShim.recentSpend 逐 run 收束时刻回放）：非风暴段窗内峰值 ≤ 0.914M，
- * 风暴段 ≥ 1.424M——1M 恰分开两类。
+ * 覆盖）。标定依据（四成员群 11 个活动段，按 GroupShim.recentSpend 逐 run
+ * 收束时刻回放）：非风暴段窗内峰值 ≤ 0.914M，风暴段 ≥ 1.424M——1M 恰分开两类。
  */
 export const GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT = 1_000_000;
 
@@ -189,9 +181,9 @@ export function groupRhythmTierOf(cost: number, threshold: number): GroupRhythmT
 }
 
 /**
- * 群配置写口（原子写 meta/groups/<gid>/group.json——写侧恒新位置）。
- * cr-1209 下沉：宿主 groups 行（create/join/leave/rename 等写点）与 agent 删除
- * 级联（成员移出名册）两处共用——各写一份原子写序必走散。
+ * 群配置写口（原子写 meta/groups/<gid>/group.json——写侧恒新位置）：宿主
+ * groups 行（create/join/leave/rename 等写点）与 agent 删除级联（成员移出
+ * 名册）两处共用——各写一份原子写序必走散。
  */
 export function writeGroupConfig(dataRoot: string, group: GroupConfig): void {
   assertGid(group.id);

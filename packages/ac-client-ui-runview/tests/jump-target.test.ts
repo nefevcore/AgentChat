@@ -1,6 +1,6 @@
 // ============================================================
-// jump-target.test.ts —— 运行中条目 → 主区跳转目标（cr-1534 single 分支
-// 用户会话门控）：uuid 键三态同形，子 Agent / Agent 间任务会话的运行行不走
+// jump-target.test.ts —— 运行中条目 → 主区跳转目标（single 分支用户
+// 会话门控）：uuid 键三态同形，子 Agent / Agent 间任务会话的运行行不走
 // single 视角（不在 singles 清单——入口在子Agent / 任务小节的只读视角）。
 // ============================================================
 // @vitest-environment jsdom
@@ -12,7 +12,7 @@ const CHILD_UUID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000032';
 const entry = (convKey: string, kind: RunsRunningEntry['kind'], agentId = 'alpha'): RunsRunningEntry => ({ convKey, kind, agentId, startedAt: 0 });
 const known = new Set([USER_SINGLE]);
 
-describe('jumpTargetOf（cr-1534）', () => {
+describe('jumpTargetOf', () => {
   it('single：用户会话（清单在场）可跳；子 Agent / 任务 uuid 不可跳（null）', () => {
     expect(jumpTargetOf(entry(`single~${USER_SINGLE}`, 'single'), 'user', (id) => known.has(id))).toEqual({ kind: 'single', id: USER_SINGLE });
     expect(jumpTargetOf(entry(`single~${CHILD_UUID}`, 'single'), 'user', (id) => known.has(id))).toBeNull();

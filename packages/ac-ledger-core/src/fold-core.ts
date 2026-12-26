@@ -1,5 +1,5 @@
 // ============================================================
-// fold-core.ts —— 会话折叠纯核（cr-1245 B1 自 ac-ledger fold.ts 拆入）
+// fold-core.ts —— 会话折叠纯核（自 ac-ledger fold.ts 拆入）
 //
 // 解释权单源的纯半边：SessionFold 合并模型（facts 合入——fs 枚举归
 // ac-ledger foldSession 壳）、压缩边界谓词族（rowShadowedBy/foldSummaryOf/
@@ -24,7 +24,7 @@ interface StepAcc {
   firstCallAt?: number;
   meter?: StepMeter;
   stepId?: string;
-  /** 段序（cr-1804：0 = 原段；续跑新段 > 0——步身份键加缀） */
+  /** 段序（0 = 原段；续跑新段 > 0——步身份键加缀） */
   seg: number;
   firstTs?: number;
   firstSeq?: number;
@@ -32,14 +32,13 @@ interface StepAcc {
 import type { StepMeter } from './events-core.ts';
 
 /**
- * 步桶键派生（cr-1804；foldStepsOf / resumeFromFacts 共用）。cr-667 原地续跑
- * 同 runId 且 loop 步计数曾从 0 重起 → 同 run 内 step 序号回落/重复，按序号
- * 归桶把两段并成一步（续跑终稿埋进旧步正文、末步变中断前口述——前端按
- * 「末步正文 = 终稿」取值即丢终稿）。写面已改步序续接（LoopRunRequest.stepBase）；
- * 本面兜存量：步序回落（step < 段内已见最大）或 同步号异步时刻 = 新段开桶。键 =
- * 段序:步序。时刻判据依赖写面不变量「同一步相位行恒同 timestamp」——step/* 行全部
- * 写方保证：journalStep 单次调用单戳、segment-normalize 按步取 at、eventToV2Row
- * 保原戳；缺戳归 0 不拆。新写方须维持此不变量（否则同步会被误拆）。
+ * 步桶键派生（foldStepsOf / resumeFromFacts 共用）。同 runId 原地续跑时
+ * loop 的步计数从 0 重起 → 同 run 内 step 序号回落/重复，按序号归桶会把
+ * 两段并成一步（续跑终稿埋进旧步正文、末步变中断前口述——前端按「末步
+ * 正文 = 终稿」取值即丢终稿）。步序回落（step < 段内已见最大）或同步号
+ * 异步时刻 = 新段开桶。键 = 段序:步序。时刻判据依赖写面不变量「同一步
+ * 相位行恒同 timestamp」——step/* 行全部写方保证：journalStep 单次调用
+ * 单戳、segment-normalize 按步取 at、eventToV2Row 保原戳；缺戳归 0 不拆。
  * 有态：按事件序逐个调用；同一事件流的两遍遍历须各用独立实例或定档复用。
  */
 export function stepBucketKeyer(): (ev: { step: number; timestamp?: number }) => string {
@@ -71,7 +70,7 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
   const durations = new Map<string, number>();
   const subcallKids: Array<{ toolCallId: string; name?: string; arguments?: string; result: unknown; seq?: number }> = [];
   const acc = new Map<string, StepAcc>();
-  const keyOf = stepBucketKeyer(); // cr-1804：同 runId 续跑新段开桶
+  const keyOf = stepBucketKeyer(); // 同 runId 续跑新段开桶
   let order = 0;
   for (const ev of f.events) {
     if (ev.kind === 'inject') continue;
@@ -119,7 +118,7 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
       const content = s.content.join('');
       const reasoning = s.reasoning.join('');
       const calls = s.calls.map((tc) => {
-        // 中止/错误步同判（cr-1042）：aborted = 流不完整（中止或中途失败），
+        // 中止/错误步同判：aborted = 流不完整（中止或中途失败），
         // 调用从未开始；interrupted/error 收束下的完整步 = 结果未知
         const synth = finish !== undefined && finish !== 'completed'
           ? (s.meter?.aborted === true ? { ok: false, error: 'TOOL_NOT_STARTED' } : { ok: false, error: 'TOOL_OUTCOME_UNKNOWN' })
@@ -134,12 +133,12 @@ export function foldStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): { ste
       }).flat();
       return {
         content,
-        // cr-1804：续跑新段步身份键加段缀——同 run 内与原段同号步不撞（前端键控配对）
+        // 续跑新段步身份键加段缀——同 run 内与原段同号步不撞（前端键控配对）
         ...(s.stepId !== undefined ? { stepId: s.seg > 0 ? `${s.stepId}~${s.seg}` : s.stepId } : {}),
         ...(s.firstTs !== undefined ? { ts: s.firstTs } : {}),
         ...(s.firstSeq !== undefined ? { seq: s.firstSeq } : {}),
         ...(reasoning !== '' ? { reasoning } : {}),
-        // 步内相位序（cr-946 渲染契约保留；v2 起 = 事件序推导，字段退役于写面）
+        // 步内相位序（渲染契约保留；由事件序推导，写面不落盘）
         ...(s.firstContentAt !== undefined && s.firstCallAt !== undefined && s.firstContentAt < s.firstCallAt ? { textBeforeTools: true } : {}),
         ...(s.meter?.aborted === true ? { aborted: true } : {}),
         ...(s.reasoningMs !== undefined ? { reasoningMs: s.reasoningMs } : {}),
@@ -173,14 +172,14 @@ export interface SessionFold {
   version: number;
   /** 最新压缩事实（多域取边界最大者——对桶跨域压缩的保守归并；兼容面） */
   compaction?: CompactionFacts;
-  /** 全部压缩代（cr-1160 P2：多轮边界叠加——按域并入，代序 = 各域入列序；
+  /** 全部压缩代（多轮边界叠加——按域并入，代序 = 各域入列序；
    *  rowShadowedBy 谓词的事实源） */
   compactions: CompactionFacts[];
 }
 
 /**
- * facts 合入 fold（cr-1245 B1 自 foldSession 抽纯核——fs 枚举归 ac-ledger
- * foldSession 壳：shell 传 [dir] 单域，宿主传 conversationDirs 全域序）。
+ * facts 合入 fold（自 foldSession 抽纯核——fs 枚举归 ac-ledger foldSession
+ * 壳：shell 传 [dir] 单域，宿主传 conversationDirs 全域序）。
  */
 export function foldFromFacts(fold: SessionFold, facts: DomainFacts): void {
   const domain = facts.domain;
@@ -198,23 +197,23 @@ export function foldFromFacts(fold: SessionFold, facts: DomainFacts): void {
   for (const [run, rf] of facts.runs) fold.runs.set(run, { ...rf, domain });
 }
 
-/** 空 fold（foldSession 壳的初始形态——cr-1245 B1 参数化） */
+/** 空 fold（foldSession 壳的初始形态） */
 export function emptyFold(): SessionFold {
   return { domains: [], factsOf: new Map(), speech: [], contexts: [], runs: new Map(), version: 1, compactions: [] };
 }
 
 /**
- * 行是否被压缩边界 shadow（cr-1160 P2 三级裁决谓词——单源）：
- *  ⓪ 时刻放行前置（cr-1156 不变量）：行落账时刻晚于压缩收束时刻 → 恒 kept
+ * 行是否被压缩边界 shadow（三级裁决谓词——单源）：
+ *  ⓪ 时刻放行前置（不变量）：行落账时刻晚于压缩收束时刻 → 恒 kept
  *    （物理重写后 writer 重启小 seq 空间，seq 比较只对事件前 shadowed 前缀
- *    负责；位置维判定前先放行事件后落账行——admin~user 现场形态）；
+ *    负责；位置维判定前先放行事件后落账行）；
  *  ① 位置维（行有 seq）：seq ≤ boundarySeq → shadowed；
  *  ② 时刻维（行无 seq、行有数字 timestamp）：timestamp ≤ endTs → shadowed；
  *  ③ 文件位置维（v1 无 seq 无数字 ts 行的兜底）：调用方已知该行在文件中
  *     出现于 compaction 事件行之前（beforeEvent = true）→ shadowed；
  *     未给 → kept（保守放行——与既有口径等价）。
  *
- * 整理轮残留（row.residue，cr-1702）：落在压缩收束时刻之前 → shadowed。
+ * 整理轮残留（row.residue）：落在压缩收束时刻之前 → shadowed。
  * 带 seq 的行只按 seq 判，而残留（归档整理请求行 + 整理轮自身的行）在
  * 时间线末尾、seq 恒大于边界——边界取自归档集，残留在保留尾部——按 seq
  * 判永不出清，压缩后仍占活跃上下文。残留是压缩的机制材料，随它触发的
@@ -231,12 +230,12 @@ export function rowShadowedBy(
   if (typeof row.timestamp === 'number' && boundary.endTs > 0) return row.timestamp <= boundary.endTs;
   return beforeEvent === true;
 }
-/** 任一代边界命中即 shadow（cr-2006：多轮叠加判定的组合口——inject 行 / 伪行步过滤的公共形） */
+/** 任一代边界命中即 shadow（多轮叠加判定的组合口——inject 行 / 伪行步过滤的公共形） */
 export function shadowedByAny(row: { seq?: number; timestamp?: number }, boundaries: CompactionFacts[]): boolean {
   return boundaries.some((b) => rowShadowedBy(row, b));
 }
 
-/** 步事件归集（cr-2006）：run 事件流按步号**首见序**归集——相位行 + 经 toolCallId
+/** 步事件归集：run 事件流按步号**首见序**归集——相位行 + 经 toolCallId
  *  归位的 host tool-call-result（子调用卡不进回放，不参与）。trajectoryOfFacts 槽位序、
  *  foldStepsOf 开桶序、估算侧伪行 steps 序三者同此首见序——步级过滤按它对齐。 */
 function stepEventsOf(rf: RunFactsV2): Map<number, Array<{ seq?: number; timestamp?: number }>> {
@@ -258,21 +257,21 @@ function stepEventsOf(rf: RunFactsV2): Map<number, Array<{ seq?: number; timesta
   return byStep;
 }
 
-/** 步首见序（cr-2006）：伪行 steps 与事件槽位的对齐键（foldStepsOf 跳过 inject/result 后按首见开桶） */
+/** 步首见序：伪行 steps 与事件槽位的对齐键（foldStepsOf 跳过 inject/result 后按首见开桶） */
 export function firstSeenStepOrderOf(rf: RunFactsV2): number[] {
   return [...stepEventsOf(rf).keys()];
 }
 
 /**
- * 步级 shadow 判定（cr-2006）：步是最小出清单元——相位行与其 tool-call-result 的
+ * 步级 shadow 判定：步是最小出清单元——相位行与其 tool-call-result 的
  * seq / 时刻全部落在同一边界内才整步出清；边界落在步中间（tool-call 已过界、result
  * 未过）= 整步保留，不拆 tool 对（回放与物理回收同判）。返回 step → 是否出清（缺席 =
  * 保留；无 seq 无时刻的 v1 事件经 rowShadowedBy 保守放行）。
  *
  * 跨压缩代的 run（终稿在边界后、起步在边界前）由此兑现「前半由摘要承载、后半由
- * 轨迹承载」（cr-1982 原提案；裁决 ⑥「轨迹必须完整」的真病因是在飞 run 行被物理
- * 回收致伪行缺步——由回收集排除在飞 run 解，不在回放侧整轮放行）；整 run 在边界前
- * 的仍由 runShadowedOf / 槽位 seq 整轮出清。
+ * 轨迹承载」（「轨迹必须完整」的真正约束：在飞 run 行若被物理回收会致伪行缺步
+ * ——由回收集排除在飞 run 解，不在回放侧整轮放行）；整 run 在边界前的仍由
+ * runShadowedOf / 槽位 seq 整轮出清。
  */
 export function stepShadowMapOf(rf: RunFactsV2, boundaries: CompactionFacts[]): Map<number, boolean> {
   const out = new Map<number, boolean>();
@@ -287,7 +286,7 @@ export function stepShadowMapOf(rf: RunFactsV2, boundaries: CompactionFacts[]): 
 }
 
 /**
- * 边界对齐步末（cr-2006）：行级切点落在某步中间（min ≤ boundary < max）→ 退到该步
+ * 边界对齐步末：行级切点落在某步中间（min ≤ boundary < max）→ 退到该步
  * 首行之前——整步保留，与 stepShadowMapOf 同判；物理回收集 = seq ≤ boundary 的行，
  * 搬走半个步会在事实面拆散 tool 对。在飞 run 的末步 result 尚未落账——视为无上界
  * （此刻任何切进它的切点都在步中间）。多 run / 交错行：循环回退直到不再切任何步
@@ -315,10 +314,10 @@ export function snapBoundaryToStep(boundary: number, facts: Pick<DomainFacts, 'r
   return Math.max(0, b);
 }
 
-/** V3 归档摘要行 source 词（cr-1189）——archive-summary context 行判别键 */
+/** 归档摘要行 source 词——archive-summary context 行判别键 */
 export const ARCHIVE_SUMMARY_SOURCE = 'archive-summary';
 
-/** V3 归档整理请求行 source 词（cr-1189）——archive-review-request context 行判别键 */
+/** 归档整理请求行 source 词——archive-review-request context 行判别键 */
 export const ARCHIVE_REVIEW_REQUEST_SOURCE = 'archive-review-request';
 
 /** 整理轮机制信封 requestId 前缀（archive 行生成——run 键 = 'run-' + requestId） */
@@ -328,7 +327,7 @@ export const ARCHIVE_REVIEW_REQUEST_PREFIX = 'archive-run-';
 export const ARCHIVE_REVIEW_RUN_PREFIX = 'run-' + ARCHIVE_REVIEW_REQUEST_PREFIX;
 
 /**
- * 归档整理轮残留（cr-1702）：请求注入行 + 整理轮自身的行（步事件 / 终稿 /
+ * 归档整理轮残留：请求注入行 + 整理轮自身的行（步事件 / 终稿 /
  * run-end / 轨迹伪行）。它们是压缩的机制材料——产物只有摘要行，回放与计量
  * 随它触发的那一代压缩出清：请求行走 rowShadowedBy 的 residue 标记，整理轮
  * 走 archiveReviewRunShadowed 整轮判。
@@ -339,14 +338,14 @@ export function isArchiveReviewResidue(x: { source?: unknown; run?: unknown }): 
 }
 
 /**
- * 压缩合成 run 的 runId 中缀（cr-1885 词汇单源）：archive 行落 compaction 事件时
+ * 压缩合成 run 的 runId 中缀（词汇单源）：archive 行落 compaction 事件时
  * 同刻收束的占位 run——`<ts>-compaction-<uuid>`（ts = 归档请求时刻）。它是账本的
  * 机制材料（事件 / 回放代际标记），不是会话内容。
  */
 export const COMPACTION_RUN_INFIX = '-compaction-';
 
 /**
- * 压缩合成 run 判别（cr-1885）：宿主未读计数不计它——机制维护面，与整理轮
+ * 压缩合成 run 判别：宿主未读计数不计它——机制维护面，与整理轮
  *（isArchiveReviewResidue）同族。前缀必须是时间戳：普通 run 的 requestId 来自
  * 调用方，含同形中缀不算。
  */
@@ -357,13 +356,13 @@ export function isCompactionRun(run: unknown): boolean {
 }
 
 /**
- * 整理轮 run 级出清判据（cr-1702）：起步时刻不晚于某代压缩收束时刻 → 整轮
+ * 整理轮 run 级出清判据：起步时刻不晚于某代压缩收束时刻 → 整轮
  * 随该代出清。起步时刻 = 首条带时刻的非结果事实 / 聚合步 ts；步事件已随
  * 归档段搬走时（主日志只剩终稿与 run-end）回落收束时刻——收束早于压缩
  * 收束，起步必然更早。不按末事实判：整理轮若在压缩收束后仍有落账（超窗
  * 兜底时仍在途），其后半不该留在下一代回放里——产物（摘要行）另有单源，
- * 轨迹只是提交过程。非整理轮的 run 仍按末事实判整轮出清；跨压缩代的 run 自 cr-2006
- * 起按步级出清（stepShadowMapOf——前半由摘要承载、后半由轨迹承载），不经过本判据。
+ * 轨迹只是提交过程。非整理轮的 run 仍按末事实判整轮出清；跨压缩代的 run
+ * 按步级出清（stepShadowMapOf——前半由摘要承载、后半由轨迹承载），不经过本判据。
  */
 export function archiveReviewRunShadowed(rf: RunFactsV2, boundaries: CompactionFacts[]): boolean {
   let firstTs: number | undefined = rf.end?.timestamp;
@@ -378,7 +377,7 @@ export function archiveReviewRunShadowed(rf: RunFactsV2, boundaries: CompactionF
 }
 
 /**
- * 会话最新摘要文本（cr-1189 V3 单一事实源）：最新未被任一压缩代
+ * 会话最新摘要文本（单一事实源）：最新未被任一压缩代
  * shadow 的 archive-summary 行；全部 shadow / 无行 → null（调用方回落
  * foldSummaryOf〔v2 存量代〕或 summaryTextOf〔v1 存量〕）。
  * 摘要行落在自身代边界之后（落账序：压缩轮事实 → 摘要行 → compaction
@@ -400,7 +399,7 @@ export function foldDigestOf(fold: SessionFold): string | null {
 
 // —— 投影一：user 终稿层（projectUserReplay 谓词原样） ——
 
-/** 投影排序键（cr-1588/cr-1591）：送达时刻优先，其余行回落发言时刻 */
+/** 投影排序键：送达时刻优先，其余行回落发言时刻 */
 export function orderKeyOf(r: { deliveredAt?: number; timestamp: number }): number {
   return r.deliveredAt ?? r.timestamp;
 }
@@ -409,7 +408,7 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
   const out: Array<UserReplayRow & { ord: number }> = [];
   const seen = new Set<string>();
   const runsWithFinal = new Set<string>();
-  // cr-1588：送达时刻按**消息键**归集（跨域取在场值）——排队信的两份副本里
+  // 送达时刻按**消息键**归集（跨域取在场值）——排队信的两份副本里
   // 只有接收方（agent 域入站行）带 deliveredAt（消费点落账），而下面两遍循环
   // 保留的可能是 user 域出站行（无该键）。不归集则去重把消费时刻丢掉、
   // 投影又按发送时刻排回原错位。
@@ -425,25 +424,22 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
   const deliveredAtOfRow = (r: SpeechEvent): number | undefined => deliveredAtOf.get(r.requestId ?? r.messageId) ?? r.deliveredAt;
   for (const r of fold.speech) {
     if (r.agentId !== 'user') continue;
-    // cr-1309：cr-946 前 speech 落形的 restarted-* 通知行已全量归一 context+event
-    //（normalize-restarted-rows.mjs）——读侧滤除分支退役。
-    // cr-1132:去重键缺席(手写夹具/极端存量的 undefined/空串)不互吞——
-    // 此前 seen.add(缺值) 会把后续全部无 id 行互吞
+    // 去重键缺席（手写夹具 / 极端存量的 undefined / 空串）不互吞——
+    // 否则 seen.add(缺值) 会把后续全部无 id 行互吞
     if (r.messageId && seen.has(r.requestId ?? r.messageId)) continue;
     if (r.requestId !== undefined) seen.add(r.requestId);
     if (r.messageId) seen.add(r.messageId);
-    // cr-1286 P4-1：messageId 透出（user 行同款升格——主投影 turnId 打点源；
-    // 亦使 ViewRow.message_id 与 peer 行对齐，anchor 派生受益同源）
+    // messageId 透出（主投影 turnId 打点源；亦使 ViewRow.message_id 与
+    // peer 行对齐，anchor 派生受益同源）
     const at = deliveredAtOfRow(r);
     out.push({ role: 'user', agentId: 'user', content: r.content, ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(at !== undefined ? { deliveredAt: at } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ...(r.payload !== undefined ? { payload: r.payload } : {}), ord: out.length });
   }
-  // cr-1344（user 域对称化）第二循环两遍：先 user 域 agent 行（入站行
-  // agent_id=sender——user 收到的投递事实，同键去重优先于 sender 域的
-  // 出站/settle 行——cr-1484 起跨会话发起会双写 sender 域出站行，同键
-  // 在此被吞（UI 单份）；settle 同键并发亦由此兜住），
-  // 再 agent 域自著行（原谓词 agent_id=domain——终稿/通知）。user 域行
-  // 不剔空文本（run 键行语义——错误收束空回信是 user 的既得事实，cr-628；
-  // IM 档空正文由 imStripSteps 自然滤）。
+  // 第二循环两遍：先 user 域 agent 行（入站行 agent_id=sender——user 收到的
+  // 投递事实，同键去重优先于 sender 域的出站/settle 行——跨会话发起会双写
+  // sender 域出站行，同键在此被吞（UI 单份）；settle 同键并发亦由此兜住），
+  // 再 agent 域自著行（agent_id=domain——终稿/通知）。user 域行不剔空文本
+  // （run 键行语义——错误收束空回信是 user 的既得事实；IM 档空正文由
+  // imStripSteps 自然滤）。
   const pushPeer = (r: SpeechEvent): void => {
     if (r.agentId === 'user') return; // user 行（通知行已归一 context——fold.speech 内不再混入）
     if (r.messageId && seen.has(r.requestId ?? r.messageId)) return;
@@ -452,8 +448,8 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
     if (r.requestId !== undefined) seen.add(r.requestId);
     if (r.messageId) seen.add(r.messageId);
     if (run !== undefined) runsWithFinal.add(run);
-    // cr-1132:messageId 透出——主投影发言行升格携带 message_id(anchor 派生
-    // 的锚目标;前端按 persistedMsgId 对锚,分支/删除按钮随锚亮起为正向收编)
+    // messageId 透出——主投影发言行携带 message_id（anchor 派生的锚目标；
+    // 前端按 persistedMsgId 对锚）。
     const at = deliveredAtOfRow(r);
     out.push({ role: 'peer', agentId: r.agentId, content: r.content, ...(run !== undefined ? { run } : {}), ...(r.runMs !== undefined ? { runMs: r.runMs } : {}), ...(r.requestId !== undefined ? { requestId: r.requestId } : {}), timestamp: r.timestamp, ...(r.seq !== undefined ? { seq: r.seq } : {}), ...(at !== undefined ? { deliveredAt: at } : {}), ...(r.messageId ? { messageId: r.messageId } : {}), ...(r.delivered !== undefined ? { delivered: r.delivered } : {}), ord: out.length });
   };
@@ -466,10 +462,10 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
     if (r.content.trim() === '') continue;
     pushPeer(r);
   }
-  // 排序键 = 送达时刻优先（cr-1588：orderKeyOf——deliveredAt ?? 发言时刻）。cr-716 起是
-  // 纯 timestamp，排队信（run 在途时发出、消费点落账——cr-1345）因此被抬到
-  // 在途 run 的终稿之前：展示序 ≠ 落账序，LLM 回放里「问二」跑到「答一」
-  // 之前（答一被读成对问二的回答）。稳定：同刻 user 先于 peer（收集序）。
+  // 排序键 = 送达时刻优先（orderKeyOf——deliveredAt ?? 发言时刻）。只按
+  // timestamp 排会把排队信（run 在途时发出、消费点落账）抬到在途 run 的
+  // 终稿之前：展示序 ≠ 落账序，LLM 回放里「问二」跑到「答一」之前（答一被
+  // 读成对问二的回答）。稳定：同刻 user 先于 peer（收集序）。
   return out
     .sort((a, b) => orderKeyOf(a) - orderKeyOf(b) || a.ord - b.ord)
     .map(({ ord: _ord, ...row }) => { void _ord; return row; });

@@ -1,25 +1,23 @@
 // ============================================================
-// cr1970-tickets.test.ts —— 通用任务账第一步：壳内票表 + 工具面增量 + lineage + updates（cr-1970）
+// cr1970-tickets.test.ts —— 通用任务账：壳内票表 + 工具面增量 + lineage + updates
 //   · spawn_subagent ticket:'new' 铸票 + 文件落盘（agents/<lead>/tickets/<id>.json）+ 首信任务书「所属票」行
 //     + meta.ticketId / requestId 定形随信；续票追加派活（同轮扇出）；不存在 / 已撤回 / 缺判定摘要 → ok:false
 //   · run 帧 → 账（run-started 绑 run / after-run 结算落 outcome + finish + usage）
 //   · 登记型 submit 中途写票（tool/after-execute）：kind 推导 / 上限 / stop:true 不写 / 无票不写
 //   · lead 通知：首条即投 + 同票 5s 窗口 digest；blocked 直投；子开孙上溯到顶层 lead；无发起地不投
 //   · stop_subagent ticket：整票 cancelled + 在飞子 interrupt / 未起 removeQueued；幂等
-//   · lineage：parent 自动取 call.meta.ticketId（本账的票 → agent，否则 external——cr-1973 起；原词 inbound）
+//   · lineage：parent 自动取 call.meta.ticketId（本账的票 → agent，否则 external）
 //   · boot 扫描装表（坏文件跳过）；<active_tickets> 注入（lead 有在飞票才注、块变才重注、子会话不注）
-//   · subagents ticket 查询投影；续聊投递随信带 ticketId
-// 验收跟进（同 CR）：完成通知归一到票（记账 / after-run 收束态 / 读面消费即清 / 扫旧）、末段多义文案、
-//   ticket·delete 互斥、interrupt 落空不计、表级坏空表、续聊 run 不绑账
-// 第二步第一批（cr-1973）：对账补结（已绑按 runId / 未绑按驱动信封 id 补绑 / boot 即扫 / 坏账本跳过 / 不投通知）、
-//   等人事实接账（opened 记 / replied·closed 出 / <active_tickets> 列等人票）、lineage 词 external
-// 第二批 B（cr-1976）：TicketStore.onChange 落盘单点回调 → 壳 emit tasks/updated（每种写方法恰一次；写失败 /
-//   无落盘零回调；对账补结与超时出账等账面修正同样上报）——帧只做触发器，票体由宿主 RPC 盘直读
-// 第二批 A（cr-1978）：等人沿链可见（childrenOf / descendantsOf / downstreamBlockersOf 读侧派生、active() 置顶扩下游等人、
-//   <active_tickets>「↑ 票」/「下游等人 N」/「最近结局 failed」尾注、subagents({ticket}) lineage）、等人对账
-//   reconcileInteractions（盘上 pending 补开 / 关事件丢失去陈 / 行缺席不判 / 不投通知）、停滞判定（会话级事实判据 +
-//   连续两拍 → settle failed recoverable + 直投顶层 lead；六防线：inbox 标记在场 / 42 形态 / 慢思考 / 等人 / 读面缺席 / 两拍）
-// 轻量桩（cr1963 / cr1968 同形）：tools 按名捕获 / conversation 记录投递与快照——不起 LLM 与账本。
+//   · subagents ticket 查询投影；续聊投递随信带 ticketId；完成通知归一到票（读面消费即清 / 扫旧）；
+//     末段多义文案、ticket·delete 互斥、interrupt 落空不计、表级坏空表、续聊 run 不绑账
+//   · 对账补结（已绑按 runId / 未绑按驱动信封 id 补绑 / boot 即扫 / 坏账本跳过 / 不投通知）、
+//     等人事实接账（opened 记 / replied·closed 出 / <active_tickets> 列等人票）
+//   · TicketStore.onChange 落盘单点回调 → 壳 emit tasks/updated（写失败 / 无落盘零回调；账面修正同样上报）——
+//     帧只做触发器，票体由宿主 RPC 盘直读
+//   · 等人沿链可见（childrenOf / descendantsOf / downstreamBlockersOf 读侧派生、active() 置顶扩下游等人、
+//     <active_tickets> 尾注、subagents({ticket}) lineage）、等人对账 reconcileInteractions、停滞判定
+//     （会话级事实判据 + 连续两拍 → settle failed recoverable + 直投顶层 lead；六防线）
+// 轻量桩：tools 按名捕获 / conversation 记录投递与快照——不起 LLM 与账本。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -54,13 +52,13 @@ interface Tree {
 }
 
 async function boot(input: {
-  /** 在飞会话集（isRunActive 桩——cr-1978 防线·42 的慢思考形态） */
+  /** 在飞会话集（isRunActive 桩——慢思考形态） */
   running?: ReadonlySet<string>;
   records?: () => Promise<Array<{ source?: string; content?: unknown }>>; settingsOf?: (id?: string, key?: string, cid?: string) => unknown;
   interruptResult?: boolean; durable?: boolean;
-  /** ledger 桩（cr-1978 停滞判定的 inbox 标记读面；缺席 = 读面缺席 → 不判） */
+  /** ledger 桩（停滞判定的 inbox 标记读面；缺席 = 读面缺席 → 不判） */
   ledger?: { inboxList(cid: string): Array<{ requestId: string }> };
-  /** conversation 桩不提供 isRunActive（读面缺席形态，cr-1978 防线） */
+  /** conversation 桩不提供 isRunActive（读面缺席形态——停滞判定不判） */
   noRunActive?: boolean;
   /** 子 Agent 行装配前的钩子（订阅 boot 期就要收的事件——tasks/updated 等） */
   beforeRow?: (c: Context) => void;
@@ -96,11 +94,11 @@ async function boot(input: {
   if (input.records !== undefined) {
     fibers.push(ctx.plugin({ name: 'mock-session', apply(c: Context) { c.provide('session', { records: input.records }); } } as never, undefined as never));
   }
-  // 真 durable-interaction 行（jsonl 落 agents/<a>/interactions.jsonl——与壳装配同形；cr-1974 等人超时扫经它 close）
+  // 真 durable-interaction 行（jsonl 落 agents/<a>/interactions.jsonl——与壳装配同形；等人超时扫经它 close）
   if (input.durable === true) {
     fibers.push(ctx.plugin(durableInteractionRow as never, { root: path.join(ROOT, 'agents', 'a') } as never));
   }
-  // ledger 桩（cr-1978）：只给 inboxList——停滞判定的「恢复面会续跑」读面
+  // ledger 桩：只给 inboxList——停滞判定的「恢复面会续跑」读面
   if (input.ledger !== undefined) {
     fibers.push(ctx.plugin({ name: 'mock-ledger', apply(c: Context) { c.provide('ledger', input.ledger); } } as never, undefined as never));
   }
@@ -117,7 +115,7 @@ async function boot(input: {
 const storeOf = (t: Tree) => (t.svc as unknown as { tickets: TicketStore }).tickets;
 const ticketFile = (id: string) => path.join(TICKETS_DIR, id + '.json');
 const readTicket = (id: string) => JSON.parse(fs.readFileSync(ticketFile(id), 'utf-8')) as { status: string; decision: string; round: number; dispatches: Array<Record<string, unknown>>; parent?: unknown; updates?: Array<Record<string, unknown>>; blockers: Array<Record<string, unknown>> };
-/** 子会话账本夹具（v2 单文件：session-header + 给定行；对账补结经 readDomainFacts 读它的 runs.end——cr-1973） */
+/** 子会话账本夹具（v2 单文件：session-header + 给定行；对账补结经 readDomainFacts 读它的 runs.end） */
 const seedRunEnd = (uuid: string, rows: Array<Record<string, unknown>>) => {
   const dir = path.join(ROOT, 'agents', 'a', 'sessions', uuid);
   fs.mkdirSync(dir, { recursive: true });
@@ -132,9 +130,9 @@ const emitStarted = (t: Tree, conversationId: string, runId: string, ticketId: s
 const emitAfterRun = (t: Tree, conversationId: string, runId: string, result: Record<string, unknown>) => t.ctx.emit('loop/after-run', { conversationId, runId } as never, result as never);
 const spawn = (t: Tree, args: Record<string, unknown>, call: unknown = CALL) => t.tools.spawn_subagent!.execute({ task: '整理清单', ...args }, call);
 const notices = (t: Tree) => t.delivered.filter((d) => d.options?.origin === 'job');
-/** 订阅 tasks/updated 收 kinds 序列（cr-1976 落盘单点的观察面——cr-1978 新写路径须经它） */
+/** 订阅 tasks/updated 收 kinds 序列（落盘单点的观察面——写路径须经它） */
 const listenTasks = (t: Tree) => { const seen: string[] = []; t.ctx.on('tasks/updated', (c: { kind: string }) => { seen.push(c.kind); }); return seen; };
-/** 绕过行的事件发射直写 store（cr-1978）：模拟硬杀落在 store.append 与 ctx.emit 之间——盘上有记录、票无事件 */
+/** 绕过行的事件发射直写 store：模拟硬杀落在 store.append 与 ctx.emit 之间——盘上有记录、票无事件 */
 const rawStore = (t: Tree) => (t.ctx.durableInteraction as unknown as { store: DurableInteractionStore }).store;
 const submit = (t: Tree, conversationId: string, ticketId: string, body: Record<string, unknown>, meta: Record<string, unknown> = {}, runId?: string) =>
   t.ctx.emit('tool/after-execute', { name: 'submit', conversationId, ...(runId !== undefined ? { runId } : {}), meta: { ticketId, ...meta } } as never, { ok: true, submit: { result: '进展', status: 'completed', ...body } } as never);
@@ -156,7 +154,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); fs.rmSync(ROOT, { recursive: true, force: true }); });
 
-describe('cr-1970 spawn_subagent ticket：铸票 / 续票 / 拒派', () => {
+describe('spawn_subagent ticket：铸票 / 续票 / 拒派', () => {
   it('ticket:"new" → 铸新票落盘（working / round 1 / decision = brief.objective）+ 返回 ticketId + 首信带「所属票」行与 meta.ticketId + requestId 定形', async () => {
     const t = await boot();
     try {
@@ -225,7 +223,7 @@ describe('cr-1970 spawn_subagent ticket：铸票 / 续票 / 拒派', () => {
   });
 });
 
-describe('cr-1970 run 帧 → 账：run-started 绑 run / after-run 结算', () => {
+describe('run 帧 → 账：run-started 绑 run / after-run 结算', () => {
   it('run-started 带 meta.ticketId 绑 runId 落盘；after-run 按索引结算：outcome ok + finish + usage，票面 done；非本账的 run 不动', async () => {
     const t = await boot();
     try {
@@ -246,7 +244,7 @@ describe('cr-1970 run 帧 → 账：run-started 绑 run / after-run 结算', () 
   });
 });
 
-describe('cr-1970 updates：登记型 submit 中途写票 + lead 通知', () => {
+describe('updates：登记型 submit 中途写票 + lead 通知', () => {
   it('kind 由 submit 推导（blocked / 带 artifacts = milestone / 否则 note）；无票 / stop:true / ok:false 不写；快照副本', async () => {
     const t = await boot();
     try {
@@ -271,7 +269,7 @@ describe('cr-1970 updates：登记型 submit 中途写票 + lead 通知', () => 
     } finally { await t.dispose(); }
   });
 
-  it('run_code 冒泡去重：子调用 <id>#1 与外层 <id> 同族只写一次（运行时探针实锤 2026-12-23：tc-programmatic 子经 run_code 调 submit 写票两次）', async () => {
+  it('run_code 冒泡去重：子调用 <id>#1 与外层 <id> 同族只写一次（tc-programmatic 子经 run_code 调 submit 只写票一次）', async () => {
     const t = await boot();
     try {
       const r = await spawn(t, { ticket: 'new', brief: { objective: '去重' } });
@@ -348,7 +346,7 @@ describe('cr-1970 updates：登记型 submit 中途写票 + lead 通知', () => 
   });
 
   it('子开孙：孙的票 parent 指向子的票（kind agent），孙的更新通知上溯到顶层 lead；无发起地的更新不投', async () => {
-    // maxDepth 2：子可再派一层（缺省 1 时递归闸拒孙——cr-1969）
+    // maxDepth 2：子可再派一层（缺省 1 时递归闸拒孙）
     const t = await boot({ settingsOf: () => ({ maxDepth: 2 }) });
     try {
       const child = await spawn(t, { ticket: 'new', brief: { objective: '父票' } });
@@ -374,8 +372,8 @@ describe('cr-1970 updates：登记型 submit 中途写票 + lead 通知', () => 
   });
 });
 
-describe('cr-1970 lineage：parent 自动取 call.meta.ticketId', () => {
-  it('run meta 带的票不在本账 → kind external（cr-1973：不谎称 inbound——上游票可能是 inbound 票 / 他 Agent 票 / 已裁剪票）；不带 → 无 parent', async () => {
+describe('lineage：parent 自动取 call.meta.ticketId', () => {
+  it('run meta 带的票不在本账 → kind external（不谎称本账票——上游票可能是他 Agent 票 / 已裁剪票）；不带 → 无 parent', async () => {
     const t = await boot();
     try {
       const r = await spawn(t, { ticket: 'new', brief: { objective: '来处' } }, { agentId: 'a', conversationId: LEAD, meta: { ticketId: 'inbound-ticket-1' } });
@@ -386,7 +384,7 @@ describe('cr-1970 lineage：parent 自动取 call.meta.ticketId', () => {
   });
 });
 
-describe('cr-1970 stop_subagent ticket：整票取消', () => {
+describe('stop_subagent ticket：整票取消', () => {
   it('账 cancelled + 在飞子逐个停（已绑 run → interrupt；未起 → removeQueued）；再派拒；再撤幂等；与 subagent_id 互斥', async () => {
     const t = await boot();
     try {
@@ -419,7 +417,7 @@ describe('cr-1970 stop_subagent ticket：整票取消', () => {
   });
 });
 
-describe('cr-1970 boot 扫描装表 + subagents ticket 查询 + <active_tickets> 注入', () => {
+describe('boot 扫描装表 + subagents ticket 查询 + <active_tickets> 注入', () => {
   it('重启后目录扫描装表（坏文件跳过不炸）；subagents({ticket}) 投影：票头 / 派活 / 时间线 / 等人', async () => {
     const t = await boot();
     let id = '';
@@ -463,7 +461,7 @@ describe('cr-1970 boot 扫描装表 + subagents ticket 查询 + <active_tickets>
       expect(first[0]!.message.content).toBe(renderActiveTickets(storeOf(t).active()));
       expect(first[0]!.message.content).toContain('票 ' + id.slice(-8) + ' · working · 在飞一 · 在飞 1 / 等人 0');
       expect(first[0]!.message.content.startsWith('<active_tickets>\n')).toBe(true);
-      // 锚命中但回放无行 → 重注（cr-1645 同因）
+      // 锚命中但回放无行 → 重注
       expect(await runBefore(t)).toHaveLength(1);
       records.push({ source: 'ticket', content: first[0]!.message.content });
       expect(await runBefore(t)).toHaveLength(0);
@@ -486,7 +484,7 @@ describe('cr-1970 boot 扫描装表 + subagents ticket 查询 + <active_tickets>
   });
 });
 
-describe('cr-1970 验收跟进 M1：挂票子的完成通知归一到票', () => {
+describe('挂票子的完成通知归一到票', () => {
   it('有 update 的 run：after-run 投收束态（结局 / 步数 / 用量，不带终稿）+ 读面消费即清；无 update 的 run 不投、读面 false', async () => {
     const t = await boot();
     try {
@@ -541,8 +539,8 @@ describe('cr-1970 验收跟进 M1：挂票子的完成通知归一到票', () =>
   });
 });
 
-describe('cr-1970 验收跟进：末段多义 / ticket·delete 互斥 / interrupt 落空 / 表级坏空表 / 续聊不绑账', () => {
-  it('L3 末段多义：查票 / 续票 / 整票取消都报「匹配多张票：<ids>——给全 id」；全 id 精确命中照常', async () => {
+describe('末段多义 / ticket·delete 互斥 / interrupt 落空 / 表级坏空表 / 续聊不绑账', () => {
+  it('末段多义：查票 / 续票 / 整票取消都报「匹配多张票：<ids>——给全 id」；全 id 精确命中照常', async () => {
     const base = { scope: { channel: 'agent', openid: 'a' }, status: 'working', round: 1, origin: [], decision: '多义', dispatches: [], blockers: [], interventions: [], createdAt: 1 };
     fs.mkdirSync(TICKETS_DIR, { recursive: true });
     fs.writeFileSync(ticketFile('tk-aaaaaaaa-deadbeef'), JSON.stringify({ ...base, ticketId: 'tk-aaaaaaaa-deadbeef' }), 'utf-8');
@@ -561,7 +559,7 @@ describe('cr-1970 验收跟进：末段多义 / ticket·delete 互斥 / interrup
     } finally { await t.dispose(); }
   });
 
-  it('L5 stop_subagent({ticket, delete:true}) → ok:false 互斥（票取消无收割语义），账不动', async () => {
+  it('stop_subagent({ticket, delete:true}) → ok:false 互斥（票取消无收割语义），账不动', async () => {
     const t = await boot();
     try {
       const r = await spawn(t, { ticket: 'new', brief: { objective: '互斥' } });
@@ -624,7 +622,7 @@ describe('cr-1970 验收跟进：末段多义 / ticket·delete 互斥 / interrup
   });
 });
 
-describe('cr-1973 对账补结：壳重启窗口丢帧的收束按子会话账本 run-end 补（账面修正，不投通知）', () => {
+describe('对账补结：壳重启窗口丢帧的收束按子会话账本 run-end 补（账面修正，不投通知）', () => {
   it('已绑 run 的在飞派活：账本有该 run 的 run-end → done / recoverable + usage 落条目；无 run-end 仍 working；不投 lead 通知；再扫幂等', async () => {
     const t = await boot();
     try {
@@ -645,7 +643,7 @@ describe('cr-1973 对账补结：壳重启窗口丢帧的收束按子会话账�
       expect(ticket.dispatches[1]!.outcome).toBeUndefined(); // 已绑 runId 只认该 run 的收束
       expect(ticket.status).toBe('working');
       expect(t.delivered).toHaveLength(deliveredBefore); // 账面修正不是事件：不投 lead 通知
-      expect(t.svc.reconcileTickets()).toBe(0);           // 已收口不再计
+      expect(t.svc.reconcileTickets()).toBe(0);           // 已收口重复扫返回 0
       // 该 run 的收束落账后下一拍补上 → recoverable（interrupted 记 failed）
       seedRunEnd(uuidB, [runEndRow('run-b', 'interrupted', { timestamp: Date.now(), seq: 2 })]);
       expect(t.svc.reconcileTickets()).toBe(1);
@@ -686,7 +684,7 @@ describe('cr-1973 对账补结：壳重启窗口丢帧的收束按子会话账�
     expect(firstRunEndOf([], 'spawn-y', T)).toBeUndefined();
   });
 
-  it('boot 装表后立即扫（壳重启形态：票面 working 已绑 run + 账本 run-end → 装表即 done，<active_tickets> 不再注）；坏账本（撕裂行）跳过仍 working', async () => {
+  it('boot 装表后立即扫（壳重启形态：票面 working 已绑 run + 账本 run-end → 装表即 done，<active_tickets> 不注）；坏账本（撕裂行）跳过仍 working', async () => {
     const t = await boot();
     let id = '';
     let uuid = '';
@@ -719,7 +717,7 @@ describe('cr-1973 对账补结：壳重启窗口丢帧的收束按子会话账�
   });
 });
 
-describe('cr-1973 等人事实接账：durable-interaction 开 / 关 → 票 blockers（cr-1613 同形）', () => {
+describe('等人事实接账：durable-interaction 开 / 关 → 票 blockers', () => {
   it('opened 按子会话键记 blocker（落盘 + subagents({ticket}) 可见 + <active_tickets> 行带等人）；replied / closed 出账；lead 自己的提问不动账；不投通知', async () => {
     const records: Array<{ source?: string; content?: unknown }> = [];
     const t = await boot({ records: async () => records });
@@ -773,16 +771,16 @@ describe('cr-1973 等人事实接账：durable-interaction 开 / 关 → 票 blo
   });
 });
 
-// cr-1974 残余收口（cr-1973 验收 L1）：done 票因 blockers 恒注入、无超时——票扫按 durable-interaction
-// 现况 close 超龄 pending（closed 事件经既有订阅出账）；TTL = settings.subagent.ticketWaitingTimeoutMs。
-describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事件经既有订阅出账）', () => {
+// done 票因 blockers 恒注入、无超时——票扫按 durable-interaction 现况 close 超龄 pending
+//（closed 事件经既有订阅出账）；TTL = settings.subagent.ticketWaitingTimeoutMs。
+describe('等人超时出账：票扫 close 超龄 pending（closed 事件经既有订阅出账）', () => {
   // store 的 createdAt 是进程内单调钟（同毫秒 +1）——用例间各取一天为基线，防前例的高水位把后例的 open 顶到未来
   const T0 = new Date('2026-12-23T12:00:00.000Z').getTime();
   const DAY = 24 * 3600 * 1000;
   /** 开一条子会话上的 pending 提问（行内 emit opened → 票记 blocker） */
   const openAsk = (t: Tree, uuid: string) => t.ctx.durableInteraction.open({ key: uuid, kind: 'ask_questions', payload: { questions: [] } });
 
-  it('pending 超 TTL → close(timeout) 出账：blockers 移除、<active_tickets> 不再注；未超的不动；再扫幂等；不投通知', async () => {
+  it('pending 超 TTL → close(timeout) 出账：blockers 移除、<active_tickets> 不注；未超的不动；再扫幂等；不投通知', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
     const records: Array<{ source?: string; content?: unknown }> = [];
@@ -804,7 +802,7 @@ describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事�
       expect(t.ctx.durableInteraction.get(old.id)).toMatchObject({ state: 'closed', closedReason: 'timeout' });
       expect(t.ctx.durableInteraction.get(fresh.id)?.state).toBe('pending');
       expect(readTicket(id).blockers).toEqual([{ interactionId: fresh.id, requestId: 'spawn-' + uuid }]);
-      expect(t.svc.expireWaitingTickets()).toBe(0); // 已关闭不再计
+      expect(t.svc.expireWaitingTickets()).toBe(0); // 已关闭重复扫返回 0
       expect(notices(t)).toHaveLength(0);           // 出账不是事件：不投 lead 通知
       vi.setSystemTime(T0 + 2_001); // fresh 也超龄 → 票无在飞无等人 → 不注
       expect(t.svc.expireWaitingTickets()).toBe(1);
@@ -851,7 +849,7 @@ describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事�
     } finally { await t2.dispose(); }
   });
 
-  it('超时出账后代答：工具路径报无待答提问（文案指路超时）；服务面带显式 interactionId 如实回 closed（不再报 answered）', async () => {
+  it('超时出账后代答：工具路径报无待答提问（文案指路超时）；服务面带显式 interactionId 如实回 closed（不报 answered）', async () => {
     vi.useFakeTimers();
     const T2 = T0 + 2 * DAY;
     vi.setSystemTime(T2);
@@ -874,7 +872,7 @@ describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事�
     } finally { await t.dispose(); }
   });
 
-  it('壳重启形态（验收 M1）：盘上超龄 pending 在 boot 扫被 close——订阅先于扫注册，closed 事件有人听 → blocker 出账', async () => {
+  it('壳重启形态：盘上超龄 pending 在 boot 扫被 close——订阅先于扫注册，closed 事件有人听 → blocker 出账', async () => {
     vi.useFakeTimers();
     const T3 = T0 + 3 * DAY;
     vi.setSystemTime(T3);
@@ -893,12 +891,12 @@ describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事�
     const second = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
     try {
       expect(second.ctx.durableInteraction.get(askId)).toMatchObject({ state: 'closed', closedReason: 'timeout' });
-      expect(readTicket(id).blockers).toEqual([]); // 修复前：closed 落空 → blocker 永久残留
+      expect(readTicket(id).blockers).toEqual([]); // closed 事件须被本代订阅听到，否则 blocker 永久残留
       // 票仍 working（子 run 未收束——票本身不动）→ 仍注，但行不带「等人」
       const injected = await runBefore(second);
       expect(injected).toHaveLength(1);
       expect(injected[0]!.message.content).toContain('在飞 1 / 等人 0');
-      expect(second.svc.expireWaitingTickets()).toBe(0); // 已关闭不再计
+      expect(second.svc.expireWaitingTickets()).toBe(0); // 已关闭重复扫返回 0
     } finally { await second.dispose(); }
   });
 
@@ -932,7 +930,7 @@ describe('cr-1974 等人超时出账：票扫 close 超龄 pending（closed 事�
   });
 });
 
-describe('cr-1976 tasks/updated：TicketStore.onChange 单点回调 → 壳 emit（帧只做触发器，票体由宿主 RPC 盘直读）', () => {
+describe('tasks/updated：TicketStore.onChange 单点回调 → 壳 emit（帧只做触发器，票体由宿主 RPC 盘直读）', () => {
   /** 订阅在 boot 之后——只收订阅后的落盘（boot 期 reconcile 的 emit 发生在 uplink 建立前，帧丢无害） */
   const listen = (t: Tree) => {
     const seen: Array<{ leadId: string; ticketId: string; kind: string }> = [];
@@ -1000,7 +998,7 @@ describe('cr-1976 tasks/updated：TicketStore.onChange 单点回调 → 壳 emit
 
   it('账面修正同样上报：对账补结 → settled；等人超时 close(timeout) 经 closed 事件出账 → interaction；再扫幂等零回调', async () => {
     vi.useFakeTimers();
-    // durable store 的 createdAt 是进程内单调钟（cr-1974 用例基线到 T0 + 4 天）——本例取 T0 + 5 天，防前例高水位把 open 顶到未来
+    // durable store 的 createdAt 是进程内单调钟（前几组用例基线到 T0 + 4 天）——本例取 T0 + 5 天，防前例高水位把 open 顶到未来
     vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z').getTime());
     const t = await boot({ durable: true, settingsOf: () => ({ ticketWaitingTimeoutMs: 1_000 }) });
     try {
@@ -1012,7 +1010,7 @@ describe('cr-1976 tasks/updated：TicketStore.onChange 单点回调 → 壳 emit
       seedRunEnd(uuid, [runEndRow('run-a', 'completed', { timestamp: Date.now(), seq: 2 })]);
       expect(t.svc.reconcileTickets()).toBe(1);
       expect(seen).toEqual([{ leadId: 'a', ticketId: id, kind: 'settled' }]);
-      expect(t.svc.reconcileTickets()).toBe(0); // 已收口不再计、不再报
+      expect(t.svc.reconcileTickets()).toBe(0); // 已收口重复扫返回 0、不重报
       expect(seen).toHaveLength(1);
       // 等人入账（opened）→ 超 TTL → close(timeout) → closed 事件走既有订阅出账
       const ask = t.ctx.durableInteraction.open({ key: uuid, kind: 'ask_questions', payload: { questions: [] } });
@@ -1027,8 +1025,8 @@ describe('cr-1976 tasks/updated：TicketStore.onChange 单点回调 → 壳 emit
   });
 });
 
-// cr-1978 第二批 A：等人沿链可见——blocker 只住在等待边所在的票上（孙票），祖先视图是读侧派生的投影，不复写派生事实
-describe('cr-1978 等人沿链可见：childrenOf / descendantsOf / downstreamBlockersOf + active() 置顶扩下游等人 + <active_tickets> 尾注 + lineage 投影', () => {
+// 等人沿链可见——blocker 只住在等待边所在的票上（孙票），祖先视图是读侧派生的投影，不复写派生事实
+describe('等人沿链可见：childrenOf / descendantsOf / downstreamBlockersOf + active() 置顶扩下游等人 + <active_tickets> 尾注 + lineage 投影', () => {
   it('lead 票 → 子票 → 孙票：孙会话 opened 只落孙票（子 / lead 票 blockers 恒空）；active() 三票皆列、等人（含下游）置顶新→旧；行尾「↑ 票」/「下游等人 N」；subagents({ticket}) lineage；cancelled 祖先不复活', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-29T12:00:00.000Z').getTime());
@@ -1116,9 +1114,9 @@ describe('cr-1978 等人沿链可见：childrenOf / descendantsOf / downstreamBl
   });
 });
 
-// cr-1978 第二批 A：等人对账——帧是通知不是账本，interactions.jsonl 才是等人的账本（硬杀落在 append 与 emit 之间 / 存量票 / 关事件丢失的自愈）
-describe('cr-1978 等人对账 reconcileInteractions：盘上 pending 补开 / 关事件丢失去陈（账面修正，不投通知）', () => {
-  // durable store 的 createdAt 是模块级单调钟（cr-1974 / cr-1976 用例基线到 12-28）——本组取更晚基线，防高水位把 open 顶到未来
+// 等人对账——帧是通知不是账本，interactions.jsonl 才是等人的账本（硬杀落在 append 与 emit 之间 / 存量票 / 关事件丢失的自愈）
+describe('等人对账 reconcileInteractions：盘上 pending 补开 / 关事件丢失去陈（账面修正，不投通知）', () => {
+  // durable store 的 createdAt 是模块级单调钟（前几组用例基线在更早的日期）——本组取更晚基线，防高水位把 open 顶到未来
   const T0 = new Date('2026-12-30T12:00:00.000Z').getTime();
   const openAskRaw = (t: Tree, uuid: string) => rawStore(t).open({ key: uuid, kind: 'ask_questions', payload: { questions: [] } });
 
@@ -1140,12 +1138,12 @@ describe('cr-1978 等人对账 reconcileInteractions：盘上 pending 补开 / �
       expect(seen).toEqual(['interaction']);
       expect(notices(t)).toHaveLength(0);
       expect((await runBefore(t))[0]!.message.content).toContain('在飞 1 / 等人 1');
-      expect(t.svc.reconcileTicketInteractions()).toBe(0); // 再扫幂等（记录仍 pending → 不动，TTL 归 cr-1974）
+      expect(t.svc.reconcileTicketInteractions()).toBe(0); // 再扫幂等（记录仍 pending → 不动，超时出账归 TTL 扫）
       expect(seen).toEqual(['interaction']);
     } finally { await t.dispose(); }
   });
 
-  it('去陈：票 blocker 指向的记录已非 pending（关事件丢失——cr-1974 扫只处理 pending，永不自愈）→ 一拍出账；记录缺席同；仍 pending 不动', async () => {
+  it('去陈：票 blocker 指向的记录已非 pending（关事件丢失——超时扫只处理 pending，永不自愈）→ 一拍出账；记录缺席同；仍 pending 不动', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 3_600_000);
     const t = await boot({ durable: true });
@@ -1240,8 +1238,8 @@ describe('cr-1978 等人对账 reconcileInteractions：盘上 pending 补开 / �
   });
 });
 
-// cr-1978 第二批 A：停滞判定——会话级事实判据（在飞 ∧ 账本无该 run 的 run-end ∧ 该派活无 blocker ∧ inbox 无恢复标记 ∧ 不在飞 ∧ 票龄 > 60s ∧ 连续两拍）
-describe('cr-1978 停滞判定 sweepStalls：两拍确认 → settle failed（recoverable）+ 直投顶层 lead；六防线', () => {
+// 停滞判定——会话级事实判据（在飞 ∧ 账本无该 run 的 run-end ∧ 该派活无 blocker ∧ inbox 无恢复标记 ∧ 不在飞 ∧ 票龄 > 60s ∧ 连续两拍）
+describe('停滞判定 sweepStalls：两拍确认 → settle failed（recoverable）+ 直投顶层 lead；六防线', () => {
   const T0 = new Date('2026-12-31T12:00:00.000Z').getTime();
   /** 越过票龄下界（TICKET_STALL_MIN_AGE_MS = 60s） */
   const MIN_AGE = 61_000;
@@ -1250,7 +1248,7 @@ describe('cr-1978 停滞判定 sweepStalls：两拍确认 → settle failed（re
   const stallNotices = (t: Tree) => notices(t).filter((n) => String(n.message).includes('停滞：'));
   const stallSeenOf = (t: Tree) => (t.svc as unknown as { stallSeen: Set<string> }).stallSeen;
 
-  it('真停滞·已绑 run：run-started 后壳硬杀（无 after-run、账本无 run-end）→ 首拍只记账、次拍 settle failed + reason「停滞：run …」→ recoverable 落盘 + tasks/updated settled + lead 收一条直投（origin job / steer）+ <active_tickets> 仍注带「最近结局 failed」；第三拍不再计', async () => {
+  it('真停滞·已绑 run：run-started 后壳硬杀（无 after-run、账本无 run-end）→ 首拍只记账、次拍 settle failed + reason「停滞：run …」→ recoverable 落盘 + tasks/updated settled + lead 收一条直投（origin job / steer）+ <active_tickets> 仍注带「最近结局 failed」；第三拍返回 0', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
     const records: Array<{ source?: string; content?: unknown }> = [];
@@ -1280,7 +1278,7 @@ describe('cr-1978 停滞判定 sweepStalls：两拍确认 → settle failed（re
       // recoverable 票仍在 <active_tickets>，行尾带最近结局（通用尾注，不按 reason 前缀特判）
       const block = (await runBefore(t))[0]!.message.content;
       expect(block).toContain('票 ' + tail + ' · recoverable · 硬杀 · 在飞 0 / 等人 0 · 最近结局 failed（' + reason + '）');
-      expect(t.svc.sweepStalls()).toBe(0); // 已收口不再计
+      expect(t.svc.sweepStalls()).toBe(0); // 已收口重复扫返回 0
       expect(stallNotices(t)).toHaveLength(1);
     } finally { await t.dispose(); }
   });
@@ -1322,7 +1320,7 @@ describe('cr-1978 停滞判定 sweepStalls：两拍确认 → settle failed（re
     } finally { await t.dispose(); }
   });
 
-  it('防线·42 形态：run 正常 after-run（completed）→ 帧路径结算 done，stall 不触发；慢思考：会话在飞（isRunActive true——长 run 无步 / 长工具 / 首步前同形）→ 永不判，收束后正常结算', async () => {
+  it('防线·正常收束：run 正常 after-run（completed）→ 帧路径结算 done，stall 不触发；慢思考：会话在飞（isRunActive true——长 run 无步 / 长工具 / 首步前同形）→ 永不判，收束后正常结算', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 3 * 3_600_000);
     const running = new Set<string>();

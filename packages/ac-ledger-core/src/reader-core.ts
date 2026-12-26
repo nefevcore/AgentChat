@@ -1,11 +1,11 @@
 // ============================================================
-// reader-core.ts —— 账本读面纯词（cr-1245 B1 自 ac-ledger reader.ts 拆入）
+// reader-core.ts —— 账本读面纯词（自 ac-ledger reader.ts 拆入）
 // —— 子调用卡注入与尾段序数；fs 读面留 ac-ledger reader.ts。
 // ============================================================
 import type { JournalToolResult, ProjectedStep } from './records.ts';
 
 /**
- * 档案子调用卡 → 宿主卡后注入（cr-803 读侧平铺复原；宿主缺席如实丢弃
+ * 档案子调用卡 → 宿主卡后注入（读侧平铺复原；宿主缺席如实丢弃
  *  ——无渲染锚，与 journal 投影同语义）。存量内联形态防重：宿主卡组内
  *  已含 subcall 卡即整组跳过。
  */

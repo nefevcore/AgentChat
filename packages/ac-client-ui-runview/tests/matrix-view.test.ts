@@ -1,20 +1,20 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-runview/tests/matrix-view.test.ts —— 矩阵快照主区视图
-// （RunTracking）渲染验收（cr-1852 归一）
+// （RunTracking）渲染测试
 //
 // 真渲染（createApp 直 mount——项目惯例）；跨包 store 取用口以模块桩代
 // （uiStore / chatStore / rosterCore），runs 域投影经 CLIENT_CONTEXT_KEY
 // 注入 ctx 桩。锁定：
-//   · 标题「矩阵快照」（不再与右栏面板「运行跟踪」同名）；覆盖面分析折叠段退役；
+//   · 标题「矩阵快照」；无覆盖面分析折叠段；
 //   · 图例住头部（五档色带 少 → 多）——矩阵高出视口时仍可见；
-//   · 双账本有向落格（cr-1854）：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——
+//   · 双账本有向落格：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——
 //     两档不同色、同可点、同归一会话对；
 //   · tooltip 自会话头 = 单名 + 「自会话」徽章；有向格头 = 两端点 + 「账本」视角行；
-//   · 无头像成员走 Avatar 自带回退（alert-circle 占位退役）；
-//   · 上下文量度（cr-1855）：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、
+//   · 无头像成员走 Avatar 自带回退；
+//   · 上下文量度：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、
 //     tooltip 上下文行；宿主无数据 → 量度项禁用；
-//   · 列轴加群（cr-2025）：群列头在 Agent 列之后（users 群标识 + 成员数 title）+ 分隔线；
+//   · 列轴加群：群列头在 Agent 列之后（users 群标识 + 成员数 title）+ 分隔线；
 //     (成员, 群) 格按成员流账本着色（与对桶同口径）；点击群格 → 群服务 selectGroup；
 //     tooltip 群格 = 两端名 + 「群」徽章 + 成员流账本行。
 // ============================================================
@@ -101,7 +101,7 @@ async function enter(el: Element): Promise<void> {
 }
 
 describe('矩阵快照主区视图', () => {
-  it('标题「矩阵快照」；图例住头部（五档色带）；覆盖面分析段退役', async () => {
+  it('标题「矩阵快照」；图例住头部（五档色带）；无覆盖面分析段', async () => {
     const root = mount(makeCtx());
     await tick();
     expect(root.querySelector('.page-title')?.textContent?.trim()).toBe('矩阵快照');
@@ -113,11 +113,11 @@ describe('矩阵快照主区视图', () => {
     expect(legend!.textContent).toContain('多');
     expect(root.querySelector('.coverage-toggle')).toBeNull();
     expect(root.textContent).not.toContain('覆盖面分析');
-    // 矩阵下方不再挂图例（唯一一份在头部）
+    // 图例只在头部一份（矩阵下方不挂）
     expect(root.querySelectorAll('.legend').length).toBe(1);
   });
 
-  it('双账本有向落格（cr-1854）：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——甲账本 20 条/周 vs 乙账本 2 条/周 不同档，两格同可点、同归一会话对', async () => {
+  it('双账本有向落格：格子无 mirror 类，(0,1) 与 (1,0) 各取行端点账本——甲账本 20 条/周 vs 乙账本 2 条/周 不同档，两格同可点、同归一会话对', async () => {
     const root = mount(makeCtx());
     await tick();
     const all = cells(root);
@@ -160,7 +160,7 @@ describe('矩阵快照主区视图', () => {
     expect(tip2!.textContent).toContain('共 40 条');
   });
 
-  it('无头像成员走 Avatar 首字回退（alert-circle 占位退役）', async () => {
+  it('无头像成员走 Avatar 首字回退', async () => {
     const root = mount(makeCtx());
     await tick();
     expect(root.querySelector('.head-ic')).toBeNull();
@@ -168,7 +168,7 @@ describe('矩阵快照主区视图', () => {
     expect(fallbacks).toEqual(['乙']);
   });
 
-  it('上下文量度（cr-1855）：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、tooltip 上下文行；切回还原', async () => {
+  it('上下文量度：切换后按占比固定阈值分档、user 镜像行留空、范围筛选隐藏、tooltip 上下文行；切回还原', async () => {
     const root = mount(makeCtxContext());
     await tick();
     const segBtn = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>('.page-header .ui-seg-btn')).find((b) => b.textContent?.trim() === label);
@@ -209,7 +209,7 @@ describe('矩阵快照主区视图', () => {
     expect(btn.disabled).toBe(true);
   });
 
-  it('列轴加群（cr-2025）：群列头在 Agent 列之后（users 群标识 + 成员数 title）+ 分隔线；(甲, 群) 格按成员流账本着色，(乙, 群) 格空；行轴无群', async () => {
+  it('列轴加群：群列头在 Agent 列之后（users 群标识 + 成员数 title）+ 分隔线；(甲, 群) 格按成员流账本着色，(乙, 群) 格空；行轴无群', async () => {
     const root = mount(groupCtx({ deselectGroup() {}, selectGroup() {} }));
     await tick();
     // 列轴 = 甲 / 乙 / 群九；行轴仍只有甲 / 乙（群无自有账本）
@@ -264,7 +264,7 @@ describe('矩阵快照主区视图', () => {
   });
 });
 
-/** 列轴加群夹具（cr-2025）：两成员 + 在册群 g-9「群九」（2 人）；甲在群内有成员流账本
+/** 列轴加群夹具：两成员 + 在册群 g-9「群九」（2 人）；甲在群内有成员流账本
  *  （1周内 20 条共 100 条——与 makeCtx 甲账本同值，便于对照色档），乙无；甲乙对桶照旧 */
 function groupCtx(groupsSvc: unknown): unknown {
   const snapshot = ref({

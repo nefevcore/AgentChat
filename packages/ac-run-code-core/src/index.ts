@@ -4,20 +4,20 @@
 // 程序化模式（PTC）的定义性构件之一：把「本次 run 的生效工具集」
 // 投影成一段可擦除 TS 声明文本，让模型在 run_code 程序里以
 // `tools.read({...})` 的类型化姿势编排工具调用。
-// cr-1801 渐进披露：投影 = 索引（一行摘要 + 类型签名），用法全文按需——
+// 渐进披露：投影 = 索引（一行摘要 + 类型签名），用法全文按需——
 // buildToolDocs 产 help 索引经 init 注入、worker 内置 tools.help(name | names) 同步查表
-// （入口逻辑住 ac-tool-disclosure，cr-1980 两入口并源）；
-// 参数校验失败即内联该工具全文（报错即文档，cr-1284 §3.5）。调用面不变。
-// cr-1819：派生摘要 / 用法全文渲染 / 形状校验 / 最近名 词法上移纯包
+// （入口逻辑住 ac-tool-disclosure，注册面与 SDK 面同源）；
+// 参数校验失败即内联该工具全文（报错即文档）。调用面不变。
+// 派生摘要 / 用法全文渲染 / 形状校验 / 最近名 词法上移纯包
 // ac-tool-disclosure（tc-base 面与 SDK 块同源——零依赖，worker 镜像零传递
 // 膨胀），re-export 保既有导入面。
 //
-// 同源纪律（research §六.2）：投影源 = resolveToolNames 解析后的
+// 同源纪律：投影源 = resolveToolNames 解析后的
 // 生效工具集（与 loop 送 LLM 的 normalizeToolSpecs 同入参口径）——
 // 由工具行（ac-run-code）按调用身份现算后传入本库；本库只做
 // 纯转换，不知道 cordis/ctx 为何物。
 //
-// KV cache（M2a 语义）：输出按工具名字典序稳定、内容确定——
+// KV cache：输出按工具名字典序稳定、内容确定——
 // 工具集不变则字节不变，声明块可安全进系统提示前缀。
 // ============================================================
 import { buildHelpIndex, deriveSummary, formatHelp, HELP_MAX_NAMES, nearestName, resolveSummary, SUMMARY_MAX, validateToolArgs, type HelpIndex } from 'ac-tool-disclosure';
@@ -31,11 +31,11 @@ export type { HelpIndex } from 'ac-tool-disclosure';
 export interface ProjectedToolDef {
   name: string;
   description?: string;
-  /** 模型常驻面摘要覆盖值（cr-1819 契约 summary）——索引条目优先采用 */
+  /** 模型常驻面摘要覆盖值（契约 summary）——索引条目优先采用 */
   summary?: string;
   /** JSON Schema 参数表 */
   parameters?: Record<string, unknown>;
-  /** 用法面（cr-1819 契约 help）：示例 / 踩坑；toolDoc 追加到描述之后 */
+  /** 用法面（契约 help）：示例 / 踩坑；toolDoc 追加到描述之后 */
   help?: () => string;
 }
 
@@ -58,16 +58,15 @@ export {
   HASH_HINT,
 } from './normalize.ts';
 
-// 投影剔除名单 PROJECTION_EXCLUDE 已退役（cr-1934）：名单存在的理由是投影跳过了
-// 发现步——递归防护（run_code）/ 回显面（list_tools）/ 双轨 help 只能靠名字兜。
-// 现行：resolveEffectiveTools 按 modeEntry 排入口、过 discoverTools（help 的 discover
-// tc-base only → tc-programmatic 不进投影；submit 按会话身份 / run meta 进出；session_digest 恒可见 cr-1982）；
-// list_tools 退役吸收进 help 目录态。校验面 = 投影面：validateInvoke 只认传入的 defs
-//（调用方恒传 resolveEffectiveTools 产物），不在 defs 里即未知名拦截。
+// 投影可见性由调用方判定，不设名字剔除名单：resolveEffectiveTools 按 modeEntry 排入口、
+// 过 discoverTools（help 的 discover 限 tc-base，tc-programmatic 不进投影；submit 按会话身份 /
+// run meta 进出；session_digest 恒可见）——递归防护（run_code）/ 回显面 / 双轨 help 都由
+// 发现步兜住；list_tools 面由 help 目录态承载。校验面 = 投影面：validateInvoke 只认传入的
+// defs（调用方恒传 resolveEffectiveTools 产物），不在 defs 里即未知名拦截。
 
 /**
  * JSON Schema 单值 → 可擦除 TS 类型标注（宽松：不强校验 additionalProperties）。
- * 可选性只由属性名的 `?` 表达（cr-1801 索引瘦身：`?: T | undefined` 里的
+ * 可选性只由属性名的 `?` 表达（`?: T | undefined` 里的
  * `| undefined` 与 `?` 语义重复——30 工具面重复 ~80 次，纯体积）。
  */
 function schemaTypeToTs(schema: unknown): string {
@@ -81,8 +80,8 @@ function schemaTypeToTs(schema: unknown): string {
     if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x)).join(' | ');
     if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x)).join(' | ');
     switch (s.type) {
-      // string enum → 字面量联合（cr-268 参数语义保真：传统形态枚举值
-      // 经 schema 直达模型，投影只给 string 会丢参数级语义）
+      // string enum → 字面量联合（枚举值经 schema 直达模型，投影只给
+      // string 会丢参数级语义）
       case 'string': {
         const en = Array.isArray(s.enum) ? s.enum.filter((x): x is string => typeof x === 'string') : [];
         base = en.length > 0 ? en.map((v) => JSON.stringify(v)).join(' | ') : 'string';
@@ -95,7 +94,7 @@ function schemaTypeToTs(schema: unknown): string {
       case 'object': {
         const props = s.properties;
         if (props === undefined || typeof props !== 'object' || props === null) {
-          // 映射型对象（cr-2019）：additionalProperties 为 schema 时投影其值类型
+          // 映射型对象：additionalProperties 为 schema 时投影其值类型
           // （run_code.vars → Record<string, string>）；true / 缺省 = 开放世界，仍 unknown
           const ap = s.additionalProperties;
           base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap)}>` : 'Record<string, unknown>';
@@ -121,7 +120,7 @@ function safePropName(name: string): string {
 }
 
 /**
- * description 按「[a/b/c] 释义」段切分（cr-272 尾注规范）。
+ * description 按「[a/b/c] 释义」尾注段切分。
  * 形状：以 [动作/动作/...] 开头，段间以「；」或「。」分隔且后续段同样以
  * [xxx] 开头——多段皆带前缀才切（半带半不带 = 普通描述，不切防误拆；
  * 段中文内再出现 [xx] 不构成切分点，只认分隔符后的 [）。
@@ -141,16 +140,15 @@ function segByActionPrefix(d: string): Array<{ actions: string[] | undefined; te
   return out.length > 0 ? out : [{ actions: undefined, text: flattened }];
 }
 
-/** JSDoc 块内文本的「块尾定界符」转义（防提前闭合块注释——cr-268 前工具级描述已同口径处理） */
+/** JSDoc 块内文本的「块尾定界符」转义（防提前闭合块注释） */
 function escJsdoc(s: string): string {
   return s.replace(/\*\//g, '*\\/');
 }
 
 /**
- * @param 行（cr-268 参数语义保真：schema 参数 description 不随类型丢弃——全文面
- * 它是参数用法（如 subagent 的 wait_time/mode 语义）的承载；cr-273 迁 JSDoc
- * @param 标签：LLM 对 .d.ts 语料的标准 @param 先验远强于自造约定；cr-272 前缀
- * 抽取保留：「[a/b/c] …」段拆为多条，动作到释义映射一目了然）。
+ * @param 行：schema 参数 description 是参数用法（如 subagent 的 wait_time/mode 语义）
+ * 的承载，不随类型丢弃。用标准 @param 标签（LLM 对 .d.ts 语料的 @param 先验远强于
+ * 自造约定）；「[a/b/c] …」前缀段拆为多条，动作到释义映射一目了然。
  */
 function paramDocLines(def: ProjectedToolDef): string[] {
   const paramLines: string[] = [];
@@ -183,14 +181,13 @@ function signatureLine(def: ProjectedToolDef): string {
 }
 
 /**
- * 工具用法全文（cr-1801 按需披露体）：描述全文 + 契约 help + @param + 签名——
- * tools.help(name) 的返回值与参数校验失败内联的文档是同一份（报错即文档，
- * cr-1284 §3.5）。
+ * 工具用法全文（按需披露体）：描述全文 + 契约 help + @param + 签名——
+ * tools.help(name) 的返回值与参数校验失败内联的文档是同一份（报错即文档）。
  */
 export function toolDoc(def: ProjectedToolDef): string {
   const lines: string[] = [];
   const doc = (def.description ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-  // 契约 help（cr-1819）：工具自定义用法面（示例 / 踩坑）接在描述之后、@param 之前
+  // 契约 help：工具自定义用法面（示例 / 踩坑）接在描述之后、@param 之前
   const extra = def.help !== undefined ? def.help().split('\n').map((l) => l.trim()).filter(Boolean) : [];
   const params = paramDocLines(def);
   if (doc.length > 0 || extra.length > 0 || params.length > 0) {
@@ -204,15 +201,15 @@ export function toolDoc(def: ProjectedToolDef): string {
   return lines.join('\n');
 }
 
-/** 索引条目（常驻面，cr-1801）：一行摘要 + 签名——选型信息够用、结构齐全可直接调用；用法全文按需取 */
+/** 索引条目（常驻面）：一行摘要 + 签名——选型信息够用、结构齐全可直接调用；用法全文按需取 */
 function indexEntry(def: ProjectedToolDef): string {
-  // authored summary 优先（cr-1819 契约字段）——与 tc-base 模型面同一派生口径
+  // authored summary 优先（契约字段）——与 tc-base 模型面同一派生口径
   const summary = resolveSummary(def);
   return (summary !== '' ? `  /** ${escJsdoc(summary)} */\n` : '') + signatureLine(def);
 }
 
 /**
- * 子调用参数可克隆预检（cr-1216）：postMessage 边界的参数侧守卫。
+ * 子调用参数可克隆预检：postMessage 边界的参数侧守卫。
  * 参数含结构化克隆不可传值（BigInt / 循环引用 / 函数 / Symbol）时，
  * worker → 主线程 postMessage 同步抛 Node 原文（"… could not be cloned"）
  * 且无工具名/字段名，收束为程序级失败、模型无从自修。发送前逐字段探测，
@@ -301,7 +298,7 @@ function findUnclonable(
 }
 
 /**
- * 子调用前置校验（cr-276）：把 SDK 投影类型签名的「软约束」补成「硬拦截」。
+ * 子调用前置校验：把 SDK 投影类型签名的「软约束」补成「硬拦截」。
  * 校验面与投影面同源（同一份 defs）——投影里有的工具/参数/枚举值才是合法
  * 调用面。拒绝项（错误信息面向模型自修，含最近名建议）：
  *   · 未知工具名（附编辑距离最近的名字——typo 自纠线索）；
@@ -309,7 +306,7 @@ function findUnclonable(
  *   · enum 参数值不在字面量联合内（附合法值集）；
  *   · additionalProperties:false 的 schema 传未知键（开放 schema 缺省
  *     放行——JSON Schema 缺省语义即开放世界，防第三方工具误伤）。
- *   （后三项 = validateToolArgs，与 ac-tools 执行入口同一实现，cr-1819）
+ *   （后三项 = validateToolArgs，与 ac-tools 执行入口同一实现）
  * 深度：顶层参数级（嵌套对象内层不递归——浅校验拦截绝大多数 typo，深度
  * 校验的复杂度/误伤比不划算）。校验失败 = 子调用在 postMessage 回程前
  * 拒绝，模型在程序内当场拿到可修错误（省一轮往返）。
@@ -318,39 +315,36 @@ export function validateInvoke(
   defs: readonly ProjectedToolDef[],
   name: string,
   // 输入面按 unknown 收：args 来自 worker 结构化克隆透传（零参调用 `tools.x()`
-  // 即 undefined），形状校验内自守契约（cr-1577：非对象一律按空参面校验，
-  // 不抛错）
+  // 即 undefined），形状校验内自守契约（非对象一律按空参面校验，不抛错）
   args: unknown,
 ): string | undefined {
   // 校验面 = 投影面（「投影里有的才是合法调用面」）：调用方恒传 resolveEffectiveTools
-  // 产物（入口 / 不可发现 / 交互裁剪已在投影层排除），不在 defs 里即未知名拦截——
-  // cr-1934 前另有一份硬编码剔除名单在此二次兜底，随 SDK 投影过 discoverTools 退役
+  // 产物（入口 / 不可发现 / 交互裁剪已在投影层排除），不在 defs 里即未知名拦截
   const def = defs.find((d) => d.name === name);
   if (def === undefined) {
-    // 未知名文案与 tools.help 的未知名形态并源（cr-1980 验收 L4：同包两种写法并存——
-    // 旧形在非空面也打「最近名：（无可用工具）」= cr-1222 误导形）
+    // 未知名文案与 tools.help 的未知名形态同源（两种写法并存会让非空面也打出
+    // 「最近名：（无可用工具）」的误导形）
     const near = nearestName(defs.map((d) => d.name), name);
     return `未知工具：${name}（${near !== undefined ? '最近名：' + near : '无可用工具'}）；修正工具名后重试`;
   }
   // 形状三项（缺 required / enum 错值 / additionalProperties:false 未知键）与
-  // ac-tools 执行入口同一实现（cr-1819）——本函数只多出名单与未知名两闸
+  // ac-tools 执行入口同一实现——本函数只多出名单与未知名两闸
   const invalid = validateToolArgs(def, args);
   return invalid === undefined ? undefined : withDoc(def, invalid);
 }
 
 /**
- * 报错即文档（cr-1801 / cr-1284 §3.5）：参数形状类失败（缺必填 / 未知键 /
- * enum 错值）内联该工具用法全文——索引面不带参数语义，这是它的兜底：错误文本
- * 本身进结果，模型下一步直接可修，零额外轮次。未知名不内联（没有可内联的
- * 文档——最近名建议已够）。
+ * 报错即文档：参数形状类失败（缺必填 / 未知键 / enum 错值）内联该工具用法全文——
+ * 索引面不带参数语义，这是它的兜底：错误文本本身进结果，模型下一步直接可修，
+ * 零额外轮次。未知名不内联（没有可内联的文档——最近名建议已够）。
  */
 function withDoc(def: ProjectedToolDef, message: string): string {
   return `${message}。\n${def.name} 用法全文：\n${toolDoc(def)}`;
 }
 
-/** help 内置成员声明（cr-1801：常驻块首位——披露入口先于工具清单可见） */
+/** help 内置成员声明（常驻块首位——披露入口先于工具清单可见） */
 const HELP_DECL = [
-  `  /** 按需披露（cr-1801）：返回指定工具的用法全文（描述 + 各参数语义 + 签名），同步返回字符串、不计子调用——要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）前取一次：log(tools.help('browser'))；常规工具（read/glob/grep/write/edit/pwsh）按签名直接调，不必先查。无参 = 面内目录（名 + 摘要，cr-1935 / cr-1980 与注册 help 同派生口径）；数组 = 多名同取（一次最多 ${HELP_MAX_NAMES} 个，cr-1980） */`,
+  `  /** 按需披露：返回指定工具的用法全文（描述 + 各参数语义 + 签名），同步返回字符串、不计子调用——要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）前取一次：log(tools.help('browser'))；常规工具（read/glob/grep/write/edit/pwsh）按签名直接调，不必先查。无参 = 面内目录（名 + 摘要）；数组 = 多名同取（一次最多 ${HELP_MAX_NAMES} 个） */`,
   `  help(name?: string | string[]): string;`,
 ].join('\n');
 
@@ -368,27 +362,26 @@ function visibleDefs(defs: readonly ProjectedToolDef[]): ProjectedToolDef[] {
 }
 
 /**
- * 生效工具集 → SDK 索引声明文本（可擦除 TS；cr-1801 渐进披露形态）。
+ * 生效工具集 → SDK 索引声明文本（可擦除 TS；渐进披露形态）。
  * 常驻面 = help 内置成员 + 每工具「一行摘要 + 类型签名」（结构齐全：参数名 /
  * 类型 / 必填 / 枚举——可直接调用）；用法全文住 buildToolDocs（worker 内置
  * tools.help 同步查表）。字典序稳定输出；可见性由调用方 resolveEffectiveTools 判定
  * （入口 run_code 经 modeEntry 排除——递归防护；help 经 discover 不进 tc-programmatic 投影）。
  *
- * 代码块只含 API 声明，不嵌书写纪律：纪律是行为指令，cr-1992 起住 ac-run-code
- * 的 GUIDELINES_PTC 段（与 PTC_SDK 参考块分离——预览面可单独审阅 / 算占比；
- * 此前块后正文的 DEFAULT_GUIDANCE 已拆：跨工具半归各 GUIDELINES_* 段，自有半
- * 归 GUIDELINES_PTC）。输出字节确定（KV cache 前缀不变量保持）。
+ * 代码块只含 API 声明，不嵌书写纪律：纪律是行为指令，住 ac-run-code
+ * 的 GUIDELINES_PTC 段（与 PTC_SDK 参考块分离——预览面可单独审阅 / 算占比）。
+ * 输出字节确定（KV cache 前缀不变量保持）。
  */
 export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
   const body = visibleDefs(defs).map(indexEntry).join('\n');
   return [
-    `// tools SDK —— 本次 run 生效工具的索引（字典序；声明与运行时桥接同名同构）。cr-1801 渐进披露：常驻面 = 摘要 + 类型签名（可直接调用）；描述全文与参数语义按需 tools.help(name) 同步取`,
+    `// tools SDK —— 本次 run 生效工具的索引（字典序；声明与运行时桥接同名同构）。常驻面 = 摘要 + 类型签名（可直接调用）；描述全文与参数语义按需 tools.help(name) 同步取`,
     `declare const tools: {`,
     HELP_DECL,
     body,
     `};`,
     RESULT_TYPE,
-    // console：输出收集通道（复合返回协议；cr-1818 取代闭包参数 log——log 是领域高频
+    // console：输出收集通道（复合返回协议——不用闭包参数 log：log 是领域高频
     // 数据名，顶层 const log = 子调用结果会静默遮蔽输出通道）：worker 内 globalThis.console
     // 已替换为收集器，Node 全套方法可用——程序无 return 值（undefined/null）时按序合成返回
     `declare const console: {  // 收集器实例：log/info/debug 同通道；warn/error 行首加 [warn]/[error] 标签；table 出 Markdown 表`,
@@ -416,9 +409,9 @@ export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
 }
 
 /**
- * 按需披露索引（cr-1801 全文表 → cr-1980 升 HelpIndex）：键 = 可调集（与投影同源，
- * 字典序），值 = 名 + 摘要 + 用法全文（toolDoc）；主线程 init 注入 worker，程序内
- * tools.help 同步查表。入口逻辑（目录 / 查找 / 上限 / 最近名）住 ac-tool-disclosure。
+ * 按需披露索引：键 = 可调集（与投影同源，字典序），值 = 名 + 摘要 + 用法全文（toolDoc）；
+ * 主线程 init 注入 worker，程序内 tools.help 同步查表。入口逻辑（目录 / 查找 / 上限 /
+ * 最近名）住 ac-tool-disclosure。
  */
 export function buildToolDocs(defs: readonly ProjectedToolDef[]): HelpIndex {
   return buildHelpIndex(defs, toolDoc); // 有效名 + 字典序由 buildHelpIndex 自守（与索引同口径）
@@ -427,7 +420,7 @@ export function buildToolDocs(defs: readonly ProjectedToolDef[]): HelpIndex {
 /**
  * tools.help(name) 返回文本：缺席 → 目录态（名 + 摘要，与注册 help 无参目录态
  * 同派生口径 resolveSummary）；单名 / 多名 → 全文以空行连接，未知名附最近名、
- * 超上限部分跳过点名（注册 help 的 docs 段同拼法——两入口并源，cr-1980）。
+ * 超上限部分跳过点名（注册 help 的 docs 段同拼法——两入口同源）。
  */
 export function renderHelp(docs: HelpIndex, name?: string | string[]): string {
   return formatHelp(docs, name === undefined ? undefined : Array.isArray(name) ? name : [name]);

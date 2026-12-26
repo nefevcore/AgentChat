@@ -1,15 +1,13 @@
 // ============================================================
-// cr1963-spawn-brief-concurrency.test.ts —— 任务书机制化拼装（cr-1963）
-// cr-2008：任务数并发上限（settings.subagent.maxConcurrent → 达限 spawn 报 busy）退役——限错了对象，并发的真实
-//   约束是提供商 / 账号的模型并发额度（池条目 maxConcurrent，LlmService 按连接排队限流）；相关用例随之删。
+// cr1963-spawn-brief-concurrency.test.ts —— 任务书机制化拼装 + GUIDELINES_SUBAGENT + 工具拆分 + 递归闸位
 //   · renderTaskBrief / briefOf 纯函数：两形态 + 缺省槽标注 + 空 task 不拼提示
 //   · 同壳投递路径（spawnInProcess）首信正文走 renderTaskBrief
-// cr-1969：spawn target 形态退役（用例随之删）；GUIDELINES_SUBAGENT 深度感知（per-run provider）
-//   · GUIDELINES_SUBAGENT：两形态同一正文（调用形态词按模式拼，cr-1992——SDK 版 DEFAULT_GUIDANCE 复写与去重特判退役）
-// cr-1965 工具拆分：注册面 = spawn_subagent / send_subagent / subagents / stop_subagent 四件（旧名 subagent 不留）；
-// 参数归一路由（subagents 无 id 列清单 / 有 id 查单个；send_subagent answers 代答）；递归闸位。
+//   · GUIDELINES_SUBAGENT：两形态同一正文（调用形态词按模式拼）、深度感知（per-run provider）
+//   · 注册面 = spawn_subagent / send_subagent / subagents / stop_subagent 四件（无聚合名 subagent）；
+//     参数归一路由（subagents 无 id 列清单 / 有 id 查单个；send_subagent answers 代答）
+//   · 并发限流归连接的模型并发额度（LlmService 按连接排队限流）——spawn 侧无任务数并发闸
 // 轻量桩（max-depth.test 同形）：tools 按名捕获注册 / agents settingsOf / agentLoop 捕获段 /
-// conversation 记录投递——不起 LLM 与账本，只验服务面的拼装与递归闸（真 run 链见 cr1381）。
+// conversation 记录投递——不起 LLM 与账本，只验服务面的拼装与递归闸（真 run 链见真树测试）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -28,7 +26,7 @@ const PACT = '【回传约定】经 submit 显式交付；长产出写入工作�
 const UNSPECIFIED = '派活方未指定——按任务正文最合理解释，并在产出中注明所做假设';
 
 type ToolLike = { name: string; execute: (args: Record<string, unknown>, call: unknown) => Promise<{ ok: boolean; output?: Record<string, unknown>; error?: string }> };
-/** 注册段按名捕获（cr-1968：GUIDELINES_SUBAGENT 之外还注册 EXECUTORS 空段——只捕获最后一个会把段读错） */
+/** 注册段按名捕获（GUIDELINES_SUBAGENT 之外还注册 EXECUTORS 空段——只捕获最后一个会把段读错） */
 type SectionLike = { text: (request: { agent?: string; conversationId?: string; tools?: string[] }) => string };
 interface Tree {
   tools: Record<string, ToolLike>;
@@ -83,7 +81,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-1963 renderTaskBrief：首信正文拼装（history 层）', () => {
+describe('renderTaskBrief：首信正文拼装（history 层）', () => {
   it('brief 在场：【任务书】块在 task 之前，四槽逐条，未给槽标注缺省；末尾固定【回传约定】', () => {
     const out = renderTaskBrief('读 a.ts 并总结', briefOf({ objective: '总结 a.ts', done_when: '给出 3 条要点' }));
     expect(out).toBe([
@@ -102,7 +100,7 @@ describe('cr-1963 renderTaskBrief：首信正文拼装（history 层）', () => 
     expect(renderTaskBrief('', { objective: '只看任务书' })).toBe('【任务书】\n- 目标：只看任务书\n- 输出格式：' + UNSPECIFIED + '\n- 边界：' + UNSPECIFIED + '\n- 完成判据：' + UNSPECIFIED + '\n\n\n\n' + PACT);
   });
 
-  it('cr-1965：纯空白 task 且无 brief → 空串（判定走 trim——不被提示块点成一轮 run）', () => {
+  it('纯空白 task 且无 brief → 空串（判定走 trim——不被提示块点成一轮 run）', () => {
     expect(renderTaskBrief('   \n', undefined)).toBe('');
   });
 
@@ -114,7 +112,7 @@ describe('cr-1963 renderTaskBrief：首信正文拼装（history 层）', () => 
   });
 });
 
-describe('cr-1963 两条投递路径的首信正文都走 renderTaskBrief', () => {
+describe('两条投递路径的首信正文都走 renderTaskBrief', () => {
   it('同壳 spawnInProcess：投递正文 = 任务书块 + task + 回传约定（brief 透传）', async () => {
     const t = await boot();
     try {
@@ -136,7 +134,7 @@ describe('cr-1963 两条投递路径的首信正文都走 renderTaskBrief', () =
   });
 });
 
-describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用形态词按模式拼', () => {
+describe('GUIDELINES_SUBAGENT：两形态同一正文，调用形态词按模式拼', () => {
   /** 常规面正文 = 占位符替换为裸工具名 */
   const baseText = SUBAGENT_DISPATCH_GUIDANCE.replace(/\{(\w+)\}/g, '$1');
 
@@ -146,7 +144,7 @@ describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用
       const text = t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: 'c1', tools: ['spawn_subagent', 'read'] });
       expect(text).toBe(subagentGuidanceText(0, 1));
       expect(text.startsWith('子 Agent 委派：spawn_subagent 派出独立子任务')).toBe(true);
-      expect(text).toContain('就该派'); // cr-1993：先说何时该派
+      expect(text).toContain('就该派'); // 先说何时该派
       expect(text).not.toContain('tools.spawn_subagent');
       expect(text).not.toContain('{spawn_subagent}'); // 占位符全部替换
       expect(text).not.toContain('action=');
@@ -154,7 +152,7 @@ describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用
     } finally { await t.dispose(); }
   });
 
-  it('cr-1969 深度感知：子会话未到底 → 全文 + 层数提示；到底 → 替换为「不可再派」；顶层 maxDepth≥2 → 加「子可再委派」；坏链 guard 不挂死', async () => {
+  it('深度感知：子会话未到底 → 全文 + 层数提示；到底 → 替换为「不可再派」；顶层 maxDepth≥2 → 加「子可再委派」；坏链 guard 不挂死', async () => {
     // 盘面：c1 是顶层会话；s1 是 c1 派出的子（origin=subagent，replyConversation=c1）；s2 是 s1 派出的孙
     const dir = (id: string) => path.join(ROOT, 'agents', 'a', 'sessions', id);
     const snap = (id: string, reply: string) => {
@@ -181,7 +179,7 @@ describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用
     } finally { await t.dispose(); }
   });
 
-  it('程序化互斥面（请求面 = 入口集）：同一正文、调用形态词带 tools. 前缀（cr-1992：SDK 版复写与去重特判退役）', async () => {
+  it('程序化互斥面（请求面 = 入口集）：同一正文、调用形态词带 tools. 前缀', async () => {
     const t = await boot();
     try {
       const text = t.sections['GUIDELINES_SUBAGENT']!.text({ agent: 'a', conversationId: 'c1', tools: ['run_code'] });
@@ -189,12 +187,12 @@ describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用
       expect(text).toContain('tools.spawn_subagent 派出独立子任务');
       expect(text).toContain('tools.subagents 用小 timeout_s');
       expect(text).not.toContain('tools.tools.');
-      // cr-1968：EXECUTORS 段恒空（清单走 before-run 注入，不进 system）
+      // EXECUTORS 段恒空（清单走 before-run 注入，不进 system）
       expect(t.sections['EXECUTORS']!.text({ agent: 'a', conversationId: 'c1', tools: ['spawn_subagent'] })).toBe('');
     } finally { await t.dispose(); }
   });
 
-  it('正文单源锁：不写死并发数字、并行度指向连接额度（{list_models} 现查）、不再有 busy 语义；两形态正文除调用形态词外逐字节相同', () => {
+  it('正文单源锁：不写死并发数字、并行度指向连接额度（{list_models} 现查）、无 busy 语义；两形态正文除调用形态词外逐字节相同', () => {
     expect(SUBAGENT_DISPATCH_GUIDANCE).not.toMatch(/\d+\s*[–-]\s*\d+ 个并行/); // KV 纪律：额度按连接配置
     expect(SUBAGENT_DISPATCH_GUIDANCE).not.toContain('busy');
     expect(SUBAGENT_DISPATCH_GUIDANCE).toContain('{list_models}');
@@ -202,14 +200,14 @@ describe('cr-1963 / cr-1992 GUIDELINES_SUBAGENT：两形态同一正文，调用
   });
 });
 
-describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 递归闸位', () => {
-  it('注册面 = spawn_subagent / send_subagent / subagents / stop_subagent（旧名 subagent 不留）；参数归属单一工具，无 action / 错位参数', async () => {
+describe('工具拆分：注册面 + 参数归一路由 + 递归闸位', () => {
+  it('注册面 = spawn_subagent / send_subagent / subagents / stop_subagent（无聚合名 subagent）；参数归属单一工具，无 action / 错位参数', async () => {
     const t = await boot();
     try {
-      // cr-1968：执行者角色库增 define_executor / forget_executor
+      // 执行者角色库：define_executor / forget_executor
       expect(Object.keys(t.tools).sort()).toEqual(['define_executor', 'forget_executor', 'send_subagent', 'spawn_subagent', 'stop_subagent', 'subagents']);
       const propsOf = (name: string) => Object.keys((t.tools[name] as unknown as { parameters: { properties: Record<string, unknown> } }).parameters.properties);
-      // cr-1970：票参数增量——spawn 铸票 / 续票、subagents 查票、stop 整票取消（不新增工具）；cr-2004：subagents 加 active（只列在飞）
+      // 票参数：spawn 铸票 / 续票、subagents 查票、stop 整票取消（不新增工具）；subagents 加 active（只列在飞）
       expect(propsOf('spawn_subagent')).toEqual(['task', 'brief', 'executor', 'name', 'tools', 'system', 'model', 'wait_time', 'ticket']);
       expect(propsOf('subagents')).toEqual(['subagent_id', 'timeout_s', 'query', 'all', 'active', 'sessions', 'ticket']);
       expect(propsOf('define_executor')).toEqual(['name', 'description', 'system', 'tools', 'model']);
@@ -219,7 +217,7 @@ describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 递归闸位',
       // tools 词形 = 数组 ∨ {include, exclude}（与 rows 同词法；SDK 投影经 anyOf 展开为联合类型）
       const tools = (t.tools.spawn_subagent as unknown as { parameters: { properties: { tools: { anyOf: unknown[] } } } }).parameters.properties.tools;
       expect(tools.anyOf).toHaveLength(2);
-      // 参数描述不再带 [spawn]/[send]/[await] 前缀（参数已归属单一工具）
+      // 参数描述不带 [spawn]/[send]/[await] 前缀（参数已归属单一工具）
       for (const name of Object.keys(t.tools)) {
         for (const [k, v] of Object.entries((t.tools[name] as unknown as { parameters: { properties: Record<string, { description?: string }> } }).parameters.properties)) {
           expect(v.description === undefined || !/^\[(spawn|send|await|answer|status|list|stop|delete)\]/.test(v.description), name + '.' + k).toBe(true);
@@ -228,7 +226,7 @@ describe('cr-1965 工具拆分：注册面 + 参数归一路由 + 递归闸位',
     } finally { await t.dispose(); }
   });
 
-  it('递归闸（cr-1969）在 spawnInProcess 入口：到底的子会话派活 ok:false，零投递（并发闸 cr-2008 退役——spawn 不再报 busy）', async () => {
+  it('递归闸在 spawnInProcess 入口：到底的子会话派活 ok:false，零投递（无任务数并发闸——spawn 不报 busy）', async () => {
     // 本会话 c1 是子（父 = 顶层 c0），maxDepth 缺省 1 → 到底
     fs.mkdirSync(path.join(ROOT, 'agents', 'a', 'sessions', 'c1'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'agents', 'a', 'sessions', 'c1', 'session.json'), JSON.stringify({ origin: 'subagent', replyConversation: 'c0' }));

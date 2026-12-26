@@ -1,6 +1,5 @@
 // ============================================================
-// workspaces.ts —— 工作区登记表读写面（cr-583 立；数据分层第二批
-// meta/ 迁居后自 ac-host-rows/workspaces 下沉单源）
+// workspaces.ts —— 工作区登记表读写面
 //
 // 收录判据（index 头同款）：workspaces.json 登记表词汇现由两处消费——
 // 宿主 web-api/face-ops（经 ac-host-rows 直读直写）与主线 WorkspaceService
@@ -21,7 +20,7 @@ export interface WorkspaceRegistration {
   path: string;
   createdAt: string;
   updatedAt: string;
-  /** 工作区设置层（cr-1803）：单元键 → 单元对象（与 AgentConfig.settings 同形）——
+  /** 工作区设置层：单元键 → 单元对象（与 AgentConfig.settings 同形）——
    *  设置取值链会话 → 工作区 → Agent → 全局 → 缺省的 W 层载体 */
   settings?: Record<string, unknown>;
 }
@@ -36,7 +35,7 @@ function legacyFileOf(dataRoot: string): string {
   return path.join(dataRoot, 'workspaces.json');
 }
 
-/** 损坏留档（防后续写口以空表覆写唯一副本——凭据域 B2 同款防线） */
+/** 损坏留档（防后续写口以空表覆写唯一副本——凭据域同款防线） */
 function archiveCorrupt(file: string): void {
   try { fs.renameSync(file, file + '.corrupt'); } catch { /* 留档失败不阻塞 */ }
 }
@@ -72,8 +71,8 @@ function write(dataRoot: string, docs: WorkspaceRegistration[]): void {
   fs.mkdirSync(path.dirname(file), { recursive: true }); // meta/ 首写物化
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(docs, null, 2) + '\n', 'utf-8');
-  // Windows 瞬时占用（杀软/并发读）会让 rename 抛 EPERM：仓库既有原语退避重试
-  //（ac-plugin-core/fsx —— 全仓 rename 的单一收敛点，cr-676 全量跑出 flake 后并源）
+  // Windows 瞬时占用（杀软/并发读）会让 rename 抛 EPERM：退避重试走
+  // ac-plugin-core/fsx（全仓 rename 的单一收敛点）
   renameWithRetry(tmp, file);
 }
 
@@ -82,11 +81,11 @@ export function listWorkspaces(dataRoot: string): WorkspaceRegistration[] {
 }
 
 /**
- * 宽松读口（cr-2035 并源）：登记表条目原样带出——不校验 id / name / path 字段、
- * 损坏不留档。判定者读面（ac-inbound-row history：name 缺省 = id、path 可缺席）与
- * 壳侧垫片（ac-shell-rows shims：只取 path 根）都比正典 read 宽（正典过滤无
- * id / name / path 的条目并留档损坏文件），此前各读一份；字段取舍归调用方，这里
- * 只单源「读哪个文件、坏文件 = 空」。位置兼容窗与正典同（meta/ 缺席回落根级旧位）。
+ * 宽松读口：登记表条目原样带出——不校验 id / name / path 字段、损坏不留档。
+ * 判定者读面（ac-inbound-row history：name 缺省 = id、path 可缺席）与壳侧垫片
+ * （ac-shell-rows shims：只取 path 根）都比正典 read 宽（正典过滤无 id / name /
+ * path 的条目并留档损坏文件）；字段取舍归调用方，这里只单源「读哪个文件、
+ * 坏文件 = 空」。位置兼容窗与正典同（meta/ 缺席回落根级旧位）。
  */
 export function readWorkspaceDocs(dataRoot: string): WorkspaceRegistration[] {
   let raw: unknown;
@@ -120,7 +119,7 @@ function unitRecordOf(v: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * 工作区设置层写入（cr-1803）：patch.settings[unit] 为对象 = 替换该单元
+ * 工作区设置层写入：patch.settings[unit] 为对象 = 替换该单元
  *（与 Agent 单元文件同款「单元整体写」语义）；为 null = 删单元。其余键不动。
  */
 export function updateWorkspace(
@@ -166,12 +165,12 @@ export function workspaceOf(dataRoot: string, wsId: string): WorkspaceRegistrati
   return listWorkspaces(dataRoot).find((w) => w.id === wsId);
 }
 
-/** 会话挂载工作区 → 设置层原值（cr-1803：条目 settings[unit]；未登记 / 无单元 = undefined） */
+/** 会话挂载工作区 → 设置层原值（条目 settings[unit]；未登记 / 无单元 = undefined） */
 export function workspaceUnitOf(dataRoot: string, wsId: string, unit: string): unknown {
   return workspaceOf(dataRoot, wsId)?.settings?.[unit];
 }
 
-/** 会话挂载工作区 → 设置层整表（cr-1803：条目 settings 本体；未登记 / 无 = undefined） */
+/** 会话挂载工作区 → 设置层整表（条目 settings 本体；未登记 / 无 = undefined） */
 export function workspaceSettingsOf(dataRoot: string, wsId: string): Record<string, unknown> | undefined {
   return unitRecordOf(workspaceOf(dataRoot, wsId)?.settings);
 }

@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1381 B：spawnOp 同壳改道 → cr-1396 E2 单形态（铸子路径退役）——短任务 = 本壳内 uuid 会话
+// cr1381-inprocess-spawn.test.ts —— 同壳子任务真树：短任务 = 本壳内 uuid 会话（不起子进程）
 // 真树：tools/llm/mock-provider/agent-loop/ledger/durable-interaction/
 //       conversation/subagent（spawnOp 需要 conv.deliver + ledger.openDelegation）
 // ============================================================
@@ -25,7 +25,7 @@ const ROOT = path.join('sandbox', 'test-inprocess-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
 const SHELL_ROWS = ['fs-tools', 'fs-search', 'shell-tools', 'subagent', 'run-code', 'math', 'ask-probe-row', 'ask-questions']
   .map((id) => ({ id, tree: 'shell' as const, zone: 'capability' as const }));
-/** submit 能力行（cr-2012 投递载体补授予用例：缺省树不装——既有用例的快照清单断言不含它） */
+/** submit 能力行（投递载体补授予用例：缺省树不装——既有用例的快照清单断言不含它） */
 const SUBMIT_ROW = { id: 'submit', tree: 'shell' as const, zone: 'capability' as const };
 
 function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
@@ -42,10 +42,10 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
   const ctx = new Context();
   const fibers: Fiber[] = [];
   for (const row of [toolsRow, llmRow, loopRow] as Array<unknown>) fibers.push(ctx.plugin(row as never, undefined as never));
-  // conv-settings 行（cr-1393：spawnInProcess 经 effective() 读发起会话 approval）
+  // conv-settings 行（spawnInProcess 经 effective() 读发起会话 approval）
   fibers.push(ctx.plugin(convSettingsRow as never, { root: ROOT } as never));
   if (withGate) {
-    // F1 端到端：权限门 + run_code（子调用桥接）
+    // 权限门 + run_code（子调用桥接）
     fibers.push(ctx.plugin(permissionGateRow as never, undefined as never));
     fibers.push(ctx.plugin(runCodeRow as never, undefined as never));
     fibers.push(ctx.plugin(askQuestionsRow as never, undefined as never));
@@ -59,8 +59,8 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
           // 同壳任务里父自己发的任务经 viewer 投影是 assistant（自己=assistant）——
           // 取最后一条不管 role，才拿得到任务文本
           const last = input.messages.at(-1);
-          if (gate !== undefined) await gate; // 慢 mock：首流挂起（制造「在跑」窗口——cr-1390 F3 测试）
-          // F1 工具驱动模式（withGate 树）：上一条不是 tool 结果 → 发 ask_probe 调用；是 → 终稿
+          if (gate !== undefined) await gate; // 慢 mock：首流挂起（制造「在跑」窗口）
+          // 工具驱动模式（withGate 树）：上一条不是 tool 结果 → 发 ask_probe 调用；是 → 终稿
           const wantAsk = withGate && typeof last?.content === 'string' && last.content.includes('F6 代答');
           if (wantAsk && last?.role !== 'tool') {
             yield { delta: '', toolCalls: [{ index: 0, id: 'tc-ask', name: 'ask_questions', argumentsDelta: JSON.stringify({ questions: [{ question: 'F6 选一个', options: ['A', 'B'] }] }) }] } as never;
@@ -75,7 +75,7 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
             yield { delta: '', stopReason: 'tool_calls', usage: { prompt: 1, completion: 1 } } as never;
             return;
           }
-          // 回显任务首行（cr-1963 起首信正文 = 任务书块 / 提示块 + task + 回传约定，多行——只认首行）
+          // 回显任务首行（首信正文 = 任务书块 / 提示块 + task + 回传约定，多行——只认首行）
           yield { delta: '[子执行 ' + String(last?.content ?? '').split('\n')[0] + ']' };
           yield { delta: '', stopReason: 'stop', usage: { prompt: 1, completion: 1 } };
         },
@@ -98,7 +98,7 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
     } as never, undefined as never));
   }
   if (withSubmitRow) {
-    // cr-2012：submit 载体（可见性与 ac-submit 同源：读会话身份）——真面断言（toolDefs）需要注册面有它
+    // submit 载体（可见性与 ac-submit 同源：读会话身份）——真面断言（toolDefs）需要注册面有它
     fibers.push(ctx.plugin({
       name: 'submit-row', inject: ['tools'],
       apply(c: Context) {
@@ -110,7 +110,7 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
       },
     } as never, undefined as never));
   }
-  // 行 id → 工具名词汇（cr-1965：conversation 与 subagent 两行同一回调——spawn tools 工具名词形的父面判据同源）
+  // 行 id → 工具名词汇（conversation 与 subagent 两行同一回调——spawn tools 工具名词形的父面判据同源）
   const rowToolFace = (): Record<string, string[]> => ({ 'fs-tools': ['read', 'write'], 'shell-tools': ['pwsh'], math: ['math'], 'ask-probe-row': ['ask_probe'], 'ask-questions': ['ask_questions'], 'run-code': ['run_code'], subagent: ['spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent'], ...(withSubmitRow ? { submit: ['submit'] } : {}) });
   fibers.push(ctx.plugin(makeConversationRow({
     dataRoot: ROOT, agentId,
@@ -127,7 +127,7 @@ async function bootTree(agentId = 'papa', gate?: Promise<void>, withGate = false
   return { ctx, fibers, sub: ctx.get('subagents', false), conv: ctx.get('conversation', false), gateResolve: () => gateResolve() };
 }
 
-/** 慢 mock 树：首流挂起直到 gateResolve()（F3「在跑」窗口） */
+/** 慢 mock 树：首流挂起直到 gateResolve()（「在跑」窗口） */
 async function bootTreeWithGate(): Promise<Tree & { gateResolve: () => void }> {
   let release: () => void = () => {};
   const gate = new Promise<void>((res) => { release = res; });
@@ -148,7 +148,7 @@ async function dispose(t: Tree): Promise<void> {
 beforeEach(() => { fs.mkdirSync(path.join(ROOT, 'agents', 'papa'), { recursive: true }); });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-1381 B spawnOp 同壳改道', () => {
+describe('spawnOp 同壳改道', () => {
   it('flag on：uuid 会话跑完、无 children/、无子进程；快照与委派账本齐备', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
@@ -187,7 +187,7 @@ describe('cr-1381 B spawnOp 同壳改道', () => {
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('flag on：工具面经 filterSpawnTools 过滤（run-code 恒拒、父无权亦拒；subagent 行可派——cr-1969 递归归闸）', async () => {
+  it('flag on：工具面经 filterSpawnTools 过滤（run-code 恒拒、父无权亦拒；subagent 行可派——递归归闸）', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -202,7 +202,7 @@ describe('cr-1381 B spawnOp 同壳改道', () => {
   }, 30_000);
 });
 
-describe('cr-1382 C 工具面对齐 uuid', () => {
+describe('工具面对齐 uuid', () => {
   it('send 四模式 + await + status：async 立返 / sync 拿终稿 / status 有 settled_runs', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
@@ -274,9 +274,9 @@ describe('cr-1382 C 工具面对齐 uuid', () => {
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('listOp origin 负结果缓存（cr-1772）：存量铸子无 origin 不重复盘读；origin.json 出现后下一次 list 反映', async () => {
+  it('listOp origin 负结果缓存：存量铸子无 origin 不重复盘读；origin.json 出现后下一次 list 反映', async () => {
     seedAgent('papa');
-    // 存量铸子（cr-1396 E2 前的 sub- 词形）：物化域在场、无 origin.json——listOp 全量面
+    // 存量铸子（sub- 词形的旧身份）：物化域在场、无 origin.json——listOp 全量面
     // 每次都对其回落三级盘读（子域全部单元文件 + config.json + inbox 扫）
     const legacyId = 'sub-legacy1';
     const legacyDir = path.join(childrenDir(), legacyId);
@@ -294,7 +294,7 @@ describe('cr-1382 C 工具面对齐 uuid', () => {
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('listSessions：委派域即「我发起的」（cr-1969 单向——served 分向随 target 退役），task 文本取委派首行', async () => {
+  it('listSessions：委派域即「我发起的」（单向 initiated），task 文本取委派首行', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -307,8 +307,8 @@ describe('cr-1382 C 工具面对齐 uuid', () => {
     } finally { await dispose(t); }
   }, 40_000);
 });
-describe('cr-1387 E1 / cr-1396 E2：单形态（铸子退役后唯一路径）', () => {
-  it('缺省即同壳（E1 切默认）：无 settings 无 env → 不起子进程', async () => {
+describe('单形态：同壳任务即唯一路径', () => {
+  it('缺省即同壳：无 settings 无 env → 不起子进程', async () => {
     seedAgent('papa');
     const t = await bootTree();
     try {
@@ -319,12 +319,12 @@ describe('cr-1387 E1 / cr-1396 E2：单形态（铸子退役后唯一路径）',
   }, 30_000);
 });
 
-describe('cr-1390 F2：spawn 过滤后空集 = 纯推理子 Agent（不得回落全部工具）', () => {
+describe('spawn 过滤后空集 = 纯推理子 Agent（不得回落全部工具）', () => {
   it('tools 全被过滤 → 子 run 的工具面为空，不是父的全集', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
-      // 不存在的行 id 全被拒（cr-1969 后 subagent 行可派，不能再当恒拒词用）
+      // 不存在的行 id 全被拒（subagent 行可派，不能再当恒拒词用）
       const out = await t.sub.spawnOp({ task: '纯推理任务', tools: ['nope-row', 'run-code'] });
       expect(out.filtered).toEqual(expect.arrayContaining(['nope-row', 'run-code']));
       const snap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), out.childId as string, 'session.json'), 'utf-8'));
@@ -338,7 +338,7 @@ describe('cr-1390 F2：spawn 过滤后空集 = 纯推理子 Agent（不得回落
   }, 30_000);
 });
 
-describe('cr-1390 F3：同壳任务状态快照', () => {
+describe('同壳任务状态快照', () => {
   it('收束后 status = idle（不是 exited）、settled_runs ≥ 1、进度非零', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
@@ -366,7 +366,7 @@ describe('cr-1390 F3：同壳任务状态快照', () => {
   }, 40_000);
 });
 
-describe('cr-1390 F1：无人子任务里需审批工具 fail-closed', () => {
+describe('无人子任务里需审批工具 fail-closed', () => {
   it('同壳子任务（origin=subagent）的 ask 工具调用 → permission-gate veto「无人类参与」，不执行', async () => {
     seedAgent('papa', { rows: ['ask-probe-row'], settings: { subagent: { inProcess: true } } });
     const t = await bootTree('papa', undefined, true);
@@ -384,7 +384,7 @@ describe('cr-1390 F1：无人子任务里需审批工具 fail-closed', () => {
   }, 40_000);
 });
 
-describe('cr-1390 F1（tc-programmatic 路径）：run_code 子调用同样 fail-closed', () => {
+describe('tc-programmatic 路径：run_code 子调用同样 fail-closed', () => {
   it('mock 发 run_code 调用 → 子调用 ask_probe → 门 veto（origin 经桥接透传）', async () => {
     seedAgent('papa', { rows: ['run-code', 'ask-probe-row'], 'tool-mode': 'tc-programmatic', settings: { subagent: { inProcess: true } } });
     const t = await bootTree('papa', undefined, true);
@@ -400,8 +400,8 @@ describe('cr-1390 F1（tc-programmatic 路径）：run_code 子调用同样 fail
   }, 40_000);
 });
 
-describe('cr-1391 F5/F6：同壳任务的 await 查询语义与代答', () => {
-  it('F5：已收束任务 await(0) 直接返回最新终稿（不再 pending）', async () => {
+describe('同壳任务的 await 查询语义与代答', () => {
+  it('已收束任务 await(0) 直接返回最新终稿（非 pending）', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -415,14 +415,14 @@ describe('cr-1391 F5/F6：同壳任务的 await 查询语义与代答', () => {
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('F6：子任务 ask_questions → run 收束（state=idle 带待答提问载荷），父 answer 后唤起新 run 续跑', async () => {
+  it('子任务 ask_questions → run 收束（state=idle 带待答提问载荷），父 answer 后唤起新 run 续跑', async () => {
     seedAgent('papa', { rows: ['ask-questions'], settings: { subagent: { inProcess: true } } });
     const t = await bootTree('papa', undefined, true); // withGate 树才发 tool_calls
     try {
       const out = await t.sub.spawnOp({ task: 'F6 代答' });
       const id = out.childId as string;
       const agentRows = (): number => readLedger(path.join(sessionsDir(), id)).rows.filter((r) => typeof r.run === 'string' && r.role === 'agent').length;
-      // 子提问后 run 即收束（cr-1610：无 asking 态）——idle + 待答提问载荷
+      // 子提问后 run 即收束（无 asking 态）——idle + 待答提问载荷
       await waitFor(() => { try { return (t.sub.childBriefOf(id) as { interaction_id?: string }).interaction_id !== undefined; } catch { return false; } }, 8000);
       const brief = t.sub.childBriefOf(id) as { state: string; interaction_id?: string; questions?: Array<{ question: string; options: string[] }> };
       expect(brief.state).toBe('idle');
@@ -437,7 +437,7 @@ describe('cr-1391 F5/F6：同壳任务的 await 查询语义与代答', () => {
   }, 60_000);
 });
 
-describe('cr-1393 审批继承：子任务对齐发起会话', () => {
+describe('审批继承：子任务对齐发起会话', () => {
   it('快照落 approval（发起会话 ask → 子快照 ask）', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     // 发起会话的 conv-settings 预置 approval=deny
@@ -448,7 +448,7 @@ describe('cr-1393 审批继承：子任务对齐发起会话', () => {
       const out = await t.sub.spawnOp({ task: '审批继承', replyConversation: 'user~papa' });
       const snap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), out.childId as string, 'session.json'), 'utf-8'));
       expect(snap.approval).toBe('deny');
-      // cr-1846：发起会话键随快照落盘（此前只在内存 originCache——壳换代 / 宿主盘读拿不到），
+      // 发起会话键随快照落盘（仅在内存 originCache 时壳换代 / 宿主盘读拿不到），
       // listOp 会话域过滤跨重启可用
       expect(snap.replyConversation).toBe('user~papa');
       expect(t.sub.listOp('user~papa').map((e: { childId: string }) => e.childId)).toContain(out.childId);
@@ -456,8 +456,8 @@ describe('cr-1393 审批继承：子任务对齐发起会话', () => {
     } finally { await dispose(t); }
   }, 30_000);
 
-  // cr-1846：同壳任务 run 起 / 收束 → subagents/updated 帧（started / settled）——
-  // 此前只有 spawn / stop / delete 发帧，收束后前端投影的 running 徽章滞留到
+  // 同壳任务 run 起 / 收束 → subagents/updated 帧（started / settled）——
+  // 否则只在 spawn / stop / delete 发帧，收束后前端投影的 running 徽章滞留到
   // 下一次无关刷新（会话头 chip 的运行 / 终态拆分、运行跟踪面板同受影响）
   it('同壳任务 run 起收束发 subagents/updated（spawned → started → settled）；用户会话的 run 不发', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
@@ -489,7 +489,7 @@ describe('cr-1393 审批继承：子任务对齐发起会话', () => {
   }, 30_000);
 });
 
-describe('cr-1393 gate 消费快照：发起会话 deny 压过 Agent 层 allow', () => {
+describe('gate 消费快照：发起会话 deny 压过 Agent 层 allow', () => {
   it('Agent 层 onAsk=allow + 发起会话 approval=deny → 子任务 ask 工具被 veto', async () => {
     seedAgent('papa', { rows: ['ask-probe-row'], settings: { subagent: { inProcess: true } } });
     // Agent 层预授权 allow（运营者「有人会话免弹卡」的本意）
@@ -513,8 +513,8 @@ describe('cr-1393 gate 消费快照：发起会话 deny 压过 Agent 层 allow',
   }, 40_000);
 });
 
-describe('cr-1394 审批继承收紧：未设 = fail-closed', () => {
-  it('Agent 层 allow + 发起会话未设 approval → 子任务 ask 工具 veto（不再继承 Agent 层预授权）', async () => {
+describe('审批继承收紧：未设 = fail-closed', () => {
+  it('Agent 层 allow + 发起会话未设 approval → 子任务 ask 工具 veto（不继承 Agent 层预授权）', async () => {
     seedAgent('papa', { rows: ['ask-probe-row'], settings: { subagent: { inProcess: true } } });
     const aDir = path.join(ROOT, 'agents', 'papa');
     fs.mkdirSync(aDir, { recursive: true });
@@ -526,7 +526,7 @@ describe('cr-1394 审批继承收紧：未设 = fail-closed', () => {
       const out = await t.sub.spawnOp({ task: '调 ask_probe', replyConversation: 'user~papa', waitMs: 20_000 });
       expect(out.reply).toBeDefined();
       const all = JSON.stringify(readLedger(path.join(sessionsDir(), out.childId as string)).rows);
-      expect(all).toContain('无人类参与'); // 无人桶 D7 fail-closed
+      expect(all).toContain('无人类参与'); // 无人桶 fail-closed
       expect(all).not.toContain('executed');
     } finally { await dispose(t); }
   }, 40_000);
@@ -544,8 +544,8 @@ describe('cr-1394 审批继承收紧：未设 = fail-closed', () => {
   }, 40_000);
 });
 
-describe('cr-1918/cr-1932 显式提交：任务会话按会话身份派生投递契约 + 回执带提交态', () => {
-  it('spawn 快照只写会话身份 origin=subagent（cr-1932：投递契约由 driveRun 按身份派生，快照不再携带 submit flag）', async () => {
+describe('显式提交：任务会话按会话身份派生投递契约 + 回执带提交态', () => {
+  it('spawn 快照只写会话身份 origin=subagent（投递契约由 driveRun 按身份派生，快照不带 submit flag）', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -557,7 +557,7 @@ describe('cr-1918/cr-1932 显式提交：任务会话按会话身份派生投递
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('自然收束（测试树无 submit 工具）→ 回执 submitted=false + delivery=carrier-absent（cr-1945：载体缺席如实说，不读成「未调 submit」）；await 面同款', async () => {
+  it('自然收束（测试树无 submit 工具）→ 回执 submitted=false + delivery=carrier-absent（载体缺席如实说，不读成「未调 submit」）；await 面同款', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -577,7 +577,7 @@ describe('cr-1918/cr-1932 显式提交：任务会话按会话身份派生投递
       const out = await t.sub.spawnOp({ task: '提交收束', waitMs: 20_000 });
       const id = out.childId as string;
       // 追加一轮「已提交」收束：终稿行 + run-end 行（submission + deliverable 回声）——与 writer.settle 同形
-      //（真身链：有提交必有契约回声，cr-1931；五态判读契约缺席 = none）
+      //（真身链：有提交必有契约回声；五态判读契约缺席 = none）
       const dir = path.join(sessionsDir(), id);
       const seq = Math.max(...readLedger(dir).rows.map((r) => Number(r.seq ?? 0))) + 1;
       const run = 'run-submit-' + Date.now();
@@ -595,8 +595,8 @@ describe('cr-1918/cr-1932 显式提交：任务会话按会话身份派生投递
   }, 40_000);
 });
 
-describe('cr-1920 继承路径：工具面物化 + 工具模式随父 + 错位参数纠错', () => {
-  it('不传 tools：快照 tools = 父能力行集原样（run-code 保留；subagent 保留——cr-1969 递归归闸）、toolMode 固化为父生效模式（tc-base）', async () => {
+describe('继承路径：工具面物化 + 工具模式随父 + 错位参数纠错', () => {
+  it('不传 tools：快照 tools = 父能力行集原样（run-code 保留；subagent 保留——递归归闸）、toolMode 固化为父生效模式（tc-base）', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -605,7 +605,7 @@ describe('cr-1920 继承路径：工具面物化 + 工具模式随父 + 错位�
       const rows = snap.tools as string[];
       expect(rows).toContain('run-code');
       expect(rows).toContain('fs-tools');
-      expect(rows).toContain('subagent'); // cr-1969：子面可见 spawn_subagent，递归由 maxDepth 闸治理
+      expect(rows).toContain('subagent'); // 子面可见 spawn_subagent，递归由 maxDepth 闸治理
       expect(snap.toolMode).toBe('tc-base'); // 父未设 → 缺省档
       expect(out.reply).toMatchObject({ submitted: false, delivery: 'carrier-absent' }); // 测试树无 submit 工具——退回隐式终稿，如实标载体缺席
       // 子 run 投影源：subagent 行工具进子的 LLM 面（到底即拒——闸在 spawn 入口）
@@ -625,7 +625,7 @@ describe('cr-1920 继承路径：工具面物化 + 工具模式随父 + 错位�
       const ssnap = JSON.parse(fs.readFileSync(path.join(sessionsDir(), spawned.childId as string, 'session.json'), 'utf-8'));
       expect(ssnap.toolMode).toBe('tc-programmatic');
       expect(ssnap.tools).toContain('run-code');
-      expect(ssnap.tools).toContain('subagent'); // cr-1969：继承面含 subagent 行（SDK 投影按继承清单收窄到子调用面）
+      expect(ssnap.tools).toContain('subagent'); // 继承面含 subagent 行（SDK 投影按继承清单收窄到子调用面）
       const TASK = '0198d2c1-7a2e-7d1e-9f0a-a192000000001';
       // 直接验合成面：会话快照 + effectiveConfigOf → LLM 面与 run_code 投影源
       t.conv.writeSessionSnapshot(TASK, { origin: 'subagent', tools: ['fs-tools', 'run-code', 'shell-tools'], toolMode: 'tc-programmatic' });
@@ -636,14 +636,14 @@ describe('cr-1920 继承路径：工具面物化 + 工具模式随父 + 错位�
       const cfg = t.conv.effectiveConfigOf({ id: 'papa', model: 'mock-1' } as never, TASK);
       expect(cfg.toolMode).toBe('tc-programmatic');
       expect(cfg.rows).toContain('run-code');
-      expect(cfg.rows).not.toContain('submit'); // cr-1932：快照 flag 并入 rows 的隐式拼法退役
+      expect(cfg.rows).not.toContain('submit'); // 投递契约按会话身份派生，不靠快照 flag 并入 rows
       const face = t.conv.toolFaceOf(TASK)!;
       expect(face).toEqual(expect.arrayContaining(['read', 'write', 'run_code', 'pwsh']));
       expect(face).not.toContain('subagent');
     } finally { await dispose(t); }
   }, 20_000);
 
-  it('cr-1965 拆分后 spawn_subagent 面无 mode / timeout_s（错位参数在结构上消失——不再需要回执纠错）；注册面四件', async () => {
+  it('spawn_subagent 面无 mode / timeout_s（错位参数在结构上消失——无需回执纠错）；注册面四件', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -659,10 +659,10 @@ describe('cr-1920 继承路径：工具面物化 + 工具模式随父 + 错位�
   }, 40_000);
 });
 
-describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclude} 减法就地求值（快照保持 string[]）', () => {
+describe('spawn tools 词形升级：行 id ∨ 工具名并列、{exclude} 减法就地求值（快照保持 string[]）', () => {
   const snapOf = (id: string) => JSON.parse(fs.readFileSync(path.join(sessionsDir(), id, 'session.json'), 'utf-8')) as { tools?: string[]; toolMode?: string };
 
-  it('工具名 include：read ∈ 父面 → 原样落快照；spawn_subagent 工具名可派（cr-1969 后 subagent 行不在恒拒面）；幻觉词过滤回报', async () => {
+  it('工具名 include：read ∈ 父面 → 原样落快照；spawn_subagent 工具名可派（subagent 行不在恒拒面）；幻觉词过滤回报', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();
     try {
@@ -670,7 +670,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
       expect(out.filtered).toEqual(['ghost']);
       const snap = snapOf(out.childId as string);
       expect(snap.tools).toEqual(['read', 'math', 'spawn_subagent']);
-      expect(snap.toolMode).toBe('tc-base'); // cr-2011：点名清单也继承父模式（父未设 → 缺省档）——模式是父的形态属性，与 tools 怎么给无关
+      expect(snap.toolMode).toBe('tc-base'); // 点名清单也继承父模式（父未设 → 缺省档）——模式是父的形态属性，与 tools 怎么给无关
       const face = t.conv.toolFaceOf(out.childId as string)!;
       expect(face).toEqual(['read', 'math', 'spawn_subagent']);
     } finally { await dispose(t); }
@@ -683,7 +683,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
       const out = await t.sub.spawnOp({ task: 'x', tools: { exclude: ['read', 'run_code'] } });
       expect(out.filtered).toBeUndefined();
       const snap = snapOf(out.childId as string);
-      // fs-tools 被触及 → 展开为 write；run-code 被触及 → []（整行减光）；其余行保留行 id（含无工具词汇的 fs-search 透传；subagent 行保留——cr-1969）
+      // fs-tools 被触及 → 展开为 write；run-code 被触及 → []（整行减光）；其余行保留行 id（含无工具词汇的 fs-search 透传；subagent 行保留）
       expect(snap.tools).toHaveLength(7);
       expect(snap.tools).toEqual(expect.arrayContaining(['write', 'fs-search', 'shell-tools', 'math', 'subagent', 'ask-probe-row', 'ask-questions']));
       expect(snap.toolMode).toBe('tc-base'); // 减法形态 = 继承路径——模式随父
@@ -706,7 +706,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('cr-2011：点名清单也继承父模式——父 tc-programmatic + 显式 include → 快照 toolMode 固化 tc-programmatic、SDK 投影源 = 清单展开', async () => {
+  it('点名清单也继承父模式——父 tc-programmatic + 显式 include → 快照 toolMode 固化 tc-programmatic、SDK 投影源 = 清单展开', async () => {
     seedAgent('papa', { toolMode: 'tc-programmatic', settings: { subagent: { inProcess: true } } });
     const t = await bootTree('papa', undefined, true);
     try {
@@ -719,7 +719,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('cr-2011：空授予（纯推理子）固化 tc-none——父是程序化模式也不合成 run_code 入口', async () => {
+  it('空授予（纯推理子）固化 tc-none——父是程序化模式也不合成 run_code 入口', async () => {
     seedAgent('papa', { toolMode: 'tc-programmatic', settings: { subagent: { inProcess: true } } });
     const t = await bootTree('papa', undefined, true);
     try {
@@ -733,7 +733,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
     } finally { await dispose(t); }
   }, 40_000);
 
-  it('cr-2012：投递载体 submit 不吃点名清单——父装 submit 行时 include 路径自动补授予（快照 tools 末尾）；显式 exclude 可减；空授予不补', async () => {
+  it('投递载体 submit 不吃点名清单——父装 submit 行时 include 路径自动补授予（快照 tools 末尾）；显式 exclude 可减；空授予不补', async () => {
     // 缺省树不装 submit 行（上一用例的点名清单无 submit = 「父未装行不补」）；本例装行
     writeAgentConfig(ROOT, { id: 'papa', model: 'mock-1', settings: { subagent: { inProcess: true } } } as never,
       { shellRows: [...SHELL_ROWS, SUBMIT_ROW].map((r) => ({ ...r, path: undefined })) });
@@ -751,7 +751,7 @@ describe('cr-1965 spawn tools 词形升级：行 id ∨ 工具名并列、{exclu
     } finally { await dispose(t); }
   }, 40_000);
 });
-describe('cr-1963 任务书机制化（真链：conversation.deliver → run；任务数并发上限 cr-2008 退役，用例随之删）', () => {
+describe('任务书机制化（真链：conversation.deliver → run）', () => {
   it('spawn 带 brief：首信正文（子会话账本首行）= 【任务书】块 + task + 【回传约定】；快照不携带 brief', async () => {
     seedAgent('papa', { settings: { subagent: { inProcess: true } } });
     const t = await bootTree();

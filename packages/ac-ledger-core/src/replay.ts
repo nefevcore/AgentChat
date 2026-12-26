@@ -1,11 +1,11 @@
 // ============================================================
-// replay.ts —— LLM 回放契约词汇表（cr-1101 / docs/design/session/replay-contract.md）
+// replay.ts —— LLM 回放契约词汇表（正本：docs/design/session/replay-contract.md）
 //
-// 原则（用户裁决 2026-11-15）：
+// 原则：
 //   · 任何曾进入 run 的「事实」都必须跨 run 回放——once 绝不允许
 //     （回放缺席 = 跨 run 失忆，违反 KV 前缀原则）。
 //   · 默认直接回放（original）；只有偏离默认的才需要声明。
-//   · 方案 B（包裹归回放）：非 user/agent 发言的回放消息在**回放时**
+//   · 包裹归回放：非 user/agent 发言的回放消息在**回放时**
 //     统一包裹——落盘裸正文；存量烘焙行（写面已含外壳）原样放行。
 //   · 词汇表 owning = ac-ledger；落盘事实不掺 UI 语义（渲染契约另立）。
 //
@@ -38,7 +38,7 @@ export function wrapForReplay(content: string, kind: ReplayKind = 'wrapper'): st
 }
 
 // ============================================================
-// 声明注册制（cr-1104 第二阶段——registerToolMode 范式）
+// 声明注册制（registerToolMode 范式）
 //
 // 各注入源词的回放档由 owning 插件注册声明（ctx.ledger.
 // registerReplayPolicy），消息处理回归各自插件；ac-ledger 只保
@@ -61,9 +61,9 @@ export const REPLAY_BUILTIN_WORDS: ReadonlySet<string> = new Set(['event', 'erro
  * 机制 none 词：**从未进入过任何 run 的消息数组**的行——none 档是如实
  * 描述而非策略选择。确定性按词生效（不依赖运行时注册——注册若未装上
  * 降级方向会错成 wrapper,泄漏进 LLM 回放）。
- * · resume（cr-1111 渲染契约切片 C）：生命周期通知——resume 前缀承载的
+ * · resume：生命周期通知——resume 前缀承载的
  *   模型事实是 run 自身的步/inject,经轨迹回放另路在场。
- * · error（cr-1471）：run 结算错误文本（llm 闸门拒绝/模型调用失败的
+ * · error：run 结算错误文本（llm 闸门拒绝/模型调用失败的
  *   收束侧记录）——被拒 run 零步、模型从未见过该文本；对模型是环境
  *   噪声（DNS 状态等）。UI 红条（fold view 层 role:'error'）不受影响。
  */

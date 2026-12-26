@@ -1,5 +1,5 @@
 // ============================================================
-// stream.ts —— B3 流式旁带帧（协议规格 B3，2026-10-15 定向 R7-3）
+// stream.ts —— B3 流式旁带帧（协议规格 B3）
 //
 // run 进行中的流式 token 帧 = ipc 连接上的瞬态旁带，非信封：无 uuid /
 // requestId / delivery 语义（不幂等、不确认、不入发件箱——outbox 转投
@@ -17,35 +17,34 @@ import * as crypto from 'node:crypto';
 export type StreamFrame =
   | {
     stream: StreamId; kind: 'delta'; text: string; meta?: StreamMeta;
-    /** 思考分片直播（cr-586：思考模型思考期全 reasoning 零正文——不帧化
-     * 则前端整个思考期静默。主线 llm/delta chunk.reasoning 同词汇）。 */
+    /** 思考分片直播：思考模型思考期全 reasoning 零正文——不帧化
+     * 则前端整个思考期静默。主线 llm/delta chunk.reasoning 同词汇。 */
     reasoning?: string;
-    /** 工具调用分片直播（cr-586：同 chunk.toolCalls——前端 preparing 卡）。 */
+    /** 工具调用分片直播：同 chunk.toolCalls——前端 preparing 卡。 */
     toolCalls?: unknown[];
   }
-  /** 流结束（步级）：stopReason = 这一步的流怎么停的（ok / interrupted / error——词表见 streamFrameFromDelta；cr-1619 自 finish 改名，与 run 级收束词分开） */
+  /** 流结束（步级）：stopReason = 这一步的流怎么停的（ok / interrupted / error——词表见 streamFrameFromDelta；与 run 级收束词分开） */
   | { stream: StreamId; kind: 'end'; stopReason: 'ok' | 'interrupted' | 'error'; meta?: StreamMeta }
-  /** run 启动通知（cr-592）：宿主桥接成主线 loop/run-started 前端帧
+  /** run 启动通知：宿主桥接成主线 loop/run-started 前端帧
    * （前端 run 级忙态点亮 + run 计时锚重置）。stream = runId。 */
   | { stream: StreamId; kind: 'run-started'; meta?: StreamMeta }
-  /** 工具执行通知（cr-593）：主线 tool/started / tool/progress 直转——
+  /** 工具执行通知：主线 tool/started / tool/progress 直转——
    * 前端工具卡的执行期直播（run_code 子调用占位 / 长任务进度）。call =
    * 主线 ToolCall 透传（路由身份全在 call 上）；stream = toolCallId ??
    * runId。终值不走本族——durable 事实经 ledger-event 的
    * step/tool-call-result 行投影（tool/result 前端帧）。 */
   | { stream: StreamId; kind: 'tool-started'; call: unknown; meta?: StreamMeta }
   | { stream: StreamId; kind: 'tool-progress'; call: unknown; chunk: string; meta?: StreamMeta }
-  /** 事件日志追加通知（cr-976 B 案，D3-2 壳 ipc 事件面）：rows = 单个
-   * 串行队列切片内追加到 messages.jsonl 的行全集（含 seq，fsync 后发射）。
-   * 宿主投影转发层据此产出步级/工具/收束前端帧（帧 = 事件的视图，
-   * 收敛信号 = type:'run-end' 行——与 durable 落盘同一因果，E-2 根治）。
+  /** 事件日志追加通知：rows = 单个串行队列切片内追加到 messages.jsonl 的行全集
+   * （含 seq，fsync 后发射）。宿主投影转发层据此产出步级/工具/收束前端帧
+   * （帧 = 事件的视图，收敛信号 = type:'run-end' 行——与 durable 落盘同一因果）。
    * stream = 首个带 run 键行的 run ?? conversationId（路由用，无语义）。 */
   | { stream: StreamId; kind: 'ledger-event'; rows: Array<Record<string, unknown>>; meta?: StreamMeta }
-  /** 队列快照推送（cr-579）：壳 ConversationMachine 队列变更点发射、宿主
+  /** 队列快照推送：壳 ConversationMachine 队列变更点发射、宿主
    * 桥接成主线 conversation/queue-changed 前端帧（权威全量快照直接套用）。
    * stream = conversationId（路由键）；handle = 桶句柄；items = 快照行。 */
   | { stream: StreamId; kind: 'queue-changed'; handle: string; items: QueuedItemFrame[]; meta?: StreamMeta }
-  /** 持久化交互通知（cr-625）：主线 durable-interaction/{opened,replied,closed}
+  /** 持久化交互通知：主线 durable-interaction/{opened,replied,closed}
    * 事件旁带——前端 ask_questions 弹窗 / 审批卡 live 消费该三帧（主线
    * chat-core 既有 case）；缺席 = Agent 发起提问后前端零直播，交互卡只能
    * 刷新经 interaction/list 恢复路径出现。stream = interaction id；
@@ -53,19 +52,19 @@ export type StreamFrame =
   | { stream: StreamId; kind: 'interaction-opened'; record: unknown; meta?: StreamMeta }
   | { stream: StreamId; kind: 'interaction-replied'; record: unknown; meta?: StreamMeta }
   | { stream: StreamId; kind: 'interaction-closed'; record: unknown; meta?: StreamMeta }
-  /** 上下文注入通知（cr-625）：主线 session/context-injected 事件旁带——
+  /** 上下文注入通知：主线 session/context-injected 事件旁带——
    * 前端流式运行期注入可见性（feed 事件分隔行：已收到用户回答/技能加载
    * 等 label 直出）。stream = conversationId；宿主直转主线同名帧。 */
   | { stream: StreamId; kind: 'context-injected'; source: string; label?: string; injectionId?: string; run?: string; origin?: string; delivery?: string; payload?: unknown; meta?: StreamMeta }
-  /** 后台任务通知（cr-677）：主线 job/started · job/settled 事件旁带——
+  /** 后台任务通知：主线 job/started · job/settled 事件旁带——
    * 前端 jobBoard（运行跟踪面板后台任务区/会话头 chip）帧驱动刷新唯一源。
    * stream = job id；job = 主线 JobSnapshot 透传（meta 预览化住宿主面）。 */
   | { stream: StreamId; kind: 'job-event'; phase: 'started' | 'settled'; job: unknown; meta?: StreamMeta }
-  /** 子Agent 清单变更通知（cr-677）：主线 subagents/updated 事件旁带——
+  /** 子Agent 清单变更通知：主线 subagents/updated 事件旁带——
    * 前端 subagentBoard（运行跟踪面板子Agent 区）帧驱动刷新唯一源。
    * stream = 子 Agent id；info = 变更后投影（list 口径）；action = 变更词。 */
   | { stream: StreamId; kind: 'subagents-updated'; info: unknown; action: string; meta?: StreamMeta }
-  /** 低频机制事件直通（cr-1188）：壳 cordis 事件（archive/completed 等）帧化
+  /** 低频机制事件直通：壳 cordis 事件（archive/completed 等）帧化
    * 上行，宿主直转同名前端帧（args = [payload] 单参）。stream = conversationId
    *（路由键）；name = 事件名；payload 原样透传。 */
   | { stream: StreamId; kind: 'event'; name: string; payload: unknown; meta?: StreamMeta };
@@ -80,7 +79,7 @@ export interface QueuedItemFrame {
 }
 
 /**
- * 流路由 meta（additive，8.5d）：前端流式帧按 agent/conversationId/stepId
+ * 流路由 meta：前端流式帧按 agent/conversationId/stepId
  * 寻址会话与步载体——旁带帧携带 llm meta 子集即可路由。路由寻址非信封
  * 语义（不参与幂等/确认——B3 语义不变）。
  */
@@ -88,26 +87,25 @@ export interface StreamMeta {
   agent?: string;
   conversationId?: string;
   sender?: string;
-  /** 本轮说话人拓扑（cr-1889：run-started 帧携带 LoopRunRequest.source——前端 / 订阅面据此分辨人机，不再从 origin 反推） */
+  /** 本轮说话人拓扑：run-started 帧携带 LoopRunRequest.source——前端 / 订阅面据此分辨人机（不从 origin 反推） */
   source?: string;
-  /** run 成因（cr-1238 B5）：run-started 帧携带——前端直播面消费 */
+  /** run 成因：run-started 帧携带——前端直播面消费 */
   origin?: string;
-  /** 会话身份（cr-1889）：run-started 帧携带 LoopRunRequest.sessionOrigin——会话为何存在，与 origin（本轮为何存在）正交 */
+  /** 会话身份：run-started 帧携带 LoopRunRequest.sessionOrigin——会话为何存在，与 origin（本轮为何存在）正交 */
   sessionOrigin?: string;
   runId?: string;
   stepId?: string;
-  /** run 机制旗标透传（cr-1188）：run-started 帧携带 LoopRunRequest.meta 全程——
-   * archive-review 等标记；前端 archive-review 判定等消费面据此路由。此前
-   * 在宿主桥接段丢失（run meta 丢弃 = 判定恒 false）。 */
+  /** run 机制旗标透传：run-started 帧携带 LoopRunRequest.meta 全程——
+   * archive-review 等标记；前端 archive-review 判定等消费面据此路由
+   *（宿主桥接段丢弃 = 判定恒 false）。 */
   runMeta?: Record<string, unknown>;
 }
 
 /**
- * llm/delta 事件参数 → 旁带帧序列（壳发射面纯函数，8.5d）：
- * delta 增量（含 reasoning / toolCalls 分片——cr-586 思考与工具直播）与
+ * llm/delta 事件参数 → 旁带帧序列（壳发射面纯函数）：
+ * delta 增量（含 reasoning / toolCalls 分片——思考与工具直播）与
  * 流结束同流发射；stepId 缺席（无身份贯通 meta）、空帧（全分片空）不出 delta 帧。
- * end 帧的流级词由步级停因映射（cr-1619 自 finish 改名）：stop→ok、
- * error→error、其余（length 等）→interrupted。
+ * end 帧的流级词由步级停因映射：stop→ok、error→error、其余（length 等）→interrupted。
  */
 export function streamFrameFromDelta(
   meta: StreamMeta | undefined,

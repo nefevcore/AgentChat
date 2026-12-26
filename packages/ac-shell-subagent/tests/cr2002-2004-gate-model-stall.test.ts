@@ -1,13 +1,13 @@
 // ============================================================
 // cr2002-2004-gate-model-stall.test.ts —— 模型校验 / 进度停滞看门狗 / active 过滤
-//   · cr-2002 并发闸自排除的用例随闸退役删除（cr-2008：限流对象改为连接的模型并发额度，见 ac-llm concurrency-gate）；
-//     本文件的 seedTask / running 夹具仍供 cr-2004 停滞看门狗与 active 过滤使用
-//   · cr-2003 spawn_subagent / define_executor 的 model 不在连接池 → ok:false 带 roster（校验错、零投递）；
+//   · 模型校验：spawn_subagent / define_executor 的 model 不在连接池 → ok:false 带 roster（校验错、零投递）；
 //     连接最近 AUTH/QUOTA 失败 / name@model 的 model 不在声明清单 → 回执 note 告警；llm 行缺席不校验
-//   · cr-2004 sweepProgressStalls：在飞任务账本最近一行 ≥ stallNotifyMs → 向 lead 投一次（origin job + steer），同停滞不重报、
+//   · 并发限流归连接的模型并发额度（ac-llm concurrency-gate）——spawn 侧无任务数并发闸；
+//     seedTask / running 夹具供停滞看门狗与 active 过滤使用
+//   · sweepProgressStalls：在飞任务账本最近一行 ≥ stallNotifyMs → 向 lead 投一次（origin job + steer），同停滞不重报、
 //     恢复步进重新武装、无发起会话计数不投、阈值 0 不扫、无在飞不读设置；subagents({active:true}) 只列在飞
-//   · cr-2027 账本最新 run 已收束 → 不判（空闲压缩归档 run 让已完成任务短暂在飞，旧 run 尾巴不是「无步进」证据）；新 run 物化后照常判
-// 轻量桩（cr1963 / cr1970 同形）：快照真落盘（isInProcessTask / originConversationOf 读 session.json）、账本夹具直写。
+//   · 账本最新 run 已收束 → 不判（空闲压缩归档 run 让已完成任务短暂在飞，旧 run 尾巴不是「无步进」证据）；新 run 物化后照常判
+// 轻量桩：快照真落盘（isInProcessTask / originConversationOf 读 session.json）、账本夹具直写。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -84,7 +84,7 @@ function seedLedgerStep(uuid: string, at: number, run = 'r1'): void {
   seq += 1;
   fs.appendFileSync(file, JSON.stringify({ type: 'step/tool-call', run, step: seq, toolCallId: 't' + seq, name: 'read', arguments: '{}', timestamp: at, seq, usage: { prompt: 100, completion: 5, total: 105 } }) + '\n', 'utf-8');
 }
-/** 账本 run-end 行（cr-2027）：该 run 收束——deriveProgress 据此 runEnded，看门狗不拿它的尾巴判停滞 */
+/** 账本 run-end 行：该 run 收束——deriveProgress 据此 runEnded，看门狗不拿它的尾巴判停滞 */
 function seedLedgerRunEnd(uuid: string, at: number, run = 'r1'): void {
   seq += 1;
   fs.appendFileSync(path.join(ROOT, 'agents', 'a', 'sessions', uuid, 'messages.jsonl'), JSON.stringify({ type: 'run-end', run, finish: 'completed', timestamp: at, seq }) + '\n', 'utf-8');
@@ -98,7 +98,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-2003 模型校验：连接池是唯一事实源', () => {
+describe('模型校验：连接池是唯一事实源', () => {
   const rosterErr = () => new Error('model "zz-probe-invalid" 无法路由到任何 provider（deepseek[deepseek-flash] · zai[glm-5.4]）');
   const llmOf = (extra: Array<{ name: string; models: string[]; lastError?: { kind: string; at: number; message: string } }> = []): LlmMock => ({
     resolveProvider: (q) => {
@@ -156,7 +156,7 @@ describe('cr-2003 模型校验：连接池是唯一事实源', () => {
   });
 });
 
-describe('cr-2004 进度停滞看门狗', () => {
+describe('进度停滞看门狗', () => {
   it('在飞任务账本 20 分钟无新行 → 向 lead 投一次（origin job + steer + 发起会话）；同停滞不重报；恢复步进后重新武装', async () => {
     const now = Date.now();
     // 夹具在 boot 之后落盘：boot 拍（真实 Date.now）不能先把这次停滞报掉
@@ -182,7 +182,7 @@ describe('cr-2004 进度停滞看门狗', () => {
     } finally { await t.dispose(); }
   });
 
-  it('账本最新 run 已收束 → 不判（cr-2027：空闲压缩归档 run 让已完成任务短暂在飞，旧 run 尾巴不是「无步进」证据）；新 run 物化后照常判', async () => {
+  it('账本最新 run 已收束 → 不判（空闲压缩归档 run 让已完成任务短暂在飞，旧 run 尾巴不是「无步进」证据）；新 run 物化后照常判', async () => {
     const now = Date.now();
     const t = await boot({ running: new Set([TASK_A]), settingsOf: (_id, key) => (key === 'subagent' ? { stallNotifyMs: 15 * MIN } : undefined) });
     try {
@@ -233,7 +233,7 @@ describe('cr-2004 进度停滞看门狗', () => {
   });
 });
 
-describe('cr-2004 subagents 列清单 active 过滤', () => {
+describe('subagents 列清单 active 过滤', () => {
   it('active:true 只列在飞（会话域缺省 + all）；缺省列全部状态', async () => {
     seedTask(TASK_A, { reply: SELF }); seedTask(TASK_B, { reply: SELF }); seedTask('33333333-3333-4333-8333-333333333333', { reply: 'other' });
     const C = '33333333-3333-4333-8333-333333333333';

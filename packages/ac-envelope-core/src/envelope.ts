@@ -5,34 +5,32 @@
 // requestId = 投递幂等键（每封一个，重发不变）。EndpointId 开放词汇：
 // user / agent id / host / group 地址 / child id。
 //
-// 信封分形（cr-1520）：投递分两类，类型层分开——
+// 信封分形：投递分两类，类型层分开——
 //   · Envelope（话语）：某端点对某端点说的。sender 永远是端点（硬闸），
 //     可回信。
 //   · EventEnvelope（事件）：因果机器在某会话里点火——timer / job / goal /
 //     archive / inbound / plugin …。没有 sender（它不是谁说的）、没有 replyTo
 //     （没有发送方自然没有回信目标）。
-// 投递方式（cr-1542）：两类信封各带一个 `delivery`（steer / queue / silent）——
-// 发信方声明「这封信以什么形态进入会话」，收方状态机决策；防自激预算 budget
-// 已退役（真实靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案）。
-// 此前机制信往 sender 塞词（host / event / 凑对端 / 凑 target）是伪造族根因
-//（cr-1177 / 1244 / 1441 / 1517 / 1518 事故谱）——类型分离后无槽可塞。
+// 投递方式：两类信封各带一个 `delivery`（steer / queue / silent）——
+// 发信方声明「这封信以什么形态进入会话」，收方状态机决策。
+// 类型层分离：机制信不在 sender 位填词（host / event / 凑对端 / 凑 target）
+// ——那是伪造族的根因；分型后无槽可塞（防自激 = replyTargetOf 自回环判定
+// + completion 标记 + 引导文案）。
 // ============================================================
 
 import { isAgentIdentity } from 'ac-conv-keys';
 
 /** 信封 kind（A1）：message = 普通发言/任务信/终稿回复；grant/revoke = 授权
- * 状态变更信（域外唯一动作类）。receipt 词随 cr-1520 批 E 退役——观察回执
- * 不再是信封（它既不给用户看也不给模型看，只在会话账本留一条来自 host 的
- * 空发言）：结构化回执归服务帧 response（plugin.request / grant.apply 的
- * receipt 字段）——RSI evolve 换装线随 cr-2001 退役。 */
+ * 状态变更信（域外唯一动作类）。观察回执不是信封（它既不给用户看也不给模型看）：
+ * 结构化回执归服务帧 response（plugin.request / grant.apply 的 receipt 字段）。 */
 export type EnvelopeKind = 'message' | 'grant' | 'revoke';
 
-/** 投递方式（cr-1542）：这封信以什么形态进入会话——发信方声明意图，收方
+/** 投递方式：这封信以什么形态进入会话——发信方声明意图，收方
  *  状态机决策（ac-shell-conversation state.plan）。三值按打扰程度同族：
  *   · steer   唤起；活跃 run 的下一个步边界注入（无活跃 run 则开新轮）；不可撤销
  *   · queue   唤起；本轮收束后的新 run（turnQueue 条目，QueueDock 可拔出 / 删）
  *   · silent  不唤起；只落账，下次任意 run 复读（historyFor）
- * 收方降级（cr-1728）：群节奏失控档的群成员帖由收方会话机降为 silent——发信方
+ * 收方降级：群节奏失控档的群成员帖由收方会话机降为 silent——发信方
  * 仍声明 queue，唤不唤起归收方（时机与形态是收方状态机的决策面）。
  * 缺省 queue。 */
 export type Delivery = 'steer' | 'queue' | 'silent';
@@ -47,7 +45,7 @@ export interface Envelope {
   /** 投递幂等键：每封独立生成（UUIDv4 即可）；同键重发 = 接收方去重 */
   requestId: string;
   /** 发送方端点：user | <agentId> | @<group>——词法受 validateEnvelope 硬闸
-   *  （cr-1520 §2.3：host / event / 含 ~ / 空 一律拒；机制信走 EventEnvelope） */
+   *  （host / event / 含 ~ / 空 一律拒；机制信走 EventEnvelope） */
   sender: EndpointId;
   /** 接收方端点（扇出时为多播地址，邮局展开） */
   to: EndpointId;
@@ -57,54 +55,50 @@ export interface Envelope {
   hop?: number;
   /** 按 kind 分型：message = 行协议消息体；grant/revoke = 授权变更单。
    *
-   * kind=message 的 payload 词汇（注记面——各键的读写归消费方，本包只记词；
-   * cr-1364 B0 铺底）：
+   * kind=message 的 payload 词汇（注记面——各键的读写归消费方，本包只记词）：
    *   text            会话发言正文（行协议消息体）
-   *   delivery        投递方式 Delivery（cr-1542）：steer 插话 / queue 排队 /
-   *                   silent 便签；缺省 queue。取代 cr-575 的 lane / placement 两轴
-   *   replyConversation 发起会话键——任务信封携带、终稿回执原样往返（cr-711）
-   *   completion=true 完成回执标记：不作会话发言，只投回发起会话（cr-712）
+   *   delivery        投递方式 Delivery：steer 插话 / queue 排队 /
+   *                   silent 便签；缺省 queue
+   *   replyConversation 发起会话键——任务信封携带、终稿回执原样往返
+   *   completion=true 完成回执标记：不作会话发言，只投回发起会话
    *   notice=true     通知信：不触发回信（不入回信直投面）
-   *   broadcast=true  群广播扇出标记：收方终稿不回投发送方（cr-712 方案 A）
+   *   broadcast=true  群广播扇出标记：收方终稿不回投发送方
    *   interactionOpened 交互开启通知 { record }：ask 提问发起时通知应答方（子域面 =
-   *                   父壳、peer 面 = 委托对端），与 interactionReply 成对；
-   *                   cr-1366 起为现行词（原 childAsk / peerAsk 两套并一）；
-   *                   不用 interaction-opened——旁带流帧 kind 已占用，三层同名必混
+   *                   父壳、peer 面 = 委托对端），与 interactionReply 成对；子域面与 peer 面
+   *                   同一词；不用 interaction-opened——旁带流帧 kind 已占用，三层同名必混
    *   interactionReply 代答 { id, answer }：回投给开启方（转 durableInteraction.reply，
-   *                   不作会话行，cr-736）；子域面与 peer 面同一词（cr-1366）
-   *   meta            透明通道：run 请求 meta 的信封侧载体（cr-1050）；
-   *                   meta.origin = run 成因声明（cr-1238 B5——task/viewer 等
-   *                   话语成因；机制成因归 EventEnvelope.origin，cr-1520）
-   *   attachments     入站附件（cr-1278 白名单窄化）
-   *   （mechanism / mechTask 两个机制标记已随 cr-1520 批 D 退役——机制语义归
-   *   EventEnvelope 类型本体，不再靠 payload 标记）
+   *                   不作会话行）；子域面与 peer 面同一词
+   *   meta            透明通道：run 请求 meta 的信封侧载体；
+   *                   meta.origin = run 成因声明（task/viewer 等话语成因；机制成因归
+   *                   EventEnvelope.origin）
+   *   attachments     入站附件（白名单窄化）
+   * 机制语义归 EventEnvelope 类型本体，不靠 payload 标记。
    */
   payload: unknown;
-  /** 终稿回信目标覆盖（cr-638）：sender ≠ 回信目标时显式指定。late-reply
+  /** 终稿回信目标覆盖：sender ≠ 回信目标时显式指定。late-reply
    * 重放以 owner（本 agent）作 sender 保 replayView 投影语义，但终稿必须回给
    * user——缺此字段时 postReply 投回自身端点，形成自激回环（每次收束再拉
    * 一轮 run，预算耗尽前反复自答）。缺席 = 回给 sender。词法同受硬闸。 */
   replyTo?: EndpointId;
   /** 会话级模型覆盖（'name@model' 或裸模型名）——deliver 合并点的产物
-   * （显式入参 > conv-settings 存储，cr-565）。随信投递而非壳内查表：
+   * （显式入参 > conv-settings 存储）。随信投递而非壳内查表：
    * 排队/inbox 重放的信仍按其投递时刻的覆盖跑，语义确定。 */
   model?: string;
-  /** 单次投递执行档位（cr-1082 两态化）：'full-access' = 唯一授权值
-   *（合法写方已全部退役——遗留值由 deliver 边界剥除；沙箱 = 缺席）。
-   * 字段保留为 wire 容忍（存量信封/对端旧版），'sandbox-access' 仅
-   * 校验容忍。 */
+  /** 单次投递执行档位：'full-access' = 唯一授权值
+   *（遗留值由 deliver 边界剥除；沙箱 = 缺席）。
+   * 字段保留为 wire 容忍（存量信封），'sandbox-access' 仅校验容忍。 */
   access?: 'sandbox-access' | 'full-access';
   /**
-   * 发送时刻（cr-1485 投递统一契约）：发送方 dispatch 前打戳（epoch ms）。
+   * 发送时刻：发送方 dispatch 前打戳（epoch ms）。
    * 双写账本（发送方域出站行 + 接收方域入站行）的行 timestamp 一律继承
    * 本值——同一事件的两个记录同一时刻，跨域读面按 ts 归并不漂移。
-   * 缺席 = 旧版发送方（存量兼容）——落账方回落各自落行时刻。
+   * 缺席 = 未带此字段的发送方（存量兼容）——落账方回落各自落行时刻。
    */
   sentAt?: number;
 }
 
 /**
- * 事件信封（cr-1520 §2.1）：因果机器在某会话里点火。没有 sender——它不是谁
+ * 事件信封：因果机器在某会话里点火。没有 sender——它不是谁
  * 说的；没有 replyTo——没有发送方自然没有回信目标。
  *
  * 判别（协议位）：`origin` 在场且 `sender` 缺席——isEventEnvelope 单源。
@@ -121,12 +115,12 @@ export interface EventEnvelope {
   /** 哪台机器点的火——词表 = ac-agent-loop RunOrigin 的事件词 EventOrigin（timer /
    *  job / goal / archive / inbound / plugin / mechanism / dream …；话语词 direct 不是
    *  事件成因）。纯库不 import 上游的类型：此处 string——词表闸住壳 deliver()
-   *（DeliverOptions.origin 类型收窄 + 话语词运行时 throw）与 runOriginOf（cr-1889；
-   *  此前写「消费面直通时由 typecheck 对齐」失实：壳侧是 as RunOrigin 断言，不构成闸） */
+   *（DeliverOptions.origin 类型收窄 + 话语词运行时 throw）与 runOriginOf
+   *  （壳侧是 as RunOrigin 断言，不构成类型闸） */
   origin: string;
-  /** 注入正文（原 payload.text） */
+  /** 注入正文（对应话语信封 payload.text） */
   text: string;
-  /** 投递方式（cr-1542）：事件 payload 是透明通道，时机是协议位——住本体字段。
+  /** 投递方式：事件 payload 是透明通道，时机是协议位——住本体字段。
    *  缺省 queue（事件 = 独立轮是常态，steer 由发信点显式声明） */
   delivery?: Delivery;
   /** 透明通道：meta（含 origin 历史键 / tools 固化 / system 快照）/ attachments /
@@ -134,7 +128,7 @@ export interface EventEnvelope {
   payload?: Record<string, unknown>;
   /** 邮局中继跳数（同话语信封 hop——诊断用，不参与裁决） */
   hop?: number;
-  /** 发送时刻（同话语信封 sentAt——cr-1485 投递统一契约） */
+  /** 发送时刻（同话语信封 sentAt） */
   sentAt?: number;
 }
 
@@ -185,11 +179,11 @@ const KINDS: ReadonlySet<string> = new Set(['message', 'grant', 'revoke']);
 const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 /**
- * 端点词法闸（cr-1520 §2.3）：sender / replyTo 必须是真实端点——
+ * 端点词法闸：sender / replyTo 必须是真实端点——
  *   合法 := 'user' | startsWith('@') | isAgentIdentity(id)（无 ~ 非空）
  *   非法 := 'host'（宿主服务帧域）/ 含 '~'（对键桶词形非身份词）/ 空
- *  'event' 不是保留字而是 agent 身份词形——但它作为 sender 是 cr-1518 的伪造
- *  形态：此处以显式拒斥封死（事件走 EventEnvelope，不走 sender 位）。
+ *  'event' 是 agent 身份词形——但它作为 sender 即伪造形态：此处显式拒斥封死
+ *  （事件走 EventEnvelope，不走 sender 位）。
  * 词法单源取 ac-conv-keys（isAgentIdentity / RESERVED_ENDPOINT_IDS），不复制谓词。
  */
 export function isValidEndpointId(id: unknown): id is EndpointId {

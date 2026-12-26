@@ -1,5 +1,5 @@
 // ============================================================
-// external-writer.ts —— 外账本写入器（cr-1438 双端账本显式注册）
+// external-writer.ts —— 外账本写入器（双端账本显式注册）
 //
 // 背景：三态记账模型——对等 a~b（两端各一 sessions 混记）/ 委托 subagent
 //（delegations+sessions 按角色分流）/ 通道 IM+timer（发起方无域 → 显式
@@ -20,17 +20,16 @@ import { deliverTimestampOf, type LedgerRow, type LedgerHeader, type LedgerDeliv
 
 const MESSAGES = 'messages.jsonl';
 
-/** 尾部 seq 扫描窗口基数（cr-1510 起窗口内未见 seq 行时倍增扩窗直至文件头） */
+/** 尾部 seq 扫描窗口基数（窗口内未见 seq 行时倍增扩窗直至文件头） */
 const TAIL_SEQ_WINDOW = 32 * 1024;
 
 /**
  * 尾行 seq 扫描（seq 种子单源——LedgerWriter / ExternalLedgerWriter 共用）：
  * 文件末 32KB 取各行 seq 最大值；**窗口内一条带 seq 的行都没见到时倍增
- * 扩窗**，直至见到 seq 行或覆盖全文件（cr-1510）。此前固定 32KB：尾部
- * 被无 seq 的 v1 形态行（每条 1~2KB）占满时种子取到 0，新 writer 实例的
- * seq 从 1 重数——与老代 seq 空间重叠，compaction 按老代 max seq 落的
- * 边界把新代整段行划为 shadowed 物理搬走（mathematician~user 现场：
- * 12-01 全天对话随自动归档进了 history_1 尾部，回放只剩摘要）。
+ * 扩窗**，直至见到 seq 行或覆盖全文件。固定窗口会出错：尾部被无 seq 的
+ * v1 形态行（每条 1~2KB）占满时种子取到 0，新 writer 实例的 seq 从 1
+ * 重数——与既有 seq 空间重叠，compaction 按既有 max seq 落的边界会把
+ * 新行整段划为 shadowed 物理搬走。
  */
 export function tailMaxSeq(file: string): number {
   let fd: number | null = null;
@@ -83,7 +82,7 @@ export class ExternalLedgerWriter {
       this.admitted.add(key);
     }
     const ts = deliverTimestampOf(row.timestamp) ?? Date.now();
-    // cr-1588：deliveredAt 仅送达点（排队信消费点落账 / steer 落空转投）显式携带
+    // deliveredAt 仅送达点（排队信消费点落账 / steer 落空转投）显式携带
     // （见 LedgerRow.deliveredAt）——writer 不打戳
     const { timestamp: _ts, deliveredAt: explicitAt, ...rest } = row;
     void _ts;
@@ -114,7 +113,7 @@ export class ExternalLedgerWriter {
   private allocSeq(): number {
     if (!this.seqSeeded) {
       this.seqSeeded = true;
-      const tail = tailMaxSeq(path.join(this.dir, MESSAGES)) + 1; // cr-1510 扩窗单源
+      const tail = tailMaxSeq(path.join(this.dir, MESSAGES)) + 1; // 扩窗单源
       if (tail > this.nextSeq) this.nextSeq = tail;
     }
     return this.nextSeq++;

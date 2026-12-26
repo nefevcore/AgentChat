@@ -1,8 +1,8 @@
 // ============================================================
-// workdir-section.test.ts —— ENV_WORKDIR 段纯函数面（cr-1865）
+// workdir-section.test.ts —— ENV_WORKDIR 段纯函数面
 //
 // 未挂载 / 挂载共享工作区 / 穿透白名单三形态的正文锁定；注册面集成（挂载
-// 变化 → ③ 重算 + #5 通知句补发）住 prefix-snapshot.test.ts。
+// 变化 → ③ 重算 + 段指纹通知句补发）住 prefix-snapshot.test.ts。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as path from 'node:path';
@@ -26,7 +26,7 @@ function source(over: Partial<WorkdirSource> = {}): WorkdirSource {
   };
 }
 
-describe('buildWorkdirLines（cr-1865 [工作目录] 段正文）', () => {
+describe('buildWorkdirLines（[工作目录] 段正文）', () => {
   it('未挂载：工作目录 = Agent 私有工作区（files/<id>），两行、无白名单', () => {
     const out = buildWorkdirLines(source(), 'alpha', 'c1');
     expect(out).toBe([

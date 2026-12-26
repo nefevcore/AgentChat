@@ -1,11 +1,10 @@
 // ============================================================
-// anchor-map.ts —— per-agent×会话水位锚文件读写（cr-1972 2026-12-23）
+// anchor-map.ts —— per-agent×会话水位锚文件读写
 //
 // 私有状态文件 { <会话键>: <值> }（files/<agentId>/<域>/.anchors.json 一族）
-// 的按键读 + 整文件 read-modify-write，六处注入行同构并源：ac-skill（目录
-// 指纹 + 已通知指纹，cr-1249 / cr-1465）、ac-memory（注入水位，cr-1154）、
-// ac-env-pulse（事件水位，cr-1182）、ac-datetime（小时桶键，cr-1863）、
-// ac-shell-subagent 执行者目录指纹（cr-1968）与在飞票块指纹（cr-1970）。
+// 的按键读 + 整文件 read-modify-write，六处注入行共用：ac-skill（目录
+// 指纹 + 已通知指纹）、ac-memory（注入水位）、ac-env-pulse（事件水位）、
+// ac-datetime（小时桶键）、ac-shell-subagent 执行者目录指纹与在飞票块指纹。
 // 文件路径归各消费方（目录约定不同），值的合法性与存量形态归一归 parse：
 // 回 undefined = 该键无值（缺席 / 坏 JSON / 顶层非对象 / 值非法一律同口径，
 // 调用方按「无锚」处理）。

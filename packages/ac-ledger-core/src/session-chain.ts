@@ -1,18 +1,16 @@
 // ============================================================
-// session-chain.ts —— 会话格式迁移链 v1→v2 边（M-A cr-1270）
+// session-chain.ts —— 会话格式迁移链 v1→v2 边
 //
 // messages.jsonl 形态链：v1 三文件（messages + journal + subcalls）→
 // v2 单文件事件日志（头行 version:2）。边函数 = facts 往返恒等：
 //   domainFactsOf 归一化（v1 输入）→ eventToV2Row 序列化 → 再归一化
 //   （v2 输入）两次 facts 相等 ⇔ fold 四投影对旧文件与新文件输出恒等
 //   （fold 是 facts 的确定函数）。序列化逆向对齐 v2RowToEvent 词汇——
-//   写出的行再读回零信息损失。零 fs（执行器与升头落盘住 ac-ledger 壳，
-//   M-B 工具消费本链）。文本行 seq 策略：恒等携带（v1 行原有 seq 保
-//   身份锚）；相位行 stepId 缺席的旧步（cr-772 前）无 seq 时置 0 不带。
-// cr-1307：v1 词形段行退役——边对 aggregated 聚合轨迹直产 v2 相位
-//   事件行（segmentRowToPhaseRows——cr-1306 等价映射），往返判据从
-//   facts 面升级为 foldStepsOf 投影恒等（aggregated/aggregated' 语义
-//   在投影面收敛；events 面继续 canon 多重集）。
+//   写出的行再读回零信息损失。零 fs（执行器与升头落盘住 ac-ledger 壳）。
+// 文本行 seq 策略：恒等携带（v1 行原有 seq 保身份锚）；相位行 stepId
+// 缺席的旧步无 seq 时置 0 不带。v1 词形段行不产出——边对 aggregated
+// 聚合轨迹直产 v2 相位事件行（segmentRowToPhaseRows），往返判据取
+// foldStepsOf 投影恒等（events 面继续 canon 多重集）。
 // ============================================================
 
 import {
@@ -32,11 +30,11 @@ export interface SessionForm {
   header: { createdAt: string; participants: string[]; kind: string; extra: Record<string, unknown> };
   /** 归一化事实（v1 输入 = 三源归一；恒等判据的比较面） */
   facts: DomainFacts;
-  /** v2 行序列（边产物——M-B 工具的写盘面；v1 输入为空数组） */
+  /** v2 行序列（边产物——迁移工具的写盘面；v1 输入为空数组） */
   v2Rows: Array<Record<string, unknown>>;
-  /** v1 侧附加文件原样携带（subcalls 档案——M-C 时转 .migrated） */
+  /** v1 侧附加文件原样携带（subcalls 档案——落盘收尾转 .migrated） */
   subcallArchive: unknown[];
-  /** 坏行报告（读侧撕裂/未知行——恒等携带，M-C 对账报告面） */
+  /** 坏行报告（读侧撕裂/未知行——恒等携带，对账报告面） */
   badLines: string[];
 }
 
@@ -115,14 +113,14 @@ function phaseRow(ev: PhaseEvent | InjectEvent | RunEndEvent): Record<string, un
     case 'content':
       return { type: 'step/content', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), text: ev.text, timestamp: ev.timestamp ?? 0, ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.stopReason !== undefined ? { stopReason: ev.stopReason } : {}), ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'tool-call':
-      // 步末计量随末相位行往返（cr-1489）：tool-call 行同样承载，否则迁移/归档
+      // 步末计量随末相位行往返：tool-call 行同样承载，否则迁移/归档
       // 往返后纯工具步计量丢失（与 events-core 读面判据同词表）
       return { type: 'step/tool-call', run: ev.run, step: ev.step, ...(ev.stepId !== undefined ? { stepId: ev.stepId } : {}), toolCallId: ev.toolCallId, name: ev.name, arguments: ev.arguments, timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}), ...(ev.usage !== undefined ? { usage: ev.usage } : {}), ...(ev.elapsedMs !== undefined ? { elapsedMs: ev.elapsedMs } : {}), ...(ev.aborted !== undefined ? { aborted: ev.aborted } : {}), ...(ev.textMs !== undefined ? { textMs: ev.textMs } : {}), ...(ev.stopReason !== undefined ? { stopReason: ev.stopReason } : {}) };
     case 'tool-call-result':
       return { type: 'step/tool-call-result', run: ev.run, toolCallId: ev.toolCallId, result: ev.result, ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}), ...(ev.subcall === true ? { subcall: true, ...(ev.name !== undefined ? { name: ev.name } : {}), ...(ev.arguments !== undefined ? { arguments: ev.arguments } : {}) } : {}), timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'inject':
-      // injectionId 回填（M-A 批面）：cr-707 前的 journal-inject 行无该键——
-      // 序列化时按 fold.ts 事件注入卡的同款合成词形回填（jinj-<run>-<seq>），
+      // injectionId 回填：旧 journal-inject 行无该键——序列化时按
+      // fold.ts 事件注入卡的同款合成词形回填（jinj-<run>-<seq>），
       // 迁移产物 v2 行恒有注入锚（前端注入卡挂靠不退化）。
       return { type: 'inject', run: ev.run, content: ev.content, ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}), injectionId: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0), ...(ev.injectSource !== undefined ? { injectSource: ev.injectSource } : {}), ...(ev.label !== undefined ? { label: ev.label } : {}), ...(ev.payload !== undefined ? { payload: ev.payload } : {}), timestamp: ev.timestamp ?? 0, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) };
     case 'run-end':
@@ -153,7 +151,7 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
   for (const s of f.speech) slots.push({ ts: s.timestamp, sub: sub++, ev: s });
   for (const c of f.contexts) slots.push({ ts: c.timestamp, sub: sub++, ev: c });
   for (const [run, rf] of f.runs) {
-    // 步面互斥（cr-1307）：aggregated 在场（v1 段行物化）时步轨迹由段行
+    // 步面互斥：aggregated 在场（v1 段行物化）时步轨迹由段行
     // 相位块承载，journal 的 reasoning/content/tool-call 事件不重放（双放
     // 会在读回后 steps 双投——旧读面靠 foldStepsOf aggregated 优先跳过，
     // 新产物行面无此互斥信号）。inject/收束/结果补行不受影响。
@@ -192,7 +190,7 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
       slots.push({ ts: ev.timestamp ?? 0, sub: sub++, ev: out });
     }
     if (rf.end !== undefined) slots.push({ ts: rf.end.timestamp, sub: sub++, ev: rf.end });
-    // v1 聚合轨迹：subcall 档案内联后直产相位行（cr-1307）。slot 粒度 = 步
+    // v1 聚合轨迹：subcall 档案内联后直产相位行。slot 粒度 = 步
     // （ts = 步 ts——注入行按 ts 与步块正确交错，还原 v1 段行间的插位语义；
     // 步 ts 缺席 0 守首）。
     if (rf.aggregated !== undefined) {
@@ -223,14 +221,14 @@ function migrateSessionV1ToV2(form: SessionForm): SessionForm {
     });
     // 代末 run-end（机制 run 收束——writer.compaction 双行同构）：
     // journal-settled 真实收束在场（带 seq/usage/model）则原样复用——
-    // 无条件合成会覆盖丢 seq（writer~writer 现场：settled seq 4816 被裸行顶掉）。
+    // 无条件合成会覆盖丢 seq（settled 行的 seq 被裸行顶掉）。
     const je = f.runs.get(gen.run)?.end;
     const endRow = je !== undefined ? eventToV2Row(je) : null;
     rows.push(endRow ?? { type: 'run-end', run: gen.run, finish: 'completed', timestamp: gen.endTs });
   }
-  // seq 统一重排（cr-1307）：迁移产物行序 = ts 全序（重放序），恒等携带的
+  // seq 统一重排：迁移产物行序 = ts 全序（重放序），恒等携带的
   // 旧 seq 与新行序矛盾；按产物文件序重分配（v2 写面规范——行恒带 seq，
-  // foldStepsOf 相位序推导依赖 ev.seq）。与 cr-1306 工具同款策略。
+  // foldStepsOf 相位序推导依赖 ev.seq）。
   const v2Rows = rows.map((r, i) => ({ ...r, seq: i + 1 }));
   return { ...form, v2Rows };
 }
@@ -250,19 +248,19 @@ export const SESSION_CHAIN: MigrationEdge<SessionForm>[] = [
 ];
 assertChainIntegrity('session-format', SESSION_CHAIN);
 
-/** 链驱动（M-B 工具入口——v1 形态值 → v2 行序列 + 头行） */
+/** 链驱动（迁移工具入口——v1 形态值 → v2 行序列 + 头行） */
 export function migrateSessionForm(stored: VersionedValue<SessionForm>): { rows: Array<Record<string, unknown>>; header: Record<string, unknown> } {
   const { value } = runChain(SESSION_CHAIN, stored);
   return { rows: value.v2Rows, header: v2Header(value.header) };
 }
 
-// —— facts 语义相等判据（M-B cr-1271 对账单源）——
-// 迁移边 facts 往返判据从 M-A 测试提升为库面（migrate-sessions-v2 工具
-// 对账 + 测试共用；fold 是 facts 的确定函数——facts 相等 ⇔ fold 四投影
-// 恒等）。injectionId 回填感知：v1 无锚侧按边同款词形补合成锚再比对。
+// —— facts 语义相等判据（对账单源）——
+// 迁移边 facts 往返判据库面化（migrate-sessions-v2 工具对账 + 测试共用；
+// fold 是 facts 的确定函数——facts 相等 ⇔ fold 四投影恒等）。
+// injectionId 回填感知：v1 无锚侧按边同款词形补合成锚再比对。
 
-/** canonical 序列化（键序无关 + seq 豁免 + 空数组键归一——cr-1307 产物
- *  行序重排后旧 seq 必然漂移：seq 是文件序身份锚非语义内容；空数组键只
+/** canonical 序列化（键序无关 + seq 豁免 + 空数组键归一——产物行序
+ *  重排后旧 seq 必然漂移：seq 是文件序身份锚非语义内容；空数组键只
  *  出现在聚合直通/事件重建单侧（键面差无语义）。对象键排序后序列化。） */
 function canonOf(v: unknown): string {
   if (Array.isArray(v)) return '[' + v.map(canonOf).join(',') + ']';
@@ -284,9 +282,9 @@ function canonInjectStrip(run: string, v: unknown): string {
   return canonOf(normBare(v));
 }
 
-/** cr-978 裸行归一化：缺键（undefined）与 v2 序列化兜底在比对面等价——
+/** 裸行归一化：缺键（undefined）与 v2 序列化兜底在比对面等价——
  *  字符串面（messageId/agentId/content）兜底 ''；数字面 timestamp 兜底 0
- *  （cr-697 前 journal 行无盖戳 → 边 timestamp ?? 0 → 读回 msOf＝0；
+ *  （旧 journal 行无盖戳 → 边 timestamp ?? 0 → 读回 msOf＝0；
  *  早期子 Agent 裸行 / 群转发 run-settled 行缺 message_id/timestamp 同理。
  *  迁移后这些行落兜底键——读侧既有容错（idKeyOf/可选链）等价消费）。 */
 function normBare(v: unknown): unknown {
@@ -331,11 +329,11 @@ export function synthNullResults(steps: ProjectedStep[], rf: { end?: { finish?: 
 
 /**
  * 两侧 facts 语义相等（diff 首处差异描述——工具报告面）。比对口径：
- *  · seq 全面豁免（cr-1307：产物行序按 ts 全序重排 + 统一重分配——
+ *  · seq 全面豁免（产物行序按 ts 全序重排 + 统一重分配——
  *    旧 seq 是文件序身份锚非语义内容，恒等携带改判产物重排后必然漂移）；
  *  · speech/contexts 按 messageId 对齐逐条 canon（domain 置空——归属域不是往返面）；
  *  · runs 逐 run events/end canon 比对（inject 锚回填感知）；aggregated
- *    面（cr-1307）= foldStepsOf 投影恒等——v1 侧聚合直通（档案内联 +
+ *    面= foldStepsOf 投影恒等——v1 侧聚合直通（档案内联 +
  *    synth 归一）vs v2 侧事件重建，canonStep 归一（seq 豁免/空数组归一）；
  *  · meters 非空逐键相等（v1 空 meter 恒占键 vs v2 只记有字段的行）；
  *  · compactions canon（appendGeneration 两侧均重编代序）。
@@ -365,9 +363,9 @@ export function sessionFactsEqual(a: DomainFacts, b: DomainFacts): { ok: boolean
     const fb = b.runs.get(run)!;
     // events：canon 多重集比对——v2 输出行序按 ts 全序重放，journal 落盘
     // 延迟的 inject（ts 早于步块、文件序在末）迁移后插位前移（ts 纠偏），
-    // 逐位比对恒红；语义内容（多重集）恒等才是判据面。步面互斥（cr-1307）：
-    // aggregated 在场侧剔除步相位事件（读面 foldStepsOf aggregated 优先跳过
-    // 同语义——journal 步块已被段行物化取代，不构成往返面）。
+    // 逐位比对恒红；语义内容（多重集）恒等才是判据面。步面互斥：
+    // aggregated 在场侧剔除步相位事件（读面 foldStepsOf 在 aggregated 在场时
+    // 跳过同一批——journal 步块由段行物化承载，不构成往返面）。
     const phaseOf = (v: unknown): boolean => {
       const k = (v as { kind?: string }).kind;
       return k === 'reasoning' || k === 'content' || k === 'tool-call';
@@ -382,12 +380,12 @@ export function sessionFactsEqual(a: DomainFacts, b: DomainFacts): { ok: boolean
     if (strip(fb.end) !== strip(fa.end)) return fail('run ' + run + ' end 不等');
     if (fa.aggregated !== undefined || fb.aggregated !== undefined) {
       if (fa.aggregated === undefined || fb.aggregated === undefined) return fail('run ' + run + ' aggregated 单侧缺席');
-      // cr-1307：aggregated 对拍面 = foldStepsOf 投影恒等（语义收敛面）——
+      // aggregated 对拍面 = foldStepsOf 投影恒等（语义收敛面）——
       // v1 侧聚合直通（subcall 卡按档案内联后 null→synth 归一），v2 侧
-      // 事件重建投影，两侧 steps canon 比对。豁免与归一自 cr-1306 工具
-      // 提升为库面：seq（边按 ts 全序重排放弃段行 seq）；空数组键归一
-      // （展开行 vs 聚合步的键面差）；无结果调用 synth 归一（v1 侧 null
-      // 直通 vs v2 侧 foldStepsOf 合成终态——差异方向向 v2 收敛）。
+      // 事件重建投影，两侧 steps canon 比对。豁免与归一：seq（边按 ts
+      // 全序重排放弃段行 seq）；空数组键归一（展开行 vs 聚合步的键面差）；
+      // 无结果调用 synth 归一（v1 侧 null 直通 vs v2 侧 foldStepsOf
+      // 合成终态——差异方向向 v2 收敛）。
       const v1Steps = fa.aggregated.map((s) => ({ ...s, ...(s.toolCalls !== undefined ? { toolCalls: s.toolCalls.map((tc) => ({ ...tc })) } : {}) }));
       injectSubcallCards(v1Steps, a.subcallArchive);
       const v1Proj = canonOf(synthNullResults(v1Steps, fa));

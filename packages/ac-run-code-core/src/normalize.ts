@@ -1,24 +1,21 @@
 // ============================================================
 // ac-run-code-core/src/normalize.ts —— 源码词法归一（可擦除 TS 前置层）
 //
-// 模型源码常见语感漂移的确定性救活（cr-59 # 注释归一起源；本文件
-// 自 worker.ts 迁入并扩展——worker 顶层执行 main()，纯函数须住纯库
-// 才可单测；prompt.ts/tool.ts 已同包引用先例，bundle 经 esbuild 打包
-// workspace 依赖，dev/bundle 双形态无差）。
+// 模型源码常见语感漂移的确定性救活（# 注释归一 / 裸换行串 / 键名尾随引号）。
 //
 // 全部纯函数：零 cordis/node:worker_threads 依赖，共享 lexicalRegionEnd
 // 词法骨架——改写器逐字符走查与掩蔽器 maskLexicalRegions 同一判定单源
-//（cr-1652 起 findBannedModuleSyntax 亦经掩蔽器消费骨架，不再自带剥除扫描）。
+//（findBannedModuleSyntax 亦经掩蔽器消费骨架，不自带剥除扫描）。
 // ============================================================
-// ── 词法骨架 + # 注释规范化（cr-59）──
+// ── 词法骨架 + # 注释规范化──
 
 /**
- * 正则字面量结束索引（cr-1651）：src[start] 为起始 `/`，按正则语法手写扫描——
+ * 正则字面量结束索引：src[start] 为起始 `/`，按正则语法手写扫描——
  * 首个未转义、不在字符类 [`…`] 内的 `/` 即结束，后随 flag 字母；不跨行。
- * 旧实现用单条大正则识别：字符类 `[^*\n\\[…\r]` 排除 `*` 且贪婪回溯到
- * 行内最后一个 `/`——`/ab.*$/` 这类含 `*` 的正则识别失败，结束斜杠被当新
- * 正则起点、吞到同行字符串内的 `/`，引号奇偶翻转 → normalizeStringNewlines
- * 把跨行代码当含裸换行的串改写（近 15 天账本全模型 84 次合法程序被改坏）。
+ * 用手写扫描而非单条大正则：字符类须排除 `*`，大正则会贪婪回溯到行内最后
+ * 一个 `/`——`/ab.*$/` 这类含 `*` 的正则识别失败，结束斜杠被当新正则起点、
+ * 吞到同行字符串内的 `/`，引号奇偶翻转 → normalizeStringNewlines 把跨行代码
+ * 当含裸换行的串改写。
  * 与 V8 一致的边界：空正则 `//` 是行注释（由调用方分支处理，不进本函数）；
  * 起始 `/` 后紧跟 `*` 为块注释（同上）。返回 undefined = 不是正则字面量。
  */
@@ -47,7 +44,7 @@ const KEYWORDS_BEFORE_REGEX = new Set([
 ]);
 
 /**
- * `/` 是否为正则字面量起点（cr-1651 除法消歧）：按前一有效 token 判——
+ * `/` 是否为正则字面量起点（除法消歧）：按前一有效 token 判——
  * 操作数结尾（标识符非关键字 / 数字 / `)` / `]` / 字符串结束 / 上一个正则
  * 结束）→ 除法（false）；运算符 / 括号开头 / 关键字 / 文件头 → 正则（true）。
  * `)` 后接正则（`if (x) /re/.test(y)`）与 `}` 后接正则均按除法——误判方向是
@@ -119,10 +116,9 @@ export function lexicalRegionEnd(src: string, i: number): number {
     return close === -1 ? src.length : close + 2;
   }
   if (c === '/') {
-    // 除法消歧（cr-1651）：前一有效 token 是操作数结尾（标识符/字面量/`)`/`]`）
-    // 则为除法，不是正则起点——`(p.c / p.s)` 曾被吞成正则字面量（账本
-    // 修复正则分支后仍残留的 25 例 B 类全部为此形态）。`return /re/` 类
-    // 关键字后仍判正则起点。
+    // 除法消歧：前一有效 token 是操作数结尾（标识符/字面量/`)`/`]`）
+    // 则为除法，不是正则起点——`(p.c / p.s)` 会被吞成正则字面量。
+    // `return /re/` 类关键字后仍判正则起点。
     if (isRegexStartPosition(src, i)) {
       const end = regexLiteralEnd(src, i);
       if (end !== undefined) return end;
@@ -134,7 +130,7 @@ export function lexicalRegionEnd(src: string, i: number): number {
 /**
  * # → // 规范化。# 非 TS 注释符（私有字段除外）——shell/Python 语感
  * 漂移混入即校验失败；中文 # 注释更会骗过擦除、在 V8 编译才挂且报错无
- * 行号（实测），模型无从定位学习。擦除前确定性归一：
+ * 行号，模型无从定位学习。擦除前确定性归一：
  * · #!、# 后接空格/Tab/非 ASCII——判为注释改写 //；
  * · 紧邻标识符（#x，前后无空白）= class 私有字段/访问语法，不动；# 前
  *   是 '.' 同样不动（obj.#x）。中缀紧贴形态（a #b）罕见且与私有字段语法
@@ -190,7 +186,7 @@ function blank(s: string): string {
  * 词法区域（字符串/模板/正则/注释）等长掩蔽为空白——保留结构与行号。
  * keepQuotes：串/模板区域保留首尾界定符（未闭合只留起始符）——调用检测
  * 正则要看到 require('…') 的引号才能命中，全抹成空格会让 require('node:fs')
- * 漏检（实测：动态 import('node:fs') 曾因此在 worker 里真跑通）。
+ * 漏检（动态 import('node:fs') 会因此在 worker 里真跑通）。
  */
 function maskLexicalRegions(src: string, keepQuotes = false): string {
   let out = '';
@@ -227,7 +223,7 @@ const LEXER_GLOBALS = new Set([
   'structuredClone', 'console', 'globalThis', 'Infinity', 'NaN', 'undefined',
   // Node 运行时（worker 内在场）
   'process', 'Buffer', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
-  // 闭包内置参数（库内可调工具）；log 不在列（cr-1818 退役——库源码里引用 log 是真悬空引用，
+  // 闭包内置参数（库内可调工具）；log 不在列（库源码里引用 log 是真悬空引用，
   // define 期就该告警；console 已在 JS 内置行）
   'tools', 'lib', 'arguments', 'this',
 ]);
@@ -242,7 +238,7 @@ export const LEXER_KEYWORDS = new Set([
 /**
  * 词法级自由变量扫描（近似——告警用，非精确作用域分析）。
  *
- * 动机（2026-09-21 追记 Ⓐ 延伸实测）：lib.define('trap', (s) => s.slice(0, LIMIT))
+ * 动机：lib.define('trap', (s) => s.slice(0, LIMIT))
  * 注册成功（试求值只造函数不执行体）、resolve 成功（返回可调用函数）、同程序直调
  * 原函数也成功（闭包活着）——唯独跨程序 resolve 后调用炸 ReferenceError。
  * 「测试时好、复用时炸」的完美静默陷阱，define 期就该露头。
@@ -286,15 +282,14 @@ export function scanFreeVariables(src: string): string[] {
 }
 
 /**
- * import/require 预检（实测复盘 4cd1a90d：旧正则 /\b(?:import|require)\s*\(?
- * 连字符串字面量与注释一起杀——模型把 node -e 命令文本写进 pwsh 参数、
- * 注释里提到 require 一词均被拒，四连败后被迫放弃验证路径）。
+ * import/require 预检。
  *
- * 判定收窄到真模块语义：
+ * 判定收窄到真模块语义（字符串字面量 / 注释里提到 require 一词不命中——
+ * 模型把 node -e 命令文本写进 pwsh 参数、注释里提 require 都不该被拒）：
  *   ① 静态 import——行首（含缩进）import …（from 'x' / 'x' / type）；
  *   ② 动态 require 调用——require('x' | "x") 字面量参数形态；
  *   ③ 动态 import 调用——同上。
- * 字符串/模板字面量/注释/正则字面量中出现的词不再命中（词法区域掩蔽后再测；
+ * 字符串/模板字面量/注释/正则字面量中出现的词不命中（词法区域掩蔽后再测；
  * 掩蔽保留串首尾引号——调用形态检测需要引号在场）。
  * 恶意拼装（eval('req'+'uire')…）本就不防——containment 边界在工具桥，
  * 预检是防呆不是安全边界（worker 头注释口径）。
@@ -333,9 +328,9 @@ export function snippetAt(code: string, index: number): string {
  * 单/双引号字符串字面量内嵌真实换行符的确定性归一。
  *
  * JS 禁止普通字符串内裸换行（换行即字面量终止、后续是垃圾 token）；
- * shell/Python 语感漂移下高频出现，此前直接进 strip 报
+ * shell/Python 语感漂移下高频出现，直接进 strip 只报
  * 「Invalid or unexpected token（仅行号）」——不点病因，模型无从自修。
- * 与 # → //（cr-59）同族：写法漂移的确定性救活，语义还原作者本意
+ * 与 # → //同族：写法漂移的确定性救活，语义还原作者本意
  * （跨行文本 = \n 换行的字符串）。
  *
  * 机制：走查共享词法骨架（注释/模板/正则整段跳过——与 normalizeHashComments
@@ -345,7 +340,7 @@ export function snippetAt(code: string, index: number): string {
  * · 无裸换行的合法串 → 原样跳过（合法程序字节零触碰）；
  * · 无配对终止符（到 EOI 未闭合）→ 原样透传，strip 报准确的 unterminated。
  * 已知边界：模板串插值段内的漂移串不归一（骨架把整个模板作单区域跳过、
- * 插值内文本零触碰——沿用 cr-59 口径）。
+ * 插值内文本零触碰）。
  */
 export function normalizeStringNewlines(src: string): string {
   let out = '';
@@ -392,24 +387,21 @@ export function normalizeStringNewlines(src: string): string {
 }
 
 /**
- * vars 键安全判定（cr-1670）：可作闭包参数名——标识符 + 非保留字 + 不撞
+ * vars 键安全判定：可作闭包参数名——标识符 + 非保留字 + 不撞
  * 内置注入名（tools/lib/vars）与 JS 全局名（撞了会把 Promise 等遮蔽成字符串，
- * 后续子调用静默走坏）。log 自 cr-1818 起是合法段名（不再被闭包参数占用；
- * console 仍被全局名规则拒）。vars 自 cr-2029 起是作用域内对象名（闭包第三参
- * ——vars.<键> ≡ 裸名），同槽互斥。
+ * 后续子调用静默走坏）。log 是合法键名（不被闭包参数占用）；console 仍被
+ * 全局名规则拒。vars 是作用域内对象名（闭包第三参——vars.<键> ≡ 裸名），同槽互斥。
  */
 export function isVarsKeySafe(key: string): boolean {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && !LEXER_KEYWORDS.has(key) && !LEXER_GLOBALS.has(key) && key !== 'tools' && key !== 'lib' && key !== 'vars';
 }
 
 /**
- * vars 对象入参校验（cr-2019；取代 cr-1673 纯文本段格式 parseVarsText）：
- * `vars: { 名字: 字符串值 }`——键即程序内常量名，值恒为字符串。cr-1670 的对象
- * 形态本就只该收窄值类型（任意 JSON 值 → 字符串）；cr-1673 把这次收窄误做成了
- * 换载体（段头文本），此处把类型收窄落回值校验。
+ * vars 对象入参校验：`vars: { 名字: 字符串值 }`——键即程序内常量名，值恒为字符串
+ * （任意 JSON 值只该收窄成字符串，类型收窄落在值校验）。
  * 拒绝项（错误面向模型自修，fail-fast 不静默丢键）：非纯对象 / 键名不安全
  * （isVarsKeySafe 同口径）/ 值非字符串。重复键不可检——JSON.parse 后者覆盖前者，
- * 传输层已丢信息，是对象形态的既定代价（cr-1673 段格式能检出，此处放弃）。
+ * 传输层已丢信息，是对象形态的既定代价。
  */
 export function parseVarsObject(input: unknown): { ok: true; vars: Record<string, string> } | { ok: false; error: string } {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -434,10 +426,10 @@ function describeVarsKind(v: unknown): string {
 
 
 /**
- * 对象键名尾随引号归一（cr-1651）：`{ offset": 2215 }` → `{ offset: 2215 }`。
+ * 对象键名尾随引号归一：`{ offset": 2215 }` → `{ offset: 2215 }`。
  *
- * glm-5.4 特征性笔误（近 15 天账本 ~28 次）：写对象字面量时在键名后多敲
- * 一个双引号。安全性来自走查顺序：合法的字符串键 `"offset":` 以闭合串
+ * 写对象字面量时在键名后多敲一个双引号的笔误。安全性来自走查顺序：
+ * 合法的字符串键 `"offset":` 以闭合串
  * 形态从起始引号起被词法骨架整段跳过，不会走到「引号紧贴标识符」的键位
  * 判定——能走到这里的 `标识符"` 紧跟 `:` 只能是笔误。
  * 只在代码位匹配（词法骨架跳过字符串/模板/注释/正则）；单引号形态
@@ -466,7 +458,7 @@ export function normalizeKeyTrailingQuote(src: string): string {
 }
 
 /**
- * 擦除前总归一：# 注释 + 字符串裸换行 + 键名尾随引号（cr-59 + cr-1651）。
+ * 擦除前总归一：# 注释 + 字符串裸换行 + 键名尾随引号。
  * 幂等：归一只重写确定性字面量区域，重复调用字节不变。
  */
 export function normalizeSource(src: string): string {

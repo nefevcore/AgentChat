@@ -1,11 +1,11 @@
 // ============================================================
-// max-depth.test.ts —— 递归深度上限：声明面读取（cr-1764）+ 同壳链闸（cr-1969）
+// max-depth.test.ts —— 递归深度上限：声明面读取 + 同壳链闸
 //
-// settings['subagent'].maxDepth 进声明面后（全局层「协作与委派」节 / Agent 层
-// 「行配置」分区同一键），消费方 maxDepth() 对 settingsOf 合成值的解析行为锁：
-// 缺省 1 / 正整数取整 / 非法值（<1 / 非数 / 非对象）回落缺省——评审 P3 补行为锁。
-// cr-1969：闸从 target 路径移至同壳 spawnInProcess 入口——按 replyConversation 上溯
-// subagent 会话链计深度；顶层放行、子到上限拒、maxDepth=2 子放行；子快照含 subagent 行。
+// settings['subagent'].maxDepth（全局层「协作与委派」节 / Agent 层「行配置」
+// 分区同一键）的消费方 maxDepth() 对 settingsOf 合成值的解析行为锁：
+// 缺省 1 / 正整数取整 / 非法值（<1 / 非数 / 非对象）回落缺省。
+// 闸在同壳 spawnInProcess 入口——按 replyConversation 上溯 subagent 会话链计深度；
+// 顶层放行、子到上限拒、maxDepth=2 子放行；子快照含 subagent 行。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -20,10 +20,10 @@ const ROOT = path.join('sandbox', 'test-max-depth-' + process.pid);
 const SHELL_ROWS = ['fs-tools', 'subagent'].map((id) => ({ id, tree: 'shell' as const, zone: 'capability' as const }));
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
 
-/** cr-1766：ShellSubagentService 是 cordis Service 子类——构造即 ctx.set('subagents')，
+/** ShellSubagentService 是 cordis Service 子类——构造即 ctx.set('subagents')，
  *  须经 ctx.plugin 装配（fiber 内 provide 服务名）；裸 new Context() + new Service()
- *  不是合法构造路径（set 报 without provide，cr-1764 首写踩坑）。服务桩同样在
- *  plugin fiber 内 provide（与 cr1381 bootTree 同形）。 */
+ *  不是合法构造路径（set 报 without provide）。服务桩同样在
+ *  plugin fiber 内 provide（与真树测试 bootTree 同形）。 */
 async function boot(settingsOf: (id: string, key?: string, cid?: string) => unknown, options: { spawn?: boolean } = {}): Promise<{ svc: ShellSubagentService; tools: typeof tools; snapshots: Array<Record<string, unknown>>; dispose: () => Promise<void> }> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
@@ -55,7 +55,7 @@ async function boot(settingsOf: (id: string, key?: string, cid?: string) => unkn
   return {
     tools,
     snapshots,
-    svc: ctx.get('subagents', false) as unknown as ShellSubagentService, // cr-1809：cordis 注册表类型与本服务类不重叠——经 unknown 中转（测试桩，运行时同形）
+    svc: ctx.get('subagents', false) as unknown as ShellSubagentService, // cordis 注册表类型与本服务类不重叠——经 unknown 中转（测试桩，运行时同形）
     dispose: async () => { for (const f of fibers.reverse()) await f.dispose(); },
   };
 }
@@ -73,7 +73,7 @@ function snapSession(id: string, reply: string): void {
   fs.writeFileSync(path.join(ROOT, 'agents', 'a', 'sessions', id, 'session.json'), JSON.stringify({ origin: 'subagent', replyConversation: reply }));
 }
 
-describe('cr-1969 同壳递归闸：按 replyConversation 上溯 subagent 会话链计深度', () => {
+describe('同壳递归闸：按 replyConversation 上溯 subagent 会话链计深度', () => {
   it('spawnChainDepth 纯函数：顶层 0；子 1；孙 2；非 subagent origin 止；链断 / 环 guard 止', () => {
     const links: Record<string, { origin?: unknown; replyConversation?: unknown }> = {
       top: { origin: 'direct' }, s1: { origin: 'subagent', replyConversation: 'top' },
@@ -95,8 +95,8 @@ describe('cr-1969 同壳递归闸：按 replyConversation 上溯 subagent 会话
     const t = await boot((_id, key, cid) => (key === 'subagent' ? { maxDepth: cid === 's2' ? 3 : 1 } : undefined), { spawn: true });
     try {
       const svc = t.svc as unknown as { spawnOp(i: object): Promise<{ childId: string }> };
-      // 服务面直接调用：会话键经 replyConversation 入参（第四段 L1——不再依赖工具调用时才记录的 currentConversationId）
-      // 顶层：放行，且继承面含 subagent 行（cr-762 恒撤——子面可见 spawn_subagent）
+      // 服务面直接调用：会话键经 replyConversation 入参（不依赖工具调用时才记录的 currentConversationId）
+      // 顶层：放行，且继承面含 subagent 行（子面可见 spawn_subagent，递归由 maxDepth 闸治理）
       const top = await svc.spawnOp({ task: '顶层派活', replyConversation: 'top' });
       expect(t.snapshots[0]).toMatchObject({ origin: 'subagent', tools: ['fs-tools', 'subagent'] });
       expect(String(top.childId)).toMatch(/^[0-9a-f-]{36}$/);
@@ -124,7 +124,7 @@ describe('cr-1969 同壳递归闸：按 replyConversation 上溯 subagent 会话
   });
 });
 
-describe('cr-1764 · subagent.maxDepth 读取', () => {
+describe('subagent.maxDepth 读取', () => {
   const depthOf = (svc: ShellSubagentService) => (svc as unknown as { maxDepth(): number }).maxDepth();
 
   it('settingsOf 缺席 → DEFAULT_MAX_DEPTH（声明缺省与实现兜底同源）', async () => {
@@ -149,10 +149,10 @@ describe('cr-1764 · subagent.maxDepth 读取', () => {
     } finally { await t2.dispose(); }
   });
 
-  // cr-1812：工作区层按发起会话键取——settingsOf 第三参 = 工具调用所在会话
+  // 工作区层按发起会话键取——settingsOf 第三参 = 工具调用所在会话
   //（currentConversationId，execute 入口赋值）；子任务会话（uuid 新键）无 W 层
   // 自然回落，语义正确。
-  it('cr-1812 工作区层：currentConversationId 作为第三参传入 settingsOf；无会话 → 不传', async () => {
+  it('工作区层：currentConversationId 作为第三参传入 settingsOf；无会话 → 不传', async () => {
     const seen: Array<[string | undefined, string | undefined]> = [];
     const t = await boot((_id: string, key?: string, cid?: string) => {
       if (key === 'subagent') seen.push([key, cid]);

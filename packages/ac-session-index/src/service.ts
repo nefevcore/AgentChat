@@ -1,9 +1,9 @@
 // ============================================================
-// service.ts —— sessionIndex 服务行面（cr-973 Phase 1，2026-11-09）
+// service.ts —— sessionIndex 服务行面
 //
 // cordis 行装配面：纯库 SessionIndex（core.ts）挂上 ctx.sessionIndex
-// 插槽（读面消费方 inject；行可摘——摘掉即读面回落全扫投影，方案
-// §1.3 插槽-插头验收）。DB 落 <dataRoot>/index/session-index.db
+// 插槽（读面消费方 inject；行可摘——摘掉即读面回落全扫投影，插槽-插头契约）。
+// DB 落 <dataRoot>/index/session-index.db
 //（宿主单写者）；句柄随行卸载回收（ctx.effect 反序 disposer——
 // 注册即归属，cordis 代管）。工厂形态照 ac-ledger makeLedgerRow。
 // ============================================================
@@ -42,7 +42,7 @@ export class SessionIndexService extends Service {
     return this.index.fingerprintOf(this.dataRoot, convId);
   }
 
-  /** stat 面入账 + 账面聚合 + 清账（runs/snapshot 指纹源——cr-980） */
+  /** stat 面入账 + 账面聚合 + 清账（runs/snapshot 指纹源） */
   refreshStats(convId: string): void {
     this.index.refreshStats(this.dataRoot, convId);
   }
@@ -51,17 +51,17 @@ export class SessionIndexService extends Service {
     return this.index.catalog();
   }
 
-  /** 账本级账面（cr-1854——矩阵快照按账本持有人分行；零盘读） */
+  /** 账本级账面（矩阵快照按账本持有人分行；零盘读） */
   ledgerCatalog(): Array<{ conv: string; domain: string; size: number; mtimeMs: number }> {
     return this.index.ledgerCatalog();
   }
 
-  /** 账本级聚合（cr-1854——发言 / 时间窗 / 活跃代上下文；只读，未入账会话无行） */
+  /** 账本级聚合（发言 / 时间窗 / 活跃代上下文；只读，未入账会话无行） */
   ledgerStats(convIds: string[], now: number): LedgerStat[] {
     return this.index.ledgerStats(convIds, now);
   }
 
-  /** messages.jsonl 账面（singles/list 指纹复验源——cr-981） */
+  /** messages.jsonl 账面（singles/list 指纹复验源） */
   messagesCatalog(): Array<{ conv: string; size: number; mtimeMs: number }> {
     return this.index.messagesCatalog();
   }
@@ -70,15 +70,14 @@ export class SessionIndexService extends Service {
     this.index.drop(convId);
   }
 
-  /** 会话元数据聚合（cr-1138）：records 表 SQL 统计，零盘读。
-   *  opts.refresh=false = 只读聚合（cr-1142：高频面用——不建索引，未入账
+  /** 会话元数据聚合：records 表 SQL 统计，零盘读。
+   *  opts.refresh=false = 只读聚合（高频面用——不建索引，未入账
    *  会话返回 null；索引仍由 RPC/historyView 等显式读面按需建立） */
   sessionMeta(convId: string, opts: { refresh?: boolean } = {}): SessionMeta | null {
     return this.index.sessionMeta(this.dataRoot, convId, opts);
   }
 
-  /** 名册缺口判定（cr-1185；性能修复后单会话原子——全量对账由调用方
-   *  分片让出，见 face-ops warmRoster） */
+  /** 名册缺口判定（单会话原子——全量对账由调用方分片让出，见 face-ops warmRoster） */
   rosterGapOf(convId: string): boolean {
     return this.index.rosterGapOf(this.dataRoot, convId);
   }
@@ -88,12 +87,12 @@ export class SessionIndexService extends Service {
     return this.index.allConversationIds(this.dataRoot);
   }
 
-  /** 名册小表快照（cr-1185——零盘读；群行已由成员流折叠） */
+  /** 名册小表快照（零盘读；群行已由成员流折叠） */
   rosterSnapshot(): RosterRow[] {
     return this.index.rosterSnapshot();
   }
 
-  /** 日聚合（cr-1138）：单会话权威（带 refresh）/ 全局已索引子集
+  /** 日聚合：单会话权威（带 refresh）/ 全局已索引子集
    *（coverage 报覆盖度；full = 显式预热全量对账） */
   sessionByDay(
     convId?: string,
@@ -102,18 +101,18 @@ export class SessionIndexService extends Service {
     return this.index.sessionByDay(this.dataRoot, convId, full);
   }
 
-  /** 压缩代清单（cr-1160 P4）——core.compactionFactsOf 透传 */
+  /** 压缩代清单——core.compactionFactsOf 透传 */
   compactionFactsOf(convId: string): Array<{ domain: string; run: string; generation: number; boundarySeq: number; endTs: number; summaryLen: number | null; summaryTokens: number | null; model: string | null; stats: { shadowedRows?: number; estimatedTokens?: number } | null }> {
     return this.index.compactionFactsOf(this.dataRoot, convId);
   }
 
-  /** 活跃上下文估算合计（cr-1160 P4）——core.activeContextTokens 透传（cr-1854：
-   *  等于 ledgerStats 同会话各域 contextTokens 之和） */
+  /** 活跃上下文估算合计——core.activeContextTokens 透传（等于 ledgerStats
+   *  同会话各域 contextTokens 之和） */
   activeContextTokens(convId: string, opts: { refresh?: boolean } = {}): number | null {
     return this.index.activeContextTokens(this.dataRoot, convId, opts);
   }
 
-  /** P+delta 锚面（cr-1194）——core.pdeltaAnchorOf 透传 */
+  /** P+delta 锚面——core.pdeltaAnchorOf 透传 */
   pdeltaAnchorOf(convId: string, opts: { refresh?: boolean } = {}): { anchorTs: number; estSince: number } | null {
     return this.index.pdeltaAnchorOf(this.dataRoot, convId, opts);
   }

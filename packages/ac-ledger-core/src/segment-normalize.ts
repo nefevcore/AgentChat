@@ -1,24 +1,18 @@
 // ============================================================
-// segment-normalize.ts —— 段行 → v2 相位事件行归一（cr-1306）
+// segment-normalize.ts —— 段行 → v2 相位事件行归一
 //
-// 背景：v1 时代 settlement 把 run 的聚合轨迹物化成「段行」
-//（`source:'segment'` + `steps:[ProjectedStep]`，cr-697）。迁移边 M-A 刻意
-// 保留该 v1 词形（session-chain.segmentRow——v1/v2 行级读判别天然对称）。
-// 代价：读侧要留一条 aggOrder 顺序簿分支（events-core 段行/注入行 →
-// aggOrder；fold 按文件序还原步块与注入插位）。新代已不再产段行
-//（cr-1305 实测：活跃会话 0 条，全根段行最晚 2026-11-09），本模块把
-// 存量段行展开成 v2 相位事件行。cr-1306 完成存量归一 + cr-1307 迁移边
-// 直产后，读侧 aggOrder 分支已退役（迁移链复用本映射）。
+// 背景：v1 的 settlement 把 run 的聚合轨迹物化成「段行」
+//（`source:'segment'` + `steps:[ProjectedStep]`）。段行已不由写面产出，
+// 本模块把存量段行展开成 v2 相位事件行（迁移链复用本映射）。
 //
 // 等价判据：同一 run 的 foldStepsOf 产出恒等（聚合直通路径 vs 事件重建
 // 路径）。实现要点三条：
 //  1. 相位序（textBeforeTools）由**行序**表达——v2 事件路径按
-//     `firstContentAt < firstCallAt` 推导（fold-core L110），故正文行须
-//     先于工具行入文件序；seq 由调用方按最终文件序统一分配；
-//  2. 步级计量（usage/elapsedMs/aborted/textMs）随步内末相位行承载；cr-1489 起
-//     读面（placeEvent）对 reasoning/content/tool-call 三词同等收 meters——
-//     本模块合成空 reasoning 行的兜底保留（产出对旧读面同样兼容，且改动面
-//     最小），但纯工具步不再是非修不可的洞；
+//     `firstContentAt < firstCallAt` 推导，故正文行须先于工具行入文件序；
+//     seq 由调用方按最终文件序统一分配；
+//  2. 步级计量（usage/elapsedMs/aborted/textMs）随步内末相位行承载；读面
+//     （placeEvent）对 reasoning/content/tool-call 三词同等收 meters——合成
+//     空 reasoning 行是纯工具步的兜底，保留以兼容旧读面；
 //  3. subcall 子调用只产 tool-call-result 行（foldStepsOf 按 toolCallId
 //     首段分组进宿主卡），不与其 tool-call 配对。
 // ============================================================
@@ -34,7 +28,7 @@ export interface SegmentNormalizeResult {
 }
 
 /**
- * 段行 → v2 相位事件行（cr-1306）。stepBase = 该 run 此前已展开到的步号。
+ * 段行 → v2 相位事件行。stepBase = 该 run 已占用的步号数（下一个步号起点）。
  * 返回行不含 seq（调用方按最终文件序统一分配，保 writer 单调语义）。
  */
 export function segmentRowToPhaseRows(

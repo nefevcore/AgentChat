@@ -1,17 +1,17 @@
 // ============================================================
-// persona 解析词法（2026-10-10 cr-321 自 ac-persona 下沉，行为字节不变）
+// persona 解析词法
 //
-// 收录判据：ac-singles 前缀快照修订键（M21/D5）须与 ac-persona 装配行
+// 收录判据：ac-singles 前缀快照修订键须与 ac-persona 装配行
 // 逐字节同口径复算 persona 终态——口径漂移 = KV 前缀快照静默失效；与
-// normalizeToolSpecs（cr-318）同构的跨行词法协议单源。
+// normalizeToolSpecs 同构的跨行词法协议单源。
 //
-// 人设来源（settings[具名]，M14 形状升级；M24 X1 hooks→settings 收口）：
+// 人设来源（settings 节）：
 //   · settings['persona'] = string           兼容旧形状（内联文本）
 //   · settings['persona'] = { text?, file? } file 优先（本地实体覆盖）、
 //     text 回退（内联）；enabled=false 软停用
 // file 解析：裸文件名（如 'AGENTS.md'）→ agentStore 的 Agent 文档
 // （可选能力：store 未传则跳过该路径）；带分隔符路径 → 相对 cwd 的
-// 文件系统路径。persona 文档双名同义（2026-09-16 对齐生态事实标准
+// 文件系统路径。persona 文档双名同义（对齐生态事实标准
 // AGENTS.md）：读时 AGENTS.md 优先、AGENT.md（存量名）回退，写口归一
 // 写 AGENTS.md。读取后剥离 YAML frontmatter（src tryLoadFile 同规则）。
 // 均无 → undefined（不注入）。
@@ -24,7 +24,7 @@ import * as path from 'node:path';
 
 /** settings['persona'] 对象形状（per-Agent；形状由 persona 域自定义） */
 export interface PersonaSettings {
-  /** 缺省 true；false = 本 Agent 软停用（ADR-4） */
+  /** 缺省 true；false = 本 Agent 软停用 */
   enabled?: boolean;
   /** 内联人设文本 */
   text?: string;
@@ -53,7 +53,7 @@ function readFsFile(file: string): string | null {
 }
 
 /**
- * persona 裸文档名候选（双名同义，2026-09-16 对齐生态事实标准）：
+ * persona 裸文档名候选（双名同义，对齐生态事实标准）：
  * AGENTS.md 优先、AGENT.md（存量名）回退——不论配置写哪个名，读序一致
  * （写口归一写 AGENTS.md，读序保证保存后新名即时生效、旧名不遮蔽）。
  * 其他裸名（如 'SYSTEM.md'）原样单候选。

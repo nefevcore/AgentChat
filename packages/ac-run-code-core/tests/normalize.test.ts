@@ -1,9 +1,9 @@
 // ============================================================
-// ac-run-code-core 测试：源码词法归一层（worker 迁入后首次单测覆盖）
+// ac-run-code-core 测试：源码词法归一层
 // · normalizeStringNewlines：串内裸换行确定性转义（本修复主对象）
-// · normalizeHashComments：# 注释归一（cr-59 回归锁定）
+// · normalizeHashComments：# 注释归一
 // · normalizeSource：组合 + stripTypeScriptTypes 全链（擦除救活）
-// · findBannedModuleSyntax / scanFreeVariables：迁入函数回归锁定
+// · findBannedModuleSyntax / scanFreeVariables：预检与自由变量扫描
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as nodeModule from 'node:module';
@@ -57,7 +57,7 @@ describe('normalizeSource（组合 + 擦除全链）', () => {
     const out = normalizeSource("# 备注" + LF + "const s = 'a" + LF + "b';");
     expect(out).toBe("// 备注" + LF + "const s = 'a\\nb';");
   });
-  it('全链：裸换行程序经 strip 擦除成功且语义正确（修复前 Invalid token）', async () => {
+  it('全链：裸换行程序经 strip 擦除成功且语义正确', async () => {
     const raw = "const s: string = '行一" + LF + "行二';" + LF + "return s.length;";
     const js = strip("(async () => {" + LF + normalizeSource(raw) + LF + "})()", { mode: 'strip' });
     const len = await (new Function('return ' + js)() as Promise<number>);
@@ -66,36 +66,36 @@ describe('normalizeSource（组合 + 擦除全链）', () => {
   });
 });
 
-describe('normalizeHashComments（cr-59 回归）', () => {
+describe('normalizeHashComments', () => {
   it('# 空格注释 → //；#x 私有字段形态不动', () => {
     expect(normalizeHashComments('# 备注')).toBe('// 备注');
     expect(normalizeHashComments('this.#x')).toBe('this.#x');
   });
 });
 
-describe('findBannedModuleSyntax（回归锁定）', () => {
+describe('findBannedModuleSyntax', () => {
   it('require(\'x\') / import(\'x\') 检出；字符串/注释里的词不误伤', () => {
     expect(findBannedModuleSyntax("const a = require('node:fs');")).toContain('require');
     expect(findBannedModuleSyntax("const s = \"require('x')\";")).toBeUndefined();
     expect(findBannedModuleSyntax('// import x from y' + LF + 'const a = 1;')).toBeUndefined();
   });
-  it('cr-1652：正则字面量内的 require(\'x\') 形态不误拒（自带剥除扫描不识别正则——并入共享骨架后修复）', () => {
+  it('正则字面量内的 require(\'x\') 形态不误拒（掩蔽经共享骨架）', () => {
     expect(findBannedModuleSyntax("const re = /require\\('x'\\)/; return re.source;")).toBeUndefined();
     expect(findBannedModuleSyntax('const re2 = /import\\("y"\\)/;')).toBeUndefined();
     // 同行除法后的真实调用仍检出（除法不被当正则吞掉）
     expect(findBannedModuleSyntax("const n = a / b; const fs = require('node:fs');")).toContain('require');
   });
-  it('cr-1652：行注释后的下一行 import 仍检出（掩蔽保留换行，行首锚定有效）', () => {
+  it('行注释后的下一行 import 仍检出（掩蔽保留换行，行首锚定有效）', () => {
     expect(findBannedModuleSyntax('// note' + LF + "import x from 'y';")).toContain('import 语法');
   });
 });
 
-describe('scanFreeVariables（回归锁定）', () => {
+describe('scanFreeVariables', () => {
   it('外围引用检出、自包含函数无告警', () => {
     expect(scanFreeVariables('(s) => s.slice(0, LIMIT)')).toContain('LIMIT');
     expect(scanFreeVariables("(s, n) => s.slice(0, n)")).toEqual([]);
   });
-  it('cr-1652：?? 右侧 / 三元真分支调用名的外围引用同样检出；属性访问 ?.x 不误报', () => {
+  it('?? 右侧 / 三元真分支调用名的外围引用同样检出；属性访问 ?.x 不误报', () => {
     expect(scanFreeVariables('(a) => a ?? FALLBACK')).toContain('FALLBACK');
     expect(scanFreeVariables('(c) => c ? helper(1) : 0')).toContain('helper');
     expect(scanFreeVariables('(o) => o?.x.y')).toEqual([]);

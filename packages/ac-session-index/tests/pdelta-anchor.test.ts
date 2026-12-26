@@ -1,9 +1,9 @@
 // ============================================================
-// pdelta-anchor.test.ts —— P+delta 锚面（cr-1194）
+// pdelta-anchor.test.ts —— P+delta 锚面
 // 锚 = 末次 run 在 records 的末行时刻（纯 records 自足——journal_lines
 // 对多数会话不入账，不作判定依据）；delta = 活跃代 ts_num > 锚 的 est 合计；
-// 跨代断层 = null：末代 compaction end_ts 不早于末次 run 的 LLM 首调（cr-2028
-// 按首调判——run 内压缩时末行越界而末步 prompt 仍是旧代）。
+// 跨代断层 = null：末代 compaction end_ts 不早于末次 run 的 LLM 首调
+// （按首调判——run 内压缩时末行越界而末步 prompt 仍是旧代）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -24,7 +24,7 @@ function writeLedger(agent: string, cid: string, rows: Array<Record<string, unkn
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-describe('P+delta 锚面（cr-1194）', () => {
+describe('P+delta 锚面', () => {
   it('锚 = 末次 run 的末行时刻；锚后新行计入 delta，锚前行不计', () => {
     const uuid = 'pd-basic';
     const T = Date.parse('2026-11-21T12:00:00Z');
@@ -96,7 +96,7 @@ describe('P+delta 锚面（cr-1194）', () => {
     } finally { idx.close(); }
   });
 
-  it('run 内压缩（cr-1982 自主压缩）：压缩点落在末次 run 中段——末行晚于 end_ts 仍 null（run 内剩余步骤跑全量，末步 prompt 是旧代）', () => {
+  it('run 内压缩：压缩点落在末次 run 中段——末行晚于 end_ts 仍 null（run 内剩余步骤跑全量，末步 prompt 是旧代）', () => {
     const uuid = 'pd-inrun';
     const T0 = Date.parse('2026-11-21T12:00:00Z');
     const DIGEST = T0 + 30_000;

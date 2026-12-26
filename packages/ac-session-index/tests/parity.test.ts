@@ -1,7 +1,7 @@
 // ============================================================
-// parity.test.ts —— 索引 ↔ 单源等价测试（cr-973 Phase 1，2026-11-09）
+// parity.test.ts —— 索引 ↔ 单源等价测试
 //
-// 方案 §1.3 插槽-插头验收：摘掉索引行 → 读面回落全扫投影（慢但
+// 插槽-插头契约：摘掉索引行 → 读面回落全扫投影（慢但
 // 正确）。等价面在此对拍：指纹（index.fingerprintOf ↔ historyView）
 // 与 subcall 定位（index.subcallLines ↔ readSubcalls 过滤）；折叠等价
 // （assembleSessionView 带 subcallsOf 钩子 vs 不带——索引加速路径与
@@ -43,7 +43,7 @@ async function seed(root: string, agent = 'alpha', uuid = 'conv-1'): Promise<voi
   fs.writeFileSync(path.join(dir, 'subcalls.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf-8');
 }
 
-describe('索引 ↔ 单源等价（cr-973 §1.3）', () => {
+describe('索引 ↔ 单源等价', () => {
   it('指纹：fingerprintOf 与 ac-ledger historyView 逐字节同值（跨互认短路）', async () => {
     const root = tmpRoot();
     await seed(root);
@@ -83,7 +83,7 @@ describe('索引 ↔ 单源等价（cr-973 §1.3）', () => {
     }
   });
 
-  it('重定向会话（cr-1890）：索引与 historyView 同认 session-redirects——指纹跨 reception 真身 / 通信账两卷同值', async () => {
+  it('重定向会话：索引与 historyView 同认 session-redirects——指纹跨 reception 真身 / 通信账两卷同值', async () => {
     const root = tmpRoot();
     await seed(root);
     const conv = '01a224ab-f29e-760d-a35c-cccae9a87962';

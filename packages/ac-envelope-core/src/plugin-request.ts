@@ -1,16 +1,13 @@
 // ============================================================
-// plugin-request.ts —— 插件装卸请求信 payload schema（cr-553；creator
-// 模板工具面的信封面——8.9 前置余件②）
+// plugin-request.ts —— 插件装卸请求信 payload schema
 //
-// 形态依据（gr-540 遗留② + cr-543 插件治理面）：新架构装载 = 授权动作
-//（A7/A10）——安装态唯一写者 = 宿主 plugin-registry 行，壳侧工具经
-// plugin.request 服务帧请求（cr-1175 批 2 起迁；工具 execute 内即时投递）。
+// 装载 = 授权动作（A7/A10）——安装态唯一写者 = 宿主 plugin-registry 行，壳侧工具经
+// plugin.request 服务帧请求（工具 execute 内即时投递）。
 // install（定型驻留）与 uninstall（永久卸载）走服务帧；register（会话级
 // 试跑）零宿主参与——壳进程内 ctx.plugin，重启即失天然成立。
 //
-// 回执语义（cr-1520 批 E 起）：受理结果以服务帧 response 的 receipt 字段
-// 结构化回到工具卡（名称/版本/生效轴/warnings——此前 kind=receipt 信封只在
-// 会话账本留一条来自 host 的空发言，信息量更低）；续跑由受理行投 EventEnvelope
+// 回执语义：受理结果以服务帧 response 的 receipt 字段
+// 结构化回到工具卡（名称/版本/生效轴/warnings）；续跑由受理行投 EventEnvelope
 //（origin:'plugin'）驱动下一轮。
 // ============================================================
 
@@ -42,7 +39,7 @@ export interface PluginReceiptPayload {
   installedDir?: string;
   /** 幂等返回标记（同 name+version 且内容一致 → 不重装载） */
   idempotent?: boolean;
-  /** 生效轴（cr-903 两轴回执：live / restart-required / overridden /
+  /** 生效轴（两轴回执：live / restart-required / overridden /
    * blocked-by-live-process——装了但没生效不可能静默） */
   effective?: 'live' | 'restart-required' | 'overridden' | 'blocked-by-live-process';
   /** uninstall 成功线：备份目录 */
@@ -52,9 +49,6 @@ export interface PluginReceiptPayload {
   /** 宿主侧行集刷新警告（插件行声明非法条目等） */
   warnings?: string[];
 }
-
-// makePluginRequestEnvelope 已随 cr-1175 批 3b 退役（装卸请求走 plugin.request 服务帧）；
-// makePluginReceiptEnvelope 随 cr-1520 批 E 退役（回执归服务帧 response.receipt）。
 
 /** 请求 payload 结构校验（纯函数 fail-closed） */
 export function validatePluginRequestPayload(payload: unknown): string[] {

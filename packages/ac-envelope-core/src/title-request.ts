@@ -1,11 +1,10 @@
 // ============================================================
-// title-request.ts —— 标题落盘请求 payload schema（cr-672；cr-1175 批 2
-// 起经服务帧 title.set——request 档，落盘即推前端 live 帧〔D7〕）
+// title-request.ts —— 标题落盘请求 payload schema（经服务帧 title.set——request 档，
+// 落盘即推前端 live 帧）
 //
 // 标题写权归宿主 singles 行（meta/sessions/<sid>.json 单写者），标题生成
 // 要 LLM——LLM 只住壳。故壳侧 auto-title 行生成后经服务帧通道发宿主：
-// write-if-absent 落盘 + singles/updated 广播。信封构造器与判定器已随
-// cr-1175 批 3b 退役。
+// write-if-absent 落盘 + singles/updated 广播。
 // ============================================================
 
 /** 标题请求 payload（壳 → host） */

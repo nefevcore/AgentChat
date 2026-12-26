@@ -1,15 +1,14 @@
 // ============================================================
 // manage.ts —— 控制面 socket 帧（管理面往返：与拉起所有权解耦）
 //
-// 壳的控制面（admin / preview / bench / interrupt / tool）此前只经
-// stdin/stdout——通道绑在「谁拉的壳」上：宿主换代后活壳（持
-// activation.lock、父宿主已死）的管道已随旧宿主消失，控制帧只能靠
-// 再 spawn 一只壳 → 单例锁必拒（boot 早退 code=1，用户面看到「壳进程
-// 早退（code=1）——未达 boot.ready」）。本帧把同一个 control() 面开在壳
-// 的 transportHint socket 上（帧层与信封/旁带同一条 ipc 连接，载荷语义
-// 在此收口），因此控制点不依赖 spawn 所有权：
+// 壳的控制面（admin / preview / bench / interrupt / tool）若只经 stdin/stdout，
+// 通道就绑在「谁拉的壳」上：宿主换代后活壳（持 activation.lock、父宿主已死）
+// 的管道已随父宿主消失，控制帧只能靠再 spawn 一只壳 → 单例锁必拒（boot 早退
+// code=1，用户面看到「壳进程早退（code=1）——未达 boot.ready」）。本帧把同一个
+// control() 面开在壳的 transportHint socket 上（帧层与信封/旁带同一条 ipc 连接，
+// 载荷语义在此收口），因此控制点不依赖 spawn 所有权：
 //
-//   probe 帧（cr-1255）：{ ctrl: 'probe' } —— activation 持有者探针（无副作
+//   probe 帧：{ ctrl: 'probe' } —— activation 持有者探针（无副作
 //   用只读，任何帧处理体不得上锁/长阻塞；探针语义归 lock.ts 裁决面）。
 //   request  { manage: { id, frame } }
 //   reply    { manage: { id, ok: true, value } }
@@ -58,9 +57,8 @@ export function isManageReply(payload: unknown, id: string): payload is ManageRe
 }
 
 /**
- * manage 往返（每次独立连接——cr-656 缓存连接被换代带走的教训；cr-1128
- * 批 3b 自 apps/host/orchestrator 上移：控制面全量切 manage 通道后宿主
- * adopt 面与子壳拉起面（ac-shell-subagent）双端同语义单源）。
+ * manage 往返（每次独立连接——缓存连接会被换代带走；宿主 adopt 面与
+ * 子壳拉起面（ac-shell-subagent）双端同语义单源）。
  * ok:false = 壳侧 control() 抛错（error 原样上抛）；超时 ms 到即弃。
  */
 export async function manageRoundTrip(address: string, frame: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
@@ -68,7 +66,7 @@ export async function manageRoundTrip(address: string, frame: Record<string, unk
   const id = "manage-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
   await client.connect(address);
   try {
-    // 内层 request 缺省 15s 超时与外层同拍传 ms（内层先到即内层语义——cr-1046）
+    // 内层 request 缺省 15s 超时与外层同拍传 ms（内层先到即内层语义）
     const reply = await Promise.race([
       client.request(makeManageRequest(id, frame), (f) => isManageReply(f, id)),
       new Promise<never>((_, reject) => {
@@ -82,10 +80,10 @@ export async function manageRoundTrip(address: string, frame: Record<string, unk
   }
 }
 /**
- * activation 持有者能力探针（cr-1255——refused 的诊断定谳面）：connect transportHint
+ * activation 持有者能力探针（refused 的诊断定谳面）：connect transportHint
  * 发 probe 帧核对 bootId——应答 bootId 匹配 = 持有者真活（证真）；
- * connect 失败 / 超时 / 应答不匹配 = 内核裁决旧壳已亡（证死——pid 复用
- * 现场无关进程占 pid，socket 却无人应答）。返回判死凭据（证真返回 null）。
+ * connect 失败 / 超时 / 应答不匹配 = 内核裁决持有者已亡（证死——pid 复用
+ * 时无关进程占 pid，socket 却无人应答）。返回判死凭据（证真返回 null）。
  */
 export async function probeActivationHolder(holder: { transportHint: string; bootId: string; pid: number }, timeoutMs = 2_000): Promise<string | null> {
   const client = new IpcClient();

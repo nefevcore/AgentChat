@@ -1,7 +1,7 @@
 // ============================================================
 // session-title.ts —— 会话标题词法（上限 / 提示词 / 输出清洗 / 截断回落）
 //
-// 跨行共享（cr-672）：标题是会话列表的可读性面，生成侧有两条落地——
+// 跨行共享：标题是会话列表的可读性面，生成侧有两条落地——
 // 主线 ac-singles 单进程直写 session.json；preview 壳侧 auto-title 行
 // 生成后经信封请求宿主 singles 行落盘。长度上限、引号清洗、CRLF 首行、
 // 材料行筛选（路径/引用行不是发言）与代理对安全截断都是迭代出来的经验值，
@@ -31,7 +31,7 @@ function firstLineOf(text: string): string {
 /**
  * 标题生成提示词（可结合 Agent 首步思考/正文——概括「这段对话在谈什么」，
  * 工具轮里用户消息常常只是「继续」）。材料按 TITLE_MATERIAL_MAX_LEN 截断
- * 且不切代理对（cr-415：lone surrogate 会毒化 LLM 请求体）。
+ * 且不切代理对（lone surrogate 会毒化 LLM 请求体）。
  */
 export function titlePrompt(userText: string, agentFirstOutput?: string): string {
   return '根据下面的对话材料，为这段对话生成一个简短的中文标题（不超过' + TITLE_MAX_LEN + '字）。\n'
@@ -50,10 +50,10 @@ export function cleanTitle(raw: string): string {
 }
 
 /** 「不像发言」的行首（附件路径 / @ 引用 / URL）：用户常把文件路径粘在消息
- *  开头（实测 192 个存量会话的派生标题因此全是同一条 C:\\Users\\… 路径） */
+ *  开头——不筛则派生标题全是同一条 C:\\Users\\… 路径 */
 const NON_SPEECH_PREFIX = /^([A-Za-z]:[\\/]|\\\\|\/|@|https?:\/\/)/;
 
-/** 机制拼装的整行标记（spawn 首信任务书块的三种，cr-1963——词表须与
+/** 机制拼装的整行标记（spawn 首信任务书块的三种——词表须与
  *  ac-shell-subagent brief.ts 同步）：不是发言。按词不按形态：用户手写的
  *  【第二次测试】同为纯【】行，形态上不可分 */
 const MECHANISM_MARK = new Set(['【任务书】', '【回传约定】', '【说明】']);

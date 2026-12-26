@@ -1,5 +1,5 @@
 // ============================================================
-// node-sqlite.d.ts —— node:sqlite 最小类型垫片（cr-973，2026-11-09）
+// node-sqlite.d.ts —— node:sqlite 最小类型垫片
 //
 // 仓库 @types/node 钉在 ^20（node:sqlite 于 22.5 才进类型包），而运行时
 // Node ≥ 24.18 内建该模块——此处只声明本包用到的 DatabaseSync /

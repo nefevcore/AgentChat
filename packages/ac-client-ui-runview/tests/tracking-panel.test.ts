@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-runview/tests/tracking-panel.test.ts —— 运行跟踪面板
-// （RunTrackingPanel）渲染验收（cr-1849 aux 选区归一）
+// （RunTrackingPanel）渲染测试
 //
 // 真渲染（createApp 直 mount——项目惯例）；四个跨包 store 取用口以模块桩
 // 代（本包不依赖 pinia：uiStore / chatStore / themeStore / rosterCore），
 // 四个域投影（runs / jobBoard / subagentBoard / singleBoard）经
 // CLIENT_CONTEXT_KEY 注入 ctx 桩。锁定：
-//   · 矩阵快照入口在标题栏（IconAction，打开态 on），树内不再有矩阵叶行；
+//   · 矩阵快照入口在标题栏（IconAction，打开态 on），树内不设矩阵叶行；
 //   · 节点出现规则：运行中常驻（空态行）；排队中 / 等人中 / 后台任务 /
 //     子Agent 零条整节点隐藏，有条目即出现；
 //   · 终态历史首批 5 条，「展开更多（N）」追加一页、出现「收起」、收起回首批；
@@ -124,7 +124,7 @@ function sub(id: string, kind: 'child' | 'task', displayStatus: string): unknown
   return { subId: id, kind, name: `子${id}`, parentId: 'a1', task: 't', displayStatus, runs: 1, createdAt: 1, updatedAt: Number(id), deleted: false };
 }
 
-describe('cr-1849 · 运行跟踪面板渲染', () => {
+describe('运行跟踪面板渲染', () => {
   it('矩阵快照入口在标题栏：IconAction + 打开态 on；树内无矩阵叶行', async () => {
     const root = mount(makeCtx());
     await settle();
@@ -180,7 +180,7 @@ describe('cr-1849 · 运行跟踪面板渲染', () => {
     await tick();
     expect(jobRows().length).toBe(1 + 5 + 5);
     expect(root.querySelector('.ui-expand-collapse')).toBeNull();
-    // cr-1850：展开钮形态归 kit（.ui-expand-more），面板本地只留容器几何——
+    // 展开钮形态归 kit（.ui-expand-more），面板本地只留容器几何——
     // 钮自身不得再自建 color / background 规则（防双份实现再漂移）
     const src = readFileSync(join(here, '..', 'client', 'RunTrackingPanel.vue'), 'utf-8');
     expect(src).not.toMatch(/\.(expand-more|expand-collapse|expand-more-dots)\s*\{/);

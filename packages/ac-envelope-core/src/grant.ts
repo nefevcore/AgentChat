@@ -1,17 +1,17 @@
 // ============================================================
 // grant.ts —— 授权请求 payload schema（协议规格 E：grant/revoke 事务载体）
 //
-// 域外唯一动作类（D3 修订/R-4；cr-1175 批 2 起经 grant.apply 服务帧）：
-// agent → 服务台 → 宿主 auth-registry 行。回执 kind=receipt 新 subject
-//（grant-applied / grant-rejected）经邮局投 agent 经验流——与 upgrade
+// 域外唯一动作类（grant.apply 服务帧）：
+// agent → 服务台 → 宿主 auth-registry 行。回执（subject = grant-applied /
+// grant-rejected）随服务帧 response 的 receipt 字段回到工具卡——与 upgrade
 // 回执同构（静默生效是反自治的）。回执与受理帧对账键见回执构造器。
 //
 // 受理边界（宿主侧语义收窄——用户域动作不经信封）：
 //   · 资产面：credential（轮换）/ mcp-server（放行）；
 //   · row / inline 不受理：装载 = 授权动作（A7/A10——插壳即授权），
 //     用户域经行集声明面表达，信封面恒拒；
-//   · scope 边界（D4）：global 授予/吊销需 user 审批（审批 = user 端点
-//     的消息形态，R-9——webui 卡面归产品批）→ 现阶段预检拒收。
+//   · scope 边界：global 授予/吊销需 user 审批（审批 = user 端点的
+//     消息形态）→ 当前预检拒收。
 // ============================================================
 
 /** 授权信资产单（协议 E：凭据引用 | MCP 服务器名；row/inline 恒拒——A10 用户域） */
@@ -33,8 +33,7 @@ export interface GrantPayload {
   note?: string;
 }
 
-/** 授权受理回执 payload（grant.apply 服务帧 response 的 receipt 字段——
- *  kind=receipt 回执信封随 cr-1520 批 E 退役） */
+/** 授权受理回执 payload（grant.apply 服务帧 response 的 receipt 字段） */
 export interface GrantReceiptPayload {
   subject: 'grant-applied' | 'grant-rejected';
   /** 受影响 agent（= 受理信 sender） */
@@ -45,9 +44,6 @@ export interface GrantReceiptPayload {
   /** 拒收线：原因（结构非法 / 指纹对拍不匹配 / 资产面拒收 / scope 预检） */
   reason?: string;
 }
-
-// makeGrantEnvelope 已随 cr-1175 批 3b 退役（grant 请求走 grant.apply 服务帧）；
-// makeGrantReceiptEnvelope 随 cr-1520 批 E 退役（回执归服务帧 response.receipt）。
 
 /** payload 结构校验（纯函数——fail-closed 只收集） */
 export function validateGrantPayload(payload: unknown): string[] {

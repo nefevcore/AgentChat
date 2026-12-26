@@ -1,11 +1,10 @@
 // ============================================================
-// unread.ts —— 未读计数器（cr-1157 计数器方案）
+// unread.ts —— 未读计数器
 //
 // 未读 = 独立事件计数（hint 语义，不与账本行对账）：事件到达 +1，
-// webui take 全量清零 / markRead 定向清。cr-1146/1150/1151 的读位
-// 权威源与位置锚派生已被 cr-1157 裁决取代——计数器是唯一事实源，
-// 不存在第二源可走散；错计不致命（消息本体永远落账，徽章只是提示）。
-// 旧 version 1 读位数据作废（读为空表，不迁移）。
+// webui take 全量清零 / markRead 定向清。计数器是唯一事实源，不另设
+// 读位/位置锚——不存在第二源可走散；错计不致命（消息本体永远落账，
+// 徽章只是提示）。旧 version 1 读位数据作废（读为空表，不迁移）。
 //
 // 归位纯库（零 cordis）：meta 域 JSON 单文件范式——文件形状校验、
 // 损坏留档、原子写（tmp+rename 重试）。
@@ -41,8 +40,8 @@ function isEntry(v: unknown): v is UnreadEntry {
 }
 
 function isConversationId(v: string): boolean {
-  // 会话键词表：对桶 a~b / 群 gid / single uuid——禁路径分隔与 ..（键域
-  // 收窄防脏数据扩散；与 cr-1146 读位键同款口径）
+  // 会话键词表：对桶 a~b / 群 gid / single uuid——禁路径分隔与 ..
+  //（键域收窄防脏数据扩散）
   return v !== '' && !v.includes('/') && !v.includes('\\') && !v.includes('..');
 }
 
@@ -64,7 +63,7 @@ function read(dataRoot: string): Record<string, UnreadEntry> {
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)
     || (raw as { version?: unknown }).version !== 2) {
-    // version 1（cr-1146 读位）/ 异形 = 旧语义作废：留档后从零计
+    // version 1（旧读位）/ 异形 = 旧语义作废：留档后从零计
     archiveCorrupt(fileOf(dataRoot));
     return {};
   }
@@ -92,7 +91,7 @@ export function readUnread(dataRoot: string): Record<string, UnreadEntry> {
   return read(dataRoot);
 }
 
-//（cr-1157：未读轴键归一判据不住本包——前端行需同源消费而本包带 Node 依赖，
+//（未读轴键归一判据不住本包——前端行需同源消费而本包带 Node 依赖，
 //  判据落 ac-wire-format/src/unread-axis.ts。）
 
 /**
@@ -117,7 +116,7 @@ export function bumpUnread(dataRoot: string, conversationId: string, key: string
 
 /**
  * 全量取走并清零（webui 对齐 RPC 用）：返回 {conv: {n, lastTs}}，落盘空表。
- * 多端吞没语义：一端 take 即全局清（cr-1157 裁决接受）。
+ * 多端吞没语义：一端 take 即全局清（已知取舍）。
  */
 export function takeUnread(dataRoot: string): Record<string, { n: number; lastTs: number }> {
   const entries = read(dataRoot);

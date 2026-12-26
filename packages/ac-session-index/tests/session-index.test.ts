@@ -1,5 +1,5 @@
 // ============================================================
-// session-index.test.ts —— 指针索引纯库单测（cr-973 Phase 1，2026-11-09）
+// session-index.test.ts —— 指针索引纯库单测
 //
 // 覆盖：全量首建（appended 计数 + 指纹跨互认 + 域枚举）/ 增量追加 /
 // 截断重写重建（compact 式 tmp+rename）/ 撕裂尾行不消费（补齐换行后
@@ -100,7 +100,7 @@ describe('全量首建', () => {
     expect(fp.domains).toEqual(['alpha', 'beta']);
     // 内部行：viewer records 跳过头行；身份键带出
     expect(probe('SELECT COUNT(*) AS c FROM records')).toEqual({ c: 4 });
-    // cr-1589：ts 文本列退役——时标单源 ts_num（账本行 timestamp = epoch ms）
+    // 时标单源 ts_num（账本行 timestamp = epoch ms），不存在 ts 文本列
     expect(probe('SELECT role, agent_id, run, request_id, message_id, ts_num FROM records WHERE conv = ? AND domain = ? ORDER BY seq DESC', CONV, 'alpha'))
       .toEqual({ role: 'agent', agent_id: 'alpha', run: 'run-1', request_id: null, message_id: 'm2', ts_num: Date.parse('2026-11-09T10:00:01Z') });
     expect(probe('SELECT COUNT(*) AS c FROM journal_lines')).toEqual({ c: 2 });

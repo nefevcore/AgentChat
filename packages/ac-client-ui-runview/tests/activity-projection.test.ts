@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-runview/tests/activity-projection.test.ts —— activity[] 分桶投影（cr-1614）
+// ac-client-ui-runview/tests/activity-projection.test.ts —— activity[] 分桶投影
 //
 // runs/snapshot 载荷自 running[] 改 activity[]（壳 → 镜像 → RPC 分桶一贯到底）：
 //   · run 在场 = 运行中（矩阵运行中格与 runningTotal 口径不变）
@@ -11,8 +11,8 @@ import { sessionActivityCount, toRunsSnapshot, type PRunsSnapshot } from '../cli
 
 const AGENTS = [{ id: 'user' }, { id: 'alpha' }, { id: 'beta' }];
 
-describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
-  it('run 在场 = 运行中；run 缺席时等人优先于排队；会话桶只归一组；分类复用 M19 规则', () => {
+describe('toRunsSnapshot · activity 分桶投影', () => {
+  it('run 在场 = 运行中；run 缺席时等人优先于排队；会话桶只归一组；会话桶分类同一规则', () => {
     const s = toRunsSnapshot({
       ledgers: [],
       groups: [{ groupId: 'g-1', name: '群一', memberCount: 2 }],
@@ -33,7 +33,7 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
       { convKey: 'chat~alpha~beta', kind: 'chat', agentId: 'alpha', since: 26, count: 2, kinds: ['ask', 'approval'] },
       { convKey: 'group~g-1~alpha', kind: 'group', agentId: 'alpha', since: 40, count: 1, kinds: ['ask'] },
     ]);
-    // cr-1851 rail 徽章口径 = 三桶求和（会话数，不是条数：排队 2 条的会话只算 1）
+    // rail 徽章口径 = 三桶求和（会话数，不是条数：排队 2 条的会话只算 1）
     expect(sessionActivityCount(s)).toBe(4);
   });
 
@@ -48,7 +48,7 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
     expect(sessionActivityCount(s)).toBe(0);
   });
 
-  it('账本行有向落格（cr-1854）：会话 × 持有人域 → (owner, peer)；非端点域（user 镜像）无格但计会话数', () => {
+  it('账本行有向落格：会话 × 持有人域 → (owner, peer)；非端点域（user 镜像）无格但计会话数', () => {
     const s = toRunsSnapshot({
       ledgers: [
         { conversationId: 'user~alpha', domain: 'alpha', messageCount: 3, size: 300, updatedAt: 7, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 }, contextTokens: 100, maxContextTokens: 1000 },
@@ -63,7 +63,7 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
       groups: [],
     } satisfies PRunsSnapshot, AGENTS);
     expect(s.ledgers).toEqual([
-      // 上下文热力字段（cr-1855）透传；缺省字段不出现（镜像 / 未入账账本）
+      // 上下文热力字段透传；缺省字段不出现（镜像 / 未入账账本）
       { key: 'chat~user~alpha', owner: 'alpha', peer: 'user', messageCount: 3, lastActivity: 7, bytes: 300, windows: { h1: 0, d1: 3, d3: 3, d7: 3, d30: 3 }, contextTokens: 100, maxContextTokens: 1000 },
       { key: 'chat~alpha~beta', owner: 'beta', peer: 'alpha', messageCount: 5, lastActivity: 9, bytes: 500 },
     ]);
@@ -71,7 +71,7 @@ describe('toRunsSnapshot · activity 分桶投影（cr-1614）', () => {
     expect(s.coverage.pairSessions).toBe(2);
   });
 
-  it('列轴加群（cr-2025）：在册群全体进 groups（kind group，无成员流也占列）；成员流账本行 → group~gid / 持有人 = 成员 / peer = 群；他域行与非名册持有人丢弃；pairSessions 只数对桶', () => {
+  it('列轴加群：在册群全体进 groups（kind group，无成员流也占列）；成员流账本行 → group~gid / 持有人 = 成员 / peer = 群；他域行与非名册持有人丢弃；pairSessions 只数对桶', () => {
     const s = toRunsSnapshot({
       ledgers: [
         { conversationId: 'g-1~alpha', domain: 'alpha', messageCount: 4, size: 400, updatedAt: 5, windows: { h1: 1, d1: 4, d3: 4, d7: 4, d30: 4 }, contextTokens: 50, maxContextTokens: 1000 },

@@ -1,16 +1,15 @@
 // ============================================================
-// admission.ts —— requestId 幂等准入器（cr-250 语义，协议规格 A2）
+// admission.ts —— requestId 幂等准入器（协议规格 A2）
 //
 // 接收方收到信封 → requestId 入准入表（内存）；同键重发 = 去重（重复
-// 即丢 + 补发 ack）。容量语义与现状先例同源：Set 保插入序 = FIFO 淘汰
-// 序，上限 200（SEEN_REQUESTS_MAX 平移）。持久化钩子注入（缺省无——
-// M3 壳 ledger 接跨重启语义时接 .deliver-seen.json 同形文件）。
+// 即丢 + 补发 ack）。容量语义：Set 保插入序 = FIFO 淘汰序，上限 200。
+// 持久化钩子注入（缺省无——壳 ledger 接跨重启语义时可注入持久面）。
 // ============================================================
 
-/** 准入表容量上限（FIFO 淘汰；现状先例 SEEN_REQUESTS_MAX = 200 平移） */
+/** 准入表容量上限（FIFO 淘汰） */
 export const ADMISSION_MAX = 200;
 
-/** 持久化钩子（fail-open：失败告警不阻塞准入——与现状先例一致） */
+/** 持久化钩子（fail-open：失败告警不阻塞准入） */
 export interface AdmissionPersistence {
   /** 受理集变更后回调（全量数组，插入序） */
   persist(admitted: string[]): void;

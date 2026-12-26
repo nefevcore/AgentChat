@@ -1,19 +1,19 @@
 // ============================================================
-// core.ts —— 会话指针索引纯库（cr-973 Phase 1 第一刀，2026-11-09）
+// core.ts —— 会话指针索引纯库
 //
 // 零 cordis 依赖、零语义：只记「行在哪」（conv/domain/seq/byte_offset/
 // line_len + 身份键），内容永远按字节区间回源 jsonl 读——索引是纯缓存，
-// 可全量重建（方案 §0.2「指针索引只指真源」红线）。DB = node:sqlite 内建
+// 可全量重建（正本：docs/design/archive/session/session-event-log-unification-plan.md
+// §0.2「指针索引只指真源」红线）。DB = node:sqlite 内建
 // DatabaseSync（宿主单写者，WAL）。
-// cr-1138 聚合读面（sessionMeta/sessionByDay）：records 表行内元数据列
+// 聚合读面（sessionMeta/sessionByDay）：records 表行内元数据列
 // （role/agent_id/run/ts）的 SQL 统计——不引入第二事实源（真源仍是 jsonl，
 // 索引可重建即聚合自愈）；「零语义」指不做内容解释，行内元数据列本就
 // 为定位/判别而索引，统计是其只读投影。
 //
-//（cr-1157：cr-1151 未读谓词列与 SQL 派生面已随计数器方案整体退役——
-//  未读不再从索引派生，见 ac-core-utils/unread.ts。）
+// 未读谓词不进索引派生（索引无未读列），见 ac-core-utils/unread.ts。
 //
-// 增量协议（files 表 size/mtimeMs/consumed 三键对账，方案 §1.1）：
+// 增量协议（files 表 size/mtimeMs/consumed 三键对账）：
 //   · 无行 / size < consumed / mtimeMs 倒退 / size 变小（compact 重写）
 //     → 全量重建该文件（DELETE 后整读重插）；
 //   · size > consumed → 增量：只读 [consumed, size) 切片，逐完整行消费
@@ -21,11 +21,11 @@
 //     再入账；坏 JSON 行跳过但照常消费）。
 //
 // 枚举 = ac-ledger conversationDirs(includeJournalOnly) 同形（重定向表
-// 真身 + agents/* readdir 序——cr-1890 起两侧同认 meta/session-redirects）——
+// 真身 + agents/* readdir 序，两侧同认 meta/session-redirects）——
 // 本包禁 import ac-ledger 服务面（索引层与行装配零依赖；纯库例外两件：
-// cr-1245 B1 起域协议纯库 ac-ledger-core——判据词汇与寻址契约单源正是拆包
-// 目的；cr-2017 起估算纯库 ac-archive-core——图片附件 token 表与壳侧
-// replayTokensOf 单源，宿主列表 / 仪表口径不再分叉）；
+// 域协议纯库 ac-ledger-core——判据词汇与寻址契约单源；估算纯库
+// ac-archive-core——图片附件 token 表与壳侧 replayTokensOf 单源，宿主
+// 列表 / 仪表口径不分叉）；
 // 本地实现；指纹公式与 view.ts historyView 逐字节同形（跨互认）。
 // ============================================================
 import * as fs from 'node:fs';
@@ -40,7 +40,7 @@ export interface RefreshReport {
   rebuilt: string[];
 }
 
-/** 会话三源文件（每域同形——方案 §1.1 读面输入） */
+/** 会话三源文件（每域同形——读面输入） */
 interface FileShape {
   file: string;
   kind: 'records' | 'journal' | 'subcalls';
@@ -51,19 +51,17 @@ const FILE_SHAPES: FileShape[] = [
   { file: 'subcalls.jsonl', kind: 'subcalls' },
 ];
 
-/** est_tokens/入账口径版本（cr-1160 P4）：语义演进时升版本——版本不符 →
- *  整库弃重建（纯缓存语义）。v1 = 行级文本面（content/text/arguments/result
- *  JSON，subcall 结果不计）；v2 = 追加「compaction 事件族一律不入 records」
- *  聚合白名单（旧三连 start/summary/end 曾污染 sessionMeta.total）+
- *  旧三连摘要长度经 summary→end 回填；v3 = 旧三连 boundary_seq 回落修正
- *  （boundarySeq ≤0 视为无效 → 取 end 行自身 seq，cr-974 原语义）；
- *  v4 = compactions 增 summary_tokens 列 + activeContextTokens 计入摘要头
- *  （与 estimateReplayTokens 的 opts.summary 同口径）；v5 = 消息行 attachments
- *  的图片按张计入（cr-2017，cr-2006 残余收口——ac-archive-core
- *  estimateAttachmentsTokens 单源，与壳侧 replayTokensOf 同口径）。 */
+/** est_tokens/入账口径版本：估算语义演进时升版本——版本不符 → 整库弃重建
+ *  （纯缓存语义）。当前 v5 的口径 = 行级文本面（content/text/arguments/
+ *  result JSON，subcall 结果不计）+ compaction 事件族一律不入 records
+ *  （聚合白名单）+ boundarySeq ≤0 视为无效回落 end 行自身 seq + compactions
+ *  summary_tokens 列与 activeContextTokens 计入摘要头（与
+ *  estimateReplayTokens 的 opts.summary 同口径）+ 消息行 attachments 图片
+ *  按张计入（ac-archive-core estimateAttachmentsTokens 单源，与壳侧
+ *  replayTokensOf 同口径）。 */
 const EST_TOKENS_VERSION = '5';
 
-/** cr-1185 名册小表行（会话列表预览——IM thread 表形态）：发言口径
+/** 名册小表行（会话列表预览——IM thread 表形态）：发言口径
  *  末行身份/时标/正文摘录 + 活动口径末时标，refreshConversation 事务外
  *  同源重算（records 聚合 + 末发言行指针 seek 回源取正文——索引仍是
  *  纯缓存，roster 行可全量重建）。群行由成员流（g-<gid>~<member>，词法
@@ -82,8 +80,8 @@ export interface RosterRow {
   lastAt: string | null;
   speech: number;
   total: number;
-  /** 发言行数（cr-1185 批3：runs/snapshot messageCount 换源口径——
-   *  数值从 replay 投影行数变为 SQL 发言行数，语义更准但会变） */
+  /** 发言行数（= speech 的 SQL 计数；runs/snapshot messageCount 取此口径，
+   *  非 replay 投影行数） */
   messageCount: number;
 }
 
@@ -117,10 +115,9 @@ function isSafeId(id: string): boolean {
 }
 
 /** 某会话的全部源目录（域目录存在即算——仅 journal 的域也在列；
- *  cr-998 viewer 域退役——枚举只剩 agents/* readdir 序；cr-1890 起与
- *  conversationDirs 同认重定向表：真身 session 卷在前、通道通信账 delegation
- *  卷在后——指纹跨互认要求两侧目录集合同形，少了重定向卷 = 真身变更
- *  指纹不动、短路吐陈旧视图） */
+ *  枚举 = agents/* readdir 序 + 重定向表，与 conversationDirs 同认：
+ *  真身 session 卷在前、通道通信账 delegation 卷在后——指纹跨互认要求
+ *  两侧目录集合同形，少了重定向卷 = 真身变更指纹不动、短路吐陈旧视图） */
 function sessionDirs(dataRoot: string, convId: string): string[] {
   if (!isSafeId(convId)) throw new Error('conversationId "' + convId + '" 非法（禁路径分隔 / ..）');
   const out: string[] = [];
@@ -149,7 +146,7 @@ function domainOf(dir: string): string {
 }
 
 /** files.path → 域名（三源文件深度不一：messages.jsonl 在会话目录、partials 在其
- *  journal/ 下——按 'sessions' 段定位其前一段，与文件深度/分隔符无关；cr-1854
+ *  journal/ 下——按 'sessions' 段定位其前一段，与文件深度/分隔符无关；
  *  存量回填用） */
 function domainOfPath(file: string): string | null {
   const segs = file.split(/[\\/]+/);
@@ -159,7 +156,7 @@ function domainOfPath(file: string): string | null {
 
 import { parseKey } from 'ac-conv-keys';
 
-/** 会话键词法分类（cr-1138，词法单源 ac-conv-keys parseKey——cr-1238 B3）：
+/** 会话键词法分类（词法单源 ac-conv-keys parseKey）：
  *  'g-' 前缀 = 群键；含 '~' = 对桶（agent⇄agent / gid~member 成员流 /
  *  a~a 自会话）；uuid 形 = 独立会话；其余（裸 agentId 历史桶等）= other。 */
 export type SessionKind = 'pair' | 'single' | 'group' | 'other';
@@ -174,7 +171,7 @@ export function sessionKindOf(key: string): SessionKind {
   }
 }
 
-/** 会话元数据聚合（cr-1138——records 表 SQL 统计，零盘读）。
+/** 会话元数据聚合（records 表 SQL 统计，零盘读）。
  *
  *  时间维度双口径（v1/v2 行形态差异迫使区分，消费面各取所需）：
  *   · 活动口径（firstAt/lastAt/activeDays）= 全部记录行（含 step/run-end/
@@ -213,17 +210,16 @@ export interface SessionMeta {
   lastType: string | null;
 }
 
-/** 时间窗发言计数（cr-1854 矩阵快照热力窗——相对 now 的 1h / 1天 / 3天 / 1周 / 1月） */
+/** 时间窗发言计数（矩阵快照热力窗——相对 now 的 1h / 1天 / 3天 / 1周 / 1月） */
 export interface LedgerWindows { h1: number; d1: number; d3: number; d7: number; d30: number }
 
-/** 账本级聚合行（cr-1854 双账本）：会话在某域账本内的发言行数 / 时间窗计数 /
+/** 账本级聚合行（双账本）：会话在某域账本内的发言行数 / 时间窗计数 /
  *  活跃代上下文估算——矩阵格 (行=账本持有人, 列=对端) 的数据源 */
 export interface LedgerStat { conv: string; domain: string; speech: number; windows: LedgerWindows; contextTokens: number }
 
-// 压缩代边界判定单源（cr-1245 B1）：compactionBoundaryOf 自 ac-ledger-core
-// import——此前本地 boundaryOf 与 ac-ledger placeEvent 两份实现靠注释同步
-// （谓词级走散活案例）。语义并轨 ac-ledger 侧：declared ≤0/缺席回落事件
-// 自身 seq（落库 0 = 无有效边界，读面同判）。
+// 压缩代边界判定单源：compactionBoundaryOf 自 ac-ledger-core import——
+// 本地不写第二份边界谓词（与 ac-ledger placeEvent 靠注释同步必然走散）。
+// 语义：declared ≤0/缺席回落事件自身 seq（落库 0 = 无有效边界，读面同判）。
 
 /** 行内字段安全取值（撕裂/异形行容错——缺席 = NULL） */
 function str(v: unknown): string | null {
@@ -245,14 +241,13 @@ export class SessionIndex {
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
     this.db = new DatabaseSync(dbFile);
     this.db.exec('PRAGMA journal_mode=WAL');
-    // cr-974：records 表增事件列（type/tool_call_id——v2 相位/收束行定位）；
-    // cr-1138：增 ts_num（统一数字时标——聚合的时间/活跃日维度须单一时标列）。
-    // cr-1589：账本行时刻统一 timestamp = epoch ms，records 的 ts 文本列退役——
-    // 旧 schema（含 ts 列）= 纯缓存过期 → 整库弃重建（兼作迁移重写后字节偏移
-    // 失效的重建触发：增量协议假设 append-only，整文件重写必须全量重灌）。
-    // cr-1160 P4：增 generation（压缩代）与 est_tokens（行级文本面估算）列 +
-    // compactions 表（压缩代清单）——activeContextTokens/threshold 的索引直读面。
-    // 旧 schema 落库 = 纯缓存过期 → 整库弃重建（files 一并清，refresh 自愈）
+    // records 列：type/tool_call_id（相位/收束行定位）、ts_num（唯一数字时标
+    // ——聚合的时间/活跃日维度只认它；账本行时刻统一 timestamp = epoch ms，
+    // 不存在 ts 文本列）、generation（压缩代）、est_tokens（行级文本面估算）；
+    // compactions 表 = 压缩代清单（activeContextTokens/threshold 的索引直读面）。
+    // 旧 schema 落库 = 纯缓存过期 → 整库弃重建（files 一并清，refresh 自愈；
+    // 也覆盖迁移重写后字节偏移失效：增量协议假设 append-only，整文件重写
+    // 必须全量重灌）。
     const cols = (this.db.prepare('PRAGMA table_info(records)').all() as Array<{ name?: unknown }>).map((c) => c.name);
     const cmpCols = (this.db.prepare('PRAGMA table_info(compactions)').all() as Array<{ name?: unknown }>).map((c) => c.name);
     const cmpStale = cmpCols.length > 0 && !cmpCols.includes('summary_tokens');
@@ -268,7 +263,7 @@ export class SessionIndex {
         'role TEXT, agent_id TEXT, run TEXT, request_id TEXT, message_id TEXT, ' +
         'type TEXT, tool_call_id TEXT, ts_num INTEGER, generation INTEGER DEFAULT 0, est_tokens INTEGER); ' +
       'CREATE INDEX IF NOT EXISTS idx_records_conv_domain ON records(conv, domain); ' +
-      // cr-1160 P4：压缩代清单（单事件 + 旧三连 end 行；generation 入列序）
+      // 压缩代清单（单事件 + 旧三连 end 行；generation 入列序）
       'CREATE TABLE IF NOT EXISTS compactions (' +
         'conv TEXT, domain TEXT, run TEXT, generation INTEGER, boundary_seq INTEGER, end_ts INTEGER, ' +
         'summary_len INTEGER, summary_tokens INTEGER, model TEXT, stats TEXT, seq INTEGER); ' +
@@ -280,20 +275,20 @@ export class SessionIndex {
       'CREATE TABLE IF NOT EXISTS subcalls (' +
         'conv TEXT, domain TEXT, run TEXT, tool_call_id TEXT, ' +
         'byte_offset INTEGER, line_len INTEGER); ' +
-      // cr-1185：名册小表（每会话一行——files 表 stat 指纹随行，
+      // 名册小表（每会话一行——files 表 stat 指纹随行，
       // 供缺口对账：fp 不匹配 = records 待增量 + roster 待重算）
       'CREATE TABLE IF NOT EXISTS roster (' +
         'conv TEXT PRIMARY KEY, kind TEXT, last_speech_ms INTEGER, last_agent TEXT, last_role TEXT, ' +
         'last_text TEXT, last_at_ms INTEGER, speech INTEGER, total INTEGER, fp_size INTEGER, fp_mtime REAL); ' +
-      // cr-1160：口径版本元表（估算语义演进 → 版本不符整库重建）
+      // 口径版本元表（估算语义演进 → 版本不符整库重建）
       'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
     );
-    // cr-1854：files 表增 domain 列（账本级账面——矩阵快照按账本持有人分行）。
+    // files 表 domain 列（账本级账面——矩阵快照按账本持有人分行）。
     // 纯缓存加列：ALTER 补列 + 存量行按路径回填（…/agents/<domain>/sessions/<conv>/…
-    // 的 domain 段）；写面（indexFile / refreshStats）自此带列。
+    // 的 domain 段）；写面（indexFile / refreshStats）带列。
     const fileCols = (this.db.prepare('PRAGMA table_info(files)').all() as Array<{ name?: unknown }>).map((c) => c.name);
     if (!fileCols.includes('domain')) {
-      // 回填包单事务：逐行自动提交 = 每行一次 WAL fsync（实测 2229 行 ~7s 阻塞宿主 boot）
+      // 回填包单事务：逐行自动提交 = 每行一次 WAL fsync（2229 行 ~7s 阻塞宿主 boot）
       this.db.exec('BEGIN');
       try {
         this.db.exec('ALTER TABLE files ADD COLUMN domain TEXT');
@@ -307,7 +302,7 @@ export class SessionIndex {
       }
     }
 
-    // 口径版本对账（cr-1160 P4）：est_tokens 估算语义变化 → 已算值陈旧，
+    // 口径版本对账：est_tokens 估算语义变化 → 已算值陈旧，
     // 纯缓存可用「整库重建」自愈（不迁数据、不猜旧值）。
     const seen = (this.db.prepare("SELECT value FROM meta WHERE key = 'est_tokens_version'").get() as { value?: unknown } | undefined)?.value;
     const hasRows = (this.db.prepare('SELECT 1 AS hit FROM records LIMIT 1').get() as { hit?: unknown } | undefined) !== undefined;
@@ -334,7 +329,7 @@ export class SessionIndex {
   }
 
   /** 刷新某会话全部域 × 三源文件的指针行（重建/增量对账见文件头）。
-   *  cr-1185：尾部同源重算 roster 行（records 聚合 + 末发言正文 seek
+   *  尾部同源重算 roster 行（records 聚合 + 末发言正文 seek
    *  回源；stat 指纹随行——rosterGapOf 据此判缺口）。零源目录时**不**落
    *  roster 行（null kind 表示「会话不存在」，清账归 drop）。 */
   refreshConversation(dataRoot: string, convId: string): RefreshReport {
@@ -402,7 +397,7 @@ export class SessionIndex {
     }
   }
 
-  /** roster 行重算（cr-1185——refreshConversation 尾部调用）：records
+  /** roster 行重算（refreshConversation 尾部调用）：records
    *  SQL 聚合身份/时标 + 末发言行指针 seek 回源取正文截断；stat 复合
    *  指纹随行（rosterGapOf 对账燃料）。索引行缺席（records 无行）时按
    *  空会话落全零行——目录在即合法态。 */
@@ -453,25 +448,25 @@ export class SessionIndex {
     ).run(convId, sessionKindOf(convId), last?.lastMs ?? null, last?.lastAgent ?? null, last?.lastRole ?? null, lastText, agg.last_at_ms, agg.speech ?? 0, agg.total, fpSize, fpMtime);
   }
 
-  /** 当前行应落的压缩代（cr-1160 P4）：已入账 compactions 的 max+1——
+  /** 当前行应落的压缩代：已入账 compactions 的 max+1——
    *  行与压缩事件的相对代序由文件序决定（增量只追加尾部，天然成立）。 */
   private currentGeneration(conv: string, domain: string): number {
     const r = this.stmt('SELECT MAX(generation) AS g FROM compactions WHERE conv = ? AND domain = ?').get(conv, domain) as { g: number | null };
     return (r.g ?? 0) + 1;
   }
 
-  /** 行级文本面 token 估算（cr-1160 P4——ac-text-budget 同口径 CJK 0.6/其他 0.3）：
+  /** 行级文本面 token 估算（ac-text-budget 同口径 CJK 0.6/其他 0.3）：
    *  v1 行 = content；v2 相位行 = text；tool-call = name+arguments；
    *  tool-call-result = result JSON（**subcall 行不计**——与 ac-archive-core
    *  replayTokensOf 的 subcall 过滤同源：run_code 程序内子调用不进回放
-   *  注入，实测占体量大头——news~news 现场 1.7M→0.4M）；
-   *  compaction 行不计（非会话载荷）；cr-1189 V3：archive-review-request
-   *  机制请求行不计（非会话载荷，回放由压缩边界出清）；archive-summary
-   *  摘要行计入（Q2 裁定——新代头部事实，与 est_tokens 同源）。
-   *  cr-2017：消息行（v1 user/agent 行、v2 message 行——read_image 等 inject
-   *  图片的载体）的 attachments 图片按张计入——多模态注入的真实占用与正文
-   *  （只是标签文本）无关，壳侧 replayTokensOf 自 cr-2006 起已计入，索引漏计
-   *  = 宿主列表 / 仪表与壳侧估算分叉。step/* 相位行与工具行不带附件。 */
+   *  注入，占体量大头（1.7M→0.4M））；
+   *  compaction 行不计（非会话载荷）；archive-review-request 机制请求行
+   *  不计（非会话载荷，回放由压缩边界出清）；archive-summary 摘要行计入
+   *  （新代头部事实，与 est_tokens 同源）。
+   *  消息行（v1 user/agent 行、v2 message 行——read_image 等 inject 图片的
+   *  载体）的 attachments 图片按张计入——多模态注入的真实占用与正文（只是
+   *  标签文本）无关，壳侧 replayTokensOf 同口径计入，索引漏计 = 宿主列表 /
+   *  仪表与壳侧估算分叉。step/* 相位行与工具行不带附件。 */
   private static estimateRowTokens(row: Record<string, unknown>): number | null {
     const est = estimateTextTokens;
     const type = row.type;
@@ -496,7 +491,7 @@ export class SessionIndex {
     }
     if (kind === 'records') {
       if (row.type === 'session-header') return false; // 头行不是消息行
-      // cr-1160 P4：压缩代清单与聚合白名单。**compaction 事件族一律不进
+      // 压缩代清单与聚合白名单。**compaction 事件族一律不进
       // records**（聚合白名单：摘要/边界不是会话活动——否则 sessionMeta.total
       // 与 ts_num 活跃度被机制行污染）；它们只进 compactions 表。
       //   单事件 compaction → 一行即一代（摘要/stats/model 随行）；
@@ -529,7 +524,7 @@ export class SessionIndex {
         }
         return false; // 未知 compaction/* 词汇安全忽略
       }
-      // 时标（cr-1138 → cr-1589）：账本行时刻统一 timestamp = epoch ms——
+      // 时标：账本行时刻统一 timestamp = epoch ms——
       // ts_num 是聚合的时间维度单源（列名沿用）。
       const tsNum = num(row.timestamp);
       this.stmt(
@@ -555,7 +550,7 @@ export class SessionIndex {
     return true;
   }
 
-  /** 会话 stat 面入账（cr-980）：三源文件 statSync 与 files 行对账——不读
+  /** 会话 stat 面入账：三源文件 statSync 与 files 行对账——不读
    *  文件内容（指纹面只吃 stat——runs/snapshot 每拍零盘读的基础）。行缺席
    *  以 consumed=0 落锚（指针面稍后按需增量入账；subcall 定位面因
    *  consumed=0 < size 自然回落全读，无静默陈旧）；size 增长 / mtime 前移
@@ -585,7 +580,7 @@ export class SessionIndex {
     }
   }
 
-  /** messages.jsonl 账面（cr-981）：files 表 messages 行按 conv 聚合——与
+  /** messages.jsonl 账面：files 表 messages 行按 conv 聚合——与
    *  singles-row ledgerFingerprint 同公式（size 求和、mtime 取最大、跨域
    *  三源文件枚举；零盘 IO）。files 行只源于三源文件枚举，LIKE 后缀
    *  命中面 = messages.jsonl 本身。 */
@@ -601,23 +596,23 @@ export class SessionIndex {
     return this.stmt('SELECT conv, SUM(size) AS size, MAX(mtimeMs) AS mtimeMs FROM files GROUP BY conv').all() as Array<{ conv: string; size: number; mtimeMs: number }>;
   }
 
-  /** 账本级账面（cr-1854——矩阵快照按账本持有人分行）：files 表按 conv×domain 聚合
+  /** 账本级账面（矩阵快照按账本持有人分行）：files 表按 conv×domain 聚合
    *  （零盘 IO；跨域求和 = catalog 同值）。存量未回填的 domain 为 null 的行不出现。 */
   ledgerCatalog(): Array<{ conv: string; domain: string; size: number; mtimeMs: number }> {
     return this.stmt('SELECT conv, domain, SUM(size) AS size, MAX(mtimeMs) AS mtimeMs FROM files WHERE domain IS NOT NULL GROUP BY conv, domain').all() as Array<{ conv: string; domain: string; size: number; mtimeMs: number }>;
   }
 
   /**
-   * 会话元数据聚合（cr-1138）：先 refreshConversation（惰性对账——聚合
+   * 会话元数据聚合：先 refreshConversation（惰性对账——聚合
    * 新鲜度跟对账协议走），再 records 表 SQL 统计。会话源目录不存在 =
    *  null；存在但零行 = 全零 meta（空会话是合法态）。
    *
-   * cr-1142：`refresh: false` = **只读聚合**（不建索引行）。给高频聚合面
+   * `refresh: false` = **只读聚合**（不建索引行）。给高频聚合面
    *（runs/snapshot 60s 轮询 + 事件驱动，每拍对多个会话取元数据）用——
    * refresh 会给未入账会话读全文件 + 写 records，冷启动（索引库重建/迁移）
-   * 时被高频面隐式触发即等价于全量预热，与 cr-1138「full 才是显式预热、
-   * 首次代价高」的裁决相悖。只读模式对未入账会话返回 null（调用方回落
-   * 既有读面），索引仍由显式读面（session/meta RPC、historyView）按需建立。
+   * 时被高频面隐式触发即等价于全量预热；预热只归显式面（full）。只读模式
+   * 对未入账会话返回 null（调用方回落既有读面），索引仍由显式读面
+   *（session/meta RPC、historyView）按需建立。
    */
   sessionMeta(dataRoot: string, convId: string, opts: { refresh?: boolean } = {}): SessionMeta | null {
     if (sessionDirs(dataRoot, convId).length === 0) return null;
@@ -649,7 +644,7 @@ export class SessionIndex {
       firstSpeechAt: string | null; lastSpeechAt: string | null; speechDays: number;
     };
     // 末发言者（roster 预览权威化）：发言口径——名单行要的是「最后谁说了话」，
-    // 活动口径的末行常是 run-end/step（无 role/agent，真实数据实证）。
+    // 活动口径的末行常是 run-end/step（无 role/agent）。
     const lastSpeech = this.stmt(
       "SELECT role AS lastRole, agent_id AS lastAgent FROM records " +
       "WHERE conv = ? AND role IN ('user', 'agent') AND ts_num IS NOT NULL " +
@@ -701,10 +696,10 @@ export class SessionIndex {
     return hit ? { size, mtimeMs } : null;
   }
 
-  /** 名册缺口判定（cr-1185；性能修复后单会话原子）：会话目录的新鲜 stat
+  /** 名册缺口判定（单会话原子）：会话目录的新鲜 stat
    *  指纹 vs roster 行随存指纹——不匹配（未入账/陈旧/目录缺席清理孤儿行）
    *  即需 refreshConversation。**有意不做全量版**：千级会话的全量 stat 扫
-   *  是秒级同步段，曾在 RPC 路径冻结宿主 ~6s（首批 RPC 全体排队）——全量
+   *  是秒级同步段（RPC 路径冻结宿主 ~6s、首批 RPC 全体排队）——全量
    *  对账由调用方（face-ops warmRoster）逐会话分片让出。 */
   rosterGapOf(dataRoot: string, convId: string): boolean {
     const fresh = this.freshFingerprintOf(dataRoot, convId);
@@ -729,7 +724,7 @@ export class SessionIndex {
     return [...out];
   }
 
-  /** 名册小表快照（cr-1185——每会话一行零盘读；群行由成员流折叠：kind
+  /** 名册小表快照（每会话一行零盘读；群行由成员流折叠：kind
    *  折 'group'、last_* 取成员行最大、speech/total 跨成员求和。调用方
    *  （face-ops boot 预热分片对账）填完缺口再取本面。） */
   rosterSnapshot(): RosterRow[] {
@@ -748,7 +743,7 @@ export class SessionIndex {
       };
       // 群成员流（g-<gid>~<member>——sessionKindOf 判 group）折叠进 gid 键：
       // last_* 取成员行最大、speech/total 求和——群 lastActivity 因此来自
-      // 真实成员账本（修复旧 fetchGroups 以 gid 匹配 conversations 的死键）。
+      // 真实成员账本（gid 本身无行——按 gid 直接匹配 conversations 会落空）。
       const m = /^((g-[^~]+)~.+)$/.exec(r.conv);
       if (m !== null && kind === 'group') {
         const gid = m[2]!;
@@ -769,7 +764,7 @@ export class SessionIndex {
     return [...base.values()];
   }
 
-  /** 日聚合（cr-1138）：有 conversationId = 该会话（先 refresh，权威）；
+  /** 日聚合：有 conversationId = 该会话（先 refresh，权威）；
    *  缺省 = 全局（**已索引子集**——索引惰性，未访问过的会话不在内；消费方
    *  必须读 coverage 判断覆盖度，勿把子集当平台全貌）；full = true 显式
    *  预热（枚举全部会话逐个对账，首次代价高——仪表板冷启动场景显式调用，
@@ -790,15 +785,15 @@ export class SessionIndex {
     const rows = convId !== undefined ? this.stmt(base).all(convId) : this.stmt(base).all();
     const days = (rows as Array<{ day: string; total: number; speech: number | null }>)
       .map((r) => ({ day: r.day, total: Number(r.total), speech: Number(r.speech ?? 0) }));
-    // 覆盖度诚实性（cr-1138）：全局视图是已索引子集——不告诉消费方就会被
-    // 当成平台全貌（真实数据实证：未访问会话造成日期空档）。
+    // 覆盖度诚实性：全局视图是已索引子集——不告诉消费方就会被
+    // 当成平台全貌（未访问会话造成日期空档）。
     const indexed = convId !== undefined
       ? 1
       : Number((this.stmt('SELECT COUNT(DISTINCT conv) AS n FROM records').get() as { n: number }).n);
     return { days, coverage: { indexedConversations: indexed, totalConversations: convId !== undefined ? 1 : allIds.length } };
   }
 
-  /** 压缩代清单（cr-1160 P4——读面前置 refresh）：每代 boundary/endTs/
+  /** 压缩代清单（读面前置 refresh）：每代 boundary/endTs/
    *  generation/摘要长度/模型/stats；域内 generation 单调（对桶每域独立
    *  压缩史）。摘要全文回源读 messages.jsonl（compaction 行指针不在
    *  records——单事件行按聚合白名单不入；summary_len 供展示面）。 */
@@ -813,12 +808,12 @@ export class SessionIndex {
     }));
   }
 
-  /** P+delta 锚面（cr-1194——TokenGauge idle 态外推数据源）：末次 run
+  /** P+delta 锚面（TokenGauge idle 态外推数据源）：末次 run
    *  落账末端之后活跃代行的 est 合计。锚 = 末次 run 的账本末端时刻：
    *  P（末步 prompt）覆盖到该 run 最后一行入账为止，之后新落的行才该
    *  入 delta。跨代断层 = 末次 run 的 LLM 首调不晚于任一域最新代 compaction
-   *  end_ts（P 属旧代）→ null（调用方回落净估算，下轮 run 收束自然重锚）——
-   *  取代 cr-1191 P/E 病理界。无带 run 的 records 行（从未跑过 run）= null。 */
+   *  end_ts（P 属旧代）→ null（调用方回落净估算，下轮 run 收束自然重锚）。
+   *  无带 run 的 records 行（从未跑过 run）= null。 */
   pdeltaAnchorOf(dataRoot: string, convId: string, opts: { refresh?: boolean } = {}): { anchorTs: number; estSince: number } | null {
     if (sessionDirs(dataRoot, convId).length === 0) return null;
     if (opts.refresh === false) {
@@ -844,11 +839,11 @@ export class SessionIndex {
     ).get(convId, lastRun.run) as { anchor: number | null; start: number | null; firstStep: number | null };
     const anchorTs = spanRow.anchor;
     if (anchorTs === null) return null;
-    // 跨代守卫（cr-2028 按 run 的 LLM 首调判，不按末行判）：run 内上下文起步定形、
-    // 压缩点之后的剩余步骤仍跑全量（cr-1982 自主压缩落边界后 run 继续）——压缩
+    // 跨代守卫（按 run 的 LLM 首调判，不按末行判）：run 内上下文起步定形、
+    // 压缩点之后的剩余步骤仍跑全量（自主压缩落边界后 run 继续）——压缩
     // 落在 run 内时末行已越过 end_ts 而末步 prompt 仍是旧代。首调时刻取首个
     // step/* 行（入站行可能早于压缩点落账：整理轮排队形态下用户消息先到、run 后起），
-    // 无 step 行的 run 回落全行 MIN。含无 boundary 的滚事件代（cr-1192）。
+    // 无 step 行的 run 回落全行 MIN。含无 boundary 的滚事件代。
     const runStart = spanRow.firstStep ?? spanRow.start;
     const gens = this.stmt(
       'SELECT domain, MAX(generation) AS gen FROM compactions WHERE conv = ? GROUP BY domain',
@@ -860,7 +855,7 @@ export class SessionIndex {
       if (endTs !== null && runStart !== null && runStart <= endTs) return null;
     }
     // delta = 锚后活跃代行 est 合计（est_tokens 白名单单源：机制行 NULL、
-    // subcall 0、摘要行计入——cr-1190 Q2；NULL 行 SUM 自动跳过）
+    // subcall 0、摘要行计入；NULL 行 SUM 自动跳过）
     const since = this.stmt(
       'SELECT SUM(est_tokens) AS total FROM records r WHERE r.conv = ? AND r.ts_num > ? AND r.generation = (' +
         "  SELECT MAX(generation) FROM records r2 WHERE r2.conv = r.conv AND r2.domain = r.domain)",
@@ -868,7 +863,7 @@ export class SessionIndex {
     return { anchorTs, estSince: since.total ?? 0 };
   }
 
-  /** 活跃上下文估算合计（cr-1160 P4——阈值/仪表直读面）：每域最新代行的
+  /** 活跃上下文估算合计（阈值/仪表直读面）：每域最新代行的
    *  est_tokens 跨域求和。未入账会话 = null（调用方回落盘读）；旧代行 =
    *  shadowed 不计。 */
   activeContextTokens(dataRoot: string, convId: string, opts: { refresh?: boolean } = {}): number | null {
@@ -883,7 +878,7 @@ export class SessionIndex {
       'SELECT SUM(est_tokens) AS total FROM records r WHERE r.conv = ? AND r.generation = (' +
       "  SELECT MAX(generation) FROM records r2 WHERE r2.conv = r.conv AND r2.domain = r.domain)"
     ).get(convId) as { total: number | null };
-    // 摘要 system 头计入（cr-1160 第五处修正）：LLM 回放 = [最新可用摘要] +
+    // 摘要 system 头计入：LLM 回放 = [最新可用摘要] +
     // 边界后行——摘要是真实开销，漏计会让「压缩后活跃代只剩 run-end 行」
     // 的会话仪表显示 0%（回落路径 estimateReplayTokens 是含 summary 的，
     // 两路径必须同口径）。回落语义与 foldSummaryOf 一致：从最新代往前找
@@ -897,11 +892,11 @@ export class SessionIndex {
   }
 
   /**
-   * 账本级聚合（cr-1854——矩阵快照数据源）：按 (conv, domain) 分组——发言行数
+   * 账本级聚合（矩阵快照数据源）：按 (conv, domain) 分组——发言行数
    * （role user/agent）、相对 now 的时间窗计数、活跃代上下文估算（activeContextTokens
    * 的域内分解：Σ_domain contextTokens == activeContextTokens(conv)，含最新有摘要
    * 代的摘要头）。只读聚合（不 refresh / 不 stat）：未入账会话无行，调用方按缺席
-   * 处理。键集走 idx_records_conv_domain 的 IN 列表（实测 156 对桶 / 436k 行库
+   * 处理。键集走 idx_records_conv_domain 的 IN 列表（156 对桶 / 436k 行库
    * ~25ms；全表 LIKE 扫 ~140ms，关联子查询写法 ~1.2s——热力面每拍都算，不可取）。
    * 键集分片 500（SQLite 主机参数上限的保守值）。
    */

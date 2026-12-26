@@ -1,35 +1,35 @@
 /// <reference lib="dom" />
 // ============================================================
-// ac-client-ui-runview/client/index.ts —— runview client 半边（M27 S3）
+// ac-client-ui-runview/client/index.ts —— runview client 半边
 //
-// 装载形态（D7/D19）：经 boot graph 动态装载（dev 期 vite 直服本源码 /
+// 装载形态：经 boot graph 动态装载（dev 期 vite 直服本源码 /
 // prod 期构建为行 client 模块块）；经 ctx.rpc 调宿主 RPC（不 import
 // webui 内部模块——行 client 半边只依赖 ac-client-runtime 契约面）。
-// 依赖一律 inject 声明（D6）：rpc + slots。
+// 依赖一律 inject 声明：rpc + slots。
 //
-// 快照刷新主通道 = WS 事件驱动（2026-09-19 起）；兜底轮询缺省 60s
+// 快照刷新主通道 = WS 事件驱动；兜底轮询缺省 60s
 //（running 非空时缩至 1/10），非 3s——见 RunsClientService。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, clientRuntime, resyncRetry, type ClientContext, type RpcClientFace } from 'ac-client-runtime';
 import { defineAsyncComponent, ref, watch, type Ref } from 'vue';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import type { MainViewDef } from 'ac-client-ui-layout/client/api';
 import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 
 // pair 视角组件（静态跨包引用——经 conversation 的 client/api 公开面取
 // ConversationView 组件：v3 构建期外部化为 require，物化期命中壳种子表
-// 单例〔cr-1642：共享面由提供方声明〕；vitest 全局 vue 插件下 node 求值
-// 安全。会话区重构 A 路线并入：原 PairDialogView 独立组件退役，pair = 内核
+// 单例〔共享面由提供方声明〕；vitest 全局 vue 插件下 node 求值
+// 安全。pair = 内核
 // readonly 形态（a/b 端点 + readonly:true——仅阅读消息，禁止编辑类操作；
 // 与 talk/group/single 同组件原地切换，语义统一）
 import { ConversationView } from 'ac-client-ui-conversation/client/api';
-// 运行矩阵大画布 + 运行跟踪面板（M28 P1-3 随域迁入；异步——node 环境
+// 运行矩阵大画布 + 运行跟踪面板（异步——node 环境
 // 消费本模块不求值 .vue 视图链）
 const RunTrackingAsync = defineAsyncComponent(() => import('./RunTracking.vue'));
 const RunTrackingPanelAsync = defineAsyncComponent(() => import('./RunTrackingPanel.vue'));
-// tracking aux 选区宿主（A5：自主侧边栏第三面板迁辅助侧边栏）
+// tracking aux 选区宿主（监视类面板归右栏）
 const RunTrackingSidebarHostAsync = defineAsyncComponent(() => import('./RunTrackingSidebarHost.vue'));
 
 /** pair 视角状态读取（ui.pairView——防御式：pinia 未装配的求值上下文
@@ -43,8 +43,8 @@ function pairViewState(): { a: string; b: string } | null {
 }
 
 /** 矩阵快照主区视图激活判定（壳零域知识——状态随 owning 行）：
- *  只看开关（单一事实源——显式导航互斥下 pair/subagent 视角进入即收矩阵，
- *  开关不再反向受视角影响）。防御式同 pairViewState（pinia 未装配 = 不激活）。 */
+ *  只看开关（单一事实源——显式导航互斥下 pair/subagent 视角进入即收矩阵）。
+ *  防御式同 pairViewState（pinia 未装配 = 不激活）。 */
 function trackingActive(): boolean {
   try {
     return useUiStore().trackingViewVisible;
@@ -53,13 +53,13 @@ function trackingActive(): boolean {
   }
 }
 
-// ---- src 视图契约（RunTracking 消费形状；原 webui api/runs 门面已退役〔M28 §4.2〕——
-// 契约随行走：S3 行包双半边同包，server 半边亦可复用） ----
+// ---- src 视图契约（RunTracking 消费形状；契约随行走：行包双半边同包，
+// server 半边亦可复用） ----
 
 export interface RunsMember {
   id: string;
   name: string;
-  // 三形态：agent / virtual（行轴 = agents 名册 ∪ user）+ group（cr-2025 列轴专用——
+  // 三形态：agent / virtual（行轴 = agents 名册 ∪ user）+ group（列轴专用——
   // 在册群，id = 群 id 原样〔含 g- 前缀〕；presets 不入轴，system/unknown 端点已无供数源）
   kind: 'agent' | 'virtual' | 'group';
   /** 群成员数（仅 kind group 携带——列头 title） */
@@ -68,9 +68,9 @@ export interface RunsMember {
 
 export interface WindowCounts { h1: number; d1: number; d3: number; d7: number; d30: number }
 
-/** 账本行（cr-1854 双账本：对桶会话 a~b 在 a 域与 b 域各有一份账本——矩阵格
+/** 账本行（双账本：对桶会话 a~b 在 a 域与 b 域各有一份账本——矩阵格
  *  (行=a, 列=b) = a 账本中的该会话统计，(b, a) = b 账本；两端各记各的，上下三角不对称）。
- *  群成员流（cr-2025）同形入列：g-<gid>~<member> 在成员域一份账本——格 (行=成员, 列=群) */
+ *  群成员流同形入列：g-<gid>~<member> 在成员域一份账本——格 (行=成员, 列=群) */
 export interface RunsLedger {
   /** 会话桶键：对桶 = chat~<cid>（两端账本共用同一会话，导航按会话寻址）；
    *  群成员流 = group~<gid>（列端点 = 群；矩阵账本索引按此前缀分列类别——见 RunTracking cellKey） */
@@ -84,7 +84,7 @@ export interface RunsLedger {
   bytes: number;
   /** 热力时间窗计数（h1/dN 消息量）；无面 → 缺省（UI 回退总量色阶） */
   windows?: WindowCounts;
-  /** 活跃代上下文估算 / 持有人 Agent 的归档预算上限（cr-1855 上下文热力度量）。
+  /** 活跃代上下文估算 / 持有人 Agent 的归档预算上限（上下文热力度量）。
    *  缺席 = 索引未入账 / 行摘除 / user 镜像账本（无 LLM 上下文）——该格留空不算占比 */
   contextTokens?: number;
   maxContextTokens?: number;
@@ -97,7 +97,7 @@ export interface RunsRunningEntry {
   startedAt: number;
 }
 
-/** 排队中会话（cr-1614：消息已投、run 未起——会话桶 queue 面；一个会话桶只归一组） */
+/** 排队中会话（消息已投、run 未起——会话桶 queue 面；一个会话桶只归一组） */
 export interface RunsQueuedEntry {
   convKey: string;
   kind: 'chat' | 'group' | 'single';
@@ -108,7 +108,7 @@ export interface RunsQueuedEntry {
   count: number;
 }
 
-/** 等人中会话（cr-1614：等人是会话的待办事实，不是 run 的状态——会话桶 pending 面） */
+/** 等人中会话（等人是会话的待办事实，不是 run 的状态——会话桶 pending 面） */
 export interface RunsPendingEntry {
   convKey: string;
   kind: 'chat' | 'group' | 'single';
@@ -125,27 +125,27 @@ export interface RunsSnapshot {
   generatedAt: string;
   /** 行轴：Agent 名册 ∪ user（群无自有账本——不进行轴） */
   members: RunsMember[];
-  /** 列轴专用群成员（cr-2025）：全部在册群（kind group，id = 群 id 原样）——轴稳定不随
+  /** 列轴专用群成员：全部在册群（kind group，id = 群 id 原样）——轴稳定不随
    *  数据闪：无成员流的群也占列（与 Agent 行轴「名册全员」同原则） */
   groups: RunsMember[];
-  /** 对桶会话账本行 + 群成员流账本行（每会话每持有人域一行——cr-1854 / cr-2025） */
+  /** 对桶会话账本行 + 群成员流账本行（每会话每持有人域一行） */
   ledgers: RunsLedger[];
   running: RunsRunningEntry[];
-  // cr-1614：运行 / 排队 / 等人三组同源于 runs/snapshot 的 activity[]（分桶一贯
+  // 运行 / 排队 / 等人三组同源于 runs/snapshot 的 activity[]（分桶一贯
   // 到底）——run 在场 = 运行中；run 缺席时等人优先于排队（提问挡住了后面的
   // 消息），会话桶只归一组
   queued: RunsQueuedEntry[];
   pending: RunsPendingEntry[];
   // 覆盖面统计（矩阵视图与面板入口 tooltip 消费）：pairSessions 只数对桶会话（会话数，
-  // 非账本行数——群成员流 cr-2025 入矩阵但不计，群数看 groups）；runningTotal = run 在场
+  // 非账本行数——群成员流入矩阵但不计，群数看 groups）；runningTotal = run 在场
   // 的会话数（真实统计）。
   coverage: { pairSessions: number; runningTotal: number };
 }
 
 // ---- 宿主 RPC 原始形状（preview 形）+ 域投影合成管线 ----
 
-/** runs/snapshot 原始载荷（宿主 preview 形状）。cr-1854：账本行 ledgers[]（对桶会话 ×
- * 账本持有人域；cr-2025 起并含在册群成员流 g-<gid>~<member> × 成员域）；messageCount =
+/** runs/snapshot 原始载荷（宿主 preview 形状）。账本行 ledgers[]（对桶会话 ×
+ * 账本持有人域；并含在册群成员流 g-<gid>~<member> × 成员域）；messageCount =
  * 该域账本发言行数（sessionIndex SQL 口径）；windows 缺失 = 索引未入账 / 行摘除（UI 回退
  * 总量色阶）。旧宿主无 ledgers 字段 = 矩阵空态（不镜像不猜）。 */
 export interface PRunsSnapshot {
@@ -157,11 +157,11 @@ export interface PRunsSnapshot {
     updatedAt?: number;
     /** 热力时间窗（后端按记录时间戳统计；缺失 = 未入账，UI 回退总量色阶） */
     windows?: WindowCounts;
-    /** 上下文热力（cr-1855；缺失 = 未入账 / user 镜像账本） */
+    /** 上下文热力（缺失 = 未入账 / user 镜像账本） */
     contextTokens?: number;
     maxContextTokens?: number;
   }>;
-  /** 会话活动桶（cr-1614 取代 running[]：run / queue / pending 三面同形透传） */
+  /** 会话活动桶（run / queue / pending 三面同形透传） */
   activity: Array<{
     agentId: string;
     conversationId: string;
@@ -170,7 +170,7 @@ export interface PRunsSnapshot {
     queue: Array<{ id: string; enqueuedAt: number; source: string }>;
     pending: Array<{ id: string; kind: 'ask' | 'approval'; since: number }>;
   }>;
-  /** 在册群（cr-579）——cr-2025：全体进矩阵列轴（投影只读 id / name） */
+  /** 在册群——全体进矩阵列轴（投影只读 id / name） */
   groups: Array<{ groupId: string; name: string; memberCount: number }>;
 }
 
@@ -181,12 +181,12 @@ export interface RosterAgentView {
   description?: string;
 }
 
-/** 会话桶 → 视图分类（M19）：群 gid → group~gid；对桶 'a~b'（含 user~agent 与
+/** 会话桶 → 视图分类：群 gid → group~gid；对桶 'a~b'（含 user~agent 与
  *  a~a）→ chat~<桶名>；其余（独立会话 sid）→ single~sid。运行中 / 排队中 /
- *  等人中三组共用（cr-1614）。 */
+ *  等人中三组共用。 */
 function classifyConversation(conversationId: string, agentId: string, groupIds: ReadonlySet<string>): { convKey: string; kind: 'chat' | 'group' | 'single' } {
   const isGroup = groupIds.has(conversationId);
-  // 键词法单源（cr-1238 B4）；src convKey（chat~/group~/single~）是前端
+  // 键词法单源；src convKey（chat~/group~/single~）是前端
   // 视图命名空间（表 A 注记），前缀解析局部保留 parseConvKey
   const isPair = !isGroup && parseKey(conversationId).shape === 'pair';
   const kind: 'chat' | 'group' | 'single' = isGroup ? 'group' : isPair ? 'chat' : 'single';
@@ -199,20 +199,19 @@ function classifyConversation(conversationId: string, agentId: string, groupIds:
 }
 
 /**
- * preview snapshot + 名册 → 矩阵视图（域投影管线——契约随行走自
- * webui api/runs 迁入）。成员去重：agents 名册已含 'user' 时不再合成
- * 占位 user——否则矩阵出现两行同 id。M19 对桶统一：全部 'a~b' 键按同
- * 一规则进矩阵——user 只是端点之一，无 user 特判。cr-1854 双账本：宿主
- * 账本行（会话 × 持有人域）有向落格——(owner, peer) 与 (peer, owner) 各一份。
- * cr-2025 列轴加群：在册群全体进 groups（轴稳定）；账本行 left 命中在册群的
- * 成员流 g-<gid>~<member> → 格 (行 = 成员, 列 = 群)。
+ * preview snapshot + 名册 → 矩阵视图（域投影管线）。成员去重：agents 名册
+ * 已含 'user' 时不合成占位 user——否则矩阵出现两行同 id。对桶统一：
+ * 全部 'a~b' 键按同一规则进矩阵——user 只是端点之一，无 user 特判。
+ * 双账本：宿主账本行（会话 × 持有人域）有向落格——(owner, peer) 与
+ * (peer, owner) 各一份。在册群全体进 groups（轴稳定）；账本行 left 命中
+ * 在册群的成员流 g-<gid>~<member> → 格 (行 = 成员, 列 = 群)。
  */
 export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): RunsSnapshot {
   const agentMembers = agents.map((a) => ({ id: a.id, name: a.name ?? a.description ?? a.id, kind: 'agent' as const }));
   const agentIds = new Set(agentMembers.map((m) => m.id));
   const groupIds = new Set(s.groups.map((g) => g.groupId));
   const hasUser = agentMembers.some((m) => m.id === 'user');
-  // 会话桶分类（M19 / cr-2025）：对桶 'a~b'（两端都是注册端点）→ 账本行；left 命中在册群的
+  // 会话桶分类：对桶 'a~b'（两端都是注册端点）→ 账本行；left 命中在册群的
   // 成员流 → 群格账本行；独立会话 sid 不进矩阵（singles 维持矩阵外独立降级）
   const pairOf = (cid: string): { a: string; b: string } | null => {
     if (groupIds.has(cid)) return null;
@@ -256,7 +255,7 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
     generatedAt: new Date().toISOString(),
     members: [
       // agents 已含 user（显示名如实）则直接用；否则合成占位（虚拟端点）。
-      // 群不进行轴（群无自有账本——cr-2025 只占列轴）、system 无对桶——
+      // 群不进行轴（群无自有账本——只占列轴）、system 无对桶——
       // 行轴 = Agent 端点（含 user）。
       ...(hasUser ? [] : [{ id: 'user', name: 'user', kind: 'virtual' as const }]),
       ...agentMembers,
@@ -268,14 +267,14 @@ export function toRunsSnapshot(s: PRunsSnapshot, agents: RosterAgentView[]): Run
     queued: activity.queued,
     pending: activity.pending,
     coverage: {
-      pairSessions: pairSessions.size, // 只数对桶会话（会话数，非账本行数）——群成员流不计（cr-2025）
+      pairSessions: pairSessions.size, // 只数对桶会话（会话数，非账本行数）——群成员流不计
 
       runningTotal: activity.running.length, // 口径不变：run 在场的会话数
     },
   };
 }
 
-/** activity[] → 运行中 / 排队中 / 等人中三组（cr-1614；旧宿主无 activity = 三组皆空） */
+/** activity[] → 运行中 / 排队中 / 等人中三组（旧宿主无 activity = 三组皆空） */
 function projectActivity(activity: PRunsSnapshot['activity'] | undefined, groupIds: ReadonlySet<string>): Pick<RunsSnapshot, 'running' | 'queued' | 'pending'> {
   const running: RunsRunningEntry[] = [];
   const queued: RunsQueuedEntry[] = [];
@@ -294,7 +293,7 @@ function projectActivity(activity: PRunsSnapshot['activity'] | undefined, groupI
   return { running, queued, pending };
 }
 
-/** 有事发生的会话数（cr-1851 rail 徽章口径）：运行中 + 排队中 + 等人中三桶
+/** 有事发生的会话数（rail 徽章口径）：运行中 + 排队中 + 等人中三桶
  *  求和——projectActivity 已按 run > pending > queue 把每个会话分到唯一桶，
  *  和即会话数；后台任务 / 子Agent 是 run / 实体态不是会话态，不计。 */
 export function sessionActivityCount(
@@ -305,7 +304,7 @@ export function sessionActivityCount(
 
 /** 运行中条目 → 主区跳转目标（RunTrackingPanel 消费）：single / 群 / 1v1
  *  （viewer 参与 → 直答；其余 1v1（Agent↔Agent / 自会话）→ pair 只读视角，
- *  矩阵格子同款）。cr-1534：single 分支加用户会话门控——uuid 键三态同形，
+ *  矩阵格子同款）。single 分支有用户会话门控——uuid 键三态同形，
  *  子 Agent / Agent 间任务会话的运行行不在 singles 清单（入口在子Agent /
  *  任务小节的只读视角），isUserSingle 判否 = 不可跳（null，行不亮 jumpable）。 */
 export type JumpTarget =
@@ -335,7 +334,7 @@ export function jumpTargetOf(r: Pick<RunsRunningEntry, 'convKey' | 'kind'>, view
 const POLL_MS = 60_000;
 
 export class RunsClientService extends Service {
-  /** rpc 依赖声明（D6：fiber 等待 + own-fiber store 填充——构造期可安全访问） */
+  /** rpc 依赖声明（fiber 等待 + own-fiber store 填充——构造期可安全访问） */
   static inject = ['rpc'] as const;
 
   readonly snapshot: Ref<RunsSnapshot | null> = ref(null);
@@ -355,7 +354,7 @@ export class RunsClientService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'runs');
     this.own = ctx as ClientContext;
-    // ---- 事件驱动刷新（2026-09-19 改造主通道）----
+    // ---- 事件驱动刷新（主通道）----
     // 快照内容的变化源 = run 生命周期（running/queued 面）+ 消息入站（stats/
     // last 面）。WS 帧到达即刷（去抖 500ms——多帧连发合并一次拉取；run 结束
     // 的收束行落盘在 after-run 帧之前，到达时数据已 durable）。rpc.onEvent
@@ -370,7 +369,7 @@ export class RunsClientService extends Service {
       }, 500);
       if (typeof refreshDebounce.unref === 'function') refreshDebounce.unref();
     };
-    // 重连恢复（cr-948）：失败退避重试——restart_host 后首连撞 boot 早期
+    // 重连恢复：失败退避重试——restart_host 后首连撞 boot 早期
     // 窗口的一次性 refresh 会静默失败，矩阵投影停在断连时刻。
     const resilientRefresh = (): void => {
       resyncRetry('runs.reconnect', () => this.refresh());
@@ -382,7 +381,7 @@ export class RunsClientService extends Service {
         if (triggerEvents.includes(type)) scheduleEventRefresh();
       });
       // 重连即刷：断连期间丢失的帧由 onOpen 补齐（feed-core 同款恢复位）；
-      // 换代重启（onEpoch）同链全刷（cr-948）
+      // 换代重启（onEpoch）同链全刷
       const offOpen = this.own.rpc.onOpen?.(() => resilientRefresh()) ?? (() => {});
       const offEpoch = this.own.rpc.onEpoch?.(() => resilientRefresh()) ?? (() => {});
       // 前台化即刷：兜底 tick 的相位不随可见性变化——切回后下一 tick
@@ -416,7 +415,7 @@ export class RunsClientService extends Service {
     this.loading.value = true;
     try {
       // 域投影管线：snapshot + agents/list 双 RPC 聚合 → 矩阵视图合成
-      //（并源 fetchRuns——同款聚合单份，服务轮询与按需拉取同源）
+      //（复用 fetchRuns——同款聚合单份，服务轮询与按需拉取同源）
       const r = await fetchRuns(this.own.rpc, this.digest || undefined);
       this.loadError.value = '';
       if (r.digest) this.digest = r.digest;
@@ -523,11 +522,10 @@ export const runviewClientPlugin = clientPlugin({
     //（runs 由本行子 fiber 提供，本 fiber 未 inject——直访会抛；同下方
     // 让位 watch 的 clientRuntime() 姿势，裸 boot 测试 = undefined 静默跳过）。
     (clientRuntime()?.runs as { ensurePolling: () => void } | undefined)?.ensurePolling();
-    // 运行矩阵主区视图（main 席位 keyed 选举贡献——2026-09-11 主区语义
-    // 纯化：原 main:tracking 专座收编为 main 选举条目）：active 谓词
+    // 运行矩阵主区视图（main 席位 keyed 选举贡献）：active 谓词
     // 自带让位协议（见 trackingActive）；volatile（缺省）——离开即卸载，
     // runs 轮询随卸载停。「矩阵行缺席 → 条目不在 → 兜底 chat 直显」
-    // 内在于选举（原壳内 useSeatOccupancy 门控退役）。
+    // 内在于选举。
     ctx.slots.inject('main', () =>
       ctx.slots.register('main', {
         id: 'webui-domain-runview.matrix',
@@ -543,15 +541,15 @@ export const runviewClientPlugin = clientPlugin({
       }),
     );
 
-    // ── 主区让位兜底 watch（2026-09-11 自 AppFrame 迁入——owning 行自理，
+    // ── 主区让位兜底 watch（owning 行自理，
     //    壳零域知识）：选中 Agent/群/独立会话（来自任何列表面板）→
     //    矩阵/pair 让位回聊天。只在选中（非空变化）时收起：清空选择回到
     //    talk 视角不打断矩阵浏览；同值重选与 toggle 反选不触发。列表与
     //    运行面板的导航入口（AgentList/SessionList/RunTrackingPanel）已
     //    各自显式收起（closeTrackingView/openPairView 单点互斥），本
     //    watch 是快路径兜底。三元组经根 runtime 上下文可选探测（本件
-    //    fiber 未 inject groups/singles——自身 ctx 属性访问会抛，M28
-    //    P0.2 事故同款；root ctx 经 ?. 探测 = 缺席 undefined 不抛）。 ──
+    //    fiber 未 inject groups/singles——自身 ctx 属性访问会抛；
+    //    root ctx 经 ?. 探测 = 缺席 undefined 不抛）。 ──
     ctx.effect(() => {
       const stop = watch(
         () => {
@@ -576,8 +574,8 @@ export const runviewClientPlugin = clientPlugin({
       return () => stop();
     });
     // 运行跟踪面板（primary-sidebar:domain 选举席贡献，meta.panel 选举键——
-    // 壳 PrimarySidebarHost 按 ui.primaryPanel 三选一，P0-3；行卸载 → tracking
-    // 面板页空态。A5 起桌面主入口 = aux 选区（下），此贡献保留：①窄屏
+    // 壳 PrimarySidebarHost 按 ui.primaryPanel 三选一；行卸载 → tracking
+    // 面板页空态。桌面主入口 = aux 选区（下），此贡献保留：①窄屏
     // 抽屉形态消费；②旧 ui.primaryPanel 值 'tracking' 回落兜底）
     ctx.slots.inject('primary-sidebar:domain', () =>
       ctx.slots.register('primary-sidebar:domain', {
@@ -586,7 +584,7 @@ export const runviewClientPlugin = clientPlugin({
         meta: { panel: 'tracking' },
       }),
     );
-    // 运行跟踪 aux 选区（A5：桌面主入口——监视类归右栏，主侧边栏回归
+    // 运行跟踪 aux 选区（桌面主入口——监视类归右栏，主侧边栏回归
     // 纯导航；组件复用 RunTrackingPanel，数据/轮询/跳转行为不变）
     ctx.slots.inject('aux-sidebar', () =>
       ctx.slots.register('aux-sidebar', {
@@ -595,7 +593,7 @@ export const runviewClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'tracking',
-            order: 10, // rail 序：会话运行时组首位（cr-1962 三层分组：运行时 10-14 / 资源监视 20-22 / 配置 30 / 参考 40+）
+            order: 10, // rail 序：会话运行时组首位（三层分组：运行时 10-14 / 资源监视 20-22 / 配置 30 / 参考 40+）
             keepAlive: true, // 清单/轮询状态常驻
             active: () => {
               try { return useUiStore().auxPanel === 'tracking'; } catch { return false; }
@@ -605,11 +603,11 @@ export const runviewClientPlugin = clientPlugin({
               icon: 'activity',
               title: '运行跟踪',
               activate: () => { /* 意图通道路径自理（auxOpenTracking） */ },
-              // 徽章 = 有事发生的会话数（cr-1851）：运行中 + 排队中 + 等人中
+              // 徽章 = 有事发生的会话数：运行中 + 排队中 + 等人中
               // 三桶求和——三者在 projectActivity 按优先级互斥分桶，和即
-              // 会话数；后台任务 / 子Agent 是 run / 实体态不是会话态，不计
-              // （用户裁决）。原只计运行中——「等人中」这个最需要人回应的
-              // 状态在 rail 上不可见。rail 按钮常驻可见——数字随 runs 轮询
+              // 会话数；后台任务 / 子Agent 是 run / 实体态不是会话态，不计。
+              // 「等人中」是最需要人回应的状态，须在 rail 上可见。
+              // rail 按钮常驻可见——数字随 runs 轮询
               // 更新；0 = 不渲染。轮询随本行装载启动〔见 apply 首〕，收起
               // 面板不丢徽章数据源。runs 经根 runtime 解析——本 fiber 未
               // inject，闭包直访 ctx.runs 会抛，被壳安全求值吞掉。
@@ -621,14 +619,13 @@ export const runviewClientPlugin = clientPlugin({
         },
       }),
     );
-    // pair 视角出厂贡献（M28 P0-2/T6：矩阵格子进入的只读会话对视角；
-    // order 10 = 居 talk(20) 之前——pair 激活期间覆盖 talk，原 AppFrame
-    // 注册序语义保持；行卸载 → pair 视角消失）。会话区重构 A 路线：
+    // pair 视角出厂贡献（矩阵格子进入的只读会话对视角；
+    // order 10 = 居 talk(20) 之前——pair 激活期间覆盖 talk；
+    // 行卸载 → pair 视角消失）。
     // 组件 = ConversationView 内核 readonly 形态（props 携 a/b 端点 +
     // readonly:true——slot-tree §5.10 readonlyContextAllowed 声明的
-    // 消费侧）。经 slots.inject 声明存活期效应落位：席位在场即注册
-    //（domain 批次恒已声明）、缺席即等待（裸 client 测试不炸）、
-    // 声明塌缩/本行卸载即回收。
+    // 消费侧）。经 slots.inject 声明存活期效应落位：席位在场即注册、
+    // 缺席即等待（裸 client 测试不炸）、声明塌缩/本行卸载即回收。
     ctx.slots.inject('main:perspective', () =>
       ctx.slots.register('main:perspective', {
         id: 'pair',
@@ -652,12 +649,12 @@ export const runviewClientPlugin = clientPlugin({
 
 export default runviewClientPlugin;
 
-// ---- 运行动作面（M27.2-2 sidebar 面板壳随件迁自 webui api/runs.ts） ----
+// ---- 运行动作面（sidebar 面板壳） ----
 
-/** src convKey（chat~a~b / group~g~a / single~s）→ preview conversationId（M19：
- *  chat 对键双向保留——'chat~a~b' → 'a~b'，不再剥 user 特判）。
- *  注：chat~/group~/single~ 是前端视图命名空间前缀，非会话键族（B1 表 A
- *  注记——键库不收编，本函数即其局部单源）。 */
+/** src convKey（chat~a~b / group~g~a / single~s）→ preview conversationId
+ *  （chat 对键双向保留——'chat~a~b' → 'a~b'，不剥 user 特判）。
+ *  注：chat~/group~/single~ 是前端视图命名空间前缀，非会话键族（表 A
+ *  注记——键库不纳入，本函数即其局部单源）。 */
 export function convKeyToId(convKey: string): string {
   if (convKey.startsWith('single~')) return convKey.slice('single~'.length);
   if (convKey.startsWith('group~')) return convKey.split('~')[1] ?? convKey;
@@ -677,8 +674,7 @@ export async function interruptRun(
 /** 宿主 preview 快照载荷（完整形 / digest 短路轻载荷的联合） */
 export type PRunsSnapshotResult = PRunsSnapshot & { digest?: string; unchanged?: boolean };
 
-/** 运行跟踪快照（snapshot + agents/list 双 RPC 聚合——M28 §4.2 自
- *  webui api/runs.ts 归位：rpc 必传）。
+/** 运行跟踪快照（snapshot + agents/list 双 RPC 聚合：rpc 必传）。
  *  digest 短路：带上一轮 digest 请求，后端内容未变 → { unchanged: true }
  *  轻载荷（零序列化/零传输/零投影重算），此时跳过 agents/list 直接
  *  返回 unchanged 标记（调用方保留旧快照引用，仅刷新时间戳）。
