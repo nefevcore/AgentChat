@@ -1,6 +1,6 @@
 {
- "scannedHead": "ec7e1bfc7e14f3e155ae6a05c4205f4b6d167e6b",
- "generatedAt": "2026-12-26T01:17:47.294Z",
+ "scannedHead": "062d61ab9ecc05f06fa32734cf7f0bd450fc73d3",
+ "generatedAt": "2026-12-26T01:35:18.938Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -12978,6 +12978,11 @@
     "sha": "ca4253c090723ccaadaa9f4e376295ae6bc76425",
     "date": "2026-12-18",
     "subject": "fix(webui): cr-1838 TokenGauge 上下文占用仪表实时性根修——数据拥有者驱动 + session/tokens 热/冷拆分 + 刷新中态：ac-usage 入账口（reportMeter / reportStepPending）发 usage/reported 帧（run/step 二态；整理轮与对账回填不发）经 ac-wire-format 桥接目录下发，取代前端按 UI 信号猜测计量落账的旧链（删 run/settled 800ms 双拍 / 步终值基线 / 历史拉尽 / 双 watcher——收束帧先于计量信到达，按它重取先读上一轮 P 再跳回）；run 中读数 = 末步真实 prompt（帧直收，无帧模型回落 KV 末点）+ 在途行本地估算（inflightTokensSince，P+delta 同构）；热面 = 一次索引增量对账 + usage 单键 conversationOf + pdelta 锚 + 索引 speech 计数，compactions 改 detail 拉取，去 byConversation 全表拷贝 / projectUserReplay 全读 / owningAgentOf 扫描 / usagePercent·status·cache 死字段；切换会话清空显「刷新中」不放旧值；30s 可见态轮询 + visibilitychange 补拍兜带外变化。顺手根修：requestSystemPrompt / requestToolDefs 共享序号轴致弹层系统提示词响应恒被丢弃（图例永 …、无锚态分子少算）→ 各自独立序号轴"
+   },
+   {
+    "sha": "711fe84da301a8d521810663dd62bc63e0189862",
+    "date": "2026-12-26",
+    "subject": "fix(webui,session): cr-2028 上下文占用仪表压缩后下一 run 读数虚高根修——宿主 usage.report 受理面透传步级 prompt（cr-1838 漏改适配器：usage-step 帧从未到场、走势回落恒取上一 run 末点）+ P+delta 锚跨代守卫按 run 的 LLM 首调判（run 内自主压缩后末步 prompt 仍是旧代全量）；+3 用例"
    }
   ],
   "1839": [
@@ -15571,6 +15576,23 @@
     "sha": "d1e39678aa9fd62d7dc5811c9ec1af7e5b877663",
     "date": "2026-12-26",
     "subject": "fix(subagent): cr-2027 进度停滞看门狗误报根修——账本最新 run 已收束不判（ProgressDerivation 暴露 runEnded，工具面形状不变）：空闲压缩归档 run 让已完成子会话在飞数秒时，不再拿旧 run 尾巴报「45 分钟无步进」；+1 用例（收束后在飞不报 / 新 run 物化后照常判）+ runEnded 真/假断言"
+   },
+   {
+    "sha": "086d6975a37ec00876bc1612c598f94587fcd9ca",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2027）"
+   }
+  ],
+  "2028": [
+   {
+    "sha": "062d61ab9ecc05f06fa32734cf7f0bd450fc73d3",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2028"
+   },
+   {
+    "sha": "711fe84da301a8d521810663dd62bc63e0189862",
+    "date": "2026-12-26",
+    "subject": "fix(webui,session): cr-2028 上下文占用仪表压缩后下一 run 读数虚高根修——宿主 usage.report 受理面透传步级 prompt（cr-1838 漏改适配器：usage-step 帧从未到场、走势回落恒取上一 run 末点）+ P+delta 锚跨代守卫按 run 的 LLM 首调判（run 内自主压缩后末步 prompt 仍是旧代全量）；+3 用例"
    }
   ]
  }
