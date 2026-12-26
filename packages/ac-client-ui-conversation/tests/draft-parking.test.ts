@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/tests/draft-parking.test.ts ——
-// 输入草稿暂存 + localStorage 留存（cr-847）单测
+// 输入草稿暂存 + localStorage 留存单测
 //
 // 场景：park/take 会话级草稿位（切换恢复原语义不变）+ 留存层
 // （刷新 = 模块重载后 restoreDrafts 恢复）+ 上限淘汰两层同步。
@@ -30,7 +30,7 @@ beforeEach(() => {
   mod.__clearParkedForTest(); // 内存层与留存层同步归零（用例间隔离）
 });
 
-describe('draftParking：暂存位 + 留存层（cr-847）', () => {
+describe('draftParking：暂存位 + 留存层', () => {
   it('park/take 基础语义不变：空 = 清位；不消费可重复取', () => {
     storage.clear();
     mod.parkDraft('single:s1', 'hello');

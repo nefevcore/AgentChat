@@ -1,5 +1,5 @@
 // ============================================================
-// config-chain.ts —— 行内 config 迁移链（cr-1037 / docs/design/assembly/config-upgrade.md）
+// config-chain.ts —— 行内 config 迁移链（正本：docs/design/assembly/config-upgrade.md）
 //
 // 行 config 是用户数据（指纹不覆盖——定义面无策略、config 面有策略）：
 // 插件演进改键名时，存量 config 经 owning 包声明的相邻边迁移链升级。

@@ -1,9 +1,9 @@
 // ============================================================
-// header-control-unify.test.ts —— 会话顶栏控件风格统一契约（cr-1792）
+// header-control-unify.test.ts —— 会话顶栏控件风格统一契约
 // 顶栏跨 4 个前端行包（conversation / jobs / agents / singles）各自 scoped，
 // 样式漂移只能肉眼发现——本测试锁死统一规格（32px 命中盒 / --r-sm 圆角 /
-// --bg-hover hover / 16px lucide 图标 / 中性文本档）与两处方案裁决（模式徽标
-// 中性化、占用环常态走主色），断了就是肉眼才发现的回归。
+// --bg-hover hover / 16px lucide 图标 / 中性文本档）与两处设计取舍（模式徽标
+// 走中性档、占用环常态走主色），断了只能肉眼发现。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ const agentActions = read('../../ac-client-ui-agents/client/AgentHeaderActions.v
 const singleActions = read('../../ac-client-ui-singles/client/SingleHeaderActions.vue');
 const subagents = read('../../ac-client-ui-subagent/client/ConversationSubagentChip.vue');
 
-describe('会话顶栏控件风格统一（cr-1792）', () => {
+describe('会话顶栏控件风格统一', () => {
   it('六个控件同一命中盒规格：--ctl-h-md 高 / --r-sm 圆角 / --bg-hover hover', () => {
     const files: Array<[string, string]> = [
       ['ConversationHeader', header],
@@ -41,7 +41,7 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
     expect(gauge).not.toMatch(/\.session-token-gauge:hover[^{]*\{[^}]*var\(--bg-surface\)/);
   });
 
-  it('顶栏动作区间距成组（--space-1）+ 模式徽标中性化（ui-badge dim，不再主色淡紫底）', () => {
+  it('顶栏动作区间距成组（--space-1）+ 模式徽标走中性档（ui-badge dim）', () => {
     expect(header).toMatch(/\.header-actions\s*\{[^}]*gap:\s*var\(--space-1\)/);
     expect(header).toContain('ui-badge dim preset-chip');
     expect(header).not.toContain('tt-base preset-chip');
@@ -54,7 +54,7 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
     expect(jobs).toMatch(/@keydown\.enter/);
   });
 
-  it('任务 chip 计数角标「活跃数优先」（cr-1845 总数回显 → cr-1857 修订）：有运行中任务显活跃数、无活跃显总数（运行 + 终态）；不按运行数门控；全部收束退中性档——红底只陈述「有任务在跑」', () => {
+  it('任务 chip 计数角标「活跃数优先」：有运行中任务显活跃数、无活跃显总数（运行 + 终态）；不按运行数门控；全部收束退中性档——红底只陈述「有任务在跑」', () => {
     const badge = (count: string) => `<span class="ui-avatar-badge {CLS}" :class="{ 'is-idle': running.length === 0 }">{{ ${count} }}</span>`;
     const badgeRe = (cls: string, count: string) => new RegExp(
       badge(count).replace('{CLS}', cls).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -62,7 +62,7 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
     expect(jobs).toMatch(/const badgeCount = computed\(\(\) => \(running\.value\.length > 0 \? running\.value\.length : total\.value\)\)/);
     expect(jobs).not.toMatch(/v-if="running\.length > 0"[^>]*ui-avatar-badge/);
     expect(jobs).toMatch(/\.cj-count\.is-idle\s*\{[^}]*background:\s*var\(--bg-inset\)[^}]*color:\s*var\(--text-2\)/);
-    // 子Agent chip 同口径（cr-1846 归位 → cr-1857 同步）：活跃数优先、无运行数门控、收束退中性档；键盘可达
+    // 子Agent chip 同口径：活跃数优先、无运行数门控、收束退中性档；键盘可达
     expect(subagents).toMatch(badgeRe('cs-count', 'badgeCount'));
     expect(subagents).toMatch(/const badgeCount = computed\(\(\) => \(running\.value\.length > 0 \? running\.value\.length : total\.value\)\)/);
 
@@ -73,7 +73,7 @@ describe('会话顶栏控件风格统一（cr-1792）', () => {
   });
 
 
-  it('占用读数 = 进度环 + 百分比（cr-1799 kit 环退役 → cr-1800 象形位改 16px 内联环）：弧色走状态档、小字走墨色档；补键盘可达', () => {
+  it('占用读数 = 进度环 + 百分比（16px 内联环）：弧色走状态档、小字走墨色档；补键盘可达', () => {
     expect(gauge).not.toMatch(/import \{[^}]*RingProgress/);
     expect(gauge).not.toContain('<RingProgress');
     // 环内无数字：环是 16px 图标格的象形，读数在环外

@@ -1,9 +1,9 @@
 // ============================================================
-// journal 提升行时刻还原回归（2026-09-21 hint 错位修复）
+// journal 提升行时刻还原（hint 步位）
 //
 // 注入行 timestamp 必须还原 journal 落行时刻（注入真实时刻），
 // 而非 settlement 铸造时刻——前端步级 ts 稳定排序据此把技能注入
-// hint 排在正确步位（此前铸造时刻晚于全部步 ts → hint 排到终稿后）。
+// hint 排在正确步位（铸造时刻晚于全部步 ts 会把 hint 排到终稿后）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { toHistoryMessages } from '../client/historyApi.ts';

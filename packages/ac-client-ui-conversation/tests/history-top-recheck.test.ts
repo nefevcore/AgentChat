@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // ============================================================
-// history-top-recheck.test.ts —— 首屏收口补判顶部阈值（cr-1647）
+// history-top-recheck.test.ts —— 首屏收口补判顶部阈值
 //
-// 顶部阈值的续拉触发此前只有滚动事件一条路（useChatShell.onScroll）。两种
+// 顶部阈值的续拉触发不能只靠滚动事件（useChatShell.onScroll）。两种
 // 「视口停在阈值内、仍有更早历史、却无人触发」的形态：
 //   ① 首屏请求在途（切回答发装载 / run 收束的静默收敛）时滚到顶——
 //      triggerLoadMore 被在途守卫挡下（分页状态未定），收口后无重触发；
@@ -121,7 +121,7 @@ async function landFirstPage(rpc: Rpc) {
   await flush();
 }
 
-describe('首屏收口补判顶部阈值（cr-1647）', () => {
+describe('首屏收口补判顶部阈值', () => {
   it('形态①：静默收敛在途时滚到顶（意图被挡下）→ 收口后补触发续拉', async () => {
     const rpc = manualRpc();
     const t = await mountView(rpc);
@@ -134,7 +134,7 @@ describe('首屏收口补判顶部阈值（cr-1647）', () => {
     await tick(30);
     expect(rpc.calls.length).toBe(2);
     expect(t.feed.getDialog(t.id)?.status).toBe('converging');
-    // 用户滚到顶：阈值回调被在途守卫挡下——不发请求（此前到此为止，之后无重触发）
+    // 用户滚到顶：阈值回调被在途守卫挡下——不发请求，也无重触发
     t.geo.scrollTop = TOP_THRESHOLD - 20;
     t.history.onTopThreshold();
     expect(rpc.calls.length).toBe(2);

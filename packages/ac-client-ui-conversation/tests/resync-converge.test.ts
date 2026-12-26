@@ -1,5 +1,5 @@
 // ============================================================
-// resync-converge.test.ts —— remote/resync 历史对账（cr-281）：
+// resync-converge.test.ts —— remote/resync 历史对账：
 // 链路重握手信令到达时，当前分区必须强制收敛（禁指纹短路的
 // 权威重拉）+ 名册重取——否则死窗期 boot 的页面永远停在旧消息。
 // ============================================================
@@ -44,7 +44,7 @@ function newRoster() {
   return new RosterCore();
 }
 
-describe('remote/resync 历史对账（cr-281）', () => {
+describe('remote/resync 历史对账', () => {
   it('resync 到达 → 当前分区强制收敛（session/history 不带 fingerprint）', async () => {
     const rpc = recordingRpc();
     const roster = newRoster();

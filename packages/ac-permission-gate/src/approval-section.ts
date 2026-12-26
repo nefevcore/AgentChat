@@ -1,10 +1,10 @@
 // ============================================================
-// ac-permission-gate/src/approval-section.ts —— ENV_APPROVAL 段正文（cr-2039）
+// ac-permission-gate/src/approval-section.ts —— ENV_APPROVAL 段正文
 //
 // [审批档位] 是环境事实（与 [平台环境] / [模型能力] 同类）：按会话现算「本会话生效的
-// 审批档位 + 裁决层 + 人可达」，再给该档位下工具自评需审批时的处置。cr-2038 的
-// GUIDELINES_SANDBOX 是一段静态机制说明（决策链全貌 + 判轴指引）——模型知道自己处在
-// 哪一档仍要靠猜；本文件把「当前档位」作为首要事实写进正文。
+// 审批档位 + 裁决层 + 人可达」，再给该档位下工具自评需审批时的处置。GUIDELINES_SANDBOX 的
+// 静态机制说明（决策链全貌 + 判轴指引）不足以让模型知道自己处在哪一档——本文件把「当前档位」
+// 作为首要事实写进正文。
 // 纯函数零 cordis 依赖：输入由 index.ts 用门的同一裁决链（onAskOf）与 humanReachOf 现算，
 // 正文只做措辞。快照：档位变 → 正文变 → sectionTexts 漂移 → ③ 重算
 //（ac-shell-conversation syncPrefixSnapshot），无需单独指纹键。

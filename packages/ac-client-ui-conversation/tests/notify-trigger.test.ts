@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/tests/notify-trigger.test.ts ——
-// 通知触发链路回归（cr-291）
+// 通知触发链路回归
 //
 // 锁定 feed-core 两触发点 → notifyBridge 队列：
 //   · Agent 私信（router/message-received，页面后台 + 非当前会话）入队；

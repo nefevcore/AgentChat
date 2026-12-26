@@ -1,5 +1,5 @@
 // ============================================================
-// run-boundary.test.ts —— cr-946：轮边界与链体承载（会话投影顺序回归锁）
+// run-boundary.test.ts —— 轮边界与链体承载（会话投影顺序锁）
 //
 // 现场（会话 01a1ba12）：壳重启「已重启」通知按入站 user 行落账 → viewer
 // 投影对它恒盲 → 相邻两个 run 之间没有边界行 → buildTurns 把两段 run 并成
@@ -8,7 +8,7 @@
 //
 // 本文件锁三件事：
 //   ① 已出终稿（末尾纯正文、无工具）且 run 切换 → 必拆轮（各自有 final）；
-//   ② 同 run 内不拆（cr-699 豁免不退）；
+//   ② 同 run 内不拆；
 //   ③ 链体承载 = 活动步 + 纯正文中间步（chainSteps），纯正文轮不建链；
 //   ④ textBeforeTools 随历史行透传（步内「正文 / 工具卡」相对序）。
 // ============================================================
@@ -16,15 +16,14 @@ import { describe, it, expect } from 'vitest';
 import { toHistoryMessages } from '../client/historyApi.ts';
 import { buildTurns, chainSteps, historyRowToChatMessage, type HistoryRow } from '../client/feed.ts';
 
-/** 历史行（toHistoryMessages 输出）→ buildTurns 消费的 ChatMessage 形。
- *  cr-1283 转换器并轨：本地小转换器退役，走 historyRowToChatMessage 单源。 */
+/** 历史行（toHistoryMessages 输出）→ buildTurns 消费的 ChatMessage 形（historyRowToChatMessage 单源转换）。 */
 function toChat(rows: HistoryRow[]) {
   return rows.map((m) => historyRowToChatMessage(m));
 }
 
 const t = (n: number): number => Date.UTC(2026, 0, 1, 0, 0, n);
 
-describe('cr-946 ① run 切换即轮边界（已出终稿的纯正文步之后）', () => {
+describe('① run 切换即轮边界（已出终稿的纯正文步之后）', () => {
   it('两段 run 无边界行：前一段终稿仍是独立轮的 final（不被并链吞掉）', () => {
     const rows = toHistoryMessages([
       { role: 'user', content: '问', message_id: 'u1', timestamp: t(0) },
@@ -44,13 +43,13 @@ describe('cr-946 ① run 切换即轮边界（已出终稿的纯正文步之后�
       },
     ], 'a~user');
     const turns = buildTurns(toChat(rows) as never);
-    // user 轮 + 两段 agent 轮（此前两段 agent 轮并成一轮）
+    // user 轮 + 两段 agent 轮（各段独立成轮）
     expect(turns).toHaveLength(3);
     expect(turns[1].final?.content).toBe('你说得对——复盘一下这个失误');
     expect(turns[2].final?.content).toBe('验证完成');
   });
 
-  it('同 run 连续步不拆（cr-699 豁免）：run 键相同 → 仍是一轮一链', () => {
+  it('同 run 连续步不拆：run 键相同 → 仍是一轮一链', () => {
     const rows = toHistoryMessages([
       { role: 'user', content: '问', message_id: 'u1', timestamp: t(0) },
       {
@@ -69,7 +68,7 @@ describe('cr-946 ① run 切换即轮边界（已出终稿的纯正文步之后�
   });
 });
 
-describe('cr-946 ② 链体承载纯正文中间步', () => {
+describe('② 链体承载纯正文中间步', () => {
   /** 直接构造 TurnStep（buildTurns 的拆轮判据与本节无关——只验承载规则） */
   const step = (content: string, opts: { id?: string; thinking?: string; tools?: number } = {}) => ({
     assistant: {
@@ -80,7 +79,7 @@ describe('cr-946 ② 链体承载纯正文中间步', () => {
     isStreaming: false,
   });
 
-  it('本轮有活动 → 纯正文中间步入链（此前被整段吞掉）', () => {
+  it('本轮有活动 → 纯正文中间步入链', () => {
     const chain = chainSteps([
       step('', { id: 's0', tools: 1 }),
       step('前一段终稿', { id: 's1' }),
@@ -102,7 +101,7 @@ describe('cr-946 ② 链体承载纯正文中间步', () => {
   });
 });
 
-describe('cr-946 ③ textBeforeTools 历史透传（步内正文/工具卡相对序）', () => {
+describe('③ textBeforeTools 历史透传（步内正文/工具卡相对序）', () => {
   it('落盘步带 textBeforeTools → 历史行 → buildTurns 步上仍在（缺省则丢序）', () => {
     const rows = toHistoryMessages([
       {

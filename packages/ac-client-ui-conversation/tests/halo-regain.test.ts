@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 // ============================================================
-// halo-regain.test.ts —— 运行光环偶发消失根修（cr-802）：
-// run 级 streaming（列表头像光环信号源）此前只在 run-started /
-// step-started / 发送时点亮。新架构 B3 旁带是瞬态语义——断连 onOpen
-// 清场、刷新撞边界帧丢失、看门狗误判回落后，run 边界帧一丢即无帧可
-// 重亮点，光环熄到收束（内容照常续流）。修复：llm/delta 到达即重点亮
-//（delta 是 run 在流的最高频最确凿在场证据；幂等，收束语义不变）。
+// halo-regain.test.ts —— 运行光环（列表头像的 run 级 streaming）信号源：
+// 断连 onOpen 清场、刷新撞边界帧丢失、看门狗误判回落后，run 边界帧一丢
+// 即无帧可重亮点，光环熄到收束（内容照常续流）。
+// 不变量：llm/delta 到达即重点亮（delta 是 run 在流的最高频、最确凿在场
+// 证据；幂等，收束语义不变）。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
@@ -42,7 +41,7 @@ function fire(rpc: ReturnType<typeof stubRpc>, type: string, args: unknown[]) {
 
 const DELTA = (step: string): [string, unknown[]] => ['llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1', stepId: step } }, { delta: '字' }]];
 
-describe('光环偶发消失根修（cr-802）', () => {
+describe('重连清场后 delta 续流恢复光环', () => {
   it('重连清场后 delta 续流 → streaming 重新点亮（光环恢复）', () => {
     const rpc = stubRpc();
     const roster = new RosterCore();
@@ -56,7 +55,7 @@ describe('光环偶发消失根修（cr-802）', () => {
     expect(feed.getDialog(DLG)?.streaming).toBe(false); // 重连清场（复现前提）
     // 重连后 run 仍在跑：新步 delta 续流到场 → 光环信号重新点亮
     fire(rpc, ...DELTA('r1:s1'));
-    expect(feed.getDialog(DLG)?.streaming).toBe(true); // 修复前：恒 false（光环熄到收束）
+    expect(feed.getDialog(DLG)?.streaming).toBe(true);
   });
 
   it('自然收束步仍正常熄灭（重点亮不破坏收束语义）', () => {

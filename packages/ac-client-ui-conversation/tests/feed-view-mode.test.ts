@@ -1,8 +1,8 @@
 // ============================================================
-// feed-view-mode.test.ts —— 视图档切换（cr-1326 dual-view P2）
+// feed-view-mode.test.ts —— 视图档切换
 //
-// setViewMode（cr-1750 由 toggle 改显式目标档）：trace / im 档切换 → 历史重拉
-// 请求携带 view 参数；群分区无档（IM 即现状）；指纹清空（换档必全量）；
+// setViewMode 显式接收目标档：trace / im 档切换 → 历史重拉请求携带
+// view 参数；群分区无档（IM 即现状）；指纹清空（换档必全量）；
 // 同档重选 no-op（不重拉、不清场）。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -60,7 +60,7 @@ function settle(entry: { resolve: (v: unknown) => void }, records: Array<Record<
 const CONV = 'alpha~user';
 const meta = { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' };
 
-describe('cr-1326 P2：视图档切换', () => {
+describe('视图档切换', () => {
   it('setViewMode：im 档历史重拉携带 view:im；切回 trace 不带 view；指纹清空', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
@@ -85,7 +85,7 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 900));
   });
 
-  it('cr-1334：IM 档 run 收束不建终稿内容载体（trace 档照常补气泡）', async () => {
+  it('IM 档 run 收束不建终稿内容载体（trace 档照常补气泡）', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     const settled: [string, unknown[]] = ['run/settled', [{
@@ -103,7 +103,7 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 20)); // 收束重拉定时器排空
   });
 
-  it('cr-1336：切档在途的异档响应被档位校验丢弃（不污染新档分区、不卡 loading）', async () => {
+  it('切档在途的异档响应被档位校验丢弃（不污染新档分区、不卡 loading）', async () => {
     const rpc = deferredRpc();
     const feed = newFeed(rpc);
     feed.ensureById(DIRECT as never);
@@ -127,7 +127,7 @@ describe('cr-1326 P2：视图档切换', () => {
     expect(feed.getDialog(DIRECT as never)!.viewMode).toBe('im');
   });
 
-  it('cr-1336：IM 档不建直播过程行（步相位/工具卡/注入卡），trace 档照建', async () => {
+  it('IM 档不建直播过程行（步相位/工具卡/注入卡），trace 档照建', async () => {
     const rpc = spyRpc();
     // trace 档对照：步相位帧建步行
     const traceFeed = newFeed(rpc);
@@ -147,7 +147,7 @@ describe('cr-1326 P2：视图档切换', () => {
     expect(rows.some((m) => m.stepId === 'r1:0')).toBe(false);
   });
 
-  it('cr-1488：IM 档相位旁带——帧到达记相位不建行；工具在途集闭合；run 边界整清', async () => {
+  it('IM 档相位旁带——帧到达记相位不建行；工具在途集闭合；run 边界整清', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     feed.ensureById(DIRECT as never).viewMode = 'im';
@@ -181,7 +181,7 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 30)); // 收束重拉定时器排空
   });
 
-  it('cr-1488：trace 档也记相位快照（切档带去 IM 档，避免闪「唤醒中」）', async () => {
+  it('trace 档也记相位快照（切档带去 IM 档，避免闪「唤醒中」）', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     feed.ensureById(DIRECT as never);
@@ -194,7 +194,7 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 30));
   });
 
-  it('cr-1488：切档保 run 现场态（streaming/相位戳/工具在途集），dock 不闪灭', async () => {
+  it('切档保 run 现场态（streaming/相位戳/工具在途集），dock 不闪灭', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     const d = feed.ensureById(DIRECT as never);
@@ -217,7 +217,7 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 30));
   });
 
-  it('cr-1488：tool/progress 是长工具窗口的在途证据——记 tooling 并重建 streaming', async () => {
+  it('tool/progress 是长工具窗口的在途证据——记 tooling 并重建 streaming', async () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     const d = feed.ensureById(DIRECT as never);
@@ -232,7 +232,7 @@ describe('cr-1326 P2：视图档切换', () => {
     await new Promise((r) => setTimeout(r, 30));
   });
 
-  it('cr-1750：setViewMode 同档重选 no-op（不重拉、不清场）', () => {
+  it('setViewMode 同档重选 no-op（不重拉、不清场）', () => {
     const rpc = spyRpc();
     const feed = newFeed(rpc);
     feed.ensureById(DIRECT as never);

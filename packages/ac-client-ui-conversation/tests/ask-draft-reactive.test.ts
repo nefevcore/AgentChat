@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // ============================================================
-// ask-draft-reactive.test.ts —— 作答草稿响应式回归（cr-960 根修）
-// 根因：3d716a72 把 InteractionBar 作答草稿从 ref 改为 draftsByCard
-// 普通 Map + computed 视图——computed 依赖仅 interaction.value，草稿对象
-// 是普通对象，onCustomInput/choose 改字段不触发任何响应式更新 → answered
-// computed 首算后缓存恒 false：填自定义回答后 Enter 报「请选择一个选项或
-// 填写自定义回答」+ 提交按钮恒灰。修复 = 草稿入 Map 前 reactive() 包装。
+// ask-draft-reactive.test.ts —— 作答草稿响应式
+// InteractionBar 的作答草稿用普通 Map（draftsByCard）+ computed 视图：
+// computed 只依赖 interaction.value，草稿对象须 reactive() 包装（入 Map 前），
+// 否则 onCustomInput/choose 改字段不触发更新 → answered computed 首算后
+// 缓存恒 false：填自定义回答后 Enter 报「请选择一个选项或填写自定义回答」
+// + 提交按钮恒灰。
 // 挂载真实组件（setClientRuntime 注入真实 chat-core + recordingRpc），
 // 驱动输入事件走完整响应链，不 mock 组件内部实现。
 // ============================================================
@@ -82,8 +82,8 @@ async function mountBar() {
 
 afterEach(() => { resetClientRuntime(); });
 
-describe('InteractionBar 作答草稿响应式（cr-960）', () => {
-  it('填自定义回答后主按钮解禁、Enter 提交（不再误报"请选择一个选项"）', async () => {
+describe('InteractionBar 作答草稿响应式', () => {
+  it('填自定义回答后主按钮解禁、Enter 提交（不报"请选择一个选项"）', async () => {
     const { rpc, root, app } = await mountBar();
     try {
       for (const h of rpc.eventHandlers) h('durable-interaction/opened', [openedFrame('dur-1', 1000, '选一个')]);
@@ -97,7 +97,7 @@ describe('InteractionBar 作答草稿响应式（cr-960）', () => {
       input.value = '自定义答案甲';
       input.dispatchEvent(new Event('input'));
       await nextTick();
-      // 草稿字段变化必须触发 answered 重算（修复前：普通对象 → 恒 false）
+      // 草稿字段变化必须触发 answered 重算（非响应式草稿会恒 false）
       expect(primary().disabled).toBe(false);
       expect(root.textContent).not.toContain('请选择一个选项');
       // Enter 提交（onCustomKeydown → continueFlow → submitAll）
@@ -123,7 +123,7 @@ describe('InteractionBar 作答草稿响应式（cr-960）', () => {
       const optA = Array.from(root.querySelectorAll('.ui-opt')).find((el) => el.textContent?.includes('是'))!;
       optA.dispatchEvent(new MouseEvent('click'));
       await nextTick();
-      // 多选不翻页、停留本题——answered 必须即时反映勾选（修复前：普通数组
+      // 多选不翻页、停留本题——answered 必须即时反映勾选（非响应式数组
       // push 不触发 → 恒禁用，Enter 直接误报"请至少勾选一项"）
       expect(primary().disabled).toBe(false);
       primary().click();

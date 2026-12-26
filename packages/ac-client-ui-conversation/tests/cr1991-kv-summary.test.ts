@@ -1,5 +1,5 @@
 // ============================================================
-// cr1991-kv-summary.test.ts —— KV 摘要与冷启动归因（cr-1991）
+// cr1991-kv-summary.test.ts —— KV 摘要与冷启动归因
 // 面板摘要条 / 走势弹窗清单的数据源纯函数：run 分界（宿主 run 序号 / 旧宿主
 // 间隔回落）、冷启动只认每轮首请求、推测原因三分类（空闲过期 / 压缩后首请求 /
 // 其他）。
@@ -33,7 +33,7 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
     expect(kvSummaryOf([]).hitRate).toBeNull();
   });
 
-  it('有 run 序号：run 分界按序号；命中 <50% 的任何步都是冷启动（run 内步也算，cr-1998）；≥50% 不算', () => {
+  it('有 run 序号：run 分界按序号；命中 <50% 的任何步都是冷启动（run 内步也算）；≥50% 不算', () => {
     const s = kvSummaryOf([
       pt(0, 0, 100, 0),        // 会话首请求：0% 但不算（见下一用例）
       pt(1, 60, 50, 0),        // 轮 0 步 1：54.5% → 不是
@@ -48,7 +48,7 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
     expect(s.coldStarts[1].gapMin).toBe(1); // 距上一步（步 2 在第 2 分）
   });
 
-  it('cr-1998 跨首个 16K 边界：前缀自不足 16K 涨过 16K 的那一步清零 → boundary（run 内 load_skill 形态 + 轮首形态）；≥16K 后的边界不触发', () => {
+  it('跨首个 16K 边界：前缀自不足 16K 涨过 16K 的那一步清零 → boundary（run 内 load_skill 形态 + 轮首形态）；≥16K 后的边界不触发', () => {
     // 实拍 01a2a611：9.7K 97% 命中 → load_skill 注入后 25.7K hit 0
     const skill = [
       { ts: T0, hit: 0, miss: 9452, run: 0 },
@@ -72,7 +72,7 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
     expect(kvSummaryOf([pt(0, 0, 30_000, 0), pt(1, 16_384, 1_024, 0), pt(2, 0, 40_000, 1)]).coldStarts[0].cause).toBe('other');
   });
 
-  it('cr-1994：会话首请求不算冷启动——新会话第一个请求必然无缓存可命中（两种口径都跳）', () => {
+  it('会话首请求不算冷启动——新会话第一个请求必然无缓存可命中（两种口径都跳）', () => {
     expect(kvSummaryOf([pt(0, 0, 100_000, 0), pt(1, 100_000, 2_000, 0)]).coldStarts).toEqual([]);
     expect(kvSummaryOf([pt(0, 0, 100_000), pt(1, 100_000, 2_000)]).coldStarts).toEqual([]); // 旧宿主口径
     expect(kvSummaryOf([pt(0, 0, 100_000, 0)]).coldStarts).toEqual([]);
@@ -80,7 +80,7 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
 
   it('无 run 序号（旧宿主）：逐点判 <50%，run 按回落分界计', () => {
     const s = kvSummaryOf([pt(0, 0, 100), pt(2, 40, 60), pt(30, 100, 1)]);
-    expect(s.coldStarts.map((c) => c.i)).toEqual([1]); // 首请求不算（cr-1994）
+    expect(s.coldStarts.map((c) => c.i)).toEqual([1]); // 首请求不算
     expect(s.coldStarts[0].run).toBe(0); // 回落分界只有 [0, 2]——30 分那点才是新轮
     expect(s.runs).toBe(2);
   });
@@ -88,12 +88,12 @@ describe('kvSummaryOf（冷启动识别与归因）', () => {
   it('推测原因：间隔 ≥ 50 分 → 空闲过期；压缩收束 3 分内 → 压缩后首请求；其余 → 其他', () => {
     const compactions = [{ endTs: T0 + 100 * MIN + 30_000 }];
     const s = kvSummaryOf([
-      pt(0, 0, 100, 0),         // 会话首请求：不算（cr-1994）
+      pt(0, 0, 100, 0),         // 会话首请求：不算
       pt(60, 0, 100, 1),        // 隔 60 分 → idle
-      pt(61, 0, 50, 1),         // 同轮步 1：0% → 冷启动（cr-1998 起 run 内步也计），归 other
+      pt(61, 0, 50, 1),         // 同轮步 1：0% → 冷启动（run 内步也计），归 other
       pt(101, 0, 50, 2),        // 压缩后 30 秒 → compaction
     ], compactions);
-    expect(s.coldStarts.map((c) => c.cause)).toEqual(['idle', 'other', 'compaction']); // pt(61) 是 run 内步（cr-1998 起也计）
+    expect(s.coldStarts.map((c) => c.cause)).toEqual(['idle', 'other', 'compaction']); // pt(61) 是 run 内步（也计）
     expect(s.coldStarts[0].gapMin).toBe(60);
     expect(s.coldStarts[0].causeText).toContain('空闲 60 分');
     expect(s.coldStarts[2].causeText).toContain('压缩后首请求');
@@ -121,7 +121,7 @@ describe('fmtClockShort', () => {
   });
 });
 
-describe('fmtGapShort（cr-2042）', () => {
+describe('fmtGapShort', () => {
   it('< 60 秒按秒、< 60 分按分、其余「H 小时 M 分」（整点省分）；无效 / 负 → 空串', () => {
     expect(fmtGapShort(20_000)).toBe('20 秒');
     expect(fmtGapShort(59_600)).toBe('1 分'); // 四舍五入进分

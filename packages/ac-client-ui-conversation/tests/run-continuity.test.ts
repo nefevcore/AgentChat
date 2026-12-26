@@ -1,14 +1,13 @@
 // ============================================================
-// run-continuity.test.ts —— 键缺席域退化行为锁（cr-1321 判据退役后）
+// run-continuity.test.ts —— 键缺席域退化行为锁
 //
-// sameRun / solo / plainAfterComplete / gapTooLong 判据族已物理删除（冗余
-// 性证明：cr-1320 全数据根对拍 + 直播窗归零）。键缺席域（v0 旧写面存量）
-// 退化语义：同 sender 恒并轮、跨 sender 照拆——run 连续性与插行保位由键
-// 控域承担（行行带键，见 turn-keyed-grouping / local-turn-key）。
-// 历史背景：中断-续跑的长程 run：中途收束总结步（纯正文：无思考无工具、同 sender
-// 后续还有步）此前被 solo 规则拆成独立卡——链断三段。同 run 相邻消息
-// （runId 相等）豁免 solo / plainAfterComplete / gapTooLong 拆轮，run
-// 恒为一条思考链；跨 run / 无 run 键（直播/旧数据）维持原规则。
+// 键缺席域（v0 旧写面存量）退化语义：同 sender 恒并轮、跨 sender 照拆——
+// run 连续性与插行保位由键控域承担（行行带键，见 turn-keyed-grouping /
+// local-turn-key）。
+// 键控域语义：同 run 相邻消息（runId 相等）豁免 solo / plainAfterComplete /
+// gapTooLong 拆轮，run 恒为一条思考链——中断-续跑的长程 run 中途收束总结步
+// （纯正文：无思考无工具、同 sender 后续还有步）不拆成独立卡；
+// 跨 run / 无 run 键（直播/旧数据）照常拆轮。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { buildTurns } from '../client/feed.ts';
@@ -19,7 +18,7 @@ function agentMsg(partial: Partial<ChatMessage> & { content: string }): ChatMess
   return { id: 'm' + Math.random().toString(36).slice(2, 8), role: 'agent', content, timestamp: Date.now(), agent_id: 'alpha', ...rest } as ChatMessage;
 }
 
-describe('cr-699 run 内连续性豁免', () => {
+describe('run 内连续性豁免', () => {
   it('同 run 中途总结步不拆轮：一条思考链', () => {
     const run = 'run-send-1';
     const msgs: ChatMessage[] = [
@@ -44,7 +43,7 @@ describe('cr-699 run 内连续性豁免', () => {
       agentMsg({ content: '', thinking: '后续步', toolCalls: [{ id: 'c4', arguments: '{}', result: '' } as never] }),
     ];
     const turns = buildTurns(msgs, false);
-    // viewer 轮 + agent 单链（判据退役：同 sender 并轮，插行留链内）
+    // viewer 轮 + agent 单链（同 sender 并轮，插行留链内）
     expect(turns).toHaveLength(2);
     expect(turns[1].steps).toHaveLength(3);
 

@@ -1,5 +1,5 @@
 // ============================================================
-// header-overflow-menu.test.ts —— 会话头窄屏折叠契约（cr-1799）
+// header-overflow-menu.test.ts —— 会话头窄屏折叠契约
 // 顶栏控件跨 4 个前端行包：窄屏折叠 = 宿主渲染溢出菜单 + 各行动作组件窄屏
 // 自隐 + 各行经 conversation:header-menu 数据席贡献菜单项（onClick 经总线
 // 转交挂载中的组件执行）。三段接线任何一处走散，表现都是「窄屏头部挤爆」
@@ -23,7 +23,7 @@ const singleActions = read('../../ac-client-ui-singles/client/SingleHeaderAction
 const jobsIndex = read('../../ac-client-ui-jobs/client/index.ts');
 const jobsChip = read('../../ac-client-ui-jobs/client/ConversationJobsChip.vue');
 
-describe('会话头窄屏折叠（cr-1799）', () => {
+describe('会话头窄屏折叠', () => {
   it('宿主：视图选择器窄屏让位溢出菜单（同一 ui.narrow 单源，派发同一处理函数）', () => {
     expect(header).toMatch(/<Select\s+v-if="viewSelector && !ui\.narrow"/);
     expect(header).toMatch(/<HeaderOverflowMenu\s+v-if="ui\.narrow"/);
@@ -55,9 +55,9 @@ describe('会话头窄屏折叠（cr-1799）', () => {
     expect(agentsIndex).toMatch(/label: '删除 Agent', icon: 'trash', danger: true/);
   });
 
-  // cr-1799 拆分 → cr-1846 换源归位：子Agent chip 的数据源是 subagentBoard（cr-752 起
-  // jobBoard 无 subagent 条目——留在 jobs 行按 kind 过滤 jobBoard 即恒不渲染）
-  it('任务 chip 拆分（cr-1799）→ cr-1846 归位：jobs 行只供后台任务 chip；子Agent chip 归 subagent 行、数据源 subagentBoard 会话域清单', () => {
+  // 子Agent chip 的数据源是 subagentBoard（jobBoard 无 subagent 条目——留在
+  // jobs 行按 kind 过滤 jobBoard 即恒不渲染）
+  it('任务 chip 拆分：jobs 行只供后台任务 chip；子Agent chip 归 subagent 行、数据源 subagentBoard 会话域清单', () => {
     const subIndex = read('../../ac-client-ui-subagent/client/index.ts');
     const subChip = read('../../ac-client-ui-subagent/client/ConversationSubagentChip.vue');
     expect(jobsIndex).toMatch(/id: 'jobs-chip',[\s\S]*?order: 10,\s*\}\)/);
@@ -69,7 +69,7 @@ describe('会话头窄屏折叠（cr-1799）', () => {
     expect(subChip).toContain('board?.forConversation(cur)');
     expect(subChip).toContain('board?.releaseConversation(');
     expect(subChip).toContain('void board?.stop(id);');
-    expect(subChip).not.toMatch(/\?\.jobBoard/); // 不再消费 jobs 域投影（cr-752 起无 subagent 条目）
+    expect(subChip).not.toMatch(/\?\.jobBoard/); // 不消费 jobs 域投影（jobBoard 无 subagent 条目）
     expect(jobsChip).not.toContain('cj-section-title');
   });
 });
@@ -102,7 +102,7 @@ describe('resolveHeaderMenuItems（数据席解析面）', () => {
     expect(gated).toEqual([]);
   });
 
-  it('求值异常隔离（cr-1997）：单条 def 抛错 → warn 跳过该条，其余条目照常（主区不崩）', () => {
+  it('求值异常隔离：单条 def 抛错 → warn 跳过该条，其余条目照常（主区不崩）', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const out = resolveHeaderMenuItems([
       { id: 'boom', order: 10, meta: { def: () => { throw new Error('cannot get property "roster" without inject'); } } },

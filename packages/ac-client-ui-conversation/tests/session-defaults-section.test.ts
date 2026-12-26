@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/tests/session-defaults-section.test.ts ——
-// 设置「默认会话设置」节接线对拍（cr-1689）
+// 设置「默认会话设置」节接线对拍
 //
 // 席位贡献形态（settings:section：section 选举键 / 叶词条 / order）与节组件
 // 的数据面接线。纯源码对拍——节宿主是 .vue（无整挂先例，按 draft-conv-settings
@@ -15,12 +15,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const index = readFileSync(join(here, '..', 'client', 'index.ts'), 'utf-8');
 const section = readFileSync(join(here, '..', 'client', 'SessionDefaultsSection.vue'), 'utf-8');
 
-describe('默认会话设置节（cr-1689）', () => {
+describe('默认会话设置节', () => {
   it('settings:section 贡献：section 选举键 + 叶词条 + order 12（通用 / Agent 设置之后、模型管理之前）', () => {
     expect(index).toContain("ctx.slots.inject('settings:section', () =>");
     expect(index).toContain("id: 'webui-base-conversation.session-defaults',");
     expect(index).toContain('order: 12,');
-    // meta 四键（选举键 / 叶词条 / 分区 cr-1771 / 节头说明 cr-1716）：源码是多行写法——压平空白后对拍
+    // meta 四键（选举键 / 叶词条 / 分区 / 节头说明）：源码是多行写法——压平空白后对拍
     const squash = (s: string): string => s.replace(/\s+/g, ' ');
     expect(squash(index)).toContain(squash(`meta: {
       section: 'sessionDefaults',
@@ -38,8 +38,7 @@ describe('默认会话设置节（cr-1689）', () => {
     expect(section).toContain('discoverPoolModels(');
     expect(section).toContain('!poolModelReachable(pools.value, defaults.value.model)');
     expect(section).toContain("set('workspaceId', v === WS_UNSPECIFIED ? undefined : v);");
-    // 默认模型行 = 单下拉按连接分组（cr-1722）：选项平铺与引用文案同 Agent 设置共用池域单源；
-    // 两级「连接 → 模型」双下拉（pickPool）退役
+    // 默认模型行 = 单下拉按连接分组：选项平铺与引用文案同 Agent 设置共用池域单源（不用两级 pickPool 双下拉）
     expect(section).toContain('...poolModelSelectOptions(modelGroups.value),');
     expect(section).toContain("set('model', value || undefined);");
     expect(section).not.toContain('pickPool');
@@ -52,7 +51,7 @@ describe('默认会话设置节（cr-1689）', () => {
     expect(section).toContain('tone="error"');
   });
 
-  it('工具审批初值行（cr-1692）：选项来自 composeOptions（APPROVAL_OPTIONS）、选择即整份写回、恢复缺省删键——本节唯一的审批项（实例级兜底「工具需审批时的缺省处置」住「通用」节，cr-1694）', () => {
+  it('工具审批初值行：选项来自 composeOptions（APPROVAL_OPTIONS）、选择即整份写回、恢复缺省删键——本节唯一的审批项（实例级兜底「工具需审批时的缺省处置」住「通用」节）', () => {
     expect(section).toContain('const approvalOptions = APPROVAL_OPTIONS.map((o) => ({ value: o.value, label: o.label }));');
     expect(section).toContain('<FieldRow label="工具审批"');
     expect(section).toContain(`:model-value="defaults.approval ?? ''" @update:model-value="set('approval', ($event || undefined) as ComposeApproval | undefined)"`);
@@ -65,10 +64,10 @@ describe('默认会话设置节（cr-1689）', () => {
     }
   });
 
-  it('本节只有新会话初值：不承载实例级配置项（字段 section 路由 cr-1698 退役）——无声明字段分块、不依赖 settings 公开面', () => {
+  it('本节只有新会话初值：不承载实例级配置项——无声明字段分块、不依赖 settings 公开面', () => {
     expect(section).not.toContain('DeclaredConfigField');
     expect(section).not.toContain('groupsForSection');
-    expect(section).not.toContain('sd-group-title'); // 「实例级缺省项」分块标题随机制退役
+    expect(section).not.toContain('sd-group-title'); // 无「实例级缺省项」分块标题
     expect(section).not.toContain("from 'ac-client-ui-settings/client/api'");
     expect(section).not.toContain('getGlobalConfig');
     // 本节全部数据面 = sessionDefaults（浏览器本地）的唯一写方

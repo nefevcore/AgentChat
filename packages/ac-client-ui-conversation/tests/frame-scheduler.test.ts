@@ -1,7 +1,7 @@
 // ============================================================
-// frame-scheduler.test.ts —— P4-2 单 rAF 流水线（cr-1287）
+// frame-scheduler.test.ts —— 单 rAF 流水线
 //
-// 验证目标（§四 P4-2）：每帧恰一次提交（探针断言）；五节拍归一为
+// 验证目标：每帧恰一次提交（探针断言）；五节拍归一为
 //   ingest → derive → commit → scroll 单链同帧有序。
 // node 环境：rAF 以 16ms setTimeout 垫片、vitest fake timers 驱动
 //（与 chunked-markdown.test.ts 同款）。
@@ -22,7 +22,7 @@ if (typeof (globalThis as any).requestAnimationFrame !== 'function') {
 /** 走完恰好一帧（rAF 垫片 = 16ms setTimeout；17ms 不跨越第二帧边界） */
 const nextFrame = () => vi.advanceTimersByTimeAsync(17);
 
-describe('P4-2 帧阶段序：ingest → derive → commit → scroll 同帧有序', () => {
+describe('帧阶段序：ingest → derive → commit → scroll 同帧有序', () => {
   beforeEach(() => { vi.useFakeTimers(); resetFrameScheduler(); });
   afterEach(() => { vi.useRealTimers(); resetFrameScheduler(); });
 
@@ -67,7 +67,7 @@ describe('P4-2 帧阶段序：ingest → derive → commit → scroll 同帧有�
 
 });
 
-describe('P4-2 探针：每帧恰一次提交', () => {
+describe('探针：每帧恰一次提交', () => {
   beforeEach(() => { vi.useFakeTimers(); resetFrameScheduler(); });
   afterEach(() => { vi.useRealTimers(); resetFrameScheduler(); });
 
@@ -100,7 +100,7 @@ describe('P4-2 探针：每帧恰一次提交', () => {
   });
 });
 
-describe('P4-2 调度器级静默判据', () => {
+describe('调度器级静默判据', () => {
   beforeEach(() => { vi.useFakeTimers(); resetFrameScheduler(); });
   afterEach(() => { vi.useRealTimers(); resetFrameScheduler(); });
 
@@ -116,7 +116,7 @@ describe('P4-2 调度器级静默判据', () => {
     expect(fired).toBe(1);
   });
 
-  it('触发即退订（一次性）——不再重复回调', async () => {
+  it('触发即退订（一次性）：只回调一次', async () => {
     let fired = 0;
     whenIdle(600, () => { fired++; });
     await vi.advanceTimersByTimeAsync(700);
@@ -145,7 +145,7 @@ describe('P4-2 调度器级静默判据', () => {
   });
 });
 
-describe('P4-2 真实 hook：每帧恰一次提交（markdown commit 阶段）', () => {
+describe('真实 hook：每帧恰一次提交（markdown commit 阶段）', () => {
   beforeEach(() => { vi.useFakeTimers(); resetFrameScheduler(); });
   afterEach(() => { vi.useRealTimers(); resetFrameScheduler(); });
 
@@ -181,7 +181,7 @@ describe('P4-2 真实 hook：每帧恰一次提交（markdown commit 阶段）',
   });
 });
 
-describe('P4-2 持帧循环', () => {
+describe('持帧循环', () => {
   beforeEach(() => { vi.useFakeTimers(); resetFrameScheduler(); });
   afterEach(() => { vi.useRealTimers(); resetFrameScheduler(); });
 
@@ -197,7 +197,7 @@ describe('P4-2 持帧循环', () => {
     await nextFrame(); // 吃掉释放时已排程的那一拍（rAF 无法撤回——语义上无害）
     const f2 = frameStats().frames;
     await nextFrame();
-    expect(frameStats().frames).toBe(f2); // 释放后不再续排
+    expect(frameStats().frames).toBe(f2); // 释放后循环停止续排
   });
 });
 

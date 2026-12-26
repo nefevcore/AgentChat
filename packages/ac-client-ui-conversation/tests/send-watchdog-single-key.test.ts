@@ -1,11 +1,11 @@
 // ============================================================
-// send-watchdog-single-key.test.ts —— 发送看门狗判活键回归（cr-999）
-// 根因两处：①single 分区权威键此前取 feed.activeAgentId || sessionId——
+// send-watchdog-single-key.test.ts —— 发送看门狗判活键
+// 根因两处：①single 分区权威键若取 feed.activeAgentId || sessionId——
 // 进入独立会话时 roster 选中被显式清空（SessionList.selectSingle），
 // 回落 sessionId 匹配 stats.running[].agentId 恒 miss，30s 采样落进步
 // 边界空窗（after-step 已关占位、下一步 delta 未到）即误杀活 run；
 // ②stats RPC 失败按断链杀——探针/Dock 均不定罪，唯看门狗例外，网络
-// 瞬断即闪红条。修复：single 键 = singleMeta 登记的目标 Agent；RPC
+// 瞬断即闪红条。约定：single 键 = singleMeta 登记的目标 Agent；RPC
 // 失败重新武装下一轮。
 // ============================================================
 import { describe, it, expect, beforeAll, vi } from 'vitest';
@@ -27,7 +27,7 @@ function armedSingleFeed(rpc: { call(method: string, ...rest: unknown[]): Promis
   return { feed, dlg };
 }
 
-describe('发送看门狗 single 判活键（cr-999 根因 ①）', () => {
+describe('发送看门狗 single 判活键（根因 ①）', () => {
   it('stats 权威命中（真实 agentId + sid）→ 不杀、重新武装', async () => {
     vi.useFakeTimers();
     try {
@@ -78,7 +78,7 @@ describe('发送看门狗 single 判活键（cr-999 根因 ①）', () => {
   });
 });
 
-describe('发送看门狗 RPC 失败不定罪（cr-999 根因 ②）', () => {
+describe('发送看门狗 RPC 失败不定罪（根因 ②）', () => {
   it('stats 拒答 → 不杀、重新武装下一轮', async () => {
     vi.useFakeTimers();
     try {

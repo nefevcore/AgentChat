@@ -1,10 +1,9 @@
 // ============================================================
-// cr1555-group-row-identity.test.ts —— 群 IM 行轮身份键（cr-1555）
+// cr1555-group-row-identity.test.ts —— 群 IM 行轮身份键
 //
-// 根因回放：cr-1547 群视图收成纯 IM 行后，群历史行与 group/message-posted
-// 直播帧都不带 turnId——buildTurns 键缺席域按 sender 并轮，纯正文轮只显示
-// 末条 = 同发言人连续行被吞（实测 user 账本 8 行只显 4 行）。
-// 锁定：群行身份 = 行 requestId（历史 expandGroupRecord 与直播帧同键）——
+// 约束：群历史行与 group/message-posted 直播帧都不带 turnId——buildTurns
+// 键缺席域按 sender 并轮，纯正文轮只显示末条 = 同发言人连续行被吞。
+// 群行身份 = 行 requestId（历史 expandGroupRecord 与直播帧同键）——
 // ① 同发言人连续行各自成轮；② 重投帧在场即弃；③ 刷新重拉与 fetch 窗口内
 // 已上屏行双键去重。
 // ============================================================
@@ -41,7 +40,7 @@ function newFeed(rpc: unknown) {
   return feed;
 }
 
-// 实测形态复刻：user 出站行 ×2 连发 + 成员发言 ×2 连发（愉快玩耍 user 账本 seq 5-8）
+// 形态：user 出站行 ×2 连发 + 成员发言 ×2 连发（user 账本 seq 5-8）
 const PAGE = {
   messages: [
     { id: 'g-u1', from: 'user', content: 'RPC 探针：出站行', at: 1_000 },
@@ -52,7 +51,7 @@ const PAGE = {
   ],
 };
 
-describe('cr-1555 群行轮身份键', () => {
+describe('群行轮身份键', () => {
   it('历史路径：同发言人连续群行各自成轮——每行 final 可见（修前并轮只余末条）', async () => {
     const { messages } = await histMod.fetchGroupHistory(GID, 0, 50, { call: async () => PAGE } as never);
     const rows = messages.map(m => feedMod.historyRowToChatMessage(m, { idPrefix: 'grp' }));

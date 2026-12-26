@@ -1,4 +1,4 @@
-// chat-core 消息操作回归（2026-09-21 架构对齐重写）：regenerate/edit/delete
+// chat-core 消息操作：regenerate/edit/delete
 // 三函数的会话键按形态分流（single = sid / pair = 对桶键）、持久层走
 // truncate（单次原子）、附件随重发保留。
 import { describe, it, expect, vi } from 'vitest';
@@ -59,7 +59,7 @@ const msgs = (extra: ChatMessage[] = []): ChatMessage[] => [
 ];
 
 describe('chat-core 消息操作（single 会话键 + truncate + 附件）', () => {
-  it('regenerate：truncate 到触发行（含），single 键 = sid，前端不再保留 idx 之后旧消息', async () => {
+  it('regenerate：truncate 到触发行（含），single 键 = sid，前端不保留 idx 之后旧消息', async () => {
     const store: Record<string, ChatMessage[]> = { 'single:s1': msgs() };
     const { core, calls } = setup(store);
     activateSingle(core);
@@ -90,7 +90,7 @@ describe('chat-core 消息操作（single 会话键 + truncate + 附件）', () 
     expect(deliver!.params.conversationId).toBe('s1');
   });
 
-  it('edit：truncate 单次原子（不再逐条 delete），single 键 = sid', () => {
+  it('edit：truncate 单次原子（不逐条 delete），single 键 = sid', () => {
     const { core, calls } = setup({ 'single:s1': msgs() });
     activateSingle(core);
     core.editMessage('u2', '改后的问题');
@@ -100,7 +100,7 @@ describe('chat-core 消息操作（single 会话键 + truncate + 附件）', () 
     expect(calls.some((c) => c.method === 'session/delete-message')).toBe(false);
   });
 
-  it('delete：single 键 = sid（不再恒走对桶键）', () => {
+  it('delete：single 键 = sid（非对桶键）', () => {
     const { core, calls } = setup({ 'single:s1': msgs() });
     activateSingle(core);
     core.deleteMessage('a1');

@@ -1,12 +1,12 @@
 // ============================================================
-// reception-inbound-echo.test.ts —— cr-1912 判定会话入站链回显：本地乐观
+// reception-inbound-echo.test.ts —— 判定会话入站链回显：本地乐观
 // viewer 行按入站卡 platformMessageId（= 前端 requestId）身份互认
 //
-// 场景：webui 运营者前台（cr-1898 channel:webui）发言经入站链落账——服务端
+// 场景：webui 运营者前台（channel:webui）发言经入站链落账——服务端
 // 恒无 viewer 行，同一事实的形态是通信卷 im-inbound context 行（时间线入站
 // 卡，payload.platformMessageId = 前端 requestId = 本地行 id）。首屏合并的
-// 「未落盘 viewer 消息保护」此前只认 viewer 行 → 本地「介入」气泡被保护拷贝、
-// 与入站卡双现直到刷新。
+// 「未落盘 viewer 消息保护」须同时认入站卡身份，否则本地「介入」气泡被保护
+// 拷贝、与入站卡双现直到刷新。
 // 入站行经真实投影管线（toHistoryMessages → historyRowToChatMessage）成形，
 // 行形取自生产账本（reception/delegations/<uuid> 的 context im-inbound 行）。
 // ============================================================
@@ -65,7 +65,7 @@ function newFeed() {
   return feed;
 }
 
-describe('cr-1912 入站链回显身份互认（mergeHistory 锚保护）', () => {
+describe('入站链回显身份互认（mergeHistory 锚保护）', () => {
   it('入站卡 platformMessageId = 本地行 id → 不保护拷贝：viewer 行退场，时间线只剩入站卡 + 判定轮', () => {
     const feed = newFeed();
     feed.mergeHistory(DIALOG, firstPage([inboundRecord(RID), judgeRecord()]), true);

@@ -1,10 +1,10 @@
 // ============================================================
-// liveness-single-source.test.ts —— 判活单源化回归（cr-887）
+// liveness-single-source.test.ts —— 判活单源化
 // 根因：四个静默计时裁判各自只认 stats.running——spawning 窗（run 未
 // 诞生、running 恒空）被权威 miss 误杀：切走再切回后 dock 判死 →
-// settleDeadDialog 拆在途 → 状态卡消失；探针/看门狗同病。修复 =
-// agentInFlight（running ∪ spawning）唯一定活口径，三消费点 + resume
-// 全部改判；静默档位回归纯质疑调度器。
+// settleDeadDialog 拆在途 → 状态卡消失；探针/看门狗同病。唯一判活口径 =
+// agentInFlight（running ∪ spawning），三消费点 + resume 全部改判；
+// 静默档位只做质疑调度。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
@@ -39,8 +39,8 @@ describe('agentInFlight（唯一定活口径）', () => {
 
 describe('权威判死豁免：spawning 命中不算 miss（推导读面）', () => {
   it('切走再切回形态——静默超窗 + stats 只回 spawning：判活为 true → derive 不判死', () => {
-    // 修复前 dock 对账只认 running → authoritativeRuns=false → 20s 静默判死
-    // hidden + settleDeadDialog 拆在途（状态卡消失的直接根因）
+    // 切走再切回时静默已超窗：dock 对账若只认 running，authoritativeRuns=false
+    // → 20s 静默判死 → hidden + settleDeadDialog 拆在途（状态卡消失）
     const d = {
       streaming: true,
       lastStreamAt: Date.now() - 60_000,
@@ -52,7 +52,7 @@ describe('权威判死豁免：spawning 命中不算 miss（推导读面）', ()
   });
 });
 
-describe('悬挂探针：spawning 窗不补刀（cr-887）', () => {
+describe('悬挂探针：spawning 窗不补刀', () => {
   it('判死路径只关停确证死行——stats 回 spawning 命中时不关停', async () => {
     const feed = feedCore.createFeedCore({
       call(method: string) {
@@ -77,7 +77,7 @@ describe('悬挂探针：spawning 窗不补刀（cr-887）', () => {
   });
 });
 
-describe('subscribeResume：拉壳窗不定罪（cr-887）', () => {
+describe('subscribeResume：拉壳窗不定罪', () => {
   it('stats 仅 spawning 命中 → 不发 active:false（本地 streaming 撑住等待显示）', async () => {
     const calls: string[] = [];
     const rpc = {

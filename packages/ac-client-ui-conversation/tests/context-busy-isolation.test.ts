@@ -1,10 +1,10 @@
 // ============================================================
-// context-busy-isolation.test.ts —— 输入框忙态隔离（cr-1303）
+// context-busy-isolation.test.ts —— 输入框忙态隔离
 //
-// 回归锁：contextBusy 只认**当前活跃会话**的 per-dialog 流式态——
+// 不变量：contextBusy 只认**当前活跃会话**的 per-dialog 流式态——
 // 全局 turnInProgress 被任何会话的 run 点亮，无活跃会话时回落它会让
 // 输入框误显「停止」（点主按钮走 interruptGeneration 而非 send，消息
-// 发不出去）。真机实证：creator run 在跑时 designer 会话输入框恒 stopping。
+// 发不出去）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { ref } from 'vue';
@@ -35,7 +35,7 @@ function build(feed: ReturnType<typeof mockFeed>) {
   }) as never);
 }
 
-describe('contextBusy 会话隔离（cr-1303）', () => {
+describe('contextBusy 会话隔离', () => {
   it('无活跃会话时不读全局 turnInProgress（其他会话 run 不污染输入框）', () => {
     const core = build(mockFeed({ activeDialogId: null, turnInProgress: true }));
     expect(core.turnInProgress.value).toBe(true); // 全局确实在跑

@@ -1,11 +1,10 @@
 // ============================================================
 // client/SingleHeaderActions.vue —— 会话头独立会话动作族
-//（会话区重构自 ConversationView 内联迁域归位：conversation:header-widget
-//  贡献 order 30——single 形态的更多菜单（归档独立会话）；确认弹窗随件
-//  内迁〔GroupDrawer 同款姿势——M29 P1-2 先例〕。ownerProps = { form,
-//  single }，非 single 形态整体自隐。cr-1799：窄屏动作钮不占格——重命名 /
-//  归档收进头部溢出菜单（conversation:header-menu 贡献，index.ts 注册），本
-//  组件按 ui.narrow 自隐按钮、保留弹窗，经 headerActionsBus 接菜单请求执行。）
+//（conversation:header-widget 贡献 order 30——single 形态的更多菜单
+//  （重命名 / 归档独立会话）；确认弹窗随件。ownerProps = { form,
+//  single }，非 single 形态整体自隐。窄屏动作钮不占格——重命名 / 归档收进
+//  头部溢出菜单（conversation:header-menu 贡献，index.ts 注册），本组件按
+//  ui.narrow 自隐按钮、保留弹窗，经 headerActionsBus 接菜单请求执行。）
 // ============================================================
 
 <script setup lang="ts">
@@ -18,7 +17,7 @@ import { useSingleHeaderActionsBus } from './headerActionsBus.ts';
 import type { SingleSession } from './index.ts';
 
 const props = defineProps<{
-  /** 席位 owner 上下文透传（D16-③：ConversationView 经 SlotOutlet data 传入） */
+  /** 席位 owner 上下文透传（ConversationView 经 SlotOutlet data 传入） */
   data: {
     form?: 'direct' | 'group' | 'single' | 'pair';
     /** 独立会话（single 形态非空） */
@@ -38,13 +37,13 @@ const applicable = computed(() => props.data.form === 'single' && !!single.value
 const title = computed(() => {
   const s = single.value;
   if (!s) return '';
-  // 空会话（lastActivity 缺席）或未选预设 = 恒「新会话」——切换预设不改回落形状（cr-891）
+  // 空会话（lastActivity 缺席）或未选预设 = 恒「新会话」——切换预设不改回落形状
   if (!s.lastActivity || !s.agentId) return s.title || '新会话';
   const name = roster.getAgentName(s.agentId) || s.agentId;
   return s.title || `${name} · 独立会话`;
 });
 
-// ── 重命名会话（title 覆盖；自动标题有 title 即不再触发，手改名稳居）──
+// ── 重命名会话（title 覆盖；已有 title 后自动标题跳过，手改名稳居）──
 const renameOpen = ref(false);
 const renameValue = ref('');
 const renameError = ref('');
@@ -75,15 +74,15 @@ async function confirmRename() {
 }
 
 // ── 更多菜单（归档独立会话）──
-// cr-1540：菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）。原
-// absolute 形态坐在 .chat-header 里——头部被 .chat-view{overflow:hidden} 裁剪、
-// 又与右侧 aux 活动栏（z-10）同层比序：贴右缘的「更多」菜单一半出屏、一半被栏盖。
+// 菜单 Teleport 到 body + fixed 视口锚定（kit useAnchoredMenu）：头部被
+// .chat-view{overflow:hidden} 裁剪，又与右侧 aux 活动栏（z-10）同层比序——
+// 若用 absolute 形态贴右缘，菜单会一半出屏、一半被栏盖。
 const showMoreMenu = ref(false);
 const moreTriggerRef = ref<HTMLElement>();
 const { style: moreMenuStyle } = useAnchoredMenu(showMoreMenu, moreTriggerRef, closeMoreMenu, { width: 180, align: 'right', estHeight: 100 });
 /** 菜单根（Teleport 到 body——与触发器不同树，isInside 要两处都判） */
 const moreMenuRef = ref<HTMLElement | null>(null);
-// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside）
+// 点外关闭 + 弹层互斥（kit useClickOutside）
 useClickOutside(showMoreMenu, closeMoreMenu, (t) => !!((moreMenuRef.value && moreMenuRef.value.contains(t)) || (moreTriggerRef.value && moreTriggerRef.value.contains(t))));
 function toggleMoreMenu() {
   showMoreMenu.value = !showMoreMenu.value;
@@ -91,7 +90,7 @@ function toggleMoreMenu() {
 function closeMoreMenu() { showMoreMenu.value = false; }
 
 
-// ── 归档确认（自内核原样迁入：消息保留，可从数据目录找回）──
+// ── 归档确认（消息保留，可从数据目录找回）──
 const archiveOpen = ref(false);
 const archiveError = ref('');
 const archiving = ref(false);
@@ -117,7 +116,7 @@ async function confirmArchive() {
   }
 }
 
-// ── 窄屏溢出菜单请求（cr-1799：菜单项经 headerActionsBus 转交——本组件是
+// ── 窄屏溢出菜单请求（菜单项经 headerActionsBus 转交——本组件是
 // 重命名 / 归档弹窗的执行方）──
 useSingleHeaderActionsBus((action) => {
   if (action === 'rename') askRename();
@@ -127,7 +126,7 @@ useSingleHeaderActionsBus((action) => {
 
 <template>
   <template v-if="applicable">
-    <!-- 窄屏（cr-1799）：动作钮让位头部溢出菜单，只留弹窗与总线执行面 -->
+    <!-- 窄屏：动作钮让位头部溢出菜单，只留弹窗与总线执行面 -->
     <template v-if="!ui.narrow">
       <div class="more-menu-wrapper">
         <button
@@ -174,7 +173,7 @@ useSingleHeaderActionsBus((action) => {
       </div>
     </Modal>
 
-    <!-- 归档确认对话框（kit ConfirmBody——cr-157；归档非破坏性 → danger=false） -->
+    <!-- 归档确认对话框（kit ConfirmBody；归档非破坏性 → danger=false） -->
     <Modal :visible="archiveOpen" :width="380" @close="archiveOpen = false">
       <ConfirmBody
         title="归档独立会话"
@@ -194,7 +193,7 @@ useSingleHeaderActionsBus((action) => {
 </template>
 
 <style scoped>
-/* cr-1792：对齐头部工具条控件规格（32px 命中盒 / --r-sm / 16px 图标 / hover·active 走 --bg-hover） */
+/* 对齐头部工具条控件规格（32px 命中盒 / --r-sm / 16px 图标 / hover·active 走 --bg-hover） */
 .settings-btn {
   display: flex; align-items: center; justify-content: center;
   width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;
@@ -205,8 +204,8 @@ useSingleHeaderActionsBus((action) => {
 .settings-btn:hover:not(:disabled), .settings-btn.active { background: var(--bg-hover); color: var(--text-1); }
 .settings-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* 更多菜单：容器/选项面归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt，cr-329 同款）；
-   定位/宽度/右锚定全由 kit useAnchoredMenu inline 给（cr-1540），本地无定位规则 */
+/* 更多菜单：容器/选项面归 kit dropdown.css 配方（.ui-dd-menu/.ui-dd-opt）；
+   定位/宽度/右锚定全由 kit useAnchoredMenu inline 给，本地无定位规则 */
 .more-menu-wrapper { display: flex; }
 
 .dropdown-item.danger { color: var(--err); }
@@ -216,7 +215,7 @@ useSingleHeaderActionsBus((action) => {
 </style>
 
 <style>
-/* 归档弹体框架已迁 kit ConfirmBody（cr-157）；此处仅留富文本正文修饰
+/* 归档弹体框架归 kit ConfirmBody；此处仅留富文本正文修饰
    （delete-warning/detail/emphasis/error——rename 弹窗复用 error） */
 .delete-warning { margin: 0 0 4px; font-size: 14px; color: var(--text-2); }
 .delete-warning strong { color: var(--err); }

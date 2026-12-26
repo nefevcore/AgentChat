@@ -1,16 +1,14 @@
 // ============================================================
-// b2-frame-seq.test.ts —— B2 帧有序性：llm/delta 携带 meta.seq 的
+// b2-frame-seq.test.ts —— 帧有序性：llm/delta 携带 meta.seq 的
 // 步级配对去重（run 内重放不回退）+ step/journaled 锚语义。
 //
-// cr-976 B 案：步级 durable 事实以 step/journaled 投影帧到达（相位行批
-// + seq 锚），承载原 ledger/step-journaled 锚帧职责（seq 水位补记 +
-// 直播行 seq 身份锚）；步载体由首个带 stepId 的 delta 惰性建卡
-//（step-started 帧退役）。
+// 步级 durable 事实以 step/journaled 投影帧到达（相位行批
+// + seq 锚），承担 seq 水位补记 + 直播行 seq 身份锚；
+// 步载体由首个带 stepId 的 delta 惰性建卡。
 //
 // 前提事实：后端 delta 帧发射时刻 journal 步行 seq 尚未分配（步行在
-// loop/after-step 才落盘——见 session-cache-and-frame-ordering-plan B2
-// 调研结论），故当前生产帧不带 seq；本用例锁定的是前端消费契约——
-// 帧带 seq 时按 stepId 配对去重，帧无 seq（旧后端）行为与现状恒一致。
+// loop/after-step 才落盘），故当前生产帧不带 seq；本用例锁定的是前端消费契约——
+// 帧带 seq 时按 stepId 配对去重，帧无 seq 时行为一致。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
@@ -60,18 +58,18 @@ function carrierText(feed: any, stepId?: string): string {
   return String(hit?.content ?? '');
 }
 
-describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
+describe('帧有序性：llm/delta meta.seq 步级配对去重', () => {
   it('同 stepId 回退帧（seq < 已见）整帧丢弃——重放不回退', () => {
     const feed = newFeed();
     feed.ingestFrame('loop/run-started', [meta]);
-    // 首个带 stepId 的 delta 惰性建卡（step-started 退役）
+    // 首个带 stepId 的 delta 惰性建卡
     feed.ingestFrame(...delta(7, 'A'));
     feed.ingestFrame(...delta(6, '回放')); // 回退帧：丢弃
     feed.ingestFrame(...delta(7, 'C')); // 等值不回退：照常追加
     expect(carrierText(feed, 'r1:0')).toBe('AC');
   });
 
-  it('帧无 seq（旧后端）：缺席回落，行为与现状完全一致', () => {
+  it('帧无 seq：缺席回落，行为一致', () => {
     const feed = newFeed();
     feed.ingestFrame(...delta(undefined, '旧'));
     feed.ingestFrame(...delta(undefined, '后端'));
@@ -82,7 +80,7 @@ describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
     const feed = newFeed();
     // 先用带 stepId 的空载荷 delta 建本步载体（keyless 帧回落 lastStreaming 的前提）
     feed.ingestFrame(...emptyDelta('r1:0'));
-    // stepId 缺席（旧式帧）时即使 seq 回退也不丢弃——回落启发式路径
+    // stepId 缺席时即使 seq 回退也不丢弃——回落启发式路径
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, seq: 5 } }, { delta: 'x' }]);
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, seq: 4 } }, { delta: 'y' }]);
     expect(carrierText(feed)).toBe('xy');
@@ -110,7 +108,7 @@ describe('B2 帧有序性：llm/delta meta.seq 步级配对去重', () => {
     expect(carrierText(feed, 'r1:0')).toBe('A');
   });
 
-  describe('step/journaled 锚语义（B2 durable 锚帧——原 ledger/step-journaled 职责）', () => {
+  describe('step/journaled 锚语义（durable 锚帧）', () => {
     it('锚帧补记水位：晚到的回退 delta 被丢，等值照常（落入新载体）', () => {
       const feed = newFeed();
       // delta 先行（生产时序：delta 全部到完后步行才落盘投影）

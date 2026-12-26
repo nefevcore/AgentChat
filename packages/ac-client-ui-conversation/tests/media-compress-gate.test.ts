@@ -1,6 +1,6 @@
 // ============================================================
-// media.ts 客户端压缩触发门（cr-1468：像素维度补触发——小字节超长截图
-// 也进压缩）。createImageBitmap 垫片注入尺寸；canvas 路径不在测面。
+// media.ts 客户端压缩触发门：字节门之外按像素维度补触发——小字节超长
+// 截图也进压缩。createImageBitmap 垫片注入尺寸；canvas 路径不在测面。
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { maybeCompressImage } from '../client/media.ts';
@@ -16,7 +16,7 @@ function pngFile(bytes: number): File {
   return new File([new Uint8Array(bytes)], 'shot.png', { type: 'image/png' });
 }
 
-describe('maybeCompressImage 触发门（cr-1468）', () => {
+describe('maybeCompressImage 触发门', () => {
   it('小字节 + 任一边超 8192：进压缩路径（不原样返回——scale < 1 需重采样）', async () => {
     stubBitmap(900, 20000); // 超长截图形态
     const f = pngFile(50 * 1024); // 50KB——字节门放行但像素门拦截

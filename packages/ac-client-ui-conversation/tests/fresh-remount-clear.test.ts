@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-conversation/tests/fresh-remount-clear.test.ts ——
-// fresh（新会话首条发送）重挂载链路回归（cr-867）
+// fresh（新会话首条发送）重挂载链路回归
 //
 // fresh 独有链路：首条发送 → feed 立即 append → isSingleFresh 同步翻转
 // → fresh ChatInput 卸载 → 常规 ChatInput 重挂载（fresh-card 居中形态
@@ -143,8 +143,8 @@ describe('B. fresh 卸载暂存读现势（组合中切走视角，未发送）'
     setComposing(t.ed, true);
     t.ed.view.dispatch(t.ed.state.tr.insertText('首条消息', 1));
     const sent = t.takeText();
-    expect(sent).toBe('首条消息'); // send 读真值（cr-850）
-    // send 出口 clear（cr-867）：flush + 作废 pending（doc 清空用 setContent 等价）
+    expect(sent).toBe('首条消息'); // send 读真值
+    // send 出口 clear：flush + 作废 pending（doc 清空用 setContent 等价）
     t.ed.commands.setContent('<p></p>', { emitUpdate: false });
     setComposing(t.ed, false);
     t.ed.view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));

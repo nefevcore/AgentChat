@@ -1,7 +1,7 @@
 // ============================================================
-// chain-label.test.ts —— 链栏 label 派生（cr-1667：自 TurnDisplayItem computed
-// 抽出的纯函数）。覆盖耗时三级回落（直播校准锚 / runMs / 时间戳差）、
-// 正则回落退役、速率成对口径、合并计数、收束标注取全量步、段序。
+// chain-label.test.ts —— 链栏 label 派生（chainLabelOf 纯函数）。
+// 覆盖耗时三级回落（直播校准锚 / runMs / 时间戳差）、不反解步 label 文案、
+// 速率成对口径、合并计数、收束标注取全量步、段序。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { chainLabelOf } from '../client/Message/chainLabel.ts';
@@ -51,7 +51,7 @@ describe('chainLabelOf：耗时三级回落', () => {
     expect(label(steps)).toBe('思考过程 · 2 步 · 用时 1m13s');
   });
 
-  it('正则回落退役（cr-1667）：时间戳差为 0 时不从步 label 文案反解「用时 N 秒」', () => {
+  it('时间戳差为 0 时不从步 label 文案反解「用时 N 秒」', () => {
     expect(label([step({ label: '已思考（用时 12 秒）' })])).toBe('思考过程 · 1 步');
   });
 });

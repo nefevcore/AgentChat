@@ -1,5 +1,5 @@
 // ============================================================
-// restore-pending-flight.test.ts —— pending 交互恢复在途共享（cr-1776）：
+// restore-pending-flight.test.ts —— pending 交互恢复在途共享：
 // 首屏 init 直发 + onOpen 同拍只发一趟 interaction/list；一趟载荷按 kind
 // 分发两列（approval / ask_questions）；落定后再触发（onOpen / resync）
 // 发新航班。
@@ -61,7 +61,7 @@ function setup(rpc: ReturnType<typeof recordingRpc>) {
   return { roster, core };
 }
 
-describe('pending 恢复在途共享（cr-1776）', () => {
+describe('pending 恢复在途共享', () => {
   it('首屏 init 直发 + onOpen 同拍只发一趟 interaction/list；一趟载荷按 kind 分发两列；落定后 onOpen 再发是新航班', async () => {
     const rpc = recordingRpc();
     rpc.arm([approvalRow('apr-1', 2000), askRow('ask-1', 1000)]);

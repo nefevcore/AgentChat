@@ -1,17 +1,17 @@
 // ============================================================
-// inject-run-anchoring.test.ts —— P3-4 直播挂靠并轨（cr-1285）
+// inject-run-anchoring.test.ts —— 注入卡直播挂靠：按 run 键挂靠
 //
-// 验证目标（§四 P3-4）：注入卡挂靠三路径（刷新 / 直播 / 上翻）恒同。
+// 注入卡挂靠三路径（刷新 / 直播 / 上翻）恒同。
 // 双拍同形断言：同一注入事实——直播帧行（带 run 键）与刷新投影行
 //（journal-inject 落账带 run）——经 buildTurns 产出恒同挂靠（轮 +
-// afterStep）。旧后端帧（无 run 键）回落位置启发不回归。
+// afterStep）。无 run 键的后端帧回落位置启发。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
 import { toHistoryMessages } from '../client/historyApi.ts';
 import { readFallbackProbes, resetFallbackProbes } from '../client/fallback-probes.ts';
 
-/** 直播注入行（showEventNotice 产物同形——cr-1285 起带 runId） */
+/** 直播注入行（showEventNotice 产物同形，带 runId） */
 const liveInj = (id: string, ts: number, runId?: string) => ({
   id, role: 'event', content: '已加载技能 demo', agent_id: 'system', timestamp: ts,
   source: { kind: 'skill' }, contextContent: '<system-reminder>技能正文</system-reminder>',
@@ -24,7 +24,7 @@ const step = (id: string, ts: number, runId: string, persistedMsgId: string) => 
   toolCalls: [], runId, stepId: runId + ':0', persistedMsgId,
 } as never);
 
-describe('P3-4 run 键挂靠：直播卡挂到归属 run 的轮（按键不猜）', () => {
+describe('run 键挂靠：直播卡挂到归属 run 的轮（按键不猜）', () => {
   it('run 中途注入（帧行 run 键在场，卡在步1 与步2 之间）→ afterStep=1', () => {
     resetFallbackProbes();
     const turns = buildTurns([
@@ -64,7 +64,7 @@ describe('P3-4 run 键挂靠：直播卡挂到归属 run 的轮（按键不猜�
     expect(readFallbackProbes()['inject-run-miss']).toEqual({ hits: 1, rows: 1 });
   });
 
-  it('旧后端帧（无 run 键）回落位置启发——行为不回归', () => {
+  it('无 run 键帧：回落位置启发', () => {
     resetFallbackProbes();
     const turns = buildTurns([
       step('s1', 1000, 'run1', 'a1'),
@@ -76,7 +76,7 @@ describe('P3-4 run 键挂靠：直播卡挂到归属 run 的轮（按键不猜�
   });
 });
 
-describe('P3-4 双拍同形：直播行与刷新投影行恒同挂靠', () => {
+describe('双拍同形：直播行与刷新投影行恒同挂靠', () => {
   // 同一注入事实两形态：
   //   直播 = session/context-injected 帧行（run 键 + agent_id=system）
   //   刷新 = journal-inject 投影行（run 归口 + ts 恢复落盘位）

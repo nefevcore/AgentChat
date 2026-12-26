@@ -1,5 +1,5 @@
 // ============================================================
-// agent-tickets.test.ts —— lead 票宿主侧只读面纯函数（cr-1976 通用任务账第二批 B）
+// agent-tickets.test.ts —— lead 票宿主侧只读面纯函数
 //   · ticketFilesOf：by leadId / 全局；跳过 .anchors.json 与 .tmp 与子目录；目录缺席 = 空；leadId 含路径组件 fail-loud
 //   · listAgentTickets：TaskView 形状；conversation / status / waiting / active 过滤；等人置顶 + 盘面时刻新→旧；
 //     limit + omitted；计数按截断前；坏文件跳过不殃及；指纹缓存（同指纹不重读 / 变即重读 / 全局扫清未见键）；digest
@@ -53,7 +53,7 @@ function seedTicket(lead: string, id: string, patch: Record<string, unknown> = {
 
 const ids = (tasks: TaskView[]): string[] => tasks.map((t) => t.ticketId);
 
-describe('ticketFilesOf（cr-1976）：枚举 / 跳过 / 缺席 / 词形', () => {
+describe('ticketFilesOf：枚举 / 跳过 / 缺席 / 词形', () => {
   it('by leadId 只扫一域；全局枚举 agents/<id>/tickets/；跳过 .anchors.json / .tmp / 子目录；目录缺席 = 空', () => {
     seedTicket('alpha', 'a-1');
     seedTicket('beta', 'b-1');
@@ -72,7 +72,7 @@ describe('ticketFilesOf（cr-1976）：枚举 / 跳过 / 缺席 / 词形', () =>
   });
 });
 
-describe('listAgentTickets（cr-1976）：视图 / 过滤 / 排序 / 截断 / 计数', () => {
+describe('listAgentTickets：视图 / 过滤 / 排序 / 截断 / 计数', () => {
   it('TaskView = Ticket 原字段 + leadId / updatedAt(= mtimeMs) / waiting；by leadId / 全局；conversation 过滤按派活会话键', () => {
     seedTicket('alpha', 'a-1', {}, T1);
     seedTicket('alpha', 'a-2', { dispatches: [{ requestId: 'r', conversationId: 'conv-other', delivery: 'queue', round: 1 }] }, T2);
@@ -125,7 +125,7 @@ describe('listAgentTickets（cr-1976）：视图 / 过滤 / 排序 / 截断 / �
     expect(listAgentTickets(ROOT, { limit: 7 }).tasks).toHaveLength(7);
     expect(listAgentTickets(ROOT, { limit: 0 }).tasks).toHaveLength(50);
     expect(listAgentTickets(ROOT, { limit: Number.NaN }).tasks).toHaveLength(50);
-    expect(listAgentTickets(ROOT, { limit: -1 }).tasks).toHaveLength(50); // 负值按缺省（验收 Low-1：此前 slice 负截断）
+    expect(listAgentTickets(ROOT, { limit: -1 }).tasks).toHaveLength(50); // 负值按缺省（不得落到 slice 负索引截断）
   });
 
   it('坏文件跳过不殃及（JSON 撕裂 / 形状不对 / 非对象）；readTicketAt 对坏文件 / 不可达 = null', () => {
@@ -143,7 +143,7 @@ describe('listAgentTickets（cr-1976）：视图 / 过滤 / 排序 / 截断 / �
     expect(listAgentTickets(ROOT).total).toBe(1);
   });
 
-  it('指纹缓存 (size, mtimeMs)：同指纹不重读（盘面已坏仍回缓存值）；指纹变即重读；全局扫清未见键——文件删除后不再列出', () => {
+  it('指纹缓存 (size, mtimeMs)：同指纹不重读（盘面已坏仍回缓存值）；指纹变即重读；全局扫清未见键——文件删除后从列表消失', () => {
     const file = seedTicket('alpha', 'a-1', {}, T1);
     expect(listAgentTickets(ROOT).tasks[0]!.status).toBe('working');
     // 同字节长（UTF-8 字节数——票面含中文）+ 同 mtime 的坏内容：指纹未变 → 不重读
@@ -161,7 +161,7 @@ describe('listAgentTickets（cr-1976）：视图 / 过滤 / 排序 / 截断 / �
     const back = listAgentTickets(ROOT).tasks[0]!;
     expect(back.status).toBe('working');
     expect(back.updatedAt).toBe(T1 + 2000);
-    // 删除后：全局扫清缓存键 → 不再列出
+    // 删除后：全局扫清缓存键 → 从列表消失
     fs.rmSync(file);
     expect(listAgentTickets(ROOT).tasks).toEqual([]);
   });
@@ -181,7 +181,7 @@ describe('listAgentTickets（cr-1976）：视图 / 过滤 / 排序 / 截断 / �
   });
 });
 
-describe('readAgentTicket（cr-1976）：tasks/get 口径', () => {
+describe('readAgentTicket：tasks/get 口径', () => {
   it('全 id 精确 / 末段唯一命中（限本 lead 域）；多义报错列 id（要全 id）；不存在 / 空 id 报错；leadId 含路径组件 fail-loud', () => {
     const file = seedTicket('alpha', 'aaaa-1111-xxxx', {}, T1);
     seedTicket('alpha', 'bbbb-2222-xxxx');
@@ -204,7 +204,7 @@ describe('readAgentTicket（cr-1976）：tasks/get 口径', () => {
   });
 });
 
-describe('isTicketActive / isTicketWaiting / ticketStatusOf（cr-1976）：壳 active() 同谓词 + status 入参归一', () => {
+describe('isTicketActive / isTicketWaiting / ticketStatusOf：壳 active() 同谓词 + status 入参归一', () => {
   const ticket = (status: string, blockers: number): Ticket => ({
     ticketId: 't', scope: { channel: 'agent', openid: 'a' }, status: status as Ticket['status'], round: 1, origin: [], decision: 'x',
     dispatches: [], blockers: Array.from({ length: blockers }, () => ({ interactionId: 'd', requestId: 'r' })), interventions: [], createdAt: 1,

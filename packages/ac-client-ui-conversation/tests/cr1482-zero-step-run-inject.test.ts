@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1482-zero-step-run-inject.test.ts —— 零步 run 注入卡挂靠
+// 零步 run 注入卡挂靠
 //
 // 场景：error 收束的 run（空终稿行——content/thinking/toolCalls 皆空，
 // 零步产出）在窗口内夹在「注入卡之后、后续正常轮之前」。其注入卡不得
@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { buildTurns } from '../client/feed.ts';
 import { readFallbackProbes, resetFallbackProbes } from '../client/fallback-probes.ts';
 
-/** 注入 event 行（帧行 run 键同形——cr-1285） */
+/** 注入 event 行（与帧行 run 键同形） */
 const liveInj = (id: string, ts: number, runId: string) => ({
   id, role: 'event', content: '[当前时间] x', agent_id: 'system', timestamp: ts,
   source: { kind: 'datetime' }, contextContent: '[当前时间] x', runId,
@@ -25,7 +25,7 @@ const step = (id: string, ts: number, runId: string, text: string) => ({
   id, role: 'agent', content: text, agent_id: 'a', timestamp: ts, runId,
 } as never);
 
-describe('cr-1482：零步 run（error 收束空终稿行）的注入卡挂靠', () => {
+describe('零步 run（error 收束空终稿行）的注入卡挂靠', () => {
   it('空终稿行不计「run 在窗」——卡剥键挂后续轮头，不 defer 不漂尾', () => {
     resetFallbackProbes();
     const turns = buildTurns([

@@ -1,5 +1,5 @@
 // ============================================================
-// feed-view-mode-reset.test.ts —— 切档清场（cr-1331）
+// feed-view-mode-reset.test.ts —— 切档清场
 //
 // 换投影 = 换血：首屏只拉 HISTORY_PAGE_SIZE 条，其余靠 mergeHistory 保留
 // 本地行——不先清场会让轨迹档带 steps 的行残留在 IM 档（折叠链照显）。
@@ -16,7 +16,7 @@ function spyRpc() {
 }
 const DIRECT = 'pair:alpha|user';
 
-describe('cr-1331：切档清场', () => {
+describe('切档清场', () => {
   it('setViewMode 换档清空旧投影行（带 steps 的轨迹行不残留到 IM 档）', async () => {
     const rpc = spyRpc();
     const feed = feedCore.createFeedCore(rpc as never, () => new RosterCore());

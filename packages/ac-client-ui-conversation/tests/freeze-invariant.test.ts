@@ -1,13 +1,13 @@
 // ============================================================
-// freeze-invariant.test.ts —— cr-1292 冻结消息 reactive invariant
+// freeze-invariant.test.ts —— 冻结消息的 reactive invariant
 //
-// 复现链（restart_host converge 重拉时视角宿主崩溃退位的根因）：
+// 崩溃链：
 //   直播占位（普通对象）→ 写入 dialogs 深层 reactive（ref 深包装）
-//   → mergeHistory L941 rawMessages = nextRaw.map(freezeMsg)
-//   → freezeMsg 冻结的是【vue proxy】（属性只读不可配置）
+//   → mergeHistory rawMessages = nextRaw.map(freezeMsg)
+//   → freezeMsg 若冻结【vue proxy】（属性只读不可配置）
 //   → 后续经 reactive 容器读 toolCalls：get trap 返回深层包装 ≠ 原值
 //   → Proxy invariant TypeError（'get' on proxy）
-// 修复 = freezeMsg 剥壳（__v_raw 鸭子法）再冻结。
+// 判据 = freezeMsg 先剥壳（__v_raw 鸭子法）再冻结。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { ref, reactive } from 'vue';
@@ -19,7 +19,7 @@ const liveMsg = (id: string, withTools = true): ChatMessage => ({
   ...(withTools ? { toolCalls: [{ id: 'tc-' + id, name: 'read', arguments: '{}', result: '' } as never] } : {}),
 } as ChatMessage);
 
-describe('cr-1292 freezeMsg 剥 reactive 壳', () => {
+describe('freezeMsg 剥 reactive 壳', () => {
   it('冻结 vue reactive proxy 引用后，深层 reactive 读取不抛 invariant', () => {
     // dialogs 深层 reactive（ref 深包装——feed-core 真实形态）
     const dialogs = ref<Record<string, { rawMessages: ChatMessage[] }>>({});
@@ -29,7 +29,7 @@ describe('cr-1292 freezeMsg 剥 reactive 壳', () => {
     d.rawMessages = [liveMsg('m1')];
     const proxied = d.rawMessages[0] as unknown as { __v_raw?: unknown };
     expect(proxied.__v_raw).toBeDefined(); // 前置：确认确实是 reactive proxy
-    // merge 写回（freezeMsg 旧实现 = Object.freeze(proxy) 即崩溃形态）
+    // merge 写回（Object.freeze(proxy) 即崩溃形态）
     const merged = [liveMsg('m0'), d.rawMessages[0]];
     d.rawMessages = merged.map(freezeMsg);
     // 崩溃点复现路径：经 reactive 容器读 toolCalls（buildTurns empty 判定同款）
@@ -53,7 +53,7 @@ describe('cr-1292 freezeMsg 剥 reactive 壳', () => {
     expect(freezeMsg(plain)).toBe(plain);
   });
 
-  it('cr-1293 收口换身经 freezeMsg：收口后消息仍冻结（入位不变量不撕开）', () => {
+  it('收口换身经 freezeMsg：收口后消息仍冻结（入位不变量不撕开）', () => {
     const msgs: ChatMessage[] = [
       liveMsg('m10'), // 会被 freezeMsg 冻结吗——直接构造冻结输入
     ];
@@ -66,7 +66,7 @@ describe('cr-1292 freezeMsg 剥 reactive 壳', () => {
     expect(() => { (msgs[0] as { content: string }).content = 'tampered'; }).toThrow();
   });
 
-  it('cr-1293 工具卡收口（closeRunningToolCalls）换身同冻结', () => {
+  it('工具卡收口（closeRunningToolCalls）换身同冻结', () => {
     const msgs: ChatMessage[] = [freezeMsg({
       ...liveMsg('m11'),
       toolCalls: [{ id: 'tc1', name: 'read', arguments: '{}', result: '', running: true } as never],

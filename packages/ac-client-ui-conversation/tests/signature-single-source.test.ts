@@ -1,9 +1,7 @@
 // ============================================================
-// signature-single-source.test.ts —— P3-2 keyed store 派生回归
-//（cr-1282；前史：P1-1 cr-1267 签名单源化 + P1-2 cr-1268 滚动哈希——
-//  随签名系统整体退役，本文件改锁引用 diff 派生行为）。
-// 覆盖锁退役依据：Object.freeze 构造性防线取代字段枚举——任何未换身的
-// 原地变异当场 throw（冻结对象只读），不存在「漏枚举字段静默 stale」。
+// signature-single-source.test.ts —— keyed store 引用 diff 派生锁
+// Object.freeze 构造性防线替代字段枚举——任何未换身的原地变异当场 throw
+// （冻结对象只读），不存在「漏枚举字段静默 stale」。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 
@@ -15,7 +13,7 @@ beforeAll(async () => {
 
 const t0 = Date.parse('2026-01-01T00:00:00Z');
 
-describe('P3-2 deriveTurns 引用 diff（cr-1282）', () => {
+describe('deriveTurns 引用 diff', () => {
   it('前缀引用相同 ⇒ 前缀 Turn 对象身份复用（props 稳定）', () => {
     const mk = (id: string, content: string, streaming = false) => ({
       id, role: 'agent' as const, content, timestamp: t0, agent_id: 'a', isStreaming: streaming,

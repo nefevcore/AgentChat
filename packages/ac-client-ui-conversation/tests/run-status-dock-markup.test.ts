@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // ============================================================
-// run-status-dock-markup.test.ts —— 状态指示视觉契约（cr-769 起）
+// run-status-dock-markup.test.ts —— 状态指示视觉契约
 // 锁四件：无壳（不挂 DockCard）、整行一条色域、文案独占 live region
-// （计时不进播报面）、error 停摆档；另锁色域的双层配方（cr-791）。
+// （计时不进播报面）、error 停摆档；另锁色域的双层配方。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -49,13 +49,13 @@ describe('RunStatusDock 视觉契约', () => {
     const root = mount({ kind: 'tooling', sinceMs: Date.now() - 5000 });
     const signal = root.querySelector('.run-signal');
     expect(signal?.classList.contains('phase-tooling')).toBe(true);
-    // 计时格式 = feed.ts fmtElapsed「5s」（cr-1985：与链栏 / 思考 / 工具卡同一写法，原「5 秒」退役）
+    // 计时格式 = feed.ts fmtElapsed「5s」（与链栏 / 思考 / 工具卡同一写法）
     expect(signal?.querySelector('.rs-clock')?.textContent).toMatch(/^\d+s$/);
     expect(signal?.querySelector('.rs-status')).not.toBeNull();
     expect(signal?.querySelector('.rs-dot')?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('【cr-840】waiting 相位对：connecting/spawning 各有相位类与文案', () => {
+  it('waiting 相位对：connecting/spawning 各有相位类与文案', () => {
     const conn = mount({ kind: 'connecting', sinceMs: Date.now() - 3000 });
     expect(conn.querySelector('.run-signal')?.classList.contains('phase-connecting')).toBe(true);
     expect(conn.querySelector('[role="status"]')?.textContent).toBe('正在连接服务器…');
@@ -64,7 +64,7 @@ describe('RunStatusDock 视觉契约', () => {
     expect(spn.querySelector('[role="status"]')?.textContent).toBe('正在启动 Agent 壳…');
   });
 
-  it('顺序 = 文案在前、计时在后（cr-782：时间只是注脚）', () => {
+  it('顺序 = 文案在前、计时在后（时间只是注脚）', () => {
     const root = mount({ kind: 'replying', sinceMs: Date.now() - 8000 });
     const kids = Array.from(root.querySelector('.rs-line')?.children ?? []);
     expect(kids[0]?.classList.contains('rs-status')).toBe(true);
@@ -85,7 +85,7 @@ describe('RunStatusDock 视觉契约', () => {
     expect(line?.querySelector('.rs-clock')).not.toBeNull();
     expect(line?.querySelector('.rs-status')).not.toBeNull();
     // 容器自身只有 rs-line 一个类（透明的前提：无卡族/pill/壳类）；
-    // 色域收敛到 .rs-line::before 一条（cr-786：不再是文案区/计时区两块）
+    // 色域收敛到 .rs-line::before 一条（不分文案区 / 计时区）
     expect(line?.className).toBe('rs-line');
     expect(root.querySelector('.rs-status')?.className).toBe('rs-status');
     expect(root.querySelector('.rs-clock')?.className).toBe('rs-clock');
@@ -100,17 +100,17 @@ describe('RunStatusDock 视觉契约', () => {
   });
 });
 
-describe('相位色令牌化（cr-1985，承 cr-773 组件私有 --tone 裁决）', () => {
+describe('相位色令牌化', () => {
   it('--tone 全部引 tokens.css --phase-*-rgb，组件内零硬编码 RGB 三元组', () => {
     expect(source).not.toMatch(/--tone:\s*\d{1,3},\s*\d{1,3},\s*\d{1,3}/);
     // 缺省 + 8 相位 = 9 处引用
     expect(source.match(/--tone: var\(--phase-[a-z]+-rgb\)/g)?.length).toBe(9);
-    // 亮极下潜归 tokens.css Aurora 块——组件不再自写 html.light 色相覆盖
+    // 亮极下潜归 tokens.css Aurora 块——组件不自写 html.light 色相覆盖
     expect(source).not.toMatch(/html\.light\) \.phase-/);
   });
 });
 
-describe('色域配方（cr-791 双层）', () => {
+describe('色域配方（双层）', () => {
   it('::before 是双层背景：色相层在上、底色层在下', () => {
     const block = source.match(/\.rs-line::before\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
     expect(block).toMatch(/background:\s*\n?\s*linear-gradient/);
@@ -121,7 +121,7 @@ describe('色域配方（cr-791 双层）', () => {
     expect(block).toContain('var(--rs-base)');
   });
 
-  it('底色走令牌而不是硬编码 white（cr-773 的同一条教训：暗色下白块会毁掉对比度）', () => {
+  it('底色走令牌而不是硬编码 white（暗色下白块会毁掉对比度）', () => {
     expect(source).toContain('--rs-base: var(--bg-base)');
     const block = source.match(/\.rs-line::before\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
     expect(block).not.toMatch(/\bwhite\b/);

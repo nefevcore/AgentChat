@@ -1,7 +1,7 @@
 // ============================================================
-// run-status-dock.test.ts —— 会话状态推导纯函数（cr-744）
+// run-status-dock.test.ts —— 会话状态推导纯函数
 // 覆盖：七态全分支 + 组合判据（边界帧丢失窗口不漏判）+ 整体耗时
-// 起点（末条 viewer ts）+ 中文耗时格式 + 错误优先级。
+// 起点（末条 viewer ts）+ 错误优先级。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { deriveRunStatus, lastViewerTs, type RunStatusDialog } from '../client/runStatus.ts';
@@ -31,7 +31,7 @@ describe('deriveRunStatus（七态推导）', () => {
     expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'waking', sinceMs: 42 });
   });
 
-  it('【waking 细分·cr-840】wire 断开 → connecting（连接 host 等待）', () => {
+  it('【waking 细分】wire 断开 → connecting（连接 host 等待）', () => {
     const d = dialog({
       streaming: true,
       rawMessages: [
@@ -46,7 +46,7 @@ describe('deriveRunStatus（七态推导）', () => {
       .toEqual({ kind: 'waking', sinceMs: 42 });
   });
 
-  it('【waking 细分·cr-840】宿主 inflight 含目标 agent → spawning（启动 shell 等待）', () => {
+  it('【waking 细分】宿主 inflight 含目标 agent → spawning（启动 shell 等待）', () => {
     const d = dialog({
       streaming: true,
       rawMessages: [
@@ -78,11 +78,11 @@ describe('deriveRunStatus（七态推导）', () => {
       runStartAt: 100,
       rawMessages: [{ role: 'agent', agent_id: 'user', timestamp: 42 }],
     });
-    // cr-1187：锚 = max(viewer ts, runStartAt)——run 启动晚于发送，取后者
+    // 锚 = max(viewer ts, runStartAt)——run 启动晚于发送，取后者
     expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'calling', sinceMs: 100 });
   });
 
-  it('【cr-1187】机制触发 run（runStartAt 远晚于末条 viewer 消息——timer/归档整理无新 viewer 行）→ 锚定 run 启动时刻，不再显示数十小时陈旧读数', () => {
+  it('机制触发 run（runStartAt 远晚于末条 viewer 消息——timer/归档整理无新 viewer 行）→ 锚定 run 启动时刻，不显示数十小时陈旧读数', () => {
     const now = Date.now();
     const d = dialog({
       streaming: true,
@@ -92,7 +92,7 @@ describe('deriveRunStatus（七态推导）', () => {
     expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'calling', sinceMs: now - 5000 });
   });
 
-  it('【cr-1187】用户后到消息晚于 runStartAt（排队/插话）→ 锚定 viewer 发送时刻（2026-10-28 裁决语义不变）', () => {
+  it('用户后到消息晚于 runStartAt（排队/插话）→ 锚定 viewer 发送时刻', () => {
     const now = Date.now();
     const d = dialog({
       streaming: true,
@@ -198,7 +198,7 @@ describe('deriveRunStatus（七态推导）', () => {
 
   it('【权威判死】authoritativeActive=false + 本地在途 + 静默超 20s → hidden（死行收束）', () => {
     // shell stats 说不在跑 + 本地 20s 无新帧 = 死行（后端重启/刷新窗口）——
-    // 权威对账替代启发式死行判别（cr-756）
+    // 权威对账替代启发式死行判别
     const d = dialog({
       streaming: true,
       rawMessages: [
@@ -225,8 +225,8 @@ describe('deriveRunStatus（七态推导）', () => {
   });
 });
 
-describe('相位旁带（cr-1488：IM 档无载体时的相位源）', () => {
-  // IM 档直播帧不建行（cr-1331/1336）——载体判据无源，相位戳是唯一来源
+describe('相位旁带（IM 档无载体时的相位源）', () => {
+  // IM 档直播帧不建行——载体判据无源，相位戳是唯一来源
   it('无载体 + phase 戳 → 对应相位（IM 档主路径）', () => {
     const d = dialog({ streaming: true, runStartAt: 100, phase: 'thinking' });
     expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'thinking', sinceMs: 100 });
@@ -254,7 +254,7 @@ describe('相位旁带（cr-1488：IM 档无载体时的相位源）', () => {
       .toEqual({ kind: 'hidden' });
   });
 
-  it('cr-1488：刷新窗口 runStartAt 缺席但 run 已诞生 → calling（不是「唤醒中」）', () => {
+  it('刷新窗口 runStartAt 缺席但 run 已诞生 → calling（不是「唤醒中」）', () => {
     // 刷新/切档后 run-started 不重放 → runStartAt 缺席；此时 run 可能已跑很久
     const d = dialog({
       streaming: true,
@@ -265,7 +265,7 @@ describe('相位旁带（cr-1488：IM 档无载体时的相位源）', () => {
       .toEqual({ kind: 'calling', sinceMs: 42 });
     // 权威尚未答 → 维持 waking（不猜）
     expect(deriveRunStatus(d, '', 'info', undefined)).toEqual({ kind: 'waking', sinceMs: 42 });
-    // 仅 spawning 命中（壳在拉、run 未诞生）→ 不得判 calling（cr-887 语义：仍是冷启动窗）
+    // 仅 spawning 命中（壳在拉、run 未诞生）→ 不得判 calling（仍是冷启动窗）
     expect(deriveRunStatus(d, '', 'info', true, Date.now(), { authoritativeRun: false }))
       .toEqual({ kind: 'waking', sinceMs: 42 });
     expect(deriveRunStatus(d, '', 'info', true, Date.now(), {
@@ -287,6 +287,4 @@ describe('辅助函数', () => {
     expect(lastViewerTs(dialog({ rawMessages: [{ role: 'agent', agent_id: 'user', timestamp: 5 }, { role: 'agent', agent_id: 'user', timestamp: 9 }] }))).toBe(9);
     expect(lastViewerTs(dialog({ rawMessages: [{ role: 'agent', agent_id: 'alpha', timestamp: 5 }] }))).toBe(0);
   });
-  // formatDurationCn 用例随函数一并退役（cr-1985：耗时格式统一 feed.ts fmtElapsed，
-  // 其用例住 feed 测试）
 });

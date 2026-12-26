@@ -5,15 +5,15 @@ import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { useClientContext } from 'ac-client-runtime';
 import { useFeedStore, offlineRpc } from './feedStore.ts';
 import { fetchPools } from 'ac-client-ui-agents/client/api';
-// 池模型归一化经 ui-llm-pool（2026-09-11 语义归位：池域词汇——模型菜单
-// 消费；base→domain 契约词汇边，白名单显式裁决）
+// 池模型归一化经 ui-llm-pool（池域词汇——模型菜单消费；
+// base→domain 契约词汇边，白名单显式裁决）
 import { discoverPoolModels, poolModelEntries, poolModelGroups, poolModelReachable } from 'ac-client-ui-llm-pool/client/api';
 import { VIEWER_ID } from './viewer.ts';
 import type { FileAttachment } from './types.ts';
 import type { SingleSession } from 'ac-client-ui-singles/client';
 import type { ComposerHintOwnerData } from './useConversationIdentity.ts';
 
-// cr-1058 草稿哨兵：字面量内联（本体住 singles/client/pending.ts）。跨包值导入
+// 草稿哨兵：字面量内联（本体住 singles/client/pending.ts）。跨包值导入
 // 会造 bundle 模块环 conversation → singles → conversation——模块系统 CJS 环
 // fail-loud；对拍防线住 singles 侧 draft-single.test.ts（静态读源对拍内联副本）。
 const PENDING_SINGLE_ID = '__pending__';
@@ -56,7 +56,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 发送完成——消息已上屏/交出（默认 store.sendMessage 或自定义 onSend
    *  返回后触发；忙态 Enter 排队不上屏则不触发）：宿主据此让消息区立即
-   *  贴底（cr-1536：发送 = 「我要看最新」的显式意图） */
+   *  贴底（发送 = 「我要看最新」的显式意图） */
   (e: 'sent'): void;
 }>();
 
@@ -73,33 +73,32 @@ const wsLoaded = computed(() => wsBoard?.loaded.value ?? false);
 const feed = useFeedStore();
 const uiStore = useUiStore();
 const inputText = ref('');
-/** 输入卡根元素（cr-789：本件是多根 fragment 组件——fresh 顶行 + 输入卡
+/** 输入卡根元素（本件是多根 fragment 组件——fresh 顶行 + 输入卡
  *  两根，$el 是占位文本节点而非元素；父视图测输入卡上缘（ConversationView
  *  composer 测高）经 defineExpose 显式取，不走 $el） */
 const cardEl = ref<HTMLElement | null>(null);
 defineExpose({ cardEl });
-/** 思考强度：初值取默认会话设置（effortDefault；''=关闭思考；P4：取代独立"深度思考" toggle） */
+/** 思考强度：初值取默认会话设置（effortDefault；''=关闭思考） */
 const reasoningEffort = ref<ComposeEffort>(effortDefault());
-//（cr-1082：快捷提权选档随 access 轴退役——持久授权正路 = 会话键
-// approval=allow（「实验性 → 工具审批」档）或 Agent settings onAsk）
-/** 工具调用模式（2026-09-17 tc-* 标签轴统一重构：与提权档位同构——
- *  Agent tags 定默认档、conv-settings.toolMode 会话覆盖）：'' = 跟随
- *  Agent（tags 档，缺省 tc-base）；'tc-base' | 'tc-programmatic' |
- *  'tc-none' = 会话覆盖。cr-1093 起**选择只改表单**——发送边界一次 patch
+// 持久授权正路 = 会话键 approval=allow（「实验性 → 工具审批」档）
+// 或 Agent settings onAsk
+/** 工具调用模式（tc-* 标签轴：Agent tags 定默认档、conv-settings.toolMode 会话覆盖）：
+ *  '' = 跟随 Agent（tags 档，缺省 tc-base）；'tc-base' | 'tc-programmatic' |
+ *  'tc-none' = 会话覆盖。**选择只改表单**——发送边界一次 patch
  *  落盘（消息边界生效，进行中的 run 不受干扰）；持久程序化 = 给 Agent 配
  *  tc-programmatic 标签。退役预设防御见 presetRetired。 */
 const toolMode = ref<'' | 'tc-base' | 'tc-programmatic' | 'tc-none'>('');
-/** 浏览器能力档（2026-09-26 CDP 化收尾——「实验性 → 浏览器」档位钮）：'' =
+/** 浏览器能力档（「实验性 → 浏览器」档位钮）：'' =
  *  跟随 Agent tags（browser-tier 抉择组，全关 = browser 不可见）；
  *  'observe'|'manipulate'|'inject' = 会话级临时授权（只升不降）；
- *  'disabled' = 本会话禁用 browser 工具。cr-1093 起选择只改表单，发送
+ *  'disabled' = 本会话禁用 browser 工具。选择只改表单，发送
  *  边界一次 patch 落盘（browserTier 键——web-tools 分层门禁消费，全形态
  *  会话含 singles sid 生效）。 */
 const browserTier = ref<'' | 'observe' | 'manipulate' | 'inject' | 'disabled'>('');
 const attachedFiles = ref<FileAttachment[]>([]);
 const uploading = ref(false);
 
-// ══ 会话模型选择（P6）：独立会话 = singles 覆盖；1v1 直答 = conv-settings ══
+// ══ 会话模型选择：独立会话 = singles 覆盖；1v1 直答 = conv-settings ══
 const agentMenuOpen = ref(false);
 const modelMenuOpen = ref(false);
 const toolModeMenuOpen = ref(false);
@@ -109,7 +108,7 @@ const experimentalPanel = ref<string>('root');
 /** 组合菜单下钻面板（root = 一级设置项列表；点某项下钻二级选项） */
 const agentPanel = ref<'root' | 'ws' | 'agent'>('root');
 const modelPanel = ref<'root' | 'model' | 'effort'>('root');
-/* 执行组拆分（2026-09-18：提权与工具调用模式分立两钮——组合菜单项过多，
+/* 执行组拆分（提权与工具调用模式分立两钮——组合菜单项过多，
  * 且「程序化调用模式」需要用户先单独熟悉）。单项菜单直开选项列表
  * （无下钻）：打开即档位，选择即生效，菜单保持开可连续调整。 */
 /** 模型选项源：池连接（models 发现缓存）——连接池 = 唯一事实源
@@ -117,7 +116,7 @@ const modelPanel = ref<'root' | 'model' | 'effort'>('root');
 const llmPools = ref<Record<string, Record<string, unknown>>>({});
 /** 池数据已装载（首载完成前"未配置"判定不生效——防误报） */
 const poolsLoaded = ref(false);
-/** 本地选择态（cr-1093：model/agent 侧仍是表单；1v1 model 发送边界写、
+/** 本地选择态（model/agent 侧仍是表单；1v1 model 发送边界写、
  *  singles model 走 session.json 即时写——见 selectModel 注释） */
 const selWorkspace = ref('');
 const selAgent = ref('');
@@ -139,27 +138,25 @@ const sessionLocked = computed(() => {
 });
 
 /**
- * 退役预设防御（research §十 迁移裁决）：会话登记 Agent 为
- * __programmatic__（存量实测会话以该预设身份运行）且预设目录已不含
- * 该 id → 该会话无可用 Agent 身份，续聊将 404/落空——输入框禁用 +
- * 迁移提示（历史只读保留）。
+ * 退役预设防御：会话登记 Agent 为 __programmatic__
+ *（存量会话以该预设身份运行）且预设目录已不含该 id → 该会话无可用
+ * Agent 身份，续聊将 404/落空——输入框禁用 + 迁移提示（历史只读保留）。
  */
 const presetRetired = computed(() =>
   props.single?.agentId === '__programmatic__'
   && !roster.presets.value.some(p => p.id === '__programmatic__'));
 
-/** 输入禁用 = 调用方禁用 ∪ 退役预设防御 ∪ fresh 工作区门禁（cr-1058） */
+/** 输入禁用 = 调用方禁用 ∪ 退役预设防御 ∪ fresh 工作区门禁 */
 const inputDisabled = computed(() => props.disabled || presetRetired.value || freshWsGate.value);
 
-/** fresh 工作区门禁（cr-1058）：新会话草稿位尚未选择工作区 → 锁输入，
+/** fresh 工作区门禁：新会话草稿位尚未选择工作区 → 锁输入，
  *  点编辑区直开工作区下拉（工作区是开场身份——开始会话即固化，先选后写）。
  *  判据 = 草稿 workspaceId 三态中的 undefined（未选择）：从工作区 + 号或
  *  带工作区上下文进入的草稿天然解锁；显式选「未分组」（''）或指定工作区
  *  均解锁。挂载时序：草稿身份在 ChatInput 挂载前就位（startDraft 即写
  *  pending），首帧 selWorkspace 即终值，门禁无闪锁。 */
 const freshWsGate = computed(() => {
-  // s 可能 undefined（prop 可选）—— != null 同除两空态（cr-1058 首发漏了
-  // undefined 分支，vue-tsc 18048）
+  // s 可能 undefined（prop 可选）—— != null 同时排除两空态（vue-tsc 18048）
   const s = props.single;
   return s != null
     && s.id === PENDING_SINGLE_ID
@@ -202,8 +199,8 @@ function ensureDiscovered(): void {
 }
 
 /** 会话元数据 → 本地选择态（PATCH 刷新后校准）。会话内切换工作区/
- *  Agent/模型不再清空输入草稿——草稿跟随会话而非路由配置（2026-09-11
- *  体验修复：切模型/工作区丢半截输入）。 */
+ *  Agent/模型不清空输入草稿——草稿跟随会话而非路由配置（切模型 / 工作区
+ *  不该丢半截输入）。 */
 function syncDraft() {
   selWorkspace.value = props.single?.workspaceId ?? '';
   selAgent.value = props.single?.agentId ?? '';
@@ -232,7 +229,7 @@ function currentDraftKey(): string | null {
 }
 
 // 会话身份 + 选择态校准源。草稿只在身份变化（single.id）时转场；
-// PATCH 回流（会话内切工作区/Agent/模型）不再触碰草稿——输入不丢。
+// PATCH 回流（会话内切工作区/Agent/模型）不触碰草稿——输入不丢。
 watch(() => [props.single?.id, props.single?.agentId], ([id, agent], old) => {
   // immediate 首调 old = undefined（首次无前值：prevId 取哨兵让 id 分支必胜）
   const [prevId, prevAgent] = old ?? [];
@@ -240,7 +237,7 @@ watch(() => [props.single?.id, props.single?.agentId], ([id, agent], old) => {
     const to = currentDraftKey();
     parkAndRestoreDraft(lastDraftKey.value, to);
     lastDraftKey.value = to;
-    reasoningEffort.value = effortDefault(); // 换会话回默认会话设置（cr-1689：不继承上一个会话的档位）
+    reasoningEffort.value = effortDefault(); // 换会话回默认会话设置（不继承上一个会话的档位）
   } else if (agent !== prevAgent) {
     // 会话内换 Agent：草稿保留，附件弃（上传路径按旧 Agent 目录解析）
     attachedFiles.value = [];
@@ -260,7 +257,7 @@ watch(() => feed.activeDialogId, (dialog) => {
   reasoningEffort.value = effortDefault(); // 换会话回默认会话设置（同 single 分支）
 }, { immediate: true });
 
-// 输入实时暂存（cr-847 草稿留存）：打字即存——刷新/崩溃任意时刻草稿都在
+// 输入实时暂存：打字即存——刷新/崩溃任意时刻草稿都在
 // （切换/卸载 park 已有；此 watch 补「正在打字时」的窗口）。空文本同样
 // park（清位）——发送后草稿位即清。
 watch([inputText, lastDraftKey], ([text, key]) => {
@@ -269,7 +266,7 @@ watch([inputText, lastDraftKey], ([text, key]) => {
 
 // 卸载兜底：视角切换重挂载（instance 内 inputText 随之销毁）前把当前
 // 草稿存回暂存位——切回该会话（或同视角重建）时可恢复。
-// onBeforeUnmount + 读编辑器现势（cr-867）：onUnmounted 时子组件已卸载，
+// onBeforeUnmount + 读编辑器现势：onUnmounted 时子组件已卸载，
 // 编辑器已销毁（takeText 短路空串）；组合期 v-model 又是被组合门拦滞的
 // 旧值——两者都会把草稿存成空，组合中打了一半的字丢失（fresh 首条发送
 // 后重挂载即触发）。beforeUnmount 先于子组件卸载，编辑器仍活，flush
@@ -287,11 +284,11 @@ function closeMenus(except?: 'agent' | 'model' | 'toolmode' | 'experimental') {
   if (except !== 'experimental') { experimentalMenuOpen.value = false; experimentalPanel.value = 'root'; }
 }
 
-// ── composer 下拉浮层（cr-1539）：Teleport 到 body + fixed 视口锚定 ──
+// ── composer 下拉浮层：Teleport 到 body + fixed 视口锚定 ──
 // absolute 形态坐在 .composer-stack（z-index:10）里向上弹进消息区——同层
 // 内 z-index 60..300 只在 composer 栈内比序，消息区的「回到底部」按钮（z-50）
 // / 吸顶思维链栏（z-5 以下）等任何定位元素都能压住它；栈自身又有 overflow
-// 裁剪链。与 kit Select（cr-175/184）同款裁决：浮层脱离裁剪上下文，在 body
+// 裁剪链。与 kit Select 同款裁决：浮层脱离裁剪上下文，在 body
 // 层按宿主 z + 1 比序。定位由触发按钮 rect 决定：向上弹（composer 区菜单
 // 恒向上——向下越屏底），下方空间不足翻向下；左右夹紧视口。
 const menuFloat = ref<{ x: number; y: number; down: boolean; z: number } | null>(null);
@@ -309,7 +306,7 @@ function activeMenuTrigger(): HTMLElement | null {
 function placeMenuFloat(): void {
   const tr = activeMenuTrigger()?.getBoundingClientRect();
   if (!tr) { menuFloat.value = null; return; }
-  // composer 区菜单恒向上弹（原 .up 语义：向下越屏底）；仅当上方连最小高度都
+  // composer 区菜单恒向上弹（向下越屏底）；仅当上方连最小高度都
   // 放不下且下方更宽裕时才翻向下（窄屏/fresh 居中卡顶部贴边的极端情形）
   const est = Math.min(420, window.innerHeight - 16);
   const above = tr.top - 8, below = window.innerHeight - tr.bottom - 8;
@@ -328,7 +325,7 @@ const menuFloatStyle = computed(() => {
   // 两向都显式写 top/bottom：kit .ui-dd-menu:not(.up) 配方给 top:calc(100%+6px)
   // ——不压掉会与 bottom 同设过约束（菜单被拉成 10px 高、选项溢出不可点）。
   const maxH = p.down ? window.innerHeight - p.y - 8 : p.y - 8;
-  // 宽同款夹紧（cr-1999）：placeMenuFloat 的 x 夹紧按 260 底宽估，菜单实际按内容收缩到
+  // 宽同款夹紧：placeMenuFloat 的 x 夹紧按 260 底宽估，菜单实际按内容收缩到
   // 324px+ 时右缘越过视口——末行模型名被视口切掉（非 ellipsis）。内联 maxWidth 夹到视口
   // 右缘留 8px，kit 配方上限（100vw-32 / 420）取最小；窄下来后省略由分段名承接。
   const maxW = Math.min(420, window.innerWidth - Math.max(p.x + 8, 32));
@@ -363,7 +360,7 @@ const wsLabel = computed(() =>
 
 /** 选择工作区：即时 PATCH（''=移入未分组；随时可换，不随消息锁定）。
  *  回滚校验当前值：快速连选时旧请求的迟到失败不得覆盖新选择。
- *  fresh 门禁同值穿透（cr-1058）：草稿未选择期本地回落值与「未分组」同为
+ *  fresh 门禁同值穿透：草稿未选择期本地回落值与「未分组」同为
  *  ''——同值短路会让显式选「未分组」永远写不进草稿（门禁无法解除），门禁
  *  期放行穿透照常 PATCH。 */
 function selectWorkspace(id: string) {
@@ -379,8 +376,8 @@ function selectWorkspace(id: string) {
   });
 }
 
-// toggleAgentMenu 退役（2026-09-18 身份组收口）：常规工具栏不再放身份入口，
-// fresh 顶行经 openFreshMenu 开合（单开原则同走 closeMenus）。
+// 常规工具栏不放身份入口（开场身份在 fresh 顶行设定）；fresh 顶行经
+// openFreshMenu 开合（单开原则同走 closeMenus）。
 function toggleModelMenu() {
   const next = !modelMenuOpen.value;
   closeMenus('model');
@@ -403,7 +400,7 @@ function toggleExperimentalMenu() {
 }
 
 /** 选择 Agent：即时 PATCH（''=清空待选；空会话发送前必须选；已有消息锁定禁选）。
- *  只改本会话——不写回默认会话设置（cr-1689：新会话不继承上次会话的选择）。 */
+ *  只改本会话——不写回默认会话设置（新会话不继承上次会话的选择）。 */
 function selectAgent(id: string) {
   agentMenuOpen.value = false; // 身份类选择即关整组
   agentPanel.value = 'root';
@@ -423,13 +420,13 @@ function selectAgent(id: string) {
  *  （默认 / 视觉）与 provider 品牌图标随行。 */
 const modelGroups = computed(() => poolModelGroups(llmPools.value));
 
-/** 选择模型（'' = 清除覆盖）。两域分流（contract.ts 既有裁决，cr-1093 复核）：
+/** 选择模型（'' = 清除覆盖）。两域分流（contract.ts 既有裁决）：
  *  · singles → session.json 域（updateSession）**即时写**：单条消息的信封模型
  *    取自会话上下文（chat-core deliver 带 ctx.model），延迟写会让信封与会话
  *    元数据双源（模型分流例外）。
  *  · 1v1 直答 → conv-settings 域，**只改表单**：发送边界一次 patch 落盘
  *    （deliver 侧 storedModelOf 读盘合并——写必须赶在消息出门前，发送链 await）。
- *  只改本会话——不写回默认会话设置（cr-1689）。 */
+ *  只改本会话——不写回默认会话设置。 */
 function selectModel(value: string) {
   modelPanel.value = 'root'; // 参数类选择回一级（可连续调整）
   const prev = selModel.value;
@@ -469,10 +466,9 @@ const toolModeConvKey = computed(() => {
   return agentId ? [VIEWER_ID.value, agentId].sort().join('~') : null;
 });
 
-/** 草稿位判定（cr-1084/cr-1093）：新会话未发送——真实 sid 尚未签发。
+/** 草稿位判定：新会话未发送——真实 sid 尚未签发。
  *  草稿位无服务端读面（哨兵键上可能有存量脏值，不得回显）：表单初值 =
- *  默认会话设置、基线全空；发送边界连同表单脏值一次 patch 写到签发后的真实 sid
- *  （不再有草稿暂存面与物化搬运）。 */
+ *  默认会话设置、基线全空；发送边界连同表单脏值一次 patch 写到签发后的真实 sid。 */
 const onDraft = computed(() => props.single?.id === PENDING_SINGLE_ID && singlesBoard?.isPending() === true);
 
 /** 会话键基线（读面已存值快照——'' = 无显式键）：发送边界据此 diff 出脏值 */
@@ -493,7 +489,7 @@ function dirtyConvPatch(): Record<string, string | null> | null {
   for (const def of experimentalKeys.value) keys.add(def.key);
   // singles 的 model 归 session.json 域（防双源）——不进 conv-settings patch
   if (props.single) keys.delete('model');
-  // cr-1259 immediate 键选择即写（基线已同步）——不进发送边界 patch
+  // immediate 键选择即写（基线已同步）——不进发送边界 patch
   for (const def of experimentalKeys.value) if (def.immediate) keys.delete(def.key);
   const patch: Record<string, string | null> = {};
   for (const key of keys) {
@@ -505,7 +501,7 @@ function dirtyConvPatch(): Record<string, string | null> | null {
 }
 
 /**
- * 发送边界单次写（cr-1093 消息边界生效模型）：表单脏值一次 patch 落到真实
+ * 发送边界单次写（消息边界生效）：表单脏值一次 patch 落到真实
  *  会话键——首条消息（草稿物化拿到签发 sid 后）与续聊同一条链。写失败不阻断
  *  发送：不回滚表单、不弹 toast（表单即真相，下次发送重试；消费方天然回落
  *  兜底）。成功 = 基线追平 + bump 装配面快照（预览/估算面重取）。
@@ -513,12 +509,12 @@ function dirtyConvPatch(): Record<string, string | null> | null {
 async function flushConvSettings(conversationId: string | null, draftKey?: string): Promise<void> {
   if (!conversationId || !rpc) return;
   let patch = dirtyConvPatch();
-  // 草稿位暂存的 immediate 键合入（cr-1263）：dirtyConvPatch 排除了 immediate
-  // 键，草稿期的值（显式选择 / cr-1692 默认播种）只活在暂存里——此处是其
+  // 草稿位暂存的 immediate 键合入：dirtyConvPatch 排除了 immediate
+  // 键，草稿期的值（显式选择 / 默认播种）只活在暂存里——此处是其
   // 唯一落盘出口（覆盖合入：暂存是用户最新选择，优先于任何迟到重置）。
-  // cr-1692 属主闸：草稿物化的那次发送（draftKey = 哨兵 id）认领草稿暂存并
+  // 属主闸：草稿物化的那次发送（draftKey = 哨兵 id）认领草稿暂存并
   // 把属主改签为真实 sid（首写失败重试仍认）；此外只合入属主 = 本会话的
-  // 暂存——此前无属主判定，草稿里选 / 播种的档位会串写进切去后发送的别的会话。
+  // 暂存——否则草稿里选 / 播种的档位会串写进切去后发送的别的会话。
   if (draftKey !== undefined && pendingImmediateFor === draftKey) pendingImmediateFor = conversationId;
   if (pendingImmediateFor === conversationId) {
     for (const [key, value] of Object.entries(pendingImmediate)) {
@@ -540,7 +536,7 @@ async function flushConvSettings(conversationId: string | null, draftKey?: strin
   store.setConvBrowserTier(browserTier.value);
 }
 
-/** 目标 Agent 的工具调用模式档（cr-953 结构化——toolMode 字段直读；
+/** 目标 Agent 的工具调用模式档（结构化字段 toolMode 直读；
  *  single = 会话登记 Agent/默认预设；1v1 = 激活 Agent/默认预设）。
  *  名册无数据 = 视为 tc-base（缺席宽容——不误伤旧后端）。 */
 const agentToolMode = computed<'tc-base' | 'tc-programmatic' | 'tc-none'>(() => {
@@ -552,7 +548,7 @@ const agentToolMode = computed<'tc-base' | 'tc-programmatic' | 'tc-none'>(() => 
   if (mode === 'tc-none' || mode === 'tc-programmatic') return mode;
   return 'tc-base';
 });
-/** 程序化可用性（cr-953：行装载单闸——前端不再按 infra 标签推演，恒可
+/** 程序化可用性（行装载单闸——前端不按 infra 标签推演，恒可
  *  选：形态是选择非授权门槛；行未装时覆盖由 router 惰性 warn 兜底）。 */
 const programmaticAvailable = computed(() => agentToolMode.value !== 'tc-none');
 
@@ -564,12 +560,12 @@ function defaultToolMode(): ComposeToolMode {
 
 /** 挂载/会话切换：回读会话工具调用模式覆盖（conv-settings toolMode）填表单，
  *  并把已存值记为基线。会话无显式键（含草稿位）= **表单初值取默认会话设置**
- *  （cr-1093：初值不落写——发送边界才写该会话）。Agent 不支持
+ *  （初值不落写——发送边界才写该会话）。Agent 不支持
  *  目标档（如程序化无行）时不预置：跟随态兜底（防「假象继承」）。 */
 watch(toolModeConvKey, async (conversationId) => {
   convBaseline.toolMode = '';
   if (!conversationId || !rpc) { toolMode.value = ''; return; }
-  // 草稿位（cr-1084）：无服务端读面（哨兵键存量脏值不回显）——表单 = 默认会话设置
+  // 草稿位：无服务端读面（哨兵键存量脏值不回显）——表单 = 默认会话设置
   if (onDraft.value) {
     const pref = defaultToolMode();
     toolMode.value = pref;
@@ -600,15 +596,12 @@ function selectEffort(v: ComposeEffort) {
   modelPanel.value = 'root'; // 参数类选择回一级（可连续调整）
 }
 
-//（cr-1082：快捷提权档位 ELEV_OPTIONS/selectAccess 随 access 轴退役——
-// 会话级预授权正路 = 实验性菜单「工具审批」approval 键）
-
-// ── 工具调用模式（2026-09-17 tc-* 标签轴统一重构）──
-// 与 ELEV 同族的 dd 下拉（跟随 Agent + 三值覆盖）；选择只改表单，发送边界
+// ── 工具调用模式（tc-* 标签轴）──
+// 跟随 Agent + 三值覆盖的下拉；选择只改表单，发送边界
 // 写会话 conv-settings.toolMode（router 按「覆盖 ?? toolModeOf(agent)」收窄）。
-// cr-1093：消息边界生效——进行中的 run 不受干扰。覆盖键见 toolModeConvKey。
+// 消息边界生效——进行中的 run 不受干扰。覆盖键见 toolModeConvKey。
 
-/** 选择工具调用模式：**只改表单**（cr-1093 消息边界生效——发送时一次 patch
+/** 选择工具调用模式：**只改表单**（消息边界生效——发送时一次 patch
  *  落盘，进行中的 run 不受干扰；'' = 删键回跟随态）。快照 bump 在写入成功后
  *  由发送链做（预览/估算面重取）——表单值即未生效态，不提前改快照。 */
 function selectToolMode(v: ComposeToolMode) {
@@ -618,17 +611,17 @@ function selectToolMode(v: ComposeToolMode) {
   toolMode.value = v;
 }
 
-// ── 浏览器能力档（2026-09-26「实验性 → 浏览器」——会话键复用 toolModeConvKey：
+// ── 浏览器能力档（「实验性 → 浏览器」——会话键复用 toolModeConvKey：
 //    single = sid / 1v1 = pairKey，与后端 conv-settings 同口径）──
 
-/** 选择浏览器档位：**只改表单**（cr-1093 消息边界生效；'' = 删键回跟随态
+/** 选择浏览器档位：**只改表单**（消息边界生效；'' = 删键回跟随态
  *  ——Agent tags browser-tier 抉择组）。快照 bump 由发送链在写入成功后做。 */
 function selectBrowserTier(v: ComposeBrowserTier) {
   if (browserTier.value === v) return;
   browserTier.value = v;
 }
 
-/** Agent 的 browser 档（跟随态实际生效档显示——cr-953 结构化 levels.browser；
+/** Agent 的 browser 档（跟随态实际生效档显示——结构化字段 levels.browser；
  *  缺席 = browser 行未配层级〔不可用〕）。 */
 const agentBrowserTier = computed<'' | 'observe' | 'manipulate' | 'inject'>(() => {
   const targetId = props.single
@@ -646,8 +639,8 @@ const browserTierBtn = computed(() => {
   return { icon: opt?.icon ?? 'flask-conical', label: opt?.label ?? '默认浏览器档' };
 });
 
-/** 实验性键目录（conv-settings/keys——服务面注册制目录驱动；前端不再
- * 写死选项组。browserTier 也在目录里（BUILTIN_KEYS group:'experimental'）。
+/** 实验性键目录（conv-settings/keys——服务面注册制目录驱动；前端不写死
+ * 选项组。browserTier 也在目录里（BUILTIN_KEYS group:'experimental'）。
  * 插件 registerKey 注册的新实验键自动出现在一级菜单。） */
 interface ExpKeyDef { key: string; enum?: string[]; description?: string; label?: string; order?: number; options?: Record<string, string>; immediate?: boolean }
 const experimentalKeys = ref<ExpKeyDef[]>([]);
@@ -663,13 +656,13 @@ async function loadExperimentalKeys(): Promise<void> {
 
 /** 扩展实验键当前值（browserTier 之外的注册键——泛读泛写） */
 const extKeyValues = reactive<Record<string, string>>({});
-/** 草稿位 immediate 键暂存（cr-1263）：选择时无真实会话键写不了，且
+/** 草稿位 immediate 键暂存：选择时无真实会话键写不了，且
  *  dirtyConvPatch 排除 immediate 键（防脏值重写）——两头都不写则值悬空，
  *  物化后 watch 回读会把它重置回默认。暂存独立于表单/基线（不受会话
  *  切换 watch 重置影响——物化瞬间 toolModeConvKey 变化可能先于 flush
  *  清空表单，竞态免疫），flush 成功后清位。 */
 const pendingImmediate = reactive<Record<string, string>>({});
-/** 暂存属主会话键（cr-1692）：草稿位 = 哨兵 id，物化后改签真实 sid——flush 只
+/** 暂存属主会话键：草稿位 = 哨兵 id，物化后改签真实 sid——flush 只
  *  合入属主 = 本会话的暂存（无属主时草稿里的档位会串写别的会话） */
 let pendingImmediateFor: string | null = null;
 /** 草稿位暂存一笔（属主 = 草稿）；'' = 显式选回跟随（落盘 = 删键） */
@@ -677,7 +670,7 @@ function stashImmediate(key: string, value: string): void {
   pendingImmediateFor = PENDING_SINGLE_ID;
   pendingImmediate[key] = value;
 }
-/** 草稿位 immediate 键初值（cr-1692）：内置 approval 取默认会话设置（'' = 跟随
+/** 草稿位 immediate 键初值：内置 approval 取默认会话设置（'' = 跟随
  *  ——不落会话键，审批落模式 / Agent 设置 > 实例级缺省 > 每次询问链）；其余键
  *  无初值。只作新会话初值：已有会话走服务端回读，不被默认改写 */
 function draftImmediateDefault(key: string): string {
@@ -688,19 +681,19 @@ function extKeyOf(key: string): ExpKeyDef | undefined {
 }
 /**
  * 选择扩展键值（registerKey 注册的新键经此泛写口自动接线，零改动）：
- * · 缺省 = **只改表单**（cr-1093 消息边界生效；'' = 删键回跟随态）；
- * · def.immediate = **选择即写**（cr-1259 per-step 生效——消费方逐调用
+ * · 缺省 = **只改表单**（消息边界生效；'' = 删键回跟随态）；
+ * · def.immediate = **选择即写**（per-step 生效——消费方逐调用
  *   读取的键落盘即被下一次消费看见；进行中 run 的下一 step 即生效）。
  *   仅非草稿位：真实会话键在场才写（草稿位无服务端读面，仍走发送边界）。
  *   写失败回滚表单 + toast（immediate 键的真相 = 落盘值——静默吞会留下
- *   「显示已改、实际未改」的假象，与 cr-1093「表单即真相」不同）。
+ *   「显示已改、实际未改」的假象，与「表单即真相」不同）。
  */
 async function selectExtKey(key: string, value: string) {
   extKeyValues[key] = value;
   const def = extKeyOf(key);
   if (!def?.immediate) return;
   const conversationId = toolModeConvKey.value;
-  // 草稿位/无键：写不了 → 暂存随发送边界落盘（cr-1263——immediate 键被
+  // 草稿位/无键：写不了 → 暂存随发送边界落盘（immediate 键被
   // dirtyConvPatch 排除，不暂存则值悬空、物化回读后回落默认）
   if (!conversationId || onDraft.value || !rpc) {
     if (onDraft.value) stashImmediate(key, value);
@@ -718,7 +711,7 @@ async function selectExtKey(key: string, value: string) {
 
 /** 挂载/会话切换：回读会话实验键（browserTier 内置 + 注册扩展键）+ 拉目录填
  *  表单，并把已存值记为基线。无显式键（含草稿位）= 表单初值取默认会话设置
- *  （cr-1093：初值不落写；'' = 跟随态）。 */
+ *  （初值不落写；'' = 跟随态）。 */
 watch(toolModeConvKey, async (conversationId) => {
   await loadExperimentalKeys(); // 先汇合目录——扩展键值回填依赖 experimentalKeys 就位
   convBaseline.browserTier = '';
@@ -730,7 +723,7 @@ watch(toolModeConvKey, async (conversationId) => {
     browserTier.value = pref;
     store.setConvBrowserTier(pref);
   };
-  // 草稿位（cr-1084）：无服务端读面（哨兵键存量脏值不回显）。cr-1263：
+  // 草稿位：无服务端读面（哨兵键存量脏值不回显）。
   // immediate 键回填暂存——草稿期选的档位没有服务端可读面，清空表单会让
   // 菜单「回落未选」（切走再切回尤甚），而发送时仍按暂存落盘；回填使显示
   // 与将落盘的值一致。
@@ -739,7 +732,7 @@ watch(toolModeConvKey, async (conversationId) => {
     for (const k of experimentalKeys.value) {
       if (k.key === 'browserTier') continue;
       if (!k.immediate) { extKeyValues[k.key] = ''; continue; }
-      // cr-1692：immediate 键初值 = 默认会话设置；草稿暂存（属主 = 草稿）里
+      // immediate 键初值 = 默认会话设置；草稿暂存（属主 = 草稿）里
       // 有的以暂存为准（显式选择优先）。非空初值播种暂存——随首条消息落到
       // 签发后的真实会话键（新会话才写；已有会话走下方回读，不被默认改写）
       const stashed = pendingImmediateFor === PENDING_SINGLE_ID ? pendingImmediate[k.key] : undefined;
@@ -777,7 +770,7 @@ function effortDefault(): ComposeEffort {
   return loadSessionDefaults().effort ?? 'high';
 }
 
-/** 草稿身份就地重建（cr-1689：board.startDraft 对空壳草稿按默认会话设置重建）：
+/** 草稿身份就地重建（board.startDraft 对空壳草稿按默认会话设置重建）：
  *  哨兵 id 不变、本件不重挂——组合表单须同步回到默认会话设置初值，否则
  *  「新增」之后工具栏还留着上一份草稿里改过的档位与身份回显。 */
 watch(() => (onDraft.value ? props.single?.draftEpoch : undefined), (epoch, prev) => {
@@ -788,7 +781,7 @@ watch(() => (onDraft.value ? props.single?.draftEpoch : undefined), (epoch, prev
   store.setConvToolMode(toolMode.value);
   browserTier.value = loadSessionDefaults().browserTier ?? '';
   store.setConvBrowserTier(browserTier.value);
-  // cr-1692：工具审批同回默认初值——上一份空壳草稿里的显式选择不带入新草稿
+  // 工具审批同回默认初值——上一份空壳草稿里的显式选择不带入新草稿
   const approval = draftImmediateDefault('approval');
   extKeyValues.approval = approval;
   if (approval !== '') stashImmediate('approval', approval);
@@ -813,14 +806,12 @@ const AGENT_TOOL_MODE_LABEL: Record<'tc-base' | 'tc-programmatic' | 'tc-none', s
 };
 const agentToolModeLabel = computed(() => AGENT_TOOL_MODE_LABEL[agentToolMode.value]);
 
-/** 档位显示词（与后端 tierOf 同词表：full > sandbox > 缺省 base） */
-//（cr-1082：Agent 档位显示（TIER_LABEL/agentTier）随 access 轴退役——
-// 档位语义迁 permission-gate onAsk，非展示面词汇）
+// 档位语义（full / sandbox / 缺省 base）住在 permission-gate onAsk——非展示面词汇
 
 /** 未选 Agent = 默认预设（后端路由目标）；其余预设可选（agentId = 预设 id） */
 const otherPresets = computed(() =>
   roster.presets.value.filter(p => p.id !== roster.defaultPreset.value?.id));
-/** 默认预设头像（cr-1739：预设头像随模板自带——开场身份钮未选 Agent 时显示默认预设头像；无头像 = null → sparkles 图标） */
+/** 默认预设头像（预设头像随模板自带——开场身份钮未选 Agent 时显示默认预设头像；无头像 = null → sparkles 图标） */
 const defaultPresetAvatar = computed(() => roster.getAgentAvatar(roster.defaultPresetId.value));
 
 const agentName = computed(() =>
@@ -917,12 +908,12 @@ const busyPlaceholder = computed(() => {
 });
 
 /** 输入区 placeholder 单源（双编辑面共用；textarea 面经 :placeholder 直取）。
- *  窄屏置短（cr-33）：桌面默认提示含 Enter/Shift+Enter///@/# 等键盘与命令
+ *  窄屏置短：桌面默认提示含 Enter/Shift+Enter///@/# 等键盘与命令
  *  词汇——触屏无键盘快捷键、命令语法是桌面工作流；忙态手势提示同理
  *  （Cmd/Ctrl+Enter 在手机上不存在）。保留功能性提示（归档进行中——
  *  它说明的是 Agent 状态而非操作方式）。 */
 const placeholderText = computed(() => {
-  // fresh 工作区门禁（cr-1058）：锁定期引导——点击即开工作区下拉
+  // fresh 工作区门禁：锁定期引导——点击即开工作区下拉
   if (freshWsGate.value) {
     return uiStore.narrow ? '请先选择工作区' : '开始前请选择工作区——点击此处选择';
   }
@@ -930,7 +921,7 @@ const placeholderText = computed(() => {
     return uiStore.narrow ? '预设已退役——请新建会话' : '程序化模式预设已退役——请开新会话并从工具栏选择「程序化」模式';
   }
   if (store.archivePending) return '当前 Agent 正在归档整理记忆，稍后处理您的回复…';
-  // 窄屏彻底置空（cr-34 二轮）：无自定义占位 = 不显示——现代输入框无需
+  // 窄屏彻底置空：无自定义占位 = 不显示——现代输入框无需
   // 『输入消息…』教学；功能性提示（归档/预设退役）仍保留
   if (uiStore.narrow) return props.placeholder || '';
   return busySend.value ? busyPlaceholder.value : (props.placeholder || '输入消息… (Enter 发送, Shift+Enter 换行；/ 命令与技能、@ 文件与Agent、# 历史会话；可直接粘贴图片/文件)');
@@ -962,7 +953,7 @@ function onMenuViewportChange() {
   });
 }
 
-/** 草稿位模型覆盖失效回落（cr-1689）：默认会话设置的模型、或留存草稿的模型，
+/** 草稿位模型覆盖失效回落：默认会话设置的模型、或留存草稿的模型，
  *  其连接已删 / 模型已下架 → 清掉草稿身份的覆盖，回落 Agent 原配置模型——
  *  否则每个新会话都带着一个发送必败的覆盖。拿不准（池未装载 / 连接未探测）
  *  不动；只在草稿位上做（已物化会话的覆盖是用户对该会话的显式设置）。 */
@@ -996,19 +987,19 @@ onUnmounted(() => {
 });
 
 /**
- * 发送前置（cr-1093 消息边界生效）：草稿物化拿真实会话键 → 表单脏值一次
+ * 发送前置（消息边界生效）：草稿物化拿真实会话键 → 表单脏值一次
  *  patch 落盘。返回 false = 物化失败（消息不出门，草稿保留）。续聊位同样
  *  await——设置不得抢在消息之后生效（1v1 model 的 deliver 合并读盘同理）。
  */
 async function prepareSend(): Promise<boolean> {
   let conversationId = toolModeConvKey.value;
   let draftKey: string | undefined;
-  // 判据同 cr-1060：只在草稿位上派发（全局草稿态不牵连其他会话的发送）
+  // 只在草稿位上派发（全局草稿态不牵连其他会话的发送）
   if (props.single?.id === PENDING_SINGLE_ID && singlesBoard?.isPending()) {
     let session: { id: string } | null = null;
     try { session = await singlesBoard.dispatchDraft(); } catch { return false; }
     conversationId = session?.id ?? conversationId;
-    draftKey = PENDING_SINGLE_ID; // 本次发送 = 草稿物化：认领草稿暂存（cr-1692）
+    draftKey = PENDING_SINGLE_ID; // 本次发送 = 草稿物化：认领草稿暂存
   }
   await flushConvSettings(conversationId, draftKey);
   return true;
@@ -1016,13 +1007,13 @@ async function prepareSend(): Promise<boolean> {
 
 // ---- 发送消息（DSH 忙态语义）----
 // 运行中 Enter 发送 → 排队（lane next-turn，本轮结束后独立投递）；
-// 发送不再隐式打断在途 run——停止是停止按钮的唯一职责。
+// 发送不隐式打断在途 run——停止是停止按钮的唯一职责。
 async function send() {
-  const text = promptFace.takeText().trim(); // 直读编辑器现势（cr-850：组合定稿未 emit 时 v-model 滞后，读旧值会丢字/遗留）
+  const text = promptFace.takeText().trim(); // 直读编辑器现势（组合定稿未 emit 时 v-model 滞后，读旧值会丢字/遗留）
   if (!text && attachedFiles.value.length === 0) return;
-  // 发送前置（cr-894 草稿落盘 + cr-1093 会话键一次落盘）：失败 = 消息不出门
+  // 发送前置（草稿落盘 + 会话键一次落盘）：失败 = 消息不出门
   //（草稿保留）——比「发出去了但会话没建」更可恢复。草稿判据 = 正站在草稿位
-  // 上（cr-1060：isPending 是全局单例草稿态，用户切去别的会话后它仍为真，
+  // 上（isPending 是全局单例草稿态，用户切去别的会话后它仍为真，
   // 只看「single 形态 + 有草稿」会把发送误派发成新会话）。
   if (!(await prepareSend())) return;
 
@@ -1047,7 +1038,7 @@ async function send() {
 /** 立即发送（忙态 Cmd/Ctrl+Enter）：steer 注入活跃 run 下一步（DSH next-step）；
  *  空闲时等价普通发送。无按钮——点击位在 QueueDock 行级"立即发送"（DSH 同款）。 */
 async function sendNow() {
-  const text = promptFace.takeText().trim(); // 与 send 同款（cr-850）
+  const text = promptFace.takeText().trim(); // 与 send 同款
   if (!text && attachedFiles.value.length === 0) return;
   // 发送前置（与 send 同款：草稿落盘 + 会话键一次落盘）
   if (!(await prepareSend())) return;
@@ -1115,14 +1106,14 @@ function onKeydown(e: KeyboardEvent) {
   // 不是发送意图：不拦截，让 IME 消费（拦截会让 v-model 错过组合文本，发送丢失输入）
   if (e.isComposing) return;
   if (e.key !== 'Enter' || e.shiftKey) return;
-  // 窄屏（cr-84）：软键盘 Enter = 换行，发送只走发送按钮——物理键盘手势
+  // 窄屏：软键盘 Enter = 换行，发送只走发送按钮——物理键盘手势
   // （Shift/Ctrl 修饰）在触屏上不存在，拦截换行反成发送误触。宽屏行为不变。
   if (uiStore.narrow) return;
   e.preventDefault();
   // Cmd/Ctrl+Enter（DSH busy 手势对）：忙态 = 另一种行为——有草稿 = 插话
   // 发送草稿；空草稿 + 有排队 = 整队列 FIFO 插话。空闲 = 等同普通发送。
   if ((e.ctrlKey || e.metaKey) && busySend.value) {
-    if (promptFace.takeText().trim() || attachedFiles.value.length > 0) { // 判空同取现势（cr-850：组合中 v-model 滞后被误判空）
+    if (promptFace.takeText().trim() || attachedFiles.value.length > 0) { // 判空同取现势（组合中 v-model 滞后被误判空）
       sendNow();
       return;
     }
@@ -1135,21 +1126,18 @@ function onKeydown(e: KeyboardEvent) {
 
 // ---- 快捷输入（/ 命令与技能、@ 引用文件/Agent/会话） ----
 
-// ── 编辑面（PromptEditor——tiptap 单层渲染，2026-09-21 转正）──────
-// 旧 textarea+overlay 双层面已退役（同度量镜像的两条排版管线存在引擎级
-// 错位，只能逼近无法归零；归档见 Note/AgentChat/backups/2026-09-21-
-// chatinput-overlay-retired/）。编辑器本体与 token 药丸渲染同 DOM——
-// 错位在结构上不可能；文本模型 = 纯文本段落，getText 口径与旧 v-model
-// 逐字节一致（send/草稿/mention 数据面零变化）。
+// ── 编辑面（PromptEditor——tiptap 单层渲染）──────
+// 编辑器本体与 token 药丸渲染同 DOM——排版错位在结构上不可能；文本模型 =
+// 纯文本段落，getText 口径与 v-model 逐字节一致（send/草稿/mention 数据面零变化）。
 const promptFaceRef = ref<InstanceType<typeof PromptEditor> | null>(null);
 
 /** 编辑面统一门面：mention 检测/替换/光标操作经此，与组件实例解耦 */
 const promptFace = {
   isReady: computed(() => promptFaceRef.value !== null),
   caret: () => promptFaceRef.value?.caret() ?? 0,
-  /** 现势文本（flush 在途组合变异后直读 doc——cr-850：IME 组合期 v-model 滞后，发送取真值） */
+  /** 现势文本（flush 在途组合变异后直读 doc——IME 组合期 v-model 滞后，发送取真值） */
   takeText: (): string => promptFaceRef.value?.takeText() ?? inputText.value,
-  /** 发送出口同步清 doc（cr-867：v-model 清空赋值在组合滞后下空转，watch 不触发 doc 不清） */
+  /** 发送出口同步清 doc（v-model 清空赋值在组合滞后下空转，watch 不触发 doc 不清） */
   clear: () => { promptFaceRef.value?.clear(); inputText.value = ''; },
   focus: () => promptFaceRef.value?.focus(),
   setCaret: (pos: number) => promptFaceRef.value?.setCaret(pos),
@@ -1166,7 +1154,7 @@ function closeMention(): void {
   mentionActiveKey.value = null;
 }
 
-/** @ 提及弹层 fixed 坐标（cr-1539 Teleport）：以输入卡为锚——左缘对齐、顶缘上方
+/** @ 提及弹层 fixed 坐标（Teleport）：以输入卡为锚——左缘对齐、顶缘上方
  *  8px；卡片上方放不下时翻到下方。宽度随卡（fresh 居中卡亦然），上限视口。 */
 const mentionPos = ref<{ left: number; anchorY: number; width: number; down: boolean; z: number } | null>(null);
 
@@ -1387,8 +1375,8 @@ const atGroups = computed<MentionGroup[]>(() => {
   return groups;
 });
 
-/** # 模式分组：历史会话（引用内联 sid——纯标题是死引用；read_history / grep_history
- *  已随 cr-2031 退役，Agent 侧按 agents/<agentId>/sessions/<sid>/messages.jsonl 直读账本）。
+/** # 模式分组：历史会话（引用内联 sid——纯标题是死引用；Agent 侧按
+ *  agents/<agentId>/sessions/<sid>/messages.jsonl 直读账本，无 read_history / grep_history）。
  *  候选构造经 buildSessionMentionCandidates（过滤+排序+截断纯函数）：
  *  按最近活动降序在截断前——singles 快照只在元数据事件时重拉，消息
  *  活动不触发，按快照序截断会把新聊会话挡在弹层外（"要刷新页面才
@@ -1504,7 +1492,7 @@ async function uploadAndAttach(rawFiles: File[]): Promise<void> {
   const curConv = props.single?.id;
   for (const raw0 of rawFiles) {
     try {
-      // 大图先压缩（cr-280）：拍照原图兆级在远程链路（base64 单帧过 relay）
+      // 大图先压缩：拍照原图兆级在远程链路（base64 单帧过 relay）
       // 大概率超时/超限；本地网络下无损——小图/非图片原样返回
       const raw = await maybeCompressImage(raw0);
       // 去重（内容哈希——与服务端 saveUpload 同算法，命中登记即复用）
@@ -1529,12 +1517,12 @@ async function uploadAndAttach(rawFiles: File[]): Promise<void> {
         // 兜底——hash 字段 + uploadPaths 登记保证路径合成不受显示名影响
         filename: data.originalName || data.storedName || 'file',
         filesize: data.size ?? 0,
-        // 绝对路径主形态（cr-22：read 工具跨锚点可达）；旧后端降级相对 path
+        // 绝对路径主形态（read 工具跨锚点可达）；旧后端降级相对 path
         text: data.absPath ?? data.path,
       });
     } catch (err: any) {
       console.error('[ChatInput] Upload failed:', err);
-      // 失败可见化（cr-280）：远程链路上传失败此前只有 console——用户看到的是
+      // 失败可见化：上传失败不能只进 console——用户看到的是
       // 「附件没挂上」却无从知道原因（超时/超限/断链排查方向完全不同）
       toastError(`附件上传失败：${raw0.name || '未命名文件'}（${err?.message ?? err}）`, { duration: 6000 });
     }
@@ -1698,19 +1686,16 @@ function onThumbError(i: number) {
       </template>
     </div>
 
-    <!-- ask_questions 决策卡片已上移至 ConversationView composer 列（ComposerDock/
-         QueueDock 同族的输入框上方 dock 卡，不再内联在输入卡内） -->
-
-    <!-- 退役预设迁移提示（research §十）：存量 __programmatic__ 会话禁止
-         续聊（预设已退役，续聊将 404）——历史只读保留 -->
+    <!-- 退役预设提示条：存量 __programmatic__ 会话续聊将 404（预设不在目录）
+         ——历史只读保留 -->
     <div v-if="presetRetired" class="retire-banner" role="note">
       <Icon name="alert-circle" :size="14" />
       <span>程序化模式预设已退役，本会话无法续聊（历史保留只读）。请开新会话，并在输入框下方工具栏选择「程序化」工具使用模式。</span>
     </div>
 
     <!-- 快捷输入弹层（/ 命令与技能、@ 引用；触发检测见 utils/mention.ts）。
-         cr-1539：Teleport body + fixed 视口锚定（原 absolute 坐在 composer 栈
-         内向上弹，被消息区 z-50 元素压住且受裁剪链约束） -->
+         Teleport body + fixed 视口锚定：absolute 坐在 composer 栈内向上弹会被
+         消息区 z-50 元素压住，且受裁剪链约束 -->
     <Teleport to="body">
     <InputMention
       v-if="mention"
@@ -1730,7 +1715,7 @@ function onThumbError(i: number) {
 
     <!-- 输入区：PromptEditor（tiptap 单层渲染——文字与 token 药丸同 DOM，
          错位在结构上不可能；键盘协议/文件粘贴/mention 活动经 props 委托）。
-         fresh 工作区门禁（cr-1058）：锁定期编辑区盖透明点击层——点击直开
+         fresh 工作区门禁：锁定期编辑区盖透明点击层——点击直开
          工作区下拉；引导文案单源在 placeholder（此处只做点击路由，不重叠） -->
     <div :class="freshWsGate ? 'ws-gate-zone' : undefined">
       <div
@@ -1755,8 +1740,8 @@ function onThumbError(i: number) {
     </div>
 
     <!-- 底部工具栏：模型（模型+思考）- 工具模式 - 权限 ⋯ 附件 - 发送
-         （身份组退役 2026-09-18：开场身份在 fresh 顶行设定，开始会话后
-         预设固化到会话头、工作区不可再改——工具栏不再放身份入口；
+         （开场身份在 fresh 顶行设定，开始会话后预设固化到会话头、工作区
+         不可再改——工具栏不放身份入口；
          composer 区菜单一律向上弹 .up——kit Dropdown 同缺省，向下会越屏底） -->
     <div class="input-toolbar">
       <div class="toolbar-left">
@@ -1830,7 +1815,7 @@ function onThumbError(i: number) {
                   @click="selectModel(g.name + '@' + m.model)"
                 >
                   <span class="ui-dd-opt-icon" :style="g.iconColor ? { color: g.iconColor } : undefined"><Icon :name="g.icon ?? (m.vision ? 'eye' : 'cpu')" :size="16" /></span>
-                  <!-- 分段名（cr-1999）：连接段弱化可缩、模型名不缩——窄菜单下省略只吃连接段 -->
+                  <!-- 分段名：连接段弱化可缩、模型名不缩——窄菜单下省略只吃连接段 -->
                   <span class="ui-dd-opt-body is-split">
                     <span class="ui-dd-opt-prefix">{{ g.name }}@</span>
                     <span class="ui-dd-opt-name is-tail">{{ m.model }}</span>
@@ -1863,10 +1848,6 @@ function onThumbError(i: number) {
           </Transition>
           </Teleport>
         </div>
-
-        <!--（cr-1082：快捷提权选档按钮随 access 轴退役——会话级预授权
-             正路 = 实验性菜单「工具审批」approval 键；工具栏序：模型 →
-             工具模式 → 实验性）-->
 
         <!-- 工具调用模式（独立按钮）：与提权分立——程序化调用模式需要
              用户先单独熟悉。单项菜单直开档位列表（无下钻）：选择只改表单，
@@ -1999,7 +1980,7 @@ function onThumbError(i: number) {
           </Teleport>
         </div>
 
-        <!-- 输入上下文提示位（conversation:composer-hint，cr-1890）：域行按会话身份
+        <!-- 输入上下文提示位（conversation:composer-hint）：域行按会话身份
              供 chip——运营者前台「运营者前台 · 直达判定者 · 派活进账」/ IM 判定会话「介入 · 不经判定 · 不进账」/ 任务会话
              「→ tk-xxx · steer」「作答 = 替用户答复」；三态契约同 dock（null/空 = 不渲染） -->
         <SlotOutlet name="conversation:composer-hint" :data="hintData" />
@@ -2048,16 +2029,15 @@ function onThumbError(i: number) {
   border-radius: var(--radius-lg);
   flex-shrink: 0;
   margin: 0 10px 10px;
-  /* 双层浅影（贴边 + 4px/12px 柔光；原硬编码 0 1px 3px rgba(0,0,0,.05) 在深色底上不可见）——
-     双主题值见 webui-kit tokens.css --shadow-input。
-     cr-130（P6）：删除亮色回退字面量——令牌随 tokens.css 无层加载恒在场，
+  /* 双层浅影（贴边 + 4px/12px 柔光）——双主题值见 webui-kit tokens.css
+     --shadow-input；不写 fallback 字面量：令牌随 tokens.css 无层加载恒在场，
      fallback 只会留下绕过 L0 的硬编码阴影。 */
   box-shadow: var(--shadow-input);
   position: relative;
 }
 
 /* ── 新会话开场（fresh）：限宽 + 水平居中——开场画面是居中构图，
-   拉满全宽会失衡；960px 为实测最舒适宽度（F12 调试值），留出两侧呼吸 ── */
+   拉满全宽会失衡；960px 为最舒适宽度，留出两侧呼吸 ── */
 .chat-input.fresh-card {
   width: min(960px, calc(100% - 20px));
   align-self: center;
@@ -2072,7 +2052,7 @@ function onThumbError(i: number) {
 }
 
 /* 图片附件 chip（粘贴/选择即显缩略图；只显图——文件名退 hover 提示，
- * 移除按钮悬浮图右上角 hover 显）。文本附件已迁 kit Chip（cr-157）。 */
+ * 移除按钮悬浮图右上角 hover 显）。文本附件走 kit Chip。 */
 .file-chip--image {
   position: relative;
   display: inline-flex;
@@ -2118,7 +2098,7 @@ function onThumbError(i: number) {
   justify-content: center;
 }
 
-/* ---- fresh 工作区门禁（cr-1058）：zone = 编辑区定位壳；cover = 透明
+/* ---- fresh 工作区门禁：zone = 编辑区定位壳；cover = 透明
      点击层（cursor 引导，文案单源在 placeholder——不在此重复）；门禁期
      placeholder 警示色（经 zone :deep 选中——PromptEditor 内 scoped 样式
      只认灰，警示语义属门禁层不进编辑器） ---- */
@@ -2168,7 +2148,7 @@ function onThumbError(i: number) {
   flex-shrink: 0;
 }
 
-/* 窄屏纯图标（cr-33）：select-text 隐藏——六个下拉钮（模型/思考/提权/工具
+/* 窄屏纯图标：select-text 隐藏——六个下拉钮（模型/思考/提权/工具
    模式/实验性/工作区/Agent）只留图标+chevron；完整名与语义在点开的菜单里。
    长名按钮（实验性·浏览器已禁用/未配置模型）同时收掉 padding。 */
 @media (max-width: 768px) {
@@ -2213,17 +2193,16 @@ html.dark .select-btn.open { background: var(--role-selected-bg); }
 .select-btn.prog { color: var(--primary); font-weight: 600; }
 .select-btn.prog:hover { color: var(--primary); background: var(--primary-light); }
 /* 档位不可选（Agent 无 tc-programmatic 标签——覆盖惰性对齐）——
-   is-disabled 配方由 kit dropdown.css 提供（cr-157），此处不再重复 */
+   is-disabled 配方由 kit dropdown.css 提供，此处不重复 */
 
-/* 退役预设迁移提示条（research §十防御）：警示色整行——存量会话只读 */
+/* 退役预设迁移提示条：警示色整行——存量会话只读 */
 .retire-banner {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
   border: 1px solid rgba(var(--warn-rgb), 0.45);
-  /* cr-130（P6）：保活引用退役——legacy 别名 --color-warning-rgb 的最后一处消费
-     改回本源三元组 --warn-rgb，tokens.css 侧死条目同批删除（视觉零差）。 */
+  /* 用本源三元组 --warn-rgb（不用 legacy 别名 --color-warning-rgb） */
   background: rgba(var(--warn-rgb), 0.08);
   border-radius: var(--radius-md);
   color: var(--warn);
@@ -2250,11 +2229,11 @@ html.dark .select-btn.open { background: var(--role-selected-bg); }
 .menu-fade-enter-active, .menu-fade-leave-active { transition: opacity .12s ease, transform .12s ease; }
 .menu-fade-enter-from, .menu-fade-leave-to { opacity: 0; transform: translateY(4px); }
 
-/* composer 工具栏菜单宽（cr-202）：旧 dd-menu 迁 kit 配方后为内容收缩宽
-   （提权菜单实测 160px 下限、模型二级 192px），同排菜单宽窄跳变且装不下
-   provider@model 长名。统一底宽 260px、上限随视口（kit 配方 420px 上限保持）。
-   cr-1539：菜单 Teleport 到 body 后不再是 .chat-input 后代，经 .composer-menu
-   类名定位（teleport 内的根元素仍带本组件 scopeId，scoped 规则照常命中；
+/* composer 工具栏菜单宽：kit dd-menu 配方是内容收缩宽（下限 160px、模型
+   二级 192px），同排菜单宽窄跳变且装不下 provider@model 长名。统一底宽
+   260px、上限随视口（kit 配方 420px 上限保持）。
+   菜单 Teleport 到 body 后不是 .chat-input 后代，经 .composer-menu 类名
+   定位（teleport 内的根元素仍带本组件 scopeId，scoped 规则照常命中；
    失效的只是祖先选择器）。 */
 .composer-menu.ui-dd-menu { min-width: 260px; }
 
@@ -2303,7 +2282,7 @@ html.dark .select-btn.open { background: var(--role-selected-bg); }
   animation: pulse-stop 1.5s ease-in-out infinite;
 }
 
-.send-btn.stopping:hover { background: var(--err); /* 回退（cr-32）：本色（混黑为加深一档的 hover 微调） */ background: color-mix(in srgb, var(--err) 85%, #000); /* #000 = 混色加深常量（非调色板色值，无对应令牌；WebView 92 走上一行回退） */ color: var(--on-primary); }
+.send-btn.stopping:hover { background: var(--err); /* 回退：本色（混黑为加深一档的 hover 微调） */ background: color-mix(in srgb, var(--err) 85%, #000); /* #000 = 混色加深常量（非调色板色值，无对应令牌；WebView 92 走上一行回退） */ color: var(--on-primary); }
 
 @keyframes pulse-stop {
   0%, 100% { box-shadow: 0 0 0 0 rgba(var(--err-rgb), 0.35); }

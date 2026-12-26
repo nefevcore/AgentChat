@@ -1,6 +1,6 @@
 // ============================================================
-// route-dialog-lex-gate.test.ts —— routeDialog 兜底分支词法闸回归
-//（cr-1137）
+// route-dialog-lex-gate.test.ts —— routeDialog 兜底分支词法闸
+//
 //
 // 需求锚：presence（knownSingles/knownGroups）是异步 RPC 拉取后才填充的
 // 前端副本——刷新/首载窗口期内 single 会话帧（uuid 形 conv）与群 run
@@ -24,8 +24,8 @@ beforeEach(() => {
   chatPresence.knownChildren.clear();
 });
 
-describe('cr-1137 · routeDialog 兜底分支词法闸', () => {
-  it('uuid 形 conv 在 knownSingles 未就绪时被丢弃（不再误落 direct 对桶）', () => {
+describe('routeDialog 兜底分支词法闸', () => {
+  it('uuid 形 conv 在 knownSingles 未就绪时被丢弃（不误落 direct 对桶）', () => {
     const r = routeDialog('alpha', UUID);
     expect(r).toBeNull();
   });
@@ -41,12 +41,12 @@ describe('cr-1137 · routeDialog 兜底分支词法闸', () => {
     expect(r).toBeNull();
   });
 
-  it('cr-1364：子 Agent id 不设键形专档——未注册的 sub- 裸串与 agentId 同落 direct（闸面只有 uuid/g-）', () => {
+  it('子 Agent id 不设键形专档——未注册的 sub- 裸串与 agentId 同落 direct（闸面只有 uuid/g-）', () => {
     const r = routeDialog('sub-k3x9q2', 'sub-k3x9q2', 'sub-k3x9q2', '');
     expect(r?.dialogId).toBe(directDialog('sub-k3x9q2'));
   });
 
-  it('cr-1369 §五 #7：knownChildren 注册面命中 → 丢弃（不依赖词形前缀，uuid 化的任务会话同闸）', () => {
+  it('knownChildren 注册面命中 → 丢弃（不依赖词形前缀，uuid 化的任务会话同闸）', () => {
     chatPresence.knownChildren.add('sub-k3x9q2');
     expect(routeDialog('sub-k3x9q2', 'sub-k3x9q2', 'sub-k3x9q2', '')).toBeNull();
     // 任务会话（uuid 形本身就是 uuid 闸拦的，但 presence 闸先兜住裸 agent 形态）

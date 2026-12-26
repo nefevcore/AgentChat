@@ -1,9 +1,7 @@
 // ============================================================
-// 宿主 usage 行单测（cr-538；cr-1175 批 2 起服务帧形态）：usage.report
-// 受理 → 聚合并入账 → 非法 payload 拒收。cr-842 对账回填 + cr-871 水位
-// 增量；cr-1904 对账事实源改账本 run-end 行（journal 退役）+ runId 精确对拍
-// + origin 随补录；cr-2021 在途让位窗口（ISSUE-51：boot 对账回填 × 在途帧
-// 双计）。
+// 宿主 usage 行单测（服务帧形态）：usage.report 受理 → 聚合并入账 → 非法
+// payload 拒收。对账回填（事实源 = 账本 run-end 行，runId 精确对拍 +
+// origin 随补录）、水位增量、在途让位窗口（boot 对账回填 × 在途帧双计）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -34,8 +32,8 @@ const meterPayload = (runId: string) => ({
   conversationId: 'user~alpha', runId,
 });
 
-/** cr-2021 在途让位用例的账本：run-old 远在窗口外（真丢失形态）、
- *  run-inflight 刚结束（帧在途形态——ISSUE-51 的 run-local-2f2823ec…） */
+/** 在途让位用例的账本：run-old 远在窗口外（真丢失形态）、
+ *  run-inflight 刚结束（帧在途形态） */
 const USAGE_IN_FLIGHT = { prompt: 200, completion: 40, promptAccumulated: 300, steps: 3 };
 function seedInFlightLedger(inFlightTs: number = Date.now() - 5_000): void {
   const sessDir = path.join(ROOT, 'agents', 'alpha', 'sessions', 's1');
@@ -65,7 +63,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-1751：usage-run 带 origin=archive（归档整理轮）累加轨入账、覆盖轨 / KV 轨不记、pending 出清；流水带 origin', async () => {
+  it('usage-run 带 origin=archive（归档整理轮）累加轨入账、覆盖轨 / KV 轨不记、pending 出清；流水带 origin', async () => {
     const h = await boot();
     try {
       // 普通 run 先锚定覆盖轨（prompt 100）
@@ -74,7 +72,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
       await report(h.desk, { subject: 'usage-step', agent: 'alpha', conversationId: 'user~alpha', runId: 'run-arch', step: 0, ts: 1, hit: 700_000, miss: 20_000, prompt: 720_000 });
       expect(h.ctx.usage.conversationTimeline('user~alpha')).toHaveLength(1);
       await report(h.desk, { ...meterPayload('run-arch'), origin: 'archive', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 } });
-      // 累加轨计入（cr-1398 曾整体丢弃 → 压缩成本从看板蒸发）；覆盖轨停在普通 run
+      // 累加轨计入（归档整理轮成本必须进累加轨，否则压缩成本从看板蒸发）；覆盖轨停在普通 run
       expect(h.ctx.usage.byAgent().alpha).toMatchObject({ runs: 2, archiveRuns: 1, archiveTokens: 1_436_001, prompt: 1_436_150, lastContextPrompt: 100 });
       // KV 轨只剩普通 run 的 run 级单点；整理轮的 720k 步点已出清（不进 timeline）
       const tl = h.ctx.usage.conversationTimeline('user~alpha');
@@ -94,7 +92,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-2028：usage-step 的 prompt 透传——usage/reported usage-step 帧带 prompt、走势 pending 点带 prompt；无 prompt 的步不发帧', async () => {
+  it('usage-step 的 prompt 透传——usage/reported usage-step 帧带 prompt、走势 pending 点带 prompt；无 prompt 的步不发帧', async () => {
     const h = await boot();
     try {
       const seen: unknown[] = [];
@@ -124,9 +122,9 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-842/cr-1904 对账回填：账本 run-end 有 audit 无 → 历史时间戳补录（带 runId/origin）；已到账不补；二次 boot 幂等', async () => {
-    // 布置账本：agents/alpha/sessions/s1 的 run-end 行（usage 随行——cr-1489 起
-    // 事实源；journal 退役）——A 已入 audit（收束信形态，带 runId）、B 与一条
+  it('对账回填：账本 run-end 有 audit 无 → 历史时间戳补录（带 runId/origin）；已到账不补；二次 boot 幂等', async () => {
+    // 布置账本：agents/alpha/sessions/s1 的 run-end 行（usage 随行，事实源）
+    // ——A 已入 audit（收束信形态，带 runId）、B 与一条
     // 归档整理轮丢失（origin 必须随补录）+ 一条无 usage 行（不参与对拍）
     const sessDir = path.join(ROOT, 'agents', 'alpha', 'sessions', 's1');
     fs.mkdirSync(sessDir, { recursive: true });
@@ -140,7 +138,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
       // 无 usage 的 run-end（错误收束）——不参与对拍
       { type: 'run-end', run: 'run-err', finish: 'error', model: 'mock', timestamp: Date.parse('2026-10-25T09:30:00.000Z') },
     ].map((l) => JSON.stringify(l)).join('\n') + '\n');
-    // 预置 run-ok 已到账流水（收束信受理面形态——带 runId，cr-1904）
+    // 预置 run-ok 已到账流水（收束信受理面形态——带 runId）
     const usageDir = path.join(ROOT, 'usage');
     fs.mkdirSync(usageDir, { recursive: true });
     fs.writeFileSync(path.join(usageDir, 'usage-2026-10-25.jsonl'), JSON.stringify({
@@ -169,7 +167,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     } finally {
       await h2.dispose();
     }
-    // 幂等：补录后流水持 runId，二次 boot 不再补
+    // 幂等：补录后流水持 runId，二次 boot 不补
     const h3 = await boot();
     try {
       expect(h3.ctx.usage.byConversation()['s1'].runs).toBe(3);
@@ -179,14 +177,14 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-1904 对拍回落：存量流水行无 runId → 五元组指纹容差判已到账（不重复补录）', async () => {
+  it('对拍回落：存量流水行无 runId → 五元组指纹容差判已到账（不重复补录）', async () => {
     const sessDir = path.join(ROOT, 'agents', 'alpha', 'sessions', 's1');
     fs.mkdirSync(sessDir, { recursive: true });
     const usageA = { prompt: 100, completion: 20, promptAccumulated: 150, totalAccumulated: 170, steps: 2 };
     fs.writeFileSync(path.join(sessDir, 'messages.jsonl'), JSON.stringify({
       type: 'run-end', run: 'run-legacy', finish: 'completed', model: 'mock', usage: usageA, timestamp: Date.parse('2026-10-25T07:00:01.000Z'),
     }) + '\n');
-    // 存量形态流水：同计量、无 runId（cr-1904 前落的行）
+    // 存量形态流水：同计量、无 runId（旧格式落行，靠五元组指纹容差判已到账）
     const usageDir = path.join(ROOT, 'usage');
     fs.mkdirSync(usageDir, { recursive: true });
     fs.writeFileSync(path.join(usageDir, 'usage-2026-10-25.jsonl'), JSON.stringify({
@@ -200,7 +198,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-2021 在途让位（ISSUE-51）：boot 前 grace 窗口内结束的 run 不回填、帧后到入账单行；水位卡在窗口起点', async () => {
+  it('在途让位：boot 前 grace 窗口内结束的 run 不回填、帧后到入账单行；水位卡在窗口起点', async () => {
     seedInFlightLedger();
     const h = await boot();
     try {
@@ -228,7 +226,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-2021 窗口内让位的 run 帧真丢失 → 窗口过期后的 boot 补回（水位卡窗口起点，session 不被跳过）', async () => {
+  it('窗口内让位的 run 帧真丢失 → 窗口过期后的 boot 补回（水位卡窗口起点，session 不被跳过）', async () => {
     seedInFlightLedger();
     const h = await boot();
     await h.dispose();
@@ -244,7 +242,7 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-2021 对拍身份含 agent（群扇出）：成员 A 帧已到账不遮蔽成员 B 的丢失帧——同 runId 按 (agent, runId) 补 B', async () => {
+  it('对拍身份含 agent（群扇出）：成员 A 帧已到账不遮蔽成员 B 的丢失帧——同 runId 按 (agent, runId) 补 B', async () => {
     const ts = Date.now() - 3_600_000;
     // 同一条群消息派生的 run-g-fan：nana 与 news 各成员壳各一行 run-end（计量不同）
     for (const [agent, usage] of [['nana', { prompt: 10, completion: 1, promptAccumulated: 10, steps: 1 }], ['news', { prompt: 20, completion: 2, promptAccumulated: 20, steps: 1 }]] as const) {
@@ -268,11 +266,11 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
-  it('cr-871 水位增量：已覆盖 session 跳过；回拨水位 → 照常补录且幂等', async () => {
+  it('水位增量：已覆盖 session 跳过；回拨水位 → 照常补录且幂等', async () => {
     const s1 = path.join(ROOT, 'agents', 'alpha', 'sessions', 's1');
     fs.mkdirSync(s1, { recursive: true });
     fs.writeFileSync(path.join(s1, 'messages.jsonl'), JSON.stringify({
-      // 窗口外（cr-2021 让位不干预水位用例）
+      // 窗口外（让位窗口不干预本用例水位）
       type: 'run-end', run: 'run-l1', finish: 'completed', model: 'mock', timestamp: Date.now() - 3_600_000,
       usage: { prompt: 10, completion: 2, promptAccumulated: 30, totalAccumulated: 32, steps: 1 },
     }) + '\n');

@@ -1,9 +1,7 @@
 // ============================================================
-// 宿主 timers 行单测（cr-1164 v3 哑触发层）：声明式触发 e2e（once/
-// every 墙钟网格投递）+ 门跳过 + until 归档 + boot 迁移（v1 5 模式直译 /
-// v2 脚本丢弃归档 / 记账 key 迁移）+ 乐观并发 + agentsEdit 单写者 +
-// 静态预览。cr-1861：全局条目（简化形状归一 / reception 落点）随全局定时
-// 任务退役，相关用例随之撤。
+// 宿主 timers 行单测（v3 哑触发层）：声明式触发 e2e（once / every 墙钟
+// 网格投递）+ 门跳过 + until 归档 + boot 迁移（v1 5 模式直译 / v2 脚本
+// 丢弃归档 / 记账 key 迁移）+ 乐观并发 + agentsEdit 单写者 + 静态预览。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -67,8 +65,8 @@ const everyQuick: TimerEntry = {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** 谓词轮询（cr-1552）：等到条件成立或超时。正断言（「N 时刻后应已投递」）
- *  用它取代固定睡眠——8 worker 满载下被等的 tick/投递可能晚于任意固定值，
+/** 谓词轮询：等到条件成立或超时。正断言（「N 时刻后应已投递」）
+ *  用轮询而非固定睡眠——8 worker 满载下被等的 tick/投递可能晚于任意固定值，
  *  固定睡眠 + 数量断言 = 时序 flake；轮询到条件成立即返回，冷机更快、
  *  满载不误报。负断言（「等够久确认没多投」）仍用 wait——那是语义本体。 */
 async function waitUntil(pred: () => boolean, timeoutMs = 5_000, pollMs = 25): Promise<void> {
@@ -80,8 +78,8 @@ async function waitUntil(pred: () => boolean, timeoutMs = 5_000, pollMs = 25): P
   }
 }
 
-describe('源触发（cr-1165 采集层接线）', () => {
-  // cr-1166 起源订阅需授权——本组用例统一给 alpha 配 fs/docs grant
+describe('源触发（采集层接线）', () => {
+  // 源订阅需授权——本组用例统一给 alpha 配 fs/docs grant
   const seedWithGrant = (id: string, entries: import('ac-timer-core').TimerEntry[]) => {
     seedAgent(id, entries);
     const dir = path.join(ROOT, 'agents', id);
@@ -148,7 +146,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
       h.ctx.emit('source/updated', { source: 'fs', view: 'docs', seq: r2.seq });
       await waitUntil(() => h.received.length >= 1);
       expect(h.received.length).toBe(1);
-      expect((h.received[0]!.env as { text: string }).text).toBe('紧急文件'); // cr-1520 C2：事件信封（text 本体字段）
+      expect((h.received[0]!.env as { text: string }).text).toBe('紧急文件'); // 事件信封（text 本体字段）
     } finally {
       await h.dispose();
     }
@@ -177,7 +175,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
     }
   }, 10_000);
 
-  it('cr-1172 源健康投影：scheduleState 带出 sources[]（generatedAt/seq/stale 现读）', async () => {
+  it('源健康投影：scheduleState 带出 sources[]（generatedAt/seq/stale 现读）', async () => {
     seedWithGrant('alpha', [{
       id: 'sh', enabled: true,
       when: [
@@ -212,7 +210,7 @@ describe('源触发（cr-1165 采集层接线）', () => {
   }, 10_000);
 });
 
-describe('源视图授权闸（cr-1166）', () => {
+describe('源视图授权闸', () => {
   function seedGrant(agentId: string, grants: unknown[]) {
     const dir = path.join(ROOT, 'agents', agentId);
     fs.mkdirSync(dir, { recursive: true });
@@ -224,7 +222,7 @@ describe('源视图授权闸（cr-1166）', () => {
     action: { text: '有新行' },
   };
 
-  it('cr-1169 重启续读：投过一次的 seq 不因宿主重启重投（lastSeq 持久化）', async () => {
+  it('重启续读：投过一次的 seq 不因宿主重启重投（lastSeq 持久化）', async () => {
     seedAgent('alpha', [{
       id: 'sw', enabled: true,
       when: [{ kind: 'source', source: 'fs', view: 'docs', on: 'rows-added' }],
@@ -299,7 +297,7 @@ describe('源视图授权闸（cr-1166）', () => {
 });
 
 describe('宿主 timers 行（v3 哑触发层）', () => {
-  it('cr-1202 全局层时区：config.json settings.timers.timezone → tzOf 生效（死键 agents.settings 修复锁）', async () => {
+  it('全局层时区：config.json settings.timers.timezone → tzOf 生效（死键 agents.settings 修复锁）', async () => {
     // 锁定链路：config.json 顶层 settings 域（ac-agents settingsOf 同键）→
     // timers-row 全局层 → 条目 tz。旧死键 'agents.settings' 形态写盘必须无效。
     fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify({
@@ -328,7 +326,7 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
       expect(h.received.length).toBe(1);
       const env = h.received[0]!.env as Record<string, unknown>;
       expect(env.uuid).toBe('alpha~alpha');
-      expect((env as { text: string }).text).toBe('hi'); // cr-1520 C2：事件信封（text 本体字段）
+      expect((env as { text: string }).text).toBe('hi'); // 事件信封（text 本体字段）
       // once 投后归档（无下一刻）——记账随归档固化（firedCount=1）
       const archive = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'entries', 'timer-archive.json'), 'utf-8'));
       expect(archive[0]).toMatchObject({ id: 'near', status: 'completed', firedCount: 1 });
@@ -358,8 +356,8 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
   }, 20_000);
 
   it('gates hours 窗外：刻度跳过（lastSkipReason=gate）不投递', async () => {
-    // 窗口按行时区的当前小时动态取（cr-2023：此前硬编码 03:00–04:00，跑到该时段即窗内
-    // 假红）。from = (h+2)%22+1 ∈ [1,22]、to = from+1：与当前小时至少差 3（晚间折回凌晨），
+    // 窗口按行时区的当前小时动态取（硬编码窗口跑到该时段即成窗内假红）。
+    // from = (h+2)%22+1 ∈ [1,22]、to = from+1：与当前小时至少差 3（晚间折回凌晨），
     // 不跨午夜、不触 24:00 边界——6s 等待期内不可能进窗
     const from = (zonedHour(Date.now(), DEFAULT_TZ) + 2) % 22 + 1; // 行缺省时区 = timers-row baseTz
     const hh = (n: number) => String(n).padStart(2, '0') + ':00';
@@ -447,7 +445,7 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
     }
   });
 
-  it('ISSUE-24：外部改盘 → save 拒写', async () => {
+  it('外部改盘 → save 拒写', async () => {
     seedAgent('zeta', [{ ...everyQuick, id: 'z1', until: { count: 99 } }]);
     const h = await boot([]);
     try {
@@ -480,7 +478,7 @@ describe('宿主 timers 行（v3 哑触发层）', () => {
 
 });
 
-describe('停用但保留（cr-1180）', () => {
+describe('停用但保留', () => {
   it('停用条目不投递不计时，list 可见、记账保留、恢复不回补', async () => {
     seedAgent('alpha', [{
       id: 'paused', enabled: false,
@@ -597,7 +595,7 @@ describe('停用但保留（cr-1180）', () => {
   });
 });
 
-describe('timers 行 entries 单写者收口（cr-551）', () => {
+describe('timers 行 entries 单写者收口', () => {
   it('agentsEdit 注入：save 落盘经编辑面 saveEntry', async () => {
     seedAgent('alpha', []);
     const po = new PostOffice({ dataRoot: ROOT });
@@ -624,7 +622,7 @@ describe('timers 行 entries 单写者收口（cr-551）', () => {
   });
 });
 
-describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全量停摆 2h，宿主存活）', () => {
+describe('排程静默死亡防线：宿主存活下的排程凭空消失', () => {
   it('看门狗补排：排程凭空消失（无 dispose 调用、无日志）→ 一拍内重建并继续投递', async () => {
     seedAgent('alpha', [{ id: 'q', enabled: true, when: [{ kind: 'every', iv: '2s' }], action: { text: 'tick' } }]);
     const h = await boot();
@@ -636,8 +634,8 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
         watchdogTick(): void;
       };
       expect(internals.schedules.has(key)).toBe(true);
-      // 复刻现场：排程被外部清空（timer 服务 fiber 重载即此形态），而本行
-      // 的 schedules 表未同步——旧实现在这种状态永不重排。
+      // 复刻该场景：排程被外部清空（timer 服务 fiber 重载即此形态），而本行
+      // 的 schedules 表未同步——无看门狗时这种状态永不重排。
       internals.schedules.delete(key);
       internals.scheduledDue.delete(key);
       // 不调用 cancel（那会走正常链路），直接让看门狗发现「缺排」
@@ -672,10 +670,9 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
     }
   }, 20_000);
 
-  it('cr-1244 → cr-1520 C2：带 conversationId 的唤醒信封 = 事件（无 sender——键形权威制下不再有「伪造 user 撞名册」问题）', async () => {
-    // 对桶键 alpha~beta 定向唤醒：cr-1244 曾把 sender 凑成键内成员绕 registry 冲突；
-    // 类型分离后唤醒信是 EventEnvelope——没有 sender 位，registerEvent 对 pair 键形
-    // 按键反演建名册，不存在冲突面。
+  it('带 conversationId 的唤醒信封 = 事件（无 sender——键形权威制下没有「伪造 user 撞名册」问题）', async () => {
+    // 对桶键 alpha~beta 定向唤醒：唤醒信是 EventEnvelope——没有 sender 位，
+    // registerEvent 对 pair 键形按键反演建名册，不存在「伪造 user 撞名册」冲突面。
     const sent: Array<{ uuid: string; to: string; origin?: string; sender?: unknown; delivery?: string }> = [];
     seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 60).toISOString() }], action: { text: 'hi', conversationId: 'alpha~beta' } }]);
     const po = new PostOffice({ dataRoot: ROOT });
@@ -694,14 +691,14 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
       expect(sent[0]!.sender).toBeUndefined(); // 事件没有发送方
       expect(sent[0]!.origin).toBe('timer');
       expect(sent[0]!.to).toBe('alpha');
-      expect(sent[0]!.delivery).toBe('steer'); // cr-1543：定时唤醒并入在途 run（省一次唤醒）
+      expect(sent[0]!.delivery).toBe('steer'); // 定时唤醒并入在途 run（省一次唤醒）
     } finally {
       for (const f of [f3, f2, f1].reverse()) await f.dispose();
       await po.close();
     }
   }, 20_000);
 
-  it('投递超时：dispatch 挂死不再悬停整条链，按失败走退避重试', async () => {
+  it('投递超时：dispatch 挂死时按失败走退避重试，不悬停整条链', async () => {
     seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 80).toISOString() }], action: { text: 'hi' } }]);
     const po = new PostOffice({ dataRoot: ROOT });
     // 挂死面：dispatch 返回永不 settle 的 Promise（对应 client.connect 无超时）
@@ -722,7 +719,7 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
       await waitUntil(() => internals.lastError.has('alpha/h'), 4_000);
       const err = internals.lastError.get('alpha/h');
       expect(err).toBeDefined();
-      expect(err!.streak).toBeGreaterThanOrEqual(1); // 超时按失败处置（旧实现此处永久悬停）
+      expect(err!.streak).toBeGreaterThanOrEqual(1); // 超时按失败处置（记 streak 并排退避重试）
       expect(internals.schedules.has('alpha/h')).toBe(true); // 退避重试已排
     } finally {
       for (const f of [f3, f2, f1].reverse()) await f.dispose();
@@ -731,8 +728,8 @@ describe('cr-1228 排程静默死亡防线（2026-11-22 现场：11:06~13:05 全
   }, 20_000);
 });
 
-describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
-  /** 唤醒 n 次即终结的网格条目。cr-1639：不用 onceNear——once 的 at 在 seed 时定死，
+describe('timer 委派账开卷', () => {
+  /** 唤醒 n 次即终结的网格条目。不用 onceNear——once 的 at 在 seed 时定死，
    *  armedAt 却落在行 boot 装载时；满载下 boot 慢过 at，条目即按 expired 归档
    *  （lastDueMs：at ≤ armedAt 不算错过）、永不投递，waitUntil 必然超时（全量红、
    *  隔离绿）。every 的下一刻由行在 arm 时自算，与 boot 耗时无关。 */
@@ -778,7 +775,7 @@ describe('cr-1438 timer 委派账开卷（场景 3 修复）', () => {
   }, 20_000);
 });
 
-describe('cr-1459 错档补跑（missed = catchup-all）', () => {
+describe('错档补跑（missed = catchup-all）', () => {
   it('离线 3 格 → 逐格补跑到追平（不是只补一格、也不是全丢）', async () => {
     // every 2s + catchup-all：把 armedAt/lastFiredAt 拨回 7 秒前 ≈ 错过 3 格
     seedAgent('alpha', [{
@@ -806,7 +803,7 @@ describe('cr-1459 错档补跑（missed = catchup-all）', () => {
       }, 6_000);
       // 追平：3 格以上被补（不是只 1 格）
       expect(h.received.length).toBeGreaterThanOrEqual(3);
-      // 追平后 lastFiredAt 已推进到近期（不再滞留过去）
+      // 追平后 lastFiredAt 推进到近期（不滞留过去）
       const st = internals.persisted.get(key)!;
       expect(st.lastFiredAt).toBeGreaterThan(Date.now() - 4_000);
     } finally {

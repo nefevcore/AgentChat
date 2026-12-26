@@ -1,15 +1,15 @@
 // ============================================================
-// cr1992-prompt-tools.test.ts —— System Prompt 面板「工具面」视图的纯派生（cr-1992）
+// cr1992-prompt-tools.test.ts —— System Prompt 面板「工具面」视图的纯派生
 //
 // 引导归位的另一半：schema 只留选型 + 调用语义后，前端要有面能检阅它——工具 schema 走
-// request.tools → provider tools[]，不进 system，此前没有任何面展示正文（TokenGauge 只算
+// request.tools → provider tools[]，不进 system，前端其他面看不到正文（TokenGauge 只算
 // token）。本测锁定 agents/tool-defs 模型面（provider 载荷形）→ 按名排序行 + 参数表的
 // 派生口径：类型标签（枚举字面量联合 / 数组 / 联合）、必填标记、坏条目跳过。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { toolRowsOf, paramTypeLabel } from '../client/promptTools.ts';
 
-describe('cr-1992 promptTools：工具面行派生', () => {
+describe('promptTools：工具面行派生', () => {
   it('provider 载荷形 → 按名排序的行；参数表带类型标签与必填标记；坏条目跳过', () => {
     const rows = toolRowsOf([
       { type: 'function', function: { name: 'write', description: '写文件', parameters: { type: 'object', properties: { file_path: { type: 'string', description: '路径' }, content: { type: 'string', description: '内容' } }, required: ['file_path', 'content'] } } },

@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-conversation/tests/compose-final-emit.test.ts ——
-// 短 IME 组合（…… 直出标点类）定稿 emit 补发回归
+// 短 IME 组合（…… 直出标点类）定稿 emit 补发
 //
-// 场景（2026-12-00 用户报告：输入框无法发送六个点的省略号）：
 // 短组合的定稿 DOM 变更可被 MutationObserver 在 compositionend 之前 flush
-// 成事务（composing 仍 true）——onUpdate 组合门拦下 emit 后无人补发，
+// 成事务（composing 仍 true）——onUpdate 组合门拦下 emit 后若无人补发，
 // v-model 永久滞留旧值：界面显示文字、数据层为空，发送按钮灰死。
-// 修复 = 组合门拦 emit 时置 pending，compositionend 后两跳微任务补发定稿。
+// 补发 = 组合门拦 emit 时置 pending，compositionend 后两跳微任务补发定稿。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { Editor } from '@tiptap/core';
@@ -58,7 +57,7 @@ describe('短 IME 组合定稿 emit 补发', () => {
     ed.view.dispatch(ed.state.tr.insertText('……', 1)); // 组合期定稿上账（被门拦）
     ed.view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
     await tick(5);
-    expect(emitted).toEqual(['……']); // 修复前为 []——v-model 滞空，发不出
+    expect(emitted).toEqual(['……']); // 不补发则 []：v-model 滞空，发不出
     ed.destroy();
   });
 

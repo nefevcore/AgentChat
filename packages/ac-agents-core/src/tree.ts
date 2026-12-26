@@ -1,12 +1,12 @@
 // ============================================================
-// tree.ts —— agents/<id>/ 树直读（R-6 直读第四层：CLI 形态无 RPC 对端，
-// 直读数据根即身份——宿主缺席不失忆）+ children 嵌套解析（R-5：物化即
-// 快照，子身份重读不依赖父目录）
+// tree.ts —— agents/<id>/ 树直读 + children 嵌套解析
+// CLI 形态无 RPC 对端，直读数据根即身份——宿主缺席不失忆；
+// children 物化即快照，子身份重读不依赖父目录。
 //
-// agents/<id>/ 树布局（D4.1 + 授权草稿 A 节）：
-//   agent.patch.yml  装配 overlay 主写面（cr-906/918）；config.json = 存量旧读窗口
-//   auth.json        per-agent 授权层（M2.2 消费，此处只透传路径）
-//   sessions/<uuid>/ 账本（D4）
+// agents/<id>/ 树布局：
+//   agent.patch.yml  装配 overlay 主写面（v3 菜单片段）；config.json = 存量旧读窗口
+//   auth.json        per-agent 授权层（此处只透传路径）
+//   sessions/<uuid>/ 账本
 //   children/<cid>/  子树（物化快照——同构嵌套，不回溯父目录）
 // ============================================================
 
@@ -17,16 +17,16 @@ import { normalizeLegacyTags, toolModeOf } from './config.ts';
 import { readCatalog, defaultCatalogFile, type AssemblyEntry } from 'ac-rowset-core';
 export {
   RESERVED_ENDPOINT_IDS, isReservedEndpointId, isAgentIdentity,
-} from 'ac-conv-keys'; // 端点保留字谓词本体已迁 ac-conv-keys（cr-1238 D3）——兼容 re-export，收官清零
+} from 'ac-conv-keys'; // 端点保留字谓词本体住 ac-conv-keys——兼容 re-export
 import { readAgentPatch, patchToConfig, readPluginConfigs, readPluginConfigsAt, writePluginConfig, readAgentPatchV3At, readAgentProfileAt, writeAgentProfileAt, writeAgentPatchV3At, rowsToMenuDefs, levelsOfEntries, mergeLevelsIntoEntries, writePluginConfigAt as writePluginConfigAt2, PATCH_FILE, type AgentProfile } from './patch-doc.ts';
 
 /** 树内文件名常量（读写双面共用单源） */
 export const CONFIG_FILE = 'config.json';
 
-/** 子域归档标识文件名（cr-712 delete 收割改归档——在场 = 已收割） */
+/** 子域归档标识文件名（delete 收割为归档——在场 = 已收割） */
 export const ARCHIVED_FILE = 'archived.json';
 
-/** 子域是否已归档收割（cr-712：归档保留子域账本供回放审计，list/看板按此隐去） */
+/** 子域是否已归档收割（归档保留子域账本供回放审计，list/看板按此隐去） */
 export function childIsArchived(dataRoot: string, parentId: string, childId: string): boolean {
   return fs.existsSync(path.join(agentDir(dataRoot, parentId), 'children', childId, ARCHIVED_FILE));
 }
@@ -45,11 +45,11 @@ export function assertAgentId(id: string): void {
   }
 }
 
-// 端点保留字/身份谓词本体已迁 ac-conv-keys（cr-1238 D3）；语义注释见键库
-// keys.ts（保留字拒斥归创建闸三处、isAgentIdentity 词形单义不拒 user）。
+// 端点保留字/身份谓词本体住 ac-conv-keys；语义注释见键库 keys.ts
+//（保留字拒斥归创建闸三处、isAgentIdentity 词形单义不拒 user）。
 
-/** v3 菜单组合（cr-1022 批2/批3——唯一组合读面）：agent.json 档案 + 菜单
- * 片段定义 → AgentConfig 投影（rows = 骨架 ∪ 定义清单——正清单直读） */
+/** v3 菜单组合（唯一组合读面）：agent.json 档案 + 菜单片段定义 →
+ * AgentConfig 投影（rows = 骨架 ∪ 定义清单——正清单直读） */
 function profileToMenuConfig(agentId: string, profile: AgentProfile, defs: import("ac-rowset-core").MenuEntry[], skeletonIds: readonly string[]): AgentConfig {
   const lv = levelsOfEntries(defs, profile.levels);
   return normalizeLegacyTags({
@@ -67,9 +67,8 @@ function profileToMenuConfig(agentId: string, profile: AgentProfile, defs: impor
   });
 }
 /**
- * 直读 Agent 定义（cr-1022 批3 v3 唯一装配读面 + cr-1036 批3 读窗退役）：
- * v3 菜单片段在场即组合读（档案 + 定义 + 单元文件）；旧形态在场 =
- * fail-loud 指路迁移（shell boot 惰性走链后活文件清零，此处兜底防绕过）。
+ * 直读 Agent 定义（v3 唯一装配读面）：
+ * v3 菜单片段在场即组合读（档案 + 定义 + 单元文件）；旧形态在场 = 身份缺席。
  */
 export function readAgentConfig(dataRoot: string, agentId: string, opts: { catalogFile?: string } = {}): AgentConfig | null {
   const dir = agentDir(dataRoot, agentId);
@@ -83,15 +82,15 @@ export function readAgentConfig(dataRoot: string, agentId: string, opts: { catal
     if (Object.keys(unitFiles).length === 0) return config;
     return { ...config, settings: { ...(config.settings ?? {}), ...unitFiles } };
   }
-  // 旧形态在场 = 身份缺席语义（读窗退役——cr-1036 批3：活数据根内旧形态
-  // 已由 shell boot 惰性迁移收编清零；此处读到 = 残留死文件，视同缺席。
-  // v3 缺席而档案在场（手删 patch）= 同缺席——与 cr-1022 批3 同语义）
+  // 旧形态在场 = 身份缺席语义（活数据根内旧形态由 shell boot 惰性迁移
+  // 清零；此处读到 = 残留死文件，视同缺席。
+  // v3 缺席而档案在场（手删 patch）= 同缺席）
   return null;
 }
 
-/** 写 Agent 定义（cr-1004 批2：档案 → agent.json；装配 → agent.patch.yml
- * v3 菜单片段；settings 拆单元文件）。数组白名单 rows 需 shell 行目录
- *（B−T 确定性转换）——opts.shellRows 注入。 */
+/** 写 Agent 定义（档案 → agent.json；装配 → agent.patch.yml v3 菜单片段；
+ * settings 拆单元文件）。数组白名单 rows 需 shell 行目录
+ *（确定性转换）——opts.shellRows 注入。 */
 export function writeAgentConfig(
   dataRoot: string,
   config: AgentConfig,
@@ -108,7 +107,7 @@ export function writeAgentConfig(
   else {
     try { prevOrigin = readAgentPatch(dataRoot, config.id)?.origin; } catch { /* 损坏 = 无可保真 */ }
   }
-  // 插件配置拆分（cr-906 切片二）：settings → agents/<id>/<unit>.json
+  // 插件配置拆分：settings → agents/<id>/<unit>.json
   for (const [unit, value] of Object.entries(config.settings ?? {})) {
     writePluginConfig(dataRoot, config.id, unit, value);
   }
@@ -137,8 +136,8 @@ export function writeAgentConfig(
       ...(r.path !== undefined ? { name: 'link:' + r.path } : {}),
       ...(r.requires !== undefined ? { requires: r.requires } : {}),
     }));
-  // v3 菜单片段（cr-1022 批2）：正清单定义拷贝 + src-fingerprint + levels
-  // 归 config（cr-1067：基线戳已退役——基座/安装态演化经 boot 定义面校准传导）
+  // v3 菜单片段：正清单定义拷贝 + src-fingerprint + levels
+  // 归 config（基座/安装态演化经 boot 定义面校准传导，不落基线戳）
   const { defs, fingerprints } = rowsToMenuDefs(config.rows, capability);
   mergeLevelsIntoEntries(defs, config.levels);
   writeAgentPatchV3At(dir, defs, fingerprints);
@@ -173,7 +172,7 @@ export function listChildIds(dataRoot: string, parentId: string): string[] {
  * 全场派生身份集合（children 树的逆查面）：任一顶层身份的 children/<cid>/
  * 在场者 = 子身份，不是独立身份。名册与计数须排除——子身份运行期会在顶层
  * 留兜底目录（supervise 预置 config 只含 id），只按「config 在场」判身份
- * 会把它误当名册条目（cr-674：sub-* 混入 agents/list）。
+ * 会把它误当名册条目（sub-* 会混入 agents/list）。
  */
 export function materializedChildIds(dataRoot: string): Set<string> {
   const ids = new Set<string>();

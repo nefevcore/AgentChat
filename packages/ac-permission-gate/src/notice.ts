@@ -1,5 +1,5 @@
 // ============================================================
-// ac-permission-gate/src/notice.ts —— need 文案生成器（cr-1066 批1）
+// ac-permission-gate/src/notice.ts —— need 文案生成器
 // 样板：ac-sandbox-core/notice.ts（纯文本零依赖）。approval 审批卡的
 // 「为什么需要批准」段——工具 + 参数之外的操作语义说明（防审批疲劳的
 // UX 责任在 ApprovalBar，文案责任在此单源）。

@@ -1,5 +1,5 @@
 // ============================================================
-// inject-absorb.test.ts —— cr-767 注入卡展开体回归：
+// inject-absorb.test.ts —— 注入卡展开体：
 // inFlight 首屏合并的同锚注入行——历史行是 contextContent 唯一载体，
 // 直播行丢弃语义会让正文永久缺席（卡片裸 label 不可展开）。吸收语义：
 // 丢弃历史行前把 contextContent 补进直播行。
@@ -47,7 +47,7 @@ async function absorbWith(injectMeta: Record<string, unknown>, records: unknown[
   const core = chatCore.createChatCore(reactive(feed) as never, rpc as never, () => roster);
   core.init();
   roster.selectAgent('alpha');
-  // 用户在看的会话：先落首屏（cr-1660 起收束/注入重拉只对发过首屏的分区生效；
+  // 用户在看的会话：先落首屏（收束/注入重拉只对发过首屏的分区生效；
   // 真实使用中切进会话即拉——此处补齐该前提，roster 桩不接视图 watch）
   feed.loadHistory(feedFns.directDialog('alpha'), 'user', 'alpha');
   await new Promise((r) => setTimeout(r, 30));
@@ -58,28 +58,28 @@ async function absorbWith(injectMeta: Record<string, unknown>, records: unknown[
   await new Promise((r) => setTimeout(r, 40));
   // ③ 服务端权威行已落账（重拉返回同锚历史行）
   rpc.state.records = records;
-  // ④ 触发重拉：注入帧自调度的 500ms 延迟重拉（cr-767 修复面）
+  // ④ 触发重拉：注入帧自调度的 500ms 延迟重拉
   await new Promise((r) => setTimeout(r, 600));
   const dialogs = (feed as unknown as { dialogs: { value: Record<string, { rawMessages: Array<Record<string, unknown>> }> } }).dialogs;
   return Object.values(dialogs.value).flatMap((d) => d.rawMessages);
 }
 
-describe('cr-767 注入卡展开体：inFlight 同锚吸收', () => {
+describe('注入卡展开体：inFlight 同锚吸收', () => {
   it('注入帧上屏（无正文）→ 重拉合并（带正文历史行）→ 直播行吸收 contextContent', async () => {
     const all = await absorbWith({ source: 'skill', label: '已加载技能 demo' }, [
       { role: 'user', content: '问', agent_id: 'user', message_id: 'u1', timestamp: 500 },
       { role: 'context', content: INJ_BODY, source: 'skill', label: '已加载技能 demo', message_id: 'inj-1', timestamp: 1000, agent_id: 'alpha' },
     ]);
-    // ⑤ 断言：直播注入行已吸收正文（修复前恒 undefined → 卡片不可展开）
+    // ⑤ 断言：直播注入行已吸收正文（未吸收则卡片不可展开）
     const inj = all.find((m) => m.persistedMsgId === 'inj-1');
     expect(inj).toBeTruthy();
     expect((inj as { contextContent?: string }).contextContent).toBe(INJ_BODY);
   });
 
-  // cr-1581：附件同吸收——注入卡图片面（read_image 注入的图片直接渲染）。
+  // 附件同吸收——注入卡图片面（read_image 注入的图片直接渲染）。
   // 历史行是附件唯一载体（直播帧瘦身不带），只补 contextContent 会让 run
   // 存续期间注入卡无图可渲。
-  it('cr-1581：同锚吸收补 files（注入附件——历史行是附件唯一载体）', async () => {
+  it('同锚吸收补 files（注入附件——历史行是附件唯一载体）', async () => {
     const att = [{ kind: 'image', ref: 'files/alpha/shot.png', mime: 'image/png' }];
     const all = await absorbWith({ source: 'image', label: '已注入图片 shot.png' }, [
       { role: 'user', content: '看图', agent_id: 'user', message_id: 'u1', timestamp: 500 },

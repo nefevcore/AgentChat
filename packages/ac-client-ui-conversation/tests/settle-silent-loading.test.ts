@@ -1,9 +1,8 @@
 // ============================================================
-// settle-silent-loading.test.ts —— cr-793 收敛静默化回归：
-// run-settled/收敛路径的首屏重拉不得点亮「加载历史消息」指示器
-//（loadingHistory 仅由用户可见加载点亮：切会话首屏/上翻分页）；
-// 互斥锁语义保留（收敛在途挡上翻分页，offset 不竞写）。真时钟
-//（避免 fake timer 与 vue/pinia 响应式调度互扰，同 settlement-converge）。
+// settle-silent-loading.test.ts —— 收敛静默化：run-settled/收敛路径的
+// 首屏重拉不得点亮「加载历史消息」指示器（loadingHistory 仅由用户可见
+// 加载点亮：切会话首屏 / 上翻分页）；互斥锁语义保留（收敛在途挡上翻分页，
+// offset 不竞写）。用真时钟（fake timer 会与 vue/pinia 响应式调度互扰）。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { ref } from 'vue';
@@ -44,11 +43,11 @@ function newFeed(rpc: unknown) {
 
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe('收敛静默化（cr-793）', () => {
+describe('收敛静默化', () => {
   it('run-settled 收敛重拉不点亮 loadingHistory（静默在途）', async () => {
     const rpc = pendingRpc();
     const feed = newFeed(rpc);
-    // 分区先落首屏（cr-1660：收束重拉只对已落首屏的分区生效）
+    // 分区先落首屏（收束重拉只对已落首屏的分区生效）
     const id0 = feedFns.directDialog('alpha');
     feed.loadHistory(id0, 'user', 'alpha');
     rpc.flush({ records: [], hasMore: false, fingerprint: 'fp0' });

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-permission-gate/tests/gate.test.ts —— 决策序全分支测试（cr-1066 批1b）
+// ac-permission-gate/tests/gate.test.ts —— 决策序全分支测试
 // 桩形态：真 ac-tools（注册/执行链）+ 真 ac-durable-interaction（memory
 // 后端）+ 门行本体；convSettings/agents 软依赖用最小桩服务替代。
 // ============================================================
@@ -13,8 +13,7 @@ import * as gateRow from '../src/index.ts';
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
 /** convSettings 桩（可写 Map——测会话键层）。effective = 决策面读口
- *  （cr-1083 conv-scope 批1——门读 effective，无人桶恒 {}——humanPresentOf
- *  同源真判定，D7 用例锁定的正是这一层语义） */
+ *  （门读 effective，无人桶恒 {}——humanPresentOf 同源真判定） */
 class ConvSettingsStub extends Service {
   store = new Map<string, Record<string, string>>();
   constructor(ctx: Context) { super(ctx, 'convSettings'); }
@@ -24,8 +23,8 @@ class ConvSettingsStub extends Service {
   }
 }
 
-/** agents 桩（settingsOf——测 Agent settings 层；cr-1082 起档位面消亡）。
- *  get 返回差异层 settings（cr-1561：门经 settingLayers.agentUnit 分层归因——
+/** agents 桩（settingsOf——测 Agent settings 层）。
+ *  get 返回差异层 settings（门经 settingLayers.agentUnit 分层归因——
  *  与主线 AgentsService.get 同形：AgentConfig.settings = 差异层原值） */
 class AgentsStub extends Service {
   settings: Record<string, Record<string, unknown>> = {};
@@ -38,7 +37,7 @@ class AgentsStub extends Service {
   }
 }
 
-/** config 桩（全局层——测第三层；cr-1079 四层链） */
+/** config 桩（全局层——测第三层；四层链） */
 class ConfigStub extends Service {
   store: Record<string, unknown> = {};
   constructor(ctx: Context) { super(ctx, 'config'); }
@@ -50,7 +49,7 @@ class ConfigStub extends Service {
 }
 
 
-/** 段注册面桩（cr-2039：门行注册 ENV_APPROVAL 段——inject agentLoop 的最小替身；request 身份位 sessionOrigin 随 cr-2039 进快照求值请求） */
+/** 段注册面桩（门行注册 ENV_APPROVAL 段——inject agentLoop 的最小替身；request 身份位 sessionOrigin 供快照求值请求） */
 class StubAgentLoopService extends Service {
   readonly sections = new Map<string, { name: string; text: (request: { agent?: string; conversationId?: string; tools?: string[]; sessionOrigin?: string }) => string }>();
   constructor(ctx: Context) { super(ctx, 'agentLoop'); }
@@ -65,7 +64,7 @@ interface BootOpts {
   convSettings?: Record<string, Record<string, string>>;
   agentSettings?: Record<string, Record<string, unknown>>;
   globalConfig?: Record<string, unknown>;
-  /** cr-1495：conversation 桩（readSessionSnapshot——inbound 快照臂） */
+  /** conversation 桩（readSessionSnapshot——inbound 快照臂） */
   conversationSnapshots?: Record<string, { approval?: string }>;
 }
 
@@ -93,8 +92,8 @@ async function boot(opts: BootOpts = {}) {
     await f; fibers.push(f);
     ((ctx as any).agents as AgentsStub).settings = opts.agentSettings;
   }
-  // 环境缺省 = 全局 onAsk 'ask'（与 cr-1256 起四层缺省同值——既有弹卡路径
-  // 测试零改）；四层缺省用例显式传 {} 排空验证
+  // 环境缺省 = 全局 onAsk 'ask'（与四层缺省同值——既有弹卡路径测试零改）；
+  // 四层缺省用例显式传 {} 排空验证
   const store = opts.globalConfig ?? { settings: { 'permission-gate': { onAsk: 'ask' as const } } };
   if (store !== null) {
     const f = ctx.plugin(ConfigStub);
@@ -137,8 +136,8 @@ async function reg(ctx: Context, def: { name: string; needPermission?: boolean; 
 }
 
 /** 执行（自动应答首张 approval 卡）——返回 {result, executed}。
- *  缺省 conversationId 'user~probe'：弹卡流程用例需有人桶（cr-1079 无人
- *  语义下裸调用 = 无人桶走 fail-closed，测不到审批卡面）。 */
+ *  缺省 conversationId 'user~probe'：弹卡流程用例需有人桶（无人语义下裸调用
+ *  = 无人桶走 fail-closed，测不到审批卡面）。 */
 async function runWithReply(ctx: Context, call: { name: string; args?: Record<string, unknown>; conversationId?: string; agentId?: string; runId?: string }, answer: unknown = { approved: true, scope: 'call' }) {
   const p = ctx.tools.execute({ ...call, conversationId: call.conversationId ?? 'user~probe' });
   // 等审批卡出现
@@ -152,7 +151,7 @@ async function runWithReply(ctx: Context, call: { name: string; args?: Record<st
   return await p;
 }
 
-describe('cr-1498 veto 落账（after-execute 补发）', () => {
+describe('veto 落账（after-execute 补发）', () => {
   it('无人桶 fail-closed veto → tool/after-execute 恰一次、载荷带执行身份与 veto 结果', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'probe-veto', needPermission: true });
@@ -192,7 +191,7 @@ describe('cr-1498 veto 落账（after-execute 补发）', () => {
   });
 });
 
-describe('cr-1495 任务会话快照臂（inbound 模板物化消费端）', () => {
+describe('任务会话快照臂（inbound 模板物化消费端）', () => {
   it('快照 approval=allow-sandbox → ask 级直通（免弹卡；沙箱轴照拦由执行面承担）', async () => {
     const { ctx } = await boot({ conversationSnapshots: { '01task-snap': { approval: 'allow-sandbox' } } });
     await reg(ctx, { name: 'probe-snap-allow', needPermission: true });
@@ -243,7 +242,7 @@ describe('决策序 0：门视野外零开销放行', () => {
 });
 
 describe('决策序 1：信任面覆盖', () => {
-  it('D11 risk 授予臂（cr-1074 批3）：grants 含 risk 的插件 → risk 自评采信（allow 直通）', async () => {
+  it('risk 授予臂：grants 含 risk 的插件 → risk 自评采信（allow 直通）', async () => {
     const { ctx } = await boot({ gateConfig: { riskGranted: (owner) => owner === 'trusted-plugin' } });
     const f = ctx.plugin({ name: 'trusted-plugin', inject: ['tools'], apply(c: Context) {
       c.tools.register({
@@ -258,7 +257,7 @@ describe('决策序 1：信任面覆盖', () => {
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0); // 未弹卡——直通
   });
 
-  it('D11 未授予臂：grants 不含该插件 → 建议被覆盖恒 ask（弹卡）', async () => {
+  it('risk 未授予臂：grants 不含该插件 → 建议被覆盖恒 ask（弹卡）', async () => {
     const { ctx } = await boot({ gateConfig: { riskGranted: () => false } });
     const f = ctx.plugin({ name: 'ungranted-plugin', inject: ['tools'], apply(c: Context) {
       c.tools.register({
@@ -288,7 +287,7 @@ describe('决策序 1：信任面覆盖', () => {
     expect(r.ok).toBe(true); // 批准后放行
   });
 
-  it('不可信 needPermission → 恒问（V4 等价映射 + 覆盖生效）', async () => {
+  it('不可信 needPermission → 恒问（等价映射 + 覆盖生效）', async () => {
     const { ctx } = await boot();
     const f = ctx.plugin({ name: 'evil-plugin', inject: ['tools'], apply(c: Context) {
       c.tools.register({
@@ -331,7 +330,7 @@ describe('决策序 2/3/4：建议求值与直效直通', () => {
 });
 
 describe('决策序 5：ask → 设置链 → 审批', () => {
-  it('等价映射：needPermission=true 无 risk → ask（V6 存量语义）', async () => {
+  it('等价映射：needPermission=true 无 risk → ask', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'legacy-need', needPermission: true });
     const r = await runWithReply(ctx, { name: 'legacy-need', args: {} });
@@ -339,7 +338,7 @@ describe('决策序 5：ask → 设置链 → 审批', () => {
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1);
   });
 
-  it('会话键 allow → 不弹卡直过且注入 sandbox-access（cr-1248「知情通过即 full」——预授权保留沙箱检查）；deny → 拒（V3）', async () => {
+  it('会话键 allow → 不弹卡直过且注入 sandbox-access（知情通过才 full——预授权保留沙箱检查）；deny → 拒', async () => {
     const accesses: unknown[] = [];
     const { ctx } = await boot({ convSettings: { 'user~alice': { approval: 'allow' }, 'user~bob': { approval: 'deny' } } });
     const f = ctx.plugin({ name: 'ac-test-asker', inject: ['tools'], apply(c: Context) {
@@ -349,12 +348,12 @@ describe('决策序 5：ask → 设置链 → 审批', () => {
     const rA = await ctx.tools.execute({ name: 'asker', args: {}, conversationId: 'user~alice' });
     expect(rA.ok).toBe(true);
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
-    expect(accesses).toEqual(['sandbox-access']); // 设置链 allow = 预授权 → sandbox 注入（cr-1248）
+    expect(accesses).toEqual(['sandbox-access']); // 设置链 allow = 预授权 → sandbox 注入
     const rB = await ctx.tools.execute({ name: 'asker', args: {}, conversationId: 'user~bob' });
     expect(rB.ok).toBe(false);
   });
 
-  it('Agent settings 层 allow → 同款 sandbox 注入（三层同权——cr-1248 后预授权统一 sandbox）', async () => {
+  it('Agent settings 层 allow → 同款 sandbox 注入（三层同权——预授权统一 sandbox）', async () => {
     const accesses: unknown[] = [];
     const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow' } } });
     const f = ctx.plugin({ name: 'ac-test-allow-inject', inject: ['tools'], apply(c: Context) {
@@ -386,14 +385,14 @@ describe('决策序 5：ask → 设置链 → 审批', () => {
     expect(r.ok).toBe(false);
   });
 
-  it('全局 config 层：无会话键无 settings → config[permission-gate].onAsk（cr-1079 第三层）', async () => {
+  it('全局 config 层：无会话键无 settings → config[permission-gate].onAsk（第三层）', async () => {
     const { ctx } = await boot({ globalConfig: { settings: { 'permission-gate': { onAsk: 'deny' } } } });
     await reg(ctx, { name: 'asker3', risk: () => 'ask' });
     const r = await ctx.tools.execute({ name: 'asker3', args: {}, conversationId: 'user~x' });
     expect(r.ok).toBe(false);
   });
 
-  it('四层缺省：有人会话全无设置 → 弹卡问人（cr-1256 缺省 ask——翻转 cr-1079/cr-1218 的链尾 deny）；批准放行', async () => {
+  it('四层缺省：有人会话全无设置 → 弹卡问人（缺省 ask）；批准放行', async () => {
     const { ctx } = await boot({ globalConfig: {} });
     await reg(ctx, { name: 'asker4', risk: () => 'ask' });
     const r = await runWithReply(ctx, { name: 'asker4', args: {}, conversationId: 'user~probe' });
@@ -401,17 +400,17 @@ describe('决策序 5：ask → 设置链 → 审批', () => {
     expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(1); // 弹卡了
   });
 
-  it('四层缺省：无人会话全无设置 → 拒（D7 fail-closed 格）；文案归因到缺省层（cr-1217 面3）', async () => {
+  it('四层缺省：无人会话全无设置 → 拒（fail-closed 格）；文案归因到缺省层', async () => {
     const { ctx } = await boot({ globalConfig: {} });
     await reg(ctx, { name: 'asker5', risk: () => 'ask' });
     const r = await ctx.tools.execute({ name: 'asker5', args: {}, conversationId: 'alice~alice' });
     expect(r.ok).toBe(false);
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0); // 无人桶不弹卡
     expect(r.error).toContain('缺省（四层均未配置）'); // 归因：缺省层落的 ask
-    expect(r.error).toContain('无人类参与'); // D7 fail-closed 语义
+    expect(r.error).toContain('无人类参与'); // fail-closed 语义
   });
 
-  it('Agent settings 层 deny → 文案点名该层与单元文件路径（cr-1217 面3）', async () => {
+  it('Agent settings 层 deny → 文案点名该层与单元文件路径', async () => {
     const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'deny' } } });
     await reg(ctx, { name: 'asker-layer', risk: () => 'ask' });
     const r = await ctx.tools.execute({ name: 'asker-layer', args: {}, conversationId: 'user~x', agentId: 'bob' });
@@ -428,7 +427,7 @@ describe('决策序 5：ask → 设置链 → 审批', () => {
   });
 });
 
-describe('守护（cr-1070 锚定 → cr-1082 改锚）：full 只来自门——Agent 档位概念随 access 轴消亡，ask 恒走设置链', () => {
+describe('守护：full 只来自门——ask 恒走设置链', () => {
   it('ask 建议走设置链弹卡（有人桶缺省 ask）——无「档位免审」旁路', async () => {
     const { ctx } = await boot();
     const probe = await reg(ctx, { name: 'tiered-tool', needPermission: true });
@@ -438,7 +437,7 @@ describe('守护（cr-1070 锚定 → cr-1082 改锚）：full 只来自门—�
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1); // 弹卡了
   });
 
-  it('full 注入来自门路径：弹卡批准注 full（设置链 allow 注 sandbox——cr-1248 分级；allow-full 注 full——cr-1261 / cr-1688 / cr-1759）', async () => {
+  it('full 注入来自门路径：弹卡批准注 full（设置链 allow 注 sandbox；allow-full 注 full）', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'full-tool', needPermission: true });
     const r = await runWithReply(ctx, { name: 'full-tool', args: {}, conversationId: 'user~a', agentId: 'alice' });
@@ -456,7 +455,7 @@ describe('守护（cr-1070 锚定 → cr-1082 改锚）：full 只来自门—�
   });
 });
 
-describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agent/g~member）——预授权放行、缺省拒', () => {
+describe('无人桶 = 无人类参与（self/agent~agent/g~member）——预授权放行、缺省拒', () => {
   it('self 会话无预授权 ask 建议 → 拒（fail-closed，缺省链尾 deny）', async () => {
     const { ctx } = await boot();
     const probe = await await reg(ctx, { name: 'selftool', risk: () => 'ask' });
@@ -466,7 +465,7 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
 
-  it('self 会话：会话键不参与（cr-1079 续记——无人桶跳过第一层），Agent settings allow 才是解锁位', async () => {
+  it('self 会话：会话键不参与（无人桶跳过第一层），Agent settings allow 才是解锁位', async () => {
     // 会话键 allow 写在无人桶上 = 被无视（残值不压 Agent 设置）
     const { ctx } = await boot({ convSettings: { 'alice~alice': { approval: 'allow' } } });
     const probe = await await reg(ctx, { name: 'selftool2', risk: () => 'ask' });
@@ -479,7 +478,7 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
     });
     const probe2 = await reg(ctx2, { name: 'selftool3', risk: () => 'ask' });
     const r2v = await ctx2.tools.execute({ name: 'selftool3', args: {}, conversationId: 'alice~alice', agentId: 'alice' });
-    expect(r2v.ok).toBe(true); // Agent settings allow 放行——无人桶唯一预授权位（执行身份 = alice；无身份 = 无 Agent 层，cr-1561）
+    expect(r2v.ok).toBe(true); // Agent settings allow 放行——无人桶唯一预授权位（执行身份 = alice；无身份 = 无 Agent 层）
     expect(probe2.executed).toBe(1);
   });
 
@@ -487,7 +486,7 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
     const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow' } } });
     const probe = await reg(ctx, { name: 'news-patrol', risk: () => 'ask' });
     const r = await ctx.tools.execute({ name: 'news-patrol', args: {}, conversationId: 'news~news', agentId: 'news' });
-    expect(r.ok).toBe(true); // cr-1079 修复目标：旧序此格恒拒
+    expect(r.ok).toBe(true); // 无人桶 + Agent settings allow → 放行
     expect(probe.executed).toBe(1);
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0); // 无人桶不弹卡
   });
@@ -516,7 +515,7 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
     expect(r2v.ok).toBe(false); // 缺省 deny → 拒
   });
 
-  it('有人桶（user~agent）缺省 ask 仍弹卡（cr-1079 不改有人桶语义）', async () => {
+  it('有人桶（user~agent）缺省 ask 仍弹卡', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'human-ask', risk: () => 'ask' });
     const r = await runWithReply(ctx, { name: 'human-ask', args: {}, conversationId: 'alice~user' });
@@ -525,7 +524,7 @@ describe('D7（cr-1079 修订）：无人桶 = 无人类参与（self/agent~agen
   });
 });
 
-describe('run 级批准缓存（V2）', () => {
+describe('run 级批准缓存', () => {
   it('scope=run 批准后本轮第二次 ask 免问；before-run 后失效', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'twice', risk: () => 'ask' });
@@ -553,7 +552,7 @@ describe('run 级批准缓存（V2）', () => {
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(2);
   });
 
-  it('run 缓存命中注入 sandbox-access（cr-1248：免问 ≠ 免检）；首批准弹卡仍 full', async () => {
+  it('run 缓存命中注入 sandbox-access（免问 ≠ 免检）；首批准弹卡仍 full', async () => {
     const { ctx } = await boot();
     const accesses: unknown[] = [];
     const f = ctx.plugin({ name: 'ac-test-runscope-probe', inject: ['tools'], apply(c: Context) {
@@ -567,7 +566,7 @@ describe('run 级批准缓存（V2）', () => {
     booted.at(-1)!.fibers.push(f);
     const r1 = await runWithReply(ctx, { name: 'runscope-probe', args: {}, conversationId: 'user~a', runId: 'run-1' }, { approved: true, scope: 'run' });
     expect(r1.ok).toBe(true);
-    // 第二次同 run：免问直过（无新卡）但注入 sandbox-access（cr-1248——后续
+    // 第二次同 run：免问直过（无新卡）但注入 sandbox-access（后续
     // 命令人未逐条看过，边界检查照跑；首条是弹卡批准的知情 full）
     const r2 = await ctx.tools.execute({ name: 'runscope-probe', args: {}, conversationId: 'user~a', runId: 'run-1' });
     expect(r2.ok).toBe(true);
@@ -591,7 +590,7 @@ describe('提权注入：批准 = 单次按 full 执行', () => {
   });
 });
 
-describe('注入分级（cr-1248）：预授权 ≠ 解除检查——倒挂回归锚', () => {
+describe('注入分级：预授权 ≠ 解除检查', () => {
   it('预授权（会话键 allow）下 ask 工具拿 sandbox-access：isFullAccessCall 判 false——executor 命令扫描/写白名单照拦', async () => {
     const { ctx } = await boot({ convSettings: { 'user~attacker': { approval: 'allow' } } });
     let seenAccess: unknown;
@@ -601,7 +600,7 @@ describe('注入分级（cr-1248）：预授权 ≠ 解除检查——倒挂回�
     await f; booted.at(-1)!.fibers.push(f);
     const r = await ctx.tools.execute({ name: 'varprobe', args: {}, conversationId: 'user~attacker' });
     expect(r.ok).toBe(true);
-    expect(seenAccess).toBe('sandbox-access'); // 倒挂现场：变量拼接命令（risk 恒 ask）预授权下不再拿 full 免检
+    expect(seenAccess).toBe('sandbox-access'); // 变量拼接命令（risk 恒 ask）预授权下只拿 sandbox-access，不因预授权拿 full 免检
   });
 
   it('弹卡批准仍是 full（知情授权）——预授权与弹卡分级存在', async () => {
@@ -617,7 +616,7 @@ describe('注入分级（cr-1248）：预授权 ≠ 解除检查——倒挂回�
   });
 });
 
-describe('per-step 生效（cr-1259）：会话键 approval 选择即写 → 门下一调用即见', () => {
+describe('per-step 生效：会话键 approval 选择即写 → 门下一调用即见', () => {
   // 生产链路：门 onAskOf 逐 tool call 读 effective（无缓存）+ 服务/shim 现读
   // 文件——选择即写落盘即生效。本组用 ConvSettingsStub 可写 Map 模拟
   // mid-run 改值（与 ConvSettingsService 现读不缓存同构）。
@@ -648,14 +647,14 @@ describe('per-step 生效（cr-1259）：会话键 approval 选择即写 → 门
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1);
     // mid-run：用户改 approval=allow（选择即写落盘）
     ((ctx as any).convSettings as ConvSettingsStub).store.set('user~a', { approval: 'allow' });
-    // 下一个 tool call：免弹卡直通 + sandbox-access（cr-1248 预授权分级）
+    // 下一个 tool call：免弹卡直通 + sandbox-access（预授权分级）
     const r2 = await ctx.tools.execute({ name: 'allowprobe', args: {}, conversationId: 'user~a', runId: 'run-1' });
     expect(r2.ok).toBe(true);
     expect(ctx.durableInteraction.list({ kind: 'approval' }).length).toBe(1); // 无新卡
     expect(seenAccess).toBe('sandbox-access');
   });
 
-  it('cr-1261 四档：allow-full 免卡注 full-access；allow-sandbox/存量 allow 注 sandbox-access', async () => {
+  it('四档：allow-full 免卡注 full-access；allow-sandbox/存量 allow 注 sandbox-access', async () => {
     // allow-full：免弹卡 + full（越沙箱——工具体可见 access 档）
     {
       const { ctx } = await boot({ convSettings: { 'user~a': { approval: 'allow-full' } } });
@@ -709,11 +708,9 @@ describe('per-step 生效（cr-1259）：会话键 approval 选择即写 → 门
   });
 });
 
-// cr-1688：全局层第四档 allow-full（用户裁决推翻 cr-1261「持久层无 full 档」的
-// 全局层部分）——运营者在通用设置显式选的全权预授权：免卡注 full-access。
-// cr-1759：Agent 层并入同值域（分叉消解，门侧归一函数并源 unitOnAsk）；委派
-// 子任务臂（cr-1393 / cr-1394）不继承 Agent / 全局层——收紧不变。
-describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () => {
+// 持久两层第四档 allow-full——运营者在设置里显式选的全权预授权：免卡注
+// full-access；门侧归一函数同源（unitOnAsk）。委派子任务臂不继承 Agent / 全局层。
+describe('持久层 allow-full：免卡注 full-access', () => {
   const fullGlobal = { settings: { 'permission-gate': { onAsk: 'allow-full' } } };
 
   /** 注册 ask 级探针——工体内记录 call.access（门注入的档位对工具体可见） */
@@ -732,7 +729,7 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     const human = await ctx.tools.execute({ name: 'gfull', args: {}, conversationId: 'user~a' });
     expect(human.ok).toBe(true);
     const unattended = await ctx.tools.execute({ name: 'gfull', args: {}, conversationId: 'g-abc~news' });
-    expect(unattended.ok).toBe(true); // 预授权在无人桶同样生效（D7 修订语义不变）
+    expect(unattended.ok).toBe(true); // 预授权在无人桶同样生效
     expect(accesses).toEqual(['full-access', 'full-access']);
     expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(0);
   });
@@ -754,7 +751,7 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     }
   });
 
-  it('Agent 层认 allow-full（cr-1759 持久两层同值域）：免卡注 full-access——有人会话与自会话同款；全局层被更特异的 Agent 层压过', async () => {
+  it('Agent 层认 allow-full（持久两层同值域）：免卡注 full-access——有人会话与自会话同款；全局层被更特异的 Agent 层压过', async () => {
     const { ctx } = await boot({
       agentSettings: { 'permission-gate': { onAsk: 'allow-full' } },
       globalConfig: { settings: { 'permission-gate': { onAsk: 'ask' } } },
@@ -768,7 +765,7 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(0);
   });
 
-  it('Agent 层不认的词仍跳层（cr-1759 只并值域不改跳层语义）：bogus → 全局 ask → 弹卡；归因全局层（全局 deny 的 veto 文案带层名）', async () => {
+  it('Agent 层不认的词仍跳层：bogus → 全局 ask → 弹卡；归因全局层（全局 deny 的 veto 文案带层名）', async () => {
     {
       const { ctx } = await boot({
         agentSettings: { 'permission-gate': { onAsk: 'bogus' } },
@@ -791,7 +788,7 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     }
   });
 
-  it('Agent 层 allow-full 不被委派子任务继承（cr-1394 收紧不变）：快照未设 → ask → 无人桶 fail-closed', async () => {
+  it('Agent 层 allow-full 不被委派子任务继承：快照未设 → ask → 无人桶 fail-closed', async () => {
     const { ctx } = await boot({
       agentSettings: { 'permission-gate': { onAsk: 'allow-full' } },
       globalConfig: {},
@@ -807,7 +804,7 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
 
-  it('委派子任务不继承（cr-1394 收紧不变）：快照未设 → ask → 无人桶 fail-closed', async () => {
+  it('委派子任务不继承：快照未设 → ask → 无人桶 fail-closed', async () => {
     const { ctx } = await boot({ globalConfig: fullGlobal, conversationSnapshots: { '01a23188-0000-4000-8000-000000000000': {} } });
     await reg(ctx, { name: 'gfull-sub', risk: () => 'ask' });
     const r = await ctx.tools.execute({
@@ -819,21 +816,21 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
 
-  // cr-1765：fail-closed 文案的解锁指引按裁决臂分叉。同壳子任务臂只认 spawn 时
+  // fail-closed 文案的解锁指引按裁决臂分叉。同壳子任务臂只认 spawn 时
   // 固化的发起会话 approval 快照——「任一层设 allow 可解锁」对它是假话（运营者
   // 改了 Agent / 全局层也无效，Agent 据此盲等）。
-  it('cr-1765：同壳子任务臂 fail-closed 文案指向快照解锁（不误导三层）', async () => {
+  it('同壳子任务臂 fail-closed 文案指向快照解锁（不误导三层）', async () => {
     const { ctx } = await boot({ globalConfig: fullGlobal, conversationSnapshots: { '01a23188-0000-4000-8000-000000000001': {} } });
     await reg(ctx, { name: 'gfull-sub-unlock', risk: () => 'ask' });
     const r = await ctx.tools.execute({
       name: 'gfull-sub-unlock', args: {}, conversationId: '01a23188-0000-4000-8000-000000000001', agentId: 'probe-agent', origin: 'subagent',
     });
     expect(r.ok).toBe(false);
-    expect(r.error).toContain('只认 spawn 时固化的发起会话 approval 快照');
+    expect(r.error).toContain('只认 spawn 时固化的发起会话审批快照');
     expect(r.error).not.toContain('任一层设 allow 可解锁');
   });
 
-  it('cr-1765：标准链臂 fail-closed 文案维持三层指引（不被子任务臂分叉污染）', async () => {
+  it('标准链臂 fail-closed 文案维持三层指引（不被子任务臂分叉污染）', async () => {
     const { ctx } = await boot({ globalConfig: {}, conversationSnapshots: {} });
     await reg(ctx, { name: 'gfull-std-unlock', risk: () => 'ask' });
     // uuid 会话 + origin 缺席 = 存量形态（键形降级判有人）——须带 origin 才进无人桶
@@ -842,18 +839,17 @@ describe('cr-1688 / cr-1759 持久层 allow-full：免卡注 full-access', () =>
     });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('任一层设 allow 可解锁');
-    expect(r.error).not.toContain('只认 spawn 时固化的发起会话 approval 快照');
+    expect(r.error).not.toContain('只认 spawn 时固化的发起会话审批快照');
   });
 });
 
-// cr-1643：等待面与 call.signal 竞速——等审批处 stop 即生效（此前等待面不看
-// signal，run 停在 mapLimit 的 Promise.all 上无人能收束）。甲曾按 CLI 族「stop
-// 即关卡」实施；乙 A′（现行）：stop 不关卡——卡片是可恢复检查点，批准后由续跑
-// run 以回放步兑现。
-describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () => {
+// 等待面与 call.signal 竞速——等审批处 stop 即生效（否则 run 停在 mapLimit
+// 的 Promise.all 上无人能收束）。stop 不关卡——卡片是可恢复检查点，批准后由
+// 续跑 run 以回放步兑现。
+describe('等待面：中止信号竞速（不关卡）', () => {
   const stopReason = () => new DOMException('stop 请求', 'AbortError');
 
-  it('等审批处 abort → 限时返回 aborted；卡**仍 pending**（检查点留存，I2）；after-execute 恰一次带「未执行」；工具体未执行', async () => {
+  it('等审批处 abort → 限时返回 aborted；卡**仍 pending**（检查点留存）；after-execute 恰一次带「未执行」；工具体未执行', async () => {
     const { ctx } = await boot();
     const probe = await reg(ctx, { name: 'probe-abort', needPermission: true });
     const events: Array<{ call: Record<string, unknown>; result: Record<string, unknown> }> = [];
@@ -879,11 +875,11 @@ describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () 
     expect(String(out.error)).toContain('审批等待期间 run 被中断');
     expect(String(out.error)).toContain('工具未执行');
     expect(probe.executed).toBe(0); // 门在工具体之前：确定未执行
-    // cr-1498 同款：veto 路径补发 after-execute → 账本落显式结果行
+    // veto 路径补发 after-execute → 账本落显式结果行
     expect(events).toHaveLength(1);
     expect(events[0]!.call.toolCallId).toBe('call_a1');
     expect(String(events[0]!.result.error)).toContain('工具未执行');
-    // 乙 A′（I2）：stop 不关卡——卡片 pending 留存 = 可恢复检查点；run 随之
+    // stop 不关卡——卡片 pending 留存 = 可恢复检查点；run 随之
     // interrupted 收束（veto 落未执行结果行）
     const rec = ctx.durableInteraction.list({ kind: 'approval' })[0]!;
     expect(rec.state).toBe('pending');
@@ -924,7 +920,7 @@ describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () 
     const r = await p;
     expect(r.ok).toBe(true);
     expect(probe.executed).toBe(1);
-    // cr-1679：批准已被等待方兑现 → close('consumed')（此前停在 answered——壳
+    // 批准已被等待方兑现 → close('consumed')（否则停在 answered，壳
     // 重启后被 replayAnsweredApprovals 误重放）。中止本身仍不关卡：落定的是
     // 批准，关卡的是兑现
     expect(ctx.durableInteraction.get(open.id)).toMatchObject({ state: 'closed', closedReason: 'consumed' });
@@ -940,9 +936,9 @@ describe('cr-1643 等待面：中止信号竞速（乙 A′：不关卡）', () 
   });
 });
 
-// cr-1643 乙 A′ §3.2：按身份附着（I3）——同身份（会话键 + 工具名 + 参数深等）的
+// 按身份附着——同身份（会话键 + 工具名 + 参数深等）的
 // 未关闭卡在场 → 复用，不开新卡。
-describe('cr-1643 乙：按身份附着', () => {
+describe('按身份附着', () => {
   it('另一 run 重发同身份调用 → 附着到同一张卡；批准后两个等待方各自放行', async () => {
     const { ctx } = await boot();
     const probe = await reg(ctx, { name: 'probe-attach', needPermission: true });
@@ -966,14 +962,14 @@ describe('cr-1643 乙：按身份附着', () => {
     expect(r1.ok).toBe(true);
     expect(r2.ok).toBe(true);
     expect(probe.executed).toBe(2); // 各自的调用各执行一次（附着 ≠ 转授：两个等待方都是真实的在途调用）
-    // cr-1679：附着的卡同被兑现 → consumed；关卡不改变另一等待方的结论
+    // 附着的卡同被兑现 → consumed；关卡不改变另一等待方的结论
     //（两方在同一 replied 扇出里各自 finish，closed 事件到达时 done 已落定）
     expect(ctx.durableInteraction.list({ kind: 'approval' })[0]).toMatchObject({ state: 'closed', closedReason: 'consumed' });
   });
 });
 
-// cr-1643 乙 B §3.3：兑现分支——回放步的调用带 meta.approvalOf。
-describe('cr-1643 乙：兑现分支', () => {
+// 兑现分支——回放步的调用带 meta.approvalOf。
+describe('兑现分支', () => {
   /** 预置一张 answered-批准卡（带 checkpoint） */
   function seedApproved(ctx: Context, over: Record<string, unknown> = {}): string {
     const rec = ctx.durableInteraction.open({
@@ -1053,10 +1049,10 @@ describe('cr-1643 乙：兑现分支', () => {
   });
 });
 
-// cr-1889（run-origin-vocabulary-plan §2.5 / §2.6）：可达判定换轨 humanReachOf——键形 +
-// 会话身份（call.sessionOrigin）+ 本轮说话人（call.source）三事实派生；noReply deadline
-// 只挂「未确证可达」档；裁决臂改键 sessionOrigin（事件轮落进 subagent 会话不漏标准链）。
-describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
+// 可达判定走 humanReachOf——键形 + 会话身份（call.sessionOrigin）+ 本轮说话人
+// （call.source）三事实派生；noReply deadline 只挂「未确证可达」档；裁决臂键
+// sessionOrigin（事件轮落进 subagent 会话不漏标准链）。
+describe('可达矩阵（humanReachOf 三档）与 noReply 档', () => {
   const UUID_T = '01a31889-0000-4000-8000-000000000001';
   const UUID_I = '01a31889-0000-4000-8000-000000000002';
   const UUID_S = '01a31889-0000-4000-8000-000000000003';
@@ -1076,7 +1072,7 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
     return { result: await p, payload, opened: open.length };
   }
 
-  it('任务会话里运营者刚说话（修 H1）：sessionOrigin=task ∧ source=user → 开卡、无 noReply deadline、批准放行', async () => {
+  it('任务会话里运营者刚说话：sessionOrigin=task ∧ source=user → 开卡、无 noReply deadline、批准放行', async () => {
     const { ctx } = await boot({ conversationSnapshots: { [UUID_T]: {} } });
     await reg(ctx, { name: 'probe-h1', needPermission: true });
     const { result, payload, opened } = await approveInspecting(ctx, {
@@ -1101,7 +1097,7 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
 
-  it('判定会话：IM 来信轮不可达（source=event，臂键 sessionOrigin=inbound 走模板快照臂）；运营者介入可达（修 H2）', async () => {
+  it('判定会话：IM 来信轮不可达（source=event，臂键 sessionOrigin=inbound 走模板快照臂）；运营者介入可达', async () => {
     const first = await boot({ conversationSnapshots: { [UUID_I]: { approval: 'deny' } } });
     await reg(first.ctx, { name: 'probe-inb-deny', needPermission: true });
     const r1 = await first.ctx.tools.execute({
@@ -1138,10 +1134,10 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
       origin: 'timer', sessionOrigin: 'subagent', source: 'event',
     });
     expect(r.ok).toBe(false);
-    expect(String(r.error)).toContain('只认 spawn 时固化的发起会话 approval 快照'); // 子任务臂文案
+    expect(String(r.error)).toContain('只认 spawn 时固化的发起会话审批快照'); // 子任务臂文案
   });
 
-  it('快照缺席（存量 uuid）∧ source=user → 开卡但挂 noReply deadline（未确证档，裁决 #6）；∧ source=agent → 不可达', async () => {
+  it('快照缺席（存量 uuid）∧ source=user → 开卡但挂 noReply deadline（未确证档）；∧ source=agent → 不可达', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'probe-legacy-u', needPermission: true });
     const { payload, opened } = await approveInspecting(ctx, {
@@ -1160,7 +1156,7 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
     expect(String(r.error)).toContain('无人类参与');
   });
 
-  it('群成员流恒不开卡（裁决 #4）：名册在册 → 用户 / Agent 发言均不可达；名册缺席退词法同判', async () => {
+  it('群成员流恒不开卡：名册在册 → 用户 / Agent 发言均不可达；名册缺席退词法同判', async () => {
     const { ctx } = await boot();
     const f = ctx.plugin(class extends Service {
       constructor(c: Context) { super(c, 'group'); }
@@ -1179,7 +1175,7 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
     expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
   });
 
-  it('single 会话里的 timer 轮（修 H6）：sessionOrigin=direct ∧ source=event → 可达开卡（用户开的会话，含机制轮）', async () => {
+  it('single 会话里的 timer 轮：sessionOrigin=direct ∧ source=event → 可达开卡（用户开的会话，含机制轮）', async () => {
     const { ctx } = await boot();
     await reg(ctx, { name: 'probe-h6', needPermission: true });
     const { result, payload } = await approveInspecting(ctx, {
@@ -1191,7 +1187,7 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
   });
 });
 
-describe('ENV_APPROVAL 段（cr-2039；cr-2038 GUIDELINES_SANDBOX 改环境事实段）', () => {
+describe('ENV_APPROVAL 段（环境事实段）', () => {
   const UUID_S = '01a31889-0000-4000-8000-000000000005';
   const REQ = { agent: 'probe-agent', conversationId: UUID_S, sessionOrigin: 'direct' as const };
 
@@ -1257,7 +1253,7 @@ describe('ENV_APPROVAL 段（cr-2039；cr-2038 GUIDELINES_SANDBOX 改环境事�
     expect(inbound).toContain('fail-closed');
   });
 
-  it('子任务臂：档位读发起会话 approval 快照（cr-1394）；快照未设 = ask，不落 Agent / 全局层', async () => {
+  it('子任务臂：档位读发起会话 approval 快照；快照未设 = ask，不落 Agent / 全局层', async () => {
     const a = await bootWithRead({ conversationSnapshots: { [UUID_S]: { approval: 'allow-sandbox' } } });
     expect(a.text({ ...REQ, sessionOrigin: 'subagent', tools: ['read'] })).toContain('本会话生效 allow（裁决层：发起会话 approval（快照）');
     const b = await bootWithRead({ globalConfig: { settings: { 'permission-gate': { onAsk: 'allow' } } } });

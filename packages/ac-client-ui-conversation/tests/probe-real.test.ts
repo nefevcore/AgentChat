@@ -28,7 +28,7 @@ describe('探针：真实帧还原（tool_calls snake_case 终值替换）', () 
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, runId: 'r1', stepId: 'r1:0' } }, { delta: '写程序' }]);
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { ...meta, runId: 'r1', stepId: 'r1:0' } }, { toolCalls: [{ id: 'hostCall', name: 'run_code', arguments: '{}' }] }]);
     console.log('1.frag:', st(feed));
-    // step/journaled：相位行批（cr-976 B 案——工具调用行为 step/tool-call 相位）
+    // step/journaled：相位行批——工具调用行为 step/tool-call 相位
     feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: 'r1', step: 0, stepId: 'r1:0', seq: 100, rows: [
       { type: 'step/content', text: '写程序' },
       { type: 'step/tool-call', toolCallId: 'hostCall', name: 'run_code', arguments: '{}' },

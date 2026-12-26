@@ -1,18 +1,16 @@
 // ============================================================
 // ac-client-ui-singles/client/index.ts —— singles 域前端行 client 半边
-//（M27.1，D19 改裁：ac-client-ui-* 独立 UI 行包）
+//（ac-client-ui-* 独立 UI 行包）
 //
-// 自 webui/src/clients/singles.ts 迁入（S3-1b 行包 → M27.1 独立行）。
-// 域投影 + 服务面（服务端已占 'singles' 名——'singleBoard' Board 后缀
-// 避让，D22）：
+// 域投影 + 服务面（服务端已占 'singles' 名——'singleBoard' Board 后缀避让）：
 //   · 独立会话列表 + 激活态（activeSingleId 派生自 feed 活跃分区——
 //     列表只切上下文，视图层负责加载历史）；
 //   · singles/updated 帧订阅（自动标题/设置变更 → 列表刷新）随本域
-//     fiber 卸载回收（谁的数据谁订帧，§0.3 层 3）；
+//     fiber 卸载回收（谁的数据谁订帧）；
 //   · 会话上下文协调（chat.setSingleContext / lastContext 持久化）
-//     ——S3-1b 起走服务面互调（ctx.sessions / ctx.roster）；
+//     ——走服务面互调（ctx.sessions / ctx.roster）；
 //   · sid 集合同步（帧路由 single~sid 判别）经 sessions.trackKnownSingle；
-//   · 可摘除性（D19）：卸载 ac-singles 行 → ctx.singleBoard 不可解析
+//   · 可摘除性：卸载 ac-singles 行 → ctx.singleBoard 不可解析
 //     → 独立会话列表/视角消费面消失，宿主不残废。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
@@ -27,12 +25,12 @@ import { defineAsyncComponent, ref, computed, type ComputedRef, type Ref } from 
 
 // single 视角组件（静态跨包引用——经 conversation 的 client/api 公开面取
 // ConversationView 组件：v3 模块系统同源单例，构建期外部化为 require，物化期
-// 命中壳种子表 in-bundle 实例〔cr-1642〕；vitest 全局 vue 插件下 node 求值安全）
+// 命中壳种子表 in-bundle 实例；vitest 全局 vue 插件下 node 求值安全）
 import { ConversationView } from 'ac-client-ui-conversation/client/api';
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-singles） ----
 
-/** 独立会话元数据（= preview SingleSessionMeta；原 webui api/singles.ts 门面已退役〔M28 §4.2〕） */
+/** 独立会话元数据（= preview SingleSessionMeta） */
 export interface SingleSession {
   id: string;
   agentId: string;
@@ -44,17 +42,17 @@ export interface SingleSession {
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
-  /** 发起方（cr-1890 透传注册表 meta.origin）：'user' / 'agent:<id>'（任务会话、
+  /** 发起方（注册表 meta.origin 透传）：'user' / 'agent:<id>'（任务会话、
    *  前台判定会话 agent:inbound-<key>）；缺席 = 存量，按用户会话呈现。会话身份
    *  派生（我 / 介入气泡、前台 / 任务 chip）住 conversation 行 sessionRoleOf */
   origin?: string;
   /** 草稿视图专用：草稿身份重建计数（board.startDraft 对空壳草稿按默认会话设置
-   *  就地重建时 +1——哨兵 id 不变，ChatInput 据此把组合表单重置为默认初值，cr-1689） */
+   *  就地重建时 +1——哨兵 id 不变，ChatInput 据此把组合表单重置为默认初值） */
   draftEpoch?: number;
 }
 
-/** 会话列表域归属（cr-1897）：用户会话 = 注册表 origin 缺席（存量）/ 'user'——singles 列表
- *  缺省只列用户会话（singles-row 清单分向 D4）；判定会话（agent:inbound-<key>）与任务会话
+/** 会话列表域归属：用户会话 = 注册表 origin 缺席（存量）/ 'user'——singles 列表
+ *  缺省只列用户会话；判定会话（agent:inbound-<key>）与任务会话
  *  （agent:<id>）属前台域，主区停在它们时「进入会话列表」不算已在本域。与 conversation
  *  行 sessionRoleOf 的 'user' 判据同口径（词彙单源 ac-agents-core）。 */
 export function isUserSingle(s: SingleSession): boolean {
@@ -84,10 +82,10 @@ export interface SinglesTrackOpts {
   track?: (id: string, removed?: boolean) => void;
 }
 
-// ---- 单例草稿态（cr-894 幻影壳层退役）----
-// 未发送的新会话全局唯一（cr-848 裁决）且不再占列表行：服务端零痕迹、
+// ---- 单例草稿态 ----
+// 未发送的新会话全局唯一且不占列表行：服务端零痕迹、
 // 无会话 id——挂 single 视角用哨兵 __pending__。id 在首次发送时签发
-//（cr-894：作为 singles/create 的幂等锚——失败重试必须同 id，否则失败
+//（作为 singles/create 的幂等锚——失败重试必须同 id，否则失败
 // 窗口里每次重试给服务端留一个空会话目录，延迟落盘的初衷即失效）。
 // 草稿正文住通用草稿层（draftParking，键 = 哨兵），身份字段（Agent/
 // 模型/工作区）留存在本层——「未发送草稿不因刷新丢失」由两层各守一半。
@@ -96,7 +94,7 @@ export interface SinglesTrackOpts {
 /** 留存键（身份字段面；草稿正文住 draftParking——两层各守一半） */
 const PENDING_KEY = 'agentchat.pendingSingle';
 
-// 哨兵常量本体已迁 pending.ts（cr-1058 打断 conversation↔singles 值导入环）；
+// 哨兵常量本体住 pending.ts（独立小模块，避免 conversation↔singles 值导入环）；
 // 此处再导出保既有消费面（draftParking 键、测试）不变。
 export { PENDING_SINGLE_ID } from './pending.ts';
 
@@ -118,7 +116,7 @@ function issueLocalConversationId(): string {
 }
 
 /** 草稿身份字段（未发送会话的 Agent/模型/工作区选择；正文住 draftParking）。
- *  workspaceId 三态（cr-1058 fresh 工作区门禁）：undefined = 尚未选择
+ *  workspaceId 三态（fresh 工作区门禁）：undefined = 尚未选择
  *  （输入锁待选）、'' = 显式选「未分组」、非空 = 挂指定工作区。 */
 interface PendingMeta {
   agentId: string;
@@ -136,7 +134,7 @@ interface StorageLike {
 }
 const lsStore: StorageLike | undefined = (globalThis as { localStorage?: StorageLike }).localStorage;
 
-/** 会话列表上次所在的用户会话（cr-1897 入口策略「上一次会话」的来源）：lastContext 是
+/** 会话列表上次所在的用户会话（入口策略「上一次会话」的来源）：lastContext 是
  *  全局唯一记录，会被前台落点改写成判定 / 任务会话——会话列表域需要自己的记录。写点 =
  *  selectSingleBy（用户会话才写）；存亡由消费点判（已删 / 已归档即清）。 */
 const LAST_USER_SINGLE_KEY = 'agentchat.lastUserSingle';
@@ -160,7 +158,7 @@ export function loadPending(): PendingMeta | null {
     if (!raw) return null;
     const e = JSON.parse(raw);
     if (e === null || typeof e !== 'object' || typeof e.agentId !== 'string') return null;
-    // 存量草稿的 convOverrides 字段读侧忽略（cr-1093 草稿暂存面退役——表单即真相）
+    // 存量草稿的 convOverrides 字段读侧忽略（表单即真相）
     return {
       agentId: e.agentId,
       ...(typeof e.model === 'string' && e.model !== '' ? { model: e.model } : {}),
@@ -170,7 +168,7 @@ export function loadPending(): PendingMeta | null {
   } catch { return null; }
 }
 
-/** 迁移：cr-847~850 幻影留存（agentchat.phantomSingles 数组）→ 单例草稿态。
+/** 迁移：旧幻影留存（agentchat.phantomSingles 数组）→ 单例草稿态。
  *  壳行的草稿正文键是 single:<id>——迁移进草稿层（键改哨兵），身份字段
  *  进草稿态；旧键随手清除。无迁移面（无留存/已是新形状）= 无操作。 */
 function migratePhantomStore(): void {
@@ -178,7 +176,7 @@ function migratePhantomStore(): void {
     const raw = lsStore?.getItem('agentchat.phantomSingles');
     if (!raw) return;
     lsStore?.removeItem('agentchat.phantomSingles');
-    if (loadPending() !== null) return; // 新层已有草稿：旧壳行不再抢位
+    if (loadPending() !== null) return; // 新层已有草稿：以新层为准，不覆盖
     const arr: unknown = JSON.parse(raw);
     if (!Array.isArray(arr) || arr.length === 0) return;
     const first = arr[0] as Record<string, unknown> | null;
@@ -218,7 +216,7 @@ function hasPendingSubstance(meta: PendingMeta): boolean {
   return meta.pendingId !== undefined || takeDraft('single:' + PENDING_SINGLE_ID) !== '';
 }
 
-/** singles/list 分页参数（cr-1774）：limit 缺席 = 全量（旧契约）；query = 服务端标题搜索 */
+/** singles/list 分页参数：limit 缺席 = 全量（旧契约）；query = 服务端标题搜索 */
 export interface SinglesPageParams {
   limit?: number;
   offset?: number;
@@ -231,20 +229,20 @@ export async function fetchSingles(rpc: Pick<RpcClientFace, 'call'>, opts: Singl
   return { singles: r.singles ?? [], total: r.total ?? (r.singles ?? []).length, hasMore: r.hasMore ?? false };
 }
 
-/** 单点读面（cr-1774）：按 id 取单条视图（不在册 / 非 active = null） */
+/** 单点读面：按 id 取单条视图（不在册 / 非 active = null） */
 export async function fetchSingle(rpc: Pick<RpcClientFace, 'call'>, id: string): Promise<SingleSession | null> {
   const r = await rpc.call<{ single?: SingleSession | null }>('singles/get', { id });
   return r.single ?? null;
 }
 
-/** presence 面（cr-1774）：全部活跃用户会话 id——分页后首屏载荷只有一页，
+/** presence 面：全部活跃用户会话 id——分页后首屏载荷只有一页，
  *  帧路由表（knownSingles）与未读门控需要全集，单独拉（纯 id ~20KB）。 */
 export async function fetchSingleIds(rpc: Pick<RpcClientFace, 'call'>): Promise<string[]> {
   const r = await rpc.call<{ ids?: string[] }>('singles/ids');
   return r.ids ?? [];
 }
 
-/** 首屏页大小（cr-1774）：树按工作区分桶、首桶 + 激活桶各一页（BUCKET_PAGE_SIZE=5）
+/** 首屏页大小：树按工作区分桶、首桶 + 激活桶各一页（BUCKET_PAGE_SIZE=5）
  *  可见——100 条足够覆盖首屏与近期回访；深史靠「加载更多」/ 搜索。 */
 export const SINGLES_FIRST_PAGE = 100;
 /** 翻页步长（「加载更多」每次追加） */
@@ -319,7 +317,7 @@ export class SingleBoardService extends Service {
   readonly singles: Ref<SingleSession[]> = ref([]);
   readonly loaded: Ref<boolean> = ref(false);
 
-  // ---- 单例草稿态（cr-894）----
+  // ---- 单例草稿态----
   // singles = 服务端真值；pending = 未发送草稿的身份字段（可空——无草稿
   // 即 null）。草稿只在编辑面存在：不占列表行（activeSingles = 真值），
   // 经 pendingView 以哨兵 id 挂 single 视角（activeSingle 专用）。
@@ -327,9 +325,8 @@ export class SingleBoardService extends Service {
   readonly pending: Ref<PendingMeta | null> = ref(null);
   /** 草稿 → SingleSession 形状（哨兵 id——feed 分区恒空，isSingleFresh
    *  天然成立居中开场）。title 不从草稿正文派生：会话头/列表对空会话
-   *  恒回落「新会话」（useConversationIdentity/titleOf 同口径），正文
-   *  预览顶掉「新会话」是 cr-937 修的体验缺陷——草稿正文的舞台只在
-   *  输入框本身。draftsVersion 依赖随之退役（无派生面消费）。 */
+   *  恒回落「新会话」（useConversationIdentity/titleOf 同口径）——草稿
+   *  正文的舞台只在输入框本身。 */
   private pendingView(p: PendingMeta): SingleSession {
     const now = new Date().toISOString();
     return {
@@ -348,7 +345,7 @@ export class SingleBoardService extends Service {
   private savePending(): void { savePending(this.pending.value); }
 
   /** 草稿态退役（发送成功/真值帧对账）：身份清空之外，哨兵正文位同步
-   *  清键。不清的后果 = 串台（cr-937）：发送后 ChatInput 草稿转场 watcher
+   *  清键。不清的后果 = 串台：发送后 ChatInput 草稿转场 watcher
    *  会把残留 inputText 回写哨兵键（watcher flush 先于发送链 clear），
    *  下一个新会话 takeDraft 哨兵键即取到上一会话的已发正文。清键走
    *  parkDraft 空串（= 删键，两层同步）。 */
@@ -369,18 +366,18 @@ export class SingleBoardService extends Service {
   /** 列表只显示未归档（草稿不在列——未发送不占行） */
   readonly activeSingles: ComputedRef<SingleSession[]> = computed(() => this.allSingles.value.filter(s => s.status === 'active'));
 
-  /** 构造期 ctx = 本域插件 fiber（帧订阅绑定于此——卸载即回收，D5） */
+  /** 构造期 ctx = 本域插件 fiber（帧订阅绑定于此——卸载即回收） */
   private readonly own: ClientContext;
   /** 草稿留存已恢复标记（一次性——refresh 重复调用不重放） */
   private pendingRestored = false;
   /** 草稿身份重建计数（空壳草稿就地按默认会话设置重建时 +1——哨兵 id 不变，
-   *  ChatInput 据 draftEpoch 把组合表单重置为默认初值，cr-1689） */
+   *  ChatInput 据 draftEpoch 把组合表单重置为默认初值） */
   private draftEpoch = 0;
 
   constructor(ctx: Context) {
     super(ctx, 'singleBoard');
     this.own = ctx as ClientContext;
-    migratePhantomStore(); // cr-847~850 旧幻影留存 → 单例草稿态（一次性）
+    migratePhantomStore(); // 旧幻影留存 → 单例草稿态（一次性）
     // wire singles/updated → 增量合并（mergeUpdate，零 RPC；全量 refresh 只留
     // 重连兜底与显式调用方）
     this.own.fiber.effect(() => this.own.rpc.onEvent((type, args) => {
@@ -388,7 +385,7 @@ export class SingleBoardService extends Service {
     }), 'singleBoard.wire');
     // 重连即刷：断连期间 singles/updated 帧丢失（新建/改名/归档不可见）
     // ——WS 恢复后补拉一次（feed-core/runview 同款恢复位；onOpen 可选
-    // 成员，测试桩缺席时跳过）。onEpoch = 宿主换代（cr-948）：无条件全刷；
+    // 成员，测试桩缺席时跳过）。onEpoch = 宿主换代：无条件全刷；
     // resyncRetry = restart_host 后首连撞 boot 早期窗口的失败退避重试。
     this.own.fiber.effect(() => {
       const offOpen = this.own.rpc.onOpen?.(() => {
@@ -406,10 +403,10 @@ export class SingleBoardService extends Service {
     if (id) this.own.sessions.trackKnownSingle(id, removed);
   }
 
-  /** 在途共享（cr-980 perf #4）：PrimarySidebarHost / SessionList / resync
-   *  三路并发 refresh 共享同一趟 singles/list——冷启动不再多路齐发各扫一遍。 */
+  /** 在途共享：PrimarySidebarHost / SessionList / resync
+   *  三路并发 refresh 共享同一趟 singles/list——冷启动只发一趟。 */
   private refreshFlight: Promise<void> | null = null;
-  /** 分页态（cr-1774）：singles = 已装载的前缀（最近活动降序）；hasMore =
+  /** 分页态：singles = 已装载的前缀（最近活动降序）；hasMore =
    *  服务端还有未装载的深史；loadedCount = 已装载条数（翻页 offset 轴）。 */
   readonly hasMore: Ref<boolean> = ref(false);
   private loadedCount = 0;
@@ -427,7 +424,7 @@ export class SingleBoardService extends Service {
 
   private async doRefresh(): Promise<void> {
     try {
-      // cr-1774：首屏只拉最近一页 + presence id 全集（帧路由 / 未读门控
+      // 首屏只拉最近一页 + presence id 全集（帧路由 / 未读门控
       // 需要全集——分页载荷只有一页）。两请求并行；id 面失败不阻断列表
       //（路由闸退回词法判据，与 presence 未就绪同语义）。
       const [d, ids] = await Promise.all([
@@ -437,9 +434,9 @@ export class SingleBoardService extends Service {
       for (const id of ids) this.track(id);
       this.knownIds = new Set(ids);
       this.idsLoaded = true;
-      // 选中会话行不被刷新挤掉（cr-1996）：首页前缀替换会让前缀外的当前会话
-      // 行缺席——activeSingle 按已装载列表找行 → 主区空态。此前只有进面板
-      // 路径（enterDefault）事后重物化；页内全量刷新 / 换代 onEpoch 直接走本
+      // 选中会话行不被刷新挤掉：首页前缀替换会让前缀外的当前会话
+      // 行缺席——activeSingle 按已装载列表找行 → 主区空态。进面板路径
+      // （enterDefault）会事后重物化，页内全量刷新 / 换代 onEpoch 直接走本
       // 刷新，用户正看的会话一点刷新就没了。旧列表有该行即并回（行值沿用，
       // 后续 singles/updated 帧照常覆盖；loadedCount 仍按服务端前缀计——翻页
       // 以 have 去重，并回行不重复）。
@@ -451,18 +448,18 @@ export class SingleBoardService extends Service {
       this.loadedCount = d.singles.length;
       this.hasMore.value = d.hasMore;
       this.loaded.value = true;
-      // 草稿恢复（首启/重载）：草稿层先行（正文），草稿身份随后——顺序
-      // 承 cr-849：hasPendingSubstance 判「有实义」要读草稿层正文。
+      // 草稿恢复（首启/重载）：草稿层先行（正文），草稿身份随后——hasPendingSubstance
+      // 判「有实义」要读草稿层正文。
       restoreDrafts();
       if (!this.pendingRestored) {
         if (this.pending.value === null) this.pending.value = loadPending();
         this.pendingRestored = true;
       }
-      // 真值接管清理（cr-849 同义收敛）：待发 id 已被服务端确认（上次 create
+      // 真值接管清理：待发 id 已被服务端确认（上次 create
       // 实际成功但响应丢失/刷新抢跑）→ 草稿态退役（会话已是真值行）
       const pid = this.pending.value?.pendingId;
       if (pid !== undefined && d.singles.some(s => s.id === pid)) {
-        this.retireDraft(); // 真值接管：哨兵正文位同步清键（cr-937 串台防线）
+        this.retireDraft(); // 真值接管：哨兵正文位同步清键（串台防线）
       }
     } catch (err: unknown) {
       console.warn('[SingleBoard] 拉取独立会话列表失败:', (err as { message?: string }).message ?? String(err));
@@ -470,7 +467,7 @@ export class SingleBoardService extends Service {
   }
 
   /**
-   * 翻页（cr-1774）：按已装载条数为 offset 追加下一页（最近活动降序的前缀
+   * 翻页：按已装载条数为 offset 追加下一页（最近活动降序的前缀
    * 语义不变）。在途共享；hasMore=false 即 no-op。返回是否真的追加了条目。
    */
   async loadMore(): Promise<boolean> {
@@ -496,7 +493,7 @@ export class SingleBoardService extends Service {
   }
 
   /**
-   * 服务端标题搜索（cr-1774）：分页后深史不在内存，搜索走服务端 query
+   * 服务端标题搜索：分页后深史不在内存，搜索走服务端 query
    *（驻留表上的包含匹配，含账本派生标题）。结果不并入 singles（搜索态
    * 是临时视图，SessionList 消费返回值）；limit 缺席 = 命中全量。
    */
@@ -513,7 +510,7 @@ export class SingleBoardService extends Service {
   }
 
   /**
-   * 增量合并 singles/updated 帧（2026-09-24 卡顿优化）：
+   * 增量合并 singles/updated 帧：
    * 载荷 = 变更后终值 + 类别——本地 upsert，零 RPC。
    *   · created/updated/archived → 原地替换或插入（保持列表的最近活动序——
    *     新条目插到最前；lastActivity 帧不带，沿用旧条目值，created 无值
@@ -531,7 +528,7 @@ export class SingleBoardService extends Service {
     // 真值到达（created/updated）= 草稿态退役——待发 id 已被服务端确认
     //（物化回执/created 帧/auto-title 的 updated 帧），会话由真值行接管
     if ((action === 'created' || action === 'updated') && this.pending.value?.pendingId === meta.id) {
-      this.retireDraft(); // 真值接管：哨兵正文位同步清键（cr-937 串台防线）
+      this.retireDraft(); // 真值接管：哨兵正文位同步清键（串台防线）
     }
     this.track(meta.id, action === 'removed');
     const list = this.singles.value;
@@ -550,13 +547,13 @@ export class SingleBoardService extends Service {
       this.singles.value = next;
     } else {
       // created（或别端新建）：插到最前（列表按最近活动降序——新会话居首）；
-      // 已装载前缀长度 +1（翻页 offset 轴——cr-1774）
+      // 已装载前缀长度 +1（翻页 offset 轴）
       this.singles.value = [merged, ...list];
       this.loadedCount += 1;
     }
   }
 
-  /** 默认会话设置 → 新草稿的身份初值（cr-1689；失效项用前回落）：默认 Agent
+  /** 默认会话设置 → 新草稿的身份初值（失效项用前回落）：默认 Agent
    *  须在名册/预设目录内、默认工作区须在工作区登记表内——对应清单未装载
    *  （冷启动窗口 / 行缺席）时不校验，照原值透传。模型覆盖的失效回落住
    *  ChatInput（池数据在彼处：dropUnreachableDraftModel）。 */
@@ -588,14 +585,14 @@ export class SingleBoardService extends Service {
   }
 
   /**
-   * 进入草稿位（新建会话入口，cr-894）：无草稿即建（身份字段就地），
+   * 进入草稿位（新建会话入口）：无草稿即建（身份字段就地），
    * 有草稿 = 回到它——服务端零往返零落盘，id 延迟到首次发送签发（有实义
    * 的草稿才算：空正文、无续发 id 的空壳草稿视同无草稿，不让它挡住新建）。
-   * 新草稿身份初值 = 默认会话设置（cr-1689：取代「上次会话选择」回放——
-   * 新会话不再继承上一会话的 Agent/模型/工作区）。工作区落点三级：入口
+   * 新草稿身份初值 = 默认会话设置（不继承上一会话的 Agent/模型/工作区）。
+   * 工作区落点三级：入口
    * 显式（工作区 + 号）> 默认设置 > inheritWorkspaceOfSelected 时当前所在
-   * 会话的工作区（顶部新增）；三级皆无 = 未选择（fresh 门禁，cr-1058）。
-   * 不比较配置回到唯一草稿（cr-848 裁决沿用）：草稿的 Agent/模型/工作区
+   * 会话的工作区（顶部新增）；三级皆无 = 未选择（fresh 门禁）。
+   * 不比较配置回到唯一草稿：草稿的 Agent/模型/工作区
    * 可随后在会话里改，按配置匹配会让「写了半截换过 Agent」的草稿漏网。
    */
   startDraft(payload: { workspaceId?: string; inheritWorkspaceOfSelected?: boolean } = {}): SingleSession {
@@ -626,7 +623,7 @@ export class SingleBoardService extends Service {
   /**
    * 发送草稿（首条消息出门前调用——ChatInput 侧）：首次签发 id（留存作
    * 幂等锚）→ singles/create → 真值接管（草稿态清空 + 上下文重建）。
-   * 会话键落盘不在此处（cr-1093：由 ChatInput 物化后按表单脏值一次 patch）。
+   * 会话键落盘不在此处（由 ChatInput 物化后按表单脏值一次 patch）。
    * 失败 = id 留存不动，重试同 id（create 幂等）——失败窗口不产生孤儿
    * 空会话。落盘确认后 pendingId 无用即清（整个草稿态退役）。
    */
@@ -641,14 +638,13 @@ export class SingleBoardService extends Service {
     try {
       const session = await this.create({ id, ...(p.agentId ? { agentId: p.agentId } : {}), ...(p.workspaceId ? { workspaceId: p.workspaceId } : {}) });
       if (p.model !== undefined) await this.updateSession(id, { model: p.model }).catch(() => undefined);
-      //（cr-1093：草稿期会话键搬运退役——会话键由 ChatInput 在物化后按表单
-      // 脏值一次 patch 写真实 sid，见 flushConvSettings）
+      // 会话键由 ChatInput 在物化后按表单脏值一次 patch 写真实 sid（flushConvSettings）
       // 真值接管：草稿态清空 + 上下文切到真值行（feed 身份映射刷新）。
-      // cr-937 串台防线：create 内 selectSingleBy 已切 activeSingleId，
+      // 串台防线：create 内 selectSingleBy 已切 activeSingleId，
       // 若下方 model 覆盖的 await 窗口让 ChatInput 转场 watcher 抢先
       // flush，残留 inputText 会被回写哨兵键（from 键此刻仍是哨兵）——
       // 本清键在收尾同步段执行，晚于任何回写，哨兵位终值恒空，下一个
-      // 新会话 takeDraft 哨兵键不再命中旧正文。
+      // 新会话 takeDraft 哨兵键取不到旧正文。
       this.retireDraft();
       this.selectSingleBy(session);
       return session;
@@ -678,9 +674,8 @@ export class SingleBoardService extends Service {
   /** 创建并立即进入会话 */
   async create(payload: SingleCreatePayload): Promise<SingleSession> {
     const d = await createSingle(payload, this.own.rpc, { track: (id, removed) => this.track(id, removed) });
-    // 2026-09-24 卡顿优化：不再全量 refresh 后经列表 find 激活——created 帧的
-    // 增量合并会更新列表，激活直接用 RPC 返回值（省一次 379 会话全量扫描
-    // + 等待；此前「点新建 → 卡 → 进入」的串行链在此拆断）
+    // 激活直接用 RPC 返回值，不等全量 refresh 后经列表 find（created 帧的
+    // 增量合并会更新列表；省一次全量扫描 + 等待，新建不串行卡在 refresh 上）
     this.mergeUpdate(d.session, 'created', { local: true });
     this.selectSingleBy(d.session);
     return d.session;
@@ -698,13 +693,13 @@ export class SingleBoardService extends Service {
       if (session.status !== 'archived') this.selectSingleBy(session);
       return;
     }
-    // cr-1774：不在已装载前缀（分页）——按 id 单点拉取后激活并并入列表
-    //（外部入口：运行跟踪面板点击 / 跳转）。拉取失败 / 不在册 = 静默（与原语义同）
+    // 不在已装载前缀（分页）——按 id 单点拉取后激活并并入列表
+    //（外部入口：运行跟踪面板点击 / 跳转）。拉取失败 / 不在册 = 静默
     if (!this.loaded.value) return;
     void this.activateById(sessionId);
   }
 
-  /** 单点取回的会话并入列表并激活（cr-1774 前缀外语义——首页前缀外的会话按需物化，
+  /** 单点取回的会话并入列表并激活（前缀外语义——首页前缀外的会话按需物化，
    *  主区才有可渲染行） */
   private materialize(s: SingleSession): void {
     this.mergeUpdate(s, 'updated', { local: true });
@@ -736,7 +731,7 @@ export class SingleBoardService extends Service {
       typeof session.model === 'string' && session.model ? session.model : undefined,
     );
     saveLastContext({ kind: 'single', id: session.id });
-    if (isUserSingle(session)) saveLastUserSingle(session.id); // 会话列表域的「上一次会话」（cr-1897）
+    if (isUserSingle(session)) saveLastUserSingle(session.id); // 会话列表域的「上一次会话」
   }
 
   /** 回到 pair 会话（不清列表数据） */
@@ -747,7 +742,7 @@ export class SingleBoardService extends Service {
 
   /**
    * 刷新恢复：上次上下文是 single 时恢复选中（会话已删/已归档则清掉过期记录）。
-   * cr-1774 分页：上次会话可能不在已装载首页——不在内存时经 presence id
+   * 分页：上次会话可能不在已装载首页——不在内存时经 presence id
    * 全集（refresh 并行拉的 singles/ids）判断存亡：在册即按 id 直选（会话
    * 上下文只需 id/agent——selectSingleBy 的 setSingleContext 用默认预设回落，
    * 历史由 ConversationView 拉取；列表行不在首页不影响打开），不在册才清记录。
@@ -756,7 +751,7 @@ export class SingleBoardService extends Service {
     const last = loadLastContext();
     if (last?.kind !== 'single') return null;
     // 草稿位同样可恢复（lastContext 指向哨兵 = 上次刷新前正在编辑未发送）。
-    // 空正文草稿不抢位（crash-hardening 批收口：残留空草稿会把启动落点
+    // 空正文草稿不抢位（残留空草稿会把启动落点
     // 永久劫持到空白会话——「正在写」的事实以正文/续发 id 为准）
     if (last.id === PENDING_SINGLE_ID) {
       if (this.pending.value !== null && hasPendingSubstance(this.pending.value)) {
@@ -790,7 +785,7 @@ export class SingleBoardService extends Service {
     this.mergeUpdate(meta, action);
   }
 
-  /** presence id 全集（cr-1774：restoreLastSingle 的存亡判据；idsLoaded = 本次
+  /** presence id 全集（restoreLastSingle 的存亡判据；idsLoaded = 本次
    *  refresh 成功拿到 id 面——失败时不清 lastContext 记录） */
   private knownIds = new Set<string>();
   private idsLoaded = false;
@@ -803,9 +798,9 @@ export class SingleBoardService extends Service {
    * lastContext 有 agent/group 记录（上次不在独立会话）→ 不动，沿用户
    * 上次所在的上下文恢复。草稿优先于最近会话（未发送的草稿比「上次的
    * 对话」更要紧——用户刷新前正在写的那个会话应原位回来）。
-   * cr-1774：②「最近活跃」在已装载首页（最近活动降序前缀）上取——首页
+   * ②「最近活跃」在已装载首页（最近活动降序前缀）上取——首页
    * 第一条即全局最近，与全量语义等价。
-   * 每个 board 实例只跑一次（cr-1896）：壳 PrimarySidebarHost 随主栏收起 / 展开
+   * 每个 board 实例只跑一次：壳 PrimarySidebarHost 随主栏收起 / 展开
    * 重挂载会再调——重跑时刷新已把前缀外的上次会话挤掉（任务 / 判定会话不在用户
    * 清单，restoreLastSingle 判存亡即清记录），恢复链会把用户顶到「最近会话」。
    */
@@ -836,7 +831,7 @@ export class SingleBoardService extends Service {
   }
 
   /** 当前上下文会话的真值（入口策略判归属用）：列表内直取；前缀外行缺席（refresh
-   *  重建首页前缀把会话挤掉，cr-1774）→ 单点拉取——不激活，只读身份 */
+   *  重建首页前缀把会话挤掉）→ 单点拉取——不激活，只读身份 */
   private async fetchActive(): Promise<SingleSession | null> {
     const id = this.activeSingleId.value;
     if (!id) return null;
@@ -846,7 +841,7 @@ export class SingleBoardService extends Service {
     try { return await fetchSingle(this.own.rpc, id); } catch { return null; }
   }
 
-  /** 会话列表落点（用户裁决 cr-1897：fresh 或上一次会话）：实义草稿（正在写的 fresh）
+  /** 会话列表落点（fresh 或上一次会话）：实义草稿（正在写的 fresh）
    *  → 上一次所在的用户会话（域内记录；已删 / 已归档即清记录）→ 新草稿。与启动链
    *  landDefault 的差别：不落「最近会话」——进面板要么回到用户上次所在，要么 fresh。 */
   private async landListDefault(): Promise<string> {
@@ -862,8 +857,8 @@ export class SingleBoardService extends Service {
     return this.startDraft().id;
   }
 
-  /** 面板入口策略（cr-1896，壳 meta.enter 契约）：进会话列表面板 → 主区落会话列表域。
-   *  域归属按会话身份（isUserSingle，cr-1897）：判定 / 任务会话属前台域——从前台切到
+  /** 面板入口策略（壳 meta.enter 契约）：进会话列表面板 → 主区落会话列表域。
+   *  域归属按会话身份（isUserSingle）：判定 / 任务会话属前台域——从前台切到
    *  会话列表不算「已在本域」，不得停在判定会话。① 已在用户会话（含草稿位）→ 不动
    *  （行缺席则并入列表重物化，主区空态即修复）；② 否则落 landListDefault，不让位
    *  agent/group 恢复链（进面板是用户明确要会话域）——落点经 selectSingleBy /
@@ -907,8 +902,8 @@ export class SingleBoardService extends Service {
       return this.pendingView(next);
     }
     const d = await updateSingle(sessionId, payload, this.own.rpc, { track: (id, removed) => this.track(id, removed) });
-    // 帧增量合并（updated 帧同值到达时幂等）；上下文重建直接用服务端回显值
-    // ——不再全量 refresh 后 find（2026-09-24 卡顿优化，同 create）
+    // 帧增量合并（updated 帧同值到达时幂等）；上下文重建直接用服务端回显值，
+    // 不等全量 refresh 后 find（同 create）
     this.mergeUpdate(d.session, 'updated', { local: true });
     if ((payload.agentId !== undefined || payload.model !== undefined) && this.activeSingleId.value === sessionId) {
       const model = typeof d.session.model === 'string' && d.session.model ? d.session.model : undefined;
@@ -970,10 +965,9 @@ export class SingleBoardService extends Service {
 
   /** 列表展示标题（经 agents 名册解析（含预设目录）；空 = 默认预设）。
    *  空会话（lastActivity 缺席——isSingleFresh 同源口径）恒「新会话」：
-   *  切换预设 agentId 从空变非空不改变回落形状（cr-891——旧形状以 agentId
-   *  为界，空会话标题从「新会话」跳成「Agent · 创建时间」）。有消息无标题
-   *  回落 = Agent 名（cr-892：与 identity 头部 cr-33 同形状——回落窗口只在
-   *  auto-title 未落盘的片刻，创建时间无信息量）。 */
+   *  切换预设 agentId 从空变非空不改变回落形状（空会话标题不因选了预设
+   *  跳成「Agent · 创建时间」）。有消息无标题回落 = Agent 名（与 identity
+   *  头部同形状——回落窗口只在 auto-title 未落盘的片刻，创建时间无信息量）。 */
   titleOf(s: SingleSession, agentName: (id: string) => string): string {
     if (!s.lastActivity || !s.agentId) return s.title || '新会话';
     return s.title || agentName(s.agentId);
@@ -993,10 +987,9 @@ export const singlesClientPlugin = clientPlugin({
   inject: ['rpc', 'sessions', 'roster', 'slots'],
   async apply(ctx: ClientContext) {
     await ctx.plugin(SingleBoardService);
-    // sessions 会话列表面板（M28 P2：原 sidebar ListPanelsHost 内联面板
-    // 迁入；primary-sidebar:domain 选举席贡献——壳 PrimarySidebarHost 按
-    // ui.primaryPanel × meta.panel 选举；meta.enter = 入口策略 cr-1896：进面板
-    // 落独立会话，落点逻辑住 SingleBoardService.enterDefault）
+    // sessions 会话列表面板（primary-sidebar:domain 选举席贡献——壳
+    // PrimarySidebarHost 按 ui.primaryPanel × meta.panel 选举；meta.enter =
+    // 入口策略：进面板落独立会话，落点逻辑住 SingleBoardService.enterDefault）
     ctx.slots.inject('primary-sidebar:domain', () =>
       ctx.slots.register('primary-sidebar:domain', {
         id: 'webui-domain-singles.panel',
@@ -1007,12 +1000,11 @@ export const singlesClientPlugin = clientPlugin({
         } satisfies PrimaryPanelMeta,
       }),
     );
-    // single 视角出厂贡献（M28 P0-2/T6：视角 = 跨包引用 ConversationView
-    // 内核 + 域 props；行卸载 → 独立会话视角消失，talk 回落）。经 slots.inject
-    // 声明存活期效应落位（在场即注册/缺席即等待/塌缩或卸载即回收）。
-    // 【事故修复】active/props 一律 ctx.get('singleBoard') 可选探测——
-    // 直接属性访问在本件 ctx 会抛 "cannot get property without inject"
-    //（M28 P0.2 潜伏缺陷，同 ui-group 事故；talk def 姿势为正解）。
+    // single 视角出厂贡献（视角 = 跨包引用 ConversationView 内核 + 域 props；
+    // 行卸载 → 独立会话视角消失，talk 回落）。经 slots.inject 声明存活期效应
+    // 落位（在场即注册/缺席即等待/塌缩或卸载即回收）。
+    // active/props 一律 ctx.get('singleBoard') 可选探测——直接属性访问在本件
+    // ctx 会抛 "cannot get property without inject"（同 ui-group 坑；talk def 姿势为正解）。
     ctx.slots.inject('main:perspective', () =>
       ctx.slots.register('main:perspective', {
         id: 'single',
@@ -1028,9 +1020,8 @@ export const singlesClientPlugin = clientPlugin({
         },
       }),
     );
-    // 会话头独立会话动作族（会话区重构自 ConversationView 内联迁域归位：
-    // conversation:header-widget 贡献 order 30——single 形态更多菜单
-    //（重命名 / 归档独立会话，确认弹窗随件内迁））
+    // 会话头独立会话动作族（conversation:header-widget 贡献 order 30——
+    // single 形态更多菜单（重命名 / 归档独立会话，确认弹窗随件））
     ctx.slots.inject('conversation:header-widget', () =>
       ctx.slots.register('conversation:header-widget', {
         id: 'single-actions',
@@ -1038,7 +1029,7 @@ export const singlesClientPlugin = clientPlugin({
         order: 30,
       }),
     );
-    // 窄屏溢出菜单项（cr-1799：conversation:header-menu 数据席——与 header-widget
+    // 窄屏溢出菜单项（conversation:header-menu 数据席——与 header-widget
     // 同一份 owner 上下文按形态自 gate〔single + 会话在场〕；onClick 经
     // headerActionsBus 转交挂载中的 SingleHeaderActions 执行〔重命名 / 归档
     // 确认弹窗住那里〕。效应须返回撤销函数——inject 效应「已执行」的判据是
@@ -1078,7 +1069,7 @@ export const singlesClientPlugin = clientPlugin({
 
 // boot graph 装载契约（webui/src/runtime/bootGraph.ts loadEntry 只认
 // mod.default 的 apply）——本件是行 client 半边入口，default 出口不是
-// 冗余别名而是装载面本体：md 的「全仓零消费」grep 扫不到动态 import 面，
-// cr-459 曾据此判死删除 → ui-singles 整行被装载器静默跳过。
+// 冗余别名而是装载面本体：全仓「零消费」grep 扫不到动态 import 面，
+// 删了 default 出口会让 ui-singles 整行被装载器静默跳过。
 // 跨行一致性由 webui/tests/row-client-default-export.test.ts 锁定。
 export default singlesClientPlugin;

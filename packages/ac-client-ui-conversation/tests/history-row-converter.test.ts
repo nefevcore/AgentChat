@@ -1,19 +1,18 @@
 // ============================================================
-// history-row-converter.test.ts —— P3-3 转换器并轨（cr-1283）
+// history-row-converter.test.ts —— 历史行 → ChatMessage 转换器单源
 //
-// 验证目标（§四 P3-3）：转换器单源；pair / group / single 三视角刷新
-// 渲染与并轨前快照一致。三面：
+// 三面：
 //   1. 单源等价：同一投影行三视角（除视角参数外）恒同一 ChatMessage；
-//   2. 键族全量透传：并轨前 pair 丢 stepId/runId/seq/anchor/persistedMsgId、
-//      group 丢 aborted/apiMs/toolName——单源后零丢失（键控收敛打通只读视角）；
-//   3. 快照一致：群视角字段面与并轨前 groupMessageToChatMessage 输出一致；
-//      直播行按键控吸收（stepId 配对）在 pair 路径可用。
+//   2. 键族全量透传：stepId/runId/seq/anchor/persistedMsgId 及工具面
+//      aborted/apiMs/toolName 等零丢失（键控收敛打通只读视角）；
+//   3. 三视角刷新渲染同构：群视角字段面 = 纯 IM 行；直播行按键控吸收
+//      （stepId 配对）在 pair 路径可用。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { historyRowToChatMessage, buildTurns, mergeHistoryPage } from '../client/feed.ts';
 import { toHistoryMessages, fetchPairHistory, fetchGroupHistory } from '../client/historyApi.ts';
 
-describe('P3-3 单源等价：同一投影行三视角恒同一 ChatMessage', () => {
+describe('单源等价：同一投影行三视角恒同一 ChatMessage', () => {
   it('single/direct 与 pair 视角输出逐项相等（idPrefix/fallback 仅在键缺席时生效）', () => {
     const row = {
       role: 'agent', content: '答', agent_id: 'a', message_id: 'm1',
@@ -25,17 +24,17 @@ describe('P3-3 单源等价：同一投影行三视角恒同一 ChatMessage', ()
     expect(pair).toEqual(single);
   });
 
-  it('群视角锚恒为行 id（群读位键）；渲染 id = 行锚（cr-1555：一行一消息后锚逐行唯一——与直播帧同键去重）', () => {
+  it('群视角锚恒为行 id（群读位键）；渲染 id = 行锚（一行一消息，锚逐行唯一——与直播帧同键去重）', () => {
     const cm = historyRowToChatMessage(
       { role: 'agent', content: '群答', agent_id: 'a', name: 'a', id: 'g-key', timestamp: Date.parse('2026-01-01T00:00:00Z') },
       { idPrefix: 'grp' },
     );
     expect(cm.persistedMsgId).toBe('g-key');
-    expect(cm.id).toBe('g-key'); // cr-1547 前 record 多行共锚须随机 id；一行一消息后锚即行身份
+    expect(cm.id).toBe('g-key'); // 一行一消息：锚即行身份
   });
 });
 
-describe('P3-3 键族全量透传（并轨前 pair 视角丢失面）', () => {
+describe('键族全量透传（pair 视角）', () => {
   it('stepId/runId/seq/anchor/persistedMsgId/sid/api 对全量到场', () => {
     const cm = historyRowToChatMessage({
       role: 'agent', content: '', agent_id: 'a', message_id: 'm2', sid: 'm2-s0',
@@ -71,7 +70,7 @@ describe('P3-3 键族全量透传（并轨前 pair 视角丢失面）', () => {
   });
 });
 
-describe('cr-1316 工具行三键透传（arguments/subcall/durationMs——并轨遗漏收尾）', () => {
+describe('工具行三键透传（arguments/subcall/durationMs）', () => {
   it('subcall 平铺卡：参数（对象形）+ subcall 标记 + 耗时全量到场', () => {
     const cm = historyRowToChatMessage({
       role: 'tool', content: '{"ok":true}', agent_id: 'a', message_id: 't1', toolName: 'edit',
@@ -115,7 +114,7 @@ describe('cr-1316 工具行三键透传（arguments/subcall/durationMs——并�
   });
 });
 
-describe('P3-3 三视角刷新渲染同构', () => {
+describe('三视角刷新渲染同构', () => {
   // 同一份账本记录（带步、键族、注入行）——三视角各自的完整装载链
   const records = [
     { role: 'user', content: '问', agent_id: 'user', message_id: 'u1', timestamp: Date.parse('2026-01-01T00:00:01Z'), seq: 1 },
@@ -139,14 +138,14 @@ describe('P3-3 三视角刷新渲染同构', () => {
     };
     const { messages } = await fetchPairHistory('a', 'b', 50, 0, rpc as never);
     const pairRows = messages.map(m => historyRowToChatMessage(m as never, { idPrefix: 'pair', fallbackAgentId: 'a' }));
-    expect(pairRows).toEqual(directRows); // 同行同消息（并轨前 pair 恒丢键族 → 不等）
+    expect(pairRows).toEqual(directRows); // 同行同消息（pair 视角不丢键族）
     // 轮结构（含注入卡锚挂靠）同构——三路径刷新渲染恒同
     expect(buildTurns(pairRows)).toEqual(buildTurns(directRows));
     const owner = buildTurns(pairRows).find(t => t.agent_id === 'a');
     expect(owner?.injects?.[0].label).toBe('已加载技能 demo'); // 注入卡锚挂靠（anchor=m1 在场）
   });
 
-  it('群视角：纯 IM 行（cr-1547）——字段面（role/agent_id/锚/timestamp）；steps/run 族不透传', async () => {
+  it('群视角：纯 IM 行——字段面（role/agent_id/锚/timestamp）；steps/run 族不透传', async () => {
     const rpc = {
       call: async () => ({
         messages: [{
@@ -167,20 +166,20 @@ describe('P3-3 三视角刷新渲染同构', () => {
   });
 });
 
-describe('P3-3 键族到场即去重生效（pair 路径回归——并轨前行无锚不去重）', () => {
+describe('键族到场即去重生效（pair 路径——行无锚不去重）', () => {
   it('历史行重投递按 persistedMsgId+id 双键去重（mergeHistoryPage）', () => {
     const histRows = toHistoryMessages([{
       role: 'agent', content: '', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:02Z'), agent_id: 'a', run: 'run1',
       steps: [{ content: '终', stepId: 'run1:0', reasoning: 'r', toolCalls: [{ id: 't1', name: 'bash', arguments: '{}', result: 'ok' }] }],
     }], 'a~user').map(r => historyRowToChatMessage(r, { idPrefix: 'pair', fallbackAgentId: 'a' }));
-    // 同页重投（双投/竞态）：并轨前 pair 行 persistedMsgId 恒缺 → 双键判失
-    // 效、逐行重复上屏；并轨后锚到场 → 去重生效
+    // 同页重投（双投/竞态）：persistedMsgId 缺则双键判失效、逐行重复上屏；
+    // 锚到场 → 去重生效
     const merged = mergeHistoryPage(histRows, histRows, false);
     expect(merged.length).toBe(histRows.length);
     expect(histRows.every(m => m.persistedMsgId !== undefined)).toBe(true);
   });
 });
-describe('cr-1511 steps 摘要行展开（toHistoryMessages）', () => {
+describe('steps 摘要行展开（toHistoryMessages）', () => {
   it('stepsSummary 行：步行 + tool 行均打 stepsLazy，tool 行带 runId；全量行无标记', () => {
     const mk = (summary: boolean) => toHistoryMessages([{
       role: 'assistant', content: '终稿', agent_id: 'a', message_id: 'm1', run: 'run-1', timestamp: Date.parse('2026-12-01T00:00:00Z'),

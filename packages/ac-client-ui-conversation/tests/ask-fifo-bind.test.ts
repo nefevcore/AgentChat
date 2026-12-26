@@ -1,11 +1,11 @@
 // ============================================================
-// ask-fifo-bind.test.ts —— 同会话双 ask_questions 顶换回归：
-// 旧实现 pendingInteractions 按 created_at 降序（最新优先），
-// interaction computed 取首条——第二条提问到达即顶换正在作答的卡；
-// respondInteraction 在提交瞬间取全局现值，把用户想答 Q1 的内容
-// 提交到 Q2 的 interaction id 上（「后续提问被前面回答直接回复」）。
-// 修复：FIFO 升序（先问先答）+ respondInteraction(id, answers) 显式
-// 绑定作答卡。本测试走 chat-core 公共面（事件驱动入列 + 提交投递）。
+// ask-fifo-bind.test.ts —— 同会话双 ask_questions 的顺序与提交绑定
+//
+// 不变量：pendingInteractions 按 created_at 升序（FIFO，先问先答），
+// interaction computed 取首条——后到的提问不顶换正在作答的卡；
+// respondInteraction(id, answers) 显式绑定作答卡，避免提交瞬间取全局
+// 现值把 Q1 的答案落到 Q2 的 interaction id 上。
+// 本测试走 chat-core 公共面（事件驱动入列 + 提交投递）。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { reactive } from 'vue';
@@ -68,7 +68,7 @@ async function setup() {
   return { rpc, core };
 }
 
-describe('ask_questions 双提问 FIFO + 提交绑定（顶换回归）', () => {
+describe('ask_questions 双提问 FIFO + 提交绑定', () => {
   it('后到的提问不顶换正在作答的卡（interaction 恒为较早一条）', async () => {
     const { rpc, core } = await setup();
     for (const h of rpc.eventHandlers) h('durable-interaction/opened', [openedFrame('dur-1', 1000, 'Q1：第一问')]);
@@ -77,7 +77,7 @@ describe('ask_questions 双提问 FIFO + 提交绑定（顶换回归）', () => 
     expect(core.pendingInteractions.value.map((p) => p.interaction_id)).toEqual(['dur-1']);
     expect(core.interaction.value?.interaction_id).toBe('dur-1');
     expect(core.interaction.value?.questions[0]?.question).toBe('Q1：第一问');
-    // 用户正在作答时第二条提问到达（此前：降序顶换 → 卡变 Q2）
+    // 用户正在作答时第二条提问到达——卡仍为 Q1
     for (const h of rpc.eventHandlers) h('durable-interaction/opened', [openedFrame('dur-2', 2000, 'Q2：第二问')]);
     await new Promise((r) => setTimeout(r, 10));
     expect(core.interaction.value?.interaction_id).toBe('dur-1'); // FIFO：先问先答

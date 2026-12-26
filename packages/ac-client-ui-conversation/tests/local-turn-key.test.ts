@@ -1,5 +1,5 @@
 // ============================================================
-// local-turn-key.test.ts —— cr-1319 B1a 用户本地行出生带键
+// local-turn-key.test.ts —— 用户本地行出生带键
 //
 // 验证目标：sendMessage 本地乐观行 id = requestId = turnId（客户端铸造
 // 单源）——纯直播窗口用户轮按键分组（keyedMiss 不触发）；run 收束重拉
@@ -46,7 +46,7 @@ async function newChat() {
   return { feed, core };
 }
 
-describe('cr-1319 B1a 本地行出生带键', () => {
+describe('本地行出生带键', () => {
   it('sendMessage：本地行 id = requestId = turnId（同一铸造值）', async () => {
     delivered.length = 0;
     const { feed, core } = await newChat();
@@ -67,7 +67,7 @@ describe('cr-1319 B1a 本地行出生带键', () => {
     probesMod.resetFallbackProbes();
     const { feed, core } = await newChat();
     core.sendMessage('问');
-    // run 步行（delta 惰性建卡——cr-1289 键驻留）
+    // run 步行（delta 惰性建卡——键驻留）
     feed.ingestFrame('llm/delta', [{
       model: 'm',
       meta: { agent: 'alpha', conversationId: SID, sender: 'user', source: 'user', runId: 'r1', stepId: 'r1:0' },
@@ -82,7 +82,7 @@ describe('cr-1319 B1a 本地行出生带键', () => {
     // agent 轮 turnId = run（fold 投影同语义）
     const agentTurn = turns.find((t: any) => t.agent_id === 'alpha');
     expect(agentTurn?.turnId).toBe('r1');
-    // 用户本地行出生带键——探针面无计数（tgf 键已随 cr-1321 判据退役）
+    // 用户本地行出生带键——探针面无计数
   });
 
   it('收束换身恒等：权威用户行 message_id = 本地铸造值——合并后同键并轮不跳变', async () => {
@@ -93,7 +93,7 @@ describe('cr-1319 B1a 本地行出生带键', () => {
     const dlg = feed.getDialog(DIALOG as never)!;
     const local = (dlg.rawMessages as any[]).find(m => m.agent_id === 'user');
     const rid = local.id;
-    // delta 步卡残留先收口（streaming=false 后仍在——切会话保护路径的原形态）
+    // delta 步卡残留先收口（streaming=false 后仍在——切会话保护路径的现场）
     // 收束重拉首屏页：权威用户行（message_id = rid，fold 投影 turnId = message_id）
     // + agent 收束行（run 承载 turnId = run）
     feed.mergeHistory(DIALOG as never, [
@@ -116,9 +116,9 @@ describe('cr-1319 B1a 本地行出生带键', () => {
   });
 });
 
-// cr-1542 V5：前端忙态投递方式与后端 delivery 同词——Enter（busy）→ RPC 载荷
+// 前端忙态投递方式与后端 delivery 同词——Enter（busy）→ RPC 载荷
 // delivery:'queue'；Cmd/Ctrl+Enter → delivery:'steer'；空闲不带该键（后端缺省 queue）。
-describe('cr-1542 忙态 delivery 载荷', () => {
+describe('忙态 delivery 载荷', () => {
   it('空闲发送不带 delivery；busy Enter → queue；busy mode:steer → steer', async () => {
     delivered.length = 0;
     const { feed, core } = await newChat();

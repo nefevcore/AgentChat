@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ============================================================
-// history-refresh.test.ts —— 会话页手动刷新（cr-1869：刷新钮 / 右键菜单项）
+// history-refresh.test.ts —— 会话页手动刷新（刷新钮 / 右键菜单项）
 //
 // refreshHistory 的四形态语义锁（挂载姿势与 history-top-recheck 同款：feed =
 // 真 createFeedCore 挂起型 rpc 桩驱动真实状态机，chatStore / roster = 薄转发）：
@@ -126,7 +126,7 @@ async function landFirstPage(t: Awaited<ReturnType<typeof mountView>>) {
   await flush();
 }
 
-describe('refreshHistory（cr-1869）', () => {
+describe('refreshHistory', () => {
   it('direct：convergeDialog(force)——请求不带 fingerprint、status converging；收口走首载姿势滚底', async () => {
     const rpc = manualRpc();
     const t = await mountView(rpc, 'direct');

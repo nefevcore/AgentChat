@@ -1,8 +1,7 @@
 // ============================================================
 // glide-card-reveal.test.ts —— 贴底跟随的增量分流（整卡上屏缓动揭示）
-// 复现：贴底驻留时新增整张消息卡片（增量远超流式单帧像素）——修复前贴底段
-// 一律 writeScrollTop(target) 瞬跳整卡高度；修复后超 SNAP_ABSORB_MAX 的增量
-// 切入缓动段平滑滑下，流式小增量仍直接吸收（视口静止语义不变）。
+// 贴底驻留时新增整张消息卡片（增量远超流式单帧像素）：超 SNAP_ABSORB_MAX 的
+// 增量走缓动段平滑滑下（不瞬跳整卡高度），流式小增量直接吸收（视口静止语义不变）。
 // ============================================================
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
@@ -52,7 +51,7 @@ describe('useChatShell 贴底增量分流', () => {
     await frames(5); // ~100ms：缓动进行中（GLIDE_TIMEOUT=800 远未到）
     const target = 2600 - 500;
     expect(t.box.scrollTop).toBeGreaterThan(1500); // 已在滑动
-    expect(t.box.scrollTop).toBeLessThan(target - 50); // 但未瞬跳贴底（修复前首帧即 = target）
+    expect(t.box.scrollTop).toBeLessThan(target - 50); // 但未瞬跳贴底（缓动进行中）
     t.app.unmount(); t.root.remove();
   });
 
@@ -65,7 +64,7 @@ describe('useChatShell 贴底增量分流', () => {
     t.setHeight(2020);
     t.tail.value = 1;
     await frames(3);
-    expect(t.box.scrollTop).toBe(1520); // 直接同步（修复前后一致）
+    expect(t.box.scrollTop).toBe(1520); // 一帧内直接同步贴底
     t.app.unmount(); t.root.remove();
   });
 });

@@ -1,19 +1,15 @@
 // ============================================================
-// patch-chain.ts —— agent.patch 形态迁移链（cr-1036 批2）
+// patch-chain.ts —— agent.patch 形态迁移链
 //
-// agent.patch.yml 格式换轨器注册边（migration-chain-completeness §2.2
-// 首批收编）：一次性 migrate 脚本禁令——换档逻辑只存于链边，工具与
-// boot 只做链驱动执行。版本链：
+// agent.patch.yml 格式换轨器注册边：一次性 migrate 脚本禁令——换档逻辑
+// 只存于链边，工具与 boot 只做链驱动执行。版本链：
 //   v0 = 前菜单身份（config.json ∨ 旧映射 agent.patch.yml——组合读归一）
-//   v1 = 数组差量（cr-1004 批2 词形：条目数组〔加法/disabled/config〕
-//        + agent.json 档案拆分）
-//   v2 = 菜单片段（cr-1022 批2 词形：行定义 + src-fingerprint +
-//        '# ac-menu: 1' 标记——current）
+//   v1 = 数组差量（条目数组〔加法/disabled/config〕+ agent.json 档案拆分）
+//   v2 = 菜单片段（行定义 + src-fingerprint + '# ac-menu: 1' 标记——current）
 //
-// 边换算为纯函数（目录上下文随形态值行进）；B−T 语义逐位对齐原
-// migrate 脚本孤本（legacyToMenuDefs——对账自检兜底等价性）。
-// v0/v1 语义词汇（席位/捆绑边界）在此冻结——它们是历史边的本体
-// 输入，链在即词汇在。
+// 边换算为纯函数（目录上下文随形态值行进）；对账自检兜底等价性（迁移
+// 前后行集逐位比对）。v0/v1 语义词汇（席位/捆绑边界）在此冻结——它们是
+// 历史边的本体输入，链在即词汇在。
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -33,18 +29,18 @@ import {
   PATCH_FILE, PROFILE_FILE, type AgentPatchDoc, type PatchOrigin,
 } from './patch-doc.ts';
 
-/** v0/v1 差量语义下的恒并席位（旧 SEAT_ROW_IDS——B−T 停用面护栏词，冻结） */
+/** v0/v1 差量语义下的恒并席位（停用面护栏词，冻结） */
 export const LEGACY_SEAT_ROW_IDS: readonly string[] = [
   'conversation', 'persona', 'conduct', 'llm-pool', 'auto-title', 'host-face-client',
 ];
 
-/** v1 差量语义下的捆绑行边界（旧 bundle 词行集——不在旧基础集，冻结） */
+/** v1 差量语义下的捆绑行边界（不在基础集内，冻结） */
 export const LEGACY_BUNDLE_ROW_IDS: readonly string[] = [
   'fs-tools', 'fs-search', 'str-replace-editor', 'shell-tools',
   'harness-tools', 'sap-adt', 'bench', 'plugin-dev', 'restart',
 ];
 
-/** v1 差量条目（cr-1004 批2 词形——id/disabled/config） */
+/** v1 差量条目（id/disabled/config） */
 export interface LegacyEntry {
   id: string;
   disabled?: boolean;
@@ -97,7 +93,7 @@ function closeRequires(byId: Map<string, MenuEntry>, picked: Set<string>): void 
   }
 }
 
-/** 边 0→1：前菜单身份 → v1 数组差量（B−T 逆差量化——白名单 ⇒ 显式离差）。 */
+/** 边 0→1：前菜单身份 → v1 数组差量（逆差量化——白名单 ⇒ 显式离差）。 */
 function migrateV0ToV1(form: PatchForm): PatchForm {
   const { ctx, config } = form;
   if (config === undefined) throw new Error('v0 形态值缺 config（组合读失败——不可迁）');
@@ -144,7 +140,7 @@ function migrateV0ToV1(form: PatchForm): PatchForm {
   return { ...form, v1Entries: entries };
 }
 
-/** 边 1→2：v1 数组差量 → v2 菜单片段（桥换算收编——原 migrate 脚本孤本）。 */
+/** 边 1→2：v1 数组差量 → v2 菜单片段（桥换算）。 */
 function migrateV1ToV2(form: PatchForm): PatchForm {
   const { ctx } = form;
   const byId = byIdOf(ctx);
@@ -207,7 +203,7 @@ assertChainIntegrity('agent.patch', PATCH_CHAIN);
 
 const MENU_MARK_RE = /^#\s*ac-menu:\s*1\s*$/m;
 
-/** 读 v1 数组差量（无菜单标记的顶层数组——cr-1004 批2 词形；缺席 = null） */
+/** 读 v1 数组差量（无菜单标记的顶层数组；缺席 = null） */
 function readLegacyEntries(dir: string): LegacyEntry[] | null {
   let text: string;
   try {
@@ -284,8 +280,8 @@ export interface PatchMigrationOutcome {
 
 /** 链驱动身份迁移（v0/v1 → v2 落盘 + 对账自检；已最新/无身份 = null）。
  * v0 全量：settings 拆单元 + origin 并入档案 + preset-origin.json 转
- * .migrated；v1 只换 patch（档案已在 agent.json）。config.json 收编转
- * .migrated（cr-1036 批3——形态死亡，留审计副本）。 */
+ * .migrated；v1 只换 patch（档案已在 agent.json）。config.json 转存
+ * .migrated（留审计副本）。 */
 export function migrateAgentPatchAt(ctx: PatchChainContext): PatchMigrationOutcome | null {
   const stored = detectPatchForm(ctx);
   if (stored === null || stored.version >= 2) return null;
@@ -336,7 +332,7 @@ export function migrateAgentPatchAt(ctx: PatchChainContext): PatchMigrationOutco
   if (actual === null || JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error('对账失败（迁移前后行集不等价）：' + ctx.dir);
   }
-  // config.json 收编（转 .migrated——旧读者窗口退役，cr-1036 批3）
+  // config.json 转 .migrated（读面不读此文件，留作审计副本）
   const cfgPath = path.join(ctx.dir, 'config.json');
   if (fs.existsSync(cfgPath)) fs.renameSync(cfgPath, cfgPath + '.migrated');
   return { fromVersion: stored.version, reports, defs, fingerprints, wroteProfile, warnings: value.warnings, notices: value.notices };

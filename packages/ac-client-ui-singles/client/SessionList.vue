@@ -40,10 +40,9 @@ import type { SingleSession } from './index.ts';
 
 const roster = useRosterCore();
 // 注意：useClientContext = inject()，只能在 setup 期调用——事件处理器内调用
-// 恒 undefined（曾因此误判"无 RPC"直接落兜底弹窗）。所需面在 setup 顶部取好。
+// 恒 undefined（误用会误判"无 RPC"直接落兜底弹窗）。所需面在 setup 顶部取好。
 const rpcFace = useClientContext()?.rpc ?? null;
-// 未读徽章（cr-1184：single 会话行级徽章——cr-1157 只做了按钮聚合，
-// single 无名册行，按钮成为唯一提示位而用户无从定位会话；缺服务 = 0 降级）
+// 未读徽章（single 会话行级角标：按钮聚合处无从定位具体会话；缺服务 = 0 降级）
 const unreadStore = (useClientContext()?.sessions ?? null)?.unread ?? null;
 /** 未读数（会话行角标——single 轴键即会话 id，直查） */
 const unreadCountOf = (id: string): number => (unreadStore?.counts.value[id] ?? 0);
@@ -55,8 +54,8 @@ const wsList = computed(() => wsBoard?.workspaces.value ?? []);
 const feedStore = useFeedStore();
 const chatStore = useChatStore();
 
-// 待答徽标（cr-684）：pending ask_questions 挂在哪个会话一眼可见——弹窗
-// 只在所属会话内出现（key 路由），列表无标记时用户不知道去哪答（两次实锤）。
+// 待答徽标：pending ask_questions 挂在哪个会话一眼可见——弹窗
+// 只在所属会话内出现（key 路由），列表无标记时用户不知道去哪答。
 // 数据共源：chat-core 的 pendingInteractions（live 帧 + interaction/list 恢复维护）。
 function hasPendingAsk(id: string): boolean {
   return chatStore.pendingInteractions.some((it: { key?: string }) => it.key === id);
@@ -70,11 +69,11 @@ function colorOf(id: string) { return starColor(id, themeStore.theme === 'dark' 
 /** 会话是否正在运行（其 single 对话处于流式运行中 → 头像显示流转光环） */
 function isSessionRunning(id: string): boolean { return feedStore.getDialog(singleDialog(id))?.streaming ?? false; }
 
-// 窄屏导航（cr-29）：选中即 push 会话页（宽屏 no-op）
+// 窄屏导航：选中即 push 会话页（宽屏 no-op）
 const pushMainIfNarrow = inject<() => void>('pushMainIfNarrow', () => {});
 
-// 群选中清除（进独立会话前）：groups 服务面直连（原 emit 链经 Host 转接——
-// 服务面就在 ctx 上，emit 是多余中转；RunTracking 进 1v1 前同款直连）
+// 群选中清除（进独立会话前）：groups 服务面直连（服务面就在 ctx 上——
+// 不经 Host emit 中转；RunTracking 进 1v1 前同款直连）
 const groupSvc = useClientContext()?.groups;
 
 // ── 删除会话确认（硬删：元数据+消息，不可恢复）──
@@ -96,7 +95,7 @@ async function confirmDelete() {
   }
 }
 
-// ── 重命名会话（title 覆盖；自动标题有 title 即不再触发，手改名稳居）──
+// ── 重命名会话（title 覆盖；已有 title 后自动标题跳过，手改名稳居）──
 // 初值 = 显示标题的原始形态：已具名取 title，未具名（自动标题未出）取
 // 空串——不预填合成名（「Agent · 日期」只是显示回落，不是会话数据）。
 const renameSessionTarget = ref<{ id: string; title: string } | null>(null);
@@ -142,8 +141,8 @@ const sessionItems = computed<SessionItem[]>(() =>
     .sort((a, b) => b.lastActivity - a.lastActivity),
 );
 
-// ── 加载更多（cr-1774：分页——服务端还有未装载深史时，侧栏底部页脚给入口（cr-1780
-//    贴底）；翻页只追加已装载前缀，桶/工作区分组随 sessionItems 重算）──
+// ── 加载更多（分页——服务端还有未装载深史时，侧栏底部常驻页脚给入口；
+//    翻页只追加已装载前缀，桶/工作区分组随 sessionItems 重算）──
 const loadingMore = ref(false);
 async function loadMore() {
   if (loadingMore.value || !singlesBoard?.hasMore.value) return;
@@ -151,7 +150,7 @@ async function loadMore() {
   try { await singlesBoard.loadMore(); } finally { loadingMore.value = false; }
 }
 
-// ── 标题搜索（cr-1774：服务端 query——分页后深史不在内存，前端过滤搜不到；
+// ── 标题搜索（服务端 query——分页后深史不在内存，前端过滤搜不到；
 // 250ms 防抖；结果 = 命中全量（最近活动降序），与树同形 SessionItem）──
 // 搜索态接管树列表：q 非空 → 树/桶整体让位扁平结果（跨工作区、按
 // 最近活动降序，行内副标 = 最近活动时间——搜索场景按时间定位比按归属
@@ -239,7 +238,7 @@ function toggleGroup(key: string) {
 
 // ── 工作区内会话分批展开：按最近活动分桶（今天/一周/其他），
 //    桶头点击开合，桶内默认只渲染最近一页（5 条）、
-//    尾部「展开更多」渐进追加——空间效率优先，不再一次铺出全量。
+//    尾部「展开更多」渐进追加——空间效率优先，不一次铺出全量。
 //    桶显示上限 = 显式记录（group key → bucket key → 上限，纯函数住
 //    sessionTimeBuckets）：无记录走「首桶 + 激活会话所在桶各一页」
 //    缺省规则；工作区节点折叠即弃置记录，重开恢复缺省态（不记住
@@ -284,10 +283,10 @@ function bucketHiddenOf(group: WorkspaceGroup, bucket: TimeBucket<SessionItem>):
 function timeOf(ts: number): string { return formatRelativeTime(ts); }
 
 // ── 新建会话：顶部按钮 / 工作区节点 +（身份初值 = 默认会话设置）──
-// 延迟落盘（cr-894）：新建 = 进入草稿位（零 RPC 零落盘），首条消息发送
+// 延迟落盘：新建 = 进入草稿位（零 RPC 零落盘），首条消息发送
 // 时才落会话。未发送草稿全局唯一——已有草稿时点新增 = 跳回继续写。
-// Agent/模型/工作区的取值与失效回落住 board.startDraft（cr-1689：不再
-// 继承上次会话的选择）；本处只交代入口上下文——工作区 + 号显式挂该
+// Agent/模型/工作区的取值与失效回落住 board.startDraft（身份初值取默认会话
+// 设置而非上次会话的选择）；本处只交代入口上下文——工作区 + 号显式挂该
 // 工作区，顶部新增在没有默认工作区时跟随当前所在会话的工作区。
 function createSession(workspaceId?: string) {
   singlesBoard?.startDraft(workspaceId
@@ -304,7 +303,7 @@ function selectSingle(sessionId: string) {
   groupSvc?.deselectGroup();
   singlesBoard?.selectSingle(sessionId);
   ui.exitOverlays(); // 进入会话：收矩阵 + 清 pair 视角（含同值重选边界）
-  pushMainIfNarrow(); // 窄屏：push 会话页（cr-29）
+  pushMainIfNarrow(); // 窄屏：push 会话页
 }
 
 // ── 新增工作区（弹窗：系统原生文件夹选择 → 名称确认）──
@@ -413,10 +412,10 @@ async function confirmDeleteWorkspace() {
   }
 }
 
-// 滚动容器 = PullToRefresh 根元素（cr-80 下拉刷新挂载点）；滚动条显隐归 kit 全站委托
-// （installAutoHideScrollbars，cr-1773），此处不再接线
+// 滚动容器 = PullToRefresh 根元素（下拉刷新挂载点）；滚动条显隐归 kit 全站委托
+// （installAutoHideScrollbars），此处不接线
 
-/** 下拉刷新（cr-80）：会话列表三数据源全量同步（名册头像名/工作区树/会话清单） */
+/** 下拉刷新：会话列表三数据源全量同步（名册头像名/工作区树/会话清单） */
 async function refreshLists() {
   await Promise.all([
     roster.requestAgents(),
@@ -520,7 +519,6 @@ onUnmounted(() => {
             <Icon name="folder-plus" :size="16" />
           </button>
         </Tooltip>
-        <!-- mobile-close-btn 已删（cr-29：抽屉退役——root 页整页形态） -->
       </div>
     </div>
 
@@ -632,7 +630,7 @@ onUnmounted(() => {
      </template>
     </PullToRefresh>
 
-    <!-- 加载更早的会话（cr-1774 分页 / cr-1780 贴底）：服务端还有未装载深史时给入口——
+    <!-- 加载更早的会话：服务端还有未装载深史时给入口——
          侧栏底部常驻页脚（滚动区的兄弟节点），不随滚动、不被展开的会话推走；搜索态不出
          （搜索结果是服务端命中全量，无翻页） -->
     <div v-if="!searching && singlesBoard?.hasMore.value" class="load-more-row">
@@ -738,10 +736,10 @@ onUnmounted(() => {
 
 <style scoped>
 .session-list{flex:1;min-width:0;background:var(--bg-surface);display:flex;flex-direction:column;z-index:210;transition:transform .25s ease;position:relative}
-/* 右缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当 */
+/* 右缘分界由布局骨架 ResizeHandle 细线担当 */
 /* 暗色层级修复：列表用最深底，与内容区（--bg-base）拉开层次 */
 html.dark .session-list{background:var(--bg-base)}
-/* 窄屏整页形态（cr-287）：亮色 surface/base 两种白在单页导航里成「色缝」——统一 base（对齐暗色既有裁决） */
+/* 窄屏整页形态：亮色 surface/base 两种白在单页导航里成「色缝」——统一 base（对齐暗色既有裁决） */
 @media (max-width:768px){.session-list{background:var(--bg-base)}}
 
 /* 1. 新增按钮（占满一行）：虚线幽灵样式 + 主文字色 —— 可辨识但不抢戏 */
@@ -766,20 +764,20 @@ html.dark .create-btn{background:transparent;color:var(--text-1)}
 
 /* 搜索态扁平结果行（跨工作区、按最近活动降序；与树叶节点同视觉语言，
    左侧不缩进——无层级嵌套；归属副标给跨组结果以线索） */
-/* 搜索结果行是两行行（主标 + 归属副标 = 34px）——cr-1774 沿用树叶的定高 30px 致副标
-   溢出被裁（cr-1781）。改最小高 + 竖向 padding 自适应；主标在窄栏放两行线夹
-  （143px 列宽下单行只能显 ~10 字，151 条命中里 149 条被省略），副标仍单行省略 */
+/* 搜索结果行是两行行（主标 + 归属副标 = 34px）——定高 30px 会裁掉副标，
+   故用最小高 + 竖向 padding 自适应；主标在窄栏放两行线夹
+   （143px 列宽下单行只能显 ~10 字），副标仍单行省略 */
 .search-results .list-item{min-height:30px;padding:var(--space-1) 8px;margin-bottom:var(--space-xs);cursor:pointer;gap:8px}
 .search-results .item-name{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-/* hover 亮底由 .ui-row 承担（cr-122：hover 去边框、去微影）；
+/* hover 亮底由 .ui-row 承担（hover 无边框、无微影）；
    选中态 = .ui-row.is-selected（--role-selected-bg 角色底 + 主色描边） */
 .item-sub{font-size:11px;line-height:14px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 3. 树列表：节点统一行高 30px、垂直间距 --space-xs、同款圆角/hover/视觉密度
    （树节点与叶节点仅以缩进和图标区分层级，风格完全一致） */
-/* 滚动条配方与显隐归 kit 全站单源（tokens.css + installAutoHideScrollbars，cr-1773）；
-   此处曾自写 scrollbar-width/color 标准属性 + 零宽槽位——前者在 Chromium 121+ 下让伪元素
-   细条静默失效、后者显隐时内容宽跳变 */
+/* 滚动条配方与显隐归 kit 全站单源（tokens.css + installAutoHideScrollbars）：
+   scrollbar-width/color 标准属性在 Chromium 121+ 下让伪元素细条静默失效，
+   零宽槽位则显隐时内容宽跳变——本地不写滚动条规则 */
 .tree-scroll{flex:1;overflow-y:auto;padding:var(--space-xs);background:var(--bg-surface)}
 html.dark .tree-scroll{background:var(--bg-base)}
 @media (max-width:768px){.tree-scroll{background:var(--bg-base)}}
@@ -793,12 +791,11 @@ html.dark .tree-scroll{background:var(--bg-base)}
 .ws-act{display:none;align-items:center;justify-content:center;width:22px;height:22px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-3);cursor:pointer;flex-shrink:0;line-height:0}
 .ws-node:hover .ws-act{display:flex}
 .ws-act:hover,.ws-act.active{background:var(--bg-hover);color:var(--primary)}
-/* 本地资源管理器「打开中」忙指示 = kit BusyRing（R2：@keyframes 自建旋转退役，
-   --motion-scale / reduced-motion 由组件自带） */
+/* 本地资源管理器「打开中」忙指示 = kit BusyRing（--motion-scale / reduced-motion 由组件自带） */
 
 /* 「更多」下拉（重命名 / 删除） */
 .ws-more-wrap{position:relative;display:flex;flex-shrink:0}
-.ws-menu.ui-dd-menu{min-width:130px} /* 容器面归 kit .ui-dd-menu（bg/border/radius/shadow/padding/z-index）；右锚定归 kit .right（cr-1538） */
+.ws-menu.ui-dd-menu{min-width:130px} /* 容器面归 kit .ui-dd-menu（bg/border/radius/shadow/padding/z-index）；右锚定归 kit .right */
 /* 选项布局/悬停面归 kit .ui-dd-opt（模板复合类）；本地仅留图标色与 danger 变体 */
 .ws-menu-item svg{flex-shrink:0;color:var(--text-3)}
 .ws-menu-danger{color:var(--err)}
@@ -809,13 +806,13 @@ html.dark .tree-scroll{background:var(--bg-base)}
 
 /* 叶节点：会话（一行：头像 - 标题 - 删除；与树节点同高度/同间距/同风格） */
 .ws-children .list-item{height:30px;padding:0 8px 0 28px;margin-bottom:var(--space-xs);cursor:pointer;gap:8px}
-/* hover 亮底由 .ui-row 承担（cr-122：hover 去边框、去微影）；
+/* hover 亮底由 .ui-row 承担（hover 无边框、无微影）；
    选中态 = .ui-row.is-selected（--role-selected-bg 角色底 + 主色描边） */
 .item-avatar-wrap{position:relative;flex-shrink:0}
-/* 未读角标（cr-1184：AgentList .unread-badge 同配方——cr-1157 徽章重建谱系） */
+/* 未读角标（与 AgentList .unread-badge 同配方） */
 .unread-badge{position:absolute;top:-4px;right:-6px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--danger,#e5484d);color:#fff;font-size:10px;line-height:14px;text-align:center;font-weight:600;pointer-events:none;box-sizing:border-box;z-index:1}
 .item-info{flex:1;min-width:0}
-/* 待答徽标（cr-684）：行内右置，随列表行 flex 排布（gap 8px 已有间距） */
+/* 待答徽标：行内右置，随列表行 flex 排布（gap 8px 已有间距） */
 .pending-ask-badge{flex-shrink:0;align-self:center}
 .item-name{font-size:13px;font-weight:500;line-height:20px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
@@ -833,16 +830,15 @@ html.dark .tree-scroll{background:var(--bg-base)}
 .bucket-chevron.open{transform:rotate(0deg)}
 .bucket-label{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bucket-count{flex-shrink:0;min-width:18px;text-align:center;padding:0 6px;line-height:16px;border-radius:var(--r-full);font-size:10.5px;font-weight:500;color:var(--text-3);background:var(--bg-inset)}
-/* 原 html.dark 覆盖行删除：--bg-hover 本身双主题自适应（亮档浅灰 ↔ 暗档深灰），
-   旧覆盖（rgba(255,255,255,.07)）是兼容层时代的静态底残留 */
+/* --bg-hover 本身双主题自适应（亮档浅灰 ↔ 暗档深灰），无需 html.dark 覆盖 */
 
-/* 桶内分页闸门「··· 展开更多（N）」：形态归 kit .ui-expand-more（cr-1850
-   双份并源）；本地只留几何——与桶内会话行同缩进（28px）+ 行底外距 */
+/* 桶内分页闸门「··· 展开更多（N）」：形态归 kit .ui-expand-more；
+   本地只留几何——与桶内会话行同缩进（28px）+ 行底外距 */
 .expand-more{width:100%;margin:0 0 var(--space-xs);--expand-more-px:0 8px 0 28px}
-/* 加载更早的会话：侧栏底部常驻页脚（cr-1780：cr-1774 把钮放在滚动内容尾——展开的会话一多
-   就被推出视口，要滚到底才够得着；页脚 = 滚动区的兄弟节点，不进滚动流）。分隔线与
-   AgentListPane .as-list-foot 同语言；描边取 --line（原 --border-2 全仓未定义——
-   var() 无回退使整条 border 声明作废，虚线框从未画出） */
+/* 加载更早的会话：侧栏底部常驻页脚（钮若放在滚动内容尾，展开的会话一多就被推出视口，
+   要滚到底才够得着；页脚 = 滚动区的兄弟节点，不进滚动流）。分隔线与
+   AgentListPane .as-list-foot 同语言；描边取 --line（--border-2 全仓未定义——
+   var() 无回退使整条 border 声明作废，虚线框画不出来） */
 .load-more-row{flex-shrink:0;padding:var(--space-xs) var(--space-xs) var(--space-2);border-top:1px solid var(--line)}
 .load-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:28px;padding:0;border:1px dashed var(--line);border-radius:var(--r-sm);background:none;color:var(--text-3);font-size:12px;cursor:pointer;user-select:none;transition:color var(--transition-fast),background var(--transition-fast)}
 .load-more:hover{background:var(--role-hover-bg);color:var(--primary)}

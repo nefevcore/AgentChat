@@ -1,5 +1,5 @@
 // ============================================================
-// agent-admin 行测试（cr-542）：写侧 RPC 编排面——六方法在册 + 写口单源
+// agent-admin 行测试：写侧 RPC 编排面——六方法在册 + 写口单源
 //（落盘经 agents 编辑面；本行零落盘）。webServer 用捕获桩（不占端口）。
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
@@ -62,7 +62,7 @@ type RouteHandler = (call: StubRouteCall) => void;
 class StubWebServer extends Service {
   readonly handlers = new Map<string, RpcHandler>();
   readonly routes = new Map<string, RouteHandler>();
-  /** 广播帧捕获（cr-1209 级联通知断言用） */
+  /** 广播帧捕获（级联通知断言用） */
   readonly frames: Array<{ type: string; args?: unknown }> = [];
   constructor(ctx: Context) {
     super(ctx, 'webServer');
@@ -114,11 +114,11 @@ afterAll(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
-/** 预览面捕获桩（cr-552）：记录控制帧往返请求 */
+/** 预览面捕获桩：记录控制帧往返请求 */
 const previewCalls: Array<{ agentId: string; conversationId?: string; what: string }> = [];
 function stubPreview(systemPrompt = '预览结果') {
   return {
-    // cr-1802：回执扩段清单（面板按段折叠）——桩带一条 PERSONA 段供 RPC 透传断言
+    // 回执段清单（面板按段折叠）——桩带一条 PERSONA 段供 RPC 透传断言
     systemPrompt: (agentId: string, conversationId?: string) => {
       previewCalls.push({ agentId, conversationId, what: 'system-prompt' });
       return Promise.resolve({ systemPrompt, sections: [{ name: 'PERSONA', order: 10, owner: 'ac-persona', text: systemPrompt }] });
@@ -133,7 +133,7 @@ function stubPreview(systemPrompt = '预览结果') {
 async function boot(options?: { adminPreview?: boolean; cascade?: boolean; templates?: boolean }): Promise<{ web: StubWebServer; ctx: Context }> {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(ROOT, { recursive: true });
-  // 目录 fixture（cr-1022 批2：写面 v3——定义拷贝需 shell 能力目录）
+  // 目录 fixture（v3 写面——定义拷贝需 shell 能力目录）
   fs.writeFileSync(path.join(ROOT, 'row-catalog.json'), JSON.stringify({
     rows: [
       { id: 'ledger', tree: 'shell', zone: 'skeleton' },
@@ -146,13 +146,13 @@ async function boot(options?: { adminPreview?: boolean; cascade?: boolean; templ
   const webFiber = ctx.plugin(class extends StubWebServer { constructor(c: Context) { super(c); } });
   await webFiber;
   fibers.push(webFiber);
-  // 模板面缺省不注入（行缺席形态）；templates = true 才带模板目录（cr-1739 预设头像回落用例）
+  // 模板面缺省不注入（行缺席形态）；templates = true 才带模板目录（预设头像回落用例）
   const agentsFiber = ctx.plugin(makeAgentsHostRow({ dataRoot: ROOT, ...(options?.templates === true ? { templatesDir: TEMPLATE_DIR } : {}) }));
   await agentsFiber;
   fibers.push(agentsFiber);
   const adminFiber = ctx.plugin(makeAgentAdminRow({
     ...(options?.adminPreview === true ? { adminPreview: stubPreview() } : {}),
-    ...(options?.cascade === true ? { dataRoot: ROOT } : {}), // cr-1209 级联用例才注入数据根
+    ...(options?.cascade === true ? { dataRoot: ROOT } : {}), // 仅级联用例注入数据根
   }));
   await adminFiber;
   fibers.push(adminFiber);
@@ -162,7 +162,7 @@ async function boot(options?: { adminPreview?: boolean; cascade?: boolean; templ
 }
 
 describe('agent-admin 行（写侧 RPC 编排）', () => {
-  it('九方法在册（CRUD 六 + 装配面三——cr-552 收口）', async () => {
+  it('九方法在册（CRUD 六 + 装配面三）', async () => {
     const { web } = await boot();
     expect([...web.handlers.keys()].sort()).toEqual([
       'agents/assembly', 'agents/assembly/update', 'agents/create', 'agents/delete',
@@ -177,7 +177,7 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
       config: { name: 'Admin Row', model: 'mock@deepseek-chat', access: 'full-access' },
     }) as { config: { id: string; model: string; provider: string } };
     expect(created.config).toMatchObject({ id: 'admin-row', model: 'deepseek-chat', provider: 'mock' });
-    const file = path.join(ROOT, 'agents', 'admin-row', 'agent.patch.yml'); // cr-918 patch 主写
+    const file = path.join(ROOT, 'agents', 'admin-row', 'agent.patch.yml'); // patch 主写
     expect(readAgentConfig(ROOT, 'admin-row')?.id).toBe('admin-row');
 
     const read = await web.call('agents/get-config', { agentId: 'admin-row' }) as { config: { id: string } };
@@ -196,7 +196,7 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(fs.existsSync(path.join(ROOT, 'agents', 'admin-row'))).toBe(false);
   });
 
-  it('delete 会话面级联（cr-1209）：树外孤儿一并清，群名册移出并广播', async () => {
+  it('delete 会话面级联：树外孤儿一并清，群名册移出并广播', async () => {
     const { web } = await boot({ cascade: true });
     await web.call('agents/create', { config: { id: 'doomed', name: '将删' } });
     await web.call('agents/create', { config: { id: 'keeper', name: '留存' } });
@@ -239,7 +239,7 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(result.changed).toEqual([]);
     expect(fs.statSync(file).mtimeMs).toBe(before);
   });
-  it('cr-1729 补丁删单元落盘：update-config 的单元级 null → 单元文件移除、读回不再合成（此前只改内存档，文件留存读回复活）', async () => {
+  it('补丁删单元落盘：update-config 的单元级 null → 单元文件移除、读回不合成（文件必须同步移除，否则读回复活）', async () => {
     const { web } = await boot();
     await web.call('agents/create', {
       config: { id: 'units', settings: { 'permission-gate': { onAsk: 'allow' }, memory: { enabled: true } } },
@@ -262,7 +262,7 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(fs.statSync(file).mtimeMs).toBe(before);
   });
 
-  it('cr-1729 assembly/update：单元级 null 与「清空到无字段」都删单元文件', async () => {
+  it('assembly/update：单元级 null 与「清空到无字段」都删单元文件', async () => {
     const { web } = await boot();
     await web.call('agents/create', {
       config: { id: 'au', settings: { persona: { enabled: true }, memory: { enabled: true, k: 1 } } },
@@ -277,14 +277,14 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(readAgentConfig(ROOT, 'au')?.settings).toBeUndefined();
   });
 
-  it('cr-1727 主键闸：create 已存在的 id 拒绝，既有身份配置原样（此前静默覆盖）', async () => {
+  it('主键闸：create 已存在的 id 拒绝，既有身份配置原样（不静默覆盖）', async () => {
     const { web } = await boot();
     await web.call('agents/create', { config: { id: 'primary', name: '原名', description: '既有配置' } });
     await expect(web.call('agents/create', { config: { id: 'primary', name: '覆盖者' } })).rejects.toThrow(/"primary" 已存在/);
     expect(readAgentConfig(ROOT, 'primary')).toMatchObject({ id: 'primary', name: '原名', description: '既有配置' });
   });
 
-  it('cr-1727 名称唯一性闸：create 重名拒绝；update 改成他人名拒绝、名称未变放行；virtual 档案（user）不受限', async () => {
+  it('名称唯一性闸：create 重名拒绝；update 改成他人名拒绝、名称未变放行；virtual 档案（user）不受限', async () => {
     const { web } = await boot();
     await web.call('agents/create', { config: { id: 'first', name: '顾问' } });
     await expect(web.call('agents/create', { config: { id: 'second', name: ' 顾问 ' } })).rejects.toThrow(/名称「顾问」已被 Agent「first」使用/);
@@ -297,7 +297,7 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
     expect(readAgentConfig(ROOT, 'user')?.name).toBe('顾问');
   });
 
-  it('cr-1727 create 须有 id 或 name（两者皆无拒绝）；仅 id 的未命名身份照常', async () => {
+  it('create 须有 id 或 name（两者皆无拒绝）；仅 id 的未命名身份照常', async () => {
     const { web } = await boot();
     await expect(web.call('agents/create', { config: { name: '  ' } })).rejects.toThrow(/create 须携带 id 或 name/);
     const r = await web.call('agents/create', { config: { id: 'nameless' } }) as { config: { id: string } };
@@ -318,13 +318,13 @@ describe('agent-admin 行（写侧 RPC 编排）', () => {
   });
 });
 
-describe('agent-admin 装配面（cr-552 跨进程 dry-run 编排）', () => {
+describe('agent-admin 装配面（跨进程 dry-run 编排）', () => {
   it('system-prompt：预览面经控制帧往返（桩捕获）+ conversationId 透传', async () => {
     const { web } = await boot({ adminPreview: true });
     await web.call('agents/create', { config: { id: 'prev' } });
     const r = await web.call('agents/system-prompt', { agentId: 'prev', conversationId: 'sid-1' }) as { systemPrompt: string; sections: Array<{ name: string; owner: string }> };
     expect(r.systemPrompt).toBe('预览结果');
-    // cr-1802：段清单随回执透传（面板按段折叠 / 标来源行）
+    // 段清单随回执透传（面板按段折叠 / 标来源行）
     expect(r.sections).toEqual([{ name: 'PERSONA', order: 10, owner: 'ac-persona', text: '预览结果' }]);
     expect(previewCalls.at(-1)).toMatchObject({ agentId: 'prev', conversationId: 'sid-1', what: 'system-prompt' });
     // 未知身份先验（不触预览面）
@@ -372,7 +372,7 @@ describe('agent-admin 装配面（cr-552 跨进程 dry-run 编排）', () => {
   });
 });
 
-describe('Agent 头像 HTTP 面（cr-588：上传/删除/静态读——主线三路由同形）', () => {
+describe('Agent 头像 HTTP 面（上传/删除/静态读——主线三路由同形）', () => {
   it('POST 上传（multipart file → avatar.png + version 回显）→ GET ?v immutable / 无 v ETag 304 → DELETE', async () => {
     const { web } = await boot();
     await web.call('agents/create', { config: { id: 'face' } });
@@ -415,7 +415,7 @@ describe('Agent 头像 HTTP 面（cr-588：上传/删除/静态读——主线�
     expect(web.callRoute('GET', '/api/agents/:agentId/avatar', { params: { agentId: 'face' } }).res.statusCode).toBe(404);
   });
 
-  it('cr-1739 预设头像静态读：模板面在集 → 预设 id 回落模板自带（image/svg+xml）；活体盖过模板 + DELETE 只删活体', async () => {
+  it('预设头像静态读：模板面在集 → 预设 id 回落模板自带（image/svg+xml）；活体盖过模板 + DELETE 只删活体', async () => {
     // 模板面缺席（行不在集形态）：预设 id 无活体 → 404
     const off = await boot();
     expect(off.web.callRoute('GET', '/api/agents/:agentId/avatar', { params: { agentId: '__standard__' } }).res.statusCode).toBe(404);
@@ -434,7 +434,7 @@ describe('Agent 头像 HTTP 面（cr-588：上传/删除/静态读——主线�
     expect((on.web.callRoute('DELETE', '/api/agents/:agentId/avatar', { params: { agentId: '__standard__' } }).json() as { deleted: boolean }).deleted).toBe(true);
     expect(get('__standard__').res.headers['content-type']).toBe('image/svg+xml');
     expect(fs.existsSync(path.join(TEMPLATE_DIR, 'standard', 'avatar.svg'))).toBe(true);
-    // 退役预设（模板缺席）= 404
+    // 模板缺席的预设 = 404
     expect(get('__dsh_minimal__').res.statusCode).toBe(404);
   });
 });

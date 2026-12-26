@@ -1,13 +1,13 @@
 // ============================================================
-// step-race-wipe.test.ts —— cr-1200 步边界乱序丢段回归
-// 症状：live 会话中思考+正文整段消失、只剩工具卡。根因链：
+// step-race-wipe.test.ts —— 步边界乱序丢段
+// 症状：live 会话中思考+正文整段消失、只剩工具卡。成因链：
 //   ① llm/delta（直播快路）与 step/journaled（durable 慢路：队列+逐行
-//      fsync）物理可乱序；B3 瞬态语义下收束帧可整帧丢失；
+//      fsync）物理可乱序；瞬态语义下收束帧可整帧丢失；
 //   ② 下一步 delta 到达时旧载体仍在流（等它迟到的收束帧）→ 惰性建卡
 //      不触发 → carrierOf 回落把旧载体冒领登记为本步 carrier；
 //   ③ 步终值全量替换（空串覆盖 content/thinking）把并轨内容一并抹空；
 //      工具结果走独立 tool/result 帧幸存 → 只剩工具卡。
-// 修复语义（三处）：
+// 不变量（三处）：
 //   A) carrierOf 拒绝跨步冒领（回落命中驻留别步 stepId 的载体 → null）；
 //   B) delta 前沿：残留他步载体定格收口 + 建本步新载体；
 //   C) step/journaled 兜底建卡：同款收口+建卡（迟到收束帧补投形态）。
@@ -38,7 +38,7 @@ function metaOf(runId: string, step: number) {
   return { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId, stepId: runId + ':' + step };
 }
 
-describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
+describe('步边界乱序：收束帧迟到/丢失不丢段', () => {
   it('收束帧丢失：步1 delta 先到不冒领步0载体，步0 内容不被终值抹空', () => {
     const feed = newFeed();
     const runId = 'run-lost';
@@ -49,7 +49,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     feed.ingestFrame('llm/delta-end', [{ meta: metaOf(runId, 0) }]);
     // 步0 的 step/journaled 丢失——工具结果帧（独立通道）照常到达
     feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: runId, toolCallId: 'tcA', result: { ok: true, output: '内容' } }]);
-    // 步1（纯工具步）delta 到达——修复前：冒领步0载体
+    // 步1（纯工具步）delta 到达——不得冒领步0载体
     feed.ingestFrame('llm/delta', [{ meta: metaOf(runId, 1) }, { toolCalls: [{ index: 0, id: 'tcB', name: 'grep' }] }]);
     feed.ingestFrame('llm/delta-end', [{ meta: metaOf(runId, 1) }]);
     // 步1 收束帧到达：rows 只有 tool-call（text/reasoning 空）
@@ -61,7 +61,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     expect(step0).toBeTruthy();
     expect(step1).toBeTruthy();
     if (!step0 || !step1) throw new Error('步0/步1 载体缺席（类型收窄守卫）');
-    // 步0 思考+正文保留（修复前：被步1 终值全量替换抹空）
+    // 步0 思考+正文保留（不被步1 终值全量替换抹空）
     expect(step0.thinking).toBe('先想想。');
     expect(step0.content).toBe('我需要查一下文件。');
     // 步1 工具卡独立落位
@@ -88,7 +88,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     expect(byStep.get(runId + ':1')).toMatchObject({ thinking: '思考一。', content: '正文一。' });
   });
 
-  it('正常时序不回归：journaled 先于下一步 delta，各步落位同旧语义', () => {
+  it('正常时序：journaled 先于下一步 delta，各步各归其位', () => {
     const feed = newFeed();
     const runId = 'run-normal';
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
@@ -104,7 +104,7 @@ describe('cr-1200 步边界乱序：收束帧迟到/丢失不丢段', () => {
     expect(raw.some((m: any) => m.isStreaming)).toBe(false);
   });
 
-  it('缺键回落（旧后端帧）不回归：无 stepId delta 续流 lastStreaming 载体', () => {
+  it('缺键回落（无 stepId 帧）：无 stepId delta 续流 lastStreaming 载体', () => {
     const feed = newFeed();
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
     // 键控 delta 建载体后，keyless delta（旧式帧）回落追加（同 identity-throughput 用例语义）

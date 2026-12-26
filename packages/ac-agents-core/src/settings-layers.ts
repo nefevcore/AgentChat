@@ -1,26 +1,24 @@
 // ============================================================
-// ac-agents-core/src/settings-layers.ts —— 设置分层解析单源（cr-1561）
+// ac-agents-core/src/settings-layers.ts —— 设置分层解析单源
 //
-// 「会话 → 工作区 → Agent → 全局 → 缺省」取值链的词汇与解析口（工作区层
-// cr-1803：会话挂载工作区的设置层——条目内嵌 settings，经 ctx.workspace 软取；
-// 未挂载 / 服务缺席 = 该层空，链不断）。此前四层链在
-// ~20 个包里各写一份（ctx.get 软取样板 + 首见判定 + 回落缺省 + 归因
-// 文案），全局层读取口三次走散（cr-1202 timers / cr-1203 workspace-files
-// / cr-1290 壳垫片无全局层）。本文件收口为两件事：
+// 「会话 → 工作区 → Agent → 全局 → 缺省」取值链的词汇与解析口。
+// 工作区层 = 会话挂载工作区的设置层（条目内嵌 settings，经 ctx.workspace
+// 软取；未挂载 / 服务缺席 = 该层空，链不断）。全局层读取口须与壳垫片
+// 同源（壳垫片无全局层 = 读取口走散的暗坑）。本文件收口为两件事：
 //   · pickLayered：候选序列上取首个合法值 + 命中层归因（纯函数）；
 //   · settingLayers：从运行环境（Context.get 同形）读各层原值的统一
 //     读取器——宿主服务与壳侧垫片同软取同降级（服务缺席 = 该层空）。
 // 合成语义分三类，消费方按需选：
 //   · 标量键（approval / timezone / archive 档键…）：chain + pickLayered
-//     逐层首见合法值——非法值跳层继续向下（cr-1091 落盘即真相，垃圾值
-//     由消费方天然回落）；
-//   · 单元原值整体首见（二元组，cr-1981 auto-title）：chain + pickLayered 但
+//     逐层首见合法值——非法值跳层继续向下（落盘即真相，垃圾值由消费方
+//     天然回落）；
+//   · 单元原值整体首见（二元组，如 auto-title）：chain + pickLayered 但
 //     accept 判「model 非空」，取首个合法候选所在层的整份原值（model +
 //     provider 一起）——不跨层拼接（provider 限定它那层登记的 model）；
 //   · 单元对象（settingsOf 口径）：全局层打底、工作区层覆盖、Agent 层覆盖
 //     （deepMerge，unit()）——逐字段回落缺省由消费方自持（shell-tools
 //     limitsOf 形态）；agents 面的 settingsOf 口（壳垫片 / 主线服务）同序，
-//     工作区层取法同源 workspaceSettingsOf（cr-1811）。
+//     工作区层取法同源 workspaceSettingsOf。
 // 零 cordis 依赖：SettingEnv 用结构类型。设计正本 docs/design/platform/
 // settings-layers.md。
 // ============================================================
@@ -79,9 +77,9 @@ export interface ChainOptions {
   /** 会话层键名（conv-settings 键空间扁平，与单元键不同名——approval ↔ permission-gate.onAsk）；不传 = 无会话层 */
   sessionKey?: string;
   /**
-   * 候选归一（cr-1688；cr-1759 收成单函数——各层值域分叉已消解，唯一消费方
-   * 两层同一函数）：入参 = 该层原值，返回 undefined = 本层不认该值（跳层
-   * 继续向下）。对链上每个候选同款应用；归一函数无层知识，层名仍由本读取器产出。
+   * 候选归一（各层值域分叉由归一函数收口——两层同一函数）：入参 = 该层
+   * 原值，返回 undefined = 本层不认该值（跳层继续向下）。对链上每个候选
+   * 同款应用；归一函数无层知识，层名仍由本读取器产出。
    */
   normalize?: (value: unknown) => unknown;
 }
@@ -106,8 +104,8 @@ export interface SettingReader {
 
 /**
  * ctx.agents 消费面——只要求 get：宿主 AgentsEditService 与壳 AgentsShim 的
- * 同形交集。cr-1586：此前还要求 settingsOf，而宿主编辑面没有该方法——
- * 读取器在宿主进程里取 Agent 层即 TypeError（首条 QQ 消息掀翻宿主）。
+ * 同形交集。宿主编辑面没有 settingsOf 方法，故各层原值由本读取器自取再
+ * 合成（否则取 Agent 层即 TypeError）。
  */
 interface AgentsFace {
   get(id: string): { settings?: Record<string, unknown> } | undefined;
@@ -118,7 +116,7 @@ interface ConfigFace {
   get<T>(key: string, fallback?: T): T | undefined;
 }
 
-/** ctx.workspace 消费面（cr-1803：工作区层读口——壳 WorkspaceShim / 宿主薄面同形，只要 unit 读口） */
+/** ctx.workspace 消费面（工作区层读口——壳 WorkspaceShim / 宿主薄面同形，只要 unit 读口） */
 interface WorkspaceFace {
   conversationSettings?(conversationId: string): Record<string, unknown> | undefined;
 }
@@ -139,10 +137,10 @@ function keyOf(obj: unknown, key: string): unknown {
 }
 
 /**
- * 工作区层整表（cr-1803 立、cr-1811 自读取器内联收出——agents 面 settingsOf
- * 口〔壳垫片 / 主线服务〕同用，三层合成序单源）：会话挂载工作区的登记条目
- * settings，经 ctx.workspace 软取；无会话键 / 未挂载 / 未登记 / 服务缺席 /
- * 面无该方法 / 非对象 = {}（该层空，合成零影响）。
+ * 工作区层整表（agents 面 settingsOf 口〔壳垫片 / 主线服务〕同用，三层
+ * 合成序单源）：会话挂载工作区的登记条目 settings，经 ctx.workspace 软取；
+ * 无会话键 / 未挂载 / 未登记 / 服务缺席 / 面无该方法 / 非对象 = {}（该层
+ * 空，合成零影响）。
  */
 export function workspaceSettingsOf(env: SettingEnv, conversationId: string | undefined): Record<string, unknown> {
   if (conversationId === undefined) return {};
@@ -177,9 +175,9 @@ export function settingLayers(env: SettingEnv, scope: SettingScope = {}): Settin
       (acc, part) => (acc !== null && typeof acc === 'object' && !Array.isArray(acc) ? (acc as Record<string, unknown>)[part] : undefined),
       globalSettings(),
     );
-  // 各层原值由本读取器自取再合成——不经服务 settingsOf 口（cr-1586：宿主
-  // agents 面无该方法；与壳 AgentsShim.settingsOf 具名分支同一纯函数，语义同）
-  // 合成序 = 链序（工作区 cr-1803）：全局层打底 → 工作区层覆盖 → Agent 层覆盖。
+  // 各层原值由本读取器自取再合成——不经服务 settingsOf 口（宿主 agents 面
+  // 无该方法；与壳 AgentsShim.settingsOf 具名分支同一纯函数，语义同）
+  // 合成序 = 链序：全局层打底 → 工作区层覆盖 → Agent 层覆盖。
   // 各层经 settingsOf 两两合成（工作区层以单单元对象为「全局」侧传入——同一纯
   // 函数，不另写合并）；无 agentId = 不取 Agent 层（与 agentUnit 同款缺席降级）
   const unit = (unitName: string): Record<string, unknown> | undefined => {

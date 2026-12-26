@@ -1,12 +1,11 @@
 // ============================================================
-// inject-slots.test.ts —— 轮内注入卡落位分流（cr-1665）
+// inject-slots.test.ts —— 轮内注入卡落位分流
 //
 // ① 纯函数 splitInjectSlots：链内 / 链尾判据与越界钳制；
 // ② 端到端锁（生产码同链 toHistoryMessages → historyRowToChatMessage →
 //    buildTurns → chainSteps → splitInjectSlots）：归档轮——「归档整理请求」
 //    是链内卡（链头），「归档总结」是链尾卡（run 收束后落账，账本里排在
-//    终稿行之后）；修前两者都落在链体内，「归档总结」卡被渲染在终稿气泡之前
-//    且随链栏折叠隐藏（01a254ae 现场）。
+//    终稿行之后，不随链栏折叠隐藏）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { splitInjectSlots } from '../client/Message/injectSlots.ts';
@@ -64,17 +63,17 @@ describe('端到端：归档轮注入卡落位（01a254ae 现场形态）', () =
     const steps = chainSteps(turn.steps);
     expect(steps).toHaveLength(2);
     const slots = splitInjectSlots(turn.injects, steps.length);
-    // 请求行按 run 键挂轮头（cr-1635 驱动行归口 → afterStep=0）
+    // 请求行按 run 键挂轮头 → afterStep=0
     expect(slots.inChain.get(0)?.map((c) => c.label)).toEqual(['归档整理请求']);
     // 总结行落在终稿之后（afterStep=2=步数）→ 链尾：渲染在终稿气泡之后
     expect(slots.afterFinal.map((c) => c.label)).toEqual(['归档总结']);
     expect(slots.afterFinal[0]!.content).toContain('## 会话总结');
-    // 链内不再有第二组（修前它被钳到 afterStep=2 组渲染在链体内）
+    // 链内只有一组：总结行落在链尾，不落链体
     expect(slots.inChain.size).toBe(1);
     expect(slots.beforeFinal).toEqual([]);
   });
 
-  it('cr-1665 续修：纯文本轮的「系统状态变化」是轮头卡（01a254e0 现场——首版被拉到回复之后）', () => {
+  it('纯文本轮的「系统状态变化」是轮头卡', () => {
     const RUN = 'run-send-1796725660084-q8us';
     const records = [
       { role: 'context', source: 'system-event', content: '[系统状态] 自你上次活跃后系统发生如下变化…', label: '系统状态变化',

@@ -1,7 +1,7 @@
 // ============================================================
-// sessionRole.ts —— 会话身份三态（cr-1890 前台会话入口）
+// sessionRole.ts —— 会话身份三态
 //
-// 事实源 = singles 注册表 meta.origin（SingleView.origin 透传，cr-1368 B4 登记面）：
+// 事实源 = singles 注册表 meta.origin（SingleView.origin 透传）：
 //   · 缺席 / 'user'           → user      用户自己开的会话——user 发言行 = 「我」
 //   · 'agent:inbound-<key>'   → reception 前台判定会话（ac-inbound-row 登记面契约，
 //                                          key = channel 或 channel:openid）——
@@ -9,9 +9,9 @@
 //   · 其余 'agent:<id>'       → task      任务会话（dispatch / subagent 开立）——
 //                                          user 发言行 = 介入（注入任务）
 // 架构不变量：人入场不改变「会话为何存在」——身份只在登记时定（首见固化），
-// 不从本轮 origin 推断（run-origin-vocabulary-plan cr-1882 §2.1：origin 只回答
-// 「本轮为何存在」）。前端据此选气泡形态 / 输入上下文 chip / 判定会话的头部标题
-// 与事件过滤（会话头身份徽章 cr-1911 退役——左栏前台树已陈述身份）。
+// 不从本轮 origin 推断（origin 只回答「本轮为何存在」，见 run-origin-vocabulary-plan §2.1）。
+// 前端据此选气泡形态 / 输入上下文 chip / 判定会话的头部标题与事件过滤
+// （左栏前台树已陈述身份）。
 // ============================================================
 
 export type SessionRole = 'user' | 'reception' | 'task';

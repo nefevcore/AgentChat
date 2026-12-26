@@ -1,11 +1,11 @@
 // ============================================================
-// face-shell.ts —— 壳内服务面的宿主 RPC 半边（cr-569）
+// face-shell.ts —— 壳内服务面的宿主 RPC 半边
 //
-// 读面分类（cr-824 读面搬迁批一）：
+// 读面分类：
 //   · goal/get、todo/get、interaction/list、tasks/list|get = **盘直读**（truth 在盘上：
 //     entries/{goal,todo}.json / interactions.jsonl / agents/<leadId>/tickets/*.json——壳不在场
 //     100% 可靠，读操作不拉起壳）；投影复用 owning 包导出的纯函数，禁 webui 重写第二份。
-//   · 其余（写动作 / 真壳内瞬态）仍走控制帧（cr-552：stdin 行协议 → 壳
+//   · 其余（写动作 / 真壳内瞬态）走控制帧（stdin 行协议 → 壳
 //     control() → ctrl.done 回执），编排面按需拉起壳（ensureAgent 幂等）。
 //
 // 时序：web 面先装配、orchestrator 后创建 → 端口经**惰性 getter**注入
@@ -33,15 +33,15 @@ interface WebFace {
 /** 编排面最小面（OrchestratorHandle 的结构子集——同 admin-preview 的接缝纪律） */
 export interface ShellAdminPort {
   ensureAgent(agentId: string): Promise<{ control(frame: Record<string, unknown>): Promise<unknown> }>;
-  /** 控制面统一入口（cr-675：池外活壳经 socket manage 通道受控——在则优先） */
+  /** 控制面统一入口（池外活壳经 socket manage 通道受控——在则优先） */
   control?(agentId: string, frame: Record<string, unknown>): Promise<unknown>;
   /** 盘上活壳清单（含宿主换代前拉起的孤壳；缺席 = 退化为句柄池枚举） */
   liveShellIds?(): string[];
   /** 活壳清单（jobs / interaction 这类「无 agentId 入参」的面按活壳枚举——
    *  只查已在跑的壳，不因一次查询拉起全部 Agent） */
   handles?(): Map<string, { control(frame: Record<string, unknown>): Promise<unknown> }>;
-  /** 拉壳在飞集（cr-840）：spawn → boot.ready 窗口——前端「正在启动 Agent 壳」
-   *  相位的宿主侧真源；缺席 = 旧编排面，stats 不带 spawning 字段 */
+  /** 拉壳在飞集：spawn → boot.ready 窗口——前端「正在启动 Agent 壳」
+   *  相位的宿主侧真源；缺席 = 无此能力的编排面，stats 不带 spawning 字段 */
   spawningIds?(): string[];
 }
 
@@ -49,10 +49,10 @@ export interface ShellFaceDeps {
   dataRoot: string;
   /** 编排面惰性端口（boot 创建后回填；null = 编排面缺失） */
   port: () => ShellAdminPort | null;
-  /** 行集目录（cr-825 批三：tool-catalog.json 快照与 row-catalog.json 同目录；
+  /** 行集目录（tool-catalog.json 快照与 row-catalog.json 同目录；
    *  缺省 = 本包相对 apps/catalog） */
   catalogFile?: string;
-  /** user 桩写面（cr-1547：ask 作答落 user 域出站行——IM 视图 = user 账本）；
+  /** user 桩写面（ask 作答落 user 域出站行——IM 视图 = user 账本）；
    *  缺席 = 不落（独立/测试形态） */
   user?: { writeOutbound(uuid: string, text: string, options?: { requestId?: string; payload?: Record<string, unknown> }): Promise<string> };
 }
@@ -71,7 +71,7 @@ function optStr(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined;
 }
 
-/** entries/<key>.json 直读（cr-824 批一）：agentStore readEntry 同语义——
+/** entries/<key>.json 直读：agentStore readEntry 同语义——
  *  损坏/缺席 = undefined；路径经 agents-core agentDir（词法防线单源）。 */
 function readEntryRaw(dataRoot: string, agentId: string, key: string): unknown {
   const file = path.join(agentDir(dataRoot, agentId), 'entries', key + '.json');
@@ -82,7 +82,7 @@ function readEntryRaw(dataRoot: string, agentId: string, key: string): unknown {
   }
 }
 
-/** 工具/事件目录静态快照（cr-825/826 批三）：tool-catalog.json 直读（真装配
+/** 工具/事件目录静态快照：tool-catalog.json 直读（真装配
  *  dump 产物——对账锁 tool-catalog-parity.test 守护；mtime 缓存：进程内
  *  不重读，重生成为新文件即失效）。缺席/损坏 = 空底座（活壳增量仍在）。
  *  face-ops events 目录面共用本读口（单缓存单源）。 */
@@ -119,11 +119,11 @@ function staticToolCatalog(deps: ShellFaceDeps): Array<Record<string, unknown>> 
   return readCatalogSnapshot(deps.catalogFile).tools;
 }
 
-/** tool-defs 静态算（cr-825 批三）：壳内 ConversationService.llmToolFace
+/** tool-defs 静态算：壳内 ConversationService.llmToolFace
  *  同口径的静态数据源版——config.rows 盘读（readAgentConfig）× tool-catalog
  *  快照；mode 收窄复用 ac-agents 纯函数（估算与真实 run 同口径的既定
  *  纪律）。caps 门禁/form 终滤不在本面（llmToolFace 同口径——那是 router
- *  执行面）。行展开词形映射 = tool-catalog rows 段（boot fiber 归属 dump，与壳内 rowTools 同源——cr-1022 批2）。 */
+ *  执行面）。行展开词形映射 = tool-catalog rows 段（boot fiber 归属 dump，与壳内 rowTools 同源）。 */
 function staticToolDefs(
   ctx: Context,
   deps: ShellFaceDeps,
@@ -139,11 +139,11 @@ function staticToolDefs(
       | { effective(conversationId: string): { toolMode?: 'tc-base' | 'tc-programmatic' | 'tc-none' } }
       | undefined,
   });
-  // 两步投影（cr-1049）：①发现 → ②处理。估算面静态数据源——catalog
+  // 两步投影：①发现 → ②处理。估算面静态数据源——catalog
   // 条目携带 discover 布尔在场标记（gen 链从注册面 ToolDefinition 投影：
   // 无谓词 → 可发现，有谓词 → 不可发现——静态估算无面上下文不求值谓词，
-  // 会话 / run 门控工具不计固定开销，cr-1930）；扩展档入口集按 catalog 的
-  // modeEntry 标记（cr-1930 入口解耦）经处理步合成
+  // 会话 / run 门控工具不计固定开销）；扩展档入口集按 catalog 的
+  // modeEntry 标记经处理步合成
   const discSet = new Set(
     defs.filter((t) => (t as { discover?: unknown }).discover !== false)
       .map((t) => String(t.name)),
@@ -157,7 +157,7 @@ function staticToolDefs(
   //（扩展档生效 = 该档入口行在装；tc-base 下入口不进常规面由下游 narrowToolsByMode 恒等保证）
   const entryNames = defs.filter((t) => typeof (t as { modeEntry?: unknown }).modeEntry === 'string').map((t) => String(t.name));
   const narrowed = narrowToolsByMode(names, [...discSet, ...entryNames], defs as Array<{ name: string }>, mode);
-  // 扩展档回退留痕（cr-1021）：与 llmToolFace 同口径——生效扩展档但
+  // 扩展档回退留痕：与 llmToolFace 同口径——生效扩展档但
   // 估算面无该档入口工具时回退常规面并 warn
   if (mode !== 'tc-base' && mode !== 'tc-none'
     && !defs.some((t) => (t as { modeEntry?: unknown }).modeEntry === mode)) {
@@ -167,11 +167,11 @@ function staticToolDefs(
     );
   }
   const byName = new Map(defs.map((t) => [String(t.name), t]));
-  // cr-1933：压缩前置条件与真 run 同源（disclosureFor——help 不在面按全文估算）
+  // 压缩前置条件与真 run 同源（disclosureFor——help 不在面按全文估算）
   const disclosure = disclosureFor(narrowed, mode);
   return {
     names: narrowed,
-    // cr-1819：与壳内 toolDefs 同一压缩投影（摘要 + 参数首分句）
+    // 与壳内 toolDefs 同一压缩投影（摘要 + 参数首分句）
     defs: narrowed
       .map((n) => byName.get(n))
       .filter((t): t is Record<string, unknown> => t !== undefined)
@@ -182,9 +182,8 @@ function staticToolDefs(
   };
 }
 
-/** 行 id → 工具名清单（cr-1022 批2：row-catalog 的 tools 声明退役——
- * 数据源换 tool-catalog.json 的 rows 段（boot 真装配 fiber 归属反查 dump，
- * 与壳内 rowTools 同源）；快照缺席 = 空映射） */
+/** 行 id → 工具名清单：数据源 = tool-catalog.json 的 rows 段（boot 真装配
+ * fiber 归属反查 dump，与壳内 rowTools 同源）；快照缺席 = 空映射 */
 let rowToolsCache: { file: string; at: number; map: Record<string, string[]> } | null = null;
 function readRowTools(deps: ShellFaceDeps): Record<string, string[]> {
   const file = deps.catalogFile !== undefined
@@ -205,7 +204,7 @@ function readRowTools(deps: ShellFaceDeps): Record<string, string[]> {
   }
 }
 
-/** interactions.jsonl 域文件枚举（cr-824 批一 1-3）：全部 agents/<id>/ 顶层
+/** interactions.jsonl 域文件枚举：全部 agents/<id>/ 顶层
  *  域 + children 嵌套域（子 Agent 待答提问住父域树——pendingAskParentIds
  *  同款扫描布局）。缺席域跳过；目录结构异常静默空面。 */
 function interactionFiles(dataRoot: string): string[] {
@@ -232,9 +231,9 @@ function interactionFiles(dataRoot: string): string[] {
   return out;
 }
 
-/** 顶层域交互 id → 持有该域的 Agent（cr-1176）。reply 的拉起依据用目录名而非
+/** 顶层域交互 id → 持有该域的 Agent。reply 的拉起依据用目录名而非
  *  记录 owner 字段（owner 可缺席，目录恒在）；children 域不进本面——子域 pending
- *  由 cr-734 boot 扫描拉父、父壳代答走 subagents.answer。 */
+ *  由 boot 扫描拉父、父壳代答走 subagents.answer。 */
 function interactionTopOwnerOf(dataRoot: string, id: string): string | null {
   const agentsDir = path.join(dataRoot, 'agents');
   let agents: fs.Dirent[] = [];
@@ -250,7 +249,7 @@ function interactionTopOwnerOf(dataRoot: string, id: string): string | null {
 
 /** 注册壳内服务面（goal / todo / 运行中断） */
 export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDeps): void {
-  /** 控制帧往返（cr-675）：编排面统一入口优先——池外活壳（宿主换代后的
+  /** 控制帧往返：编排面统一入口优先——池外活壳（宿主换代后的
    *  孤壳）经它自己的 transportHint 答帧；缺此入口才退回「按需拉起 → 句柄
    *  控制」（壳已在跑时那条链必被单例锁拒）。 */
   const shellCall = async (agentId: string, frame: Record<string, unknown>): Promise<unknown> => {
@@ -265,7 +264,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   const call = <T>(agentId: string, frame: Record<string, unknown>): Promise<T> =>
     shellCall(agentId, { ctrl: 'admin', agentId, ...frame }) as Promise<T>;
 
-  // 读面盘直读（cr-824 批一 1-1）：entries/goal.json（readEntry 语义：损坏/
+  // 读面盘直读：entries/goal.json（readEntry 语义：损坏/
   // 缺席 = 零值）；投影 = ac-goal 导出的 goalSnapshotOf（与壳内服务同源）。
   // goal-update/delete 保持控制帧——写口在壳内 agentStore（拉起即语义）。
   web.registerRpc('goal/get', async (params) => {
@@ -289,7 +288,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return call(agentId, { op: 'goal-delete', conversationId: reqStr(p, 'conversationId') });
   });
 
-  // 读面盘直读（cr-824 批一 1-2）：entries/todo.json——形状与壳内半边一致
+  // 读面盘直读：entries/todo.json——形状与壳内半边一致
   //（{ todos: [...] }，admin-frame todo-get 同键名）。
   web.registerRpc('todo/get', async (params) => {
     const p = obj(params);
@@ -299,10 +298,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   });
 
   // 运行中断（stop 按钮）：壳 conversation 服务的中止面（ADR-2 步边界检查）。
-  // conversationId 透传（cr-1060）：前端按当前视角算好会话键（single sid /
+  // conversationId 透传：前端按当前视角算好会话键（single sid /
   // 1v1 对桶键，与 web-api deliver 键归一同口径），壳侧 interrupt 键命中即
-  // 只中止该会话的 run；此前参数被丢弃 → 壳缺省全中止，同 Agent 其他正在
-  // 运行的会话被牵连停止。缺席 = 全中止（旧语义，向后兼容）。
+  // 只中止该会话的 run。缺席 = 全中止（向后兼容）。
   web.registerRpc('conversation/interrupt', async (params) => {
     const p = obj(params);
     const agentId = reqStr(p, 'agentId');
@@ -313,7 +311,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   });
 
   // 活壳枚举（interaction/jobs 这类无 agentId 入参的聚合面）：优先盘上活壳
-  // 清单（cr-675——宿主换代后孤壳不在句柄池，聚合面不能因换代而空），
+  // 清单（宿主换代后孤壳不在句柄池，聚合面不能因换代而空），
   // 无非侵入清单时退回句柄池。
   const liveShells = (): Array<{ agentId: string; control(frame: Record<string, unknown>): Promise<unknown> }> => {
     const port = deps.port();
@@ -335,14 +333,13 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   web.registerRpc('interaction/reply', async (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
-    // ask 作答 user 域出站行（cr-1547：IM 视图 = user 账本直读——作答是用户
-    // 的发言；cr-1333 agent 域注入行打标路径退役）。正文 = owning 包
-    // answerLines 单源；幂等键 = 交互 id（重答 duplicate 不再 ok）。
+    // ask 作答 user 域出站行（IM 视图 = user 账本直读——作答是用户的发言）。
+    // 正文 = owning 包 answerLines 单源；幂等键 = 交互 id（重答 duplicate 非 ok）。
     const noteUserAnswer = (outcome: unknown): void => {
       const o = outcome as { status?: string; interaction?: DurableInteraction } | null;
       const record = o?.interaction;
       if (o?.status !== 'ok' || record === undefined || record.kind !== 'ask_questions' || deps.user === undefined) return;
-      // cr-1737：行载荷 = 问答 Q/A + 关联键（owning 包 answerPayload 单源）——前端
+      // 行载荷 = 问答 Q/A + 关联键（owning 包 answerPayload 单源）——前端
       // 转录视图渲染 QA 两行专用气泡；正文 answerLines 仍是 IM 视图 / 复制文本
       void deps.user.writeOutbound(record.key, answerLines(record).join('\n'), { requestId: 'ask-' + record.id, payload: answerPayload(record) })
         .catch((err: unknown) => { ctx.logger.warn('[face-shell] ask 作答出站行落账失败（' + record.id + '）：' + String(err)); });
@@ -363,10 +360,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         ctx.logger.warn('[face-shell] interaction/reply 壳 ' + shell.agentId + ' 不应答：' + (err instanceof Error ? err.message : String(err)));
       }
     }
-    // cr-1176（2026-11-20 反馈：重启后回复 ask_questions 无声失败，先发一条新消息
-    // 让壳起来后同一回复即成功）：壳按需拉起是常态——重启后无活壳持有该 id
-    // 不等于死信。盘上定位持有 Agent → ensureAgent 拉起后重投，回复自身即唤醒面
-    //（与 shellCall「写面按需拉壳」同纪律；此前 reply 是唯一漏拉起的写面）。
+    // 壳按需拉起是常态——重启后无活壳持有该 id 不等于死信。盘上定位持有
+    // Agent → ensureAgent 拉起后重投，回复自身即唤醒面（与 shellCall「写面
+    // 按需拉壳」同纪律）。
     const owner = interactionTopOwnerOf(deps.dataRoot, id);
     const port = deps.port();
     if (owner !== null && port !== null) {
@@ -384,10 +380,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return last;
   });
 
-  // 待答清单（cr-580 前端恢复链）——盘直读（cr-824 批一 1-3）：durable
-  // 落盘 per-agent 域（agents/<id>/interactions.jsonl + children 嵌套域，
-  // A8 数据化），聚合全部域文件即全量；壳不在场照样可读（此前按活壳枚举，
-  // pending 提问在壳死/换代窗口不可见）。filter 白名单窄化沿用。
+  // 待答清单——盘直读：durable 落盘 per-agent 域
+  //（agents/<id>/interactions.jsonl + children 嵌套域），聚合全部域文件即
+  // 全量；壳不在场照样可读（pending 提问在壳死/换代窗口不丢）。filter 白名单窄化沿用。
   web.registerRpc('interaction/list', async (params) => {
     const p = obj(params);
     const raw = optStr(p.state);
@@ -406,7 +401,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return { interactions };
   });
 
-  // lead 票读面（cr-1976 通用任务账第二批 B）——盘直读（cr-824 判定式：truth 在盘上）：
+  // lead 票读面——盘直读（truth 在盘上）：
   // agents/<leadId>/tickets/ 一票一文件（壳 TicketStore 单写者），解析经 ac-ticket-core parseTicket
   // 单源（ac-host-rows agent-tickets 纯函数——不立行）；壳不在场 100% 可答、零控制帧。聚合维度：
   // by leadId / by worker（conversation = 派活会话键）/ 全局；等人置顶、盘面时刻新→旧；limit 截断
@@ -434,9 +429,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   });
 
   // 后台任务清单/终止：jobs 住壳进程（worker = 壳子进程），按活壳枚举汇总
-  // 聚合面逐壳容错（cr-675）：活壳清单取自盘上锁（含换代前拉起的孤壳以及
-  // 改动前装载的老壳），单只壳不应答不该让整张面板失败——跳过并计数。
-  // jobWire（cr-677）：meta 预览化与主线 ac-web-api 同款（500 字 + 省略号；
+  // 聚合面逐壳容错：活壳清单取自盘上锁（含换代前拉起的孤壳与旧装载壳），
+  // 单只壳不应答不该让整张面板失败——跳过并计数。
+  // jobWire：meta 预览化与主线 ac-web-api 同款（500 字 + 省略号；
   // jobs/list·kill 共用）——WireJob.meta.output 为预览，全文走 read。
   const jobWire = (job: Record<string, unknown>): Record<string, unknown> => {
     const meta = job.meta;
@@ -475,8 +470,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   });
 
   /** 持有 agents/<agent>/<sub>/<id>/ 子目录的 Agent：children = 存量铸子的父；
-   *  delegations = 同壳任务的父壳（cr-1846——run 在父壳跑、账本落父域
-   *  sessions/<uuid>/，无 meta 登记〔cr-1381 B〕，按委派域识别）。 */
+   *  delegations = 同壳任务的父壳（run 在父壳跑、账本落父域
+   *  sessions/<uuid>/，无 meta 登记，按委派域识别）。 */
   const agentHosting = (id: string, sub: 'children' | 'delegations'): string | undefined => {
     let agents: fs.Dirent[] = [];
     try { agents = fs.readdirSync(path.join(deps.dataRoot, 'agents'), { withFileTypes: true }); } catch { return undefined; }
@@ -486,8 +481,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return undefined;
   };
 
-  /** 任务会话元信息（cr-1369 B5）：meta/sessions 中 origin=agent:* 的条目；
-   *  cr-1846：无 meta 时回落同壳任务（delegations 域识别，服务方 = 父壳自身）。
+  /** 任务会话元信息：meta/sessions 中 origin=agent:* 的条目；
+   *  无 meta 时回落同壳任务（delegations 域识别，服务方 = 父壳自身）。
    *  返回 null = 非任务会话（走 children 路径）。 */
   const taskSessionOf = (id: string): { target?: string; initiator: string } | null => {
     try {
@@ -506,7 +501,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
 
   // 子 Agent 会话消息（展示口径）：读子壳自己的账本（children 嵌套域），
   // 与 session/history 同形（role/agent_id 投影 + 尾部 limit/offset 分页）。
-  // cr-1369 B5：任务会话（uuid + meta origin=agent:*）走服务方 Agent 的
+  // 任务会话（uuid + meta origin=agent:*）走服务方 Agent 的
   // sessions/<uuid> 同源读面（不进 children 域）。
   web.registerRpc('subagents/history', (params) => {
     const p = obj(params);
@@ -527,7 +522,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       : convs
         .map((c) => ({ c, m: (() => { try { return fs.statSync(path.join(root, 'sessions', c)).mtimeMs; } catch { return 0; } })() }))
         .sort((a, b) => b.m - a.m)[0]?.c;
-    // 子壳账本是 agent 域文件（不是 user 投影账本）。cr-1132 起切 fold 单源
+    // 子壳账本是 agent 域文件（不是 user 投影账本）。fold 单源
     //（foldSession + foldViewRecords——与主投影 session/history 完全同源）：
     // 判据复制（inject 行 / context 直落 / steps 单锚 / 盲区配平）清零，时间
     // 全序 + anchor 派生随主投影自动获得。子会话目录无 viewer 域，viewer 归
@@ -558,8 +553,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
   });
 
   // 停止子 Agent 的当前推理（父壳内 stopOp → 子壳 interrupt；实体保留可续聊）。
-  // cr-1369 B5：任务会话 = 服务方壳按会话键 interrupt（同 conversation/interrupt
-  // 通道）；cr-1846：同壳任务同路（taskSessionOf 回落识别，服务方 = 父壳）。
+  // 任务会话 = 服务方壳按会话键 interrupt（同 conversation/interrupt
+  // 通道）；同壳任务同路（taskSessionOf 回落识别，服务方 = 父壳）。
 
   web.registerRpc('subagents/stop', async (params) => {
     const p = obj(params);
@@ -578,35 +573,35 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return handle.control({ ctrl: 'admin', agentId: parent, op: 'subagents-stop', id });
   });
 
-  // 子 Agent 持久化清单（cr-677）：跨父盘读聚合——subagents/updated 帧（壳
+  // 子 Agent 持久化清单：跨父盘读聚合——subagents/updated 帧（壳
   // 旁带桥接）驱动前端 subagentBoard 重拉本面（帧载荷仅触发器）。数据源 =
   // children/ 物化树（跨重启完整）：与 ShellSubagentService.infoOf 同口径投影
   // （盘上直读——会话账本统计 runs/task，name 走 owning 包档案读面
-  //〔agent.json 主读 + config.json 存量回落，cr-1020〕）。busy/exited
-  // 是父壳进程内态，盘读不可见——cr-725 起叠加活壳清单（subagents-list 管理
+  //〔agent.json 主读 + config.json 存量回落〕）。busy/exited
+  // 是父壳进程内态，盘读不可见——叠加活壳清单（subagents-list 管理
   // 帧只问在跑的壳，不因清单查询拉起壳；壳死/答错跳过，盘读兜底），否则
   // 运行中徽章恒 idle。query/runningOnly 在叠加后过滤。
   // include_deleted：preview 域 delete = 物理删除（无墓碑），deleted 恒 false
   // ——参数兼容接受（前端照传），空墓碑集为终态。
-  // 子 Agent 盘读派生缓存（cr-1531）：list 每次全量读 children 树全部会话
-  // 账本（本机实测 154 子 / 37MB / 21k 行，同步 JSON.parse + 档案 YAML 解析
+  // 子 Agent 盘读派生缓存：list 每次全量读 children 树全部会话
+  // 账本（规模如 154 子 / 37MB / 21k 行时，同步 JSON.parse + 档案 YAML 解析
   // ≈ 500ms 独占事件循环——同 tick 到达的 stats/jobs/singles 全部陪绑成
-  // rpc-slow ~1s 的根因）。派生值只依赖文件内容：task/runs 按 messages.jsonl
-  // (size, mtime) 指纹缓存、name 按两档档案 mtime 缓存，失配才重读（singles
-  // 注册表 cr-973 指纹复验同款）。缓存随注册面生存（dataRoot 私有，多面
+  // rpc-slow ~1s）。派生值只依赖文件内容：task/runs 按 messages.jsonl
+  // (size, mtime) 指纹缓存、name 按两档档案 mtime 缓存，失配才重读（与 singles
+  // 注册表指纹复验同款）。缓存随注册面生存（dataRoot 私有，多面
   // 不串）；本轮未触达的条目随手清——规模随 children 树有界。
   interface ChildSessionDerived { size: number; mtimeMs: number; task: string; runs: number }
   const childSessionCache = new Map<string, ChildSessionDerived>();
   const childNameCache = new Map<string, { stamp: string; name: string }>();
-  /** 存量铸子发起会话键派生缓存（cr-1846——childNameOf 同款指纹：两档文件 mtime） */
+  /** 存量铸子发起会话键派生缓存（childNameOf 同款指纹：两档文件 mtime） */
   const childOriginCache = new Map<string, { stamp: string; origin: string | undefined }>();
-  /** 同壳任务快照派生缓存（cr-1846）：sessions/<uuid>/session.json 按 (size, mtime)
+  /** 同壳任务快照派生缓存：sessions/<uuid>/session.json 按 (size, mtime)
    *  指纹缓存——身份（origin='subagent'）/ 发起会话键（replyConversation）/ name 一读三用 */
   const taskSnapCache = new Map<string, { size: number; mtimeMs: number; row: Record<string, unknown> }>();
-  /** 任务会话 meta 派生缓存（cr-1772——见下文任务会话聚合段）；本轮未触达的条目随手清 */
+  /** 任务会话 meta 派生缓存（见下文任务会话聚合段）；本轮未触达的条目随手清 */
   const metaTaskCache = new Map<string, { size: number; mtimeMs: number; row: Record<string, unknown> | null }>();
   /** 会话账本派生：首条对端行 = task（agent_id !== 子——viewer 投影同判据）；子自己带 run 的行数 = runs。
-   *  inProcess（cr-1846 同壳任务）：run 在父壳跑、终稿 agent_id 是父——runs 不按
+   *  inProcess（同壳任务）：run 在父壳跑、终稿 agent_id 是父——runs 不按
    *  agent_id 过滤、task 取首条 agent 行（= 委派的任务信；ShellSubagentService
    *  infoOf / settledRows 对 uuid 键同判据） */
   const deriveChildSession = (text: string, childId: string, inProcess = false): { task: string; runs: number } => {
@@ -631,11 +626,10 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return { task, runs };
   };
   /**
-   * name 单源读面（cr-1020）：cr-1004 批2起物化写 agent.json（v2 档案），
-   * 存量子仍住 config.json——此前只读 config.json，新物化子读不到 name 即
-   * continue，整条目被静默丢弃（前端新建子不可见的根因）。读序对齐
-   * readAgentConfig：agent.json 赢，缺席回落 config.json；都缺席/损坏 =
-   * 条目保留、name 空串（childMeta 的 name 是进程内态，盘读面无来源）。
+   * name 单源读面：物化的子写 agent.json（v2 档案），存量铸子仍住
+   * config.json（只读前者会让新物化子读不到 name，整条目被静默丢弃）。
+   * 读序对齐 readAgentConfig：agent.json 赢，缺席回落 config.json；都缺席/
+   * 损坏 = 条目保留、name 空串（childMeta 的 name 是进程内态，盘读面无来源）。
    * 指纹 = 两档 mtime（缺席记 0——档案出现即失配重读）。
    */
   const mtimeOf = (file: string): number => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
@@ -657,7 +651,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     childNameCache.set(root, { stamp, name });
     return name;
   };
-  /** 存量铸子的发起会话键（cr-1846；与 ShellSubagentService.readOriginConversation 前两级
+  /** 存量铸子的发起会话键（与 ShellSubagentService.readOriginConversation 前两级
    *  同源：单元 origin.json → config.json 存量窗口。inbox 回落不在宿主做——活壳叠加
    *  面（listOp 的 originConversation）补齐。缺席记 undefined 并同样缓存（负结果）。 */
   const childOriginOf = (root: string): string | undefined => {
@@ -679,7 +673,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     const p = obj(params);
     const query = optStr(p.query);
     const runningOnly = p.running_only === true;
-    // cr-1846：按发起会话键过滤（会话头子Agent chip）。服务端在截断前过滤——
+    // 按发起会话键过滤（会话头子Agent chip）。服务端在截断前过滤——
     // 全局清单按 updatedAt 降序截 limit，老会话的条目会被挤出，客户端过滤必然少数
     const conversation = optStr(p.conversation);
 
@@ -694,10 +688,10 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     try { agents = fs.readdirSync(path.join(deps.dataRoot, 'agents'), { withFileTypes: true }); } catch { /* 无 agents 目录 */ }
     for (const a of agents) {
       if (!a.isDirectory()) continue;
-      // cr-1846：同壳任务（cr-1381 B——subagent 默认 spawn 形态：本壳内 uuid 会话，
-      // 不写 children、无 meta 登记）纳入清单。此前宿主清单只有铸子 + meta 任务，
-      // 默认形态的子 Agent 在运行跟踪面板 / 会话头都不可见。身份 = delegations/
-      // <uuid>/（委派方账本域）∧ sessions/<uuid>/session.json origin='subagent'；
+      // 同壳任务（subagent 默认 spawn 形态：本壳内 uuid 会话，不写 children、
+      // 无 meta 登记）纳入清单——不纳入则默认形态的子 Agent 在运行跟踪面板 /
+      // 会话头都不可见。身份 = delegations/<uuid>/（委派方账本域）∧
+      // sessions/<uuid>/session.json origin='subagent'；
       // 发起会话键 = 快照 replyConversation（spawn 落盘）；task/runs 读被委派方账本
       //（与铸子同一派生缓存）。归档者隐去（两域任一 archived.json）。
       const delegDir = path.join(deps.dataRoot, 'agents', a.name, 'delegations');
@@ -793,7 +787,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
           kind: 'child',
           name: childNameOf(root),
           status: 'ready',
-          // 盘读面无进程内 busy 态：终稿在场 = 曾收束（done）；实时运行徽章
+          // 盘读面无进程内 busy 态：终稿在场 = 已收束（done）；实时运行徽章
           // 由 subagents/updated 帧驱动重拉保持（帧载荷携带 displayStatus）。
           displayStatus: runs > 0 ? 'done' : 'idle',
           task,
@@ -810,14 +804,14 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     for (const key of childOriginCache.keys()) if (!seenRoots.has(key)) childOriginCache.delete(key);
     for (const key of taskSnapCache.keys()) if (!seenSnaps.has(key)) taskSnapCache.delete(key);
 
-    // 任务会话聚合（cr-1369 B5 / D3-D4）：meta/sessions 中 origin=agent:<id> 的
+    // 任务会话聚合：meta/sessions 中 origin=agent:<id> 的
     // 条目——Agent 经 subagent(target) 向既有端点开的 uuid session，与铸子条目
     // 同面（kind='task'），前端按 kind 分组。
-    // 盘读派生缓存（cr-1772）：此前每次 list 全量 read+parse 全部 meta（本机
-    // 533 文件 ~60ms 同步段）——判定「是否 agent: 发起」也要读完整个文件，
-    // 正负结果同样按 (size, mtime) 指纹缓存，失配才重读（childSessionCache
-    // 同款）。meta/sessions 是登记面真源（非账本），不走 sessionIndex（指针
-    // 索引只指账本行，cr-973 零语义红线）。
+    // 盘读派生缓存：全量 read+parse 全部 meta 代价高（533 文件即 ~60ms 同步段）
+    // ——判定「是否 agent: 发起」也要读完整个文件，正负结果同样按
+    // (size, mtime) 指纹缓存，失配才重读（childSessionCache 同款）。
+    // meta/sessions 是登记面真源（非账本），不走 sessionIndex（指针
+    // 索引只指账本行，零语义红线）。
     const metaDir = metaSessionsDir(deps.dataRoot);
     let metaNames: fs.Dirent[] = [];
     try { metaNames = fs.readdirSync(metaDir, { withFileTypes: true }); } catch { /* 无元数据域 */ }
@@ -836,8 +830,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         ...(target !== undefined ? { agentId: target } : {}),
         participants,
         ...(typeof raw.title === 'string' ? { name: raw.title } : {}),
-        // cr-1846：发起会话键（任务会话登记时经 session.register 落 meta——写方 cr-1969 前为壳内
-        // spawnToTarget、此后为 inbound dispatch；服务方壳
+        // 发起会话键（任务会话登记时经 session.register 落 meta；服务方壳
         // 的 session.json 快照在对方域，宿主读不到）
         ...(typeof raw.originConversation === 'string' && raw.originConversation !== '' ? { originConversation: raw.originConversation } : {}),
         status: 'ready',
@@ -865,10 +858,10 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       if (d.row !== null) subs.push(d.row);
     }
     for (const key of metaTaskCache.keys()) if (!seenMeta.has(key)) metaTaskCache.delete(key);
-    // 活壳态叠加（cr-725）：对每个在跑壳问 subagents-list，把 busy/exited
+    // 活壳态叠加：对每个在跑壳问 subagents-list，把 busy/exited
     // 覆盖到对应行（displayStatus 口径与 ShellSubagentService.infoOf 一致：
     // busy → running；aborted 硬退 → error；exited → stopped；否则盘读值）。
-    // 叠加通道 = liveShells()（cr-824 批一 1-4——与 jobs/interaction 对齐：
+    // 叠加通道 = liveShells()（与 jobs/interaction 对齐：
     // 优先盘上活锁清单 + 统一控制入口，宿主换代后孤壳不丢；无则退句柄池）。
     const byId = new Map(subs.map((s) => [String(s.id), s]));
     await Promise.all(liveShells().map(async (shell) => {
@@ -882,7 +875,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         if (typeof e.childId !== 'string') continue;
         const row = byId.get(e.childId);
         if (row === undefined) continue;
-        // cr-1846：发起会话键——壳侧 listOp 带三级回落（含 inbox 扫），宿主盘读只做前两级
+        // 发起会话键——壳侧 listOp 带三级回落（含 inbox 扫），宿主盘读只做前两级
         if (row.originConversation === undefined && typeof e.originConversation === 'string') row.originConversation = e.originConversation;
         row.status = typeof e.status === 'string' ? e.status : row.status;
 
@@ -892,8 +885,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
           : row.displayStatus;
       }
     }));
-    // cr-1846：会话过滤在截断前；total / activeCount = 过滤后（截断前）计数——
-    // 会话头子Agent chip 以 total 为该会话子 Agent 总数（此前 total 为全局行数）
+    // 会话过滤在截断前；total / activeCount = 过滤后（截断前）计数——
+    // 会话头子Agent chip 以 total 为该会话子 Agent 总数。
     const scoped = subs
       .filter((s) => query === undefined || String(s.id).includes(query) || String(s.name).includes(query))
       .filter((s) => !runningOnly || s.displayStatus === 'running')
@@ -906,7 +899,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
 
   });
 
-  // 归档触发（D11 全壳内）：整理 run + 归档重建都在目标壳内执行，宿主只发帧
+  // 归档触发（全壳内）：整理 run + 归档重建都在目标壳内执行，宿主只发帧
   web.registerRpc('session/archive', async (params) => {
     const p = obj(params);
     const agentId = reqStr(p, 'agentId');
@@ -914,8 +907,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return call(agentId, { op: 'session-archive', conversationId });
   });
 
-  // 软中断（runs 面词汇——运行跟踪面板中止按钮，cr-575）：按会话键命中活壳
-  // 在途 run（run-state 对拍），每命中壳一帧 interrupt（ADR-2 步边界中止）。
+  // 软中断（runs 面词汇——运行跟踪面板中止按钮）：按会话键命中活壳
+  // 在途 run（run-state 对拍），每命中壳一帧 interrupt（步边界中止）。
   // 无活壳/无在途 = aborted 0（不拉起壳——中断没有目标就是无动作）。
   web.registerRpc('runs/interrupt', async (params) => {
     const conversationId = reqStr(obj(params), 'conversationId');
@@ -925,8 +918,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
         const st = await shell.control({ ctrl: 'admin', agentId: shell.agentId, op: 'run-state' }) as
           | { busy?: unknown; conversationId?: unknown; runs?: unknown; conversations?: unknown }
           | null;
-        // cr-1611 分桶回执：该会话有在途 run 即命中；老壳回执（cr-746 runs 数组 /
-        // 顶层单 run 字段）兼容
+        // 分桶回执：该会话有在途 run 即命中；兼容老壳回执（runs 数组 /
+        // 顶层单 run 字段）
         const hit = Array.isArray(st?.conversations)
           ? (st.conversations as Array<{ conversationId?: unknown; run?: unknown }>).some((c) => c.conversationId === conversationId && c.run != null)
           : Array.isArray(st?.runs)
@@ -940,7 +933,7 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return { aborted };
   });
 
-  // next-turn 排队面（cr-575 产品化）：队列住壳内 ConversationMachine——
+  // next-turn 排队面：队列住壳内 ConversationMachine——
   // 队列随壳生灭（机器队列在内存，壳 idle-exit 后必空），故只查活壳不拉起：
   // 无活壳 = 空清单 / not-found（与主线「已消费条目 not-found」同 UI 语义）。
   const shellOf = (agentId: string): { control(frame: Record<string, unknown>): Promise<unknown> } | null => {
@@ -967,9 +960,9 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return shell.control({ ctrl: 'admin', agentId, op: 'queue-remove', conversationId: queueConvOf(p, agentId), id: reqStr(p, 'id') });
   });
 
-  // 生效工具集（cr-582，agents/tool-defs）：Token 仪表固定开销估算的唯一
+  // 生效工具集（agents/tool-defs）：Token 仪表固定开销估算的唯一
   // 消费面。活壳在场 → 壳内真值（与 run 同口径，会话覆盖生效）；壳缺席
-  // → 静态算（cr-825 批三：config.rows 盘读 × tool-catalog 快照 + mode/
+  // → 静态算（config.rows 盘读 × tool-catalog 快照 + mode/
   // 交互收窄纯函数——估算面不需要活壳，读操作不拉起）。
   web.registerRpc('agents/tool-defs', async (params) => {
     const p = obj(params);
@@ -986,8 +979,8 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return { agentId, ...staticToolDefs(ctx, deps, agentId, conversationId) };
   });
 
-  // 全量工具目录（cr-582，tools/list；cr-825 批三静态化）：底座 = 静态快照
-  // tool-catalog.json（真装配 dump——冷面零拉起，__standard__ 拉起链退役）；
+  // 全量工具目录（tools/list）：底座 = 静态快照
+  // tool-catalog.json（真装配 dump——冷面零拉起）；
   // 活壳在场时 tools-catalog 真值覆盖（动态插件/会话装载工具增量并入）。
   web.registerRpc('tools/list', async () => {
     const byName = new Map<string, Record<string, unknown>>();

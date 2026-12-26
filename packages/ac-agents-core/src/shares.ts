@@ -1,9 +1,9 @@
 // ============================================================
-// ac-agents-core/src/shares.ts —— 文件共享授予纯库（cr-1654）
+// ac-agents-core/src/shares.ts —— 文件共享授予纯库
 //
-// Agent 可把自己工作区内的文件/目录以 rw 共享给其他 Agent（用户裁决：
-// 自授——共享个人工作区的文件与在个人工作区写文件同权，只是让其他
-// Agent 可访问）。多 Agent 协作改同一交付目录的前提：成员的沙箱允许
+// Agent 可把自己工作区内的文件/目录以 rw 共享给其他 Agent（自授语义：
+// 共享个人工作区的文件与在个人工作区写文件同权，只是让其他 Agent 可
+// 访问）。多 Agent 协作改同一交付目录的前提：成员的沙箱允许
 // 根必须覆盖该路径，否则「同一文件」永远不是同一物理文件。
 //
 // 四边界（缺一即越权通道）：
@@ -13,7 +13,7 @@
 //   3. deny 恒优先：黑名单由调用方注入（本库零 sandbox 依赖）——申请侧
 //      与成员侧都照常过 deny 表；
 //   4. 登记恒禁 fs 直写：**/shares.json 在 ac-sandbox-core AUTHZ_FILE_
-//      PATTERNS（不随 dev 解锁，cr-1217 同款），唯一写口 = share 工具。
+//      PATTERNS（不随 dev 解锁），唯一写口 = share 工具。
 //
 // 存储：<dataRoot>/agents/<owner>/shares.json（owner 视角单源，活壳单例
 // = 天然单写者）。成员侧每 call 现算（扫 owners 的 shares 找 members

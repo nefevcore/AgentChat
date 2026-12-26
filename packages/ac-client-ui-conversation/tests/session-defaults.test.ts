@@ -4,7 +4,7 @@
 //
 // 场景：设置「默认会话设置」节整份写入 localStorage 单键
 // agentchat.sessionDefaults，新会话（singles 草稿身份 + 输入栏组合初值）
-// 从这里取初值（cr-1689：取代 composePrefs「上次会话选择」回放）。
+// 从这里取初值（不沿用 composePrefs 的「上次会话选择」回放）。
 // node 环境（无 localStorage）→ 测试内注入内存桩（模块在 import 时
 // 捕获 globalThis.localStorage，故桩须先于被测模块注入——动态 import）。
 // ============================================================
@@ -71,7 +71,7 @@ describe('sessionDefaults：新会话初值', () => {
     expect(sd.loadSessionDefaults()).toEqual({ model: 'zai@glm-5.3' });
   });
 
-  it('工具审批初值（cr-1692）：四档词 round-trip；\'\'（跟随）与存量三值词归一为键缺席', () => {
+  it('工具审批初值：四档词 round-trip；\'\'（跟随）与存量三值词归一为键缺席', () => {
     storage.clear();
     for (const v of ['allow-sandbox', 'allow-full', 'ask', 'deny'] as const) {
       sd.saveSessionDefaults({ approval: v });
@@ -96,6 +96,6 @@ describe('sessionDefaults：新会话初值', () => {
     storage.clear();
     storage.setItem('agentchat.composePrefs', JSON.stringify({ agentId: 'legacy', model: 'm1', effort: 'low' }));
     expect(sd.loadSessionDefaults()).toEqual({});
-    expect(storage.getItem('agentchat.composePrefs')).toContain('legacy'); // 旧键原样留在盘上，读侧不再触及
+    expect(storage.getItem('agentchat.composePrefs')).toContain('legacy'); // 读侧不触碰、不迁移：遗留键原样留在盘上
   });
 });

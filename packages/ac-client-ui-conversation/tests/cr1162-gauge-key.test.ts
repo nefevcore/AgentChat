@@ -1,16 +1,16 @@
 // ============================================================
-// cr1162-gauge-key.test.ts —— 仪表视图键与开销归属判定（cr-1162）
+// cr1162-gauge-key.test.ts —— 仪表视图键与开销归属判定
 //
-// 根因：systemPromptContent/toolDefs 是 chatStore 全局单例（还与
+// 约束：systemPromptContent/toolDefs 是 chatStore 全局单例（还与
 // SystemPromptPanel 共用），而 TokenGauge 无锚点态分子 = tokenCount +
-// 系统提示 + 工具定义。切换会话后旧开销留在分子里 → 占比不跟随切换、
-// 读数系统性偏高。修法 = 归属键判定：只并入属于当前视图的开销。
+// 系统提示 + 工具定义。切换会话后旧开销会留在分子里 → 占比不跟随切换、
+// 读数系统性偏高。判据 = 归属键：只并入属于当前视图的开销。
 // 本测锁定判据单源 gaugeViewKeyOf 的三形态归一（group/single/direct）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { gaugeViewKeyOf } from '../client/tokens.ts';
 
-describe('gaugeViewKeyOf（cr-1162 开销归属判据）', () => {
+describe('gaugeViewKeyOf（开销归属判据）', () => {
   it('group：键 = gid', () => {
     expect(gaugeViewKeyOf({ form: 'group', conversationId: 'g-abc', agentId: 'a1' })).toBe('g-abc');
   });
@@ -42,6 +42,6 @@ describe('gaugeViewKeyOf（cr-1162 开销归属判据）', () => {
     const g = gaugeViewKeyOf({ form: 'group', conversationId: 'g-1' });
     // 五种形态视图互不撞键（direct 带前缀，sid/gid 原样——同一字符串也不会相等）
     expect(new Set([a, b, s1, s2, g]).size).toBe(5);
-    expect(gaugeViewKeyOf({ form: 'direct', agentId: 'sid-1' })).not.toBe(s1); // 前缀防撞实证
+    expect(gaugeViewKeyOf({ form: 'direct', agentId: 'sid-1' })).not.toBe(s1); // 前缀防撞
   });
 });

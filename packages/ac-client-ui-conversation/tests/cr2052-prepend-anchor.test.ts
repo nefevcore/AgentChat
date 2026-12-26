@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-conversation/tests/cr2052-prepend-anchor.test.ts ——
-// 上翻前插锚定（cr-2052）单测
+// 上翻前插锚定单测
 //
-// 场景：续拉更早历史前插到内容顶部时，视口原位校正从「scrollHeight 差值」
-// 改为「首个可见条目」锚点位移 + 沉降窗（ResizeObserver 盯锚点之前的同级
-// 条目，尺寸再变即再校正）。差值公式把指示器出现/消失、content-visibility
-// 占位展开（视口下方增长）全算成补偿——真机锚点漂移 1.8k～3.4k px。
+// 场景：续拉更早历史前插到内容顶部时，视口原位校正走「首个可见条目」锚点
+// 位移 + 沉降窗（ResizeObserver 盯锚点之前的同级条目，尺寸再变即再校正）。
+// scrollHeight 差值公式会把指示器出现/消失、content-visibility 占位展开
+// （视口下方增长）全算成补偿——真机锚点漂移 1.8k～3.4k px。
 // 锁：锚捕获 / 落地校正 / 用户滚动重基线 / 锚离场即释放 / RO 沉降窗 /
 // 静默收窗 / 加载指示器不进滚动内容（SFC 源契约）。
 // 夹具：条目 rect 以内容坐标存基线、读时减 scrollTop（视口坐标）——与真实
@@ -152,7 +152,7 @@ describe('prependAnchor：沉降窗（ResizeObserver）', () => {
     cbs[0]!([] as ResizeObserverEntry[], {} as ResizeObserver);
     expect(writes).toEqual([560, 1960]);
     expect(viewportTop(box, items[1])).toBe(-40);
-    // 静默 800ms → 收窗（断开观察）；之后的尺寸变化不再校正
+    // 静默 800ms → 收窗（断开观察）；其后的尺寸变化不校正
     vi.advanceTimersByTime(801);
     expect(observed).toEqual([]);
     items[1].shift(100);
@@ -172,7 +172,7 @@ describe('prependAnchor：沉降窗（ResizeObserver）', () => {
   });
 });
 
-describe('TranscriptList：顶部加载指示器不进滚动内容（cr-2052 源契约）', () => {
+describe('TranscriptList：顶部加载指示器不进滚动内容（源契约）', () => {
   const src = readFileSync(join(here, '../client/TranscriptList.vue'), 'utf8');
   it('.history-loading 位于 .messages-content 之外（wrapper 直系浮层，在内容尾块之后）', () => {
     const contentStart = src.indexOf('class="messages-content"');

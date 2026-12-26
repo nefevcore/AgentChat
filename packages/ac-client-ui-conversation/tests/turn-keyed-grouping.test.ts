@@ -1,10 +1,10 @@
 // ============================================================
-// turn-keyed-grouping.test.ts —— P4-1 投影分组键控拆轮（cr-1286）
+// turn-keyed-grouping.test.ts —— 投影分组键控拆轮
 //
-// 验证目标（§四 P4-1）：直播 / 刷新 / 上翻三路径轮边界跨窗口恒同。
-// 键域三态：双方在键域同值恒并轮 / 异值恒拆轮 / 缺席走启发（双写
-// 过渡）。键控行与启发行为对拍（键到场的行分组结果 = 启发在该输入
-// 上的既有语义或其键化修正——修正点即行为提升面，逐例锁定）
+// 验证目标：直播 / 刷新 / 上翻三路径轮边界跨窗口恒同。
+// 键域三态：双方同值恒并轮 / 异值恒拆轮 / 缺席按 sender 拆轮。
+// 键控行与启发行为对拍：键到场的行分组结果 = 启发在该输入上的既有
+// 语义或其键化修正——修正点即行为锁定面，逐例锁定。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
@@ -17,11 +17,10 @@ function agentMsg(p: Partial<ChatMessage> & { content: string }): ChatMessage {
   return { id: 'm' + Math.random().toString(36).slice(2, 8), role: 'agent', content, timestamp: Date.now(), agent_id: 'alpha', ...rest } as ChatMessage;
 }
 
-describe('P4-1 键控拆轮（buildTurns 键域三态）', () => {
-  it('判据退役终态（cr-1321）：键全域夹具上轮边界 = 纯键控（judges 已物理删除的行为锁）', () => {
-    // 键全夹具 = 主流域形态（M-C 迁移后存量 + B1a/B1b 直播行出生带键）：
-    // 多 run / 用户插话轮 / 大间隔（原 gapTooLong 域）/ runCut / solo 各形态，
-    // 冗余性已证（全数据根 1223 会话对拍恒等——cr-1320）后判据族删除。
+describe('键控拆轮（buildTurns 键域三态）', () => {
+  it('键全域夹具上轮边界 = 纯键控', () => {
+    // 键全夹具 = 主流域形态（存量行与直播行出生都带键）：多 run / 用户插话轮 /
+    // 大间隔 / 跨 run 续发 / 平文插行各形态，间隔与形态不参与拆轮判据。
     const t0 = Date.parse('2026-11-25T12:00:00Z');
     const msgs: ChatMessage[] = [
       agentMsg({ content: '问 1', agent_id: 'user', timestamp: t0, turnId: 'q1' }),
@@ -67,7 +66,7 @@ describe('P4-1 键控拆轮（buildTurns 键域三态）', () => {
     expect(turns[2].turnId).toBe('run-2');
   });
 
-  it('键缺席（v0 旧写面存量形态）：按 sender 拆轮——无探针（cr-1321 判据退役后行为锁）', () => {
+  it('键缺席（v0 写面存量形态）：按 sender 拆轮，不触发探针', () => {
     resetFallbackProbes();
     const msgs: ChatMessage[] = [
       agentMsg({ content: '任务', agent_id: 'user' }), // 无键（sub_* v0 存量形态）
@@ -77,7 +76,7 @@ describe('P4-1 键控拆轮（buildTurns 键域三态）', () => {
     const turns = buildTurns(msgs, false);
     // sender 维度拆轮仍在（keyedBreak/cur.agent_id 判据）；键缺席不触发任何探针
     expect(turns.map(t => t.agent_id)).toEqual(['user', 'alpha', 'user']);
-    expect(Object.keys(readFallbackProbes())).toEqual([]); // tgf 键已退役——探针面无任何计数
+    expect(Object.keys(readFallbackProbes())).toEqual([]); // 无键路径不触发任何探针计数
     resetFallbackProbes();
   });
 
@@ -93,7 +92,7 @@ describe('P4-1 键控拆轮（buildTurns 键域三态）', () => {
   });
 });
 
-describe('P4-1 双拍同构（§四验证目标：刷新 vs 直播轮边界恒同）', () => {
+describe('双拍同构（刷新 vs 直播轮边界恒同）', () => {
   // 同一事实流：刷新路径 = 投影行（records 携带 turnId）经 toHistoryMessages
   // → historyRowToChatMessage → buildTurns；直播路径 = 等价无键行（帧不带
   // 投影词——双写期直播行 turnId 缺席）走启发。键到场 = 分组升级；
@@ -139,9 +138,9 @@ describe('P4-1 双拍同构（§四验证目标：刷新 vs 直播轮边界恒�
   });
 });
 
-describe('P4-1 键控终态（cr-1321 判据退役——键域行为锁）', () => {
+describe('键控终态（键域行为锁）', () => {
   it('键同值恒并轮：无键域退化同 sender 并轮——键域显式跨窗口恒同', () => {
-    // 同 run 40 分钟间隔（原 sameRun/gapTooLong 域）：键同值并轮。
+    // 同 run 40 分钟间隔：键同值并轮。
     const t0 = Date.parse('2026-10-25T14:00:00Z');
     const noKey: ChatMessage[] = [
       agentMsg({ content: '', thinking: '步一', toolCalls: [{ id: 'c1', arguments: '{}', result: '' } as never], timestamp: t0 }),
@@ -150,36 +149,36 @@ describe('P4-1 键控终态（cr-1321 判据退役——键域行为锁）', () 
     const unkeyed = buildTurns(noKey, false);
     expect(unkeyed).toHaveLength(1); // 键缺席域退化：同 sender 并轮（间隔判据已删）
     const keyed = buildTurns(noKey.map((m) => ({ ...m, turnId: 'run-x' })), false);
-    expect(keyed).toHaveLength(1); // 键同值恒并轮——同一事实流跨窗口不再假拆
+    expect(keyed).toHaveLength(1); // 键同值恒并轮——同一事实流跨窗口不假拆
   });
 
-  it('键异值恒拆轮（原 runCut 域）：终稿行后异 run 步必拆——键域不削弱 run 边界', () => {
+  it('键异值恒拆轮：终稿行后异 run 步必拆——键域不削弱 run 边界', () => {
     const keyedIn: ChatMessage[] = [
       agentMsg({ content: 'run1 终稿', runId: 'run-1', turnId: 'run-1' }),
       agentMsg({ content: 'run2 插行平文', runId: 'run-2', turnId: 'run-2' }),
     ];
     const keyed = buildTurns(keyedIn, false);
-    expect(keyed).toHaveLength(2); // 键异值拆轮——run 边界（原 runCut 语义由键承接）
-    // 键修正面（01a1ba12 历史形态）：终稿行带键 + 异 run 步带键——恒拆不吞：
+    expect(keyed).toHaveLength(2); // 键异值拆轮——run 边界由键承接
+    // 终稿行带键 + 异 run 步带键——恒拆不吞：
     const swallowed: ChatMessage[] = [
       agentMsg({ content: 'run1 终稿', turnId: 'run-1' }),
       agentMsg({ content: '', thinking: 'run2 步', toolCalls: [{ id: 'c3', arguments: '{}', result: '' } as never], turnId: 'run-2' }),
     ];
-    expect(buildTurns(swallowed, false)).toHaveLength(2); // 键异值恒拆——终稿不再被吞
+    expect(buildTurns(swallowed, false)).toHaveLength(2); // 键异值恒拆——终稿不被吞
   });
 });
 
 
-// ── cr-1544：新消息架构行形态行为锁（cr-1485 投递统一 / cr-1520 信封分形 /
-// cr-1542 delivery 单轴 / cr-1543 合并消费——账本行形态经真实转换链进
-// buildTurns 的分组输出；键控判据不变，此处锁各形态的预期轮边界）──
-describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事件信封 / 群链）', () => {
+// ── 新消息架构行形态行为锁：账本行形态经真实转换链（toHistoryMessages →
+// historyRowToChatMessage → buildTurns）进分组输出；键控判据不变，此处锁
+// 各形态的预期轮边界 ──
+describe('新消息架构行形态（合并消费 / 排队 sentAt / 事件信封 / 群链）', () => {
   const T0 = Date.parse('2026-12-03T10:00:00Z');
   const iso = (ms: number): string => new Date(ms).toISOString();
   const conv = (recs: unknown[]): ChatMessage[] => toHistoryMessages(recs as never, 'a~user').map((r) => historyRowToChatMessage(r));
   const shape = (turns: Turn[]): string[] => turns.map((t) => `${t.agent_id}${t.turnId ? `(${t.turnId})` : ''}${t.injects?.length ? `+inj${t.injects.map((c) => c.afterStep).join(',')}` : ''}${t.final?.role === 'event' ? '[event]' : ''}`);
 
-  it('合并消费（cr-1543）：N 条用户行 + 1 个 run——每行独立成轮（turnId=message_id），run 一轮', () => {
+  it('合并消费：N 条用户行 + 1 个 run——每行独立成轮（turnId=message_id），run 一轮', () => {
     const turns = buildTurns(conv([
       { role: 'user', content: '问1', agent_id: 'user', message_id: 'm1', timestamp: T0, turnId: 'm1', seq: 1 },
       { role: 'user', content: '问2', agent_id: 'user', message_id: 'm2', timestamp: T0 + 1000, turnId: 'm2', seq: 4 },
@@ -191,7 +190,7 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(turns[3]!.steps[0]!.assistant.mergedCount).toBe(3);
   });
 
-  it('排队用户行按 sentAt 落在在途 run 之前（cr-1485 时刻单源 × cr-1345 消费点落账）——刷新路径行序', () => {
+  it('排队用户行按 sentAt 落在在途 run 之前（时刻单源 × 消费点落账）——刷新路径行序', () => {
     const turns = buildTurns(conv([
       { role: 'user', content: '问1', agent_id: 'user', message_id: 'm1', timestamp: T0, turnId: 'm1', seq: 1 },
       { role: 'user', content: '问2（排队，sentAt 早于 run-1 收束）', agent_id: 'user', message_id: 'm2', timestamp: T0 + 30_000, turnId: 'm2', seq: 9 },
@@ -202,7 +201,7 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(shape(turns)).toEqual(['user(m1)', 'user(m2)', 'a(run-1)', 'a(run-2)']);
   });
 
-  it('事件信封独立轮（queue / plan=run——context+event 行无 run 键 → 分隔符 = 轮边界，cr-946）', () => {
+  it('事件信封独立轮（queue / plan=run——context+event 行无 run 键 → 分隔符 = 轮边界）', () => {
     const turns = buildTurns(conv([
       { role: 'event', content: '定时任务到点', agent_id: 'a', message_id: 'ev1', timestamp: T0, source: 'event', seq: 1 },
       { role: 'assistant', content: '做完一件事', agent_id: 'a', run: 'run-ev1', turnId: 'run-ev1', message_id: 'f1', timestamp: T0 + 5000, seq: 2, steps: [{ content: '做完一件事', stepId: 'run-ev1:0', ts: T0 + 5000 }] },
@@ -219,7 +218,7 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(shape(turns)).toEqual(['user(m1)', 'a(run-1)+inj1']);
   });
 
-  it('群链（cr-1325）：成员终稿行带 turnId=run 异值拆轮；入站行带 turnId=行锚同 sender 连发亦拆轮（cr-1555：无键并轮曾吞行）', () => {
+  it('群链：成员终稿行带 turnId=run 异值拆轮；入站行带 turnId=行锚同 sender 连发亦拆轮（无键并轮会吞行）', () => {
     const rows = [
       { role: 'agent', content: '群消息1', agent_id: 'bob', id: 'g1', turnId: 'g1', timestamp: T0 },
       { role: 'agent', content: '群消息2', agent_id: 'bob', id: 'g2', turnId: 'g2', timestamp: T0 + 1000 },
@@ -229,7 +228,7 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(shape(buildTurns(rows, false))).toEqual(['bob(g1)', 'bob(g2)', 'alice(run-g)', 'alice(run-g2)']);
   });
 
-  it('跨 sender 同键：sender 判据独立拆轮（cr-1544 keyedBreak 冗余折叠的行为锁）', () => {
+  it('跨 sender 同键：sender 判据独立拆轮', () => {
     const turns = buildTurns(conv([
       { role: 'agent', content: 'A 说', agent_id: 'alpha', message_id: 'k1', timestamp: T0, turnId: 'k1' },
       { role: 'agent', content: 'B 说（同键异 sender）', agent_id: 'beta', message_id: 'k1b', timestamp: T0 + 1, turnId: 'k1' },
@@ -247,9 +246,9 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(turns[0]!.steps[0]!.assistant.mergedCount).toBe(2);
   });
 
-  // cr-1618：非正常收束标注透传链（读侧投影 finish / finishLabel → 历史首步 → 轮步；
+  // 非正常收束标注透传链（读侧投影 finish / finishLabel → 历史首步 → 轮步；
   // 零步终稿行〔起跑前拦截〕直接挂行）。标注是词表单源的直出，前端不自建词表。
-  it('finishLabel 透传链（cr-1618）：首步挂载 → historyRowToChatMessage → buildTurns steps；无步终稿行直接挂', () => {
+  it('finishLabel 透传链：首步挂载 → historyRowToChatMessage → buildTurns steps；无步终稿行直接挂', () => {
     const rows = toHistoryMessages([{ role: 'assistant', content: '', agent_id: 'a', run: 'run-x', turnId: 'run-x', finish: 'max-steps', finishLabel: '步数预算耗尽', message_id: 'f', timestamp: T0, steps: [{ content: '答', stepId: 'run-x:0', ts: T0 }, { content: '', stepId: 'run-x:1', ts: T0 + 1 }] }] as never, 'a~user');
     expect(rows[0]).toMatchObject({ finish: 'max-steps', finishLabel: '步数预算耗尽' }); // 首步
     expect(rows[1]?.finishLabel).toBeUndefined(); // 非首步不挂
@@ -260,10 +259,10 @@ describe('cr-1544 新消息架构行形态（合并消费 / 排队 sentAt / 事�
     expect(plain).toMatchObject({ content: '拦截说明', finish: 'veto', finishLabel: '起跑前被拦截' });
   });
 
-  // cr-1588：排队信（run 在途时发出、消费点落账）的发送时刻早于落账时刻——
+  // 排队信（run 在途时发出、消费点落账）的发送时刻早于落账时刻——
   // 展示排序键 = deliveredAt ?? timestamp，否则它会插到在途 run 的终稿之前
   // （展示序 ≠ 落账序）。
-  it('cr-1588：排队用户行按送达时刻落在终稿之后（展示序 = 落账序）', () => {
+  it('排队用户行按送达时刻落在终稿之后（展示序 = 落账序）', () => {
     const T = Date.parse('2026-12-04T10:00:00Z');
     const iso = (ms: number): string => new Date(ms).toISOString();
     const rows = toHistoryMessages([

@@ -1,5 +1,5 @@
 // ============================================================
-// tests/kv-downsample.test.ts —— KV 走势 min-max 降采样（cr-311）验收
+// tests/kv-downsample.test.ts —— KV 走势 min-max 降采样行为
 //
 // 纯函数（tokens.ts downsampleKvSteps）：
 //   · ≤ maxSamples 原样直通（形状分毫不变——绝不过降采样改形状）
@@ -12,7 +12,7 @@ import { downsampleKvSteps, type KvTimelinePoint } from '../client/tokens.ts';
 
 const pt = (hit: number, miss: number, ts = 0): KvTimelinePoint => ({ ts, hit, miss });
 
-describe('cr-311 · downsampleKvSteps（min-max 降采样）', () => {
+describe('downsampleKvSteps（min-max 降采样）', () => {
   it('步数 ≤ maxSamples：原样直通', () => {
     const pts = [pt(80, 20), pt(0, 0), pt(95, 5)];
     const out = downsampleKvSteps(pts, 440);

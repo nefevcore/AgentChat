@@ -1,5 +1,5 @@
 // ============================================================
-// singles-row.test.ts —— 宿主独立会话行（cr-672 标题面两半）：
+// singles-row.test.ts —— 宿主独立会话行（标题面两半）：
 // ① 标题请求受理（壳侧 auto-title 行 → 信封 → 本行 write-if-absent 落盘
 //    + singles/updated 广播）；② 派生标题兜底（用户行优先 / CRLF 剥尾 /
 //    日期快照行跳过 / 上限 24 字）。数据根恒 sandbox（红线）。
@@ -18,7 +18,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 type Receiver = (env: Envelope) => Promise<{ ack: string; fresh: boolean }>;
 type Handler = (params: unknown) => unknown;
 
-/** agent 域会话目录（cr-973 起消息流单源——viewer 域退役） */
+/** agent 域会话目录（消息流单源，只认 agents 域） */
 function sessionDir(id: string): string {
   return path.join(ROOT, 'agents', 'alpha', 'sessions', id);
 }
@@ -28,7 +28,7 @@ function metaFile(id: string): string {
   return path.join(ROOT, 'meta', 'sessions', id + '.json');
 }
 
-/** 短名 → 确定性 uuid 形会话键（cr-1120 词汇锁：singles 会话 id 恒 uuid 形） */
+/** 短名 → 确定性 uuid 形会话键（词汇锁：singles 会话 id 恒 uuid 形） */
 function sidOf(name: string): string {
   let h = '';
   for (let i = 0; i < name.length; i++) h += name.charCodeAt(i).toString(16).padStart(2, '0');
@@ -36,7 +36,7 @@ function sidOf(name: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
-/** participants = 账本头名册（cr-1534 用户会话判据的事实源：缺省用户会话 [alpha, user]；
+/** participants = 账本头名册（用户会话判据的事实源：缺省用户会话 [alpha, user]；
  *  子 Agent 任务 [alpha, parent] / Agent 间任务 [alpha, other] 传覆盖） */
 function seedLedger(id: string, rows: Array<Record<string, unknown>>, participants: string[] = ['user', 'alpha']): void {
   const dir = sessionDir(id);
@@ -58,7 +58,7 @@ function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
   };
   const plugin = makeSinglesHostRow({ dataRoot: ROOT, ...(withDesk ? { desk } : {}) }) as unknown as { apply(ctx: unknown): void };
   // 桩 ctx：webServer + get + 最小事件面（conv-settings/updated 订阅——cordis on 形状）
-  // cr-1655：桩补 effect（cordis 副作用面——立即执行，清理函数不收）与静默 logger
+  // 桩补 effect（cordis 副作用面——立即执行，清理函数不收）与静默 logger
   const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
   plugin.apply({
     webServer: web,
@@ -69,18 +69,18 @@ function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
   });
   /** title.set 服务帧直投（request 档） */
   const send = (payload: Record<string, unknown>) => desk.handle({ svc: 'title.set', reqId: 'title-req', payload }, null);
-  /** session.register 服务帧直投（cr-1368 B4） */
+  /** session.register 服务帧直投 */
   const register = (payload: Record<string, unknown>) => desk.handle({ svc: 'session.register', reqId: 'reg-req', payload }, null);
   return { handlers, frames, send, register };
 }
 
-describe('cr-1655 快照按时间 GC（宿主 apply 启动钩子；cr-1772 异步分片）', () => {
+describe('快照按时间 GC（宿主 apply 启动钩子；异步分片）', () => {
   const seedSnap = (conv: string, ageDays: number): void => {
     const d = path.join(ROOT, 'file-snapshots', encodeURIComponent(conv));
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, encodeURIComponent(path.join(ROOT, 'f.ts')) + '.meta.json'),
       JSON.stringify({ existed: false, capturedAt: Date.now() - ageDays * 86400_000 }), 'utf-8');
-    // cr-1772 预判面：生产中超龄目录的 mtime 必旧（建快照后不再写目录项）
+    // 预判面：生产中超龄目录的 mtime 必旧（快照落在文件侧，目录项此后不变）
     const ts = (Date.now() - ageDays * 86400_000) / 1000;
     fs.utimesSync(d, ts, ts);
   };
@@ -102,7 +102,7 @@ const titleRequest = (conversationId: string, title: string): Record<string, unk
   agent: 'alpha',
 });
 
-describe('标题请求受理（cr-672）', () => {
+describe('标题请求受理', () => {
   it('落盘 session.json（元数据取派生值）+ singles/updated 广播', async () => {
     // 对端行在场 → agentId 由派生面带入 session.json（纯增量不迁移）
     seedLedger(sidOf('s1'), [{ agent_id: 'alpha', content: 'Agent 开场白' }, { agent_id: 'user', content: '首条用户消息' }]);
@@ -155,17 +155,17 @@ describe('session.json 迁居 meta/sessions/（数据分层）', () => {
     expect(fs.existsSync(path.join(sessionDir(sidOf('mv-1')), 'session.json'))).toBe(false);
   });
 
-  it('cr-998 旧位置退役：viewer 旧位 session.json 不再被读（meta 单源）', async () => {
+  it('viewer 旧位 session.json 不被读：meta 单源，标题走账本派生', async () => {
     seedLedger(sidOf('mv-2'), [{ agent_id: 'user', content: '存量会话' }]);
     fs.mkdirSync(path.join(ROOT, 'viewer', 'sessions', sidOf('mv-2')), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'viewer', 'sessions', sidOf('mv-2'), 'session.json'), JSON.stringify({ id: sidOf('mv-2'), title: '旧位标题', status: 'active', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }), 'utf-8');
     const h = boot(false);
-    // 读面：旧位置不再生效（标题走账本派生）
+    // 读面：旧位置不生效（标题走账本派生）
     const list = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; title?: string }> };
     expect(list.singles.find((s) => s.id === sidOf('mv-2'))?.title).toBe('存量会话');
   });
 
-  it('delete 摘除 meta 元数据 + agent 域账本 + 会话快照（cr-1208 级联）', async () => {
+  it('delete 摘除 meta 元数据 + agent 域账本 + 会话快照（级联）', async () => {
     seedLedger(sidOf('mv-3'), [{ agent_id: 'user', content: '待删' }]);
     // 预置快照目录（模拟工具写路径落下的首见快照）
     const snapDir = path.join(ROOT, 'file-snapshots', encodeURIComponent(sidOf('mv-3')));
@@ -179,7 +179,7 @@ describe('session.json 迁居 meta/sessions/（数据分层）', () => {
   });
 });
 
-describe('派生标题兜底（cr-672）', () => {
+describe('派生标题兜底', () => {
   it('用户行优先于对端行；CRLF 剥尾；日期快照行跳过；超长 24 字 + 省略号', async () => {
     seedLedger(sidOf('d1'), [
       { agent_id: 'alpha', content: 'Agent 先说的开场白' },
@@ -190,8 +190,7 @@ describe('派生标题兜底（cr-672）', () => {
       { agent_id: 'user', content: '跳过日期快照后的内容' },
     ]);
     seedLedger(sidOf('d3'), [{ agent_id: 'user', content: '这是一条很长很长的用户消息用来验证二十四字上限与省略号尾巴' }]);
-    // 附件路径 / @ 引用开头的消息：材料行筛选跳过引用行（cr-672——存量会话里
-    // 192 个标题因此全是同一条仓库路径）
+    // 附件路径 / @ 引用开头的消息：材料行筛选跳过引用行（否则标题会全变成同一条仓库路径）
     seedLedger(sidOf('d5'), [{ agent_id: 'user', content: '@docs/cutover/spec.md\n补规格与对账' }]);
     seedLedger(sidOf('d4'), []); // 空会话（只有头行）→ 不进列表
     const h = boot(false);
@@ -207,7 +206,7 @@ describe('派生标题兜底（cr-672）', () => {
   });
 });
 
-describe('摘要缓存（cr-682：size+mtimeMs 失效——写者单源同进程）', () => {
+describe('摘要缓存（size+mtimeMs 失效——写者单源同进程）', () => {
   it('账本追加（size 变）→ 摘要即时失效重算；未变 → 复用（list 两次结果一致）', async () => {
     seedLedger(sidOf('c1'), [{ agent_id: 'user', content: '首句' }]);
     const h = boot(false);
@@ -236,11 +235,11 @@ describe('摘要缓存（cr-682：size+mtimeMs 失效——写者单源同进程
   });
 });
 
-describe('清单注册表落盘（cr-845 摘要索引 → cr-869 全视图清单：跨宿主重启复用）', () => {
+describe('清单注册表落盘（全视图清单：跨宿主重启复用）', () => {
   it('重挂（重启模拟）后指纹未变即复用注册表；账本变更后重算', async () => {
     seedLedger(sidOf('x1'), [{ agent_id: 'user', content: '索引跨重启' }]);
     await boot(false).handlers.get('singles/list')!({});
-    const indexFile = path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'); // cr-973 迁 meta 层
+    const indexFile = path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'); // 注册表落 meta 层
     expect(fs.existsSync(indexFile)).toBe(true); // 装载对账即落盘注册表
     // 重挂 = 新插件实例（宿主重启形态）：索引文件在场 → 命中复用
     const h2 = boot(false);
@@ -263,7 +262,7 @@ describe('清单注册表落盘（cr-845 摘要索引 → cr-869 全视图清单
     expect(list.singles.find((s) => s.id === sidOf('y1'))?.title).toBe('损坏回落');
     // 损坏注册表被重算结果覆写（自愈）
     const healed = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), 'utf-8')) as { version: number };
-    expect(healed.version).toBe(3); // cr-1534 升代（origin 按账本名册解析）
+    expect(healed.version).toBe(3); // 代次 3：origin 按账本名册解析
   });
 
   it('空会话目录（无账本无 meta）不落索引条目；仅 meta 的会话照常列出', async () => {
@@ -276,10 +275,10 @@ describe('清单注册表落盘（cr-845 摘要索引 → cr-869 全视图清单
     expect(list.singles.some((s) => s.id === sidOf('z-meta'))).toBe(true);
   });
 });
-describe('清单注册表（cr-869：写点维护 + list 零读）', () => {
+describe('清单注册表（写点维护 + list 零读）', () => {
   it('create/update/delete 写点同步注册表——list 直吐且与盘一致；delete 后重启不复活', async () => {
     fs.mkdirSync(path.join(ROOT, 'agents', 'alpha'), { recursive: true });
-    writeAgentConfig(ROOT, { id: 'alpha', name: 'Alpha' }); // cr-1036 批3：v3 写口
+    writeAgentConfig(ROOT, { id: 'alpha', name: 'Alpha' }); // v3 写口
     const h = boot(false);
     await h.handlers.get('singles/create')!({ id: sidOf('r1'), agentId: 'alpha' }) as { single: { id: string } };
     await h.handlers.get('singles/update')!({ id: sidOf('r1'), title: '注册表标题' });
@@ -314,21 +313,21 @@ describe('清单注册表（cr-869：写点维护 + list 零读）', () => {
     expect(list.singles.find((s) => s.id === sidOf('w1'))?.title).toBe('手改');
   });
 
-  it('旧版索引文件（version 1 / .singles-index.json）在场 → 被新注册表取代（遗留文件不影响）', async () => {
+  it('遗留索引文件（version 1 / .singles-index.json）在场被忽略：注册表仍按账本派生', async () => {
     seedLedger(sidOf('v1'), [{ agent_id: 'user', content: '旧版在场' }]);
     fs.mkdirSync(path.join(ROOT, 'viewer', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'viewer', 'sessions', '.singles-index.json'), JSON.stringify({ version: 1, entries: {} }), 'utf-8');
     const h = boot(false);
     const list = await h.handlers.get('singles/list')!({}) as { singles: Array<{ id: string; title?: string }> };
     expect(list.singles.find((s) => s.id === sidOf('v1'))?.title).toBe('旧版在场');
-    expect(fs.existsSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'))).toBe(true); // cr-973 迁 meta 层
+    expect(fs.existsSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'))).toBe(true); // 注册表落 meta 层
   });
 });
 
-describe('指定 id 物化（cr-847 延迟落盘链路）', () => {
+describe('指定 id 物化（延迟落盘链路）', () => {
   it('带 id 创建 → 落盘同 id；重复带 id 创建 → 幂等返回现状视图（不重写 meta）', async () => {
     fs.mkdirSync(path.join(ROOT, 'agents', 'alpha'), { recursive: true });
-    writeAgentConfig(ROOT, { id: 'alpha', name: 'Alpha' }); // cr-1036 批3：v3 写口
+    writeAgentConfig(ROOT, { id: 'alpha', name: 'Alpha' }); // v3 写口
     const h = boot(false);
     const created = await h.handlers.get('singles/create')!({ id: sidOf('fixed-1'), agentId: 'alpha', workspaceId: 'ws1' }) as { single: { id: string; agentId: string; workspaceId?: string } };
     expect(created.single.id).toBe(sidOf('fixed-1'));
@@ -354,13 +353,13 @@ describe('指定 id 物化（cr-847 延迟落盘链路）', () => {
   it('非法 id（路径分隔 / 非 uuid 形）→ fail-loud', async () => {
     const h = boot(false);
     await expect(async () => h.handlers.get('singles/create')!({ id: '../evil' })).rejects.toThrow(/非法/);
-    // cr-1120 词汇锁：对桶键 / 子Agent 键不是 singles 会话键
+    // 词汇锁：对桶键 / 子Agent 键不是 singles 会话键
     await expect(async () => h.handlers.get('singles/create')!({ id: 'admin~tester' })).rejects.toThrow(/非法/);
     await expect(async () => h.handlers.get('singles/create')!({ id: 'sub_1791001449' })).rejects.toThrow(/非法/);
   });
 });
 
-describe('singles/list 分页 + 服务端搜索 + singles/ids presence（cr-1774）', () => {
+describe('singles/list 分页 + 服务端搜索 + singles/ids presence', () => {
   /** 多会话种子：按 lastActivity 时间戳递增（i 越大越新） */
   const seedMany = (n: number, titleOf: (i: number) => string): string[] => {
     const ids: string[] = [];
@@ -443,7 +442,7 @@ describe('singles/list 分页 + 服务端搜索 + singles/ids presence（cr-1774
   });
 });
 
-describe('singles/list 指纹复验走 sessionIndex 账面（cr-981）', () => {
+describe('singles/list 指纹复验走 sessionIndex 账面', () => {
   /** 与 ledgerFingerprint 同公式（测试侧直算——账面值的生产源是 files 表） */
   const fpOf = (id: string): { size: number; mtimeMs: number } | null => {
     let size = 0;
@@ -504,9 +503,9 @@ describe('singles/list 指纹复验走 sessionIndex 账面（cr-981）', () => {
     expect(out.singles.find((x) => x.id === sidOf('s1'))!.lastActivity).toBe('2026-10-24T09:00:00.000Z');
   });
 });
-describe('cr-1100 快照分居：旧位搬空 + 通配不再误收', () => {
+describe('快照分居：旧位残留清空 + 通配不误收', () => {
   const snapDir = () => path.join(ROOT, 'meta', 'prefix-snapshots');
-  /** 旧位寄居快照直投（cr-973~cr-1100 间的历史落点形态） */
+  /** 旧位寄居快照直投（历史落点形态：meta/sessions/<sid>.prefix-snapshot.json） */
   function seedLegacySnapshot(sid: string): void {
     fs.mkdirSync(path.dirname(metaFile(sid)), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', sid + '.prefix-snapshot.json'),
@@ -582,7 +581,7 @@ describe('cr-1100 快照分居：旧位搬空 + 通配不再误收', () => {
   });
 });
 
-describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
+describe('任务会话登记与清单分向', () => {
   const REG_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000001';
   it('session.register 落 meta（origin/participants/system/channel）；幂等不覆盖', async () => {
     const h = boot(true);
@@ -600,13 +599,13 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     expect(again.origin).toBe('agent:alpha');
     expect(again.system).toBe('你是本次任务的执行者');
     expect(again.channel).toBe('qq@847A5B');
-    expect(again.originConversation).toBe('user~alpha'); // cr-1846：登记面身份字段同受首见固化保护
-    // cr-1890：视图透传 origin（前端区分「我」/「介入」气泡与输入上下文 chip）
+    expect(again.originConversation).toBe('user~alpha'); // 登记面身份字段同受首见固化保护
+    // 视图透传 origin（前端区分「我」/「介入」气泡与输入上下文 chip）
     const view = await h.handlers.get('singles/get')!({ id: REG_SID }) as { single: { origin?: string } | null };
     expect(view.single?.origin).toBe('agent:alpha');
   });
 
-  it('cr-1899 rebind：已登记会话显式 rebind → 重绑服务方 agentId / participants / workspaceId（视图与注册表同步刷新）；身份字段仍固化；无 rebind 不动', async () => {
+  it('rebind：已登记会话显式 rebind → 重绑服务方 agentId / participants / workspaceId（视图与注册表同步刷新）；身份字段仍固化；无 rebind 不动', async () => {
     const h = boot(true);
     const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000009';
     await h.register({ id: sid, agentId: 'admin', origin: 'agent:inbound-qq-main', participants: ['admin'], channel: 'qq@u1' }) as never;
@@ -629,7 +628,7 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     expect((JSON.parse(fs.readFileSync(metaFile(sid), 'utf-8')) as { agentId: string }).agentId).toBe('admin2');
   });
 
-  it('cr-1890：判定会话（origin agent:inbound-<key>）缺省标题「判定会话」——不取账本首条对端发言；手改标题 / 任务会话不受影响', async () => {
+  it('判定会话（origin agent:inbound-<key>）缺省标题「判定会话」——不取账本首条对端发言；手改标题 / 任务会话不受影响', async () => {
     const h = boot(true);
     const sid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000002';
     await h.register({ id: sid, agentId: 'beta', origin: 'agent:inbound-qq-main', participants: ['beta'] }) as never;
@@ -675,12 +674,12 @@ describe('cr-1368 B4：任务会话登记与清单分向（D3/D4）', () => {
     expect(meta.origin).toBe('agent:alpha'); // 未被 title.set 顺手丢掉
     expect(meta.system).toBe('覆写');
     expect(meta.participants).toEqual(['alpha', 'beta']);
-    expect(meta.originConversation).toBe('user~alpha'); // cr-1846：同受重建保留
+    expect(meta.originConversation).toBe('user~alpha'); // 同受重建保留
 
   });
 });
 
-describe('cr-1531 清单分向判据驻留注册表（list 零 meta 盘读）', () => {
+describe('清单分向判据驻留注册表（list 零 meta 盘读）', () => {
   it('origin 随条目落盘（user 缺省归一）；旧表条目（无 origin）装载补读 meta 回填——分向过滤不丢', async () => {
     const TASK_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000011';
     seedLedger(sidOf('u1'), [{ agent_id: 'user', content: '用户会话' }]);
@@ -689,9 +688,9 @@ describe('cr-1531 清单分向判据驻留注册表（list 零 meta 盘读）', 
     await h.register({ id: TASK_SID, agentId: 'beta', origin: 'agent:alpha', participants: ['alpha', 'beta'] });
     const regFile = path.join(ROOT, 'meta', 'sessions', '.singles-registry.json');
     const read = () => (JSON.parse(fs.readFileSync(regFile, 'utf-8')) as { entries: Record<string, { origin?: string }> }).entries;
-    expect(read()[sidOf('u1')]?.origin).toBe('user'); // 无 meta 存量桶收编归一
+    expect(read()[sidOf('u1')]?.origin).toBe('user'); // 无 meta 存量桶归一为 user
     expect(read()[TASK_SID]?.origin).toBe('agent:alpha');
-    // 模拟 cr-1531 前的表形态：剥掉 origin（meta 不动 → metaMtime 复验通过，走补读分支而非回源重建）
+    // 模拟旧表形态：剥掉 origin（meta 不动 → metaMtime 复验通过，走补读分支而非回源重建）
     const legacy = JSON.parse(fs.readFileSync(regFile, 'utf-8')) as { version: number; entries: Record<string, { origin?: string }> };
     for (const e of Object.values(legacy.entries)) delete e.origin;
     fs.writeFileSync(regFile, JSON.stringify(legacy), 'utf-8');
@@ -704,12 +703,12 @@ describe('cr-1531 清单分向判据驻留注册表（list 零 meta 盘读）', 
   });
 });
 
-describe('cr-1534 用户会话判据（账本头名册——uuid 键三态同形）', () => {
+describe('用户会话判据（账本头名册——uuid 键三态同形）', () => {
   const CHILD_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000021';
   const TASK_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000022';
   const readReg = () => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), 'utf-8')) as { version: number; entries: Record<string, { origin?: string }> });
 
-  it('子 Agent 任务（无 meta，名册 [alpha, parent]）与 cr-1368 前任务会话（meta 有标题无 origin，名册 [alpha, gamma]）→ 缺省不列；all=true 列全部；发起方自名册解析', async () => {
+  it('子 Agent 任务（无 meta，名册 [alpha, parent]）与旧任务会话（meta 有标题无 origin，名册 [alpha, gamma]）→ 缺省不列；all=true 列全部；发起方自名册解析', async () => {
     seedLedger(sidOf('u1'), [{ agent_id: 'user', content: '用户会话' }]);
     seedLedger(CHILD_SID, [{ agent_id: 'alpha', content: '子任务' }], ['alpha', 'parent']);
     seedLedger(TASK_SID, [{ agent_id: 'alpha', content: '任务' }], ['alpha', 'gamma']);
@@ -762,7 +761,7 @@ describe('cr-1534 用户会话判据（账本头名册——uuid 键三态同形
     expect(reused.single.id).not.toBe(TASK_SID);
     expect(reused.reused).toBeUndefined(); // 新建（无用户空会话可复用）
   });
-  it('singles/update 与 singles/archive 重建 meta 保留登记面字段（origin/participants/system）——此前与 title.set 同款缺陷', async () => {
+  it('singles/update 与 singles/archive 重建 meta 保留登记面字段（origin/participants/system）', async () => {
     seedLedger(TASK_SID, [{ agent_id: 'alpha', content: '任务' }], ['alpha', 'gamma']);
     const h = boot(true);
     await h.register({ id: TASK_SID, agentId: 'alpha', origin: 'agent:gamma', participants: ['gamma', 'alpha'], system: '覆写' });
@@ -770,11 +769,11 @@ describe('cr-1534 用户会话判据（账本头名册——uuid 键三态同形
     await h.handlers.get('singles/archive')!({ id: TASK_SID });
     const meta = JSON.parse(fs.readFileSync(metaFile(TASK_SID), 'utf-8')) as Record<string, unknown>;
     expect(meta).toMatchObject({ title: '改名', status: 'archived', origin: 'agent:gamma', participants: ['gamma', 'alpha'], system: '覆写' });
-    // 注册表分向随写点维持——丢 origin 即被当用户会话收编
+    // 注册表分向随写点维持——丢 origin 即被当作用户会话
     expect(readReg().entries[TASK_SID]?.origin).toBe('agent:gamma');
   });
 });
-describe('cr-1596 契约 C3/C4：channel 登记、身份字段保全与存量兼容', () => {
+describe('channel 登记、身份字段保全与存量兼容', () => {
   const CH_SID = '0198b2c1-7a2e-7d1e-9f0a-c4e000000031';
   const metaOf = (id: string): Record<string, unknown> => JSON.parse(fs.readFileSync(metaFile(id), 'utf-8')) as Record<string, unknown>;
 
@@ -789,7 +788,7 @@ describe('cr-1596 契约 C3/C4：channel 登记、身份字段保全与存量兼
     expect(metaOf(sidOf('ch-bad'))).not.toHaveProperty('channel');
   });
 
-  it('title.set / singles/update / singles/archive 重建 meta 保留 channel（cr-1534 同款防线——丢 channel 即丢通道权限入口）', async () => {
+  it('title.set / singles/update / singles/archive 重建 meta 保留 channel（丢 channel 即丢通道权限入口）', async () => {
     seedLedger(CH_SID, [{ agent_id: 'alpha', content: '任务' }], ['alpha', 'admin']);
     const h = boot(true);
     await h.register({ id: CH_SID, agentId: 'alpha', origin: 'agent:admin', channel: 'qq@847A5B', participants: ['admin', 'alpha'] });
@@ -817,7 +816,7 @@ describe('cr-1596 契约 C3/C4：channel 登记、身份字段保全与存量兼
   });
 });
 
-describe('cr-1120 会话键词汇锁（对桶键 / 子Agent 键不进 singles 清单）', () => {
+describe('会话键词汇锁（对桶键 / 子Agent 键不进 singles 清单）', () => {
   it('agents 域对桶键（a~b / 群成员流 gid~member）与 sub_ 键 → 不进 list 也不进注册表', async () => {
     // agent⇄agent 对桶 + 群成员流 + 子Agent 编排会话：同住 agents 域 sessions/，
     // 均非 singles（历史 bug：listIds 无差别并集 → 未分组幻影行）
@@ -873,7 +872,7 @@ describe('cr-1120 会话键词汇锁（对桶键 / 子Agent 键不进 singles �
 });
 
 
-describe('cr-1448 工作区挂靠（session.register）', () => {
+describe('工作区挂靠（session.register）', () => {
   it('register 带 workspaceId → 落 session.json；缺席不落', async () => {
     const h = boot(true);
     const out1 = await h.register({ id: sidOf('ws1'), agentId: 'alpha', origin: 'agent:qq-main', participants: ['alpha'], workspaceId: 'ws-main' });

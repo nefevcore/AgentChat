@@ -1,11 +1,10 @@
-<!-- TranscriptList.vue —— 会话消息区统一组件（会话区重构 B 路线抽取）
-  原 DialogView / PairDialogView 各持一份的「滚动容器 + 分隔符 + 逐轮渲染 +
-  回到底部 + 空态/加载指示」整块收拢单源；四视角（direct/group/single/
+<!-- TranscriptList.vue —— 会话消息区统一组件：滚动容器 + 分隔符 + 逐轮渲染 +
+  回到底部 + 空态/加载指示单源；四视角（direct/group/single/
   pair·readonly）共用。滚动外壳（useChatShell）随容器住在本地——宿主经
   defineExpose 拿 scrollToBottom/reset/container（发送后滚底、切换会话重置、
   历史前插滚动补偿需要容器元素）。
   空态 gate：无消息 && 首载未回（firstLoadPending）→ 加载占位而非「开始
-  对话」——首开有历史的会话不再被误导成空白新会话。 -->
+  对话」——首开有历史的会话不误显为空白新会话。 -->
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { formatRelativeTime, eventLineExpandable } from './format.ts';
@@ -36,21 +35,21 @@ const props = defineProps<{
   showActions: boolean;
   /** 左右对齐基准（用户消息靠右——镜像 TurnDisplayItem 同名 prop，透传） */
   settingsAgentId: string;
-  /** 所在会话键（M32 文件预览工作区推导；透传 TurnDisplayItem） */
+  /** 所在会话键（文件预览工作区推导；透传 TurnDisplayItem） */
   conversationId?: string;
   /** 分支能力接线（single 形态传 true；透传 TurnDisplayItem.canFork） */
   canFork?: boolean;
-  /** 用户侧气泡形态 / 介入标注（cr-1890；透传 TurnDisplayItem——宿主按会话身份派生） */
+  /** 用户侧气泡形态 / 介入标注（透传 TurnDisplayItem——宿主按会话身份派生） */
   userVariant?: 'operator';
   operatorNote?: string;
-  /** 事件分隔行过滤（cr-1890：返回 false 的行不画——前台判定会话隐去「入向消息」
+  /** 事件分隔行过滤（返回 false 的行不画——前台判定会话隐去「入向消息」
    *  信封行：入站原文已由入站气泡陈述，信封是给判定者的材料；展开查看的需求让位） */
   eventFilter?: (text: string) => boolean;
-  /** 可视区裁剪量（px，cr-778/788）——wrapper 的 padding-bottom 与回到底部按钮抬升 */
+  /** 可视区裁剪量（px）——wrapper 的 padding-bottom 与回到底部按钮抬升 */
   bottomInset: number;
-  /** 尾部留白（px，cr-797）——滚到底时最后一条要停在**整个 composer 栈之上**：
+  /** 尾部留白（px）——滚到底时最后一条要停在**整个 composer 栈之上**：
    *  dock 列（排队/审批/任务…，高度随时可变）会盖住它的尾巴。
-   *  = 内容浮在栈后的深度（宿主实测：输入卡上缘 − 栈顶 + 重叠量）。 */
+   *  = 内容浮在栈后的深度（宿主量得：输入卡上缘 − 栈顶 + 重叠量）。 */
   bottomTail: number;
 }>();
 
@@ -62,19 +61,19 @@ const emit = defineEmits<{
   (e: 'fork-from-message', msgId: string): void;
 }>();
 
-// ── 事件行全文弹窗（cr-1820 2026-12-17）：长事件行（判据 eventLineExpandable——
+// ── 事件行全文弹窗：长事件行（判据 eventLineExpandable——
 // 含换行 / 超阈值，jobs 回执等多段通知）行内单行省略为可点按钮，点击后弹窗显式
 // 全文；短行不走此态（纯文本分隔无可点语义） ──
 const expandedEvent = ref<{ text: string; timestamp?: number } | null>(null);
 
-/** 事件行是否被宿主过滤（cr-1890 eventFilter：前台判定会话隐去入向消息信封行） */
+/** 事件行是否被宿主过滤（eventFilter：前台判定会话隐去入向消息信封行） */
 function eventHidden(item: DisplayItem): boolean {
   return !!props.eventFilter && item.timeText !== undefined && !props.eventFilter(item.timeText);
 }
 
 const messagesContainer = ref<HTMLElement>();
 
-/** 外壳底部内边距 = composer 浮层实测高度（cr-785）：把滚动可视区裁到浮层顶缘。
+/** 外壳底部内边距 = composer 浮层量得高度：把滚动可视区裁到浮层顶缘。
  *  container 的 height:100% 相对 wrapper 的 content box，因此 padding-bottom 一加，
  *  可视高度就减掉浮层那段——滚到底时最后一条天然停在浮层上方，内容不在输入区
  *  背后继续移动。副产物：滚动条也只在可视区内，不会伸到浮层后面。 */
@@ -84,7 +83,7 @@ const wrapperStyle = computed(() =>
 
 // ── 滚动外壳（统一四形态；signal = 渲染条目数 + 流式尾长——条目粒度
 // 对「新增矮卡」敏感，原始消息数不敏感：step 行挂进既有轮次，消息数与
-// 尾长都不变（cr-1537））──
+// 尾长都不变）──
 const shell = useChatShell({
   container: messagesContainer,
   onTopThreshold: () => props.onTopThreshold(),
@@ -92,9 +91,9 @@ const shell = useChatShell({
 });
 const isUserScrolledUp = computed(() => shell.isUserScrolledUp.value);
 
-// ── 上翻前插锚（cr-2052）：续拉 / 补挂把条目前插到内容顶部时，按「首个可见
+// ── 上翻前插锚：续拉 / 补挂把条目前插到内容顶部时，按「首个可见
 // 条目」的视口偏移校正 scrollTop（高度差补偿会把指示器 / content-visibility
-// 占位展开等非前插增长全算成补偿——机制与实测见 prependAnchor.ts）。同一
+// 占位展开等非前插增长全算成补偿——机制见 prependAnchor.ts）。同一
 // 时刻只持有一个锚：新持即释放旧的；会话切换 / reveal 定位 / 卸载即释放。──
 let anchorHold: PrependAnchorHold | null = null;
 function holdAnchor(): PrependAnchorHold | null {
@@ -108,21 +107,21 @@ function releaseAnchor(): void {
   anchorHold = null;
 }
 
-// ── 窗口化挂载（2026-01-00 首载分帧引入；2026-09-24 收口为「首载窗口 + 上翻分帧」）──
+// ── 窗口化挂载（首载窗口 + 上翻分帧）──
 // 背景：历史首载时页内全部 thinking/正文/工具输出在同一次 Vue flush 里同步跑
-// markdown-it + highlight.js（基准实测重页 ~60ms 主线程阻塞；大会话 800+ 条
-// 单帧挂载 = 秒级卡顿）。现行语义：
+// markdown-it + highlight.js（重页 ~60ms 主线程阻塞；大会话 800+ 条
+// 单帧挂载 = 秒级卡顿）。语义：
 //   · 切入/首载只挂尾部 INITIAL_WINDOW 条（最新消息在视口内）；
 //   · 更旧条目仅当用户上翻时分帧补挂（REFILL_BATCH × 16ms 让出主线程）；
 //   · 补挂按「用户是否在底部」二选一补偿——贴底态重贴底（视口静止）；
 //     上翻态保持距顶偏移（不跳）。
-// 流式追加与续拉前插不回退窗口（renderFrom 归零后不再置位）。
+// 流式追加与续拉前插不回退窗口（renderFrom 归零后保持为 0）。
 const INITIAL_WINDOW = 24;
 const REFILL_BATCH = 24;
 
 /** 渲染窗口起始索引（0 = 全量已挂） */
 const renderFrom = ref(0);
-/** 补挂下一批是否已登记到调度器（cr-1287 P4-2：原 setTimeout 节拍归一） */
+/** 补挂下一批是否已登记到调度器（帧节拍，不是 setTimeout） */
 let refillQueued = false;
 
 function clearRefill() {
@@ -136,7 +135,7 @@ function refilling(): boolean {
   return refillQueued;
 }
 
-/** 逐批补挂（cr-1287 P4-2：批次间隔归一为帧节拍——调度器 scroll 阶段，
+/** 逐批补挂（批次间隔为帧节拍——调度器 scroll 阶段，
  *  与滚动引擎同帧有序：补挂产生的高度变化当帧即被滚动修正吸收。
  *  补齐即停；归零登记见 renderFrom watch） */
 function scheduleRefill() {
@@ -168,13 +167,12 @@ function scheduleRefill() {
 // fullyMounted = 本组件实例内「已完整挂载过」的会话键记忆：同实例切回
 //（single→single，DOM 还在）命中即不重置 renderFrom——已挂组件树零重建。
 // 组件重挂（视角切换 talk↔single）后记忆随实例消亡——重挂恒窗口化是
-// 有意为之（旧 DOM 已销毁，全量重建没有意义；「切回即全量恢复」曾按
-// 模块级记忆实现过，方向反了——窗口化才是切换的预期成本）。
+// 有意为之（旧 DOM 已销毁，全量重建没有意义；窗口化才是切换的预期成本）。
 const fullyMounted = new Set<string>();
 const currentCid = computed(() => props.conversationId);
 // watch immediate 覆盖重挂路径（视角切换后分区缓存已就位、items 挂载即
-// 全量）：首调 prevCid undefined → switched=false 走 firstLoad 窗口化——
-// 此前无 immediate 时 mount 首触发不跑，renderFrom 保持 0 = 单帧全量挂载。
+// 全量）：首调 prevCid undefined → switched=false 走 firstLoad 窗口化；
+// 无 immediate 时 mount 首触发不跑，renderFrom 保持 0 = 单帧全量挂载。
 watch(
   [() => props.conversationId, () => props.items.length],
   ([cid, len], [prevCid, prevLen]) => {
@@ -203,8 +201,8 @@ watch(
   (from) => { if (from === 0 && currentCid.value) fullyMounted.add(currentCid.value); },
 );
 
-// 用户上翻：分帧补挂剩余条目（旧语义「立即全量」在大会话 = 一次性渲染
-// 千余组件的长任务；复用 16ms 分帧让出主线程，滚动保持跟手）
+// 用户上翻：分帧补挂剩余条目（立即全量在大会话 = 一次性渲染千余组件的
+// 长任务；复用 16ms 分帧让出主线程，滚动保持跟手）
 watch(() => shell.isUserScrolledUp.value, (up) => {
   if (!up || renderFrom.value === 0) return;
   clearRefill();
@@ -213,7 +211,7 @@ watch(() => shell.isUserScrolledUp.value, (up) => {
 
 onBeforeUnmount(() => { clearRefill(); releaseAnchor(); });
 
-/** 滚动定位到指定条目（视图停靠原位复位——viewParking；机制立于 cr-230）：
+/** 滚动定位到指定条目（视图停靠原位复位——viewParking）：
  *  按 item key 找 DOM 锚。窗口化挂载（renderFrom > 0 = 更旧条目未挂）时先
  *  全量挂载再定位——目标可能在窗口外，须 await nextTick 等 v-if 重渲染。
  *  锚缺席（条目已不在 items）→ false，调用方静默。 */
@@ -237,14 +235,14 @@ defineExpose({
   reset: () => { releaseAnchor(); shell.reset(); },
   container: () => messagesContainer.value,
   reveal,
-  /** 上翻前插持锚（cr-2052）：续拉落地前调用，nextTick 后 settle；锚缺席 null */
+  /** 上翻前插持锚：续拉落地前调用，nextTick 后 settle；锚缺席 null */
   anchorPrepend: holdAnchor,
 });
 </script>
 
 <template>
-  <!-- 可视区裁剪在 composer 浮层顶缘（cr-785）：wrapper 的 padding-bottom =
-       浮层实测高度，.messages-container（height:100%）因此只到浮层上缘——
+  <!-- 可视区裁剪在 composer 浮层顶缘：wrapper 的 padding-bottom =
+       浮层量得高度，.messages-container（height:100%）因此只到浮层上缘——
        消息滚到边界即被裁掉，不会在输入区背后继续移动（「遮挡错觉」的来源）。
        wrapper 的 overflow:hidden 让它成为真正的裁剪边界。 -->
   <div class="messages-wrapper" :style="wrapperStyle">
@@ -269,11 +267,11 @@ defineExpose({
           <div v-if="item.type === 'time-separator'" class="time-separator">
             <span class="time-separator-text">{{ item.timeText }}</span>
           </div>
-          <!-- 事件行（cr-1820）：长文本（含换行 / 超阈值——jobs 回执等多段通知）单行
+          <!-- 事件行：长文本（含换行 / 超阈值——jobs 回执等多段通知）单行
                省略为可点按钮，点击弹窗显式全文；短行维持纯文本分隔 -->
           <template v-else-if="item.type === 'event'">
           <!-- 过滤命中（eventFilter）的行整体不画——仍占 v-else-if 分支，不得落到
-               末尾 TurnDisplayItem（turn 缺席即崩，cr-1890 真机实锤） -->
+               末尾 TurnDisplayItem（turn 缺席即崩） -->
           <div v-if="!eventHidden(item)" class="event-separator" :class="{ 'event-separator--inline': item.midRun }">
             <span v-if="item.timestamp && item.showTime !== false" class="event-separator-time">{{ formatRelativeTime(item.timestamp) }}</span>
             <button
@@ -294,8 +292,7 @@ defineExpose({
             <span class="error-separator-text">{{ item.timeText }}</span>
           </div>
           <!-- 注入卡独立降级位（前后皆无 agent 轮可挂——会话仅机制行/失败
-               run 收尾）：与挂轮卡同组件，占独立一行；外框与轮次同宽同缩进
-               （cr-2047：此前 width:100% 横跨会话宽，与 70% 轮次列错位） -->
+               run 收尾）：与挂轮卡同组件，占独立一行；外框与轮次同宽同缩进 -->
           <div v-else-if="item.type === 'inject' && item.inject" class="standalone-inject">
             <InjectCardHost
               :card="item.inject"
@@ -327,9 +324,9 @@ defineExpose({
           </template>
         </template>
 
-        <!-- 尾部留白（cr-795/796/798）：可视区底边压在输入卡上缘再往下 overlap
+        <!-- 尾部留白：可视区底边压在输入卡上缘再往下 overlap
              那一段（浮层观感的来源），所以滚到底时内容会落进 composer 栈里。
-             留白高度 = bottomTail（宿主实测「输入卡上缘 − 栈顶 + overlap」）——
+             留白高度 = bottomTail（宿主量得「输入卡上缘 − 栈顶 + overlap」）——
              **dock 列有多少张卡、多高都自动算进去**，最后一条恒停在栈顶之上。
              再叠 --composer-extra 作为额外呼吸位：默认值声明在 apps/ui 布局令牌里
              （:root 0px，可见可覆盖），这里的 var() 第二参是同值兜底——本包被别的
@@ -343,7 +340,7 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 顶部加载指示（cr-2052）：浮层，不进滚动内容——在流内会随出现 / 落地
+    <!-- 顶部加载指示：浮层，不进滚动内容——在流内会随出现 / 落地
          消失各推内容一次（~53px），且污染续拉落地时刻的补偿测量。空态时由
          容器内的加载占位承担（避免双重提示）。 -->
     <div v-if="messageCount > 0 && loading" class="history-loading" role="status">
@@ -351,12 +348,12 @@ defineExpose({
       <span class="history-loading-text">加载历史消息中…</span>
     </div>
 
-    <!-- 定位锚与 Tooltip 分层（2026-10-04 cr-222）：kit Tooltip 根 span 是
+    <!-- 定位锚与 Tooltip 分层：kit Tooltip 根 span 是
          position:relative（::after 提示的锚），直接包 abs 按钮会劫持其包含块
          ——按钮漂出 wrapper 被 overflow:hidden 裁剪。锚 div 独立承担悬浮定位，
          按钮回归文档流。 -->
     <Transition name="scroll-btn">
-      <!-- 抬升 = bottomInset + bottomTail（= 整个 composer 栈高，cr-797）：只抬
+      <!-- 抬升 = bottomInset + bottomTail（= 整个 composer 栈高）：只抬
             bottomInset 的话按钮会落在「输入卡上缘 + overlap」那条带里，正好被
             dock 列 / 输入卡盖住点不到；两者相加才是栈顶，按钮恒在可见区之上。 -->
       <div
@@ -372,7 +369,7 @@ defineExpose({
       </div>
     </Transition>
 
-    <!-- 事件行全文弹窗（cr-1820）：行内单行省略的机制通知点击后在此显式全文
+    <!-- 事件行全文弹窗：行内单行省略的机制通知点击后在此显式全文
          （pre-wrap 保段落换行）；head-extra = 行时刻 -->
     <Modal :visible="expandedEvent !== null" title="系统事件" :width="560" @close="expandedEvent = null">
       <template #head-extra>
@@ -385,11 +382,11 @@ defineExpose({
 
 <style scoped>
 /* 消息区外壳：占满 chat-main 剩余高度 + 裁切。padding-bottom 由 inline style 给
-   （cr-785/788）——.messages-container（height:100%）的底边因此落在
+   ——.messages-container（height:100%）的底边因此落在
    「输入卡上缘 + overlap」：滚动中的内容会从 dock 列背后经过（真浮层），
    而**滚到底**时由尾部 .composer-spacer 把最后一条顶回输入卡上缘之上。 */
 .messages-wrapper { flex: 1; position: relative; overflow: hidden; }
-/* 底部留白归内容尾部的 .composer-spacer（cr-778/794）——不放滚动容器的 padding：
+/* 底部留白归内容尾部的 .composer-spacer——不放滚动容器的 padding：
    padding 是「容器自己的」空间，在 border-box + overflow 组合里容易与
    box-sizing/min-height 相互作用，且 scoped 特异性会压掉 DevTools 手改；
    做在内容元素上是「内容的一部分」，加大它就必然加长可滚动距离 */
@@ -410,20 +407,20 @@ defineExpose({
    dock 高度已含在内），额外呼吸位吃 --composer-extra（默认 0，声明在
    apps/ui 布局令牌）；flex: none 保证不被压缩 */
 .composer-spacer { flex: none; }
-/* 滚动条配方与悬停 / 滚动显隐归 kit 全站单源（tokens.css + installAutoHideScrollbars，
-   cr-1773）——此前此处 :hover 驱动显隐，Chromium 不重算 :hover 离开后的滚动条伪元素样式，
+/* 滚动条配方与悬停 / 滚动显隐归 kit 全站单源（tokens.css + installAutoHideScrollbars）——
+   :hover 自管显隐在 Chromium 下不可靠：不重算 :hover 离开后的滚动条伪元素样式，
    指针移走 thumb 仍停在显色态 */
 
 .empty-state { text-align: center; padding: 40px; color: var(--text-3); }
-/* 空态气泡：kit Icon（cr-1985 原内联 SVG 同图）；弱化到 0.2 不透明度 */
+/* 空态气泡：kit Icon；弱化到 0.2 不透明度 */
 .empty-state-icon { margin-bottom: 12px; opacity: 0.2; }
 .empty-state p { font-size: var(--fs-lg); }
 
 .time-separator { display: flex; align-items: center; justify-content: center; user-select: none; }
 .time-separator-text { font-size: var(--fs-sm); color: var(--text-3); padding: 2px 12px; letter-spacing: 0.5px; }
-/* 事件行：容器居中（max-width + auto margin）+ 内容左对齐（cr-1535 2026-12-02）——
+/* 事件行：容器居中（max-width + auto margin）+ 内容左对齐——
    居中排版下多行事件文本每行起点漂移、与消息列阅读线不齐；时间与正文共用容器
-   内衬这条左边线（正文 span 不再自带横向 padding），主区 ≥420px 时恰与轮次
+   内衬这条左边线（正文 span 不自带横向 padding），主区 ≥420px 时恰与轮次
    文本列（头像 32 + 间距 10）齐平 */
 .event-separator { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; user-select: none; width: 100%; max-width: 720px; margin: 4px auto; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
 /* run 中插播事件（前后均为同 agent 轮）：紧凑——文字直接复用下方通用
@@ -433,9 +430,9 @@ defineExpose({
 .event-separator--inline { margin: 1px auto; }
 .event-separator--inline .event-separator-time { display: none; }
 .event-separator-time { font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.3px; line-height: 1.4; }
-/* 事件文本（cr-1820 起单行省略）：短行 = 纯文本 span；长行（is-expandable，判据
+/* 事件文本（单行省略）：短行 = 纯文本 span；长行（is-expandable，判据
    eventLineExpandable）= 复位原生 button——文本体省略 + 尾随 chevron 示可点，点击
-   弹窗显式全文（多段 jobs 回执不再把会话流撑成长列；原生 button 键盘可达） */
+   弹窗显式全文（多段 jobs 回执不把会话流撑成长列；原生 button 键盘可达） */
 .event-separator-text { font-size: var(--fs-sm); color: var(--text-3); padding: 2px 0; letter-spacing: 0.5px; white-space: nowrap; text-align: left; max-width: 100%; }
 .event-separator-text:not(.is-expandable) { display: block; overflow: hidden; text-overflow: ellipsis; }
 .event-separator-text.is-expandable { display: inline-flex; align-items: center; gap: 4px; min-width: 0; border: 0; background: transparent; margin: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
@@ -445,20 +442,20 @@ defineExpose({
 .event-separator-text.is-expandable:hover .event-separator-expand-icon { color: var(--text-1); }
 /* 弹窗全文：pre-wrap 保留通知的段落换行；可选可复制（分隔行本体 user-select:none） */
 .event-full-text { padding: 14px 16px; font-size: var(--fs-md); line-height: 1.6; color: var(--text-1); white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; user-select: text; }
-/* 错误行：与事件行同构（cr-1985 对齐——左对齐 + 同容器内衬；原居中排版多行起点
-   漂移，cr-1535 事件行已改而错误行未跟进）。正文 err 墨色，时间 err 70% */
+/* 错误行：与事件行同构（左对齐 + 同容器内衬；居中排版下多行起点漂移）。
+   正文 err 墨色，时间 err 70% */
 .error-separator { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; user-select: none; width: 100%; max-width: 720px; margin: 4px auto; padding-left: min(42px, 10%); padding-right: min(42px, 10%); }
 .error-separator-time { font-size: var(--fs-xs); color: rgba(var(--err-rgb), 0.7); letter-spacing: 0.3px; line-height: 1.4; }
 .error-separator-text { font-size: var(--fs-sm); color: var(--err); padding: 2px 0; letter-spacing: 0.5px; text-align: left; word-break: break-word; }
 
-/* 注入卡独立降级位外框（cr-2047）：与 .turn-item 同宽约束 + 头像列 42px 内衬——
-   独立卡与轮次文本列同线，不再横跨会话宽 */
+/* 注入卡独立降级位外框：与 .turn-item 同宽约束 + 头像列 42px 内衬——
+   独立卡与轮次文本列同线，不横跨会话宽 */
 .standalone-inject {
   max-width: min(100%, max(70%, 440px));
   padding-left: 42px;
 }
 
-/* 顶部加载指示浮层（cr-2052）：贴可视区顶缘居中的胶囊——盖在首条可见内容上，
+/* 顶部加载指示浮层：贴可视区顶缘居中的胶囊——盖在首条可见内容上，
    实底 + 阴影保证可读；z 低于回到底部按钮锚（50） */
 .history-loading {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 40;
@@ -471,7 +468,7 @@ defineExpose({
 .empty-state-spinner { margin-bottom: 12px; }
 .history-loading-text { user-select: none; }
 
-/* 悬浮定位归锚（cr-222）：inset/z-index 在锚上，按钮回归文档流外观件 */
+/* 悬浮定位归锚：inset/z-index 在锚上，按钮回归文档流外观件 */
 .scroll-to-bottom-anchor { position: absolute; bottom: 12px; right: 16px; z-index: 50; }
 .scroll-to-bottom-btn {
   width: 40px; height: 40px; border: 1px solid var(--line-strong);

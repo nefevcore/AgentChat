@@ -54,13 +54,13 @@ describe('速率持久化：历史回放链路（切走再切回）', () => {
     const t = turns.find((x) => x.agent_id === 'a');
     expect(t).toBeTruthy();
     expect((t!.steps as any[]).filter((s) => typeof s.assistant.apiMs === 'number')).toHaveLength(2);
-    // Σcompletion/Σms = 150/5 = 30 t/s——直调链栏 label 纯函数（cr-1667：测真实现，
+    // Σcompletion/Σms = 150/5 = 30 t/s——直调链栏 label 纯函数（测真实现，
     // 不在测试里重写公式）
     expect(chainLabelOf(t!, chainSteps(t!.steps), null)).toContain('速率 30.0 t/s');
   });
 
 
-  it('cr-772：终稿行 runMs → 挂首步 → buildTurns 透传——历史链栏「用时」段权威锚', () => {
+  it('终稿行 runMs → 挂首步 → buildTurns 透传——历史链栏「用时」段权威锚', () => {
     const rows = toHistoryMessages([
       { role: 'user', content: 'q', message_id: 'm1', timestamp: Date.parse('2026-01-01T00:00:01Z') },
       {

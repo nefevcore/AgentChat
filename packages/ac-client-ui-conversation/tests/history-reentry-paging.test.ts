@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 // ============================================================
-// history-reentry-paging.test.ts —— 历史分页状态机回归（cr-1641 / cr-1646）
+// history-reentry-paging.test.ts —— 历史分页状态机回归
 //
 // 分页状态（hasMore / 轮游标 / 已加载的更早页行）是「落地状态」：首屏请求
 // 在途期间不动，由应答结局定稿。
-//   · unchanged / 失败 / 被顶掉的旧请求：本地行未动 → 状态不动（cr-1641：
-//     此前 loadHistory 预清 hasMore/游标，短路后停在预清态 → 上翻被守卫挡死）
+//   · unchanged / 失败 / 被顶掉的旧请求：本地行未动 → 状态不动
+//     （不在请求期预清 hasMore / 游标，否则短路后上翻被守卫挡死）
 //   · 全量首屏落地：与本地行有同键重叠 → 只换首屏区间，更早页保留、游标 /
-//     hasMore 原样（cr-1646：此前整体替换 → 上翻阅读中收束，历史塌回最近一
-//     页）；无重叠 → 整体替换 + 游标归零
-//   · 续拉：游标合并落地才推进（此前请求时刻预推进，失败 / 被丢弃即跳页）
-//   · 首屏收口计数（cr-1647 视图侧补判信号）：merged / unchanged / 失败皆
-//     +1，续拉落地不计
+//     hasMore 原样（否则上翻阅读中收束，历史塌回最近一页）；无重叠 →
+//     整体替换 + 游标归零
+//   · 续拉：游标合并落地才推进（不在请求时刻预推进，否则失败 / 被丢弃即跳页）
+//   · 首屏收口计数（视图侧补判信号）：merged / unchanged / 失败皆 +1，
+//     续拉落地不计
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { ref } from 'vue';
@@ -96,13 +96,13 @@ async function pagedFeed(rpc: Rpc, morePages: number) {
   return { feed, id };
 }
 
-describe('首屏在途不动分页状态（cr-1641）', () => {
+describe('首屏在途不动分页状态', () => {
   it('切走再切回（unchanged 短路）：在途期 hasMore 不清零，收口后上翻续拉接续', async () => {
     const rpc = manualRpc();
     const { feed, id } = await pagedFeed(rpc, 1); // 已加载 u10..u19，游标 5
     feed.loadHistory(id, 'user', 'alpha'); // 切回重入
     expect(feed.getDialog(id)?.status).toBe('loading');
-    expect(feed.hasMoreHistory.value).toBe(true); // 在途期不清零（此前预清 → 守卫挡死）
+    expect(feed.hasMoreHistory.value).toBe(true); // 在途期不清零（预清会令守卫挡死）
     rpc.calls[2].resolve({ unchanged: true, fingerprint: 'fp1' });
     await settle();
     expect(feed.getDialog(id)?.status).toBe('ready');
@@ -131,7 +131,7 @@ describe('首屏在途不动分页状态（cr-1641）', () => {
     expect(feed.hasMoreHistory.value).toBe(true);
   });
 
-  it('首屏请求失败：状态不动（本地行未替换，仍可上翻续拉）；迟到重试被续拉取代后丢弃', async () => {
+  it('首屏请求失败：状态不动（本地行未替换，仍可上翻续拉）；迟到的重试被续拉顶掉则丢弃', async () => {
     const rpc = manualRpc();
     const { feed, id } = await pagedFeed(rpc, 1);
     feed.loadHistory(id, 'user', 'alpha');
@@ -143,7 +143,7 @@ describe('首屏在途不动分页状态（cr-1641）', () => {
     expect(rpc.calls[3].params?.turnOffset).toBe(10);
     rpc.calls[3].resolve(pageAt(10));
     await settle();
-    // 失败路径 800ms 后同 reqId 重试首屏——已被续拉请求取代（stale 丢弃）
+    // 失败路径 800ms 后同 reqId 重试首屏——续拉请求已落地，该重试 stale 丢弃
     await tick(850);
     expect(rpc.calls.length).toBe(5);
     rpc.calls[4].resolve({ records: rowsOf(['stale']), hasMore: false });
@@ -152,7 +152,7 @@ describe('首屏在途不动分页状态（cr-1641）', () => {
   });
 });
 
-describe('首屏重载保留更早页（cr-1646）', () => {
+describe('首屏重载保留更早页', () => {
   it('上翻阅读中 run 收束（文件已变 → 全量首屏）：更早页原位保留，游标 / hasMore 原样', async () => {
     const rpc = manualRpc();
     const { feed, id } = await pagedFeed(rpc, 2); // 已加载 u5..u19，游标 10
@@ -213,7 +213,7 @@ describe('首屏重载保留更早页（cr-1646）', () => {
   });
 });
 
-describe('续拉游标落地推进（cr-1646）', () => {
+describe('续拉游标落地推进', () => {
   it('续拉请求失败：游标不推进，下一次续拉重试同一页', async () => {
     const rpc = manualRpc();
     const feed = newFeed(rpc);
@@ -228,7 +228,7 @@ describe('续拉游标落地推进（cr-1646）', () => {
     expect(feed.getDialog(id)?.status).toBe('ready');
     expect(feed.hasMoreHistory.value).toBe(true); // 在途期未动，失败不回滚
     feed.loadMoreHistory(id);
-    expect(rpc.calls[2].params?.turnOffset).toBe(5); // 同一页（此前已预推进到 10 → 跳页）
+    expect(rpc.calls[2].params?.turnOffset).toBe(5); // 同一页（预推进到 10 会跳页）
     rpc.calls[2].resolve(pageAt(5));
     await settle();
     expect(contents(feed, id)).toEqual(range(10, 20));
@@ -257,7 +257,7 @@ describe('续拉游标落地推进（cr-1646）', () => {
   });
 });
 
-describe('首屏收口计数（cr-1647 视图侧补判信号）', () => {
+describe('首屏收口计数（视图侧补判信号）', () => {
   it('merged / unchanged / 失败皆 +1；续拉落地不计；被顶掉的旧请求失败不计', async () => {
     const rpc = manualRpc();
     const feed = newFeed(rpc);

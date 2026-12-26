@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // ============================================================
-// tool-message-label.test.ts —— 工具卡 label 行尾缀渲染回归（cr-1985 验收修复 S1-1）
+// tool-message-label.test.ts —— 工具卡 label 行尾缀渲染
 //
-// 根因：diff-stat「+N -M」/ 耗时 / write·search 直达提示作为默认插槽内容放进
-// kit CollapseLabel，而 CollapseLabel 只渲染 #meta / #controls——Vue 对未渲染的
-// 默认插槽静默丢弃，尾缀整段消失（当时无任何 ToolMessage 渲染测试，全绿漏网）。
-// 修复：外包 <template #meta>。本文件挂真实 ToolMessage（pinia——useUiStore 在
-// setup 期取用），断言尾缀在 label 根元素内渲染且位于标题之后。
+// 约束：diff-stat「+N -M」/ 耗时 / write·search 直达提示经 kit CollapseLabel
+// 的 #meta 槽位渲染在标题之后。CollapseLabel 只渲染 #meta / #controls，放进默认
+// 插槽会被 Vue 静默丢弃——尾缀必须外包 <template #meta>。
+// 本文件挂真实 ToolMessage（pinia——useUiStore 在 setup 期取用），断言尾缀在
+// label 根元素内渲染且位于标题之后。
 // ============================================================
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, h } from 'vue';
@@ -32,7 +32,7 @@ function mountTool(message: Partial<ChatMessage> & { durationMs?: number }) {
 
 const classOrder = (el: Element) => Array.from(el.children).map((c) => c.getAttribute('class') ?? '');
 
-describe('ToolMessage label 尾缀（cr-1985 验收 S1-1）', () => {
+describe('ToolMessage label 尾缀', () => {
   it('edit 结果带行变更统计 + ≥1s 耗时：+N -M 与耗时尾缀都渲染在 label 行内', () => {
     const root = mountTool({
       toolName: 'edit', name: 'edit',

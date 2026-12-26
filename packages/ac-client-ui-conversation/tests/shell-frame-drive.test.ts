@@ -1,13 +1,12 @@
 // ============================================================
-// shell-frame-drive.test.ts —— P4-2 跟随引擎由调度器驱动（cr-1287）
+// shell-frame-drive.test.ts —— 跟随引擎由调度器驱动
 //
-// §四 P4-2 测试标准「流式回归（useChatShell 测试族）」：滚动引擎从
-// 自持 rAF 链改为调度器 scroll 阶段驱动后，行为语义零变化——
+// 滚动引擎由调度器 scroll 阶段驱动，行为语义：
 //   · 贴底小增量当帧直接吸收（不跳变、不多帧延迟）；
 //   · 整卡上屏走缓动段平滑揭示；
-//   · 贴底静默后引擎停机（释放持帧，调度循环不再空转）；
+//   · 贴底静默后引擎停机（释放持帧，调度循环不空转）；
 //   · 用户上翻让位（不把视口拉回底部）；
-//   · 发送瞬达（cr-1536）：scrollToBottom('snap') 立即贴底（上翻态亦回底），
+//   · 发送瞬达：scrollToBottom('snap') 立即贴底（上翻态亦回底），
 //     窗口期内增长持续瞬达；窗口过期回到常规分流。
 // 容器为 stub 元素（node 无 DOM）：scrollTop 赋值按最大滚动值钳制，
 // 与浏览器行为一致。fake timers 一并接管 performance（缓动按 dt 推进）。
@@ -55,7 +54,7 @@ function mount(el: StubEl, signal: { value: readonly [number, number] }) {
   return { scope, api };
 }
 
-describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
+describe('跟随引擎：调度器 scroll 阶段驱动', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
     resetFrameScheduler();
@@ -109,7 +108,7 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     scope.stop();
   });
 
-  it('连续生长流中的整卡上屏（cr-1537）→ 直接贴底，不切缓动（矮卡不再被吞）', async () => {
+  it('连续生长流中的整卡上屏 → 直接贴底，不切缓动（矮卡不被吞）', async () => {
     const el = makeEl(1000);
     el.scrollTop = 600;
     const signal = ref<readonly [number, number]>([0, 0]);
@@ -127,7 +126,7 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     scope.stop();
   });
 
-  it('贴底静默后引擎停机：调度循环不再空转（持帧释放）', async () => {
+  it('贴底静默后引擎停机：调度循环不空转（持帧释放）', async () => {
     const el = makeEl(1000);
     el.scrollTop = 600;
     const signal = ref<readonly [number, number]>([0, 0]);
@@ -139,7 +138,7 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     await frames(120); // 越过 FOLLOW_IDLE_MS(1200ms) 静默窗
     const settled = frameStats().frames;
     await frames(10);
-    expect(frameStats().frames).toBe(settled); // 停机后不再耗帧
+    expect(frameStats().frames).toBe(settled); // 停机后不耗帧
     scope.stop();
   });
 
@@ -162,7 +161,7 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     scope.stop();
   });
 
-  it('发送瞬达（cr-1536）：上翻态发送 → 同步立即贴底不缓动，窗口内增长持续瞬达', async () => {
+  it('发送瞬达：上翻态发送 → 同步立即贴底不缓动，窗口内增长持续瞬达', async () => {
     const el = makeEl(1000);
     el.scrollTop = 600;
     const signal = ref<readonly [number, number]>([0, 0]);
@@ -201,7 +200,7 @@ describe('P4-2 跟随引擎：调度器 scroll 阶段驱动', () => {
     scope.stop();
   });
 
-  it('发送瞬达窗口内用户上滚 → 让位优先（窗口撤销，不再拉回底部）', async () => {
+  it('发送瞬达窗口内用户上滚 → 让位优先（窗口撤销，不拉回底部）', async () => {
     const el = makeEl(1000);
     el.scrollTop = 600;
     const signal = ref<readonly [number, number]>([0, 0]);

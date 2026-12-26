@@ -1,8 +1,8 @@
-// packages/ac-client-ui-conversation/tests/event-line-expand.test.ts —— 事件行「单行省略 + 点击弹窗全文」判据（cr-1820）
+// packages/ac-client-ui-conversation/tests/event-line-expand.test.ts —— 事件行「单行省略 + 点击弹窗全文」判据
 import { describe, it, expect } from 'vitest';
 import { eventLineExpandable } from '../client/format.ts';
 
-describe('eventLineExpandable（cr-1820 事件行长行判据）', () => {
+describe('eventLineExpandable（事件行长行判据）', () => {
   it('短单行（≤60 字、无换行）→ 纯文本分隔，不走可点形态', () => {
     expect(eventLineExpandable('[定时唤醒] 每日站会提醒')).toBe(false);
     expect(eventLineExpandable('x'.repeat(60))).toBe(false);

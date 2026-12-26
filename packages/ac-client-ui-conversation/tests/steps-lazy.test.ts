@@ -1,5 +1,5 @@
 // ============================================================
-// steps-lazy.test.ts —— cr-1511：步懒加载换身（session/steps → 摘要行换全量）
+// steps-lazy.test.ts —— 步懒加载换身（session/steps → 摘要行换全量）
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
@@ -9,7 +9,7 @@ beforeAll(async () => { feedCore = await import('../client/feed-core.ts'); });
 
 const DIALOG = 'pair:alpha|user';
 
-describe('cr-1511 loadRunSteps：摘要行按 run 拉全量换身', () => {
+describe('loadRunSteps：摘要行按 run 拉全量换身', () => {
   it('assistant 行换 content/thinking/arguments，tool 行换 content；清 stepsLazy；无摘要行时零请求', async () => {
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const rpc = {

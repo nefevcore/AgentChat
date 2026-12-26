@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agents-core —— AgentConfig 契约 owning 纯库（R-6 直读）
+// ac-agents-core —— AgentConfig 契约 owning 纯库
 //
 // 职责（host-shell-row-manifest.md 纯库表）：AgentConfig 契约 owning +
 // 词汇纯函数 + agents/<id>/ 树直读 + children 嵌套解析。消费面：壳 run
@@ -17,4 +17,4 @@ export * from './config-chain.ts';
 export * from './write.ts';
 export * from './fixture.ts';
 export * from './auth-shape.ts';
-export * from './shares.ts'; // 文件共享授予（cr-1654）
+export * from './shares.ts'; // 文件共享授予

@@ -1,8 +1,8 @@
 // ============================================================
-// draft-single.test.ts —— 单例草稿态（cr-894 幻影壳层退役）board
-// 服务面单测：startDraft（唯一草稿 / 身份初值取默认会话设置 cr-1689 / 零 RPC）/ dispatchDraft
-//（首发签发 id + 失败留存同 id 重试 + 真值接管 + 会话键搬运 cr-1084）/
-// discardDraft / 留存恢复 + 真值接管清理（cr-849 同义收敛）。
+// draft-single.test.ts —— 单例草稿态 board
+// 服务面单测：startDraft（唯一草稿 / 身份初值取默认会话设置 / 零 RPC）/ dispatchDraft
+//（首发签发 id + 失败留存同 id 重试 + 真值接管）/
+// discardDraft / 留存恢复 + 真值接管清理。
 // 桩 = 真 cordis Context + 手挂最小 ClientContext 面（同款姿势）。
 // ============================================================
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
@@ -53,7 +53,7 @@ function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
     onOpen: undefined,
     call: async (method: string, params: unknown) => {
       rpcCalls.push({ method, params: params as Record<string, unknown> });
-      // cr-1774 分页桩：limit 在场 → 按 offset 截页 + total/hasMore；缺席 = 全量（旧契约）
+      // 分页桩：limit 在场 → 按 offset 截页 + total/hasMore；缺席 = 全量（旧契约）
       if (method === 'singles/list') {
         const p = params as { limit?: number; offset?: number; query?: string };
         const all = boardTrueListRef.value as Array<Record<string, unknown> & { title?: string }>;
@@ -100,8 +100,8 @@ beforeEach(() => {
   rosterCleared = 0;
 });
 
-describe('单例草稿态（cr-894）', () => {
-  it('startDraft：零 RPC 即进入草稿位（哨兵 id 激活）；身份初值 = 默认会话设置（cr-1689：不再继承上次会话）；重复 start = 回到同一草稿，改过的身份不回跳', () => {
+describe('单例草稿态', () => {
+  it('startDraft：零 RPC 即进入草稿位（哨兵 id 激活）；身份初值 = 默认会话设置（不继承上次会话）；重复 start = 回到同一草稿，改过的身份不回跳', () => {
     const { board, activeSingleId } = makeBoard();
     const v = board.startDraft();
     expect(rpcCalls).toHaveLength(0);
@@ -118,7 +118,7 @@ describe('单例草稿态（cr-894）', () => {
     expect(board.pending.value).toMatchObject({ agentId: 'beta', model: 'gpt-x' });
   });
 
-  it('草稿不占列表行（activeSingles = 真值）；activeSingle 经哨兵可见；title 不从草稿正文派生（cr-937：正文预览不得顶掉「新会话」）', () => {
+  it('草稿不占列表行（activeSingles = 真值）；activeSingle 经哨兵可见；title 不从草稿正文派生（正文预览不得顶掉「新会话」）', () => {
     const { board } = makeBoard();
     parkDraft('single:' + PENDING_SINGLE_ID, '第一行草稿');
     board.startDraft();
@@ -128,7 +128,7 @@ describe('单例草稿态（cr-894）', () => {
   });
 
   it('dispatchDraft：首发签发 id；create 带同 id；成功后草稿退役 + 切到真值行', async () => {
-    storage.setItem('agentchat.sessionDefaults', JSON.stringify({"agentId":"alpha","workspaceId":"ws1"})); // 身份初值取默认会话设置（cr-1689）
+    storage.setItem('agentchat.sessionDefaults', JSON.stringify({"agentId":"alpha","workspaceId":"ws1"})); // 身份初值取默认会话设置
     const { board, activeSingleId } = makeBoard();
     board.startDraft();
     await board.dispatchDraft();
@@ -141,16 +141,16 @@ describe('单例草稿态（cr-894）', () => {
     expect(activeSingleId.value).toBe(created.id); // 真值行接管
   });
 
-  it('cr-1093 草稿物化零 conv-settings 写：会话键归 ChatInput 发送链（暂存面已退役）', async () => {
+  it('草稿物化零 conv-settings 写：会话键归 ChatInput 发送链', async () => {
     const { board } = makeBoard();
     board.startDraft();
     await board.dispatchDraft();
-    // 物化不再搬运会话键——写发生在 ChatInput.flushConvSettings（表单脏值一次 patch）
+    // 物化不搬运会话键——写发生在 ChatInput.flushConvSettings（表单脏值一次 patch）
     expect(rpcCalls.filter(c => c.method === 'conv-settings/set')).toHaveLength(0);
     expect(board.pending.value).toBeNull(); // 草稿照常退役
   });
 
-  it('cr-1093 草稿留存形状不含 convOverrides；存量草稿带该字段读侧忽略', () => {
+  it('草稿留存形状不含 convOverrides；存量草稿带该字段读侧忽略', () => {
     const { board } = makeBoard();
     board.startDraft();
     expect(loadPending()).not.toHaveProperty('convOverrides');
@@ -184,7 +184,7 @@ describe('单例草稿态（cr-894）', () => {
     expect(board.pending.value).toBeNull(); // 成功退役
   });
 
-  it('留存恢复 + 真值接管清理：pendingId 已在服务端 → refresh 退役（cr-849 同义）', async () => {
+  it('留存恢复 + 真值接管清理：pendingId 已在服务端 → refresh 退役', async () => {
     const { board } = makeBoard();
     board.startDraft();
     // 模拟：create 实际成功但响应丢失（pendingId 留存，服务端已有同 id 真值）
@@ -217,18 +217,18 @@ describe('单例草稿态（cr-894）', () => {
     expect(board.pending.value).toMatchObject({ agentId: 'alpha', model: 'gpt-x' });
   });
 
-  it('cr-937 串台防线：dispatchDraft 成功退役时清哨兵正文位——下一个新会话 takeDraft 哨兵键取空', async () => {
+  it('串台防线：dispatchDraft 成功退役时清哨兵正文位——下一个新会话 takeDraft 哨兵键取空', async () => {
     const { board, activeSingleId } = makeBoard();
     board.startDraft();
     parkDraft('single:' + PENDING_SINGLE_ID, '会话 1 的首发正文'); // 模拟发送链 watcher/兜底回写哨兵键
     await board.dispatchDraft();
     expect(board.pending.value).toBeNull();
-    expect(takeDraft('single:' + PENDING_SINGLE_ID)).toBe(''); // 哨兵位已清——新会话 2 不再串台
+    expect(takeDraft('single:' + PENDING_SINGLE_ID)).toBe(''); // 哨兵位已清——新会话 2 不串台
     expect(JSON.parse(storage.getItem('agentchat.drafts')!)).toEqual([]); // 留存层同步清
     expect(activeSingleId.value).toMatch(/^[0-9a-f]{8}-/); // 已切真值行
   });
 
-  it('cr-937 串台防线：真值帧对账（mergeUpdate created）同样清哨兵正文位', async () => {
+  it('串台防线：真值帧对账（mergeUpdate created）同样清哨兵正文位', async () => {
     const { board } = makeBoard();
     await board.refresh(); // 外部帧路径有未装载守卫（!loaded 提前返回）——真世界 board 恒已装载
     board.startDraft();
@@ -243,8 +243,8 @@ describe('单例草稿态（cr-894）', () => {
     expect(takeDraft('single:' + PENDING_SINGLE_ID)).toBe(''); // 哨兵位已清
   });
 
-  it('cr-1058 哨兵对拍：conversation 内联副本（ChatInput）与 pending.ts 本体一致——防双源漂移', async () => {
-    // conversation 侧字面量内联（跨包值导入会造 bundle 模块环——cr-1058 踩坑），
+  it('哨兵对拍：conversation 内联副本（ChatInput）与 pending.ts 本体一致——防双源漂移', async () => {
+    // conversation 侧字面量内联（跨包值导入会造 bundle 模块环），
     // 漂移即门禁失效；此处静态对拍：读源断言内联值与本模块导出一致。
     const { readFileSync } = await import('node:fs');
     const { fileURLToPath } = await import('node:url');
@@ -252,21 +252,21 @@ describe('单例草稿态（cr-894）', () => {
     expect(src).toContain("const PENDING_SINGLE_ID = '" + PENDING_SINGLE_ID + "'");
   });
 
-  it('cr-1060 草稿派发判据对拍：ChatInput 发送面只认哨兵位（props.single.id === 哨兵），不认全局草稿态——切离草稿位后发送不得派发新会话', async () => {
+  it('草稿派发判据对拍：ChatInput 发送面只认哨兵位（props.single.id === 哨兵），不认全局草稿态——切离草稿位后发送不得派发新会话', async () => {
     // 判据在 ChatInput.vue 发送面（send/sendNow 共用的 prepareSend）；此处静态
-    // 对拍（与 cr-1058 同款手法）：断言判据带哨兵 id 比较——只看 isPending()
-    // 的旧判据（props.single && isPending()）会在「草稿留存 + 切去其他会话」时
+    // 对拍手法（静态读源）：断言判据带哨兵 id 比较——只看 isPending() 的判据
+    // （props.single && isPending()）会在「草稿留存 + 切去其他会话」时
     // 把别的会话的发送误派发成新会话。
     const { readFileSync } = await import('node:fs');
     const { fileURLToPath } = await import('node:url');
     const src = readFileSync(fileURLToPath(new URL('../../ac-client-ui-conversation/client/ChatInput.vue', import.meta.url)), 'utf8');
-    // 两处（cr-1093 起）：prepareSend 的发送判据（send/sendNow 共用一处）
+    // 两处：prepareSend 的发送判据（send/sendNow 共用一处）
     // + onDraft 草稿位判定（草稿位跳过服务端回读用）
     expect((src.match(/props\.single\?\.id === PENDING_SINGLE_ID && singlesBoard\?\.isPending\(\)/g) ?? []).length).toBe(2);
     expect(src).not.toContain('props.single && singlesBoard?.isPending()');
   });
 
-  it('cr-1058 草稿工作区三态：未选择（undefined）与显式未分组（\'\'）分流保留——门禁判据', async () => {
+  it('草稿工作区三态：未选择（undefined）与显式未分组（\'\'）分流保留——门禁判据', async () => {
     const { board } = makeBoard();
     board.startDraft();
     // 未选择：键缺席（undefined）——fresh 门禁锁输入
@@ -276,7 +276,7 @@ describe('单例草稿态（cr-894）', () => {
     await board.updateSession(PENDING_SINGLE_ID, { workspaceId: '' });
     expect(board.pending.value?.workspaceId).toBe('');
     expect(board.activeSingle.value?.workspaceId).toBe('');
-    // 留存往返：'' 不丢（loadPending 不再过滤空串）
+    // 留存往返：'' 不丢（loadPending 保留空串——区别于 undefined）
     const restored = loadPending();
     expect(restored?.workspaceId).toBe('');
     // 挂指定工作区
@@ -285,7 +285,7 @@ describe('单例草稿态（cr-894）', () => {
   });
 
   it('留存：刷新形态（新 board 实例）后 loadPending 恢复', () => {
-    storage.setItem('agentchat.sessionDefaults', JSON.stringify({"agentId":"alpha"})); // 身份初值取默认会话设置（cr-1689）
+    storage.setItem('agentchat.sessionDefaults', JSON.stringify({"agentId":"alpha"})); // 身份初值取默认会话设置
     const { board } = makeBoard();
     board.startDraft();
     expect(storage.getItem('agentchat.pendingSingle')).toContain('alpha');
@@ -316,7 +316,7 @@ async function makeBoardWithWorkspaces(ids: string[]) {
   return made;
 }
 
-describe('默认会话设置继承（cr-1689：新会话不再继承上次会话）', () => {
+describe('默认会话设置继承（新会话不继承上次会话）', () => {
   const KEY = 'agentchat.sessionDefaults';
   const session = (id: string, workspaceId?: string) => ({
     id, status: 'active', agentId: '', ...(workspaceId ? { workspaceId } : {}),
@@ -334,7 +334,7 @@ describe('默认会话设置继承（cr-1689：新会话不再继承上次会话
     expect(board.pending.value).toMatchObject({ agentId: 'alpha', model: 'gpt-x', workspaceId: 'ws1' });
   });
 
-  it('工作区落点三级：入口显式 > 默认设置 > 当前所在会话的工作区；三级皆无 = 未选择（fresh 门禁，cr-1058）', async () => {
+  it('工作区落点三级：入口显式 > 默认设置 > 当前所在会话的工作区；三级皆无 = 未选择（fresh 门禁）', async () => {
     storage.setItem(KEY, JSON.stringify({ workspaceId: 'ws-default' }));
     const { board, activeSingleId } = makeBoard();
     boardTrueListRef.value = [session('s1', 'ws-selected')];
@@ -399,12 +399,12 @@ describe('默认会话设置继承（cr-1689：新会话不再继承上次会话
 
   it('空壳草稿（空正文、无续发 id）视同无草稿：新建照常套默认会话设置——不让遗留空草稿挡住「新增从默认设置继承」', () => {
     const { board } = makeBoard();
-    board.startDraft(); // 升级前遗留 / 上次点了新增没写的空草稿
+    board.startDraft(); // 上次点了新增没写的空草稿
     expect(board.pending.value?.agentId).toBe('');
     storage.setItem(KEY, JSON.stringify({ agentId: 'alpha', workspaceId: 'ws-default' }));
     board.startDraft({ inheritWorkspaceOfSelected: true });
     expect(board.pending.value).toMatchObject({ agentId: 'alpha', workspaceId: 'ws-default' });
-    parkDraft('single:' + PENDING_SINGLE_ID, '写了半截'); // 有正文后：身份保持，不再重建
+    parkDraft('single:' + PENDING_SINGLE_ID, '写了半截'); // 有正文后：身份保持，不重建
     storage.setItem(KEY, JSON.stringify({ agentId: 'gamma' }));
     board.startDraft();
     expect(board.pending.value?.agentId).toBe('alpha');
@@ -417,7 +417,7 @@ describe('默认会话设置继承（cr-1689：新会话不再继承上次会话
     expect(board.startDraft().draftEpoch).toBe(e0! + 1); // 有实义：回到它，不重建
   });
 
-  it('新建入口不再透传上次会话选择：SessionList 只交代入口工作区上下文（静态对拍）', async () => {
+  it('新建入口只交代入口工作区上下文、不透传上次会话选择：SessionList 静态对拍', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../client/SessionList.vue', import.meta.url), 'utf8');
     expect(src).not.toContain('ComposePrefs');
@@ -425,7 +425,7 @@ describe('默认会话设置继承（cr-1689：新会话不再继承上次会话
     expect(src).toContain(': { inheritWorkspaceOfSelected: true });');
   });
 });
-describe('refresh 在途共享（cr-980 perf #4）', () => {
+describe('refresh 在途共享', () => {
   it('refreshFlight 用例：并发 refresh 只发一趟 singles/list', async () => {
     const { board } = makeBoard();
     // 首轮装载（顺带把桩数据源置非空）
@@ -441,7 +441,7 @@ describe('refresh 在途共享（cr-980 perf #4）', () => {
   });
 });
 
-describe('分页 + presence（cr-1774）', () => {
+describe('分页 + presence', () => {
   const mk = (i: number): Record<string, unknown> => ({ id: 's' + String(i).padStart(2, '0'), status: 'active', title: '会话 ' + i, createdAt: '2026-11-10T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z' });
 
   it('refresh 只拉首页（limit=SINGLES_FIRST_PAGE）+ singles/ids 并行；hasMore 随响应', async () => {
@@ -467,7 +467,7 @@ describe('分页 + presence（cr-1774）', () => {
     expect(moreCall.params).toMatchObject({ limit: 100, offset: 100 });
     expect(board.singles.value).toHaveLength(150);
     expect(board.hasMore.value).toBe(false);
-    expect(await board.loadMore()).toBe(false); // 到底 no-op，不再发请求
+    expect(await board.loadMore()).toBe(false); // 到底 no-op，不发请求
     expect(rpcCalls.filter((c) => c.method === 'singles/list')).toHaveLength(2);
   });
 
@@ -504,12 +504,11 @@ describe('分页 + presence（cr-1774）', () => {
   });
 });
 
-describe('面板入口策略 enterDefault（cr-1896 / cr-1897）：进会话列表面板 → 主区落会话列表域', () => {
+describe('面板入口策略 enterDefault：进会话列表面板 → 主区落会话列表域', () => {
   // 壳 meta.enter 契约的会话域落点。域归属按会话身份（isUserSingle）：判定会话
   //（agent:inbound-<key>）/ 任务会话（agent:<id>）属前台域——从前台切到会话列表不算「已在
-  // 本域」（cr-1897 修复：此前按「任意可渲染独立会话」判，停在判定会话）。落点（用户裁决）：
-  // 实义草稿 → 上一次用户会话（域内记录 agentchat.lastUserSingle）→ fresh。不让位
-  // agent/group 恢复链（进面板 = 用户明确要会话域）
+  // 本域」。落点：实义草稿 → 上一次用户会话（域内记录 agentchat.lastUserSingle）→ fresh。
+  // 不让位 agent/group 恢复链（进面板 = 用户明确要会话域）
   const session = (id: string, origin?: string) => ({
     id, status: 'active', title: '会话 ' + id, ...(origin ? { origin } : {}),
     createdAt: '2026-11-10T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z',
@@ -576,7 +575,7 @@ describe('面板入口策略 enterDefault（cr-1896 / cr-1897）：进会话列�
     expect(storage.getItem('agentchat.lastUserSingle')).toBeNull();
   });
 
-  it('上下文指向前缀外用户会话而列表行缺席（主区空态，cr-1774）→ 按 id 重物化：singles/get → 并入列表 → 该会话可渲染', async () => {
+  it('上下文指向前缀外用户会话而列表行缺席（主区空态）→ 按 id 重物化：singles/get → 并入列表 → 该会话可渲染', async () => {
     boardTrueListRef.value = [session('s1')];
     singleGetRef.value = [session('s149')];
     const { board, activeSingleId } = makeBoard();
@@ -589,7 +588,7 @@ describe('面板入口策略 enterDefault（cr-1896 / cr-1897）：进会话列�
     expect(activeSingleId.value).toBe('s149');
   });
 
-  it('openDefaultSingle 每 board 只跑一次（cr-1896）：壳重挂载再调不动选中——前缀外会话被刷新挤掉后不被恢复链顶到「最近会话」', async () => {
+  it('openDefaultSingle 每 board 只跑一次：壳重挂载再调不动选中——前缀外会话被刷新挤掉后不被恢复链顶到「最近会话」', async () => {
     boardTrueListRef.value = [session('s1')];
     singleGetRef.value = [session('s-deep')];
     const { board, activeSingleId } = makeBoard();
@@ -618,7 +617,7 @@ describe('面板入口策略 enterDefault（cr-1896 / cr-1897）：进会话列�
   });
 });
 
-describe('刷新不挤掉选中的前缀外会话（cr-1996）', () => {
+describe('刷新不挤掉选中的前缀外会话', () => {
   // 页内全量刷新 / 宿主换代都走 singleBoard.refresh——首页前缀替换会让已物化
   // 进列表的当前会话行缺席（activeSingle 找不到行 → 主区空态：用户正看的会话
   // 一点刷新就没了）。刷新自身保证「选中会话行在场」：旧列表有该行即并回。
@@ -632,7 +631,7 @@ describe('刷新不挤掉选中的前缀外会话（cr-1996）', () => {
     singleGetRef.value = [session('s-deep')];
     const { board, activeSingleId } = makeBoard();
     await board.refresh();
-    board.selectSingle('s-deep'); // 前缀外：按 id 物化并入列表（cr-1774）
+    board.selectSingle('s-deep'); // 前缀外：按 id 物化并入列表
     await new Promise((r) => setTimeout(r, 0));
     expect(board.activeSingle.value?.id).toBe('s-deep');
     rpcCalls.length = 0;

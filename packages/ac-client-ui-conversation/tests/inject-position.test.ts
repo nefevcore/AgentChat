@@ -1,15 +1,14 @@
 // ============================================================
-// inject-position.test.ts —— 注入行落位（cr-707 双面回归）
+// inject-position.test.ts —— 注入行落位
 //
-// 用户实测两症状：
-//   ① 直播：注入卡「会挂到倒数第二」——首屏合并把直播行整体押在历史块
-//      之后（mergeTimeOrdered 修）；
-//   ② 刷新：「已发起提问 / 已收到用户回答」整条消失——宿主读面此前不过
-//      滤式投影注入行（context 行 → 注入卡，落回真序位；直播行与刷新行
-//      按 injectionId 同锚去重）。
+// 两个锁定点：
+//   ① 直播：首屏合并不得把直播注入行整体押在历史块之后
+//      （mergeTimeOrdered 按时间序归位）；
+//   ② 刷新：注入行经宿主读面投影（context 行 → 注入卡）落回真序位，
+//      直播行与刷新行按 injectionId 同锚去重。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-// cr-765 #6 回归（尾部注入 / 首条注入降级 / 归属透传——见末段 describe）
+// 尾部注入 / 首条注入降级 / 归属透传（见末段 describe）
 import { mergeTimeOrdered, mergeHistoryPage, buildTurns } from '../client/feed.ts';
 import { toHistoryMessages } from '../client/historyApi.ts';
 
@@ -24,7 +23,7 @@ const liveInject = (anchor: string, ts: number) => ({
   persistedMsgId: anchor, source: { kind: 'durable-interaction' },
 } as never);
 
-describe('mergeTimeOrdered：首屏合并按时间序（直播注入行不再被顶到末尾）', () => {
+describe('mergeTimeOrdered：首屏合并按时间序（直播注入行不被顶到末尾）', () => {
   it('直播尾里的注入行（ts 居中）仍落在历史块中间——不在尾部', () => {
     // 历史块：注入发生前的两步（后端 ts）
     const history = [step('h1', 1000), step('h2', 2000)] as never[];
@@ -82,8 +81,8 @@ describe('刷新回放：context 行 → 注入卡（真序位 + label 直出）
   });
 });
 
-describe('cr-765 #6：注入挂轮归属与尾挂', () => {
-  it('尾挂：收尾时 pendingInjects 挂最后 agent 轮尾部（afterStep = steps.length）——不再降级 system 空轮', () => {
+describe('注入挂轮归属与尾挂', () => {
+  it('尾挂：收尾时 pendingInjects 挂最后 agent 轮尾部（afterStep = steps.length）——不降级 system 空轮', () => {
     // 一个 agent 轮（2 步）已收束，之后注入落账（无后续 agent 轮）
     const msgs = [
       step('h1', 1000), step('h2', 2000),

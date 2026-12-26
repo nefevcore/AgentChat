@@ -1,4 +1,4 @@
-// 探针（cr-1530）：直播期 run_code 子调用卡的渲染序——宿主 tool 行后紧跟其
+// 探针：直播期 run_code 子调用卡的渲染序——宿主 tool 行后紧跟其
 // 子调用行（与历史账本落序同形，TurnDisplayItem 按 step.tools 顺序平铺），
 // 流式轮不分段（shownSteps 取全量）。经 buildTurns + chainSteps 断言。
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -17,7 +17,7 @@ const CONV = 'alpha~user';
 const DIALOG = 'pair:alpha|user';
 const meta = { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' };
 
-describe('直播期子调用卡序（cr-1530）', () => {
+describe('直播期子调用卡序', () => {
   it('宿主 → 子调用 1（running）→ 子调用 2（终值）按序紧跟宿主；流式轮 chainSteps 全量', () => {
     const f = feedCore.createFeedCore(offlineRpc as never, () => new RosterCore());
     f.init();

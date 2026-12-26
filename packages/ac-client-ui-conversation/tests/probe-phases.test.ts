@@ -26,7 +26,7 @@ function st(feed: any) {
   return runStatus.deriveRunStatus(feed.getDialog(DIALOG as never), '', 'info').kind;
 }
 
-describe('agentic run 全相位状态序列（cr-744 回归）', () => {
+describe('agentic run 全相位状态序列', () => {
   it('唤醒→API→思考→工具→API→回复→收束，各相位正确', () => {
     const feed = newFeed();
     feed.init();
@@ -48,7 +48,7 @@ describe('agentic run 全相位状态序列（cr-744 回归）', () => {
     seq.push(st(feed)); // tooling（步间工具执行窗口——载体已关、tool 行在途）
     feed.ingestFrame('tool/result', [{ agent: 'alpha', conversationId: CONV, run: 'r1', toolCallId: 'tc1', result: { ok: true, output: '内容' } }]);
     seq.push(st(feed)); // tooling（最短转圈延迟窗内 isStreaming 未清）
-    // 新步空占位（step-started 退役后的等价物：带 stepId 的空载荷 delta 惰性建卡）
+    // 新步空占位：带 stepId 的空载荷 delta 惰性建卡
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1', stepId: 'r1:1' } }, {}]);
     seq.push(st(feed)); // calling（新步空占位——不为历史工具残留卡 tooling）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId: 'r1', stepId: 'r1:1' } }, { delta: '回复' }]);

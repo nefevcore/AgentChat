@@ -1,8 +1,8 @@
 // ============================================================
-// identity-throughput.test.ts —— 身份贯通键控链路验证（2026-09-24 根治批）
+// identity-throughput.test.ts —— 身份贯通键控链路验证
 // 后端 runId/stepId 发证 → 流式帧按键路由 → subcall 宿主精确匹配 →
 // mergeHistory 键控对齐 → turn 前缀身份复用。含缺键回落启发式的兼容面。
-// cr-976 B 案帧词汇：步收束 = step/journaled（相位行批 + seq 锚）、
+// 帧词汇：步收束 = step/journaled（相位行批 + seq 锚）、
 // 工具终值 = tool/result、run 收束 = run/settled。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -33,7 +33,7 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     const runId = 'run-x1';
     // run-started（sender=user 的直答会话）
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
-    // step 0（首个带 stepId 的 delta 惰性建卡——step-started 退役）
+    // step 0（首个带 stepId 的 delta 惰性建卡）
     feed.ingestFrame('llm/delta', [{ model: 'm', meta: { agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user', runId, stepId: `${runId}:0` } }, { delta: '第一步' }]);
     feed.ingestFrame('step/journaled', [{ agent: 'alpha', conversationId: CONV, run: runId, step: 0, stepId: `${runId}:0`, seq: 10, rows: [{ type: 'step/content', text: '第一步', timestamp: 1 }, { type: 'step/tool-call', toolCallId: 'tc1', name: 'read', arguments: '{}', timestamp: 1 }] }]);
     // step 1（工具执行窗口后——新步 delta 惰性建新载体）
@@ -71,7 +71,7 @@ describe('身份贯通：流式帧按 stepId 键控路由', () => {
     expect(String(tc.result)).toContain('文件内容');
   });
 
-  it('缺键回落：无 stepId 的流式帧走 lastStreaming 路径不回归', () => {
+  it('缺键回落：无 stepId 的流式帧走 lastStreaming 路径', () => {
     const feed = newFeed();
     feed.ingestFrame('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
     // 键控 delta 建载体，随后 keyless delta（旧式帧）回落 lastStreaming 追加

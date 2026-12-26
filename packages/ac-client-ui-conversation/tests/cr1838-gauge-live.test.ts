@@ -1,8 +1,8 @@
 // ============================================================
-// cr1838-gauge-live.test.ts —— TokenGauge run 中在途估算与分区键（cr-1838）
+// TokenGauge run 中在途估算与分区键
 //
 // 实时占用 = 末步真实 prompt（usage-step 帧）+ 其后在途行的本地估算——
-// P+delta（cr-1194）的前端同构。本测锁定估算口径：只计采样点之后的行、
+// P+delta的前端同构。本测锁定估算口径：只计采样点之后的行、
 // 工具调用计名 + 参数、工具结果行只计 content（工具行 arguments 是同一调用
 // 的渲染副本，不计防双计）、注入体计 contextContent；以及分区键三形态。
 // ============================================================
@@ -13,7 +13,7 @@ import type { ChatMessage } from '../client/types.ts';
 
 const row = (p: Partial<ChatMessage>): ChatMessage => ({ id: 'x', role: 'agent', content: '', timestamp: 0, ...p });
 
-describe('inflightTokensSince（cr-1838 run 中在途行估算）', () => {
+describe('inflightTokensSince（run 中在途行估算）', () => {
   it('只计 from 之后的行：正文 + 思考 + 工具调用（名 + 参数）+ 工具结果 content + 注入体；工具行 arguments 不双计', () => {
     const rows = [
       row({ id: '1', content: '旧' }),
@@ -30,7 +30,7 @@ describe('inflightTokensSince（cr-1838 run 中在途行估算）', () => {
     expect(inflightTokensSince(rows, 0)).toBe(want + estimateTokens('旧'));
   });
 
-  it('cr-1856：直播行平铺 toolCall（{id,name,arguments}）与历史 OpenAI 形态同计；坏条目 / 坏行不炸（席位退位根因锁）', () => {
+  it('直播行平铺 toolCall（{id,name,arguments}）与历史 OpenAI 形态同计；坏条目 / 坏行不炸（不致席位退位）', () => {
     const live = row({ id: 'L', content: '', toolCalls: [
       { id: 'p1', name: 'read', arguments: {}, result: '', preparing: true, running: true } as never,
       { id: 'c2', type: 'function', function: { name: 'grep', arguments: '{"pattern":"x"}' } },
@@ -55,7 +55,7 @@ describe('inflightTokensSince（cr-1838 run 中在途行估算）', () => {
   });
 });
 
-describe('gaugeDialogIdOf（cr-1838 仪表分区键）', () => {
+describe('gaugeDialogIdOf（仪表分区键）', () => {
   it('single → single:<sid>；direct → viewer 对桶 pair 分区；群 / 无 Agent → null', () => {
     expect(gaugeDialogIdOf({ form: 'single', single: { id: 'sid-1' }, agentId: 'a1' })).toBe('single:sid-1');
     expect(gaugeDialogIdOf({ form: 'direct', agentId: 'a1' })).toBe(directDialog('a1'));

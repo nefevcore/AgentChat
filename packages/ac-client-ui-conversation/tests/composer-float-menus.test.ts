@@ -1,12 +1,11 @@
 // ============================================================
-// composer-float-menus.test.ts —— composer 下拉/提及弹层脱离栈层契约（cr-1539）
-// 根因：ChatInput 五处工具栏菜单与 @ 提及弹层原是 absolute 形态，锚在 .ui-dd /
-// .chat-input 内——stacking context 被锁死在 .composer-stack（z-index:10），菜单
-// 自写的 z-index 60..300 只在栈内比序；消息区滚离底部后「回到底部」按钮（z-50）
-// 等任何定位元素都压在它上面，栈的 overflow 祖先链又把越界部分裁掉。
-// 修复 = Teleport body + fixed 视口锚定（Select cr-175/184 同款），z 经 kit
-// float.ts hostZIndex（宿主层 + 1）。本测试锁死源码契约（纯源码对拍：布局量
-// 不到，断了就是肉眼才发现的回归）。
+// composer-float-menus.test.ts —— composer 下拉/提及弹层脱离栈层契约
+// 约束：菜单若锚在 .ui-dd / .chat-input 内，stacking context 就被锁死在
+// .composer-stack（z-index:10），自写 z-index 只在栈内比序；消息区滚离底部后
+// 「回到底部」按钮（z-50）等定位元素都会压在它上面，栈的 overflow 祖先链又
+// 裁掉越界部分。所以菜单 Teleport 到 body + fixed 视口锚定（与 Select 同款），
+// z 经 kit float.ts hostZIndex（宿主层 + 1）。本测试锁死源码契约（纯源码对拍：
+// 布局量不到，断了只能肉眼发现）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -17,18 +16,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 const input = readFileSync(join(here, '../client/ChatInput.vue'), 'utf8');
 const mention = readFileSync(join(here, '../client/InputMention.vue'), 'utf8');
 
-describe('会话头层级（cr-1541）', () => {
+describe('会话头层级', () => {
   const header = readFileSync(join(here, '../client/header/ConversationHeader.vue'), 'utf8');
 
-  it('.chat-header 显式 position:relative——z-index:100 不再依赖 flex item 特例', () => {
+  it('.chat-header 显式 position:relative——z-index:100 不依赖 flex item 特例', () => {
     const rule = header.match(/\.chat-header\s*\{[^}]*\}/)?.[0] ?? '';
     expect(rule).toMatch(/position:\s*relative/);
     expect(rule).toMatch(/z-index:\s*100/);
   });
 });
 
-describe('composer 下拉/提及弹层脱离栈层（cr-1539）', () => {
-  it('五处菜单全部 Teleport 到 body（不再有栈内 absolute 残留）', () => {
+describe('composer 下拉/提及弹层脱离栈层', () => {
+  it('五处菜单全部 Teleport 到 body（无栈内 absolute 菜单）', () => {
     // 五处菜单根：fresh ws / fresh agent / model / toolMode / experimental
     expect(input.match(/class="ui-dd-menu composer-menu"/g)?.length).toBe(5);
     expect(input.match(/<Teleport to="body">/g)?.length).toBe(6); // 5 菜单 + 1 提及
@@ -67,7 +66,7 @@ describe('composer 下拉/提及弹层脱离栈层（cr-1539）', () => {
     expect(input).not.toMatch(/\.chat-input \.ui-dd-menu/);
   });
 
-  it('@ 提及弹层：宿主 Teleport + 以输入卡为锚的 fixed 定位，InputMention 不再自定位', () => {
+  it('@ 提及弹层：宿主 Teleport + 以输入卡为锚的 fixed 定位，InputMention 不自定位', () => {
     expect(input).toContain(':style="mentionStyle"');
     expect(input).toMatch(/anchorY: down \? cr\.bottom : cr\.top/);
     expect(input).toMatch(/top: 'auto', bottom: \(window\.innerHeight - p\.anchorY \+ 8\) \+ 'px'/);

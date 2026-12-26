@@ -1,5 +1,5 @@
 // ============================================================
-// config-face.ts —— 全局配置面词汇（cr-564；契约抄主线 ac-web-api 的
+// config-face.ts —— 全局配置面词汇（契约抄主线 ac-web-api 的
 // config 段：白名单键 + 掩码 sanitize + 池凭据侧信道）
 //
 // 三件事，两条落盘单源：
@@ -26,10 +26,10 @@ import {
   type CredentialState,
 } from 'ac-credentials-core';
 
-/** 可写域集合（cr-1199 注册化）：事实源 = 各能力包 package.json
- *  ac.configDomains（「读面在哪，写面就归谁注册」——cr-1168 裁决），
- *  gen 聚合进 row-catalog.json 顶层 configDomains，消费面经 readCatalog
- *  取全集。缺席回退 = 空集（fail-closed：未注册即不可写）。 */
+/** 可写域集合：事实源 = 各能力包 package.json 的 ac.configDomains
+ *  （读面在哪，写面就归谁注册），gen 聚合进 row-catalog.json 顶层
+ *  configDomains，消费面经 readCatalog 取全集。
+ *  缺席回退 = 空集（fail-closed：未注册即不可写）。 */
 export type ConfigDomains = ReadonlySet<string>;
 
 /** 掩码值（与主线 API_KEY_MASK 同款：回传即「已设置」，回写则不动） */
@@ -37,8 +37,8 @@ export const API_KEY_MASK = '••••••••';
 
 /**
  * 池域 → 凭据 provider 前缀。credentialKey 全程大写铸造：
- * 'POOL:' + deepseek → __GLOBAL___POOL:DEEPSEEK_API_KEY（cutover 换轨后的
- * 盘上既有词汇，旧主线 ctx.credentials.setGlobal('pool:deepseek') 同形）。
+ * 'POOL:' + deepseek → __GLOBAL___POOL:DEEPSEEK_API_KEY（盘上既有词汇，
+ * 与 ctx.credentials.setGlobal('pool:deepseek') 同形）。
  */
 export const POOL_CRED_PREFIX: Record<string, string> = {
   llmProviders: 'POOL:',
@@ -50,7 +50,7 @@ export function poolProviderKey(domain: 'llm' | 'search', name: string): string 
   return (domain === 'search' ? POOL_CRED_PREFIX.searchProviders : POOL_CRED_PREFIX.llmProviders) + name;
 }
 
-/** locked 密文删除被拒的回传文案（cr-310 守卫——前端 toast） */
+/** locked 密文删除被拒的回传文案（守卫——前端 toast） */
 export function lockedCredentialWarning(name: string): string {
   return '连接 "' + name + '" 存有本机无法解密的密钥，已保留（换回原机名可恢复，或填入新 Key 覆盖）';
 }
@@ -116,7 +116,7 @@ export function sanitizeConfigValue(value: unknown): unknown {
   return out;
 }
 
-/** 读面深度脱敏：任何 *key / api_key / token / secret 字段一律打码（cr-562） */
+/** 读面深度脱敏：任何 *key / api_key / token / secret 字段一律打码 */
 export function maskSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(maskSecrets);
   if (value === null || typeof value !== 'object') return value;
@@ -134,7 +134,7 @@ const isEntry = (v: unknown): v is Record<string, unknown> => v !== null && type
  * 提取池条目 api_key 进凭据库并从返回值剥离（返回同形状值，可直接进
  * config.set）。current = 写前全量配置快照（改名迁移的旧名来源）。
  *
- * 改名迁移（主线 cr-21）：条目以掩码回传（= 保持凭据不变）但该名下无凭据、
+ * 改名迁移：条目以掩码回传（= 保持凭据不变）但该名下无凭据、
  * 且池中消失的旧名有凭据 → 搬迁旧名 → 新名。匹配规则 = 同字段同值（连接
  * 指纹）；指纹失配但消失的有凭据旧名唯一时同样迁移（单条目编辑弹窗一次
  * 只改一个名）；其余不迁移（fail-safe——删除条目走 llm/pool-credential
@@ -173,7 +173,7 @@ export function extractPoolCredentials(
       creds.set(provider, apiKey); // 新值 = 存
     } else if (apiKey === '' && creds.state(provider) === 'locked') {
       // 空串删除指令命中 locked 密文（换机后掩码回填 '' 的误删路径）——
-      // 密文在盘可恢复，保留不删（cr-310）：填新值保存即可覆盖自愈
+      // 密文在盘可恢复，保留不删：填新值保存即可覆盖自愈
       warnings.push(lockedCredentialWarning(name));
     } else if (typeof apiKey === 'string' && apiKey !== API_KEY_MASK) {
       creds.set(provider, ''); // 空串 = 删（locked 已在上面拦截）
@@ -228,7 +228,7 @@ export function writeConfigKey(
  * 删键后清理由此变空的祖先对象——路径建对象的逆操作：config/set 写深键时
  * 中途建 {}（ConfigService.set），删叶后不留空壳。空壳不是无害噪音：
  * 「已启用单元」类读面按 settings 下键集判定（Object.keys(config.settings)），
- * 空单元对象会被当成在场（cr-1684 面板「恢复缺省」实测留
+ * 空单元对象会被当成在场（面板「恢复缺省」会留下
  * settings.fileSnapshots = {}）。顶层域本身不删（域是在册可写域）；
  * 祖先仍有兄弟键即停。
  */
@@ -276,7 +276,7 @@ export function saveConfigDomains(face: ConfigFace, creds: PoolCredentialFace, d
 }
 
 /**
- * config/merge patch 写面（cr-1173——cr-1168 备案的 replace 陷阱收口）：
+ * config/merge patch 写面：
  * 只写 payload 在场的白名单域，**未涉及的域一律幸存**（与 config/save 的
  * 「缺键即删」互补）。探针/局部改配置的正路：读现值 → 改一个域 → merge，
  * 绝无「半个 config.json 顶掉全量」的事故面。域内语义仍是整域替换

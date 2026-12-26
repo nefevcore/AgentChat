@@ -1,11 +1,11 @@
 // ============================================================
-// cr2044-single-identity.test.ts —— single 会话发言人身份（cr-2044）
+// cr2044-single-identity.test.ts —— single 会话发言人身份
 //
-// 根因回放：single 分区的直播占位经 agentKeyOf 取身份，未登记时末位回落
+// 根因：single 分区的直播占位经 agentKeyOf 取身份，未登记时末位回落
 // session key（uuid）——后台 run 流进尚未打开的会话（定时 / 子 Agent / 别的
 // 标签页）时激活登记缺席，行 agent_id = uuid：名册查不到原样显示，与后来正确
 // 行在 buildTurns 按 agent_id 裂成两组；mergeHistory 在途保留 streamingTail 使
-// 页内刷新换不掉，此前只能 F5。
+// 页内刷新换不掉，只能 F5。
 // 锁定：
 //   ① 帧携带的 agentId 即身份源——未激活的 single 分区收帧，行 agent_id =
 //      帧 agent（不是 session key）；
@@ -51,7 +51,7 @@ const rows = (feed: ReturnType<typeof newFeed>) => feed.getRaw(DIALOG as never) 
 const delta = (meta: Record<string, unknown>, chunk: Record<string, unknown>) =>
   [{ model: 'm', meta: { conversationId: SID, sender: 'user', source: 'user', ...meta } }, chunk];
 
-describe('cr-2044 single 会话发言人身份', () => {
+describe('single 会话发言人身份', () => {
   it('未激活分区收帧：行 agent_id = 帧携带的 agent，而非 session key', () => {
     const feed = newFeed();
     feed.ingestFrame('llm/delta', delta({ agent: 'creator', runId: 'r1', stepId: 'r1:0' }, { delta: '后台跑' }));
@@ -70,7 +70,7 @@ describe('cr-2044 single 会话发言人身份', () => {
     const raw = rows(feed);
     expect(raw.some(m => m.agent_id === SID)).toBe(false);
     expect(raw.filter(m => m.role === 'agent').map(m => m.agent_id)).toEqual(['creator', 'creator']);
-    // 修前：两步 sender 异值被 buildTurns 拆成两组（uuid 名 + 正确名）；修后一轮
+    // 两步 sender 异值不被 buildTurns 拆成两组（uuid 名 + 正确名）——并回一轮
     const turns = feedMod.buildTurns(raw as never, false);
     expect(turns.map(t => t.agent_id)).toEqual(['creator']);
   });

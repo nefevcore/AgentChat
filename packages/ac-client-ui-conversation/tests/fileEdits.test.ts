@@ -1,11 +1,11 @@
 // ============================================================
 // ac-client-ui-conversation/tests/fileEdits.test.ts —— 文件编辑
-// 面板纯函数层验收
+// 面板纯函数层
 //
-// cr-1822 范式重构后本层只剩：extractFileEdits（消息流 → 事件，清单
+// 本层职责：extractFileEdits（消息流 → 事件，清单
 // 补全）/ sessionFilesOf（会话文件清单）/ buildVersions（版本链 → 节点）
 // / groupVersions（连续段）/ sessionDeltaOf（本会话净变更）/
-// timelineTruncation（GC 截断标注）。原重放族用例随实现一并退役。
+// timelineTruncation（GC 截断标注）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -59,7 +59,7 @@ describe('extractFileEdits —— 消息流 → 编辑事件', () => {
       ]),
     ];
     const ev = extractFileEdits(msgs);
-    // 宿主 run_code 不是编辑工具——跳过；子调用 edit 是——收录（diff 追踪修复的验收点）
+    // 宿主 run_code 不是编辑工具——跳过；子调用 edit 是——收录（diff 统计齐全）
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ tool: 'edit', path: 'src/a.ts', ok: true, added: 1, removed: 1 });
   });
@@ -115,7 +115,7 @@ describe('sessionFilesOf —— 会话文件清单（快照路径 ∪ 事件路�
   const ev = (path: string, timestamp: number, ok = true) =>
     ({ callId: `${path}-${timestamp}`, tool: 'edit', action: 'edit' as const, path, ok, agentId: 'a', timestamp });
 
-  it('快照路径胜出（绝对形态）；事件补计数 / 末次时刻；按文件基名字典序（cr-1841——时刻序会让清单随写入重排）', () => {
+  it('快照路径胜出（绝对形态）；事件补计数 / 末次时刻；按文件基名字典序（时刻序会让清单随写入重排）', () => {
     const list = sessionFilesOf(
       ['C:\\w\\b.ts', 'C:\\w\\a.ts', 'C:\\w\\z.ts'],
       [ev('C:/w/a.ts', 300), ev('C:/w/b.ts', 500), ev('C:/w/a.ts', 100), ev('src/c.ts', 400)],
@@ -139,7 +139,7 @@ describe('sessionFilesOf —— 会话文件清单（快照路径 ∪ 事件路�
   });
 });
 
-// ── 版本链 → 节点模型（cr-1822）──
+// ── 版本链 → 节点模型──
 /** 链条目构造（默认 = 带归因的写入，blob 在场） */
 function entry(over: Partial<VersionEntryLike> & { next: string }): VersionEntryLike {
   return {
@@ -231,7 +231,7 @@ describe('sessionDeltaOf —— 本会话净变更', () => {
   });
 });
 
-describe('fingerprint / sessionTitlesOf —— 行副文指纹 + 会话标题映射（cr-1823）', () => {
+describe('fingerprint / sessionTitlesOf —— 行副文指纹 + 会话标题映射', () => {
   it('指纹 = 内容哈希前 8 位（短哈希不补不长）', () => {
     expect(fingerprint('abcdef0123456789ffff')).toBe('abcdef01');
     expect(fingerprint('abc')).toBe('abc');
@@ -271,7 +271,7 @@ describe('timelineTruncation —— GC 截断标注', () => {
   });
 });
 
-describe('textLines —— 全文行数口径（cr-1827：概览徽章与右栏全文同源）', () => {
+describe('textLines —— 全文行数口径（概览徽章与右栏全文同源）', () => {
   it('尾随换行的末位空串不是真实行；无尾换行 / 空串 / 仅换行', () => {
     expect(textLines('a\nb\n')).toEqual(['a', 'b']);
     expect(textLines('a\nb')).toEqual(['a', 'b']);

@@ -1,8 +1,8 @@
 // ============================================================
-// regress-phase-window.test.ts —— 寿命修正回归（2026-09-24 精简审查发现）
+// regress-phase-window.test.ts —— 相位标志重置 / 窗口短路越界 / 上滚豁免行为用例
 // A) StreamState 相位标志（sawReasoning/sawText/sawToolCall）跨步泄漏：
-//    delta-end 不再丢弃 StreamState 后，第二步的思考计时与 textBeforeTools
-//    自判失效（改造前每步全新 state）。
+//    delta-end 保留 StreamState 后若不按步重置，第二步的思考计时与 textBeforeTools
+//    自判失准（每步应视作全新 state）。
 // B) fullyMounted 短路保留越界 renderFrom：小会话切回可能一条不渲染。
 // C) 高度豁免误伤流式上翻：增长帧也命中豁免 → 上滚判定被吞。
 // ============================================================
@@ -40,7 +40,7 @@ describe('A) StreamState 相位标志按步重置', () => {
     const raw = feed.getRaw(DIALOG);
     const step1 = raw.find((m: any) => m.role === 'agent' && m.stepId === runId + ':1');
     expect(step1).toBeTruthy();
-    // 改造前语义：每步全新 StreamState → 步 1 首个 delta 前未见工具 → 标记正文先行
+    // 每步全新 StreamState：步 1 首个 delta 前未见工具 → 标记正文先行
     expect((step1 as any).textBeforeTools).toBe(true);
   });
 
@@ -58,7 +58,7 @@ describe('A) StreamState 相位标志按步重置', () => {
     const raw = feed.getRaw(DIALOG);
     const step1 = raw.find((m: any) => m.role === 'agent' && m.stepId === runId + ':1');
     expect(step1).toBeTruthy();
-    // 计时起点驻留（改造前语义：每步全新 state，首个 reasoning 落 reasoningStartAt）
+    // 计时起点驻留：每步全新 state，首个 reasoning 落 reasoningStartAt
     expect(typeof (step1 as any).reasoningStartAt).toBe('number');
   });
 });
@@ -136,8 +136,8 @@ describe('B) fullyMounted 短路越界守卫', () => {
     // 切回 A（fullyMounted 已登记，但 renderFrom=6 < len=10 未越界 → 短路）
     cid.value = 'conv-a'; items.value = mkTurns(10); count.value = 10;
     await new Promise((r) => setTimeout(r, 30));
-    // 修复前：短路保留 renderFrom=6 → 只渲染 4 条（丢头部）；修复后短路仍保留（6<10），
-    // 但本用例验证的是「不空白」底线 + 大→小越界由上一用例覆盖
+    // 短路保留 renderFrom=6（6<10）→ 只渲染 4 条（丢头部但非空白）；
+    // 本用例验证「不空白」底线，大→小越界由上一用例覆盖
     expect(turns()).toBeGreaterThanOrEqual(4);
     app.unmount(); root.remove();
   });
@@ -164,7 +164,7 @@ describe('C) 流式增长帧保留方向判定', () => {
     // 帧1：贴底（高 2000，scrollTop 1900）
     setHeight(2000); box.scrollTop = 1900; shell.onScroll();
     expect(shell.isUserScrolledUp.value).toBe(false);
-    // 帧2：流式增长（高 2400）+ 用户上滚到 1500 → 应置位（修复前：豁免吞掉）
+    // 帧2：流式增长（高 2400）+ 用户上滚到 1500 → 应置位（增长帧不得被豁免吞掉）
     setHeight(2400); box.scrollTop = 1500; shell.onScroll();
     expect(shell.isUserScrolledUp.value).toBe(true);
     // 帧3：塌缩（高 800，scrollTop 被钳 700）→ 豁免不置位

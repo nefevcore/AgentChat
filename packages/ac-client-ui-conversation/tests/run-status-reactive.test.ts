@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // ============================================================
-// run-status-reactive.test.ts —— Host 响应式链回归（cr-749 根修）
-// 根因：流式写入部分经 feed-core 的非 reactive 载体 Map（原始引用改属性
-// 不触发 computed）——thinking 逐帧到达但状态卡不重算。修复 = Host
-// computed 读 lastStreamAt 挂依赖锚（bump 每帧经代理更新）。
+// run-status-reactive.test.ts —— Host 响应式链：
+// 流式写入的部分经 feed-core 的非 reactive 载体 Map（原始引用改属性不触发
+// computed）——thinking 逐帧到达但状态卡不重算。因此 Host computed 须读
+// lastStreamAt 挂依赖锚（bump 每帧经代理更新）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { createApp, h, nextTick } from 'vue';

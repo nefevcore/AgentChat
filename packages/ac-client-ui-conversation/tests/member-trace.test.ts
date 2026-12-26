@@ -1,8 +1,8 @@
 // ============================================================
-// member-trace.test.ts —— 群成员轨迹下钻读键（cr-1328 dual-view P4a）
+// member-trace.test.ts —— 群成员轨迹下钻读键
 //
 // fetchPairHistory convKey：成员流键 gid~member 原序直传（不 sort——
-// member 恒最右键库规格）；缺席回落 pairKey sort 语义（现状不变）。
+// member 恒最右键库规格）；缺席回落 pairKey sort 语义。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { fetchPairHistory } from '../client/historyApi.ts';
@@ -15,7 +15,7 @@ const rpc = {
   },
 };
 
-describe('cr-1328 P4a：成员流读键原序直传', () => {
+describe('成员流读键原序直传', () => {
   it('convKey 在场：conversationId 原样直传（不 sort 重排）', async () => {
     calls.length = 0;
     await fetchPairHistory('g-x', 'zeta', 50, 0, rpc as never, undefined, 'g-x~zeta');

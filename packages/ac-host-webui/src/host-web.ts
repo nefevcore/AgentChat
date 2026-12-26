@@ -1,17 +1,17 @@
 // ============================================================
-// host-web.ts —— 宿主 web 面接线（8.5a；cr-542 单树装配拆分）
+// host-web.ts —— 宿主 web 面接线（单树装配拆分）
 //
 // 两段装配原语（宿主 boot 单树形态与独立 web 面形态共用同一份实现）：
 //   assembleWebServer(ctx, options)  —— 传输基座行（web-server 主线行零改动
 //     导入）。宿主单树里它必须先行：宿主行 inject 面里 ws-bridge / remote-link /
 //     webui / web-api / agent-admin 恒依赖 webServer 服务，双 ctx 形态下这些行
-//     永 PENDING（await 不报错的静默半激活面——cr-542 探针实证）。
-//   attachWebSurface(ctx, options)   —— web 表面：user 桩（R-2）+ webui 行
+//     永 PENDING（await 不报错的静默半激活面）。
+//   attachWebSurface(ctx, options)   —— web 表面：user 桩 + webui 行
 //     （/api/ui/* + /ui-plugin/ 静态面 + boot graph）+ web-api 薄行。
 //
 // bootHostWeb = 独立 web 面形态（dev 联调 / webui 产品环测试）：自建 ctx +
 // 邮局 + 两段原语 + close 收割。宿主全树 boot 走 apps/host/boot.ts 单树形态
-//（同一 ctx 装全部 cordis 行——8.8 装配面收敛的物理形态）。
+//（同一 ctx 装全部 cordis 行）。
 // ============================================================
 import { Context, type Fiber, type Plugin } from '@agentchat/cordis';
 import * as configRow from 'ac-config';
@@ -29,10 +29,10 @@ import { pathToFileURL } from 'node:url';
 import { makeWebuiRowV3 } from 'ac-ui-app/v3';
 import { tapShellStream, ShellStreamBridge, type StreamTapHandle } from 'ac-post-office';
 import { bumpUnread } from 'ac-core-utils';
-import { isUuidKey, parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { isUuidKey, parseKey } from 'ac-conv-keys'; // 会话键词法单源
 // 未读轴键判据单源（ac-wire-format 纯库——webui 前端同源消费）
 import { unreadAxisKeyOf, userPairAxisKey } from 'ac-wire-format';
-import { isArchiveReviewResidue, isCompactionRun, sessionHasUser } from 'ac-ledger'; // 整理轮 / 压缩合成 run 判别（cr-1880 / cr-1885：机制维护面收束不计未读）
+import { isArchiveReviewResidue, isCompactionRun, sessionHasUser } from 'ac-ledger'; // 整理轮 / 压缩合成 run 判别（机制维护面收束不计未读）
 
 /** 宿主 web 面装配结果（独立形态） */
 export interface HostWebResult {
@@ -42,7 +42,7 @@ export interface HostWebResult {
   /** 实际监听端口（port 0 随机口——e2e 用） */
   port: number;
   /**
-   * 接壳旁带流（8.5d）：adopt 后接 tap（B3 语义——连接断裂即丢不重连，
+   * 接壳旁带流：adopt 后接 tap（连接断裂即丢不重连，
    * 新壳 boot.ready 后重新 tap）。桥接件做 StreamFrame → 前端流式帧映射
    *（llm/delta-batch 微批 + llm/delta-end），经 webServer.broadcast 下发。
    */
@@ -65,10 +65,10 @@ export interface HostWebOptions {
   postOffice?: PostOffice;
   /** 行集目录（plugin/catalog 的 builtin 组数据源——宿主 boot 传入实际目录） */
   catalogFile?: string;
-  /** 编排面惰性端口（conversation/stats 真源 / history 活投影数据面——cr-598；
+  /** 编排面惰性端口（conversation/stats 真源 / history 活投影数据面；
    * 缺省 = 无活壳面〔stats 恒闲、无活投影〕） */
   shellPort?: () => ShellAdminPort | null;
-  /** 宿主壳状态镜像（cr-824 批二——poller.snapshot 惰性端口；缺席 = 现探） */
+  /** 宿主壳状态镜像（poller.snapshot 惰性端口；缺席 = 现探） */
   pollerSnapshot?: FaceOpsDeps['pollerSnapshot'];
 }
 
@@ -83,14 +83,14 @@ export interface WebRingOptions {
   catalogFile?: string;
   /** 编排面惰性端口（壳内服务面——boot 创建 orchestrator 后回填） */
   shellPort?: () => ShellAdminPort | null;
-  /** 宿主壳状态镜像（cr-824 批二——poller.snapshot 惰性端口；缺席 = 现探） */
+  /** 宿主壳状态镜像（poller.snapshot 惰性端口；缺席 = 现探） */
   pollerSnapshot?: FaceOpsDeps['pollerSnapshot'];
-  /** 宿主代数（cr-1532）：boot 入口取值（= host-facts bootAt 同一常量）——
+  /** 宿主代数：boot 入口取值（= host-facts bootAt 同一常量）——
    *  WS_READY epoch / healthz epoch 与落盘事实源同一代。缺席 = 读盘回落
    * （独立形态 / 测试）或服务构造时刻 */
   bootAt?: string;
   postOffice: PostOffice;
-  /** user 桩（cr-1547）：宿主 boot 先建后传——group 行（HOST_ROW_FACTORIES
+  /** user 桩：宿主 boot 先建后传——group 行（HOST_ROW_FACTORIES
    *  自动装配，早于 web 表面）的群账本写面经它落 user 域；缺席 = 本函数
    *  自建（独立形态 / 测试） */
   user?: UserStub;
@@ -113,12 +113,11 @@ export interface WebRing {
  * 单树宿主 boot 先行调用——其余行的 inject ['webServer'] 由此满足。
  */
 export async function assembleWebServer(ctx: Context, options: WebRingOptions): Promise<Fiber> {
-  // 宿主代数（cr-948）：WS_READY epoch 与 restart_host 回执的 oldPid 探测
-  // 锚同源，前端由此识别换代重启。cr-1532 前此处读 host-facts.json 取 bootAt
-  // ——该文件在 boot 尾才落盘，web-server 行先于它装配 → 每代读到的都是
-  // **上一代**的 bootAt（换代检测仍因值变化而成立，但 epoch 语义漂移一代）。
-  // 现 boot 入口取值经 options.bootAt 显式注入；缺席（独立形态/测试）读盘
-  // 回落，再缺席 = 服务构造时刻——同代恒定语义不变。
+  // 宿主代数：WS_READY epoch 与 restart_host 回执的 oldPid 探测
+  // 锚同源，前端由此识别换代重启。boot 入口取值经 options.bootAt 显式注入；
+  // 缺席（独立形态/测试）读盘回落，再缺席 = 服务构造时刻——同代恒定语义不变。
+  // 不从 host-facts.json 自读：该文件在 boot 尾才落盘，web-server 行先于它装配
+  // → 读到的会是**上一代**的 bootAt（换代检测仍成立，但 epoch 语义漂移一代）。
   let epoch = options.bootAt;
   if (epoch === undefined) {
     try {
@@ -131,7 +130,7 @@ export async function assembleWebServer(ctx: Context, options: WebRingOptions): 
   const serverOptions: WebServerRowOptions = {
     port: options.port ?? 0,
     host: options.host ?? '127.0.0.1',
-    strict: true, // 宿主形态端口 = 身份（cr-619）：被占 fail-fast，杜绝无头第二宿主
+    strict: true, // 宿主形态端口 = 身份：被占 fail-fast，杜绝无头第二宿主
     ...(epoch !== undefined ? { epoch } : {}),
     ...(options.staticDir !== undefined ? { staticDir: options.staticDir } : {}),
   };
@@ -141,32 +140,32 @@ export async function assembleWebServer(ctx: Context, options: WebRingOptions): 
 }
 
 /**
- * web 表面：user 桩起桩（user 端点注册进邮局 local 通道——R-2）+ webui 行
+ * web 表面：user 桩起桩（user 端点注册进邮局 local 通道）+ webui 行
  * （boot graph manifest 单源）+ web-api 薄行（RPC 方法面对齐主线）。
  * 前置：ctx 内 webServer 服务已在位（assembleWebServer）。
  */
 export async function attachWebSurface(ctx: Context, options: WebRingOptions): Promise<WebRing> {
-  // cr-1185 帧驱动定向入账：消息/run 落盘时刻同步推进该会话的 records
+  // 帧驱动定向入账：消息/run 落盘时刻同步推进该会话的 records
   // + roster 行（增量对账 stat+尾片，微秒级）。conv 归一同 unread 轴键
   // 判据（ac-wire-format 单源）——但**不筛 viewer 参与**：名册要的是全部
   // 会话的新鲜度（agent⇄agent / 自会话同样入账；群 gid 无账本目录跳过
   // ——成员流经各自 run 收束入账）。setImmediate 出帧路径（不挡
   // broadcast）；同拍多帧微批合并；索引行缺席时跳过（冷填充归 face-ops
-  // warm-up 面——高频帧不隐式建索引，cr-1142 裁决）。
+  // warm-up 面——高频帧不隐式建索引）。
   const settledConvOf = (agent: string | undefined, conversationId: string | undefined): string | undefined => {
     if (conversationId === undefined || conversationId === '') return undefined;
-    // 键形三态（cr-1238 B3——parseKey 单源；pair 含 gid~member 成员流）
+    // 键形三态（parseKey 单源；pair 含 gid~member 成员流）
     const s = parseKey(conversationId);
     if (s.shape === 'pair' || s.shape === 'uuid') return conversationId;
     if (agent !== undefined && agent !== '' && conversationId === agent) return userPairAxisKey(agent);
     return undefined;
   };
-  // 未读轴键（cr-1157 词法归一 + cr-1534 用户会话门控）：uuid 轴只记用户
+  // 未读轴键（词法归一 + 用户会话门控）：uuid 轴只记用户
   // 会话——子 Agent / Agent 间任务会话同住 uuid 键，它们的收束与投递不是
   // 用户未读（前端按 uuid 形亮会话徽章且无处可消）。判据 = 账本头名册含
   // user（sessionHasUser 单源，与 singles/list 分向同问）；无账本放行（meta
-  // 先行的空会话按来由即用户会话）。fallback = 词法判据面缺席时的旧形态
-  // 轴（私信路径 userPairAxisKey）。
+  // 先行的空会话按来由即用户会话）。fallback = 词法判据面缺席时的轴
+  //（私信路径 userPairAxisKey）。
   const unreadAxisOf = (agent: string | undefined, conversationId: string | undefined, fallback?: string): string | undefined => {
     const key = unreadAxisKeyOf(agent, conversationId) ?? fallback;
     if (key === undefined) return undefined;
@@ -189,31 +188,31 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
     });
   };
 
-  // viewer 账本追加通知 → 事件（cr-870：singles 行订阅做注册表条目失效）。
-  // 独立私信直播（cr-1144）：send_agent(to:'user') 非回信信封 →
+  // viewer 账本追加通知 → 事件（singles 行订阅做注册表条目失效）。
+  // 独立私信直播：send_agent(to:'user') 非回信信封 →
   // router/message-received 前端帧（前端 feed 既有 case 直消费：直播行
   // + 未读 + roster bump；message_id = requestId 幂等锚）。
-  // user 桩（cr-1547）：宿主 boot 先建（group 行写面要用，装配序在 web
+  // user 桩：宿主 boot 先建（group 行写面要用，装配序在 web
   // 表面之前）→ 此处复用并接上 web 面回调；独立形态自建
   const user = options.user ?? createUserStub(options.postOffice, options.dataRoot);
   user.bindWebFaces((uuid) => {
     ctx.emit('ledger/viewer-appended', uuid);
   }, (agentId, text, requestId, uuid) => {
     ctx.webServer.broadcast('router/message-received', {
-      // cr-1332：投递直播帧透传 delivered（入站直播行判据——与重拉读面同词；
-      // cr-1344：重拉读面同词的落盘行 = user 桩的 user 域入站行，非出站行）
+      // 投递直播帧透传 delivered（入站直播行判据——与重拉读面同词；
+      // 重拉读面同词的落盘行 = user 桩的 user 域入站行，非出站行）
       args: [agentId, { role: 'user', content: text, message_id: requestId, delivered: true }, uuid, agentId, 'agent'],
     });
-    // cr-1157 独立私信未读计数：幂等键 = requestId（邮局重投不双计）。
-    // cr-1339 语境路由后 uuid = 投递目标会话键（single 桶原键或 viewer 对桶）：
+    // 独立私信未读计数：幂等键 = requestId（邮局重投不双计）。
+    // 语境路由后 uuid = 投递目标会话键（single 桶原键或 viewer 对桶）：
     // 轴键 = uuid 键直用（single 会话轴，unreadAxisKeyOf 同词法）/ pair 键
-    // 直用（对桶轴），不再硬归对桶轴——single 桶投递记错轴即徽章亮在别处。
+    // 直用（对桶轴）——硬归对桶轴会让 single 桶投递记错轴，徽章亮在别处。
     const axis = unreadAxisOf(agentId, uuid, userPairAxisKey(agentId));
     if (axis !== undefined) bumpUnread(options.dataRoot, axis, requestId);
-    // cr-1185：独立私信入站行落账即入账（uuid = 独立会话键）
+    // 独立私信入站行落账即入账（uuid = 独立会话键）
     scheduleIndexRefresh(uuid);
   }, (groupId, post) => {
-    // 群广播入站帧（cr-1547）：成员发言经群扇出落 user 桩群账本
+    // 群广播入站帧：成员发言经群扇出落 user 桩群账本
     //（agents/user/sessions/<gid>/——群 IM 视图读源）→ group/message-posted
     //（与群行 group/send from=user 的帧同形——前端群分区唯一内容源）+
     // 群未读（幂等键 = 扇出 requestId；user 自己的发言不经此面、不计数）
@@ -224,16 +223,16 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
   });
   user.start();
 
-  // cr-1185 群成员流的新鲜度不经此面：'group/message-posted' 只是 WS 帧
+  // 群成员流的新鲜度不经此面：'group/message-posted' 只是 WS 帧
   //（groups-row emit = webServer.broadcast，非 cordis 事件），且 gid 本身
   // 无账本目录——成员流的新行随「成员 run 收束」settled 路径入账
   //（conversationId 即成员流键），外部写由 60s reconcile warmRoster 兜底。
-  // cr-1547 起 gid 有 user 域群账本（IM 读源）——帧到达即上屏，索引面不涉。
+  // gid 另在 user 域群账本（IM 读源）有账——帧到达即上屏，索引面不涉。
 
   const fibers: Fiber[] = [];
-  // webui v3 行（cr-932 cutover）：装配态锚——分层文档（<dataRoot>/profile
+  // webui v3 行：装配态锚——分层文档（<dataRoot>/profile
   // 物化副本）→ loader fiber 域 → wire；baseUrl = catalog 锚定的仓库根
-  //（link:packages/... 解析基）。旧 boot-graph/pluginsDir 扫描链退役。
+  //（link:packages/... 解析基）。
   // baseUrl = 含 packages/ 的锚目录（link:packages/... 解析基）：repo 形态
   // = catalog 上三级；bundle 形态 = catalog 同级（dist/packages 随产物发布）
   const baseUrl = (() => {
@@ -254,7 +253,7 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
   for (const fiber of fibers) await fiber;
   const port = await ctx.webServer.ready();
 
-  // ---- 旁带流转发（8.5d）：per-agent tap + 桥接件 ----
+  // ---- 旁带流转发：per-agent tap + 桥接件 ----
   const taps = new Map<string, { tap: StreamTapHandle; bridge: ShellStreamBridge }>();
   const closeTaps = (): void => {
     for (const entry of taps.values()) {
@@ -279,27 +278,25 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
       const bridge = new ShellStreamBridge({
         send: (frame) => {
           ctx.webServer.broadcast(frame.type, frame.data);
-          // cr-1403 P1.5 ②：投影后通知（宿主行可 ctx.on 订阅——inbound 通道行
+          // 投影后通知（宿主行可 ctx.on 订阅——inbound 通道行
           // 的终稿捕获观察面 §7.2；fire-and-forget，观察者异常不炸广播——
           // bridge.notify 已隔离，此处双保险同语义）
           try {
             ctx.emit('post-office/frame-projected', { agentId, frame });
           } catch { /* 观察者异常不炸广播 */ }
-          // cr-1157 run 收束未读计数：一轮回复 = 1（幂等键 = runId）。只计
-          // viewer 参与会话（修二口径）：含 ~ 对桶须一端为 user——自会话
+          // run 收束未读计数：一轮回复 = 1（幂等键 = runId）。只计
+          // viewer 参与会话：含 ~ 对桶须一端为 user——自会话
           // a~a 机制 run（news~news 定时推送等）与 agent⇄agent 对不计
           //（其动静走 roster 活动面，计入即在徽章聚合里与 user 对桶合流
           // = 双倍/串台）；g- 群轴不计（群消息由 group/message-posted 单源
           // 计，settled 落群 run 再计即双计）；uuid single 直用；其余
           //（agent 名直答形态）= pairKey(agent,'user')。
-          // cr-1880：归档整理轮（run-archive-run-*，isArchiveReviewResidue
+          // 归档整理轮（run-archive-run-*，isArchiveReviewResidue
           // 词汇单源）不计——它是机制维护面，不是给用户的回复；账本侧本就按
-          // residue 出清（cr-1702），未读是同一语义的前端面。cr-1876 换代后
-          // 集中压缩，88 个整理轮（86 个 429 限额收束）给用户会话各 +1。
-          // cr-1885：压缩合成 run（<ts>-compaction-<uuid>，isCompactionRun）同不计
+          // residue 出清，未读是同一语义的前端面。
+          // 压缩合成 run（<ts>-compaction-<uuid>，isCompactionRun）同不计
           // ——归档落边界时同刻收束的占位 run，其 run-end 经 poller 对账成
-          // run/settled 照计 = 每次归档给用户会话 +1（cr-1880 只排了整理轮半边；
-          // cr-1883 让探针整理轮真落边界后 e2e 实锤）。
+          // run/settled 照计 = 每次归档给用户会话 +1。
           if (frame.type === 'run/settled' && typeof frame.data === 'object') {
             const p = frame.data as { args?: unknown };
             const a = Array.isArray(p.args) ? p.args[0] : undefined;
@@ -309,10 +306,10 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
               const conv = typeof s.conversationId === 'string' && s.conversationId !== '' ? s.conversationId : undefined;
               const run = typeof s.run === 'string' && s.run !== '' ? s.run : undefined;
               // 轴键归一判据单源（ac-wire-format unreadAxisKeyOf——前端同款消费）
-              // + uuid 轴用户会话门控（cr-1534，同上 unreadAxisOf）
+              // + uuid 轴用户会话门控（同上 unreadAxisOf）
               const key = unreadAxisOf(agent, conv);
               if (key !== undefined && !isArchiveReviewResidue({ run }) && !isCompactionRun(run)) bumpUnread(options.dataRoot, key, run);
-              // cr-1185：run 收束落盘即定向入账（全量会话——非仅 viewer 参与）
+              // run 收束落盘即定向入账（全量会话——非仅 viewer 参与）
               scheduleIndexRefresh(settledConvOf(agent, conv));
             }
           }
@@ -337,7 +334,7 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
  * 逆序收割。宿主全树形态见 apps/host/boot.ts。
  */
 export async function bootHostWeb(options: HostWebOptions): Promise<HostWebResult> {
-  // 邮局单例（cr-538）：宿主 boot 先建注入复用；独立调用缺省自建。
+  // 邮局单例：宿主 boot 先建注入复用；独立调用缺省自建。
   // close 责任随所有权——注入的邮局不在此收（boot 统一收）。
   const external = options.postOffice;
   const po = external ?? new PostOffice({
@@ -349,16 +346,16 @@ export async function bootHostWeb(options: HostWebOptions): Promise<HostWebResul
   const fiber = await assembleWebServer(ctx, { ...options, postOffice: po });
   // 配置域 / 会话覆盖域服务：config 写面与 conv-settings 写面的落盘 owning
   // service——独立 web 环同样是「设置页真能用」的形态，缺它对应 RPC 只能
-  // fail-loud（cr-564 / cr-565）
+  // fail-loud
   const configFiber = ctx.plugin(configRow as unknown as Plugin, { root: options.dataRoot });
   const convSettingsFiber = ctx.plugin(convSettingsRow as unknown as Plugin, { root: options.dataRoot });
-  // 独立会话元数据行（cr-566）：singles/* RPC 的 owning 行（inject webServer）
+  // 独立会话元数据行：singles/* RPC 的 owning 行（inject webServer）
   const singlesFiber = ctx.plugin(makeSinglesHostRow({ dataRoot: options.dataRoot }) as unknown as Plugin);
   await configFiber;
   await convSettingsFiber;
   await singlesFiber;
-  // 群存储行（cr-576）：group/* RPC 的 owning 行（成员表 + 信封扇出 + 群
-  // IM 读面）。群账本写面经 user 桩（cr-1547：user 域唯一写者——user 群发
+  // 群存储行：group/* RPC 的 owning 行（成员表 + 信封扇出 + 群
+  // IM 读面）。群账本写面经 user 桩（user 域唯一写者——user 群发
   // 出站行 / 成员路扇出补投 user 端点）→ 桩先建、群行次之、web 表面复用桩
   const user = createUserStub(po, options.dataRoot);
   const groupsFiber = ctx.plugin(makeGroupsHostRow({ dataRoot: options.dataRoot, postOffice: po, user }) as unknown as Plugin);

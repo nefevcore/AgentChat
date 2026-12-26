@@ -1,10 +1,10 @@
 // ============================================================
-// ac-permission-gate/tests/approval-section.test.ts —— ENV_APPROVAL 段正文纯函数面（cr-2039）
+// ac-permission-gate/tests/approval-section.test.ts —— ENV_APPROVAL 段正文纯函数面
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { approvalTierOf, buildApprovalSection } from '../src/approval-section.ts';
 
-describe('approvalTierOf（cr-2039）', () => {
+describe('approvalTierOf', () => {
   it('设置链合成值 → 四档词（allow 无强度 = 沙箱档）', () => {
     expect(approvalTierOf({ value: 'ask' })).toBe('ask');
     expect(approvalTierOf({ value: 'allow' })).toBe('allow');
@@ -14,7 +14,7 @@ describe('approvalTierOf（cr-2039）', () => {
   });
 });
 
-describe('buildApprovalSection（cr-2039）', () => {
+describe('buildApprovalSection', () => {
   const base = { layer: '缺省（四层均未配置）', reach: 'human' as const, sandboxTools: true };
 
   it('首句写死当前档位与裁决层', () => {

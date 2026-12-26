@@ -1,10 +1,9 @@
 // ============================================================
-// turns-isolation.test.ts —— 跨分区派生隔离（cr-844 回归锁）
-// _version 曾是单一 Record ref：bump 整对象替换会把所有分区的
-// turns computed 一并弄脏——多会话并行流式时，后台会话每个 delta
-// 都触发活跃视图全列表签名重算（多开会话前端卡顿根因）。
-// 字典化后 bump 只失效本分区：本文件用「无关分区 bump 后活跃分区
-// turns computed 是否重算」锁住该语义。
+// turns-isolation.test.ts —— 跨分区派生隔离
+// 每分区的 _version ref 独立：bump 只失效本分区的 turns computed，
+// 不脏化其他分区（否则多会话并行流式时，后台会话每个 delta 都触发
+// 活跃视图全列表签名重算，多开会话前端卡顿）。
+// 本文件用「无关分区 bump 后活跃分区 turns computed 是否重算」锁住该语义。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
@@ -25,7 +24,7 @@ function dialogOf(agent: string): string {
   return `pair:${[agent, 'user'].sort().join('|')}`;
 }
 
-describe('cr-844：bump 的跨分区隔离', () => {
+describe('bump 的跨分区隔离', () => {
   it('无关分区的 bump 不重算本分区 turns', () => {
     const feed = newFeed();
     const a = dialogOf('alpha') as never;
@@ -43,10 +42,10 @@ describe('cr-844：bump 的跨分区隔离', () => {
     expect(feed.getTurns(b).value).toHaveLength(1);
   });
 
-  it('本分区 bump 正常失效派生（流式追加可见——cr-1321 判据退役后以步数增长为信号）', () => {
+  it('本分区 bump 正常失效派生（流式追加可见——以步数增长为信号）', () => {
     const feed = newFeed();
     const a = dialogOf('alpha') as never;
-    // 同 run 直播两步（带键——cr-1289 直播步帧形态）：并轮入链
+    // 同 run 直播两步（带 run/turn 键）：并入同轮链
     feed.append(a, { id: 'a1', role: 'agent', content: 'x', timestamp: 1, agent_id: 'alpha', runId: 'r1', turnId: 'r1' } as never);
     const turnsA = feed.getTurns(a);
     expect(turnsA.value).toHaveLength(1);

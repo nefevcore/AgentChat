@@ -1,7 +1,7 @@
 // ============================================================
 // ac-client-ui-conversation/tests/chunked-markdown.test.ts
-// useChunkedMarkdown 分块渲染 + idle-commit（2026-09-13 反馈修正：
-// ask_questions 挂起窗口原始 markdown 纯文本残留）
+// useChunkedMarkdown 分块渲染 + idle-commit（防 ask_questions 挂起窗口
+// 残留原始 markdown 纯文本）
 //
 // node 环境：rAF 以 16ms setTimeout 垫片、vitest fake timers 驱动。
 // useChunkedMarkdown 只依赖 vue ref 与定时器，无需 DOM。
@@ -47,7 +47,7 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     scope.stop();
   });
 
-  it('无增量不重渲染：静止后 committed === latestContent，提交回调不再触发', async () => {
+  it('无增量不重渲染：静止后 committed === latestContent，提交回调不触发', async () => {
     let renders = 0;
     const { scope, api } = mount((x) => { renders++; return x; });
     api.update('第一段已完整。\n\n第二段流式中', true);
@@ -57,7 +57,7 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     await vi.advanceTimersByTimeAsync(700);
     expect(renders).toBe(streamingRenders + 1);
     expect(api.pendingText.value).toBe('');
-    // 后续多个静止窗口：无 delta 到来 → 不再产生任何渲染（守卫：无增量不触发）
+    // 后续多个静止窗口：无 delta 到来 → 不产生任何渲染（守卫：无增量不触发）
     await vi.advanceTimersByTimeAsync(2000);
     await vi.advanceTimersByTimeAsync(2000);
     expect(renders).toBe(streamingRenders + 1);
@@ -71,7 +71,7 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     await nextFrame();
     await vi.advanceTimersByTimeAsync(700); // idle-commit 并入
     expect(api.html.value).toBe(p1);
-    // 续流：delta 到来 → 已提交前缀不倒退（cr-1659 切点单调：idle-commit
+    // 续流：delta 到来 → 已提交前缀不倒退（切点单调：idle-commit
     // 已把全文渲染，split 切点回落到「第一段」也不打回），新尾部为 pending
     const p2 = p1 + '继续追加的新内容';
     api.update(p2, true);
@@ -99,7 +99,7 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     scope.stop();
   });
 
-  it('围栏代码块：idle-commit 后续流不把已渲染围栏打回原始文本（cr-1659 振荡）', async () => {
+  it('围栏代码块：idle-commit 后续流不把已渲染围栏打回原始文本', async () => {
     let renders = 0;
     const { scope, api } = mount((x) => { renders++; return '<pre>' + x.length + '</pre>'; });
     // 围栏未闭合且无空行：split 的安全切点停在最后一个空行（前言）之后，
@@ -113,8 +113,8 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     const htmlAfterIdle = api.html.value;
     expect(htmlAfterIdle).toBe('<pre>' + p1.length + '</pre>');
     const rendersAfterIdle = renders;
-    // 续流一行：此前 html 倒退回前言（围栏整段变原始文本），再等
-    // 600ms 才重新全量——现保持已渲染 HTML，只把新行挂 pending
+    // 续流一行：不得让已渲染 HTML 倒退回前言（围栏整段变原始文本）等下一次
+    // 600ms 全量——保持已渲染 HTML，只把新行挂 pending
     const p2 = p1 + '\nconst c = 3;';
     api.update(p2, true);
     await nextFrame();
@@ -137,14 +137,14 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     scope.stop();
   });
 
-  it('内容整体改写（committed 不再是新内容前缀）→ 接受 split 新切点，不卡死旧 HTML', async () => {
+  it('内容整体改写（committed 不是新内容前缀）→ 接受 split 新切点，不卡死旧 HTML', async () => {
     const { scope, api } = mount();
     const p1 = '第一段已完整。\n\n第二段流式中';
     api.update(p1, true);
     await nextFrame();
     await vi.advanceTimersByTimeAsync(700); // idle-commit：committed = p1 全文
     expect(api.html.value).toBe(p1);
-    // 重放/修订：开头就被改写——p1 不再是前缀，守卫不得保留陈旧 HTML
+    // 重放/修订：开头就被改写——p1 不是前缀，守卫不得保留陈旧 HTML
     const p2 = '完全不同的开头。\n\n第二段流式中';
     api.update(p2, true);
     await nextFrame();
@@ -162,7 +162,7 @@ describe('useChunkedMarkdown · idle-commit（静止提交）', () => {
     api.flush('流式中内容完整版');
     expect(api.html.value).toBe('流式中内容完整版');
     expect(api.pendingText.value).toBe('');
-    // flush 后无 pending → 静止不再起 idle 定时器、不重渲染
+    // flush 后无 pending → 静止不起 idle 定时器、不重渲染
     await vi.advanceTimersByTimeAsync(2000);
     expect(api.html.value).toBe('流式中内容完整版');
     scope.stop();

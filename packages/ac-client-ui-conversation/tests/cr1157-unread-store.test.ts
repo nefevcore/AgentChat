@@ -26,7 +26,7 @@ function stubRpc(entries: Record<string, { n: number }> = {}) {
   return { rpc, calls, handlers, opens, emit: (t: string, a: unknown[]) => { for (const h of handlers) h(t, a); } };
 }
 
-describe('unreadStore（cr-1157 前端面）', () => {
+describe('unreadStore 前端面', () => {
   beforeEach(() => { vi.useFakeTimers(); });
 
   it('init：take 水合 + live 帧按轴键 bump', async () => {
@@ -39,10 +39,10 @@ describe('unreadStore（cr-1157 前端面）', () => {
     // live 帧：settled（single uuid 轴直用）
     s.emit('run/settled', [{ agent: 'alpha', conversationId: '11111111-2222-3333-4444-555555555555', run: 'r1' }]);
     expect(store.counts.value['11111111-2222-3333-4444-555555555555']).toBe(1);
-    // 私信轴：帧带真实会话键（cr-1339 语境路由——pair 直用对桶轴 / uuid 直用 single 轴）
+    // 私信轴：帧带真实会话键（语境路由——pair 直用对桶轴 / uuid 直用 single 轴）
     s.emit('router/message-received', ['alpha', { role: 'user', content: 'hi', message_id: 'm1' }, 'alpha~user', 'alpha']);
     expect(store.counts.value['alpha~user']).toBe(3);
-    // single 桶私信（uuid 键）→ single 轴（此前硬编码对桶轴 = 记错轴，cr-1339 修）
+    // single 桶私信（uuid 键）→ single 轴（按帧带键路由，不硬编码对桶轴）
     s.emit('router/message-received', ['alpha', { role: 'user', content: 'hi2', message_id: 'm3' }, '22222222-3333-4444-5555-666666666666', 'alpha']);
     expect(store.counts.value['22222222-3333-4444-5555-666666666666']).toBe(1);
     expect(store.counts.value['alpha~user']).toBe(3); // single 桶帧不误记对桶轴
@@ -85,7 +85,7 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(store.counts.value['alpha~user']).toBeUndefined();
   });
 
-  it('修二回归：自会话/agent⇄agent 对/群 run 不计数（防串台双倍）', async () => {
+  it('自会话 / agent⇄agent 对 / 群 run 不计数（防串台双倍）', async () => {
     const s = stubRpc({});
     const store = createUnreadStore(s.rpc);
     store.init();
@@ -135,7 +135,7 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(store.counts.value['alpha~user']).toBe(2);
   });
 
-  it('修二回归：正在看的会话不计数（活跃轴门控）', async () => {
+  it('正在看的会话不计数（活跃轴门控）', async () => {
     const s = stubRpc({});
     const store = createUnreadStore(s.rpc);
     store.setActiveAxis(() => 'alpha~user');
@@ -147,7 +147,7 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(store.counts.value['g-1']).toBe(1); // 非活跃轴照计
   });
 
-  it('cr-1184：take 活跃轴不入基线（观看期 host 累积不回放）', async () => {
+  it('take 活跃轴不入基线（观看期 host 累积不回放）', async () => {
     const s = stubRpc({ 'alpha~user': { n: 2 }, 'g-1': { n: 1 } });
     const store = createUnreadStore(s.rpc);
     store.setActiveAxis(() => 'alpha~user');
@@ -163,7 +163,7 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(store.counts.value['alpha~user']).toBeUndefined(); // host 已清，无回放
   });
 
-  it('cr-1534：uuid 轴用户会话门控——isUserSession 判否的 uuid 收束 / 投递不计；对桶轴不经门控；判据缺席照计', async () => {
+  it('uuid 轴用户会话门控——isUserSession 判否的 uuid 收束 / 投递不计；对桶轴不经门控；判据缺席照计', async () => {
     const CHILD = '33333333-4444-5555-6666-777777777777';
     const s = stubRpc({});
     const gated = createUnreadStore(s.rpc, { isUserSession: (id) => id === '11111111-2222-3333-4444-555555555555' });
@@ -178,14 +178,14 @@ describe('unreadStore（cr-1157 前端面）', () => {
     s.emit('run/settled', [{ agent: 'alpha', conversationId: 'alpha~user', run: 'r3' }]);
     expect(gated.counts.value['alpha~user']).toBe(1); // 对桶轴不经门控
     expect(gated.sessionsTotal()).toBe(1);
-    // 判据缺席 = 照计（旧行为；宿主计数器权威，take 归一）
+    // 判据缺席 = 照计（宿主计数器权威，take 归一）
     const plain = createUnreadStore(s.rpc);
     plain.init();
     await vi.advanceTimersByTimeAsync(10);
     s.emit('run/settled', [{ agent: 'alpha', conversationId: CHILD, run: 'r4' }]);
     expect(plain.counts.value[CHILD]).toBe(1);
   });
-  it('cr-1184：markRead 本地 0 也发 RPC（host 侧观看期累积补清）', async () => {
+  it('markRead 本地 0 也发 RPC（host 侧观看期累积补清）', async () => {
     const s = stubRpc({});
     const store = createUnreadStore(s.rpc);
     store.init();
@@ -196,11 +196,11 @@ describe('unreadStore（cr-1157 前端面）', () => {
     expect(marks.length).toBeGreaterThanOrEqual(1);
     expect((marks[0]!.params as { conversationId?: string }).conversationId).toBe('alpha~user');
   });
-  it('cr-1776 takeFlight：init 直发 + onOpen 同拍只发一趟 session/unread——水合不被第二趟空表冲掉；落定后 onOpen 再发是新航班', async () => {
+  it('takeFlight：init 直发 + onOpen 同拍只发一趟 session/unread——水合不被第二趟空表冲掉；落定后 onOpen 再发是新航班', async () => {
     const s = stubRpc({ 'alpha~user': { n: 2 } });
     const store = createUnreadStore(s.rpc);
     store.init();
-    for (const h of s.opens) h(); // socket 打开：与 init 直发同拍（改前两发，第二趟空表冲掉水合）
+    for (const h of s.opens) h(); // socket 打开：与 init 直发同拍（同拍连发两趟，第二趟空表会冲掉水合）
     await vi.advanceTimersByTimeAsync(10);
     expect(s.calls.filter((c) => c.method === 'session/unread').length).toBe(1);
     expect(store.counts.value['alpha~user']).toBe(2);

@@ -1,5 +1,5 @@
 // ============================================================
-// inject-card.test.ts —— 注入卡链路（2026-09-26 注入卡·数据层归位）
+// inject-card.test.ts —— 注入卡链路（数据层）
 //
 // 覆盖三面：
 //   1. toHistoryMessages：注入型 context 行保留正文（contextContent）；
@@ -38,7 +38,7 @@ describe('toHistoryMessages：注入行正文透传', () => {
     for (const m of out) expect(m.contextContent).toBeUndefined();
   });
 
-  it('会话设置变更通知行（cr-889：source:event + label/content 双在场）卡片化——正文透传 contextContent', () => {
+  it('会话设置变更通知行（source:event + label/content 双在场）卡片化——正文透传 contextContent', () => {
     const rows = [{
       role: 'context',
       content: '[会话设置] 工具调用模式已切换：程序化——一切工具调用经 run_code 编排完成，不再逐个直调。',
@@ -131,8 +131,8 @@ describe('buildTurns：注入行挂轮（数据层）', () => {
   });
 });
 
-// ── cr-1565：delivery 矩阵渲染归位——分隔行 ⟺ 事件行且 delivery≠silent ──
-describe('cr-1565 事件行 delivery 矩阵', () => {
+// ── delivery 矩阵：分隔行 ⟺ 事件行且 delivery≠silent ──
+describe('事件行 delivery 矩阵', () => {
   const ev = (id: string, ts: number, content: string, extra: Record<string, unknown> = {}) =>
     ({ id, role: 'event', content, agent_id: 'system', timestamp: ts, source: { kind: 'event' }, ...extra } as never);
 
@@ -178,7 +178,7 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
     const rows = [
       { role: 'context', source: 'event', delivery: 'silent', origin: 'timer', content: '到期提醒', agent_id: 'a', message_id: 'e1', timestamp: 1000, seq: 1 },
       { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '任务完成', agent_id: 'a', message_id: 'e2', timestamp: 2000, seq: 2 },
-      // cr-1578：子 Agent 回执与 job 回执同形（context/event，origin:'job'，steer——cr-1765 修订词面）
+      // 子 Agent 回执与 job 回执同形（context/event，origin:'job'，steer）
       { role: 'context', source: 'event', delivery: 'steer', origin: 'job', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'e3', timestamp: 2500, seq: 3 },
     ];
     const out = toHistoryMessages(rows as never, 'a~user');
@@ -193,9 +193,9 @@ describe('cr-1565 事件行 delivery 矩阵', () => {
     expect((turns.find((t) => t.injects?.length)?.injects ?? [])[0]).toMatchObject({ label: '到期提醒', kind: 'timer' });
   });
 
-  // cr-1579：steer 事件行的直播帧词汇（source='event' + origin 词）——卡 kind 取 origin，
+  // steer 事件行的直播帧词汇（source='event' + origin 词）——卡 kind 取 origin，
   // 非事件行（source=注入决策词如 skill）仍取 source 自身；两路不得互相污染。
-  it('cr-1579：事件行卡 kind 取 origin（subagent 图标可达），注入决策词行取 source', () => {
+  it('事件行卡 kind 取 origin（subagent 图标可达），注入决策词行取 source', () => {
     const msgs = toHistoryMessages([
       { role: 'context', source: 'event', delivery: 'silent', origin: 'subagent', content: '[子 Agent x 完成]\n结果', agent_id: 'a', message_id: 'i1', timestamp: 1000, seq: 1 },
       { role: 'context', source: 'skill', content: '技能正文', agent_id: 'a', message_id: 'i2', timestamp: 2000, seq: 2 },
@@ -249,7 +249,7 @@ describe('真实管线回归：historyRowToChatMessage 透传', () => {
   });
 });
 
-describe('锚挂靠（cr-1132——投影层锚定，启发式坍缩）', () => {
+describe('锚挂靠（投影层锚定，启发式坍缩）', () => {
   /** 历史路径消息（historyRowToChatMessage 产物形态——persistedMsgId/anchor 在场） */
   const histMsg = (o: Partial<import('../client/types.ts').ChatMessage> & { id: string; role: string; timestamp: number }): any => ({
     agent_id: 'a', ...o,
@@ -298,9 +298,9 @@ describe('锚挂靠（cr-1132——投影层锚定，启发式坍缩）', () => 
   });
 });
 
-// cr-1890：注册视图声明 placement:'timeline' 的卡（入站消息一类「用户侧事实」）不挂
+// 注册视图声明 placement:'timeline' 的卡（入站消息一类「用户侧事实」）不挂
 // agent 轮——以 system 空轮占时间线原位，useTurnDisplayItems 逐卡独立 item。
-describe('cr-1890 时间线位卡（placement: timeline）', () => {
+describe('时间线位卡（placement: timeline）', () => {
   const inbound = (id: string, ts: number) => ({
     id, role: 'event', content: '看下 CI 为什么红了', agent_id: 'channel:qq', timestamp: ts,
     contextContent: '看下 CI 为什么红了', source: { kind: 'im-inbound', summary: '' },
@@ -329,7 +329,7 @@ describe('cr-1890 时间线位卡（placement: timeline）', () => {
   });
 });
 
-describe('渲染契约切片 A（cr-1109：注册声明优先）', () => {
+describe('渲染契约（注册声明优先）', () => {
   it('已注册专用卡的词 → 无数据面也卡片化(声明压倒启发式);未注册裸 event 维持分隔符', () => {
     const off = registerInjectCardView('ac-test:notice', { template: '<div/>' } as never);
     try {
@@ -350,9 +350,9 @@ describe('渲染契约切片 A（cr-1109：注册声明优先）', () => {
   });
 });
 
-// cr-1581：注入附件随注入卡透传——read_image 注入的图片在会话流直接渲染为
-// 图片（此前注入卡恒为文字回执：账本行 attachments 在投影处丢失、卡片无附件面）。
-describe('cr-1581：注入附件随注入卡透传（read_image 图片注入直接渲染）', () => {
+// 注入附件随注入卡透传——read_image 注入的图片在会话流直接渲染为图片
+// （账本行 attachments 经投影进卡片 files）。
+describe('注入附件随注入卡透传（read_image 图片注入直接渲染）', () => {
   const ATT = [{ kind: 'image', ref: 'C:/data/files/alpha/shot.png', mime: 'image/png' }];
 
   it('历史路径：context 行 attachments → 注入卡 files（图片即注入体本体）', () => {
@@ -382,12 +382,12 @@ describe('cr-1581：注入附件随注入卡透传（read_image 图片注入直�
 });
 
 // ============================================================
-// cr-1737：问答回并——ask_questions 作答行按 interactionId 并回原提问卡（就地翻
-// 「用户已回答」+ 所选答案）。背景：cr-1610 两态分流后 late-reply 作答行无展示
-// 数据面 → 前端把给模型看的全文当机制事件分隔行直出，而原提问卡（账本只追加
-// 不更新、两行无关联键）永远停在「等待中」。
+// 问答回并——ask_questions 作答行按 interactionId 并回原提问卡（就地翻
+// 「用户已回答」+ 所选答案）。无并回时 late-reply 作答行无展示数据面 → 全文
+// 被当机制事件分隔行直出，而原提问卡（账本只追加不更新、两行无关联键）永远
+// 停在「等待中」。
 // ============================================================
-describe('cr-1737：问答回并（作答行并回原提问卡）', () => {
+describe('问答回并（作答行并回原提问卡）', () => {
   const ASK_ID = 'dur-ask-1';
   const QS = [{ question: '要试吗？', options: ['试', '不试'] }];
   const ASKED = { questions: QS, answers: ['不试'], outcome: 'answered', interactionId: ASK_ID };
@@ -464,8 +464,8 @@ describe('cr-1737：问答回并（作答行并回原提问卡）', () => {
     expect(isAskAnswer({ interactionId: ASK_ID, questions: QS })).toBe(false);
   });
 
-  // 首版漏网：用户气泡渲染的是 turn.final（buildTurns 物化产物，非原始消息）——
-  // 转换器带了 payload 而 final 物化不带，QA 判据在渲染层恒假、回落纯文本气泡。
+  // 用户气泡渲染的是 turn.final（buildTurns 物化产物，非原始消息）——
+  // 若 final 物化不带 payload，QA 判据在渲染层恒假、回落纯文本气泡。
   // 断言必须落在 buildTurns 之后（渲染实际消费的那一层）。
   it('作答用户行：payload 经 buildTurns 物化到 turn.final（渲染层判据可达）', () => {
     const rows = toHistoryMessages([{ role: 'user', content: '- 「要试吗？」: 不试', agent_id: 'user', message_id: 'ask-' + ASK_ID, timestamp: 2500, seq: 2, delivered: true, payload: ASKED }] as never, 'a~user');

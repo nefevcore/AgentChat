@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 // ============================================================
-// user-message-actions.test.ts —— 用户气泡动作行挂位回归（cr-1985 验收修复 S1-2）
+// user-message-actions.test.ts —— 用户气泡动作行挂位
 //
-// 根因：cr-1985 首轮「模板缩进归位」把 .user-msg-body 的闭合标签上提到
-// .user-btn-row 之前——动作行（复制 / 分支 / 修改）从气泡体子元素变成
-// .user-message（行向 flex）的直接子元素，跑到气泡右侧顶对齐。
-// 修复：恢复嵌套。本文件锁挂位：动作行的父元素是气泡体，且位于气泡之后（下方）。
+// 不变量：动作行（复制 / 分支 / 修改）的父元素是 .user-msg-body，且位于
+// 气泡之后（下方）。若动作行上提到 .user-message（行向 flex）的层级，
+// 它会跑到气泡右侧顶对齐。
 // ============================================================
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
@@ -25,7 +24,7 @@ function mountUser(extraProps: Record<string, unknown> = {}) {
   return root;
 }
 
-describe('UserMessage 动作行挂位（cr-1985 验收 S1-2）', () => {
+describe('UserMessage 动作行挂位', () => {
   it('.user-btn-row 是 .user-msg-body 的子元素，排在气泡之后（下方右对齐）', () => {
     const root = mountUser();
     const row = root.querySelector('.user-btn-row')!;

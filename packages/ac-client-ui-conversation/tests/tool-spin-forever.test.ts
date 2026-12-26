@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // ============================================================
-// tool-spin-forever.test.ts —— 工具卡永转圈根治回归（cr-763）：
-//   ① 空输出工具（result 空串 = 合法终值）收束后不再判在途；
+// tool-spin-forever.test.ts —— 工具卡永转圈：
+//   ① 空输出工具（result 空串 = 合法终值）收束后不判在途；
 //   ② 中段已收束步不转 + 末尾步 tool 行在途照转（在途信号源修正）；
 //   ③ 重连收口不以分区 streaming 为前提（run-started 丢失形态）；
 //   ④ 权威判死收口原语把 toolCalls running 一并收口。
@@ -43,7 +43,7 @@ function fire(rpc: ReturnType<typeof stubRpc>, type: string, args: unknown[]) {
   rpc.eventHandlers.forEach(h => h(type, args));
 }
 
-describe('工具卡永转圈根治（cr-763）', () => {
+describe('工具卡永转圈', () => {
   it('空输出工具：result 空串 + tool 行已收口 → 不判在途', () => {
     const turns = feedPure.buildTurns([
       { id: 'u1', role: 'user', content: 'q', agent_id: 'user', timestamp: 1 } as never,
@@ -56,7 +56,7 @@ describe('工具卡永转圈根治（cr-763）', () => {
     ]);
     const last = turns[turns.length - 1]!;
     const tool = last.steps[0]!.tools[0]!;
-    expect(tool.isStreaming).toBe(false); // 修复前：!'' === true → 恒转
+    expect(tool.isStreaming).toBe(false); // 空串是合法终值，不得按 !content 判在途
     expect(tool.status).toBeUndefined();
   });
 
@@ -88,7 +88,7 @@ describe('工具卡永转圈根治（cr-763）', () => {
     feed.init();
     // 真实形态：刷新后 resume 快照合并（handleResume）——进行中步骤原地续流/新建
     // isStreaming 占位，全程不经 run-started（streaming 不置位）。断线发生在快照
-    // 合并后 → 收尾帧断供 → 旧代码按 streaming 门控永不收口。
+    // 合并后 → 收尾帧断供 → 若按 streaming 门控则永不收口。
     // 先经一轮完整 run 建立分区 + 落盘消息（resume 快照对齐的锚），收束后
     // streaming 已熄灭，再喂快照（active 进行中）。
     fire(rpc, 'loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', source: 'user' }]);
@@ -107,7 +107,7 @@ describe('工具卡永转圈根治（cr-763）', () => {
     expect(d?.rawMessages.some(m => m.isStreaming)).toBe(true); // 但占位在场
     rpc.openHandlers.forEach(fn => fn());
     const d2 = feed.getDialog(DLG);
-    expect(d2?.rawMessages.some(m => m.isStreaming)).toBe(false); // 修复前：永不收口
+    expect(d2?.rawMessages.some(m => m.isStreaming)).toBe(false); // 不以 streaming 置位为前提，重连即收口
   });
 
   it('权威判死收口原语：toolCalls running 标记一并收口', () => {

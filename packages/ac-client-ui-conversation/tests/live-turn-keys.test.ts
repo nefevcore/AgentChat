@@ -1,10 +1,10 @@
 // ============================================================
-// live-turn-keys.test.ts —— cr-1289 直播步行键驻留
+// live-turn-keys.test.ts —— 直播步行键驻留
 //
 // 验证目标：直播步帧（llm/delta 惰性建卡 / step/journaled 终值）把
 // runId + turnId 驻留载体——buildTurns 键控拆轮与 runsInWindow 挂靠
-// 在【纯直播窗口】（无历史合并）直接命中，不再依赖历史行补键。
-// 对齐 fold 投影语义（cr-1286）：run 承载行 turnId = run。
+// 在【纯直播窗口】（无历史合并）直接命中，不依赖历史行补键。
+// 对齐 fold 投影语义：run 承载行 turnId = run。
 // 伴随验证：Node 无 window 时装配守卫不抛（浏览器全局接线走
 // createFeedCore 装配路径）。
 // ============================================================
@@ -39,7 +39,7 @@ function delta(feed: any, stepId: string, payload?: Record<string, unknown>) {
   }, payload ?? {}]);
 }
 
-describe('cr-1289 直播步行键驻留', () => {
+describe('直播步行键驻留', () => {
   it('delta 惰性建卡即驻留 runId/turnId——键控拆轮不依赖历史合并', () => {
     const feed = newFeed();
     feed.init();
@@ -81,8 +81,8 @@ describe('cr-1289 直播步行键驻留', () => {
     feed.init();
     feed.append(DIALOG as never, { id: 'u1', role: 'agent', content: '问', timestamp: 1000, agent_id: 'user' });
     delta(feed, 'r1:0', { reasoning: '想' });
-    // context-injected 直播帧（cr-1285 起带 run 键；参数形 = 位置参数
-    // [conversationId, agentId, meta]）——showEventNotice 产物行带 runId
+    // context-injected 直播帧带 run 键；参数形 = 位置参数
+    // [conversationId, agentId, meta]——showEventNotice 产物行带 runId
     feed.ingestFrame('session/context-injected', [CONV, 'alpha', { source: 'skill', label: '已加载技能 demo', run: 'r1' }]);
     delta(feed, 'r1:1', { delta: '答' });
 
@@ -93,7 +93,7 @@ describe('cr-1289 直播步行键驻留', () => {
   });
 });
 
-describe('cr-1289 观察窗读面（dev 全局）', () => {
+describe('观察窗读面（dev 全局）', () => {
   it('Node 无 window：装配守卫跳过不抛（浏览器全局由 createFeedCore 路径挂接）', () => {
     const feed = newFeed();
     feed.init();
