@@ -2,7 +2,7 @@
 > 一切变更（含日常 bugfix）动手前**先登记一条 CR**（`node cr/cr.mjs append "一句话描述" [#标签] [→cr-引用] [--status plan|doing|drop]`——自动取号/当日日期；详情 `get`；查询 `grep [head|detail]`〔head 缺省只查索引行，detail 连 logs/ 一并检索〕；欠账 `stats`；守门 `cr/cr-git.mjs check`；投影 cr-commits.json 为本地缓存不入库、`cr/cr-git.mjs sync` 显式重建），再动代码。
 > 规约背景见 `docs/design/meta/epoch-marking-convention.md`（cr-1 起 CR 制度建立）；工具 v3.1（索引/内容/元数据三分离 + git 面拆分 + 包化 ac-cr）见 `docs/design/meta/cr-tool-v2.md` §v3。
 >
-> 本文件纯索引（append-only，永不手编）；状态/标签住 cr-meta.json（CLI 维护）；细节住 logs/cr-N.md。提交形态（cr-2043）：台账攒批独立 chore、投影不入库、commit subject 一行。
+> 本文件纯索引（append-only，永不手编）；状态/标签住 cr-meta.json（CLI 维护）；细节住 logs/cr-N.md。提交形态：台账按批龄提交（`cr.mjs ledger`，缺省 4h，cr-2046）、投影不入库（cr-2043）、commit subject 一行（`cr.mjs commit`，cr-2045）。
 ## 登记格式
 ```
 【cr-序号 yyyy-mm-dd 一句话描述】
@@ -2064,4 +2064,62 @@
 - 【cr-2043 2026-12-26 cr 工具 v3.4 提交三段式优化：投影 cr-commits.json 出库为本地缓存（gitignore + check 锁⑦ 禁入库）、台账提交定形攒批、commit subject 一行化；顺带 cr-1864 回流包源码】
 - 【cr-2044 2026-12-26 fix(webui): single 会话发言人身份打标回落 session uuid——agentKeyOf 未读帧登记的 streamAgent，同一 Agent 的轮被裂成两组（刷新无效、F5 才合）】
 - 【cr-2045 2026-12-26 cr 工具 v3.5 并行委派：commit 子命令（subject 自动拼 + pathspec 提交）+ skill 补「委派与并行」】
+- 【cr-2046 2026-12-26 cr 工具 v3.6 台账按批龄提交：ledger 子命令（最老未提交行 ≥ 4h 才提交，--min/--force）+ 批龄标记 + 回执提示】
+- 【cr-2047 2026-12-26 注入回落卡（ContextInjectCard）视觉精修：kind 图标主色身份、独立降级位徽章化、error kind 走 CardFrame tone】
+- 【cr-2048 2026-12-26 注入回落卡展开体收口（cr-2047 返工）：撤图标染色；「原文/渲染」切换归 label 行控件位；展开体材料面板；MarkdownCard 回归受控纯渲染体（rawToggle 唯一消费方迁出）】
+- 【cr-2049 2026-12-26 注入回落卡展开体二次返工（cr-2048 用户裁决：面板底色更割裂）：撤面板与「原文/渲染」切换（低频排障出口，有 jsonl / read_conversation 替代路径），展开体回归纯内容流；MarkdownCard raw 态退役】
+- 【cr-2050 2026-12-26 注入卡正文：MarkdownCard 渲染态 white-space 归 normal（CardFrame 正文视口 pre-wrap 把标签间换行渲染成空行——「系统状态变化」展开空旷的根因）；正文字号 12→13px】
+- 【cr-2051 2026-12-26 注入卡正文对齐思考卡弱化档（用户裁决：text-2 + 12px）：markdown.css 立 .md-quiet 配方——思考卡 / 注入卡并源，元素级 text-1（strong/code/th）一并降】
+- 【cr-2052 2026-12-26 fix(webui): 会话上翻续拉视图跳变——高度差补偿改为锚点校正（首个可见条目）+ 沉降窗（ResizeObserver 吸收 content-visibility 占位展开）+ 加载指示器脱离滚动内容布局】
+- 【cr-2053 2026-12-26 browser / computer 工具加 description 可选参数（一句话意图）：schema 声明 + 前端工具卡 Label 意图优先 + run_code 子调用简述对齐】
+- 【cr-2054 2026-12-26 项目文案精简：字符串文案去 cr/代号并按读者重写，注释去叙事保留 cr 锚点】
+- 【cr-2055 2026-12-26 文案精简批次 A：前端行/服务行 description、设置声明 description、UI tooltip 去 cr 与代号】
+- 【cr-2056 2026-12-26 文案精简批次 B：生成文件头、宿主/行集/插件侧错误与日志去 cr】
+- 【cr-2057 2026-12-26 文案精简批次 C：ac-inbound-row 判定者提示、工具 schema、通道诊断去 cr】
+- 【cr-2058 2026-12-26 文案精简批次 D：壳侧钩子 description 与错误/日志去 cr】
+- 【cr-2059 2026-12-26 文案精简批次 E1：package.json 包描述去里程碑代号与批次史】
+- 【cr-2060 2026-12-26 文案精简批次 E2：运行时报错/console 文案与前端行描述去批次代号】
+- 【cr-2061 2026-12-26 注释精简：去 cr / 代号 / 日期 / 变更史（追溯锚点迁入 cr-log），测试名去 cr 前缀】
+- 【cr-2062 2026-12-26 注释精简 W1：apps/host · apps/shell · mobile · ac-client-ui-agents · ac-host-rows · ac-host-webui】
+- 【cr-2063 2026-12-26 注释精简 W2：ac-client-ui-conversation · ac-host-rows · ac-host-webui · ac-inbound-row · ac-ledger-core · ac-ledger】
+- 【cr-2064 2026-12-27 注释精简 W3：ac-ledger · ac-inbound-row · ac-shell-conversation · ac-shell-rows · ac-shell-subagent】
+- 【cr-2065 2026-12-27 注释精简 W4：ac-inbound-row · ac-shell-conversation · ac-shell-rows · ac-shell-subagent · ac-webui-kit · ac-agent-loop】
+- 【cr-2066 2026-12-27 注释精简 W5：ac-shell-conversation · ac-client-ui-conversation · ac-permission-gate · ac-host-webui · ac-client-ui-singles · ac-host-rows · ac-agents-core】
+- 【cr-2067 2026-12-27 文案精简批次 E3：package.json 描述（顶层 + ac.rows）去 cr / 代号 / 变更史】
+- 【cr-2068 2026-12-27 注释精简 W6：ac-shell-conversation · ac-host-rows · ac-client-ui-settings · ac-host-webui · ac-client-ui-conversation · ac-webui-kit · apps/shell】
+- 【cr-2069 2026-12-27 注释精简 W7：ac-run-code-core · ac-ledger-core · ac-session-index · ac-client-ui-runview · ac-core-utils · ac-shell-conversation · ac-shell-subagent · ac-envelope-core】
+- 【cr-2070 2026-12-27 注释精简 W8：scripts · ac-agents · ac-inbound-row · ac-run-code · apps/ui · ac-remote-link · ac-client-ui-agents】
+- 【cr-2071 2026-12-27 注释精简 W9：ac-rowset-core · ac-skill · ac-client-ui-layout · ac-host-webui · ac-ticket-core · ac-usage · ac-inbound-row · ac-messaging-tools】
+- 【cr-2072 2026-12-27 注释精简 W10：ac-ledger · ac-memory · ac-llm · ac-inbound-core · ac-browser · ac-host-webui · ac-rowset-core · ac-shell-tools】
+- 【cr-2073 2026-12-27 注释精简 W11：ac-browser · ac-fs-tools · apps/host · ac-agent-loop · ac-agents-core · ac-client-ui-tickets · ac-client-ui-conversation · ac-plugin-core】
+- 【cr-2074 2026-12-27 注释精简 W12：ac-remote-link · ac-shell-rows · apps/ui · ac-archive-core · ac-client-ui-conversation · ac-shell-subagent · ac-client-ui-llm-pool · ac-openai-completions】
+- 【cr-2075 2026-12-27 注释精简 W13：ac-host-face · ac-client-ui-renderer · ac-client-ui-subagent · ac-tools · ac-run-code · ac-llm-pool · ac-post-office · ac-shell-rows】
+- 【cr-2076 2026-12-27 注释精简 W14：ac-sandbox-core · ac-client-ui-plugin-registry · ac-client-ui-workspace · ac-host-face-client · ac-post-office · ac-edit-core · ac-relay-server · ac-host-rows】
+- 【cr-2077 2026-12-27 注释精简 W15：ac-client-ui-run-code · ac-file-snapshots · scripts · ac-client-ui-conversation · ac-shell-tools · ac-ask-questions · ac-cdp-core · ac-conv-settings】
+- 【cr-2078 2026-12-27 注释精简 W16：ac-client-ui-agents · ac-envelope-core · ac-ledger-core · ac-import · ac-wire-format · ac-agent-loop · ac-client-ui-settings · ac-client-ui-usage】
+- 【cr-2079 2026-12-27 注释精简 W17：ac-client-ui-onboarding · ac-fs-search · ac-client-ui-timer · ac-core-utils · ac-datetime · ac-client-ui-todo · ac-jobs · ac-webui-core】
+- 【cr-2080 2026-12-27 注释精简 W18：ac-client-ui-conversation · apps/shell · ac-anthropic-completions · ac-client-ui-fs · ac-client-ui-tool · ac-goal · ac-inbound-row】
+- 【cr-2081 2026-12-27 注释精简 W19：ac-mcp · ac-env-pulse · ac-str-replace-editor · ac-tool-disclosure · ac-client-ui-goal · ac-client-ui-jobs · apps/host · ac-client-ui-renderer】
+- 【cr-2082 2026-12-27 注释精简 W20：ac-webui-kit · ac-client-ui-search-pool · ac-timer-core · ac-alerts · ac-client-ui-conversation · scripts · ac-event-source · ac-help】
+- 【cr-2083 2026-12-27 注释精简 W21：ac-web-search-core · apps/host · mobile · ac-client-ui-layout · ac-plugin-core · ac-client-ui-group · ac-sap-adt · ac-web-server】
+- 【cr-2084 2026-12-27 注释精简 W22：ac-error-core · ac-extension-core · ac-client-ui-conversation · ac-webui-kit · ac-client-ui-timer · ac-client-ui-workspace · ac-computer-use】
+- 【cr-2085 2026-12-27 注释精简 W23：apps/system · ac-client-ui-remote · ac-client-ui-system · ac-client-ui-theme · ac-conv-keys · ac-im-qqbot · ac-web-tools · apps/ui】
+- 【cr-2086 2026-12-27 注释精简 W24：ac-client-ui-tickets · ac-client-ui-web · ac-host-face-core · ac-submit · apps/ui · ac-computer-use · ac-ledger · ac-shell-subagent】
+- 【cr-2087 2026-12-27 注释精简 W25：ac-client-ui-browser · ac-client-ui-shell · ac-harness-tools · ac-memory-core · ac-quota · ac-client-ui-plugin-registry · ac-client-ui-settings · desktop】
+- 【cr-2088 2026-12-27 注释精简 W26：ac-client-runtime · ac-client-ui-desktop-storage · ac-config · ac-gemini-completions · ac-invoke · ac-supervisor-core · ac-client-ui-conversation · ac-ledger】
+- 【cr-2089 2026-12-27 注释精简 W27：ac-client-ui-ask · ac-net-core · ac-net-monitor · ac-persona · ac-client-ui-conversation · ac-ollama-completions · ac-system-events · ac-workspace】
+- 【cr-2090 2026-12-27 注释精简 W28：ac-client-theme-midnight · ac-skill-core · ac-alerts · ac-client-ui-layout · ac-client-ui-usage · ac-client-ui-workspace · ac-credentials-core · ac-durable-interaction】
+- 【cr-2091 2026-12-27 注释精简 W29：ac-glob-core · ac-guardian · ac-harness-core · ac-source-core · ac-envelope-core · ac-host-webui · ac-run-code · ac-client-ui-quota】
+- 【cr-2092 2026-12-27 注释精简 W30：ac-client-ui-skill · ac-executor-core · ac-mcp-core · ac-migration-core · ac-todo · ac-ws-bridge · apps/shell · mobile】
+- 【cr-2093 2026-12-27 注释精简 W31：ac-client-ui-plugin-registry · ac-shell-tools · scripts · ac-auth-core · ac-event-policy · ac-fingerprint-core · ac-math · ac-noise-core】
+- 【cr-2094 2026-12-27 注释精简 W32：ac-retired-types · ac-host-rows · ac-rowset-core · ac-backup · ac-bench · ac-client-ui-markdown-render · ac-conduct】
+- 【cr-2095 2026-12-27 注释精简 W33：ac-config-merge · ac-image-size · ac-text-budget · ac-webui-extensions】
+- 【cr-2096 2026-12-27 注释精简 K1（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb01–kb08】
+- 【cr-2097 2026-12-27 注释精简 K2（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb09–kb16】
+- 【cr-2098 2026-12-27 注释精简 K3（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb17–kb24】
+- 【cr-2099 2026-12-27 注释精简 K4（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb25–kb32】
+- 【cr-2100 2026-12-27 注释精简 K4（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb25–kb32】
+- 【cr-2101 2026-12-27 注释精简 K5（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb33–kb40】
+- 【cr-2102 2026-12-27 注释精简 K6（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb41–kb48】
+- 【cr-2103 2026-12-27 注释精简 K7（关键词余量审计：155 行逐条判定）】
 
