@@ -1,8 +1,8 @@
 // ============================================================
-// M8.2 conversation 服务面验收：信封入站 → ledger 落账 →
+// conversation 服务面：信封入站 → ledger 落账 →
 // ConversationMachine 决策 → ctx.agentLoop 全量真身 → settle。
 // 编排：真 cordis 树（tools/llm/mock-provider/agent-loop/ledger/
-// conversation）× 信封直投——验收 boot 收信面同一链路。
+// conversation）× 信封直投——与 boot 收信面同一链路。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -29,8 +29,8 @@ const SHELL_ROWS = ['fs-tools', 'fs-search', 'shell-tools', 'run-code', 'math', 
   id, tree: 'shell' as const, zone: 'capability' as const,
 }));
 function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
-  // cr-1036 批3：身份 fixture 走 v3 写口（config.json 读窗退役——残留死文件视同缺席）；
-  // 旧词形归一：tools → rows、tags 档位词 → access/toolMode（读侧归一窗口关闭）
+  // 身份 fixture 走 v3 写口（config.json 读窗已无——残留死文件视同缺席）；
+  // 旧词形归一：tools → rows、tags 档位词 → access/toolMode
   const { tools, tags, ...rest } = extra as { tools?: unknown; tags?: unknown };
   const cfg: Record<string, unknown> = { id: agentId, model: 'mock-1', ...rest };
   if (tools !== undefined) cfg.rows = tools;
@@ -42,10 +42,10 @@ function seedAgent(agentId: string, extra: Record<string, unknown> = {}): void {
 }
 
 /** 真树 boot：tools → llm → mock provider → loop → ledger → conversation。
- *  chatModels（可选）= 捕获 provider 实收的 model（cr-565 覆盖生效断言面）；
- *  gate（可选）= 慢 mock 闸门（首流挂起直到放行——busy 窗口用，cr-575）；
+ *  chatModels（可选）= 捕获 provider 实收的 model（模型覆盖生效断言面）；
+ *  gate（可选）= 慢 mock 闸门（首流挂起直到放行——busy 窗口用）；
  *  gates（可选）= 逐调用闸门（第 n 次流调用等 gates[n]——多 run 顺序挂起，
- *  cr-745 链跑交接面用；与 gate 二选一）。 */
+ *  链跑交接面用；与 gate 二选一）。 */
 async function bootTree(agentId: string, chatModels?: string[], gate?: Promise<void>, providerError?: Error, chatTools?: string[][], chatMessages?: Array<Array<{ role: string; content: string; attachments?: unknown }>>, postOfficeAddress?: string, gates?: Array<Promise<void>>): Promise<{ ctx: Context; fibers: Fiber[]; conv: ConversationService }> {
   const ctx = new Context();
   const fibers: Fiber[] = [];
@@ -79,14 +79,14 @@ async function bootTree(agentId: string, chatModels?: string[], gate?: Promise<v
     dataRoot: ROOT, agentId,
   }));
   fibers.push(ledgerFiber);
-  // durable-interaction 行（cr-636 恢复面测试——壳行集第四批同款零改动导入；
+  // durable-interaction 行（恢复面测试——与壳行集同款零改动导入；
   // apply(ctx, options) 惯例——options 第二参直达行 options）
   const diFiber = ctx.plugin(durableInteractionRow as never, { root: path.join(ROOT, 'agents', agentId) } as never);
   fibers.push(diFiber);
   const convFiber = ctx.plugin(makeConversationRow({
     dataRoot: ROOT, agentId,
     ...(postOfficeAddress !== undefined ? { postOfficeAddress } : {}),
-    // cr-590：行 id → 工具名展开词汇（cr-1114 批1 活查询回调——测试注入静态样例）
+    // 行 id → 工具名展开词汇（活查询回调——测试注入静态样例）
     rowToolFace: () => ({ 'fs-tools': ['read', 'write', 'edit'], 'shell-tools': ['pwsh'] }),
   }));
   fibers.push(convFiber);
@@ -101,7 +101,7 @@ async function dispose(fibers: Fiber[]): Promise<void> {
   }
 }
 
-// 话语信封 fixture：发信点显式 meta.origin:'direct'（cr-1889——与 web-api / send_agent / 群扇出
+// 话语信封 fixture：发信点显式 meta.origin:'direct'（与 web-api / send_agent / 群扇出
 // 同形；缺席形态的用例直接构造 makeEnvelope 以建模存量信封）
 function msg(uuid: string, requestId: string, text: string, sender = 'user', delivery?: 'steer' | 'queue' | 'silent', attachments?: unknown[]): Envelope {
   return makeEnvelope({ uuid, requestId, sender, to: 'alpha', payload: { text, meta: { origin: 'direct' }, ...(delivery !== undefined ? { delivery } : {}), ...(attachments !== undefined ? { attachments } : {}) } });
@@ -109,10 +109,10 @@ function msg(uuid: string, requestId: string, text: string, sender = 'user', del
 
 const UUID = 'u-conv-1';
 
-// cr-1332 IM 白名单写面打标：入站/出站/终稿三点 + origin 门控。
-// delivered:true = 通道投递行；'final' = 终稿行（独特值——用户裁决便于观察）；
+// IM 白名单写面打标：入站/出站/终稿三点 + origin 门控。
+// delivered:true = 通道投递行；'final' = 终稿行（独特值——便于观察）；
 // 机制/notice 不打标（opt-in 封闭集合）。
-describe('IM 白名单打标（cr-1332 写面三点）', () => {
+describe('IM 白名单打标（写面三点）', () => {
   it('入站行/终稿行打标：viewer 成因终稿 = final；事件信封（context 行）无 delivered 位', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -122,7 +122,7 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
       const inb = rows.find((r) => r.requestId === 'm1');
       expect(inb?.delivered).toBe(true); // 入站投递行
       const final = rows.find((r) => r.requestId === 'reply-m1');
-      expect(final?.delivered).toBe('final'); // 用户轮终稿（cr-1889：判据 = source=user）
+      expect(final?.delivered).toBe('final'); // 用户轮终稿（判据 = source=user）
       // 事件信封：context+event 行——无 delivered 位（IM 白名单不收事件）
       await conv.receiveEnvelope(makeEventEnvelope({
         uuid: UUID, requestId: 'm2', to: 'alpha', origin: 'mechanism', text: '机制通知',
@@ -135,12 +135,12 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
     }
   }, 15_000);
 
-  it('cr-1335 → cr-1520：事件 deliver（origin:goal）归 context+event 行不打标；notice 转投维持发言行不打标', async () => {
+  it('事件 deliver（origin:goal）归 context+event 行不打标；notice 转投维持发言行不打标', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
       const UUID3 = 'u-conv-cr1335';
-      // goal 轮唤醒 = 事件（cr-1520 B5：deliver 传 origin）
+      // goal 轮唤醒 = 事件（deliver 传 origin）
       await conv.deliver('alpha', '机制轮唤醒正文', { origin: 'goal', conversationId: UUID3 });
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID3)).rows;
       // 机制语义词贯通：入站按 context+event 行落账（非发言行）——事件分隔符形态
@@ -161,11 +161,11 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
     }
   }, 15_000);
 
-  it('打标判据改读说话人（cr-1889）：机制轮（事件信封）与 Agent 委托轮终稿不打标；用户轮即便缺 meta.origin 也打标', async () => {
+  it('打标判据 = 说话人：机制轮（事件信封）与 Agent 委托轮终稿不打标；用户轮即便缺 meta.origin 也打标', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
-      // 机制轮 = 事件信封（cr-1520 形态——没有说话人）
+      // 机制轮 = 事件信封（没有说话人）
       const UUID2 = 'u-conv-mech';
       await conv.deliver('alpha', '定时触发轮', { origin: 'timer', conversationId: UUID2 });
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID2)).rows;
@@ -173,7 +173,7 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
       expect(ev?.delivered).toBeUndefined(); // 事件行无 delivered 位（IM 白名单不收事件）
       const final = rows.find((r) => r.requestId === 'reply-' + (ev?.requestId ?? ''));
       expect(final?.delivered).toBeUndefined(); // 机制成因终稿不打标（宁漏不误）
-      // Agent 委托轮（send_agent 两分支显式 meta.origin:'direct'，修 H3）：source=agent → 不打 final
+      // Agent 委托轮（send_agent 两分支显式 meta.origin:'direct'）：source=agent → 不打 final
       const UUID5 = 'u-conv-deleg';
       await conv.deliver('alpha', '委托任务', { sender: 'beta', conversationId: UUID5, meta: { origin: 'direct' } });
       const rows5 = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID5)).rows;
@@ -189,9 +189,9 @@ describe('IM 白名单打标（cr-1332 写面三点）', () => {
   }, 20_000);
 });
 
-// cr-1050：deliver options.meta → 信封 payload → LoopRunRequest.meta 贯通
+// deliver options.meta → 信封 payload → LoopRunRequest.meta 贯通
 //（goal-round 轮次记账消费此键——壳侧断链即 Round 恒 1 根因）。
-describe('机制标记透明通道（cr-1050 meta 贯通）', () => {
+describe('机制标记透明通道（meta 贯通）', () => {
   it('deliver(meta) 收到的 run 请求携带同 meta；after-run 订阅可读', async () => {
     seedAgent('alpha');
     const seenMeta: Array<Record<string, unknown> | undefined> = [];
@@ -229,7 +229,7 @@ describe('机制标记透明通道（cr-1050 meta 贯通）', () => {
   }, 15_000);
 });
 
-describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', () => {
+describe('conversation 服务面（信封 → 全量 loop → settle）', () => {
   it('user 直发多轮：每轮 run 真身收束 + 终稿入账 + 历史延续', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -241,12 +241,12 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // 账本：header + 4 行（2 入站 + 2 终稿），终稿 mock 回声
       const { header, rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       expect(header?.participants).toEqual(['alpha', 'user']);
-      // cr-697：settlement 物化段行（source='segment'，content 恒空）——
+      // settlement 物化段行（source='segment'，content 恒空）——
       // 终稿层断言过滤物化行（steps 在场性归 ledger.test）
       const final = rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject');
       expect(final.map((r) => r.content)).toEqual(['第一问', '[回复 第一问]', '第二问', '[回复 第二问]']);
       expect(final[1]).toMatchObject({ agent_id: 'alpha', run: 'run-r1' });
-      // cr-974 v2：步级相位行在事件日志（journal 停写）；run-end 收束标记在账
+      // 步级相位行在事件日志（journal 停写）；run-end 收束标记在账
       expect(rows.some((r) => (r as unknown as Record<string, unknown>).type === 'step/content' && r.run === 'run-r1')).toBe(true);
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-r1', finish: 'completed' }));
       // 第二轮历史延续：mock 回声带最后一问 → 隐含多轮上下文装配
@@ -256,9 +256,8 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-639：当前消息重复投喂回归锁——deliverRow 已落 user 行，historyFor
-  // 复读即含当前消息；再 append 同文本会让模型每轮收到双份当前消息
-  //（01a16af1 活体 probe 实锤「probe4 出现两次」）。
+  // 当前消息重复投喂回归锁——deliverRow 已落 user 行，historyFor
+  // 复读即含当前消息；再 append 同文本会让模型每轮收到双份当前消息。
   it('上下文单源 = 账本：当前消息在模型输入中恰好一份', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
@@ -270,7 +269,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // 每轮：当前消息恰好一份
       expect(chatMessages[0].filter((m) => m.role === 'user' && m.content === '第一问')).toHaveLength(1);
       expect(chatMessages[1].filter((m) => m.role === 'user' && m.content === '第二问')).toHaveLength(1);
-      // 第二轮完整历史 = 第一问 + 终稿 + 第二问（3 行，无重复）。cr-1676：壳侧
+      // 第二轮完整历史 = 第一问 + 终稿 + 第二问（3 行，无重复）。壳侧
       // CONVERSATION 段在位——system 首位带 [当前会话]（uuid 键无对端可反演），
       // 剥掉后断言消息体（system 不是「当前消息」重复面）
       expect(chatMessages[1].filter((m) => m.role !== 'system').map((m) => m.content)).toEqual(['第一问', '[回复 第一问]', '第二问']);
@@ -280,9 +279,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-1278：多模态附件旁路（V3 重写丢账补回）——信封 payload.attachments →
-  // 壳侧入站行落账 → 账本回放 → 模型输入。三处同源断言（防再次静默丢账）。
-  it('cr-1278 附件旁路：入站 attachments 随行落账并进入模型输入', async () => {
+  // 多模态附件旁路——信封 payload.attachments →
+  // 壳侧入站行落账 → 账本回放 → 模型输入。三处同源断言（防静默丢账）。
+  it('附件旁路：入站 attachments 随行落账并进入模型输入', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string; attachments?: unknown }>> = [];
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
@@ -311,7 +310,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-565：模型菜单选择 → deliver 合并点 → 信封 model → 本壳 run 装配。
+  // 模型菜单选择 → deliver 合并点 → 信封 model → 本壳 run 装配。
   // 配置模型故意指向未注册模型：不覆盖时 provider 链不达，覆盖后必须走通。
   it('信封 model 覆盖生效：name@model 拆 provider/model，裸名不带 provider', async () => {
     seedAgent('alpha', { model: 'cfg-model-not-registered' });
@@ -340,7 +339,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-1876：归档行按会话模型解析上下文窗口（预算钳位）——与 driveRun 的 run 生效模型同一求值点。
+  // 归档行按会话模型解析上下文窗口（预算钳位）——与 driveRun 的 run 生效模型同一求值点。
   it('modelRefFor：会话生效模型读面——会话模型 conv-settings effective > Agent 配置 model/provider', async () => {
     seedAgent('alpha', { provider: 'mock', model: 'cfg-model-not-registered' });
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -383,11 +382,11 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  it('receipt kind = ledger-only（不激活 run，A4）', async () => {
+  it('receipt kind = ledger-only（不激活 run）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
-      // receipt 词随 cr-1520 批 E 退役——控制面以 grant 为代表（kind≠message → ledger-only）
+      // 控制面以 grant 为代表（kind≠message → ledger-only）
       const grant = makeEnvelope({
         uuid: UUID, requestId: 'rc-1', sender: 'user', to: 'alpha',
         kind: 'grant', payload: { ok: true },
@@ -401,7 +400,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-1542 V4：silent 话语便签——不开 run、不进 inbox、落发言行（role:agent，
+  // silent 话语便签——不开 run、不进 inbox、落发言行（role:agent，
   // agent_id:sender——user 的便签在 UI 上显示为用户气泡，只是没触发回复）；
   // 下次任意信触发的 run 复读得到它（historyMessagesFor）。
   it('silent 话语：便签不开 run + 落发言行 + 下轮复读可见（零 LLM 调用直到下一信）', async () => {
@@ -430,7 +429,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // 旧信封 wire 容忍（cr-1542 §2.4）：inbox durable / 跨壳对端可能还是旧版——
+  // 旧信封 wire 容忍：inbox durable / 跨壳对端可能还是旧版——
   // budget:0 → silent；lane:next-turn / placement:next-run → queue；lane:next-step → steer
   it('旧信封容忍映射：budget:0 → silent 只落账；lane:next-turn → queue', async () => {
     seedAgent('alpha');
@@ -452,9 +451,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-710：子 Agent 回信直投——在管子 id 不在宿主可达表，走邮局会拉起
+  // 子 Agent 回信直投——在管子 id 不在宿主可达表，走邮局会拉起
   // 同 id 顶层幽灵身份；postReply 必须经 subagents 服务直投其 ipc。
-  // cr-711：回信 payload 原样回带 replyConversation（完成回执的发起会话键）。
+  // 回信 payload 原样回带 replyConversation（完成回执的发起会话键）。
   it('postReply：目标是本壳子 Agent → 经 subagents 直投（不触邮局）', async () => {
     seedAgent('alpha');
     const deliveries: Envelope[] = [];
@@ -473,7 +472,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     await fakeFiber;
     try {
       // 回信目标 = 子 Agent 由 replyTo 指定（sender 是发起会话的用户——
-      // 子 Agent 自来信已归「完成回执」，不再起 run，见下一用例）
+      // 子 Agent 自来信归「完成回执」，不起 run，见下一用例）
       const out = await conv.receiveEnvelope(makeEnvelope({
         uuid: UUID, requestId: 'kid-rep', sender: 'user', to: 'alpha', 
         replyTo: 'kid1',
@@ -490,9 +489,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-711：子 Agent 完成回执落点——父⇄子对桶只落账（不跑 run），结果作为
+  // 子 Agent 完成回执落点——父⇄子对桶只落账（不跑 run），结果作为
   // 一条来自子 Agent 的消息转投**发起会话**（spawn 工具调用所在 user⇄父），
-  // 父以 replyTo=user 回复——不再出现「LLM 有消息必回」的父⇄子互答。
+  // 父按 replyTo=user 回复（避免「LLM 有消息必回」的父⇄子互答）。
   it('子 Agent 完成回执：对桶只落账 + 结果转投发起会话（不起父⇄子 run）', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
@@ -520,8 +519,8 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       const pairRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', PAIR)).rows;
       expect(pairRows.filter((r) => r.role === 'agent' && r.agent_id === 'kid1')).toHaveLength(1);
       expect(pairRows.some((r) => r.run !== undefined)).toBe(false);
-      // 发起会话：结果作为**事件行**到达（cr-1578：context/event——与 job 回执
-      // 同链，origin:'job'（cr-1765 修订）；无说话人，agent_id = 本壳）+ 父 run
+      // 发起会话：结果作为**事件行**到达（context/event——与 job 回执
+      // 同链，origin:'job'；无说话人，agent_id = 本壳）+ 父 run
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const forwarded = initRows.find((r) => r.requestId === 'subagent-done-reply-sub-1');
       expect(forwarded).toMatchObject({ role: 'context', source: 'event', origin: 'job', delivery: 'steer' });
@@ -530,7 +529,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       expect(initRows.some((r) => r.role === 'agent' && r.agent_id === 'kid1')).toBe(false);
       expect(initRows.some((r) => r.agent_id === 'alpha' && typeof r.run === 'string')).toBe(true);
       expect(chatMessages).toHaveLength(1);
-      // 同一回执重放（壳重启 inbox 重投）：通知 requestId 幂等 → 不再唤醒
+      // 同一回执重放（壳重启 inbox 重投）：通知 requestId 幂等 → 不唤醒
       expect(await conv.receiveEnvelope(done, { fresh: true }, { recovered: true })).toBe('ledger-only');
       expect(chatMessages).toHaveLength(1);
       // sync/waitMs 完成（无 replyConversation）：只落账，不二次通知
@@ -545,10 +544,10 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 30_000);
 
-  // cr-713 → cr-1542 → cr-1578：完成回执 mid-run 到达发起会话——回执是事件信封
-  //（origin:'job'，delivery:'steer'，与 job 回执同链——cr-1765 修订词面）：发起会话忙时**注入
-  // 在途 run**（顺手读回执转发，省一次唤醒；cr-1543），不再排队另开续跑轮。
-  // 注入落账归 journal inject 行（injectSource = origin 词，cr-1565——前端注入卡
+  // 完成回执 mid-run 到达发起会话——回执是事件信封
+  //（origin:'job'，delivery:'steer'，与 job 回执同链）：发起会话忙时**注入
+  // 在途 run**（顺手读回执转发，省一次唤醒），不排队另开续跑轮。
+  // 注入落账归 journal inject 行（injectSource = origin 词——前端注入卡
   // kind 据此取图标）；重放按 requestId 幂等不二份。
   it('完成回执 mid-run 到达（发起会话 busy）：steer 注入在途 run（injectSource=event）→ 不另开续跑轮、重放不重复', async () => {
     seedAgent('alpha');
@@ -588,16 +587,16 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // 注入行恰一份：journal inject（injectSource = origin 词）挂占门 run；无独立续跑 run
       const noticeRows = rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9');
       expect(noticeRows).toHaveLength(1);
-      // cr-1579：事件行词汇统一——injectSource = 通道词 'event'，成因词走 origin
+      // 事件行词汇统一——injectSource = 通道词 'event'，成因词走 origin
       expect(noticeRows[0]).toMatchObject({ type: 'inject', injectSource: 'event', origin: 'job', run: 'run-m1' });
       expect(noticeRows[0]?.content).toContain('mid-run 结果正文');
       expect(rows.some((r) => r.run === 'run-subagent-done-reply-sub-9')).toBe(false);
       // 占门 run 的模型上下文吸入了回执（steer 注入即可见）——只跑了一轮
       const ledgerFace = ctx.get('ledger', false) as unknown as { historyMessagesFor(u: string): Array<{ content: string }> };
       expect(ledgerFace.historyMessagesFor(INIT).some((m) => m.content.includes('mid-run 结果正文'))).toBe(true);
-      // 防自激引导（cr-1317）不进子 Agent 回执：子已退出、回信无处可回
+      // 防自激引导不进子 Agent 回执：子已退出、回信无处可回
       expect(ledgerFace.historyMessagesFor(INIT).some((m) => m.content.includes('[引导 防自激]'))).toBe(false);
-      // 重放（壳重启 inbox 重投）：同键判重 → 不再唤醒、不二份
+      // 重放（壳重启 inbox 重投）：同键判重 → 不唤醒、不二份
       expect(await conv.receiveEnvelope(done, { fresh: true }, { recovered: true })).toBe('ledger-only');
       expect(readLedger(dir).rows.filter((r) => r.requestId === 'subagent-done-reply-sub-9')).toHaveLength(1);
     } finally {
@@ -619,9 +618,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  it('busy 收口不变式（cr-549）：config 缺席 throw 不泄漏 busy——门清 + 异常如实上抛', async () => {
+  it('busy 收口不变式：config 缺席 throw 不泄漏 busy——门清 + 异常如实上抛', async () => {
     // plan 占门后 config 重读 throw：busy 必须随异常路径清理（finally 收口），
-    // 否则 idle 探针恒忙。验收：receiveEnvelope rejects +
+    // 否则 idle 探针恒忙。断言：receiveEnvelope rejects +
     // isBusy() 回 false。
     const { fibers, conv } = await bootTree('ghost'); // ghost 无 config.json
     try {
@@ -633,7 +632,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  it('cr-1333：busy-steer 插话注入行打标 delivered（cr-1345 回放原文档判据）', async () => {
+  it('busy-steer 插话注入行打标 delivered', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -641,7 +640,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     try {
       const first = conv.receiveEnvelope(msg(UUID, 'm1', '慢问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80)); // 占门 + runStarted 补登
-      // busy 窗口插话（delivery:steer 显式声明，cr-1542）：machine.plan = steer → loop 注入 → inject-consumed 落账
+      // busy 窗口插话（delivery:steer 显式声明）：machine.plan = steer → loop 注入 → inject-consumed 落账
       const second = conv.receiveEnvelope(msg(UUID, 's1', '中途插话内容', 'user', 'steer'), { fresh: true });
       await second;
       release();
@@ -679,9 +678,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-575 队列产品面 → cr-1542 delivery:queue：busy + queue → 排队（QueueDock
-  // 数据面）；queue 快照 / steerQueued 注入（journal-inject 落账）/ removeQueued 删除
-  // cr-579：queue-changed 权威快照事件（入队/steer 出队/删除各发射点）
+  // 队列产品面（delivery:queue）：busy + queue → 排队（QueueDock
+  // 数据面）；queue 快照 / steerQueued 注入（journal-inject 落账）/ removeQueued 删除；
+  // queue-changed 权威快照事件（入队/steer 出队/删除各发射点）
   it('队列产品面：busy + delivery:queue 入队 → 快照 → steer 注入 / 删除 → 放行收束', async () => {
     seedAgent('alpha');
     let release!: () => void;
@@ -695,10 +694,10 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       const first = conv.receiveEnvelope(msg(UUID, 'q1', '慢问题'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80)); // 占门 + runStarted 补登
       expect(conv.isBusy()).toBe(true);
-      // busy + queue → 排队（不驱动 run）；V5 同款：缺省也是 queue
+      // busy + queue → 排队（不驱动 run）；缺省也是 queue
       const queuedIn = makeEnvelope({ uuid: UUID, requestId: 'q2', sender: 'user', to: 'alpha', payload: { text: '排队消息A', delivery: 'queue' } });
       expect(await conv.receiveEnvelope(queuedIn, { fresh: true })).toBe('queued');
-      // cr-579：入队点发射权威快照（主线四参序——handle = uuid~agent）
+      // 入队点发射权威快照（主线四参序——handle = uuid~agent）
       expect(queueEvents.at(-1)).toEqual([UUID, UUID + '~alpha', [{ id: 'q2', preview: '排队消息A', sender: 'user', source: 'user', queuedAt: expect.any(Number) }]]);
       const items = conv.queue(UUID);
       expect(items).toHaveLength(1);
@@ -706,7 +705,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       // steer：注入活跃 run → steered（journal-inject 落账 + 队列清空）
       await expect(conv.steerQueued('q2')).resolves.toBe('steered');
       expect(conv.queue(UUID)).toHaveLength(0);
-      // cr-579：steer 出队点发射（空队列快照）
+      // steer 出队点发射（空队列快照）
       expect(queueEvents.at(-1)).toEqual([UUID, UUID + '~alpha', []]);
       // 再排一条验证删除（含 not-found / 重复删 false）
       const queuedIn2 = makeEnvelope({ uuid: UUID, requestId: 'q3', sender: 'user', to: 'alpha', payload: { text: '排队消息B', delivery: 'queue' } });
@@ -720,14 +719,14 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       await first;
       expect(conv.isBusy()).toBe(false);
       // 账本：入站一行（慢问题）+ 终稿一行；q2 排队→steer 注入物化行
-      // 携带 requestId（cr-1345：busy 排队信收信不落账，消费点单源 =
-      // inject 事件行——入站 message 行退役，回放经注入轨迹归并无双喂）
+      // 携带 requestId（busy 排队信收信不落账，消费点单源 =
+      // inject 事件行——回放经注入轨迹归并无双喂）
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
-      // cr-974 v2：注入事件行（type='inject'）不再用 source 判别
+      // 注入事件行（type='inject'）不靠 source 判别
       expect(rows.filter((r) => r.requestId === 'q2').map((r) => (r as unknown as Record<string, unknown>).type ?? '')).toEqual(['inject']);
       const ledgerFace = ctx.get('ledger', false) as unknown as { historyMessagesFor(u: string): Array<{ content: string }> };
       expect(ledgerFace.historyMessagesFor(UUID).filter((m) => m.content === '排队消息A')).toHaveLength(1);
-      // cr-974 v2：注入事件行内联 messages.jsonl；journal 停写（零行）
+      // 注入事件行内联 messages.jsonl；journal 停写（零行）
       expect(rows).toContainEqual(expect.objectContaining({ type: 'inject', run: 'run-q1', content: '排队消息A' }));
       expect(readJournal(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).some((l) => l.run === 'run-q1')).toBe(false);
     } finally {
@@ -736,9 +735,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-707：上下文注入落账口——注入身份缺省即铸（直播帧与物化行同锚）、
+  // 上下文注入落账口——注入身份缺省即铸（直播帧与物化行同锚）、
   // 事件先于落盘（journal IO 不得挡在帧前，否则续跑帧超车致直播注入行漂移）、
-  // label/来源随行落盘（此前只进事件，刷新即丢文案）。
+  // label/来源随行落盘（不只进事件，刷新可回放文案）。
   it('recordContext：事件带注入身份+label，物化注入行同锚同文案（刷新可回放）', async () => {
     seedAgent('alpha');
     let release!: () => void;
@@ -776,8 +775,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 15_000);
 
-  // cr-591 → cr-976：run 收束通知退役（conversation/run-settled 词汇删除——
-  // 前端收敛信号 = run-end 行 durable 落盘投影 run/settled 帧）。本用例改锁
+  // 前端收敛信号 = run-end 行 durable 落盘投影 run/settled 帧。本用例锁
   // durable 因果链：settle 点 ledger/event-appended 携带 run-end 行（E-2 的
   // 壳侧数据源）。
   it('run 收束经 ledger/event-appended 携带 run-end 行（失败终稿/error 行/run-end 同批）', async () => {    seedAgent('alpha');
@@ -793,11 +791,11 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       expect(settledBatch!.rows.map((r) => r.type)).toEqual(['message', 'context', 'run-end']);
       expect(settledBatch!.rows[2]).toMatchObject({ run: 'run-f1', finish: 'error' });
       // 终稿行如实落账（空文本 + finish error——账本仍是权威收束记录）；
-      // cr-807：error 文案落 context+source:error 行（终稿行后）——刷新后
-      // 前端红条仍可见（此前只活瞬态帧）
+      // error 文案落 context+source:error 行（终稿行后）——刷新后
+      // 前端红条仍可见（不只活瞬态帧）
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       expect(rows.find((r) => (r as unknown as Record<string, unknown>).type === 'message' && r.run === 'run-f1')).toMatchObject({ requestId: 'reply-f1', run: 'run-f1' });
-      // cr-807：error 文案落 context/error 行；cr-974 v2：run-end 收束标记收尾
+      // error 文案落 context/error 行；run-end 收束标记收尾
       expect(rows.some((r) => r.role === 'context' && r.source === 'error' && r.run === 'run-f1'
         && typeof r.content === 'string' && r.content.includes('连接超时'))).toBe(true);
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f1', finish: 'error' }));
@@ -820,9 +818,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 30_000);
 
-  // cr-1616：收束词原样入账。此前壳收束把循环结果并成三词（非 error / interrupted 即 ok），
-  // max-steps / veto 落盘即 completed——下游（任务账）把步数耗尽的派活读成自然收束。
-  it('收束词原样入账（cr-1616）：max-steps / veto 的 run-end 行不并成 completed', async () => {
+  // 收束词原样入账：壳收束不得把循环结果并成三词（非 error / interrupted 即 ok），
+  // 否则 max-steps / veto 落盘成 completed——下游（任务账）把步数耗尽的派活读成自然收束。
+  it('收束词原样入账：max-steps / veto 的 run-end 行不并成 completed', async () => {
     // max-steps：步数预算 1 × 模型每步都要工具 → 循环判预算截断（工具不执行）
     seedAgent('alpha', { maxSteps: 1, model: 'mock-tc-1' });
     const a = await bootTree('alpha');
@@ -856,7 +854,7 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
       await b.conv.receiveEnvelope(msg(UUID, 'f4', '被拦截一问'), { fresh: true });
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f4', finish: 'veto' }));
-      // cr-1618：驱动信封 id 随 run-end 落账——veto 无 run-started 帧，入向通道收束
+      // 驱动信封 id 随 run-end 落账——veto 无 run-started 帧，入向通道收束
       // 兜底补绑派活条目全靠它（收束帧带 envelopeId）
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-f4', envelopeId: 'f4' }));
     } finally {
@@ -864,9 +862,9 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
     }
   }, 30_000);
 
-  // cr-1619：中断原因入账——循环产出 interruptReason，壳收束此前没带进 run-end 行，读侧只有
+  // 中断原因入账——循环产出 interruptReason，壳收束须带进 run-end 行，否则读侧只有
   // finish=interrupted 一个词（人停 / 看护超时 / 停机前中止无从分辨）。
-  it('中断原因入账（cr-1619）：用户 stop → run-end 行 finish=interrupted + interruptReason（type / reason 原样）', async () => {
+  it('中断原因入账：用户 stop → run-end 行 finish=interrupted + interruptReason（type / reason 原样）', async () => {
     seedAgent('alpha', { model: 'mock-slow-1' });
     const a = await bootTree('alpha');
     try {
@@ -900,16 +898,16 @@ describe('M8.2 conversation 服务面（信封 → 全量 loop → settle）', (
   }, 30_000);
 });
 
-describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () => {
-  /** cr-1865：ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——预览 system 恒以其开头 */
+describe('agent-admin 预览面（跨进程 dry-run 壳内半边）', () => {
+  /** ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——预览 system 恒以其开头 */
   const platformOf = (ctx: Context): string => ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
-  it('previewSystemPrompt：装配链空转载体不变（v3 世代 system 恒缺席——退役面）+ 干跑无副作用', async () => {
+  it('previewSystemPrompt：装配链空转载体不变（组合读不产 system）+ 干跑无副作用', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
-      // 无组装器时 = 载体原样直过（v3 组合读不产 system——cr-1036 批3 后恒空串）；
-      // cr-1676：壳侧 CONVERSATION 段在位——缺省键 pairKey('user', alpha) 渲染
-      // 对话对象行（此前段在壳内无注册方，预览恒空串）
+      // 无组装器时 = 载体原样直过（v3 组合读不产 system——恒空串）；
+      // 壳侧 CONVERSATION 段在位——缺省键 pairKey('user', alpha) 渲染
+      // 对话对象行
       const system = await conv.previewSystemPrompt();
       expect(system).toBe(platformOf(ctx) + '\n\n[当前对话对象] 你正在与 user（user）对话');
       // 干跑无副作用：不落账、不占门、无 run
@@ -920,13 +918,13 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
     }
   }, 15_000);
 
-  it('cr-1802 previewSystemPromptView：拦截链未改写 → 段清单 = 组装面（含 CONVERSATION 段）；改写 → 段清单置空、终值为准', async () => {
+  it('previewSystemPromptView：拦截链未改写 → 段清单 = 组装面（含 CONVERSATION 段）；改写 → 段清单置空、终值为准', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
       const plain = await conv.previewSystemPromptView();
       expect(plain.systemPrompt).toBe(platformOf(ctx) + '\n\n[当前对话对象] 你正在与 user（user）对话');
-      // cr-1865：ENV_PLATFORM 静态段（ac-agent-loop 构造器注册）居 CONVERSATION 之前
+      // ENV_PLATFORM 静态段（ac-agent-loop 构造器注册）居 CONVERSATION 之前
       expect(plain.sections.map((s) => s.name)).toEqual(['ENV_PLATFORM', 'CONVERSATION']);
       expect(plain.sections[1].owner).toBe('ac-shell-conversation');
       expect(plain.sections[0].owner).toBe('ac-agent-loop');
@@ -968,7 +966,7 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
       fibers.push(asmFiber);
       await asmFiber;
       const system = await conv.previewSystemPrompt();
-      expect(system).toBe(platform + '\n\n[当前对话对象] 你正在与 user（user）对话\n[persona 块]'); // ENV_PLATFORM（cr-1865）+ CONVERSATION 段（cr-1676）+ 组装器追加
+      expect(system).toBe(platform + '\n\n[当前对话对象] 你正在与 user（user）对话\n[persona 块]'); // ENV_PLATFORM+ CONVERSATION 段+ 组装器追加
     } finally {
       await dispose(fibers);
     }
@@ -994,7 +992,7 @@ describe('agent-admin 预览面（cr-552 跨进程 dry-run 壳内半边）', () 
   }, 15_000);
 });
 
-describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算面）', () => {
+describe('工具面（tools/list 目录 owner + agents/tool-defs 估算面）', () => {
   /** 注册两个工具（常规面 read + mode 面 run_code）+ 可选 convSettings 桩 */
   async function seedTools(ctx: Context, fibers: Fiber[], convSettings?: new (c: Context) => object): Promise<void> {
     const toolFiber = ctx.plugin({
@@ -1020,7 +1018,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     try {
       await seedTools(ctx, fibers);
       expect(conv.toolsCatalog().map((t) => ({ name: t.name, owner: t.owner }))).toEqual([
-        // 骨架零工具面（cr-1934）：ac-tools 不再自注册 help——本树只装测试工具行
+        // 骨架零工具面：ac-tools 不自注册 help——本树只装测试工具行
         { name: 'read', owner: 'test-tool-row' },
         { name: 'run_code', owner: 'test-tool-row' },
       ]);
@@ -1052,7 +1050,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 15_000);
 
-  // cr-590：config.tools 词形 = 行 id（cutover/模板/补迁单源）——toolFaceOf
+  // config.tools 词形 = 行 id——toolFaceOf
   // 经 rowTools 投影展开为工具名；未展开词形（工具名直用）原样透传。
   it('行 id 展开：tools=[fs-tools] → 面=[read]（∩注册面）；assemblyToolsView.enabled 同源', async () => {
     seedAgent('gamma', { tools: ['fs-tools', 'math'] });
@@ -1068,7 +1066,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 15_000);
 
-  // cr-1965：include / exclude 加减法单源（faceOfConfig）——两表各自展开到工具名后做差。resolveToolNames 的
+  // include / exclude 加减法单源（faceOfConfig）——两表各自展开到工具名后做差。resolveToolNames 的
   // 词级 exclude 在展开边界之前（exclude:['read'] 减不掉 include:['fs-tools'] 展开出的 read），faceOfConfig 不走它的
   // exclude 合成；{exclude} 单独出现 = 调用方持的全集（assemblyToolsView = 注册面 / toolDefs = 发现步）减 exclude。
   it('faceOfConfig 加减法：exclude 跨展开边界生效；{exclude} 单独出现 = 全集减 exclude；数组 / {include} 词形不变', async () => {
@@ -1099,8 +1097,8 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 15_000);
 
-  // cr-593：run 面与估算面同口径（此前 driveRun 不收窄——tc-programmatic 会话
-  // 估算报 mode 集而真 run 拿全量面，Agent 自省「生效集 1 个工具」的根源）。
+  // run 面与估算面同口径（driveRun 须同样收窄——否则 tc-programmatic 会话
+  // 估算报 mode 集而真 run 拿全量面，Agent 自省「生效集 1 个工具」）。
   it('run 面模式收窄：真实 run 的 LLM tools 与 toolDefs 同口径（tc-programmatic → mode 集）', async () => {
     seedAgent('prog', { tags: ['tc-programmatic'], tools: ['fs-tools'] });
     const chatTools: string[][] = [];
@@ -1132,10 +1130,9 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 15_000);
 
-  // cr-746 per-门：busy 判定按 runAddress——跨会话信在自己门恒空闲，直接
-  // 开跑（A 的 run 不再阻塞 B）。cr-627 的「跨会话转投 + 链跑消费」语义随
-  // 单门退役；跨会话排队只发生在该会话自己的门 busy 时。
-  it('跨会话并行（cr-746）：A 慢 run 占门期间 B 的信直接开跑——不排队不等 A', async () => {
+  // per-门：busy 判定按 runAddress——跨会话信在自己门恒空闲，直接
+  // 开跑（A 的 run 不阻塞 B）。跨会话排队只发生在该会话自己的门 busy 时。
+  it('跨会话并行：A 慢 run 占门期间 B 的信直接开跑——不排队不等 A', async () => {
     seedAgent('alpha');
     // 双闸门：A 首流挂起占 A 门；B 首流挂起后断言 B run 在途（A 仍挂）
     const gates = [0, 1].map(() => {
@@ -1150,14 +1147,14 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
       expect(conv.runState().conversations.map((c) => c.conversationId)).toEqual(['conv-a']);
-      // 会话 B 的信：B 门空闲 → 直接 run（旧单门：steer 落空 → 转投队列等 A）
+      // 会话 B 的信：B 门空闲 → 直接 run（单门模型下会 steer 落空 → 转投队列等 A）
       const second = conv.receiveEnvelope(msg('conv-b', 'b1', '跨会话信'), { fresh: true });
       // B 的首流入闸 = B run 已在途（与 A 并行）
       await new Promise((r) => setTimeout(r, 200));
       const rs = conv.runState().conversations;
       expect(rs.map((c) => c.conversationId).sort()).toEqual(['conv-a', 'conv-b']);
       expect(rs.find((c) => c.conversationId === 'conv-b')!.run!.runId).toBe('run-b1');
-      // cr-1611 相位：首流挂起 = 模型调用在途 → thinking（已完成步数 0）
+      // 相位：首流挂起 = 模型调用在途 → thinking（已完成步数 0）
       expect(rs.find((c) => c.conversationId === 'conv-b')!.run).toMatchObject({ phase: 'thinking', step: 0, tools: [] });
       // 各自收束互不干扰
       gates[1]!.resolve(); // 放行 B
@@ -1165,7 +1162,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       gates[0]!.resolve(); // 放行 A
       await first;
       expect(conv.isBusy()).toBe(false);
-      // cr-748 收束尾巴：两会话的 run 各入 recentSettled（runId 归属正确）
+      // 收束尾巴：两会话的 run 各入 recentSettled（runId 归属正确）
       const tail = conv.runState().recentSettled.map((s) => [s.conversationId, s.runId, s.finish]);
       expect(tail).toContainEqual(['conv-a', 'run-a1', 'completed']);
       expect(tail).toContainEqual(['conv-b', 'run-b1', 'completed']);
@@ -1183,9 +1180,9 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 20_000);
 
-  // cr-745 语义在 per-门下（cr-746）的同会话形态：next-turn 排队 → 收束点
+  // 链跑语义在 per-门下的同会话形态：next-turn 排队 → 收束点
   // 链跑消费，runState 的会话桶随 run 换届（runId 正确归属会话）。
-  it('同会话链跑交接（cr-745×746）：排队 turn 的 run 在 runState 报正确 runId', async () => {
+  it('同会话链跑交接：排队 turn 的 run 在 runState 报正确 runId', async () => {
     seedAgent('alpha');
     const gates = [0, 1].map(() => {
       let resolve!: () => void;
@@ -1209,12 +1206,12 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       const st = conv.runState();
       expect(st.busy).toBe(true);
       expect(st.conversations[0]?.conversationId).toBe('conv-a');
-      expect(st.conversations[0]?.run?.runId).toBe('run-a2'); // runId 随链跑换届（cr-745 交接语义）
+      expect(st.conversations[0]?.run?.runId).toBe('run-a2'); // runId 随链跑换届（交接语义）
       gates[1]!.resolve();
       await first;
       expect(conv.isBusy()).toBe(false);
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-a'));
-      // 行序（cr-1345 消费点落账）：a2 入站行在 a1 终稿后落（消费点真序），
+      // 行序（消费点落账）：a2 入站行在 a1 终稿后落（消费点真序），
       // a1 终稿在收束时——文件序 = 真实轮序
       expect(rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject').map((x) => x.content)).toEqual(['第一问', '[回复 第一问]', '第二问', '[回复 第二问]']);
     } finally {
@@ -1224,9 +1221,9 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 20_000);
 
-  // cr-1611（run-state-conversation-buckets §3.1）：runState 按会话分桶——
+  // runState 按会话分桶——
   // run（门在途 + 循环相位）/ queue（排队未起 run）/ pending（等人挂会话，不挂 run）。
-  it('runState 分桶（cr-1611）：在跑会话 run+相位、同会话排队 queue、等人会话 pending；收束清空', async () => {
+  it('runState 分桶：在跑会话 run+相位、同会话排队 queue、等人会话 pending；收束清空', async () => {
     seedAgent('alpha');
     const gates = [0, 1].map(() => {
       let resolve!: () => void;
@@ -1239,7 +1236,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       await new Promise((r) => setTimeout(r, 80));
       // 同会话第二封排队（未起 run——挂在会话桶的 queue 面）
       await conv.receiveEnvelope(msg('conv-a', 'a2', '第二问', 'user', 'queue'), { fresh: true });
-      // 等人会话：无 run、无排队，只有一条未答复提问（cr-1610：提问后 run 收束，等人是会话事实）
+      // 等人会话：无 run、无排队，只有一条未答复提问（提问后 run 收束，等人是会话事实）
       const di = ctx.get('durableInteraction', false) as unknown as {
         open(i: Record<string, unknown>): { id: string };
         close(id: string, reason?: string): boolean;
@@ -1273,7 +1270,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 20_000);
 
-  it('链跑死信跳过（cr-685）：队头死信（inbox 无信封残迹）不再丢整队——后续合法 turn 照跑', async () => {
+  it('链跑死信跳过：队头死信（inbox 无信封残迹）不丢整队——后续合法 turn 照跑', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -1292,9 +1289,9 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       await first;
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       expect(conv.isBusy()).toBe(false);
-      // b1 死信被跳过（无 run 轨迹）；b2 照跑——修复前 b1 miss 即 break +
-      // finally 再移位丢 b2，两 turn 全蒸发（creator 实锤现场）。
-      // 行序（cr-1345 消费点落账）：b2 入站行在占门终稿后落（消费点真序）；
+      // b1 死信被跳过（无 run 轨迹）；b2 照跑——b1 miss 不可 break +
+      // finally 移位连带丢 b2。
+      // 行序（消费点落账）：b2 入站行在占门终稿后落（消费点真序）；
       // b1 死信无消费点 = 无行（收信未落 + inbox 无信封）
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-b'));
       expect(rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject').map((x) => x.content)).toEqual(['占门问', '[回复 占门问]', '第二封', '[回复 第二封]']);
@@ -1306,7 +1303,7 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 20_000);
 
-  it('restart break 不丢队列（cr-685）：收束点早退后排队 turn 原位保留', async () => {
+  it('restart break 不丢队列：收束点早退后排队 turn 原位保留', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -1322,8 +1319,8 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
       await first;
       expect(restartReady).toEqual(['conv-a']);
       expect(conv.isBusy()).toBe(false);
-      // 修复前：finally runSettled(false) 移位丢弃队头（b1 静默蒸发）；
-      // 修复后：清门不动队列——b1 原位保留（新代 boot 恢复面/下一封信消费）
+      // 清门不动队列——b1 原位保留（新代 boot 恢复面/下一封信消费）；
+      // 早退路径若照常移位会让队头静默蒸发
       expect(conv.queue('conv-a')).toHaveLength(1);
       expect(conv.queue('conv-a')[0]!.id).toBe('b1');
     } finally {
@@ -1332,9 +1329,9 @@ describe('工具面（cr-582：tools/list 目录 owner + agents/tool-defs 估算
     }
   }, 20_000);
 
-// —— cr-629 安全重启面 + boot 恢复面 ——
+// —— 安全重启面 + boot 恢复面 ——
 describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
-  // cr-658 自然收束语义：不中断、不回队——run 恰好消费一次，重启通知
+  // 自然收束语义：不中断、不回队——run 恰好消费一次，重启通知
   // 携会话键（新壳 marker 注入「已重启」续跑轮的依据）。
   it('requestRestart：busy → 只挂起不中断 → run 自然收束 → restart-ready 携会话键 + 无回队', async () => {
     seedAgent('alpha');
@@ -1366,11 +1363,11 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-1527 会话门收口通知：driveRun 收束尾（finally 清门后）emit
+  // 会话门收口通知：driveRun 收束尾（finally 清门后）emit
   // conversation/run-settled——归档触发检测挂此处（门已空，机制信直达 run）。
-  // 此前挂 run-end 行 ledger/event-appended：彼时 driveRun 未走到 runSettled
-  //（中间隔着 postReply 等 await），归档信恒撞 busy 门排队（01a2346f 现场）。
-  it('run-settled（cr-1527）：普通 run 收束尾 emit，emit 时该会话门已空', async () => {
+  // 不可挂 run-end 行 ledger/event-appended：彼时 driveRun 尚未走到 runSettled
+  //（中间隔着 postReply 等 await），归档信会撞 busy 门排队。
+  it('run-settled：普通 run 收束尾 emit，emit 时该会话门已空', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
     const settled: Array<{ agentId: string; conversationId: string; run: string; busyAtEmit: boolean }> = [];
@@ -1385,7 +1382,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 15_000);
 
-  it('run-settled（cr-1527）：restart 兑现轮不发（归档交新壳 boot 自愈）', async () => {
+  it('run-settled：restart 兑现轮不发（归档交新壳 boot 自愈）', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -1408,9 +1405,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-650 的回队面已随 cr-658 退役：恢复面 run 内 restart_shell 同样自然
-  // 收束——消息被本轮消费，「消费即清」照常清行（无回队信可保留）。
-  it('恢复面 run 内 restart_shell：自然收束即消费——inbox 清行照常（cr-650 回队面退役）', async () => {
+  // 恢复面 run 内 restart_shell 同样自然收束——消息被本轮消费，
+  // 「消费即清」照常清行（无回队信可保留）。
+  it('恢复面 run 内 restart_shell：自然收束即消费——inbox 清行照常', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -1430,7 +1427,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       release();
       await recovery;
       expect(events).toEqual(['conv-q']);
-      // 消息已自然消费：清行照常（不再有回队面）
+      // 消息已自然消费：清行照常
       const inboxDir = path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-q', 'inbox');
       expect(fs.readdirSync(inboxDir)).toEqual([]);
     } finally {
@@ -1439,10 +1436,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-1159 多会话并发：两会话各自调用 restart_shell——通知链按发起方键集
-  // 投递，不再被后收束会话顶替（修复前单槽：marker 只带最后收束者键，
-  // 另一发起方永等不到「已重启」，滞留到下一条外部消息）。
-  it('requestRestart 多会话并发（cr-1159）：两会话各记各键 → restart-ready 携键集', async () => {
+  // 多会话并发：两会话各自调用 restart_shell——通知链按发起方键集投递，
+  // 不用单槽（单槽只带最后收束者键，另一发起方永等不到「已重启」）。
+  it('requestRestart 多会话并发：两会话各记各键 → restart-ready 携键集', async () => {
     seedAgent('alpha');
     const gates = [0, 1].map(() => {
       let resolve!: () => void;
@@ -1473,9 +1469,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-1159 场景 2：非发起方最后收束——通知按发起方键集投递（修复前
-  // restart-ready 携最后收束者键：非发起方收到多余开跑轮，发起方反而等不到）。
-  it('requestRestart 非发起方最后收束（cr-1159）：通知仍归发起方键', async () => {
+  // 非发起方最后收束——通知按发起方键集投递（若携最后收束者键：
+  // 非发起方收到多余开跑轮，发起方反而等不到）。
+  it('requestRestart 非发起方最后收束：通知仍归发起方键', async () => {
     seedAgent('alpha');
     const gates = [0, 1].map(() => {
       let resolve!: () => void;
@@ -1504,9 +1500,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-639 at-least-once 在途标记：run 起步入 inbox durable、收束即清——
+  // at-least-once 在途标记：run 起步入 inbox durable、收束即清——
   // 壳被硬杀（无 restart 回队面）时在途信随盘保留，下代恢复面重投续跑
-  //（run 7vmy 形态：interrupted/硬死窗口消息整轮蒸发）。
+  //（否则硬死窗口消息整轮蒸发）。
   it('硬死在途信不蒸发：run 起步有标记 → 跨代 recoverPendingInbox 重投续跑', async () => {
     seedAgent('alpha');
     // 第一代：gate 挂住 provider——run 在途时「硬杀」（直接 dispose，不
@@ -1568,7 +1564,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(n).toBeGreaterThanOrEqual(1);
       for (let i = 0; i < 100 && conv2.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-p'));
-      // cr-639 恢复面补行门：行缺席（首投代未落/直投 inbox 形态）→ 补写恰一份
+      // 恢复面补行门：行缺席（首投代未落/直投 inbox 形态）→ 补写恰一份
       //（在场则短路——上下文单源 = 账本，run 靠这行拿到当前消息）
       expect(rows.filter((r) => r.content === '排队信')).toHaveLength(1);
       // 对照封：行在场 → 重投短路，不双写
@@ -1581,8 +1577,8 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       await dispose(f2);
     }
   }, 20_000);
-  // cr-1533：恢复面定义域 = 收信前快照。实锤形态——宿主见 boot.ready 即投
-  //（拉起壳的那封信），run 起步即在途标记进 inbox（cr-639）；恢复面逐封
+  // 恢复面定义域 = 收信前快照。否则：宿主见 boot.ready 即投
+  //（拉起壳的那封信），run 起步即在途标记进 inbox；恢复面逐封
   // await 整轮 run，扫到该会话时标记已在盘 → 误当上代遗留重投 → steer
   // 注入活跃 run（一条消息投两次）。快照门：快照外的 id 不重投；快照内
   // 的上代遗留（另一会话 busy 排队信）仍恢复续跑。
@@ -1618,11 +1614,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       await dispose(f2);
     }
   }, 20_000);
-  // cr-1630：inbox durable 先于落账——根除 cr-666 的崩溃窗口「只落账未执行」
-  //（账本有 / inbox 无 / 无 run 轨迹：三面都不认领，此前靠 boot 收尾对账
-  // 全量扫账本打捞）。不变式：标记从 run/steer/queue 决策点起在盘，直到收束
-  // / 注入消费 / 队列删除才清——每个崩溃点都落进 recoverPendingInbox：重投
-  // → 恢复面补行门（行缺席才落，cr-639）→ run。对账面随之退役。
+  // inbox durable 先于落账——防崩溃窗口「只落账未执行」
+  //（账本有 / inbox 无 / 无 run 轨迹：三面都不认领）。不变式：标记从
+  // run/steer/queue 决策点起在盘，直到收束 / 注入消费 / 队列删除才清——
+  // 每个崩溃点都落进 recoverPendingInbox：重投 → 恢复面补行门（行缺席才落）→ run。
   type LedgerFace = {
     deliverRow(uuid: string, participants: string[], kind: string, row: Record<string, unknown>): Promise<boolean>;
     inboxStore(uuid: string, env: unknown): void;
@@ -1643,7 +1638,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     };
     return seen;
   };
-  it('inbox 先于落账（cr-1630）：run 态入站行落账时刻在途标记已在盘；收束即清', async () => {
+  it('inbox 先于落账：run 态入站行落账时刻在途标记已在盘；收束即清', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
@@ -1655,7 +1650,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(rows.filter((r) => r.requestId === 'o-run')).toHaveLength(1);
     } finally { await dispose(fibers); }
   }, 20_000);
-  it('崩溃窗口「标记已打、行未落」（cr-1630）：落账抛错不泄漏门；下代恢复面补行 + run 恰一次', async () => {
+  it('崩溃窗口「标记已打、行未落」：落账抛错不泄漏门；下代恢复面补行 + run 恰一次', async () => {
     seedAgent('alpha');
     {
       const { ctx, fibers, conv } = await bootTree('alpha');
@@ -1678,7 +1673,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(await conv2.recoverPendingInbox()).toBe(0); // 收敛
     } finally { await dispose(f2); }
   }, 20_000);
-  it('崩溃窗口「标记与行都在盘、run 未起」（cr-1630）：下代重投不双写行', async () => {
+  it('崩溃窗口「标记与行都在盘、run 未起」：下代重投不双写行', async () => {
     seedAgent('alpha');
     {
       const lctx = new Context();
@@ -1699,7 +1694,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(fs.existsSync(inboxFile('conv-y', 'y1'))).toBe(false);
     } finally { await dispose(fibers); }
   }, 20_000);
-  it('预写不扩面（cr-1630）：silent / deduped / completion 回执不入 inbox', async () => {
+  it('预写不扩面：silent / deduped / completion 回执不入 inbox', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -1714,7 +1709,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID)).rows.some((r) => r.requestId === 'n-silent')).toBe(true); // 静默便签只落账
     } finally { await dispose(fibers); }
   }, 20_000);
-  it('链跑消费窗口（cr-1630）：排队信出队不清标记——消费点落账时刻标记仍在盘，收束清整批', async () => {
+  it('链跑消费窗口：排队信出队不清标记——消费点落账时刻标记仍在盘，收束清整批', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -1740,8 +1735,8 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(rows.some((r) => r.run === 'run-c-2' && r.role === 'agent')).toBe(true);
     } finally { release(); await dispose(fibers); }
   }, 20_000);
-  // cr-667（A1）：中断 run 原地续跑——不再从 step 0 重做：前缀（含未提交调用
-  // 合成「结果未知」）进模型 messages、同 runId 收束恰一次、resume 标注。
+  // 中断 run 原地续跑（不从 step 0 重做）：前缀（含未提交调用合成「结果未知」）
+  // 进模型 messages、同 runId 收束恰一次、resume 标注。
   it('recoverPendingInbox 续跑分支：中断 run 前缀重建 + 同 runId 收束 + context-injected(resume)', async () => {
     seedAgent('alpha');
     // 预置崩溃现场（gen1 等价物）：入站行 + 中断 run 步行（已提交步 + 未提交
@@ -1786,10 +1781,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(msgs.filter((m) => m.role === 'user' && m.content === '原任务')).toHaveLength(1);
       // 同 runId 收束恰一次 + resume 标注
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-f')).rows;
-      // 终稿 message 行恰一份 + run-end 收束标记恰一条（cr-974 v2：无物化段行）
+      // 终稿 message 行恰一份 + run-end 收束标记恰一条（无物化段行）
       expect(rows.filter((r) => r.agent_id === 'alpha' && r.run === 'run-f1' && (r as unknown as Record<string, unknown>).type === 'message')).toHaveLength(1);
       expect(rows.filter((r) => (r as unknown as Record<string, unknown>).type === 'run-end' && r.run === 'run-f1')).toHaveLength(1);
-      // cr-1804：续跑段步序续接——原段 0、1，续跑模型步 = 2（同 runId 内 stepId 不撞）
+      // 续跑段步序续接：原段 0、1，续跑模型步 = 2（同 runId 内 stepId 不撞）
       const stepNums = [...new Set(rows.filter((r) => r.run === 'run-f1').map((r) => (r as unknown as Record<string, unknown>).step).filter((s): s is number => typeof s === 'number'))];
       expect(stepNums).toEqual([0, 1, 2]);
       expect(injections.some((i) => i.source === 'resume')).toBe(true);
@@ -1800,12 +1795,11 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-1643 甲②③ → 乙 C：上代遗留审批卡——等待方随壳蒸发（审批等待住在工具
-  // 执行栈上）。带 checkpoint 的卡（乙开卡即带）是可恢复检查点：留作等人，答复
-  // 到达由 replayAnsweredInteractions 步级判定唤起；无 checkpoint 的遗留卡（升级
-  // 前 / 宿主直调）按甲语义关闭。其调用一律补落「未执行」结果行：续跑前缀不再是
-  // 「结果未知」。ask_questions 不在此面。
-  it('cr-1643 乙 C：壳死于审批等待点 → 不原地续跑、不重投（模型零噪音）、补「未执行」行、卡 pending 等人；无 checkpoint 遗留卡照旧关闭', async () => {
+  // 壳死在上代遗留审批卡上：审批等待住在工具执行栈上，等待方随壳蒸发。带 checkpoint
+  // 的卡是可恢复检查点——留作等人，答复到达由 replayAnsweredInteractions 步级判定
+  // 唤起；无 checkpoint 的遗留卡（宿主直调 / 旧记录）关闭。其调用一律补落「未执行」
+  // 结果行：续跑前缀不合成「结果未知」。ask_questions 不在此面。
+  it('壳死于审批等待点 → 不原地续跑、不重投（模型零噪音）、补「未执行」行、卡 pending 等人；无 checkpoint 遗留卡照旧关闭', async () => {
     seedAgent('alpha');
     const conv2Key = 'conv-orphan';
     // 预置崩溃现场：入站行 + 中断 run（已提交步 + 等审批的调用步，无结果行）+ inbox 在途标记
@@ -1824,7 +1818,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
         await ledger.deliverRow(conv2Key, ['alpha', 'user'], 'user', { role: 'agent', content: '原任务', agent_id: 'user', requestId: 'o1', uuid: conv2Key });
         await ledger.journalStep(conv2Key, 'run-o1', { index: 0, text: '已完成的分析', toolCalls: [], toolResults: [] });
         await ledger.journalStep(conv2Key, 'run-o1', { index: 1, text: '建目录', toolCalls: [{ id: 'c-orph', name: 'pwsh', arguments: '{}' }], toolResults: [] });
-        // 活体形态（01a250f7）：run_code 体内卡在子调用 write 的审批等待——宿主调用
+        // run_code 体内卡在子调用 write 的审批等待——宿主调用
         // 行在场、无结果行；子调用 write 无调用行
         await ledger.journalStep(conv2Key, 'run-o1', { index: 2, text: '', toolCalls: [{ id: 'c-host', name: 'run_code', arguments: '{}' }], toolResults: [] });
         ledger.inboxStore(conv2Key, makeEnvelope({ uuid: conv2Key, requestId: 'o1', sender: 'user', to: 'alpha', payload: { text: '原任务' } }));
@@ -1835,7 +1829,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       // 对照：ask_questions pending 不在此面
       const { JsonlDurableInteractionStore } = await import('ac-durable-interaction');
       const di = new JsonlDurableInteractionStore(path.join(ROOT, 'agents', 'alpha', 'interactions.jsonl'));
-      // 带 checkpoint 的卡（乙形态）——对照：留存不关
+      // 带 checkpoint 的卡——对照：留存不关
       di.open({ id: 'dur-orph-cp', key: conv2Key, kind: 'approval', payload: { tool: 'pwsh', args: { cmd: 'cp' }, checkpoint: { run: 'run-o1', step: 1, toolCallId: 'c-cp' } }, correlationId: 'c-cp', owner: 'alpha' });
       di.open({ id: 'dur-orph-sub', key: conv2Key, kind: 'approval', payload: { tool: 'write', args: { file_path: 'x.txt' }, checkpoint: { run: 'run-o1', step: -1, toolCallId: 'c-host#1' } }, correlationId: 'c-host#1', owner: 'alpha' });
       di.open({ id: 'dur-orph-1', key: conv2Key, kind: 'approval', payload: { tool: 'pwsh', args: {} }, correlationId: 'c-orph', owner: 'alpha' });
@@ -1850,16 +1844,16 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     try {
       const n = await conv.recoverPendingInbox();
       await new Promise((r) => setTimeout(r, 150));
-      // 核心（活体实测 13 步噪音的根治）：模型**没有被唤醒**——不原地续跑、不重投。
+      // 核心：模型**没有被唤醒**——不原地续跑、不重投。
       // 原 run 的下一步只能是「等审批」，续跑等于把 run 重新吊在门上。
       expect(chatMessages).toHaveLength(0);
       expect(conv.isBusy()).toBe(false);
       expect(n).toBe(1); // 已收口（不是死信）
       const di2 = ctx.get('durableInteraction', false) as unknown as { get(id: string): { state: string; closedReason?: string } | undefined };
-      // 带 checkpoint 的卡：pending 留存等人（批准后由 §3.4 唤起续跑）
+      // 带 checkpoint 的卡：pending 留存等人（批准后唤起续跑）
       expect(di2.get('dur-orph-cp')).toMatchObject({ state: 'pending' });
       expect(di2.get('dur-ask-keep')).toMatchObject({ state: 'pending' });
-      // 无 checkpoint 的遗留卡照旧关闭（甲语义）
+      // 无 checkpoint 的遗留卡照旧关闭
       expect(di2.get('dur-orph-1')).toMatchObject({ state: 'closed', closedReason: 'aborted' });
       expect(di2.get('dur-orph-2')).toMatchObject({ state: 'closed', closedReason: 'discarded' });
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', conv2Key)).rows.map((r) => r as unknown as Record<string, unknown>);
@@ -1870,7 +1864,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-other-run')).toHaveLength(0);
       expect(rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-cp')).toHaveLength(0); // 调用行不在事实流
       // 宿主 run_code 调用补「未执行」行（子调用卡在审批等待 = 程序未产生副作用）；
-      // 子调用 c-host#1 自身无调用行 → 不写（甲③边界：子调用未执行 ≠ 程序无副作用，
+      // 子调用 c-host#1 自身无调用行 → 不写（子调用未执行 ≠ 程序无副作用，
       // 此处结论由宿主行承担）
       const host = rows.filter((r) => r.type === 'step/tool-call-result' && r.toolCallId === 'c-host');
       expect(host).toHaveLength(1);
@@ -1881,10 +1875,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       const hostMsg = resume!.messages.find((m) => m.role === 'tool' && m.content.includes('c-host') || (m.role === 'tool' && m.content.includes('挂起')));
       expect(hostMsg).toBeDefined();
       expect(hostMsg!.content).not.toContain('未确认');
-      // 无 resume 标注、无 run-end（原 run 保持孤儿态——cr-974 不回写）
+      // 无 resume 标注、无 run-end（原 run 保持孤儿态，不回写）
       expect(rows.some((r) => r.source === 'resume')).toBe(false);
       expect(rows.some((r) => r.type === 'run-end' && r.run === 'run-o1')).toBe(false);
-      // 在途标记已清（消息已被原 run 消费到审批点）；再跑恢复面不再处理
+      // 在途标记已清（消息已被原 run 消费到审批点）；再跑恢复面不处理
       const inboxDir = path.join(ROOT, 'agents', 'alpha', 'sessions', conv2Key, 'inbox');
       expect(fs.existsSync(inboxDir) ? fs.readdirSync(inboxDir) : []).toEqual([]);
       expect(await conv.recoverPendingInbox()).toBe(0);
@@ -1895,9 +1889,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // 甲语义回归锁：死在审批点的判定只认「带 checkpoint 的卡指向本 run」——无 checkpoint
-  // 的遗留卡（升级前记录 / 宿主直调）不触发，cr-667 原地续跑照旧。
-  it('cr-1643 甲：无 checkpoint 遗留卡不改变 cr-667 原地续跑——前缀「未执行」而非「未确认」', async () => {
+  // 死在审批点的判定只认「带 checkpoint 的卡指向本 run」——无 checkpoint 的遗留卡
+  // 不触发，原地续跑照旧。
+  it('无 checkpoint 遗留卡不改变原地续跑——前缀「未执行」而非「未确认」', async () => {
     seedAgent('alpha');
     const key = 'conv-orph-legacy';
     {
@@ -1939,11 +1933,11 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-1643 甲①：等审批处 stop 端到端——真门行 + 真工具链 + 真会话机。此前
-  // interrupt() 只 abort.abort()，门的等待面不看 signal，loop 停在 mapLimit 的
-  // Promise.all 上无人能收束（run 不收束、串行化门不释放、后续消息全排队、
-  // 再点停止无效——直到有人答卡）。
-  it('cr-1643 乙：等审批处 stop → run 立即 interrupted 收束、门释放、卡留存为检查点；批准 → 续跑 run 以回放步执行原调用', async () => {
+  // 等审批处 stop 端到端：真门行 + 真工具链 + 真会话机。约束：门等待面须与
+  // signal 竞速——interrupt() 只 abort 的话循环停在 mapLimit 的 Promise.all 上
+  // 无人收束（run 不收束、串行化门不释放、后续消息全排队、再点停止无效，直到
+  // 有人答卡）。
+  it('等审批处 stop → run 立即 interrupted 收束、门释放、卡留存为检查点；批准 → 续跑 run 以回放步执行原调用', async () => {
     seedAgent('alpha', { model: 'mock-gated-1' });
     const a = await bootTree('alpha');
     // bootTree 缺省不装门行——本用例装真行（真 ac-tools + 真 durable-interaction 已在树）
@@ -1953,7 +1947,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     try {
       let executed = 0;
       // 工具名取请求面内的 pwsh（bootTree 的 rowToolFace 静态样例列了它；真 shell-tools
-      // 行不在树——此处注册同名桩：needPermission 让门走弹卡；面外名字会被 cr-5 请求面
+      // 行不在树——此处注册同名桩：needPermission 让门走弹卡；面外名字会被请求面
       // 硬闸拦截、不经门）
       a.ctx.tools.register({ name: 'pwsh', needPermission: true, execute: () => { executed += 1; return { ok: true, output: 'ran' }; } });
       const llm = a.ctx.get('llm', false) as unknown as {
@@ -1980,18 +1974,18 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(di.listOpen({ kind: 'approval' })).toHaveLength(1);
       expect(a.conv.isBusy()).toBe(true); // run 悬在审批等待（有人在跑）
       expect(executed).toBe(0);
-      // stop：此前无效（等待面不监听 signal）；甲：等待面与 signal 竞速 → 立即收束
+      // stop：等待面与 signal 竞速 → 立即收束
       expect(a.conv.interrupt(UUID)).toBe(true);
       const settled = await Promise.race([delivering, new Promise((r) => setTimeout(() => r('TIMEOUT'), 8000))]);
       expect(settled).not.toBe('TIMEOUT');
       expect(a.conv.isBusy()).toBe(false); // 串行化门释放
       expect(executed).toBe(0); // 门在工具体之前：确定未执行
-      // 乙 A′（I2）：stop 不关卡——卡片 pending 留存，payload 带 checkpoint
+      // stop 不关卡：卡片 pending 留存，payload 带 checkpoint
       expect(di.list({ kind: 'approval' })[0]!.state).toBe('pending');
       expect((di.list({ kind: 'approval' })[0] as unknown as { payload: { checkpoint: unknown } }).payload.checkpoint).toEqual({ run: 'run-g1', step: 0, toolCallId: 'g1' });
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       expect(rows).toContainEqual(expect.objectContaining({ type: 'run-end', run: 'run-g1', finish: 'interrupted' }));
-      // 显式「未执行」结果行（veto 补发 after-execute，cr-1498）——读侧不再合成「结果未知」
+      // 显式「未执行」结果行（veto 补发 after-execute，读侧不合成「结果未知」）
       expect(rows).toContainEqual(expect.objectContaining({
         type: 'step/tool-call-result', run: 'run-g1', toolCallId: 'g1',
         result: expect.objectContaining({ ok: false, error: expect.stringContaining('工具未执行') }),
@@ -2020,7 +2014,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 30_000);
 
-  /** 乙用例公共脚手架：真门行 + 两个需审批工具（pwsh / write）+ 首流发 N 个并行
+  /** 等审批用例公共脚手架：真门行 + 两个需审批工具（pwsh / write）+ 首流发 N 个并行
    *  工具调用的 mock（此后各流直出终稿）。返回执行计数与审批服务面。 */
   async function bootGatedMulti(agentId: string, calls: Array<{ id: string; name: string; args: Record<string, unknown> }>) {
     const a = await bootTree(agentId);
@@ -2057,10 +2051,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     return { ...a, executed, di };
   }
 
-  // cr-1643 乙 D7（用户裁决 2026-12-07）：同一步多个调用各自等审批 → 至多一个
-  // 续跑事件、批准的在一条 assistant 消息里整体回放。逐卡各唤起一个续跑 = 把一步
-  // 的并行调用拆散成多步，LLM API 不支持（同一步 tool_use/tool_result 配对被拆坏）。
-  it('cr-1643 乙 D7：同一步两个审批调用——只批一张不唤起；两张都批 → 恰一个续跑 run、回放步带两个调用（一条 assistant 消息）', async () => {
+  // 同一步多个调用各自等审批 → 至多一个续跑事件、批准的在一条 assistant 消息里
+  // 整体回放。逐卡各唤起一个续跑 = 把一步的并行调用拆散成多步，LLM API 不支持
+  // （同一步 tool_use/tool_result 配对被拆坏）。
+  it('同一步两个审批调用——只批一张不唤起；两张都批 → 恰一个续跑 run、回放步带两个调用（一条 assistant 消息）', async () => {
     seedAgent('alpha', { model: 'mock-gated-1' });
     const key = 'conv-step';
     const a = await bootGatedMulti('alpha', [
@@ -2098,7 +2092,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(a.executed['write']).toEqual([{ path: 'a.txt' }]);
       const after = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
       const resumeRuns = after.filter((r) => r.type === 'run-end' && r.origin === 'interaction');
-      expect(resumeRuns).toHaveLength(1); // 恰一个续跑 run（D7 核心断言）
+      expect(resumeRuns).toHaveLength(1); // 恰一个续跑 run（核心断言）
       const resumeRun = resumeRuns[0]!.run;
       expect(a.di.list({ kind: 'approval' }).every((c) => c.state === 'closed' && c.closedReason === 'consumed')).toBe(true);
       // 回放步：step 0 的两个调用行同 run 同 step（= 一条 assistant{tool_calls[2]}），各带结果行
@@ -2115,10 +2109,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 30_000);
 
-  // cr-1643 乙 C（§3.6）：停机期间答复——壳死于等待期（卡片 pending 留盘），停机期间
-  // 用户在他端答复；新壳 boot 的 replayAnsweredInteractions 按步级齐备唤起续跑，
-  // 回放步兑现。两张卡（同一步）都批 → 一个事件。
-  it('cr-1643 乙 C：壳死于等待期 + 停机期间两张都批 → boot 后恰一个续跑 run、回放步带两个调用', async () => {
+  // 停机期间答复：壳死于等待期（卡片 pending 留盘），停机期间用户在他端答复；
+  // 新壳 boot 的 replayAnsweredInteractions 按步级齐备唤起续跑，回放步兑现。
+  // 两张卡（同一步）都批 → 一个事件。
+  it('壳死于等待期 + 停机期间两张都批 → boot 后恰一个续跑 run、回放步带两个调用', async () => {
     seedAgent('alpha', { model: 'mock-gated-1' });
     const key = 'conv-crash';
     // 第一代：真链路开两张卡后硬杀（dispose 不 settle）
@@ -2160,7 +2154,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       expect(di2.list({ kind: 'approval' }).every((c) => c.state === 'closed' && c.closedReason === 'consumed')).toBe(true);
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
       expect(rows.filter((r) => r.type === 'run-end' && r.origin === 'interaction')).toHaveLength(1); // 恰一个续跑 run
-      // 原 run 孤儿态：续跑前缀补了「未执行」行（甲③）而非「结果未知」
+      // 原 run 孤儿态：续跑前缀补了「未执行」行而非「结果未知」
       expect(rows.some((r) => r.type === 'step/tool-call-result' && (r.result as { error?: string })?.error?.includes('工具未执行'))).toBe(true);
       // 幂等：再扫一次无卡可重放（全部 consumed）
       expect(await b.conv.replayAnsweredInteractions()).toBe(0);
@@ -2169,15 +2163,12 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 30_000);
 
-  // cr-1679（用户活体 2026-12-09）：**正常**弹卡 → 批准 → 会话完成后，过一段
-  // 时间（期间有 restart_shell / restart_host）会话又被唤起——不是稳定出现。
-  // 根因：正常路径由等待方直接放行，卡永远停在 answered（close('consumed') 只在
-  // 回放步的兑现分支）；壳重启后 replayAnsweredApprovals 把它当「停机期间答复、
-  // 无人兑现」重放续跑事件 → 工具二次执行。「不稳定」= 每张卡只在它之后的第一次
-  // 壳重启触发一次（之后 consumed），不同会话的存量卡分散在不同重启里。
-  // 锁：正常批准的卡即 consumed；换代 boot 后 replayAnsweredInteractions = 0、
-  // 模型零唤醒、工具体不二次执行。
-  it('cr-1679：正常弹卡批准 → 会话完成 → 壳重启：不重放续跑（卡即 consumed、模型零唤醒、工具不二次执行）', async () => {
+  // 正常弹卡 → 批准 → 会话完成后再遇壳重启：正常路径由等待方直接放行，卡若停在
+  // answered（close('consumed') 只在回放步的兑现分支），boot 的
+  // replayAnsweredApprovals 会把它当「停机期间答复、无人兑现」重放续跑事件 →
+  // 工具二次执行。不变量：正常批准的卡即 consumed；换代 boot 后
+  // replayAnsweredInteractions = 0、模型零唤醒、工具体不二次执行。
+  it('正常弹卡批准 → 会话完成 → 壳重启：不重放续跑（卡即 consumed、模型零唤醒、工具不二次执行）', async () => {
     seedAgent('alpha', { model: 'mock-gated-1' });
     const key = 'conv-normal-approval';
     {
@@ -2190,7 +2181,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       for (let i = 0; i < 200 && a.conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 20));
       expect(a.executed.pwsh).toHaveLength(1); // 正常路径：批准 → 等待方放行 → 执行恰一次
       expect(a.conv.isBusy()).toBe(false); // 会话完成
-      // 卡即 consumed（修前停在 answered）
+      // 卡即 consumed
       expect(a.di.list({ kind: 'approval' })[0]).toMatchObject({ state: 'closed', closedReason: 'consumed' });
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', key)).rows.map((r) => r as unknown as Record<string, unknown>);
       expect(rows.filter((r) => r.type === 'run-end')).toHaveLength(1);
@@ -2207,7 +2198,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
       let executed = 0;
       b.ctx.tools.register({ name: 'pwsh', needPermission: true, execute: () => { executed += 1; return { ok: true }; } });
       await b.conv.recoverPendingInbox();
-      expect(await b.conv.replayAnsweredInteractions()).toBe(0); // ★ 修前：1（误重放）
+      expect(await b.conv.replayAnsweredInteractions()).toBe(0); // 零重放（不走回放分支）
       await new Promise((r) => setTimeout(r, 300));
       expect(chatMessages).toHaveLength(0); // 模型零唤醒
       expect(executed).toBe(0); // 工具不二次执行
@@ -2220,10 +2211,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 30_000);
 
-  // cr-1643 乙 D（§3.7）：等审批处 restart_shell——审批停点没有自然收束（等人不归
-  // run），此前 restart 永不兑现。改中断语义：卡片留存为检查点，批准后新壳续跑。
+  // 等审批处 restart_shell：审批停点没有自然收束（等人不归 run），须以中断语义
+  // 收束——卡片留存为检查点，批准后新壳续跑。
 
-  it('cr-1643 乙 D：等审批处 requestRestart → 停点 run 被中断（run interrupted、卡 pending 留存）、restart-ready 兑现', async () => {
+  it('等审批处 requestRestart → 停点 run 被中断（run interrupted、卡 pending 留存）、restart-ready 兑现', async () => {
     seedAgent('alpha', { model: 'mock-gated-1' });
     const key = 'conv-restart';
     const a = await bootGatedMulti('alpha', [{ id: 'r1', name: 'pwsh', args: { cmd: 'dir' } }]);
@@ -2244,8 +2235,8 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 30_000);
 
-  // cr-636：answered ask_questions 交互跨壳重放——作答时发起 run 已死且壳已
-  // 代（dur-mvjk1ook 形态：答案落盘正确、无人消费），新壳 boot 恢复面重投。
+  // answered ask_questions 交互跨壳重放：作答时发起 run 已死且壳已换代
+  // （答案落盘正确、无人消费），新壳 boot 恢复面重投。
   it('replayAnsweredInteractions：跨代重放——run 真跑 + close consumed + 幂等', async () => {
     seedAgent('alpha');
     // 第一代：真行树开一个 ask_questions 交互并作答（模拟 run 死后作答——
@@ -2291,10 +2282,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-747 回归：steer/挂起注入路径消费的答案行是 source='inject' 形态——
-  // replayView 恒过滤 inject 行，旧比对（historyFor 投影）恒失配 → 每次
-  // 重启重放已消费答案（二次唤醒事故现场 dur-mvrrebv9）。新比对扫原始
-  // 账本行，inject 答案行 + 其后终稿行 = 已消费，不重放。
+  // steer/挂起注入路径消费的答案行是 source='inject' 形态——replayView 恒过滤
+  // inject 行，拿 historyFor 投影比对会恒失配 → 每次重启重放已消费答案。判据扫
+  // 原始账本行：inject 答案行 + 其后终稿行 = 已消费，不重放。
   it('replayAnsweredInteractions：inject 形态消费（答案行+终稿行）不重放', async () => {
     seedAgent('alpha');
     {
@@ -2333,7 +2323,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-636 幂等兜底：close 未达（竞态/失败）但转录已消费（答案行 + 终稿行）
+  // 幂等兜底：close 未达（竞态/失败）但转录已消费（答案行 + 终稿行）
   // ——转录比对拦截，不重放（重复 run 防线）。
   it('replayAnsweredInteractions：已消费形态（答案行+终稿行）不重放', async () => {
     seedAgent('alpha');
@@ -2374,10 +2364,9 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     }
   }, 20_000);
 
-  // cr-638：自激回环根因回归——late-reply 重放以 owner 作 sender（保账本
-  // 投影），终稿回信必须指 user。缺 replyTo 时 postReply 投回自身端点，
-  // 落账又是入站 message → 再拉一轮 run（实锤：活体账本同 requestId 的
-  // 终稿行两行、后一行无 run 字段 = 自投回来那条）。
+  // 自激回环：late-reply 重放以 owner 作 sender（保账本投影），终稿回信必须指
+  // user。缺 replyTo 时 postReply 投回自身端点，落账又是入站 message → 再拉一轮
+  // run（账本同 requestId 会出现两行终稿、后一行无 run 字段）。
   it('replyTargetOf：sender 与回信目标分离，回自体 = null（回环防线）', () => {
     const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf({ ...base, sender: 'user' }, 'alpha')).toBe('user');
@@ -2389,8 +2378,7 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     expect(replyTargetOf({ ...base, sender: 'alpha', replyTo: 'user' }, 'alpha')).toBe('user');
   });
 
-  // broadcast 抑制（cr-712 群扇出；cr-1547 复议维持——群终稿 ≠ 投递事实，不进群
-  // IM 账本）：通用回信判据
+  // broadcast 抑制（群终稿 ≠ 投递事实，不进群 IM 账本）：通用回信判据
   it('replyTargetOf：broadcast 标记 → 恒 null（回信不投发送方——终稿不进群 IM 账本）', () => {
     const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf({ ...base, sender: 'user', payload: { broadcast: true } }, 'alpha')).toBeNull();
@@ -2400,9 +2388,8 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
     expect(replyTargetOf({ ...base, sender: 'beta', payload: { broadcast: 'yes' } }, 'alpha')).toBe('beta');
   });
 
-  // cr-1518 的「机制端点特判」随 cr-1520 批 E 退役：事件信封没有 sender / replyTo
-  //（恒 null，见 B 组用例），host 不再发信（receipt 删除），sender:'host' / 'event' 由
-  // PostOffice 入口闸在投递面拒斥——收信面不再需要一张豁免名单。
+  // 事件信封没有 sender / replyTo（恒 null），host 不发信，sender:'host' / 'event'
+  // 由 PostOffice 入口闸在投递面拒斥——收信面不需要豁免名单。
   it('replyTargetOf：事件信封恒 null；话语信封 replyTo 覆盖优先照旧', () => {
     const base = { uuid: 'c', requestId: 'r', kind: 'message' as const, to: 'alpha', payload: {} };
     expect(replyTargetOf(makeEventEnvelope({ uuid: 'c', requestId: 'r', to: 'alpha', origin: 'timer', text: '' }), 'alpha')).toBeNull();
@@ -2448,10 +2435,10 @@ describe('安全重启（restart_shell 面）与 boot 恢复面', () => {
 });
 
 // ============================================================
-// cr-712：跨壳投递接通（send_agent 断点 #3）+ 完成回执泛化（cr-711
-// 语义推广到跨壳 Agent 委托）+ 群广播不回投（方案 A）+ 失败文案。
+// 跨壳投递与完成通知：send_agent 外发、完成回执泛化到跨壳 Agent 委托、
+// 群广播不回投、失败文案。
 // ============================================================
-describe('cr-712 跨壳投递与完成回执', () => {
+describe('跨壳投递与完成回执', () => {
   it('deliver 目标非本壳 agent：信封经邮局外发 + 本侧只落出站行（不自己消费自己）', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
@@ -2476,8 +2463,8 @@ describe('cr-712 跨壳投递与完成回执', () => {
         to: 'beta', sender: 'alpha', uuid: 'alpha~beta', kind: 'message',
         payload: { text: '委托任务', replyConversation: 'user~alpha' },
       });
-      // 本壳只落自己的出站行（对桶 sender 侧投影）——不起 run（修复前
-      // 喂本壳 receiveEnvelope：发送方自己跑一轮、对端永远收不到）
+      // 本壳只落自己的出站行（对桶 sender 侧投影）——不起 run（喂本壳
+      // receiveEnvelope 会让发送方自己跑一轮、对端永远收不到）
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta'));
       expect(rows.filter((r) => r.role !== undefined && r.source !== 'segment' && r.source !== 'inject').map((r) => r.content)).toEqual(['委托任务']);
       expect(rows.some((r) => r.run !== undefined)).toBe(false);
@@ -2498,11 +2485,10 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1485 投递统一契约：一切投递方向恒持「发送方域出站行 + 接收方域
-  // 入站行」——无方向特判。agent→user 出站行恒落（跨会话发起修 LLM 回放
-  // 失明〔cr-1484 根因〕；同桶中途通报 = 轨迹 tool 对 + 出站行双份冗余，
-  // 无害——cr-1344 前既有形态回归）。user→agent 由 UserStub.send 同款
-  // 承载（e2e-user 断言）。
+  // 投递统一契约：一切投递方向恒持「发送方域出站行 + 接收方域入站行」——无方向
+  // 特判。agent→user 出站行恒落（跨会话发起时 LLM 回放靠它，否则失明；同桶中途
+  // 通报 = 轨迹 tool 对 + 出站行双份冗余，无害）。user→agent 由 UserStub.send
+  // 同款承载（e2e-user 断言）。
   it('deliver 目标 user：信封外发 + sender 域恒落出站行（统一契约）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c1485a');
@@ -2513,7 +2499,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     });
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, [], address);
     try {
-      // 跨会话发起（自会话 run 向 user 通报——cr-1484 根因场景）
+      // 跨会话发起（自会话 run 向 user 通报）
       const out = await conv.deliver('user', '定时作业简报', {
         sender: 'alpha',
         conversationId: 'alpha~user',
@@ -2579,13 +2565,13 @@ describe('cr-712 跨壳投递与完成回执', () => {
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       expect(initRows.find((r) => r.agent_id === 'beta')?.content).toContain('[Agent beta 回复]');
       expect(initRows.find((r) => r.agent_id === 'beta')?.content).toContain('跨壳终稿正文');
-      // 防自激引导（cr-1317）：对等 Agent 回执含引导行、置标签与正文之间
+      // 防自激引导：对等 Agent 回执含引导行、置标签与正文之间
       expect(initRows.find((r) => r.agent_id === 'beta')?.content).toContain('[引导 防自激]');
       expect(initRows.find((r) => r.agent_id === 'beta')?.content.indexOf('[引导 防自激]'))
         .toBeGreaterThan(initRows.find((r) => r.agent_id === 'beta')?.content.indexOf('[Agent beta 回复]') ?? -1);
       expect(initRows.some((r) => r.agent_id === 'alpha' && typeof r.run === 'string')).toBe(true);
       expect(chatMessages).toHaveLength(1);
-      // 重放幂等：不再二次唤醒
+      // 重放幂等：不二次唤醒
       expect(await conv.receiveEnvelope(done, { fresh: true }, { recovered: true })).toBe('ledger-only');
       expect(chatMessages).toHaveLength(1);
     } finally {
@@ -2609,7 +2595,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  it('群广播扇出（broadcast 标记）：成员 run 收束不回投发送方（无串键/回声）、终稿不进群 IM 账本（cr-1547 复议维持）', async () => {
+  it('群广播扇出（broadcast 标记）：成员 run 收束不回投发送方（无串键/回声）、终稿不进群 IM 账本', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c712b');
     const frames: Envelope[] = [];
@@ -2624,13 +2610,13 @@ describe('cr-712 跨壳投递与完成回执', () => {
         payload: { text: '群消息', broadcast: true },
       });
       expect(await conv.receiveEnvelope(groupMsg, { fresh: true })).toBe('settled');
-      // 终稿只落自己成员流；邮局零回信（修复前 postReply 回投 gamma = 发送方
-      // 账本多出 g1~alpha 成员流目录 + 群内互答链）。cr-1547 复议：终稿亦不投
-      // user 端点——群 IM 账本只收成员发言（N 成员终稿 = N 倍噪声 + 风暴风险）
+      // 终稿只落自己成员流；邮局零回信（postReply 若回投发送方，发送方账本会多出
+      // g1~alpha 成员流目录 + 群内互答链）。终稿亦不投 user 端点——群 IM 账本只收
+      // 成员发言（N 成员终稿 = N 倍噪声 + 风暴风险）
       expect(frames).toEqual([]);
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'g1~alpha'));
-      // cr-1558 / cr-1894：未调 send_group 的直答 run 收束后自注便签（context 行，过滤）并
-      // 立即唤醒纠正轮——第三条发言行 = 纠正轮对便签的回声终稿（归下方 cr-1894 用例锁）
+      // 未调 send_group 的直答 run 收束后自注便签（context 行，过滤）并立即唤醒
+      // 纠正轮——第三条发言行 = 纠正轮对便签的回声终稿（归下方用例锁）
       const speech = rows.filter((r) => r.role === 'agent' && r.source !== 'segment' && r.source !== 'inject').map((r) => r.content);
       expect(speech.slice(0, 2)).toEqual(['群消息', '[回复 群消息]']);
       expect(speech).toHaveLength(3);
@@ -2640,12 +2626,12 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1558 → cr-1894：群成员流未发言自注——broadcast 入站的 run 说了话没调 send_group →
-  // 收束后向自己成员流投事件信。cr-1894：投递方式 silent → queue——收束点入队、链跑
-  // 立即消费成纠正轮（模型当场决定发送或静默；此前 silent 只贴便签、要等下一封信才被
-  // 读到，隔几小时补发）；纠正轮自身再失败 → 便签只落账（silent）不再唤醒：一条链至多
-  // 唤醒一次。「调过 send_group」分支由 runCalledSendGroup 纯函数用例覆盖（mock 恒回声）。
-  it('cr-1894 群广播直答未发言：收束自注便签排队即唤醒纠正轮（delivery:queue）+ 纠正轮再失败只落账不再唤醒 + 下轮模型输入可见', async () => {
+  // 群成员流未发言自注：broadcast 入站的 run 说了话没调 send_group → 收束后向自己
+  // 成员流投事件信。投递方式 = queue：收束点入队、链跑立即消费成纠正轮（模型当场
+  // 决定发送或静默；silent 的话只贴便签得等下一封信才被读到）；纠正轮自身再失败 →
+  // 便签只落账（silent）不唤醒：一条链至多唤醒一次。「调过 send_group」分支由
+  // runCalledSendGroup 纯函数用例覆盖（mock 恒回声）。
+  it('群广播直答未发言：收束自注便签排队即唤醒纠正轮（delivery:queue）+ 纠正轮再失败只落账不唤醒 + 下轮模型输入可见', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
@@ -2688,7 +2674,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  it('runCalledSendGroup（cr-1558 判据纯函数）：顶层 send_group / run_code 子调用 trace 含 send_group → true；其余 false', () => {
+  it('runCalledSendGroup（判据纯函数）：顶层 send_group / run_code 子调用 trace 含 send_group → true；其余 false', () => {
     const step = (calls: string[], results: unknown[]) => ({ toolCalls: calls.map((name) => ({ id: 'c', name, arguments: '{}' })), toolResults: results as Array<{ output?: unknown }> });
     expect(runCalledSendGroup([step(['send_group'], [{ ok: true }])])).toBe(true);
     expect(runCalledSendGroup([step(['run_code'], [{ ok: true, output: { summary: { trace: [{ name: 'pwsh' }, { name: 'send_group' }] } } }])])).toBe(true);
@@ -2697,7 +2683,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
     expect(runCalledSendGroup([])).toBe(false);
   });
 
-  it('error 收束 + 跨壳 Agent 收信人：回信带失败文案（发起方不再空等）', async () => {
+  it('error 收束 + 跨壳 Agent 收信人：回信带失败文案（发起方不空等）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c712c');
     const frames: Envelope[] = [];
@@ -2712,7 +2698,7 @@ describe('cr-712 跨壳投递与完成回执', () => {
         payload: { text: '会失败的任务' },
       });
       expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
-      // 回信 beta：空终稿被失败文案取代（修复前空文本跳过 = 对端永不知情）
+      // 回信 beta：空终稿改发失败文案（空文本被跳过 = 对端永不知情）
       expect(frames).toHaveLength(1);
       expect(frames[0]).toMatchObject({ to: 'beta', sender: 'alpha' });
       expect((frames[0]!.payload as { text?: string }).text).toContain('[执行失败：连接超时]');
@@ -2722,11 +2708,9 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1046 → cr-1370（B6）：当年为绕 registry 参与者冲突把投 user 的键改成
-  // `alpha~user` 对桶；该病灶已由 cr-1213 键形权威制根除（登记表按键形反演
-  // 名册 + union 语义），绕行退役——终稿回 user 落**原会话键**，同一会话的
-  // user 域行不再被劈成两个桶。
-  it('cr-1370（B6）终稿通知投 user：uuid 恒用原会话键（cr-1046 绕行退役）', async () => {
+  // 终稿回 user 落**原会话键**（不改成 `alpha~user` 对桶）——登记表按键形反演
+  // 名册 + union 语义，同一会话的 user 域行不劈成两个桶。
+  it('终稿通知投 user：uuid 恒用原会话键', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c1046');
     const frames: Envelope[] = [];
@@ -2742,8 +2726,8 @@ describe('cr-712 跨壳投递与完成回执', () => {
         payload: { text: '跨壳任务（终稿回 user）' },
       });
       expect(await conv.receiveEnvelope(task, { fresh: true })).toBe('settled');
-      // 回信投 user：uuid = 原会话键 alpha~beta（不再改写成 alpha~user 对桶）——
-      // 且不撞 registry 参与者校验（cr-1213 键形权威制 + union 语义）
+      // 回信投 user：uuid = 原会话键 alpha~beta（不改写成 alpha~user 对桶）——
+      // 且不撞 registry 参与者校验（键形权威制 + union 语义）
       expect(frames).toHaveLength(1);
       expect(frames[0]).toMatchObject({ to: 'user', sender: 'alpha', uuid: 'alpha~beta' });
       expect(frames[0]!.requestId).toBe('reply-reply-u1');
@@ -2753,9 +2737,9 @@ describe('cr-712 跨壳投递与完成回执', () => {
     }
   }, 15_000);
 
-  // cr-1370（B6）正例：uuid 会话（singles）的终稿回 user 落**同一 uuid 桶**——
-  // 不劈成 `<agent>~user` 对桶（dev 数据根 10 桶分裂的根因）。
-  it('cr-1370（B6）uuid 会话终稿回 user：落同一 uuid 桶（不劈对桶）', async () => {
+  // uuid 会话（singles）的终稿回 user 落**同一 uuid 桶**——不劈成 `<agent>~user`
+  // 对桶（否则同一会话的 user 域行分裂成多桶）。
+  it('uuid 会话终稿回 user：落同一 uuid 桶（不劈对桶）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-b6');
     const frames: Envelope[] = [];
@@ -2781,11 +2765,10 @@ describe('cr-712 跨壳投递与完成回执', () => {
   }, 15_000);
 });
 
-/** 子任务会话 uuid 夹具（cr-1365 B1：发起方铸造、随信封携带——子壳按它定会话目录；
- * 此前 pairKey 父~子 形退役） */
+/** 子任务会话 uuid 夹具（发起方铸造、随信封携带——子壳按它定会话目录） */
 const KIDDO_UUID = '0198b2c1-7a2e-7d1e-9f0a-c0ffee000001';
 
-describe('cr-863 盘面会合第 3 步：interactionOpened 信封父侧拦截（cr-1366 词汇统一；子壳回执换轨面随 cr-1396 E2 退役）', () => {
+describe('盘面会合第 3 步：interactionOpened 信封父侧拦截', () => {
   it('父侧 interactionOpened 拦截：子域面转 notifyChildAsk（单源），非本壳子登记代答桥', async () => {
     seedAgent('alpha');
     const seen: Array<{ childId: string; interactionId: string }> = [];
@@ -2827,7 +2810,7 @@ describe('cr-863 盘面会合第 3 步：interactionOpened 信封父侧拦截（
   }, 20_000);
 });
 
-describe('父侧代答（cr-736）：interactionReply 标记信封 → durableInteraction.reply', () => {
+describe('父侧代答：interactionReply 标记信封 → durableInteraction.reply', () => {
   it('标记信封不进会话机（ledger-only）——直接落 interaction store', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -2847,7 +2830,7 @@ describe('父侧代答（cr-736）：interactionReply 标记信封 → durableIn
   }, 15_000);
 });
 
-describe('cr-1368 B4.2 per-session system 覆写（D1/cr-1363）', () => {
+describe('per-session system 覆写', () => {
   it('会话 session.json 有 system → assemblePreview 的 system 段 = 覆写值（替换 config.system 作 CALLER 前缀）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
@@ -2884,7 +2867,7 @@ describe('cr-1368 B4.2 per-session system 覆写（D1/cr-1363）', () => {
   }, 20_000);
 });
 
-describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
+describe('会话元信息落盘（origin 随 session）', () => {
   it('首信封 origin / replyConversation → sessions/<uuid>/session.json；幂等不覆盖', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
@@ -2923,7 +2906,7 @@ describe('cr-1367 B3.2 会话元信息落盘（origin 随 session）', () => {
   }, 20_000);
 });
 
-describe('cr-1377 会话来由与账本头基数词', () => {
+describe('会话来由与账本头基数词', () => {
   it('机制轮首信不写 session.json（本轮来由不是会话身份）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
@@ -2942,7 +2925,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 
-  it('机制轮之后用户首信落 direct（会话来由到达才固化；cr-1889 改词 viewer→direct）', async () => {
+  it('机制轮之后用户首信落 direct（会话来由到达才固化）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -2963,11 +2946,10 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 
-  // cr-1765：事件信封的本体 origin 只有 'inbound' 是会话来由（判定会话因外部
-  // IM 消息而存在，cr-1520 C1）；其余事件词恒为本轮来由——即便撞上
-  // SESSION_ORIGINS 白名单词（'subagent' 回执曾在表上：cr-1578 把发起会话钉成
-  // 任务身份）也不得固化进 session.json。
-  it('cr-1765：事件信封 origin 撞白名单词（subagent）不固化会话身份', async () => {
+  // 事件信封的本体 origin 只有 'inbound' 是会话来由（判定会话因外部 IM 消息而
+  // 存在）；其余事件词恒为本轮来由——即便撞上 SESSION_ORIGINS 白名单词
+  // （'subagent' 回执）也不得固化进 session.json。
+  it('事件信封 origin 撞白名单词（subagent）不固化会话身份', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -2980,7 +2962,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
       const rows = readLedger(dir).rows;
       expect(rows.some((r) => r.requestId === 'c1765-ev1' && r.origin === 'subagent')).toBe(true);
       expect(fs.existsSync(path.join(dir, 'session.json'))).toBe(false);
-      // 其后用户首信到达 → 正常落 direct（身份面未被回执占用；cr-1889 改词）
+      // 其后用户首信到达 → 正常落 direct（身份面未被回执占用）
       await conv.receiveEnvelope(makeEnvelope({
         uuid: SID, requestId: 'c1765-ev2', sender: 'user', to: 'alpha', kind: 'message',
         payload: { text: '用户来了', meta: { origin: 'direct' } },
@@ -2991,7 +2973,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 
-  it('cr-1765：事件信封 origin=inbound 仍是会话来由（判定会话身份照常固化）', async () => {
+  it('事件信封 origin=inbound 仍是会话来由（判定会话身份照常固化）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -3005,7 +2987,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 
-  it('毒化存量：session.json.origin=archive（cr-1377 前钉错）不冒充会话身份', async () => {
+  it('毒化存量：session.json.origin=archive 不冒充会话身份', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
@@ -3022,10 +3004,10 @@ describe('cr-1377 会话来由与账本头基数词', () => {
         uuid: SID, requestId: 'c1377-m3', sender: 'agent', to: 'alpha', kind: 'message', 
         payload: { text: '委托轮', meta: { origin: 'direct' } },
       }), { fresh: true });
-      // 盘面 archive 非会话来由 → 不冒充（cr-1889 压顶撤销后 run 成因只来自信封：
-      // 本轮 direct 就是 direct——此前被会话身份顶成 archive/viewer）
+      // 盘面 archive 非会话来由 → 不冒充（run 成因只来自信封：本轮 direct 就是
+      // direct，不被会话身份顶成 archive）
       expect(origins).toEqual(['direct']);
-      // 会话身份透传位（cr-1889）：毒化词经 sessionOriginOf 归一为缺席——不透传、不污染
+      // 会话身份透传位：毒化词经 sessionOriginOf 归一为缺席——不透传、不污染
       expect(snaps).toEqual([undefined]);
     } finally {
       await dispose(fibers);
@@ -3055,7 +3037,7 @@ describe('cr-1377 会话来由与账本头基数词', () => {
     }
   }, 20_000);
 });
-describe('cr-1380 A1 会话级配置快照', () => {
+describe('会话级配置快照', () => {
   it('快照 tools 合成 config：toolDefs 收窄到快照子集（估算面与真实 run 同口径）', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -3095,7 +3077,7 @@ describe('cr-1380 A1 会话级配置快照', () => {
     }
   }, 20_000);
 
-  it('B4 断链修复：首信封 meta.system 落快照 → 服务方壳 system 覆写生效', async () => {
+  it('首信封 meta.system 落快照 → 服务方壳 system 覆写生效', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -3129,13 +3111,13 @@ describe('cr-1380 A1 会话级配置快照', () => {
     }
   }, 20_000);
 });
-describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——cr-1520 起为事件信封）', () => {
+describe('机制通知信封（壳重启「已重启」续跑通知）', () => {
   it('事件信封 → 按机制行（context+event）落账，仍开续跑 run 且模型上下文可见', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
     try {
-      // boot 的 restartedNote 注入形态（cr-1520 C7：makeEventEnvelope origin:'mechanism'）
+      // boot 的 restartedNote 注入形态（makeEventEnvelope origin:'mechanism'）
       const out = await conv.receiveEnvelope(makeEventEnvelope({
         uuid: 'u-mech-1', requestId: 'restarted-r1', to: 'alpha', origin: 'mechanism',
         text: '壳已重启完成（restart_shell 已兑现）',
@@ -3152,7 +3134,7 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
         agent_id: 'alpha',
       });
       // LLM 回放仍作 user 上下文（historyMessagesFor 的 context+event 分支）——
-      // mock 回声证明模型收到了这条通知；cr-1101 wrapper：回放统一包裹
+      // mock 回声证明模型收到了这条通知；回放统一包裹为 system-reminder
       const lastUser = chatMessages[0]!.filter((m) => m.role === 'user').at(-1);
       expect(lastUser?.content).toBe('<system-reminder>壳已重启完成（restart_shell 已兑现）</system-reminder>');
       // 终稿行照常落账（run 键随 requestId 派生）
@@ -3162,10 +3144,10 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
     }
   }, 15_000);
 
-  // cr-1119：busy 排队的机制行不收信落账——收信即落会把 context 行插进
-  // 占门 run 收束前的步块（restart_host 通知 seq 抢跑现场）。消费点（链跑
-  // takeFromInbox）才落账 → 行序 = 真实轮序（原 run 终稿在前）。
-  it('cr-1119：busy 排队的机制行不抢跑——落账晚于占门 run 终稿（消费点真序）', async () => {
+  // busy 排队的机制行不收信落账——收信即落会把 context 行插进占门 run 收束前的
+  // 步块（restart_host 通知 seq 抢跑）。消费点（链跑 takeFromInbox）才落账 →
+  // 行序 = 真实轮序（原 run 终稿在前）。
+  it('busy 排队的机制行不抢跑——落账晚于占门 run 终稿（消费点真序）', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -3175,7 +3157,7 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
       const first = conv.receiveEnvelope(msg('conv-m', 'm1', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
-      // busy + 事件（缺省 queue，cr-1542）→ 排队，不落账（修复点：修复前收信即落）
+      // busy + 事件（缺省 queue）→ 排队，不落账（收信即落会把行插进占门 run 步块）
       const q = await conv.receiveEnvelope(makeEventEnvelope({
         uuid: 'conv-m', requestId: 'notify-1', to: 'alpha', origin: 'mechanism',
         text: '宿主已重启完成（restart_host 已兑现）',
@@ -3204,10 +3186,10 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
     }
   }, 20_000);
 
-  // cr-1345：busy 用户排队信同并入消费点落账（三轨闭合 cr-971/cr-1119）——
-  // 收信不落（旧到达序落账把用户行插进占门 run 步块中间），链跑消费点落账
-  // 且文件序晚于占门 run 终稿；消费点先落再 driveRun（回放含当前消息）。
-  it('cr-1345：busy 排队的用户信不抢跑——消费点落账晚于占门 run 终稿（发言行形态）', async () => {
+  // busy 用户排队信同在消费点落账：收信不落（否则用户行插进占门 run 步块中间），
+  // 链跑消费点落账且文件序晚于占门 run 终稿；消费点先落再 driveRun（回放含当前
+  // 消息）。
+  it('busy 排队的用户信不抢跑——消费点落账晚于占门 run 终稿（发言行形态）', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -3216,8 +3198,8 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
       const first = conv.receiveEnvelope(msg('conv-u', 'u1', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
       expect(conv.isBusy()).toBe(true);
-      // busy + queue 用户信 → 排队，不落账（修复点：修复前收信即落——
-      // 行插在占门 run 步块中间，账本时序 ≠ 真实轮序）
+      // busy + queue 用户信 → 排队，不落账（收信即落会让行插在占门 run 步块中间，
+      // 账本时序 ≠ 真实轮序）
       const q = await conv.receiveEnvelope(makeEnvelope({ uuid: 'conv-u', requestId: 'u2', sender: 'user', to: 'alpha', payload: { text: '排队消息乙', delivery: 'queue' } }), { fresh: true });
       expect(q).toBe('queued');
       expect(readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', 'conv-u')).rows
@@ -3247,9 +3229,8 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
     }
   }, 20_000);
 
-  // cr-1588 收口（cr-1591 T1）：steer 落空转投是第二处「发言时刻早于进入因果流」
-  // 的写点——run 收束封口（sealed）后到达的 steer 信被 loop 拒绝，转投点补落
-  // 入站行；行先落、后续消费点被 hasInboundRow 短路永不补标，故必须在此处带
+  // steer 落空转投：run 收束封口（sealed）后到达的 steer 信被 loop 拒绝，转投点
+  // 补落入站行；行先落、后续消费点被 hasInboundRow 短路永不补标，故必须在此处带
   // 送达时刻（否则读面按发言时刻把它排到在途 run 终稿之前）。封口窗口用终稿
   // 回信帧闸门钉住：回信到达邮局 = loop 已 sealed、机器仍占门（runSettled 在
   // postReply 之后）。
@@ -3298,12 +3279,12 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
       await server.close();
     }
   }, 20_000);
-  // cr-1946：真机 2026-12-22 19:49——归档整理轮 tools.session_digest 提交即收束（一步即停，
-  // 没有「steer 落空转投」的收束点），结束通知在工具执行的 2 秒窗口里 steer 进去：loop 受理成功、
-  // 没有下一个模型步消费 → 随 finally 的 dropped 只发观测、零订阅方 = 从未落账从未重投。
-  // 修：loop 封口时仍在队列的注入 → loop/steer-leftover；壳侧按 requestId 取回 inbox durable
-  // 信封重走 receiveEnvelope（此刻门仍由本 run 持有 → queue 落 turnQueue），本次链跑消费。
-  it('cr-1946：submit 收束的 run 内受理的 steer → leftover 转投 → 链跑起新轮消费（落账一次、inbox 清空、不双投）', async () => {
+  // 归档整理轮 tools.session_digest 提交即收束（一步即停，没有「steer 落空转投」的
+  // 收束点），结束通知在工具执行窗口里 steer 进去：loop 受理成功、没有下一个模型步
+  // 消费 → 随 finally 的 dropped 只发观测。约束：loop 封口时仍在队列的注入发
+  // loop/steer-leftover，壳侧按 requestId 取回 inbox durable 信封重走 receiveEnvelope
+  // （此刻门仍由本 run 持有 → queue 落 turnQueue），本次链跑消费。
+  it('submit 收束的 run 内受理的 steer → leftover 转投 → 链跑起新轮消费（落账一次、inbox 清空、不双投）', async () => {
     seedAgent('alpha', { model: 'mock-submit-1' }); // digest 工具挂 math 行（SHELL_ROWS 内——rowToolFace 映射进面）
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
@@ -3379,13 +3360,13 @@ describe('cr-946 机制通知信封（壳重启「已重启」续跑通知——
 
 });
 
-describe('recordContext run 死窗口兜底（cr-1106——拆 once 面 #3）', () => {
+describe('recordContext run 死窗口兜底', () => {
   it('run 不活跃 → 直落会话级 context 行(不丢落账),回放时间线在场', async () => {
     const { ctx, fibers, conv } = await bootTree('alpha');
     try {
       await conv.recordContext('user~alpha', '[系统通知] 迟到注入', { source: 'durable-interaction', label: '迟到' });
       const ledger = ctx.get('ledger', false) as unknown as { historyMessagesFor(u: string): Array<{ content: string }> };
-      // cr-1106 时间线全量准入 + 缺省 wrapper:迟到注入跨 run 在场
+      // 时间线全量准入 + 缺省 wrapper：迟到注入跨 run 在场
       expect(ledger.historyMessagesFor('user~alpha').some((m) => typeof m.content === 'string' && m.content.includes('迟到注入'))).toBe(true);
       const file = path.join(ROOT, 'agents', 'alpha', 'sessions', 'user~alpha', 'messages.jsonl');
       const rows = fs.readFileSync(file, 'utf8').split('\n').filter((x) => x.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>);
@@ -3396,10 +3377,10 @@ describe('recordContext run 死窗口兜底（cr-1106——拆 once 面 #3）', 
   });
 });
 
-// cr-1460：判定投递形态（sender=host，非 'user'）——附件旁路必须同样生效。
+// 判定投递形态（sender=host，非 'user'）——附件旁路必须同样生效。
 // 判定会话的 viewer 是判定者 agentId，host 行按 toUser 投影为 user 消息；
-// 若这里丢了，判定者就永远看不到入站图片（本次修复的最终落点）。
-describe('cr-1460 判定投递附件旁路（cr-1520 C1 起判定投递 = 事件信封）', () => {
+// 丢了这步，判定者就永远看不到入站图片。
+describe('判定投递附件旁路（判定投递 = 事件信封）', () => {
   it('事件信封 payload.attachments → context 行携带 → 模型 user 位携带', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string; attachments?: unknown }>> = [];
@@ -3412,7 +3393,7 @@ describe('cr-1460 判定投递附件旁路（cr-1520 C1 起判定投递 = 事件
       }), { fresh: true });
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       const inbound = rows.find((r) => r.requestId === 'att-evt') as unknown as { attachments?: unknown; role?: string };
-      expect(inbound.role).toBe('context'); // 事件行（不再是 agent_id:'event' 的伪发言行）
+      expect(inbound.role).toBe('context'); // 事件行（非 agent_id:'event' 的伪发言行）
       expect(inbound.attachments).toEqual(atts);
       // 模型输入侧：context 行经回放投为 user 消息（wrapper 包裹）→ 携带 attachments
       const userMsg = chatMessages[0]!.find((m) => m.role === 'user' && m.content.includes('纯图片消息'));
@@ -3425,9 +3406,9 @@ describe('cr-1460 判定投递附件旁路（cr-1520 C1 起判定投递 = 事件
 });
 
 // ============================================================
-// cr-1520 批 B：事件信封消费面——receiveEnvelope 分流（B1）与 receiveEvent（B2）
+// 事件信封消费面——receiveEnvelope 分流与 receiveEvent
 // ============================================================
-describe('cr-1520 事件信封消费面（B1/B2）', () => {
+describe('事件信封消费面', () => {
   it('事件信封驱动 run：source=event、origin 直通、sender 缺席、context 行落账、零回信', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -3438,7 +3419,7 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
         uuid: UUID, requestId: 'ev-1', to: 'alpha', origin: 'timer', text: '定时唤醒', sentAt: Date.now(),
       }), { fresh: true });
       expect(out).toBe('settled');
-      // run 请求：source='event'（此前机制信按 sender 推成 'agent' 委托——误分类根除）、
+      // run 请求：source='event'（机制信不能按 sender 推成 'agent' 委托）、
       // origin 与信封一致（不经 source 推导）、sender 缺席
       expect(started.at(-1)).toMatchObject({ source: 'event', origin: 'timer' });
       expect(started.at(-1)?.sender).toBeUndefined();
@@ -3446,7 +3427,7 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       // 入站 = context 行（source:event、归属本壳——无说话人），非发言行
       const inbound = rows.find((r) => r.requestId === 'ev-1')!;
       expect(inbound).toMatchObject({ role: 'context', source: 'event', agent_id: 'alpha', content: '定时唤醒' });
-      expect(typeof inbound.timestamp).toBe('number'); // sentAt 继承（cr-1485 双写对齐；epoch ms——cr-1589）
+      expect(typeof inbound.timestamp).toBe('number'); // sentAt 继承（epoch ms）
       expect(inbound.delivered).toBeUndefined();
       // 终稿行照常（run 键）；timer 成因不打 IM final 标（宁漏不误——与话语机制信同口径）
       const final = rows.find((r) => r.run === 'run-ev-1' && r.role === 'agent');
@@ -3461,8 +3442,8 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
     }
   }, 15_000);
 
-  // cr-1542 V3：事件信封 busy 时缺省 queue（原 steer 并入在途 run 当素材——
-  // §2.5 行为变更：timer / job / goal 等独立轮排队，不被当轮消化）
+  // 事件信封 busy 时缺省 queue：timer / job / goal 等独立轮排队，不被当轮消化
+  // （并入在途 run 当素材会把独立轮吃掉）
   it('事件 busy 缺省 → queued（durable inbox 存事件形）→ 链跑消费落 context 行；delivery:steer → steered', async () => {
     seedAgent('alpha');
     let release!: () => void;
@@ -3476,7 +3457,7 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
         uuid: UUID, requestId: 'ev-q', to: 'alpha', origin: 'job', text: '任务完成回投',
       }), { fresh: true });
       expect(q).toBe('queued');
-      // durable：按 delivery 入箱（cr-1542 inboxWorthy），存的是事件形
+      // durable：按 delivery 入箱（inboxWorthy），存的是事件形
       const stored = (ctx.get('ledger', false) as unknown as { inboxRead(u: string, id: string): unknown }).inboxRead(UUID, 'ev-q') as Record<string, unknown>;
       expect(stored).toMatchObject({ origin: 'job', text: '任务完成回投' });
       expect('sender' in stored).toBe(false);
@@ -3495,14 +3476,13 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', UUID));
       const note = rows.find((r) => r.requestId === 'ev-q')!;
       expect(note).toMatchObject({ role: 'context', source: 'event', content: '任务完成回投' });
-      // cr-1565：事件行携带投递方式 + 成因词（前端渲染归位判据 / 卡语义）
+      // 事件行携带投递方式 + 成因词（前端渲染归位判据 / 卡语义）
       expect(note).toMatchObject({ delivery: 'queue', origin: 'job' });
-      // cr-1565：steer 忙路径注入落账的 journal inject 行——injectSource = origin 词
-      //（此前缺省 'steer'，注入卡 kind 退化）
+      // steer 忙路径注入落账的 journal inject 行——injectSource = 'event'（词形固定，
+      // 成因词走 origin；否则注入卡 kind 取不到图标）
       const steered = rows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'ev-s');
-      // cr-1579：事件行词汇统一——injectSource = 'event'，成因词走 origin
       expect(steered).toMatchObject({ injectSource: 'event', origin: 'job', run: 'run-m1' });
-      // 消费点真序（cr-1119）：事件行晚于占门 run 终稿
+      // 消费点真序：事件行晚于占门 run 终稿
       expect(rows.indexOf(note)).toBeGreaterThan(rows.findIndex((r) => r.role === 'agent' && r.run === 'run-m1'));
       // 链跑续跑轮终稿照常，且零回信行
       expect(rows.some((r) => r.run === 'run-ev-q' && r.role === 'agent')).toBe(true);
@@ -3548,9 +3528,9 @@ describe('cr-1520 事件信封消费面（B1/B2）', () => {
 });
 
 // ============================================================
-// cr-1520 B5：deliver 合成面——origin 在场即事件（发信点只传 origin）
+// deliver 合成面——origin 在场即事件（发信点只传 origin）
 // ============================================================
-describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
+describe('deliver 合成面：origin → EventEnvelope', () => {
   it('壳内：deliver 传 origin → 事件 run（source=event / origin 直通 / sender 缺席 / context 行 / 零回信）；话语位一律不读', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -3576,10 +3556,10 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
     }
   }, 15_000);
 
-  // cr-1737：事件投递的展示数据面（ask 作答回投）——随行落盘（卡片 kind / 文案 /
-  // 结构化载荷）+ 落账即发 context-injected 直播帧（source = 卡片 kind；前端直播期
-  // 即把作答并回原提问卡，不等收束重拉）。此前作答行 = 裸机制行 → 前端把给模型
-  // 看的全文当事件分隔行直出、原提问卡永远「等待中」。
+  // 事件投递的展示数据面（ask 作答回投）——随行落盘（卡片 kind / 文案 / 结构化
+  // 载荷）+ 落账即发 context-injected 直播帧（source = 卡片 kind；前端直播期即把
+  // 作答并回原提问卡，不等收束重拉）。缺展示面时前端会把给模型看的全文当事件
+  // 分隔行直出、原提问卡永远「等待中」。
   it('deliver 带 display → context 行携 injectSource/label/payload；context-injected 帧同数据面', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -3625,7 +3605,7 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
       expect(isEventEnvelope(frames[0])).toBe(true);
       expect(frames[0]).toMatchObject({ to: 'beta', uuid: 'alpha~beta', origin: 'archive', text: '整理唤醒', requestId: 'de-1' });
       expect('sender' in (frames[0] as object)).toBe(false);
-      // delivery 显式声明进本体字段（cr-1542）
+      // delivery 显式声明进本体字段
       const out2 = await conv.deliver('beta', '插话', { origin: 'timer', conversationId: 'alpha~beta', requestId: 'de-2', delivery: 'steer' });
       expect(out2).toMatchObject({ kind: 'sent' });
       expect(frames[1]).toMatchObject({ delivery: 'steer' });
@@ -3638,10 +3618,10 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
     }
   }, 15_000);
 
-  // cr-1552：终稿回信信封带 sentAt（cr-1485 漏网点——postReply 直发 sendEnvelope
-  // 不经 deliver 的打戳分支）。user 域入站行继承该值；缺戳时 user 桩回落落行
-  // 时刻，与 user 域出站行（send 时刻）口径不一——「答一送达前用户已发第二问」
-  // 场景下 foldUserReplay 按 ts 归并把答一排到第二问之后（e2e-user 满载复现）。
+  // 终稿回信信封带 sentAt（postReply 直发 sendEnvelope，不经 deliver 的打戳分支）。
+  // user 域入站行继承该值；缺戳则 user 桩回落落行时刻，与 user 域出站行（send
+  // 时刻）口径不一——「答一送达前用户已发第二问」场景下 foldUserReplay 按 ts
+  // 归并会把答一排到第二问之后。
   it('终稿回信信封带 sentAt，且与 agent 域终稿行 timestamp 同刻（双域 ts 口径一致）', async () => {
     seedAgent('alpha');
     const address = socketPathFor(path.resolve(ROOT), 'po-c1552');
@@ -3668,7 +3648,7 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
     }
   }, 15_000);
 
-  // cr-1542 V4：silent 事件便签——不开 run、不进 inbox、落 context 行（source:event），
+  // silent 事件便签——不开 run、不进 inbox、落 context 行（source:event），
   // 下次任意信触发的 run 复读得到它；幂等重发不双写
   it('silent 事件：便签不开 run + 落 context 行 + 下轮复读可见 + 幂等', async () => {
     seedAgent('alpha');
@@ -3695,10 +3675,10 @@ describe('cr-1520 B5 deliver 合成面：origin → EventEnvelope', () => {
 });
 
 // ============================================================
-// cr-1543 合并消费：收束点批量出队——同组可合并条目一并进一个 run（N 条排队
-// = 1 次唤醒），不可合并的各起独立 run；死信跳过不丢批；inbound 复数键贯通。
+// 合并消费：收束点批量出队——同组可合并条目一并进一个 run（N 条排队 = 1 次唤醒），
+// 不可合并的各起独立 run；死信跳过不丢批；inbound 复数键贯通。
 // ============================================================
-describe('cr-1543 合并消费（链跑批量出队）', () => {
+describe('合并消费（链跑批量出队）', () => {
   const CONV = 'u-merge-1';
 
   it('三条同组 user 排队信 → 收束后一个 run：三行都落、模型一次看到三条、runId = 首条', async () => {
@@ -3721,9 +3701,9 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await first;
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       expect(conv.isBusy()).toBe(false);
-      // 占门 run + 合并 run = 两次 LLM 调用（旧行为 = 1 + 3 = 4）
+      // 占门 run + 合并 run = 两次 LLM 调用（不合并则 1 + 3 = 4）
       expect(chatMessages).toHaveLength(2);
-      // runId = 批首条 q1；q2/q3 不再各自起 run
+      // runId = 批首条 q1；q2/q3 不各自起 run
       expect(started).toEqual(['run-m0', 'run-q1']);
       // 三行都在消费点落账（晚于占门终稿），且合并 run 的模型输入一次含三条
       const { rows } = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', CONV));
@@ -3801,7 +3781,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       for (const id of ['d1', 'q1', 'q2']) {
         await conv.receiveEnvelope(msg(CONV, id, '排队' + id, 'user', 'queue'), { fresh: true });
       }
-      // 队头 d1 做成死信（inbox 残迹移除——cr-685 形态）
+      // 队头 d1 做成死信（inbox 残迹移除）
       fs.rmSync(path.join(ROOT, 'agents', 'alpha', 'sessions', CONV, 'inbox', 'd1.json'));
       release();
       await first;
@@ -3875,12 +3855,11 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
-  // cr-1576：同壳任务（cr-1396 E2 单形态——sender = 本壳自身）的完成回执面。
-  // 旧链路假定回执由子壳回信携带（postReply → completion 标记 → notifyCompletion），
-  // 但同壳任务 run 的 sender = 自身 → replyTargetOf 返 null（cr-638 自回环防线），
-  // 回执从未发出：发起会话永远收不到「完成/失败」通知（2026-12-03 调研任务
-  // LLM 超时 error 收束后父会话零回执实证——用户只能手动取回结果）。
-  it('cr-1576：同壳任务带 replyConversation 收束 → 发起会话收到完成回执并开续跑轮', async () => {
+  // 同壳任务（sender = 本壳自身）的完成回执面：回执若假定由子壳回信携带
+  // （postReply → completion 标记 → notifyCompletion），同壳任务 run 的 sender = 自身
+  // → replyTargetOf 返 null（自回环防线），回执发不出去：发起会话永远收不到
+  // 「完成 / 失败」通知。故同壳任务的回执另走合成面。
+  it('同壳任务带 replyConversation 收束 → 发起会话收到完成回执并开续跑轮', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
@@ -3895,12 +3874,12 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       }), { fresh: true });
       expect(out).toBe('settled');
       // 发起会话：收到一条完成回执行 + 一轮面向用户的续跑 run
-      // cr-1578：回执 = 事件行（context/event，与 job 回执同链——origin:'job'，
-      // cr-1765 修订），不再是 sender=自身的 agent 消息行
+      // 回执 = 事件行（context/event，与 job 回执同链——origin:'job'），
+      // 不是 sender=自身的 agent 消息行
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576');
       expect(noticeRow).toMatchObject({ role: 'context', source: 'event', origin: 'job', delivery: 'steer' });
-      // cr-2011 回执头身份 = 快照 name · 会话 uuid（无名只出 uuid）——同壳任务 sender = 本壳自身，不再是「[子 Agent alpha 完成]」
+      // 回执头身份 = 快照 name · 会话 uuid（无名只出 uuid）——同壳任务 sender = 本壳自身，不能写死「[子 Agent alpha 完成]」
       expect(noticeRow?.content).toContain('[子 Agent ' + TASK + ' 完成]');
       expect(initRows.some((r) => r.role === 'agent' && r.requestId === 'subagent-done-t1576')).toBe(false);
       // 续跑轮真开了（任务 run + 发起会话 run = 两次模型调用），终稿行带 run 键
@@ -3911,9 +3890,9 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 30_000);
 
-  // cr-2011：回执头身份取快照 name（executor 角色名 / 自定义名）· 会话 uuid——多子并行时按头分得清谁是谁，
-  // uuid 是续聊 / 取终稿的句柄；无名只出 uuid（上一用例）
-  it('cr-2011：同壳任务快照带 name → 回执头「[子 Agent <name> · <uuid> 完成]」', async () => {
+  // 回执头身份取快照 name（executor 角色名 / 自定义名）· 会话 uuid——多子并行时
+  // 按头分得清谁是谁，uuid 是续聊 / 取终稿的句柄；无名只出 uuid（上一用例）。
+  it('同壳任务快照带 name → 回执头「[子 Agent <name> · <uuid> 完成]」', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -3931,9 +3910,10 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 30_000);
 
-  // cr-1970 验收跟进 M1：挂票子的完成通知归一到票——subagents 行读面命中（该 run 在票上追加过 update，
-  // 收束态已由它投出）→ 不叠带终稿的完成回执；读面落空 → 照投。subagents 行缺席的形态即上一用例（cr-1576）。
-  it('cr-1970 M1：同壳任务收束 → subagents.ticketUpdateNotified(子会话, runId) 命中则发起会话无完成回执行；落空照投', async () => {
+  // 挂票子的完成通知归一到票——subagents 行读面命中（该 run 在票上追加过 update，
+  // 收束态已由它投出）→ 不叠带终稿的完成回执；读面落空 → 照投。subagents 行缺席
+  // 的形态即上一用例。
+  it('同壳任务收束 → subagents.ticketUpdateNotified(子会话, runId) 命中则发起会话无完成回执行；落空照投', async () => {
     seedAgent('alpha');
     const { ctx, fibers, conv } = await bootTree('alpha');
     const asked: Array<[string, string]> = [];
@@ -3962,7 +3942,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 30_000);
 
-  it('cr-1918/cr-1932：writeSessionSnapshot 合并语义——部分键补写不吃既有键（toolMode / deliverable / tools 原样保留；在场键覆盖）', async () => {
+  it('writeSessionSnapshot 合并语义——部分键补写不吃既有键（toolMode / deliverable / tools 原样保留；在场键覆盖）', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -3971,9 +3951,9 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       conv.writeSessionSnapshot(S, { tools: ['shell-tools'] }); // 判定会话 toolsOverride 同形：只带变化的键
       const snap = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', S, 'session.json'), 'utf-8')) as Record<string, unknown>;
       expect(snap).toMatchObject({ origin: 'inbound', toolMode: 'tc-base', deliverable: { kind: 'result', via: 'submit' }, tools: ['shell-tools'], model: 'mock-1' });
-      expect(snap).not.toHaveProperty('submit'); // cr-1918 快照 flag 退役（cr-1932）
-      // cr-1936：会话级 deliverable 只对 inbound 来由固化——direct 首信带 meta.deliverable（归档整理轮
-      // 事件形态）不钉进快照（真机实证：summary 契约被钉进 direct 会话 session.json 永久生效）
+      expect(snap).not.toHaveProperty('submit'); // 快照不带 submit flag（submit 可见性由 discover 读会话身份）
+      // 会话级 deliverable 只对 inbound 来由固化——direct 首信带 meta.deliverable（归档整理轮
+      // 事件形态）不钉进快照（否则 summary 契约会钉进 direct 会话 session.json 永久生效）
       const D = '0198d2c1-7a2e-7d1e-9f0a-a193600000001';
       await conv.receiveEnvelope(makeEnvelope({ uuid: D, requestId: 't1936', sender: 'user', to: 'alpha', kind: 'message',
         payload: { text: '整理', meta: { origin: 'direct', deliverable: { kind: 'summary', via: 'session_digest' } } } }), { fresh: true });
@@ -3985,7 +3965,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     } finally { await dispose(fibers); }
   });
 
-  it('cr-1932（承 cr-1918）：任务会话的 submit 可见性经 discover 读会话身份（估算面可见、非任务会话不见）；未提交收束 → 回执带「未显式提交」、run-end 落 deliverable 回声无 submission；载体缺席 → 回执另一态 + carrierAbsent', async () => {
+  it('任务会话的 submit 可见性经 discover 读会话身份（估算面可见、非任务会话不见）；未提交收束 → 回执带「未显式提交」、run-end 落 deliverable 回声无 submission；载体缺席 → 回执另一态 + carrierAbsent', async () => {
     seedAgent('alpha');
     const chatTools: string[][] = [];
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
@@ -4033,7 +4013,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 30_000);
-  it('cr-1929：面上下文携带会话身份与 run meta——读 sessionOrigin 的 discover 三面同判；读 meta 的 run 门控工具只进真 run 面、不进估算面', async () => {
+  it('面上下文携带会话身份与 run meta——读 sessionOrigin 的 discover 三面同判；读 meta 的 run 门控工具只进真 run 面、不进估算面', async () => {
     seedAgent('alpha');
     const chatTools: string[][] = [];
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
@@ -4071,10 +4051,10 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       expect(seen.some((s) => s.sessionOrigin === 'task' && s.withMeta)).toBe(true);
     } finally { await dispose(fibers); }
   }, 30_000);
-  it('cr-1951：渐进暴露轴——只因 run meta 进面的工具不进 request.tools（拆延迟面，invoke ∈ 面才拆）；会话身份门控照旧投影；摘 invoke 行 = 载体照旧投影（降级）', async () => {
+  it('渐进暴露轴——只因 run meta 进面的工具不进 request.tools（拆延迟面，invoke ∈ 面才拆）；会话身份门控照旧投影；摘 invoke 行 = 载体照旧投影（降级）', async () => {
     seedAgent('alpha');
     const chatTools: string[][] = [];
-    // 收束通知会在发起会话 INIT 上起对照 run（cr-1946 链跑）——按会话键过滤只看 TASK 的请求面
+    // 收束通知会在发起会话 INIT 上起对照 run（链跑）——按会话键过滤只看 TASK 的请求面
     const reqs: Array<{ cid?: string; tools?: string[]; deferred?: string[] }> = [];
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
     try {
@@ -4121,7 +4101,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       expect(taskReqs()[2]).toEqual({ tools: ['gate_by_session', 'gate_by_meta'], deferred: undefined });
     } finally { await dispose(fibers); }
   }, 30_000);
-  it('cr-1576/cr-1578：同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案（不再静默）', async () => {
+  it('同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('LLM 响应超时（180s 无进展）'));
     try {
@@ -4137,22 +4117,22 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       expect(out).toBe('settled');
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
       const noticeRow = initRows.find((r) => r.requestId === 'subagent-done-t1576e');
-      expect(noticeRow?.content).toContain('[子 Agent ' + TASK + ' 运行出错]'); // cr-2011：收束态按 RUN_FINISH_LABEL，error 不写成「完成」
+      expect(noticeRow?.content).toContain('[子 Agent ' + TASK + ' 运行出错]'); // 收束态按 RUN_FINISH_LABEL，error 不写成「完成」
       expect(noticeRow?.content).toContain('[执行失败：LLM 响应超时');
     } finally {
       await dispose(fibers);
     }
   }, 30_000);
-  // cr-1578：发起会话忙时到达的回执——steer 并入在途 run（与 job 回执同链：
-  // 顺手读回执转发，省一次唤醒；journal inject 行 injectSource='event' + origin
-  // 词（cr-1579），前端注入卡 kind 据此取图标——cr-1765 起词 = job）。
-  it('cr-1578：发起会话在途 run 忙时回执到达 → steer 注入在途 run（injectSource=event, origin=job），不另开续跑轮', async () => {
+  // 发起会话忙时到达的回执——steer 并入在途 run（与 job 回执同链：顺手读回执
+  // 转发，省一次唤醒；journal inject 行 injectSource='event' + origin 词，前端
+  // 注入卡 kind 据此取图标，origin 词 = job）。
+  it('发起会话在途 run 忙时回执到达 → steer 注入在途 run（injectSource=event, origin=job），不另开续跑轮', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
     // 逐调用闸门（gates 参数）：仅第 1 次流调用（发起会话占门轮）挂起；任务 run 的
-    // 流调用不挂（gates[1] 缺席）——单 gate 形态会把任务轮一起挂死（cr-1578 首写踩坑）
+    // 流调用不挂（gates[1] 缺席）——单 gate 形态会把任务轮一起挂死
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages, undefined, [gate]);
     const started: string[] = [];
     ctx.on('loop/run-started', (req: { runId?: string }) => { started.push(req.runId ?? ''); });
@@ -4176,7 +4156,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await first;
       for (let i = 0; i < 100 && conv.isBusy(); i++) await new Promise((r) => setTimeout(r, 50));
       const initRows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', INIT)).rows;
-      // journal inject 行（cr-1579：injectSource='event' + origin 词）挂占门 run；始终无独立续跑 run
+      // journal inject 行（injectSource='event' + origin 词）挂占门 run；始终无独立续跑 run
       expect(initRows.find((l) => (l as { type?: string }).type === 'inject' && l.requestId === 'subagent-done-t1578')).toMatchObject({ injectSource: 'event', origin: 'job', run: 'run-m0' });
       expect(started.some((id) => id === 'run-subagent-done-t1578')).toBe(false);
       // run 数 = 2（发起会话占门轮 run-m0 + 任务轮 run-t1578），回执没多开一轮；
@@ -4189,7 +4169,7 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
       await dispose(fibers);
     }
   }, 30_000);
-  it('cr-1560：归档整理轮（meta archive-review-request）不与群广播话语合并——各起独立 run，整理 run 守住授权键', async () => {
+  it('归档整理轮（meta archive-review-request）不与群广播话语合并——各起独立 run，整理 run 守住授权键', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -4200,8 +4180,8 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     try {
       const first = conv.receiveEnvelope(msg(CONV, 'm0', '占门问'), { fresh: true });
       await new Promise((r) => setTimeout(r, 80));
-      // 群广播话语（cr-1560 显式 queue）+ 归档整理请求（事件，run-settled 触发
-      // 与群消息撞窗的形态）交替入队——修复前两者同组键 'x||' 会被并进同一 run
+      // 群广播话语（显式 queue）+ 归档整理请求（事件，run-settled 触发，与群消息
+      // 撞窗的形态）交替入队——两者同组键 'x||' 若合并会被并进同一 run
       for (const id of ['q1', 'ar-1', 'q2']) {
         await conv.receiveEnvelope(id === 'ar-1'
           ? makeEventEnvelope({
@@ -4225,11 +4205,11 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
-  // cr-1632 现场回放（01a24c1b）：restart_shell 兑现后新壳的「已重启」续跑轮在途时，boot
-  // 自愈 archiveAll 的归档请求撞 busy 排队——续跑轮收束后链跑消费。整理轮首读的消息
-  // 数组末条必须是归档指令（驱动行绑定：ac-ledger foldLlmReplay——此前请求行按落账
-  // 时刻排进续跑轮轨迹之前，模型把上一终稿当对话末尾、不调 session_digest）。
-  it('cr-1632：归档请求撞续跑轮 busy 排队 → 链跑消费的整理轮，消息数组末条 = 归档指令（不被在途轮轨迹压住）', async () => {
+  // restart_shell 兑现后新壳的「已重启」续跑轮在途时，boot 自愈 archiveAll 的归档请求
+  // 撞 busy 排队——续跑轮收束后链跑消费。不变量：整理轮首读的消息数组末条必须是归档
+  // 指令（ac-ledger foldLlmReplay 按落账时刻排；请求行若排进续跑轮轨迹之前，模型会把
+  // 上一终稿当对话末尾、不调 session_digest）。
+  it('归档请求撞续跑轮 busy 排队 → 链跑消费的整理轮，消息数组末条 = 归档指令（不被在途轮轨迹压住）', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -4271,9 +4251,9 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
-  // cr-1634：deliver 撞 busy 排队——回执如实为 queued（此前映射 kind:'run' + 空 result，
-  // 终稿取账本末行：send_agent wait=false 把「已排队」当「已投递并收到对方回复」）。
-  it('cr-1634：deliver 撞 busy 排队 → outcome kind=queued（无 result 字段）；排队信照常消费', async () => {
+  // deliver 撞 busy 排队——回执如实为 queued（映射 kind:'run' + 空 result 的话，终稿
+  // 取账本末行：send_agent wait=false 会把「已排队」当「已投递并收到对方回复」）。
+  it('deliver 撞 busy 排队 → outcome kind=queued（无 result 字段）；排队信照常消费', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -4296,11 +4276,11 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
-  // cr-1858：轮间让位——链跑每轮收束点 await 发 conversation/turn-settled（门仍由本
-  // run 持有、下一批未取）。mathematician~mathematician 12-18 现场：goal 续轮（after-run
-  // 投轮 → busy 排队 → 链跑消费）把链跑占满整段目标期，只挂链尾 run-settled 的归档
-  // 检测整段 starvation——19 轮 223k → 1.05M 撞模型硬上限 400，阈值 60k 零次触发。
-  it('cr-1858：每轮收束点发 turn-settled（门仍持有、下一批未取）；收束点 deliver({priority}) 插队头——链跑下一轮先跑它、不另起 driveRun；链尾 run-settled 只发末次', async () => {
+  // 轮间让位：链跑每轮收束点 await 发 conversation/turn-settled（门仍由本 run 持有、
+  // 下一批未取）。否则 goal 续轮（after-run 投轮 → busy 排队 → 链跑消费）会把整段目标期
+  // 占满，只挂链尾 run-settled 的归档检测整段 starvation（上下文膨胀撞模型硬上限，
+  // 归档阈值零次触发）。
+  it('每轮收束点发 turn-settled（门仍持有、下一批未取）；收束点 deliver({priority}) 插队头——链跑下一轮先跑它、不另起 driveRun；链尾 run-settled 只发末次', async () => {
     seedAgent('alpha');
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -4357,9 +4337,9 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
     }
   }, 20_000);
 
-  // cr-1636：不唤起的落账经 deliver 回执如实为 ledgered（此前并入 queued——
-  // 「对方正忙，消息已入队」对 silent 便签撒谎：没有 run 会来处理它）。
-  it('cr-1636：deliver silent 便签 → outcome kind=ledgered（非 queued、非 run）；账本有行、零 LLM 调用', async () => {
+  // 不唤起的落账经 deliver 回执如实为 ledgered（并入 queued 的话「对方正忙，消息
+  // 已入队」对 silent 便签撒谎：没有 run 会来处理它）。
+  it('deliver silent 便签 → outcome kind=ledgered（非 queued、非 run）；账本有行、零 LLM 调用', async () => {
     seedAgent('alpha');
     const chatMessages: Array<Array<{ role: string; content: string }>> = [];
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, undefined, chatMessages);
@@ -4376,13 +4356,13 @@ describe('cr-1543 合并消费（链跑批量出队）', () => {
   }, 15_000);
 });
 
-// cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7 / inbound-channel-plan.md §4.2 绑定键）：
-// runMeta 是「投递信封自带机制键」的透明通道——inboundRequestId 只随 dispatch 投递的
-// 信封到 worker run，让该 run 的 reply / dispatch 有入站来源可锚；不经 dispatch 的 run
-//（WebUI 直聊 / timer 事件唤醒）其信封不带该键，runMeta 里也必然没有。
-// 这里锁的是壳侧唯一的成形点（runMetaOf = 驱动信封 payload.meta，cr-1543 只加复数键）：
-// 谁把它改成「按会话记住最近入站键 / 从会话快照补齐」的全局行为，下面两条负例即红。
-describe('G7 执行面边界：runMeta 不含非本 run 来源的 inboundRequestId', () => {
+// 执行面边界：runMeta 是「投递信封自带机制键」的透明通道——inboundRequestId 只随
+// dispatch 投递的信封到 worker run，让该 run 的 reply / dispatch 有入站来源可锚；
+// 不经 dispatch 的 run（WebUI 直聊 / timer 事件唤醒）其信封不带该键，runMeta 里也
+// 必然没有。这里锁的是壳侧唯一的成形点（runMetaOf = 驱动信封 payload.meta，链跑
+// 合并只加复数键）：谁把它改成「按会话记住最近入站键 / 从会话快照补齐」的全局
+// 行为，下面两条负例即红。
+describe('执行面边界：runMeta 不含非本 run 来源的 inboundRequestId', () => {
   const DISPATCH_CONV = 'u-g7-dispatch';
   const WEBUI_CONV = 'u-g7-webui';
   const SELF_CONV = 'alpha~alpha';
@@ -4434,7 +4414,7 @@ describe('G7 执行面边界：runMeta 不含非本 run 来源的 inboundRequest
         delivery: 'queue', payload: { meta: { inboundRequestId: 'qqb-g7-2' } },
       }), { fresh: true });
       // 同一会话的人在 WebUI 里追问：新 run 的信封不带键——绑定键不得从会话历史 /
-      // 快照「顺延」（顺延会让 reply 发往旧的配对条目；宁漏不误是 §4.2 的既定裁决）
+      // 快照「顺延」（顺延会让 reply 发往旧的配对条目；宁漏不误是既定裁决）
       await conv.receiveEnvelope(msg(DISPATCH_CONV, 'g7-w2', '同一会话里的人工追问'), { fresh: true });
 
       expect(started.map((s) => s.conversationId)).toEqual([DISPATCH_CONV, DISPATCH_CONV]);
@@ -4447,10 +4427,10 @@ describe('G7 执行面边界：runMeta 不含非本 run 来源的 inboundRequest
   }, 20_000);
 });
 
-// cr-1889（run-origin-vocabulary-plan）：缺省章退役——origin 只答「本轮为何存在」，
-// 缺席不猜（loop 最后防线盖 mechanism + warn = 判无人）；会话身份经 sessionOrigin
-// 独立透传，不再压过来由；话语投递 sender 必填；事件分流位不收话语词。
-describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sessionOrigin 透传）', () => {
+// run 成因：origin 只答「本轮为何存在」，缺席不猜（loop 最后防线盖
+// mechanism + warn = 判无人）；会话身份经 sessionOrigin 独立透传，不压过来由；
+// 话语投递 sender 必填；事件分流位不收话语词。
+describe('run 成因（发信点显式 / 分流闸 / sessionOrigin 透传）', () => {
   const seen: Array<{ origin?: string; sessionOrigin?: string; source?: string }> = [];
   const collect = (ctx: Context) => {
     ctx.on('loop/after-run', (req: { agent?: string; origin?: string; sessionOrigin?: string; source?: string }) => {
@@ -4463,7 +4443,7 @@ describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sess
     const { fibers, conv } = await bootTree('alpha');
     try {
       await expect(conv.deliver('alpha', '用户发言', {
-        // @ts-expect-error cr-1889 类型闸：DeliverOptions.origin 收窄为 EventOrigin——话语词 direct 编译即红
+        // @ts-expect-error 类型闸：DeliverOptions.origin 收窄为 EventOrigin——话语词 direct 编译即红
         origin: 'direct', conversationId: 'u-cr1889-gate', requestId: 'g-direct-1',
       })).rejects.toThrow(/不收话语词/);
       expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', 'u-cr1889-gate'))).toBe(false); // 零行落账
@@ -4482,7 +4462,7 @@ describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sess
     }
   }, 15_000);
 
-  it('话语投递 sender 必填：缺席 → throw、零行落账（此前缺省猜 user）', async () => {
+  it('话语投递 sender 必填：缺席 → throw、零行落账', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha');
     try {
@@ -4494,7 +4474,7 @@ describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sess
     }
   }, 15_000);
 
-  it('任务会话里 sender=user 发言（修 H1）：request.origin=direct、sessionOrigin=task 独立透传（不再被身份压顶）', async () => {
+  it('任务会话里 sender=user 发言：request.origin=direct、sessionOrigin=task 独立透传（不被身份压顶）', async () => {
     seedAgent('alpha');
     seen.length = 0;
     const { ctx, fibers, conv } = await bootTree('alpha');
@@ -4532,7 +4512,7 @@ describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sess
       expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'))).toBe(false); // 缺席不是会话身份
       const rows = readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', SID)).rows;
       expect(rows.find((r) => (r as { type?: string }).type === 'run-end')?.origin).toBe('mechanism');
-      expect(rows.filter((r) => r.role === 'agent' && r.run !== undefined).every((r) => r.delivered === undefined)).toBe(true); // 修 H3：委托轮终稿不打 final
+      expect(rows.filter((r) => r.role === 'agent' && r.run !== undefined).every((r) => r.delivered === undefined)).toBe(true); // 委托轮终稿不打 final
     } finally {
       await dispose(fibers);
     }
@@ -4552,20 +4532,20 @@ describe('cr-1889 run 成因缺省章退役（发信点显式 / 分流闸 / sess
       expect((JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', SID, 'session.json'), 'utf-8')) as { origin?: string }).origin).toBe('direct');
       expect(seen.at(-1)).toMatchObject({ origin: 'direct', sessionOrigin: 'direct', source: 'user' });
       await conv.receiveEnvelope(makeEventEnvelope({ uuid: SID, requestId: 'cr1889-timer-1', to: 'alpha', origin: 'timer', text: '定时轮' }), { fresh: true });
-      expect(seen.at(-1)).toMatchObject({ origin: 'timer', sessionOrigin: 'direct', source: 'event' }); // 修 H6：身份随会话，不随本轮来由翻转
+      expect(seen.at(-1)).toMatchObject({ origin: 'timer', sessionOrigin: 'direct', source: 'event' }); // 身份随会话，不随本轮来由翻转
     } finally {
       await dispose(fibers);
     }
   }, 15_000);
 
-  it('存量 session.json.origin=viewer 读侧兼容（修 H6）：sessionOrigin 归一为 direct；写侧不改写盘', async () => {
+  it('存量 session.json.origin=viewer 读侧兼容：sessionOrigin 归一为 direct；写侧不改写盘', async () => {
     seedAgent('alpha');
     seen.length = 0;
     const { ctx, fibers, conv } = await bootTree('alpha');
     collect(ctx);
     try {
       const SID = '0198b2c1-7a2e-7d1e-9f0a-c18890000004';
-      // 存量盘面形态（旧词）——直写文件模拟 cr-1889 前首见固化的 session.json
+      // 存量盘面形态（旧词）——直写文件模拟旧首见固化的 session.json
       const dir = path.join(ROOT, 'agents', 'alpha', 'sessions', SID);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ origin: 'viewer', recordedAt: new Date().toISOString() }));

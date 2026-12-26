@@ -1,6 +1,5 @@
 // ============================================================
-// view-pagination.test.ts —— cr-1509：轮级分页 + fold 指纹缓存
-//                            cr-1511：steps 摘要档 + runStepsOf 懒加载
+// view-pagination.test.ts —— 轮级分页 + fold 指纹缓存 + steps 摘要档 + runStepsOf 懒加载
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -63,9 +62,9 @@ describe('foldSessionCached：指纹命中复用、文件变化失效', () => {
     expect(assembleSessionView(ROOT, conv).map((r) => r.content)).toEqual(['一', '二']);
   });
 });
-describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
+describe('steps 摘要档 + runStepsOf 懒加载', () => {
   const LONG = 'x'.repeat(10 * 1024);
-  it('summarizeStep：content/args 截断、reasoning 全文保留（cr-1853），result 信封保 ok/error、output 换占位', () => {
+  it('summarizeStep：content/args 截断、reasoning 全文保留，result 信封保 ok/error、output 换占位', () => {
     const s = summarizeStep({
       content: 'c'.repeat(2000), reasoning: 'r'.repeat(2000), stepId: 'run-1:0', reasoningMs: 1234,
       toolCalls: [
@@ -75,27 +74,27 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
       ],
     });
     expect(s.content).toHaveLength(STEP_SUMMARY.contentChars);
-    expect(s.reasoning).toBe('r'.repeat(2000)); // cr-1853：思考卡主展示面不截
+    expect(s.reasoning).toBe('r'.repeat(2000)); // 思考卡主展示面不截
     expect(s.stepId).toBe('run-1:0'); // 小字段全留
     expect(s.reasoningMs).toBe(1234);
     const [a, b, c] = s.toolCalls!;
-    // cr-1529：参数按 JSON 结构裁值——键留、值裁、JSON 合法（旧：整串截断 = 非法 JSON）
+    // 参数按 JSON 结构裁值——键留、值裁、JSON 合法（整串截断会产出非法 JSON）
     expect(JSON.parse(a!.arguments)).toEqual({ p: LONG.slice(0, STEP_SUMMARY.fieldChars), __truncated: ['p'] });
     expect(a!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } }); // 信封骨架 + 占位
     expect(b!.result).toEqual({ ok: false, error: '炸了' }); // 错误信封小 → 原样
     expect(c!.result).toEqual({ ok: true, output: 'small' }); // 小结果不动
   });
-  it('cr-1519：末步（isLast）content 不截——终稿全量；args 照摘要、reasoning 全文（cr-1853）', () => {
+  it('末步（isLast）content 不截——终稿全量；args 照摘要、reasoning 全文', () => {
     const s = summarizeStep({
       content: '终稿'.repeat(1000), reasoning: 'r'.repeat(2000),
       toolCalls: [{ id: 'a', name: 'read', arguments: JSON.stringify({ p: LONG }), result: { ok: true, output: { text: LONG } } }],
     }, true);
     expect(s.content).toHaveLength(2000); // 全量
-    expect(s.reasoning).toBe('r'.repeat(2000)); // cr-1853：reasoning 不截
+    expect(s.reasoning).toBe('r'.repeat(2000)); // reasoning 不截
     expect((JSON.parse(s.toolCalls![0]!.arguments) as { p: string }).p).toHaveLength(STEP_SUMMARY.fieldChars); // 照裁
     expect(s.toolCalls![0]!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } });
   });
-  it('cr-1519：summary 投影的带 steps 行——末步 content = 终稿全量、行级 content 剥离（cr-1661）；非末步照截', async () => {
+  it('summary 投影的带 steps 行——末步 content = 终稿全量、行级 content 剥离；非末步照截', async () => {
     const conv = 'sum-final';
     const FINAL = '终'.repeat(2000); // > contentChars
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -112,13 +111,13 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(sum.stepsSummary).toBe(true);
     expect(sum.steps![0]!.content).toHaveLength(STEP_SUMMARY.contentChars); // 非末步照截
     expect(sum.steps!.at(-1)!.content).toBe(FINAL); // 末步 = 终稿全量（前端按步展开后 final 取末步 = 完整终稿）
-    expect(sum.content).toBe(''); // cr-1661：行级与末步同一份全文，summary 档剥离（前端对带 steps 行不读行级）
+    expect(sum.content).toBe(''); // 行级与末步同一份全文，summary 档剥离（前端对带 steps 行不读行级）
   });
   it('非信封 result（裸 output 形）整体换占位', () => {
     const s = summarizeStep({ content: '', toolCalls: [{ id: 'a', name: 'x', arguments: '{}', result: { status: 'success', data: LONG } }] });
     expect(s.toolCalls![0]!.result).toEqual({ truncated: true, bytes: expect.any(Number) });
   });
-  it('cr-1529：summary 不得让卡半损——run_code 程序体不截、结果保 summary 骨架 + value/programHash 原样（只剔 trace）；子调用参数照 fieldChars', () => {
+  it('summary 不得让卡半损——run_code 程序体不截、结果保 summary 骨架 + value/programHash 原样（只剔 trace）；子调用参数照 fieldChars', () => {
     const code = 'x'.repeat(3000);
     const big = { ok: true, output: { summary: { calls: 5, ok: 5, failed: 0, computeMs: 1, wallMs: 2, denied: [], serialized: [1], trace: [{ seq: 1, name: 'read', ok: true, ms: 1, brief: 'b' }] }, value: 'v'.repeat(5000), programHash: 'abc' } };
     const s = summarizeStep({ content: '', toolCalls: [
@@ -134,7 +133,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(out.value).toHaveLength(5000); // value 原样
     expect(out.programHash).toBe('abc');
     const subArgs = JSON.parse(sub.arguments) as { file_path: string; old_string: string; __truncated: string[] };
-    expect(subArgs.file_path).toBe('a.ts'); // cr-1529：键全留——卡 Label 可读（旧：整串截断 = 非法 JSON）
+    expect(subArgs.file_path).toBe('a.ts'); // 键全留——卡 Label 可读（整串截断会产出非法 JSON）
     expect(subArgs.old_string).toHaveLength(STEP_SUMMARY.fieldChars); // 长值裁到 fieldChars
     expect(subArgs.__truncated).toEqual(['old_string']);
     expect(sub.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } }); // 子调用结果仍占位
@@ -153,7 +152,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(fullStepped.stepsSummary).toBeUndefined();
     expect((fullStepped.steps![0]!.reasoning ?? '').length).toBe(LONG.length);
     expect(sumStepped.stepsSummary).toBe(true);
-    expect(sumStepped.steps![0]!.reasoning).toBe(LONG); // cr-1853：summary 档 reasoning 全文随行
+    expect(sumStepped.steps![0]!.reasoning).toBe(LONG); // summary 档 reasoning 全文随行
     expect(sum.find((r) => r.role === 'user')?.stepsSummary).toBeUndefined();
   });
   it('runStepsOf：按 run 取全量步（与全量视图行 steps 深等）；未知 run → null', async () => {
@@ -168,7 +167,7 @@ describe('cr-1511 steps 摘要档 + runStepsOf 懒加载', () => {
     expect(runStepsOf(ROOT, conv, 'run-nope')).toBeNull();
   });
 });
-describe('cr-1512 归档段读面：展示口径并入、回放口径不并入、指纹含段', () => {
+describe('归档段读面：展示口径并入、回放口径不并入、指纹含段', () => {
   it('compact 物理回收后——assembleSessionView 仍投全量历史；foldSession 缺省不读段', async () => {
     const conv = 'arch-1';
     const dir = sessionDir(ROOT, 'alpha', conv);
@@ -189,7 +188,7 @@ describe('cr-1512 归档段读面：展示口径并入、回放口径不并入�
     expect(readLedger(dir).rows.length).toBe(keep.length); // 主日志确实缩短
     clearFoldCache();
     const view = assembleSessionView(ROOT, conv);
-    // 展示口径：两轮都在（归档不截断历史查看——cr-1512）
+    // 展示口径：两轮都在（归档不截断历史查看）
     expect(view.map((r) => r.content)).toEqual(['问一', '答一', '问二', '答二']);
     expect(view.find((r) => r.run === 'run-1')?.steps?.[0]?.reasoning).toBe('想一'); // 归档段里的思维过程可见
     // 回放口径：缺省 foldSession 不读段（模型上下文不含归档行）

@@ -2,14 +2,14 @@
 // reader.ts —— 账本读面（宿主 webui 只读投影 / 回放；壳侧 run 前重读）
 //
 // viewer 投影内建于行协议：agent_id === viewer → assistant 视角，
-// 否则 user/对端视角（D4.2 最大现状复用——own/peer 投影通例）。
+// 否则 user/对端视角（own/peer 投影通例）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { type LedgerRow, type LedgerHeader, type JournalLine, type JournalStep, type JournalInject, type JournalToolResult, type ProjectedStep } from './records.ts';
 import type { LlmMessage } from 'ac-llm';
-import { readTailLines } from 'ac-core-utils'; // 文件级尾读原语（cr-1731 自本文件抽出下沉）
+import { readTailLines } from 'ac-core-utils'; // 文件级尾读原语（ac-core-utils 内实现）
 
 interface ReadResult {
   header: LedgerHeader | null;
@@ -17,7 +17,7 @@ interface ReadResult {
 }
 
 /**
- * 读归档段行（cr-1512：archive/history_N.jsonl〔.gz〕——compact 物理回收
+ * 读归档段行（archive/history_N.jsonl〔.gz〕——compact 物理回收
  * 搬走的原行，按段序拼接；格式与主日志同形，可直接过 domainFactsOf）。
  * 段内无 session-header（头行永留主日志）；坏行跳过（readLedger 同款防御）。
  * 仅 webui 展示投影消费——LLM 回放路径不读（归档 = 从模型上下文移出，
@@ -60,8 +60,8 @@ export function readArchiveRows(dir: string): LedgerRow[] {
 const HEADER_READ_MAX = 64 * 1024;
 
 /** 只读账本头行（messages.jsonl 首行；文件缺席 / 首行非 session-header = null）。
- *  cr-1534：高频判据面（用户会话判定 / 未读轴门控）要的是 participants 名册，
- *  不读全量行——readLedger 整文件读在大会话上是 MB 级。 */
+ *  高频判据面（用户会话判定 / 未读轴门控）要的是 participants 名册，不读
+ *  全量行——readLedger 整文件读在大会话上是 MB 级。 */
 export function readLedgerHeader(dir: string): LedgerHeader | null {
   let fd: number;
   try {
@@ -110,16 +110,16 @@ export function readLedger(dir: string): ReadResult {
       header = parsed as LedgerHeader;
       continue;
     }
-    // cr-978 注记：早期子 Agent 会话写面落过缺 message_id/timestamp 的裸行
-    //（role/content/agent_id/uuid）——读侧不突变行形状（所有读面共用），
-    // 消费容错归 projectUserReplay 判别面（idKeyOf / 可选链守卫）。
+    // 存量行可能缺 message_id/timestamp（role/content/agent_id/uuid 裸行）
+    // ——读侧不突变行形状（所有读面共用），消费容错归 projectUserReplay
+    // 判别面（idKeyOf / 可选链守卫）。
     rows.push(parsed as LedgerRow);
   }
   return { header, rows };
 }
 
 /**
- * 尾读账本行（cr-1650）：messages.jsonl 末尾至多 maxBytes 字节里的完整行（文件
+ * 尾读账本行：messages.jsonl 末尾至多 maxBytes 字节里的完整行（文件
  * 级尾读 = ac-core-utils readTailLines）。消费方 = 近窗计数类读面（群节奏行按
  * 小时数帖）：窗外的行无需物化，整文件读在 MB 级账本上是纯浪费。目录缺席 = 空。
  */
@@ -171,7 +171,7 @@ export function readJournal(dir: string): JournalLine[] {
 }
 
 /**
- * 读子调用永久档案（subcalls.jsonl——cr-803 分流产物；缺席 = 空）。
+ * 读子调用永久档案（subcalls.jsonl；缺席 = 空）。
  * 行 = journal-tool-result 补行原样（subcall:true + name/arguments/result）。
  */
 export function readSubcalls(dir: string): JournalToolResult[] {
@@ -197,8 +197,8 @@ export function readSubcalls(dir: string): JournalToolResult[] {
 export type { ProjectedStep };
 
 /**
- * journal → 指定 run 的 steps 投影（D4.2 终稿层带出：「webui 展开对方
- * 思考/工具内容时按 run 键直读 agent 账本 journal 带出」的读侧实现）。
+ * journal → 指定 run 的 steps 投影（「webui 展开对方思考/工具内容时按
+ * run 键直读 agent 账本 journal 带出」的读侧实现）。
  * 步行序 = 文件行序（= 模型消息数组实际序）；无 journal-settled 行 =
  * 中断/未收束 run → partial: true（前端渲染未完成态）；无步行 → null
  * （纯终稿 run 不挂 steps 键）。
@@ -217,27 +217,27 @@ export function stepsOfRun(lines: JournalLine[], run: string): { steps: Projecte
  *  + 子调用档案（按 seq 稳定序）+ 步行/注入行按真序。 */
 interface RunFacts {
   settled: boolean;
-  /** 收束形态（C3 合成收尾）：journal-settled.finish——interrupted 时无结果
+  /** 收束形态（合成收尾）：journal-settled.finish——interrupted 时无结果
    *  调用按 aborted 步（未开始）/ 完整步（结果未知）合成确定性终态 */
   finish?: 'ok' | 'interrupted' | 'error';
   events: Array<JournalStep | JournalInject>;
   results: Map<string, { ok: boolean; output?: unknown; error?: string }>;
-  /** 工具执行耗时索引（cr-766：journal-tool-result.durationMs——projectStep 合并进 toolCalls） */
+  /** 工具执行耗时索引（journal-tool-result.durationMs——projectStep 合并进 toolCalls） */
   durations: Map<string, number>;
-  /** 中止步集合（cr-766）：step 序号 → aborted——轨迹/续跑读侧剔除不完整 tool_calls 的判据 */
+  /** 中止步集合：step 序号 → aborted——轨迹/续跑读侧剔除不完整 tool_calls 的判据 */
   abortedSteps: Set<number>;
   subcallsByHost: Map<string, Array<{ toolCallId: string; name?: string; arguments?: string; result: unknown; seq?: number }>>;
 }
 
 function runFacts(lines: JournalLine[], run: string): RunFacts {
-  // 先收束态 + 结果补行索引（cr-596）：after-step 先于工具执行落步行
+  // 先收束态 + 结果补行索引：after-step 先于工具执行落步行
   //（副作用前 durable），结果以 journal-tool-result 补行到达——按
   // toolCallId 覆盖。settle 行在步之后，须先扫一遍再投步骤。
   let settled = false;
   const results = new Map<string, { ok: boolean; output?: unknown; error?: string }>();
   const durations = new Map<string, number>();
   const abortedSteps = new Set<number>();
-  // 子调用档案（cr-597）：run_code 程序内子调用补行（subcall=true 携带
+  // 子调用档案：run_code 程序内子调用补行（subcall=true 携带
   // 名/参）——注入宿主 run_code 卡后平铺（主线 injectSubcalls 同义）
   const subcalls: Array<{ toolCallId: string; name?: string; arguments?: string; result: unknown; seq?: number }> = [];
   const events: Array<JournalStep | JournalInject> = [];
@@ -258,10 +258,9 @@ function runFacts(lines: JournalLine[], run: string): RunFacts {
     if (line.type === 'journal-step' && line.aborted === true) abortedSteps.add(line.step);
     if (line.type === 'journal-step' || line.type === 'journal-inject') events.push(line);
   }
-  // 真序 = 文件行序（append-only）。B1 起 writer 打开时扫尾行续接 max(seq)，
-  // seq 已跨 writer 实例单调不回退（「每实例从 1 起」的归零段不复存在）；
-  // 行序仍是权威——seq 只作身份锚/水位用，不承担重排职责（历史文件里
-  // 存量归零段仍在，按 seq 排序对存量会交错，继续不做）。
+  // 真序 = 文件行序（append-only）。writer 打开时扫尾行续接 max(seq)，
+  // seq 跨 writer 实例单调不回退；行序仍是权威——seq 只作身份锚/水位用，
+  // 不承担重排职责（历史文件里存量归零段仍在，按 seq 排序会交错，不做）。
   // 宿主索引：子调用 toolCallId 形如 <宿主callId>#<seq>——首 # 前段即宿主
   const subcallsByHost = new Map<string, typeof subcalls>();
   for (const k of subcalls) {
@@ -276,7 +275,7 @@ function runFacts(lines: JournalLine[], run: string): RunFacts {
 }
 
 /** 单步行 → ProjectedStep（补行覆盖 / 存量合成 / 子调用平铺 / ts 带出）。
- *  opts.subcalls = false（cr-803 物化形态）：跳过子调用平铺——段行不含
+ *  opts.subcalls = false（物化形态）：跳过子调用平铺——段行不含
  *  subcall 卡（档案分流 subcalls.jsonl），UI 平铺改由读侧 stepsOfLedger
  *  联查注入。 */
 function projectStep(line: JournalStep, facts: RunFacts, opts: { subcalls?: boolean } = {}): ProjectedStep {
@@ -284,28 +283,28 @@ function projectStep(line: JournalStep, facts: RunFacts, opts: { subcalls?: bool
     content: line.content,
     ...(line.ts !== undefined ? { ts: line.ts } : {}),
     ...(line.stepId !== undefined ? { stepId: line.stepId } : {}),
-    // B2 步级 seq 保留：journal 步行 seq 随步透传（存量行缺席）
+    // 步级 seq 保留：journal 步行 seq 随步透传（存量行缺席）
     ...(line.seq !== undefined ? { seq: line.seq } : {}),
     ...(line.reasoning !== undefined ? { reasoning: line.reasoning } : {}),
-    // 步内相位序（cr-946 / cr-804 回归）：物化段行与读面同步透传——前端
+    // 步内相位序：物化段行与读面同步透传——前端
     // 历史回放的「正文/工具卡」相对序契约。
     ...(line.textBeforeTools !== undefined ? { textBeforeTools: line.textBeforeTools } : {}),
     ...(line.aborted === true ? { aborted: true } : {}),
     ...(line.reasoningMs !== undefined ? { reasoningMs: line.reasoningMs } : {}),
     ...(line.textMs !== undefined ? { textMs: line.textMs } : {}),
-    // 步级 API 计时/用量透传（cr-772）——历史链栏速率段数据源
+    // 步级 API 计时/用量透传——历史链栏速率段数据源
     ...(line.elapsedMs !== undefined ? { elapsedMs: line.elapsedMs } : {}),
     ...(line.usage !== undefined ? { usage: line.usage } : {}),
     ...(line.toolCalls !== undefined && line.toolCalls.length > 0 ? {
       toolCalls: line.toolCalls.flatMap((tc, i) => {
         // 补行优先；步行自带 toolResults 兜底；已收束 run 两者皆缺——
-        // C3 合成收尾（对齐 DSH repair 思想：「合不上」从运行时竞态变成
+        // 合成收尾（对齐 DSH repair 思想：「合不上」从运行时竞态变成
         // 恢复时确定性计算）：
-        //   · finish=ok（含 cr-596 前存量步行）→ 合成空成功，不留给前端
+        //   · finish=ok（含存量步行）→ 合成空成功，不留给前端
         //     「永恒运行中」的假在途态；
         //   · finish=interrupted/error + aborted 步 → 调用未开始，合成
         //     TOOL_NOT_STARTED（LLM 流被 abort/中途失败，参数可能截断、
-        //     从未执行——cr-1042 错误步并入同判）；
+        //     从未执行——aborted / error 步同判）；
         //   · finish=interrupted/error + 完整步 → 工具已发出但结果未回，
         //     合成 TOOL_OUTCOME_UNKNOWN（副作用是否已产生不确定——与
         //     resumeContextOfRun 的 UNCOMMITTED_TOOL_ERROR 同语义的 UI 面）。
@@ -325,9 +324,9 @@ function projectStep(line: JournalStep, facts: RunFacts, opts: { subcalls?: bool
           result,
           ...(dur !== undefined ? { durationMs: dur } : {}),
         };
-        // 子调用平铺（cr-597）：宿主卡后按提交序（seq）注入子调用卡——
+        // 子调用平铺：宿主卡后按提交序（seq）注入子调用卡——
         // 宿主不在场（步行缺失/被吸收）的子调用如实丢弃（无渲染锚）。
-        // cr-803 物化形态关平铺（档案独立落盘，读面联查）
+        // 物化形态关平铺（档案独立落盘，读面联查）
         const kids = opts.subcalls === false ? undefined : facts.subcallsByHost.get(tc.id);
         if (kids === undefined) return [hostCard];
         kids.sort((a, b) => (a.seq ?? idTailSeq(a.toolCallId)) - (b.seq ?? idTailSeq(b.toolCallId)));
@@ -344,13 +343,13 @@ function projectStep(line: JournalStep, facts: RunFacts, opts: { subcalls?: bool
 }
 
 /**
- * 账本段行 → run steps（cr-697 读侧：journal 收束即清后，settled run 的
+ * 账本段行 → run steps（journal 收束即清后，settled run 的
  * steps 事实源 = 物化段行）。无段行 → null（消费方回落 journal 投影——
  * 存量会话 / in-flight run）。stepsOfLedger 与 stepsOfRun 同形，消费面零改动。
  *
- * subcalls（cr-803）：subcalls.jsonl 档案行在场时联查注入——段行不含
+ * subcalls：subcalls.jsonl 档案行在场时联查注入——段行不含
  * subcall 平铺卡（物化剥离），宿主卡后按提交序复原 UI 平铺。存量段行
- * （cr-803 前物化、已内联平铺卡）天然防重：宿主已有 subcall 卡即跳过。
+ * （已内联平铺卡）天然防重：宿主已有 subcall 卡即跳过。
  */
 export function stepsOfLedger(rows: LedgerRow[], run: string, subcalls?: JournalToolResult[]): { steps: ProjectedStep[]; partial: boolean } | null {
   // 行序 = 文件序（append-only 真序；seq 跨 writer 重启会归零，不排序）
@@ -361,7 +360,7 @@ export function stepsOfLedger(rows: LedgerRow[], run: string, subcalls?: Journal
   return { steps, partial: false };
 }
 
-/** 档案子调用卡 → 宿主卡后注入（cr-803 读侧平铺复原；宿主缺席如实丢弃
+/** 档案子调用卡 → 宿主卡后注入（读侧平铺复原；宿主缺席如实丢弃
  *  ——无渲染锚，与 journal 投影同语义）。存量内联形态防重：宿主卡组内
  *  已含 subcall 卡即整组跳过。 */
 export function injectSubcallCards(steps: ProjectedStep[], subcalls: JournalToolResult[]): void {
@@ -399,7 +398,7 @@ export function injectSubcallCards(steps: ProjectedStep[], subcalls: JournalTool
 }
 
 /**
- * 未提交工具调用的合成结果（cr-667，A1 续跑）：崩溃窗口内调用可能已执行
+ * 未提交工具调用的合成结果（续跑恢复）：崩溃窗口内调用可能已执行
  * 也可能未执行——盲目重执行 = 副作用重复，丢弃 = 模型失忆，「结果未知」
  * 是唯一诚实状态（设计裁决：v1 不做 at-least-once 重执行，幂等白名单归 v2）。
  */

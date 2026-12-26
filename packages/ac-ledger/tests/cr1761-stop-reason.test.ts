@@ -1,5 +1,5 @@
-// cr-1761：步级停因 stopReason 随步末计量落盘 → fold 读回恒等。
-// 背景：2026-12-15 GLM 流截断事故后，末步 finish_reason 无从查证（meter 不含停因）。
+// 步级停因 stopReason 随步末计量落盘 → fold 读回恒等。
+// 末步 finish_reason 不入 meter——流截断 / 异常收束后，停因只能靠本字段查证。
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -10,7 +10,7 @@ import { readDomainFacts } from '../src/events-v2.ts';
 const ROOT = path.join('sandbox', 'test-ledger-cr1761-' + process.pid);
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-1761 stopReason 落盘往返', () => {
+describe('stopReason 落盘往返', () => {
   it('journalStep 带 stopReason → 末相位行携带 → fold 投影读回原值', async () => {
     const { Context } = await import('@agentchat/cordis');
     const { makeLedgerRow } = await import('../src/service.ts');

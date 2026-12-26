@@ -1,8 +1,7 @@
 // ============================================================
-// view.test.ts —— 会话读面视图组装单测（cr-768）：lite 投影语义 +
-// 零变异纪律（cr-55 病理防复发）+ 视图指纹（短路判据）+ 组装投影面。
-// cr-973：viewer 物化账本退役——终稿层经 projectUserReplay 读时投影，
-// 种子行改为 agent 域 LedgerWriter 直落（user.test/derive.test 同期退役）。
+// view.test.ts —— 会话读面视图组装单测：lite 投影语义 + 零变异纪律 +
+// 视图指纹（短路判据）+ 组装投影面。
+// 终稿层由 projectUserReplay 读时投影（无物化账本）；种子行经 agent 域 LedgerWriter 直落。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -31,7 +30,7 @@ async function seed(conv: string): Promise<void> {
   ].join('\n') + '\n', 'utf-8');
 }
 
-describe('cr-807 error 收束错误行读面透传', () => {
+describe('error 收束错误行读面透传', () => {
   it('error run（空终稿）：盲区投 steps 行 + context+error 行紧随——刷新后红条可见', async () => {
     const conv = 'err-view-1';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -39,7 +38,7 @@ describe('cr-807 error 收束错误行读面透传', () => {
     await w.appendEvents([{ type: 'step/content', run: 'run-q1', step: 0, text: '半途', timestamp: 1 }]);
     await w.settle({ role: 'agent', content: '', agent_id: 'alpha', requestId: 'reply-q1', uuid: conv, run: 'run-q1' }, 'run-q1', 'error', { errorMessage: 'LLM 响应超时' });
     const out = assembleSessionView(ROOT, conv, {});
-    // 盲区 steps 行（cr-628/698 既有）+ 错误行（cr-807 新增）
+    // 盲区 steps 行 + 错误行
     const errRow = out.find((r) => r.role === 'error');
     expect(errRow).toMatchObject({ content: 'LLM 响应超时', agent_id: 'alpha', run: 'run-q1' });
     // 错误行位于盲区 steps 行之后（渲染序：轨迹 → 红条）
@@ -48,7 +47,7 @@ describe('cr-807 error 收束错误行读面透传', () => {
   });
 });
 
-describe('lite 视图投影（cr-768 回填 cr-54/55）', () => {
+describe('lite 视图投影', () => {
   it('超长 reasoning/arguments 截断为摘要，result 换 truncated 摘要对象', async () => {
     await seed('lite-1');
     const out = assembleSessionView(ROOT, 'lite-1', { view: 'lite' });
@@ -59,7 +58,7 @@ describe('lite 视图投影（cr-768 回填 cr-54/55）', () => {
     expect(step.toolCalls![0]!.result).toMatchObject({ truncated: true });
   });
 
-  it('零变异：lite 投影后磁盘原文重读不变（浅拷贝纪律——cr-55 病理防复发）', async () => {
+  it('零变异：lite 投影后磁盘原文重读不变（浅拷贝纪律）', async () => {
     await seed('lite-2');
     const before = fs.readFileSync(path.join(sessionDir(ROOT, 'alpha', 'lite-2'), 'journal', 'partials.jsonl'), 'utf-8');
     assembleSessionView(ROOT, 'lite-2', { view: 'lite' });
@@ -87,7 +86,7 @@ describe('lite 视图投影（cr-768 回填 cr-54/55）', () => {
   });
 });
 
-describe('historyView 视图指纹（cr-768 回填 2026-09-19 短路判据）', () => {
+describe('historyView 视图指纹（短路判据）', () => {
   it('文件未变 → 指纹不变；追加行 → 指纹变', async () => {
     await seed('fp-1');
     const v1 = historyView(ROOT, 'fp-1');
@@ -95,7 +94,7 @@ describe('historyView 视图指纹（cr-768 回填 2026-09-19 短路判据）', 
     expect(v1.domains).toEqual(['alpha']);
     expect(historyView(ROOT, 'fp-1').fingerprint).toBe(v1.fingerprint);
     // 追加终稿行（agent 域账本变化）→ 指纹必变（agent 域账本是 replay
-    // 输入——指纹必须盖住；cr-973 起 viewer 域不再存在）
+    // 输入——指纹必须盖住）
     const w2 = new LedgerWriter(sessionDir(ROOT, 'alpha', 'fp-1'), { participants: ['alpha', 'user'], kind: 'user' });
     await w2.deliver({ role: 'agent', content: '第二稿', agent_id: 'alpha', requestId: 'rq-2', uuid: 'fp-1', run: 'run-2', timestamp: Date.parse('2026-11-09T10:00:01.000Z') });
     expect(historyView(ROOT, 'fp-1').fingerprint).not.toBe(v1.fingerprint);
@@ -131,9 +130,9 @@ describe('assembleSessionView 组装投影面（行为等价锁定）', () => {
   });
 });
 
-// cr-1544：合并回复标注落账→投影端到端（run-end 行 inboundRequestIds →
+// 合并回复标注落账→投影端到端（run-end 行 inboundRequestIds →
 // 终稿行 mergedCount——前端链栏「合并回复 N 条」的数据源）
-describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCount）', () => {
+describe('合并消费标注（终稿行 mergedCount）', () => {
   it('N≥2：run-end 落 inboundRequestIds，投影终稿行带 mergedCount', async () => {
     const conv = 'merge-2';
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -160,9 +159,9 @@ describe('cr-1544 合并消费标注（cr-1543 合并批 → 终稿行 mergedCou
   });
 });
 
-// cr-1618：非 completed 收束标注——run-end 行 finish 派生到 run 主投影行的 finish / finishLabel。
+// 非 completed 收束标注——run-end 行 finish 派生到 run 主投影行的 finish / finishLabel。
 // 标注落读侧投影而非帧处理：收束后视图以账本重拉为准，帧上标的会被重拉覆盖。
-describe('cr-1618 非正常收束标注（读侧投影派生）', () => {
+describe('非正常收束标注（读侧投影派生）', () => {
   const writer = (conv: string) => new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
 
   it('max-steps / veto / error：终稿行带 finish + 词表标注；completed 行不带（常态不标）', async () => {
@@ -193,12 +192,12 @@ describe('cr-1618 非正常收束标注（读侧投影派生）', () => {
   });
 });
 
-// ── cr-1588：送达时刻排序（排队信展示序 = 落账序） ──
-// 排队信 = run 在途时用户又发一条，发言时刻早于落账时刻（cr-1345 消费点
-// 落账）。投影若只按 timestamp 排，它会插到在途 run 的终稿之前——展示序
-// ≠ 落账序，LLM 回放里「问二」跑到「答一」之前。排序键 = deliveredAt ??
-// timestamp（存量行缺席回落发言时刻，老行为不变）。
-describe('cr-1588 送达时刻排序（排队信展示序 = 落账序）', () => {
+// ── 送达时刻排序（排队信展示序 = 落账序） ──
+// 排队信 = run 在途时用户又发一条，发言时刻早于落账时刻（消费点落账）。
+// 投影若只按 timestamp 排，它会插到在途 run 的终稿之前——展示序 ≠ 落账序，
+// LLM 回放里「问二」跑到「答一」之前。排序键 = deliveredAt ?? timestamp
+//（存量行缺席回落发言时刻）。
+describe('送达时刻排序（排队信展示序 = 落账序）', () => {
   const writeRows = (conv: string, rows: Array<Record<string, unknown>>): void => {
     const dir = sessionDir(ROOT, 'alpha', conv);
     fs.mkdirSync(dir, { recursive: true });
@@ -282,9 +281,9 @@ describe('cr-1588 送达时刻排序（排队信展示序 = 落账序）', () =>
       .toEqual(['问一', '答一', '问二']);
   });
 
-  // cr-1737：ask 作答 user 域出站行的结构化载荷（问答 Q/A——前端 QA 气泡数据面）
+  // ask 作答 user 域出站行的结构化载荷（问答 Q/A——前端 QA 气泡数据面）
   // 经 user 回放 → 主投影用户行透传；普通发言行不落 payload 键
-  it('cr-1737：user 域发言行 payload 透传到主投影用户行', () => {
+  it('user 域发言行 payload 透传到主投影用户行', () => {
     const conv = 'ask-payload';
     const udir = sessionDir(ROOT, 'user', conv);
     const adir = sessionDir(ROOT, 'alpha', conv);
@@ -315,9 +314,9 @@ describe('cr-1588 送达时刻排序（排队信展示序 = 落账序）', () =>
   });
 });
 
-// ── cr-1589：时刻键统一后的两处排序语义回归锁（迁移彩排对拍实锤——旧码读旧盘
-// vs 新码读迁移后盘，仅此两类行位次漂移；修复 = 保持旧口径） ──
-describe('cr-1589 时刻键统一：无时刻行的排序位次（旧行为等价锁）', () => {
+// ── 无时刻行的排序位次回归锁：timestamp=0 视同 now、缺 timestamp 守尾——这两类行
+// 是时刻键统一时仅有的会漂移的形态，判据 = 两类均不排到时间线头部 ──
+describe('时刻键统一：无时刻行的排序位次（旧行为等价锁）', () => {
   const writeRows = (conv: string, rows: Array<Record<string, unknown>>): void => {
     const dir = sessionDir(ROOT, 'alpha', conv);
     fs.mkdirSync(dir, { recursive: true });
@@ -336,13 +335,13 @@ describe('cr-1589 时刻键统一：无时刻行的排序位次（旧行为等�
       { type: 'message', role: 'agent', content: '答', agent_id: 'alpha', requestId: 'r1', run: 'run-1', message_id: 'r1', timestamp: T0 + 6000, seq: 4 },
     ]);
     const out = assembleSessionView(ROOT, 'tz-inject');
-    // 旧口径 ev.ts || Date.now()：0 视同 now → 注入卡落在时间线末（不抢到首位）
+    // ev.ts 口径（timestamp || Date.now()）：0 视同 now → 注入卡落在时间线末（不抢到首位）
     expect(out.map((r) => [r.role, r.message_id])).toEqual([
       ['user', 'q1'], ['assistant', 'r1'], ['context', 'inj-1'],
     ]);
   });
 
-  it('缺 timestamp 的裸发言行：视图守尾（同旧口径 NaN 守尾），不排到头部', () => {
+  it('缺 timestamp 的裸发言行：视图守尾（NaN 守尾，同 ev.ts 口径），不排到头部', () => {
     writeRows('tz-bare', [
       { type: 'message', role: 'agent', content: '旧问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: T0, seq: 1 },
       { type: 'message', role: 'agent', content: '裸行', agent_id: 'user', requestId: 'q2', message_id: 'q2', seq: 2 },
@@ -353,11 +352,10 @@ describe('cr-1589 时刻键统一：无时刻行的排序位次（旧行为等�
   });
 });
 
-// ── cr-1926：显式提交（cr-1918）收束的终稿归位——视图消费方（前端 toHistoryMessages /
+// ── 显式提交收束的终稿归位——视图消费方（前端 toHistoryMessages /
 // summary 档 summaryRow）按「末步正文 = 终稿」契约只读末步 content、不读行级 content；
-// submit 收束的 run 末步是纯工具步，终稿正文只在终稿行 → 不归位即收束重拉后终稿丢失
-//（01a29b8a 现场实锤：行级 40 字、steps[0].content 长度 0） ──
-describe('cr-1926 submit 收束：提交正文归位末步（视图层步投影）', () => {
+// submit 收束的 run 末步是纯工具步，终稿正文只在终稿行 → 不归位即收束重拉后终稿丢失 ──
+describe('submit 收束：提交正文归位末步（视图层步投影）', () => {
   const writeRows = (conv: string, rows: Array<Record<string, unknown>>): void => {
     const dir = sessionDir(ROOT, 'alpha', conv);
     fs.mkdirSync(dir, { recursive: true });
@@ -391,7 +389,7 @@ describe('cr-1926 submit 收束：提交正文归位末步（视图层步投影�
     expect(steps.at(-1)!.toolCalls!.map((tc) => tc.name)).toEqual(['run_code', 'submit']);
   });
 
-  it('summary 档（cr-1661 剥行级 content）：末步 content 仍为提交正文且不截', () => {
+  it('summary 档（剥行级 content）：末步 content 仍为提交正文且不截', () => {
     writeRows('submit-view-2', submitRows());
     const row = assembleSessionView(ROOT, 'submit-view-2', { steps: 'summary' }).find((r) => r.run === RUN)!;
     expect(row.content).toBe('');

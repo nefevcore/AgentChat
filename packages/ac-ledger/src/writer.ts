@@ -3,29 +3,26 @@
 // append + fsync / seq 单调分配）
 //
 // 差异：per-agent 目录（agents/<id>/sessions/<uuid>/）；requestId 准入
-//（A2 落账即确认——admit 短路先于入队）；inbox durable（投递未消费
-// 消息；activation 消费后清）。
+//（落账即确认——admit 短路先于入队）；inbox durable（投递未消费消息；
+// activation 消费后清）。
 //
-// cr-974（cr-972 第二刀）事件词汇 v2：messages.jsonl 即会话唯一事件日志
-//（头行 version:2；判别行 + 未知 type 安全忽略）——相位族 step/* +
-// inject + run-end 逐行落账，终稿 = type:'message' 行。物化（materialize）
-// 与 journal 剔除（prune）退役（journal/subcalls 停写，存量文件读兼容）。
-// cr-998：v1 写面（journal()/settle 两阶段/settleMechanism 落 journal）
-// 随回滚兼容窗退役——writer 恒 v2 形态（既有 v1 会话文件追加 v2 行合法，
-// 头行永不重写）。
+// 事件词汇 v2：messages.jsonl 即会话唯一事件日志（头行 version:2；判别行 +
+// 未知 type 安全忽略）——相位族 step/* + inject + run-end 逐行落账，终稿 =
+// type:'message' 行。writer 恒 v2 形态；既有 v1 会话文件追加 v2 行合法，
+// 头行永不重写（journal/subcalls 停写，存量文件读兼容）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { deliverTimestampOf, type LedgerRow, type LedgerHeader, type LedgerDeliverRow, type RunUsage } from './records.ts';
 import { AdmissionGate } from 'ac-envelope-core';
-import { tailMaxSeq } from 'ac-ledger-core/src/external-writer.ts'; // seq 种子单源（cr-1510）
+import { tailMaxSeq } from 'ac-ledger-core/src/external-writer.ts'; // seq 种子单源
 import { isRunFinish, type RunDeliverableFacts, type RunFinish, type RunSubmission } from 'ac-ledger-core/src/events-core.ts';
 import { nextSegmentName, writeAnchor, type CompactOptions, type CompactReport } from './archive.ts';
 import { readLedger } from './reader.ts';
 
-/** run 级计量（after-run 缓存 → run-end 行）：用量聚合 + 模型名（cr-538）
- * + 实际路由 provider（cr-1775——与 model 并列的归属键，可选键在场才落行） */
+/** run 级计量（after-run 缓存 → run-end 行）：用量聚合 + 模型名
+ * + 实际路由 provider（与 model 并列的归属键，可选键在场才落行） */
 export interface SettleMeter {
   usage: RunUsage;
   model: string;
@@ -38,28 +35,28 @@ function meterKeys(meter: SettleMeter): Record<string, unknown> {
 }
 
 /**
- * run-end 行的随行事实（cr-1619：原五个可选尾参收编为对象——可选键在场才落行）。
+ * run-end 行的随行事实（可选键在场才落行）。
  * meter 由服务面从 run 计量取，其余由壳收束点给。
  */
 export interface SettleFacts {
   meter?: SettleMeter;
   /** error 收束的错误文本（context/error 行与 run-end errorMessage） */
   errorMessage?: string;
-  /** run 成因（cr-1238 B5） */
+  /** run 成因 */
   origin?: string;
-  /** 合并消费批的入站信 id 集（cr-1543 / cr-1544——N≥2 才落键） */
+  /** 合并消费批的入站信 id 集（N≥2 才落键） */
   inboundRequestIds?: string[];
-  /** 驱动信封 id（cr-1618） */
+  /** 驱动信封 id */
   envelopeId?: string;
-  /** 中断原因（finish=interrupted 时在场——循环 interruptReason 原样入账，cr-1619） */
+  /** 中断原因（finish=interrupted 时在场——循环 interruptReason 原样入账） */
   interruptReason?: { type: string; reason?: string };
-  /** 显式提交（cr-1918：run 由 submit 工具收束时在场——随 run-end 行落盘） */
+  /** 显式提交（run 由 submit 工具收束时在场——随 run-end 行落盘） */
   submission?: RunSubmission;
-  /** 投递契约回声（cr-1931：发起方声明本轮须交结构化产物时在场——四态判读见 runDeliveryStateOf） */
+  /** 投递契约回声（发起方声明本轮须交结构化产物时在场——四态判读见 runDeliveryStateOf） */
   deliverable?: RunDeliverableFacts;
 }
 
-/** 写侧枚举校验（cr-1616）：盘面只落词表内的收束词——词外即调用方 bug，拒写 fail-loud */
+/** 写侧枚举校验：盘面只落词表内的收束词——词外即调用方 bug，拒写 fail-loud */
 function assertRunFinish(finish: RunFinish): void {
   if (!isRunFinish(finish)) throw new Error('run 收束词词外，拒写：' + String(finish));
 }
@@ -80,8 +77,7 @@ const SUBCALLS = 'subcalls.jsonl';
 const INBOX = 'inbox';
 
 
-/** 单 writer（一 run 一实例——activation 单写者语义 A5；cr-973 起 viewer
- * 投影账本退役，每目录恒单写者——cr-946 的 per-write 尾行对账形态随之退役） */
+/** 单 writer（一 run 一实例——activation 单写者语义；每目录恒单写者） */
 export class LedgerWriter {
   private queue: Array<() => void> = [];
   private draining = false;
@@ -89,9 +85,9 @@ export class LedgerWriter {
   private seqSeeded = false;
   private headerWritten = false;
   private readonly admission: AdmissionGate;
-  /** 落账后通知（cr-976 B 案）：每个 enqueue 切片内追加到 messages.jsonl 的
-   *  行（含分配好的 seq）在 fsync 后回调——宿主直播管线据此投影转发
-   *  （帧 = 日志 append 事件的视图，D3-2 壳 ipc 事件面的数据源）。 */
+  /** 落账后通知：每个 enqueue 切片内追加到 messages.jsonl 的行（含分配好的
+   *  seq）在 fsync 后回调——宿主直播管线据此投影转发（帧 = 日志 append
+   *  事件的视图，壳 ipc 事件面的数据源）。 */
   private readonly onAppend?: (rows: Array<Record<string, unknown>>) => void;
 
   private readonly dir: string;
@@ -155,8 +151,8 @@ export class LedgerWriter {
   }
 
   /** messages.jsonl 首建时写头行（participants/kind 并进首行；version:2
-   *  ——cr-974 单文件事件日志；既有文件头行永不重写——v1 会话续写
-   *  保持 version:1，行级判别归一） */
+   *  ——单文件事件日志；既有文件头行永不重写——v1 会话续写保持
+   *  version:1，行级判别归一） */
   private ensureHeader(): void {
     if (this.headerWritten) return;
     const file = path.join(this.dir, MESSAGES);
@@ -175,10 +171,9 @@ export class LedgerWriter {
   }
 
   private allocSeq(): number {
-    // B1 行级 seq 持久化：首分配前扫三文件尾行取 max(seq) 续接——消灭
-    // 「每实例从 1 重来」（此前 admin~admin 38 行 13 处回退边）。messages /
-    // journal partials / subcalls 共用计数器，续接面同宽。此后同目录 seq
-    // 跨 writer 实例单调不回退（成为稳定身份锚——B3 依赖）。
+    // 行级 seq 持久化：首分配前扫三文件尾行取 max(seq) 续接（messages /
+    // journal partials / subcalls 共用计数器，续接面同宽），同目录 seq
+    // 跨 writer 实例单调不回退（成为稳定身份锚）。
     if (!this.seqSeeded) {
       this.seqSeeded = true;
       const tail = Math.max(
@@ -192,21 +187,21 @@ export class LedgerWriter {
     return this.nextSeq++;
   }
 
-  // —— 落账面（A2：delivered 即 ack） ——
+  // —— 落账面（delivered 即 ack） ——
 
   /**
    * 落账入站消息（requestId 幂等准入先行——同键重发短路 deduped，
-   * 不重复写行）。timestamp 可显式携带（cr-698 viewer 派生行保各自账本
-   * 原时间戳——派生时刻 ≠ 发言时刻）；缺省 = 落行时刻。
+   * 不重复写行）。timestamp 可显式携带（viewer 派生行保各自账本原时间戳
+   * ——派生时刻 ≠ 发言时刻）；缺省 = 落行时刻。
    * 返回 true = 新落账；false = 幂等命中。
    */
   async deliver(row: LedgerDeliverRow): Promise<boolean> {
     const key = row.requestId;
     if (key !== undefined && !this.admission.admit(key)) return false;
     const ts = deliverTimestampOf(row.timestamp) ?? Date.now();
-    // cr-1588：deliveredAt **仅送达点显式携带**（发言时刻早于进入因果流的那
+    // deliveredAt **仅送达点显式携带**（发言时刻早于进入因果流的那
     // 一类：排队信消费点落账 / steer 落空转投补落）。其余行缺席——读面排序
-    // 键回落 timestamp（与引进本字段前逐字节一致）。writer 不自行打戳：
+    // 键回落 timestamp。writer 不自行打戳：
     // 「写入时刻」≠「语义位置」（迁移/物化等事后补写若打 now 会整段排到时间
     // 线末尾），时刻单源仍归 timestamp。
     const { timestamp: _ts, deliveredAt: explicitAt, ...rest } = row;
@@ -215,7 +210,7 @@ export class LedgerWriter {
       this.ensureHeader();
       const full: LedgerRow = {
         ...rest,
-        // v2 判别行（cr-974）：发言 message / 材料 context；存量 v1 行无 type
+        // v2 判别行：发言 message / 材料 context；存量 v1 行无 type
         //（读侧按行判别归一——同文件混词汇合法）
         type: row.role === 'context' ? 'context' : 'message',
         message_id: key ?? cryptoRandomId(),
@@ -229,12 +224,12 @@ export class LedgerWriter {
     return true;
   }
 
-  // —— v2 事件面（cr-974：相位/注入/收束判别行——单文件事件日志） ——
+  // —— v2 事件面（相位/注入/收束判别行——单文件事件日志） ——
 
   /**
    * 相位/注入事件批落账（journalStep 展开 / 工具结果补行 / 注入行的共同
    * 落面）：逐行 allocSeq + append+fsync，同一串行队列切片内原子完成。
-   * 返回末行 seq（B2 帧携带——ledger/step-journaled 的 durable 锚）。
+   * 返回末行 seq（帧携带——ledger/step-journaled 的 durable 锚）。
    * 行体由调用方按 v2 词汇组装（step/* / inject / run-end）。
    */
   async appendEvents(lines: Array<Record<string, unknown>>): Promise<number> {
@@ -254,12 +249,11 @@ export class LedgerWriter {
   }
 
   /**
-   * 压缩事件落账（cr-1160 P1：单事件形态——一行携带全部压缩语义：
-   * boundarySeq（缺省 = 落账时刻主日志尾部 maxSeq，writer 内联计算）、
-   * endTs（= timestamp，P2 双维边界时刻维）、summary（可空——P3 形态校验
-   *  不合格时省略，本代无新概要）、stats/model（审计面）+ run-end。
-   *  单队列切片原子追加（append+fsync 行级原子——取代旧三连两阶段。
-   *  旧三连读侧归并兼容，存量零迁移）。物理回收是另一时机的 compact。
+   * 压缩事件落账（单事件形态——一行携带全部压缩语义：boundarySeq（缺省 =
+   * 落账时刻主日志尾部 maxSeq，writer 内联计算）、endTs（= timestamp，边界
+   * 时刻维）、summary（可空——形态校验不合格时省略，无新概要）、
+   * stats/model（审计面）+ run-end。单队列切片原子追加（append+fsync 行级
+   * 原子）。物理回收是另一时机的 compact。
    */
   async compaction(runId: string, opts: { summary?: string; shadowedSeq?: number; stats?: { shadowedRows?: number; estimatedTokens?: number }; model?: string; origin?: string } = {}): Promise<number> {
     const boundary = opts.shadowedSeq ?? Math.max(tailMaxSeq(path.join(this.dir, MESSAGES)), 0);
@@ -271,9 +265,8 @@ export class LedgerWriter {
   }
 
   /**
-   * run 收束标记行（v2 run-end——落账即 durable，回放闸门锚；D-2）。
-   * settlement 两阶段（物化 + journal 剔除）退役：步级事实已在事件流，
-   * 本行是唯一收束信号。
+   * run 收束标记行（v2 run-end——落账即 durable，回放闸门锚）。步级事实
+   * 已在事件流，本行是唯一收束信号。
    */
   async runEnd(
     runId: string,
@@ -296,33 +289,27 @@ export class LedgerWriter {
     }]);
   }
 
-  // cr-697 物化两阶段（段行物化 + journal 剔除）与 cr-998 前的 v1 写面
-  //（journal()/settleMechanism v1 分支）已随 cr-974/998 退役——journal
-  // 停写，存量 v1 会话经 events-v2 归一化读。
+  // journal 停写；存量 v1 会话经 events-v2 归一化读。
 
   /**
-   * run 收束（cr-974 v2）：终稿 message 行 +（error 时 context/error 行）
-   * + run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
-   * prune（步级事实已在事件流，run-end 即唯一收束信号）。
-   * meter（cr-538）：run 级用量聚合 + 模型名 / 实际路由 provider（cr-1775）随
- * run-end 落账。
-   * facts（SettleFacts）：计量 / 错误文本 / 成因 / 合并批 / 驱动信封 id（cr-1618，独立键
-   * envelopeId——不复用行级 requestId，见 RunEndEvent.envelopeId）/ 中断原因（cr-1619）。
+   * run 收束（v2）：终稿 message 行 +（error 时 context/error 行）
+   * + run-end 标记行——单队列切片内原子追加；步级事实已在事件流，
+   * run-end 即唯一收束信号。
+   * meter：run 级用量聚合 + 模型名 / 实际路由 provider 随 run-end 落账。
+   * facts（SettleFacts）：计量 / 错误文本 / 成因 / 合并批 / 驱动信封 id
+   * （独立键 envelopeId——不复用行级 requestId，见 RunEndEvent.envelopeId）/ 中断原因。
    */
   async settle(finalRow: LedgerDeliverRow, runId: string, finish: RunFinish, facts?: SettleFacts): Promise<void> {
     const { meter, errorMessage, origin, inboundRequestIds, envelopeId, interruptReason, submission, deliverable } = facts ?? {};
-    // v2 收束（cr-974）：终稿 message 行 +（error 时 context/error 行）+
-    // run-end 标记行——单队列切片内原子追加；无物化、无 journal 写、无
-    // prune（步级事实已在事件流，run-end 即唯一收束信号）
-    // cr-1332：finalRow.delivered（settle 写面 origin 门控产物）经 spread
-    // 落盘——白名单词汇透传单点。
+    // finalRow.delivered（settle 写面 origin 门控产物）经 spread 落盘
+    // ——白名单词汇透传单点。
     assertRunFinish(finish);
     await this.enqueue(() => {
       this.ensureHeader();
       const appended: Array<Record<string, unknown>> = [];
-      // timestamp 可显式携带（cr-1552：终稿时刻单源——调用方同一值作回信
-      // sentAt，两域行 ts 恒等；deliver 同款语义）。deliveredAt 同款（cr-1588：
-      // 终稿行 timestamp 本即收束时刻，常态不携带）
+      // timestamp 可显式携带（终稿时刻单源——调用方同一值作回信 sentAt，
+      // 两域行 ts 恒等；deliver 同款语义）。deliveredAt 同款（终稿行
+      // timestamp 本即收束时刻，常态不携带）
       const { timestamp: _finalTs, deliveredAt: explicitAt, ...finalRest } = finalRow;
       void _finalTs;
       const finalLine = {
@@ -335,8 +322,8 @@ export class LedgerWriter {
       };
       this.appendLine(path.join(this.dir, MESSAGES), finalLine);
       appended.push(finalLine as unknown as Record<string, unknown>);
-      // cr-807：error 收束错误行（context+source:error——UI 红条）；
-      // cr-1332：终稿行带 delivered 标时同值随行（error 失败须可见——IM 白名单含红条）
+      // error 收束错误行（context+source:error——UI 红条）；终稿行带
+      // delivered 标时同值随行（error 失败须可见——IM 白名单含红条）
       if (finish === 'error') {
         const errLine = {
           type: 'context',
@@ -361,19 +348,19 @@ export class LedgerWriter {
         ...(meter !== undefined ? meterKeys(meter) : {}),
         ...(errorMessage !== undefined ? { errorMessage } : {}),
         ...(finalRow.runMs !== undefined ? { runMs: finalRow.runMs } : {}),
-        // run 成因持久锚（cr-1238 B5）：读侧消费面（计时锚/归档文案/回放）
+        // run 成因持久锚：读侧消费面（计时锚/归档文案/回放）
         // 从行读 origin，不从直播管道反推
         ...(origin !== undefined ? { origin } : {}),
-        // cr-1544：合并消费（cr-1543）一次 run 消费的排队信 id 集——读侧
+        // 合并消费一次 run 消费的排队信 id 集——读侧
         // 投影给终稿行（前端链栏「合并回复 N 条」标注：排队行按 sentAt 落在
         // 轮前，回复与所答条目的因果视觉关系由此补回）
         ...(inboundRequestIds !== undefined && inboundRequestIds.length > 1 ? { inboundRequestIds } : {}),
-        // cr-1618：驱动信封 id 持久锚——收束帧投影带出，入向通道据此兜底命中
+        // 驱动信封 id 持久锚——收束帧投影带出，入向通道据此兜底命中
         // 未绑 run 的派活条目（起跑前拦截 veto 不发 run-started 帧）
         ...(envelopeId !== undefined ? { envelopeId } : {}),
         ...(interruptReason !== undefined ? { interruptReason } : {}),
         ...(submission !== undefined ? { submission } : {}),
-        // cr-1931：投递契约回声——机制读行判四态（无契约 / 载体缺席 / 未提交 / 受阻 / 已提交）
+        // 投递契约回声——机制读行判四态（无契约 / 载体缺席 / 未提交 / 受阻 / 已提交）
         ...(deliverable !== undefined ? { deliverable } : {}),
         timestamp: Date.now(),
         seq: this.allocSeq(),
@@ -384,38 +371,38 @@ export class LedgerWriter {
     });
   }
 
-  // 孤儿 run 收口（cr-628 settleOrphan）已随 cr-974 退役：D-3 读方配平——
-  // 未闭合 run 不回写，读侧（fold）合成 run-end(interrupted) 投影。
+  // 孤儿 run 收口：未闭合 run 不回写，读侧（fold）配平合成
+  // run-end(interrupted) 投影。
 
   /**
-   * 机制 run 收束（归档整理等——settle 机制变体，cr-974 v2）。cr-1189 V3
-   * 退役标记：整理轮改普通 run 语义（终稿照常落账）后本面无生产消费方——
-   * 保留为存量读兼容薄壳（恢复面收口等残余调用形态），不再新增调用。
+   * 机制 run 收束（归档整理等——settle 机制变体的薄壳）。整理轮已走普通
+   * run 语义（终稿照常落账），本面无生产消费方——保留为存量读兼容薄壳，
+   * 新代码不得调用。
    */
   async settleMechanism(runId: string, finish: RunFinish): Promise<void> {
     await this.runEnd(runId, finish);
   }
 
-  // —— 归档重写（D11：archive 行编排调用——物理面归账本 writer） ——
+  // —— 归档重写（archive 行编排调用——物理面归账本 writer） ——
 
   /**
    * 归档重写：分段落盘（archive/history_N.jsonl〔.gz〕+ 尾锚）→ messages.jsonl
    * tmp+rename 原子重写（头行保留）→ 概要滚动（undefined = 不动；v2 模式
    * 恒不写 summary.md——摘要已是事件，见 compaction()）。
-   * B1 窗口基线（主线 cr-315 语义）：快照 T0 之后新落账的行（seq >
-   * baselineSeq）重读并入 keep 尾部——整理 run 分钟级窗口内新到消息不丢
-   * （压缩事件行经此通道自然保留在主日志——audit 面永在）。
-   * cr-974：compress = 归档段整段单流 gzip（.gz——S5 白名单时机的物理
-   * 回收；Node 24.18 无 zlib.zstdSync，zstd 落空时回落 gzip 并如实命名）。
+   * 窗口基线：快照 T0 之后新落账的行（seq > baselineSeq）重读并入 keep
+   * 尾部——整理 run 分钟级窗口内新到消息不丢（压缩事件行经此通道自然
+   * 保留在主日志——audit 面永在）。
+   * compress = 归档段整段单流 gzip（.gz——压缩归档的物理回收；Node 24.18
+   * 无 zlib.zstdSync，zstd 落空时回落 gzip 并如实命名）。
    */
   async compact(opts: CompactOptions & { compress?: boolean }): Promise<CompactReport> {
     return this.enqueue(() => {
       let keep = opts.keep as Array<{ seq?: number } | unknown>;
       if (opts.baselineSeq !== undefined) {
-        // cr-1234：late-merge 去重——keep 基准从快照 rows 换成事件后重读行面后，
+        // late-merge 去重：keep 基准从快照 rows 换成事件后重读行面后，
         // 事件行/新行已含在 keep 内；seq 单调假设在物理重写后失效（writer 从三
         // 文件种子重编号，事件行 seq 可能 ≤ baselineSeq 又已在 keep），再并入即
-        // 同行双写（现场：compaction#10 出现两遍）。以 seq+type+run 复合指纹去重。
+        // 同行双写。以 seq+type+run 复合指纹去重。
         const seen = new Set(keep.map((r) => {
           const ro = r as { seq?: number; type?: unknown; run?: unknown };
           return ro.seq !== undefined ? ro.seq + '|' + String(ro.type) + '|' + String(ro.run) : JSON.stringify(ro);
@@ -453,9 +440,9 @@ export class LedgerWriter {
       for (const r of keep) lines.push(JSON.stringify(r));
       fs.writeFileSync(tmp, lines.length > 0 ? lines.join('\n') + '\n' : '', 'utf-8');
       fs.renameSync(tmp, file);
-      // cr-1245 B3 同构对拍（物理重写等价断言——fail-loud）：读回行集必须
-      // 与写入 keep 恒等（rename 原子性 + 行序列化无损）；任何缺行 = 重写
-      // 丢事实，宁可炸也不静默（cr-1156/1234 的写侧防线）。
+      // 同构对拍（物理重写等价断言——fail-loud）：读回行集必须与写入 keep
+      // 恒等（rename 原子性 + 行序列化无损）；任何缺行 = 重写丢事实，
+      // 宁可炸也不静默。
       const reread = readLedger(this.dir).rows;
       if (reread.length !== keep.length) {
         throw new Error('compact 同构对拍失败：读回 ' + reread.length + ' 行 ≠ 写入 keep ' + keep.length + ' 行（' + this.dir + '）');
@@ -466,9 +453,9 @@ export class LedgerWriter {
 
   // —— inbox durable（投递未消费；activation 消费后清） ——
   // 文件面为模块级函数（inboxStoreAt 等按目录操作）：ledger 服务面直调、不经
-  // writer 实例（cr-1630：writer 首建即钉会话头名册〔participants/kind 首建
-  // 生效〕，inbox 面若以占位名册构造 writer 会把新会话的头钉错——inbox 预写
-  // 先于 deliverRow 的场景下必现）。实例方法保留为薄转发（单源不变）。
+  // writer 实例（writer 首建即钉会话头名册〔participants/kind 首建生效〕，
+  // inbox 面若以占位名册构造 writer 会把新会话的头钉错——inbox 预写先于
+  // deliverRow 的场景下必现）。实例方法保留为薄转发（单源不变）。
 
   async inboxStore(envelope: { requestId: string; payload?: unknown }): Promise<void> {
     inboxStoreAt(this.dir, envelope);
@@ -483,8 +470,8 @@ export class LedgerWriter {
   }
 }
 
-/** inbox durable 落盘：tmp + rename 同步写——返回即在盘（cr-1630 决策点预写
- *  先于落账的 durable 序靠此保证，不入 writer 串行队列：与 messages.jsonl
+/** inbox durable 落盘：tmp + rename 同步写——返回即在盘（决策点预写先于
+ *  落账的 durable 序靠此保证，不入 writer 串行队列：与 messages.jsonl
  *  追加是不同文件，无互斥关系） */
 export function inboxStoreAt(dir: string, envelope: { requestId: string; payload?: unknown }): void {
   const inboxDir = path.join(dir, INBOX);

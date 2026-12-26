@@ -1,12 +1,12 @@
 // ============================================================
-// fold.test.ts —— fold 单源性质化测试（cr-974 / cr-972 §2.5；cr-998
-// 起夹具全部手写存量文件形态——v1 写面退役后不再经 writer 产 v1 行）
+// fold.test.ts —— fold 单源性质化测试（夹具全部手写盘上文件形态——
+// 写面不经 writer 产 v1 行）
 //
 // ① v1 存量会话（settle 物化 + in-flight journal + subcalls 档案 +
 //    注入/错误/机制行——盘上 v1 三文件直写）三方投影产出正确。
 // ② v1/v2 等价：等价内容的 v2 单文件会话（step/* 相位族）三方投影
 //    与 v1 深等（词汇升级零投影漂移）。
-// ③ 读方配平（D-3）：未闭合 run 投 partial、不回写。
+// ③ 读方配平：未闭合 run 投 partial、不回写。
 // ④ 前缀稳定：增量追加后旧投影 = 新投影前缀（fold(全量) ≡ 前缀+追加）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -28,7 +28,7 @@ const UUID = 'conv-fold';
 const AGENT = 'alpha';
 
 /** v1 富形态会话（盘上直写）：两轮 settle（含 subcall/注入）+ 一轮
- *  in-flight journal + 错误收束行 + 机制通知（context+event——cr-1309 归一后词形） */
+ *  in-flight journal + 错误收束行 + 机制通知（context+event 词形） */
 function seedV1(): void {
   const dir = sessionDir(ROOT, AGENT, UUID);
   fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
@@ -42,12 +42,11 @@ function seedV1(): void {
     { role: 'agent', content: '', agent_id: AGENT, run: 'run-1', source: 'segment', steps: [{ content: '答一', ts: 4 }], message_id: 'seg-run-1-2', timestamp: Date.parse('2026-11-09T10:00:12.000Z'), seq: 4 },
     { role: 'agent', content: '答一', agent_id: AGENT, requestId: 'a1', run: 'run-1', runMs: 1500, message_id: 'a1', timestamp: Date.parse('2026-11-09T10:00:13.000Z'), seq: 5 },
     { role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-09T10:01:00.000Z'), seq: 6 },
-    // run-2：error 收束（cr-807 红条——段行 + 空终稿 + 错误行）
+    // run-2：error 收束（红条——段行 + 空终稿 + 错误行）
     { role: 'agent', content: '', agent_id: AGENT, run: 'run-2', source: 'segment', steps: [{ content: '半途', ts: 5 }], message_id: 'seg-run-2-0', timestamp: Date.parse('2026-11-09T10:01:10.000Z'), seq: 7 },
     { role: 'agent', content: '', agent_id: AGENT, requestId: 'a2', run: 'run-2', message_id: 'a2', timestamp: Date.parse('2026-11-09T10:01:11.000Z'), seq: 8 },
     { role: 'context', source: 'error', content: '工具炸了', agent_id: AGENT, run: 'run-2', message_id: 'e2', timestamp: Date.parse('2026-11-09T10:01:11.500Z'), seq: 9 },
-    // 机制通知（context+event ×2——cr-1309 起 legacy speech 落形已全量归一，
-    // 盘上 restart 通知恒为 context+event 词形）
+    // 机制通知（context+event ×2——盘上机制通知恒为 context+event 词形）
     { role: 'context', source: 'event', content: '[会话设置] 已重启', agent_id: AGENT, message_id: 'ev1', timestamp: Date.parse('2026-11-09T10:01:59.000Z'), seq: 10 },
     { role: 'context', source: 'event', content: '已重启通知（归一后形态）', agent_id: AGENT, requestId: 'restarted-x1', uuid: UUID, type: 'context', message_id: 'rx1', timestamp: Date.parse('2026-11-09T10:02:00.000Z'), seq: 11 },
   ];
@@ -60,11 +59,11 @@ function seedV1(): void {
   ].map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf-8');
 }
 
-describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
+describe('fold im 档（IM 视图 = user 账本直读）', () => {
   const WUUID = 'conv-user-domain';
   // 1v1 终态：agent 域（入站 user 行 + settle 终稿 'final' + error + 机制 event
-  // + 第三方缺标行 + cr-1333 时代带 delivered 标的注入行）× user 域（桩落
-  // 出站行 + 回信入站行——cr-1485 双向恒落）
+  // + 第三方缺标行 + 带 delivered 标的注入行）× user 域（桩落
+  // 出站行 + 回信入站行——双向恒落）
   function seedPairWithUserDomain(): void {
     const pair = sessionDir(ROOT, AGENT, WUUID);
     const udir = sessionDir(ROOT, 'user', WUUID);
@@ -102,7 +101,7 @@ describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
     }
   });
 
-  it('user 域账本缺席（cr-1344 前存量会话）→ im 档空视图（无回退——轨迹档照常）', () => {
+  it('user 域账本缺席（存量会话无 user 域）→ im 档空视图（无回退——轨迹档照常）', () => {
     seedV1();
     expect(assembleSessionView(ROOT, UUID, { view: 'im' })).toEqual([]);
     expect(assembleSessionView(ROOT, UUID, {}).some((r) => r.content === '答一')).toBe(true);
@@ -131,12 +130,12 @@ describe('fold im 档（cr-1547：IM 视图 = user 账本直读）', () => {
   });
 });
 
-describe('fold 单源（cr-974 §2.5 性质化）', () => {
-  it('cr-1156：compaction 后 seq 空间倒挂——收束时刻后落账的行恒进回放（admin~user 现场形态）', () => {
+describe('fold 单源（性质化）', () => {
+  it('compaction 后 seq 空间倒挂——收束时刻后落账的行恒进回放（admin~user 现场形态）', () => {
     const uuid = 'conv-seq-inversion';
     const dir = sessionDir(ROOT, AGENT, uuid);
     fs.mkdirSync(dir, { recursive: true });
-    // 现场：compaction 落 boundary=1323（旧空间）→ 物理重写 → writer 重启小 seq（650+）
+    // 现场：compaction 落 boundary=1323（大 seq 空间）→ 物理重写 → writer 重启小 seq（650+）
     const rows: Array<Record<string, unknown>> = [
       { type: 'session-header', version: 2, createdAt: '2026-11-17T08:00:00.000Z', participants: [AGENT, 'user'], kind: 'user' },
       { type: 'compaction/start', run: 'comp-1', timestamp: Date.parse('2026-11-17T08:44:13.000Z'), seq: 1463 },
@@ -150,8 +149,8 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const llm = foldLlmReplay(foldSession(ROOT, uuid), AGENT, ROOT, uuid);
     const texts = llm.map((m) => String(m.content));
-    expect(llm[0]?.role).not.toBe('system'); // cr-1274：事件摘要不当头（V3 行单源）
-    expect(texts.some((t) => t.includes('晚上好'))).toBe(true); // 修复前：被 seq≤1323 静默滤出
+    expect(llm[0]?.role).not.toBe('system'); // 事件摘要不当头（V3 行单源）
+    expect(texts.some((t) => t.includes('晚上好'))).toBe(true); // 判据：seq 倒挂区（≤ boundarySeq）的行仍须进回放
     expect(texts.some((t) => t.includes('收到'))).toBe(true);
   });
 
@@ -165,12 +164,12 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     expect(view.some((r) => r.role === 'error' && r.content === '工具炸了')).toBe(true);
     expect(view.some((r) => r.role === 'event')).toBe(true);
     const llm = foldLlmReplay(foldSession(ROOT, UUID), AGENT, ROOT, UUID);
-    // cr-1101 回放契约：未闭合 run（孤儿）轨迹进 LLM 回放——once 绝不允许
-    //（excludeRun 才可排除；不回写不变式由 D-3 用例锁定）
+    // 回放契约：未闭合 run（孤儿）轨迹进 LLM 回放——once 绝不允许
+    //（excludeRun 才可排除；不回写不变式由「读方配平」用例锁定）
     expect(llm.some((m) => m.content === '进行中')).toBe(true);
   });
 
-  it('cr-1286 P4-1：轮身份键打点——run 承载行 = run / 用户行 = message_id / 机制行缺席', () => {
+  it('轮身份键打点——run 承载行 = run / 用户行 = message_id / 机制行缺席', () => {
     seedV1();
     const view = foldViewRecords(foldSession(ROOT, UUID), ROOT, UUID);
     const byId = (mid: string) => view.find((r) => r.message_id === mid);
@@ -183,11 +182,11 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     expect(byId('inj-1')?.turnId).toBeUndefined(); // 注入行（run 归口 context）无键——前端按 run/anchor 挂轮
   });
 
-  // cr-1486：盲区投影段投出的注入卡不得被尾段重投——consumedRuns 注释
-  // 承诺「已消费 run = 终稿层 run ∪ 活投影 run ∪ 盲区投出的 run」，实现只
-  // 并了前两者（注释与实现走散）。现场形态：restart 注入卡（无 speech 行
-  // 锚的 run）在 ViewRow 里出现两条同 message_id 行。
-  it('cr-1486：盲区 run 的注入卡只投一次（尾段不重投）', () => {
+  // 盲区投影段投出的注入卡不得被尾段重投——consumedRuns 须含「已消费 run =
+  // 终稿层 run ∪ 活投影 run ∪ 盲区投出的 run」三项：无 speech 行锚的 run
+  //（如 restart 注入卡）前两者都盖不住，漏第三项即在 ViewRow 出现两条同
+  // message_id 行。
+  it('盲区 run 的注入卡只投一次（尾段不重投）', () => {
     const dir = sessionDir(ROOT, AGENT, UUID);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
@@ -198,15 +197,14 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
       { type: 'step/content', run: 'run-blind', step: 0, text: '收到', timestamp: Date.parse('2026-11-09T10:00:06.000Z'), seq: 3 },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const view = foldViewRecords(foldSession(ROOT, UUID), ROOT, UUID);
-    // 修复前：盲区段 push 一次 + 尾段再 push 一次 = 2 条同 message_id 行
+    // 盲区段 + 尾段各 push 一次即 2 条同 message_id 行
     expect(view.filter((r) => r.message_id === 'inj-blind')).toHaveLength(1);
   });
 
-  // cr-1581：注入行附件随注入卡透传（read_image 图片注入——前端直接渲染
-  // 图片）。此前 projectInject 只带正文/载荷，账本行已落盘的 attachments
-  // 在投影处丢失 → 注入卡恒为文字回执。inject 事件与带 run 键的 context
-  // 行两路同口径；无附件行不落空键（存量语义不变）。
-  it('cr-1581：注入行附件透传进 ViewRow（inject 事件 + 带 run 键的 context 行）', () => {
+  // 注入行附件随注入卡透传（read_image 图片注入——前端直接渲染图片）。
+  // 账本行已落盘的 attachments 若在投影处丢弃，注入卡恒为文字回执。
+  // inject 事件与带 run 键的 context 行两路同口径；无附件行不落空键。
+  it('注入行附件透传进 ViewRow（inject 事件 + 带 run 键的 context 行）', () => {
     const uuid = 'conv-inject-att';
     const dir = sessionDir(ROOT, AGENT, uuid);
     fs.mkdirSync(dir, { recursive: true });
@@ -228,7 +226,7 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
     expect(view.find((r) => r.message_id === 'inj-skill')?.attachments).toBeUndefined();
   });
 
-  it('读方配平（D-3）：未闭合 run 投 partial 不回写', () => {
+  it('读方配平：未闭合 run 投 partial 不回写', () => {
     seedV1();
     const dir = sessionDir(ROOT, AGENT, UUID);
     const journalBefore = fs.readFileSync(path.join(dir, 'journal', 'partials.jsonl'), 'utf-8');
@@ -283,7 +281,7 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
       { type: 'step/tool-call', run: 'run-1', step: 0, stepId: 'run-1:0', toolCallId: 'tc1', name: 'run_code', arguments: '{}', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 4 },
       { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1', result: { ok: true }, timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 5 },
       { type: 'step/tool-call-result', run: 'run-1', toolCallId: 'tc1#2', result: { ok: true, output: 'sub' }, subcall: true, name: 'read', arguments: '{}', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 5 },
-      { type: 'inject', run: 'run-1', content: '插一句', requestId: 'steer-1', injectionId: 'inj-1', timestamp: Date.parse('2026-11-09T10:00:11.000Z'), seq: 6 }, // cr-1132:ts 换真实 epoch——投影时间全序后 fake epoch 会漂移位次
+      { type: 'inject', run: 'run-1', content: '插一句', requestId: 'steer-1', injectionId: 'inj-1', timestamp: Date.parse('2026-11-09T10:00:11.000Z'), seq: 6 }, // ts 用真实 epoch——投影时间全序后 fake epoch 会漂移位次
       { type: 'step/content', run: 'run-1', step: 1, stepId: 'run-1:1', text: '答一', timestamp: Date.parse('2026-11-09T10:00:12.000Z'), seq: 7 },
       { type: 'message', role: 'agent', agent_id: AGENT, content: '答一', message_id: 'a1', requestId: 'a1', run: 'run-1', runMs: 1500, timestamp: Date.parse('2026-11-09T10:00:30.000Z'), seq: 8 },
       { type: 'run-end', run: 'run-1', finish: 'completed', timestamp: Date.parse('2026-11-09T10:00:29.000Z'), seq: 9 },
@@ -306,11 +304,11 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
       { type: 'journal-settled', run: 'run-1', finish: 'ok', ts: Date.parse('2026-11-09T10:00:29.000Z'), seq: 6 },
       { type: 'journal-step', run: 'run-3', step: 0, content: '进行中', stepId: 'run-3:0', ts: Date.parse('2026-11-09T10:02:00.000Z'), seq: 7 },
     ].map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf-8');
-    // cr-803 子调用档案（v1 分流形态——读面联查注入 UI 平铺，与 v2 内联等价）
+    // 子调用档案（v1 分流形态——读面联查注入 UI 平铺，与 v2 内联等价）
     fs.writeFileSync(path.join(dir1, 'subcalls.jsonl'),
       JSON.stringify({ type: 'journal-tool-result', run: 'run-1', toolCallId: 'tc1#2', result: { ok: true, output: 'sub' }, subcall: true, name: 'read', arguments: '{}', seq: 8 }) + '\n', 'utf-8');
-    // cr-1307：v1 侧经迁移边换写 v2（归一化读旧 == 直读新——段行/注入行的
-    // 插位语义由边 ts 全序承载；v1 直读面的注入插位分支已随 aggOrder 退役）。
+    // v1 侧经迁移边换写 v2（归一化读旧 == 直读新——段行/注入行的
+    // 插位语义由边 ts 全序承载）。
     const lr = readLedger(dir1);
     const journal = readJournal(dir1);
     const subcalls = readSubcalls(dir1);
@@ -349,13 +347,13 @@ describe('fold 单源（cr-974 §2.5 性质化）', () => {
   });
 
 
-describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', () => {
-  it('error 行退出 LLM 回放：结算错误从未进入 run 消息数组（cr-1471）；UI 红条投影另路在场', () => {
+describe('回放契约（docs/design/session/replay-contract.md）', () => {
+  it('error 行退出 LLM 回放：结算错误从未进入 run 消息数组；UI 红条投影另路在场', () => {
     seedV1();
     const fold = foldSession(ROOT, UUID);
     const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
     expect(llm.some((m) => m.content.includes('工具炸了'))).toBe(false);
-    // UI 面不受影响：fold view 投影仍保留 error 红条（cr-807）
+    // UI 面不受影响：fold view 投影仍保留 error 红条
     const view = foldViewRecords(fold, ROOT, UUID);
     expect(view.some((r) => r.role === 'error' && r.content === '工具炸了')).toBe(true);
   });
@@ -385,9 +383,9 @@ describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', (
     expect(excl.some((m) => m.content === '答一')).toBe(true);
   });
 
-  it('判重门控退役（cr-1273）：双写遗产不再兜底——同 requestId 入站行 + 注入行都进回放', () => {
-    // v1 门控已随 v1 存量迁移退役：数据根头行全 v2 恒不触发；v2 写面三重
-    // 幂等（machine 准入 / writer requestId 门 / receiveEnvelope 查重）唯一防线。
+  it('同 requestId 的入站行 + 注入行都进回放（读侧不判重——写面幂等是唯一防线）', () => {
+    // 读侧不做判重：v2 头行恒不触发门控；幂等由 v2 写面三重闸
+    //（machine 准入 / writer requestId 门 / receiveEnvelope 查重）保证。
     const d1 = sessionDir(ROOT, AGENT, 'conv-dup-v1');
     fs.mkdirSync(path.join(d1, 'journal'), { recursive: true });
     fs.writeFileSync(path.join(d1, 'messages.jsonl'), [
@@ -433,7 +431,7 @@ describe('回放契约（cr-1101 / docs/design/session/replay-contract.md）', (
 });
 });
 
-describe('回放声明注册制（cr-1104）', () => {
+describe('回放声明注册制', () => {
   function seedDecl(conv: string, injectSource?: string): void {
     const dir = sessionDir(ROOT, AGENT, conv);
     fs.mkdirSync(dir, { recursive: true });
@@ -459,7 +457,7 @@ describe('回放声明注册制（cr-1104）', () => {
   });
 });
 
-describe('context 行全量时间线准入（cr-1106——拆 once 面 #2）', () => {
+describe('context 行全量时间线准入', () => {
   it('非 event/error 的 context 行进 LLM 回放:裸文包裹、烘焙 passthrough、none 跳过', () => {
     const dir = sessionDir(ROOT, AGENT, 'conv-admit');
     fs.mkdirSync(dir, { recursive: true });
@@ -471,14 +469,14 @@ describe('context 行全量时间线准入（cr-1106——拆 once 面 #2）', (
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     const fold = foldSession(ROOT, 'conv-admit');
     const llm = foldLlmReplay(fold, AGENT, ROOT, 'conv-admit', undefined, { replayOf: (w) => (w === 'ac-demo:ui-only' ? 'none' : undefined) });
-    // 裸文 context → 包裹;烘焙 → passthrough;none → 缺席(曾全量缺席,现在声明可控)
+    // 裸文 context → 包裹;烘焙 → passthrough;声明 none → 缺席
     expect(llm.some((m) => m.content.includes('记忆基线 seq=3') && m.content.startsWith('<system-reminder>'))).toBe(true);
     expect(llm.some((m) => m.content === '<system-reminder>技能正文</system-reminder>')).toBe(true);
     expect(llm.some((m) => m.content.includes('只进 UI'))).toBe(false);
   });
 });
 
-describe('渲染契约切片 A（cr-1109）', () => {
+describe('渲染契约切片 A', () => {
   it('bytes 投影派生:注入卡归口行与尾段直落行带 bytes = content.length', () => {
     seedV1();
     const view = foldViewRecords(foldSession(ROOT, UUID), ROOT, UUID);
@@ -488,7 +486,7 @@ describe('渲染契约切片 A（cr-1109）', () => {
   });
 });
 
-describe('已收束无 ts 孤儿 run 不盲区投出（cr-1134 续——live agent 侧幻影根因）', () => {
+describe('已收束无 ts 孤儿 run 不盲区投出（live agent 侧幻影根因）', () => {
   it('journal 步无 ts 且已 settled:盲区不投（正主终稿由另一 run 承载,双投即幻影）', () => {
     const dir = sessionDir(ROOT, AGENT, 'conv-nots');
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
@@ -524,8 +522,8 @@ describe('已收束无 ts 孤儿 run 不盲区投出（cr-1134 续——live age
   });
 });
 
-describe('run 归口注入卡残留回落（cr-1134——run 有 end 无终稿行时卡不得缺席）', () => {
-  it('带 run 键的 context 行:run 无终稿行时按直落卡投出（不再永久缺席）', () => {
+describe('run 归口注入卡残留回落（run 有 end 无终稿行时卡不得缺席）', () => {
+  it('带 run 键的 context 行:run 无终稿行时按直落卡投出（不永久缺席）', () => {
     const conv = 'conv-orphan-inj';
     const dir = sessionDir(ROOT, AGENT, conv);
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
@@ -549,7 +547,7 @@ describe('run 归口注入卡残留回落（cr-1134——run 有 end 无终稿�
   });
 });
 
-describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 user 轮）', () => {
+describe('viewer 镜像域读面归一（agent 发言不得投为 user 轮）', () => {
   /** viewer 镜像域夹具：agents/user 域镜像 journal（migrated 伪 run + 空终稿行）+ agent 域正主 */
   function seedMirror(conv: string, opts: { migratedJournal?: boolean; emptyFinal?: boolean }): void {
     // agent 域：正主 run 终稿
@@ -569,13 +567,13 @@ describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 u
       { role: 'agent', content: '答', agent_id: AGENT, run: 'run-real', message_id: 'ma', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 2 },
     ];
     if (opts.emptyFinal === true) {
-      // 空终稿行（content=''）：run 键在但终稿层滤——曾致 viewerRuns 漏锚
+      // 空终稿行（content=''）：run 键在但终稿层滤——viewerRuns 不可漏锚
       mirrorRows.push({ role: 'agent', content: '', agent_id: AGENT, run: 'run-empty-final', message_id: 'mef', timestamp: Date.parse('2026-11-09T10:01:00.000Z'), seq: 3 });
     }
     fs.writeFileSync(path.join(mirrorDir, 'messages.jsonl'), mirrorRows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
     if (opts.migratedJournal === true) {
-      // 迁移伪 run：journal-step 无对应终稿行（曾以 domain='user' 盲区重投）；
-      // ts 用真实 epoch——cr-1134 续起已收束孤儿无 ts 不投（与 foldLlmReplay 孤儿
+      // 迁移伪 run：journal-step 无对应终稿行（无锚会以 domain='user' 盲区重投）；
+      // ts 用真实 epoch——已收束孤儿无 ts 不投（与 foldLlmReplay 孤儿
       // slot 同判据），夹具需带 ts 才能测「归属正源」语义
       fs.writeFileSync(path.join(mirrorDir, 'journal', 'partials.jsonl'), [
         { type: 'journal-step', run: 'migrated-msg-x', step: 1, content: '迁移的 agent 发言' },
@@ -599,7 +597,7 @@ describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 u
     expect(view.some((r) => r.role === 'assistant' && r.agent_id === 'user')).toBe(false); // 核心断言：无 user 域 assistant 行
   });
 
-  it('空终稿行的 run:盲区重投时归属取账本行 agentId(不再误投为 user 轮)', () => {
+  it('空终稿行的 run:盲区重投时归属取账本行 agentId(不误投为 user 轮)', () => {
     seedMirror('beta~user', { migratedJournal: true, emptyFinal: true });
     const view = foldViewRecords(foldSession(ROOT, 'beta~user'), ROOT, 'beta~user');
     // run-empty-final 有账本行锚(空终稿 agent_id=AGENT)→ 盲区重投但归属=AGENT
@@ -623,7 +621,7 @@ describe('viewer 镜像域读面归一（cr-1133——agent 发言不得投为 u
   });
 });
 
-describe('回放说话人标注（cr-1562——speakerOf 钩子）', () => {
+describe('回放说话人标注（speakerOf 钩子）', () => {
   function seedSpeech(conv: string): void {
     const dir = sessionDir(ROOT, AGENT, conv);
     fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
@@ -664,8 +662,8 @@ describe('回放说话人标注（cr-1562——speakerOf 钩子）', () => {
   });
 });
 
-describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层锚定）', () => {
-  /** cr-1132 夹具：无 run 锚直落卡（viewer 域恒值归属）+ agent 发言行 */
+describe('注入卡挂靠契约（ViewRow 时间全序 + 投影层锚定）', () => {
+  /** 夹具：无 run 锚直落卡（viewer 域恒值归属）+ agent 发言行 */
   function seedAnchored(conv: string, viewerDomain: boolean): void {
     const domain = viewerDomain ? 'user' : AGENT;
     const dir = sessionDir(ROOT, domain, conv);
@@ -673,7 +671,7 @@ describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层�
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
       { type: 'session-header', version: 1, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
       { role: 'agent', content: '问', agent_id: 'user', requestId: 'q', message_id: 'q', timestamp: Date.parse('2026-11-09T10:00:00.000Z'), seq: 1 },
-      // 直落 context 行（无 run 锚——cr-1106 兜底/存量 memory-snapshot 形态）
+      // 直落 context 行（无 run 锚——兜底/存量 memory-snapshot 形态）
       { role: 'context', source: 'memory-snapshot', content: '记忆注入体', agent_id: 'user', message_id: 'ctx-1', timestamp: Date.parse('2026-11-09T10:00:01.000Z'), seq: 2 },
       { role: 'agent', content: '答', agent_id: AGENT, requestId: 'a', run: 'run-x', message_id: 'a', timestamp: Date.parse('2026-11-09T10:00:10.000Z'), seq: 3 },
       { role: 'agent', content: '问二', agent_id: 'user', requestId: 'q2', message_id: 'q2', timestamp: Date.parse('2026-11-09T10:01:00.000Z'), seq: 4 },
@@ -686,7 +684,7 @@ describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层�
   it('时间全序:尾段行并入 slot 归并,投影输出按 ts 全序(分页窗口 = 时间窗)', () => {
     seedAnchored('conv-anch-1', false);
     const view = foldViewRecords(foldSession(ROOT, 'conv-anch-1'), ROOT, 'conv-anch-1');
-    // 直落卡按 ts 落位(不再堆尾):ctx-1 在问/答之间,ctx-2 在答二之后
+    // 直落卡按 ts 落位(不堆尾):ctx-1 在问/答之间,ctx-2 在答二之后
     const at = (mid: string) => view.findIndex((r) => r.message_id === mid);
     expect(at('q')).toBeLessThan(at('ctx-1'));
     expect(at('ctx-1')).toBeLessThan(at('a'));
@@ -732,7 +730,7 @@ describe('注入卡挂靠契约（cr-1132——ViewRow 时间全序 + 投影层�
   });
 });
 
-describe('resume 收编（cr-1111 渲染契约切片 C）', () => {
+describe('resume 生命周期行（渲染契约切片 C）', () => {
   it('resume 生命周期行:none 档不进 LLM 回放(机制词集确定性生效),视图在场可刷新恢复', () => {
     const dir = sessionDir(ROOT, AGENT, 'conv-resume');
     fs.mkdirSync(dir, { recursive: true });
@@ -751,9 +749,9 @@ describe('resume 收编（cr-1111 渲染契约切片 C）', () => {
   });
 });
 
-describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮轨迹压住）', () => {
+describe('驱动行绑定（run 的入站指令行不被在途轮轨迹压住）', () => {
   const T = (s: string): number => Date.parse('2026-12-07T01:05:' + s + '.000Z');
-  /** 现场回放（01a24c1b）：restart_shell 续跑轮在途时归档请求行落账（busy →
+  /** 形态：restart_shell 续跑轮在途时归档请求行落账（busy →
    *  机制信排队），续跑轮收束后整理轮才消费——请求行 = 整理轮的入站指令 */
   // settled=false：整理轮尚无任何行（其首步读历史时的盘面——run 事实未起步）
   function seedDriven(conv: string, settled = true): void {
@@ -780,8 +778,8 @@ describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮�
   it('后续 run 回放：排队落账的指令行排在其驱动 run 轨迹之前、在途续跑轮整段轨迹之后', () => {
     seedDriven('conv-driven');
     const llm = foldLlmReplay(foldSession(ROOT, 'conv-driven'), AGENT, ROOT, 'conv-driven');
-    // 旧序（行自身时刻）：请求行排在续跑轮步流之前——整理轮把上一终稿当对话末尾
-    // 新序：续跑轮整段轨迹（前段步/后段步/终稿）→ 指令行 → 整理轮轨迹
+    // 按行自身时刻排，请求行会插进续跑轮步流之前——整理轮把上一终稿当对话末尾；
+    // 绑定后序：续跑轮整段轨迹（前段步/后段步/终稿）→ 指令行 → 整理轮轨迹
     expect(idxOf(llm, '续跑前段步')).toBeLessThan(idxOf(llm, REQ));
     expect(idxOf(llm, '续跑后段步')).toBeLessThan(idxOf(llm, REQ));
     expect(idxOf(llm, '续跑终稿')).toBeLessThan(idxOf(llm, REQ));
@@ -817,9 +815,9 @@ describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮�
     expect(idxOf(llm, '定时中间步')).toBeLessThan(idxOf(llm, '定时终稿'));
   });
 
-  // cr-1635：会话视图同构——排队落账的归档请求行归口到整理轮（注入卡挂轮），不再按
+  // 会话视图同构——排队落账的归档请求行归口到整理轮（注入卡挂轮），不按
   // 行时刻直落在在途续跑轮步流中间。
-  it('视图（cr-1635）：请求行归口到驱动 run（run 键 = 整理轮），不重复投直落卡', () => {
+  it('视图：请求行归口到驱动 run（run 键 = 整理轮），不重复投直落卡', () => {
     seedDriven('conv-driven-view');
     const view = foldViewRecords(foldSession(ROOT, 'conv-driven-view'), ROOT, 'conv-driven-view');
     const reqRows = view.filter((r) => r.message_id === 'archive-run-1');
@@ -828,7 +826,7 @@ describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮�
     expect(reqRows[0]?.agent_id).toBe(AGENT);
   });
 
-  it('视图（cr-1635）：驱动 run 尚无事实（请求刚落、整理轮未起步）→ 保持直落卡', () => {
+  it('视图：驱动 run 尚无事实（请求刚落、整理轮未起步）→ 保持直落卡', () => {
     seedDriven('conv-driven-view-x', false);
     const view = foldViewRecords(foldSession(ROOT, 'conv-driven-view-x'), ROOT, 'conv-driven-view-x');
     const reqRow = view.find((r) => r.message_id === 'archive-run-1');
@@ -837,10 +835,10 @@ describe('驱动行绑定（cr-1632——run 的入站指令行不被在途轮�
   });
 });
 
-describe('整理轮残留随本代压缩出清（cr-1702——请求行与整理轮轨迹不占活跃上下文）', () => {
+describe('整理轮残留随本代压缩出清（请求行与整理轮轨迹不占活跃上下文）', () => {
   const T = (sec: string): number => Date.parse('2026-12-10T15:16:00.000Z') + Math.round(Number(sec) * 1000);
   const REQ = '[归档整理] 请提交总结';
-  /** 现场形态（01a25fd7）：boundarySeq 在残留之前——请求行与整理轮整轮落在
+  /** 形态：boundarySeq 在残留之前——请求行与整理轮整轮落在
    *  保留尾部，seq 恒大于边界；压缩收束时刻晚于全部残留 */
   /** inFlight = 超窗兜底形态：压缩事件落地时整理轮仍在途（无终稿 / 无 run-end） */
   function seedResidue(conv: string, inFlight = false): void {
@@ -883,7 +881,7 @@ describe('整理轮残留随本代压缩出清（cr-1702——请求行与整理
     expect(llm.some((m) => String(m.content).includes('整理中间步'))).toBe(false); // 自身轨迹不双喂
 
   });
-  it('cr-1885 压缩合成 run 判别（isCompactionRun）：<ts>-compaction-<uuid> 命中；整理轮 / 普通 run / 非时间戳前缀 / 非串不命中', () => {
+  it('压缩合成 run 判别（isCompactionRun）：<ts>-compaction-<uuid> 命中；整理轮 / 普通 run / 非时间戳前缀 / 非串不命中', () => {
     expect(isCompactionRun('1797671652304' + '-compaction-' + UUID)).toBe(true);
     expect(isCompactionRun('run-archive-run-1')).toBe(false);
     expect(isCompactionRun('run-send-1-abc')).toBe(false);
@@ -892,7 +890,7 @@ describe('整理轮残留随本代压缩出清（cr-1702——请求行与整理
   });
 });
 
-describe('跨 run 回放带 reasoning（cr-1975）', () => {
+describe('跨 run 回放带 reasoning', () => {
   // GLM chat template 对无 reasoning 的历史 assistant 恒渲染空 <think></think>，空 think 轮
   // 累计越多越跳过思考；z.ai 前缀缓存以含 reasoning 的序列为键。pushStep 与 live
   // assistantOf 同形带中立键，家族翻译在 provider 边界。
@@ -935,7 +933,7 @@ describe('跨 run 回放带 reasoning（cr-1975）', () => {
     expect(llm.filter((m) => m.content === '终稿')).toEqual([{ role: 'assistant', content: '终稿', reasoning: '末步思考' }]);
   });
   it('末步有思考但正文 ≠ 终稿：不让位——末步保 reasoning、终稿另发（无 reasoning）；user 位发言恒不带 reasoning', () => {
-    // 终稿正文与末步 content 不同（如终稿经 submit 另写）→ 去重条件不成立，两条都发是 cr-1101 既有形态
+    // 终稿正文与末步 content 不同（如终稿经 submit 另写）→ 去重条件不成立，两条都发（回放契约既有形态）
     seedThinking('conv-r1975-c', '末步思考', '终稿改写');
     const llm = foldLlmReplay(foldSession(ROOT, 'conv-r1975-c'), AGENT, ROOT, 'conv-r1975-c');
     expect(llm.map((m) => [m.role, m.content, m.reasoning])).toEqual([
