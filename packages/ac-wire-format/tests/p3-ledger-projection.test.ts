@@ -1,9 +1,9 @@
 // ============================================================
-// p3-ledger-projection.test.ts —— cr-976 B 案投影层黄金对拍：
-// 帧序 ≡ 事件行序（P3-1 验收 #1）。性质：任一 run 的落账批次序列经
+// p3-ledger-projection.test.ts —— 投影层黄金对拍：
+// 帧序 ≡ 事件行序。性质：任一 run 的落账批次序列经
 // projectLedgerAppend 产出的帧，其携带的 seq 严格单调且与日志行序一致；
 // 步相位批产单 step/journaled（rows 直通）；工具结果行产 tool/result；
-// 收束批产唯一 run/settled（text 取同批终稿行，finish 五词原样——cr-1616）。
+// 收束批产唯一 run/settled（text 取同批终稿行，finish 五词原样）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { projectLedgerAppend, RUN_SETTLED_FRAME, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME } from '../src/ledger-projection.ts';
@@ -24,7 +24,7 @@ function fullRunBatches(): Array<Array<Record<string, unknown>>> {
     [
       { type: 'step/tool-call-result', run: 'r1', toolCallId: 'c1', result: { ok: true, output: '输出' }, durationMs: 30, timestamp: 2, seq: next() },
     ],
-    // 步 1：正文先行步（cr-946 相位序）
+    // 步 1：正文先行步（相位序）
     [
       { type: 'step/content', run: 'r1', step: 1, stepId: 'r1:1', text: '最终', timestamp: 3, seq: next() },
     ],
@@ -40,7 +40,7 @@ function fullRunBatches(): Array<Array<Record<string, unknown>>> {
   ];
 }
 
-describe('projectLedgerAppend（cr-976 投影层）', () => {
+describe('projectLedgerAppend（投影层）', () => {
   it('黄金对拍：帧序 ≡ 事件行序（帧携带 seq 严格单调，与日志行序一致）', () => {
     const batches = fullRunBatches();
     // 日志行序（append-only 全量）
@@ -60,7 +60,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(anchors).toEqual([2, 3, 4, 7]);
   });
 
-  it('run/settled：text 取同批终稿 message 行；finish 五词原样（cr-1616 不并词）；error 载 errorMessage→error', () => {
+  it('run/settled：text 取同批终稿 message 行；finish 五词原样（不并词）；error 载 errorMessage→error', () => {
     const ok = projectLedgerAppend(meta, [
       { type: 'message', role: 'agent', content: '终稿', run: 'r1', seq: 8 },
       { type: 'run-end', run: 'r1', finish: 'completed', runMs: 42, timestamp: 1, seq: 9 },
@@ -76,7 +76,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(err[0]!.args[0]).toMatchObject({ finish: 'error', text: '', error: '连接超时' });
   });
 
-  it('run/settled 收束词（cr-1616）：max-steps / veto / interrupted 原样入帧；缺席与词外表（含旧别名 stop · ok）落 error——不把未知猜成成功', () => {
+  it('run/settled 收束词：max-steps / veto / interrupted 原样入帧；缺席与词外表（含别名 stop · ok）落 error——不把未知猜成成功', () => {
     for (const word of ['max-steps', 'veto', 'interrupted']) {
       const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: word, timestamp: 3, seq: 13 }]);
       expect(f[0]!.args[0]).toMatchObject({ finish: word });
@@ -93,7 +93,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     }
   });
 
-  it('run/settled 带驱动信封 id（cr-1618）：run-end 行 envelopeId / inboundRequestIds 直通——入向通道收束兜底匹配键；行上缺席即帧上不带键', () => {
+  it('run/settled 带驱动信封 id：run-end 行 envelopeId / inboundRequestIds 直通——入向通道收束兜底匹配键；行上缺席即帧上不带键', () => {
     const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'veto', envelopeId: 'env-1', inboundRequestIds: ['env-1', 'env-2'], timestamp: 1, seq: 20 }]);
     expect(f[0]!.args[0]).toMatchObject({ finish: 'veto', envelopeId: 'env-1', inboundRequestIds: ['env-1', 'env-2'] });
     const bare = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1, seq: 21 }]);
@@ -101,7 +101,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(bare[0]!.args[0]).not.toHaveProperty('inboundRequestIds');
   });
 
-  it('run/settled 带 model / provider（cr-1775）：run-end 行直通；行上缺席即帧上不带键', () => {
+  it('run/settled 带 model / provider：run-end 行直通；行上缺席即帧上不带键', () => {
     const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', model: 'glm-5.4', provider: 'zhipu', timestamp: 1, seq: 22 }]);
     expect(f[0]!.args[0]).toMatchObject({ model: 'glm-5.4', provider: 'zhipu' });
     const bare = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', timestamp: 1, seq: 23 }]);
@@ -109,7 +109,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(bare[0]!.args[0]).not.toHaveProperty('provider');
   });
 
-  it('run/settled 带显式提交 + 投递契约回声（cr-1918 / cr-1944）：run-end 行 submission / deliverable 直通（宿主侧读者按 runDeliveryStateOf 判五态——无契约 / 载体缺席不读成「未提交」）；行上缺席即帧上不带键', () => {
+  it('run/settled 带显式提交 + 投递契约回声：run-end 行 submission / deliverable 直通（宿主侧读者按 runDeliveryStateOf 判五态——无契约 / 载体缺席不读成「未提交」）；行上缺席即帧上不带键', () => {
     const sub = { result: '答案 42', status: 'completed', artifacts: ['sandbox/out.md'] };
     const deliv = { kind: 'result', via: 'submit', carrierAbsent: true };
     const f = projectLedgerAppend(meta, [{ type: 'run-end', run: 'r1', finish: 'completed', submission: sub, deliverable: deliv, timestamp: 1, seq: 24 }]);
@@ -139,7 +139,7 @@ describe('projectLedgerAppend（cr-976 投影层）', () => {
     expect(projectLedgerAppend(meta, [{ type: 'future/thing', seq: 1 }])).toEqual([]);
   });
 
-  it('subcall 工具结果：subcall/name/arguments 随行（run_code 平铺卡数据面——D-1 全文内联）', () => {
+  it('subcall 工具结果：subcall/name/arguments 随行（run_code 平铺卡数据面——全文内联）', () => {
     const out = projectLedgerAppend(meta, [{
       type: 'step/tool-call-result', run: 'r1', toolCallId: 'r1#0', result: { ok: true },
       subcall: true, name: 'pwsh', arguments: '{"command":"ls"}', ts: 1, seq: 5,

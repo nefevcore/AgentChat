@@ -6,7 +6,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from '../src/index.ts';
 import * as toolsRow from 'ac-tools';
 
-// ---- 错误步保真（cr-1042）：LLM 流中途失败时的部分聚合照常入档 ----
+// ---- 错误步保真：LLM 流中途失败时的部分聚合照常入档 ----
 // chat() 对流中途失败（已产出内容）返回部分结果（aborted: true +
 // streamError），loop 据此：
 //   · 步记录入 steps + after-step 照发（journal 落盘——失败前已流出的
@@ -50,7 +50,7 @@ afterEach(async () => {
 
 const USER = (text: string): LlmMessage[] => [{ role: 'user', content: text }];
 
-describe('错误步保真（cr-1042）', () => {
+describe('错误步保真', () => {
   it('流中途失败（已产出内容）→ 部分思考/正文档 + error 收束带原因', async () => {
     const afterSteps: LoopStepRecord[] = [];
     const ctx = await boot(() => ({
@@ -119,9 +119,9 @@ describe('错误步保真（cr-1042）', () => {
     expect(result.error).toContain('ECONNRESET');
   });
 
-  // cr-1761：服务端流内截断——2026-12-15 实锤：GLM 推理 27s 后流终止，末步只有
-  // reasoning、无正文 / 无工具调用 / 无 usage，run 以 completed 收束 + 空终稿。
-  it('cr-1761 截断步经 ac-llm 收敛（aborted + streamError）→ error 收束带原因，思考入档', async () => {
+  // 服务端流内截断：推理 27s 后流终止，末步只有 reasoning、无正文 / 无工具调用 / 无 usage；
+  // 若不收敛会被当成 completed + 空终稿。
+  it('截断步经 ac-llm 收敛（aborted + streamError）→ error 收束带原因，思考入档', async () => {
     const ctx = await boot(() => ({
       stream: async function* (): AsyncIterable<LlmStreamChunk> {
         yield { delta: '', reasoning: '推演到一半，接下来写…' };
@@ -136,7 +136,7 @@ describe('错误步保真（cr-1042）', () => {
     expect(result.error).toContain('finish_reason=error');
   });
 
-  it('cr-1761 兜底：provider 未合成 aborted 但末步无正文/无工具/无 usage → 不按 completed（error 收束）', async () => {
+  it('兜底：provider 未合成 aborted 但末步无正文/无工具/无 usage → 不按 completed（error 收束）', async () => {
     let calls = 0;
     const ctx = await boot(() => ({
       stream: async function* (): AsyncIterable<LlmStreamChunk> {
@@ -153,7 +153,7 @@ describe('错误步保真（cr-1042）', () => {
     expect(result.steps[0].reasoning).toBe('想了想'); // 思考照常入档（会话事实）
   });
 
-  it('cr-1761 负例：带 usage 的正常纯文本收束仍是 completed（兜底不误伤）', async () => {
+  it('负例：带 usage 的正常纯文本收束仍是 completed（兜底不误伤）', async () => {
     const ctx = await boot(() => ({
       stream: async function* (): AsyncIterable<LlmStreamChunk> {
         yield { delta: '答' };

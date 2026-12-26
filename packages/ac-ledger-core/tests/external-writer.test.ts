@@ -1,4 +1,4 @@
-// cr-1438 ExternalLedgerWriter：外账本写入器纯库面
+// ExternalLedgerWriter：外账本写入器纯库面（开卷追加 / requestId 幂等 / 跨实例 seq 续接 / 尾窗扩 seed）
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -44,7 +44,7 @@ describe('ExternalLedgerWriter', () => {
     expect(lines.at(-1).seq).toBe(3);
   });
 
-  it('cr-1510：尾部 >32KB 无 seq 行时种子扩窗（tailMaxSeq 单源——与 LedgerWriter 同法）', async () => {
+  it('尾部 >32KB 无 seq 行时种子扩窗（tailMaxSeq 单源——与 LedgerWriter 同法）', async () => {
     const dir = path.join(ROOT, 'd4');
     fs.mkdirSync(dir, { recursive: true });
     const lines = [JSON.stringify({ type: 'session-header', version: 2, createdAt: 't', participants: ['a'], kind: 'agent' })];

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-settings/tests/settings-row.test.ts —— 前端行宿主半边
-// 验收（M27.2-2 出包之六：boot graph 声明〔base 阶段〕+ 卸载级联）
+// boot graph 声明（base 阶段）+ 卸载级联。
 //
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。
 // ============================================================
@@ -13,7 +13,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('M27.2 · ac-client-ui-settings 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-settings 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -32,7 +32,7 @@ describe('M27.2 · ac-client-ui-settings 宿主半边（零功能行——cr-111
 // order 轴 + slots/changed 响应式 + resolveTabProps 契约适配）
 // ------------------------------------------------------------
 
-describe('M27.2 · ac-client-ui-settings 数据面（页签解析）', () => {
+describe('ac-client-ui-settings 数据面（页签解析）', () => {
   it('entries → def 视图（order 轴）+ resolveTabProps（函数 props 与 base 合并，tab 优先）', async () => {
     const { createClient, setClientRuntime, resetClientRuntime } = await import('ac-client-runtime');
     const ctx = await createClient();
@@ -66,11 +66,11 @@ describe('M27.2 · ac-client-ui-settings 数据面（页签解析）', () => {
 });
 
 // ------------------------------------------------------------
-// client 半边数据面：设置左树节派生（sectionTree——2026-09-11 左树数据化：
+// client 半边数据面：设置左树节派生（sectionTree——
 // 席位条目 meta.section/meta.label → 平铺叶；壳零出厂叶硬编码）
 // ------------------------------------------------------------
 
-describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', () => {
+describe('ac-client-ui-settings 数据面（左树节派生）', () => {
   it('deriveSectionLeaves：meta.section/meta.label 映射 + 缺 label 回落节 id + 缺 section 弃置 + meta.description 节头说明随叶（缺省不带键）', async () => {
     const { deriveSectionLeaves } = await import('../client/sectionTree.ts');
     const c = { render: () => null };
@@ -91,7 +91,7 @@ describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', (
     ]);
   });
 
-  it('mergeSectionLeaves（cr-1757）：域行叶 ∪ 声明目录节叶——同 id 域行优先、order 同轴稳定合并、空说明不带键', async () => {
+  it('mergeSectionLeaves：域行叶 ∪ 声明目录节叶——同 id 域行优先、order 同轴稳定合并、空说明不带键', async () => {
     const { mergeSectionLeaves } = await import('../client/sectionTree.ts');
     const c = { render: () => null };
     const leaves = mergeSectionLeaves(
@@ -117,7 +117,7 @@ describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', (
     ]);
   });
 
-  it('分区随叶透传（cr-1771）：域行 meta.group / 节声明 group；缺省与词表外归 capability（不带键）', async () => {
+  it('分区随叶透传：域行 meta.group / 节声明 group；缺省与词表外归 capability（不带键）', async () => {
     const { deriveSectionLeaves, mergeSectionLeaves } = await import('../client/sectionTree.ts');
     const c = { render: () => null };
     const leaves = deriveSectionLeaves([
@@ -129,13 +129,13 @@ describe('2026-09-11 · ac-client-ui-settings 数据面（左树节派生）', (
     expect(leaves.map((l) => [l.id, l.group])).toEqual([
       ['agents', 'main'], ['pluginAssembly', 'system'], ['execution', undefined], ['permission', undefined],
     ]);
-    expect('group' in leaves[2]).toBe(false); // 最小形状：次级区叶不带键（与此前逐字段相同）
+    expect('group' in leaves[2]).toBe(false); // 最小形状：次级区叶不带键
     // 目录节叶同款透传——摘掉域行后的兜底叶仍落原区
     expect(mergeSectionLeaves([], [{ id: 'remote', label: '远程设备', order: 95, group: 'system' }]))
       .toEqual([{ id: 'remote', label: '远程设备', group: 'system' }]);
   });
 
-  it('groupSectionLeaves（cr-1771）：块序 = 常用 → 能力与行为 → 系统；块内保持传入序；空块不出现；未认领的叶落次级区', async () => {
+  it('groupSectionLeaves：块序 = 常用 → 能力与行为 → 系统；块内保持传入序；空块不出现；未认领的叶落次级区', async () => {
     const { groupSectionLeaves } = await import('../client/sectionTree.ts');
     expect(groupSectionLeaves([
       { id: 'exec', label: '命令与执行' }, // 缺省 → capability

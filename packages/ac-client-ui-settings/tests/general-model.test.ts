@@ -1,5 +1,5 @@
 // ============================================================
-// general-model.test.ts —— 声明驱动「通用」设置节的纯函数（cr-1684）
+// general-model.test.ts —— 声明驱动「通用」设置节的纯函数
 // 声明字段 → 控件映射 / 点路径取值 / 默认态判定 / 提交类型闸 / 行标签。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -12,7 +12,7 @@ import {
 const field = (over: Partial<GlobalConfigField>): GlobalConfigField =>
   ({ key: 'settings.x.k', label: 'x', type: 'string', ...over }) as GlobalConfigField;
 
-describe('cr-1684 · 声明字段 → 控件映射', () => {
+describe('声明字段 → 控件映射', () => {
   it('类型映射：number / enum→select / string→text / list·json·text→textarea / file→text', () => {
     expect(fieldMetaOf(field({ type: 'number', min: 0, step: 5, default: 10 })))
       .toEqual({ key: 'settings.x.k', label: 'x', description: '', type: 'number', min: 0, max: undefined, step: 5, placeholder: '缺省 10' });
@@ -41,13 +41,13 @@ describe('cr-1684 · 声明字段 → 控件映射', () => {
     expect(effectTextOf(field({ effect: 'restart' }))).toContain('重启后端');
   });
 
-  it('枚举候选文案（cr-1686）：enumLabels 为 label 单源；未覆盖的候选回落裸值', () => {
+  it('枚举候选文案：enumLabels 为 label 单源；未覆盖的候选回落裸值', () => {
     const meta = fieldMetaOf(field({ type: 'string', enum: ['allow', 'ask'], enumLabels: { allow: '沙箱内自动放行' }, default: 'ask' }));
     expect(meta.options).toEqual([{ label: '沙箱内自动放行', value: 'allow' }, { label: 'ask', value: 'ask' }]);
   });
 });
 
-describe('cr-1684 · 现值与默认态', () => {
+describe('现值与默认态', () => {
   const config = { settings: { fileSnapshots: { maxBytes: 0 }, 'permission-gate': { onAsk: 'allow' }, devMode: false } };
 
   it('valueAt：点路径取值（0 / false 是合法值；中途非对象 → undefined）', () => {
@@ -71,14 +71,14 @@ describe('cr-1684 · 现值与默认态', () => {
     expect(isNonDefault(config, same)).toBe(false);
   });
 
-  it('parseCommit text 型（cr-1764）：空 / 全空白 = 删键回落（不写 ""——否则 isSet 亮左条与「回落」相反）；非空原样保留换行；string 型空串仍 = 写 ""（既有清除语义）', () => {
+  it('parseCommit text 型：空 / 全空白 = 删键回落（不写 ""——否则 isSet 亮左条与「回落」相反）；非空原样保留换行；string 型空串仍 = 写 ""（清除语义）', () => {
     expect(parseCommit(field({ type: 'text' }), '')).toEqual({ kind: 'clear' });
     expect(parseCommit(field({ type: 'text' }), '  \n  ')).toEqual({ kind: 'clear' });
     expect(parseCommit(field({ type: 'text' }), '第一行\n第二行')).toEqual({ kind: 'value', value: '第一行\n第二行' });
     expect(parseCommit(field({ type: 'string' }), '')).toEqual({ kind: 'value', value: '' }); // 不波及 string
   });
 
-  it('isDefaultState（cr-1763）：键缺席且有声明缺省 = 走兜底（枚举 / 布尔无 placeholder，徽章标识）；显式写了缺省值不算', () => {
+  it('isDefaultState：键缺席且有声明缺省 = 走兜底（枚举 / 布尔无 placeholder，徽章标识）；显式写了缺省值不算', () => {
     expect(isDefaultState(config, field({ key: 'settings.fileSnapshots.maxAgeDays', type: 'number', default: 30 }))).toBe(true);
     expect(isDefaultState(config, field({ key: 'settings.nope.onAsk', type: 'string', enum: ['ask'], default: 'ask' }))).toBe(true);
     expect(isDefaultState(config, field({ key: 'settings.nope.list', type: 'list' }))).toBe(false); // 无声明缺省：留空本身就是语义，不是「兜底」
@@ -101,13 +101,13 @@ describe('cr-1684 · 现值与默认态', () => {
   });
 });
 
-describe('cr-1686 · 控件绑定值（controlValueOf）——下拉回显跟随落盘值', () => {
+describe('控件绑定值（controlValueOf）——下拉回显跟随落盘值', () => {
   const select = field({ key: 'settings.permission-gate.onAsk', type: 'string', enum: ['allow', 'ask', 'deny'], default: 'ask' });
   const num = field({ key: 'settings.fileSnapshots.maxBytes', type: 'number', default: 2097152 });
   const config = { settings: { 'permission-gate': { onAsk: 'allow' }, fileSnapshots: { maxBytes: 0 } } };
 
   it('即时型（下拉）绑现值本体：已设置 = 落盘值；未设置 = undefined（SettingField 回落声明缺省）', () => {
-    expect(controlValueOf(select, config, {})).toBe('allow'); // 曾恒绑 undefined——写成功而下拉永显缺省
+    expect(controlValueOf(select, config, {})).toBe('allow'); // 绑落盘值——若恒绑 undefined 则写成功而下拉永显缺省
     expect(controlValueOf(select, {}, {})).toBeUndefined();
   });
 
@@ -118,7 +118,7 @@ describe('cr-1686 · 控件绑定值（controlValueOf）——下拉回显跟随
   });
 });
 
-describe('cr-1684 · 提交类型闸（parseCommit）', () => {
+describe('提交类型闸（parseCommit）', () => {
   it('number：空 = 清空（删键，不是 0）；非数 / 越界拒绝；范围内通过', () => {
     const f = field({ type: 'number', min: 0, max: 10, step: 1 });
     expect(parseCommit(f, '')).toEqual({ kind: 'clear' });
@@ -167,10 +167,10 @@ describe('行标签（rowLabelOf）', () => {
   it('单字段组且组名 ≠ 字段名 → 组名作前缀；组名与字段名相同 / 多字段组 → 不带前缀', () => {
     expect(rowLabelOf(groups[0]!, groups[0]!.fields[0]!)).toBe('开发者模式'); // 单字段组、同名：无前缀
     expect(rowLabelOf(groups[1]!, groups[1]!.fields[0]!)).toBe('权限审批 · 工具需审批时的缺省处置');
-    expect(rowLabelOf(groups[2]!, groups[2]!.fields[0]!)).toBe('时区'); // 原组双字段：无前缀
+    expect(rowLabelOf(groups[2]!, groups[2]!.fields[0]!)).toBe('时区'); // 组内双字段：无前缀
   });
 
-  it('组名与所在节同名（cr-1757）：不加前缀——节头已是该词，行内「权限审批 · …」冗余', () => {
+  it('组名与所在节同名：不加前缀——节头已是该词，行内「权限审批 · …」冗余', () => {
     expect(rowLabelOf(groups[1]!, groups[1]!.fields[0]!, '权限审批')).toBe('工具需审批时的缺省处置');
     expect(rowLabelOf(groups[1]!, groups[1]!.fields[0]!, '通用')).toBe('权限审批 · 工具需审批时的缺省处置'); // 节名不同：仍加
   });

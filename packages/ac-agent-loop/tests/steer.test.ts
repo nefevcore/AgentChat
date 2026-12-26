@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agent-loop M9：steer 注入 / started 通知事件 / interrupted 中断
+// ac-agent-loop：steer 注入 / started 通知事件 / interrupted 中断
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -77,7 +77,7 @@ afterEach(async () => {
 
 const USER = (text: string): LlmMessage[] => [{ role: 'user', content: text }];
 
-describe('steer 注入（Service 方法，ADR-1）', () => {
+describe('steer 注入（Service 方法，非事件）', () => {
   it('run 中注入 → 下一步消息含注入内容；run 结束后队列回收', async () => {
     const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'steer_now', '{}') };
     const s2: Script = { calls: [], chunks: () => textChunks('完成') };
@@ -100,7 +100,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(2);
     const contents = s2.calls[0].messages.map((m) => m.content);
-    expect(contents).toContain(wrapSystemReminder('中途插入指令')); // cr-1101：消费点统一包裹
+    expect(contents).toContain(wrapSystemReminder('中途插入指令')); // 消费点统一包裹
     // run 已收束 → 同地址无活跃 run
     expect(ctx.agentLoop.steer('a1', { role: 'user', content: '迟到的' })).toBe(false);
   });
@@ -128,7 +128,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(s2.calls[0].messages.map((m) => m.content)).toContain(wrapSystemReminder('等等，还有一件事'));
   });
 
-  it('cr-971/cr-1251 消费点事件：inject-consumed 在注入并入下一步请求的边界发出（不在受理时）', async () => {
+  it('消费点事件：inject-consumed 在注入并入下一步请求的边界发出（不在受理时）', async () => {
     const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'probe_tool', '{}') };
     const s2: Script = { calls: [], chunks: () => textChunks('完成') };
     const { ctx } = await boot([s1, s2]);
@@ -202,16 +202,16 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(ctx.agentLoop.steer('a1', { role: 'user', content: 'x' })).toBe(false);
   });
 
-  // ---- D3（2026-08-31 审计）：收尾窗口吞消息 ----
+  // ---- 收尾窗口吞消息：收束判定后注入一律拒绝 ----
 
-  it('D3 回归：收束封口——transform-run 窗口内 steer 返回 false（回落 next-run，不 ack 后丢弃）', async () => {
+  it('收束封口：transform-run 窗口内 steer 返回 false（回落 next-run，不 ack 后丢弃）', async () => {
     const s1: Script = { calls: [], chunks: () => textChunks('done') };
     const { ctx } = await boot([s1]);
     const late: boolean[] = [];
     const dropped: number[] = [];
     ctx.on('loop/transform-run', (payload, next) => {
-      // 收束判定已过（自然 stop）→ 迟到注入不再受理（此前 true + ack
-      // 已注入 → finally 删队列，本轮永不消费）
+      // 收束判定已过（自然 stop）→ 迟到注入返回 false：若受理并 ack，
+      // finally 删队列时这轮注入仍被丢弃、永不消费
       late.push(ctx.agentLoop.steer('a1', { role: 'user', content: '迟到' }));
       return next();
     });
@@ -227,7 +227,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(dropped).toEqual([]); // 拒绝的注入不进残余观测
   });
 
-  it('D3 回归：before-run veto 窗口的已入队注入 → loop/steer-dropped 观测（不重投）', async () => {
+  it('before-run veto 窗口的已入队注入 → loop/steer-dropped 观测（不重投）', async () => {
     const s1: Script = { calls: [], chunks: () => textChunks('不应出现') };
     const { ctx } = await boot([s1]);
     const dropped: Array<{ message: LlmMessage; sender?: string; source?: string }> = [];
@@ -258,13 +258,10 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(s1.calls).toHaveLength(0);
   });
 
-  // cr-1946：一步即收束的 run（submit 即停 / max-steps / 模型自然停）——steer 受理成功
-  // 但没有下一个模型步消费它：此前随 finally 的 dropped 只发观测、零订阅方 = 黑洞
-  //（真机 2026-12-22：inbound 结束通知 steer 进归档整理轮从未被消费）。
-  // cr-1946：submit 收束（一步即停——真机形态：归档整理轮 tools.session_digest 提交即 break）
-  // 不看 pendingSteer：工具执行期间受理的 steer 没有下一个模型步消费。此前随 finally 的 dropped
-  // 只发观测、零订阅方 = 黑洞。改：封口时仍在队列的注入 → loop/steer-leftover（订阅方转投）。
-  it('cr-1946：submit 收束前受理的 steer 未消费 → loop/steer-leftover 转投（载荷带 requestId）；不再走 steer-dropped', async () => {
+  // 一步即收束的 run（submit 即停 / max-steps / 模型自然停）里，工具执行期间受理的 steer
+  // 没有下一个模型步消费。封口时仍在队列的注入转投 loop/steer-leftover（订阅方负责转投）；
+  // steer-dropped 只发观测，零订阅方即黑洞。
+  it('submit 收束前受理的 steer 未消费 → loop/steer-leftover 转投（载荷带 requestId）', async () => {
     const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'do_submit', '{}') };
     const { ctx } = await boot([s1]);
     const leftover: Array<{ message: LlmMessage; requestId?: string }> = [];
@@ -292,7 +289,7 @@ describe('steer 注入（Service 方法，ADR-1）', () => {
     expect(dropped).toEqual([]); // 已转投——不走 dropped 残余观测
   });
 
-  it('cr-1946 对照：自然收束步之后仍有 steer → 追加一步消费（既有语义不变），无 leftover', async () => {
+  it('对照：自然收束步之后仍有 steer → 追加一步消费（既有语义不变），无 leftover', async () => {
     const s1: Script = { calls: [], chunks: () => textChunks('先回答一半') };
     const s2: Script = { calls: [], chunks: () => textChunks('补充完成') };
     const { ctx } = await boot([s1, s2]);
@@ -349,7 +346,7 @@ describe('loop/run-started 与 loop/step-started（emit 通知）', () => {
   });
 });
 
-describe('finish:interrupted（ADR-2 最小中断方案）', () => {
+describe('finish:interrupted（最小中断方案）', () => {
   it('预中止 signal → 零步收尾，finish interrupted + interruptReason', async () => {
     const s1: Script = { calls: [], chunks: () => textChunks('不应出现') };
     const { ctx } = await boot([s1]);
@@ -411,8 +408,7 @@ describe('finish:interrupted（ADR-2 最小中断方案）', () => {
 
   it('LLM 流中段 abort 抛错（fetch AbortError 形态）→ interrupted 而非 error', async () => {
     // subagent 看门狗超时直达传输层：fetch abort 抛 AbortError——signal
-    // 已中止即中断，不落 error（此前误标 error:"This operation was
-    // aborted"，ac-subagent 据此错报终态）
+    // 已中止即判中断、不落 error（误标 error 会让 ac-subagent 错报终态）
     const { ctx } = await boot([]);
     ctx.llm.register('aborting', () => ({
       stream: async function* (input: { signal?: AbortSignal }) {
@@ -441,7 +437,7 @@ describe('finish:interrupted（ADR-2 最小中断方案）', () => {
 
 });
 
-describe('steer replay 分档（cr-1104 注册制）', () => {
+describe('steer replay 分档（注册制）', () => {
   it('meta.replay=original → 消费点不包裹（裸文进数组）；缺省包裹', async () => {
     const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'steer_decl', '{}') };
     const s2: Script = { calls: [], chunks: () => textChunks('完成') };
@@ -456,7 +452,7 @@ describe('steer replay 分档（cr-1104 注册制）', () => {
     });
     await ctx.agentLoop.run({ agent: 'a1', model: 'mock-1', messages: USER('开始'), conversationId: 'a1' });
     const contents = s2.calls[0]!.messages.map((m) => m.content);
-    expect(contents).toContain('裸文注入'); // cr-1104:声明 original 裸文
+    expect(contents).toContain('裸文注入'); // 声明 original = 裸文
     expect(contents).toContain(wrapSystemReminder('缺省注入')); // 缺省 wrapper
   });
 });

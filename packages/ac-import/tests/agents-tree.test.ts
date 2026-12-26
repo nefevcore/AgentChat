@@ -10,16 +10,16 @@ beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-import-tree-'));
 });
 
-describe('convertConfig（tags→rows + 结构化档位换轨）', () => {
-  it('装载词展开为行引用；档位词丢弃（cr-1082）/tc-* 换轨 toolMode；行内档位归 levels', () => {
+describe('convertConfig：tags 转为 rows + 档位结构化', () => {
+  it('装载词展开为行引用；档位词丢弃；tc-* 转 toolMode；行内档位归 levels', () => {
     const out = convertConfig('a', {
       id: 'a',
       tags: ['shell', 'web', 'fs', 'full-access', 'tc-programmatic', 'observe', 'manipulate', 'admin'],
     });
     expect(out.rows).toEqual(expect.arrayContaining(['shell-tools', 'web-tools', 'fs-tools', 'fs-search']));
-    expect(out.access).toBeUndefined(); // cr-1082：access 档位词丢弃（轴退役）
+    expect(out.access).toBeUndefined(); // access 档位词丢弃
     expect(out.toolMode).toBe('tc-programmatic');
-    expect(out.tags).toBeUndefined(); // cr-953：tags 键输出恒删
+    expect(out.tags).toBeUndefined(); // tags 键输出恒删
     expect(out.levels).toEqual({
       browser: 'manipulate', // 层级取最高
       collab: 'admin',
@@ -30,7 +30,7 @@ describe('convertConfig（tags→rows + 结构化档位换轨）', () => {
     expect(() => convertConfig('a', { id: 'a', tags: ['no-such-tag'] })).toThrow(/未知词/);
   });
 
-  it('已退役 issue-report 旧 tag 吞掉不失败（cr-1793 fail-soft）', () => {
+  it('issue-report 旧 tag 吞掉不失败（fail-soft）', () => {
     const out = convertConfig('a', { id: 'a', tags: ['issue-report'] });
     expect(out).toEqual({ id: 'a' });
   });
@@ -41,7 +41,7 @@ describe('convertConfig（tags→rows + 结构化档位换轨）', () => {
     expect(out.tags).toBeUndefined();
   });
 
-  it('旧 tools 在场 = 并集落 rows 键（点名单不被换轨收窄）', () => {
+  it('tools 字段在场（legacy 形态）= 与装载行并集落 rows 键（点名单不被收窄）', () => {
     const out = convertConfig('a', { id: 'a', tags: ['infra'], tools: ['fs_read'] });
     expect(out.rows).toEqual(expect.arrayContaining(['fs_read', 'math']));
   });
@@ -58,7 +58,7 @@ describe('importAgentsTree（树域迁移）', () => {
     const target = path.join(tmp, 'target');
     const r1 = importAgentsTree(path.join(tmp), target);
     expect(r1).toEqual([{ agentId: 'demo', configConverted: true, entriesMoved: 1, identityFilesCopied: 2 }]);
-    expect(fs.existsSync(path.join(target, 'agents/demo/agent.patch.yml'))).toBe(true); // cr-1036 批3：v3 写口（config.json 产线退役）
+    expect(fs.existsSync(path.join(target, 'agents/demo/agent.patch.yml'))).toBe(true); // v3 写口：agent.patch.yml（不产出 config.json）
     expect(fs.existsSync(path.join(target, 'agents/demo/entries/todo.json'))).toBe(true);
     expect(fs.existsSync(path.join(target, 'agents/demo/AGENT.md'))).toBe(true);
     // 幂等重入：二跑零新增
@@ -69,11 +69,9 @@ describe('importAgentsTree（树域迁移）', () => {
   });
 });
 
-// cr-973（cr-972 第一刀）：viewer 物化账本退役——projectUserLedger(s)
-// 随 user-projection.ts 删除（终稿层 = ac-ledger projectUserReplay 读时
-// 投影，导入不再物化 viewer/sessions；投影语义回归锁见
-// packages/ac-ledger/tests/project.test.ts）。
-describe('importSession 幂等护栏（cr-547 全内容比对）', () => {
+// user 终稿层 = ac-ledger projectUserReplay 读时投影，导入不物化 viewer/sessions；
+// 投影语义由 packages/ac-ledger/tests/project.test.ts 锁定。
+describe('importSession 幂等护栏（全内容比对）', () => {
   it('同 uuid 不同内容 fail-loud（双位分叉形态）', () => {
     const target = path.join(tmp, 'target');
     const mk = (dir: string, text: string) => {

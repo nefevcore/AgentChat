@@ -1,10 +1,10 @@
 // ============================================================
-// probe.test.ts —— activation 持有者能力探针（cr-1255 三因子 ③）
+// probe.test.ts —— activation 持有者能力探针
 //
 // probeActivationHolder：connect transportHint 发 probe 帧核对 bootId。
 // 证真（null）/ 证死（凭据串）两态；不授权接管（装配窗口的真壳尚无
 // socket，无应答 ≠ 死——授权即双壳 split-brain，接管权威归 lock.ts
-// 证死因子）。数据根恒 sandbox（红线）。
+// 的证死因子）。数据根恒 sandbox（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -16,7 +16,7 @@ const ROOT = path.join('sandbox', 'test-probe-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('probeActivationHolder（cr-1255）', () => {
+describe('probeActivationHolder', () => {
   it('真持有者在听且应答 bootId 匹配 → 证真（null）', async () => {
     const address = socketPathFor(path.resolve(ROOT), 'a1');
     const server = await listenIpc(address, (payload) => {

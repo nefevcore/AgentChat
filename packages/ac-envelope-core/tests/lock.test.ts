@@ -1,5 +1,5 @@
 // ============================================================
-// activation.lock 单测（M1.3 验收）：双进程互斥 / 死进程放锁 /
+// activation.lock 单测：双进程互斥 / 死进程放锁 /
 // 陈锁接管（stale-<bootId> 只留 1 个）/ 幂等释放 / 损坏锁自愈
 // 数据根纪律：测试数据根恒 sandbox/ 下独立目录
 // ============================================================
@@ -83,9 +83,9 @@ describe('activation.lock：单进程语义', () => {
 });
 
 
-// cr-1255 持有者裁决：pid 存活不再单证（Windows pid 复用后 isAlive 恒真，
-// Agent 永久锁死——writer 实测 12h）。接管权威 = pid 死 ∨ 心跳租约超限。
-describe('activation.lock：持有者裁决（cr-1255）', () => {
+// 持有者裁决：pid 存活不单证（Windows pid 复用后 isAlive 恒真，会永久锁死）；
+// 接管权威 = pid 死 ∨ 心跳租约超限。
+describe('activation.lock：持有者裁决', () => {
   it('pid 复用现场：pid 活（复用假象）但租约超限 → 接管（根因回归）', () => {
     const dir = nextDir();
     acquireActivationLock(dir, info(process.pid, 'dead-gen')); // pid = 本测试进程 = 活（模拟复用给无关进程）
@@ -120,8 +120,8 @@ describe('activation.lock：持有者裁决（cr-1255）', () => {
     expect(fs.existsSync(path.join(dir, 'activation.lock.stale-old-gen'))).toBe(true);
   });
 });
-// 真子进程验收（plan 验收：双进程互斥 / 死进程放锁）
-describe('activation.lock：跨进程验收', () => {
+// 真子进程：双进程互斥 / 死进程放锁
+describe('activation.lock：跨进程', () => {
   it('活子进程持锁 → 主进程 refused；子进程死后 → 接管成功', async () => {
     const dir = nextDir();
     // 子进程：获取锁后挂住，stdout 通告就绪

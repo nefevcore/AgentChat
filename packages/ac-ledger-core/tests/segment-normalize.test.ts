@@ -1,12 +1,12 @@
 // ============================================================
-// segment-normalize.test.ts —— 段行 → v2 事件行等价性（cr-1306）
+// segment-normalize.test.ts —— 段行 → v2 事件行等价性
 //
 // 判据：同一 run 的 foldStepsOf 产出语义恒等——聚合直通路径（段行在场）
 // vs 事件重建路径（归一化后）。比对面 = 渲染消费的步投影字段：content /
 // reasoning / textBeforeTools / toolCalls（id/name/arguments/result/subcall/
 // durationMs）/ aborted / reasoningMs / textMs / elapsedMs / usage / stepId / ts。
 // **seq 显式豁免**：归一化 = 整文件原子重写，seq 按最终文件序重分配（writer
-// 语义）；原 seq 的直播配对语义（cr-772 B2）只对在途 run 有意义。
+// 语义）；seq 的直播配对语义只对在途 run 有意义。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { domainFactsOf } from '../src/events-core.ts';
@@ -64,7 +64,7 @@ function canon(steps: ProjectedStep[]): string {
   return steps.map((s) => JSON.stringify(norm(s))).join('\n');
 }
 
-describe('段行 → v2 事件行等价（cr-1306）', () => {
+describe('段行 → v2 事件行等价', () => {
   it('思考 + 正文 + 工具调用（含结果）：步投影恒等', () => {
     const steps: ProjectedStep[] = [{
       content: '最终答案', reasoning: '先想一下', ts: 1000, seq: 10, reasoningMs: 500,

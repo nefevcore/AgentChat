@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // ============================================================
 // client/TokenUsagePanelHost.vue —— usage 域 aux 选区宿主
-//（P2：Token 用量 = 辅助侧边栏选区之一——panel 形态上下布局，
-//  图表常驻可监视；cr-30 后是 TokenUsage 唯一形态）
+//（Token 用量 = 辅助侧边栏选区之一——panel 形态上下布局，
+//  图表常驻可监视；也是 TokenUsage 唯一形态）
 //
 // active() 谓词住行注册面（auxIntent 意图——见 index.ts 意图通道）；
 // keepAlive 语义：选区让位不卸载（图表/筛选状态保留），由

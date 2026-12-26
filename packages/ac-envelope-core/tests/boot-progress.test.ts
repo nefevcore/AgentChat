@@ -1,6 +1,5 @@
 // ============================================================
-// boot-progress.test.ts —— boot 进度文件读写（cr-1125 批 1：
-// shell-protocol-off-stdio-plan §2.1 落盘承接形态）
+// boot-progress.test.ts —— boot 进度文件读写（落盘承接形态正本：shell-protocol-off-stdio-plan §2.1）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -8,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { readBootProgress, writeBootProgress, BOOT_PROGRESS_FILE } from '../src/index.ts';
 
-describe('boot-progress 读写纯库（cr-1125）', () => {
+describe('boot-progress 读写纯库', () => {
   it('写入后可回读全量字段', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-bp-'));
     writeBootProgress(dir, {

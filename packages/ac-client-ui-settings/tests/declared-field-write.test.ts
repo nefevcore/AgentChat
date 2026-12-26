@@ -2,12 +2,10 @@
 // declared-field-write.test.ts —— 声明字段写入与落点的全仓对账门
 //
 // 声明字段（ac.globalConfig）的面板写入只有一份实现（DeclaredConfigField），
-// 实例级配置项按组 section 路由到设置节（通用 / 域节，cr-1757；字段级路由
-// cr-1698 退役），本门把回流拦在测试期：
-//   ① 设置节组件不得各自直连声明键写 API（两处各写一份迟早走散；既有域节的
-//      内联编辑器随 cr-1757 退役——ui-remote 不再直连 config/set）；
-//   ② 字段级 section 仍退役；组级 section 必指向节目录内的节（缺叶 = 该组不可达）；
-//      落点分布锁（用户裁决 cr-1757）；
+// 实例级配置项按组 section 路由到设置节（通用 / 域节；字段级路由不设），
+// 本门把回流拦在测试期：
+//   ① 设置节组件不得各自直连声明键写 API（两处各写一份迟早走散；ui-remote 不直连 config/set）；
+//   ② 字段级 section 不得出现；组级 section 必指向节目录内的节（缺叶 = 该组不可达）；落点分布锁；
 //   ③ 「默认会话设置」节只有新会话初值，不消费声明目录。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -39,43 +37,42 @@ describe('声明字段写入与落点对账门', () => {
     expect(row.match(/setConfigKey\(/g)).toHaveLength(2);
     expect(row.match(/deleteConfigKey\(/g)).toHaveLength(2);
     expect(section).toContain('<DeclaredConfigField');
-    // 既有域节的内联编辑器随 cr-1757 退役：声明键 settings.remoteLink.* 只经共用件写
+    // 声明键 settings.remoteLink.* 只经共用件写，域节不得内联编辑
     expect(read('packages/ac-client-ui-remote/client/RemoteDevices.vue')).not.toContain("'config/set'");
   });
 
-  it('② 字段级 section 仍退役（cr-1698）；组级 section 必指向节目录内的节 + 落点分布锁（cr-1757）+ 派生组 ↔ 单元组一一对应（cr-1760）', () => {
+  it('② 字段级 section 不得出现；组级 section 必指向节目录内的节 + 落点分布锁 + 派生组 ↔ 单元组一一对应', () => {
     const routedFields = catalog.flatMap((g) => g.fields).filter((f) => 'section' in f).map((f) => f.key);
     expect(routedFields, '字段仍带 section：' + routedFields.join('；')).toEqual([]);
     const sectionIds = new Set(sections.map((s) => s.id));
     const orphans = catalog.filter((g) => g.section !== undefined && !sectionIds.has(g.section)).map((g) => g.id + ' → ' + g.section);
     expect(orphans, '组指向未声明节：' + orphans.join('；')).toEqual([]);
-    // 落点分布 = 用户裁决：通用只留开发者模式 + 时区（跨域项）；域组各归其节；单元字段派生组
-    // 按单元组 section 路由（cr-1763：原「Agent 行为」目录派生节退役，单元按域各归——命令执行 /
-    // 程序化执行 → 命令与执行；记忆 → 记忆归档；技能 → 技能；ISSUE 节已随 issue-tools 退役 cr-1794）
+    // 落点分布：通用只留开发者模式 + 时区（跨域项）；域组各归其节；单元字段派生组
+    // 按单元组 section 路由（命令执行 / 程序化执行 → 命令与执行；记忆 → 记忆归档；技能 → 技能）
     const unitIds = new Set(units.map((u) => u.unit));
     expect(catalog.filter((g) => g.section === undefined).map((g) => g.id).sort()).toEqual(['devMode', 'timers']);
     expect(Object.fromEntries(catalog.filter((g) => g.section !== undefined && !unitIds.has(g.id)).map((g) => [g.id, g.section]))).toEqual({
       fileSnapshots: 'files', fileVersions: 'files', fsSource: 'files',
       archive: 'archive', inbound: 'inbound', remoteLink: 'remote',
-      alerts: 'alerts', // cr-1984 内部告警枢轴组
+      alerts: 'alerts', // 内部告警组
     });
     expect(Object.fromEntries(units.map((u) => [u.unit, u.section]))).toEqual({
       'permission-gate': 'permission', mcp: 'mcp',
       'shell-tools': 'execution', memory: 'archive', skill: 'skill', 'run-code': 'execution',
-      group: 'collab', subagent: 'collab', 'fs-tools': 'files', // cr-1764 补齐
-      browser: 'browser', // cr-1798 连接模式
-      'auto-title': 'auxModels', // cr-1981 会话命名模型；cr-1987 独立「辅助模型」节（model 型字段 + 池模型下拉）
+      group: 'collab', subagent: 'collab', 'fs-tools': 'files',
+      browser: 'browser', // 连接模式
+      'auto-title': 'auxModels', // 会话命名模型 → 独立「辅助模型」节（model 型字段 + 池模型下拉）
     });
 
-    // cr-1764 键名统一：陈旧写档位全局层此前住 fileVersions 组（与 Agent 层 fs-tools 键名分叉）——现只走 fs-tools 单元派生组
+    // 陈旧写档位全局层住 fileVersions 组、Agent 层住 fs-tools 派生组：两处键名不得分叉
     expect(catalog.find((g) => g.id === 'fileVersions')!.fields.map((f) => f.key)).toEqual(['settings.fileVersions.maxBytes']);
     expect(catalog.find((g) => g.id === 'fs-tools')!.fields.map((f) => f.key)).toEqual(['settings.fs-tools.versioning']);
-    // 声明跟随名字锚（cr-1764 用户裁决）：fs-tools 声明住 ac-fs-tools、缺省常量本地声明（不跨包引 ac-file-snapshots
+    // 声明跟随名字锚：fs-tools 声明住 ac-fs-tools、缺省常量本地声明（不跨包引 ac-file-snapshots
     // ——伴生装配不入 deps）；与消费方兜底常量的相等在此对账，防两处走散
     expect(catalog.find((g) => g.id === 'fs-tools')!.owner).toBe('ac-fs-tools');
     expect(read('packages/ac-fs-tools/src/defaults.ts')).toContain("DEFAULT_VERSIONING = 'strict'");
     expect(read('packages/ac-file-snapshots/src/versions.ts')).toMatch(/export const DEFAULT_VERSIONING: VersioningMode = 'strict'/);
-    // web-tools per-Agent 读取面退役（cr-1764 用户裁决不复活）：存量 settingsOf(…, 'web-tools') 与形状接口一并清
+    // web-tools 无 per-Agent 读取面：settingsOf(…, 'web-tools') 与形状接口不得存在
     const web = read('packages/ac-web-tools/src/index.ts');
     expect(web).not.toContain("settingsOf(call.agentId, 'web-tools')");
     expect(web).not.toContain('WebToolsSettings');
@@ -92,21 +89,21 @@ describe('声明字段写入与落点对账门', () => {
       ['execution', '命令与执行'], ['auxModels', '辅助模型'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
       ['skill', '技能'], ['browser', '浏览器'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['alerts', '内部告警'], ['remote', '远程设备'],
 
-    ]); // inbound 22 避模型管理叶撞值（cr-1764 评审 P3）——排 mcp(21) 之后是接受的代价；llmPools 节声明随 cr-1987 退役（模型管理叶由域行派生，cr-1981 的兜底声明只为 auto-title 派生组而立）
+    ]); // inbound 取 22 避模型管理叶撞值——排 mcp(21) 之后是接受的代价；auxModels 节只为 auto-title 派生组而立（模型管理叶由域行派生）
     expect(sections.find((s) => s.id === 'execution')!.owners).toEqual(['ac-shell-tools']); // 节声明由一包出，其余单元组只指 section
     expect(sections.find((s) => s.id === 'collab')!.owners).toEqual(['ac-messaging-tools']);
     expect(catalog.filter((g) => g.section === 'archive').map((g) => g.id)).toEqual(['archive', 'memory']); // 记忆时间线并入记忆归档节
   });
 
-  it('③ 单元字段写入只有共用件一份实现（cr-1760）：Agent 面板组件不得直连 agents/update-config 写声明单元键；agentConfig 组内 onAsk 值域与门声明同源', () => {
+  it('③ 单元字段写入只有共用件一份实现：Agent 面板组件不得直连 agents/update-config 写声明单元键；agentConfig 组内 onAsk 值域与门声明同源', () => {
     const pane = read('packages/ac-client-ui-agents/client/AgentPane.vue');
-    // 审批行改声明渲染后：AgentPane 不得自持审批词面（agentVocab 的 AGENT_APPROVALS 随之退役）
+    // 审批行由声明目录渲染：AgentPane 不得自持审批词面（词面单源在 agentConfig 声明）
     expect(pane).not.toContain('AGENT_APPROVALS');
     expect(pane).not.toContain('approvalSelectOptions');
     // Agent scope 是草稿模型：声明单元键的唯一读口 = rosterApi getAgentConfig 物化 raw.units、唯一写口 =
     // saveAgentConfig 的 units diff → patch.settings——面板组件只改草稿（setUnitKey），不直连写 RPC
     expect(pane).not.toContain("'agents/update-config'");
-    // cr-1803：渲染器下沉 ui-settings（DeclaredUnitFields——agent / workspace 两个 scope 共用），同样不得直连写 RPC
+    // 渲染器在 ui-settings（DeclaredUnitFields——agent / workspace 两个 scope 共用），同样不得直连写 RPC
     expect(read('packages/ac-client-ui-settings/client/components/DeclaredUnitFields.vue')).not.toContain("'agents/update-config'");
     expect(read('packages/ac-client-ui-settings/client/components/DeclaredUnitFields.vue')).not.toContain("'/api/workspaces'");
     const roster = read('packages/ac-client-ui-agents/client/rosterApi.ts');
@@ -118,7 +115,7 @@ describe('声明字段写入与落点对账门', () => {
     expect(vocab).not.toContain('AGENT_APPROVALS');
   });
 
-  it('④ 「默认会话设置」节只有新会话初值：不消费声明目录（实例级配置项按 section 路由到通用 / 域节，cr-1757）', () => {
+  it('④ 「默认会话设置」节只有新会话初值：不消费声明目录（实例级配置项按 section 路由到通用 / 域节）', () => {
     const session = read('packages/ac-client-ui-conversation/client/SessionDefaultsSection.vue');
     expect(session).not.toContain('DeclaredConfigField');
     expect(session).not.toContain('getGlobalConfigSchema');

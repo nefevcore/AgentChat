@@ -1,4 +1,4 @@
-// submit.test.ts —— cr-1918 显式提交：工具结果带 submit 键 → run 就此收束
+// submit.test.ts —— 显式提交：工具结果带 submit 键 → run 就此收束
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import type { LlmChatInput, LlmMessage, LlmStreamChunk } from 'ac-llm';
@@ -89,7 +89,7 @@ function registerSubmit(ctx: Context) {
   });
 }
 
-describe('cr-1918 显式提交', () => {
+describe('显式提交', () => {
   it('submit ok → 不进下一模型步；finish completed；text = 提交正文（末步旁白不混入）；submission 携带', async () => {
     const s1: Script = { calls: [], chunks: () => callWithTextChunks('c1', 'submit', '{"result":"答案 42","status":"completed"}', '我来提交') };
     const s2: Script = { calls: [], chunks: () => textChunks('不该被调用') };
@@ -100,7 +100,7 @@ describe('cr-1918 显式提交', () => {
     expect(result.steps).toHaveLength(1);
     expect(result.finish).toBe('completed');
     expect(result.text).toBe('答案 42');
-    // cr-1931：via = 产出 submit 键的调用名（loop 盖章，载体不设）
+    // via = 产出 submit 键的调用名（loop 盖章，载体不设）
     expect(result.submission).toEqual({ result: '答案 42', status: 'completed', via: 'submit' });
     // 无契约的 run：deliverable / carrierAbsent 皆缺席
     expect(result.deliverable).toBeUndefined();
@@ -124,7 +124,7 @@ describe('cr-1918 显式提交', () => {
     expect(s3.calls).toHaveLength(0);
   });
 
-  it('cr-1940：ok:false 的宿主结果带 submit 键（run_code 程序失败冒泡）→ 仍取提交收束；程序错误如实入步记录', async () => {
+  it('ok:false 的宿主结果带 submit 键（run_code 程序失败冒泡）→ 仍取提交收束；程序错误如实入步记录', async () => {
     const s1: Script = { calls: [], chunks: () => callWithTextChunks('c1', 'run_code', '{}') };
     const s2: Script = { calls: [], chunks: () => textChunks('不该被调用') };
     const { ctx } = await boot([s1, s2]);
@@ -190,7 +190,7 @@ describe('cr-1918 显式提交', () => {
   });
 });
 
-describe('cr-1933 投影压缩前置条件（loop 真面）', () => {
+describe('投影压缩前置条件（loop 真面）', () => {
   // 超 SUMMARY_MAX 才走裁切路径（首顶层句读后截）；不超限的描述摘要原样返回
   const LONG = '读文件。' + '细节。'.repeat(60);
   function registerRead(ctx: Context, name: string) {
@@ -210,8 +210,8 @@ describe('cr-1933 投影压缩前置条件（loop 真面）', () => {
   });
 });
 
-describe('cr-1931 投递要求槽（run.deliverable）', () => {
-  it('cr-1949 登记型（契约未显式 stop = 缺省）：submit 只登记不收束，工具结果附收束引导（第 N 次）；多次提交合并汇总（改「末次为准」）；终稿 = 合并后交付正文；deliverable 回声', async () => {
+describe('投递要求槽（run.deliverable）', () => {
+  it('登记型（契约未显式 stop = 缺省）：submit 只登记不收束，工具结果附收束引导（第 N 次）；多次提交合并汇总（改「末次为准」）；终稿 = 合并后交付正文；deliverable 回声', async () => {
     const s1: Script = { calls: [], chunks: () => callWithTextChunks('c1', 'submit', '{"result":"第一份","artifacts":["a.md"]}') };
     const s2: Script = { calls: [], chunks: () => callWithTextChunks('c2', 'submit', '{"result":"第二份","artifacts":["a.md","b.md"],"status":"blocked"}', '再登记一份') };
     const s3: Script = { calls: [], chunks: () => textChunks('没有补充，收束。') };
@@ -223,7 +223,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     });
     expect(result.steps).toHaveLength(3);
     expect(result.finish).toBe('completed');
-    // 合并汇总：result 按序拼接、artifacts 去重并集、status 任一 blocked 即 blocked（cr-1949 改末次覆盖）
+    // 合并汇总：result 按序拼接、artifacts 去重并集、status 任一 blocked 即 blocked
     expect(result.submission).toEqual({
       result: '第一份\n\n第二份', status: 'blocked', artifacts: ['a.md', 'b.md'], via: 'submit',
     });
@@ -241,7 +241,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(JSON.stringify(result.steps[1].toolResults[0])).toContain('已登记提交（第 2 次）');
   });
 
-  it('cr-1949 登记型防呆：合并到上限（3 次）即强制收束——模型把「可再提交」当成每步必做时不会一路跑到 max-steps；产出合并不丢', async () => {
+  it('登记型防呆：合并到上限（3 次）即强制收束——模型把「可再提交」当成每步必做时不会一路跑到 max-steps；产出合并不丢', async () => {
     const again: Script = { calls: [], chunks: () => callWithTextChunks('c', 'submit', '{"result":"补"}') };
     const { ctx } = await boot([again]); // 每步都提交（script 耗尽后重复最后一个）
     registerSubmit(ctx);
@@ -254,7 +254,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(JSON.stringify(r.steps[2].toolResults[0])).not.toContain('已登记提交');
   });
 
-  it('cr-1949 引导按 output 形态落位：缺席 → 引导即输出；字符串 → 追加；对象（run_code 宿主桥）→ note 并入同层不包一层（真机 01a29e00：value/valueVia 曾被埋进 value.value）', () => {
+  it('引导按 output 形态落位：缺席 → 引导即输出；字符串 → 追加；对象（run_code 宿主桥）→ note 并入同层不包一层（真机 01a29e00：value/valueVia 曾被埋进 value.value）', () => {
     const bare: ToolResult = { ok: true, submit: { result: 'a', status: 'completed' } };
     attachSubmitHint(bare, 1);
     expect(bare.output).toContain('已登记提交（第 1 次）');
@@ -273,7 +273,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(arr.output).toEqual({ value: [1, 2], note: bare.output });
   });
 
-  it('cr-1949 契约显式 stop:true（机制轮形态）→ 提交即收束，不附引导；无契约 run 保持 cr-1918「工具请求收束即收束」', async () => {
+  it('契约显式 stop:true（机制轮形态）→ 提交即收束，不附引导；无契约 run 保持「工具请求收束即收束」', async () => {
 
 
     const s1: Script = { calls: [], chunks: () => callWithTextChunks('c1', 'submit', '{"result":"一报了之"}') };
@@ -290,7 +290,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(s2.calls).toHaveLength(0);
   });
 
-  it('cr-1939：via 指名 → 同步多载体并发优先认命中 via 的提交（不按调用序碰运气）；无命中回落首个 ok；指名载体不被非指名顶掉、同级末次为准', async () => {
+  it('via 指名 → 同步多载体并发优先认命中 via 的提交（不按调用序碰运气）；无命中回落首个 ok；指名载体不被非指名顶掉、同级末次为准', async () => {
     // 任务会话里跑整理轮的形态：submit（会话身份可见）与 session_digest（run meta 门控）同在面内，模型同步都调了
     const both: Script = { calls: [], chunks: () => [
       { delta: '', toolCalls: [{ index: 0, id: 'a', name: 'submit' }, { index: 1, id: 'b', name: 'session_digest' }] },
@@ -314,7 +314,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     registerCarriers(b2.ctx);
     const r2 = await b2.ctx.agentLoop.run({ model: 'mock-1', messages: USER('q'), deliverable: { kind: 'result', stop: true } });
     expect(r2.submission).toEqual({ result: '误用 submit', status: 'completed', via: 'submit' });
-    // 登记型跨步：指名载体先登记 → 非指名后到不顶掉 → 指名再登记则合并（cr-1949）
+    // 登记型跨步：指名载体先登记 → 非指名后到不顶掉 → 指名再登记则合并
     const b3 = await boot([
       { calls: [], chunks: () => callWithTextChunks('c1', 'session_digest', '{"text":"v1"}') },
       { calls: [], chunks: () => callWithTextChunks('c2', 'submit', '{"result":"后到的非指名"}') },
@@ -346,7 +346,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(anyVia.carrierAbsent).toBeUndefined();
   });
 
-  it('cr-1936：tc-programmatic 下请求面收窄到入口集 ≠ 载体缺席——载体按面上下文发现步可达（SDK 子调用）即不标', async () => {
+  it('tc-programmatic 下请求面收窄到入口集 ≠ 载体缺席——载体按面上下文发现步可达（SDK 子调用）即不标', async () => {
     const { ctx } = await boot([{ calls: [], chunks: () => textChunks('答') }]);
     // 载体：run meta 门控（同 session_digest 形）；入口 run_code
     ctx.tools.register({ name: 'session_digest', modeEntry: undefined, discover: (f) => (f.meta?.deliverable as { via?: string } | undefined)?.via === 'session_digest', execute: () => ({ ok: true }) });
@@ -368,7 +368,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(absent.carrierAbsent).toBe(true);
   });
 
-  it('cr-1939：载体可达按开跑快照判——run 中途才注册的载体不算可达（模型本轮从未见过），缺席照标', async () => {
+  it('载体可达按开跑快照判——run 中途才注册的载体不算可达（模型本轮从未见过），缺席照标', async () => {
     const { ctx } = await boot([
       { calls: [], chunks: () => callWithTextChunks('c1', 'run_code', '{}') },
       { calls: [], chunks: () => textChunks('答') },
@@ -391,7 +391,7 @@ describe('cr-1931 投递要求槽（run.deliverable）', () => {
     expect(r.carrierAbsent).toBe(true); // 开跑时没有——收尾重算会误判可达
   });
 
-  it('cr-1951：延迟面——request.deferred 含载体即可达（不标 carrier-absent）；按名直调延迟面工具不按越面拦截、call.deferred 透传；invoke 冒泡已盖 via 不覆盖；真越面纠错点名延迟面', async () => {
+  it('延迟面——request.deferred 含载体即可达（不标 carrier-absent）；按名直调延迟面工具不按越面拦截、call.deferred 透传；invoke 冒泡已盖 via 不覆盖；真越面纠错点名延迟面', async () => {
     const seen: Array<{ name: string; deferred?: string[]; face?: string[] }> = [];
     const digestDef = {
       name: 'session_digest',

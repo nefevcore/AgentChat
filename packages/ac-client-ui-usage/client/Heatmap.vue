@@ -1,9 +1,8 @@
 <script setup lang="ts">
 // ============================================================
-// client/Heatmap.vue —— 日 × 小时负载热力图（cr-1570；cr-1571 GitHub 式；
-// cr-1574 两小时粒度 + 平滑色阶）
+// client/Heatmap.vue —— 日 × 小时负载热力图（GitHub 式日历格）
 // 水平时间轴：列 = 日（窗口内连续，升序左→右），行 = 2 小时桶（0-1 / 2-3 / … /
-// 22-23，共 12 行；cr-1574 实测 24 行在侧栏高度下每格 11px 偏密）；正方格 + 等
+// 22-23，共 12 行；24 行在侧栏高度下每格仅 ~11px 偏密）；正方格 + 等
 // 间隙（CSS grid）。色深 = 该桶 token 在窗口内的分位（等频 5 档 + 空档），
 // 色阶 = 主色 α 五档递进（禁散点——经 rgba(var(--primary-rgb), α) 令牌通道，
 // 主题切换自动跟随）。老数据无小时维（by_day_hour undefined）→ 降级文案。
@@ -28,10 +27,10 @@ const ROWS = 24 / HOUR_STEP;
 /** 色阶档数（空 + 5 级深浅） */
 const LEVELS = 6;
 /** 格间隙（px）；格边长钳 [MIN_CELL, MAX_CELL]——宽窗口（近 90 天 / 全部）列多
- *  到放不下时不再缩格（实测 90 天压到 8px 不可读），改横向滚动 */
+ *  放不下时改横向滚动，不缩格（90 天窗口压到 8px 不可读） */
 const GAP = 4;
 const MIN_CELL = 11;
-/** 格边长上限随高度预算走：高屏（用户实测 ~1300px 视口）面板有纵向富余，
+/** 格边长上限随高度预算走：高屏（~1300px 视口）面板有纵向富余，
  *  格子放大到 24px 填满；矮屏由宽度约束主导 */
 const MAX_CELL = 24;
 /** 小时行标签列宽（左缘）与星期标签行高（顶部） */
@@ -52,7 +51,7 @@ const cell = computed(() => {
   const n = Math.max(1, props.dates.length);
   const byW = (width.value - LABEL_W - GAP * (n - 1)) / n;
   // 高度侧留 2px/行余量：flex 分配高随格子放大而变（wrap 高 = 分配高 ≥ 内容高），
-  // 不留余量会在临界视口出现 1 行高差的滚动条（实测 720 视口溢 15px）
+  // 不留余量会在临界视口出现 1 行高差的滚动条（720px 视口会溢 15px）
   const byH = (wrapHeight.value - WEEKDAY_H - GAP * (ROWS - 1)) / ROWS - 2;
   return Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor(Math.min(byW, byH))));
 });
@@ -85,7 +84,7 @@ const cellMap = computed(() => {
 });
 
 /** 分位色阶：非空桶按 token 排序，各档等频（每档 ≈ 1/(LEVELS-1) 的桶数）。
- *  token 桶分布重尾（实测 min 1.5K / p50 15M / max 511M——单一巨型桶把对数
+ *  token 桶分布重尾（min 1.5K / p50 15M / max 511M——单一巨型桶把对数
  *  等距色阶压成一片；p90 钳制又因近日常超早期 p90 而让大半桶顶档）。
  *  等频分档对重尾与负载漂移都稳健：色深 = "相对本窗口其他时段的排名"。 */
 const thresholds = computed(() => {
@@ -207,9 +206,8 @@ defineExpose({ LEVELS, thresholds });
 .hm-cell { display: block; }
 .hm-cursor { position: absolute; border: 1px solid var(--text-1); pointer-events: none; }
 /* 色阶：主色 α 五档递进（rgba(var(--primary-rgb), α) 是令牌通道允许的 tint 形态——
-   cr-170 禁的是散点 α 字面值；这里 α 是刻意的等感差梯度：0.22/0.36/0.50/0.68/0.88
-   （顶档不取 1.0——纯主色块在暗底上过突兀，cr-1575 实测反馈），
-   替代原 tint 档位（暗档四档挤在 #313443~#3d4367 不可辨、border→primary 跳变过大） */
+   色板规范禁的是散点 α 字面值；这里 α 是刻意的等感差梯度：0.22/0.36/0.50/0.68/0.88
+   （顶档不取 1.0——纯主色块在暗底上过突兀） */
 .hm-cell.lv-0, .hm-legend i.lv-0 { background: var(--bg-inset); }
 .hm-cell.lv-1, .hm-legend i.lv-1 { background: rgba(var(--primary-rgb), 0.22); }
 .hm-cell.lv-2, .hm-legend i.lv-2 { background: rgba(var(--primary-rgb), 0.36); }

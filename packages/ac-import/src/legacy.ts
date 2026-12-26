@@ -1,9 +1,9 @@
 // ============================================================
-// legacy.ts —— 旧格式读取器（R-10「旧格式知识圈禁」的代码化）
+// legacy.ts —— 旧格式读取器（「旧格式知识圈禁」的代码化）
 //
 // 旧格式知识（pairKey 构造 / 段行形态 / marker 形态 / 三文件布局）
 // 只活在 ac-import 包内——新系统运行时零旧格式知识（ac-ledger 等
-// 新纯库对旧形态零引用）。cutover 后本包随旧主线归档封存。
+// 新纯库对旧形态零引用）。本包随旧主线归档封存（不做运行时依赖）。
 //
 // 旧数据根布局（packages/ac-session 实况）:
 //   <root>/sessions/<conversationId>/messages.jsonl   对话定稿流
@@ -16,10 +16,10 @@
 //   <root>/agents-store/agents.json                   agent 注册表（活注册表）
 // ============================================================
 import * as fs from 'node:fs';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import * as path from 'node:path';
 
-/** 旧根行时刻（ISO 串）→ 账本行时刻（epoch ms，cr-1589）；坏行/空串 → 0 */
+/** 旧根行时刻（ISO 串）→ 账本行时刻（epoch ms）；坏行/空串 → 0 */
 export function legacyMsOf(iso: string): number {
   const n = Date.parse(iso);
   return Number.isFinite(n) ? n : 0;
@@ -98,7 +98,7 @@ export function scanLegacyRoot(dataRoot: string): LegacyInventory {
   const sessionsRoot = path.join(dataRoot, 'sessions');
   if (fs.existsSync(sessionsRoot)) {
     // 递归下探：sessions/ 下三层混合形态（直下会话 / singles/<ws|ungrouped>/<sid>/
-    // shelf——781 例实测 / groups/<gid>/ 群本体账本），以 messages.jsonl 所在目录归域。
+    // shelf / groups/<gid>/ 群本体账本——真数据根 781 例），以 messages.jsonl 所在目录归域。
     const walk = (d: string, zone: 'root' | 'shelf' | 'groups'): void => {
       for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, entry.name);

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-usage/client/useElementSize.ts —— 元素内容尺寸跟随
-//（cr-1567 原生 SVG 图表的响应式尺寸源：ResizeObserver → {width,height}；
+//（原生 SVG 图表的响应式尺寸源：ResizeObserver → {width,height}；
 // 侧栏拖动 / 窄屏铺满 / keepAlive 隐藏再显示均自适应。隐藏（display:none）
 // 时尺寸为 0，消费方据此不渲染 SVG，再显示时 RO 回报实际尺寸）
 // ============================================================

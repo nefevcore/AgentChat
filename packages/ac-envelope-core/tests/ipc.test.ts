@@ -1,8 +1,8 @@
 // ============================================================
-// ipc.test.ts —— IpcClient 对端关闭感知回归（cr-991）
-// 现场：宿主 PostOffice 连接池缓存 IpcClient，壳 idle 退出后旧实现
-// 不感知 close——池内残留「半死」socket，下一次转投直写死 pipe 刷 W；
-// 在途 request 等 close 后回帧 waiter 永挂。数据根恒 sandbox（红线）。
+// ipc.test.ts —— IpcClient 对端关闭感知
+// 宿主 PostOffice 连接池缓存 IpcClient：对端关闭须立即可感知，
+// 否则池内残留「半死」socket，下一次转投直写死 pipe；
+// 在途 request 等 close 后回帧，waiter 永挂。数据根恒 sandbox（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -13,8 +13,8 @@ const ROOT = path.resolve('sandbox', 'test-ipc-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-991 IpcClient 对端关闭感知', () => {
-  it('server 关闭 → close 即摘 socket（connected()=false），不再半死', async () => {
+describe('IpcClient 对端关闭感知', () => {
+  it('server 关闭 → close 即摘 socket（connected()=false），不留半死连接', async () => {
     const address = socketPathFor(ROOT, 'echo');
     const server = await listenIpc(address, () => ({ ack: 'ok', fresh: true }));
     const client = new IpcClient();

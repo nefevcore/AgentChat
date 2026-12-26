@@ -1,7 +1,7 @@
 // ============================================================
-// core.test.ts —— 文法/边界单源测试（cr-1245 B1）
+// core.test.ts —— 文法/边界单源测试
 // 红绿锚：改 compactionBoundaryOf / rowShadowedBy / domainFactsOf 任一
-// 判据即红——8+2 案回归锁的纯核半边（行为锁半边在 ac-ledger 既有测试）。
+// 判据即红——纯核半边判据锁（行为锁半边在 ac-ledger 既有测试）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { compactionBoundaryOf, domainFactsOf, runDeliveryStateOf, runDeliverableOf, runSubmissionOf } from '../src/events-core.ts';
@@ -9,7 +9,7 @@ import { foldStepsOf } from '../src/fold-core.ts';
 import { rowShadowedBy, isArchiveReviewResidue, archiveReviewRunShadowed, ARCHIVE_REVIEW_RUN_PREFIX, stepShadowMapOf, snapBoundaryToStep, firstSeenStepOrderOf } from '../src/fold-core.ts';
 import type { LedgerRow } from '../src/records.ts';
 
-describe('compactionBoundaryOf（cr-1245 B1 单源——cr-1192/cr-1156 回归锚）', () => {
+describe('compactionBoundaryOf（压缩边界判据单源）', () => {
   it('declared 大于 0 取声明值', () => {
     expect(compactionBoundaryOf(1323, 1465)).toBe(1323);
   });
@@ -23,7 +23,7 @@ describe('compactionBoundaryOf（cr-1245 B1 单源——cr-1192/cr-1156 回归�
   });
 });
 
-describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚）', () => {
+describe('rowShadowedBy（三级裁决：时刻放行 → 位置/时刻维 → 文件位置兜底）', () => {
   const b = { boundarySeq: 100, endTs: 1000 };
   it('时刻放行前置：落账时刻晚于收束时刻恒 kept（seq 倒挂现场）', () => {
     expect(rowShadowedBy({ seq: 50, timestamp: 2000 }, b)).toBe(false);
@@ -40,19 +40,19 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
     expect(rowShadowedBy({}, b, true)).toBe(true);
     expect(rowShadowedBy({}, b)).toBe(false);
   });
-  it('整理轮残留（cr-1702）：seq 大于边界仍按时刻随本代出清；事件后落账的残留照旧放行', () => {
-    // 残留在保留尾部——按 seq 判不中边界（旧病灶），带 residue 标记改按时刻
-    expect(rowShadowedBy({ seq: 105, timestamp: 995 }, b)).toBe(false); // 不标记 = 原口径不变
+  it('整理轮残留：seq 大于边界仍按时刻随本代出清；事件后落账的残留照旧放行', () => {
+    // 残留落在保留尾部——按 seq 判不中边界，带 residue 标记改按时刻
+    expect(rowShadowedBy({ seq: 105, timestamp: 995 }, b)).toBe(false); // 无 residue 标记：只按 seq 判
     expect(rowShadowedBy({ seq: 105, timestamp: 995, residue: true }, b)).toBe(true);
     expect(rowShadowedBy({ seq: 105, timestamp: 1001, residue: true }, b)).toBe(false); // 时刻放行前置照旧
   });
   it('整理轮残留判别（isArchiveReviewResidue）：请求行 source + 整理轮 run 前缀', () => {
     expect(isArchiveReviewResidue({ source: 'archive-review-request' })).toBe(true);
     expect(isArchiveReviewResidue({ run: ARCHIVE_REVIEW_RUN_PREFIX + '1' })).toBe(true);
-    expect(isArchiveReviewResidue({ source: 'archive-summary' })).toBe(false); // 摘要行不是整理轮残留（走通用 shadow 判定：最新代留主日志、旧代随代归档 cr-1755）
+    expect(isArchiveReviewResidue({ source: 'archive-summary' })).toBe(false); // 摘要行不是整理轮残留（走通用 shadow 判定：最新代留主日志、旧代随代归档）
     expect(isArchiveReviewResidue({ run: 'run-send-1' })).toBe(false);
   });
-  it('投递槽五态判读（cr-1931 runDeliveryStateOf；cr-1939 命名对齐）：无契约 / 载体缺席 / 未提交 / 受阻 / 已提交；run-end 行 deliverable 经 domainFactsOf 投影', () => {
+  it('投递槽五态判读（runDeliveryStateOf）：无契约 / 载体缺席 / 未提交 / 受阻 / 已提交；run-end 行 deliverable 经 domainFactsOf 投影', () => {
     expect(runDeliveryStateOf(undefined)).toBe('none');
     expect(runDeliveryStateOf({})).toBe('none');
     expect(runDeliveryStateOf({ deliverable: { kind: '' } })).toBe('none'); // 脏值当缺席
@@ -70,7 +70,7 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
     const rf = domainFactsOf('a', 2, [end], [], []).runs.get('run-1')!;
     expect(runDeliveryStateOf(rf.end)).toBe('submitted');
   });
-  it('整理轮 run 级出清（archiveReviewRunShadowed，cr-1702）：起步不晚于压缩收束即整轮出清；步事件已搬走时回落收束时刻', () => {
+  it('整理轮 run 级出清（archiveReviewRunShadowed）：起步不晚于压缩收束即整轮出清；步事件已搬走时回落收束时刻', () => {
     const step = { type: 'step/content', run: 'run-archive-run-1', step: 0, text: '整理', timestamp: 990, seq: 5 } as unknown as LedgerRow;
     const end = { type: 'run-end', run: 'run-archive-run-1', finish: 'completed', timestamp: 995, seq: 6 } as unknown as LedgerRow;
     const full = domainFactsOf('a', 2, [step, end], [], []).runs.get('run-archive-run-1')!;
@@ -84,7 +84,7 @@ describe('rowShadowedBy（cr-1160 P2 三级裁决——cr-1156/cr-1191 回归锚
   });
 });
 
-describe('domainFactsOf（归一化纯核——cr-1190 混合会话回归锚）', () => {
+describe('domainFactsOf（归一化纯核——混合会话判据）', () => {
   it('v1 头行混合 v2 事件行：按行面判别不按头行（版本判据 = 行面）', () => {
     const rows: LedgerRow[] = [
       { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: Date.parse('2026-11-20T10:00:00.000Z'), seq: 2 } as LedgerRow,
@@ -105,7 +105,7 @@ describe('domainFactsOf（归一化纯核——cr-1190 混合会话回归锚）'
   });
 });
 
-describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () => {
+describe('步末计量挂末相位行 = tool-call', () => {
   // 写侧 service.journalStep 把 meter Object.assign 到步内末行——纯工具步 /
   // 正文先于工具的步，末行都是 step/tool-call。读侧三词同等收 meters。
   const rows = [
@@ -114,7 +114,7 @@ describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () =>
     { type: 'run-end', run: 'r1', finish: 'completed', usage: { prompt: 10, completion: 7, total: 12, steps: 2 }, timestamp: 1200, seq: 3 },
   ] as unknown as LedgerRow[];
 
-  it('tool-call 行携带的计量进 meters（此前后者只认 reasoning/content → 整步丢失）', () => {
+  it('tool-call 行携带的计量进 meters（纯工具步不丢整步计量）', () => {
     const rf = domainFactsOf('a', 2, rows, [], []).runs.get('r1')!;
     expect(rf.meters.size).toBe(2);
     expect(rf.meters.get(0)?.usage?.total).toBe(8);
@@ -132,7 +132,7 @@ describe('步末计量挂末相位行 = tool-call（cr-1489 回归锚）', () =>
   });
 });
 
-describe('cr-1761 步级停因 stopReason 随 meter 往返', () => {
+describe('步级停因 stopReason 随 meter 往返', () => {
   const rows = [
     { type: 'step/reasoning', run: 'r1', step: 0, text: '推演到一半', timestamp: 1000, seq: 1, aborted: true, stopReason: 'error' },
     { type: 'run-end', run: 'r1', finish: 'error', errorMessage: '模型流被服务端终止', timestamp: 1200, seq: 3 },
@@ -152,10 +152,10 @@ describe('cr-1761 步级停因 stopReason 随 meter 往返', () => {
   });
 });
 
-describe('cr-1804 同 runId 续跑步序回落 → 新段开桶（存量兜底）', () => {
-  // cr-667 原地续跑同 runId、loop 步计数曾从 0 重起：按 step 序号归桶把两段并成
+describe('同 runId 续跑步序回落 → 新段开桶（存量兜底）', () => {
+  // 同 runId 原地续跑时 loop 步计数从 0 重起：按 step 序号归桶会把两段并成
   // 一步（续跑终稿埋进旧步正文、末步变中断前口述——前端按「末步正文 = 终稿」
-  // 取值即丢终稿）。写面已改步序续接（LoopRunRequest.stepBase），本面兜存量。
+  // 取值即丢终稿）。写面按 LoopRunRequest.stepBase 续接步序；这里兜存量文件。
   const seg = (step: number, ts: number, text: string, call?: string) => [
     { type: 'step/reasoning', run: 'r1', step, stepId: 'r1:' + step, text: '想' + step, timestamp: ts, seq: ts },
     { type: 'step/content', run: 'r1', step, stepId: 'r1:' + step, text, timestamp: ts, seq: ts + 1 },
@@ -188,7 +188,7 @@ describe('cr-1804 同 runId 续跑步序回落 → 新段开桶（存量兜底�
   });
 });
 
-describe('cr-1775 run-end 行 provider 往返', () => {
+describe('run-end 行 provider 往返', () => {
   const rows = [
     { type: 'step/content', run: 'r1', step: 0, text: '答', timestamp: 1000, seq: 1 },
     { type: 'run-end', run: 'r1', finish: 'completed', usage: { prompt: 10, completion: 7, total: 17, steps: 1 }, model: 'glm-5.4', provider: 'zhipu', timestamp: 1200, seq: 2 },
@@ -208,7 +208,7 @@ describe('cr-1775 run-end 行 provider 往返', () => {
   });
 });
 
-describe('步级出清（cr-2006——跨压缩代 run：前半由摘要承载、后半由轨迹承载）', () => {
+describe('步级出清（跨压缩代 run：前半由摘要承载、后半由轨迹承载）', () => {
   // run-x：步 0 [seq 1..3]、步 1 [4..6]（子调用卡 seq 7 不参与）、inject seq 8、步 2 [9]
   const rows = (): LedgerRow[] => [
     { type: 'step/content', run: 'run-x', step: 0, text: 's0', timestamp: 10, seq: 1 } as unknown as LedgerRow,

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agent-loop/tests/sections.test.ts —— PromptSection 段注册制（cr-881）
+// ac-agent-loop/tests/sections.test.ts —— PromptSection 段注册制
 //
 // · SECTION_ORDER 具名分配单源（未知名抛错）
 // · assembleSystemPrompt：(order, name) 双键排序、CALLER 前缀、空串不贡献
@@ -25,11 +25,11 @@ afterEach(async () => {
 const sec = (name: RegisteredSection['name'], order: number, text: string): RegisteredSection =>
   ({ name, order, text, owner: 'test' });
 
-describe('SECTION_ORDER 核心惯例表（cr-944 动态化后为惯例单源，非注册白名单）', () => {
-  it('已知名解析出数值（未知名抛错闸已随动态注册退役——见 validateSectionName）', () => {
+describe('SECTION_ORDER 核心惯例表（惯例单源，非注册白名单）', () => {
+  it('已知名解析出数值（未知 / 动态名由 resolveSectionPlacement + validateSectionName 把关）', () => {
     expect(sectionOrder('PERSONA')).toBe(10);
-    expect(sectionOrder('CONVERSATION')).toBe(900); // 会话动态收尾段——DATETIME 910 位已随 cr-1182 退役（位号不回收）
-    // cr-1865：环境域 [工作目录] 200 < [平台环境] 205 < [宿主环境] 210 < [审批档位] 215（cr-2039）< [模型能力] 220
+    expect(sectionOrder('CONVERSATION')).toBe(900); // 会话动态收尾段——DATETIME 910 位空缺，位号不回收
+    // 环境域：[工作目录] 200 < [平台环境] 205 < [宿主环境] 210 < [审批档位] 215 < [模型能力] 220
     expect(sectionOrder('ENV_PLATFORM')).toBe(205);
     expect(sectionOrder('ENV_WORKDIR')).toBeLessThan(sectionOrder('ENV_PLATFORM'));
     expect(sectionOrder('ENV_PLATFORM')).toBeLessThan(sectionOrder('ENV_HOST'));
@@ -47,18 +47,18 @@ describe('SECTION_ORDER 核心惯例表（cr-944 动态化后为惯例单源，�
     expect(sectionOrder('CONDUCT')).toBeLessThan(sectionOrder('CONVERSATION'));
   });
 
-  it('cr-944 动态校验：非法名/保留名生态注册/越界 order 抛错；动态段名+order 合法', () => {
+  it('动态校验：非法名/保留名生态注册/越界 order 抛错；动态段名+order 合法', () => {
     expect(() => validateSectionName('bad name', 'x')).not.toThrow(); // 空格在中间合法（仅首尾空白与空串非法）
     expect(() => validateSectionName('  x', 'x')).toThrow();
     expect(() => validateSectionName('CONVERSATION', 'x')).toThrow();
-    expect(() => validateSectionName('CONVERSATION', 'ac-shell-conversation')).not.toThrow(); // cr-1676：壳侧承载
+    expect(() => validateSectionName('CONVERSATION', 'ac-shell-conversation')).not.toThrow(); // 壳侧承载
     expect(() => validateSectionName('CONVERSATION', 'ac-conversation')).toThrow();
     expect(() => validateSectionOrder(899)).not.toThrow();
     expect(() => validateSectionOrder(900)).toThrow();
     expect(() => validateSectionOrder(-1)).toThrow();
   });
 
-describe('resolveSectionPlacement 段位解析（cr-1953：本地段 / 宿主注册面 / 壳消费面同一函数）', () => {
+describe('resolveSectionPlacement 段位解析（本地段 / 宿主注册面 / 壳消费面同一函数）', () => {
   it('显式 order 优先、缺省回落惯例表——惯例名自报 order 亦采信（不静默忽略）', () => {
     expect(resolveSectionPlacement('GUIDELINES_TIMER', undefined)).toBe(360);
     expect(resolveSectionPlacement('GUIDELINES_TIMER', 357)).toBe(357);
@@ -145,14 +145,14 @@ describe('registerPromptSection 注册面', () => {
       return next();
     });
     await ctx.agentLoop.run({ model: 'mock-1', messages: [] });
-    // cr-1865：ENV_PLATFORM 静态段随服务构造器恒注册（205 位——PERSONA 10 之后）
+    // ENV_PLATFORM 静态段随服务构造器恒注册（205 位——PERSONA 10 之后）
     const platform = ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] });
     expect(platform.startsWith('[平台环境] 你在 AgentChat')).toBe(true);
     expect(seen).toBe('P\n\n' + platform + '\n\nD');
   });
 
 
-  it('cr-1802 sectionsView：注册面 / 快照段同源排序 + owner 明细 + CALLER 前缀 + 空段剔除', async () => {
+  it('sectionsView：注册面 / 快照段同源排序 + owner 明细 + CALLER 前缀 + 空段剔除', async () => {
     const ctx = new Context();
     const fibers: Fiber[] = [];
     for (const row of bootRows()) {
@@ -168,14 +168,14 @@ describe('registerPromptSection 注册面', () => {
     expect(view).toEqual([
       { name: 'CALLER', order: 0, owner: null, text: 'BASE' },
       { name: 'PERSONA', order: 10, owner: 'ac-persona', text: 'P' },
-      { name: 'ENV_PLATFORM', order: 205, owner: 'ac-agent-loop', text: platformText }, // cr-1865 静态平台段
+      { name: 'ENV_PLATFORM', order: 205, owner: 'ac-agent-loop', text: platformText }, // 静态平台段
       { name: 'GUIDELINES_X', order: 300, owner: 'ac-x', text: 'G' },
     ]);
     // 门控未命中段不落（与组装面跳过语义一致）；无 CALLER 前缀 = 不出现 CALLER 行
     const gated = ctx.agentLoop.sectionsView({ model: 'm', messages: [] });
     expect(gated.map((s) => s.name)).toEqual(['PERSONA', 'ENV_PLATFORM']);
-    // 快照分支：frozenSections 在场 = 跳过注册面；owner 随物化落盘（cr-1802），
-    // cr-1802 前的存量快照缺席 → null
+    // 快照分支：frozenSections 在场 = 跳过注册面；owner 随物化落盘，
+    // 旧快照无 owner 字段 → 回退 null
     const frozen = ctx.agentLoop.sectionsView({ model: 'm', messages: [], frozenSections: [{ name: 'S1', order: 5, text: 'F', owner: 'ac-s1' }, { name: 'S0', order: 4, text: 'L' }] });
     expect(frozen).toEqual([
       { name: 'S0', order: 4, owner: null, text: 'L' },
@@ -201,12 +201,12 @@ describe('registerPromptSection 注册面', () => {
     const dispose = ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P1' }, 'a');
     expect(() => ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P2' }, 'b')).toThrow();
     dispose();
-    expect(ctx.agentLoop.hasPromptSection('PERSONA')).toBe(false); // cr-1953：在册判定与注销同步
+    expect(ctx.agentLoop.hasPromptSection('PERSONA')).toBe(false); // 在册判定与注销同步
     const dispose2 = ctx.agentLoop.registerPromptSection({ name: 'PERSONA', text: 'P2' }, 'b');
     dispose(); // 旧注销对新条目无害
     const platform = ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'm', messages: [] });
     const out = ctx.agentLoop.assemblePreview({ model: 'm', messages: [] });
-    expect(out).toBe('P2\n\n' + platform); // cr-1865：ENV_PLATFORM 静态段恒在
+    expect(out).toBe('P2\n\n' + platform); // ENV_PLATFORM 静态段恒在
     dispose2();
     expect(ctx.agentLoop.assemblePreview({ model: 'm', messages: [] })).toBe(platform);
   });

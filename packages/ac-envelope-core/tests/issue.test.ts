@@ -1,10 +1,10 @@
 // ============================================================
-// R-1 签发面单测（M8.4）：UUIDv7 形状 / 时间有序 / 唯一性
+// 签发面单测：UUIDv7 形状 / 时间有序 / 唯一性
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { uuidv7, issueConversationId, issueRequestId } from '../src/issue.ts';
 
-describe('R-1 签发面', () => {
+describe('签发面', () => {
   it('UUIDv7 形状：36 字符连字符格式 + version 7 + variant 10', () => {
     const id = uuidv7();
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);

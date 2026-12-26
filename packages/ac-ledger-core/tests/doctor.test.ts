@@ -1,5 +1,5 @@
 // ============================================================
-// doctor.test.ts —— ledger doctor 纯核测试（cr-1245 B4）
+// doctor.test.ts —— ledger doctor 纯核测试
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { scanSeqSpace, scanGrammar, scanClaims } from '../src/doctor.ts';
@@ -9,7 +9,7 @@ import type { DomainFacts } from '../src/events-core.ts';
 
 const emptyFacts = (domain: string): DomainFacts => domainFactsOf(domain, 2, [], [], []);
 
-describe('scanSeqSpace（INV1——cr-1156/1234 回归锚）', () => {
+describe('scanSeqSpace（INV1）', () => {
   it('seq 回退无代解释 → warn', () => {
     const rows = [
       { seq: 5, timestamp: 100 } as unknown as LedgerRow,
@@ -51,7 +51,7 @@ describe('scanGrammar（INV2）', () => {
   });
 });
 
-describe('scanClaims（INV3——cr-1214/1229 回归锚）', () => {
+describe('scanClaims（INV3）', () => {
   const facts = domainFactsOf('a', 2, [
     { type: 'compaction', run: 'c1', boundarySeq: 10, timestamp: 1000, stats: { estimatedTokens: 30000 } } as unknown as LedgerRow,
   ] as LedgerRow[], [], []);

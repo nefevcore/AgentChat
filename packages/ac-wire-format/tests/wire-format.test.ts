@@ -79,7 +79,7 @@ describe('unpackWireFrames 解包', () => {
     expect(unpackWireFrames(LLM_DELTA_BATCH, [])).toEqual([]);
   });
 
-  it('event-batch 展开为 [type, args] 序列（cr-112 通用批帧）', () => {
+  it('event-batch 展开为 [type, args] 序列（通用批帧）', () => {
     const frames = unpackWireFrames(WIRE_EVENT_BATCH, [[
       { type: 'config/changed', data: { args: ['/x'] } },
       { type: 'loop/after-step', data: { args: ['a', { s: 1 }] } },
@@ -96,7 +96,7 @@ describe('unpackWireFrames 解包', () => {
   });
 });
 
-describe('WireBatcher 单批器漏斗（cr-112）', () => {
+describe('WireBatcher 单批器漏斗', () => {
   it('窗口内多帧合为单帧 wire/event-batch，稳态供给 = 1/窗口', () => {
     vi.useFakeTimers();
     const sent: Array<{ type: string; data: unknown }> = [];

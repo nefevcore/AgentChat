@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ledgerKindOf } from '../src/records.ts';
 
-describe('ledgerKindOf（cr-1377 账本头基数词单源）', () => {
+describe('ledgerKindOf（账本头基数词单源）', () => {
   it('群地址键 → multi（不论名册）', () => {
     expect(ledgerKindOf(['alpha'], 'g-mkt')).toBe('multi');
     expect(ledgerKindOf(['alpha', 'user'], 'g-mkt')).toBe('multi');

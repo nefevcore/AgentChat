@@ -1,6 +1,6 @@
 // ============================================================
-// ac-envelope-core 全字段单测（M1.1 验收）：schema 校验 / 工厂 / 投递方式
-// delivery 词表（cr-1542）/ 幂等准入（cr-250 语义）/ 确认状态机（A2）
+// ac-envelope-core 全字段单测：schema 校验 / 工厂 / 投递方式 delivery 词表 /
+// 幂等准入 / 确认状态机
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -14,7 +14,7 @@ import { EnvelopeTracker, shouldResend, RESEND_TIMEOUT_MS } from '../src/confirm
 const base = { uuid: 'u1', requestId: 'r1', sender: 'user', to: 'agent-a' };
 
 describe('schema：makeEnvelope 与 validateEnvelope', () => {
-  it('工厂缺省化：kind=message / 无 budget 位（cr-1542 退役）/ payload=null', () => {
+  it('工厂缺省化：kind=message / 无 budget 位 / payload=null', () => {
     const env = makeEnvelope(base);
     expect(env.kind).toBe('message');
     expect('budget' in env).toBe(false);
@@ -39,7 +39,7 @@ describe('schema：makeEnvelope 与 validateEnvelope', () => {
     expect(validateEnvelope(bad1).map((i) => i.field)).toEqual(['kind']);
     const bad4 = { ...makeEnvelope(base), hop: -2 };
     expect(validateEnvelope(bad4).map((i) => i.field)).toEqual(['hop']);
-    // cr-626 提权档位（cr-1082 后 wire 容忍）：两历史词过、非法词拦
+    // 提权档位：full-access / sandbox-access 两个 wire 词通过，非法词拦
     expect(validateEnvelope(makeEnvelope({ uuid: 'u', requestId: 'r', sender: 'user', to: 'a', access: 'full-access' }))).toEqual([]);
     expect(validateEnvelope(makeEnvelope({ uuid: 'u', requestId: 'r', sender: 'user', to: 'a', access: 'sandbox-access' }))).toEqual([]);
     const badElev = makeEnvelope({ uuid: 'u', requestId: 'r', sender: 'user', to: 'a' });
@@ -47,7 +47,7 @@ describe('schema：makeEnvelope 与 validateEnvelope', () => {
   });
 });
 
-describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
+describe('sender 硬闸 + 事件信封校验', () => {
   const msg = (sender: string, extra: Partial<Envelope> = {}): Envelope =>
     makeEnvelope({ uuid: 'u1', requestId: 'r1', sender, to: 'agent-a', ...extra });
 
@@ -73,7 +73,7 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
     expect(isValidEndpointId('a~b')).toBe(false);
   });
 
-  it('host 发任何 kind 一律拒（cr-1520 批 E：receipt 过渡放行随 receipt 词退役——宿主回执归服务帧 response）', () => {
+  it('host 发任何 kind 一律拒（宿主回执归服务帧 response）', () => {
     expect(validateEnvelope(msg('host', { kind: 'grant' })).map((i) => i.field)).toEqual(['sender']);
     expect(validateEnvelope(msg('host', { kind: 'revoke' })).map((i) => i.field)).toEqual(['sender']);
   });
@@ -98,7 +98,7 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
     expect(validateEventEnvelope({ uuid: 'u', requestId: 'r', to: 'a', origin: 'timer', text: 1 } as never).map((i) => i.field)).toEqual(['text']);
   });
 
-  it('delivery 本体字段（cr-1542）：三值合法 / 缺席合法 / 非法词报其位；工厂只在声明时写入', () => {
+  it('delivery 本体字段：三值合法 / 缺席合法 / 非法词报其位；工厂只在声明时写入', () => {
     for (const delivery of ['steer', 'queue', 'silent'] as const) {
       const ev = makeEventEnvelope({ uuid: 'u', requestId: 'r', to: 'agent-a', origin: 'timer', text: '', delivery });
       expect(ev.delivery).toBe(delivery);
@@ -109,7 +109,7 @@ describe('cr-1520 §2.3 sender 硬闸 + §2.1 事件信封校验', () => {
   });
 });
 
-describe('admission：requestId 幂等准入（cr-250 语义）', () => {
+describe('admission：requestId 幂等准入', () => {
   it('先查后登记：首键受理、同键重发短路、异键正常受理', () => {
     const gate = new AdmissionGate();
     expect(gate.admit('r1')).toBe(true);
@@ -118,7 +118,7 @@ describe('admission：requestId 幂等准入（cr-250 语义）', () => {
     expect(gate.admit('r2')).toBe(false);
   });
 
-  it('FIFO 淘汰：超容量后最旧键被挤出，重发被挤出键不再去重', () => {
+  it('FIFO 淘汰：超容量后最旧键被挤出，重发被挤出键重新受理', () => {
     const gate = new AdmissionGate(3);
     gate.admit('a'); gate.admit('b'); gate.admit('c');
     expect(gate.snapshot()).toEqual(['a', 'b', 'c']);
@@ -142,7 +142,7 @@ describe('admission：requestId 幂等准入（cr-250 语义）', () => {
   });
 });
 
-describe('confirm：确认状态机（A2 落账即确认）', () => {
+describe('confirm：确认状态机（落账即确认）', () => {
   it('正常推进：acquire → delivered → acked → settled', () => {
     const t = new EnvelopeTracker();
     expect(t.current()).toBe('acquire');

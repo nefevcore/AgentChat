@@ -1,13 +1,9 @@
 // ============================================================
-// ac-wire-format/src/bridge-events.ts —— 事件桥接目录（cr-108）
+// ac-wire-format/src/bridge-events.ts —— 事件桥接目录
 //
-// 问题：emit 面 → 前端帧的桥接策略（后台过滤/群 hint 过滤/载荷整形）曾内联
-// 在 ws-bridge 的监听器里；remote-link 另持 13 事件白名单转发原始 args——
-// 两链走散（手机端缺群消息/决策卡/列表刷新等 29 种事件，且 durable-interaction
-// 载荷不同构）。
-//
-// 本目录是两条下行链路的**同源桥接策略层**（零 cordis、零域依赖——过滤判定
-// 经 CatalogDeps 注入，域词汇留在各域包）：
+// emit 面 → 前端帧的桥接策略（后台过滤/群 hint 过滤/载荷整形）：ws-bridge
+// 与 remote-link 两条下行链路的**同源桥接策略层**（零 cordis、零域依赖——
+// 过滤判定经 CatalogDeps 注入，域词汇留在各域包）：
 //   · createBridgeCatalog(deps)：目录工厂（每链路一份实例——后台过滤登记表
 //     随实例走，互不串扰）；
 //   · 每项 { name, wire(args) }：wire 返回 undefined = 过滤本帧，否则为
@@ -15,10 +11,10 @@
 //   · llm/delta 家族标记 kind:'delta'——批器是消费侧性能机制（30ms 微批
 //     实例独立），目录只声明投影（wireLlmInput）；
 //   · waterfall 事件（before-*/transform-*）不在目录——拦截链不是广播面
-//     （挂上等于静默 veto 下游默认行为，2026-09-26 事故）。
+//     （挂上等于静默 veto 下游默认行为）。
 // ============================================================
 import { wireLlmInput } from './index.ts';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 
 /** 桥接目录项（wire = 单帧策略：整形或过滤） */
 export interface BridgeEvent {
@@ -54,7 +50,7 @@ function runKey(agent: string | undefined, conversationId: string | undefined): 
   return `${agent ?? ''}|${conversationId ?? ''}`;
 }
 
-/** durable-interaction wire 整形（M7 §二B：ask_questions payload.questions 上提顶层） */
+/** durable-interaction wire 整形（ask_questions 的 payload.questions 上提顶层） */
 interface WireQuestions {
   questions: Array<{ question: string; options: string[]; multi?: boolean }>;
 }
@@ -144,20 +140,16 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
       return hiddenOf(c?.agentId, c?.conversationId, undefined) ? undefined : [call, chunk];
     } },
     // ── L2 loop：run 边界广播不过滤（登记/清表）──
-    // cr-976 B 案（D3-3 一步切换）：loop/step-started · loop/after-step ·
-    // tool/after-execute · ledger/step-journaled · session/run-settled 退役——
-    // durable 事实面改由 ledger-event 投影帧族承载（step/journaled ·
+    // durable 事实面由 ledger-event 投影帧族承载（step/journaled ·
     // tool/result · run/settled，见 ledger-projection.ts；壳链路经旁带帧，
-    // 宿主链路经 stream-bridge）。tool/started·progress 保留（流时序帧，
-    // 与 delta 同类——D3-1 两时标承认）。
+    // 宿主链路经 stream-bridge）；目录只收流时序帧（与 delta 同类，不经落盘）。
     { name: 'loop/run-started', wire: ([request]) => {
       const r = request as { agent?: string; conversationId?: string; source?: string; meta?: Record<string, unknown> } | undefined;
       registerRun(r?.agent, r?.conversationId, r?.source, r?.meta);
       return [request];
     } },
-    // loop/after-run 目录项随 cr-976 退役（前端收束帧 = run/settled，durable
-    // 事实驱动——隐藏 run 登记表清表点随之消失；run 级隐藏判定本身低频且
-    // 随目录实例生命周期回收，主线路径不受影响）。
+    // 隐藏 run 登记表没有清表点（run 边界帧只登记）：run 级隐藏判定本身低频，
+    // 表随目录实例生命周期回收，主线路径不受影响。
     // ── L3 router / conversation / group ──
     { name: 'router/message-received', wire: ([agentId, message, conversationId, sender, source, meta]) =>
       (deps.isGroupHint(meta as Record<string, unknown> | undefined) ? undefined : [agentId, message, conversationId, sender, source]) },
@@ -175,7 +167,7 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
     { name: 'group/message-posted', wire: (a) => a },
     // ── 持久化 / 任务 / 交互 ──
     { name: 'config/changed', wire: (a) => a },
-    // cr-1838：usage 入账通知（ac-usage 服务 emit——TokenGauge 数据拥有者信号）
+    // usage 入账通知（ac-usage 服务 emit——TokenGauge 数据拥有者信号）
     { name: 'usage/reported', wire: (a) => a },
     { name: 'job/started', wire: (a) => a },
     { name: 'job/settled', wire: (a) => a },
@@ -194,9 +186,9 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
     { name: 'webui/extensions-changed', wire: (a) => a },
     { name: 'webui/boot-graph-changed', wire: (a) => a },
     { name: 'system/restarting', wire: (a) => a },
-    // cr-1984：内部告警（ac-alerts 枢轴 emit，载荷 = 告警账行视图 { seq, ts, event,
-    // alertId, kind, subject, count, route, detail?, … }）——前端本期不消费，只登记
-    // 目录（帧恒等直转；消费住 ac-client-ui-* 另批）
+    // 内部告警（ac-alerts 枢轴 emit，载荷 = 告警账行视图 { seq, ts, event,
+    // alertId, kind, subject, count, route, detail?, … }）——前端暂不消费，只登记
+    // 目录（帧恒等直转；消费面住 ac-client-ui-*）
     { name: 'alert/raised', wire: (a) => a },
   ];
 

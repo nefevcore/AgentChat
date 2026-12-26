@@ -1,12 +1,12 @@
 // ============================================================
-// manage 帧词汇（cr-675）：请求/回执形状、关联键判定、帧层往返。
+// manage 帧词汇：请求/回执形状、关联键判定、帧层往返。
 // 控制面 socket 帧是「控制点不绑 spawn 所有权」的载体——形状走散会静默
-// 变成永不回执（老壳丢帧同款现场），故形状由用例锁定。
+// 变成永不回执，故形状由用例锁定。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { encodeFrame, FrameDecoder, isManageReply, isManageRequest, makeManageReply, makeManageRequest } from '../src/index.ts';
 
-describe('控制面 manage 帧（cr-675）', () => {
+describe('控制面 manage 帧', () => {
   it('请求帧：只认 { manage: { id, frame } }——信封帧不误判', () => {
     expect(isManageRequest(makeManageRequest('m1', { ctrl: 'preview', what: 'system-prompt' }))).toBe(true);
     expect(isManageRequest({ manage: { id: '', frame: {} } })).toBe(false);

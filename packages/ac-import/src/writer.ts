@@ -1,16 +1,16 @@
 // ============================================================
 // writer.ts —— 导入写面（盘上落盘 + 原子换名 + 恒等复验）
 //
-// 编排（R-10）：staging 写入（tmp 目录全量构造：messages + journal +
+// 编排：staging 写入（tmp 目录全量构造：messages + journal +
 // subcalls 恒等拷贝 + 未知文件恒等拷贝）→ 落盘后 verifySession 复验
 //（写面缺陷在换名前暴露）→ 原子换名进 agents/<id>/sessions/（失败即
 // 中止不落半态；目标已存在 = 幂等重入，rows 不一致 fail-loud）。
-// 主线原样保留：全程零写入旧根。
+// 全程零写入旧根。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readLegacySession, agentIdOfPairKey, scanLegacyRoot, type LegacyRow, type LegacyRunSettled, type LegacyJournalRow, type LegacySessionFiles } from './legacy.ts';
-import { participantsOfKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { participantsOfKey } from 'ac-conv-keys'; // 会话键词法单源
 import { projectSession, projectSubcalls, type ProjectContext, type Projected } from './project.ts';
 import { verifySession } from './verify.ts';
 import { importAgentsTree, type AgentTreeResult } from './agents-tree.ts';
@@ -19,8 +19,8 @@ import { readLedger, readJournal } from 'ac-ledger';
 
 /**
  * agentId → 路径段净化（Windows 非法字符 : * ? " < > | 及控制符 → %XX 转义；
- * 双向可还原——decodeURIComponent 逆转）。真数据根实测：remote:dev-ROx 形态
- * 的 agentId 冒号在 Windows 路径非法（cr-518）。
+ * 双向可还原——decodeURIComponent 逆转）。真数据根实例：remote:dev-ROx 形态
+ * 的 agentId 冒号在 Windows 路径非法。
  */
 export function pathSegment(agentId: string): string {
   return agentId.replace(/[%:*?"<>|\\\/[\x00-\x1f]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
@@ -82,11 +82,11 @@ export function importSession(
   if (backJournal.length !== projected.journal.length) {
     throw new Error('落盘复验失败 [' + ctx.uuid + ']：journal ' + backJournal.length + ' != ' + projected.journal.length);
   }
-  // 原子换名（目标已存在 = 幂等重入：投影是确定性纯函数——同源重导必逐字节
-  // 一致；内容不一致 = 非同源（双位分叉/目标被改写）→ fail-loud 人工裁决。
-  // cr-547 根因修复：原护栏只比 rows 行数——真数据根实测 sid 3abe307a 双位
-  //（根直下 12 行含 3 run-settled / shelf 11 行含 2）投影 rows 恰同 9，
-  // 分叉会话被静默以后到丢弃，违 R-10 信息无丢失。）
+  // 原子换名（目标已存在 = 幂等重入）：投影是确定性纯函数——同源重导必逐字节
+  // 一致；内容不一致 = 非同源（双位分叉 / 目标被改写）→ fail-loud 人工裁决。
+  // 护栏须比全量 rows 而非行数：真数据根 sid 3abe307a 双位（根直下 12 行含
+  // 3 run-settled / shelf 11 行含 2）投影 rows 恰同 9，只比行数会让分叉会话被
+  // 静默以后到丢弃，违信息无丢失不变量。
   const targetDir = path.join(targetRoot, 'agents', pathSegment(ctx.agentId), 'sessions', ctx.uuid);
   if (fs.existsSync(targetDir)) {
     const existing = readLedger(targetDir);
@@ -112,30 +112,30 @@ export function importSession(
 }
 
 /**
- * 全根导入编排（R-10 语义总入口）：扫描 → 逐会话 importSession → 报告。
+ * 全根导入编排（导入总入口）：扫描 → 逐会话 importSession → 报告。
  * 域 → ProjectContext 派生规则（旧格式知识圈禁于此）：
  *   pairs：<a>~<b> → agentId = 尾段，participants = 两端，kind = agent-pair
- *   groups：gid → agentId = gid（群本体账本归群端点自身——D4），kind = group
+ *   groups：gid → agentId = gid（群本体账本归群端点自身），kind = group
  *   singles：sid → agentId = 行内 majority（空 = fallback），participants = [agentId, user]，kind = user
  *   subagents：subId → agentId = 行内非 user majority（空 = __standard__ 兜底），kind = subagent
  *   unknown：跳过并计入报告（fail-loud 人工裁决面——不静默丢弃）；
- *   其中已人工裁决的键归 skip-list（reason 记裁决依据），不再计 failed-loud
+ *   其中人工裁决过的键归 skip-list（reason 记裁决依据），不计 failed-loud
  */
 
 /**
  * 已裁决 unknown 键 → 跳过理由（人工裁决记录——裁决簿语义）。
- * 2026-10-19 用户裁决 B（跳过不导入，旧根保真）：__standard__ singles
- * 历史会话，元数据已删（singles 移除语义）消息桶残留——调试性短会话
- * 无保留价值，新系统不可见；旧 sessions/ 恒不删（R-10 终极回滚）。
+ * __standard__ singles 历史会话元数据已删（singles 移除语义），消息桶残留——
+ * 调试性短会话无保留价值，跳过不导入（旧根保真）；旧 sessions/ 恒不删
+ * （终极回滚）。
  */
 const ADJUDICATED_SKIPS: Record<string, string | undefined> = {
   '72481a4d-d574-4f24-89da-bb7cd1f6909f': '已裁决跳过（2026-10-19 B）：__standard__ singles 调试会话，元数据已删',
 };
 
 /**
- * singles 双位裁决记录（cr-547）：sid → 保留位（目录名匹配后缀）。双位 = 旧系统
+ * singles 双位裁决记录：sid → 保留位（目录名匹配后缀）。双位 = 旧系统
  * 会话移动残留（真数据根 1 例：3abe307a——根直下与 shelf 同 sid 并存，内容分叉）。
- * 2026-10-19 裁决：保留根直下位（内容更全 = 事实终态；shelf 版为中途分叉）。
+ * 裁决保留根直下位（内容更全 = 事实终态；shelf 版为中途分叉）。
  */
 const ADJUDICATED_SINGLES: Record<string, string> = {
   '3abe307a-87f9-46c7-9c6f-571047b2a5d3': 'sessions/3abe307a-87f9-46c7-9c6f-571047b2a5d3',
@@ -148,7 +148,7 @@ export async function importRoot(
   opts: {
     singleAgentFallback?: string;
     onResult?: (r: SessionImportResult) => void;
-    /** agents 树域迁移（cr-547：config 换轨 + entries 归拢 + 身份文件拷贝） */
+    /** agents 树域迁移（config 换轨 + entries 归拢 + 身份文件拷贝） */
     agentsTree?: boolean;
   } = {},
 ): Promise<{
@@ -169,7 +169,7 @@ export async function importRoot(
     const r = importSession(g.dir, { agentId: g.gid, uuid: g.gid, participants: [g.gid], kind: 'group' }, targetRoot, stagingRoot);
     results.push(r); opts.onResult?.(r);
   }
-  // singles 同 sid 双位（根直下 + shelf 并存——真数据根实测分叉形态）：裁决记录
+  // singles 同 sid 双位（根直下 + shelf 并存——真数据根有分叉实例）：裁决记录
   // 单源（ADJUDICATED_SINGLES：sid → 保留位标记）；未裁决 = fail-loud 列候选。
   const bySid = new Map<string, Array<{ sid: string; dir: string; metaPath: string | null }>>();
   for (const s of inv.singles) {
@@ -192,12 +192,12 @@ export async function importRoot(
   for (const [, list] of bySid) {
     for (const s of list) {
       // user 端点行恒先于 agent 行出现（先问后答）——不排除则平局/多数时
-      // 归属漂到 'user'（真数据根 296 会话错位 agents/user，cr-608）；与
+      // 归属漂到 'user'（真数据根 296 会话错位 agents/user）；与
       // subagents 路径同口径排除。
       const agentId = majorityAgentId(s.dir, opts.singleAgentFallback ?? 'default', ['user']);
       const r = importSession(s.dir, { agentId, uuid: s.sid, participants: [agentId, 'user'], kind: 'user' }, targetRoot, stagingRoot);
       results.push(r); opts.onResult?.(r);
-      // singles 元数据迁移（cr-973）：清单身份源 = meta/sessions/<sid>.json
+      // singles 元数据迁移：清单身份源 = meta/sessions/<sid>.json
       //（viewer 树停写）——旧根 session.json 缺席迁移会让导入会话从
       // singles/list 消失。已有目标元数据（重跑导入）不覆盖。
       if (s.metaPath !== null) {
@@ -225,10 +225,9 @@ export async function importRoot(
       reason: adjudicated ?? '无法归域：无 ~ 键且无 singles 元数据——人工裁决',
     });
   }
-  // agents 树域迁移（cr-547 B 段扩域——cr-540 遗留④收口）
+  // agents 树域迁移（opts.agentsTree 开启时）
   const agentsTreeResults = opts.agentsTree === true ? importAgentsTree(legacyRoot, targetRoot) : undefined;
-  // cr-973（cr-972 第一刀）：viewer 物化退役——user 终稿层 = agent 域账本
-  // 读时投影（projectUserReplay），导入不再物化 viewer/sessions。
+  // user 终稿层 = agent 域账本读时投影（projectUserReplay），导入不物化 viewer/sessions。
   return { results, skipped, ...(agentsTreeResults !== undefined ? { agentsTreeResults } : {}) };
 }
 

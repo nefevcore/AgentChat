@@ -110,7 +110,7 @@ describe('importRoot 域派生', () => {
     makeLegacy(path.join('sessions', 'groups', 'g-1'), [
       { role: 'agent', content: '成员发言', message_id: 'g1', timestamp: 'T', agent_id: 'nana' },
     ]);
-    // singles：majority 排除 user 端点（cr-608）——此 fixture：agent 行多 → 归 __standard__
+    // singles：majority 排除 user 端点——此 fixture：agent 行多 → 归 __standard__
     const singleDir = path.join(LEGACY, 'sessions', 'sid-1'); // singles 直下形态（majority 派生）
     fs.mkdirSync(singleDir, { recursive: true });
     // 直下 singles 归域需顶层元数据在场
@@ -143,9 +143,9 @@ describe('importRoot 域派生', () => {
     expect(skipped).toEqual([]);
   });
 
-  it('singles 归属排除 user 端点（平局/多数均不漂到 agents/user——cr-608）', async () => {
-    // user 行 2 ≥ agent 行 2（平局）+ user 多数变体——旧 bug 下 'user' 先入
-    // Map 平局胜出，归属漂 agents/user
+  it('singles 归属排除 user 端点（平局/多数均不漂到 agents/user）', async () => {
+    // user 行 2 ≥ agent 行 2（平局）+ user 多数变体——不排除 user 则 'user' 先入
+    // Map 在平局时胜出，归属漂 agents/user
     const mk = (sid: string, rows: Array<Record<string, unknown>>) => {
       const convDir = path.join(LEGACY, 'sessions', sid);
       fs.mkdirSync(convDir, { recursive: true });

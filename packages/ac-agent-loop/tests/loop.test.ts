@@ -82,14 +82,14 @@ describe('ac-agent-loop 循环', () => {
     expect(result.finish).toBe('completed');
     expect(result.steps).toHaveLength(1);
     expect(result.text).toBe('你好');
-    // 双轨 usage：单步时覆盖轨 = 累加轨（M12 契约）；elapsedMs（API 计时）为正
+    // 双轨 usage：单步时覆盖轨 = 累加轨；elapsedMs（API 计时）为正
     expect(result.usage).toMatchObject({ prompt: 1, completion: 1, promptAccumulated: 1, steps: 1 });
     expect(result.usage.elapsedMs).toBeGreaterThanOrEqual(0);
-    // run 墙钟耗时（cr-772）：终稿行 runMs 取源——历史链栏「用时」段持久锚
+    // run 墙钟耗时：终稿行 runMs 取源——历史链栏「用时」段持久锚
     expect(result.wallMs).toBeGreaterThanOrEqual(0);
   });
 
-  it('M21/D4 工具字典序：schema 序与注册顺序无关（装卸/时序解耦）', async () => {
+  it('工具字典序：schema 序与注册顺序无关（装卸/时序解耦）', async () => {
     const s1: Script = { calls: [], chunks: () => textChunks('好') };
     const { ctx } = await boot([s1]);
     // 乱序注册（模拟插件加载时序产物）
@@ -98,7 +98,7 @@ describe('ac-agent-loop 循环', () => {
     }
     await ctx.agentLoop.run({ model: 'mock-1', messages: USER('嗨') });
     const names = (s1.calls[0].tools ?? []).map((t) => t.function.name);
-    // 骨架零工具面（cr-1934）：ac-tools 不再自注册 help——注册面只有本用例的三个工具
+    // 骨架零工具面：ac-tools 不自注册 help——注册面只有本用例的三个工具
     expect(names).toEqual(['alpha_tool', 'mid_tool', 'zulu_tool']);
     // Agent 生效集（request.tools 白名单）同款字典序
     // （复用同 boot 的 ctx 再跑一次：scripted 越界复用末套 → 新调用进 s1.calls）
@@ -132,7 +132,7 @@ describe('ac-agent-loop 循环', () => {
     expect(msgs.find((m) => m.role === 'tool')).toMatchObject({ tool_call_id: 'c1' });
   });
 
-  it('usage 双轨（M12）：多步 run 覆盖轨=末步上下文、累加轨=各步之和、steps 计数', async () => {
+  it('usage 双轨：多步 run 覆盖轨=末步上下文、累加轨=各步之和、steps 计数', async () => {
     // 步 1：工具轮（usage prompt=10 cacheHit=4）；步 2：终文本（prompt=20, total=25, cacheHit=6）
     const s1: Script = {
       calls: [],
@@ -207,7 +207,7 @@ describe('ac-agent-loop 循环', () => {
     expect(result.steps).toHaveLength(2);
   });
 
-  // cr-1804：续跑步序续接——stepBase 起步（index / stepId 不与中断段撞），
+  // 续跑步序续接——stepBase 起步（index / stepId 不与中断段撞）；
   // 预算按本次已走步数计（基数不吃预算：maxSteps 2 → 仍走满 2 步）。
   it('stepBase：步序自基数续接、stepId 同步、maxSteps 不被基数吃掉', async () => {
     const s1: Script = { calls: [], chunks: () => toolCallChunks('c1', 'echo', '{}') };
@@ -229,7 +229,7 @@ describe('ac-agent-loop 循环', () => {
     expect(result.error).toBe('模型故障');
   });
 
-  it('错误收束展开 cause 链（2026-09-05 nana 事故：裸 message 不可诊断）', async () => {
+  it('错误收束展开 cause 链（裸 message 不可诊断）', async () => {
     // 带非瞬时 cause 的错误（瞬时网络错误已被 ac-llm dispatch 重试收敛，
     // 这里测 describeError 进入 result.error 的链式描述本身）
     const { ctx } = await boot([
@@ -245,8 +245,8 @@ describe('ac-agent-loop 循环', () => {
     expect(result.error).toBe('LLM HTTP 502: {"error":"upstream"} ← readv ECONNRESET');
   });
 
-  it('请求面硬闸（cr-5）：LLM 点名 request.tools 面外工具 → 不执行、回填引导纠错（DeepSeek 越面幻觉直调防线）', async () => {
-    // 事故形态：请求面只有 run_code（程序化收窄），模型模仿长历史直调模式
+  it('请求面硬闸：LLM 点名 request.tools 面外工具 → 不执行、回填引导纠错（DeepSeek 越面幻觉直调防线）', async () => {
+    // 越面形态：请求面只有 run_code（程序化收窄），模型模仿长历史直调模式
     // 点名 memory_grep/glob——provider 不校验函数名，loop 必须硬闸。
     const { ctx } = await boot([
       { calls: [], chunks: () => toolCallChunks('c1', 'memory_grep', '{"pattern":"x"}') },
@@ -255,8 +255,8 @@ describe('ac-agent-loop 循环', () => {
     let executed = 0;
     ctx.tools.register({ name: 'memory_grep', execute: () => { executed++; return { ok: true, output: '不应执行' }; } });
     ctx.tools.register({ name: 'run_code', execute: () => ({ ok: true }) });
-    // cr-1315：拦截结果必须走 tool/after-execute 事件面（ledger 据此落
-    // result 行——回放前缀一致、前端卡片如实「被拦」而非「无输出」）
+    // 拦截结果必须走 tool/after-execute 事件面（ledger 据此落 result 行——
+    // 回放前缀一致、前端卡片如实「被拦」而非「无输出」）
     const intercepted: Array<{ name: string; toolCallId: string; result: { ok: boolean; error?: string } }> = [];
     ctx.on('tool/after-execute', (call, result) => {
       intercepted.push({ name: call.name, toolCallId: call.toolCallId ?? '', result });
@@ -274,7 +274,7 @@ describe('ac-agent-loop 循环', () => {
     expect(intercepted[0].result.error).toContain('不在本 run 工具面');
   });
 
-  it('cr-1315 跨包契约：拦截 emit 的 call 满足 ledger 落账判据（agent/conversation/run/toolCallId 四键）', async () => {
+  it('跨包契约：拦截 emit 的 call 满足 ledger 落账判据（agent/conversation/run/toolCallId 四键）', async () => {
     // ledger 的 tool/after-execute 监听按四键门控
     // （agentId === 本壳 agent && conversationId/runId/toolCallId 非空）；
     // 任一缺席即静默不落账——结果行缺席正是原缺陷。此处锁住拦截路径的四键完整性。
@@ -304,7 +304,7 @@ describe('ac-agent-loop 循环', () => {
     const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q') });
     expect(result.steps[0].toolResults[0]).toEqual({ ok: true, output: '已执行' });
   });
-  it('C3 回归：request.signal 透传到 llm.chat 入参（中断直达传输层）', async () => {
+  it('request.signal 透传到 llm.chat 入参（中断直达传输层）', async () => {
     const s1: Script = { calls: [], chunks: () => textChunks('ok') };
     const { ctx } = await boot([s1]);
     const controller = new AbortController();
@@ -367,7 +367,7 @@ describe('ac-agent-loop 事件', () => {
     expect(runs).toEqual(['mock-1:completed']);
   });
 
-  // cr-1775：run 级 provider = 末个模型步的实际路由名（LlmChatResult.provider 经
+  // run 级 provider = 末个模型步的实际路由名（LlmChatResult.provider 经
   // LoopStepRecord.provider 带出）；无模型步（起跑前已中止）回落请求显式 provider
   it('run 级 provider：末步路由名 / 无模型步回落 request.provider', async () => {
     const { ctx } = await boot([

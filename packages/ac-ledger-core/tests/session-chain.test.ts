@@ -1,13 +1,13 @@
 // ============================================================
-// session-chain.test.ts —— M-A cr-1270 v1→v2 迁移边（cr-1307 判据升级）：
-//   ① 链四断言（注册即过——严格相邻/from 无重复/链完整/未来拒绝）；
+// session-chain.test.ts —— v1→v2 迁移边（SESSION_CHAIN / migrateSessionForm）锁定：
+//   ① 链四断言（注册即过——严格相邻 / from 无重复 / 链完整 / 未来拒绝）；
 //   ② facts 往返恒等：domainFactsOf(v1 三源) → 迁移边（段行直产相位行）→
 //      v2 行 → domainFactsOf(v2 行) 两次 facts 语义相等（库面
 //      sessionFactsEqual 单源——seq 豁免 / 空数组归一 / aggregated 投影
 //      恒等 / 步面互斥）；
 //   ③ 点名夹具：纯 v1 / 过渡态（v1 头 v2 行）/ 坏行 / subcalls 档案 /
-//      语义收窄点（段行相位序 → 行序 → textBeforeTools 推导）；
-//   ④ injectionId 回填（cr-707 前行迁移后恒有锚）；
+//      段行相位序 → 行序 → textBeforeTools 推导；
+//   ④ injectionId 回填：无锚注入行迁移后恒有锚；
 //   ⑤ 混合文件升头（新头继承旧头全字段 + version:2 + migratedFrom:1）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -39,8 +39,8 @@ function factsOfV2Rows(rows: Array<Record<string, unknown>>): DomainFacts {
   return domainFactsOf('agent-a', 2, rows as unknown as LedgerRow[], [], []);
 }
 
-/** facts 相等判据（cr-1307 起委托库面 sessionFactsEqual——判据单源；
- *  seq 全面豁免/空数组归一/aggregated 投影恒等已由库面承载） */
+/** facts 相等判据委托库面 sessionFactsEqual（判据单源：
+ *  seq 全面豁免 / 空数组归一 / aggregated 投影恒等由其承载） */
 function expectFactsEqual(a: DomainFacts, b: DomainFacts): void {
   const r = sessionFactsEqual(a, b);
   if (!r.ok) throw new Error('facts 不等（库面判据）：' + r.diff);
@@ -68,7 +68,7 @@ function pureV1(): { header: Record<string, unknown>; rows: LedgerRow[]; journal
   };
 }
 
-describe('M-A 链四断言（注册即过）', () => {
+describe('链四断言（注册即过）', () => {
   it('严格相邻 / from 无重复 / 链完整（v1..2 全环）', () => {
     expect(validateChain(SESSION_CHAIN)).toEqual([]);
     expect(cur(SESSION_CHAIN)).toBe(2);
@@ -81,7 +81,7 @@ describe('M-A 链四断言（注册即过）', () => {
   });
 });
 
-describe('M-A facts 往返恒等', () => {
+describe('facts 往返恒等', () => {
   it('纯 v1 夹具：v1 facts → 边 → v2 行 → 再归一化，逐面相等', () => {
     const fx = pureV1();
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);
@@ -116,7 +116,7 @@ describe('M-A facts 往返恒等', () => {
 
   it('subcalls 档案夹具：段行（聚合轨迹）内联 subcall 卡后 steps 事实保全', async () => {
     const fx = pureV1();
-    // 段行（v1 物化）+ subcalls 档案（cr-803 分流）
+    // 段行（v1 物化）+ subcalls 档案（子调用卡分流存放）
     (fx.rows as unknown as Array<Record<string, unknown>>).push({
       role: 'agent', source: 'segment', run: RUN, content: '',
       message_id: 'seg-x', timestamp: T0 + 25_000, agent_id: 'agent-a',
@@ -130,7 +130,7 @@ describe('M-A facts 往返恒等', () => {
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);
     const { rows } = migrateSessionForm({ version: 1, value: form });
     const after = factsOfV2Rows(rows);
-    // cr-1307：边直产相位行（段行退役）——subcall 卡按 toolCallId 首段分组
+    // 边直产相位行（不产段行）——subcall 卡按 toolCallId 首段分组
     // 进宿主卡（foldStepsOf 重建投影断言）
     const { foldStepsOf } = await import('../src/fold-core.ts');
     const segRun = after.runs.get(RUN)!;
@@ -174,20 +174,20 @@ describe('M-A facts 往返恒等', () => {
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);
     const { rows } = migrateSessionForm({ version: 1, value: form });
     const after = factsOfV2Rows(rows);
-    // cr-1307：textBeforeTools 由行序表达——正文行先于工具行入文件序，
-    // foldStepsOf 按首见序推导该字段（fold-core L111 同款判据）
+    // textBeforeTools 由行序表达——正文行先于工具行入文件序，
+    // foldStepsOf 按首见序推导该字段
     const { foldStepsOf } = await import('../src/fold-core.ts');
     const seg = foldStepsOf(after.runs.get(RUN)!, [])!.steps[0]!;
     expect(seg.textBeforeTools).toBe(true);
   });
 });
 
-describe('M-A injectionId 回填 + 升头', () => {
-  it('cr-707 前注入行（无 injectionId）迁移后恒有锚', () => {
+describe('injectionId 回填 + 升头', () => {
+  it('前注入行（无 injectionId）迁移后恒有锚', () => {
     const fx = pureV1();
     const form = formOf(fx.header, fx.rows, fx.journal, fx.subcalls);
     const inj = form.facts.runs.get(RUN)!.events.find((e) => e.kind === 'inject') as { injectionId?: string };
-    expect(inj.injectionId).toBeUndefined(); // 夹具无 injectionId（cr-707 前）
+    expect(inj.injectionId).toBeUndefined(); // 夹具注入行不带 injectionId
     const { rows } = migrateSessionForm({ version: 1, value: form });
     const inj2 = factsOfV2Rows(rows).runs.get(RUN)!.events.find((e) => e.kind === 'inject') as { injectionId?: string };
     expect(inj2.injectionId).toBe('jinj-' + RUN + '-3'); // seq=3 回填

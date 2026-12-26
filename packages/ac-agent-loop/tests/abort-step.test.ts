@@ -6,7 +6,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from '../src/index';
 import * as toolsRow from 'ac-tools';
 
-// ---- 中止步保真（cr-766）：LLM 流被 abort 时的部分聚合照常入档 ----
+// ---- 中止步保真：LLM 流被 abort 时的部分聚合照常入档 ----
 // chat() 对 signal 中止返回部分结果（aborted: true），loop 据此：
 //   · 步记录入 steps + after-step 照发（journal 落盘——中断前已流出的
 //     思考/正文是会话事实）；
@@ -49,7 +49,7 @@ afterEach(async () => {
 
 const USER = (text: string): LlmMessage[] => [{ role: 'user', content: text }];
 
-describe('中止步保真（cr-766）', () => {
+describe('中止步保真', () => {
   it('思考中 abort → 部分思考入 steps + after-step 照发 + interrupted 收束', async () => {
     const controller = new AbortController();
     const afterSteps: LoopStepRecord[] = [];

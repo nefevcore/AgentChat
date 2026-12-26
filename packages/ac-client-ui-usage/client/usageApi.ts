@@ -1,18 +1,16 @@
 // ============================================================
 // ac-client-ui-usage/client/usageApi.ts —— 用量数据面
-//（M28 P1 §4.1 原案：自 layout 随域迁入——TokenUsage 数据源）
+// TokenUsage 面板的数据源（usage/tokens RPC）。
 //
 // preview usage/tokens 形状 → TokenUsage 视图契约（UsageSummary）的
 // 映射是本模块自己的应用代码（视图模型归消费方，非翻译层）。
 // 日期筛选（days/from/to）客户端执行——preview 只有按日聚合。
-// 原 webui api/usage 门面已退役〔M28 §4.2〕。
 // UsageSummary 类型单源住本模块（TokenUsage.vue import type 消费）。
 // ============================================================
 
-// 缺省 rpc 锚并源 ac-client-ui-settings/client/rpcDefault（12 前端行同款先例；
-// cr-334 前本包私存一份功能等价副本——重复实现并源纪律）
+// 缺省 rpc 复用 ac-client-ui-settings 的 defaultRpc（各前端行同款锚点）
 import { defaultRpc as wireRpc } from 'ac-client-ui-settings/client/api';
-import { isPairKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
+import { isPairKey } from 'ac-conv-keys'; // 会话键词法单源
 
 // ---- preview 形状（ac-usage 五查询的 RPC 结果镜像） ----
 
@@ -27,7 +25,7 @@ interface PUsageAggregate {
   cacheMiss?: number;
   /** API 流时间合计（ms；速率分母，旧后端/旧流水无） */
   elapsedMs?: number;
-  /** 其中归档整理轮 run 数 / total 累加（origin=archive；cr-1751——旧后端缺失 → 0） */
+  /** 其中归档整理轮 run 数 / total 累加（origin=archive；旧后端缺失 → 0） */
   archiveRuns?: number;
   archiveTokens?: number;
 }
@@ -38,7 +36,7 @@ export interface PUsageResult {
   byDay: Array<PUsageAggregate & { date: string }>;
   /** 按日 × 模型交叉聚合（「按模型」堆叠图；旧后端缺失 → by_day_llm 空） */
   byDayModel?: Array<PUsageAggregate & { date: string; model: string }>;
-  /** 按日 × 小时交叉聚合（负载热力图，cr-1570；旧后端缺失 → by_day_hour 空） */
+  /** 按日 × 小时交叉聚合（负载热力图；旧后端缺失 → by_day_hour 空） */
   byDayHour?: Array<PUsageAggregate & { date: string; hour: number }>;
   byConversation: Record<string, PUsageAggregate>;
   /** 按端点对聚合（后端分类：user⇄agent / agent⇄agent；群与 singles 不进） */
@@ -75,7 +73,7 @@ export interface UsageSummary {
     total_elapsed_ms?: number;
     last_step_prompt_tokens?: number;
     last_step_total_tokens?: number;
-    /** 其中归档整理轮（压缩机制成本；cr-1751 前的流水不含整理轮 → 0） */
+    /** 其中归档整理轮（压缩机制成本；不含整理轮的流水 → 0） */
     archive_runs?: number;
     archive_tokens?: number;
   };
@@ -113,7 +111,7 @@ export interface UsageSummary {
   by_day_pair?: Array<{ date: string; a: string; b: string; total_tokens: number; record_count: number }>;
   /** 按日期 × 模型聚合（模型份额面积图 + 排行；旧后端缺失 → 空数组） */
   by_day_llm?: Array<{ date: string; llm: string; total_prompt_tokens: number; total_completion_tokens: number; total_tokens: number }>;
-  /** 按日期 × 小时聚合（负载热力图，cr-1570；date/hour = 服务端展示时区墙钟切分〔cr-1751 起两维同 tz〕；旧后端缺失 → undefined） */
+  /** 按日期 × 小时聚合（负载热力图；date/hour = 服务端展示时区墙钟切分〔两维同 tz〕；旧后端缺失 → undefined） */
   by_day_hour?: Array<{ date: string; hour: number; runs: number; total_tokens: number }>;
   range?: { from: string | null; to: string | null };
 }
@@ -140,7 +138,7 @@ function aggRow(a: PUsageAggregate | undefined) {
  *  by_pair 优先取后端 byPair（端点对已分类：user⇄agent + agent⇄agent 委托，
  *  群/独立会话不进）；旧后端无 byPair 时从 byConversation 推导 fallback
  *  （1v1 会话键 = agentId → user↔agent 弦；含 '~' 与未知名跳过——
- *  旧推导曾把群 gid / singles sid 误挂成弦端）。 */
+ *  群 gid / singles sid 不是 1v1 会话键，不挂成弦端）。 */
 export function toUsageSummary(u: PUsageResult, agentIds: Set<string> = new Set()): UsageSummary {
   const byAgent = Object.entries(u.byAgent).map(([agent, a]) => ({ agent, ...aggRow(a) }));
   const byDay = u.byDay.map((d) => ({
@@ -237,7 +235,7 @@ export function filterUsageRange(summary: UsageSummary, params: UsageRangeParams
     ...(summary.by_day_hour !== undefined ? { by_day_hour: hourRows } : {}),
     ...(summary.by_day_pair !== undefined ? { by_pair: pairRows } : {}),
     // 全部可加字段都从窗口行重算：漏算 cache_hit 会让「累计命中 / 窗口内输入」
-    // 出现 >100% 的命中率（cr-1567 实测 111.9%——totals 是全历史值）
+    // 出现 >100% 的命中率（totals 是全历史值）
     overall: {
       ...summary.overall,
       total_prompt_tokens: sum((d) => d.total_prompt_tokens),

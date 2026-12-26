@@ -1,20 +1,18 @@
 <script setup lang="ts">
 // ============================================================
 // client/TokenUsage.vue —— Token 用量面板（辅助侧边栏 'usage' 选区）
-//（cr-1567 原生 SVG 重绘：去 uplot / d3-chord——宽度随容器响应式重绘，
-//  系列色经 CSS 令牌落地，暗亮主题切换零重算）
+// 原生 SVG 图表：宽度随容器响应式重绘，系列色经 CSS 令牌落地，暗亮主题切换零重算。
 //
 // 数据：usage/tokens RPC → UsageSummary（usageApi.ts，日期筛选客户端执行）。
-// 视图（cr-1570 按流水实测重排；cr-1573 单页堆叠）：KPI（输入〔缓存命中比〕/
-// 输出 / 请求 / 速率）→ 页签「总览」= 每日模型份额折线 → 区间构成 / 排行 →
-// 日 × 小时负载热力图（两张时间轴图共用日期范围，纵向堆叠、页内滚动）；
-// 「协作」= Agent 间 1v1 流量弦图。
-// 退役的「每日 token 堆叠柱」：run 级 token 重尾（均值 = 中位 4.5 倍）使日高
-// 度被少数巨型 run 左右；缓存三段占比 30 天恒在 95~99%——两维都是伪堆叠。
+// 视图：KPI（输入〔缓存命中比〕/ 输出 / 请求 / 速率）→ 页签「总览」=
+// 每日模型份额折线 → 区间构成 / 排行 → 日 × 小时负载热力图（两张时间轴图共用
+// 日期范围，纵向堆叠、页内滚动）；「协作」= Agent 间 1v1 流量弦图。
+// 不画每日 token 堆叠柱：run 级 token 重尾（均值 = 中位 4.5 倍）使日高度被少数
+// 巨型 run 左右；缓存三段占比恒在 95~99%——两维都是伪堆叠。
 //
 // 根元素纪律：模板必须保持单元素根、且不得有根级注释——宿主
 // TokenUsagePanelHost 经 :style 透传 ui.auxPaneStyle（宽度）；根级注释会把
-// 根编译成 Fragment，prod 运行时不透传 attrs（cr-1567：侧栏把手拖动无效的根因）。
+// 根编译成 Fragment，prod 运行时不透传 attrs（侧栏把手拖动失效的根因）。
 // ============================================================
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Button, Checkbox, DatePicker, Select, Tabs, Tooltip } from '@agentchat/webui-kit';
@@ -158,10 +156,10 @@ const apiTps = computed(() => (apiSeconds.value === null ? null : totalCompletio
 
 // ── 时间轴（升序连续日期，含零用量日——热力图空行 / 面积图空档都要占位）──
 const dataDays = computed<Day[]>(() => [...(data.value?.by_day ?? [])].sort((a, b) => a.date.localeCompare(b.date)));
-/** 窗口内连续日期：以数据实际覆盖的首末日为准（服务端展示时区日键——cr-1751 前
- *  是 UTC 日键，浏览器本地日期在跨日时段会与数据日键错位：早上 8 点前 UTC 仍是
- *  昨天，按本地"今天"推轴会多出一列永远空的格子；日键与浏览器时区不同时同样
- *  以数据日为准）。预设范围从末个数据日倒推 N 天。 */
+/** 窗口内连续日期：以数据实际覆盖的首末日为准（服务端展示时区日键——若改用
+ *  浏览器本地日期，在跨日时段会与数据日键错位：早上 8 点前 UTC 仍是昨天，按
+ *  本地"今天"推轴会多出一列永远空的格子；日键与浏览器时区不同时同样以数据日
+ *  为准）。预设范围从末个数据日倒推 N 天。 */
 const dates = computed<string[]>(() => {
   const ds = dataDays.value;
   if (ds.length === 0) return [];
@@ -236,8 +234,8 @@ const modelSeries = computed(() => modelRank.value.map(({ label, color, values }
 const isGroupCp = (id: string) => id.startsWith('group') || id.startsWith('room');
 /** 预设 Agent（标准/创造模式等）：用户单会话的运行模式，不是协作端点 */
 const isPresetCp = (id: string) => roster.isPreset(id);
-/** 端点白名单 = 名册 Agent（'user' 结构性端点恒可用）；名册外一律剔除——实测
- *  by_pair 混有迁移期会话 UUID 与遗留预设 id。名册拉取失败（空）时不启用，避免整图误杀 */
+/** 端点白名单 = 名册 Agent（'user' 结构性端点恒可用）；名册外一律剔除——by_pair
+ *  混有迁移期会话 UUID 与遗留预设 id。名册拉取失败（空）时不启用，避免整图误杀 */
 const knownChordIds = computed<Set<string> | null>(() => {
   const s = new Set(roster.agents.value.map((a) => a.id));
   return s.size > 0 ? s : null;
@@ -297,7 +295,7 @@ const chordNodes = computed(() => {
             <strong class="tup-kpi-value">{{ formatNumber(totalCompletion) }}</strong>
             <span class="tup-kpi-sub">均 {{ avgOutPerReq === null ? '--' : formatNumber(avgOutPerReq) }} / 请求</span>
           </div>
-          <div class="tup-kpi" title="API 请求（run）数与 ReAct 步数；归档整理轮（压缩机制成本：计入请求与 token，cr-1751 起入账）单列——次数 · 占窗口 token 比">
+          <div class="tup-kpi" title="API 请求（run）数与 ReAct 步数；归档整理轮（压缩机制成本：计入请求与 token）单列——次数 · 占窗口 token 比">
             <span class="tup-kpi-label">请求</span>
             <strong class="tup-kpi-value">{{ formatNumber(data.overall.total_records) }}</strong>
             <span class="tup-kpi-sub">{{ formatNumber(data.overall.total_react_steps) }} 步<span v-if="(data.overall.archive_runs ?? 0) > 0"> · 压缩 {{ formatNumber(data.overall.archive_runs ?? 0) }} 次 {{ formatPct(data.overall.archive_tokens ?? 0, data.overall.total_tokens) }}</span></span>
@@ -399,7 +397,7 @@ const chordNodes = computed(() => {
 .tup-tabs { flex-shrink: 0; }
 .tup-tab { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
 /* 热力图段吃剩余高度（高屏格子放大填满；矮屏内容高撑开 body 滚动）；
-   段内 hm-wrap 高度预算 = 容器实测高——格子边长由宽 / 高双约束取小 */
+   段内 hm-wrap 高度预算 = 容器实高——格子边长由宽 / 高双约束取小 */
 .tup-heat { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .tup-heat > :deep(.hm-wrap) { flex: 1 1 auto; min-height: 0; }
 .tup-section { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

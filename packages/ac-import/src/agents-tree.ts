@@ -1,25 +1,24 @@
 // ============================================================
-// agents-tree.ts —— B 段 agents 树域迁移（cr-540 遗留④ + cr-547）
+// agents-tree.ts —— agents 树域迁移：旧扁平 agents/<id>/ → 新布局
 //
-// 旧形态（主线 ac-agent-store）：agents/<id>/ 扁平混居——config.json /
+// 旧形态（ac-agent-store）：agents/<id>/ 扁平混居——config.json /
 // todo.json / timer.json …（机制 entries）与 AGENTS.md / avatar.*（身份
-// 文档）同层。新形态（D4.1 + cr-540 布局单源）：机制 entries 归拢
-// entries/<key>.json，身份文件留树根。旧键归一：见 KEY_ALIASES。
+// 文档）同层。新形态：机制 entries 归拢 entries/<key>.json，身份文件留树根。
 //
-// tags → tools 换轨（〈tag 机制解体〉七职能①：行装载信号归行集派生）：
-// 旧 tags 是 requiredTags AND 门禁词表（装载词 + 档位词 + 行内档位词
-// 混居）；新词形 = tools: [行引用 ∨ 工具名]（A10）。换轨规则：
-//   · 装载词 → 行引用（数据驱动：TAG_TO_ROWS 快照表——主线 requiredTags
-//     实况 2026-10-19 扫描；真实数据根 tags 词频全对账，无未映射词）
-//   · 档位词 full-access/sandbox-access → 丢弃（cr-1082 轴退役——语义已
-//     迁 permission-gate onAsk）；tc-* → toolMode（toolModeOf 消费面在）
+// tags → tools 换轨（行装载信号归行集派生）：旧 tags 是装载词 + 档位词 +
+// 行内档位词混居的 AND 门禁词表；新词形 = tools: [行引用 ∨ 工具名]。
+// 换轨规则：
+//   · 装载词 → 行引用（数据驱动：TAG_TO_ROWS 快照表——旧 requiredTags
+//     实况扫描 + 真实数据根词频对账，无未映射词）
+//   · 档位词 full-access/sandbox-access → 丢弃（权限语义归 permission-gate
+//     onAsk）；tc-* → toolMode（toolModeOf 消费面在）
 //   · 行内档位词（web observe/manipulate/inject、collab admin、dev）
-//     → settings 行内档位（七职能③行自治词汇）——browser 行档位走
-//     settings.browser，collab admin 走 settings.collab
+//     → settings 行内档位——browser 行档位走 settings.browser，
+//     collab admin 走 settings.collab
 //   · model/provider 原样保留（null = 显式无模型——不物化默认连接）
 //
-// 迁移三性质（R-10 同承）：旧根只读；目标已存在 = 幂等跳过（不静默
-// 覆盖）；恒等拷贝面 = 身份文档与头像逐字节 copyFile。
+// 迁移性质：旧根只读；目标已存在 = 幂等跳过（不静默覆盖）；身份文档与
+// 头像逐字节 copyFile。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -33,8 +32,8 @@ const IDENTITY_FILES = [/^AGENTS?\.md$/i, /^avatar\.(svg|png|jpe?g)$/i];
 const ENTRY_KEYS = ['todo', 'timer', 'goal', 'timer-archive'];
 
 /**
- * 旧 tags 装载词 → shell 行引用（cr-547 数据驱动快照——主线 requiredTags
- * 实况扫描 2026-10-19 + 真实数据根词频对账）。词不在表 = 非装载词。
+ * 旧 tags 装载词 → shell 行引用（数据驱动快照——旧 requiredTags 实况扫描 +
+ * 真实数据根词频对账）。词不在表 = 非装载词。
  */
 const TAG_TO_ROWS = new Map<string, readonly string[]>([
   ['shell', ['shell-tools']],
@@ -46,16 +45,16 @@ const TAG_TO_ROWS = new Map<string, readonly string[]>([
   ['infra', ['math', 'skill', 'todo', 'goal', 'datetime', 'ask-questions']],
   ['web', ['web-tools']],
   ['fs_minimal', ['str-replace-editor']],
-  // issue 功能已退役（cr-1793）：旧 tag 吞掉不映射行，兼容存量数据导入不 fail-loud
+  // issue-report：无对应行（功能不在）——吞掉不映射，存量数据导入不 fail-loud
   ['issue-report', []],
   ['harness', ['harness-tools']],
 ]);
 
-/** 档位词（cr-1082：access 档位词丢弃——轴退役；tc-* → toolMode 换轨） */
+/** 丢弃的 access 档位词（权限语义归 permission-gate onAsk）；tc-* 换轨 toolMode */
 const ACCESS_TAGS = new Set(['full-access', 'sandbox-access']);
 const MODE_TAGS = new Map([['tc-none', 'tc-none'], ['tc-programmatic', 'tc-programmatic']]);
 
-/** 行内档位词 → levels 键（七职能③ + cr-953：levels 是行内档位唯一载体） */
+/** 行内档位词 → levels 键（levels 是行内档位唯一载体） */
 const ROW_LEVEL_TAGS = new Map<string, string>([
   ['observe', 'browser'],
   ['manipulate', 'browser'],
@@ -66,10 +65,9 @@ const ROW_LEVEL_TAGS = new Map<string, string>([
 
 /**
  * 单 agent config 换轨（纯函数——tags→rows + 档位→结构化 + 行内档位→levels）。
- * tags 装载词展开为行引用并入 rows（旧 tools/rows 均缺席 = 行集全集
- * 语义 → 换轨后 rows = 装载行集）；档位词换轨 toolMode 字段（access
- * 档位词 cr-1082 起丢弃）
- *（cr-953 后 tags 键恒删）；未知词 fail-loud（映射表漂移即中止）。
+ * tags 装载词展开为行引用并入 rows（旧 tools/rows 均缺席 = 行集全集语义 →
+ * 换轨后 rows = 装载行集）；档位词换轨 toolMode 字段（access 档位词丢弃）；
+ * tags 键输出恒删；未知词 fail-loud（映射表漂移即中止）。
  */
 export function convertConfig(agentId: string, old: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...old };
@@ -81,11 +79,11 @@ export function convertConfig(agentId: string, old: Record<string, unknown>): Re
   for (const t of tags) {
     const rowList = TAG_TO_ROWS.get(t);
     if (rowList !== undefined) { for (const r of rowList) if (!rows.includes(r)) rows.push(r); continue; }
-    if (ACCESS_TAGS.has(t)) { continue; } // cr-1082：access 档位词丢弃
+    if (ACCESS_TAGS.has(t)) { continue; } // access 档位词丢弃
     if (MODE_TAGS.has(t)) { if (toolMode !== 'tc-none') toolMode = MODE_TAGS.get(t); continue; }
     const levelKey = ROW_LEVEL_TAGS.get(t);
     if (levelKey !== undefined) {
-      // dev-tools 键随行退役（cr-520/cr-1004 批2b——'dev' 能力词无消费面）
+      // 'dev' 能力词无消费面：不产出 levels 键
       if (levelKey === 'browser') levels.browser = t;
       else if (levelKey === 'collab') levels.collab = 'admin';
       continue;
@@ -102,7 +100,7 @@ export function convertConfig(agentId: string, old: Record<string, unknown>): Re
     if (rows.length > 0 || prior.length > 0) out.rows = [...new Set([...prior, ...rows])];
     else delete out.rows;
   }
-  delete out.tags; // cr-953：tags 键输出恒删（结构化字段已承载全部语义）
+  delete out.tags; // tags 键输出恒删（结构化字段已承载全部语义）
   delete out.tools;
   if (toolMode !== undefined) out.toolMode = toolMode;
   if (Object.keys(levels).length > 0) {
@@ -135,8 +133,8 @@ export function importAgentTree(legacyAgentDir: string, targetRoot: string): Age
   } catch {
     return result; // 空目录/不可读——无迁移面
   }
-  // ① config 换轨（目标已存在 = 幂等跳过；cr-1036 批3：写 v3 形态——
-  // config.json 产线退役，导入不再造存量）
+  // ① config 换轨（目标已存在 = 幂等跳过；写 v3 形态 agent.patch.yml，
+  // 不产出 config.json）
   const configFile = path.join(legacyAgentDir, 'config.json');
   if (fs.existsSync(configFile)) {
     if (!fs.existsSync(path.join(targetDir, 'agent.patch.yml'))) {

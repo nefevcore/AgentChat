@@ -1,5 +1,5 @@
 // ============================================================
-// ipc-cr1046.test.ts —— onFrame 失败/超时失败面回归（cr-1046）
+// ipc-cr1046.test.ts —— onFrame 失败/超时失败面回归
 // 现场：邮局 dispatch 的 uuid 登记冲突 throw 被 listenIpc 静默吞 →
 // 壳 IpcClient.request 永挂（无超时、无错误帧）→ postReply 卡死 →
 // driveRun finally 永不执行 → activeRuns 泄漏（三壳 busy 永真）。
@@ -13,7 +13,7 @@ const ROOT = path.resolve('sandbox', 'test-ipc-cr1046-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-1046 ipc 失败面闭环', () => {
+describe('ipc 失败面闭环', () => {
   it('onFrame reject → 回 __ipcReject 错误帧，发送方 request reject（不永挂）', async () => {
     const address = socketPathFor(ROOT, 'boom');
     const server = await listenIpc(address, () => { throw new Error('uuid 登记冲突：news~news 已登记 [designer,news] 来信 [news,user]'); });

@@ -1,7 +1,6 @@
 // ============================================================
-// grant.ts 单测（cr-545；cr-1175 批 3b 起去请求信封面；cr-1520 批 E 起去
-// 回执信封——回执归服务帧 response）：schema 校验（资产面/指纹必填/scope 门）
-// + 回执 payload 校验。
+// grant.ts 单测：schema 校验（资产面 / 指纹必填 / scope 门）+ 回执 payload 校验
+// （回执归服务帧 response）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -15,7 +14,7 @@ describe('validateGrantPayload', () => {
     expect(validateGrantPayload({ action: 'revoke', asset: { kind: 'mcp-server', name: 'wiki' }, scope: 'global', priorFingerprint: 'fp' })).toEqual([]);
   });
 
-  it('row/inline 资产面恒拒（A10 用户域）', () => {
+  it('row/inline 资产面恒拒（用户域）', () => {
     const issues = validateGrantPayload({ action: 'grant', asset: { kind: 'row-load', rowId: 'browser' }, scope: 'per-agent', priorFingerprint: 'fp' });
     expect(issues.join()).toContain('asset.kind 非法');
   });

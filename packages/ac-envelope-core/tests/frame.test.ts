@@ -1,5 +1,5 @@
 // ============================================================
-// 帧层与 socket 命名规则单测（M1.2）：encode/decode 往返 / 粘包半包 /
+// 帧层与 socket 命名规则单测：encode/decode 往返 / 粘包半包 /
 // 上限防护 / 跨平台命名映射
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -63,7 +63,7 @@ describe('frame：长度前缀帧 encode/decode', () => {
   });
 });
 
-describe('socket：命名规则（M1.2 同批钉）', () => {
+describe('socket：命名规则', () => {
   it('posix 规范形态：<dataRoot>/ipc/<agentId>.sock', () => {
     expect(socketPathFor('/srv/agentchat', 'agent-a', 'linux')).toBe('/srv/agentchat/ipc/agent-a.sock');
     expect(socketPathFor('C:\\data\\root', 'bob', 'linux')).toBe('C:/data/root/ipc/bob.sock');

@@ -1,4 +1,4 @@
-// cr-1890 会话重定向表读面（cr-1437 寻址契约并源）：相对 → 绝对、mtime 键缓存、缺席/损坏 fail-soft
+// 会话重定向表读面：相对 → 绝对、mtime 键缓存、缺席/损坏 fail-soft
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
