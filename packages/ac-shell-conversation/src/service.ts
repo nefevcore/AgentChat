@@ -2832,13 +2832,16 @@ export class ConversationService extends Service {
       // cr-2041：物化 / 重算记一行——③ 逐键列漂移（短哈希，不倒全文）。此前只知
       //「重算了」不知「什么漂了」，旧指纹随即被覆盖，事后无法归因（2026-12-26
       // 16:05 压缩轮 0% 排查即卡在此）。
+      // 写 stderr 诊断面（cr-1941：壳 logger 的 info 不落滚动日志，只有 warn/error 落；
+      // 与 [archive] 空闲压缩 / 本文件快照落盘失败同通道）——③ 是杀前缀缓存的罕见事件，
+      // 值得占滚动日志一行，但不构成 warn。
       if (snap === null) {
-        this.ctx.logger.info('[conversation] 前缀快照 ① 物化 sid=' + sid);
+        process.stderr.write('[conversation] 前缀快照 ① 物化 sid=' + sid + '\n');
       } else {
         const modelChanged = snap.settingsFingerprint.model !== nextFp.model
           || (snap.settingsFingerprint.provider as string | undefined ?? '') !== nextFp.provider;
         const trigger = [modelChanged ? 'model' : '', orderDrift ? 'order' : '', textDrift ? 'text' : ''].filter(Boolean).join('+');
-        this.ctx.logger.info('[conversation] 前缀快照 ③ 重算 sid=' + sid + ' trigger=' + trigger + ' drifted=[' + driftedKeysOf(snap.settingsFingerprint, nextFp).join(', ') + ']');
+        process.stderr.write('[conversation] 前缀快照 ③ 重算 sid=' + sid + ' trigger=' + trigger + ' drifted=[' + driftedKeysOf(snap.settingsFingerprint, nextFp).join(', ') + ']\n');
       }
       const created: PrefixSnapshot = {
         version: 1,
