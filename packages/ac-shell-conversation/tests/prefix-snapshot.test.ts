@@ -62,7 +62,7 @@ class ConvSettingsShim extends Service {
 }
 import { makeConversationRow, type ConversationService } from 'ac-shell-conversation';
 import { makeEnvelope, makeEventEnvelope, type Envelope } from 'ac-envelope-core';
-import { readPrefixSnapshot, diffFingerprints } from '../src/prefix-snapshot.ts';
+import { readPrefixSnapshot, diffFingerprints, driftedKeysOf } from '../src/prefix-snapshot.ts';
 import { writeAgentConfig } from 'ac-agents-core';
 import { humanPresentOf } from 'ac-agents';
 
@@ -545,6 +545,65 @@ describe('cr-888 singles system prompt 物化', () => {
         '[会话设置] 工作区已挂载：' + mounted + '。',
         '[会话设置] 工作区已移除，回到默认工作目录 ' + own + '。',
       ]);
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  // cr-2039：快照求值请求携带会话身份（sessionOrigin 与真实 run 同源——session.json.origin）。
+  // 按会话身份求值的段（审批档位的子任务 / 入向臂）此前在冻结快照里按标准链算，模型看到的
+  // 档位与门的实际裁决不一致。
+  it('cr-2039：会话身份进快照求值请求——按 sessionOrigin 求值的段冻结正确正文；身份变化 ③ 重算', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
+    ctx.agentLoop.registerPromptSection({
+      name: 'test-identity-probe', order: 299,
+      text: (request) => '[probe] identity=' + (request.sessionOrigin ?? 'none'),
+    }, 'test');
+    try {
+      await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
+      expect(sysPrompts[0]).toContain('[probe] identity=direct'); // 首信 meta.origin direct 已固化
+      // 身份改写入向判定会话（快照写口——首见固化语义下由 writeSessionSnapshot 显式改）
+      conv.writeSessionSnapshot(SID, { origin: 'inbound' });
+      await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
+      expect(sysPrompts[1]).toContain('[probe] identity=inbound');
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.find((s) => s.name === 'test-identity-probe')?.text).toBe('[probe] identity=inbound');
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  it('cr-2041：driftedKeysOf 只报差异键——值取短哈希、缺键记 ∅、无差异为空', () => {
+    const d = driftedKeysOf({ a: '1', b: 'same', c: 'x' }, { a: '2', b: 'same', d: 'y' });
+    expect(d).toHaveLength(3); // a 变、c 移除、d 新增；b 同值不报
+    expect(d[0]).toMatch(/^a [0-9a-f]{8}→[0-9a-f]{8}$/);
+    expect(d[1]).toMatch(/^c [0-9a-f]{8}→∅$/);
+    expect(d[2]).toMatch(/^d ∅→[0-9a-f]{8}$/);
+    expect(driftedKeysOf({ a: '1' }, { a: '1' })).toEqual([]);
+  });
+
+  // cr-2041：对账先于物化——prepare 缝（host-face 契约对账的生产形态）在首 run 补注册的
+  // 段必须进首 run 的冻结快照；此前物化抢在 run() 入口的 prepare 之前，首 run 冻结旧面、
+  // 下一 run ③ 自愈（同代代码一次冷前缀——2026-12-26 压缩轮 0% 的机制侧来源）。
+  it('cr-2041：prepare 缝首 run 补注册的段进首 run 冻结快照——同代不得 ③', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
+    let calls = 0;
+    ctx.agentLoop.registerSectionPrepare(() => {
+      calls += 1;
+      if (calls === 1) ctx.agentLoop.registerPromptSection({ name: 'test-reconciled-face', order: 299, text: '[reconciled] 对账补位段' }, 'test-reconciled');
+    }, 'test-reconcile');
+    try {
+      await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
+      expect(calls).toBeGreaterThanOrEqual(1);
+      expect(sysPrompts[0]).toContain('[reconciled] 对账补位段'); // 冻结的已是对账后的面
+      expect(readPrefixSnapshot(ROOT, SID)!.sections.some((s) => s.name === 'test-reconciled-face')).toBe(true);
+      const createdAt = readPrefixSnapshot(ROOT, SID)!.createdAt;
+      await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
+      expect(sysPrompts[1]).toBe(sysPrompts[0]); // 同代字节恒定——无 ③
+      expect(readPrefixSnapshot(ROOT, SID)!.createdAt).toBe(createdAt);
     } finally {
       for (const f of [...fibers].reverse()) await f.dispose();
     }

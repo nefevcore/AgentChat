@@ -49,6 +49,17 @@ class ConfigStub extends Service {
   }
 }
 
+
+/** 段注册面桩（cr-2039：门行注册 ENV_APPROVAL 段——inject agentLoop 的最小替身；request 身份位 sessionOrigin 随 cr-2039 进快照求值请求） */
+class StubAgentLoopService extends Service {
+  readonly sections = new Map<string, { name: string; text: (request: { agent?: string; conversationId?: string; tools?: string[]; sessionOrigin?: string }) => string }>();
+  constructor(ctx: Context) { super(ctx, 'agentLoop'); }
+  registerPromptSection(section: { name: string; text: (request: { agent?: string; conversationId?: string; tools?: string[]; sessionOrigin?: string }) => string }) {
+    this.sections.set(section.name, section);
+    this.ctx.fiber.effect(() => () => { this.sections.delete(section.name); }, 'agentLoop.registerPromptSection(' + section.name + ')');
+  }
+}
+
 interface BootOpts {
   gateConfig?: { riskGranted?: (owner: string) => boolean };
   convSettings?: Record<string, Record<string, string>>;
@@ -90,6 +101,7 @@ async function boot(opts: BootOpts = {}) {
     await f; fibers.push(f);
     ((ctx as any).config as ConfigStub).store = store;
   }
+  const loop = ctx.plugin(StubAgentLoopService); await loop; fibers.push(loop);
   const g = ctx.plugin(gateRow as any, opts.gateConfig); await g; fibers.push(g);
   booted.push({ ctx, fibers });
   return { ctx, fibers };
@@ -1176,5 +1188,92 @@ describe('cr-1889 可达矩阵（humanReachOf 三档）与 noReply 档', () => {
     });
     expect(payload?.noReply).toBeUndefined();
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('ENV_APPROVAL 段（cr-2039；cr-2038 GUIDELINES_SANDBOX 改环境事实段）', () => {
+  const UUID_S = '01a31889-0000-4000-8000-000000000005';
+  const REQ = { agent: 'probe-agent', conversationId: UUID_S, sessionOrigin: 'direct' as const };
+
+  /** 注册工具（可带 modeEntry / needPermission——程序化面门控展开与受门管辖判定用） */
+  async function regTool(ctx: Context, def: { name: string; modeEntry?: string; needPermission?: boolean }) {
+    const f = ctx.plugin({
+      name: 'ac-test-' + def.name,
+      inject: ['tools'],
+      apply(c: Context) {
+        c.tools.register({ name: def.name, ...(def.modeEntry !== undefined ? { modeEntry: def.modeEntry } : {}), ...(def.needPermission !== undefined ? { needPermission: def.needPermission } : {}), execute: () => ({ ok: true }) });
+      },
+    });
+    await f;
+    booted.at(-1)!.fibers.push(f);
+  }
+
+  /** 启动 + 注册受门管辖的 read（面内「有门」的最小形态）→ 段 provider */
+  async function bootWithRead(opts: BootOpts = {}) {
+    const { ctx } = await boot(opts);
+    await regTool(ctx, { name: 'read', needPermission: true });
+    return ((ctx as any).agentLoop as StubAgentLoopService).sections.get('ENV_APPROVAL')!;
+  }
+
+  it('面内无受门管辖的工具 → 零贡献；在场 → 出段：首句即本会话生效档位 + 裁决层（四层缺省 = ask）', async () => {
+    const { ctx } = await boot({ globalConfig: {} });
+    const section = ((ctx as any).agentLoop as StubAgentLoopService).sections.get('ENV_APPROVAL')!;
+    expect(section).toBeDefined();
+    await regTool(ctx, { name: 'ask_questions' }); // 无 risk / needPermission：门视野外
+    expect(section.text({ ...REQ, tools: ['ask_questions'] })).toBe('');
+    expect(section.text({ ...REQ, tools: [] })).toBe('');
+    await regTool(ctx, { name: 'read', needPermission: true });
+    const text = section.text({ ...REQ, tools: ['read'] });
+    expect(text.startsWith('[审批档位] 本会话生效 ask（裁决层：缺省（四层均未配置））。')).toBe(true);
+    expect(text).toContain('弹审批卡问人'); // direct 会话 = 有人
+    expect(text).not.toContain('fail-closed');
+    expect(text).toContain('[工作目录]'); // read 在场 → 路径轴事实
+    expect(text).toContain('不可借命令工具绕过');
+    expect(text).toContain('「越界 / 白名单」= 路径轴');
+  });
+
+  it('档位随设置链现算：会话键 allow-full / Agent 层 deny / 全局层 allow——裁决层归因进正文，处置句随档位', async () => {
+    const a = await bootWithRead({ convSettings: { [UUID_S]: { approval: 'allow-full' } } });
+    const ta = a.text({ ...REQ, tools: ['read'] });
+    expect(ta).toContain('本会话生效 allow-full（裁决层：会话键 approval（' + UUID_S + '） = allow-full）');
+    expect(ta).toContain('越过沙箱白名单');
+    expect(ta).not.toContain('弹审批卡');
+    const b = await bootWithRead({ agentSettings: { 'permission-gate': { onAsk: 'deny' } } });
+    const tb = b.text({ ...REQ, tools: ['read'] });
+    expect(tb).toContain('本会话生效 deny（裁决层：');
+    expect(tb).toContain('一律拒绝');
+    const c = await bootWithRead({ globalConfig: { settings: { 'permission-gate': { onAsk: 'allow' } } } });
+    const tc = c.text({ ...REQ, tools: ['read'] });
+    expect(tc).toContain('本会话生效 allow（裁决层：全局 config（config.json settings.permission-gate.onAsk））');
+    expect(tc).toContain('免卡放行，沙箱白名单照查');
+  });
+
+  it('可达按会话级判（不含本轮说话人）：群成员流 / 无会话键 = 不弹卡直接拒；入向判定会话 = 机制轮 fail-closed', async () => {
+    const section = await bootWithRead({ globalConfig: {} });
+    expect(section.text({ ...REQ, conversationId: 'g1~member', tools: ['read'] })).toContain('不弹卡、直接拒绝');
+    expect(section.text({ agent: 'probe-agent', tools: ['read'] })).toContain('不弹卡、直接拒绝');
+    const inbound = section.text({ ...REQ, sessionOrigin: 'inbound', tools: ['read'] });
+    expect(inbound).toContain('仅运营者本轮发言时弹审批卡');
+    expect(inbound).toContain('fail-closed');
+  });
+
+  it('子任务臂：档位读发起会话 approval 快照（cr-1394）；快照未设 = ask，不落 Agent / 全局层', async () => {
+    const a = await bootWithRead({ conversationSnapshots: { [UUID_S]: { approval: 'allow-sandbox' } } });
+    expect(a.text({ ...REQ, sessionOrigin: 'subagent', tools: ['read'] })).toContain('本会话生效 allow（裁决层：发起会话 approval（快照）');
+    const b = await bootWithRead({ globalConfig: { settings: { 'permission-gate': { onAsk: 'allow' } } } });
+    const tb = b.text({ ...REQ, sessionOrigin: 'subagent', tools: ['read'] });
+    expect(tb).toContain('本会话生效 ask（裁决层：发起会话 approval（快照）未设——）');
+    expect(tb).toContain('仅运营者本轮发言时弹审批卡');
+  });
+
+  it('程序化面（request.tools = 入口集）经 widenToolsForGating 展开：命令工具在场亦出段', async () => {
+    const { ctx } = await boot();
+    const section = ((ctx as any).agentLoop as StubAgentLoopService).sections.get('ENV_APPROVAL')!;
+    await regTool(ctx, { name: 'run_code', modeEntry: 'tc-programmatic' });
+    expect(section.text({ ...REQ, tools: ['run_code'] })).toBe('');
+    await regTool(ctx, { name: 'pwsh', needPermission: true });
+    const text = section.text({ ...REQ, tools: ['run_code'] });
+    expect(text).not.toBe('');
+    expect(text).toContain('[工作目录]'); // pwsh ∈ 受沙箱约束面 → 路径轴事实
   });
 });

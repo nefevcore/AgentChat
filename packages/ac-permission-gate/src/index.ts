@@ -36,12 +36,13 @@
 import type { Context } from '@agentchat/cordis';
 import type { LoopRunCall, LoopRunResult } from 'ac-agent-loop';
 import type { ToolCall, ToolExecution, ToolResult } from 'ac-tools';
-import { humanReachOf, sessionOriginOf, type HumanReach } from 'ac-agents'; // 人可达谓词（cr-1889：键形 + 会话身份 + 说话人三事实派生）+ 会话身份归一
+import { humanReachOf, sessionOriginOf, widenToolsForGating, type HumanReach } from 'ac-agents'; // 人可达谓词（cr-1889：键形 + 会话身份 + 说话人三事实派生）+ 会话身份归一 + 门控用工具名合成（段门控）
 import { pickLayered, settingLayers, type SettingHit } from 'ac-agents-core'; // 设置分层解析单源（cr-1561）
 import { NO_REPLY_TIMEOUT_MS } from 'ac-durable-interaction';
 import type { JsonValue, DurableInteraction } from 'ac-durable-interaction';
 import { approvalNeedText } from './notice.ts';
 import { DEFAULT_ON_ASK, ON_ASK_FULL_VALUE, PERMISSION_GATE_UNIT } from './global-config.ts';
+import { approvalTierOf, buildApprovalSection, type ApprovalReach } from './approval-section.ts'; // ENV_APPROVAL 段正文纯函数（cr-2039）
 
 export const name = 'ac-permission-gate';
 
@@ -55,7 +56,7 @@ export interface PermissionGateRowOptions {
   riskGranted?: (owner: string) => boolean;
 }
 
-export const inject = ['tools', 'durableInteraction'];
+export const inject = ['tools', 'durableInteraction', 'agentLoop']; // agentLoop：ENV_APPROVAL 段注册（cr-2039）
 
 /** 门的三值裁决（allow 的强度档另计——AllowStrength） */
 type OnAsk = 'allow' | 'ask' | 'deny';
@@ -84,12 +85,45 @@ const unitOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
 const sessionOnAsk = (v: unknown): ResolvedOnAsk | undefined =>
   v === 'allow-sandbox' ? { value: 'allow' } : unitOnAsk(v);
 
+/** 受沙箱约束的文件 / 命令工具（路径轴事实只在它们在场时给——白名单单源 ENV_WORKDIR 段，引段名不复述） */
+const SANDBOX_GATED_TOOLS: ReadonlySet<string> = new Set(['read', 'write', 'edit', 'glob', 'grep', 'pwsh', 'bash']);
+
+/** 裁决链的身份输入（ToolCall 子集）：门按 call 读、ENV_APPROVAL 段按 request 读——同一条链（cr-2039） */
+type GateIdentity = Pick<ToolCall, 'agentId' | 'conversationId' | 'sessionOrigin' | 'origin'>;
+
+
+
 /** approval answer 形状（前端 ApprovalBar respondApproval 同源：approved=true 携 scope） */
 interface ApprovalAnswer { approved?: boolean; scope?: unknown }
 
 export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   // run 级批准缓存：runId → true（scope=run 的批准面；before-run 清）
   const runApproved = new Set<string>();
+
+  // ---- ENV_APPROVAL 段（cr-2039；cr-2038 原名 GUIDELINES_SANDBOX）：[审批档位] 是环境事实
+  //（与 [平台环境] / [模型能力] 同类）——按会话现算生效档位 + 裁决层（门的同一裁决链
+  // onAskOf：会话键 > Agent > 全局 > 缺省，子任务 / 入向臂读会话快照）+ 人可达（会话级）。
+  // 门控 = 面内有受门管辖的工具（risk / needPermission 声明——决策序 0 的同一判据；程序化
+  // 面经 widenToolsForGating 展开）；路径轴事实只在受沙箱约束的文件 / 命令工具在场时给。
+  // 档位变 → 正文变 → sectionTexts 漂移 → ③ 重算（ac-shell-conversation），无需单独指纹键。
+  ctx.agentLoop.registerPromptSection({
+    name: 'ENV_APPROVAL',
+    text: (request) => {
+      const names = widenToolsForGating(ctx, request.agent, request.conversationId, request.tools);
+      const gated = names.some((n) => {
+        const def = ctx.tools.getWithOwner(n);
+        return def !== undefined && (def.risk !== undefined || def.needPermission === true);
+      });
+      if (!gated) return '';
+      const s = onAskOf({ agentId: request.agent, conversationId: request.conversationId, sessionOrigin: request.sessionOrigin });
+      return buildApprovalSection({
+        tier: approvalTierOf(s),
+        layer: s.layer,
+        reach: reachOfSession(request),
+        sandboxTools: names.some((n) => SANDBOX_GATED_TOOLS.has(n)),
+      });
+    },
+  }, 'ac-permission-gate');
 
   /**
    * 信任面（cr-1074 批3 精确版）：官方行（ac- 前缀 fiber 名 / 官方特例
@@ -110,7 +144,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    * 按 origin 判臂会漏到标准链吃 Agent 层 allow（压顶撤销后暴露）。换代窗口在途
    * run 无 sessionOrigin → 退回 call.origin ∈ {subagent, inbound}（压顶时代等价旧判定）。
    */
-  function armOf(call: ToolCall): 'subagent' | 'inbound' | undefined {
+  function armOf(call: GateIdentity): 'subagent' | 'inbound' | undefined {
     if (call.sessionOrigin === 'subagent' || call.sessionOrigin === 'inbound') return call.sessionOrigin;
     if (call.sessionOrigin !== undefined) return undefined;
     return call.origin === 'subagent' || call.origin === 'inbound' ? call.origin : undefined;
@@ -127,7 +161,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
    * cr-1217 面3：返回裁决层标签——veto 文案归因（Agent 被 deny 时知道
    * 是谁拒的、去哪解锁，不再盲试——ISSUE-20 实证 20+ 次盲试的根因）。
    */
-  function onAskOf(call: ToolCall): { value: OnAsk; layer: string; strength?: AllowStrength } {
+  function onAskOf(call: GateIdentity): { value: OnAsk; layer: string; strength?: AllowStrength } {
     const cid = call.conversationId;
     const arm = armOf(call);
     const snapshotApprovalOf = (uuid: string): string | undefined => {
@@ -520,6 +554,29 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     return next();
   }, { description: '权限门：needPermission/risk 决策序（ask 上抛设置链+审批卡）' });
 
+  /** 群名册面软取（可达判定两处共用——reachOf 按 call、reachOfSession 按会话） */
+  function groupFaceOf(): { get(id: string): { members?: readonly string[] } | undefined } | undefined {
+    return ctx.get('group', false) as
+      | { get(id: string): { members?: readonly string[] } | undefined }
+      | undefined;
+  }
+
+  /** 会话级可达（ENV_APPROVAL 段用，cr-2039）：按会话身份 + 键形判「运营者在本会话发言时
+   *  问得到人吗」——不带本轮说话人（段正文须 per-run 稳定；per-run 分档见 reachOf）。
+   *  humanReachOf 判不可达（群成员流 / 无会话键）= none；可达且会话身份为任务 / 子任务 /
+   *  入向 = delegated（机制轮问不到人）；其余 = human。 */
+  function reachOfSession(request: { conversationId?: string; sessionOrigin?: string }): ApprovalReach {
+    const group = groupFaceOf();
+    const reachable = humanReachOf(request.conversationId, {
+      ...(request.sessionOrigin !== undefined ? { sessionOrigin: request.sessionOrigin } : {}),
+      source: 'user',
+      ...(group !== undefined ? { group } : {}),
+    }) !== 'none';
+    if (!reachable) return 'none';
+    const origin = sessionOriginOf(request.sessionOrigin);
+    return origin !== undefined && origin !== 'direct' ? 'delegated' : 'human';
+  }
+
   /** 可达档（cr-1889）：键形 + 会话身份（call.sessionOrigin）+ 本轮说话人（call.source）
    *  经 ac-agents humanReachOf 派生；群成员流键面与普通 pair 同形——名册语义问 ctx.group
    *（壳 GroupShim 软取 use-time：行缺席退词法，成员流不含 user 段同判不可达）。 */
@@ -531,13 +588,10 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     const legacy = call.sessionOrigin === undefined && call.source === undefined;
     const sessionOrigin = legacy ? sessionOriginOf(call.origin) : call.sessionOrigin;
     const source = legacy ? (sessionOrigin === 'direct' ? 'user' : 'agent') : call.source;
-    const group = ctx.get('group', false) as
-      | { get(id: string): { members?: readonly string[] } | undefined }
-      | undefined;
     return humanReachOf(call.conversationId, {
       ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
       ...(source !== undefined ? { source } : {}),
-      ...(group !== undefined ? { group } : {}),
+      ...(groupFaceOf() !== undefined ? { group: groupFaceOf()! } : {}),
     });
   }
 

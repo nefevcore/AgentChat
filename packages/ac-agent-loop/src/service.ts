@@ -338,8 +338,12 @@ export class AgentLoopService extends Service {
    * 段装配前置拍（cr-944 P2b）：await 全部 prepare 回调。故障策略 = 放行：
    * 单回调抛错 warn 后继续、1500ms 超时放行——宿主离线/装配失败不得
    * veto run（段缺席走 §3 指纹 diff 的「新增段落」通知兜底，下 run 自愈）。
+   * 公开面（cr-2041）：singles 前缀快照在 run() 之前的 driveRun 里物化——会话行
+   * 先调本拍再物化，冻结的面恒为对账后的面（此前首 run 冻结契约缓存旧面，对账
+   * 在 run() 内换面，下一 run ③ 自愈 = 一次冷前缀）；run() 入口照调，对账幂等
+   *（恒等零操作），二次调用近零开销。
    */
-  private async prepareSections(): Promise<void> {
+  async prepareSections(): Promise<void> {
     if (this.sectionPrepares.size === 0) return;
     await Promise.all([...this.sectionPrepares.values()].map(async (fn) => {
       try {

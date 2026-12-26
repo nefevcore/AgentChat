@@ -29,10 +29,13 @@ describe('SECTION_ORDER 核心惯例表（cr-944 动态化后为惯例单源，�
   it('已知名解析出数值（未知名抛错闸已随动态注册退役——见 validateSectionName）', () => {
     expect(sectionOrder('PERSONA')).toBe(10);
     expect(sectionOrder('CONVERSATION')).toBe(900); // 会话动态收尾段——DATETIME 910 位已随 cr-1182 退役（位号不回收）
-    // cr-1865：环境域 [工作目录] 200 < [平台环境] 205 < [宿主环境] 210 < [模型能力] 220
+    // cr-1865：环境域 [工作目录] 200 < [平台环境] 205 < [宿主环境] 210 < [审批档位] 215（cr-2039）< [模型能力] 220
     expect(sectionOrder('ENV_PLATFORM')).toBe(205);
     expect(sectionOrder('ENV_WORKDIR')).toBeLessThan(sectionOrder('ENV_PLATFORM'));
     expect(sectionOrder('ENV_PLATFORM')).toBeLessThan(sectionOrder('ENV_HOST'));
+    expect(sectionOrder('ENV_APPROVAL')).toBe(215);
+    expect(sectionOrder('ENV_HOST')).toBeLessThan(sectionOrder('ENV_APPROVAL'));
+    expect(sectionOrder('ENV_APPROVAL')).toBeLessThan(sectionOrder('ENV_MODEL'));
   });
 
   it('段位语义分层（判据 v2）：身份(0-99) < 词汇聚簇(110-122) < 环境(200-299) < 指引(300-410) < 参考材料(450) < 会话动态(900+)', () => {

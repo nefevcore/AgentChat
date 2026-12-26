@@ -24,11 +24,11 @@ import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type InboxSnapshot, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源（cr-313 语义——cr-561 复用）+ name@model 引用拆分
-import { effectiveToolMode, discoverTools, narrowToolsByMode, splitDeferredFace, humanReachable, sessionOriginOf, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
+import { effectiveToolMode, discoverTools, narrowToolsByMode, splitDeferredFace, humanReachable, sessionOriginOf, type SessionOrigin, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影（cr-1049）+ 档位判定单源（cr-888 指纹键面 / cr-947 access 词面）+ 人可达谓词（cr-1889 peer 提问路由轴）+ 会话身份归一
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（cr-636 恢复面重放口径与主线 late-reply 同源）
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
-import { diffFingerprints, readPrefixSnapshot, writePrefixSnapshot, workspaceNotice, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化；cr-1865 #5 工作区句单源
+import { diffFingerprints, driftedKeysOf, readPrefixSnapshot, writePrefixSnapshot, workspaceNotice, type PrefixSnapshot } from './prefix-snapshot.ts'; // cr-888 singles 前缀物化；cr-1865 #5 工作区句单源
 import { registerConversationSections, groupWakeMuted } from './group-rhythm.ts'; // cr-1676 壳侧 CONVERSATION 段 + 群节奏引导；cr-1728 失控档唤醒熔断
 import { registerWorkdirSection } from './workdir-section.ts'; // cr-1865 ENV_WORKDIR 段（cr-955 随 ac-workspace 误删后复活）
 import { SPEECH_ORIGINS, deliverableOf, type DeliverableSpec, type EventOrigin, type FrozenPromptSection, type LoopFinish, type LoopRunPhaseFact, type LoopRunRequest, type RunDeliverable, type RunOrigin } from 'ac-agent-loop';
@@ -771,6 +771,14 @@ export class ConversationService extends Service {
    * 实证：与 user 的 1v1 被归档信封钉成 origin:"archive"），是 cr-1375 §1.3
    * 的毒化面。replyConversation 不受此限（任务回执地址与来由正交，仍首见落）。
    */
+  /** 会话身份（cr-2039）：session.json.origin 经 sessionOriginOf 归一——run 请求（driveRun）、
+   *  快照求值请求（snapshotRequest / 预览）、工具面上下文（llmToolFace）三处同源。此前快照
+   *  求值不带身份：按会话身份求值的段（审批档位的子任务 / 入向臂）在冻结快照里按标准链算，
+   *  模型看到的档位与门的实际裁决不一致。无快照 / 非会话来由词 = undefined。 */
+  private sessionOriginOfSid(conversationId: string | undefined): SessionOrigin | undefined {
+    return conversationId !== undefined ? sessionOriginOf(this.readSessionSnapshot(conversationId)?.origin) : undefined;
+  }
+
   /** 会话级配置快照（cr-1380 A1：cr-1367 B3.2 origin 元信息扩为完整快照）。
    *  住 sessions/<uuid>/session.json——**恒落被委派方域**（会话身份不随账本
    *  视角走）。system/tools/model/name 由 spawn 方显式写（R-5 物化即快照：
@@ -1431,6 +1439,12 @@ export class ConversationService extends Service {
         // 变化通知行先落账——本 run messages 复读即自带（无需 splice 注入）。
         let frozen: FrozenPromptSection[] | undefined;
         if (this.isSingles(uuid)) {
+          // cr-2041：对账先于物化——section prepares（host-face 契约对账重建代理工具 /
+          // 远程段）此前只在 run() 入口跑，晚于本处物化：壳重启后首 run 冻结的是契约
+          // 缓存里的旧面，对账紧接着在 run() 内换面，下一 run（常是 inbox 补投的压缩轮）
+          // ③ 自愈 = 一次冷前缀。先跑 prepares 再物化，冻结的面恒为对账后的面；超时
+          // 放行语义不变（宿主离线仍走 ③ 自愈兜底）。
+          await this.ctx.agentLoop.prepareSections();
           frozen = await this.syncPrefixSnapshot(uuid, config, modelRef, overrides, runId);
         }
         // run 有效档位单次求值（cr-947：信封 ?? 会话键——装配与下文同源）
@@ -2550,6 +2564,9 @@ export class ConversationService extends Service {
    * 终值为准、段清单作构成参考）。
    */
   async previewSystemPromptView(conversationId?: string): Promise<SystemPromptView> {
+    // cr-2041：对账先于求值（与 driveRun 同序）——预览镜像的注册面 = 对账后的面；
+    // 此前首 run 前按契约缓存旧面预览，首 run 对账后面即变
+    await this.ctx.agentLoop.prepareSections();
     const config = this.readConfig();
     if (config.virtual === true) throw new Error('Agent "' + this.agentId + '" 是 virtual（无系统提示词）');
     const cid = conversationId ?? pairKey('user', this.agentId);
@@ -2584,6 +2601,7 @@ export class ConversationService extends Service {
       // cr-1633：无快照 = 按未来首 run 的模型预览（含会话模型——与 driveRun 同解析）
       : this.runModelRefOf(cid, config, undefined);
     const eff = this.effectiveSystemOf(config, cid);
+    const sessionOrigin = this.sessionOriginOfSid(cid);
     const request = {
       agent: this.agentId,
       ...modelRef,
@@ -2592,6 +2610,7 @@ export class ConversationService extends Service {
       sender: 'user',
       source: 'user' as const,
       conversationId: cid,
+      ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
       ...(eff.overridden ? { meta: { systemOverride: true } } : {}),
       messages: [],
       // cr-1233 干跑标记：装配链照常生效，落账/水位类订阅者（datetime/
@@ -2641,6 +2660,7 @@ export class ConversationService extends Service {
   /** 快照求值请求（物化段求值 + 指纹段求值共用——与真实 run 装配口径同源：tools 经 llmToolFace 收窄、sender=user） */
   private snapshotRequest(sid: string, config: AgentConfig, modelRef: { provider?: string; model: string }): LoopRunRequest {
     const eff = this.effectiveSystemOf(config, sid);
+    const sessionOrigin = this.sessionOriginOfSid(sid);
     return {
       agent: this.agentId,
       ...(modelRef.provider !== undefined ? { provider: modelRef.provider } : {}),
@@ -2651,6 +2671,7 @@ export class ConversationService extends Service {
       sender: 'user',
       source: 'user',
       conversationId: sid,
+      ...(sessionOrigin !== undefined ? { sessionOrigin } : {}),
       messages: [],
     };
   }
@@ -2808,6 +2829,17 @@ export class ConversationService extends Service {
       || (snap.settingsFingerprint.provider as string | undefined ?? '') !== nextFp.provider
       || orderDrift
       || textDrift) {
+      // cr-2041：物化 / 重算记一行——③ 逐键列漂移（短哈希，不倒全文）。此前只知
+      //「重算了」不知「什么漂了」，旧指纹随即被覆盖，事后无法归因（2026-12-26
+      // 16:05 压缩轮 0% 排查即卡在此）。
+      if (snap === null) {
+        this.ctx.logger.info('[conversation] 前缀快照 ① 物化 sid=' + sid);
+      } else {
+        const modelChanged = snap.settingsFingerprint.model !== nextFp.model
+          || (snap.settingsFingerprint.provider as string | undefined ?? '') !== nextFp.provider;
+        const trigger = [modelChanged ? 'model' : '', orderDrift ? 'order' : '', textDrift ? 'text' : ''].filter(Boolean).join('+');
+        this.ctx.logger.info('[conversation] 前缀快照 ③ 重算 sid=' + sid + ' trigger=' + trigger + ' drifted=[' + driftedKeysOf(snap.settingsFingerprint, nextFp).join(', ') + ']');
+      }
       const created: PrefixSnapshot = {
         version: 1,
         createdAt: new Date().toISOString(),
@@ -2923,9 +2955,7 @@ export class ConversationService extends Service {
     //（run_code 等）谓词按生效模式判定。面上下文三事实（cr-1925 §3.2 ①）：
     // 键形（conversationId）/ 会话身份（快照 origin——会话事实，三面同读）/ run meta
     //（只有 driveRun 传入——估算 / 预览面缺席，run 门控工具不进估算面）
-    const sessionOrigin = conversationId !== undefined
-      ? sessionOriginOf(this.readSessionSnapshot(conversationId)?.origin)
-      : undefined;
+    const sessionOrigin = this.sessionOriginOfSid(conversationId);
     const faceCtx = {
       toolMode: mode,
       agentId: config.id,

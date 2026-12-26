@@ -109,6 +109,15 @@ function canonicalFp(fp: Record<string, string>): string {
   return JSON.stringify(Object.keys(fp).sort().map((k) => [k, fp[k]]));
 }
 
+/** 指纹漂移键清单（cr-2041 ③ 日志用）：逐键比前后值（缺键记 '∅'），值取 sha256 前 8 位
+ *  ——工具清单 / 段文本 hash 序列不倒全文。只报差异键；缺键与 '' 视同（指纹缺省形）。 */
+export function driftedKeysOf(oldFp: Record<string, string>, nextFp: Record<string, string>): string[] {
+  const short = (v: string | undefined): string => v === undefined ? '∅' : crypto.createHash('sha256').update(v).digest('hex').slice(0, 8);
+  return [...new Set([...Object.keys(oldFp), ...Object.keys(nextFp)])].sort()
+    .filter((k) => (oldFp[k] ?? '') !== (nextFp[k] ?? ''))
+    .map((k) => k + ' ' + short(oldFp[k]) + '→' + short(nextFp[k]));
+}
+
 /**
  * #5 工作区挂载变化通知句（diffFingerprints 与 ③ 重算补发共用单源——措辞锁定
  * 面在下方 §4 测试）。无变化 = undefined。

@@ -177,6 +177,8 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 
 **摘除降级**：摘 invoke 行 → 延迟面不拆、载体照旧进 tools（cr-1951 前行为）；摘 help → 压缩关（§五）；摘 session-digest → archive precheck 跳过整理轮（§2.2）、自主压缩不可用（载体回执如实拒绝 archive 行未装）。各自良定义。
 
+**实测边界（cr-2038 2026-12-26 排查记档）**：本轴保证的是**字节一致**（system 冻结段 + tools 基线面），不是命中率。实拍整理轮 `run-archive-run-1798257497409` cacheHit=0——它是壳重启后的首个 run（inbox 恢复补投），与前一 run 末步 hit 262656 相比 system / tools 并未因整理轮身份而变；0% 来自机制之外的两处：① 壳重启载入新码 → 任一段正文 / PTC_SDK 指纹漂移 → ③ 重算，system 字节合法地变了，谁先跑谁付（整理轮常因 inbox 恢复而恰是重启后首轮）；② 供应商侧副本亲和——同一 run 内 step 2 可 0%（紧接 step 1、同进程同字节），部分命中值恰等于某个更早请求的 prompt 长度（落到只服务过早期前缀的副本），新壳 = 新连接 → 可能落冷副本。判读口径：整理轮 0% 先查该轮是否重启后首轮 / 快照 createdAt 是否等于该轮起点（③），两者皆否再看供应商；不要据此怀疑拆分逻辑——拆分正确性由 `service.test.ts` cr-1951 用例（带 meta 轮与无 meta 轮 `request.tools` 逐字节相等）锁定。 **cr-2041 补记——③ 在机制内还有第二个来源**：singles 物化（driveRun `syncPrefixSnapshot`）此前跑在 host-face 对账（`registerSectionPrepare`，run() 入口）之前，壳重启后首 run 冻结的是契约缓存旧面，对账在 run() 内换面，下一 run（常是 inbox 补投的压缩轮）③ 自愈——同一代代码也会发生（2026-12-26 实拍：压缩轮 runId 时间戳 16:05:17.29 与快照 createdAt 16:05:17.875 同刻；deepseek 测试会话同构，命中恰断在 PTC_SDK 之前 5504 tokens）。已改序：driveRun / 预览先 `prepareSections()` 再物化，冻结的面恒为对账后的面；① / ③ 落一行壳日志（`driftedKeysOf` 逐键短哈希）。判读口径再添一步：先查「前缀快照 ③ 重算」行的 trigger / drifted 键，再决定归因。
+
 **help 的物理落位**：独立薄行包（依赖 ac-tool-disclosure + ac-tools，`ac.rows` 能力行 requires tools）。不并入纯库——零依赖是 R3 与 worker 镜像零膨胀的前提（cr-1819「独立成包」裁决的理由）；不留骨架——§三立法。红利：ac-tools 回归纯注册中心，`index.ts` L25-34 的自注册 / `ctx.get` 自取 / fiber 名桥三件机制随之删。
 
 **双实现是合法的模式投影，不是双源**：注册 help（`call.face` / markdown 全文）与 worker 内置 `tools.help`（宽面 / JSDoc + TS 签名）共享词法（ac-tool-disclosure），渲染形态随消费者、面的来源随模式——与「SDK 索引是面的模式投影」同性质。该锁的不是实现合一，是不变量：**两种 help 描述的集合 = 该模式下模型可调集**（现无交叉测试——cr-1819-help.test 测 helpFace、projection.test 测 buildToolDocs，各测各的）。

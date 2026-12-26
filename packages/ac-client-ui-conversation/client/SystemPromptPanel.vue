@@ -258,6 +258,7 @@ const SECTION_LABEL: Record<string, string> = {
   CONVERSATION: '会话上下文',
   ENV_HOST: '宿主环境',
   ENV_MODEL: '模型能力',
+  ENV_APPROVAL: '审批档位',
   ENV_WORKDIR: '工作目录',
   ENV_PLATFORM: '平台环境',
   GUIDELINES_SHELL: '命令执行',

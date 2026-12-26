@@ -26,6 +26,10 @@
 // GUIDELINES_RESTART（312，restart 双件判据与收尾纪律自工具描述迁出）与
 // GUIDELINES_PTC（395，run_code 书写纪律自 PTC_SDK 代码块后正文拆出成段，
 // 预览面可单独审阅 / 算占比；跨工具纪律半删除，由既有 GUIDELINES_* 段承担）。
+// cr-2038 GUIDELINES_SANDBOX（305）成段：沙箱与审批两轴事实——此前只住 skill 与 veto
+// 文案，Agent 评估界外目录靠猜（实拍：想借 pwsh 复制界外文件进 sandbox）。
+// cr-2039 改 ENV_APPROVAL（215）：段是环境事实不是指引——按会话现算生效档位 / 裁决层 /
+// 人可达（与 [平台环境] / [模型能力] 同类）；305 位退役不回收。
 //
 // 不引入（cr-881 延续）：complete 排他段、变量插值、PromptContext 快照化。
 // ============================================================
@@ -47,6 +51,7 @@ export const SECTION_ORDER = {
   ENV_WORKDIR: 200, // [工作目录] + [Agent 私有工作区] + [路径穿透白名单]（cr-1865 复活——注册方 ac-shell-conversation）
   ENV_PLATFORM: 205, // [平台环境]（cr-1865：AgentChat 平台身份，静态段——ac-agent-loop）
   ENV_HOST: 210, // [宿主环境]
+  ENV_APPROVAL: 215, // [审批档位]（cr-2039：本会话生效的审批档位 / 裁决层 / 人可达——按会话现算，ac-permission-gate）
   ENV_MODEL: 220, // [模型能力]
   GUIDELINES_FS: 300, // 指引：文件操作
   GUIDELINES_SHELL: 310, // 指引：命令执行
