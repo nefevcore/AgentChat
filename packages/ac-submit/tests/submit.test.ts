@@ -1,4 +1,4 @@
-// submit.test.ts —— cr-1918 submit 工具行：参数归一 + 提交载荷 + 指引段门控
+// submit.test.ts —— submit 工具行：参数归一 + 提交载荷 + 指引段门控
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as llmRow from 'ac-llm';
@@ -7,7 +7,7 @@ import * as toolsRow from 'ac-tools';
 import * as submitRow from '../src/index';
 
 const booted: { fibers: Fiber[] }[] = [];
-/** 任务会话 run 的调用身份（cr-1931：driveRun 把派生的投递契约透传进 call.meta） */
+/** 任务会话 run 的调用身份（driveRun 把派生的投递契约透传进 call.meta） */
 const TASK_CALL = { meta: { deliverable: { kind: 'result', via: 'submit', stop: true } } } as any;
 
 async function boot() {
@@ -31,7 +31,7 @@ afterEach(async () => {
   }
 });
 
-describe('cr-1918 submit 工具行', () => {
+describe('submit 工具行', () => {
   it('注册名 submit；最小提交 = { result, status: completed }', async () => {
     const ctx = await boot();
     const tool = ctx.tools.list().find((t) => t.name === 'submit');
@@ -40,14 +40,14 @@ describe('cr-1918 submit 工具行', () => {
     expect(r).toEqual({ ok: true, submit: { result: '答案', status: 'completed' } });
   });
 
-  it('cr-1931 / cr-1939 授权守卫与可见性同一谓词：无契约且非任务会话 → ok:false 拒；契约指名别的载体 → 拒（与 discover 同判）；任务会话身份在场、无 meta.deliverable → 受理', async () => {
+  it('授权守卫与可见性同一谓词：无契约且非任务会话 → ok:false 拒；契约指名别的载体 → 拒（与 discover 同判）；任务会话身份在场、无 meta.deliverable → 受理', async () => {
     const ctx = await boot();
     const tool = ctx.tools.list().find((t) => t.name === 'submit')!;
     const r = await tool!.execute({ result: '答案' }, {} as any);
     expect(r.ok).toBe(false);
     expect((r as any).submit).toBeUndefined();
     expect(String((r as any).error)).toContain('投递契约');
-    // 契约指名别的载体 → 拒并指路（此前受理——一份机制会按 via 丢弃的提交，只会让模型误以为已交付）
+    // 契约指名别的载体 → 拒并指路（受理一份机制会按 via 丢弃的提交，只会让模型误以为已交付）
     const other = await tool!.execute({ result: '答案' }, { meta: { deliverable: { kind: 'summary', via: 'session_digest' } } } as any);
     expect(other.ok).toBe(false);
     expect(String((other as any).error)).toContain('其他载体');
@@ -60,7 +60,7 @@ describe('cr-1918 submit 工具行', () => {
     expect(tool!.discover!({ toolMode: 'tc-base', meta: { deliverable: { kind: 'summary', via: 'session_digest' } } })).toBe(false);
     expect(tool!.discover!({ toolMode: 'tc-base', meta: { deliverable: { kind: 'result', via: 'submit' } } })).toBe(true);
     expect(tool!.discover!({ toolMode: 'tc-base', meta: { deliverable: { kind: 'result' } } })).toBe(false);
-    // 词形归一并源（cr-1939 deliverableOf）：脏值当缺席——空 kind / 非对象不算契约
+    // 词形归一取同一函数（deliverableOf）：脏值当缺席——空 kind / 非对象不算契约
     expect(tool!.discover!({ toolMode: 'tc-base', meta: { deliverable: { kind: '', via: 'submit' } } })).toBe(false);
     expect(tool!.discover!({ toolMode: 'tc-base', meta: { deliverable: 'submit' } })).toBe(false);
   });
@@ -83,7 +83,7 @@ describe('cr-1918 submit 工具行', () => {
     expect((r as any).submit).toBeUndefined();
   });
 
-  it('GUIDELINES_SUBMIT 段（cr-1931）：门控 = run 带投递契约 ∧ via 命中/未指名 ∧ submit 能力在场；任一缺席空串', async () => {
+  it('GUIDELINES_SUBMIT 段：门控 = run 带投递契约 ∧ via 命中/未指名 ∧ submit 能力在场；任一缺席空串', async () => {
     const ctx = await boot();
     const section = (ctx.agentLoop as any).promptSections.get('GUIDELINES_SUBMIT');
     expect(section).toBeDefined();

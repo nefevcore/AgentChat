@@ -1,5 +1,5 @@
 // ============================================================
-// cr1968-executor-roles.test.ts —— 执行者角色库（cr-1968）
+// cr1968-executor-roles.test.ts —— 执行者角色库
 //   · define_executor：写 files/<agentId>/executors/<name>.md，同名覆盖，校验拒绝（纯库单点）
 //   · forget_executor：删文件 + 剩余清单；不存在 → ok:false 最近名
 //   · spawn_subagent executor：角色为底、显式 system / tools / model / name 完全替代；
@@ -7,7 +7,7 @@
 //     手改目录文件缓存即失效
 //   · before-run 目录指纹注入：首 run 注入 <available_executors> + 锚落盘；不变不重注；改描述重注；
 //     无角色 / dryRun / 派活工具不在面不注入；锚命中但回放无行（压缩出清）重注
-// 轻量桩（cr1963 同形）：tools 按名捕获 / conversation 捕获快照与投递——不起 LLM。
+// 轻量桩：tools 按名捕获 / conversation 捕获快照与投递——不起 LLM。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -90,7 +90,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-1968 define_executor / forget_executor', () => {
+describe('define_executor / forget_executor', () => {
   it('define：写 <name>.md + 返回清单；同名直接覆盖（overwritten）；校验拒绝走纯库单点', async () => {
     const t = await boot();
     try {
@@ -133,7 +133,7 @@ describe('cr-1968 define_executor / forget_executor', () => {
   });
 });
 
-describe('cr-1968 spawn_subagent executor：角色为底、显式完全替代', () => {
+describe('spawn_subagent executor：角色为底、显式完全替代', () => {
   it('快照 system / name / model 取角色；角色 tools 就地求值 string[]（越权词 filtered 回报）', async () => {
     const t = await boot();
     try {
@@ -163,7 +163,7 @@ describe('cr-1968 spawn_subagent executor：角色为底、显式完全替代', 
     } finally { await t.dispose(); }
   });
 
-  it('cr-2011：子的工具调用模式恒随父——角色 tools / 显式点名清单此前走 Agent 档（程序化会话派出的角色子无 run_code）；空授予固化 tc-none', async () => {
+  it('子的工具调用模式恒随父——角色 tools / 显式点名清单同随父档；空授予固化 tc-none', async () => {
     // 父 Agent 档 tc-programmatic（树里无 convSettings 覆盖——effectiveToolMode 读 Agent 档）
     writeAgentConfig(ROOT, { id: 'a', model: 'mock-1', toolMode: 'tc-programmatic' } as never, { shellRows: SHELL_ROWS.map((r) => ({ ...r, path: undefined })) });
     const t = await boot();
@@ -195,7 +195,7 @@ describe('cr-1968 spawn_subagent executor：角色为底、显式完全替代', 
     } finally { await t.dispose(); }
   });
 
-  it('角色不存在 ok:false 最近名（cr-1969 后 schema 无 target——旧提示带它也被忽略，走同壳）', async () => {
+  it('角色不存在 ok:false 最近名（schema 无 target——旧提示带它也被忽略，走同壳）', async () => {
     const t = await boot();
     try {
       await defineReviewer(t);
@@ -230,7 +230,7 @@ describe('cr-1968 spawn_subagent executor：角色为底、显式完全替代', 
   });
 });
 
-describe('cr-1968 before-run 目录指纹注入 <available_executors>', () => {
+describe('before-run 目录指纹注入 <available_executors>', () => {
   it('首 run 注入 + 锚落盘；不变不重注；改描述重注；删光不注入', async () => {
     const t = await boot();
     try {
@@ -273,7 +273,7 @@ describe('cr-1968 before-run 目录指纹注入 <available_executors>', () => {
       await defineReviewer(t);
       const first = await runBefore(t);
       expect(first).toHaveLength(1);
-      expect(await runBefore(t)).toHaveLength(1); // 锚命中但 records 无行 → 重注（cr-1645 同因）
+      expect(await runBefore(t)).toHaveLength(1); // 锚命中但 records 无行 → 重注
       records.push({ source: 'executor', content: first[0]!.message.content });
       expect(await runBefore(t)).toEqual([]);
     } finally { await t.dispose(); }

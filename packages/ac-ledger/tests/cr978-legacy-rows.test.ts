@@ -1,9 +1,9 @@
 // ============================================================
 // cr978-legacy-rows.test.ts —— v1 裸行形态容错：早期子 Agent 会话写面
 // 落过缺 message_id/timestamp 的行（role/content/agent_id/uuid）。回归面：
-//   · projectUserReplay 不再崩溃（message_id.startsWith 未守卫曾使
-//     runs/snapshot 恒 500——全根扫描风暴拖死宿主，首屏 17s 根因）
-//   · 无身份行不参与判重（旧 seen.add(undefined) 把全部裸行塌缩成一条
+//   · projectUserReplay 不崩溃：message_id 可缺席，未守卫的 startsWith
+//     会让 runs/snapshot 恒 500（全根扫描风暴拖死宿主）
+//   · 无身份行不参与判重（seen.add(undefined) 会把全部裸行塌缩成一条
 //     = 静默丢消息）；无 requestId/message_id 各行独立保留
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -28,7 +28,7 @@ function writeRaw(agentId: string, rows: Array<Record<string, unknown>>): void {
   );
 }
 
-describe('cr-978：v1 裸行（缺 message_id/timestamp）容错', () => {
+describe('v1 裸行（缺 message_id/timestamp）容错', () => {
   it('projectUserReplay 不崩溃且无身份行不判重塌缩（逐行保留）', () => {
     writeRaw('legacy', [
       // 早期子 Agent 会话形态：无 message_id / timestamp / seq

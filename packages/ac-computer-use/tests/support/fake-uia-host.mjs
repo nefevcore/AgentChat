@@ -1,7 +1,7 @@
 // ============================================================
 // ac-computer-use/tests/support/fake-uia-host.mjs —— UIA 假宿主（行协议，无 UIA）
 //
-// cr-1797：与 uia-host.ps1 同协议——stdin 每行 { id, params }，stdout 每行
+// 与 uia-host.ps1 同协议——stdin 每行 { id, params }，stdout 每行
 // hello | { id, ok, result | error }。假物理屏 2000×1000（与 fake-host 的
 // robotjs 虚拟化屏同尺寸——坐标折算 1:1；测试注入 2× 用例时用 FAKE_UIA_SCALE）。
 // read 返回固定 3 节点；invoke / set_value / expand 回显 params + 固定 target；

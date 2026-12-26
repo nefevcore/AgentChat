@@ -1,15 +1,15 @@
 // ============================================================
-// vite.config.ts —— apps/ui 树构建面（8.5e）
+// vite.config.ts —— apps/ui 树构建面
 //
 // 与主线 apps/ui/vite.config.ts 的差异（preview 形态定向）：
-//   · dev proxy → 宿主缺省 3830（8.9 cutover cr-556——正式端口，dev.ts
+//   · dev proxy → 宿主缺省 3830（正式端口，dev.ts
 //     独立联调面仍 3840，两者经 --port 区分）；
 //   · 单入口（isolated 档 iframe = srcdoc 自举〔isolated-host-v3〕，
-//     不再需要第二构建入口——cr-934 单入口化）；
+//     无第二构建入口）；
 //   · 通道条目不在本入口构建图内（channel/ 经 build-channel.mjs 独立
 //     构建，产物落 pluginsDir——运行时 boot graph 动态装载）；
 //   · chrome92 降级同主线（esbuild supported 声明 + target；Windows
-//     esbuild renderChunk 临时文件 Access denied 规避——8.5b 遗留项）。
+//     esbuild renderChunk 临时文件 Access denied 规避）。
 // ============================================================
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
@@ -19,7 +19,7 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
   plugins: [vue(), Icons({ compiler: 'vue3' })],
   // class static block 显式声明不支持（主线同款——vendor/cordis 静态块在
-  // WebView 92 报 SyntaxError 的实测根因）
+  // WebView 92 报 SyntaxError 的根因）
   esbuild: { supported: { 'class-static-blocks': false } },
   resolve: {
     alias: {

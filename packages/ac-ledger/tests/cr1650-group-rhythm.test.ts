@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1650 群聊软节律（账本侧）：readLedgerTail 尾读——群节奏引导按窗数帖的
+// 群聊软节律（账本侧）：readLedgerTail 尾读——群节奏引导按窗数帖的
 // 读面（注入面测试在 ac-conversation；计数面在 ac-shell-rows）。
 // 数据根恒 sandbox 独立目录。
 // ============================================================
@@ -29,7 +29,7 @@ function seedSpeech(conv: string, rows: Array<Record<string, unknown>>): string 
 const row = (content: string, agentId: string, seq: number) =>
   ({ role: 'agent', content, agent_id: agentId, requestId: 'r' + seq, message_id: 'r' + seq, timestamp: Date.parse('2026-12-08T07:00:00.000Z') + seq, seq });
 
-describe('readLedgerTail（cr-1650 账本尾读）', () => {
+describe('readLedgerTail（账本尾读）', () => {
   it('窗 ≥ 文件：与 readLedger().rows 同值（含首行、不含头行）；目录缺席 = 空', () => {
     const dir = seedSpeech('tail-full', [row('一', 'beta', 1), row('二', 'user', 2), row('三', AGENT, 3)]);
     expect(readLedgerTail(dir, 1 << 20)).toEqual(readLedger(dir).rows);

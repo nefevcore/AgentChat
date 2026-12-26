@@ -1,5 +1,5 @@
 // ============================================================
-// ac-ledger/tests/user-workspace.test.ts —— 会话 → 工作区纯读面（cr-1803）
+// ac-ledger/tests/user-workspace.test.ts —— 会话 → 工作区纯读面
 // conversationWorkspaceOf / conversationWorkspaceUnitOf：meta/sessions/<uuid>.json
 // 的 workspaceId → meta/workspaces.json 条目 / 条目 settings.<unit>。
 // 未挂载 / 未登记 / 非法路径组件 = undefined（设置链上 = 该层空）。
@@ -21,7 +21,7 @@ function seed(conv: string, workspaceId: string | null): void {
     JSON.stringify({ id: conv, ...(workspaceId !== null ? { workspaceId } : {}) }), 'utf-8');
 }
 
-describe('会话 → 工作区纯读面（cr-1803）', () => {
+describe('会话 → 工作区纯读面', () => {
   it('挂载会话 → 登记条目 / 设置单元；未挂载 / 未登记 / 无单元 = undefined', () => {
     const ws = registerWorkspace(ROOT, 'C:\\proj\\demo');
     updateWorkspace(ROOT, ws.id, { settings: { 'shell-tools': { defaultTimeout: 5000 } } });

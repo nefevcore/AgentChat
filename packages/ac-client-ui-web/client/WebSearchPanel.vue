@@ -23,7 +23,7 @@ function titleOf(t: SearchTab): string {
   return t.query.length > 24 ? t.query.slice(0, 24) + '…' : t.query;
 }
 
-/** DocTabs 数据面（cr-157）：search 图标 + query 标题（悬浮全文） */
+/** DocTabs 数据面：search 图标 + query 标题（悬浮全文） */
 const docTabs = computed(() =>
   tabs.tabs.map((t) => ({ key: t.key, title: titleOf(t), icon: 'search' }))
 );
@@ -79,7 +79,7 @@ function keyOf(tabKey: string, idx: number): string {
 
 <template>
   <div class="wsp-panel">
-    <!-- tab 条（kit DocTabs——cr-157 归一 fpp-tab/wsp-tab 双副本） -->
+    <!-- tab 条（kit DocTabs） -->
     <DocTabs
       :tabs="docTabs"
       :active-key="tabs.activeKey"
@@ -151,7 +151,7 @@ function keyOf(tabKey: string, idx: number): string {
   background: var(--bg-base);
 }
 
-/* ── tab 条已迁 kit DocTabs（cr-157）；高度对齐会话头 ── */
+/* ── kit DocTabs 条高度对齐会话头 ── */
 .wsp-panel :deep(.ui-doc-tabs-strip) { height: var(--layout-header-height, 48px); }
 .wsp-panel :deep(.ui-doc-tabs-actions) { border-left: 1px solid var(--line); }
 .wsp-action {

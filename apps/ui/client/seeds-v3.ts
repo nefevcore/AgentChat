@@ -1,6 +1,5 @@
 // ============================================================
-// seeds-v3.ts —— 壳 v3 种子词表（cr-930 切片②；cr-1642 收敛：
-// docs/design/webui/webui-channel-split.md §3.1）
+// seeds-v3.ts —— 壳 v3 种子词表（正本：docs/design/webui/webui-channel-split.md §3.1）
 //
 // 种子词 = 壳 in-bundle 活实例的寻址词：
 //   · 基座库（vue/pinia/cordis/protocol/runtime/slots/webui-kit）

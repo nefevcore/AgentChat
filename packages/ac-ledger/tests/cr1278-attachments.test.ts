@@ -1,5 +1,5 @@
 // ============================================================
-// cr1278-attachments.test.ts —— 多模态附件旁路回归锁（cr-1278）
+// cr1278-attachments.test.ts —— 多模态附件旁路回归锁
 //
 // V3 消息架构重写期，attachments 在 宿主 deliver → UserStub → 壳侧入站行
 // → 账本行 → fold 回放 整段丢失；本测锁死「行 → 事件 → LlmMessage」三步：

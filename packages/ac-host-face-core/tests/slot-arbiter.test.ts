@@ -1,5 +1,5 @@
 // ============================================================
-// slot-arbiter.test.ts —— 宿主内跨壳连接名额仲裁（cr-2009）
+// slot-arbiter.test.ts —— 宿主内跨壳连接名额仲裁
 //   · 额度内即准（各得 leaseId）；超额排队，释放即按 FIFO 放行队首
 //   · cancel：排队者 resolve null 且不占后续名额；不在队的 waiterId no-op
 //   · setLimit：调大 / 解除（undefined）即放行；调小不回收已发名额
@@ -11,7 +11,7 @@ import { SlotArbiter } from '../src/slot-arbiter.ts';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
-describe('SlotArbiter（cr-2009）', () => {
+describe('SlotArbiter', () => {
   it('额度 2：前两个即准；第三个排队，释放任一即放行队首（FIFO）', async () => {
     const a = new SlotArbiter<string>();
     const l1 = await a.acquire('glm', 2, 'shell-a', 'w1');
@@ -32,7 +32,7 @@ describe('SlotArbiter（cr-2009）', () => {
     expect(order).toEqual(['w3', 'w4']);
   });
 
-  it('cancel：排队者 resolve null、不再占名额；不在队的 waiterId no-op；释放后名额给下一个', async () => {
+  it('cancel：排队者 resolve null、不占名额；不在队的 waiterId no-op；释放后名额给下一个', async () => {
     const a = new SlotArbiter<string>();
     const l1 = await a.acquire('ds', 1, 'shell-a', 'w1');
     const p2 = a.acquire('ds', 1, 'shell-a', 'w2');
@@ -57,7 +57,7 @@ describe('SlotArbiter（cr-2009）', () => {
     void p3.then(() => { done = true; });
     await tick();
     expect(done).toBe(false); // 第三个仍等
-    a.setLimit('glm', 1); // 调小：已发的两个不回收，只是不再放行
+    a.setLimit('glm', 1); // 调小：已发的两个不回收，只是不放行新请求
     await tick();
     expect(done).toBe(false);
     a.setLimit('glm', undefined); // 解除 = 全放

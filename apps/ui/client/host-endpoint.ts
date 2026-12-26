@@ -1,6 +1,6 @@
 // ============================================================
 // host-endpoint.ts —— webui 独立部署宿主端点发现 + hello 握手
-//（webui-standalone-protocol §3.1/§3.2，cr-917 切片一）
+//（正本：webui-standalone-protocol §3.1/§3.2）
 //
 // webui = 可独立部署前端产物：同源托管（现状）与跨源部署共用同一份
 // 产物，差异仅在「宿主端点从哪来」。发现 = 端点单值注入，不做服务
@@ -11,11 +11,11 @@
 //   ④ location.origin（同源托管——现状行为零变化）
 // 非同源时所有宿主请求（boot-graph / 通道资产 / WS / hello）经
 // hostUrl() 加前缀；同源时 hostUrl 原样返回相对路径（逐字节等价——
-// 切片一验收判据）。
+// 同源托管的等价判据）。
 //
 // hello 握手：跨源部署连接前先 GET <host>/api/ui/hello——协议轴
 // major 不匹配 = fail-loud 版本冲突页；不可达 = 交断连降级态处理
-//（切片三接线；本层只如实回报）。同源形态跳过握手（零行为变化）。
+//（本层只如实回报）。同源形态跳过握手（零行为变化）。
 // ============================================================
 
 /** 端点解析输入（纯函数面——浏览器形态由 browserHostEndpoint 采集） */
@@ -95,14 +95,14 @@ export function resetHostEndpointForTest(): void {
 }
 
 /**
- * 宿主请求 URL：非同源 = origin + path；同源 = path 原样（现状相对
- * 路径逐字节等价——切片一回归锁的面）。
+ * 宿主请求 URL：非同源 = origin + path；同源 = path 原样（相对
+ * 路径逐字节等价）。
  */
 export function hostUrl(path: string, endpoint: HostEndpoint = browserHostEndpoint()): string {
   return endpoint.crossOrigin ? endpoint.origin + path : path;
 }
 
-// ---- hello 握手（§3.2）----
+// ---- hello 握手 ----
 
 /** hello 应答契约（宿主 /api/ui/hello 端点——webui-row 注册面） */
 export interface HelloReply {
@@ -119,7 +119,7 @@ export type HelloOutcome =
   | { kind: 'ok'; reply: HelloReply }
   /** 协议轴 major 不匹配——fail-loud 版本冲突页（禁止静默半工作） */
   | { kind: 'protocol-conflict'; remote: number }
-  /** 宿主不可达——断连降级态输入（切片三接线） */
+  /** 宿主不可达——断连降级态输入 */
   | { kind: 'unreachable'; error: string };
 
 /** 握手（跨源部署连接前调用；同源形态不需要） */

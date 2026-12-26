@@ -4,14 +4,13 @@
  * 为何是外链文件而非内联 <script>：markdown 预览文档由 markdownPreviewDoc()
  * 组装、经 <iframe srcdoc sandbox="allow-scripts"> 渲染，而 srcdoc 文档
  * 继承宿主页（webui index.html）的 CSP——script-src 'self' 禁一切内联脚本，
- * 内联形被确定性拦截（cr-42；报错 hash 与脚本体 sha256 吻合实锤）。外链
- * self 脚本经实测可执行（CSP 放行同源资源）。本文件经 vite public 直拷
+ * 内联形被确定性拦截（报错 hash 与脚本体 sha256 吻合）。外链 self 脚本
+ * 可执行（CSP 放行同源资源）。本文件经 vite public 直拷
  * 进 dist、web-server 同源托管——legacy-runtime.js / officeVendor 同款通道，
  * mobile 端经 scripts/sync-webui.mjs 自动跟进。
  *
- * 功能：点击委托——banner 按钮 → 就近取代码文本 → navigator.clipboard
- * 优先（sandbox=allow-scripts 下可能被拒）→ execCommand 兜底 → copied 态
- * 切换（与父页 useMarkdown 的委托复制同视觉）。
+ * 复制：navigator.clipboard 优先（sandbox=allow-scripts 下可能被拒）→
+ * execCommand 兜底 → copied 态切换（与父页 useMarkdown 的委托复制同视觉）。
  *
  * 写法保持 ES5 + classic script：与 legacy-runtime.js 同基线（WebView 92）。
  * ============================================================ */

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-web/tests/partial-search.test.ts —— 截断恢复纯库单测
-//（node 环境直跑——纯函数，零 pinia/vue 依赖；cr-466 抽库补覆盖）
+//（node 环境直跑——纯函数，零 pinia/vue 依赖）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { partialSearchOf } from '../client/partialSearch.ts';
@@ -10,7 +10,7 @@ function truncatedHeadOf(output: unknown, headLen: number): Record<string, unkno
   return { __truncated: true, head: JSON.stringify({ output }).slice(0, headLen), bytes: 9999 };
 }
 
-describe('partialSearchOf —— 历史截断形部分恢复（cr-466 抽库）', () => {
+describe('partialSearchOf —— 历史截断形部分恢复', () => {
   it('非截断形直接 null（零解析开销）', () => {
     expect(partialSearchOf({ query: 'q', results: [] })).toBeNull();
     expect(partialSearchOf({ __truncated: true })).toBeNull(); // head 非 string

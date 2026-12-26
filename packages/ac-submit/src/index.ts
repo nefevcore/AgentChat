@@ -1,17 +1,16 @@
 // ============================================================
-// ac-submit/src/index.ts —— submit 工具行（cr-1918 显式提交）
+// ac-submit/src/index.ts —— submit 工具行（显式提交）
 //
-// 投递槽的载体（cr-1931；设计 run-level-slots §四）：发起方声明 run.deliverable
+// 投递槽的载体（设计 run-level-slots §四）：发起方声明 run.deliverable
 // {kind:'result', via:'submit', stop:true}（任务会话——同壳子 Agent / reception 委派
 // 的 worker，driveRun 按会话身份派生），本工具只返 ToolResult.submit——不知道谁在
 // 要；loop 见键即收束（不进下一模型步）、终稿正文取提交正文、submission 盖 via、
 // run-end 行落 submission + deliverable 回声。消费面据此把「有契约 ∧ completed ∧
 // 无提交」读作未确认完成（缺席即异常——隐式终稿做不到的判定），载体缺席另有其态。
-// 可见性与授权同一谓词 submitRequested（cr-1939）：读面上下文（会话身份 / meta.deliverable）
-// ——提示与闸门是同一个函数，不分叉（此前 discover 按身份可见、守卫只认 meta.deliverable，
-// 宿主直调 / 存量缺派生时「看得见、一调就被拒」）。
-// 落位 = 能力行（ac.rows 声明；cr-1932 撤 cr-1918 骨架例外——骨架零工具面，
-// menu-assembly §2.1）：Agent 不装本行 = 工具面无 submit、任务会话退回隐式终稿 +
+// 可见性与授权同一谓词 submitRequested：读面上下文（会话身份 / meta.deliverable）
+// ——提示与闸门是同一个函数，不分叉（否则宿主直调 / 存量缺派生时「看得见、一调就被拒」）。
+// 落位 = 能力行（ac.rows 声明；骨架零工具面，menu-assembly §2.1）：Agent 不装本行 =
+// 工具面无 submit、任务会话退回隐式终稿 +
 // 回执标「无提交面」（良定义降级）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
@@ -53,7 +52,7 @@ export function normalizeSubmit(args: Record<string, unknown>): ToolResult {
 }
 
 /**
- * 本轮是否向 submit 要产出（discover 与 execute 守卫同一函数，cr-1939）：
+ * 本轮是否向 submit 要产出（discover 与 execute 守卫同一函数）：
  *   · 任务 / 子 Agent 会话按会话身份——会话事实，估算面同样可读（真 run 由 driveRun 派生契约，
  *     宿主直调 / 存量缺派生时 meta 里没有也不该「看得见、一调就被拒」）；
  *   · 其余会话（reception worker：inbound 身份不派生）读 run meta 的契约 via——只有真 run 带 meta。
@@ -85,7 +84,7 @@ export function apply(ctx: Context) {
   });
 
   // ---- GUIDELINES_SUBMIT 段：门控 = 本 run 带投递契约 ∧ via 命中（或未指名）∧ submit 能力在场 ----
-  //（cr-1931：此前以「submit 在请求面」当机制标记——工具名不该承载机制身份）
+  // 机制标记是 run 的投递契约，不是「submit 在请求面」——工具名不该承载机制身份
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_SUBMIT',
     text: (request) => {

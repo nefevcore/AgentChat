@@ -1,9 +1,9 @@
 // ============================================================
 // ac-client-ui-tickets/tests/tickets-view.test.ts —— 注意力面板纯逻辑
 //
-// 覆盖（cr-1605 B5）：等人置顶排序 / chainPending 派生 / 五态标签与色档 /
-// 控面可用性 / scope 过滤选项 / 相对时间 / RPC 读面与控面（含降级）；cr-1899 前台树 /
-// cr-1896 入口策略；cr-1979 lead 票读面 + 两源建树（按 lead 分组 / 等人按账分叉 /
+// 覆盖：等人置顶排序 / chainPending 派生 / 五态标签与色档 /
+// 控面可用性 / scope 过滤选项 / 相对时间 / RPC 读面与控面（含降级）/ 前台树 /
+// 入口策略；lead 票读面 + 两源建树（按 lead 分组 / 等人按账分叉 /
 // 窄化 parent·updates·usage / digest 短路）。
 // 组件渲染不在本档（apps/ui 的 vue-tsc 覆盖类型面）。
 // ============================================================
@@ -46,7 +46,7 @@ function ticket(over: Partial<WireTicket> = {}): WireTicket {
   };
 }
 
-describe('B5 面板派生：等人置顶与标注', () => {
+describe('面板派生：等人置顶与标注', () => {
   it('sortTickets：等人（working ∧ blockers）恒排最前，其余新→旧', () => {
     const older = ticket({ ticketId: 'a', createdAt: 100 });
     const newer = ticket({ ticketId: 'b', createdAt: 900 });
@@ -91,7 +91,7 @@ describe('B5 面板派生：等人置顶与标注', () => {
     expect(statusBadgeTone('cancelled')).toBe('dim');
   });
 
-  it('控面可用性：stop 限 observed/working/recoverable（cr-1890 撤回含待续投），retry 限于 recoverable/done', () => {
+  it('控面可用性：stop 限 observed/working/recoverable（撤回含待续投），retry 限于 recoverable/done', () => {
     const states: WireTicket['status'][] = ['observed', 'working', 'recoverable', 'done', 'cancelled'];
     const stop = states.filter((s) => canStop(ticket({ status: s })));
     const retry = states.filter((s) => canRetry(ticket({ status: s })));
@@ -115,7 +115,7 @@ describe('B5 面板派生：等人置顶与标注', () => {
   });
 });
 
-describe('cr-1899 前台树派生（判定会话全局一条：置顶 + 通道根）', () => {
+describe('前台树派生（判定会话全局一条：置顶 + 通道根）', () => {
   const snap = (over: Partial<TicketsSnapshot> = {}): TicketsSnapshot => ({
     disabled: false, tickets: [], omitted: 0,
     reception: [{ key: 'global', conversationId: 'conv-global', agentId: 'admin' }],
@@ -166,7 +166,7 @@ describe('cr-1899 前台树派生（判定会话全局一条：置顶 + 通道�
     expect(zero.roots).toEqual([]);
   });
 
-  it('运营者前台根置顶 + 根名不写通道 id（webui 通道照旧）；通道索引不再带判定者 / userIsolation', () => {
+  it('运营者前台根置顶 + 根名不写通道 id；通道索引不带判定者 / userIsolation', () => {
     const tree = buildReceptionTree(snap({ channels: [{ id: 'qq-main', adapter: 'qqbot', running: true }, { id: 'webui', adapter: 'webui', running: true }] }));
     expect(tree.roots.map((r) => [r.key, r.label])).toEqual([['webui', '运营者前台'], ['qq-main', 'qq-main']]);
     expect(tree.reception?.conversationId).toBe('conv-global'); // 判定会话不随通道——webui 在场不另立会话
@@ -191,7 +191,7 @@ describe('cr-1899 前台树派生（判定会话全局一条：置顶 + 通道�
     expect(ticketShortId('solo')).toBe('solo');
   });
 });
-describe('B5 读面：inbound/tickets list', () => {
+describe('读面：inbound/tickets list', () => {
   it('正常快照：tickets / omitted 透传，list action 单源', async () => {
     const calls: Array<{ method: string; params?: unknown }> = [];
     const rpc = fakeRpc(async (method, params) => {
@@ -226,7 +226,7 @@ describe('B5 读面：inbound/tickets list', () => {
     }));
     const snap = await fetchTickets(rpc);
     expect(snap?.tickets.map((t) => t.ticketId)).toEqual(['ok', 'no-interventions']);
-    expect(snap?.tickets[1]?.interventions).toEqual([]); // B4 前的宿主不返回该字段
+    expect(snap?.tickets[1]?.interventions).toEqual([]); // 旧宿主不返回该字段
     expect(snap?.omitted).toBe(0);
   });
 
@@ -246,7 +246,7 @@ describe('B5 读面：inbound/tickets list', () => {
     expect(snap?.tickets[0]?.blockers.map((b) => b.interactionId)).toEqual(['i1']);
   });
 
-  it('cr-1890 / cr-1899 索引面窄化：reception[] 缺主键条目丢弃、channel / openid 可选（旧宿主词形兼容读）；channels[] 词形不符给安全缺省（退役键不读）；派活执行者 agentId 不再窄化（cr-1979 I15 死字段收口）', async () => {
+  it('索引面窄化：reception[] 缺主键条目丢弃、channel / openid 可选（旧宿主词形兼容读）；channels[] 词形不符给安全缺省（未知键不读）；派活执行者 agentId 不进入窄化产物（面板无消费方）', async () => {
     const rpc = fakeRpc(async () => ({
       disabled: false,
       tickets: [ticket({ dispatches: [{ requestId: 'r1', conversationId: 'c1', delivery: 'queue', round: 1, agentId: 'worker' } as never] })],
@@ -275,7 +275,7 @@ describe('B5 读面：inbound/tickets list', () => {
   });
 });
 
-describe('B5 控面：stop / retry 调同一 RPC', () => {
+describe('控面：stop / retry 调同一 RPC', () => {
   it('stop：{action:stop, ticketId} 回执带 revoked', async () => {
     const calls: Array<{ method: string; params?: unknown }> = [];
     const rpc = fakeRpc(async (method, params) => {
@@ -303,7 +303,7 @@ describe('B5 控面：stop / retry 调同一 RPC', () => {
   });
 });
 
-describe('cr-1891 钻取浮层样式接线（源码对拍）', () => {
+describe('钻取浮层样式接线（源码对拍）', () => {
   // 组件渲染不在本档；漏解构 useAnchoredMenu 的 { style } 类型面抓不到（CSSProperties
   // 全可选键，整对象可赋值）——表现是多派活浮层贴 body 下沿落到视口外「点了没反应」
   const panel = readFileSync(join(here, '../client/ReceptionPanel.vue'), 'utf8');
@@ -316,12 +316,12 @@ describe('cr-1891 钻取浮层样式接线（源码对拍）', () => {
   });
 });
 
-describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板缺省落判定会话', () => {
-  // 裁决 #4「进面板缺省落判定会话」（cr-1893 立于组件内，cr-1896 迁出为壳 meta.enter 契约）：
-  // 主区不在前台相关会话（判定会话 ∪ 票的派活会话）时落判定会话——cr-1899 全局一条：落点 =
-  // reception[0] 单 uuid（「优先落运营者前台」分支随判定者双前台退役）；已在前台则不动；
-  // 归属判据读 activeSingle（可渲染行）——列表 refresh 会把前缀外会话挤掉（cr-1774），
-  // id 仍在而 activeSingle 为 null 时主区是空态，不算「已在前台」（cr-1893 坑 ④）
+describe('前台面板入口策略（client/panelEntry.ts）：进面板缺省落判定会话', () => {
+  // 进面板缺省落判定会话（组件经壳 meta.enter 契约委托 panelEntry）：
+  // 主区不在前台相关会话（判定会话 ∪ 票的派活会话）时落判定会话——全局一条，落点 =
+  // reception[0] 单 uuid；已在前台则不动；
+  // 归属判据读 activeSingle（可渲染行）——列表 refresh 会把前缀外会话挤掉，
+  // id 仍在而 activeSingle 为 null 时主区是空态，不算「已在前台」
   const snapOf = (over: Partial<TicketsSnapshot> = {}): TicketsSnapshot => ({
     disabled: false, tickets: [], omitted: 0,
     reception: [{ key: 'global', conversationId: 'conv-global', agentId: 'admin' }],
@@ -374,7 +374,7 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     expect(noBoard.selected).toEqual([]);
   });
 
-  it('等两份数据就绪再落：票账刷新在途时落点挂起，落定后才 selectSingle（启动链 / 快照晚到不再靠 setTimeout 猜时序）', async () => {
+  it('等两份数据就绪再落：票账刷新在途时落点挂起，落定后才 selectSingle（启动链 / 快照晚到不靠 setTimeout 猜时序）', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const r = rig({ id: 'conv-other' }, snapOf(), gate);
@@ -386,7 +386,7 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
     expect(r.selected).toEqual(['conv-global']);
   });
 
-  it('cr-1899：webui 通道在场不再另立判定会话——落点仍是单 uuid；树：运营者前台根置顶、根名不写通道 id', async () => {
+  it('webui 通道在场不另立判定会话——落点仍是单 uuid；树：运营者前台根置顶、根名不写通道 id', async () => {
     const snapOfWebui = snapOf({
       channels: [{ id: 'qq-main', adapter: 'qqbot', running: true }, { id: 'webui', adapter: 'webui', running: true }],
     });
@@ -403,7 +403,7 @@ describe('cr-1896 前台面板入口策略（client/panelEntry.ts）：进面板
   });
 });
 
-describe('cr-1979 lead 票读面：tasks/list 窄化 + digest 短路', () => {
+describe('lead 票读面：tasks/list 窄化 + digest 短路', () => {
   const lead = (over: Partial<WireLeadTicket> = {}): WireLeadTicket => ({
     ...ticket({ ticketId: '0320e735-144a-4eb1-9a7a-9958e26921c1', scope: { channel: 'agent', openid: 'lead-a' } }),
     leadId: 'lead-a', updatedAt: 5_000, ...over,
@@ -472,7 +472,7 @@ describe('cr-1979 lead 票读面：tasks/list 窄化 + digest 短路', () => {
   });
 });
 
-describe('cr-1979 两源建树：lead 票按 lead 分组、等人按账分叉', () => {
+describe('两源建树：lead 票按 lead 分组、等人按账分叉', () => {
   const snap = (over: Partial<TicketsSnapshot> = {}): TicketsSnapshot => ({
     disabled: false, tickets: [], omitted: 0,
     reception: [{ key: 'global', conversationId: 'conv-global', agentId: 'admin' }],

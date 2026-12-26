@@ -1,5 +1,5 @@
 // ============================================================
-// build.mjs —— ui 树构建包装（cr-558：8.5b「Windows esbuild 受阻」根因修复）
+// build.mjs —— ui 树构建包装（Windows esbuild renderChunk 临时文件 Access denied 的规避）
 //
 // 症状：vite build 走到渲染末段（vite:esbuild-transpile）必崩
 //   [vite:esbuild-transpile] remove C:\...\Temp\esbuild-<hash>: Access is denied.

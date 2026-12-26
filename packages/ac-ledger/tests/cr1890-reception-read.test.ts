@@ -1,6 +1,6 @@
-// cr-1890 判定会话读面：重定向表并入全域读面 + 通道通信账行归位
-//（reception-web-entry-plan B1 根因——此前 WebUI 对 reception 判定会话只见
-// user 域回信行：conversationDirs 不认 meta/session-redirects.json）
+// 判定会话读面：重定向表并入全域读面 + 通道通信账行归位
+//（根因：conversationDirs 不认 meta/session-redirects.json 时 WebUI 对 reception
+// 判定会话只见 user 域回信行）
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -36,7 +36,7 @@ function seed(): void {
   ]);
   writeLines(path.join(ROOT, 'reception', 'delegations', CONV), [
     { type: 'session-header', version: 2, createdAt: 'x', participants: ['channel:qq-main', 'reception'], kind: 'agent' },
-    // cr-1447 前的入站 message 落形（读侧归一为 context im-inbound）
+    // 旧形入站 message（读侧归一为 context im-inbound）
     { type: 'message', role: 'agent', content: '[入] 风栗: <旧形入站>', agent_id: 'channel:qq-main', requestId: 'qq-main-in-1', message_id: 'qq-main-in-1', origin: 'inbound', source: 'im-inbound', timestamp: T0 - 60_000 },
     // 现行入站 context 行
     { type: 'context', role: 'context', content: '看下 CI 为什么红了', agent_id: 'channel:qq-main', requestId: 'qq-main-in-2', origin: 'inbound', source: 'im-inbound', delivered: true, payload: { channel: 'qq-main', platform: 'qqbot', openid: 'OPENID-A', name: '风栗', platformMessageId: 'MSG-7f21', direction: 'in' }, message_id: 'qq-main-in-2', timestamp: T0 },
@@ -49,7 +49,7 @@ function seed(): void {
   ]);
 }
 
-describe('cr-1890 conversationDirs 认重定向表', () => {
+describe('conversationDirs 认重定向表', () => {
   it('真身 session 卷在前、agents 域在中、通道通信账 delegation 卷在后；越界条目忽略', () => {
     seed();
     const dirs = conversationDirs(ROOT, CONV, { includeJournalOnly: true }).map((d) => path.relative(ROOT, d));
@@ -76,7 +76,7 @@ describe('cr-1890 conversationDirs 认重定向表', () => {
   });
 });
 
-describe('cr-1890 通道通信账行归位', () => {
+describe('通道通信账行归位', () => {
   it('入站行（现行 context + 旧形 message）→ 视图 im-inbound 卡（payload 透传）；出向回声不重投；user 域发言与真身 run 并入同一时间线', () => {
     seed();
     const out = assembleSessionView(ROOT, CONV);

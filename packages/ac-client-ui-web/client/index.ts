@@ -1,11 +1,11 @@
 // ============================================================
-// ac-client-ui-web/client/index.ts —— 工具卡行 client 半边（M28 P2 §2.2）
+// ac-client-ui-web/client/index.ts —— 工具卡行 client 半边
 //
 // 贡献面：
 //   · tool-card:result-view keyed seat（web_search 单席）——行卸载 →
-//     def 消失 → resolve 回落默认文本渲染（ac-web-tools 镜像，§2.2）；
-//     浏览器族正则 def 已随 daemon 时代工具名退役（cr-466——CDP 化后
-//     不可再生，浏览器卡住 ui-browser 行 'browser' 单席）；
+//     def 消失 → resolve 回落默认文本渲染（ac-web-tools 镜像）；
+//     浏览器族正则 def 不在此注册（CDP 化后不可再生——浏览器卡住
+//     ui-browser 行 'browser' 单席）；
 //   · aux-sidebar 选区（id 'search'）——多 tab 搜索结果面板：卡片
 //     点击（宽屏）→ searchTabs.openTab + 显式选区 + 展开（write 卡
 //     直达 preview 的同款交互）；tab 状态住 pinia store，选区卸载
@@ -38,7 +38,7 @@ export const webCardClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'search',
-            order: 44, // rail 序：上下文参考组（cr-1962；有搜索 tab 才露出）
+            order: 44, // rail 序：上下文参考组（有搜索 tab 才露出）
             comfyWidth: 480, // 舒适宽：搜索结果列表 + 摘要一屏可读（窄于 preview 半屏）
             active: () => {
               try { return useWebSearchTabsStore().panelOpen; } catch { return false; }
@@ -65,9 +65,8 @@ export const webCardClientPlugin = clientPlugin({
       ctx.slots.register('tool-card:result-view', {
         id: 'web_search',
         component: ToolResultWeb,
-        // onLabelClick：Label 直达搜索侧边栏（2026-09-21 R7 相位整改——原
-        // base 行 ToolMessage 直 import 本行 openSearchPanel 成 R7 违例；
-        // 动作住域行 def，base 只经席位钩子调用）
+        // onLabelClick：Label 直达搜索侧边栏（动作住域行 def，base 只经
+        // 席位钩子调用——不直 import 本行 openSearchPanel）
         meta: {
           def: {
             match: 'web_search',

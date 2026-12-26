@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-tickets/tests/tickets-store.test.ts —— 任务账常驻态（cr-1979 两源 + 事件触发）
+// ac-client-ui-tickets/tests/tickets-store.test.ts —— 任务账常驻态（两源 + 事件触发）
 //
 // 覆盖：两源并联一 refresh / 在途共享 / 事件触发去抖合并（500ms）/ 兜底轮询（60s）/
 // digest 短路保引用 / 单源降级 / 重连恢复（onOpen / onEpoch → 两源皆不可用退避重试）/
@@ -56,7 +56,7 @@ function defaultImpl(method: string): unknown {
   };
 }
 
-describe('cr-1979 ticketsStore：两源并联 + 事件触发重拉', () => {
+describe('ticketsStore：两源并联 + 事件触发重拉', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -73,7 +73,7 @@ describe('cr-1979 ticketsStore：两源并联 + 事件触发重拉', () => {
     expect(store.ticketOf('conv-in')?.ticketId).toBe('in-1');
     expect(store.ticketOf('conv-ld2')?.ticketId).toBe('ld-2');
     expect(store.ticketOf('conv-none')).toBeUndefined();
-    expect(store.waitingCount.value).toBe(0); // lead 票 ld-2 等人不计（D-3）
+    expect(store.waitingCount.value).toBe(0); // lead 票 ld-2 等人不计
     stop();
   });
 
@@ -109,7 +109,7 @@ describe('cr-1979 ticketsStore：两源并联 + 事件触发重拉', () => {
     stop();
   });
 
-  it('兜底轮询 60s：59s 不发、60s 发一次；停后不再轮询', async () => {
+  it('兜底轮询 60s：59s 不发、60s 发一次；stop 后停止轮询', async () => {
     const f = fakeRpc(defaultImpl);
     const store = createTicketsStore();
     const stop = store.start(f.rpc);
@@ -205,7 +205,7 @@ describe('cr-1979 ticketsStore：两源并联 + 事件触发重拉', () => {
     expect(f.inboundCalls()).toHaveLength(1);
   });
 
-  it('行卸载停止：取消在途退避链（两源皆不可用 → 退避排程中 stop → 不再重试、不再用陈旧 rpc）', async () => {
+  it('行卸载停止：取消在途退避链（两源皆不可用 → 退避排程中 stop → 停后不重试、不调用陈旧 rpc）', async () => {
     const f = fakeRpc(() => { throw new Error('boot window'); });
     const store = createTicketsStore();
     const stop = store.start(f.rpc);
@@ -216,6 +216,6 @@ describe('cr-1979 ticketsStore：两源并联 + 事件触发重拉', () => {
     expect(f.inboundCalls()).toHaveLength(2);
     stop();
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(f.inboundCalls()).toHaveLength(2); // 退避重试已被取消（cr-1979 验收 L-1）
+    expect(f.inboundCalls()).toHaveLength(2); // 退避重试已被取消
   });
 });

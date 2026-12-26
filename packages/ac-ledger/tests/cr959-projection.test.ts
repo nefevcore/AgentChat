@@ -1,15 +1,13 @@
 // ============================================================
-// cr959-projection.test.ts —— context 直落行读面投影（cr-959）回归锁
+// cr959-projection.test.ts —— context 直落行读面投影回归锁
 //
-// 进入 LLM 回放的 context 行在读面全量投出（用户诉求：会进入 LLM 推理的
-// 上下文注入都显示，无需过滤）：
+// 不变量：进入 LLM 回放的 context 行在读面全量投出（会进入 LLM 推理的
+// 上下文注入都显示，并不过滤）：
 //  · 带 run 锚（journal settlement 物化 / conv-notice 形）→ projectInject
-//    归口（source 保真：context 直落行的 source 原样透传，不再折成 'inject'）
+//    归口（source 保真：context 直落行的 source 原样透传，不折成 'inject'）
 //  · 无 run 锚（memory-snapshot/memory-delta before-start 直落）→ 直投
 //    context 行（前端注入卡；label 缺席回落 source 词）
 //  · 负例：机制行（context+event）维持事件分隔符；error 行不走注入卡。
-// cr-973：viewer 物化账本退役——种子基线对话改为 agent 域 LedgerWriter
-// 直落（显式递增时间戳，投影按 ts 排序）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -23,7 +21,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 type SeedRow = { role: 'context'; content: string; agent_id: string; requestId: string; uuid: string; source?: string; label?: string; run?: string };
 
-/** 种一段基线对话（agent 域：用户问 + run 终稿）+ 指定形状的 context 行 */
+/** 种一段基线对话（agent 域：用户问 + run 终稿）+ 指定形状的 context 行（固定递增时间戳：投影按 ts 排序） */
 async function seed(conv: string, extra: SeedRow[]): Promise<void> {
   const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
   await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q-1', uuid: conv, timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
@@ -31,7 +29,7 @@ async function seed(conv: string, extra: SeedRow[]): Promise<void> {
   for (const row of extra) await w.deliver(row);
 }
 
-describe('cr-959 context 直落行读面投影', () => {
+describe('context 直落行读面投影', () => {
   it('无 run 锚的 memory-snapshot 直落行 → 直投 context 行（source/label 透传）', async () => {
     await seed('mem-1', [{ role: 'context', source: 'memory-snapshot', content: '快照正文\n记忆基线 seq=3', agent_id: 'alpha', requestId: 'ctx-m1', uuid: 'mem-1' }]);
     const out = assembleSessionView(ROOT, 'mem-1');

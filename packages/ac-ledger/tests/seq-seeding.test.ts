@@ -1,6 +1,6 @@
 // ============================================================
-// ac-ledger/tests/seq-seeding.test.ts —— B1 行级 seq 持久化：
-// writer 跨实例续接（消灭每实例归零——此前 38 行 13 处回退边）
+// ac-ledger/tests/seq-seeding.test.ts —— 行级 seq 持久化：
+// writer 跨实例续接（每实例归零会让 seq 出现回退边）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -19,7 +19,7 @@ function mk(agentId: string): LedgerWriter {
   return new LedgerWriter(dir, { participants: [agentId, 'user'], kind: 'user' });
 }
 
-describe('B1：seq 跨 writer 实例续接', () => {
+describe('seq 跨 writer 实例续接', () => {
   it('新实例首分配从既有 max(seq)+1 起（messages 单文件共面续接）', async () => {
     const dir = sessionDir(ROOT, 'alpha', uuid);
     const w1 = mk('alpha');
@@ -59,7 +59,7 @@ describe('B1：seq 跨 writer 实例续接', () => {
     expect(rows.at(-1)!.seq).toBe(6); // 从存量 max=5 续接
   });
 
-  it('cr-1510：尾部 >32KB 全是无 seq 行（v1 形态大 message）时种子扩窗——新代 seq 不得从 1 重数与老代重叠', async () => {
+  it('尾部 >32KB 全是无 seq 行（v1 形态大 message）时种子扩窗——新代 seq 不得从 1 重数与老代重叠', async () => {
     // 现场（mathematician~user 12-01）：老代 seq 至 1570 后，尾部被 15 条无 seq 的
     // v1 形态 message 行（各 1~2KB）占满 32KB 窗口 → 种子 0 → 新代从 1 重数 →
     // compaction 按老代 max seq 落的边界把新代整段划为 shadowed。
@@ -77,7 +77,7 @@ describe('B1：seq 跨 writer 实例续接', () => {
     expect(rows.at(-1)!.seq).toBe(1571); // 续接老代 max，而非 1
   });
 
-  it('cr-1510 反向：全文件无 seq 行（纯 v1 老会话）仍从 1 起（扩窗到文件头无 seq 行 = 无重叠风险）', async () => {
+  it('反向：全文件无 seq 行（纯 v1 老会话）仍从 1 起（扩窗到文件头无 seq 行 = 无重叠风险）', async () => {
     const dir = sessionDir(ROOT, 'zeta', uuid);
     fs.mkdirSync(dir, { recursive: true });
     const lines = [JSON.stringify({ type: 'session-header', version: 1, createdAt: 't', participants: ['zeta', 'user'], kind: 'user' })];

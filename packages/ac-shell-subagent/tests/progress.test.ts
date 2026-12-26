@@ -1,5 +1,5 @@
 // ============================================================
-// progress.test.ts —— subagent 进度四数（cr-1489）+ runEnded（cr-2027：账本最新 run 已收束——看门狗不拿旧 run 尾巴判停滞）
+// progress.test.ts —— subagent 进度四数 + runEnded（账本最新 run 已收束——看门狗不拿旧 run 尾巴判停滞）
 //
 // 三条硬约束：
 //   ① 四数同源（步投影）——步计量挂在末相位行 = tool-call 时也不丢；
@@ -13,7 +13,7 @@ import { deriveProgress } from '../src/progress.ts';
 
 const factsOf = (rows: Array<Record<string, unknown>>) => domainFactsOf('a', 2, rows as unknown as LedgerRow[], [], []);
 
-describe('deriveProgress（cr-1489）', () => {
+describe('deriveProgress', () => {
   it('步计量挂 tool-call 行也计入：三数自洽、tokens 取末步而非 Σ', () => {
     const facts = factsOf([
       { type: 'step/tool-call', run: 'r1', step: 0, toolCallId: 't1', name: 'x', arguments: '{}', timestamp: 1000, seq: 1, usage: { prompt: 3, completion: 5, total: 8 }, elapsedMs: 120 },
@@ -23,7 +23,7 @@ describe('deriveProgress（cr-1489）', () => {
     const d = deriveProgress(facts, 2000);
     expect(d.available).toBe(true);
     if (!d.available) return;
-    expect(d.value.steps).toBe(2); // 旧实现 meters 只收 content → 1
+    expect(d.value.steps).toBe(2); // 只收 content 行会得 1
     expect(d.value.total_steps).toBe(2);
     expect(d.value.tool_calls).toBe(1);
     expect(d.value.tokens).toBe(12); // Σ 会得 20——末步口径才是 run-end 同口径

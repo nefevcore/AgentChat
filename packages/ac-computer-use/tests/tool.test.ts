@@ -1,5 +1,5 @@
 // ============================================================
-// ac-computer-use：computer 工具行行为锁（cr-1791，假宿主走真 fork/IPC）
+// ac-computer-use：computer 工具行行为锁（假宿主走真 fork/IPC）
 //   · screenshot → 回执 + injectDurable 收到 png 附件（files/<id>/_tmp）
 //   · 点动作坐标按「截图 → 屏幕」比例换算；输入动作缺省自动截屏注入
 //   · 参数错误在触达执行器前收敛为可读错误
@@ -87,7 +87,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('computer 工具行（cr-1791）', () => {
+describe('computer 工具行', () => {
   it('screenshot → 回执 + png 附件注入（files/<id>/_tmp，injectSource:image）', async () => {
     const { ctx, root, injected } = await boot();
     const r = await exec(ctx, { action: 'screenshot' });
@@ -128,7 +128,7 @@ describe('computer 工具行（cr-1791）', () => {
     const { ctx } = await boot();
     expect((await exec(ctx, { action: 'left_click', coordinate: [5000, 10] })).error).toMatch(/超出截图像素范围/);
     expect((await exec(ctx, { action: 'key', text: 'Volume_Up' })).error).toMatch(/不支持的按键名/);
-    // cr-1819：action 是 schema enum——ac-tools 执行入口的形状校验先于工具体收敛（报错即文档）
+    // action 是 schema enum——ac-tools 执行入口的形状校验先于工具体收敛（报错即文档）
     expect((await exec(ctx, { action: 'teleport' })).error).toMatch(/不在合法值集|未知 action/);
   });
 
@@ -149,7 +149,7 @@ describe('computer 工具行（cr-1791）', () => {
     expect(def.risk!({ action: 'type', text: 'x' })).toBe('ask');
     const props = (def.parameters as { properties: Record<string, { enum?: string[] }> }).properties;
     expect(props.action!.enum).toEqual(expect.arrayContaining(['screenshot', 'left_click_drag', 'hold_key', 'wait']));
-    // cr-2053：description 一句话意图参数在 schema——形状校验放行、照常执行（buildCommand 不透传）
+    // description 一句话意图参数在 schema——形状校验放行、照常执行（buildCommand 不透传）
     expect(props.description).toBeDefined();
     expect((await exec(ctx, { action: 'cursor_position', description: '看光标在哪' })).ok).toBe(true);
   });

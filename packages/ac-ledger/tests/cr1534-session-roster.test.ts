@@ -1,9 +1,9 @@
 // ============================================================
-// cr1534-session-roster.test.ts —— 「用户会话」判据的账本面（cr-1534）
+// cr1534-session-roster.test.ts —— 「用户会话」判据的账本面
 //
-// uuid 会话键三态同形（用户 singles / 子 Agent 任务 / Agent 间任务——
-// cr-1366），viewer 面的分向此前按「meta 缺 origin 即 user」收编，子 Agent 与
-// Agent 间任务会话混进用户会话列表。判据单源 = 账本头名册（participants，壳
+// uuid 会话键三态同形（用户 singles / 子 Agent 任务 / Agent 间任务）——
+// 不能按「meta 缺 origin 即 user」区分，否则子 Agent 与 Agent 间任务会话
+// 会混进用户会话列表。判据单源 = 账本头名册（participants，壳
 // 首次落账写定——ledgerKindOf 同源）：sessionRostersOf 只读首行、剔除 user
 // 收信镜像域；sessionHasUser 三态（含 user / 不含 / 无账本）。
 // ============================================================
@@ -40,7 +40,7 @@ describe('readLedgerHeader（首行只读）', () => {
   });
 });
 
-describe('sessionRostersOf / sessionHasUser（cr-1534 用户会话判据）', () => {
+describe('sessionRostersOf / sessionHasUser（用户会话判据）', () => {
   it('无账本 = null（meta 先行的空会话——调用方按来由回落）', () => {
     expect(sessionRostersOf(ROOT, UUID)).toBeNull();
     expect(sessionHasUser(ROOT, UUID)).toBeNull();

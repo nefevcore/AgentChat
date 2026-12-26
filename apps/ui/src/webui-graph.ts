@@ -1,5 +1,5 @@
 // ============================================================
-// webui-graph.ts —— webui-v3 wire 注册面（cr-926 切片①；设计源 docs/design/webui/webui-v3.md §4.2/§4.3.2）
+// webui-graph.ts —— webui-v3 wire 注册面（正本：docs/design/webui/webui-v3.md §4.2/§4.3.2）
 //
 // graph 锚 = 宿主活装配态（裁决一）：cordis internal/plugin 事件（fiber
 // 构造/销毁）把 entry name 打进脏集，microtask flush 对账该名字在
@@ -139,7 +139,7 @@ export class WebuiWireGraph {
     //（装载窗），激活瞬间补一发对账——安装后行必进 wire（与卸载对称）
     ctx.on('internal/status', markFiber);
     // 卸载/停用/移除路径的确定性事件（Loader 自有目录——remove/_dispose/
-    // update 全发；internal/plugin 在 dispose 窗常缺席实测）
+    // update 全发；internal/plugin 在 dispose 窗常缺席）
     ctx.on('loader/partial-dispose', (entry: Entry) => markDirty(entry.options.name));
     for (const entry of tree.entries()) this.dirty.add(entry.options.name);
     this.current = this.compose([]);
@@ -337,7 +337,7 @@ export class WebuiWireGraph {
       ...(styles !== undefined ? { styles } : {}),
       ...(Array.isArray(web.inject) ? { inject: web.inject } : {}),
       seats: Array.isArray(web.seats) ? web.seats : [],
-      // theme 行 id 投影（cr-936 主题包——壳 registerThemeId 消费）
+      // theme 行 id 投影（主题包——壳 registerThemeId 消费）
       ...(typeof web.theme === 'string' ? { themeId: web.theme } : {}),
       ...(typeof web.isolated === 'boolean' ? { isolated: web.isolated } : {}),
       ...(seeds !== undefined ? { seeds } : {}),

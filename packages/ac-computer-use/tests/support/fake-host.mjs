@@ -1,7 +1,7 @@
 // ============================================================
 // ac-computer-use/tests/support/fake-host.mjs —— 执行器假宿主（无 robotjs）
 //
-// cr-1791：与 host.ts 同协议（hello 握手 + { id, ok, result | error }），
+// 与 host.ts 同协议（hello 握手 + { id, ok, result | error }），
 // 假屏幕 2000×1000、假截图 1000×500（2× 缩放关系用于坐标换算断言）。
 // FAKE_HOST_MODE=unavailable → hello ok:false 后退出（后端缺失形态）。
 // 动作：screen 返回尺寸 + pid；screenshot 落 1×1 PNG；slow 延时回应；

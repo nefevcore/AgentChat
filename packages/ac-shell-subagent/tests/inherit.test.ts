@@ -1,10 +1,9 @@
 // ============================================================
-// inherit.test.ts —— spawn 物化单源回归锁（cr-856 症状三 → cr-1965 词形升级）
+// inherit.test.ts —— spawn 物化单源锁（inherit.ts 纯函数直测）
 //
-// 「什么该继承」判据收拢后用纯函数直测锁定：过滤词表 / 会话映射表 /
-// 形态合成 / workdir 与 model 快照。此前这些语义散在 spawnOp 内联，
-// 只能经服务面间接触达（新键登记靠记忆——继承问题反复的根源）。
-// cr-1965：tools 词形 = 行 id ∨ 工具名（与 rows 同词法），{exclude} 减法——
+// 「什么该继承」判据收拢为纯函数后直测锁定：过滤词表 / 会话映射表 /
+// 形态合成 / workdir 与 model 快照。
+// tools 词形 = 行 id ∨ 工具名（与 rows 同词法），{exclude} 减法——
 // 行 id 只在被 exclude 触及时展开为剩余工具名（未触及行保留行 id，懒注册行读时展开）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -19,7 +18,7 @@ const PARENT: SpawnToolParent = {
   inheritBase: ['fs-tools', 'run-code', 'subagent', 'shell-tools', 'math'],
 };
 
-describe('cr-856 spawn 物化单源（inherit.ts）', () => {
+describe('spawn 物化单源（inherit.ts）', () => {
   it('spawnToolsOf：缺省 / 非数组非对象 → undefined（继承路径）；数组 → {include}；对象只收数组键', () => {
     expect(spawnToolsOf(undefined)).toBeUndefined();
     expect(spawnToolsOf('fs-tools')).toBeUndefined();
@@ -30,7 +29,7 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     expect(spawnToolsOf({})).toEqual({});
   });
 
-  it('filterSpawnTools include：行 id ⊆ 父行集 / 工具名 ∈ 父面 授予；恒拒词（run-code 行及其工具名——cr-1969 后 subagent 行可派）、未命中、父行集外、幻觉词皆拒', () => {
+  it('filterSpawnTools include：行 id ⊆ 父行集 / 工具名 ∈ 父面 授予；恒拒词（run-code 行及其工具名；subagent 行可派）、未命中、父行集外、幻觉词皆拒', () => {
     const out = filterSpawnTools({ include: ['fs-tools', 'read', 'grep', 'math', 'pwsh', 'subagent', 'spawn_subagent', 'run-code', 'run_code', 'browser', 'healthz', 'nope_tool'] }, PARENT);
     expect(out.granted).toEqual(['fs-tools', 'read', 'grep', 'math', 'pwsh', 'subagent', 'spawn_subagent']); // 行 id 与工具名并列合法、原样保留
     expect(out.rejected).toEqual(['run-code', 'run_code', 'browser', 'healthz', 'nope_tool']);
@@ -49,7 +48,7 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     expect(filterSpawnTools({ exclude: ['fs-tools'] }, PARENT).granted).toEqual(['run-code', 'subagent', 'shell-tools', 'math']);
     // 减不在任何行里的工具名 = 无事发生（行 id 全保留）
     expect(filterSpawnTools({ exclude: ['grep'] }, PARENT).granted).toEqual(PARENT.inheritBase);
-    // exclude 侧恒拒词可减（减法只收窄）：从继承面去掉 run_code；subagent 行同样可减（父可决定子不再派）
+    // exclude 侧恒拒词可减（减法只收窄）：从继承面去掉 run_code；subagent 行同样可减（父可决定子不可再派）
     expect(filterSpawnTools({ exclude: ['run_code'] }, PARENT).granted).toEqual(['fs-tools', 'subagent', 'shell-tools', 'math']);
     expect(filterSpawnTools({ exclude: ['subagent'] }, PARENT).granted).toEqual(['fs-tools', 'run-code', 'shell-tools', 'math']);
   });
@@ -62,12 +61,12 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     expect(out.rejected).toEqual(['ghost_tool']);
   });
 
-  it('inheritSpawnTools（cr-1920 继承路径）：父行集原样去重保序——run-code 保留（工具调用模式随父继承）、subagent 保留（cr-1969 递归归闸）', () => {
+  it('inheritSpawnTools 继承路径：父行集原样去重保序——run-code 保留（工具调用模式随父继承）、subagent 保留（递归归闸）', () => {
     expect(inheritSpawnTools(['fs-tools', 'run-code', 'subagent', 'shell-tools', 'fs-tools'])).toEqual(['fs-tools', 'run-code', 'subagent', 'shell-tools']);
     expect(inheritSpawnTools([])).toEqual([]);
   });
 
-  describe('cr-2012 投递载体补授予（parent.carrier 在场时）', () => {
+  describe('投递载体补授予（parent.carrier 在场时）', () => {
     /** 父装了 submit 行：行集 / 工具面含它、展开为同名工具 */
     const WITH_SUBMIT: SpawnToolParent = {
       ...PARENT,
@@ -95,7 +94,7 @@ describe('cr-856 spawn 物化单源（inherit.ts）', () => {
     });
   });
 
-  it('convInheritOf（cr-1082 access 臂退役；cr-1794 issueSubmit 退役）：仅 browserTier 层级映射；access/tc-*/issueSubmit 无继承面', () => {
+  it('convInheritOf：仅 browserTier 层级映射；access/tc-*/issueSubmit 无继承面', () => {
     const full = convInheritOf({ access: 'full-access', toolMode: 'tc-programmatic', browserTier: 'inject', issueSubmit: 'enabled' });
     expect(full).toEqual({ browserLevel: 'inject' }); // access 不继承（子档位 = 沙箱常量）
     // 空面无词

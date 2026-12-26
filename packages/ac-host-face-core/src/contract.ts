@@ -1,11 +1,11 @@
 // ============================================================
-// ac-host-face-core/src/contract.ts —— 宿主能力面契约词汇（cr-886 → cr-1121）
+// ac-host-face-core/src/contract.ts —— 宿主能力面契约词汇
 //
 // 宿主声明能力（facts/tools/sections），壳 boot 时 discover 按契约装配
 // 本地代理（MCP 同构：宿主 = server，壳 = client）。
-// cr-1121 真动态化：宿主侧契约 = HostFaceRegistry 注册面聚合（贡献行在
-// 宿主 apply 内自报 tools/sections/executor——host-face 不再持有工具清单；
-// 本包只存协议词汇，承诺面常量已退役，boot 面 = 宿主写契约缓存）。
+// 契约内容 = HostFaceRegistry 注册面聚合（贡献行在宿主 apply 内自报
+// tools/sections/executor，host-face 行不持有工具清单）；本包只存协议词汇，
+// boot 静态面 = 宿主写的契约缓存。
 //
 // 帧协议复用 ac-envelope-core ipc（长度前缀 JSON），端点 = socketPathFor
 // (dataRoot, 'host-face')。帧分四类（kind 判别）：
@@ -13,7 +13,7 @@
 //   execute    壳→宿主：远程工具执行请求（响应同 corrId，kind=exec-result）
 //   invalidate 宿主→壳：单向通知契约已变（壳收到后重拉 discover）
 //   ping       壳→宿主：活性探测（响应 kind=pong）
-//   ---- 连接名额机制帧（cr-2009）：不是模型工具、不进契约 / 工具路由，宿主行内直接
+//   ---- 连接名额机制帧：不是模型工具、不进契约 / 工具路由，宿主行内直接
 //   处理（SlotArbiter）。并发的真实约束在提供商侧且额度跨壳共享，壳内本地闸只管
 //   本进程——取名额在宿主仲裁才是准确的总量；宿主不可达时壳回落本地闸（fail-open）----
 //   slot-acquire  壳→宿主：取连接名额（长挂到准许；响应 kind=slot-result 带 leaseId，
@@ -34,26 +34,26 @@ export interface HostFaceToolSpec {
   requiredTags?: string[];
   needPermission?: boolean;
   /**
-   * 声明式门控（cr-1438）：`agents` 在场即只对这些 Agent 注册——
+   * 声明式门控：`agents` 在场即只对这些 Agent 注册——
    * 否则工具会进每个壳的工具面（host-face-client 在骨架行，全员可见）。
    * 典型场景 = 入向通道四工具只该给判定 Agent。
    */
   gate?: { agents?: string[] };
 }
 
-/** 远程段贡献（cr-944 动态段位：核心惯例名可缺省 order 回落表值；动态段名+order 自报） */
+/** 远程段贡献：核心惯例名可缺省 order（回落 SECTION_ORDER 惯例表值）；动态段名须自报 order */
 export interface HostFaceSectionSpec {
-  /** 段名（缺省 order 回落 SECTION_ORDER 惯例表值、显式 order 优先——与本地段同序；任意名须配 order；注册面内唯一。宿主注册面 contribute 源头校验 boot 期 throw（cr-1953），壳侧拒装为第二道防线） */
+  /** 段名（缺省 order 回落 SECTION_ORDER 惯例表值、显式 order 优先——与本地段同序；任意名须配 order；注册面内唯一。宿主注册面 contribute 源头校验 boot 期 throw，壳侧拒装为第二道防线） */
   name: string;
   /** 段位（核心惯例名可缺省；动态段必填——[0,900)） */
   order?: number;
   /** 静态文本（段主体）；门控逻辑以 gate 声明式表达 */
   text: string;
   /**
-   * 承诺面段（cr-1121）：恒真静态文本标记——可安全进壳 boot 静态面
+   * 承诺面段：恒真静态文本标记——可安全进壳 boot 静态面
    * （宿主写契约缓存只收 promise 段）。非 promise 段（可能与壳内本地段
    * 撞名的补位段，如 TERMINOLOGY）仅经 discover 活拉——boot 占位会饿死
-   * 本地 owner 的 fail-loud 注册（cr-1114 实测事故语义保持）。
+   * 本地 owner 的 fail-loud 注册（注册须在 boot 期暴露冲突）。
    */
   promise?: boolean;
   /** 声明式门控（AND 语义；缺省 = 恒注入） */
@@ -64,20 +64,14 @@ export interface HostFaceSectionSpec {
     toolsAny?: string[];
     /** 独立会话不注入（多 Agent 会话知识类；壳侧 singles 判定） */
     notSingle?: boolean;
-    /** 只对这些 Agent 注入（cr-1438：判定者专属段——防全员被注入） */
+    /** 只对这些 Agent 注入（判定者专属段——防全员被注入） */
     agents?: string[];
   };
 }
 
 /**
- * 远程工具执行器（宿主侧贡献行注册形状，cr-1121）：registry 按 tool 名
- * 路由到贡献行 executor（ctx 用 unknown——core 零 cordis 依赖，宿主行
- * 装配时窄化为 cordis Context；身份透传供宿主闸复查）。
- */
-/**
- * 执行身份（cr-1404 扩）：runId / meta 供入向通道工具锚定
- *（dispatch 读 meta.inboundRequestId 登记配对；reply 按 (conv, runId) 反查）。
- * 纯加法——存量消费者零改动。
+ * 执行身份：runId / meta 供入向通道工具锚定（dispatch 读 meta.inboundRequestId
+ * 登记配对；reply 按 (conv, runId) 反查）。字段皆可选——存量消费者零改动。
  */
 export interface HostToolIdentity {
   agentId?: string;
@@ -86,6 +80,11 @@ export interface HostToolIdentity {
   meta?: Record<string, unknown>;
 }
 
+/**
+ * 远程工具执行器（宿主侧贡献行注册形状）：registry 按 tool 名路由到贡献行
+ * executor（ctx 用 unknown——core 零 cordis 依赖，宿主行装配时窄化为 cordis
+ * Context；身份透传供宿主闸复查）。
+ */
 export type HostToolExecutor = (
   ctx: unknown,
   args: Record<string, unknown>,
@@ -114,7 +113,7 @@ export type HostFaceFrame =
   | { kind: 'contract'; corrId: string; contract: HostFaceContract }
   | { kind: 'exec-result'; corrId: string; ok: boolean; result?: unknown; error?: string }
   | { kind: 'pong'; corrId: string }
-  // ---- 连接名额机制帧（cr-2009，见文件头）----
+  // ---- 连接名额机制帧（见文件头）----
   | { kind: 'slot-acquire'; corrId: string; connection: string; max: number; waiterId: string }
   | { kind: 'slot-result'; corrId: string; leaseId?: string; cancelled?: true }
   | { kind: 'slot-release'; leaseId: string }

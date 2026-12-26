@@ -1,5 +1,5 @@
 // ============================================================
-// ac-computer-use：UIA 动作族行为锁（cr-1797）
+// ac-computer-use：UIA 动作族行为锁
 //   · uia-actions：坐标折算（物理 → 截图）/ 格式化 / 参数校验
 //   · UiaClient：行协议握手 / 配对 / 崩溃自愈 / 后端不可用 / 平台门控
 //   · 工具行：仅 win32 注册 / ui_read 折算到截图坐标系 / ui_invoke 缺省自动截屏 / risk
@@ -245,10 +245,10 @@ describe('工具行：ui_* 动作族', () => {
     expect(e.output!.how).toBe('Collapse');
     const noName = await exec(ctx, 'ui_set_value', { value: 'x' });
     expect(noName.ok, 'ui_set_value 缺 name 应失败：' + JSON.stringify(noName)).toBe(false);
-    // cr-1819：name 是 schema required——执行入口形状校验先于工具体收敛
+    // name 是 schema required——执行入口形状校验先于工具体收敛
     expect(String(noName.error)).toMatch(/缺必填参数 name|缺少 name/);
     const badMode = await exec(ctx, 'ui_expand', { name: 'x', mode: 'toggle' });
     expect(badMode.ok, JSON.stringify(badMode)).toBe(false);
-    expect(String(badMode.error)).toMatch(/不在合法值集|expand \/ collapse/); // cr-1819：mode 是 enum，入口形状校验先收敛
+    expect(String(badMode.error)).toMatch(/不在合法值集|expand \/ collapse/); // mode 是 enum，入口形状校验先收敛
   });
 });
