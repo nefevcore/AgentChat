@@ -2055,4 +2055,5 @@
 - 【cr-2034 2026-12-26 reception 工具改名方案 A：dispatch_task / list_conversations / send_reply / probe_path / resolve_alert；删 notify 与 pair；读面输入与回执键统一 snake_case】
 - 【cr-2035 2026-12-26 原语下沉：workspaces.json 读口 / conversationDirs / history 尾读 / judgeGate 助手各并源；host-face-client 行描述如实列 11 个代理工具】
 - 【cr-2036 2026-12-26 GUIDELINES_FS 补图片内嵌展示规则（cr-2030 随 ac-artifacts 撤走的三句教学里用户裁决只保留这一句：markdown 图片语法 + 数据根内路径词表；<file> 标签教学已随渲染器退役）】
+- 【cr-2037 2026-12-26 浏览器：收编 about:blank 起始页为预备页——首个 openPage 消费它而非再 createTarget（有界面 login 不再多一个空白页签）】
 
