@@ -7,7 +7,7 @@
 // 与权限/并发/生命周期编排。
 //
 // 门禁面：
-//   · requiredTags [harness]（tag-registry 目录自动采集 + 手工声明双保险）
+//   · 装载 = 菜单轴（harness-tools 能力行在集才注册；tag 门禁词已全链退役）
 //   · needPermission（真实子进程 + 外部模型计费——base 档审批）
 //   · 会话开关已退役（cr-1094 整键退役——harnessTier 原为壳内 registerKey
 //     注册的键，宿主侧键目录不可见〔双树裂痕〕且 disabled 臂实为唯一活闸；
@@ -21,7 +21,7 @@
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-tools'; // ctx.tools 服务类型增强（type-only）
-import { runGateway, claudeCodeAdapter, codexAdapter, type HarnessRunResult } from 'ac-harness-core';
+import { runGateway, claudeCodeAdapter, codexAdapter, type HarnessAdapter, type HarnessRunResult } from 'ac-harness-core';
 import { sessionRunKeyOf, recordSession } from './sessions.ts';
 import type { ExtensionMeta } from 'ac-extension-core';
 
@@ -37,6 +37,19 @@ export const extension: ExtensionMeta = {
   // 不走 settings 面——假配置面撤除（sap-adt config-layer-bug 同款裁决）。
 };
 
+/** 网关 id（= run_harness 的 harness 枚举值） */
+export type HarnessGatewayId = 'claude-code' | 'codex';
+
+/**
+ * 网关表——id → 适配器 + 缺省命令：schema 枚举 / 校验 / 命令解析 / 适配器选择单源
+ * （cr-2033：加网关只加一行；此前枚举、三元式与缺省命令三处手写）
+ */
+const GATEWAYS: Record<HarnessGatewayId, { adapter: HarnessAdapter; command: string }> = {
+  'claude-code': { adapter: claudeCodeAdapter, command: 'claude' },
+  'codex': { adapter: codexAdapter, command: 'codex' },
+};
+const GATEWAY_IDS = Object.keys(GATEWAYS) as HarnessGatewayId[];
+
 export interface HarnessToolsRowOptions {
   /** 全局停用（缺省启用） */
   enabled?: boolean;
@@ -45,7 +58,7 @@ export interface HarnessToolsRowOptions {
   /** 看门狗缺省毫秒（缺省 600000） */
   defaultTimeoutMs?: number;
   /** 网关命令覆盖（缺省 PATH 解析：claude / codex） */
-  gateways?: Partial<Record<'claude-code' | 'codex', { command: string; enabled?: boolean }>>;
+  gateways?: Partial<Record<HarnessGatewayId, { command: string; enabled?: boolean }>>;
 }
 
 const DEFAULT_TIMEOUT_MS = 600000;
@@ -58,10 +71,10 @@ export const inject = ['tools'];
 export function apply(ctx: Context, options: HarnessToolsRowOptions = {}) {
   const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const commandOf = (gw: 'claude-code' | 'codex'): { command: string; enabled: boolean } => {
+  const commandOf = (gw: HarnessGatewayId): { command: string; enabled: boolean } => {
     const override = options.gateways?.[gw];
     return {
-      command: override?.command ?? (gw === 'claude-code' ? 'claude' : 'codex'),
+      command: override?.command ?? GATEWAYS[gw].command,
       enabled: override?.enabled !== false,
     };
   };
@@ -81,7 +94,7 @@ export function apply(ctx: Context, options: HarnessToolsRowOptions = {}) {
     parameters: {
       type: 'object',
       properties: {
-        harness: { type: 'string', enum: ['claude-code', 'codex'], description: '目标 harness 网关' },
+        harness: { type: 'string', enum: GATEWAY_IDS, description: '目标 harness 网关（' + GATEWAY_IDS.join(' / ') + '）' },
         task: { type: 'string', description: '完整委托任务书（原样作为 prompt 传入——自足完整，含背景/目标/产出要求）' },
         cwd: { type: 'string', description: '工作目录（相对 Agent 专属空间解析；缺省 files/<agentId>/harness/）' },
         sandbox: { type: 'string', enum: ['plan', 'workspace-write'], description: '沙箱档（plan=只读分析；workspace-write=可写工作区；无更高档）' },
@@ -96,9 +109,9 @@ export function apply(ctx: Context, options: HarnessToolsRowOptions = {}) {
         return { ok: false, error: 'run_harness 已被本行配置停用' };
       }
 
-      const gw = args.harness === 'codex' ? 'codex' : args.harness === 'claude-code' ? 'claude-code' : undefined;
+      const gw = GATEWAY_IDS.find((id) => id === args.harness);
       if (gw === undefined) {
-        return { ok: false, error: '未知 harness "' + String(args.harness) + '"（可选：claude-code, codex）' };
+        return { ok: false, error: '未知 harness "' + String(args.harness) + '"（可选：' + GATEWAY_IDS.join(', ') + '）' };
       }
       const gateway = commandOf(gw);
       if (!gateway.enabled) {
@@ -150,7 +163,7 @@ export function apply(ctx: Context, options: HarnessToolsRowOptions = {}) {
       };
       try {
         const result: HarnessRunResult = await runGateway(
-          gw === 'claude-code' ? claudeCodeAdapter : codexAdapter,
+          GATEWAYS[gw].adapter,
           gateway.command,
           { prompt: task, cwd, sandbox, model, maxMs, signal: call.signal, ...(resumeKey !== undefined ? { resumeKey } : {}) },
           {

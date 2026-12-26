@@ -436,7 +436,7 @@
       "id": "harness-tools",
       "tree": "shell",
       "zone": "capability",
-      "description": "链路验证/子代理工具（开发域）",
+      "description": "Harness 委托工具（run_harness：把完整任务委托给本地 CLI harness〔Claude Code / Codex CLI〕执行，终稿回流——沙箱两档 plan / workspace-write、agent 维互斥、会话续接；用 harness 自己的登录凭证与订阅额度，不走模型池；cr-2033 更正陈旧描述）",
       "requires": [
         "tools"
       ],

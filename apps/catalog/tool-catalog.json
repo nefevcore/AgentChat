@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T04:32:42.387Z",
+  "generatedAt": "2026-12-26T04:47:48.722Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2790,7 +2790,7 @@
               "claude-code",
               "codex"
             ],
-            "description": "目标 harness 网关"
+            "description": "目标 harness 网关（claude-code / codex）"
           },
           "task": {
             "type": "string",
