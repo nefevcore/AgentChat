@@ -27,7 +27,7 @@ function bootCtx(opts: { agentModel?: string; modelRefFor?: (cid: string) => { p
 
 const CALL = { agentId: 'alpha', conversationId: 'conv-1' };
 const stats = () => [
-  { name: 'zai-coding-cn', models: ['glm-5.4', 'glm-5.3-flash'], modelMeta: { 'glm-5.3-flash': { hidden: true } } },
+  { name: 'zai-coding-cn', models: ['glm-5.4', 'glm-5.3-flash'], description: '智谱编程套餐：主力对话与子 Agent', modelMeta: { 'glm-5.3-flash': { hidden: true } } },
   { name: 'deepseek', models: ['deepseek-flash'], lastError: { kind: 'AUTH', at: 1_700_000_000_000, message: 'Authentication Fails (governor)' } },
   { name: 'gw', models: ['gpt-4o'], lastError: { kind: 'RATE_LIMIT', at: 1_700_000_000_000, message: 'slow down' } },
 ];
@@ -40,6 +40,8 @@ describe('list_models（cr-2005）', () => {
     expect(r.output?.models).toEqual(['zai-coding-cn@glm-5.4', 'deepseek@deepseek-flash', 'gw@gpt-4o']);
     expect(r.output?.unhealthy_connections).toEqual([{ connection: 'deepseek', kind: 'AUTH', at: new Date(1_700_000_000_000).toISOString(), message: 'Authentication Fails (governor)' }]);
     expect(r.output?.note).toBeUndefined();
+    // cr-2040：连接说明只列有 description 的连接（无说明的连接不进）
+    expect(r.output?.connections).toEqual([{ name: 'zai-coding-cn', description: '智谱编程套餐：主力对话与子 Agent' }]);
   });
 
   it('全部健康 → 无 unhealthy_connections 键；池空 → note 指路；llm 行缺席 → ok:false', async () => {

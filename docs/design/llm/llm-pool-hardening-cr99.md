@@ -1,7 +1,7 @@
 # 模型池加固记录（llm-pool-hardening-cr99）
 
 > 性质：域深设计——模型池（`ac-llm-pool`）加固记录：三脆弱点 + 三缺口的修法与边界裁决（cr-99，2026-10-01）。
-> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）；cr-2008 2026-12-24 增补 §⑤ 连接并发额度闸（池条目 `maxConcurrent` → LlmService 按连接排队限流；额度变更经 replaceMeta 不重挂）；cr-2009 2026-12-24 §⑤ 升级为宿主级跨壳仲裁（host-face slot 机制帧 + SlotArbiter，宿主不可达回落本地闸）；cr-2010 2026-12-24 模板额度缺省（GLM 系 5 / DeepSeek 128）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
+> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）；cr-2008 2026-12-24 增补 §⑤ 连接并发额度闸（池条目 `maxConcurrent` → LlmService 按连接排队限流；额度变更经 replaceMeta 不重挂）；cr-2009 2026-12-24 §⑤ 升级为宿主级跨壳仲裁（host-face slot 机制帧 + SlotArbiter，宿主不可达回落本地闸）；cr-2010 2026-12-24 模板额度缺省（GLM 系 5 / DeepSeek 128）；cr-2040 2026-12-26 增补 §⑥ 连接说明 description（运营者书写 → 注册 meta → `list_models` connections）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
 > 读者：动模型池、路由消歧、传输键或连接健康面的开发者。
 
 背景：模型池设计评估（对齐 pi-ai 对照）识别出三个真实缺口与三个结构性
@@ -122,6 +122,24 @@ DeepSeek 128，新建连接时带入表单（可改；存量连接不动）。
 | 宿主换代 | 仲裁器内存态清零：壳的陈旧 release 不在账 = no-op；换代窗口内在途流不受宿主计（短暂超额由 429 退避兜底） |
 | 可观测 | `stats().concurrency = { max, inflight, queued }`（本壳视角；未声明额度的连接缺席）；`list_models` 以 `concurrency_limits` 透出——GUIDELINES_SUBAGENT「并行数按连接额度拿捏」的数据面；池表单「并发上限」字段。跨壳合计在宿主仲裁器内存态，尚未透出（遗留） |
 | 测试 | `packages/ac-llm/tests/concurrency-gate.test.ts`（门控 provider：本地闸 + 仲裁器组合——准许 / 不可达 / 宿主侧排队被中止 / 额度通知 / 随 fiber 撤销）；`ac-llm-pool/tests/pool.test.ts` 额度进 meta + 变更不重挂；`ac-host-face-core/tests/slot-arbiter.test.ts` 纯仲裁器；`ac-host-face` 真 ipc 回环分帧 + peer 断连；`ac-host-face-client` 接线（chat 取 / 还、limit 帧、缺席 fail-open、中止 cancel 帧） |
+
+### ⑥ 连接说明（增补，cr-2040）
+
+根因：`list_models` 只给 `name@model` 全形与额度，Agent 自主编排时对连接的来源 / 定位一无所知——朋友本地
+部署的辅助小模型与付费主力模型在清单里长得一样，容易误用在关键任务上。
+
+修法：池条目 `LlmPoolEntry.description`（运营者书写：来源 / 定位 / 适用场景与禁忌）→ 注册行 `desiredProviders`
+解析进 `Desired` → `metaOf` 以 `LlmRegisterMeta.description` 透传（未写回落机械描述「协议连接 base_url」）
+→ `LlmProviderStats.description` → `list_models` 以 `connections: [{ name, description }]` 原样透出。
+编辑面 = 池表单「说明」字段（textarea）+ 池列表第三行展示。
+
+| 问题 | 裁决 |
+|---|---|
+| 变更通道 | 纯观测字段：全量签名含、意图签名不含 → `replaceMeta` 原位生效，不 close 在途流（与 hidden / `maxConcurrent` 同通道） |
+| 粒度 | 连接级——来源是连接的属性；同连接内多模型的取舍差异暂不做，需要时按 `models[].note` 同法扩展 |
+| 缺省 | 未写回落机械描述（协议 + 地址）——`stats().description` 恒在，诊断面不出现空值 |
+| 空值 | 空白串按未写处理（trim 后非空才收）；表单清空保存即删键 |
+| 测试 | `ac-llm-pool/tests/pool.test.ts` 说明进 meta + 变更不重挂 + 清空回落；`ac-messaging-tools/tests/list-models.test.ts` connections 只列有说明的连接 |
 
 ## 遗留（未入活清单——待挂 gap-backlog 或单独立项）
 

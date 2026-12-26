@@ -26,6 +26,14 @@ export interface LlmPoolEntry {
   base_url?: string;
   /** 该连接的默认模型（Agent 创建未显式选模型时的物化兜底） */
   defaultModel?: string;
+  /**
+   * 运营者书写的连接说明（cr-2040 2026-12-26）：来源 / 定位 / 适用场景与禁忌。
+   * 注册行透传进 LlmRegisterMeta.description（未写回落机械描述「协议连接
+   * base_url」），list_models 以 connections 原样透出——Agent 自主编排选模型
+   * 时据此取舍（如朋友部署的辅助小模型不用于关键任务）。纯观测字段：变更
+   * 走 replaceMeta 不重挂。
+   */
+  description?: string;
   /** /models 发现缓存（宽容双形态：裸名 string 或 {model, vision?, hidden?}；
    *  读侧经 normalizePoolModels 归一——裸名进路由清单，vision/hidden 是
    *  能力元数据：vision 并集进物化门控，hidden 过滤前端下拉显示） */

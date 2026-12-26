@@ -44,6 +44,8 @@ const LLM_CONN_FIELDS: FieldMeta[] = [
   { key: 'defaultModel', label: '默认模型', description: '该连接的默认模型（填入 API Key 自动读取清单后选择；缺省取第一个）', type: 'text' },
   // cr-2008：并发的真实约束在提供商 / 账号侧——按连接声明额度，超额请求由 LLM 服务排队等名额（不失败）
   { key: 'maxConcurrent', label: '并发上限', description: '该连接同时在途的模型请求数上限（提供商 / 账号级并发额度——主会话与子 Agent 等并行调用共用这份额度；超出的请求自动排队等名额，不失败）。按提供商实际额度填，留空 = 不限', type: 'number', min: 1, step: 1, placeholder: '不限' },
+  // cr-2040：运营者连接说明——list_models 原样透出给 Agent（自主编排选模型据此取舍），也显示在池列表
+  { key: 'description', label: '说明', description: '给 Agent 看的连接说明（list_models 原样透出，Agent 自主编排选模型时据此取舍）：来源 / 定位 / 适用场景与禁忌——例如「朋友本地部署的小模型，仅用于自动标题等辅助任务，不要用于关键任务」', type: 'textarea', rows: 2, placeholder: '可选' },
 ];
 
 const API_FORMAT_FIELD: FieldMeta = {

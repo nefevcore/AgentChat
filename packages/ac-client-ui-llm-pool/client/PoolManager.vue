@@ -164,6 +164,7 @@ function detailOf(entry: PoolEntry): string {
             {{ name }}
           </span>
           <span class="pool-entry-detail">{{ detailOf(entry) }}</span>
+          <span v-if="typeof entry.description === 'string' && entry.description" class="pool-entry-desc">{{ entry.description }}</span>
         </div>
         <div class="pool-entry-actions">
           <Button v-if="!entry.default" variant="ghost" size="sm" icon="star" title="设为默认连接（未显式选连接的会话与 Agent 使用它）" @click="setDefault(String(name))">设为默认</Button>
@@ -209,6 +210,8 @@ function detailOf(entry: PoolEntry): string {
 .pool-star { color: var(--star); margin-right: 4px; display: inline-flex; align-items: center; }
 .pool-star :deep(svg path) { fill: currentColor; }
 .pool-entry-detail { font-size: 11px; color: var(--text-3); }
+/* 运营者连接说明（cr-2040）：比 detail 重一档——它是取舍依据而非诊断信息 */
+.pool-entry-desc { font-size: 11px; color: var(--text-2); white-space: pre-wrap; }
 .pool-entry-actions { display: flex; gap: 6px; }
 .pool-modal-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
 </style>

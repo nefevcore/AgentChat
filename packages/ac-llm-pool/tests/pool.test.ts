@@ -191,6 +191,34 @@ describe('ac-llm-pool：热更与生命周期', () => {
     expect(of()?.concurrency).toBeUndefined();
   });
 
+  it('连接说明 description 进注册 meta（stats.description）；未写回落机械描述；说明变更走 replaceMeta 不重挂（cr-2040）', async () => {
+    expect(desiredProviders({ a: { base_url: 'x', description: '  朋友部署的小模型  ' } }).get('a')?.description).toBe('朋友部署的小模型');
+    expect(desiredProviders({ a: { base_url: 'x', description: '   ' } }).get('a')?.description).toBeUndefined();
+    const { ctx } = await boot(tmpRoot({
+      mine: { base_url: 'https://a/v1', models: ['a-1'], description: '朋友本地部署，仅限辅助任务' },
+      plain: { base_url: 'https://b/v1', models: ['b-1'] },
+    }));
+    const of = (n: string) => ctx.llm.stats().find((s) => s.name === n);
+    expect(of('mine')?.description).toBe('朋友本地部署，仅限辅助任务');
+    expect(of('plain')?.description).toContain('https://b/v1'); // 机械描述 = 协议 + 地址
+    // 先实例化（懒加载——让「不 close」有实际观察对象）；fetch 打桩同上
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('stub', { status: 404 })) as unknown as typeof fetch;
+    try {
+      await ctx.llm.chat({ provider: 'mine', model: 'a-1', messages: [] }).catch(() => {});
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(of('mine')?.instantiated).toBe(true);
+    // 说明变更：意图签名不变 → replaceMeta 原位（实例未回收）
+    ctx.config.set('llmProviders', { mine: { base_url: 'https://a/v1', models: ['a-1'], description: '改写说明' } });
+    expect(of('mine')?.description).toBe('改写说明');
+    expect(of('mine')?.instantiated).toBe(true);
+    // 清空说明 → 回落机械描述
+    ctx.config.set('llmProviders', { mine: { base_url: 'https://a/v1', models: ['a-1'] } });
+    expect(of('mine')?.description).toContain('https://a/v1');
+  });
+
   it('行卸载 → 全部注册回收', async () => {
     const root = tmpRoot({ myds: { base_url: 'https://a/v1', models: ['a-1'] } });
     const { ctx, fibers } = await boot(root);

@@ -13,7 +13,8 @@
 //                     查他人不暴露模型配置，src 脱敏语义；cr-2003 自查 model 为生效模型
 //                     〔conversation.modelRefFor〕）
 //   list_models     → ctx.llm.stats 软取（cr-2005：连接池可用模型 name@model 全形 + 不健康连接——
-//                     独立工具名自解释，spawn_subagent / define_executor 的 model 取值不必靠引导语指路）
+//                     独立工具名自解释，spawn_subagent / define_executor 的 model 取值不必靠引导语指路；
+//                     cr-2040：附各连接说明 connections——运营者写的来源 / 定位 / 禁忌，选模型据此取舍）
 //   update_agent_profile → ctx.agentStore 落盘（可选能力）+ ctx.agents
 //                     覆盖注册；persona 写 Agent 目录 AGENTS.md（文档
 //                     唯一写口）并挂载人设装载；改他人需 admin 能力
@@ -759,11 +760,11 @@ export function apply(ctx: Context) {
   // ---- list_models：连接池可用模型清单（cr-2005）——spawn_subagent / define_executor 的 model、会话模型覆盖的取值面 ----
   ctx.tools.register({
     name: 'list_models',
-    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）与各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）。无参数。',
+    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）、各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）与各连接的说明（connections：运营者写的来源 / 定位 / 适用场景与禁忌——选模型时按它取舍，标明仅限辅助任务的连接不要用于关键任务）。无参数。',
     parameters: { type: 'object', properties: {} },
     async execute(): Promise<ToolResult> {
       const llm = ctx.get('llm', false) as
-        | { stats(): Array<{ name: string; models: string[]; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string }; concurrency?: { max: number; inflight: number; queued: number } }> }
+        | { stats(): Array<{ name: string; models: string[]; description?: string; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string }; concurrency?: { max: number; inflight: number; queued: number } }> }
         | undefined;
       if (llm === undefined) return err('llm 行未装——无连接池可列');
       const stats = llm.stats();
@@ -774,12 +775,16 @@ export function apply(ctx: Context) {
         .map((s) => ({ connection: s.name, kind: s.lastError!.kind, at: new Date(s.lastError!.at).toISOString(), message: s.lastError!.message }));
       // 并发额度（cr-2008）：只列声明了额度的连接——并行派活的并行数依据
       const limits = stats.flatMap((s) => s.concurrency ? [{ connection: s.name, max: s.concurrency.max, inflight: s.concurrency.inflight, queued: s.concurrency.queued }] : []);
+      // 连接说明（cr-2040）：运营者写的来源 / 定位 / 禁忌（未写 = 协议 + 地址的机械描述）——
+      // Agent 自主编排选模型的取舍依据；辅助专用连接在此标明不用于关键任务
+      const connections = stats.flatMap((s) => s.description ? [{ name: s.name, description: s.description }] : []);
       return {
         ok: true,
         output: {
           models,
           ...(unhealthy.length > 0 ? { unhealthy_connections: unhealthy } : {}),
           ...(limits.length > 0 ? { concurrency_limits: limits } : {}),
+          ...(connections.length > 0 ? { connections } : {}),
           ...(models.length === 0 ? { note: '连接池为空——运营者在设置「模型池」页添加连接' } : {}),
         },
       };
