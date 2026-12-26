@@ -5646,6 +5646,48 @@
    "refs": [
     2022
    ]
+  },
+  "2038": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#sandbox",
+    "#permission-gate"
+   ],
+   "refs": []
+  },
+  "2039": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#sandbox",
+    "#permission-gate"
+   ],
+   "refs": [
+    2038
+   ]
+  },
+  "2040": {
+   "status": "done",
+   "scopes": [
+    "#llm"
+   ],
+   "refs": [
+    2005,
+    2008
+   ]
+  },
+  "2041": {
+   "status": "doing",
+   "scopes": [
+    "#prompt",
+    "#snapshot",
+    "#cache"
+   ],
+   "refs": [
+    888,
+    1633
+   ]
   }
  }
 }

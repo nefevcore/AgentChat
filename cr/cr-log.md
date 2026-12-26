@@ -2056,4 +2056,8 @@
 - 【cr-2035 2026-12-26 原语下沉：workspaces.json 读口 / conversationDirs / history 尾读 / judgeGate 助手各并源；host-face-client 行描述如实列 11 个代理工具】
 - 【cr-2036 2026-12-26 GUIDELINES_FS 补图片内嵌展示规则（cr-2030 随 ac-artifacts 撤走的三句教学里用户裁决只保留这一句：markdown 图片语法 + 数据根内路径词表；<file> 标签教学已随渲染器退役）】
 - 【cr-2037 2026-12-26 浏览器：收编 about:blank 起始页为预备页——首个 openPage 消费它而非再 createTarget（有界面 login 不再多一个空白页签）】
+- 【cr-2038 2026-12-26 system prompt 补「沙箱与审批」指引段（GUIDELINES_SANDBOX@305，ac-permission-gate 注册、fs/shell 工具在场门控）：两轴事实——路径白名单同时覆盖文件工具与命令工具、审批链与无人会话 fail-closed——此前只在 skill 与 veto 文案里，Agent 评估界外目录靠猜（实拍：想借 pwsh 复制界外文件进 sandbox）】
+- 【cr-2039 2026-12-26 ENV_APPROVAL 环境事实段取代 GUIDELINES_SANDBOX：按会话现算审批档位（档位 / 裁决层 / 可达 / 档位语义）；快照求值请求补 sessionOrigin】
+- 【cr-2040 2026-12-26 连接池条目增运营者说明 description：注册 meta 透传 → list_models 以 connections 透出给 Agent（来源 / 定位 / 适用场景与禁忌，避免辅助小模型被用在关键任务）+ 池表单说明字段与列表展示】
+- 【cr-2041 2026-12-26 前缀快照物化抢在 host-face 对账之前（首 run 冻结缓存旧面 → 下一 run ③）：driveRun / 预览先跑 section prepares 再 syncPrefixSnapshot；③ 重算记录漂移键；陈旧面启动不得同代 ③ 的用例】
 
