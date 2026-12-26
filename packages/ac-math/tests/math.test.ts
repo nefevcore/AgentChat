@@ -1,5 +1,5 @@
 // ============================================================
-// ac-math：纯表达式解析求值（A2 加固后：node:vm 已移除）
+// ac-math：纯表达式解析求值（自写 tokenizer + 递归下降，非 JS 求值）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -44,7 +44,7 @@ describe('ac-math', () => {
     expect(evaluateExpression('0x10 + 0b101')).toEqual({ ok: true, value: '21' });
   });
 
-  it('整数保真（cr-1247）：双精度精确整数不做 15 位舍入，浮点归一化不回归', () => {
+  it('整数保真：双精度精确整数不做 15 位舍入，非整数仍做浮点归一化', () => {
     expect(evaluateExpression('2**50')).toEqual({ ok: true, value: '1125899906842624' });
     expect(evaluateExpression('2**53')).toEqual({ ok: true, value: '9007199254740992' });
     expect(evaluateExpression('1234567890123456')).toEqual({ ok: true, value: '1234567890123456' });
@@ -53,11 +53,11 @@ describe('ac-math', () => {
     expect(evaluateExpression('sqrt(2)')).toEqual({ ok: true, value: '1.4142135623731' });
   });
 
-  it('沙箱语义：非白名单标识符/JS 语法一律解析失败（vm 逃逸载荷回归）', () => {
+  it('沙箱语义：非白名单标识符/JS 语法一律解析失败', () => {
     expect(evaluateExpression('process').ok).toBe(false);
     expect(evaluateExpression('require').ok).toBe(false);
     expect(evaluateExpression('globalThis.process').ok).toBe(false);
-    // 实测逃逸 PoC（宿主 Function 构造器链）——现在是解析错误而非 RCE
+    // 逃逸 PoC（宿主 Function 构造器链）：按解析错误拒绝，杜绝 RCE
     expect(
       evaluateExpression('Math.constructor.constructor("return process")().mainModule.require("child_process")').ok,
     ).toBe(false);
@@ -69,7 +69,7 @@ describe('ac-math', () => {
     expect(evaluateExpression('"2"+2').ok).toBe(false);
     expect(evaluateExpression('constructor.constructor').ok).toBe(false);
     expect(evaluateExpression('(()=>1)()').ok).toBe(false);
-    // 死循环语句在语法层就不存在（不再是靠 vm timeout 兜底）
+    // 死循环语句在语法层不存在（无运行期超时兜底）
     expect(evaluateExpression('while(true){}').ok).toBe(false);
   });
 

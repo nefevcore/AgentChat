@@ -1,20 +1,21 @@
 // ============================================================
-// auth.ts —— 授权注册表 schema 与投影算法（授权草稿 B/C 节）
+// auth.ts —— 授权注册表 schema 与投影算法
+// 正本：docs/design/plugin/auth-registry-data-format.md
 //
-// 两层皆宿主单写（D3 修订「封死子树自授」）；壳恒只读、每 run 前重读
-//（R-6 直读同构第四层）。投影算法（C 节）：
+// 两层皆宿主单写（封死子树自授）；壳恒只读、每 run 前重读。
+// 投影算法：
 //   effective(agent) = { a ∈ 全局层有效条目 ∪ per-agent 内联条目 | a ∉ denials }
 //                       ∩ 行集（装配期派生清单）
 //   · denials 优先于一切（显式拒绝 > 全局授予 > per-agent 授予）
-//   · children 不做运行时投影——物化即快照（R-5）
+//   · children 不做运行时投影——物化即快照
 // ============================================================
 
-// —— B1. 全局层 auth.json ——
+// —— 全局层 auth.json ——
 
 export type GlobalAsset =
   | { kind: 'credential'; ref: string }   // credentials/ 内条目名（引用不复制）
-  | { kind: 'row-load'; rowId: string }   // 行装载授权（装载 = 授权动作，cr-484）
-  | { kind: 'mcp-server'; name: string }; // MCP 服务器放行（R-12）
+  | { kind: 'row-load'; rowId: string }   // 行装载授权（装载 = 授权动作）
+  | { kind: 'mcp-server'; name: string }; // MCP 服务器放行
 
 export interface GlobalAuthEntry {
   /** 稳定条目 id（UUIDv7） */
@@ -33,7 +34,7 @@ export interface GlobalAuth {
   entries: GlobalAuthEntry[];
 }
 
-// —— B2. per-agent 层 agents/<id>/auth.json ——
+// —— per-agent 层 agents/<id>/auth.json ——
 
 /** 内联字面量资产（不进全局层的小额授予——per-agent 直享） */
 export interface InlineAsset {
@@ -51,7 +52,7 @@ export type AssetRef =
 export interface AgentAuth {
   version: 1;
   agentId: string;
-  /** children 有：物化来源（快照溯源，R-5） */
+  /** children 有：物化来源（快照溯源） */
   parentId?: string;
   /** children 有：spawn 时间 */
   materializedAt?: string;
@@ -61,7 +62,7 @@ export interface AgentAuth {
   denials: AssetRef[];
 }
 
-// —— C. 投影算法（纯函数——壳 tools 门每 run 前现算） ——
+// —— 投影算法（纯函数——壳 tools 门每 run 前现算） ——
 
 /** 投影产出的单条生效资产 */
 export type EffectiveAsset =
@@ -88,14 +89,14 @@ export interface ProjectionEnv {
   /** per-agent 层（agents/<id>/auth.json 直读产物；缺席 = 空） */
   agent: AgentAuth | undefined;
   /**
-   * 行集（装配期派生清单——A9 全域单一）：行装载授权（row-load / row
+   * 行集（装配期派生清单——全域单一）：行装载授权（row-load / row
    * 引用）只对装了该行的 agent 生效（声明面与授权面双闸）。
    */
   rowset: ReadonlySet<string>;
 }
 
 /**
- * 投影（C 节）：全局有效条目 ∪ per-agent 内联 − denials ∩ 行集。
+ * 投影：全局有效条目 ∪ per-agent 内联 − denials ∩ 行集。
  * credential 与 mcp-server 资产不受行集闸（非行装载语义）；row-load
  * 与 row 引用受行集闸。denials 匹配同类同目标（global 条目按其资产键，
  * 亦可用 globalId 直接指认）。
@@ -157,5 +158,5 @@ export function projectEffective(env: ProjectionEnv): EffectiveAsset[] {
   return out;
 }
 
-// —— 影子派生授权（R-5：spawn ⊆ 授权投影，非授权状态变更——CLI 可 spawn 的成立条件） ——
+// —— 影子派生授权（spawn ⊆ 授权投影，非授权状态变更——CLI 可 spawn 的成立条件） ——
 

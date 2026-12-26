@@ -1,13 +1,13 @@
 // ============================================================
-// baseAssemblyModel.ts —— 基座装配视图的纯函数模型（cr-1682）
+// baseAssemblyModel.ts —— 基座装配视图的纯函数模型
 //
 // 基座 = 装配域：host（宿主进程）/ webui（界面）/ shell（Agent 壳，下辖
 // Agent 基座）。本模块只做数据归并——零 rpc、零 Vue：
 //   · mergeCatalog：base/catalog 行目录 ∪ agents/assembly 工具目录（行 →
 //     工具名清单；按注册方行 owner 归并——行 id 与 owner 多为包名，映射
 //     经 path 尾段对齐）
-//   · 分类：壳能力行按 id 词表归类（与原型 CAT_OF 同口径——分类是展示
-//     语义，无后端真值，住前端）
+//   · 分类：壳能力行按 id 词表归类（分类是展示语义，无后端真值，
+//     住前端）
 //   · 值格式化 / 层条目查找
 // ============================================================
 import type { BaseRow } from './pluginApi.ts';
@@ -18,7 +18,7 @@ export interface RichRow extends BaseRow {
   tools: string[];
 }
 
-/** 能力行分类（展示语义——原型 CAT_OF 词表；未命中 = 'other'） */
+/** 能力行分类（展示语义词表；未命中 = 'other'） */
 export type RowCategory =
   | 'tools' | 'web' | 'collab' | 'personal' | 'integ' | 'orch' | 'dev' | 'third' | 'other';
 
@@ -90,7 +90,7 @@ export function mergeCatalog(
   };
 }
 
-/** 用户层条目查找——只按 id 命中，其余字段随元素类型透传（泛型：字面量数组不多余属性检查、interface 数组不要求索引签名——cr-1743） */
+/** 用户层条目查找——只按 id 命中，其余字段随元素类型透传（泛型：字面量数组不多余属性检查、interface 数组不要求索引签名） */
 export function layerEntryOf<T extends { id: string }>(entries: ReadonlyArray<T>, id: string): T | undefined {
   return entries.find((e) => e.id === id);
 }

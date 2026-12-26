@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ============================================================
-// timer-health.cjs —— 定时任务健康检查（只读，cr-1459）
+// timer-health.cjs —— 定时任务健康检查（只读）
 //
 // 用途：对照 state.json 的 nextAtCache/记账 与 audit.jsonl 的实际触发，找
 // 「应有而未触发」的空窗；空窗先做 OS 待机解释，再判真静默。
@@ -11,13 +11,13 @@
 //     --strict  存在「未被电源窗解释」的问题时 exit 1
 //     --root    数据根（缺省：脚本同级 ../workspace/home，可经 AGENTCHAT_HOME 覆盖）
 //
-// 判据（v3 2026-11-29 起）：
+// 判据：
 //   · 空窗先做「OS 待机解释」再判缺陷。两类电源窗合并：
 //       S3 睡眠   = Power-Troubleshooter Id=1（睡眠时间/唤醒时间）
 //       S0 现代待机 = Kernel-Power Id=506/507 配对
 //     待机期不触发是设计行为（missed=skip）→ 标 SLEEP-* 不计告警；
 //     只有未被电源窗覆盖的空窗才升 ⚠（真静默停摆）。
-//   · 非 Windows / 取不到电源事件 → 降级为旧行为并标记 NO-POWER-DATA。
+//   · 非 Windows / 取不到电源事件 → 待机解释不可用，标记 NO-POWER-DATA。
 //
 // 输出分级：
 //   ⚠OVERDUE          nextAt 已过期 >5 分钟（排程链可能断了）
@@ -51,9 +51,9 @@ const since = now - HOURS * 3600e3;
 const TIMER_DIR = path.join(ROOT, 'meta', 'timer');
 
 function psJson(cmd) {
-  // 2026-11-30 修复：powershell.exe 重定向到管道时按控制台 OEM 代码页（GBK）输出，
-  // 直接按 utf8 解码会把消息正文打成乱码——PowerTroubleshooter 的 Sleep/Wake 时间串
-  // 里的分隔符被打成 '?'，正则全部落空（实测：3 条事件 t=null，待机窗静默丢失）。
+  // powershell.exe 重定向到管道时按控制台 OEM 代码页（GBK）输出，直接按 utf8 解码会把
+  // 消息正文打成乱码——PowerTroubleshooter 的 Sleep/Wake 时间串里的分隔符被打成 '?'，
+  // 正则全部落空（待机窗静默丢失）。
   const out = cp.execSync('powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;' + cmd + '"', {
     encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 30000, windowsHide: true,
   });
@@ -103,11 +103,10 @@ function sleepWindows() {
       .map((x) => ({ t: Date.parse(String(x.t)), id: Number(x.Id) }))
       .filter((x) => Number.isFinite(x.t))
       .sort((a, b) => a.t - b.t);
-    // 2026-11-30 修复：S0 睡眠的 506/507 是**唤醒时成对补记**（同一秒内 506+507），
-    // 真实睡眠区间不在这一对里。旧实现按「506 开 / 507 关」配对，会被这些成对标记
-    // 错位跨接：实测把 09:55:29→13:09:53（醒着、定时正常触发 29 次）当成待机窗，
-    // 而真正的 13:09:53→22:18:07 待机反而看不见 ⟹ 既误报 SILENT 又可能掩盖真静默。
-    // 修法：先剔除 60s 内的 506/507 对（唤醒标记），只用剩下的孤立事件配对。
+    // S0 睡眠的 506/507 是**唤醒时成对补记**（同一秒内 506+507），真实睡眠区间不在
+    // 这一对里。若按「506 开 / 507 关」配对，会被这些成对标记错位跨接：醒着、定时
+    // 正常触发的时段会被当成待机窗（误报 SILENT），真正的待机反而看不见（掩盖真静默）。
+    // 先剔除 60s 内的 506/507 对（唤醒标记），只用剩下的孤立事件配对。
     const isMark = (a) => ev.some((b) => b.id !== a.id && Math.abs(b.t - a.t) < 60e3);
     const lone = ev.filter((e) => !isMark(e));
     let pend = null;

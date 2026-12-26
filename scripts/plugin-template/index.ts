@@ -1,4 +1,4 @@
-// 工具插件（ac plugin init 脚手架——cr-907）：owner 私有（requiredTags
+// 工具插件（ac plugin init 脚手架）：owner 私有（requiredTags
 // agent:<owner>——共享 = 他人显式声明该标签）；输出一律 <tool-output> 包裹
 //（共享后进入他人上下文——消费方按不可信数据处理）。迭代语义：有改动
 // 必 bump package.json version 后重装（同版本幂等不重装载）。

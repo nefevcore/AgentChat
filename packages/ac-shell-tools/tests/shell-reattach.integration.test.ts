@@ -1,5 +1,5 @@
 // ============================================================
-// 后台任务跨壳重启存活（cr-1977）集成：真壳子进程起后台任务 → holder
+// 后台任务跨壳重启存活集成：真壳子进程起后台任务 → holder
 // process.exit（executor 退出钩子路径）→ 进程仍活 → 新壳 rehydrate 重登记
 // → 结束哨兵 → settled + 完成通知回投原会话 → 持久文件删盘。
 // 覆盖四形态：① 进程活续接 ② 壳重启窗口内已结束（首测立即 settle）
@@ -138,7 +138,7 @@ afterEach(async () => {
   survivorPids.clear();
 });
 
-describe(`ac-shell-tools ${CMD_TOOL} 后台任务跨壳重启存活（cr-1977）`, () => {
+describe(`ac-shell-tools ${CMD_TOOL} 后台任务跨壳重启存活`, () => {
   it('壳退（exit 钩子路径）→ 后台进程存活 → 新壳 rehydrate 以原 id 重登记 → 哨兵 → settled 真实退出码 + 通知回投原会话 → 持久文件删盘 → 计数器接续', async () => {
     const home = tmpRoot();
     const info = await startHolder(home, sleepThen(4, 'survived-reattach'));

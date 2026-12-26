@@ -1,40 +1,34 @@
 // ============================================================
-// ac-event-policy/src/service.ts —— 事件治理策略行（M25 §3.4 / P2）
+// ac-event-policy/src/service.ts —— 事件治理策略行
 //
-// 进程级 (插件 × 事件) 停用集：注册期拦截（本行）——per-Agent 软门已
-// 随 cr-794 退役（「不装即无」取代「装了但门着」；宿主树保留本行全局治理门）。
-//
-// 机制（三件套，B1 重裁"拦截 + boot 末一次性清扫"）：
+// 进程级 (插件 × 事件) 停用集：只处置进程级全局治理门，per-Agent 停用不
+// 走本行。机制三件套：
 //   1. **拦截**：internal/listener bail（{global:true}）——`this.fiber?.name`
 //      定位注册方；键 `${owner}::${name}` 命中停用集 → 返回替代注册
-//      `() => true`（监听器从未进 _hooks）。吞注册 ≠ veto——waterfall
-//      链由剩余监听器自动构链照常跑（ADR-7 顺序无关收敛保证任意子集
-//      成立）。internal/* 恒放行（自锁守卫：本行自己的 seam 不可被停）。
-//      行序 ≠ 激活序（loader 并发创建行、fiber 各自激活无屏障）——拦截
-//      只管"本行就位之后"的注册：运行时 install / 插件重载全覆盖。
-//   2. **boot 末一次性清扫**：boot 期出厂行注册可能先于本行就位（哪些
-//      逃逸随 import 时序非确定漂移）——组合根收敛点（宿主 boot
-//      在 loader.create 收敛后）显式调用 sweep()，对 _hooks 按停用集做
-//      单次清扫。与"不做运行时 splice"不矛盾：被否的是响应式热改
-//      （配置热更随时 splice → 与注册表漂移）；单次清扫发生在全部注册
-//      尘埃落定后、与重载互斥，语义收敛。程序化路径（bootTree 无
-//      loader、串行 await）由测试直调 sweep。
-//   3. **行 reload 自追清扫**（N6）：行重挂期间 internal/listener 无
-//      消费者、注册逃逸且 boot 已过——apply 收尾自追一次 sweep（幂等）；
-//      窗口极窄（dev/HMR），如实声明。
+//      `() => true`（监听器从未进 _hooks）。吞注册 ≠ veto——waterfall 链由
+//      剩余监听器自动构链照常跑（顺序无关收敛保证任意子集成立）。
+//      internal/* 恒放行（自锁守卫：本行自己的 seam 不可被停）。行序 ≠ 激活
+//      序（loader 并发创建行、fiber 各自激活无屏障）——只管"本行就位之后"
+//      的注册：运行时 install / 插件重载全覆盖。
+//   2. **boot 末一次性清扫**：boot 期出厂行注册可能先于本行就位（逃逸项随
+//      import 时序漂移）——组合根收敛点（宿主 boot 在 loader.create 收敛后）
+//      显式调 sweep()，对 _hooks 按停用集单次清扫。不做响应式 splice：配置
+//      热更随时 splice 会与注册表漂移；单次清扫在全部注册尘埃落定后、与重载
+//      互斥。程序化路径（bootTree 无 loader、串行 await）由测试直调 sweep。
+//   3. **行 reload 自追清扫**：行重挂期间 internal/listener 无消费者、注册
+//      逃逸且 boot 已过——apply 收尾自追一次 sweep（幂等；窗口极窄，dev/HMR）。
 //
-// 停用键（定死）：config.json `events.disabled: string[]`，键 =
-// events/listeners 的 owner **原文**（不迁移）；P3 聚合只改呈现不改键、
-// 策略行匹配对 fiber 名与聚合行名双命中。
-// 生效时机：注册期拦截 + boot 末清扫；config/changed 热更只影响**后续**
+// 停用键（定死）：config.json `events.disabled: string[]`，键 = events/listeners
+// 的 owner **原文**（不迁移）；聚合只改呈现不改键，策略行对 fiber 名与聚合行名
+// 双命中。生效时机：注册期拦截 + boot 末清扫；config/changed 热更只影响**后续**
 // 注册（已注册条目等重载/重启——与 patch 停用同款 UX）。
-// fiber 生命周期安全：吞注册路径 vendor register() 未执行、无 effect
-// disposer（卸载天然无操作）；清扫路径条目正常移除，插件卸载时原
-// disposer unregister 落空 → no-op。
-// bail 单链纪律：internal/listener 首胜单链——此 seam 仅本策略行使用
-// （规约 + 测试锁定：其余 preview 行注册即红灯；判据排除 vendor 自带
-// 消费者[EventsService 构造器 internal/update 特判]，events/listeners
-// RPC 过滤 internal/*——测试直读 _hooks）。
+// fiber 生命周期安全：吞注册路径 vendor register() 未执行、无 effect disposer
+// （卸载天然无操作）；清扫路径条目正常移除，插件卸载时该 disposer unregister
+// 落空 → no-op。
+// bail 单链纪律：internal/listener 首胜单链——此 seam 仅本策略行使用（规约 +
+// 测试锁定：其余 preview 行注册即红灯；判据排除 vendor 自带消费者[EventsService
+// 构造器 internal/update 特判]，events/listeners RPC 过滤 internal/*——测试直读
+// _hooks）。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { computeRowAggregates } from './aggregate.ts';
@@ -47,7 +41,7 @@ interface HooksTable {
 }
 
 export class EventPolicyService extends Service {
-  /** 构造期/闭包要访问 config（停用集持久层）——M12 铁律 1 */
+  /** 构造期/闭包要用 config（停用集持久层）——故 static inject 声明 config */
   static inject = ['config'];
 
   constructor(ctx: Context) {
@@ -95,7 +89,7 @@ export class EventPolicyService extends Service {
     return keys;
   }
 
-  /** 键是否命中停用集（fiber 名与聚合行名双命中——P3 聚合后按行名书写的新键不失配） */
+  /** 键是否命中停用集（fiber 名与聚合行名双命中——聚合后按行名书写的新键不失配） */
   isDisabled(owner: string, event: string): boolean {
     const keys = this.disabledKeys();
     if (keys.has(`${owner}::${event}`)) return true;
@@ -143,7 +137,7 @@ export class EventPolicyService extends Service {
   /**
    * 一次性清扫（boot 末 / 行 reload 自追；幂等）：对 _hooks 按停用集
    * 移除已注册条目。返回移除条数（0 = 无事发生——幂等重入的断言锚）。
-   * 已停用条目的宿主插件卸载时原 disposer unregister 落空 → no-op。
+   * 宿主插件卸载时该 disposer unregister 落空 → no-op。
    */
   sweep(): number {
     const keys = this.disabledKeys();

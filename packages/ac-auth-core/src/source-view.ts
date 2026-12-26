@@ -1,10 +1,10 @@
 // ============================================================
-// source-view.ts —— source 视图读授权词汇（cr-1166 timer-v3 §五/§七）
+// source-view.ts —— source 视图读授权词汇（正本：docs/design/session/timer-v3.md §五/§七）
 //
 // InlineAsset.spec 定形：{ kind: 'source-view', source, view }——授权某
 // Agent 读 exports/<source>/<view>/ 物化面（timer 源触发的配套读面）。
 // 只走 per-agent inline（GlobalAsset 无此形态——源视图是小额直享，与
-// inline 的定位一致，设计 §五「读授权：per-agent inline asset」）。
+// inline 的定位一致）。
 //
 // 查询单源：timer set 校验（宿主 timer-face）、timers 行分发（防直改
 // timer.json 绕过）、fs 工具读白名单（exports 双禁表上的授权豁免口）

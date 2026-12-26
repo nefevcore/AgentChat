@@ -1,20 +1,20 @@
 // ============================================================
 // ac-math/src/index.ts —— 数学工具行（纯表达式解析求值）
 //
-// A2 加固（2026-08-31 审计）：node:vm 求值已被移除——宿主对象按引用注入
+// 不变量：求值器必须是自写 tokenizer + 递归下降求值器（零 npm 依赖、零
+// 宿主对象注入面），不得换成 vm 一类 JS 执行器——宿主对象按引用注入
 // vm context 即构造器链逃逸（Math.constructor.constructor("return
-// process")()，实测），且 Promise 微任务可冻结宿主事件循环。vm 沙箱对
-// 敌意输入不构成安全边界，本工具面对的是提示注入可达面（requiredTags
-// = [infra] 属 UNIVERSAL_TAGS，一切 Agent 含默认预设可调）。
+// process")()），且 Promise 微任务可冻结宿主事件循环；vm 沙箱对敌意
+// 输入不构成安全边界。本工具面对的是提示注入可达面（requiredTags =
+// [infra] 属 UNIVERSAL_TAGS，一切 Agent 含默认预设可调）。
 //
-// 现实现 = 自写 tokenizer + 递归下降求值器（零 npm 依赖、零宿主对象
-// 注入面）：只认数字字面量（含 0x/0b/0o/BigInt n 后缀）、白名单常量与
+// 语法面：只认数字字面量（含 0x/0b/0o/BigInt n 后缀）、白名单常量与
 // 函数、四则/取模/幂/一元正负、括号与逗号。赋值/成员链/字符串/箭头
 // 函数/语句一律解析失败；标识符白名单外即报错（process/require/
 // globalThis 天然不可见——不是"看不见"，是语法上不存在）。
 //
-// 资源护栏：表达式长度、嵌套深度、BigInt 幂指数上限（防
-// 巨数内存炸弹）；求值为同步纯计算，无可挂死面。
+// 资源护栏：表达式长度、嵌套深度、BigInt 幂指数上限（防巨数内存
+// 炸弹）；求值为同步纯计算，无可挂死面。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 
@@ -364,7 +364,7 @@ export function evaluateExpression(
   try {
     const result = new Evaluator(tokenize(expression)).evaluate();
     if (typeof result === 'number') {
-      // 整数保真（cr-1247 2026-11-22）：整数直出 String()，不走 toPrecision(15)
+      // 整数保真：整数直出 String()，不走 toPrecision(15)
       // ——归一化会把 2**50~2**53 等双精度精确整数静默截成 15 位有效数字
       // （1125899906842624 → …20），ID/哈希/大额金额场景错误值比报错更危险。
       // String() 自带两形：< 1e21 纯数字；≥ 1e21 科学计数法且保全长精度
@@ -385,7 +385,7 @@ export function evaluateExpression(
 
 export const name = 'ac-math';
 
-// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
+// ── 扩展自述（注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'math',
@@ -396,7 +396,7 @@ export const extension: ExtensionMeta = {
 export const inject = ['tools'];
 
 export function apply(ctx: Context) {
-  // infra 标签（2026-09-16 全量标签化）：计算属会话基础设施
+  // infra 标签：计算属会话基础设施
   ctx.tools.register({
     name: 'math',
     description: '计算数学表达式（如 "1+2*3"、"sqrt(16)"、"(1+2**10)/4"、"10n**21n"；纯数学语法解析求值，非 JS 执行）。',

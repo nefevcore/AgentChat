@@ -1,5 +1,5 @@
 // ============================================================
-// 6.2 主体指纹组合单测：同输入同根 / 异输入异根 / 行内容变更漂移 /
+// 主体指纹组合单测：同输入同根 / 异输入异根 / 行内容变更漂移 /
 // EOL 归一跨平台稳定（两侧同算法断言的物理载体）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -26,7 +26,7 @@ const base = {
   catalogJson: JSON.stringify({ rows: [{ id: 'row-a', tree: 'shell' }] }),
 };
 
-describe('M6.2 主体指纹组合', () => {
+describe('主体指纹组合', () => {
   it('同输入同根（盘目录不变——两次计算一致）', () => {
     const rowA = seedRow('row-a', { 'src/index.ts': 'export const x = 1;\n' });
     const a = subjectFingerprint({ ...base, rows: [{ id: 'row-a', root: rowA }] });
@@ -53,7 +53,7 @@ describe('M6.2 主体指纹组合', () => {
     expect(new Set([f1.root, f2.root, f3.root]).size).toBe(3);
   });
 
-  it('同包根多 entry（依赖闭包共享叶）：子指纹与盘上单行逐根计算一致，且异 id 异指纹（cr-1629）', () => {
+  it('同包根多 entry（依赖闭包共享叶）：子指纹与盘上单行逐根计算一致，且异 id 异指纹', () => {
     const rowA = seedRow('row-a', { 'src/index.ts': 'export const x = 1;\n', 'src/deep/util.ts': 'export const y = 2;\n' });
     const shared = subjectFingerprint({
       ...base,

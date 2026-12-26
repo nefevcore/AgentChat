@@ -1,7 +1,7 @@
 // ============================================================
 // ac-noise-core —— Noise 协议纯库（XK / KK 模式 + AEAD 帧封装）
 //
-// remote-client-relay-plan §4.2 的 M1 实现。零 cordis 依赖，全部原语
+// 正本：docs/design/platform/remote-client-relay-plan.md。零 cordis 依赖，全部原语
 // 来自 node:crypto：x25519（RFC 7748）+ ChaCha20-Poly1305（RFC 8439）
 // + HKDF-SHA256 / SHA-256（Noise spec §4 派生链）。
 //
@@ -17,9 +17,8 @@
 //   · XK（首次配对）：发起方已从二维码带外获知响应方静态公钥；
 //   · KK（运行态重连）：双方已知对方静态公钥（双向认证）。
 //
-// 与上游方案的一处偏差：静态身份 = X25519（Noise DH 要求），非文档概称的
-// Ed25519——二维码 pk / known_devices.pubkey 即 X25519 静态公钥（m1 方案
-// §3 偏差记录）。
+// 与方案的一处偏差：静态身份 = X25519（Noise DH 要求），非文档概称的
+// Ed25519——二维码 pk / known_devices.pubkey 即 X25519 静态公钥。
 // ============================================================
 import {
   createCipheriv,
@@ -232,10 +231,10 @@ class SymmetricState {
 type Token = 'e' | 's' | 'ee' | 'es' | 'se' | 'ss';
 
 const PATTERN_XK: Token[][] = [['e'], ['e', 'ee', 's', 'es'], ['s', 'se']];
-// 真 KK（cr-64 安全审计修复：原 [['e','es'],['e','ee']] 实为 NK——发起方静态私钥
-// 从不参与任何 DH，任何人知道 PC 公钥即可冒充已配对设备。spec §7 的 KK 是
-// -> e,es,s,ss <- e,ee：发起方静态公钥出现在 m1 的 s 段，ss = DH(发起方静态
-// 私钥, 响应方静态公钥) 把发起方身份搅进密钥；responder 解出 rs 后与注册表比对。
+// KK 的 s,ss 段不可省：发起方静态公钥出现在 m1 的 s 段，ss = DH(发起方静态
+// 私钥, 响应方静态公钥) 把发起方身份搅进密钥；少了它发起方静态私钥从不
+// 参与任何 DH，知道 PC 公钥即可冒充已配对设备。responder 解出 rs 后与注册表
+// 比对（spec §7 的 KK：-> e,es,s,ss <- e,ee）。
 const PATTERN_KK: Token[][] = [['e', 'es', 's', 'ss'], ['e', 'ee']];
 
 /** 单条握手消息（wire 形态：消息体 = token 串 + 加密载荷） */
@@ -380,7 +379,7 @@ export class NoiseHandshake {
           const sCt = buf.subarray(off, off + sLen);
           off += sLen;
           this.rsSeen = this.ss.decryptAndHash(sCt);
-          // 显式身份校验（cr-64）：本端持已知对端静态公钥时，解出的 s 段不符即断——
+          // 显式身份校验：本端持已知对端静态公钥时，解出的 s 段不符即断——
           // 不等后续 AEAD 失败，让伪冒在源头以明确语义失败（XK/KK 通用）。
           if (this.remoteStaticKnown !== null && !this.rsSeen.equals(this.remoteStaticKnown)) {
             throw new Error('noise: remote static key mismatch');
@@ -461,7 +460,7 @@ export class NoiseHandshake {
 /**
  * 传输 phase 帧密码（spec §5.1 transport phase 的本产品封装）。
  * wire 帧 = { n, ct }：n = 发送方单调计数；解密侧强制 n 严格递增
- * （上游方案 §4.2「帧内顺序计数防重放」——本产品无并发帧，严格递增即充分）。
+ * （方案「帧内顺序计数防重放」——本产品无并发帧，严格递增即充分）。
  */
 export class TransportCipher {
   readonly key: Buffer;
@@ -489,7 +488,7 @@ export class TransportCipher {
 }
 
 /**
- * SAS 短认证串（上游方案 §4.2 第 5 步）：SHA256(handshake_hash) 前 4 字节
+ * SAS 短认证串（方案第 5 步）：SHA256(handshake_hash) 前 4 字节
  * → 8 位数字，两端各自显示人工比对。
  */
 export function sasFromHandshakeHash(handshakeHash: Buffer): string {

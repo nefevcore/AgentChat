@@ -1,22 +1,20 @@
 // ============================================================
-// ac-event-policy/src/aggregate.ts —— fiber→顶层行聚合（M25 §3.5）
+// ac-event-policy/src/aggregate.ts —— fiber → 顶层行聚合
 //
-// 沿 fiber 祖先链定位挂载行；匿名 fiber 继承父名的假边在聚合时归并
-// （fiber.name 自带"最近具名祖先"语义——聚合只需把行内多层 fiber 归到
-// 顶层行名）。消费方（cr-392 订正——M25 §3.5 计划的 plugin/rows·熔断·
-// 反依赖图三面落地时改走 fiber.entry/inject 直判，未消费本模块）：
-// events/listeners owner 裸名 → 行名、治理双命中（isDisabled 聚合别名）、
-// events/policy-list live 交叉（chainEntriesOf owner × 聚合行名）。
+// 沿 fiber 祖先链定位挂载行：fiber.name 自带「最近具名祖先」语义，匿名
+// fiber 继承父名的假边在这里归并回顶层行名。消费方：events/listeners
+// owner 裸名 → 行名、治理双命中（isDisabled 聚合别名）、events/policy-list
+// live 交叉（chainEntriesOf owner × 聚合行名）。
 //
-// **聚合只改呈现，不改任何键**（§3.4 双命中：治理键 = owner 原文，
-// 策略行匹配对 fiber 名与聚合行名双命中——按行名书写的新键不失配）。
+// **聚合只改呈现，不改任何键**：治理键 = owner 原文，策略行匹配对 fiber
+// 名与聚合行名双命中——按行名书写的新键不失配。
 //
 // 两条路径：
 //   · 官方 boot（loader 服务在场）：沿 fiber 祖先链取**最近的 loader
 //     entry**（entry.options.name ?? entry.id）。官方 boot 下全部 yml 行
 //     嵌在 include 子树内、loader 根组只有 include 载体一行——「根组直接
-//     entry」判定会把行 fiber 归属到 Loader 侧（P5 事故：事件叶节点全显
-//     Loader）。entry 语义本就完备：行 fiber 自带 entry、行内子 fiber 经
+//     entry」判定会把行 fiber 归属到 Loader 侧（事件叶节点全显 Loader）。
+//     entry 语义本就完备：行 fiber 自带 entry、行内子 fiber 经
 //     internal/plugin 继承 fiber.entry——首个命中即归属行，无需顶层集合；
 //   · 程序化组合（bootTree：无 loader）：顶层行 = root fiber 的直接
 //     子 fiber（runtime 名即行名——模块行自带 name）。
@@ -70,9 +68,8 @@ export function rowOfFiber(ctx: Context, fiber: Fiber): string | undefined {
 }
 
 /**
- * 聚合映射：fiber/runtime 名 → 顶层行名（仅含需要改写的条目——
- * 模块行 fiber 名本就是行名，不进映射）。M25 §3.5：匿名 fiber 继承
- * 父名的假边在聚合时归并（fiber.name 语义）。
+ * 聚合映射：fiber/runtime 名 → 顶层行名（仅含需要改写的条目——模块行
+ * fiber 名本就是行名，不进映射；匿名 fiber 的假边归并到最近具名祖先）。
  */
 export function computeRowAggregates(ctx: Context): Map<string, string> {
   const alias = new Map<string, string>();

@@ -1,13 +1,13 @@
 // ============================================================
-// subject.ts —— 主体指纹组合（R-7：主体 = boot 单元的生效行集内容）
+// subject.ts —— 主体指纹组合：主体 = boot 单元的生效行集内容
 //
 // 入指纹 = 参与行集推导的一切（出身不问，内容寻址只看生效面）：
 //   · identity —— AgentConfig（行集推导输入）
 //   · catalog —— 行集目录（同上）
 //   · 每行实现文件内容（行包目录盘面）
-// 不入 = 运行时结构态 / 记忆 / 账本（数据归 D6 快照与数据轴）。
+// 不入 = 运行时结构态 / 记忆 / 账本（归数据轴）。
 // 两侧同算法同参同根：宿主 verify 与壳 boot 自报共用本函数——
-// 「两形态同源」（D3）从声明变为可检验断言。
+// 两形态同源由此从声明变为可检验断言。
 // ============================================================
 
 import { collectFiles } from './disk.ts';
@@ -35,9 +35,9 @@ export function subjectFingerprint(input: SubjectInput): SubjectFingerprint {
     entryDigest(CONFIG_ENTRY, [{ path: './config.json', content: input.configJson }]),
     entryDigest(CATALOG_ENTRY, [{ path: './row-catalog.json', content: input.catalogJson }]),
   ];
-  // cr-1629 2026-12-07：同包根多 entry（依赖闭包共享叶——每行闭包都带
-  // rowset-core / agents-core 等纯库，实测 75 根被访问 528 次）共享一次
-  // 读盘 + 逐文件哈希：内容面与 entry id 无关，entry 指纹值与逐根重算一致
+  // 同包根多 entry（依赖闭包共享叶——每行闭包都带 rowset-core / agents-core
+  // 等纯库，多个 entry 可指向同一包根）共享一次读盘 + 逐文件哈希：内容面
+  // 与 entry id 无关，entry 指纹值与逐根重算一致
   const contentByRoot = new Map<string, string[]>();
   for (const row of input.rows) {
     let lines = contentByRoot.get(row.root);

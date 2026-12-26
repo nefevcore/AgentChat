@@ -98,7 +98,7 @@ describe('KK 握手（重连）', () => {
     expect(rp.recv.read(f.n, f.ct).toString()).toBe('data');
   });
 
-  it('全新身份冒充已配对设备：responder 握手必须失败（cr-64 P0 回归）', () => {
+  it('全新身份冒充已配对设备：responder 握手必须失败', () => {
     const phone = generateStaticIdentity();
     const pc = generateStaticIdentity();
     const attacker = generateStaticIdentity(); // 攻击者只知 pc 公钥与 phone 公钥（全公开信息）

@@ -1,5 +1,5 @@
 // ============================================================
-// 输出面：截断落盘（cr-1769）/ job logs 状态字段 + pwsh 对象输出折行（cr-1768）
+// 输出面：截断落盘/ job logs 状态字段 + pwsh 对象输出折行
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -62,7 +62,7 @@ async function waitDone(ctx: Context, agentId: string, jobId: string): Promise<v
 }
 
 describe('ac-shell-tools 输出面', () => {
-  it('cr-1769 截断落盘：真截断 → 完整体落 Agent 基准点目录，结果带 output_file，落点在沙箱允许根内', async () => {
+  it('截断落盘：真截断 → 完整体落 Agent 基准点目录，结果带 output_file，落点在沙箱允许根内', async () => {
     const root = tmpRoot();
     const space = seedSpace(root);
     const { ctx } = await bootOutput(root, { outputMaxLen: 50 });
@@ -79,7 +79,7 @@ describe('ac-shell-tools 输出面', () => {
     expect(resolve.isAllowed(file)).toBe(true);
   }, 20000);
 
-  it('cr-1769 无执行身份 → 不落盘（结果仍带截断视图）；未截断 → 不写文件', async () => {
+  it('无执行身份 → 不落盘（结果仍带截断视图）；未截断 → 不写文件', async () => {
     const root = tmpRoot();
     const space = seedSpace(root);
     const { ctx } = await bootOutput(root, { outputMaxLen: 50 });
@@ -94,7 +94,7 @@ describe('ac-shell-tools 输出面', () => {
     expect(fs.existsSync(path.join(space, '.shell-output'))).toBe(false);
   }, 20000);
 
-  it('cr-1769 落盘目录清扫：>24h 旧文件删除、新文件保留', async () => {
+  it('落盘目录清扫：>24h 旧文件删除、新文件保留', async () => {
     const root = tmpRoot();
     const dir = path.join(seedSpace(root), '.shell-output');
     fs.mkdirSync(dir, { recursive: true });
@@ -108,7 +108,7 @@ describe('ac-shell-tools 输出面', () => {
     expect(fs.readdirSync(dir).length).toBe(1);
   }, 20000);
 
-  it('cr-1768 job logs：运行中空日志 → status/alive/elapsed 随行，占位不再是「(日志为空)」非答案', async () => {
+  it('job logs：运行中空日志 → status/alive/elapsed 随行，占位不出现「(日志为空)」', async () => {
     const root = tmpRoot();
     seedSpace(root);
     const { ctx } = await bootOutput(root);
@@ -127,7 +127,7 @@ describe('ac-shell-tools 输出面', () => {
     await waitDone(ctx, 'neko', jobId);
   }, 20000);
 
-  it('cr-1768 job logs：已结束无日志 → status completed、content 回落终态 detail；有输出照常尾部', async () => {
+  it('job logs：已结束无日志 → status completed、content 回落终态 detail；有输出照常尾部', async () => {
     const root = tmpRoot();
     seedSpace(root);
     const { ctx } = await bootOutput(root);
@@ -148,11 +148,11 @@ describe('ac-shell-tools 输出面', () => {
     expect(logs.output.content).toContain('tail-me');
     expect(logs.output.lines).toBeGreaterThanOrEqual(1);
 
-    // cr-1768 后台回执：提示日志完整落盘 + 勿管道截断（会话实锤：-Last 30 把失败清单截残）
+    // 后台回执：提示日志完整落盘 + 勿管道截断——Select-Object -Last 30 会把失败清单截残
     expect(String(started.output.message)).toContain('不要用 Select-Object -Last/-First');
   }, 20000);
 
-  it.skipIf(process.platform !== 'win32')("cr-1768 pwsh 对象输出不再按 120 列折行（Select-String MatchInfo 长行完整）", async () => {
+  it.skipIf(process.platform !== 'win32')("pwsh 对象输出不按 120 列折行（Select-String MatchInfo 长行完整）", async () => {
     const root = tmpRoot();
     const { ctx } = await bootOutput(root);
     const r = await exec(ctx, { name: CMD_TOOL, args: { command: "('a' * 300) | Select-String 'a{300}'" } });
@@ -166,7 +166,7 @@ describe('ac-shell-tools 输出面', () => {
     ? `1..400 | ForEach-Object { 'row-' + $_.ToString('000') }`
     : `for i in $(seq 1 400); do printf 'row-%03d\\n' $i; done`;
 
-  it('cr-1770 job logs 分页：缺省尾部 / offset 读头部与中段 / total_lines 计数', async () => {
+  it('job logs 分页：缺省尾部 / offset 读头部与中段 / total_lines 计数', async () => {
     const root = tmpRoot();
     seedSpace(root);
     const { ctx } = await bootOutput(root);
@@ -187,7 +187,7 @@ describe('ac-shell-tools 输出面', () => {
     expect(mid.output.lines).toBe(2);
   }, 20000);
 
-  it('cr-1770 job logs grep：按模式过滤行、limit 封顶、非法正则退回字面量', async () => {
+  it('job logs grep：按模式过滤行、limit 封顶、非法正则退回字面量', async () => {
     const root = tmpRoot();
     seedSpace(root);
     const { ctx } = await bootOutput(root);
@@ -213,11 +213,11 @@ describe('ac-shell-tools 输出面', () => {
     expect(litHit.output.content).toBe('row-001');
   }, 20000);
 
-  it.skipIf(process.platform !== 'win32')('cr-1770 pwsh 退出码透传：原生命令非零退出不再被管道尾语句遮蔽；纯 cmdlet 语义不变', async () => {
+  it.skipIf(process.platform !== 'win32')('pwsh 退出码透传：原生命令非零退出不被管道尾语句遮蔽；纯 cmdlet 语义不变', async () => {
     const root = tmpRoot();
     seedSpace(root);
     const { ctx } = await bootOutput(root);
-    // 原生命令失败 + 尾部 cmdlet 成功 → 此前 exit 0（01a27a69 实锤）
+    // 原生命令失败 + 尾部 cmdlet 成功 → 退出码须为 3，不被管道尾语句的 0 遮蔽
     const native = await exec(ctx, { name: CMD_TOOL, agentId: 'neko', args: { command: "cmd /c 'exit 3'; Write-Output done" } });
     expect(native.ok).toBe(true);
     expect(native.output.exit_code).toBe(3);
@@ -232,7 +232,7 @@ describe('ac-shell-tools 输出面', () => {
     expect(missing.output.failure_class).toBe('invocation-error');
   }, 20000);
 
-  it('cr-1770 通知尾部按失败档放大：exit≠0 的 meta.output 预算 150 行 / 8000 字，成功档不变', async () => {
+  it('通知尾部按失败档放大：exit≠0 的 meta.output 预算 150 行 / 8000 字，成功档不变', async () => {
     const root = tmpRoot();
     seedSpace(root);
     const { ctx } = await bootOutput(root);
