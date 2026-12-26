@@ -1,6 +1,6 @@
 {
- "scannedHead": "288a3c345925b6c41ba0e1ca45aea01ed97c9407",
- "generatedAt": "2026-12-26T11:30:23.591Z",
+ "scannedHead": "86b540db411a9ce17d097e7e0aadc03fa6151215",
+ "generatedAt": "2026-12-26T11:34:26.989Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -14236,6 +14236,11 @@
     "sha": "766379463296763ac2e659a213c6ac5fd3b9aed1",
     "date": "2026-12-23",
     "subject": "fix(inbound): cr-1952 GUIDELINES_INBOUND 段补显式 order 358——非 SECTION_ORDER 惯例名缺 order 被壳侧 host-face-client 段位解析拒装（cr-1404 起判定者 system prompt 从未含该段；warn 自 cr-1941 stderr exporter 才落盘可见）；face.test + client-row.test 补回归锁（壳侧段位解析此前零覆盖）"
+   },
+   {
+    "sha": "86b540db411a9ce17d097e7e0aadc03fa6151215",
+    "date": "2026-12-26",
+    "subject": "fix(prompt): cr-2041 前缀快照 ①/③ 日志改走 stderr 诊断面——壳 logger 的 info 不落滚动日志（cr-1941 只落 warn/error），首版 logger.info 重启后实拍零行；改 process.stderr.write（与 [archive] 空闲压缩 / 快照落盘失败同通道）。实拍记录：19:31 重启后首 run ③ 一次、drifted 只含 ptcSdk/sectionTexts（旧顺序冻结面的一次性纠正）"
    }
   ],
   "1942": [
@@ -15723,6 +15728,11 @@
     "sha": "13ff9d79f8d1e1003c7ff2a29544fed22c76b962",
     "date": "2026-12-26",
     "subject": "feat(prompt): cr-2038 · cr-2039 · cr-2041 审批档位环境事实段 + 前缀快照对账改序——GUIDELINES_SANDBOX@305 成段（沙箱与审批两轴事实）→ 改 ENV_APPROVAL@215 环境事实段（首句「本会话生效 <档位>（裁决层）」，档位 / 归因走门同一裁决链 onAskOf、可达按会话级 humanReachOf 分三叉，路径轴事实只在 fs/shell 工具在场时给；门控改「面内有受门管辖的工具」；快照求值请求补 sessionOrigin——子任务 / 入向臂不再按标准链算错）→ 物化前先跑 section prepares（driveRun / 预览：此前首 run 冻结契约缓存旧面、对账在 run() 内换面、下一 run ③ 自愈 = 压缩轮冷前缀；同代代码内也发生），①/③ 落日志带 trigger 与逐键漂移短哈希（driftedKeysOf）。面板段名「审批档位」；设计档 decentralization-plan §3 / run-level-slots §5.1 补记。详情 cr/logs/cr-2038.md、cr-2039.md、cr-2041.md"
+   },
+   {
+    "sha": "a6574072295cb16cf6fbe3c7143c1c6e765e41ab",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-2038..cr-2041）"
    }
   ],
   "2039": [
@@ -15749,6 +15759,16 @@
     "sha": "13ff9d79f8d1e1003c7ff2a29544fed22c76b962",
     "date": "2026-12-26",
     "subject": "feat(prompt): cr-2038 · cr-2039 · cr-2041 审批档位环境事实段 + 前缀快照对账改序——GUIDELINES_SANDBOX@305 成段（沙箱与审批两轴事实）→ 改 ENV_APPROVAL@215 环境事实段（首句「本会话生效 <档位>（裁决层）」，档位 / 归因走门同一裁决链 onAskOf、可达按会话级 humanReachOf 分三叉，路径轴事实只在 fs/shell 工具在场时给；门控改「面内有受门管辖的工具」；快照求值请求补 sessionOrigin——子任务 / 入向臂不再按标准链算错）→ 物化前先跑 section prepares（driveRun / 预览：此前首 run 冻结契约缓存旧面、对账在 run() 内换面、下一 run ③ 自愈 = 压缩轮冷前缀；同代代码内也发生），①/③ 落日志带 trigger 与逐键漂移短哈希（driftedKeysOf）。面板段名「审批档位」；设计档 decentralization-plan §3 / run-level-slots §5.1 补记。详情 cr/logs/cr-2038.md、cr-2039.md、cr-2041.md"
+   },
+   {
+    "sha": "86b540db411a9ce17d097e7e0aadc03fa6151215",
+    "date": "2026-12-26",
+    "subject": "fix(prompt): cr-2041 前缀快照 ①/③ 日志改走 stderr 诊断面——壳 logger 的 info 不落滚动日志（cr-1941 只落 warn/error），首版 logger.info 重启后实拍零行；改 process.stderr.write（与 [archive] 空闲压缩 / 快照落盘失败同通道）。实拍记录：19:31 重启后首 run ③ 一次、drifted 只含 ptcSdk/sectionTexts（旧顺序冻结面的一次性纠正）"
+   },
+   {
+    "sha": "a6574072295cb16cf6fbe3c7143c1c6e765e41ab",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-2038..cr-2041）"
    }
   ]
  }
