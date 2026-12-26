@@ -1,5 +1,5 @@
 // ============================================================
-// client/openWithMenu.ts —— 「打开方式」共享菜单状态（cr-829）
+// client/openWithMenu.ts —— 「打开方式」共享菜单状态
 //
 // 三处挂点（FilePreviewTabPane / FileEditsPanel / WorkspaceTree）共用
 // 一份可用目标清单与记住的选择（dsh file-applications store 同思路：

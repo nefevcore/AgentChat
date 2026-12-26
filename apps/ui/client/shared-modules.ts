@@ -1,5 +1,5 @@
 // ============================================================
-// shared-modules.ts —— 壳种子表：共享面键 → 壳活实例（cr-1642 生成物，禁手改）
+// shared-modules.ts —— 壳种子表：共享面键 → 壳活实例（生成物，禁手改）
 //
 // 单源 = 各包 package.json exports["./client/api"] 声明 + 骨架 3 件插件面。
 // 生成器：scripts/gen-webui-module-table.mjs；漂移由 apps/ui/tests/

@@ -1,5 +1,5 @@
 // ============================================================
-// host-module-table.ts —— 宿主模块表（cr-1642 生成物，禁手改）
+// host-module-table.ts —— 宿主模块表（生成物，禁手改）
 //
 // 键集 = 库种子 ∪ 骨架 3 件插件面 ∪ 各包 exports["./client/api"] 声明的
 // 共享面。生成器：scripts/gen-webui-module-table.mjs；对账锁 =

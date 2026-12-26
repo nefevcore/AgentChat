@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-runtime/src/resyncRetry.ts —— 重连恢复钩子的退避重试（cr-948）
+// ac-client-runtime/src/resyncRetry.ts —— 重连恢复钩子的退避重试
 //
 // 问题：各域「重连即刷」恢复钩子（feed/singles/runs/subagents/agents 装配
 // 视图）的 RPC 拉取是一次性 try/catch——restart_host 后首连常撞宿主 boot

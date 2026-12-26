@@ -58,7 +58,7 @@
     {
       "id": "host-face",
       "tree": "host",
-      "description": "宿主能力面（ipc 契约端点 + 贡献注册面聚合 + 契约缓存；cr-1121 真动态化）",
+      "description": "宿主能力面（ipc 契约端点 + 贡献注册面聚合 + 契约缓存）",
       "path": "packages/ac-host-face"
     },
     {
@@ -154,7 +154,7 @@
     {
       "id": "workspace",
       "tree": "host",
-      "description": "宿主 workspace 薄面（设置分层工作区层读口：会话挂载工作区 → 条目 settings；与壳 WorkspaceShim 同形，cr-1803）",
+      "description": "宿主 workspace 薄面（设置分层工作区层读口：会话挂载工作区 → 条目 settings；与壳 WorkspaceShim 同形）",
       "path": "packages/ac-host-rows"
     },
     {
@@ -224,7 +224,7 @@
       "id": "archive",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "归档编排（阈值检测/整理 run/归档重建全链壳内——D11 全壳内裁决；cr-1118 回归骨架必装面：cr-1033 误降能力行后无人装配，全系统归档失效）",
+      "description": "归档编排（阈值检测 / 整理 run / 归档重建，全链在壳内；骨架必装——缺它全系统归档失效）",
       "requires": [
         "ledger"
       ],
@@ -252,7 +252,7 @@
       "id": "permission-gate",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "权限门（needPermission/risk 决策序——deny 直效、allow 直通、ask 上抛设置链+approval 审批卡；cr-1066 批1）",
+      "description": "权限门（needPermission/risk 决策序——deny 直效、allow 直通、ask 上抛设置链 + approval 审批卡）",
       "path": "packages/ac-permission-gate"
     },
     {
@@ -277,7 +277,7 @@
       "id": "net-monitor",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "网络状态监控：网卡轮询 + 断网 DNS 兜底（在线期零探测）+ 离线时禁止远程模型调用（本地/私网端点豁免；cr-1158）",
+      "description": "网络状态监控：网卡轮询 + 断网 DNS 兜底（在线期零探测）+ 离线时禁止远程模型调用（本地 / 私网端点豁免）",
       "requires": [
         "llm"
       ],
@@ -298,14 +298,14 @@
       "id": "datetime",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "时间注入（cr-1863：before-run 单判定树——间隔超阈值注时间行+距上次回复间隔，否则同会话本小时首条注时间行〔带 HH:MM，小时桶幂等〕——system 全静态）",
+      "description": "时间注入（before-run 单判定树：距上次回复超阈值注时间行 + 间隔，否则同会话本小时首条注带 HH:MM 的时间行；system 全静态）",
       "path": "packages/ac-datetime"
     },
     {
       "id": "env-pulse",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "环境脉搏（cr-1182 批3：run 启动注入系统事件 delta——宿主重启/壳拉起/行集变化，水位 per-agent×会话）",
+      "description": "环境脉搏（run 启动注入系统事件 delta——宿主重启/壳拉起/行集变化，水位 per-agent×会话）",
       "path": "packages/ac-env-pulse"
     },
     {
@@ -347,7 +347,7 @@
       "id": "file-snapshots",
       "tree": "shell",
       "zone": "skeleton",
-      "description": "文件首见快照 + 版本链（cr-1653 转正骨架行：陈旧写保护是正确性机制、出厂恒装——收口 COMPANION_ROWS 例外，menu-assembly §六-8）",
+      "description": "文件首见快照 + 版本链（陈旧写保护是正确性机制，出厂恒装）",
       "requires": [
         "config"
       ],
@@ -368,7 +368,7 @@
       "id": "auto-title",
       "tree": "shell",
       "zone": "capability",
-      "description": "会话命名（首步后 LLM 一句概括 → 信封请求宿主 singles 行落盘——cr-672）",
+      "description": "会话命名（首步后 LLM 一句概括 → 信封请求宿主 singles 行落盘）",
       "path": "packages/ac-shell-rows"
     },
     {
@@ -416,7 +416,7 @@
       "id": "fs-tools",
       "tree": "shell",
       "zone": "capability",
-      "description": "文件工具（含 file-snapshots 并入——伴生装配经 COMPANION_ROWS，指纹足迹批3依赖闭包）",
+      "description": "文件工具（含 file-snapshots 伴生装配经 COMPANION_ROWS，指纹足迹依赖闭包）",
       "requires": [
         "tools"
       ],
@@ -436,7 +436,7 @@
       "id": "harness-tools",
       "tree": "shell",
       "zone": "capability",
-      "description": "Harness 委托工具（run_harness：把完整任务委托给本地 CLI harness〔Claude Code / Codex CLI〕执行，终稿回流——沙箱两档 plan / workspace-write、agent 维互斥、会话续接；用 harness 自己的登录凭证与订阅额度，不走模型池；cr-2033 更正陈旧描述）",
+      "description": "Harness 委托工具（run_harness：把完整任务委托给本地 CLI harness〔Claude Code / Codex CLI〕执行，终稿回流——沙箱两档 plan / workspace-write、agent 维互斥、会话续接；用 harness 自己的登录凭证与订阅额度，不走模型池）",
       "requires": [
         "tools"
       ],
@@ -446,7 +446,7 @@
       "id": "help",
       "tree": "shell",
       "zone": "capability",
-      "description": "按需披露（help：tc-base 面取指定工具完整 schema 与用法——投影轴的槽：本行在场才压缩其他工具描述，摘除 = 模型面全文、fail-safe 到正确；cr-1934 自 ac-tools 骨架行迁出）",
+      "description": "按需披露（help：tc-base 面取指定工具完整 schema 与用法——投影轴的槽：本行在场才压缩其他工具描述，摘除 = 模型面全文、fail-safe 到正确）",
       "requires": [
         "tools"
       ],
@@ -456,7 +456,7 @@
       "id": "host-face-tools",
       "tree": "shell",
       "zone": "capability",
-      "description": "宿主能力面工具（宿主契约全部代理工具，共 10 个：timer / update_agent_profile / 入向判定者 7 工具 dispatch_task·list_conversations·read_conversation·search_history·dispatch_status·probe_path·send_reply / resolve_alert——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具；cr-1934 自骨架行拆出，cr-2035 描述如实列举）",
+      "description": "宿主能力面工具（宿主契约全部代理工具，共 10 个：timer / update_agent_profile / 入向判定者 7 工具 dispatch_task·list_conversations·read_conversation·search_history·dispatch_status·probe_path·send_reply / resolve_alert——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具）",
       "requires": [
         "tools",
         "host-face-client"
@@ -467,7 +467,7 @@
       "id": "invoke",
       "tree": "shell",
       "zone": "capability",
-      "description": "渐进调用（invoke：tc-base 面按名调用本轮解锁的延迟面工具——discover 按 run 事实发现的载体〔整理轮 session_digest / 契约指名 submit〕不进 tools 数组、经本行可达，KV cache 前缀不因机制轮失效；摘除 = 载体照旧进 tools 数组〔前缀失效一次，不丢功能〕；cr-1951）",
+      "description": "渐进调用（invoke：tc-base 面按名调用本轮解锁的延迟面工具——discover 按 run 事实发现的载体〔整理轮 session_digest / 契约指名 submit〕不进 tools 数组、经本行可达，KV cache 前缀不因机制轮失效；摘除 = 载体照旧进 tools 数组〔前缀失效一次，不丢功能〕）",
       "requires": [
         "tools"
       ],
@@ -487,7 +487,7 @@
       "id": "mcp",
       "tree": "shell",
       "zone": "capability",
-      "description": "MCP client 行（R-12）",
+      "description": "MCP client 行",
       "requires": [
         "tools"
       ],
@@ -518,7 +518,7 @@
       "id": "plugin-dev",
       "tree": "shell",
       "zone": "capability",
-      "description": "插件开发三件套（创造预设专属——register 会话级壳内装载 / install·uninstall 永久档信封请求宿主——cr-553）",
+      "description": "插件开发三件套（创造预设专属——register 会话级壳内装载 / install·uninstall 永久档信封请求宿主）",
       "requires": [
         "tools",
         "conversation"
@@ -529,7 +529,7 @@
       "id": "restart",
       "tree": "shell",
       "zone": "capability",
-      "description": "安全重启双件（restart_shell 中止回队续跑 / restart_host 信封请求宿主 graceful 重启——cr-629；创造预设专属 cr-635）",
+      "description": "安全重启双件（restart_shell 中止回队续跑 / restart_host 信封请求宿主 graceful 重启；创造预设专属）",
       "requires": [
         "tools",
         "conversation"
@@ -540,7 +540,7 @@
       "id": "run-code",
       "tree": "shell",
       "zone": "capability",
-      "description": "代码编排执行（cr-1021：tc-programmatic 收窄单源依赖 mode 工具在场）",
+      "description": "代码编排执行（tc-programmatic 收窄单源依赖 mode 工具在场）",
       "requires": [
         "tools"
       ],
@@ -560,7 +560,7 @@
       "id": "session-digest",
       "tree": "shell",
       "zone": "capability",
-      "description": "会话压缩载体（session_digest：恒可见进基线面——整理轮〔run 带 deliverable.via=session_digest〕内 = 提交整理结果，其他时候 = 自主压缩当场落边界〔archive.compactNow，四闸：在途 / 冷却 / 最小上下文 / text 护栏〕；摘除 = archive 跳过整理轮直接落边界、自主压缩不可用——cr-1932 自 archive 骨架行迁出，cr-1982 开放非整理轮）",
+      "description": "会话压缩载体（session_digest：恒可见进基线面——整理轮〔run 带 deliverable.via=session_digest〕内 = 提交整理结果，其他时候 = 自主压缩当场落边界〔archive.compactNow，四闸：在途 / 冷却 / 最小上下文 / text 护栏〕；摘除 = archive 跳过整理轮直接落边界、自主压缩不可用）",
       "requires": [
         "tools"
       ],
@@ -611,7 +611,7 @@
       "id": "submit",
       "tree": "shell",
       "zone": "capability",
-      "description": "显式提交（投递槽载体：任务会话〔子 Agent / reception worker〕的 submit 工具——可见性经 discover 读会话身份 / run meta，不经父授予；ToolResult.submit 令 loop 收束、run-end 行落 submission + deliverable 回声；cr-1932 回能力行，cr-1918 骨架例外撤）",
+      "description": "显式提交（投递槽载体：任务会话〔子 Agent / reception worker〕的 submit 工具——可见性经 discover 读会话身份 / run meta，不经父授予；ToolResult.submit 令 loop 收束、run-end 行落 submission + deliverable 回声）",
       "requires": [
         "tools",
         "agent-loop"
@@ -622,7 +622,7 @@
       "id": "system-status",
       "tree": "shell",
       "zone": "capability",
-      "description": "系统状态自查（system_status：runtime / assembly / sessions / context / host——壳内自足聚合；cr-2031 自 session-query 拆出，grep_history / read_history 退役）",
+      "description": "系统状态自查（system_status：runtime / assembly / sessions / context / host——壳内自足聚合）",
       "requires": [
         "tools"
       ],
@@ -800,14 +800,14 @@
           "key": "settings.archive.idleCompactEnabled",
           "label": "空闲时趁缓存未过期压缩",
           "type": "boolean",
-          "description": "大会话空闲到「空闲多少分钟后压缩」时自动发起一次归档整理——此时供应商的前缀缓存（实测空闲保留 51–78 分钟）仍热，整理轮的全文读取按缓存价计；整理后下一次对话只付新前缀的未命中，而不是整段会话。关闭 = 只在上下文超阈值时归档。",
+          "description": "大会话空闲到「空闲多少分钟后压缩」时自动发起一次归档整理——此时供应商的前缀缓存（空闲保留约 51–78 分钟）仍热，整理轮的全文读取按缓存价计；整理后下一次对话只付新前缀的未命中，而不是整段会话。关闭 = 只在上下文超阈值时归档。",
           "default": true
         },
         {
           "key": "settings.archive.idleCompactAfterMin",
           "label": "空闲多少分钟后压缩（分）",
           "type": "number",
-          "description": "会话最近一次收束后空闲满本分钟数即发起整理（缺省 45——实测保留下界 51 分，45 起探、6 分窗在 51 前收口，cr-1990）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。",
+          "description": "会话最近一次收束后空闲满本分钟数即发起整理（缺省 45——供应商前缀缓存空闲保留下界 51 分，45 起、6 分窗在 51 前收口）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。",
           "min": 0,
           "step": 1,
           "default": 45
@@ -966,7 +966,7 @@
           "key": "inbound.reception",
           "label": "判定职位",
           "type": "json",
-          "description": "JSON 对象（cr-1899 判定会话全局一条——判定者是职位不是 Agent）：agentId（判定 Agent，必填；缺席 / 不存在 / 含工作类行 → 全部通道拒启）/ tools?（判定会话工具面，缺省前台工具族）/ workspace?（判定会话挂靠工作区——手册 skill 与沙箱根跟它走）/ timezone?（判定读面时区，缺省沿 settings〔timers〕.timezone）。保存后热生效（判定者变更重校验 + 重登记，通过即切换）。通道级 receptionAgentId / receptionTools / receptionWorkspace / timezone / userIsolation 已退役（配了告警不生效）。",
+          "description": "JSON 对象（判定职位全局一份，全部通道共用）：agentId（判定 Agent，必填；缺席 / 不存在 / 含工作类行 → 全部通道拒启）/ tools?（判定会话工具面，缺省前台工具族）/ workspace?（判定会话挂靠工作区——手册 skill 与沙箱根跟它走）/ timezone?（判定读面时区，缺省沿 settings〔timers〕.timezone）。保存后热生效（判定者变更重校验 + 重登记，通过即切换）。判定者属性只在本块配置：通道级的 receptionAgentId / receptionTools / receptionWorkspace / timezone 不再生效（配了只告警）；userIsolation 无替代配置。",
           "default": {}
         },
         {
@@ -1033,7 +1033,7 @@
           "key": "settings.group.contractText",
           "label": "契约文案覆盖",
           "type": "text",
-          "description": "非空时整体替换内置正典（M26 验证有效的沉默率 / 回复质量基线——改动需过真实群验收）。留空 = 回落正典。"
+          "description": "非空时整体替换内置正典（内置文案即群聊沉默率 / 回复质量的基线，改动前先在真实群里验证）。留空 = 回落正典。"
         }
       ]
     },
@@ -1481,7 +1481,7 @@
           "name": "contractText",
           "label": "契约文案覆盖",
           "type": "text",
-          "description": "非空时整体替换内置正典（M26 验证有效的沉默率 / 回复质量基线——改动需过真实群验收）。留空 = 回落正典。"
+          "description": "非空时整体替换内置正典（内置文案即群聊沉默率 / 回复质量的基线，改动前先在真实群里验证）。留空 = 回落正典。"
         }
       ],
       "description": "群会话 run 注入的行为契约（回复走 send_group、无话可说静默）。留空 = 使用内置正典文案；per-Agent 覆盖供文案实验。",

@@ -1,5 +1,5 @@
 // ============================================================
-// write.ts + mcp.ts 单测（cr-545）：两层写者面——additive 追加 / 墓碑
+// write.ts + mcp.ts 单测：两层写者面——additive 追加 / 墓碑
 // 吊销 / per-agent grants·denials 幂等 / mcp.json 清单 / 原子写往返。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';

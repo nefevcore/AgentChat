@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-agents/tests/panel-entry.test.ts —— Agent 列表面板入口策略（cr-1896）
+// ac-client-ui-agents/tests/panel-entry.test.ts —— Agent 列表面板入口策略
 //
 // RosterCore.enterDefaultAgent（落点三级：上次 Agent 可恢复 → 名册首位 → 空名册不动）
 // + panelEntry.enterAgentsPanel（本域判据「Agent 或群选中 ∧ 不在独立会话」/ 互斥
@@ -55,7 +55,7 @@ function rig(core: Core, opts: { single?: string; group?: string; gate?: Promise
   return { deps, calls, activeSingleId, activeGroupId };
 }
 
-describe('cr-1896 · RosterCore.enterDefaultAgent：落点三级', () => {
+describe('RosterCore.enterDefaultAgent：落点三级', () => {
   it('lastContext=agent 且在名册 → 恢复该 Agent（不取名册首位）；不在名册 → 名册首位', () => {
     saveLastContext({ kind: 'agent', id: 'beta' });
     const core = coreWith(['alpha', 'beta', 'gamma']);
@@ -78,7 +78,7 @@ describe('cr-1896 · RosterCore.enterDefaultAgent：落点三级', () => {
   });
 });
 
-describe('cr-1896 · enterAgentsPanel：进 Agent 列表面板的主区落点', () => {
+describe('enterAgentsPanel：进 Agent 列表面板的主区落点', () => {
   it('已在本域（Agent 选中 / 群选中，且不在独立会话）→ 不动，不碰互斥', async () => {
     const agent = rig(coreWith(['alpha', 'beta']));
     agent.deps.roster.activeAgentId.value = 'beta';

@@ -4,7 +4,7 @@
 // 图成员资格 = 行存在性（webui 基座文档 link: 装载锚）；client 半边经 wire 装载，
 // 席位贡献全在 client/。extension 自述保留（extension-catalog 聚合消费）。
 // 额度查询本体住宿主（ac-host-webui face-ops 的 quota/check RPC → ac-quota 纯库）——
-// 额度是宿主 / WebUI 域能力，与 Agent 工具面无关（cr-1959）。
+// 额度是宿主 / WebUI 域能力，与 Agent 工具面无关。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ExtensionMeta } from 'ac-extension-core';

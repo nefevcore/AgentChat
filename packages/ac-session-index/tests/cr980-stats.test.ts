@@ -1,5 +1,5 @@
 // ============================================================
-// cr980-stats.test.ts —— stat 面入账 / 账面聚合 / 清账（cr-980）
+// cr980-stats.test.ts —— stat 面入账 / 账面聚合 / 清账
 //
 // runs/snapshot 指纹零盘读的基础件：refreshStats 只 stat 不读内容；
 // catalog 按 conv 聚合；倒退（compact 式）清锚 + 指针行不残双份；
@@ -39,7 +39,7 @@ function writeSession(domain: string, convId: string, lines: { messages?: string
 
 const msg = (i: number) => JSON.stringify({ role: 'agent', agent_id: 'a1', content: '行' + i, message_id: 'm' + i, timestamp: Date.parse('2026-11-10T00:00:0') + (i % 10) + 'Z' });
 
-describe('cr-980 · stat 面入账 / 账面聚合 / 清账', () => {
+describe('stat 面入账 / 账面聚合 / 清账', () => {
   it('refreshStats 只 stat：catalog 聚合 size/mtime（零内容入账——records 表仍空）', () => {
     writeSession('a1', 'c1', { messages: [msg(1), msg(2)], subcalls: [] });
     const idx = newIndex();

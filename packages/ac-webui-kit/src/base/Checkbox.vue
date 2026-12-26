@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Checkbox.vue —— 复选框标准件（cr-168）
+  webui-kit/src/base/Checkbox.vue —— 复选框标准件
   原生 input + accent-color 主色（不重绘控件——保持平台无障碍行为）。
 -->
 <script setup lang="ts">

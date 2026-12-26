@@ -1,5 +1,5 @@
 // ============================================================
-// executor-core.test.ts —— 执行者角色库纯库（cr-1968）
+// executor-core.test.ts —— 执行者角色库纯库
 //   · frontmatter 解析（数组 / {include, exclude} / 多行 description）
 //   · 校验拒绝：缺 description / name 非法 / description 超长 / tools 词形非法 / 正文空
 //   · 往返序列化；目录扫描跳过坏文件并计数（非 kebab 文件名 / 解析失败 / name 不一致）
@@ -43,7 +43,7 @@ const REVIEWER = [
   '你是只读评审者：按严重度排序报发现，带文件行号。',
 ].join('\n');
 
-describe('cr-1968 frontmatter 解析', () => {
+describe('frontmatter 解析', () => {
   it('全字段：tools {include, exclude} 嵌套对象 / model / skills / 正文 + 正文指纹', () => {
     const r = parseExecutor(REVIEWER);
     expect(r.ok).toBe(true);
@@ -77,7 +77,7 @@ describe('cr-1968 frontmatter 解析', () => {
   });
 });
 
-describe('cr-1968 校验拒绝（文件解析面与 define 工具参数面同一入口）', () => {
+describe('校验拒绝（文件解析面与 define 工具参数面同一入口）', () => {
   it('缺 description → 拒；description 非 string（YAML 把日期 / 数字形自动转型）→ 按类型报，不误报「缺少」（L2）', () => {
     expect(parseExecutor('---\nname: x\ndescription: ""\n---\n正文')).toEqual({ ok: false, error: '角色 x 缺少 description（一两句：什么任务该派它——编排者据此委派）' });
     expect(parseExecutor('---\nname: x\ndescription: 2024-01-01\n---\n正文')).toEqual({ ok: false, error: expect.stringContaining('description 须为字符串（当前 Date') });
@@ -136,7 +136,7 @@ describe('cr-1968 校验拒绝（文件解析面与 define 工具参数面同一
   });
 });
 
-describe('cr-1968 序列化往返', () => {
+describe('序列化往返', () => {
   it('serialize → parse 恒等（全字段 / 最小字段）；输出 = frontmatter + 正文 + 尾换行', () => {
     const full: ExecutorManifest = {
       name: 'code-reviewer', description: '代码评审——按验收标准审 diff / 工件，只读不改',
@@ -160,7 +160,7 @@ describe('cr-1968 序列化往返', () => {
   });
 });
 
-describe('cr-1968 目录扫描：跳过坏文件并计数', () => {
+describe('目录扫描：跳过坏文件并计数', () => {
   it('好文件按名排序；非 kebab 文件名 / 缺 description / name 与文件名不一致 → skipped；点文件与非 .md 忽略', () => {
     const dir = tmpDir();
     fs.writeFileSync(path.join(dir, 'zeta.md'), '---\nname: zeta\ndescription: Z\n---\n正文');
@@ -182,7 +182,7 @@ describe('cr-1968 目录扫描：跳过坏文件并计数', () => {
   });
 });
 
-describe('cr-1968 目录指纹与清单块', () => {
+describe('目录指纹与清单块', () => {
   const base: ExecutorManifest = { name: 'reviewer', description: '代码评审', system: '正文', bodyHash: 'h1' };
   it('指纹 = 注入块本身：位置 / 改名 / 改首行描述即变；改正文 / 改 description 非首行不变（不重注字节同形清单——L1）', () => {
     const fp = executorsFingerprint(buildExecutorsBlock([base], '/d'));

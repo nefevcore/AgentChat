@@ -1,5 +1,5 @@
 // ============================================================
-// model-ref-options.test.ts —— 声明字段 model 型的选项源插槽（cr-1987）
+// model-ref-options.test.ts —— 声明字段 model 型的选项源插槽
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {

@@ -2,8 +2,8 @@
 // 逻辑正确性规则，不铺风格规则面（风格经统一格式化约定承担）。
 //
 // no-unnecessary-condition：抓「在类型系统看来恒真/恒假的条件」。要防的：
-//   1. ComputedRef 裸用做真值判定（对象恒真——presetRetired 漏 .value
-//      事故，2026-09-21 ChatInput placeholder 误显退役文案）
+//   1. ComputedRef 裸用做真值判定（对象恒真——如 presetRetired 漏 .value
+//      会让退役文案误显）
 //   2. 函数引用误当调用结果判定；可选链/?? 施加在非空值上
 // 工程归属：根 tsconfig 覆盖服务面 .ts；apps/ui/tsconfig 覆盖 client
 // 面 .vue（其 include 含 packages/ac-client-ui-*/client/**）——projectService

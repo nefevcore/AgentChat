@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "邮局行（宿主新增）：投递路由 + uuid 登记校验（R-1）+ 群播扇出 + ipc 帧监听（B1/B2）",
+  "description": "邮局行：投递路由 + uuid 登记校验 + 群播扇出 + ipc 帧监听",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

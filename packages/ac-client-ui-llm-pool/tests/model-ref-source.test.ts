@@ -1,5 +1,5 @@
 // ============================================================
-// model-ref-source.test.ts —— llm-pool 向 settings 注册的池模型选项源（cr-1987）
+// model-ref-source.test.ts —— llm-pool 向 settings 注册的池模型选项源
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { createModelRefSource } from '../client/modelRefSource.ts';

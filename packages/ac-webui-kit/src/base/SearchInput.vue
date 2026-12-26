@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/SearchInput.vue —— 搜索输入标准件（cr-168）
+  webui-kit/src/base/SearchInput.vue —— 搜索输入标准件
   Input 的左内嵌图标形态（列表/选单过滤位）。
 -->
 <script setup lang="ts">

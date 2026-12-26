@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-agents/tests/model-summary.test.ts —— 生效模型摘要（cr-1687）
+// ac-client-ui-agents/tests/model-summary.test.ts —— 生效模型摘要
 //
 // 表单「模型」分区「当前生效」读出与清单列「未配置模型」判定共用的纯函数：
 // 四态来源（本 Agent 配置 / 连接默认 / 全局默认 / 未配置）与投递侧
@@ -18,7 +18,7 @@ const pools = {
   },
 };
 
-describe('cr-1687 · modelSummaryOf（四态来源）', () => {
+describe('modelSummaryOf（四态来源）', () => {
   it('model 显式 → 本 Agent 配置（来源词可辨「显式钉定」）；provider 空 = 裸名自动路由', () => {
     expect(modelSummaryOf({ model: 'glm-4.6' }, pools)).toEqual({ provider: '', model: 'glm-4.6', source: 'agent' });
     expect(modelSummaryOf({ provider: 'connA', model: 'x' }, pools)).toEqual({ provider: 'connA', model: 'x', source: 'agent' });

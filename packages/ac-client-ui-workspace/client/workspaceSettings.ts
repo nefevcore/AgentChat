@@ -1,5 +1,5 @@
 // ============================================================
-// client/workspaceSettings.ts —— 工作区设置层编辑的纯函数（cr-1803）
+// client/workspaceSettings.ts —— 工作区设置层编辑的纯函数
 //
 // 草稿模型与 Agent 设置同款（ui-agents rosterApi units diff）：草稿 = 单元 → 字段
 // （只收对象单元），保存按单元 diff——改了 / 新增 = 对象整体替换（服务端单元整体

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-webui-kit/tests/icon-action.test.ts —— 小图标动作钮 IconAction 的禁用
-// 契约（cr-1735）
+// 契约
 //
 // 真渲染（createApp 直 mount——项目惯例）。锁定：disabled 是原生 button 的
-// 禁用态（点击不发 emit——此前靠属性透传才有此行为，且没有禁用视觉）；
+// 禁用态（原生 button disabled：点击不发 emit）；
 // 可达名（aria-label / title）在两态恒在。
 // ============================================================
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,7 +24,7 @@ function mountAction(disabled: boolean) {
   return { button: root.querySelector<HTMLButtonElement>('button.ui-icon-action')!, clicks };
 }
 
-describe('cr-1735 · IconAction disabled', () => {
+describe('IconAction disabled', () => {
   it('禁用 = 原生 button 禁用态：点击不发 emit；可达名保留', () => {
     const { button, clicks } = mountAction(true);
     expect(button.disabled).toBe(true);

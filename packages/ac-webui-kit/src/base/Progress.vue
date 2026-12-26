@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Progress.vue —— 细进度条（cr-157）
+  webui-kit/src/base/Progress.vue —— 细进度条
   归一：TokenUsage .progress-track、AgentList 用量条、PluginLibraryPane 读取进度等。
   tone：ok（缺省，完成向）/ primary（进行向）。
 -->

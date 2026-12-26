@@ -1,8 +1,8 @@
 <!--
-  webui-kit/src/icons/ZaiIcon.vue —— 智谱 AI 品牌图形（cr-203）
+  webui-kit/src/icons/ZaiIcon.vue —— 智谱 AI 品牌图形
   来源：cdn.bigmodel.cn/static/platform/images/logo/logo.svg 品牌区
   （21 粒子环绕 + Z 主体，去 ZHIPU·AI 字标）；simple-icons 未收录
-  智谱，自绘收编。单色 currentColor 染色（与 si- 品牌图标同语言）。
+  智谱品牌图形，自绘。单色 currentColor 染色（与 si- 品牌图标同语言）。
 -->
 <template>
   <svg viewBox="0 0 127 136" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

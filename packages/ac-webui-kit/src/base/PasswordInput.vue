@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/PasswordInput.vue —— 密码/令牌输入标准件（cr-168）
+  webui-kit/src/base/PasswordInput.vue —— 密码/令牌输入标准件
   mono 字体 + 按住眼睛显隐（API key / token 配置位）。
 -->
 <script setup lang="ts">

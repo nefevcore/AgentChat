@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agent-loop/tests/phase.test.ts —— run 相位同步读（cr-1611）
+// ac-agent-loop/tests/phase.test.ts —— run 相位同步读
 //
 // agentLoop.phaseOf(conversationId)：进入模型调用前 → thinking；工具执行前
 // → acting（并发一组同时在场）；run 收束 → 清除。相位是循环的状态而非通知。

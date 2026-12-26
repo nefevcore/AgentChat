@@ -1,5 +1,5 @@
 // ============================================================
-// ac-workspace/src/file-assoc-icons.ts —— 文件关联原生图标（cr-833）
+// ac-workspace/src/file-assoc-icons.ts —— 文件关联原生图标
 //（纯模块零 cordis 依赖——与 open-targets.ts 同族形态：行为面由单测全量锁定）
 //
 // 语义：树节点文件图标 = 本机文件关联决议——回答「这个扩展名在本机
@@ -171,7 +171,7 @@ export async function assocIconOfExt(ext: string, probe: AssocProbe = production
 }
 
 /**
- * 目录行图标（cr-834）：HKCR\Directory\DefaultIcon（系统「文件夹」通用图标——
+ * 目录行图标：HKCR\Directory\DefaultIcon（系统「文件夹」通用图标——
  * shell32.dll,3；explorer.exe 是资源管理器应用图标，两者语义不同）。进程内缓存。
  */
 export async function folderIconOf(probe: AssocProbe = productionAssocProbe()): Promise<string | null> {

@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Breadcrumb.vue —— 面包屑（cr-157）
+  webui-kit/src/base/Breadcrumb.vue —— 面包屑
   归一：EntryPickerModal .entry-crumbs（路径导航）。末项恒 cur 态（当前层，非钮）。
 -->
 <script setup lang="ts">

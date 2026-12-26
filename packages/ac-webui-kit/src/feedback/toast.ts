@@ -2,16 +2,15 @@
 // webui-kit/src/feedback/toast.ts —— 全局 Toast 命令式原语（模块级单例栈）
 //
 // 定位（webui-slot-tree ⑥ global 候选 global:toast 的原语半件）：
-//   全 UI 唯一瞬时反馈通道。此前各面板自制十几套「ref + setTimeout
-//   短暂反馈」（时长 1500/2000/3000/3500/5000 各异、互踩、菜单关闭即
-//   丢），本模块统一收编：tone 语义（与 FeedbackNotice 同轴）、时长
-//   按 tone 分级、同 key 刷新去重、栈上限、hover 暂停。
+//   全 UI 唯一瞬时反馈通道：tone 语义（与 FeedbackNotice 同轴）、时长
+//   按 tone 分级、同 key 刷新去重、栈上限、hover 暂停。各面板不自制
+//   「ref + setTimeout」式短暂反馈（时长各异、互踩、菜单关闭即丢）。
 //
 // 行为约定：
 //   · 时长分级（缺省，ms）：ok=2000 / info=3000 / busy=4000 / error=5000
 //     （error 面向长错误文本，阅读时间最长；duration:0 = 永驻手动关）
 //   · 去重合并：同 key（缺省 = text）在场 → 原位刷新该条（文本/tone
-//     更新 + 计时重置），不叠加——连续触发不再互踩或多条刷屏
+//     更新 + 计时重置），不叠加——连续触发不互踩、不多条刷屏
 //   · 栈上限 4 条：超出丢弃最旧（新反馈优先）
 //   · hover 暂停：ToastHost mouseenter/mouseleave 调 pauseToast/
 //     resumeToast，暂停时剩余时长暂存（resume 重启计时）

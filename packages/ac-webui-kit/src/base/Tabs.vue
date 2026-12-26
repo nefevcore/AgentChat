@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Tabs.vue —— 页签（cr-157）
+  webui-kit/src/base/Tabs.vue —— 页签
   归一：AgentPane .agent-tab（下划线式）、TokenUsage .tab-bar（竖栏 pill 式）、
   ToolResultBrowser .brw-log-tab（小下划线式）。
   variant: line（横向下划线）/ pill（竖向栏块，primary-light 底）。

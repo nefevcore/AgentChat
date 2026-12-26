@@ -4,7 +4,7 @@ packages:
   - 'apps/*'
   - 'desktop'
 allowBuilds:
-  # cr-1791：@jitsi/robotjs 自带各平台 N-API 预编译（prebuilds/），安装脚本仅在
+  # @jitsi/robotjs 自带各平台 N-API 预编译（prebuilds/），安装脚本仅在
   # 无预编译时才编译——显式拒绝以保持安装零工具链依赖；运行时 node-gyp-build 直取预编译
   '@jitsi/robotjs': false
   '@vue-office/docx': true
@@ -17,7 +17,7 @@ allowBuilds:
   vue-demi: true
 minimumReleaseAgeExclude:
   - '@nefevcore/abap-adt-dsh-plugin@0.6.0'
-# cr-1706：@nefevcore/abap-adt-{core,mock,protocol} 0.13.0 尚未发布 npm
+# @nefevcore/abap-adt-{core,mock,protocol} 0.13.0 尚未发布 npm
 # （latest=0.12.2，0.13.0 查 404），改为消费本地 pnpm pack 制品 dist-tarballs/
 # （.gitignore 拦，不入库）。三条同时覆盖：core = ac-sap-adt 直接依赖；
 # mock / protocol = 打进 tarball 后仍未改写的 0.13.0 传递依赖，必须一起指过来。

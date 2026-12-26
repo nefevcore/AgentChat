@@ -1,5 +1,5 @@
 // ============================================================
-// field-group-form.test.ts —— 字段行分组形态的全仓对账门（cr-1699）
+// field-group-form.test.ts —— 字段行分组形态的全仓对账门
 //
 // 产品裁决：设置表单统一分组列表形态——字段行（kit FieldRow / settings
 // DeclaredConfigField）一律装在 kit FieldGroup 组容器内，由组容器承担分层
@@ -81,7 +81,7 @@ function bareRowLines(src: string): number[] {
   return lines;
 }
 
-describe('cr-1699 · 字段行一律装组（FieldGroup）', () => {
+describe('字段行一律装组（FieldGroup）', () => {
   it('仓内全部 FieldRow / DeclaredConfigField 的祖先链含 FieldGroup', () => {
     const offenders: string[] = [];
     let grouped = 0;
@@ -119,7 +119,7 @@ describe('cr-1699 · 字段行一律装组（FieldGroup）', () => {
     expect(bareRowLines(bad)).toEqual([3, 4]);
   });
 
-  it('cr-1720 · 并排规则的两容器名同步：FieldGroup 的容器名须全部出现在 FieldRow 的并排查询里', () => {
+  it('并排规则的两容器名同步：FieldGroup 的容器名须全部出现在 FieldRow 的并排查询里', () => {
     const read = (p: string) => fs.readFileSync(path.join(REPO, 'packages/ac-webui-kit/src/base', p), 'utf-8');
     // 容器查询的条件不收 var()——并排阈值只能以容器名区分语境（缺省 700 / 紧凑 520）；
     // 任一侧改名走散 = 紧凑组静默回落上下布局（jsdom 不求值容器查询，锁源码）
@@ -130,7 +130,7 @@ describe('cr-1699 · 字段行一律装组（FieldGroup）', () => {
     for (const name of names) expect(query).toContain(name);
   });
 
-  it('cr-1725 · 平铺形态（flat）：行间线只在成框形态画，行内边距经 --field-pad 下发', () => {
+  it('平铺形态（flat）：行间线只在成框形态画，行内边距经 --field-pad 下发', () => {
     const read = (p: string) => fs.readFileSync(path.join(REPO, 'packages/ac-webui-kit/src/base', p), 'utf-8');
     // jsdom 不求值 scoped css，锁源码：行间线选择器缺 :not(.is-flat) 守卫 = 平铺组里行间仍有线；
     // FieldRow 的 padding 不读 --field-pad = 组无法把行内边距归零（平铺行不贴所在面）

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-shell-tools/tests/support/bg-job-holder.mjs —— 集成测试支撑（cr-1977）
+// ac-shell-tools/tests/support/bg-job-holder.mjs —— 集成测试支撑
 //
 // 模拟「上一世壳」：装配最小行集（tools / llm / loop / jobs[持久面] /
 // shell-tools），起一条后台命令后 process.exit(0)——走 executor 的

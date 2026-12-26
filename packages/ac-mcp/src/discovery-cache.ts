@@ -1,5 +1,5 @@
 // ============================================================
-// ac-mcp/src/discovery-cache.ts —— MCP 工具发现缓存（cr-1114 批2）
+// ac-mcp/src/discovery-cache.ts —— MCP 工具发现缓存
 //
 // 「boot 期承诺名与形，run 期兑现连与果」的 MCP 侧落地：上次会话发现的
 // 工具面缓存在 <dataRoot>/meta/mcp-discovery/<def-hash>.json，boot 期

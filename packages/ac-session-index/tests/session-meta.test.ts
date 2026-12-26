@@ -1,5 +1,5 @@
 // ============================================================
-// session-meta.test.ts —— 聚合读面回归（cr-1138）
+// session-meta.test.ts —— 聚合读面回归
 //
 // sessionMeta/sessionByDay：records 表 SQL 统计——total/speech/firstAt/
 // lastAt/activeDays/runs/lastRole/lastAgent + 词法 kind；单会话权威
@@ -40,7 +40,7 @@ function writeMessages(domain: string, convId: string, lines: string[]): void {
 const row = (o: Record<string, unknown>) => JSON.stringify(o);
 const UUID = '3f2b8c1a-9d4e-4f7a-b2c6-1e8a5d0f9b31';
 
-describe('cr-1138 · sessionKindOf 词法分类', () => {
+describe('sessionKindOf 词法分类', () => {
   it('g- 前缀 = group；含 ~ = pair；uuid = single；其余 other', () => {
     expect(sessionKindOf('g-m0abcd12')).toBe('group');
     expect(sessionKindOf('g-m0abcd12~beta')).toBe('group');
@@ -51,7 +51,7 @@ describe('cr-1138 · sessionKindOf 词法分类', () => {
   });
 });
 
-describe('cr-1138 · sessionMeta 单会话聚合', () => {
+describe('sessionMeta 单会话聚合', () => {
   it('发言/非发行计数、时间锚、activeDays、runs、lastRole/lastAgent、kind、domains', () => {
     writeMessages('alpha', 'alpha~user', [
       row({ role: 'user', agent_id: 'user', content: '在吗', message_id: 'm1', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
@@ -106,7 +106,7 @@ describe('cr-1138 · sessionMeta 单会话聚合', () => {
   });
 });
 
-describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只覆盖 v1 的漏网面）', () => {
+describe('v2 事件行形态（真实落盘行——初版测试只覆盖 v1 的漏网面）', () => {
   it('v2 step/* 行只有数字 ts 无 role/timestamp：计入活动口径、不计入发言口径', () => {
     const stepTs = Date.parse('2026-11-14T10:00:00.000Z');
     writeMessages('alpha', UUID, [
@@ -154,7 +154,7 @@ describe('cr-1138 · v2 事件行形态（真实落盘行——初版测试只�
   });
 });
 
-describe('cr-1138 · sessionByDay 日聚合', () => {
+describe('sessionByDay 日聚合', () => {
   it('单会话：按 UTC 日分桶；全局：跨会话聚合已索引子集', () => {
     writeMessages('alpha', 'alpha~user', [
       row({ role: 'user', agent_id: 'user', content: 'x', message_id: 'm1', timestamp: Date.parse('2026-11-10T23:59:59.000Z'), seq: 1, run: 'r1' }),

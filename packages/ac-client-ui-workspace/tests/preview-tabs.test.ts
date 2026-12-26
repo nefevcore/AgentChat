@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-workspace/tests/preview-tabs.test.ts —— 预览多 tab 状态机单测（cr-1867）
+// ac-client-ui-workspace/tests/preview-tabs.test.ts —— 预览多 tab 状态机单测
 // store 零 layout 依赖（纯 tab 状态机——开 tab 的选区联动住消费方），node 环境直跑。
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';

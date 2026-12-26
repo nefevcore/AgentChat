@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T14:37:22.140Z",
+  "generatedAt": "2026-12-26T19:42:13.209Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2683,7 +2683,7 @@
     },
     {
       "name": "read_image",
-      "description": "读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:\"injected\" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）；宽或高超 8192px 的图会被拒物化为文本占位（provider 硬限，cr-1468）——超长截图请先缩小或分段。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。",
+      "description": "读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:\"injected\" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）；宽或高超 8192px 的图会被拒物化为文本占位（provider 硬限）——超长截图请先缩小或分段。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2742,7 +2742,7 @@
     },
     {
       "name": "restart_shell",
-      "description": "重启本壳（当前 Agent 进程）：以重启码 42 优雅退出、由宿主重拉——不丢消息、不计崩溃熔断，在途后台任务跨壳存活（cr-1977）。调用即排程但壳仍在运行：行集 / 内存状态本轮内不会更新。改的是宿主侧代码（host.yml 点名的包 / apps/host）→ 用 restart_host。判据与时序见系统提示「安全重启」段。",
+      "description": "重启本壳（当前 Agent 进程）：以重启码 42 优雅退出、由宿主重拉——不丢消息、不计崩溃熔断，在途后台任务跨壳存活。调用即排程但壳仍在运行：行集 / 内存状态本轮内不会更新。改的是宿主侧代码（host.yml 点名的包 / apps/host）→ 用 restart_host。判据与时序见系统提示「安全重启」段。",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -2830,7 +2830,7 @@
               "auto",
               "new"
             ],
-            "description": "会话续接（P2）：auto=有本会话上次成功的 runKey 则续接 harness 侧会话（上下文延续，task 可只写增量）；new=强制新会话。续接凭据过期时 harness 报错，改 new 重试即可"
+            "description": "会话续接：auto=有本会话上次成功的 runKey 则续接 harness 侧会话（上下文延续，task 可只写增量）；new=强制新会话。续接凭据过期时 harness 报错，改 new 重试即可"
           }
         },
         "required": [
@@ -2959,7 +2959,7 @@
     },
     {
       "name": "share",
-      "description": "把你工作区内的一个文件或目录以读写方式共享给其他 Agent（cr-1654）。成员此后可直接 edit/write/pwsh 该路径（沙箱允许根并入 + 审批预授权）。只能共享你自己能访问的路径；不能转授他人共享给你的路径；撤销用 unshare。撤销对成员的下一次工具调用即时生效。",
+      "description": "把你工作区内的一个文件或目录以读写方式共享给其他 Agent。成员此后可直接 edit/write/pwsh 该路径（沙箱允许根并入 + 审批预授权）。只能共享你自己能访问的路径；不能转授他人共享给你的路径；撤销用 unshare。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3074,7 +3074,7 @@
     },
     {
       "name": "stop_subagent",
-      "description": "停止子 Agent 当前推理（中断活跃 run，收束 interrupted；会话保留——可继续 send_subagent 续聊）。delete=true 收割：先停再归档（会话账本保留供审计回放，从看板 / subagents 清单隐去，不可再 send_subagent / subagents）。ticket=整票取消（cr-1970）：票面落 cancelled（终态，不可再续投）+ 该票在飞子逐个停（已起 run 中断、未起 run 出队，尽力）——与 subagent_id / delete 互斥（票取消无「收割」语义：在飞子只停不归档；要收割某个子会话另给 subagent_id + delete）。",
+      "description": "停止子 Agent 当前推理（中断活跃 run，收束 interrupted；会话保留——可继续 send_subagent 续聊）。delete=true 收割：先停再归档（会话账本保留供审计回放，从看板 / subagents 清单隐去，不可再 send_subagent / subagents）。ticket=整票取消：票面落 cancelled（终态，不可再续投）+ 该票在飞子逐个停（已起 run 中断、未起 run 出队，尽力）——与 subagent_id / delete 互斥（票取消无「收割」语义：在飞子只停不归档；要收割某个子会话另给 subagent_id + delete）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3179,7 +3179,7 @@
           },
           "ticket": {
             "type": "string",
-            "description": "查票（cr-1970 任务账）：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers + lineage（children 直接子票 / waiting_downstream 子孙票上的等人——<active_tickets> 行尾「↑ 票」「下游等人」的全 id 形态）；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）"
+            "description": "查票：给 ticketId（可只给末段，<active_tickets> 块与通知里的就是末 8 位）= 返回票面投影：status / round / decision / parent（来处）+ dispatches[]（同票各子的 subagent_id / displayStatus / outcome / usage）+ updates[]（子中途登记型 submit 写的时间线：note 进展 / milestone 阶段产出〔带 artifacts〕/ blocked 受阻）+ blockers + lineage（children 直接子票 / waiting_downstream 子孙票上的等人——<active_tickets> 行尾「↑ 票」「下游等人」的全 id 形态）；在场即查票，其余参数忽略。子 Agent 会话里同样可查（票 id 见任务书块「所属票」行）"
           }
         }
       },
@@ -3480,7 +3480,7 @@
     },
     {
       "name": "unshare",
-      "description": "撤销对某文件/目录的共享（cr-1654）。不给 members = 整条撤销；给 members = 只移出这些成员。对成员的下一次工具调用即时生效（表现为路径越界）。",
+      "description": "撤销对某文件/目录的共享。不给 members = 整条撤销；给 members = 只移出这些成员。对成员的下一次工具调用即时生效（表现为路径越界）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3806,7 +3806,7 @@
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false,
-          "description": "等人出账（cr-1973：关闭即出）"
+          "description": "等人出账（关闭即出）"
         },
         {
           "owner": "root",
@@ -3832,7 +3832,7 @@
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false,
-          "description": "等人入账（cr-1973：按子会话键归派活记 blocker）"
+          "description": "等人入账（按子会话键归派活记 blocker）"
         },
         {
           "owner": "root",
@@ -3865,7 +3865,7 @@
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false,
-          "description": "等人出账（cr-1973：代答即出）"
+          "description": "等人出账（代答即出）"
         },
         {
           "owner": "root",
@@ -3936,7 +3936,7 @@
           "row": "ac-net-monitor",
           "prepend": false,
           "global": false,
-          "description": "离线闸：无网络时禁止远程模型调用；在线期端点 DNS 预检（cr-1264）"
+          "description": "离线闸：无网络时禁止远程模型调用；在线期端点 DNS 预检"
         }
       ]
     },
@@ -4024,7 +4024,7 @@
           "owner": "ac-datetime",
           "prepend": false,
           "global": false,
-          "description": "时间行注入：间隔超阈值注时间行+间隔，否则本小时首条注时间行（cr-1863）"
+          "description": "时间行注入：间隔超阈值注时间行+间隔，否则本小时首条注时间行"
         },
         {
           "owner": "ac-env-pulse",
@@ -4044,14 +4044,14 @@
           "row": "ac-skill",
           "prepend": false,
           "global": false,
-          "description": "技能目录指纹注入（cr-1249 → cr-1251 注入面单写）"
+          "description": "技能目录指纹注入（指纹变化才注入）"
         },
         {
           "owner": "SkillsService",
           "row": "ac-skill",
           "prepend": false,
           "global": false,
-          "description": "已加载技能变更通知（cr-1465：磁盘版本 ≠ 在场版本 → 注入 [技能变更]，Agent 自行重载）"
+          "description": "已加载技能变更通知（磁盘版本 ≠ 在场版本 → 注入 [技能变更]，Agent 自行重载）"
         },
         {
           "owner": "SkillsService",
@@ -4064,7 +4064,7 @@
           "owner": "shell-conversation-row",
           "prepend": false,
           "global": false,
-          "description": "群成员 run 注入群聊面板（活跃度 / 冷却 / 本轮唤醒——条件注入：storm 档恒注，线内档有 @ 或用户发言才注——cr-1847）"
+          "description": "群成员 run 注入群聊面板（活跃度 / 冷却 / 本轮唤醒——条件注入：storm 档恒注，线内档有 @ 或用户发言才注）"
         },
         {
           "owner": "ac-permission-gate",
@@ -4083,13 +4083,13 @@
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false,
-          "description": "执行者角色清单指纹注入（cr-1968：目录变化才落 context 行）"
+          "description": "执行者角色清单指纹注入（目录变化才落 context 行）"
         },
         {
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false,
-          "description": "在飞票注入（cr-1970：lead 会话有在飞票才注 <active_tickets>，块变才重注）"
+          "description": "在飞票注入（lead 会话有在飞票才注 <active_tickets>，块变才重注）"
         },
         {
           "owner": "ac-goal",
@@ -4216,7 +4216,7 @@
           "owner": "shell-subagent-row",
           "prepend": false,
           "global": false,
-          "description": "登记型 submit 写票（cr-1970：时间线追加 + lead 会话通知）"
+          "description": "登记型 submit 写票（时间线追加 + lead 会话通知）"
         }
       ]
     },
@@ -4313,7 +4313,7 @@
       "owner": "memory",
       "event": "loop/after-run",
       "description": "间隔 ∧（新增 ≥N ∨ 条目超阈）→ 自会话唤醒整理 run（memory_grep/write/forget 三件套落账）；水位 .dream.json",
-      "role": "记忆整理轮 dream（cr-1254）",
+      "role": "记忆整理轮 dream",
       "source": "builtin"
     },
     {
@@ -4327,7 +4327,7 @@
       "owner": "memory",
       "event": "loop/before-run",
       "description": "私有水位判定（.anchors.json：H>S delta / H=S 稳态 / 无锚或 H<S 快照重定基线）+ 落账/工作数组双写 + 锚推进",
-      "role": "checkpoint/delta 注入（cr-1154）",
+      "role": "checkpoint/delta 注入",
       "source": "builtin"
     },
     {
@@ -4347,7 +4347,7 @@
     {
       "owner": "skill",
       "event": "loop/before-run",
-      "description": "Agent 循环启动前拦截：技能目录指纹变化时落 context 行（跨 run 永久回放）+ 同字节 user 行双写（cr-1249——SKILLS 段退役）；当前触发消息尾部 user 块的 /<name> 判定——命中落账 + 工作数组双写（每消息一次）",
+      "description": "Agent 循环启动前拦截：技能目录指纹变化时落 context 行（跨 run 永久回放）+ 同字节 user 行双写；当前触发消息尾部 user 块的 /<name> 判定——命中落账 + 工作数组双写（每消息一次）",
       "role": "目录指纹注入 + /name 手势判定",
       "source": "builtin"
     },

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-singles/client/headerActionsBus.ts —— 头部溢出菜单 → 动作组件
-// 的请求通道（cr-1799）
+// 的请求通道
 //
 // conversation:header-menu 是数据席：菜单项 onClick 跑在插件作用域，没有
 // 组件态；重命名 / 归档确认弹窗住 SingleHeaderActions（挂载中才有）。经

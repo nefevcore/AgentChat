@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Chip.vue —— 可移除标签胶囊（cr-157）
+  webui-kit/src/base/Chip.vue —— 可移除标签胶囊
   归一：ChatInput .file-chip（输入区附件）与 UserMessage .user-file-chip（消息内附件）。
   dim 态 = 中性（消息内）；默认态 = 主色 tint（输入区）。
 -->

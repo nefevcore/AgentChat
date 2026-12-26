@@ -2,15 +2,15 @@
 node_modules/
 .pnpm-store/
 
-# CR 台账锁（cr.mjs O_EXCL 运行时残留，cr-1043）
+# CR 台账锁（cr.mjs O_EXCL 运行时残留）
 cr/*.lock
 packages/*.lock
 
-# CR 投影（cr-commits.json）= git log 扫描的本地缓存，不入库（cr-2043）——
+# CR 投影（cr-commits.json）= git log 扫描的本地缓存，不入库——
 # check 懒同步现算、sync 显式重建；被跟踪 check 锁⑦ 即红
 cr/cr-commits.json
 
-# CR 台账批龄标记（cr-pending.since = 非空待提交集首次被观察的时刻，cr-2046 见 cr.mjs ledger）
+# CR 台账批龄标记（cr-pending.since = 非空待提交集首次被观察的时刻，见 cr.mjs ledger）
 cr/cr-pending.since
 
 # Build output
@@ -31,9 +31,9 @@ release/
 # MCP configuration files (may contain sensitive credentials)
 *.mcp
 
-# Runtime data（历史根级数据根已迁 sandbox/boot/data-2026-09，cr-264；
-# 根级不再作数据根——agents/files/memory/sessions/singles/usage/archive/
-# groups/timer/config.json/credentials.json/AppData 等历史规则随迁退役，不再保留）
+# Runtime data（根级不作数据根——数据根规范为 workspace/home（主）与
+# sandbox/test-home-<n>（测试）；历史检出分支若再生根级 agents/files/memory 等
+# 路径，git add 前先核对是否真的需要入库）
 /data/
 
 # Editor / IDE
@@ -57,14 +57,14 @@ npm-debug.log*
 # Vite
 apps/ui/.vite/
 
-# Temp / misc（temp/ 与 /_tmp/ 历史残留已清，规则保留防复发）
+# Temp / misc（规则保留防复发）
 *.tmp
 temp/
 workspace/
 
-# Agent 沙箱（项目根；临时工作区 + 测试数据根 + 历史数据根归档，cr-264）
+# Agent 沙箱（项目根；临时工作区 + 测试数据根 + 历史数据根归档）
 /sandbox/
-# 嵌套测试沙箱（apps/host/sandbox 等——cr-910：vitest chdir 漂移产物，不入库）
+# 嵌套测试沙箱（apps/host/sandbox 等——vitest chdir 漂移产物，不入库）
 **/sandbox/
 
 # 本地临时残留（news-timer 备份等）
@@ -72,18 +72,18 @@ workspace/
 
 # 测试输出残留
 /vitest-out.txt
-# 一次性测试产物（cr-1035 移出索引：fold-out.txt = vitest 输出重定向转储〔cr-974 误入库〕；
-# subagent-tool-test-report.md = 子 Agent 工具链路测试报告〔cr-941 误入库〕）
+# 一次性测试产物（fold-out.txt = vitest 输出重定向转储；
+# subagent-tool-test-report.md = 子 Agent 工具链路测试报告）
 /fold-out.txt
 /subagent-tool-test-report.md
 
-# 品牌身份 exe（cr-620 make-node-identity 本机产物，不入库；cr-621 补齐）
+# 品牌身份 exe（make-node-identity 本机产物，不入库）
 /bin/
 
 # 桌面构建产物（NSIS unpacked 副本）
 /desktop/release/
 
-# mobile 轨本地工具链（Gradle 发行包/缓存——M3.1 起下载，不入库；cr-264 迁沙箱 sandbox/toolchain/）
+# mobile 轨本地工具链（Gradle 发行包/缓存，不入库；落 sandbox/toolchain/）
 /sandbox/toolchain/
 # mobile 构建产物（sync-webui / cap sync 再生，不入库）
 /mobile/app/www/
@@ -114,16 +114,12 @@ desktop/src-tauri/gen/
 /.runtime
 apps/host/.runtime
 
-# 历史根级数据根残留规则（/AppData/ /agents/ /files/ /memory/ /sessions/
-# /singles/ /usage/ /archive/ /groups/ /timer/ /.initialized /config.json
-# /credentials.json /src/data/）已于 cr-264 退役——数据根规范为
-# workspace/home（主）与 sandbox/test-home-<n>（测试），根级不再作数据根；
-# 若历史检出分支再生成这些路径，git add 前先核对是否真的需要入库
+# 截图对比差异产物（测试失败时再生，不入库）
 apps/ui/tests/__screenshots__/*.diff.png
-# agent 工作区整体不入库（技能/会话产物均为本机态；sandbox = Agent 临时工作区，cr-262）
+# agent 工作区整体不入库（技能/会话产物均为本机态；sandbox = Agent 临时工作区）
 /.dsh/
 
-# 本地制品（cr-1706 起）：@nefevcore/abap-adt-* 0.13.0 尚未发布 npm，
+# 本地制品：@nefevcore/abap-adt-* 0.13.0 尚未发布 npm，
 # pnpm-workspace.yaml overrides 以 file: 指向此处 tarball（pnpm pack 产出）——
 # 制品不入库，需重打时见 packages/ac-sap-adt/README.md「本地制品」
 /dist-tarballs/

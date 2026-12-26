@@ -1,5 +1,5 @@
 // ============================================================
-// source-view 授权词汇单测（cr-1166）：spec 判形 / sourceViewsOf 投影
+// source-view 授权词汇单测：spec 判形 / sourceViewsOf 投影
 // （grants ∪ denials / 非法 spec 忽略 / 路径组件拒绝）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';

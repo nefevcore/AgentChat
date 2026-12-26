@@ -61,7 +61,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
   display: flex; flex-direction: column;
 }
 
-/* 窄屏全屏（cr-34）：桌面居中弹窗在手机上是局促的小窗——改全屏页形态；
+/* 窄屏全屏：桌面居中弹窗在手机上是局促的小窗——改全屏页形态；
    全部 overlay 席位贡献（用量/版本/建群/Agent 新建/工作区表单/插件配置/
    EntryPicker…）一改全改。宽度 min() 防宽度型内联样式（width: 440px 等
    数字传参）在窄屏溢出。 */
@@ -69,7 +69,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
   .ui-modal { align-items: stretch; }
   .ui-modal-panel {
     width: 100vw; min-width: 100vw; max-width: 100vw;
-    /* 高度同法（cr-1873）：min/max 钳住 height 传参——桌面定高弹窗在窄屏仍全屏 */
+    /* 高度同法：min/max 钳住 height 传参——桌面定高弹窗在窄屏仍全屏 */
     min-height: 100dvh; height: 100dvh; max-height: 100dvh;
     border-radius: 0; border: 0; box-shadow: none;
     padding-top: var(--safe-top, 0px);

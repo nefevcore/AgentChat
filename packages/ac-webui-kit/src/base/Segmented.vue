@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Segmented.vue —— 分段器（cr-157）
+  webui-kit/src/base/Segmented.vue —— 分段器
   归一：RunTracking .range-toggle（时间范围）、TokenUsage .seg-control（按消耗/按模型）、
   FileEditsPanel 视图切换。凹槽（bg-inset）+ 浮起激活块（bg-raised + 主色文字）。
 -->

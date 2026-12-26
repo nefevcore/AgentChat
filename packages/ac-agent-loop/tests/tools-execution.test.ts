@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agent-loop M11 工具执行面：执行身份装配 + 并发执行（mapLimit 5）
+// ac-agent-loop 工具执行面：执行身份装配 + 并发执行（mapLimit 5）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -75,7 +75,7 @@ afterEach(async () => {
 
 const USER = (text: string) => [{ role: 'user' as const, content: text }];
 
-describe('M11 执行身份', () => {
+describe('工具执行身份', () => {
   it('loop 装配 agentId/conversationId/toolCallId 进工具调用；signal 透传', async () => {
     const s1: Script = { calls: [], chunks: () => toolCallChunks({ id: 'c9', name: 'echo', args: '{}' }) };
     const s2: Script = { calls: [], chunks: () => textChunks('完成') };
@@ -116,7 +116,7 @@ describe('M11 执行身份', () => {
   });
 });
 
-describe('M11 并发工具执行（mapLimit 5）', () => {
+describe('并发工具执行（mapLimit 5）', () => {
   it('同一步多工具并发执行；结果按 tool_calls 序回填', async () => {
     const s1: Script = {
       calls: [],

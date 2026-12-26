@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-quota/client/index.ts —— 模型额度 / 余额前端行 client 半边（cr-1959）
+// ac-client-ui-quota/client/index.ts —— 模型额度 / 余额前端行 client 半边
 //
 // 贡献面：aux-sidebar 选区（id 'quota'）——模型池连接的余额 / 订阅窗口纵览。
 // active = 显式选区；keepAlive（切回不重建，激活时重载——QuotaPanelHost）；
@@ -27,7 +27,7 @@ export const quotaClientPlugin = clientPlugin({
         meta: {
           def: {
             id: 'quota',
-            order: 22, // rail 序：资源监视组（cr-1962）——还剩多少；紧跟 Token 用量(20)
+            order: 22, // rail 序：资源监视组——还剩多少；紧跟 Token 用量(20)
             comfyWidth: 420, // 舒适宽：连接名 + 读数 + 窗口行不截断（rail 点击 / 意图切换统一铺开）
             keepAlive: true, // 选区常驻（切回不重建；激活时重载——QuotaPanelHost）
             active: () => {

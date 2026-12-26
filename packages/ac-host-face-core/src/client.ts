@@ -146,7 +146,7 @@ export class HostFaceClient {
     }
   }
 
-  /** 取连接名额（cr-2009）：长挂到宿主准许；resolve leaseId，null = 排队中被撤销。断连 = reject（调用方降级） */
+  /** 取连接名额：长挂到宿主准许；resolve leaseId，null = 排队中被撤销。断连 = reject（调用方降级） */
   async acquireSlot(connection: string, max: number, waiterId: string): Promise<string | null> {
     const reply = await this.roundtrip({ kind: 'slot-acquire', connection, max, waiterId });
     if (reply.kind !== 'slot-result') throw new Error('host-face slot-acquire 回帧非 slot-result');
