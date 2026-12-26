@@ -51,7 +51,7 @@ describe('mapChunk', () => {
   });
 
   it('tool_calls 空冲洗片（仅 index，id/name/arguments 全空）被丢弃', () => {
-    // 背景（2026-09-04）：全空分片进聚合器会产出 id/name 双空的幻影调用
+    // 全空分片进聚合器会产出 id/name 双空的幻影调用
     // → loop 执行 "unknown tool:" + 落一条无结果的工具卡
     expect(mapChunk({ choices: [{ delta: { tool_calls: [{ index: 0 }] } }] })).toBeNull();
     // 与真实分片混排时只保留真实分片
@@ -94,10 +94,10 @@ describe('OpenAICompletions', () => {
     expect(chunks.at(-1)?.stopReason).toBe('stop');
   });
 
-  it('请求体 lone surrogate 清洗（cr-415 防线3）：孤立转义替换为替换符，成对转义不动', async () => {
-    // 2026-08-05 DeepSeek 400 事故链兜底：上游截断面失守产出 lone surrogate
+  it('请求体 lone surrogate 清洗（防线3）：孤立转义替换为替换符，成对转义不动', async () => {
+    // DeepSeek 400 兜底：上游截断面失守产出 lone surrogate
     // 进消息 content → JSON.stringify 输出 \ud83d 孤立转义文本 → 网关 400
-    // "lone leading surrogate"。当年 openai.ts 防线在插件化迁移中丢失，cr-415 复活。
+    // "lone leading surrogate"
     const captured: { url?: unknown; init?: any } = {};
     const client = new OpenAICompletions({
       fetchImpl: jsonFetch(captured, () => sseResponse([
@@ -180,7 +180,7 @@ describe('OpenAICompletions', () => {
     expect(captured.init.headers.authorization).toBeUndefined();
   });
 
-  it('provider 路由键不进请求体（OpenAI 严格校验未知顶层字段——2026-09-10 反馈根因）', async () => {
+  it('provider 路由键不进请求体（OpenAI 严格校验未知顶层字段）', async () => {
     const captured: { init?: any } = {};
     const client = new OpenAICompletions({ fetchImpl: jsonFetch(captured, () => sseResponse(['[DONE]'])) });
     await client.chat({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'q' }], provider: 'openai' });
@@ -312,7 +312,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     expect(Array.isArray(byPrefix[0].content)).toBe(true);
   });
 
-  it('cr-1472 自愈：带媒体 400 → 降级剔除媒体重试成功；后续轮次直接跳过坏引用', async () => {
+  it('自愈：带媒体 400 → 降级剔除媒体重试成功；后续轮次直接跳过坏引用', async () => {
     const bodies: any[] = [];
     let n = 0;
     const client = new OpenAICompletions({
@@ -330,13 +330,13 @@ describe('attachments 物化（多模态传输边界）', () => {
     // 第 1 次带图（image_url 块），第 2 次降级（占位文本）
     expect(Array.isArray(bodies[0].messages[0].content)).toBe(true);
     expect(JSON.stringify(bodies[1].messages[0].content)).toContain('已跳过');
-    // 后续轮次：坏引用不再进体（只剩跳过说明，不再发 image_url 块）
+    // 后续轮次：坏引用不进体（只剩跳过说明，不发 image_url 块）
     await client.chat({ model: 'v', messages: msgs as any });
     expect(JSON.stringify(bodies[2].messages[0].content)).not.toContain('image_url');
     expect(JSON.stringify(bodies[2].messages[0].content)).toContain('已跳过');
   });
 
-  it('cr-1472 自愈：降级重试仍 400 → 撤回标记并如实抛原错（媒体非成因）', async () => {
+  it('自愈：降级重试仍 400 → 撤回标记并如实抛原错（媒体非成因）', async () => {
     let n = 0;
     const bodies: any[] = [];
     const client = new OpenAICompletions({
@@ -356,7 +356,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     expect(JSON.stringify(bodies[2].messages[0].content)).toContain('image_url');
   });
 
-  it('cr-1472 自愈：无媒体的 400 不触发降级重试（只发一次）', async () => {
+  it('自愈：无媒体的 400 不触发降级重试（只发一次）', async () => {
     let n = 0;
     const client = new OpenAICompletions({
       visionModels: ['v'],
@@ -366,7 +366,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     expect(n).toBe(1);
   });
 
-  it('cr-1470 文件附件物化失败 → 同款不可用文案（毒化会话治理：不重试表述）', async () => {
+  it('文件附件物化失败 → 同款不可用文案（毒化会话治理：不重试表述）', async () => {
     const messages = await bodyMessagesOf(
       { visionModels: ['vision-x'], resolveMedia: async () => undefined }, // resolver 拒物化（超限/失效同路径）
       [{ role: 'user', content: '查', attachments: [{ kind: 'file', ref: 'files/gone.pdf', filename: 'gone.pdf' }] }],
@@ -388,7 +388,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     ]);
   });
 
-  it('cr-1704 注入后文件被删：同一引用首轮成图、次轮降级——占位自带回放语境', async () => {
+  it('注入后文件被删：同一引用首轮成图、次轮降级——占位自带回放语境', async () => {
     let present = true;
     const options = {
       visionModels: ['vision-x'],
@@ -417,14 +417,14 @@ describe('attachments 物化（多模态传输边界）', () => {
     expect(messages[0]).not.toHaveProperty('attachments');
   });
 
-  it('无 attachments 的消息：请求体形状与既有完全一致（零回归）', async () => {
+  it('无 attachments 的消息：请求体形状与既有完全一致', async () => {
     const captured: { init?: any } = {};
     const client = new OpenAICompletions({ fetchImpl: jsonFetch(captured, () => sseResponse(['[DONE]'])) });
     await client.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }] });
     expect(JSON.parse(captured.init.body).messages).toEqual([{ role: 'user', content: 'q' }]);
   });
 
-  it('video 附件：http 引用 → video_url 块；workspace 引用 → 降级占位（M4）', async () => {
+  it('video 附件：http 引用 → video_url 块；workspace 引用 → 降级占位', async () => {
     const messages = await bodyMessagesOf(
       {
         visionModels: ['vision-x'],
@@ -491,7 +491,7 @@ describe('attachments 物化（多模态传输边界）', () => {
     ]);
   });
 
-  it('物化累计超限的附件降级为溢出行，未超限的正常物化（cr-98：20MiB 封顶防 413 死锁）', async () => {
+  it('物化累计超限的附件降级为溢出行，未超限的正常物化（20MiB 封顶防 413 死锁）', async () => {
     const big = (tag: string) => tag.repeat(8 * 1024 * 1024); // ~8M 字符 ref → data URL 同量级
     const messages = await bodyMessagesOf(
       {
@@ -539,7 +539,7 @@ describe('probeVision（视觉能力探测：三态判定）', () => {
     expect(await client.probeVision('t-1')).toBe(false);
   });
 
-  it('authHeader 指定（Azure api-key 形态）→ 探测请求同发裸 key 头、无 Bearer（与 stream/listModels 同一 authHeaders 拼装——cr-1580）', async () => {
+  it('authHeader 指定（Azure api-key 形态）→ 探测请求同发裸 key 头、无 Bearer（与 stream/listModels 同一 authHeaders 拼装）', async () => {
     const captured: { headers?: Record<string, string> } = {};
     const client = new OpenAICompletions({
       authHeader: 'api-key',
@@ -653,10 +653,10 @@ describe('无进展超时（idle 语义：活跃流不限总时长，静默/滴�
         }
       })(),
     ).rejects.toThrow(/LLM 响应超时/);
-    expect(chunks).toEqual(['一']); // 首条真实到达（计时器曾按事件刷新）
+    expect(chunks).toEqual(['一']); // 首条真实到达（每条 data 事件刷新计时器）
   });
 
-  it('活跃长流不限总时长：gap < 窗口的多事件流跑完（旧总时长语义在此必中招）', async () => {
+  it('活跃长流不限总时长：gap < 窗口的多事件流跑完（总时长封顶会在此中断）', async () => {
     const events = [1, 2, 3, 4, 5, 6].map((i) => `data: ${JSON.stringify({ choices: [{ delta: { content: `字${i}` } }] })}\n\n`);
     const client = new OpenAICompletions({
       timeoutMs: 80, // 流总时长 7×30=210ms > 80ms——idle 语义必须跑完
@@ -667,7 +667,7 @@ describe('无进展超时（idle 语义：活跃流不限总时长，静默/滴�
     expect(result.text).toBe('字1字2字3字4字5字6');
   });
 
-  it('注释行/滴流 keep-alive 不算进展（C3 回归锁）：字节在流但无 data 事件 → 窗口内中止', async () => {
+  it('注释行/滴流 keep-alive 不算进展：字节在流但无 data 事件 → 窗口内中止', async () => {
     const client = new OpenAICompletions({
       timeoutMs: 80,
       fetchImpl: (async (_url: any, init: any) =>

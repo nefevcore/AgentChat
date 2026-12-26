@@ -1,20 +1,20 @@
 // ============================================================
-// client/useChatShell.ts —— 会话视图外壳（滚动/自动跟随/回到底部；M27.2-2 视图半边自 webui composables/ 迁入）
+// client/useChatShell.ts —— 会话视图外壳（滚动/自动跟随/回到底部）
 //
 // 统一 ChatView(direct) 与 GroupChat(group) 的滚动行为：
 //   · 方向检测暂停自动跟随（一次上滚即可脱离，无需滚多次）
-//   · 滚底引擎：追赶段用 rAF 指数缓动（平滑滑向底部，不再 scrollTop
+//   · 滚底引擎：追赶段用 rAF 指数缓动（平滑滑向底部，避免 scrollTop
 //     瞬移跳变）；贴底后逐帧直接吸收流式小增量（每帧几像素，视口读作
 //     连续流）；卡片级大增量（新消息/工具卡整块上屏）切回缓动平滑
 //     揭示——贴底态瞬跳整卡高度是可见跳变
-//   · 发送瞬达（cr-1536）：用户发送 = 「我要看最新」的显式意图——
+//   · 发送瞬达：用户发送 = 「我要看最新」的显式意图——
 //     scrollToBottom('snap') 立即贴底（上翻阅读态亦回底），且窗口期内
 //     的增长（本地气泡 flush 上屏 / 群回显到达）持续瞬达不缓动；窗口
 //     过期回到常规分流（Agent 回复的整卡仍缓动揭示）
 //   · 程序滚动对账（expectedScrollTop）：自身写入与用户滚动严格区分——
 //     自身滚动的 scroll 回声绝不参与方向判定（不会把 isUserScrolledUp
 //     洗回 false），用户上滚在帧粒度即可察觉（不等 scroll 事件回主线程）
-//     → 流式期间轻轻一滚即脱离，且绝不再被拉回；回到底部（<80px）自动恢复驻留
+//     → 流式期间轻轻一滚即脱离，且绝不被拉回；回到底部（<80px）自动恢复驻留
 //   · 顶部阈值回调（触发历史加载由调用方按模式实现）
 // ============================================================
 
@@ -30,12 +30,12 @@ interface ChatShellOptions {
    *  首项 = TranscriptList items 数（turn/event/inject 条目粒度），而非原始
    *  消息数：工具卡/思考栏等 step 行是挂进既有轮次渲染的——消息数不变、
    *  流式尾长也不变（非流式行无正文），原始消息数对「新增矮卡」零响应
-   *  （cr-1537：折叠思考栏上屏不滚底的根因之一）。 */
+   *  （折叠思考栏上屏不滚底的根因之一）。 */
   signal: () => readonly [number, number];
 }
 
 /** 距底阈值（px）：少于该值视为「在底部」，自动跟随驻留/恢复。
- *  240 而非直觉小值（cr-799 前端反馈）：流式期底部内容持续生长，用户贴底
+ *  240 而非直觉小值：流式期底部内容持续生长，用户贴底
  *  附近停留时距底被增量不断推远——阈值过小则用户「滚回底部附近」永远追不上
  *  生长速度，自动跟随恢复不了；3× 放宽让常规增量下滚回即恢复。 */
 const BOTTOM_EPS = 240;
@@ -66,7 +66,7 @@ const SNAP_ABSORB_MAX = 48;
  *  跟随流」中（流式输出/步进上屏），此间的增长一律直接贴底、不切缓动——
  *  卡片级增量的缓动揭示只给冷启动段（引擎静默停机后新 signal 拉起：
  *  切会话后首卡/停歇后再来一卡），那里的瞬跳才是可见跳变；活动流内的
- *  整卡上屏本就是「内容在连续生长」的一部分（cr-1537：矮卡连续上屏被
+ *  整卡上屏本就是「内容在连续生长」的一部分（矮卡连续上屏被
  *  缓动反复吞掉、视口迟迟不贴底的根因）。 */
 const FOLLOW_ACTIVE_WINDOW = 400;
 /** 远距直达阈值：距底超过 max(1200px, 4×视口高)（如切换会话/首载历史）
@@ -95,7 +95,7 @@ export function useChatShell(opts: ChatShellOptions) {
   // 作为跟随引擎帧级判定的基线。
   let expectedScrollTop = NaN;
 
-  // ── 跟随引擎（P4-2 cr-1287：由帧调度器 scroll 阶段驱动——全前端单 rAF
+  // ── 跟随引擎（由帧调度器 scroll 阶段驱动——全前端单 rAF
   //    链；gliding = 指数缓动追赶，false = 贴底吸附）──
   /** 本引擎在调度器 scroll 阶段是否已登记下一拍 */
   let followQueued = false;
@@ -122,7 +122,7 @@ export function useChatShell(opts: ChatShellOptions) {
     return actual;
   }
 
-  /** 引擎停机：撤下一拍登记 + 释放持帧（不再占用调度循环） */
+  /** 引擎停机：撤下一拍登记 + 释放持帧（退出调度循环） */
   function stopFollow() {
     followQueued = false;
     if (releaseLoop) {
@@ -239,7 +239,7 @@ export function useChatShell(opts: ChatShellOptions) {
    *  auto：距底超远（切换会话/首载跨几十屏）时直接贴底——超远距离的
    *  「扫屏式滑过」不可读，瞬达才是上下文切换的预期语义；常规距离平滑
    *  缓动。glide：强制缓动（用户点了按钮，快速滑过去比瞬移更有方位感）。
-   *  snap：不论距离立即贴底 + 开启 SNAP_WINDOW 瞬达窗口（cr-1536）。 */
+   *  snap：不论距离立即贴底 + 开启 SNAP_WINDOW 瞬达窗口。 */
   function scrollToBottom(mode: ScrollMode = 'auto') {
     isUserScrolledUp.value = false;
     stopFollow();
@@ -268,7 +268,7 @@ export function useChatShell(opts: ChatShellOptions) {
    *  isUserScrolledUp / lastScrollTop 跨会话残留的坑：新会话内容不足一屏时
    *  scrollTop 赋值无变化 → 浏览器不派发 scroll 事件 → atBottom 恢复逻辑
    *  永远执行不到 → 流式消息不自动滚底 + 悬浮"回到底部"按钮 + 首次滚动
-   *  方向误判（旧实现 ChatView 切换时显式重置，迁移到 DialogView 时丢失）。 */
+   *  方向误判。 */
   function reset() {
     isUserScrolledUp.value = false;
     lastScrollTop = 0;
@@ -295,7 +295,7 @@ export function useChatShell(opts: ChatShellOptions) {
       return;
     }
 
-    // 内容塌缩帧豁免（2026-09-24 切换停中修复）：历史合并/组件树重建
+    // 内容塌缩帧豁免：历史合并/组件树重建
     // （首屏替换、窗口化重挂）会令 scrollHeight 塌缩再回升，浏览器随之
     // 钳制 scrollTop——这不是用户滚动。此帧只对账基线，不做方向判定
     //（否则钳制被误判上翻 → 杀自动跟随 + 触发上翻分帧 → 视口钉在会话中部）。
@@ -343,10 +343,10 @@ export function useChatShell(opts: ChatShellOptions) {
 
   watch(() => opts.signal(), () => scheduleAutoScroll());
 
-  // 组件卸载/作用域销毁：停掉跟随循环（rAF 不再触达已卸载容器）
+  // 组件卸载/作用域销毁：停掉跟随循环（rAF 不触达已卸载容器）
   onScopeDispose(stopFollow);
 
-  /** 程序写 scrollTop（带对账记账——cr-2052 上翻前插锚定用：回声不参与方向
+  /** 程序写 scrollTop（带对账记账——上翻前插锚定用：回声不参与方向
    *  判定、不误触顶部阈值回调）。容器缺席 no-op。 */
   function programScrollTop(y: number): void {
     const el = opts.container.value;

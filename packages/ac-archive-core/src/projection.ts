@@ -1,12 +1,10 @@
 // ============================================================
-// projection.ts —— 回放口径投影单源（cr-1245 B2）
+// projection.ts —— 回放口径投影单源
 //
 // 计量 = 回放口径的构造性统一：shadow 过滤（rowShadowedBy）+ 伪行合成
 //（v2 事件行 → v1 段行同形——估算器只见 role 行）+ 摘要头选择（digest
-// 单源 → v2 存量代 → v1 兼容窗），此前 ac-shell-rows estimateOf 与
-// ac-host-webui replayTokensOf 两份管线靠「同型」注释同步（cr-1245b
-// 活案例——cr-1214/1229 的管线级走散根因面）。本文件是唯一实现；
-// 消费方只传 facts 与目录编排参数。
+// 单源 → v2 存量代 → v1 兼容窗）。本文件是唯一实现，消费方只传 facts 与
+// 目录编排参数——估算与注入两份管线各写一份必然走散，故不留第二份。
 // 依赖方向：ac-archive-core → ac-ledger-core（纯库 → 纯库）。
 // ============================================================
 import { estimateReplayTokens, type ArchiveMessage } from './index.ts';
@@ -15,9 +13,9 @@ import type { LedgerRow, ProjectedStep } from 'ac-ledger-core';
 
 /**
  * 伪行合成输入：v2 会话步级事实 = 事件行（无 role——估算器只见 role 行），
- * 折叠出 steps 合成 v1 段行同形伪行。版本判据 = 行面而非头行（cr-1214：
- * 混合会话头行 version=1 永不重写，行面已是 v2 事件行——按头行守门让
- * 伪行整代缺席，实测 12.7 万 vs 真实 105 万）。
+ * 折叠出 steps 合成 v1 段行同形伪行。版本判据 = 行面而非头行：混合会话
+ * 头行 version=1 永不重写，行面已是 v2 事件行——按头行守门会让伪行整代
+ * 缺席（估算 12.7 万 vs 真实 105 万）。
  */
 export function hasV2RowFace(rows: LedgerRow[]): boolean {
   return (rows as unknown as Array<Record<string, unknown>>).some(
@@ -25,24 +23,24 @@ export function hasV2RowFace(rows: LedgerRow[]): boolean {
   );
 }
 
-/** 行时刻（账本行 timestamp = epoch ms，cr-1589——索引与估算同谓词） */
+/** 行时刻（账本行 timestamp = epoch ms——索引与估算同谓词） */
 export function rowTsOf(r: { timestamp?: unknown }): number | undefined {
   return typeof r.timestamp === 'number' && Number.isFinite(r.timestamp) ? r.timestamp : undefined;
 }
 
 /**
- * run 级 shadow 判定：有步事件 = 每步整步出清 ∧ 每条 inject 出清（cr-2006，与
+ * run 级 shadow 判定：有步事件 = 每步整步出清 ∧ 每条 inject 出清（与
  * trajectoryOfFacts 同判）；无步事件回落末事实 seq + 末时刻（事件 timestamp + 步 ts 并入）——
  * 整 run 属压缩前代则伪行不计。
- * 整理轮（cr-1702 残留）例外：archiveReviewRunShadowed 整轮判——起步不
+ * 整理轮残留例外：archiveReviewRunShadowed 整轮判——起步不
  * 晚于某代压缩收束时刻即随该代出清，不看末事实（与 foldLlmReplay 同口径）。
  */
 export function runShadowedOf(rf: DomainFacts['runs'] extends Map<string, infer R> ? R : never, run: string, boundaries: CompactionFacts[]): boolean {
   if (boundaries.length === 0) return false;
   if (isArchiveReviewResidue({ run })) return archiveReviewRunShadowed(rf, boundaries);
-  // cr-2006：有步事件时整 run 出清 = 每步整步出清 ∧ 每条 inject 出清（与 trajectoryOfFacts
-  // 步级过滤同判）——此前按末非结果事实判，末步 result 过界（边界落在步中间）时估算丢整轮、
-  // 回放却保留该步（估算 ≠ 注入口径）。无步事件（聚合轨迹兜底 / 步事件已搬走）走原末事实判。
+  // 有步事件时整 run 出清 = 每步整步出清 ∧ 每条 inject 出清（与 trajectoryOfFacts
+  // 步级过滤同判）——按末非结果事实判会在末步 result 过界（边界落在步中间）时估算丢整轮、
+  // 回放却保留该步（估算 ≠ 注入口径）。无步事件（聚合轨迹兜底 / 步事件已搬走）走末事实判。
   const stepShadow = stepShadowMapOf(rf, boundaries);
   if (stepShadow.size > 0) {
     if ([...stepShadow.values()].some((s) => !s)) return false;
@@ -90,7 +88,7 @@ export function replayProjection(
   opts: { activeOnly?: boolean; viewer: string } = { viewer: '' },
 ): ReplayProjection {
   const boundaries = opts.activeOnly === true ? facts.compactions : [];
-  // cr-1702：整理轮残留随本代压缩出清，与 foldLlmReplay 同口径（估算 = 注入
+  // 整理轮残留随本代压缩出清，与 foldLlmReplay 同口径（估算 = 注入
   // 口径）——请求行带 residue 标记按时刻判；整理轮的行随 run 级判定整轮出清
   const residueRuns = new Set<string>();
   if (boundaries.length > 0) {
@@ -109,8 +107,8 @@ export function replayProjection(
       const steps = foldStepsOf(rf, facts.subcallArchive.filter((s) => s.run === run))?.steps ?? [];
       if (steps.length === 0) continue;
       if (boundaries.length > 0 && runShadowedOf(rf, run, boundaries)) continue;
-      // cr-2006：跨边界 run 按步过滤——与 foldLlmReplay.trajectoryOfFacts 同判（估算 = 注入口径，
-      // 此前伪行整轮计、回放却按步丢 → tokensAfter 失真）。首见序与 steps 长度不齐（聚合轨迹兜底 /
+      // 跨边界 run 按步过滤——与 foldLlmReplay.trajectoryOfFacts 同判（估算 = 注入口径；
+      // 伪行整轮计、回放按步丢 → tokensAfter 失真）。首见序与 steps 长度不齐（聚合轨迹兜底 /
       // 步事件已搬走）= 无法对齐 → 保守全计。
       let kept = steps;
       if (boundaries.length > 0) {

@@ -13,7 +13,7 @@ export function isImageRef(...names: Array<string | undefined | null>): boolean 
 
 /** workspace 文件原始字节直链（/api/workspace/raw 按 MIME 直回——
  *  图片 <img> 缩略图/预览共用；注意不是 /api/workspace/file[JSON+base64]）。
- *  ctx 在场时随链携带读面上下文（cr-1581：数据根外的文件——会话挂载
+ *  ctx 在场时随链携带读面上下文（数据根外的文件——会话挂载
  *  工作区/Agent 专用空间——服务端按 agentId/conversationId 基准定位） */
 export function filePreviewUrl(
   path: string,
@@ -50,17 +50,17 @@ const COMPRESS_MAX_EDGE = 1600;
 const COMPRESS_JPEG_QUALITY = 0.85;
 
 /** 图片边长硬限（px）：provider 视觉面统一口径（DeepSeek/GLM 8192）——
- *  cr-1468 与服务端物化守卫（ac-llm-pool MAX_IMAGE_DIMENSION_PX）同值 */
+ *  与服务端物化守卫（ac-llm-pool MAX_IMAGE_DIMENSION_PX）同值 */
 const MAX_IMAGE_DIMENSION_PX = 8192;
 
 /**
- * 大图上传前压缩（cr-280）：移动端拍照原图常见 3~12MB，远程链路上行
+ * 大图上传前压缩：移动端拍照原图常见 3~12MB，远程链路上行
  * （base64 单帧过 relay）在 15s~120s 超时窗内大概率失败。此处对超过
  * 400KB 的位图解码重采样到约 2MP、JPEG 0.85——典型拍照图压至 200~600KB。
  * 判定按文件名扩展名（isImageRef 同源词表，svg 排除——canvas 栅格化矢量
  * 是降级而非压缩；GIF 排除——多帧动图重编码会丢动画）。
- * cr-1468 补触发维度：字节数判不出「窄而高」的超长截图（文字类 PNG 常
- * <400KB 但高上万 px）——解码头看边长，任一边超 8192（provider 视觉面
+ * 字节数判不出「窄而高」的超长截图（文字类 PNG 常
+ * <400KB 但高上万 px）：解码头看边长，任一边超 8192（provider 视觉面
  * 硬限，超限物化即 400）也进压缩；压缩目标 1600 长边天然低于硬限。
  * 解码/编码失败一律原样返回：压缩是尽力而为的优化，不是上传的前置闸
  * （服务端物化层另设守卫兜底）。

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { thinkingWireForm, normalizeAssistantMessage } from '../src/index';
 
 /**
- * 思考字段 wire 单源（cr-294 KV 边界修复）：live 与回放统一产中立 reasoning
- * 键，序列化边界按端点家族翻译——两侧字节同形是前缀缓存不断裂的前提。
+ * 思考字段 wire 单源：live 与回放统一产中立 reasoning 键，序列化边界按
+ * 端点家族翻译——两侧字节同形是前缀缓存不断裂的前提。
  */
 describe('thinkingWireForm（端点家族判定）', () => {
   it('DeepSeek 官方端点 → reasoning_content', () => {
@@ -11,7 +11,7 @@ describe('thinkingWireForm（端点家族判定）', () => {
     expect(thinkingWireForm('https://api.deepseek.com', undefined)).toBe('reasoning_content');
   });
 
-  // cr-1522：GLM 回传字段对齐官方 wire（reasoning_content），与 DeepSeek 同名
+  // GLM 回传字段对齐官方 wire（reasoning_content），与 DeepSeek 同名
   // 但不强制——保留式思考要求无思考步不补键
   it('GLM 官方端点 → reasoning_content_optional', () => {
     expect(thinkingWireForm('https://open.bigmodel.cn/api/paas/v4', 'glm-5.3-flash')).toBe('reasoning_content_optional');

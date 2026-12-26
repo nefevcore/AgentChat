@@ -1,5 +1,5 @@
 // ============================================================
-// idle-compact.test.ts —— 空闲压缩判定纯函数（cr-1989）
+// idle-compact.test.ts —— 空闲压缩判定纯函数
 // 窗口边界 [afterMin, afterMin + windowMin) / minTokens 门槛 / enabled / pending / 冷却
 // + idleCompactWaiting（探针续命面：窗口未关 = 续命，出窗 = 不阻止收割）
 // ============================================================
@@ -15,14 +15,14 @@ const due = (idleMin: number, s: IdleCompactSettings = settings(), extra: { pend
     pending: extra.pending ?? false, lastCompactionAt: extra.lastCompactionAt, cooldownMs: 10 * MIN,
   });
 
-describe('idleCompactDue（cr-1989 空闲压缩判定）', () => {
+describe('idleCompactDue（空闲压缩判定）', () => {
   it('窗口边界：afterMin−ε 不触发（not-yet）/ [afterMin, afterMin+windowMin) 触发 / 上界及之外永不触发（expired）', () => {
     expect(due(44.9)).toEqual({ due: false, reason: 'not-yet' });
     expect(due(0)).toEqual({ due: false, reason: 'not-yet' });
     expect(due(45)).toEqual({ due: true });
     expect(due(48)).toEqual({ due: true });
     expect(due(50.9)).toEqual({ due: true });
-    // 上界 = 45 + 6 = 51（实测保留下界）：恰在上界即出窗（半开区间）——陈旧会话天然排除
+    // 上界 = 45 + 6 = 51（缓存保留下界）：恰在上界即出窗（半开区间）——陈旧会话天然排除
     expect(due(51)).toEqual({ due: false, reason: 'expired' });
     expect(due(600)).toEqual({ due: false, reason: 'expired' });
     // 参数可调：窗口随 afterMin / windowMin 平移

@@ -1,25 +1,20 @@
 // ============================================================
-// plugin-dev.ts —— 壳内插件开发行（cr-553；cr-866 语义化中断退役——
-// 三件套改 execute 内即时执行，restart_shell/restart_host 同款即时
-// 副作用形态）
+// plugin-dev.ts —— 壳内插件开发行（三件套在 execute 内即时执行，
+// restart_shell/restart_host 同款即时副作用形态）
 //
 // 与主线 ac-plugin-registry 的形态差（工具面随 owning 域住壳进程——
-// R0a 判据 1「工具只能由壳内 agent-loop 执行」）：
-//   · register_plugin = 会话级试跑：execute 内直接装载进本壳（cr-543
-//     assemblePluginRow 同款 dynamic import），重启即失天然成立——零
+// 工具只能由壳内 agent-loop 执行）：
+//   · register_plugin = 会话级试跑：execute 内直接装载进本壳
+//     （assemblePluginRow 同款 dynamic import），重启即失天然成立——零
 //     宿主参与；装载完成后工具即在本壳注册面（run_code 投影面每调用
 //     现算，程序化模式子调用即刻可测）；
 //   · install_plugin = 定型驻留：安装态唯一写者 = 宿主 plugin-registry
-//     行（A7/A10 装载 = 授权动作）→ execute 内直接发 plugin.request 服务帧
+//     行（装载 = 授权动作）→ execute 内直接发 plugin.request 服务帧
 //     （plugin-request schema），回执 + 续跑信经邮局回投本会话；本壳
 //     内同时立即会话级装载（保住「装好即可测试」主线产品语义）；
 //   · unregister_plugin = 两档：缺省立即卸本壳会话级装载（dispose）；
 //     removeFromLibrary=true = 永久卸载（服务帧请求宿主 uninstall + 本壳
 //     dispose 同步）。
-// 历史语义（cr-553 引入，cr-866 退役）：M11 语义化中断上报意图 →
-// loop/after-run 收束检测 → 装载/回执/续跑——该通道在程序化模式断链
-// （run_code 桥接不透传 interrupt）且即时执行更直白，随
-// ToolResult.interrupt 通道整体移除。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -47,7 +42,7 @@ interface SessionLoad {
   rows: ReturnType<typeof pluginRowsOf>['rows'];
 }
 
-/** 惰性邮局连接（cr-1175 批 2 迁服务帧 plugin.request——request 档要回执） */
+/** 惰性邮局连接（服务帧 plugin.request——request 档要回执） */
 interface Uplink {
   call(payload: unknown): Promise<unknown>;
   close(): void;
@@ -82,8 +77,8 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
         return uplink;
       };
 
-      /** 已装载插件的注册面工具名（回执提示用——注册面 fiber 归属反查，
-       * cr-1022 批2：manifest rows 的 tools 声明词汇退役） */
+      /** 已装载插件的注册面工具名（回执提示用——按注册面 fiber 归属反查，
+       * 不读 manifest rows 的 tools 声明） */
       const sessionTools = (name: string): string[] => {
         const rec = sessionLoads.get(name);
         if (rec === undefined) return [];
@@ -103,7 +98,7 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
         const mod = (options.importModule !== undefined
           ? await options.importModule(entryUrl)
           : await import(entryUrl)) as unknown as Plugin;
-        // 装载边界硬闸（cr-1074 批3）：官方命名空间冒充即拒载 + fiber 名
+        // 装载边界硬闸：官方命名空间冒充即拒载 + fiber 名
         // 钉死 manifest.name（owner 归属确定——权限门信任面稳定键）
         const fiber = ctx.plugin(guardPluginModule(mod, manifest.name));
         await fiber;
@@ -174,8 +169,7 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
           }
           const dir = resolveDir(args.dir);
           const conversationId = call.conversationId ?? options.agentId;
-          // cr-1520 批 E：受理回执随服务帧 response 结构化回到工具卡（名称/版本/
-          // 生效轴/warnings——此前 kind=receipt 信封只在会话账本留一条空发言）；
+          // 受理回执随服务帧 response 结构化回到工具卡（名称/版本/生效轴/warnings）；
           // 续跑信（事件信封）经邮局回投本壳驱动下一轮。
           let receipt: Record<string, unknown> | undefined;
           try {
@@ -236,7 +230,7 @@ export function makePluginDevRow(options: PluginDevRowOptions): Plugin {
           if (options.postOfficeAddress === undefined) {
             return { ok: false, error: '本壳无邮局连接（CLI 直连形态）——永久卸载需宿主在线。' };
           }
-          unloadSession(args.name); // 本壳装载同步卸（宿主行集条目剔除后新壳不再装载）
+          unloadSession(args.name); // 本壳装载同步卸（宿主行集条目剔除后新壳不装载）
           const conversationId = call.conversationId ?? options.agentId;
           try {
             const link = await connect();

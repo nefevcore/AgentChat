@@ -13,7 +13,7 @@ const props = defineProps<{
     senderName?: string;
     /** 分支按钮可见性（single 形态 + 行有服务端锚点时宿主传入 true） */
     showFork?: boolean;
-    /** 用户侧气泡形态（cr-1890）：缺省 = 我（primary-light）；'operator' = 介入——
+    /** 用户侧气泡形态：缺省 = 我（primary-light）；'operator' = 介入——
      *  运营者在 Agent / 通道开立的会话里发言（会话身份 reception / task）：
      *  raised 底 + warn 描边 + 发送者行「介入 · <operatorNote> · 时刻」 */
     variant?: 'operator';
@@ -29,7 +29,7 @@ const emit = defineEmits<{
     fork: [];
 }>();
 
-// ask 作答行（cr-1737：user 域出站行载荷带问答 Q/A）→ QA 两行专用气泡；普通
+// ask 作答行（user 域出站行载荷带问答 Q/A）→ QA 两行专用气泡；普通
 // 发言 / 存量行（无载荷）→ 纯文本气泡（载荷是数据——不依赖 ask 前端行在场）
 const qa = computed(() => (isAskAnswer(props.message.payload)
     ? { questions: props.message.payload.questions, answers: props.message.payload.answers ?? [] }
@@ -39,7 +39,7 @@ const editing = ref(false);
 const editText = ref('');
 const editInput = ref<HTMLTextAreaElement | null>(null);
 
-// ---- 附件图片缩略图（多模态 M3）：image 附件走 /api/file 直链预览，加载失败
+// ---- 附件图片缩略图（多模态）：image 附件走 /api/file 直链预览，加载失败
 //      回退通用文件 chip（判定 / 直链单源 utils/media；回退逻辑与形态归
 //      AttachmentThumb） ----
 function isImageAttachment(f: { filename?: string; text?: string }): boolean {
@@ -81,7 +81,7 @@ function onEditKeydown(e: KeyboardEvent) {
 }
 
 // 复制钮内态（钮自身的图标 / 提示切换，非反馈条——FeedbackNotice 不适用）；
-// 钮本体归 kit IconAction（cr-1985：命中区 --hit-min ≥ 24，与助手侧同件）
+// 钮本体归 kit IconAction（命中区 --hit-min ≥ 24，与助手侧同件）
 const copyState = ref<'idle' | 'copied' | 'error'>('idle');
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 const copyTip = computed(() => (copyState.value === 'copied' ? '已复制' : copyState.value === 'error' ? '复制失败' : '复制'));
@@ -104,7 +104,7 @@ function copyContent() {
     <div class="message-item message-user">
         <div class="user-message">
             <div class="user-msg-body">
-                <!-- 介入发送者行（cr-1890）：身份靠发送者行 + 描边区分——同一右侧位 -->
+                <!-- 介入发送者行：身份靠发送者行 + 描边区分——同一右侧位 -->
                 <div v-if="variant === 'operator'" class="user-from">
                     <Icon name="megaphone" :size="11" />
                     <span>介入<template v-if="operatorNote"> · {{ operatorNote }}</template><template v-if="message.timestamp"> · {{ formatRelativeTime(message.timestamp) }}</template></span>
@@ -128,7 +128,7 @@ function copyContent() {
                     <!-- 正常显示 -->
                     <template v-else>
                       <!-- 附件列表（图片附件显示缩略图，点击预览；失败回退文件 chip——
-                           形态与回退逻辑归 AttachmentThumb，cr-1985） -->
+                           形态与回退逻辑归 AttachmentThumb） -->
                       <div v-if="message.files && message.files.length > 0" class="user-files">
                         <AttachmentThumb
                           v-for="(f, fi) in message.files" :key="f.hash + fi"
@@ -136,7 +136,7 @@ function copyContent() {
                           @preview="f.text && emit('previewFile', f.text)"
                         >{{ f.filename }}<span v-if="f.filesize" class="user-file-size">{{ formatFileSize(f.filesize) }}</span></AttachmentThumb>
                       </div>
-                      <!-- ask 作答（cr-1737）：QA 两行专用气泡，多题之间画线分隔；
+                      <!-- ask 作答：QA 两行专用气泡，多题之间画线分隔；
                            复制仍取 message.content（answerLines 文本） -->
                       <div v-if="qa" class="user-qa">
                         <div v-for="(q, i) in qa.questions" :key="i" class="user-qa-pair">
@@ -148,7 +148,7 @@ function copyContent() {
                     </template>
                 </div>
                 <!-- 动作行是气泡体的子元素（气泡下方右对齐；.user-message 是行向 flex——
-                     挂到它下面会跑到气泡右侧，cr-1985 验收 S1-2） -->
+                     挂到它下面会跑到气泡右侧） -->
                 <div v-if="!editing" class="user-btn-row">
                     <Tooltip :text="copyTip" placement="top">
                         <IconAction
@@ -224,7 +224,7 @@ function copyContent() {
     word-break: break-word;
 }
 
-/* ask 作答气泡（cr-1737）：与普通发言气泡区分——tint 底 + 主色描边；QA 两行，
+/* ask 作答气泡：与普通发言气泡区分——tint 底 + 主色描边；QA 两行，
    多题之间画线分隔 */
 .user-bubble--qa {
     background: var(--primary-tint);
@@ -232,7 +232,7 @@ function copyContent() {
     box-shadow: none;
 }
 
-/* 介入气泡（cr-1890 三种用户侧气泡之三）：raised 底 + warn 描边（原型 v3
+/* 介入气泡（三种用户侧气泡之三）：raised 底 + warn 描边（原型 v3
    .u-bubble.operator）；发送者行 warn 墨色标注「不经判定 / 注入任务」 */
 .user-bubble--operator {
     background: var(--bg-raised);
@@ -320,7 +320,7 @@ function copyContent() {
     padding-right: 2px;
 }
 
-/* 动作钮已归 kit IconAction（cr-1985：命中区 ≥ --hit-min，WCAG 2.2 · 2.5.8）；
+/* 动作钮归 kit IconAction（命中区 ≥ --hit-min，WCAG 2.2 · 2.5.8）；
    复制钮状态色经 scoped 修饰类保留（IconAction 本体恒中性，hover 档同写防被压回） */
 .user-copy-btn.copied,
 .user-copy-btn.copied:hover:not(:disabled) {

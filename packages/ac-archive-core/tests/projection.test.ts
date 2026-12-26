@@ -1,14 +1,14 @@
 // ============================================================
-// projection.test.ts —— 回放投影单源测试（cr-1245 B2）
-// 红绿锚：改 replayProjection 任一段（shadow 过滤/伪行合成/摘要头选择）
-// 即红。cr-1214（版本判据 = 行面）/cr-1229（伪行计量）回归锁。
+// projection.test.ts —— 回放投影单源测试
+// 红绿锚：改 replayProjection 任一段（shadow 过滤/伪行合成/摘要头选择）即红；
+// 版本判据 = 行面、伪行计量也由本文件锁定。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { replayProjection, replayTokensFor } from '../src/projection.ts';
 import { domainFactsOf } from 'ac-ledger-core';
 import type { LedgerRow } from 'ac-ledger-core';
 
-// 同一步相位行恒同戳（journalStep 单次调用单戳——cr-1804 fold 段界判据依赖此不变量；
+// 同一步相位行恒同戳（journalStep 单次调用单戳——fold 段界判据依赖此不变量；
 // 异步时刻的同步号行会被判为续跑新段）
 const v2Rows = (run: string): LedgerRow[] => [
   { type: 'step/content', run, step: 0, text: '查一下', timestamp: 100, seq: 1 } as unknown as LedgerRow,
@@ -18,15 +18,15 @@ const v2Rows = (run: string): LedgerRow[] => [
   { type: 'message', role: 'agent', content: '答', agent_id: 'a', message_id: 'm1', timestamp: Date.parse('2026-11-22T10:00:00.000Z'), seq: 5 } as LedgerRow,
 ];
 
-describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', () => {
-  it('v2 事件行折叠出伪行（估算器口径 = 物化时代恒等）——cr-1229', () => {
+describe('replayProjection（单源——版本判据 = 行面 / 伪行计量）', () => {
+  it('v2 事件行折叠出伪行（估算器口径 = 物化时代恒等）', () => {
     const rows = v2Rows('r1');
     const facts = domainFactsOf('a', 2, rows, [], []);
     const proj = replayProjection(rows, facts, null, { viewer: 'a' });
     expect(proj.pseudo).toHaveLength(1);
     expect(proj.pseudo[0]!.steps).toHaveLength(1);
   });
-  it('版本判据 = 行面：头行 v1 而行面 v2 → 伪行照合成（cr-1214 混合会话）', () => {
+  it('版本判据 = 行面：头行 v1 而行面 v2 → 伪行照合成（混合会话）', () => {
     const rows = v2Rows('r1');
     const facts = domainFactsOf('a', 1, rows, [], []); // version=1 而行面 v2
     const proj = replayProjection(rows, facts, null, { viewer: 'a' });
@@ -49,7 +49,7 @@ describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', 
     expect(proj.picked.some((r) => (r as { message_id?: string }).message_id === 'new')).toBe(true);
     expect(proj.picked.some((r) => (r as { message_id?: string }).message_id === 'old')).toBe(false);
   });
-  it('整理轮残留随本代压缩出清（cr-1702）——请求行与整理轮的行/伪行不进活跃投影（按时刻，不看 seq）', () => {
+  it('整理轮残留随本代压缩出清——请求行与整理轮的行/伪行不进活跃投影（按时刻，不看 seq）', () => {
     const t0 = Date.parse('2026-12-10T15:00:00.000Z');
     const rows: LedgerRow[] = [
       { type: 'message', role: 'agent', content: '近期对话', agent_id: 'a', message_id: 'm-keep', timestamp: t0 + 1000, seq: 2 } as LedgerRow,
@@ -71,7 +71,7 @@ describe('replayProjection（cr-1245 B2 单源——cr-1214/1229 回归锚）', 
   });
 });
 
-describe('cr-2006 估算 = 注入口径（跨边界 run 步级过滤 + 图片附件计入）', () => {
+describe('估算 = 注入口径（跨边界 run 步级过滤 + 图片附件计入）', () => {
   const straddle = (): LedgerRow[] => [
     { type: 'step/content', run: 'r9', step: 0, text: 'a', timestamp: 10, seq: 1 } as unknown as LedgerRow,
     { type: 'step/tool-call', run: 'r9', step: 0, toolCallId: 't0', name: 'x', arguments: '{}', timestamp: 10, seq: 2 } as unknown as LedgerRow,

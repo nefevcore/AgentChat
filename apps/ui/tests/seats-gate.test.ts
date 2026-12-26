@@ -1,6 +1,6 @@
 // ============================================================
-// seats-gate.test.ts —— 通道包 seats 全装对账门（cr-690 B1；cr-920 声明
-// 源迁 packages/ac-client-ui-* 的 ac.faces.web）
+// seats-gate.test.ts —— 通道包 seats 全装对账门
+// 声明源 = packages/ac-client-ui-* 的 ac.faces.web
 //
 // 门语义：① 各包 web 面声明经 readChannelManifest 投影过
 // checkUiManifest（schema 面）；② 静态扫描包 client 面 register key
@@ -13,7 +13,7 @@ import { checkUiManifest, readChannelManifest } from 'ac-webui-core';
 
 // vitest root = 仓库根（根 vitest.config.ts）——__dirname 相对路径锚
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
-// ◐c 迁移批（cr-696）+ cr-703：ac-client-ui-* 包住 packages/（cr-920 起即通道本体）
+// ac-client-ui-* 通道包住 packages/
 const srcRoot = path.join(repoRoot, 'packages');
 
 /** web 面声明包清单（ac.faces.web 在场者——短名） */
@@ -70,7 +70,7 @@ function scanSeats(): Map<string, string[]> {
   return out;
 }
 
-describe('cr-690 B1 · 通道包全装对账门', () => {
+describe('通道包全装对账门', () => {
   it('web 面声明投影全部过 checkUiManifest（schema 面）', () => {
     const names = webPackages();
     expect(names.length).toBeGreaterThanOrEqual(29);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // ============================================================
-// host-module-table.test.ts —— 宿主模块表对账锁（cr-905 批3 切片二；
-// cr-1642 改锁生成器：docs/design/webui/webui-channel-split.md §3.1）
+// host-module-table.test.ts —— 宿主模块表对账锁
+// （生成器正本：docs/design/webui/webui-channel-split.md §3.1）
 //
 // ① 生成物 ≡ 生成器现算（两表任一手改 = 红）；
 // ② 键集结构：库种子 ∪ 骨架 3 件 ∪ 各包 exports["./client/api"]——

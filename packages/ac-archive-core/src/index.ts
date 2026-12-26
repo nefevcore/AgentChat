@@ -1,32 +1,30 @@
 // ============================================================
 // ac-archive-core —— 归档算法纯库（零 cordis 依赖）
 //
-// src svc/archive 的算法半边原样平移（服务编排半边归 ac-archive 行）：
+// 服务编排半边归 ac-archive 行，本库只放算法：
 //   · estimateMessagesTokens —— 会话消息估算（触发依据 = 会话消息估算，
-//     而非 usage.total_tokens：系统提示固定开销不应触发归档——src 实测
-//     大 AGENT.md 让任何 run 都"超阈值"的教训）
+//     而非 usage.total_tokens：系统提示固定开销不应触发归档——大 AGENT.md
+//     会让任何 run 都"超阈值"）
 //   · replayTokensOf / estimateReplayTokens —— 回放口径估算：镜像
 //     ac-session history() 的注入形状（viewer 自有 steps[] 轨迹展开 +
 //     partial/空行/event+context 视点过滤 + 步 reasoning 计入；逐行可见
 //     性由 ac-session tests/replay-parity.test.ts 交叉锁定）。归档阈值/
-//     水位判断的唯一口径——
-//     2026-09-04 事故：replayTrajectory 缺省 true 后 LLM 上下文含轨迹
-//     展开（实测 196K），content-only 估算只见 4.3K → 手工/自动归档
-//     恒判"无需移出"（分割 0 条），上下文只涨不降
+//     水位判断的唯一口径——只按 content 估算会只见 4.3K 而漏掉轨迹展开
+//     的 196K，恒判"无需移出"（分割 0 条），上下文只涨不降
 //   · truncateTail           —— 尾部预算截断（不拆 tool-call/response 对）
 //   · dedupCutoff            —— 二次归档去重（message_id 精确 > role+content）
 //   · splitForArchive        —— 归档分割（去重 + 截断的复合）
 //
-// 消息形状 = ac-session SessionRecord 的结构子集（"与 ac-session 共享格式"
-// ——纯库零依赖，结构化兼容即可；type-import 由消费行自行完成）。
+// 消息形状 = ac-session SessionRecord 的结构子集（纯库零依赖，结构化兼容
+// 即可；type-import 由消费行自行完成）。
 // 估算器复用 ac-text-budget（纯库依赖纯库，声明于 package.json）。
 // ============================================================
 import { estimateTokens } from 'ac-text-budget';
-// cr-1245 B2：回放投影单源（shadow 过滤 + 伪行合成 + 摘要头选择）
+// 回放投影单源（shadow 过滤 + 伪行合成 + 摘要头选择）
 export * from './projection.ts';
-// cr-1876：模型上下文窗口（归档预算的物理上限面——手配 / 400 自学习 / 假定 256K）
+// 模型上下文窗口（归档预算的物理上限面——手配 / 400 自学习 / 假定 256K）
 export * from './model-window.ts';
-// cr-1989：空闲压缩判定（趁供应商前缀缓存过期前发起整理轮——窗口有界、仅内存内会话）
+// 空闲压缩判定（趁供应商前缀缓存过期前发起整理轮——窗口有界、仅内存内会话）
 export * from './idle-compact.ts';
 
 /** 归档相关预算（缺省值对齐 src DEFAULT_SESSION_CFG） */
@@ -38,10 +36,10 @@ export interface ArchiveBudgets {
   /** 归档后尾部保留比例（≤ maxContextTokens × ratio 的近期消息留在会话流） */
   keepRecentRatio: number;
   /**
-   * 归档总结长度上限（字——cr-1754）：session_digest 提交超过本值即拒收，
+   * 归档总结长度上限（字）：session_digest 提交超过本值即拒收，
    * 回捞路径（digestFromRun）超限同样丢弃。护栏不是目标值——总结体量仍由
-   * 整理指令的取舍规则约束（cr-1701），本值只兜「体量无界增长」的失效面
-   *（news~news 12-10：单代 23.6 万字 ≈ 15 万 token，单独超过自会话硬上限；
+   * 整理指令的取舍规则约束，本值只兜「体量无界增长」的失效面
+   *（news 域单代 23.6 万字 ≈ 15 万 token，单独超过自会话硬上限；
    * 全库 750 代摘要 p50 0.7 万 / 非 news p90 1.1 万 / 非 news 最大 2.4 万）。
    * 缺省 2.4 万字 ≈ 1.5 万 token（CJK 0.6）= 缺省自会话桶软阈值的 15%，
    * 不误伤任何正常总结、拦住全部失控代。
@@ -57,8 +55,7 @@ export const DEFAULT_ARCHIVE_BUDGETS: ArchiveBudgets = {
 };
 
 /**
- * 机制桶 maxContextTokens 行缺省（cr-1556 三档同值 12 万；此前自会话独享
- * 40 万）：自会话桶（agent~agent 对角线，机制驱动的运行日志）/ 群成员流
+ * 机制桶 maxContextTokens 行缺省（三档同值 12 万）：自会话桶（agent~agent 对角线，机制驱动的运行日志）/ 群成员流
  *（gid~member，群每条消息 ×N 成员各自 run——上下文无用户对冲、纯机制
  * 成本）/ 接待会话（reception，inbound 判定会话）。独立于
  * DEFAULT_ARCHIVE_BUDGETS（通用缺省 100 万）——缺省即收紧（阈值 = 本值 ×
@@ -75,7 +72,7 @@ export interface ArchiveMessage {
   message_id?: string;
   tool_call_id?: string;
   tool_calls?: unknown[];
-  /** 单调序号（M21 步骤 7 / D8：writer 分配；归档二次去重序号锚） */
+  /** 单调序号（writer 分配；归档二次去重序号锚） */
   seq?: number;
   /** 行归属端点（SessionRecord 中性词表：role='agent' 时记说话人） */
   agent_id?: string;
@@ -83,27 +80,27 @@ export interface ArchiveMessage {
   partial?: boolean;
   /** run 内轨迹（viewer 自己的回复行经 expandTrajectory 全量注入回放） */
   steps?: ArchiveStep[];
-  /** 多模态附件引用（cr-2006：图片注入按张计入回放口径——正文只是标签文本） */
+  /** 多模态附件引用（图片注入按张计入回放口径——正文只是标签文本） */
   attachments?: Array<{ kind?: string; detail?: string }>;
 }
 
 /** 轨迹步骤（SessionRecord.steps 的结构子集；reasoning 回放计入见 replayTokensOf） */
 export interface ArchiveStep {
   content?: string | null;
-  /** 步级思考（cr-294 回放：live 与回放同形注入；DeepSeek/GLM wire 家族强制回传） */
+  /** 步级思考（回放：live 与回放同形注入；DeepSeek/GLM wire 家族强制回传） */
   reasoning?: string | null;
   toolCalls?: Array<{
     id?: string;
     name?: string;
     arguments?: string;
     result?: unknown;
-    /** run_code 程序内子调用平铺卡（cr-760：不进回放注入/估算——展示面专属） */
+    /** run_code 程序内子调用平铺卡（不进回放注入/估算——展示面专属） */
     subcall?: boolean;
   }>;
 }
 
-/** 图片附件估算（cr-2006）：多模态注入的真实占用与行正文（只是标签文本）无关——
- *  按图片 detail 档给常量（实测 GLM high 档 ≈ 840 token/张，取 1000 宁早勿晚；low 档
+/** 图片附件估算：多模态注入的真实占用与行正文（只是标签文本）无关——
+ *  按图片 detail 档给常量（GLM high 档 ≈ 840 token/张，取 1000 宁早勿晚；low 档
  *  供应商侧缩略 ≈ 1/4）。非图片附件不计。 */
 export const IMAGE_TOKENS_BY_DETAIL: Readonly<Record<string, number>> = { low: 256, high: 1000, original: 1600 };
 
@@ -130,7 +127,7 @@ export function estimateMessagesTokens(messages: Array<{ content?: string | null
  *   · 空 content 的 agent 行：viewer 轨迹可展开（有 steps）→ 保留
  *     （中断/max-steps 收束行，内容全在 steps）；否则跳过计 0；
  *   · event/context 行带投递目标且非 viewer：视点过滤 → 0（context 系
- *     journal-inject 机制行主流载体——cr-424 对齐 history() 双角色过滤）；
+ *     journal-inject 机制行主流载体——与 history() 双角色过滤对齐）；
  *   · viewer 自己的回复行（role='agent' 且 agent_id===viewer）有 steps：
  *     轨迹全量物化（每步 content + 工具名/参数 + 结果 JSON——与
  *     expandTrajectory 同构；行 content 即末步 content，不重复计）；
@@ -160,13 +157,13 @@ export function replayTokensOf(m: ArchiveMessage, viewer?: string): number {
     let total = 0;
     for (const s of m.steps!) {
       total += estimateTokens(s.content ?? '');
-      // 思考回放（cr-294）：DeepSeek/GLM wire 家族强制回传，实测为步体积
-      // 大头（cr-55：单步 reasoning 6~7KB vs content 0.9KB）——计入取回传
+      // 思考回放：DeepSeek/GLM wire 家族强制回传，为步体积
+      // 大头（单步 reasoning 6~7KB vs content 0.9KB）——计入取回传
       // 家族口径，strip 家族剥掉属高估安全向（归档估算宁早勿晚）
       total += estimateTokens(s.reasoning ?? '');
       for (const tc of s.toolCalls ?? []) {
-        // subcall 平铺卡不计（cr-760）：run_code 程序内子调用不进回放注入
-        // （trajFromRows 过滤同源）——估算口径 = 注入口径，上下文占用不再
+        // subcall 平铺卡不计：run_code 程序内子调用不进回放注入
+        // （trajFromRows 过滤同源）——估算口径 = 注入口径，上下文占用不
         // 随子调用体积膨胀。
         if (tc.subcall === true) continue;
         total += estimateTokens(`${tc.name ?? ''}${tc.arguments ?? ''}`);
@@ -178,14 +175,10 @@ export function replayTokensOf(m: ArchiveMessage, viewer?: string): number {
   return estimateTokens(m.content ?? '') + estimateAttachmentsTokens(m.attachments);
 }
 
-// summaryCommittable 启发式校验随 V2 概要提交协议退役（cr-1189 §2.4）——
-// 工具参数 = 显式提交意图，无「误把汇报当摘要」的提取歧义。
-
 /**
  * 回放口径的会话估算（归档阈值/水位判断的唯一口径；viewer = 回读的 Agent）。
  * opts.summary：会话概要（history() 注入头部 system 行；给定时计入——
- * 此前 ac-archive 阈值检测漏计、web-api 仪表手拼，同款估算器三消费方
- * 两种口径已走散，cr-424 并源为会话占用单口径）。
+ * 归档行阈值检测与 web-api 仪表共用本估算器，会话占用单口径）。
  */
 export function estimateReplayTokens(
   messages: ArchiveMessage[],
@@ -208,7 +201,7 @@ export function keepBudgetOf(budgets: ArchiveBudgets): number {
 }
 
 /**
- * 会话级归档上限的会话设置键（cr-1549）：住 conv-settings 域
+ * 会话级归档上限的会话设置键：住 conv-settings 域
  * （meta/conv-settings/<会话键>.json，按会话键寻址、与判定者 Agent 无关）
  * ——接待会话换判定者 Agent 时覆盖不随 agents/<id>/archive.json 失效。
  * 该域落盘即真相（字符串值），垃圾值由 archiveMaxTokensOfConvSettings 回落。
@@ -224,7 +217,7 @@ export function archiveMaxTokensOfConvSettings(convSettings: Record<string, unkn
 }
 
 /**
- * 会话的机制档判别（cr-1556）：键面不可辨公理——gid~member 与 a~b 同形，
+ * 会话的机制档判别：键面不可辨公理——gid~member 与 a~b 同形，
  * 机制语义问登记层（群名册 / inbound 接待登记面），不问键面。返回档词：
  * self（自会话对角线，键面即可判）/ group / reception / undefined（常规）。
  * 三档互斥按特异性：reception（显式登记的会话键）> group（成员流）> self。
@@ -257,7 +250,7 @@ export const BUCKET_DEFAULTS: Readonly<Record<ArchiveBucket, number>> = {
 };
 
 /**
- * 预算解析单源（cr-1548 / cr-1549 / cr-1556）——按特异性自外向内：
+ * 预算解析单源——按特异性自外向内：
  *   ① 行缺省（DEFAULT_ARCHIVE_BUDGETS；机制桶另见 ④）；
  *   ② 全局层 globalSettings['archive']（config.json settings 域——全局压缩设置）；
  *   ③ per-Agent 单元文件 archive.json（= settings['archive'] 差异层原值）；
@@ -267,12 +260,12 @@ export const BUCKET_DEFAULTS: Readonly<Record<ArchiveBucket, number>> = {
  *      不回落 maxContextTokens（机制桶语义：不配置即收紧）；
  *   ⑤ 会话级上限 conversationMaxContextTokens（conv-settings 域，调用方经
  *      archiveMaxTokensOfConvSettings 解析后传入）压过一切；
- *   ⑥ 模型窗口钳位（cr-1876）：modelWindow 在场时最终上限 = min(上述结果, 模型窗口)
+ *   ⑥ 模型窗口钳位：modelWindow 在场时最终上限 = min(上述结果, 模型窗口)
  *      ——配置压不过物理事实（手配 contextWindow / 400 自学习 / 未知假定 256K，合成见
  *      effectiveModelWindow）；缺席 = 调用方无模型知识，不钳。
  *   ratio / keep / maxDigestChars 无会话级与档口径，沿「Agent 层 → 全局层 → 行缺省」。
  * shell 归档行（触发判定 budgetsFor）与宿主 session/tokens 仪表分母同调此
- * 函数——两侧各写一份解析链曾是口径走散的源头（宿主侧曾不识自会话桶）。
+ * 函数——两侧各写一份解析链必然走散。
  */
 export function resolveArchiveBudgets(
   settings: Record<string, unknown> | undefined,
@@ -328,7 +321,7 @@ export function truncateByTokenBudget<T extends ArchiveMessage>(
 /**
  * 调整分割点：落在 tool 消息上时回退到其配对 assistant(tool_calls) 之前
  * ——不拆 tool-call/response 对（src safeSplitIdx 语义）。
- * 【M15 对账标注】preview 会话记录当前为对话级（user/assistant 正文；
+ * preview 会话记录当前为对话级（user/assistant 正文；
  * 工具对不落盘——ac-session 头注释），本函数现无工具对输入，属
  * 前向防御；会话记录粒度升级（工具对入账）后即刻生效，零改动。
  */
@@ -363,7 +356,7 @@ export function truncateTail<T extends ArchiveMessage>(
 
 /**
  * 二次归档去重：在上次归档已覆盖的尾部消息处定位重叠分界。
- * 匹配优先级（M21 步骤 7 / D8）：seq 序号锚（O(1) 语义、免内容比对）
+ * 匹配优先级：seq 序号锚（O(1) 语义、免内容比对）
  * > message_id 精确匹配（content 为空的工具消息大量同形，role+content
  * 会错位——src 教训）> role+content 退化匹配。
  * @returns cutoff（0 = 无重叠；messages[..cutoff) 已被上次归档覆盖）

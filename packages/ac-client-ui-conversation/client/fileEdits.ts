@@ -2,17 +2,15 @@
 // ac-client-ui-conversation/client/fileEdits.ts —— 文件编辑
 // 面板纯函数层（右侧栏「文件编辑」选区数据面）
 //
-// cr-1822 范式重构：面板从「会话消息流重放」转为「文件版本优先」。
-// 原 replayFiles / applySnapshots / applyDiskFinals / editStepsOf 一族
-//（按工具调用参数逆向重推文件内容）整体退役——内容事实源 = 宿主落盘
-// 版本链（fileVersions/chain，cr-1653），本层只做三件事：
+// 文件版本优先：内容事实源 = 宿主落盘版本链（fileVersions/chain），不从
+// 工具调用参数逆向重推文件内容。本层只做三件事：
 //   1. extractFileEdits —— 消息流 → 编辑事件（会话文件清单补全 +
-//      每文件编辑计数 / 末次编辑时刻；不再重放内容）；
+//      每文件编辑计数 / 末次编辑时刻；不重放内容）；
 //   2. buildVersions —— 版本链条目 → 节点模型（git log 心智：一个节点
 //      = 一个内容状态，diff = 相对父节点）：
 //        · read 锚点新哈希 = 外部产生的版本（非工具写入，由某 Agent
-//          读取时发现）→ 'external' 节点（cr-1664「整体过滤 read」口径
-//          修订：过滤会把外部版本藏起来、把它带来的变化算进下一条工具
+//          读取时发现）→ 'external' 节点（不能整体过滤 read 锚点：
+//          过滤会把外部版本藏起来、把它带来的变化算进下一条工具
 //          写入的 diff）；哈希已在链上的锚点 = 纯观察，跳过；
 //        · 缺口：条目 prev ≠ 链上前一哈希 ⇒ 中间有未归因外部修改
 //          （contiguous=false，列表画分隔行、diff 标题附注）；
@@ -182,7 +180,7 @@ export function fingerprint(hash: string): string {
 
 /**
  * 会话键 → 标题映射（版本列表他会话段头用——用户不认会话键，认标题）。
- * singles/list 的 SingleSession.id 对 single 会话 = 版本链 conv 键（cr-1653
+ * singles/list 的 SingleSession.id 对 single 会话 = 版本链 conv 键（与
  * call.conversationId 同源）；对桶（a~b）/ 群会话不在 singles 清单——查不到
  * = 不入表，调用方回落键原形。标题取 title（手改 / auto-title / 账本派生首行）。
  */
@@ -199,7 +197,7 @@ export function sessionTitlesOf(singles: Array<{ id: string; title?: string }>):
  * 会话文件清单 = 快照路径（服务端首见事实，含新建文件）∪ 消息流成功
  * 编辑事件路径（快照 RPC 缺席时兜底；事件路径可能相对——由链 RPC 按会话
  * 上下文解析）。同键合并：快照路径胜出（绝对形态），事件提供计数 / 时刻。
- * 排序（cr-1841）：按文件基名字典序（用户在清单里是按名找文件），同名按全路径；
+ * 排序：按文件基名字典序（用户在清单里是按名找文件），同名按全路径；
  * 原按末次编辑时刻倒序——每次写入后清单整体重排，正在找的文件会跳位。
  */
 
@@ -231,7 +229,7 @@ export function sessionFilesOf(snapshotPaths: string[], events: FileEditEvent[])
 }
 
 // ------------------------------------------------------------ 
-// 版本链 → 节点模型（文件版本优先，cr-1822）
+// 版本链 → 节点模型
 // ------------------------------------------------------------ 
 
 /** 链上单条（RPC entries[] 元素——VersionEntry 同形 + 宿主解析的 agentName） */
@@ -392,7 +390,7 @@ export interface VersionLimits {
 const RETENTION_WARN_DAYS = 7;
 const DAY_MS = 86_400_000;
 
-/** GC 截断标注（读面诚实性——cr-1664 方案 A：读面接受截断、UI 标注、不改 GC）。
+/** GC 截断标注（读面诚实性：读面接受截断、UI 标注、不改 GC）。
  *  GC 语义（VersionStore.gc）：单文件链只保留最近 keepPerFile 条（按链尾截断）；
  *  链尾（最近一次写入）超龄 maxAgeDays → 整目录清理（无逐条过期）。 */
 export interface TimelineTruncation {
@@ -416,8 +414,8 @@ export function timelineTruncation(
   };
 }
 
-/** 文本 → 行列表（cr-1827）：尾随换行产生的末位空串不是真实行（源码常以换行结束，
- *  split 会多出一个空串）——行数 = 返回数组长度，调用方不再各写一套剥尾算法。 */
+/** 文本 → 行列表：尾随换行产生的末位空串不是真实行（源码常以换行结束，
+ *  split 会多出一个空串）——行数 = 返回数组长度，调用方无须各写一套剥尾算法。 */
 export function textLines(text: string): string[] {
   const ls = text.split('\n');
   if (ls.length > 1 && ls[ls.length - 1] === '') ls.pop();

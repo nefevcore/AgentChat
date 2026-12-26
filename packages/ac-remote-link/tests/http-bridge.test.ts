@@ -1,5 +1,5 @@
 // ============================================================
-// http-bridge 测试（M3.4）：远程 WebView 的 /api/* 经此投回核心端自身 web-server。
+// http-bridge 测试：远程 WebView 的 /api/* 经此投回核心端自身 web-server。
 //   · 路径闸：仅 /api/ 前缀；URL 形态（://、反斜杠）拒绝
 //   · 方法闸：白名单外拒绝；GET 不带体
 //   · 往返：状态码 / Content-Type / body 字节（含二进制）原样
@@ -45,8 +45,8 @@ beforeAll(async () => {
         res.end(Buffer.from([0, 1, 2, 253, 254, 255]));
         return;
       }
-      // 缓存头透传（cr-82）：远程 WebView HTTP 缓存的前提——ETag/Cache-Control
-      // 必须原样到达桥侧（此前协议只回 status/contentType/body，缓存不可能生效）
+      // 缓存头透传：远程 WebView HTTP 缓存的前提——ETag/Cache-Control
+      // 必须原样到达桥侧（协议只回 status/contentType/body 时缓存不可能生效）
       if (req.url?.startsWith('/api/cached')) {
         res.writeHead(200, {
           'content-type': 'application/octet-stream',
@@ -57,7 +57,7 @@ beforeAll(async () => {
         res.end(Buffer.from([9, 9]));
         return;
       }
-      // 大 JSON 应答（cr-257 压缩面）：>2KB 文本类应触发桥侧 gzip
+      // 大 JSON 应答（压缩面）：>2KB 文本类应触发桥侧 gzip
       if (req.url?.startsWith('/api/big-json')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ pad: 'x'.repeat(64 * 1024) }));
@@ -68,7 +68,7 @@ beforeAll(async () => {
         res.end(Buffer.alloc(MAX_PROXY_BODY_BYTES + 1, 7));
         return;
       }
-      // 静态面（cr-101 变体B）：模仿 web-server 静态行为——index.html 带 ETag 可
+      // 静态面：模仿 web-server 静态行为——index.html 带 ETag 可
       // 重协商（304 零字节），assets/* immutable 长缓存（增量更新的全部前提）
       if (req.url === '/index.html' || req.url === '/') {
         if (req.headers['if-none-match'] === '"idx-1"') {
@@ -97,10 +97,9 @@ beforeAll(async () => {
       res.end('{"error":"nope"}');
     });
   });
-  // 端口分配健壮性（cr-1383 家族）：系统端口池紧张时 listen(0) 会失败，
-  // 此前无 error handler → port 保持 0 → 全部用例拿 0 去 fetch 报
-  // 「TypeError: bad port」，17 条同文件全红且看不出真因。改为：失败即
-  // fail-loud + 重试，绝不带着 port=0 进入用例。
+  // 端口分配健壮性：系统端口池紧张时 listen(0) 会失败。无 error handler 时
+  // port 保持 0 → 全部用例拿 0 去 fetch 报「TypeError: bad port」，真因被掩盖。
+  // 失败即 fail-loud + 重试，绝不带着 port=0 进入用例。
   for (let attempt = 1; ; attempt++) {
     try {
       await new Promise<void>((resolve, reject) => {
@@ -119,13 +118,13 @@ beforeAll(async () => {
       await new Promise<void>((r) => setTimeout(r, 100 * attempt));
     }
   }
-  it('条件请求上行（cr-82）：ifNoneMatch → 核心端 If-None-Match（304 重协商前提）', async () => {
+  it('条件请求上行：ifNoneMatch → 核心端 If-None-Match（304 重协商前提）', async () => {
     const r = await proxyToSelf(port, { path: '/api/echo', ifNoneMatch: '"av-1-2"' });
     const body = JSON.parse(Buffer.from(r.bodyB64, 'base64').toString());
     expect(body.inm).toBe('"av-1-2"');
   });
 
-  it('缓存头白名单透传（cr-82）：etag/cache-control 原样到达，白名单外丢弃', async () => {
+  it('缓存头白名单透传：etag/cache-control 原样到达，白名单外丢弃', async () => {
     const r = await proxyToSelf(port, { path: '/api/cached' });
     expect(r.status).toBe(200);
     expect(r.cacheHeaders).toEqual({
@@ -140,9 +139,9 @@ beforeAll(async () => {
 afterAll(() => { void new Promise<void>((r) => server.close(() => r())); });
 
 describe('路径与方法闸', () => {
-  // cr-108：顶层静态白名单退役——web-server 静态托管为唯一目标（404 由它回答），
+  // 顶层静态面全通——web-server 静态托管为唯一目标（404 由它回答），
   // 桥只挡逃逸形态。GET-only 钉在注册处（http/read、http/static）。
-  it('静态路径全通（cr-108：新 dist 文件自动可达——cr-103 事故类别根除）', async () => {
+  it('静态路径全通（新 dist 文件自动可达）', async () => {
     for (const p of ['/', '/?x=1', '/index.html', '/logo.svg', '/assets/x.js', '/vendor/y.js',
                      '/assets/a/b.js', '/data/x.json', '/legacy-runtime.js', '/ws']) {
       const r = await proxyToSelf(port, { path: p });
@@ -155,7 +154,7 @@ describe('路径与方法闸', () => {
     await expect(proxyToSelf(port, { path: 'assets/x.js' })).rejects.toThrow('remote http:');
     await expect(proxyToSelf(port, { path: 'https://evil.com/x' })).rejects.toThrow('remote http:');
     // 注：/etc/passwd 等普通路径 = 静态面（打到 web-server 静态托管 404）——
-    // 主机钉死回环 + 目标是静态服务而非文件系统读取，无越权面（cr-108 裁决）。
+    // 主机钉死回环 + 目标是静态服务而非文件系统读取，无越权面。
   });
 
   it('index.html 缓存协商：If-None-Match 命中 → 304 零字节（免重装的核心收益）', async () => {
@@ -230,7 +229,7 @@ describe('往返保真', () => {
     expect(r.status).toBe(404);
   });
 
-  it('大 JSON 应答压缩（cr-257）：协商 supportsGzip 后 gzip 标记 + gunzip 还原原文 + 体积显著缩小', async () => {
+  it('大 JSON 应答压缩：协商 supportsGzip 后 gzip 标记 + gunzip 还原原文 + 体积显著缩小', async () => {
     const r = await proxyToSelf(port, { path: '/api/big-json', supportsGzip: true });
     expect(r.gzip).toBe(true);
     const gz = Buffer.from(r.bodyB64, 'base64');
@@ -271,12 +270,12 @@ describe('体积闸', () => {
 });
 
 // ============================================================
-// RPC 窄化层透传锁（cr-342）：壳侧发的协商位必须活着穿过 index.ts 的
-// httpParams 窄化器到达 proxyToSelf——曾因窄化器只透传四字段，cr-82 缓存
-// 协商与 cr-257 压缩在真机链路从未生效（本文件此前直调 proxyToSelf 绕过
-// 窄化层，从未红）。这里经 apply → registerRpc 捕获的 RPC handler 全链路验证。
+// RPC 窄化层透传锁：壳侧发的协商位必须活着穿过 index.ts 的 httpParams
+// 窄化器到达 proxyToSelf——窄化器漏字段会让缓存协商与 gzip 压缩在真机链路
+// 静默失效（直调 proxyToSelf 的用例绕过窄化层，测不出）。这里经
+// apply → registerRpc 捕获的 RPC handler 全链路验证。
 // ============================================================
-describe('RPC 窄化层透传（cr-342：协商位活着穿过 httpParams）', () => {
+describe('RPC 窄化层透传（协商位活着穿过 httpParams）', () => {
   let ctx: Context;
   let rpcHandlers: Map<string, (params: unknown) => unknown | Promise<unknown>>;
   let tmpRoot: string;
@@ -297,7 +296,7 @@ describe('RPC 窄化层透传（cr-342：协商位活着穿过 httpParams）', (
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  it('ifNoneMatch 穿过窄化器 → 核心端收到 if-none-match（cr-82 生效前提）', async () => {
+  it('ifNoneMatch 穿过窄化器 → 核心端收到 if-none-match（缓存协商生效前提）', async () => {
     const h = rpcHandlers.get('http/read')!;
     const r = await h({ path: '/api/echo', ifNoneMatch: '"av-1-2"' }) as { status: number; bodyB64: string };
     expect(r.status).toBe(200);
@@ -305,7 +304,7 @@ describe('RPC 窄化层透传（cr-342：协商位活着穿过 httpParams）', (
     expect(body.inm).toBe('"av-1-2"'); // 回显上游真实收到的请求头
   });
 
-  it('supportsGzip 穿过窄化器 → 大 JSON 应答带 gzip 标记（cr-257 生效前提）', async () => {
+  it('supportsGzip 穿过窄化器 → 大 JSON 应答带 gzip 标记（压缩生效前提）', async () => {
     const h = rpcHandlers.get('http/read')!;
     const r = await h({ path: '/api/big-json', supportsGzip: true }) as { status: number; gzip?: boolean; bodyB64: string };
     expect(r.status).toBe(200);

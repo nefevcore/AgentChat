@@ -1,7 +1,7 @@
 // ============================================================
 // ac-client-ui-llm-pool/tests/pool-model-options.test.ts —— 模型菜单
-// 分组 / 发现补拉 / 引用可达性 / 单下拉平铺选项（cr-1689：自 ChatInput 抽出，
-// 与设置「默认会话设置」节共用；cr-1722：双下拉合并——选项平铺与引用文案）
+// 分组 / 发现补拉 / 引用可达性 / 单下拉平铺选项（ChatInput 与设置
+//「默认会话设置」节共用）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { discoverPoolModels, poolModelGroups, poolModelPickerOptions, poolModelReachable, poolModelSelectOptions, poolModelRefLabel } from '../client/poolApi.ts';
@@ -55,7 +55,7 @@ describe('discoverPoolModels（发现清单缺失补拉）', () => {
     expect(found).toEqual([['fresh', ['m-new']]]); // nocache 失败静默
     expect([...attempted].sort()).toEqual(['fresh', 'nocache']);
     discoverPoolModels(pools, attempted, call, () => undefined);
-    expect(calls).toHaveLength(2); // 已尝试的不再发
+    expect(calls).toHaveLength(2); // 已尝试的不重发
     expect(discoverPoolModels(undefined, attempted, call, () => undefined)).toBeUndefined(); // 非对象不炸
   });
 });
@@ -85,8 +85,8 @@ describe('poolModelReachable（模型引用可达性——保守：拿不准 = �
   });
 });
 
-describe('poolModelSelectOptions（单下拉平铺选项——cr-1722）', () => {
-  it('值 = name@model，文案同形（cr-1987：同一模型登记在多个连接时收起态可辨）+ 前导弱化段 prefix = name@（cr-1999：弹层行分段渲染，省略只吃连接段、模型名不缩）；组名只在组首项带（Select 在组名变化处画组标题）；品牌图标随行；hidden 不进', () => {
+describe('poolModelSelectOptions（单下拉平铺选项）', () => {
+  it('值 = name@model，文案同形（同一模型登记在多个连接时收起态可辨）+ 前导弱化段 prefix = name@（弹层行分段渲染，省略只吃连接段、模型名不缩）；组名只在组首项带（Select 在组名变化处画组标题）；品牌图标随行；hidden 不进', () => {
     const opts = poolModelSelectOptions(poolModelGroups(POOLS));
     expect(opts).toEqual([
       { value: 'zai@glm-5.3', label: 'zai@glm-5.3', prefix: 'zai@', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },
@@ -99,15 +99,15 @@ describe('poolModelSelectOptions（单下拉平铺选项——cr-1722）', () =>
 });
 
 describe('poolModelRefLabel（模型引用读出文案）', () => {
-  it('name@model 原样（cr-1987 统一 name@model 形）；name@ → 「p@连接默认」；裸名原样', () => {
+  it('name@model 原样（统一 name@model 形）；name@ → 「p@连接默认」；裸名原样', () => {
     expect(poolModelRefLabel('zai@glm-5.3')).toBe('zai@glm-5.3');
     expect(poolModelRefLabel('zai@')).toBe('zai@连接默认');
     expect(poolModelRefLabel('glm-5.3')).toBe('glm-5.3');
   });
 });
 
-describe('poolModelPickerOptions（模型单下拉完整选项表——cr-1723）', () => {
-  it('默认项文案取入参；每组组首「p@模型（连接默认）」+ 逐个模型（值 p@ / p@m，文案 name@model 全形 + 前导弱化段 prefix = p@，cr-1999）；品牌图标随行；hidden 不进', () => {
+describe('poolModelPickerOptions（模型单下拉完整选项表）', () => {
+  it('默认项文案取入参；每组组首「p@模型（连接默认）」+ 逐个模型（值 p@ / p@m，文案 name@model 全形 + 前导弱化段 prefix = p@）；品牌图标随行；hidden 不进', () => {
     expect(poolModelPickerOptions(POOLS, '默认（全局默认模型）')).toEqual([
       { value: '', label: '默认（全局默认模型）' },
       { value: 'zai@', label: 'zai@glm-5.3（连接默认）', prefix: 'zai@', group: 'zai', icon: 'si-zai', iconColor: '#134cff' },

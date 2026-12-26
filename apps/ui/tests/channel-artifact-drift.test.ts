@@ -1,17 +1,16 @@
 // ============================================================
-// channel-artifact-drift.test.ts —— 通道产物漂移对账门（cr-942）
+// channel-artifact-drift.test.ts —— 通道产物漂移对账门
 //
-// 防的事故（cr-938 实录）：跨包共享模块的导出面收紧后（draftParking.ts 删
-// draftsVersion），只重建了部分依赖包的 client/dist——旧产物向新宿主模块表
-// import 已删词 → undefined → 点击新会话时 pendingView 读 .value 整面崩溃。
-// 产物是构建态，此前测试面无任何对账，漂移只能靠人肉记忆「删共享导出须
-// 全量重建」。
+// 防的事故：跨包共享模块的导出面收紧后（draftParking.ts 删 draftsVersion），
+// 只重建了部分依赖包的 client/dist——旧产物向新宿主模块表 import 已删词
+// → undefined → 点击新会话时 pendingView 读 .value 整面崩溃。产物是构建态，
+// 无对账时漂移只能靠人肉记忆「删共享导出须全量重建」。
 //
 // 门形态（纯文件系统 + 文本扫描，亚秒级）：
 //   ① 存在性：ac.faces.web entry 包必有 client/dist/index.js + manifest.json；
 //   ② rev 一致：manifest 与盘面产物等值（无残留/缺文件/局部改写）；
 //   ③ 符号对账：产物 require(通道包) 属性访问词 ⊆ 目标源码导出面——
-//      cr-938 根因的直接锁定。
+//      上述事故根因的直接锁定。
 //
 // 红了怎么办：跑 `pnpm --filter ac-ui-app build:channel` 全量重建；重建后仍
 // 红 = 源码新导出未被宿主模块表/深导出面覆盖，按 host-module-table.ts 头注
@@ -96,7 +95,7 @@ function resolveChannelSpec(spec: string, pkgs: ChannelPkg[]): { file: string } 
   return null;
 }
 
-describe('通道产物漂移对账门（cr-942）', () => {
+describe('通道产物漂移对账门', () => {
   const pkgs = channelPkgs();
 
   it('通道包清点非空（当前 ' + pkgs.length + ' 包——新包自动入账）', () => {
@@ -152,7 +151,7 @@ describe('通道产物漂移对账门（cr-942）', () => {
       if (!existsSync(bundle)) continue;
       const text = readFileSync(bundle, 'utf-8');
       // 属性扫描用剥掉字符串字面量的副本——防 alias 恰为路径段（如 timerApi）
-      // 在 spec 字符串内匹配出 '.ts'/'.vue' 假符号（初版 17 条假阳性实录）
+      // 在 spec 字符串内匹配出 '.ts'/'.vue' 假符号
       const codeOnly = text.replace(/`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
       for (const m of text.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g)) {
         const alias = m[1]; const spec = m[2];

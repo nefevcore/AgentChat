@@ -25,15 +25,15 @@ const interaction = computed(() => chatStore.interaction);
 const index = ref(0);
 /**
  * 全部待答卡的作答草稿：interaction_id → 每题 {selected, custom, skipped}。
- * 以 interaction_id 为键持久（不再随当前卡切换清空）——同会话双 ask 顶换
- * 场景：用户对前一张卡的作答进度在卡切换/回切后保留，静默清空会逼用户
- * 重答且易在错位窗口提交（「后续提问被前面回答直接回复」事故面）。
+ * 以 interaction_id 为键持久（卡切换不清空）——同会话双 ask 顶换场景下
+ * 用户对前一张卡的作答进度在卡切换/回切后保留，静默清空会逼用户重答
+ * 且易在错位窗口提交（「后续提问被前面回答直接回复」事故面）。
  */
 const draftsByCard = new Map<string, Array<{ selected: string[]; custom: string; skipped: boolean }>>();
 /** 当前卡的草稿（无草稿时按当前题集现建——形状恒定，渲染读安全）。
  *  草稿必须 reactive：answered/选项选中态/自定义输入框渲染都读草稿字段，
  *  普通对象改字段不触发依赖更新——answered 恒 false，表现为「填了自定义
- *  回答仍报请选择一个选项」（cr-960：3d716a72 把 ref 草稿改普通对象引入）。 */
+ *  回答仍报请选择一个选项」。 */
 const drafts = computed(() => {
   const it = interaction.value;
   const init = () => (it?.questions ?? []).map(() => ({ selected: [] as string[], custom: '', skipped: false }));
@@ -56,7 +56,7 @@ const queueBehind = computed(() => {
 });
 
 /** 会话归属门控：store 的 interaction 已按当前上下文会话键路由（多 Agent
- *  并发提问时各答各的，不再全局单槽串台），此处仅防御性复核——带 key 的
+ *  并发提问时各答各的，不共用全局单槽），此处仅防御性复核——带 key 的
  *  新载荷 store 侧已精确匹配，无 key 旧载荷按 agent 对齐；无 agent_id
  *  的最旧载荷放行（兼容）。 */
 const visible = computed(() => {
@@ -81,7 +81,7 @@ let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 /** 作答草稿与 interaction 同步（挂载即初始化——恢复路径下 dock 卡异步组件
  *  挂载时 interaction 已非空，watch 缺 immediate 会让 drafts 恒空 → 渲染读
  *  drafts[index].custom 崩溃 → slot 错误边界把 interaction 卡永久退位，
- *  表现为"刷新后弹窗不出现 + 后续所有提问都不弹"〔2026-09-12 反馈根因〕）。 */
+ *  表现为"刷新后弹窗不出现 + 后续所有提问都不弹"）。 */
 watch(interaction, (val, old) => {
   if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
   // 卡切换只重置页码/反馈/收起态——作答草稿以 interaction_id 为键在
@@ -224,7 +224,7 @@ function step(delta: number) {
         </Tooltip>
       </template>
 
-      <!-- cr-186：折叠显隐归 DockCard（collapsible v-show）——原 v-if 包裹层退役 -->
+      <!-- 折叠显隐归 DockCard（collapsible v-show） -->
         <!-- 完整问题（DockCard 的 title 是单行省略——题干住正文区，长问题不截断） -->
         <h3 class="ib-title">{{ question?.question }}<span v-if="isMulti" class="ui-badge info ib-multi-tag">多选</span></h3>
         <!-- 选项区：整行选项（序号徽标 + 文案），选中 = 底色 + 主色描边；
@@ -314,7 +314,7 @@ function step(delta: number) {
   gap: 2px;
   padding: 6px 12px;
 }
-/* 选项行已迁 kit OptionRow（cr-157——序号位/选中态/单多选语义由组件自带）；
+/* 选项行归 kit OptionRow（序号位/选中态/单多选语义由组件自带）；
    此处仅留自定义输入行（ib-custom-row）与其铅笔序号位 */
 .ib-custom-row {
   display: flex;
@@ -389,9 +389,9 @@ function step(delta: number) {
   text-align: right;
 }
 .ib-actions { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
-/* 跳过 / 下一题·提交归 kit Button（ghost / primary，size sm——cr-1985 原 .ib-btn 副本退役；
-   .ib-submit 只是测试与样式钩子）。跳过钮 hover 保中性 text-1：kit ghost hover 落 --primary，
-   会与「提交」实底同色相——经修饰类保住（同 ApprovalBar .ab-reject；cr-1985 验收修复 S3-1） */
+/* 跳过 / 下一题·提交归 kit Button（ghost / primary，size sm；.ib-submit 只是测试与样式钩子）。
+   跳过钮 hover 保中性 text-1：kit ghost hover 落 --primary，
+   会与「提交」实底同色相——经修饰类保住（同 ApprovalBar .ab-reject） */
 .ib-actions .ib-skip:hover:not(:disabled) { color: var(--text-1); }
 
 /* ── 卡片入场（自下 6px 淡入上浮） ── */

@@ -1,20 +1,18 @@
 // ============================================================
-// client/Message/chainLabel.ts —— 链栏 label 派生（cr-1667）
+// client/Message/chainLabel.ts —— 链栏 label 派生
 //
 // 纯函数（stepWindow / injectSlots 同款先例）：轮 + 链承载步 + 当前时刻 →
-// 「思考过程 · X 步 · …」单行 label。此前内联在 TurnDisplayItem 的 computed
-// 里，与流式计时器的启停耦合在一起。
+// 「思考过程 · X 步 · …」单行 label。与流式计时器的启停解耦，独立于渲染组件。
 //
 // 耗时三级回落：
-//   ① 直播期（now 非 null）：校准锚 + 前端续计（2026-09-21 计时反馈）——锚 =
+//   ① 直播期（now 非 null）：校准锚 + 前端续计——锚 =
 //      after-step 逐步写入的后端权威耗时（runCalibMs / runCalibAt，取
 //      runCalibAt 最大者），吸收帧传播延迟；无锚（首步收束前的过渡期）自本
 //      run 前端起点（runStartAt）纯前端计时。严禁用会话首条消息 / 轮首步
 //      时间戳冒充起点——会把轮间间隔算进当前 run。
-//   ② 历史态：终稿行 runMs（cr-772 持久锚，挂首步）。
+//   ② 历史态：终稿行 runMs（持久锚，挂首步）。
 //   ③ 两者皆无（旧数据）：链首尾步时间戳差。
-// 原第四级「从步 label 文案正则反解用时」（2026-01 双重保障补丁）退役：
-// 显示文案不是数据源，cr-772 后的新数据不依赖它。
+// 不从步 label 文案正则反解用时：显示文案不是数据源，新数据不依赖它。
 //
 // 速率 = Σ步 completion / Σ步 API 流时间（after-step 逐步累计——run 未收束
 // 即实时可见）。不用 total：prompt 随上下文单调膨胀，Σtotal/Σms 持续虚高；
@@ -81,10 +79,10 @@ export function chainLabelOf(turn: Turn, chain: TurnStep[], now: number | null):
       apiCompletion += a.apiCompletion;
     }
   }
-  // 合并回复标注（cr-1544）：一次 run 消费 N 条排队信——取首步 mergedCount
+  // 合并回复标注：一次 run 消费 N 条排队信——取首步 mergedCount
   //（历史终稿行首步在场；直播期缺席）
   const mergedCount = chain.at(0)?.assistant.mergedCount;
-  // 非正常收束标注（cr-1618）：max-steps / veto / error / interrupted 收束——
+  // 非正常收束标注：max-steps / veto / error / interrupted 收束——
   // 读侧投影派生、收束重拉补齐；标注是词表单源的直出，前端不自建词表
   const finishLabel = steps.find((s) => s.assistant.finishLabel)?.assistant.finishLabel;
   // 形态（段间统一以「·」连接——与思考行/工具卡同款构造；各段按数据在场省略）：

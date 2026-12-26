@@ -1,12 +1,11 @@
 // ============================================================
 // client/useConversationIdentity.ts —— 会话视图身份派生层
-//（conversation-view-split-plan ①：自 ConversationView 抽取的纯 computed
-//  族——四形态判定/对话寻址/头部目标/标题徽标/席位与 dock 键。零行为零
-//  watch，唯一职责 = 把 props × 名册 × feed 派生成视图各处共用的身份
-//  事实；消费方 = ConversationView（接线/透传）与 useConversationHistory。）
+// 纯 computed 族——四形态判定/对话寻址/头部目标/标题徽标/席位与 dock 键。
+// 零行为零 watch，唯一职责 = 把 props × 名册 × feed 派生成视图各处共用的
+// 身份事实；消费方 = ConversationView（接线/透传）与 useConversationHistory。
 //
-// 踩坑注释自 ConversationView 逐字随迁——它们约束派生式本身，属行为
-// 规约（见 docs/design/archive/session/conversation-view-split-plan.md §四）。
+// 踩坑注释约束派生式本身，属行为规约（正本：
+// docs/design/archive/session/conversation-view-split-plan.md §四）。
 // ============================================================
 
 import { computed } from 'vue';
@@ -39,7 +38,7 @@ export interface HeaderWidgetOwnerData {
 }
 
 /** 输入上下文提示位 owner 上下文（conversation:composer-hint 的 SlotOutlet data——
- *  cr-1890：ChatInput 工具栏左段；贡献按形态自取自gate，single 携注册表身份） */
+ *  ChatInput 工具栏左段；贡献按形态自取自 gate，single 携注册表身份） */
 export interface ComposerHintOwnerData {
   form: 'direct' | 'group' | 'single';
   conversationId: string | null;
@@ -72,8 +71,8 @@ export function useConversationIdentity(props: ConversationViewProps) {
    *  selectSingle 同款补 defaultPresetId；空串会令后端把 sid 当 viewer 估算） */
   const singleAgentId = computed(() =>
     props.single ? (props.single.agentId || roster.defaultPresetId.value) : null);
-  /** 群代表读者——群形态的头部目标 Agent（cr-4：记忆归人格，群主概念
-   *  退役；仪表/预览以首成员为代表性视角，无成员 = null 不出仪表） */
+  /** 群代表读者——群形态的头部目标 Agent（记忆归人格，无群主概念；
+   *  仪表/预览以首成员为代表性视角，无成员 = null 不出仪表） */
   const groupOwnerAgentId = computed(() => {
     if (!props.group) return null;
     return props.group.participants[0] || null;
@@ -89,7 +88,7 @@ export function useConversationIdentity(props: ConversationViewProps) {
     return roster.getAgentName(id) || id;
   });
   /** 会话头预设徽标（single 形态：开场固化后的身份回显——默认预设也
-   *  显式点名，工具栏身份组已退役，会话头是唯一的身份显示位）。 */
+   *  显式点名；会话头是唯一的身份显示位）。 */
   const presetChipLabel = computed(() => {
     if (!props.single) return '';
     if (!props.single.agentId) return roster.defaultPreset.value?.label || '标准';
@@ -97,12 +96,12 @@ export function useConversationIdentity(props: ConversationViewProps) {
   });
   const title = computed(() => {
     if (props.single) {
-      // 前台判定会话（cr-1890）：标题恒「判定会话 · <判定者>」——会话头陈述的是身份，
+      // 前台判定会话：标题恒「判定会话 · <判定者>」——会话头陈述的是身份，
       // 不是账本首条发言（存量注册表条目的派生标题是判定者终稿的 markdown 标题）
       if (sessionRoleOf(props.single.origin) === 'reception') return '判定会话 · ' + (activeAgentName.value || props.single.agentId);
-      // 空会话（lastActivity 缺席）或未选预设 = 恒「新会话」——切换预设不改回落形状（cr-891）
+      // 空会话（lastActivity 缺席）或未选预设 = 恒「新会话」——切换预设不改回落形状
       if (!props.single.lastActivity || !props.single.agentId) return props.single.title || '新会话';
-      // 无自定义标题 = 承载 Agent 名（cr-33：去掉「 · 独立会话」后缀——
+      // 无自定义标题 = 承载 Agent 名（不带「 · 独立会话」后缀——
       // 桌面宽屏可容纳，窄屏溢出；身份徽标 preset-chip 已表达"独立"语义）
       return props.single.title || activeAgentName.value || props.single.agentId;
     }
@@ -120,7 +119,7 @@ export function useConversationIdentity(props: ConversationViewProps) {
     return a ? bucketKey(VIEWER_ID.value, a) : null;
   });
 
-  /** 头部席位 owner 上下文（D16-③：贡献按 form 自取自gate）——群形态
+  /** 头部席位 owner 上下文（贡献按 form 自取自 gate）——群形态
    *  agentId = 代表成员（首成员），conversationId = gid：
    *  Token 仪表/系统提示词预览按代表读者视角请求（session/tokens 群分支 +
    *  agents/system-prompt 带 conversationId） */
@@ -133,8 +132,8 @@ export function useConversationIdentity(props: ConversationViewProps) {
 
   // ── next-turn 排队座位键（DSH queue 姿势；per-conversation 核心态住 store
   //    座位实例轴——conversation:dock-widget × 'queue' × convId，
-  //    QueueDockHost 贡献与 ConversationView 同轴同实例〔useQueueSeat 并源
-  //    接线住视图〕；行级动作在贡献容器内编排）──
+  //    QueueDockHost 贡献与 ConversationView 同轴同实例（useQueueSeat 接线
+  //    住视图）；行级动作在贡献容器内编排）──
   // agentId 兜底与 headerAgentId 同规（singleAgentId 同款）：single 元数据
   // agentId 空 = 默认预设承载——直接回落 activeAgentId 在 single 视角下
   // 恒 null → 座位 store.agentId 恒 null → 行级 remove/steer 的 RPC 参数

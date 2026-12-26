@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 // ============================================================
-// channels-domain.test.ts —— 域行通道包对账（8.5c；cr-920 通道壳退役：
-// 对账对象 = packages/ac-client-ui-* 真身包的 ac.faces.web 声明）
+// channels-domain.test.ts —— 域行通道包对账
+// 对账对象 = packages/ac-client-ui-* 真身包的 ac.faces.web 声明。
 //
-// ① 26 域行 + 骨架 4 件 = 30 包词表稳定；
+// ① 域行 + 骨架 4 件 = 通道包词表稳定；
 // ② 每包 ac.faces.web 经 readChannelManifest（package 形态真路径）投影
 //    过 checkUiManifest；
 // ③ 说明符对账：client 源裸说明符 ⊆ 宿主模块表 ∪ 包依赖声明——宿主表
 //    面 = 外部化（importmap 解析宿主实例），依赖声明面 = 可打包进产物
-//    （非共享单例；R1 未声明依赖另有 check-deps 门）。
+//    （非共享单例；未声明依赖另有 check-deps 门）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -33,14 +33,14 @@ const webPackages = readdirSync(pkgRoot, { withFileTypes: true })
 const SKELETON4 = ['conversation', 'tool', 'settings', 'markdown-render'];
 const domainDirs = webPackages.filter((n) => !SKELETON4.includes(n));
 
-describe('8.5c / cr-920 · 30 通道包（真身包直构）', () => {
+describe('通道包词表（真身包直构）', () => {
   it('数量对账：域包 27 个（+ 骨架 4）', () => {
     expect(domainDirs.length).toBe(27);
     expect(webPackages.length).toBe(31);
   });
 
-  it('包词表稳定（cr-701 撤 catalog ui 声明行——对账面收敛为包自身）', () => {
-    // 27 域词表快照（cr-765 #4 新增 ask；cr-1605 新增 tickets；cr-1778 退役 run-nodes；cr-1959 新增 quota；防通道包增删漂移；装载面恒在 webui 行 boot graph）
+  it('包词表稳定（对账面 = 包自身 ac.faces.web 声明）', () => {
+    // 27 域词表快照（防通道包增删漂移；装载面恒在 webui 行 boot graph）
     expect(domainDirs.join(',')).toBe([
       'agents', 'ask', 'browser', 'desktop-storage', 'fs', 'goal', 'group', 'jobs', 'llm-pool',
       'onboarding', 'plugin-registry', 'quota', 'remote', 'run-code', 'runview',

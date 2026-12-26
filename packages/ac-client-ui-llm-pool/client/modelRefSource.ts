@@ -1,5 +1,5 @@
 // ============================================================
-// client/modelRefSource.ts —— 声明字段 model 型的池模型选项源（cr-1987 2026-12-24）
+// client/modelRefSource.ts —— 声明字段 model 型的池模型选项源
 //
 // settings 基座持插槽（modelRefOptions.ts：registerModelRefSource），本包持池知识——client
 // 行启动时注册一份。options = poolModelPickerOptions（按连接分组、品牌图标随行、首项「未设置」）

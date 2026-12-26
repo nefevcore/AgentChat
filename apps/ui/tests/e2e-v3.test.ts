@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // ============================================================
-// e2e-v3.test.ts —— webui-v3 切片①②验收（cr-929/930）
+// e2e-v3.test.ts —— webui-v3 行端到端（HTTP wire + 浏览器侧物化）
 //
 // ① todo 一件通：声明 → 装载（真包 link: → loader entry）→ wire（真
 //   HTTP）→ 物化（真 factory bundle fetch+eval → 种子词解析宿主实例）→
 //   席位渲染（ctx.plugin → slots 贡献）。真 ac-client-ui-todo 包 + 真
 //   build-channel v3 产物——全链无 mock（rpc wire 拒绝桩除外）。
-// ② 全量通（切片②）：真基座文档（apps/catalog/profile 30 行）→ 浏览器
-//   侧两段装载（ensure 到达 → 按序物化）+ 跨行共享经 <pkg>/client/api 种子（cr-1642）。
+// ② 全量通：真基座文档（apps/catalog/profile）→ 浏览器侧两段装载
+//   （ensure 到达 → 按序物化）+ 跨行共享经 <pkg>/client/api 种子。
 // ============================================================
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -60,11 +60,10 @@ let port = 0;
 
 beforeAll(async () => {
   // 产物就位（真构建器——本测自足，不依赖仓库预构建态）。
-  // cr-1642：单遍构建器是确定性的（同源码同字节同 rev——tests/build-determinism
-  // 锁定），故此处重建不再污染生产 rev（cr-1488「测试改写通道产物」根因消解）。
-  // cr-1386：**异步 execFile**，不是 spawnSync——同步调用会阻塞 worker 事件
-  // 循环，hookTimeout 对它无效（实测构建卡住让该 worker 死等 68.8 分钟、
-  // 拖垮整轮全量）。异步后 timeout 真正生效，失败带 stderr 便于定位。
+  // 单遍构建器是确定性的（同源码同字节同 rev——build-determinism.test.ts
+  // 锁定），故此处重建不污染生产 rev。
+  // 必须用异步 execFile 而非 spawnSync：同步调用阻塞 worker 事件循环，
+  // hookTimeout 对它失效；异步后 timeout 真正生效，失败带 stderr 便于定位。
   try {
     await execFileAsync(process.execPath, [join(repoRoot, 'apps/ui/scripts/build-channel.mjs')],
       { cwd: repoRoot, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
@@ -91,7 +90,7 @@ afterAll(async () => {
 
 const http = (p: string) => `http://127.0.0.1:${port}${p}`;
 
-describe('webui-v3 切片① · todo 一件通', () => {
+describe('webui-v3 · todo 一件通', () => {
   it('声明 → 装载 → wire → 物化 → 席位渲染', async () => {
     setActivePinia(createPinia());
 
@@ -124,7 +123,7 @@ describe('webui-v3 切片① · todo 一件通', () => {
   }, 60_000);
 });
 
-describe('webui-v3 切片② · 全量通（真基座文档 30 行）', () => {
+describe('webui-v3 · 全量通（真基座文档）', () => {
   it('浏览器侧全量行物化（两段装载 + 跨行共享经 client/api 种子）', async () => {
     const h2 = await bootHost(repoRoot + 'apps/catalog/profile', pathToFileURL(repoRoot).href);
     hosts.push(h2.svc as WebServerService);
@@ -133,7 +132,7 @@ describe('webui-v3 切片② · 全量通（真基座文档 30 行）', () => {
 
     const wire = await (await fetch(base + '/api/ui/wire')).json() as { rows: { id: string; isolated: boolean; entry?: string }[] };
     const loadable = wire.rows.filter((r) => !r.isolated && r.entry !== undefined).length;
-    expect(loadable).toBe(31); // 全量通前置：宿主侧 31 行全进 wire（cr-1778 退役 run-nodes；cr-1959 增 quota）
+    expect(loadable).toBe(31); // 全量通前置：宿主侧全部 31 行进 wire
 
     const result = await bootUiClientV3({
       fetchWire: async () => (await (await fetch(base + '/api/ui/wire')).json()) as never,
@@ -148,8 +147,8 @@ describe('webui-v3 切片② · 全量通（真基座文档 30 行）', () => {
     if (errs.length > 0) console.error('[e2e-v3 全量] err 行：', errs.map(([id]) => id).join(','));
     expect(ok).toBe(loadable);
 
-    // 等值验收（cr-930：SHA-256 清单对账——服务字节 = 构建期清单哈希）。
-    // 采样面 = entry 行（cr-936 起 wire 含纯样式 theme 行——无 entry 不在物化面）
+    // 等值对账：SHA-256 清单——服务字节 = 构建期清单哈希。
+    // 采样面 = entry 行（纯样式 theme 行无 entry，不在物化面）
     for (const row of wire.rows.filter((row2) => row2.entry !== undefined).slice(0, 3)) {
       const entryUrl = new URL(row.entry!, base);
       const manifestUrl = entryUrl.pathname.replace(/index\.js$/, 'manifest.json');

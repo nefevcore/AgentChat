@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 // ============================================================
-// seats-audit-v3.test.ts —— 30 通道全装运行时对账门 v3 承接（cr-937；
-// 承 cr-798 seats-boot-audit 旧链门——webui-v3 cutover 后按 wire 面重建）
+// seats-audit-v3.test.ts —— 通道全装运行时对账门（v3 wire 面）
 //
 // 与 seats-gate.test.ts（静态扫描门）互补的运行时门：全部通道行按
 // bootUiClientV3 真装载（jsdom），对账三轴：
 //   ① channel 零 err（装载逐条隔离语义下无失败行）；
 //   ② 词汇轴：wire 行声明的每个 seat = ctx.slots 已声明席位
 //     （声明缺席 = 词汇漂移——对齐旧门 declaredNotRegistered 面）；
-//   ③ 惰性轴：全装载终态 pendingInjects 为空（cr-798——slots.inject
+//   ③ 惰性轴：全装载终态 pendingInjects 为空（slots.inject
 //     挂起 = 声明方行缺席/未装载，非合法 deferred）。
 // registeredNotDeclared 轴由构造保证（register 遇未声明席位即抛），不设断言。
 // ============================================================
@@ -42,7 +41,7 @@ function wireRows(): WireRow[] {
   return rows;
 }
 
-describe('cr-937 · 30 通道全装运行时对账（v3 wire 面）', () => {
+describe('30 通道全装运行时对账（v3 wire 面）', () => {
   it('全行 bootUiClientV3 真装载 → 三轴零漂移', async () => {
     setActivePinia(createPinia());
     const rows = wireRows();

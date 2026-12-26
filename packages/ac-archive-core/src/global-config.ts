@@ -1,19 +1,19 @@
 // ============================================================
-// global-config.ts —— 全局配置声明（cr-1684 2026-12-10）
+// global-config.ts —— 全局配置声明
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
 // 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
 // 宿主 config/schema RPC → 设置面板泛化渲染（组 section 路由到域节 / 缺省通用；
 // 面板不写死键清单）。本模块的组落「记忆归档」节——节声明 globalConfigSections
-// 随组同居（cr-1757）。
+// 随组同居。
 // 纪律：本模块只做 type 导入与引实现侧常量（构建期 gen 链直接 import
 // ——被引模块须纯数据/纯库、无装载副作用）；缺省值即实现兜底常量本体。
 // ============================================================
 import type { GlobalConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { ASSUMED_MODEL_WINDOW_TOKENS, BUCKET_DEFAULTS, BUCKET_SETTING_KEYS, DEFAULT_ARCHIVE_BUDGETS } from './index.ts';
-import { DEFAULT_IDLE_COMPACT } from './idle-compact.ts'; // cr-1989：空闲压缩缺省（纯常量，经 index 再导出亦可——直引避免 gen 链多走一跳）
+import { DEFAULT_IDLE_COMPACT } from './idle-compact.ts'; // 空闲压缩缺省（纯常量，经 index 再导出亦可——直引避免 gen 链多走一跳）
 
-/** 面板落点节（cr-1757）：记忆归档——实例级预算归域节，通用只留跨域项 */
+/** 面板落点节：记忆归档——实例级预算归域节，通用只留跨域项 */
 export const globalConfigSections: GlobalConfigSection[] = [
   { id: 'archive', label: '记忆归档', order: 16, description: '会话上下文超限时自动归档为摘要的预算——全体 Agent 的全局打底值，Agent 设置可单独覆盖。' },
 ];
@@ -52,16 +52,16 @@ export const globalConfig: GlobalConfigGroup[] = [
         description: '机制桶：群聊内每个成员流的上下文上限——群消息 ×N 成员各自 run，纯机制成本。' },
       { ...budget(BUCKET_SETTING_KEYS.reception, '接待会话上下文上限（token）', BUCKET_DEFAULTS.reception, false),
         description: '机制桶：入向通道判定会话的上下文上限。' },
-      // cr-1989：空闲压缩四参数——窗口 [afterMin, afterMin + windowMin) 有界；只在缓存仍热时整理才省
+      // 空闲压缩四参数——窗口 [afterMin, afterMin + windowMin) 有界；只在缓存仍热时整理才省
       {
         key: 'settings.archive.idleCompactEnabled',
         label: '空闲时趁缓存未过期压缩',
         type: 'boolean',
         default: DEFAULT_IDLE_COMPACT.enabled,
-        description: '大会话空闲到「空闲多少分钟后压缩」时自动发起一次归档整理——此时供应商的前缀缓存（实测空闲保留 51–78 分钟）仍热，整理轮的全文读取按缓存价计；整理后下一次对话只付新前缀的未命中，而不是整段会话。关闭 = 只在上下文超阈值时归档。',
+        description: '大会话空闲到「空闲多少分钟后压缩」时自动发起一次归档整理——此时供应商的前缀缓存（空闲保留约 51–78 分钟）仍热，整理轮的全文读取按缓存价计；整理后下一次对话只付新前缀的未命中，而不是整段会话。关闭 = 只在上下文超阈值时归档。',
       },
       { ...budget('idleCompactAfterMin', '空闲多少分钟后压缩（分）', DEFAULT_IDLE_COMPACT.afterMin, false, 1),
-        description: '会话最近一次收束后空闲满本分钟数即发起整理（缺省 45——实测保留下界 51 分，45 起探、6 分窗在 51 前收口，cr-1990）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。' },
+        description: '会话最近一次收束后空闲满本分钟数即发起整理（缺省 45——供应商前缀缓存空闲保留下界 51 分，45 起、6 分窗在 51 前收口）。只在随后的「压缩窗口」内触发，出窗不再补做（缓存已过期，整理不再省钱）。' },
       { ...budget('idleCompactWindowMin', '压缩窗口（分）', DEFAULT_IDLE_COMPACT.windowMin, false, 1), min: 1,
         description: '空闲满起始分钟后的触发窗口长度：窗口 [起始, 起始 + 窗口) 内每分钟检查一次、至多发起一次整理；超过窗口的会话不再触发，等下一次对话收束重新计时。' },
       { ...budget('idleCompactMinTokens', '空闲压缩的会话大小门槛（token）', DEFAULT_IDLE_COMPACT.minTokens, false, 1_000),

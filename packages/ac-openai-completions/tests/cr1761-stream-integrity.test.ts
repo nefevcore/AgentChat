@@ -1,7 +1,6 @@
-// cr-1761：LLM 流服务端中途截断的识别——适配器层
-// 背景（2026-12-15 实锤）：GLM 在 HTTP 200 的 SSE 流中途终止推理（流 EOF 无停因 /
-// 流内 error 对象 / 非标准 finish_reason），此前 mapChunk 静默丢弃、聚合器无感知，
-// run 以 completed 收束并投递空终稿。
+// LLM 流服务端中途截断的识别——适配器层
+// GLM 在 HTTP 200 的 SSE 流中途终止推理（流 EOF 无停因 / 流内 error 对象 /
+// 非标准 finish_reason）：需与正常收束区分，否则 run 以 completed 收束并投递空终稿。
 import { describe, it, expect } from 'vitest';
 import { OpenAICompletions } from '../src/index';
 
@@ -24,8 +23,8 @@ function jsonFetch(respond: () => Response): typeof fetch {
   return (async () => respond()) as unknown as typeof fetch;
 }
 
-describe('cr-1761 流完整性（OpenAI 兼容 completions）', () => {
-  it('流内顶层 error 对象（无 choices）→ 抛错（此前静默丢弃 → 残缺流被当 completed）', async () => {
+describe('流完整性（OpenAI 兼容 completions）', () => {
+  it('流内顶层 error 对象（无 choices）→ 抛错（残缺流不得被当 completed）', async () => {
     const client = new OpenAICompletions({
       fetchImpl: jsonFetch(() => sseResponse([
         JSON.stringify({ choices: [{ delta: { reasoning_content: '想了一段' } }] }),
@@ -47,7 +46,7 @@ describe('cr-1761 流完整性（OpenAI 兼容 completions）', () => {
     const client = new OpenAICompletions({
       fetchImpl: jsonFetch(() => sseResponse([
         JSON.stringify({ choices: [{ delta: { reasoning_content: '思考到一半' } }] }),
-        // 流直接结束：无 finish_reason、无 usage、无 [DONE]——GLM 截断实锤形态
+        // 流直接结束：无 finish_reason、无 usage、无 [DONE]（GLM 截断形态）
       ])),
     });
     const result = await client.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }] });

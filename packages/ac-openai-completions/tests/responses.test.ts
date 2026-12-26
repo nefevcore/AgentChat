@@ -1,6 +1,6 @@
 // ============================================================
 // ac-openai-completions Responses API 线格式测试（api:'responses'，
-// 2026-09-10 扩展——对齐 DSH/pi-ai 的 openai-responses 面）：
+// 对齐 DSH/pi-ai 的 openai-responses 面）：
 // 请求构建（input 序/工具扁平/参数改名）· 事件流映射（delta/工具调用/
 // 收尾 usage）· output_item.done 兜底 · probeVision Responses 形状
 // ============================================================

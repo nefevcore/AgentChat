@@ -1,22 +1,21 @@
 // ============================================================
-// auto-title.ts —— 会话自动命名行（cr-672）
+// auto-title.ts —— 会话自动命名行
 //
-// 问题：preview 的会话标题此前只有「宿主按账本首行截断」一条派生面——
-// 首条消息原样变标题（多条会话重名「继续 AgentChat preview 轨…」；定时
-// 唤醒类会话直接拿到触发词与 DSML 残片）。主线的自动命名（LLM 一句概括）
-// 在重建里缺席。
+// 问题：宿主派生面只有「按账本首行截断」一条标题来源——首条消息原样变标题
+// （多条会话重名「继续 AgentChat preview 轨…」；定时唤醒类会话直接拿到触发词
+// 与 DSML 残片）。本行补上 LLM 一句概括的自动命名。
 //
-// 机制归位：标题生成要 LLM（llm/llm-pool 行只住壳）＋ 标题写权归宿主
+// 标题生成要 LLM（llm/llm-pool 行只住壳）＋ 标题写权归宿主
 // singles 行（session.json 单写者）——故本行是观察型壳行：
 //   loop/run-started   暂存（路由终值 model/provider + 首条用户消息）
 //   loop/after-step    首个完成步 → 结合 Agent 首步思考/正文生成（标题
 //                      概括「这轮在谈什么」；工具轮里用户消息常只是「继续」）
-//   标题模型（cr-1981 / cr-1987）：声明单元 auto-title 的 model（`name@model` 引用，
+//   标题模型：声明单元 auto-title 的 model（`name@model` 引用，
 //                      工作区 > Agent > 全局，aux-model.ts）> 暂存的 run 路由模型；配置了的
 //                      模型连接池解析不到 → warn + 回落（装饰性面 fail-soft）
 
-//   → title.set 服务帧（cr-1175）→ 宿主 singles 行 write-if-absent
-//     + 前端 live 通知（D7——§4.5）
+//   → title.set 服务帧→ 宿主 singles 行 write-if-absent
+//     + 前端 live 通知
 //   loop/after-run     兜底（run 夭折/无步完成 → 截断回落，会话不留无名列）
 //
 // 幂等三面：宿主 write-if-absent（用户手改/fork 继承的标题不被覆盖）；
@@ -31,8 +30,8 @@ import type { Context, Plugin } from '@agentchat/cordis';
 import { DATE_SNAPSHOT_PREFIX, cleanTitle, fallbackTitle, isArchiveReviewRun, titlePrompt } from 'ac-core-utils';
 import { isSingleSessionId, readSessionTitle } from 'ac-ledger';
 import type { LoopRunRequest, LoopStepRecord } from 'ac-agent-loop';
-import { sessionOriginOf } from 'ac-agents'; // 会话身份归一（cr-1889：存量 'viewer' 读侧同 direct）
-import { settingLayers } from 'ac-agents-core'; // 设置分层读取器（标题模型三层取数，cr-1981）
+import { sessionOriginOf } from 'ac-agents'; // 会话身份归一（存量 'viewer' 读侧同 direct）
+import { settingLayers } from 'ac-agents-core'; // 设置分层读取器（标题模型三层取数）
 import { AUTO_TITLE_UNIT, resolveAuxModel, RUN_MODEL_LAYER, type AuxModelRef } from './aux-model.ts';
 
 /** 行配置（boot 装配参数） */
@@ -88,8 +87,8 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
         }
       };
 
-      /** 标题落盘请求（cr-1175 批 2 迁服务帧 title.set request 档——Q3 裁决；
-       *  每次独立连接发毕即关，cr-656 同款防换代死连接） */
+      /** 标题落盘请求（服务帧 title.set request 档，要回执；
+       *  每次独立连接发毕即关，防宿主换代后留着死连接） */
       const deliver = async (conversationId: string, title: string): Promise<void> => {
         const { IpcClient } = await import('ac-envelope-core');
         const client = new IpcClient();
@@ -102,7 +101,7 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
       };
 
       /**
-       * 标题模型（cr-1981 / cr-1987）：声明单元 auto-title 的 model（`name@model` 引用，
+       * 标题模型：声明单元 auto-title 的 model（`name@model` 引用，
        * 工作区 > Agent > 全局，resolveAuxModel）> 暂存的 run 路由模型。配置了的模型连接池解析不到
        * provider（未登记 / 连接已删）→ warn + 回落——标题是装饰性面，不放大为失败。
        * 每次 fire 现读（配置轴 = 文件 / config 服务，与设置链其他消费方同款不缓存）。
@@ -151,15 +150,14 @@ export function makeAutoTitleRow(options: AutoTitleRowOptions): Plugin {
       const stage = (request: LoopRunRequest): void => {
         const sid = request.conversationId;
         if (options.postOfficeAddress === undefined || sid === undefined || sid === '') return;
-        if (!isSingleSessionId(sid)) return; // 只命名 singles 会话（cr-1179）：注入自会话/对桶键的 user run 非此形，title.set 必被宿主词汇锁拒收
+        if (!isSingleSessionId(sid)) return; // 只命名 singles 会话：注入自会话/对桶键的 user run 非此形，title.set 必被宿主词汇锁拒收
         if (settled.has(sid) || staged.has(sid)) return;
         if (isArchiveReviewRun(request.meta)) return; // 机制 run 不是用户对话
-        // 命名判据（cr-1238 B5 → cr-1889 改读会话身份 + 本轮说话人；run-origin-vocabulary
-        // §2.6）：会话身份 ∈ {direct, 缺席}（存量 / 首信尚未固化）∧ 本轮 source=user（用户
-        // 在说）。任务会话（task）/ 判定会话（inbound）恒静音——标题归任务视图 / 判定不命名
-        //（cr-1368 B4.6）；机制轮（timer / goal / archive …）source=event 静音。此前读
-        // request.origin 且被会话身份压顶：压顶撤销后若不改读，任务会话里运营者说话会被
-        // 起名（H4）。
+        // 命名判据（run-origin-vocabulary §2.6）：会话身份 ∈ {direct, 缺席}（存量 /
+        // 首信尚未固化）∧ 本轮 source=user（用户在说）。任务会话（task）/ 判定会话
+        //（inbound）恒静音——标题归任务视图 / 判定不命名；机制轮（timer / goal /
+        // archive …）source=event 静音。必须读会话身份而非 request.origin——否则任务
+        // 会话里运营者说话会被起名。
         const sessionOrigin = sessionOriginOf(request.sessionOrigin);
         if (sessionOrigin !== undefined && sessionOrigin !== 'direct') return;
         if (request.source !== 'user') return;

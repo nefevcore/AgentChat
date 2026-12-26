@@ -1,5 +1,5 @@
 // ============================================================
-// events.ts —— 子 Agent 域事件目录（声明合并，零运行时；cr-677）
+// events.ts —— 子 Agent 域事件目录（声明合并，零运行时）
 //
 // 谁 emit 谁声明：subagents/updated 的分发方是本包的
 // ShellSubagentService（spawn/send/stop/delete/onExit 发射点）。
@@ -40,7 +40,7 @@ declare module '@agentchat/cordis' {
      */
     'subagents/updated'(info: SubagentUpdatedInfo, action: 'spawned' | 'started' | 'settled' | 'timeout' | 'stopped' | 'removed'): void;
     /**
-     * 子 Agent 发起提问（emit，cr-730）——盘 watch 发现新 pending ask 时
+     * 子 Agent 发起提问（emit）——盘 watch 发现新 pending ask 时
      * 发射（注入父会话之前）：载荷 = 子域 pending 提问投影。测试/面板徽章
      * 消费面；正文注入归 ShellSubagentService 自身（steer/deliver）。
      * @mode emit
@@ -48,7 +48,7 @@ declare module '@agentchat/cordis' {
      */
     'subagents/ask'(asking: { childId: string; interactionId: string; questions: Array<{ question: string; options: string[]; multi?: true }> }): void;
     /**
-     * 票面变更通知（emit，cr-1976）：ShellSubagentService 在 TicketStore 每次落盘后发射（persist 单点——
+     * 票面变更通知（emit）：ShellSubagentService 在 TicketStore 每次落盘后发射（persist 单点——
      * 对账补结 / 等人出账等账面修正同样上报）。载荷只做触发器（lead / 票 / 变更种类），票体权威值由
      * 宿主 tasks/list | tasks/get 盘直读；壳 boot 旁带成 event 帧直通前端（面板帧驱动重拉）。
      * @mode emit

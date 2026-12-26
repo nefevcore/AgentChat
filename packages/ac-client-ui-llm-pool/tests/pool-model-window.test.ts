@@ -1,8 +1,8 @@
 // ============================================================
 // ac-client-ui-llm-pool/tests/pool-model-window.test.ts —— 模型上下文
-// 窗口元数据（cr-1881，cr-1876 后续）：归一保留 contextWindow / 读取归并
+// 窗口元数据：归一保留 contextWindow / 读取归并
 // （既有元数据保留、端点窗口补缺、手配不覆盖）/ 徽章格式化 / probe 回包；
-// 表单 DOM：窗口徽章内联编辑 + 保存不丢窗口（此前保存池表单会抹掉手配窗口）
+// 表单 DOM：窗口徽章内联编辑 + 保存不丢窗口
 // ============================================================
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';

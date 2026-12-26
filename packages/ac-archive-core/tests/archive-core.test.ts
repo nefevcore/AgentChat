@@ -48,7 +48,7 @@ describe('ac-archive-core 估算与阈值', () => {
     expect(estimateMessagesTokens([{ content: '' }, { content: null }])).toBe(0);
   });
 
-  it('resolveArchiveBudgets（cr-1548/1549/1556）：会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省', () => {
+  it('resolveArchiveBudgets：会话级 → 机制桶档键（Agent → 全局 → 档缺省）→ maxContextTokens（Agent → 全局）→ 行缺省', () => {
     const settings = { maxContextTokens: 800_000, archiveTokenRatio: 0.5, maxSelfContextTokens: 100 };
     // settings 缺席 = 行缺省
     expect(resolveArchiveBudgets(undefined, 'x~y', 'alpha')).toEqual(DEFAULT_ARCHIVE_BUDGETS);
@@ -62,14 +62,14 @@ describe('ac-archive-core 估算与阈值', () => {
     expect(resolveArchiveBudgets(settings, 'alpha~alpha', 'alpha', undefined, 50).maxContextTokens).toBe(50);
     // 非法值回落（字符串 maxContextTokens 回行缺省）
     expect(resolveArchiveBudgets({ maxContextTokens: 'x' }, 'c-uuid', 'alpha').maxContextTokens).toBe(DEFAULT_ARCHIVE_BUDGETS.maxContextTokens);
-    // cr-1754 maxDigestChars：Agent 层覆盖、非法值回行缺省、无会话级与档口径（自会话桶同吃）
+    // maxDigestChars：Agent 层覆盖、非法值回行缺省、无会话级与档口径（自会话桶同吃）
     expect(DEFAULT_ARCHIVE_BUDGETS.maxDigestChars).toBe(24_000);
     expect(resolveArchiveBudgets({ maxDigestChars: 5_000 }, 'alpha~alpha', 'alpha').maxDigestChars).toBe(5_000);
     expect(resolveArchiveBudgets({ maxDigestChars: 'x' }, 'c-uuid', 'alpha').maxDigestChars).toBe(DEFAULT_ARCHIVE_BUDGETS.maxDigestChars);
   });
 
-  it('cr-1556 机制桶三档：group（gid~member 名册判定）/ reception（登记面判定）/ self（键面）——档键 Agent 层 → 全局层 → 档缺省 120K', () => {
-    // 三档缺省同值 12 万（此前自会话独享 40 万）
+  it('机制桶三档：group（gid~member 名册判定）/ reception（登记面判定）/ self（键面）——档键 Agent 层 → 全局层 → 档缺省 120K', () => {
+    // 三档缺省同值 12 万
     expect(DEFAULT_SELF_CONTEXT_TOKENS).toBe(120_000);
     expect(DEFAULT_GROUP_CONTEXT_TOKENS).toBe(120_000);
     expect(DEFAULT_RECEPTION_CONTEXT_TOKENS).toBe(120_000);
@@ -99,21 +99,21 @@ describe('ac-archive-core 估算与阈值', () => {
     expect(resolveArchiveBudgets(undefined, 'g-1~beta', 'beta').maxContextTokens).toBe(DEFAULT_ARCHIVE_BUDGETS.maxContextTokens);
   });
 
-  it('cr-1556 全局层（config.json settings.archive）：常规会话 maxContextTokens / ratio / keep 全局打底、Agent 覆盖', () => {
+  it('全局层（config.json settings.archive）：常规会话 maxContextTokens / ratio / keep 全局打底、Agent 覆盖', () => {
     const global = { maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05 };
     // 只有全局层
     expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, global)).toEqual({ maxContextTokens: 600_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05, maxDigestChars: DEFAULT_ARCHIVE_BUDGETS.maxDigestChars });
     // Agent 层覆盖全局层同名键，其余沿全局
     expect(resolveArchiveBudgets({ maxContextTokens: 100_000 }, 'user~alpha', 'alpha', undefined, undefined, global))
       .toEqual({ maxContextTokens: 100_000, archiveTokenRatio: 0.4, keepRecentRatio: 0.05, maxDigestChars: DEFAULT_ARCHIVE_BUDGETS.maxDigestChars });
-    // cr-1754 maxDigestChars 全局层打底、Agent 层覆盖
+    // maxDigestChars 全局层打底、Agent 层覆盖
     expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, { maxDigestChars: 9_000 }).maxDigestChars).toBe(9_000);
     expect(resolveArchiveBudgets({ maxDigestChars: 7_000 }, 'user~alpha', 'alpha', undefined, undefined, { maxDigestChars: 9_000 }).maxDigestChars).toBe(7_000);
     // 都缺席 = 行缺省
     expect(resolveArchiveBudgets(undefined, 'user~alpha', 'alpha', undefined, undefined, undefined)).toEqual(DEFAULT_ARCHIVE_BUDGETS);
   });
 
-  it('archiveMaxTokensOfConvSettings（cr-1549）：conv-settings 字符串值解析——非有限正数 = 未设', () => {
+  it('archiveMaxTokensOfConvSettings：conv-settings 字符串值解析——非有限正数 = 未设', () => {
     expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: '120000' })).toBe(120_000);
     expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: ' 300 ' })).toBe(300);
     expect(archiveMaxTokensOfConvSettings({ archiveMaxContextTokens: 120000 })).toBe(120_000);
@@ -212,10 +212,9 @@ describe('ac-archive-core 去重与分割', () => {
 });
 
 // ============================================================
-// 回放口径估算（2026-09-04 事故回归）：replayTrajectory 缺省 true 后
-// LLM 上下文含 viewer 自有 steps 轨迹展开（实测 196K），content-only
-// 估算只见 4.3K → 归档阈值/水位恒判"无需移出"——估算必须镜像 history()
-// 的注入形状
+// 回放口径估算：LLM 上下文含 viewer 自有 steps 轨迹展开（196K），
+// content-only 估算只见 4.3K → 归档阈值/水位恒判"无需移出"——估算必须
+// 镜像 history() 的注入形状
 // ============================================================
 describe('ac-archive-core 回放口径估算', () => {
   /** 轨迹行：正文 zh(10)，两步（首步带 bash 调用 + reasoning，末步 = 正文） */
@@ -240,7 +239,7 @@ describe('ac-archive-core 回放口径估算', () => {
   });
 
   it('replayTokensOf：partial 行按补记齐全与否分流（与 history() 同判）', () => {
-    // 工具结果补记齐全 → 视同普通轨迹行回放（中断 run 已见前缀，2026-09-04）
+    // 工具结果补记齐全 → 视同普通轨迹行回放（中断 run 已见前缀）
     expect(replayTokensOf({ ...trajRow, partial: true }, 'a')).toBe(45);
     // 悬空 tool_calls（结果缺失）→ 跳过计 0（破坏 provider 消息序的不回放）
     const dangling: ArchiveMessage = {
@@ -255,7 +254,7 @@ describe('ac-archive-core 回放口径估算', () => {
   });
 
   it('replayTokensOf：空 content 的 agent 行——viewer 带 steps 即保留展开（中断/max-steps 收束行），否则计 0', () => {
-    // 事故形态：正文空、轨迹大（实测 448KB steps vs 1 万字符 content）——
+    // 典型形态：正文空、轨迹大（448KB steps vs 1 万字符 content）——
     // 计 0 会让含中断 run 历史的会话阈值恒不触发、归档恒 0 移出
     expect(replayTokensOf({ role: 'agent', agent_id: 'a', content: '   ', steps: trajRow.steps }, 'a')).toBe(45);
     // 无 steps（或非 viewer 行）不展开 → 0
@@ -270,7 +269,7 @@ describe('ac-archive-core 回放口径估算', () => {
     expect(replayTokensOf(ev)).toBe(6);
   });
 
-  it('replayTokensOf：subcall 平铺卡不计（cr-760 估算口径 = 注入口径）', () => {
+  it('replayTokensOf：subcall 平铺卡不计（估算口径 = 注入口径）', () => {
     // run_code 宿主调用对计入；程序内子调用（subcall 卡）不进回放注入——不计
     const host: ArchiveMessage = {
       role: 'agent', agent_id: 'a', content: '',
@@ -299,7 +298,7 @@ describe('ac-archive-core 回放口径估算', () => {
     expect(estimateReplayTokens(ms, 'a')).toBe(6); // 缺省不重复计
   });
 
-  it('replayTokensOf：context 行按投递目标视点过滤（对齐 history() 双角色——cr-424 修复锚）', () => {
+  it('replayTokensOf：context 行按投递目标视点过滤（对齐 history() 双角色）', () => {
     // journal-inject 机制行主流载体：发给 b 的技能注入正文不进 a 的注入形状
     const inject: ArchiveMessage = { role: 'context', agent_id: 'b', content: zh(10) };
     expect(replayTokensOf(inject, 'a')).toBe(0);
@@ -317,7 +316,7 @@ describe('ac-archive-core 回放口径估算', () => {
       },
       { role: 'user', content: zh(10), message_id: 'm3' },
     ];
-    // 旧行为（事故形态）：content 18 ≤ 30 → 全保留、0 移出
+    // content-only 口径：content 18 ≤ 30 → 全保留、0 移出
     expect(splitForArchive(ms, budgets, null).archive).toHaveLength(0);
     // 回放口径：m2 展开 68（6+2+60）超水位 ×1.5 → m1/m2 移出、尾部留 m3
     const split = splitForArchive(ms, budgets, null, { viewer: 'a' });
@@ -326,7 +325,7 @@ describe('ac-archive-core 回放口径估算', () => {
   });
 });
 
-describe('ac-archive-core 模型上下文窗口（cr-1876：归档预算的物理上限面）', () => {
+describe('ac-archive-core 模型上下文窗口（归档预算的物理上限面）', () => {
   it('contextOverflowOf：逐家网关的超限文案识别 + 窗口 / 请求量解析；非超限 400 不命中', () => {
     // OpenAI / DeepSeek / vLLM：窗口 + 请求量
     expect(contextOverflowOf('LLM HTTP 400: This model\'s maximum context length is 128000 tokens. However, you requested 150000 tokens. Please reduce your prompt or output tokens.'))

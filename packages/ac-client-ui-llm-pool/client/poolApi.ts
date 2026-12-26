@@ -1,24 +1,19 @@
 // ============================================================
 // ac-client-ui-llm-pool/client/poolApi.ts —— Provider 池数据面
-//（M29 P1-3d 自 settings/api.ts 归域迁入——T3「数据面跟域走」：
-// 视图已随行（PoolManager/Host），数据面随视图归位。2026-09-11 行拆分：
-// 原 savePoolDomain 联合域收窄为 llmProviders——searchProviders 写面
-// 拆往 ac-client-ui-search-pool/searchPoolApi。2026-09-11 语义归位：
-// 模型发现/池模型归一化面自 ui-agents/rosterApi 迁入——原 M29 P1-3b
-// 按「名义消费者」误归 agent 面，实为池域词汇〔llm/models RPC +
-// llmProviders 发现缓存〕；消费方换源后依赖方向正置为
-// agents/conversation → llm-pool。）
 //
 // 形态：rpc 必传（消费组件经 rpc 契约面 + seam 取用）。池【读取】
-// （getPools = config/get 白名单域合成）与 schema 引擎留守 settings
+//（getPools = config/get 白名单域合成）与 schema 引擎留守 settings
 //（全局配置域 + 通用 kit）；此处收【写/探测/发现】面。
+// 模型发现 / 池模型归一化是池域词汇（llm/models RPC + llmProviders 发现
+// 缓存），依赖方向为 agents/conversation → llm-pool；搜索引擎池写面住
+// ac-client-ui-search-pool/searchPoolApi。
 // ============================================================
 
 import { callGuarded } from 'ac-client-ui-settings/client/api';
 
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 
-/** 模型池定向保存（PoolManager 即时落盘——不再等底部「保存配置」全量保存；
+/** 模型池定向保存（PoolManager 即时落盘——不等底部「保存配置」全量保存；
  *  api_key 侧信道语义在服务端 config/set：掩码=不动 / ''=删〔locked 守卫
  *  保留〕/ 新值=存；warnings 经 callGuarded toast） */
 export async function saveLlmPoolDomain(
@@ -30,12 +25,12 @@ export async function saveLlmPoolDomain(
 
 /** 删除 Provider 连接凭据（pool:<name>）——删除连接条目时必须同步调用，
  *  否则内置种子名的 /models 发现回写会凭残留凭据"复活"已删条目；目标
- *  locked（在盘不可解密）时服务端保留不删（cr-310）并 warnings 提示 */
+ *  locked（在盘不可解密）时服务端保留不删并 warnings 提示 */
 export async function deleteLlmPoolCredential(name: string, rpc: Rpc): Promise<void> {
   await callGuarded('llm/pool-credential', { name, value: '' }, rpc);
 }
 
-/** 连接引用扫描（cr-99 引用完整性）：引用该连接的 Agent 清单（删除/改名
+/** 连接引用扫描（引用完整性）：引用该连接的 Agent 清单（删除/改名
  *  前消费——静默断路变可见决策）。后端 llm/pool-references（agents 名册扫描）。 */
 export async function fetchPoolReferences(
   name: string,
@@ -46,7 +41,7 @@ export async function fetchPoolReferences(
 }
 
 /** 发现面回包（llm/probe-models | llm/models）：models = 裸名清单（既有消费方
- *  口径）；modelMeta = 端点暴露的上下文窗口（cr-1881——端点未暴露的协议为空） */
+ *  口径）；modelMeta = 端点暴露的上下文窗口（端点未暴露的协议为空） */
 export interface PoolDiscovery {
   models: string[];
   /** 索引取值显式含 undefined（按名查端点未暴露的模型 = undefined） */
@@ -55,8 +50,8 @@ export interface PoolDiscovery {
 
 /** 免注册连接探测（新建弹窗"填 Key 即读清单"）：连接参数直调协议清单端点
  *  （后端本地代理，不经注册面——保存前可用；不写缓存）。protocol 缺省
- *  openai-compat（cr-39 协议多态）；authHeader / headers 随草稿透传
- *  （Azure api-key 形态 / 网关自定义头，cr-1881）。 */
+ *  openai-compat；authHeader / headers 随草稿透传
+ *  （Azure api-key 形态 / 网关自定义头）。 */
 export async function probeLlmModels(
   conn: { baseUrl: string; apiKey: string; protocol?: string; authHeader?: string; headers?: Record<string, string> },
   rpc: Rpc,
@@ -88,14 +83,13 @@ export async function probeLlmVision(
   return { results: r.results ?? {} };
 }
 
-// ── 池模型元数据与发现面（2026-09-11 自 ui-agents/rosterApi 迁入——语义
-//    归位：模型发现/池条目 models 归一化是池域词汇，Agent 面与池管理面
-//    共消费；原 fetchAgentModels 更名 fetchPoolModels） ──
+// ── 池模型元数据与发现面（模型发现 / 池条目 models 归一化是池域词汇，
+//    Agent 面与池管理面共消费） ──
 
 /** 模型能力元数据条目（与后端 PoolModelEntry 同形）；manual = 手工新增
  *  （端点不暴露 /models 清单时手工加的模型 id——发现刷新不冲掉）；
- *  contextWindow = 上下文窗口 token 数（cr-1876 归档预算钳位的事实来源——读取
- *  清单时端点暴露则自动回填〔cr-1881〕，未暴露可手填；正整数才收） */
+ *  contextWindow = 上下文窗口 token 数（归档预算钳位的事实来源——读取
+ *  清单时端点暴露则自动回填，未暴露可手填；正整数才收） */
 export interface PoolModelMeta {
   model: string;
   vision?: true;
@@ -138,8 +132,8 @@ export function poolModelHasMeta(e: PoolModelMeta): boolean {
 }
 
 /**
- * 发现结果并入既有清单（「读取模型」的归一点；cr-1580 合并语义 + cr-1881 窗口
- * 回填）：既有项元数据原样保留，未声明窗口而端点暴露 → 补入（手配不被端点值
+ * 发现结果并入既有清单（「读取模型」的归一点，窗口回填）：既有项元数据
+ * 原样保留，未声明窗口而端点暴露 → 补入（手配不被端点值
  * 覆盖）；端点新名字带窗口落对象形态、不带落裸名。keepExisting = 既有清单整表
  * 保留（注册路径的缓存回写：手工条目 / 已下架模型不丢）；false = 以端点清单为
  * 准（表单草稿：下架即移出，手工条目仍保留）。
@@ -179,7 +173,7 @@ export function formatContextWindow(n: number): string {
 /** 连接默认模型解析（与后端 defaultPoolConnection 单口径）：defaultModel
  *  优先 → 旧别名形态 entry.model → models 可见清单降序首项（≈命名最新，
  *  hidden 跳过）；无可解析模型 → undefined。Agent 面切换 Provider 的落点
- *  与「当前生效」摘要共用（cr-312：切 Provider 摘要不更新的根因修复） */
+ *  与「当前生效」摘要共用（防切 Provider 后摘要不更新） */
 export function poolDefaultModel(entry: unknown): string | undefined {
   if (!entry || typeof entry !== 'object') return undefined;
   const e = entry as { defaultModel?: unknown; model?: unknown; models?: unknown };
@@ -204,7 +198,7 @@ export async function fetchPoolModels(
 }
 
 /** 模型菜单分组（连接 × 发现清单——ChatInput 模型菜单、设置「默认会话设置」节与
- *  Agent 设置模型行共用的选项形态；icon = provider 品牌 logo，cr-203） */
+ *  Agent 设置模型行共用的选项形态；icon = provider 品牌 logo） */
 export interface PoolModelGroup {
   name: string;
   icon?: string;
@@ -233,17 +227,17 @@ export function poolModelGroups(pools: unknown): PoolModelGroup[] {
   return out;
 }
 
-/** 表单单下拉的平铺选项（cr-1722：连接 × 模型双下拉合并为按连接分组的单下拉——
+/** 表单单下拉的平铺选项（连接 × 模型合并为按连接分组的单下拉——
  *  kit Select 选项形态；分组随行：group 只在组首项带，Select 在组名变化处画组标题，
  *  调用方在组首项之前插入的同类项带上同一 group 名即并入同组） */
 export interface PoolModelSelectOption {
   /** name@model 单值引用（与输入栏模型菜单同引用形态） */
   value: string;
-  /** 显示文案 = `name@model` 全形（cr-1987 用户裁决：同一模型登记在多个连接时，光看模型名
+  /** 显示文案 = `name@model` 全形（同一模型登记在多个连接时，光看模型名
    *  无法一眼区分——组标题只在组首画，平铺后更不可辨；所有模型选择控件统一此形）。
-   *  cr-1999 起全形只作触发器文案 / title / aria，弹层选项行按 prefix 分段渲染 */
+   *  全形只作触发器文案 / title / aria，弹层选项行按 prefix 分段渲染 */
   label: string;
-  /** label 的前导弱化段（= `name@`，cr-1999）：弹层行画成 text-3 可缩省略段，其后 label
+  /** label 的前导弱化段（= `name@`）：弹层行画成 text-3 可缩省略段，其后 label
    *  剩余部分（模型名）不缩——窄弹层下省略只吃连接段，模型名始终完整（连接已由组标题 +
    *  品牌图标标出，模型名才是行内唯一区分信息） */
   prefix?: string;
@@ -264,7 +258,7 @@ export function poolModelSelectOptions(groups: PoolModelGroup[]): PoolModelSelec
   })));
 }
 
-/** 模型引用的读出文案（cr-1987 统一 name@model 形）：'p@m' 原样；'p@' → 'p@连接默认'；裸名原样 */
+/** 模型引用的读出文案（统一 name@model 形）：'p@m' 原样；'p@' → 'p@连接默认'；裸名原样 */
 export function poolModelRefLabel(ref: string): string {
   const at = ref.indexOf('@');
   if (at < 0) return ref;
@@ -273,7 +267,7 @@ export function poolModelRefLabel(ref: string): string {
   return model ? ref : `${pool}@连接默认`;
 }
 
-/** 「模型」单下拉的完整选项表（cr-1723：Agent 设置模型行与新建 Agent 弹窗共用）：
+/** 「模型」单下拉的完整选项表（Agent 设置模型行与新建 Agent 弹窗共用）：
  *  默认项 + 按连接分组（组首「p@模型（连接默认）」= 跟随该连接默认模型——provider
  *  显式 + model 空的引用形态 'p@'；其后逐个模型 'p@m'，文案皆 name@model 全形）+ 无可选
  *  模型时的禁选说明项。defaultLabel = 默认项文案（各消费方按语境措辞） */
@@ -335,7 +329,7 @@ export function poolModelReachable(pools: unknown, ref: string): boolean {
   return !(lists.every((l) => l.length > 0) && !lists.some((l) => l.includes(ref)));
 }
 
-/** provider 品牌图标（cr-203 模型菜单）：按 base_url 域名匹配 simple-icons
+/** provider 品牌图标（模型菜单）：按 base_url 域名匹配 simple-icons
  *  logo（si- 名住 webui-kit icons.ts）；未命中 undefined——消费方回退 cpu。
  *  映射面与 LLM_PROVIDER_TEMPLATES 同源维护（settings/api.ts）。 */
 const PROVIDER_ICON_BY_HOST: Record<string, string> = {
@@ -371,7 +365,7 @@ const PROVIDER_ICON_SUFFIX: Array<[string, string]> = [
   ['.amazonaws.com', 'si-aws'],
 ];
 
-/** 品牌官方色（cr-206，simple-icons 档案 hex）：彩色系双主题同值；
+/** 品牌官方色（simple-icons 档案 hex）：彩色系双主题同值；
  *  黑白系（openai/github-copilot/opencode/vercel/x）不进表——跟随
  *  currentColor（主题墨色），避免暗色下纯黑不可见。 */
 const PROVIDER_ICON_COLOR: Record<string, string> = {

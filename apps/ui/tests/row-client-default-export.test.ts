@@ -1,14 +1,14 @@
 // ============================================================
 // row-client-default-export.test.ts —— 行 client 半边 default
-// 出口的跨行一致性锁（cr-487 事故；cr-703 布局后由 cr-706 重建）。
+// 出口的跨行一致性锁。
 //
 // 契约：packages/ac-client-ui-*/client/index.ts（行 client 半边入口）
 // 必须具 `export default <行插件>`——boot graph 装载器只认
 // mod.default.apply；具名出口再全也不是装载面，缺 default 即整行
-// 静默跳过（cr-487：ui-singles 整行前端面消失的根因）。
-// 真装载路径回归在 boot.test.ts（走真 rowClientLoaders）；本锁管
-// 【33 行一个都不能漏】——下次精简再撞同形态时在此红（cr-1778 退役 run-nodes：34 → 33）。
-// 形态：静态扫源码（零模块求值——32 入口含 .vue 链；cr-920 起 markdown-render 亦住 packages）。
+// 静默跳过（ui-singles 整行前端面消失的根因）。
+// 真装载路径在 boot.test.ts（走真 rowClientLoaders）；本锁管
+// 「一行都不能漏」——行清单精简后再次漏接时在此红。
+// 形态：静态扫源码（零模块求值——入口含 .vue 链；markdown-render 亦住 packages）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -30,12 +30,12 @@ function rowClientEntries(): Array<{ row: string; file: string }> {
     .sort((a, b) => a.row.localeCompare(b.row));
 }
 
-/** 去注释（行/块）——注释里的示例字样不得算作出口（cr-487 原版两段式：先块后行） */
+/** 去注释（行/块）——注释里的示例字样不得算作出口（先块后行） */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
 }
 
-describe('行 client 半边 default 出口契约（cr-487；cr-706 重建）', () => {
+describe('行 client 半边 default 出口契约', () => {
   const entries = rowClientEntries();
 
   it('发现口径成立（扫到全仓行 client 入口，34 行）', () => {

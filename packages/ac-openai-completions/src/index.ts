@@ -1,19 +1,17 @@
 // ============================================================
 // ac-openai-completions —— OpenAI 兼容 chat completions 纯库
 //
-// 【定位（2026-09-05 边界评估明示）】共享协议实现库，**不是 provider/
-// 插件行**：本包不注册任何 ctx.llm provider、无 cordis 依赖、不出现在
-// cordis.yml——provider 注册唯一入口是 ac-llm-pool（配置驱动
-// llmProviders 池）。请勿把本包当 provider 适配行引用；新增 OpenAI
-// 兼容连接 = 在 config 加池条目，不是写新行。
+// 共享协议实现库，不是 provider / 插件行：不注册任何 ctx.llm provider、
+// 无 cordis 依赖、不出现在 cordis.yml——provider 注册唯一入口是
+// ac-llm-pool（配置驱动的 llmProviders 池）。新增 OpenAI 兼容连接 =
+// 在 config 加池条目，不是写新行。
 //
-// 零 cordis 依赖、构造零 I/O（懒连接由路由器触发首次调用时发生）。
-// openai / deepseek / glm 三个适配器薄行与 ac-llm-pool 共用本库；
-// 返回形状与 ac-llm（LLM 域契约 owning package）的 LlmProvider
-// 结构化兼容——工厂零胶水直接返回实例。
-// attachments 物化/剥离骨架 materializeAttachments 为协议无关单源（cr-1909）：
-// 本库与 ac-anthropic-completions 值导入共用，门控/上限/预算/占位同源，块形状
-// 由各库 toBlock 回调按自家线格式落。
+// 构造零 I/O（懒连接由路由器触发首次调用时发生）。openai / deepseek /
+// glm 三个适配器薄行与 ac-llm-pool 共用本库；返回形状与 ac-llm（LLM 域
+// 契约 owning package）的 LlmProvider 结构化兼容——工厂零胶水直接返回实例。
+// attachments 物化/剥离骨架 materializeAttachments 为协议无关单源：
+// 本库与 ac-anthropic-completions 值导入共用，门控/上限/预算/占位同源，
+// 块形状由各库 toBlock 回调按自家线格式落。
 // ============================================================
 
 export interface CompletionsOptions {
@@ -22,16 +20,16 @@ export interface CompletionsOptions {
   defaultModel?: string;
   headers?: Record<string, string>;
   /**
-   * 鉴权头名（cr-98 云部署型）：缺省 undefined = 标准 Authorization Bearer；
+   * 鉴权头名（云部署型，如 Azure）：缺省 undefined = 标准 Authorization Bearer；
    * 'api-key' = Azure resource key 形态（裸 key 值，无 Bearer 前缀）。key 值
    * 仍经凭据注入（api_key 参数）——本字段只指定头名。
    */
   authHeader?: string;
   /**
    * 无进展超时毫秒（缺省 180000；≤0 禁用）。建连、响应头、每条 SSE
-   * data 事件都会刷新计时器——活跃长生成不限总时长（旧版一刀切总时长
-   * 会错杀慢模型长输出）；但代理滴流 keep-alive 字节/SSE 注释行不算
-   * 进展（C3：半开连接在窗口内必被中止，run 永不因死流挂死）。
+   * data 事件都会刷新计时器——活跃长生成不限总时长（总时长封顶会错杀
+   * 慢模型长输出）；但代理滴流 keep-alive 字节 / SSE 注释行不算进展
+   *（半开连接在窗口内必被中止，run 永不因死流挂死）。
    * 与调用方 signal 并集（任一先中止即中止）。
    */
   timeoutMs?: number;
@@ -41,7 +39,7 @@ export interface CompletionsOptions {
    * 视觉模型清单（精确匹配 > 前缀 `m-`/`m/` > 通配 `*`）：命中才把
    * user 消息的 attachments 物化为多模态 content 块（image_url /
    * video_url / file）；未命中/未配置一律剥离 attachments（纯文本路径
-   * ——非视觉模型收到媒体块会 400，fail-closed 剥离保证不回归）。
+   * ——非视觉模型收到媒体块会 400，fail-closed 剥离保证不炸请求）。
    * 共享一条连接混跑文本/视觉模型时按清单分流；整条连接都是视觉模型
    * 可用 `['*']`。
    */
@@ -53,8 +51,7 @@ export interface CompletionsOptions {
    */
   resolveMedia?: (ref: string, signal?: AbortSignal) => Promise<string | undefined>;
   /**
-   * 接口格式（2026-09-10 Responses API 扩展，对齐 DSH/pi-ai 的
-   * openai-responses 面）：
+   * 接口格式（对齐 DSH/pi-ai 的 openai-responses 面）：
    *   · 'completions'（缺省）—— POST {base}/chat/completions；
    *   · 'responses' —— POST {base}/responses（OpenAI 新模型 / xAI 等
    *     支持的格式）。请求体与事件流在本库内转换，调用方继续用
@@ -68,7 +65,7 @@ export interface CompletionsOptions {
  * 多模态附件引用（结构化兼容 ac-llm 的 LlmAttachment——纯库零依赖，
  * 形状本地声明；ac-anthropic-completions 值导入同一声明）：ref = http(s) URL
  * 直传；其余（workspace 相对路径）经 resolveMedia 物化为 data: base64 URL。
- * kind 词表（M4）经骨架 materializeAttachments 分发到各库 toBlock——本库：
+ * kind 词表经骨架 materializeAttachments 分发到各库 toBlock——本库：
  * image → image_url 块；video → video_url 块（GLM；仅 URL）；file → file 块
  *（GLM {file_url|file_data, filename}）。
  */
@@ -128,7 +125,7 @@ export interface CompletionsChunk {
   reasoning?: string;
   /** 工具调用分片（arguments 跨分片拼接，按 index 聚合） */
   toolCalls?: CompletionsToolCallDelta[];
-  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名）：OpenAI finish_reason 原值 */
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason）：OpenAI finish_reason 原值 */
   stopReason?: string;
   usage?: CompletionsUsage;
 }
@@ -155,8 +152,8 @@ export interface CompletionsRequest {
   /**
    * 路由键（ac-llm 的显式 provider 指定，`name@model` 引用拆分而来）。
    * 传输层键——同 api_key 纪律，序列化请求体前剥离：OpenAI 对未知顶层
-   * 字段严格 400（DeepSeek/GLM 宽容），2026-09-10 同事反馈 openai 模型
-   * 全量 400 的根因即本键漏进 completions 请求体。
+   * 字段严格 400（DeepSeek/GLM 宽容）——本键漏进 completions 请求体会致
+   * openai 模型全量 400。
    */
   provider?: string;
   /**
@@ -170,14 +167,14 @@ export interface CompletionsRequest {
 }
 
 import { LlmHttpError, parseRetryAfter } from 'ac-error-core';
-import { sanitizeJsonLine } from 'ac-text-budget'; // lone surrogate 请求体清洗（防线3，cr-415）
+import { sanitizeJsonLine } from 'ac-text-budget'; // lone surrogate 请求体清洗（防线3）
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_TIMEOUT_MS = 180_000;
 /** 单条消息附件上限（与 web-api deliver 入口校验对齐；超出部分降级为溢出行） */
 const MAX_ATTACHMENTS_PER_MESSAGE = 50;
 /**
- * 单次请求物化媒体字节上限（cr-98，对齐 pi-ai maxRequestImageBytes 默认）：
+ * 单次请求物化媒体字节上限（对齐 pi-ai maxRequestImageBytes 默认）：
  * 历史图片每轮重编码进请求体，不封顶将撞网关请求体上限（413）后
  * 会话永久无法完成任何请求。超限附件降级为溢出行提示（不炸请求）。
  */
@@ -214,9 +211,9 @@ export interface MaterializeMessage {
 }
 
 /**
- * attachments 物化/剥离骨架（cr-1909：协议无关单源——此前只住本库类私有面，
- * anthropic 原生线格式无对应物化，图片静默丢弃且 attachments 键漏进请求体）。
- * 传输边界的唯一变换，块形状由 toBlock 按协议落：
+ * attachments 物化/剥离骨架（协议无关单源）：传输边界的唯一变换，块形状由
+ * toBlock 按协议落。缺此骨架时 anthropic 原生线格式无对应物化——图片静默
+ * 丢弃且 attachments 键漏进请求体。
  *   · 无任何 attachments → 原样返回（既有请求体字节不变）；
  *   · 视觉模型（vision）+ user 消息 → content 物化为块数组：正文 text 块在前，
  *     其后逐附件 toBlock(a, data)。data 语义：http(s) 引用 = ref 直传（不经
@@ -232,12 +229,12 @@ export async function materializeAttachments<B>(
   messages: MaterializeMessage[],
   opts: {
     vision: boolean;
-    /** 已知触发 provider 400 的媒体引用（cr-1472：跳过 + 「已跳过」占位） */
+    /** 已知触发 provider 400 的媒体引用（跳过 + 「已跳过」占位） */
     badRefs: ReadonlySet<string>;
     resolveMedia?: CompletionsOptions['resolveMedia'];
     toBlock: (a: CompletionsAttachment, data: string | undefined) => B | Promise<B>;
     signal?: AbortSignal;
-    /** 出参：本次真正进体的媒体 ref（cr-1472 失败归因用） */
+    /** 出参：本次真正进体的媒体 ref（400 失败归因用） */
     mediaRefsOut?: string[];
   },
 ): Promise<MaterializeMessage[]> {
@@ -252,7 +249,7 @@ export async function materializeAttachments<B>(
       out.push(rest); // 剥离路径：content 原样（[附件] 路径文本行兜底）
       continue;
     }
-    // cr-1472：已知坏引用直接跳过（此前已坐实触发 provider 400）
+    // 已知坏引用直接跳过（已坐实触发 provider 400）
     const bad = atts.filter((a) => opts.badRefs.has(a.ref));
     const usable = atts.filter((a) => !opts.badRefs.has(a.ref));
     let overflow = usable.length > MAX_ATTACHMENTS_PER_MESSAGE ? usable.length - MAX_ATTACHMENTS_PER_MESSAGE : 0;
@@ -260,8 +257,7 @@ export async function materializeAttachments<B>(
     if (typeof rest.content === 'string' && rest.content !== '') {
       blocks.push({ type: 'text', text: rest.content });
     }
-    // cr-98：单次请求物化字节封顶——超限附件降级溢出行（历史图每轮重编码进
-    // 请求体，不封顶撞网关 413 后会话永久无法完成任何请求）
+    // 物化字节封顶（见 MAX_MATERIALIZED_MEDIA_BYTES）——超限附件降级溢出行
     let mediaBytes = 0;
     const kept: Array<{ a: CompletionsAttachment; data: string | undefined }> = [];
     for (const a of usable.slice(0, MAX_ATTACHMENTS_PER_MESSAGE)) {
@@ -302,7 +298,7 @@ function isAttachment(a: unknown): a is CompletionsAttachment {
 /**
  * 附件媒体数据（骨架统一取数，toBlock 只消费）：http(s) 引用直传 ref；workspace
  * 引用经 resolveMedia 物化（未注入 / 抛错 → undefined = 降级占位）；video 是
- * 「仅 URL 引用」kind（M4：视频过大不做 base64）——workspace 视频不取数。
+ * 「仅 URL 引用」kind（视频过大不做 base64）——workspace 视频不取数。
  */
 async function mediaDataOf(
   a: CompletionsAttachment,
@@ -319,15 +315,15 @@ async function mediaDataOf(
 }
 
 /**
- * 物化失败降级文案（cr-1470）：「无法加载」读作瞬时故障——模型会反复
- * 重试读取；事实是文件缺失/越界/超限（workspace 物化 resolver 只在拿
- * 得到文件时才返回值），重试无意义。降级块写成不可重试事实 + 处置指
- * 引，失效附件不再毒化回放上下文（每轮重放都降级为同一句陈述，模型
- * 读到即「翻页继续」而非「修它」）。
- * cr-1704：占位自带回放语境——附件每轮按文件现状重新物化；注入时正常、之后
+ * 物化失败降级文案：「无法加载」读作瞬时故障——模型会反复重试读取；
+ * 事实是文件缺失/越界/超限（workspace 物化 resolver 只在拿得到文件时
+ * 才返回值），重试无意义。降级块写成不可重试事实 + 处置指引，失效附件
+ * 不会毒化回放上下文（每轮重放都降级为同一句陈述，模型读到即「翻页
+ * 继续」而非「修它」）。
+ * 占位自带回放语境：附件每轮按文件现状重新物化——注入时正常、之后
  * 文件被删/清理的图，后续轮恒为本占位，且与同消息里持久的「已注入」回执
- *（read_image 注入文）并置。只写「文件缺失」时模型把两行读成系统异常上报
- *（现场：模型自删临时图后的收尾轮）。协议库共用（anthropic 侧同文案）。
+ *（read_image 注入文）并置。只写「文件缺失」时模型把两行读成系统异常
+ * 上报（模型自删临时图后的收尾轮）。协议库共用（anthropic 侧同文案）。
  */
 export function unavailableText(kindLabel: string, a: CompletionsAttachment): string {
   const name = a.filename ?? a.ref;
@@ -336,7 +332,7 @@ export function unavailableText(kindLabel: string, a: CompletionsAttachment): st
 
 /**
  * 单附件 → OpenAI 兼容 content 块（骨架 toBlock 回调；data 语义见
- * materializeAttachments）。按 kind 分发（M4）：image → image_url（http 直传 /
+ * materializeAttachments）。按 kind 分发：image → image_url（http 直传 /
  * data:，带 detail）；video → video_url（仅 URL——GLM 形状，workspace 引用降级
  * 占位）；file → file 块（http → file_url；data: → file_data）。取不到数据 →
  * 不可用占位（单附件缺失不炸整轮请求）。
@@ -376,9 +372,9 @@ export class OpenAICompletions {
   private readonly api: 'completions' | 'responses';
   private readonly controllers = new Set<AbortController>();
   /**
-   * 已知会触发 provider 拒绝（400）的媒体引用（cr-1472）：带媒体的请求被
+   * 已知会触发 provider 拒绝（400）的媒体引用：带媒体的请求被
    * 400 后降级重试成功，即坐实这些 ref 是成因——记下来，后续轮次直接跳过
-   *（不再每轮重复一次注定失败的重试）。实例生命周期 = 连接生命周期
+   *（省掉每轮注定失败的重试）。实例生命周期 = 连接生命周期
    *（与 resolver LRU 同款）。
    */
   private readonly badMediaRefs = new Set<string>();
@@ -408,8 +404,8 @@ export class OpenAICompletions {
     const { signal, api_key, provider: _provider, headers: extraHeaders, ...bodyParams } = params;
     const authKey = api_key || this.apiKey;
     // attachments 是传输层键（同 api_key 纪律）：构造请求体前物化/剥离；
-    // 思考字段同边界翻译（cr-294 KV 边界修复）：中立 reasoning → 端点家族
-    // wire 形态（DeepSeek reasoning_content / GLM thinking / 其余剥掉）
+    // 思考字段同边界翻译：中立 reasoning → 端点家族 wire 形态（见
+    // thinkingWireForm：DeepSeek reasoning_content / GLM reasoning_content 可选 / 其余剥掉）
     const mediaRefs: string[] = [];
     const rawMessages = await this.materializeMessages(model, params.messages, signal, mediaRefs);
     const messages = rawMessages.map((m) => normalizeAssistantMessage(m, thinkingWireForm(this.baseUrl, model)));
@@ -421,10 +417,10 @@ export class OpenAICompletions {
       if (signal.aborted) controller.abort(signal.reason);
       else signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
     }
-    // 无进展超时（C3）：建连 → 响应头 → 每条 SSE data 事件各刷新一次计时器。
+    // 无进展超时：建连 → 响应头 → 每条 SSE data 事件各刷新一次计时器。
     // 只认 data 事件（sseDataEvents 只 yield data 行）——滴流 keep-alive 字节/
     // 注释行不续命，半开连接在窗口内必被中止；活跃流不限总时长。timer
-    // unref 不保活事件循环（对齐旧 AbortSignal.timeout 内建 unref 语义）。
+    // unref 不保活事件循环（对齐 AbortSignal.timeout 内建 unref 语义）。
     let timer: ReturnType<typeof setTimeout> | undefined;
     const armProgressTimeout = () => {
       if (this.timeoutMs <= 0) return;
@@ -440,10 +436,9 @@ export class OpenAICompletions {
     };
     const useResponses = this.api === 'responses';
     const completionsUrl = `${this.baseUrl}/${useResponses ? 'responses' : 'chat/completions'}`;
-    // 转义文本级清洗（lone surrogate 防线3，cr-415）：上游截断面失守时兜底——
+    // 转义文本级清洗（lone surrogate 防线3）：上游截断面失守时兜底——
     // JSON.stringify 对 lone surrogate 输出 \udXXX 转义文本，网关解析报
-    // 400 "lone leading surrogate"（2026-08-05 DeepSeek 实测；当年 openai.ts
-    // 防线在插件化迁移中丢失，本处复活）
+    // 400 "lone leading surrogate"（DeepSeek）
     const doFetch = (body: Record<string, unknown>): Promise<Response> =>
       this.fetchImpl(completionsUrl, {
         method: 'POST',
@@ -471,7 +466,7 @@ export class OpenAICompletions {
       const body = buildBody(messages);
       let response = await doFetch(body);
       // 400 一次性处置（按序）：① max_tokens 改名（推理系模型指误）；
-      // ② 媒体降级重试（cr-1472）。两路径都需要响应体文案 → 只读一次。
+      // ② 媒体降级重试。两路径都需要响应体文案 → 只读一次。
       let errText: string | undefined;
       if (response.status === 400) errText = await response.text().catch(() => '');
       // ① OpenAI 推理系模型（o1/o3/gpt-5 等）拒收 max_tokens，400 指误改用
@@ -493,7 +488,7 @@ export class OpenAICompletions {
         errText = response.status === 400 ? await response.text().catch(() => '') : undefined;
       }
       if (!response.ok && response.status === 400 && mediaRefs.length > 0 && errText !== undefined) {
-        // ② 媒体降级自愈（cr-1472）：带媒体的请求被 400 = 「这张图这轮发不
+        // ② 媒体降级自愈：带媒体的请求被 400 = 「这张图这轮发不
         // 出去」的强信号。若就此抛出，坏引用留在账本里 → 每轮回放重发 →
         // 会话永久无法完成任何请求（毒化）。降级剔除媒体重试一次：成功即
         // 坐实 ref 为成因 → 记入 badMediaRefs，后续轮次直接跳过；仍失败则
@@ -520,11 +515,11 @@ export class OpenAICompletions {
       if (!response.body) throw new Error('LLM 响应缺少 body');
       armProgressTimeout(); // 响应头到达 = 进展（刷新至流静默窗口）
       const mapEvent = useResponses ? createResponsesChunkMapper() : null;
-      // cr-1761：流完整性哨兵——正常终止恒带停因片（finish_reason / response.completed）；
+      // 流完整性哨兵——正常终止恒带停因片（finish_reason / response.completed）；
       // 服务端推理中途截断（GLM：网络错误 / 输出审核拦截）常见形态 = 流直接 EOF、无停因、
       // 无 usage。已产出内容却未见停因 = 流不完整，合成 stopReason='error' 片让聚合器
       // （ac-llm chat）按流中途失败收敛——否则残缺响应被当成 completed + 空终稿。
-      // 不抛错：抛出即丢弃已流出的思考/正文（cr-1042 保真原则——部分聚合返回）。
+      // 不抛错：抛出即丢弃已流出的思考/正文（保真原则——部分聚合返回）。
       let sawStop = false;
       for await (const data of sseDataEvents(response.body)) {
         armProgressTimeout(); // data 事件 = 进展（注释行不 yield、不刷新）
@@ -550,14 +545,14 @@ export class OpenAICompletions {
 
   /**
    * attachments 物化/剥离（委托协议无关骨架 materializeAttachments——门控、
-   * 剥离、cr-1472 坏引用、50 上限、cr-98 字节封顶同源；块形状 = OpenAI 兼容
+   * 剥离、坏引用跳过、50 上限、字节封顶同源；块形状 = OpenAI 兼容
    * image_url / video_url / file，见 toOpenAIContentPart）
    */
   private materializeMessages(
     model: string | undefined,
     messages: CompletionsMessage[],
     signal?: AbortSignal,
-    /** 出参：本次真正进体的媒体 ref（cr-1472 失败归因用） */
+    /** 出参：本次真正进体的媒体 ref（400 失败归因用） */
     mediaRefsOut?: string[],
   ): Promise<CompletionsMessage[]> {
     return materializeAttachments(messages, {
@@ -574,9 +569,8 @@ export class OpenAICompletions {
    * api_key 为传输层键（单次覆盖构造默认，同 stream 语义）；返回条目
    * { id, contextWindow? }（id 字典序去重——确定性缓存写入）。响应形状
    * { data: [{ id, ...容量元数据 }] }；data 缺席时兼容 { models: [{ name } | string] }
-   * 形态（宿主发现面 cr-572 起并容，cr-1881 归一进本库）；两者皆缺 → 抛错
-   * （非 OpenAI 兼容面可诊断）。contextWindow 取逐家网关的容量键（见
-   * CONTEXT_WINDOW_KEYS），端点未暴露即不带。
+   * 形态（宿主发现面同容此形态）；两者皆缺 → 抛错（非 OpenAI 兼容面可诊断）。
+   * contextWindow 取逐家网关的容量键（见 CONTEXT_WINDOW_KEYS），端点未暴露即不带。
    */  async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('OpenAICompletions 已 close');
     const authKey = params.api_key || this.apiKey;
@@ -651,13 +645,13 @@ export class OpenAICompletions {
             },
           ],
         };
-    // 转义文本级清洗同 stream doFetch（lone surrogate 防线3，cr-415）
+    // 转义文本级清洗同 stream doFetch（lone surrogate 防线3）
     const doFetch = (body: Record<string, unknown>): Promise<Response> =>
       this.fetchImpl(`${this.baseUrl}/${useResponses ? 'responses' : 'chat/completions'}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          ...authHeaders(authKey, this.authHeader), // cr-1580：探测与 stream/listModels 同一鉴权头拼装（此前硬编 Bearer——authHeader 型连接探测必 401 → 恒未知）
+          ...authHeaders(authKey, this.authHeader), // 探测与 stream/listModels 同一鉴权头拼装（authHeader 型连接发裸 key 头；硬编 Bearer 必 401 → 恒未知）
           ...this.headers,
           ...params.headers,
         },
@@ -727,8 +721,8 @@ export class OpenAICompletions {
 
 /**
  * 解析 SSE 字节流为 data 载荷序列（规范：\n\n 分隔事件，兼容 \r\n）。
- * 跨协议共享件：anthropic/gemini 两库值导入复用（cr-39 D1 协议库不
- * 合并单包 + cr-99 B 单源分层——SSE 行解析协议无关，住本库单源）。
+ * 跨协议共享件：anthropic/gemini 两库值导入复用——SSE 行解析协议无关，
+ * 住本库单源。
  */
 export async function* sseDataEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const reader = body.getReader();
@@ -763,16 +757,16 @@ function extractData(event: string): string | undefined {
 }
 
 /**
- * 传输层键清单（单源，cr-99 脆弱点 B）：随请求参数流经全链但绝不进 body。
- * 四协议库共此单源（anthropic/gemini/ollama 值导入本库——cr-39 D1/cr-99 B
- * 分层裁决，集中收口防新增传输键漏剥导致的静默 400）。
+ * 传输层键清单（单源）：随请求参数流经全链但绝不进 body。
+ * 四协议库共此单源（anthropic/gemini/ollama 值导入本库）——
+ * 集中收口防新增传输键漏剥导致的静默 400。
  */
 export const TRANSPORT_KEYS: ReadonlySet<string> = new Set(['api_key', 'provider', 'headers', 'meta', 'signal']);
 
 /**
- * 模型发现条目（四协议库 listModels 共此返回形状——cr-1881「listModels 返回
- * 对象化」，cr-99 缺口②遗留收口）：id + 端点暴露的上下文窗口容量
- * （正整数；端点未暴露不带——未知交归档侧手配 / 400 自学习 / 假定）。
+ * 模型发现条目（四协议库 listModels 共此返回形状）：id + 端点暴露的
+ * 上下文窗口容量（正整数；端点未暴露不带——未知交归档侧手配 / 400
+ * 自学习 / 假定）。
  */
 export interface LlmModelEntry {
   id: string;
@@ -805,7 +799,7 @@ function positiveIntOf(v: unknown): number | undefined {
 }
 
 /**
- * OpenAI 兼容 /models 条目的上下文窗口键（逐家网关实测键名，首个正整数胜）：
+ * OpenAI 兼容 /models 条目的上下文窗口键（逐家网关的容量键名，首个正整数胜）：
  * context_length（OpenRouter / Cerebras）、context_window（Groq）、max_model_len
  * （vLLM / SGLang）、max_context_length（LM Studio）、meta.n_ctx_train（llama.cpp）。
  * 标准 OpenAI / DeepSeek / 智谱 / Moonshot 等不暴露容量 → undefined。
@@ -818,21 +812,19 @@ function openaiContextWindowOf(m: Record<string, unknown>): unknown {
 }
 
 /**
- * 思考字段 wire 形态（kv-prefix-cache-fix-plan 主修复，cr-294）：live 与
- * 回放两侧统一产中立 reasoning 键（loop assistantOf / ledger fold pushStep——
- * 跨 run 回放自 cr-1975 带，此前只有 run 内 live 带），序列化边界在此按端点
- * 家族翻译——两侧字节同形，run 边界前缀缓存不再断裂。
+ * 思考字段 wire 形态：live 与回放两侧统一产中立 reasoning 键（loop
+ * assistantOf / ledger fold pushStep），序列化边界在此按端点家族翻译——
+ * 两侧字节同形，run 边界前缀缓存不断裂。
  * 两家族字段名同为 reasoning_content，差异在「无思考步是否补空串」：
  *   · DeepSeek（reasoning_content）：thinking 模式 + tools 时强制回传
- *     上一 assistant 消息的思考（缺发即 400，2026-10-06 实测）——空串兜底
+ *     上一 assistant 消息的思考（缺发即 400）——空串兜底
  *   · GLM/zai（reasoning_content_optional）：官方文档（思考模式 / 保留式
- *     思考）要求回传 reasoning_content 且与原序列完全一致（跨 run 回放自
- *     cr-1975 带——GLM 模板对无 reasoning 的历史 assistant 渲染空
- *     <think></think>，累计即跳过思考；z.ai 前缀缓存以含 reasoning 的序列
- *     为键，不带零命中）；无强制校验，无思考步不补键。cr-1522 纠偏：cr-294 时按 KV 探针写的 `thinking`
- *     键是 assistant 消息的未定义字段（`thinking` 是顶层思考开关），
- *     服务端宽容忽略——保留式思考自 glm-5.4 起全端点默认开启，字段
- *     名错位等于放弃推理连续性
+ *     思考）要求回传 reasoning_content 且与原序列完全一致（GLM 模板对无
+ *     reasoning 的历史 assistant 渲染空 <think></think>，累计即跳过思考；
+ *     z.ai 前缀缓存以含 reasoning 的序列为键，不带零命中）；无强制校验，
+ *     无思考步不补键。字段名只能是 reasoning_content：`thinking` 是顶层
+ *     思考开关，写在 assistant 消息上服务端宽容忽略——保留式思考自
+ *     glm-5.4 起全端点默认开启，字段名错位等于放弃推理连续性
  *   · 其余端点（strip）：无思考回传语义，中立键剥掉（死字段不出 body）
  * 家族判定按 baseUrl（连接级事实——pool 的 Desired 有 baseUrl；模型级
  * 差异不存在：DeepSeek/GLM 全系同形）。
@@ -873,8 +865,8 @@ export function normalizeAssistantMessage(
     thinkingSignature?: unknown; role: string; content: CompletionsMessage['content'];
     [key: string]: unknown;
   };
-  // 调用级签名位（cr-443）：Gemini thoughtSignature 专有——completions 面
-  // 剥掉（cr-294 thinkingSignature 同因同法），tool_calls[].signature 剥离
+  // 调用级签名位：Gemini thoughtSignature 专有——completions 面剥掉
+  //（与 thinkingSignature 同因同法），tool_calls[].signature 剥离
   const rest = restMsg.tool_calls !== undefined && Array.isArray(restMsg.tool_calls)
     ? { ...restMsg, tool_calls: restMsg.tool_calls.map((tc) => {
         if (tc && typeof tc === 'object' && 'signature' in tc) {
@@ -886,7 +878,7 @@ export function normalizeAssistantMessage(
     : restMsg;
   if (form === 'reasoning_content') {
     // 空串兜底：无思考步也写 reasoning_content=''——DeepSeek thinking 模式
-    // + tools 的强制回传校验按「键存在」判定（缺失即 400，实测）
+    // + tools 的强制回传校验按「键存在」判定（缺失即 400）
     return { ...rest, reasoning_content: reasoning !== undefined ? String(reasoning) : '' };
   }
   if (form === 'reasoning_content_optional') {
@@ -897,7 +889,7 @@ export function normalizeAssistantMessage(
 
 /**
  * 传输层键兜底剥离（序列化边界保险层；显式解构之外的二道防线）。
- * 三协议库值导入共用（cr-99 B 单源裁决，清单见 TRANSPORT_KEYS）。
+ * 三协议库值导入共用（清单见 TRANSPORT_KEYS）。
  */
 export function stripTransportKeys<T extends Record<string, unknown>>(params: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -907,14 +899,14 @@ export function stripTransportKeys<T extends Record<string, unknown>>(params: T)
   return out;
 }
 
-/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头；cr-98） */
+/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头） */
 async function httpError(response: Response): Promise<LlmHttpError> {
   const text = await response.text().catch(() => '');
   return new LlmHttpError(response.status, `LLM HTTP ${response.status}: ${text.slice(0, 500)}`, parseRetryAfter(response.headers.get('retry-after')));
 }
 
 /**
- * 鉴权头拼装（cr-98）：缺省 Bearer；authHeader 指定时改发裸 key 头
+ * 鉴权头拼装：缺省 Bearer；authHeader 指定时改发裸 key 头
  * （Azure api-key 形态）。key 缺失 = 无鉴权头（匿名端点/由 headers 提供）。
  */
 function authHeaders(key: string | undefined, header: string | undefined): Record<string, string> {
@@ -1019,9 +1011,9 @@ export function buildResponsesBody(
   messages: CompletionsMessage[],
   model: string,
 ): Record<string, unknown> {
-  // messages 也剥（cr-294 顺手修）：rest 展开曾把它透传进 body——input 与
-  // messages 并存，OpenAI 严格校验未知字段即 400（stripTransportKeys 只管
-  // 传输层键，不覆盖本键——此处显式解构剥离）
+  // messages 也剥：rest 展开会把它透传进 body——input 与 messages 并存，
+  // OpenAI 严格校验未知字段即 400（stripTransportKeys 只管传输层键，
+  // 不覆盖本键——此处显式解构剥离）
   const { max_tokens, stream_options: _so, stop: _stop, reasoning_effort, messages: _m, ...rest } = params;
   const body: Record<string, unknown> = { stream: true, ...rest, input: toResponsesInput(messages), model };
   const cap = max_tokens ?? rest.max_output_tokens;
@@ -1153,10 +1145,9 @@ export function mapUsage(raw: any): CompletionsUsage {
 
 /**
  * OpenAI 兼容分片 → CompletionsChunk（空片返回 null 被跳过）。
- * cr-1761：流内 error 对象（顶层 `error` 键、无 choices——GLM 等网关在 HTTP 200 的
- * SSE 流中途报告业务错误的形态）抛错而非静默丢弃。此前 mapChunk 返回 null → 聚合器
- * 无感知 → 流「正常」结束 → loop 判 completed + 空终稿（2026-12-15 实锤：推理 27s
- * 后一字未出、无 usage、run 标 completed）。
+ * 流内 error 对象（顶层 `error` 键、无 choices——GLM 等网关在 HTTP 200 的
+ * SSE 流中途报告业务错误的形态）抛错而非静默丢弃：返回 null 时聚合器无感知，
+ * 残缺流被当作正常结束，loop 判 completed + 空终稿。
  */
 export function mapChunk(json: any): CompletionsChunk | null {
   if (json !== null && typeof json === 'object' && !Array.isArray(json) && 'error' in json && json.error != null) {
@@ -1179,7 +1170,7 @@ export function mapChunk(json: any): CompletionsChunk | null {
       if (tc?.function?.arguments) frag.argumentsDelta = String(tc.function.arguments);
       // 空冲洗片（id/name/arguments 全空）丢弃：聚合器见 index 即建条目，
       // 放行会产出 id/name 双空的幻影调用 → loop 执行 "unknown tool:" 并
-      // 落一条无结果的工具卡（2026-09-04 双工具卡反馈的幻影源）
+      // 落一条无结果的工具卡
       if (frag.id === undefined && frag.name === undefined && frag.argumentsDelta === undefined) continue;
       frags.push(frag);
     }

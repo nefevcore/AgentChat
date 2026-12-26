@@ -1,18 +1,17 @@
 <script setup lang="ts">
 // ============================================================
-// client/PoolEntryForm.vue —— Provider 连接编辑表单体（cr-299 抽取）
+// client/PoolEntryForm.vue —— Provider 连接编辑表单体
 //
-// 自 PoolManager.vue 编辑弹窗体原样抽取（行为分毫不变）：模板选择/
-// 名称/凭据字段/模型清单 + 读取模型/视觉探测/手工新增/上下文窗口内联编辑
-//（cr-1881：读取时端点暴露的窗口自动回填，未暴露可点击手填）+ 保存守门
-//（cr-21 清空确认 + cr-99 改名引用扫描）。设置面板弹窗（PoolManager
-// 套 Modal）与首启向导第 2 步（LlmStep 内嵌）共用本件。
+// 模板选择 / 名称 / 凭据字段 / 模型清单 + 读取模型 / 视觉探测 / 手工新增 /
+// 上下文窗口内联编辑（读取时端点暴露的窗口自动回填，未暴露可点击手填）/
+// 保存守门（清空确认 + 改名引用扫描）。设置面板弹窗（PoolManager 套 Modal）
+// 与首启向导第 2 步（LlmStep 内嵌）共用本件。
 //
 // props：pools（全池快照——守门/条目引用判读）；editingName（null=
-// 新建；string=编辑名）；embedded（cr-1873：嵌进向导底栏——隐自带
-// 取消/保存，保存经 expose 的 submit 由宿主调用）。emits：save(name,
-// entry)（调用方落盘）/ cancel / models-cache(name, models)（注册路径
-// 读取的服务端缓存回写——调用方并入池落盘）。
+// 新建；string=编辑名）；embedded（嵌进向导底栏——隐自带取消/保存，
+// 保存经 expose 的 submit 由宿主调用）。emits：save(name, entry)
+//（调用方落盘）/ cancel / models-cache(name, models)（注册路径读取的
+// 服务端缓存回写——调用方并入池落盘）。
 // ============================================================
 import { computed, ref, watch, type Directive } from 'vue';
 import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
@@ -28,7 +27,7 @@ const props = defineProps<{
   pools: Record<string, PoolEntry>;
   /** 编辑目标名（null = 新建） */
   editingName: string | null;
-  /** 嵌入形态（cr-1873）：不出自带取消/保存——保存动作由宿主底栏经 submit 调用 */
+  /** 嵌入形态：不出自带取消/保存——保存动作由宿主底栏经 submit 调用 */
   embedded?: boolean;
 }>();
 
@@ -38,13 +37,13 @@ const emit = defineEmits<{
   (e: 'models-cache', name: string, models: unknown[]): void;
 }>();
 
-// ── 字段基线（原 PoolManager 同款语义随迁）──
+// ── 字段基线 ──
 const LLM_CONN_FIELDS: FieldMeta[] = [
   { key: 'api_key', label: 'API Key', description: '加密存于凭据库（不入 config.json）；显示 •• 为已设置，留空保存即删除', type: 'password', sensitive: true },
   { key: 'defaultModel', label: '默认模型', description: '该连接的默认模型（填入 API Key 自动读取清单后选择；缺省取第一个）', type: 'text' },
-  // cr-2008：并发的真实约束在提供商 / 账号侧——按连接声明额度，超额请求由 LLM 服务排队等名额（不失败）
+  // 并发的真实约束在提供商 / 账号侧——按连接声明额度，超额请求由 LLM 服务排队等名额（不失败）
   { key: 'maxConcurrent', label: '并发上限', description: '该连接同时在途的模型请求数上限（提供商 / 账号级并发额度——主会话与子 Agent 等并行调用共用这份额度；超出的请求自动排队等名额，不失败）。按提供商实际额度填，留空 = 不限', type: 'number', min: 1, step: 1, placeholder: '不限' },
-  // cr-2040：运营者连接说明——list_models 原样透出给 Agent（自主编排选模型据此取舍），也显示在池列表
+  // 运营者连接说明——list_models 原样透出给 Agent（自主编排选模型据此取舍），也显示在池列表
   { key: 'description', label: '说明', description: '给 Agent 看的连接说明（list_models 原样透出，Agent 自主编排选模型时据此取舍）：来源 / 定位 / 适用场景与禁忌——例如「朋友本地部署的小模型，仅用于自动标题等辅助任务，不要用于关键任务」', type: 'textarea', rows: 2, placeholder: '可选' },
 ];
 
@@ -75,7 +74,7 @@ function initDraft(): void {
     const entry = JSON.parse(JSON.stringify(props.pools[props.editingName] ?? {}));
     const tpl = LLM_PROVIDER_TEMPLATES.find((t) => t.baseUrl === entry.base_url);
     draft.value = { poolName: props.editingName, template: tpl?.id ?? 'custom', ...entry };
-    // 旧 visionModels 手写清单退役（读取侧统一 models[].vision）
+    // 剔除 visionModels 手写清单（读取侧统一 models[].vision）
     delete draft.value.visionModels;
   } else {
     draft.value = { template: '' };
@@ -84,11 +83,11 @@ function initDraft(): void {
 initDraft();
 watch(() => props.editingName, initDraft);
 
-/** llm 表单字段：内置提供方隐藏 API 地址（模板隐含）；自定义追加协议/接口格式/可编辑地址（模板自带协议时不再追加协议选择） */
+/** llm 表单字段：内置提供方隐藏 API 地址（模板隐含）；自定义追加协议 / 接口格式 / 可编辑地址 */
 const currentFields = computed<FieldMeta[]>(() => {
   const base = [...LLM_CONN_FIELDS];
   if ((draft.value.template ?? '') === 'custom') {
-    base.splice(1, 0, { key: 'protocol', label: '协议', description: '端点线格式：OpenAI 兼容缺省；其余为厂商原生协议（cr-39 协议多态）', type: 'select', options: PROTOCOL_OPTIONS });
+    base.splice(1, 0, { key: 'protocol', label: '协议', description: '端点线格式：OpenAI 兼容缺省；其余为厂商原生协议', type: 'select', options: PROTOCOL_OPTIONS });
     base.splice(2, 0, API_FORMAT_FIELD);
     base.splice(3, 0, { key: 'base_url', label: 'API 地址', description: '协议根地址（openai-compat = /v1 根；anthropic/gemini = 域名根；ollama = 服务根，如 http://localhost:11434）', type: 'text' });
   }
@@ -127,7 +126,7 @@ function onTemplateChange(templateId: string) {
   draft.value.api = ''; // 切换提供方重置接口格式
   draft.value.protocol = tpl?.protocol ?? '';
   draft.value.authHeader = tpl?.authHeader ?? '';
-  draft.value.maxConcurrent = tpl?.maxConcurrent ?? ''; // 模板推荐额度（cr-2010；无推荐 = 清空 = 不限）
+  draft.value.maxConcurrent = tpl?.maxConcurrent ?? ''; // 模板推荐额度（无推荐 = 清空 = 不限）
   const name = (draft.value.poolName || '').trim();
   if (!name && tpl) draft.value.poolName = tpl.id;
 }
@@ -239,7 +238,7 @@ function withoutKeys(e: PoolModelMeta, ...keys: Array<Exclude<keyof PoolModelMet
   return out;
 }
 
-// ── 上下文窗口编辑（cr-1881）：徽章显示格式化值（title 带精确数）；点击进入内联输入，
+// ── 上下文窗口编辑：徽章显示格式化值（title 带精确数）；点击进入内联输入，
 //    回车 / 失焦提交——正整数落 contextWindow，清空即移除键，非法文本不改；
 //    ESC 只退出内联编辑（keydown 截停——kit Modal 在 document 上听 Escape 关整弹窗，
 //    不截停会把整份草稿一起丢掉）──
@@ -282,7 +281,7 @@ watch(
   },
 );
 
-/** 保存守门（cr-21）：Key 掩码清空 / base_url 清空须确认 */
+/** 保存守门：Key 掩码清空 / base_url 清空须确认 */
 async function guardDestructiveSave(entry: Record<string, any>, oldEntry: PoolEntry | undefined): Promise<boolean> {
   if (!oldEntry) return true;
   const maskedBefore = oldEntry.api_key === '••••••••';
@@ -499,7 +498,7 @@ defineExpose({ submit: saveEntry });
 .pool-model-badge.on {
   background: rgba(var(--primary-rgb, 79, 70, 229), 0.1);
   border-color: rgba(var(--primary-rgb, 79, 70, 229), 0.35);
-  /* cr-303：primary 混 text-1 属静态混静态，非 color-mix 保留场景——
+  /* primary 混 text-1 属静态混静态，非 color-mix 保留场景——
      取 --primary-strong（既定档位：tint 底上 primary 对比不足 4.5 的文字） */
   color: var(--primary-strong);
 }

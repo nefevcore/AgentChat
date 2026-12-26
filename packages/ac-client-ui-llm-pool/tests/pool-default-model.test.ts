@@ -1,8 +1,7 @@
 // ============================================================
 // ac-client-ui-llm-pool/tests/pool-default-model.test.ts —— 连接默认模型
-// 解析单测（cr-312 建立时兼测切 Provider 落点 modelOnProviderSwitch；
-// cr-1722 该函数随连接 × 模型双下拉退役——发现缓存的对象形态归一由
-// poolModelEntries 承担，分组口径见 pool-model-options.test.ts）。
+// 解析单测；发现缓存的对象形态归一由 poolModelEntries 承担，分组口径见
+// pool-model-options.test.ts。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { poolDefaultModel } from '../client/poolApi.ts';

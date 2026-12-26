@@ -1,12 +1,11 @@
 // ============================================================
-// model-window.ts —— 模型上下文窗口（归档预算的物理上限面，cr-1876 2026-12-19）
+// model-window.ts —— 模型上下文窗口（归档预算的物理上限面）
 //
-// 归档预算 maxContextTokens 此前是归档侧的单方声明（行缺省 100 万），与模型
-// 真实上下文窗口之间没有对齐机制：手配的 contextWindow 元数据只进前端徽章
-// 不进预算、400 超限事实不回写预算——模型窗口 < 配置值时，三个触发器
-//（token 阈值 / 账本字节 / 硬上限）的折算基准全部高于物理上限，永不命中
-//（自定义内网模型 ~200K：活跃 token 远低于阈值即 400，压缩归档从未触发，
-// 2026-10-08 用户反馈）。
+// 归档预算 maxContextTokens 必须与模型真实上下文窗口对齐：手配的
+// contextWindow 元数据只进前端徽章不进预算、400 超限事实不回写预算——
+// 模型窗口 < 配置值时，三个触发器（token 阈值 / 账本字节 / 硬上限）的折算
+// 基准全部高于物理上限，永不命中（自定义内网模型 ~200K：活跃 token 远低于
+// 阈值即 400，压缩归档从未触发）。
 //
 // 本模块 = 窗口的来源与合成（纯库，零 cordis / fs 依赖——文件读写由消费方做）：
 //   · poolModelWindow      —— 连接池手配：config.llmProviders.<连接>.models[].contextWindow
@@ -22,10 +21,10 @@
 // Agent / 全局各层语义不变，只是不能越过物理窗口（配置压不过物理事实）。
 // ============================================================
 
-/** 模型窗口未知时的假定值（2026-10-08 承诺：探测失败默认 256K——宁早归档不 400） */
+/** 模型窗口未知时的假定值（探测失败默认 256K——宁早归档不 400） */
 export const ASSUMED_MODEL_WINDOW_TOKENS = 256_000;
 
-/** 学习记录文件名（住 agents/<id>/——本壳域内写，D4；宿主仪表只读同文件） */
+/** 学习记录文件名（住 agents/<id>/——本壳域内写；宿主仪表只读同文件） */
 export const MODEL_WINDOWS_FILE = 'archive-model-windows.json';
 
 /** 模型引用（run 生效模型：provider 可缺席——裸模型名由路由面按名路由） */
@@ -43,7 +42,7 @@ const LEARNED_FILE_VERSION = 1;
 export interface ContextOverflow { window?: number; requested?: number }
 
 /**
- * 超限文案特征（逐家网关实测形态；大小写不敏感）。命中任一即视为上下文超限——
+ * 超限文案特征（逐家网关的报错形态；大小写不敏感）。命中任一即视为上下文超限——
  * 宁可多识别（代价 = 一次不必要的归档）不可漏识别（代价 = 永久 400 循环）。
  * 媒体 400（「image is too large」）/ max_tokens 改名指误 / 限流文案不在表内。
  */
@@ -142,7 +141,7 @@ export function learnedModelWindow(learned: Record<string, LearnedWindow> | unde
 }
 
 /**
- * 学习合并（同一模型多次 400）：新精确窗口覆盖旧值并作废旧上界（精确事实取代估算
+ * 学习合并（同一模型多次 400）：新精确窗口覆盖旧值并作废旧上界（精确事实优先于估算
  * 推断）；新上界取 min（窗口只会被证伪得更小，不会变大）。
  */
 export function mergeLearnedWindow(prev: LearnedWindow | undefined, next: LearnedWindow): LearnedWindow {

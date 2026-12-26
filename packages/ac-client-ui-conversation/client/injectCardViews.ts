@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/client/injectCardViews.ts —— 注入卡视图
-// 解析面（cr-765 #4/§1.8：inject-card:view keyed 席位）
+// 解析面（inject-card:view keyed 席位）
 //
 // 注入卡（context 行）按 kind 走注册表：conversation 出厂一张通用卡
 //（ContextInjectCard）兜底，域行可注册专用卡（问答卡第一例——
@@ -20,7 +20,7 @@ export interface InjectCardViewDef {
   /** 同命中时优先级，默认 0（越大越优先） */
   priority?: number;
   /**
-   * 挂位（cr-1890）：'turn'（缺省）= 挂进 agent 轮（run 归口 / 锚定 / 链头链尾——
+   * 挂位：'turn'（缺省）= 挂进 agent 轮（run 归口 / 锚定 / 链头链尾——
    * 给模型看的材料随轮走）；'timeline' = 时间线独立位（不挂任何轮——「用户侧
    * 事实」一类：入站消息卡按自身时刻占一行，buildTurns 以 system 空轮承载，
    * useTurnDisplayItems 降级位逐卡直出）。
@@ -67,11 +67,10 @@ type InjectCardViewOpts = { priority?: number; placement?: 'turn' | 'timeline' }
 /**
  * 注册注入卡专用视图（域行贡献面；幂等：同 match 替换）。**生产行一律传
  * 贡献方 ctx**：贡献经调用方 fiber 落位——注册即归属（行卸载即回收），且
- * register 的 effect 在调用方 fiber 的活跃期内执行。cr-1890 实锤：经根
+ * register 的 effect 在调用方 fiber 的活跃期内执行。经根
  * runtime（clientRuntime()）注册时 effect 挂在根 fiber 上、无人 flush——
- * 注册静默不发生（通道行 registerInjectCardView 后 InjectCardHost 仍回落
- * 通用卡；ask 行 cr-801 起改直调 ctx.slots.register 正是绕开了它）。
- * 无 ctx 形态只剩 runtime 未装配的测试面（legacyViews 数组）。
+ * 注册静默不发生（InjectCardHost 仍回落通用卡），故须直调贡献方
+ * ctx.slots.register。无 ctx 形态只剩 runtime 未装配的测试面（legacyViews 数组）。
  */
 export function registerInjectCardView(ctx: ClientContext, match: string, component: Component, opts?: InjectCardViewOpts): () => void;
 export function registerInjectCardView(match: string, component: Component, opts?: InjectCardViewOpts): () => void;
@@ -105,7 +104,7 @@ export function registerInjectCardView(
   };
 }
 
-/** 通道判定（cr-1109 渲染契约）：词是否已注册专用卡——渲染声明优先于
+/** 通道判定（渲染契约）：词是否已注册专用卡——渲染声明优先于
  * 兜底启发式（前端注册表 = owning 插件的通道声明,方案 A） */
 export function hasInjectCardView(kind?: string): boolean {
   return resolveInjectCardView(kind) !== null;

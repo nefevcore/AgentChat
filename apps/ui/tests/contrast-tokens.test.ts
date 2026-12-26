@@ -1,11 +1,10 @@
 // ============================================================
-// apps/ui/tests/contrast-tokens.test.ts —— 对比度契约（cr-121；cr-703 布局
-// 迁移后由 cr-706 重建——被测物 packages/ac-webui-kit 现地资产不变）
+// apps/ui/tests/contrast-tokens.test.ts —— 对比度契约
 //
-// 背景：双主题色值过去由人眼评审（"看起来还行"），实测浅色主题的
-// text-2/3、ok/warn/err 与暗色 surface 上的 text-3/err 全在 4.5:1 以下，
-// 徽章 tint 底与星色板更是低到 2~4:1。改色又是最高频的样式改动，
-// 因此把「前景 × 底色」的对比度变成 CI 断言而非评审意见：
+// 背景：双主题色值靠人眼评审（"看起来还行"）时，浅色主题的 text-2/3、
+// ok/warn/err 与暗色 surface 上的 text-3/err 全在 4.5:1 以下，徽章
+// tint 底与星色板更是低到 2~4:1。改色又是最高频的样式改动，因此把
+// 「前景 × 底色」的对比度变成 CI 断言而非评审意见：
 //   ① 文本/图标令牌 × 四种底色 ≥ 4.5（WCAG 2.1 · 1.4.3 正文线）
 //   ② 徽章／标签／星色：本色 + 自身 tint 底（淡染会抬高背景亮度，是最坏底）
 //   ③ 控件状态（开关开/关）≥ 3.0（图形 1.4.11），且开/关两态可辨 ≥ 3.0
@@ -70,7 +69,7 @@ function color(t: Record<string, string>, name: string): Rgb {
   return hexToRgb(v);
 }
 
-describe('对比度契约（cr-121）', () => {
+describe('对比度契约', () => {
   it('① L0 契约令牌齐备（焦点环 / 运动归一 / 命中区 / 比例尺 / 双主题分层）', () => {
     for (const name of ['focus-ring', 'focus-ring-width', 'focus-ring-offset', 'motion-scale', 'hit-min', 'fs-2xs', 'fs-xs', 'fs-sm', 'fs-md', 'fs-lg', 'fs-xl', 'ctl-h-sm', 'ctl-h-md', 'ctl-h-lg', 'switch-knob']) {
       expect(root[name], `--${name}`).toBeTruthy();
@@ -84,7 +83,7 @@ describe('对比度契约（cr-121）', () => {
     expect(tokensCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*--motion-scale: 0/);
   });
 
-  it('①b 相位色 / diff 底色令牌族（cr-1985）：两极各 8 相位三元组，diff 四值 = ok/err α 合成', () => {
+  it('①b 相位色 / diff 底色令牌族：两极各 8 相位三元组，diff 四值 = ok/err α 合成', () => {
     const PHASES = ['waking', 'connecting', 'spawning', 'calling', 'thinking', 'tooling', 'replying', 'error'];
     for (const [theme, t] of [['nebula', nebula], ['aurora', aurora]] as const) {
       for (const p of PHASES) {
@@ -112,7 +111,7 @@ describe('对比度契约（cr-121）', () => {
     }
   });
 
-  it('②b 状态档令牌：图形件 ≥3.0（WCAG 1.4.11 · base/surface/raised 三底，cr-123）', () => {
+  it('②b 状态档令牌：图形件 ≥3.0（WCAG 1.4.11 · base/surface/raised 三底）', () => {
     const GRAPHICS = ['ok-status', 'warn-status', 'err-status'] as const;
     // 图形件（环描边/状态点/色条）实际只落三白净底；hover 底上无图形件消费
     const G3 = ['bg-base', 'bg-surface', 'bg-raised'] as const;
@@ -127,7 +126,7 @@ describe('对比度契约（cr-121）', () => {
     }
   });
 
-  it('②c placeholder 档：占位提示 × 四底 ≥ 3.0（cr-987 降档线——提示层非正文）', () => {
+  it('②c placeholder 档：占位提示 × 四底 ≥ 3.0（降档线——提示层非正文）', () => {
     for (const theme of ['nebula', 'aurora'] as const) {
       const t = theme === 'nebula' ? nebula : aurora;
       for (const s of SURFACES) {

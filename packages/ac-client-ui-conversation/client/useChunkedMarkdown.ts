@@ -1,5 +1,5 @@
 // ============================================================
-// client/useChunkedMarkdown.ts —— 流式 markdown 分块渲染（M27.2-2 视图半边自 webui composables/ 迁入）
+// client/useChunkedMarkdown.ts —— 流式 markdown 分块渲染
 //
 // 解决"流式输出每帧全量重渲染全部内容"的 O(n²) 卡顿：
 //   - 已提交前缀：仅当其跨越安全边界增长时重渲染（HTML 缓存复用）；
@@ -7,17 +7,17 @@
 //   - 同一帧内多次 update 只渲染一次（rAF 合并）。
 // 流式结束时调用 flush() 全量渲染一次，保证最终输出正确。
 //
-// idle-commit（2026-09-13 反馈修正）：流式态下 delta 断流 ≥ IDLE_COMMIT_MS
+// idle-commit：流式态下 delta 断流 ≥ IDLE_COMMIT_MS
 // 且存在待提交尾部时，把全部内容整体提交渲染——ask_questions 等工具
 // 挂起窗口 d.streaming 恒真（run 级信号覆盖工具执行期），末段文本会
 // 一直停在转义纯文本态直到 run 收束，等待时长 = 用户阅读作答时长；
 // 静止即提交让挂起期间也有完整 markdown 观感。守卫：committed 前缀与
 // 全量内容一致（无增量）时不触发，避免静止期反复全量渲染。
 //
-// 切点单调（cr-1659）：idle-commit 把 committed 推到全量后，下一片 delta
-// 重走 split 得到的安全切点（最后一个空行 / 围栏外换行）比 committed 短——
-// 此前无条件采纳，已渲染的整段（典型：围栏代码块）从 HTML 倒退回转义
-// 纯文本，600ms 后 idle-commit 再全量渲染——往返振荡（可见闪烁 + 双倍
+// 切点单调：idle-commit 把 committed 推到全量后，下一片 delta 触发的
+// split 安全切点（最后一个空行 / 围栏外换行）可能比 committed 短——
+// 无条件采纳会让已渲染的整段（典型：围栏代码块）从 HTML 倒退回转义
+// 纯文本，随后 idle-commit 再全量渲染，往返振荡（可见闪烁 + 双倍
 // hljs）。已提交前缀只增不减：committed 仍是新内容前缀（纯追加）时保留
 // 现有 HTML，pending 只挂增量；committed 不再是前缀（内容整体改写：
 // 重放/修订）才接受 split 的新切点。
@@ -41,7 +41,7 @@ export function useChunkedMarkdown(renderFn: (content: string) => string) {
   let committed = '';
   /** 本 hook 在调度器 commit 阶段是否已有登记任务（同帧多次 update 合并） */
   let scheduled = false;
-  /** 静默提交订阅取消函数（P4-2：判据升调度器级——不再自持 setTimeout） */
+  /** 静默提交订阅取消函数（判据由调度器统一判定） */
   let idleCancel: (() => void) | null = null;
   let latestContent = '';
   let latestStreaming = false;
@@ -66,7 +66,7 @@ export function useChunkedMarkdown(renderFn: (content: string) => string) {
       return;
     }
     let { committed: c, pending } = splitStreamingContent(content);
-    // 切点单调守卫（cr-1659，见文件头）：idle-commit 后 committed 领先于
+    // 切点单调守卫（见文件头）：idle-commit 后 committed 领先于
     // split 切点且仍是新内容前缀 → 不回退（pending = committed 之后的增量）
     if (c.length < committed.length && content.startsWith(committed)) {
       c = committed;
@@ -78,9 +78,9 @@ export function useChunkedMarkdown(renderFn: (content: string) => string) {
       noteCommit();
     }
     pendingText.value = pending;
-    // 静止提交（P4-2 cr-1287）：有未并入的尾部 → 向调度器订阅静默判据
+    // 静止提交：有未并入的尾部 → 向调度器订阅静默判据
     //（活动时钟由 markActivity 单点维护——与 feed ingest / 滚动共享
-    // 「本帧是否还在流」的判定，不再各自 setTimeout 各算各的静止）。
+    // 「本帧是否还在流」的判定）。
     // 无增量（committed === latestContent）时不订阅，避免静止期空转渲染。
     clearIdleTimer();
     if (pending) {
@@ -97,7 +97,7 @@ export function useChunkedMarkdown(renderFn: (content: string) => string) {
   }
 
   /** 内容变化时调用（登记到调度器 commit 阶段：同帧多次 update 合并一次
-   *  渲染，且总是使用最新内容；P4-2 cr-1287 起与 ingest/scroll 同帧有序） */
+   *  渲染，且总是使用最新内容；与 ingest/scroll 同帧有序） */
   function update(content: string, streaming: boolean) {
     latestContent = content;
     latestStreaming = streaming;

@@ -1,13 +1,13 @@
 // ============================================================
-// client/header/headerMenu.ts —— 会话头溢出菜单数据席契约（cr-1799）
+// client/header/headerMenu.ts —— 会话头溢出菜单数据席契约
 //
-// 窄屏（ui.narrow）下头部工具条的「动作类」控件不再各占一格：视图选择器
+// 窄屏（ui.narrow）下头部工具条的「动作类」控件不单独占位：视图选择器
 // 与各域行动作（Agent 配置 / 删除 Agent / 重命名 / 归档）统一收进头部唯一
-// 的「更多」菜单（HeaderOverflowMenu 渲染）；cr-1869 起会话页右键菜单
+// 的「更多」菜单（HeaderOverflowMenu 渲染）；会话页右键菜单
 //（ConversationContextMenu）是同一清单的第二宿主——两处共用 HeaderMenuItems
 // 渲染、useHeaderMenuItems 解析。动作归属不变——各行经
 // conversation:header-menu 数据席贡献描述子（宿主渲染按钮、贡献只供
-// meta.def，与 activity-bar:more-menu cr-301 同构）；def 可以是静态对象，
+// meta.def，与 activity-bar:more-menu 同构）；def 可以是静态对象，
 // 也可以是 owner 上下文的求值函数（与会话头 header-widget 贡献「按 form
 // 自取自 gate」同一纪律，null = 本形态不画）。确认弹窗等有态面仍住各行
 // 组件——onClick 只发请求，经各域总线转交挂载中的组件执行。
@@ -44,7 +44,7 @@ function isItemDef(v: unknown): v is HeaderMenuItemDef {
 
 /** 席位条目 → 有序菜单项（宿主消费面）：形态 gate 求值 + 形状校验 + order 升序
  *  （缺省与 SlotEntry 同值）。单条贡献不得拖垮整个菜单：坏形状静默跳过（纯
- *  数据），求值抛错 warn 后跳过（贡献方代码缺陷——cr-1997：本函数跑在响应式
+ *  数据），求值抛错 warn 后跳过（贡献方代码缺陷：本函数跑在响应式
  *  computed 里，异常上抛 = 渲染边界捕获 = perspective-host entry 退位、主区崩） */
 export function resolveHeaderMenuItems(
   entries: ReadonlyArray<{ id?: string; order?: number; meta?: Record<string, unknown> }>,

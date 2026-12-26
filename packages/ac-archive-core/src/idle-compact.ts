@@ -1,23 +1,23 @@
 // ============================================================
-// idle-compact.ts —— 空闲压缩（cr-1989 2026-12-24）
+// idle-compact.ts —— 空闲压缩
 //
-// 动机：供应商隐式前缀缓存（z.ai 实测）空闲保留 51–78 分钟；大会话（活跃估算
+// 动机：供应商隐式前缀缓存（z.ai）空闲保留 51–78 分钟；大会话（活跃估算
 // 200K–370K）空闲超过保留窗后，下一次用户 run 要付一次全文未命中。在缓存仍热
 // 时发起整理轮（整理轮的全文读取走缓存价），边界落后下一 run 从小前缀起步
-//（实测：缓存仍热时压缩，下一 run 只 miss 新前缀 29–48K）。
+//（缓存仍热时压缩，下一 run 只 miss 新前缀 29–48K）。
 //
 // 本模块 = 判定纯函数 + 缺省参数（零 cordis / fs 依赖）：候选发现、活动锚、
 // 定时器与续命探针都住消费方（ac-shell-rows archive.ts）。红线：
-//   · 不扫会话目录找候选——只对本进程内存里见过的会话求值（cr-1888：批量面
-//     阈值变 → 全量重评 → 集中整理轮 → 31 并发 429 全灭）；
+//   · 不扫会话目录找候选——只对本进程内存里见过的会话求值（批量面阈值变
+//     → 全量重评 → 集中整理轮 → 31 并发 429 全灭）；
 //   · 窗口有界：空闲 ∈ [afterMin, afterMin + windowMin) 才触发，出窗永不触发
-//    （陈旧会话天然排除——缓存早已过期，整理轮全文读取不再省）。
+//    （陈旧会话天然排除——缓存已过期，整理轮全文读取省不到缓存价）。
 // ============================================================
 
-/** 空闲压缩参数（settings.archive.idleCompact*；缺省 = 45 分钟起、6 分钟窗〔[45, 51)——按实测保留下界 51 分倒推，cr-1990〕、200K 门槛） */
+/** 空闲压缩参数（settings.archive.idleCompact*；缺省 = 45 分钟起、6 分钟窗〔[45, 51)——按缓存保留下界 51 分倒推〕、200K 门槛） */
 export interface IdleCompactSettings {
   enabled: boolean;
-  /** 空闲多少分钟起触发（缓存保留实测 51–78 分；缺省 45 起探、窗 6 止于 51——贴着下界收口，cr-1990 自 54 调低） */
+  /** 空闲多少分钟起触发（缓存保留 51–78 分；缺省 45 起探、窗 6 止于 51——贴着下界收口） */
   afterMin: number;
   /** 触发窗宽度（分钟）：窗口 [afterMin, afterMin + windowMin)；每 tick 60s，窗内至多几次机会 */
   windowMin: number;
@@ -61,7 +61,7 @@ export interface IdleCompactDueInput {
 export interface IdleCompactDueResult { due: boolean; reason?: string }
 
 /**
- * 空闲压缩判定（cr-1989）：enabled ∧ 活跃估算 ≥ minTokens ∧ 空闲 ∈ [afterMin,
+ * 空闲压缩判定：enabled ∧ 活跃估算 ≥ minTokens ∧ 空闲 ∈ [afterMin,
  * afterMin + windowMin) 分 ∧ 无在途编排 ∧ 冷却已过。窗口上界是红线：出窗永不
  * 触发。reason 供诊断面区分「未到期 / 已出窗 / 冷却中 / 编排在途 / 会话太小」。
  */
@@ -80,7 +80,7 @@ export function idleCompactDue(input: IdleCompactDueInput): IdleCompactDueResult
 /**
  * 是否「待空闲压缩」（壳 idle-exit 探针第 ⑤ 条续命面）：enabled ∧ 活跃估算 ≥
  * minTokens ∧ 窗口未关闭（now − lastActivityAt < afterMin + windowMin 分——含尚未
- * 到 afterMin 的，它将会触发）。出窗 = 缓存已过期，整理不再省，不阻止收割。
+ * 到 afterMin 的，它将会触发）。出窗 = 缓存已过期，整理省不到缓存价，不阻止收割。
  */
 export function idleCompactWaiting(input: { now: number; lastActivityAt: number; activeTokens: number; settings: IdleCompactSettings }): boolean {
   const { now, lastActivityAt, activeTokens, settings } = input;

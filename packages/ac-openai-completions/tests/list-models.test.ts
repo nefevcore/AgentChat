@@ -20,10 +20,10 @@ describe('OpenAICompletions.listModels', () => {
     const models = await client.listModels();
     expect(captured.url).toBe('https://api.example.com/v1/models');
     expect(captured.init.headers.authorization).toBe('Bearer sk-test');
-    expect(models).toEqual([{ id: 'm-a' }, { id: 'm-b' }]); // 字典序；无 id 条目剔除；条目形态（cr-1881）
+    expect(models).toEqual([{ id: 'm-a' }, { id: 'm-b' }]); // 字典序；无 id 条目剔除；条目形态
   });
 
-  it('容量元数据进 contextWindow：逐家网关键名（context_length / context_window / max_model_len / max_context_length / meta.n_ctx_train），数字与纯数字串收；未暴露 / 非法值不带；同 id 首个胜（cr-1881）', async () => {
+  it('容量元数据进 contextWindow：逐家网关键名（context_length / context_window / max_model_len / max_context_length / meta.n_ctx_train），数字与纯数字串收；未暴露 / 非法值不带；同 id 首个胜', async () => {
     const client = new OpenAICompletions({
       fetchImpl: (async () => jsonResponse({ data: [
         { id: 'router', context_length: 200000 },
@@ -49,7 +49,7 @@ describe('OpenAICompletions.listModels', () => {
     ]);
   });
 
-  it('data 缺席时兼容 { models: [{ name } | string] } 形态（宿主发现面 cr-572 起并容，cr-1881 归一进本库）；非字符串非对象项剔除', async () => {
+  it('data 缺席时兼容 { models: [{ name } | string] } 形态（宿主发现面同容）；非字符串非对象项剔除', async () => {
     const client = new OpenAICompletions({
       fetchImpl: (async () => jsonResponse({ models: [{ name: 'b' }, 'c', { name: 'a', context_length: 1000 }, null, 42] })) as unknown as typeof fetch,
     });

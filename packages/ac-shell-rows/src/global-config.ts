@@ -1,5 +1,5 @@
 // ============================================================
-// global-config.ts —— per-Agent 单元字段声明（cr-1981 2026-12-24；cr-1987 改版）
+// global-config.ts —— per-Agent 单元字段声明
 // package.json ac.globalConfig 指向本模块 → 构建期 aggregateGlobalConfig 聚合进
 // row-catalog.json（agentConfig + 派生全局组）→ Agent 设置「能力配置」分区（scope=agent，
 // 已装备 auto-title 行的 Agent）与全局设置「辅助模型」节（scope=global）同一份声明两处渲染。
@@ -9,7 +9,7 @@
 import type { AgentConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { AUTO_TITLE_UNIT } from './aux-model.ts';
 
-/** 派生全局组落点：辅助模型节（cr-1987——辅助功能〔会话命名〕用什么模型，与「模型管理」
+/** 派生全局组落点：辅助模型节（辅助功能〔会话命名〕用什么模型，与「模型管理」
  *  〔连接与凭据〕分节；无域行认领，整节 = 声明驱动渲染。后续辅助模型单元加声明即入本节） */
 export const globalConfigSections: GlobalConfigSection[] = [
   { id: 'auxModels', label: '辅助模型', order: 14, group: 'main' },

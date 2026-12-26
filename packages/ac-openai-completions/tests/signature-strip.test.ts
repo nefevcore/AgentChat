@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeAssistantMessage } from '../src/index';
 
-describe('cr-443 · tool_calls[].signature 剥离（跨 provider 重放不泄漏）', () => {
+describe('tool_calls[].signature 剥离（跨 provider 重放不泄漏）', () => {
   it('completions 面：signature 不进 wire 消息', () => {
     const m = normalizeAssistantMessage(
       { role: 'assistant', content: '正文', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' }, signature: 'sig-x' }] },

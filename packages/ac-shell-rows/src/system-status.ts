@@ -1,7 +1,5 @@
 // ============================================================
-// system-status.ts —— 系统状态自查能力行（cr-2031 自 session-query 行拆出独立成行；
-// 该行同时退役 grep_history / read_history——全账本 114 次 / 0.1% / 近两月归零，
-// 用户裁决移除：预设要分析会话历史通常自己写脚本更快）。
+// system-status.ts —— 系统状态自查能力行（不含会话历史检索：要分析历史写脚本更快）
 //
 // 分区（section）：runtime（壳进程 + 基座版本戳 + 数据根）/ assembly（注册面 +
 // 行装载状态 + 本 run 面）/ sessions（本域账本规模）/ context（当前会话回放 token
@@ -10,7 +8,7 @@
 // 口径：数据全部壳内现成源——process / ctx.tools / 数据根文件 / 软取服务（use-time
 // ctx.get，缺席即省略该项），零远程依赖，宿主缺席也照常回答；只读本域账本与公共
 // meta，不露 process.env / 他 Agent 域 / 凭据。host 分区是 pull 形态（调用时现读），
-// 不是 cr-2015 撤掉的 [系统状态] 注入路。
+// 不走注入式消息。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -40,7 +38,7 @@ export interface SystemStatusRowOptions {
 type ToolCall = { conversationId?: string; agentId?: string; face?: string[] };
 
 /**
- * 本 agent 会话回放文本（只读直读本域——D4 空间不变式：读面不越域）：
+ * 本 agent 会话回放文本（只读直读本域——空间不变式：读面不越域）：
  * summary.md 概要置首 + 真实发言（机制材料 context/event 是台账面，不入回放）。
  * 目录/文件缺席 → undefined（调用方转 fail-loud 工具错误）。
  */
@@ -143,7 +141,7 @@ export function makeSystemStatusRow(options: SystemStatusRowOptions): Plugin {
         }
         const texts = replayConversation(agentDir, conversationId);
         if (texts === undefined) {
-          return { error: '本 agent 账本无该会话：' + conversationId + '（本行只读本域账本，不越域，D10 收敛）' };
+          return { error: '本 agent 账本无该会话：' + conversationId + '（本行只读本域账本，不越域）' };
         }
         return texts;
       };
@@ -187,7 +185,7 @@ export function makeSystemStatusRow(options: SystemStatusRowOptions): Plugin {
                 cwd: process.cwd(),
               };
             };
-            // 注册面口径（cr-1934；设计 run-level-slots §六）：注册面全量——有意区别于本 run 面
+            // 注册面口径（设计 run-level-slots §六）：注册面全量——有意区别于本 run 面
             // （llmToolFace 经 discover / 行集 / 模式收窄）。自省「我此刻能调什么」走 help 无参目录态
             // （读 call.face）；两口径并排暴露时显式标注，防模型把差异读成「SDK 漏了」。
             const assembly = () => {

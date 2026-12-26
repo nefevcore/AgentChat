@@ -2,7 +2,7 @@
   base 档 Agent 在有人会话里调用 needPermission=true 工具（write/bash/web_search…）
   时，ac-security 经 durableInteraction 开出 kind='approval' 审批卡。审批卡全文
   展示工具 + 参数 + 档位说明（防审批疲劳的 UX 责任在本卡）：
-  · 批准（2026-09-17 两档）：「通过（本次）」= 本次调用按 full-access 执行（单次
+  · 批准（两档）：「通过（本次）」= 本次调用按 full-access 执行（单次
     有效，不持久化）；下拉可改选「通过（本轮全部）」= 本轮 run 内后续
     needPermission 调用免再询问，run 收束自动失效（内存授权，不持久化）；
     持久授权走 agentAdmin 改 tags 升档；
@@ -51,7 +51,7 @@ watch(approval, (val) => {
 });
 onUnmounted(() => { if (timeoutTimer) clearTimeout(timeoutTimer); });
 
-/** 批准范围（2026-09-17 功能增强）：'call' 仅本次（缺省）| 'run' 本轮全部 */
+/** 批准范围：'call' 仅本次（缺省）| 'run' 本轮全部 */
 const approveScope = ref<'call' | 'run'>('call');
 
 function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
@@ -154,10 +154,10 @@ function decide(approved: boolean, scope: 'call' | 'run' = 'call') {
   color: var(--text-3);
 }
 .ab-actions { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
-/* 拒绝 / 通过两档归 kit Button（ghost / primary，size sm——cr-1985 原 .ab-btn 副本退役）。
+/* 拒绝 / 通过两档归 kit Button（ghost / primary，size sm）。
    拒绝钮 hover 保中性 text-1：kit ghost hover 落 --primary，会与「通过」实底同色相——审批卡的
    拒绝 / 通过色彩语言经修饰类保住（先例 QueueDock .queue-act.steer）；hover 档同写防被 kit
-   规则压回（cr-1985 验收修复 S3-1） */
+   规则压回 */
 .ab-actions .ab-reject:hover:not(:disabled) { color: var(--text-1); }
 
 /* ── 批准两档：主钮 + 范围下拉（覆盖式 select，视觉融合为分组按钮） ── */

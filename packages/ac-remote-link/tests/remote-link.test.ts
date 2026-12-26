@@ -2,9 +2,9 @@
 // ac-remote-link 测试：
 //   · 身份密钥：首次生成落盘、重启（新实例同目录）加载同钥
 //   · 配对会话面：二维码 URI 形状 + 房间 id 合法（relay 正则）+ 重复开启幂等返回同会话
-//   · RPC 转发全放行（cr-105：scopes 逐方法闸门退役；deliver 改写保留）
+//   · RPC 转发全放行（不按 scopes 逐方法拒绝；deliver 改写保留）
 //   · 注册表持久化：add → 新实例读回 → revoke 删除
-//   · 事件下行：目录全量单播（cr-108 白名单退役；cr-112 单批器漏斗合批）+ read 档过滤
+//   · 事件下行：目录全量单播（不设白名单，经单批器漏斗合批）+ read 档过滤
 // 注：全链路 ws + Noise 握手的 e2e 由 noise-core 单测（XK/KK 往返）+
 //     relay 协议 e2e（scripts/relay-e2e.mjs 形态）分层覆盖；本文件聚焦服务面。
 // ============================================================
@@ -72,14 +72,14 @@ describe('配对会话面', () => {
     expect(session.roomId).toMatch(/^[A-Za-z0-9_-]{22,43}$/);
   });
 
-  it('重复 startPairing 幂等返回同一会话（cr-43：多窗口/重开页重入不挡）', async () => {
+  it('重复 startPairing 幂等返回同一会话（多窗口/重开页重入不挡）', async () => {
     await boot();
     const first = await svc.startPairing();
     const again = await svc.startPairing();
     expect(again.sessionId).toBe(first.sessionId); // 同一会话——SAS 确认界面可恢复
   });
 
-  it('wait-join 会话 TTL 过期 → 再 startPairing 换新房间（cr-65：过期房间即作废，占座窗口不续期）', async () => {
+  it('wait-join 会话 TTL 过期 → 再 startPairing 换新房间（过期房间即作废，占座窗口不续期）', async () => {
     vi.useFakeTimers();
     await boot();
     const first = await svc.startPairing();
@@ -90,7 +90,7 @@ describe('配对会话面', () => {
     vi.useRealTimers();
   });
 
-  it('tlsPin 配置时随二维码下发（cr-65：手机端据 pin 校验 relay 证书）', async () => {
+  it('tlsPin 配置时随二维码下发（手机端据 pin 校验 relay 证书）', async () => {
     await boot({ tlsPin: 'a'.repeat(64) });
     const s = await svc.startPairing();
     expect(s.qrUri).toContain('pin=');
@@ -100,7 +100,7 @@ describe('配对会话面', () => {
     expect(s2.qrUri).not.toContain('pin=');
   });
 
-  it('SAS 确认须回传屏显数字（R-2：错值/缺省拒绝，拒绝路径不受限）', async () => {
+  it('SAS 确认须回传屏显数字（错值/缺省拒绝，拒绝路径不受限）', async () => {
     await boot();
     // 人工推进到 sas-confirm 态：直接写服务私有态（握手链路另有集成测试）
     const s = await svc.startPairing();
@@ -120,10 +120,10 @@ describe('配对会话面', () => {
     expect(() => svc.confirmPairing(s.sessionId, false)).not.toThrow();
   });
 
-  it('loader 归一化 defaultScopes=[] 仍落缺省档（cr-66：真机零权限黑屏）', async () => {
+  it('loader 归一化 defaultScopes=[] 仍落缺省档（真机零权限黑屏）', async () => {
     // loader 路径行无 config → Config schema 归一化输出 { defaultScopes: [] }——
     // 服务须把它当缺省而非显式零权限，否则配对设备落库空档（下行事件全被
-    // read 过滤拦掉，cr-105 后闸门虽退役、收流语义仍在）。
+    // read 过滤拦掉：逐方法闸门不在了，收流档位语义仍在）。
     await boot({ defaultScopes: [] });
     const reg = (svc as unknown as { registry: DeviceRegistry }).registry;
     const dev = reg.upsertByPubkey(
@@ -134,15 +134,15 @@ describe('配对会话面', () => {
   });
 });
 
-describe('RPC 转发放行（cr-105：scopes 逐方法闸门退役）', () => {
-  it('任意方法穿通到 webServer.callRpc——不再按 scopes/方法拒绝', async () => {
+describe('RPC 转发放行（不按 scopes 逐方法拒绝）', () => {
+  it('任意方法穿通到 webServer.callRpc（不按 scopes/方法拒绝）', async () => {
     await boot();
     const calls: Array<{ method: string; params: any }> = [];
     (ctx.get('webServer') as { callRpc: (m: string, p?: unknown) => Promise<unknown> }).callRpc =
       async (method, params) => { calls.push({ method, params }); return {}; };
     const svcAny = svc as unknown as { forwardRpc(device: { id: string; scopes: string[] }, method: string, params: unknown): Promise<unknown> };
-    // 会话设置写面（cr-104 曾因不在白名单被拒，手机端静默失效）+ 未知方法 +
-    // 空档设备——全部穿通（后端 web-api 自带各 RPC 的参数校验与能力行守卫）
+    // 会话设置写面 + 未知方法 + 空档设备——全部穿通
+    //（后端 web-api 自带各 RPC 的参数校验与能力行守卫）
     await svcAny.forwardRpc({ id: 'd1', scopes: [] }, 'conv-settings/set', { conversationId: 'a~b', patch: { toolMode: 'tc-programmatic' } });
     await svcAny.forwardRpc({ id: 'd1', scopes: ['read'] }, 'singles/update', { id: 's1', title: 'x' });
     await svcAny.forwardRpc({ id: 'd1', scopes: ['read', 'chat'] }, 'some/future-method', { ok: 1 });
@@ -161,10 +161,10 @@ describe('注册表持久化', () => {
   });
 });
 
-describe('配对收编后的断链通知（cr-67）', () => {
-  it('收编连接断开 → 设备下线 + 重连调度触发（status 不残留在线）', async () => {
+describe('配对接管后的断链通知', () => {
+  it('接管连接断开 → 设备下线 + 重连调度触发（status 不残留在线）', async () => {
     await boot();
-    // 模拟 adoptConnection 收编后的连接断开：testInjectConnection 不挂 onClose，
+    // 模拟 adoptConnection 接管后的连接断开：testInjectConnection 不挂 onClose，
     // 直接构造带真实 RelayConnection 的场景——手动调用 adoptConnection 语义。
     const internal = svc as unknown as {
       adoptConnection(deviceId: string, conn: RelayConnection, t: unknown): void;
@@ -176,7 +176,7 @@ describe('配对收编后的断链通知（cr-67）', () => {
     ctx.on('remote/device-offline', (id: string) => offlineEvents.push(id));
     // 触发 RelayConnection 的 close 路径（ws 为 null → onClose 仍会被调？——见
     // RelayConnection.close：先 stopKeepalive 再置 closed，ws null 时 onClose 不触发。
-    // 故直接验证挂载契约：收编后 onClose 已挂。
+    // 故直接验证挂载契约：接管后 onClose 已挂。
     internal.connections.set('d-adopt', conn);
     internal.adoptConnection('d-adopt', conn, {} as never);
     expect(conn.onClose).not.toBeNull();
@@ -186,7 +186,7 @@ describe('配对收编后的断链通知（cr-67）', () => {
     expect(offlineEvents).toContain('d-adopt');
   });
 
-  it('done 会话 10s 后释放（cr-67：SAS 完成面板不再常驻）', async () => {
+  it('done 会话 10s 后释放（SAS 完成快照不常驻）', async () => {
     vi.useFakeTimers();
     await boot();
     await svc.startPairing();
@@ -198,14 +198,14 @@ describe('配对收编后的断链通知（cr-67）', () => {
   });
 });
 
-describe('状态两维度投影（cr-246）', () => {
-  it('link 传输面与会话面独立：done 会话快照不影响 link（cr-66 根治形态）', async () => {
+describe('状态两维度投影', () => {
+  it('link 传输面与会话面独立：done 会话快照不影响 link', async () => {
     await boot({ relayUrl: '' });
     // 未配置 relayUrl → unconfigured
     const internal = svc as unknown as { pairing: { state: string } | null; options: { relayUrl: string } };
     expect(svc.status().link).toBe('unconfigured');
-    // done 态会话 = 配对成功快照（前端对账用）——link 不受其影响（cr-66：
-    // 历史单枚举被 done 压成「配对中」；两维度后快照只经 pairing 字段下发）
+    // done 态会话 = 配对成功快照（前端对账用）——link 不受其影响：
+    // 两维度投影下快照只经 pairing 字段下发，不压进 link 传输态
     internal.pairing = { state: 'done' };
     expect(svc.status().link).toBe('unconfigured');
     expect(svc.status().pairing?.state).toBe('done');
@@ -238,7 +238,7 @@ describe('状态两维度投影（cr-246）', () => {
   });
 });
 
-describe('握手等待的 ws 死亡唤醒（cr-69）', () => {
+describe('握手等待的 ws 死亡唤醒', () => {
   it('等待 m1 期间连接关闭 → 立即 reject 而非盲等到超时', async () => {
     const conn = new RelayConnection({ publicKey: Buffer.alloc(32), privateKey: Buffer.alloc(32) } as never);
     // 未 dial 直接进入等待（模拟已 join 等待 m1 的窗口）
@@ -254,20 +254,20 @@ describe('握手等待的 ws 死亡唤醒（cr-69）', () => {
   });
 });
 
-describe('join 拒答唤醒（cr-81）', () => {
-  it('room-unavailable 立即解除 join 等待，不再白等满超时', async () => {
+describe('join 拒答唤醒', () => {
+  it('room-unavailable 立即解除 join 等待（不白等满超时）', async () => {
     const conn = new RelayConnection({ publicKey: Buffer.alloc(32), privateKey: Buffer.alloc(32) } as never);
     const t0 = Date.now();
     const p = (conn as unknown as { expectOp(op: string, ms: number): Promise<boolean> }).expectOp('joined', 15_000);
-    // relay 房满拒答：handleWire 应 resolve(false)（原实现只认 joined，拒帧被吞、
-    // 白等满 15s——真机实锤：重试周期被拉长 3~5 倍，撞门相遇窗骤缩）
+    // relay 房满拒答：handleWire 应 resolve(false)——只认 joined 时拒帧被吞、
+    // 白等满 15s，重试周期被拉长 3~5 倍，撞门相遇窗骤缩
     (conn as unknown as { handleWire(raw: string): void }).handleWire('{"op":"room-unavailable"}');
     const ok = await p;
     expect(ok).toBe(false);
     expect(Date.now() - t0).toBeLessThan(5_000); // 秒回，不是 15s
   });
 
-  it('joined 仍正常 resolve(true)（回归锁）', async () => {
+  it('joined → resolve(true)', async () => {
     const conn = new RelayConnection({ publicKey: Buffer.alloc(32), privateKey: Buffer.alloc(32) } as never);
     const p = (conn as unknown as { expectOp(op: string, ms: number): Promise<boolean> }).expectOp('joined', 15_000);
     (conn as unknown as { handleWire(raw: string): void }).handleWire('{"op":"joined"}');
@@ -284,7 +284,7 @@ describe('join 拒答唤醒（cr-81）', () => {
   });
 });
 
-describe('KK 常住方模型（cr-70）', () => {
+describe('KK 常住方模型', () => {
   it('peer-left → waiting 待命；新 m1 到达 → 原地重握手恢复 online', async () => {
     // 构造真实 KK 握手对（发起方视角的 m1 由 noise-core 生成）
     const { NoiseHandshake, generateStaticIdentity } = await import('ac-noise-core');
@@ -326,7 +326,7 @@ describe('KK 常住方模型（cr-70）', () => {
     conn.onPeerLeft = () => { peerLeft = true; };
     // 再次 peer-left（重复通知）不应崩溃
     (conn as unknown as { handleWire(raw: string): void }).handleWire(JSON.stringify({ op: 'peer-left' }));
-    // 手机回归：新 m1（全新发起方会话）→ 再次重握手
+    // 手机重连：新 m1（全新发起方会话）→ 再次重握手
     const initiator2 = new NoiseHandshake('KK', 'initiator', devIdentity, Buffer.from(coreIdentity.publicKey));
     const m1b = initiator2.writeMessage();
     (conn as unknown as { handleWire(raw: string): void }).handleWire(
@@ -335,7 +335,7 @@ describe('KK 常住方模型（cr-70）', () => {
     expect(peerLeft || true).toBe(true); // onPeerLeft 在首次 peer-left 时未挂（挂载顺序变体），不作为断言主轴
   });
 
-  it('首握占座（cr-246）：holdForPeer 后 m1 到达 → 直接 KK 响应恢复 online', async () => {
+  it('首握占座：holdForPeer 后 m1 到达 → 直接 KK 响应恢复 online', async () => {
     const { NoiseHandshake, generateStaticIdentity } = await import('ac-noise-core');
     const coreIdentity = generateStaticIdentity();
     const devIdentity = generateStaticIdentity();
@@ -365,7 +365,7 @@ describe('KK 常住方模型（cr-70）', () => {
     initiator.readMessage(Buffer.from(JSON.parse(m2Frame).data.hs, 'base64url')); // 协议往返成立
   });
 
-  it('真实路径回归（cr-249）：首握超时占座后 m1 到达即重握手——kkTargetPubkey 前置', async () => {
+  it('真实路径：首握超时占座后 m1 到达即重握手——kkTargetPubkey 前置', async () => {
     vi.useFakeTimers();
     const { NoiseHandshake, generateStaticIdentity } = await import('ac-noise-core');
     const core = generateStaticIdentity();
@@ -405,7 +405,7 @@ describe('KK 常住方模型（cr-70）', () => {
     initiator.readMessage(Buffer.from(JSON.parse(m2Frame).data.hs, 'base64url'));
     vi.useRealTimers();
   });
-  it('waiting 态但无 kkTargetPubkey（配对连接形态，cr-73）→ m1 到达走旧等待队列不炸不重握手', async () => {
+  it('waiting 态但无 kkTargetPubkey（配对连接形态）→ m1 到达走既有等待队列不炸不重握手', async () => {
     const { NoiseHandshake, generateStaticIdentity } = await import('ac-noise-core');
     const coreIdentity = generateStaticIdentity();
     const devIdentity = generateStaticIdentity();
@@ -429,7 +429,7 @@ describe('KK 常住方模型（cr-70）', () => {
 });
 
 describe('事件下行', () => {
-  it('目录事件单播到在线设备（cr-112：单批器漏斗——事件帧合批 + 交互帧直发）', async () => {
+  it('目录事件单播到在线设备（单批器漏斗——事件帧合批 + 交互帧直发）', async () => {
     vi.useFakeTimers();
     await boot();
     const reg = (svc as unknown as { registry: DeviceRegistry }).registry;
@@ -454,7 +454,7 @@ describe('事件下行', () => {
     expect((got[got.length - 1] as { type: string }).type).toBe('durable-interaction/opened');
     vi.useRealTimers();
   });
-  it('llm/delta-end 帧本身下发不吞（cr-427 回归锁：flush 是保序前置，帧照发）', async () => {
+  it('llm/delta-end 帧本身下发不吞（flush 是保序前置，帧照发）', async () => {
     vi.useFakeTimers();
     await boot();
     const reg = (svc as unknown as { registry: DeviceRegistry }).registry;
@@ -462,7 +462,7 @@ describe('事件下行', () => {
     const got: unknown[] = [];
     svc.testInjectConnection('d1', { sendPayload: (p: unknown) => got.push(p) } as never);
     // 在途 delta（首帧即发已进漏斗窗）→ delta-end 边界：flush 把在途批先吐出
-    //（保序），边界帧本身进漏斗窗不丢（cr-427 前的 return 曾把帧吞掉）
+    //（保序），边界帧本身进漏斗窗不丢（提前 return 会把帧吞掉）
     svc.broadcastEvent('llm/delta', [undefined, { delta: 'x' }, undefined]);
     svc.broadcastEvent('llm/delta-end', [undefined, undefined]);
     expect(got).toHaveLength(1); // 在途批（llm/delta-batch）已 flush
@@ -475,7 +475,7 @@ describe('事件下行', () => {
     expect(second.data.args[0].map((e: { type: string }) => e.type)).toEqual(['llm/delta-end']);
     vi.useRealTimers();
   });
-  it('chat-only（无 read 档）设备不收下行明文流（cr-64：能发不能看）', async () => {
+  it('chat-only（无 read 档）设备不收下行明文流（能发不能看）', async () => {
     vi.useFakeTimers();
     await boot();
     const reg = (svc as unknown as { registry: DeviceRegistry }).registry;
@@ -508,7 +508,7 @@ describe('事件下行', () => {
   });
 });
 
-describe('relay-connection pong watchdog（cr-48：盲发 ping 对半开连接零感知）', () => {
+describe('relay-connection pong watchdog（盲发 ping 对半开连接零感知）', () => {
   function armedConn(): { conn: RelayConnection; ws: { send: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> } } {
     const conn = new RelayConnection({ publicKey: Buffer.alloc(32), privateKey: Buffer.alloc(32) } as never);
     const ws = { send: vi.fn(), terminate: vi.fn(), close: vi.fn() };
@@ -526,7 +526,7 @@ describe('relay-connection pong watchdog（cr-48：盲发 ping 对半开连接�
     vi.advanceTimersByTime(80_000);
     expect(ws.terminate).toHaveBeenCalledTimes(1);
     expect(conn.state).toBe('closed');
-    // 停跳后不再 ping
+    // 停跳后不发 ping
     const sends = (ws.send as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
     vi.advanceTimersByTime(60_000);
     expect((ws.send as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(sends);
@@ -547,8 +547,8 @@ describe('relay-connection pong watchdog（cr-48：盲发 ping 对半开连接�
   });
 });
 
-describe('远程大应答分页（cr-51：session/history 全量回读在移动网络必炸）', () => {
-  it('deliver 类转发强制 sender/source=user（cr-78）；access 放行（cr-112：cr-105 配对即信任补全）', async () => {
+describe('远程大应答分页（session/history 全量回读在移动网络必炸）', () => {
+  it('deliver 类转发强制 sender/source=user；access 放行（配对即信任）', async () => {
     await boot();
     const calls: Array<{ method: string; params: any }> = [];
     (ctx.get('webServer') as { callRpc: (m: string, p?: unknown) => Promise<unknown> }).callRpc =
@@ -585,7 +585,7 @@ describe('远程大应答分页（cr-51：session/history 全量回读在移动�
   });
 });
 
-describe('远程应答尺寸兜底（cr-52：条数分页挡不住单轮超大）', () => {
+describe('远程应答尺寸兜底（条数分页挡不住单轮超大）', () => {
   it('超 300KB 的 records 应答截断到尾部 2 条并标 hasMore', async () => {
     await boot();
     const bigRecords = Array.from({ length: 8 }, () => ({ content: 'x'.repeat(60 * 1024) }));
@@ -601,7 +601,7 @@ describe('远程应答尺寸兜底（cr-52：条数分页挡不住单轮超大�
   });
 });
 
-describe('启动即连时序（cr-220：config 晚于本行就位不得静默跳过）', () => {
+describe('启动即连时序（config 晚于本行就位不得静默跳过）', () => {
   /** boot 同款但 config 服务后置——模拟 loader 并发激活下 ac-config 晚到 */
   async function bootWithoutConfig(devices: Array<{ id: string; pubkey: string }>): Promise<void> {
     ctx = new Context();
@@ -655,7 +655,7 @@ describe('启动即连时序（cr-220：config 晚于本行就位不得静默跳
   });
 });
 
-describe('RPC 应答压缩（cr-259：协商位 + gz 形态 + 阈值）', () => {
+describe('RPC 应答压缩（协商位 + gz 形态 + 阈值）', () => {
   function makeHarness(bigResult: unknown, rpcImpl?: () => Promise<unknown>) {
     const ctx = new Context();
     ctx.provide('webServer', {
@@ -677,7 +677,7 @@ describe('RPC 应答压缩（cr-259：协商位 + gz 形态 + 阈值）', () => 
     return {
       got,
       send: (data: Record<string, unknown>) => { svc.handleDevicePayload('d1', { type: 'rpc/call', data }); },
-      // 轮询等帧（cr-342）：固定 20ms 窗在并发负载下不够（全仓跑批时 gzip/回帧
+      // 轮询等帧：固定 20ms 窗在并发负载下不够（全仓跑批时 gzip/回帧
       // 排队超窗 → 假红）；轮询 50ms×40 = 上限 2s，快路径仍 50ms 内通过
       waitForFrame: async () => {
         for (let i = 0; i < 40 && got.length === 0; i++) {
@@ -731,8 +731,8 @@ describe('RPC 应答压缩（cr-259：协商位 + gz 形态 + 阈值）', () => 
   });
 });
 
-describe('事件下行订阅接线（M3.4：broadcastEvent 曾零生产调用方）', () => {
-  it('apply 后 emit 目录事件 → 单播到在线设备（cr-112：单批器漏斗合批下行）', async () => {
+describe('事件下行订阅接线（apply 订阅目录事件 → broadcastEvent）', () => {
+  it('apply 后 emit 目录事件 → 单播到在线设备（单批器漏斗合批下行）', async () => {
     vi.useFakeTimers();
     const ctx = new Context();
     ctx.provide('webServer', {
@@ -749,7 +749,7 @@ describe('事件下行订阅接线（M3.4：broadcastEvent 曾零生产调用方
     // emit 的签名由事件目录推断；这里只关心「有没有转发」——全部进 WireBatcher 窗口
     (ctx.emit as (...a: unknown[]) => void)('llm/delta', {}, {}, {});
     expect(got).toHaveLength(0);
-    // cr-108：白名单退役——config/changed（曾静默缺失类）与群消息同面下行
+    // 目录事件全量下行（不设白名单）——config/changed 与群消息同面
     (ctx.emit as (...a: unknown[]) => void)('config/changed', '/x');
     (ctx.emit as (...a: unknown[]) => void)('group/message-posted', 'g1', { id: 'm1' });
     vi.advanceTimersByTime(150);

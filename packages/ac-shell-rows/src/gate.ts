@@ -1,19 +1,18 @@
 // ============================================================
-// gate.ts —— 壳 tools 授权门（M8.6 第一批 cr-527；manifest R2 tools 行
-//「授权门 = ac-auth-core 投影，每 run 前重读」——吸收 security-exec，
-// 裁决簿〈行资格判例〉3：「门 = 工具调用 waterfall，tools 行注册即得；
-// 无门禁壳非合法降级」。物理形态 = tools 行伴生件（boot 直挂——行集装配
-// tools 即得门；原 COMPANION_ROWS 先例已于 cr-1653 随 file-snapshots 转正退役）。
+// gate.ts —— 壳 tools 授权门（manifest tools 行「授权门 = ac-auth-core 投影，
+// 每 run 前重读」——吸收 security-exec；裁决簿〈行资格判例〉3：「门 = 工具调用
+// waterfall，tools 行注册即得；无门禁壳非合法降级」。物理形态 = tools 行伴生件
+// （boot 直挂——行集装配 tools 即得门）。
 //
-// 语义（授权草稿 C 节 + A14 + tag 解体五职能 ⑤）：
+// 语义（授权草稿 C 节）：
 //   · 每 run 前重读两层 auth → projectEffective 现算投影（缓存 run 级——
 //     在线吊销最坏延迟 = run 收束 + 下次重读，协议规格 E 最终一致）；
 //   · 裁断面 v1（授权资产轴）：MCP 工具执行硬闸——所属服务器 ∈ 投影
 //     mcp-server 放行集才放行（fail-closed：投影空 = 全拒）；
-//   · 第一方行工具无第二闸——「装了即可见」（requiredTags 已随 tag 机制
-//     解体退役；声明面 = 行集引用即授权，A7「装载 = 授权动作」）；
+//   · 第一方行工具无第二闸——「装了即可见」（声明面 = 行集引用即授权，
+//     「装载 = 授权动作」）；
 //   · credential 资产不经门（resolve 链在 credentials 垫片，条目缺席 = 空）；
-//   · children 物化快照（R-5）：投影读自己域 auth.json，不重算父。
+//   · children 物化快照：投影读自己域 auth.json，不重算父。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -52,7 +51,7 @@ export function makeToolsGateRow(options: ToolsGateOptions): Plugin {
         : path.join(options.dataRoot, 'agents', options.agentId, 'auth.json');
       let cache: ProjectionCache | null = null;
 
-      /** 现算投影（每 run 前重读——A14；缓存仅 run 级，run 收束即失效）。
+      /** 现算投影（每 run 前重读；缓存仅 run 级，run 收束即失效）。
        * readAgentAuth 已封装缺席/损坏 = null（fail-closed 方向：无授权）。 */
       function project(): ProjectionCache {
         if (cache !== null) return cache;

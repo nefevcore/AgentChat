@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 // ============================================================
-// boot.test.ts —— 壳 v3 装配序列验收（cr-933 重写：旧 bootUiClient
-// 装载序列随 cutover 退役，本测锁定 boot-v3 面）
+// boot.test.ts —— 壳 v3 装配序列（boot-v3 面）
 //
 // ① createClient → ② 骨架 3 件 in-bundle（依赖序装载 + 服务可解析）→
 // ③ sealFactory（出厂封印后 root 动态注册恒入低优层）→ ④ wire 装载
 //（模块表物化 → ctx.plugin；坏行逐条隔离不毁表面）→ reload 比对面
-//（cr-1844：非隔离行集变化 = 整页重 boot，不就地重装）。
+//（非隔离行集变化 = 整页重 boot，不就地重装）。
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -132,10 +131,10 @@ describe('webui-v3 · 壳装配序列（boot-v3）', () => {
       state.current = wireOf([row('svc-row', { entry: '/ui-asset/svc-row/r2/index.js' })]);
       await reload();
       expect(state.reboots).toBe(1);
-      // 就地重物化（cr-1844 前）在此二选一：旧行未卸 → 行重载失败（同名服务已注册）
+      // 就地重物化在此二选一：旧行未卸 → 行重载失败（同名服务已注册）
       // → 域整片消失；先卸再装 → 新实例是无人 init 的空状态。重 boot 两者皆无。
       expect(state.errors).toEqual([]);
-      expect(state.applies()).toBe(1); // apply 没有再跑 = 旧行原样在场，无空状态窗口
+      expect(state.applies()).toBe(1); // apply 没有再跑 = 旧行仍在场，无空状态窗口
       expect(ctx.get('svcProbe') !== undefined).toBe(true);
       expect(channel.get('svc-row')).toBe('ok');
       expect(wire.rows[0]?.entry).toBe('/ui-asset/svc-row/r1/index.js'); // 基线不动
@@ -192,7 +191,7 @@ describe('webui-v3 · 壳装配序列（boot-v3）', () => {
     expect(channel.has('iso-row')).toBe(false);
   });
 
-  it('reload：重 boot 推迟门——流式窗口内不刷，放行后补刷（cr-846 守卫同款）', async () => {
+  it('reload：重 boot 推迟门——流式窗口内不刷，放行后补刷', async () => {
     setActivePinia(createPinia());
     let streaming = true;
     const { reload, state, restore } = await bootServiceRow(() => streaming);

@@ -1,11 +1,11 @@
 // ============================================================
-// executors.ts —— 执行者角色注册表（cr-1968 2026-12-23）
+// executors.ts —— 执行者角色注册表
 //
 // 角色模板住 Agent 私有文件区 files/<agentId>/executors/<name>.md（正文可被
 // Agent read 回看；沙箱白名单天然覆盖）。解析 / 校验 / 序列化 / 扫描收敛在
 // 纯库 ac-executor-core，本模块只做 IO 编排：目录扫描的指纹缓存 + 原子写 +
-// per-agent×会话目录锚（before-run 注入判重——ac-skill cr-1249 同构；锚读写经
-// ac-core-utils anchor-map，cr-1972）。
+// per-agent×会话目录锚（before-run 注入判重——与 ac-skill 同构；锚读写经
+// ac-core-utils anchor-map）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -20,7 +20,7 @@ import {
   type ExecutorDiscovery,
   type ExecutorManifest,
 } from 'ac-executor-core';
-import { parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 目录锚读写（cr-1972：六处同构并源）
+import { parseNonEmptyString, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 目录锚读写（六处同构共用）
 
 /** workspace 服务最小结构面（agentWorkdir 唯一事实源） */
 interface WorkdirSource {
@@ -61,7 +61,7 @@ export class ExecutorRegistry {
     return this.list().executors.find((e) => e.name === name);
   }
 
-  /** 同名直接覆盖（cr-1968 用户裁决：Agent 自生长，清单在场时覆盖是其自主行为）；tmp + rename 原子落盘 */
+  /** 同名直接覆盖（Agent 自生长，清单在场时覆盖是其自主行为）；tmp + rename 原子落盘 */
   define(args: Record<string, unknown>): { ok: true; path: string; overwritten: boolean; manifest: ExecutorManifest } | { ok: false; error: string } {
     // 工具参数原形直入纯库校验（name / description / system / tools? / model?——多余键忽略）
     const v = validateExecutor(args);

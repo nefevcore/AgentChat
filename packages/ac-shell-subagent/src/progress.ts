@@ -1,10 +1,9 @@
 // ============================================================
-// progress.ts —— 同壳任务进度派生（纯函数；cr-1489）
+// progress.ts —— 同壳任务进度派生（纯函数）
 //
 // 单源 = 会话账本步投影（foldStepsOf）：steps / total_steps / tool_calls /
-// tokens 四数同源。此前四数两源走散（steps/tokens 读 run meters、
-// tool_calls/last_step_at 读事件流），叠加步末计量经 events-core 漏读
-// （计量挂在末相位行 = tool-call 时不收），表现为「三个 0 配一个 32」。
+// tokens 四数同源——两源走散或步末计量漏读（计量挂在末相位行 = tool-call
+// 时不收）会表现为「三个 0 配一个 32」。
 //
 // 计量口径（改前必读）：步 usage.prompt = **该次调用的上下文长度**（每步
 // 递增的累计上下文），不是步增量。真机账本（80 步）Σ步 usage.total =
@@ -41,7 +40,7 @@ export type ProgressDerivation =
   | {
     available: true;
     value: SubagentProgress;
-    /** 账本最新 run 已收束（run-end 在场，cr-2027）：四数与 last_step_at 属于一个已关闭的 run——会话若在飞，活跃的是尚未物化的新 run
+    /** 账本最新 run 已收束（run-end 在场）：四数与 last_step_at 属于一个已关闭的 run——会话若在飞，活跃的是尚未物化的新 run
      *  （首步前：归档整理 / 续聊唤起）或门态陈旧，两种都不是「无步进」证据 */
     runEnded: boolean;
   }

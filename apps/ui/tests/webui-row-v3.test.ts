@@ -1,10 +1,10 @@
 // ============================================================
-// webui-row-v3.test.ts —— webui v3 行端到端（cr-928 切片①；HTTP 面穿透）
+// webui-row-v3.test.ts —— webui v3 行端到端（HTTP 面穿透）
 //
 // 声明 → 装载（分层文档 → loader entry）→ wire（GET /api/ui/wire）→
 // 资产（/ui-asset/:id/:rev/*：revision 匹配 + 文件白名单 + MIME 门）。
 // WS 帧推送面（webServer.broadcast）由 ac-web-server / ac-ws-bridge 测试
-// 锁定，此处不重复；浏览器物化面归壳 v3 测试（切片①后续增量）。
+// 锁定，此处不重复；浏览器物化面归壳 v3 测试。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -133,7 +133,7 @@ describe('webui v3 行（wire + 资产面）', () => {
     expect((await fetch(`http://127.0.0.1:${port}/ui-asset/plug-todo/r1/secret.txt`)).status).toBe(404);
   });
 
-  it('theme 纯样式行（cr-936）：themeId 投影 + tokens.css 资产原位服务', async () => {
+  it('theme 纯样式行：themeId 投影 + tokens.css 资产原位服务', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ac-webui-v3-'));
     roots.push(root);
     await writeProfile(root, [{ id: 'theme-x', name: 'link:packages/ac-client-theme-x' }]);
@@ -193,7 +193,7 @@ describe('webui v3 行（wire + 资产面）', () => {
     const wire = await (await fetch(`http://127.0.0.1:${port}/api/ui/wire`)).json() as { rows: unknown[] };
     expect(wire.rows).toEqual([]); // ghost 解析失败跳过；off 停用不装载
   });
-  it('webui/rows（cr-1682 基座装配取数面）：基座点名 ∪ installed + 停用态', async () => {
+  it('webui/rows（基座装配取数面）：基座点名 ∪ installed + 停用态', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ac-webui-v3-'));
     roots.push(root);
     await writeProfile(root, [

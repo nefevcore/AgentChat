@@ -1,15 +1,11 @@
 <script setup lang="ts">
 // ============================================================
 // PoolManager.vue —— Provider 连接池管理（llm 连接专属）
-//（M28 P2 自 settings 随域迁入 ui-llm-pool；2026-09-11 行拆分——
-//  原 kind='llm'/'search' 双形态组件收窄为 llm 单形态，搜索引擎池
-//  拆往 ac-client-ui-search-pool/SearchPoolManager——两对象两件，
-//  行为与拆分前 kind='llm' 分支逐字节等价。）
 // · 条目名 = provider 名；字段 = api_key（凭据侧信道）/ base_url /
 //   defaultModel；模型清单由 /models 发现（「读取模型」经后端代理，
 //   回写 config 发现缓存 → 热更重挂）。采样参数归 Agent 面，不在此。
-// · cr-299 抽取：编辑弹窗体拆往 PoolEntryForm.vue（设置弹窗与首启
-//   向导第 2 步共用）；本件保留列表 + Modal 外壳 + 保存落盘编排。
+// · 编辑弹窗体拆往 PoolEntryForm.vue（设置弹窗与首启向导第 2 步共用）；
+//   本件保留列表 + Modal 外壳 + 保存落盘编排。
 // ============================================================
 import { ref } from 'vue';
 import type { PoolEntry } from 'ac-client-ui-settings/client/api';
@@ -75,7 +71,7 @@ function onFormSave(name: string, entry: Record<string, any>): void {
   }
 }
 
-/** 注册路径读取模型的服务端缓存回写（表单 models-cache 事件——原直写段迁回编排层） */
+/** 注册路径读取模型的服务端缓存回写（表单 models-cache 事件 → 编排层合并落盘） */
 function onModelsCache(name: string, models: unknown[]): void {
   const pool = { ...props.pools };
   pool[name] = { ...(props.pools[name] ?? {}), models: models as never };
@@ -109,8 +105,8 @@ ${refNote}`,
   delete pool[name];
   emit('update:pools', pool);
   props.onSaved?.();
-  // 凭据侧信道失败 toast（原写 error ref 但模板无渲染口——反馈链断裂；
-  // 与 callGuarded warnings 同反馈形态归位）
+  // 凭据侧信道失败 toast（模板无错误条渲染口，反馈统一走 toast——
+  // 与 callGuarded warnings 同反馈形态）
   void deleteLlmPoolCredential(name, defaultRpc).catch((err: any) => {
     toastError(`凭据删除失败（条目已删，但 /models 发现可能复活它）: ${err?.message ?? err}`);
   });
@@ -174,7 +170,7 @@ function detailOf(entry: PoolEntry): string {
       </div>
     </div>
 
-    <!-- 编辑弹窗（表单体 = PoolEntryForm——cr-299 抽取共用件） -->
+    <!-- 编辑弹窗（表单体 = PoolEntryForm 共用件） -->
     <Modal :visible="editingName !== null" :title="editingName ? '编辑 ' + editingName : '新建条目'" :width="440" :z-index="1200" @close="cancelEdit()">
       <div class="pool-modal-body">
         <PoolEntryForm
@@ -197,20 +193,20 @@ function detailOf(entry: PoolEntry): string {
 .pool { display: flex; flex-direction: column; gap: 12px; }
 .pool-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .pool-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
-/* 动作钮已归 kit Button（cr-171）；.pool-empty 空态保留 */
+/* 动作钮已归 kit Button；.pool-empty 空态保留 */
 .pool-empty { text-align: center; padding: 24px; color: var(--text-3); font-size: 13px; }
 .pool-list { display: flex; flex-direction: column; gap: 6px; }
 .pool-entry {
-  /* C8 收敛 A 语言：底座 = ui/row.css .ui-row（cr-171 起行语言无边框，星标走 --star 语义色） */
+  /* 底座 = ui/row.css .ui-row（行语言无边框，星标走 --star 语义色） */
   justify-content: space-between; padding: 8px 12px;
 }
 .pool-entry-info { display: flex; flex-direction: column; gap: 2px; }
 .pool-entry-name { font-size: 13px; font-weight: 500; color: var(--text-1); }
-/* cr-172 实心星标：lucide star 线框 fill 后成实心（默认标记的语义重量） */
+/* 实心星标：lucide star 线框 fill 后成实心（默认标记的语义重量） */
 .pool-star { color: var(--star); margin-right: 4px; display: inline-flex; align-items: center; }
 .pool-star :deep(svg path) { fill: currentColor; }
 .pool-entry-detail { font-size: 11px; color: var(--text-3); }
-/* 运营者连接说明（cr-2040）：比 detail 重一档——它是取舍依据而非诊断信息 */
+/* 运营者连接说明：比 detail 重一档——它是取舍依据而非诊断信息 */
 .pool-entry-desc { font-size: 11px; color: var(--text-2); white-space: pre-wrap; }
 .pool-entry-actions { display: flex; gap: 6px; }
 .pool-modal-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }

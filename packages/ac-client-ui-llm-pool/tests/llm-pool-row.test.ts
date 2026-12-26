@@ -1,7 +1,7 @@
 // ============================================================
-// ac-client-ui-llm-pool/tests/*-row.test.ts —— 前端行宿主半边验收
-//（cr-1117 零功能化：declareClient 声明注册表随旧链退役，图成员 =
-//  行存在性；本面锁「装载/卸载零副作用 + extension 自述形状」）
+// ac-client-ui-llm-pool/tests/*-row.test.ts —— 前端行宿主半边测试
+//（零功能行：图成员 = 行存在性；本面锁「装载/卸载零副作用 + extension
+//  自述形状」）
 //
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。
 // ============================================================
@@ -14,7 +14,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('M28 P2 · ac-client-ui-llm-pool 宿主半边（零功能行——cr-1117）', () => {
+describe('ac-client-ui-llm-pool 宿主半边（零功能行）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
