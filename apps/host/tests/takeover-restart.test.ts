@@ -1,5 +1,5 @@
 // ============================================================
-// takeover.ts（cr-994）：接管壳锁观察器的 restart 意图识别——
+// takeover.ts：接管壳锁观察器的 restart 意图识别——
 // marker 在场 → emitExit(42)（warden 快路 respawn）+ marker 消费；
 // 缺席 → emitExit(0)（done 不重拉）。真实 fs 锁面（sandbox 临时目录）。
 // ============================================================
@@ -40,8 +40,8 @@ function depsOf(dir: string, marker: string) {
   };
 }
 
-describe('takeover 锁观察器 restart 意图（cr-994 / cr-1034 领取语义）', () => {
-  it('锁消失 + marker 在场 → exit 42 + marker 领取成 .claimed（原文交接 cr-658 会话键——快路 respawn 责任链）', async () => {
+describe('takeover 锁观察器 restart 意图（marker 领取语义）', () => {
+  it('锁消失 + marker 在场 → exit 42 + marker 领取成 .claimed（原文交接会话键——快路 respawn 责任链）', async () => {
     const { dir, marker, lockFile } = mkDeps();
     // 活锁状态（本壳 pid，假想常驻）
     const markerBody = JSON.stringify({ agentId: 'a1', conversationId: 'u1~a1', at: new Date().toISOString() });
@@ -72,7 +72,7 @@ describe('takeover 锁观察器 restart 意图（cr-994 / cr-1034 领取语义�
     expect(exits).toEqual([[0, null]]);
   });
 
-  it('锁仍持（壳活着）→ 不发退出；持锁者死 → exit 1（崩溃链，回归锁定）', async () => {
+  it('锁仍持（壳活着）→ 不发退出；持锁者死 → exit 1（崩溃链）', async () => {
     const { dir } = mkDeps();
     // 用一个确定不存在的 pid（1 通常非本进程可探：Windows 上 pid 0/1 探活恒假）
     writeLock(dir, 999999999, 'boot-1');

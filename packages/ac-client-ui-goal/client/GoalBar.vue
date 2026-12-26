@@ -2,7 +2,7 @@
   单行条带：目标图标 + 阶段标签（进行中/已暂停/受阻——受阻与自动暂停
   带原因 tooltip）+ 目标文本（ellipsis 截断）+ goal-round 轮次进度
   （第 N/M 轮）。无目标（null/undefined）不渲染。
-  2026-09-13 直编面：hover 操作区（暂停/恢复切换 · 编辑 · 删除）——写经
+  直编面：hover 操作区（暂停/恢复切换 · 编辑 · 删除）——写经
   goalApi（goal/update · goal/delete RPC，与 Agent goal 工具同一写口）；
   落定后 emit changed（GoalDockCard → useGoalTracking.refresh 对账），
   rpc error 行内呈现（服务未装载/失败不静默吞写操作）。 -->
@@ -127,7 +127,7 @@ watch(editOpen, (open) => {
 <template>
   <!-- 外层仅承载原生 tooltip（DockCard 的 title 是 prop——同名原生属性无法透传） -->
   <div class="goal-bar" :title="tooltip">
-    <!-- cr-129 R6：dock 外壳 = kit DockCard（原自建条带壳退役）；dense = 单行条带，
+    <!-- dock 外壳 = kit DockCard；dense = 单行条带，
          阶段标签走 eyebrow（eyebrow 行同时承担 status 文案的读屏位） -->
     <DockCard
       class="goal-dock"
@@ -139,7 +139,7 @@ watch(editOpen, (open) => {
     >
       <template #actions>
         <span v-if="roundsText" class="goal-rounds">{{ roundsText }}</span>
-        <!-- 受阻/自动暂停标记：语义图标（替代 emoji 文字符号的旧形态） -->
+        <!-- 受阻/自动暂停标记：语义图标 -->
         <Icon v-if="goal.status === 'blocked'" name="alert-circle" :size="12" class="goal-blocked-mark" aria-hidden="true" />
         <Icon v-else-if="goal.autoPausedReason" name="pause" :size="12" class="goal-blocked-mark goal-paused-mark" aria-hidden="true" />
 
@@ -169,8 +169,8 @@ watch(editOpen, (open) => {
       </template>
 
       <!-- 操作失败反馈（行内短暂呈现；不弹新窗叠加在弹窗上）。
-           cr-129 定形：保留自建行内形态（kit FeedbackNotice 系 banner/横幅形态，
-           32px 条带内行内反馈更契合；webui/tests/goal-bar-edit 锁本节点）。 -->
+           保留自建行内形态（kit FeedbackNotice 系 banner/横幅形态，32px 条带内
+           行内反馈更契合；webui/tests/goal-bar-edit 锁本节点）。 -->
       <Transition name="goal-err">
         <span v-if="actionError && !editOpen && !deleteOpen" class="goal-action-error" :title="actionError">
           <Icon name="alert-circle" :size="12" />{{ actionError }}
@@ -234,11 +234,11 @@ watch(editOpen, (open) => {
 </template>
 
 <style scoped>
-/* cr-129 R6：本行只留编排（外壳边框/圆角/底色/影/内距与底缘 safe-bottom
+/* 本行只留编排（外壳边框/圆角/底色/影/内距与底缘 safe-bottom
    避让全归 kit DockCard）；外层 div 仅承载原生 tooltip */
 .goal-bar { flex-shrink: 0; min-width: 0; }
 .goal-rounds { flex: none; font-size: 11px; color: var(--text-3); }
-/* 受阻/自动暂停标记（形态由 Icon 给；色取状态档 cr-145/墨色档） */
+/* 受阻/自动暂停标记（形态由 Icon 给；色取状态色/墨色档） */
 .goal-blocked-mark { flex: none; color: var(--warn-status); }
 .goal-paused-mark { color: var(--text-3); }
 
@@ -261,7 +261,7 @@ watch(editOpen, (open) => {
 .goal-act:disabled { opacity: 0.45; cursor: not-allowed; }
 .goal-act-danger:hover:not(:disabled) { color: var(--err); }
 
-/* 操作失败反馈（截断 + title 全文；进出淡入淡出）——见上方 cr-129 注（测试锁） */
+/* 操作失败反馈（截断 + title 全文；进出淡入淡出）——形态见上方模板注（测试锁） */
 .goal-action-error {
   flex: none; display: inline-flex; align-items: center; gap: 4px;
   max-width: 200px; font-size: 11px; line-height: 16px;

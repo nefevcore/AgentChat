@@ -7,14 +7,11 @@
 //   · create：创建新文件（已存在拒绝）
 //   · str_replace：字面量精确替换（old_str 须唯一；new_str 缺省空 = 删除）
 //   · insert：插到第 insert_line 行之后（1 基，与 view 行号一致；0=开头）
-// 修 src 已知缺口（地图 §3.4）：写操作经 ac-edit-core 突变队列串行化
-// （同文件并行编辑交错风险收敛——与 read/write/edit 共享同一把锁；
-// cr-364：读改写整段进队列——队列外先读再队列内写仍有 lost update 窗口）。
+// 写操作经 ac-edit-core 突变队列串行化，整段（读-校验-写）入队：
+// 与 read/write/edit 共享同一把锁；队列外先读再队列内写仍有 lost update 窗口。
 //
-// 默认工具面之外（与 read/write/edit 功能重叠，DSH 兼容定位；原 fs_minimal
-// 标签门禁随 requiredTags 退役——cr-953 起授权 = 行装载单闸）：不在任何
-// 内置模板（最后一个引用方 __dsh_minimal__ 极简预设已退役，cr-1724），
-// Agent 显式加装 str-replace-editor 行才装载。
+// 默认工具面之外（与 read/write/edit 功能重叠，DSH 兼容定位）：授权 = 行装载单闸
+// ——不在任何内置模板，Agent 显式加装 str-replace-editor 行才装载。
 // access-tier：needPermission=true（写面工具——权限轴档位门）；写基线
 // 档位感知（full/审批 access 跳过沙箱白名单，accessDeny 不跳过）。
 // ============================================================
@@ -88,9 +85,9 @@ function toPosix(p: string): string {
   return p.split(path.sep).join('/');
 }
 
-/** 行尾归一（cr-1000 统一 LF）：bat/cmd 例外保持 CRLF（批处理执行必需）。
- *  view 显示层与 create/str_replace/insert 读写均过此门——严格逐字匹配
- *  空间与写入空间同为 LF，old_str 复制不再撞行尾差。 */
+/** 行尾归一：统一 LF（bat/cmd 例外保持 CRLF——批处理执行必需）。
+ *  view 显示层与 create/str_replace/insert 读写均过此门——逐字匹配空间与
+ *  写入空间同为 LF，从 view 复制的 old_str 不撞行尾差。 */
 function eolNormalize(text: string, target: string): string {
   if (/\.(bat|cmd)$/i.test(target)) return text;
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -127,8 +124,8 @@ function formatFileView(displayPath: string, content: string, viewRange?: number
 }
 
 /** 目录查看：下探两层浅层列表（跳过隐藏/node_modules/__pycache__；d/f 前缀；按路径排序）。
- *  denyFilterOf：条目级双黑名单过滤（cr-364 发现面对齐——列目录时敏感条目
- *  不外显，与 fs-tools read 目录列表同口径；目录自身已过路径级判定） */
+ *  denyFilterOf：条目级双黑名单过滤——列目录时敏感条目不外显，与 fs-tools read
+ *  目录列表同口径；目录自身已过路径级判定。 */
 function formatDirectoryView(
   displayPath: string,
   rootAbs: string,
@@ -181,7 +178,7 @@ function statExisting(pathInput: string, target: string, command: string): 'file
 
 export const name = 'ac-str-replace-editor';
 
-// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
+// ── 扩展自述（ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'str-replace-editor',
@@ -192,7 +189,7 @@ export const extension: ExtensionMeta = {
 export const inject = ['tools'];
 
 export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
-  // 沙箱解析基准（M18 反馈 #3）：Agent 专用空间（ac-workspace.sandboxWorkdir
+  // 沙箱解析基准：Agent 专用空间（ac-workspace.sandboxWorkdir
   // 唯一事实源；缺 → 行缺省）。按基准缓存解析器（共用实现住 ac-sandbox-core）。
   const sandboxOf = createAgentSandboxCache(options, () =>
     ctx.get('workspace') as SandboxWorkdirSource | undefined,
@@ -203,7 +200,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
     ctx.get('agents', false) as { get(id: string): AgentConfig | undefined } | undefined;
 
   /**
-   * 文件首见快照软依赖（方案 C）：create/str_replace/insert 写路径前
+   * 文件首见快照软依赖：create/str_replace/insert 写路径前
    * 调 ensure——会话×文件首见时存磁盘内容。本行缺席 / 无会话上下文
    * = 静默跳过，不阻断写。
    */
@@ -215,7 +212,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
     svc?.ensure(call.conversationId, file);
   }
 
-  /** 共享授予预授权（cr-1654；与 ac-fs-tools sharedTo 同形） */
+  /** 共享授予预授权（与 ac-fs-tools sharedTo 同形） */
   function sharedTo(call: { agentId?: string } | undefined, p: string): boolean {
     if (call?.agentId === undefined) return false;
     const ws = ctx.get('workspace') as { root?: unknown } | undefined;
@@ -224,7 +221,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
   }
 
   /**
-   * 文件版本服务软依赖面（cr-1653；与 ac-fs-tools VersionsFace 同形）：
+   * 文件版本服务软依赖面（与 ac-fs-tools VersionsFace 同形）：
 
    * 行缺席 = 不检测，不阻断写。str_replace/insert = edit 类（有 old_str/行号
    * 兜底）；create 只新建不覆盖，不经版本门（存在性检查已是它的保护）。
@@ -247,15 +244,14 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
   }
 
 
-  /** per-call 两态判定（cr-1082 批B）：full 唯一来源 = 门注入的
+  /** per-call 两态判定：full 唯一来源 = 门注入的
    *  call.access——isFullAccessCall 单源；沙箱态 = 其余一切 */
   function isFull(call: { agentId?: string; access?: string }): boolean {
     return isFullAccessCall(call);
   }
 
   /** 读面双黑名单命中判定（view 路径判定与目录列表条目过滤共用单源；
-   * accessDeny 全档 + readDeny 非 full 档——与 fs-tools readDenyHitOf 同口径，
-   * cr-364 条目过滤对齐） */
+   * accessDeny 全档 + readDeny 非 full 档——与 fs-tools readDenyHitOf 同口径） */
   function readDenyHitOf(
     call: { agentId?: string; access?: string },
   ): (abs: string) => 'access' | 'read' | undefined {
@@ -268,10 +264,9 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
     };
   }
 
-  // 双黑名单装配（per-call，cr-363 并源 ac-sandbox-core createDenyListsFactory
-  // ——与 fs-tools / fs-search 基线同源不漂移；workspace 缺失时 best-effort
-  // 只查追加项并告警一次（本行原缺失告警——三姊妹走散的实证，随并源补齐），
-  // ac-security 加严层 fail-closed 兜底）
+  // 双黑名单装配（per-call，与 ac-sandbox-core createDenyListsFactory 同源
+  // ——与 fs-tools / fs-search 基线不漂移；workspace 缺失时 best-effort
+  // 只查追加项并告警一次，ac-security 加严层 fail-closed 兜底）
   const denyListsOf = createDenyListsFactory(
     options,
     {
@@ -286,10 +281,10 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
   ctx.tools.register({
     name: 'str_replace_editor',
     // 默认不启用（与 read/write/edit 重叠）：不在任何内置模板，Agent 显式
-    // 加装 str-replace-editor 行才装载（授权 = 行装载单闸，cr-953）
-    // 权限轴（access-tier §3.3）：写面工具——无人审时需要档位门
+    // 加装 str-replace-editor 行才装载（授权 = 行装载单闸）
+    // 权限轴（access-tier）：写面工具——无人审时需要档位门
     needPermission: true,
-    // risk 自评（cr-1078 遗留项①A）：view = 纯读面恒 allow；写命令
+    // risk 自评：view = 纯读面恒 allow；写命令
     // （create/str_replace/insert）与 write/edit 同款——朴素相对路径 →
     // allow（沙箱轴照拦），其余 ask。
     risk: (args, call) => {
@@ -326,17 +321,17 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
       const command = String(args.command ?? '');
       const pathInput = String(args.path ?? '');
       if (!pathInput.trim()) return { ok: false, error: 'path 不能为空' };
-      // 写基线档位感知（§9.3）：full（门注入）跳过沙箱白名单；
+      // 写基线档位感知：full（门注入）跳过沙箱白名单；
       // accessDeny 不随档位跳过（域规则与档位正交）
       const sandbox = sandboxOf(call);
       const target = isFull(call)
         ? path.resolve(sandbox.workdir, pathInput)
         : sandbox.resolve(pathInput);
       // accessDeny 全档拦截（写命令同样适用——系统域读+写双禁）；view 是
-      // 读面另过 readDeny（§9.1 口径对齐 read/glob/grep；cr-363 修本行原
-      // 只查 accessDeny 的走散）。路径判定与目录列表条目过滤共用单源。
+      // 读面另过 readDeny（口径对齐 read/glob/grep）。
+      // 路径判定与目录列表条目过滤共用单源。
       const hit = readDenyHitOf(call)(target);
-      // cr-1097：dev 模式下系统域默认表不注入——命中即追加项（消息如实呈现）
+      // dev 模式下系统域默认表不注入——命中即追加项（消息如实呈现）
       const devTag = DEV_MODE ? '（开发者模式：系统域默认表已解除，此为显式追加项拦截）' : '';
       if (command !== 'view' && hit === 'access') {
         return { ok: false, error: '路径被访问黑名单拒绝（系统域读+写双禁，不随档位跳过）' + devTag + '：' + pathInput };
@@ -375,15 +370,15 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
         }
         case 'create': {
           const content = requiredFor(args.file_text as string | undefined, 'file_text', 'create');
-          // 存在性检查入队（cr-364：TOCTOU 断根——check-then-act 需与写同
-          // 持锁，否则并发 create 挤过检查双写覆盖）。快照在队列回调内取。
+          // 存在性检查入队：TOCTOU 断根——check-then-act 需与写同
+          // 持锁，否则并发 create 挤过检查双写覆盖。快照在队列回调内取。
           const existed = await withFileMutationQueue(target, async () => {
             if (fs.existsSync(target)) return true;
-            snapshotBefore(call, target); // 首见快照（方案 C；幂等）
+            snapshotBefore(call, target); // 首见快照（幂等）
             fs.mkdirSync(path.dirname(target), { recursive: true });
             const written = eolNormalize(content, target);
             fs.writeFileSync(target, written, 'utf-8');
-            // cr-1653：新建落链（prev=null）+ 票据——不经写前门（create 不覆盖）
+            // 新建落链（prev=null）+ 票据——不经写前门（create 不覆盖）
             versionsOf()?.afterWrite(call, target, 'str_replace_editor.create', null, written, written.split('\n').length, 0);
             return false;
           });
@@ -410,7 +405,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
           const newValue = (args.new_str as string | undefined) ?? '';
           statExisting(pathInput, target, 'str_replace');
 
-          // 读改写整段进队列（cr-364）：读-匹配-写同持锁——队列外先读再
+          // 读改写整段进队列：读-匹配-写同持锁——队列外先读再
           // 队列内写会与并发写交错（lost update：旧读覆盖新写）。校验失败
           // 形态在队列回调内判出，未写盘即直接返回（文件保持原状）。
           const result = await withFileMutationQueue(target, async () => {
@@ -429,7 +424,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
                 error: `未执行替换：new_str 与 old_str 完全相同，替换后文件不会有任何变化。多半是笔误（写错了其中一侧）：new_str 填替换后的完整新文本。`,
               };
             }
-            // cr-1653 版本保护：写前校验（队列内、匹配通过之后、写盘之前）
+            // 版本保护：写前校验（队列内、匹配通过之后、写盘之前）
             const versions = versionsOf();
             let versionPrev: string | null = null;
             if (versions) {
@@ -437,7 +432,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
               if (!gate.ok) return { ok: false as const, error: gate.message };
               versionPrev = gate.prev;
             }
-            snapshotBefore(call, target); // 首见快照（方案 C；幂等）
+            snapshotBefore(call, target); // 首见快照（幂等）
             const offset = offsets[0];
             const after = before.slice(0, offset) + eolNormalize(newValue, target) + before.slice(offset + eolNormalize(oldValue, target).length);
             fs.writeFileSync(target, after, 'utf-8');
@@ -458,7 +453,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
           const value = requiredFor(args.new_str as string | undefined, 'new_str', 'insert');
           statExisting(pathInput, target, 'insert');
 
-          // 读改写整段进队列（cr-364，与 str_replace 同因）：行边界校验
+          // 读改写整段进队列（与 str_replace 同因）：行边界校验
           // 基于持锁读的当下内容，杜绝「校验时 100 行、写入时 50 行」漂移。
           const result = await withFileMutationQueue(target, async () => {
             const before = eolNormalize(fs.readFileSync(target, 'utf-8'), target);
@@ -466,7 +461,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
             if (insertLine < 0 || insertLine > lines.length) {
               return { ok: false as const, error: `无效的 insert_line ${insertLine}：应在文件行边界范围内 [0, ${lines.length}]` };
             }
-            // cr-1653 版本保护（与 str_replace 同款）
+            // 版本保护（与 str_replace 同款）
             const versions = versionsOf();
             let versionPrev: string | null = null;
             if (versions) {
@@ -474,7 +469,7 @@ export function apply(ctx: Context, options: StrReplaceEditorRowOptions = {}) {
               if (!gate.ok) return { ok: false as const, error: gate.message };
               versionPrev = gate.prev;
             }
-            snapshotBefore(call, target); // 首见快照（方案 C；幂等）
+            snapshotBefore(call, target); // 首见快照（幂等）
             const after = [...lines.slice(0, insertLine), ...eolNormalize(value, target).split('\n'), ...lines.slice(insertLine)].join('\n');
             fs.writeFileSync(target, after, 'utf-8');
             versions?.afterWrite(call, target, 'str_replace_editor.insert', versionPrev, after, value.split('\n').length, 0);

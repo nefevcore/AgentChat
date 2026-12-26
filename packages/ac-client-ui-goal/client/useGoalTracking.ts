@@ -1,11 +1,10 @@
 // ============================================================
-// client/useGoalTracking.ts —— 会话级目标追踪状态（goal；M28 P1 自
-// conversation 随域迁入 ui-goal；rpc 契约面参数化）
+// client/useGoalTracking.ts —— 会话级目标追踪状态（goal；rpc 契约面参数化）
 //
 // DSH 投影姿势的 Port B 形态：本 composable 不持领域 store——活值经
 // goal/get RPC 拉取，刷新时机全事件化：
 //   · 会话上下文切换（agentId/conversationId watch，immediate）
-//   · tool/result 帧（cr-976 B 案投影帧；name=goal 且会话命中本桶）
+//   · tool/result 帧（投影帧；name=goal 且会话命中本桶）
 //   · run/settled 帧（同桶收束兜底——durable 落盘驱动，后台过滤抑制的
 //     帧之后仍能对齐）
 // 服务未装载（ac-goal 行摘除）→ fetch 返回 null → 状态收敛为
@@ -64,7 +63,7 @@ export function useGoalTracking(
       if (p?.conversationId === c) void refresh();
     }
   }) ?? (() => undefined);
-  // 全量对账位（cr-1996：宿主换代 / 页内人工刷新——同 rpc.reconcile 广播）
+  // 全量对账位（宿主换代 / 页内人工刷新——同 rpc.reconcile 广播）
   const offEpoch = rpc?.onEpoch?.(() => { void refresh(); }) ?? (() => undefined);
   onUnmounted(() => { off(); offEpoch(); });
 

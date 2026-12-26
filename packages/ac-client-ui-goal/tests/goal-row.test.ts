@@ -1,6 +1,6 @@
 // ============================================================
-// ac-client-ui-goal/tests/goal-row.test.ts —— 前端行验收
-//（M28 P1 §4.1 原案：boot graph 声明 + 卸载级联回收 + goalCard 纯函数）
+// ac-client-ui-goal/tests/goal-row.test.ts —— 前端行测试
+//（boot graph 声明 + 卸载级联回收 + goalCard 纯函数）
 //
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。client 半面
 //（tool-card/dock 席位贡献）见 webui/tests/clients-goal。
@@ -14,7 +14,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('M28 P1 · ac-client-ui-goal 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-goal 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -28,7 +28,7 @@ describe('M28 P1 · ac-client-ui-goal 宿主半边（零功能行——cr-1117�
   });
 });
 
-describe('M28 P1 · goalCard 数据管线（纯函数，随域自 tool 迁入）', () => {
+describe('goalCard 数据管线（纯函数）', () => {
   it('normalizeGoalCard：live 终值形（output.goal）→ 卡片数据', async () => {
     const { normalizeGoalCard } = await import('../client/goalCard.ts');
     const output = JSON.stringify({ goal: { id: 'g1', objective: '搭好监控', status: 'active' } });
@@ -44,7 +44,7 @@ describe('M28 P1 · goalCard 数据管线（纯函数，随域自 tool 迁入）
     expect(card!.goal.status).toBe('paused');
   });
 
-  it('normalizeGoalCard：扁平终值形（resultData = {...args, ...output}，cr-765 A-4）→ 顶层 goal 直读（受阻原因/备注不丢）', async () => {
+  it('normalizeGoalCard：扁平终值形（resultData = {...args, ...output}）→ 顶层 goal 直读（受阻原因/备注不丢）', async () => {
     const { normalizeGoalCard } = await import('../client/goalCard.ts');
     const card = normalizeGoalCard({
       action: 'update', status: 'blocked', blocked_reason: 'x',

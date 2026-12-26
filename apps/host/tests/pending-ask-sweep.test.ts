@@ -1,5 +1,5 @@
 // ============================================================
-// pending-ask-sweep.test.ts —— cr-734/735 待答提问拉壳扫描：children 域
+// pending-ask-sweep.test.ts —— 待答提问拉壳扫描：children 域
 // pending ask_questions → 父清单（纯扫描；拉起归 boot 延迟串行链）。
 // last-wins 判态防假阳性。数据根恒 sandbox 独立目录（红线）。
 // ============================================================
@@ -19,7 +19,7 @@ const writeAsk = (parent: string, child: string, lines: Array<Record<string, unk
   fs.writeFileSync(path.join(dir, 'interactions.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf-8');
 };
 
-describe('pendingAskParentIds（cr-734/735）', () => {
+describe('pendingAskParentIds', () => {
   it('pending ask 命中 → 父清单恰一份（同父多子去重）', () => {
     writeAsk('papa', 'kid1', [{ id: 'i1', kind: 'ask_questions', state: 'pending', payload: {} }]);
     writeAsk('papa', 'kid2', [{ id: 'i2', kind: 'ask_questions', state: 'pending', payload: {} }]);

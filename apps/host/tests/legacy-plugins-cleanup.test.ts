@@ -1,5 +1,5 @@
 // ============================================================
-// legacy-plugins-cleanup.test.ts —— cr-935：出厂拷贝清理契约锁
+// legacy-plugins-cleanup.test.ts —— 出厂拷贝清理契约锁
 // （名册内删 · 名册外零触碰 · 无痕迹无操作 · 损坏名册只删名册）
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -17,7 +17,7 @@ function stamp(names: string[]): string {
   return JSON.stringify({ sig: JSON.stringify({ names }) });
 }
 
-describe('cr-935 · 数据根出厂副本物理清理', () => {
+describe('数据根出厂副本物理清理', () => {
   it('名册内目录 + 名册删除；名册外（用户自装存量）零触碰', () => {
     const root = makeRoot();
     const plugins = path.join(root, 'plugins');

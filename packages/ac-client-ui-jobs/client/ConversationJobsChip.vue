@@ -1,19 +1,13 @@
 // ============================================================
 // client/ConversationJobsChip.vue —— 会话头后台任务清单入口
-//（会话区重构自 ac-client-ui-conversation 迁域归位：jobs 域组件住 jobs
-//  行，经 conversation:header-widget 席位贡献——数据与组件同域
-//  （ctx.jobBoard），conversation 只开席不持域资产。cr-1799 曾按 kind 拆出
-//  子Agent 调用 chip 共用本组件——cr-1846 换源 subagentBoard 后迁回
-//  subagent 行，本组件回归单种类，按本会话任务有无自隐〔零占位〕。）
+// 住 jobs 域行，经 conversation:header-widget 席位贡献——数据与组件同域
+// （ctx.jobBoard），conversation 只开席不持域资产。只负责本会话的后台任务
+// （子 Agent 调用 chip 住 subagent 行），按本会话任务有无自隐〔零占位〕。
 //
-// 各会话头（ConversationView header-actions）的后台任务入口：按发起会话键
-// （conversationId）过滤 jobs 域投影（ctx.jobBoard）——本会话 run 里启动的
-// bash / pwsh 后台（对桶键 / singles sid / 群 gid 同词表）。数据与侧边栏运行
-// 跟踪面板同源（单一域投影，job/started·settled 帧驱动刷新）。弹层形态对齐
-// 会话头 Token 仪表（token-panel：头部下挂 + 点外关闭）。
-// 计数角标（cr-1845）：回显本会话任务总数（运行 + 终态）——此前只在有运行中
-// 任务时出现且只数活动数，任务全部收束后入口计数归空；现随 chip 在场恒显，
-// 红底只陈述「有任务在跑」，无运行任务时退中性凹嵌档。
+// 按发起会话键（conversationId）过滤 jobs 域投影：本会话 run 里启动的
+// bash / pwsh 后台（对桶键 / singles sid / 群 gid 同词表）。数据与侧边栏
+// 运行跟踪面板同源（单一域投影，job/started·settled 帧驱动刷新）。弹层
+// 对齐会话头 Token 仪表（token-panel：头部下挂 + 点外关闭）。
 // ============================================================
 
 <script setup lang="ts">
@@ -30,7 +24,7 @@ import {
 } from './index.ts';
 
 const props = defineProps<{
-  /** 席位 owner 上下文透传（D16-③：ConversationView 经 SlotOutlet data 传入） */
+  /** 席位 owner 上下文透传（ConversationView 经 SlotOutlet data 传入） */
   data: {
     /** 本会话键（1v1 对桶键 / singles sid / 群 gid；null = 无会话不渲染——pair 无归属会话键即恒隐） */
     conversationId?: string | null;
@@ -49,8 +43,8 @@ const now = ref(Date.now());
 let ticker: ReturnType<typeof setInterval> | null = null;
 /** 根元素（触发器 + 面板同根——点外关闭的「自身区域」判定用） */
 const rootRef = ref<HTMLElement | null>(null);
-// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside——此前手写 document 冒泡监听，
-// 触发器 @click.stop 挡住别的弹层的关闭信号，两弹层重叠）
+// 点外关闭 + 弹层互斥：kit useClickOutside 判定「自身区域」须含触发器
+// （触发器 @click.stop 挡住别的弹层的关闭信号，避免两弹层重叠）
 useClickOutside(open, close, (t) => !!rootRef.value?.contains(t));
 
 function toggle() {
@@ -87,10 +81,10 @@ const running = computed(() => jobsSplit.value.running);
 const settledAll = computed(() => jobsSplit.value.settled);
 const settled = computed(() => settledAll.value.slice(0, SETTLED_CAP));
 const total = computed(() => scoped.value.length);
-/** 角标读数（cr-1857「活跃数优先」）：有运行中任务显活跃数——此刻用户关心「几个在跑」，
+/** 角标读数（活跃数优先）：有运行中任务显活跃数——此刻用户关心「几个在跑」，
  *  总数在 title / 弹层头；无活跃显总数（在场性回显）。色调同判据：有活跃红底 / 无活跃中性档 */
 const badgeCount = computed(() => (running.value.length > 0 ? running.value.length : total.value));
-/** 入口 title / aria-label 单一来源（cr-1792：div role=button 补键盘可达与读屏语义） */
+/** 入口 title / aria-label 单一来源（div role=button 补键盘可达与读屏语义） */
 const chipLabel = computed(() => `本会话后台任务（运行中 ${running.value.length} · 终态 ${settledAll.value.length}）`);
 
 /** 行 tooltip：身份 + 终态/输出预览（与面板同词汇，无名册解析——头部空间紧凑） */
@@ -164,15 +158,15 @@ function doKill(id: string) {
 </template>
 
 <style scoped>
-/* 入口（cr-1792 对齐头部工具条规格：32px 命中盒 / --r-sm / 中性文本档 + hover 亮底） */
+/* 入口（对齐头部工具条规格：32px 命中盒 / --r-sm / 中性文本档 + hover 亮底） */
 .conv-jobs{position:relative;display:flex;align-items:center;justify-content:center;height:var(--ctl-h-md);gap:4px;padding:0 8px;flex-shrink:0;cursor:pointer;color:var(--text-2);border-radius:var(--r-sm);user-select:none;transition:background-color var(--dur-fast),color var(--dur-fast)}
 .conv-jobs:hover,.conv-jobs.is-open{background:var(--bg-hover);color:var(--text-1)}
-/* 种类身份由象形（terminal / bot）承担——色轴随工具栏中性档（cr-1792） */
+/* 种类身份由象形（terminal / bot）承担——色轴随工具栏中性档 */
 .cj-icon{display:flex;align-items:center;justify-content:center;color:inherit}
-/* 计数角标配方 = kit badge.css .ui-avatar-badge（cr-157 归一，#ef4444 字面值退役）；
-   cj-count 在行内流（非角标定位）——仅需覆盖回静态定位（cr-196 配方已收敛 14px） */
+/* 计数角标配方 = kit badge.css .ui-avatar-badge（色走 token，不写字面色值）；
+   cj-count 在行内流（非角标定位）——仅需覆盖回静态定位 */
 .cj-count{position:static}
-/* 全部收束（cr-1845）：计数回显总数不随终态消失，只换色调——红底留给「有任务
+/* 全部收束：计数回显总数不随终态消失，只换色调——红底留给「有任务
    在跑」，无运行任务退中性凹嵌档（bg-inset 底 + text-2 字，形状不变） */
 .cj-count.is-idle{background:var(--bg-inset);color:var(--text-2)}
 /* 弹层（对齐 token-panel：头部下挂 + 右对齐） */
@@ -192,9 +186,9 @@ function doKill(id: string) {
 .cj-status{font-size:11px;font-weight:600;flex-shrink:0}
 .cj-more{font-size:11px;color:var(--text-3);padding:0 2px}
 
-/* 状态色（与运行跟踪面板 st-* 同词汇；cr-1850 按 kit 三档口径按位拆档——
+/* 状态色（与运行跟踪面板 st-* 同词汇；按 kit 三档口径按位拆档——
    图标位 .cj-st 取状态档〔*-status，3.0 线〕、状态小字 .cj-status 取墨色档
-   〔--ok/--warn/--err，4.5 线〕；此前一条规则两处共用，小字在亮色底仅 3.16） */
+   〔--ok/--warn/--err，4.5 线〕——两处共用一条规则时小字在亮色底对比度不足） */
 .cj-st.st-running{color:var(--primary)}
 .cj-st.st-completed{color:var(--ok-status)}
 .cj-st.st-failed{color:var(--err-status)}

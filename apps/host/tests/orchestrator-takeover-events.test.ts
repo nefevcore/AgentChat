@@ -1,5 +1,5 @@
 // ============================================================
-// orchestrator-takeover-events.test.ts —— 接管 ≠ 壳重启（cr-1182 修正）
+// orchestrator-takeover-events.test.ts —— 接管 ≠ 壳重启
 //
 // adoptLiveShells 的首拉是**接管活壳**（socket-only 句柄，壳进程一直在跑——
 // 保壳保 run 的语义）。它不产生 shell-start 事件：告知 Agent「你的壳重启、
@@ -17,7 +17,7 @@ const ROOT = path.join('sandbox', 'test-orch-takeover-' + process.pid);
 
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('接管活壳不记 shell-start（cr-1182）', () => {
+describe('接管活壳不记 shell-start', () => {
   it('adoptLiveShells 接管 → 无 shell-start 事件（壳没死，不是重启）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();

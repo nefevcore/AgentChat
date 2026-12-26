@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // ============================================================
-// ac-client-ui-renderer/tests/renderer-client.test.ts —— client 半边验收
-//（M27.2-2：ctx.vueRenderer 服务面 + markdown 管线资产〔useMarkdown
-// 模块求值期读 document 主题态——需 jsdom〕）
+// ac-client-ui-renderer/tests/renderer-client.test.ts —— client 半边：
+// ctx.vueRenderer 服务面 + markdown 管线资产（useMarkdown 模块求值期读
+// document 主题态——需 jsdom）。
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 
-describe('M27.2 · ac-client-ui-renderer client 半边（服务面 + markdown 管线资产）', () => {
+describe('ac-client-ui-renderer client 半边（服务面 + markdown 管线资产）', () => {
   it('插件装载 → ctx.vueRenderer 服务（boot-once install + renderSlot 面）', async () => {
     const { createClient } = await import('ac-client-runtime');
     const ctx = await createClient();
@@ -34,7 +34,7 @@ describe('M27.2 · ac-client-ui-renderer client 半边（服务面 + markdown �
     const container = document.createElement('div');
     container.innerHTML = render('```ts\nconst a = 1;\n```');
     document.body.appendChild(container);
-    // jsdom 无 navigator.clipboard——stub 后验证委托链路（writeText + 按钮态翻转）
+    // jsdom 无 navigator.clipboard——stub 后验证委托链路（writeText + 按钮态切换）
     const written: string[] = [];
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: (t: string) => { written.push(t); return Promise.resolve(); } },
@@ -56,10 +56,10 @@ describe('M27.2 · ac-client-ui-renderer client 半边（服务面 + markdown �
   it('文件路径识别：正斜杠/反斜杠/盘符/混形皆可点（linkifyFilePaths）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
-    // 正斜杠（原有能力）
+    // 正斜杠
     const fwd = render('改了 packages/ac-client-ui-workspace/client/fileApi.ts 文件');
     expect(fwd).toContain('data-file-path="packages/ac-client-ui-workspace/client/fileApi.ts"');
-    // Windows 反斜杠（本次修复的形态）
+    // Windows 反斜杠
     const back = render('改了 src\\ac-client-ui-workspace\\client\\fileApi.ts 文件');
     expect(back).toContain('data-file-path="src\\ac-client-ui-workspace\\client\\fileApi.ts"');
     // 盘符绝对形
@@ -73,14 +73,14 @@ describe('M27.2 · ac-client-ui-renderer client 半边（服务面 + markdown �
     expect(noSep).not.toContain('file-path-link');
   });
 
-  it('行内代码整段为路径 → code 升级为文件链接（不再灰底 code + 链接双渲染）', async () => {
+  it('行内代码整段为路径 → code 升级为文件链接（不做 code + 链接双渲染）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
     // 系统提示要求 LLM 以行内代码引用产出路径——升级后只剩一种效果
     const html = render('已修改 `src/app.ts`');
     expect(html).toContain('<code class="file-path-link"');
     expect(html).toContain('data-file-path="src/app.ts"');
-    // 升级后内部不得再嵌套第二层链接芯片（双渲染回归）
+    // 内部不得嵌套第二层链接芯片（防双渲染）
     expect(html).not.toContain('<span class="file-path-link"');
     // code 内混杂其他文字 → 保持字面语义不升级（部分路径不从 code 检出）
     const literal = render('`见 src/a.ts 文件` 保持原样');
@@ -88,11 +88,8 @@ describe('M27.2 · ac-client-ui-renderer client 半边（服务面 + markdown �
     expect(literal).toContain('<code>');
   });
 
-  // 注记：M30 D3 的 useSeatOccupancy 门控原语随主区/aux 选举化失去全部
-  // 生产消费方（占用门控内在于选举），同批除役——git 史可溯。
-
   // ---- YAML frontmatter（文档首部 --- 元数据块）----
-  it('frontmatter：文档首部 --- 围合块 → 键值网格（不再 hr + setext h2）', async () => {
+  it('frontmatter：文档首部 --- 围合块 → 键值网格（不渲染 hr / setext h2）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
     const html = render(`---
@@ -147,7 +144,7 @@ http://example.com
     ]);
   });
 
-  // ---- 表格贪婪列分类（cr-1183：渲染器列级 md-col-clamp 标记）----
+  // ---- 表格贪婪列分类（渲染器列级 md-col-clamp 标记）----
   it('table：含超长 token 的列被标记 md-col-clamp，短列不受影响', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
@@ -186,12 +183,12 @@ http://example.com
     expect(greedy).toContain('<th>a</th>');
   });
 
-  // ---- cr-1210：CJK 可断 + 列级浓度阈值（中文散文列不再误封顶）----
+  // ---- CJK 可断 + 列级浓度阈值（中文散文列不因个别长 token 整列封顶）----
   it('table：中文散文夹代码标识符 → 长串被 CJK 稀释，浓度 <60% 不 clamp', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
-    // cr-1210 实测误判场景复刻：改动列是中文长散文，夹 reservedPluginNameError() 等
-    // 标识符——旧判定（任一长 token）整列封顶致表格 356px 缩在 547px 气泡里
+    // 误判场景：改动列是中文长散文，夹 reservedPluginNameError() 等标识符——
+    // 若按「任一长 token」判定则整列封顶，表格 356px 缩在 547px 气泡里
     const html = render(['| 文件 | 改动 |',
       '| --- | --- |',
       '| manifest.ts | 拒绝文案抽 reservedPluginNameError() 单源导出（validate 臂改调用，字面不变） |',
@@ -200,7 +197,7 @@ http://example.com
     expect(html).not.toContain('md-col-clamp');
   });
 
-  it('table：纯长 token 列浓度 ≥60% 仍 clamp（判定收紧不回归贪婪列）', async () => {
+  it('table：纯长 token 列浓度 ≥60% 仍 clamp（判定收紧仍不放过贪婪列）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
     const html = render(['| 项 | 值 |',
@@ -211,14 +208,14 @@ http://example.com
     expect(html).toContain('<th>项</th>');
   });
 
-  // ---- 本地图片 src 重写（cr-1005：多模态下行表达力）----
+  // ---- 本地图片 src 重写（多模态下行表达力）----
   it('image：workspace 本地路径 → /api/workspace/raw 直链（files/ 前缀与绝对路径）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
     // files/ 前缀（数据根上传/Agent 专用空间约定形）——src 整体编码
     const files = render('![截图](files/__creator__/_tmp/1a0379ec43f6.jpg)');
     expect(files).toContain('src="/api/workspace/raw?path=files%2F__creator__%2F_tmp%2F1a0379ec43f6.jpg"');
-    // 绝对路径（cr-22 上传引用主形态，正斜杠 Windows 形）
+    // 绝对路径（上传引用主形态，正斜杠 Windows 形）
     const absFwd = render('![图](C:/Users/x/data/files/tmp/abc.jpg)');
     expect(absFwd).toContain('src="/api/workspace/raw?path=C%3A%2FUsers%2Fx%2Fdata%2Ffiles%2Ftmp%2Fabc.jpg"');
     // 绝对路径反斜杠形（markdown-it 解析层已百分号编码 %5C——渲染层
@@ -242,14 +239,14 @@ http://example.com
       .toContain('src="/api/workspace/raw?path=files/a.jpg"');
   });
 
-  // ---- 行内公式 × 模板占位符（cr-1710：`${` 不作公式开定界符）----
+  // ---- 行内公式 × 模板占位符（`${` 不作公式开定界符）----
   it('math：`${字段}` 模板占位符不成公式——引擎就绪后逐字原样，无 katex-error', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { katexVersion } = await import('../client/markdownMath.ts');
     const { render } = useMarkdown();
-    // cr-1710 实测场景复刻（同一行——texmath 行内公式不跨行配对）：消息里的
-    // $ 全是打印模板占位符。此前首尾两个占位符的 $ 跨段配成一条公式，
-    // KaTeX 解析失败 → 中间整段正文以 --err 错误色输出（气泡红字）
+    // 场景（同一行——texmath 行内公式不跨行配对）：消息里的 $ 全是打印模板占位符。
+    // 若把首尾两个占位符的 $ 跨段配成一条公式，KaTeX 解析失败 →
+    // 中间整段正文以 --err 错误色输出（气泡红字）
     const text = '第 2 行 单位名称：/ ${单位（部门）} / 结算期间：/ ${结算期间}；第 3 行表头 序号 | 消费额；第 4 行明细（${系统打印序号} / ${消费额}，按子表行数展开）';
     render(text); // 命中 $ → 懒装配 KaTeX（本次回落原文，引擎就绪后重渲染）
     await vi.waitFor(() => expect(katexVersion.value).toBeGreaterThan(0), { timeout: 5000 });

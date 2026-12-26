@@ -1,5 +1,5 @@
 // ============================================================
-// cutover-credentials.test.ts —— 凭据换轨单测（8.9 cr-556）
+// cutover-credentials.test.ts —— 凭据迁移单测
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -12,7 +12,7 @@ let tmp: string;
 beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cutover-cred-')); });
 afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
-describe('8.9 · 凭据换轨', () => {
+describe('凭据迁移', () => {
   it('逐 key 解密重写：credentials.json 平面映射 → 条目文件（key 原样、明文可读回）', () => {
     const key = deriveKey(machineMaterial());
     const old = path.join(tmp, 'old');
@@ -30,7 +30,7 @@ describe('8.9 · 凭据换轨', () => {
     expect(readCredential(fresh, key, '__GLOBAL___POOL:DEEPSEEK_API_KEY')).toBe('sk-pool-deepseek');
     expect(readCredential(fresh, key, '__GLOBAL___GLM_API_KEY')).toBe('sk-glm');
     expect(readCredential(fresh, key, 'HELPER_ZAI-CODING-CN_API_KEY')).toBe('sk-zai');
-    // 旧文件原样（R-10）
+    // 单向迁移：旧文件原样保留（只读旧根，只写新根）
     expect(fs.existsSync(path.join(old, 'credentials.json'))).toBe(true);
   });
 

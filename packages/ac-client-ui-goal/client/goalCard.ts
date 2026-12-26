@@ -1,7 +1,6 @@
 // ============================================================
 // ac-client-ui-goal/client/goalCard.ts —— goal 会话流卡片归一化
-//（M28 P1 §4.1 原案：自 tool 随域迁入——ToolResultGoal/GoalBar/
-// useGoalTracking 共用的数据管线纯函数）
+//（ToolResultGoal/GoalBar/useGoalTracking 共用的数据管线纯函数）
 //
 // live 帧（output 的 JSON.stringify）与历史回放
 //（JSON.stringify({ok,output})）两形统一。
@@ -90,10 +89,9 @@ export interface GoalCardData {
  */
 export function normalizeGoalCard(data: Record<string, unknown> | undefined): GoalCardData | null {
   const src = data ?? {};
-  // 扁平字段优先（cr-765 A-4）：resultData = {...args, ...output}——goal/
-  // current/message 就在顶层；src.output 解析仅作旧形回退（信封未扁平的
-  // 历史行）。此前只读 src.output → 恒 undefined → 阶段恒「进行中」、
-  // 受阻原因/备注全丢（实景 R-15 可复现）。
+  // 扁平字段优先：resultData = {...args, ...output}——goal/current/message
+  // 就在顶层；src.output 解析仅作旧形回退（信封未扁平的历史行）。
+  // 只读 src.output 会让阶段恒为「进行中」、受阻原因/备注全丢。
   const output = unwrapToolResult(parseContent(src.output));
   const settled = output !== null || src.output !== undefined || src.goal !== undefined || src.current !== undefined;
   const fromOutput = goalOf(src.goal) ?? goalOf(src.current) ?? goalOf(output?.goal) ?? goalOf(output?.current);

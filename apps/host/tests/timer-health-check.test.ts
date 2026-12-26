@@ -1,5 +1,5 @@
 // ============================================================
-// timer-health-check.test.ts —— cr-1459 定时面断档发现
+// timer-health-check.test.ts —— 定时面断档发现
 //   ① scripts/timer-health.cjs：JSON 输出 / 空窗判定 / strict 退出码
 //   ② apps/host/timer-health-check.ts：启动自检消费与告警落点
 // ============================================================
@@ -39,7 +39,7 @@ function seed(opts: { gapMinutes: number }): void {
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'cr1457-health-')); });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-describe('cr-1459 timer-health.cjs', () => {
+describe('timer-health.cjs', () => {
   it('--json：输出结构 + 大空窗被判 needsAttention', () => {
     seed({ gapMinutes: 150 });
     const out = execFileSync(process.execPath, [SCRIPT, '--json', '--no-power', '--hours', '6', '--root', root], { encoding: 'utf8' });

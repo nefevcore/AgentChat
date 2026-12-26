@@ -1,26 +1,24 @@
 // ============================================================
-// ac-tool-disclosure/src/index.ts —— 工具面渐进披露词法纯库（cr-1819）
+// ac-tool-disclosure/src/index.ts —— 工具面渐进披露词法纯库
 //
-// cr-1284 三面分离的纯函数单源：注册面（ToolDefinition 原文）→ 模型面（摘要 +
+// 三面分离的纯函数单源：注册面（ToolDefinition 原文）→ 模型面（摘要 +
 // 参数结构，常驻 provider tools[] / SDK 索引）+ 用法面（全文，按需 help 取）。
 // 四个消费面同一份实现，防走散：① ac-agent-loop 真面（normalizeToolSpecs）
 // ② ac-shell-conversation toolDefs() / ac-host-webui staticToolDefs 估算面
 //    （Token 仪表须与真 run 同口径）③ ac-run-code-core SDK 块（本包零依赖——
 //    worker 镜像零传递膨胀；走 ac-core-utils 入口会拖入 js-yaml，深路径 import
-//    又触依赖卫生 R3，故独立成包，先例 ac-conv-keys）④ ac-tools help 工具 /
+//    又触依赖卫生规则，故独立成包）④ ac-tools help 工具 /
 //    执行入口报错即文档。
 //
 // 压缩规则（只动 description 文本，type/required/enum/additionalProperties/
-// 嵌套结构逐字节不变——cr-1284 §2.8.1「结构移不走」）：
+// 嵌套结构逐字节不变——「结构移不走」）：
 //   · 工具描述 → summary（authored ≤AUTHORED_SUMMARY_MAX）?? 首句派生
-//     （deriveSummary：括号 / 引号内不断句——§2.7.1 实测朴素首句切分 68 工具
-//     里 9 个断在未闭合括号内）；
+//     （deriveSummary：括号 / 引号内不断句——朴素首句切分会断在未闭合括号内）；
 //   · 参数描述 → 首分句 ≤PARAM_DESC_MAX；「[a/b] 释义」形态的映射型描述恒不截
 //     （action↔参数的对应关系只住在描述里，截了 = 毁掉「哪个 action 配哪个
-//     参数」——规则即判据，不手写白名单不算档位）。
-// 报错即文档（cr-1284 §3.5）：validateToolArgs 的三项形状校验（与 run_code
-// 子调用前置校验同一实现）失败时经 withToolDoc 内联用法全文——模型下一步
-// 直接可修，零额外轮次。
+//     参数」——判据是规则而非手写白名单）。
+// 报错即文档：validateToolArgs 的三项形状校验（与 run_code 子调用前置校验
+// 同一实现）失败时经 withToolDoc 内联用法全文——模型下一步直接可修，零额外轮次。
 // ============================================================
 
 /** 投影输入的极小工具形状（ToolDefinition 的子集——纯库不依赖契约包运行时） */
@@ -36,13 +34,13 @@ export interface ToolSpecSource {
 }
 
 /**
- * 面投影压缩的前置条件（cr-1933；设计 run-level-slots §五「投影轴」）：压缩 ⇔ 该面有
- * 全文取回通道——模型只见摘要时，必须能按需拿到用法全文，否则「摘要形态出现、全文为
- * 功能」的契约断裂（判定会话缺省面 12 项无 help → 只见摘要无通道）。三面同判：
- *   · tc-programmatic：SDK 内置 `tools.help`（cr-1801——worker 镜像内置、不依赖注册工具）→ 压；
+ * 面投影压缩的前置条件（正本：docs/design/platform/run-level-slots-and-row-placement.md「投影轴」）：
+ * 压缩 ⇔ 该面有全文取回通道——模型只见摘要时，必须能按需拿到用法全文，否则「摘要
+ * 形态出现、全文为功能」的契约断裂（面里没有 help 工具时只见摘要无通道）。三面同判：
+ *   · tc-programmatic：SDK 内置 `tools.help`（worker 镜像内置、不依赖注册工具）→ 压；
  *   · tc-base ∧ help ∈ 面：注册的 help 工具 → 压；
  *   · 其余（help ∉ 面）：**全文**——fail-safe 到正确，多付 token 不丢功能。
- * 「要不要给判定会话加 help」由此变成运营者的 token 取舍，不再是正确性前提。
+ * 故「要不要给判定会话加 help」是运营者的 token 取舍，不影响正确性。
  */
 export function disclosureFor(face: readonly string[] | undefined, toolMode: string, allNames?: readonly string[]): ToolDisclosure {
   if (toolMode === 'tc-programmatic') return {};
@@ -94,7 +92,7 @@ function flatten(description: string | undefined): string {
 }
 
 /**
- * 描述 → 摘要（cr-1801 自 ac-run-code-core 上移）。整体 ≤ 上限原样返回；否则切
+ * 描述 → 摘要。整体 ≤ 上限原样返回；否则切
  * 首个顶层句读（。；！？——括号 / 引号内不算）；首句仍超限 → 上限处回退到顶层、
  * 再退到最近的顶层分隔（、，：）截断加「…」——绝不在括号 / 引号内断开。
  * 参数描述首分句（compactParameters）以更小上限复用同一切法。
@@ -217,7 +215,7 @@ export function renderToolHelp(def: ToolSpecSource): string {
   return lines.join('\n');
 }
 
-/** 报错即文档（cr-1284 §3.5）：形状类失败消息内联该工具用法全文 */
+/** 报错即文档：形状类失败消息内联该工具用法全文 */
 export function withToolDoc(def: ToolSpecSource, message: string): string {
   return `${message}。\n${def.name} 用法全文：\n${renderToolHelp(def)}`;
 }
@@ -229,8 +227,8 @@ export function withToolDoc(def: ToolSpecSource, message: string): string {
  *   · enum 参数值不在字面量联合内（附合法值集；非字符串值缺省跳过——数字 enum 场景不误伤）；
  *   · additionalProperties:false 的 schema 传未知键（开放 schema 缺省放行——
  *     JSON Schema 缺省语义即开放世界，防第三方工具误伤）。
- * 深度：顶层参数级。args 非对象一律按空参面校验（cr-1577：零参调用 args 为
- * undefined，此前 Object.entries(undefined) 同步抛错逃逸成整壳退出）。
+ * 深度：顶层参数级。args 非对象一律按空参面校验（零参调用 args 为 undefined，
+ * 不归一化则 Object.entries(undefined) 同步抛错，逃逸成整壳退出）。
  * 返回 undefined = 放行。
  */
 export function validateToolArgs(def: ToolSpecSource, args: unknown): string | undefined {
@@ -273,17 +271,15 @@ export function validateToolArgs(def: ToolSpecSource, args: unknown): string | u
 
 /**
  * 编辑距离最近名（typo 自纠建议；并列取字典序首个——输出确定）。
- * cr-1222 阈值闸：仅当 dist ≤ max(2, ⌊len/3⌋) 才值得建议——无阈值时
- * memory_write（与 write 距离 7）这类语义无关名也被推荐，ISSUE-15 曾把
- * 停用期的 memory_write 引向不等价的 write。超阈返 undefined（调用方
- * 文案回落「（无可用工具）」——不误导优于有建议）。
+ * 阈值闸：仅当 dist ≤ max(2, ⌊len/3⌋) 才值得建议——无阈值时
+ * memory_write（与 write 距离 7）这类语义无关名也被推荐，把调用引向不等价的
+ * 近形名。超阈返 undefined（调用方文案回落「（无可用工具）」——不误导优于有建议）。
  *
- * cr-1508 / ISSUE-29 加合取闸 dist ≤ ⌊len/2⌋：上式在 len ≤ 6 时
- * ⌊len/3⌋ ≤ 2 ⟹ max 恒取 2，短名的判据退化为「距离 ≤ 2 一律建议」——
- * foo(3) → job 距离 2 仍被推荐，语义毫无关系。加闸后 len≤6 的上限收紧为
- * ⌊len/2⌋（3→1 / 4→2 / 5→2 / 6→3 再与上式取小）：raed→read（距离 2、len 4）
- * 仍建议，foo→job（距离 2、len 3）不再建议。长名不受影响（len≥7 时
- * ⌊len/2⌋ > max(2,⌊len/3⌋)，取小后仍是原式）。
+ * 合取闸 dist ≤ ⌊len/2⌋：上式在 len ≤ 6 时 ⌊len/3⌋ ≤ 2 ⟹ max 恒取 2，短名的
+ * 判据退化为「距离 ≤ 2 一律建议」——foo(3) → job 距离 2 仍被推荐，语义毫无关系。
+ * 两闸取下限后 len≤6 的上限为 ⌊len/2⌋（3→1 / 4→2 / 5→2 / 6→3）：raed→read
+ * （距离 2、len 4）仍建议，foo→job（距离 2、len 3）不再建议。长名不受影响
+ * （len≥7 时 ⌊len/2⌋ > max(2,⌊len/3⌋)，取小后仍是原式）。
  */
 export function nearestName(names: readonly string[], target: string): string | undefined {
   let best: string | undefined;
@@ -297,7 +293,7 @@ export function nearestName(names: readonly string[], target: string): string | 
   }
   if (best === undefined) return undefined;
   const len = target.length;
-  // 合取闸（cr-1508）：⌊len/2⌋ 防短名退化成「距离 ≤2 一律建议」
+  // 合取闸：⌊len/2⌋ 防短名退化成「距离 ≤2 一律建议」
   return bestDist <= Math.max(2, Math.floor(len / 3)) && bestDist <= Math.floor(len / 2)
     ? best
     : undefined;
@@ -329,13 +325,12 @@ export interface ToolFaceSpec {
 
 /**
  * 工具名清单 → 规范化 ToolFaceSpec[]（缺省 = 全部已注册工具；空清单 = 空集）。
- * M21/D4 顺序规范化（DSH M2b）：按工具名**字典序**——与注册顺序/插件
- * 装卸时序解耦（注册顺序是插件加载时序的产物，HMR/装卸即变 → 前缀
- * 抖动）。落地即一次性全量缓存失效，接受（一次性迁移成本）。
- * 导出供 ac-singles 前缀快照（M21 步骤 4）同口径计算 specs 哈希——
- * 唯一规范化点，防两处漂移。
- * cr-1819：函数体经 projectToolSpec 压缩（缺省摘要 + 参数首分句）——模型面
- * 常驻瘦身；传 { description: 'full', paramDesc: 'full' } 回到原文（回滚开关）。
+ * 顺序规范化：按工具名**字典序**——与注册顺序 / 插件装卸时序解耦（注册顺序是
+ * 插件加载时序的产物，HMR / 装卸即变 → 前缀抖动）。排序变更即前缀缓存全量失效，
+ * 一次性成本可接受。
+ * 导出供 ac-singles 前缀快照同口径计算 specs 哈希——唯一规范化点，防两处漂移。
+ * 函数体经 projectToolSpec 压缩（缺省摘要 + 参数首分句）——模型面常驻瘦身；
+ * 传 { description: 'full', paramDesc: 'full' } 回到原文（回滚开关）。
  */
 export function normalizeToolSpecs(
   defs: ReadonlyArray<ToolSpecSource>,
@@ -348,13 +343,12 @@ export function normalizeToolSpecs(
   return selected.map((d) => ({ type: 'function' as const, function: projectToolSpec(d, disclosure) }));
 }
 
-// ── help 入口层（cr-1980 两入口并源）──────────────────────────────────
+// ── help 入口层 ──────────────────────────────────────────────
 // 注册 help（ac-help，tc-base）与 SDK 内置 tools.help（ac-run-code-core → worker）
-// 此前各带一份入口逻辑（目录 / 查找 / 上限 / 最近名 / 文本拼接），只共享上面的词法。
-// 入口逻辑全部下沉于此：面解析各归各（注册面 = call.face ∩ 注册面；SDK 面 =
-// projectionFace 快照），全文渲染器经参数注入——两面全文词法本就不同（tc-base
-// 「## name + 参数表」；SDK「JSDoc 块 + 签名行」，与索引共用签名渲染器），
-// 并源的是入口而非全文词法。
+// 共用这里的入口逻辑（目录 / 查找 / 上限 / 最近名 / 文本拼接）：面解析各归各
+// （注册面 = call.face ∩ 注册面；SDK 面 = projectionFace 快照），全文渲染器经参数
+// 注入——两面全文词法本就不同（tc-base「## name + 参数表」；SDK「JSDoc 块 + 签名
+// 行」，与索引共用签名渲染器）。共用的是入口而非全文词法。
 
 /** 单次全文上限（工具数）——超出部分跳过并在回执点名（防一次拉半个面的全文进历史） */
 export const HELP_MAX_NAMES = 8;
@@ -421,7 +415,7 @@ export function helpLookup(index: HelpIndex, rawNames: readonly string[], max: n
   return { docs, unknown, skipped, max };
 }
 
-/** 查找态文本：docs 以空行连接 + 未知名 / 跳过提示（注册 help 的 docs 字段与 SDK 字符串同一拼法）；空面上任何未知名附「（无可用工具）」——不误导优于有建议（cr-1222） */
+/** 查找态文本：docs 以空行连接 + 未知名 / 跳过提示（注册 help 的 docs 字段与 SDK 字符串同一拼法）；空面上任何未知名附「（无可用工具）」——不误导优于有建议 */
 export function formatHelpLookup(index: HelpIndex, result: HelpLookup): string {
   const parts = [...result.docs];
   if (result.unknown.length > 0) {

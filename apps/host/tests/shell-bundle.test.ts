@@ -1,5 +1,5 @@
 // ============================================================
-// shell-bundle.test.ts —— dev 壳 bundle 偏好链（cr-961 冷启 IO 治本）
+// shell-bundle.test.ts —— dev 壳 bundle 偏好链（冷启 IO 治本）
 // anchors 仓库形态 shellBoot：dist/shell.mjs 指纹新鲜 → bundle；漂移/
 // 缺席 → 源码直载。devShellBundle 纯域注入（here + enabled）直测。
 // ============================================================
@@ -29,7 +29,7 @@ function buildFakeRepo(): void {
   }));
 }
 
-describe('devShellBundle（cr-961 偏好链）', () => {
+describe('devShellBundle（偏好链）', () => {
   it('指纹新鲜 → bundle 路径', () => {
     buildFakeRepo();
     fs.mkdirSync(HOST_DIR, { recursive: true });

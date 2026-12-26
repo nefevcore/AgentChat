@@ -1,5 +1,5 @@
 // ============================================================
-// ac-env-pulse/tests —— 环境脉搏注入行测试（cr-1182 批3）
+// ac-env-pulse/tests —— 环境脉搏注入行测试
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -39,7 +39,7 @@ async function boot(ctx: Context, rows: unknown[], options?: Record<string, unkn
   return fibers;
 }
 
-/** cr-1550 门控夹具：注册 restart_host / restart_shell（开发场景工具面）——
+/** 门控夹具：注册 restart_host / restart_shell（开发场景工具面）——
  *  env-pulse 只在此面在场时注入；未注册 = 普通 Agent 壳形态（恒不注） */
 function restartToolsRow() {
   return {
@@ -69,7 +69,7 @@ function standardRows() {
   ];
 }
 
-// cr-1251：recordContext 双写退役——落账面 = 订阅 inject-consumed 收集（模拟 ledger）
+// 落账观测 = 订阅 loop/inject-consumed 收集（模拟 ledger）
 function sessionStubRow() {
   return {
     name: 'session-stub',
@@ -144,10 +144,10 @@ describe('env-pulse 注入链', () => {
     expect((JSON.parse(fs.readFileSync(anchor, 'utf-8')) as Record<string, number>).c2).toBe(2);
   });
 
-  // cr-1643：审批续跑 run（origin=interaction）不注系统状态——它的第一条上下文
+  // 审批续跑 run（origin=interaction）不注系统状态——它的第一条上下文
   // 已是「用户已批准此前被中断的工具调用…」；再灌「宿主重启 / 壳重启」会让模型
-  // 从「重启」推断「副作用未落盘」而多一轮核查（活体 01a250f7 实测）。水位照推进。
-  it('cr-1643：origin=interaction 的 run → 不注入 [系统状态]；水位照推进（事件不留给下一轮）', async () => {
+  // 从「重启」推断「副作用未落盘」而多一轮核查。水位照推进。
+  it('origin=interaction 的 run → 不注入 [系统状态]；水位照推进（事件不留给下一轮）', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = freshRoot();
@@ -169,15 +169,15 @@ describe('env-pulse 注入链', () => {
     expect(captured[0]!.messages.some((m) => String(m.content).includes('[系统状态]'))).toBe(false);
     const anchor = path.join(root, 'files', '__standard__', 'env-pulse', '.anchors.json');
     expect((JSON.parse(fs.readFileSync(anchor, 'utf-8')) as Record<string, number>).c6).toBe(1); // 已消费
-    // 下一轮普通 run：事件已过水位，不再重注
+    // 下一轮普通 run：事件已过水位，不重注
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c6',
       messages: [{ role: 'user', content: 'next' }],
     });
     expect(recorded).toHaveLength(0);
   });
-  // cr-1648：同 kind 换代事件 ≥ 2 折叠为一行——长离线窗里宿主/壳反复重启不再逐条灌十几行
-  it('cr-1648：宿主/壳交替重启多轮 → [系统状态] 按 kind 折叠成两行；水位推进到尾', async () => {
+  // 同 kind 换代事件 ≥ 2 折叠为一行——长离线窗里宿主/壳反复重启时避免逐条灌十几行
+  it('宿主/壳交替重启多轮 → [系统状态] 按 kind 折叠成两行；水位推进到尾', async () => {
     recorded.length = 0;
     const root = freshRoot();
     const ctx = new Context();
@@ -206,7 +206,7 @@ describe('env-pulse 注入链', () => {
     expect((JSON.parse(fs.readFileSync(anchor, 'utf-8')) as Record<string, number>).c8).toBe(8);
   });
 
-  it('cr-1233 dryRun（previewSystemPrompt 干跑）→ 不初始化水位、后续真实 run 照常收 delta', async () => {
+  it('dryRun（previewSystemPrompt 干跑）→ 不初始化水位、后续真实 run 照常收 delta', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = freshRoot();
@@ -308,11 +308,11 @@ describe('env-pulse 注入链', () => {
     expect(recorded).toHaveLength(0);
   });
 
-  // cr-1550：系统状态注入门控 = restart_host / restart_shell 工具面在场（开发
+  // 系统状态注入门控 = restart_host / restart_shell 工具面在场（开发
   // 场景专属）。普通 Agent 壳（无 restart 行）：delta 在场亦不注、水位不初始化；
   // 程序化档（request.tools 收窄成 run_code）经能力面展开判定——注册面有
   // restart 工具即放行。
-  it('cr-1550 门控：无 restart 工具 → 不注、不初始化水位；有 → 照常注入', async () => {
+  it('门控：无 restart 工具 → 不注、不初始化水位；有 → 照常注入', async () => {
     recorded.length = 0;
     const root = freshRoot();
     appendSystemEvent(root, 'host-boot', { pid: 1 });
@@ -322,8 +322,8 @@ describe('env-pulse 注入链', () => {
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c7',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    // 无 restart 工具（普通 Agent）：不注、不初始化水位（cr-1550 原形；cr-2015 撤 cr-1984 的
-    // 「告警类例外注入」——告警经入向通道进判定会话由判定者分派，不再广播进 [系统状态]）
+    // 无 restart 工具（普通 Agent）：不注、不初始化水位。告警类事件也不
+    // 例外注入——告警经入向通道进判定会话由判定者分派，不进 [系统状态]。
     expect(fs.existsSync(path.join(root, 'files', '__standard__', 'env-pulse'))).toBe(false);
     appendSystemEvent(root, 'host-boot', { pid: 9 });
     recorded.length = 0;

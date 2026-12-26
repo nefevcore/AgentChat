@@ -1,6 +1,6 @@
 // ============================================================
-// ac-tool-disclosure 测试：工具面渐进披露词法（cr-1819）
-// · deriveSummary 括号/引号安全切分（cr-1801 自 run-code-core 上移，行为不变）
+// ac-tool-disclosure 测试：工具面渐进披露词法
+// · deriveSummary 括号/引号安全切分
 // · compactParameters：首分句 ≤80，[action] 映射型恒不截，入参零改写
 // · projectToolSpec / normalizeToolSpecs：摘要缺省、full 回滚开关
 // · renderToolHelp / withToolDoc：用法全文形态
@@ -13,13 +13,13 @@ import {
   HELP_MAX_NAMES, buildHelpIndex, helpDirectory, helpLookup, formatHelpLookup, formatHelpDirectory, formatHelp,
 } from '../src/index.ts';
 
-describe('deriveSummary（cr-1801 口径不变）', () => {
+describe('deriveSummary', () => {
   it('整体 ≤ 上限原样返回；软换行归一为空格', () => {
     expect(deriveSummary('短描述')).toBe('短描述');
     expect(deriveSummary(undefined)).toBe('');
     expect(deriveSummary('第一行\n第二行')).toBe('第一行 第二行');
   });
-  it('切首个顶层句读；括号 / 引号内不切（cr-1284 §2.7.1 破损摘要防线）', () => {
+  it('切首个顶层句读；括号 / 引号内不切（破损摘要防线）', () => {
     const d = '按 glob 模式查找文件（如 "**/*.ts"；模式不含 / 时匹配任意深度的文件名）。后续用法细节很长很长很长很长很长很长很长。';
     // 上限容得下首句 → 切在句读（括号内虽有两个「；」但深度 >0 不算切点）
     expect(deriveSummary(d, 60)).toBe('按 glob 模式查找文件（如 "**/*.ts"；模式不含 / 时匹配任意深度的文件名）');
@@ -116,7 +116,7 @@ describe('projectToolSpec / normalizeToolSpecs', () => {
     expect(resolveSummary({ name: 'x', description: '首句。' + '长'.repeat(120) })).toBe('首句');
     expect(resolveSummary({ name: 'x' })).toBe('');
   });
-  it('字典序 / 白名单 / 空清单语义不变（M21/D4）', () => {
+  it('字典序 / 白名单 / 空清单', () => {
     expect(normalizeToolSpecs(defs, ['zulu', 'alpha']).map((t) => t.function.name)).toEqual(['alpha', 'zulu']);
     expect(normalizeToolSpecs(defs, [])).toEqual([]);
   });
@@ -195,7 +195,7 @@ describe('validateToolArgs（与 run_code validateInvoke 后三项同一实现�
     expect(validateToolArgs(wild, { x: 'x', extra: 1 })).toBeUndefined();
     expect(validateToolArgs({ name: 'bare' }, { whatever: 1 })).toBeUndefined();
   });
-  it('非对象 args 按空参面校验（cr-1577）', () => {
+  it('非对象 args 按空参面校验', () => {
     expect(validateToolArgs(strict, undefined)).toBeUndefined();
     expect(validateToolArgs(read, undefined)).toContain('缺必填参数 file_path');
     expect(validateToolArgs(job, ['x'])).toContain('缺必填参数 action');
@@ -203,7 +203,7 @@ describe('validateToolArgs（与 run_code validateInvoke 后三项同一实现�
   });
 });
 
-describe('help 入口层（cr-1980 两入口并源：注册 help 与 SDK tools.help 同实现，只差面解析与全文渲染器）', () => {
+describe('help 入口层（注册 help 与 SDK tools.help 同实现，只差面解析与全文渲染器）', () => {
   const DEFS = [
     { name: 'write', description: '写文件。第二句用法细节。', summary: '写入文件' },
     { name: 'read', description: '读取文本文件\n带行号返回', help: () => '踩坑：大文件分页。' },
@@ -254,7 +254,7 @@ describe('help 入口层（cr-1980 两入口并源：注册 help 与 SDK tools.h
   });
 });
 
-describe('nearestName（cr-1222 / cr-1508 闸不变）', () => {
+describe('nearestName（阈值闸 / 合取闸）', () => {
   const names = ['read', 'write', 'edit', 'job', 'strict', 'open_wild'];
   it('raed → read；foo → 无（短名合取闸）；memory_write → 无（阈值）', () => {
     expect(nearestName(names, 'raed')).toBe('read');
@@ -265,7 +265,7 @@ describe('nearestName（cr-1222 / cr-1508 闸不变）', () => {
   });
 });
 
-describe('disclosureFor（cr-1933 投影轴：压缩 ⇔ 该面有全文取回通道）', () => {
+describe('disclosureFor（投影轴：压缩 ⇔ 该面有全文取回通道）', () => {
   it('tc-programmatic：SDK 内置 tools.help → 压（摘要档，help 不在面也压）', () => {
     expect(disclosureFor(['run_code'], 'tc-programmatic')).toEqual({});
     expect(disclosureFor(undefined, 'tc-programmatic')).toEqual({});

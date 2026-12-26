@@ -1,7 +1,7 @@
-<!-- ToolResultGoal.vue —— goal 工具会话流卡片（cr-765 #13 GoalCard 形态）
+<!-- ToolResultGoal.vue —— goal 工具会话流卡片
   CardFrame(meta = 阶段徽章 + 轮次) + 体（目标文本首行强调 + 受阻原因/备注前缀行）。
   折叠态即可读阶段（阶段提前到 label）；体内无阶段标签行。
-  数据经 normalizeGoalCard：扁平终值优先（cr-765 A-4——阶段/受阻原因/备注不再丢）。 -->
+  数据经 normalizeGoalCard：扁平终值优先（阶段/受阻原因/备注不丢）。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { CardFrame } from '@agentchat/webui-kit';

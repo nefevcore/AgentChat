@@ -1,5 +1,5 @@
 // ============================================================
-// supervisor-parity.test.ts —— 双 supervisor 布局一致性锁（cr-706）
+// supervisor-parity.test.ts —— 双 supervisor 布局一致性锁
 //
 // 仓库根 supervisor.mjs（产品入口）与 apps/host/supervisor.mjs（测试
 // 沙箱入口）是刻意保留的双份外壳（差异：数据根缺省/env 读取/品牌 exe/
@@ -28,7 +28,7 @@ function coreImports(file: string): Set<string> {
   return out;
 }
 
-describe('双 supervisor 布局（cr-706）', () => {
+describe('双 supervisor 布局', () => {
   it('两份 supervisor 的 ac-supervisor-core 导入策略一致', () => {
     const product = coreImports(join(repoRoot, 'apps', 'system', 'supervisor.mjs'));
     const sandbox = coreImports(join(repoRoot, 'apps', 'host', 'supervisor.mjs'));

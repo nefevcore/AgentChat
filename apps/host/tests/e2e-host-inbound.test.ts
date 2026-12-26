@@ -1,9 +1,9 @@
 // ============================================================
-// e2e-host-inbound.test.ts —— 入向通道行在**真宿主 boot** 中的激活（cr-1437）
+// e2e-host-inbound.test.ts —— 入向通道行在**真宿主 boot** 中的激活
 //
-// 此前所有 ac-inbound-row 测试都在裸 Context 里装 InboundService。
-// 真实宿主有完整行集（29 行）、PENDING 终检、装配顺序、host.yml 派生——
-// 通道行在这里能否正常激活、配置真实通道后行为是否正确，从未验证过。
+// 裸 Context 里装 InboundService 的测试不覆盖真实宿主面：完整行集（29 行）、
+// PENDING 终检、装配顺序、host.yml 派生——通道行在真宿主里能否激活、
+// 配置真实通道后行为是否正确，由本文件验证。
 //
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
@@ -42,7 +42,7 @@ describe('入向通道行 × 真宿主 boot', () => {
     fs.mkdirSync(ROOT, { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify({
       inbound: {
-        reception: { agentId: 'some-agent' }, // cr-1899：判定者住全局块（不存在的 Agent → 全部通道拒启）
+        reception: { agentId: 'some-agent' }, // 判定者住全局块（不存在的 Agent → 全部通道拒启）
         channels: [{
           id: 'qq', adapter: 'qqbot', allowFrom: ['u1'],
           credentialsRef: 'env:INBOUND_TEST_NOSUCH',

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-mcp —— MCP 服务行（ctx.mcp，M14）
+// ac-mcp —— MCP 服务行（ctx.mcp）
 //
 // src 轨道映射（agent-mcp，地图 §3.2 形态重构）：
 //   · 全局注册 + 懒建连（对齐 ac-llm 范式）：registerServer 只存
@@ -83,7 +83,7 @@ interface ServerEntry {
   connection: McpConnection | null;
   /** 已注册工具面：finalName → 条目（对账增删/schema 变定向处理） */
   tools: Map<string, FaceEntry>;
-  /** 承诺面来自缓存（cr-1114 批2：发现后对账修正——schema 陈旧期由调用期
+  /** 承诺面来自缓存（发现后对账修正——schema 陈旧期由调用期
    * validateInvoke/协议错误兜底） */
   fromCache: boolean;
   synced: boolean;
@@ -91,7 +91,7 @@ interface ServerEntry {
   syncing: Promise<void> | null;
   /** 惰性建连单飞（承诺面工具首调用 / 并发 run 共用——重入会双建连泄漏） */
   connecting: Promise<McpConnection> | null;
-  /** listChanged 订阅退订器（cr-1122；teardown/重订阅时回收） */
+  /** listChanged 订阅退订器（teardown/重订阅时回收） */
   unwatch?: () => void;
 }
 
@@ -103,7 +103,7 @@ export class McpService extends Service {
    *  Agent 差异层 enabled:true 可复活重挂） */
   private poolDefs = new Map<string, McpServerDef>();
   /** 池内已注册的服务器名（对账撤/挂只动这些；Agent 差异层懒注册的服务器
-   *  与程序化 registerServer 不在被回收面——池想要时可收编进 managed） */
+   *  与程序化 registerServer 不在被回收面——池想要时纳入 managed 管辖） */
   private managed = new Set<string>();
   /** 已注册 MCP 工具名 → 服务器名（per-Agent 暴露面收敛判定） */
   private toolServers = new Map<string, string>();
@@ -119,8 +119,7 @@ export class McpService extends Service {
 
     // 懒建连 + per-Agent 暴露面收敛（首个 run 前完成发现与注册，此后复用）；
     // sync 前先对账（boot 期吸收 settings.mcp 现值——config/changed 错过更早写入）
-    // 失败放行但留痕（cr-1122：此前 `.then(() => next(), () => next())` 静默吞错——
-    // MCP 准备失败会完全没有日志，与 fail-loud 纪律相悖）
+    // 失败放行但留痕——MCP 准备失败不能静默吞错（与 fail-loud 纪律相悖）
     this.ctx.on('loop/before-run', (call, next) => this.prepareRun(call.request).then(
       () => next(),
       (err: unknown) => {
@@ -131,8 +130,8 @@ export class McpService extends Service {
     // 配置热更：settings.mcp 变更 → 对账（撤/挂/热替换；config/set 热通路）
     this.ctx.on('config/changed', () => this.reconcile(), { description: 'MCP 服务器清单热更对账（settings.mcp 全局层）' });
     this.reconcile();
-    // cr-1114 批2 改动 12：boot 期缓存承诺面注册（零建连）——首个 run 即
-    // 全量可见；无缓存 = 冷启动盲窗（首 run prepareRun 发现，显式取舍）。
+    // boot 期缓存承诺面注册（零建连）——首个 run 即全量可见；无缓存 = 冷启动
+    // 盲窗（首 run prepareRun 发现，显式取舍）。
     this.loadCachedFaces();
   }
 
@@ -168,7 +167,7 @@ export class McpService extends Service {
   }
 
   /**
-   * 强制重发现并与在册面对账（cr-1114 批2 改动 13 的对账入口）：
+   * 强制重发现并与在册面对账：
    * 服务器侧工具面变化（listChanged 通知 / 管理面手动触发 / 测试）时调用——
    * 增 / 删 / schema 变定向处理，更新发现缓存并 emit tools/source-changed。
    * 与 sync 共用单飞（并发重发现合成一次）。
@@ -192,13 +191,13 @@ export class McpService extends Service {
   }
 
   /** 工具名 → 所属服务器名（非 MCP 工具 = undefined）——授权门反查用
-   * （cr-527：M8.6 tools 门按 mcp-server 资产投影裁断，机器事实源而非
-   * description 前缀——LLM 可见面非契约） */
+   * （tools 门按 mcp-server 资产投影裁断：机器事实源而非 description
+   * 前缀——LLM 可见面非契约） */
   serverOfTool(toolName: string): string | undefined {
     return this.toolServers.get(toolName);
   }
 
-  // ── ToolSource 契约（cr-1114 批2 改动 10）──────────────────────────────
+  // ── ToolSource 契约 ────────────────────────────────────────────────────
   // bootFace = 在册 MCP 工具面投影（boot 期缓存承诺面已注册——零建连）；
   // discover = 活发现（建连 tools/list，对账后注册面即真值——投影复用
   // bootFace 单源）。归属词汇：ctx.tools.listWithOwner 的 owner = 本行
@@ -236,14 +235,14 @@ export class McpService extends Service {
     for (const entry of this.servers.values()) {
       if (entry.def.enabled === false) continue;
       if (entry.synced) continue;
-      // cr-1629：承诺面在册的服务器——远端校验转后台，本 run 不等建连 +
-      // tools/list（远程服务器实测把首个 run 的模型调用拖后 3~4s）。缓存面
-      // 已可见，陈旧期语义见 ServerEntry.fromCache（对账落地即修正）。无
-      // 缓存面 = 冷启动盲窗，仍阻塞发现（否则本 run 没有 MCP 工具）。
+      // 承诺面在册的服务器——远端校验转后台，本 run 不等建连 + tools/list
+      //（远程服务器校验会把首个 run 的模型调用拖后 3~4s）。缓存面已可见，
+      // 陈旧期语义见 ServerEntry.fromCache（对账落地即修正）。无缓存面 =
+      // 冷启动盲窗，仍阻塞发现（否则本 run 没有 MCP 工具）。
       const backgroundable = opts.backgroundIfCached === true && entry.fromCache && entry.tools.size > 0;
       if (entry.syncing) {
         if (backgroundable) continue; // 校验在飞——同上不拦 run（单飞语义不受影响）
-        await entry.syncing; // 首飞收尾（成功置 synced / 失败已 teardown）；本 run 不再重试
+        await entry.syncing; // 首飞收尾（成功置 synced / 失败已 teardown）；本 run 不重试
         continue;
       }
       entry.syncing = this.syncServer(entry)
@@ -260,7 +259,7 @@ export class McpService extends Service {
   }
 
   /**
-   * 发现并对账（cr-1114 批2 改动 13）：建连 tools/list → 与在册面对账
+   * 发现并对账：建连 tools/list → 与在册面对账
    * （增 / 删 / schema 变）→ 更新发现缓存 → emit tools/source-changed。
    * 承诺面（缓存注册的）在同一次对账里被修正为服务器真值。
    */
@@ -336,7 +335,7 @@ export class McpService extends Service {
   }
 
   /**
-   * 惰性建连（cr-1114 批2）：承诺面工具首调用即连；并发/在飞单飞复用
+   * 惰性建连：承诺面工具首调用即连；并发/在飞单飞复用
    * （重入会双建连泄漏——与 sync 单飞同因）。
    */
   private async ensureConnection(entry: ServerEntry): Promise<McpConnection> {
@@ -347,7 +346,7 @@ export class McpService extends Service {
       const conn = entry.connection ?? factory(entry.def);
       entry.connection = conn;
       if (!conn.connected) await conn.connect();
-      this.watchListChanged(entry, conn); // cr-1122：通知驱动重发现
+      this.watchListChanged(entry, conn); // 通知驱动重发现
       return conn;
     })().finally(() => {
       entry.connecting = null;
@@ -356,10 +355,10 @@ export class McpService extends Service {
   }
 
   /**
-   * 工具面变更通知 → redetect（cr-1122：服务器广播 notifications/tools/
-   * list_changed 时对账链自动重跑——diff/发现缓存/tools/source-changed 事件
-   * 全链复用）。不支持通知的连接（无 onToolsListChanged / 假实现）跳过；
-   * 重订阅幂等（旧退订先回收——连接对象跨重连复用时不叠订）。
+   * 工具面变更通知 → redetect（服务器广播 notifications/tools/list_changed
+   * 时对账链自动重跑——diff/发现缓存/tools/source-changed 事件全链复用）。
+   * 不支持通知的连接（无 onToolsListChanged / 假实现）跳过；重订阅幂等
+   *（旧退订先回收——连接对象跨重连复用时不叠订）。
    */
   private watchListChanged(entry: ServerEntry, conn: McpConnection): void {
     if (typeof conn.onToolsListChanged !== 'function') return;
@@ -374,7 +373,7 @@ export class McpService extends Service {
   }
 
   /**
-   * boot 期承诺面注册（改动 12）：池内 enabled 服务器有发现缓存 → 按缓存
+   * boot 期承诺面注册：池内 enabled 服务器有发现缓存 → 按缓存
    * 注册代理工具（连接照懒）。无缓存 = 冷启动盲窗（首 run 发现后自愈）。
    */
   private loadCachedFaces(): void {
@@ -475,7 +474,7 @@ export class McpService extends Service {
    *   · `enabled === false` → 全局软停用：撤挂池内服务器（poolDefs 保留
    *     定义——Agent 差异层 enabled:true 的 run 会复活重挂）；
    *   · 同名定义变更 → 热替换（teardown 重注册，下次 sync 懒建连）；
-   *   · 池想要的既有注册（差异层懒注册的/程序化的）收编进 managed。
+   *   · 池想要的既有注册（差异层懒注册的/程序化的）纳入 managed。
    */
   private reconcile(): void {
     const config = this.ctx.get('config', false) as
@@ -483,7 +482,7 @@ export class McpService extends Service {
       | undefined;
     if (!config) {
       // 构造期 config 可能尚未就位（fiber 无构造期就位保证）——后续 sync 的
-      // reconcile 会补；此处留痕便于区分「时序未到」与「真的没注册」（cr-1122）
+      // reconcile 会补；此处留痕便于区分「时序未到」与「真的没注册」
       this.ctx.logger.debug('[mcp] reconcile 跳过：config 服务未就位（下次 sync 重试）');
       return;
     }
@@ -509,7 +508,7 @@ export class McpService extends Service {
         this.removeManaged(name);
       }
     }
-    // 挂：期望集中未注册的；已注册但非管辖的收编（池想要即认领）
+    // 挂：期望集中未注册的；已注册但非管辖的纳入 managed（池想要即认领）
     for (const [name, def] of want) {
       if (this.servers.has(name)) {
         this.managed.add(name);
@@ -586,7 +585,7 @@ export class McpService extends Service {
 
   /**
    * per-Agent 生效清单（settingsOf(agent, 'mcp', cid) 合成：全局默认层 ∪
-   * 工作区层〔会话挂载工作区，cr-1811〕∪ 差异层，键优先序 = 差异层 > 工作区
+   * 工作区层〔会话挂载工作区〕∪ 差异层，键优先序 = 差异层 > 工作区
    * > 全局）→ 收敛本 run 的 MCP 工具暴露面。
    *   · 差异层 / 工作区层 `file` = 覆盖（本 Agent 只用那份清单文件，可含池外服务器）；
    *   · `enabled === false`（合成后）= 本 Agent 停用 MCP 暴露；
@@ -658,8 +657,8 @@ export const Config: z<McpRowOptions> = z.object({
   })).description('放行基线（cordis.yml mcp 行 config；运行时清单缺省读数据根 mcp.json——文件存在即整体替换本基线）'),
 }) as z<McpRowOptions>;
 
-// ── 扩展自述（A1 注册制目录）：运行时零依赖（type-only import）；per-Agent 参数面
-//    字段形状自 cr-1760 起住 global-config.ts（agentConfig——与 globalConfig 同居）。
+// ── 扩展自述（注册制目录）：运行时零依赖（type-only import）；per-Agent 参数面
+//    字段形状住 global-config.ts（agentConfig——与 globalConfig 同居）。
 import type { ExtensionMeta } from 'ac-extension-core';
 import type {} from 'ac-config'; // config/changed 事件目录类型增强（监听 owning 包）
 export const extension: ExtensionMeta = {

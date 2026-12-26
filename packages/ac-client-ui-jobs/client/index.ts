@@ -1,29 +1,25 @@
 // ============================================================
 // ac-client-ui-jobs/client/index.ts —— jobs 域前端行 client 半边
-//（M27.1，D19 改裁：ac-client-ui-* 独立 UI 行包）
 //
-// 自 webui/src/clients/jobs.ts 迁入（S2 域插件试点 → S3-1b 行包 →
-// M27.1 独立 UI 行）：「域投影 + ctx 服务面」（§0.3 层 3）——
+// 「域投影 + ctx 服务面」（§0.3 层 3）：
 //   · 域插件在自己的 fiber 里订阅【自己域】的事件帧（job/started ·
 //     job/settled → 重拉 jobs/list——谁的数据谁订帧）+ RPC 拉取，
 //     维护投影（reactive），对外经客户端服务面暴露；
 //   · 跨域消费一律 inject 服务面（ctx.jobBoard——服务名避让服务端
-//     'jobs' 占名，D22 查重纪律）；
-//   · 可摘除性（M27.1 双向）：卸本行 = 前端消费面消失（ctx.jobBoard
+//     'jobs' 占名）；依赖一律 inject 声明；
+//   · 可摘除性（双向）：卸本行 = 前端消费面消失（ctx.jobBoard
 //     不可解析 → RunTrackingPanel 空态，不报错），后端照常；卸后端行
 //     → RPC 失败 → null → 三态静默空态。
 // 数据经 ctx.rpc 契约面（call + onEvent 事件帧订阅）——不 import webui
-// 内部模块。依赖一律 inject 声明（D6）。
+// 内部模块。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext, type RpcClientFace } from 'ac-client-runtime';
 import { ref, defineAsyncComponent, type Ref } from 'vue';
 
 // 会话头后台任务 chip（异步：node 环境消费本模块不求值 .vue 视图链——
-// 浏览器首渲染时装载。会话区重构自 conversation 迁域归位：jobs 域组件
-// 住本行，经 conversation:header-widget 席位贡献。cr-1799 曾拆出子Agent
-// 调用 chip 同组件按 kind 渲染——cr-1846 换源 subagentBoard 后迁回 subagent
-// 行，本行回归单种类）
+// 浏览器首渲染时装载。子 Agent 调用 chip 住 subagent 行，本组件只管
+// 本会话后台任务，经 conversation:header-widget 席位贡献）
 const ConversationJobsChipAsync = defineAsyncComponent(() => import('./ConversationJobsChip.vue'));
 
 // ---- 域契约（契约随 UI 行走：owning = ac-client-ui-jobs） ----
@@ -72,7 +68,7 @@ export class JobBoardService extends Service {
   /** kill 请求进行中的任务 id（按钮态） */
   readonly killing: Ref<Set<string>> = ref(new Set());
 
-  /** 构造期 ctx = 本域插件 fiber（订阅绑定于此——卸载即回收，D5） */
+  /** 构造期 ctx = 本域插件 fiber（订阅绑定于此——卸载即回收） */
   private readonly own: ClientContext;
   private started = false;
   private inFlight = false;
@@ -116,7 +112,7 @@ export class JobBoardService extends Service {
       const off = this.own.rpc.onEvent((type) => {
         if (type === 'job/started' || type === 'job/settled') void this.refresh();
       });
-      // 全量对账位（cr-1996：宿主换代 / 页内人工刷新——断连窗口 job/* 帧丢失）
+      // 全量对账位（宿主换代 / 页内人工刷新——断连窗口 job/* 帧丢失）
       const offEpoch = this.own.rpc.onEpoch?.(() => { void this.refresh(); }) ?? (() => {});
       return () => { off(); offEpoch(); };
     }, 'jobBoard.wire');
@@ -136,12 +132,11 @@ export const jobsClientPlugin = clientPlugin({
   inject: ['rpc', 'slots'],
   async apply(ctx: ClientContext) {
     await ctx.plugin(JobBoardService);
-    // 会话头后台任务 chip（会话区重构迁域归位：conversation:header-widget
-    // 贡献——数据与组件同域；ownerProps = 会话形态与会话键，组件内按本会话
-    // 任务数自隐〔零任务不渲染〕。经 slots.inject 声明存活期效应落位：席位
-    // 在场即注册、缺席即等待、塌缩/卸载即回收；效应须返回撤销函数——inject
-    // 效应「已执行」的判据是返回值（slots.ts runInjectEffects），空返回会被
-    // seats-audit 记作挂起）
+    // 会话头后台任务 chip（conversation:header-widget 贡献——数据与组件同域；
+    // 组件内按本会话任务数自隐〔零任务不渲染〕。经 slots.inject 声明存活期
+    // 效应落位：席位在场即注册、缺席即等待、塌缩/卸载即回收；效应须返回
+    // 撤销函数——inject 效应「已执行」的判据是返回值（slots.ts
+    // runInjectEffects），空返回会被 seats-audit 记作挂起）
     ctx.slots.inject('conversation:header-widget', () =>
       ctx.slots.register('conversation:header-widget', {
         id: 'jobs-chip',
@@ -155,8 +150,7 @@ export const jobsClientPlugin = clientPlugin({
 
 export default jobsClientPlugin;
 
-// ---- 纯视图拆分（M27.2 conversation 视图半边随件迁：会话头任务
-//      chip 与运行跟踪面板共用的清单词汇） ----
+// ---- 纯视图拆分（会话头任务 chip 与运行跟踪面板共用的清单词汇） ----
 
 /** 运行中（running/stopping 都算未收束） */
 export function jobIsRunning(j: WireJob): boolean {
@@ -185,7 +179,7 @@ export function jobStatusLabel(s: WireJob['status']): string {
 
 /** 子Agent displayStatus → 中文标签（SubagentRunSummary 词汇：done/error/
  *  timeout/stopped/idle + running——跨重启历史行（subagents/list）与工具卡
- *  徽章共用；映射对齐 ToolResultSubagent 旧词表，色类仍由组件 st-<词> 自取 */
+ *  徽章共用；映射对齐 ToolResultSubagent 词表，色类仍由组件 st-<词> 自取 */
 export function subStatusLabel(s: string): string {
   const map: Record<string, string> = {
     running: '运行中', done: '完成', error: '异常', timeout: '超时', stopped: '已停止', idle: '空闲', deleted: '已删除',
@@ -218,9 +212,9 @@ export function jobOutputPreview(j: WireJob, max = 160): string {
 }
 
 /**
- * subagent meta 视图（name/parentId/subagentId——producer 私有元数据）。
- * cr-1369 B5：kind/sessionId 同形透传（任务会话 job 卡与子 Agent 卡同形消费面；
- * 缺席 = 存量子）。
+ * subagent meta 视图（name/parentId/subagentId——producer 私有元数据）；
+ * kind/sessionId 同形透传（任务会话 job 卡与子 Agent 卡同形消费面；
+ * 缺席 = 存量数据）。
  */
 export function subagentMeta(j: WireJob): { name?: string; parentId?: string; subagentId?: string; kind?: 'child' | 'task'; sessionId?: string } {
   const meta = j.meta ?? {};

@@ -1,9 +1,9 @@
 // ============================================================
-// packages/ac-client-ui-jobs/tests/jobs-row.test.ts —— 前端行验收（M27.1）
+// packages/ac-client-ui-jobs/tests/jobs-row.test.ts —— 前端行契约（宿主半边）
 //
 // 宿主半边：boot graph 声明 + 卸载级联（声明回收 → 前端 jobs 消费面
 // 消失的服务端证据）+ 双向摘除（UI 行 ⇄ ac-jobs 后端行独立可摘）。
-// client 半边（域投影 + ctx.jobBoard）验收见 webui/tests/clients-jobs。
+// client 半边（域投影 + ctx.jobBoard）见 webui/tests/clients-jobs。
 // bootTree 全树 HTTP 面见 webui/tests/boot-graph-http.test.ts。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -28,7 +28,7 @@ async function loadBackendRow(ctx: Context): Promise<Fiber> {
   return plug(backend, undefined);
 }
 
-describe('M27.1 · ac-client-ui-jobs 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-jobs 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -42,7 +42,7 @@ describe('M27.1 · ac-client-ui-jobs 宿主半边（零功能行——cr-1117：
   });
 });
 
-describe('M27.1 · 双向摘除（UI 行 ⇄ 后端行独立可摘）', () => {
+describe('双向摘除（UI 行 ⇄ 后端行独立可摘）', () => {
   it('卸 UI 行 → 后端行照常在场（ctx.jobs 服务可调）', async () => {
     const ctx = await boot();
     const backendFiber = await loadBackendRow(ctx);

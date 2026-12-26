@@ -1,9 +1,8 @@
 // ============================================================
 // ac-client-ui-goal/tests/goal-tracking.test.ts —— useGoalTracking
-// 帧触发面（cr-1143）：cr-976 B 案帧族（tool/result · run/settled）
-// 刷新回归。核心断言：顶层直调的 tool/result 帧（无 subcall 标记、
-// name=goal）也触发刷新——ledger 行 name 恒落后直调模式同权（直调是
-// 绝大多数会话形态，cr-1143 前仅 run_code 子调用帧可触发）。
+// 帧触发面（tool/result · run/settled）刷新行为。核心断言：顶层直调的
+// tool/result 帧（无 subcall 标记、name=goal）也触发刷新——ledger 行
+// name 恒落后直调模式同权（直调是绝大多数会话形态）。
 // composable 测试姿势：renderToString 驱动 setup（node 无 DOM；
 // onUnmounted 需组件实例——effectScope 裸跑会 warn）。
 // ============================================================
@@ -21,7 +20,7 @@ function recordingRpc(snapshot: unknown) {
   return {
     calls,
     emit(type: string, args: unknown[]) { for (const h of handlers) h(type, args); },
-    /** 全量对账广播（cr-1996：rpc.reconcile → onEpoch 订阅面） */
+    /** 全量对账广播（rpc.reconcile → onEpoch 订阅面） */
     epoch() { for (const h of epochHandlers) h(); },
     rpc: {
       call(method: string) {
@@ -57,7 +56,7 @@ async function mountTracking(agentId: string, conv: string, snapshot: unknown) {
 const CONV = 'a1~user';
 const goalSnapshot = { goal: { current: { objective: '推进迁移', status: 'active', history: [] } } };
 
-describe('useGoalTracking（cr-976 B 案帧族刷新——cr-1143）', () => {
+describe('useGoalTracking（帧族刷新）', () => {
   it('tool/result：name=goal 直调帧（无 subcall 标记）触发刷新', async () => {
     const t = await mountTracking('a1', CONV, goalSnapshot);
     await new Promise((r) => setTimeout(r, 10)); // 首拉（watch immediate）
@@ -88,7 +87,7 @@ describe('useGoalTracking（cr-976 B 案帧族刷新——cr-1143）', () => {
     expect(t.calls).toHaveLength(0);
   });
 
-  it('全量对账（cr-1996）：onEpoch 广播〔宿主换代 / 页内刷新 rpc.reconcile〕触发刷新', async () => {
+  it('全量对账：onEpoch 广播〔宿主换代 / 页内刷新 rpc.reconcile〕触发刷新', async () => {
     const t = await mountTracking('a1', CONV, goalSnapshot);
     await new Promise((r) => setTimeout(r, 10));
     t.calls.length = 0;

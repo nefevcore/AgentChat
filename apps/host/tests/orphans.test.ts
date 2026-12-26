@@ -1,5 +1,5 @@
 // ============================================================
-// orphans.test.ts：指纹 + 双护栏孤儿判定纯函数（cr-382；cr-800 回迁）
+// orphans.test.ts：指纹 + 双护栏孤儿判定纯函数
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { isOrphanCandidate } from '../orphans.ts';
@@ -18,7 +18,7 @@ describe('孤儿判定（指纹 + 双护栏）', () => {
     ).toBe(true);
   });
 
-  it('cr-1983：cr-1768 BufferSize 前缀形状（旧指纹零命中）→ 孤儿；后台任务哨兵（cr-1977 续接面）→ 不扫', () => {
+  it('BufferSize 前缀形状（前缀多字段）仍命中指纹 → 孤儿；后台任务哨兵 → 不扫', () => {
     const prefixed = `pwsh -NoProfile -Command "try { $Host.UI.RawUI.BufferSize = New-Object Management.Automation.Host.Size(4000, 3000) } catch {}; ${FP} Get-ChildItem; `;
     expect(isOrphanCandidate({ ppid: DEAD, startedAt: NOW - 3600_000, cmdline: prefixed }, NOW)).toBe(true);
     expect(isOrphanCandidate({ ppid: DEAD, startedAt: NOW - 3600_000, cmdline: prefixed + ' Write-Output "__AC_JOB_END__ 0"; exit 0' }, NOW)).toBe(false);

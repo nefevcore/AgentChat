@@ -152,7 +152,7 @@ describe('ac-mcp 懒建连与工具注册', () => {
     expect(fake.state.calls).toEqual([{ toolName: 'echo', args: { text: 'x' } }]);
   });
 
-  it('承诺面自缓存（cr-1629）：首 run 不等远端校验——缓存面全程可见，对账后台落地；无缓存仍阻塞发现', async () => {
+  it('承诺面自缓存：首 run 不等远端校验——缓存面全程可见，对账后台落地；无缓存仍阻塞发现', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => { release = r; });
     const fake = fakeServer('srv', [ECHO], { gate });
@@ -164,7 +164,7 @@ describe('ac-mcp 懒建连与工具注册', () => {
         constructor(c: Context) { super(c, 'workspace'); }
         root = root;
       });
-      // 上一代壳留下的发现缓存（承诺面来源）
+      // 已落盘的发现缓存（承诺面来源）
       writeDiscoveryCache(root, 'srv', defHashOf(fake.def), [{
         name: 'echo', finalName: 'echo', description: '回声',
         parameters: { type: 'object', properties: ECHO.inputSchema.properties, required: ECHO.inputSchema.required },
@@ -196,7 +196,7 @@ describe('ac-mcp 懒建连与工具注册', () => {
 
   it('并发 run 单飞：懒建连窗口内双 sync 不双建连、不撞名拆台', async () => {
     // 群聊多参与者 / subagent 与主会话同窗 = 不同会话地址的 run 并发进入
-    // loop/before-run；旧实现各自重入 syncServer → 双建连（旧连接泄漏）+
+    // loop/before-run；各自重入 syncServer 会双建连（旧连接泄漏）+
     // 二次注册撞「已注册」抛错 → teardown 把首飞刚注册的工具拆光
     const fake = fakeServer('srv', [ECHO], { delayMs: 80 });
     const ctx = new Context();
@@ -238,7 +238,7 @@ describe('ac-mcp 懒建连与工具注册', () => {
     expect(ctx.tools.has('s1__echo')).toBe(true);
     expect(ctx.tools.has('s2__echo')).toBe(true);
 
-    // cr-1819：执行入口按 MCP inputSchema 的 required 收敛——传齐 text
+    // 执行入口按 MCP inputSchema 的 required 收敛——传齐 text
     const r = await ctx.tools.execute({ name: 's2__echo', args: { text: 'x' } });
     expect(r).toEqual({ ok: true, output: 's2:echo' });
   });
@@ -250,8 +250,8 @@ describe('ac-mcp 懒建连与工具注册', () => {
     ctx.plugin(mcpRow, { servers: [fake.def] });
     await ctx.agentLoop.run({ model: 'mock-1', tools: ['echo'], messages: USER });
     // 传给 LLM 的工具清单只含白名单（MCP 工具与本地工具同权）
-    // 取本次 run 的调用（at(-1)）——captured 文件级累加，此前 [0] 取的是全文件首个 run，
-    // 面里恰无别的工具才碰巧成立（cr-1819 help 进面即暴露）
+    // 取本次 run 的调用（at(-1)）——captured 文件级累加，[0] 会是全文件首个 run，
+    // 面里恰无别的工具才碰巧成立（help 进面即暴露）
     const toolDefs = (captured.at(-1) as unknown as { tools?: Array<{ function?: { name: string } }> }).tools ?? [];
     expect(toolDefs.map((t) => t.function?.name)).toEqual(['echo']);
   });
@@ -400,7 +400,7 @@ describe('ac-mcp 清单文件（缺省 mcp.json）全局层对账', () => {
     config.set('settings.mcp', { file: 'other.json' }); // 显式切换（config/changed → 对账）
     expect(names(ctx)).toEqual(['x']);
 
-    fs.rmSync(path.join(root, 'mcp.json')); // 缺省文件回归缺失 → 基线
+    fs.rmSync(path.join(root, 'mcp.json')); // 缺省文件删回缺失 → 基线
     config.set('settings.mcp', { enabled: true });
     ctx.mcp.reload();
     expect(names(ctx)).toEqual(['yml-srv']);
@@ -488,7 +488,7 @@ describe('ac-mcp per-Agent 覆盖（settingsOf 合成：差异层 file 指向自
     await mcpFiber;
     return { ctx, config, root };
   }
-  /** 最近一次 run 传给 LLM 的工具名清单（剔除 help——ac-tools 骨架行自注册的按需披露工具，cr-1819，与 MCP 暴露面无关） */
+  /** 最近一次 run 传给 LLM 的工具名清单（剔除 help——ac-tools 骨架行自注册的按需披露工具，与 MCP 暴露面无关） */
   const visibleTools = (): string[] =>
     ((captured.at(-1) as unknown as { tools?: Array<{ function?: { name: string } }> }).tools ?? [])
       .map((t) => t.function?.name ?? '')
@@ -555,9 +555,9 @@ describe('ac-mcp per-Agent 覆盖（settingsOf 合成：差异层 file 指向自
 });
 
 // ============================================================
-// cr-1122：listChanged 通知接线（连接抽象 onToolsListChanged → redetect）
+// listChanged 通知接线（连接抽象 onToolsListChanged → redetect）
 // ============================================================
-describe('cr-1122：listChanged 通知驱动重发现', () => {
+describe('listChanged 通知驱动重发现', () => {
   afterEach(() => {
     delete process.env.AGENTCHAT_DATA_ROOT;
   });
@@ -625,7 +625,7 @@ describe('cr-1122：listChanged 通知驱动重发现', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('teardown 退订：removeServer 后通知静默（不再触发对账）', async () => {
+  it('teardown 退订：removeServer 后通知静默（不触发对账）', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-mcp-notify2-'));
     process.env.AGENTCHAT_DATA_ROOT = root;
     let tools: McpToolDef[] = [ECHO];
@@ -647,7 +647,7 @@ describe('cr-1122：listChanged 通知驱动重发现', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('run 前准备失败不 veto run（cr-1122：此前静默吞错——留痕 + 放行）', async () => {
+  it('run 前准备失败不 veto run（留痕 + 放行）', async () => {
     const fake = fakeServer('srv', [ECHO]);
     const ctx = new Context();
     await boot(ctx, [...baseRows(), agentsRow]);
@@ -685,7 +685,7 @@ describe('cr-1122：listChanged 通知驱动重发现', () => {
 });
 
 // ============================================================
-// cr-1114 批2：MCP 发现缓存（改动 11/12/13）
+// MCP 发现缓存
 //
 // ① 冷启动首 run 发现 → 缓存落盘 meta/mcp-discovery/<def-hash>.json
 // ② 第二次 boot（缓存命中）首 run 前即全量工具面（连接照懒）
@@ -693,7 +693,7 @@ describe('cr-1122：listChanged 通知驱动重发现', () => {
 // ④ 重发现对账：工具删除 → 注销 + 缓存更新 + tools/source-changed
 // ⑤ schema 变 → 在册面重建为新 schema + changed 事件
 // ============================================================
-describe('cr-1114 批2：MCP 发现缓存', () => {
+describe('MCP 发现缓存', () => {
   afterEach(() => {
     delete process.env.AGENTCHAT_DATA_ROOT;
   });

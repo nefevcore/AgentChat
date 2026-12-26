@@ -3,14 +3,14 @@
 //
 // WireJob 是 ac-jobs JobSnapshot 的手工镜像（前端行不依赖后端行——
 // 双向可独立摘除，故不能 import type 直连）。镜像无锁即漂移：后端
-// 加字段 → 前端静默丢展示。本锁（#1 遗留①同构，cr-457）：字段名集
-// 合与可选性两侧任意漂移 → CI 即红。
+// 加字段 → 前端静默丢展示。本锁：字段名集合与可选性两侧任意漂移
+// → CI 即红。
 // ============================================================
 import { describe, it, expect, expectTypeOf } from 'vitest';
 import type { WireJob } from '../client/index.ts';
 import type { JobSnapshot } from 'ac-jobs/src/contract.ts';
 
-describe('WireJob ⇄ JobSnapshot 镜像锁（cr-457）', () => {
+describe('WireJob ⇄ JobSnapshot 镜像锁', () => {
   it('必选字段名集合相等（后端加字段 → 前端丢展示即红）', () => {
     const wireRequired: Set<string> = new Set<keyof WireJob>([
       'id', 'kind', 'label', 'status', 'startedAt',

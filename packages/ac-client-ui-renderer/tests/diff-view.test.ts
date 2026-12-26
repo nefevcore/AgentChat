@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // ============================================================
-// ac-client-ui-renderer/tests/diff-view.test.ts —— DiffView 行视图验收
-//（cr-1827：行内行号 / --num-w 容器变量 / 渲染上限 / plain 模式；
-// cr-1830：unified 单栏单号列 / split 双栏；parseDiffText 文本形态 → 双行号还原；
-// cr-1832：双栏 del/add 配对同行 / 行内词级变更区间 / lang 语法高亮 /
-// 渐进显示（提示行可点显示全部）/ 内容切换回顶）
+// ac-client-ui-renderer/tests/diff-view.test.ts —— DiffView 行视图：
+// 单栏（unified 单号列）/ 双栏（split 两侧独立滚动、第 k 行对齐）/ 行内
+// 词级变更区间 / lang 语法高亮 / 渐进显示（提示行可点显示全部）/
+// --num-w 容器变量行号列宽 / 渲染上限 / plain 模式 / 内容切换回顶；
+// parseDiffText 文本形态 → 双行号还原。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
@@ -22,7 +22,7 @@ async function mount(props: Record<string, unknown>) {
   return { root, unmount: () => { app.unmount(); root.remove(); } };
 }
 
-/** 可变 props 挂载（lines 切换 → 回顶 / 上限复位验收用） */
+/** 可变 props 挂载（lines 切换 → 回顶 / 上限复位用） */
 async function mountReactive(initial: Record<string, unknown>) {
   const root = document.createElement('div');
   document.body.appendChild(root);
@@ -64,7 +64,7 @@ describe('DiffView · 单栏（unified，缺省）：[符号][行号][正文]，
     expect(cells(rows[2])).toEqual(['+', '4', 'N1']);
     expect(cells(rows[3])).toEqual(['', '', '...']);
     expect(cells(rows[4])).toEqual([' ', '120', 'l120']);
-    expect(root.querySelectorAll('.dv-old').length).toBe(0); // cr-1827 双号并列列已退役
+    expect(root.querySelectorAll('.dv-old').length).toBe(0); // 单号列：不产出并排双号列
     unmount();
   });
 
@@ -117,7 +117,7 @@ describe('DiffView · 单栏（unified，缺省）：[符号][行号][正文]，
   });
 });
 
-describe('DiffView · 双栏（split，cr-1836）：两个独立滚动容器，两侧第 k 行对齐', () => {
+describe('DiffView · 双栏（split）：两个独立滚动容器，两侧第 k 行对齐', () => {
   const paneRows = (root: Element, side: 'old' | 'new'): Element[] => Array.from(root.querySelectorAll(`.dv-pane-${side} > .dv-line`));
   const rowCls = (rows: Element[]): string[] => rows.map((r) => r.className.replace('dv-line ', ''));
 
@@ -171,7 +171,7 @@ describe('DiffView · 双栏（split，cr-1836）：两个独立滚动容器，�
 });
 
 
-describe('intraLineChanges / buildDiffRows · 行内词级变更区间（cr-1832）', () => {
+describe('intraLineChanges / buildDiffRows · 行内词级变更区间', () => {
   const slice = (t: string, rs: Array<[number, number]>): string[] => rs.map(([s, e]) => t.slice(s, e));
 
   it('公共前后缀免比对 + 中段词元 LCS：离散改动各自成段（区间文本 = 变更词）', () => {
@@ -223,7 +223,7 @@ describe('intraLineChanges / buildDiffRows · 行内词级变更区间（cr-1832
   });
 });
 
-describe('DiffView · lang 语法高亮（cr-1832）', () => {
+describe('DiffView · lang 语法高亮', () => {
   it('diff 态：旧侧 / 新侧各自成文高亮——关键字带 hljs 类，行文本不变；plain 整篇高亮', async () => {
     const ls: DiffViewLine[] = [
       { kind: 'ctx', oldNum: 1, newNum: 1, text: 'const a = 1;' },
@@ -251,7 +251,7 @@ describe('DiffView · lang 语法高亮（cr-1832）', () => {
   });
 });
 
-describe('highlightLines · 逐行高亮词汇（cr-1832）', () => {
+describe('highlightLines · 逐行高亮词汇', () => {
   it('langOfPath：扩展名直传（hljs 别名覆盖）+ 别名缺口映射；点文件 / 无扩展 = \'\'', () => {
     expect(langOfPath('a/b/c.ts')).toBe('ts');
     expect(langOfPath('C:\\x\\y\\Docker.YML')).toBe('yml');
@@ -301,7 +301,7 @@ describe('parseDiffText · diff 文本 → 行模型（双行号还原）', () =
     ]);
   });
 
-  it('CRLF 行尾先剥（残留 \\r 曾致正则整行失配）；无正文行（「- 3」）→ text 空串；非约定格式按无号上下文容错；空文本 = []', () => {
+  it('CRLF 行尾先剥（未剥的 \\r 会让正则整行失配）；无正文行（「- 3」）→ text 空串；非约定格式按无号上下文容错；空文本 = []', () => {
     expect(parseDiffText('- 3\r\n+ 3\r\njust text')).toEqual([
       { kind: 'del', oldNum: 3, newNum: null, text: '' },
       { kind: 'add', oldNum: null, newNum: 3, text: '' },

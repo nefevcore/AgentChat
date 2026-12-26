@@ -1,7 +1,6 @@
 // ============================================================
-// orchestrate-off-stdio.test.ts —— adopt 探测面判据（cr-1125 批 1：
-// shell-protocol-off-stdio-plan §三 批 1，V1 前半——零 stdout 行形态下
-// 锁 / progress / probeIpc 三事件驱动 adopt；与行流判据并存不互斥）。
+// orchestrate-off-stdio.test.ts —— adopt 探测面判据：零 stdout 行形态下
+// 锁 / progress / probeIpc 三事件驱动 adopt；与行流判据并存不互斥。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -41,7 +40,7 @@ function fakeShellBoot(dataRoot: string, agentId: string, bootId: string): Promi
   }));
 }
 
-describe('adopt 探测面判据（cr-1125 → cr-1129 批4：唯一判据——门控退役）', () => {
+describe('adopt 探测面判据（锁 + progress + probeIpc 三事件驱动）', () => {
 
   it('零 stdout 行：锁 + progress + probeIpc 实连 → adopted（rows/fingerprint 随行）', async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-offstdio-'));
@@ -85,7 +84,7 @@ describe('adopt 探测面判据（cr-1125 → cr-1129 批4：唯一判据——�
     }
   }, 25_000);
 
-  it('progress 缺席（批 2 前的现存壳形态）→ 锁 + probeIpc 仍可达 adopt（并存兼容）', async () => {
+  it('progress 缺席（无 progress 的壳形态）→ 锁 + probeIpc 仍可达 adopt（并存兼容）', async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-offstdio-'));
     const server = await fakeShellBoot(dataRoot, 'a1', 'boot-3');
     try {
@@ -118,7 +117,7 @@ describe('adopt 探测面判据（cr-1125 → cr-1129 批4：唯一判据——�
     fs.rmSync(dataRoot, { recursive: true, force: true });
   }, 20_000);
 
-  it('V4：控制帧走 manage 通道往返 + shutdown 帧（stdin 帧路径无人用）', async () => {
+  it('控制帧走 manage 通道往返 + shutdown 帧（stdin 帧路径无人用）', async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-offstdio-'));
     const agentDir = path.join(dataRoot, 'agents', 'a1');
     const hint = socketPathFor(path.resolve(dataRoot), 'a1');
