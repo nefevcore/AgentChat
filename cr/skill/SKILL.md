@@ -34,14 +34,15 @@ node cr/cr.mjs grep [head|detail] <词>… [--status S] [--id cr-N] [--scope #x]
 node cr/cr.mjs stats                        # 计数 + plan/doing 欠账清单
 node cr/cr.mjs init [目标项目路径]           # 落地 cr/（重跑 = 升级工具）
 node cr/cr-git.mjs migrate                  # v3.1 一次性：行内块剥离入 meta（幂等）
-node cr/cr-git.mjs sync [--rebuild]         # cr-commits.json 投影（生成物禁手改）
+node cr/cr-git.mjs sync [--rebuild]         # cr-commits.json 投影 = 本地缓存（不入库；check 懒同步现算）
 node cr/cr-git.mjs check                    # 守门
 ```
 
 - grep 缺省 head（只查索引行）；detail 连 logs/ 详情一并检索（命中行带文件出处）。
 - **`#标签` 一律加引号**（`'#session'`）：PowerShell 把未引号的 `#词` 当注释，连同其后所有参数一起吞掉——node 收不到、工具无从察觉（cr-1566 实锤：详情头声明的标签/引用大面积未落 meta）。append/set 回执回显实际落盘的标签/引用，与意图不符即 shell 吞参。
-- commit message 里写 cr 号（如 `fix(llm): cr-1042 …`），sync 投影建立 cr↔commit 反向索引。
-- 台账（cr-log.md + cr-meta.json）攒批独立 chore 提交，不随功能提交混；logs/ 详情可随功能提交。
+- commit message 写 cr 号，**subject 一行**：`类型(域): cr-N 一句话`（≤ 100 字），叙事进 body 或 `cr/logs/cr-N.md`——`git log --oneline` 可读、投影不随 subject 膨胀；sync 扫 message 建 cr↔commit 反向索引。
+- 投影 `cr-commits.json` 是 git log 扫描的**本地缓存，不入库**（已 gitignore；被跟踪 `check` 锁⑦即红）——没有「投影同步」提交；amend / rebase 后缓存失祖自动全量重建，无需纪律。
+- 台账（cr-log.md + cr-meta.json）**攒批**独立 chore 提交：一段工作收口时一次 `chore(cr): 台账 cr-A..cr-B`，不逐 CR 提、不随功能提交混；logs/ 详情可随功能提交。
 
 ## 状态机
 

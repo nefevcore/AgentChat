@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // ============================================================
 // ac-cr git 扩展 —— sync 投影 + check 守门（cr-1043 拆分；
-// v3.1 = cr-1045：meta 出索引后的守门面）
+// v3.1 = cr-1045：meta 出索引后的守门面；v3.4 = cr-2043：投影出库）
 //
 //   sync    扫 git log message 中 cr-N 引用 → 生成 cr-commits.json
-//           投影（生成物，禁手改）+ 悬空引用校验。增量：投影记
+//           投影 + 悬空引用校验。投影 = git log 扫描结果的本地缓存
+//           （cr-2043 起不入库：check 懒同步内存态现算、cr.mjs 读面
+//           不消费它；入库只多出每 CR 一次同步提交、恒落后一个
+//           commit、还把自己的维护提交索引进去）。增量：投影记
 //           scannedHead，merge-base 验祖代后只扫新增 commit；
 //           --rebuild 强制全量。
 //   migrate v3.1 一次性迁移：索引行内尾部块剥离 → cr-meta.json
@@ -12,12 +15,13 @@
 //   check    守门（fail-loud）：①号唯一 ②索引物理单调 ③meta
 //           语法合法且引用存在 ④行内残留块检测（应 migrate）⑤
 //           描述中相对路径存在（劝告）⑥logs/ 悬挂详情 ⑦commit
-//           引用面无悬空（经 sync；无 git 仓库时跳过并提示）。
+//           引用面无悬空（经 sync；无 git 仓库时跳过并提示）
+//           ⑧投影不得入库（cr-2043：被 git 跟踪即红）。
 //           ⑤豁免链（cr-1196）：worktree 存在 → git 历史（移动/删除
 //           过的真实路径不告）→ gitignore（本地数据面）→ 白名单
 //           cr/path-allowlist.json（存量意图路径显式登记；过时条目
 //           反向告警防腐化）。
-//   selftest sandbox 临时 git 仓自测（豁免链各层 + 劝告不阻断）。
+//   selftest sandbox 临时 git 仓自测（豁免链各层 + 劝告不阻断 + 投影入库即红）。
 //
 // 项目特定守门（如 AgentChat 的 docs 回退链、cr-1037 键面红线）
 // 不进通用工具——住各项目自己的守门面。
@@ -218,7 +222,7 @@ function doSync(rebuild, persist = true) {
   const proj = {
     scannedHead: head,
     generatedAt: new Date().toISOString(),
-    _comment: '生成物：node cr/cr-git.mjs sync——禁手改（cr-984）',
+    _comment: '本地缓存（不入库，cr-2043）：node cr/cr-git.mjs sync 生成——禁手改（cr-984）',
     entries: sorted,
   };
   if (persist) fs.writeFileSync(PROJ, JSON.stringify(proj, null, 1) + '\n');
@@ -227,7 +231,7 @@ function doSync(rebuild, persist = true) {
 
 function cmdSync(args) {
   const r = doSync(args.includes('--rebuild'));
-  console.log('投影已' + (args.includes('--rebuild') ? '全量重建' : '同步') + '：cr-commits.json（' + Object.keys(r.proj.entries).length + ' 个 cr 号 / ' + r.refCount + ' 条 commit 引用）');
+  console.log('投影已' + (args.includes('--rebuild') ? '全量重建' : '同步') + '：cr-commits.json（' + Object.keys(r.proj.entries).length + ' 个 cr 号 / ' + r.refCount + ' 条 commit 引用；本地缓存不入库）');
   if (r.dangling.length) die('悬空引用 ' + r.dangling.length + ' 个（commit 引用了不存在的 cr 号）：' + r.dangling.map((n) => 'cr-' + n).join(' '));
   console.log('悬空引用：0');
 }
@@ -308,6 +312,12 @@ function cmdCheck() {
       if (r.dangling.length) errs.push('锁6：悬空 commit 引用 ' + r.dangling.map((n) => 'cr-' + n).join(' '));
     } catch (e) {
       errs.push('锁6：sync 不可用（' + e.message + '）');
+    }
+    // 锁⑦（cr-2043）：投影是 git log 扫描的本地缓存，不得入库——被跟踪即红
+    // （.gitignore 漏配 / 旧习惯回添）。ls-files 自 HOME 解析相对路径；
+    // 未跟踪 / 非 git 仓库均回 null = 通过。
+    if (gitOk(['ls-files', '--error-unmatch', 'cr-commits.json'], HOME) != null) {
+      errs.push('锁7：cr-commits.json 被 git 跟踪——投影是本地缓存不入库（cr-2043）：git rm --cached 并加 .gitignore');
     }
   }
   if (errs.length) {
@@ -413,11 +423,20 @@ function cmdSelftest() {
     assert(out9.includes('悬空引用：0'), 'sync 异常：' + out9);
     assert(fs.existsSync(join(proj, 'cr', 'cr-commits.json')), 'sync 未落盘投影');
     t('显式 sync 落盘投影', () => {});
+    // ⑩ 投影入库即红（锁⑦，cr-2043）：git add 后 check 报锁7，rm --cached 后恢复通过
+    g(['add', 'cr/cr-commits.json']);
+    let out10 = '';
+    try { out10 = run(['check']); } catch (e) { out10 = String(e.stderr || '') + String(e.stdout || ''); }
+    assert(/锁7：cr-commits\.json 被 git 跟踪/.test(out10), '投影入库未报锁7：' + out10);
+    g(['rm', '--cached', '-q', 'cr/cr-commits.json']);
+    const out11 = run(['check']);
+    assert(/check 通过/.test(out11), '投影出库后 check 未恢复：' + out11);
+    t('投影入库即红（锁7）/ 出库恢复', () => {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   if (failures.length) return die('selftest 失败：\n  ' + failures.join('\n  '));
-  console.log('selftest 全绿（豁免链四层/正则收紧/劝告不阻断/白名单过时反报/零写副作用/sync 落盘）');
+  console.log('selftest 全绿（豁免链四层/正则收紧/劝告不阻断/白名单过时反报/零写副作用/sync 落盘/投影入库即红）');
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -429,7 +448,7 @@ else {
   console.log([
     '用法（CR_HOME 环境变量可覆盖 cr/ 根寻址）：',
     '  node cr/cr-git.mjs migrate              v3.1 一次性：行内尾部块剥离入 cr-meta.json（幂等）',
-    '  node cr/cr-git.mjs sync [--rebuild]     生成/增更 cr-commits.json 投影 + 悬空引用校验',
+    '  node cr/cr-git.mjs sync [--rebuild]     生成/增更 cr-commits.json 投影（本地缓存不入库）+ 悬空引用校验',
     '  node cr/cr-git.mjs check                守门（无 git 仓库时 commit 面跳过）',
     '  node cr/cr-git.mjs selftest             sandbox 临时 git 仓自测（豁免链 + 劝告语义）',
   ].join('\n'));

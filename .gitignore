@@ -6,6 +6,10 @@ node_modules/
 cr/*.lock
 packages/*.lock
 
+# CR 投影（cr-commits.json）= git log 扫描的本地缓存，不入库（cr-2043）——
+# check 懒同步现算、sync 显式重建；被跟踪 check 锁⑦ 即红
+cr/cr-commits.json
+
 # Build output
 dist/
 *.tsbuildinfo
