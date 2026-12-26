@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-tickets/tests/tickets-row.test.ts —— 前端行宿主半边验收
+// ac-client-ui-tickets/tests/tickets-row.test.ts —— 前端行宿主半边契约
 //
 // 零功能化形态（图成员 = 行存在性）：锁「装载/卸载零副作用 + extension
 // 自述形状」；client 半边的席位贡献由 apps/ui 的 vue-tsc 与构建期席面对账覆盖。
@@ -13,7 +13,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('cr-1605 B5 · ac-client-ui-tickets 宿主半边（零功能行）', () => {
+describe('ac-client-ui-tickets 宿主半边（零功能行）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);

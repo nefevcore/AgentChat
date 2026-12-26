@@ -1,5 +1,5 @@
 // ============================================================
-// ac-usage（M15 回读）：boot 回读 usage-*.jsonl 重建聚合 + byDay +
+// ac-usage（持久聚合回读）：boot 回读 usage-*.jsonl 重建聚合 + byDay +
 // conversationId 入账
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -70,7 +70,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('ac-usage 持久聚合回读（M15）', () => {
+describe('ac-usage 持久聚合回读', () => {
   it('同 root 二次 boot：jsonl 回读，byAgent/byModel/byDay 聚合恢复；流水含 conversationId', async () => {
     const root = tmpRoot();
     {
@@ -104,7 +104,7 @@ describe('ac-usage 持久聚合回读（M15）', () => {
       const dm = ctx.usage.byDayModel();
       expect(dm).toHaveLength(1);
       expect(dm[0]).toMatchObject({ model: 'mock-1', runs: 1, prompt: 10 });
-      // 日 × 小时交叉维（cr-1570）同样回读恢复
+      // 日 × 小时交叉维同样回读恢复
       const dh = ctx.usage.byDayHour();
       expect(dh).toHaveLength(1);
       expect(dh[0]).toMatchObject({ runs: 1, prompt: 10 });

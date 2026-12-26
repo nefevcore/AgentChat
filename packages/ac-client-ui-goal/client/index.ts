@@ -1,13 +1,13 @@
 // ============================================================
 // ac-client-ui-goal/client/index.ts —— goal 域前端行 client 半边
-//（M28 P1 §4.1 原案：goal 卡 + goal dock 条随域成行）
+//（goal 卡 + goal dock 条随域成行）
 //
 // 贡献面（goal 域前端消费面——行卸载即一并消失，可摘除性）：
 //   · tool-card:result-view keyed seat（id 'goal'）——goal 工具会话流
 //     卡片（meta.def 形状对齐 ToolResultViewDef 解析契约：
 //     { match, component, priority }）；
 //   · conversation:dock-widget list seat（id 'goal'，order 50——dock 序
-//     重排 2026-09-13：决策(10) → 审批(20) → 排队(30) → 任务(40) → 目标(50)）
+//     dock 序：决策(10) → 审批(20) → 排队(30) → 任务(40) → 目标(50)）
 //     ——composer 上方长期目标条。
 // 后端行（ac-goal）不在场 → goal/get RPC 失败 → fetch null → dock 条
 // 静默隐藏（三态空态语义）。
@@ -33,7 +33,7 @@ export const goalClientPlugin = clientPlugin({
         meta: { def: { match: 'goal', component: ToolResultGoalAsync, priority: 0, label: '目标管理', icon: 'target' } },
       }),
     );
-    // 长期目标 dock 条（list seat；order 50 = dock 序重排后目标垫底——
+    // 长期目标 dock 条（list seat；order 50 = dock 序中目标垫底——
     // 环境锚点常驻但让位待办行动卡）
     ctx.slots.inject('conversation:dock-widget', () =>
       ctx.slots.register('conversation:dock-widget', {

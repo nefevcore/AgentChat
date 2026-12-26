@@ -4,10 +4,10 @@
 // 产物：downloadsRoot/<manifest.json|mobile-manifest.json>（服务器数据源）；若给
 // gitRepoRoot 则同时写 <git>/downloads-manifest.json（信任锚——git 存哈希、服务器存字节）。
 // --keep N（缺省 0 = 全保留）：只保留最近 N 个版本的目录（版本降序）——
-// 更旧版本目录删除（下载面退役），manifest 也只含保留集。小磁盘防膨胀。
+// 更旧版本目录删除（超出保留窗的版本不可下载），manifest 也只含保留集。小磁盘防膨胀。
 // --product（缺省 desktop）：产物线维度——desktop 扫 <root>/<ver>/、写
 // manifest.json；mobile 扫 <root>/<ver>/（根即 downloads/mobile）、写
-// mobile-manifest.json。两条产物线各扫各的根，互不混流（cr-306）。
+// mobile-manifest.json。两条产物线各扫各的根，互不混流。
 import { readdirSync, statSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, extname, basename } from 'node:path';
@@ -53,7 +53,7 @@ let versions = readdirSync(dlRootArg)
   .filter((d) => /^\d+\.\d+\.\d+$/.test(d) && statSync(join(dlRootArg, d)).isDirectory())
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
-// 保留裁剪（--keep N）：旧版本目录退役删除（含日志输出，供 CI 观察清理量）
+// 保留裁剪（--keep N）：旧版本目录删除（含日志输出，供 CI 观察清理量）
 if (KEEP > 0 && versions.length > KEEP) {
   const retired = versions.slice(0, versions.length - KEEP);
   for (const v of retired) {
@@ -81,8 +81,8 @@ for (const v of versions.reverse()) {
         url: BASE_URL ? `${BASE_URL}/${v}/${f}` : `/${v}/${f}`,
       };
     });
-  // 无 per-release date：manifest 每次重算都会刷新日期——无法反映真实发布日期
-  // 且无消费方（UI 不展示），字段整体移除（2026-09-23 裁决）。
+  // 无 per-release date：manifest 每次重算都会刷新日期——无法反映真实发布日期；
+  // 且无消费方（UI 不展示），故不设该字段。
   if (files.length > 0) releases.push({ version: v, files });
 }
 

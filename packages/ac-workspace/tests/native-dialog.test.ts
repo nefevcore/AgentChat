@@ -54,9 +54,9 @@ describe('win32 PowerShell 脚本要素（C# interop 现代选择器）', () => 
 
   it('vtable 槽位序回归钉（按 SDK ShObjIdl_core.h 真实序声明）', () => {
     const { script } = decodeWinScript();
-    // 曾错写成 SetClientSite 在前 / GetOptions 在 SetOptions 前：GetOptions 落到
-    // Unadvise 槽返回 E_INVALIDARG（本机探针实测：错序 OPTS=0 + HRG=0x80070057，
-    // 正确序 OPTS=0x1808 + SetOptions 往返 0x1828 + SetFileName/GetFileName 回读一致）
+    // 槽位错序的判据：GetOptions 落在 Unadvise 槽返回 E_INVALIDARG（错序 OPTS=0 +
+    // HRG=0x80070057；正确序 OPTS=0x1808 + SetOptions 往返 0x1828 +
+    // SetFileName/GetFileName 回读一致）
     const idx = (marker: string) => script.indexOf(marker);
     expect(idx('int Show(')).toBeGreaterThan(-1);
     expect(idx('int SetFileTypes(')).toBeGreaterThan(idx('int Show('));
@@ -74,7 +74,7 @@ describe('win32 PowerShell 脚本要素（C# interop 现代选择器）', () => 
     expect(idx('int GetResult(out IShellItem')).toBeGreaterThan(idx('int SetFileNameLabel('));
     expect(script).toContain('43826d1e-e718-42ee-bc55-a1e261c37bfe'); // IID_IShellItem
     expect(idx('int GetDisplayName(')).toBeGreaterThan(idx('int GetParent(')); // IShellItem 槽 5
-    // IFileDialog 无 SetClientSite（文档词条易误导；头文件即事实源——曾致整段错位）
+    // IFileDialog 无 SetClientSite（文档词条易误导；头文件即事实源——写错会整段错位）
     expect(script).not.toContain('SetClientSite');
   });
 

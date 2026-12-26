@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // ============================================================
 // client/VersionHost.vue —— system 域 overlay 席位宿主
-//（M28 P1：原 layout AppFrame 内联 SlotOutletItem 内容迁入——
-// 绑线经 ui store 直连，DOM 结构不变〔D23-A 零包裹纪律〕）
+// 绑线经 ui store 直连；根节点直出 VersionDialog（席位零包裹，不增设 DOM 层）
 // ============================================================
 import VersionDialog from './VersionDialog.vue';
 import { useUiStore } from 'ac-client-ui-layout/client/api';

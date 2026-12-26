@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ============================================================
-// client/WebuiBaseView.vue —— 基座装配 · 界面视图（cr-1682）
+// client/WebuiBaseView.vue —— 基座装配 · 界面视图
 //
 // 界面行在浏览器里跑，与宿主进程里的 host 行、Agent 壳里的 shell 行是
 // 三个独立的装配域。停用 = 不进 wire——宿主重扫 + 刷新页面即生效，不需要
@@ -55,7 +55,7 @@ const kindOptions = computed(() => [
   { value: 'all', label: '全部类型 ' + props.rows.length },
   ...( ['theme', 'ui', 'data'] as WebuiKind[] ).map((k) => ({ value: k, label: KIND_LABEL[k] + ' ' + props.rows.filter((r) => kindOf(r.id) === k).length })),
 ]);
-/** 选中具体类型时不再分段（整列同一类） */
+/** 选中具体类型时不分段（整列同一类） */
 const sectioned = computed(() => kind.value === 'all');
 const visible = computed(() => {
   const q = query.value.trim().toLowerCase();

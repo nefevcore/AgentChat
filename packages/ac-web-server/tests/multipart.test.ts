@@ -1,8 +1,8 @@
 // ============================================================
-// ac-web-server：multipart/form-data 解析（M17-E 上传面）契约锁定。
+// ac-web-server：multipart/form-data 解析（上传面）契约锁定。
 // 上传/头像两消费方（ac-web-api /api/upload、/api/agents/avatar）经
-// 真实 HTTP multipart 请求直达本包解析器——此前全仓零覆盖（web-api
-// 集成测试自包办请求构造），解析器行为漂移无人拦截。此处经原始
+// 真实 HTTP multipart 请求直达本包解析器（web-api 集成测试自包办
+// 请求构造，不覆盖解析器本身）。此处经原始
 // multipart body 端到端锁定：字段/文件分流、二进制安全、boundary
 // 哨兵剥离、坏请求拒绝。
 // ============================================================

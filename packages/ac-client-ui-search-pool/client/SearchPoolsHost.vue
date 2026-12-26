@@ -1,10 +1,7 @@
 <script setup lang="ts">
 // ============================================================
 // client/SearchPoolsHost.vue —— 搜索引擎节宿主（settings:section 贡献）
-//（2026-09-11 自 ui-llm-pool 迁入〔行拆分〕：编排/DOM/Props 面不变——
-//  M28 P2 原 settings 内联迁 ui-llm-pool → M29 P1-3d 数据面归域 →
-//  2026-09-11 拆分独立行；本包 searchPoolApi 写面 + settings 只读元
-//  数据，节挂载即自装载）
+// 写面走本包 searchPoolApi，读面用 settings 只读元数据；节挂载即自装载
 // ============================================================
 import { onMounted } from 'vue';
 import SearchPoolManager from './SearchPoolManager.vue';
@@ -18,7 +15,7 @@ const settings = useSettings();
 
 onMounted(() => { void settings.loadMeta(); });
 
-/** 防覆盖守门（cr-21）：与 LlmPoolsHost.saveNow 同款——池未加载成功时
+/** 防覆盖守门：与 LlmPoolsHost.saveNow 同款——池未加载成功时
  *  整域保存会清光后端现有连接，拒绝写盘 */
 async function saveNow(): Promise<void> {
   if (!settings.poolsLoaded.value) {

@@ -1,6 +1,5 @@
 // ============================================================
-// ac-auth-core 单测（M2.2 验收）：投影算法全语义（C 节四要点）+
-// 两层直读 + B3 指纹稳定性
+// ac-auth-core 单测：投影算法全语义 + 两层直读 + 授权注册表指纹稳定性
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -84,7 +83,7 @@ describe('投影算法（C 节）', () => {
   });
 });
 
-describe('两层直读 + B3 指纹', () => {
+describe('两层直读 + 授权注册表指纹', () => {
   const ROOT = path.join('sandbox', 'test-auth-' + process.pid);
   beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
   afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));

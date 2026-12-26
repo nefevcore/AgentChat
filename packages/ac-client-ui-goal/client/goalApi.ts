@@ -1,14 +1,13 @@
 // ============================================================
 // ac-client-ui-goal/client/goalApi.ts —— goal 前端数据面
-//（M28 P1 §4.1 原案：自 conversation 随域迁入——useGoalTracking 数据源；
-// 2026-09-13 增写面：dock 卡直编目标）
+//（useGoalTracking 数据源；dock 卡直编目标的写面）
 //
 // goal/get RPC 直连（桶键 = conversationId：1v1 对键 / singles sid）。
 // 写面 goal/update · goal/delete 同服务直编（写口与 Agent goal 工具同一
 // GoalsService，最终一致）；rpc error 语义沿用「服务未装载/连接失败」
 // null 归一（dock 静默）——写失败抛 Error 由调用方呈现。
 // TaskGoal 视图类型归本包 goalCard（数据管线同源）。
-// rpc 必传（契约面）；原 webui api/tasks.ts 门面已退役〔M28 §4.2〕。
+// rpc 必传（契约面）。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 import type { TaskGoal } from './goalCard.ts';

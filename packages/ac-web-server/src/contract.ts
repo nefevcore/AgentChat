@@ -15,7 +15,7 @@ import type { WsAckKind } from 'ac-ws-protocol';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** multipart/form-data 解析结果（M17-E 上传面；文件数据为 Buffer） */
+/** multipart/form-data 解析结果（文件数据为 Buffer） */
 export interface MultipartBody {
   fields: Record<string, string>;
   files: Record<string, { filename: string; contentType: string; data: Buffer }>;

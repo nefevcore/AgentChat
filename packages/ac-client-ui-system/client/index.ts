@@ -1,6 +1,5 @@
 // ============================================================
 // ac-client-ui-system/client/index.ts —— system 域前端行 client 半边
-//（M28 P1 §4.1 原案：版本弹窗随域成行）
 //
 // 贡献面：overlay 席位（id webui-domain-system.version-dialog；order
 // 97 = 保持原 AppFrame overlay DOM 序〔文件预览 90 → 建群 95 → 用量

@@ -13,7 +13,7 @@
 //   .css/.scss → 括号配平
 //   其余   → 不校验（返回 null 放行）
 //
-// 两层校验的分工（cr-1685）：括号配平是字符串/模板/注释/正则感知的单遍状态机，
+// 两层校验的分工：括号配平是字符串/模板/注释/正则感知的单遍状态机，
 // 看不见括号之外的损坏（关键字误用、非法字符——账本 30 例漏检全是这类），且有
 // 启发式盲区（正则/除号）；真实解析器两者都能断，但只对它认识的方言有发言权。
 // 所以 JS/TS 以解析器为准，解析器无发言权时（装不上 / 过大 / 编辑前就解析不过）
@@ -47,7 +47,7 @@ export async function syntaxCheckBeforeWrite(
   const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
 
   if (ext === '.json' || ext === '.jsonc') {
-    // 其余 .json 的消费方一律读严格 JSON（package.json 带注释 = pnpm 装不上——账本实锤，照拦）
+    // 其余 .json 的消费方一律读严格 JSON（package.json 带注释 = pnpm 装不上，照拦）
     const check = (s: string) => jsonCheck(ext === '.jsonc' || JSONC_FILE_RE.test(filePath) ? jsoncToStrictJson(s) : s);
     const r = check(after);
     if (r === null) return null;
@@ -325,8 +325,8 @@ function wordBefore(content: string, pos: number): string {
 }
 
 /**
- * 正则/除号判定（cr-1685）：前一有意义字符是操作数结尾（标识符/右括号/引号）→ 除号。
- * 两处例外按正则处理——账本实锤的误拦源：`return /^\s*…\(/.test(src)` 里的 `\(`
+ * 正则/除号判定：前一有意义字符是操作数结尾（标识符/右括号/引号）→ 除号。
+ * 两处例外按正则处理——误拦来源：`return /^\s*…\(/.test(src)` 里的 `\(`
  * 被当代码扫描，栈里多出一个永不闭合的 `(`，合法编辑被拒。
  */
 function isRegexStart(content: string, pos: number, prev: string, afterControl: boolean): boolean {
@@ -542,7 +542,7 @@ const SFC_LANG_EXT: Record<string, string> = { ts: '.ts', mts: '.ts', tsx: '.tsx
 /**
  * .vue 校验：模板段是 HTML（属性值可跨行、{{ }} 插值），不参与；只看顶层块，同类
  * 第 n 块互为基线。<script> 交给真实解析器（无发言权时退回括号配平），<style>
- * 只做括号配平。账本实锤（cr-1685）：整文件按脚本扫描时，跨行属性值
+ * 只做括号配平。整文件按脚本扫描时，跨行属性值
  * :class="{ … }" 的换行被当成未闭合字符串，吞掉其中的 { → 误报「} 无对应开括号」。
  */
 async function sfcCheck(filePath: string, before: string, after: string): Promise<SyntaxCheckResult | null> {
@@ -583,7 +583,7 @@ async function sfcCheck(filePath: string, before: string, after: string): Promis
 // ============================================================
 
 /**
- * old_string → new_string 的增量线索（cr-1685）。账本 110 例 JS/TS 真错里：85 例
+ * old_string → new_string 的增量线索。账本 110 例 JS/TS 真错里：85 例
  * 括号计数对不上（少写/多写闭括号），20 例括号没少、是字符串里的裸换行把其后
  * 代码吞成了字符串内容。括号只数不判语境（字符串/注释里的也计入），且只列净差
  * 不为零的括号对——成对平衡的插入/删除（大段新增代码）不是线索。

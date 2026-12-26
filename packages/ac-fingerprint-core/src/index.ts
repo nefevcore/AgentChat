@@ -1,5 +1,5 @@
 // ============================================================
-// ac-fingerprint-core —— 内容指纹纯库（R-7）
+// ac-fingerprint-core —— 内容指纹纯库
 //
 // 职责（host-shell-row-manifest.md 纯库表）：Merkle 内容树 + 规范化 +
 // 子指纹——两形态同根断言的物理载体。消费面：宿主 guardian verify 节拍

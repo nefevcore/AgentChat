@@ -2,10 +2,9 @@
 // inferKind.ts —— subagent 工具 output → 卡片 kind 判定（纯函数）
 //
 // 单源判定逻辑，卡片组件与测试共用。两级：
-//   ① 显式 action 键（后端 2026-01-00 起每条 output 必带）——精确分发；
-//   ② 历史记录结构猜（无 action 键的旧 output 回落）——修复两处
-//     旧误判：await idle 态落 spawn 兜底、sync send 带结果落 await。
-// kill 分支已删（后端 enum 无 kill，action=kill 走 ok:false 纯文本）。
+//   ① 显式 action 键（后端每条 output 必带）——精确分发；
+//   ② 无 action 键的 output 按结构猜（回落）——判定顺序见 inferByShape。
+// 后端 enum 无 kill：action=kill 的失败走 ok:false 纯文本，无卡片分支。
 // ============================================================
 
 export type SubagentCardKind = 'spawn' | 'send' | 'await' | 'list' | 'stop' | 'delete';
@@ -13,8 +12,8 @@ export type SubagentCardKind = 'spawn' | 'send' | 'await' | 'list' | 'stop' | 'd
 /** 历史结构猜（无 action 键的旧 output）——判定顺序即优先级 */
 function inferByShape(d: Record<string, unknown>): SubagentCardKind {
   if (Array.isArray(d.subagents) || d.active_count !== undefined) return 'list';
-  // sync send 带结果（delivered 存在）优先于 await——旧版被 result/error
-  // 抢先判走 await，丢"已发送"语义
+  // sync send 带结果（delivered 存在）优先于 await——若让 result/error
+  // 抢先判走 await，会丢"已发送"语义
   if (d.delivered !== undefined) return 'send';
   if (d.result !== undefined || d.error !== undefined) return 'await';
   if (d.stopped === true) return 'stop';

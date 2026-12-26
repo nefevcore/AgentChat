@@ -4,7 +4,7 @@
 // 谁 emit 谁声明：ws/* 事件的分发方是本包的 WebServerService。
 // 消费方 `import type {} from 'ac-web-server'` 即获得类型增强。
 //
-// ws 域 ack 类（地图 §2 M13 新增）：传输层语义回执——deduped（幂等
+// ws 域 ack 类：传输层语义回执——deduped（幂等
 // 去重命中）/ busy（会话忙，已入队或注入）/ parked（等空闲停靠）。
 // ============================================================
 import type {} from '@agentchat/cordis';
@@ -15,7 +15,7 @@ declare module '@agentchat/cordis' {
     /**
      * WS 连接建立（握手完成 + ws/ready 已发）。
      * 重连恢复的订阅面：监听方在此重放会话状态（session.history() 回放
-     * + delta 流重订——ADR-6 的恢复路径）。
+     * + delta 流重订）。
      * @mode emit
      * @scope host
      */

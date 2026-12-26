@@ -1,6 +1,5 @@
 // ============================================================
-// ac-client-ui-search-pool/client/index.ts —— search-pool 域
-// 前端行 client 半边（2026-09-11 自 ui-llm-pool 拆分）
+// ac-client-ui-search-pool/client/index.ts —— search-pool 域前端行 client 半边
 //
 // 贡献面：settings:section 选举席（meta.section = 'searchPools' +
 // meta.label 叶词条 + 顶层 order 叶序——壳按席位条目派生左树叶）。
@@ -16,13 +15,13 @@ export const searchPoolClientPlugin = clientPlugin({
   name: 'ac-client-ui-search-pool.client',
   inject: ['slots'],
   apply(ctx: ClientContext) {
-    // 搜索引擎节（settings:section 选举席贡献——原 ui-llm-pool 双节
-    // 之一，拆分迁入；左树数据化：meta.label 叶词条 + 顶层 order 叶序）
+    // 搜索引擎节（settings:section 选举席贡献；左树数据化：
+    // meta.label 叶词条 + 顶层 order 叶序）
     ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-domain-search-pool.engines',
         component: SearchPoolsHostAsync,
-        order: 14, // 常用区组内序（cr-1771）：模型管理 13 之后
+        order: 14, // 常用区组内序：模型管理 13 之后
         meta: { section: 'searchPools', label: '搜索引擎', group: 'main' },
       }),
     );

@@ -1,11 +1,11 @@
 // ============================================================
-// write.ts —— 授权注册表写者面（宿主 auth-registry 行专用——D3 修订
+// write.ts —— 授权注册表写者面（宿主 auth-registry 行专用——
 // 「封死子树自授」：两层皆宿主单写，壳恒只读）
 //
 // additive-only 语义：全局层新增不改旧、删除 = 墓碑条目（revokedAt——
-// 审计 + B3 指纹稳定）；per-agent 层 = 读改写（grants/denials 列表）。
+// 审计 + 授权注册表指纹稳定）；per-agent 层 = 读改写（grants/denials 列表）。
 // 全部原子写（tmp + rename——撕裂防护）。children 物化归 agents-core
-// tree（deriveChildAuth 快照落盘已在 M6.5 接线），本面不碰 children。
+// tree（deriveChildAuth 快照落盘），本面不碰 children。
 // ============================================================
 
 import * as fs from 'node:fs';

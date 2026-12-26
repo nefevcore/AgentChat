@@ -1,5 +1,5 @@
 // ============================================================
-// ac-event-policy/tests/aggregate.test.ts —— M25 §3.5 fiber→行聚合
+// ac-event-policy/tests/aggregate.test.ts —— fiber→行聚合
 //   · 程序化组合（bootTree 形态）：root 直接子 fiber = 顶层行——
 //     服务 fiber（类名 runtime）聚合到行名；模块行 fiber 名 = 行名（不进映射）
 //   · 聚合只改呈现不改键：events/listeners 的 row 字段、治理双命中共用
@@ -36,7 +36,7 @@ const leafRow: Plugin = {
   apply() {},
 } as Plugin;
 
-describe('fiber→顶层行聚合（M25 §3.5）', () => {
+describe('fiber→顶层行聚合', () => {
   it('程序化组合：服务类名 → 行名；模块行自身不进映射（名即行名）', async () => {
     const ctx = new Context();
     ctxs.push(ctx);

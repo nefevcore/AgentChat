@@ -1,5 +1,5 @@
 // ============================================================
-// ac-fingerprint-core 单测（M1.4 验收）：确定性 / EOL+路径归一 /
+// ac-fingerprint-core 单测：确定性 / EOL+路径归一 /
 // 行排序无关 / 共享叶根各异 / 排除集 / 盘适配往返
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -99,7 +99,7 @@ describe('盘适配', () => {
     ]);
     expect(onDisk.digest).toBe(pure.digest);
   });
-  it('快照稳定性：同树两次盘算同指纹（R-7 快照稳定性验收）', () => {
+  it('快照稳定性：同树两次盘算同指纹', () => {
     expect(fingerprintEntryOnDisk('row-x', entry).digest).toBe(fingerprintEntryOnDisk('row-x', entry).digest);
   });
   it('缺席目录 = 空集（不掺假指纹）', () => {

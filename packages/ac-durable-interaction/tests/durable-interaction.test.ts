@@ -1,7 +1,7 @@
 // ============================================================
 // ac-durable-interaction：核行测试
 // 状态机/幂等/持久化恢复/保留期清理（ask_questions 工具与 late-reply
-// 唤醒已随 2026-09-17 核/工具行拆分迁至 ac-ask-questions/tests）
+// 唤醒的测试在 ac-ask-questions/tests）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -71,7 +71,7 @@ describe('store 状态机与幂等（src 语义原样）', () => {
     expect(restored.listOpen()).toHaveLength(0);
   });
 
-  it('同毫秒连续 open：createdAt 严格递增（2026-09-13 CI：单 step 双 ask_questions 同毫秒撞值，前端「最新优先」路由退化）', () => {    const store = new MemoryDurableInteractionStore();
+  it('同毫秒连续 open：createdAt 严格递增（单 step 连开两个 ask_questions 会撞毫秒，撞值会让前端「最新优先」路由退化）', () => {    const store = new MemoryDurableInteractionStore();
     const a = store.open({ key: 'conv1', kind: 'ask_questions', payload: { q: '第一问' } });
     const b = store.open({ key: 'conv1', kind: 'ask_questions', payload: { q: '第二问' } });
     // 同步连开大概率同毫秒——createdAt 仍必须能区分先后（b > a）
@@ -104,8 +104,8 @@ describe('ac-durable-interaction 服务 + 三事件', () => {
   });
 });
 
-describe('缺省 jsonl 落盘（2026-09-12：后端重启丢挂起提问修正）', () => {
-  it('裸行（无 config）缺省落盘：重启后 pending 恢复（修复前缺省 memory——重启全丢，前端 interaction/list 无从恢复）', async () => {
+describe('缺省 jsonl 落盘（后端重启不丢挂起提问）', () => {
+  it('裸行（无 config）缺省落盘：重启后 pending 恢复（缺省 memory 后端时重启全丢，前端 interaction/list 无从恢复）', async () => {
     // 数据根 = 测试 cwd ./data（vitest setup 已 chdir 到 worker 桶）
     const file = path.resolve('./data/interactions.jsonl');
     fs.rmSync(file, { force: true });

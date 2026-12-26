@@ -1,6 +1,6 @@
 // ============================================================
 // ac-workspace/tests/file-assoc-icons.test.ts —— 文件关联图标
-// 行为面锁定（cr-833）：三层 ProgID 决议 / DefaultIcon 解析 / reg 输出解析 /
+// 行为面锁定：三层 ProgID 决议 / DefaultIcon 解析 / reg 输出解析 /
 // 缓存幂等。全部经假 probe 离线断言（真机面由开发期人工点验）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -137,7 +137,7 @@ describe('folderIconOf（目录行图标：HKCR Directory DefaultIcon）', () =>
 });
 
 describe('assocIconOfExt source 缓存（二次查询零注册表往返）', () => {
-  it('source 缓存命中后 regDefault 不再被调（调用计数为证）', async () => {
+  it('source 缓存命中后 regDefault 零调用（调用计数为证）', async () => {
     resetAssocIconCache();
     let calls = 0;
     const probe: AssocProbe = {

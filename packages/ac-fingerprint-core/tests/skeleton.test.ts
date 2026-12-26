@@ -1,4 +1,4 @@
-// ac-fingerprint-core 骨架冒烟：包可达 + exports 解析（M0.2）
+// ac-fingerprint-core 骨架冒烟：包可达 + exports 解析
 import { describe, it, expect } from 'vitest';
 import * as pkg from '../src/index.ts';
 

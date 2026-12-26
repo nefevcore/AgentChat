@@ -1,5 +1,5 @@
 // ============================================================
-// ac-edit-core/src/fuzzy-match.ts —— old_string 模糊匹配（src edit 原样继承）
+// ac-edit-core/src/fuzzy-match.ts —— old_string 模糊匹配
 //
 // 三级匹配策略（消除 LLM 常见输出差异）：
 //   Level 0: 精确匹配
@@ -52,7 +52,7 @@ export function fuzzyFindText(content: string, oldText: string): FuzzyMatchResul
 
   if (fuzzyIndex !== -1) {
     // trimEnd 会改变字符串长度（行尾空白被删除），fuzzyIndex 是归一化后
-    // 内容中的位置，必须映射回原始 content 才能用于切片（src P0 修复）。
+    // 内容中的位置，必须映射回原始 content 才能用于切片。
     const originalIndex = mapTrimmedIndexToOriginal(content, fuzzyContent, fuzzyIndex, false);
     if (originalIndex !== -1) {
       return { found: true, index: originalIndex, usedFuzzyMatch: true, fuzzyLevel: 1 };
@@ -118,7 +118,7 @@ function mapTrimmedIndexToOriginal(
 
 /**
  * 在 searchIn 中统计 searchText 的非重叠出现次数。
- * 逐次 +1 推进（事故修复：逐字符推进会把「ababab」中的「abab」计成 2 次——
+ * 逐次 +1 推进（逐字符推进会把「ababab」中的「abab」计成 2 次——
  * 重复计数直接抬高唯一性报错概率，非重叠计数才是 old_string 唯一性的正确语义）。
  */
 function countOccurrencesRaw(searchIn: string, searchText: string): number {
@@ -133,7 +133,7 @@ function countOccurrencesRaw(searchIn: string, searchText: string): number {
 }
 
 /**
- * 三级归一化出现次数一次性统计（P0 匹配语义收口）。
+ * 三级归一化出现次数一次性统计。
  *
  * 事故背景（docs/design/archive/ops/edit-tool-incident-report.md）：模糊命中的唯一性检查只在
  * 「选定级别」内做——Level 1 命中后 Level 2 视角下可能多处命中（归一化越

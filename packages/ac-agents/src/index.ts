@@ -9,7 +9,7 @@ import { AgentsService } from './service.ts';
 
 export const name = 'ac-agents';
 
-// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
+// ── 扩展自述（注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'agents',
@@ -19,7 +19,7 @@ export const extension: ExtensionMeta = {
 };
 
 export function apply(ctx: Context) {
-  // 纯后端行（M27.1，D19 改裁）：前端半边 = ac-client-ui-agents 独立 UI 行
+  // 纯后端行：前端半边 = ac-client-ui-agents 独立 UI 行
   ctx.plugin(AgentsService);
 }
 

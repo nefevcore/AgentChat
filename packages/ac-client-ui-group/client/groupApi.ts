@@ -1,8 +1,7 @@
 // ============================================================
 // ac-client-ui-group/client/groupApi.ts —— 群写侧数据面
-//（M28 P1 域资产归位：自 conversation 随域迁入——群改名/简介/成员
-// 差量/删除；消费方 = GroupDrawer（aux 选区面板）本地 import
-// + CreateGroupDialog 本地；原 webui api/groups 门面已退役〔M28 §4.2〕）
+// 群改名/简介/成员差量/删除；消费方 = GroupDrawer（aux 选区面板）
+// 与 CreateGroupDialog，均本地 import
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 
@@ -32,8 +31,8 @@ export async function updateGroup(
   if (typeof payload.name === 'string' && payload.name) {
     await rpc.call('group/rename', { groupId, name: payload.name });
   }
-  // 简介：string 即发送（空串 = 清空——后端 optStr 空→undefined；曾漏发
-  // 致群聊抽屉改简介「本地回写成功、刷新即丢」）
+  // 简介：string 即发送（空串 = 清空——后端 optStr 空→undefined）；漏发会
+  // 让群聊抽屉改简介「本地回写成功、刷新即丢」
   if (typeof payload.description === 'string') {
     await rpc.call('group/set-description', { groupId, description: payload.description });
   }

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-event-policy/tests/policy.test.ts —— M25 §3.4 / P2
+// ac-event-policy/tests/policy.test.ts —— 事件治理策略行
 //   · 吞注册语义：停用键命中 → 监听器从未进 _hooks（吞注册≠veto——
 //     剩余监听器自动构链照常跑）
 //   · 拦截时机：策略行就位后的一切注册；热更只影响后续注册
@@ -44,7 +44,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** 直读 _hooks（events/listeners RPC 过滤 internal/*——测试口径按 M25 规约） */
+/** 直读 _hooks（events/listeners RPC 过滤 internal/*，故测试直读底层钩表） */
 function hooksOf(ctx: Context): Record<string, Array<{ ctx?: { fiber?: { name?: string } } }>> {
   return (ctx.events as unknown as {
     _hooks: Record<string, Array<{ ctx?: { fiber?: { name?: string } } }>>;
@@ -67,7 +67,7 @@ declare module '@agentchat/cordis' {
   }
 }
 
-describe('ac-event-policy 吞注册（M25 §3.4）', () => {
+describe('ac-event-policy 吞注册', () => {
   it('停用键命中 → 监听器从未进 _hooks；剩余监听器照常构链（吞注册≠veto）', async () => {
     const root = tmpRoot();
     const ctx = new Context();

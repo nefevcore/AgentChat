@@ -1,8 +1,8 @@
 // ============================================================
-// disk.ts —— 两层直读 + B3 授权注册表指纹
+// disk.ts —— 两层直读 + 授权注册表指纹
 //
 // 壳每 run 前重读（生效时点语义——协议规格 E：最终一致，在线吊销最坏
-// 延迟 = run 收束 + 下次重读）。写者面在宿主 auth-registry 行（M4）。
+// 延迟 = run 收束 + 下次重读）。写者面在宿主 auth-registry 行。
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -58,7 +58,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** B3. 授权注册表指纹 = sha256(canonical(全局) || canonical(per-agent)) */
+/** 授权注册表指纹 = sha256(canonical(全局) || canonical(per-agent)) */
 export function authFingerprint(global: GlobalAuth, agent: AgentAuth | undefined): string {
   const h = createHash('sha256');
   h.update(canonical(global));

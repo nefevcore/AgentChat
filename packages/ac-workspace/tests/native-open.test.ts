@@ -12,7 +12,7 @@ describe('平台命令矩阵 openCommands', () => {
   it('win32：cmd start（ShellExecute）直开；select → explorer /select, 形态（资源管理器选中）', () => {
     const open = openCommands('win32', 'C:\\proj\\demo.md')!;
     // 直开经 cmd start（Win11 直 CreateProcess explorer 的窗口可能永不
-    // 显示——2026-09-14 排查；ShellExecute 走 shell 集成路径稳定弹窗）
+    // 显示；ShellExecute 走 shell 集成路径稳定弹窗）
     expect(open.command).toEqual({ cmd: 'cmd.exe', args: ['/c', 'start', '', 'C:\\proj\\demo.md'] } satisfies OpenCommand);
     expect(open.family).toBe('always'); // start 退出码不可靠——只认 spawn error
     const sel = openCommands('win32', 'C:\\proj\\demo.md', { select: true })!;

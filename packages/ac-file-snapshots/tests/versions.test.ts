@@ -1,5 +1,5 @@
 // ============================================================
-// ac-file-snapshots/tests/versions.test.ts —— 版本链纯库验收（cr-1653）
+// ac-file-snapshots/tests/versions.test.ts —— 版本链纯库测试
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -193,14 +193,14 @@ describe('StaleWriteDetector —— 票据与校验', () => {
     expect(det.check(writer, k, f, 'strict', 'edit', noDiff).ok).toBe(false);
   });
 
-  it('cr-1960：票据所指文件已被删（磁盘无此文件）→ 票据作废、write 按新建放行；删后他人重建不同内容仍拒', () => {
+  it('票据所指文件已被删（磁盘无此文件）→ 票据作废、write 按新建放行；删后他人重建不同内容仍拒', () => {
     const det = new StaleWriteDetector(store);
     const f = path.join(dir, 'gone.ts');
     fs.writeFileSync(f, 'v1');
     const k = versionPathKey(f);
     const writer = w('me~c');
     det.noteRead(writer, k, hashFile(f)!);
-    // 命令/外部删掉文件——此前落入「票据不符」分支被拒（actual 空、指引「重新 read」必 ENOENT）
+    // 命令/外部删掉文件：磁盘已无此文件，不进「票据不符」分支（该分支 actual 为空、指引「重新 read」必 ENOENT），票据作废按新建放行
     fs.rmSync(f);
     const r = det.check(writer, k, f, 'strict', 'write', noDiff);
     expect(r.ok).toBe(true);

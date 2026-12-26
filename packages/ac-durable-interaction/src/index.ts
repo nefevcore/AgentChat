@@ -1,13 +1,11 @@
 // ============================================================
 // ac-durable-interaction/src/index.ts —— 核行（领域无关）
 //
-// 2026-09-17 拆分：ask_questions 工具行与 late-reply 唤醒监听器
-// 迁至 ac-ask-questions（kind 词汇的认领者）。本包只剩通用持久化
-// 暂停点服务：open/reply/close 状态机 + write-ahead 落盘 +
+// 通用持久化暂停点服务：open/reply/close 状态机 + write-ahead 落盘 +
 // durable-interaction/{opened,replied,closed} 三事件 + 保留期清理。
-// 消费方（按 kind 词汇各自认领）：ac-ask-questions（ask_questions）、
-// ac-security（approval 提权审批）、ac-web-api（interaction RPC）、
-// ac-ws-bridge（opened 帧桥接）。
+// 本包不认领 kind 词汇——消费方按 kind 各自认领：ac-ask-questions
+// （ask_questions 工具行 + late-reply 唤醒）、ac-security（approval 提权审批）、
+// ac-web-api（interaction RPC）、ac-ws-bridge（opened 帧桥接）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import { DurableInteractionService, type DurableInteractionConfig } from './service.ts';
