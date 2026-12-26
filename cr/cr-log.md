@@ -1,8 +1,8 @@
 # 变更登记目录（CR log）
-> 一切变更（含日常 bugfix）动手前**先登记一条 CR**（`node cr/cr.mjs append "一句话描述" [#标签] [→cr-引用] [--status plan|doing|drop]`——自动取号/当日日期；详情 `get`；查询 `grep [head|detail]`〔head 缺省只查索引行，detail 连 logs/ 一并检索〕；欠账 `stats`；守门 `cr/cr-git.mjs check`；投影 `cr/cr-git.mjs sync`），再动代码。
+> 一切变更（含日常 bugfix）动手前**先登记一条 CR**（`node cr/cr.mjs append "一句话描述" [#标签] [→cr-引用] [--status plan|doing|drop]`——自动取号/当日日期；详情 `get`；查询 `grep [head|detail]`〔head 缺省只查索引行，detail 连 logs/ 一并检索〕；欠账 `stats`；守门 `cr/cr-git.mjs check`；投影 cr-commits.json 为本地缓存不入库、`cr/cr-git.mjs sync` 显式重建），再动代码。
 > 规约背景见 `docs/design/meta/epoch-marking-convention.md`（cr-1 起 CR 制度建立）；工具 v3.1（索引/内容/元数据三分离 + git 面拆分 + 包化 ac-cr）见 `docs/design/meta/cr-tool-v2.md` §v3。
 >
-> 本文件纯索引（append-only，永不手编）；状态/标签住 cr-meta.json（CLI 维护）；细节住 logs/cr-N.md。
+> 本文件纯索引（append-only，永不手编）；状态/标签住 cr-meta.json（CLI 维护）；细节住 logs/cr-N.md。提交形态（cr-2043）：台账攒批独立 chore、投影不入库、commit subject 一行。
 ## 登记格式
 ```
 【cr-序号 yyyy-mm-dd 一句话描述】
@@ -2061,4 +2061,6 @@
 - 【cr-2040 2026-12-26 连接池条目增运营者说明 description：注册 meta 透传 → list_models 以 connections 透出给 Agent（来源 / 定位 / 适用场景与禁忌，避免辅助小模型被用在关键任务）+ 池表单说明字段与列表展示】
 - 【cr-2041 2026-12-26 前缀快照物化抢在 host-face 对账之前（首 run 冻结缓存旧面 → 下一 run ③）：driveRun / 预览先跑 section prepares 再 syncPrefixSnapshot；③ 重算记录漂移键；陈旧面启动不得同代 ③ 的用例】
 - 【cr-2042 2026-12-26 KV 走势弹窗 hover 弹层结构化：全量 / 命中（含率）/ 未命中分三行 + 时间行，kit Tooltip 增 #content 具名插槽（text 仍必填——驱动显隐与重定位）；间隔不足 1 分按秒显示】
+- 【cr-2043 2026-12-26 cr 工具 v3.4 提交三段式优化：投影 cr-commits.json 出库为本地缓存（gitignore + check 锁⑦ 禁入库）、台账提交定形攒批、commit subject 一行化；顺带 cr-1864 回流包源码】
+- 【cr-2044 2026-12-26 fix(webui): single 会话发言人身份打标回落 session uuid——agentKeyOf 未读帧登记的 streamAgent，同一 Agent 的轮被裂成两组（刷新无效、F5 才合）】
 

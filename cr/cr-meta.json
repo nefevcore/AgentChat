@@ -5698,6 +5698,25 @@
    "refs": [
     1991
    ]
+  },
+  "2043": {
+   "status": "done",
+   "scopes": [
+    "#cr-tool"
+   ],
+   "refs": [
+    984,
+    1864
+   ]
+  },
+  "2044": {
+   "status": "doing",
+   "scopes": [
+    "#webui",
+    "#session",
+    "#bugfix"
+   ],
+   "refs": []
   }
  }
 }
