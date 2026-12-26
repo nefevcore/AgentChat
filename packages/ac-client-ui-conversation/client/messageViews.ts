@@ -1,13 +1,13 @@
 // ============================================================
 // ac-client-ui-conversation/client/messageViews.ts —— 消息视图
-// 解析面（★扩展点；M27.2-2 conversation 视图半边随件迁）
+// 解析面（★扩展点）
 //
 // 解析「turn 的 final 消息」该用哪个视图渲染（当前：user / assistant）。
 // 未来新增消息形态（system / event 卡等）只需注册 match + 组件 id。
 //
-// M27 D9 收编（S2）：数据面经 SlotRegistry（message:final-view keyed
-// seat——席位声明 + 内置出厂批次住本包 client/index.ts）。本模块 =
-// 【解析面】（register → slots / resolve ← slots.entries 的 meta.def；
+// 数据面经 SlotRegistry（message:final-view keyed seat——席位声明 +
+// 内置出厂条目住本包 client/index.ts）。本模块 =【解析面】
+// （register → slots / resolve ← slots.entries 的 meta.def；
 // runtime 未装配回落旧数组——既有测试零改动）。
 // ============================================================
 
@@ -27,7 +27,7 @@ export interface MessageViewDef {
   renderer?: Component;
 }
 
-/** 席位键（与 webui 解析面同词汇；声明 + 出厂批次住 client/index.ts） */
+/** 席位键（与 webui 解析面同词汇；声明 + 出厂条目住 client/index.ts） */
 export const SLOT_KEY = 'message:final-view';
 
 // ── 响应式：'slots/changed'（相关键）→ 版本计数 → resolve 重解析 ──

@@ -1,7 +1,7 @@
-<!-- AttachmentThumb.vue —— 消息 / 注入卡附件缩略图单源（cr-1985）
+<!-- AttachmentThumb.vue —— 消息 / 注入卡附件缩略图单源
   图片附件：132×88 缩略图（点击预览大图，文件名退 title 提示），加载失败回退
-  文件 chip；非图片附件直接 chip（kit Chip dim）。此前 UserMessage /
-  ContextInjectCard 各存一份同款样式与 thumbFailed 回退逻辑，本件并源。
+  文件 chip；非图片附件直接 chip（kit Chip dim）。UserMessage 与
+  ContextInjectCard 共用本件（样式与 thumbFailed 回退逻辑单源）。
   直链 URL 由消费方算（UserMessage 无会话上下文 / ContextInjectCard 带
   agentId·conversationId 基准，见 media.ts filePreviewUrl）。 -->
 <script setup lang="ts">

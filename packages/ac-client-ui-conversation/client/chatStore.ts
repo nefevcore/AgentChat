@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/client/chatStore.ts —— 会话动作门面
-//（包内消费面：M27.2-2 视图半边组件用）
+//（包内消费面：视图半边组件用）
 //
 // runtime 在场 → 绑 ConversationService 的 chat 核心（单一事实源）；
 // 无 runtime（单测）→ 独立实例（离线 rpc 桩）。与 webui stores/chat.ts
