@@ -39,7 +39,7 @@ function webpVp8x(width: number, height: number): Uint8Array {
   return b;
 }
 
-describe('imageDimensionsOf（cr-1468 尺寸守卫单源）', () => {
+describe('imageDimensionsOf（尺寸守卫单源）', () => {
   it('四格式头解析：宽高正确', () => {
     expect(imageDimensionsOf(png(1920, 1080))).toEqual({ width: 1920, height: 1080 });
     expect(imageDimensionsOf(jpeg(3840, 2160))).toEqual({ width: 3840, height: 2160 });

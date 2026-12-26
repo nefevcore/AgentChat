@@ -1,4 +1,4 @@
-// gen-webui-module-table.mjs 的类型面（cr-1642）
+// gen-webui-module-table.mjs 的类型面
 export const SKELETON: readonly string[];
 export const LIBRARY_SEEDS: readonly string[];
 export interface ModuleTableScan { apiKeys: string[]; skeletonKeys: string[] }

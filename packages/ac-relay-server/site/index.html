@@ -1,5 +1,5 @@
 <!--
-  AgentChat 下载页（服务器正本 /var/www/agentchat/site/index.html，cr-306 重构）
+  AgentChat 下载页（服务器正本 /var/www/agentchat/site/index.html）
   · 仅展示各产物线最新版（desktop manifest.json / mobile mobile-manifest.json）
   · 双下载卡：桌面端（平台默认判定 + 段控切换）+ 移动端 APK
   · 风格 = webui-kit tokens.css 双主题令牌子集（Nebula/Aurora）
@@ -15,7 +15,7 @@
 <title>AgentChat 下载</title>
 <meta name="description" content="AgentChat 与 AgentChat Remote 下载：桌面端（Windows / macOS / Linux）与移动端（Android）。文件附 sha256 校验。">
 <style>
-  /* ── 设计令牌：webui-kit tokens.css 子集（cr-306 下载页与项目风格统一）──
+  /* ── 设计令牌：webui-kit tokens.css 子集（下载页与项目风格统一）──
      深空 Nebula 缺省 / 晨曦 Aurora 亮色；取值与 packages/ac-webui-kit/src/base/tokens.css 逐位一致 */
   :root {
     color-scheme: dark;
@@ -227,7 +227,7 @@ function detectDesktopPlatform() {
   return 'windows';
 }
 
-/* 文件排序（与旧版一致）：平台 → arm64 优先 → 主扩展名优先 → 文件名 */
+/* 文件排序：平台 → arm64 优先 → 主扩展名优先 → 文件名 */
 const PLAT_ORDER = { windows: 0, macos: 1, linux: 2, android: 3 };
 const EXT_MAIN = { '.exe': 1, '.dmg': 1, '.appimage': 1, '.msi': 0, '.zip': 0, '.deb': 0, '.rpm': 0, '.apk': 1 };
 const archOf = (f) => {

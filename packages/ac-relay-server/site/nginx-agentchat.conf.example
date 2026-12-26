@@ -12,7 +12,7 @@ server {
         alias /var/www/agentchat/downloads/manifest.json;
         expires -1;   # Cache-Control: no-cache（不动 add_header 继承）
     }
-    # mobile 产物线清单（cr-306：desktop manifest 与 mobile manifest 分道）
+    # mobile 产物线清单（desktop manifest 与 mobile manifest 分道）
     location /mobile/manifest.json {
         alias /var/www/agentchat/downloads/mobile/mobile-manifest.json;
         expires -1;

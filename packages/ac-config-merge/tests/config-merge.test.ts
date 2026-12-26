@@ -46,7 +46,7 @@ describe('computeDiff', () => {
     expect(computeDiff({ id: 'x', name: 'n' }, { id: 'x', name: 'n' })).toEqual({ id: 'x', name: 'n' });
   });
 
-  it('agent_id 非身份键（cr-418）：残留旧档同值键不检出——恒保留会虚报变更键恒重写盘', () => {
+  it('agent_id 非身份键：残留旧档同值键不检出——恒保留会虚报变更键、恒重写盘', () => {
     expect(computeDiff({ id: 'x', agent_id: 'y' }, { id: 'x', agent_id: 'y' })).toEqual({ id: 'x' });
   });
 

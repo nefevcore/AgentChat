@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { estimateTokens, sanitizeSurrogates, safeTruncate, safeClipByTokens, sanitizeJsonLine } from '../src/index.ts';
 
-/** lone surrogate 检测（与生产正则同形——测试自带验证器，事故复现断言用） */
+/** lone surrogate 检测（与生产正则同形）——测试自带验证器，断言替换结果用 */
 function hasLoneSurrogate(s: string): boolean {
   return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 }
@@ -119,13 +119,13 @@ describe('safeClipByTokens', () => {
   });
 });
 
-describe('sanitizeJsonLine（JSON 转义面清洗——防线2/3 共用单源，cr-415）', () => {
+describe('sanitizeJsonLine（JSON 转义面清洗——防线2/3 共用单源）', () => {
   it('干净文本原样（幂等基础）', () => {
     expect(sanitizeJsonLine('')).toBe('');
     expect(sanitizeJsonLine('{"a":1}')).toBe('{"a":1}');
   });
 
-  it('JSON.stringify 的 lone surrogate 转义被替换为 \\ufffd（2026-08-05 事故形态）', () => {
+  it('JSON.stringify 的 lone surrogate 转义被替换为 \\ufffd', () => {
     // JSON.stringify（Node 20+ well-formed）对 lone surrogate 输出 \udXXX 转义文本
     const polluted = JSON.stringify({ content: '前\uD83D后' }); // lone high surrogate
     expect(polluted).toContain('\\ud83d');
