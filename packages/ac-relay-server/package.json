@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "哑中继服务器：房间制密文帧转发（零业务理解、零持久化、防滥用限额）——remote-client-relay-plan §4.3 的实现",
+  "description": "哑中继服务器：房间制密文帧转发（零业务理解、零持久化、防滥用限额；正本：docs/design/platform/remote-client-relay-plan.md）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

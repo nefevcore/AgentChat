@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Agent 注册中心（ctx.agents）：Agent 是数据不是插件；插件行注册随 fiber 自动回收，数据注册可手动撤。前端半边 = ac-client-ui-agents 独立 UI 行（M27.1，D19 改裁——本行回归纯后端）",
+  "description": "Agent 注册中心（ctx.agents）：Agent 是数据不是插件；插件行注册随 fiber 自动回收，数据注册可手动撤。前端半边 = ac-client-ui-agents 独立 UI 行，本行纯后端",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

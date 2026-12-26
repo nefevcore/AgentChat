@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "待办清单（ctx.todos）：会话桶工作清单（write 全量重写 / read 查看；pending/in_progress/completed 三态）+ todo 工具；状态经消息面到达模型（不改写 system——KV cache 友好）；持久化 agentStore entry 'todo'（桶键 = conversationId ?? agentId）。前端半边 = ac-client-ui-todo 独立 UI 行（M27.1，D19 改裁——本行回归纯后端）",
+  "description": "待办清单（ctx.todos）：会话桶工作清单（write 全量重写 / read 查看；pending/in_progress/completed 三态）+ todo 工具；状态经消息面到达模型（不改写 system——KV cache 友好）；持久化 agentStore entry 'todo'（桶键 = conversationId ?? agentId）。前端半边 = ac-client-ui-todo 独立 UI 行，本行纯后端",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
