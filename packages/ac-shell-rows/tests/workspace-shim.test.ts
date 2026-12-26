@@ -1,5 +1,5 @@
 // ============================================================
-// WorkspaceShim 沙箱消费面单测（cr-614）：会话挂载工作区即基准+授予、
+// WorkspaceShim 沙箱消费面单测：会话挂载工作区即基准+授予、
 // settings security.allowedPaths 并出——主线 ac-workspace 同语义。
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
@@ -10,7 +10,7 @@ import { Context } from '@agentchat/cordis';
 import { WorkspaceShim, AgentsShim } from '../src/shims.ts';
 import { writeAgentConfig, writeAgentPatchV3At, writePluginConfigAt, addShare, removeShare, pickLayered, settingLayers } from 'ac-agents-core';
 
-// cr-755：影子形态 config 物化在 children 嵌套域——get 顶层缺席须回落
+// 影子形态 config 物化在 children 嵌套域——get 顶层缺席须回落
 // （否则 tags 丢失 → run_code SDK 投影空）。
 
 const ROOT = path.resolve('sandbox/workspace-shim-test-' + process.pid);
@@ -18,12 +18,12 @@ const WS_DIR = path.resolve(ROOT, 'proj'); // 模拟外挂工作区目录
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 function seed(conv: string, wsId: string | null): void {
-  // cr-998：会话元数据单源 meta/sessions/<conv>.json（viewer 旧位退役）
+  // 会话元数据单源 meta/sessions/<conv>.json
   fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', conv + '.json'), JSON.stringify({ id: conv, workspaceId: wsId }), 'utf-8');
 }
 
-describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
+describe('WorkspaceShim 沙箱消费面', () => {
   it('会话挂载工作区：sandboxWorkdir 基准 = 工作区根；sandboxAllowedPaths 并入根', () => {
     fs.mkdirSync(WS_DIR, { recursive: true });
     fs.mkdirSync(path.join(ROOT), { recursive: true });
@@ -34,14 +34,14 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.conversationWorkspaceRoot('conv-a')).toBe(WS_DIR);
     // 挂载即基准（主线同语义——bash cwd / 相对路径锚指向工作区根）
     expect(shim.sandboxWorkdir('neko', 'conv-a')).toBe(WS_DIR);
-    // 无会话 = 专用空间回落（cr-754：首触懒建——主线 ensureAgentWorkdir
-    // 同构，无人物化目录的 Agent 不再得到幻影基准）；无身份 = 数据根
+    // 无会话 = 专用空间回落（首触懒建——主线 ensureAgentWorkdir
+    // 同构，无物化目录的 Agent 得不到幻影基准）；无身份 = 数据根
     expect(shim.sandboxWorkdir('neko')).toBe(path.join(ROOT, 'files', 'neko'));
     expect(fs.existsSync(path.join(ROOT, 'files', 'neko'))).toBe(true);
     expect(shim.sandboxAllowedPaths('neko', 'conv-a')).toEqual([WS_DIR]);
   });
 
-  it('cr-1654 共享授予并入允许根：A 共享 → B 的 sandboxAllowedPaths 含该根；撤销即时生效；A 自己不并', () => {
+  it('共享授予并入允许根：A 共享 → B 的 sandboxAllowedPaths 含该根；撤销即时生效；A 自己不并', () => {
     fs.mkdirSync(path.join(ROOT), { recursive: true });
     const shared = path.join(ROOT, 'agents', 'alpha', 'space');
     fs.mkdirSync(shared, { recursive: true });
@@ -58,10 +58,10 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.sandboxAllowedPaths('beta', undefined)).toEqual([]);
   });
 
-  it('cr-627 宿主 owning 写者真实形态：workspaces.json 顶层数组（非包装对象）', () => {
-    // ac-host-rows workspaces.ts 写的是裸数组——此前读面只认 {workspaces:[...]}
-    // 包装形态，恒不命中 = conversationWorkspaceRoot 恒 null（工作区技能/
-    // 沙箱授予断链根因）。两形态都必须解析成功。
+  it('宿主 owning 写者真实形态：workspaces.json 顶层数组（非包装对象）', () => {
+    // ac-host-rows workspaces.ts 写的是裸数组；旧测试数据仍是 {workspaces:[...]}
+    // 包装形态。两种形态都必须解析成功——只认一种会令 conversationWorkspaceRoot
+    // 恒 null（工作区技能 / 沙箱授予断链）。
     fs.mkdirSync(WS_DIR, { recursive: true });
     fs.mkdirSync(path.join(ROOT), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'workspaces.json'),
@@ -74,7 +74,7 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
   });
 
   it('未挂载会话 + settings security.allowedPaths 并出面（真 agents 垫片链）', () => {
-    // cr-1036 批3：身份 fixture 走 v3 写口（config.json 读窗退役；cr-1082 起 access 不再落盘）
+    // 身份 fixture 走 v3 写口（access 字段不落盘）
     writeAgentConfig(ROOT, {
       id: 'neko', model: 'mock',
       settings: { security: { allowedPaths: ['C:\\data\\a', '', 42] } },
@@ -89,8 +89,8 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.conversationWorkspaceRoot('../escape')).toBeNull();
   });
 
-  // cr-1561：壳垫片 settingsOf 补全局层——此前恒 undefined（全局默认层在壳侧
-  // 从未生效），主线 AgentsService.settingsOf 同形（全局打底、Agent 覆盖）。
+  // 壳垫片 settingsOf 带全局层，主线 AgentsService.settingsOf 同形
+  // （全局打底、Agent 覆盖）。
   it('AgentsShim.settingsOf 全局层接通：config 行在场 = 全局 ∪ Agent；缺席 = 差异层直读', () => {
     writeAgentConfig(ROOT, { id: 'layered', model: 'mock', settings: { timers: { timezone: 'Agent TZ' } } });
     const ctx = new Context();
@@ -118,10 +118,10 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.sandboxAllowedPaths('neko', 'conv-none')).toEqual([]);
   });
 
-  // cr-758 显式 workdir 层：主线 ac-workspace 同序第二层——Agent 级 settings.
-  // security.workdir（同壳任务经 conv.effectiveConfigOf 快照合成，cr-1380 A1）
-  // 经此层生效。（cr-755 子域回落面与 cr-1396 E2 铸子路径一并退役。）
-  it('cr-758 显式 settings security.workdir：非挂载会话基准 = workdir（层序：挂载 > workdir > 专用空间）', () => {
+  // 显式 workdir 层：主线 ac-workspace 同序第二层——Agent 级 settings.
+  // security.workdir（同壳任务经 conv.effectiveConfigOf 快照合成）
+  // 经此层生效。
+  it('显式 settings security.workdir：非挂载会话基准 = workdir（层序：挂载 > workdir > 专用空间）', () => {
     const WS2 = path.resolve(ROOT, 'proj2'); // 第二工作区（层序判别用）
     fs.mkdirSync(WS_DIR, { recursive: true });
     fs.mkdirSync(WS2, { recursive: true });
@@ -156,10 +156,10 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.sandboxAllowedPaths('neko', 'conv-c')).toEqual([]);
   });
 
-  // cr-1279：媒体物化读面——ac-llm-pool 的 workspaceMediaResolver 调
-  // ws.resolveFile(ref)；垫片此前无该方法 → 每个 workspace 引用恒不可
-  // 物化 → 图片一律降级「[图片无法加载: …]」（多模态整链最后断点）。
-  it('cr-1279 resolveFile：相对/绝对双形态命中，越界与缺失照抛', () => {
+  // 媒体物化读面——ac-llm-pool 的 workspaceMediaResolver 调
+  // ws.resolveFile(ref)；垫片缺该方法 → 图片一律降级
+  // 「[图片无法加载: …]」。
+  it('resolveFile：相对/绝对双形态命中，越界与缺失照抛', () => {
     const rel = path.join('files', 'neko', '_tmp', 'a.png');
     fs.mkdirSync(path.dirname(path.join(ROOT, rel)), { recursive: true });
     fs.writeFileSync(path.join(ROOT, rel), Buffer.from([0x89, 0x50]));
@@ -168,7 +168,7 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     const abs = path.join(ROOT, rel);
     // ① workspace 相对形态（files/<id>/_tmp/x.png）
     expect(shim.resolveFile(rel)).toBe(abs);
-    // ② 绝对形态（cr-22 上传 absPath 主形态）
+    // ② 绝对形态（上传 absPath 主形态）
     expect(shim.resolveFile(abs)).toBe(abs);
     // ③ 大小写不同（win32 盘面惯例）仍命中——返回可读路径，拼写随输入
     if (process.platform === 'win32') expect(shim.resolveFile(abs.toUpperCase()).toLowerCase()).toBe(abs.toLowerCase());
@@ -185,9 +185,9 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(shim.resolveFile(mounted)).toBe(mounted);
   });
 
-  // cr-1803：设置分层工作区层读口——登记条目 settings 经 ac-ledger 纯读面单源
+  // 设置分层工作区层读口——登记条目 settings 经 ac-ledger 纯读面单源
   //（与宿主 workspace 薄面同形；读取器经 ctx.workspace 软取）
-  it('cr-1803 conversationSettings / conversationUnit：挂载会话 → 条目 settings；未挂载 / 无设置 / 非法键 = undefined', () => {
+  it('conversationSettings / conversationUnit：挂载会话 → 条目 settings；未挂载 / 无设置 / 非法键 = undefined', () => {
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'),
       JSON.stringify([{ id: 'ws-s', name: '项目', path: WS_DIR, createdAt: 't', updatedAt: 't', settings: { 'shell-tools': { defaultTimeout: 5000 } } }]), 'utf-8');
@@ -208,11 +208,11 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
       .toEqual({ value: 5000, layer: '工作区设置（conv-s 挂载工作区 settings.shell-tools.defaultTimeout）' });
   });
 
-  // cr-1811：AgentsShim.settingsOf 第三参 conversationId = 工作区层——cr-1803 只把
-  // W 层接进读取器 chain/unit，settingsOf 口（memory / skill / mcp / persona /
-  // datetime… 单层消费点）看不到 UI 写入的工作区设置。合成序同读取器：全局打底
-  // → W 覆盖 → Agent 覆盖；无会话键 / 未挂载 = 该层空（cr-1561 两层行为不变）。
-  it('cr-1811 AgentsShim.settingsOf 工作区层：第三参 conversationId → 全局 ∪ W ∪ Agent；无会话键 / 未挂载 = 两层行为不变', () => {
+  // AgentsShim.settingsOf 第三参 conversationId = 工作区层：settingsOf 口
+  // （memory / skill / mcp / persona / datetime… 单层消费点）与读取器
+  // chain/unit 同看 W 层。合成序同读取器：全局打底 → W 覆盖 → Agent 覆盖；
+  // 无会话键 / 未挂载 = 该层空。
+  it('AgentsShim.settingsOf 工作区层：第三参 conversationId → 全局 ∪ W ∪ Agent；无会话键 / 未挂载 = 两层行为不变', () => {
     writeAgentConfig(ROOT, { id: 'layered', model: 'mock', settings: { timers: { timezone: 'Agent TZ' } } });
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'),
@@ -229,7 +229,7 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     expect(ctx.agents.settingsOf('layered', 'timers', 'conv-s')).toEqual({ timezone: 'Agent TZ', holidays: ['1-1'] });
     // W 压过全局层
     expect(ctx.agents.settingsOf('layered', 'memory', 'conv-s')).toEqual({ depth: 9 });
-    // 无会话键 / 未挂载会话（登记缺席）= cr-1561 两层行为不变
+    // 无会话键 / 未挂载会话（登记缺席）= 该层空
     expect(ctx.agents.settingsOf('layered', 'memory')).toEqual({ depth: 3 });
     expect(ctx.agents.settingsOf('layered', 'memory', 'conv-n')).toEqual({ depth: 3 });
     // 未知 id = 无 Agent 层：全局 ∪ W
@@ -240,11 +240,11 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
     });
   });
 
-  // cr-1971：同壳子会话继承父会话挂载——spawn_subagent 开的 uuid 会话没有
+  // 同壳子会话继承父会话挂载——spawn_subagent 开的 uuid 会话没有
   // meta/sessions 条目，自身查不到挂载时按 agents/<agentId>/sessions/<cid>/
   // session.json（origin='subagent' + replyConversation）逐级向发起会话取
   // 挂载根；两面同愈（sandboxWorkdir 基准 + sandboxAllowedPaths 允许根）。
-  describe('cr-1971 同壳子会话继承父挂载', () => {
+  describe('同壳子会话继承父挂载', () => {
     const WS2 = path.resolve(ROOT, 'proj2');
     /** 同壳任务会话快照（spawnInProcess writeSessionSnapshot 的落盘词形） */
     const seedLink = (agentId: string, id: string, link: Record<string, unknown>): void => {
@@ -316,11 +316,11 @@ describe('WorkspaceShim 沙箱消费面（cr-614）', () => {
       expect(shim.conversationWorkspaceRoot('c24', 'neko')).toBe(WS_DIR);
     });
   });
-  // cr-1974：会话快照 workdir 层——spawn 快照的锚点（sessions/<cid>/session.json workdir）
-  // 此前只经 conv.effectiveConfigOf 合成进 run 装配 config，垫片 sandboxWorkdir /
-  // sandboxAllowedPaths 读盘上 Agent 配置看不到 → fs 工具基准落回 files/<id>。层序：
-  // 挂载 > 快照 > 显式 settings.security.workdir > files/<id>；基准与允许根同源。
-  describe('cr-1974 会话快照 workdir 层', () => {
+  // 会话快照 workdir 层——spawn 快照的锚点（sessions/<cid>/session.json workdir）。
+  // 它只经 conv.effectiveConfigOf 合成进 run 装配 config，垫片 sandboxWorkdir /
+  // sandboxAllowedPaths 读盘上 Agent 配置看不到 → fs 工具基准落回 files/<id>。
+  // 层序：挂载 > 快照 > 显式 settings.security.workdir > files/<id>；基准与允许根同源。
+  describe('会话快照 workdir 层', () => {
     const WS2 = path.resolve(ROOT, 'proj2');
     /** 会话快照表（conversation.readSessionSnapshot 语义：缺席 = undefined） */
     const snaps = new Map<string, Record<string, unknown>>();

@@ -1,5 +1,5 @@
 // ============================================================
-// 壳内插件开发行单测（cr-553；cr-866 即时执行形态）：三工具注册 +
+// 壳内插件开发行单测（即时执行形态）：三工具注册 +
 // register 会话级装载全链（ctx.plugin 真装载 + 装载即时生效）+
 // unregister 两档。数据根恒 sandbox（红线）。
 // ============================================================
@@ -13,7 +13,7 @@ const ROOT = path.resolve('sandbox', 'test-plugin-dev-' + process.pid);
 const AGENT = 'creator-1';
 
 /** tools 基座桩（本行 inject [tools]）——主线 ac-tools 最小面
- * （cr-1022 批2：listWithOwner 归属面——注册方 fiber 名即 owner） */
+ * （listWithOwner 归属面——注册方 fiber 名即 owner） */
 interface ToolDef { name: string; description?: string; parameters?: unknown; execute?: (args: unknown, call?: unknown) => Promise<unknown> }
 class StubToolsService extends Service {
   readonly tools = new Map<string, ToolDef & { owner: string }>();
@@ -103,7 +103,7 @@ afterEach(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
-describe('壳内插件开发行（cr-553 / cr-866 即时执行）', () => {
+describe('壳内插件开发行（即时执行）', () => {
   it('三工具在册（register/install/unregister_plugin）', async () => {
     const h = await boot();
     expect([...h.tools.tools.keys()].sort()).toContain('install_plugin');

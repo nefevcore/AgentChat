@@ -1,13 +1,12 @@
 // ============================================================
-// config.ts —— inbound 配置面（§8）：全局判定职位块 + 通道清单
+// config.ts —— inbound 配置面：全局判定职位块 + 通道清单
 //
 // 行 config = 全局 reception 块（判定者 / 工具面 / 工作区 / 时区——一个职位
-// 一份，cr-1899）+ 通道定义（入口属性）与默认值；全局开关 settings.inbound.enabled；
-// 凭据一律走凭据服务（credentialsRef），不落明文（相对桥接读 push.json
-// 的实质改进——P2 先支持 env: 形态，凭据服务接入待 P3）。
+// 一份）+ 通道定义（入口属性）与默认值；全局开关 settings.inbound.enabled；
+// 凭据一律走凭据服务（credentialsRef），不落明文（目前只支持 env: 形态）。
 // 非法通道 fail-soft 跳过（单通道坏不拖全行）——与 fs-source 同口径；全局块
 // 缺席 / agentId 非法 → reception undefined（行侧全部通道拒启，fail-closed）。
-// 退役键（通道级判定者 / 工具面 / 工作区 / 时区 / userIsolation）解析期列诊断
+// 通道级不生效键（判定者 / 工具面 / 工作区 / 时区 / userIsolation）解析期列诊断
 // ——调用方告警，不静默（防「配了以为生效」）。
 // ============================================================
 import { normalizeCustody, type CustodyConfig } from './custody.ts';
@@ -18,10 +17,10 @@ import { SYSTEM_ADAPTER_ID, SYSTEM_SENDER_ID } from './system-adapter.ts';
  *
  * 生效字段（dispatch 消费，显式参数优先、模板补缺）：
  *   approval · workspace · agent · digest · outputLimit · model
- *   （model = 新会话的模型覆写，cr-1902：随派活信封 meta 跨壳落会话快照
+ *   （model = 新会话的模型覆写：随派活信封 meta 跨壳落会话快照
  *   ——模板级模型选择；连接 / 清单校验在派发闸③，见 service.modelProblem）
  * 未实现字段（tools/levels——解析保留但 dispatch fail-loud 拒绝，防
- * 「配了以为生效」的静默陷阱，cr-1457 观察项收口）：
+ * 「配了以为生效」的静默陷阱）：
  *   tools · levels
  *
  * invalid/unsupported/unknown 是**解析期诊断**：字段在场但类型/词形不对、
@@ -53,7 +52,7 @@ export interface RouteTemplate {
 const TEMPLATE_KEYS = new Set([
   'model', 'approval', 'tools', 'levels', 'workspace', 'agent', 'target', 'digest', 'outputLimit',
 ]);
-/** 解析保留但 dispatch 拒绝的未实现键（cr-1457：RouteTemplate「半物化」收口） */
+/** 解析保留但 dispatch 拒绝的未实现键 */
 const TEMPLATE_UNSUPPORTED = ['tools', 'levels'] as const;
 
 function parseTemplate(t: Record<string, unknown>): RouteTemplate {
@@ -121,29 +120,29 @@ function parseTemplate(t: Record<string, unknown>): RouteTemplate {
 }
 
 /**
- * 全局判定职位块（cr-1899：判定者是职位不是 Agent——一个职位一份；通道只带入口属性）。
- * 原通道级 receptionAgentId / receptionTools / receptionWorkspace / timezone 上提至此。
+ * 全局判定职位块（判定者是职位不是 Agent——一个职位一份；通道只带入口属性）。
+ * 通道级同名字段（receptionAgentId / receptionTools / receptionWorkspace / timezone）
+ * 一律解析期进诊断、值被忽略。
  */
 export interface ReceptionConfig {
   /** 判定 Agent id（可热切换——重校验通过即重登记） */
   agentId: string;
   /**
-   * 判定会话工具面（cr-1437 前台能力面固化；cr-1914 补 session_digest）：
-   * 缺省前台工具族。经首投
+   * 判定会话工具面（缺省前台工具族，含 session_digest）：经首投
    * 信封 meta.tools 固化会话快照——判定会话的工具面恒为此清单，与入住
    * Agent 行集无关（effectiveConfigOf 合成覆写）。低权判据：配置在场
-   * 且清单不含工作类工具 → 判定 Agent 行集低权要求豁免（§5.1 扩展）。
+   * 且清单不含工作类工具 → 判定 Agent 行集低权要求豁免。
    */
   tools?: string[];
   /**
-   * 判定会话挂靠工作区（cr-1451）：手册 skill 放该工作区约定目录（skills/ 或
+   * 判定会话挂靠工作区：手册 skill 放该工作区约定目录（skills/ 或
    * .claude/skills/）——skill 跟工作区走，与入住 Agent 无关：换判定 Agent 不丢手册；
    * 同时该工作区也约束判定会话的沙箱允许根。
    */
   workspace?: string;
   /**
-   * 时区（cr-1454 时序标注）：判定读面时间戳的格式化时区。缺省沿用
-   * settings〔timers〕.timezone（与 ac-datetime / timer 同词源，cr-1053），
+   * 时区：判定读面时间戳的格式化时区。缺省沿用
+   * settings〔timers〕.timezone（与 ac-datetime / timer 同词源），
    * 再缺省 Asia/Shanghai。不用进程本地 TZ——宿主与壳环境可能不同。
    */
   timezone?: string;
@@ -153,8 +152,8 @@ export interface InboundChannelConfig {
   id: string;
   /**
    * 适配器 id——取值 = inbound 注册面已注册的 id（内置 qqbot / webui / system——system =
-   * 系统内部源的虚拟通道：告警枢轴经 deliverSystem 入站，无连接无出向，cr-2015；第三方经插件
-   * provides.inboundAdapters 声明 + 宿主面注册，cr-1913）。未知 id：boot 期 fail-loud，
+   * 系统内部源的虚拟通道：告警枢轴经 deliverSystem 入站，无连接无出向；第三方经插件
+   * provides.inboundAdapters 声明 + 宿主面注册）。未知 id：boot 期 fail-loud，
    * 热更期 error + 通道跳过；文案指路「装提供该适配器的插件」。
    */
   adapter: string;
@@ -165,12 +164,12 @@ export interface InboundChannelConfig {
   receptionTimeoutMs: number;
   /** 分派任务过期（缺省 30min） */
   pendingTimeoutMs: number;
-  /** 单条出向消息上限（缺省 1400——QQ 实测） */
+  /** 单条出向消息上限（缺省 1400——QQ 单条限制） */
   maxReplyChars: number;
   /** 单 pending 内 reply 工具次数上限（缺省 5） */
   maxRepliesPerPending: number;
   /**
-   * 出口（cr-1908）——与入口（adapter / allowFrom）对等的通道属性：
+   * 出口——与入口（adapter / allowFrom）对等的通道属性：
    *   · 缺省 = 按适配器能力：实现了 send → self（回本通道来源 openid）；未实现 → none
    *   · false = none：无出口——出向（终稿 / reply / 告知）只落通信卷，不发送、不积压、不补发
    *   · { channel, openid } = redirect：出向转送到另一通道的固定收件人（主动消息——来源通道的被动锚
@@ -181,45 +180,45 @@ export interface InboundChannelConfig {
   credentialsRef?: string;
   /** 内联凭据（测试/开发用；生产走 credentialsRef） */
   credentials?: { appId: string; clientSecret: string };
-  /** 工作区挂靠可选面（cr-1448）：dispatch new 可带 workspace 参数——运营者
+  /** 工作区挂靠可选面：dispatch new 可带 workspace 参数——运营者
    *  在此列出可用工作区 id（判定提示会展示给判定者；未配置 = 不提供选择）。
    *  与 WebUI 发起会话时选工作区同一条链（session.json workspaceId）。 */
   workspaceMenu?: string[];
   /**
-   * 合并投递窗口（cr-1455，毫秒；缺省 1200，0 = 关闭合并）。同通道窗口内
+   * 合并投递窗口（毫秒；缺省 1200，0 = 关闭合并）。同通道窗口内
    * 到达的多条消息合并为一次判定投递——减少判定 run 次数与上下文增长。
    */
   mergeWindowMs?: number;
   /** 单次合并上限（条；缺省 5）——合并不得自己制造超长正文 */
   mergeMax?: number;
   /**
-   * 终稿回用户模式（cr-1491）：'always'（缺省）= pending 收束恒投判定会话结束
+   * 终稿回用户模式：'always'（缺省）= pending 收束恒投判定会话结束
    * 通知，判定者 read_conversation 自读 worker 会话后按终稿长短分流（短直发/
-   * 长摘要）reply 回用户；'explicit' = 仅 dispatch{digest:true} 触发（cr-1450
-   * 旧语义，判定者按任务自选）；'off' = 终稿直发（最原始行为，无摘要层）。
+   * 长摘要）reply 回用户；'explicit' = 仅 dispatch{digest:true} 触发（判定者
+   * 按任务自选）；'off' = 终稿直发（无摘要层）。
    */
   digestMode?: 'off' | 'explicit' | 'always';
   /**
-   * 任务账开关（cr-1599 B1，tickets-plan §3.7）：缺省开。false = 不加载账、不写
-   * meta/inbound-tickets.json、判定输入无任务段（B2 起）、inbound/tickets 返回
-   * disabled——IM 链路不变（账是增强不是依赖，架构档 P8）。未配置 = 开。
+   * 任务账开关：缺省开。false = 不加载账、不写
+   * meta/inbound-tickets.json、判定输入无任务段、inbound/tickets 返回
+   * disabled——IM 链路不变（账是增强不是依赖）。未配置 = 开。
    */
   ticketLedger?: { enabled: boolean };
   /**
-   * 任务看护（cr-1603 B4，tickets-plan §3.5）：enabled 缺省开；loopRepeats（循环判据阈值，缺省 3）/
-   * budgetTokens（票跨轮累计 token 观测阈值，**缺省 0 = 不限**——cr-1608：任务中断成本 > 超量
+   * 任务看护：enabled 缺省开；loopRepeats（循环判据阈值，缺省 3）/
+   * budgetTokens（票跨轮累计 token 观测阈值，**缺省 0 = 不限**——任务中断成本 > 超量
    * token 成本，缺省不判越线不介入；显式正值也只登记越线 + 日志，不投信不终止）/ thinkingMs
-   * （模型调用相位超时，缺省 10 分钟）/ queuedMs（派活排队未起 run 的超时，缺省 10 分钟；cr-1613
-   * 起按壳状态镜像的相位判，账本写入时长判据退役）。数值 0 = 关闭该检测；未配置 = 全缺省。
+   * （模型调用相位超时，缺省 10 分钟）/ queuedMs（派活排队未起 run 的超时，缺省 10 分钟；
+   * 相位判据见 custody.judgePhase）。数值 0 = 关闭该检测；未配置 = 全缺省。
    * 解析即归一（normalizeCustody）。
    */
   custody?: CustodyConfig;
   route: {
-    /** 缺省路由（判定可推翻——缺省非规则） */
+    /** 缺省路由（判定者可按需覆盖——缺省非规则） */
     defaultTarget?: { pair?: string; new?: string; template?: string };
     /** 目标白名单：'*' = 全量 */
     allowedTargets: '*' | string[];
-    /** 档位上限（缺省 allow-sandbox——§6.2 IM 源） */
+    /** 档位上限（缺省 allow-sandbox——IM 源上限） */
     maxApprovalTier: string;
     templates: Record<string, RouteTemplate>;
   };
@@ -229,11 +228,11 @@ export interface InboundConfig {
   /** 全局判定职位；undefined = 块缺席 / agentId 非法（行侧全部通道拒启，fail-closed） */
   reception: ReceptionConfig | undefined;
   channels: InboundChannelConfig[];
-  /** 解析期诊断（退役键在场等——调用方告警，不静默；cr-1899） */
+  /** 解析期诊断（不生效键在场等——调用方告警，不静默） */
   diagnostics: string[];
 }
 
-/** 通道级已退役键（cr-1899：判定者属性上提全局块）——在场即列诊断、值被忽略 */
+/** 通道级不生效键（判定者属性在全局块）——在场即列诊断、值被忽略 */
 const RETIRED_CHANNEL_KEYS = ['receptionAgentId', 'receptionTools', 'receptionWorkspace', 'timezone', 'userIsolation'] as const;
 /** 全局块已知键（未列出的键进诊断——拼写错误不静默） */
 const RECEPTION_KEYS = new Set(['agentId', 'tools', 'workspace', 'timezone']);
@@ -256,7 +255,7 @@ const strList = (v: unknown): string[] | undefined => (Array.isArray(v)
 /** 全局判定职位块解析：缺席 / agentId 非法 → undefined + 诊断；未知键进诊断 */
 function parseReception(raw: unknown, diagnostics: string[]): ReceptionConfig | undefined {
   if (raw === undefined) {
-    diagnostics.push('全局块 inbound.reception 缺席——判定职位不可用，全部通道拒启（cr-1899：通道级 receptionAgentId 已退役，请配置 inbound.reception.agentId）');
+    diagnostics.push('全局块 inbound.reception 缺席——判定职位不可用，全部通道拒启（请配置 inbound.reception.agentId）');
     return undefined;
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -296,12 +295,12 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     const id = str(c.id);
     const adapter = str(c.adapter);
     if (id === undefined || adapter === undefined) continue;
-    // cr-1899：退役键在场即告警并列键——值被忽略，判定者属性一律取全局块
+    // 不生效键在场即告警并列键——值被忽略，判定者属性一律取全局块
     const retired = RETIRED_CHANNEL_KEYS.filter((k) => c[k] !== undefined);
     if (retired.length > 0) {
-      diagnostics.push('通道 ' + id + ' 的退役键被忽略：' + retired.join(', ') + '（判定者 / 工具面 / 工作区 / 时区已上提为全局块 inbound.reception；userIsolation 已退役——cr-1899）');
+      diagnostics.push('通道 ' + id + ' 的退役键被忽略：' + retired.join(', ') + '（判定者 / 工具面 / 工作区 / 时区请配置在全局块 inbound.reception；userIsolation 无替代配置，删掉即可）');
     }
-    // 白名单 fail-closed（空 = 全拒）。system 通道（cr-2015）入口封闭——只有宿主内部源会从它进来，
+    // 白名单 fail-closed（空 = 全拒）。system 通道入口封闭——只有宿主内部源会从它进来，
     // allowFrom 缺席即取 ['system']（运营者不必写咒语；显式配置则以配置为准）
     const allowFrom = strList(c.allowFrom) ?? (adapter === SYSTEM_ADAPTER_ID ? [SYSTEM_SENDER_ID] : []);
     const workspaceMenu = strList(c.workspaceMenu);
@@ -311,7 +310,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ? Math.min(20, Math.floor(c.mergeMax)) : undefined;
     const digestMode = c.digestMode === 'off' || c.digestMode === 'explicit' || c.digestMode === 'always'
       ? c.digestMode : undefined;
-    // 出口（cr-1908）：只认 false / { channel, openid }；非法或指向自身 → 诊断 + 跳过通道（fail-closed——
+    // 出口：只认 false / { channel, openid }；非法或指向自身 → 诊断 + 跳过通道（fail-closed——
     // 「配了以为转送、实际回本通道」的静默陷阱比拒启危险；self 出口不需要配置）
     let egress: InboundChannelConfig['egress'];
     if (c.egress === false) {
@@ -321,24 +320,24 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       const egressChannel = str(e.channel);
       const egressOpenid = str(e.openid);
       if (egressChannel === undefined || egressOpenid === undefined) {
-        diagnostics.push('通道 ' + id + ' 的 egress 需 { channel, openid }——通道跳过（cr-1908）');
+        diagnostics.push('通道 ' + id + ' 的 egress 需 { channel, openid }——通道跳过');
         continue;
       }
       if (egressChannel === id) {
-        diagnostics.push('通道 ' + id + ' 的 egress 指向自身通道——self 出口请删 egress、无出口配 false（通道跳过，cr-1908）');
+        diagnostics.push('通道 ' + id + ' 的 egress 指向自身通道——self 出口请删 egress、无出口配 false（通道跳过）');
         continue;
       }
       egress = { channel: egressChannel, openid: egressOpenid };
     } else if (c.egress !== undefined && c.egress !== null) {
-      diagnostics.push('通道 ' + id + ' 的 egress 非法（只认 false 或 { channel, openid }）——通道跳过（cr-1908）');
+      diagnostics.push('通道 ' + id + ' 的 egress 非法（只认 false 或 { channel, openid }）——通道跳过');
       continue;
     }
-    // 任务账开关（cr-1599）：配置了对象才落键；enabled 非布尔按缺省开（fail-soft）
+    // 任务账开关：配置了对象才落键；enabled 非布尔按缺省开（fail-soft）
     const tl = c.ticketLedger;
     const ticketLedger = tl !== null && typeof tl === 'object' && !Array.isArray(tl)
       ? { enabled: (tl as Record<string, unknown>).enabled !== false }
       : undefined;
-    // 看护配置（cr-1603）：配置了对象才落键（归一在 custody.ts）；缺省在 service 用点取
+    // 看护配置：配置了对象才落键（归一在 custody.ts）；缺省在 service 用点取
     const custody = c.custody !== null && typeof c.custody === 'object' && !Array.isArray(c.custody)
       ? normalizeCustody(c.custody) : undefined;
     const r = c.route !== null && typeof c.route === 'object' ? (c.route as Record<string, unknown>) : {};

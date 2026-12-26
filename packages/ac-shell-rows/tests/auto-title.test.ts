@@ -1,7 +1,7 @@
 // ============================================================
-// auto-title.test.ts —— 壳侧会话命名行（cr-672）：首步后 LLM 概括 →
+// auto-title.test.ts —— 壳侧会话命名行：首步后 LLM 概括 →
 // 标题请求信封 → 邮局（本测监听真 ipc，帧捕获断言）；幂等 / 回落 / 无邮局
-// 三面。cr-1179：会话键闸（uuid 形 singles 键才命名）。数据根恒 sandbox（红线）。
+// 三面。会话键闸：uuid 形 singles 键才命名。数据根恒 sandbox（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -13,7 +13,7 @@ import { socketPathFor, type Envelope } from 'ac-envelope-core';
 
 const ROOT = path.resolve('sandbox', 'test-auto-title-' + process.pid);
 
-// singles 键恒 uuid 形（cr-1179 闸后非此形直接不挂账——uuid 负例在「非用户会话」用例）
+// singles 键恒 uuid 形（闸后非此形直接不挂账——uuid 负例在「非用户会话」用例）
 
 interface ChatCall { model: string; messages: Array<{ role: string; content: string }>; [key: string]: unknown }
 
@@ -21,7 +21,7 @@ class StubLlm extends Service {
   readonly calls: ChatCall[] = [];
   reply = '会话命名标题';
   fail = false;
-  /** 连接池路由面（cr-1981）：不在 known 集合的模型名 = 路由不到（抛错——真 LlmService.resolveProvider 的 NO_PROVIDER 形态）；undefined = 全部可路由 */
+  /** 连接池路由面：不在 known 集合的模型名 = 路由不到（抛错——真 LlmService.resolveProvider 的 NO_PROVIDER 形态）；undefined = 全部可路由 */
   known: ReadonlySet<string> | undefined;
   constructor(ctx: Context) { super(ctx, 'llm'); }
   resolveProvider(query: { model: string; provider?: string }): string {
@@ -61,7 +61,7 @@ const step = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
 
 const envelopeOf = (conversationId = '11111111-1111-4111-8111-111111111111'): Record<string, unknown> => ({ conversationId, sender: 'user', source: 'user' });
 
-// ── 设置层桩（cr-1981：标题模型三层取数经 settingLayers——agents.get(id).settings = Agent 差异层、
+// ── 设置层桩（标题模型三层取数经 settingLayers——agents.get(id).settings = Agent 差异层、
 //    config.get('settings') = 全局层、workspace.conversationSettings(cid) = 工作区层；形态同 permission-gate 门测）──
 class AgentsStub extends Service {
   settings: Record<string, Record<string, unknown>> = {};
@@ -98,7 +98,7 @@ async function boot(postOfficeAddress?: string, layers: Layers = {}) {
   if (layers.workspace !== undefined) { await mount(ctx.plugin(WorkspaceStub)); ((ctx as unknown as { workspace: WorkspaceStub }).workspace).byCid = layers.workspace; }
   const rowFiber = ctx.plugin(makeAutoTitleRow({ dataRoot: ROOT, agentId: 'alpha', ...(postOfficeAddress !== undefined ? { postOfficeAddress } : {}) }));
   await rowFiber;
-  fibers.unshift(rowFiber); // 释放序同改前：行先于服务桩
+  fibers.unshift(rowFiber); // 释放序：行先于服务桩
   expect(rowFiber.state).toBe(FiberStates.ACTIVE);
   const emit = (event: string, ...args: unknown[]): void => { (ctx.emit as unknown as (e: string, ...a: unknown[]) => void)(event, ...args); };
   return { ctx, llm: (ctx as unknown as { llm: StubLlm }).llm, emit, fibers };
@@ -108,7 +108,7 @@ async function dispose(fibers: Fiber[]): Promise<void> {
   for (const f of fibers) if (f.uid !== null) await f.dispose();
 }
 
-describe('壳侧会话命名行（cr-672）', () => {
+describe('壳侧会话命名行', () => {
   it('首步后生成：素材 = 首条用户消息 + Agent 首步思考 → 标题请求信封送达', async () => {
     const address = socketPathFor(ROOT, 'post-office');
     const frames: unknown[] = [];
@@ -125,7 +125,7 @@ describe('壳侧会话命名行（cr-672）', () => {
       expect(h.llm.calls).toHaveLength(1);
       expect(h.llm.calls[0]).toMatchObject({ model: 'mock', thinking: { type: 'disabled' }, reasoning_effort: 'none' });
       expect(h.llm.calls[0]!.messages[0]!.content).toContain('用户在继续 preview 轨的重建工作');
-      // 同代第二轮不再重算（已处置集合）
+      // 同代第二轮不重算（已处置集合）
       h.emit('loop/run-started', runRequest());
       h.emit('loop/after-step', 'alpha', step(), envelopeOf());
       await new Promise((r) => setTimeout(r, 100));
@@ -167,7 +167,7 @@ describe('壳侧会话命名行（cr-672）', () => {
       h.emit('loop/after-step', 'alpha', step(), envelopeOf('tester~tester'));
       h.emit('loop/run-started', runRequest({ conversationId: 'mech', meta: { 'archive-review': true } }));
       h.emit('loop/after-step', 'alpha', step(), envelopeOf('mech'));
-      // cr-1179：注入自会话/对桶键的 run 是 user source——键非 uuid 形即不挂账（title.set 必被宿主拒收）
+      // 注入自会话/对桶键的 run 是 user source——键非 uuid 形即不挂账（title.set 必被宿主拒收）
       h.emit('loop/run-started', runRequest({ conversationId: 'tester~tester' }));
       h.emit('loop/after-step', 'alpha', step(), envelopeOf('tester~tester'));
       h.emit('loop/run-started', runRequest({ conversationId: 'sub_run-code-1' }));
@@ -183,9 +183,9 @@ describe('壳侧会话命名行（cr-672）', () => {
     }
   });
 
-  // cr-1889（run-origin-vocabulary-plan §2.6 / H4）：命名判据改读会话身份 + 本轮说话人——
-  // task / inbound 会话恒静音（即便运营者在本轮说话）；机制轮（timer …）source=event 静音。
-  it('cr-1889：任务 / 判定会话恒静音（含运营者介入轮）；single 里的 timer 轮静音', async () => {
+  // 命名判据 = 会话身份 + 本轮说话人——task / inbound 会话恒静音（即便运营者在本轮说话）；
+  // 机制轮（timer …）source=event 静音。
+  it('任务 / 判定会话恒静音（含运营者介入轮）；single 里的 timer 轮静音', async () => {
     const address = socketPathFor(ROOT, 'po-cr1889');
     const frames: unknown[] = [];
     const server = await listenIpc(address, (frame) => { frames.push(frame); return { reqId: (frame as { reqId?: string }).reqId ?? '', ok: true, result: { applied: true } }; });
@@ -206,7 +206,7 @@ describe('壳侧会话命名行（cr-672）', () => {
     }
   });
 
-  it('cr-1889：存量 sessionOrigin=viewer 读侧同 direct——用户轮照常命名', async () => {
+  it('存量 sessionOrigin=viewer 读侧同 direct——用户轮照常命名', async () => {
     const address = socketPathFor(ROOT, 'po-cr1889-legacy');
     const frames: unknown[] = [];
     const server = await listenIpc(address, (frame) => { frames.push(frame); return { reqId: (frame as { reqId?: string }).reqId ?? '', ok: true, result: { applied: true } }; });
@@ -271,9 +271,9 @@ describe('壳侧会话命名行（cr-672）', () => {
   });
 });
 
-// cr-1981 / cr-1987：标题模型按声明单元 auto-title 三层解析（工作区 > Agent > 全局 > run 路由模型）；
-// 单元值是 `name@model` 引用串（cr-1987 改单键）；配置了的模型连接池解析不到 → warn + 回落会话模型
-describe('cr-1981 / cr-1987：标题模型三层解析', () => {
+// 标题模型按声明单元 auto-title 三层解析（工作区 > Agent > 全局 > run 路由模型）；
+// 单元值是 `name@model` 单键引用串；配置了的模型连接池解析不到 → warn + 回落会话模型
+describe('标题模型三层解析', () => {
   const CID = '88888888-8888-4888-8888-888888888888';
 
   async function office(name: string): Promise<{ address: string; server: IpcServer; frames: unknown[] }> {

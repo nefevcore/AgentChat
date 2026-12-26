@@ -1,5 +1,5 @@
 // ============================================================
-// aux-model.test.ts —— 辅助模型引用的纯解析（cr-1981 立；cr-1987 改 `name@model` 单键）：
+// aux-model.test.ts —— 辅助模型引用的纯解析（`name@model` 单键）：
 // 层序 工作区 > Agent > 全局 > run 路由模型；含 @ 却拆不完整 / 非对象单元 = 未配置。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -20,7 +20,7 @@ describe('auxModelOf：单元原值 → 模型引用（name@model 单键）', ()
     expect(auxModelOf({ model: 7 })).toBeUndefined();
   });
 
-  it('cr-1981 的 provider 独立字段已退役：盘上残留被忽略，只看 model；model 空串 / 非对象单元（字符串 / null / 数组 / 缺席）= 未配置', () => {
+  it('只看 model：provider 独立字段即使残留也被忽略；model 空串 / 非对象单元（字符串 / null / 数组 / 缺席）= 未配置', () => {
     expect(auxModelOf({ model: 'glm-flash', provider: 'pool-b' })).toEqual({ model: 'glm-flash' });
     expect(auxModelOf({ provider: 'pool-b' })).toBeUndefined();
     expect(auxModelOf({ model: '   ' })).toBeUndefined();

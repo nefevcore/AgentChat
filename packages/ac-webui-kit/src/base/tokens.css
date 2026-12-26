@@ -6,8 +6,8 @@
    约定：
    - 所有 UI 库组件只引用本文件的变量，禁止硬编码色值
    - 主题切换：html.dark / html.light（:root 为暗极缺省档）；色板轴 data-theme 只由主题包写入
-     （ac-client-ui-theme applyThemeClass），内置两极不占 id——选择器不留 nebula/aurora 分支（cr-2016）
-   - tint 一律取 --primary-* 档位或 rgba(var(--x-rgb), α)——禁 color-mix 直写与 α 散点（WebView 92 兼容，cr-170）
+     （ac-client-ui-theme applyThemeClass），内置两极不占 id——选择器不留 nebula/aurora 分支
+   - tint 一律取 --primary-* 档位或 rgba(var(--x-rgb), α)——禁 color-mix 直写与 α 散点（WebView 92 兼容）
    ============================================================ */
 
 /* ── 几何 / 字体 / 动效（主题无关） ── */
@@ -27,8 +27,8 @@
   --space-5: 20px;
   --space-6: 24px;
 
-  /* ── 字号 / 行高 / 控件尺寸（cr-121 比例尺收口——此前全仓 31 种字号并存、
-     控件高 28/32/38 混用；新样式只取下列档位，禁止就近取整） ── */
+  /* ── 字号 / 行高 / 控件尺寸（比例尺收口：下列档位是唯一刻度，不许多档并存，
+     新样式只取档位、禁止就近取整） ── */
   --fs-2xs: 10px;   /* 徽章 / mono 元信息 */
   --fs-xs: 11px;    /* 辅助说明 */
   --fs-sm: 12px;    /* 次要文本 / 小号控件 */
@@ -51,8 +51,8 @@
      大屏封顶 340px */
   --card-viewport-max: clamp(200px, 40vh, 340px);
 
-  /* 移动端安全区（cr-29）：tab 栏/输入卡贴手势条避让；viewport-fit=cover
-     生效前提下 env() 有值，否则 0px 兜底（桌面恒 0）。Phase③ 全面启用。 */
+  /* 移动端安全区：tab 栏/输入卡贴手势条避让；viewport-fit=cover
+     生效前提下 env() 有值，否则 0px 兜底（桌面恒 0）。 */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
@@ -62,16 +62,15 @@
     "Courier New", monospace;
 
 
-  /* ── 动效（cr-121）：一切时长经 --motion-scale 归一，全局 reduced-motion
-     兜底单源——此前 kit 内 14 处动画无一响应系统「减少动态效果」设置。
-     新增动画一律写 calc(Xs * var(--motion-scale)) ── */
+  /* ── 动效：一切时长经 --motion-scale 归一，全局 reduced-motion
+     兜底单源。新增动画一律写 calc(Xs * var(--motion-scale)) ── */
   --motion-scale: 1;
   --dur-fast: calc(0.12s * var(--motion-scale));
   --dur-base: calc(0.2s * var(--motion-scale));
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* ── 焦点环（唯一源·cr-121）：键盘可达控件一律取本组令牌，组件不得自建
-     outline 色值（此前 kit 内 0 条 :focus-visible，26 条散落业务面） ── */
+  /* ── 焦点环（唯一源）：键盘可达控件一律取本组令牌，组件不得自建
+     outline 色值 ── */
   --focus-ring: var(--primary);
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
@@ -79,14 +78,14 @@
   /* 开关滑块（双主题同值；令牌化以便主题 / 高对比模式覆盖） */
   --switch-knob: #ffffff;
 
-  /* 主色实底 hover 影（Button primary 专用；cr-170：随 tint border 档静态色派生） */
+  /* 主色实底 hover 影（Button primary 专用；随 tint border 档静态色派生） */
   --shadow-primary-hover: 0 6px 22px rgba(77, 85, 144, 0.32);
   /* 清单行 hover 微影 与 开关滑块影（row.css 配方专用） */
   --shadow-hover: 0 1px 3px rgba(0, 0, 0, 0.05);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.25);
 
-  /* ── diff 底色族（cr-1985 仅令牌化，色值不动）：增删行底 α0.18 / 行内变更区间
-     α0.3——ok/err 的 α 合成，主题随 *-rgb 走（DiffView 原 rgba 散点收口） ── */
+  /* ── diff 底色族：增删行底 α0.18 / 行内变更区间 α0.3——
+     ok/err 的 α 合成，主题随 *-rgb 走（DiffView 不自写 rgba 散点） ── */
   --diff-add-bg: rgba(var(--ok-rgb), 0.18);
   --diff-del-bg: rgba(var(--err-rgb), 0.18);
   --diff-add-mark: rgba(var(--ok-rgb), 0.3);
@@ -96,32 +95,32 @@
 /* ═══════════════ 深空 Nebula（默认 / html.dark） ═══════════════ */
 :root,
 html.dark {
-  color-scheme: dark; /* cr-252：原生控件（日期选择弹层等）随主题——nebula 是缺省暗档 */
+  color-scheme: dark; /* 原生控件（日期选择弹层等）随主题——nebula 是缺省暗档 */
   --bg-base: #1a1a1a;
-  /* 表面提亮 + 靛染（cr-138）：原三面同值 #2d2d2d，层级只靠 5% 顶缘高光；
-     提亮到 20/21 亮度档并带靛相——与底拉开 L*≈9 的可辨梯度 */
+  /* 表面提亮 + 靛染：surface/raised 提到 20/21 亮度档并带靛相——
+     与底拉开 L*≈9 的可辨梯度（三面同值时层级只靠 5% 顶缘高光） */
   --bg-surface: #323236;
   --bg-raised: #34343a;
-  /* 靛染收敛（cr-170）：hover 保色彩但锁 H276——cr-135 各面手工紫灰 H 不一，
-     叠出「紫灰粥」；饱和度归一到感知统一档 */
+  /* 靛染收敛：hover 保色彩但锁 H276——各面手工紫灰 H 不一会叠出「紫灰粥」，
+     饱和度归一到感知统一档 */
   --bg-hover: #252733;
-  /* 凹嵌面（cr-148）：静态「嵌入」元素底——计数徽章/内联代码/开关轨道/
-     软按钮/中性徽章/空态。与 bg-hover 同值（语义分离，视觉零变），
-     后续两侧可独立调值；hover/open 反馈仍用 bg-hover */
+  /* 凹嵌面：静态「嵌入」元素底——计数徽章/内联代码/开关轨道/
+     软按钮/中性徽章/空态。与 bg-hover 同值但语义分离（两侧可独立调值）；
+     hover/open 反馈仍用 bg-hover */
   --bg-inset: #27282b;
   /* 暗色层级：暗影投在 #1a1a1a 上不可见、加亮度又会压掉 primary 文字对比
-     （cr-138 后 primary #8b97ff on #323236 = 4.65 ≥ 4.5），分层 = 表面梯度 + 1px 顶缘高光 */
+     （primary #8b97ff on #323236 = 4.65 ≥ 4.5），分层 = 表面梯度 + 1px 顶缘高光 */
   --elev-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 
-  /* 提亮一档（cr-138）：#7c8cff→#8b97ff——表面提亮后主色跟进，四底矩阵 4.65+；
-     cr-135 的 S100 饱和度保持（HSL 231° S100%） */
+  /* 主色亮度：表面提亮后主色跟进到 #8b97ff，四底矩阵 4.65+；
+     保持 S100 饱和度（HSL 231° S100%） */
   --primary: #8b97ff;
   --primary-strong: #a8b0ff;
-  /* primary-strong 三元组（cr-121）：标签底色与 .tt-base 墨色用——
+  /* primary-strong 三元组：标签底色与 .tt-base 墨色用——
      primary 本体在 8% tint 底上只有 4.09，不足 4.5 */
   --primary-strong-rgb: 168, 176, 255;
-  /* 主色 tint 梯度（cr-170）：OKLCH 锁相（H≈276）静态 hex——rgba α 合成
-     chroma 崩至 ~9% 且色相漂 +9°（发灰发紫「脏」感的根因）；L 锚原 α 合成、
+  /* 主色 tint 梯度：OKLCH 锁相（H≈276）静态 hex——rgba α 合成
+     chroma 崩至 ~9% 且色相漂 +9°（发灰发紫「脏」感的根因）；L 锚 α 合成值、
      饱和度按感知补回。α→档映射：tint≈0.07 / light≈0.16 / tint-strong≈0.20 /
      border-soft≈0.22 / border≈0.40 */
   --primary-tint: #313443;
@@ -129,52 +128,48 @@ html.dark {
   --primary-tint-strong: #39406c;
   --primary-border-soft: #3d4367;
   --primary-border: #4d5590;
-  /* 主色实底上的前景（cr-121）：白字 on #818cf8 仅 2.99:1（hover 态
-     primary-strong 更差），亮靛底改深字 5.83:1 —— 视觉由「亮靛+白字」
-     →「亮靛+深字」 */
+  /* 主色实底上的前景：白字 on #818cf8 仅 2.99:1（hover 态
+     primary-strong 更差），亮靛底须配深字（5.83:1） */
   --on-primary: #16161a;
 
-  /* 提亮一档（cr-125）：用户反馈整体偏暗——1 往纯白、2/3 各提 4~5 个 L 点，
+  /* 正文亮度：整体偏暗——1 往纯白、2/3 各提 4~5 个 L 点，
      档间对比（12.7/9.1/6.4 on surface）仍保持清晰三级 */
   --text-1: #f4f6f7;
   --text-2: #cbd3d8;
-  /* 再提一档（cr-138）：使用最多的元信息色，L 43→49 化解灰雾感；
+  /* 元信息色：L 拉到 49 化解灰雾感；
      on surface 6.52、on hover 6.30 仍稳 */
   --text-3: #b4bec2;
 
-  /* placeholder 专档（cr-987 立；cr-989/990 连调）：输入占位提示 = 弱于
-     text-3 的独立语义（承 cr-150 bg-inset 语义分离先例——text-3 是元信息
-     文字色不可随降）；暗底「淡」= 浅银灰方向——#939da2→#adb2b8（用户参考
-     值）：on surface 4.61→5.98，四底 ≥3.0（提示层线，②c 测试锁） */
+  /* placeholder 专档：输入占位提示 = 弱于 text-3 的独立语义
+     （text-3 是元信息文字色不可随降，故分档）；暗底「淡」= 浅银灰方向
+     （#adb2b8）：on surface 5.98，四底 ≥3.0（提示层线，有测试锁） */
   --placeholder: #adb2b8;
 
-  /* 线靛染（cr-135）：灰线改靛灰——边界也参与色彩氛围 */
-  /* cr-170：结构线褪染回近中性（H276 微染），色彩让位交互路径 */
+  /* 结构线近中性（H276 微染）——色彩让位交互路径 */
   --line: #3b3c3e;
   --line-strong: #4b4c50;
 
   /* 语义色暗底取 300/400 档：徽章自带 tint 底（rgba 0.10~0.12）会抬高背景
      亮度，文字色必须比「裸底可比」更亮才过 4.5。
-     cr-122 语义分离：warn 橙→正黄（离开身份色橙带）、err 红→玫红
-     （离开纯红带）——warn↔err 色相距从 33° 拉到 57° */
+     语义分离：warn 取正黄（离开身份色橙带）、err 取玫红
+     （离开纯红带）——warn↔err 色相距 57° */
   --ok: #9bd39a;
   --warn: #fcd34d;
-  /* L+1（cr-138）：surface 提亮后 err 徽章 tint 底变亮，粉色微提回 4.60 */
+  /* err 粉色微提：surface 提亮后徽章 tint 底变亮，4.60 达标 */
   --err: #f18c9e;
-  /* 状态档（cr-140，承 cr-123 图形档 3.0 线）：状态表示层——大字状态字
+  /* 状态档（承图形档 3.0 线）：状态表示层——大字状态字
      （≥14px·700 粗体，WCAG 大字）/ 环色 / 状态点 / 图标 / toast 侧条。
-     鲜化（承用户 #2DA44E 色感）：ok #9fd89f→#4AC26B 更翠，与墨色档同色相族 */
+     ok 用鲜翠 #4AC26B（参照 #2DA44E 色感），与墨色档同色相族 */
   --ok-status: #4AC26B;
   --warn-status: #fde68a;
   --err-status: #f7a8b8;
 
-  /* 星标语义色（cr-171）：收藏/默认标记专用（模型池默认连接星标、「设为
-     默认」动作）——与警示 warn 分家（此前星标借 warn，读作"警告"误导）。
+  /* 星标语义色：收藏/默认标记专用（模型池默认连接星标、「设为
+     默认」动作）——与警示 warn 分家（借 warn 会读作"警告"误导）。
      暗底 #fbbf24 六底全 ≥7.2。 */
   --star: #fbbf24;
 
-  /* ── 运行相位色（cr-1985 入令牌；cr-773 裁决原为 RunStatusDock 组件私有 --tone）：
-     8 相位 RGB 三元组——状态点与色域共用，写法 rgb(var(--phase-x-rgb)) /
+  /* ── 运行相位色：8 相位 RGB 三元组——状态点与色域共用，写法 rgb(var(--phase-x-rgb)) /
      rgba(var(--phase-x-rgb), α)；暗极取亮档，亮极在 Aurora 块下潜 ── */
   --phase-waking-rgb: 148, 163, 184;
   --phase-connecting-rgb: 125, 155, 190;
@@ -185,7 +180,7 @@ html.dark {
   --phase-replying-rgb: 74, 222, 128;
   --phase-error-rgb: 251, 113, 133;
 
-  /* ── RGB 三元组（cr-32：color-mix 的等价回退）──
+  /* ── RGB 三元组（color-mix 的等价回退）──
      color-mix(in srgb, C N%, transparent) 语义 = C 以 N% 不透明度着色；
      WebView 92（< Chrome 111）不认识 color-mix，故 tint 一律写
      rgba(var(--x-rgb), N)——与上方色值逐位同步，改色必须同改（有测试锁）。 */
@@ -200,8 +195,8 @@ html.dark {
   --code-bg: #323236;
   --code-text: #e3e9ee;
 
-  /* 阴影减负（cr-138）：原 0.45~0.55 黑影在黑底上是吸光而非造深——
-     浮起感改由表面梯度承担，影只留轮廓（浓度砍半） */
+  /* 阴影减负：0.45~0.55 黑影在黑底上是吸光而非造深——
+     浮起感由表面梯度承担，影只留轮廓 */
   --shadow-panel: 0 8px 40px rgba(0, 0, 0, 0.28);
   --shadow-pop: 0 4px 20px rgba(0, 0, 0, 0.3);
   --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.35);
@@ -209,7 +204,7 @@ html.dark {
      ——主操作位（composer）视觉权重最高，辅助浮层半透明收敛不争焦点 */
   --shadow-dock: 0 1px 2px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.25);
 
-  --input-border: #3a3b45; /* cr-181：--input-bg 消亡——输入件去填充底（transparent） */
+  --input-border: #3a3b45; /* 输入件去填充底（transparent），故无 --input-bg */
   --input-focus: var(--focus-ring);
 
   --scroll-thumb: rgba(168, 176, 255, 0.14);
@@ -218,42 +213,42 @@ html.dark {
   /* ── 状态色彩角色（色系身份，非浓度渐变） ── */
   --role-hover-bg: #252733;
   --role-hover-text: #f4f6f7;
-  /* 选中态随表面梯度上移（cr-138）；cr-170 锁相 H276（#a5b4fc on 本底 = 6.10） */
+  /* 选中态随表面梯度上移，锁相 H276（#a5b4fc on 本底 = 6.10） */
   --role-selected-bg: #2f3450;
   --role-selected-text: #a5b4fc;
   --role-active-bg: #3a2f14;
 
-  /* 环境辉光（cr-138）：暗色主题的光源——顶部一缕靛蓝微光，
+  /* 环境辉光：暗色主题的光源——顶部一缕靛蓝微光，
      化解「黑底无光」的深井感；fixed 保证滚动时光源恒定 */
   --bg-glow: radial-gradient(1200px 420px at 50% -180px, rgba(139, 151, 255, 0.07), transparent 70%);
 
-  /* 活动栏容器底（cr-141 修订）：与侧边栏同层同色（暗 = base 同底），
-     分区交给 border-right 边线而非色块——消除三层割裂；
-     hover 反馈仍走主色染 var(--primary-light)（ActivityBar.vue 内） */
+  /* 活动栏容器底：与侧边栏同层同色（暗 = base 同底），
+     分区交给 border-right 边线而非色块（避免三层割裂）；
+     hover 反馈走主色染 var(--primary-light)（ActivityBar.vue 内） */
   --bg-nav: var(--bg-base);
 }
 
 /* ═══════════════ 晨曦 Aurora（html.light） ═══════════════ */
 html.light {
-  color-scheme: light; /* cr-252 */
-  /* 底色微暖（cr-138）：纯白+冷蓝灰中性 → 纸感暖白，散「无影灯」冷调；
+  color-scheme: light; /* 原生控件随主题 */
+  /* 底色微暖：纸感暖白（散「无影灯」冷调）；
      raised 仍纯白承载浮层对比 */
   --bg-base: #fdfdfb;
   --bg-surface: #f8f7f4;
   --bg-raised: #ffffff;
-  /* 靛染收敛（cr-170）：锁 H276；text-3 on hover = 4.65 仍过 4.5 线 */
+  /* 靛染锁 H276；text-3 on hover = 4.65 仍过 4.5 线 */
   --bg-hover: #e8ebf7;
-  /* 凹嵌面（cr-148）：静态「嵌入」元素底——同 Nebula 块注；与 bg-hover 同值 */
+  /* 凹嵌面：静态「嵌入」元素底——同 Nebula 块注；与 bg-hover 同值 */
   --bg-inset: #ebebee;
   /* 亮色浮层分隔走描边（暗色走顶缘高光，见 Nebula 块） */
   --elev-hairline: 0 0 0 1px rgba(15, 23, 42, 0.05);
 
-  /* 上浮一档（cr-138）：#4338e8(700)→#4f46e5(600)——消除满屏深靛块；
+  /* 主色取 #4f46e5(600)（700 级深靛满屏过重）；
      四底矩阵 5.13+，on-primary 白字 6.29 */
   --primary: #4f46e5;
   --primary-strong: #4338e8;
   --primary-strong-rgb: 67, 56, 232;
-  /* 主色 tint 梯度（cr-170，Nebula 块同注）：OKLCH 锁相（H≈276）静态 hex；
+  /* 主色 tint 梯度（Nebula 块同注）：OKLCH 锁相（H≈276）静态 hex；
      α→档映射：tint≈0.07 / light≈0.11 / tint-strong≈0.16 /
      border-soft≈0.22 / border≈0.38 */
   --primary-tint: #eff3ff;
@@ -264,49 +259,45 @@ html.light {
   --shadow-primary-hover: 0 6px 22px rgba(174, 187, 255, 0.32);
   --on-primary: #ffffff;
 
-  /* 去蓝（cr-138）：#1e293b Δ(b-r)=29 的「蓝黑」→ 墨黑 #2b2f36，对比 14.3 */
+  /* 墨黑 #2b2f36：Δ(b-r) 小不偏冷蓝；对比 14.3 */
   --text-1: #2b2f36;
-  /* 加深一档（cr-122）：原 #5f6b78 与 text-3 #666b71 对比度仅差 0.15，
-     视觉塌缩不可辨；加深后与 text-3 拉开层级（6.9 vs 5.6 on base） */
+  /* text-2 须比 text-3 明显更深（差 0.15 会视觉塌缩不可辨）：
+     6.9 vs 5.6 on base */
   --text-2: #5d646c;
-  /* 2.3 / 2.2 → 5.63 / 4.73（元信息此前几乎不可读；取值受 hover 底 #f0f0f0 约束）
-     cr-138 去蓝：Δ(b-r) 11→7 */
+  /* text-3 取值受 hover 底 #f0f0f0 约束（5.63 / 4.73）；去蓝：Δ(b-r) = 7 */
   --text-3: #65696e;
 
-  /* placeholder 专档（cr-987 立；cr-989/990 连调）：#7d8186→#83868d
-     （on surface 3.40）——白底「淡」到 3.0 线上沿即止（更浅则占位近隐形，
-     ②c 测试锁四底 ≥3.0） */
+  /* placeholder 专档：#83868d（on surface 3.40）——白底「淡」到 3.0 线上沿即止
+     （更浅则占位近隐形；四底 ≥3.0 有测试锁） */
   --placeholder: #83868d;
 
-  /* 线靛染（cr-135）· cr-138 褪蓝：Δ(b-r) 10→6 / 27→10，柔化冷调 */
-  /* cr-170：结构线褪染回近中性（暖底上的冷紫染读作「脏」） */
+  /* 结构线近中性（暖底上的冷紫染读作「脏」）：Δ(b-r) 6 / 10，柔化冷调 */
   --line: #e6e6e9;
   --line-strong: #c8c9cc;
 
-  /* 语义色亮底重定档（cr-121）：白 / 浅底上原值全部低于 4.5（ok 2.54、
-     warn 2.15、err 3.82）——语义色不再与暗色同值，各自取向达标档位 */
-  /* 草本绿（cr-122 后续反馈）：H159 青绿系（#065f46→#217055）观感偏
-     「药丸/毒液绿」；#356f43 取 H134 草本苹果绿 + S35 降饱和（取自用户
-     #9FD89F 的色感方向——该值太浅不可作墨色，白底对比仅 1.64），
+  /* 语义色亮底独立取档：白 / 浅底上暗底色的同值全部低于 4.5（ok 2.54、
+     warn 2.15、err 3.82）——不与暗色共用 */
+  /* ok 取草本绿 #356f43（H134 草本苹果绿 + S35 降饱和，避开 H159 青绿系
+     的「药丸/毒液绿」观感；#9FD89F 太浅不可作墨色——白底对比仅 1.64），
      对比余量宽（底 5.26 / tint 4.87） */
   --ok: #356f43;
-  /* amber 色相天花板（cr-138）：#b45309 matrix 4.23——amber 提亮必破 4.5，
-     warn 文字档锁死 #8a5a06；亮档诉求走 graphic 档（已是 #bb831c） */
+  /* amber 色相天花板：#b45309 matrix 4.23——amber 提亮必破 4.5，
+     warn 文字档锁死 #8a5a06；亮档诉求走 graphic 档（#bb831c） */
   --warn: #8a5a06;
-  /* 上浮（cr-138）：#9f1239→#be123c(rose-600)，白底 5.29/徽章 4.95 */
+  /* err 取 #be123c(rose-600)，白底 5.29 / 徽章 4.95 */
   --err: #be123c;
-  /* 状态档（cr-140，承 cr-123 3.0 线·三白底）：GitHub 色感——ok #2DA44E
-     (green-600，用户指定色感) / warn #bb831c (amber-600 邻档) / err #be123c
-     (rose-600，与文字档同值)。状态字须 ≥14px·700；小号状态字用文字档 */
+  /* 状态档（承 3.0 线，三白底）：ok #2DA44E (green-600) /
+     warn #bb831c (amber-600 邻档) / err #be123c (rose-600，与文字档同值)。
+     状态字须 ≥14px·700；小号状态字用文字档 */
   --ok-status: #2DA44E;
   --warn-status: #bb831c;
   --err-status: #be123c;
 
-  /* 星标语义色（cr-171，Nebula 块同注；cr-172 用户反馈 #854d0e 观感偏棕，
-     提金一档 #a16207（yellow-600/700 间）——白底 4.92 / surface 4.60 仍过 4.5 线） */
+  /* 星标语义色（Nebula 块同注）：#a16207（yellow-600/700 间，比 #854d0e 更金不偏棕）——
+     白底 4.92 / surface 4.60 仍过 4.5 线 */
   --star: #a16207;
 
-  /* 运行相位色（cr-1985，Nebula 块同注）：亮极下潜到 600 级（浅底上同浓度显脏） */
+  /* 运行相位色（Nebula 块同注）：亮极下潜到 600 级（浅底上同浓度显脏） */
   --phase-waking-rgb: 100, 116, 139;
   --phase-connecting-rgb: 87, 117, 144;
   --phase-spawning-rgb: 109, 40, 217;
@@ -316,7 +307,7 @@ html.light {
   --phase-replying-rgb: 21, 128, 61;
   --phase-error-rgb: 190, 18, 60;
 
-  /* RGB 三元组（cr-32：color-mix 的等价回退）——与上方色值逐位同步，
+  /* RGB 三元组（color-mix 的等价回退）——与上方色值逐位同步，
      改色必须同改（有测试锁）。 */
   --primary-rgb: 79, 70, 229;
   --text-1-rgb: 43, 47, 54;
@@ -329,7 +320,7 @@ html.light {
   --code-bg: #ffffff;
   --code-text: #2b2f36;
 
-  /* 阴影基色去蓝（cr-138）：slate → 暖灰墨 */
+  /* 阴影基色用暖灰墨（去蓝） */
   --shadow-panel: 0 8px 24px rgba(43, 39, 36, 0.08);
   --shadow-pop: 0 4px 16px rgba(43, 39, 36, 0.12);
   /* 输入卡片双层影（贴边 contact + 环境光 soft）：白底上 6-8% 灰调，
@@ -342,7 +333,7 @@ html.light {
   --input-border: #e6e6e9;
   --input-focus: var(--focus-ring);
 
-  /* 中性滚动条（cr-138）：slate #0f172a 纯黑级 hover → 中灰，去冷调毛刺 */
+  /* 中性滚动条：中灰（不取 slate 纯黑级 hover，去冷调毛刺） */
   --scroll-thumb: rgba(43, 47, 54, 0.16);
   --scroll-thumb-hover: rgba(43, 47, 54, 0.32);
 
@@ -353,10 +344,10 @@ html.light {
   --role-selected-text: #4338e8;
   --role-active-bg: #fdf6e3;
 
-  /* 环境辉光（cr-138）：晨曦意象——暖金顶光，散「无影灯」冷白 */
+  /* 环境辉光：晨曦意象——暖金顶光，散「无影灯」冷白 */
   --bg-glow: radial-gradient(1200px 420px at 50% -180px, rgba(251, 191, 36, 0.05), transparent 70%);
 
-  /* 活动栏容器底（cr-141 修订）：与侧边栏同层同色（亮 = surface 同底），
+  /* 活动栏容器底：与侧边栏同层同色（亮 = surface 同底），
      分区交给边线；hover 反馈走主色染（见 Nebula 块注） */
   --bg-nav: var(--bg-surface);
 }
@@ -371,15 +362,15 @@ body {
   font-family: var(--font-ui);
 }
 
-/* 滚动条（统一，cr-1773）——全站细条的唯一机制是 ::-webkit-scrollbar 伪元素定制：
+/* 滚动条（统一）——全站细条的唯一机制是 ::-webkit-scrollbar 伪元素定制：
    6px 槽位常驻 + --scroll-thumb 圆角滑块，默认隐藏、指针进入 / 滚动时显形（.sb-on 由
    kit installAutoHideScrollbars 在 document 上委托切类——用类不用 :hover：Chromium 不重算
-   宿主 :hover 离开后的滚动条伪元素样式，实测指针移走 thumb 仍停在 hover 色；槽位常驻
+   宿主 :hover 离开后的滚动条伪元素样式，指针移走 thumb 仍会停在 hover 色；槽位常驻
    则显隐不引起内容宽跳变）。Chromium 121+ 一旦元素上 scrollbar-width / scrollbar-color
    取非 auto 值即弃用伪元素定制、改画系统标准滚动条（thin = 10px，仅 scrollbar-color =
    15px）——标准属性只许住下方 @supports not selector(::-webkit-scrollbar) 块（Firefox
    等无伪元素引擎的回退），裸写即细条静默失效（apps/ui/tests/styles.test.ts 对账门）。
-   组件不再自写滚动条配方（宽度 / 色档归本源）；零宽隐藏型走 .sb-hide。 */
+   组件不得自写滚动条配方（宽度 / 色档归本源）；零宽隐藏型走 .sb-hide。 */
 *::-webkit-scrollbar { width: 6px; height: 6px; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--r-full); }
@@ -396,36 +387,36 @@ body {
 /* 等宽数字（Token 用量等） */
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
-/* ── 键盘焦点环（唯一源·cr-121）：组件化控件的「input 透明覆盖」形态
+/* ── 键盘焦点环（唯一源）：组件化控件的「input 透明覆盖」形态
    （开关等）在各自配方文件里把环画到可见元素上，见 row.css ── */
 :where(a, button, summary, [role='button'], input, select, textarea, [tabindex]):focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
-/* ── 输入占位唯一源（cr-987）：原生 ::placeholder 统一 --placeholder 档，
-    组件不再各自声明；div 仿占位（PromptEditor）与 Select/DatePicker 空态
-    值直接引 var(--placeholder) ── */
+/* ── 输入占位唯一源：原生 ::placeholder 统一 --placeholder 档，
+   组件不得各自声明；div 仿占位（PromptEditor）与 Select/DatePicker 空态
+   值直接引 var(--placeholder) ── */
 ::placeholder { color: var(--placeholder); }
 
-/* ── 减少动态效果（全局兜底·cr-121）：--motion-scale 归零 → 一切
-    calc 时长（过渡与动画）即时收敛，装饰性动画不再无限旋转 ── */
+/* ── 减少动态效果（全局兜底）：--motion-scale 归零 → 一切
+   calc 时长（过渡与动画）即时收敛，装饰性动画随之停转 ── */
 @media (prefers-reduced-motion: reduce) {
   :root { --motion-scale: 0; }
   html { scroll-behavior: auto; }
 }
 
-/* ── 原生控件配色档跟随系统（cr-252）：主题行只写 html.dark/.light——
-    :root 的 dark 缺省档在系统亮色下会反过来污染原生件，媒体侧单独声明对冲 ── */
+/* ── 原生控件配色档跟随系统：主题行只写 html.dark/.light——
+   :root 的 dark 缺省档在系统亮色下会反过来污染原生件，媒体侧单独声明对冲 ── */
 @media (prefers-color-scheme: light) {
   html:not(.dark) { color-scheme: light; }
 }
 
 /* ═══════════════ 业务兼容别名层（--radius- 与 --space- 前缀 → 本文件令牌）═══════════════
-   历史：业务组件使用 main.css 的 --color-*、--radius-*、--space-* 体系；本文件（后加载）
-   以别名覆盖同名变量 —— 单一来源。
-   cr-131（P7）：--color-* 别名条目全数零消费（业务件已归本源令牌 --text-*、--bg-*、--line-*
-   --primary-*、--ok|warn|err；kit 自身不再依赖自身别名），整族剪除；main.css 同名重复定义同批剪除。
+   业务组件仍以 main.css 的 --radius-* / --space-* 消费；本文件（后加载）以别名覆盖同名变量
+   —— 单一来源。
+   --color-* 别名已无消费方（业务件归本源令牌 --text-*、--bg-*、--line-*、--primary-*、
+   --ok|warn|err），不提供，勿在 main.css 里重新声明。
    main.css 独有且无 tokens 对应者（--layout-*、--transition-fast、--color-code-* 等）
    保留在 main.css。 */
 :root,

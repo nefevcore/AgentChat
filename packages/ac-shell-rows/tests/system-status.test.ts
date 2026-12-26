@@ -1,5 +1,5 @@
 // ============================================================
-// 系统状态自查行单测（cr-2031 自 session-query 行拆出：grep_history / read_history 退役）
+// 系统状态自查行单测：只注册 system_status（不提供 grep_history / read_history）
 // 覆盖：runtime 版本戳 / assembly 注册面 + 行装载 + run_face / sessions 规模 /
 // context 估算与 fail-loud / host 开卷告警折叠 + 定时器 + 服务缺席省略。
 // 数据根恒 sandbox（红线）。
@@ -108,7 +108,7 @@ async function boot() {
 }
 
 describe('system-status 行', () => {
-  it('只注册 system_status（grep_history / read_history 随 cr-2031 退役）', async () => {
+  it('只注册 system_status（不含 grep_history / read_history）', async () => {
     const h = await boot();
     expect([...h.tools.tools.keys()]).toEqual(['system_status']);
   });

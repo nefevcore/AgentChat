@@ -1,25 +1,18 @@
 // ============================================================
-// tickets.ts —— Agent 自己的任务账（cr-1970 2026-12-23 通用任务账第一步）
+// tickets.ts —— Agent 自己的任务账
 //
 // 账的逻辑住 ac-ticket-core TicketTable（与 inbound 行同一张纯库——复用不复制）；
 // 本模块只做 IO 编排：一票一文件 agents/<leadId>/tickets/<ticketId>.json（tmp + rename
 // 原子写；register / 帧绑定 / 结算 / 取消 / 时间线追加后落盘），boot 目录扫描装表
 //（坏文件跳过 + 告警——不因一张票坏掉整账）。scope = {channel:'agent', openid:<leadId>}：
 // 账不解语义，只是本壳全部票的相等键。inbound 行的票在另一本账（meta/inbound-tickets.json），
-// 本账不读它——来处只经 parent.ticketId 引用（lineage）。
-// cr-1973 2026-12-23 第二步第一批：对账补结（reconcile——帧是通知不是账本，壳重启窗口丢帧的收束按子会话
-// 账本 run-end 事实补，与 inbound 行 cr-1622 同规则）、等人事实接账（onInteraction——durable-interaction
-// 开 / 关分流，cr-1613 同形）、lineage 来处词 'inbound' → 'external'（上游票不在本账，不谎称来源）。
-// cr-1974 2026-12-23 残余收口：等人超时出账（waitingInteractionIds——票扫按 durable-interaction 现况 close 超龄
-// pending，closed 事件走既有订阅出账）。
-// cr-1976 2026-12-24 第二批 B：onChange 落盘回调——persist 是全部写方法的单一落盘口，rename 成功后
-// 恰一次回调（对账补结 / 等人出账等账面修正同样上报），service 据此 emit tasks/updated；写失败零回调。
-// cr-1978 2026-12-24 第二批 A：等人沿链可见——读侧 lineage 派生（childrenOf / descendantsOf / downstreamBlockersOf：
-// blocker 只住在等待边所在的票上，祖先视图是投影不复写；active() 置顶扩「下游等人」）；等人对账 reconcileInteractions
-//（interactions.jsonl 才是等人的账本、帧是通知：盘上 pending 而票无 blocker 补开、票有 blocker 而记录非 pending 去陈，
-// 走 onInteraction 同一入账函数）；停滞判定 stallCandidates / settleStalled（会话级事实判据：在飞 ∧ 无 run-end ∧
-// 无 blocker ∧ 无 inbox 恢复标记 ∧ 不在飞 ∧ 票龄下界 ∧ 连续两拍 → 显式 settle failed；判据住本模块、读面经 ports
-// 注入、两拍表与通知住 service；ac-ticket-core 零改动）。
+// 本账不读它——来处只经 parent.ticketId 引用（lineage），'external' 即上游票不在本账。
+//
+// 关键不变量：帧是通知不是账本——丢帧的收束与等人事实按子会话账本（run-end / interactions.jsonl）对账补；
+// 等人是会话的待办事实（run 收束不出账）；persist 是全部写方法的单一落盘口，rename 成功后恰一次
+// onChange（账面修正同样上报，service 据此 emit tasks/updated），写失败零回调。等人沿链可见：blocker
+// 只住在等待边所在的票上，祖先视图是读侧 lineage 派生、不复写票面。停滞判据（会话级事实、连续两拍
+// → 显式 settle failed）住本模块，读面经 ports 注入，两拍表与通知住 service。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -43,7 +36,7 @@ import {
   type TicketUpdate,
 } from 'ac-ticket-core';
 
-/** 票面变更种类（cr-1976 tasks/updated 载荷）：按写方法命名——对账补结的落盘与帧路径同为 settled */
+/** 票面变更种类（tasks/updated 载荷）：按写方法命名——对账补结的落盘与帧路径同为 settled */
 export type TicketChangeKind = 'registered' | 'run-started' | 'settled' | 'interaction' | 'cancelled' | 'update';
 
 /** 票面变更（TicketStore.onChange 载荷；service 补 leadId 后 emit tasks/updated——帧只做触发器） */
@@ -54,7 +47,7 @@ export interface TicketChange {
 
 /** lineage 向下遍历的深度上限（与 spawnChainDepth / leadConversationOf 同 guard 16——防坏数据成环；visited 另兜底） */
 const LINEAGE_DEPTH_MAX = 16;
-/** 停滞判定的票龄下界（cr-1978，与扫拍同值）：让过 deliver 异步段（register → inboxStore）；续票的新派活没有自己的时刻，该窗口由连续两拍覆盖 */
+/** 停滞判定的票龄下界（与扫拍同值）：让过 deliver 异步段（register → inboxStore）；续票的新派活没有自己的时刻，该窗口由连续两拍覆盖 */
 export const TICKET_STALL_MIN_AGE_MS = 60_000;
 
 /** 下游等人：后代票上的一条 blocker 连同所在票（<active_tickets>「下游等人」与 subagents({ticket}) lineage 的投影单元） */
@@ -106,7 +99,7 @@ export class TicketStore {
   private readonly dir: string;
   private readonly scope: TicketScope;
   private readonly warn: (message: string) => void;
-  /** 落盘后回调（cr-1976）：全部写方法的单一落盘口是 persist——每次 rename 成功后恰一次；写失败零回调 */
+  /** 落盘后回调：全部写方法的单一落盘口是 persist——每次 rename 成功后恰一次；写失败零回调 */
   private readonly onChange: ((change: TicketChange) => void) | undefined;
   private table: TicketTable;
 
@@ -122,7 +115,7 @@ export class TicketStore {
     return this.table.get(ticketId);
   }
 
-  /** 末段命中的票 id（全 id；多义时调用方改报「给全 id」——验收跟进 L3） */
+  /** 末段命中的票 id（全 id；多义时调用方改报「给全 id」） */
   suffixHits(ref: string): string[] {
     return this.ids().filter((id) => id.endsWith(ref));
   }
@@ -139,7 +132,7 @@ export class TicketStore {
     return this.table.toJSON().map((t) => t.ticketId);
   }
 
-  /** 等人中的交互 id 集（全部票 blockers 并集——等人超时扫的候选，cr-1974；cancelled 票 cancel 即清 blockers） */
+  /** 等人中的交互 id 集（全部票 blockers 并集——等人超时扫的候选；cancelled 票 cancel 即清 blockers） */
   waitingInteractionIds(): string[] {
     return [...new Set(this.table.toJSON().flatMap((t) => t.blockers.map((b) => b.interactionId)))];
   }
@@ -163,21 +156,21 @@ export class TicketStore {
     return descendantsIn(this.table.toJSON(), ticketId);
   }
 
-  /** 下游等人 = 各后代票 blockers 的并集（带所在票 id）——等人沿链可见的派生面（cr-1978 A1） */
+  /** 下游等人 = 各后代票 blockers 的并集（带所在票 id）——等人沿链可见的派生面 */
   downstreamBlockersOf(ticketId: string): DownstreamBlocker[] {
     return this.descendantsOf(ticketId).flatMap((t) => t.blockers.map((b) => ({ ...b, ticketId: t.ticketId })));
   }
 
   /** 在飞 / 等人票（<active_tickets> 注入的候选集）：working / recoverable，或收束后仍等人（blockers 非空——
-   *  cr-1613 等人是会话的待办事实，run 收束不出账；子提问即收束，不计就看不到等人），或下游等人（子孙票上有
-   *  blocker——sub-worker 等人的 blocker 落在子票、lead 票自身恒空，cr-1978；cancelled 仍排除）；等人（含下游）置顶、新→旧。
+   *  等人是会话的待办事实，run 收束不出账；子提问即收束，不计就看不到等人），或下游等人（子孙票上有
+   *  blocker——sub-worker 等人的 blocker 落在子票、lead 票自身恒空；cancelled 仍排除）；等人（含下游）置顶、新→旧。
    *  下游计数在一份快照上派生（toJSON 是深拷贝——不为每张票再快照一次） */
   active(): Ticket[] {
     const all = this.table.toJSON();
     const downstream = new Map(all.map((t) => [t.ticketId, descendantsIn(all, t.ticketId).reduce((n, d) => n + d.blockers.length, 0)] as const));
     const waiting = (t: Ticket): boolean => t.blockers.length > 0 || (downstream.get(t.ticketId) ?? 0) > 0;
     return all
-      .filter((t) => isTicketActive(t) || (t.status !== 'cancelled' && (downstream.get(t.ticketId) ?? 0) > 0)) // 在飞谓词并源 ac-ticket-core（cr-1976）
+      .filter((t) => isTicketActive(t) || (t.status !== 'cancelled' && (downstream.get(t.ticketId) ?? 0) > 0)) // 在飞谓词同 ac-ticket-core
       .sort((a, b) => Number(waiting(b)) - Number(waiting(a)) || b.createdAt - a.createdAt);
   }
 
@@ -200,7 +193,7 @@ export class TicketStore {
   }
 
   /**
-   * 等人事实入账（cr-1973；cr-1613 同形）：开 → 按 key 归「该会话最近的派活」记 blocker；关 → 按 interactionId
+   * 等人事实入账：开 → 按 key 归「该会话最近的派活」记 blocker；关 → 按 interactionId
    * 出账（可能跨票——持该 interaction 的票前后并集都落盘）。账面有变 → true；无主（key 非本账派活会话）→ false。
    */
   onInteraction(event: InteractionEvent): boolean {
@@ -217,7 +210,7 @@ export class TicketStore {
   }
 
   /**
-   * 对账补结（cr-1973——帧是通知不是账本，与 inbound 行 cr-1622 同规则）：壳重启窗口丢帧（run-started /
+   * 对账补结（帧是通知不是账本）：壳重启窗口丢帧（run-started /
    * after-run 都不来）的在飞派活按子会话账本 run-end 事实补——已绑 run 按 runId 命中；未绑派活先按驱动
    * 信封 id 结构命中、否则取派活后的最早收束（firstRunEndOf）。补结走 onRunStarted → onRunSettled 与帧路径
    * 同一结算单点（outcome 口径同函数）；是账面修正不是事件——不投 lead 通知。无 run-end / 词外 / 账本
@@ -258,12 +251,12 @@ export class TicketStore {
   }
 
   /**
-   * 等人对账（cr-1978 A2——帧是通知不是账本，interactions.jsonl 才是等人的账本）：候选会话 = 非 cancelled 票的
+   * 等人对账（帧是通知不是账本，interactions.jsonl 才是等人的账本）：候选会话 = 非 cancelled 票的
    * 非 cancelled 派活的会话（attribute 口径不限在飞）。对每个会话 cid：open = openOf(cid)（盘上 pending 交互 id 集；
    * undefined = durable 行缺席 / 读失败 → 不判）；have = 该会话派活持有的 blockers。加缺（open − have：硬杀落在
    * store.append 与 emit 之间 / 存量票）→ onInteraction(opened)，与帧路径同一入账函数、归属不另写；去陈（have − open：
-   * 记录非 pending 或缺席——仍 pending 必在 open 里；关事件丢失后 cr-1974 扫不处理，永不自愈）→ onInteraction(closed)。
-   * 账面修正不投通知（cr-1973 裁决 2 同口径）。返回本拍变更条数。
+   * 记录非 pending 或缺席——仍 pending 必在 open 里；关事件丢失后超时出账扫不处理，永不自愈）→ onInteraction(closed)。
+   * 账面修正不投通知。返回本拍变更条数。
    */
   reconcileInteractions(openOf: (conversationId: string) => ReadonlySet<string> | undefined): number {
     const all = this.table.toJSON();
@@ -300,7 +293,7 @@ export class TicketStore {
   }
 
   /**
-   * 停滞候选（cr-1978——会话级事实判据，不猜）：在飞派活 ∧ 本壳任务 ∧ 该派活无 blocker（等人不是 stall）∧ 会话不在飞
+   * 停滞候选（会话级事实判据，不猜）：在飞派活 ∧ 本壳任务 ∧ 该派活无 blocker（等人不是 stall）∧ 会话不在飞
    *（isRunActive false——true = 慢思考 / 长工具 / 首步前，不判）∧ inbox 无恢复标记（标记在场 = 恢复面会续跑，串行恢复
    * 可能未轮到）∧ 票龄过下界 ∧ 账本无该 run 的 run-end（有则 reconcile 已处理）。任一读面缺席（undefined）/ 读抛错
    * → 不判（宁漏不误）。两拍确认由调用方持表——本面无状态。
@@ -324,7 +317,7 @@ export class TicketStore {
     return out;
   }
 
-  /** 停滞收口（cr-1978）：显式 settle failed + reason（看护超时同形）→ 票面五态收口（recoverable / 仍有在飞则 working）；已收口 → null 不落盘 */
+  /** 停滞收口：显式 settle failed + reason（看护超时同形）→ 票面五态收口（recoverable / 仍有在飞则 working）；已收口 → null 不落盘 */
   settleStalled(requestId: string, reason: string): DispatchSettled | null {
     const settled = this.table.settle(requestId, reason);
     if (settled !== null) this.persist(this.table.get(settled.ticketId)!, 'settled');
@@ -332,7 +325,7 @@ export class TicketStore {
   }
 
   /** 取消：账面 cancelled（确定）；返回取消前的票面快照（在飞派活清单供调用方 interrupt / removeQueued）；未知票 → undefined；
-   *  已撤回再撤 → 账面不变不落盘（幂等——此前无脑重写同内容，cr-1976 起零回调不发触发帧） */
+   *  已撤回再撤 → 账面不变不落盘（幂等——零回调不发触发帧） */
   cancel(ticketId: string): Ticket | undefined {
     const before = this.table.get(ticketId);
     if (before === undefined || before.status === 'cancelled') return before;
@@ -379,7 +372,7 @@ export class TicketStore {
   }
 
   /** 一票一文件原子写（tmp + rename）；写失败告警不抛——账是增强不是依赖（架构档 P8）。rename 成功后经
-   *  onChange 报变更（cr-1976——单点：账面修正与事件性写点同一口径）；返回是否落盘成功 */
+   *  onChange 报变更（单点：账面修正与事件性写点同一口径）；返回是否落盘成功 */
   private persist(ticket: Ticket, kind: TicketChangeKind): boolean {
     const file = path.join(this.dir, ticket.ticketId + '.json');
     try {
@@ -395,19 +388,19 @@ export class TicketStore {
   }
 }
 
-/** 账本 run-end 事实（对账回读面——readDomainFacts(dir).runs 的 end 投影，cr-1973） */
+/** 账本 run-end 事实（对账回读面——readDomainFacts(dir).runs 的 end 投影） */
 export interface RunEndFact {
   run: string;
   finish: string;
   usage?: unknown;
-  /** 驱动信封 id（cr-1618）——未绑派活的结构命中键：首信 deliver 定形 'spawn-<uuid>' = 派活 requestId */
+  /** 驱动信封 id——未绑派活的结构命中键：首信 deliver 定形 'spawn-<uuid>' = 派活 requestId */
   envelopeId?: string;
   /** 收束时刻（epoch ms） */
   timestamp: number;
 }
 
 /**
- * 未绑派活的收束命中（cr-1973）：驱动信封 id = 派活 requestId 优先（结构键）；行缺该键时取派活时刻起的
+ * 未绑派活的收束命中：驱动信封 id = 派活 requestId 优先（结构键）；行缺该键时取派活时刻起的
  * 最早一条——派活条目无自身时刻，以票 createdAt 为下界（一派活一会话，该会话首 run 即派活的 run；
  * 续聊 run 不绑账，与帧路径同形）。无命中 → undefined。
  */
@@ -420,7 +413,7 @@ export function firstRunEndOf(ends: readonly RunEndFact[], requestId: string, si
 }
 
 /** 票的来处（lineage）：run meta 带的 ticketId 是本账的票 → agent（子开孙）；否则 → external（上游票不在本账——
- *  判定派活带来的 inbound 票 / 他 Agent 的票 / 已裁剪票，本账不校验，不谎称来源；cr-1973 起 'inbound' 词退役） */
+ *  判定派活带来的票 / 他 Agent 的票 / 已裁剪票，本账不校验，不谎称来源） */
 export function parentOf(ticketId: string, store: TicketStore): TicketParent {
   return { ticketId, kind: store.get(ticketId) !== undefined ? 'agent' : 'external' };
 }
@@ -438,8 +431,8 @@ export function stallReasonOf(candidate: StallCandidate): string {
     : '停滞：派活未起 run 且信封不在恢复面（会话不在飞、无恢复标记）';
 }
 
-/** <active_tickets> 块（cr-1970 D）：每票一行「末 8 位 · status · decision 首行 · 在飞 / 等人」（等人 = 该票派活
- *  会话上未关闭的提问，cr-1973 接账），尾注按需（cr-1978）：子票「↑ 票 <末 8 位>」来处；「下游等人 N（子票 …）」
+/** <active_tickets> 块：每票一行「末 8 位 · status · decision 首行 · 在飞 / 等人」（等人 = 该票派活
+ *  会话上未关闭的提问），尾注按需：子票「↑ 票 <末 8 位>」来处；「下游等人 N（子票 …）」
  *  = 后代票上的待答提问（downstreamBlockersOf 注入，缺省不派生）；recoverable「最近结局 failed（reason ?? finish
  *  前 80 字）」——不按 reason 前缀特判。无在飞 / 等人票 → 空串（不注入） */
 export function renderActiveTickets(tickets: readonly Ticket[], downstreamBlockersOf?: (ticketId: string) => readonly DownstreamBlocker[]): string {
@@ -470,7 +463,7 @@ export function hash16(text: string): string {
 }
 
 /**
- * 注入水位锚文件（cr-1970 内联，cr-1972 并源 ac-core-utils anchor-map）：
+ * 注入水位锚文件（与 ac-core-utils anchor-map 同形）：
  * agents/<leadId>/tickets/.anchors.json——conversationId → 上次注入的块指纹，
  * 与 ac-skill / executors 的目录锚同形（坏文件视为变化）；读写经 readAnchorMap / writeAnchorMap。
  */

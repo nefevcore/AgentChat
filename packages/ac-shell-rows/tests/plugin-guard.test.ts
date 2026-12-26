@@ -1,5 +1,5 @@
 // ============================================================
-// plugin-guard.test.ts —— 装载边界硬闸测试（cr-1074 批3 切片一）
+// plugin-guard.test.ts —— 装载边界硬闸测试
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { guardPluginModule, isOfficialFiberName } from '../src/plugin-guard.ts';

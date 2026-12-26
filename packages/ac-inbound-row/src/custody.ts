@@ -1,17 +1,16 @@
 // ============================================================
-// custody.ts —— 任务看护策略纯逻辑（cr-1603 2026-12-05 B4，tickets-plan §3.5；架构档 §4.3）
+// custody.ts —— 任务看护策略纯逻辑
 //
 // 看护是任务账旁的策略模块（inbound 行内，已订阅帧面），不是另一个行：循环 / 预算走事件，
 // 停滞走定时扫——无事件是停滞的症状，纯事件驱动对停滞失明。本文件只放零 IO 的判据与配置
 // 归一；订阅点、定时扫、介入动作（信封 / stop）在 service.ts。
 //
-// cr-1608 2026-12-05：预算缺省不限（budgetTokens = 0）——任务中断成本 > 超量 token 成本，
+// 预算缺省不限（budgetTokens = 0）——任务中断成本 > 超量 token 成本，
 // 缺省不判越线、不介入、不投信；用量记账照旧（票累计是统计基础）。显式配置正预算时阈值
 // 仍生效，但只登记越线 + 日志，绝不 steer / 投判定会话 / 终止 run。
 //
-// cr-1613 2026-12-06（run-state-conversation-buckets §六）：停滞判据改按壳状态镜像的相位
-// ——账本写入时长判据（stallMs / lastWriteOfConversation）整段退役：一步跑得久（全量测试、
-// 构建、等子 Agent）与真卡死不再同形。pending 非空 = 等人不判；acting 时长无关；thinking /
+// 停滞判据按壳状态镜像的相位（judgePhase）：一步跑得久（全量测试、构建、等子 Agent）
+// 与真卡死不同形，账本写入时长不作判据。pending 非空 = 等人不判；acting 时长无关；thinking /
 // 排队超阈值才介入（介入前仍先对账）；镜像无数据 / 无相位 = 未知，不判（宁漏不误）。
 // ============================================================
 import { createHash } from 'node:crypto';
@@ -32,8 +31,8 @@ export interface CustodyConfig {
 
 /**
  * 缺省：循环 3 次 / **预算不限（0）** / 思考 10 分钟 / 排队 10 分钟（两项均须短于
- * pendingTimeoutMs 缺省 30 分钟——排队升级要赶在配对表过期之前）。预算缺省 0 是 cr-1608
- * 的裁决：宁烧过量 token 不中断任务；用量记账不受影响。
+ * pendingTimeoutMs 缺省 30 分钟——排队升级要赶在配对表过期之前）。预算缺省 0 的裁决是
+ * 宁烧过量 token 不中断任务；用量记账不受影响。
  */
 export const DEFAULT_CUSTODY: CustodyConfig = { enabled: true, loopRepeats: 3, budgetTokens: 0, thinkingMs: 600_000, queuedMs: 600_000 };
 
@@ -124,7 +123,7 @@ export function runKeyOf(conversationId: string, runId: string): string {
 }
 
 /**
- * 看护读的会话活动桶——宿主壳状态镜像 conversations[] 的结构子集（cr-1613）。行不依赖
+ * 看护读的会话活动桶——宿主壳状态镜像 conversations[] 的结构子集。行不依赖
  * 宿主应用包：按结构兼容接线，宿主以完整镜像（RunStateSnapshot）满足本形状。
  */
 export interface CustodyBucket {
@@ -145,7 +144,7 @@ export interface PhaseSuspect {
 }
 
 /**
- * 相位判据（cr-1613，设计 §六）——在飞派活对照其壳的会话桶：
+ * 相位判据——在飞派活对照其壳的会话桶：
  *   · 壳不在镜像（探测失败 / 未观测）/ 无相位 = 未知 → 不判（宁漏不误：看护遇未知相位
  *     不做时间判定）；
  *   · pending 非空 = 等人 → 不判停滞（等人是一等事实，不是停滞）；

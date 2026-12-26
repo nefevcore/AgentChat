@@ -1,4 +1,4 @@
-// cr-1456 强杀实验共用装配（真实 InboundService + fake 适配器/邮局）
+// 强杀实验共用装配（真实 InboundService + fake 适配器/邮局）
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Context } from '@agentchat/cordis';

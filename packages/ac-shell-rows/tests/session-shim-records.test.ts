@@ -1,8 +1,7 @@
 // ============================================================
-// ac-shell-rows/tests/session-shim-records.test.ts —— cr-1102/1103
-//   SessionShim.records：转发 ledger.recordsFor 统一行读面（主线
-//   SessionService.records 的壳侧等价——此前缺席致 ac-memory 锚检测
-//   TypeError / ac-skill 跨 run 去重恒空 fail-open）；ledger 未装 = 空。
+// session-shim-records.test.ts —— SessionShim.records：转发 ledger.recordsFor
+// 统一行读面（主线 SessionService.records 的壳侧等价）；ledger 未装 = 空。
+// ac-memory 的锚检测 / ac-skill 的跨 run 去重依赖此行读面。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, Service, type Fiber } from '@agentchat/cordis';

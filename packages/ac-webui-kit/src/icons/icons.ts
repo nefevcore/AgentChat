@@ -41,7 +41,7 @@ import IconArrowUp from '~icons/lucide/arrow-up';
 import IconMousePointerClick from '~icons/lucide/mouse-pointer-click';
 import IconKeyboard from '~icons/lucide/keyboard';
 import IconCornerDownLeft from '~icons/lucide/corner-down-left';
-// 前台（reception）象形（cr-1890）：铃铛 = 活动栏入口 / 空态；票根 = 票叶；
+// 前台（reception）象形：铃铛 = 活动栏入口 / 空态；票根 = 票叶；
 // 收件盘 = 入站消息卡；扩音器 = 运营者介入；右下折角 = 多派活钻取
 import IconBell from '~icons/lucide/bell';
 import IconTicket from '~icons/lucide/ticket';
@@ -118,7 +118,7 @@ import IconWrapText from '~icons/lucide/wrap-text';
 import IconChartPie from '~icons/lucide/chart-pie';
 // 定时任务象形（aux timers 选区 rail 按钮）
 import IconAlarmClock from '~icons/lucide/alarm-clock';
-// 模型额度象形（aux quota 选区 rail 按钮，cr-1959）
+// 模型额度象形（aux quota 选区 rail 按钮）
 import IconGauge from '~icons/lucide/gauge';
 // System Prompt 象形（会话头按钮 + aux prompt 选区 rail——两入口统一；
 // 卷轴文书 = 行为准则/设定的经典隐喻，与 file-* 文件族拉开区分）
@@ -132,7 +132,7 @@ import IconBraces from '~icons/lucide/braces';
 import IconGrid3x3 from '~icons/lucide/grid-3x3';
 // 实验性菜单/browser 工具卡象形（ChatInput 实验性按钮/ToolResultBrowser 动作元信息）
 import IconFlaskConical from '~icons/lucide/flask-conical';
-// 插件库页头 / 包卡象形（cr-1681：设置 · 插件库 发现 / 已安装 / 待审）
+// 插件库页头 / 包卡象形（设置 · 插件库 发现 / 已安装 / 待审）
 import IconStore from '~icons/lucide/store';
 import IconPackage from '~icons/lucide/package';
 import IconLayers from '~icons/lucide/layers';
@@ -144,23 +144,22 @@ import IconMousePointer2 from '~icons/lucide/mouse-pointer-2';
 import IconArrowDown from '~icons/lucide/arrow-down';
 import IconAppWindow from '~icons/lucide/app-window';
 import IconMaximize2 from '~icons/lucide/maximize-2';
-// 辅助侧边栏占满 / 还原 / 收起象形（AuxActivityBar 区域动作簇，cr-1869）：
+// 辅助侧边栏占满 / 还原 / 收起象形（AuxActivityBar 区域动作簇）：
 // maximize-2 / minimize-2 一对 = 占满 ⇄ 还原；panel-right-close = 收起右侧列
 import IconMinimize2 from '~icons/lucide/minimize-2';
 import IconPanelRightClose from '~icons/lucide/panel-right-close';
 import IconCircle from '~icons/lucide/circle';
-// cr-1985：问答卡选项空框（AskCard 原 ◻ 文本符号 → 图标）
+// 问答卡选项空框（AskCard 选项行）
 import IconSquare from '~icons/lucide/square';
-// cr-1985：会话空态气泡（TranscriptList 原内联 SVG 即此图）
+// 会话空态气泡（TranscriptList 空态）
 import IconMessageSquare from '~icons/lucide/message-square';
-// 检查更新象形（ActivityBar 更多菜单 + MobileMoreSheet 常用项——cr-332 归一：
-// 盾形勾选 = 「待确认的版本信息」；原两处一处内联 info 圆 i 形、一处
-// refresh-cw（与「刷新」语义混用）已走散，统一本图）
+// 检查更新象形（ActivityBar 更多菜单 + MobileMoreSheet 常用项）：
+// 盾形勾选 = 「待确认的版本信息」（不用 refresh-cw——与「刷新」语义混用）
 import IconBadgeCheck from '~icons/lucide/badge-check';
-// subagent 工具卡 spawn 头图（cr-468 归一）：引线分享 = 任务分发象形
+// subagent 工具卡 spawn 头图：引线分享 = 任务分发象形
 import IconShare from '~icons/lucide/share';
 
-// 厂商品牌 logo（simple-icons 集，cr-203 模型菜单 provider 图标）——
+// 厂商品牌 logo（simple-icons 集，模型菜单 provider 图标）——
 // 单色 path 由 currentColor 染色，色值随消费方（菜单里 text-3 同语言）
 import IconSiOpenai from '~icons/simple-icons/openai';
 import IconSiAnthropic from '~icons/simple-icons/anthropic';
@@ -219,7 +218,7 @@ export const iconMap: Record<string, Component> = {
   'mouse-pointer-click': IconMousePointerClick,
   keyboard: IconKeyboard,
   'corner-down-left': IconCornerDownLeft,
-  'corner-down-right': IconCornerDownRight, // 多派活票钻取（前台树，cr-1890）
+  'corner-down-right': IconCornerDownRight, // 多派活票钻取（前台树）
   bell: IconBell,
   ticket: IconTicket,
   inbox: IconInbox,
@@ -242,8 +241,8 @@ export const iconMap: Record<string, Component> = {
   'rotate-ccw': IconRotateCcw,
   'external-link': IconExternalLink,
   'book-open': IconBookOpen,
-  'columns-2': IconColumns2, // 单栏 / 双栏对照切换（cr-1830）
-  'panel-left-close': IconPanelLeftClose, // 收起左侧列（文件编辑面板版本列表，cr-1839）
+  'columns-2': IconColumns2, // 单栏 / 双栏对照切换
+  'panel-left-close': IconPanelLeftClose, // 收起左侧列（文件编辑面板版本列表）
   'panel-left-open': IconPanelLeftOpen, // 展开左侧列（同上）
   star: IconStar,
   info: IconInfo,
@@ -298,7 +297,7 @@ export const iconMap: Record<string, Component> = {
   'chart-pie': IconChartPie,
   // 定时任务象形（aux timers 选区 rail 按钮）
   'alarm-clock': IconAlarmClock,
-  // 模型额度象形（aux quota 选区 rail 按钮，cr-1959）
+  // 模型额度象形（aux quota 选区 rail 按钮）
   'gauge': IconGauge,
   // System Prompt 象形（会话头按钮 + aux prompt 选区 rail）
   'scroll-text': IconScrollText,
@@ -319,25 +318,25 @@ export const iconMap: Record<string, Component> = {
   'arrow-down': IconArrowDown,
   'app-window': IconAppWindow,
   'maximize-2': IconMaximize2,
-  'minimize-2': IconMinimize2, // 还原（占满态的逆动作，cr-1869）
-  'panel-right-close': IconPanelRightClose, // 收起右侧列（辅助侧边栏收起，cr-1869）
+  'minimize-2': IconMinimize2, // 还原（占满态的逆动作）
+  'panel-right-close': IconPanelRightClose, // 收起右侧列（辅助侧边栏收起）
   circle: IconCircle,
   square: IconSquare,
   'message-square': IconMessageSquare,
   // 检查更新象形（见顶部 import 注释）
   'badge-check': IconBadgeCheck,
-  // 组成透视象形（System Prompt 面板段清单开关，cr-1802）
+  // 组成透视象形（System Prompt 面板段清单开关）
   layers: IconLayers,
   // subagent spawn 卡头图（见顶部 import 注释）
   share: IconShare,
-  // 自绘专属象形（两图分工系设计意图，非重复——cr-327 误归并，cr-333 恢复）：
+  // 自绘专属象形（两图分工系设计意图，非重复）：
   // 'chain' = 思维链脑电波节点链（TurnDisplayItem 链栏——整链「思考过程」）；
   // 'thought' = 思考涟漪（AssistantMessage 思考行——单步「已思考」，
   //   中心焦点 + 扩散弧 = 单个思考的展开，见 ThoughtIcon.vue 头注）。
   // hover 时均由 chevron 接管。
   chain: IconThinkingIcon,
   thought: IconThoughtIcon,
-  // 厂商品牌 logo（simple-icons，cr-203）：si- 前缀防与 lucide 撞名。
+  // 厂商品牌 logo（simple-icons）：si- 前缀防与 lucide 撞名。
   // 消费：模型菜单 provider 图标（poolApi providerIconOf 映射，未命中回退 cpu）
   'si-openai': IconSiOpenai,
   'si-anthropic': IconSiAnthropic,
@@ -358,7 +357,7 @@ export const iconMap: Record<string, Component> = {
   'si-kimi': IconSiKimi,
   'si-qwen': IconSiQwen,
   'si-x': IconSiX,
-  // 智谱品牌（simple-icons 未收录，ZaiIcon.vue 自绘收编——cdn.bigmodel.cn logo.svg）
+  // 智谱品牌（simple-icons 未收录，ZaiIcon.vue 自绘——cdn.bigmodel.cn logo.svg）
   'si-zai': IconZai,
 };
 
