@@ -1,17 +1,17 @@
 // ============================================================
-// ac-plugin-core/src/load-health.ts —— 动态插件装载熔断存档（M23 P5：E4/F4/G8/G9）
+// ac-plugin-core/src/load-health.ts —— 动态插件装载熔断存档
 //
 // <root>/plugins/.load-health.json：
 //   failures: { [name]: { count, lastError, lastAt } }   连续失败计数
 //   disabled: { [name]: { count, reason, at } }          熔断集（≥阈值）
 //
-// 生命周期（F4）：
+// 生命周期：
 //   · 失败计数来源 = loadInstalled 首扫 + install 期装载失败（同源立即计数）
 //   · 成功装载 → 清零；install（含 bump version 重装）/ uninstall → 强制清记录
 //     （防"修复后永远装不上"死锁）
-//   · 同 hash 幂等重装不触发装载（G8）→ 自然不计数
-//   · 进入 disabled 后 loadInstalled 跳过并透出 skipped[]（G9 三态徽章第四态）
-// 首期只覆盖动态插件（loadInstalled 人群）；yml 行熔断后置 P7。
+//   · 同 hash 幂等重装不触发装载 → 自然不计数
+//   · 进入 disabled 后 loadInstalled 跳过并透出 skipped[]（三态徽章的第四态）
+// 覆盖范围仅动态插件（loadInstalled 人群）；yml 行熔断尚未覆盖。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';

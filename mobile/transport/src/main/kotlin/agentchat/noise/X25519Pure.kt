@@ -3,9 +3,9 @@
 //
 // 为什么需要：真机 Android API ≤ 32 的 JCA 完全没有 X25519——
 // KeyFactory / KeyAgreement / KeyPairGenerator 对 X25519/XDH/X25519DH 全部
-// NoSuchAlgorithmException（M3 真机验证实录：Redmi K20 / API 30 连 BC provider
-// 也没有——Android 平台裁剪版 BouncyCastle 不带 XDH；API 33+ Conscrypt 才有）。
-// 模拟器（API 33+）掩盖了这一缺口，真机 §1.3 首配即闪退（crash 栈直达本点）。
+// NoSuchAlgorithmException（Redmi K20 / API 30 上连 BC provider 也没有——
+// Android 平台裁剪版 BouncyCastle 不带 XDH；API 33+ Conscrypt 才有）。
+// 模拟器（API 33+）掩盖了这一缺口——API ≤ 32 真机首配即闪退（crash 栈直达本点）。
 //
 // 选型：BigInteger ladder（RFC 7748 §5 伪代码逐行直译）而非 limb 表示——握手是
 // 每链路一次性的低频运算，可读性与正确性优先；常数时间性由 JCA 路径承担

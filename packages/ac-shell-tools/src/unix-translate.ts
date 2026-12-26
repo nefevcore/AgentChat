@@ -4,18 +4,18 @@
 // Windows PowerShell 系列下把常见 Unix 命令段翻译成 PS 等价写法。
 // 按顶层分隔符拆段（引号内分隔符不拆），逐段翻译。
 //
-// 【fail-closed 原则】（2026-09-16 全面审查重写）
-// 旧实现遇到不认识的 flag/谓词/参数组合时"静默丢弃、继续翻"，产生过：
+// 【fail-closed 原则】
+// 遇到不认识的 flag/谓词/参数组合时不得"静默丢弃、继续翻"：那会产生
 // grep -v 反转丢失（结果与意图相反且 exit 0）、tail -f 丢操作数静默
 // 空成功、--include 里的 i 泄漏成 -i、find 未识别谓词丢弃扩大搜索
 // 范围、export 值里的 $PATH 变字面量污染环境。对 Agent 的反馈回路
-// 这是毒药：写了 A、执行了 B、报错归因于 A。新原则：**未识别的成分
+// 这是毒药：写了 A、执行了 B、报错归因于 A。原则：**未识别的成分
 // → 该段不翻译**（返回 null 原样透传），让命令以 Unix 原文失败——
 // 报错至少能对上 Agent 写的东西；认识的形状则保证译文语义完备。
 //
 // 词表纪律：每个命令的 KNOWN 集只放「译文能忠实表达」的 flag；
 // 其余 flag 一律不在词表里 → collectFlags 直接放弃翻译。不设
-// "认识但忽略"的中间态——忽略即静默改语义，正是本次要根除的。
+// "认识但忽略"的中间态——忽略即静默改语义。
 // ============================================================
 
 interface CommandPart {
@@ -143,8 +143,8 @@ function hasUnixVarExpansion(s: string): boolean {
 /**
  * 重定向 token 判定（完整算子形态：`2>&1` / `1>&2` / `2>$null` /
  * `2>/dev/null` / `>` / `>>`）。附着重定向（`>out.txt`）由
- * expandAttachedRedirects 拆开后再判定。
- * （2026-09-02 反馈：`ls path 2>&1` 曾被当路径参数包成字面量。）
+ * expandAttachedRedirects 拆开后再判定——不先截住的话 `ls path 2>&1`
+ * 会把 `2>&1` 当路径参数包成字面量。
  */
 function isRedirectToken(a: string): boolean {
   return (
@@ -162,7 +162,7 @@ function normalizeRedirect(a: string): string {
 /**
  * 附着重定向展开：`>out.txt` / `2>err.log` / `>>log` → 算子与目标分离。
  * 不展开会把整个 token 当路径（pwsh 原样 `ls >>out.txt` 本可运行，
- * 翻译反而弄错——2026-09-16 审查补）。`2>&1` 等完整算子先被
+ * 翻译反而弄错）。`2>&1` 等完整算子先被
  * isRedirectToken 截住，不会进这里的歧义分支。
  */
 function expandAttachedRedirects(args: string[]): string[] {
@@ -447,8 +447,8 @@ function translateTouch(rest: string): string | null {
 }
 
 // ── rm / cp / mv ──────────────────────────────────────────────
-// 多目标统一数组绑定（'a','b'）——旧实现空格连接多目标在 pwsh 是
-// 位置参数绑定错误（"找不到接受自变量"）。目标含 Unix 变量展开不翻。
+// 多目标统一数组绑定（'a','b'）——空格连接多目标在 pwsh 是位置参数
+// 绑定错误（"找不到接受自变量"）。目标含 Unix 变量展开不翻。
 function translateRm(rest: string): string | null {
   const { operands, tail } = splitRedirectTail(splitOperands(rest));
   const flags = collectFlags(operands.filter((a) => a.startsWith('-')), new Set(['r', 'R', 'f']));
@@ -508,7 +508,7 @@ function translateUnset(rest: string): string | null {
   // 多变量形态。其余 token（引号/flag/-f 映射 -Force/带路径 token 被当
   // Path 删真实文件）原样平铺进 Remove-Item Env: 是位置参数绑定错误，
   // 且该错误形态不在 looksLikeInvocationError 表里 → 误判 command-feedback
-  // 假成功。多变量译文用逗号数组绑定：实测存在的删、缺失的静默
+  // 假成功。多变量译文用逗号数组绑定：存在的删、缺失的静默
   // （-ErrorAction SilentlyContinue），与 unset 对不存在变量的 no-op 语义一致。
   const names: string[] = [];
   for (const t of rest.trim().split(/\s+/)) {

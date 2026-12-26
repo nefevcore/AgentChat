@@ -1,5 +1,5 @@
 // ============================================================
-// M3.1 relay 全链路验证驱动器（Kotlin 手机端原型）
+// RelayMain —— relay 全链路验证驱动器（Kotlin 手机端原型）
 //
 // 用法（前置：本地 relay 已起，宿主已起）：
 //   java -cp <classpath> agentchat.noise.RelayMainKt <relayUrl> <rpcWsUrl> [deviceName] [--reconnect]

@@ -1,5 +1,5 @@
 // ============================================================
-// M3.1 跨端验证驱动器——stdin/stdout JSON 行协议与 Node 对端互通：
+// CrossTest —— 跨端验证驱动器：stdin/stdout JSON 行协议与 Node 对端互通：
 //   Kotlin 进程持 phone（initiator），Node 进程持 pc（responder）。
 // 帧词汇：pair / xk.start / xk.m2 / frame.in / frame.send / kk.start / kk.m2 / done
 // ============================================================

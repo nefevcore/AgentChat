@@ -1,11 +1,10 @@
 // ============================================================
 // client/hljs-languages.ts —— highlight.js 按需注册中心
 //
-// 背景（前端性能分析 2026-01-00）：useMarkdown 曾 `import hljs from
-// 'highlight.js'`（全量 ~190 语言）——渲染管线随之膨胀到 1570KB /
-// gzip 519KB 的 markdown chunk，且该 chunk 因 AssistantMessage 静态
-// 导入而落在首屏关键路径。LLM 输出与文件预览的语言分布高度集中：
-// 高频集合同步注册（体积小 × 频率高），其余按需动态 import（独立
+// 背景：全量 `import hljs from 'highlight.js'`（~190 语言）会让
+// 渲染管线膨胀到 1570KB / gzip 519KB 的 markdown chunk，且该 chunk 因
+// AssistantMessage 静态导入而落在首屏关键路径。LLM 输出与文件预览的语言
+// 分布高度集中：高频集合同步注册（体积小 × 频率高），其余按需动态 import（独立
 // 小 chunk，用过即缓存，多数会话永不加载）。
 //
 // 对外形状与全量 hljs 兼容：highlight()/getLanguage() 一致。冷门
@@ -21,7 +20,7 @@ import hljs from 'highlight.js/lib/core';
 
 // ── 同步注册集合（高频：体积小 × 出现频率高）──
 // 别名（ts/py/html/yml…）由 registerLanguage 依据语言定义内的 aliases
-// 自动注册——无需逐一登记（实测 getLanguage('ts'/'py'/'html') 均命中）。
+// 自动注册——无需逐一登记。
 import typescript from 'highlight.js/lib/languages/typescript';
 import javascript from 'highlight.js/lib/languages/javascript';
 import xml from 'highlight.js/lib/languages/xml';

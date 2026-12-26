@@ -1,12 +1,12 @@
 // ============================================================
-// ac-plugin-core/src/fsx.ts —— 文件域工程语义（M23 P1b：F5/G10）
+// ac-plugin-core/src/fsx.ts —— 文件域工程语义
 //
 // 安装态文件域的原子性与串行化原语：
 //   · atomicWriteFile：tmp + rename 原子写（防半写文件）
 //   · renameWithRetry：Windows EBUSY/EACCES/EPERM 退避重试
 //     （复用 include vendor 的 retry 语义，不 import vendor——纯库零依赖）
 //   · withRootLock：同数据根的全部 mutation 共用一个进程内串行队列
-//     （防 F6 可补偿分步落地后跨 await 交错写；跨进程保护靠原子 rename
+//     （防可补偿分步落地后跨 await 交错写；跨进程保护靠原子 rename
 //     不产生撕裂文件，完整互斥不在本期范围）
 // ============================================================
 import * as fs from 'node:fs';
@@ -43,7 +43,7 @@ export function atomicWriteFile(file: string, content: string): void {
   try {
     renameWithRetry(tmp, file);
   } catch (err: unknown) {
-    // rename 失败（如 Windows 目标只读）：清掉 tmp 残留再抛（F6 补偿不留半成品文件）
+    // rename 失败（如 Windows 目标只读）：清掉 tmp 残留再抛（补偿不留半成品文件）
     try {
       fs.rmSync(tmp, { force: true });
     } catch {

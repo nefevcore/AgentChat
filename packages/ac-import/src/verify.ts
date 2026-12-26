@@ -1,8 +1,8 @@
 // ============================================================
-// verify.ts —— 恒等门校验器（R-10：信息无丢失全量校验）
+// verify.ts —— 恒等门校验器（信息无丢失全量校验）
 //
 // 导入方向的恒等断言（「消息条数 / 顺序 / role+agent_id+content
-// 全字段 / 工具卡完整」——R-10 原文四项）：
+// 全字段 / 工具卡完整」四项）：
 //   ① 旧 rows（除 partial 死数据与 run-settled 判别行外）与新 rows
 //      逐行对齐：条数相等 + 顺序恒等 + role/agent_id/content/message_id/
 //      timestamp 全字段逐项相等（投影字段 actorOf/uuid 为确定性纯函数，
@@ -31,7 +31,7 @@ export function verifySession(
   const problems: VerifyMismatch[] = [];
   // 旧侧有效行 = 除 partial 死数据与 run-settled 判别行（后者入 journal 不入 rows）
   const oldEffective = legacyRows.filter((r) => r.type !== 'run-settled' && r.partial !== true);
-  // 未收束 run 物化补偿：旧 partials 内已收束 run 之外的旧形态行会追加为新 rows
+  // 未收束 run 物化补偿：partials 内已收束 run 之外的未收束行会追加为新 rows（与 projectSession 同判）
   const settledRuns = new Set<string>();
   for (const r of legacyRows) {
     if (r.type === 'run-settled' && typeof r.run === 'string') settledRuns.add(r.run);

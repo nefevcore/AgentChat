@@ -1,13 +1,13 @@
 // ============================================================
 // project.ts —— 行投影器（旧行 → 新账本行 + journal 重建）
 //
-// 投影面（R-10 恒等门「导入方向」）：
+// 投影面（恒等门「导入方向」）：
 //   · actor 映射：user/assistant 旧 baked 词 → role:agent + agent_id 标注；
-//     event/error 旧词 → context+source（M-role-v2 迁移后绝迹，双保险）；
+//     event/error 旧词 → context+source（双保险）；
 //   · steps[]/reasoning_content → journal-step 行（工具卡全字段保留）；
-//   · partial:true 死数据不入新账本（旧根保真，v6 迁移同判）；
+//   · partial:true 死数据不入新账本（旧根保真）；
 //   · 未收束 run：部分行物化为中断收束段行（旧 recoverJournal 投影语义）；
-//   · envelope 字段缺席补 null（additive 可空——R-10 恒等门语义）。
+//   · envelope 字段缺席补 null（additive 可空——恒等门语义）。
 // ============================================================
 import { legacyMsOf, type LegacyRow, type LegacyRunSettled, type LegacyJournalRow } from './legacy.ts';
 import type { LedgerRow, LedgerHeader, JournalStep, JournalInject, JournalSettled } from 'ac-ledger';
@@ -66,7 +66,7 @@ export function projectSession(
       createdAt: headerCreatedAt ?? (rows.length > 0 && 'timestamp' in rows[0] ? (rows[0] as LegacyRow).timestamp : new Date().toISOString()),
       participants: ctx.participants,
       kind: ctx.kind,
-      // migrated 标记（R-10：会话 header 标 migrated: true）
+      // migrated 标记（会话 header 标 migrated: true）
       migrated: true,
     },
     rows: [],
@@ -91,7 +91,7 @@ export function projectSession(
       continue;
     }
     const lr = r as LegacyRow;
-    // partial 死数据不入新账本（v6 迁移同判——旧根保真）
+    // partial 死数据不入新账本（旧根保真）
     if (lr.partial === true) { out.stats.dropped++; continue; }
     const actor = actorOf(lr, ctx);
     // 未知字段透传（恒等门全字段校验面）
@@ -147,7 +147,7 @@ export function projectSession(
     if (typeof p.run !== 'string' || !p.run) continue;
     if (settledRuns.has(p.run)) continue;
     if (p.type === 'journal-step' || p.type === 'journal-inject' || (p as { partial?: unknown }).partial === true) {
-      // 新形态步行（未收束）：随迁 journal；partial 旧行丢弃（v6 同判）
+      // 步行/inject（未收束）：随迁 journal；partial 行丢弃
       if (p.type === 'journal-step' || p.type === 'journal-inject') out.journal.push(p as unknown as JournalStep | JournalInject);
       continue;
     }

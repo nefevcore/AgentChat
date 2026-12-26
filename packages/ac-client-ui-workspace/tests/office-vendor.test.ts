@@ -64,7 +64,7 @@ describe('loadOfficeComponent', () => {
     expect(document.querySelectorAll('script').length).toBe(2); // 失败一次 + 重试一次
   });
 
-  it('加载成功即常驻：二次调用不再注入 script', async () => {
+  it('加载成功即常驻：二次调用不重复注入 script', async () => {
     const { loadOfficeComponent } = await freshLoader();
     await loadOfficeComponent('docx');
     await loadOfficeComponent('docx');

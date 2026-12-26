@@ -1,17 +1,16 @@
 // ============================================================
 // ac-client-ui-renderer/client/index.ts —— renderer 基础件 client 半边
-//（M27.2-2 出包之二：原 webui/src/clients/base/renderer.ts 迁入升行包）
 //
 // 职责（ownership §3.2 落点）：
-//   · Vue 渲染适配 boot-once 安装（ctx.slots.install——原 main.ts ② 步
-//     内联动作收编为插件；slotRender/SlotOutlet 渲染资产 owning 件）；
+//   · Vue 渲染适配 boot-once 安装（ctx.slots.install 由本插件执行；
+//     slotRender/SlotOutlet 渲染资产 owning 件）；
 //   · markdown 管线/气泡通用渲染资产的 owning 件（useMarkdown/
-//     abap-hljs/logger/ScrollableViewport 随件迁入本包 client/）；
+//     abap-hljs/logger/ScrollableViewport 住本包 client/）；
 //   · ctx.vueRenderer 服务面：renderSlot = ctx 级渲染入口（main.ts
 //     app.mount 的 root 面）。
 //
 // 可摘除性：renderer 是渲染地基（install boot-once）——本件卸载即
-// boot graph base 行集变更 → 整页重载（M27.2 §3.2 裁决）。
+// boot graph base 行集变更 → 整页重载。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';

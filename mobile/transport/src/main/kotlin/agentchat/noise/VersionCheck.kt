@@ -1,5 +1,5 @@
 // ============================================================
-// VersionCheck —— 版本清单拉取与更新判定（M3.5）
+// VersionCheck —— 版本清单拉取与更新判定
 //
 // 方案 §4.6「版本清单与信任锚分离」：客户端**从可信来源取清单**（git raw HTTPS），
 // 安装包从下载面取（快），落地前用清单里的 sha256 校验——MITM 换掉下载面的字节
@@ -19,7 +19,7 @@ import okhttp3.Request
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 版本清单条目（方案 §4.6：platform / version / url / sha256 / size；versionCode 供 Android 比对） */
+/** 版本清单条目（字段：platform / version / url / sha256 / size；versionCode 供 Android 比对） */
 data class VersionInfo(
     val platform: String,
     val version: String,
@@ -70,7 +70,7 @@ fun pickUpdate(currentVersionCode: Long, entries: List<VersionInfo>, platform: S
 /**
  * 字节 sha256 校验（下载后、安装前）。
  *
- * 方案 §4.6 的核心信任动作：HTTP 无证书完整性，靠这一步把「下载面的字节」
+ * 信任锚核心动作：HTTP 无证书完整性，靠这一步把「下载面的字节」
  * 与「可信来源的哈希」绑起来。
  */
 fun verifySha256(bytes: ByteArray, expectedHex: String): Boolean {

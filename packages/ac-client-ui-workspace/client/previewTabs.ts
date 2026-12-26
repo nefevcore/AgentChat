@@ -1,5 +1,5 @@
 // ============================================================
-// client/previewTabs.ts —— 文件预览多 tab 状态（P1 aux 预览选区）
+// client/previewTabs.ts —— 文件预览多 tab 状态（aux 预览选区）
 //
 // pinia store（id 'previewTabs'——workspace 域自有）：tab 列表 +
 // activeKey + 面板开合意愿（panelOpen——与 auxVisible 分立：选区
@@ -20,7 +20,7 @@ interface PreviewTab {
   key: string;
   /** fallback 候选桶（打开时快照——同 key 复用不覆盖） */
   fallbackAgentId: string;
-  /** 会话键快照（M32：服务端按挂载工作区推导相对引用；同 key 复用不覆盖） */
+  /** 会话键快照（服务端按挂载工作区推导相对引用；同 key 复用不覆盖） */
   conversationId: string;
   /** 自动换行（per-tab 记忆——代码类视图生效；缺省关 = 横向滚动） */
   wrap?: boolean;
@@ -50,7 +50,7 @@ export const usePreviewTabsStore = defineStore('previewTabs', () => {
   const count = computed(() => tabs.value.length);
 
   /** 打开（或激活既有）tab；超上限 LRU 淘汰最旧非激活 tab。返回 activeKey。
-   *  ctx（M32 读面推导上下文）：fallback 桶 + 会话键快照进 tab。
+   *  ctx（读面推导上下文）：fallback 桶 + 会话键快照进 tab。
    *  去重按分隔符归一键（normKey）——同文件双写法复用既有 tab，不新开。 */
   function openTab(path: string, ctx: ReadContext = {}): string {
     const existing = tabs.value.find((t) => normKey(t.key) === normKey(path));
@@ -90,7 +90,7 @@ export const usePreviewTabsStore = defineStore('previewTabs', () => {
     if (tabs.value.some((t) => t.key === key)) activeKey.value = key;
   }
 
-  /** per-tab 视图偏好翻转（wrap/viewMode——写回 tab 对象；无关 tab 不动） */
+  /** per-tab 视图偏好切换（wrap/viewMode——写回 tab 对象；无关 tab 不动） */
   function toggleWrap(key: string) {
     const t = tabs.value.find((x) => x.key === key);
     if (t) t.wrap = !t.wrap;

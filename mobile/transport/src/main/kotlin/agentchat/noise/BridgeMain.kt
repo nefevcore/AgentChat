@@ -1,5 +1,5 @@
 // ============================================================
-// M3.2 验收驱动器：回环桥 + 真实 relay 全链路
+// BridgeMain —— 回环桥 + 真实 relay 全链路驱动器
 //
 // 用法：
 //   java -cp <cp> agentchat.noise.BridgeMainKt <relayWs> <rpcWs> [staticDir]
@@ -7,7 +7,7 @@
 // 流程：RPC pair-start → 用二维码参数连 relay + XK 握手 → 内置 pair-confirm →
 //   启动回环桥（同口 HTTP 静态 dist + WS /ws）→ 打印 BRIDGE_PORT=<n> 待命。
 // 此后任意 WebView/客户端连 ws://127.0.0.1:<n>/ws 即可经加密链路做 RPC——
-// 这正是 M3.2 验收「WebView 加载 webui dist 并能 rpc/call 通回环桥」。
+// 也就是「WebView 加载 webui dist 并能 rpc/call 通回环桥」。
 // ============================================================
 package agentchat.noise
 
@@ -64,7 +64,7 @@ fun main(args: Array<String>) = runBlocking {
 
     // 回环桥：上游 = 已加密的 RelayClient
     val bridge = LoopbackBridge(rc, staticDir)
-    // 诊断口：把上下行帧落盘（M3.2 排查；生产壳移除）
+    // 诊断口：把上下行帧落盘（排查用；生产壳移除）
     val traceFile = File("sandbox/bridge-trace.log")
     var maxFrame = 0
     bridge.onDownlink = { json ->
@@ -79,7 +79,7 @@ fun main(args: Array<String>) = runBlocking {
     println("BRIDGE_PORT=" + port)
     System.out.flush()
 
-    // 连接观测：断链即打印（M3.2 排查用）；每 20s 探测一次上游可用性
+    // 连接观测：断链即打印（排查用）；每 20s 探测一次上游可用性
     rc.onClose = { reason -> println("[bridge] UPSTREAM CLOSED: " + reason) }
     val probe = Thread {
         while (true) {

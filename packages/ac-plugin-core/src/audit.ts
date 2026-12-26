@@ -1,7 +1,7 @@
 // ============================================================
-// ac-plugin-core/src/audit.ts —— 插件域审计流水（M23 P1a：F2/H3、G7）
+// ac-plugin-core/src/audit.ts —— 插件域审计流水
 //
-// <root>/plugins/audit.jsonl（append-only + M24 X5 大小轮转）：
+// <root>/plugins/audit.jsonl（append-only + 大小轮转）：
 //   install / uninstall / reject / load 四类事件全入账（uninstall 删
 //   registry 条目后卸载史不可追、回滚取证断链——必须同入流水）。
 // 写口经数据根串行队列（与 registry mutation 同队保序）；写前查大小，
@@ -45,7 +45,7 @@ export function auditFile(root: string): string {
   return path.join(pluginsRoot(root), 'audit.jsonl');
 }
 
-/** 轮转大小上限（5 MiB；M24 X5/G7） */
+/** 轮转大小上限（5 MiB） */
 export const AUDIT_ROTATE_MAX_BYTES = 5 * 1024 * 1024;
 
 /** 轮转保留份数（.1 / .2；更早历史份轮转时丢弃） */

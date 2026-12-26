@@ -1,5 +1,5 @@
 // ============================================================
-// KeystoreIdentity —— 设备静态身份入 Android Keystore（M3.3）
+// KeystoreIdentity —— 设备静态身份入 Android Keystore
 //
 // 方案 §4.4「密钥」行：设备静态密钥对入 Android Keystore（硬件 backed，
 // 导出不可行）→ 丢机 = 私钥不可提取 + 核心端一键吊销。

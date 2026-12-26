@@ -4,7 +4,7 @@
 //
 // 场景：用户在工作区树手动展开的目录层级（per 树基准）记入
 // localStorage 单键 agentchat.workspaceTreePrefs；刷新后基准首触
-// 读回并按深度序逐层懒加载重铺——不再全部回到收起态。
+// 读回并按深度序逐层懒加载重铺——展开态保留，不回到全体收起。
 //
 // 手法（compose-prefs 同款）：node 环境无 localStorage → 内存桩先于
 // 被测模块注入（模块 import 时捕获 globalThis.localStorage）；
@@ -151,7 +151,7 @@ describe('workspaceTreeStore：展开态持久化与刷新恢复', () => {
     await store.setContext('', 's1');
     // ghost 不命中根层 → 不请求；d2 照常恢复
     expect(treeCalls.map((c) => c.path)).toEqual(['', 'd2']);
-    // 展开集合保留幽灵路径（渲染层无害——不再出现即不可见）
+    // 展开集合保留幽灵路径（渲染层无害——树里不出现即不可见）
     expect(store.trees['c:s1']!.expanded.has('ghost')).toBe(true);
   });
 
@@ -172,13 +172,13 @@ describe('workspaceTreeStore：展开态持久化与刷新恢复', () => {
     prefs.saveExpanded('c:s1', ['a']);
     prefs.flushExpanded();
     const store = storeMod.useWorkspaceTreeStore();
-    // 首次：根层失败（fixture 暂时整体缺失）——此前幂等早退放过错误态，红字粘滞
+    // 首次：根层失败（fixture 暂时整体缺失）——错误态必须可见（幂等早退不得掩盖它）
     const rootFixture = FIXTURE[''];
     delete FIXTURE[''];
     await store.setContext('', 's1');
     expect(store.current.error).toBeTruthy();
     expect(store.current.loading).toBe(false);
-    // 同 key 再入：重载根层 + 展开态回放（cr-1867）
+    // 同 key 再入：重载根层 + 展开态回放
     FIXTURE[''] = rootFixture;
     treeCalls.length = 0;
     await store.setContext('', 's1');

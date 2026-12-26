@@ -131,8 +131,8 @@ const MD_DOC_STYLES = [
   'img{max-width:100%}table{border-collapse:collapse;margin:10px 0}th,td{border:1px solid var(--color-border-secondary);padding:6px 12px}th{background:var(--color-bg-surface)}',
   'hr{border:none;border-top:1px solid var(--color-border-light);margin:16px 0}',
   'ul,ol{padding-left:24px;margin:7px 0}',
-  // ---- 代码块（md-code-block——markdown.css 同源复刻；banner 样式在此前
-  // 仅存应用侧样式表，srcdoc 文档拿不到 → 预览面 header 样式丢失。
+  // ---- 代码块（md-code-block——markdown.css 同源复刻；banner 样式若只存
+  // 应用侧样式表，srcdoc 文档拿不到 → 预览面 header 样式丢失。
   // token 对齐调色板（--radius-* 无对应项，按 10px/6px 直值）） ----
   '.md-code-block{margin:12px 0;border-radius:10px;background:var(--color-code-bg);border:1px solid var(--color-code-border);overflow:hidden;min-width:0;max-width:100%}',
   '.md-code-block-banner{display:flex;align-items:center;justify-content:space-between;padding:0 16px;height:30px;background:var(--color-code-bg);border-bottom:1px solid var(--color-border-secondary);-webkit-user-select:none;user-select:none}',
@@ -152,12 +152,12 @@ const MD_DOC_STYLES = [
   '.md-code-block pre code{background:transparent;padding:0;font-size:13px;line-height:1.6;white-space:pre;color:inherit}',
 ].join('\n');
 
-/* 沙箱内复制脚本已外链化（cr-42）：srcdoc 文档继承宿主页 CSP
+/* 沙箱内复制脚本已外链化：srcdoc 文档继承宿主页 CSP
  * script-src 'self'，内联 <script> 确定性被拦——脚本本体迁
  * webui public（同源托管，CSP self 放行），此处只注入外链标签。 */
 const MD_COPY_SCRIPT_SRC = '/md-preview-copy.js';
 
-/* 正文 script 中和（cr-838）：srcdoc 文档被浏览器当真 HTML 解析（桌面
+/* 正文 script 中和：srcdoc 文档被浏览器当真 HTML 解析（桌面
  * webui 无 CSP，iframe allow-scripts 即放行）——正文里 html:true 原样
  * 放行的 script（散文提及，非围栏/行内 code）成了真脚本元素：未闭合
  * 开标签会把余下整篇文档吞进脚本体（中文即非法 token → SyntaxError，

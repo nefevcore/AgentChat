@@ -2,10 +2,10 @@
 // unix-translate：Unix → PowerShell 翻译单测
 //
 // 覆盖三层：① 正确形状翻译产物精确断言；② fail-closed（语义无法
-// 忠实表达的形状必须返回 null 原样透传——2026-09-16 审查：旧实现
-// "静默丢弃、继续翻"造成 grep -v 反转丢失、tail -f 丢操作数静默空
-// 成功、find 丢谓词扩大搜索范围）；③ 硬失败形状修正（cat -n、多目标
-// 空格连接曾是 pwsh 位置参数绑定错误）。
+// 忠实表达的形状必须返回 null 原样透传——静默丢弃、继续翻会造出
+// grep -v 反转丢失、tail -f 丢操作数静默空成功、find 丢谓词扩大搜索
+// 范围）；③ 硬失败形状（cat -n、多目标空格连接在 pwsh 是位置参数
+// 绑定错误）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { translateUnixToPowerShell } from '../src/unix-translate.ts';
@@ -111,7 +111,7 @@ describe('translateUnixToPowerShell —— 正确形状', () => {
     );
   });
 
-  it('rm 多目标：数组绑定（旧实现空格连接是 pwsh 绑定错误）', () => {
+  it('rm 多目标：数组绑定（空格连接在 pwsh 是位置参数绑定错误）', () => {
     expect(translateUnixToPowerShell('rm a b c').command).toBe(`Remove-Item 'a','b','c'`);
     expect(translateUnixToPowerShell('rm -f log1.log log2.log').command).toBe(`Remove-Item -Force 'log1.log','log2.log'`);
   });
@@ -165,7 +165,7 @@ describe('translateUnixToPowerShell —— 正确形状', () => {
 });
 
 describe('translateUnixToPowerShell —— fail-closed（不可忠实翻译则整段透传）', () => {
-  it('grep 语义不安全 flag：-l/-w/-E/-c 不翻（旧实现静默丢语义）', () => {
+  it('grep 语义不安全 flag：-l/-w/-E/-c 不翻（静默丢语义）', () => {
     expect(translateUnixToPowerShell('grep -l pattern src/').translated).toBe(false);
     expect(translateUnixToPowerShell('grep -w word file').translated).toBe(false);
     expect(translateUnixToPowerShell('grep -E "a|b" file').translated).toBe(false);
@@ -177,17 +177,17 @@ describe('translateUnixToPowerShell —— fail-closed（不可忠实翻译则�
     expect(translateUnixToPowerShell('grep pattern src/').translated).toBe(false);
   });
 
-  it('grep --include 系：不翻（旧实现 --include 的 i 泄漏成 -i）', () => {
+  it('grep --include 系：不翻（--include 的 i 会泄漏成 -i）', () => {
     expect(translateUnixToPowerShell('grep --include=*.ts -rn foo src').translated).toBe(false);
     expect(translateUnixToPowerShell('grep --exclude-dir=node_modules -rn foo src').translated).toBe(false);
   });
 
-  it('head -c / tail -f：不翻（旧实现丢操作数静默空成功）', () => {
+  it('head -c / tail -f：不翻（丢操作数静默空成功）', () => {
     expect(translateUnixToPowerShell('head -c 100 file.bin').translated).toBe(false);
     expect(translateUnixToPowerShell('tail -f app.log').translated).toBe(false);
   });
 
-  it('cat -n：不翻（旧译文 Get-Content -n 是硬失败）', () => {
+  it('cat -n：不翻（Get-Content -n 在 pwsh 是硬失败）', () => {
     expect(translateUnixToPowerShell('cat -n file.txt').translated).toBe(false);
   });
 
@@ -201,13 +201,13 @@ describe('translateUnixToPowerShell —— fail-closed（不可忠实翻译则�
     expect(translateUnixToPowerShell('cat f | wc -c').command).toBe(`Get-Content 'f'| wc -c`);
   });
 
-  it('find 未识别谓词：-exec/-not/-path 不翻（旧实现静默丢谓词）', () => {
+  it('find 未识别谓词：-exec/-not/-path 不翻（静默丢谓词会扩大搜索范围）', () => {
     expect(translateUnixToPowerShell('find . -name "*.ts" -exec rm {} \\;').translated).toBe(false);
     expect(translateUnixToPowerShell('find . -not -path "./node_modules/*" -name "*.ts"').translated).toBe(false);
     expect(translateUnixToPowerShell('find . -mtime -7').translated).toBe(false);
   });
 
-  it('export 值含 Unix 变量展开：不翻（旧实现把字面量 $PATH 污染进环境）', () => {
+  it('export 值含 Unix 变量展开：不翻（字面量 $PATH 会污染环境）', () => {
     expect(translateUnixToPowerShell('export PATH="/new/bin:$PATH"').translated).toBe(false);
     expect(translateUnixToPowerShell('export FOO=${BAR}/x').translated).toBe(false);
   });
@@ -234,7 +234,7 @@ describe('translateUnixToPowerShell —— fail-closed（不可忠实翻译则�
     expect(translateUnixToPowerShell('cp -p a b').translated).toBe(false);
   });
 
-  it('unset 带引号/带 flag：不翻（旧译文 Remove-Item Env:A B 空格平铺是绑定错误→假成功；多变量已改逗号数组译文，见正向件）', () => {
+  it('unset 带引号/带 flag：不翻（空格平铺成 Remove-Item Env:A B 是绑定错误→假成功；多变量逗号数组译文见正向件）', () => {
     expect(translateUnixToPowerShell("unset 'FOO'").translated).toBe(false);
     expect(translateUnixToPowerShell('unset FOO -f').translated).toBe(false);
   });

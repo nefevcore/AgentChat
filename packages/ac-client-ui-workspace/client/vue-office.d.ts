@@ -5,7 +5,7 @@
 // 消费面仅 OfficeView.vue 懒加载三处：声明为返回任意组件的异步工厂，
 // props 由调用点约定（src=base64、@error 失败回调）。
 // ============================================================
-// 三包 js 入口的运行时消费已迁移：UMD 直拷 public/vendor/ + officeVendor.ts
+// 三包 js 入口的运行时消费走 UMD：直拷 public/vendor/ + officeVendor.ts
 // 读全局（构建提速方案，见该文件头注）；css 懒注入仍走
 // import('@vue-office/excel/lib/index.css') 形态（OfficeView.vue）。
 // pptx 无 css——其 js 消费证据唯一锚在 sync 脚本（scripts/ 不进包扫描面），

@@ -1,6 +1,6 @@
 // ============================================================
 // client/workspaceTreePrefs.ts —— 工作区树展开态持久化
-//（刷新保持——与 sessionDefaults/lastContext 同款裁决归位 workspace 行）
+//（刷新保持——与 sessionDefaults/lastContext 相同，归位 workspace 行）
 //
 // 记录什么：各树基准（key = 'c:<conversationId>' / 'a:<agentId>'
 // / '' 全局——workspaceTreeStore.contextKey 同源）的展开目录路径
@@ -12,8 +12,8 @@
 // { contexts: { [key]: string[] } }。写侧去抖（200ms）合帧——
 // 连续展开/收起只落终值；pagehide 冲刷兜底（防去抖悬尾随页卸丢失）。
 //
-// 失效防御：目录更名/删除后旧路径不再命中树——展开集合里的幽灵
-// 路径无害（只是渲染层不再出现），读取时对 string 数组逐项校验，
+// 失效防御：目录更名/删除后旧路径不命中树——展开集合里的幽灵
+// 路径无害（渲染层看不到），读取时对 string 数组逐项校验，
 // 非 string 剔除；损坏/无 localStorage（jsdom/node 缺省）→ 空
 // 态静默降级（行为同无记录）。
 // ============================================================

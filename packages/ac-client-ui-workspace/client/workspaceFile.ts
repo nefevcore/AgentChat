@@ -1,10 +1,9 @@
 // ============================================================
 // ac-client-ui-workspace/client/workspaceFile.ts —— workspace 文件
-// REST 读取小件（M28 P1 自 tool 随域迁入：文件预览面板消费 +
-// tool 卡跨包消费〔P2 卡行拆分后收口〕）
+// REST 读取小件（文件预览面板消费 + tool 卡跨包消费）
 //
 // /api/workspace/file 端点的浏览器原生 fetch 同源直连；webui 侧
-// 原 webui api/files 门面已退役〔M28 §4.2〕。
+// 工作区文件读取统一走本模块。
 // ============================================================
 
 export interface WorkspaceFile {
@@ -16,7 +15,7 @@ export interface WorkspaceFile {
   error?: string;
 }
 
-/** 读面工作区推导上下文（M32）：agentId（说话者——Agent 沙箱基准）/
+/** 读面工作区推导上下文：agentId（说话者——Agent 沙箱基准）/
  *  conversationId（single 会话键——挂载工作区基准）。服务端数据根快
  *  路径未命中时按基准定位 Agent 回复中的相对路径引用。 */
 export interface ReadContext {

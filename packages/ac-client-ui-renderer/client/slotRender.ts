@@ -1,11 +1,10 @@
 // ============================================================
 // ac-client-ui-renderer/client/slotRender.ts —— slot 条目 → VNode 的共享渲染面
-//（M27 S0；M27.2-2 随 renderer 件自 webui/src/runtime/slotRender.ts 迁入）
 //
 // SlotOutlet 与 vueRenderer 共用：贡献组件经 ownerOf 取注册方 ctx
-// 包 wrapComponent（D17：Vue 树与 fiber 树对齐），props/data 按
-// D16-③ 透传（data = owner 上下文；条目 props 优先于 data 同名键）。
-// 零包裹纪律（D23-A）：h 直接落在贡献组件上，不加任何包装节点。
+// 包 wrapComponent（Vue 树与 fiber 树对齐），props/data 透传
+// （data = owner 上下文；条目 props 优先于 data 同名键）。
+// 零包裹纪律：h 直接落在贡献组件上，不加任何包装节点。
 // ============================================================
 import { defineComponent, h, onErrorCaptured, onMounted, type Component, type VNode } from 'vue';
 import { wrapComponent, type ClientContext } from 'ac-client-runtime';
@@ -14,7 +13,7 @@ import { DEFAULT_SLOT_ORDER } from 'ac-client-slots';
 
 /** 出口崩溃面（dead cell——三态契约第三态）：席位曾有贡献且全部退位时
  *  由出口渲染的降级占位（DSH "the outlet owns the crash face" 对位物）。
- *  替代空白渲染——退位不再等于席位蒸发，页面永不因单条目崩溃整片白屏。
+ *  退位不等于席位蒸发：页面不会因单条目崩溃整片白屏。
  *  错误可诊断（用户诉求）：崩溃原因上屏 + 控制台 error 各一次——空占位
  *  只说『崩了』，lastError 说『为什么』。零依赖（内联样式 + 令牌色）。 */
 const DeadCellFace = defineComponent({
@@ -71,7 +70,7 @@ export function deadCellFace(seat: string, error?: unknown): VNode {
   return h(DeadCellFace, { key: `dead:${seat}`, seat, error });
 }
 
-/** entry 崩溃边界（S1.5-5）：捕获 → ctx.slots.reportEntryError（abdicate
+/** entry 崩溃边界：捕获 → ctx.slots.reportEntryError（abdicate
  * 退位 + onEntryError 监督）→ 阻断向上传播（Outlet 存活，重选举下一候选）。
  * 零 DOM：只包 onErrorCaptured。 */
 const EntryErrorBoundary = defineComponent({

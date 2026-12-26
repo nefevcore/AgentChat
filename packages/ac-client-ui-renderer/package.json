@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "renderer 基础件前端行（M27.2-2 出包之二，phase:'base'）：Vue 渲染地基——ctx.vueRenderer 服务（boot-once install + renderSlot ctx 级渲染入口）+ SlotOutlet/SlotOutletItem/slotRender 席位渲染资产 + markdown 管线（useMarkdown/abap-hljs/logger）+ ScrollableViewport 气泡通用渲染资产；无后端行——宿主半边仅声明 boot graph 条目",
+  "description": "renderer 基础件前端行（phase:'base'）：Vue 渲染地基——ctx.vueRenderer 服务（boot-once install + renderSlot ctx 级渲染入口）+ SlotOutlet/SlotOutletItem/slotRender 席位渲染资产 + markdown 管线（useMarkdown/abap-hljs/logger）+ ScrollableViewport 气泡通用渲染资产；无后端行——宿主半边仅声明 boot graph 条目",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*",
