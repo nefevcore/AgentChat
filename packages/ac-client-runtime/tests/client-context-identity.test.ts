@@ -1,12 +1,12 @@
 // ============================================================
-// ac-client-runtime/tests/client-context-identity.test.ts —— D22 查重锁定
+// ac-client-runtime/tests/client-context-identity.test.ts —— 客户端 Context 类型身份与查重
 //
-// 客户端 Context 类型身份裁决（M27 D22）的静态验收：
+// 客户端 Context 类型身份的静态锁定：
 //   1. 客户端包（packages/ac-client-*/src）**不 augment '@agentchat/cordis'**
 //      （服务端 Context 的声明合并目标不混入客户端词汇）；
 //   2. 客户端服务名（ClientContext 增强 + super(ctx, '…')）与服务端
 //      占名（Context 增强 + super(ctx, '…')）交集为空——TS2717 撞型
-//      的运行时名字面防线（S3 行包双半边同包后必然显形，提前锁定）。
+//      的运行时名字面防线（行包双半边同包后必然显形，提前锁定）。
 //
 // 静态源码扫描（与服务端 event-catalog 测试同款立场：声明合并零
 // 运行时，读源文本是唯一途径）。
@@ -105,7 +105,7 @@ function serviceNames(text: string): Set<string> {
   return out;
 }
 
-describe('D22 · 客户端 Context 类型身份与查重', () => {
+describe('客户端 Context 类型身份与查重', () => {
   const server = serverFiles();
   const client = clientFiles();
 

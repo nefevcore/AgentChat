@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-runtime/tests/objects.test.ts —— 层 2 对象层骨架单测（M27 S0）
+// ac-client-runtime/tests/objects.test.ts —— 层 2 对象层骨架单测
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { createClient, clientPlugin } from '../src/context.ts';

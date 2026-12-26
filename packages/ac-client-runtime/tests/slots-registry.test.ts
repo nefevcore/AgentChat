@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-runtime/tests/slots-registry.test.ts —— SlotRegistry 单测（M27 S0）
+// ac-client-runtime/tests/slots-registry.test.ts —— SlotRegistry 单测
 //
 // 覆盖：服务装载与 ctx.slots 面 / declare+register 经调用方 fiber 的
 // 级联回收（插件 dispose → 声明与贡献一并消失）/ 'slots/changed' 事件桥 /
@@ -16,7 +16,7 @@ import type {} from '../src/events.ts';
 
 const C = { render: () => 'x' };
 
-/** inject ['slots'] 的贡献方插件（D6：依赖一律 inject，不用行序/时序） */
+/** inject ['slots'] 的贡献方插件（依赖一律 inject 声明，不靠行序/时序） */
 function slotRow(name: string, apply: (c: ClientContext) => void) {
   return clientPlugin({ name, inject: ['slots'], apply });
 }
@@ -37,7 +37,7 @@ describe('SlotRegistry · 服务面', () => {
     expect(() => ctx.slots.register('nope:seat', { id: 'a', component: C })).toThrowError(SlotCoreError);
   });
 
-  it('未 inject 的插件 fiber 看不到 ctx.slots（D6 结构性编码）', async () => {
+  it('未 inject 的插件 fiber 看不到 ctx.slots（结构性编码）', async () => {
     const ctx = new Context();
     await ctx.plugin(SlotsService);
     const fiber = ctx.plugin(function noInject(c) {
@@ -48,7 +48,7 @@ describe('SlotRegistry · 服务面', () => {
   });
 });
 
-describe('SlotRegistry · fiber 级联回收（D5）', () => {
+describe('SlotRegistry · fiber 级联回收', () => {
   it('注册方插件 dispose → 其贡献自动回收', async () => {
     const ctx = await createClient();
     ctx.slots.declare({ key: 'demo:list' });
@@ -116,7 +116,7 @@ describe('SlotRegistry · 事件桥', () => {
   });
 });
 
-describe('SlotRegistry · 渲染器 boot-once（D4）', () => {
+describe('SlotRegistry · 渲染器 boot-once', () => {
   it('未安装 render 抛可诊断错误；安装后委托；二次安装拒绝', async () => {
     const ctx = await createClient();
     expect(() => ctx.slots.render('root')).toThrowError(/install/);
@@ -128,8 +128,8 @@ describe('SlotRegistry · 渲染器 boot-once（D4）', () => {
   });
 });
 
-describe('SlotRegistry · root 单席位纪律（D3）', () => {
-  it('出厂装配占 root；封印后动态注册恒低优（S1.5：tier 选举取代封印拒绝）', async () => {
+describe('SlotRegistry · root 单席位纪律', () => {
+  it('出厂装配占 root；封印后动态注册恒低优（恒入动态层，tier 选举不取胜）', async () => {
     const ctx = await createClient();
     const layout = ctx.plugin(slotRow('demo-layout', (c) => {
       c.slots.declare({ key: 'root', kind: 'single', factory: true });
@@ -138,7 +138,7 @@ describe('SlotRegistry · root 单席位纪律（D3）', () => {
     await layout;
     ctx.slots.sealFactory();
     const evil = ctx.plugin(slotRow('demo-evil', (c) => {
-      // 动态抢占不再抛错——但恒入动态层（tier 1），选举永不取胜
+      // 动态抢占不抛错——但恒入动态层（tier 1），选举永不取胜
       c.slots.register('root', { id: 'evil', component: C, priority: 99999 });
       expect(c.slots.single('root')?.id).toBe('layout.app-frame');
     }));

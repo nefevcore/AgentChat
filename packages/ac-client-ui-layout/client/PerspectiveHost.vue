@@ -5,12 +5,12 @@
 // 渲染当前激活视角（core/registry/perspectives 注册表驱动）。
 // 主区域只此一个容器；新增视角 = 注册项，不改主框架。
 //
-// M27 S1：D18-1 bail 权限门控——宿主/权限面可经客户端
+// bail 权限门控：宿主/权限面可经客户端
 // 'activity/perspective' bail 事件拒绝视角（无监听 = 放行；默认拒绝
 // 形态随权限面启用）。视角专座渲染 = main 席位内的 PerspectiveHost
-//（AppFrame 挂载；D9 于 S2 升 keyed 选举）。
+//（AppFrame 挂载；main 席位 keyed 选举）。
 //
-// 视图级错误边界（M30 §5.1 遗留收口）：壳条目（main#
+// 视图级错误边界：壳条目（main#
 // perspective-host）的 EntryErrorBoundary 语义是"退位让次位接任"——
 // 对 single-candidate 壳席位过猛（退位 = 主区空白直到重载）。本边界
 // 在视角视图粒度截停渲染期崩溃：就地降级错误卡（重试 / 切视角自愈），
@@ -24,7 +24,7 @@ import { useClientContext } from 'ac-client-runtime';
 
 const ctx = useClientContext();
 
-/** D18-1 bail 权限：'activity/perspective' 返回非空 = 拒绝（无监听放行） */
+/** bail 权限：'activity/perspective' 返回非空 = 拒绝（无监听放行） */
 function bailAllowed(p: Perspective): boolean {
   if (!ctx || !p.bail) return true;
   return ctx.bail('activity/perspective', p) == null;
@@ -39,7 +39,7 @@ const active = computed(() => {
 
 function buildProps(): Record<string, unknown> {
   // 安全求值：props 工厂抛错 = 回落空 props（缺陷 def 不击穿容器——
-  // 与 activePerspective 的 safeActive 同款防御，M30 D4 后置防线）
+  // 与 activePerspective 的 safeActive 同款防御，渲染边界的第二道防线）
   try {
     return active.value?.props?.() ?? {};
   } catch (err) {
@@ -54,8 +54,8 @@ const viewCrash = ref<{ id: string; message: string } | null>(null);
 onErrorCaptured((err, _instance, info) => {
   // 仅截停渲染期错误（render/setup/生命周期/组件更新——视图树已不可
   // 用）；事件处理器/watcher 回调等运行期错误不降级视图。async
-  // component loader 同属视图不可用类（Vue 的 info 标签词形——crash
-  // incident：裸 import 拒解析曾因此漏过本边界直穿 root 退位）
+  // component loader 同属视图不可用类（Vue 的 info 标签词形——裸
+  // import 拒解析会绕过本边界直穿 root 退位）
   if (!/render|setup|lifecycle|component update|async component loader/i.test(info)) return;
   const id = active.value?.id ?? '(未知视角)';
   viewCrash.value = { id, message: err instanceof Error ? err.message : String(err) };

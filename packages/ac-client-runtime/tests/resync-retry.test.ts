@@ -1,10 +1,10 @@
 // ============================================================
-// resync-retry.test.ts —— 恢复钩子退避重试（cr-948）验收
+// resync-retry.test.ts —— 恢复钩子退避重试单测
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 import { resyncRetry } from '../src/resyncRetry.ts';
 
-describe('cr-948 · resyncRetry', () => {
+describe('resyncRetry', () => {
   it('成功即停（无重试）', async () => {
     const fn = vi.fn().mockResolvedValue(undefined);
     const h = resyncRetry('t-ok', fn);
@@ -37,7 +37,7 @@ describe('cr-948 · resyncRetry', () => {
       resyncRetry('t-key', fn1);
       const h2 = resyncRetry('t-key', fn2);
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(fn1).toHaveBeenCalledTimes(1); // 旧链被取消不再重试
+      expect(fn1).toHaveBeenCalledTimes(1); // 旧链被取消，不重试
       expect(fn2).toHaveBeenCalledTimes(1);
       h2.cancel();
     } finally {

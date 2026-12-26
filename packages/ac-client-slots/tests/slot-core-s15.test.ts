@@ -1,11 +1,11 @@
 // ============================================================
-// ac-client-slots/tests/slot-core-s15.test.ts —— S1.5 增强级单测
+// ac-client-slots/tests/slot-core-s15.test.ts —— 槽位纯核面单测
 //
-// 验收门五项中的纯核面（复核 §3.2）：
-//   2. cell + priority 选举（single shadow + D16 fallback 衔接）
-//   3. store 座位实例轴（SlotStoreAxis）
-//   5. abdicate 退位（onEntryError 监督在运行时层测试）
-// + 「朴素贡献在 cell 选举下语义锁定」（两代语义断层风险锁定，m27 §5）
+// 覆盖面：
+//   · cell + priority 选举（single shadow 与 fallback 衔接）
+//   · store 座位实例轴（SlotStoreAxis）
+//   · abdicate 退位（onEntryError 监督在运行时层测试）
+// + 朴素贡献（无 cell/priority）在 cell 选举下按最低 order 选举
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -21,8 +21,8 @@ function entry(id: string, extra: Partial<SlotEntry> = {}): SlotEntry {
   return { id, component: C, ...extra };
 }
 
-describe('S1.5 · cell + priority 选举（single shadow）', () => {
-  it('无 cell/priority（朴素贡献）：选举 = 最低 order（两代语义锁定——S0 行为不变）', () => {
+describe('cell + priority 选举（single shadow）', () => {
+  it('无 cell/priority（朴素贡献）：选举 = 最低 order', () => {
     const core = new SlotCore();
     core.declare({ key: 'demo:single', kind: 'single' });
     core.register('demo:single', entry('late', { order: 300 }));
@@ -31,7 +31,7 @@ describe('S1.5 · cell + priority 选举（single shadow）', () => {
     expect(core.single('demo:single')?.id).toBe('early');
   });
 
-  it('同 cell：高 priority shadow 低者（order 不再决定 single 赢家）', () => {
+  it('同 cell：高 priority 覆盖低者（order 不决定 single 赢家）', () => {
     const core = new SlotCore();
     core.declare({ key: 'demo:single', kind: 'single' });
     core.register('demo:single', entry('base', { order: 0 }));
@@ -57,7 +57,7 @@ describe('S1.5 · cell + priority 选举（single shadow）', () => {
     expect(core.single('demo:single')?.id).toBe('a-high');
   });
 
-  it('factory 席位：出厂层恒高于动态层（D3「动态注册者恒低优」——S1.5 起替代封印拒绝）', () => {
+  it('factory 席位：出厂层恒高于动态层（动态注册者恒低优）', () => {
     const core = new SlotCore();
     core.declare({ key: 'root', kind: 'single', factory: true });
     core.register('root', entry('layout', { order: 0 })); // 出厂（tier 0）
@@ -84,7 +84,7 @@ describe('S1.5 · cell + priority 选举（single shadow）', () => {
   });
 });
 
-describe('S1.5 · abdicate 退位', () => {
+describe('abdicate 退位', () => {
   it('退位条目从选举/列表消失；同 id 重注册复位', () => {
     const core = new SlotCore();
     core.declare({ key: 'demo:single', kind: 'single' });
@@ -112,7 +112,7 @@ describe('S1.5 · abdicate 退位', () => {
   });
 });
 
-describe('S1.5 · SlotStoreAxis（store 座位实例轴）', () => {
+describe('SlotStoreAxis（store 座位实例轴）', () => {
   const handle = (entryId: string, scopeKey = 'root') => ({ slotKey: 'demo:seat', entryId, scopeKey });
 
   it('同 handle 引用计数共享实例；归零 dispose + 摘除（持久化态随清）', () => {

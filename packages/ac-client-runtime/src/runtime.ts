@@ -1,6 +1,5 @@
 // ============================================================
 // ac-client-runtime/src/runtime.ts —— client runtime 单例持有
-//（M27.2-2：自 webui/src/runtime/clientRuntime.ts 下沉运行时包）
 //
 // 装配序列（main.ts/webuiBoot ①）写入；包内模块（门面/解析面等
 // 非组件上下文）经 clientRuntime() 读取——包不 import webui 胶水

@@ -1,43 +1,32 @@
 // ============================================================
-// ac-client-slots —— SlotCore 纯核（M27 S0 朴素形态 → S1.5 增强级）
+// ac-client-slots —— SlotCore 纯核
 //
-// 零 cordis 依赖、零框架依赖的 slot 注册表内核（本仓自己的纪律：
-// 纯核可独立单测，参照 ac-*-core 纯库族；DSH 0.1.2-rc.1 已将两包
-// 并入 renderer/runner，其动机（循环依赖/行政成本）不适用于本仓，
-// 维持拆分——见 archive/m27-webui-slot-refactor-plan.md 头部参照系注记）。
+// 零 cordis、零框架依赖的 slot 注册表内核（本仓纪律：纯核可独立单测，
+// 参照 ac-*-core 纯库族；DSH 把同类两包并入 renderer/runner 的动机
+// （循环依赖/行政成本）不适用于本仓，拆分维持）。
 //
-// **S1.5 增强级**（复核 §3.2 验收门，签名自 S0 起即占位——演进 =
-// 行为增强而非签名变更，D15）：
-//   1. SlotMap 类型化：declare module 'ac-client-slots' 注入 slot key +
-//      owner props 类型（声明集从 string 账本升级；未注明的 key 经
-//      string 渐进兼容）；
-//   2. cell + priority 选举（single shadow 语义；无贡献回落默认插槽由
-//      渲染面承担，D16 衔接）；chain 型按 priority 逐条消费序；
-//   3. store 座位实例轴（SlotStoreAxis：handle × scope key 创建/缓存/
-//      引用计数/会话死即清）；
-//   4. abdicate 退位（entry 崩溃/劣迹 → 让出选举位，重注册即复位）；
-//      onEntryError 监督钩子住运行时层（ac-client-runtime）。
+// 能力面：SlotMap 类型化（declare module 'ac-client-slots' 注入 slot key +
+// owner props；未注明的 key 经 string 渐进兼容）；single 型 cell + priority
+// 选举、chain 型按 priority 逐条消费（无贡献回落宿主默认插槽由渲染面
+// 承担）；store 座位实例轴（SlotStoreAxis：handle × scope key 引用计数、
+// 会话死即清）；abdicate 退位（重注册即复位，onEntryError 监督住
+// ac-client-runtime）；语义轴 elect（keyed 选举席，宿主解析面选举、不堆叠，
+// SlotOutlet 恒空）与 data（数据席位，贡献供 meta.def、免 component）。
 //
-// **M30 语义轴**（词汇扶正——行为不变、声明面增维）：
-//   · elect：keyed 选举席（宿主解析面选举、不堆叠；SlotOutlet 恒空）；
-//   · data：数据席位（宿主渲染、贡献供 def；register 免 component 必填）。
-//
-// 语义对照（现行 webui 三注册表 + core/extensions/slots.ts 的延续）：
-//   · 同 slot 内同 id 后注册者替换前者（幂等，继承插入序）；
-//   · order 缺省 100，升序，同 order 按注册先后稳定（list 型排序轴）；
-//   · 未声明（不在声明账本）的 key 一律拒绝注册——D1 fail-closed；
-//   · root 单席位纪律（D3）：factory 席位分出厂/动态两层——封印前注册
-//     = 出厂层（tier 0，选举恒胜），封印后动态注册恒入动态层（tier 1，
-//     「动态注册者恒低优」——S1.5 起取代「封印即拒」防线）。
+// 不变量：同 slot 同 id 后注册者替换前者（幂等，继承插入序）；order 缺省
+// 100 升序、同 order 按注册先后稳定；未声明的 key 一律拒绝注册
+// （fail-closed）；factory 席位分出厂 / 动态两层——封印前注册 = 出厂层
+// （tier 0，选举恒胜），封印后注册恒入动态层（tier 1，恒低优）。
+// 设计正本：docs/design/webui/ui-rows-and-slots.md
 // ============================================================
 
-/** slot 形态（D2 终态词汇） */
+/** slot 形态 */
 export type SlotKind = 'single' | 'list' | 'chain';
 
-/** slot 作用域（D2）：root = 应用级；session = 会话作用域（store 座位实例轴） */
+/** slot 作用域：root = 应用级；session = 会话作用域（store 座位实例轴） */
 export type SlotScope = 'root' | 'session';
 
-/** order 缺省值（slot-tree §5.11：延续 slots.ts/三注册表现行语义） */
+/** order 缺省值（与既有注册表语义一致） */
 export const DEFAULT_SLOT_ORDER = 100;
 
 /** cell 缺省名（未声明 cell 的贡献都住 base cell） */
@@ -62,31 +51,31 @@ export class SlotCoreError extends Error {
 }
 
 // ------------------------------------------------------------
-// SlotMap 类型化（S1.5-1）：每包经 declare module 注入自己的 slot 词表
+// SlotMap 类型化：每包经 declare module 注入自己的 slot 词表
 // ------------------------------------------------------------
 
 /** 单个 slot 的类型元数据（owner props 形状 + 缺省形态） */
 export interface SlotTypeMeta<P = unknown> {
-  /** owner props（席位 data 的类型——D16-③ 透传给贡献组件） */
+  /** owner props（席位 data 的类型——透传给贡献组件） */
   props?: P;
   kind?: SlotKind;
   scope?: SlotScope;
-  /** keyed 选举席（M30 D1：宿主解析面选举，不堆叠——运行时 SlotDecl.elect） */
+  /** keyed 选举席（宿主解析面选举，不堆叠——运行时 SlotDecl.elect） */
   elect?: boolean;
-  /** 数据席位（M30 D2：宿主渲染、贡献供 def——component 免填） */
+  /** 数据席位（宿主渲染、贡献供 def——component 免填） */
   data?: boolean;
 }
 
 /**
- * SlotMap：类型化声明集（S1.5 升级）。
+ * SlotMap：类型化声明集。
  *
- * 声明合并目标 = 本模块（不碰 '@agentchat/cordis'，D22）：
+ * 声明合并目标 = 本模块（不碰 '@agentchat/cordis'）：
  *   declare module 'ac-client-slots' {
  *     interface SlotMap {
  *       'chat:header-actions': { props: { context: string } };
  *     }
  *   }
- * 未注入的 key 走 `string & {}` 渐进兼容（迁移期 string 账本共存）。
+ * 未注入的 key 走 `string & {}` 渐进兼容（裸 string key 照常可用）。
  */
 export interface SlotMap {
   [key: string]: SlotTypeMeta;
@@ -99,7 +88,7 @@ export type SlotKey = (keyof SlotMap & string) | (string & {});
 // 声明与贡献
 // ------------------------------------------------------------
 
-/** store 座位工厂（D2 终态）：返回值可带 dispose()（引用计数归零即回收） */
+/** store 座位工厂：返回值可带 dispose()（引用计数归零即回收） */
 export type SlotStoreFactory = (handle: SlotStoreHandle) => unknown;
 
 /** store 座位实例句柄（实例轴键 = slotKey + entryId + scopeKey） */
@@ -113,14 +102,13 @@ export interface SlotStoreHandle {
 /** slot 声明（声明账本条目——「声明集」的运行时形态） */
 export interface SlotDecl {
   /**
-   * slot key：`<宿主>:<元素>[-<位置/方向>]` param-case
-   * （slot-tree §5.11 命名约定；root 例外——保留裸名 'root'）。
+   * slot key：`<宿主>:<元素>[-<位置/方向>]` param-case（root 例外——保留
+   * 裸名 'root'）。
    *
-   * **M30 D5 规则成文**：第一段 = 席位宿主（渲染 outlet 的宿主组件/
-   * owning 件）——布局区域（main/sidebar/list-panel/overlay）与宿主
-   * 组件/件（settings/tool-card/message/agent-pane/group/conversation…）
-   * 同权；**内容域不入键**（域归属由 owning 件的 SlotMap 声明承载，
-   * 键名与声明归属同源）。
+   * 第一段 = 席位宿主（渲染 outlet 的宿主组件/owning 件）——布局区域
+   * （main/sidebar/list-panel/overlay）与宿主组件/件（settings/tool-card/
+   * message/agent-pane/group/conversation…）同权；**内容域不入键**（域归属
+   * 由 owning 件的 SlotMap 声明承载，键名与声明归属同源）。
    */
   key: string;
   /** 形态；缺省 'list' */
@@ -128,7 +116,7 @@ export interface SlotDecl {
   /** 作用域；缺省 'root' */
   scope?: SlotScope;
   /**
-   * keyed 选举席（M30 D1）：贡献经 meta.def 的键（match/section/panel/
+   * keyed 选举席：贡献经 meta.def 的键（match/section/panel/
    * active 谓词 + priority 链）由**宿主解析面**选举，不堆叠渲染。
    * entries() 轴与 list 相同（order 稳定）——选举协议由席位 owner 在
    * 解析面文档化（参照 perspectives/toolResultViews/messageViews）。
@@ -136,69 +124,67 @@ export interface SlotDecl {
    */
   elect?: boolean;
   /**
-   * 数据席位（M30 D2）：宿主渲染、贡献供数据（meta.def——icon/label/
-   * onClick 等宿主词汇），register **免 component 必填**。与 elect 正交
-   * （键控数据注册表 = elect + data 双轴席，如规划中的 toolIcon/
-   * toolLabel 注册化）。非视觉常设通道（ws-event/global-style）仍不走
-   * slot——D8 边界不变。
+   * 数据席位：宿主渲染、贡献供数据（meta.def——icon/label/onClick 等
+   * 宿主词汇），register **免 component 必填**。与 elect 正交（键控数据
+   * 注册表 = elect + data 双轴席，如规划中的 toolIcon/toolLabel 注册化）。
+   * 非视觉常设通道（ws-event/global-style）仍不走 slot。
    */
   data?: boolean;
   /**
-   * 出厂席位（D3）：root 等出厂占用型 seat。出厂装配期（sealFactory
-   * 之前）注册 = 出厂层（tier 0，选举恒胜）；封印后动态注册允许但恒入
-   * 动态层（tier 1，「动态注册者恒低优」——S1.5 起生效；S0/S1 的
-   * 「封印即拒」防线由 tier 选举取代，两代差异在测试显式记录）。
+   * 出厂席位：root 等出厂占用型 seat。出厂装配期（sealFactory 之前）注册
+   * = 出厂层（tier 0，选举恒胜）；封印后动态注册允许但恒入动态层
+   * （tier 1，动态注册者恒低优）。
    */
   factory?: boolean;
   /**
-   * 第三方可声明（D13 公开子集）：第三方 manifest ui.slots 校验面的
-   * 数据源由账本派生（替代 BUILTIN_SLOTS 静态数组；S3 消费）。
+   * 第三方可声明（公开子集）：第三方 manifest ui.slots 校验面的数据源
+   * 由账本派生。
    */
   public?: boolean;
-  /** 高危替换 seat（D13 门槛名单：整面板/composer 类；manifest 显式声明 + 确认面） */
+  /** 高危替换 seat（门槛名单：整面板/composer 类；manifest 显式声明 + 确认面） */
   highRisk?: boolean;
   /** 一句话职责描述（账本快照/诊断面） */
   description?: string;
   /**
-   * owner props 契约（D2：吸收 slot-tree §5 横切约定——z-index 配额、
-   * 替换型移动端行为继承、命令式通道保留、四态回落等；声明集承载）。
+   * owner props 契约（吸收横切约定——z-index 配额、替换型移动端行为继承、
+   * 命令式通道保留、四态回落等；声明集承载）。
    */
   ownerProps?: Record<string, unknown>;
 }
 
-/** slot 贡献条目（注册面；D2 终态形状） */
+/** slot 贡献条目（注册面） */
 export interface SlotEntry<P extends Record<string, unknown> = Record<string, unknown>> {
   /** 贡献 id（同 slot 内唯一；后注册者替换前者——幂等） */
   id: string;
   /** 贡献组件（框架中立：由渲染器解释——Vue 组件/渲染函数）。
-   *  M30 D2：数据席位（decl.data）免填——贡献载荷 = meta.def，
-   *  宿主渲染；非数据席位 register 校验必填（fail-closed） */
+   *  数据席位（decl.data）免填——贡献载荷 = meta.def，宿主渲染；
+   *  非数据席位 register 校验必填（fail-closed） */
   component?: unknown;
   /** 排序轴（缺省 100；升序；同 order 按注册先后稳定——list 型排序） */
   order?: number;
   /** 禁用：布尔或谓词（每次 entries() 读取时评估） */
   disabled?: boolean | (() => boolean);
   /**
-   * cell 选举（S1.5 实装）：同 cell 高 priority shadow 低者；single 型
+   * cell 选举：同 cell 高 priority shadow 低者；single 型
    * 经 cell 分组后取最高 cell 的最高条目；缺省 'base'。
    */
   cell?: string;
   /**
-   * priority 选举（S1.5 实装）：同 cell 内高者 shadow 低者；
+   * priority 选举：同 cell 内高者 shadow 低者；
    * 缺省 0；tie → order → 注册序。
    */
   priority?: number;
   /**
-   * store 座位（S1.5 实装）：per-entry 工厂 → SlotStoreAxis 按
+   * store 座位：per-entry 工厂 → SlotStoreAxis 按
    * (entryId × scopeKey) 实例化 / 引用计数 / 会话死即清。
    */
   store?: SlotStoreFactory;
-  /** 声明式子插口（S1.5 实装：children 键 = 本条目内部的子席位声明） */
+  /** 声明式子插口（children 键 = 本条目内部的子席位声明） */
   children?: string[];
   /**
    * 声明性载荷（框架中立）：注册面随条目携带的自定义数据——如 webui
-   * bridge 过渡期把旧注册表 def（label/icon/onClick 等非组件词汇）整体
-   * 存入（消费面经 meta 取回，见 webui core/extensions/slots.ts）。
+   * 非组件词汇（label/icon/onClick 等 def）整体存于 meta（消费面经
+   * meta 取回，见 webui core/extensions/slots.ts）。
    */
   meta?: Record<string, unknown>;
   /** 传给贡献组件的 props：对象，或基于 owner data 的工厂（条目 props 优先） */
@@ -249,9 +235,9 @@ function visible(s: StoredEntry): boolean {
  * SlotCore —— slot 注册表纯核。
  *
  * 框架中立：不 import vue / cordis；响应式由上层经版本计数
- * （version(key)，key 级细粒度轴——D14）+ 事件桥建立。
+ * （version(key)，key 级细粒度轴）+ 事件桥建立。
  * 级联回收：register() 返回 disposer，上层（SlotRegistry）将其挂到
- * 调用方 fiber，插件卸载即逆序执行——与服务端 fiber 语义同构（D5）。
+ * 调用方 fiber，插件卸载即逆序执行——与服务端 fiber 语义同构。
  */
 export class SlotCore {
   private decls = new Map<string, SlotDecl>();
@@ -304,10 +290,9 @@ export class SlotCore {
    * 未声明的 key → 抛 SlotCoreError。
    * 同 id 后注册者替换前者（继承插入序）；重注册同时清除该 id 的退位标记。
    *
-   * factory 席位（D3 两代语义）：出厂装配期（sealFactory 前）注册 =
-   * 出厂层（tier 0）；封印后动态注册【允许】但恒入动态层（tier 1）——
-   * 选举中出厂层恒高于动态层（「动态注册者恒低优」，S1.5 起生效；
-   * S0/S1 的「封印即拒」防线由选举层取代，两代差异显式记录于测试）。
+   * factory 席位：出厂装配期（sealFactory 前）注册 = 出厂层（tier 0）；
+   * 封印后动态注册【允许】但恒入动态层（tier 1）——选举中出厂层恒高于
+   * 动态层（动态注册者恒低优）。
    *
    * @returns disposer（撤销本条贡献；幂等，可重复调用）
    */
@@ -316,7 +301,7 @@ export class SlotCore {
     if (!decl) {
       throw new SlotCoreError(
         'UNDECLARED_SLOT',
-        `slot "${key}" 未声明——装载校验 fail-closed（M27 D1）：先经 declare() 进声明账本，再注册贡献`,
+        `slot "${key}" 未声明——装载校验 fail-closed：先经 declare() 进声明账本，再注册贡献`,
       );
     }
     if (typeof entry.id !== 'string' || entry.id.length === 0) {
@@ -325,7 +310,7 @@ export class SlotCore {
     if (!decl.data && (entry.component === undefined || entry.component === null)) {
       throw new SlotCoreError(
         'INVALID_DEF',
-        `slot "${key}" 的贡献 "${entry.id}" 缺少 component（数据席位须声明 decl.data 才可免 component；非视觉常设通道 ws-event/global-style 不走 slot——M27 D8/M30 D2）`,
+        `slot "${key}" 的贡献 "${entry.id}" 缺少 component（数据席位须声明 decl.data 才可免 component；非视觉常设通道 ws-event/global-style 不走 slot）`,
       );
     }
 
@@ -361,10 +346,10 @@ export class SlotCore {
 
   /**
    * 读取席位条目（disabled/退位过滤 + 排序）。
-   * · list：order 升序稳定（同轴 order——D16-①）；
+   * · list：order 升序稳定（同轴 order）；
    * · chain：priority 降序（逐条消费序：高优先 = 外层先消费）；
    * · 读取时评估 disabled 谓词——谓词内部状态变化不触版本计数
-   *   （与 Koishi 同款限制；可见性门控正交——slot-tree §5.5）。
+   *   （与 Koishi 同款限制；可见性门控正交）。
    */
   entries(key: string): readonly SlotEntry[] {
     const decl = this.decls.get(key);
@@ -376,10 +361,10 @@ export class SlotCore {
   }
 
   /**
-   * single 型选举（S1.5 cell shadow）：
+   * single 型选举（cell shadow）：
    * · cell 分组 → 组内 (tier, priority, order, seq) 选优；
    * · 各 cell 优胜者再同轴竞标 → 全局唯一赢家；
-   * · 无贡献 → undefined（「未填充回落宿主默认」由渲染面默认插槽承担，D16-②）；
+   * · 无贡献 → undefined（「未填充回落宿主默认」由渲染面默认插槽承担）；
    * · 退位（abdicated）条目不参选。
    */
   single(key: string): SlotEntry | undefined {
@@ -407,7 +392,7 @@ export class SlotCore {
   }
 
   /**
-   * 退位（S1.5-5 与 onEntryError 监督配套）：entry 崩溃/劣迹 → 让出
+   * 退位（与 onEntryError 监督配套）：entry 崩溃/劣迹 → 让出
    * 选举位（single 退到下一候选；list/chain 从 entries() 消失），
    * 直至同 id 重注册（复位）。
    */
@@ -421,7 +406,7 @@ export class SlotCore {
     return true;
   }
 
-  /** 出厂装配封印（D3）：此后 factory 席位的注册一律入动态层（tier 1，选举恒低于出厂层）。 */
+  /** 出厂装配封印：此后 factory 席位的注册一律入动态层（tier 1，选举恒低于出厂层）。 */
   sealFactory(): void {
     this.factorySealed = true;
   }
@@ -442,7 +427,7 @@ export class SlotCore {
     };
   }
 
-  /** 席位版本计数（key 级细粒度失效轴——D14；声明/注册/撤销/退位均递增） */
+  /** 席位版本计数（key 级细粒度失效轴；声明/注册/撤销/退位均递增） */
   version(key: string): number {
     return this.versions.get(key) ?? 0;
   }
@@ -457,7 +442,7 @@ export class SlotCore {
 }
 
 // ------------------------------------------------------------
-// SlotStoreAxis —— store 座位实例轴（S1.5-3，D2/D10）
+// SlotStoreAxis —— store 座位实例轴
 //
 // per-entry handle × scope key 实例化 / 引用计数 / 会话死即清。
 // 持久化态随清：工厂返回值可带 dispose()，归零或 dropScope 时执行。

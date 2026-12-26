@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agents-core/tests/shares.test.ts —— 共享授予纯库验收（cr-1654）
+// ac-agents-core/tests/shares.test.ts —— 共享授予纯库单测
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';

@@ -3,10 +3,10 @@
 //
 // 统一记录用户最后所在的会话上下文（agent pair / group / single
 // 三选一，最后写入者胜），刷新后据此恢复列表选中与对话视图。
-// 替代旧散键 agentchat.lastAgent / agentchat.lastGroup（读取时
+// 兼容旧散键 agentchat.lastAgent / agentchat.lastGroup（读取时
 // 自动迁移）。
 //
-// 归属（M27 S3-1b）：roster/groups/singles 三个域行 client 共用的
+// 归属：roster/groups/singles 三个域行 client 共用的
 // 浏览器持久化小件——住客户端运行时包（行 client 互不 import，跨行
 // 共享件归运行时；行 client 经包级出口消费）。
 // localStorage 经结构化类型访问（不引 DOM lib——本包进根 tsc 程序）。

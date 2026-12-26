@@ -3,16 +3,14 @@
 // 会话列表（SessionList）工作区分组折叠态持久化
 //
 // 记录什么：用户折叠的工作区分组 key 集合（workspace id +
-// '__ungrouped__'）——「默认展开、记住折叠」语义的落地（此前
-// collapsed 只是组件内 ref，切换视图/刷新即丢，注释里的「记住
-// 用户折叠状态」从未兑现）。
+// '__ungrouped__'）——「默认展开、记住折叠」语义的落地。
 //
 // 持久形态：localStorage 单键 agentchat.sessionTreePrefs，值 =
 // string[]（折叠 key 列表）。读侧逐项校验 string、护栏上限；
 // 损坏/无 localStorage（jsdom/node 缺省）→ 空态静默降级。
 //
-// 失效防御：工作区删除后旧 key 不再命中列表——集合里的幽灵 key
-// 无害（只是渲染层不再出现）；写侧全量替换，幽灵随下次交互自然
+// 失效防御：工作区删除后旧 key 不命中列表——集合里的幽灵 key
+// 无害（渲染层不会出现）；写侧全量替换，幽灵随下次交互自然
 // 淘汰。与 sessionDefaults/workspaceTreePrefs 同款手法（storage 面
 // import 时捕获；不引 DOM lib——本包进根 tsc 程序）。
 // ============================================================

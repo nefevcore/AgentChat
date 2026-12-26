@@ -1,13 +1,12 @@
 // ============================================================
-// ac-client-runtime/src/context.ts —— 客户端 Context 类型身份（M27 D22）
+// ac-client-runtime/src/context.ts —— 客户端 Context 类型身份
 //
-// 裁决（m27 计划 D22，二次评审 §4.1）：客户端 Context 的类型身份是
-// 本包导出的 ClientContext（extends vendor Context）；客户端服务与
-// 事件的声明合并目标 = 'ac-client-runtime'（本文件的 ClientContext
-// 接口 / events.ts 的 ClientEvents），**不 augment '@agentchat/cordis'**——
-// 服务端 ac-jobs 等已对 '@agentchat/cordis' 的 Context 声明 jobs 等
-// 扁平命名空间，客户端同名同目标 augment 会 TS2717 撞型（S3 行包双
-// 半边同包后必然显形）。
+// 客户端 Context 的类型身份是本包导出的 ClientContext（extends vendor
+// Context）；客户端服务与事件的声明合并目标 = 'ac-client-runtime'（本文件
+// 的 ClientContext 接口 / events.ts 的 ClientEvents），**不 augment
+// '@agentchat/cordis'**——服务端 ac-jobs 等已对 '@agentchat/cordis' 的
+// Context 声明 jobs 等扁平命名空间，客户端同名同目标 augment 会 TS2717
+// 撞型（行包双半边同包后必然显形）。
 //
 // 客户端服务命名纪律：新增客户端服务名前查重服务端占名
 // （tests/client-context-identity.test.ts 静态锁定交集为空）。
@@ -17,7 +16,7 @@ import { SlotsService } from './slots.ts';
 import { ObjectsService } from './objects.ts';
 
 /**
- * 客户端 Context 类型身份（D22）。
+ * 客户端 Context 类型身份。
  *
  * 浏览器侧一切客户端服务声明合并到本接口：
  *   declare module 'ac-client-runtime' {
@@ -37,7 +36,7 @@ export class ClientContext extends Context {}
 export interface ClientPluginObject<P = any> {
   /** 显示名（fiber 诊断/日志） */
   name?: string;
-  /** 依赖服务（D6：一律 inject 声明；'slots' 等） */
+  /** 依赖服务（一律 inject 声明；'slots' 等） */
   inject?: string[];
   /** 提供的服务名 */
   provide?: string | string[];
@@ -58,7 +57,7 @@ export function clientPlugin<P = any>(def: ClientPluginObject<P>): Plugin<P> {
  * ⑥ app.mount(renderSlot('root'))。
  *
  * async：插件装载是 fiber 生命周期（await 后内置服务才可解析——
- * 消费方 fiber 一律 inject 声明依赖，D6）。
+ * 消费方 fiber 一律 inject 声明依赖）。
  */
 export async function createClient(): Promise<ClientContext> {
   const ctx = new ClientContext();

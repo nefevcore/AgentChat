@@ -129,7 +129,7 @@ describe('分批展开记录：缺省回落 + 播种 + 桶内分页 + 折叠重�
     expect(bucketLimitOf(reveal, g, 'older', 0)).toBe(10);
     reveal = growBucket(reveal, g, 'older', 12, seed);          // +5 夹到 12
     expect(bucketLimitOf(reveal, g, 'older', 0)).toBe(12);
-    reveal = growBucket(reveal, g, 'older', 12, seed);          // 已满：12 不再涨
+    reveal = growBucket(reveal, g, 'older', 12, seed);          // 已满：上限维持 12
     expect(bucketLimitOf(reveal, g, 'older', 0)).toBe(12);
   });
 

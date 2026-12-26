@@ -1,18 +1,18 @@
 // ============================================================
-// fixture.ts —— 测试数据根骨架工厂（M2.5；授权草稿 A 节总形态）
+// fixture.ts —— 测试数据根骨架工厂
 //
-// 一次性钉出 preview 轨测试数据根的规范布局（后续 M3 壳 boot / M4 邮局
-// / M5 端到端共用同一 fixture 形态——布局漂移在源头被抓）：
+// 钉出 preview 轨测试数据根的规范布局（壳 boot / 邮局 / 端到端各层测试
+// 共用同一 fixture 形态——布局漂移在源头被抓）：
 //   数据根/
 //     auth.json                      全局授权层
 //     row-catalog.json               行集目录（ac-rowset-core）
 //     host-rows.json                 宿主行集偏好
-//     mcp.json                       MCP 服务器清单（R-12）
-//     credentials/<name>.enc         凭据库（R-11 ③ 引用制）
+//     mcp.json                       MCP 服务器清单
+//     credentials/<name>.enc         凭据库（引用制：只存名，明文按名取）
 //     agents/<id>/
 //       config.json                  AgentConfig
 //       auth.json                    per-agent 授权层
-//       sessions/<uuid>/…            账本（D4——壳运行期产物，骨架不建）
+//       sessions/<uuid>/…            账本（壳运行期产物，骨架不建）
 //       children/<cid>/…             子树（物化期产物，骨架不建）
 // ============================================================
 

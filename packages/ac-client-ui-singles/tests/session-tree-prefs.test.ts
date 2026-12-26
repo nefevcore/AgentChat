@@ -4,8 +4,7 @@
 //
 // 场景：用户在 single 页会话列表折叠的工作区分组（「默认展开、
 // 记住折叠」语义）记入 localStorage 单键 agentchat.sessionTreePrefs；
-// 刷新/重挂载后回放。此前 collapsed 只是组件内 ref（注释写着
-// 「记住用户折叠状态」但从未兑现——切视图/刷新即丢）。
+// 刷新/重挂载后回放。
 //
 // 手法（compose-prefs / workspace-tree-prefs 同款）：node 环境无
 // localStorage → 内存桩先于被测模块注入（模块 import 时捕获
@@ -59,7 +58,7 @@ describe('sessionTreePrefs：折叠态读写与降级', () => {
     expect(loadCollapsed().size).toBe(200);
   });
 
-  it('幽灵 key 无害：已删工作区 key 读取不报错（渲染层不再命中）', () => {
+  it('幽灵 key 无害：已删工作区 key 读取不报错（渲染层不命中）', () => {
     saveCollapsed(['ghost-ws']);
     expect(loadCollapsed().has('ghost-ws')).toBe(true); // 在集合但不渲染——无害
   });

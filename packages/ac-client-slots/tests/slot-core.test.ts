@@ -1,9 +1,9 @@
 // ============================================================
-// ac-client-slots/tests/slot-core.test.ts —— SlotCore 纯核单测（M27 S0）
+// ac-client-slots/tests/slot-core.test.ts —— SlotCore 纯核单测
 //
 // 覆盖：注册/同 id 替换/order 排序/single 解析/disabled 过滤/
-// 级联回收/装载校验（未声明拒绝）/root 抢占拒绝（出厂封印）/
-// 占位字段形状锁定（D15：演进=行为增强而非签名变更）/版本计数/快照。
+// 级联回收/装载校验（未声明拒绝）/factory 席位分层选举/
+// 占位字段形状锁定（签名即终态形状）/版本计数/快照。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -19,7 +19,7 @@ function entry(id: string, extra: Partial<SlotEntry> = {}): SlotEntry {
   return { id, component: C, ...extra };
 }
 
-describe('SlotCore · 声明账本与装载校验（D1 fail-closed）', () => {
+describe('SlotCore · 声明账本与装载校验（fail-closed）', () => {
   it('未声明的 key 一律拒绝注册（错误码可诊断）', () => {
     const core = new SlotCore();
     expect(() => core.register('chat:header-actions', entry('a'))).toThrowError(SlotCoreError);
@@ -52,9 +52,9 @@ describe('SlotCore · 声明账本与装载校验（D1 fail-closed）', () => {
     expect(() => core.register('x', { id: 'a', component: undefined })).toThrowError(SlotCoreError);
   });
 
-  it('M30 语义轴：elect 声明位透传；data 席位免 component；双轴正交', () => {
+  it('语义轴：elect 声明位透传；data 席位免 component；双轴正交', () => {
     const core = new SlotCore();
-    // elect：keyed 选举席词汇扶正——entries 轴仍 list（order 稳定）
+    // elect：keyed 选举席——entries 轴仍 list（order 稳定）
     core.declare({ key: 'demo:keyed', kind: 'list', elect: true });
     expect(core.declOf('demo:keyed')?.elect).toBe(true);
     core.register('demo:keyed', entry('a'));
@@ -79,7 +79,7 @@ describe('SlotCore · 声明账本与装载校验（D1 fail-closed）', () => {
   });
 });
 
-describe('SlotCore · 注册与选举（朴素形态）', () => {
+describe('SlotCore · 注册与选举', () => {
   it('order 升序；缺省 100；同 order 按注册先后稳定', () => {
     const core = new SlotCore();
     core.declare({ key: 'demo:list' });
@@ -132,7 +132,7 @@ describe('SlotCore · 注册与选举（朴素形态）', () => {
     expect(core.entries('demo:list').map((e) => e.id)).toEqual(['on']);
   });
 
-  it('占位字段照单全收（D15：S0 存而不选——签名即终态形状）', () => {
+  it('占位字段照单全收（签名即终态形状）', () => {
     const core = new SlotCore();
     core.declare({ key: 'demo:seat', kind: 'single', scope: 'session' });
     const e = entry('a', {
@@ -162,7 +162,7 @@ describe('SlotCore · 级联回收与版本计数', () => {
     expect(core.entries('demo:list')).toEqual([]);
   });
 
-  it('版本计数 key 级细粒度（D14）：声明/注册/撤销各 +1，互不串扰', () => {
+  it('版本计数 key 级细粒度：声明/注册/撤销各 +1，互不串扰', () => {
     const core = new SlotCore();
     expect(core.version('demo:a')).toBe(0);
     core.declare({ key: 'demo:a' });
@@ -177,14 +177,14 @@ describe('SlotCore · 级联回收与版本计数', () => {
   });
 });
 
-describe('SlotCore · root 单席位纪律（D3）', () => {
-  it('factory 席位：出厂层注册；封印后动态注册允许但恒低优（S1.5 语义；S0/S1 为「封印即拒」——两代差异记录）', () => {
+describe('SlotCore · root 单席位纪律', () => {
+  it('factory 席位：出厂层注册；封印后动态注册允许但恒低优', () => {
     const core = new SlotCore();
     core.declare({ key: 'root', kind: 'single', factory: true });
     core.register('root', entry('layout.app-frame', { order: 0 })); // 出厂层（tier 0）
     core.sealFactory();
     expect(core.sealed).toBe(true);
-    // S1.5：动态注册不再被拒（S0/S1「封印即拒」防线已由 tier 选举取代），而是恒入动态层（tier 1）
+    // 动态注册允许但恒入动态层（tier 1）
     core.register('root', entry('dynamic.theme', { order: 0, priority: 9999 }));
     core.register('root', entry('dynamic.takeover', { order: -999 }));
     // 出厂层恒胜——动态条目 priority/order 再高也不打散框架

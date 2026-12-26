@@ -1,16 +1,16 @@
 <script lang="ts">
 // ============================================================
-// client/MainViewHost.vue —— 主区视图选举宿主（2026-09-11 主区语义纯化）
+// client/MainViewHost.vue —— 主区视图选举宿主
 //
 // main 席位 = keyed 选举席（多选一）：会话（视角容器 PerspectiveHost）/
 // 运行矩阵（RunTracking）/未来其他主区视图同轴竞争——active 谓词 ×
 // order 选举（解析面 mainViews.ts；安全求值纪律同 perspectives）。
 // 壳（AppFrame）零域知识：让位协议全部住各条目 active()（owning 行）。
 //
-// 渲染经 entryVNode（crash-hardening）：当选视图组件带条目级崩溃边界
-// + 退位身份——视图崩溃 = 退位该条目 + 重选举次位（chat 兜底），不再
-// 上抛击穿壳（DSH guarded() 对位物）。全候选退位（cell dry）= 出口
-// 崩溃面（deadCellFace——不再空白）。渲染函数组件：候选 vnode 在
+// 渲染经 entryVNode：当选视图组件带条目级崩溃边界
+// + 退位身份——视图崩溃 = 退位该条目 + 重选举次位（chat 兜底），
+// 不上抛击穿壳（DSH guarded() 对位物）。全候选退位（cell dry）= 出口
+// 崩溃面（deadCellFace）。渲染函数组件：候选 vnode 在
 // computed 内构建，模板无法直接消费预构建 vnode。
 //
 // 生命周期策略（per-entry keepAlive 旗标——「多选一」下的保活裁决）：
@@ -22,7 +22,7 @@
 //     后台零轮询；运行矩阵缺省 volatile：runs 轮询随卸载停）。
 //
 // 席位占用门控内在于选举：条目缺席（行卸载）→ 非候选 → 兜底 chat 直显
-//（壳不残废）。pane = 宿主自有布局层（flex 填充——继承原 chat-area 样式职责）。
+//（壳不残废）。pane = 宿主自有布局层（flex 填充——承接 chat-area 样式职责）。
 // ============================================================
 import { computed, defineComponent, h, onBeforeUnmount, reactive, watchEffect, type VNode } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -48,7 +48,7 @@ export default defineComponent({
     const entries = computed<MainViewCandidate[]>(() => mainViewEntries());
 
     /** 当前赢家（第一个 active 候选——active 抛错的缺陷 def 只失去资格；
-     *  安全求值并源 activeMainView〔测试同消费〕） */
+     *  安全求值走 activeMainView〔测试同消费〕） */
     const winner = computed<MainViewDef | null>(() => activeMainView());
 
     /** keepAlive 条目的「曾赢得选举」账本（id 级单调；条目消失即随候选清单失效） */
@@ -60,7 +60,7 @@ export default defineComponent({
 
     /** 渲染清单：keepAlive 条目曾当选即常驻（visible = 是否当前赢家——输家
      *  v-show 隐藏）；volatile 条目仅当选期间入列（离列即卸载）。每项经
-     *  entryVNode = 条目崩溃边界 + fiber 对齐包裹（crash-hardening）。 */
+     *  entryVNode = 条目崩溃边界 + fiber 对齐包裹。 */
     const rendered = computed<Array<{ id: string; visible: boolean; node: VNode }>>(() => {
       const w = winner.value;
       const out: Array<{ id: string; visible: boolean; node: VNode }> = [];
@@ -80,14 +80,14 @@ export default defineComponent({
       return out;
     });
 
-    /** dead cell（三态契约）：全部候选退位 → 出口崩溃面（不再空白） */
+    /** dead cell（三态契约）：全部候选退位 → 出口崩溃面 */
     const dead = computed(() => {
       void mainViewVersion.value;
       return entries.value.length === 0 && (ctx?.slots.abdicatedOf('main').length ?? 0) > 0;
     });
 
     return () => [
-      // 多根平铺（零包裹纪律 D23-A）：每个当选过/正当选的主区视图一个 pane
+      // 多根平铺（零包裹纪律）：每个当选过/正当选的主区视图一个 pane
       ...rendered.value.map((r) =>
         h('div', { key: r.id, class: 'main-view-pane', style: { display: r.visible ? undefined : 'none' } }, [r.node]),
       ),
@@ -98,7 +98,7 @@ export default defineComponent({
 </script>
 
 <style scoped>
-/* pane：主区视图统一布局层（原 chat-area 样式职责——flex 填充 + 溢出收敛） */
+/* pane：主区视图统一布局层（承接 chat-area 样式职责——flex 填充 + 溢出收敛） */
 .main-view-pane {
   flex: 1; display: flex; min-width: 0; overflow: hidden; height: 100%;
 }
