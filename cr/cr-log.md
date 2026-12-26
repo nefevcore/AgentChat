@@ -2054,4 +2054,5 @@
 - 【cr-2033 2026-12-26 harness-tools 行描述修正（链路验证措辞随 cr-345 退役）+ harness enum 派生自 ac-harness-core registry】
 - 【cr-2034 2026-12-26 reception 工具改名方案 A：dispatch_task / list_conversations / send_reply / probe_path / resolve_alert；删 notify 与 pair；读面输入与回执键统一 snake_case】
 - 【cr-2035 2026-12-26 原语下沉：workspaces.json 读口 / conversationDirs / history 尾读 / judgeGate 助手各并源；host-face-client 行描述如实列 11 个代理工具】
+- 【cr-2036 2026-12-26 GUIDELINES_FS 补图片内嵌展示规则（cr-2030 随 ac-artifacts 撤走的三句教学里用户裁决只保留这一句：markdown 图片语法 + 数据根内路径词表；<file> 标签教学已随渲染器退役）】
 
