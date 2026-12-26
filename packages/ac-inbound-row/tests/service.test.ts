@@ -1831,9 +1831,9 @@ describe('cr-1437 前台会话契约', () => {
       // cr-1453：判定者读面（历史/检索/状态/侦察）+ 记忆写入
       // cr-1914：session_digest 在场——归档整理轮提交面（守卫仍在 archive 行）
       expect(env.payload.meta.tools).toEqual([
-        'dispatch', 'conversations', 'reply', 'notify', 'load_skill',
+        'dispatch', 'conversations', 'reply', 'load_skill',
         'read_conversation', 'search_history', 'dispatch_status', 'workspace_stat',
-        'memory_write', 'memory_grep', 'session_digest',
+        'memory_write', 'memory_grep', 'session_digest', 'alert_resolve', // cr-2032：notify 退面、alert_resolve 进缺省面
       ]);
       // cr-1453：toolsOverride——配置即快照（否则能力面更新到不了存量会话）
       expect(env.payload.meta.toolsOverride).toBe(true);
@@ -1853,6 +1853,8 @@ describe('cr-1437 前台会话契约', () => {
 
   it('cr-1914：判定会话默认工具面包含 session_digest，且补它不破坏判据②低权豁免', () => {
     expect(DEFAULT_RECEPTION_TOOLS).toContain('session_digest');
+    expect(DEFAULT_RECEPTION_TOOLS).toContain('alert_resolve'); // cr-2032 告警闭卷口进缺省面
+    expect(DEFAULT_RECEPTION_TOOLS).not.toContain('notify'); // cr-2032 notify 退面
     // 只补这一个工具：其它工具仍是缺省清单原样（不是整套放开）
     expect(DEFAULT_RECEPTION_TOOLS.filter((t) => t === 'session_digest')).toHaveLength(1);
     writeAgentConfig(ROOT, { id: 'admin8', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'run-code'] } });
@@ -3817,7 +3819,7 @@ describe('cr-1908 出口路由：none / redirect（出向不再默认「来源�
       await waitUntil(() => h.po.dispatched.some((e) => String((e as { requestId?: unknown }).requestId).startsWith('inbound-digest-')));
       const notice = h.po.dispatched.find((e) => String((e as { requestId?: unknown }).requestId).startsWith('inbound-digest-'))!;
       expect(textOf(notice)).toContain('无出口');
-      expect(textOf(notice)).toContain('notify');
+      expect(textOf(notice)).not.toContain('notify'); // cr-2032：notify 退出缺省面——面里没有就不教
       expect(textOf(notice)).not.toContain('完成后用 reply');
     } finally { await h.dispose(); }
   });

@@ -407,6 +407,16 @@ describe('cr-1453 判定者读面工具', () => {
     const none = await exec.get('dispatch_status')!(null, { ticket_id: 'tk-nope' }, {});
     expect(none.ok).toBe(false);
     expect(String(none.error)).not.toContain('票在账上');
+    // cr-2032：票在账上但派活未登记 / 已裁剪 → 不报错：票面 + 空记录 + 说明
+    const orphan = fakeSvc({
+      ticketView: (id: string) => (id === 'tk-2' ? { ...ticket, ticketId: 'tk-2' } : undefined),
+      pairings: () => [
+        { requestId: 'R-1', source: { channel: 'qq' }, conversationId: 'conv-x', status: 'sent', createdAt: Date.now(), ticketId: 'tk-1' },
+      ],
+    });
+    const orphanOut = await mountFace(orphan).exec.get('dispatch_status')!(null, { ticket_id: 'tk-2' }, {});
+    expect(orphanOut.ok).toBe(true);
+    expect(orphanOut.result).toMatchObject({ ticket: { ticketId: 'tk-2' }, records: [], note: expect.stringContaining('未登记') });
   });
 
   it('workspace_stat：工作区内可见存在性（只读侦察）', async () => {

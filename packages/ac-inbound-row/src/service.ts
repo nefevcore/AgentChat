@@ -222,7 +222,7 @@ const DEFAULT_FACTORIES: Record<string, AdapterFactory> = {
 const WORK_ROWS: ReadonlySet<string> = new Set([
   'fs-tools', 'fs-search', 'shell-tools', 'str-replace-editor', 'run-code',
   'browser', 'web-tools', 'harness-tools', 'mcp', 'subagent', 'sap-adt',
-  'bench', 'plugin-dev', 'restart', 'messaging-tools',
+  'bench', 'plugin-dev', 'restart', 'messaging-tools', 'computer', // computer use 是执行面（cr-2032 补——判据漏行 = 判定者可截屏点鼠标）
 ]);
 
 /** 判定 Agent 低权校验结果 */
@@ -277,8 +277,8 @@ interface DeliveryItem {
 
 
 export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
-  // 路由/回执面
-  'dispatch', 'conversations', 'reply', 'notify',
+  // 路由/回执面（notify 退出缺省面 cr-2032：判定账本 52:1、用例不可达——实现保留给显式配置）
+  'dispatch', 'conversations', 'reply',
   // 技能（cr-1451：工作区手册）
   'load_skill',
   // 读面（cr-1453）：会话历史 / 跨会话检索 / 分派状态 / 工作区侦察
@@ -290,6 +290,9 @@ export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 固化（toolsOverride），少了它整理轮载体缺席（carrierAbsent）；可见性另由 run meta.deliverable.via 门控
   //（session-digest 能力行 discover），普通轮不见——不是死配置
   'session_digest',
+  // 告警闭卷口（cr-2032；cr-2015 设计「告警必经判定」）：system 通道的信教判定者处置后登记闭卷——
+  // 缺省面少了它 = 教了调不了（账本 29 条告警全部只记账）
+  'alert_resolve',
 ];
 
 /**
@@ -1686,7 +1689,7 @@ export class InboundService extends Service {
     if (rt.cfg.adapter === SYSTEM_ADAPTER_ID) {
       lines.push(this.faceHasTool('dispatch')
         ? [
-          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → notify / reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。本条 requestId = ' + reqIds + '）',
+          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。本条 requestId = ' + reqIds + '）',
           '（终稿须知：按通道出口发出（none = 只落本会话通信卷；redirect = 发给配置的收件人）。简洁给结论——分派只需一句「已交给 X 处理」；无实质内容可说时宁可不发。）',
         ].join('')
         : '（本条来自系统告警枢轴。本次未装配任务分派能力（inbound-face 行缺席）——直接作答' + resolveHint + '。本条 requestId = ' + reqIds + '）');
@@ -1702,7 +1705,7 @@ export class InboundService extends Service {
     } else {
       lines.push(this.faceHasTool('dispatch')
         ? [
-          '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue}+steer；②同目标新任务→dispatch{continue}+next-turn；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
+          '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue, delivery:"steer"}；②同目标新任务→dispatch{continue, delivery:"queue"}；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
           // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
           // 工作日志。实测：判定者把调试报告（工具名/requestId/表格/自省）原样
           // 回发，用户收到一堆看不懂的内部细节。
@@ -1897,7 +1900,9 @@ export class InboundService extends Service {
     const replyLines = noEgress
       ? [
         '本条来源无出口（通道 ' + rt.cfg.id + ' egress none）：不要用 reply 回用户——发不到任何人，结果已在 worker 会话卷。',
-        '需要通知人时用 notify 工具显式指定 channel + openid；不需要就不回复。',
+        // notify 退出缺省面（cr-2032）：判定者面里有才教（faceHasTool = 注册面 ∩ 判定者实际面）
+        ...(this.faceHasTool('notify') ? ['需要通知人时用 notify 工具显式指定 channel + openid；'] : []),
+        '不需要就不回复。',
       ]
       : ['完成后用 reply 工具发送（本 run 已锚定原入站来源）'];
     const alwaysText = [
@@ -2522,6 +2527,9 @@ export class InboundService extends Service {
    * dispatch 缺席降级直答；alert_resolve 缺席不提登记，cr-2015）。
    */
   private faceHasTool(name: string): boolean {
+    // cr-2032：判据 = 注册面 ∩ 判定者实际面（reception.tools 固化进判定会话 meta.tools，与判定者
+    // 行集无关）——只查注册面时「教了但面里没有」账本实证过：session_digest 8 轮、归档轮 dispatch/reply 5 次
+    if (this.reception !== undefined && !this.reception.tools.includes(name)) return false;
     const registry = this.ctx.get('hostFaceRegistry', false) as { contract?(): { tools: Array<{ name: string }> } } | undefined;
     try {
       return registry?.contract?.().tools.some((t) => t.name === name) === true;

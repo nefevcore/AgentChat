@@ -362,7 +362,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         tools: [{
           name: 'search_history',
           gate,
-          description: '跨会话正则检索历史发言（按会话最近写入新→旧扫描，最多 20 个候选会话）。'
+          description: '跨会话正则检索历史发言（按会话最近写入新→旧扫描，缺省 30 个候选会话、最大 60）。'
             + '用于在全库里找「用户提过的那件事」。只读。给 conversation_id 则只搜该会话。',
           parameters: {
             type: 'object',
@@ -370,8 +370,8 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               pattern: { type: 'string', description: '正则表达式（JS RegExp 语法）' },
               conversation_id: { type: 'string', description: '只搜该会话（可选）' },
               agent: { type: 'string', description: '只搜该 Agent 的会话（可选，agent 名册见 conversations）' },
-              limit: { type: 'number', description: '命中上限（缺省 50，最大 250）' },
-              max_conversations: { type: 'number', description: '最多扫描会话数（缺省 20，最大 60）' },
+              limit: { type: 'number', description: '命中上限（缺省 100，最大 250）' },
+              max_conversations: { type: 'number', description: '最多扫描会话数（缺省 30，最大 60）' },
             },
             required: ['pattern'],
           },
@@ -387,8 +387,8 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           const out = searchConversations(options.dataRoot, regex, {
             ...(typeof args.conversation_id === 'string' && args.conversation_id !== '' ? { conversationId: args.conversation_id } : {}),
             ...(typeof args.agent === 'string' && args.agent !== '' ? { agent: args.agent } : {}),
-            limit: typeof args.limit === 'number' ? args.limit : 50,
-            maxConversations: typeof args.max_conversations === 'number' ? args.max_conversations : 20,
+            limit: typeof args.limit === 'number' ? args.limit : 100,
+            maxConversations: typeof args.max_conversations === 'number' ? args.max_conversations : 30,
           });
           return { ok: true, result: out };
         },
@@ -427,13 +427,17 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
             // 任务维度（cr-1600）：按票查其全部派活（含已撤回）；任务账在场则附票面
             const view = typeof svc.ticketView === 'function' ? svc.ticketView(tid) : undefined;
             records = all.filter((r) => r.ticketId === tid);
-            if (records.length === 0) {
-              return err('无该票的分派记录：' + tid + (view === undefined ? '' : '（票在账上，但派活未登记到配对表 / 已裁剪）'));
+            if (records.length === 0 && view === undefined) {
+              return err('无该票的分派记录：' + tid);
             }
+            // cr-2032：票在账上但派活未登记 / 已裁剪 → 不报错，返回票面 + 空记录 + 说明
+            //（判定账本实证：ticket_id 查询 7 次里 2 次票存在却报错）
+            const note = records.length === 0 ? '票在账上，但派活未登记到配对表 / 已裁剪' : undefined;
             return {
               ok: true,
               result: {
                 ...(view !== undefined ? { ticket: view } : {}),
+                ...(note !== undefined ? { note } : {}),
                 records: records.slice(0, limit).map((r) => dispatchRecordView(options.dataRoot, r)),
               },
             };
