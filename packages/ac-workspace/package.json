@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "本机浏览/原生选择/打开方式辅助模块集（4 个模块经深路径被 ac-host-webui 消费）。行入口 src/index.ts 已随死代码清理删除（cr-955：无任何装载路径，行基座与本包无关；文件树/预览/上传面已由 ac-host-rows/workspace-files + ac-host-webui 承载）",
+  "description": "本机浏览/原生选择/打开方式辅助模块集（4 个模块经深路径被 ac-host-webui 消费），无行入口装载路径（文件树/预览/上传面由 ac-host-rows/workspace-files + ac-host-webui 承载）",
   "exports": {
     "./src/*": "./src/*"
   },

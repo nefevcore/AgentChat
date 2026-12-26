@@ -28,7 +28,7 @@
     "rows": [
       {
         "id": "help",
-        "description": "按需披露（help：tc-base 面取指定工具完整 schema 与用法——投影轴的槽：本行在场才压缩其他工具描述，摘除 = 模型面全文、fail-safe 到正确；cr-1934 自 ac-tools 骨架行迁出）",
+        "description": "按需披露（help：tc-base 面取指定工具完整 schema 与用法——投影轴的槽：本行在场才压缩其他工具描述，摘除 = 模型面全文、fail-safe 到正确）",
         "requires": [
           "tools"
         ]

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "宿主行导入装配（8.8 第一批 cr-537）：主线『沿用/零改动』宿主行从 src/ 导入 preview 宿主树；行集清单 R1 按批填实",
+  "description": "宿主行导入装配：主线『沿用/零改动』宿主行从 src/ 导入 preview 宿主树；行集清单 R1 按批填实",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

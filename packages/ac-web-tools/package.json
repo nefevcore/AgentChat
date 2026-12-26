@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "网络工具行：web_search（tavily/deepseek provider 纯库 + key 四层解析链 + 缺省源 = 全局搜索引擎池）+ web_fetch（DeepSeek Fetch 优先 + 本地回落）；browser 工具自 cr-1717 起随 browser 行住 ac-browser",
+  "description": "网络工具行：web_search（tavily/deepseek provider 纯库 + key 四层解析链 + 缺省源 = 全局搜索引擎池）+ web_fetch（DeepSeek Fetch 优先 + 本地回落）；browser 工具住 ac-browser",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

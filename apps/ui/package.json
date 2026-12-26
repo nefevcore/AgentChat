@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "webui 本体（8.5b）：ui 树 boot 本体 = src/ 服务半边（boot graph manifest 单源 + /ui-plugin/ 静态面）+ client/ 前端半边（装配序列：骨架 3 件 in-bundle〔phase:base 退役〕+ 通道装载器）；终态 ac-webui 单包的 preview 避让形态（主线 ac-webui/ac-webui-app 双占名，cutover 退役回收——cr-491/504 同族先例）",
+  "description": "webui 本体：ui 树 boot 本体 = src/ 服务半边（boot graph manifest 单源 + /ui-plugin/ 静态面）+ client/ 前端半边（装配序列：骨架 3 件 in-bundle + 通道装载器）；终态 ac-webui 单包的 preview 形态（当前包名避让 ac-webui / ac-webui-app）",
   "exports": {
     ".": "./src/webui-row.ts",
     "./src/*": "./src/*",

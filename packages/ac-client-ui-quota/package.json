@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "模型额度 / 余额前端行（cr-1959）：aux 选区面板——按模型池连接展示 DeepSeek 余额、MiniMax / 智谱 Coding Plan 的 5h / 周 / 月工具窗口剩余与重置时间（quota/check RPC → QuotaDoc 三态呈现）；与宿主 quota/check RPC 契约面耦合，双向可独立摘除",
+  "description": "模型额度 / 余额前端行：aux 选区面板——按模型池连接展示 DeepSeek 余额、MiniMax / 智谱 Coding Plan 的 5h / 周 / 月工具窗口剩余与重置时间（quota/check RPC → QuotaDoc 三态呈现）；与宿主 quota/check RPC 契约面耦合，双向可独立摘除",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*",

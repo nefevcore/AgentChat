@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "壳行导入装配（M8.1 第一批）：主线沿用行 id → cordis Plugin 映射 + 数据根行 options 工厂——boot.ts 消费",
+  "description": "壳行导入装配：主线行 id → cordis Plugin 映射 + 数据根行 options 工厂——boot.ts 消费",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -16,18 +16,18 @@
     "rows": [
       {
         "id": "system-status",
-        "description": "系统状态自查（system_status：runtime / assembly / sessions / context / host——壳内自足聚合；cr-2031 自 session-query 拆出，grep_history / read_history 退役）",
+        "description": "系统状态自查（system_status：runtime / assembly / sessions / context / host——壳内自足聚合）",
         "requires": [
           "tools"
         ]
       },
       {
         "id": "auto-title",
-        "description": "会话命名（首步后 LLM 一句概括 → 信封请求宿主 singles 行落盘——cr-672）"
+        "description": "会话命名（首步后 LLM 一句概括 → 信封请求宿主 singles 行落盘）"
       },
       {
         "id": "plugin-dev",
-        "description": "插件开发三件套（创造预设专属——register 会话级壳内装载 / install·uninstall 永久档信封请求宿主——cr-553）",
+        "description": "插件开发三件套（创造预设专属——register 会话级壳内装载 / install·uninstall 永久档信封请求宿主）",
         "requires": [
           "tools",
           "conversation"
@@ -35,7 +35,7 @@
       },
       {
         "id": "restart",
-        "description": "安全重启双件（restart_shell 中止回队续跑 / restart_host 信封请求宿主 graceful 重启——cr-629；创造预设专属 cr-635）",
+        "description": "安全重启双件（restart_shell 中止回队续跑 / restart_host 信封请求宿主 graceful 重启；创造预设专属）",
         "requires": [
           "tools",
           "conversation"
@@ -43,7 +43,7 @@
       },
       {
         "id": "session-digest",
-        "description": "会话压缩载体（session_digest：恒可见进基线面——整理轮〔run 带 deliverable.via=session_digest〕内 = 提交整理结果，其他时候 = 自主压缩当场落边界〔archive.compactNow，四闸：在途 / 冷却 / 最小上下文 / text 护栏〕；摘除 = archive 跳过整理轮直接落边界、自主压缩不可用——cr-1932 自 archive 骨架行迁出，cr-1982 开放非整理轮）",
+        "description": "会话压缩载体（session_digest：恒可见进基线面——整理轮〔run 带 deliverable.via=session_digest〕内 = 提交整理结果，其他时候 = 自主压缩当场落边界〔archive.compactNow，四闸：在途 / 冷却 / 最小上下文 / text 护栏〕；摘除 = archive 跳过整理轮直接落边界、自主压缩不可用）",
         "requires": [
           "tools"
         ]

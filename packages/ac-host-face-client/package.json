@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "宿主能力面壳侧管道行（cr-886 → cr-1934）：契约缓存 / 对账重建 / 远程段 / singles·group Shim——零工具面；代理工具由能力行 host-face-tools（同包）经 ctx.hostFace 注册",
+  "description": "宿主能力面壳侧管道行：契约缓存 / 对账重建 / 远程段 / singles·group Shim——零工具面；代理工具由能力行 host-face-tools（同包）经 ctx.hostFace 注册",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -31,7 +31,7 @@
     "rows": [
       {
         "id": "host-face-tools",
-        "description": "宿主能力面工具（宿主契约全部代理工具，共 10 个：timer / update_agent_profile / 入向判定者 7 工具 dispatch_task·list_conversations·read_conversation·search_history·dispatch_status·probe_path·send_reply / resolve_alert——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具；cr-1934 自骨架行拆出，cr-2035 描述如实列举）",
+        "description": "宿主能力面工具（宿主契约全部代理工具，共 10 个：timer / update_agent_profile / 入向判定者 7 工具 dispatch_task·list_conversations·read_conversation·search_history·dispatch_status·probe_path·send_reply / resolve_alert——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具）",
         "requires": [
           "tools",
           "host-face-client"
