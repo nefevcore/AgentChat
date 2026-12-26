@@ -342,7 +342,7 @@ onBeforeUnmount(() => {
                     <CollapseBody
                         v-show="showThinking"
                         ref="thinkBodyRef"
-                        class="think-content-body markdown-body"
+                        class="think-content-body markdown-body md-quiet"
                         @scroll="syncThinkScrollState"
                     >
                         <div class="think-content-rendered" v-html="reasoningHtml" />
@@ -526,7 +526,6 @@ onBeforeUnmount(() => {
 .think-content-body {
     font-size: var(--fs-sm);
     line-height: 1.7;
-    color: var(--text-2);
     display: flex;
     flex-direction: column;
     min-height: calc(12px * 1.7 + 12px);
@@ -588,7 +587,6 @@ onBeforeUnmount(() => {
     font-size: var(--fs-sm);
     font-weight: 600;
     margin: 8px 0 4px;
-    color: var(--text-2);
 }
 
 .think-content-body :deep(ul),

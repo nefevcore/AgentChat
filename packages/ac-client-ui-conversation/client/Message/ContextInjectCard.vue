@@ -7,12 +7,16 @@
 // tone / controls 契约扩展）。
 // cr-765 #2：kind → 语义图标（skill/book-open 等——与工具卡图标位
 // 语言对齐）。#3：注入体走 MarkdownCard（思考卡同款渲染管线），
-// 默认渲染态；「原文」出口按会话持久化（注入体是给模型看的原文，
-// 评审/排障需要逐字节可复制的纯文本——Q2 定案）。
+// 渲染态（Q2 的「原文」出口已于 cr-2049 撤除）。
 // 挂位：TurnDisplayItem chain-body 头/尾（随链栏折叠）或 TranscriptList
 // 独立降级位——本组件无位置假设，数据即 InjectCard。
 // cr-1985：附件缩略图归 AttachmentThumb（与 UserMessage 同件）；载入态字节
 // 数走 kit formatFileSize。
+// cr-2047：视觉精修——独立降级位标记走 kit 徽章、error kind 走 CardFrame tone 整行红
+//（kind 图标主色身份同批立、同批撤：破坏链栏图标位的风格统一，用户裁决）。
+// cr-2048→2049：展开体两轮返工——凹嵌面板（底色块更割裂）与「原文/渲染」切换
+//（cr-765 Q2 的低频排障出口，会话落账 jsonl / read_conversation 已有替代路径）
+// 均按用户裁决撤除；展开体回归纯内容流（附件区 + 渲染态正文，与思考行同形）。
 // ============================================================
 import { ref, computed, watch } from 'vue';
 import { CardFrame, Chip, formatFileSize } from '@agentchat/webui-kit';
@@ -46,7 +50,7 @@ const injectIcon = (kind?: string) => (kind && INJECT_ICONS[kind]) || 'puzzle';
 
 const props = defineProps<{
   card: InjectCard;
-  /** 独立降级位（会话无 agent 轮可挂）：label 右侧标「独立上下文」meta（cr-765 #6） */
+  /** 独立降级位（会话无 agent 轮可挂）：label 右侧挂「独立上下文」徽章（cr-765 #6；cr-2047 徽章化） */
   degraded?: boolean;
   /** 读面上下文（cr-1581：附件缩略图直链——数据根外的文件按会话/Agent 基准定位） */
   agentId?: string;
@@ -86,14 +90,6 @@ const toggle = () => {
 // 直播载入态（cr-765 #5）：content 缺席窗口（落账 → settlement 重拉完成）
 // 显示「载入中 · N KB」+ 旋转环（running 语义）——不再是「点击无反应」。
 const isLoading = () => !props.card.content && !!props.card.bytes;
-
-// 原文态会话持久化（localStorage 键式）：一次选择对全部注入卡生效
-const RAW_KEY = 'agentchat.injectRaw';
-const showRaw = ref((() => { try { return localStorage.getItem(RAW_KEY) === '1'; } catch { return false; } })());
-function onToggleRaw(raw: boolean) {
-  showRaw.value = raw;
-  try { localStorage.setItem(RAW_KEY, raw ? '1' : '0'); } catch { /* ignore */ }
-}
 </script>
 
 <template>
@@ -101,12 +97,19 @@ function onToggleRaw(raw: boolean) {
     class="inject-card"
     :title="card.label"
     :icon="injectIcon(card.kind)"
-    :meta="degraded ? '独立上下文' : isLoading() ? `载入中 · ${formatFileSize(card.bytes ?? 0)}` : ''"
+    :meta="isLoading() ? `载入中 · ${formatFileSize(card.bytes ?? 0)}` : ''"
+    :tone="card.kind === 'error' ? 'err' : ''"
     :open="isExpanded"
     :running="isLoading()"
     :can-expand="canExpand()"
     @toggle="toggle"
   >
+    <!-- 独立降级位标记（cr-2047）：kit 徽章替代裸 meta 文字；与载入态 meta 可共存 -->
+    <template v-if="degraded" #meta>
+      <span class="ui-badge dim" title="会话内无 agent 轮可挂——独立占一行">独立上下文</span>
+    </template>
+    <!-- 展开体（cr-2049）：纯内容流——附件区 + 渲染态正文直接落在竖线体内，
+         与思考行展开同形（无面板底、无切换钮——两者都曾被判「割裂」） -->
     <div v-if="images.length > 0 || others.length > 0" class="inject-files">
       <AttachmentThumb
         v-for="{ f, i } in images" :key="i"
@@ -115,7 +118,9 @@ function onToggleRaw(raw: boolean) {
       />
       <Chip v-for="f in others" :key="f.text" dim icon="paperclip" :title="f.text || f.filename" @click="f.text && emit('previewFile', f.text)">{{ f.filename }}</Chip>
     </div>
-    <MarkdownCard v-if="card.content" :text="card.content" raw-toggle :initial-raw="showRaw" @toggle-raw="onToggleRaw" />
+    <!-- 正文对齐思考卡弱化档（cr-2050/2051 用户裁决）：sm 12px 卡内档 + markdown.css
+         .md-quiet（text-2，strong/code/th 一并降）——材料是给人复核的参考信息，弱于正文 -->
+    <MarkdownCard v-if="card.content" class="md-quiet" :text="card.content" />
   </CardFrame>
 </template>
 

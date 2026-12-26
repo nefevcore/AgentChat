@@ -78,6 +78,21 @@
     color: var(--text-2);
 }
 
+/* ── 弱化档（cr-2051）──
+   思考卡 / 注入材料卡一类「给人复核的参考文本」：整块降 text-2，元素级的
+   text-1 声明（strong / code / th）一并降——否则加粗与行内代码在灰字里跳黑。
+   两种挂法都认：同元素（.markdown-body.md-quiet）/ 祖先（.md-quiet .markdown-body） */
+.markdown-body.md-quiet,
+.md-quiet .markdown-body,
+.markdown-body.md-quiet strong,
+.md-quiet .markdown-body strong,
+.markdown-body.md-quiet code,
+.md-quiet .markdown-body code,
+.markdown-body.md-quiet th,
+.md-quiet .markdown-body th {
+    color: var(--text-2);
+}
+
 /* ── 强调 ── */
 .markdown-body strong {
     font-weight: 600;

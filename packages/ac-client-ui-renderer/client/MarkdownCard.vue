@@ -3,14 +3,15 @@
   （cr-765 批次A §1.3）
   思考正文 / 注入正文 / 助手正文的统一渲染体：useMarkdown 管线
   （AssistantMessage 思考卡同款）+ 小字号档（12px 正文 / 标题降档）。
-  - rawToggle：卡头「原文」切换——注入体是给模型看的原文，评审与
-    排障需要逐字节可复制的纯文本；默认渲染态（Q2 定案）。
+  - 纯渲染体：原「原文/渲染」切换（rawToggle 卡头钮 / cr-2048 受控 raw 态）
+    于 cr-2049 退役——唯一消费方 ContextInjectCard 撤除该出口，排障走会话
+    落账 jsonl / read_conversation。
   - streaming：流式/直播态——已提交前缀渲染 + 尾部纯文本追加
     （思考卡策略，未完成尾部不进 markdown 管线防闪烁）。
   markdown-body 样式由宿主 app 注入（AssistantMessage 同款约定）。
   ============================================================ -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useMarkdown } from './useMarkdown.ts';
 import ScrollableViewport from './ScrollableViewport.vue';
 
@@ -19,19 +20,11 @@ const props = withDefaults(defineProps<{
   text?: string;
   /** 流式态：按行解析稳定前缀 + 尾块纯文本直渲 */
   streaming?: boolean;
-  /** 卡头「原文/渲染」切换钮（默认关——思考卡等无此诉求） */
-  rawToggle?: boolean;
-  /** 初始态（rawToggle 开时——消费方持久化的偏好；缺省渲染态） */
-  initialRaw?: boolean;
   /** 小字号档（默认开：卡内正文 12px；气泡正文可关） */
   sm?: boolean;
-}>(), { text: '', streaming: false, rawToggle: false, initialRaw: false, sm: true });
-
-const emit = defineEmits<{ (e: 'toggle-raw', raw: boolean): void }>();
+}>(), { text: '', streaming: false, sm: true });
 
 const { render } = useMarkdown();
-/** 原文态（默认渲染；rawToggle 开时可用）——由消费方经 toggle-raw 持久化 */
-const showRaw = ref(props.initialRaw);
 
 /** 流式切分：稳定前缀进 markdown 管线，尾部（最后一个闭合 fence 之后、
  *  或尾部开着的半截 fence 整体）纯文本直渲——未完成段不进管线防闪烁。 */
@@ -61,35 +54,22 @@ const html = computed(() => render(streamSplit.value.prefix));
 
 <template>
   <div class="markdown-card" :class="{ sm }">
-    <div v-if="rawToggle" class="mc-raw-toggle">
-      <button type="button" class="mc-toggle-btn" :class="{ on: showRaw }" @click="showRaw = !showRaw; emit('toggle-raw', showRaw)">
-        {{ showRaw ? '渲染' : '原文' }}
-      </button>
-    </div>
-    <ScrollableViewport v-if="!showRaw">
+    <ScrollableViewport>
       <div class="markdown-body mc-body" v-html="html" />
       <span v-if="streamSplit.tail" class="mc-tail">{{ streamSplit.tail }}</span>
-    </ScrollableViewport>
-    <ScrollableViewport v-else>
-      <pre class="mc-raw"><code>{{ text }}</code></pre>
     </ScrollableViewport>
   </div>
 </template>
 
 <style scoped>
-.markdown-card { min-width: 0; font-size: 13px; }
+/* 渲染态是结构化 HTML：显式归 normal——外层 CardFrame 正文视口为纯文本流带 pre-wrap，
+   继承后标签间的 \n（</p>\n<ul>\n<li>…）会被渲染成空行，叠上 p/ul/li margin 即「一段一段
+   的大空白」（cr-2050，注入卡「系统状态变化」实锤）。流式尾块 .mc-tail 自带 pre-wrap */
+.markdown-card { min-width: 0; white-space: normal; }
+/* 正文档位显式落在渲染体上（cr-2050）：全局 .markdown-body 是气泡 14px 档，
+   继承式 13px 会被它直接命中覆盖——非 sm 档此前从未真正生效 */
+.mc-body { font-size: 13px; }
 .markdown-card.sm .mc-body { font-size: 12px; }
 .mc-body :deep(h1), .mc-body :deep(h2), .mc-body :deep(h3) { font-size: 1em; }
-.mc-raw-toggle { display: flex; justify-content: flex-end; }
-.mc-toggle-btn {
-  border: none; background: transparent; color: var(--text-3);
-  font-size: var(--fs-2xs); cursor: pointer; padding: 2px 6px; border-radius: var(--r-sm);
-}
-.mc-toggle-btn:hover { color: var(--text-1); background: var(--bg-hover); }
-.mc-toggle-btn.on { color: var(--primary-strong); }
 .mc-tail { color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
-.mc-raw {
-  margin: 0; font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
-  font-family: 'SF Mono', 'Monaco', 'Consolas', monospace; color: var(--text-2);
-}
 </style>
