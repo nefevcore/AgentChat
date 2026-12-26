@@ -12,7 +12,7 @@
     "rows": [
       {
         "id": "mcp",
-        "description": "MCP client 行（R-12）",
+        "description": "MCP client 行",
         "requires": [
           "tools"
         ]

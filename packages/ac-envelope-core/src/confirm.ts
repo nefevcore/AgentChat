@@ -36,7 +36,7 @@ export class EnvelopeTracker {
   }
 }
 
-/** 重投判定（投递方视角）：超时未 ack 即可重发（30s 量级，R-3） */
+/** 重投判定（投递方视角）：超时未 ack 即可重发（30s 量级） */
 export const RESEND_TIMEOUT_MS = 30_000;
 
 export function shouldResend(sentAt: number, now: number, acked: boolean): boolean {

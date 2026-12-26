@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "子 Agent 行（preview 改造行，R-5 修订版单形态：注册表实体 + 真子壳进程 + 信封投递多轮会话）",
+  "description": "子 Agent 行（注册表实体 + 真子壳进程 + 信封投递多轮会话）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

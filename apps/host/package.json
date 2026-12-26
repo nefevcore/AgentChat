@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "宿主编排面（M5.3）：spawn 壳 → guardian adopt → 可达表 → 邮局直投",
+  "description": "宿主编排面：spawn 壳 → guardian adopt → 可达表 → 邮局直投",
   "exports": {
     ".": "./orchestrate.ts",
     "./user-stub": "./user-stub.ts",

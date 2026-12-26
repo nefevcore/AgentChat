@@ -31,9 +31,8 @@ async function sync() {
   for (const kind of KINDS) {
     const pkgDir = path.dirname(require_.resolve(`@vue-office/${kind}/package.json`));
     // 直取 lib/v3/（vue3 档——本项目唯一消费档）。不依赖包的 postinstall 档位
-    // 切换：其 postinstall 在包内 require('vue')，pnpm 严格隔离下 vue 不可达
-    //（本地历史安装恰好切过档所以曾经过；CI 干净安装必失败——v0.8.14 publish
-    //  首发「构建前端」红的根因）。v3 缺失 = 包结构异常，如实报错。
+    // 切换：其 postinstall 在包内 require('vue')，pnpm 严格隔离下 vue 不可达，
+    // 干净安装必失败。v3 缺失 = 包结构异常，如实报错。
     const v3 = path.join(pkgDir, 'lib', 'v3', 'index.js');
     const libBuf = await readFile(v3).catch(() => null);
     if (!libBuf) {

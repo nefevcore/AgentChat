@@ -117,7 +117,7 @@ describe('compareCalls（多重集对拍）', () => {
   });
 
   it('可选参省略语义：可接受列表含默认形状值（""/0/false/null）时缺省放行', () => {
-    // 2026-09-11 真实跑批误判根因：math_hypot.z 期望 ["",0]、units 期望 ["meters",""]
+    // 误判根因：math_hypot.z 期望 ["",0]、units 期望 ["meters",""]
     // ——模型省略可选参 = 取默认，应判过
     expect(compareCalls([{ name: 'f', argsSpec: { x: [3], z: ['', 0] } }], [call('f', { x: 3 })]).pass).toBe(true);
     expect(compareCalls([{ name: 'f', argsSpec: { units: ['meters', ''] } }], [call('f', {})]).pass).toBe(true);
@@ -134,7 +134,7 @@ describe('compareCalls（多重集对拍）', () => {
     expect(verdict.reason).toContain('f.a');
   });
 
-  it('诊断与判定同口径：多值列表命中次值的键不误报（simple_370 回归）', () => {
+  it('诊断与判定同口径：多值列表命中次值的键不误报（simple_370 用例）', () => {
     // location 命中可接受列表第 2 个值（通过）；quantity 真失配——
     // 诊断必须指名 quantity，不得把已通过的 location 报成失配
     const spec = [{ name: 'safeway_order', argsSpec: { location: ['Palo Alto', 'Palo Alto, CA'], quantity: [[3, 1]] } }];
@@ -153,7 +153,7 @@ describe('compareCalls（多重集对拍）', () => {
 
 describe('normalizeToolSchema（BFCL Python 类型词归一化）', () => {
   it('dict/tuple/any 等 Python 词映射或删除；合法词透传', () => {
-    // 2026-09-11 真实跑批 400 全灭根因："type": "dict" 被端点严格校验打回
+    // 根因："type": "dict" 被端点严格校验打回
     expect(normalizeToolSchema({ type: 'dict', properties: {} })).toEqual({ type: 'object', properties: {} });
     expect(normalizeToolSchema({ type: 'tuple' })).toEqual({ type: 'array' });
     expect(normalizeToolSchema({ type: 'any', description: '任意' })).toEqual({ description: '任意' });
@@ -191,7 +191,7 @@ describe('normalizeToolSchema（BFCL Python 类型词归一化）', () => {
 
 describe('sanitizeToolName（BFCL 点名清洗）', () => {
   it('带点/非法字符名替换 _；合法名原样', () => {
-    // 2026-09-11 真实跑批根因：math.factorial 类点名被端点 400 打回（249/400 全灭）
+    // 根因：math.factorial 类点名被端点 400 打回
     expect(sanitizeToolName('math.factorial')).toBe('math_factorial');
     expect(sanitizeToolName('hospital.locate')).toBe('hospital_locate');
     expect(sanitizeToolName('get_stock_price')).toBe('get_stock_price');

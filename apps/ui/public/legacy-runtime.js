@@ -2,11 +2,11 @@
  * legacy-runtime.js —— 最低运行环境垫片（**WebView 92 基线**）
  *
  * 基线实据：真机 Redmi K20 / MIUI 12.5（Android 11）WebView = 92.0.4515.131。
- * 模拟器与桌面 Chromium 版本更新，长期掩盖了此缺口（M3 真机验证 §1.1 才暴露）。
+ * 模拟器与桌面 Chromium 版本更新，长期掩盖了此缺口（真机才暴露）。
  *
  * 为什么需要它：esbuild（含 vite 的 build.target）**只降语法、不补运行时 API**。
  * 产物里出现基线以上的 API 时，旧 WebView 报「xxx is not a function」——
- * 装配期静默炸掉（实测：cordis 打包进来的 Object.hasOwn → 真机白屏）。
+ * 装配期静默炸掉（cordis 打包进来的 Object.hasOwn → 真机白屏）。
  *
  * 三处同一份基线，改基线须三处同步：
  *   ① 本文件（运行时垫片；补上一个 API = 从守门表放行）

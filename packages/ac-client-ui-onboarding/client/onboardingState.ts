@@ -6,14 +6,14 @@
 // { version: 1, completedAt }——无键 = 首启该弹；走完全程或跳过（含
 // 确认后仍跳过）即写。version 只作未来显式决策的锚，不是自动重弹
 // 理由。不写后端 config：config/save 是白名单域 replace 语义，为
-// 「首启一次」扩白名单不值当（§4.4——代价：换浏览器各弹一次，已接受）。
+// 「首启一次」扩白名单不值当（代价：换浏览器各弹一次，已接受）。
 //
-// 跳过确认判定（§3.4/D5）：正要跳过且一个 llmProviders 连接都没有
-// → 拦一次（弹确认）；确认后不再拦。已配模型不弹。
+// 跳过确认判定：正要跳过且一个 llmProviders 连接都没有
+// → 拦一次（弹确认）；确认过后不拦。已配模型不弹。
 //
-// 步骤状态（cr-1871）：✓ 与副标题/导语由连接计数派生（纯函数——壳探测
-// getPools 后喂入），不再靠步骤件事件上报完成（旧码表单「取消」也
-// emit saved 打 ✓；已配连接的用户打开向导步骤 2 却无 ✓）。
+// 步骤状态：✓ 与副标题/导语由连接计数派生（纯函数——壳探测
+// getPools 后喂入），不靠步骤件事件上报完成（表单「取消」也会 emit
+// saved 而误打 ✓；已配连接的用户打开向导时步骤 2 并无事件可报）。
 // ============================================================
 
 /** 首启标记持久化键 */
@@ -44,7 +44,7 @@ export function writeMark(storage: StorageLike): void {
   try {
     storage.setItem(ONBOARDING_KEY, JSON.stringify({ version: 1, completedAt: new Date().toISOString() } satisfies OnboardingMark));
   } catch {
-    /* 存储不可用（隐私模式等）不阻塞——本次会话不再弹即可 */
+    /* 存储不可用（隐私模式等）不阻塞——本次会话不弹即可 */
   }
 }
 
@@ -74,7 +74,7 @@ export const STEP_META: Record<OnboardingStepId, { title: string; sub: string; l
   tour: { title: '界面导览', sub: '开始使用', lead: '一张地图讲清整个界面——之后随时可以在「更多」菜单重播本引导。' },
 };
 
-/** 步骤 ✓：只有「连接就绪」有客观状态（§3.2 步骤 2：≥1 → ✓）；其余步骤无完成态概念 */
+/** 步骤 ✓：只有「连接就绪」有客观状态（连接数 ≥1 → ✓）；其余步骤无完成态概念 */
 export function stepDone(id: OnboardingStepId, c: PoolCounts): boolean {
   if (id === 'llm') return c.llm > 0;
   if (id === 'search') return c.search > 0;
@@ -88,13 +88,13 @@ export function stepSub(id: OnboardingStepId, c: PoolCounts): string {
   return STEP_META[id].sub;
 }
 
-/** 导语（状态感知）：已配模型不再说「没有可用的连接」 */
+/** 导语（状态感知）：已配模型时不说「没有可用的连接」 */
 export function stepLead(id: OnboardingStepId, c: PoolCounts): string {
   if (id === 'llm' && c.llm > 0) return '已有可用的模型连接——可以直接下一步，或在这里追加。';
   return STEP_META[id].lead;
 }
 
-/** 跳过确认判定（§3.4）：无任何 llm 连接时才拦；确认过（或已配）不再拦 */
+/** 跳过确认判定：无任何 llm 连接时才拦；确认过（或已配）不拦 */
 export function shouldConfirmSkip(llmPoolCount: number, confirmedOnce: boolean): boolean {
   return llmPoolCount === 0 && !confirmedOnce;
 }

@@ -58,7 +58,7 @@ describe('CdpPage.open + navigate 全链路（fake ws）', () => {
     const keys = s.calls.filter((x) => x.method === 'Input.dispatchKeyEvent');
     expect(keys.map((x) => x.params['type'])).toEqual(['rawKeyDown', 'keyUp']);
     expect(keys[0]!.params['windowsVirtualKeyCode']).toBe(13);
-    // 未映射键：旧形态回 code 0 合成无 keydown 事件（假成功）——现 fail-loud 且零命令发出
+    // 未映射键：fail-loud 拒绝且零命令发出（不合成无 keydown 的假成功）
     const before = s.calls.length;
     await expect(page.press('F1')).rejects.toThrow(/不支持的按键/);
     expect(s.calls.length).toBe(before);

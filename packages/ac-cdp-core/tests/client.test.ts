@@ -54,7 +54,7 @@ describe('CdpClient', () => {
     const ev = await wait;
     expect(ev).not.toBeNull();
     expect(got).toContain('Page.loadEventFired');
-    // waitForEvent 已解绑：后续同名事件不再被它消费（无泄漏断言——再次等待靠新监听）
+    // waitForEvent 匹配即解绑：后续同名事件不归它消费（再次等待靠新监听）
     const wait2 = c.waitForEvent('Page.loadEventFired', 'sess-1', 150);
     s.emit('Page.loadEventFired', {}, 'sess-1');
     expect(await wait2).not.toBeNull();

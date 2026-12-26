@@ -1,10 +1,10 @@
 // ============================================================
-// issue.ts —— R-1 发送方签发面
+// issue.ts —— 发送方签发面
 //
 // uuid = 会话出生证明：首条消息的发送方生成 UUIDv7（时间有序——
 // 会话列表排序 / 文件局部性友好），随首消息投递，零往返零回写。
 // requestId = 投递幂等键，每封独立生成（UUIDv4 即可）。
-// 「webui → 宿主代 user 签发」的物理载体（R-1 实例化清单）。
+// 「webui → 宿主代 user 签发」的物理载体。
 // ============================================================
 import * as crypto from 'node:crypto';
 
@@ -24,7 +24,7 @@ export function uuidv7(): string {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-');
 }
 
-/** 会话身份键签发（R-1：首条消息发送方生成，之后不变） */
+/** 会话身份键签发（首条消息发送方生成，之后不变） */
 export function issueConversationId(): string {
   return uuidv7();
 }

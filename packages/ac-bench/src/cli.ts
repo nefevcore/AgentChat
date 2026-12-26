@@ -162,7 +162,7 @@ async function main(): Promise<number> {
 
   // ---- 实时进度（stderr：不污染 --json 的 stdout；--quiet 关闭） ----
   // 真实 LLM 跑批全量 400 例约几十分钟——逐例反馈（bench/case-settled 事件）
-  // + 进度行（pass/fail/elapsed/avg/eta），跑批不再"黑盒等待"。
+  // + 进度行（pass/fail/elapsed/avg/eta），避免跑批期间黑盒等待。
   let total = 0;
   let settled = 0;
   let passed = 0;

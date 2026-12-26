@@ -184,7 +184,7 @@ export function applySearchPoolDefault(
 
   const shadowKeys = [
     'provider', 'tavilyApiKey', 'serpapiApiKey', 'braveApiKey', 'deepseekApiKey',
-    // 旧版本遗留死字段（全库零消费者），重写时一并清理
+    // 死字段（全库零消费者），重写时一并清理
     'quota', 'creditsFile',
   ];
   const oldRef = (ns && typeof ns === 'object' && typeof ns.$ref === 'string') ? ns.$ref : null;
@@ -193,7 +193,7 @@ export function applySearchPoolDefault(
 }
 
 /**
- * 模型池「设为默认」同步已退役（llm-provider-model-plan 池 v2）：
+ * 模型池没有「设为默认」的全局同步键（llm-provider-model-plan 池 v2）：
  * 连接池的默认 = 条目 default:true 标记，服务端 defaultPoolConnection
- * 直读——不再维护全局 llm 引用键（存量 llm 键由 sanitize 折叠容错）。
+ * 直读；不维护全局 llm 引用键（存量 llm 键由 sanitize 折叠容错）。
  */

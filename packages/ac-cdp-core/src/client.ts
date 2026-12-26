@@ -1,12 +1,10 @@
 // ============================================================
 // ac-cdp-core/src/client.ts —— CDP ws 客户端
 //
-// 形态对标 chrome-remote-interface 的成熟面（照抄形状不引依赖，
-// browser-cdp-plan §2 非目标）：命令 id 配对（天然可并发——无 FIFO
-// 错位问题，旧 daemon 单命令应答制的队列在此退役）、flat session
-// 路由（命令带 sessionId 进 target，事件按 sessionId 分发）、
-// 单命令超时（超时只拒绝该命令，不重置连接——id 配对下晚到应答
-// 自然落空，C4 的 FIFO 对齐重置不再需要）。
+// 形态对标 chrome-remote-interface（照抄形状不引依赖，browser-cdp-plan §2 非目标）：
+// 命令 id 配对（天然可并发，无 FIFO 错位问题）、flat session 路由
+// （命令带 sessionId 进 target，事件按 sessionId 分发）、单命令超时
+// （超时只拒绝该命令，不重置连接——id 配对下晚到应答自然落空）。
 // ============================================================
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';

@@ -1,7 +1,7 @@
 // ============================================================
 // ac-client-ui-settings/tests/schema.test.ts —— schema 归一化与
-// 池默认同步纯函数锁定（此前仅 webui 侧 llm/search-pool-default
-// 覆盖 sanitize/applySearchPoolDefault 一角，归一化面零包内锚定）
+// 池默认同步纯函数（sanitizeGlobalConfig / applySearchPoolDefault）
+// 的包内锚定测试
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {

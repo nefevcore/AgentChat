@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AgentConfig 契约 owning 纯库（R-6 直读）：词汇纯函数（tierOf/toolModeOf/resolveToolNames/narrowToolsByMode/displayNameOf）+ settingsOf 纯函数化 + agents/<id>/ 树直读 + children 嵌套解析",
+  "description": "AgentConfig 契约 owning 纯库：词汇纯函数（tierOf/toolModeOf/resolveToolNames/narrowToolsByMode/displayNameOf）+ settingsOf 纯函数化 + agents/<id>/ 树直读 + children 嵌套解析",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

@@ -1,5 +1,5 @@
 // ============================================================
-// scripts/download-manifest.mjs —— 下载面版本清单的生成与校验（M3.5）
+// scripts/download-manifest.mjs —— 下载面版本清单的生成与校验
 //
 // 方案 §4.6：manifest.json = [{ platform, version, versionCode, url, sha256, size }]，
 // **同一份文件进两处**——服务器 /downloads/manifest.json（数据源）+ git 仓库
@@ -17,14 +17,14 @@
 // 设计要点：
 //   · **纯确定性**——只读字节算 sha256/size，不依赖构建系统；CI 与本地同一条路径；
 //   · 同 platform+versionCode 视为同一版本：重复 add 覆盖（幂等，CI 重跑安全）；
-//   · url 由 base-url + 目录约定拼出（方案：/downloads/<platform>/<file>）；
+//   · url 由 base-url + 目录约定拼出（/downloads/<platform>/<file>）；
 //   · 输出按键排序、缩进 2——便于 git diff 阅读（人工审计哈希变更）。
 // ============================================================
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { basename } from 'node:path';
 
-/** 已支持的平台（方案 §4.6 分发链：Win / Android 两端） */
+/** 已支持的平台 */
 const PLATFORMS = ['android', 'win', 'mac', 'linux'];
 
 function argOf(args, flag, fallback) {

@@ -1,11 +1,11 @@
 // ============================================================
-// rpc-host.ts —— preview ui 树 rpc 服务最小面（8.5b 第二批）
+// rpc-host.ts —— preview ui 树 rpc 服务最小面
 //
 // 通道模块（conversation/settings 等域件）inject rpc 是公共依赖
 //（对齐主线 main.ts rpcHostPlugin 在装配序列先于一切域件——传输基座）。
-// wire 实现注入：测试桩直给 / main.ts 真面（/ws——8.5e 联调面接线）。
+// wire 实现注入：测试桩直给 / main.ts 真面（/ws 联调接线）。
 // 主线终态 = apps/ui/src/runtime/rpcClient.ts 平移进 ac-webui 单包
-//（ui-tree §4 client/ 半边——cutover 时收编本文件）。
+//（ui-tree §4 client/ 半边）。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext, type RpcClientFace } from 'ac-client-runtime';
@@ -18,7 +18,7 @@ export interface RpcWire {
   onAck(handler: (ack: unknown) => void): () => void;
   onClose(handler: () => void): () => void;
   onEpoch?(handler: () => void): () => void;
-  /** 页内全量对账（cr-1996）——真面 = WireRpcClient.reconcile；桩可省略 */
+  /** 页内全量对账——真面 = WireRpcClient.reconcile；桩可省略 */
   reconcile?(): void;
   connected(): boolean;
 }

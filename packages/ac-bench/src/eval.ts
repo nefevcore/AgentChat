@@ -234,8 +234,8 @@ function isDefaultValueish(value: unknown): boolean {
 /**
  * 单调用对拍：名相同 + 参数集是规格键的子集（多余键失配）+ 每个在场参数
  * 取到可接受值 + 缺省参数仅在可接受列表含默认形状值（""/0/false/null）
- * 时放行（模型省略可选参 = 取默认，2026-09-11 真实跑批 simple_2/8/12
- * 误判根因；列表无默认形状值的缺省仍是失配——必填参不能丢）。
+ * 时放行（模型省略可选参 = 取默认；列表无默认形状值的缺省仍是失配
+ * ——必填参不能丢）。
  */
 export function callMatches(actual: BenchActualCall, spec: BenchCallSpec): boolean {
   if (actual.name !== spec.name) return false;
@@ -293,8 +293,8 @@ export function compareCalls(expected: BenchCallSpec[], actual: BenchActualCall[
     return false;
   };
   if (matchOf(0)) return { pass: true };
-  // 定位失配明细（诊断与判定同口径 some()：2026-09-11 simple_370 误报根因——
-  // 旧诊断只对比每键首个可接受值，把实际通过的键报成失配）
+  // 定位失配明细（诊断须与判定同口径 some()——只对比每键首个可接受值，
+  // 会把实际通过的键报成失配）
   const details = expected.map((spec, i) => {
     const act = actual.at(i);
     if (!act) return `${spec.name} 缺失`;

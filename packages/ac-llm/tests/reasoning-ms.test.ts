@@ -4,8 +4,8 @@ import type { LlmChatInput, LlmProvider, LlmStreamChunk } from 'ac-llm';
 import * as llmRow from '../src/index';
 
 // ---- reasoningMs（思考相位时长）聚合：与前端直播 reasoningStartAt 同源定义 ----
-// 背景（2026-09-13 反馈）：刷新后的思考卡片 label 无耗时——直播耗时只存在
-// 前端内存（StreamState.reasoningStartAt），后端持久化链路从未记录。本测试
+// 刷新后的思考卡片 label 需要耗时——直播耗时只存在
+// 前端内存（StreamState.reasoningStartAt），后端持久化链路不记录。本测试
 // 锁定聚合核：首个 reasoning 片到达 → 首个非 reasoning 片到达的间隔，
 // 随 LlmChatResult.reasoningMs 透传（后续 loop → session 落盘 → 历史回放
 // 恢复「已思考 · XmYs」）。

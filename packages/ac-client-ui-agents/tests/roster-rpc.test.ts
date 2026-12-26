@@ -1,5 +1,5 @@
 // ============================================================
-// roster-rpc.test.ts —— 名册 session/roster 投影（cr-1185）
+// roster-rpc.test.ts —— 名册 session/roster 投影
 //
 // fetchAgents（agents 域）：session/roster pair 行 → lastActivity/
 // lastMessage（发言口径）；agent⇄agent 对桶不入名册（现语义）。
@@ -23,7 +23,7 @@ function rpcOf(routes: Record<string, unknown>, opts: { failRoster?: boolean } =
   } as Rpc;
 }
 
-describe('cr-1185 · fetchAgents ← session/roster', () => {
+describe('fetchAgents ← session/roster', () => {
   it('pair 行 → lastActivity/lastMessage（发言口径 + viewer 归一）；agent⇄agent 不入册；非 pair kind 忽略', async () => {
     const { agents } = await fetchAgents(rpcOf({
       'agents/list': { agents: [{ id: 'alpha', description: '甲' }, { id: 'beta', description: '乙' }] },
@@ -59,7 +59,7 @@ describe('cr-1185 · fetchAgents ← session/roster', () => {
   });
 });
 
-describe('cr-1185 · fetchGroups ← session/roster', () => {
+describe('fetchGroups ← session/roster', () => {
   it('group 行（成员流折叠）→ lastActivity；缺席 = 无字段；失败降级', async () => {
     const routes: Record<string, unknown> = {
       'group/list': { groups: [{ id: 'g-g1x', name: '群一', members: ['alpha', 'beta'] }, { id: 'g-g2x', name: '群二', members: ['alpha'] }] },
@@ -72,7 +72,7 @@ describe('cr-1185 · fetchGroups ← session/roster', () => {
     const { groups } = await fetchGroups(rpcOf(routes) as never);
     const g1 = groups.find((g) => g.group_id === 'g-g1x')!;
     expect(g1.lastActivity).toBe(Date.parse('2026-11-10T05:00:00.000Z'));
-    // 无 roster 行的群：无 lastActivity 字段（旧形态兼容）
+    // 无 roster 行的群：无 lastActivity 字段
     const g2 = groups.find((g) => g.group_id === 'g-g2x')!;
     expect(g2.lastActivity).toBeUndefined();
     // 失败降级
@@ -82,8 +82,8 @@ describe('cr-1185 · fetchGroups ← session/roster', () => {
   });
 });
 
-describe('cr-1739 · fetchAgentPresets ← agents/presets + getAgentAvatar 预设回落', () => {
-  it('hasAvatar=true → 版本化 URL；false / 旧宿主无字段 → null（不盲打 404）；RosterCore.getAgentAvatar 名册未命中回落预设目录', async () => {
+describe('fetchAgentPresets ← agents/presets + getAgentAvatar 预设回落', () => {
+  it('hasAvatar=true → 版本化 URL；false / 无 hasAvatar 字段的宿主 → null（不盲打 404）；RosterCore.getAgentAvatar 名册未命中回落预设目录', async () => {
     const { presets } = await fetchAgentPresets(rpcOf({ 'agents/presets': { presets: [
       { id: '__standard__', name: '标准模式', label: '标准模式', description: '', default: true, hasAvatar: true, avatarVersion: '12:34' },
       { id: '__creator__', name: '创造模式', label: '创造模式', description: '', default: false, hasAvatar: false },
@@ -103,7 +103,7 @@ describe('cr-1739 · fetchAgentPresets ← agents/presets + getAgentAvatar 预�
   });
 });
 
-describe('cr-1776 · requestAgents / fetchPresets 在途共享', () => {
+describe('requestAgents / fetchPresets 在途共享', () => {
   /** 记录调用 + 航班悬停的桩（interaction 落定前才看得出共享：release 放闸） */
   function gatedRpc(routes: Record<string, unknown>) {
     const calls: Array<{ method: string }> = [];

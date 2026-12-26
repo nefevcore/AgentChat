@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "远程设备设置节前端行：设备列表/吊销 + 配对（二维码/SAS）——remote-link P1",
+  "description": "远程设备设置节前端行：设备列表/吊销 + 配对（二维码/SAS）",
   "exports": {
     ".": "./src/index.ts",
     "./client": "./client/index.ts"

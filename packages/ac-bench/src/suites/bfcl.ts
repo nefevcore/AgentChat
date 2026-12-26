@@ -103,11 +103,11 @@ function parseToolDef(item: unknown): BenchToolDef | null {
   };
 }
 
-// ---- schema 归一化（BFCL 遗留 Python 类型词 → JSON Schema 合法类型词） ----
+// ---- schema 归一化（BFCL 的 Python 风格类型词 → JSON Schema 合法类型词） ----
 //
-// 实测 BFCL_v3 题目文件的 type 词全集：any/array/boolean/dict/float/
+// BFCL_v3 题目文件的 type 词全集：any/array/boolean/dict/float/
 // integer/string/tuple——其中 dict/tuple/any 是 OpenAI 兼容端点严格
-// 校验会 400 的非法词（2026-09-11 真实跑批 0/400 全灭的根因）。
+// 校验会 400 的非法词。
 // 单源映射 + 递归（items/properties/组合词），未知词删除（空约束 =
 // 任意类型，宽松端点也接受）；根节点缺 type 补 object。
 
@@ -217,10 +217,9 @@ function toolsFromEmbedded(text: string): BenchToolDef[] {
 }
 
 /**
- * 工具名清洗：OpenAI 兼容端点合法集 `^[a-zA-Z0-9_-]+$`（实测
- * 2026-09-11：BFCL 的 Python 风格点名 `math.factorial` 被 400 打回，
- * 249/400 例全灭根因）。非法字符统一替换 `_`，确定性映射——工具定义
- * 与期望规格两侧同源清洗，对拍天然一致。
+ * 工具名清洗：OpenAI 兼容端点合法集 `^[a-zA-Z0-9_-]+$`（BFCL 的
+ * Python 风格点名 `math.factorial` 会被端点 400 打回）。非法字符统一替换
+ * `_`，确定性映射——工具定义与期望规格两侧同源清洗，对拍天然一致。
  */
 export function sanitizeToolName(name: string): string {
   return /^[a-zA-Z0-9_-]+$/.test(name) ? name : name.replace(/[^a-zA-Z0-9_-]/g, '_');

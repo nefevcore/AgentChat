@@ -1,5 +1,5 @@
 // ============================================================
-// socket.ts —— ipc socket 命名规则（协议规格 B1/B2，M1.2 同批钉）
+// socket.ts —— ipc socket 命名规则（协议规格 B1/B2）
 //
 // 规范形态（posix）：<dataRoot>/ipc/<agentId>.sock —— 数据根内聚、
 // agent 级唯一（与 activation.lock 同址域）。Windows 无文件域 socket，

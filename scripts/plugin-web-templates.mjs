@@ -1,7 +1,7 @@
 
-// ---- web 插件脚手架模板（cr-1642）：最小席位贡献 + 共享面消费示例 ----
+// ---- web 插件脚手架模板：最小席位贡献 + 共享面消费示例 ----
 export const WEB_PLUGIN_TEMPLATE = [
-  "// UI 插件入口（cr-1642 脚手架）：default export 插件对象，ctx.plugin 装配。",
+  "// UI 插件入口：default export 插件对象，ctx.plugin 装配。",
   "// 跨包只准引 <pkg>/client/api（提供方声明的共享面——第一方与第三方同面）；",
   "// vue/pinia/@agentchat/webui-kit/ac-client-runtime/ac-client-slots 为库种子可直接引。",
   "import { clientPlugin } from 'ac-client-runtime';",
@@ -9,7 +9,7 @@ export const WEB_PLUGIN_TEMPLATE = [
   "",
   "const plugin = clientPlugin({",
   "  name: '__NAME__.client',",
-  "  inject: ['rpc', 'slots'], // 依赖一律 inject 声明（D6）：slots = 席位注册面，rpc = 数据面",
+  "  inject: ['rpc', 'slots'], // 依赖一律 inject 声明：slots = 席位注册面，rpc = 数据面",
   "  apply(ctx) {",
   "    // 席位贡献：aux-sidebar（辅助侧边栏选区）——与 ac.faces.web.seats 声明一致。",
   "    // 经 slots.inject 注册（声明存活期效应）：席位声明在场才注册、塌缩即回收，",

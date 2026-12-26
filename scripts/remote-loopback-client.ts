@@ -1,7 +1,7 @@
 // ============================================================
-// scripts/remote-loopback-client.ts —— M1 全链路验证客户端（冒充安卓端）
+// scripts/remote-loopback-client.ts —— 全链路验证客户端（冒充安卓端）
 //
-// remote-client-relay-plan §6 的「原型验证捷径」：M3 之前用 Node 写
+// remote-client-relay-plan §6 的「原型验证捷径」：用 Node 写
 // loopback 客户端在 PC 上对通 relay + Noise 壳 + RPC 全链路。
 //
 // 用法（relay 需可达；本地起 relay：cd packages/ac-relay-server && pnpm start）:

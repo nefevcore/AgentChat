@@ -2,7 +2,7 @@
 // ac-remote-link/src/events.ts —— remote/* 事件目录（emit，host 域）
 //
 // 管理面通知（与 agents/updated 同级）：webui 设备页轮询/展示用。
-// ws-bridge 可订阅转发；M1 先由 remote/* RPC 轮询驱动 UI。
+// ws-bridge 可订阅转发；UI 由 remote/* RPC 轮询驱动。
 // ============================================================
 
 export {};

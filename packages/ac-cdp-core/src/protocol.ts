@@ -35,21 +35,20 @@ export interface CdpRemoteObject {
 }
 
 /** DOMSnapshot.captureSnapshot 的响应——扁平索引数组形态（真实协议：
- * parentIndex/nodeType/nodeName/... 平行数组 + strings 表；嵌套树是误设，
- * 真机首测 2026-09-26 纠正） */
+ * parentIndex/nodeType/nodeName/... 平行数组 + strings 表，不是嵌套树） */
 export interface CdpSnapshotDoc {
   strings: string[];
   documents: Array<CdpSnapshotDocument>;
 }
 
 export interface CdpSnapshotDocument {
-  /** 扁平节点数组（协议字段名是 nodes——真机实测；documentNode 为臆造误设） */
+  /** 扁平节点数组（协议字段名是 nodes） */
   nodes: CdpFlatNodes;
   title?: number;
   documentURL?: number;
   /** 文档级布局（includeDOMRects 时返回）：nodeIndex[i] = 布局条目 i 对应的节点下标，bounds[i] = [x,y,w,h]（文档坐标） */
   layout?: { nodeIndex: number[]; bounds: number[][]; styles?: number[] };
-  /** 文档滚动偏移（真机实测字段）——bounds 是文档坐标，视口坐标 = bounds − scrollOffset */
+  /** 文档滚动偏移——bounds 是文档坐标，视口坐标 = bounds − scrollOffset */
   scrollOffsetX?: number;
   scrollOffsetY?: number;
 }
@@ -58,7 +57,7 @@ export interface CdpFlatNodes {
   parentIndex: number[];
   nodeType: number[]; // 1=element 3=text 9=document 10=doctype
   nodeName: number[]; // 进 strings
-  /** text 节点的文本（进 strings；-1 = 无）——字段名是 textValue 非 nodeValue（真机实测） */
+  /** text 节点的文本（进 strings；-1 = 无）——协议字段名是 textValue，不是 nodeValue */
   textValue?: number[];
   nodeValue?: number[];
   attributes: number[][]; // [nameIdx, valueIdx, ...] 平铺对

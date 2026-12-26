@@ -47,7 +47,7 @@ declare module '@agentchat/cordis' {
 
     /**
      * 内容增量（正文/推理/工具调用分片均经此发射，UI 按 kind 分流）。
-     * meta（M13 载荷增强）：input.meta 的透传——agent/conversationId/sender
+     * meta：input.meta 的透传——agent/conversationId/sender
      * 信封子集，WS 桥接按它过滤后台会话（sender='event'）。
      * @mode emit
      * @scope run
