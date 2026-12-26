@@ -1,11 +1,11 @@
 // ============================================================
 // context-routing.test.ts —— send_agent(user) 语境路由 + send_group
-// group_id 缺省化判定（cr-1339 语境路由完成体）
+// group_id 缺省化判定
 //
 // 路由判据（call.conversationId 键形）：
-//   uuid 形 → single 桶直投；viewer 对桶 → user 对桶；群语境（g- 形或
-// gid~self 且群登记在册）→ fail-loud 引导 send_group；agent~agent 委托
-// 桶 → fail-loud 拒绝（用户裁决：中途向用户冒话语义未定义）。
+//   uuid 形 → single 桶直投；viewer 对桶 → user 对桶；委托桶 / 自会话 →
+//   user 对桶（私信用户）；群语境（g- 形或 gid~self 且群登记在册）→
+//   fail-loud 引导 send_group。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as collab from '../src/index.ts';
@@ -38,7 +38,7 @@ const call = (agentId: string, conversationId: string | undefined) => ({ agentId
 const GID = 'g-test01';
 const SID = '018f1e23-4567-7890-abcd-ef0123456789';
 
-describe('send_agent(user) 语境路由（cr-1339）', () => {
+describe('send_agent(user) 语境路由', () => {
   it('uuid 形（single 会话）→ 直投当前 single 桶（conversationId = 原键）', async () => {
     const { registered, deliveries } = bootCtx();
     const r = await registered.get('send_agent')!.execute({ to: 'user', message: '进度通报' }, call('alpha', SID));
@@ -52,7 +52,7 @@ describe('send_agent(user) 语境路由（cr-1339）', () => {
     expect(deliveries[0]!.conversationId).toBe('alpha~user');
   });
 
-  it('无会话键（直连 run）→ user 对桶（M19 缺省语义）', async () => {
+  it('无会话键（直连 run）→ user 对桶（缺省语义）', async () => {
     const { registered, deliveries } = bootCtx();
     await registered.get('send_agent')!.execute({ to: 'user', message: 'hi' }, call('alpha', undefined));
     expect(deliveries[0]!.conversationId).toBe('alpha~user');
@@ -72,7 +72,7 @@ describe('send_agent(user) 语境路由（cr-1339）', () => {
     expect(String((r as { error?: string }).error)).toContain('send_group');
   });
 
-  // cr-1554（推翻 cr-1339）：委托会话里 send_agent(user) = 主动私信用户——
+  // 委托会话里 send_agent(user) = 主动私信用户——
   // 落 user 对桶 pairKey(from,user)，与 self~self 自会话同语义；终稿仍回发起方
   it('agent~agent 委托桶 → user 对桶（私信用户，不落委托桶）', async () => {
     const { registered, deliveries } = bootCtx();
@@ -104,7 +104,7 @@ describe('send_agent(user) 语境路由（cr-1339）', () => {
   });
 });
 
-describe('send_group group_id 缺省化（cr-1339）', () => {
+describe('send_group group_id 缺省化', () => {
   it('群会话内缺省 group_id → 发到当前群（成员流键 gid~self）', async () => {
     const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
     const r = await registered.get('send_group')!.execute({ message: '大家好' }, call('alpha', GID + '~alpha'));
@@ -134,7 +134,7 @@ describe('send_group group_id 缺省化（cr-1339）', () => {
   });
 });
 
-describe('send_group silent 显式沉默标记（cr-1559）', () => {
+describe('send_group silent 显式沉默标记', () => {
   it('群会话内 silent=true → 不扇出、不触发成员，回执确认沉默', async () => {
     const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
     const r = await registered.get('send_group')!.execute({ message: '', silent: true }, call('alpha', GID + '~alpha')) as { ok: boolean; output?: { silent?: boolean; triggered?: string[] } };
@@ -161,7 +161,7 @@ describe('send_group silent 显式沉默标记（cr-1559）', () => {
     expect(groupSends[0]!.message).toBe('大家好');
   });
 });
-describe('send_group 冷却回执（cr-1728 / cr-1731 token 刻度）', () => {
+describe('send_group 冷却回执', () => {
   it('群垫片回执带 cooled（storm 档）→ 如实：不触发成员、说明只入群账本；扇出调用照常（各成员流仍要落账）', async () => {
     const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' }, sendResult: { triggered: ['beta', 'gamma'], cooled: true } });
     const r = await registered.get('send_group')!.execute({ message: '继续讨论' }, call('alpha', GID + '~alpha')) as { ok: boolean; output: { triggered: string[]; cooled?: boolean; message: string } };
@@ -171,7 +171,7 @@ describe('send_group 冷却回执（cr-1728 / cr-1731 token 刻度）', () => {
     expect(r.output.message).toContain('群聊冷却中');
     expect(r.output.message).toContain('计费 token 消耗超失控线');
     expect(r.output.message).toContain('下次被唤醒时读到'); // 轨迹不丢——回执如实
-    expect(r.output.message).not.toContain('触发'); // 不再写「触发 N 个参与者」
+    expect(r.output.message).not.toContain('触发'); // 不写「触发 N 个参与者」
     expect(groupSends).toHaveLength(1); // 扇出照常——各成员流仍要落账
   });
 
@@ -183,8 +183,8 @@ describe('send_group 冷却回执（cr-1728 / cr-1731 token 刻度）', () => {
   });
 });
 
-describe('send_group 群 id 诊断分流（cr-1514 / ISSUE-35）', () => {
-  it('群名当 id 传入 → 点名正确 group_id，不再误诊「非成员」', async () => {
+describe('send_group 群 id 诊断分流', () => {
+  it('群名当 id 传入 → 点名正确 group_id，不误诊「非成员」', async () => {
     const { registered, groupSends } = bootCtx({ groups: { [GID]: '测试群' } });
     const r = await registered.get('send_group')!.execute({ group_id: '测试群', message: '大家好' }, call('alpha', 'alpha~user'));
     expect(r).toMatchObject({ ok: false });

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-host-webui/tests/face-ops-assoc-icons.test.ts —— workspace/assoc-icons
-// RPC 行为面（cr-833）：ext 白名单拒键注入、批量形状、全 null 下限。
+// RPC 行为面：ext 白名单拒键注入、批量形状、全 null 下限。
 // 真机关联决议/提取由 file-assoc-icons.test.ts + 开发期人工点验覆盖。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -17,7 +17,7 @@ function captureRpc(): (method: string, params: unknown) => Promise<Record<strin
   return (method, params) => Promise.resolve(handlers.get(method)!(params) as Promise<Record<string, unknown>>);
 }
 
-describe('workspace/assoc-icons（cr-833）', () => {
+describe('workspace/assoc-icons', () => {
   it('ext 白名单：非法 ext（注入形态/超长）被拒；合法 ext 形状为 Record<ext, dataURL|null>', async () => {
     const rpc = captureRpc();
     const r = await rpc('workspace/assoc-icons', { exts: ['md', 'TS', 'bad/ext', 'x'.repeat(20), 42, null, 'md'] });

@@ -1,15 +1,12 @@
 // ============================================================
-// ac-client-ui-layout/client/auxSidebarViews.ts —— aside 区域选区选举解析面
-//（2026-09-11 语义定整·层级修正：aux-sidebar 席位 = 辅助侧边栏（第四区域
-// 本身——语义右侧边栏；「工作区」等面板 = 选区之一，NULL 扩展位与各选区同级）
+// ac-client-ui-layout/client/auxSidebarViews.ts —— aux-sidebar 区域选区选举解析面
+// aux-sidebar 席位 = 辅助侧边栏（第四区域本身；「工作区」等面板 = 选区之一，
+// NULL 扩展位与各选区同级）。
 //
-// 「aside-area ⤷ 选区多选一展示」：右侧区域（第四层）的选区 =
-// { active 判定 + 渲染组件 + props + rail 切换条资产 }。出厂选区 =
-// workspace（工作区树，ui-workspace 行）+ group（群信息抽屉，ui-group 行
-// ——会话区重构自 group:drawer 席位迁入）；未来大纲/检查器等选区同轴
-// 竞争。与 main 轴分立不共享（各轴 def 形状有轴内特有字段——aside 轴
-// 携带 rail 资产声明，复制适配而非抽象共享，同 perspectives →
-// mainViews 的既定姿势）。
+// 选区 = { active 判定 + 渲染组件 + props + rail 切换条资产 }。出厂选区 =
+// workspace（工作区树，ui-workspace 行）+ group（群信息抽屉，ui-group 行）；
+// 未来大纲/检查器等选区同轴竞争。与 main 轴分立不共享（aside 轴携带 rail
+// 资产声明，复制适配而非抽象共享，同 perspectives → mainViews 的既定姿势）。
 //
 // 当选举区解析（AuxSidebarHost 消费）：**显式选区优先**——ui.auxPanel
 // 置位（切换条按钮点击）时该 id 的候选只要 active 即当选；未置位/null
@@ -113,12 +110,10 @@ const DEFAULT_AUX_ORDER = 100;
 /**
  * 候选清单（def.order 升序，缺席 = 100，同序保持注册序；无 runtime = 空）。
  *
- * cr-1961：此前直接沿用 SlotRegistry entries() 的序——那条轴排的是席位条目**顶层**
- * order，而选区 order 住 meta.def（契约单源）；出厂 9 个选区里 8 个只在 def 写了
- * order，顶层缺省 100 全部平局 → rail 退化为 wire 装载序（真机实锤 35/24/17/20/
- * 30/15/40）。排序在消费侧按 def.order 做：事实源只有 def 一处，不要求各域行再向
- * 顶层复写一份（group 行的「传了」正是漂移的另一半——两处声明迟早走散）。
- * Array.prototype.sort 稳定（ES2019），同 order 平局保持注册先后。
+ * 排序在消费侧按 def.order 做（事实源只有 def 一处）——不沿用 SlotRegistry
+ * entries() 的顶层 order：那条轴的默认值全平局，会退化成 wire 装载序；也不要求
+ * 各域行向顶层复写一份（两处声明迟早走散）。Array.prototype.sort 稳定（ES2019），
+ * 同 order 平局保持注册先后。
  */
 export function auxSidebarPanelDefs(): AuxSidebarPanelDef[] {
   void auxSidebarPanelVersion.value; // 依赖锚
@@ -152,17 +147,17 @@ export function electedAuxSidebarPanel(preferred?: string | null): AuxSidebarPan
   return activeAuxSidebarPanel();
 }
 
-/** 徽章值归一（cr-332 并源 → cr-1890 第二消费方：主侧边栏域面板 meta.badge 同口径）：
+/** 徽章值归一（aux rail.badge 与主侧边栏域面板 meta.badge 同口径）：
  *  0/null/undefined/空串 = ''（不渲染），数字 >99 封顶「99+」，文本（如「√」）原样
  *  透传——封顶只对数字生效，域行自带格式化语义的文本不被截断。
- *  宽松等并防 undefined（域行超类型返回的防御——原两份实现仅一份防了，并源取并集）。 */
+ *  宽松等并防 undefined（域行超类型返回的防御）。 */
 export function badgeTextOf(v: number | string | null | undefined): string {
   if (v == null || v === 0 || v === '') return '';
   if (typeof v === 'number' && v > 99) return '99+';
   return String(v);
 }
 
-/** 徽章文案（AuxActivityBar 渲染面与 MobileMoreSheet 面板区共用——cr-332 并源）：
+/** 徽章文案（AuxActivityBar 渲染面与 MobileMoreSheet 面板区共用）：
  *  域行 rail.badge() 供数，壳安全求值并经 badgeTextOf 归一；badge() 抛错 = ''
  *  （缺陷 def 不击穿）。 */
 export function auxBadgeText(def: AuxSidebarPanelDef): string {

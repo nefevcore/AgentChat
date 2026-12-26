@@ -1,13 +1,13 @@
 // ============================================================
-// config-domains.ts —— 包级配置域聚合（cr-1199）
+// config-domains.ts —— 包级配置域聚合
 //
-// 全局 config.json 可写域（config/set/save/merge/delete 的白名单
-// 单源）：各能力包 package.json 的 ac.configDomains 声明——「读面
-// 在哪，写面就归谁注册」（cr-1168 裁决的注册化）。构建期聚合并集
-// → row-catalog.json 顶层 configDomains 携带；运行时零扫描。
+// 全局 config.json 可写域（config/set/save/merge/delete 的白名单单源）：
+// 各能力包 package.json 的 ac.configDomains 声明——「读面在哪，写面就归谁
+// 注册」。构建期聚合并集 → row-catalog.json 顶层 configDomains 携带；
+// 运行时零扫描。
 //
-// 与 ac.rows[].configKeys（cr-1037 行内配置键面——patch.yml 校验
-// 词汇）语义正交：本面是全局 config.json 顶层域，两词汇不混。
+// 与 ac.rows[].configKeys（行内配置键面——patch.yml 校验词汇）语义正交：
+// 本面是全局 config.json 顶层域，两词汇不混。
 //
 // fail-loud：非字符串数组 / 非法域名（须 ^[a-z][A-Za-z0-9]*$ 顶层域
 // 词形——点路径进域位即拒：域是顶层键，点路径校验归消费面首段拆分）→

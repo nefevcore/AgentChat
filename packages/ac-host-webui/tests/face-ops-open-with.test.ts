@@ -1,6 +1,6 @@
 // ============================================================
 // face-ops-open-with.test.ts —— workspace/open-with 定位与守卫
-//（cr-829 回归锚）。桩 web 面捕获 RPC 处理器；probe 面不可注入
+// 桩 web 面捕获 RPC 处理器；probe 面不可注入
 // RPC（生产 probe）——真机面由 open-targets.test.ts 锁，此处锁定位/
 // 未知 id / kind 拒三类可离线断言的行为（win32 宿主 notepad 恒可解析，
 // 作为「可用目标」参与断言；解析缺席面已由纯模块测试覆盖）。
@@ -34,7 +34,7 @@ function captureRpc(): (method: string, params: unknown) => Promise<Record<strin
   return (method, params) => Promise.resolve(handlers.get(method)!(params) as Promise<Record<string, unknown>>);
 }
 
-describe('workspace/open-with 定位与守卫（cr-829）', () => {
+describe('workspace/open-with 定位与守卫', () => {
   it('未知 id → error（不尝试启动）', async () => {
     const rpc = captureRpc();
     const r = await rpc('workspace/open-with', { id: 'nope', path: 'src/app.ts', conversationId: 'conv-1' });

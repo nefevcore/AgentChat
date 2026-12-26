@@ -1,10 +1,9 @@
 // ============================================================
 // face-ops-open-local.test.ts —— workspace/open-local 上下文定位
-//（cr-827 回归锚：此前相对路径恒按数据根解析，挂载工作区文件打不开）
-// 桩 web 面捕获 RPC 处理器。cr-839：runNativeOpen 以模块级 mock 注入——
-// 旧版真派发会在跑测试的机器上弹系统默认程序打开沙箱临时文件（文件随
+// 桩 web 面捕获 RPC 处理器。runNativeOpen 以模块级 mock 注入——
+// 真派发会在跑测试的机器上弹系统默认程序打开沙箱临时文件（文件随
 // afterEach 删除 = 打开不存在的文件，无辜拉起 VSCode/记事本）。mock 后
-// 断言升级：验证定位产出的绝对路径正确传给派发器（比 opened 二态强）。
+// 断言验证定位产出的绝对路径正确传给派发器。
 // native-open 行为面由 ac-workspace/native-open.test.ts 锁。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -46,7 +45,7 @@ function captureRpc(): (method: string, params: unknown) => Promise<Record<strin
   return (method, params) => Promise.resolve(handlers.get(method)!(params) as Promise<Record<string, unknown>>);
 }
 
-describe('workspace/open-local 上下文定位（cr-827）', () => {
+describe('workspace/open-local 上下文定位', () => {
   it('会话挂载工作区的相对路径可打开（按 session.json workspaceId 推导基准）', async () => {
     const rpc = captureRpc();
     const r = await rpc('workspace/open-local', { path: 'src/app.ts', conversationId: 'conv-1' });
@@ -68,7 +67,7 @@ describe('workspace/open-local 上下文定位（cr-827）', () => {
     fs.mkdirSync(path.join(ROOT, 'files', 'neko'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'files', 'neko', 'memo.txt'), 'm');
     fs.mkdirSync(path.join(ROOT, 'agents', 'neko'), { recursive: true });
-    writeAgentConfig(ROOT, { id: 'neko' }); // cr-1036 批3：v3 写口
+    writeAgentConfig(ROOT, { id: 'neko' }); // v3 写口
     const rpc = captureRpc();
     expect((await rpc('workspace/open-local', { path: 'note.md' })).opened).toBe(true);
     expect((await rpc('workspace/open-local', { path: 'memo.txt', agentId: 'neko' })).opened).toBe(true);

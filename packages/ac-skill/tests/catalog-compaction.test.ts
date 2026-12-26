@@ -1,10 +1,9 @@
 // ============================================================
-// ac-skill/tests/catalog-compaction.test.ts —— cr-1645 端到端（真账本）
-//   技能目录注入 × ac-ledger 压缩边界：目录行经消费点落账 → 回放读面在场
-//   （不重注）→ compaction 边界 shadow 该行 → recordsFor 不再投影（cr-1191）
-//   → 下一 run 重注同字节目录（锚仍命中——重注由回放在场判定驱动）。
-//   此前两侧各有单测（行侧锚判定 / 账本侧 shadowed 过滤），接缝「私有锚
-//   ≠ 回放在场」无用例——cr-1191、cr-1645 两次同根缺陷均落在此缝。
+// ac-skill/tests/catalog-compaction.test.ts —— 目录注入 × 真账本压缩边界端到端
+//   目录行经消费点落账 → 回放读面在场（不重注）→ compaction 边界 shadow 该行
+//   → recordsFor 不投影 → 下一 run 重注同字节目录（锚仍命中——重注由
+//   回放在场判定驱动）。行侧锚判定与账本侧 shadowed 过滤各有单测，本文件守
+//   接缝「私有锚 ≠ 回放在场」。
 // ============================================================
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -41,7 +40,7 @@ interface LedgerFace {
   compactionFor(u: string, run: string, opts?: Record<string, unknown>): Promise<number>;
 }
 
-describe('ac-skill 目录注入 × 真账本压缩边界（cr-1645）', () => {
+describe('ac-skill 目录注入 × 真账本压缩边界', () => {
   it('目录行落账 → 回放在场不重注 → 压缩 shadow → 读面不投影 → 下一 run 重注同字节', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cr1645-'));
     tmps.push(root);
@@ -103,10 +102,10 @@ describe('ac-skill 目录注入 × 真账本压缩边界（cr-1645）', () => {
     await run('again');
     expect(blocks).toHaveLength(1); // 锚命中且回放在场 → 不重注
 
-    // 压缩：边界盖过目录行（整理轮收束写边界的最小等价——cr-1160 单事件）
+    // 压缩：边界盖过目录行（整理轮收束写边界的最小等价——单事件）
     const boundary = await ledger.compactionFor('u~a1', 'run-compaction', {});
     expect(boundary).toBeGreaterThan(0);
-    expect(skillRows()).toHaveLength(0); // 读面按回放口径不再投影（cr-1191）；锚仍命中
+    expect(skillRows()).toHaveLength(0); // 读面按回放口径不投影；锚仍命中
 
     await run('after-compaction');
     expect(blocks).toHaveLength(2);

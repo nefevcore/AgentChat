@@ -1,20 +1,17 @@
 // ============================================================
-// history.ts —— 判定者读面（cr-1453）：会话历史 / 跨会话检索 / 工作区侦察
+// history.ts —— 判定者读面：会话历史 / 跨会话检索 / 工作区侦察
 //
 // 定位：判定者是**路由角色**，不是执行角色。它需要的读面 = 「这条消息该落
 // 哪里 / 那边现在什么状态」。本模块只做只读解析，不写账本、不碰执行面。
 //
-// 与壳侧会话读面的分工（D10 裁决：agent 只搜自己）：
-//   壳侧 grep_history / read_history 曾是**壳内工具**，按 agent 域收敛（本 agent 账本
-//   只读）——两工具随 session-query 行退役（cr-2031，用量趋零），壳侧不再有会话读面工具；
-//   判定者必须跨域（用户会话 / worker 会话 / reception 真身），故读面住宿主
-//   行（数据根直读 + 重定向表单源解析），不越权改 D10 语义。
+// 读面住宿主行（数据根直读 + 重定向表单源解析），不做壳内工具：壳内工具按 agent 域
+// 收敛（本 agent 账本只读），而判定者必须跨域（用户会话 / worker 会话 / reception 真身）。
 //
-// 目录解析 = ac-ledger-core conversationDirs（cr-2035 并源：宿主读面同一枚举）——
+// 目录解析 = ac-ledger-core conversationDirs（宿主读面同一枚举）——
 //   ① 重定向表 meta/session-redirects.json 命中 → session 卷真身（reception/sessions/<uuid>）
 //   ② agents/<agent>/sessions/<conversationId>/ 域扫描
 //   判定读面只认处理账真身（redirect:'session'）——通道通信账 delegation 卷不是模型侧事实源。
-// 尾读原语 = ac-core-utils readTailLines（cr-2035 并源，与账本 / usage 流水尾读同一原语）。
+// 尾读原语 = ac-core-utils readTailLines（与账本 / usage 流水尾读同一原语）。
 // 只读 messages.jsonl，坏行跳过（不静默改盘）。
 // ============================================================
 import * as fs from 'node:fs';
@@ -41,7 +38,7 @@ export interface HistoryRow {
   speaker: string;
   /**
    * 行类：message = 会话发言；context/inject = 机制材料；content = 步内发言（step/content——
-   * 模型在工具步旁说的那段话，cr-1950：cr-1949 登记型下 worker 提交后的补充住这里）。
+   * 模型在工具步旁说的那段话，worker 提交后的补充住这里）。
    * 非 message 行归 meta 档——include_meta=false 时不出（纯发言视图）
    */
   kind: 'message' | 'context' | 'inject' | 'content';
@@ -66,9 +63,8 @@ export function isSafeConversationKey(id: string): boolean {
 }
 
 /**
- * 已登记工作区（登记表单源 meta/workspaces.json——cr-1457 并源 service / face / probePath
- * 三处；cr-2035 读口归 ac-core-utils readWorkspaceDocs：字段取舍在此——name 缺省 = id、
- * path 可缺席〔仅登记未落盘〕）
+ * 已登记工作区（登记表单源 meta/workspaces.json；读口归 ac-core-utils readWorkspaceDocs：
+ * 字段取舍在此——name 缺省 = id、path 可缺席〔仅登记未落盘〕）
  */
 export interface WorkspaceEntry {
   id: string;
@@ -94,7 +90,7 @@ export function readWorkspaces(dataRoot: string): WorkspaceEntry[] {
 
 /**
  * 会话账本目录解析（绝对）：重定向表 session 卷优先，否则 agent 域扫描——枚举单源
- * ac-ledger-core conversationDirs（cr-2035 并源：宿主读面同一口径；只认处理账真身
+ * ac-ledger-core conversationDirs（宿主读面同一口径；只认处理账真身
  * redirect:'session'，通道通信账 delegation 卷不计）。多域同键（同一会话在多个
  * agent 域都有账本——群/多端）时全部返回。非法键 = []（不抛——fail-loud 文案归调用方）。
  */
@@ -124,7 +120,7 @@ export function readConversationFile(dir: string): ConversationFile {
   }
 }
 
-/** 行时刻（账本行 timestamp = epoch ms，cr-1589）→ 判定读面 ISO 文本 */
+/** 行时刻（账本行 timestamp = epoch ms）→ 判定读面 ISO 文本 */
 function atOf(row: RawRow): string | undefined {
   if (typeof row.timestamp === 'number' && Number.isFinite(row.timestamp) && row.timestamp > 0) return new Date(row.timestamp).toISOString();
   return undefined;
@@ -132,10 +128,10 @@ function atOf(row: RawRow): string | undefined {
 
 /**
  * 行 → 判定读面投影：会话发言恒出；机制材料（context/inject/步内发言）归 meta 档。
- * cr-1950：includeMeta 缺省开——判定者每次读会话都要摸一遍「不带 include_meta 只回 message」
- *（admin 真机 22:53 自述小坑），缺省给全、显式 false 才收窄。step/content 同批进 meta 档：
- * 它是模型在步内的可见发言（UI「思考过程」旁那段），不是工具轨迹——读它与读 message 行同一性质；
- * cr-1949 后 worker 提交后的补充住这里，不出即「多走了一步却看不到做了什么」。
+ * includeMeta 缺省开——判定者读会话默认要带全档，显式 false 才收窄成只回 message。
+ * step/content 同批进 meta 档：它是模型在步内的可见发言（UI「思考过程」旁那段），
+ * 不是工具轨迹——读它与读 message 行同一性质；worker 提交后的补充住这里，
+ * 不出即「多走了一步却看不到做了什么」。
  */
 export function projectHistory(rows: RawRow[], includeMeta = true): HistoryRow[] {
   const out: HistoryRow[] = [];
@@ -178,9 +174,9 @@ export function projectHistory(rows: RawRow[], includeMeta = true): HistoryRow[]
   return out;
 }
 
-/** 最近一次 run 收束摘要（判定「跑完没有/失败没有」的核心事实）。cr-1918：submitted =
+/** 最近一次 run 收束摘要（判定「跑完没有/失败没有」的核心事实）。submitted =
  *  worker 是否经 submit 显式交付（run-end 行 submission）——completed 且 false = 产出未确认。
- *  cr-1944：delivery = 投递态五词（runDeliveryStateOf 单点）——无契约 / 载体缺席不再与「未调 submit」同形。 */
+ * delivery = 投递态五词（runDeliveryStateOf 单点）——无契约 / 载体缺席与「未调 submit」分开。 */
 export interface RunSummary {
   run: string;
   finish: string;
@@ -216,22 +212,22 @@ export function lastRunOf(rows: RawRow[]): RunSummary | undefined {
 }
 
 /**
- * 会话账本里一条已落盘的收束（对账回读面，cr-1622——帧是通知不是账本，丢帧的收束由它补）。
+ * 会话账本里一条已落盘的收束（对账回读面——帧是通知不是账本，丢帧的收束由它补）。
  */
 export interface RunEndSlice {
   run: string;
   finish: string;
-  /** run-end 行 usage 原样带出（LoopRunUsage 累加轨由任务账投影——票跨轮累计的预算面，cr-1603） */
+  /** run-end 行 usage 原样带出（LoopRunUsage 累加轨由任务账投影——票跨轮累计的预算面） */
   usage?: unknown;
   /**
    * 同切片的终稿行正文；缺席 = 切片无终稿行（压缩 / 机制收束的 run-end，或读尾截断把终稿行
    * 切在窗外）。在场的空串才是「终稿为空」。
    */
   text?: string;
-  /** 驱动信封 id + 合并消费批信封 id 集（cr-1618：未绑派活条目的结构命中键） */
+  /** 驱动信封 id + 合并消费批信封 id 集（未绑派活条目的结构命中键） */
   envelopeId?: string;
   inboundRequestIds?: string[];
-  /** 提交载荷 + 投递契约回声原样带出（cr-1944：对账补结重放 run/settled 帧时投递态不丢） */
+  /** 提交载荷 + 投递契约回声原样带出（对账补结重放 run/settled 帧时投递态不丢） */
   submission?: unknown;
   deliverable?: unknown;
 }

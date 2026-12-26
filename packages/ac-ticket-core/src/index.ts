@@ -1,42 +1,32 @@
 // ============================================================
 // ac-ticket-core —— 任务账纯库（零 cordis 依赖）
 //
-// cr-1598 2026-12-05 任务账 B0（设计：docs/design/platform/
-// superagent-architecture.md §4.1 Ticket 形状 / §4.2 账怎么管，实现规格
-// superagent-tickets-plan.md §三）：reception 的第二本账——配对表管消息，
-// 任务账管任务。任务有自己的身份（ticketId）与生命周期，跨消息 / 跨会话 /
-// 跨轮次之后仍被当作一件事；摘掉本账，IM 链路分毫不变（P8）。
+// reception 的第二本账——配对表管消息，任务账管任务。任务有自己的身份
+// （ticketId）与生命周期，跨消息 / 跨会话 / 跨轮次之后仍被当作一件事；
+// 摘掉本账，IM 链路分毫不变。设计正本：docs/design/platform/superagent-tickets-plan.md
 // 纯库——不含任何 cordis / IO，机制状态恒在宿主，本库只出 toJSON / fromJSON：
 //   · Ticket —— 一件事：scope（通道 + 用户，不透明字符串）/ 五态 / 轮次 /
-//     decision（判定摘要）/ dispatches[]（边是派活不是会话）/ blockers[]
-//   · TicketTable —— 状态唯一写入口 = 事件表（计划档 §3.1）：
+//     decision（判定摘要）/ dispatches[]（边是派活不是会话）/ blockers[] /
+//     thread（线程键）/ parent（来处）/ updates[]（时间线）
+//   · TicketTable —— 状态唯一写入口 = 事件表：
 //       register（铸新 / 续投）· observe（inferred 触发）    显式写
 //       onRunStarted · onRunSettled · onInteraction          帧与交互分流
-//       settle（投递失败 / 超时 / 通道停用）
-//       cancel（人撤回）
-//     cr-1602 线程键（B6）：票诞生即继承来源消息的 thread，byThread 找所属票（结构化直通）；
-//     cr-1603 看护（B4）：派活 usage 随结算落条目（ticketUsage 跨轮累计 = 预算面）、
-//       interventions[] append-only（recordIntervention 三级阶梯）、boundRun / inFlightDispatches
-//       （帧面归属与停滞扫候选）；cr-1601 seenOrigin（强度 Gate 幂等）。
-//     三路结局（收束帧 / 显式 settle / 取消）全部经同一结算单点落五态；丢帧的收束由行侧对账
-//     按帧同形重放进 onRunSettled（cr-1622——本库不读账本）；
-//     forScope 出判定输入投影，chainPending 派生派活序（I14）。
-// 装配行、持久化（meta/inbound-tickets.json）、开关与 inbound/tickets RPC
-// 在 ac-inbound-row（B1 起）。
-// cr-1970 2026-12-23 通用任务账第一步：同一张表装 Agent 自己派的活（ac-shell-subagent 装配，
-// scope = {channel:'agent', openid:<leadId>}——账不解语义）；Ticket 加可选 parent（lineage：
-// 来处是 inbound 票还是另一张 agent 票）与 updates[]（执行会话中途登记型 submit 的时间线，
-// appendUpdate 写）——两键缺席即省略，inbound 行不写、存量盘面零迁移。
-// cr-1973 2026-12-23：parent.kind 词 'inbound' 退役为 'external'（上游票不在本账——可能是 inbound 票 /
-// 他 Agent 票 / 已裁剪票，本账不校验其存在故不谎称来源）；盘面存量 'inbound' 宽进映射（parseTicket）。
-// cr-1976 2026-12-24 通用任务账第二批 B：parseTicket / TICKET_STATUSES 导出——宿主侧 lead 票读面
-//（ac-host-rows agent-tickets）盘直读经同一解析，不重写第二份。
+//       settle（投递失败 / 超时 / 通道停用）· cancel（人撤回）
+//     三路结局（收束帧 / 显式 settle / 取消）全部经同一结算单点落五态；丢帧的收束
+//     由行侧对账按帧同形重放进 onRunSettled（本库不读账本）。forScope 出判定输入投影、
+//     chainPending 派生派活序；byThread 按线程键找所属票（结构化直通）；seenOrigin
+//     供强度 Gate 幂等；ticketUsage / interventions[] / boundRun / inFlightDispatches 供看护。
+// 同一张表也装 Agent 自己派的活（scope = {channel:'agent', openid:<leadId>}——账不解语义，
+// ac-shell-subagent 装配）；可选字段缺席即省略，存量盘面零迁移。parent.kind 的上游票不在
+// 本账（故用中性词 external，盘面 'inbound' 只作读侧宽进映射）；parseTicket / TICKET_STATUSES
+// 供宿主侧 lead 票读面（ac-host-rows agent-tickets）盘直读，不重写第二份解析。
+// 装配行、持久化（meta/inbound-tickets.json）、开关与 inbound/tickets RPC 在 ac-inbound-row。
 // ============================================================
 
 import { randomUUID } from 'node:crypto';
 
 // ============================================================
-// 实体（架构档 §4.1 Ticket 形状）
+// 实体（Ticket 形状）
 // ============================================================
 
 /** 任务范围：通道 + 远程用户。不透明字符串——任务账不解其语义，只做相等比较与投影过滤 */
@@ -56,17 +46,17 @@ export interface TicketScope {
 export type TicketStatus = 'observed' | 'working' | 'recoverable' | 'done' | 'cancelled';
 
 /**
- * 派活结局（架构档 §4.2 #4）：ok ⇔ run 自然收束；interrupted / error 与
+ * 派活结局：ok ⇔ run 自然收束；interrupted / error 与
  * 显式 settle（投递失败 / 超时 / 通道停用）记 failed；cancelled 是人撤回，
  * 与 failed 分列——被撤回不算办砸。
  */
 export type DispatchOutcome = 'ok' | 'failed' | 'cancelled';
 
 /**
- * run 收束词（cr-1616 全链同一词表：循环结果 / 账本 run-end 行 / 收束帧 / 本账
- * 同拼写，契约见 docs/design/session/run-finish-vocabulary.md）。纯库零依赖，字面量与
- * ac-ledger-core RunFinish 并存，由用例对拍。只陈述循环为何停下：架构档 §4.2 #4
- * 的结局口径是它的函数（outcomeOf）——ok ⇔ completed，其余四词一律 failed。
+ * run 收束词——全链同一词表（循环结果 / 账本 run-end 行 / 收束帧 / 本账同拼写；
+ * 契约见 docs/design/session/run-finish-vocabulary.md）。纯库零依赖，字面量与
+ * ac-ledger-core RunFinish 并存，由用例对拍。只陈述循环为何停下；结局口径是它的
+ * 函数（outcomeOf）——ok ⇔ completed，其余四词一律 failed。
  */
 export type RunFinish = 'completed' | 'max-steps' | 'veto' | 'error' | 'interrupted';
 
@@ -93,11 +83,11 @@ export interface TicketDispatch {
   outcome?: DispatchOutcome;
   /** 显式 settle 的原因（投递失败 / 超时 / 通道停用…）——帧结算无 */
   reason?: string;
-  /** run 收束时的用量（帧 usage / 对账回读；cr-1603）——预算看护的累计面 */
+  /** run 收束时的用量（帧 usage / 对账回读）——预算看护的累计面 */
   usage?: TicketUsage;
 }
 
-/** 等人事实：派活所在会话上未关闭的 interaction（cr-1613：等人是会话的待办事实，run 收束不出账；不参与结算，只投影置顶） */
+/** 等人事实：派活所在会话上未关闭的 interaction——等人是会话的待办事实，run 收束不出账；不参与结算，只投影置顶 */
 export interface TicketBlocker {
   readonly interactionId: string;
   /** 归属的派活（按 key = conversationId 查「该会话最近的派活」） */
@@ -105,8 +95,8 @@ export interface TicketBlocker {
 }
 
 /**
- * 派活用量（cr-1603 2026-12-05 B4 预算看护）：会话账本 run-end 行 usage（LoopRunUsage）的累加轨
- * 投影——收束时落条目，票的累计 = 各派活之和（跨轮累计，计划档 §3.5 预算判据）。
+ * 派活用量（预算看护）：会话账本 run-end 行 usage（LoopRunUsage）的累加轨
+ * 投影——收束时落条目，票的累计 = 各派活之和（跨轮累计，预算判据）。
  */
 export interface TicketUsage {
   /** 全部步 prompt 之和 */
@@ -119,14 +109,14 @@ export interface TicketUsage {
   steps: number;
 }
 
-/** 看护检测种类（计划档 §3.5）：循环（tool/result 帧）/ 停滞（定时扫）/ 预算（收束对账） */
+/** 看护检测种类：循环（tool/result 帧）/ 停滞（定时扫）/ 预算（收束对账） */
 export type CustodyKind = 'loop' | 'stall' | 'budget';
 
-/** 介入三级（计划档 §3.5）：nudge 执行会话 → escalate 判定会话 → stop（级别词沿用账面历史；cr-1612 起三级只通知不撤回） */
+/** 介入三级：nudge 执行会话 → escalate 判定会话 → stop（三级只通知不撤回；级别词沿用账面历史） */
 export type CustodyLevel = 'nudge' | 'escalate' | 'stop';
 
 /**
- * 介入记录（append-only，按 ticketId 键——计划档 §3.5）：level 由本轮此前介入次数派生
+ * 介入记录（append-only，按 ticketId 键）：level 由本轮已落介入次数派生
  * （阶梯按轮计——续投开新轮即重置，判定者决定续投 = 新一轮尝试从 nudge 起）。
  */
 export interface TicketIntervention {
@@ -139,18 +129,18 @@ export interface TicketIntervention {
   readonly detail: string;
 }
 
-/** 票的来处（cr-1970 lineage）：另一张 agent 票（子开孙），或 external——上游票不在本账（判定派活带来的
- *  inbound 票 / 他 Agent 的票 / 已裁剪票；本账不读别账、不校验其存在，故用中性词——cr-1973） */
+/** 票的来处（lineage）：另一张 agent 票（子开孙），或 external——上游票不在本账（可能是
+ *  inbound 票 / 他 Agent 的票 / 已裁剪票）；本账不读别账、不校验其存在，故用中性词 */
 export interface TicketParent {
   readonly ticketId: string;
   readonly kind: 'external' | 'agent';
 }
 
-/** 更新种类（cr-1970）：note 进展 / milestone 阶段产出（带 artifacts）/ blocked 受阻 */
+/** 更新种类：note 进展 / milestone 阶段产出（带 artifacts）/ blocked 受阻 */
 export type TicketUpdateKind = 'note' | 'milestone' | 'blocked';
 
 /**
- * 票面更新（cr-1970 2026-12-23 通用任务账第一步）：执行会话**中途**的登记型 submit 写成
+ * 票面更新：执行会话**中途**的登记型 submit 写成
  * 一条时间线（appendUpdate；上限 TICKET_UPDATES_CAP，到顶丢最旧 note——milestone / blocked
  * 不丢）。from = 写它的派活会话键；artifacts = 产出物坐标。inbound 行不写本字段。
  */
@@ -174,19 +164,19 @@ export interface Ticket {
   /** 判定摘要（兼一句话任务描述——判定者理解「这件事是什么」的唯一线索）；续投带则覆写 */
   decision: string;
   dispatches: TicketDispatch[];
-  /** 未关闭的 interaction（按会话归「该会话最近的派活」，cr-1613；只投影置顶，不参与结算） */
+  /** 未关闭的 interaction（按会话归「该会话最近的派活」；只投影置顶，不参与结算） */
   blockers: TicketBlocker[];
-  /** 看护介入记录（cr-1603 B4）：append-only，只经 recordIntervention 写 */
+  /** 看护介入记录：append-only，只经 recordIntervention 写 */
   interventions: TicketIntervention[];
   /**
-   * 线程键（cr-1602 B6 结构化直通，架构档 G3）：触发它的入站消息带来的平台结构化关联键
+   * 线程键（结构化直通）：触发它的入站消息带来的平台结构化关联键
    * （话题 / PR / issue…，不透明）。票诞生即继承（续投补缺、不覆写）；同键后续消息命中本票
    * 即直通续投、不经判定（行侧 byThread）。
    */
   thread?: string;
-  /** 来处（cr-1970）：铸新即定、续投只补缺；inbound 行不写 */
+  /** 来处：铸新即定、续投只补缺；inbound 行不写 */
   parent?: TicketParent;
-  /** 时间线（cr-1970）：登记型 submit 中途写票；缺席 = 从未更新 */
+  /** 时间线：登记型 submit 中途写票；缺席 = 从未更新 */
   updates?: TicketUpdate[];
   readonly createdAt: number;
   /** 离开在飞（done / recoverable / cancelled）的时刻——保留策略的裁剪锚；续投开新轮清空 */
@@ -212,7 +202,7 @@ export interface RegisterInput {
   origin?: string;
   /** 来源入站消息的线程键：铸新即继承；续投只在票面缺键时补（不覆写） */
   thread?: string;
-  /** 来处（cr-1970）：铸新即定；续投只在票面缺键时补（不覆写） */
+  /** 来处：铸新即定；续投只在票面缺键时补（不覆写） */
   parent?: TicketParent;
 }
 
@@ -240,7 +230,7 @@ export interface RunSettledFrame {
   conversationId: string;
   runId: string;
   finish: RunFinish;
-  /** 帧 usage（run-end 行计量，cr-1603）；缺席 / 形状不对 = 不计 */
+  /** 帧 usage（run-end 行计量）；缺席 / 形状不对 = 不计 */
   usage?: TicketUsage;
 }
 
@@ -273,10 +263,10 @@ export interface DispatchLine {
   round: number;
 }
 
-/** 判定输入投影（计划档 §3.4）：decision 不截断、等人置顶、chainPending 标注 */
+/** 判定输入投影：decision 不截断、等人置顶、chainPending 标注 */
 export interface TicketProjection {
   ticketId: string;
-  /** 来源通道（cr-1899 全局判定会话：投影全量，票行带通道标签） */
+  /** 来源通道（判定会话全局一条：投影全量，票行带通道标签） */
   channel: string;
   status: TicketStatus;
   round: number;
@@ -287,7 +277,7 @@ export interface TicketProjection {
   chainPending: boolean;
   /** 线程键在场才投影（判定者据它把同线程的消息归到本票） */
   thread?: string;
-  /** 看护介入总次数（cr-1603；>0 即票曾被看护盯上——判定者据它决定是否续投） */
+  /** 看护介入总次数（>0 即有看护介入记录——判定者据它决定是否续投） */
   interventions: number;
   dispatches: DispatchLine[];
 }
@@ -298,7 +288,7 @@ export interface ScopeProjection {
   omitted: number;
 }
 
-/** register 的语义拒绝（非账内故障）：调用方据此区分「判定者给错了票」与「账坏了」——后者才走 P8 的照投兜底 */
+/** register 的语义拒绝（非账内故障）：调用方据此区分「判定者给错了票」与「账坏了」——后者才走照投兜底 */
 export class TicketRejectedError extends Error {
   readonly reason: 'cancelled' | 'scope-mismatch';
   constructor(reason: 'cancelled' | 'scope-mismatch', message: string) {
@@ -319,10 +309,10 @@ export interface TicketTableOptions {
 // TicketTable —— 任务账（状态唯一写入口）
 // ============================================================
 
-/** 票面五态词表（cr-1976 导出：宿主读面 tasks/list 的 status 入参按它校验——词表单源，读面不抄第二份） */
+/** 票面五态词表（导出：宿主读面 tasks/list 的 status 入参按它校验——词表单源，读面不抄第二份） */
 export const TICKET_STATUSES: readonly TicketStatus[] = ['observed', 'working', 'recoverable', 'done', 'cancelled'];
 
-/** 在飞 / 等人票（<active_tickets> 候选集）：working / recoverable，或收束后仍等人（blockers 非空——等人是会话的待办事实，run 收束不出账）。壳 TicketStore.active() 与宿主读面同一份（cr-1976 并源） */
+/** 在飞 / 等人票（<active_tickets> 候选集）：working / recoverable，或收束后仍等人（blockers 非空——等人是会话的待办事实，run 收束不出账）。壳 TicketStore.active() 与宿主读面同走本判据 */
 export function isTicketActive(t: Ticket): boolean {
   return t.status !== 'cancelled' && (t.status === 'working' || t.status === 'recoverable' || t.blockers.length > 0);
 }
@@ -331,10 +321,10 @@ const OUTCOME_SET = new Set<string>(['ok', 'failed', 'cancelled']);
 /** 介入级别的高低序（recordIntervention 的 floor 抬升用） */
 const LEVEL_RANK: Record<CustodyLevel, number> = { nudge: 0, escalate: 1, stop: 2 };
 const UPDATE_KIND_SET = new Set<string>(['note', 'milestone', 'blocked']);
-/** 时间线上限（cr-1970）：到顶先丢最旧 note；milestone / blocked 不丢（全是阶段产出时允许超限——不丢事实） */
+/** 时间线上限：到顶先丢最旧 note；milestone / blocked 不丢（全是阶段产出时允许超限——不丢事实） */
 export const TICKET_UPDATES_CAP = 20;
 
-/** 结局口径（架构档 §4.2 #4）：ok ⇔ 自然收束（completed）；其余四词一律 failed */
+/** 结局口径：ok ⇔ 自然收束（completed）；其余四词一律 failed */
 function outcomeOf(finish: RunFinish): DispatchOutcome {
   return finish === 'completed' ? 'ok' : 'failed';
 }
@@ -371,7 +361,7 @@ export class TicketTable {
   private readonly tickets = new Map<string, Ticket>();
   /** (conversationId, runId) → 派活：收束帧的命中索引——只含在飞且已绑 run 的派活，插入序 = 绑定序 */
   private readonly runIndex = new Map<string, { ticket: Ticket; dispatch: TicketDispatch }>();
-  /** 来源 requestId 全集（register / observe 的 origin）——强度 Gate 的幂等判据（cr-1601：bot 消息不登记配对，配对表去重对它失明） */
+  /** 来源 requestId 全集（register / observe 的 origin）——强度 Gate 的幂等判据（bot 消息不登记配对，配对表去重对它失明） */
   private readonly originIndex = new Set<string>();
   private readonly now: () => number;
   private readonly issueId: () => string;
@@ -382,7 +372,7 @@ export class TicketTable {
   }
 
   /**
-   * dispatch 行内登记（计划档 §3.0：铸会话之后、配对登记之前）。不带
+   * dispatch 行内登记（铸会话之后、配对登记之前）。不带
    * ticketId = 铸新 + 首派；带则续投：scope 须一致、cancelled 拒、未知按
    * 铸新（宁可多开，不可错并）；observed 即升 explicit（首个派活落地）；
    * done / recoverable 开新轮；有在飞派活时同轮扇出。
@@ -406,7 +396,7 @@ export class TicketTable {
     const ticket = existing ?? this.mint(input.scope, decision, input.origin, at);
     // 线程键：铸新即继承；续投只补缺不覆写（线程身份在诞生时确立）
     if (input.thread !== undefined && ticket.thread === undefined) ticket.thread = input.thread;
-    // 来处（cr-1970）：与线程键同规则——铸新即定、续投只补缺
+    // 来处：与线程键同规则——铸新即定、续投只补缺
     if (input.parent !== undefined && ticket.parent === undefined) ticket.parent = { ...input.parent };
     // 轮次：无在飞（observed / 已收束）→ 开新轮；有在飞 → 同轮扇出
     if (!ticket.dispatches.some((d) => this.inFlight(ticket, d))) ticket.round += 1;
@@ -438,7 +428,7 @@ export class TicketTable {
   }
 
   /**
-   * 线程归属（cr-1602 B6 结构化直通）：scope 内带该线程键、且有派活（explicit——有会话可续投）
+   * 线程归属（结构化直通）：scope 内带该线程键、且有派活（explicit——有会话可续投）
    * 的最新一张票（同刻取后铸的）。observed 票（只登记、无会话）不算归属；已撤回的照样返回——
    * 调用方据 status 回落判定（register 拒 cancelled 票）。未知 → undefined。
    */
@@ -455,7 +445,7 @@ export class TicketTable {
 
   /**
    * 来源 requestId 是否已进过账（register / observe 的 origin）——inbound 强度 Gate 据此对
-   * bot 消息幂等（cr-1601：它不登记配对，配对表的去重对它失明）。
+   * bot 消息幂等（它不登记配对，配对表的去重对它失明）。
    */
   seenOrigin(requestId: string): boolean {
     return this.originIndex.has(requestId);
@@ -483,7 +473,7 @@ export class TicketTable {
   /**
    * run 收束（run/settled 帧）：按 (conversationId, runId) 查索引——未命中
    * = 不是本账的 run（或帧迟到于结算 / 取消），返回 null 静默。帧是通知不是
-   * 账本（无重放）：丢帧由行侧对账按帧同形重放补（cr-1622），不在这里猜。
+   * 账本（无重放）：丢帧由行侧对账按帧同形重放补，不在这里猜。
    */
   onRunSettled(frame: RunSettledFrame): DispatchSettled | null {
     const hit = this.runIndex.get(runKey(frame.conversationId, frame.runId));
@@ -492,8 +482,8 @@ export class TicketTable {
   }
 
   /**
-   * interaction 开 / 关：开 → 按 key 找「该会话最近的派活」记 blocker（cr-1613：
-   * 等人是会话的待办事实——run 收束后等人仍在，提问可由收束后的新 run 发起）；无主
+   * interaction 开 / 关：开 → 按 key 找「该会话最近的派活」记 blocker（等人是
+   * 会话的待办事实——run 收束后等人仍在，提问可由收束后的新 run 发起）；无主
    * （会话无派活 / 票已撤回）→ false 不记。关 → 按 interactionId 出账。不参与结算
    * ——等人只影响投影置顶，不动五态；派活结算不清账（出账只随交互关闭 / 票撤回）。
    */
@@ -517,10 +507,10 @@ export class TicketTable {
   }
 
   /**
-   * 看护介入登记（cr-1603 B4，计划档 §3.5 介入三级）：append-only 落一条，level 由本轮此前介入
-   * 次数派生——第 1 次 nudge 执行会话、第 2 次 escalate 判定会话、第 3 次起 stop（cr-1612 起只投升级信，不转移 cancel）；
-   * 预算记录恒 escalate 且不占阶梯（cr-1608 起只作观测记录，不派生任何介入动作；去重由调用方按轮判）。
-   * floor = 调用方给的下限（cr-1613：排队超时直升判定会话——nudge 对排队中的派活无目标）。
+   * 看护介入登记（介入三级）：append-only 落一条，level 由本轮已落介入次数派生——
+   * 第 1 次 nudge 执行会话、第 2 次 escalate 判定会话、第 3 次起 stop（只投升级信，不转移 cancel）；
+   * 预算记录恒 escalate 且不占阶梯（只作观测记录，不派生任何介入动作；去重由调用方按轮判）。
+   * floor = 调用方给的下限（排队超时直升判定会话——nudge 对排队中的派活无目标）。
    * 未知票 → null。
    */
   recordIntervention(ticketId: string, kind: CustodyKind, detail: string, floor: CustodyLevel = 'nudge'): TicketIntervention | null {
@@ -535,7 +525,7 @@ export class TicketTable {
   }
 
   /**
-   * 时间线追加（cr-1970）：append-only 落一条；到顶（TICKET_UPDATES_CAP）先丢最旧的 note，
+   * 时间线追加：append-only 落一条；到顶（TICKET_UPDATES_CAP）先丢最旧的 note，
    * milestone / blocked 不丢（全是阶段产出 / 受阻时允许超限）。未知票 / 已撤回 → undefined。
    */
   appendUpdate(ticketId: string, update: Omit<TicketUpdate, 'at'>): TicketUpdate | undefined {
@@ -551,7 +541,7 @@ export class TicketTable {
     return copyUpdate(entry);
   }
 
-  /** 票的累计用量（跨轮：各派活之和，totalAccumulated 缺席按 prompt + completion 计；cr-1603） */
+  /** 票的累计用量（跨轮：各派活之和，totalAccumulated 缺席按 prompt + completion 计） */
   ticketUsage(ticketId: string): number {
     const ticket = this.tickets.get(ticketId);
     if (ticket === undefined) return 0;
@@ -564,8 +554,8 @@ export class TicketTable {
   }
 
   /**
-   * 按 (conversationId, runId) 找在飞已绑派活（看护的帧面归属：tool/result 帧只带这两个键，
-   * cr-1603）；不是本账的 run → undefined。
+   * 按 (conversationId, runId) 找在飞已绑派活（看护的帧面归属：tool/result 帧只带这两个键）；
+   * 不是本账的 run → undefined。
    */
   boundRun(conversationId: string, runId: string): { ticket: Ticket; dispatch: TicketDispatch } | undefined {
     const hit = this.runIndex.get(runKey(conversationId, runId));
@@ -573,7 +563,7 @@ export class TicketTable {
   }
 
   /**
-   * 在飞派活全集（看护相位扫的候选集，cr-1613）：含未绑 run 的（排队判据）与已绑的（相位判据）；
+   * 在飞派活全集（看护相位扫的候选集）：含未绑 run 的（排队判据）与已绑的（相位判据）；
    * 票序 × 派活登记序。 */
   inFlightDispatches(): Array<{ ticket: Ticket; dispatch: TicketDispatch }> {
     const out: Array<{ ticket: Ticket; dispatch: TicketDispatch }> = [];
@@ -596,7 +586,7 @@ export class TicketTable {
   }
 
   /**
-   * steer 并入派活随主收束（cr-1600）：steer 形态没有独立 run（注入活跃 run，永无
+   * steer 并入派活随主收束：steer 形态没有独立 run（注入活跃 run，永无
    * run-started 帧），配对表以「随主同生共死」级联——本账镜像同一语义：行把配对表
    * cascade 产物的派活 requestId 交来，结局与收束词随主，同一结算单点。未知 / 已有
    * 结局跳过，返回实际结算的条目。
@@ -632,7 +622,7 @@ export class TicketTable {
   }
 
   /**
-   * 派活序派生（I14）：同票有在飞且已绑 run 的派活 ⇒ true——续投到该会话
+   * 派活序派生：同票有在飞且已绑 run 的派活 ⇒ true——续投到该会话
    * 将排在其后（判定输入注「不可续投」）。只派生不放行不拦截：有序由
    * conversation 的 queue 保证。未知票 → false。
    */
@@ -642,8 +632,8 @@ export class TicketTable {
   }
 
   /**
-   * 判定输入投影（计划档 §3.4）：范围过滤（channel / openid / thread 缺席 = 不筛——
-   * 判定会话全局一条后判定输入取全量，cr-1899；行带 channel 供标签）；等人置顶，
+   * 判定输入投影：范围过滤（channel / openid / thread 缺席 = 不筛——
+   * 判定会话全局一条后判定输入取全量；行带 channel 供标签）；等人置顶，
    * 其余新→旧（按任务数截断时保住最近的任务——铸账序截断会只留最老的；同刻保持
    * 铸账序）；每派活一行（会话键末 8 位 · 状态 · 轮次）；decision 不截断；limit =
    * 按任务数截断，omitted 计省略数。
@@ -750,7 +740,7 @@ export class TicketTable {
   }
 
   /**
-   * 等人归属函数（cr-1613）：该会话**最近**的派活——不再要求在飞且已绑 run（等人是会话的
+   * 等人归属函数：该会话**最近**的派活——不要求在飞且已绑 run（等人是会话的
    * 待办事实：run 收束后等人仍在，提问可由收束后的新 run 发起）。票已撤回 / 派活已撤回的
    * 不算（撤回即等人出账）。同会话多候选取后登记的。
    */
@@ -767,7 +757,7 @@ export class TicketTable {
   }
 
   /**
-   * 结算单点：派活落结局 → 撤 run 索引 → 票面五态收口；等人不出账（cr-1613）。
+   * 结算单点：派活落结局 → 撤 run 索引 → 票面五态收口；等人不出账。
    * 三路结局（收束帧〔含行侧对账按帧同形重放〕/ 显式 settle / 取消）全部经此。
    */
   private settleDispatch(
@@ -779,12 +769,12 @@ export class TicketTable {
     usage?: TicketUsage,
   ): DispatchSettled {
     dispatch.outcome = outcome;
-    // 词外表不落盘（cr-1616）：落了即 poisoned——下次载入枚举校验抛错，整账按坏文件清空
+    // 词外表不落盘：落了即 poisoned——下次载入枚举校验抛错，整账按坏文件清空
     const word = finish !== undefined && RUN_FINISH_WORDS.has(finish) ? finish : undefined;
     if (word !== undefined) dispatch.finish = word;
     if (reason !== undefined) dispatch.reason = reason;
     if (usage !== undefined) dispatch.usage = { ...usage };
-    // 等人不出账（cr-1613）：run 收束不等于提问已答——blockers 只随交互关闭 / 票撤回清
+    // 等人不出账：run 收束不等于提问已答——blockers 只随交互关闭 / 票撤回清
     if (dispatch.runId !== undefined) this.runIndex.delete(runKey(dispatch.conversationId, dispatch.runId));
     this.settleStatus(ticket, this.now());
     return {
@@ -915,7 +905,7 @@ function parseBlocker(raw: unknown, id: string): TicketBlocker {
 }
 
 /**
- * 单票解析（cr-1976 导出：宿主侧 lead 票读面经本函数盘直读——与 TicketTable.fromJSON 同一解析，
+ * 单票解析（导出：宿主侧 lead 票读面经本函数盘直读——与 TicketTable.fromJSON 同一解析，
  * 读面不重写第二份）。now 只用于 createdAt 缺失的补值；坏形状抛错（fail-loud）。
  */
 export function parseTicket(raw: unknown, now: number): Ticket {
@@ -937,24 +927,24 @@ export function parseTicket(raw: unknown, now: number): Ticket {
       .map((d) => parseDispatch(d, id)),
     blockers: (Array.isArray(r.blockers) ? r.blockers : bad('blockers 非数组', id))
       .map((b) => parseBlocker(b, id)),
-    // cr-1603：介入记录可选（存量盘面无此键 = 从未介入）
+    // 介入记录可选（存量盘面无此键 = 从未介入）
     interventions: Array.isArray(r.interventions) ? r.interventions.map((i) => parseIntervention(i, id)) : [],
     createdAt: typeof r.createdAt === 'number' ? r.createdAt : now,
   };
   if (typeof r.endedAt === 'number') ticket.endedAt = r.endedAt;
-  // cr-1602：线程键可选（存量盘面无此键）
+  // 线程键可选（存量盘面无此键）
   const thread = str(r.thread);
   if (thread !== undefined) ticket.thread = thread;
-  // cr-1970：来处与时间线可选（inbound 行存量盘面无此键）
+  // 来处与时间线可选（inbound 行存量盘面无此键）
   if (r.parent !== undefined) {
     const p = typeof r.parent === 'object' && r.parent !== null ? (r.parent as Record<string, unknown>) : undefined;
-    // cr-1973：'inbound' 是 cr-1970 落的旧词——宽进映射到 external（存量票不因改名变坏文件）
+    // 'inbound' 是存量盘面的旧词——宽进映射到 external（存量票不因词面变化成坏文件）
     const parentKind = p?.kind === 'external' || p?.kind === 'agent' ? p.kind : p?.kind === 'inbound' ? 'external' : undefined;
     const parentId = p !== undefined ? str(p.ticketId) : undefined;
     if (parentId === undefined || parentKind === undefined) bad('parent 形状不对', id);
     ticket.parent = { ticketId: parentId, kind: parentKind };
   }
-  // 在场须是数组（与 parent 同严：坏形状 fail-loud，不静默丢弃——验收跟进 L2）
+  // 在场须是数组（与 parent 同严：坏形状 fail-loud，不静默丢弃）
   if (r.updates !== undefined) ticket.updates = (Array.isArray(r.updates) ? r.updates : bad('updates 非数组', id)).map((u) => parseUpdate(u, id));
   return ticket;
 }

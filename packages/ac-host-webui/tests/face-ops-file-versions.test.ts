@@ -1,6 +1,6 @@
 // ============================================================
 // face-ops-file-versions.test.ts —— fileVersions/chain|diff|content 读面
-//（cr-1664 回归锚：面板「全时间线」的数据源——跨会话/跨 Agent 的版本链
+//（面板「全时间线」的数据源——跨会话/跨 Agent 的版本链
 // 直读 + 任两版 diff + 单版全文）。链数据用同一 owning 实现 VersionStore
 // 落盘（与壳内写路径同形），桩 web 面捕获 RPC 处理器。
 // ============================================================
@@ -59,7 +59,7 @@ function seedChain(file: string): { store: VersionStore; key: string } {
   return { store, key };
 }
 
-describe('fileVersions/chain —— 版本链直读 + agentName 解析（cr-1664）', () => {
+describe('fileVersions/chain —— 版本链直读 + agentName 解析', () => {
   it('空链往返：无链文件 → entries 空 + pathKey = versionPathKey + limits = GC 双限', async () => {
     const rpc = captureRpc();
     const r = await rpc('fileVersions/chain', { absPath: FILE });
@@ -81,7 +81,7 @@ describe('fileVersions/chain —— 版本链直读 + agentName 解析（cr-1664
     expect(r.entries[1]).toMatchObject({ prev: r.entries[0].next, added: 1, removed: 1, blob: true, ts: expect.any(Number) });
   });
 
-  it('相对路径按会话挂载工作区解析成绝对路径（resolveWorkspaceFile 单源，cr-827 同口径）', async () => {
+  it('相对路径按会话挂载工作区解析成绝对路径（resolveWorkspaceFile 单源）', async () => {
     const app = path.join(WS_DIR, 'src', 'app.ts');
     seedChain(app);
     const rpc = captureRpc();
@@ -99,15 +99,15 @@ describe('fileVersions/chain —— 版本链直读 + agentName 解析（cr-1664
   });
 });
 
-describe('fileVersions/diff|content —— blob 读面（cr-1664）', () => {
-  it('相邻两版 diff = cr-1653 拒绝引导同口径（generateDiffString 上下文 3）', async () => {
+describe('fileVersions/diff|content —— blob 读面', () => {
+  it('相邻两版 diff 与拒绝引导同口径（generateDiffString 上下文 3）', async () => {
     const { key, store } = seedChain(FILE);
     const chain = store.readChain(key);
     const rpc = captureRpc();
     const r = await rpc('fileVersions/diff', { pathKey: key, from: chain[2].next, to: chain[3].next }) as { available: boolean; diff: string; lines: unknown[]; added: number; removed: number };
     expect(r.available).toBe(true);
     expect(r.diff).toBe(generateDiffString('X1\nL2\nL3\n', 'X1\nL2\nY3\n', 3).diff);
-    // cr-1827：结构化行随帧并出（del 带旧号 / add 带新号 / ctx 双号）——渲染面直取，文本契约不变
+    // 结构化行随帧并出（del 带旧号 / add 带新号 / ctx 双号）——渲染面直取，文本契约不变
     expect(r.lines).toEqual([
       { kind: 'ctx', oldNum: 1, newNum: 1, text: 'X1' },
       { kind: 'ctx', oldNum: 2, newNum: 2, text: 'L2' },

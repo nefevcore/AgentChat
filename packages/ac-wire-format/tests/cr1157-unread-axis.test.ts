@@ -1,4 +1,4 @@
-// cr1157-unread-axis.test.ts —— 未读轴键归一判据（cr-1157 单源）
+// cr1157-unread-axis.test.ts —— 未读轴键归一判据（单源）
 import { describe, it, expect } from 'vitest';
 import { unreadAxisKeyOf, userPairAxisKey } from '../src/unread-axis.ts';
 
@@ -25,13 +25,13 @@ describe('unreadAxisKeyOf（run 收束轴键判据）', () => {
   });
 
   it('未知形态不计（不猜——防历史脏键/探测残留串台到 agent⇄user 轴）', () => {
-    // 真实数据实证：probe-conflict-* 这类残留曾被回落猜成 news~user
+    // probe-conflict-* 这类探测残留若回落会被猜成 news~user（串台）
     expect(unreadAxisKeyOf('news', 'probe-conflict-1794528561148')).toBeUndefined();
     expect(unreadAxisKeyOf('news', 'sub_abc')).toBeUndefined();
     expect(unreadAxisKeyOf('news', 'admin~news')).toBeUndefined();
   });
 
-  it('uuid single 直用；agent 名直答旧形态归 userPairAxisKey；缺参不计', () => {
+  it('uuid single 直用；agent 名直答形态归 userPairAxisKey；缺参不计', () => {
     expect(unreadAxisKeyOf('__creator__', UUID)).toBe(UUID);
     expect(unreadAxisKeyOf('alpha', 'alpha')).toBe('alpha~user');
     expect(unreadAxisKeyOf(undefined, 'x')).toBeUndefined();

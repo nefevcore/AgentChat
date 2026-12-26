@@ -1,8 +1,8 @@
 // ============================================================
-// face-llm.test.ts —— 模型发现面（cr-572）：probe/models 协议与错误分支；
-// cr-1881：按协议分发到协议库（端点 / 鉴权头 / 容量元数据单源）、回包 modelMeta、
+// face-llm.test.ts —— 模型发现面：probe/models 协议与错误分支；
+// 按协议分发到协议库（端点 / 鉴权头 / 容量元数据单源）、回包 modelMeta、
 // 发现回写只补缺窗口；
-// 视觉能力探测面（cr-1580：llm/probe-vision 补注册）双路径/三态/参数校验；
+// 视觉能力探测面（llm/probe-vision）双路径/三态/参数校验；
 // 发现缓存回写合并（既有条目元数据保留）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -59,7 +59,7 @@ describe('模型发现面', () => {
     expect(seen[0]).toEqual({ url: 'https://demo.example/v1/models', auth: 'Bearer sk-1' });
   });
 
-  it('probe-models anthropic + authHeader=authorization（cr-1910）：GET /v1/models 带 Bearer、无 x-api-key；注册路径 llm/models 同口径', async () => {
+  it('probe-models anthropic + authHeader=authorization：GET /v1/models 带 Bearer、无 x-api-key；注册路径 llm/models 同口径', async () => {
     writeCredential(DATA_ROOT, deriveKey(machineMaterial()), credentialKey(GLOBAL_AGENT_ID, 'POOL:gw'), 'sk-gw');
     try {
       const seen: Array<{ url: string; auth: string; xkey: string }> = [];
@@ -82,7 +82,7 @@ describe('模型发现面', () => {
     }
   });
 
-  it('probe-models：按协议分发（cr-1881）——gemini 走 /v1beta/models + x-goog-api-key（inputTokenLimit 进 modelMeta）、ollama 走 /api/tags 免鉴权；data 缺席的 { models: [{ name }] } 形态按 openai-compat 兼容；authHeader / headers（string 值项）透传', async () => {
+  it('probe-models：按协议分发——gemini 走 /v1beta/models + x-goog-api-key（inputTokenLimit 进 modelMeta）、ollama 走 /api/tags 免鉴权；data 缺席的 { models: [{ name }] } 形态按 openai-compat 兼容；authHeader / headers（string 值项）透传', async () => {
     const seen: Array<{ url: string; headers: Record<string, string> }> = [];
     globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> }) => {
       const u = String(url);
@@ -119,7 +119,7 @@ describe('模型发现面', () => {
     await expect(handlers.get('llm/models')!({ name: 'solo' })).rejects.toThrow(/缺 base_url/);
   });
 
-  it('llm/models：回写合并保留既有条目元数据（vision/hidden/manual）与裸名，端点新名字追加不重复；返回值仍为裸名清单（cr-1580）', async () => {
+  it('llm/models：回写合并保留既有条目元数据（vision/hidden/manual）与裸名，端点新名字追加不重复；返回值仍为裸名清单', async () => {
     globalThis.fetch = (async () => ({ ok: true, json: async () => ({ data: [{ id: 'new-a' }, { id: 'plain' }] }) }) as unknown as Response) as unknown as typeof fetch;
     const writes: Array<Record<string, unknown>> = [];
     const existing = [{ model: 'old-v', vision: true }, { model: 'old-h', hidden: true }, { model: 'old-m', manual: true }, 'plain'];
@@ -130,7 +130,7 @@ describe('模型发现面', () => {
     expect((writes[0].p as { models: unknown[] }).models).toEqual([...existing, 'new-a']);
   });
 
-  it('llm/models：端点容量回写（cr-1881）——新名字带窗口落对象、不带落裸名；既有项未声明只补缺（裸名 → 对象、对象保留既有标志）、已声明不覆盖；连接 protocol / headers 透传发现', async () => {
+  it('llm/models：端点容量回写——新名字带窗口落对象、不带落裸名；既有项未声明只补缺（裸名 → 对象、对象保留既有标志）、已声明不覆盖；连接 protocol / headers 透传发现', async () => {
     const seen: Array<{ url: string; headers: Record<string, string> }> = [];
     globalThis.fetch = (async (url: string, init: { headers?: Record<string, string> }) => {
       seen.push({ url: String(url), headers: init.headers ?? {} });
@@ -163,7 +163,7 @@ describe('模型发现面', () => {
   });
 });
 
-describe('视觉能力探测面（llm/probe-vision——cr-1580 补注册）', () => {
+describe('视觉能力探测面（llm/probe-vision）', () => {
   it('免注册路径：base_url + api_key 直构 openai-compat 客户端，三态回填（2xx true / 400 false / 其余 null）；非法模型名过滤', async () => {
     const seen = stubProbeFetch({ 't-1': 400, 'm-1': 401 });
     const handlers = collect(configCtx({}));
@@ -200,7 +200,7 @@ describe('视觉能力探测面（llm/probe-vision——cr-1580 补注册）', (
     }
   });
 
-  it('注册路径 anthropic 协议（cr-1910）：按协议直构 AnthropicCompletions 探测——/v1/messages + 原生 image 块；authHeader=authorization → Bearer（否则 x-api-key）', async () => {
+  it('注册路径 anthropic 协议：按协议直构 AnthropicCompletions 探测——/v1/messages + 原生 image 块；authHeader=authorization → Bearer（否则 x-api-key）', async () => {
     writeCredential(DATA_ROOT, deriveKey(machineMaterial()), credentialKey(GLOBAL_AGENT_ID, 'POOL:claude'), 'sk-ant');
     writeCredential(DATA_ROOT, deriveKey(machineMaterial()), credentialKey(GLOBAL_AGENT_ID, 'POOL:claude2'), 'sk-ant');
     try {

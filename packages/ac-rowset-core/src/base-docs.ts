@@ -1,13 +1,13 @@
 // ============================================================
-// base-docs.ts —— 基座源文档读取/投影/部署链（cr-902 / cr-901 v2.1 批1）
+// base-docs.ts —— 基座源文档读取/投影/部署链
 //
-// 基座源文档（apps/catalog/profile/{host,shell}.patch.yml）是骨架/宿主
-// 行→包映射的单一事实源（cr-1033 B3 起能力定义归各包 ac.rows——本档
-// 不再自持能力区）：cordis-plugin-loader 官方方言条目数组（顶层必须
-// 数组——include 装载器同款约束），tree 字段由所在文档隐含（id 仅基座内
-// 唯一，跨基座同名合法——config/logger-console 双计）。row-catalog.json
-// 是生成投影（scripts/gen-row-catalog.mjs：基座 ∪ 包聚合），消费面经
-// readCatalog 合并语义读（骨架归基座 / 能力归投影）。
+// 基座源文档（apps/catalog/profile/<proc>.yml）是骨架 / 宿主行→包映射的
+// 单一事实源（能力定义归各包 ac.rows，本档不自持能力区）：
+// cordis-plugin-loader 官方方言条目数组（顶层必须数组——include 装载器
+// 同款约束），tree 字段由所在文档隐含（id 仅基座内唯一，跨基座同名合法
+// ——config/logger-console 双计）。row-catalog.json 是生成投影
+// （scripts/gen-row-catalog.mjs：基座 ∪ 包聚合），消费面经 readCatalog
+// 合并语义读（骨架归基座 / 能力归投影）。
 //
 // 版本戳 = 文档头注释 `# ac-base-version: N`（官方方言顶层数组不容元数据
 // 字段；注释位是 DSH patch 文档先例）。编辑基座必须升戳。
@@ -31,11 +31,10 @@ import type { MenuEntry } from './menu.ts';
 export type BaseProc = 'host' | 'shell' | 'webui';
 /** 行集投影面（readBaseCatalog——webui 行非 RowDescriptor，不进投影） */
 export const BASE_PROCS: readonly Exclude<BaseProc, 'webui'>[] = ['host', 'shell'];
-/** 部署链面（materializeBaseDocs——批 3 起 webui 基座随行部署，cr-905） */
+/** 部署链面（materializeBaseDocs——webui 基座随行部署） */
 export const DEPLOY_PROCS: readonly BaseProc[] = ['host', 'shell', 'webui'];
 
-/** 基座文档内一条目（cordis-plugin-loader 条目词汇——cr-1022 批2 瘦身：
- * 派生词 packs/tools/bundle 退役，包足迹指纹面批3 换依赖闭包） */
+/** 基座文档内一条目（cordis-plugin-loader 条目词汇：id / name / description / requires） */
 export interface BaseEntry {
   /** 稳定行 id（基座内唯一） */
   id: string;
@@ -55,15 +54,14 @@ export interface BaseDoc<P extends BaseProc = BaseProc> {
 
 const VERSION_RE = /^#\s*ac-base-version:\s*(\d+)\s*$/m;
 
-/** 基座文档缺省位：<catalogFile 同目录>/profile/<proc>.yml（cr-1004 文件族
- * 改名：「patch」中缀专属差量文档——基座与登记不是差量，不带中缀） */
+/** 基座文档缺省位：<catalogFile 同目录>/profile/<proc>.yml（「patch」中缀专属
+ * 差量文档——基座与登记不是差量，不带中缀） */
 export function baseDocFile(profileDir: string, proc: BaseProc): string {
   return path.join(profileDir, proc + '.yml');
 }
 
-/** 读单份基座文档（缺版本戳 / 顶层非数组 / 条目缺 id → throw）。
- * cr-1033 B3 起顶层唯认条目数组（双区映射形态退役——存量数据根 v4
- * 副本经宿主部署链版本戳对账重物化收敛，直读旧副本 fail-loud 指路）。 */
+/** 读单份基座文档；文件缺席 → null（缺版本戳 / 顶层非数组 / 条目缺 id → throw）。
+ * 顶层唯认条目数组（双区映射形态不受支持——存量数据根经部署链版本戳对账重物化收敛）。 */
 function readBaseDocEither<P extends BaseProc>(profileDir: string, proc: P): { doc: BaseDoc<P>; file: string } | null {
   const file = baseDocFile(profileDir, proc);
   if (!fs.existsSync(file)) return null;
@@ -132,14 +130,14 @@ export function readBaseCatalog(profileDir: string): RowsetCatalog | null {
   return { rows: docs.flatMap((d) => d.entries.map((e) => projectBaseEntry(e, d.proc))) };
 }
 
-// —— 包聚合条目形状（cr-1033 B3：能力定义归包后唯一消费形状） ——
+// —— 包聚合条目形状（能力定义归包后唯一消费形状） ——
 
 /** 聚合能力行条目 = 菜单行定义 + description（文档词——人类可读面，无带内
  * 真值，不属派生词，不进菜单合成词汇；package-rows 聚合产物） */
 export interface MenuBaseEntry extends MenuEntry {
   description?: string;
-  /** 行内 config 键面自述（cr-1037 批3——聚合透传词，与 description 同为
-   * 声明元数据，不进菜单合成词汇；cr-1048 补回类型面） */
+  /** 行内 config 键面自述（聚合透传词，与 description 同为声明元数据，
+   * 不进菜单合成词汇） */
   configKeys?: string[];
 }
 
@@ -202,10 +200,10 @@ export function materializeBaseDocs(profileDir: string, dataRoot: string): Mater
     }
     report.push({ proc, version: srcVersion, updated });
   }
-  // 行集目录投影随行部署（cr-1033 B2 定义归包）：能力行事实源 = 包
-  // ac.rows 构建期聚合 → row-catalog.json 携带；数据根默认读面
-  //（defaultCatalogFile）经 readCatalog 合并语义消费——生成物随行
-  // 物化（字节比对幂等，无版本戳对账面——非手写文档）
+  // 行集目录投影随行部署：能力行事实源 = 包 ac.rows 构建期聚合 →
+  // row-catalog.json 携带；数据根默认读面（defaultCatalogFile）经
+  // readCatalog 合并语义消费——生成物随行物化（字节比对幂等，无版本戳
+  // 对账面——非手写文档）
   const catalogSrc = path.join(profileDir, '..', 'row-catalog.json');
   if (fs.existsSync(catalogSrc)) {
     const catalogDst = path.join(dataRoot, 'row-catalog.json');
@@ -216,9 +214,9 @@ export function materializeBaseDocs(profileDir: string, dataRoot: string): Mater
       fs.renameSync(tmp, catalogDst);
     }
   }
-  // 进程种类注册表随行部署（cr-910 批6 切片四 / cr-901 §4.7：repo 声明式
-  // 清单住应用侧——profile/processes.json 与基座文档同域物化；数据根仅
-  // 声明式启用配置，无脚本无代码）
+  // 进程种类注册表随行部署：repo 声明式清单住应用侧——
+  // profile/processes.json 与基座文档同域物化；数据根仅声明式启用配置，
+  // 无脚本无代码
   const registrySrc = path.join(profileDir, 'processes.json');
   if (fs.existsSync(registrySrc)) {
     const registryDst = path.join(dataRoot, 'profile', 'processes.json');

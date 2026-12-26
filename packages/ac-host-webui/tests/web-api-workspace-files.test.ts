@@ -1,5 +1,5 @@
 // ============================================================
-// web-api-workspace-files.test.ts —— 工作区文件面四路由接线（cr-676）
+// web-api-workspace-files.test.ts —— 工作区文件面四路由接线
 // 桩 web 面捕获路由处理器，逐 handler 验参数窄化 + 状态码 + 载荷形
 //（主线 ac-workspace HTTP 同形——前端树面板/预览/上传零改动消费）。
 // ============================================================
@@ -15,7 +15,7 @@ const ROOT = path.join('sandbox', 'test-ws-files-api-' + process.pid);
 beforeEach(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(path.join(ROOT, 'agents', 'neko'), { recursive: true });
-  writeAgentConfig(ROOT, { id: 'neko' }); // cr-1036 批3：v3 写口
+  writeAgentConfig(ROOT, { id: 'neko' }); // v3 写口
   fs.writeFileSync(path.join(ROOT, 'note.md'), '# hi\n');
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -59,7 +59,7 @@ function json(res: Res): Record<string, unknown> {
   return JSON.parse(res.body.toString()) as Record<string, unknown>;
 }
 
-describe('/api/workspace/tree（cr-676）', () => {
+describe('/api/workspace/tree', () => {
   it('根层列出数据根内容；agentId 切换树基准；越界 = 400', async () => {
     const get = captureRoutes().get('GET /api/workspace/tree')!;
     const root = await call(get);
@@ -74,7 +74,7 @@ describe('/api/workspace/tree（cr-676）', () => {
   });
 });
 
-describe('/api/workspace/file 与 raw（cr-676）', () => {
+describe('/api/workspace/file 与 raw', () => {
   it('file：缺 path = 400；命中 = 文本载荷；不存在 = 404', async () => {
     const routes = captureRoutes();
     const file = routes.get('GET /api/workspace/file')!;
@@ -99,7 +99,7 @@ describe('/api/workspace/file 与 raw（cr-676）', () => {
   });
 });
 
-describe('/api/upload（cr-676）', () => {
+describe('/api/upload', () => {
   it('multipart file + agentId → files/<id>/_tmp；缺 file = 400', async () => {
     const post = captureRoutes().get('POST /api/upload')!;
     expect((await call(post, { body: { fields: {}, files: {} } })).status).toBe(400);

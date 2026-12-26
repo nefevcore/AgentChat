@@ -1,7 +1,6 @@
 // ============================================================
-// ac-ticket-core 单测（cr-1598 任务账 B0）：superagent-tickets-plan §六 B0
-// 行——铸账 / 续投 / 未知票铸新 / 五态结算 / 取消拒后续 register / forScope
-// 隔离 / chainPending 派生 / 序列化往返，外加帧绑定 /
+// ac-ticket-core 单测：铸账 / 续投 / 未知票铸新 / 五态结算 / 取消拒后续 register /
+// forScope 隔离 / chainPending 派生 / 序列化往返，外加帧绑定 /
 // 等人归属 / 显式 settle / 零 cordis 依赖。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -291,7 +290,7 @@ describe('帧：run-started 绑定 / run/settled 结算', () => {
     expect(t.get(a.ticketId)!.dispatches[0].outcome).toBe('ok');
   });
 
-  it('收束后等人仍在（cr-1613）：run 收束不清该派活的未关闭 interaction——出账只随交互关闭', () => {
+  it('收束后等人仍在：run 收束不清该派活的未关闭 interaction——出账只随交互关闭', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
@@ -307,7 +306,7 @@ describe('帧：run-started 绑定 / run/settled 结算', () => {
 });
 
 describe('等人：onInteraction（不参与结算）', () => {
-  it('开：按 key 归属到「该会话最近的派活」（cr-1613：不要求在飞已绑 run）；会话未知 / 无 key → 无主不记', () => {
+  it('开：按 key 归属到「该会话最近的派活」（不要求在飞已绑 run）；会话未知 / 无 key → 无主不记', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     expect(t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' })).toBe(true); // run 未绑也归最近派活
@@ -339,7 +338,7 @@ describe('等人：onInteraction（不参与结算）', () => {
     expect(t.get(b.ticketId)!.blockers).toEqual([]);
   });
 
-  it('收束后新开的交互仍归属该会话最近的派活（cr-1613：run 收束后等人仍在）', () => {
+  it('收束后新开的交互仍归属该会话最近的派活（run 收束后等人仍在）', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     t.onRunStarted({ conversationId: CONV, runId: 'run-1', ticketId: a.ticketId });
@@ -375,7 +374,7 @@ describe('显式 settle：投递失败 / 看护', () => {
     const a = newTicket(t, 'R1');
     tick(10);
     expect(t.settle('R1', 'delivery-failed')).toEqual({
-      ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', reason: 'delivery-failed', status: 'recoverable', // reason 随结算产物带出（cr-1618 结束通知写明原因）
+      ticketId: a.ticketId, requestId: 'R1', outcome: 'failed', reason: 'delivery-failed', status: 'recoverable', // reason 随结算产物带出（结束通知写明原因）
     });
     const tk = t.get(a.ticketId)!;
     expect(tk.dispatches[0]).toEqual({
@@ -407,7 +406,7 @@ describe('显式 settle：投递失败 / 看护', () => {
     expect(t.get(a.ticketId)!.status).toBe('recoverable');
   });
 
-  it('steer 并入随主收束（settleMerged）：结局与收束词随主、同一结算单点；未知 / 已结算跳过（cr-1600）', () => {
+  it('steer 并入随主收束（settleMerged）：结局与收束词随主、同一结算单点；未知 / 已结算跳过', () => {
     const t = newTable();
     const a = newTicket(t, 'R1', { delivery: 'steer' }); // steer 派活：永无 run-started 帧
     register(t, 'R2', { ticketId: a.ticketId, delivery: 'steer' });
@@ -490,7 +489,7 @@ describe('取消（I8）', () => {
   });
 });
 
-describe('forScope：判定输入投影（§3.4）', () => {
+describe('forScope：判定输入投影', () => {
   it('scope 隔离：只给本通道 ∧ 本 openid；其他用户 / 通道的票不可见', () => {
     const t = newTable();
     const mine = newTicket(t, 'R1');
@@ -516,7 +515,7 @@ describe('forScope：判定输入投影（§3.4）', () => {
     expect(t.forScope('qq', 'op-1').tickets.map((p) => p.ticketId)).toEqual([a.ticketId, b.ticketId, c.ticketId]);
   });
 
-  it('截断保住最近的任务：非等人票按 createdAt 新→旧，老的先被省略（cr-1600）', () => {
+  it('截断保住最近的任务：非等人票按 createdAt 新→旧，老的先被省略', () => {
     const t = newTable();
     const a = newTicket(t, 'RA');
     tick(1_000);
@@ -555,7 +554,7 @@ describe('forScope：判定输入投影（§3.4）', () => {
     const a = newTicket(t, 'RA');
     newTicket(t, 'RB');
     const c = newTicket(t, 'RC');
-    const d = newTicket(t, 'RD'); // 同会话最近登记的派活——交互归它（cr-1613）
+    const d = newTicket(t, 'RD'); // 同会话最近登记的派活——交互归它
     t.onInteraction({ phase: 'opened', key: CONV, interactionId: 'dur-1' });
     const view = t.forScope('qq', 'op-1', 2);
     expect(view.tickets.map((p) => p.ticketId)).toEqual([d.ticketId, a.ticketId]); // 其余保持铸账序（同刻）
@@ -564,7 +563,7 @@ describe('forScope：判定输入投影（§3.4）', () => {
   });
 });
 
-describe('chainPending 派生（I14）', () => {
+describe('chainPending 派生', () => {
   it('在飞未绑 → false；run-started 绑定 → true；收束 → false', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
@@ -684,8 +683,8 @@ describe('序列化往返（toJSON / fromJSON）', () => {
     });
   });
 
-  // cr-1976：宿主侧 lead 票读面（ac-host-rows agent-tickets）盘直读经 parseTicket——导出面即 fromJSON 的单票解析
-  it('parseTicket 导出（cr-1976）：与 fromJSON 同口径——旧词 inbound 宽进 / 坏形状 fail-loud / createdAt 缺失补 now；TICKET_STATUSES 词表', () => {
+  // 宿主侧 lead 票读面（ac-host-rows agent-tickets）盘直读经 parseTicket——导出面即 fromJSON 的单票解析
+  it('parseTicket 导出：与 fromJSON 同口径——旧词 inbound 宽进 / 坏形状 fail-loud / createdAt 缺失补 now；TICKET_STATUSES 词表', () => {
     const ok = {
       ticketId: 't-1', scope: SCOPE, status: 'working', round: 1, origin: [], decision: 'x',
       dispatches: [], blockers: [], interventions: [],
@@ -713,7 +712,7 @@ describe('序列化往返（toJSON / fromJSON）', () => {
   });
 });
 
-describe('来源索引：seenOrigin（cr-1601 强度 Gate 幂等）', () => {
+describe('来源索引：seenOrigin（强度 Gate 幂等）', () => {
   it('register / observe 的 origin 进索引（续投追加）；往返后可用；未知 → false', () => {
     const t = newTable();
     expect(t.seenOrigin('in-1')).toBe(false);
@@ -730,7 +729,7 @@ describe('来源索引：seenOrigin（cr-1601 强度 Gate 幂等）', () => {
   });
 });
 
-describe('线程键（cr-1602 B6 结构化直通）', () => {
+describe('线程键（结构化直通）', () => {
   it('register / observe 铸新即继承 thread；续投只补缺不覆写；序列化往返保全', () => {
     const t = newTable();
     const a = register(t, 'R1', { decision: '修 PR', thread: 'pr-42' });
@@ -783,8 +782,8 @@ describe('线程键（cr-1602 B6 结构化直通）', () => {
   });
 });
 
-describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 在飞派活）', () => {
-  it('用量随结算落派活（收束帧 usage——丢帧由行侧对账按帧同形重放，同一入口，cr-1622）；ticketUsage 跨轮累计（totalAccumulated 缺席按 prompt + completion）；显式 settle 无用量；往返保全', () => {
+describe('看护账面（用量 / 介入记录 / 帧面归属 / 在飞派活）', () => {
+  it('用量随结算落派活（收束帧 usage——丢帧由行侧对账按帧同形重放，同一入口）；ticketUsage 跨轮累计（totalAccumulated 缺席按 prompt + completion）；显式 settle 无用量；往返保全', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     const u1 = { promptAccumulated: 100, completion: 50, steps: 3 };
@@ -823,7 +822,7 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 在
     const b = newTicket(t, 'R9');
     expect(t.recordIntervention(b.ticketId, 'budget', 'd')!.level).toBe('escalate');
     expect(t.recordIntervention(b.ticketId, 'loop', 'd')!.level).toBe('nudge');
-    // floor 下限（cr-1613）：排队超时直升判定会话；派生级别更高时不压低
+    // floor 下限：排队超时直升判定会话；派生级别更高时不压低
     const c = newTicket(t, 'RC');
     expect(t.recordIntervention(c.ticketId, 'stall', 'q1', 'escalate')!.level).toBe('escalate');
     expect(t.recordIntervention(c.ticketId, 'stall', 'q2', 'nudge')!.level).toBe('escalate'); // 派生 escalate，floor nudge 不压低
@@ -840,7 +839,7 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 在
     expect(reload(t).get(a.ticketId)!.interventions).toEqual(t.get(a.ticketId)!.interventions);
   });
 
-  it('boundRun 只认在飞已绑派活；inFlightDispatches = 在飞全集（含未绑 run，cr-1613 看护相位扫候选）；结算 / 取消后退出；快照不污染', () => {
+  it('boundRun 只认在飞已绑派活；inFlightDispatches = 在飞全集（含未绑 run，看护相位扫候选）；结算 / 取消后退出；快照不污染', () => {
     const t = newTable();
     const a = newTicket(t, 'R1');
     register(t, 'R2', { ticketId: a.ticketId, conversationId: CONV_B });
@@ -883,7 +882,7 @@ describe('看护账面（cr-1603 B4：用量 / 介入记录 / 帧面归属 / 在
   });
 });
 
-describe('cr-1970 parent / updates：通用任务账第一步（inbound 行零影响）', () => {
+describe('parent / updates（inbound 行零影响）', () => {
   it('无 parent / updates 的票：序列化不出现这两个键（存量盘面字节不变）；载入后同样缺席', () => {
     const t = newTable();
     const tk = newTicket(t, 'R1');
@@ -951,13 +950,13 @@ describe('cr-1970 parent / updates：通用任务账第一步（inbound 行零�
     const base = { ...t.toJSON()[0]! };
     expect(() => TicketTable.fromJSON([{ ...base, updates: [{ ...base.updates![0], kind: 'paused' }] }])).toThrow('种类');
     expect(() => TicketTable.fromJSON([{ ...base, updates: [{ at: 1, from: CONV, kind: 'note' }] }])).toThrow('summary');
-    // 验收跟进 L2：在场非数组不再静默丢弃（与 parent 同严）；缺席仍合法（存量盘面无此键）
+    // 在场非数组不静默丢弃（与 parent 同严）；缺席仍合法（存量盘面无此键）
     expect(() => TicketTable.fromJSON([{ ...base, updates: 'x' }])).toThrow('updates 非数组');
     expect(() => TicketTable.fromJSON([{ ...base, updates: null }])).toThrow('updates 非数组');
     const { updates: _dropped, ...withoutUpdates } = base;
     expect(TicketTable.fromJSON([withoutUpdates]).get(base.ticketId)!.updates).toBeUndefined();
     expect(() => TicketTable.fromJSON([{ ...base, parent: { ticketId: 'in-1', kind: 'other' } }])).toThrow('parent');
-    // cr-1973：旧词 'inbound'（cr-1970 落的存量）宽进映射到 external——不因改名变坏文件
+    // 旧词 'inbound' 宽进映射到 external——存量票不因词面变化成坏文件
     expect(TicketTable.fromJSON([{ ...base, parent: { ticketId: 'in-1', kind: 'inbound' } }]).get(base.ticketId)!.parent).toEqual({ ticketId: 'in-1', kind: 'external' });
   });
 });

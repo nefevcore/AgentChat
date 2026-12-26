@@ -1,4 +1,4 @@
-// cr-768 回归锁：session/history 的 fingerprint 短路（unchanged 轻载荷）与
+// session/history 的 fingerprint 短路（unchanged 轻载荷）与
 // view:'lite' 透传（steps 截断）——真 WS 链路（bootHostWeb → rpc 往返）。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -34,7 +34,7 @@ function rpc<T>(ws: WebSocket, method: string, params: Record<string, unknown>):
   });
 }
 
-describe('session/history 读面优化（cr-768）', () => {
+describe('session/history 读面优化', () => {
   it('fingerprint 短路：首屏响应带指纹 → 同指纹重入 unchanged；追加行后失效回全量', async () => {
     fs.mkdirSync(path.join(ROOT, 'agents', 'alpha'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'agents', 'alpha', 'config.json'), JSON.stringify({ id: 'alpha', model: 'mock' }), 'utf-8');
@@ -42,7 +42,7 @@ describe('session/history 读面优化（cr-768）', () => {
     const ws = new WebSocket('ws://127.0.0.1:' + host.port + '/ws');
     await new Promise<void>((res) => ws.once('open', () => res()));
     const conv = 'fp-e2e';
-    // cr-973：viewer 物化退役——终稿行直落 agent 域（读时投影源）
+    // 终稿行直落 agent 域（读时投影源）
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '第一稿', agent_id: 'alpha', uuid: conv, run: 'r1', requestId: 'rq1' });
 
@@ -78,7 +78,7 @@ describe('session/history 读面优化（cr-768）', () => {
     const ws = new WebSocket('ws://127.0.0.1:' + host.port + '/ws');
     await new Promise<void>((res) => ws.once('open', () => res()));
     const conv = 'lite-e2e';
-    // cr-973：viewer 物化退役——终稿行直落 agent 域（读时投影源）
+    // 终稿行直落 agent 域（读时投影源）
     const ul = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await ul.deliver({ role: 'agent', content: '终稿', agent_id: 'alpha', uuid: conv, run: 'run-l', requestId: 'rq-l' });
     const jf = path.join(sessionDir(ROOT, 'alpha', conv), 'journal', 'partials.jsonl');

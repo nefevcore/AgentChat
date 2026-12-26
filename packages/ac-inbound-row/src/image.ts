@@ -1,5 +1,5 @@
 // ============================================================
-// image.ts —— 入站图片转存（cr-1406 P4，§11 #2 裁决：下载转存）
+// image.ts —— 入站图片转存（下载转存）
 //
 // QQ 官方 bot 的图片是鉴权 URL（带有效期），AgentChat 的 read_image 只能
 // 读本机文件——故入站即下载到工作区，消息正文附本地路径：
@@ -45,7 +45,7 @@ export interface SavedImage {
   ok: true;
   path: string;
   bytes: number;
-  /** 图片 MIME（cr-1460：多模态附件直挂要带 mime——provider 侧物化按它选格式） */
+  /** 图片 MIME（多模态附件直挂要带 mime——provider 侧物化按它选格式） */
   mime: string;
 }
 
@@ -77,7 +77,7 @@ export async function saveImage(att: InboundAttachment, dir: string, index: numb
 }
 
 /**
- * 批量转存 → 返回附注文本 + 多模态附件引用（cr-1460）。
+ * 批量转存 → 返回附注文本 + 多模态附件引用。
  *
  * 关键事实（决定了"判定者能不能看到图"）：
  *   exports/ 属**持久化域读写双禁**（ac-sandbox-core PERSISTENCE_TREES）——
@@ -85,7 +85,7 @@ export async function saveImage(att: InboundAttachment, dir: string, index: numb
  *   走 ctx.workspace.resolveFile（根 = 数据根 ∪ 工作区根，不经 readDeny）**，
  *   所以把落盘路径作为附件引用挂进投递信封，模型能直接看到图。
  *   故本函数产出的 images 由调用方挂 payload.attachments，正文只做事实陈述
- *   （不再写「用 read_image 读」——那是给不了的工具，属误导）。
+ *   （不写「用 read_image 读」——那是给不了的工具，属误导）。
  */
 export async function saveImagesIntoText(
   attachments: readonly InboundAttachment[],

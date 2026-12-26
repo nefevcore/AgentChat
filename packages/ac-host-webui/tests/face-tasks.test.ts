@@ -1,8 +1,8 @@
 // ============================================================
-// face-tasks.test.ts —— 宿主 RPC tasks/list | tasks/get 契约（cr-1976 通用任务账第二批 B）
+// face-tasks.test.ts —— 宿主 RPC tasks/list | tasks/get 契约
 //
 // 只验 RPC 面（face-shell.test.ts 同款 handlers.get 模式）：盘直读零控制帧（壳不在场 / 无编排面
-// 都 100% 可答——读操作不拉起壳，cr-824 判定式）、参数归一（status 词表外 fail-loud、limit、
+// 都 100% 可答——读操作不拉起壳）、参数归一（status 词表外 fail-loud、limit、
 // 布尔开关非布尔忽略）、digest 短路 unchanged 轻载荷、tasks/get 报错形与缺参。
 // 读函数语义（过滤 / 排序 / 缓存 / 末段解析）见 ac-host-rows/tests/agent-tickets.test.ts。
 // ============================================================
@@ -66,7 +66,7 @@ interface ListReply {
 const at = 1_700_000_000_000;
 const keys = (r: ListReply) => r.tasks.map((t) => t.leadId + '/' + t.ticketId);
 
-describe('tasks/list | tasks/get（cr-1976）：lead 票宿主侧读面 RPC', () => {
+describe('tasks/list | tasks/get：lead 票宿主侧读面 RPC', () => {
   it('壳不在场 100% 可答、零控制帧：全局 / by leadId / conversation / waiting；回执形 { tasks, total, activeCount, waitingCount, omitted, digest, generatedAt }', async () => {
     seedTicket('alpha', 'a-1', { blockers: [{ interactionId: 'dur-1', requestId: 'spawn-a-1' }] }, at + 100);
     seedTicket('alpha', 'a-2', {}, at + 300);

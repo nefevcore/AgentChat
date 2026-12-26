@@ -1,5 +1,5 @@
 // ============================================================
-// webui-adapter.ts —— WebUI 运营者前台的通道适配器（cr-1898）
+// webui-adapter.ts —— WebUI 运营者前台的通道适配器
 //
 // 运营者坐在电脑前时主要经 WebUI 下达任务：把它建成一条虚拟通道（channel:webui），与 QQ
 // 等 IM 通道平权——运营者的发言经 inbound 行既有入站链（白名单 / 幂等 / 配对登记 /
@@ -9,9 +9,9 @@
 // 适配器契约（ac-inbound-core ChannelAdapter）里它只占位：
 //   · start / stop 无连接——入站由 web-api 对本通道判定会话的 conversation/deliver 经
 //     InboundService.deliverInbound 直送 onInbound（不经过本适配器的 onMessage 回调）
-//   · 无 send（cr-1908）：无出向能力即契约——行侧据此解析出口 none，出向（终稿 / reply /
+//   · 无 send：无出向能力即契约——行侧据此解析出口 none，出向（终稿 / reply /
 //     结束通知产出）不发任何 IM，事实由行侧 recordChannelOutbound 落判定会话通信卷
-//     （reception/delegations/<uuid>，im-outbound 回声不重投——cr-1890 I2），运营者在 WebUI
+//     （reception/delegations/<uuid>，im-outbound 回声不重投），运营者在 WebUI
 //     该会话里读；运营者要收到 IM 可配 egress: { channel, openid }（redirect）
 //   · sendMedia 不支持（附件降级为文本指引，fail-soft 契约）
 // 与 ac-event-source 同形态：纯库、零 cordis 依赖，经 adapterFactories 挂载点接入。

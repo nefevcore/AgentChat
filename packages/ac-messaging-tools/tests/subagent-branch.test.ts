@@ -1,8 +1,8 @@
 // ============================================================
-// subagent-branch.test.ts —— send_agent 子 Agent 两分支（cr-1364 B0）
+// subagent-branch.test.ts —— send_agent 子 Agent 两分支
 //
-// 「是不是子」归注册面 subagents.get 判定（键形判词 isSubKey 退役——
-// 铸造词 sub- 与旧判词 sub_ 本就分裂，两分支此前恒不命中）。锁三案：
+// 「是不是子」归注册面 subagents.get 判定（不靠 id 前缀：铸造词 sub- 与
+// 旧判词 sub_ 不统一，键形判词会恒不命中）。锁三案：
 //   ① 发信方是本壳子 → 会话归属归一到父（不造子⇄对端幽灵对桶）；
 //   ② to 是本壳子 → 直投 subagents.send（不经会话机），await 回执；
 //   ③ 非父给子发 → 拒（投递权限按父判定）。
@@ -43,7 +43,7 @@ function bootCtx(children: Record<string, string>, deliverOutcome: Record<string
 
 const call = (agentId: string, conversationId: string | undefined) => ({ agentId, conversationId });
 
-describe('send_agent 子 Agent 两分支——注册面判定（cr-1364）', () => {
+describe('send_agent 子 Agent 两分支——注册面判定', () => {
   it('发信方是本壳子（铸造词 sub- 形）→ 归一到父口径对桶，不造子⇄对端幽灵会话', async () => {
     const { registered, deliveries } = bootCtx({ 'sub-k3x9q2': 'alpha' });
     // 父的 viewer 对桶内（子的任务会话键 parent~sub 不可辨——这里给父口径键）
@@ -83,11 +83,11 @@ describe('send_agent 子 Agent 两分支——注册面判定（cr-1364）', () 
   });
 });
 
-// cr-1634 / cr-1636：deliver 回执如实——send_agent 委托分支按 outcome 各自措辞
-//（ledgered = 不唤起的落账：此前被报成「对方正忙，消息已入队」）。
+// deliver 回执如实——send_agent 委托分支按 outcome 各自措辞
+//（ledgered = 不唤起的落账，不是「对方正忙，消息已入队」）。
 describe('send_agent 委托分支回执措辞（outcome 如实）', () => {
   const SID2 = '018f1e23-4567-7890-abcd-ef0123456799';
-  it('ledgered → 说明不唤起、不要期待回复（不再报「已入队」）', async () => {
+  it('ledgered → 说明不唤起、不要期待回复（不报「已入队」）', async () => {
     const { registered } = bootCtx({}, { kind: 'ledgered', handle: 'x' });
     const r = await registered.get('send_agent')!.execute({ to: 'beta', message: '便签' }, call('alpha', 'alpha~user')) as { output: { outcome: string; message: string } };
     expect(r.output.outcome).toBe('ledgered');

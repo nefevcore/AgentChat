@@ -1,10 +1,10 @@
 // ============================================================
-// config-face.test.ts —— 全局配置写面词汇（cr-564；cr-1199 域集合
+// config-face.test.ts —— 全局配置写面词汇（域集合
 // 参数化：十域 fixture 与生产 row-catalog 聚合同形）
 //
 // 契约对照主线 ac-web-api config 段：掩码=不动 / ''=删（locked 守卫）/
 // 新值=存 / 改名迁移 / 白名单 fail-closed / save 的 replace 语义 / merge
-// 的 patch 语义（cr-1173）。落盘端口以内存替身注入（真实凭据加密落盘
+// 的 patch 语义。落盘端口以内存替身注入（真实凭据加密落盘
 // 归 e2e-host-web 的真链路用例）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -24,7 +24,7 @@ import {
   type PoolCredentialFace,
 } from '../src/config-face.ts';
 
-/** 可写域集合（cr-1199：与 row-catalog.json configDomains 聚合同形；cr-1684 补 inbound） */
+/** 可写域集合（与 row-catalog.json configDomains 聚合同形） */
 const DOMAINS: ConfigDomains = new Set([
   'inbound', 'llm', 'llmProviders', 'searchProviders', 'source', 'timer', 'tool', 'ui', 'session', 'settings',
 ]);
@@ -108,14 +108,14 @@ describe('config-face：池 api_key 侧信道（config/set）', () => {
     expect(() => mergeConfigDomains(face, creds, DOMAINS, { sessions: {} })).toThrow(/可写域集合/);
     expect(() => assertConfigKey(DOMAINS, 'llmProviders')).not.toThrow();
     expect(() => assertConfigKey(DOMAINS, 'settings.plugin')).not.toThrow();
-    // cr-1168：source 域（fs-source roots——读面在 ac-source-core）
+    // source 域（fs-source roots——读面在 ac-source-core）
     expect(() => assertConfigKey(DOMAINS, 'source')).not.toThrow();
     expect(() => assertConfigKey(DOMAINS, 'source.fs')).not.toThrow();
     write(face, creds, 'source', { fs: { roots: [{ id: 'docs', root: 'D:/x' }], cadence: '60s' } });
     expect((face.data.source as { fs: { roots: unknown[] } }).fs.roots).toHaveLength(1);
   });
 
-  it('删键后清理变空的祖先对象（路径建对象的逆操作——cr-1684）：逐级清到顶层域为止；兄弟键在场即停', () => {
+  it('删键后清理变空的祖先对象（路径建对象的逆操作）：逐级清到顶层域为止；兄弟键在场即停', () => {
     // 点路径语义内存面（MemoryConfig 按整键存取，不适用嵌套键——此处按段导航，同 ConfigService.set/delete）
     const data: Record<string, unknown> = {};
     const face: ConfigFace = {
@@ -145,7 +145,7 @@ describe('config-face：池 api_key 侧信道（config/set）', () => {
     expect(face.all()).toEqual({ settings: { fileSnapshots: { maxAgeDays: 7 } } }); // 两段键只删叶，域不清理
   });
 
-  it('空域集合 fail-closed（未注册即不可写——cr-1199 注册化语义）', () => {
+  it('空域集合 fail-closed（未注册即不可写——注册化语义）', () => {
     const face = new MemoryConfig();
     const creds = new MemoryCredentials();
     expect(() => writeConfigKey(face, creds, new Set(), 'llmProviders', {})).toThrow(/可写域集合/);
@@ -160,7 +160,7 @@ describe('config-face：池 api_key 侧信道（config/set）', () => {
   });
 });
 
-describe('config-face：池条目改名迁移（cr-21 语义平移）', () => {
+describe('config-face：池条目改名迁移（语义平移）', () => {
   it('同指纹改名：凭据随名迁移、旧名清空', () => {
     const face = new MemoryConfig();
     face.data.llmProviders = { old: { base_url: 'https://x', model: 'm' } };
@@ -193,7 +193,7 @@ describe('config-face：save 的 replace 语义 / merge 的 patch 语义', () =>
     expect(() => saveConfigDomains(face, creds, DOMAINS, [])).toThrow(/config/);
   });
 
-  it('merge（cr-1173）：未涉及域幸存（事故面断言）', () => {
+  it('merge：未涉及域幸存（事故面断言）', () => {
     const face = new MemoryConfig();
     face.data.llmProviders = { glm: { base_url: 'https://x' } };
     face.data.searchProviders = { tav: { provider: 'tavily' } };

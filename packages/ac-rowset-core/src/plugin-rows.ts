@@ -1,23 +1,22 @@
 // ============================================================
-// plugin-rows.ts —— 插件行集条目投影（8.8 前置第六批 cr-543；cr-1001
-// 镜像窗口退役后仅存 manifest 投影 + 目录合并纯函数）
+// plugin-rows.ts —— 插件行集条目投影（manifest 投影 + 目录合并纯函数）
 //
-// install = 授权动作（A7/A10）：已安装插件的行集条目由其 manifest.rows
-// 声明，经 installed.yml 反向适配进壳行集求值
-//（installed-rows.ts——cr-908 装配菜单合流后的唯一装载输入）。
+// install = 授权动作：已安装插件的行集条目由其 manifest.rows 声明，
+// 经 installed.yml 反向适配进壳行集求值
+//（installed-rows.ts——装配菜单合流后的唯一装载输入）。
 //
-// 三条判据（保留字护栏 F13/G1）：
-//   · 树归属由调用方按 face 裁定（cr-1913：缺省 shell——插件代码只在壳进程
-//     内装载；声明 host 权限且人审授予的插件行进 host 树，判据单源在
+// 三条判据（保留字护栏）：
+//   · 树归属由调用方按 face 裁定（缺省 shell——插件代码只在壳进程内装载；
+//     声明 host 权限且人审授予的插件行进 host 树，判据单源在
 //     installed-rows.ts fitInstalledRows——manifest 自述 tree 一律忽略）；
-//   · path 恒 = 安装目录（单源）——指纹（R-7）与装配寻址按此定位，
-//     插件不得自述路径（否则指纹可指向任意目录）；
-//   · 撞名出厂行 = 丢弃并告警——动态行不许覆盖出厂行（保留字护栏）。
+//   · path 恒 = 安装目录（单源）——指纹与装配寻址按此定位，插件不得自述
+//     路径（否则指纹可指向任意目录）；
+//   · 撞名出厂行 = 丢弃并告警——动态行不许覆盖出厂行。
 // ============================================================
 import type { RowDescriptor, RowsetCatalog } from './rowset.ts';
 
-/** manifest.rows 条目（插件自述的行集条目——cr-1022 批2 词汇白名单：
- * tools/bundle 派生词退役，登记在场 = 容忍忽略） */
+/** manifest.rows 条目（插件自述的行集条目——词汇白名单：id / requires /
+ * description；其余字段容忍忽略） */
 export interface PluginRowDeclaration {
   /** 行 id（两树同命名域；param-case） */
   id: string;
@@ -80,7 +79,7 @@ export function readPluginRowDeclarations(manifestRaw: unknown): {
 }
 
 /**
- * 插件行集条目（路径恒安装目录单源；树归属缺省 shell，cr-1913 起可按 face 进 host 树）。
+ * 插件行集条目（路径恒安装目录单源；树归属缺省 shell，可按 face 进 host 树）。
  * @param installDir 安装目录（绝对路径——指纹寻址与装配 import 的基址）
  * @param tree 树归属（调用方按 face 裁定——host 仅限人审授予 host 位的插件）
  */

@@ -1,8 +1,8 @@
 // ============================================================
-// ac-skill/tests/catalog-inject.test.ts —— cr-1249
-//   技能目录注入改造：SKILLS 段退役（system 全静态），<available_skills>
-//   改 loop/before-run 指纹注入——变化才落 context 行（source=skill）+
-//   同字节 user 行双写；指纹未变零注入。datetime/env-pulse 同构。
+// ac-skill/tests/catalog-inject.test.ts —— 技能目录注入
+//   system 全静态（无 SKILLS 段），<available_skills> 经 loop/before-run
+//   指纹注入：变化才落账（source=skill，user 行由消费点统一落）；指纹
+//   未变零注入。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -97,7 +97,7 @@ async function boot(root: string, sessionRow: unknown = sessionStubRow()) {
   return ctx;
 }
 
-describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
+describe('ac-skill 目录注入（before-run 指纹注入）', () => {
   it('首 run：目录注入面进入消息数组 + 消费点事件（meta 随行）；system 无 <available_skills>', async () => {
     captured.length = 0;
     recorded.length = 0;
@@ -112,11 +112,11 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
       model: 'mock-1', system: 'BASE', agent: 'a1', conversationId: 'u~a1',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    // system 全静态（SKILLS 段退役；cr-1865：ENV_PLATFORM 静态段随 agent-loop 恒在）
+    // system 全静态（无 SKILLS 段；ENV_PLATFORM 静态段随 agent-loop 恒在）
     const system = String(captured[0].messages[0].content);
     expect(system).toBe('BASE\n\n' + ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never));
     expect(system).not.toContain('<available_skills>');
-    // 消费点事件（cr-1251：落账面输入）source=skill + label
+    // 消费点事件（落账面输入）source=skill + label
     expect(consumed).toHaveLength(1);
     expect(consumed[0].injectSource).toBe('skill');
     expect(consumed[0].label).toBe('技能目录');
@@ -150,7 +150,7 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     expect(String(last?.content)).toBe('again'); // 尾部仍是用户消息——未注入
   });
 
-  it('目录新增技能（指纹变化）：下一 run 直接可见并重注（cr-1640：无缓存，无需 refresh/重启）', async () => {
+  it('目录新增技能（指纹变化）：下一 run 直接可见并重注（无缓存，无需 refresh/重启）', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = tmpRoot();
@@ -186,7 +186,7 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     expect(fs.existsSync(path.join(root, 'files', 'a1', 'skill', '.anchors.json'))).toBe(false);
   });
 
-  it('cr-1233 dryRun → 不落账不写锚', async () => {
+  it('dryRun → 不落账不写锚', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = tmpRoot();
@@ -200,7 +200,7 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     expect(fs.existsSync(path.join(root, 'files', 'a1', 'skill', '.anchors.json'))).toBe(false);
   });
 
-  it('cr-1251：ledger 行未装 → 注入照常（模型可见性优先），锚指纹自防重', async () => {
+  it('ledger 行未装 → 注入照常（模型可见性优先），锚指纹自防重', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = tmpRoot();
@@ -253,13 +253,13 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     expect(fs.existsSync(path.join(root, 'files', 'a1', 'skill', '.anchors.json'))).toBe(false);
   });
 
-  it('cr-1645：锚命中但回放读面无目录行（压缩出清）→ 重注同字节目录；读面在场 → 不重注', async () => {
+  it('锚命中但回放读面无目录行（压缩出清）→ 重注同字节目录；读面在场 → 不重注', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = tmpRoot();
     mkSkill(root, 'demo-skill');
     // 回放读面替身（账本最小面）：records() 按回放口径投影——被压缩边界
-    // shadow 的行不再出现（ac-ledger recordsFor，cr-1191）；消费点行经
+    // shadow 的行不出现（ac-ledger recordsFor）；消费点行经
     // loop/inject-consumed 入账。
     const replay: Array<{ source: string; content: string }> = [];
     const ctx = await boot(root, {
@@ -282,7 +282,7 @@ describe('ac-skill 目录注入（cr-1249：before-run 指纹注入）', () => {
     await run('hi');
     await run('again');
     expect(blocks).toHaveLength(1); // 首注；第二 run 锚命中且回放在场 → 不重注
-    replay.length = 0; // 压缩：目录行被边界 shadow，读面不再投影（锚仍命中）
+    replay.length = 0; // 压缩：目录行被边界 shadow，读面不投影该行（锚仍命中）
     await run('after-compaction');
     expect(blocks).toHaveLength(2);
     expect(blocks[1]).toBe(blocks[0]); // 同字节目录重注（落新代尾）

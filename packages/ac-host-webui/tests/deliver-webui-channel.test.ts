@@ -1,9 +1,9 @@
 // ============================================================
-// deliver-webui-channel.test.ts —— conversation/deliver 对 WebUI 运营者通道判定会话的分流（cr-1898）
+// deliver-webui-channel.test.ts —— conversation/deliver 对 WebUI 运营者通道判定会话的分流
 //
 // channel:webui：webui 通道的判定会话发言走入站链（inbound.deliverInbound——登记配对 + 判定信
 // 带入站锚，判定者 dispatch 即进账），不直投 run；普通会话 / inbound 行缺席 / 非判定会话 →
-// 直投（payload 形态与 cr-1889 一致：meta.origin 恒 'direct'）。
+// 直投（payload 形态：meta.origin 恒 'direct'）。
 // 桩 web 面捕获 RPC 处理器 + user.send 捕获 options。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -39,7 +39,7 @@ function mount(inbound: unknown): { deliver: (p: unknown) => Promise<unknown>; s
   return { deliver: (p) => Promise.resolve(handlers.get('conversation/deliver')!(p)), sends };
 }
 
-describe('conversation/deliver × channel:webui（cr-1898）', () => {
+describe('conversation/deliver × channel:webui', () => {
   it('webui 判定会话 → deliverInbound（不直投，回执 uuid = 会话）；普通会话 → 直投 run；inbound 缺席 → 直投', async () => {
     const delivered: Array<[string, Record<string, unknown>]> = [];
     const a = mount({

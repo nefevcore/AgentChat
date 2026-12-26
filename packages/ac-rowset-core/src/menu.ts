@@ -1,7 +1,6 @@
 // ============================================================
-// menu.ts —— 菜单合成引擎（cr-1022 批1 / docs/design/assembly/menu-assembly.md）
+// menu.ts —— 菜单合成引擎（正本：docs/design/assembly/menu-assembly.md）
 //
-// 装配第二模型：菜单合成取代菜单求值——
 //   menu(agent) = 骨架区(shell.yml) ∪ agent.patch.yml 定义 ∪ installed
 // 合并即装配：产物是装载器条目（自带 name: link: 装载路径），无引用
 // 解析步骤。三护栏：
@@ -9,14 +8,12 @@
 //   · requires 完备性校验：合并后每行 requires ⊆ 菜单，缺失 = fail-loud
 //     列名（不做自动注入——菜单不因 requires 静默长行，与「不进即不装」
 //     同哲学）；
-//   · 词汇白名单（cr-1025）：patch/installed 定义入口只许
-//     id/name/requires/config——tools/packs/bundle 及一切「真值在带内
-//     另有所属」的派生词禁入；基座词汇由 readBaseDoc、包自述行由
-//     aggregatePackageRows 各自 fail-loud 守（cr-1033 B3 起单区读面），
+//   · 词汇白名单：patch/installed 定义入口只许 id/name/requires/config——
+//     tools/packs/bundle 及一切「真值在带内另有所属」的派生词禁入；基座
+//     词汇由 readBaseDoc、包自述行由 aggregatePackageRows 各自 fail-loud 守，
 //     引擎不重复守。
 //
-// 纯函数：无身份、无 fs。旧求值引擎（evaluate.ts）原样并存，批 2/3
-// 换轨后退役。
+// 纯函数：无身份、无 fs。
 // ============================================================
 
 /** 菜单行定义（= cordis-plugin-loader 条目词汇——白名单即类型面） */
@@ -34,7 +31,7 @@ export interface MenuEntry {
   config?: Record<string, unknown>;
 }
 
-/** 行定义词汇白名单（cr-1025 立法：id / name / requires / config） */
+/** 行定义词汇白名单（id / name / requires / config） */
 export const MENU_ENTRY_KEYS: readonly string[] = ['id', 'name', 'requires', 'config'];
 
 /** 合成输入（三源——骨架区由调用方从双区基座文档喂入） */
@@ -59,7 +56,7 @@ export interface Menu {
 
 type MenuSource = 'skeleton' | 'patch' | 'installed';
 
-// —— 溯源指纹（§2.3 定义副本是缓存，不是数据——批2 写入面，批3 校准面） ——
+// —— 溯源指纹（§2.3 定义副本是缓存，不是数据） ——
 
 /** 规范化序列化（键序递归排序的稳定 JSON——指纹输入单源） */
 export function canonicalMenuJson(value: unknown): string {
@@ -85,7 +82,7 @@ export function menuDefinitionFingerprint(def: MenuEntry): string {
 
 /** 用户全局层（<base>.patch.yml）应用到菜单：停用（骨架 = 恒装面，停用
  * 拒绝生效；except 豁免）+ config 合并。fail-soft：未命中/护栏 = notice。
- * rowConfigKeys（cr-1037 批3）：行 id → 包自述 config 键面——在场时未知
+ * rowConfigKeys：行 id → 包自述 config 键面——在场时未知
  * 键 warn 不阻断（键改名提示；缺席 = 行未自述，不校验）。 */
 export function applyAssemblyLayer(
   menu: Menu,
@@ -118,10 +115,9 @@ export function applyAssemblyLayer(
       continue;
     }
     if (entry.config !== undefined) {
-      // 键面校验（cr-1037 批3：以包自述为准——configKeys 缺席不校验；
-      // 未知键 warn 不阻断——前向兼容回退场景）；机制保留键豁免
-      //（'configVersion'/'legacy' 字面量与 ac-agents-core config-chain 常量同义——
-      // 依赖方向禁引，改动须两处同步）
+      // 键面校验（以包自述为准——configKeys 缺席不校验；未知键 warn 不阻断——
+      // 前向兼容回退场景）；机制保留键豁免（'configVersion'/'legacy' 字面量与
+      // ac-agents-core config-chain 常量同义——依赖方向禁引，改动须两处同步）
       const known = rowConfigKeys?.get(entry.id);
       if (known !== undefined) {
         const unknown = Object.keys(entry.config)

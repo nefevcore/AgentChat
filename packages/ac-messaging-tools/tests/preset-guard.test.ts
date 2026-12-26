@@ -1,9 +1,8 @@
 // ============================================================
-// preset-guard.test.ts —— 预设 Agent 协作守卫（cr-1669 2026-12-08；锁 cr-880）
+// preset-guard.test.ts —— 预设 Agent 协作守卫
 //
 // 预设 = 保留字词形 __<key>__（isPresetId 单源）：单会话路由目标，不是协作
-// 对象。cr-812 剥 preset 字段后旧守卫曾静默失效、cr-880 改词形判定断根——
-// 此前无回归锁。锁三案：
+// 对象。实例上不带 preset 字段，类属只能由 id 词形承载。锁三案：
 //   ① send_agent 给预设 → 拒，且不落委托 pair 桶（防无主幽灵会话）；
 //   ② 同模板物化到用户 id 的普通身份（词形不命中）→ 照常委托投递；
 //   ③ list_agents → 预设不进协作清单。
@@ -19,7 +18,7 @@ const SID = '018f1e23-4567-7890-abcd-ef0123456789';
 /** 名册桩：预设经宿主物化进 agents 目录（注册面在场、非 virtual）；user 为虚拟端点 */
 const ROSTER = [
   { id: 'alpha' },
-  { id: 'standard' }, // 同一模板物化到用户 id = 普通身份（cr-880：类属由 id 词形承载）
+  { id: 'standard' }, // 同一模板物化到用户 id = 普通身份（类属由 id 词形承载）
   { id: '__standard__' },
   { id: '__creator__' },
   { id: '__abap_dev__' }, // 下划线键词形
@@ -43,7 +42,7 @@ function bootCtx() {
 
 const call = (agentId: string, conversationId: string | undefined) => ({ agentId, conversationId });
 
-describe('预设 Agent 协作守卫（词形判定单源 isPresetId——cr-880 回归锁）', () => {
+describe('预设 Agent 协作守卫（词形判定单源 isPresetId）', () => {
   it('send_agent 给预设（连字符键 + 下划线键）→ 拒，且不落委托 pair 桶', async () => {
     for (const to of ['__standard__', '__creator__', '__abap_dev__']) {
       const { registered, deliveries } = bootCtx();

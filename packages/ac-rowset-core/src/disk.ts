@@ -13,10 +13,10 @@ export function defaultCatalogFile(dataRoot: string): string {
 }
 
 /**
- * 目录双读 → 合并（cr-1033 B2 定义归包换轨）：基座文档在场 → 骨架/宿主
- * 行以基座为准（版本戳对账语义保留），能力行以 JSON 投影为准（事实源
- * = 各包 ac.rows，构建期聚合携带——基座不再自持能力定义）；基座缺席 →
- * 回退 JSON 整档（缺席 = 空目录——fixture 容错语义原样保留）。
+ * 目录双读 → 合并：基座文档在场 → 骨架/宿主行以基座为准（版本戳对账
+ * 语义保留），能力行以 JSON 投影为准（事实源 = 各包 ac.rows，构建期
+ * 聚合携带——基座不自持能力定义）；基座缺席 → 回退 JSON 整档（缺席 =
+ * 空目录——fixture 容错语义）。
  */
 export function readCatalog(catalogFile: string): RowsetCatalog {
   const key = path.resolve(catalogFile);
@@ -33,11 +33,11 @@ export function readCatalog(catalogFile: string): RowsetCatalog {
   return catalog;
 }
 
-/** 目录读缓存上限（cr-1772） */
+/** 目录读缓存上限 */
 const CATALOG_CACHE_MAX = 16;
-/** 目录读缓存（cr-1772）：catalogFile → { stamps, catalog }。指纹 = 三份源文件
+/** 目录读缓存：catalogFile → { stamps, catalog }。指纹 = 三份源文件
  *  （基座 host.yml / shell.yml + JSON 投影）的 (size, mtimeMs)，缺席记 '-'。
- *  此前每次 readCatalog 都重读 + 重解析（2 份 YAML + 47KB JSON ≈ 3ms）——
+ *  无缓存时每次 readCatalog 都重读 + 重解析（2 份 YAML + 47KB JSON ≈ 3ms）——
  *  agents/list 对名册每个 Agent 各调一次 readAgentConfig（各读一遍目录），14 个
  *  Agent ≈ 40ms 同步段；首屏突发里与其它盘读串行叠加。纯缓存：源文件一变即失配
  *  重读；loadCatalog 抛出（基座残缺 fail-loud）不入缓存。 */
@@ -52,7 +52,7 @@ function loadCatalog(catalogFile: string, profileDir: string): RowsetCatalog {
         ...base.rows.filter((r) => r.tree !== 'shell' || r.zone !== 'capability'),
         ...json.rows.filter((r) => r.tree === 'shell' && r.zone === 'capability'),
       ],
-      // configDomains（cr-1199）只住 JSON 投影（gen 产物）——基座缺席回退
+      // configDomains 只住 JSON 投影（gen 产物）——基座缺席回退
       // 分支同样透传
       ...(json.configDomains !== undefined ? { configDomains: json.configDomains } : {}),
       ...(json.globalConfig !== undefined ? { globalConfig: json.globalConfig } : {}),

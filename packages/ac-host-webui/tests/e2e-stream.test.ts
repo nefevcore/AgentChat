@@ -1,8 +1,8 @@
 // ============================================================
-// e2e-stream.test.ts —— 8.5d ws-bridge 旁带接线级联验收
+// e2e-stream.test.ts —— ws-bridge 旁带接线级联
 //
 // 真链路：真子进程壳（--mock-provider）← user 桩投递驱动 mock run
-// → 壳 llm/delta → B3 旁带帧 → 宿主 tapAgent（StreamTap +
+// → 壳 llm/delta → 旁带帧 → 宿主 tapAgent（StreamTap +
 // ShellStreamBridge）→ webServer.broadcast → 真 WS 客户端收到
 // llm/delta-batch / llm/delta-end（前端 wire/feed-core 可直接消费的帧形）。
 // 帧形断言 = 主线对拍：args[0] = {model, meta} 投影 + meta 路由键（agent/
@@ -61,16 +61,16 @@ async function waitFor(frames: RecvFrame[], predicate: (f: RecvFrame) => boolean
   }
 }
 
-describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）', () => {
+describe('ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）', () => {
   it('真壳 mock run 流式全链：tapAgent → broadcast → WS 客户端收前端帧形', async () => {
-    // v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
+    // 播种 row-catalog（boot 对仅 config.json 的数据根 fail-loud——须先迁移）
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
 
     // 宿主 web 面（邮局 + user 桩 + webServer + broadcast 面）
     const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
-    // cr-1403 P1.5 ② 运行时验证：宿主行订阅 post-office/frame-projected
-    // （inbound 通道行的终稿捕获观察面——§7.2 前提：壳 run 的 run-started /
+    // 运行时验证：宿主行订阅 post-office/frame-projected
+    // （inbound 通道行的终稿捕获观察面——前提：壳 run 的 run-started /
     // run/settled 帧宿主侧可观察）
     const observed: Array<{ type: string; args: unknown[] }> = [];
     host.ctx.on('post-office/frame-projected', (payload) => {
@@ -85,22 +85,22 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
         { stdio: ['pipe', 'pipe', 'pipe'] });
       child.stderr.on('data', (c: Buffer) => { process.stderr.write('[shell:' + 'alpha] ' + c.toString()); });
       spawned.push(child);
-      child.stdout.on('data', () => {}); // cr-1129 批4：排水防反压（stdout 信号退役）
+      child.stdout.on('data', () => {}); // 排水防反压（stdout 不作信号面）
       const hint = (await waitForShellReady(path.join(ROOT, 'agents', 'alpha'), 25_000)).transportHint;
-      // 宿主接旁带流（adopt 后 tap——B3 语义）
+      // 宿主接旁带流（adopt 后 tap）
       await host.tapAgent('alpha', hint);
       // 可达登记（邮局直投面）
       host.po.reach.markReachable('alpha', hint);
 
-      // user 发言驱动 mock run（R-1 签发 + 投递）
+      // user 发言驱动 mock run（签发 + 投递）
       const { uuid } = await host.user.send('alpha', '流式全链');
       expect(typeof uuid).toBe('string');
 
       // 等流式帧：delta-batch（含 mock 回声增量）+ delta-end（finish ok）
       await waitFor(frames, (f) => f.type === 'llm/delta-batch');
       await waitFor(frames, (f) => f.type === 'llm/delta-end');
-      // cr-976 B 案投影帧族：事件落盘通知 → 投影转发（步终值 + run 收束）
-      // ——run/settled 到达 = run-end 已 durable（E-2 修复实证：收敛信号有发射方）
+      // 投影帧族：事件落盘通知 → 投影转发（步终值 + run 收束）
+      // ——run/settled 到达 = run-end 已 durable（收敛信号有发射方）
       await waitFor(frames, (f) => f.type === 'step/journaled');
       await waitFor(frames, (f) => f.type === 'run/settled');
       const journaled = frames.find((f) => f.type === 'step/journaled')!;
@@ -131,9 +131,8 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(endInput.meta?.agent).toBe('alpha');
       expect(endInput.meta?.conversationId).toBe(uuid);
 
-      // cr-976 B 案（P3-1 验收 #4——E-2 修复实证半边）：run/settled 帧由
-      // run-end 行 durable 落盘驱动（与重拉权威同一因果链），帧携带 seq
-      // 与日志行一致；旧帧族（loop/after-run / session/run-settled）零出现
+      // run/settled 帧由 run-end 行 durable 落盘驱动（与重拉权威同一因果链），
+      // 帧携带 seq 与日志行一致；旧帧族（loop/after-run / session/run-settled）零出现
       // ——收敛信号单事实。
       await waitFor(frames, (f) => f.type === 'run/settled');
       const settled = frames.filter((f) => f.type === 'run/settled');
@@ -142,21 +141,21 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(sp).toMatchObject({ agent: 'alpha', conversationId: uuid, finish: 'completed' });
       expect(typeof sp.seq).toBe('number');
       expect(sp.text).toContain('[mock 回复');
-      // 帧锚 seq ≡ 日志 run-end 行 seq（durable 因果实证：帧 = 事实的视图）
+      // 帧锚 seq ≡ 日志 run-end 行 seq（durable 因果链：帧 = 事实的视图）
       const logFile = path.join(ROOT, 'agents', 'alpha', 'sessions', uuid, 'messages.jsonl');
       const logRows = fs.readFileSync(logFile, 'utf-8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>);
       const runEnd = logRows.find((r) => r.type === 'run-end');
       expect(runEnd).toBeDefined();
       expect(runEnd!.seq).toBe(sp.seq);
-      // 旧帧族缺席（D3-3 一步切换——直播帧不再是第二事实源）
+      // 旧帧族缺席（直播帧不是第二事实源）
       expect(frames.some((f) => f.type === 'loop/after-run')).toBe(false);
       expect(frames.some((f) => f.type === 'session/run-settled')).toBe(false);
       // step/journaled 投影帧在场（帧序 ≡ 事件行序的全链体现）
       expect(frames.some((f) => f.type === 'step/journaled')).toBe(true);
 
-      // cr-1403 P1.5 ② 运行时验证：frame-projected 通知面收到的帧 ⊇ 广播面
+      // 运行时验证：frame-projected 通知面收到的帧 ⊇ 广播面
       // 关键帧——run-started（绑定键 runMeta 承载面）与 run/settled（终稿）。
-      // 这是 inbound 终稿捕获的结构前提（§7.2 P2 验证项）。
+      // 这是 inbound 终稿捕获的结构前提。
       expect(observed.some((o) => o.type === 'loop/run-started')).toBe(true);
       const observedSettled = observed.filter((o) => o.type === 'run/settled');
       expect(observedSettled).toHaveLength(1);
@@ -166,7 +165,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(typeof os.run).toBe('string');
       expect(os.text).toContain('[mock 回复');
 
-      // cr-1157 未读计数器（settled 源 → bump → take/mark-read RPC）：run
+      // 未读计数器（settled 源 → bump → take/mark-read RPC）：run
       // 收束即计数 +1；take 取走并清零；重投同 runId 不双计（幂等键）。
       const { readUnread } = await import('ac-core-utils');
       await new Promise((r2) => setTimeout(r2, 100)); // bump 与广播同步——帧已到即已计
@@ -201,7 +200,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
     }
   }, 45_000);
 
-  it('cr-1157 负路径真链：自会话 a~a 的 run 收束不计未读（用户实测双倍根因）', async () => {
+  it('负路径真链：自会话 a~a 的 run 收束不计未读（双倍计数的根因）', async () => {
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
     const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
@@ -227,7 +226,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       await new Promise((r2) => setTimeout(r2, 200)); // bump 同步在广播同一 tick
       const { readUnread } = await import('ac-core-utils');
       const entries = readUnread(ROOT);
-      // 判据：自会话无 viewer 参与 → 不计（修复前会落 alpha~alpha 轴，
+      // 判据：自会话无 viewer 参与 → 不计（否则落 alpha~alpha 轴，
       // 徽章按 Agent 聚合时与 alpha~user 合流 = 一次推送亮两次）
       expect(entries[selfKey]).toBeUndefined();
       expect(Object.keys(entries).some((k) => k === 'alpha~alpha')).toBe(false);
@@ -238,7 +237,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
   }, 45_000);
 
 
-  it('cr-1880 负路径真链：归档整理轮（run-archive-run-*）收束不计未读——对照同会话普通 run 照计', async () => {
+  it('负路径真链：归档整理轮（run-archive-run-*）收束不计未读——对照同会话普通 run 照计', async () => {
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
     const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
@@ -266,10 +265,10 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(readUnread(ROOT)[userUuid]?.n).toBe(1);
       // ② 整理轮形态：事件信封 origin=archive、requestId 取整理轮前缀（run = 'run-' + requestId
       //    = ARCHIVE_REVIEW_RUN_PREFIX 形）——用户会话收束后不得计数
-      // cr-1887 起首代整理轮不提交 digest 不落边界（mock 供应商不调工具）——预置一代摘要行，
+      // 首代整理轮不提交 digest 不落边界（mock 供应商不调工具）——预置一代摘要行，
       // 探针整理轮走「无新总结压缩、沿用上一代」路径落边界，压缩合成 run 随之产生
       const ledgerPath = path.join(ROOT, 'agents', 'alpha', 'sessions', userUuid, 'messages.jsonl');
-      fs.appendFileSync(ledgerPath, JSON.stringify({ role: 'context', source: 'archive-summary', content: '预置的上一代总结（cr-1885 e2e 夹具）', label: '归档总结', agent_id: 'alpha', requestId: 'fixture-summary-1885', uuid: userUuid, timestamp: Date.now() }) + '\n');
+      fs.appendFileSync(ledgerPath, JSON.stringify({ role: 'context', source: 'archive-summary', content: '预置的上一代总结', label: '归档总结', agent_id: 'alpha', requestId: 'fixture-summary-1885', uuid: userUuid, timestamp: Date.now() }) + '\n');
       await host.po.dispatch(makeEventEnvelope({
         uuid: userUuid, requestId: 'archive-run-1880-probe', to: 'alpha', origin: 'archive', text: '归档整理探针',
         delivery: 'queue',
@@ -277,25 +276,25 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       await settleWait('run-archive-run-1880-probe');
       await new Promise((r2) => setTimeout(r2, 100));
       expect(readUnread(ROOT)[userUuid]?.n).toBe(1); // 仍是 1——整理轮未 +1
-      // cr-1883：探针整理轮正常收束 → 归档行在其收束点落边界（无新总结压缩、沿用
+      // 探针整理轮正常收束 → 归档行在其收束点落边界（无新总结压缩、沿用
       // 预置摘要）→ 压缩合成 run（<ts>-compaction-<uuid>）的 run-end 经 poller 对账成
-      // run/settled——cr-1885 前照计 +1（每次归档给用户会话 +1）。合成 run 同不计。
+      // run/settled——合成 run 同不计未读。
       let compacted = false;
 
       for (let i = 0; i < 50 && !compacted; i++) {
         compacted = fs.existsSync(ledgerPath) && fs.readFileSync(ledgerPath, 'utf-8').includes('"type":"compaction"');
         if (!compacted) await new Promise((r2) => setTimeout(r2, 100));
       }
-      expect(compacted).toBe(true); // 探针整理轮已落边界（cr-1883 收束即回捞）
+      expect(compacted).toBe(true); // 探针整理轮已落边界（收束即回捞）
       await new Promise((r2) => setTimeout(r2, 300)); // 等 poller 对账压缩合成 run-end
-      expect(readUnread(ROOT)[userUuid]?.n).toBe(1); // 压缩合成 run 未 +1（cr-1885）
+      expect(readUnread(ROOT)[userUuid]?.n).toBe(1); // 压缩合成 run 未 +1
     } finally {
       ws.close();
       await host.close();
     }
   }, 45_000);
 
-  it('cr-1534 负路径真链：uuid 键形但账本头名册无 user（子 Agent / 任务会话形态）的收束不计未读；对照用户 uuid 照计', async () => {
+  it('负路径真链：uuid 键形但账本头名册无 user（子 Agent / 任务会话形态）的收束不计未读；对照用户 uuid 照计', async () => {
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
     const childUuid = '0198b2c1-7a2e-7d1e-9f0a-c4e000000041';
@@ -326,7 +325,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       await new Promise((r2) => setTimeout(r2, 200)); // bump 同步在广播同一 tick
       const { readUnread } = await import('ac-core-utils');
       const entries = readUnread(ROOT);
-      // 判据：名册无 user → 不计（修复前 uuid 轴直用——会话徽章亮起且无处可消）
+      // 判据：名册无 user → 不计（否则 uuid 轴直用——会话徽章亮起且无处可消）
       expect(entries[childUuid]).toBeUndefined();
       expect(entries[userUuid]?.n).toBe(1);
     } finally {
@@ -334,13 +333,12 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       await host.close();
     }
   }, 60_000);
-  // cr-1606 G7 执行面边界（superagent-tickets-plan.md §六 G7；绑定键见 inbound-channel-plan.md
-  // §4.2）：inboundRequestId 是「投递信封自带」的机制键，只让 dispatch 出去的 run 有
+  // 执行面边界：inboundRequestId 是「投递信封自带」的机制键，只让 dispatch 出去的 run 有
   // 入站来源可锚（reply / dispatch）。真链三层都在断言面：inbound 行投递形态的信封
   // → 壳 runMeta（ac-shell-conversation runMetaOf）→ boot run-started 帧
   // （meta.runMeta）→ stream-bridge 投影（args[0].meta）。谁把 meta 透传改成全局行为
-  //（按会话记最近入站键 / 所有投递一律打标），worker 的两条负例即红。
-  it('G7 执行面边界真链：dispatch 信封的绑定键到 run-started.runMeta；WebUI 直聊 / timer 唤醒的 run 到不了', async () => {
+  //（按会话记最近入站键 / 所有投递一律打标），本文件两条负例即红。
+  it('执行面边界真链：dispatch 信封的绑定键到 run-started.runMeta；WebUI 直聊 / timer 唤醒的 run 到不了', async () => {
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
     const host: HostWebResult = await bootHostWeb({ dataRoot: ROOT });
@@ -404,7 +402,7 @@ describe('8.5d ws-bridge 旁带接线（壳 → 宿主 → webui 流式全链）
       expect(bindingOf(followup.arg)).toBeUndefined();
       cursor = (await waitFrame(followup.idx, 'run/settled', DISPATCH_CONV)).idx;
 
-      // ④ 负向：timer 唤醒（事件信封；timers 行自会话形态 / B8 判定会话形态都不带绑定键）
+      // ④ 负向：timer 唤醒（事件信封；timers 行自会话形态与判定会话形态都不带绑定键）
       await host.po.dispatch(makeEventEnvelope({
         uuid: 'alpha~alpha', requestId: 't-g7-wakeup', to: 'alpha', origin: 'timer', text: '巡检前台',
       }));

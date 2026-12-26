@@ -1,5 +1,5 @@
 // ============================================================
-// web-api-workspaces.test.ts —— /api/workspaces 四路由接线（cr-583）
+// web-api-workspaces.test.ts —— /api/workspaces 四路由接线
 // 桩 web 面捕获路由处理器，逐 handler 验参数窄化 + 状态码 + 载荷形
 //（主线 ac-web-api REST 同形——前端 workspaceBoard 零改动消费）。
 // ============================================================
@@ -43,7 +43,7 @@ function call(handler: Handler, init: Record<string, unknown> = {}): Promise<Res
   })).then(() => res);
 }
 
-describe('/api/workspaces（cr-583：登记面 REST——前端 workspaceBoard 数据源）', () => {
+describe('/api/workspaces（登记面 REST——前端 workspaceBoard 数据源）', () => {
   it('GET 空登记 = 空数组；POST 登记 → GET 回读；POST 缺 path = 400', async () => {
     const { routes } = captureRoutes();
     const get = routes.get('GET /api/workspaces')!;
@@ -72,7 +72,7 @@ describe('/api/workspaces（cr-583：登记面 REST——前端 workspaceBoard �
     expect(JSON.parse((await call(routes.get('GET /api/workspaces')!)).body).workspaces).toEqual([]);
   });
 
-  // cr-1803：PATCH 增 settings（工作区设置层写口——设置链 W 层载体）
+  // PATCH settings（工作区设置层写口——设置链 W 层载体）
   it('PATCH settings：对象 = 替换单元、null = 删单元；坏形状 400；未命中 404；GET 回读', async () => {
     const { routes } = captureRoutes();
     const get = routes.get('GET /api/workspaces')!;

@@ -1,15 +1,15 @@
 <!-- ============================================================ -->
-<!-- client/MobileMoreSheet.vue —— 移动端「更多」面板（cr-29 建，cr-30 迁 Sheet）
+<!-- client/MobileMoreSheet.vue —— 移动端「更多」面板
 
-TabBar「更多」的承载，三段：
+TabBar「更多」的承载，四段：
   ① 头像行（点按 = openAgentSettings(viewer)，同 ActivityBar 头像钮）；
   ② 常用项（主题切换/全局设置/数据备份/检查更新）；
-  ③ 面板区：主面板入口（cr-1890：不占底部 tab 的 primary-sidebar:domain 贡献
-     ——前台 reception 等；点按 → openPrimaryPanel 整页切换）+ aux 选区全量
-     入口（cr-30：auxSidebarRailDefs——各域行声明的 rail 资产 + available
-     谓词；含 badge）。窄屏辅助活动栏不渲染（Phase①），此区是九个选区在
-     手机端的唯一入口；点按 → openAuxPanel（域侧激活 + 显式置位 + 展开）→
-     AuxSidebarHost 窄屏全屏 Sheet 呈现。
+  ③ 面板区：主面板入口（不占底部 tab 的 primary-sidebar:domain 贡献——前台
+     reception 等；点按 → openPrimaryPanel 整页切换）+ aux 选区全量入口
+     （auxSidebarRailDefs——各域行声明的 rail 资产 + available 谓词；含
+     badge）。窄屏辅助活动栏不渲染，此区是各选区在手机端的唯一入口；点按
+     → openAuxPanel（域侧激活 + 显式置位 + 展开）→ AuxSidebarHost 窄屏全屏
+     Sheet 呈现。
   ④ 插件动作（activity-bar:plugin-actions 数据席同款消费）。
 形态 = webui-kit Sheet 原语（Teleport + 底部滑入 ≤200ms）。
 -->
@@ -43,7 +43,7 @@ function openPanel(def: AuxSidebarPanelDef) {
   emit('close');
   ui.openAuxPanel(def);
 }
-// 不占 tab 的主面板入口（primary-sidebar:domain 贡献——如前台 reception，cr-1890）：
+// 不占 tab 的主面板入口（primary-sidebar:domain 贡献——如前台 reception）：
 // 同样打开时重算徽章；点按 = 整页切 primaryPanel 并收起 sheet
 const primaryList = ref<Array<{ panel: string; title: string; icon: string; badge: string }>>([]);
 function openPrimary(panel: string) {
@@ -73,7 +73,7 @@ function runAction(action: ActivityBarActionDef) {
   }
 }
 
-// ── 返回键消费（cr-30）：面板开着时消费返回（关面板，不退后台）──
+// ── 返回键消费：面板开着时消费返回（关面板，不退后台）──
 const registerBack = inject<((fn: () => boolean) => () => void) | null>('registerBackConsumer', null);
 let offBack: (() => void) | null = null;
 if (registerBack) {
@@ -85,7 +85,7 @@ if (registerBack) {
 }
 onBeforeUnmount(() => offBack?.());
 
-// ── 备份（systemActions.ts 单源——与 ActivityBar 同一实现，cr-332 并源）──
+// ── 备份（systemActions.ts 单源——与 ActivityBar 同一实现）──
 const backup = createBackupRunner(clientCtx?.rpc);
 
 const hasUpdate = ref(false);
@@ -105,7 +105,7 @@ onMounted(async () => {
 
     <div class="ms-divider" />
 
-    <!-- ② 常用项（主题三档：cr-43 ②——跟随系统缺省 + 明暗固定档） -->
+    <!-- ② 常用项（主题三档——跟随系统缺省 + 明暗固定档） -->
     <button class="ms-item" @click="act(() => themeSvc?.followSystem())">
       <Icon name="monitor" :size="18" />
       <span>跟随系统</span>
@@ -202,7 +202,7 @@ onMounted(async () => {
 .ms-item:hover { background: var(--bg-hover); }
 .ms-item:disabled { opacity: .6; cursor: wait; }
 .ms-item svg { color: var(--text-3); flex-shrink: 0; }
-/* 更新提示点（cr-332：#ef4444 归一 --err-status 图形档令牌） */
+/* 更新提示点（#ef4444 归一 --err-status 图形档令牌） */
 .ms-dot { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: 8px; height: 8px; border-radius: 50%; background: var(--err-status); }
 .ms-badge {
   margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;

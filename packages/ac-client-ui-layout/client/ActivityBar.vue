@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// ActivityBar.vue —— 活动栏（2026-09-11 命名对齐区域席 activity-bar；原 Sidebar 随 sidebar 行归并壳件）
-// 跨件消费走客户端服务面（原 pinia 门面改直连）：roster（ctx.roster——
-// ui-agents 行提供）+ theme（ctx.theme——本族基础件）；viewer 端点 id
-// 单源住 ac-client-runtime（M29 P1-1 收敛）。
+// ActivityBar.vue —— 活动栏
+// 跨件消费走客户端服务面：roster（ctx.roster——ui-agents 行提供）
+// + theme（ctx.theme——本族基础件）；viewer 端点 id 单源住 ac-client-runtime。
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { Avatar, Icon } from '@agentchat/webui-kit';
@@ -26,7 +25,7 @@ defineProps<{
 const clientCtx = useClientContext();
 const roster = clientCtx?.roster;
 const themeSvc = clientCtx?.theme;
-// 未读聚合（cr-1157 计数器方案；缺服务 = 无徽章降级）
+// 未读聚合（计数器方案；缺服务 = 无徽章降级）
 const unread = (clientCtx?.sessions ?? null)?.unread ?? null;
 
 const currentAvatar = computed(() => roster?.getAgentAvatar(VIEWER_ID.value) ?? null);
@@ -34,10 +33,10 @@ const currentAgentName = computed(() => roster?.getAgentName(VIEWER_ID.value) ||
 
 // activity-bar:plugin-actions 贡献面（ctx 参数化解析——order 升序稳定）
 const sortedActivityBarActions = useActivityBarActions(clientCtx);
-// 主面板徽章（primary-sidebar:domain 贡献 meta.badge 供数——cr-1890；壳零域知识）
+// 主面板徽章（primary-sidebar:domain 贡献 meta.badge 供数；壳零域知识）
 const primaryBadges = usePrimaryPanelBadges(clientCtx);
 
-// activity-bar:more-menu 贡献面（cr-301：更多菜单数据席位——两项硬编码之后按 order 升序追加）
+// activity-bar:more-menu 贡献面（数据席位——两项硬编码之后按 order 升序追加）
 const moreMenuItems = computed(() => {
   if (!clientCtx) return [];
   void clientCtx.slots.version('activity-bar:more-menu');
@@ -52,7 +51,7 @@ const moreOpen = ref(false);
 const moreTriggerRef = ref<HTMLElement | null>(null);
 const menuStyle = ref<Record<string, string>>({});
 const hasUpdate = ref(false);
-// 备份执行器单源（systemActions.ts——与 MobileMoreSheet 同一实现，cr-332 并源）
+// 备份执行器单源（systemActions.ts——与 MobileMoreSheet 同一实现）
 const backup = createBackupRunner(clientCtx?.rpc);
 
 let closeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -123,7 +122,7 @@ onUnmounted(() => {
       <span v-if="unread && unread.sessionsTotal() > 0" class="activity-badge">{{ unread.sessionsTotal() > 99 ? '99+' : unread.sessionsTotal() }}</span>
     </button>
 
-    <!-- 前台（reception · cr-1890）：通道 → 判定会话 + 票叶树（ui-tickets 行经
+    <!-- 前台（reception）：通道 → 判定会话 + 票叶树（ui-tickets 行经
          primary-sidebar:domain 贡献面板，壳零域知识）；徽章 = 域面板 meta.badge
          （等人中票数——与 aux rail.badge 同契约，壳安全求值） -->
     <button class="activity-bar-btn" :class="{ active: primaryVisible && primaryPanel === 'reception' }" aria-label="前台" title="前台 · 任务（等人置顶）" @click="emit('openPrimaryPanel', 'reception')">
@@ -131,13 +130,13 @@ onUnmounted(() => {
       <span v-if="primaryBadges.reception" class="activity-badge">{{ primaryBadges.reception }}</span>
     </button>
 
-    <!-- 运行跟踪入口已迁辅助活动栏（aux 'tracking' 选区 rail 按钮，A5）——
-         左右两栏各一是冗余，本栏不再保留；主侧边栏回归纯导航（agents/sessions） -->
+    <!-- 运行跟踪入口在辅助活动栏（aux 'tracking' 选区 rail 按钮）——
+         左右两栏各一是冗余；主侧边栏只做导航（agents/sessions） -->
 
     <div class="activity-bar-spacer" />
 
-    <!-- Token 用量入口已迁辅助活动栏（aux 'usage' 选区 rail 按钮，P2）——
-         本栏不再重复入口 -->
+    <!-- Token 用量入口在辅助活动栏（aux 'usage' 选区 rail 按钮）——
+         本栏不重复入口 -->
 
     <button class="activity-bar-btn" :aria-label="themeSvc?.theme.value === 'dark' ? '切换亮色主题' : '切换暗色主题'" :title="themeSvc?.theme.value === 'dark' ? '切换亮色主题' : '切换暗色主题'" @click="themeSvc?.toggleTheme()">
       <Icon v-if="themeSvc?.theme.value === 'light'" name="sun" :size="22" />
@@ -176,7 +175,7 @@ onUnmounted(() => {
           <span>检查更新</span>
           <span v-if="hasUpdate" class="agentchat-more-item-dot" />
         </button>
-        <!-- more-menu 席位贡献（cr-301：行卸载即消失，不残留） -->
+        <!-- more-menu 席位贡献（行卸载即消失，不残留） -->
         <button v-for="item in moreMenuItems" :key="item.id" class="agentchat-more-item" @click="onItemClick(item.onClick)">
           <Icon v-if="item.icon" :name="item.icon" :size="16" />
           <span>{{ item.label }}</span>
@@ -189,7 +188,7 @@ onUnmounted(() => {
 <style scoped>
 .activity-bar {
   width: 48px;
-  background: var(--bg-nav); /* cr-139：容器底归位——bg-hover 是悬停反馈色不是容器底 */
+  background: var(--bg-nav); /* 容器底——bg-hover 是悬停反馈色不是容器底 */
   display: flex; flex-direction: column; align-items: center;
   flex-shrink: 0; padding: 8px 0; gap: 4px;
   border-right: 1px solid var(--line);
@@ -211,7 +210,7 @@ onUnmounted(() => {
   color: var(--text-3); cursor: pointer;
   transition: color 0.15s, background 0.15s; position: relative;
 }
-.activity-bar-btn:hover { color: var(--text-1); background: var(--primary-light); } /* cr-139：bg-nav 上 bg-hover 对比仅 1.1，悬停改主色染 */
+.activity-bar-btn:hover { color: var(--text-1); background: var(--primary-light); } /* bg-nav 上 bg-hover 对比仅 1.1，悬停改主色染 */
 .activity-bar-btn.active { color: var(--text-1); }
 .activity-bar-btn.active::before {
   content: ''; position: absolute; left: 0; top: 8px; bottom: 8px;
@@ -221,7 +220,7 @@ onUnmounted(() => {
 .activity-bar-spacer { flex: 1; }
 .more-wrapper { position: relative; z-index: 10; }
 
-/* 未读角标（cr-1157：AgentList .unread-badge 同配方；--err-status 状态色系） */
+/* 未读角标（AgentList .unread-badge 同配方；--err-status 状态色系） */
 .activity-badge {
   position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px;
   border-radius: 8px; background: var(--err-status); color: #fff;
@@ -229,7 +228,7 @@ onUnmounted(() => {
   pointer-events: none; box-sizing: border-box;
 }
 
-/* 更新可用提示点（cr-332：#ef4444 字面值归一 --err-status 图形档令牌——
+/* 更新可用提示点（#ef4444 字面值归一 --err-status 图形档令牌——
    状态点取 3.0 线状态色，与 .ms-dot 同步归一） */
 .more-dot {
   position: absolute; top: 6px; right: 6px; width: 8px; height: 8px;

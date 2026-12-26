@@ -1,12 +1,12 @@
 <!-- ============================================================ -->
-<!-- client/MobileTabBar.vue —— 移动端底部标签栏（cr-29 Phase①）
+<!-- client/MobileTabBar.vue —— 移动端底部标签栏
 
 root 页专属（会话页 push 态不渲染——键盘弹出不与 tab 栏打架）。三 tab：
   会话（sessions）/ Agent（agents）/ 运行（tracking）+ 更多（sheet）。
 面板切换复用
 ui.openPrimaryPanel（tab 语义 = 整页切换 primaryPanel，窄屏停在 root 层）。
 「更多」= MobileMoreSheet（头像配置/主题/全局设置/备份/版本/插件动作 + 不占
-tab 的主面板入口——前台 reception 等 primary-sidebar:domain 贡献，cr-1890）。
+tab 的主面板入口——前台 reception 等 primary-sidebar:domain 贡献）。
 桌面不渲染（AppFrame v-if narrow 分支控制）。
 -->
 <script setup lang="ts">

@@ -1,15 +1,13 @@
 // ============================================================
-// package-rows.ts —— 包自述能力行聚合（cr-1033 / menu-assembly §六-5）
+// package-rows.ts —— 包自述能力行聚合（menu-assembly §六-5）
 //
-// 能力定义事实源 = 各包 package.json 的 ac.rows（「包即插件」v2.1 同
-// 字段族；先例 ac.faces）。行词汇白名单同基座判据：id / requires /
-// description / configKeys——name 禁自写（聚合器按包根派生 link:——自指冗余 + 漂移
-// 面）。多行包合法（如 ac-shell-rows——行
-// id 全局唯一不变，包粒度拆合是独立裁决不混入）。
+// 能力定义事实源 = 各包 package.json 的 ac.rows（与 ac.faces 同字段族）。
+// 行词汇白名单同基座判据：id / requires / description / configKeys——
+// name 禁自写（聚合器按包根派生 link:——自指冗余 + 漂移面）。多行包合法
+// （如 ac-shell-rows——行 id 全局唯一不变，包粒度拆合是独立裁决不混入）。
 //
-// 构建期聚合（gen-row-catalog.mjs）→ row-catalog.json 投影携带；运行
-// 时零扫描（消费面经 readCatalog 读投影）。撞名 / 白名单外字段
-// fail-loud。
+// 构建期聚合（gen-row-catalog.mjs）→ row-catalog.json 投影携带；运行时
+// 零扫描（消费面经 readCatalog 读投影）。撞名 / 白名单外字段 fail-loud。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -20,7 +18,7 @@ export interface PackageRowDecl {
   id: string;
   description?: string;
   requires?: string[];
-  /** 行内 config 键面自述（cr-1037 批3：编辑面未知键 warn 的比对单源） */
+  /** 行内 config 键面自述（编辑面未知键 warn 的比对单源） */
   configKeys?: string[];
 }
 

@@ -1,37 +1,31 @@
 // ============================================================
 // ac-usage —— 用量统计服务（usage 双轨的消费侧）
 //
-// src agent-session 的 log-usage runEnd 钩子平移（地图 §3.2 /
-// 资产 #10）：
 //   · 记账通道 = 订阅 loop/after-run（emit 面，零 inject、零侵入）
-//   · 双轨语义在契约（ac-agent-loop LoopRunUsage，M12 进契约）：
+//   · 双轨语义在契约（ac-agent-loop LoopRunUsage）：
 //     覆盖 = 当次上下文（末步 prompt/total）· 累加 = 总用量
 //     （promptAccumulated/completion）· cache hit/miss · react_steps
-//   · 归档整理轮（origin=archive，cr-1751）：累加轨照记（真实计费事实——
-//     cr-1398 为保覆盖轨/KV 轨曾整体不记账，压缩成本从看板蒸发 12-03 起）；
-//     覆盖轨（lastContextPrompt/lastCache*）与 KV timeline 不记（整理轮的
-//     巨型上下文不代表会话占用——cr-1398 守卫语义收窄到此）
-//   · 审计流水：<root>/usage/usage-<date>.jsonl（本服务自有目录，
-//     ADR-5；append 失败尽力而为不阻塞事件链；文件名 = UTC 日切片）
+//   · 归档整理轮（origin=archive）：累加轨照记（真实计费事实——压缩成本
+//     要看得到）；覆盖轨（lastContextPrompt/lastCache*）与 KV timeline 不记
+//     （整理轮的巨型上下文不代表会话占用）
+//   · 审计流水：<root>/usage/usage-<date>.jsonl（本服务自有目录；append
+//     失败尽力而为不阻塞事件链；文件名 = UTC 日切片）
 //   · 日/小时桶键 = 展示时区墙钟切分（options.tz → resolveTimezone，缺省
-//     DEFAULT_TZ——cr-1751：此前日桶 UTC、小时桶进程本地，同一 byDayHour
-//     键里两个时区）
+//     DEFAULT_TZ；日桶与小时桶必须同 tz，否则同一个 byDayHour 键里混两个时区）
 //   · 查询面：内存聚合（boot 起）byAgent/byModel/byDay/byDayModel/byDayPair/
 //     byPair/byConversation/bySelfSession/conversationTimeline/totals/auditFiles
 //
-// M15 对账落地：持久聚合回读——构造期回读全部 usage-*.jsonl 重建
-// 内存聚合（src /api/usage 的"重启即恢复"语义；单机量级全量回读
-// 毫秒级，不引入 src 式快照缓存——SNAPSHOT_VERSION 演进成本
-// 大于收益，有性能证据再议）。流水行新增 conversationId（byPair
-// 维度的数据基础）。损坏行/缺字段行宽容跳过（对齐 src 读取口径）；同 agent
-// 同 runId 重复行只取首行（cr-2021 回放去重，身份键必须含 agent——群扇出各成员
-// 共享 run-g-* 各自计量不互斥；入账口幂等前的存量双计在聚合面修正）。
+// 构造期回读全部 usage-*.jsonl 重建内存聚合（重启即恢复；单机量级全量回读
+// 毫秒级，不引入快照缓存——快照版本演进成本大于收益，有性能证据再议）。
+// 损坏行/缺字段行宽容跳过；同 agent 同 runId 重复行只取首行（回放去重，身份键
+// 必须含 agent——群扇出各成员共享 run-g-* 各自计量不互斥；入账口幂等前的存量
+// 双计在聚合面修正）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun, resolveTimezone, utcDayKey, zonedDayKey, zonedHour } from 'ac-core-utils'; // 机制 run 标记（cr-318）/ 整理轮成因词（cr-1751）/ 日键：文件名 UTC（cr-1052）、桶键展示时区（cr-1751）
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun, resolveTimezone, utcDayKey, zonedDayKey, zonedHour } from 'ac-core-utils'; // 机制 run 标记/ 整理轮成因词/ 日键：文件名 UTC、桶键展示时区
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import type { LoopRunResult, LoopRunUsage } from 'ac-agent-loop';
 export * from './events.ts';
 
@@ -70,23 +64,23 @@ export interface UsageAggregate {
    * 时间，工具执行/编排/重试退避不计入；旧流水行无此键 = 0（速率不显示）。
    */
   elapsedMs?: number;
-  /** 其中归档整理轮 run 数（origin=archive；计入 runs 与全部累加轨，不计覆盖轨——cr-1751） */
+  /** 其中归档整理轮 run 数（origin=archive；计入 runs 与全部累加轨，不计覆盖轨） */
   archiveRuns: number;
   /** 其中归档整理轮的 total 累加（看板「压缩成本」的 token 口径） */
   archiveTokens: number;
 }
 
-/** 按日聚合桶（M15：跨天可比） */
+/** 按日聚合桶（跨天可比） */
 export interface UsageDayAggregate extends UsageAggregate {
-  /** YYYY-MM-DD（展示时区 tz 的墙钟日——cr-1751；文件名仍 UTC 日） */
+  /** YYYY-MM-DD（展示时区 tz 的墙钟日；文件名仍 UTC 日） */
   date: string;
 }
 
-/** 按日 × 小时交叉聚合桶（负载热力图数据源，cr-1570） */
+/** 按日 × 小时交叉聚合桶（负载热力图数据源） */
 export interface UsageDayHourAggregate extends UsageAggregate {
   /** YYYY-MM-DD（展示时区 tz） */
   date: string;
-  /** 0-23（展示时区 tz 的小时——与 date 同 tz，cr-1751） */
+  /** 0-23（展示时区 tz 的小时——与 date 同 tz） */
   hour: number;
 }
 
@@ -103,9 +97,9 @@ export interface UsagePairAggregate extends UsageAggregate {
   b: string;
 }
 
-/** 会话 run 级缓存行（KV 缓存率走势数据源，cr-231；audit 行的内存投影）。
- *  cr-232 粒度细化：run 内 steps 逐步行（步级 LlmUsage.cacheHit/cacheMiss +
- *  步收束 ts）——走势按步绘制；旧流水行无 stepCache → 回退 run 合计单点。 */
+/** 会话 run 级缓存行（KV 缓存率走势数据源；audit 行的内存投影）。
+ *  run 内 steps 逐步行（步级 LlmUsage.cacheHit/cacheMiss + 步收束 ts）——
+ *  走势按步绘制；旧流水行无 stepCache → 回退 run 合计单点。 */
 export interface UsageTimelinePoint {
   /** run 时间戳（ISO——流水行 timestamp 原样） */
   timestamp: string;
@@ -113,7 +107,7 @@ export interface UsageTimelinePoint {
   cacheHit: number;
   cacheMiss: number;
   /** 步级行（有数据步；无 stepCache 的旧行 = undefined → 消费方回退合计）。
-   *  prompt = 本步请求真实上下文 token（cr-761 上下文占用实时驱动） */
+   *  prompt = 本步请求真实上下文 token（上下文占用实时驱动） */
   steps?: Array<{ ts: number; hit: number; miss: number; prompt?: number }>;
 }
 
@@ -145,7 +139,7 @@ function emptyAggregate(): UsageAggregate {
 }
 
 /** 一次 run 入桶：累加轨恒记；覆盖轨只记普通 run（归档整理轮的巨型上下文
- *  不代表会话占用——cr-1398 / cr-1751） */
+ *  不代表会话占用） */
 function mergeAggregate(acc: UsageAggregate, usage: LoopRunUsage, opts: { archive?: boolean } = {}): void {
   acc.runs += 1;
   acc.steps += usage.steps;
@@ -189,14 +183,14 @@ interface UsageAuditLine {
   model: string;
   finish: string;
   usage: LoopRunUsage;
-  /** 会话键（M15 入账；byPair 维度数据基础） */
+  /** 会话键（byPair 维度数据基础） */
   conversationId?: string;
-  /** run 成因（cr-1751 随行落盘：'archive' = 归档整理轮——回放按它分流覆盖轨；缺席 = 普通 run） */
+  /** run 成因（随行落盘：'archive' = 归档整理轮——回放按它分流覆盖轨；缺席 = 普通 run） */
   origin?: string;
-  /** run 身份（cr-1904 随行落盘：宿主对账面按 runId 精确对拍——账本 run-end 行有 / 流水无 = 收束信丢失；
+  /** run 身份（随行落盘：宿主对账面按 runId 精确对拍——账本 run-end 行有 / 流水无 = 收束信丢失；
    *  存量行无此键 → 对拍回落五元组指纹） */
   runId?: string;
-  /** 步级缓存摘要（cr-232 走势粒度：[{ts, hit, miss}]，仅含缓存字段）——
+  /** 步级缓存摘要（走势粒度：[{ts, hit, miss}]，仅含缓存字段）——
    *  run 级 usage 不含 steps，走势细化所需的最小投影在这里落盘 */
   stepCache?: Array<{ ts: number; hit: number; miss: number }>;
 }
@@ -242,8 +236,8 @@ function hourOf(timestamp: string, tz: string): string {
   return Number.isNaN(d.getTime()) ? 'unknown' : String(zonedHour(d, tz));
 }
 
-/** 日键（YYYY-MM-DD；展示时区 tz 的墙钟日——cr-1751 起与小时键同 tz；流水
- *  文件名仍 UTC 日切片（存储口径，cr-1052）；无效时间戳回落 'unknown'） */
+/** 日键（YYYY-MM-DD；展示时区 tz 的墙钟日，与小时键同 tz；流水
+ *  文件名仍 UTC 日切片（存储口径）；无效时间戳回落 'unknown'） */
 function dayKeyOf(line: UsageAuditLine, tz: string): string {
   if (line.timestamp) {
     const d = new Date(line.timestamp);
@@ -262,13 +256,13 @@ export class UsageService extends Service {
   private byDayMap = new Map<string, UsageAggregate>();
   /** 日期 × 模型交叉聚合（「按模型」堆叠图数据源；键 = `${date}|${model}`） */
   private byDayModelMap = new Map<string, UsageAggregate>();
-  /** 日期 × 小时交叉聚合（负载热力图数据源，cr-1570；键 = `${date}|${hour}`） */
+  /** 日期 × 小时交叉聚合（负载热力图数据源；键 = `${date}|${hour}`） */
   private byDayHourMap = new Map<string, UsageAggregate>();
-  /** M17-F：按会话协作流量（byPair 的 preview 收敛——会话键即桶键） */
+  /** 按会话协作流量（byPair 的 preview 收敛——会话键即桶键） */
   private byConversationMap = new Map<string, UsageAggregate>();
   /**
    * agent × 会话键交叉聚合（byPair 数据基础）：行级 (agent, conversationId)
-   * 全量留存，查询时按会话键形态分类端点对——对桶 'a~b'（M19：直答
+   * 全量留存，查询时按会话键形态分类端点对——对桶 'a~b'（直答
    * user~x / 委托 / 自会话 a~a）、迁移行（conv=agent → user 对；conv=对方
    * agent → 委托对）、群（conv=gid，排除出 byPair）、独立会话（conv=sid，
    * 排除）。
@@ -277,15 +271,15 @@ export class UsageService extends Service {
   /** 日期 × (agent, 会话键) 行级留存（byDayPair 数据源；查询时经 classifyPair
    *  分类合并——与 byPair 同时态分类（服务就绪后），旧迁移行不因回放时序丢维） */
   private byDayAgentConvMap = new Map<string, { day: string; agent: string; conversationId: string; usage: UsageAggregate }>();
-  /** 会话 run 级缓存序列（KV 走势数据源，cr-231）：追加序即时间序，
-   *  内存全量留存不裁剪（RPC limit 参数取尾——载荷体积见 cr-231 基准） */
+  /** 会话 run 级缓存序列（KV 走势数据源）：追加序即时间序，
+   *  内存全量留存不裁剪（RPC limit 参数取尾） */
   private timelineMap = new Map<string, UsageTimelinePoint[]>();
-  /** 运行中 run 的临时步流（KV 走势实时性，cr-251）：after-step 即写，
+  /** 运行中 run 的临时步流（KV 走势实时性）：after-step 即写，
    *  conversationTimeline 查询拼接尾段；after-run 正式记账后清空（正式 timeline
-   *  接管）。进程崩溃丢失——与现状一致（那部分本来就没落盘）。 */
+   *  接管）。进程崩溃丢失——那部分本来就没落盘。 */
   private pendingTimelineMap = new Map<string, Array<{ ts: number; hit: number; miss: number; prompt?: number }>>();
-  /** 已入账 run 身份集（cr-2021 审计面幂等的持证面，键 = agent + runId）：回放
-   *  收集 + reportMeter 入账登记；无 runId 行（主线 after-run / cr-1904 前存量）
+  /** 已入账 run 身份集（审计面幂等的持证面，键 = agent + runId）：回放
+   *  收集 + reportMeter 入账登记；无 runId 行（主线 after-run / 存量行）
    *  不入集。量级 = 带 runId 的流水行数（单机每日百级），不裁剪。
    *  键必须含 agent——runId 跨 agent 不唯一：群扇出同一条群消息派生的 run-g-*
    *  由各成员壳共享（各自跑 run 各自计量），归档 run 按毫秒派生也会跨 agent
@@ -297,19 +291,19 @@ export class UsageService extends Service {
     this.dataRoot = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data');
     this.usageDir = path.join(this.dataRoot, 'usage');
     this.tz = resolveTimezone(options.tz);
-    this.replayAuditFiles(); // M15：持久聚合回读（重启不丢看板）
+    this.replayAuditFiles(); // 持久聚合回读（重启不丢看板）
 
     this.ctx.on('loop/after-run', (request, result) => {
       const conv = request.conversationId ?? request.agent ?? '(anonymous)';
-      // 机制标记 run（bench 评测等 M20 三不）不记账：其步级缓存已进 pending
+      // 机制标记 run（bench 评测等）不记账：其步级缓存已进 pending
       //（after-step 不识别 run 语义）——一并清理，避免残留重复段。
       if (isArchiveReviewRun(request.meta)) {
         this.pendingTimelineMap.delete(conv);
         return;
       }
       try {
-        // 归档整理轮（cr-1189 V3 走普通 deliver + meta.origin='archive'）随成因
-        // 入账（cr-1751）：累加轨记、覆盖轨 / KV 轨不记——record 内分流
+        // 归档整理轮（走普通 deliver + meta.origin='archive'）随成因
+        // 入账：累加轨记、覆盖轨 / KV 轨不记——record 内分流
         this.record(
           request.agent ?? '(anonymous)',
           request.model,
@@ -317,14 +311,14 @@ export class UsageService extends Service {
           result,
           typeof request.meta?.origin === 'string' ? request.meta.origin : undefined,
         );
-        // 正式 timeline 已接管（record 内写入；整理轮不写 timeline）——清 pending，下轮查询不再拼接本轮步
+        // timeline 由 record 写入（整理轮不写）——清掉 pending 步流，下轮查询只读 timeline
         this.pendingTimelineMap.delete(conv);
       } catch (err: unknown) {
         this.ctx.logger.warn(`[usage] 记账失败: ${String(err)}`);
       }
     }, { description: '用量双轨记账（覆盖轨/累计轨）' });
 
-    // KV 走势实时性（cr-251）：步收束即写 pending，不再等整轮
+    // KV 走势实时性：步收束即写 pending，不等整轮
     // run 收束。只关心缓存字段（其余聚合仍由 after-run 单点入账）；
     // 归档整理 run 的步也会到达（它们仍是真实 LLM 调用，缓存率不因 run
     // 语义失真）但不落盘——与 after-run 不记账整理 run 的口径一致。
@@ -340,7 +334,7 @@ export class UsageService extends Service {
     }, { description: 'KV 走势临时步流（after-run 记账后接管）' });
   }
 
-  /** 运行中 run 的步级缓存入账（cr-760：壳 usage-step 信消费口——宿主进程
+  /** 运行中 run 的步级缓存入账（壳 usage-step 信消费口——宿主进程
    *  无 loop 事件源，主线 pendingTimelineMap 的 after-step 通道在此空转，
    *  实时步流经事件信到达）。与 loop/after-step 订阅同款写入（无判重——
    *  conversationTimeline 拼接时 ts 严格大于判重防步级信与收束信双计）。 */
@@ -351,7 +345,7 @@ export class UsageService extends Service {
       this.pendingTimelineMap.set(conversationId, pending);
     }
     pending.push(step);
-    // cr-1838：步级 prompt 推送——TokenGauge run 中读数的数据拥有者信号（本步
+    // 步级 prompt 推送——TokenGauge run 中读数的数据拥有者信号（本步
     // 请求真实上下文）。无 prompt 的步不发（帧对派生面无用）。
     if (step.prompt !== undefined) {
       this.ctx.emit('usage/reported', { subject: 'usage-step', conversationId, prompt: step.prompt, ts: step.ts });
@@ -359,15 +353,16 @@ export class UsageService extends Service {
   }
 
   /**
-   * 外部计量入账（cr-538 additive——preview 宿主 usage 行消费事件信入口）：
+   * 外部计量入账（宿主 usage 行消费事件信入口）：
    * 与 loop/after-run 订阅共用 mergeIntoMaps + 审计流水单源。主线行为
    * 零变化（无调用方时零效果）。
    *
-   * 按 (agent, runId) 幂等（cr-2021）：同 run 的计量有两条到达路径——壳
+   * 按 (agent, runId) 幂等：同 run 的计量有两条到达路径——壳
    * usage-run 帧（带 stepCache）与宿主 boot 对账回填（账本事实源）；run-end
-   * 落账到帧送达之间在途的 run 在 boot 快照上与真丢失不可分，曾致审计流水
-   * 双行（ISSUE-51）。入账口单点持证：已入账身份再次到达直接拒绝（不进聚合 /
-   * 不写流水 / 不发帧），返回是否入账。回放同款去重——存量重复行在聚合面修正。
+   * 落账到帧送达之间在途的 run 在 boot 快照上与真丢失不可分，两条路径会把
+   * 同一 run 记成审计流水双行。入账口单点持证：已入账身份再次到达直接拒绝
+   * （不进聚合 / 不写流水 / 不发帧），返回是否入账。回放同款去重——存量重复行
+   * 在聚合面修正。
    */
   reportMeter(meter: {
     agent: string;
@@ -375,7 +370,7 @@ export class UsageService extends Service {
     finish: string;
     usage: LoopRunUsage;
     conversationId?: string;
-    /** run 成因（cr-1751：'archive' = 归档整理轮——累加轨记、覆盖轨 / KV 轨不记；缺席 = 普通 run） */
+    /** run 成因（'archive' = 归档整理轮——累加轨记、覆盖轨 / KV 轨不记；缺席 = 普通 run） */
     origin?: string;
     runId?: string;
     stepCache?: Array<{ ts: number; hit: number; miss: number; prompt?: number }>;
@@ -396,11 +391,11 @@ export class UsageService extends Service {
     };
     this.mergeIntoMaps(meter.agent, meter.model, meter.conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, meter.usage, meter.origin);
     // 正式 timeline 已接管 / 整理轮 pending 出清——清 pending（主线 loop/after-run
-    // 订阅同款；宿主进程无 loop 事件，事件信形态的清理归此入口，cr-760）
+    // 订阅同款；宿主进程无 loop 事件，事件信形态的清理归此入口）
     this.pendingTimelineMap.delete(meter.conversationId ?? meter.agent);
-    // cr-1838：覆盖轨更新通知（普通 run）——TokenGauge 收束后重取的数据拥有者
-    // 信号，取代前端按 run/settled 帧猜测「计量已落账」（信经邮局异步入账、
-    // 收束帧先到——旧链 800ms 双拍跨竞态）。整理轮覆盖轨不变不发（归档面自有
+    // 覆盖轨更新通知（普通 run）——TokenGauge 收束后重取的数据拥有者
+    // 信号（不靠 run/settled 帧猜「计量已落账」——信经邮局异步入账、收束帧
+    // 先到，按帧猜测会跨竞态）。整理轮覆盖轨不变不发（归档面自有
     // archive/completed）；对账回填（timestamp = 账本时间）是历史补录，不是
     // 「此刻入账」，同样不发。发射点在内存聚合之后——前端收到帧即重取必见新 P。
     if (meter.origin !== ARCHIVE_RUN_ORIGIN && meter.timestamp === undefined) {
@@ -425,7 +420,7 @@ export class UsageService extends Service {
     return true;
   }
 
-  /** run 准入（cr-2021 幂等持证面单点——reportMeter 与回放共用；键含 agent，
+  /** run 准入（幂等持证面单点——reportMeter 与回放共用；键含 agent，
    *  见 recordedRunIds）：首次到达登记放行，同 agent 同 runId 重复到达拒绝；
    *  无 runId（主线 after-run / 存量行）不持证恒放行 */
   private admitRun(agent: string, runId: string | undefined): boolean {
@@ -444,7 +439,7 @@ export class UsageService extends Service {
     result: LoopRunResult,
     origin?: string,
   ): void {
-    // 步级缓存摘要（cr-232 走势粒度）：仅含缓存字段——usage 无缓存数据的
+    // 步级缓存摘要（走势粒度）：仅含缓存字段——usage 无缓存数据的
     // 步不入（走势点 = 「有计量的步」序列）；全 run 无步数据 → 不写键（旧
     // 流水行同形态，回放/实时同一回退路径）
     const stepCache = result.steps
@@ -453,7 +448,7 @@ export class UsageService extends Service {
         ts: s.ts ?? Date.now(),
         hit: s.usage!.cacheHit ?? 0,
         miss: s.usage!.cacheMiss ?? 0,
-        // 本步真实上下文体积（cr-761 实时占用——与壳侧 usage 信同形）
+        // 本步真实上下文体积（实时占用——与壳侧 usage 信同形）
         prompt: s.usage!.prompt,
       }));
     const line: UsageAuditLine = {
@@ -480,9 +475,9 @@ export class UsageService extends Service {
     }
   }
 
-  /** 八维聚合入账（record 与 replayAuditFiles 共用单源——新增维度两边不再走散）。
+  /** 八维聚合入账（record 与 replayAuditFiles 共用单源——新增维度只改一处）。
    *  origin=archive（归档整理轮）只进累加轨：覆盖轨与 KV timeline 不写——
-   *  整理轮的巨型上下文不代表会话占用（cr-1398），但 token 是真实计费事实（cr-1751） */
+   *  整理轮的巨型上下文不代表会话占用，但 token 是真实计费事实 */
   private mergeIntoMaps(
     agent: string,
     model: string,
@@ -499,7 +494,7 @@ export class UsageService extends Service {
     const conv = conversationId ?? agent;
     mergeAggregate(this.bucket(this.byConversationMap, conv), usage, track);
     if (!track.archive) {
-      // 会话 run 级缓存序列（KV 走势数据源，cr-231；cr-232 步级行随行携带）
+      // 会话 run 级缓存序列（KV 走势数据源；步级行随行携带）
       this.bucketTimeline(conv).push({
         timestamp,
         cacheHit: usage.cacheHit ?? 0,
@@ -554,7 +549,7 @@ export class UsageService extends Service {
         if (!row.trim()) continue;
         const line = parseAuditLine(row);
         if (!line) continue;
-        // 同 agent 同 runId 多行只取首行（cr-2021 入账口幂等前的存量重复——ISSUE-51）
+        // 同 agent 同 runId 多行只取首行（入账口幂等前的存量重复）
         if (!this.admitRun(line.agent, line.runId)) continue;
         this.mergeIntoMaps(line.agent, line.model, line.conversationId, dayKeyOf(line, this.tz), line.timestamp, line.stepCache, line.usage, line.origin);
         replayed++;
@@ -607,7 +602,7 @@ export class UsageService extends Service {
     return Object.fromEntries([...this.byModelMap].map(([k, v]) => [k, { ...v }]));
   }
 
-  /** 按日聚合（M15；date 升序快照拷贝） */
+  /** 按日聚合（date 升序快照拷贝） */
   byDay(): UsageDayAggregate[] {
     return [...this.byDayMap.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
@@ -624,7 +619,7 @@ export class UsageService extends Service {
       .sort((a, b) => a.date.localeCompare(b.date) || a.model.localeCompare(b.model));
   }
 
-  /** 按日 × 小时交叉聚合（负载热力图，cr-1570；date 升序、hour 升序快照拷贝） */
+  /** 按日 × 小时交叉聚合（负载热力图；date 升序、hour 升序快照拷贝） */
   byDayHour(): UsageDayHourAggregate[] {
     return [...this.byDayHourMap.entries()]
       .map(([key, v]) => {
@@ -651,23 +646,22 @@ export class UsageService extends Service {
     return [...merged.values()].sort((x, y) => x.date.localeCompare(y.date) || y.total - x.total);
   }
 
-  /** 按会话聚合（M17-F 弦图数据源；byPair 的 preview 收敛） */
+  /** 按会话聚合（弦图数据源；byPair 的 preview 收敛） */
   byConversation(): Record<string, UsageAggregate> {
     return Object.fromEntries([...this.byConversationMap].map(([k, v]) => [k, { ...v }]));
   }
 
-  /** 单会话聚合桶（cr-1838：session/tokens 仪表热面按键直取——byConversation
+  /** 单会话聚合桶（session/tokens 仪表热面按键直取——byConversation
    *  是看板的全表快照，取一个键不该付全表拷贝）。未入账 = undefined。 */
   conversationOf(conversationId: string): UsageAggregate | undefined {
     const v = this.byConversationMap.get(conversationId);
     return v === undefined ? undefined : { ...v };
   }
 
-  /** 会话缓存走势序列（KV 走势数据源，cr-231；cr-232 步粒度、cr-236 全量、
-   *  cr-251 实时）：每点 = 一次有计量的 LLM 调用（步）；无 stepCache 的
-   *  旧 run 回退合计单点；运行中 run 的步拼接尾段（ts 晚于正式尾的
+  /** 会话缓存走势序列（KV 走势数据源）：每点 = 一次有计量的 LLM 调用（步）；
+   *  无 stepCache 的旧 run 回退合计单点；运行中 run 的步拼接尾段（ts 晚于正式尾的
    *  pending 步——严格大于判重：正式记账与 pending 清理间的窗口内两者短暂并存，同
-   *  ts 不重复拉入）。时间升序全量返回。cr-1991：每点附 run 序号（时间线内
+   *  ts 不重复拉入）。时间升序全量返回。每点附 run 序号（时间线内
    *  第几轮——消费方画 run 分界 / 识别每轮首请求）；运行中尾段 = 已记账 run 数。 */
   conversationTimeline(conversationId: string): Array<{ ts: number; hit: number; miss: number; prompt?: number; run: number }> {
     const rows = this.timelineMap.get(conversationId);
@@ -675,7 +669,7 @@ export class UsageService extends Service {
     if ((!rows || rows.length === 0) && (!pending || pending.length === 0)) return [];
     const steps: Array<{ ts: number; hit: number; miss: number; prompt?: number; run: number }> = [];
     let lastTs = 0;
-    // cr-1991：每点带 run 序号（本会话时间线内的第几轮——消费方据此画 run 分界、
+    // 每点带 run 序号（本会话时间线内的第几轮——消费方据此画 run 分界、
     // 精确识别每轮首请求〔冷启动归因〕；旧宿主无此键 = 消费方回落逐点命中率判）
     const runCount = rows?.length ?? 0;
     for (let r = 0; r < runCount; r++) {
@@ -701,7 +695,7 @@ export class UsageService extends Service {
   }
 
   /**
-   * 会话键 → 端点对分类（byPair/byDayPair 单源，M19 对键统一解析）：
+   * 会话键 → 端点对分类（byPair/byDayPair 单源，对键统一解析）：
    *   · conv = 'a~b'（对桶：直答 user~x / 委托 a~b / 自会话 a~a）
    *                               → (a, b)          端点对
    *   · conv === agent            → ('user', agent)  迁移行兜底（旧 agentId 桶）
@@ -709,7 +703,7 @@ export class UsageService extends Service {
    *                               → (agent, conv)    agent⇄agent（历史数据）
    *   · conv = 群 gid / 独立会话 sid → 不进端点对（弦图是端点对视图；
    *     群用量见 byConversation）
-   * user 是普通端点（M19）——是否在弦图里显示 user 轴由视图层选择
+   * user 是普通端点——是否在弦图里显示 user 轴由视图层选择
    * （TokenUsage 的过滤是纯视图选择，非特判）。agents/group 经 ctx.get
    * 可选解析（查询时服务已就绪；缺行 = 未知名不进端点对，宁可少不可错挂）。
    * 返回规范序 [a, b]（a ≤ b），非对桶行返回 undefined。
@@ -721,7 +715,7 @@ export class UsageService extends Service {
     let b: string | undefined;
     const s = conversationId !== undefined ? parseKey(conversationId) : undefined;
     if (s?.shape === 'pair') {
-      // 对桶统一解析（M19）：user 只是端点之一，不再排除
+      // 对桶统一解析：user 只是端点之一
       [a, b] = [s.left, s.right];
     } else if (conversationId === agent) {
       // 迁移行兜底：旧 agentId 桶（user⇄agent 1v1 时代的键）
@@ -731,9 +725,9 @@ export class UsageService extends Service {
       // 迁移行兜底：旧委托行（counterpart 落在 conversationId）
       [a, b] = [agent, conversationId].sort();
     } else if (conversationId !== undefined && this.viewerSessionExists(conversationId)) {
-      // 8.9 D4 端点轴：直答/独立会话记账键 = UUID，端点信息不在键里——
+      // 端点轴：直答/独立会话记账键 = UUID，端点信息不在键里——
       // viewer 投影在场（<root>/viewer/sessions/<id>/）= user 是会话一端的
-      // 物理证据（D4 布局契约：viewer 投影只在 user 在场时建立）→ user⇄承载
+      // 物理证据（viewer 投影只在 user 在场时建立）→ user⇄承载
       // agent。无投影（子 Agent 内部会话等）不进端点对。
       a = 'user';
       b = agent;
@@ -763,10 +757,9 @@ export class UsageService extends Service {
   }
 
   /**
-   * 自会话成本观测（P5）：对角线桶（conv = 'a~a'，机制驱动的运行日志）
+   * 自会话成本观测：对角线桶（conv = 'a~a'，机制驱动的运行日志）
    * 的用量聚合 + 占比。动机：自会话是纯机制成本（timer/job-wakeup 唤醒），
-   * 无用户交互对冲——news 实测单桶吃掉全项目 42.6% prompt tokens，
-   * 该数字应直接可见而非埋在流水里考古。
+   * 无用户交互对冲——其占比应直接可见，而非埋在流水里考古。
    */
   bySelfSession(): {
     /** 各自会话桶聚合（键 = agentId；仅对角线桶） */
@@ -823,7 +816,7 @@ declare module '@agentchat/cordis' {
 }
 
 export const name = 'ac-usage';
-// ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
+// ── 扩展自述（注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
 //    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {

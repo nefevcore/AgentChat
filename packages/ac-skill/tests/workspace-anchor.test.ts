@@ -1,8 +1,7 @@
 // ============================================================
-// ac-skill/tests/workspace-anchor.test.ts —— cr-865
-//   子 Agent 工作区技能可见性：workspaceOf 挂载 miss 时回落
-//   settings.security.workdir 锚点（spawn 快照层——子会话键是
-//   agent⇄agent 对桶，singles 记录结构上到不了，cr-758 同因）。
+// ac-skill/tests/workspace-anchor.test.ts —— 工作区技能可见性锚点回落
+//   子 Agent 的会话键是 agent⇄agent 对桶，singles 记录结构上到不了 ——
+//   workspaceOf 挂载 miss 时回落 settings.security.workdir 锚点（spawn 快照层）。
 //   层序与 sandboxWorkdir 同源：挂载 > 显式 workdir > files/<id>。
 //   另覆盖 load_skill 空目录错误信息的三源空态提示。
 // ============================================================
@@ -62,7 +61,7 @@ async function boot(opts: { mounted: string | null; security?: unknown }) {
   for (const [plugin, config] of [
     [toolsRow, undefined],
     [llmRow, undefined],
-    [agentLoopRow, undefined], // cr-881：skill 行段注册面 inject ['agentLoop']
+    [agentLoopRow, undefined], // loop 行：技能行 before-run / before-step 事件的宿主
     [wsRow(opts.mounted), undefined],
     [agentsRowStub(opts.security ?? {}), undefined],
     [skillRow, { root: tmpDir('data') }],
@@ -84,7 +83,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('cr-865 workdir 锚点回落（子 Agent 工作区技能可见性）', () => {
+describe('workdir 锚点回落（子 Agent 工作区技能可见性）', () => {
   it('挂载 miss + workdir 锚点在场 → 工作区组扫锚点目录（子 Agent 继承父挂载工作区技能）', async () => {
     const ws = tmpDir('ws');
     mkSkill(path.join(ws, '.dsh', 'skills'), 'agentchat-dev');
@@ -107,7 +106,7 @@ describe('cr-865 workdir 锚点回落（子 Agent 工作区技能可见性）', 
     expect(view.workspace.map((g) => g.skills.map((s) => s.name))).toEqual([['mounted-skill']]);
   });
 
-  it('load_skill 三源皆空 → 错误信息含三源空态提示（不再是裸「不存在」）', async () => {
+  it('load_skill 三源皆空 → 错误信息含三源空态提示（不是裸「不存在」）', async () => {
     const { ctx } = await boot({ mounted: null, security: {} });
     let err = '';
     try { ctx.skills['loadSkill']('agentchat-dev', 'sub-x', 'parent~sub-x'); } catch (e) { err = e instanceof Error ? e.message : String(e); }

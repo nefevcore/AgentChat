@@ -42,7 +42,7 @@ async function boot(root: string, tz?: string) {
               yield { delta: '好' };
               yield {
                 delta: '',
-                stopReason: 'stop', // 步级停因（cr-1619：原误写成 run 级词 completed）
+                stopReason: 'stop', // 步级停因（不是 run 级词 completed）
                 usage: { prompt: 10, completion: 3, total: 13, cacheHit: 6, cacheMiss: 4 },
               };
             },
@@ -105,7 +105,7 @@ describe('ac-usage 双轨记账', () => {
     expect(dm[0]).toMatchObject({ model: 'mock-1', runs: 2, prompt: 20 });
     expect(dm[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    // 日 × 小时交叉聚合（负载热力图，cr-1570）：同日同小时两 run 合并；ΣbyDayHour = byDay
+    // 日 × 小时交叉聚合（负载热力图）：同日同小时两 run 合并；ΣbyDayHour = byDay
     const dh = ctx.usage.byDayHour();
     expect(dh).toHaveLength(1);
     expect(dh[0]).toMatchObject({ runs: 2, prompt: 20, total: 26 });
@@ -138,7 +138,7 @@ describe('ac-usage 双轨记账', () => {
     expect(ctx.usage.byAgent()['(anonymous)'].runs).toBe(1);
   });
 
-  it('不落盘（M20）：meta[archive-review] 标记的整理 run 不记账不入流水', async () => {
+  it('不落盘：meta[archive-review] 标记的整理 run 不记账不入流水', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     // 普通 run 1 次 + 归档整理 run（带标记）1 次 → 只有普通 run 入账
@@ -198,7 +198,7 @@ describe('ac-usage byPair（端点对分类）', () => {
     // ④ 群 gid / 未知名（singles sid）：不进端点对
     await ctx.agentLoop.run({ agent: 'alpha', model: 'mock-1', messages: [{ role: 'user', content: 'q' }], conversationId: 'g-111' });
     await ctx.agentLoop.run({ agent: 'alpha', model: 'mock-1', messages: [{ role: 'user', content: 'q' }], conversationId: 'sid-uuid' });
-    // ⑤ 8.9 D4 端点轴：UUID 记账键——viewer 投影在场 = user 是会话一端
+    // ⑤ 端点轴：UUID 记账键——viewer 投影在场 = user 是会话一端
     //    （直答/独立会话）→ user⇄承载 agent；无投影（子 Agent 内部）不进
     const sid = '01a17121-9d98-7f58-9d0a-0c5f7381fdf9';
     fs.mkdirSync(path.join(root, 'viewer', 'sessions', sid), { recursive: true });
@@ -265,7 +265,7 @@ describe('ac-usage byPair（端点对分类）', () => {
   });
 });
 
-describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232）', () => {
+describe('ac-usage conversationTimeline（KV 缓存走势数据源）', () => {
   it('步级缓存序列：每 run 单步各成点 + limit 取尾 + 快照拷贝', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
@@ -276,18 +276,18 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(tl).toHaveLength(3); // 每 run 1 步（mock usage: hit 6 / miss 4）
     expect(tl[0]).toMatchObject({ hit: 6, miss: 4 });
     expect(tl[0].ts).toBeGreaterThan(0); // 步收束 ts
-    expect(tl.map((p) => p.run)).toEqual([0, 1, 2]); // cr-1991：run 序号按记账轮次递增
+    expect(tl.map((p) => p.run)).toEqual([0, 1, 2]); // run 序号按记账轮次递增
     // 升序（追加序即时间序）
     expect(tl[1].ts >= tl[0].ts).toBe(true);
     expect(tl[2].ts >= tl[1].ts).toBe(true);
-    // 全量返回（cr-236：limit 裁剪退役——快照拷贝断言换全量口径）
+    // 全量返回（不按 limit 裁剪；快照拷贝断言）
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(3);
     // 快照拷贝：外部改返回行不影响内部留存
     tl[0].hit = 999;
     expect(ctx.usage.conversationTimeline('a~user')[0].hit).toBe(6);
   });
 
-  it('cr-1838：usage/reported 入账通知——步级带 prompt 才发、收束普通 run 发、整理轮 / 回填不发；conversationOf 单键直取', async () => {
+  it('usage/reported 入账通知——步级带 prompt 才发、收束普通 run 发、整理轮 / 回填不发；conversationOf 单键直取', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const seen: Array<Record<string, unknown>> = [];
@@ -310,7 +310,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationOf('ghost')).toBeUndefined();
   });
 
-  it('cr-2021 入账口按 runId 幂等（ISSUE-51）：同 run 二次到达（对账回填 × 在途帧）拒重——不进聚合 / 不写流水 / 不发帧；回放同 runId 重复行只取首行', async () => {
+  it('入账口按 runId 幂等：同 run 二次到达（对账回填 × 在途帧）拒重——不进聚合 / 不写流水 / 不发帧；回放同 runId 重复行只取首行', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const seen: Array<Record<string, unknown>> = [];
@@ -332,7 +332,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationOf('b~user')!.runs).toBe(2);
     const auditFile = path.join(root, 'usage', fs.readdirSync(path.join(root, 'usage'))[0]);
     expect(fs.readFileSync(auditFile, 'utf-8').trim().split('\n')).toHaveLength(4);
-    // 回放去重：追加同 runId 的存量重复行（ISSUE-51 形态——回填行 + 帧行）→ 二次 boot 聚合只计首行
+    // 回放去重：追加同 runId 的存量重复行（回填行 + 帧行）→ 二次 boot 聚合只计首行
     fs.appendFileSync(auditFile, JSON.stringify(meter({ runId: 'run-x', timestamp: '2026-12-21T14:36:22.305Z' })) + '\n');
     const again = await boot(root);
     expect(again.ctx.usage.conversationOf('b~user')!.runs).toBe(2);
@@ -342,7 +342,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(again.ctx.usage.conversationOf('g~d')!.runs).toBe(1);
   });
 
-  it('reportStepPending：事件信形态的运行中步流入账（cr-760 宿主面）+ reportMeter 接管清理', async () => {
+  it('reportStepPending：事件信形态的运行中步流入账（宿主面）+ reportMeter 接管清理', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     // 宿主进程无 loop 事件源——壳步级信经 usage-row 调 reportStepPending
@@ -361,7 +361,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(tl).toHaveLength(2); // 正式记账后仍 2 点（pending 未双计）
   });
 
-  it('运行中 run 实时可见（cr-251）：after-step 写 pending，after-run 记账后接管不重复', async () => {
+  it('运行中 run 实时可见：after-step 写 pending，after-run 记账后接管不重复', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     // run 进行中：两步已收束、run 未收束（不 emit after-run）
@@ -398,18 +398,18 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(0);
   });
 
-  it('cr-1751：V3 整理轮（meta.origin=archive）累加轨入账、覆盖轨 / KV 轨不记、pending 出清；流水带 origin 且回放同口径', async () => {
+  it('整理轮（meta.origin=archive）累加轨入账、覆盖轨 / KV 轨不记、pending 出清；流水带 origin 且回放同口径', async () => {
     const root = tmpRoot();
     {
       const { ctx } = await boot(root);
       // 普通 run 先锚定覆盖轨（mock 步 usage：prompt 10 / hit 6 / miss 4）
       await ctx.agentLoop.run({ agent: 'a', model: 'mock-1', conversationId: 'a~user', messages: [{ role: 'user', content: 'q' }] });
-      // 整理轮步级实时段进 pending，收束时带 meta.origin=archive（cr-1189 V3 走普通 deliver）
+      // 整理轮步级实时段进 pending，收束时带 meta.origin=archive（走普通 deliver）
       ctx.emit('loop/after-step', 'a', { text: '', toolCalls: [], toolResults: [], usage: { prompt: 720_000, completion: 1, cacheHit: 700_000, cacheMiss: 20_000 }, ts: Date.now() } as never, { conversationId: 'a~user' } as never);
       ctx.emit('loop/after-run', { agent: 'a', model: 'mock-1', conversationId: 'a~user', sender: 'a', source: 'event', meta: { origin: 'archive' }, messages: [] } as never, {
         steps: [], text: '总结已提交', finish: 'completed', usage: { prompt: 720_000, completion: 1, promptAccumulated: 1_436_000, steps: 2 },
       } as never);
-      // 累加轨计入（真实计费事实）；覆盖轨停在普通 run 的 prompt 10（cr-1398 守卫语义收窄到此）
+      // 累加轨计入（真实计费事实）；覆盖轨停在普通 run 的 prompt 10（守卫只挡整理轮改覆盖轨）
       expect(ctx.usage.byConversation()['a~user']).toMatchObject({ runs: 2, prompt: 1_436_010, completion: 4, archiveRuns: 1, archiveTokens: 1_436_001, lastContextPrompt: 10 });
       expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(1); // 整理轮步不进 KV 轨、pending 已清
       expect(ctx.usage.byDay()[0]).toMatchObject({ runs: 2, archiveRuns: 1, archiveTokens: 1_436_001 });
@@ -430,13 +430,13 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.conversationTimeline('a~user')).toHaveLength(1);
   });
 
-  it('cr-1751：日 / 小时桶按展示时区墙钟切分（UTC 16:30 = 北京次日 00:30）；流水文件名仍 UTC 日', async () => {
+  it('日 / 小时桶按展示时区墙钟切分（UTC 16:30 = 北京次日 00:30）；流水文件名仍 UTC 日', async () => {
     const root = tmpRoot();
     {
       const { ctx } = await boot(root, 'Asia/Shanghai');
       ctx.usage.reportMeter({ agent: 'a', model: 'm', finish: 'completed', conversationId: 'a~user', timestamp: '2026-12-13T16:30:00.000Z', usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 1 } });
       expect(ctx.usage.byDay().map((d) => d.date)).toEqual(['2026-12-14']);
-      expect(ctx.usage.byDayHour()[0]).toMatchObject({ date: '2026-12-14', hour: 0 }); // 日与小时同 tz（此前小时走进程本地）
+      expect(ctx.usage.byDayHour()[0]).toMatchObject({ date: '2026-12-14', hour: 0 }); // 日与小时同 tz
       expect(ctx.usage.byDayModel()[0].date).toBe('2026-12-14');
       expect(ctx.usage.byDayPair()[0].date).toBe('2026-12-14');
       // 存储口径不变：文件名 = UTC 日切片
@@ -450,9 +450,9 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(ctx.usage.byDayHour()[0].hour).toBe(0);
   });
 
-  it('旧流水行（无 stepCache）回退 run 合计单点（cr-232 兼容）', async () => {
+  it('旧流水行（无 stepCache）回退 run 合计单点', async () => {
     const root = tmpRoot();
-    // 手写旧形态流水：usage 带 cacheHit/miss、无 stepCache 键
+    // 手写无 stepCache 键的流水：usage 带 cacheHit/miss
     fs.mkdirSync(path.join(root, 'usage'), { recursive: true });
     fs.writeFileSync(path.join(root, 'usage', 'usage-2026-10-05.jsonl'), [
       JSON.stringify({ timestamp: '2026-10-05T10:00:00.000Z', agent: 'a', model: 'm', finish: 'completed', usage: { prompt: 1000, completion: 5, promptAccumulated: 1000, cacheHit: 800, cacheMiss: 200, steps: 1 }, conversationId: 'a~user' }),
@@ -465,7 +465,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
     expect(tl[0].ts).toBe(Date.parse('2026-10-05T10:00:00.000Z')); // ts 用 run 时间戳
   });
 
-  it('归档整理 run 不入 timeline（M20 同款）+ 无数据会话空数组 + 回放重建', async () => {
+  it('归档整理 run 不入 timeline + 无数据会话空数组 + 回放重建', async () => {
     const root = tmpRoot();
     {
       const { ctx } = await boot(root);
@@ -490,7 +490,7 @@ describe('ac-usage conversationTimeline（KV 缓存走势数据源，cr-231/232�
   });
 });
 
-describe('ac-usage bySelfSession（自会话成本观测，P5）', () => {
+describe('ac-usage bySelfSession（自会话成本观测）', () => {
   it('对角线桶聚合 + 占比：非对角线对桶计入分母不进分子；群/sid 不计', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);

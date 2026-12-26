@@ -1,8 +1,7 @@
 // ============================================================
-// judge-gate.ts —— 判定者门控 + 热切换 resync（cr-1438 立形于 inbound-face；
-// cr-2015 alerts-face 同形复制；cr-2035 并源）
+// judge-gate.ts —— 判定者门控 + 热切换 resync
 //
-// 判定者是 inbound.reception 的一个职位（cr-1899）：契约里按它门控的工具 / 段
+// 判定者是 inbound.reception 的一个职位：契约里按它门控的工具 / 段
 // 持有同一个 gate 对象；config/changed 时重算判定者集——变了就地改字段（契约
 // 持有方立即可见）并让 host-face registry 重写契约 + 广播 invalidate，壳侧
 // 重 discover；没变不重同步（config 写入频繁，判定者不常变）。

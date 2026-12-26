@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // ============================================================
-// client/AuxSidebarHost.vue —— aux-sidebar 区域宿主（2026-09-11 区域构造对齐·层级
-// 修正：aux-sidebar 席位 = 辅助侧边栏（第四区域本身）——与 ActivityBarHost/
-// MainViewHost 同构，壳的每个区域 = 一个席位，宿主只是解析渲染面）
+// client/AuxSidebarHost.vue —— aux-sidebar 区域宿主（aux-sidebar 席位 =
+// 辅助侧边栏第四区域本身）——与 ActivityBarHost / MainViewHost 同构，
+// 壳的每个区域 = 一个席位，宿主只是解析渲染面。
 //
-// 会话区重构（二轮·辅助活动栏形态）：
 //   · 区域 = [当选选区面板列][辅助活动栏列]（AuxActivityBar——右侧的
 //     活动栏同构物：常规布局列、占位不覆盖、常驻可见；各选区 rail
 //     资产同级按钮，点非当选区展开 / 当选且展开时二次点击收起）；
@@ -15,15 +14,14 @@
 //     内在于选举，壳不残废）；available 谓词不合格的选区不出现在
 //     辅助活动栏。
 //
-// 生命周期：选区缺省 volatile（区域收起即卸载——树体轻无保活诉求；
-// keepAlive 旗标留作未来重选区扩展位）。多根平铺（零包裹 D23-A）：
-// ResizeHandle + 面板列 + 辅助活动栏列 = app-layout 行的三个 flex 子项。
+// 生命周期：选区缺省 volatile（区域收起即卸载）；keepAlive 旗标留作
+// 未来重选区扩展位。多根平铺（零包裹）：ResizeHandle + 面板列 +
+// 辅助活动栏列 = app-layout 行的三个 flex 子项。
 //
-// 窄屏形态（cr-30 Phase②）：右侧栏在手机上无立足之地，改**全屏 Sheet**
-// 承载当选选区面板（webui-kit Sheet 原语——同一选区注册面零改动，只换
-// 壳的排布）；辅助活动栏不渲染（入口归 MobileMoreSheet「面板」区，该区
-// 列 auxSidebarRailDefs 全量），返回键/关闭钮收起。宽度由 ui.auxPaneStyle
-// 单源给（窄屏 100%）——此前选区宿主自绑 ui.auxWidth 会在全屏里撑破。
+// 窄屏形态：改**全屏 Sheet** 承载当选选区面板（同一选区注册面零改动，
+// 只换壳的排布）；辅助活动栏不渲染（入口归 MobileMoreSheet「面板」区），
+// 返回键/关闭钮收起。宽度由 ui.auxPaneStyle 单源给（窄屏 100%）——选区
+// 宿主不自绑 ui.auxWidth（会在全屏里撑破）。
 // ============================================================
 import { computed, inject, onBeforeUnmount, reactive, watchEffect } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -44,7 +42,7 @@ const isNarrow = computed(() => ui.narrow);
 /** Sheet 标题（选区 rail 文案单源；无 rail 回落 id） */
 const sheetTitle = computed(() => winner.value?.rail?.title ?? winner.value?.id ?? '');
 
-// 返回键消费（cr-30）：窄屏全屏 Sheet 开着时消费返回（关 Sheet，不退后台；
+// 返回键消费：窄屏全屏 Sheet 开着时消费返回（关 Sheet，不退后台；
 // 未开 = 不消费，交壳判定 push 页/root 层）
 const registerBack = inject<((fn: () => boolean) => () => void) | null>('registerBackConsumer', null);
 let offBack: (() => void) | null = null;
@@ -111,7 +109,7 @@ function togglePanel(def: AuxSidebarPanelDef) {
 </script>
 
 <template>
-  <!-- ── 窄屏（cr-30）：全屏 Sheet 形态 ──
+  <!-- ── 窄屏：全屏 Sheet 形态 ──
        keepAlive：Sheet 隐藏不卸载——选区 keepAlive 语义（曾当选即常驻）
        在开关之间保持（定时任务等编辑中状态不丢）。 -->
   <Sheet
@@ -131,7 +129,7 @@ function togglePanel(def: AuxSidebarPanelDef) {
   <!-- ── 宽屏：原形态（分屏把手 + 面板列 + 辅助活动栏列）── -->
   <template v-else>
     <!-- 展开态：分屏把手 + 当当选区面板（多根平铺——选区自带宽度样式/关闭按钮） -->
-    <!-- 占满态（cr-1869）：把手退场、面板列 flex:1 铺满主区宽度（主区由
+    <!-- 占满态：把手退场、面板列 flex:1 铺满主区宽度（主区由
          AppFrame v-show 让位；左活动栏 / 主栏留任）；选区面板宽度经
          ui.auxPaneStyle 给 100% -->
     <template v-if="winner && ui.auxVisible && !ui.auxMaximized">
@@ -160,7 +158,7 @@ function togglePanel(def: AuxSidebarPanelDef) {
 .aux-pane {
   display: flex; flex-shrink: 0; min-width: 0; height: 100%; overflow: hidden;
 }
-/* 占满态（cr-1869）：面板列吃掉主区宽度（右侧辅助活动栏仍在）；内部选区面板
+/* 占满态：面板列吃掉主区宽度（右侧辅助活动栏仍在）；内部选区面板
    的 width:100%（auxPaneStyle）对此定宽解析 */
 .aux-pane.maximized { flex: 1 1 0; }
 

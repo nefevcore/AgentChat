@@ -1,10 +1,8 @@
 // ============================================================
-// ac-skill/tests/inject-dedup.test.ts —— cr-1103
-//   跨 run 去重命中 v2 inject 行形态：壳内技能落账实际是 inject 事件
-//   （injectSource='skill'），recordedSkillContexts 经 session.records()
-//   统一读面（SessionShim → ledger.recordsFor 投影 source=injectSource）
-//   扫描——已注入技能不再重复登记（此前 SessionShim 缺 records 恒返 []，
-//   去重形同虚设，同技能可重复注入）。
+// ac-skill/tests/inject-dedup.test.ts —— 跨 run 去重
+//   技能落账是 inject 事件（injectSource='skill'），经 session.records()
+//   统一读面（SessionShim → ledger.recordsFor 投影 source=injectSource）扫描
+//   ——已注入技能不重复登记；版本不同或历史读面缺席则照常登记。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -94,10 +92,10 @@ function pendingSkillsOf(ctx: Context): string[] {
   return [...pending.values()].flatMap((m) => [...m.keys()].filter((k) => k !== '__injected__'));
 }
 
-describe('ac-skill 跨 run 去重（cr-1103：records 读面覆盖 v2 inject 行）', () => {
-  it('已注入技能在 inject 行形态在场 → 不再登记（去重命中）', async () => {
+describe('ac-skill 跨 run 去重（records 读面覆盖 inject 行形态）', () => {
+  it('已注入技能在 inject 行形态在场 → 不登记（去重命中）', async () => {
     const { ctx, session } = await boot();
-    // 壳内现行落账形：inject 事件（injectSource='skill'）——读面投影后
+    // 壳内落账形：inject 事件（injectSource='skill'）——读面投影后
     // source='skill'，content 仍带 <skill_content name=...> 包裹烘焙
     session.rows.set('u~a1', [{
       role: 'context', source: 'skill', injectSource: 'skill', agent_id: 'a1',
@@ -109,7 +107,7 @@ describe('ac-skill 跨 run 去重（cr-1103：records 读面覆盖 v2 inject 行
     expect(session.recorded).toHaveLength(0); // 无重复落账
   });
 
-  it('cr-1465：历史注入体版本 ≠ 磁盘当前版本 → 不算重复（登记注入，让模型拿到新正文）', async () => {
+  it('历史注入体版本 ≠ 磁盘当前版本 → 不算重复（登记注入，让模型拿到新正文）', async () => {
     const { ctx, session } = await boot();
     // 历史行是旧正文（磁盘 SKILL.md 正文为「正文」）
     session.rows.set('u~a1', [{
@@ -128,7 +126,7 @@ describe('ac-skill 跨 run 去重（cr-1103：records 读面覆盖 v2 inject 行
   });
 });
 
-describe('cr-1451 直接调用 load_skill 也登记注入（非 run_code 子调用）', () => {
+describe('直接调用 load_skill 也登记注入（非 run_code 子调用）', () => {
   it('after-execute 无 runCodeSubcall 标记 → pending 登记（注入链与子调用同形）', async () => {
     const { ctx } = await boot();
     // 直接调用形态：无 runCodeSubcall 标记（判定会话等直调面）
@@ -139,8 +137,8 @@ describe('cr-1451 直接调用 load_skill 也登记注入（非 run_code 子调�
     expect(pendingSkillsOf(ctx)).toContain('demo-skill');
   });
 });
-describe('cr-1587 同 run 多次 load_skill：增量注入（不重拼已注入技能）', () => {
-  it('load a 注入 a；再 load b 只注入 b（不重复 a）；无新增不再注入', async () => {
+describe('同 run 多次 load_skill：增量注入（不重拼已注入技能）', () => {
+  it('load a 注入 a；再 load b 只注入 b（不重复 a）；无新增不注入', async () => {
     const { ctx } = await boot();
     // 拦截 durable 注入通道：记录每次实际入队的注入体
     const loopSvc = ctx.get('agentLoop') as unknown as {
@@ -159,10 +157,10 @@ describe('cr-1587 同 run 多次 load_skill：增量注入（不重拼已注入�
     await fireBeforeStep(ctx);
     expect(injected).toHaveLength(2);
     expect(injected[1]).toContain('<skill_content name="skill-b">');
-    // 旧实现每步重拼全量 pending（a → a+b）：a 的正文会再进一次上下文
+    // 增量注入：每步重拼全量 pending（a → a+b）会让 a 的正文再进一次上下文
     expect(injected[1]).not.toContain('skill-a');
 
-    await fireBeforeStep(ctx); // 无新增技能：不再注入
+    await fireBeforeStep(ctx); // 无新增技能：不注入
     expect(injected).toHaveLength(2);
   });
   it('同 run 内正文变更后重新 load → 摘除已注入记账，新正文再注入', async () => {
@@ -177,7 +175,7 @@ describe('cr-1587 同 run 多次 load_skill：增量注入（不重拼已注入�
     await fireBeforeStep(ctx);
     expect(injected).toHaveLength(1);
 
-    // 磁盘更新（cr-1465 版本变更语义：变了就要让模型看到新正文）
+    // 磁盘更新（版本变更语义：变了就要让模型看到新正文）
     fs.writeFileSync(
       path.join(root, 'skills', 'skill-a', 'SKILL.md'),
       ['---', 'name: skill-a', 'description: skill-a 测试技能', '---', '新正文'].join('\n'),

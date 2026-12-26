@@ -1,9 +1,9 @@
 // ============================================================
-// list-models.test.ts —— 连接池可用模型清单工具（cr-2005）+ read_agent_info 自查生效模型（cr-2003）
+// list-models.test.ts —— 连接池可用模型清单工具+ read_agent_info 自查生效模型
 //   · list_models：models = name@model 全形（隐藏模型不列）；unhealthy_connections 只列 AUTH/QUOTA（不自愈类）；
 //     池空带 note；llm 行缺席 ok:false（fail-loud）
-//   · read_agent_info：model = conversation.modelRefFor（会话覆盖 > Agent 档 > 池回落）——走池缺省的会话不再恒显「(未配置)」；
-//     读面缺席回落 Agent 档原文；查他人不暴露模型面；不再带 available_models（归 list_models）
+//   · read_agent_info：model = conversation.modelRefFor（会话覆盖 > Agent 档 > 池回落）——走池缺省的会话
+//     也显真实模型名；读面缺席回落 Agent 档原文；查他人不暴露模型面；模型清单归 list_models
 // ctx 桩（context-routing.test 同形）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -32,7 +32,7 @@ const stats = () => [
   { name: 'gw', models: ['gpt-4o'], lastError: { kind: 'RATE_LIMIT', at: 1_700_000_000_000, message: 'slow down' } },
 ];
 
-describe('list_models（cr-2005）', () => {
+describe('list_models', () => {
   it('models 为 name@model 全形且隐藏模型不列；unhealthy_connections 只列 AUTH/QUOTA（RATE_LIMIT 不进）', async () => {
     const { registered } = bootCtx({ llm: { stats } });
     const r = await registered.get('list_models')!.execute({}, CALL) as Out;
@@ -40,7 +40,7 @@ describe('list_models（cr-2005）', () => {
     expect(r.output?.models).toEqual(['zai-coding-cn@glm-5.4', 'deepseek@deepseek-flash', 'gw@gpt-4o']);
     expect(r.output?.unhealthy_connections).toEqual([{ connection: 'deepseek', kind: 'AUTH', at: new Date(1_700_000_000_000).toISOString(), message: 'Authentication Fails (governor)' }]);
     expect(r.output?.note).toBeUndefined();
-    // cr-2040：连接说明只列有 description 的连接（无说明的连接不进）
+    // 连接说明只列有 description 的连接（无说明的连接不进）
     expect(r.output?.connections).toEqual([{ name: 'zai-coding-cn', description: '智谱编程套餐：主力对话与子 Agent' }]);
   });
 
@@ -58,7 +58,7 @@ describe('list_models（cr-2005）', () => {
     expect(r3.error).toContain('llm 行未装');
   });
 
-  it('cr-2008：声明了并发额度的连接进 concurrency_limits（max / inflight / queued）；未声明的连接不列、无额度连接时键缺席', async () => {
+  it('声明了并发额度的连接进 concurrency_limits（max / inflight / queued）；未声明的连接不列、无额度连接时键缺席', async () => {
     const { registered } = bootCtx({ llm: { stats: () => [
       { name: 'glm', models: ['glm-5.4'], concurrency: { max: 5, inflight: 3, queued: 2 } },
       { name: 'ds', models: ['ds-flash'] },
@@ -72,8 +72,8 @@ describe('list_models（cr-2005）', () => {
   });
 });
 
-describe('read_agent_info 自查生效模型（cr-2003；清单归 list_models）', () => {
-  it('生效模型按会话读面给 name@model；不再带 available_models / unhealthy_connections', async () => {
+describe('read_agent_info 自查生效模型（清单归 list_models）', () => {
+  it('生效模型按会话读面给 name@model；不返回 available_models / unhealthy_connections', async () => {
     const { registered } = bootCtx({ agentModel: 'agent-doc-model', modelRefFor: () => ({ provider: 'zai-coding-cn', model: 'glm-5.4' }), llm: { stats } });
     const r = await registered.get('read_agent_info')!.execute({}, CALL) as Out;
     expect(r.output?.model).toBe('zai-coding-cn@glm-5.4');
