@@ -71,6 +71,7 @@ inject 层（tier 3）：eval（awaitPromise 缺省开；js 为纯 JS）。
 | 附着 | `CdpPage.attach(client, sessionId, targetId, options)`：与 open 同一域启用链（Page/Runtime/Network/Log/DOM）；弹窗与自建页同一视口策略（后台 = 仿真视口；有界面 = `viewport:null` 跟随窗口，cr-1954），用户已开标签页恒 `viewport:null`；locale / 时区覆盖对 window.open 弹窗报 `already in effect` 视为已到位（弹窗继承 opener 的覆盖，Chromium 按 target 记该状态）；设备度量参数单源 `deviceMetricsParams`，运行时 `setViewport`（resize）同此边界；登记后 `where()` 刷 url（attach 窗口期事件未路由） |
 | tabs | 列表过滤浏览器内部页（edge:// / chrome://），按 targetId 排序确定化；`select:n` 附着 + 切换（栈内已有则提到栈顶）；`closeTab:n` 关闭 |
 | 自建 target 窗口期 | `pending` 集合 + `creating` 计数：auto-attach 对自建 target 的镜像会话延后到 `flushDeferred`，防重复附着；`adopting` 集合：attach 在途的 target 不重复附着（同一弹窗会再收到 opener 会话镜像的第二次 attachedToTarget） |
+| 起始页收编（cr-2037） | launch 自己拉起的浏览器自带一个 about:blank 起始页（cr-2022 顶掉 Edge 的 newtab）；boot 末 `setAutoAttach` 也在自建窗口期（`creating`>0）——既有 page 的会话先进 `deferred`，从中认出起始页（page / about:blank / 无 opener）按自建页同款视口附着、登记 `createdTargets` + 预备页，首个 `openPage` 消费它而非 `createTarget`（有界面 login 窗口不再多一个空白页签，headless 少一个渲染进程）；页面销毁即弃（`dropPage`）；reuse 在役浏览器 / endpoint 不收编；附着失败 = 本代照旧自建 |
 | teardown | 外接：`detachExternalBrowser(client, ours)` 只收 `createdTargets`（含弹窗）——用户自己开的页不动 |
 
 ### 3.4 检查点（risk 面）

@@ -25,8 +25,10 @@
 // · 缺省参数面（cr-2022）：--disable-component-extensions-with-background-pages
 //   + 起始页 about:blank——Edge 新 profile 起动即拉 7 个内置扩展上下文并开
 //   edge://newtab（重定向拉 MSN 信息流），各占渲染进程且无人消费；
-//   --disable-extensions 对组件扩展无效，只有前者管用。会话页面都经 createTarget
-//   自建，起始页不是工作页（puppeteer / playwright 同款缺省）
+//   --disable-extensions 对组件扩展无效，只有前者管用。起始页不是工作页：ac-browser
+//   boot 末把它收编为预备页，首个会话页消费它（cr-2037）
+// · --test-type（cr-2037）：Chromium 的「不受支持的命令行标志 --no-sandbox」信息栏只挂在
+//   起始页上——起始页成了登录页后它会压在页顶并吃掉 47px 视口高度，测试模式不弹它
 // ============================================================
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -220,13 +222,16 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
     '--disable-background-networking',
     '--disable-sync',
     '--no-sandbox',
+    // 测试模式：不弹「不受支持的命令行标志 --no-sandbox」等信息栏——它只挂在起始页上，
+    // 起始页被收编为会话页后（cr-2037）就压在登录页顶上、吃掉 47px 视口高度
+    '--test-type',
     // 组件扩展的后台页（Edge 内置：Edge 反馈 / WebRTC Internals / Microsoft Voices /
     // Media Internals + 3 个 service worker——各占一个渲染进程，自动化无人消费；
     // --disable-extensions 对组件扩展无效）。cr-2022 2026-12-26 实测 Edge 159 新
     // profile：单实例私有内存 777→361MB、进程 19→12
     '--disable-component-extensions-with-background-pages',
     // 起始页 about:blank：Edge 无 URL 起动开 edge://newtab 并重定向到 ntp.msn.cn 拉
-    // 信息流——会话页面都经 Target.createTarget 自建，起始页不是工作页
+    // 信息流——起始页不是工作页（ac-browser boot 末收编为预备页，cr-2037）
     'about:blank',
     ...(options.headless === false ? [] : ['--headless=new']),
     ...(options.extraArgs ?? []),

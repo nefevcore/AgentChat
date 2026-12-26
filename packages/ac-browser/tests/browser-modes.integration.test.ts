@@ -193,6 +193,24 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     expect(pidOf(ctx)).toBeUndefined();
   });
 
+  // cr-2037：起始页收编——launch 拉起的浏览器自带 about:blank 起始页，boot 末收编为预备页，
+  // 首个会话页消费它而非再 createTarget：open 后 page target 只有会话页（此前 about:blank + 会话页）；
+  // login 重拉的新一代同样（有界面窗口不再多一个空白页签）
+  it('起始页收编：open 与 login 重拉后 page target 都只有会话页', async () => {
+    const root = tmpRoot();
+    const page = path.join(root, 'site.html');
+    fs.writeFileSync(page, '<!doctype html><html><head><title>site</title></head><body><h1>Site</h1></body></html>');
+    const url = pathToFileURL(page).href;
+    const ctx = await bootShellLike(root, { agentId: 'frank' });
+    expect((await ctx.browser.run('open', { url })).ok).toBe(true);
+    const urls = async () => ((await ctx.browser.run('tabs', {})).output!.tabs as Array<{ url: string }>).map((t) => t.url);
+    expect(await urls()).toEqual([expect.stringContaining('site.html')]);
+    const login = await ctx.browser.run('login', { url });
+    expect(login.output).toMatchObject({ shown: true, title: 'site' });
+    expect(await urls()).toHaveLength(1);
+    await closeAndWait(ctx);
+  }, 120_000);
+
   it('endpoint 模式：外接浏览器在 close 后仍存活——只拥有连接', async () => {
     const root = tmpRoot();
     const extDir = path.join(tmpRoot(), 'ext-profile');

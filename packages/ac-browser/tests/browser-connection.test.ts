@@ -152,6 +152,24 @@ describe('endpoint 模式（fake ws）：只拥有连接', () => {
     expect(s.calls.some((c) => c.method === 'Runtime.evaluate' && c.sessionId === 'sess-pop')).toBe(true);
   });
 
+  // cr-2037：起始页收编只对 launch 自己拉起的浏览器——endpoint 下 setAutoAttach 期附着的既有
+  // about:blank 页签是用户的：延后到 boot 末照旧附着登记（不套自建视口），会话页照旧 createTarget
+  it('endpoint 模式：setAutoAttach 期的既有 about:blank 页签不收编——只登记，会话页照旧 createTarget', async () => {
+    const s = await fake();
+    s.handlers.set('Target.setAutoAttach', () => {
+      s.emit('Target.attachedToTarget', {
+        sessionId: 'sess-user', waitingForDebugger: false,
+        targetInfo: { targetId: 't-user', type: 'page', url: 'about:blank', title: '', attached: true },
+      });
+      return {};
+    });
+    const ctx = await boot({ mode: 'endpoint', cdpEndpoint: s.url() });
+    await ctx.browser.run('tabs', {});
+    await new Promise((r) => setTimeout(r, 200)); // 延后附着异步落定
+    expect(s.calls.some((c) => c.method === 'Page.enable' && c.sessionId === 'sess-user')).toBe(true);
+    expect(s.calls.filter((c) => c.method === 'Target.createTarget')).toHaveLength(1);
+  });
+
   it('缺端点 fail-loud（指路设置面）', async () => {
     const ctx = await boot({ mode: 'endpoint' });
     await expect(ctx.browser.run('tabs', {})).rejects.toThrow(/endpoint 需要浏览器 ws 地址/);

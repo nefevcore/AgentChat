@@ -43,6 +43,11 @@
 //     1280×720，窗口拉大缩小页面不动）
 //   · login 已是有界面时不重拉（重拉 = 整窗重开、页面状态全丢）；url 可省略沿用当前页；
 //     重拉前快照各会话页、重拉后按 URL 恢复（与 background 同一恢复面）
+//
+// cr-2037 2026-12-26 起始页收编：launch 拉起的浏览器自带一个 about:blank 起始页（cr-2022
+// 顶掉 Edge 的 newtab）——不是工作页但白挂一个页签 + 渲染进程，有界面 login 窗口里就是
+// 多出来的那个空白页签。boot 末在自建窗口期从 auto-attach 延后的会话里认出它，按自建页
+// 同款附着、登记为预备页；首个 openPage 消费它而不是再 createTarget。reuse / endpoint 不收编
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -246,8 +251,10 @@ export class BrowserService extends Service {
   private pages = new Map<string, CdpPage>();
   /** flat session → 页面（ws 事件按 sessionId 路由） */
   private sessions = new Map<string, CdpPage>();
-  /** 本代由我们打开的 target（createTarget / 我们的页面打开的弹窗）——外接 teardown 只收这些 */
+  /** 本代由我们打开的 target（createTarget / 我们的页面打开的弹窗 / 收编的起始页）——外接 teardown 只收这些 */
   private createdTargets = new Set<string>();
+  /** 预备页（cr-2037）：收编的 about:blank 起始页——首个 openPage 消费它而不是再 createTarget；页面销毁即失效 */
+  private spare: CdpPage | null = null;
   /** 会话 → 该会话驱动的标签页栈（末项 = 活动页）。一壳一实例但多会话并行调用：
    *  页面与元素索引按会话隔离（cr-1813；旧实现单 page + 服务级索引互相覆盖） */
   private convTabs = new Map<string, string[]>();
@@ -396,8 +403,17 @@ export class BrowserService extends Service {
     }
     this.wireEvents();
     // 新 page target 自动附着（弹窗 / 外接浏览器里用户新开的标签页）——waitForDebuggerOnStart
-    // 关：页面照常起跑；waitingForDebugger 仍为真的 target 在 adoptPage 放行
-    await this.client.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    // 关：页面照常起跑；waitingForDebugger 仍为真的 target 在 adoptPage 放行。
+    // 窗口期（creating>0）：setAutoAttach 对既有 page 的会话先进 deferred——我们自己拉起的
+    // 浏览器先把起始页收编为预备页（cr-2037，adoptStartupPage），其余由 flushDeferred 照旧附着
+    this.creating++;
+    try {
+      await this.client.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+      if (this.launched.child) await this.adoptStartupPage(); // 复用在役浏览器（child=null）不收编
+    } finally {
+      this.creating--;
+      if (this.creating === 0) this.flushDeferred();
+    }
   }
 
   /**
@@ -502,6 +518,7 @@ export class BrowserService extends Service {
     this.pages.clear();
     this.sessions.clear();
     this.createdTargets.clear();
+    this.spare = null;
     this.convTabs.clear();
     this.pending.clear();
     this.adopting.clear();
@@ -585,10 +602,16 @@ export class BrowserService extends Service {
     return this.pageOf(cid) ?? this.openPage(cid);
   }
 
-  /** 自建标签页（about:blank）并登记为会话活动页 */
+  /** 会话新开标签页并登记为活动页：优先消费预备页（收编的起始页，cr-2037），没有才 createTarget 自建（about:blank） */
   private async openPage(cid: string): Promise<CdpPage> {
     const client = this.client;
     if (!client || client.closed) throw new Error('browser 会话不可用（启动失败）');
+    const spare = this.spare;
+    this.spare = null; // 一次性（页面销毁由 dropPage 清）
+    if (spare) {
+      this.selectPage(cid, spare);
+      return spare;
+    }
     this.creating++;
     try {
       const { targetId } = await client.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
@@ -647,6 +670,26 @@ export class BrowserService extends Service {
     }
   }
 
+  /**
+   * 收编起始页（cr-2037）：launch 拉起的浏览器自带一个 about:blank 起始页——不是工作页，
+   * 但白挂一个页签 + 渲染进程（有界面 login 窗口里就是那个多出来的空白页签）。从延后的
+   * auto-attach 会话里认出它（page / about:blank / 无 opener），按自建页同款视口附着、登记
+   * 为我方页与预备页。附着失败 = 良定义降级（本代照旧自建，起始页留着）：它是省资源的
+   * 优化，不该把 boot 拖失败。复用在役浏览器（reuse——child 为 null）不收编：页签归上一代 / 用户
+   */
+  private async adoptStartupPage(): Promise<void> {
+    const i = this.deferred.findIndex(({ info }) => info.type === 'page' && info.url === 'about:blank' && info.openerId === undefined);
+    if (i < 0) return;
+    const [{ sessionId, info }] = this.deferred.splice(i, 1);
+    const page = await CdpPage.attach(this.client!, sessionId, info.targetId, this.emuOptions()).catch((err: unknown) => {
+      this.ctx.logger.warn(`[browser] 起始页收编失败，本代照旧自建标签页: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    });
+    if (!page) return;
+    this.register(page, true);
+    this.spare = page;
+  }
+
   private register(page: CdpPage, ours: boolean): void {
     this.pages.set(page.targetId, page);
     this.sessions.set(page.sessionId, page);
@@ -665,6 +708,7 @@ export class BrowserService extends Service {
     this.pages.delete(page.targetId);
     this.sessions.delete(page.sessionId);
     this.createdTargets.delete(page.targetId);
+    if (this.spare === page) this.spare = null;
     for (const [cid, stack] of this.convTabs) {
       const i = stack.indexOf(page.targetId);
       if (i >= 0) {
