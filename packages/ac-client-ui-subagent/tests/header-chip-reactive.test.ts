@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // ============================================================
-// header-chip-reactive.test.ts —— 会话头子Agent chip 渲染响应性回归（cr-1857）
+// header-chip-reactive.test.ts —— 会话头子Agent chip 渲染响应性回归
 //
-// 根因形态：chip 内持有会话域 ref 的变量曾是普通变量（非 ref）——computed
+// 根因形态：chip 内持有会话域 ref 的变量若退化为普通变量（非 ref），computed
 // 读它没有响应式依赖；watch 把 ref 赋进去若发生在 computed 首次求值之后
 //（真机 reload 时序），computed 永远缓存 []，chip 按_total > 0 自隐、间歇性
 // 不出现（board 里会话域 ref 已就位 2 行，DOM 仍无 .conv-subs）。源码契约锁
@@ -64,7 +64,7 @@ const badge = (): { text: string; idle: boolean } | null => {
   return b ? { text: b.textContent?.trim() ?? '', idle: b.classList.contains('is-idle') } : null;
 };
 
-describe('cr-1857 · 会话头子Agent chip 响应性 + 角标口径', () => {
+describe('会话头子Agent chip 响应性 + 角标口径', () => {
   it('owner data 延后就位（slotRender 首帧 data 为空 → 下一帧才带 conversationId，真机时序）：键到达后建 ref 并回填，chip 必须出现', async () => {
     const { board, fill } = boardStub();
     const { setData } = mountChip(board, true);

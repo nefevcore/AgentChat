@@ -1,8 +1,8 @@
 // ============================================================
-// board-kind.test.ts —— cr-1369 B5 清单同面两类映射
+// board-kind.test.ts —— 清单同面两类映射
 //
-// 宿主 subagents/list 现在同时返回存量子 Agent（kind='child'）与任务会话
-// （kind='task'，D1 target 形态开的 uuid session）——前端投影必须区分，
+// 宿主 subagents/list 同时返回存量子 Agent（kind='child'）与任务会话
+// （kind='task'，uuid session）——前端投影必须区分，
 // 且老宿主（不带 kind）按存量子兼容。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -13,7 +13,7 @@ const rpcOf = (subs: Array<Record<string, unknown>>) => ({
   call: async <T,>() => ({ subs }) as unknown as T,
 });
 
-describe('fetchSubagents kind 映射（cr-1369）', () => {
+describe('fetchSubagents kind 映射', () => {
   it('kind=task → kind/sessionId 落位；child 与老宿主（无 kind）→ kind=child 且无 sessionId', async () => {
     const out = await fetchSubagents(rpcOf([
       { id: 'sub-abc', kind: 'child', name: '调研员', displayStatus: 'running' },
@@ -28,7 +28,7 @@ describe('fetchSubagents kind 映射（cr-1369）', () => {
   });
 });
 
-describe('fetchSubagents 会话域过滤（cr-1846）', () => {
+describe('fetchSubagents 会话域过滤', () => {
   it('conversation 给定 → 请求带 conversation 参数（服务端截断前过滤）；条目映射 originConversation，缺席不携带', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const rpc = {
@@ -49,7 +49,7 @@ describe('fetchSubagents 会话域过滤（cr-1846）', () => {
   });
 });
 
-describe('subagentMeta kind/sessionId 同形透传（cr-1369）', () => {
+describe('subagentMeta kind/sessionId 同形透传', () => {
   it('meta 带 kind/sessionId → 透传；缺席 → 零键（存量子）', () => {
     expect(subagentMeta({ meta: { kind: 'task', sessionId: 'u1', name: 'x' } } as never))
       .toEqual({ kind: 'task', sessionId: 'u1', name: 'x' });

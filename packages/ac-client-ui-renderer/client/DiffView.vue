@@ -1,34 +1,25 @@
 <!-- ============================================================
-  ac-client-ui-renderer/client/DiffView.vue —— diff / 全文行视图（cr-1827；cr-1830 改常见形态；
-  cr-1832 代码容器升级；cr-1917 双栏 sticky 列不透明复合底）
+  ac-client-ui-renderer/client/DiffView.vue —— diff / 全文行视图
 
-  layout prop（diff 视图）：
-  · unified（单栏，缺省）：[符号][行号][正文]——del 带旧号、add 带新号、ctx 新号
-    （GitHub unified 同款：一个号列，哪一侧的号由符号决定）；替换块 del 块在前、
-    add 块在后（行序即宿主行模型）；
-  · split（双栏，cr-1836）：两个独立滚动容器（.dv-pane-old / .dv-pane-new，grid 各 50%）——
-    各自复用单栏行布局（行宽 max-content 底色贯通 + 各自横滚，左右互不干扰）；
-    替换块的 del / add 按位配对成两侧的第 k 行（行号在同一 y 对齐），余量单侧的
-    对面画空行（铺凹嵌底）；窄容器下不适用（宿主按宽度回落 unified）。
+  layout（diff 视图）：
+  · unified（单栏，缺省）：[符号][行号][正文]——del 旧号、add 新号、ctx 新号（GitHub
+    同款：一个号列，哪侧号由符号决定）；替换块 del 在前、add 在后（行序即宿主行模型）；
+  · split（双栏）：两个独立滚动容器（.dv-pane-old / .dv-pane-new，grid 各 50%），
+    各自复用单栏行布局、各自横滚；替换块 del / add 按位配对成两侧第 k 行，余量单侧
+    的对面画空行（铺凹嵌底）——行号在同一 y 对齐。窄容器不适用（宿主按宽度回落 unified）。
   plain = 全文模式：单号列（新号），无符号。
-  lang = 语法高亮语言（hljs 名；空 = 纯文本）：diff 态旧侧（ctx + del）/ 新侧
-    （ctx + add）各自成文一次高亮再切行（跨行标签平衡——highlightLinesOf），
-    全文态整篇高亮；行文本经 v-html 渲染（转义在 highlightLinesOf 单源）。
-  行内变更区间（cr-1832）：配对 del / add 的词级差异以 .dv-chg 叠在语法 span 之内
-    （两层独立——buildDiffRows / markRanges）——行 tint 之上再铺同语义色 α 0.30
-    加深一档，字色不动（cr-1833 的 multiply 已于 cr-1840 撤：两层叠加再乘行底过深）。
-  横向滚动（cr-1833）：行宽 max-content ≥ 容器（短行底色贯通到容器右缘、长行外扩到最宽行尾）；
-    单栏滚 .dv，双栏两侧各自滚 .dv-pane（曾试同行两半 50% + 裁切 / 整表横滚 / 两半 JS
-    同步——见样式段注释）。
-  行号列宽 = 最大行号位数（--num-w 容器变量一处算，不是每行一份内联 style）；
-  行号与正文同行（折行时行号钉在行首恒对齐——行号独立列在折行下必错位）。
-  maxLines = 首批渲染行上限（性能护栏；超出以提示行代替，点提示行显示全部——
-  不静默截断；0 = 不限）。lines 变化 = 上限复位 + 滚动回顶（切换版本后不停在旧滚动位）。
-  滚动面 = 根元素（单栏）/ 两个 .dv-pane（双栏）；边框 / 圆角 / 限高由宿主经 class 追加。
-  语义色：行底 tint + 符号列墨色承载，正文恒码色（cr-141 方案 B；α 0.18 = cr-224
-  实测 4.5 线安全上限）；行内区间 = 同语义色 α 0.30 单层叠在行 tint 上；双栏 sticky
-  符号/号列 = code-bg 实底 + 同 tint 单层（不透明遮横滚、不与行 tint 叠深，cr-1917）。
-
+  lang = 语法高亮语言（hljs 名；空 = 纯文本）：diff 态旧侧（ctx + del）/ 新侧（ctx + add）
+    各自成文一次高亮再切行（跨行标签平衡——highlightLinesOf），全文态整篇高亮。
+  行内变更区间：配对 del / add 的词级差异以 .dv-chg 叠在语法 span 之内（两层独立——
+    buildDiffRows / markRanges），行 tint 之上再铺同语义色 α 0.30 加深一档，字色不动。
+  maxLines = 首批渲染行上限（性能护栏；超出以可点提示行代替，不静默截断；0 = 不限）；
+    lines 变化 = 上限复位 + 滚动回顶。滚动面 = 根元素（单栏）/ 两个 .dv-pane（双栏）；
+    边框 / 圆角 / 限高由宿主经 class 追加。
+  行号列宽 = 最大行号位数（--num-w 容器变量一处算）；行号与正文同行（折行时行号钉在
+    行首恒对齐——行号独立列在折行下必错位）。
+  语义色：行底 tint + 符号列墨色承载，正文恒码色（α 0.18 = 4.5 对比安全上限）；
+    行内区间 = 同语义色 α 0.30 单层叠在行 tint 上；双栏 sticky 符号/号列 = code-bg 实底 +
+    同 tint 单层（不透明遮横滚、不与行 tint 叠深）。
 ============================================================ -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUpdate, ref, watch } from 'vue';
@@ -73,7 +64,7 @@ watch(() => props.lines, async () => {
   for (const el of [rootEl.value, ...Array.from(rootEl.value.querySelectorAll<HTMLElement>('.dv-pane'))]) el.scrollTop = 0;
 });
 
-// ── 双栏纵向同步滚动（cr-1837）：两 pane 行序对齐（第 k 行同 y），纵向应一起走——以正在滚的
+// ── 双栏纵向同步滚动：两 pane 行序对齐（第 k 行同 y），纵向应一起走——以正在滚的
 //    那个为源把 scrollTop 写给另一个（写同值不触发对方 scroll 事件）；横向各自独立不同步
 //    （左看旧长行尾、右看新行首是常见对照姿态）。pane 采集：函数 ref 每次渲染补丁回调——
 //    渲染前清空、渲染后即全集
@@ -97,7 +88,7 @@ const split = computed(() => props.layout === 'split' && !props.plain);
 
 // ── 行模型：配对 + 行内区间（单栏 / 双栏共用）──
 const model = computed(() => buildDiffRows(shown.value));
-/** 双栏左右投影（cr-1836）：两侧各一条按下标的数组，对侧缺席 = null（空行撑高对齐） */
+/** 双栏左右投影：两侧各一条按下标的数组，对侧缺席 = null（空行撑高对齐） */
 const sides = computed(() => splitSides(model.value.rows));
 
 // ── 语法高亮：按 lines 下标对齐的逐行 HTML（undefined = 该行不在此侧）──
@@ -150,7 +141,7 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
 
 <template>
   <div ref="rootEl" class="dv" :class="{ wrap, plain, split }" :style="{ '--num-w': diffNumWidth(lines) }">
-    <!-- 双栏（cr-1836）：两个独立滚动容器（左旧 / 右新），各自复用单栏行布局——行宽 max-content
+    <!-- 双栏：两个独立滚动容器（左旧 / 右新），各自复用单栏行布局——行宽 max-content
          底色贯通 + 各自横滚；两侧第 k 行等高（单侧缺席画空行）→ 行号在同一 y 对齐 -->
     <div v-if="split" class="dv-split">
       <div :ref="setPane" class="dv-pane dv-pane-old" @scroll="onPaneScroll">
@@ -210,12 +201,10 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
 }
 /* 单栏行 = flex：[符号][行号][正文 flex:1] + 行宽 max-content、min-width 100%——
    短行：行被 min-width 撑满，正文 flex:1 吃掉余量 → tint 贯通到容器右缘；
-   长行：正文 min-width:0 下的 flex-basis auto = 内容宽，行外扩到最宽行尾 → .dv 横滚
-   （cr-1833：原 flex 行无 min-width，行宽只到内容宽——拖到后半截底色断）。
-   曾试 grid（auto auto auto）：每行是独立 grid 容器，auto 轨按本行内容各自算宽——
-   符号列 / 号列行与行之间不对齐（cr-1834 实测号列 x 漂 16px）。行间列对齐只有两条路：
-   全表一个 grid（display: contents 让行共享轨道——v-for 每行一个元素做不到跨行共享）
-   或 flex + 定宽号列（--num-w 容器变量，cr-1829 既有解）。 */
+   长行：正文 min-width:0 下的 flex-basis auto = 内容宽，行外扩到最宽行尾 → .dv 横滚。
+   不用 grid（auto auto auto）：每行是独立 grid 容器，auto 轨按本行内容各自算宽——
+   符号列 / 号列行与行之间不对齐。行间列对齐只有两条路：全表一个 grid（display: contents
+   让行共享轨道——v-for 每行一个元素做不到跨行共享）或 flex + 定宽号列（--num-w 容器变量）。 */
 .dv-line {
   display: flex;
   align-items: flex-start;
@@ -246,7 +235,7 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
 }
 /* 行号列：列宽 = 最大行号位数（--num-w 容器变量），空格也占满。content-box 让
    width 只约束行号净宽——border-box 下 min-width 被 padding 吃掉、空格塌窄，
-   del / add 行的列起点与正文起点会参差（cr-1829 实测） */
+   del / add 行的列起点与正文起点会参差 */
 .dv-num {
   flex-shrink: 0;
   box-sizing: content-box;
@@ -272,14 +261,12 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
   padding-right: var(--space-3);
   color: var(--text-1);
 }
-/* 双栏（cr-1836）：两个独立滚动容器——.dv-split 两列 grid 各 50%（容器对齐，不随内容
+/* 双栏：两个独立滚动容器——.dv-split 两列 grid 各 50%（容器对齐，不随内容
    漂移：grid 轨 50% 相对 .dv-split 宽，而 .dv-split 宽 = .dv 宽、不 max-content），
    每列 .dv-pane 是完整滚动面（overflow auto，复用单栏 .dv-line 行布局：行宽 max-content
-   底色贯通 + 各自横滚——左右互不干扰，不再要求两半在同一 DOM 行里对齐）。
+   底色贯通 + 各自横滚——左右互不干扰；两半无需在同一 DOM 行里对齐）。
    行对齐：两侧第 k 行 = 配对行序的第 k 项（单侧缺席画 is-empty 空行），行 min-height
-   相同 → 同一行号在同一 y。wrap 态行宽 auto 不横滚（与单栏同）。
-   取代 cr-1830「同行两半 50% + 裁切」（用户：像一行内容 / 无法横滚）与 cr-1833/1834
-   的整表横滚尝试（50% 基准随行宽漂移）。 */
+   相同 → 同一行号在同一 y。wrap 态行宽 auto 不横滚（与单栏同）。 */
 .dv.split {
   display: flex;
   overflow: hidden; /* 滚动归两个 .dv-pane */
@@ -299,7 +286,7 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
 }
 /* 双栏行号列 + 符号列 sticky 左锚：pane 横滚时行号恒可见——两栏对照靠行号锚定
    （单栏不锚：单栏横滚是看长行尾部，行号随行走是既有语义；pane 内是真正的单滚动
-   容器，sticky 生效——cr-1833 两半各自滚动方案里 sticky 失效是因为半格 overflow hidden） */
+   容器，sticky 生效） */
 .dv-pane .dv-sign,
 .dv-pane .dv-num {
   position: sticky;
@@ -307,13 +294,12 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
   z-index: 1;
   background: var(--code-bg);
 }
-/* 侧行号列：两侧同底（sticky 盒需不透明底遮住横滚内容，取 code-bg；cr-1837 去掉左侧灰底——
-   用户反馈「灰色底色奇怪」，两栏区分交给中缝线 + 符号列）。增删行跟行 tint，但 sticky 盒不能
-   直设半透明 tint：它铺在行自身的同色 tint 之上，两层叠成 ≈ α 0.33 的深块（cr-1917 用户反馈；
-   cr-1840 的 .dv-chg 是同类叠加）。改 code-bg 实底 + 单层 tint 的双层 background——叠出的色
-   恰等于行 tint 单层，整体仍不透明、遮得住横滚内容（不走 color-mix：cr-180 基线闸 + WebView 92
-   需回退；solid linear-gradient 叠实底是最老的半透明着色写法）。
-   diff 底色走 tokens.css --diff-* 族（cr-1985 仅令牌化，色值不动）。 */
+/* 侧行号列：两侧同底（sticky 盒需不透明底遮住横滚内容，取 code-bg；两栏区分交给
+   中缝线 + 符号列）。增删行跟行 tint，但 sticky 盒不能直设半透明 tint：它铺在行自身
+   的同色 tint 之上，两层叠成 ≈ α 0.33 的深块（.dv-chg 是同类叠加）。用 code-bg 实底 +
+   单层 tint 的双层 background——叠出的色恰等于行 tint 单层，整体仍不透明、遮得住横滚
+   内容（不走 color-mix：WebView 92 需回退；solid linear-gradient 叠实底是最老的半透明
+   着色写法）。diff 底色走 tokens.css --diff-* 族。 */
 .dv-pane .dv-line.is-del > .dv-num,
 .dv-pane .dv-line.is-del > .dv-sign {
   background-color: var(--code-bg);
@@ -325,7 +311,7 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
   background-image: linear-gradient(var(--diff-add-bg), var(--diff-add-bg));
 }
 /* 对侧缺席的空行（单侧新增 / 删除的对面）：淡中性 tint——看出"这一侧没有对应行"。
-   bg-inset 实底太重会夺焦点（cr-1837 用户反馈），改 text-1 低 α（双主题随令牌走） */
+   bg-inset 实底太重会夺焦点，取 text-1 低 α（双主题随令牌走） */
 .dv-line.is-empty {
   background: rgba(var(--text-1-rgb), 0.05);
 }
@@ -355,12 +341,11 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
   color: var(--text-3);
   font-style: italic;
 }
-/* 行内变更区间（cr-1832）：叠在语法 span 之上的第二层——行 tint（α 0.18）之上再铺一层
+/* 行内变更区间：叠在语法 span 之上的第二层——行 tint（α 0.18）之上再铺一层
    同语义色 α 0.30，叠出「加深一档」；字色不动。
-   曾试 multiply（cr-1833）：区间底先半透明叠在行 tint 上、再乘行底——亮色下 del 行
-   区间乘成深红块（cr-1840 F12 实证，两层叠加 ≈ .63 再 multiply）；暗色下更是吞字
-   （cr-1834）。它要换的「token 色相保留」不值这个代价——normal 混合下语法 span 的
-   字色本来就原样透出。明暗同 α（实测两主题皆可辨）。 */
+   不用 multiply：区间底叠在行 tint 上再乘行底，亮色下 del 行区间乘成深红块
+   （两层叠加 ≈ .63 再 multiply），暗色下吞字；它换的「token 色相保留」不值这个
+   代价——normal 混合下语法 span 的字色本来就原样透出。明暗同 α（两主题皆可辨）。 */
 .dv :deep(.dv-chg) {
   border-radius: 2px;
   background: var(--diff-del-mark);
@@ -372,7 +357,7 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
 
 
 
-/* 双栏渐进显示按钮（cr-1836）：横跨两容器之上、贴底常驻（.dv-split 内 grid 单列——
+/* 双栏渐进显示按钮：横跨两容器之上、贴底常驻（.dv-split 内 grid 单列——
    两 pane 各自滚动，按钮不随任一侧滚走） */
 .dv-split {
   grid-template-rows: minmax(0, 1fr) auto;
@@ -387,7 +372,7 @@ const sideOf = (kind: DiffViewLine['kind']): Side => (kind === 'del' ? 'old' : '
   grid-row: 2;
   grid-column: 1 / -1;
 }
-/* 渐进显示提示行（cr-1832）：可点显示全部——非静默截断；按钮重置后沿用行排版 */
+/* 渐进显示提示行：可点显示全部——非静默截断；按钮重置后沿用行排版 */
 .dv-more {
   width: 100%;
   margin: 0;

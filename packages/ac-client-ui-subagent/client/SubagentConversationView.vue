@@ -1,17 +1,16 @@
 <script setup lang="ts">
 // ============================================================
 // SubagentConversationView.vue —— 子 Agent 会话只读视角
-//（subagent-session-view-plan R3/R4：独立组件复用 conversation 渲染内核，
+//（subagent-session-view-plan：独立组件复用 conversation 渲染内核，
 // 不并入 ConversationView 第五形态——子会话不是对桶，寻址语义不同构）
 //
 // 数据链（全现成纯函数复用）：
 //   subagents/history RPC → toHistoryMessages（steps[] 按步展开：工具卡/
 //   思维链折叠栏/已思考耗时/步级 ts 排序）→ historyRowToChatMessage
-//   （cr-1283 转换器并轨单源）→ buildTurns → useTurnDisplayItems → TranscriptList。
+//   → buildTurns → useTurnDisplayItems → TranscriptList。
 // 刷新驱动：ctx.subagentBoard 投影（subagents/list RPC + subagents/updated
 // 帧驱动）——该 subId 条目 displayStatus 变化即重拉历史；手动刷新钮兜底。
-// P0 纯历史回放——live 流式见计划 §七 P1。（cr-752：原押 jobBoard
-// kind=subagent 条目，而 preview 生产链从不向 jobs 注册表登记——watch 永不触发）
+// 纯历史回放：无 live 流式。
 // 上翻分页：limit/offset 从尾部往回取（RPC 形状对齐 session/history）。
 // ============================================================
 import { computed, inject, ref, watch, nextTick } from 'vue';
@@ -42,15 +41,14 @@ const ui = useUiStore();
 const themeStore = useThemeStore();
 const roster = useRosterCore();
 const rpc = useClientContext()?.rpc ?? null;
-// 刷新/徽章数据源：subagent 域投影（cr-752——jobBoard 无 subagent 条目，
-// preview 生产链不向 jobs 注册表登记；ensureStarted 挂 RPC + updated 帧订阅）
+// 刷新/徽章数据源：subagent 域投影（ensureStarted 挂 RPC + updated 帧订阅）
 const subBoard = useClientContext()?.subagentBoard;
 subBoard?.ensureStarted();
-/** 窄屏导航（cr-33）：只读子会话也是 push 页——返回 = closeSubagentView */
+/** 窄屏导航：只读子会话也是 push 页——返回 = closeSubagentView */
 const closeMobileMain = inject<() => void>('closeMobileMain', () => {});
 
 // 左右分侧基准 = 观看者（群形态同款）：子会话里父（user）与子（agent）
-// 都是"对方"——全部居左 + 头像/名字标注；此前传 subId 使子回复居右，
+// 都是"对方"——全部居左 + 头像/名字标注；传 subId 会让子回复居右，
 // 与「运行跟踪 → 点开子会话」的群聊式阅读预期不符
 const viewerId = VIEWER_ID;
 
@@ -118,7 +116,7 @@ const turnDisplayItems = useTurnDisplayItems(turns);
 
 const transcript = ref<InstanceType<typeof TranscriptList>>();
 
-function streamingTailLen(): number { return 0; } // P0 纯历史（live 见 P1）
+function streamingTailLen(): number { return 0; } // 纯历史回放（无 live 流式）
 
 // ── 刷新驱动：subagentBoard 该 subId 条目 displayStatus 回落（running →
 //    done/error/…，subagents/updated 帧驱动投影更新）= 新 run 收束——重拉历史 ──
@@ -138,8 +136,8 @@ function refresh() { void loadInitial(); }
 
 <template>
   <div class="sub-chat">
-    <!-- 头部：子信息 + 状态徽章 + 刷新。窄屏返回钮（cr-33：只读子会话是
-         push 页——桌面导航语义不变，移动端返回 = 退出只读视角） -->
+    <!-- 头部：子信息 + 状态徽章 + 刷新。窄屏返回钮（只读子会话是 push 页——
+         桌面导航语义不变，移动端返回 = 退出只读视角） -->
     <div class="chat-header">
       <Tooltip text="返回" placement="bottom">
         <button class="back-btn" aria-label="返回" @click="closeMobileMain">
@@ -206,7 +204,7 @@ function refresh() { void loadInitial(); }
   flex-shrink: 0;
 }
 .header-info { flex: 1; min-width: 0; }
-/* 窄屏返回（cr-33；cr-35 补显示块——初版只写了隐藏无 @media，按钮恒不可见） */
+/* 窄屏返回（@media 内给 display 块；只写隐藏无 @media 会让按钮恒不可见） */
 .back-btn {
   display: none; background: none; border: none; cursor: pointer;
   color: var(--text-2); padding: 6px; border-radius: var(--r-sm); line-height: 0; flex-shrink: 0;
@@ -219,7 +217,7 @@ function refresh() { void loadInitial(); }
 .pair-avatars { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .pair-x { color: var(--text-3); display: flex; }
 .pair-sub { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 窄屏（cr-33）：副行信息退场——标题与状态徽章优先，长 id/父链在窄屏是噪音 */
+/* 窄屏：副行信息退场——标题与状态徽章优先，长 id/父链在窄屏是噪音 */
 @media (max-width: 768px) {
   .pair-sub { display: none; }
   .chat-header { padding: 0 8px; }
@@ -237,13 +235,13 @@ function refresh() { void loadInitial(); }
 }
 .refresh-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
 .refresh-btn:disabled { opacity: .5; cursor: wait; }
-/* cr-129 R2：刷新钮忙态 = BusyRing（自建旋转图标退役；reduced-motion 由组件自带） */
+/* 刷新钮忙态 = BusyRing（reduced-motion 由组件自带） */
 
-/* cr-129 R3：运行态徽章 = ui-badge 族（warn=运行中 / dim=终态；形状与配色归 kit，
+/* 运行态徽章 = ui-badge 族（warn=运行中 / dim=终态；形状与配色归 kit，
    此处只留编排） */
 .st-badge { gap: 4px; font-weight: 600; }
 
-/* cr-129 R7：拉取失败 = FeedbackNotice（error tone；配色/图标归 kit） */
+/* 拉取失败 = FeedbackNotice（error tone；配色/图标归 kit） */
 .load-error { padding: 4px 16px 6px; flex-shrink: 0; }
 .chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 </style>

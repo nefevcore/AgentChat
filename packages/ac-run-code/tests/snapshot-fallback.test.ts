@@ -1,8 +1,8 @@
 // ============================================================
-// ac-run-code 测试：worker 引导链（cr-1744 / ISSUE-48 修复锁定）
+// ac-run-code 测试：worker 引导链
 // · buildWorkerImage：esbuild 自包含镜像——零非 node: import（与磁盘源码解耦）
 // · 事故复现：dev 源码坏（import 了不存在的导出）→ 构建预检拦下 → 磁盘镜像靴成跑通
-//   （12-08：news 短寿壳 29 次候选耗尽——旧快照 import 钉活源码，与 dev 同死）
+//   （短寿壳 29 次候选耗尽：旧快照 import 钉活源码，与 dev 同死）
 // · 进程内钉住：首次靴成后 pinned 优先，dev 后续变坏不击穿本进程
 // · 候选耗尽文案：不指使调用方 Agent 改源码（收信方未必是开发者）
 // ============================================================
@@ -22,14 +22,14 @@ import { __runCodeTestHooks } from '../src/tool.ts';
 import * as runCodeRow from '../src/index.ts';
 
 const REAL_WORKER = fileURLToPath(new URL('../src/worker.ts', import.meta.url));
-/** 事故形态的坏源码：worker.ts 已 import 并使用 core 尚未导出的名字（两次 edit 之间——
- *  12-08 实况：worker.ts 调 isVarsKeySafe，core/src/index.ts 的 re-export 块还没加）。
+/** 事故形态的坏源码：worker.ts 已 import 并使用 core 尚未导出的名字（两步编辑之间——
+ *  worker.ts 调 isVarsKeySafe，core/src/index.ts 的 re-export 块还没加）。
  *  必须有使用点：esbuild 对未使用的命名导入直接 tree-shake，不触发 missing-export 诊断。 */
 const BROKEN_WORKER = readFileSync(REAL_WORKER, 'utf8').replace(
   "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp } from 'ac-run-code-core';",
   "import { normalizeSource, indexCodeHash, findBannedModuleSyntax, snippetAt, HASH_HINT, precheckInvokeArgs, renderHelp, nameCoreDoesNotExportYet } from 'ac-run-code-core';\nif (typeof nameCoreDoesNotExportYet !== 'function') throw new Error('unreachable');",
 );
-/** 协议过期的 worker（cr-1980 v4→v5 安全网）：ready 上报旧版本号——握手护栏必须拒用（boot.ts 协议版本错配分支） */
+/** 协议过期的 worker：ready 上报旧版本号——握手护栏必须拒用（boot.ts 协议版本错配分支） */
 const STALE_PROTOCOL_WORKER = readFileSync(REAL_WORKER, 'utf8').replace(
   "send({ type: 'ready', protocolVersion: PROTOCOL_VERSION });",
   "send({ type: 'ready', protocolVersion: PROTOCOL_VERSION - 1 });",
@@ -55,8 +55,8 @@ async function boot() {
   booted.push(entry);
   return entry;
 }
-/** 本文件私有镜像目录（cr-1980 验收 L3）：vitest 各文件是并行进程、共用 tmpdir 下同一目录——拒绝类用例种下的镜像
- *  会被邻文件引导 worker 时覆盖成新镜像（单跑绿、并跑红）。整文件切到私有目录，不再碰共享槽（也就不碰开发机上在跑的壳） */
+/** 本文件私有镜像目录：vitest 各文件是并行进程、共用 tmpdir 下同一目录——拒绝类用例种下的镜像
+ *  会被邻文件引导 worker 时覆盖成新镜像（单跑绿、并跑红）。整文件切到私有目录，不碰共享槽（也就不碰开发机上在跑的壳） */
 const PRIVATE_CACHE = mkdtempSync(join(tmpdir(), 'rc-worker-cache-'));
 let restoreCacheDir: () => void = () => {};
 /** 磁盘镜像备份（引导链用例会改写它——beforeEach 快照、afterEach 还原，不污染开发机上在跑的壳） */
@@ -95,7 +95,7 @@ describe('buildWorkerImage（自包含镜像）', () => {
   });
 });
 
-describe('引导链（cr-1744）', () => {
+describe('引导链', () => {
   it('事故复现：dev 坏 + 无进程内镜像 + 无磁盘镜像 → 候选耗尽，文案不指使调用方改源码', async () => {
     const { ctx } = await boot();
     writeFileSync(FIXTURE_WORKER, BROKEN_WORKER);
@@ -130,7 +130,7 @@ describe('引导链（cr-1744）', () => {
     }
   });
 
-  it('磁盘镜像协议版本错配 → 拒用（cr-1980：v4 镜像遇 v5 主线程不得混跑；候选耗尽文案点名错配）', async () => {
+  it('磁盘镜像协议版本错配 → 拒用（镜像与主线程协议版本不一致不得混跑；候选耗尽文案点名错配）', async () => {
     expect(STALE_PROTOCOL_WORKER).not.toBe(readFileSync(REAL_WORKER, 'utf8')); // 替换真的发生了
     const { ctx } = await boot();
     writeFileSync(FIXTURE_WORKER, BROKEN_WORKER); // dev 不可构建 → 只剩磁盘镜像候选
@@ -159,7 +159,7 @@ describe('引导链（cr-1744）', () => {
       writeFileSync(FIXTURE_WORKER, BROKEN_WORKER);
       const r2 = await ctx.tools.execute({ name: 'run_code', args: { code: PROG }, agentId: 'tester', conversationId: 'conv-2', toolCallId: 'tc-2' });
       expect(r2.ok).toBe(true);
-      // pinned 是正常路径（钉住后不再读活 dev）——不告警
+      // pinned 是正常路径（钉住后不读活 dev）——不告警
       expect((r2.output as { bootDegraded?: string })?.bootDegraded).toBeUndefined();
     } finally {
       restore();

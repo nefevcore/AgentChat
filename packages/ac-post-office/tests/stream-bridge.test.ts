@@ -1,5 +1,5 @@
 // ============================================================
-// stream-bridge.test.ts —— 8.5d 旁带帧 → 前端流式帧桥接单测
+// stream-bridge.test.ts —— 旁带帧 → 前端流式帧桥接单测
 // 帧形与主线 ws-bridge 对拍：llm/delta-batch（30ms 微批 + 首帧直发）
 // 与 llm/delta-end（flush 保序）。
 // ============================================================
@@ -8,7 +8,7 @@ import { ShellStreamBridge, type FrontendFrame } from '../src/stream-bridge.ts';
 import { LlmDeltaBatcher, LLM_DELTA_BATCH } from 'ac-wire-format';
 import { streamFrameToFrontend } from '../src/stream-bridge.ts';
 
-describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
+describe('ShellStreamBridge（旁带 → 前端帧）', () => {
   it('delta 帧入批：首帧直发 llm/delta-batch（input 已投影——帧面只留 model+meta）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
@@ -43,7 +43,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     ]);
   });
 
-  it('onFrame 通知钩子（cr-1403 P1.5 ②）：投影后帧可观察，观察者异常隔离', () => {
+  it('onFrame 通知钩子：投影后帧可观察，观察者异常隔离', () => {
     const sent: FrontendFrame[] = [];
     const seen: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({
@@ -84,7 +84,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(ends).toHaveLength(1);
   });
 
-  it('ledger-event 收束切片（cr-976）：→ run/settled 帧（completed→stop + 同批终稿 text + seq 锚 + flush 在途批保序）', () => {
+  it('ledger-event 收束切片：→ run/settled 帧（completed→stop + 同批终稿 text + seq 锚 + flush 在途批保序）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f), immediateFirst: true });
     bridge.ingest({ stream: 's1', kind: 'delta', text: '半截', meta: { agent: 'alpha', conversationId: 'u~alpha', stepId: 's1' } });
@@ -124,7 +124,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     }
   });
 
-  it('run 生命周期帧（cr-592/976）：run-started 直转 + ledger-event 步相位批 → step/journaled 帧（行序即步内序 + seq 锚）', () => {
+  it('run 生命周期帧：run-started 直转 + ledger-event 步相位批 → step/journaled 帧（行序即步内序 + seq 锚）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({ stream: 'run-r1', kind: 'run-started', meta: { agent: 'alpha', conversationId: 'u~alpha', sender: 'user', source: 'user', runId: 'run-r1' } });
@@ -139,11 +139,11 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     });
     const runStarted = frames.filter((f) => f.type === 'loop/run-started');
     expect(runStarted).toHaveLength(1);
-    // cr-1404：run-started 帧形补 run（runId 透传——inbound 绑定键）
+    // run-started 帧形含 run（runId 透传——inbound 绑定键）
     expect(runStarted[0].data.args).toEqual([{ agent: 'alpha', conversationId: 'u~alpha', sender: 'user', source: 'user', run: 'run-r1' }]);
     const stepJourn = frames.filter((f) => f.type === 'step/journaled');
     expect(stepJourn).toHaveLength(1);
-    // 步相位行原样直通（聚合归前端）；seq = 批末行（B2 水位锚）
+    // 步相位行原样直通（聚合归前端）；seq = 批末行（水位锚）
     expect(stepJourn[0].data.args).toEqual([{
       agent: 'alpha', conversationId: 'u~alpha', run: 'run-r1', step: 0,
       stepId: 'run-r1:0', seq: 4,
@@ -154,7 +154,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     }]);
   });
 
-  it('工具执行帧（cr-593/976）：tool-started / tool-progress 流帧直转 + tool-call-result 行 → tool/result 帧', () => {
+  it('工具执行帧：tool-started / tool-progress 流帧直转 + tool-call-result 行 → tool/result 帧', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     const call = { agentId: 'alpha', conversationId: 'u~alpha', toolCallId: 'call-1', runId: 'run-r1', name: 'pwsh' };
@@ -176,7 +176,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     });
   });
 
-  it('run/settled 前 flush 在途批（保序：收敛边界不吞尾批——步收束不再强制 flush，流帧自然出窗）', () => {
+  it('run/settled 前 flush 在途批（保序：收敛边界不吞尾批，流帧自然出窗）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({ stream: 'run-r1:0', kind: 'delta', text: '尾段', meta: { agent: 'alpha', stepId: 'run-r1:0' } });
@@ -185,7 +185,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     const batches = frames.filter((f) => f.type === LLM_DELTA_BATCH);
     expect(batches).toHaveLength(2); // 首帧直发 + 收敛 flush
   });
-  it('queue-changed 帧（cr-579）：→ 主线 conversation/queue-changed 帧形（四参序快照直套）', () => {
+  it('queue-changed 帧：→ 主线 conversation/queue-changed 帧形（四参序快照直套）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({
@@ -205,7 +205,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     ]);
   });
 
-  it('持久化交互帧（cr-625）：opened 整形 questions 上提 / 他 kind 原样 / replied·closed 透传', () => {
+  it('持久化交互帧：opened 整形 questions 上提 / 他 kind 原样 / replied·closed 透传', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     const askq = { id: 'dur-1', kind: 'ask_questions', key: 'sid-1', state: 'pending', payload: { questions: [{ question: '选 A 还是 B？', options: ['A', 'B'] }] } };
@@ -216,7 +216,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     bridge.ingest({ stream: 'dur-2', kind: 'interaction-closed', record: { id: 'dur-2', state: 'closed' }, meta: { agent: 'alpha' } });
     const opened = frames.filter((f) => f.type === 'durable-interaction/opened');
     expect(opened).toHaveLength(2);
-    // ask_questions：payload.questions 上提顶层（主线 M7 §二B 整形，payload 剥除）
+    // ask_questions：payload.questions 上提顶层（payload 剥除）
     expect(opened[0].data.args).toEqual([{
       id: 'dur-1', kind: 'ask_questions', key: 'sid-1', state: 'pending',
       questions: [{ question: '选 A 还是 B？', options: ['A', 'B'] }],
@@ -228,7 +228,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
       .toEqual([{ id: 'dur-2', state: 'closed' }]);
   });
 
-  it('上下文注入帧（cr-625）：→ 主线 session/context-injected 帧形（三参序，meta 子集透传）', () => {
+  it('上下文注入帧：→ 主线 session/context-injected 帧形（三参序，meta 子集透传）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({
@@ -246,10 +246,10 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     }]);
   });
 
-  // cr-1737：meta 是白名单重建——新增字段不进名单即整键剥落。ask 作答帧的 payload
-//（问答 Q/A + interactionId）曾在两跳之间丢失：直播期作答行到前端无数据面 →
-// 落成「等待中 · 0 题」坏卡、提问卡不翻态，须等收束重拉才对。
-  it('上下文注入帧（cr-1737）：payload 过桥——作答帧携问答载荷 + 关联键直达前端', () => {
+  // meta 是白名单重建——新增字段不进名单即整键剥落。payload（问答 Q/A +
+  // interactionId）必须过桥：直播期作答行若无数据面，前端落成「等待中 · 0 题」
+  // 坏卡、提问卡不翻态，须等收束重拉才对。
+  it('上下文注入帧：payload 过桥——作答帧携问答载荷 + 关联键直达前端', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     const payload = { interactionId: 'dur-1', outcome: 'answered', answers: ['A'], questions: [{ question: '继续？', options: ['A', 'B'] }] };
@@ -271,7 +271,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(meta.payload).toEqual(payload);
   });
 
-  it('思考/工具分片透传（cr-586）：chunk.reasoning / chunk.toolCalls 直达前端消费面', () => {
+  it('思考/工具分片透传：chunk.reasoning / chunk.toolCalls 直达前端消费面', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({ stream: 's1', kind: 'delta', text: '', reasoning: '推演中', meta: { agent: 'alpha', stepId: 's1' } });
@@ -289,7 +289,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     ]);
   });
 
-  it('job-event 帧（cr-677）：→ 主线 job/started · job/settled 帧形（args = [job] 恒等透传）', () => {
+  it('job-event 帧：→ 主线 job/started · job/settled 帧形（args = [job] 恒等透传）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     const started = { id: 'bash-1', kind: 'bash', label: 'pnpm build', status: 'running', startedAt: 1 };
@@ -300,7 +300,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(frames.filter((f) => f.type === 'job/settled')[0].data.args).toEqual([settled]);
   });
 
-  it('【cr-1188】event 帧（archive/completed）：宿主直转同名前端帧（args = [payload] 单参恒等透传）', () => {
+  it('event 帧（archive/completed）：宿主直转同名前端帧（args = [payload] 单参恒等透传）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     const payload = { agentId: 'alpha', conversationId: 'user~alpha', archived: 12 };
@@ -308,7 +308,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(frames).toEqual([{ type: 'archive/completed', data: { args: [payload] } }]);
   });
 
-  it('【cr-1188】run-started 帧 runMeta 透传：meta.runMeta → args[0].meta（前端 archive-review 判定消费面）', () => {
+  it('run-started 帧 runMeta 透传：meta.runMeta → args[0].meta（前端 archive-review 判定消费面）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     bridge.ingest({ stream: 'run-r1', kind: 'run-started', meta: { agent: 'alpha', conversationId: 'user~alpha', source: 'event', runId: 'run-r1', runMeta: { 'archive-review': true } } });
@@ -324,7 +324,7 @@ describe('8.5d ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(frames[0].data.args).toEqual([{ agent: 'alpha', conversationId: 'user~alpha', source: 'user', run: 'run-r2' }]);
   });
 
-  it('subagents-updated 帧（cr-677）：→ 主线 subagents/updated 帧形（args = [info, action] 参数序）', () => {
+  it('subagents-updated 帧：→ 主线 subagents/updated 帧形（args = [info, action] 参数序）', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
     const info = { id: 'sub-abc', parentId: 'alpha', name: '调研员', status: 'ready', displayStatus: 'running', task: '查证', runs: 0, createdAt: 1, updatedAt: 2, deleted: false };

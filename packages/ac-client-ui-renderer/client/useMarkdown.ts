@@ -1,6 +1,5 @@
 // ============================================================
-// Markdown 渲染 composable（语法高亮 + 复制按钮）
-//（M27.2-2：随 renderer 件迁入本包——markdown 管线 owning 资产）
+// Markdown 渲染 composable（语法高亮 + 复制按钮）——markdown 管线 owning 资产
 // ============================================================
 
 import MarkdownIt from 'markdown-it';
@@ -26,9 +25,8 @@ function ensureThemeStyle(): HTMLStyleElement {
 
 function applyTheme(isDark: boolean) {
   // 使用内联简单主题（避免额外 CSS 文件依赖）。
-  // cr-130 判定：以下两份色板属指南 R1「分类色板」例外（每个语法 token 一类一色，
-  // 语义 ≠ 分类——勿并入 --ok/--warn/--err 语义族），故逐字保留第三方主题值、
-  // 仅作例外登记；新增/改色仍需过双主题对比度。
+  // 以下两份色板属「分类色板」例外（每个语法 token 一类一色，语义 ≠ 分类——勿并入
+  // --ok/--warn/--err 语义族），逐字保留第三方主题值；新增/改色仍需过双主题对比度。
   const lightTheme = `
 .hljs{color:#383a42;background:#fafafa}
 .hljs-comment,.hljs-quote{color:#a0a1a7;font-style:italic}
@@ -87,10 +85,10 @@ function applyTheme(isDark: boolean) {
   ensureThemeStyle().textContent = isDark ? darkTheme : lightTheme;
 }
 
-// 初始化主题 + DOM 事件监听：惰性装配（crash-hardening 批）——模块顶层
-// 访问 document/window 会在 node 求值环境（vitest 默认 env / 行包宿主半）
-// 直接 ReferenceError；视图链静态导入后 node 消费面真实存在（singles
-// draft/title 测试即此前车）。首次 useMarkdown()/render 求值时装配，幂等。
+// 初始化主题 + DOM 事件监听：惰性装配——模块顶层访问 document/window 会在 node
+// 求值环境（vitest 默认 env / 行包宿主半）直接 ReferenceError；视图链静态导入后
+// node 消费面真实存在（singles draft/title 测试即踩此坑）。首次 useMarkdown()/render
+// 求值时装配，幂等。
 let domWired = false;
 function getIsDark(): boolean {
   const html = document.documentElement;
@@ -197,7 +195,7 @@ function frontmatterBlockRule(state: any, startLine: number, _endLine: number, s
     const lineText = (line: number) => state.getLines(line, line + 1, 0, false);
     // 本块必须是纯 --- 围栏行（3+ 连字符，允许尾随空白）
     if (!/^-{3,}[ \t]*$/.test(lineText(startLine))) return false;
-    // 仅文档最首（此前只允许空白行；中段 --- 仍是分隔线/setext 下划线）
+    // 仅文档最首（只允许前面是空白行；中段 --- 仍是分隔线/setext 下划线）
     if (startLine > 0 && state.getLines(0, startLine, 0, false).trim() !== '') return false;
     // 找闭合 --- 行
     let closeLine = -1;
@@ -226,9 +224,9 @@ function renderFrontmatterBlock(yamlText: string): string {
     return `<table class="md-frontmatter"><tbody>${rows.join('')}</tbody></table>`;
 }
 
-/** cr-1210：超长不可断 token 判定（≥25 连续「类 ASCII 词」字符——URL/哈希/路径）。
+/** 超长不可断 token 判定（≥25 连续「类 ASCII 词」字符——URL/哈希/路径）。
  *  CJK/全角不在字符类内：中文每字皆可断行，不构成不可断 token——中文夹
- *  标识符的散文句不会整句误命中（cr-1183 的 [^\s]{25,} 对中文系统性过敏） */
+ *  标识符的散文句不会整句误命中（[^\s]{25,} 对中文系统性过敏） */
 const TABLE_LONG_TOKEN_RE = /[\w$@./:#?&=%+~,-]{25,}/;
 
 /** 单元格 inline children 的长 token 统计：返回 [长 token 字符数, 总字符数]。
@@ -245,10 +243,10 @@ function cellLongTokenStats(children?: any[]): [number, number] {
     return [longChars, totalChars];
 }
 
-/** cr-1183/1210 列级分类：前瞻本表 token 树。clamp = 列内长 token 字符占
- *  总字符 ≥60%（真贪婪列：URL/SHA 列浓度 90~100%，散文列 <45%）；任一
- *  长 token 就整列封顶会误伤中文散文列（cr-1210 实测教训）。auto 布局按
- *  max-content 比例分宽，真贪婪列吃光表宽饿死其他列，须封顶 */
+/** 列级分类：前瞻本表 token 树。clamp = 列内长 token 字符占总字符 ≥60%
+ *  （真贪婪列：URL/SHA 列浓度 90~100%，散文列 <45%）；任一长 token 就整列
+ *  封顶会误伤中文散文列。auto 布局按 max-content 比例分宽，真贪婪列会吃光表宽
+ *  饿死其他列，须封顶 */
 const TABLE_CLAMP_DENSITY = 0.6;
 
 function detectClampColumns(tokens: any[], tableOpenIdx: number): boolean[] {
@@ -333,9 +331,9 @@ function createBaseInstance(trusted = false): MarkdownIt {
         return defaultLinkOpen(tokens, idx, options, env, self);
     };
 
-    // 本地图片 src 重写（cr-1005，多模态下行表达力）：LLM 正文以 markdown
-    // 引用工作区图片（![图](files/x/_tmp/a.jpg)，或 cr-22 绝对路径主形态）
-    // 时，浏览器按页面相对路径解析必 404 裂图——重写为 workspace raw 直链
+    // 本地图片 src 重写（多模态下行表达力）：LLM 正文以 markdown 引用工作区图片
+    // （![图](files/x/_tmp/a.jpg) 或绝对路径）时，浏览器按页面相对路径解析必 404 裂图
+    // ——重写为 workspace raw 直链
     //（与 UserMessage 缩略图 filePreviewUrl 同一端点单源）。绝对路径的
     // 数据根包含判定由服务端 resolveWorkspaceFile 承担（根外 404，与文件
     // 预览同语义）。词表安全门 LOCAL_IMAGE_SRC_RE。默认规则保留（alt 由
@@ -362,7 +360,7 @@ function createBaseInstance(trusted = false): MarkdownIt {
         return defaultImage(tokens, idx, options, env, self);
     };
 
-    // 自定义表格渲染 —— 包裹滚动容器 + 贪婪列分类（cr-1183）
+    // 自定义表格渲染 —— 包裹滚动容器 + 贪婪列分类
     // clampCols/cellCol 是渲染期闭包态：md.render 同步执行不重入，跨渲染不串扰
     let clampCols: boolean[] = [];
     let cellCol = 0;
@@ -434,7 +432,7 @@ function getMarkdownInstance(): MarkdownIt {
 }
 
 // KaTeX 就绪信号 katexVersion 住 markdownMath.ts（无 DOM 依赖，分块渲染
-// 在 node 测试环境直连导入）——useMarkdown 仅消费不转出（cr-448）。
+// 在 node 测试环境直连导入）——useMarkdown 仅消费不转出。
 
 /** 数学分隔符特征（$…$ / $$…$$）：命中才值得拉取 KaTeX */
 const MATH_HINT = /\$\$?[^\n$]+\$\$?/;
@@ -443,15 +441,15 @@ let katexReady = false;
 let katexLoading: Promise<void> | null = null;
 
 /**
- * `${` 不作行内公式开定界符（cr-1710）。
+ * `${` 不作行内公式开定界符。
  *
  * texmath 的 dollars 行内规则以单个 `$` 起始、与同一行最近的非空格前导 `$`
  * 配对，中间内容整体交给 KaTeX。模板占位符 `${字段}` 的 `$` 同样满足起始
  * 条件——两个占位符之间的整段正文被配成一条公式。本规则插在 math_inline
- * 之前：`$` 后紧跟 `{` 即按字面文本消费这两个字符，占位符的 `$` 不再参与
+ * 之前：`$` 后紧跟 `{` 即按字面文本消费这两个字符，占位符的 `$` 不参与
  * 公式配对。
  *
- * 代价：以裸花括号组开头的行内公式（`${a}+b$`）不再识别，需改写表达式或
+ * 代价：以裸花括号组开头的行内公式（`${a}+b$`）不识别，需改写表达式或
  * 改用 `$$…$$`。行内代码 / 围栏代码内的 `${…}` 不经行内规则，本就字面。
  */
 function exemptTemplatePlaceholder(md: MarkdownIt): void {
@@ -466,8 +464,8 @@ function exemptTemplatePlaceholder(md: MarkdownIt): void {
 
 /**
  * 按需装配 KaTeX 数学渲染（首次遇到公式时调用，幂等）。
- * 变更前 katex + markdown-it-texmath 是静态 import：无公式的会话也要付
- * ~270KB(min) 的下载/解析/执行成本，且随渲染管线一起落在首屏。此处移到
+ * katex + markdown-it-texmath 若静态 import，无公式的会话也要付
+ * ~270KB(min) 的下载/解析/执行成本，且随渲染管线一起落在首屏；故走
  * 懒路径，连带两份样式表（katex.min.css 声明字体引用）一并懒注入。
  */
 function ensureKatex(): Promise<void> {
@@ -487,13 +485,12 @@ function ensureKatex(): Promise<void> {
                     delimiters: 'dollars',
                     katexOptions: {
                         throwOnError: false,
-                        // cr-130：R1 语义色迁移——公式错误墨色 hex → 令牌
-                        // （KaTeX 以内联 style="color:…" 输出，应用内解析 var）
+                        // 公式错误墨色走令牌（KaTeX 以内联 style="color:…" 输出，应用内解析 var）
                         errorColor: 'var(--err)',
                         strict: 'ignore',
                     },
                 } as never);
-                // cr-1710：模板占位符 `${字段}` 的 $ 不作公式开定界符——须在
+                // 模板占位符 `${字段}` 的 $ 不作公式开定界符——须在
                 // texmath 装配之后插（锚点 math_inline 由 texmath 注册）
                 exemptTemplatePlaceholder(getMarkdownInstance());
                 katexReady = true;
@@ -577,9 +574,9 @@ function linkifyFilePaths(html: string): string {
     // Step 1: 保护已有的 HTML 标签（<a>, <code>, <pre>, <img> 等），替换为占位符
     // code 在列——行内代码是字面语义，内容不参与 Step 2 的路径检测；
     // 整段恰为路径的 code 由 Step 4 升级为可点击链接（单一效果）
-    // 第三分支（未闭合标签到结尾，流式截断场景）的反向引用必须是 \3——
-    // 此前误写 \1（该分支内未参与匹配 → 匹配空字符串的负向前瞻恒真，
-    // 等效贪婪 .* 到结尾，长 HTML 上回溯接近 O(n²)）
+    // 第三分支（未闭合标签到结尾，流式截断场景）的反向引用必须是 \3：
+    // 写成 \1 会落进未参与匹配的分支 → 匹配空字符串的负向前瞻恒真，
+    // 等效贪婪 .* 到结尾，长 HTML 上回溯接近 O(n²)
     const protectedTags: string[] = [];
     const protectedHtml = html.replace(
         /<(a|pre|code|img|button|svg|path|rect|polyline|circle|line|span|div)[^>]*>.*?<\/\1>|<(a|pre|code|img|button|svg|path|rect|polyline|circle|line|span|div)[^>]*\/?>|<(a|pre|code|img|button|svg|path|rect|polyline|circle|line|span|div)[^>]*>(?:(?!<\/\3>).)*$/gs,
@@ -625,8 +622,8 @@ function linkifyFilePaths(html: string): string {
 }
 
 /** hljs 主题样式装配（幂等）：不经 markdown 管线直接渲染 hljs 输出的消费方
- *  （DiffView 逐行高亮，cr-1832）在 setup 调一次——主题 <style> 原只随
- *  useMarkdown 惰性装配，纯 diff 面板可能从未走过 markdown 渲染 */
+ *  （DiffView 逐行高亮）在 setup 调一次——主题 <style> 只随 useMarkdown
+ *  惰性装配，纯 diff 面板可能从未走过 markdown 渲染 */
 export function ensureHljsTheme(): void {
     wireThemeDom();
 }

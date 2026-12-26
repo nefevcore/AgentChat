@@ -1,9 +1,9 @@
 // ============================================================
-// outbox.ts —— 发件箱滞留中继（B1 三通道之三）
+// outbox.ts —— 发件箱滞留中继（三通道之一）
 //
 // 对端不可达 → outbox/ 落盘（durable，at-least-once）；通道恢复
-//（端点转可达）→ 转投。重投语义 = 同 requestId 信封重发（接收方
-// 幂等去重 cr-250）。文件名 = <seq>-<requestId>.json（seq 保序）。
+//（端点转可达）→ 转投。重投语义 = 同 requestId 信封重发（接收方按
+// requestId 幂等去重）。文件名 = <seq>-<requestId>.json（seq 保序）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';

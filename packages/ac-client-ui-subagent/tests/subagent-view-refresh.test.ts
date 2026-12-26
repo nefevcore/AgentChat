@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ============================================================
-// subagent-view-refresh.test.ts —— 子会话视角刷新驱动回归（cr-752）
+// subagent-view-refresh.test.ts —— 子会话视角刷新驱动回归
 //
 // 根因形态：视角组件刷新 watch 曾押 jobBoard kind=subagent 条目——
 // preview 生产链（ShellSubagentService）从不向 jobs 注册表登记，
@@ -58,7 +58,7 @@ function mountView(ctx: Record<string, unknown>): void {
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
-describe('cr-752 · 子会话视角刷新驱动（subagentBoard.displayStatus）', () => {
+describe('子会话视角刷新驱动（subagentBoard.displayStatus）', () => {
   it('displayStatus 回落（running → done）重拉 subagents/history；恒 running 不重拉', async () => {
     const rpc = rpcStub();
     const subs = ref([{ subId: 'sub-x', displayStatus: 'running' }]);

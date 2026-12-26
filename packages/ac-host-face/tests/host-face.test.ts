@@ -1,5 +1,5 @@
 // ============================================================
-// ac-host-face/tests/host-face.test.ts —— 宿主能力面端到端（cr-886 → cr-1121）
+// ac-host-face/tests/host-face.test.ts —— 宿主能力面端到端
 //
 // 真 ipc loopback：宿主行（listenIpcConns + HostFaceRegistry）× 贡献行
 //（timer-face/profile-face）× HostFaceClient——discover 聚合契约 /
@@ -60,7 +60,7 @@ async function bootFace(dataRoot: string) {
   throw new Error('host-face 端点 2s 内未就绪');
 }
 
-describe('宿主能力面注册面（cr-1121）', () => {
+describe('宿主能力面注册面', () => {
   it('discover → 聚合契约（tools/sections/facts = 贡献行并集）+ 缓存落盘', async () => {
     const root = tmpRoot();
     await bootFace(root);
@@ -79,14 +79,14 @@ describe('宿主能力面注册面（cr-1121）', () => {
 
   it('execute update_agent_profile：改自己落盘；改他人非 admin 拒绝（贡献行路由 + 宿主闸）', async () => {
     const root = tmpRoot();
-    writeAgentConfig(root, { id: 'a1', model: 'm' }); // cr-1036 批3：v3 写口
+    writeAgentConfig(root, { id: 'a1', model: 'm' });
     writeAgentConfig(root, { id: 'a2', model: 'm' });
     await bootFace(root);
     const client = new HostFaceClient();
     await client.connect(pipeOf(root));
     const self = await client.execute('update_agent_profile', { fields: { name: '新名字' } }, { agentId: 'a1' });
     expect(self.ok).toBe(true);
-    expect(readAgentConfig(root, 'a1')?.name).toBe('新名字'); // patch 主写读回（cr-918）
+    expect(readAgentConfig(root, 'a1')?.name).toBe('新名字'); // patch 主写读回
     // 宿主闸：非 admin 改他人 → 拒绝
     const other = await client.execute('update_agent_profile', { agent_id: 'a2', fields: { name: '越权' } }, { agentId: 'a1' });
     expect(other.ok).toBe(false);
@@ -94,13 +94,13 @@ describe('宿主能力面注册面（cr-1121）', () => {
     client.close();
   });
 
-  it('execute update_agent_profile settings：授权工件键（security/permission-gate）禁写（cr-1262）——自写即自授；其余具名键照常', async () => {
+  it('execute update_agent_profile settings：授权工件键（security/permission-gate）禁写——自写即自授；其余具名键照常', async () => {
     const root = tmpRoot();
     writeAgentConfig(root, { id: 'a1', model: 'm' });
     await bootFace(root);
     const client = new HostFaceClient();
     await client.connect(pipeOf(root));
-    // security（沙箱 allowedPaths 边界）——mathematician 实证提权口，fail-loud
+    // security（沙箱 allowedPaths 边界）——自授权提权口，fail-loud
     const sec = await client.execute('update_agent_profile', { fields: { settings: { security: { enabled: true, allowedPaths: ['X:/esc'] } } } }, { agentId: 'a1' });
     expect(sec.ok).toBe(false);
     expect(sec.error).toContain('授权工件');
@@ -112,7 +112,7 @@ describe('宿主能力面注册面（cr-1121）', () => {
     const cfg = readAgentConfig(root, 'a1');
     expect(cfg?.settings?.security).toBeUndefined();
     expect(cfg?.settings?.['permission-gate']).toBeUndefined();
-    // 其余具名键照常（回归）
+    // 其余具名键照常
     const okWrite = await client.execute('update_agent_profile', { fields: { settings: { 'my-plugin': { x: 1 } } } }, { agentId: 'a1' });
     expect(okWrite.ok).toBe(true);
     expect(readAgentConfig(root, 'a1')?.settings?.['my-plugin']).toEqual({ x: 1 });
@@ -171,10 +171,10 @@ describe('宿主能力面注册面（cr-1121）', () => {
   });
 });
 
-describe('注册面段位源头校验（cr-1953）', () => {
+describe('注册面段位源头校验', () => {
   // 四类 = 壳侧消费面 resolveSectionPlacement 的全部拒装分支（宿主/壳同一函数）
   const badCases: Array<{ label: string; section: Record<string, unknown>; why: string }> = [
-    { label: '非惯例名缺 order', section: { name: 'GUIDELINES_DYN_NO_ORDER', text: 't' }, why: '显式 order' }, // cr-1404 GUIDELINES_INBOUND 原形态
+    { label: '非惯例名缺 order', section: { name: 'GUIDELINES_DYN_NO_ORDER', text: 't' }, why: '显式 order' },
     { label: 'order 越界', section: { name: 'GUIDELINES_DYN_OOB', order: 900, text: 't' }, why: '越界' },
     { label: '段名词形非法', section: { name: ' X ', order: 300, text: 't' }, why: '段名非法' },
     { label: '核心保留名', section: { name: 'CONVERSATION', text: 't' }, why: '保留名' },
@@ -229,7 +229,7 @@ describe('注册面段位源头校验（cr-1953）', () => {
     expect(currentHostFace()!.contributors()).not.toContain('dup-tool');
   });
 
-  it('段名跨贡献撞名 → throw；贡献内工具 / 段重名 → throw（此前壳侧被同名 catch 静默吞）', async () => {
+  it('段名跨贡献撞名 → throw；贡献内工具 / 段重名 → throw（否则壳侧同名段被静默吞）', async () => {
     const root = tmpRoot();
     const { ctx } = await bootFace(root); // timer-face 已占 GUIDELINES_TIMER 段
     const reg = ctx.get('hostFaceRegistry')!;
@@ -260,7 +260,7 @@ describe('注册面段位源头校验（cr-1953）', () => {
   });
 });
 
-describe('timer-face 行为（cr-1167）', () => {
+describe('timer-face 行为', () => {
 
   async function bootWithTimers(dataRoot: string) {
     const ctx = new Context();
@@ -304,7 +304,7 @@ describe('timer-face 行为（cr-1167）', () => {
     await po.close();
   });
 
-  it('test 携带 until:{count:2} → 预览截断为 2 条（cr-1167 实测漏洞回归锁）', async () => {
+  it('test 携带 until:{count:2} → 预览截断为 2 条', async () => {
     const root = tmpRoot();
     const { po } = await bootWithTimers(root);
     const client = new HostFaceClient();
@@ -315,7 +315,7 @@ describe('timer-face 行为（cr-1167）', () => {
     await po.close();
   });
 
-  it('set conversationId（cr-1170）：归属放行 / 越界拒 / 落条目', async () => {
+  it('set conversationId：归属放行 / 越界拒 / 落条目', async () => {
     const root = tmpRoot();
     const { po } = await bootWithTimers(root);
     const client = new HostFaceClient();
@@ -329,14 +329,14 @@ describe('timer-face 行为（cr-1167）', () => {
     // a1~other（一侧为己方）→ 放行
     const ok2 = await client.execute('timer', { action: 'set', when: [{ kind: 'daily', at: '09:00' }], text: 'x', conversationId: 'a1~other' }, { agentId: 'a1' } as never);
     expect((ok2.result as { conversationId?: string }).conversationId).toBe('a1~other');
-    // 缺省 = 发起会话（回归：identity.conversationId 烘焙不变）
+    // 缺省 = 发起会话（identity.conversationId 原样透传）
     const def = await client.execute('timer', { action: 'set', when: [{ kind: 'daily', at: '09:00' }], text: 'x' }, { agentId: 'a1', conversationId: 'user~a1' } as never);
     expect((def.result as { conversationId?: string }).conversationId).toBe('user~a1');
     client.close();
     await po.close();
   });
 
-  it('cr-1171：update 幂等改写（继承未传字段）+ cancel 归档 + list 平铺 conversationId', async () => {
+  it('update 幂等改写（继承未传字段）+ cancel 归档 + list 平铺 conversationId', async () => {
     const root = tmpRoot();
     const { po } = await bootWithTimers(root);
     const client = new HostFaceClient();
@@ -362,7 +362,7 @@ describe('timer-face 行为（cr-1167）', () => {
     await po.close();
   });
 
-  it('set 携带 label → 落盘 timer.json（cr-1181：曾构造条目漏带 label，返回回显而磁盘无字段）', async () => {
+  it('set 携带 label → 落盘 timer.json（返回体与磁盘同有 label）', async () => {
     const root = tmpRoot();
     const { po } = await bootWithTimers(root);
     const client = new HostFaceClient();
@@ -370,7 +370,7 @@ describe('timer-face 行为（cr-1167）', () => {
     const r = await client.execute('timer', { action: 'set', when: [{ kind: 'daily', at: '09:00' }], text: 'x', label: '晨报' }, { agentId: 'a1' } as never);
     const id = (r.result as { entry_id: string }).entry_id;
     expect((r.result as { label?: string }).label).toBe('晨报');
-    // 回归锁核验磁盘（bug 本质 = 返回体回显而 timer.json 无该字段）
+    // 核验磁盘（只核返回体会漏掉「返回体回显而 timer.json 无该字段」的伪成功）
     const disk = JSON.parse(fs.readFileSync(path.join(root, 'agents', 'a1', 'entries', 'timer.json'), 'utf-8')) as { version: number; entries: Array<{ id: string; label?: string }> };
     expect(disk.entries.find((en) => en.id === id)?.label).toBe('晨报');
     client.close();
@@ -389,7 +389,7 @@ describe('timer-face 行为（cr-1167）', () => {
   });
 });
 
-describe('连接名额机制帧（cr-2009）：宿主行内 SlotArbiter——不经注册面 / 契约', () => {
+describe('连接名额机制帧：宿主行内 SlotArbiter——不经注册面 / 契约', () => {
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
   it('契约不含 slot（不是工具）；额度 1：A 取得、B 排队，A 还即 B 得；cancel → null；slot-limit 调大放行排队者', async () => {

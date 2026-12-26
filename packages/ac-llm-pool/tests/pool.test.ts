@@ -1,5 +1,5 @@
 // ============================================================
-// ac-llm-pool 测试：配置唯一事实源（种子已移除）——空池零注册 ·
+// ac-llm-pool 测试：连接池唯一事实源——空池零注册 ·
 // base_url 必要条件 · 热更 diff · 行卸载回收 · boot 重名 fail-loud
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -11,7 +11,7 @@ import * as llmRow from 'ac-llm';
 import * as configRow from 'ac-config';
 import * as poolRow from '../src/index.ts';
 import { desiredProviders, normalizePoolHeaders, PROTOCOLS } from '../src/index.ts';
-import { normalizePoolModels } from 'ac-llm'; // 池词汇——cr-319 归位 owning 包
+import { normalizePoolModels } from 'ac-llm'; // 池词汇
 
 const tmps: string[] = [];
 const booted: { ctx: Context; fibers: Fiber[] }[] = [];
@@ -41,7 +41,7 @@ async function boot(root?: string) {
   return { ctx, fibers };
 }
 
-/** boot + workspace 桩（M4：真实物化路径只依赖 resolveFile 语义——
+/** boot + workspace 桩（真实物化路径只依赖 resolveFile 语义——
  *  构造真 WorkspaceService 会拉起 agentStore 默认 Agent 链，超出本域） */
 class StubWorkspaceService extends Service {
   private rootDir: string;
@@ -57,7 +57,7 @@ class StubWorkspaceService extends Service {
   }
 }
 
-/** boot + workspace（M4：真实 resolveFile 物化路径——LRU 缓存随行覆盖） */
+/** boot + workspace（真实 resolveFile 物化路径——LRU 缓存随行覆盖） */
 async function bootWithWorkspace(root: string) {
   const ctx = new Context();
   const fibers: Fiber[] = [];
@@ -142,9 +142,9 @@ describe('ac-llm-pool：热更与生命周期', () => {
     expect(ctx.llm.providers()).toEqual([]);
   });
 
-  it('hidden 切换（观测变化）不重挂：replaceMeta 原位更新；models/门控变化仍重挂（cr-99）', async () => {
+  it('hidden 切换（观测变化）不重挂：replaceMeta 原位更新；models/门控变化仍重挂', async () => {
     const { ctx } = await boot(tmpRoot({ myds: { base_url: 'https://a/v1', models: ['a-1'] } }));
-    // 先实例化（懒加载——让「不换实例」有实际观察对象）。fetch 必须打桩（cr-1628）：
+    // 先实例化（懒加载——让「不换实例」有实际观察对象）。fetch 必须打桩：
     // 不打桩则 chat 经瞬时错误重试真发 3 次外联（哑主机名也走真实 DNS/TCP，约 2s）
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => new Response('stub', { status: 404 })) as unknown as typeof fetch;
@@ -165,7 +165,7 @@ describe('ac-llm-pool：热更与生命周期', () => {
     expect(afterIntent?.baseUrl).toBe('https://b/v1');
   });
 
-  it('并发额度 maxConcurrent 进注册 meta（stats.concurrency）；额度变更走 replaceMeta 不重挂；非法额度不收（cr-2008）', async () => {
+  it('并发额度 maxConcurrent 进注册 meta（stats.concurrency）；额度变更走 replaceMeta 不重挂；非法额度不收', async () => {
     expect(desiredProviders({ a: { base_url: 'x', maxConcurrent: 3 } }).get('a')?.maxConcurrent).toBe(3);
     expect(desiredProviders({ a: { base_url: 'x', maxConcurrent: 0 } }).get('a')?.maxConcurrent).toBeUndefined();
     expect(desiredProviders({ a: { base_url: 'x', maxConcurrent: '3' } }).get('a')?.maxConcurrent).toBeUndefined();
@@ -191,7 +191,7 @@ describe('ac-llm-pool：热更与生命周期', () => {
     expect(of()?.concurrency).toBeUndefined();
   });
 
-  it('连接说明 description 进注册 meta（stats.description）；未写回落机械描述；说明变更走 replaceMeta 不重挂（cr-2040）', async () => {
+  it('连接说明 description 进注册 meta（stats.description）；未写回落机械描述；说明变更走 replaceMeta 不重挂', async () => {
     expect(desiredProviders({ a: { base_url: 'x', description: '  朋友部署的小模型  ' } }).get('a')?.description).toBe('朋友部署的小模型');
     expect(desiredProviders({ a: { base_url: 'x', description: '   ' } }).get('a')?.description).toBeUndefined();
     const { ctx } = await boot(tmpRoot({
@@ -247,8 +247,8 @@ describe('ac-llm-pool：热更与生命周期', () => {
   });
 });
 
-describe('ac-llm-pool：visionModels（多模态一期）', () => {
-  it('anthropic 协议同款门控：visionModels 透传 → 原生 image 块进 /v1/messages；未命中剥离（cr-1909）', async () => {
+describe('ac-llm-pool：visionModels', () => {
+  it('anthropic 协议同款门控：visionModels 透传 → 原生 image 块进 /v1/messages；未命中剥离', async () => {
     const root = tmpRoot({
       claude: { protocol: 'anthropic', base_url: 'https://api.anthropic.com', models: ['c-v', 'c-t'], visionModels: ['c-v'] },
     });
@@ -280,7 +280,7 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
     }
   });
 
-  it('anthropic 条目 authHeader=authorization 透传 → Bearer 头（cr-1910）；缺省 x-api-key；openai 语义不变（裸头值）', async () => {
+  it('anthropic 条目 authHeader=authorization 透传 → Bearer 头；缺省 x-api-key；openai 语义不变（裸头值）', async () => {
     const root = tmpRoot({
       'claude-gw': { protocol: 'anthropic', base_url: 'https://gw.example', models: ['m'], authHeader: 'authorization' },
       'claude-official': { protocol: 'anthropic', base_url: 'https://api.anthropic.com', models: ['m'] },
@@ -312,7 +312,7 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
     }
   });
 
-  it('contextWindow 容量声明进 modelMeta（正整数收，非正整数/非整数弃；cr-99 观测面）', () => {
+  it('contextWindow 容量声明进 modelMeta（正整数收，非正整数/非整数弃）', () => {
     const d = desiredProviders({
       ds: {
         base_url: 'https://a/v1',
@@ -376,7 +376,7 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
     }
   });
 
-  it('真实 workspace 物化（M4 LRU）：文件 → data: URL，重复物化命中缓存同值', async () => {
+  it('真实 workspace 物化（LRU 缓存）：文件 → data: URL，重复物化命中缓存同值', async () => {
     // 上传一张真图进 workspace（saveUpload 服务方法）
     const root = tmpRoot({
       myds: { base_url: 'https://a/v1', models: ['v-1'], visionModels: ['v-1'] },
@@ -420,8 +420,8 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
       }).catch(() => undefined);
       const b4 = bodies[3].messages[0].content as any[];
       expect(b4[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: bad.exe]' });
-      // cr-1704：注入后文件被删 → 同 ref 后续轮降级占位（LRU 缓存不给已删文件
-      // 续命——删除/撤权须即时生效）；占位自带回放语境（此前观察仍有效）
+      // 注入后文件被删 → 同 ref 后续轮降级占位（LRU 缓存不给已删文件续命——
+      // 删除/撤权须即时生效）；占位自带回放语境（此前观察仍有效）
       fs.rmSync(path.join(root, up.path));
       await ctx.llm.chat({ model: 'v-1', messages: [{ role: 'user', content: 'q', attachments: att }] }).catch(() => undefined);
       expect(bodies[4].messages[0].content[1]).toEqual({ type: 'text', text: '[图片不可用（文件缺失或超限，重试无意义；附件每轮按文件现状重新加载，注入后文件被删除或清理的，此后各轮恒显示本占位——此前对它的观察仍有效）: files/user/_tmp/dot.png]' });
@@ -430,7 +430,7 @@ describe('ac-llm-pool：visionModels（多模态一期）', () => {
     }
   });
 
-  it('cr-1468 尺寸守卫：超 8192px 图拒物化 → 降级占位；正常尺寸照常物化', async () => {
+  it('尺寸守卫：超 8192px 图拒物化 → 降级占位；正常尺寸照常物化', async () => {
     // 24 字节合法 PNG 头（IHDR 声明 9000×14000）——物化只看头不看像素数据
     const oversize = Buffer.alloc(24);
     oversize.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -550,7 +550,7 @@ describe('模型能力元数据（models 宽容双形态 + vision 并集门控�
   });
 });
 
-describe('D3 透传：timeout_ms / headers（池条目 → 协议层）', () => {
+describe('连接参数透传：timeout_ms / headers（池条目 → 协议层）', () => {
   it('desiredProviders 解析：正有限数/字符串值项收，其余忽略（回落协议层默认）', () => {
     const d = desiredProviders({
       gw: {
@@ -622,7 +622,7 @@ describe('D3 透传：timeout_ms / headers（池条目 → 协议层）', () => 
   });
 });
 
-describe('D4 接口格式：api 条目（responses = POST /responses）', () => {
+describe('接口格式：api 条目（responses = POST /responses）', () => {
   it("api:'responses' → 请求打 /responses；缺省 → /chat/completions", async () => {
     const root = tmpRoot({
       rsp: { base_url: 'https://r.example/v1', models: ['m-1'], api: 'responses' },
@@ -664,7 +664,7 @@ describe('D4 接口格式：api 条目（responses = POST /responses）', () => 
   });
 });
 
-describe('协议多态（cr-39：protocol 字段 + PROTOCOLS 注册表）', () => {
+describe('协议多态（protocol 字段 + PROTOCOLS 注册表）', () => {
   it('PROTOCOLS 键集 = 四协议；缺省 openai-compat 零迁移', () => {
     expect(Object.keys(PROTOCOLS).sort()).toEqual(['anthropic', 'gemini', 'ollama', 'openai-compat']);
     // 无 protocol 条目 → openai-compat
@@ -675,7 +675,7 @@ describe('协议多态（cr-39：protocol 字段 + PROTOCOLS 注册表）', () =
     expect(d2.get('b')?.protocol).toBe('anthropic');
   });
 
-  it('未知协议跳过并带原因（D4）；签名含 protocol——协议变更触发重挂', () => {
+  it('未知协议跳过并带原因；签名含 protocol——协议变更触发重挂', () => {
     const skipped: Array<[string, string | undefined]> = [];
     desiredProviders({ bad: { protocol: 'nope', base_url: 'https://x' } }, (name, reason) => skipped.push([name, reason]));
     expect(skipped).toHaveLength(1);
@@ -697,7 +697,7 @@ describe('协议多态（cr-39：protocol 字段 + PROTOCOLS 注册表）', () =
     expect(ctx.llm.providers()).toContain('my-claude');
   });
 
-  it('boot 期未知协议 fail-loud（D4 硬错语义）', async () => {
+  it('boot 期未知协议 fail-loud（硬错语义）', async () => {
     const root = tmpRoot({ bad: { protocol: 'nope', base_url: 'https://x' } });
     const ctx = new Context();
     const fibers: Fiber[] = [];
@@ -714,10 +714,10 @@ describe('协议多态（cr-39：protocol 字段 + PROTOCOLS 注册表）', () =
   });
 });
 
-// cr-1280：能力缺口可观测化——此前「服务缺 resolveFile」与「文件不可物化」
-// 同形静默 undefined，图片全域降级 `[图片不可用: …]` 却零日志线索
-//（cr-1279 第三处断点即此）。告警按 resolver 实例去重（逐 ref 报会刷屏）。
-describe('媒体物化能力缺口告警（cr-1280）', () => {
+// 能力缺口可观测化：「服务缺 resolveFile」若与「文件不可物化」同形静默
+// undefined，图片全域降级 `[图片不可用: …]` 却零日志线索。告警按 resolver
+// 实例去重（逐 ref 报会刷屏）。
+describe('媒体物化能力缺口告警', () => {
   it('ctx.workspace 缺 resolveFile：首次物化 warn 一次，后续带图轮不再刷屏', async () => {
     const root = tmpRoot({ myds: { base_url: 'https://a/v1', models: ['v-1'], visionModels: ['v-1'] } });
     const { ctx } = await boot(root); // 无 workspace 桩 = 服务面缺 resolveFile

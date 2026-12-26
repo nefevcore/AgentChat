@@ -35,7 +35,7 @@ describe('ac-tools 注册与执行', () => {
       description: '回显',
       execute: (args) => ({ ok: true, output: String(args.text ?? '') }),
     });
-    expect(ctx.tools.list().map((d) => d.name)).toEqual(['echo']); // 骨架零工具面（cr-1934：help 归能力行 ac-help）
+    expect(ctx.tools.list().map((d) => d.name)).toEqual(['echo']); // 骨架零工具面（help 归能力行 ac-help）
     const events: Array<[string, boolean]> = [];
     ctx.on('tool/after-execute', (call, result) => events.push([call.name, result.ok]));
     const result = await ctx.tools.execute({ name: 'echo', args: { text: '嗨' } });
@@ -214,11 +214,11 @@ describe('ac-tools fiber 生命周期', () => {
     expect(ctx.tools.list().find((t) => t.name === 'a1')).not.toHaveProperty('owner');
 
     await fiberA.dispose();
-    expect(ctx.tools.listWithOwner().map((t) => t.name)).toEqual(['root-tool']); // 骨架零工具面（cr-1934）
+    expect(ctx.tools.listWithOwner().map((t) => t.name)).toEqual(['root-tool']); // 骨架零工具面
   });
 });
 
-describe('ac-tools 流式进度（tool/progress，M7）', () => {
+describe('ac-tools 流式进度（tool/progress）', () => {
   it('工具体调 call.onProgress → 逐片 emit（携带执行身份）+ 调用方回调照常', async () => {
     const { ctx } = await boot();
     ctx.tools.register({

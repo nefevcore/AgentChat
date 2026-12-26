@@ -1,17 +1,16 @@
 // ============================================================
-// ac-run-code 预算冻结测试（2026-09-23 墙钟唯一化收敛后口径）
+// ac-run-code 预算冻结测试
 //
 // 机制：本 run 挂起 durable-interaction（approval 等——correlationId=
 // 子调用 toolCallId 落盘）期间，墙钟看门狗暂停。预算约束机器时间，人的
-// 应答时间不是机器时间。compute 轴已退役（等待型子调用烧 compute 的整类
-// 问题随轴消失）；墙钟是唯一时间防线（宿主行配置单源，程序入参不可见）。
+// 应答时间不是机器时间。墙钟是唯一时间防线（宿主行配置单源，程序入参不可见），
+// 等待型子调用没有豁免。
 //   · T1 无交互挂起时墙钟照杀（slow 子调用累计超墙钟即中止）
 //   · T2 冻结期墙钟暂停：挂起 400ms 超墙钟 150ms，应答后程序存活
 //   · T3 冻结只圈本 run：他 run 的挂起交互不豁免本 run 墙钟
 //   · T4 用户中止传播：abort 直达 worker（含物理 terminate），run 收束
 //   · T5 墙钟冻结：挂起 500ms > 墙钟 400ms，看门狗暂停不杀
-//   · T6 长等待子调用直吃墙钟（send_agent wait 超时不再被 compute 误杀
-//     的对照面：墙钟兜底即正确行为——被杀说明防线在工作）
+//   · T6 长等待子调用直吃墙钟（墙钟兜底即正确行为——被杀说明防线在工作）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -135,8 +134,8 @@ describe('ac-run-code：预算冻结（durable-interaction 挂起期不计预算
     );
     expect(r.ok).toBe(false);
     expect(r.error ?? '').toMatch(/墙钟预算耗尽/);
-    // cr-783：预算耗尽是工具级失败反馈（模型读 error 自适配），不走
-    // M11 interrupt 通道（无宿主级行为；此前误用会收束整轮 run）
+    // 预算耗尽是工具级失败反馈（模型读 error 自适配），不走
+    // interrupt 通道（无宿主级行为；转 interrupt 会收束整轮 run）
     expect(r.interrupt).toBeUndefined();
   });
 
@@ -171,7 +170,7 @@ describe('ac-run-code：预算冻结（durable-interaction 挂起期不计预算
     );
     expect(rB.ok).toBe(false);
     expect(rB.error ?? '').toMatch(/墙钟预算耗尽/);
-    expect(rB.interrupt).toBeUndefined(); // cr-783：预算耗尽不转 interrupt
+    expect(rB.interrupt).toBeUndefined(); // 预算耗尽不转 interrupt
     void runA; // 保持引用（收尾由 afterEach 清）
   });
 
@@ -207,7 +206,7 @@ describe('ac-run-code：预算冻结（durable-interaction 挂起期不计预算
     expect(r.ok).toBe(true); // 冻结期看门狗暂停——未杀
   });
 
-  it('T6 长等待子调用直吃墙钟：超墙钟即被杀（等待型子调用不再有 compute 豁免——墙钟兜底即正确行为）', { timeout: 15000 }, async () => {
+  it('T6 长等待子调用直吃墙钟：超墙钟即被杀（等待型子调用无 compute 豁免——墙钟兜底即正确行为）', { timeout: 15000 }, async () => {
     const { ctx } = await boot(300);
     const r = await run(ctx, ''
       + 'const r = await tools.waitpeer({ ms: 600 });' + '\n'
@@ -217,6 +216,6 @@ describe('ac-run-code：预算冻结（durable-interaction 挂起期不计预算
     // 720s，send_agent wait 有自己的 timeout_ms 语法糖先行返回）
     expect(r.ok).toBe(false);
     expect(r.error ?? '').toMatch(/墙钟预算耗尽/);
-    expect(r.interrupt).toBeUndefined(); // cr-783：预算耗尽不转 interrupt
+    expect(r.interrupt).toBeUndefined(); // 预算耗尽不转 interrupt
   });
 });

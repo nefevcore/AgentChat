@@ -1,21 +1,21 @@
 // ============================================================
-// ac-host-face —— 宿主能力面行（cr-886 → cr-1121）
+// ac-host-face —— 宿主能力面行
 //
 // ipc 端点 socketPathFor(dataRoot, 'host-face')：discover → 契约全量；
 // execute → 远程工具执行（贡献行 executor 路由）；invalidate → 单向
 // 失效通知（注册面变更时广播——壳收到后重拉 discover）。
 //
-// cr-1121 真动态化：契约 = HostFaceRegistry 注册面聚合——贡献行在宿主
-// apply 内向 registry 自报 tools/sections/executor，host-face 行不再
-// 持有工具清单（摘贡献行 = 该面从契约消失，双闸之宿主闸随行搬走）。
-// 注册即归属：贡献行卸载由 cordis 自动回收，无需 dispose 代码。
+// 契约 = HostFaceRegistry 注册面聚合——贡献行在宿主 apply 内向 registry
+// 自报 tools/sections/executor，host-face 行不持有工具清单（摘贡献行
+// = 该面从契约消失，双闸之宿主闸随行搬走）。注册即归属：贡献行卸载由
+// cordis 自动回收，无需 dispose 代码。
 //
 // 契约缓存（meta/host-face-contract.json）：discover 处理器现算契约并
 // 原子落盘——壳侧 boot 静态面数据源（首 boot 后零盲窗；壳侧对账语义
 // 不变——缓存陈旧由 prepare 缝 discover 对账修正）。写失败不阻断
 // discover（缓存 = 加速面，非一致性承重件）。
 //
-// cr-2009 连接名额仲裁：slot-* 机制帧不经注册面（不是模型工具、不进契约），
+// 连接名额仲裁：slot-* 机制帧不经注册面（不是模型工具、不进契约），
 // 行内 SlotArbiter 直接处理——按连接（提供商）计在途与 FIFO 排队；peer = 壳
 // 连接 socket，断连即回收它的全部名额与排队（壳硬死不占满连接）。
 // ============================================================
@@ -25,7 +25,7 @@ import type { Socket } from 'node:net';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { listenIpcConns, socketPathFor, encodeFrame } from 'ac-envelope-core';
 import { corrIdOf, SlotArbiter, type HostFaceFrame, type HostFaceContract, type HostFaceSectionSpec, type HostFaceToolSpec, type HostToolExecutor, type HostToolIdentity } from 'ac-host-face-core';
-// 段位解析与壳侧 host-face-client 同一导出（SECTION_ORDER 惯例表同源，cr-1953）
+// 段位解析与壳侧 host-face-client 同一导出（SECTION_ORDER 惯例表同源）
 import { resolveSectionPlacement } from 'ac-agent-loop';
 
 export const name = 'ac-host-face';
@@ -34,7 +34,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'host-face',
   label: '宿主能力面',
-  description: 'ipc 契约端点（discover/execute/invalidate）+ 宿主能力贡献注册面（cr-1121 真动态：契约 = 注册面聚合，宿主写契约缓存供壳 boot 静态面）',
+  description: 'ipc 契约端点（discover/execute/invalidate）+ 宿主能力贡献注册面（契约由注册面聚合，宿主写契约缓存供壳 boot 静态面）',
   automatic: true,
 };
 
@@ -42,11 +42,11 @@ export interface HostFaceRowOptions {
   dataRoot: string;
 }
 
-// —— 内置贡献行（cr-1121）：宿主侧能力行向注册面自报——第三方宿主行同 API ——
+// —— 内置贡献行：宿主侧能力行向注册面自报——第三方宿主行同 API ——
 export { makeTimerFaceRow } from './timer-face.ts';
 export { makeProfileFaceRow } from './profile-face.ts';
 
-/** 贡献注册形状（宿主侧贡献行 → registry）。工具名 / 段名在注册面内须唯一——跨贡献撞名 = execute 路由歧义 / 壳侧同名段被吞，contribute throw（cr-1953） */
+/** 贡献注册形状（宿主侧贡献行 → registry）。工具名 / 段名在注册面内须唯一——跨贡献撞名 = execute 路由歧义 / 壳侧同名段被吞，contribute throw */
 export interface HostFaceContribution {
   tools: HostFaceToolSpec[];
   sections: HostFaceSectionSpec[];
@@ -111,7 +111,7 @@ export class HostFaceRegistry extends Service {
   }
 
   /**
-   * 重同步契约（cr-1438）：贡献项内部可变字段（如 gate.agents）变更后调用——
+   * 重同步契约：贡献项内部可变字段（如 gate.agents）变更后调用——
    * 让契约缓存重写 + invalidate 广播，壳侧重 discover。无需拆行重装。
    */
   resync(): void {
@@ -119,7 +119,7 @@ export class HostFaceRegistry extends Service {
   }
 
   /**
-   * 契约不变量（cr-1953）：段位可解析（与壳侧消费面同一函数——壳侧必拒装的段不进
+   * 契约不变量：段位可解析（与壳侧消费面同一函数——壳侧必拒装的段不进
    * 契约）；工具名 / 段名在注册面内唯一（跨贡献撞名 = execute 路由歧义 / 壳侧同名段
    * 被吞；贡献内重名同判）。pending = 待登记贡献：contribute 登记前校验——拒绝不留半态。
    */
@@ -152,7 +152,7 @@ export class HostFaceRegistry extends Service {
   /**
    * 贡献登记（宿主侧能力行 apply 内调用——注册即归属：cleanup 挂 caller
    * fiber effect，贡献行卸载自动回收 + 契约收敛，调用方零 dispose 代码）。
-   * key 撞名 fail-loud；段位 + 工具名 / 段名唯一性源头校验（cr-1953）：不过即
+   * key 撞名 fail-loud；段位 + 工具名 / 段名唯一性源头校验：不过即
    * throw——贡献行 apply 失败、fiber await reject → 宿主 boot 整体 fail-loud；
    * 壳侧必拒装的段不进契约。校验先于登记——拒绝不留半态。
    */
@@ -176,7 +176,7 @@ export class HostFaceRegistry extends Service {
    * 契约缓存落盘 + invalidate 广播。缓存 = 壳 boot 静态面数据源（新拉
    * 壳首 run 前可见全集）；写失败仅 warn（缓存缺席 = 壳 boot 静态面空，
    * prepare 缝对账照常收敛）。同步调用——贡献登记都在宿主 boot 期。
-   * 落盘 / 广播前守契约不变量（cr-1953）——resync（贡献项原地改写）路径同闸。
+   * 落盘 / 广播前守契约不变量——resync（贡献项原地改写）路径同闸。
    */
   sync(): void {
     this.assertContractValid();
@@ -205,7 +205,7 @@ export function makeHostFaceRow(options: HostFaceRowOptions): Plugin {
       const svc = new HostFaceRegistry(ctx, options);
       service = svc;
       const address = socketPathFor(options.dataRoot, 'host-face');
-      // cr-2009：名额仲裁器 + peer 跟踪——首个 slot 帧到达时登记 close 回收
+      // 名额仲裁器 + peer 跟踪——首个 slot 帧到达时登记 close 回收
       const slots = new SlotArbiter<Socket>();
       const peers = new Set<Socket>();
       const trackPeer = (socket: Socket): void => {
@@ -223,7 +223,7 @@ export function makeHostFaceRow(options: HostFaceRowOptions): Plugin {
         const frame = payload as HostFaceFrame;
         const corrId = corrIdOf(frame);
         if (frame.kind === 'ping') return { kind: 'pong', corrId };
-        // 连接名额机制帧（cr-2009）：单向帧无回帧（undefined = 不写）
+        // 连接名额机制帧：单向帧无回帧（undefined = 不写）
         if (frame.kind === 'slot-acquire') {
           trackPeer(socket);
           const leaseId = await slots.acquire(frame.connection, frame.max, socket, frame.waiterId);

@@ -1,9 +1,9 @@
 // ============================================================
-// ac-run-code 测试：cr-1818 输出通道 log → console（真实 worker 端到端）
-// · 根因回归锁：顶层 const log = 子调用结果（账本高频形态）不再遮蔽输出通道
-// · 旧写法 log(...) → ReferenceError + 定向提示（hintRuntime）
+// ac-run-code 测试：输出通道 log → console（真实 worker 端到端）
+// · 根因回归锁：顶层 const log = 子调用结果（账本高频形态）不遮蔽输出通道
+// · 裸调用 log(...) → ReferenceError + 定向提示（hintRuntime）
 // · 复合返回协议不变：无 return 值时 console 条目按序合成 value（valueVia='logs'）
-// · return 优先、有 return 时 console 条目不回流（带一行丢弃提示 consoleDropped，cr-2018）；失败时末 3 条并入 error
+// · return 优先、有 return 时 console 条目不回流（带一行丢弃提示 consoleDropped）；失败时末 3 条并入 error
 // · console.table 出 Markdown 表；console 可被解构使用
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -45,7 +45,7 @@ let seq = 0;
 const run = (ctx: Context, code: string) =>
   ctx.tools.execute({ name: 'run_code', args: { code }, agentId: 'tester', conversationId: 'conv-1818', toolCallId: `tc-1818-${++seq}` }) as Promise<R>;
 
-describe('cr-1818 输出通道 console', () => {
+describe('输出通道 console', () => {
   it('根因回归：顶层 const log = 子调用结果后 console.log 照常（账本事故形态）', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, [
@@ -59,17 +59,17 @@ describe('cr-1818 输出通道 console', () => {
     expect(r.output?.value).toBe('=== status ===\nabc123 fix: x\nabc124 feat: y\n=== log ===\nabc123 fix: x\nabc124 feat: y');
   });
 
-  it('旧写法 log(...) → ReferenceError 附定向提示；失败时已有 console 条目并入 error', { timeout: 15000 }, async () => {
+  it('裸调用 log(...) → ReferenceError 附定向提示；失败时已有 console 条目并入 error', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, 'console.log("step 1 done");\nlog("old style");');
     expect(r.ok).toBe(false);
     expect(r.error).toContain('log is not defined');
     expect(r.error).toContain('console.log');
-    expect(r.error).toContain('cr-1818');
+    expect(r.error).toContain('没有 log 函数');
     expect(r.error).toContain('〔程序内 console（末 1 条）〕\nstep 1 done');
   });
 
-  it('return 优先：有 return 值时 console 条目不回流——带一行丢弃提示；无 console 的 return 不带该字段（cr-2018）', { timeout: 15000 }, async () => {
+  it('return 优先：有 return 值时 console 条目不回流——带一行丢弃提示；无 console 的 return 不带该字段', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, 'console.log("side channel");\nconsole.log("second");\nreturn { v: 1 };');
     expect(r.ok).toBe(true);

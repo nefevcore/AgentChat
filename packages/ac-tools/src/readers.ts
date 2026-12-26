@@ -1,5 +1,5 @@
 // ============================================================
-// ac-tools/src/readers.ts —— agentOf 命名读取器（M25 §3.2）
+// ac-tools/src/readers.ts —— agentOf 命名读取器
 //
 // 读取器住 owning 包、类型锚定自家 contract——载荷变形在【定义处】
 // typecheck 红。after-execute 与 before-execute 同形（call 首参直读），

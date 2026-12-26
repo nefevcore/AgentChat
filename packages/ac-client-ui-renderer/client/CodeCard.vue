@@ -1,11 +1,10 @@
 <!-- ============================================================
-  ac-client-ui-renderer/client/CodeCard.vue —— 代码卡（cr-765 批次A §1.3，
-  #17A/#17B/#17C 契约面）
+  ac-client-ui-renderer/client/CodeCard.vue —— 代码卡
   以 ToolResultRunCode 程序段形态为蓝本：卡头（标题 + 语言徽记 + 行数
   + hash + 控件锚点）+ 代码视口（hljs 高亮 + 横滚/折行两态）。
   - controls slot：右侧控件锚点——布局/顺序/间距归本卡，业务只声明
-    「有哪些钮」（#17B）；
-  - wrap 开关常驻 controls 首位（#17C）：阅读方式开关优先于动作钮；
+    「有哪些钮」；
+  - wrap 开关常驻 controls 首位：阅读方式开关优先于动作钮；
     状态经 localStorage 持久化（消费方传 wrap prop 作单卡覆盖初值）。
   ============================================================ -->
 <script setup lang="ts">
@@ -37,7 +36,7 @@ const props = withDefaults(defineProps<{
 const WRAP_KEY = 'agentchat.codeWrap';
 /** 全局折行偏好（uiStore 同款 localStorage 键式——一次选择对所有代码卡生效） */
 function readGlobalWrap(): boolean {
-  // 缺省开（测试反馈 #2：长行折行读全 > 横滚找内容）；显式存过 '0' 才关
+  // 缺省开（长行折行读全 > 横滚找内容）；显式存过 '0' 才关
   try { return localStorage.getItem(WRAP_KEY) !== '0'; } catch { return true; }
 }
 const globalWrap = ref(readGlobalWrap());
@@ -92,12 +91,11 @@ async function copyCode() {
       </span>
     </div>
     <div class="cc-body">
-      <!-- 自定义体（diff 卡等非 hljs 渲染形态——#17A 差异化插槽）。
-           wrap 经 slot props 下发：自定义体与内置代码路径共享同一折行开关
-           （#17C）——此前只覆盖 cc-code，diff 体恒 nowrap，开关对其无效 -->
+      <!-- 自定义体（diff 卡等非 hljs 渲染形态）插槽。wrap 经 slot props 下发：
+           自定义体与内置代码路径共享同一折行开关 -->
       <slot v-if="$slots.default" :wrap="wrapOn" />
-      <!-- 反馈 #7：行号列与代码同容器——横向滚动条恒贴卡右缘（行号 flex 独列时
-           滚动容器会被挤到中间位）。行号 sticky 左锚：横滚时行号恒可见 -->
+      <!-- 行号列与代码同容器——横向滚动条恒贴卡右缘（行号 flex 独列时滚动容器会被
+           挤到中间位）。行号 sticky 左锚：横滚时行号恒可见 -->
       <div v-else class="cc-scroll">
         <div v-if="lineNumbers" class="cc-lines">
           <span v-for="(l, i) in lines" :key="i" class="cc-ln">{{ i + startLine }}</span>
@@ -137,20 +135,20 @@ async function copyCode() {
 }
 .cc-btn:hover { color: var(--text-1); background: var(--bg-hover); }
 .cc-btn.copied { color: var(--ok); }
-/* 按下态常亮（阅读方式开关与一次性动作钮的区分——#17C） */
+/* 按下态常亮（阅读方式开关与一次性动作钮的区分） */
 .cc-btn.on { color: var(--primary-strong); background: var(--bg-hover); }
 .cc-body { display: flex; min-width: 0; }
 /* 差异化插槽体也是 flex item（width:auto = min-content 收缩）——授予撑满+收缩，
    diff 卡等自定义体才能填满卡身宽 */
 .cc-body > :slotted(*) { flex: 1; min-width: 0; }
-/* 滚动容器（行号+代码一体）——反馈 #7：滚动条贴卡右缘；限高 = 会话卡统一上限 */
+/* 滚动容器（行号+代码一体）——滚动条贴卡右缘；限高 = 会话卡统一上限 */
 .cc-scroll {
   display: flex; min-width: 0; flex: 1;
   overflow-x: auto;
   overflow-y: auto;
   max-height: var(--card-viewport-max);
-  /* 滚动条配方归 kit 全站单源（cr-1773）：此前与全局规则逐字重复（8px + scroll-thumb），
-     且裸写的 scrollbar-width/color 标准属性让 Chromium 121+ 弃用它、改画系统条 */
+  /* 滚动条配方归 kit 全站单源：裸写的 scrollbar-width/color 标准属性会让
+     Chromium 121+ 弃用它、改画系统条 */
 }
 /* 行号列 sticky 左锚：横滚恒可见，不随内容滚走 */
 .cc-lines { position: sticky; left: 0; background: var(--bg-surface); z-index: 1; }

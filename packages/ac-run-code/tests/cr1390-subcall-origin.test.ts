@@ -1,7 +1,7 @@
 // ============================================================
-// cr-1390 F1：run_code 子调用透传 origin（P1 安全回归锁）
-//   子调用此前丢 origin → permission-gate respondersOf(uuid, undefined)
-//   走存量降级「判有人」→ 无人子任务里需审批工具放行。
+// run_code 子调用透传 origin（安全回归锁）
+//   permission-gate 的应答者判定读 origin：丢 origin → respondersOf(uuid, undefined)
+//   走「判有人」降级 → 无人子任务里需审批工具被放行。
 //   锁：宿主 call.origin 原样到达子调用的 ToolCall。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -42,7 +42,7 @@ afterEach(async () => {
   for (const { fibers } of booted.splice(0)) for (const f of [...fibers].reverse()) if (f.uid !== null) await f.dispose();
 });
 
-describe('cr-1390 F1：run_code 子调用透传 origin', () => {
+describe('run_code 子调用透传 origin', () => {
   it('宿主 call.origin 原样到达子调用 ToolCall（permission-gate 应答者判定依据）', { timeout: 15000 }, async () => {
     const capture: Array<Record<string, unknown>> = [];
     const { ctx } = await boot(capture);
@@ -53,16 +53,16 @@ describe('cr-1390 F1：run_code 子调用透传 origin', () => {
     });
     expect(r.ok).toBe(true);
     expect(capture).toHaveLength(1);
-    expect(capture[0]!.origin).toBe('subagent'); // 修前：undefined
+    expect(capture[0]!.origin).toBe('subagent'); // 缺 origin 会被权限门降级为「有人」
     expect(capture[0]!.runCodeSubcall).toBe(true);
     expect(capture[0]!.runId).toBe('run-f1');
     expect(capture[0]!.agentId).toBe('tester');
   });
 
-  // cr-1644：子调用透传宿主的模型步序——权限门开卡 checkpoint.step 的归组键。
-  // 修前漏传 → checkpoint.step 恒 -1（活体 01a250f7 / 01a25102 实测），同一步
-  // 多个子调用各自卡审批时被当成不同组，cr-1643 D7 步级续跑失准。
-  it('cr-1644：宿主 call.step 原样到达子调用 ToolCall（审批卡 checkpoint.step 归组键）', { timeout: 15000 }, async () => {
+  // 子调用透传宿主的模型步序——权限门开卡 checkpoint.step 的归组键。
+  // 漏传 → checkpoint.step 恒 -1，同一步多个子调用各自卡审批时被当成不同组，
+  // 步级续跑失准。
+  it('宿主 call.step 原样到达子调用 ToolCall（审批卡 checkpoint.step 归组键）', { timeout: 15000 }, async () => {
     const capture: Array<Record<string, unknown>> = [];
     const { ctx } = await boot(capture);
     const r = await ctx.tools.execute({
@@ -72,7 +72,7 @@ describe('cr-1390 F1：run_code 子调用透传 origin', () => {
     });
     expect(r.ok).toBe(true);
     expect(capture).toHaveLength(2);
-    expect(capture[0]!.step).toBe(3); // 修前：undefined → 门开卡 checkpoint.step 记 -1
+    expect(capture[0]!.step).toBe(3); // 漏传 → 门开卡 checkpoint.step 记 -1
     expect(capture[1]!.step).toBe(3); // 同一宿主步的多个子调用同组
   });
 });

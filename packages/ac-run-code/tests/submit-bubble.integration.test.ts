@@ -1,13 +1,13 @@
 // ============================================================
-// ac-run-code：显式提交冒泡（cr-1920）——端到端锁定
-//   · 真机探针 01a29938 实证：程序化任务会话里 tools.submit(...) 的 submit 键
-//     落在桥接层之外，run 照常续步、run-end 无 submission。
+// ac-run-code：显式提交冒泡——端到端锁定
+//   · 程序化任务会话里 tools.submit(...) 的 submit 键须由 run_code 桥接到外层：
+//     漏冒泡则 run 照常续步、run-end 无 submission。
 //   · S1 子调用 submit ok → 外层 ToolResult.submit 冒泡，程序不中断（后续子调用照常）
 //   · S2 ok:false 的 submit（参数纠错）不冒泡
-//   · S3 多个 ok submit → 同级末次为准（cr-1939 改首个为准，与 loop takeSubmission 同规则）；
+//   · S3 多个 ok submit → 同级末次为准（与 loop takeSubmission 同规则）；
 //     契约指名 via → 命中者胜（程序先误调 submit 再调指名载体，冒泡的是机制要的那份）
-//   · S4 程序本身失败（submit 后 throw）→ 仍冒泡（cr-1940：submit 键 = 子调用提交事实，与程序收束
-//     形态解耦；真机 01a29c9c 实证丢提交）+ ok:false 保留程序错误；提交前失败不冒泡
+//   · S4 程序本身失败（submit 后 throw）→ 仍冒泡（submit 键 = 子调用提交事实，与程序收束
+//     形态解耦）+ ok:false 保留程序错误；提交前失败不冒泡
 //   · S5 loop 端到端：run_code 外层结果带 submit → run 收束、text = 提交正文
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -70,23 +70,23 @@ function run(ctx: Context, code: string, meta?: Record<string, unknown>) {
   return ctx.tools.execute({ name: 'run_code', args: { code }, agentId: 'tester', conversationId: 'conv-submit', toolCallId: 'tc-submit', ...(meta !== undefined ? { meta } : {}) });
 }
 
-describe('ac-run-code：显式提交冒泡（cr-1920）', () => {
+describe('ac-run-code：显式提交冒泡', () => {
   it('S1 子调用 submit ok → 外层 ToolResult.submit 冒泡；程序不中断（后续子调用照常）', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, "const s = await tools.submit({ result: '答案 42' });\nconst e = await tools.echo({});\nreturn { sOk: s.ok, eOk: e.ok };");
     expect(r.ok).toBe(true);
-    expect(r.submit).toEqual({ result: '答案 42', status: 'completed', via: 'submit' }); // cr-1931：宿主冒泡时盖子调用名
+    expect(r.submit).toEqual({ result: '答案 42', status: 'completed', via: 'submit' }); // 宿主冒泡时盖子调用名
     const value = (r.output as { value: { sOk: boolean; eOk: boolean } }).value;
     expect(value).toEqual({ sOk: true, eOk: true });
   });
 
-  it('S2 ok:false 的 submit（参数纠错）不冒泡；S3 多个 ok submit → 同级末次为准；契约指名 via → 命中者胜（cr-1939，与 loop 同规则）', { timeout: 15000 }, async () => {
+  it('S2 ok:false 的 submit（参数纠错）不冒泡；S3 多个 ok submit → 同级末次为准；契约指名 via → 命中者胜（与 loop 同规则）', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const bad = await run(ctx, "const s = await tools.submit({ result: '   ' });\nreturn s.ok;");
     expect(bad.submit).toBeUndefined();
     const two = await run(ctx, "await tools.submit({ result: '第一份', status: 'blocked' });\nawait tools.submit({ result: '第二份' });\nreturn 'ok';");
     expect(two.submit).toEqual({ result: '第二份', status: 'completed', via: 'submit' }); // 末次为准
-    // 整理轮契约（via=session_digest）下程序先误调 submit 再调指名载体 → 冒泡指名载体那份（此前按子调用序冒泡 submit，机制按 via 丢弃）
+    // 整理轮契约（via=session_digest）下程序先误调 submit 再调指名载体 → 冒泡指名载体那份（机制按 via 挑选，非指名者被丢弃）
     const DIGEST = { deliverable: { kind: 'summary', via: 'session_digest', stop: true } };
     const mixed = await run(ctx, "await tools.submit({ result: '误用' });\nawait tools.session_digest({ text: '总结' });\nreturn 'ok';", DIGEST);
     expect(mixed.submit).toEqual({ result: '总结', status: 'completed', via: 'session_digest' });
@@ -99,13 +99,13 @@ describe('ac-run-code：显式提交冒泡（cr-1920）', () => {
   });
 
 
-  it('S4 程序本身失败（submit 后 throw）→ 仍冒泡（cr-1940：提交事实已发生）+ ok:false 保留程序错误；提交前失败不冒泡', { timeout: 15000 }, async () => {
+  it('S4 程序本身失败（submit 后 throw）→ 仍冒泡（提交事实已发生）+ ok:false 保留程序错误；提交前失败不冒泡', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, "await tools.submit({ result: '已交付' });\nthrow new Error('后续炸了');");
     expect(r.ok).toBe(false);
     expect(r.error).toContain('后续炸了');
     expect(r.submit).toEqual({ result: '已交付', status: 'completed', via: 'submit' });
-    // 真机 01a29c9c 同形：session_digest 提交后在打印处对 undefined 调 .slice（载体无 output 键）
+    // 同一形态：session_digest 提交后在打印处对 undefined 调 .slice（载体无 output 键）
     const DIGEST = { deliverable: { kind: 'summary', via: 'session_digest', stop: true } };
     const digest = await run(ctx, "const t = await tools.session_digest({ text: '总结' });\nconsole.log(JSON.stringify(t.output).slice(0, 10));", DIGEST);
     expect(digest.ok).toBe(false);
@@ -129,10 +129,10 @@ describe('ac-run-code：显式提交冒泡（cr-1920）', () => {
     expect(calls).toBe(1); // 提交即终止：无第二模型步
     expect(result.finish).toBe('completed');
     expect(result.text).toBe('端到端交付');
-    expect(result.submission).toEqual({ result: '端到端交付', status: 'completed', via: 'submit' }); // cr-1931：via = 产出键的子调用名（宿主冒泡时盖，不被 run_code 外层名覆盖）
+    expect(result.submission).toEqual({ result: '端到端交付', status: 'completed', via: 'submit' }); // via = 产出键的子调用名（宿主冒泡时盖，不被 run_code 外层名覆盖）
   });
 
-  it('S6 loop 端到端（cr-1940）：程序提交后抛错 → run 仍以提交收束、text = 提交正文、submission.via = 载体名；程序错误如实入步记录', { timeout: 20000 }, async () => {
+  it('S6 loop 端到端：程序提交后抛错 → run 仍以提交收束、text = 提交正文、submission.via = 载体名；程序错误如实入步记录', { timeout: 20000 }, async () => {
     const { ctx } = await boot();
     let calls = 0;
     ctx.llm.register('mock', () => ({

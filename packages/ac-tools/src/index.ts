@@ -10,7 +10,7 @@ import { ToolsService } from './service.ts';
 
 export const name = 'ac-tools';
 
-// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
+// ── 扩展自述（注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'tools',
@@ -20,10 +20,9 @@ export const extension: ExtensionMeta = {
 };
 
 export function apply(ctx: Context) {
-  // 本行零工具面（cr-1934；menu-assembly §2.1 全文禁令）：help 自注册退役——归位能力行
-  // ac-help（投影轴的槽）。ac-tools 回归纯注册中心：注册 / 拦截链 / 事件，不提供工具。
-  // 此前的自注册三件机制（apply 内 ctx.get 自取〔inject 自身成环〕+ await 嵌套 fiber 等
-  // 服务就绪 + fiber 名桥回行 id）随之删除。
+  // 本行零工具面（menu-assembly §2.1 全文禁令）：help 归能力行 ac-help。
+  // ac-tools 是纯注册中心：注册 / 拦截链 / 事件，不提供工具——
+  // 避免 apply 内 ctx.get 自取（inject 自身成环）与嵌套 fiber 等就绪。
   void ctx.plugin(ToolsService);
 }
 
@@ -33,5 +32,5 @@ export type {} from './events.ts';
 
 export { ToolsService } from './service.ts';
 
-// agentOf 命名读取器（M25 §3.2：owning 包导出，类型锚定自家 contract）
+// agentOf 命名读取器（owning 包导出，类型锚定自家 contract）
 export { agentOfExecution, agentOfToolTransform, agentOfToolCall } from './readers.ts';

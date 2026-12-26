@@ -1,8 +1,7 @@
 // ============================================================
-// service-desk.test.ts —— cr-1175 批 1：服务帧通道单测
-//
-// 验收（设计 §五批 1）：帧往返（request/report 两档）/ 未知 verb 容错 /
-// report 不等待 / 信封帧与服务帧同口共存。desk（ac-host-rows）+
+// service-desk.test.ts —— 服务帧通道单测
+// 覆盖面：帧往返（request/report 两档）/ 未知 verb 容错 / report 不等待 /
+// 信封帧与服务帧同口共存。desk（ac-host-rows）+
 // PostOffice.setServiceDesk 组合真链。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -28,7 +27,7 @@ function connect(po: PostOffice): Promise<IpcClient> {
   return c.connect(po.listeningAddress).then(() => c);
 }
 
-describe('cr-1175 服务帧通道', () => {
+describe('服务帧通道', () => {
   it('request 档：serviceCall → handler → ServiceAck 往返', async () => {
     const po = await bootDesk();
     const desk = (po.serviceDesk as HostServiceDesk);
@@ -76,7 +75,7 @@ describe('cr-1175 服务帧通道', () => {
     await po.close();
   });
 
-  it('同口共存：服务帧与信封帧走同一邮局 listen（信封面不回归）', async () => {
+  it('同口共存：服务帧与信封帧走同一邮局 listen（信封投递照常）', async () => {
     const po = await bootDesk();
     ((po.serviceDesk as HostServiceDesk)).register('host.restart', () => ({ accepted: true }));
     po.registerLocal('stub-endpoint', async (env) => ({ ack: env.requestId, fresh: true }));

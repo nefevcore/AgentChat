@@ -1,9 +1,8 @@
 // ============================================================
-// ac-tools/tests/readers.test.ts —— agentOf 读取器单测（M25 §3.2）
+// ac-tools/tests/readers.test.ts —— agentOf 读取器单测
 // + tool/started·registered·unregistered emit 契约锁定
-//（cr-347：三读取器与三个 emit 事件此前零测试——读取器对齐
-// ac-agent-loop tests/readers.test.ts 先例；emit 契约随假契约
-// 修复〔ToolTransform.error 填充〕一并锁定）
+//（读取器对齐 ac-agent-loop tests/readers.test.ts 先例；
+// emit 契约含 ToolTransform.error 填充一并锁定）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -28,7 +27,7 @@ afterEach(async () => {
   }
 });
 
-describe('ac-tools agentOf 读取器（M25 §3.2）', () => {
+describe('ac-tools agentOf 读取器', () => {
   it('agentOfExecution：before-execute 载体 → call.agentId', () => {
     expect(agentOfExecution({ call: { name: 'read', agentId: 'a1' } })).toBe('a1');
     expect(agentOfExecution({ call: { name: 'read' } })).toBeUndefined();
@@ -47,7 +46,7 @@ describe('ac-tools agentOf 读取器（M25 §3.2）', () => {
   });
 });
 
-describe('ac-tools emit 契约（cr-347 锁定）', () => {
+describe('ac-tools emit 契约', () => {
   it('tool/started：放行后 emit、veto 路径不 emit（无「开始」事实）', async () => {
     const ctx = await boot();
     ctx.tools.register({ name: 'p', execute: () => ({ ok: true }) });

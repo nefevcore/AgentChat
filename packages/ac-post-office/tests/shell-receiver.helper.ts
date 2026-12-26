@@ -1,5 +1,5 @@
 // ============================================================
-// shell-receiver.helper.ts —— M4.4 级联验收的壳接收端（真子进程）。
+// shell-receiver.helper.ts —— 跨进程投递测试用的壳接收端（真子进程）。
 // 形态 = 最小壳 ipc 半边：监听 socket → 收信封 → requestId 幂等 →
 // 落账（received.jsonl）→ 回 ack。node --experimental-strip-types 直跑。
 // 用法：node shell-receiver.helper.ts <sockPath> <agentDir>

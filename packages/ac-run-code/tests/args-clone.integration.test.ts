@@ -1,7 +1,7 @@
 // ============================================================
-// ac-run-code：子调用参数侧可克隆防线（cr-1216）——端到端锁定
+// ac-run-code：子调用参数侧可克隆防线——端到端锁定
 //   · T1 BigInt 参数：预检拦截，错误含工具名/字段名/自修指引，
-//     不再透传 Node 原文 could not be cloned；拒绝后后续子调用照常
+//     不透传 Node 原文 could not be cloned；拒绝后后续子调用照常
 //   · T2 嵌套函数参数（对象内）：路径定位到具体字段
 //   · T3 循环引用：拒 + 指引
 //   · T4 预检残差兜底：getter 抛错的对象（Object.entries 即炸）——
@@ -55,8 +55,8 @@ function run(ctx: Context, code: string) {
   return ctx.tools.execute({ name: 'run_code', args: { code }, agentId: 'tester', conversationId: 'conv-args', toolCallId: 'tc-args' });
 }
 
-describe('ac-run-code：子调用参数可克隆防线（cr-1216）', () => {
-  it('T1 BigInt 参数：预检拦截，错误含工具名/字段名/指引——不再透传 Node 原文', { timeout: 15000 }, async () => {
+describe('ac-run-code：子调用参数可克隆防线', () => {
+  it('T1 BigInt 参数：预检拦截，错误含工具名/字段名/指引——不透传 Node 原文', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, 'const x = await tools.echo({ text: 5n });\nconst y = await tools.echo({ text: 42 });\nreturn { x, yOk: y.ok };');
     expect(r.ok).toBe(true); // 子调用失败被程序捕获为值，程序本身不炸

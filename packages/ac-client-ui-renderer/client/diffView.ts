@@ -1,20 +1,19 @@
 // ============================================================
 // ac-client-ui-renderer/client/diffView.ts —— DiffView 行模型 + 文本形态解析
 //
-// cr-1827：diff 渲染面的统一行模型。结构化来源 = 宿主 fileVersions/diff 的
+// diff 渲染面的统一行模型。结构化来源 = 宿主 fileVersions/diff 的
 // lines（ac-edit-core generateDiffLines 的线形镜像——跨层不 import 服务端包，
 // 形状按契约声明：kind + 所在侧 1-based 行号〔另一侧 null〕+ 行文本）；文本
 // 来源 = 存量工具结果 / 提示词同款 diff 文本（「- 12 内容」/「+ 12 内容」/
 // 「  12 内容」/「...」）——parseDiffText 还原双行号：ctx 行文本只带旧号，新号
 // = 旧号 + 累计增删差（跨「...」仍成立——被省略的是等量上下文行）。
-//
-// cr-1832：行内词级变更区间（intraLineChanges）+ 双栏配对行模型（buildDiffRows）。
+// 行内词级变更区间（intraLineChanges）+ 双栏配对行模型（buildDiffRows）同住本模块。
 // ============================================================
 
 import type { TextRange } from './highlightLines.ts';
 
 /** diff 布局：unified 单栏（缺省）/ split 双栏（plain 下无意义）。住本模块而非 .vue——
- *  共享面 api.ts 转出它，根 tsc（纯 TS 程序，不含 .vue）读不到 SFC 导出（cr-1907）。 */
+ *  共享面 api.ts 转出它，根 tsc（纯 TS 程序，不含 .vue）读不到 SFC 导出。 */
 export type DiffLayout = 'unified' | 'split';
 
 export interface DiffViewLine {
@@ -70,7 +69,7 @@ export function diffNumWidth(lines: readonly DiffViewLine[]): string {
 }
 
 // ============================================================
-// 行内词级变更区间（cr-1832）——配对 del/add 行的「哪几个字符变了」。
+// 行内词级变更区间——配对 del/add 行的「哪几个字符变了」。
 // 来源：git diff-highlight（公共前后缀 + 整行皆变更即抑制）× VS Code 行内细化
 // （词元级比对；无实质未变文本的配对只画行底色）。不引第三方 diff 库：单行
 // 配对的词元数极小，O(n×m) 表足够，且有工作量护栏。
@@ -177,7 +176,7 @@ function tokenChanges(ta: string[], tb: string[]): { a: TextRange[]; b: TextRang
 }
 
 // ============================================================
-// 双栏行模型（cr-1832）：替换块的 del / add 按位配对同行（左旧右新——diff2html /
+// 双栏行模型：替换块的 del / add 按位配对同行（左旧右新——diff2html /
 // react-diff-view 双栏同款），余量单侧行；单栏仍按原行序（del 块在前、add 块在后）
 // 逐行取区间。
 // ============================================================
@@ -229,10 +228,10 @@ export function buildDiffRows(lines: readonly DiffViewLine[]): DiffRows {
 }
 
 /**
- * 双栏独立两容器（cr-1836）的左右投影：按 rows 行序把两侧下标各拉成一条数组，
+ * 双栏独立两容器的左右投影：按 rows 行序把两侧下标各拉成一条数组，
  * 对侧缺席的位置 = null（渲染空行——两侧第 k 行等高，行号在同一 y 对齐）。
- * 两容器各自是完整滚动面（复用单栏行布局：行宽 max-content、底色贯通、各自横滚），
- * 不再要求两半在同一 DOM 行里 50% 对齐——「对齐」由行序 + 等高保证。
+ * 两容器各自是完整滚动面（复用单栏行布局：行宽 max-content、底色贯通、各自横滚）；
+ * 两半无需在同一 DOM 行里 50% 对齐——「对齐」由行序 + 等高保证。
  */
 export interface SplitSides {
   left: Array<number | null>;

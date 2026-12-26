@@ -1,8 +1,7 @@
 // ============================================================
-// M4.4 级联验收（D9 步 3）：跨进程投递跑通。
-// 测试进程 = 宿主（邮局路由 + 可达表）；真子进程 = 壳接收端
-//（shell-receiver.helper.ts）。三验收：跨进程 1v1 / 群播扇出 /
-// 崩溃陈锁接管续跑。
+// 跨进程投递端到端：测试进程 = 宿主（邮局路由 + 可达表）；
+// 真子进程 = 壳接收端（shell-receiver.helper.ts）。覆盖三面：
+// 跨进程 1v1 / 群播扇出 / 崩溃陈锁接管续跑。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -34,7 +33,7 @@ function agentPaths(agentId: string): { sock: string; dir: string } {
   return { sock, dir };
 }
 
-// 收割兜底（2026-10-17 事故防复发）：spawn 的 helper 进程统一登记，
+// 收割兜底：spawn 的 helper 进程统一登记，
 // afterEach 按精确 pid kill——绝不扫进程表（宿主同 node 形态，子串匹配必误伤）。
 const spawned: ChildProcess[] = [];
 
@@ -59,7 +58,7 @@ function readReceived(dir: string): Array<{ requestId: string; fresh: boolean; s
   }
 }
 
-describe('M4.4 级联验收：跨进程投递', () => {
+describe('跨进程投递', () => {
   it('① 1v1：user 经邮局投 alpha（跨进程投递 + 幂等 + ack）', async () => {
     const alpha = await spawnReceiver('alpha');
     try {

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-run-code 测试：lib 运行时（cr-1652 自 worker.ts main() 提出后首次单测）
+// ac-run-code 测试：lib 运行时
 // · define 自检链：名字 / 类型 / banned 单次扫描 / 试求值 / 自由变量告警 / 容量
 // · resolve 与直调糖；rotted（调用期 ReferenceError）记名
 // ============================================================
@@ -35,7 +35,7 @@ describe('lib.define 自检链', () => {
     expect(() => rt.lib.define('bad', 'return LIMIT;')).toThrow(/lib\.bad 求值失败.*必须自包含/);
     expect(rt.registry.has('bad')).toBe(false);
   });
-  it('banned 预检单次扫描：define 路径追加失败收束提示；正则字面量内 require 形态不误拒（cr-1652）', () => {
+  it('banned 预检单次扫描：define 路径追加失败收束提示；正则字面量内 require 形态不误拒', () => {
     const rt = mk();
     expect(() => rt.lib.define('fs', "const fs = require('node:fs'); return fs;")).toThrow(/库源码不允许 require\(\) 调用.*本程序将失败收束/);
     const r = rt.lib.define('re', "return /require\\('x'\\)/.source;");

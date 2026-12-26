@@ -1,9 +1,9 @@
 // ============================================================
 // ac-client-ui-renderer/client/highlightLines.ts —— 代码文本 → 逐行高亮 HTML
 //
-// cr-1832：diff / 全文行视图（DiffView）与文件预览（ac-client-ui-workspace
+// diff / 全文行视图（DiffView）与文件预览（ac-client-ui-workspace
 // filePreviewContent）共用的高亮词汇，单源归 renderer（渲染域词汇——
-// codeFence.ts 同理；splitHighlightedHtml 自 filePreviewContent 迁入）。
+// codeFence.ts 同理）。
 //   · highlightLinesOf —— 整段文本一次高亮 → 逐行 HTML：跨行 <span>（块注释 /
 //                        模板串）行尾闭合、行首重开，每行是平衡 HTML 可独立
 //                        v-html；语言未注册 / 体量超限 / 高亮异常 → 转义纯文本

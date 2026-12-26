@@ -1,12 +1,11 @@
 // ============================================================
-// ac-run-code 测试：cr-1670 vars 常量入参 → cr-2019 载体定稿 Record<string,string>（回归锁）
-// · 键名注入：程序体按名引用、零字面量；值恒为字符串（cr-1670 的任意 JSON 值收窄为
-//   string；cr-1673 的纯文本段格式撤销——那是对类型收窄的误读）
+// ac-run-code 测试：vars 常量入参——载体 Record<string, string>（回归锁）
+// · 键名注入：程序体按名引用、零字面量；值恒为字符串（任意 JSON 值不收，结构化数据由程序 JSON.parse）
 // · 大内容保真：反引号 / ${ / 反斜杠 / 引号 逐字直达子调用参数（不进字符串字面量）
-// · 校验（主线程 fail-fast）：非对象 vars（含 cr-1673 段头文本）/ 键名不安全 / 值非字符串
+// · 校验（主线程 fail-fast）：非对象 vars（字符串 / 数组 / null）/ 键名不安全 / 值非字符串
 //   ——整体拒绝、不执行程序，不静默丢键
 // · 无 vars 时行为不变（闭包参数路径不受影响）
-// · cr-2029：vars 对象本身注入作用域（闭包第三参）——vars.<键> ≡ 裸名、vars[name] 动态取值；
+// · vars 对象本身注入作用域（闭包第三参）——vars.<键> ≡ 裸名、vars[name] 动态取值；
 //   只读（写入抛错；未知键按 JS 常规 undefined——抛错型 get 会误伤 JSON.stringify / String 的属性探测）；
 //   键名 vars 禁用（与 tools/lib 同槽互斥）
 // ============================================================
@@ -49,7 +48,7 @@ type R = { ok: boolean; error?: string; output?: { value?: unknown } };
 const run = (ctx: Context, code: string, vars: unknown, id: string) =>
   ctx.tools.execute({ name: 'run_code', args: vars === undefined ? { code } : { code, vars }, agentId: 'tester', conversationId: 'conv-2019', toolCallId: id }) as Promise<R>;
 
-describe('cr-2019 vars 对象：键名注入', () => {
+describe('vars 对象：键名注入', () => {
   it('多键按名可达、零字面量；值恒为字符串（结构化数据由程序 JSON.parse）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
@@ -86,8 +85,8 @@ describe('cr-2019 vars 对象：键名注入', () => {
   });
 });
 
-describe('cr-2019 vars 对象：校验（主线程 fail-fast）', () => {
-  it('非对象（cr-1673 段头文本 / 字符串 / 数组 / null）：拒绝并指明对象格式，不执行程序', { timeout: 15000 }, async () => {
+describe('vars 对象：校验（主线程 fail-fast）', () => {
+  it('非对象（字符串 / 数组 / null）：拒绝并指明对象格式，不执行程序', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
     for (const [i, bad] of (['=== page ===\n<p>x</p>', 'hello', ['a'], null] as unknown[]).entries()) {
@@ -116,7 +115,7 @@ describe('cr-2019 vars 对象：校验（主线程 fail-fast）', () => {
   });
 });
 
-describe('cr-2019 vars：无 vars 兼容', () => {
+describe('vars：无 vars 兼容', () => {
   it('不传 vars：程序照常（闭包参数 tools/lib/vars——vars 为空对象）', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);
@@ -126,7 +125,7 @@ describe('cr-2019 vars：无 vars 兼容', () => {
   });
 });
 
-describe('cr-2029 vars 作用域对象：vars.<键> ≡ 裸名', () => {
+describe('vars 作用域对象：vars.<键> ≡ 裸名', () => {
   it('点取 / 按名动态取值 / Object.keys / JSON 序列化——与裸名同源', { timeout: 15000 }, async () => {
     const seen: unknown[] = [];
     const { ctx } = await boot(seen);

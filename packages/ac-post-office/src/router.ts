@@ -1,9 +1,9 @@
 // ============================================================
-// router.ts —— 邮局投递路由（B1 三通道 + 扇出）
+// router.ts —— 邮局投递路由（三通道 + 扇出）
 //
 // 通道决策：可达（可达表命中）→ 直投 hint；不可达 → 发件箱滞留
 //（at-least-once）。多播地址（group）→ 逐成员展开投递（扇出 = 邮局
-// 执行面，群拓扑在数据根）。降级不改变语义只改变路径（D2）。
+// 执行面，群拓扑在数据根）。降级不改变语义只改变路径。
 // ============================================================
 
 import { isEventEnvelope, type AnyEnvelope } from 'ac-envelope-core';
@@ -28,7 +28,7 @@ export interface MulticastTable {
  *   · uuid 登记校验先行（冲突 fail-loud——防身份冒用）
  *   · 多播地址展开（跳过发送方自身——回声不投）
  *   · 可达 → direct（hop+1 经中继）；不可达 → outbox 滞留
- * 事件信封（cr-1520 B3）：无 sender 面——登记走 registerEvent（pair 键形反演 /
+ * 事件信封：无 sender 面——登记走 registerEvent（pair 键形反演 /
  *    其余 defer），无多播展开（事件目标恒是单个 Agent 端点），通道决策同话语。
  */
 export function routeEnvelope(
@@ -42,11 +42,10 @@ export function routeEnvelope(
     if (hint === undefined) return [{ channel: 'outbox', to: envelope.to, envelope, reason: 'no-hint' }];
     return [{ channel: 'direct', to: envelope.to, transportHint: hint, envelope: { ...envelope, hop }, hop }];
   }
-  // uuid 登记校验（cr-1213 键形权威制）：sender 须在名册内（1v1 键名册 =
-  // 键两端；群流键名册 = 群行 authoritative 注入）；infra 端点（host/@ 群地址）
-  // 豁免——机制信投递语义，非会话发言。多播（to = 组地址）时成员表本身是
-  // 宿主注入的权威拓扑——setRoster 覆盖（多发送方共享组 uuid，任一成员可
-  // 发言）；首见建立按键形反演（键即权威）。
+  // uuid 登记校验（键形权威制）：sender 须在名册内（1v1 键名册 =
+  // 键两端；群流键名册 = 群行 authoritative 注入）。多播（to = 组地址）时
+  // 成员表本身是宿主注入的权威拓扑——setRoster 覆盖（多发送方共享组 uuid，
+  // 任一成员可发言）；首见建立按键形反演（键即权威）。
   const members = deps.multicast?.membersOf(envelope.to);
   if (members !== undefined) {
     deps.registry.setRoster(envelope.uuid, [envelope.sender, ...members]);

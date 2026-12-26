@@ -1,4 +1,4 @@
-// cr-1818：console 收集器——条目口径 / 紧凑度 / 标签透传 / Markdown 表 / 上限
+// console 收集器——条目口径 / 紧凑度 / 标签透传 / Markdown 表 / 上限
 import { describe, expect, it } from 'vitest';
 import { createConsoleCollector, enforceOutputBudget, markdownTable, LOG_ENTRY_LIMIT } from '../src/console-collector.ts';
 
@@ -17,13 +17,13 @@ describe('console 收集器 · 条目口径', () => {
     ]);
   });
 
-  it('格式占位符真替换（旧 log 原样打印）', () => {
+  it('格式占位符真替换', () => {
     const c = createConsoleCollector(0);
     c.console.log('%s=%d %j', 'k', 3, { a: 1 });
     expect(c.logs).toEqual(['k=3 {"a":1}']);
   });
 
-  it('Error 打 message（旧 log 对 Error 打 {}）；undefined / 函数 / BigInt 可读', () => {
+  it('Error 打 message；undefined / 函数 / BigInt 可读', () => {
     const c = createConsoleCollector(0);
     c.console.log(new Error('boom').message, undefined, 10n, () => 1);
     expect(c.logs[0]).toBe('boom undefined 10n [Function (anonymous)]');
@@ -56,7 +56,7 @@ describe('console 收集器 · 条目口径', () => {
     expect(c.logs.slice(1)).toEqual(['c: 1', 'c: 2', 'g', '  inside']);
   });
 
-  it('profile 族 no-op（实例上原本不存在）', () => {
+  it('profile 族 no-op（实例上没有该方法也不抛错）', () => {
     const c = createConsoleCollector(0);
     expect(() => { c.console.profile('p'); c.console.profileEnd('p'); c.console.timeStamp('ts'); }).not.toThrow();
     expect(c.logs).toEqual([]);

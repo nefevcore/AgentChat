@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1801：run_code SDK 投影渐进披露——tools.help 按需取用法全文（真实 worker）
+// run_code SDK 投影渐进披露——tools.help 按需取用法全文（真实 worker）
 //   · tools.help(name) 同步返回全文（描述 + @param + 签名）：不过桥、不计子调用
 //   · 未知名回最近名建议（可修错误）
 //   · 报错即文档：缺必填参数的子调用错误自带该工具用法全文
@@ -50,7 +50,7 @@ afterEach(async () => {
 type R = { ok: boolean; error?: string; output?: { value?: unknown; summary?: { calls?: number } } };
 const run = (ctx: Context, code: string, id: string) => ctx.tools.execute({ name: 'run_code', args: { code }, agentId: 'tester', conversationId: 'conv-1801', toolCallId: id }) as Promise<R>;
 
-describe('cr-1801：tools.help 按需披露', () => {
+describe('tools.help 按需披露', () => {
   it('tools.help(name) 同步返回用法全文（描述 + @param + 签名）；不计子调用', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const r = await run(ctx, 'const doc = tools.help("browser"); const e = await tools.echo({ text: "x" }); return { doc, echoed: e.output?.echoed };', 'tc-1801a');
@@ -69,13 +69,13 @@ describe('cr-1801：tools.help 按需披露', () => {
     const r = await run(ctx, 'const a = await tools.help("browsr"); const b = tools.help("nope"); return { a, b };', 'tc-1801b');
     expect(r.ok).toBe(true);
     const v = r.output?.value as { a?: string; b?: string };
-    // cr-1980 并源：未知名文案与注册 help 同形（名（最近名：x））；超阈无建议 = 裸名、不误导
+    // 未知名文案与注册 help 同形（名（最近名：x））；超阈无建议 = 裸名、不误导
     expect(v.a).toBe('未知工具：browsr（最近名：browser）');
     expect(v.b).toBe('未知工具：nope');
     expect(r.output?.summary?.calls).toBe(0);
   });
 
-  it('cr-1980 tools.help 数组 = 多名同取（空行连接、同上限 8）；超量部分跳过点名', { timeout: 15000 }, async () => {
+  it('tools.help 数组 = 多名同取（空行连接、同上限 8）；超量部分跳过点名', { timeout: 15000 }, async () => {
     const { ctx } = await boot();
     const many = JSON.stringify(Array.from({ length: 10 }, () => 'browser'));
     const r = await run(ctx, `const one = tools.help(['browser']); const echo = tools.help('echo'); const two = tools.help(['browser', 'echo']); const many = tools.help(${many}); return { one, echo, two, many };`, 'tc-1980a');
@@ -107,17 +107,17 @@ describe('cr-1801：tools.help 按需披露', () => {
     expect(text).not.toContain('@param');
     // 非程序化请求面（常规工具直调）不注入
     expect(ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code', 'echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
-    // cr-1992：代码块内不再嵌书写纪律（纪律独立成 GUIDELINES_PTC 段）
+    // 代码块内不嵌书写纪律（纪律独立成 GUIDELINES_PTC 段）
     expect(text).not.toContain('程序化纪律：');
     expect(text.endsWith('```')).toBe(true);
   });
 
-  it('cr-1992 GUIDELINES_PTC 段：与 PTC_SDK 同门控（程序化互斥形态才出）、只含 run_code 自有纪律、不含跨工具纪律', async () => {
+  it('GUIDELINES_PTC 段：与 PTC_SDK 同门控（程序化互斥形态才出）、只含 run_code 自有纪律、不含跨工具纪律', async () => {
     const { ctx } = await boot();
     const text = ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);
     expect(text.startsWith('程序化纪律：')).toBe(true);
     // 自有语义：并行/串行、help 披露、return/console、解包、vars、lib
-    for (const needle of ['Promise.all 并行', 'tools.help(\'name\')', 'console.log', 'r.output?.xxx', 'vars 是 JSON 对象', 'lib.define', 'status === "injected"']) expect(text).toContain(needle);    // 跨工具纪律已归各 GUIDELINES_* 段（FS / SHELL / JOBS / SUBAGENT）——不再复写
+    for (const needle of ['Promise.all 并行', 'tools.help(\'name\')', 'console.log', 'r.output?.xxx', 'vars 是 JSON 对象', 'lib.define', 'status === "injected"']) expect(text).toContain(needle);    // 跨工具纪律已归各 GUIDELINES_* 段（FS / SHELL / JOBS / SUBAGENT）——不复写
     for (const gone of ['old_string 从 read 输出', '退出码非 0', 'spawn_subagent', '转后台 job 继续执行']) expect(text).not.toContain(gone);
     expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['run_code', 'echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
     expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');

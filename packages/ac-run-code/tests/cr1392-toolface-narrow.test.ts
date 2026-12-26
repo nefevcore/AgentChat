@@ -1,8 +1,7 @@
 // ============================================================
-// cr-1392 F2 数据面：resolveEffectiveTools 读会话快照收窄
-//   tc-programmatic 下子任务的 spawn 收窄此前完全失效（投影取全量
-//   注册面）——tester 二测实证：tools:[] 的纯推理子仍能调 math、
-//   tools:['math'] 的子仍能 read。
+// resolveEffectiveTools 读会话快照收窄（数据面）
+//   tc-programmatic 下子任务的 spawn 收窄靠会话快照 tools 生效：
+//   tools:[] 的纯推理子不得调 math，tools:['math'] 的子不得 read。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -25,7 +24,7 @@ async function boot(): Promise<Context> {
   const fibers: Fiber[] = [];
   // conversation 行 inject ['agentLoop','ledger','tools']——三者齐备才 ACTIVE
   fibers.push(await ctx.plugin(toolsRow as never, undefined as never));
-  fibers.push(await ctx.plugin(helpRow as never, undefined as never)); // cr-1934：help 能力行（discover tc-base only）
+  fibers.push(await ctx.plugin(helpRow as never, undefined as never)); // help 能力行（discover tc-base only）
   fibers.push(await ctx.plugin(llmRow as never, undefined as never));
   fibers.push(await ctx.plugin(loopRow as never, undefined as never));
   writeAgentConfig(ROOT, { id: 'papa', model: 'mock', rows: ['fs-tools', 'math'] } as never);
@@ -55,12 +54,12 @@ function writeSnap(tools: string[]): void {
   writePluginConfigAt(dir, 'session', { origin: 'subagent', tools });
 }
 
-describe('cr-1392 F2：resolveEffectiveTools 读会话快照收窄', () => {
+describe('resolveEffectiveTools 读会话快照收窄', () => {
   it('无快照 → 全量注册面（普通 tc-programmatic 会话行为不变）', async () => {
     const ctx = await boot();
     const names = resolveEffectiveTools(ctx, 'papa', 'no-such-conv').map((t) => t.name).sort();
-    // papa 无 toolMode → tc-base：help（discover tc-base only）进投影面（cr-1934：投影过 discoverTools，
-    // 不再靠 PROJECTION_EXCLUDE 硬编码剔除）
+    // papa 无 toolMode → tc-base：help（discover tc-base only）进投影面（投影过 discoverTools，
+    // 不靠 PROJECTION_EXCLUDE 硬编码剔除）
     expect(names).toEqual(['edit', 'help', 'math', 'read', 'write']);
     // tc-programmatic 会话：help 不可发现 → 不进投影（SDK 内置 tools.help 覆盖）
     writePluginConfigAt(path.join(ROOT, 'agents', 'papa', 'sessions', SID), 'session', { origin: 'subagent', tools: ['fs-tools', 'math'], toolMode: 'tc-programmatic' } as never);

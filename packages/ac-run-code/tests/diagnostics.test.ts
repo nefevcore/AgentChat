@@ -1,5 +1,5 @@
 // ============================================================
-// ac-run-code 测试：错误归因纯函数（cr-1652 自 worker.ts main() 提出后首次单测）
+// ac-run-code 测试：错误归因纯函数
 // · frameOf：strip 帧格式（:行号 + ^ 指标）与 vm.compileFunction 运行时帧格式（文件名:行:列）
 // · hintSyntaxRecovery：源码特征 → 针对性嫌疑；无嫌疑时无「——常见嫌疑」前缀
 // ============================================================
@@ -77,11 +77,11 @@ describe('hintSyntaxRecovery', () => {
   });
 });
 
-describe('hintRuntime（cr-1818）', () => {
+describe('hintRuntime', () => {
   it('log is not defined → 指向 console.log', () => {
     const h = hintRuntime('log is not defined');
     expect(h).toContain('console.log');
-    expect(h).toContain('cr-1818');
+    expect(h).toContain('没有 log 函数');
   });
   it('其他运行时错误无提示', () => {
     expect(hintRuntime('Cannot read properties of undefined')).toBe('');

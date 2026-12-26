@@ -1,5 +1,5 @@
 // ============================================================
-// ac-tools/tests/risk-contract.test.ts —— risk 契约字段类型锚（cr-1066 批1a）
+// ac-tools/tests/risk-contract.test.ts —— risk 契约字段类型锚
 // 纯类型面测试：risk 三值建议的签名在契约上可声明（运行时语义——建议非
 // 决定/throw 按 ask/等价映射——由 ac-permission-gate 门行测试锁定，本档
 // 只锚 ToolDefinition 形状不漂移）。
@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ToolDefinition } from '../src/contract.ts';
 
-describe('ToolDefinition.risk 契约字段（cr-1066）', () => {
+describe('ToolDefinition.risk 契约字段', () => {
   it('risk 声明面：三值纯函数可挂；缺省 undefined = 门视野外/等价映射的判据位', () => {
     const def: ToolDefinition = {
       name: 'sample',

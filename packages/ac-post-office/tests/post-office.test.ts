@@ -1,9 +1,7 @@
 // ============================================================
-// ac-post-office 单元面：M4.1 纯函数（registry/router/outbox/ipc
-// 回环）+ M8.4 投递执行器（dispatch 三通道 / local 直调 / 滞留
-// 转投 / 多播 / ipc 中继）。
-// 注：M4 原测试文件于 M8.4 会话被覆写（cr-525），本文件按源码
-// 重构 M4 覆盖面 + 增补 M8.4 执行器面。
+// ac-post-office 单元面：纯函数（registry/router/outbox/ipc 回环）
+// + PostOffice 投递执行器（dispatch 三通道 / local 直调 / 滞留转投 /
+// 多播 / ipc 中继）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -30,9 +28,9 @@ function msg(init: Partial<Pick<Envelope, 'uuid' | 'requestId' | 'sender' | 'to'
   });
 }
 
-// —— M4.1 单元面（cr-525 覆写事故后按源码重构） ——
+// —— 纯函数单测面 ——
 
-describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () => {
+describe('registry：uuid 登记校验（键形权威制）', () => {
   it('1v1 键：名册 = 键两端；任一端发言 consistent；集外 sender conflict', () => {
     const reg = new ConversationRegistry();
     const r1 = reg.register('user~alpha', 'user');
@@ -42,18 +40,18 @@ describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () =>
     expect(reg.register('user~alpha', 'beta').kind).toBe('conflict'); // 集外 sender fail-loud
   });
 
-  it('键形反演免疫乱序首达：事件信先于用户首信到达不毒化（cr-1177 反序案例的事件形）', () => {
+  it('键形反演免疫乱序首达：事件信先于用户首信到达不毒化', () => {
     const reg = new ConversationRegistry();
-    // 事件信先到（修复前 host 回执首见近似会登记 [alpha, host]，之后 user 首信撞
-    // conflict，会话键被永久阻断）。事件信走 registerEvent：pair 键形按键反演
-    //（与首信同结果）/ 其余 defer——毒化面不存在
+    // 事件信先到不毒化：事件信走 registerEvent——pair 键形按键反演（与首信同
+    // 结果）/ 其余 defer。若按首见近似登记 [alpha, host]，之后 user 首信会撞
+    // conflict，会话键被永久阻断
     expect(reg.registerEvent('user~alpha').kind).toBe('registered');
     expect(reg.registerEvent('0190aaaa-0000-7000-8000-0000000000aa').kind).toBe('consistent');
     expect(reg.register('user~alpha', 'user').kind).toBe('consistent');
     expect(reg.lookup('user~alpha')?.participants).toEqual(['alpha', 'user']);
   });
 
-  it('普通 sender 集外 conflict（机制域 sender 豁免面随 cr-1520 退役——host / @ 不再发信）', () => {
+  it('普通 sender 集外 conflict（机制域 sender 无豁免——host / @ 不发信）', () => {
     const reg = new ConversationRegistry();
     reg.register('user~alpha', 'user'); // 先建立（键反演 [alpha, user]）
     expect(reg.register('user~alpha', 'intruder').kind).toBe('conflict');
@@ -95,7 +93,7 @@ describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () =>
     expect(reg.register('mech~a~b', 'gamma').kind).toBe('conflict');
   });
 
-  it('UUIDv7 形会话键（R-1 原始形态——发送方签发）：首见 [sender, to] 双向对话放行', () => {
+  it('UUIDv7 形会话键（发送方签发）：首见 [sender, to] 双向对话放行', () => {
     const reg = new ConversationRegistry();
     const v7 = '01a2011e-54fe-7a4f-b1e3-3fcd8e58e174';
     expect(reg.register(v7, 'user', 'alpha').kind).toBe('registered');
@@ -118,7 +116,7 @@ describe('M4.1 registry：uuid 登记校验（cr-1213 键形权威制）', () =>
   });
 });
 
-describe('M4.1 registry：可达表', () => {
+describe('registry：可达表', () => {
   it('markReachable → hintFor 命中；markGone → 不可达', () => {
     const reach = new ReachabilityTable();
     expect(reach.hintFor('alpha')).toBeUndefined();
@@ -129,7 +127,7 @@ describe('M4.1 registry：可达表', () => {
   });
 });
 
-describe('M4.1 router：三通道决策', () => {
+describe('router：三通道决策', () => {
   it('可达 → direct（hop+1 中继）；无 hint → outbox 滞留', () => {
     const reach = new ReachabilityTable();
     reach.markReachable('alpha', 'sock-a');
@@ -142,7 +140,7 @@ describe('M4.1 router：三通道决策', () => {
     expect(o[0]).toMatchObject({ channel: 'outbox', reason: 'no-hint' });
   });
 
-  it('cr-1177 场景（事件形收编，cr-1520 E4）：事件信投已登记会话键——不走 sender 面、恒放行；冒用照旧 conflict', () => {
+  it('事件信投已登记会话键——不走 sender 面、恒放行；冒用照旧 conflict', () => {
     const reach = new ReachabilityTable();
     reach.markReachable('creator-1', 'sock-c');
     const registry = new ConversationRegistry();
@@ -169,7 +167,7 @@ describe('M4.1 router：三通道决策', () => {
   });
 });
 
-describe('M4.1 outbox：FIFO 滞留 + flush 转投', () => {
+describe('outbox：FIFO 滞留 + flush 转投', () => {
   it('store → 落盘序号文件；list FIFO；flush 命中 hint 产出直投；remove 出箱', () => {
     const ob = new Outbox(ROOT);
     ob.store(msg({ requestId: 'ob-1' }), 'unreachable');
@@ -186,7 +184,7 @@ describe('M4.1 outbox：FIFO 滞留 + flush 转投', () => {
   });
 });
 
-describe('M4.1 ipc：监听 + 帧回环', () => {
+describe('ipc：监听 + 帧回环', () => {
   it('listenIpc 回执帧（sync 回调）', async () => {
     const addr = socketPathFor(path.resolve(ROOT), 'echo');
     const srv = await listenIpc(addr, (payload) => ({ echoed: payload }));
@@ -198,9 +196,9 @@ describe('M4.1 ipc：监听 + 帧回环', () => {
   });
 });
 
-// —— M8.4 投递执行器 ——
+// —— 投递执行器 ——
 
-describe('M8.4 PostOffice 投递执行器', () => {
+describe('PostOffice 投递执行器', () => {
   it('local 通道：进程内端点直调（ack = 落账即确认）+ 注册即可达', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const got: AnyEnvelope[] = [];
@@ -251,7 +249,7 @@ describe('M8.4 PostOffice 投递执行器', () => {
     await po.close();
   });
 
-  it('ensure 钩子触发时信封已落箱（cr-647）：钩内同步回登记 + flush 可立即转投', async () => {
+  it('ensure 钩子触发时信封已落箱：钩内同步回登记 + flush 可立即转投', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const addr = socketPathFor(path.resolve(ROOT), 'alpha');
     const got: string[] = [];
@@ -277,7 +275,7 @@ describe('M8.4 PostOffice 投递执行器', () => {
     await srv.close();
   });
 
-  it('直投失败（陈旧 transportHint）→ 摘可达项 + 落箱 + 触发 ensureHook（cr-648）', async () => {
+  it('直投失败（陈旧 transportHint）→ 摘可达项 + 落箱 + 触发 ensureHook', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const addr = socketPathFor(path.resolve(ROOT), 'ghost'); // 管道无人监听
     po.reach.markReachable('ghost', addr);
@@ -295,7 +293,7 @@ describe('M8.4 PostOffice 投递执行器', () => {
     await po.close();
   });
 
-  it('uuid 登记校验：冲突 fail-loud（防身份冒用——R-1）', async () => {
+  it('uuid 登记校验：冲突 fail-loud（防身份冒用）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     po.registerLocal('user', async (env) => ({ ack: env.requestId, fresh: true }));
     await po.dispatch(msg({ to: 'user', sender: 'alpha', requestId: 'x1' })); // 登记 [alpha,user]
@@ -342,15 +340,15 @@ describe('M8.4 PostOffice 投递执行器', () => {
   });
 });
 
-// —— cr-885：转投失败诊断面 + 陈旧可达项摘除 ——
+// —— 转投失败诊断面 + 陈旧可达项摘除 ——
 
-describe('cr-885 flushOutbox 失败面', () => {
+describe('flushOutbox 失败面', () => {
   it('转投失败：摘陈旧可达项 + onLog 留痕 + 留箱重试', async () => {
     const logs: Array<[string, string]> = [];
     const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
-    // 现场形态：dispatch 直投失败已摘可达项（cr-648）+ 落箱；随后可达面
-    // 被外部回登记（rescue/peek 壳探活）但端点 pipe 实际无人监听——flush
-    // 撞死连接（此前的现场：转投失败静默留箱、可达项不摘，每拍重撞）
+    // dispatch 直投失败已摘可达项 + 落箱；随后可达面被外部回登记
+    // （rescue/peek 壳探活）但端点 pipe 实际无人监听——flush 撞死连接，
+    // 须摘陈旧项并留痕，否则每拍重撞死连接
     const ghostAddr = socketPathFor(path.resolve(ROOT), 'ghost-shell');
     po.reach.markReachable('alpha', ghostAddr);
     const dispatched = await po.dispatch(msg({ requestId: 'stuck-1' }));
@@ -358,7 +356,7 @@ describe('cr-885 flushOutbox 失败面', () => {
     po.reach.markReachable('alpha', ghostAddr); // 外部回登记（壳探活面）
     const delivered = await po.flushOutbox();
     expect(delivered).toHaveLength(0);
-    expect(po.reach.hintFor('alpha')).toBeUndefined(); // 陈旧项已摘——后续 flush 不再撞死 pipe
+    expect(po.reach.hintFor('alpha')).toBeUndefined(); // 陈旧项已摘——后续 flush 不会重撞死 pipe
     expect(logs).toHaveLength(1);
     expect(logs[0][0]).toBe('W');
     expect(logs[0][1]).toContain('stuck-1');
@@ -374,14 +372,14 @@ describe('cr-885 flushOutbox 失败面', () => {
   });
 });
 
-// —— cr-962：不可达滞留目标周期补拉 ——
+// —— 不可达滞留目标周期补拉 ——
 
-describe('cr-962 flushOutbox 不可达补拉', () => {
+describe('flushOutbox 不可达补拉', () => {
   it('滞留目标无可达项 → flushOutbox 触发 ensureHook（每目标一次）；可达目标不触发', async () => {
     const ensured: string[] = [];
     const po = new PostOffice({ dataRoot: ROOT });
     po.setEnsureHook((target) => { ensured.push(target); });
-    // beta 不可达落箱 ×2（同目标去重）+ user 可达直投（uuid 逐封唯一——登记校验 R-1 键形权威制）
+    // beta 不可达落箱 ×2（同目标去重）+ user 可达直投（uuid 逐封唯一——键形权威制）
     let seq = 0;
     const env = (init: Parameters<typeof msg>[0]) => msg({ uuid: 'u-bp-' + (++seq), ...init });
     po.registerLocal('user', async (e) => ({ ack: e.requestId, fresh: true }));
@@ -389,7 +387,7 @@ describe('cr-962 flushOutbox 不可达补拉', () => {
     await po.dispatch(env({ to: 'beta', sender: 'user', requestId: 'r-b2' }));
     const dispatched = await po.dispatch(env({ to: 'user', sender: 'alpha', requestId: 'r-u1' }));
     expect(dispatched[0]).toMatchObject({ channel: 'local' });
-    expect(ensured).toEqual(['beta', 'beta']); // dispatch 落箱逐封触发（原链——与补拉拍语义分立）
+    expect(ensured).toEqual(['beta', 'beta']); // dispatch 落箱逐封触发（与补拉拍语义分立）
     ensured.length = 0;
     await po.flushOutbox(); // beta 仍不可达——补拉再触发；user 可达不触发
     expect(ensured).toEqual(['beta']);
@@ -399,25 +397,25 @@ describe('cr-962 flushOutbox 不可达补拉', () => {
     await po.close();
   });
 
-  it('cr-1513（ISSUE-39）：滞留的保留字端点（to=host）补拉不触发 ensureHook；普通目标照常', async () => {
+  it('滞留的保留字端点（to=host）补拉不触发 ensureHook；普通目标照常', async () => {
     const ensured: string[] = [];
     const po = new PostOffice({ dataRoot: ROOT });
     po.setEnsureHook((target) => { ensured.push(target); });
     // run 收束回信 to=host 落箱（无 local 桩 + 无可达项 → 不可达落箱）
     await po.dispatch(msg({ to: 'host', sender: 'alpha', requestId: 'r-h1', uuid: 'u-h1' }));
     await po.dispatch(msg({ to: 'beta', sender: 'user', requestId: 'r-b1', uuid: 'u-b1' }));
-    expect(ensured).toEqual(['beta']); // dispatch 面：cr-1446 闸——host 不拉、beta 拉
+    expect(ensured).toEqual(['beta']); // dispatch 面：入口闸——host 不拉、beta 拉
     ensured.length = 0;
-    await po.flushOutbox(); // 两封都仍滞留：修复前 host 会在此被拉起（恒拒刷屏）
+    await po.flushOutbox(); // 两封都仍滞留：host 不补拉（拉也会被恒拒）
     expect(ensured).toEqual(['beta']);
     await po.close();
   });
 });
 
-// —— cr-991：连接池陈旧客户端拒用 ——
+// —— 连接池陈旧客户端拒用 ——
 
-describe('cr-991 连接池陈旧客户端', () => {
-  it('现场剧本：壳死（池残留）→ 可达回登记 → flush 弃旧重连直达——不再「socket ended」', async () => {
+describe('连接池陈旧客户端', () => {
+  it('壳死（池残留）→ 可达回登记 → flush 弃旧重连直达——不遇「socket ended」', async () => {
     const logs: Array<[string, string]> = [];
     const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
     // 第一代壳：真 ipc server，收信即 ack——dispatch 直投把客户端种进池
@@ -431,7 +429,7 @@ describe('cr-991 连接池陈旧客户端', () => {
     po.reach.markReachable('alpha', addr1);
     await po.dispatch(msg({ requestId: 'st-gen1', uuid: 'u-gen1' }));
     expect(got).toEqual(['st-gen1']); // 直投成功——池已缓存 addr1 客户端
-    // 壳 idle 退出（对端关闭）+ 可达表被外部回登记（rescue/peek 探活面——现场链）
+    // 壳 idle 退出（对端关闭）+ 可达表被外部回登记（rescue/peek 探活面）
     await srv1.close();
     await new Promise((r) => setTimeout(r, 100)); // close 事件送达宿主侧
     const addr2 = socketPathFor(path.resolve(ROOT), 'shell-a2');
@@ -443,7 +441,7 @@ describe('cr-991 连接池陈旧客户端', () => {
     po.reach.markReachable('alpha', addr2); // 新壳持新 pipe（bootId 换代）
     const delivered = await po.flushOutbox(); // 空箱快路径——不触投递，仅验可达面
     expect(delivered).toHaveLength(0);
-    // 关键断言（修复前现场）：hint 换代时旧池项（连 addr1 的半死客户端）不再被信
+    // 关键断言：hint 换代后旧池项（连 addr1 的半死客户端）不被采信
     const dispatched = await po.dispatch(msg({ requestId: 'st-gen2', uuid: 'u-gen2' }));
     expect(dispatched[0].ack).not.toBe(null); // 直投成功——弃旧重连 addr2
     expect(got).toEqual(['st-gen1', 'st-gen2']);
@@ -479,9 +477,9 @@ describe('cr-991 连接池陈旧客户端', () => {
   });
 });
 
-// —— cr-1520 A3/A4：投递入口闸 + ipc 形检（话语 / 事件两类信封同入口） ——
+// —— 投递入口闸 + ipc 形检（话语 / 事件两类信封同入口） ——
 
-describe('cr-1520 A3/A4 dispatch 入口闸与 listen 形检', () => {
+describe('dispatch 入口闸与 listen 形检', () => {
   const event = (init: Partial<ReturnType<typeof makeEventEnvelope>> = {}) =>
     makeEventEnvelope({ uuid: 'u-evt', requestId: 'ev-1', to: 'alpha', origin: 'timer', text: 'tick', ...init });
 
@@ -495,7 +493,7 @@ describe('cr-1520 A3/A4 dispatch 入口闸与 listen 形检', () => {
     await po.close();
   });
 
-  it('dispatch 拒 host 的任何 kind（cr-1520 批 E：receipt 过渡放行随 receipt 词退役——宿主回执归服务帧 response）', async () => {
+  it('dispatch 拒 host 的任何 kind（宿主回执归服务帧 response，不走信封）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     await expect(po.dispatch(msg({ sender: 'host', kind: 'grant', to: 'alpha', requestId: 'rc-host' }))).rejects.toThrow(/入口闸拒绝.*sender/);
     await po.close();
@@ -562,13 +560,13 @@ describe('cr-1520 A3/A4 dispatch 入口闸与 listen 形检', () => {
   });
 });
 
-// —— cr-1553：接收方永久拒收分类（死信不再每拍重投刷屏） ——
+// —— 接收方永久拒收分类（死信出箱，避免每拍重投刷屏） ——
 
-describe('cr-1553 PermanentDeliveryError 永久拒收', () => {
+describe('PermanentDeliveryError 永久拒收', () => {
   const event = (init: Partial<ReturnType<typeof makeEventEnvelope>> = {}) =>
     makeEventEnvelope({ uuid: 'u-evt', requestId: 'ev-1', to: 'user', origin: 'mechanism', text: '宿主已重启', ...init });
 
-  it('现场复现：user 桩拒收事件信封 → dispatch 不落箱（channel:rejected）', async () => {
+  it('user 桩拒收事件信封 → dispatch 不落箱（channel:rejected）', async () => {
     const logs: Array<[string, string]> = [];
     const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
     po.registerLocal('user', async (env) => {
@@ -582,10 +580,10 @@ describe('cr-1553 PermanentDeliveryError 永久拒收', () => {
     await po.close();
   });
 
-  it('flushOutbox：历史滞留死信（旧代落的箱）命中永久拒收 → 出箱 + 单条 W；不再每拍重投', async () => {
+  it('flushOutbox：箱内滞留死信命中永久拒收 → 出箱 + 单条 W，不重投', async () => {
     const logs: Array<[string, string]> = [];
     const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
-    // 旧代现场：死信已在箱（直接 store 模拟，不经 dispatch——dispatch 现已不落箱）
+    // 死信已在箱（直接 store 模拟，不经 dispatch——dispatch 本身已不落箱）
     const env = event({ requestId: 'legacy-dead-1' });
     new Outbox(ROOT).store(env, 'send-failed');
     expect(fs.existsSync(path.join(ROOT, 'outbox', '1-legacy-dead-1.json'))).toBe(true);
@@ -600,7 +598,7 @@ describe('cr-1553 PermanentDeliveryError 永久拒收', () => {
     expect(logs[0][0]).toBe('W');
     expect(logs[0][1]).toContain('死信出箱');
     expect(logs[0][1]).toContain('legacy-dead-1');
-    // 第二拍：箱已空，无新日志（修复前：每拍一条 W）
+    // 第二拍：箱已空，无新日志（死信出箱后不重复记）
     await po.flushOutbox();
     expect(logs).toHaveLength(1);
     await po.close();
@@ -609,7 +607,7 @@ describe('cr-1553 PermanentDeliveryError 永久拒收', () => {
   it('flushOutbox：瞬态失败（ipc 死 pipe）留箱不变，日志按 requestId 去重；local 失败文案不写「已摘可达项」', async () => {
     const logs: Array<[string, string]> = [];
     const po = new PostOffice({ dataRoot: ROOT, onLog: (level, message) => { logs.push([level, message]); } });
-    // 瞬态：可达项指向无人监听的 pipe（cr-885 现场）
+    // 瞬态：可达项指向无人监听的 pipe
     const ghostAddr = socketPathFor(path.resolve(ROOT), 'ghost-shell');
     po.reach.markReachable('alpha', ghostAddr);
     await po.dispatch(msg({ requestId: 'transient-1', uuid: 'u-tr1' })); // 直投失败 → 落箱
@@ -626,7 +624,7 @@ describe('cr-1553 PermanentDeliveryError 永久拒收', () => {
     expect(userLine).not.toContain('已摘可达项');
     expect(po.reach.hintFor('user')).toBeDefined(); // local 可达项未摘
     expect(fs.existsSync(path.join(ROOT, 'outbox', '1-transient-1.json'))).toBe(true); // 留箱 at-least-once
-    await po.flushOutbox(); // 第二拍：同信不再重复记录
+    await po.flushOutbox(); // 第二拍：同一封信不重复记 W
     expect(logs.filter(([lv]) => lv === 'W')).toHaveLength(2);
     await po.close();
   });

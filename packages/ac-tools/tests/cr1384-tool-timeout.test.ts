@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1384：工具执行面 per-call timeout（同壳化 D 批）
+// ac-tools 测试：工具执行面 per-call timeout
 // ——超时 race 不依赖工具体自查 signal；挂起交互类恒豁免
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -17,7 +17,7 @@ async function boot(): Promise<Context> {
   return ctx;
 }
 
-describe('cr-1384 工具执行超时', () => {
+describe('工具执行超时', () => {
   it('超时：不检查 signal 的挂起工具被打断，返回失败而非卡死', async () => {
     const ctx = await boot();
     ctx.tools.register({
@@ -70,7 +70,7 @@ describe('cr-1384 工具执行超时', () => {
     expect(out.output).toBe('answered');
   });
 
-  it('调用方 signal 中止同样传导到工具体（loop abort 路径不回归）', async () => {
+  it('调用方 signal 中止同样传导到工具体（loop abort 路径）', async () => {
     const ctx = await boot();
     let sawAbort = false;
     ctx.tools.register({

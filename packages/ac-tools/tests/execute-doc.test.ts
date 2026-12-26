@@ -1,5 +1,5 @@
 // ============================================================
-// ac-tools 测试：cr-1819 执行入口报错即文档（help 工具本体 cr-1934 迁 ac-help）
+// ac-tools 测试：执行入口报错即文档（help 工具本体归能力行 ac-help）
 // · execute 入口：缺 required / enum 错值 / 未知键 → ok:false 内联用法全文；
 //   before-execute 不进（权限门不弹卡）、after-execute 照 emit（账本不断链）
 // ============================================================
@@ -31,7 +31,7 @@ const ECHO = {
   execute: (args: Record<string, unknown>) => ({ ok: true, output: String(args.text ?? '') }),
 };
 
-describe('cr-1819 执行入口报错即文档', () => {
+describe('执行入口报错即文档', () => {
   it('缺 required → ok:false 内联用法全文；before-execute 不进、after-execute 照 emit', async () => {
     const ctx = await boot();
     ctx.tools.register(ECHO);
@@ -63,7 +63,7 @@ describe('cr-1819 执行入口报错即文档', () => {
     expect((await ctx.tools.execute({ name: 'wild', args: { x: 'x', extra: 1 } })).ok).toBe(true);
     expect((await ctx.tools.execute({ name: 'pick', args: {} })).ok).toBe(true);
   });
-  it('summary 超限只 warn 不抛；注册照常；骨架零工具面（cr-1934：help 不再自注册）', async () => {
+  it('summary 超限只 warn 不抛；注册照常；骨架零工具面（help 归能力行 ac-help）', async () => {
     const ctx = await boot();
     ctx.tools.register({ name: 'longsum', summary: 'x'.repeat(120), execute: () => ({ ok: true }) });
     expect(ctx.tools.has('longsum')).toBe(true);

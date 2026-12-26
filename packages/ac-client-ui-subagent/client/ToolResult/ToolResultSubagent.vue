@@ -3,7 +3,7 @@
 // ToolResultSubagent.vue —— subagent 工具结果展示
 // kind 判定经 inferKind.ts 单源（output.action 显式优先，历史结构猜
 // 回落）。六卡：spawn / send / await / list / stop / delete。
-// ID 可点击 → openSubagentView 进入子会话只读视角（P3 联动）。
+// ID 可点击 → openSubagentView 进入子会话只读视角。
 // ============================================================
 import { computed, ref } from 'vue';
 import { Icon, BusyRing } from '@agentchat/webui-kit';
@@ -22,7 +22,7 @@ const STATUS_META: Partial<Record<string, { label: string; cls: string }>> = {
   error:    { label: subStatusLabel('error'),   cls: 'err' },
   timeout:  { label: subStatusLabel('timeout'), cls: 'warn' },
   stopped:  { label: subStatusLabel('stopped'), cls: 'dim' },
-  asking:   { label: '待答提问', cls: 'warn' },   // cr-729 await asking 态
+  asking:   { label: '待答提问', cls: 'warn' },   // await asking 态
   created:  { label: '已创建', cls: 'ok' },       // spawn 回执词
   settled:  { label: '已收束', cls: 'ok' },       // await settle 词
   pending:  { label: '等待中', cls: 'dim' },      // await pending 词
@@ -258,7 +258,7 @@ const stopData = computed(() => ({
 <style scoped>
 .subagent-result { padding: 2px 0; }
 
-/* ── loading（工具卡外壳的调用中预览：忙指示 = BusyRing 唯一源，cr-129 R2） ── */
+/* ── loading（工具卡外壳的调用中预览：忙指示 = BusyRing 唯一源） ── */
 .sa-loading { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; color: var(--text-2); }
 .sa-loading-text { font-style: italic; }
 .sa-loading-id {
@@ -337,8 +337,8 @@ const stopData = computed(() => ({
 .sa-empty { font-size: 12px; color: var(--text-3); padding: 6px 0; }
 
 /* ── 状态徽章 ── */
-/* cr-129 R3：状态徽章 = ui-badge 族（warn=运行/排队 · ok=完成 · err=失败 · dim=停止/未知；
-   形状与配色归 kit，此处只留编排；原 ::before 自建状态点随族退役） */
+/* 状态徽章 = ui-badge 族（warn=运行/排队 · ok=完成 · err=失败 · dim=停止/未知；
+   形状与配色归 kit，此处只留编排） */
 .sa-badge { gap: 4px; flex-shrink: 0; }
 
 /* ── 列表条目 ── */

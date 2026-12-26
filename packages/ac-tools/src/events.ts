@@ -46,8 +46,8 @@ declare module '@agentchat/cordis' {
      * 工具开始执行通知（before-execute waterfall 放行后、工具体执行前）。
      * 与 after-execute 对称的 begin/end 通知对：veto 路径不 emit（无
      * 「开始」事实）。call 携带执行身份（含 runCodeSubcall 标记）——
-     * 消费方（ws-bridge → 前端）据此建 running 占位卡（run_code 子调用
-     * 平铺卡此前终值到达才建卡，串行链阻塞时无从感知在途状态）。
+     * 消费方（ws-bridge → 前端）据此建 running 占位卡（否则 run_code 子调用
+     * 平铺卡只能等终值到达才建，串行链阻塞时无从感知在途状态）。
      * @mode emit
      * @scope run
      */
@@ -56,7 +56,7 @@ declare module '@agentchat/cordis' {
     /**
      * 工具执行后通知（审计/持久化/WS 广播订阅；error 非空表示工具体抛错）。
      * 通知的是**变换后**的最终结果（transform-result 之后的值）。
-     * durationMs（cr-766）：工具体执行耗时（ToolTransform.durationMs 同值）
+     * durationMs：工具体执行耗时（ToolTransform.durationMs 同值）
      * ——持久化（journal 补行）/前端工具卡耗时数据源。
      * @mode emit
      * @scope run
@@ -64,8 +64,8 @@ declare module '@agentchat/cordis' {
     'tool/after-execute'(call: ToolCall, result: ToolResult, error?: unknown, durationMs?: number): void;
 
     /**
-     * 工具流式进度增量（M7 WebUI；src chat.tool_execution.update 的
-     * preview 形态）。工具体调 `call.onProgress(chunk)` 时由本服务
+     * 工具流式进度增量（src chat.tool_execution.update 的 preview 形态）。
+     * 工具体调 `call.onProgress(chunk)` 时由本服务
      * （ToolsService.execute 的中央接线）逐片 emit——call 携带执行身份
      * （agentId/conversationId/toolCallId），订阅方（WS 桥接）据此做
      * 后台过滤；调用方自挂的 onProgress 回调照常被调用（先 emit 后委托）。
@@ -75,10 +75,9 @@ declare module '@agentchat/cordis' {
     'tool/progress'(call: ToolCall, chunk: string): void;
 
     /**
-     * 工具注册通知（注册生效即 emit；def 携带完整定义——requiredTags
-     * 等门禁词汇对订阅方可见）。标签目录已改 defs 现算（cr-390 起不经
-     * 事件采集——快照语义，装载序无关）；本事件面向行装卸审计与第三方
-     * 订阅方（动态插件工具行跟踪）。
+     * 工具注册通知（注册生效即 emit；def 携带完整定义，供订阅方按字段自取）。
+     * 标签目录由 defs 现算（快照语义，装载序无关）；本事件面向行装卸审计与
+     * 第三方订阅方（动态插件工具行跟踪）。
      * @mode emit
      * @scope host
      */
@@ -93,7 +92,7 @@ declare module '@agentchat/cordis' {
     'tool/unregistered'(name: string): void;
 
     /**
-     * 工具源对账完成通知（cr-1114 批2 ToolSource 契约）：提供方发现集与
+     * 工具源对账完成通知：提供方发现集与
      * 注册面对账后 emit。消费方按 source 统一处理，无 per-source 分支——
      * host-face（ipc）与 MCP（子进程/HTTP）是同一模式的两实例。
      * 仅在差异非空时 emit（恒等对账零事件）。

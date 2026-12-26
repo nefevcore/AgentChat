@@ -1,5 +1,5 @@
 // ============================================================
-// M7.2 StreamTap 单测：壳 ipc 监听 → tap 订阅 → 旁带帧到达
+// StreamTap 单测：壳 ipc 监听 → tap 订阅 → 旁带帧到达
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as net from 'node:net';
@@ -9,11 +9,9 @@ import { encodeFrame, socketPathFor } from 'ac-envelope-core';
 import { tapShellStream } from '../src/stream.ts';
 
 const ROOT = path.join('sandbox', 'test-tap-' + process.pid);
-// 用例内建目录无 afterEach 清理（cr-549 顺带）：历届运行在 sandbox 积压
-// test-tap-<pid> 目录——与 sandbox 残留清理同族，补钩子根治。
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('M7.2 StreamTap（宿主订阅半边）', () => {
+describe('StreamTap（宿主订阅半边）', () => {
   it('壳发旁带帧 → tap 收到（同连接信封/ack 混走不误触）', async () => {
     fs.mkdirSync(ROOT, { recursive: true });
     const addr = socketPathFor(path.resolve(ROOT), 'tap-' + process.pid); // win32 named pipe
