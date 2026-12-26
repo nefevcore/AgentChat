@@ -44,7 +44,8 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // 自省工具，cr-1819 / cr-1934 归位能力行）/ ac-invoke（invoke 渐进调用，cr-1951）
   'read_logs', 'reload', 'reload_modules', 'system_restart',
   'restart_shell', 'restart_host', 'submit', 'session_digest', 'help', 'invoke',
-  // ac-session-query
+  // ac-shell-rows system-status 能力行（cr-2031）；grep_history / read_history 随 session-query 行退役
+  // ——留名：存量会话回放 / 旧提示里的调用名不得被第三方抢注，同 list_tools 先例
   'grep_history', 'read_history', 'system_status', // cr-1353 系统状态自查
   // ac-memory（memory timeline 重构 cr-4：工具回归——时间线结构化条目
   // 需宿主铸造头，fs 裸写无法承载；旧裁决〔2026-09-03 收敛为 fs 工具〕推翻）

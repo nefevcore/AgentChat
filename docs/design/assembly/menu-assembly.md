@@ -98,7 +98,7 @@ patch 内的定义副本会随出厂定义演进而过时。裁决：**行定义
 
 | 能力（其余全部） | 例 |
 |---|---|
-| 工具面 | fs-tools / fs-search / str-replace-editor / shell-tools / run-code / math / web-tools / browser / harness-tools / sap-adt / skill / mcp / subagent / ask-questions / goal / todo / memory / session-query |
+| 工具面 | fs-tools / fs-search / str-replace-editor / shell-tools / run-code / math / web-tools / browser / harness-tools / sap-adt / skill / mcp / subagent / ask-questions / goal / todo / memory / system-status |
 | 拦截/编排行 | auto-title / datetime / artifacts / archive / bench / collab-tools |
 
 裁级行（☐ 分界待终裁，默认按表内归置）：jobs（摘后会话循环可跑，但为进程级基础设施，与 tools 同类）；host-face-client（懒装配面，语义是平台代理非装备）。

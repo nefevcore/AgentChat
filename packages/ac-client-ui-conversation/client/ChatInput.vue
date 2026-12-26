@@ -1387,8 +1387,8 @@ const atGroups = computed<MentionGroup[]>(() => {
   return groups;
 });
 
-/** # 模式分组：历史会话（引用内联 sid——Agent 侧无枚举会话的工具，
- *  read_history/grep_history 需要 conversation_id，纯标题是死引用）。
+/** # 模式分组：历史会话（引用内联 sid——纯标题是死引用；read_history / grep_history
+ *  已随 cr-2031 退役，Agent 侧按 agents/<agentId>/sessions/<sid>/messages.jsonl 直读账本）。
  *  候选构造经 buildSessionMentionCandidates（过滤+排序+截断纯函数）：
  *  按最近活动降序在截断前——singles 快照只在元数据事件时重拉，消息
  *  活动不触发，按快照序截断会把新聊会话挡在弹层外（"要刷新页面才
@@ -1404,7 +1404,7 @@ const hashGroups = computed<MentionGroup[]>(() => {
     hint: source.agentId ? roster.getAgentName(source.agentId) : '默认预设',
     insert: `#` + title + '(' + source.id + ') ',
   }));
-  return sessions.length > 0 ? [{ key: 'sessions', label: '会话（选中插入 #标题(会话 id)，Agent 可 read_history 读取）', items: sessions }] : [];
+  return sessions.length > 0 ? [{ key: 'sessions', label: '会话（选中插入 #标题(会话 id)——账本在 agents/<id>/sessions/<会话 id>/）', items: sessions }] : [];
 });
 
 const mentionGroups = computed<MentionGroup[]>(() => {

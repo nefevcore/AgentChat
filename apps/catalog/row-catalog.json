@@ -567,16 +567,6 @@
       "path": "packages/ac-shell-rows"
     },
     {
-      "id": "session-query",
-      "tree": "shell",
-      "zone": "capability",
-      "description": "会话查询（只搜自己：本 agent 账本只读回放——D10 收敛，cr-544）",
-      "requires": [
-        "tools"
-      ],
-      "path": "packages/ac-shell-rows"
-    },
-    {
       "id": "shell-tools",
       "tree": "shell",
       "zone": "capability",
@@ -627,6 +617,16 @@
         "agent-loop"
       ],
       "path": "packages/ac-submit"
+    },
+    {
+      "id": "system-status",
+      "tree": "shell",
+      "zone": "capability",
+      "description": "系统状态自查（system_status：runtime / assembly / sessions / context / host——壳内自足聚合；cr-2031 自 session-query 拆出，grep_history / read_history 退役）",
+      "requires": [
+        "tools"
+      ],
+      "path": "packages/ac-shell-rows"
     },
     {
       "id": "todo",

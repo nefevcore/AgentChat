@@ -42,7 +42,6 @@ const TAG_TO_ROWS = new Map<string, readonly string[]>([
   ['sap-adt', ['sap-adt']],
   ['fs', ['fs-tools', 'fs-search']],
   ['memory', ['memory']],
-  ['history', ['session-query']],
   ['collab', ['messaging-tools']],
   ['infra', ['math', 'skill', 'todo', 'goal', 'datetime', 'ask-questions']],
   ['web', ['web-tools']],

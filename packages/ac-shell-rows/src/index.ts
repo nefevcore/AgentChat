@@ -186,8 +186,8 @@ export function rowOptionsFor(dataRoot: string, agentDir?: string, agentId?: str
 export { makeShimsRow };
 export { makeToolsGateRow } from './gate.ts';
 // 会话查询工具行（cr-544：D10 收敛为 agent 只搜自己——宿主行改树入壳工具面）
-export { makeSessionQueryRow } from './session-query.ts';
-export type { SessionQueryRowOptions } from './session-query.ts';
+export { makeSystemStatusRow } from './system-status.ts';
+export type { SystemStatusRowOptions } from './system-status.ts';
 // 归档编排行（cr-546：D11 全壳内——主线 ac-archive 编排半边的壳内形态）
 export { makeArchiveRow, ArchiveShellService } from './archive.ts';
 export { makeSessionDigestRow } from './session-digest.ts'; // cr-1932：整理轮提交载体（能力行，archive 行零工具面）；cr-1982 兼自主压缩载体

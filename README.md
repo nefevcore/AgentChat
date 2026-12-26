@@ -152,7 +152,7 @@ Agent 调用 timer(action="set", mode="workday", time="09:00", hint="查询新�
 
 ### 工具箱（部分）
 
-文件读写与编辑、Shell 执行、Web 搜索与浏览、数学计算、历史会话检索（`grep_history`）、向用户提问（`ask_questions`）、待办与目标管理（`todo` / `goal`）、用量统计……带标签的工具（如 `dev`、`admin`）需 Agent 具备对应 tags 才解锁。
+文件读写与编辑、Shell 执行、Web 搜索与浏览、数学计算、系统状态自查（`system_status`）、向用户提问（`ask_questions`）、待办与目标管理（`todo` / `goal`）、用量统计……带标签的工具（如 `dev`、`admin`）需 Agent 具备对应 tags 才解锁。
 
 ---
 

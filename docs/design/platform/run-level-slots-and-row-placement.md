@@ -212,7 +212,7 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 | `widenToolsForGating`（agents L411） | 注册面 / 模式合成时 − 入口 − formDeniedBy | 生产者（指引段门控宽面） |
 | `helpFace`（tools L45） | **`call.face` ∩ 注册面**；缺席 = 注册面 − 入口 | 消费者——读权威 ✓ |
 | `list_tools`（messaging-tools L721） | 注册面 − 入口 − formDeniedBy → `resolveToolNames(self.rows)` | 消费者——重算 ✗ |
-| `system_status(section:'assembly')`（session-query L266） | 注册面全量 | 管理面（有意；标注「注册面，非本 run 面」防模型误读） |
+| `system_status(section:'assembly')`（system-status 行，cr-2031 自 session-query 拆出） | 注册面全量 | 管理面（有意；标注「注册面，非本 run 面」防模型误读） |
 
 list_tools 重算漏两件事：**会话快照覆写**（读 Agent patch 的 `self.rows` 而非 `effectiveConfigOf` 合成的 rows——父无 rows 时返回全注册面，tc-base 子 Agent 会话里多报骨架行工具；静态推论）与**摘要口径**（`split('\n')[0].slice(0,80)` ≠ `resolveSummary`）。另：零行为测试；`note` 文案引用 cr-953 退役键名；源码注释（L708-709）自承「自省工具属会话基础设施，不挂 collab」却注册进 collab 行、列入 `COLLAB_TOOLS` 门控。
 
@@ -238,7 +238,7 @@ list_tools 重算漏两件事：**会话快照覆写**（读 Agent patch 的 `se
 | 12 | 指引段门控读工具名 | ac-submit L69 / archive reviewPrompt / messaging-tools L208 / ask-questions L141 等 | 收束类改读 `deliverable`；挂起类改读 `requiresInteraction` 在场；协作段去掉 list_tools | ③⑥ |
 | 13 | `COLLAB_TOOLS` 含 list_tools | messaging-tools L59-67 | 删 | ⑥ |
 | 14 | 保留字表缺五名 + 一致性测试不存在 | ac-plugin-core reserved.ts L20-73 | 补表 + 恢复 boot 全树对照测试 | 独立 CR，零风险 |
-| 15 | `system_status` assembly 段 | session-query L265-268 | 标注「注册面，非本 run 面」 | ⑥ |
+| 15 | `system_status` assembly 段 | system-status 行（cr-2031 自 session-query 拆出） | 标注「注册面，非本 run 面」 | ⑥ |
 | 16 | 双 help 同集不变量 | 无测试 | 注册 help 描述集 = `call.face`；SDK help 描述集 = 索引条目集 | ⑥ |
 | 17 | list_tools | messaging-tools L707-740 | 退役（§六） | ⑥ |
 

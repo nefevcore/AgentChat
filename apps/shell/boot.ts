@@ -34,7 +34,7 @@ import { readRegistryFailSoft } from 'ac-plugin-core';
 import { DEV_MODE } from 'ac-sandbox-core';
 import { readAgentConfig, readAgentPatchV3At, writeAgentPatchV3At, migrateAgentPatchAt, needsConfigMigration, runConfigMigration, aggregateConfigChains, displayNameOf, type ConfigMigrationEdge } from 'ac-agents-core';
 import { subjectFingerprint } from 'ac-fingerprint-core';
-import { IMPORTED_ROWS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSessionQueryRow, makeArchiveRow, makeSessionDigestRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule, type ArchiveOutcome } from 'ac-shell-rows';
+import { IMPORTED_ROWS, rowOptionsFor, makeShimsRow, makeToolsGateRow, makeSystemStatusRow, makeArchiveRow, makeSessionDigestRow, makePluginDevRow, makeRestartRow, makeAutoTitleRow, ON_DEMAND_ROWS, guardPluginModule, type ArchiveOutcome } from 'ac-shell-rows';
 import { makeHostFaceClientRow } from 'ac-host-face-client';
 import { handleAdminFrame, type AdminFrame } from './admin-frame.ts';
 import { shellSelfRoot, startHostRevive } from './host-revive.ts';
@@ -915,11 +915,12 @@ export async function bootShell(
     rowToolFace,
     allRowIds,
   })));
-  // 会话查询行（cr-544）：D10 收敛为 agent 只搜自己——读面单源 = 本 agent
-  // 账本域（agents/<id>/ 或影子物化域），不越域读其他 agent / user 账本
-  registerRowAssembler('session-query', (c) => (c as Context).plugin(makeSessionQueryRow({
+  // 系统状态自查行（cr-2031 自 session-query 拆出）：读面单源 = 本 agent 账本域
+  // （agents/<id>/ 或影子物化域）+ 数据根公共 meta（版本戳 / 告警账 / boot 状态），不越域
+  registerRowAssembler('system-status', (c) => (c as Context).plugin(makeSystemStatusRow({
     agentDir,
     agentId: args.agentId,
+    dataRoot: path.resolve(args.dataRoot),
   })));
   // 归档行（cr-546）：D11 全壳内——阈值检测/整理 run/归档重建全链壳内；
   // 触发 = 每轮收束点检测（cr-1858）+ 新壳 boot 自愈（cr-1527）；宿主零 archive 职责

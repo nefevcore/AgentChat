@@ -40,7 +40,7 @@ const CATEGORY_OF: Record<string, RowCategory> = {
   browser: 'web', 'fs-search': 'tools', 'fs-tools': 'tools', goal: 'personal',
   'harness-tools': 'dev', math: 'tools', mcp: 'integ',
   memory: 'personal', 'messaging-tools': 'collab', 'plugin-dev': 'dev', restart: 'dev',
-  'run-code': 'tools', 'sap-adt': 'integ', 'session-query': 'personal', 'shell-tools': 'tools',
+  'run-code': 'tools', 'sap-adt': 'integ', 'shell-tools': 'tools', 'system-status': 'dev',
   skill: 'personal', 'str-replace-editor': 'tools', 'subagent': 'collab', todo: 'personal',
   'web-tools': 'web',
 };

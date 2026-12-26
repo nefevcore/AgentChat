@@ -66,7 +66,7 @@ ac-skill [引用约定] 词形锚点插入（insertSkillsBlock）。
 | SKILLS | ~~<available_skills>~~（cr-1249 退役——before-run 指纹注入，datetime/env-pulse 同构） | ac-skill |
 | REFERENCE_FS | [引用约定] @路径 | ac-fs-tools |
 | REFERENCE_AGENT | @名称引用 | ac-collab-tools |
-| REFERENCE_SESSION | #会话引用（会话标题锚点教学） | 归 read_history/grep_history 工具描述自带——无独立注入段，位保留给未来 owner |
+| REFERENCE_SESSION | #会话引用（会话标题锚点教学） | 无 owner——read_history/grep_history 工具描述曾自带，两工具随 session-query 行退役 cr-2031；无独立注入段，位保留给未来 owner |
 | PTC_SDK | run_code SDK 投影段 | ac-run-code |
 | ENV_WORKDIR | [工作目录] + [Agent 私有工作区] + [路径穿透白名单] | ac-shell-conversation（cr-1865 复活——原 ac-workspace 行 cr-955 退役后无注册方；事实源 = ctx.workspace 垫片，use-time 软取；挂载变化 → 段正文变 → ③ 重算） |
 | ENV_PLATFORM | [平台环境]（205） | ac-agent-loop（cr-1865 静态串——平台运行时本体，无更小 owner 行） |

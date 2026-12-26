@@ -42,7 +42,7 @@ export const SECTION_ORDER = {
   MEMORY: 20, // 记忆静态指引
   REFERENCE_FS: 110, // [引用约定] @路径（ac-fs-tools）
   REFERENCE_AGENT: 114, // @名称引用（ac-messaging-tools）——组内 4 间隔留插入位
-  REFERENCE_SESSION: 118, // #会话引用（位保留——read_history/grep_history 工具描述自带）
+  REFERENCE_SESSION: 118, // #会话引用（位保留——read_history/grep_history 已随 cr-2031 退役，无 owner 段）
   TERMINOLOGY: 122, // 术语约定（cr-944 聚簇：词汇层连续成链，原 250 环境区归位）
   ENV_WORKDIR: 200, // [工作目录] + [Agent 私有工作区] + [路径穿透白名单]（cr-1865 复活——注册方 ac-shell-conversation）
   ENV_PLATFORM: 205, // [平台环境]（cr-1865：AgentChat 平台身份，静态段——ac-agent-loop）

@@ -58,7 +58,7 @@ const TOOL_ICONS: Record<string, string> = {
   goal: 'target',
   timer: 'timer',
   // ── 会话 / 历史 ──
-  read_history: 'history',
+  read_history: 'history', // 工具已退役（cr-2031）——存量账本行仍要渲染图标
   grep_history: 'history',
   // ── 链路 ──
   hello: 'activity',

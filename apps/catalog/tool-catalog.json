@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T04:22:32.070Z",
+  "generatedAt": "2026-12-26T04:32:42.387Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2350,33 +2350,6 @@
       "owner": "ac-fs-search"
     },
     {
-      "name": "grep_history",
-      "description": "按正则表达式检索本 agent 自己的会话历史（回放层，含概要）。缺省查当前会话；传 conversation_id 可查本 agent 名下的其他会话。只读本 agent 账本——其他 agent / user 的账本不在能力面（跨 Agent 历史请直接读文件）。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "正则表达式（JS RegExp 语法）"
-          },
-          "conversation_id": {
-            "type": "string",
-            "description": "目标会话键（缺省 = 当前会话；须在本 agent 账本内）"
-          },
-          "limit": {
-            "type": "number",
-            "description": "返回条数上限（默认 50，最大 250）",
-            "minimum": 1,
-            "maximum": 250
-          }
-        },
-        "required": [
-          "pattern"
-        ]
-      },
-      "owner": "ac-shell-rows/session-query"
-    },
-    {
       "name": "help",
       "description": "按需披露：返回指定工具的完整 schema（描述全文 + 各参数语义 / 类型 / 必填 / 枚举）与用法说明。仅在将要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）时取；常规工具按常驻 schema 直接调，不要为常规工具先取文档。无参调用 = 列出当前面内全部工具名 + 摘要。参数填错时错误自带该工具用法全文，按它改参即可，不必再取。",
       "parameters": {
@@ -2699,31 +2672,6 @@
         }
       },
       "owner": "ac-messaging-tools"
-    },
-    {
-      "name": "read_history",
-      "description": "分页读取本 agent 自己的会话历史（回放层，含概要头部）。缺省读当前会话；传 conversation_id 可读本 agent 名下的其他会话（#<标题>(<会话 id>) 引用里括号内的 id）。只读本 agent 账本——其他 agent / user 的账本不在能力面。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "description": "目标会话键（缺省 = 当前会话；须在本 agent 账本内）"
-          },
-          "offset": {
-            "type": "number",
-            "description": "起始序号（1 基，默认 1）",
-            "minimum": 1
-          },
-          "limit": {
-            "type": "number",
-            "description": "返回条数（默认 100，最大 500）",
-            "minimum": 1,
-            "maximum": 500
-          }
-        }
-      },
-      "owner": "ac-shell-rows/session-query"
     },
     {
       "name": "read_image",
@@ -3264,7 +3212,7 @@
     },
     {
       "name": "system_status",
-      "description": "查询 AgentChat 系统运行时状态（平台开发诊断面）：进程运行时（pid/uptime/内存）、当前装配面（在册工具清单）、本 agent 会话清单与规模（行数/字节/最后活动）、当前会话上下文占用估算（回放 token 近似）、数据根路径。section 可选：all（缺省）/ runtime / sessions / context。上下文估算为近似值（CJK 0.6/其他 0.3 启发式），非精确计费数。",
+      "description": "查询 AgentChat 系统运行时状态（平台开发诊断面）：runtime（壳进程 pid/uptime/内存 + 基座版本戳 + 数据根）、assembly（注册工具面 + 行装载状态 + 本 run 面）、sessions（本 agent 会话清单与规模）、context（当前会话回放 token 估算）、host（开卷告警 / 本 Agent 定时器 / MCP server / 在跑 job——pull 现读）。section 可选：all（缺省）/ runtime / assembly / sessions / context / host。上下文估算为近似值（CJK 0.6/其他 0.3 启发式），非精确计费数。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3273,8 +3221,10 @@
             "enum": [
               "all",
               "runtime",
+              "assembly",
               "sessions",
-              "context"
+              "context",
+              "host"
             ],
             "description": "查询分区（缺省 all）"
           },
@@ -3284,7 +3234,7 @@
           }
         }
       },
-      "owner": "ac-shell-rows/session-query"
+      "owner": "ac-shell-rows/system-status"
     },
     {
       "name": "todo",
@@ -3638,13 +3588,11 @@
     "session-digest": [
       "session_digest"
     ],
-    "session-query": [
-      "grep_history",
-      "read_history",
-      "system_status"
-    ],
     "str-replace-editor": [
       "str_replace_editor"
+    ],
+    "system-status": [
+      "system_status"
     ],
     "ask-questions": [
       "ask_questions"
