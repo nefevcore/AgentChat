@@ -32,6 +32,7 @@ node cr/cr.mjs get <crN> [crM …]            # 索引行 + meta + 详情聚合
 node cr/cr.mjs set <crN> [plan|doing|done|drop] ['#标签…'] ['→cr-引用…']   # 标签/引用增量合并；只补标签时状态可省
 node cr/cr.mjs grep [head|detail] <词>… [--status S] [--id cr-N] [--scope #x] [-n N] [--oneline]
 node cr/cr.mjs stats                        # 计数 + plan/doing 欠账清单
+node cr/cr.mjs commit <crN> [--type T] [--scope S] -- <paths>…   # 提交：subject 自动拼 + pathspec 只带点名路径
 node cr/cr.mjs init [目标项目路径]           # 落地 cr/（重跑 = 升级工具）
 node cr/cr-git.mjs migrate                  # v3.1 一次性：行内块剥离入 meta（幂等）
 node cr/cr-git.mjs sync [--rebuild]         # cr-commits.json 投影 = 本地缓存（不入库；check 懒同步现算）
@@ -40,10 +41,18 @@ node cr/cr-git.mjs check                    # 守门
 
 - grep 缺省 head（只查索引行）；detail 连 logs/ 详情一并检索（命中行带文件出处）。
 - **`#标签` 一律加引号**（`'#session'`）：PowerShell 把未引号的 `#词` 当注释，连同其后所有参数一起吞掉——node 收不到、工具无从察觉（cr-1566 实锤：详情头声明的标签/引用大面积未落 meta）。append/set 回执回显实际落盘的标签/引用，与意图不符即 shell 吞参。
-- commit message 写 cr 号，**subject 一行**：`类型(域): cr-N 一句话`（≤ 100 字），叙事进 body 或 `cr/logs/cr-N.md`——`git log --oneline` 可读、投影不随 subject 膨胀；sync 扫 message 建 cr↔commit 反向索引。
+- 提交用 `cr.mjs commit <crN> -- <paths>`：subject 一行自动拼（索引行描述带 `fix(x):` 前缀则复用，否则给 `--type`；保证含本号；> 100 字截断、全文进 body），body 指向 `cr/logs/cr-N.md`，只带点名路径、不动其他已暂存内容；新文件先 `git add`。手写时同形态：`类型(域): cr-N 一句话`，叙事进 body 或详情文件。sync 扫 message 建 cr↔commit 反向索引。
 - 投影 `cr-commits.json` 是 git log 扫描的**本地缓存，不入库**（已 gitignore；被跟踪 `check` 锁⑦即红）——没有「投影同步」提交；amend / rebase 后缓存失祖自动全量重建，无需纪律。
 - 台账（cr-log.md + cr-meta.json）**攒批**独立 chore 提交：一段工作收口时一次 `chore(cr): 台账 cr-A..cr-B`，不逐 CR 提、不随功能提交混；logs/ 详情可随功能提交。
 
+## 委派与并行（子 Agent / 多会话）
+
+取号已并行安全（O_EXCL 锁 + 写后重验）——多会话各自 `append` 不会撞号，不需要串行。并行真正要守的是三件事：
+
+- **派活方登记**：会产出变更的子任务各一个 CR——`append '…' --status doing '→cr-父'`，任务书写明 cr 号与引用；只读调研 / 评审类子任务不登记。子 Agent 计划外发现要改 → 自行登记 `--status doing '→cr-任务书给的号'`，终稿报出来。父自己的 CR 是伞，收口前保持 `doing`；`stats` 欠账清单 = 未收口的伞。
+- **提交权归父**（共享工作树——`spawn_subagent` 的 workdir 锚在会话工作区，子 Agent 与父共用一个 `.git/index`，A 暂存 B 提交即带走 A 的文件）：子 Agent 只改文件 + 写 `cr/logs/cr-N.md`（动机 / 改动面 / 验证）+ 终稿报改动文件清单，父审后提交。并行写用独立 worktree 时子自提交（各自分支，父 cherry-pick），登记走主工作区脚本 `node <主工作区>/cr/cr.mjs append …`（HOME 随脚本位置解析，台账不进子分支）。
+- **提交只带自己的路径**：`node cr/cr.mjs commit <crN> -- <paths>`——pathspec 提交无视其他已暂存内容，台账文件拒入；新文件先 `git add`。
+- 任务书四要素里带齐：cr 号与 →引用 / 文件边界 / 是否允许提交 / 详情落点 `cr/logs/cr-N.md` / subject 一行（允许提交时）。
 ## 状态机
 
 plan → doing → done；任何态可 drop（留缘由）。无 meta 记录 = done 无标签。

@@ -3,7 +3,8 @@
 // ac-cr —— CR 变更登记台账 CLI（cr-58 起；v2 = cr-982/983/984；
 // v3 = cr-1043 索引/内容分离；v3.1 = cr-1045 元数据出索引——
 // 尾部块迁 cr-meta.json，索引行纯净，头行「当前号」退役 →
-// cr-log.md 真 append-only）
+// cr-log.md 真 append-only；v3.5 = cr-2045 commit 子命令——并行委派下把
+// 提交纪律机械化）
 //
 // 定位：本地零依赖脚本（Node 内置模块 only）。CR = Change Record，
 // 登记是动手前自律动作，非审批流。寻址自包含：工具与台账同住 cr/。
@@ -30,6 +31,10 @@
 //   grep    检索——多词 AND；head（缺省）只查索引行，detail 连
 //           logs/ 一并检索；--status/--id/--scope 维度过滤（走 meta）。
 //   stats   计数面 + plan/doing 欠账清单。
+//   commit  提交——subject 一行自动拼（索引行描述带类型前缀则复用，否则
+//           --type；保证含本号；>100 字截断、全文进 body）+ body 指向
+//           logs/cr-N.md + pathspec 提交只带点名路径（共享工作树并行的
+//           安全形态，台账文件拒入；不碰 meta——commit ≠ 收口）。
 //   selftest sandbox 临时 cr/ 副本命令面自测。
 //
 // git 面（sync/check）住 cr-git.mjs。
@@ -42,7 +47,7 @@
 //   node cr/cr.mjs grep detail 记忆 --status plan -n 30
 // ============================================================
 import * as fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -502,6 +507,65 @@ function cmdStats() {
   } else console.log('欠账清单：空');
 }
 
+// —— commit（v3.5 cr-2045）——————————————————————————————————
+// 把提交纪律机械化：subject 一行（索引行描述 → 类型前缀 + 本号）、body 指向详情、
+// pathspec 提交只带点名路径（共享工作树下无视其他已暂存内容——子 Agent / 多会话
+// 并行的安全形态）、台账文件拒入（攒批独立 chore）。不碰 meta：commit ≠ 收口。
+const TYPE_RE = /^(feat|fix|docs|refactor|chore|test|perf|style|build|ci)(\([^)]*\))?:\s*/;
+const SUBJECT_MAX = 100;
+const LEDGER_RE = /(^|[\\/])(cr-log\.md|cr-meta\.json)$/;
+
+function cmdCommit(args) {
+  const usageCommit = 'commit 用法：node cr/cr.mjs commit <crN> [--type feat|fix|docs|refactor|chore|test|…] [--scope 域] -- <paths>…'
+    + '\n  （paths 必填、不得含 cr-log.md / cr-meta.json——台账攒批独立 chore 提交；只带点名路径，不动其他已暂存内容；新文件先 git add）';
+  const sep = args.indexOf('--');
+  const head = sep < 0 ? args : args.slice(0, sep);
+  const paths = sep < 0 ? [] : args.slice(sep + 1);
+  let n = null, type = null, scope = null;
+  for (let i = 0; i < head.length; i++) {
+    const a = head[i];
+    if (a === '--type') type = head[++i];
+    else if (a === '--scope') scope = head[++i];
+    else if (/^(cr-)?\d+$/i.test(a)) n = Number(a.replace(/^cr-/i, ''));
+    else return die('commit 不认识的参数：' + a + '\n' + usageCommit);
+  }
+  if (n == null || !paths.length) return die(usageCommit);
+  const ledger = paths.filter((p) => LEDGER_RE.test(p));
+  if (ledger.length) return die('commit 不收台账文件（' + ledger.join(' ') + '）——攒批独立 chore 提交');
+  const e = parse(readLog()).entries.find((x) => x.n === n);
+  if (!e) return die('cr-' + n + ' 不存在');
+  const m = TYPE_RE.exec(e.desc);
+  if (m && type && type !== m[1]) return die('描述已带类型前缀 ' + m[1] + '，与 --type ' + type + ' 冲突');
+  if (m && scope && m[2]) return die('描述已带域 ' + m[2] + '，与 --scope 冲突');
+  const t = m ? m[1] : type;
+  if (!t) return die('描述无类型前缀，需 --type（feat|fix|docs|refactor|chore|test…）\n' + usageCommit);
+  if (!/^[a-z][a-z-]*$/.test(t)) return die('--type 只收小写词：' + t);
+  const prefix = t + (m?.[2] || (scope ? '(' + scope + ')' : '')) + ':';
+  const rest = m ? e.desc.slice(m[0].length) : e.desc;
+  // 保证 subject 含本号（反向索引靠它）；描述已自带则不重复插
+  const tag = 'cr-' + n;
+  const subject = prefix + ' ' + (new RegExp('cr-' + n + '(?!\\d)').test(rest) ? rest : tag + ' ' + rest);
+  const cut = subject.length > SUBJECT_MAX ? subject.slice(0, SUBJECT_MAX - 1) + '…' : null;
+  const dp = detailPath(n);
+  const body = [cut ? e.desc : '', fs.existsSync(dp) ? '详情 cr/logs/' + tag + '.md' : ''].filter(Boolean).join('\n\n');
+  const gitArgs = ['commit', '-q', '-m', cut || subject];
+  if (body) gitArgs.push('-m', body);
+  gitArgs.push('--', ...paths);
+  // index.lock 竞态（并行会话同一工作树）重试一次；其余失败原样透出 stderr
+  let r;
+  for (let attempt = 0; ; attempt++) {
+    r = spawnSync('git', gitArgs, { encoding: 'utf8' });
+    if (r.status === 0 || attempt >= 1 || !/index\.lock/.test(r.stderr || '')) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  }
+  if (r.status !== 0) return die((r.stderr || r.stdout || '').trim() || 'git commit 失败（exit ' + r.status + '）');
+  const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  console.log('已提交 ' + sha + '：' + (cut || subject) + (cut ? '（截 ' + SUBJECT_MAX + ' 字，全文进 body）' : ''));
+  // 共享 index 感知：点名之外仍有已暂存内容 → 提示（不带入、不丢弃）
+  const staged = spawnSync('git', ['diff', '--cached', '--name-only'], { encoding: 'utf8' }).stdout.trim();
+  if (staged) console.log('未带入（仍在暂存区，按各自 CR 另提）：' + staged.split(/\r?\n/).join(' '));
+}
+
 // —— selftest ————————————————————————————————————————
 function cmdSelftest() {
   const dir = join(HOME, '..', 'sandbox', 'cr-selftest-' + Date.now());
@@ -580,11 +644,49 @@ function cmdSelftest() {
     run(['init', home]);
     if (!logText().includes('selftest 条目')) throw new Error('重跑 init 触碰了台账');
     t('init 幂等（产物不碰）', () => {});
+    // commit 子命令（v3.5）：subject 拼接 / 前缀复用 / 截断 / pathspec 隔离 / 台账拒入 / 无路径拒
+    const gitH = (a) => execFileSync('git', a, { cwd: home, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    gitH(['init', '-q']);
+    gitH(['config', 'user.email', 'selftest@local']);
+    gitH(['config', 'user.name', 'selftest']);
+    gitH(['config', 'core.autocrlf', 'false']);
+    fs.writeFileSync(join(home, 'a.txt'), 'a');
+    fs.writeFileSync(join(home, 'b.txt'), 'b');
+    gitH(['add', '.']);
+    gitH(['commit', '-qm', 'init']);
+    const runIn = (a) => execFileSync(process.execPath, [self, ...a], { encoding: 'utf8', cwd: home, env: henv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const diesIn = (a, re) => { try { runIn(a); return false; } catch (e) { return re.test(String(e.stderr || '') + String(e.message || '')); } };
+    if (!diesIn(['commit', '1', '--', 'a.txt'], /--type/)) throw new Error('commit 无类型前缀应要求 --type');
+    fs.appendFileSync(join(home, 'a.txt'), 'a2');
+    runIn(['commit', '1', '--type', 'fix', '--scope', 'ui', '--', 'a.txt']);
+    const s1 = gitH(['log', '-1', '--format=%s']).trim();
+    if (s1 !== 'fix(ui): cr-1 selftest 条目') throw new Error('subject 拼接异常：' + s1);
+    if (!gitH(['log', '-1', '--format=%b']).includes('详情 cr/logs/cr-1.md')) throw new Error('body 缺详情指针');
+    // 已暂存的 b.txt 不带入：仍留在暂存区 + 回执提示
+    fs.appendFileSync(join(home, 'b.txt'), 'b2');
+    gitH(['add', 'b.txt']);
+    fs.appendFileSync(join(home, 'a.txt'), 'a3');
+    const outC2 = runIn(['commit', '1', '--type', 'fix', '--', 'a.txt']);
+    const staged = gitH(['diff', '--cached', '--name-only']).trim();
+    if (staged !== 'b.txt') throw new Error('pathspec 提交吞了暂存区其他路径：' + staged);
+    if (!/未带入/.test(outC2)) throw new Error('commit 未提示未带入的暂存路径：' + outC2);
+    if (!diesIn(['commit', '1', '--type', 'fix', '--', 'cr/cr-log.md'], /攒批/)) throw new Error('commit 应拒绝台账文件');
+    if (!diesIn(['commit', '1', '--type', 'fix'], /--/)) throw new Error('commit 无路径应拒绝');
+    if (!diesIn(['commit', '999', '--type', 'fix', '--', 'a.txt'], /不存在/)) throw new Error('commit 不存在的号应拒绝');
+    // 描述自带类型前缀 → 复用并插入本号；超长截 100 + body 带全文（新条目 = cr-4）
+    run(['append', 'fix(webui): ' + '长'.repeat(150)], henv());
+    if (!diesIn(['commit', '4', '--type', 'feat', '--', 'a.txt'], /冲突/)) throw new Error('描述自带前缀时 --type 冲突未拒');
+    fs.appendFileSync(join(home, 'a.txt'), 'a4');
+    runIn(['commit', '4', '--', 'a.txt']);
+    const s4 = gitH(['log', '-1', '--format=%s']).trim();
+    if (!s4.startsWith('fix(webui): cr-4 长') || s4.length > 100 || !s4.endsWith('…')) throw new Error('前缀复用/截断异常（' + s4.length + '）：' + s4);
+    if (!gitH(['log', '-1', '--format=%b']).includes('长'.repeat(150))) throw new Error('截断后 body 应带全文');
+    t('commit 子命令：拼接 / 前缀复用 / 截断 / pathspec 隔离 / 台账拒入', () => {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   if (failures.length) return die('selftest 失败：\n  ' + failures.join('\n  '));
-  console.log('selftest 全绿（init/append 纯净+meta+回显/稀疏/set 隔离+标签后补+fail-loud+锁不泄漏/get 聚合/grep 双面+meta/legacy 兼容/幂等）');
+  console.log('selftest 全绿（init/append 纯净+meta+回显/稀疏/set 隔离+标签后补+fail-loud+锁不泄漏/get 聚合/grep 双面+meta/legacy 兼容/幂等/commit 拼接+前缀复用+截断+pathspec 隔离+台账拒入）');
 }
 
 function usage() {
@@ -597,6 +699,7 @@ function usage() {
     '  （#标签 一律加引号：PowerShell 把未引号 #词 当注释，连带其后参数全丢）',
     '  node cr/cr.mjs grep [head|detail] <词>... [--status S] [--id cr-N] [--scope #x] [-n N] [--oneline]',
     '  node cr/cr.mjs stats                       计数面 + plan/doing 欠账清单',
+    "  node cr/cr.mjs commit <crN> [--type T] [--scope S] -- <paths>…   提交：subject 一行自动拼 + pathspec 只带点名路径（新文件先 git add）",
     '  node cr/cr.mjs selftest                    sandbox 临时 cr/ 命令面自测',
     'cr-log.md = 纯索引（append-only）；cr-meta.json = 元数据（CLI 维护）；logs/ = 详情正本。',
   ].join('\n'));
@@ -609,5 +712,6 @@ else if (cmd === 'set') cmdSet(rest);
 else if (cmd === 'get') cmdGet(rest);
 else if (cmd === 'grep') cmdGrep(rest);
 else if (cmd === 'stats') cmdStats(rest);
+else if (cmd === 'commit') cmdCommit(rest);
 else if (cmd === 'selftest') cmdSelftest();
 else usage();
