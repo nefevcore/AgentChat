@@ -1,33 +1,31 @@
 // ============================================================
 // ac-memory —— 长期记忆时间线服务（memory timeline）
 //
-// 重构裁决（docs/design/archive/platform/memory-timeline-plan.md，2026-12-08 cr-4）：
+// 正本：docs/design/archive/platform/memory-timeline-plan.md
 //   · 记忆归属主体 = Agent 人格（非会话桶）：单文件
 //     files/<agentId>/memory/timeline.md，条目 = 宿主铸造头注释
 //     （时间戳/origin=写入时会话标识/peers/tags）+ 正文；seq 位置派生。
-//   · 旧桶注入协议（<memory> 块进 system）退役——记忆内容与 system 彻底
-//     解耦：system 侧只剩恒定静态指引（数行），内容走会话流 context 行
-//     （checkpoint 快照 + delta，尾部追加——KV 零失效）。
-//   · 工具面：memory_write（append-only）/ memory_grep（检索）——
-//     requiredTags ['memory']（与 fs 正交）；needPermission false。
+//   · 记忆内容与 system 解耦：system 侧只有恒定静态指引（数行），内容走
+//     会话流 context 行（checkpoint 快照 + delta，尾部追加——KV 零失效）。
+//   · 工具面：memory_write（append-only）/ memory_grep（检索）/
+//     memory_forget（遗忘归档）——requiredTags ['memory']（与 fs 正交）；
+//     needPermission false。
 //   · 跨会话可见是有意语义（人格连续性）：本会话写入的 delta 不重复注入
 //     （tool-call 历史已有副本），他源 delta 注入。注入水位归时间线私有
-//     （.anchors.json，cr-1154）——账本注入行是纯回放材料，不承载水位。
-// cr-1252 物化 seq + 遗忘口：头注释铸单调 seq:N（write 基数 = max(主文件,
-//   forget 归档)+1 全文件派生零计数器——防尾部遗忘后撞号）；水位 H = maxSeq
-//   （中间遗忘零重注，存量顺编后与旧 length 语义无缝）；memory_forget 把
-//   条目移入 timeline.forget.md 回收站（副本先落再删正本——崩溃窗口至多
-//   无害重复；降级行无稳定句柄拒收；forget 文件纯档案不进注入/grep）。
+//     （.anchors.json）——账本注入行是纯回放材料，不承载水位。
+//   · 头注释铸单调 seq:N（write 基数 = max(主文件, forget 归档)+1，全文件
+//     派生零计数器——防尾部遗忘后撞号）；水位 H = maxSeq（中间遗忘零重注）。
+//     memory_forget 把条目移入 timeline.forget.md 回收站（副本先落再删正本——
+//     崩溃窗口至多无害重复；降级行无稳定句柄拒收；forget 文件纯档案不进注入/grep）。
 // ============================================================
 import * as fs from 'node:fs';
-//（cr-1251：wrapSystemReminder import 随双写退役——包裹归 loop 消费点）
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import { grepEntries, maxSeqOf, mintEntry, mintForgotten, parseTimeline, renderDelta, renderGrepResult, renderSnapshot, type MemoryEntry } from 'ac-memory-core';
-import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源（cr-880）
-import { inReplay, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定（cr-1972：六处同构并源）
-import { DreamController, type DreamSettings } from './dream.ts'; // cr-1254 记忆整理轮
+import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源
+import { inReplay, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定
+import { DreamController, type DreamSettings } from './dream.ts'; // 记忆整理轮
 import type {} from 'ac-agents'; // ctx.agents 可选能力类型（type-only）
 import { DEFAULT_MAX_TOKENS } from './defaults.ts';
 
@@ -51,7 +49,7 @@ export interface MemoryRowOptions {
 }
 
 export interface MemorySettings {
-  /** 快照/delta 注入 token 预算（cr-1746 前只作用于快照） */
+  /** 快照/delta 注入 token 预算（快照与 delta 共用） */
   maxTokens?: number;
 }
 
@@ -78,11 +76,10 @@ const MEMORY_GUIDE =
 /**
  * 本地日期 + 当前本地时刻 → UTC ISO 串。
  *
- * date 参数（YYYY-MM-DD）语义是**本地日**。原实现把本地日期与 UTC 时分直接拼接
- * （`${date}T${new Date().toISOString().slice(11)}`），按 UTC 解析后整体前移一天：
- * 东八区实测本地 11-23 05:35 写成 `11-23T21:35Z`，解析回本地是 11-24 05:35。
- * 本函数按本地日历构造「该日期 + 当下时刻」，再 toISOString 转 UTC——
- * 得到的是同一瞬间的正确 UTC 表示。
+ * date 参数（YYYY-MM-DD）语义是**本地日**：不能把本地日期与 UTC 时分直接拼接
+ * （按 UTC 解析后整体前移一天——东八区本地 11-23 05:35 写成 `11-23T21:35Z`
+ * 解析回本地是 11-24 05:35）。按本地日历构造「该日期 + 当下时刻」再
+ * toISOString 转 UTC，得到的是同一瞬间的正确 UTC 表示。
  */
 function localDateWithCurrentTime(dateStr: string): string {
   const now = new Date();
@@ -107,8 +104,8 @@ export class MemoryService extends Service {
       // Agent 注册齐——预设/用户 Agent 在各自行 apply 里注册，行装载序
       // 晚于本行时不漏扫）
       const timer = setTimeout(() => {
-        // cr-1252 存量顺编先行（同步轻量：每 Agent 一次读判 + 至多一次重写）——
-        // 幂等（全物化即跳过），跑在旧桶迁移前保证新写入基数就位
+        // 存量顺编先行（同步轻量：每 Agent 一次读判 + 至多一次重写；幂等——
+        // 全物化即跳过），跑在旧桶迁移前保证新写入基数就位
         try {
           const agents = this.ctx.get('agents', false) as
             | { list(): Array<Record<string, unknown> & { id: string }> }
@@ -124,11 +121,11 @@ export class MemoryService extends Service {
 
 
 
-    // 记忆整理轮（cr-1254）：run 收束后自检触发条件 → 自会话唤醒整理 run
+    // 记忆整理轮：run 收束后自检触发条件 → 自会话唤醒整理 run
     //（写口水位 .dream.json；conversation 行缺席时静默降级）
     new DreamController(this.ctx, this, options.dream ?? {}).mount();
 
-    // 回放声明（cr-1104 注册制）：memory 两词的回放档由本行 owning 声明
+    // 回放声明（注册制）：memory 两词的回放档由本行 owning 声明
     //（wrapper——快照/delta 注入体）。账本行未装 = 降级缺省 wrapper。
     {
       const ledger = this.ctx.get('ledger', false) as { registerReplayPolicy?: (d: { source: string; replay: 'original' | 'wrapper' | 'none' }) => unknown } | undefined;
@@ -136,50 +133,41 @@ export class MemoryService extends Service {
       ledger?.registerReplayPolicy?.({ source: 'memory-delta', replay: 'wrapper' });
     }
 
-    // ---- checkpoint/delta 注入协议（loop/before-run seam——cr-1102 迁移） ----
-    // 原挂 conversation/before-start（主线 ac-conversation 事件）：生产壳树
-    // ConversationService 从不 emit 该事件（主线行不在壳装配），注入协议
-    // 整体失效。迁移到 loop/before-run waterfall——两树（主线 host / 生产
-    // 壳）唯一共有的 run 前 seam（ac-skill 手势注入同款先例），注入双写：
+    // ---- checkpoint/delta 注入协议（loop/before-run seam） ----
+    // loop/before-run 是主线 host 树与生产壳树唯一共有的 run 前 seam，注入双写：
     //   · session.recordContext 落账（壳内活跃 run → journalInject 事件，
     //     injectSource=memory-snapshot/delta；主线 → context 行）；
     //   · 同字节 user 消息 append 进 request.messages（当前 run 即刻可见；
     //     下一轮回放取自落账行——字节一致，无双计）。
-    // cr-1154 水位归时间线私有：注入水位不再寄居账本注入行（cr-46 串台 /
-    // cr-1102 读面迁移 / cr-1107 payload 显式化——三轮补丁仍随账本层演化
-    // 反复炸：v1 无 seq 行永踞 recordsFor 投影尾部 → 锚永命中旧行 → S 冻结
-    // → 每 run 重注）。水位状态 = files/<agentId>/memory/.anchors.json
-    // （{会话键: 已注入条目水位}，per-Agent×会话粒度——每个会话桶各自看
-    // 到它还没见过的跨会话记忆，多桶各注各的是产品语义而非重复；真正的
-    // 病灶是同一桶重复注）。判定退化为纯函数：
+    // 水位状态 = files/<agentId>/memory/.anchors.json（{会话键: 已注入条目水位}，
+    // per-Agent×会话粒度——每个会话桶各自看到它还没见过的跨会话记忆，多桶
+    // 各注各的是产品语义而非重复；真正的病灶是同一桶重复注）。判定退化为纯函数：
     //   无锚 或 S>H → 快照重定基线；H>S → delta=(S,H] 过滤本会话 origin；
     //   H=S → 稳态不注入。
-    // cr-1645 回放在场：锚只答「上次注入到哪」，不答「模型手里还有没有」
-    // ——压缩边界 shadow 旧记忆行而私有锚不动，S=H「稳态」判定让快照在
-    // 压缩后永久失忆（原设计「无记忆行 = 新会话/压缩裁掉锚 → 注入快照」
-    // 被水位私有化打断）。回放读面无本 Agent 记忆行 = 视为无锚（S=0 →
-    // 快照重定基线，落新代头）；读面缺席/读失败维持锚判定。
-    // 账本注入行降级为纯回放材料——recordContext 失败 fail-soft（只丢该次
-    // 回放行），不影响水位推进；锚文件 tmp+rename 原子写，崩溃窗口最坏
-    // = 注入成功但锚未落 → 下次重注同 delta 一次（幂等收敛）。
+    // 回放在场：锚只答「上次注入到哪」，不答「模型手里还有没有」——压缩边界
+    // shadow 旧记忆行而私有锚不动，S=H「稳态」判定会让快照在压缩后永久失忆。
+    // 故回放读面无本 Agent 记忆行 = 视为无锚（S=0 → 快照重定基线，落新代头）；
+    // 读面缺席/读失败维持锚判定。
+    // 账本注入行是纯回放材料——recordContext 失败 fail-soft（只丢该次回放行），
+    // 不影响水位推进；锚文件 tmp+rename 原子写，崩溃窗口最坏 = 注入成功但锚未落
+    // → 下次重注同 delta 一次（幂等收敛）。
     this.ctx.on('loop/before-run', async (call, next) => {
       const req = call.request;
-      // cr-1233 干跑（previewSystemPrompt）：只读预览不落账不推水位
+      // 干跑（previewSystemPrompt）：只读预览不落账不推水位
       if (req.dryRun === true || call.inject === undefined) return next();
       if (req.conversationId === undefined || req.agent === undefined) return next();
       const agentId = req.agent;
       const conversationId = req.conversationId;
       const entries = this.entries(agentId);
-      // cr-1252 水位语义：H = maxSeq（物化空间高度，非条目数）——forget 中间
-      // 条目 maxSeq 不变 ⇒ 稳态零重注；存量顺编迁移后 maxSeq == 旧 length 值，
-      // 锚无缝。delta 过滤 seq > S 照常（不连续 seq 空间下语义不变）。
+      // 水位语义：H = maxSeq（物化空间高度，非条目数）——forget 中间条目
+      // maxSeq 不变 ⇒ 稳态零重注；存量顺编后 maxSeq == 旧 length 值，锚无缝。
+      // delta 过滤 seq > S 照常（不连续 seq 空间下语义不变）。
       const H = entries.reduce((m, e) => (e.seq > m ? e.seq : m), 0);
       let S = this.anchorOf(agentId, conversationId);
-      if (S > 0 && S <= H && !(await this.memoryInReplay(agentId, conversationId))) S = 0; // cr-1645：回放无记忆行（压缩出清）= 无锚
+      if (S > 0 && S <= H && !(await this.memoryInReplay(agentId, conversationId))) S = 0; // 回放无记忆行（压缩出清）= 无锚
       const maxTokens = this.maxTokensFor(agentId, conversationId);
-      /** cr-1251 注入面单写：消息进数组 + 消费点落账（包裹同源）由 loop
-       * 统一承担 + 锚推进（S 单调不降——cr-1154：水位归本服务私有，
-       * 账本行不再承载）。 */
+      /** 注入面单写：消息进数组 + 消费点落账（包裹同源）由 loop 统一承担；
+       * 锚推进 S 单调不降（水位归本服务私有，账本行不承载）。 */
       const inject = (text: string, source: string, label: string): void => {
         call.inject!({ role: 'user', content: text }, { injectSource: source, label });
         this.setAnchor(agentId, conversationId, H);
@@ -197,7 +185,7 @@ export class MemoryService extends Service {
       }
       if (H > S) {
         // delta = (S, H] 且 origin ≠ 本会话（本会话写入已有 tool-call 副本）。
-        // 预算与快照同源（cr-1746）：休眠会话醒来一次吃进 285 条他源写入曾把
+        // 预算与快照同源：休眠会话醒来一次吃进 285 条他源写入会把
         // prompt 抬高 15 万 token 且随每步重发——超预算只注最近 M 条 + 注记，
         // 锚仍推进到 H（预算外不追赶）。
         const delta = entries.filter((e) => e.seq > S && e.origin !== conversationId);
@@ -211,8 +199,7 @@ export class MemoryService extends Service {
     }, { description: '记忆 checkpoint/delta 注入（loop/before-run：私有水位判定 + 落账/工作数组双写 + 锚推进）' });
   }
 
-  // ---- 注入水位（cr-1154：时间线私有状态，per-Agent×会话；文件读写经
-  //      ac-core-utils anchor-map——cr-1972 六处同构并源） ----
+  // ---- 注入水位（时间线私有状态，per-Agent×会话；文件读写经 ac-core-utils anchor-map） ----
 
   /** persist=false 纯内存后端的锚映射（persist=true 时恒空——读写走文件） */
   private anchorStore = new Map<string, number>();
@@ -222,7 +209,7 @@ export class MemoryService extends Service {
     return path.join(path.dirname(this.timelineFileOf(agentId)), '.anchors.json');
   }
 
-  /** 记忆行回放在场判定（cr-1645；骨架 cr-1972 并源 inReplay）：回放读面里存在本 Agent 的 snapshot/delta 行；读面缺席 / 读失败 → true */
+  /** 记忆行回放在场判定（读面经 inReplay）：回放读面里存在本 Agent 的 snapshot/delta 行；读面缺席 / 读失败 → true */
   private async memoryInReplay(agentId: string, conversationId: string): Promise<boolean> {
     return inReplay(this.ctx, conversationId, (rows) => rows.some((r) =>
       (r.source === MEMORY_SNAPSHOT_SOURCE || r.source === MEMORY_DELTA_SOURCE)
@@ -256,7 +243,7 @@ export class MemoryService extends Service {
     const agents = this.ctx.get('agents', false) as
       | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
-    const cfg = agents?.settingsOf(agentId, 'memory', conversationId); // 工作区层随会话键（cr-1811）
+    const cfg = agents?.settingsOf(agentId, 'memory', conversationId); // 工作区层随会话键
     if (cfg !== undefined && cfg !== null && typeof cfg === 'object') {
       const v = (cfg as MemorySettings).maxTokens;
       if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
@@ -283,14 +270,12 @@ export class MemoryService extends Service {
    * 执行串行；跨进程由数据根独占锁挡）。返回新条目 seq。
    */
   write(agentId: string, input: { content: string; peers?: string[]; date?: string; origin?: string }): number {
-    // date 参数语义是**本地日**（YYYY-MM-DD，回填/迁移用）；时分取当下本地时刻。
-    // 原实现 `${input.date}T${UTC时分}` 把本地日期与 UTC 时分拼在一起，生成的
-    // 串按 UTC 解析后整体前移一天（东八区实测：本地 11-23 05:35 写成 11-23T21:35Z
-    // ⇒ 解析回本地是 11-24 05:35）。修法：按本地日历构造该日当前时刻再转 UTC。
+    // date 参数语义是**本地日**（YYYY-MM-DD，回填/迁移用）；时分取当下本地时刻，
+    // 换算见 localDateWithCurrentTime。
     const date = input.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
       ? localDateWithCurrentTime(input.date)
       : new Date().toISOString();
-    // cr-1252 物化 seq：基数 = 三维下界（见 nextSeqOf）——seq 一旦铸造永不重用。
+    // 物化 seq：基数 = 三维下界（见 nextSeqOf）——seq 一旦铸造永不重用。
     const seq = this.nextSeqOf(agentId);
     const line = mintEntry({
       at: date,
@@ -311,11 +296,10 @@ export class MemoryService extends Service {
   }
 
   /**
-   * 下一个物化 seq（cr-1252）：三维下界取 max + 1。
-   *   ① 物化 maxSeq（主文件）；② 条目总数——无 seq 条目的位置派生 seq 恰好
-   *   落在 (物化max, 条目数] 区间，不把这个上界纳入下界就会撞号（现场：
-   *   tester 旧代码壳在换代窗口写入 3 条无 seq 条目 → 位置派生 228-230，
-   *   而物化 max 仅 227，下次铸造差一撞号）；③ forget 归档高水位（防尾部
+   * 下一个物化 seq：三维下界取 max + 1。
+   *   ① 物化 maxSeq（主文件）；② 条目总数——无 seq 条目的位置派生 seq 落在
+   *   (物化max, 条目数] 区间，不纳入下界就会撞号（如物化 max 227、3 条无 seq
+   *   条目位置派生 228-230）；③ forget 归档高水位（防尾部
    *   遗忘后复用号）。全文件派生零计数器——崩溃安全 by construction。
    */
   private nextSeqOf(agentId: string): number {
@@ -354,7 +338,7 @@ export class MemoryService extends Service {
   }
 
   /**
-   * 遗忘条目（cr-1252 memory_forget 服务写口）：条目移入 forget 归档——
+   * 遗忘条目（memory_forget 服务写口）：条目移入 forget 归档——
    * ① 先 append 副本进 timeline.forget.md（forgotten 时间戳 + 可选 reason
    * 头注释重铸）；② 再 tmp+rename 重写 timeline.md 删除该条。定序铁律：副本
    * 先落——中间崩溃 = forget 里有副本但正本没删 = 无害重复（续删幂等跳过①）；
@@ -436,7 +420,7 @@ export class MemoryService extends Service {
   // ============================================================
 
   /**
-   * 存量 timeline.md 物化 seq 顺编（cr-1252 迁移，一次性）：boot 延迟触发，
+   * 存量 timeline.md 物化 seq 顺编（一次性迁移）：boot 延迟触发，
    * 按当前解析序给每个条目头补写 seq:1..N（已有合法 seq 的条目保持不动，
    * 仅降级行获得位置派生 seq——迁移后 nextSeqOf 基数自然就位）。幂等：
    * 全部条目已物化即跳过。顺编后 maxSeq = N = 旧 entries.length ⇒ 存量
@@ -476,9 +460,8 @@ export class MemoryService extends Service {
   /**
    * 存量桶迁移（boot 延迟触发；public 供测试/手动重发）：逐 Agent 投递
    * 迁移 run（指路提示词——不内嵌旧记忆内容，见 migratePrompt 裁决注）；
-   * marker 落盘幂等；旧桶文件保留不删（供回查），不再注入。cr-953：tags
-   * 门退役——本行在场 = 本壳全体 Agent 有记忆能力面（行装载单闸），infra
-   * 等价授予与补标签通路随之退役；预设仍不迁移（软停用）。
+   * marker 落盘幂等；旧桶文件保留不删（供回查），不参与注入。本行在场 = 本壳
+   * 全体 Agent 有记忆能力面（行装载单闸，无标签门）；预设仍不迁移（软停用）。
    */
   async migrateLegacyBuckets(): Promise<void> {
     const agents = this.ctx.get('agents', false) as
@@ -502,7 +485,7 @@ export class MemoryService extends Service {
       }
       const prompt = this.migratePrompt();
       try {
-        // cr-1520：迁移整理轮 = 事件（origin:'mechanism'——此前凑 sender + source:'event'）
+        // 迁移 run = 事件（origin:'mechanism' 由信封本体承载）
         await conversation.deliver(agent.id, prompt, {
           origin: 'mechanism',
           conversationId: `${agent.id}~${agent.id}`,
@@ -543,7 +526,7 @@ export class MemoryService extends Service {
   }
 
   /**
-   * 迁移提示词：只指路不内嵌（用户裁决 2026-09-27——内嵌旧桶全文有三大缺陷：
+   * 迁移提示词：只指路不内嵌（内嵌旧桶全文有三大缺陷：
    * 提示词体积失控/转译质量押注单次 run/宿主读取面 ≠ Agent 自己能看到的全部
    * 上下文）。Agent 用 fs 工具自己读 memory/ 目录全部旧桶，经 memory_write
    * 或按格式直写 timeline.md 落账。
@@ -576,15 +559,15 @@ declare module '@agentchat/cordis' {
 
 export const name = 'ac-memory';
 import type { ExtensionMeta } from 'ac-extension-core';
-// 扩展自述：per-Agent 参数面字段形状自 cr-1760 起住 global-config.ts（agentConfig）
+// 扩展自述：per-Agent 参数面字段形状住 global-config.ts（agentConfig）
 export const extension: ExtensionMeta = {
   name: 'memory',
   label: '记忆时间线',
   description: '长期记忆时间线（ctx.memory）：Agent 人格单文件 timeline.md（物化单调 seq）+ checkpoint/delta 流式注入（KV 零失效）+ memory_write/memory_grep/memory_forget 工具（forget = 遗忘归档回收站语义）',
   listeners: [
     { event: 'loop/before-run', role: '静态指引注入（段注册制）', description: '字节恒定的 memory-guide（内容走 context 行协议）' },
-    { event: 'loop/before-run', role: 'checkpoint/delta 注入（cr-1154）', description: '私有水位判定（.anchors.json：H>S delta / H=S 稳态 / 无锚或 H<S 快照重定基线）+ 落账/工作数组双写 + 锚推进' },
-    { event: 'loop/after-run', role: '记忆整理轮 dream（cr-1254）', description: '间隔 ∧（新增 ≥N ∨ 条目超阈）→ 自会话唤醒整理 run（memory_grep/write/forget 三件套落账）；水位 .dream.json' },
+    { event: 'loop/before-run', role: 'checkpoint/delta 注入', description: '私有水位判定（.anchors.json：H>S delta / H=S 稳态 / 无锚或 H<S 快照重定基线）+ 落账/工作数组双写 + 锚推进' },
+    { event: 'loop/after-run', role: '记忆整理轮 dream', description: '间隔 ∧（新增 ≥N ∨ 条目超阈）→ 自会话唤醒整理 run（memory_grep/write/forget 三件套落账）；水位 .dream.json' },
   ],
 };
 
@@ -596,7 +579,7 @@ export const inject = ['tools', 'agentLoop'];
 
 export function apply(ctx: Context, options: MemoryRowOptions = {}) {
   ctx.plugin(MemoryService, options);
-  // ---- system 静态指引（MEMORY 段，cr-881：字节恒定；内容走 context 行协议） ----
+  // ---- system 静态指引（MEMORY 段：字节恒定；内容走 context 行协议） ----
   ctx.agentLoop.registerPromptSection({
     name: 'MEMORY',
     text: (request) => (request.agent === undefined ? '' : MEMORY_GUIDE),

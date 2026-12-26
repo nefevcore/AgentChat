@@ -1,38 +1,31 @@
 // ============================================================
-// ac-datetime —— 时间注入行（M14 → cr-1182 批2 全形态统一 before-run）
+// ac-datetime —— 时间注入行
 //
-// 改造裁决（cr-1182，2026-11-21 用户裁决）：
-//   · 移除 DATETIME 段（system 尾部日期行）与 singles 信封 splice 两形态
-//     ——system prompt 全静态（singles prefix-snapshot 无需跨日重算日期位），
-//     环境动态一律走消息流（KV 零失效）。
-//   · 全形态统一 loop/before-run：单判定树、每 run 至多一条时间行——
-//     距 agent 最后回复超阈值（缺省 1h）→ 时间行 + 距上次回复间隔；
-//     否则同会话本小时首次 → 时间行（小时桶幂等）
-//   · 间隔判断基准 = agent 最后回复时刻（非用户发送——用户裁决）。信封
-//     LlmMessage 不带 timestamp（fold 投影只留 role+content）——基准值由
-//     本行在 loop/after-run 时点记入私有状态文件
-//     files/<agentId>/datetime/.last-reply.json。
-//
-// cr-1863（2026-12-19 用户裁决）日期锚 → 时间锚：时间行带 HH:MM，幂等粒度
-//   日 → 小时桶。带时刻后「同日重注零信息量」不再成立——连续对话每轮间隔
-//   <1h 时纯日期行全天不刷新无害（日期本就不变），带时刻则模型手里的
-//   「当前时间」陈旧上界 = 整个自然日；小时桶把上界压回 1h 量级（与间隔
-//   分支同阶）。两分支同前缀仅差间隔后缀（cr-1462 已证包含关系），label
-//   统一「时间信息」。
+// 时间信息一律走消息流，不进 system prompt（system 全静态，环境动态零 KV 失效）。
+// 每 run 至多一条时间行，单判定树（loop/before-run）：
+//   ① 距 agent 最后回复 ≥ 阈值（缺省 1h）→ 时间行 + 距上次回复间隔；
+//   ② 否则同会话本小时首次 → 时间行；
+//   ③ 否则不注。
+// 间隔基准 = agent 最后回复时刻（非用户发送）：信封 LlmMessage 不带 timestamp
+// （fold 投影只留 role+content），基准在 loop/after-run 时点记入私有状态文件
+// files/<agentId>/datetime/.last-reply.json。
+// 时间行带 HH:MM，幂等粒度 = 小时桶而非自然日：带时刻后模型手里「当前时间」
+// 不刷新的上界是整个自然日，小时桶把它压回 1h 量级（与间隔分支同阶）。
+// 两分支同前缀、仅差间隔后缀，label 统一「时间信息」。
 //
 // 门控：无 conversationId / agent（子 Agent / loop 直连）不注入；注入面缺席
 //（宿主直调 run 无 steerQueue——call.inject 不装配）同样跳过。
-// 时区按 owner 生效时区（settings〔timers〕.timezone——cr-1053 与定时触发同词汇）。
-// cr-1251：落账归 loop 消费点统一发射（ac-ledger 订阅落账）——本行只声明注入。
+// 时区按 owner 生效时区（settings〔timers〕.timezone，与定时触发同词汇）。
+// 落账归 loop 消费点统一发射（ac-ledger 订阅落账）——本行只声明注入。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only）
-import { DEFAULT_TZ, inReplay, parseNonEmptyString, readAnchorMap, resolveTimezone, writeAnchorMap, zonedDayKey, zonedHour } from 'ac-core-utils'; // 缺省时区单源（cr-1053）+ 时区日键/小时（cr-1751 并源——本地 zonedParts 退役）+ 小时锚读写 / 回放在场判定（cr-1972 并源）
+import { DEFAULT_TZ, inReplay, parseNonEmptyString, readAnchorMap, resolveTimezone, writeAnchorMap, zonedDayKey, zonedHour } from 'ac-core-utils'; // 缺省时区单源 + 时区日键/小时 + 小时锚读写 / 回放在场判定
 import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
 
-/** 间隔注入阈值（ms；用户裁决缺省 1h——连续对话不打扰，timer 每日唤醒必中） */
+/** 间隔注入阈值（ms；缺省 1h——连续对话不打扰，timer 每日唤醒必中） */
 export const RESYNC_INTERVAL_MS = 60 * 60 * 1000;
 
 /** 某时刻在某时区的 HH:MM（hourCycle h23——hour12:false 在部分 ICU 实现午夜出 24:00） */
@@ -72,8 +65,6 @@ function zonedWeekday(date: Date, tz: string): string {
   return MAP[wd] ?? '';
 }
 
-//（cr-1251：SessionLike 接口随 recordContext 双写退役删除）
-
 /** 行配置（boot 装配参数——rowOptionsFor 注入 dataRoot） */
 export interface DatetimeRowOptions {
   /** 数据根（缺省 AGENTCHAT_DATA_ROOT 或 './data'） */
@@ -82,7 +73,7 @@ export interface DatetimeRowOptions {
 
 export const name = 'ac-datetime';
 
-export const inject = ['agents']; // agents 服务（settingsOf）硬依赖——cr-1053 owner 时区
+export const inject = ['agents']; // agents 服务（settingsOf）硬依赖——owner 时区取值来源
 // ── 扩展自述（A1 注册制目录）：ac-web-api 扫 cordis registry 读取本声明——
 //    行卸载 = 条目自动消失；运行时零依赖（type-only import）。契约：ac-extension-core。
 import type { ExtensionMeta } from 'ac-extension-core';
@@ -90,7 +81,7 @@ export const extension: ExtensionMeta = {
   name: 'datetime',
   label: '时间注入',
   description:
-    '全形态统一 loop/before-run（cr-1182 → cr-1462 单判定树 → cr-1863 时间锚）：每 run 至多一条时间行——距 agent 最后回复 ≥1h 注时间行（日期+时刻+距上次回复间隔；基准由 loop/after-run 记入私有状态文件），否则同会话本小时首次注时间行（小时桶幂等；cr-1645：锚命中但回放读面无时间行〔压缩出清〕即重注）；无会话键不注入',
+    '每 run 至多注入一条时间行：距 agent 最后回复 ≥1h 注时间行（日期+时刻+距上次回复间隔；基准由 loop/after-run 记入私有状态文件），否则同会话本小时首次注时间行（小时桶幂等；锚命中但回放读面无时间行〔压缩出清〕即重注）；无会话键不注入',
   listeners: [
     { event: 'loop/before-run', role: '时间行注入', description: '间隔超阈值注时间行+间隔，否则本小时首条注时间行' },
     { event: 'loop/after-run', role: '最后回复时刻记录', description: 'run 收束记最后回复时刻（间隔注入基准）' },
@@ -103,10 +94,9 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
   // ---- 私有状态（per-agent；tmp+rename 原子写）----
   // .last-reply.json：{ lastReplyAt }——间隔注入基准
   // .hour-anchor.json：{ <会话键>: <已锚定小时桶键> }——小时桶幂等（判「变没变」
-  //   走私有状态单源；判「模型手里还有没有」走回放读面——cr-1645：压缩边界
-  //   shadow 旧时间行而锚不动，仅凭锚 = 压缩后本小时余下 run 全无时间行）。
-  //   （cr-1863 前为 .day-anchor.json 存整行日期文本——旧文件不再读取；读写经
-  //   ac-core-utils anchor-map——cr-1972 六处同构并源）
+  //   走本文件单源；判「模型手里还有没有」走回放读面：压缩边界 shadow 旧时间行
+  //   而锚不动，仅凭锚 = 压缩后本小时余下 run 全无时间行）。读写经
+  //   ac-core-utils anchor-map。
   const stateDir = (agentId: string): string => path.join(dataRoot, 'files', agentId, 'datetime');
   const readLastReply = (agentId: string): number | undefined => {
     try {
@@ -137,11 +127,11 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     if (cur === undefined || now > cur) writeLastReply(agentId, now);
   }, { description: '记录最后回复时刻（datetime 间隔注入基准）' });
 
-  // ---- before-run：时间行注入（cr-1251 统一注入面——单写） ----
+  // ---- before-run：时间行注入（注入面单写） ----
   ctx.on('loop/before-run', async (call, next) => {
     // 无会话键/agent（子 Agent / loop 直连）：不注入（提示词全静态）
     const req = call.request;
-    // cr-1233 干跑（previewSystemPrompt）：只读预览不落账——早退防凭空
+    // 干跑（previewSystemPrompt）：只读预览不落账——早退防凭空
     // 创建会话（新会话草稿哨兵键会被直接物化成真）
     if (req.dryRun === true || call.inject === undefined) return next();
     const convId = req.conversationId;
@@ -152,15 +142,15 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
       (ctx.agents.settingsOf(agentId, 'timers', convId) as { timezone?: string } | undefined)?.timezone,
     );
     const now = new Date();
-    // cr-1645 回放在场：锚命中但回放读面无 datetime 行（压缩出清）= 视为
+    // 回放在场：锚命中但回放读面无 datetime 行（压缩出清）= 视为
     // 未锚，重走判定树；读面缺席/读失败维持锚判定
     let anchored = readAnchorMap(hourAnchorFile(agentId), convId, parseNonEmptyString);
     if (anchored !== undefined && !(await inReplay(ctx, convId, (rows) => rows.some((r) => r.source === 'datetime')))) anchored = undefined;
-    // 单判定树（cr-1462 两形态合一 → cr-1863 同前缀仅差间隔后缀）：
+    // 单判定树（两分支同前缀，仅差间隔后缀）：
     //   ① 间隔 ≥ 阈值 → 时间行 + 距上次回复（同小时重注合法——间隔语义）
     //   ② 否则本小时未锚 → 时间行（小时桶幂等）
     //   ③ 否则不注
-    // 注入面单写（cr-1251）——消息进数组 + 消费点落账由 loop 统一承担，
+    // 注入面单写——消息进数组 + 消费点落账由 loop 统一承担，
     // 落位 = 首步相位行之前（模型消息序）。
     const hourKey = hourKeyOf(now, tz);
     const lastReplyAt = readLastReply(agentId);
@@ -173,6 +163,6 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
       writeAnchorMap(hourAnchorFile(agentId), convId, hourKey, parseNonEmptyString);
     }
     return next();
-  }, { description: '时间行注入：间隔超阈值注时间行+间隔，否则本小时首条注时间行（cr-1863）' });
+  }, { description: '时间行注入：间隔超阈值注时间行+间隔，否则本小时首条注时间行' });
 }
 

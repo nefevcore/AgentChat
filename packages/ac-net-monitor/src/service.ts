@@ -4,17 +4,17 @@
 // ctx.netMonitor：探测循环（轮询网卡；断网/疑似期 DNS 兜底）+ 状态
 // 快照 + net/* 事件。判定语义住 ac-net-core 纯库（同参恒值可单测）；
 // 本服务只做编排：定时轮询、两段式探测调度（wantDns 滞后一轮——
-// 在线期零探测流量，用户裁决 3）、翻转事件发射。
+// 在线期零探测流量）、翻转事件发射。
 //
-// 端点预检（cr-1264 加固）：online 态下对本次调用端点 host 做单次
+// 端点预检：online 态下对本次调用端点 host 做单次
 // DNS 预检——「连接在、DNS 坏」形态（ENOTFOUND）在闸门处毫秒级拒绝，
-// 不再进 fetch 重试链。
+// 不进 fetch 重试链。
 //
-// 离线闸（cr-1158）：离线时禁止发起网络模型 API 调用——llm/before-chat
+// 离线闸：离线时禁止发起网络模型 API 调用——llm/before-chat
 // 契约三姿势之一「抛错 = 拒绝本次调用」：dispatch 不执行（零网络请求、
 // 零重试退避），chat() 首块前失败照常上抛，loop 构造保真失败步。
 // 本地/私网端点豁免（Ollama 等离线可用）；端点解析不出 fail-open
-//（放行后由协议层兜底——离线时该路径不劣于现状）。
+//（放行后由协议层兜底）。
 // ============================================================
 import * as os from 'node:os';
 import { lookup as dnsLookup } from 'node:dns';
@@ -43,7 +43,7 @@ export interface NetMonitorSnapshot {
   since: number;
   /** 当前有效网卡名清单（诊断面） */
   interfaces: string[];
-  /** 因虚拟宿主网卡被排除的接口名清单（诊断面，cr-1264） */
+  /** 因虚拟宿主网卡被排除的接口名清单（诊断面） */
   virtualInterfaces?: string[];
   /** DNS 兜底已停用（探测延迟 EWMA 超阈——判定退回网卡单源） */
   dnsDisabled?: boolean;
@@ -56,7 +56,7 @@ export interface NetMonitorOptions {
   probeHost?: string;
   /** 单次探测墙钟上限毫秒（缺省 2500——超过按失败计） */
   dnsTimeoutMs?: number;
-  /** 闸门端点预检超时毫秒（缺省 1200——超时放行不拖累调用，cr-1264） */
+  /** 闸门端点预检超时毫秒（缺省 1200——超时放行不拖累调用） */
   preflightTimeoutMs?: number;
 }
 
@@ -77,7 +77,7 @@ export class NetMonitorService extends Service {
     interfaces: () => InterfaceSignal;
     dns: (host: string) => Promise<number | undefined>;
     now: () => number;
-    /** 端点预检注入口（cr-1264；undefined = 真实环境 dns lookup） */
+    /** 端点预检注入口（undefined = 真实环境 dns lookup） */
     preflight?: (host: string, timeoutMs: number) => Promise<'pass' | 'fail' | 'timeout'>;
   };
 
@@ -131,7 +131,7 @@ export class NetMonitorService extends Service {
    * 监听随该 fiber 卸载自动回收）。llm 服务 use-time 软取：事件由 llm
    * 发射，回调时刻它恒在场（credentials 注入同款先例）。
    *
-   * 在线期端点预检（cr-1264）：状态 online 时对本次调用端点 host 做
+   * 在线期端点预检：状态 online 时对本次调用端点 host 做
    * 单次 DNS lookup——解析失败即毫秒级拒绝（ENOTFOUND 的 fetch 必败，
    * 拒绝不损失任何本会成功的调用）；成功解析顺带暖 undici 连接池的
    * DNS 缓存。超时/解析不出 host 放行（fail-open，慢 DNS 不拖累调用）。
@@ -147,7 +147,7 @@ export class NetMonitorService extends Service {
       if (!snap.online) {
         if (endpoint === undefined || isLocalBaseUrl(endpoint)) return next();
         throw new Error(
-          `[net-monitor] 本机无网络连接（网卡：${snap.interfaces.join(', ') || '无'}${this.virtualSuffix(snap)}）——已禁止发起网络模型调用（cr-1158）`,
+          `[net-monitor] 本机无网络连接（网卡：${snap.interfaces.join(', ') || '无'}${this.virtualSuffix(snap)}）——已禁止发起网络模型调用`,
         );
       }
       // 加固路径：连接在、DNS 坏（ENOTFOUND 形态）。本地端点与 IP 字面量
@@ -162,12 +162,12 @@ export class NetMonitorService extends Service {
         const verdict = await preflight(host, timeoutMs);
         if (verdict === 'fail') {
           throw new Error(
-            `[net-monitor] 端点域名无法解析（${host}）——本机 DNS 故障或网络半断，已禁止发起网络模型调用（cr-1264）`,
+            `[net-monitor] 端点域名无法解析（${host}）——本机 DNS 故障或网络半断，已禁止发起网络模型调用`,
           );
         }
         yield* delegate();
       })();
-    }, { description: '离线闸：无网络时禁止远程模型调用；在线期端点 DNS 预检（cr-1264）' });
+    }, { description: '离线闸：无网络时禁止远程模型调用；在线期端点 DNS 预检' });
   }
 
   /** 断网诊断后缀：虚拟网卡被排除在场时透出（帮用户理解为何被判离线） */
@@ -221,7 +221,7 @@ function endpointOf(llm: LlmService, input: { provider?: string; model: string }
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 网络状态监控服务（ac-net-monitor 提供；cr-1158） */
+    /** 网络状态监控服务（ac-net-monitor 提供） */
     netMonitor: NetMonitorService;
   }
 }

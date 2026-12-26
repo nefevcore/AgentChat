@@ -1,5 +1,5 @@
 // ============================================================
-// gen-tool-catalog.mjs —— 工具/事件目录快照生成器（cr-825/826 读面搬迁批三）
+// gen-tool-catalog.mjs —— 工具/事件目录快照生成器
 //
 // 形态：真装配 dump（非源码扫描——sap-adt 等 description 内嵌运行时值，
 //   字面量提取拿不到完整定义）。以 row-catalog.json 的行声明为寻址单源，
@@ -8,10 +8,10 @@
 //   单源派生物（零人工维护）；对账锁 = 同装配对拍测试（catalog↔装配
 //   漂移测试同构——漂移即红，提示重跑本脚本）。
 //
-// 产物三段（cr-826 扩事件目录）：
+// 产物三段：
 //   · tools      —— ctx.tools.listWithOwner()（tools/list 静态底座）
 //   · events     —— _hooks 注册面投影（events/listeners 快照底座；过滤
-//                   internal/*——治理面词汇，与旧主线同口径）
+//                   internal/*——治理面词汇）
 //   · eventDescs —— 各行包顶层 export const extension 的 listeners 声明
 //                   （events/descriptions 静态目录——按行 path 动态 import）
 // ============================================================
@@ -30,8 +30,8 @@ const DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-catalog-'));
 const { bootShell } = await import('../apps/shell/boot.ts');
 
 const catalog = JSON.parse(fs.readFileSync(CATALOG, 'utf-8'));
-// cr-1022 批2：行词汇瘦身后无 tools 声明可作寻址——全行点名（skeleton ∪
-// capability；requires 完备性由菜单合成保证，依赖随行）
+// 行词汇无 tools 声明可作寻址——全行点名（skeleton ∪ capability；requires
+// 完备性由菜单合成保证，依赖随行）
 const toolRowIds = catalog.rows
   .filter((r) => r.tree === 'shell')
   .map((r) => r.id);
@@ -57,8 +57,7 @@ const boot = await bootShell(
 try {
   const tools = boot.ctx.get('tools');
   // 收敛判据 = 注册面稳定（连续 3 轮同形）∧ 最短窗口（sap-adt apply 尾部
-  // 异步 init 晚于行 ACTIVE——cr-1022 批2 起 tools 声明退役，无声明全集
-  // 可对账，改为稳定性 + 有界等待）
+  // 异步 init 晚于行 ACTIVE——无声明全集可对账，改为稳定性 + 有界等待）
   const deadline = Date.now() + 45_000;
   const minWait = Date.now() + 5_000;
   const project = (list) => JSON.stringify(list.map((t) => t.name).sort());
@@ -70,13 +69,13 @@ try {
       name: t.name,
       description: t.description ?? '',
       parameters: t.parameters ?? {},
-      // authored 摘要（cr-1819）：静态估算面与真 run 同派生口径需要它
+      // authored 摘要：静态估算面与真 run 同派生口径需要它
       ...(typeof t.summary === 'string' && t.summary !== '' ? { summary: t.summary } : {}),
       owner: t.owner,
       ...(t.requiredTags ? { requiredTags: t.requiredTags } : {}),
       ...(t.needPermission ? { needPermission: true } : {}),
       ...(t.discover !== undefined ? { discover: false } : {}),
-      // 模式入口标记（cr-1930 入口解耦）：静态估算面按它合成扩展档入口集
+      // 模式入口标记：静态估算面按它合成扩展档入口集
       ...(typeof t.modeEntry === 'string' && t.modeEntry !== '' ? { modeEntry: t.modeEntry } : {}),
       ...(t.requiresInteraction ? { requiresInteraction: true } : {}),
     }));
@@ -97,7 +96,7 @@ try {
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
   }
 
-  // ---- 事件目录（cr-826）：监听器注册面 dump ----
+  // ---- 事件目录：监听器注册面 dump ----
   // _hooks 私有读（与 ac-event-policy service 同款立场——vendor 无公开列举
   // API）；过滤 internal/*（框架 seam 不进治理视图）。owner = fiber 名，
   // row = 聚合行名（computeRowAggregates——别名不同才写）。
@@ -121,7 +120,7 @@ try {
   }
   eventsOut.sort((a, b) => (a.name < b.name ? -1 : 1));
 
-  // ---- 事件描述声明（cr-826）：行包顶层 extension.listeners ----
+  // ---- 事件描述声明：行包顶层 extension.listeners ----
   // 按行 path 动态 import 行包模块读 export const extension（有则收；
   // 未声明的行不产生条目——前端「未声明不渲染」契约）。dynamic 源（插件
   // manifest provides.events）不在静态快照——活态消费面补。
@@ -160,7 +159,7 @@ try {
     source: 'bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）',
     tools: entries,
     // 行 id → 工具名（boot 装配期 fiber 归属反查——face-shell 行展开单源；
-    // 同包多行并集，行粒度随 tools 声明退役〔cr-1022 批2〕）
+    // 同包多行并集）
     rows: boot.rowTools,
     events: eventsOut,
     eventDescs: descs,

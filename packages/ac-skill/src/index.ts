@@ -1,66 +1,40 @@
 // ============================================================
-// ac-skill —— 技能行（SkillsService，M14；cr-1249 注入改造）
+// ac-skill —— 技能行（SkillsService）：全局 / 本 Agent 专属 / 会话工作区
+// 三源技能发现、目录注入、load_skill 与 /name 手势。发现/解析/渲染算法住
+// 纯库 ac-skill-core；本行只做装配与 per-Agent 管控（把 agent-skill 的
+// discovered_skills runStart 钩子映射到 loop/before-run）。正本指向：
+// skill-injection-and-storage-vocab §1。
 //
-// src 轨道映射：agent-skill 的 discovered_skills runStart 钩子
-// → preview 的 loop/before-run waterfall。发现/解析/渲染算法住
-// 纯库 ac-skill-core（本行只做装配与 per-Agent 管控）。
+// 可见性：全局 <root>/skills 受 settings['skill'].whitelist 门控（name 或
+// dirName 命中；空白名单 = 全部）；本 Agent 专属 files/<agentId>/skills
+// （workspace.agentWorkdir，无 workspace 行回落 files/<agentId>/）不受约束；
+// singles 会话挂载工作区扫描 .claude/skills、.github/skills、skills、
+// .agents/skills、.dsh/skills 约定目录，同样不经 whitelist。同名遮蔽序：
+// 本 Agent 专属 > 会话工作区 > 全局。
 //
-// 目录注入形态（cr-1249，2026-11-22 用户裁决）：SKILLS 段退役——
-// <available_skills> 移出 system prompt，随 cr-1182 批式（datetime
-// 全形态统一 / env-pulse）改 loop/before-run 注入：目录指纹变化时经
-// 注入面落 user 行（source='skill'，跨 run 永久回放）。
-// 判重 = 目录指纹（Node crypto sha256，16 hex；含三源可见技能全名
-// 清单与 location 前缀）比对私有状态 files/<agentId>/skill/.anchors.json
-// （只判「变没变」；锚读写经 ac-core-utils anchor-map——cr-1972 六处同构并源）
-// + 回放在场判定（cr-1645：session.records 读面里有
-// 同字节目录行才判「已注入」——压缩边界 shadow 旧行而锚不动，仅凭锚
-// = 压缩后目录永久失忆）。读面缺席回落锚-only。
-//
-// 形态差异（地图 §3.2）：
-//   · 全局技能目录 <root>/skills/<dirName>/SKILL.md（src 为
-//     per-Agent agentDir/skills；preview 全局共享 + per-Agent 白名单——
-//     与"Agent 是数据、技能是共享资产"的注册表哲学一致）；
-//   · settings['skill'] = { whitelist? }——whitelist 命中 name 或
-//     dirName；空白名单 = 暴露全部已发现技能（M24 A1 经 settingsOf
-//     合成全局默认层）。
-//   · 本 Agent 专属技能：<数据根>/files/<agentId>/skills/<dirName>/
-//     SKILL.md（workspace.agentWorkdir 同款沙箱定位；无 workspace 行
-//     回落 <数据根>/files/<agentId>/ 约定）。只对该 Agent 注入与加载，
-//     不受全局 whitelist 约束——"Agent 私有技能"的承载面，补全
-//     per-Agent 自身技能的诉求。
-//   · 会话工作区技能（2026-09-05）：singles 会话挂载工作区后，扫描工作区
-//     根下的业界约定技能目录（.claude/skills、.github/skills、skills、
-//     .agents/skills、.dsh/skills——discoverWorkspaceSkills）——Claude Code /
-//     GitHub Copilot 等维护的项目技能直接被会话复用。随会话挂载的
-//     项目资产：不经 whitelist 门控（__standard__ 等无记忆
-//     预设同样可见）；同名遮蔽序 = 本 Agent 专属 > 会话工作区 > 全局。
-//   · load_skill 工具（参照 DSH dsh-tool-skill）：目录只给摘要
-//     （name/description/location），模型按需经工具加载完整正文，
-//     不再依赖 read 路径猜测；全局、本 Agent 专属与会话工作区均可按名加载。
-//   · /name 手势去重（词汇 v2）：注入体落账 context 行持久在场——历史
-//     手势天然不重扫（判定收窄为尾部触发消息），无账本。
-//   · run_code 子调用驻留注入（2026-09-22 裁决）：详述见 before-step handler。
-//   · 目录注入（cr-1249）：before-run 指纹比对——变化才落账 + 双写（datetime
-//     /env-pulse 同构）；无 conversationId/agent、session 行未装、dryRun 均跳过。
-//     cr-1465：指纹纳入 SKILL.md 正文指纹——描述/正文改动也重注目录卡。
-//   · 已加载技能变更通知（cr-1465）：历史注入体（模型手里版本）≠ 磁盘当前
-//     版本 → 注入 [技能变更] 通知行（wrapper 档，系统状态变化同构），Agent
-//     自行决定重新 load_skill；不自动重注正文（重注 = 双份正文在场 + 剥夺
-//     Agent 判断权）。跨 run 去重同步改「同名且同版本在场才跳过」。
-//
-// 现扫不缓存（cr-1640）：全局 / 本 Agent 专属 / 会话工作区三源同口径
-// ——每次消费（注入/加载/指纹）现读目录。此前的进程级缓存让新装全局
-// 技能直到重启壳才可见（refresh 口生产零调用方）；cr-1249 目录指纹与
-// cr-1465 变更通知都以「发现面反映磁盘现状」为前提，缓存是其断点。
+// 不变量：
+//   · system prompt 对本行全静态；<available_skills> 经 before-run 注入面
+//     落 user 行（source='skill'，跨 run 永久回放）。
+//   · 判重 = 目录指纹（sha256 前 16 hex：全名 + location 前缀 + 正文指纹）
+//     比对私有锚 .anchors.json + 回放在场判定（session.records 有同字节目录
+//     行才判已注入——压缩边界 shadow 旧行而锚不动，仅凭锚 = 压缩后目录永久
+//     失忆；读面缺席回落锚-only）。
+//   · 现扫不缓存：每次消费（注入/加载/指纹）现读磁盘。
+//   · 已加载技能磁盘版本 ≠ 历史注入体版本 → 注入 [技能变更] 通知行，Agent
+//     自行决定是否重新 load_skill，不自动重注正文。
+//   · load_skill 正文不进返回值：after-execute 登记 → before-step 驻留注入
+//     → 消费点落账三段保证。
+//   · /name 手势只判当前触发消息（request.messages 尾部 user 块），历史手势
+//     不重扫，注入体持久在场即天然去重。
 // ============================================================
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
-import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only——cr-1249 后仅事件面消费）
+import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only，仅事件面消费）
 
-import { inReplay, readAnchorMap, runAddress, wrapSystemReminder, writeAnchorMap } from 'ac-core-utils'; // run 地址（injectDurable 驻留注入通道锚）/ 注入体包裹（与账本回放同字节）——cr-318 下沉纯库；锚读写 + 回放在场判定——cr-1972 并源
+import { inReplay, readAnchorMap, runAddress, wrapSystemReminder, writeAnchorMap } from 'ac-core-utils'; // run 地址（injectDurable 驻留注入通道锚）/ 注入体包裹（与账本回放同字节）/ 锚读写 / 回放在场判定
 
 import type { ToolResult } from 'ac-tools';
 import {
@@ -125,8 +99,8 @@ interface SessionRecordFace {
   >;
 }
 
-/** load_skill 工具输出形状（词汇 v2 轻量化：正文不随返回值走——注入
- *  机制保证在场，见 skill-injection-and-storage-vocab §1） */
+/** load_skill 工具输出形状（轻量化：正文不随返回值走——注入
+ *  机制保证在场） */
 export interface SkillLoadOutput {
   /** 技能名（<name>） */
   name: string;
@@ -173,16 +147,16 @@ function isGestureInjection(message: { role?: string; content?: unknown }): bool
 }
 
 /**
- * 技能锚（per-agent×会话，cr-1465 结构化）：
+ * 技能锚（per-agent×会话）：
  *   catalog = 上次注入的目录指纹（可见集 + 正文指纹）；
  *   loaded  = 已加载技能 → 已通知过的目标正文指纹（同一变更只提一次）。
- * 存量形态（cr-1249～1464 写的纯字符串 = 目录指纹）读侧归一为 { catalog }。
+ * 兼容：纯字符串（仅目录指纹）读侧归一为 { catalog }。
  */
 interface SkillAnchor {
   catalog?: string;
   loaded?: Record<string, string>;
 }
-/** 锚值解析（ac-core-utils anchor-map 的 parse）：存量纯字符串归一为 { catalog }；非数组对象原样；其余非法 = 无值 */
+/** 锚值解析（ac-core-utils anchor-map 的 parse）：纯字符串归一为 { catalog }；非数组对象原样；其余非法 = 无值 */
 function parseSkillAnchor(v: unknown): SkillAnchor | undefined {
   if (typeof v === 'string') return { catalog: v };
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as SkillAnchor) : undefined;
@@ -192,10 +166,6 @@ function subcallKey(agentId: string | undefined, conversationId: string | undefi
   if (agentId === undefined || conversationId === undefined) return undefined;
   return agentId + '|' + conversationId;
 }
-
-/** [引用约定] 词形锚点与 insertSkillsBlock 收敛式插入已随 cr-881 段注册制
- * 退役——技能块 = SKILLS 段（SECTION_ORDER 具名位），与 [引用约定] 组的
- * 相对次序由排序键承载（30 < 110），不再扫 system 文本找锚点。 */
 
 /** 技能名 → 目录定位的越界守卫（load 面路径白名单） */
 function assertInside(root: string, dirName: string): string {
@@ -208,10 +178,10 @@ function assertInside(root: string, dirName: string): string {
 }
 
 export class SkillsService extends Service {
-  /** 事件闭包/工具执行访问 ctx.agents/settings、ctx.tools 注册——M12 铁律 1。
-   *  agentLoop 不进硬依赖（cr-1249 后注册面无段贡献）：loop 事件订阅在
-   *  事件回调内，loop 行缺席时技能行照常装配（目录/手势/加载面不受拖垮，
-   *  与可选能力行「摘行不拖垮 RPC 面」红线同口径）。 */
+  /** 事件闭包/工具执行访问 ctx.agents/settings、ctx.tools 注册。
+   *  agentLoop 不进硬依赖（注册面无段贡献）：loop 事件订阅在事件回调内，
+   *  loop 行缺席时技能行照常装配（目录/手势/加载面不受拖垮，与可选能力行
+   *  「摘行不拖垮 RPC 面」红线同口径）。 */
   static inject = ['agents', 'tools'];
 
   private dataRoot: string;
@@ -232,25 +202,22 @@ export class SkillsService extends Service {
     this.locationPrefix =
       options.locationPrefix ?? `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/skills`;
 
-    // 回放声明（cr-1104 注册制）：skill 词的回放档由本行 owning 声明——
+    // 回放声明（注册制）：skill 词的回放档由本行 owning 声明——
     // wrapper（<system-reminder> 外壳 + <skill_content> 内芯，历史已烘焙）。
     // 账本行未装 = 降级缺省 wrapper（同语义，无功能损失）。
     const ledgerDecl = this.ctx.get('ledger', false) as { registerReplayPolicy?: (d: { source: string; replay: 'original' | 'wrapper' | 'none' }) => unknown } | undefined;
     ledgerDecl?.registerReplayPolicy?.({ source: 'skill', replay: 'wrapper' });
 
-    // ---- 目录注入（cr-1249）：before-run 指纹比对——变化才落 context 行
-    //      + 同字节 user 行双写（datetime/env-pulse 同构）。SKILLS 段退役，
-    //      system prompt 对技能行全静态。
-    //      cr-1645：锚指纹只答「目录变没变」，不答「模型手里还有没有」——
-    //      压缩边界 shadow 旧目录行而私有锚不动（锚不随账本出清），仅凭锚
-    //      = 压缩后目录永久失忆（现场 01a2500c：boundary 452 出清 seq=3
-    //      目录行，下一代 run 无 <available_skills>）。锚命中且回放读面无
-    //      同字节目录行 → 重注（落新代尾；压缩本已整段失效前缀，零边际
-    //      KV 代价）。----
+    // ---- 目录注入：before-run 指纹比对——变化才经注入面落账（消费点统一
+    //      落账，首步相位行之前）。system prompt 对技能行全静态。
+    //      锚指纹只答「目录变没变」，不答「模型手里还有没有」——压缩边界
+    //      shadow 旧目录行而私有锚不动（锚不随账本出清），仅凭锚 = 压缩后
+    //      目录永久失忆；锚命中且回放读面无同字节目录行 → 重注（落新代尾；
+    //      压缩本已整段失效前缀，零边际 KV 代价）。----
     this.ctx.on('loop/before-run', async (call, next) => {
       const req = call.request;
-      // cr-1233 干跑（previewSystemPrompt）：只读预览不落账、不写锚——
-      // 预览吃掉指纹 = 真实 run 丢目录（dryRun 已无本行段贡献，纯防副作用）
+      // 干跑（previewSystemPrompt）：只读预览不落账、不写锚——
+      // 预览吃掉指纹 = 真实 run 丢目录（dryRun 无本行段贡献，纯防副作用）
       if (req.dryRun === true || call.inject === undefined) return next();
       const convId = req.conversationId;
       const agentId = req.agent;
@@ -261,20 +228,20 @@ export class SkillsService extends Service {
       if (groups.length === 0) return next(); // 三源全空：不注入（load_skill 有空态线索兜底）
       const fp = this.catalogFingerprint(groups);
       const block = buildSkillsBlock(groups);
-      // 可见集未变（锚）且回放在场（读面有同字节目录行——cr-1645）才不重注
+      // 可见集未变（锚）且回放在场（读面有同字节目录行）才不重注
       if (this.readAnchorFull(agentId, convId).catalog === fp
         && await inReplay(this.ctx, convId, (rows) => rows.some((r) => r.source === 'skill' && r.content === block))) return next();
-      // cr-1251 注入面单写：消费点统一落账（首步相位行之前），不再双写
+      // 注入面单写：消费点统一落账（首步相位行之前）
       call.inject({ role: 'user', content: block }, { injectSource: 'skill', label: '技能目录' });
       this.writeAnchor(agentId, convId, { ...this.readAnchorFull(agentId, convId), catalog: fp });
       return next();
-    }, { description: '技能目录指纹注入（cr-1249 → cr-1251 注入面单写）' });
+    }, { description: '技能目录指纹注入（指纹变化才注入）' });
 
-    // ---- 已加载技能变更通知（cr-1465）：before-run 对账「模型手里版本」
+    // ---- 已加载技能变更通知：before-run 对账「模型手里版本」
     //      （历史注入体正文指纹，records 读面）vs「磁盘当前版本」——不一致
     //      且本次变更尚未通知过 → 注入一条 [技能变更] 通知行（wrapper 档，
     //      系统状态变化同构），由 Agent 自行决定重新 load_skill。不自动重注
-    //      正文（用户裁决：重注会双份正文在场 + 剥夺 Agent 的判断权）。
+    //      正文（重注会双份正文在场 + 剥夺 Agent 的判断权）。
     //      通知锚 per-(agent×会话)：name → 已通知的目标指纹，同一变更只
     //      提一次（Agent 选择忽略 = 其判断，不反复打扰）。----
     this.ctx.on('loop/before-run', async (call, next) => {
@@ -310,18 +277,16 @@ export class SkillsService extends Service {
         // 变更通知是尽力面：读账本/磁盘失败不阻断 run
       }
       return next();
-    }, { description: '已加载技能变更通知（cr-1465：磁盘版本 ≠ 在场版本 → 注入 [技能变更]，Agent 自行重载）' });
+    }, { description: '已加载技能变更通知（磁盘版本 ≠ 在场版本 → 注入 [技能变更]，Agent 自行重载）' });
 
-    // ---- /name 用户显式调用：before-run 判定 + 持久化注入（存储词汇 v2，
-    //      skill-injection-and-storage-vocab §1）——只判「当前触发消息」=
-    //      request.messages 尾部连续 user 块（已服务者与后续消息之间有
-    //      context/reply 行天然分界）；命中技能经 session 落账 role:'context'
-    //      行（跨 run 永久回放，KV 前缀友好）+ 同字节 append 进
-    //      request.messages（当前 run 即刻生效——双写同源，无瞬态/持久漂移）。
-    //      语义变更（显式签收，档案 §5）：历史手势不再逐 run 重扫（去重
-    //      依据 = 历史 context 行在场）；mid-run steer 的手势不再服务（判定
-    //      收窄为 run 触发消息）；手势未命中不再补偿（一次性判定）。
-    //      gestureServed 账本退役——注入体持久在场即天然去重。
+    // ---- /name 用户显式调用：before-run 判定 + 持久化注入——只判「当前
+    //      触发消息」= request.messages 尾部连续 user 块（已服务者与后续消息
+    //      之间有 context/reply 行天然分界）；命中技能经 session 落账
+    //      role:'context' 行（跨 run 永久回放，KV 前缀友好）+ 同字节 append
+    //      进 request.messages（当前 run 即刻生效——双写同源，无瞬态/持久漂移）。
+    //      历史手势不逐 run 重扫（去重依据 = 历史 context 行在场）；mid-run
+    //      steer 的手势不服务；手势未命中不补偿（一次性判定）——注入体持久
+    //      在场即天然去重。
     this.ctx.on('loop/before-run', (call, next) => {
       const req = call.request;
       // 无会话键无处落账（宿主直调 agentLoop 的测试路径）：跳过判定
@@ -333,8 +298,8 @@ export class SkillsService extends Service {
       const bodies = names
         .map((name) => this.renderSkillContent(name, state))
         .filter((body) => body !== '');
-      if (bodies.length === 0) return next(); // 未命中：一次性判定，不再补偿（档案 §5-2）
-      // cr-1251 注入面单写：消息进数组 + 消费点落账由 loop 统一承担（replay
+      if (bodies.length === 0) return next(); // 未命中：一次性判定，不补偿
+      // 注入面单写：消息进数组 + 消费点落账由 loop 统一承担（replay
       // 缺省 wrapper 档——注入体内容自带 reminder 外壳，original 放行防双层包裹）
       call.inject(
         { role: 'user', content: `用户以 /<name> 显式调用以下技能，按其指令执行；这些技能已内联注入，无需再经 load_skill 加载。\n${bodies.join('\n')}` },
@@ -344,7 +309,7 @@ export class SkillsService extends Service {
     }, { description: '/name 手势 before-run 判定 + 注入面持久化注入（每消息一次）' });
 
     // ---- load_skill：按 <name> 加载完整指令（参照 DSH skill 工具） ----
-    // infra 标签（2026-09-16 全量标签化）：技能加载属会话基础设施
+    // infra 标签：技能加载属会话基础设施
     this.ctx.tools.register({
       name: 'load_skill',
       description:
@@ -367,17 +332,13 @@ export class SkillsService extends Service {
         ),
     });
 
-    // ---- run_code 子调用 load_skill 链：登记（此处）→ before-step 驻留注入
-    //      （详述见该 handler）→ after-run 收束兜底。直调不登记——run 行
-    //      steps 携带结果，replayTrajectory 展开即正文在场。
+    // ---- load_skill 链：after-execute 登记（此处）→ before-step 驻留注入
+    //      （详述见该 handler）→ after-run 收束兜底——直调与 run_code 子调用同链。
     this.ctx.on('tool/after-execute', async (call, result) => {
       if (call.name !== 'load_skill' || !result.ok) return;
-      // cr-1451：直接调用（非 run_code 子调用）同登记——判定会话等直调
-      // 面此前被漏（返回值轻量化后正文不进返回值，直接调用 = 看到状态
-      // 卡片但正文从未进上下文；run_code 子调用链有本登记 → before-step
-      // 注入 + 收束落账，直接调用也应走同一条链）。
-      // runCodeSubcall 标记保留判定（子调用并行登记语义不变），直接调用
-      // 串行更简单——同走 pending 登记即可。
+      // 直接调用与 run_code 子调用同登记：返回值轻量化后正文不进返回值，
+      // 直调若不经本登记 = 看到状态卡片但正文从未进上下文；两条路径同走
+      // pending 登记 → before-step 注入 + 收束落账。
       const out = result.output as SkillLoadOutput | undefined;
       if (!out || typeof out.name !== 'string') return;
       const agentId = call.agentId;
@@ -397,14 +358,11 @@ export class SkillsService extends Service {
         this.subcallPending.set(key, pending);
       }
       if (!pending.has(out.name)) {
-        // 跨 run 去重（每技能一行 bug 根修）：已落账的注入体在历史行在场
-        // （回放已可见）→ 不再登记。原实现每 run 重新登记 + 每步重注入 +
-        // 收束再落一行 = 同一技能 3+ 份正文在场。cr-1103：扫描面经
-        // records() 统一读面覆盖 v2 inject 行（壳内现行形态）与存量
-        // context 行——此前 SessionShim 缺 records 恒返 []，去重形同虚设。
-        // cr-1465：在场判据加「版本相同」——历史行指纹 ≠ 当前 SKILL.md
-        // 正文 = 模型手里的版本已过期，本次 load 视为重新加载（登记注入，
-        // 不去重）；版本相同才是重复加载。
+        // 跨 run 去重：历史行里已有同版本注入体（回放已可见）→ 不登记，
+        // 否则每 run 重新登记 + 每步重注入 + 收束再落一行 = 同一技能多份
+        // 正文在场。扫描面经 records() 统一读面覆盖 inject 事件与 context 行。
+        // 在场判据含版本：历史行指纹 ≠ 当前 SKILL.md 正文 = 模型手里的
+        // 版本已过期，本次 load 视为重新加载（不去重）；版本相同才跳过。
         const recorded = await this.recordedSkillHashes(agentId, conversationId);
         if (recorded.get(out.name) === this.currentHashOf(out.name, state)) return;
         if (this.subcallPending.get(key) !== pending) {
@@ -448,10 +406,10 @@ export class SkillsService extends Service {
       // 注入体 = 裸 bodies 拼接（消费点统一包裹 wrapSystemReminder——与
       // steer/durable 同口径，防 renderInjectedReminder 外壳双层包裹）
       const content = bodies.join('\n');
-      // 【run 级驻留注入（2026-09-21 裁决 → cr-1251 meta 随行）】仅新增技能
+      // 【run 级驻留注入（meta 随行）】仅新增技能
       // 经 injectDurable 进 execute 工作数组（后续步自然继承，驻留点进前缀
       // KV 全命中）。落账归消费点（loop inject-consumed → ac-ledger）——
-      // meta 随队列 item 走，不再此处双写。持久性（跨 run 可见）由消费点
+      // meta 随队列 item 走，不在此处双写。持久性（跨 run 可见）由消费点
       // 落的注入行承担。
       const handle = runAddress(call.agent, call.conversationId);
       const loop = this.ctx.get('agentLoop', false) as
@@ -468,7 +426,7 @@ export class SkillsService extends Service {
       pending.set('__injected__', { name: '__injected__', body: [...injected, ...fresh].sort().join('|') } as { name: string; body: string });
       return next();
     }, { description: 'load_skill 技能增量驻留注入（只注入本 run 新增——已注入者后续步继承）' });
-    // after-run 清账（cr-1251）：落账归消费点（loop/inject-consumed →
+    // after-run 清账：落账归消费点（loop/inject-consumed →
     // ac-ledger 统一落账）。「load 后无下一步」形态（max-steps 耗尽/中断）
     // durable 队列未消费 = 消息没进模型数组，如实不落账（无消费点语义）——
     // 跨 run 持久性由下轮 load 时的 recordedSkillContexts 判重与重新注入承担。
@@ -479,7 +437,7 @@ export class SkillsService extends Service {
     });
   }
 
-  /** 全局技能清单（每次现扫、按名称排序——与专属/工作区组同口径，cr-1640） */
+  /** 全局技能清单（每次现扫、按名称排序——与专属/工作区组同口径） */
   list(): SkillManifest[] {
     return discoverSkills(this.skillsRoot);
   }
@@ -509,7 +467,7 @@ export class SkillsService extends Service {
       state.global = filterSkills(this.list());
       return state;
     }
-    const cfg = this.ctx.agents.settingsOf(agentId, 'skill', conversationId); // 工作区层随会话键（cr-1811）
+    const cfg = this.ctx.agents.settingsOf(agentId, 'skill', conversationId); // 工作区层随会话键
     let whitelist: string[] | undefined;
     if (cfg !== undefined && cfg !== null && typeof cfg === 'object') {
       const skillSettings = cfg as SkillSettings;
@@ -550,10 +508,9 @@ export class SkillsService extends Service {
   }
 
   /**
-   * 目录指纹（sha256 前 16 hex）：三源全名+位置+正文指纹序列——可见集变化
-   * （增删/改名/换组/白名单改）或任一 SKILL.md 内容变化（描述/正文）即变。
-   * cr-1465：此前只算名与位置，SKILL.md 改了目录卡永不重注——判定手册加的
-   * 「工作区挂靠」「长任务回执」红线对存量会话不可见。
+   * 目录指纹（sha256 前 16 hex）：三源全名 + 位置 + 正文指纹序列——可见集
+   * 变化（增删/改名/换组/白名单改）或任一 SKILL.md 内容变化（描述/正文）即变。
+   * 含正文指纹：只算名与位置的话，SKILL.md 改动的目录卡不会重注。
    */
   private catalogFingerprint(groups: SkillGroup[]): string {
     const h = crypto.createHash('sha256');
@@ -564,7 +521,7 @@ export class SkillsService extends Service {
     return h.digest('hex').slice(0, 16);
   }
 
-  /** 锚读（per-agent×会话；缺席/坏文件 → 空对象 = 视为变化；读写经 ac-core-utils anchor-map——cr-1972） */
+  /** 锚读（per-agent×会话；缺席/坏文件 → 空对象 = 视为变化；读写经 ac-core-utils anchor-map） */
   private readAnchorFull(agentId: string, conversationId: string): SkillAnchor {
     return readAnchorMap(this.anchorFile(agentId), conversationId, parseSkillAnchor) ?? {};
   }
@@ -593,14 +550,13 @@ export class SkillsService extends Service {
    * 提示词 [工作目录] 展示同源不漂移）；workspace 行未装时回落自带链
    * （singles 记录 → listWorkspaces——技能行不因此硬依赖 workspace）。
    *
-   * cr-865 workdir 锚点回落：子会话键 parent~sub-x 是 agent⇄agent 对桶，
-   * singles 记录结构上到不了（cr-758 同因）——挂载 miss 时读 agents 服务
-   * settings.security.workdir（spawn 快照的父挂载工作区锚点，与
-   * sandboxWorkdir 第二层同源同序：挂载 > 显式 workdir > files/<id>）。
-   * 子 Agent 由此继承父挂载工作区的技能可见性；常规 singles 会话真未
-   * 挂载时无该锚点，不受影响。
-   * cr-1972（cr-1971 验收 R1）：传 agentId 接线垫片的子会话上溯——同壳子
-   * 会话经 replyConversation 链取父挂载根；非子会话垫片忽略该参，行为不变。
+   * workdir 锚点回落：子会话键 parent~sub-x 是 agent⇄agent 对桶，singles
+   * 记录结构上到不了——挂载 miss 时读 agents 服务 settings.security.workdir
+   * （spawn 快照的父挂载工作区锚点，与 sandboxWorkdir 第二层同源同序：
+   * 挂载 > 显式 workdir > files/<id>），子 Agent 由此继承父挂载工作区的
+   * 技能可见性；常规 singles 会话真未挂载时无该锚点，不受影响。传 agentId
+   * 的接线垫片照此上溯：同壳子会话经 replyConversation 链取父挂载根；非
+   * 子会话垫片忽略该参。
    */
   private workspaceOf(conversationId: string | undefined, agentId?: string): string | null {
     if (!conversationId) return null;
@@ -625,7 +581,7 @@ export class SkillsService extends Service {
     return this.workdirAnchorOf(agentId, conversationId);
   }
 
-  /** cr-865：settings.security.workdir 锚点（agents 合并面——子 Agent spawn 快照层）；无身份/无服务/无锚点 = null */
+  /** settings.security.workdir 锚点（agents 合并面——子 Agent spawn 快照层）；无身份/无服务/无锚点 = null */
   private workdirAnchorOf(agentId: string | undefined, conversationId?: string): string | null {
     if (agentId === undefined) return null;
     const agents = this.ctx.get('agents', false) as
@@ -680,7 +636,7 @@ export class SkillsService extends Service {
 
   /**
    * before-run 手势判定：request.messages 尾部连续 user 块中的 /<name>
-   * token（去重）——「当前触发消息」语义（档案 §1）。历史消息不判定：
+   * token（去重）——「当前触发消息」语义。历史消息不判定：
    * 其手势已被服务（注入体/技能 context 行在历史中场即天然分界），逐 run
    * 重扫重注入正是 KV 漏损的根因。注入体自身跳过（防级联）。
    */
@@ -705,7 +661,7 @@ export class SkillsService extends Service {
   }
 
   /**
-   * 手势通道落账（档案 §1）：session 落账 context 行（跨 run 永久回放）。
+   * 手势通道落账：session 落账 context 行（跨 run 永久回放）。
    * 工作数组 append 已由 before-run 钩子完成（同字节渲染）。
    */
   private injectSkillContext(
@@ -735,9 +691,9 @@ export class SkillsService extends Service {
       label,
     });
   }
-  /** 注入体中 <skill_content> 块的技能名 → 正文指纹（cr-1465：去重与变更检测
+  /** 注入体中 <skill_content> 块的技能名 → 正文指纹（去重与变更检测
    *  共用的「历史在场版本」读面。正文取 name 开标签到闭合标签之间——与
-   *  renderSkillContent 写面同字节源（含两侧 \n），存量无属性行同样可比） */
+   *  renderSkillContent 写面同字节源（含两侧 \n），无属性行同样可比） */
   private recordedHashesOf(content: string): Map<string, string> {
     const out = new Map<string, string>();
     for (const m of content.matchAll(/<skill_content name="([^"]+)">\n([\s\S]*?)\n<\/skill_content>/g)) {
@@ -749,14 +705,12 @@ export class SkillsService extends Service {
 
   /** 已落账技能注入体：技能名 → 注入时的正文指纹（跨 run 在场判定）：扫
    *  session.records() 统一读面 source='skill' 且 content 含 <skill_content
-   *  name="<name>"> 的行。cr-1103：v2 壳内技能落账实际是 inject 事件
-   *  （injectSource='skill'，recordContext → journalInject），非 context 行
-   *  ——读面（SessionShim.records → ledger.recordsFor）已把 inject 事件
-   *  投影为 source=injectSource 的 context 形态行，存量 context 行与现行
-   *  inject 行同口径覆盖。手势行（"用户调用技能"）同源扫——两种通道口径
-   *  一致。cr-1465：同名多行取**最新**（后扫覆盖）——在场版本 = 模型最后
-   *  看到的那份。[技能变更] 通知行不含 <skill_content>，天然不计入。
-   * session 行未装/读失败 → 空表（fail-open：无历史可判，登记不拦截）。 */
+   *  name="<name>"> 的行。inject 事件（injectSource='skill'）经读面投影为
+   *  source=injectSource 的 context 形态行，与 context 行同口径覆盖；手势
+   *  行（"用户调用技能"）同源扫——两种通道口径一致。同名多行取**最新**
+   *  （后扫覆盖）——在场版本 = 模型最后看到的那份。[技能变更] 通知行不含
+   *  <skill_content>，天然不计入。session 行未装/读失败 → 空表（fail-open：
+   *  无历史可判，登记不拦截）。 */
   private async recordedSkillHashes(agentId: string, conversationId: string): Promise<Map<string, string>> {
     const session = this.ctx.get('session', false) as SessionRecordFace | undefined;
     if (!session || typeof session.records !== 'function') return new Map();
@@ -798,8 +752,8 @@ export class SkillsService extends Service {
     const state = this.agentSkillState(agentId, conversationId);
     const located = this.locateSkill(name, state);
     if (!located) {
-      // 可见目录为空时给结构性线索（cr-865）：三源全空 vs 目录有货但没这个名字，
-      // 修复成本天差地别——空态明说，模型不再盲试。
+      // 可见目录为空时给结构性线索：三源全空 vs 目录有货但没这个名字，
+      // 修复成本天差地别——空态明说，模型不盲试。
       const visible = [...state.own, ...state.workspace.flatMap((g) => g.skills), ...state.global].map((s) => s.name);
       const suffix = visible.length === 0
         ? '（当前无任何可见技能：Agent 专属/会话工作区/全局三源均空——子 Agent 会话需父在任务中指路或自带技能）'
@@ -816,7 +770,7 @@ export class SkillsService extends Service {
     } catch (err) {
       throw new Error(`技能 "${name}" 读取失败：${err instanceof Error ? err.message : String(err)}`);
     }
-    // 返回值轻量化（档案 §1 前提）：正文不随返回值走（run_code 场景防
+    // 返回值轻量化：正文不随返回值走（run_code 场景防
     // 「返回一份 + 注入一份」双份冗余与搬运诱饵）——注入由 after-execute
     // 登记 + before-step 瞬态注入 + 收束落账三段保证；程序内分析 SKILL.md
     // 改走 read（baseDir 在返回值）。
@@ -837,23 +791,22 @@ declare module '@agentchat/cordis' {
   }
 }
 
-// KV Cache effect（M21/D9 声明纪律）: Prefix-stable —— system prompt 对
-// 本行全静态（SKILLS 段 cr-1249 退役，目录不再进 system）。目录注入走
-// before-run 注入面（消费点落账）：追加语义，零 system 失效；指纹未变且
-// 回放在场 → 零注入，压缩出清后重注落新代尾（cr-1645——压缩本已整段
+// KV Cache effect: Prefix-stable —— system prompt 对本行全静态（目录不进
+// system）。目录注入走 before-run 注入面（消费点落账）：追加语义，零 system
+// 失效；指纹未变且回放在场 → 零注入，压缩出清后重注落新代尾（压缩本已整段
 // 失效前缀，零边际失效）。load_skill 正文经 durable 注入（仅追加历史），
 // 不参与 system 前缀。
 
 export const name = 'ac-skill';
-// ── 扩展自述（A1 注册制目录）：运行时零依赖（type-only import）；per-Agent 参数面
-//    字段形状自 cr-1760 起住 global-config.ts（agentConfig）。契约：ac-extension-core。
+// ── 扩展自述（注册制目录）：运行时零依赖（type-only import）；per-Agent 参数面
+//    字段形状住 global-config.ts（agentConfig）。契约：ac-extension-core。
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'skill',
   label: '技能注入',
-  description: '技能目录指纹注入（cr-1249：before-run 指纹变化才落 context 行 + user 行双写——SKILLS 段退役，system 全静态；cr-1645：锚命中但回放读面无目录行〔压缩出清〕即重注）+ load_skill 按名加载 + /name 用户显式调用确定性注入',
+  description: '技能目录指纹注入（before-run 指纹变化才落 context 行 + user 行双写，system 全静态；锚命中但回放读面无目录行〔压缩出清〕即重注）+ load_skill 按名加载 + /name 用户显式调用确定性注入',
   listeners: [
-    { event: 'loop/before-run', role: '目录指纹注入 + /name 手势判定', description: 'Agent 循环启动前拦截：技能目录指纹变化时落 context 行（跨 run 永久回放）+ 同字节 user 行双写（cr-1249——SKILLS 段退役）；当前触发消息尾部 user 块的 /<name> 判定——命中落账 + 工作数组双写（每消息一次）' },
+    { event: 'loop/before-run', role: '目录指纹注入 + /name 手势判定', description: 'Agent 循环启动前拦截：技能目录指纹变化时落 context 行（跨 run 永久回放）+ 同字节 user 行双写；当前触发消息尾部 user 块的 /<name> 判定——命中落账 + 工作数组双写（每消息一次）' },
     { event: 'loop/before-step', role: 'load_skill 技能增量驻留注入', description: '本 run 内 load_skill（直调/子调用）新登记的技能经 injectDurable 驻留注入——只注入本 run 新增（__injected__ 记账，已注入者后续步自然继承，不重拼全量）；落账归消费点 loop/inject-consumed' },
     { event: 'loop/after-run', role: 'load_skill 待注入清单清账', description: 'run 收束清 pending（durable 队列未消费 = 正文未进模型数组，如实不落账；跨 run 持久性由下次 load 时 recordedSkillHashes 判重承担）' },
     { event: 'tool/after-execute', role: 'load_skill 登记（直调/子调用）', description: 'load_skill 成功后现读正文登记 pending（已落账且版本相同 → 跨 run 重复 load 不再登记）' },
