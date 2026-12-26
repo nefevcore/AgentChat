@@ -41,9 +41,13 @@ function archiveCorrupt(file: string): void {
   try { fs.renameSync(file, file + '.corrupt'); } catch { /* 留档失败不阻塞 */ }
 }
 
+/** 读位置：新位置缺席 → 兼容窗回落旧位置（读旧写新，不迁移）——两读口共用 */
+function readFileOf(dataRoot: string): string {
+  return fs.existsSync(fileOf(dataRoot)) ? fileOf(dataRoot) : legacyFileOf(dataRoot);
+}
+
 function read(dataRoot: string): WorkspaceRegistration[] {
-  // 新位置缺席 → 兼容窗回落旧位置（读旧写新，不迁移）
-  const file = fs.existsSync(fileOf(dataRoot)) ? fileOf(dataRoot) : legacyFileOf(dataRoot);
+  const file = readFileOf(dataRoot);
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
@@ -75,6 +79,24 @@ function write(dataRoot: string, docs: WorkspaceRegistration[]): void {
 
 export function listWorkspaces(dataRoot: string): WorkspaceRegistration[] {
   return read(dataRoot);
+}
+
+/**
+ * 宽松读口（cr-2035 并源）：登记表条目原样带出——不校验 id / name / path 字段、
+ * 损坏不留档。判定者读面（ac-inbound-row history：name 缺省 = id、path 可缺席）与
+ * 壳侧垫片（ac-shell-rows shims：只取 path 根）都比正典 read 宽（正典过滤无
+ * id / name / path 的条目并留档损坏文件），此前各读一份；字段取舍归调用方，这里
+ * 只单源「读哪个文件、坏文件 = 空」。位置兼容窗与正典同（meta/ 缺席回落根级旧位）。
+ */
+export function readWorkspaceDocs(dataRoot: string): WorkspaceRegistration[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(readFileOf(dataRoot), 'utf-8'));
+  } catch {
+    return []; // 缺席 / 损坏 = 空登记（不留档——留档是写口防线的职责，见 read）
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((e): e is WorkspaceRegistration => e !== null && typeof e === 'object' && !Array.isArray(e));
 }
 
 export function registerWorkspace(dataRoot: string, wsPath: string, name?: string): WorkspaceRegistration {

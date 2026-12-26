@@ -54,7 +54,9 @@
 //   · WorkspaceRegistration / listWorkspaces / registerWorkspace / …
 //     updateWorkspace / removeWorkspace / workspacePathOf —— 工作区登记表
 //     读写面（meta/workspaces.json 读旧写新；宿主行直读直写与主线
-//     WorkspaceService（ctx.workspace）两处共用——各写一份兼容窗必走散）
+//     WorkspaceService（ctx.workspace）两处共用——各写一份兼容窗必走散）；
+//     readWorkspaceDocs —— 宽松读口（cr-2035：判定者读面 history 与壳侧
+//     WorkspaceShim 此前各读一份、字段容错各异——单源读位置 / 坏文件 = 空，字段取舍归调用方）
 //   · utcDayKey / utcMonthKey —— UTC 日/月键派生（cr-1052 下沉：ac-usage
 //     聚合键与流水文件名、relay 房间流量日键、两份 download-gate 配额
 //     月键——键派生单源，防本地/UTC 各写一份走散）

@@ -456,7 +456,7 @@
       "id": "host-face-tools",
       "tree": "shell",
       "zone": "capability",
-      "description": "宿主能力面工具（timer / update_agent_profile 代理工具——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具；cr-1934 自骨架行拆出）",
+      "description": "宿主能力面工具（宿主契约全部代理工具，共 10 个：timer / update_agent_profile / 入向判定者 7 工具 dispatch_task·list_conversations·read_conversation·search_history·dispatch_status·probe_path·send_reply / resolve_alert——经骨架管道 host-face-client 的 ctx.hostFace 注册；不装 = 面上无这些工具；cr-1934 自骨架行拆出，cr-2035 描述如实列举）",
       "requires": [
         "tools",
         "host-face-client"

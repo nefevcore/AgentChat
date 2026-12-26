@@ -11,6 +11,7 @@ export const name = 'ac-ledger-core';
 export * from './records.ts';
 export * from './external-writer.ts';
 export * from './redirect.ts';
+export * from './conversation-dirs.ts'; // 会话目录枚举（cr-2035 自 ac-ledger manage 下沉：宿主读面与判定者读面同一枚举）
 export * from './events-core.ts';
 export * from './fold-core.ts';
 export * from './doctor.ts';

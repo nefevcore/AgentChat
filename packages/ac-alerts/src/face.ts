@@ -3,12 +3,14 @@
 //
 // 判定者的处置登记工具（修复边界 v1：只读诊断 + 通知 + 登记处置）。在宿主执行；门控 =
 // 入向判定 Agent（gate.agents = inbound.reception.agentId——告警经入向通道进判定会话，由它
-// 分派 / 处置；判定者热切换改 gate 即重拉契约，与 inbound-face 同形）；壳侧经能力行
-// host-face-tools 注册代理。alert_id 显式必给（告警信正文末尾带 alert_id=…）：判定信由
-// inbound 行铸造、run meta 不带告警锚——不给即拒绝（fail-closed：工具只对告警处置有意义）。
+// 分派 / 处置；判定者热切换改 gate 即重拉契约——与 inbound-face 同一助手 judgeGate，cr-2035
+// 并源自 ac-inbound-row）；壳侧经能力行 host-face-tools 注册代理。alert_id 显式必给（告警信
+// 正文末尾带 alert_id=…）：判定信由 inbound 行铸造、run meta 不带告警锚——不给即拒绝
+//（fail-closed：工具只对告警处置有意义）。
 // ============================================================
 import type { Context, Plugin } from '@agentchat/cordis';
 import type { HostFaceContribution } from 'ac-host-face';
+import { judgeGate } from 'ac-inbound-row';
 import type { AlertsService } from './service.ts';
 
 /** 工具名（宿主能力面内唯一——与 dispatch_task / notify 同级词形） */
@@ -24,17 +26,11 @@ export function makeAlertsFaceRow(): Plugin {
         resync?(): void;
       };
       const svc = ctx.get('alerts') as AlertsService;
-      // 门控清源 = 入向判定者（inbound.reception.agentId 解析单源在枢轴）；无判定者 = 空集（工具不注册给任何人）
-      const judgeAgents = (): string[] => {
+      // 门控清源 = 入向判定者（枢轴 receptionAgentId——inbound.reception.agentId 解析单源在 ac-inbound-row）；
+      // 无判定者 = 空集（工具不注册给任何人）
+      const gate = judgeGate(ctx, registry, () => {
         const id = svc.receptionAgentId();
         return id === undefined ? [] : [id];
-      };
-      const gate: { agents: string[] } = { agents: judgeAgents() };
-      ctx.on('config/changed', () => {
-        const next = judgeAgents();
-        if (next.length === gate.agents.length && next.every((a) => gate.agents.includes(a))) return;
-        gate.agents = next;
-        registry.resync?.();
       });
       registry.contribute(ctx, 'alerts-resolve', {
         tools: [{

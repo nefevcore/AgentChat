@@ -14,6 +14,7 @@ import {
   probePath,
   projectHistory,
   readConversationFile,
+  readWorkspaces,
   resolveConversationDirs,
   runEndsOf,
   searchConversations,
@@ -216,6 +217,37 @@ describe('cr-1453 工作区侦察', () => {
   it('相对路径按工作区根解析', () => {
     const rel = probePath(root, 'README.md');
     expect(rel).toMatchObject({ exists: true, workspace: 'demo' });
+  });
+});
+
+describe('cr-2035 原语并源（读口字段取舍 / 尾读）', () => {
+  it('readWorkspaces：登记表宽松读口 → name 缺省 = id、path 缺席不出键、有 path 解析为绝对、无 id 条目跳过', () => {
+    fs.writeFileSync(path.join(root, 'meta', 'workspaces.json'), JSON.stringify([
+      { id: 'ws-a' },
+      { id: 'ws-b', name: '', path: 'ws-demo' },
+      { name: 'no-id' },
+      'garbage', null,
+    ]), 'utf8');
+    expect(readWorkspaces(root)).toEqual([
+      { id: 'ws-a', name: 'ws-a' },
+      { id: 'ws-b', name: 'ws-b', path: path.resolve('ws-demo') },
+    ]);
+  });
+
+  it('readConversationFile：超 8MB 只读尾窗（首残行丢弃、truncated）；空文件 / 账本缺席 = 空行集不抛', () => {
+    const dir = path.join(root, 'agents', 'worker', 'sessions', 'conv-big');
+    fs.mkdirSync(dir, { recursive: true });
+    const filler = JSON.stringify({ seq: 1, type: 'message', role: 'agent', agent_id: 'worker', content: 'x'.repeat(9_000_000), timestamp: 1 });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'),
+      filler + '\n' + JSON.stringify({ seq: 2, type: 'message', role: 'agent', agent_id: 'worker', content: '尾部发言', timestamp: 2 }) + '\n', 'utf8');
+    const big = readConversationFile(dir);
+    expect(big.truncated).toBe(true);
+    expect(big.rows.map((r) => r.content)).toEqual(['尾部发言']); // 巨型首行落在窗外（残行丢弃）
+    const emptyDir = path.join(root, 'agents', 'worker', 'sessions', 'conv-empty');
+    writeJsonl(path.join(emptyDir, 'messages.jsonl'), []);
+    expect(readConversationFile(emptyDir)).toEqual({ dir: emptyDir, rows: [], truncated: false });
+    const absent = path.join(root, 'agents', 'worker', 'sessions', 'conv-absent');
+    expect(readConversationFile(absent)).toEqual({ dir: absent, rows: [], truncated: false });
   });
 });
 

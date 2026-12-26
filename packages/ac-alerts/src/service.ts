@@ -22,7 +22,7 @@ import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import { classifyLlmErrorText } from 'ac-error-core';
 import { settingLayers } from 'ac-agents-core';
-import { parseInboundConfig } from 'ac-inbound-row';
+import { receptionAgentsOf } from 'ac-inbound-row';
 import { AlertLedger, readAlertsFile } from './backoff.ts';
 import { DETAIL_MAX_CHARS, healthyFor, signalOfRunSettled, signalOfSupervise } from './classify.ts';
 import { ALERT_KIND_LABELS, ALERTS_SETTINGS_UNIT, resolveAlertsConfig } from './config.ts';
@@ -90,10 +90,9 @@ export class AlertsService extends Service {
     ctx.on('config/changed', () => this.reload());
   }
 
-  /** 入向判定者 id（resolve_alert 门控清源；inbound.reception.agentId 解析单源在 ac-inbound-row 的纯解析器） */
+  /** 入向判定者 id（resolve_alert 门控清源；解析单源 ac-inbound-row receptionAgentsOf——cr-2035 并源） */
   receptionAgentId(): string | undefined {
-    const cfgSvc = this.ctx.get('config', false) as { get<T>(k: string, f?: T): T | undefined } | undefined;
-    try { return parseInboundConfig(cfgSvc?.get('inbound')).reception?.agentId; } catch { return undefined; }
+    return receptionAgentsOf(this.ctx)[0];
   }
 
   /** 停止从源产告警（幂等；宿主 close 收割壳之前调用——见 stopped） */

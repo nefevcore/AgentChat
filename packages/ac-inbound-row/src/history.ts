@@ -10,15 +10,17 @@
 //   判定者必须跨域（用户会话 / worker 会话 / reception 真身），故读面住宿主
 //   行（数据根直读 + 重定向表单源解析），不越权改 D10 语义。
 //
-// 目录解析（与 ac-ledger resolveDir 同源语义）：
-//   ① 重定向表 meta/session-redirects.json 命中 → 表值（reception 真身，
-//      reception/sessions/<uuid> / reception/delegations/<uuid>）
-//   ② 否则扫 agents/<agent>/sessions/<conversationId>/
+// 目录解析 = ac-ledger-core conversationDirs（cr-2035 并源：宿主读面同一枚举）——
+//   ① 重定向表 meta/session-redirects.json 命中 → session 卷真身（reception/sessions/<uuid>）
+//   ② agents/<agent>/sessions/<conversationId>/ 域扫描
+//   判定读面只认处理账真身（redirect:'session'）——通道通信账 delegation 卷不是模型侧事实源。
+// 尾读原语 = ac-core-utils readTailLines（cr-2035 并源，与账本 / usage 流水尾读同一原语）。
 // 只读 messages.jsonl，坏行跳过（不静默改盘）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { runDeliveryStateOf, runSubmissionOf, sessionRedirectOf, type RunDeliveryState } from 'ac-ledger-core';
+import { readTailLines, readWorkspaceDocs } from 'ac-core-utils';
+import { conversationDirs, runDeliveryStateOf, runSubmissionOf, type RunDeliveryState } from 'ac-ledger-core';
 
 /** 会话键安全词形（禁路径分隔与上跳——账本目录名直接拼） */
 const SAFE_KEY = /^[A-Za-z0-9_.~:@-]+$/;
@@ -63,7 +65,11 @@ export function isSafeConversationKey(id: string): boolean {
   return id !== '' && id.length <= 200 && SAFE_KEY.test(id) && !id.includes('..');
 }
 
-/** 已登记工作区（单源 meta/workspaces.json——cr-1457 并源：此前 service / face / probePath 三处各解析一份） */
+/**
+ * 已登记工作区（登记表单源 meta/workspaces.json——cr-1457 并源 service / face / probePath
+ * 三处；cr-2035 读口归 ac-core-utils readWorkspaceDocs：字段取舍在此——name 缺省 = id、
+ * path 可缺席〔仅登记未落盘〕）
+ */
 export interface WorkspaceEntry {
   id: string;
   name: string;
@@ -72,15 +78,8 @@ export interface WorkspaceEntry {
 }
 
 export function readWorkspaces(dataRoot: string): WorkspaceEntry[] {
-  let raw: unknown = null;
-  try {
-    raw = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'workspaces.json'), 'utf8'));
-  } catch { return []; }
-  if (!Array.isArray(raw)) return [];
   const out: WorkspaceEntry[] = [];
-  for (const item of raw) {
-    if (item === null || typeof item !== 'object') continue;
-    const w = item as Record<string, unknown>;
+  for (const w of readWorkspaceDocs(dataRoot)) {
     const id = typeof w.id === 'string' ? w.id : '';
     if (id === '') continue;
     const name = typeof w.name === 'string' && w.name !== '' ? w.name : id;
@@ -93,64 +92,36 @@ export function readWorkspaces(dataRoot: string): WorkspaceEntry[] {
   return out;
 }
 
-function hasLedger(dir: string): boolean {
-  try { return fs.statSync(path.join(dir, 'messages.jsonl')).isFile(); } catch { return false; }
-}
-
 /**
- * 会话账本目录解析（绝对）：重定向表优先（cr-1890 并源 ac-ledger-core
- * redirect——寻址契约单源），否则 agent 域扫描。多域同键（同一会话在多个
- * agent 域都有账本——群/多端）时全部返回。
+ * 会话账本目录解析（绝对）：重定向表 session 卷优先，否则 agent 域扫描——枚举单源
+ * ac-ledger-core conversationDirs（cr-2035 并源：宿主读面同一口径；只认处理账真身
+ * redirect:'session'，通道通信账 delegation 卷不计）。多域同键（同一会话在多个
+ * agent 域都有账本——群/多端）时全部返回。非法键 = []（不抛——fail-loud 文案归调用方）。
  */
 export function resolveConversationDirs(dataRoot: string, conversationId: string): string[] {
   if (!isSafeConversationKey(conversationId)) return [];
-  const out: string[] = [];
-  const hit = sessionRedirectOf(dataRoot, conversationId);
-  if (hit?.session !== undefined) {
-    const dir = hit.session;
-    if (dir.startsWith(path.resolve(dataRoot)) && hasLedger(dir)) out.push(dir);
-  }
-  let agents: string[] = [];
-  try { agents = fs.readdirSync(path.join(dataRoot, 'agents')); } catch { /* 无 agents 域 */ }
-  for (const agent of agents) {
-    const dir = path.join(dataRoot, 'agents', agent, 'sessions', conversationId);
-    if (hasLedger(dir) && !out.includes(dir)) out.push(dir);
-  }
-  return out;
+  try { return conversationDirs(dataRoot, conversationId, { redirect: 'session' }); } catch { return []; }
 }
 
-/** 读 messages.jsonl（超限读尾部并丢首个残行——判定读面尾部优先） */
+/**
+ * 读 messages.jsonl（尾读原语 ac-core-utils readTailLines：超限只读尾部 FILE_CAP_BYTES
+ * 并丢首个残行——判定读面尾部优先）。账本缺席 / 不可读 = 空行集、不抛。
+ */
 export function readConversationFile(dir: string): ConversationFile {
   const file = path.join(dir, 'messages.jsonl');
-  let text: string;
-  let truncated = false;
   try {
-    const size = fs.statSync(file).size;
-    if (size <= FILE_CAP_BYTES) {
-      text = fs.readFileSync(file, 'utf8');
-    } else {
-      const fd = fs.openSync(file, 'r');
+    const truncated = fs.statSync(file).size > FILE_CAP_BYTES;
+    const rows: RawRow[] = [];
+    for (const line of readTailLines(file, FILE_CAP_BYTES)) {
       try {
-        const buf = Buffer.alloc(FILE_CAP_BYTES);
-        fs.readSync(fd, buf, 0, FILE_CAP_BYTES, size - FILE_CAP_BYTES);
-        text = buf.toString('utf8');
-      } finally { fs.closeSync(fd); }
-      const nl = text.indexOf('\n');
-      text = nl >= 0 ? text.slice(nl + 1) : text; // 丢半行
-      truncated = true;
+        const parsed = JSON.parse(line) as unknown;
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) rows.push(parsed as RawRow);
+      } catch { /* 坏行跳过 */ }
     }
+    return { dir, rows, truncated };
   } catch {
     return { dir, rows: [], truncated: false };
   }
-  const rows: RawRow[] = [];
-  for (const line of text.split('\n')) {
-    if (line.trim() === '') continue;
-    try {
-      const parsed = JSON.parse(line) as unknown;
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) rows.push(parsed as RawRow);
-    } catch { /* 坏行跳过 */ }
-  }
-  return { dir, rows, truncated };
 }
 
 /** 行时刻（账本行 timestamp = epoch ms，cr-1589）→ 判定读面 ISO 文本 */

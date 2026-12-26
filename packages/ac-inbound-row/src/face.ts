@@ -13,7 +13,7 @@ import type { HostFaceContribution } from 'ac-host-face';
 import type { HostToolIdentity } from 'ac-host-face-core';
 import type { OutboundMedia } from 'ac-inbound-core';
 import type { InboundService } from './service.ts';
-import { parseInboundConfig } from './config.ts';
+import { judgeGate, receptionAgentsOf } from './judge-gate.ts';
 import {
   lastRunOf,
   lastWriteOf,
@@ -173,19 +173,6 @@ function dispatchRecordView(dataRoot: string, rec: DispatchRecordLike): Record<s
   };
 }
 
-/**
- * 从配置读出判定 Agent id（cr-1438：工具/段按此门控；cr-1899：判定者住全局块
- * inbound.reception——一个职位一个 id，通道级 receptionAgentId 已退役不读）。
- * 解析归一走 parseInboundConfig（与行侧同一口径——块非法即空门控，工具不下发）。
- */
-function receptionAgentsOf(ctx: Context): string[] {
-  try {
-    const cfgSvc = ctx.get('config', false) as { get<T>(k: string, f?: T): T | undefined } | undefined;
-    const agentId = parseInboundConfig(cfgSvc?.get('inbound')).reception?.agentId;
-    return agentId === undefined ? [] : [agentId];
-  } catch { return []; }
-}
-
 export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
   return {
     name: 'ac-inbound-row/inbound-face',
@@ -197,17 +184,10 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
       };
       const svc = ctx.get('inbound') as InboundService;
       // 判定 Agent 全集（cr-1438）：工具与段都挂这个门控——否则 host-face-client
-      // 在骨架行 → 全系统每个 Agent 都会看到 dispatch_task/reply/notify 并被注入判定者提示
-      const gate: { agents: string[] } = { agents: receptionAgentsOf(ctx) };
-      // 判定者热切换 → 契约需跟着变（工具 gate 与段 gate 都依赖它）
-      ctx.on('config/changed', () => {
-        const next = receptionAgentsOf(ctx);
-        if (next.length === gate.agents.length && next.every((a) => gate.agents.includes(a))) return;
-        // 共享 gate 对象被工具/段持有——就地改字段即生效，再让 registry 重写契约
-        gate.agents = next;
-        (registry as { resync?(): void }).resync?.();
-        ctx.logger.info('[inbound] 判定者变更 → 契约重同步（新判定者：' + (next.join(',') || '无') + '）');
-      });
+      // 在骨架行 → 全系统每个 Agent 都会看到 dispatch_task/reply/notify 并被注入判定者提示。
+      // 判定者热切换 → 契约跟着变（gate 就地改写 + registry 重写契约，judge-gate 单源 cr-2035）
+      const gate = judgeGate(ctx, registry, () => receptionAgentsOf(ctx), (next) =>
+        ctx.logger.info('[inbound] 判定者变更 → 契约重同步（新判定者：' + (next.join(',') || '无') + '）'));
 
       // ---- dispatch_task ----
       const dispatchTask: HostFaceContribution = {

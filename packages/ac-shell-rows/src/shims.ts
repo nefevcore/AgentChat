@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Service, type Context, type Plugin } from '@agentchat/cordis';
 import { readAgentConfig, settingsOf, deepMerge, grantedSharesFor, workspaceSettingsOf, type ToolModeDef } from 'ac-agents-core';
-import { ARCHIVE_RUN_ORIGIN, listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读）
+import { ARCHIVE_RUN_ORIGIN, listGroupConfigs, memberStreamKey, memberStreamGroupOf, readGroupConfig, groupPostMentions, GROUP_RHYTHM_WINDOW_MS, billingEquivalentOf, groupRhythmTokenThresholdOf, groupRhythmTierOf, groupRhythmWeightsOf, readTailLines, readWorkspaceDocs, utcDayKey, type TokenBuckets } from 'ac-core-utils'; // 群配置纯读面（cr-712 下沉单源；cr-1562 成员流键判定；cr-1650 提及判定；cr-1728 / cr-1731 节奏档位与流水尾读；cr-2035 登记表宽松读口）
 import { conversationWorkspaceOf, conversationWorkspaceUnitOf, readLedgerTail, readUserMetaObject, sessionDir } from 'ac-ledger';
 import { issueRequestId, type Envelope } from 'ac-envelope-core';
 import { readCredential, credentialKey, deriveKey, deriveKeyAsync, machineMaterial, GLOBAL_AGENT_ID } from 'ac-credentials-core';
@@ -335,24 +335,10 @@ export class WorkspaceShim extends Service {
     return target;
   }
 
-  /** 已登记工作区根（meta/workspaces.json 顶层数组；缺席/损坏 = 空） */
+  /** 已登记工作区根（登记表宽松读口单源 ac-core-utils readWorkspaceDocs——cr-2035；只取有 path 的条目；缺席/损坏 = 空） */
   private registeredWorkspaceRoots(): string[] {
-    const file = fs.existsSync(path.join(this.dataRoot, 'meta', 'workspaces.json'))
-      ? path.join(this.dataRoot, 'meta', 'workspaces.json')
-      : path.join(this.dataRoot, 'workspaces.json');
-    try {
-      const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'));
-      const list = Array.isArray(raw)
-        ? raw
-        : raw !== null && typeof raw === 'object' ? (raw as { workspaces?: unknown }).workspaces : undefined;
-      if (!Array.isArray(list)) return [];
-      return list
-        .filter((w): w is { path: string } => w !== null && typeof w === 'object'
-          && typeof (w as { path?: unknown }).path === 'string' && (w as { path: string }).path !== '')
-        .map((w) => path.resolve(w.path));
-    } catch {
-      return [];
-    }
+    return readWorkspaceDocs(this.dataRoot).flatMap((w) =>
+      typeof w.path === 'string' && w.path !== '' ? [path.resolve(w.path)] : []);
   }
 
   /** 懒建 + 幂等缓存（建目录失败由工具侧自然报错——主线同语义） */

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  listWorkspaces, registerWorkspace, updateWorkspace, removeWorkspace,
+  listWorkspaces, readWorkspaceDocs, registerWorkspace, updateWorkspace, removeWorkspace,
   workspaceOf, workspacePathOf, workspaceUnitOf, workspaceSettingsOf,
 } from '../src/workspaces.ts';
 
@@ -88,5 +88,27 @@ describe('工作区设置层（cr-1803）', () => {
     expect(workspaceSettingsOf(ROOT, 'ws-legacy')).toBeUndefined();
     // 在存量条目上首次写设置 = 增量加字段
     expect(updateWorkspace(ROOT, 'ws-legacy', { settings: { mcp: { x: 1 } } })?.settings).toEqual({ mcp: { x: 1 } });
+  });
+});
+
+describe('readWorkspaceDocs（cr-2035 宽松读口——判定者读面 / 壳垫片单源）', () => {
+  it('条目原样：无 name / 无 path / 空 id 都保留、非对象剔除；损坏 = 空且不留档；旧位回落与正典同；包装形态不认', () => {
+    const file = path.join(ROOT, 'meta', 'workspaces.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const docs = [{ id: 'ws-a' }, { id: '', name: 'x' }, { id: 'ws-c', name: 'c', path: 'C:\\p', settings: { m: { a: 1 } } }, 'junk', null, 42, ['arr']];
+    fs.writeFileSync(file, JSON.stringify(docs), 'utf-8');
+    expect(readWorkspaceDocs(ROOT)).toEqual([docs[0], docs[1], docs[2]]);
+    // 正典 read 过滤无 name / 无 path 的条目——宽松读口不过滤，取舍归调用方
+    expect(listWorkspaces(ROOT)).toEqual([docs[2]]);
+    fs.writeFileSync(file, '{oops', 'utf-8');
+    expect(readWorkspaceDocs(ROOT)).toEqual([]);
+    expect(fs.existsSync(file + '.corrupt')).toBe(false); // 留档是写口防线（read），读口不动盘
+    // meta/ 缺席 → 根级旧位回落（与正典同一兼容窗）
+    fs.rmSync(path.join(ROOT, 'meta'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(ROOT, 'workspaces.json'), JSON.stringify([{ id: 'ws-old', path: 'C:\\old' }]), 'utf-8');
+    expect(readWorkspaceDocs(ROOT)).toEqual([{ id: 'ws-old', path: 'C:\\old' }]);
+    // {workspaces:[...]} 包装形态不认（正典只认顶层数组）
+    fs.writeFileSync(path.join(ROOT, 'workspaces.json'), JSON.stringify({ workspaces: [{ id: 'w' }] }), 'utf-8');
+    expect(readWorkspaceDocs(ROOT)).toEqual([]);
   });
 });

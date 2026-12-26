@@ -19,6 +19,7 @@ import { makeInboundFaceRows } from './face.ts';
 export { makeInboundFaceRows, conversationsView } from './face.ts';
 export type { InboundFaceOptions } from './face.ts';
 export { credentialsOf, parseInboundConfig } from './config.ts';
+export { judgeGate, receptionAgentsOf, type FaceRegistryLike } from './judge-gate.ts'; // 判定者门控 + 热切换 resync（cr-2035：alerts-face 同形并源）
 export type { InboundChannelConfig, InboundConfig, ReceptionConfig, RouteTemplate } from './config.ts';
 export type { CustodyBucket } from './custody.ts'; // 看护读的会话活动桶子集（宿主行装配接镜像端口用，cr-1613）
 
