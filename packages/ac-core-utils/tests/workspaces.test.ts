@@ -1,6 +1,6 @@
 // ============================================================
-// ac-core-utils/tests/workspaces.test.ts —— 工作区登记表读写面（cr-583）
-// + 设置层（cr-1803：条目内嵌 settings——单元对象 = 替换 / null = 删 / 全空不留壳）
+// ac-core-utils/tests/workspaces.test.ts —— 工作区登记表读写面
+// + 设置层（条目内嵌 settings——单元对象 = 替换 / null = 删 / 全空不留壳）
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -15,7 +15,7 @@ const ROOT = path.join('sandbox', 'test-workspaces-' + process.pid);
 beforeEach(() => { fs.rmSync(ROOT, { recursive: true, force: true }); fs.mkdirSync(ROOT, { recursive: true }); });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('工作区登记表（cr-583）', () => {
+describe('工作区登记表', () => {
   it('登记 / 路径查询 / 改名改路径 / 删除；落点 meta/workspaces.json', () => {
     const ws = registerWorkspace(ROOT, 'C:\\proj\\demo', '演示');
     expect(ws).toMatchObject({ name: '演示', path: 'C:\\proj\\demo' });
@@ -43,7 +43,7 @@ describe('工作区登记表（cr-583）', () => {
   });
 });
 
-describe('工作区设置层（cr-1803）', () => {
+describe('工作区设置层', () => {
   it('PATCH settings：对象 = 替换单元、null = 删单元、其余单元不动；全空 = 不留 settings 壳', () => {
     const ws = registerWorkspace(ROOT, 'C:\\proj\\demo');
     const w1 = updateWorkspace(ROOT, ws.id, { settings: { 'shell-tools': { defaultTimeout: 5000 }, memory: { enabled: true } } })!;
@@ -91,7 +91,7 @@ describe('工作区设置层（cr-1803）', () => {
   });
 });
 
-describe('readWorkspaceDocs（cr-2035 宽松读口——判定者读面 / 壳垫片单源）', () => {
+describe('readWorkspaceDocs（宽松读口——判定者读面 / 壳垫片单源）', () => {
   it('条目原样：无 name / 无 path / 空 id 都保留、非对象剔除；损坏 = 空且不留档；旧位回落与正典同；包装形态不认', () => {
     const file = path.join(ROOT, 'meta', 'workspaces.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });

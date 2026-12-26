@@ -1,10 +1,8 @@
 // ============================================================
 // ac-client-ui-todo/tests/todo-card.test.ts —— todo 卡片数据归一化（纯函数）
 //
-// 自 webui/tests/task-tracking.test.ts 迁入的 todo 半边（M27 S3 契约
-// 随行走——owning 随 UI 行 = ac-client-ui-todo/client）。live 帧（stringifyToolResult =
-// output 的 JSON.stringify）与历史回放（JSON.stringify(ToolResult
-// 全对象)）两形统一。
+// live 帧（stringifyToolResult = output 的 JSON.stringify）与历史回放
+// （JSON.stringify(ToolResult 全对象)）两形统一（实现在 ac-client-ui-todo/client）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { normalizeTodoCard } from '../client/tasks.ts';
@@ -28,7 +26,7 @@ describe('normalizeTodoCard（todo 工具消息 → 卡片数据）', () => {
     expect(card!.todos).toEqual([{ content: '收尾', status: 'completed' }]);
   });
 
-  it('扁平终值形（resultData = {...args, ...output}，cr-765 A-3）：顶层 todos 直读且 settled=true', () => {
+  it('扁平终值形（resultData = {...args, ...output}）：顶层 todos 直读且 settled=true', () => {
     const card = normalizeTodoCard({
       action: 'write',
       todos: [{ content: '第一步', status: 'completed' }, { content: '第二步', status: 'in_progress' }],
@@ -63,7 +61,7 @@ describe('normalizeTodoCard（todo 工具消息 → 卡片数据）', () => {
     expect(live!.todos).toEqual([{ content: '第一步', status: 'completed' }]);
   });
 
-  it('cancelled 态归一（不再相关——保留条目，非完成非删除）', () => {
+  it('cancelled 态归一：保留条目，非完成非删除', () => {
     const card = normalizeTodoCard({ todos: [{ content: '放弃项', status: 'cancelled' }] });
     expect(card!.todos).toEqual([{ content: '放弃项', status: 'cancelled' }]);
   });
@@ -106,7 +104,7 @@ describe('fetchTodos（可选能力面：经 ctx.rpc 契约）', () => {
   });
 });
 
-describe('todoRefreshTrigger（dock 刷新帧判定——cr-976 B 案帧族，cr-1143）', () => {
+describe('todoRefreshTrigger（dock 刷新帧判定）', () => {
   const CONV = 'a1~user';
 
   it('tool/result：name=todo 且本桶 → 触发', () => {
@@ -124,7 +122,7 @@ describe('todoRefreshTrigger（dock 刷新帧判定——cr-976 B 案帧族，cr
     expect(todoRefreshTrigger('run/settled', [{ conversationId: 'b2~user' }], CONV)).toBe(false);
   });
 
-  it('已退役旧帧族（tool/after-execute · loop/after-run）→ 不触发（回归锚）', () => {
+  it('旧帧族（tool/after-execute · loop/after-run）→ 不触发', () => {
     expect(todoRefreshTrigger('tool/after-execute', [{ name: 'todo', conversationId: CONV }], CONV)).toBe(false);
     expect(todoRefreshTrigger('loop/after-run', [{ conversationId: CONV }], CONV)).toBe(false);
   });

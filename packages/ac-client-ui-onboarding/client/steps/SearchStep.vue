@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // ============================================================
-// client/steps/SearchStep.vue —— 第 3 步 · 搜索设置（cr-299 批 2）
+// client/steps/SearchStep.vue —— 第 3 步 · 搜索设置
 //
-// 内嵌 SearchEntryForm（ui-search-pool 共用表单体，embedded——cr-1873）：
-// 新建引擎连接即落盘（saveSearchPoolDomain）。cr-21 守门同 LlmStep。
+// 内嵌 SearchEntryForm（ui-search-pool 共用表单体，embedded）：
+// 新建引擎连接即落盘（saveSearchPoolDomain）。防覆盖守门同 LlmStep。
 // 已标注「可跳过」——不配不影响任何后续功能。
 //
-// 嵌入向导底栏（cr-1871）：expose submit → 表单 saveEntry；落盘成功
+// 嵌入向导底栏：expose submit → 表单 saveEntry；落盘成功
 // emit saved（壳刷新计数并推进）。
 // ============================================================
 import { onMounted, ref } from 'vue';

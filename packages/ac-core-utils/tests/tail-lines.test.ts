@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1731 readTailLines：追加日志尾读原语（readLedgerTail 的文件级半边）。
+// readTailLines：追加日志尾读原语（readLedgerTail 的文件级半边）。
 // 数据根恒 sandbox 独立目录。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -13,7 +13,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 const FILE = path.join(ROOT, 'flow.jsonl');
 
-describe('readTailLines（cr-1731 追加日志尾读）', () => {
+describe('readTailLines（追加日志尾读）', () => {
   it('窗 ≥ 文件：回全部非空行（含首行）；空行不入；文件缺席 = 空', () => {
     fs.writeFileSync(FILE, '一\n二\n\n三\n', 'utf-8');
     expect(readTailLines(FILE, 1 << 20)).toEqual(['一', '二', '三']);

@@ -1,13 +1,13 @@
 // ============================================================
-// packages/ac-client-ui-todo/tests/todo-row.test.ts —— 前端行验收（M27.1）
+// packages/ac-client-ui-todo/tests/todo-row.test.ts —— 前端行测试
 //
 // · 宿主半边：boot graph 声明 + 卸载级联（声明回收 → 前端 todo 消费面
 //   消失的服务端证据）。bootTree 全树 HTTP 面见 webui/tests/
 //   boot-graph-http.test.ts。
 // · client 半边：出场贡献（tool-card:result-view keyed seat id 'todo'
-//   + tracking:dock-widget）+ 行卸载级联回收（前端可摘除性证据）。
-// · 双向摘除（M27.1 修正核心收益）：卸 UI 行 → 后端行照常装载；
-//   卸后端行 → UI 行照常装载（RPC 失败 → null → 三态静默空态）。
+//   + conversation:dock-widget）+ 行卸载级联回收（前端可摘除性证据）。
+// · 双向摘除：卸 UI 行 → 后端行照常装载；卸后端行 → UI 行照常装载
+//   （RPC 失败 → null → 三态静默空态）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { Context, Service, type Fiber } from '@agentchat/cordis';
@@ -38,7 +38,7 @@ class StubAgentStoreService extends Service {
   constructor(ctx: Context) { super(ctx, 'agentStore'); }
 }
 
-/** agentLoop 段注册面桩（cr-881：todo 行 inject ['agentLoop'] 的最小满足） */
+/** agentLoop 段注册面桩（todo 行 inject ['agentLoop'] 的最小满足） */
 class StubAgentLoopService extends Service {
   constructor(ctx: Context) { super(ctx, 'agentLoop'); }
   registerPromptSection(): () => void { return () => undefined; }
@@ -55,7 +55,7 @@ async function bootWithBackend() {
   return { ctx, backendFiber };
 }
 
-describe('M27.1 · ac-client-ui-todo 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-todo 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = await boot();
     const fiber = await loadRow(ctx);
@@ -69,7 +69,7 @@ describe('M27.1 · ac-client-ui-todo 宿主半边（零功能行——cr-1117：
   });
 });
 
-describe('M27.1 · 双向摘除（UI 行 ⇄ 后端行独立可摘）', () => {
+describe('双向摘除（UI 行 ⇄ 后端行独立可摘）', () => {
   it('卸 UI 行 → 后端行照常在场（ctx.todos 服务可调）', async () => {
     const { ctx, backendFiber } = await bootWithBackend();
     const uiFiber = await loadRow(ctx);
@@ -108,7 +108,7 @@ class StubRpcService extends Service {
   }
 }
 
-describe('M27.1 · ac-client-ui-todo client 半边（出场贡献 + 可摘除性）', () => {
+describe('ac-client-ui-todo client 半边（出场贡献 + 可摘除性）', () => {
   it('插件装载 → 工具卡 def + dock 卡贡献在场；卸载 → 级联回收', async () => {
     const { createClient } = await import('ac-client-runtime');
     const ctx = await createClient();
@@ -124,12 +124,12 @@ describe('M27.1 · ac-client-ui-todo client 半边（出场贡献 + 可摘除性
     const card = ctx.slots.entries('tool-card:result-view').find((e) => e.id === 'todo');
     expect(card).toBeDefined();
     expect((card!.meta?.def as { match?: string }).match).toBe('todo');
-    // dock 卡：list seat 贡献（order 40 = dock 序重排 2026-09-13：任务居排队后、目标前）
+    // dock 卡：list seat 贡献（order 40：任务居排队后、目标前）
     const dock = ctx.slots.entries('conversation:dock-widget').find((e) => e.id === 'todo');
     expect(dock).toBeDefined();
     expect(dock!.order).toBe(40);
 
-    // 可摘除性：插件卸载 → 两贡献一并消失（D19 前端消费面消失）
+    // 可摘除性：插件卸载 → 两贡献一并消失（前端消费面随行消失）
     await fiber.dispose();
     expect(ctx.slots.entries('tool-card:result-view').map((e) => e.id)).not.toContain('todo');
     expect(ctx.slots.entries('conversation:dock-widget').map((e) => e.id)).not.toContain('todo');

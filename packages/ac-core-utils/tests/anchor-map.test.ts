@@ -1,6 +1,6 @@
 // ============================================================
-// cr-1972 anchor-map：per-agent×会话水位锚文件读写（六处注入行并源的
-// 公共半边）。数据根恒 sandbox 独立目录。
+// anchor-map：per-agent×会话水位锚文件读写（各注入口共用的半边）。
+// 数据根恒 sandbox 独立目录。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -20,7 +20,7 @@ const parseSkill = (v: unknown): { catalog?: string } | undefined => {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as { catalog?: string }) : undefined;
 };
 
-describe('readAnchorMap（cr-1972 锚读）', () => {
+describe('readAnchorMap（锚读）', () => {
   it('文件缺席 / 坏 JSON / 顶层非对象（字符串、数组、null）→ 无值（undefined，不抛）', () => {
     expect(readAnchorMap(FILE, 'c1', parseSeq)).toBeUndefined();
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
@@ -50,7 +50,7 @@ describe('readAnchorMap（cr-1972 锚读）', () => {
     expect(readAnchorMap(FILE, 'b', parseNonEmptyString)).toBeUndefined();
   });
 
-  it('存量形态归一归 parse：ac-skill 纯字符串锚（cr-1249～1464）读为 { catalog }；数组值非法', () => {
+  it('存量形态归一归 parse：ac-skill 纯字符串锚读为 { catalog }；数组值非法', () => {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
     fs.writeFileSync(FILE, JSON.stringify({ legacy: 'fp1', cur: { catalog: 'fp2', loaded: { s: 'h' } }, arr: ['x'] }), 'utf-8');
     expect(readAnchorMap(FILE, 'legacy', parseSkill)).toEqual({ catalog: 'fp1' });
@@ -59,7 +59,7 @@ describe('readAnchorMap（cr-1972 锚读）', () => {
   });
 });
 
-describe('writeAnchorMap（cr-1972 锚写）', () => {
+describe('writeAnchorMap（锚写）', () => {
   it('新建：目录递归创建、文件 = 单键紧凑 JSON、无 .tmp 残留', () => {
     writeAnchorMap(FILE, 'c1', 0, parseSeq);
     expect(fs.readFileSync(FILE, 'utf-8')).toBe('{"c1":0}');

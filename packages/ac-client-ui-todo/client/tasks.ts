@@ -1,11 +1,10 @@
 // ============================================================
 // ac-client-ui-todo/client/tasks.ts —— todo 域前端数据管线（owning = 本 UI 行）
 //
-// 自 webui api/tasks.ts 迁入的 todo 半边（M27.1 随 UI 行走，owning = ac-client-ui-todo）：
 //   · fetchTodos —— todo/get RPC 直连（桶键 = conversationId：1v1 对键 /
 //     singles sid）；写路径归 Agent 工具（todo write/read）——本面只读；
 //   · normalizeTodoCard —— 会话流卡片数据归一化（live 帧与历史回放两形
-//     统一）。goal 半边已随域迁入 ac-client-ui-goal（M28 P1 落地）。
+//     统一）；goal 半边在 ac-client-ui-goal。
 //
 // 行 client 不 import webui 内部模块：RPC 经 ac-client-runtime 契约面
 // （RpcClientFace，inject 'rpc'）。
@@ -33,9 +32,8 @@ export async function fetchTodos(
 }
 
 /**
- * dock 卡刷新帧判定（cr-976 B 案帧族——cr-1143 自 .vue 内联抽源）：
- * tool/result（name=todo 命中本桶）· run/settled（同桶收束兜底）。
- * 与 useGoalTracking 现行姿势同构（同族刷新语义单源可对拍）。
+ * dock 卡刷新帧判定：tool/result（name=todo 命中本桶）· run/settled（同桶
+ * 收束兜底）。与 useGoalTracking 同族刷新语义，可对拍。
  */
 export function todoRefreshTrigger(
   type: string,
@@ -112,15 +110,14 @@ export interface TodoCardData {
  */
 export function normalizeTodoCard(data: Record<string, unknown> | undefined): TodoCardData | null {
   const src = data ?? {};
-  // 扁平字段优先（cr-765 A-3）：resultData = {...args, ...output}——todos
-  // 就在顶层；src.output 解析仅作旧形回退（字符串化 output 的历史投影）。
-  // 此前 settled 只看 src.output——扁平形恒 false。
+  // 扁平字段优先：resultData = {...args, ...output}——todos 就在顶层；
+  // src.output 解析仅作旧形回退（字符串化 output 的历史投影）。settled
+  // 不能只看 src.output，否则扁平形恒 false。
   const output = unwrapToolResult(parseContent(src.output));
-  // 终值优先序（cr-765 A-3）：① output 信封在场 → 解析它是权威（旧直入
-  // 参形）；② 顶层 todos（resultData 扁平形——output.todos 已覆盖
-  // args.todos，无 output 键残留）；③ args.todos（调用中预览）。
-  // todos 在 args 与 output 同名——settled 证据独立判（output 信封 /
-  // count 等 output 特有字段在场）。
+  // 终值优先序：① output 信封在场 → 解析它是权威（直入参形）；② 顶层 todos
+  // （resultData 扁平形——output.todos 已覆盖 args.todos，无 output 键残留）；
+  // ③ args.todos（调用中预览）。todos 在 args 与 output 同名——settled 证据
+  // 独立判（output 信封 / count 等 output 特有字段在场）。
   if (src.output !== undefined) {
     const fromOutput = todoListOf(output?.todos ?? output);
     if (fromOutput && fromOutput.length > 0) return { todos: fromOutput, settled: true };

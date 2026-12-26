@@ -1,5 +1,5 @@
 // ============================================================
-// wire.ts —— webui-v3 wire schema 与合成纯函数（cr-924/925 切片①）
+// wire.ts —— webui-v3 wire schema 与合成纯函数
 //
 // 设计源 docs/design/webui/webui-v3.md §4.3：wire = 活 fiber 集的投影，
 // 一致性由构造保证。本文件只承担纯合成面（声明校验门 / 撞名防御 /
@@ -23,12 +23,12 @@ export interface WireRow {
   inject?: string[];
   /** 席位声明——渲染挂点 */
   seats: string[];
-  /** 执行档：true = sandbox iframe（v3 缺省 false——语义翻转注记见 §4.6） */
+  /** 执行档：true = sandbox iframe（v3 缺省 false，见 §4.6） */
   isolated: boolean;
   /**
-   * 色板主题 id（cr-936 主题包 v3）：theme 行（ac.faces.web.theme 声明）
-   * 的投影——壳据此 registerThemeId（登记面开放词汇的单源）；纯样式行
-   * 无脚本面，恒非隔离（styles 直入文档，无物化档）。
+   * 色板主题 id（theme 行，ac.faces.web.theme 声明）：壳据此 registerThemeId
+   * （登记面开放词汇的单源）；纯样式行无脚本面，恒非隔离（styles 直入
+   * 文档，无物化档）。
    */
   themeId?: string;
 }
@@ -58,7 +58,7 @@ export interface WireRowInput {
   isolated?: boolean;
   /** 行种子兼容区间声明（ac.faces.web.seeds——§4.4 版本治理） */
   seeds?: Record<string, string>;
-  /** 色板主题 id（ac.faces.web.theme——cr-936 主题包；纯样式行投影） */
+  /** 色板主题 id（ac.faces.web.theme；纯样式行投影） */
   themeId?: string;
 }
 
@@ -92,9 +92,9 @@ export function checkWebFace(web: unknown): WebFaceCheck {
       warnings.push('seats 非字符串数组');
     }
   }
-  // theme 行（cr-936 主题包 v3）：theme = 色板主题 id（旧链 theme:{tokensOnly}
-  // 的 v3 声明面等价词——由 ac.faces.web 直接表达）。纯样式行：entry/seats
-  // 均非主题面（无脚本、无席位贡献），styles 必有且为产物显式词形
+  // theme 行：theme = 色板主题 id（tokensOnly 主题包在 ac.faces.web 面的
+  // 声明词）。纯样式行：entry/seats 均非主题面（无脚本、无席位贡献），
+  // styles 必有且为产物显式词形
   if (x.theme !== undefined) {
     if (typeof x.theme !== 'string' || !/^[a-z0-9-]+$/.test(x.theme)) {
       warnings.push('theme 非合法主题 id（小写连字符词）：' + String(x.theme));

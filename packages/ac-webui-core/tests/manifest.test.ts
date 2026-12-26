@@ -1,5 +1,5 @@
 // ============================================================
-// M7.4 插件 client 通道单测：schema 校验 / graph 组装 / 静态路由
+// manifest.test.ts —— 插件 client 通道单测：schema 校验 / graph 组装 / 静态路由
 // ============================================================
 import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -9,7 +9,7 @@ import { checkUiManifest, assembleBootGraph, resolveUiAsset } from '../src/manif
 const ROOT = path.join('sandbox', 'test-manifest-' + process.pid);
 function cleanup(): void { fs.rmSync(ROOT, { recursive: true, force: true }); }
 
-describe('M7.4 checkUiManifest', () => {
+describe('checkUiManifest', () => {
   it('合法 manifest 过验', () => {
     expect(checkUiManifest({ name: 'todo', version: '1.0.0', entry: 'ui/dist/index.js', platform: 'web' }).ok).toBe(true);
   });
@@ -23,7 +23,7 @@ describe('M7.4 checkUiManifest', () => {
     expect(checkUiManifest({ name: 'a', version: '1', seats: [{}] }).ok).toBe(false);
   });
 
-  it('seats 三词形（cr-690 B1）：view/kind/scope 形状校验 + kind/scope 仅随 new:', () => {
+  it('seats 三词形：view/kind/scope 形状校验 + kind/scope 仅随 new:', () => {
     const base = { name: 'acme', version: '1.0.0' };
     // ① 既有词形不变过验
     expect(checkUiManifest({ ...base, seats: [{ seat: 'tool-card' }] }).ok).toBe(true);
@@ -41,7 +41,7 @@ describe('M7.4 checkUiManifest', () => {
     expect(checkUiManifest({ ...base, seats: [{ seat: 'tool-card', kind: 'list' }] }).ok).toBe(false);
   });
 
-  it('theme 形状 + 纯数据约束（B2：tokensOnly 主题包不得混模块面字段）', () => {
+  it('theme 形状 + 纯数据约束（tokensOnly 主题包不得混模块面字段）', () => {
     const base = { name: 'acme-theme', version: '1.0.0' };
     expect(checkUiManifest({ ...base, theme: { tokensOnly: true }, styles: ['tokens.css'] }).ok).toBe(true);
     expect(checkUiManifest({ ...base, theme: {} }).ok).toBe(false);
@@ -55,7 +55,7 @@ describe('M7.4 checkUiManifest', () => {
   });
 });
 
-describe('M7.4 assembleBootGraph', () => {
+describe('assembleBootGraph', () => {
   it('扫插件目录 → graph 条目；坏 manifest 跳过记 warning', () => {
     cleanup();
     const dir = path.join(ROOT, 'plugins');
@@ -82,7 +82,7 @@ describe('M7.4 assembleBootGraph', () => {
     expect(empty.warnings).toEqual([]);
   });
 
-  it('隐藏目录不入 graph（插件库 .staging/.backup 是宿主内部状态——cr-543）', () => {
+  it('隐藏目录不入 graph（插件库 .staging/.backup 是宿主内部状态）', () => {
     cleanup();
     const dir = path.join(ROOT, 'plugins');
     // 未审暂存副本（人审前绝不下发）+ 旧版本备份
@@ -99,7 +99,7 @@ describe('M7.4 assembleBootGraph', () => {
   });
 });
 
-describe('M7.4 resolveUiAsset', () => {
+describe('resolveUiAsset', () => {
   it('合法路径解析 + 逃逸拦截 + 未知名 404', () => {
     cleanup();
     const dir = path.join(ROOT, 'plugins');
@@ -115,7 +115,7 @@ describe('M7.4 resolveUiAsset', () => {
 
 afterAll(cleanup);
 
-describe('checkUiManifest 词法放宽（cr-905 批3）', () => {
+describe('checkUiManifest 词法放宽', () => {
   it('@scope/name npm 词形合法；param-case 原样合法；大写/下划线仍非法', () => {
     const ok = (name: string) => checkUiManifest({ name, version: '1.0.0', entry: 'ui/index.js' }).ok;
     expect(ok('@scope/name')).toBe(true);
@@ -125,7 +125,7 @@ describe('checkUiManifest 词法放宽（cr-905 批3）', () => {
   });
 });
 
-describe('包形态装载（cr-905 批3 切片四）', () => {
+describe('包形态装载', () => {
   const ROOT = path.join('sandbox', 'test-pkg-web-' + process.pid);
   afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 

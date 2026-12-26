@@ -2,7 +2,7 @@
 // ac-fs-search/tests/rg-core.test.ts —— ripgrep 引擎纯库用例
 //
 // 行层（glob/grep 工具）用例住 ac-fs-tools/tests/fs-tools.test.ts；这里直接打
-// rg-core 的超长行行为（cr-1740：截断预览钉住父串曾致壳 OOM）与输出流字节预算。
+// rg-core 的超长行行为（截断预览钉住父串曾致壳 OOM）与输出流字节预算。
 // rg 二进制缺席（平台子包未装）的 spawn 用例按 skip——行层另有 Node 回退路径。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -60,7 +60,7 @@ function search(file: string, pattern: string, extra: { maxStreamBytes?: number;
 
 describe('ac-fs-search rg-core', () => {
   describe('previewOf（rg 与 Node 回退两路单源）', () => {
-    it('短行原样；CRLF 行尾 \\r 剥掉（cr-1000 口径）', () => {
+    it('短行原样；CRLF 行尾 \\r 剥掉', () => {
       expect(previewOf('hello', 2000)).toBe('hello');
       expect(previewOf('hello\r', 2000)).toBe('hello');
     });
@@ -98,7 +98,7 @@ describe('ac-fs-search rg-core', () => {
       expect(r.groups[0]!.matches[0]!.preview).toHaveLength(2000 + ELLIPSIS.length);
     });
 
-    it.skipIf(!rgAvailable)('截断预览不钉住原行：结果持有时堆回落（SlicedString 引用父串的回归门）', async () => {
+    it.skipIf(!rgAvailable)('截断预览不钉住原行：结果持有时堆回落（SlicedString 引用父串）', async () => {
       const file = bigLineFile('NEEDLE', 16);
       const before = await heapUsedMB();
       if (before < 0) return;
@@ -119,7 +119,7 @@ describe('ac-fs-search rg-core', () => {
     });
   });
 
-  describe('退出码 2 = 遍历途中文件 IO 出错（cr-1807）', () => {
+  describe('退出码 2 = 遍历途中文件 IO 出错', () => {
     /** 目录内 a.txt 含命中、b.txt 以独占共享模式锁住（rg 读到即 os error 32 → exit 2） */
     function lockedDir(): { dir: string; unlock: () => Promise<void>; ready: Promise<void> } {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-rg-lock-'));
@@ -172,7 +172,7 @@ describe('ac-fs-search rg-core', () => {
       expect(diags.some((m) => /退出码 2/.test(m))).toBe(true); // 降级经诊断出口透出
     });
 
-    it.skipIf(!rgAvailable)('零命中 + 正常退出 → partial=false（回归门：普通无命中不受影响）', async () => {
+    it.skipIf(!rgAvailable)('零命中 + 正常退出 → partial=false（普通无命中不受影响）', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-rg-nolock-'));
       tmps.push(dir);
       fs.writeFileSync(path.join(dir, 'a.txt'), 'nothing here\n');

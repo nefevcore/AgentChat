@@ -5,12 +5,11 @@
 // job/* 事件目录见 ./events.ts（谁 emit 谁声明）。
 //
 // ctx.jobs：start/list/get/kill/read + reattachable + job/settled(E)。
-// src core/jobs 语义原样继承（owner 分桶 / 每 owner 活跃上限 /
-// settle first-wins / 登记活得比 producer 调用久——done promise 驱动）；
-// 完成通知从私有 listener 数组改为 ctx.emit('job/settled')
-// （监听器随订阅方 fiber 撤销，零接线）。
+// 语义：owner 分桶 / 每 owner 活跃上限 / settle first-wins /
+// 登记活得比 producer 调用久——done promise 驱动。
+// 完成通知走 ctx.emit('job/settled')（监听器随订阅方 fiber 撤销，零接线）。
 //
-// 持久登记与续接（cr-1977）：store 原为纯内存——壳一退登记全丢，新壳
+// 持久登记与续接：默认 store 纯内存——壳一退登记全丢，新壳
 // job list 为空、完成通知不发、idle-exit 守卫看不见它。JobsRowOptions.persist
 // 注入即 start 落盘 / settle 删盘；jobs.reattachable(kind, factory) 登记
 // 续接工厂后，首次服务访问（list/get/read/kill/start）触发一次 rehydrate
@@ -55,7 +54,7 @@ export interface JobsRowOptions {
   /** 每 owner 活跃（running/stopping）任务上限（缺省 8） */
   maxConcurrentJobsPerOwner?: number;
   /**
-   * 持久登记面（cr-1977）：注入即 start 落盘 / settle 删盘，壳重启后经
+   * 持久登记面：注入即 start 落盘 / settle 删盘，壳重启后经
    * reattachable(kind, factory) 首登记触发 rehydrate 续接。缺省 = 纯内存
    * （宿主侧 / 测试装配的合法降级——本服务对持久形态无硬依赖）。
    */
@@ -117,7 +116,7 @@ export class JobsService extends Service {
   }
 
   /**
-   * 登记续接工厂（cr-1977）：kind → (持久快照 → hooks | null)。producer 行
+   * 登记续接工厂：kind → (持久快照 → hooks | null)。producer 行
    * apply 期调用；真正的 rehydrate 推迟到首次服务访问（见文件头——装配循环
    * 内不得拉起 run）。无持久面 = 只记工厂（无记录可续）。
    */
@@ -153,7 +152,7 @@ export class JobsService extends Service {
   /**
    * 按 id 请求取消（仅已登记 id）：置 stopping + 调 producer.cancel；
    * 真正的 killed/completed 由 done promise 回写。已终态 → already-finished。
-   * killedBy（cr-218）：caller = owner 本人（job 工具分桶断言）记 'owner'，
+   * killedBy：caller = owner 本人（job 工具分桶断言）记 'owner'，
    * 宿主全权视角（不传 owner）记 'external'——唤醒行据此裁剪 owner 自杀
    * 通知；kill 失败（settle 为 failed）是意外事件，照常通知。
    */
@@ -214,7 +213,7 @@ export class JobsService extends Service {
   }
 
   /**
-   * 持久记录续接（cr-1977）：载入 → 终态文件删掉（settle 与删盘之间的崩溃窗
+   * 持久记录续接：载入 → 终态文件删掉（settle 与删盘之间的崩溃窗
    * 残留）→ 非终态以原 id / startedAt / meta / owner / conversationId 重登记
    * （hooks = 续接工厂；无工厂 / 工厂返 null → done 立即 failed，通知照常回投
    * 原会话）→ 计数器种子 = 已见最大 N（防新任务 id 与续接任务撞号）。
@@ -235,7 +234,7 @@ export class JobsService extends Service {
         this.persistRemove(snap.id);
         continue;
       }
-      // 已在册的活任务：盘面是它的（settle 时才删）——二次 rehydrate 删盘会让它下一次壳重启静默蒸发（cr-1977 验收 Medium-1）
+      // 已在册的活任务：盘面是它的（settle 时才删）——二次 rehydrate 删盘会让它下一次壳重启静默蒸发
       if (this.store.has(snap.id)) continue;
       const factory = this.factories.get(snap.kind);
       const hooks = factory === undefined ? null : this.callFactory(snap, factory);

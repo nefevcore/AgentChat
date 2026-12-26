@@ -7,12 +7,12 @@
 //   · grep —— pattern 为 JS 正则；path 文件或目录；include 单个正向 glob
 //     过滤器（拒绝逗号列表与否定值）；二进制跳过；内联默认 50（limit 参数
 //     可调，上限 250）/ 硬顶 2000 / 每行预览 2000 字符
-// grep 引擎（cr-678）：spawn ripgrep 主路径（@vscode/ripgrep vendored；
-//     口径对齐详见 rg-core.ts 头注）+ 纯 Node 遍历回退（resolve/spawn 失败）。
-//     cr-1807：rg 退出码 2 且已有命中 → partial 交付不回退（见 rg-core 头注）；
-//     回退/降级经 ctx.logger 透出（原两处 catch 零日志——2× 慢路径不可诊断）。
+// grep 引擎：spawn ripgrep 主路径（@vscode/ripgrep vendored；口径对齐详见
+//     rg-core.ts 头注）+ 纯 Node 遍历回退（resolve/spawn 失败）。
+//     rg 退出码 2 且已有命中 → partial 交付不回退（见 rg-core 头注）；
+//     回退/降级经 ctx.logger 透出——否则 2× 慢路径不可诊断。
 // glob 仍走 ac-glob-core 纯 Node（mtime 排序是刚需——rg 无此能力）。
-// 路径不存在（cr-1564 / ISSUE-46）：glob/grep 的 ENOENT 文案附纠偏提示（最近存在
+// 路径不存在：glob/grep 的 ENOENT 文案附纠偏提示（最近存在
 //   祖先 / 近似条目 / 末段同名命中 / 换基准可解析——单源 ac-glob-core pathNotFoundHint）。
 // access-tier §9.1/§9.2：检索面读不设防
 // （搜索根脱离工作区沙箱——相对路径仍按锚点解析），敏感面 = 双黑名单
@@ -43,7 +43,7 @@ import { previewOf, resolveRgPath, runRg, type RgFileGroup } from './rg-core.ts'
 export type FsSearchRowOptions = SandboxResolverOptions & DenyRowOptions;
 
 /**
- * 正则元字符转义建议（2026-09-21 画像 Ⓒ）：模型把函数名/调用式直接当
+ * 正则元字符转义建议：模型把函数名/调用式直接当
  * pattern（async records( 、this.journalStep( ——括号未转义）是高频失配
  * 形态。判定「pattern 含未转义元字符」→ 给出字面量化建议版本。
  * 只转义显然是失误的形态：元字符前无反斜杠、且不在字符类内（保守——
@@ -64,7 +64,7 @@ function suggestEscapedPattern(pattern: string): string | undefined {
     else if (c === ']') inClass = false;
     if (!inClass) outside += c;
   }
-  // 类外含未转义元字符才建议（() 是画像实锤的最高频形态，全元字符集判定）
+  // 类外含未转义元字符才建议（() 是画像里最高频的形态，全元字符集判定）
   const META = /[()[\]{}.|+?*^$\\]/;
   if (!META.test(outside)) return undefined;
   // 建议版：类外元字符逐个转义（保守只做全字面量化——不猜意图）
@@ -213,10 +213,9 @@ function compileInclude(include: string): RegExp {
 
 
 /**
- * 「路径不存在」文案（glob/grep 共用，cr-1564 / ISSUE-46）：首行回显原始输入 + 纠偏
- * 提示行（单源 ac-glob-core pathNotFoundHint——最近存在祖先 / 近似条目 / 末段同名
- * 命中 / 换基准可解析；此前只回裸文案，模型只能逐个试）。isDenied 与检索结果
- * 过滤同一判定：黑名单条目不进提示。
+ * 「路径不存在」文案（glob/grep 共用）：首行回显原始输入 + 纠偏提示行
+ * （单源 ac-glob-core pathNotFoundHint——最近存在祖先 / 近似条目 / 末段同名命中 /
+ * 换基准可解析）。isDenied 与检索结果过滤同一判定：黑名单条目不进提示。
  */
 async function notFoundMessage(
   input: string,
@@ -351,7 +350,7 @@ export const extension: ExtensionMeta = {
 export const inject = ['tools'];
 
 export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
-  // 沙箱解析基准（M18 反馈 #3）：Agent 专用空间（ac-workspace.sandboxWorkdir
+  // 沙箱解析基准：Agent 专用空间（ac-workspace.sandboxWorkdir
   // 唯一事实源；缺 → 行缺省）。按基准缓存解析器（共用实现住 ac-sandbox-core）。
   const sandboxOf = createAgentSandboxCache(options, () =>
     ctx.get('workspace') as SandboxWorkdirSource | undefined,
@@ -361,15 +360,15 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
   const agentsOf = (): { get(id: string): AgentConfig | undefined } | undefined =>
     ctx.get('agents', false) as { get(id: string): AgentConfig | undefined } | undefined;
 
-  // 双黑名单装配（per-call，cr-363 并源 ac-sandbox-core createDenyListsFactory
-  // ——与 fs-tools / str-replace-editor 基线同源不漂移；workspace 缺失时
+  // 双黑名单装配（per-call，ac-sandbox-core createDenyListsFactory
+  // ——与 fs-tools / str-replace-editor 同源不漂移；workspace 缺失时
   // best-effort 只查追加项并告警一次，ac-security 加严层 fail-closed 兜底）
   const denyListsOf = createDenyListsFactory(
     options,
     {
       workspaceOf: () => ctx.get('workspace') as { root?: unknown } | undefined,
       agentsOf: () => agentsOf() as { settingsOf?(id: string, name?: string): unknown } | undefined,
-      // source 视图读授权（cr-1166）：授权物化目录内检索放行（与 fs-tools read 同口径）
+      // source 视图读授权：授权物化目录内检索放行（与 fs-tools read 同口径）
       sourceViewsOf: (agentId) => {
         const ws = ctx.get('workspace') as { root?: unknown } | undefined;
         const root = typeof ws?.root === 'string' ? ws.root : undefined;
@@ -386,11 +385,11 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
    * 检索面黑名单判定（§9.2 双黑名单结果过滤，glob/grep 共用）：
    * accessDeny（系统域，全档）+ readDeny（用户域机密，非 full 档）。
    * 目录前缀判定覆盖子树（agents/ 等持久化域树整树过滤）。
-   * source 视图白名单豁免（cr-1166）：授权物化目录内放行（只读语义）。
+   * source 视图白名单豁免：授权物化目录内放行（只读语义）。
    */
   function searchDenyFilterOf(call: { agentId?: string; access?: string }): (abs: string) => boolean {
     const deny = denyListsOf(call);
-    const skipReadDeny = isFullAccessCall(call); // cr-1082 批B：full 唯一来源 = 门注入
+    const skipReadDeny = isFullAccessCall(call); // full 唯一来源 = 门注入
     return (abs: string): boolean => {
       if (deny.sourceAllowed.some((dir) => isPathUnder(abs, dir))) return false;
       return isDeniedPath(deny.accessDeny, abs) || (!skipReadDeny && isDeniedPath(deny.readDeny, abs));
@@ -398,7 +397,7 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
   }
 
   // ---- glob：按路径模式找文件 ----
-  // fs 标签（2026-09-16 全量标签化）：文件族门禁
+  // fs 标签：文件族门禁
   ctx.tools.register({
     name: 'glob',
     description:
@@ -424,7 +423,7 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
       // 只过双黑名单（根自身命中即拒；子树由 walk 逐文件过滤）
       const rootAbs = path.resolve(sandbox.workdir, rootInput);
       if (isDenied(rootAbs)) {
-        // cr-1097：dev 模式下命中 = 追加项/机密读禁（默认表已解除）
+        // dev 模式下命中 = 追加项/机密读禁（默认表已解除）
         const devTag = DEV_MODE ? '（开发者模式：系统域默认表已解除）' : '';
         return { ok: false, error: '搜索根被黑名单拒绝（系统域/机密）' + devTag + '：' + rootInput };
       }
@@ -457,18 +456,18 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
         litDirs === null
           ? undefined
           : (name: string, rel: string): boolean => {
-              // cr-814：段序 = '/' 分隔段数 - 1（lastIndexOf 偏移是字符偏移，
+              // 段序 = '/' 分隔段数 - 1（lastIndexOf 偏移是字符偏移，
               // 当段序用会让第二段起剪枝恒不触发——walk 撑满 MAX_SCAN_FILES，
               // 路径序在目标之后的目录静默丢失）
               const d = rel.split('/').length - 1; // 0 基段序：rel 深度 d+1
               return d < litDirs.length && name !== litDirs[d];
             };
 
-      // cr-1197：rel 与模式匹配恒在搜索根空间（此前恒以沙箱锚点为基准——
-      // 收窄搜索根时前缀模式（src/**）静默零命中，锚点外根的 rel 还会静默
-      // 漂移成「相对搜索根」造成 read 断链）。锚点内根保留锚点前缀（read
-      // 相对路径直连——同锚点解析）；锚点外根 rel 相对搜索根（回读需带
-      // path 前缀）。matchBase 按文件名匹配不受影响。
+      // rel 与模式匹配恒在搜索根空间：若以沙箱锚点为基准，收窄搜索根时
+      // 前缀模式（src/**）会静默零命中，锚点外根的 rel 还会静默漂移成
+      // 「相对搜索根」造成 read 断链。锚点内根保留锚点前缀（read 相对路径
+      // 直连——同锚点解析）；锚点外根 rel 相对搜索根（回读需带 path 前缀）。
+      // matchBase 按文件名匹配不受影响。
       const rootRelPrefix = (() => {
         const rel = toPosix(path.relative(sandbox.workdir, rootAbs));
         return rel.startsWith('..') || path.isAbsolute(rel) ? '' : (rel === '' ? '' : rel + '/');
@@ -480,8 +479,8 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
       const matched = entries.filter((e) =>
         re.test(matchBase ? e.rel.slice(e.rel.lastIndexOf('/') + 1) : e.rel),
       );
-      // mtime 惰性补齐：仅对命中条目 stat（排序依据）——walk 不再全量逐文件 stat
-      // （stat 次数 = 匹配数而非总文件数；竞争删除留空按 0 排序）
+      // mtime 惰性补齐：仅对命中条目 stat（排序依据）——stat 次数 = 匹配数而非总文件数，
+      // 竞争删除留空按 0 排序
       for (const m of matched) {
         try {
           m.mtimeMs = (await fsp.stat(m.abs)).mtimeMs;
@@ -546,11 +545,11 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
       const limit = Number.isFinite(limitRaw) && limitRaw >= 1 ? Math.min(GREP_MAX_MATCHES, Math.floor(limitRaw)) : GREP_DEFAULT_LIMIT;
       let regex: RegExp;
       try {
-        // fixed 直通（09-20 grep 画像 §①：88% 失败 = 函数调用式当正则——括号/点未
+        // fixed 直通（grep 画像 §①：88% 失败 = 函数调用式当正则——括号/点未
         // 转义。字面量模式把整条 pattern 按 RegExp 字面量转义，一条参数消灭整类失败）
         regex = fixed ? new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : new RegExp(pattern);
       } catch (err: unknown) {
-        // 画像 Ⓒ（2026-09-21）：函数名当 pattern（async records( 类，括号未
+        // 画像 Ⓒ：函数名当 pattern（async records( 类，括号未
         // 转义）是高频形态——附转义后的建议 pattern，一条信息修复全部同类失配
         const escaped = suggestEscapedPattern(pattern);
         return {
@@ -587,13 +586,13 @@ export function apply(ctx: Context, options: FsSearchRowOptions = {}) {
       try {
         stat = await fsp.stat(targetAbs);
       } catch {
-        // 纠偏提示（画像 §⑤ 猜模块名 + ISSUE-46 放错层级/文件名当路径）：一条信息收敛，
-        // 避免下一轮盲试（此前只对父目录存在且兄弟编辑距离 ≤2 给近邻建议）
+        // 纠偏提示（画像 §⑤：猜模块名 / 放错层级或文件名当路径）：一条信息收敛，
+        // 避免下一轮盲试
         return { ok: false, error: await notFoundMessage(targetInput, targetAbs, sandbox.workdir, isDenied) };
       }
 
-      // ---- rg 主路径（cr-678）：resolve 可得即 spawn ripgrep；失败落 Node 回退 ----
-      // cr-1807：resolve 失败/引擎 reject 不再静默——经 ctx.logger 透出，2× 慢路径可诊断。
+      // ---- rg 主路径：resolve 可得即 spawn ripgrep；失败落 Node 回退 ----
+      // resolve 失败/引擎 reject 经 ctx.logger 透出——否则 2× 慢路径不可诊断。
       const rgPath = await resolveRgPath();
       if (rgPath === undefined) ctx.logger.warn('[fs-search] rg 二进制不可解析（@vscode/ripgrep 平台子包缺席或 bundle 形态解析基准漂移）——grep 走 Node 回退（约 2× 慢）');
       if (rgPath !== undefined) {
@@ -730,7 +729,7 @@ function assembleGrepOutput(
 /**
  * rg 主路径包装：deny 前置 glob（rg 不进树）+ 输出侧 isDenied 双保险；
  * include 转译（basename 语义）；失败返回 undefined → 调用方走 Node 回退。
- * spawn 失败/rg 退出码 2（环境性错误）都按「引擎不可用」处理——回退而非报错，
+ * spawn 失败 / rg 退出码 2 且零输出（环境性错误）按「引擎不可用」处理——回退而非报错，
  * 用户视角无感（搜索照样出结果，只是慢路径）。
  */
 async function runRgWithFallbackGuard(
@@ -743,7 +742,7 @@ async function runRgWithFallbackGuard(
     include?: string;
     isDenied: (abs: string) => boolean;
     sandboxWorkdir: string;
-    /** cr-1807：诊断出口（行层接 ctx.logger）——引擎失败/降级不再静默 */
+    /** 诊断出口（行层接 ctx.logger）——引擎失败/降级不静默 */
     onDiagnostic: (message: string) => void;
   },
 ): Promise<{ groups: RgFileGroup[]; total: number; truncated: boolean; overBudget: boolean; partial: boolean; stderrSample: string[] } | undefined> {

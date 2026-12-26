@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1972 inReplay：注入行回放在场判定（cr-1645 四处骨架并源的半边）。
+// inReplay：注入行回放在场判定（各注入口共用的半边）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { inReplay, type ReplayRow } from '../src/index.ts';
@@ -8,7 +8,7 @@ import { inReplay, type ReplayRow } from '../src/index.ts';
 const faceOf = (session: unknown): { get(name: string): unknown } => ({ get: (name) => (name === 'session' ? session : undefined) });
 const bySource = (source: string, block: string) => (rows: ReplayRow[]) => rows.some((r) => r.source === source && r.content === block);
 
-describe('inReplay（cr-1972 回放在场判定）', () => {
+describe('inReplay（回放在场判定）', () => {
   it('session 行未装 / 无 records 函数 → true（无法证伪即维持锚判定）', async () => {
     expect(await inReplay(faceOf(undefined), 'c1', bySource('skill', 'x'))).toBe(true);
     expect(await inReplay(faceOf({}), 'c1', bySource('skill', 'x'))).toBe(true);

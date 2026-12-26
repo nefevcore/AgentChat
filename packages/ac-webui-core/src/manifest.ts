@@ -1,21 +1,18 @@
 // ============================================================
-// manifest.ts —— 插件 client 通道（M7.4；R7-9 框架面代码化）
+// manifest.ts —— 插件 client 通道（manifest 数据声明面）
 //
-// 裁决簿〈插件 client 通道〉：用户插件完全自定义 UI = 主线能力；
-// 项目 ui 行同走此通道——唯一通道，不为第一方开特权路径（cr-474）。
-// 机制骨架：client 半边 = manifest 数据声明（entry/platform/席位
-// 贡献拓扑），第三方零宿主代码（S2：注入 = plugin-registry 读 manifest
-// 数据进 boot graph，非执行第三方 apply）；资产静态服务
-//（/ui-plugin/:name/*）；安装/卸载 = manifest 出现/消失 → 前端
-// boot graph diff 热装载。
+// 唯一通道：用户插件完全自定义 UI 与项目 ui 行同走此通道，不为第一方开
+// 特权路径。第三方零宿主代码：注入 = plugin-registry 读 manifest 数据进
+// boot graph，非执行第三方 apply；资产静态服务 /ui-plugin/:name/*；
+// 安装/卸载 = manifest 出现/消失 → 前端 boot graph diff 热装载。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 /**
- * 视角挂载声明（③ 级渲染承载——B3 批已实装）：非隔离档 = 模块 apply 内
- * 经 layout registerView 自注册（导出组件）；隔离档 = 宿主装载器把 iframe
- * 容器作为该视角的渲染组件挂上选举席（§1 隔离档粒度：容器整块承载）。
+ * 视角挂载声明：非隔离档 = 模块 apply 内经 layout registerView 自注册（导出
+ * 组件）；隔离档 = 宿主装载器把 iframe 容器作为该视角的渲染组件挂上选举席
+ * （隔离粒度为容器整块）。
  */
 export interface SeatViewDecl {
   /** 挂载区域（main = 主区视角；aux = 辅栏面板） */
@@ -29,10 +26,10 @@ export interface SeatViewDecl {
 /** 席位贡献（ui 树装配拓扑——layout 拓扑契约的消费面词汇） */
 export interface SeatContribution {
   /**
-   * 席位名三词形（cr-690 B1，design-plugin-client-channel.md §2.1）：
-   * · 既有席位贡献：'tool-card' 等开放词汇（现行词形，不变）；
+   * 席位名三词形（design-plugin-client-channel.md §2.1）：
+   * · 既有席位贡献：'tool-card' 等开放词汇；
    * · 新开席位：'new:<key>'——装载器调 SlotCore declare（tier-1 动态层，
-   *   仅 isolated:false；B3 批实装，B1 先校验词形）；
+   *   仅 isolated:false）；
    * · 视角挂载：席位名 + view 声明（渲染承载）。
    */
   seat: string;
@@ -60,14 +57,11 @@ export interface UiManifest {
   isolated?: boolean;
   /** 样式表相对路径列 */
   styles?: string[];
-  /**
-   * 主题包声明（§2.2 第一行——纯数据模块，tokensOnly 词汇完备性校验
-   * 在 B2 批实装；B1 先校验形状占位）。
-   */
+  /** 主题包声明（纯数据模块；tokensOnly 词汇完备性校验见 token-vocab.ts） */
   theme?: { tokensOnly: true };
   /**
-   * 需共享基座解析的说明符清单（裸包名或子路径——8.5c 深路径扩展；
-   * isolated:false 的第一方模块资产用）。通道模块 bundle 外部化这些
+   * 需共享基座解析的说明符清单（裸包名或子路径；isolated:false 的第一方
+   * 模块资产用）。通道模块 bundle 外部化这些
    * 说明符——装载时由宿主注入同构实例（单例契约：pinia store /
    * cordis Context / 席位注册表 / toast 全局栈全树唯一）。
    * 清单 = 构建面外部化与装载面注入的同一份单源。
@@ -90,8 +84,8 @@ export function checkUiManifest(m: unknown): ManifestCheck {
   if (m === null || typeof m !== 'object') return { ok: false, warnings: ['manifest 非对象'] };
   const x = m as Record<string, unknown>;
   if (typeof x.name !== 'string' || x.name.length === 0) warnings.push('name 缺失或空');
-  // cr-905 批3 词法放宽：接受 @scope/name npm 词形（批 5 publish 分发前提；
-  // 存量 param-case 原样合法——非破坏放宽，asset 路由按 URL 编码名单段）
+  // 接受 @scope/name npm 词形（publish 分发前提）；param-case 原样合法——
+  // 非破坏放宽，asset 路由按 URL 编码名单段
   else if (!/^(@[a-z0-9-]+\/)?[a-z0-9][a-z0-9-]*$/.test(x.name)) warnings.push('name 词汇非法（param-case 或 @scope/name）：' + x.name);
   if (typeof x.version !== 'string' || x.version.length === 0) warnings.push('version 缺失或空');
   if (x.entry !== undefined && typeof x.entry !== 'string') warnings.push('entry 非字符串');
@@ -131,7 +125,7 @@ export function checkUiManifest(m: unknown): ManifestCheck {
     if (t === null || typeof t !== 'object' || t.tokensOnly !== true) {
       warnings.push('theme 形状非法（当前仅 { tokensOnly: true }）');
     } else {
-      // tokensOnly 主题包 = 纯数据模块（B2）：styles 必有（token CSS），
+      // tokensOnly 主题包 = 纯数据模块：styles 必有（token CSS），
       // entry/seats/channelImports/isolated:false 均非主题包面——混声明即拒
       if (!Array.isArray(x.styles) || x.styles.length === 0) warnings.push('theme tokensOnly 缺 styles（token CSS 相对路径）');
       if (x.entry !== undefined) warnings.push('theme tokensOnly 不携带 entry（纯数据模块）');
@@ -185,11 +179,10 @@ export interface BootGraphEntry {
 }
 
 /**
- * 读通道目录声明（cr-905 批3 切片四：包形态装载）：manifest.json 优先
- *（迁移期投影——批 6 拆旧目标形）；缺席时读 package.json 的 ac.faces.web
- *（包即插件唯一格式的 web 面——entry + seats 字符串词形投影为
- * SeatContribution；isolated 缺省 true：第三方浏览器面安全缺省）。
- * 两者皆缺/无 web 面 → null（非 web 插件不进 boot graph）。
+ * 读通道目录声明（包形态装载）：manifest.json 优先（迁移期投影）；
+ * 缺席时读 package.json 的 ac.faces.web（包即插件唯一格式的 web 面——
+ * entry + seats 字符串词形投影为 SeatContribution；isolated 缺省 true：
+ * 第三方浏览器面安全缺省）。两者皆缺/无 web 面 → null（非 web 插件不进 boot graph）。
  */
 export function readChannelManifest(dir: string): { manifest: UiManifest; form: 'manifest' | 'package' } | null {
   const mfile = path.join(dir, 'manifest.json');
@@ -237,8 +230,8 @@ export function assembleBootGraph(pluginsDir: string): { graph: BootGraphEntry[]
   const graph: BootGraphEntry[] = [];
   let entries: fs.Dirent[];
   try {
-    // 通道源 = 非隐藏目录（插件库的 .staging/.backup 是宿主内部状态，
-    // 不是客户端通道面——cr-543：未审暂存绝不下发浏览器）
+    // 通道源 = 非隐藏目录（插件库的 .staging/.backup 是宿主内部状态：
+    // 未审暂存绝不下发浏览器）
     entries = fs.readdirSync(pluginsDir, { withFileTypes: true })
       .filter((e) => e.isDirectory() && !e.name.startsWith('.'));
   } catch {

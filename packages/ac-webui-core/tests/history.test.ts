@@ -1,5 +1,5 @@
 // ============================================================
-// M7.1 历史读纯库单测：watch 双平台（增量读与列表扫描已随 cr-957 删除）
+// history.test.ts —— 历史读 watch 投影单测
 // ============================================================
 import { describe, it, expect, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -14,7 +14,7 @@ function cleanup(): void {
 }
 
 
-describe('M7.1 watchLedger', () => {
+describe('watchLedger', () => {
   it('追加触发回调（debounce 后）+ close 停止', async () => {
     cleanup();
     const dir = sessionDir(ROOT, 'delta', 'u-watch');

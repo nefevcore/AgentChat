@@ -1,5 +1,5 @@
 // ============================================================
-// token-vocab.ts —— 令牌词汇契约（B2 主题包通道，cr-693）
+// token-vocab.ts —— 令牌词汇契约（主题包通道）
 //
 // ui-tree §2 theme 骨架裁决：令牌词汇住 webui-kit（tokens.css 是
 // 词汇定义源）+ 极性归属（暗极/亮极双块）+ 完备性规则——主题包须
@@ -27,7 +27,7 @@ export const TOKEN_VOCAB: ReadonlySet<string> = new Set([
   'line', 'line-strong',
   'ok', 'warn', 'err', 'ok-status', 'warn-status', 'err-status', 'star',
   'ok-rgb', 'warn-rgb', 'err-rgb',
-  // 运行相位色（cr-1985）：RunStatusDock 8 相位 RGB 三元组，两极各给一值
+  // 运行相位色：RunStatusDock 8 相位 RGB 三元组，两极各给一值
   'phase-waking-rgb', 'phase-connecting-rgb', 'phase-spawning-rgb', 'phase-calling-rgb',
   'phase-thinking-rgb', 'phase-tooling-rgb', 'phase-replying-rgb', 'phase-error-rgb',
   'code-bg', 'code-text',

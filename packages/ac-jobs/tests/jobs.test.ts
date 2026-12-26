@@ -74,7 +74,7 @@ describe('ac-jobs 注册表', () => {
     expect(job.finishedAt).toBeGreaterThan(0);
     expect(settled).toHaveLength(1);
     expect(settled[0]).toMatchObject({ id: 'bash-1', kind: 'bash', status: 'completed' });
-    // first-wins：二次 settle 不再生效
+    // first-wins：二次 settle 无效
     settle({ status: 'failed', detail: 'late' });
     await new Promise((r) => setTimeout(r, 0));
     expect(ctx.jobs.get(id).status).toBe('completed');
@@ -151,7 +151,7 @@ describe('ac-jobs 注册表', () => {
     expect(ctx.jobs.get(id).status).toBe('killed');
   });
 
-  it('killedBy（cr-218）：owner 本人 kill 记 owner；宿主全权 kill 记 external；自然终态缺省', async () => {
+  it('killedBy：owner 本人 kill 记 owner；宿主全权 kill 记 external；自然终态缺省', async () => {
     const { ctx } = await boot();
     const settled: JobSnapshot[] = [];
     ctx.on('job/settled', (job) => settled.push(job));

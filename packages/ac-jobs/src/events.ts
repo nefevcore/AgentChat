@@ -24,8 +24,8 @@ declare module '@agentchat/cordis' {
      * @mode emit
      * @scope host
      * 载荷 = 任务终态快照（id/kind/status/detail/ownerAgentId/killedBy——
-     * 后者仅 kill 路径携带，订阅方据此裁剪 owner 自杀通知，cr-218）。
-     * 谁该订阅：行内 wakeup（job 完成通知回投——./wakeup.ts，cr-992）、
+     * 后者仅 kill 路径携带，订阅方据此裁剪 owner 自杀通知）。
+     * 谁该订阅：行内 wakeup（job 完成通知回投——./wakeup.ts）、
      * 壳 boot job-event 帧旁带（前端 jobBoard）、审计。
      */
     'job/settled'(job: JobSnapshot): void;

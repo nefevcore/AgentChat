@@ -1,16 +1,12 @@
 // ============================================================
 // ac-client-ui-timer/client/timerApi.ts —— 定时任务数据面
-//（M29 P1-3c 自 settings/api.ts 归域迁入——T3「数据面跟域走」：
-// 视图已随行（TimerPane/TimersPanel），数据面随视图归位）
 //
 // 形态：rpc 必传（消费组件/编排侧经 rpc 契约面 + seam 取用）。
-// TimerEntry 类型单源 ac-timer-core（cr-463：ui-settings 手工镜像已
-// 漂移缺 task/conversationId/activeHours/gate，删除归一）。
+// TimerEntry 类型单源 ac-timer-core（不手工镜像——镜像会漂移，缺
+// task/conversationId/activeHours/gate 等字段）。
 // 条目恒归属 Agent：timer/entries、timer/save 必带 agentId（校验 / 落盘 /
-// 重排由宿主 timers 行单源承担。cr-1736：此前借 settings 的共享配置状态，
-// 那套状态随 store 退役后读写双双断链；前端不直写配置键——那会绕过宿主
-// 行的校验与重排。cr-1861：全局 owner〔不带 agentId = 全局条目〕随全局
-// 定时任务退役—— RPC 面不再有不归属任何 Agent 的条目）。
+// 重排由宿主 timers 行单源承担；前端不直写配置键——那会绕过宿主行的校验
+// 与重排）。RPC 面无「不归属任何 Agent」的全局条目。
 // ============================================================
 import type { TimerEntry } from 'ac-timer-core';
 

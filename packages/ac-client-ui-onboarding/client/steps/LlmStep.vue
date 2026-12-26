@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // ============================================================
-// client/steps/LlmStep.vue —— 第 2 步 · 模型设置（cr-299 批 2）
+// client/steps/LlmStep.vue —— 第 2 步 · 模型设置
 //
-// 内嵌 PoolEntryForm（ui-llm-pool 共用表单体，embedded——cr-1873）：新建
-// 连接即落盘（saveLlmPoolDomain——api_key 侧信道语义在服务端）。cr-21 防覆
-// 盖守门：池未成功加载禁止整域写（否则一次保存清光后端连接）。
+// 内嵌 PoolEntryForm（ui-llm-pool 共用表单体，embedded）：新建连接即落盘
+// （saveLlmPoolDomain——api_key 侧信道语义在服务端）。防覆盖守门：池未成功
+// 加载禁止整域写（否则一次保存清光后端连接）。
 //
-// 嵌入向导底栏（cr-1871）：expose submit → 表单 saveEntry（校验 / 守门在
+// 嵌入向导底栏：expose submit → 表单 saveEntry（校验 / 守门在
 // 表单内，不过即不出 save 事件）；落盘成功 emit saved（壳刷新计数并推进）。
 // ============================================================
 import { onMounted, ref } from 'vue';
@@ -17,7 +17,7 @@ import { PoolEntryForm, saveLlmPoolDomain } from 'ac-client-ui-llm-pool/client/a
 
 const emit = defineEmits<{ (e: 'saved'): void }>();
 
-// ── 池加载（cr-21 守门判据）──
+// ── 池加载（防覆盖守门判据）──
 const pools = ref<Record<string, PoolEntry>>({});
 const poolsLoaded = ref(false);
 const loadError = ref('');
@@ -34,7 +34,7 @@ onMounted(async () => {
   }
 });
 
-/** 表单 save → 合并默认标记 → 落盘（cr-21 守门：未加载成功拒写） */
+/** 表单 save → 合并默认标记 → 落盘（守门：未加载成功拒写） */
 async function onFormSave(name: string, entry: Record<string, any>): Promise<void> {
   if (!poolsLoaded.value) {
     feedback.value = { tone: 'error', text: '连接池尚未加载成功，已取消保存（此时保存会清空后端现有连接）' };

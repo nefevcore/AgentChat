@@ -1,6 +1,6 @@
 // ============================================================
-// ac-core-utils：persona 解析词法（cr-321 自 ac-persona 下沉随迁——
-// 词法级行为锁定；插件面/装配链路测试仍住 ac-persona/tests）
+// ac-core-utils：persona 解析词法（词法级行为锁定；
+// 插件面/装配链路测试住 ac-persona/tests）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';

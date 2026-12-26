@@ -1,6 +1,5 @@
 // ============================================================
-// ac-datetime/tests —— 时间注入（cr-1182 批2 全形态统一 before-run；cr-1462 单判定树
-// 两形态合一；cr-1863 时间行带 HH:MM + 小时桶幂等）
+// ac-datetime/tests —— 时间注入行（纯函数 + before-run 注入链 + 回放在场 + 间隔注入 + after-run 记录）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -73,7 +72,7 @@ function sessionStubRow() {
   };
 }
 
-/** 本小时桶键（与产线同源时区——cr-1198：锚须与产线同 tz，硬编码 'UTC' 在 Asia/Shanghai 00:00–08:00 窗口内写成前一日致恒败） */
+/** 本小时桶键（与产线同源时区：锚须与产线同 tz，硬编码 'UTC' 在 Asia/Shanghai 00:00–08:00 窗口内写成前一日致恒败） */
 const thisHourKey = (): string => hourKeyOf(new Date());
 
 /** 纯时间行（无间隔后缀）的消费点事件面形态——分支 ② */
@@ -127,10 +126,10 @@ describe('纯函数', () => {
   });
 });
 
-/** cr-1865：ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——system = 调用方前缀 + 平台段 */
+/** ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——system = 调用方前缀 + 平台段 */
 const platformOf = (ctx: Context): string => ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
 
-describe('行为（before-run 注入链——cr-1251 注入面）', () => {
+describe('行为（before-run 注入链）', () => {
   it('有会话键：时间行经注入面进入消息数组 + 消费点事件发射；system 不含日期行', async () => {
     captured.length = 0;
     recorded.length = 0;
@@ -147,7 +146,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     const system = String(captured[0].messages[0].content);
-    // DATETIME 段已移除——system 全静态（cr-1865：ENV_PLATFORM 静态段随 agent-loop 恒在）
+    // system 全静态 = 调用方前缀 + ENV_PLATFORM 平台段（无日期行）
     expect(system).toBe('BASE\n\n' + platformOf(ctx));
     // 注入体进入模型消息数组（尾部，包裹形态）
     const injected = captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'));
@@ -169,7 +168,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     expect(system).toBe('BASE\n\n' + platformOf(ctx));
   });
 
-  it('cr-1233 dryRun（previewSystemPrompt 干跑）→ 不落盘不注入不写锚', async () => {
+  it('dryRun（previewSystemPrompt 干跑）→ 不落盘不注入不写锚', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
@@ -194,7 +193,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     expect(recorded).toHaveLength(0);
-    expect(String(captured[0].messages[0].content)).toBe('BASE\n\n' + platformOf(ctx)); // cr-1865：ENV_PLATFORM 静态段恒在
+    expect(String(captured[0].messages[0].content)).toBe('BASE\n\n' + platformOf(ctx)); // ENV_PLATFORM 静态段恒在
   });
 
   it('同小时第二 run：状态文件已锚定本小时桶 → 不重复落盘', async () => {
@@ -212,7 +211,7 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     expect(recorded).toHaveLength(0);
   });
 
-  it('cr-1863：锚是上一小时桶 → 重注时间行并改写锚；同小时再 run → 不注（幂等粒度 = 小时桶，非日）', async () => {
+  it('锚是上一小时桶 → 重注时间行并改写锚；同小时再 run → 不注（幂等粒度 = 小时桶，非日）', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
@@ -238,12 +237,12 @@ describe('行为（before-run 注入链——cr-1251 注入面）', () => {
     expect(times()).toHaveLength(0); // 本小时已锚（sessionStubRow 无 records → 读面缺席维持锚判定）
   });
 
-  it('cr-1645：锚命中但回放读面无时间行（压缩出清）→ 重注；回放在场 → 同小时不重注', async () => {
+  it('锚命中但回放读面无时间行（压缩出清）→ 重注；回放在场 → 同小时不重注', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
     // 回放读面替身（账本最小面）：records() 按回放口径投影——被压缩边界
-    // shadow 的行不出现（ac-ledger recordsFor，cr-1191）；消费点行经
+    // shadow 的行不出现（ac-ledger recordsFor）；消费点行经
     // loop/inject-consumed 入账。
     const replay: Array<{ source: string; content: string }> = [];
     const ctx = new Context();
@@ -293,8 +292,8 @@ describe('间隔注入（状态文件基准）', () => {
     });
     const last = captured[0].messages.at(-1);
     expect(String(last?.content)).toMatch(/\[当前时间\].*距上次回复已过 2 小时/);
-    // cr-1462 两形态合一：本小时首条 + 间隔超阈值 → 只有一条时间行（时间行
-    // 带日期与时刻，不再叠加日期锚）；幂等键仍写（小时桶键形态）
+    // 本小时首条 + 间隔超阈值 → 只有一条时间行（时间行带日期与时刻）；
+    // 幂等键仍写（小时桶键形态）
     expect(captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'))).toHaveLength(1);
     const anchorFile = path.join(root, 'files', '__standard__', 'datetime', '.hour-anchor.json');
     expect((JSON.parse(fs.readFileSync(anchorFile, 'utf-8')) as Record<string, string>)['c4']).toMatch(/^\d{4}-\d{2}-\d{2} \d{1,2}$/);
@@ -331,8 +330,8 @@ describe('间隔注入（状态文件基准）', () => {
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c5',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    // 间隔判定：无「距上次回复」行注入（cr-1251 后时间行作为独立注入体在场——
-    // 尾部不再是裸 'hi'，但不得出现间隔行）
+    // 间隔判定：无「距上次回复」行注入（时间行作为独立注入体在场，
+    // 尾部不是裸 'hi'，但不得出现间隔行）
     const contents = captured[0].messages.map((m) => String(m.content));
     expect(contents.some((c) => c.includes('距上次回复'))).toBe(false);
   });

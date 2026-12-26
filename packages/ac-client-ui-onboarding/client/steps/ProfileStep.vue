@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // ============================================================
 // client/steps/ProfileStep.vue —— 第 1 步 · 用户设置
-//（plan §3.2 D1：直接编辑 user 虚拟 Agent，不新建设置节）
+//（plan §3.2：直接编辑 user 虚拟 Agent，不新建设置节）
 //
 // 字段只读 name / avatar（virtual 语义——模型/工具/人格文档字段
 // 给了只会误导，§2.5）。写口：agents/update-config（patch { name }）
@@ -10,8 +10,8 @@
 // 可见性：头像走 roster.refreshAvatar（行在场时）；昵称经 agents/updated
 // 帧自然刷新。
 //
-// 嵌入向导底栏（cr-1871）：本件不出保存钮，expose submit 由壳的「保存并
-// 继续」调用。表单 = kit FieldGroup flat（cr-1725 弹窗平铺形态）。
+// 嵌入向导底栏：本件不出保存钮，expose submit 由壳的「保存并
+// 继续」调用。表单 = kit FieldGroup flat（弹窗平铺形态）。
 // ============================================================
 import { computed, ref } from 'vue';
 import { Avatar, BusyRing, FeedbackNotice, FieldGroup, FieldRow, Icon, Input } from '@agentchat/webui-kit';
@@ -41,7 +41,7 @@ const loadError = ref('');
   }
 })();
 
-// ── 头像：名册响应式读取（cr-1871：向导在 mount 即开——名册可能尚未到达，
+// ── 头像：名册响应式读取（向导在 mount 即开——名册可能尚未到达，
 // 一次性快照会漏显已设头像；上传 / 删除经 roster.refreshAvatar 回写名册，
 // 本 computed 随之刷新）──
 const avatarUrl = computed(() => roster?.getAgentAvatar(VIEWER_ID.value) ?? null);
@@ -105,7 +105,7 @@ defineExpose({ submit: save });
       <FieldGroup flat>
         <FieldRow label="头像">
           <div class="pf-avatar-row">
-            <!-- cr-480：file input 须嵌 label 内（无 for 关联——label 外即点击不唤起） -->
+            <!-- file input 须嵌 label 内（无 for 关联——label 外即点击不唤起） -->
             <label class="pf-avatar-uploader" :title="avatarUploading ? '上传中…' : '点击更换头像'">
               <Avatar :src="avatarPreview || undefined" :name="name || '我'" :size="56" />
               <span v-if="avatarUploading" class="pf-avatar-loading" role="status" aria-label="上传中"><BusyRing :size="16" /></span>

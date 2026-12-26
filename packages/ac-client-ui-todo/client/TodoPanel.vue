@@ -1,11 +1,10 @@
 <!-- TodoPanel.vue —— 待办清单 dock 卡（DSH TodoPanel 姿势）
-  cr-186：外壳 = kit DockCard collapsible——header 整体可点展开/收起（原
-  #actions 行尾小折叠钮退役），eyebrow「任务」+ title 进度摘要，正文显隐
-  归壳（v-show）。进度摘要 = 各状态计数 · 连接、零计数段省略（DSH
-  progressLabel 语义）。空清单不渲染。
+  外壳 = kit DockCard collapsible——header 整体可点展开/收起，eyebrow「任务」+
+  title 进度摘要，正文显隐归壳（v-show）。进度摘要 = 各状态计数 · 连接、
+  零计数段省略（DSH progressLabel 语义）。空清单不渲染。
   状态 glyph（TodoGlyph / BusyRing 单源，与工具卡 ToolResultTodo 同件）：completed
   实心勾圈（--ok-status）/ in_progress kit BusyRing / pending 虚线圈 / cancelled
-  叉圈（--text-3）——DSH 同款形（忙环 cr-129 R2 归 kit）。 -->
+  叉圈（--text-3）——DSH 同款形。 -->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { DockCard, BusyRing } from '@agentchat/webui-kit';
@@ -33,8 +32,8 @@ const progressText = computed(() => {
 </script>
 
 <template>
-  <!-- cr-186：折叠开关 = DockCard header 整体（collapsible 受控 + toggle
-       回写 collapsed）；收起态自动取紧凑档（不再手传 dense）。 -->
+  <!-- 折叠开关 = DockCard header 整体（collapsible 受控 + toggle 回写
+       collapsed）；收起态自动取紧凑档，不手传 dense。 -->
   <DockCard
     v-if="todos.length > 0"
     class="todo-panel"
@@ -49,8 +48,8 @@ const progressText = computed(() => {
     <ul class="todo-list">
       <li v-for="(item, i) in todos" :key="i" class="todo-item" :data-status="item.status">
         <span class="todo-glyph">
-          <!-- 四形（cr-454 并源 TodoGlyph）：completed 勾圈 / pending 虚线圈 /
-               cancelled 叉圈（cr-1985 补形）；in_progress = kit BusyRing（cr-129 R2） -->
+          <!-- 四形（TodoGlyph 单源）：completed 勾圈 / pending 虚线圈 /
+               cancelled 叉圈；in_progress = kit BusyRing -->
           <BusyRing v-if="item.status === 'in_progress'" :size="13" />
           <TodoGlyph v-else :status="item.status === 'completed' || item.status === 'cancelled' ? item.status : 'pending'" :size="14" />
         </span>
@@ -61,7 +60,7 @@ const progressText = computed(() => {
 </template>
 
 <style scoped>
-/* cr-186：本行只留编排（壳/折叠头/内距与底缘避让全归 kit DockCard） */
+/* 本行只留编排（壳/折叠头/内距与底缘避让全归 kit DockCard） */
 .todo-panel { flex-shrink: 0; }
 
 .todo-list {
@@ -77,8 +76,8 @@ const progressText = computed(() => {
 .todo-item { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); line-height: 20px; color: var(--text-2); }
 .todo-item[data-status='completed'] .todo-content { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-3); }
 .todo-glyph { display: grid; place-items: center; width: 16px; height: 16px; flex: none; }
-/* 勾圈/虚线圈色档归 TodoGlyph 单源（cr-454）；in_progress 用 kit BusyRing
-   （cr-129 R2——原自建 SVG 弧环 + 无限旋转退役，reduced-motion 归一由组件自带） */
+/* 勾圈/虚线圈色档归 TodoGlyph 单源；in_progress 用 kit BusyRing
+   （reduced-motion 归一由组件自带） */
 
 .todo-content { min-width: 0; overflow-wrap: anywhere; }
 </style>

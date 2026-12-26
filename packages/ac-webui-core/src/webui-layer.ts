@@ -1,15 +1,14 @@
 // ============================================================
-// webui-layer.ts —— webui 装配文档分层合成（cr-905 / cr-901 v2.1
-// 批3 切片三，docs/design/webui/ui-plugin-form.md §四 / cr-1004 文件族改名）
+// webui-layer.ts —— webui 装配文档分层合成
+// （正本：docs/design/webui/ui-plugin-form.md §四）
 //
 // 分层（前端侧求值——boot graph 端点内做）：
 //   基座(profile/webui.yml——工厂通道出厂清单)
-//     → webui.patch.yml（用户 disable/override——原 webui-custom）
-//     → installed.yml 反向适配（face:web 声明的条目——第三方 web 面；
-//       cr-1004：基座分析包，scope 投影退役）
+//     → webui.patch.yml（用户 disable/override）
+//     → installed.yml 反向适配（face:web 声明的条目——第三方 web 面）
 //     → 目录扫描对账：文档点名而物化缺席 = 警告 + 跳过 + 上报；
 //       物化在场而文档未点名 = 警告 + 兼容窗口仍下发（v1 存量
-//       manifest 插件不经文档安装——双读窗口语义，批 6 收口）。
+//       manifest 插件不经文档安装——双读窗口语义）。
 //
 // 基座缺席（旧式数据根）= 纯目录扫描透传（行为等价——部署链未跑处
 // 不改装配语义）。
@@ -28,8 +27,7 @@ interface LayerEntry {
   [key: string]: unknown;
 }
 
-/** installed.yml 内登记条目（ac-plugin-core 词形子集——scope 已退役，
- * face 判定经包声明反向分析） */
+/** installed.yml 内登记条目（ac-plugin-core 词形子集——face 判定经包声明反向分析） */
 interface InstalledWebuiEntry {
   id: string;
   name?: string;
@@ -57,9 +55,9 @@ export function synthesizeWebuiGraph(pluginsDir: string, profileDir: string): {
   warnings: string[];
 } {
   const scan = assembleBootGraph(pluginsDir);
-  // 基座新名 webui.yml；旧名 webui.patch.yml 兼容读（cr-1004 改名窗口——
-  // 部署链 host boot 首跑即写新名清旧名）。来源追踪：新名在场时
-  // webui.patch.yml 是用户差量层；旧名被基座占用时用户层只剩旧 custom 名
+  // 基座名 webui.yml；webui.patch.yml 兼容读（部署链 host boot 首跑即写
+  // webui.yml 清旧名）。来源追踪：webui.yml 在场时 webui.patch.yml 是用户
+  // 差量层；否则 webui.patch.yml 被基座占用，用户层只剩 webui-custom.patch.yml。
   const baseNew = readLayerDoc(path.join(profileDir, 'webui.yml'));
   const baseOld = baseNew === null ? readLayerDoc(path.join(profileDir, 'webui.patch.yml')) : null;
   const base = baseNew ?? baseOld;
@@ -85,7 +83,7 @@ export function synthesizeWebuiGraph(pluginsDir: string, profileDir: string): {
     ...customLegacy.filter((e) => e.disabled === true).map((e) => e.id),
     ...installed.filter((e) => e.disabled === true).map((e) => e.id),
   ]);
-  // 反向适配分析（cr-1004 §三）：登记条目按包声明 face:web 命中 webui 基座
+  // 反向适配分析：登记条目按包声明 face:web 命中 webui 基座
   const desired = new Set<string>([
     ...base.map((e) => e.id),
     ...installed.filter((e) => {

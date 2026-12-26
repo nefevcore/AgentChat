@@ -1,7 +1,7 @@
 // ============================================================
-// packages/ac-client-ui-onboarding/tests/onboarding.test.ts —— 行验收
+// packages/ac-client-ui-onboarding/tests/onboarding.test.ts —— 行行为锁
 //
-// · 纯逻辑：首启标记读写（无键=首启/写后不再/坏值容忍）+ 跳过确认
+// · 纯逻辑：首启标记读写（缺键=首启/写后已标记/坏值容忍）+ 跳过确认
 //   判定（无连接且未确认过才拦）。
 // · 宿主半边：boot graph 声明 + 卸载级联回收。
 // ============================================================
@@ -27,7 +27,7 @@ describe('首启标记（localStorage 单键）', () => {
     expect(readMark(face)).toBeNull();
   });
 
-  it('写标记后 → 非 null（不再首启）', () => {
+  it('写标记后 → 非 null（非首启）', () => {
     const { face } = memStorage();
     writeMark(face);
     const mark = readMark(face);
@@ -54,14 +54,14 @@ describe('首启标记（localStorage 单键）', () => {
   });
 });
 
-describe('跳过确认判定（§3.4/D5）', () => {
+describe('跳过确认判定', () => {
   it('无连接且未确认过 → 拦', () => {
     expect(shouldConfirmSkip(0, false)).toBe(true);
   });
   it('已配模型 → 不拦', () => {
     expect(shouldConfirmSkip(1, false)).toBe(false);
   });
-  it('确认过一次 → 不再拦', () => {
+  it('确认过一次 → 不拦', () => {
     expect(shouldConfirmSkip(0, true)).toBe(false);
   });
   it('探测失败（-1）→ 不拦（静默降级）', () => {
@@ -69,7 +69,7 @@ describe('跳过确认判定（§3.4/D5）', () => {
   });
 });
 
-describe('步骤状态派生（cr-1871：✓ / 副标题 / 导语由连接计数决定，不再靠步骤件事件）', () => {
+describe('步骤状态派生（✓ / 副标题 / 导语由连接计数决定）', () => {
   const unknown = { llm: -1, search: -1 };
 
   it('池条目计数：$ 前缀元键不计；undefined → 0', () => {
@@ -93,14 +93,14 @@ describe('步骤状态派生（cr-1871：✓ / 副标题 / 导语由连接计数
     expect(stepSub('search', unknown)).toBe('可跳过');
   });
 
-  it('导语：已配模型不再说「没有可用的连接」', () => {
+  it('导语：已配模型不说「没有可用的连接」', () => {
     expect(stepLead('llm', { llm: 1, search: 0 })).not.toContain('没有可用');
     expect(stepLead('llm', { llm: 0, search: 0 })).toContain('没有可用');
     expect(stepLead('search', { llm: 1, search: 0 })).toContain('可以直接下一步');
   });
 });
 
-describe('M28 P1 · ac-client-ui-onboarding 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-onboarding 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const plug = new Context().plugin as unknown as (p: unknown, c?: unknown) => Promise<Fiber> & Fiber;
     const fiber = await plug(onboardingRow, undefined);

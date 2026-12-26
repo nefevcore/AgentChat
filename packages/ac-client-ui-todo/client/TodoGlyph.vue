@@ -1,11 +1,7 @@
 <!-- TodoGlyph.vue —— 待办状态 glyph 单源（三形：勾圈 / 虚线圈 / 取消叉圈）
-  in_progress 用 kit BusyRing（cr-129 R2 忙指示唯一源），不在此组件内。
-  两消费面（TodoPanel dock 卡 14px / ToolResultTodo 工具卡 14px）原本各存
-  一份同 path SVG，且色档走散（dock 取 --ok-status 状态档、工具卡取 --ok
-  墨色档）——cr-454 并源：图形件统一状态档（cr-140/145 语义分层后图标性
-  元素一律 *-status，3.0 线）。
-  cr-1985：ToolResultTodo 重回本件（cr-454 后漂移到 kit Icon 名——同一清单两套
-  图标语言）；cancelled 补叉圈形（原 x-circle 未注册、Icon 兜底成 info）。 -->
+  in_progress 用 kit BusyRing（忙指示唯一源），不在此组件内。
+  消费面（TodoPanel dock 卡 / ToolResultTodo 工具卡）共用本件与同一色档：
+  图标性元素一律 *-status 状态档（completed 取 --ok-status），不自带墨色档。 -->
 <script setup lang="ts">
 defineProps<{
   status: 'completed' | 'pending' | 'cancelled';

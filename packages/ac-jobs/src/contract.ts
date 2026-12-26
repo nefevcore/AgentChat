@@ -1,10 +1,9 @@
 // ============================================================
 // ac-jobs/src/contract.ts —— 后台任务域契约（纯类型，零运行时）
 //
-// src core/jobs 平移（地图 §3.1）：统一任务词汇——bash 后台 / subagent /
-// timer 等异步能力都以 JobHooks 形态登记，list/get/kill/read 统一消费。
-// 语义原样继承：owner 分桶、每 owner 活跃上限、settle first-wins、
-// 登记比 producer 调用活得久（done promise 驱动）。
+// 统一任务词汇：bash 后台 / subagent / timer 等异步能力都以 JobHooks 形态
+// 登记，list/get/kill/read 统一消费。语义：owner 分桶、每 owner 活跃上限、
+// settle first-wins、登记比 producer 调用活得久（done promise 驱动）。
 // ============================================================
 
 /** 任务终态（running/stopping 由注册表内部管理，producer 只报终态） */
@@ -38,9 +37,9 @@ export interface JobStartSpec {
   /** 归属 Agent id（owner 分桶与访问隔离；缺省 = 无主，任何 caller 可读） */
   ownerAgentId?: string;
   /**
-   * 发起会话键（M11 执行身份 conversationId）：完成通知（行内 wakeup，
+   * 发起会话键（执行身份 conversationId）：完成通知（行内 wakeup，
    * ./wakeup.ts）的回投目标——任务在哪个会话里启动，结果就回到哪个
-   * 会话。缺省回 owner 自会话桶（宿主任务 / 旧 producer）。
+   * 会话。缺省回 owner 自会话桶（宿主任务 / 未带会话键的 producer）。
    */
   conversationId?: string;
   /** producer 私有元数据（bash: pid/logFile/cwd；subagent: subagentId…） */
@@ -50,9 +49,9 @@ export interface JobStartSpec {
 }
 
 /**
- * 持久登记面（cr-1977）：JobsRowOptions.persist 注入，ac-jobs 本体零 fs 语义——
- * 壳侧文件形态（agents/<agentId>/jobs/<jobId>.json）由同包 fileJobPersist 实现、
- * 装配点注入路径（同 logDir 注入先例 cr-718）。同步 IO：start / settle 路径
+ * 持久登记面：JobsRowOptions.persist 注入，ac-jobs 本体零 fs 语义——
+ * 壳侧文件形态（agents/<agentId>/jobs/<jobId>.json）由同包 fileJobPersist 实现，
+ * 注入路径由装配点决定（与 logDir 同法）。同步 IO：start / settle 路径
  * 内联调用（登记非热路径；settle 删盘必须先于进程可能退出的任何异步点）。
  */
 export interface JobPersist {
@@ -65,7 +64,7 @@ export interface JobPersist {
 }
 
 /**
- * 续接工厂（cr-1977）：持久快照 → 任务钩子。producer 按 kind 登记到
+ * 续接工厂：持久快照 → 任务钩子。producer 按 kind 登记到
  * jobs.reattachable；壳重启后 rehydrate 以原 id 重登记。null = 无法续接
  * （meta 缺 pid / 日志路径等）——该任务 settle failed，通知照常回投。
  */
@@ -78,7 +77,7 @@ export interface JobSnapshot {
   label: string;
   status: JobStatus;
   /**
-   * 终止发起方（cr-218）：'owner' = owner 本人经 job 工具 kill；
+   * 终止发起方：'owner' = owner 本人经 job 工具 kill；
    * 'external' = 宿主全权视角（webui jobs/kill 等）。仅 kill 请求路径
    * 记录，settle 时保留（producer 可能把 kill 映射为 completed——如
    * Windows taskkill 的 exit code 1，终态字面不含归属），自然终态缺省

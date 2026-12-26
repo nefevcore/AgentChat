@@ -1,5 +1,5 @@
 // ============================================================
-// ac-jobs 持久登记与续接（cr-1977）
+// ac-jobs 持久登记与续接
 //
 // 两层：① fileJobPersist 文件形态（一任务一文件 / tmp+rename 原子写 /
 // 损坏条目跳过）；② JobsService 的 start 落盘 / settle 删盘 / reattachable
@@ -96,7 +96,7 @@ describe('fileJobPersist（文件形态）', () => {
   });
 });
 
-describe('JobsService 持久登记与续接（cr-1977）', () => {
+describe('JobsService 持久登记与续接', () => {
   it('start 落盘运行态快照（meta/owner/conversationId 全量）；settle 删盘', async () => {
     const persist = memPersist();
     const ctx = await boot({ persist });

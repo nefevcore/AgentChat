@@ -1,5 +1,5 @@
 // ============================================================
-// webui-layer.test.ts —— webui 装配文档分层合成单测（cr-905 批3 切片三）
+// webui-layer.test.ts —— webui 装配文档分层合成单测
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -45,7 +45,7 @@ describe('synthesizeWebuiGraph 分层合成', () => {
   it('custom disable 减法；installed 反向适配（face:web）并集', () => {
     writeDoc('webui.yml', [{ id: 'alpha' }]);
     writeDoc('webui.patch.yml', [{ id: 'alpha', disabled: true }]);
-    // beta 物化 + faces.web 声明（cr-1004：scope 退役——基座分析包 face）
+    // beta 物化 + faces.web 声明（face 判定经包声明反向分析）
     const betaDir = path.join(ROOT, 'profile', 'node_modules', 'beta');
     fs.mkdirSync(betaDir, { recursive: true });
     fs.writeFileSync(path.join(betaDir, 'package.json'), JSON.stringify({

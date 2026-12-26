@@ -1,8 +1,8 @@
 // ============================================================
 // ac-core-utils：跨行协议纯函数（GROUP_HINT_META/isGroupHint、maxSeqOf、
-// runAddress/pairKey/memberStreamKey/ARCHIVE_REVIEW_META/isArchiveReviewRun；
-// normalizeToolSpecs cr-1819 迁 ac-tool-disclosure）
-// persona 解析词法测试住 tests/persona.test.ts（cr-321 随迁）
+// runAddress/pairKey/memberStreamKey/ARCHIVE_REVIEW_META/isArchiveReviewRun、
+// 会话标题词法、群节奏档位）；
+// normalizeToolSpecs 测试住 ac-tool-disclosure，persona 解析词法测试住 tests/persona.test.ts
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -33,7 +33,7 @@ import {
   titlePrompt,
 } from '../src/index.ts';
 
-describe('participantsOfKey（cr-1213 键形反演）', () => {
+describe('participantsOfKey（键形反演）', () => {
   it('1v1 对键 → 两端点名册（与 pairKey 产物对称）', () => {
     expect(participantsOfKey('user~alpha')).toEqual(['user', 'alpha']);
     expect(participantsOfKey('beta~news')).toEqual(['beta', 'news']);
@@ -90,7 +90,7 @@ describe('runAddress（steer/串行化门共用的寻址词汇）', () => {
   });
 });
 
-describe('pairKey（M19 对桶键：排序 ~ 连接，自会话 = 对角线）', () => {
+describe('pairKey（对桶键：排序 ~ 连接，自会话 = 对角线）', () => {
   it('两端排序后连接——参数序无关', () => {
     expect(pairKey('b', 'a')).toBe('a~b');
     expect(pairKey('a', 'b')).toBe('a~b');
@@ -100,14 +100,14 @@ describe('pairKey（M19 对桶键：排序 ~ 连接，自会话 = 对角线）',
   });
 });
 
-describe('memberStreamKey（cr-4 成员私有流键：gid~member，member 恒最右）', () => {
+describe('memberStreamKey（成员私有流键：gid~member，member 恒最右）', () => {
   it('键值 = groupId~member 字面拼接（gid 禁 ~ 规约下右起解析无歧义）', () => {
     expect(memberStreamKey('g1', 'alice')).toBe('g1~alice');
     expect(memberStreamKey('fanout', 'b')).toBe('fanout~b');
   });
 });
 
-describe('memberStreamGroupOf / groupSpeakerLabelOf（cr-1562 成员流键判定与回放说话人标注）', () => {
+describe('memberStreamGroupOf / groupSpeakerLabelOf（成员流键判定与回放说话人标注）', () => {
   const ROOT = path.join('sandbox', 'test-coreutils-groups-' + process.pid);
   beforeEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
   afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -129,7 +129,7 @@ describe('memberStreamGroupOf / groupSpeakerLabelOf（cr-1562 成员流键判定
     expect(memberStreamGroupOf(ROOT, 'g1~')).toBeNull();
   });
 
-  it('说话人标注词法（cr-1563）：有名 → [成员 <显示名> (<id>)]（对齐 send_group 回执词形）；无名 / 空白 / 与 id 同名 → [成员 <id>]；user 端点同款', () => {
+  it('说话人标注词法：有名 → [成员 <显示名> (<id>)]（对齐 send_group 回执词形）；无名 / 空白 / 与 id 同名 → [成员 <id>]；user 端点同款', () => {
     expect(groupSpeakerLabelOf('user', '风栗')).toBe('[成员 风栗 (user)] ');
     expect(groupSpeakerLabelOf('news', '莉莉新闻')).toBe('[成员 莉莉新闻 (news)] ');
     expect(groupSpeakerLabelOf('nana')).toBe('[成员 nana] ');
@@ -152,7 +152,7 @@ describe('ARCHIVE_REVIEW_META / isArchiveReviewRun（机制 run 标记）', () =
   });
 });
 
-// normalizeToolSpecs 测试随本体迁 ac-tool-disclosure/tests（cr-1819）
+// normalizeToolSpecs 测试随本体迁 ac-tool-disclosure/tests
 
 describe('maxSeqOf', () => {
   it('空集 / 全无 seq → undefined', () => {
@@ -179,7 +179,7 @@ const BS = String.fromCharCode(92);
 const NL = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
 
-describe('会话标题词法（cr-672 下沉：生成面与派生面同口径）', () => {
+describe('会话标题词法（生成面与派生面同口径）', () => {
   it('上限 24 字；超长回落补省略号（不切代理对）', () => {
     expect(TITLE_MAX_LEN).toBe(24);
     const long = '一二三四五六七八九十一二三四五六七八九十一二三四五';
@@ -200,8 +200,8 @@ describe('会话标题词法（cr-672 下沉：生成面与派生面同口径）
     expect(titleMaterialOf(NL + NL + '  第一行内容  ' + NL + '第二行')).toBe('第一行内容');
     // 全是路径 → 回落首个非空行（消息本身只有路径）
     expect(titleMaterialOf('C:' + BS + 'repo' + BS + 'a.md')).toBe('C:' + BS + 'repo' + BS + 'a.md');
-    // 机制拼装行（【任务书】标记 + 四要素槽行——spawn 首信，cr-1963）不是发言——标题取其后的任务正文；
-    // 用户自己写的【第二次测试】在同一行带正文，不整行匹配标记形态（cr-1963 验收应修 #2）
+    // 机制拼装行（【任务书】标记 + 四要素槽行——spawn 首信）不是发言——标题取其后的任务正文；
+    // 用户自己写的【第二次测试】在同一行带正文，不按标记形态整行匹配
     expect(titleMaterialOf('【任务书】' + NL + '- 目标：调研 X' + NL + '调研 X 的现状并给出建议')).toBe('调研 X 的现状并给出建议');
     expect(titleMaterialOf('【任务书】' + NL + '【回传约定】')).toBe('【任务书】'); // 全是非发言行 → 回落首个非空行（不留空标题）
   });
@@ -221,7 +221,7 @@ describe('会话标题词法（cr-672 下沉：生成面与派生面同口径）
   });
 });
 
-describe('群节奏档位（cr-1728 / cr-1731 / cr-1733 计费口径）', () => {
+describe('群节奏档位（计费口径）', () => {
   it('窗 = 1 小时；失控线缺省 100 万（计费等效 token），settings.group.rhythmTokenThreshold 正数覆盖，缺席 / 非正数 / 非数值回落', () => {
     expect(GROUP_RHYTHM_WINDOW_MS).toBe(3_600_000);
     expect(GROUP_RHYTHM_TOKEN_THRESHOLD_DEFAULT).toBe(1_000_000);
@@ -248,7 +248,7 @@ describe('群节奏档位（cr-1728 / cr-1731 / cr-1733 计费口径）', () => 
     expect(billingEquivalentOf({ cacheHit: 1_000_000, cacheMiss: 0, completion: 0 })).toBe(20_000);
     expect(billingEquivalentOf({ cacheHit: 0, cacheMiss: 1_000_000, completion: 0 })).toBe(1_000_000);
     expect(billingEquivalentOf({ cacheHit: 0, cacheMiss: 0, completion: 1_000_000 })).toBe(4_000_000);
-    // 今晚风暴峰值窗的真实读面实测（2026-12-12 21:58，近 1 小时 1099 run）：命中 3.57 亿 /
+    // 风暴峰值窗的读面量级（近 1 小时 1099 run）：命中 3.57 亿 /
     // 未命中 262 万 / 输出 108 万 = 2,618,082 + 7,145,989（命中 × 0.02）+ 4,325,840（输出 × 4）
     expect(billingEquivalentOf({ cacheHit: 357_299_456, cacheMiss: 2_618_082, completion: 1_081_460 })).toBeCloseTo(14_089_911.12, 2);
     // 自定义权重（如某模型命中 1/10、输出 2）
@@ -262,11 +262,11 @@ describe('群节奏档位（cr-1728 / cr-1731 / cr-1733 计费口径）', () => 
     expect(tier(333_333.34)).toBe('lively'); // 1M/3 = 333333.33（浮点）之上
     expect(tier(666_666.66)).toBe('lively');
     expect(tier(666_666.67)).toBe('heated');
-    expect(tier(913_967)).toBe('heated'); // 非风暴段窗内峰值（12-12 13 时那段）：线内最热的一段，不熔断
+    expect(tier(913_967)).toBe('heated'); // 非风暴段窗内峰值：线内最热的一段，不熔断
     expect(tier(1_000_000)).toBe('heated'); // 恰在线上：未超 → 不熔断
     expect(tier(1_000_000.01)).toBe('storm');
-    expect(tier(1_423_672)).toBe('storm'); // 12-11 19 时那场 68 帖风暴的窗内峰值——最轻的一场也拦
-    expect(tier(29_984_271)).toBe('storm'); // 12-08 历史峰值窗
+    expect(tier(1_423_672)).toBe('storm'); // 68 帖风暴的窗内峰值——最轻的一场也拦
+    expect(tier(29_984_271)).toBe('storm'); // 历史峰值窗
   });
 });
 

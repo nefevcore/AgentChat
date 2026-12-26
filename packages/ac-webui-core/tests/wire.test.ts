@@ -1,5 +1,5 @@
 // ============================================================
-// webui-v3 wire 合成单测（cr-925 切片①）：校验门 / 撞名防御 /
+// webui-v3 wire 合成单测：校验门 / 撞名防御 /
 // 种子对拍 / 拓扑排与降级 / rev 稳定性——docs/design/webui/webui-v3.md §4.3
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -106,7 +106,7 @@ describe('synthesizeWire 合成', () => {
     expect(w.rows[0].entry).toBeUndefined();
     expect(w.rows[0].styles).toEqual([assetUrl('theme', 'r1', 'tokens.css')]);
   });
-  it('theme 行：themeId 投影 + styles revision URL + 恒非隔离（cr-936）', () => {
+  it('theme 行：themeId 投影 + styles revision URL + 恒非隔离', () => {
     const w = synthesizeWire([
       row({ id: 'ac-client-theme-x', entry: undefined, seats: [], styles: ['tokens.css'], themeId: 'midnight' }),
     ], SEEDS);

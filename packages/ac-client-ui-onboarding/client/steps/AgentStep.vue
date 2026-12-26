@@ -1,15 +1,14 @@
 <script setup lang="ts">
 // ============================================================
-// client/steps/AgentStep.vue —— 第 4 步 · Agent 设置（cr-300 批 3）
+// client/steps/AgentStep.vue —— 第 4 步 · Agent 设置
 //
 // 最小字段集（plan §3.2）：名称 / 模型 / 人格（system）。写口 =
-// agents/create；建完即刻出现在左侧 Agent 列表（agents/updated 帧贯通——R5）。
+// agents/create；建完即刻出现在左侧 Agent 列表（agents/updated 帧贯通）。
 //
-// 模型 = 单下拉按连接分组（cr-1871：并源 modelPicker——与新建 Agent 弹窗
-// 同一张选项表，cr-1723 裁决；旧 provider × 模型双下拉与 poolModelCache
-// 退役）。人格字段是引导独有（长期调整入口在 Agent 设置）。
+// 模型 = 单下拉按连接分组（复用 modelPicker 选项表——与新建 Agent 弹窗
+// 同一张表）。人格字段是引导独有（长期调整入口在 Agent 设置）。
 //
-// 嵌入向导底栏（cr-1871）：不出创建钮，expose submit 由壳的「创建并继续」
+// 嵌入向导底栏：不出创建钮，expose submit 由壳的「创建并继续」
 // 调用；成功后表单清空可再建（池步骤同款——不切成功态页）。表单 = kit
 // FieldGroup flat。
 // ============================================================

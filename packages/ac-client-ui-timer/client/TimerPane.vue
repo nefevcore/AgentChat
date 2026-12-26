@@ -1,22 +1,19 @@
 <script setup lang="ts">
 // ============================================================
-// TimerPane.vue —— Agent 定时任务清单（cr-1164 v3 换轨；cr-1734 行式归一；
-// cr-1735 行结构抽 TimerRow；cr-1860 自带头部退役）
+// TimerPane.vue —— Agent 定时任务清单：条目行（TimerRow）+ 编辑弹窗。
 //
-// 脚本编辑器退役：条目 = 声明式触发词汇（when/gates/until/missed/
-// action）。行 = TimerRow（kit .ui-row 扁平行上的两行式条目——设置域条目
-// 清单的统一行语言，同「模型管理」连接清单；条目行不是字段行，不装
-// FieldGroup）：主行 = 名称（标签，缺省回落唤醒文本首句）；副行 = 触发
-// 摘要（timerSummary 纯函数）+ 状态徽章；右上 = 启停开关；副行行尾 =
-// 编辑 / 删除图标动作（悬停浮现）。
+// 条目 = 声明式触发词汇（when/gates/until/missed/action）。条目行是 kit
+// .ui-row 扁平行上的两行式条目（设置域条目清单的统一行语言；条目行不是
+// 字段行，不装 FieldGroup）：主行 = 名称（标签，缺省回落唤醒文本首句）；
+// 副行 = 触发摘要（timerSummary 纯函数）+ 状态徽章；右上 = 启停开关；
+// 副行行尾 = 编辑 / 删除图标动作（悬停浮现）。
 // 弹窗 = kit FieldGroup flat 标准表单（触发词汇分栏：kind once/daily/
-// weekly/every + 门 + 终结 + 停机策略）。多触发器条目编辑首格（其余保留
+// weekly/every + 门 + 终结 + 停机策略）。多触发器条目只编辑首格（其余保留
 // ——Agent 经 LLM 面编排复合条目）。
 //
 // 受控草稿件：改动经 update:entries 整表上报，落盘策略归宿主（Agent 设置
-// 分区随「保存配置」整表落盘；aux 聚合面板改动即写回）。cr-1860：自带头部
-//（标题 / 保存钮 / 添加钮）退役——两个宿主都自出段头（hideHeader 复用态
-// 是唯一消费形态，prop 与 save 事件随死面一并撤）。
+// 分区随「保存配置」整表落盘；aux 聚合面板改动即写回）。段头（标题 /
+// 添加钮）由宿主自出，本组件不自带头部。
 // ============================================================
 import { ref } from 'vue';
 import type { TimerEntry, WhenTrigger } from 'ac-timer-core';
@@ -188,7 +185,7 @@ function saveTimer() {
     when: trigger === null ? editing.value.when : [trigger, ...sourceTriggers],
     ...(gates.length > 0 ? { gates } : {}),
     ...(until !== undefined ? { until } : {}),
-    ...(missed.value !== '' ? { missed: missed.value } : {}), // cr-1860：原写成 { missed }（Ref 本体）——停机策略一旦设置即把 Ref 对象当值写回，宿主校验拒收
+    ...(missed.value !== '' ? { missed: missed.value } : {}), // 必须取 .value：写 { missed } 会把 Ref 本体当值写回，宿主校验拒收
     action: { ...editing.value.action, text: actionText.value.trim() },
   };
   const idx = props.entries.findIndex(t => t.id === next.id);
@@ -230,15 +227,15 @@ defineExpose({ addTimer });
     <div v-else class="timer-empty">暂无定时任务，点右上角「添加」创建</div>
 
     <!-- 编辑弹窗：触发词汇分栏表单（FieldGroup flat——弹窗面板自身已是成框面，
-         组不自框，cr-1725） -->
+         组不自框） -->
     <Modal :visible="editing !== null" :title="(entries.find(t => t.id === editing?.id) ? '编辑' : '新增') + '定时任务'" :width="560" :z-index="1200" @close="editing = null; timerError = ''">
       <div v-if="editing" class="timer-form">
         <FieldGroup flat>
           <FieldRow label="标签" description="可选——清单里显示的名字；留空则显示唤醒文本">
             <Input v-model="editing.label" placeholder="如：晨间简报" />
           </FieldRow>
-          <!-- 源触发条目：触发不在表单词汇内（Agent 经 timer 工具编排）——收成单行提示
-               （说明位），不出控件（同 cr-1719「行未装备」的收法） -->
+          <!-- 源触发条目：触发不在表单词汇内（Agent 经 timer 工具编排）——只出一行
+               说明（description），不出控件 -->
           <FieldRow v-if="sourceOnly" label="触发" description="源触发——由外部状态变化唤醒，经 Agent 的 timer 工具编排；此处不可编辑" />
           <FieldRow v-else label="触发" description="到点唤醒 Agent。间隔可按墙钟网格 / 显式锚 / 链式（上次投递起算）排布，可加抖动">
             <div class="timer-grid">
@@ -296,7 +293,7 @@ export default { name: 'TimerPane' };
 <style scoped>
 .timer-pane { display: flex; flex-direction: column; gap: var(--space-2); }
 
-/* 条目行 / 清单容器 / 空态的样式归 TimerRow（cr-1735：行结构单源）；行内边距
+/* 条目行 / 清单容器 / 空态的样式归 TimerRow（行结构单源）；行内边距
    横向由宿主经 --timer-row-px 声明语境（Agent 设置分区 16 / 侧栏面板 10） */
 
 /* 弹窗表单：kit Modal 的 body 无内边距（各弹窗自给——同新建 Agent 弹窗的 20） */
@@ -306,9 +303,8 @@ export default { name: 'TimerPane' };
 /* 触发 / 终结控件格：kit Select 与 Input 缺省通栏——并排格子里各取所需宽度
    （放不下自动折行）。下拉宽随文案、下限 96px（与同行 Input 同档）：首格类型下拉
    四档文案皆 ≤ 3 字（≤ 81px）落在下限内——切换选项仍不跳；长文案（基准 / 停机
-   策略）按内容伸展、max-width 收敛。cr-1758 2026-12-15：原首格定宽 120 致 2 字文案
-   留 52px 死空间——下拉「间隙大」的根因在此；触发器箭头（固定 22px）评估后保留
-   （cr-181 去填充底后箭头是 Select 与 Input 唯一视觉区分） */
+   策略）按内容伸展、max-width 收敛。首格不定宽 120（2 字文案会留 52px 死空间）；
+   触发器箭头（固定 22px）保留：Select 去填充底后箭头是它与 Input 的唯一视觉区分 */
 .timer-grid { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .timer-grid :deep(.ui-sel) { flex: 0 0 auto; width: auto; min-width: 96px; max-width: 100%; }
 .timer-grid :deep(.ui-input) { flex: 0 0 96px; }

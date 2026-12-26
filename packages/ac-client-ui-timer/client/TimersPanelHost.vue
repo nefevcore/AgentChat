@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // ============================================================
-// client/TimersPanelHost.vue —— timers aux 选区宿主（A3）
+// client/TimersPanelHost.vue —— timers aux 选区宿主
 //（宽度绑线 + 通用意图消费〔panel='timers' 帧〕；聚合内容住 TimersPanel。
-// cr-1860：选区激活 / 侧栏重开即重载清单——面板 keepAlive 常驻，期间 Agent
-// 经 timer 工具增删改的条目否则要等到切 Agent 才上屏）
+// 选区激活 / 侧栏重开即重载清单——面板 keepAlive 常驻，期间 Agent 经 timer
+// 工具增删改的条目否则要等到切 Agent 才上屏）
 // ============================================================
 import { ref, watch } from 'vue';
 import { useUiStore } from 'ac-client-ui-layout/client/api';

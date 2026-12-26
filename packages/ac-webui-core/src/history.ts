@@ -1,9 +1,5 @@
 // ============================================================
-// history.ts —— 历史读 watch 投影面
-//
-// · watchLedger：fs.watch 投影面（messages.jsonl 追加事件 → 回调；
-//   目录 watch——首建文件与追加都触发；size 增长判定防抖）
-// （readLedgerFrom 增量读与 listSessions 列表索引已随 cr-957 删除——生产零消费）
+// history.ts —— 历史读 watch 投影面：watchLedger（fs.watch → messages.jsonl 追加回调）
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';

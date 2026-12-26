@@ -1,5 +1,5 @@
 // ============================================================
-// token-vocab.test.ts —— 令牌词汇契约对账（B2 cr-693）
+// token-vocab.test.ts —— 令牌词汇契约对账
 //
 // 锁两件事：
 // ① TOKEN_VOCAB 常量 == tokens.css 双极性块提取（词汇定义源在 kit，
@@ -30,14 +30,14 @@ function blockTokens(anchor: string): Set<string> {
 const nebula = blockTokens('html.dark {');
 const aurora = blockTokens('html.light {');
 
-describe('B2 · TOKEN_VOCAB 对账（常量 == tokens.css 双极性块并集）', () => {
+describe('TOKEN_VOCAB 对账（常量 == tokens.css 双极性块并集）', () => {
   it('常量词集 == 两极块提取的并集（shadow-primary-hover 只在 aurora 块——既有不对称，并集口径）', () => {
     const union = new Set([...nebula, ...aurora]);
     expect([...TOKEN_VOCAB].sort()).toEqual([...union].sort());
   });
 });
 
-describe('B2 · auditThemeTokens 完备性审计', () => {
+describe('auditThemeTokens 完备性审计', () => {
   const full = [
     ":root { --x: 1; }",
     `html[data-theme='t'] { ${[...TOKEN_VOCAB].map((t) => '--' + t + ': #123456;').join(' ')} }`,

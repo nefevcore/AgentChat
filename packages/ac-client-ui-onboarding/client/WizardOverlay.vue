@@ -2,22 +2,19 @@
 // ============================================================
 // client/WizardOverlay.vue —— 首启向导壳（overlay 席位宿主）
 //
-// 形态（plan §3.1）：kit Modal 承载（cr-1871——ESC / 遮罩点击 / 层级 /
-// 窄屏全屏归壳；此前手搓 overlay 无 ESC、自选 z 1100）。头部 = 标题 +
-// 模型状态（head-extra）+ 关闭；面板内左步骤条（序号/✓/副标题）、右内容
-// 区（eyebrow + 标题 + 导语 + 步骤件）；底栏 = 跳过引导 / 上一步 / 下一步
-//（纯导航）/ 表单步主按钮（调步骤件 submit——落盘成功经 saved 事件推进；
-// 与「下一步」分家：填了表单点下一步不再看似保存）。✕ / ESC / 遮罩 =
-// 跳过引导；未配模型跳过 → 壳内确认一次（§3.4——不叠 Modal：嵌套 Modal
-// 的 ESC 会同时关两层）。
+// 形态（plan §3.1）：kit Modal 承载——ESC / 遮罩点击 / 层级 / 窄屏全屏
+// 归壳。头部 = 标题 + 模型状态（head-extra）+ 关闭；面板内左步骤条
+//（序号/✓/副标题）、右内容区（eyebrow + 标题 + 导语 + 步骤件）；底栏 =
+// 跳过引导 / 上一步 / 下一步（纯导航）/ 表单步主按钮（调步骤件 submit——
+// 落盘成功经 saved 事件推进；与「下一步」分家：填了表单点下一步不会
+// 看似保存）。✕ / ESC / 遮罩 = 跳过引导；未配模型跳过 → 壳内确认一次
+//（不叠 Modal：嵌套 Modal 的 ESC 会同时关两层）。
 //
-// 首启触发（cr-1871 根修）：v3 入口的 app.mount 在 bootUiClientV3 之后——
-// 本组件 onMounted 时通道行已全部装配，直接判定首启标记。旧码等
-// __agentchatBootReady / boot-ready 事件，二者自 cr-703 起无人置位。
+// 首启触发：v3 入口的 app.mount 在 bootUiClientV3 之后——本组件 onMounted
+// 时通道行已全部装配，直接判定首启标记，不等任何全局事件。
 //
 // ✓ 与状态文案：连接计数派生（onboardingState stepDone / stepSub /
-// stepLead）——步骤件只在落盘成功时 emit saved（壳刷新计数并推进），不再
-// 上报「完成」。
+// stepLead）——步骤件只在落盘成功时 emit saved（壳刷新计数并推进）。
 // ============================================================
 import { computed, onMounted, ref } from 'vue';
 import type { Component } from 'vue';
@@ -65,13 +62,13 @@ async function probePools(): Promise<void> {
   }
 }
 
-// ── 跳过确认（§3.4/D5：无 llm 连接时拦一次）──
+// ── 跳过确认（无 llm 连接时拦一次）──
 const skipConfirmVisible = ref(false);
 const skipConfirmedOnce = ref(false);
 
 function requestSkip(): void {
   if (skipConfirmVisible.value) return; // 确认已开（ESC 再按）不重入
-  // llmCount 原值直传：-1 = 探测失败按「未确认过也不拦」静默降级（cr-479 哨兵契约）
+  // llmCount 原值直传：-1 = 探测失败按「未确认过也不拦」静默降级（哨兵契约）
   if (shouldConfirmSkip(counts.value.llm, skipConfirmedOnce.value)) {
     skipConfirmVisible.value = true;
     return;
@@ -163,7 +160,7 @@ function onSaved(): void {
         </div>
       </div>
 
-      <!-- 跳过确认（§3.4/D5）：壳内卡片，盖住面板两栏 -->
+      <!-- 跳过确认：壳内卡片，盖住面板两栏 -->
       <div v-if="skipConfirmVisible" class="ob-confirm" role="alertdialog" aria-label="确认跳过">
         <div class="ob-confirm-card">
           <h3>还没配置模型连接</h3>

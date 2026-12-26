@@ -1,14 +1,12 @@
 // ============================================================
 // packages/ac-client-ui-onboarding/tests/onboarding-dom.test.ts ——
-// 组件编排面回归锁（cr-479/480 深审补测试；cr-1871 向导整备扩面）。
+// 组件编排面回归锁。
 //
-// · ProfileStep 头像 file input 必须嵌在 <label> 内（cr-480：无 for 关联，
+// · ProfileStep 头像 file input 必须嵌在 <label> 内（无 for 关联，
 //   在 label 外则点击头像永不唤起文件选择器）。
-// · requestSkip 的 -1 哨兵契约（cr-479：探测失败静默降级不弹确认——
+// · requestSkip 的 -1 哨兵契约（探测失败静默降级不弹确认——
 //   经 shouldConfirmSkip 纯函数断言，组件行为由模板消费该函数保证）。
-// · 首启触发（cr-1871）：WizardOverlay 挂载即判定首启标记——不依赖
-//   __agentchatBootReady / boot-ready 事件（二者自 cr-703 起无人置位，旧码
-//   只在「事件已发生」分支外永不打开——首启两个月不弹的根因）。
+// · 首启触发：WizardOverlay 挂载即判定首启标记，不等任何全局事件。
 // · ✓ 由连接计数派生；底栏「保存并继续」经步骤件 submit（校验失败不推进）。
 // ============================================================
 // @vitest-environment jsdom
@@ -50,15 +48,13 @@ const eyebrow = () => document.body.querySelector('.ob-eyebrow')?.textContent;
 const footButton = (label: string) =>
   Array.from(document.body.querySelectorAll<HTMLButtonElement>('.ob-foot button')).find((b) => b.textContent?.trim() === label);
 
-// ◐c 退役批（cr-696）：STANDARD_TAGS parity 锁随 ac-agent-presets-builtin 退役删除（预设面归 preview 域）
-
-describe('cr-479 · 跳过确认 -1 哨兵契约（探测失败静默降级）', () => {
+describe('跳过确认 -1 哨兵契约（探测失败静默降级）', () => {
   it('-1（探测失败）且未确认过 → 不拦（Math.max 钳制回归锁）', () => {
     expect(shouldConfirmSkip(-1, false)).toBe(false);
   });
 });
 
-describe('cr-480 · ProfileStep 头像 file input 嵌 label 内（DOM 结构锁）', () => {
+describe('ProfileStep 头像 file input 嵌 label 内（DOM 结构锁）', () => {
   it('点击头像（label）能唤起文件选择器：input[type=file] 是 label 的后代', async () => {
     const root = document.createElement('div');
     document.body.appendChild(root);
@@ -78,7 +74,7 @@ describe('cr-480 · ProfileStep 头像 file input 嵌 label 内（DOM 结构锁�
   });
 });
 
-describe('cr-1871 · 首启触发（挂载即判定——boot-ready 信号已不在场）', () => {
+describe('首启触发（挂载即判定——不依赖任何全局事件）', () => {
   it('无首启标记 → 挂载即开（不等任何全局事件）', async () => {
     mountWizard();
     await tick();
@@ -103,7 +99,7 @@ describe('cr-1871 · 首启触发（挂载即判定——boot-ready 信号已不
   });
 });
 
-describe('cr-1871 · ✓ 由连接计数派生（步骤件事件上报退役）', () => {
+describe('✓ 由连接计数派生（连接计数决定步骤完成态）', () => {
   it('已配 1 个模型连接、搜索 0 → 步骤 2 ✓ 且副标题报计数、步骤 3 不 ✓；头部状态「已配置」', async () => {
     mountWizard();
     await tick(8);
@@ -115,7 +111,7 @@ describe('cr-1871 · ✓ 由连接计数派生（步骤件事件上报退役）'
   });
 });
 
-describe('cr-1871 · 底栏主按钮承载表单保存（「下一步」纯导航）', () => {
+describe('底栏主按钮承载表单保存（「下一步」纯导航）', () => {
   it('步骤 1 昵称留空点「保存并继续」→ 原地报错不推进；「下一步」不保存直接推进', async () => {
     mountWizard();
     await tick(8);

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-jobs wakeup：job/settled → conversation.deliver(source:'event')
-// 通知回投（cr-992 随迁补齐）。策略锁定：无 owner 跳过 / 发起会话优先 /
+// 通知回投。策略锁定：无 owner 跳过 / 发起会话优先 /
 // conversation 未装跳过 / sub owner 无会话键跳过 / owner 自杀不通知
 // （killedBy 判据）/ digest 窗口聚合。
 // ============================================================
@@ -22,8 +22,7 @@ class FakeConversationService extends Service {
   }
 }
 
-/** 假 subagents：get 按注册面判定（显式集合——与真实 ownsChild 同语义，不看 id 前缀；
- * cr-1364 键形判词退役） */
+/** 假 subagents：get 按注册面判定（显式集合——与真实 ownsChild 同语义，不看 id 前缀） */
 class FakeSubagentsService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'subagents');
@@ -59,7 +58,7 @@ afterEach(async () => {
   }
 });
 
-/** 立即完成任务（cr-1323：output → meta.output——通知尾部预览数据源） */
+/** 立即完成任务（output → meta.output——通知尾部预览数据源） */
 function settleNow(
   ctx: Context,
   ownerAgentId?: string,
@@ -110,7 +109,7 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({ agent: 'a' });
-    expect(delivered[0].options).toMatchObject({ origin: 'job', conversationId: 'a~a', delivery: 'steer' }); // cr-1520 C5：事件（无 sender）；cr-1543：steer 并入在途 run
+    expect(delivered[0].options).toMatchObject({ origin: 'job', conversationId: 'a~a', delivery: 'steer' }); // 事件（无 sender）；steer 并入在途 run
     expect(delivered[0].message).toContain('[系统通知]');
     expect(delivered[0].message).toContain('完成');
     expect(delivered[0].message).toContain('exit code: 0');
@@ -131,7 +130,7 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  it('子 Agent owner 不唤醒（cr-132）：注册面子 Agent 的无会话键 job 跳过；显式 conversationId 照常回投', async () => {
+  it('子 Agent owner 不唤醒：注册面子 Agent 的无会话键 job 跳过；显式 conversationId 照常回投', async () => {
     const { ctx } = await boot({ withSubagents: true });
     settleNow(ctx, 'sub-1a'); // 子 Agent run 内 job（无会话键）——不投
     settleNow(ctx, 'sub-1a', 'admin~user'); // 显式发起会话——照常回投
@@ -143,13 +142,13 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     expect(delivered.find((d) => d.options.conversationId === 'a~a')).toBeDefined();
   });
 
-  it('owner 自杀不通知（cr-218/227）：killedBy 判不依赖终态字面；外部 kill 与 kill 失败照投', async () => {
+  it('owner 自杀不通知：killedBy 判不依赖终态字面；外部 kill 与 kill 失败照投', async () => {
     const { ctx } = await boot();
     // owner 自杀：settle killed → 不投
     const self = manualJob(ctx, 'a');
     ctx.jobs.kill(self.id, 'a');
     self.settle({ status: 'killed', detail: 'signal: SIGKILL' });
-    // 字面陷阱（cr-227）：Windows taskkill → producer 报 completed——killedBy 仍判 owner，不投
+    // 字面陷阱：Windows taskkill → producer 报 completed——killedBy 仍判 owner，不投
     const fake = manualJob(ctx, 'a2');
     ctx.jobs.kill(fake.id, 'a2');
     fake.settle({ status: 'completed', detail: 'exit code: 1' });
@@ -176,7 +175,7 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     const { ctx, fibers } = await boot();
     const jobsFiber = fibers.at(-1)!;
     await jobsFiber.dispose();
-    // 服务面与事件订阅同随行回收：jobs 不可用，且 settled 监听不再触达投递
+    // 服务面与事件订阅同随行回收：jobs 不可用，settled 监听已摘除、不触达投递
     expect(ctx.jobs).toBeUndefined();
     expect(() => ctx.emit('job/settled', {
       id: 'bash-9', kind: 'bash', label: 'x', status: 'completed',
@@ -186,7 +185,7 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  it('cr-1323 通知附输出尾部：单条带「输出尾部」预览 + 截断省略号；digest 逐条附带；无 output 保留兜底文案', async () => {
+  it('通知附输出尾部：单条带「输出尾部」预览 + 截断省略号；digest 逐条附带；无 output 保留兜底文案', async () => {
     vi.useFakeTimers();
     try {
       const { ctx } = await boot();
@@ -224,7 +223,7 @@ describe('ac-jobs 完成通知回投（wakeup）', () => {
     }
   });
 
-  it('cr-1770 尾部预览按失败档放大：exit≠0 → 4000 字（成功档仍 1000）；failed/killed 终态同算失败档', async () => {
+  it('尾部预览按失败档放大：exit≠0 → 4000 字（成功档仍 1000）；failed/killed 终态同算失败档', async () => {
     vi.useFakeTimers();
     try {
       const { ctx } = await boot();

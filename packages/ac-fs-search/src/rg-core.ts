@@ -1,10 +1,10 @@
 // ============================================================
 // ac-fs-search/src/rg-core.ts —— ripgrep 引擎纯库（零 cordis 依赖）
 //
-// cr-678：grep 主路径改 spawn ripgrep（@vscode/ripgrep vendored 二进制，
+// grep 主路径：spawn ripgrep（@vscode/ripgrep vendored 二进制，
 // 平台子包 optionalDependencies 装配——无 postinstall、无运行时网络），
-// 纯 Node 遍历降级为回退路径；rg 路径解析 cr-1205 改经主包 rgPath。
-// 口径对齐（Windows 实测定案）：
+// 纯 Node 遍历降级为回退路径；rg 路径经主包 rgPath 解析。
+// 口径对齐（Windows 平台验证）：
 //   · --hidden --no-ignore——含隐藏文件、不读 .gitignore（现状 walk 口径）；
 //   · 排除 glob（!**/node_modules/** 等）以 cwd 为基准——spawn cwd 设为搜索
 //     根，path 直指跳过目录时其内部路径不含该段名，自动恢复「path 直指即
@@ -17,7 +17,7 @@
 // 子进程纪律：流式计数到 hardCap 或输出流字节数到预算即 kill（rg 无总量上限
 // 参数，--json 的行文本不截断）；AbortSignal 中止同 kill——不留孤儿（shell-orphan
 // 红线）。JSON 事件流按字节分帧、逐行解析。
-// 退出码语义（cr-1807）：0 有命中 / 1 无命中 / 2 = 遍历途中任一文件 IO 出错
+// 退出码语义：0 有命中 / 1 无命中 / 2 = 遍历途中任一文件 IO 出错
 // （**即使有命中**——搜索根含被锁/被删文件时常态）。2 且已有结果 → partial 交付，
 // 零输出才 reject 给行层回退；stderr pipe 必须消费（否则缓冲满 rg 阻塞不退出）。
 // ============================================================
@@ -32,27 +32,25 @@ let rgResolvePromise: Promise<string | undefined> | undefined;
 
 /**
  * rg 可执行路径解析（懒缓存单飞；失败 undefined——调用方走 Node 回退）。
- * cr-1810：bundle 形态取构建期注入 __AC_RG_PATH__（esbuild define，从
- * ac-fs-search 包目录解析——pnpm-safe）；源码直载形态走 cr-1205 主包 rgPath。
- * cr-1205：经主包 rgPath 取，不再自解析平台子包——require.resolve(
- * '@vscode/ripgrep-<plat>-<arch>/bin/rg') 在 pnpm 布局下不在常规解析链上，
- * 曾靠用户主目录偶遇的散装副本命中（脱离 lockfile 管控），干净机器解析失败
- * 即静默降级 Node 回退。主包是本包 dependencies 直依赖（软链恒在解析链上），
- * 其内部在 .pnpm 邻位解析平台子包——pnpm-safe；缺平台子包时主包模块级
- * throw，动态 import 使失败可优雅降级为回退而非抛模块错。
+ * bundle 形态取构建期注入 __AC_RG_PATH__（esbuild define，从 ac-fs-search
+ * 包目录解析——pnpm-safe）；源码直载形态走 @vscode/ripgrep 主包的 rgPath。
+ * 不自解析平台子包：require.resolve('@vscode/ripgrep-<plat>-<arch>/bin/rg')
+ * 在 pnpm 布局下不在常规解析链上，只会撞中用户主目录里脱离 lockfile 管控
+ * 的散装副本。主包是本包 dependencies 直依赖（软链恒在解析链上），其内部
+ * 在 .pnpm 邻位解析平台子包——pnpm-safe；缺平台子包时主包模块级 throw，
+ * 动态 import 使失败可优雅降级为回退而非抛模块错。
  */
 export function resolveRgPath(): Promise<string | undefined> {
-  // cr-1810：bundle 形态取构建期注入（build-shell-bundle / build-bundle 经 esbuild
+  // bundle 形态取构建期注入（build-shell-bundle / build-bundle 经 esbuild
   // define 把 __AC_RG_PATH__ 替换为字符串字面量——从 ac-fs-search 包目录解析，
   // pnpm-safe，与源码形态同一解析基准）。bundle 把 @vscode/ripgrep 主包内联后
   // 其 createRequire(import.meta.url) 的基准漂移到 dist/，严格布局下平台子包
-  // 不可解析——cr-1205 修的源码形态问题被 bundle 原样打了回来，曾靠 HOME
-  // 散装副本偶遇命中（cr-1807 清除）。注入值缺席（源码直载：declare 在
+  // 不可解析（会去命中 HOME 散装副本）。注入值缺席（源码直载：declare 在
   // strip-only 下擦除、运行时为 undefined）→ 走下方 import 解析，行为不变。
   if (typeof __AC_RG_PATH__ === 'string' && __AC_RG_PATH__) return Promise.resolve(__AC_RG_PATH__);
-  // cr-1807：只缓存成功——失败（平台子包缺席/安装中途重写 virtual store）
-  // 返回 undefined 且不占 rgResolvePromise，下次调用重试；旧实现 ??= 把
-  // undefined 也钉住，一次瞬时失败 = 整个壳生命周期内恒走 Node 回退。
+  // 只缓存成功——失败（平台子包缺席/安装中途重写 virtual store）返回
+  // undefined 且不占 rgResolvePromise，下次调用重试；若 ??= 把 undefined 也
+  // 钉住，一次瞬时失败 = 整个壳生命周期内恒走 Node 回退。
   rgResolvePromise ??= (async () => {
     try {
       const p = (await import('@vscode/ripgrep')).rgPath;
@@ -98,7 +96,7 @@ export interface RunRgOptions {
   maxLineChars: number;
   /** rg 输出的绝对路径 → 相对 baseAbs 的 posix 相对路径（基准外回退相对 target） */
   toPosixRel: (abs: string) => string;
-  /** 诊断出口（cr-1807：引擎层失败/降级不再静默——行层接 ctx.logger） */
+  /** 诊断出口（引擎层失败/降级不静默——行层接 ctx.logger） */
   onDiagnostic?: (message: string) => void;
 }
 
@@ -109,9 +107,9 @@ export interface RunRgResult {
   /** 输出流字节超预算被 kill（与 truncated 同真；note 文案分流用） */
   overBudget: boolean;
   /**
-   * rg 以退出码 2 结束但已有部分结果（cr-1807）：遍历途中个别文件 IO 出错
-   * （被锁/被删/无权限）rg 即返 2——即使命中照常吐出。旧实现一律 reject →
-   * 行层回退 Node 重扫；现在有结果就交付并标 partial，note 透出 stderr 尾巴。
+   * rg 以退出码 2 结束但已有部分结果：遍历途中个别文件 IO 出错
+   * （被锁/被删/无权限）rg 即返 2——即使命中照常吐出。有结果就交付并标
+   * partial（note 透出 stderr 尾巴）；零输出才 reject 给行层回退 Node 重扫。
    */
   partial: boolean;
   /** stderr 头部样本（仅 partial 时非空；rg 对每个读不了的文件写一行——首个出错文件即典型样本） */
@@ -122,7 +120,7 @@ const PREVIEW_ELLIPSIS = '…(line truncated)';
 
 /**
  * rg 输出流字节预算：--json 的 lines.text 不截断（--max-columns 对 JSON 输出无效，
- * 实测 24MB 单行原样吐出），条数硬顶挡不住字节量。正常结果集（2000 条 × 2000
+ * 24MB 单行原样吐出），条数硬顶挡不住字节量。正常结果集（2000 条 × 2000
  * 字符预览 + 事件开销）远在其下；撑破预算的只有超长行文件（单行 JSON / 压缩
  * 产物 / 浏览器 profile）。
  */
@@ -134,11 +132,11 @@ const RG_STDERR_SAMPLE_LINES = 5;
 /**
  * 行预览截断（rg 与 Node 回退两路单源）。截断段经 Buffer 往返独立成串：V8 的
  * slice 产物是 SlicedString——引用父串，预览随 groups 持到工具返回，等于把整条
- * 原行钉在堆上（cr-1740 实锤：目录内 170 个 24MB 单行文件各命中 1 条，2000 字符
- * 预览合计钉住 4GB 撞堆上限，壳 OOM 退出）。
+ * 原行钉在堆上（目录内 170 个 24MB 单行文件各命中 1 条，2000 字符预览合计
+ * 钉住 4GB 撞堆上限，壳 OOM 退出）。
  */
 export function previewOf(line: string, maxChars: number): string {
-  // 行尾归一（cr-1000）：CRLF 行尾 \r 剥掉——模型复制预览行不再撞行尾差（与 read 工具同款口径）
+  // 行尾归一：CRLF 行尾 \r 剥掉——避免模型复制预览行撞行尾差（与 read 工具同款口径）
   const l = line.endsWith('\r') ? line.slice(0, -1) : line;
   if (l.length <= maxChars) return l;
   return Buffer.from(l.slice(0, maxChars), 'utf8').toString('utf8') + PREVIEW_ELLIPSIS;
@@ -185,7 +183,7 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
   if (rgPath === undefined) throw new Error('rg-not-available');
   const args: string[] = ['--json', '--hidden', '--no-ignore', '-e', opts.pattern];
   if (opts.fixed) args.push('-F');
-  // cr-814：include glob 必须先于排除 glob 入参——rg --glob 后匹配者胜
+  // include glob 必须先于排除 glob 入参——rg --glob 后匹配者胜
   //（gitignore 语义），include 在后会覆盖 !**/.git/** 等排除，SKIP_DIRS 泄漏。
   if (opts.includeGlob !== undefined) args.push('--glob', opts.includeGlob);
   for (const g of opts.excludeGlobs) args.push('--glob', g);
@@ -198,7 +196,7 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const spawnCwd = isFile ? path.dirname(opts.targetAbs) : opts.targetAbs;
-    // cr-1807：stderr 是 pipe 就必须消费——rg 对每个读不了的文件写一行，
+    // stderr 是 pipe 就必须消费——rg 对每个读不了的文件写一行，
     // 整棵 worktree 被删时上千行撑破管道缓冲（Windows ~4KB）rg 即阻塞不退出
     // （无 AbortSignal 时挂死）。流式消费只留头部 N 行做 partial 诊断样本。
     const stderrSample: string[] = [];
@@ -219,7 +217,7 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
     const budget = opts.maxStreamBytes ?? RG_STREAM_BUDGET_BYTES;
     let streamBytes = 0;
     // 行分帧在字节层（块列表 + 命中换行才拼一次）：字符串层 pending += chunk 对
-    // 超长行是逐块 flatten 的平方级开销（实测 24MB 单行目录 >4 分钟），且跨块
+    // 超长行是逐块 flatten 的平方级开销（24MB 单行目录 >4 分钟），且跨块
     // 多字节字符会被切成替换符
     const carry: Buffer[] = [];
     let settled = false;
@@ -249,7 +247,7 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
       }
       const ev = parseMatchEvent(raw.toString('utf-8'));
       if (ev === undefined) return true;
-      // 路径归一：rg 目录搜索（传 .）输出 cwd 相对路径（Windows 实测 .\x 形态），
+      // 路径归一：rg 目录搜索（传 .）输出 cwd 相对路径（Windows 下 .\x 形态），
       // 显式文件参数输出绝对路径——统一 resolve 成绝对再交 toPosixRel。
       const abs = path.isAbsolute(ev.rawPath) ? ev.rawPath : path.resolve(spawnCwd, ev.rawPath);
       const rel = opts.toPosixRel(abs);
@@ -296,8 +294,8 @@ export async function runRg(opts: RunRgOptions): Promise<RunRgResult> {
 
           return;
         }
-        // cr-1807：退出码 2 = 「遍历途中有文件 IO 出错」而非引擎不可用——rg 的
-        // 语义是任一错误即 2，命中照常吐出（实测：锁定 1 文件 + 1 命中 → exit 2
+        // 退出码 2 = 「遍历途中有文件 IO 出错」而非引擎不可用——rg 的
+        // 语义是任一错误即 2，命中照常吐出（锁定 1 文件 + 1 命中 → exit 2
         // 且 match 事件完整）。已有结果就交付并标 partial；零输出才视为环境性
         // 失败 reject（行层回退 Node 重扫——此时回退能扫到 rg 没扫完的部分）。
         if (code === 2 && total.n > 0) {

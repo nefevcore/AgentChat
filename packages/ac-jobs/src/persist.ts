@@ -1,11 +1,11 @@
 // ============================================================
-// ac-jobs/src/persist.ts —— 文件形态持久登记（cr-1977）
+// ac-jobs/src/persist.ts —— 文件形态持久登记
 //
 // JobPersist 的落盘实现：一任务一文件 <dir>/<jobId>.json，内容 = 运行态
 // JobSnapshot（id / kind / label / startedAt / ownerAgentId /
 // conversationId / meta——producer 续接所需全部事实）。壳侧由
-// ac-shell-rows rowOptionsFor 接线 agents/<agentId>/jobs（单写者 = 本壳，
-// D4 同构）。写走 tmp + rename 原子替换：崩溃窗不留半截 JSON。
+// ac-shell-rows rowOptionsFor 接线 agents/<agentId>/jobs（单写者 = 本壳）。
+// 写走 tmp + rename 原子替换：崩溃窗不留半截 JSON。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
