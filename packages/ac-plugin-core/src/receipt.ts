@@ -1,5 +1,5 @@
 // ============================================================
-// receipt.ts —— 回执两轴（cr-903 / cr-901 v2.1 批2 切片二 §4.5）
+// receipt.ts —— 回执两轴
 //
 // install-result（applied / failed / needs-reinstall）× effective-state
 //（live / restart-required / overridden / blocked-by-live-process）。
@@ -21,7 +21,7 @@ export type InstallResultAxis = 'applied' | 'failed' | 'needs-reinstall';
 /** 生效状态轴（per 进程种类） */
 export type EffectiveStateAxis = 'live' | 'restart-required' | 'overridden' | 'blocked-by-live-process';
 
-/** 进程种类（§4.7 注册表词汇；安装回执面用 host/shell/webui 三词） */
+/** 进程种类（注册表词汇；安装回执面用 host/shell/webui 三词） */
 export type ProcKind = 'host' | 'shell' | 'webui';
 
 /** 活进程描述（探活由调用方完成） */

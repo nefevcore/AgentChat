@@ -1,10 +1,10 @@
-<!-- ReceptionLeaf.vue —— 前台树票叶（cr-1890；cr-1979 只读形态）
+<!-- ReceptionLeaf.vue —— 前台树票叶（lead 票为只读形态）
      30px 单行叶（SessionList .ws-children .list-item 同配方，缩进 28px）：
      票根图标 · decision（单行省略，title 全文 + 时间线末条）· 等人中「待答」徽章 ·
      hover 动作（撤回 stop / 重试 retry / 多派活钻取角标）。点叶 = 钻会话：
      单派活直接打开；多派活由面板弹浮层列会话（本件只上抛 activate + 触发器）。
      readonly（lead 票）：不画 stop / retry——系统只记账，撤回权在 lead Agent 的
-     stop_subagent({ticket})，面板无对应 RPC（裁决 D-5）；钻会话照旧。 -->
+     stop_subagent({ticket})，面板无对应 RPC；钻会话照旧。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { BusyRing, Icon, IconAction } from '@agentchat/webui-kit';
@@ -18,7 +18,7 @@ const props = defineProps<{
   rpcPresent: boolean;
   /** 只读（lead 票）：不画 stop / retry */
   readonly?: boolean;
-  /** 等人口径所属账（cr-1979 验收 M-1：lead 票 done 仍等人——叶的「待答」/ 琥珀底 / title 必须按账分叉，缺省 inbound） */
+  /** 等人口径所属账（lead 票 done 仍等人——叶的「待答」/ 琥珀底 / title 必须按账分叉，缺省 inbound） */
   account?: TicketAccount;
 }>();
 
@@ -55,7 +55,7 @@ const fullTitle = computed(() => [
   >
     <span class="rc-leaf-ic"><Icon name="ticket" :size="15" /></span>
     <span class="rc-leaf-name">{{ ticket.decision || '（无任务描述）' }}</span>
-    <!-- cr-1892：不显示执行者名——worker 预设名（「创造模式」等）对票无信息量；多派活以会话数提示钻取 -->
+    <!-- 不显示执行者名——worker 预设名（「创造模式」等）对票无信息量；多派活以会话数提示钻取 -->
     <span v-if="multi" class="rc-leaf-dim">{{ dispatchCount }} 条会话</span>
     <span v-if="waiting" class="ui-badge warn rc-leaf-wait">待答</span>
     <span class="rc-leaf-act" @click.stop>

@@ -80,7 +80,7 @@ describe('ac-fs-tools', () => {
     expect(big.output.note).toContain('token 预算');
   });
 
-  it('write/edit/str_replace_editor risk 自评接线（cr-1078）：沙箱内相对路径 allow、越界/绝对 ask、view 恒 allow', async () => {
+  it('write/edit/str_replace_editor risk 自评接线：沙箱内相对路径 allow、越界/绝对 ask、view 恒 allow', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const w = ctx.tools.get('write')!;
@@ -122,7 +122,7 @@ describe('ac-fs-tools', () => {
     expect(denied.error).toContain('敏感文件黑名单');
   });
 
-  it('edit：old/new 替换 + 增删统计 + readback；成功输出不带 diff 文本（cr-1663）；模糊匹配；旧形态迁移引导', async () => {
+  it('edit：old/new 替换 + 增删统计 + readback；成功输出不带 diff 文本；模糊匹配；缺必填参数即拒绝', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'e.txt'), 'alpha\n“quoted”\ngamma\n');
     const { ctx } = await boot(root);
@@ -135,13 +135,13 @@ describe('ac-fs-tools', () => {
     // 行级增删统计（Label +N -M 数据源）：单行改写 → +1 -1
     expect(r.output.diff_added).toBe(1);
     expect(r.output.diff_removed).toBe(1);
-    // cr-1663：diff 文本体与 edits_applied 不再回显（模型自付 old/new 的复述）；落点核验由 readback 承担
+    // diff 文本体与 edits_applied 不回显（模型自付 old/new 的复述）；落点核验由 readback 承担
     expect(r.output).not.toHaveProperty('diff');
     expect(r.output).not.toHaveProperty('edits_applied');
     expect(r.output.first_changed_line).toBe(2);
     expect(r.output.readback).toContain('2 REPLACED');
     expect(fs.readFileSync(path.join(root, 'e.txt'), 'utf-8')).toBe('alpha\nREPLACED\ngamma\n');
-    // cr-1819：旧形态由 ac-tools 执行入口按 schema 收敛（缺 required 即拒绝 + 内联用法全文）
+    // ac-tools 执行入口按 schema 收敛（缺 required 即拒绝 + 内联用法全文）
     const legacy = await exec(ctx, { name: 'edit', args: { file_path: 'e.txt', input: '[x#1]' } });
     expect(legacy.ok).toBe(false);
     expect(legacy.error).toContain('缺必填参数 old_string');
@@ -149,7 +149,7 @@ describe('ac-fs-tools', () => {
   });
 
 
-  it('edit 文件不存在：回显原始路径；无分隔符时补「反斜杠可能被转义吃掉」提示（cr-1505 / ISSUE-42）', async () => {
+  it('edit 文件不存在：回显原始路径；无分隔符时补「反斜杠可能被转义吃掉」提示', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     // ① 现场形态：模型把 Windows 路径写进 JS 字符串字面量，反斜杠全被转义吃掉
@@ -172,13 +172,13 @@ describe('ac-fs-tools', () => {
     expect(normal.error).not.toContain('分隔符');
   });
 
-  it('read/edit 路径不存在：附纠偏提示——最近存在祖先 + 近似条目（cr-1564 / ISSUE-46）；黑名单条目不外显', async () => {
+  it('read/edit 路径不存在：附纠偏提示——最近存在祖先 + 近似条目；黑名单条目不外显', async () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, 'packages', 'ac-session-core'), { recursive: true });
     fs.writeFileSync(path.join(root, '.env'), 'SECRET=1');
     fs.writeFileSync(path.join(root, 'a.txt'), 'x');
     const { ctx } = await boot(root);
-    // read：此前回 Node 裸文案 ENOENT: no such file or directory, stat '…'（无纠偏信息）
+    // read：纠偏提示替代 Node 裸文案 ENOENT: no such file or directory, stat '…'（无纠偏信息）
     const r = await exec(ctx, { name: 'read', args: { file_path: 'packages/ac-session/x.ts' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('路径不存在: packages/ac-session/x.ts');
@@ -242,7 +242,7 @@ describe('ac-fs-search', () => {
     expect(bad.error).toContain('逗号列表');
   });
 
-  it('glob/grep 路径不存在：附纠偏提示（最近存在祖先 + 同名命中相对锚点输出；cr-1564 / ISSUE-46）', async () => {
+  it('glob/grep 路径不存在：附纠偏提示（最近存在祖先 + 同名命中相对锚点输出）', async () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, 'sub'), { recursive: true });
     fs.mkdirSync(path.join(root, '.runtime', 'logs'), { recursive: true });
@@ -256,7 +256,7 @@ describe('ac-fs-search', () => {
     expect(g.error).toContain('末段「logs」在祖先子树内的命中（相对锚点，可直接作 path）: .runtime/logs');
     const follow = await exec(ctx, { name: 'glob', args: { pattern: '*.log', path: '.runtime/logs' } });
     expect(follow.output.paths).toEqual(['.runtime/logs/host.log']);
-    // grep：同款纠偏（此前只对父目录存在的兄弟编辑距离 ≤2 给近邻建议）
+    // grep：同款纠偏（最近存在祖先 + 末段同名命中）
     const r = await exec(ctx, { name: 'grep', args: { pattern: 'x', path: 'workspace/.runtime/logs' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('路径不存在: workspace/.runtime/logs');
@@ -273,7 +273,7 @@ describe('ac-fs-search', () => {
     expect(r.output.groups[0].path).toBe('ok.txt');
   });
 
-  it('grep include（rg 路径）：SKIP_DIRS 目录不因 include 泄漏进结果（cr-814）', async () => {
+  it('grep include（rg 路径）：SKIP_DIRS 目录不因 include 泄漏进结果', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'normal.ts'), 'LEAKMARK-normal\n');
     fs.mkdirSync(path.join(root, '.git'), { recursive: true });
@@ -286,7 +286,7 @@ describe('ac-fs-search', () => {
     expect(r.output.groups.map((g: { path: string }) => g.path)).toEqual(['normal.ts']);
   });
 
-  it('grep（rg 路径）：file-snapshots 快照镜像树不进结果（cr-1205）', async () => {
+  it('grep（rg 路径）：file-snapshots 快照镜像树不进结果', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'normal.ts'), 'SNAPMARK\n');
     fs.mkdirSync(path.join(root, 'file-snapshots'), { recursive: true });
@@ -297,7 +297,7 @@ describe('ac-fs-search', () => {
     expect(r.output.groups.map((g: { path: string }) => g.path)).toEqual(['normal.ts']);
   });
 
-  it('grep 超长行：预览截到 2000 字符（rg 与 Node 回退同源；cr-1740 截断预览钉父串曾致壳 OOM）', async () => {
+  it('grep 超长行：预览截到 2000 字符（rg 与 Node 回退同源；截断预览须钉父串，否则曾致壳 OOM）', async () => {
     const root = tmpRoot();
     fs.writeFileSync(path.join(root, 'big.json'), '{"k":"' + 'x'.repeat(3 * 1024 * 1024) + '","hit":"LONGMARK"}\n');
     const { ctx } = await boot(root);
@@ -308,14 +308,14 @@ describe('ac-fs-search', () => {
     expect(p.startsWith('{"k":"xxxx')).toBe(true);
   });
 
-  it('glob path 基准（cr-1197）：模式在搜索根空间求值；锚点内输出保持锚点相对', async () => {
+  it('glob path 基准：模式在搜索根空间求值；锚点内输出保持锚点相对', async () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, 'sub', 'deep'), { recursive: true });
     fs.writeFileSync(path.join(root, 'sub', 'x.ts'), 'x');
     fs.writeFileSync(path.join(root, 'sub', 'deep', 'd.ts'), 'x');
     fs.writeFileSync(path.join(root, 'top.ts'), 'x');
     const { ctx } = await boot(root);
-    // 收窄根 + 前缀模式：相对搜索根求值（此前在锚点空间匹配——收窄根后零命中）
+    // 收窄根 + 前缀模式：相对搜索根求值（在锚点空间匹配会零命中）
     const r = await exec(ctx, { name: 'glob', args: { pattern: 'deep/*.ts', path: 'sub' } });
     expect(r.output.paths).toEqual(['sub/deep/d.ts']); // 输出锚点相对（read 直连）
     // matchBase（无 /）按文件名匹配，不受基准影响；输出仍带锚点前缀
@@ -330,7 +330,7 @@ describe('ac-fs-search', () => {
     expect(r2.output.root).toBe(outside);
   });
 
-  it('glob 多段字面前缀：剪枝按段序生效，路径序靠后的目录不丢失（cr-814）', async () => {
+  it('glob 多段字面前缀：剪枝按段序生效，路径序靠后的目录不丢失', async () => {
     const root = tmpRoot();
     // 复刻事故形态：字面前缀指向的目录前有按名序吃满预算的大目录
     fs.mkdirSync(path.join(root, 'aaa-big'), { recursive: true });
@@ -437,7 +437,7 @@ class FakeWorkspaceService extends Service {
   sandboxAllowedPaths(id?: string, conversationId?: string): string[] {
     const granted = (id !== undefined ? this.table[id]?.grants : undefined) ?? [];
     const session = conversationId !== undefined ? this.sessions[conversationId] : undefined;
-    // cr-1654：镜像 WorkspaceShim 的共享并根
+    // 镜像 WorkspaceShim 的共享并根
     const shared = id !== undefined && this.rootValue !== undefined ? grantedSharesFor(this.rootValue, id).map((g) => g.path) : [];
     return session ? [...granted, ...shared, session] : [...granted, ...shared];
   }
@@ -472,7 +472,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     return { ctx, fibers };
   }
 
-  it('cr-1654 共享授予端到端：A share → B 绝对路径写放行（沙箱并根 + risk allow）→ unshare → B 越界；转授/越界/deny 拒', async () => {
+  it('共享授予端到端：A share → B 绝对路径写放行（沙箱并根 + risk allow）→ unshare → B 越界；转授/越界/deny 拒', async () => {
     const root = tmpRoot();
     const dataRoot = path.join(root, 'data');
     const aBase = path.join(root, 'files', 'alpha');
@@ -529,7 +529,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     fs.writeFileSync(path.join(granted, 'g.txt'), 'granted-content');
     const { ctx } = await bootWs(root, { neko: { base, grants: [granted] } });
 
-    // 授予根内：绝对路径 write/read 放行（修复前此处被基线 resolver 拦）
+    // 授予根内：绝对路径 write/read 放行
     const w = await exec(ctx, {
       name: 'write',
       agentId: 'neko',
@@ -681,7 +681,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     });
     expect(w.ok).toBe(true);
 
-    // 挂载会话内：相对路径锚工作区根（会话级工作目录——不再落专用空间）
+    // 挂载会话内：相对路径锚工作区根（会话级工作目录优先于专用空间）
     const relWrite = await exec(ctx, {
       name: 'write',
       agentId: 'neko',
@@ -738,7 +738,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     const root = tmpRoot();
     const { ctx } = await bootWs(root, {});
 
-    /** 段制观测（cr-881）：@引用约定 = REFERENCE_FS 段，经 assemblePreview 组装面验 */
+    /** 段制观测：@引用约定 = REFERENCE_FS 段，经 assemblePreview 组装面验 */
     async function runWithTools(tools?: string[]): Promise<string | undefined> {
       const loop = ctx.get('agentLoop') as {
         assemblePreview(req: unknown): string | undefined;
@@ -750,8 +750,8 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     const withRead = await runWithTools(['read', 'write']);
     expect(withRead).toContain('[引用约定]');
     expect(withRead).toContain('@<路径>');
-    // 白名单不含 read（如纯检索 Agent）→ 不教做不到的事（cr-1865：ENV_PLATFORM
-    // 静态段恒在，组装面不再整体 undefined——按段缺席断言）
+    // 白名单不含 read（如纯检索 Agent）→ 不教做不到的事（ENV_PLATFORM
+    // 静态段恒在，组装面不整体 undefined——按段缺席断言）
     const withoutRead = await runWithTools(['write']);
     expect(withoutRead).not.toContain('[引用约定]');
     // 缺省（request.tools 未给）= 全部已注册工具（含 read）→ 注入
@@ -759,7 +759,7 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     expect(fallback).toContain('[引用约定]');
   });
 
-  it('@ 路径引用约定 PTC：request.tools 收窄为 [run_code] 时按能力面判 read 在场（2026-09-21 基线段丢失修复）', async () => {
+  it('@ 路径引用约定 PTC：request.tools 收窄为 [run_code] 时按能力面判 read 在场', async () => {
     const root = tmpRoot();
     // 装配：tools + agents（注册带 fs 标签的 Agent）+ run_code mode 工具 + fs 行
     const ctx = new Context();
@@ -787,13 +787,13 @@ describe('ac-fs-tools × workspace 沙箱面（allowedPaths 端到端）', () =>
     booted.push({ ctx, fibers });
 
     // PTC run：请求面 = 恰好 [run_code]（router 收窄后的终值形态）——段制观测
-    // （cr-881：@引用约定 = REFERENCE_FS 段，经 assemblePreview 验；widenToolsForGating
-    //  展开逻辑不变——修复前 names 只有 run_code → read 不在场 → @ 约定丢失）
+    // （@引用约定 = REFERENCE_FS 段，经 assemblePreview 验；widenToolsForGating
+    //  按能力面展开——否则 names 只有 run_code → read 不在场 → @ 约定丢失）
     const loop = ctx.get('agentLoop') as { assemblePreview(req: unknown): string | undefined };
     const system = loop.assemblePreview({ agent: 'prog', tools: ['run_code'], messages: [] });
     expect(system).toContain('[引用约定]');
     expect(system).toContain('@<路径>');
-    // 对照（cr-953 行装载单闸）：注册面恒含 read——@ 约定注入不再按标签分层
+    // 对照（行装载单闸）：注册面恒含 read——@ 约定注入不按标签分层
     ctx.agents.register({ id: 'nofs', model: 'm' });
     const system2 = loop.assemblePreview({ agent: 'nofs', tools: ['run_code'], messages: [] });
     expect(system2).toContain('[引用约定]');

@@ -1,5 +1,5 @@
 // ============================================================
-// defaults.ts —— browser 行缺省常量（纯数据 + 类型守卫；cr-1798 2026-12-17）
+// defaults.ts —— browser 行缺省常量（纯数据 + 类型守卫）
 // 入口（browser.ts）与声明模块（global-config.ts）同引——声明模块被构建期
 // gen 链 import，不得引入口模块（global-config-declaration §3.2）。
 // ============================================================
@@ -8,8 +8,8 @@
 export const BROWSER_SETTINGS_UNIT = 'browser';
 
 /** 连接模式：launch 标准（持久登录 profile，缺省 headless）/ endpoint 外接。
- *  profile（cr-1798）已退役为 launch 的别名——「持久」不再是选项而是缺省（cr-1816），
- *  存量设置值读到即视为 launch（warn 一次）。 */
+ *  profile 只是 launch 的别名——持久 profile 是缺省而非选项，存量设置值读到即
+ *  视为 launch（warn 一次）。 */
 export type BrowserConnectionMode = 'launch' | 'profile' | 'endpoint';
 export const CONNECTION_MODES: readonly BrowserConnectionMode[] = ['launch', 'endpoint'];
 export const DEFAULT_CONNECTION_MODE: BrowserConnectionMode = 'launch';

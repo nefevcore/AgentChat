@@ -1,5 +1,5 @@
 // ============================================================
-// config-chain.test.ts —— 行内 config 迁移链测试（cr-1037 批1/批2）
+// config-chain.test.ts —— 行内 config 迁移链测试
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -18,7 +18,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const edge = (from: number, map: (c: Record<string, unknown>) => Record<string, unknown>) =>
   ({ from, to: from + 1, migrate: map });
 
-describe('cr-1037 声明面', () => {
+describe('声明面', () => {
   it('decl 解析：正常/缺席/白名单外字段 fail-loud', () => {
     expect(parseConfigMigrationsDecl(undefined, 'p.json')).toBeNull();
     expect(parseConfigMigrationsDecl({ module: './src/config-migrations.ts' }, 'p.json'))
@@ -55,7 +55,7 @@ describe('cr-1037 声明面', () => {
   });
 });
 
-describe('cr-1037 执行语义', () => {
+describe('执行语义', () => {
   it('configVersion 读写：缺席/非整数 = v0；stripVersion 剥机制键', () => {
     expect(readConfigVersion(undefined)).toBe(0);
     expect(readConfigVersion({ [CONFIG_VERSION_KEY]: 2 })).toBe(2);
@@ -113,8 +113,8 @@ describe('cr-1037 执行语义', () => {
   });
 });
 
-describe('cr-1037 聚合面', () => {
-  it('真实仓库聚合合法（批1 落地零声明——首例 CR 注册边后此处仍须过）', async () => {
+describe('聚合面', () => {
+  it('真实仓库聚合合法（当前零声明；首例注册迁移边后此处仍须过）', async () => {
     const agg = await aggregateConfigChains(REPO_ROOT);
     // 零声明 = 合法零态（链完备性由 gen 链构建期把门——有声明即红于缺环）
     for (const [rowId, chain] of Object.entries(agg.chains)) {

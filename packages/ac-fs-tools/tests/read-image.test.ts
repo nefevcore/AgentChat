@@ -1,5 +1,5 @@
 // ============================================================
-// ac-fs-tools：read_image（cr-1352）注入行为锁——多模态注入链路
+// ac-fs-tools：read_image注入行为锁——多模态注入链路
 //   · 图片域白名单 + 存在性校验；非图片/不存在 → 错误清单
 //   · 成功 → 轻量回执（status:injected）+ injectDurable 收到
 //     attachments 引用消息（role=user + injectSource:image）
@@ -72,7 +72,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('read_image（cr-1352）', () => {
+describe('read_image', () => {
   it('合法图片 → 回执 injected + injectDurable 收到带 attachments 的 user 消息', async () => {
     const root = tmpRoot();
     // 1x1 PNG（最小合法图）
@@ -101,7 +101,7 @@ describe('read_image（cr-1352）', () => {
     expect(atts[0]!.kind).toBe('image');
     expect(atts[0]!.ref).toContain('dot.png');
     expect(atts[0]!.mime).toBe('image/png');
-    expect(atts[0]!.filename).toBe('dot.png'); // cr-1704：filename 随行（降级占位按名指认）
+    expect(atts[0]!.filename).toBe('dot.png'); // filename 随行（降级占位按名指认）
     expect(captured[0]!.meta?.injectSource).toBe('image');
     void orig;
     void loop;
@@ -131,7 +131,7 @@ describe('read_image（cr-1352）', () => {
     expect(r.error).toContain('文件不存在');
   });
 
-  it('cr-1468 超 8192px → 源头前置拒注入，错误带尺寸与处置建议', async () => {
+  it('超 8192px → 源头前置拒注入，错误带尺寸与处置建议', async () => {
     const root = tmpRoot();
     // 24 字节合法 PNG 头（IHDR 声明 9000×20000）——注入前只判头，不解码
     const tall = Buffer.alloc(24);

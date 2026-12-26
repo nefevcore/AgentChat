@@ -1,15 +1,14 @@
 // ============================================================
-// installer.ts —— v2 统一安装器（cr-903 / cr-901 v2.1 批2 切片二）
+// installer.ts —— 统一安装器
 //
-// 三入口（市场一键 / 对话安装 / CLI——批 5 接线）共享同一安装器：
+// 三入口（市场一键 / 对话安装 / CLI）共享同一安装器：
 //   门禁（包描述符 + engines 自求值 + 保留字护栏 + 权限边界）
 //   → 事务（withRootLock + stage→approve 补偿链复用 v1 store）
-//   → 登记（installed.yml 代写——cr-1001 后唯一装载输入，
-//     plugin-rows.json 镜像窗口已退役）
+//   → 登记（installed.yml 代写——唯一装载输入）
 //   → 回执两轴（receipt.ts）。
 //
 // 免审 ≠ 无门禁（§4.5）：门禁失败不 throw——回执 failed 携带明细
-//（审批卡〔切片三〕消费同一明细面）。
+//（审批卡消费同一明细面）。
 // ============================================================
 
 import * as path from 'node:path';
@@ -33,7 +32,7 @@ export interface InstallReceipt {
   version: string;
   /** 安装结果轴 */
   result: InstallResultAxis;
-  /** 目标基座（cr-1913 前插件行恒 shell；现按包声明——声明 `host` 权限且人审授予的插件行住宿主） */
+  /** 目标基座（按包声明——声明 `host` 权限且人审授予的插件行住宿主，否则 shell） */
   scope: ProcKind;
   /** 生效状态轴（目标进程种类） */
   effective: EffectiveStateAxis;
@@ -51,7 +50,7 @@ export interface InstallReceipt {
 /** 门禁面（原因归类——豁免规则按面命中） */
 export type AdmissionGate = 'engines' | 'reserved' | 'permissions';
 
-/** 豁免规则（§4.2：豁免 = 显式记录的例外，非默认放行；命中必留痕） */
+/** 豁免规则（豁免 = 显式记录的例外，非默认放行；命中必留痕） */
 export interface ExemptionRule {
   id: string;
   /** 插件名（精确匹配；'*' = 全体——慎用） */
@@ -63,10 +62,10 @@ export interface ExemptionRule {
 
 /**
  * 安装门禁（纯读面；审批卡与安装事务共用）：
- * 包描述符合法 + engines 自求值 + 保留字护栏 + 权限边界 + 宿主面信任位（cr-1913）。
+ * 包描述符合法 + engines 自求值 + 保留字护栏 + 权限边界 + 宿主面信任位。
  * 豁免规则命中的失败面被放行并记录进 exemptionHits（显式例外留痕）。
  *
- * `reviewed`（cr-1913）：grants 是否来自人签（staging 审批卡勾选）。对话免审
+ * `reviewed`：grants 是否来自人签（staging 审批卡勾选）。对话免审
  * 路径的 grants = manifest 声明全集（Agent 自报自授）——对 `host` 信任位必须
  * 拒绝：宿主进程内、沙箱外、影响全体 Agent 的代码只能由人放进。非 reviewed
  * 时 grants 里的 `host` 位被剥除后再过权限边界 → 声明了 host 的包免审必拒。
@@ -107,13 +106,13 @@ export function admissionOf(sourceDir: string, grants?: unknown, exemptions?: Ex
       reasons.push({ gate: 'reserved', message: reservedConflictError(conflict, pkg.name) });
     }
   }
-  // 权限边界（v1 语义原样：默认授予 fs/network，process/shell/ui 强制
-  // 显式授予——missingPermissions 判定；package 形态投影同判）
+  // 权限边界（默认授予 fs/network，process/shell/ui 强制显式授予——
+  // missingPermissions 判定；package 形态投影同判）
   let manifest: PluginManifest | null = null;
   try {
     manifest = loadManifestFromDir(sourceDir);
   } catch {
-    manifest = null; // package 形态无 manifest.json（装载面切片四接入）
+    manifest = null; // package 形态无 manifest.json
   }
   const permissionManifest: PluginManifest | null = manifest !== null
     ? manifest
@@ -164,7 +163,7 @@ export async function installPackage(input: {
   liveProcesses?: LiveProcess[];
   /** 豁免规则（审批卡人签后的例外放行——命中留痕进回执） */
   exemptions?: ExemptionRule[];
-  /** grants 是否人签来源（cr-1913；缺省 false = 免审路径——`host` 信任位不可自授） */
+  /** grants 是否人签来源（缺省 false = 免审路径——`host` 信任位不可自授） */
   reviewed?: boolean;
 }): Promise<InstallReceipt> {
   const live = input.liveProcesses ?? [];
@@ -183,7 +182,7 @@ export async function installPackage(input: {
     };
   }
   const pkg = admission.pkg;
-  // cr-1642：web 面先构建再 stage（产物随 hash 定格进事务——stage 后再建 =
+  // web 面先构建再 stage（产物随 hash 定格进事务——stage 后再建 =
   // 清单与指纹脱节）。无 web 声明直通；构建器不可达/失败 = failed 回执
   const web = await buildWebFace(input.sourceDir);
   if (!web.ok) {
@@ -205,9 +204,9 @@ export async function installPackage(input: {
       // 授予快照 = 门禁认可集（免审路径已剥 host 位——与 registry 落账一致）
       const approved = await approveStaging(input.root, staged.id, admission.granted);
 
-      // 登记：installed.yml upsert（词形分轨 cr-904：目录形态 =
+      // 登记：installed.yml upsert（词形分轨：目录形态 =
       // link:<物化目录>；npm 形态〔npm-form.ts〕= 裸包名——name 即解析规则；
-      // cr-1004 scope 退役——适配分析在基座求值器）
+      // 适配分析在基座求值器）
       registerInstalled(input.root, { id: pkg.name, name: 'link:' + path.join(pluginsRoot(input.root), pkg.name), owner: input.owner });
       return {
         name: pkg.name,

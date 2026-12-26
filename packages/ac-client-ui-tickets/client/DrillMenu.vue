@@ -1,9 +1,9 @@
-<!-- DrillMenu.vue —— 多派活票的钻取浮层（cr-1890）
+<!-- DrillMenu.vue —— 多派活票的钻取浮层
      Teleport + fixed（useAnchoredMenu 定位：右缘对齐夹紧视口 / 两向显式 /
      滚动跟随）；条目 = 该票的派活会话（同会话多轮去重）：状态点（在飞 primary /
      ok 绿 / failed 红）· 会话标题（面板经 singles 域 titleOf 解析；未装载回落
      「会话 <id 尾>」）· 结局 · 轮次。点条目 = 打开该会话。
-     cr-1892：主标签不再用执行者名——同票多派活常是同一 worker（预设名无区分度）。 -->
+     主标签用会话标题而非执行者名——同票多派活常是同一 worker（预设名无区分度）。 -->
 <script setup lang="ts">
 import { Icon } from '@agentchat/webui-kit';
 import type { CSSProperties } from 'vue';

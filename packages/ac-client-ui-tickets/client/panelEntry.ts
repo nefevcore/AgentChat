@@ -1,16 +1,15 @@
 // ============================================================
-// ac-client-ui-tickets/client/panelEntry.ts —— 前台面板入口策略
-//（cr-1893 立于 ReceptionPanel 组件内；cr-1896 迁出并泛化为壳 meta.enter 契约——
+// ac-client-ui-tickets/client/panelEntry.ts —— 前台面板入口策略（壳 meta.enter 契约：
 // 前台 / Agent 列表 / 会话列表三面板同一机制，壳管时序与覆盖层，域行只管落点）
 //
 // 进前台面板 → 主区不在前台相关会话时落判定会话；已在前台则不动（从任务会话
 // 切回面板不该被顶回）。前台相关 = 判定会话 ∪ 票的派活会话。落点 = 判定会话
-// 单 uuid（cr-1899 全局一条——「优先落运营者前台」分支随判定者双前台退役）。
+// 单 uuid（全局一条）。
 // 两份数据就绪缺一不可：票账快照（落点来源）与 singles 列表 loaded（未 loaded
-// 时 selectSingle 对前缀外会话静默返回，cr-1774）——两刷新均共享在途航班（与
+// 时 selectSingle 对前缀外会话静默返回）——两刷新均共享在途航班（与
 // 面板挂载补拉 / 壳 singles-boot 同一趟，不多发 RPC）。归属判据读 activeSingle
 //（真实可渲染行）而非 activeSingleId：列表 refresh 会把前缀外的会话挤掉——id
-// 仍在而 activeSingle 为 null 时主区是空态，不算「在前台」（cr-1893 坑 ④）。
+// 仍在而 activeSingle 为 null 时主区是空态，不算「在前台」。
 // 落点前清 Agent / 群选中（互斥——与各列表点击同口径）。
 // ============================================================
 import type { Ref } from 'vue';
@@ -37,7 +36,7 @@ export async function enterReceptionPanel(d: ReceptionEntryDeps): Promise<string
   if (snapshot === null || board == null) return null;
   const id = board.activeSingle.value?.id ?? null;
   if (id !== null && (snapshot.reception.some((r) => r.conversationId === id) || store.ticketOf(id) !== undefined)) return null;
-  // 判定会话全局一条（cr-1899）：落 reception[0]；reception 空 = 职位不可用（全局块缺席 / 校验不过）→ 不动
+  // 判定会话全局一条：落 reception[0]；reception 空 = 职位不可用（全局块缺席 / 校验不过）→ 不动
   const target = snapshot.reception.at(0);
   if (target === undefined) return null;
   d.roster?.clearSelection();

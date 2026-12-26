@@ -1,6 +1,6 @@
 // ============================================================
 // orchestrate-deadline.test.ts —— adoptShell stdout 消费循环常驻性
-//（cr-580 根因回归锁：adopt deadline 只辖拉起窗——adopted 后循环退出
+//（adopt deadline 只辖拉起窗——adopted 后循环退出
 // 会使 ctrl.done/心跳行永无人分发：控制帧恒 60s 超时 + 监护失流。）
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -12,13 +12,13 @@ import { acquireActivationLock, releaseActivationLock, listenIpc, socketPathFor,
 import { ReachabilityTable } from 'ac-post-office';
 import type { SpawnFn } from '../orchestrate.ts';
 
-describe('adoptShell 判据与控制面（cr-580 → cr-1129 批4：探测面唯一判据）', () => {
+describe('adoptShell 判据与控制面（探测面唯一判据）', () => {
   it('adopted 后慢回执控制帧仍往返成功（manage 通道不受拉起窗辖制）', async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-deadline-'));
     const agentDir = path.join(dataRoot, 'agents', 'a1');
     const hint = socketPathFor(path.resolve(dataRoot), 'a1');
     acquireActivationLock(agentDir, { pid: 4321, bootId: 'b-1', acquiredAt: new Date().toISOString(), transportHint: hint });
-    // 壳侧 manage 面：150ms 慢回执（> 旧 adopt deadline 语义面——拉起窗已收）
+    // 壳侧 manage 面：150ms 慢回执（超过拉起窗——adopt 已返回）
     const server = await listenIpc(hint, (payload) => new Promise((resolve) => {
       setTimeout(() => {
         if (isManageRequest(payload)) resolve(makeManageReply(payload.manage.id, { ok: true, value: { echoed: true } }));
@@ -48,7 +48,7 @@ describe('adoptShell 判据与控制面（cr-580 → cr-1129 批4：探测面唯
   }, 20_000);
 });
 
-describe('慢启动容忍（cr-962 分级预算 → 探测面形态）', () => {
+describe('慢启动容忍（分级预算）', () => {
   it('锁/ipc 晚到（200ms）但预算内 → adopt 成功（有节拍的慢，不该死）', async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-adopt-slow-'));
     const agentDir = path.join(dataRoot, 'agents', 'a1');
@@ -78,14 +78,14 @@ describe('慢启动容忍（cr-962 分级预算 → 探测面形态）', () => {
   }, 15_000);
 });
 
-describe('adopt watchdog 独立定时器 + 分级预算（cr-962）', () => {
-  it('壳完全静默（零 stdout 行）→ 到拍即杀——kill 不再寄生在行到达上', async () => {
+describe('adopt watchdog 独立定时器 + 分级预算', () => {
+  it('壳完全静默（零 stdout 行）→ 到拍即杀——kill 由独立定时器驱动，不依赖行到达', async () => {
     let killed = false;
     const spawnFn: SpawnFn = () => ({
       pid: 7777,
       stdout: {
         async *[Symbol.asyncIterator]() {
-          // 永不出行（挂死壳——旧实现此形态永不触发 deadline 检查）
+          // 永不出行（挂死壳——deadline 检查须由独立定时器驱动）
           await new Promise(() => {});
           yield ''; // unreachable
         },
@@ -140,7 +140,7 @@ describe('adopt watchdog 独立定时器 + 分级预算（cr-962）', () => {
   }, 10_000);
 });
 
-describe('adopt 超时终止拉起中进程（cr-805 幽灵持锁根修）', () => {
+describe('adopt 超时终止拉起中进程（不留持锁幽灵）', () => {
   it('deadline 超时 → kill 子进程 + 拒绝（不留持 activation.lock 的幽灵）', async () => {
     let killed = false;
     const spawnFn: SpawnFn = () => ({

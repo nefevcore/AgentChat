@@ -1,10 +1,10 @@
-<!-- InboundBubble.vue —— 入站消息卡（inject-card:view kind 'im-inbound'，cr-1890）
+<!-- InboundBubble.vue —— 入站消息卡（inject-card:view kind 'im-inbound'）
      IM 用户经通道发来的消息：三种用户侧气泡之二——同一右侧位，raised 底 +
      主色软描边；发送者行 `<通道图标> <平台名 / 昵称> · <openid 尾> · <时刻>`；
      气泡内 chip「入站 · msg <平台消息 id 尾>」。不折叠（入站原文即用户看到的
      事实，不是给模型的材料）；附件与 ContextInjectCard 同款图片面。
      数据面 = context 行 payload {channel, platform, openid, name?, platformMessageId?,
-     direction}（cr-1447 现行形；cr-1890 读侧归一的旧形带 legacy + name，无平台名）。
+     direction}（读侧归一的旧形带 legacy + name，无平台名）。
      挂位 = 时间线独立位（注册 placement:'timeline'——buildTurns 以 system 空轮
      承载，TranscriptList 降级位直出；degraded 标记对本卡无意义，不显示）。 -->
 <script setup lang="ts">
@@ -43,7 +43,7 @@ const msgTail = computed(() => {
 const timeText = computed(() => (props.card.ts !== undefined ? formatRelativeTime(props.card.ts) : ''));
 const content = computed(() => props.card.content ?? '');
 
-// 附件（cr-1581 同款图片面：图片直接渲染缩略图，失败回退 chip；非图片 chip）
+// 附件（同款图片面：图片直接渲染缩略图，失败回退 chip；非图片 chip）
 const thumbFailed = ref(new Set<number>());
 const images = computed(() => (props.card.files ?? []).map((f, i) => ({ f, i })).filter(({ f }) => isImageRef(f.text, f.filename)));
 const others = computed(() => (props.card.files ?? []).filter((f) => !isImageRef(f.text, f.filename)));

@@ -1,9 +1,9 @@
 // ============================================================
-// ac-client-ui-tickets/client/leadTickets.ts —— lead 票读面契约（cr-1979 2026-12-24）
+// ac-client-ui-tickets/client/leadTickets.ts —— lead 票读面契约
 //
 // lead 票 = Agent 自己的任务账（agents/<leadId>/tickets/——壳 TicketStore 单写者），
 // 与 inbound 账（ticketsApi.ts fetchTickets）是两本账：面板并列呈现、不合并。
-// 读面 = 宿主 RPC tasks/list（cr-1976：盘直读、零控制帧、壳不在场 100% 可答）：
+// 读面 = 宿主 RPC tasks/list（盘直读、零控制帧、壳不在场 100% 可答）：
 //   {leadId?, conversation?, status?, waiting?, active?, limit?, digest?}
 //     → {tasks: TaskView[], total, activeCount, waitingCount, omitted, digest, generatedAt}
 //     | {unchanged: true, digest, generatedAt}（digest 相等——保留上一轮快照引用）

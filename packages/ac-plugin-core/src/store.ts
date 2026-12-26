@@ -1,7 +1,7 @@
 // ============================================================
 // ac-plugin-core/src/store.ts —— 插件库 staging 人审文件域
 //
-// src plugins/registry.ts 的文件域原样搬运（资产 #4：staging 人审管 +
+// src plugins/registry.ts 的文件域搬运（staging 人审管 +
 // 哈希/只读代理/权限快照/来源锚定）。目录约定：
 //   <root>/plugins/registry.json          安装记录（name → 快照）
 //   <root>/plugins/<name>/                已安装插件
@@ -35,9 +35,9 @@ const REGISTRY_FILE = 'registry.json';
 const STAGING_DIR = '.staging';
 const BACKUP_DIR = '.backup';
 /**
- * 目录排除集（copy 与 hash 共用——G10 统一：现状只排顶层 node_modules 的
- * 复制与排任意层的哈希不一致 → 深层依赖被复制却不入 hash，F3 复验盲区
- * + 未审查依赖进供应链面。统一为任意深度同名目录全排）。
+ * 目录排除集（copy 与 hash 共用——两处口径必须一致：只排顶层 node_modules
+ * 会让深层依赖被复制却不入 hash，未审查依赖进供应链面。统一为任意深度
+ * 同名目录全排）。
  */
 const EXCLUDE_DIRS = new Set(['node_modules', '.git', '.staging', '.backup', '.market']);
 const STAGING_ID_RE = /^[a-z0-9-]+$/;
@@ -54,8 +54,8 @@ export function pluginsRoot(root: string): string {
 export function loadManifestFromDir(dir: string): PluginManifest {
   const manifestPath = path.join(dir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) {
-    // package 形态回退（cr-903 批2：包即插件——manifest.json 缺席时由
-    // package.json ac 字段逆投影；两者皆缺才 fail）
+    // package 形态回退（manifest.json 缺席时由 package.json ac 字段逆投影；
+    // 两者皆缺才 fail）
     const pkgPath = path.join(dir, 'package.json');
     if (fs.existsSync(pkgPath)) {
       return packageToManifest(readPluginPackage(dir));
@@ -144,9 +144,9 @@ interface RegistryReadResult {
 }
 
 /**
- * registry fail-soft 读取（C2，2026-08-31 审计）：坏 registry.json 曾是
- * 三个状态文件中唯一 fail-closed 的——boot 扫描 loadInstalled 读到即崩
- * → supervisor 退避重拉 ×5 → 熔断全下线，手编坏一个 JSON 锁死宿主。
+ * registry fail-soft 读取：坏 registry.json 若是 fail-closed，boot 扫描
+ * loadInstalled 读到即崩 → supervisor 退避重拉 ×5 → 熔断全下线，
+ * 手编坏一个 JSON 锁死宿主。
  * 损坏时坏文件转存 `<file>.corrupt`（唯一副本不静默覆盖）后按空档继续；
  * 变更路径（approve/uninstall）仍走严格版 readRegistry（对调用方报错）。
  */
@@ -173,17 +173,17 @@ export function readRegistryFailSoft(root: string): RegistryReadResult {
 function writeRegistry(root: string, doc: PluginRegistryDoc): void {
   const dir = pluginsRoot(root);
   fs.mkdirSync(dir, { recursive: true });
-  // M23 F5：tmp+rename 原子写（现状裸 writeFileSync——半写文件会让 boot
-  // 读档直接抛错）+ Windows rename retry（atomicWriteFile 内含）
+  // tmp+rename 原子写（裸 writeFileSync 半写文件会让 boot 读档直接抛错）
+  // + Windows rename retry（atomicWriteFile 内含）
   atomicWriteFile(path.join(dir, REGISTRY_FILE), JSON.stringify(doc, null, 2) + '\n');
 }
 
-/** 防碰撞后缀（毫秒 + 随机段——同名并发/跨进程同毫秒碰撞防护，G10） */
+/** 防碰撞后缀（毫秒 + 随机段——同名并发/跨进程同毫秒碰撞防护） */
 function collisionSuffix(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/** .backup 子目录名（版本 + 时间 + 随机后缀——同毫秒碰撞防护，G10） */
+/** .backup 子目录名（版本 + 时间 + 随机后缀——同毫秒碰撞防护） */
 function backupDirName(name: string, version: string): string {
   return `${name}-${version}-${collisionSuffix()}`;
 }
@@ -194,11 +194,11 @@ function backupDirName(name: string, version: string): string {
 
 /**
  * 暂存插件（sourceDir → .staging/<id>/），返回审查记录。
- * 数据根串行队列内执行（M23 F5：全 mutation 入口统一串行）。
+ * 数据根串行队列内执行（全 mutation 入口统一串行）。
  * @param source 来源锚定（市场安装：repo/ref/commit；本地发布缺省 local）
  * @param options.uiIsolatedDefault 免审安装通道（installFromDir）：manifest.ui
- *   存在且未显式声明 isolated → 规范化为 isolated: true 写入暂存副本（F7——
- *   浏览器侧常驻面缺省隔离；人审 approve 路径不传此参照旧）。哈希在规范化
+ *   存在且未显式声明 isolated → 规范化为 isolated: true 写入暂存副本
+ *   （浏览器侧常驻面缺省隔离；人审 approve 路径不传此参）。哈希在规范化
  *   之后计算——安装态 hash 与目录内容一致。
  */
 export function stagePlugin(
@@ -213,7 +213,7 @@ export function stagePlugin(
     const stagingRoot = path.join(pluginsRoot(root), STAGING_DIR);
     fs.mkdirSync(stagingRoot, { recursive: true });
 
-    // id = name + 防碰撞后缀（G10）
+    // id = name + 防碰撞后缀
     const id = `${sourceManifest.name}-${collisionSuffix()}`;
     const stagedDir = path.join(stagingRoot, id);
     copyPluginDir(sourceDir, stagedDir);
@@ -300,10 +300,10 @@ export interface ApproveResult {
 /**
  * 批准暂存并安装（同名不同版本 → 旧版本移 .backup；同名同版本 → 拒绝）。
  *
- * M23 F6 可补偿分步：旧顺序"旧目录→.backup → staged→target →
- * writeRegistry → 删 staging 记录"全程无 try/catch，writeRegistry 抛错 =
- * 新代码就位未注册 + 旧版已进 .backup + staging 残留。重构后每步补偿
- * 全覆盖（在数据根串行队列内执行）：
+ * 可补偿分步：无补偿的顺序"旧目录→.backup → staged→target →
+ * writeRegistry → 删 staging 记录"在 writeRegistry 抛错时会留下新代码就位
+ * 未注册 + 旧版已进 .backup + staging 残留；每步补偿全覆盖
+ * （在数据根串行队列内执行）：
  *   ① 旧目录 → .backup（失败 = 原状抛错，无残留）
  *   ② staged → target（失败 = 回滚①，staged 原位）
  *   ③ writeRegistry（失败 = 回滚②①：新代码回 staged、旧版复位，再抛）
@@ -416,7 +416,7 @@ export function approveStaging(root: string, id: string, grants?: unknown): Prom
   });
 }
 
-/** 插件库已安装清单（C2 fail-soft：registry 损坏按空清单，坏文件已转存） */
+/** 插件库已安装清单（fail-soft：registry 损坏按空清单，坏文件已转存） */
 export function listInstalled(root: string): InstalledPluginRecord[] {
   const { doc } = readRegistryFailSoft(root);
   return Object.values(doc.plugins)
@@ -427,7 +427,7 @@ export function listInstalled(root: string): InstalledPluginRecord[] {
 /**
  * 卸载已安装插件：registry 移除 + 目录移 .backup（串行队列内；审计在
  * 服务层入账——uninstall 删 registry 条目后卸载史不可追，audit.jsonl
- * 必须同入流水，G7）。
+ * 必须同入流水）。
  * 不修改任何 Agent 配置（保留引用无害：行序表对未注册名自动跳过）。
  */
 export function uninstallPlugin(root: string, name: string): Promise<{ name: string; backupDir?: string }> {

@@ -1,8 +1,8 @@
 // ============================================================
-// ac-agents-core/tests/settings-layers.test.ts —— 设置分层解析单源（cr-1561）
+// ac-agents-core/tests/settings-layers.test.ts —— 设置分层解析单源
 //   · pickLayered：首见合法值 / 非法跳层 / 缺省归因 / falsy 合法值
-//   · settingLayers：五层读面 + 服务缺席降级 + chain 层名同形 + 宿主面形态（仅 get，cr-1586）
-//   · 工作区层（cr-1803）：会话 → 工作区 → Agent → 全局——挂载有值命中 / 未挂载层空同形
+//   · settingLayers：五层读面 + 服务缺席降级 + chain 层名同形 + 宿主面形态（仅 get）
+//   · 工作区层：会话 → 工作区 → Agent → 全局——挂载有值命中 / 未挂载层空同形
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { pickLayered, settingLayers, recordOf, DEFAULT_LAYER, type SettingEnv } from '../src/settings-layers.ts';
@@ -26,7 +26,7 @@ describe('pickLayered', () => {
     expect(pickLayered([{ layer: 'A', value: false }], undefined, true)).toEqual({ value: false, layer: 'A' });
   });
 
-  it('各层值域不同：归一放候选构造处（accept 恒等）——以审批键为例：会话层多认存量 allow-sandbox，持久两层同值域（cr-1759）', () => {
+  it('各层值域不同：归一放候选构造处（accept 恒等）——以审批键为例：会话层多认存量 allow-sandbox，持久两层同值域', () => {
     type OnAsk = { onAsk: 'allow' | 'ask' | 'deny'; strength?: 'full' };
     const fromPersistent = (v: unknown): OnAsk | undefined =>
       v === 'allow-full' ? { onAsk: 'allow', strength: 'full' }
@@ -48,7 +48,7 @@ describe('settingLayers', () => {
   function envOf(services: Record<string, unknown>): SettingEnv {
     return { get: (name: string) => services[name] };
   }
-  /** 宿主 AgentsEditService / 壳 AgentsShim 的同形交集：只有 get（cr-1586） */
+  /** 宿主 AgentsEditService / 壳 AgentsShim 的同形交集：只有 get */
   const agents = {
     get: (id: string) => (id === 'a' ? { id, settings: { timers: { timezone: 'Agent TZ' }, persona: 'text-shape' } } : undefined),
   };
@@ -88,14 +88,14 @@ describe('settingLayers', () => {
     expect(r.workspaceUnit('timers')).toBeUndefined();
   });
 
-  it('无 agentId 时无 Agent 层（宿主直调面：无身份 = 不读 agents 面）；unit 按在场层合成（cr-1803 起不再恒 undefined）', () => {
+  it('无 agentId 时无 Agent 层（宿主直调面：无身份 = 不读 agents 面）；unit 按在场层合成', () => {
     const r = settingLayers(envOf({ agents, config }), { conversationId: 'u~a' });
     expect(r.unit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
     expect(r.agentUnit('timers')).toBeUndefined();
     expect(r.globalUnit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
   });
 
-  it('cr-1586 宿主面形态（仅 get、无 settingsOf）：Agent 层读面不抛；合成按在场层——仅全局 / 仅 Agent / 两层皆空 → undefined', () => {
+  it('宿主面形态（仅 get、无 settingsOf）：Agent 层读面不抛；合成按在场层——仅全局 / 仅 Agent / 两层皆空 → undefined', () => {
     expect(settingLayers(envOf({ config }), { agentId: 'a' }).unit('timers')).toEqual({ timezone: 'Global TZ', holidays: ['1-1'] });
     expect(settingLayers(envOf({ agents }), { agentId: 'a' }).unit('timers')).toEqual({ timezone: 'Agent TZ' });
     expect(settingLayers(envOf({}), { agentId: 'a' }).unit('timers')).toBeUndefined();
@@ -118,7 +118,7 @@ describe('settingLayers', () => {
     ]);
   });
 
-  it('chain normalize（cr-1688；cr-1759 收成单函数）：同一归一对链上每个候选同款应用——不认的值 → undefined（跳层）', () => {
+  it('chain normalize：同一归一对链上每个候选同款应用——不认的值 → undefined（跳层）', () => {
     const config = { get: (key: string) => (key === 'settings' ? { 'permission-gate': { onAsk: 'allow-full' } } : undefined) };
     const r = settingLayers(envOf({
       agents: { get: () => ({ id: 'a', settings: { 'permission-gate': { onAsk: 'bogus' } } }) }, config, convSettings: conv,
@@ -137,9 +137,9 @@ describe('settingLayers', () => {
     expect(r.agentUnit('persona')).toBe('text-shape');
     expect(r.chain('persona', 'text')[0].value).toBeUndefined();
   });
-  // cr-1803 工作区层：会话 → 工作区 → Agent → 全局。W 层经 ctx.workspace.
+  // 工作区层：会话 → 工作区 → Agent → 全局。W 层经 ctx.workspace.
   // conversationSettings(cid) 软取（壳 WorkspaceShim / 宿主 workspace 薄面同形）。
-  describe('工作区层（cr-1803）', () => {
+  describe('工作区层', () => {
     /** 挂载工作区条目 settings（仅 u~a 会话挂载；其余会话 = 未挂载） */
     const workspace = {
       conversationSettings: (cid: string) => (cid === 'u~a'

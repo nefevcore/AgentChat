@@ -1,5 +1,5 @@
 // ============================================================
-// shell-state-poller.test.ts —— 状态对账面测试（cr-748）
+// shell-state-poller.test.ts —— 状态对账面测试
 // peek 只读探测（绝不拉起）+ 收束对拍（recentSettled → 事件，不重投）
 // + 快照缺席清已见集（壳换代后从头认）+ 订阅门控（首订阅起、末位退订停）。
 // peek 真 socket 面（listenIpc + activation.lock——orchestrator.test 同款
@@ -32,7 +32,7 @@ async function seedLiveShell(agentId: string, state: () => unknown): Promise<Ret
   return server;
 }
 
-describe('peek 只读探测（cr-748——绝不拉起）', () => {
+describe('peek 只读探测（绝不拉起）', () => {
   it('活壳 run-state 快照：会话桶（run 相位 / queue / pending）逐字段抄写 + 老壳回填 + recentSettled 尾巴 + 可达回登记', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
@@ -42,7 +42,7 @@ describe('peek 只读探测（cr-748——绝不拉起）', () => {
       queue: [{ id: 'q1', enqueuedAt: 7, source: 'user' }],
       pending: [{ id: 'dur-1', kind: 'ask', since: 8 }],
     };
-    // 坏条目混在中间（cr-1611 抄写面）：缺 conversationId / 非对象 → 丢弃；
+    // 坏条目混在中间（抄写面）：缺 conversationId / 非对象 → 丢弃；
     // 相位半套（有 phase 无 since）→ 整体按无相位；未知交互种类 → 不进 pending
     let snapshot: Record<string, unknown> = {
       busy: true,
@@ -64,7 +64,7 @@ describe('peek 只读探测（cr-748——绝不拉起）', () => {
       expect(snap.conversations[0]!.run?.phase).toBe('acting');
       // 可达回登记：孤壳回表（消息路径不依赖下一封信）
       expect(reach.hintFor('alpha')).toBe(socketPathFor(path.resolve(ROOT), 'alpha'));
-      // 老壳回执（cr-1611 前的 runs[] 形状）→ 回填为无相位的桶；缺会话键的条目丢弃
+      // 旧形状回执（runs[]，无相位）→ 回填为无相位的桶；缺会话键的条目丢弃
       snapshot = { busy: true, runs: [{ conversationId: 'c1', runId: 'run-1', startedAt: 5 }, { conversationId: '', runId: 'bad' }] };
       const outOld = await orch.peek();
       expect(outOld.get('alpha')!.conversations).toEqual([{ conversationId: 'c1', run: { runId: 'run-1', startedAt: 5 }, queue: [], pending: [] }]);
@@ -156,7 +156,7 @@ describe('收束对拍（poller 事件面）', () => {
     }
   });
 
-  it('cr-885：peek 可达恢复（孤壳回登记）→ 滞留信经 flushOutbox 救出', async () => {
+  it('peek 可达恢复（孤壳回登记）→ 滞留信经 flushOutbox 救出', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const reach = new ReachabilityTable();
     const server = await seedLiveShell('alpha', () => ({ busy: false, runs: [] }));
@@ -173,7 +173,7 @@ describe('收束对拍（poller 事件面）', () => {
       // 孤壳在盘（seedLiveShell 已写 activation.lock）但可达表空白（宿主换代现场）
       expect(reach.hintFor('alpha')).toBeUndefined();
       await orch.peek();
-      // 可达恢复 = 通道恢复（cr-885）：peek 的 shell-emerged 分支触发转投
+      // 可达恢复 = 通道恢复：peek 的 shell-emerged 分支触发转投
       expect(reach.hintFor('alpha')).toBe(hint);
       expect(flushCalls).toBe(1);
       // 再拍（可达已登记）不重复 flush

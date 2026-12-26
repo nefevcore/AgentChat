@@ -1,5 +1,5 @@
 // ============================================================
-// usage 自报链 e2e（cr-538；cr-1175 起服务帧）：真子进程壳 mock run 收束 →
+// usage 自报链 e2e：真子进程壳 mock run 收束 →
 // usage.report 帧 → 邮局 ipc → 宿主 usage 行聚并入账（byAgent + 审计流水）。
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
@@ -33,14 +33,14 @@ async function spawnShell(agentId: string): Promise<{ hint: string }> {
     '--mock-provider', '1', '--post-office', socketPathFor(path.resolve(ROOT), 'post-office')],
     { stdio: ['pipe', 'pipe', 'inherit'] });
   spawned.push(child);
-  child.stdout.on('data', () => {}); // cr-1129 批4：排水防反压（stdout 信号退役）
+  child.stdout.on('data', () => {}); // 排水防反压（就绪判据不走 stdout 信号）
   const lock = await waitForShellReady(path.join(ROOT, 'agents', agentId), 25_000);
   return { hint: lock.transportHint };
 }
 
 describe('usage 自报链 e2e（壳 run 收束 → 计量帧 → 宿主聚合并）', () => {
   it('mock run 收束后宿主 byAgent 入账 + journal 计量在场', async () => {
-    // v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
+    // v3 播种（boot 对 config.json-only 形态 fail-loud——「先迁移」）
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
     const po = new PostOffice({ dataRoot: ROOT });
@@ -67,8 +67,7 @@ describe('usage 自报链 e2e（壳 run 收束 → 计量帧 → 宿主聚合并
       expect(agg.alpha.runs).toBe(1);
       // 审计流水（主线聚合并单源——webui 查询面恒等）
       expect(fs.readdirSync(path.join(ROOT, 'usage')).filter((f) => f.endsWith('.jsonl')).length).toBe(1);
-      // 壳侧计量对拍（cr-974 v2：run-end 行携带 usage/model——R2 计量半边；
-      // journal 停写，事件日志即台账）
+      // 壳侧计量对拍：run-end 行携带 usage/model；journal 停写，事件日志即台账
       const uuids = fs.readdirSync(path.join(ROOT, 'agents', 'alpha', 'sessions'));
       const rows = fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'sessions', uuids[0], 'messages.jsonl'), 'utf-8')
         .split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>);

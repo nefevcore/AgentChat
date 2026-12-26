@@ -1,12 +1,12 @@
 // ============================================================
-// patch-chain.test.ts —— agent.patch 形态链单测（cr-1036 批2）
+// patch-chain.test.ts —— agent.patch 形态链单测
 //
 // 锁定：
 //   1. 多代存量逐边接力：v0（config.json / 旧映射）与 v1（数组差量）
 //      各自经链到 v2，行集与 migrate 脚本旧产物逐位一致；
 //   2. 链完备：缺环/跳版注册即红（assertChainIntegrity）；
 //   3. 对账自检：迁移前后行集不等价 = throw 不落盘；
-//   4. config.json 收编转 .migrated（批3——旧读者窗口退役）。
+//   4. config.json 迁移后转 .migrated 留审计副本。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -82,7 +82,7 @@ describe('形态探测（多代判别）', () => {
 });
 
 describe('链驱动迁移：v0 config.json → v2（两边接力）', () => {
-  it('全量载荷：档案/单元文件/levels/菜单定义 + 对账 + config.json 收编', () => {
+  it('全量载荷：档案/单元文件/levels/菜单定义 + 对账 + config.json 转 .migrated', () => {
     const dir = path.join(ROOT, 'c1');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
@@ -98,7 +98,7 @@ describe('链驱动迁移：v0 config.json → v2（两边接力）', () => {
     // 档案 + 单元文件
     const profile = readAgentProfileAt(dir)!;
     expect(profile.model).toBe('mock');
-    expect(profile.tier).toBeUndefined(); // cr-1082：tier 随 access 轴退役
+    expect(profile.tier).toBeUndefined(); // access 轴不落盘，无 tier
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'memory.json'), 'utf-8'))).toEqual({ depth: 2 });
     // 菜单定义：白名单 {math, fs-tools} + 闭包 tools → defs 含两能力行
     const v3 = readAgentPatchV3At(dir)!;
@@ -107,7 +107,7 @@ describe('链驱动迁移：v0 config.json → v2（两边接力）', () => {
     // levels 归位：browser 定义 config.level
     //（browser 不在白名单 rows → 不进 defs——levels 仅挂显式条目）
     expect(v3.defs.find((d) => d.id === 'browser')).toBeUndefined();
-    // config.json 收编
+    // config.json 转 .migrated
     expect(fs.existsSync(path.join(dir, 'config.json'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'config.json.migrated'))).toBe(true);
   });
@@ -129,7 +129,7 @@ describe('链驱动迁移：v0 config.json → v2（两边接力）', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify({ model: 'mock' }), 'utf-8');
     fs.writeFileSync(path.join(dir, PATCH_FILE),
-      '# agent.patch —— 装配差量（cr-1004 批2）\n'
+      '# agent.patch —— 装配差量\n'
       + '- id: fs-tools\n'
       + '- id: math\n  disabled: true\n', 'utf-8');
     const out = migrateAgentPatchAt(ctx(dir))!;

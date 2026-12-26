@@ -1,16 +1,16 @@
 // ============================================================
-// global-config.ts —— per-Agent 单元字段声明（cr-1798 2026-12-17）
+// global-config.ts —— per-Agent 单元字段声明
 // package.json ac.globalConfig 指向本模块 → 构建期 aggregateGlobalConfig 聚合进
 // row-catalog.json（agentConfig + 派生全局组）→ Agent 设置「行配置」分区（scope=agent）
-// 与全局设置「浏览器」节（scope=global，节声明随组同居——cr-1757）同一份声明两处渲染。
+// 与全局设置「浏览器」节（scope=global，节声明随组同居）同一份声明两处渲染。
 // 纪律：只做 type 导入与引实现侧常量（被引模块须纯数据 / 纯库）；缺省值即实现兜底常量本体。
 // ============================================================
 import type { AgentConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { BROWSER_SETTINGS_UNIT, CONNECTION_MODES, DEFAULT_CONNECTION_MODE } from './defaults.ts';
 
 /**
- * 面板落点节（cr-1798）：「浏览器」——能力与行为区（缺省分区），order 18 落在
- * 技能 17 与协作与委派 19 之间（cr-1771：新节避开同区已占用的 order）。通用节
+ * 面板落点节：「浏览器」——能力与行为区（缺省分区），order 18 落在
+ * 技能 17 与协作与委派 19 之间（避开同区已占用的 order）。通用节
  * 只留跨域项（落点分布锁 declared-field-write.test.ts ②），连接模式是浏览器域参数。
  */
 export const globalConfigSections: GlobalConfigSection[] = [

@@ -1,5 +1,5 @@
 // ============================================================
-// orchestrate-stderr.test.ts —— cr-662 诊断面：壳 stderr 管道消费
+// orchestrate-stderr.test.ts —— 诊断面：壳 stderr 管道消费
 //（按行回流钩子 + 滚动日志 + 尾行环 + 退出现场收口）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -10,7 +10,7 @@ import { adoptShell, defaultSpawn, type SpawnFn } from '../orchestrate.ts';
 import { appendRollingLine } from 'ac-envelope-core';
 import { ReachabilityTable } from 'ac-post-office';
 
-describe('cr-662 壳 stderr 诊断面', () => {
+describe('壳 stderr 诊断面', () => {
   it('defaultSpawn：stderr 按行回流（含 \r 剥离）+ exit 回调带 code', async () => {
     const lines: string[] = [];
     const proc = defaultSpawn(process.execPath, [
@@ -67,7 +67,7 @@ describe('cr-662 壳 stderr 诊断面', () => {
       stderrLine!('boom-line-1');
       stderrLine!('boom-line-2');
       expect(adopted.stderrTail()).toEqual(['boom-line-1', 'boom-line-2']);
-      // cr-741：生命周期常态行不刷宿主控制台；未知形态行保守转发
+      // 生命周期常态行不刷宿主控制台；未知形态行保守转发
       stderrLine!('[shell] boot 完成：agent=a1 rows=32');
       stderrLine!('[shell] boot 失败：Error: x');
       const echoed = consoleLines.filter((l) => l.includes('boot'));
@@ -75,7 +75,7 @@ describe('cr-662 壳 stderr 诊断面', () => {
       expect(consoleLines.some((l) => l.includes('boom-line-1'))).toBe(true);
       exitSink!(1, null); // 崩溃退出
       const log = fs.readFileSync(path.join(dataRoot, '.runtime', 'logs', 'shell-a1.log'), 'utf-8');
-      // cr-741：落盘行宿主侧盖 ISO 时标（时间线对齐）；exit 收口行保持无时标原格式
+      // 落盘行宿主侧盖 ISO 时标（时间线对齐）；exit 收口行不带时标
       expect(log).toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z boom-line-1\n/);
       expect(log).toContain('=== exit code=1');
     } finally {

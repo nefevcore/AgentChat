@@ -1,13 +1,13 @@
-<!-- ReceptionPanel.vue —— 前台树（cr-1890 reception-web-entry-plan B2 → cr-1899 判定会话全局一条 → cr-1979 两源）
+<!-- ReceptionPanel.vue —— 前台树（两源：判定会话全局一条 + 通道根 / Agent 任务根）
      主侧边栏第四面板（primary-sidebar:domain meta.panel='reception'）：
        置顶 = 判定会话（全局一条；判定者头像 + 身份；职位不可用则缺席）——点 = singlesBoard.selectSingle
        根 = 通道（入口）——30px 文件夹行（SessionList .ws-node 同配方），计数 = 等人中 / 总票数；
          票按 scope.channel 归根，通道已删 / 未启的票也有根（running:false）
-       根 = 「Agent 任务」（cr-1979：lead 票——Agent 自己的任务账，与 inbound 账并列不合并；
+       根 = 「Agent 任务」（lead 票——Agent 自己的任务账，与 inbound 账并列不合并；
          排在通道根之后；空 / 读面不可用不画）→ 组 = 发起 Agent（头像 + 名册名，可折叠）
        桶 = 等人中（warn 标签，缺省展开）/ 进行中 / 待续投 / 已收束（缺省折叠）——ReceptionBuckets
        票叶 = ReceptionLeaf；点叶钻会话：单派活直接打开，多派活 DrillMenu 浮层；lead 票叶只读
-     入口策略（cr-1893 → cr-1896）不在本件：进面板落判定会话由壳按贡献 meta.enter
+     入口策略不在本件：进面板落判定会话由壳按贡献 meta.enter
      调 client/panelEntry.ts（壳管启动链时序 / 覆盖层 / 同面板重挂载不重跑）。
      数据 = ticketsStore 常驻快照（随行装载：事件触发重拉 + 60s 兜底——活动栏徽章同源，
      徽章只计 inbound 等人）；挂载 / 回到前台补拉；账停用 → 只画根 + 判定会话叶 + 说明；
@@ -44,7 +44,7 @@ const LEAD_ROOT_TITLE = 'Agent 任务：各 Agent 派活的票（只读——撤
 const leadTotal = computed(() => leads.value?.tickets.length ?? 0);
 const leadWaiting = computed(() => tree.value.leads.reduce((n, g) => n + g.waiting, 0));
 /** 名册解析 Agent 名（判定会话叶 / lead 组头 / 头部副标 / 会话标题回落的 agentName 回调；不可辨回落 id）。
- *  cr-1892：票叶不再显示执行者名——worker 预设名对票无信息量，面板只剩判定者与 lead 用名册 */
+ *  仅判定者与 lead 用名册——票叶不显示执行者名（worker 预设名对票无信息量） */
 function agentNameOf(agentId: string): string {
   return roster?.getAgentName(agentId) || agentId;
 }
@@ -71,15 +71,15 @@ const drillOpen = ref(false);
 const drillTrigger = ref<HTMLElement | null>(null);
 const drillTicket = ref<WireTicket | null>(null);
 function closeDrill(): void { drillOpen.value = false; }
-// cr-1891：必须解构 { style }——useAnchoredMenu 返回 { style: ComputedRef }；整对象当
+// 必须解构 { style }——useAnchoredMenu 返回 { style: ComputedRef }；整对象当
 // :style 传下去时 Vue 对 { style: ComputedRef } 一个 CSS 属性都落不上，浮层按 kit 配方
 // 贴 body 下沿落到视口外（typecheck 抓不到：CSSProperties 全是可选键，整对象可赋值）
 const { style: drillStyle } = useAnchoredMenu(drillOpen, drillTrigger, closeDrill, { width: 320, estHeight: 200, align: 'left' });
 
 // 点外关闭：触发器叶 + 浮层根（Teleport 到 body——按 class 锚定浮层 DOM）
 useClickOutside(drillOpen, closeDrill, (t) => !!drillTrigger.value?.contains(t) || (t instanceof Element && t.closest('.rc-drill') !== null));
-/** 钻取条目标签 = 任务会话标题（singles 域投影 board.titleOf 单源——运行跟踪 / 会话列表同口径，
- *  cr-1892：不再拿执行者名冒充条目名；不在已装载前缀的会话 → 缺席，模板回落「会话 <id 尾>」） */
+/** 钻取条目标签 = 任务会话标题（singles 域投影 board.titleOf 单源——运行跟踪 / 会话列表同口径；
+ *  不以执行者名冒充条目名；不在已装载前缀的会话 → 缺席，模板回落「会话 <id 尾>」） */
 function drillLabelOf(conversationId: string): string | undefined {
   if (board === null) return undefined;
   const single = board.singles.value.find((s) => s.id === conversationId);
@@ -200,7 +200,7 @@ onMounted(() => {
             @retry="doRetry"
           />
         </template>
-        <!-- 「Agent 任务」根（cr-1979）：lead 票按发起 Agent 分组、只读；排在通道根之后；空 / 读面不可用不画 -->
+        <!-- 「Agent 任务」根：lead 票按发起 Agent 分组、只读；排在通道根之后；空 / 读面不可用不画 -->
         <template v-if="tree.leads.length > 0">
           <div class="rc-root" :class="{ 'is-collapsed': collapsed(LEAD_ROOT_KEY) }" role="button" tabindex="0" :title="LEAD_ROOT_TITLE" @click="toggleRoot(LEAD_ROOT_KEY)" @keydown.enter.prevent="toggleRoot(LEAD_ROOT_KEY)">
             <span class="rc-root-ic"><Icon :name="collapsed(LEAD_ROOT_KEY) ? 'folder' : 'folder-open'" :size="15" /></span>
@@ -251,8 +251,7 @@ onMounted(() => {
 .rc-panel {
   /* flex:1 —— 主侧栏 wrapper（AppFrame .primary-sidebar-wrapper，display:flex，
      宽 = ui.primaryWidth）的直接 flex 项（SlotOutlet 零包裹平铺）：须填满拖拽宽度，
-     否则按内容宽自撑、拖把手只变主区（cr-1901；.session-list/.agent-list/.runs-panel
-     同配方） */
+     否则按内容宽自撑、拖把手只变主区（.session-list/.agent-list/.runs-panel 同配方） */
   display: flex; flex-direction: column;
   flex: 1; min-width: 0;
   height: 100%; overflow: hidden;
@@ -303,7 +302,7 @@ onMounted(() => {
 
 /* 置顶判定会话行：.rc-leaf 同款（ReceptionLeaf 样式在子件 scoped——此处补叶壳） */
 .rc-reception {
-  /* 置顶于树之上（cr-1899）——与根行同缩进，不再作根下第一叶 */
+  /* 置顶于树之上——与根行同缩进，不作根下第一叶 */
   display: flex; align-items: center; gap: 8px;
   width: 100%; height: 30px; padding: 0 8px; margin-bottom: var(--space-1);
   border: none; border-radius: var(--r-md); background: none; text-align: left;
@@ -316,7 +315,7 @@ onMounted(() => {
 .rc-reception .rc-leaf-name { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-reception .rc-leaf-dim { font-size: var(--fs-2xs); color: var(--text-3); font-weight: 400; white-space: nowrap; }
 
-/* lead 组头（cr-1979）：根行同配方，缩进一级；头像位 = 发起 Agent 身份 */
+/* lead 组头：根行同配方，缩进一级；头像位 = 发起 Agent 身份 */
 .rc-lead { margin-left: var(--space-3); }
 .rc-lead-avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 </style>

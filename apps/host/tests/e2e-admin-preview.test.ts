@@ -1,5 +1,5 @@
 // ============================================================
-// e2e-admin-preview.test.ts —— agent-admin 跨进程 dry-run（cr-552）
+// e2e-admin-preview.test.ts —— agent-admin 跨进程 dry-run
 //
 // 真宿主（bootHost——编排面缺省开 + mockProvider）+ web RPC 三方法：
 //   agents/system-prompt → 编排面 ensureAgent 按需拉壳 → 控制帧 preview
@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-// 数据根 = mkdtemp 绝对路径（cr-705）：此前相对路径 sandbox/... 在 vitest
+// 数据根 = mkdtemp 绝对路径：相对路径 sandbox/... 在 vitest
 // setup chdir 后解析为 workspace/test/w<N>/sandbox/...——global setup 每轮
 // rmSync(workspace/test) 撞上 detached 壳持有的句柄必 EPERM（第二次跑测试
 // 必挂）。绝对路径与清理面解耦（e2e-cutover 同款）。
@@ -31,10 +31,10 @@ beforeEach(() => {
   fs.copyFileSync(CATALOG, path.join(tmp, 'row-catalog.json'));
   // 基座文档先物化（bootHost 部署链同款——行目录单源，播种与 boot 两侧对同一 profile 态求值）
   materializeBaseDocs(profileDirOf(CATALOG), tmp);
-  // v3 播种（cr-1022 批3）；system 退役——persona 块承载基底提示词
+  // v3 播种；基底提示词走 persona 块（config 无 system 字段）
   writeAgentConfig(tmp, {
     id: 'alpha', name: '甲', model: 'mock',
-    // cr-1934：宿主代理工具（timer / update_agent_profile）归能力行 host-face-tools——点名才在面
+    // 宿主代理工具（timer / update_agent_profile）归能力行 host-face-tools——点名才在面
     rows: { include: ['math', 'host-face-tools'] },
     settings: { persona: { text: '我是甲的基底' } },
   });
@@ -79,7 +79,7 @@ function rpc<T>(ws: WebSocket, method: string, params: Record<string, unknown>):
   });
 }
 
-describe('agent-admin 跨进程 dry-run（cr-552 e2e）', () => {
+describe('agent-admin 跨进程 dry-run', () => {
   it('system-prompt：RPC → 编排面按需拉壳 → 控制帧段组装干跑 → 回执', async () => {
     host = await bootHost({ dataRoot: tmp, catalogFile: CATALOG, mockProvider: true });
     const ws = await connect(host.web.port);
@@ -99,11 +99,11 @@ describe('agent-admin 跨进程 dry-run（cr-552 e2e）', () => {
     const ws = await connect(host.web.port);
     try {
       const a = await rpc<{ assembly: { tools: { enabled: string[]; catalog: Array<{ name: string }> } } }>(ws, 'agents/assembly', { agentId: 'alpha' });
-      // cr-1114 批1：宿主契约缓存驱动的代理工具（cr-1934 起经能力行 host-face-tools 注册——点名即在面）
+      // 宿主契约缓存驱动的代理工具（经能力行 host-face-tools 注册——点名即在面）
       expect(a.assembly.tools.enabled).toEqual(expect.arrayContaining(['math', 'timer', 'update_agent_profile']));
       expect(a.assembly.tools.catalog.map((t) => t.name)).toContain('math');
       // 写口：加 system 字段经 update-config（另一条已验路径），assembly/update 改 tools
-      //（cr-1182 批2 后 datetime 是骨架行——include 不再是能力行装配语义，改用 math 断言）
+      //（datetime 是骨架行，不体现 include 的能力行装配语义，故以 math 断言）
       const up = await rpc<{ changed: string[] }>(ws, 'agents/assembly/update', {
         agentId: 'alpha', patch: { rows: { include: ['math', 'fs-search'] } },
       });
@@ -111,8 +111,7 @@ describe('agent-admin 跨进程 dry-run（cr-552 e2e）', () => {
       // 再预览：system-prompt 干跑按新落盘 config（工具面变化不进 system 文本——
       // 验证链路往返即可；assembly 再读见新意图
       const a2 = await rpc<{ assembly: { tools: { enabled: string[] } } }>(ws, 'agents/assembly', { agentId: 'alpha' });
-      // cr-1934：新行集不含 host-face-tools → 宿主代理工具随行出集（此前骨架行恒在 = 全员可见——
-      // cr-1438 只能靠 gate.agents 打补丁；现在「有没有这个能力」回归菜单决策）
+      // 新行集不含 host-face-tools → 宿主代理工具随行出集（能力有无由行集菜单决定）
       expect(a2.assembly.tools.enabled).toEqual(expect.arrayContaining(['math', 'fs-search']));
       expect(a2.assembly.tools.enabled).not.toContain('timer');
     } finally {

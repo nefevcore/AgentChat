@@ -1,8 +1,8 @@
-<!-- ReceptionBuckets.vue —— 前台树桶块（cr-1979 自 ReceptionPanel 抽出：通道根与 lead 组共用）
+<!-- ReceptionBuckets.vue —— 前台树桶块（通道根与 lead 组共用）
      桶头（等人中 warn 标签 / 进行中 / 待续投 / 已收束）+ 桶内票叶（ReceptionLeaf）。
      桶开合 = 本件局部态（不持久化）：首次有桶时按桶缺省态种一次（已收束缺省折叠），
      此后用户开合不被顶回。readonly = lead 票形态：叶不画 stop / retry（撤回权在
-     lead Agent 的 stop_subagent，面板无对应 RPC——裁决 D-5）；nested = 整体缩进一级
+     lead Agent 的 stop_subagent，面板无对应 RPC）；nested = 整体缩进一级
      （lead 组在「Agent 任务」根下）。 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
@@ -14,7 +14,7 @@ const props = defineProps<{
   buckets: TicketBuckets[];
   /** 叶只读（lead 票）：不画 stop / retry */
   readonly?: boolean;
-  /** 叶的等人口径所属账（透传叶；lead 组传 'lead'——cr-1979 验收 M-1） */
+  /** 叶的等人口径所属账（透传叶；lead 组传 'lead'） */
   account?: TicketAccount;
   /** 嵌套一层（lead 组在「Agent 任务」根下） */
   nested?: boolean;

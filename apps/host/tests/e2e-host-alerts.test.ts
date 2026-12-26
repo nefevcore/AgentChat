@@ -1,5 +1,5 @@
 // ============================================================
-// e2e-host-alerts.test.ts —— 内部告警枢轴行在**真宿主 boot** 中的全链（cr-1984；cr-2015 入向通道）
+// e2e-host-alerts.test.ts —— 内部告警枢轴行在**真宿主 boot** 中的全链
 //
 // 裸 Context 用例（packages/ac-alerts/tests）覆盖了枢轴逻辑；这里锁定真宿主行集下的
 // 接线：host.yml 派生行 alerts / alerts-face 激活、契约缓存含 resolve_alert（门控 = 入向
@@ -70,7 +70,7 @@ async function bootWithJudge(settings: Record<string, unknown> = {}, systemChann
   return bootHost({ dataRoot: ROOT, catalogFile: CATALOG, orchestrate: false });
 }
 
-describe('内部告警枢轴 × 真宿主 boot（cr-1984；cr-2015 入向通道）', () => {
+describe('内部告警枢轴 × 真宿主 boot', () => {
   it('行集派生 alerts / alerts-face 激活；服务在 ctx；契约缓存含 resolve_alert（门控 = 入向判定者）', async () => {
     host = await bootWithJudge();
     expect(host.rowIds).toContain('alerts');

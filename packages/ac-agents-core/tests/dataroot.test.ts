@@ -1,6 +1,6 @@
 // ============================================================
-// 数据根骨架布局单测（M2.5 验收 / cr-1022 批2：writeAgentConfig 写
-// agent.patch.yml v3 菜单片段）：fixture 工厂建全形态 → 四纯库
+// 数据根骨架布局单测：fixture 工厂建全形态（writeAgentConfig 写
+// agent.patch.yml v3 菜单片段）→ 四纯库
 //（agents/auth/rowset/credentials）各自直读互证——布局即契约。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -77,7 +77,7 @@ it('骨架全形态 → 四纯库直读互证', () => {
   expect(readCredential(ROOT, Buffer.alloc(32), 'github-token')).toBe('ghp_plain'); // 明文兼容形态
 });
 
-it('agent.patch.yml v3 菜单片段（cr-1022 批2）：顶层数组 + ac-menu 头 + src-fingerprint + 留一代备份', () => {
+it('agent.patch.yml v3 菜单片段：顶层数组 + ac-menu 头 + src-fingerprint + 留一代备份', () => {
   buildDataRoot(ROOT, { agents: [{ id: 'alpha', model: 'gpt-x', rows: ['ac-fs-tools'] }], rowCatalog: catalog });
   const patchFile = path.join(ROOT, 'agents', 'alpha', 'agent.patch.yml');
   const text = fs.readFileSync(patchFile, 'utf-8');
@@ -88,7 +88,7 @@ it('agent.patch.yml v3 菜单片段（cr-1022 批2）：顶层数组 + ac-menu �
   expect(defs.map((e) => e.id)).toEqual(['ac-fs-tools']);
   expect(Object.keys(defs[0]!).sort()).toEqual(['id', 'src-fingerprint']); // 定义拷贝（fixture 行无 name/requires）
   expect(typeof defs[0]!['src-fingerprint']).toBe('string');
-  // cr-1025 重写原子纪律：重写前留一代备份
+  // 重写原子纪律：重写前留一代备份
   expect(fs.existsSync(patchFile + '.bak')).toBe(false); // 首写无备份源
   writeAgentConfig(ROOT, { id: 'alpha', model: 'gpt-x', rows: ['ac-fs-tools'] });
   expect(fs.existsSync(patchFile + '.bak')).toBe(true);

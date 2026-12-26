@@ -2,7 +2,7 @@
 // ac-client-ui-tickets/client/ticketsApi.ts —— 任务账 RPC 前端契约 + 前台树派生
 //
 // 读面与控面，与 ac-inbound-row 的注册面一一对应（superagent-tickets-plan
-// §3.7 / §9；cr-1890 前台会话入口；cr-1899 判定会话全局一条）：
+// §3.7 / §9）：
 //   {action:'list', channel?, openid?, thread?, limit?}
 //     → {disabled, tickets, omitted, reception[], channels[]}
 //   {action:'stop'|'retry', ticketId}
@@ -14,11 +14,12 @@
 // 与控面需要的字段，多余字段原样留存不解释。RPC 失败 → null（面板按不可用空态降级
 // ——前端行与后端行双向可摘除，不抛错）。
 //
-// cr-1979：前台树两源建树 buildReceptionTree(snap, leads)——inbound 通道根 + lead 票
+// 前台树两源建树 buildReceptionTree(snap, leads)——inbound 通道根 + lead 票
 // 「Agent 任务」根按 lead 子组；两本账不合并成一个列表再切，账的边界在签名上可见。
 // 等人口径按账显式分叉（waitingOf：inbound = working ∧ blockers；lead = ¬cancelled ∧
-// blockers——宿主 isTicketWaiting 同式；与 isTicketActive 的差集 = done/recoverable ∧ blockers，done 仍等人可见）。派活条目的执行者
-// agentId 不再窄化（I15 死字段收口：面板无显示消费方，cr-1892 起票叶不画执行者名）。
+// blockers——宿主 isTicketWaiting 同式；与 isTicketActive 的差集 = done/recoverable ∧
+// blockers，done 仍等人可见）。派活动作面的执行者 agentId 不窄化（面板无显示消费方——
+// 票叶不画执行者名）。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 import type { LeadSnapshot, WireLeadTicket } from './leadTickets.ts';
@@ -81,9 +82,9 @@ export interface WireTicket {
   thread?: string;
   readonly createdAt: number;
   endedAt?: number;
-  /** 来处（cr-1970 lineage）：另一张 agent 票 / external——面板不消费（并列呈现，不嵌套），契约整票同形故窄化 */
+  /** 来处（lineage）：另一张 agent 票 / external——面板不消费（并列呈现，不嵌套），契约整票同形故窄化 */
   parent?: WireTicketParent;
-  /** 时间线（cr-1970）：执行会话中途登记型 submit；缺席 = 从未更新（叶 title 取末条） */
+  /** 时间线：执行会话中途登记型 submit；缺席 = 从未更新（叶 title 取末条） */
   updates?: WireTicketUpdate[];
 }
 
@@ -105,9 +106,9 @@ export interface WireTicketUpdate {
 }
 
 /**
- * 判定会话索引项（cr-1899 全局一条：key 恒 'global'）。
-channel / openid 是旧宿主
- * （每通道 / channel:openid 一条时代）的词形——可选只读兼容，树不再按它分根。
+ * 判定会话索引项（全局一条：key 恒 'global'）。
+ * channel / openid 是旧宿主（每通道 / channel:openid 一条时代）的词形——可选只读兼容，
+ * 树不按它分根。
  */
 export interface WireReception {
   readonly key: string;
@@ -117,14 +118,14 @@ export interface WireReception {
   readonly openid?: string;
 }
 
-/** 通道索引项（在场运行时通道——入口属性；判定者住全局块不在通道上，cr-1899） */
+/** 通道索引项（在场运行时通道——入口属性；判定者住全局块，不在通道上） */
 export interface WireChannel {
   readonly id: string;
   readonly adapter: string;
   readonly running: boolean;
 }
 
-/** 读面快照；disabled = 通道配置关掉了任务账（§3.7 开关）——索引面恒带 */
+/** 读面快照；disabled = 通道配置关掉了任务账——索引面恒带 */
 export interface TicketsSnapshot {
   disabled: boolean;
   tickets: WireTicket[];
@@ -347,7 +348,7 @@ async function act(
   }
 }
 
-/** 撤回（票 → cancelled；未起派活作废 + 在飞 run 尽力中断，§3.2） */
+/** 撤回（票 → cancelled；未起派活作废 + 在飞 run 尽力中断） */
 export function stopTicket(rpc: Pick<RpcClientFace, 'call'>, ticketId: string): Promise<TicketActionResult> {
   return act(rpc, 'stop', ticketId);
 }
@@ -388,12 +389,12 @@ export function isWaiting(t: WireTicket): boolean {
   return t.status === 'working' && t.blockers.length > 0;
 }
 
-/** lead 票等人 = ¬cancelled ∧ blockers 非空（宿主 isTicketWaiting 同式——ac-host-rows agent-tickets.ts；与 isTicketActive 的差集 = done/recoverable ∧ blockers，done 仍等人要可见，cr-1973 分叉） */
+/** lead 票等人 = ¬cancelled ∧ blockers 非空（宿主 isTicketWaiting 同式——ac-host-rows agent-tickets.ts；与 isTicketActive 的差集 = done/recoverable ∧ blockers，done 仍等人要可见） */
 export function isLeadWaiting(t: WireTicket): boolean {
   return t.status !== 'cancelled' && t.blockers.length > 0;
 }
 
-/** 等人谓词按账分叉（cr-1979 R4）：两账对「等人」定义不同，面板不统一口径 */
+/** 等人谓词按账分叉：两账对「等人」定义不同，面板不统一口径 */
 export function waitingOf(account: TicketAccount, t: WireTicket): boolean {
   return account === 'lead' ? isLeadWaiting(t) : isWaiting(t);
 }
@@ -450,7 +451,7 @@ export function dispatchStateLabel(outcome: DispatchOutcome | undefined): string
 
 const UPDATE_LABEL: Record<TicketUpdateKind, string> = { note: '进展', milestone: '里程碑', blocked: '受阻' };
 
-/** 时间线末条（cr-1979：lead 票叶 title 追加——kind · summary；无更新 → undefined） */
+/** 时间线末条（lead 票叶 title 追加——kind · summary；无更新 → undefined） */
 export function lastUpdateOf(t: WireTicket): string | undefined {
   const last = t.updates?.at(-1);
   return last === undefined ? undefined : UPDATE_LABEL[last.kind] + ' · ' + last.summary;
@@ -467,7 +468,7 @@ export function relativeAge(at: number, now = Date.now()): string {
   return Math.floor(hour / 24) + ' 天前';
 }
 
-// ---------------- 前台树派生（cr-1890） ----------------
+// ---------------- 前台树派生 ----------------
 
 /** 桶：等人中（唯一强调段——人的注意力是一等事实）/ 进行中 / 待续投 / 已收束 */
 export type TicketBucket = 'waiting' | 'working' | 'recoverable' | 'closed';
@@ -494,7 +495,7 @@ export function bucketOf(t: WireTicket, account: TicketAccount = 'inbound'): Tic
   return 'closed';
 }
 
-/** WebUI 运营者前台的适配器 id（cr-1898 channel:webui——config inbound.channels[].adapter） */
+/** WebUI 运营者前台的适配器 id（channel:webui——config inbound.channels[].adapter） */
 export const WEBUI_ADAPTER = 'webui';
 
 /** 运营者前台通道 id（在场通道里 adapter = webui 的那条；未配置 → undefined） */
@@ -522,7 +523,7 @@ export interface ReceptionRoot {
   waiting: number;
 }
 
-/** lead 票组（cr-1979）：「Agent 任务」根之下按发起 Agent 分组；组名 / 头像经名册解析，面板画 */
+/** lead 票组：「Agent 任务」根之下按发起 Agent 分组；组名 / 头像经名册解析，面板画 */
 export interface LeadGroup {
   /** = leadId（折叠态键同用） */
   key: string;
@@ -534,7 +535,7 @@ export interface LeadGroup {
 }
 
 /**
- * 前台树（cr-1899 / cr-1979）：判定会话固定置顶于树之上（全局一条——reception[]
+ * 前台树：判定会话固定置顶于树之上（全局一条——reception[]
  * 恒 ≤ 1 条；职位不可用 / 行缺席 → 缺席，只画通道根）+ 通道根 + lead 根。根 = channels[]
  * （在场运行时）∪ 票面出现但不在场的 scope.channel（running:false——通道已删 / 未启的
  * 票有根可归）；票按 scope.channel 归根。lead 票（第二源，与通道根并列不嵌套）按

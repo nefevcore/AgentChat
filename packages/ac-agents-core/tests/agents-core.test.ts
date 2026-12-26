@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agents-core 单测（M2.1 验收）：词汇纯函数语义 + 树直读 + children
+// ac-agents-core 单测：词汇纯函数语义 + 树直读 + children
 // 数据根纪律：恒 sandbox/ 独立目录
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -19,7 +19,7 @@ import { readAgentPatchV3At } from '../src/patch-doc.ts';
 describe('词汇纯函数（语义平移自 ac-agents）', () => {
   const base: AgentConfig = { id: 'a' };
 
-  //（cr-1082：accessOf 随 access 轴退役——判定换 isFullAccess，见 config.ts）
+  // 满权判定用 isFullAccess（见 config.ts）——access 轴不落盘
 
   it('toolModeOf：结构化 toolMode 字段 / 缺省 base', () => {
     expect(toolModeOf(undefined)).toBe('tc-base');
@@ -27,7 +27,7 @@ describe('词汇纯函数（语义平移自 ac-agents）', () => {
     expect(toolModeOf({ ...base, toolMode: 'tc-none' })).toBe('tc-none');
   });
 
-  it('normalizeLegacyTags：存量 tags 词归一（cr-1082 起档位词丢弃、模式结构化、admin/browser 入 levels、能力词丢弃）', async () => {
+  it('normalizeLegacyTags：存量 tags 词归一（档位词丢弃、模式结构化、admin/browser 入 levels、能力词丢弃）', async () => {
     const { normalizeLegacyTags } = await import('../src/config.ts');
     expect(normalizeLegacyTags({ id: 'a', tags: ['full-access', 'tc-programmatic'] } as never))
       .toEqual({ id: 'a', toolMode: 'tc-programmatic' });
@@ -65,7 +65,7 @@ describe('词汇纯函数（语义平移自 ac-agents）', () => {
 
 describe('agents/<id>/ 树直读', () => {
   const ROOT = path.join('sandbox', 'test-agents-' + process.pid);
-  // 目录 fixture（cr-1022 批2：writeAgentConfig 写 v3 需 shell 能力目录——定义拷贝面）
+  // 目录 fixture：writeAgentConfig 写 v3 需 shell 能力目录——定义拷贝面
   const CATALOG = { rows: [
     { id: 'ledger', tree: 'shell', zone: 'skeleton' },
     { id: 'fs', tree: 'shell' },
@@ -77,10 +77,10 @@ describe('agents/<id>/ 树直读', () => {
   });
   afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-  it('写读往返：v3 菜单片段 + agent.json 档案还原（cr-1022 批2；id 一致性校验）；access 轴退役（cr-1082）', () => {
+  it('写读往返：v3 菜单片段 + agent.json 档案还原（id 一致性校验）；access 轴不落盘', () => {
     const cfg: AgentConfig = { id: 'alpha', model: 'gpt-x', settings: { memory: { depth: 2 } } };
     writeAgentConfig(ROOT, cfg);
-    // 落盘形态：agent.patch.yml = v3 行定义数组（ac-menu 头——cr-1067 基线戳退役）；档案在 agent.json
+    // 落盘形态：agent.patch.yml = v3 行定义数组（ac-menu 头、无基线戳）；档案在 agent.json
     const patchText = fs.readFileSync(path.join(agentDir(ROOT, 'alpha'), 'agent.patch.yml'), 'utf-8');
     expect(patchText).toMatch(/# ac-menu: 1/);
     expect(patchText).not.toMatch(/# ac-base: /);
@@ -93,20 +93,20 @@ describe('agents/<id>/ 树直读', () => {
     });
   });
 
-  it('v2 差量读窗口已退役（cr-1022 批3）：手写 v2 不再组合读——指路迁移', () => {
+  it('手写 v2 差量不组合读（身份缺席）——指路迁移', () => {
     fs.mkdirSync(agentDir(ROOT, 'delta'), { recursive: true });
     fs.writeFileSync(path.join(agentDir(ROOT, 'delta'), 'agent.patch.yml'),
-      '# agent.patch —— 装配差量（cr-1004 批2）' + String.fromCharCode(10)
+      '# agent.patch —— 装配差量' + String.fromCharCode(10)
       + '# ac-base: abc123def4567890' + String.fromCharCode(10)
       + '- id: fs' + String.fromCharCode(10)
       + '- id: math' + String.fromCharCode(10)
       + '  disabled: true' + String.fromCharCode(10), 'utf-8');
     fs.writeFileSync(path.join(agentDir(ROOT, 'delta'), 'agent.json'), JSON.stringify({ model: 'gpt-x' }), 'utf-8');
-    // v2 差量读窗口已退役（批3）：不组合读——身份缺席语义，指路 migrate
+    // 不组合读 v2 差量——身份缺席语义，指路 migrate
     expect(readAgentConfig(ROOT, 'delta')).toBeNull();
   });
 
-  it('存量 config.json（读窗退役——cr-1036 批3）：旧形态在场 = 身份缺席语义（残留死文件），不再旧读', () => {
+  it('仅 config.json 在场 = 身份缺席语义（残留死文件，读面不读）', () => {
     fs.mkdirSync(agentDir(ROOT, 'legacy'), { recursive: true });
     fs.writeFileSync(path.join(agentDir(ROOT, 'legacy'), 'config.json'),
       JSON.stringify({ id: 'legacy', model: 'm', tags: ['full-access', 'fs', 'admin'] }), 'utf-8');
@@ -136,7 +136,7 @@ describe('agents/<id>/ 树直读', () => {
   });
 });
 
-describe('children 嵌套解析（R-5 物化即快照）', () => {
+describe('children 嵌套解析（物化即快照）', () => {
   const ROOT = path.join('sandbox', 'test-agents-child-' + process.pid);
   beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
   afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -161,10 +161,10 @@ describe('children 嵌套解析（R-5 物化即快照）', () => {
   });
 });
 
-describe('预设词形判定（cr-880 单源）', () => {
+describe('预设词形判定（单源）', () => {
   it('isPresetId：连字符/下划线键命中；普通 id/子身份/会话域不命中', () => {
     expect(isPresetId('__standard__')).toBe(true);
-    expect(isPresetId('__dsh_minimal__')).toBe(true); // 已退役预设（cr-1724 模板删除）：存量安装的孤儿物化体仍须判预设
+    expect(isPresetId('__dsh_minimal__')).toBe(true); // 存量安装的孤儿物化体仍须判预设
     expect(isPresetId('__abap_dev__')).toBe(true);
     expect(isPresetId('standard')).toBe(false);
     expect(isPresetId('sub-abc')).toBe(false);
@@ -181,7 +181,7 @@ describe('预设词形判定（cr-880 单源）', () => {
   });
 });
 
-describe('身份词形单义（cr-1186）', () => {
+describe('身份词形单义', () => {
   // isAgentIdentity 只判词形（禁 ~），不拒端点保留字——user 是合法虚拟身份
   //（名册/头像投影源），保留字拒斥归创建/拉壳闸（isReservedEndpointId 直调）。
   it('isAgentIdentity：user/host 放行（虚拟身份进名册）、~ 拒斥', () => {

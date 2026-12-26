@@ -1,13 +1,12 @@
 // ============================================================
-// reap.test.ts —— 宿主 close 收割语义回归（cr-813）
+// reap.test.ts —— 宿主 close 收割语义
 //
-// 根因：cr-705 给 close() 加的无差别壳收割误伤 restart_host 换代路径
-//（restartHost → host.close() 收割活壳 → 在途 run 被杀：provider dispose
-// 裸 abort → mid-run AbortError 误标 error 收束 + 壳退 0 warden 判 done
-// 不重拉——「保壳保 run」双重破坏，2026-10-30 两次活体实锤）。修 = close 增
-// reapShells 选项，换代路径跳过收割。本文件锁两分支：
+// close() 的无差别壳收割会误伤 restart_host 换代路径：restartHost → host.close()
+// 收割活壳 → 在途 run 被杀（provider dispose 裸 abort → mid-run AbortError 误标
+// error 收束 + 壳退 0，warden 判 done 不重拉——「保壳保 run」双重破坏）。
+// close 的 reapShells 选项让换代路径跳过收割；本文件锁两分支：
 //   · reapShells:false（restart_host 换代路径）——壳不动（shutdown 不被调）
-//   · 缺省（测试 teardown 语义，cr-705）——逐句柄收割不变
+//   · 缺省（测试 teardown 语义）——逐句柄收割
 // 数据根恒 sandbox 独立目录（红线）；adopt 注入假壳（无真子进程）。
 // ============================================================
 import { describe, it, expect, afterAll } from 'vitest';
@@ -71,7 +70,7 @@ async function bootWithFakeShell(): Promise<{ host: Awaited<ReturnType<typeof bo
   return { host, shell };
 }
 
-describe('宿主 close 壳收割语义（cr-813 restart_host 保壳回归）', () => {
+describe('宿主 close 壳收割语义（restart_host 保壳）', () => {
   it('reapShells:false（换代路径）——壳不被收割（shutdown 零调用，句柄池已收）', async () => {
     const { host, shell } = await bootWithFakeShell();
     await host.close({ reapShells: false });
@@ -80,7 +79,7 @@ describe('宿主 close 壳收割语义（cr-813 restart_host 保壳回归）', (
     expect(host.supervisors!.handles().size).toBe(0); // 监护循环已停、池已清
   }, 30_000);
 
-  it('缺省（teardown 语义，cr-705）——逐句柄收割（shutdown 被调）', async () => {
+  it('缺省（teardown 语义）——逐句柄收割（shutdown 被调）', async () => {
     const { host, shell } = await bootWithFakeShell();
     await host.close();
     expect(shell.shutdownCalls).toBe(1);

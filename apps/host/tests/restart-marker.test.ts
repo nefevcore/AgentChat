@@ -1,5 +1,5 @@
 // ============================================================
-// restart-marker.test.ts —— cr-663 单一仲裁：restart-shell 复活标记
+// restart-marker.test.ts —— 单一仲裁：restart-shell 复活标记
 // 扫描（原子领取 / TTL / 活锁跳过 / 失败回滚）+ ensureAgent 在飞去重。
 // 数据根恒 sandbox 独立目录（红线）。
 // ============================================================
@@ -23,7 +23,7 @@ const writeMarker = (agentId: string, at: string): void => {
 const names = (): string[] => fs.readdirSync(MARKER_DIR).sort();
 const T0 = Date.parse('2026-10-24T06:00:00Z');
 
-describe('sweepRestartShellMarkers（cr-663）', () => {
+describe('sweepRestartShellMarkers', () => {
   it('新鲜标记 + 无活锁：原子领取（rename .claimed）+ ensureAgent 恰一次', () => {
     writeMarker('a1', new Date(T0).toISOString());
     const pulled: string[] = [];
@@ -87,7 +87,7 @@ describe('sweepRestartShellMarkers（cr-663）', () => {
   });
 });
 
-describe('orchestrator ensureAgent 在飞去重（cr-663）', () => {
+describe('orchestrator ensureAgent 在飞去重', () => {
   it('并发两次 ensureAgent 共享同一次拉起（单 adopt）', async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-orch-'));
     try {

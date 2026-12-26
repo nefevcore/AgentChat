@@ -1,5 +1,5 @@
 // ============================================================
-// pkg.ts —— 包即插件描述符层（cr-903 / cr-901 v2.1 批2 切片一 §4.1）
+// pkg.ts —— 包即插件描述符层
 //
 // 唯一插件格式 = npm 包（或等价目录），AgentChat 专属声明住 package.json
 // `ac` 字段：faces 三面（node 进壳进程授权面 / web 浏览器降级面 / data
@@ -7,10 +7,9 @@
 // engines 字段自做 semver 判定（DSH 同款自实现，不依赖 pnpm）——
 // engines.node 门 strip 能力，engines.agentchat 门平台 ABI。
 //
-// 迁移投影（批 2 双读窗口）：无 ac 字段但目录内有旧 manifest.json 的
-// 插件按旧格式投影——entry→faces.node、ui→faces.web、contracts 字段
-// 沿用 1.x 轴求值（HOST_CONTRACTS_VERSION），批 6 拆旧时随 manifest
-// 形态一并退役。
+// 迁移投影：无 ac 字段但目录内有旧 manifest.json 的插件按旧格式投影——
+// entry→faces.node、ui→faces.web、contracts 字段沿用 1.x 轴求值
+// （HOST_CONTRACTS_VERSION）。
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -21,7 +20,7 @@ import { validatePluginManifest, KNOWN_PERMISSIONS, isReservedPluginName, reserv
 /**
  * 当前平台 ABI 版本（engines.agentchat 求值轴）。major 位 = 插件兼容面
  * （ctx.* 服务签名破坏、ac 字段词汇收紧必须升 major）。版本范围随 v2
- * 发版冻结（cr-901 §4.1——批 2 先立轴，冻结值发版时定）。
+ * 发版冻结（值发版时定）。
  */
 export const AGENTCHAT_ABI_VERSION = '2.0.0';
 
@@ -153,10 +152,9 @@ export function readPluginPackage(dir: string): PluginPackage {
     if (name === '' || version === '') {
       throw new Error('插件包 package.json 缺 name/version：' + dir);
     }
-    // cr-1207：保留名门禁下沉到包描述符读取——package 形态
-    //（manifest.json 缺席）此前绕过 validatePluginManifest，ac-evil
-    // 同名包能入库、静默哑弹到装载期才被 plugin-guard 拒；谓词与
-    // 文案单源 manifest.ts（validatePluginManifest 同款）。
+    // 保留名门禁下沉到包描述符读取——package 形态（manifest.json 缺席）
+    // 否则绕过 validatePluginManifest，同名包能入库、哑弹到装载期才被
+    // plugin-guard 拒；谓词与文案单源 manifest.ts（validatePluginManifest 同款）。
     if (isReservedPluginName(name)) {
       throw new Error(reservedPluginNameError(name) + '：' + dir);
     }
@@ -210,8 +208,7 @@ function readLegacyManifest(dir: string): PluginManifest {
 
 /**
  * 包描述符 → v1 manifest 形态逆投影（store 装载链的 package 形态回退：
- * manifest.json 缺席时由 package.json ac 字段投影——v1 装载/登记面不改，
- * 包即插件唯一格式在批 2 落位；批 6 拆旧时随 manifest 形态退役）。
+ * manifest.json 缺席时由 package.json ac 字段投影——装载/登记面不改）。
  */
 export function packageToManifest(pkg: PluginPackage): PluginManifest {
   return {

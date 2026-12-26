@@ -2,12 +2,12 @@
 // ac-plugin-core/src/manifest.ts —— 插件 manifest 类型与校验
 //
 // src core/agent-config/manifest.ts 的 preview 适配：
-//   · provides 收敛为 { tools }（preview 无 hooks 配置域；M25 P2 扩展
-//     events 为 Array<string | {name, description}>）
-//   · ui.slots 词汇 = 旧 8 UISlotId 永久集（M27 D13/S3——安装期
-//     fail-closed；席位级 public 子集裁可在前端 bridge slotCatalog）
-//   · permissions 词汇 = fs/network/process/shell/ui + risk（cr-1074 批3
-//     D11 信任位——词表见 KNOWN_PERMISSIONS）
+//   · provides 收敛为 { tools, ... }（preview 无 hooks 配置域；events 为
+//     Array<string | {name, description}>）
+//   · ui.slots 词汇 = 8 个公开 UISlotId 的永久集（安装期 fail-closed；
+//     席位级 public 子集裁可在前端 bridge slotCatalog）
+//   · permissions 词汇 = fs/network/process/shell/ui + risk + host
+//     （词表见 KNOWN_PERMISSIONS）
 // ============================================================
 import { isValidContractsRange } from './contracts.ts';
 
@@ -33,11 +33,10 @@ export interface PluginManifest {
   /** 声明的权限（装载边界：超出授予即拒绝 import） */
   permissions?: PluginPermission[];
   /**
-   * 供给面声明（M23 E3/G4 对象形状；兼容存量 {tools}——tools 键恒收编为
-   * 数组）。用途：① 装载后对账（tools/llmProviders/inboundAdapters 到名字级；
+   * 供给面声明（对象形状；{tools} 简写兼容——tools 键恒归一为数组）。
+   * 用途：① 装载后对账（tools/llmProviders/inboundAdapters 到名字级；
    * events 规约级 warn 不阻断）② 注册制目录行元数据 ③ 可视化分组 ④ 保留字
-   * 护栏（F13/G1：tools/llmProviders/inboundAdapters/agents 四面比对内置名
-   * 常量表，冲突拒绝）。
+   * 护栏（tools/llmProviders/inboundAdapters/agents 四面比对内置名常量表，冲突拒绝）。
    */
   provides?: {
     /** 工具名清单（装载后对账到名字级） */
@@ -45,20 +44,19 @@ export interface PluginManifest {
     /** provider 名清单（对账 ctx.llm 注册面） */
     llmProviders?: string[];
     /**
-     * 入向通道适配器 id 清单（cr-1913：对账 ctx.inbound.registerAdapter 注册面）。
+     * 入向通道适配器 id 清单（对账 ctx.inbound.registerAdapter 注册面）。
      * 声明它的插件代码必须住宿主进程（inbound 行是宿主行）——须同时声明
      * `host` 权限并经人审授予；未授予 = 插件行不进宿主菜单（assembly-governance §二）。
      */
     inboundAdapters?: string[];
     /**
-     * 订阅事件名（规约级对账：warn 不阻断）。M25 P2 扩展：
-     * `string[]` | `Array<{ name, description? }>`（M23 对账语义兼容——
-     * 描述进事件视图声明目录）。
+     * 订阅事件名（规约级对账：warn 不阻断）：
+     * `string[]` | `Array<{ name, description? }>`（描述进事件视图声明目录）。
      */
     events?: Array<string | { name: string; description?: string }>;
     /** 携带 UI 扩展（对账 manifest.ui 挂载） */
     ui?: boolean;
-    /** 注册的预设 Agent id 清单（保留字护栏 + 对账；G1 agents 面） */
+    /** 注册的预设 Agent id 清单（保留字护栏 + 对账） */
     agents?: string[];
   };
   ui?: PluginUiManifest;
@@ -111,7 +109,7 @@ interface ManifestValidation {
 }
 
 /**
- * 插件可声明的权限词汇表。`host`（cr-1913）：宿主面信任位——声明它的插件行
+ * 插件可声明的权限词汇表。`host`：宿主面信任位——声明它的插件行
  * 装进**宿主进程**（进程内、沙箱外、影响全体 Agent），与 ui/risk 同级人审显式
  * 授予；对话免审安装路径对它恒拒绝（只能经 staging 人审 plugin/approve 勾选）。
  */
@@ -119,13 +117,12 @@ export const KNOWN_PERMISSIONS = ['fs', 'network', 'process', 'shell', 'ui', 'ri
 export type PluginPermission = (typeof KNOWN_PERMISSIONS)[number];
 
 // ------------------------------------------------------------
-// M27 D13（S3）：manifest.ui.slots 可声明词汇 = 旧 8 UISlotId 永久集
-//（双读归一——slot-tree §6 收编表；前端归一位 webui slotCatalog.ts，
-// 席位级 public 子集裁可在前端账本）。高危替换 seat 门槛：manifest
-// 显式声明 + 安装确认面明示（highRiskSlotsOf 供评审载荷）。
+// manifest.ui.slots 可声明词汇 = 8 个公开 UISlotId 的永久集（前端归一位
+// webui slotCatalog.ts，席位级 public 子集裁可在前端账本）。高危替换
+// seat 门槛：manifest 显式声明 + 安装确认面明示（highRiskSlotsOf 供评审载荷）。
 // ------------------------------------------------------------
 
-/** manifest.ui.slots 可声明的永久词汇（旧 8 UISlotId） */
+/** manifest.ui.slots 可声明的永久词汇（8 个公开 UISlotId） */
 export const UI_SLOT_IDS = [
   'perspective',
   'tool-result',
@@ -150,7 +147,7 @@ function highRiskSlotsOf(ui: PluginUiManifest | undefined): UISlotId[] {
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 // ------------------------------------------------------------
-// 官方命名空间保留（cr-1075）：插件名不得占官方标识。
+// 官方命名空间保留：插件名不得占官方标识。
 // 单源理由：一条规则两个消费面——安装期失败早（validatePluginManifest，
 // 用户当场看到可诊断错误）+ 装载期硬闸（壳 plugin-guard，ctx.plugin 之前
 // 再拦一次——manifest 被事后改写/绕过安装器时仍 fail-closed）。
@@ -171,8 +168,7 @@ export function isReservedPluginName(name: string): boolean {
 }
 
 /** 占用官方命名空间的拒绝文案（安装期两臂共用单源——manifest 校验
- * errors 与 package 形态门禁 throw 同字面，见 pkg.ts readPluginPackage）
- * cr-1207 */
+ * errors 与 package 形态门禁 throw 同字面，见 pkg.ts readPluginPackage） */
 export function reservedPluginNameError(name: string): string {
   return (
     `name "${name}" 占用官方命名空间（保留前缀：${RESERVED_PLUGIN_NAME_PREFIXES.join(' / ')}；保留名：${RESERVED_PLUGIN_NAMES.join(' / ')}）`
@@ -180,8 +176,8 @@ export function reservedPluginNameError(name: string): string {
   );
 }
 const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
-// param-case + 可选单冒号段（'settings-tab:global' 旧 8 id 词汇含两枚
-// 冒号形——M27 D13 前格式校验实际拒收，属历史漏洞）
+// param-case + 可选单冒号段（'settings-tab:global' 等公开词汇含两枚
+// 冒号形）
 const SLOT_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*(:[a-z0-9]+(-[a-z0-9]+)*)?$/;
 
 function isValidRelativePath(p: string): boolean {
@@ -293,10 +289,10 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
             if (!SLOT_ID_RE.test(s)) {
               errors.push(`ui.slots 含非法 slot id "${s}"（param-case）`);
             } else if (!UI_SLOT_IDS.includes(s as UISlotId)) {
-              // M27 D13 开口策略（S3）：可声明集 = 旧 8 id 永久词汇（安装期
+              // 可声明集 = 8 个公开 id 的永久词汇（安装期
               // fail-closed 更早失败；公开子集的席位级裁可在前端 bridge）
               errors.push(
-                `ui.slots 含未公开 slot id "${s}"（可声明：${UI_SLOT_IDS.join('/')}——slot-tree §6 收编表）`,
+                `ui.slots 含未公开 slot id "${s}"（可声明：${UI_SLOT_IDS.join('/')}）`,
               );
             }
           }
@@ -330,7 +326,7 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
     } else {
       const candidate = value as Record<string, unknown>;
       // 各清单键：字符串数组 → 去重保序；ui → boolean；全部可缺省。
-      // events（M25 P2）：string | {name, description?} 混排 → 收编保序。
+      // events：string | {name, description?} 混排 → 归一保序。
       const listOf = (key: string): string[] | undefined => {
         const v = candidate[key];
         if (v === undefined) return undefined;
@@ -406,23 +402,23 @@ export function validatePluginManifest(raw: unknown): ManifestValidation {
 }
 
 // ============================================================
-// 权限授予策略（src plugins/permissions.ts 原样搬运）
+// 权限授予策略（与 src plugins/permissions.ts 同源）
 // ============================================================
 
 /** 默认授予（无需人工审批） */
 export const DEFAULT_GRANTED_PERMISSIONS: readonly PluginPermission[] = ['fs', 'network'];
 
-/** 执行期强制显式授予的权限（可执行任意进程/命令；host = 宿主面信任位，cr-1913） */
+/** 执行期强制显式授予的权限（可执行任意进程/命令；host = 宿主面信任位） */
 export const EXECUTION_EXPLICIT_REQUIRED: readonly PluginPermission[] = ['process', 'shell', 'host'];
 
 /** 人审层需要宿主显式勾选的权限（含 ui——与 process/shell 同级强制；
- * risk = cr-1074 批3 D11——risk 自评被环境采信（allow 直通）的信任位，
- * 人审显式授予，未授予即不可信（建议被覆盖为恒 ask，还能用）；
- * host = cr-1913——宿主面信任位：代码进程内、沙箱外、影响全体 Agent） */
+ * risk = risk 自评被环境采信（allow 直通）的信任位，人审显式授予，
+ * 未授予即不可信（建议被覆盖为恒 ask，还能用）；
+ * host = 宿主面信任位：代码进程内、沙箱外、影响全体 Agent） */
 export const REVIEW_EXPLICIT_REQUIRED: readonly PluginPermission[] = ['process', 'shell', 'ui', 'risk', 'host'];
 
 /**
- * 宿主面信任位（cr-1913）：声明它的插件行住宿主进程。装载侧判据单源——
+ * 宿主面信任位：声明它的插件行住宿主进程。装载侧判据单源——
  * installed 行 fit 宿主菜单（ac-rowset-core fitInstalledRows）读 registry
  * 授予快照含本位才放行；对话免审安装路径见 installer 对它恒拒。
  */

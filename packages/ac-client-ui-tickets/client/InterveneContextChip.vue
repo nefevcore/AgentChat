@@ -1,12 +1,12 @@
-<!-- InterveneContextChip.vue —— 输入上下文 chip（conversation:composer-hint，cr-1890）
+<!-- InterveneContextChip.vue —— 输入上下文 chip（conversation:composer-hint）
      「发这句话意味着什么」按会话身份画（single 形态）：
-       · reception · webui 通道在场（cr-1899：不再按 origin 的通道键判——判定会话全局一条，
+       · reception · webui 通道在场（判定会话全局一条：不按 origin 的通道键判，
          发言是否经入站链进账看 webui 通道是否配置）→ info「直达判定者 · 派活进账」
          ——发言经入站链进判定会话，判定者 dispatch 即登记进任务账，结果回本会话
-       · reception · webui 通道缺席 → warn「介入 · 不经判定 · 不进账」（cr-1890——替 IM 用户
+       · reception · webui 通道缺席 → warn「介入 · 不经判定 · 不进账」（替 IM 用户
          查询 / 纠偏，不铸运营者的票；要进账请配置 webui 通道）
-       · task（任务会话）→ 「→ <票短 id> · steer」+「作答 = 替用户答复」（cr-1979：票经
-         store.ticketOf 两账并查——inbound 票 ∪ lead 票派活会话同文案，D-9）
+       · task（任务会话）→ 「→ <票短 id> · steer」+「作答 = 替用户答复」（票经
+         store.ticketOf 两账并查——inbound 票 ∪ lead 票派活会话同文案）
      direct / group 形态不画（本件渲染空）。数据 = single.origin + ticketsStore。 -->
 <script setup lang="ts">
 import { computed } from 'vue';

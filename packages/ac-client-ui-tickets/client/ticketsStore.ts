@@ -1,12 +1,11 @@
 // ============================================================
-// ac-client-ui-tickets/client/ticketsStore.ts —— 任务账前端常驻态（cr-1890；cr-1979 两源 + 事件触发）
+// ac-client-ui-tickets/client/ticketsStore.ts —— 任务账前端常驻态（两源 + 事件触发）
 //
-// 注意力面板时代的「挂载即拉 + 15s 轮询」只服务面板自身；前台入口把等人中
-// 计数顶到活动栏徽章（面板未挂载也要在场）——读面随本行装载常驻（仅页面可见时），
-// 面板 / 徽章 / 输入 chip 共读同一份快照。
-// 两本账两源并联（cr-1979）：inbound 账（inbound/tickets）+ lead 账（tasks/list——
+// 前台入口把等人中计数顶到活动栏徽章（面板未挂载也要在场）——读面随本行装载
+// 常驻（仅页面可见时），面板 / 徽章 / 输入 chip 共读同一份快照。
+// 两本账两源并联：inbound 账（inbound/tickets）+ lead 账（tasks/list——
 // Agent 自己的任务账）同一 refresh 并联拉取、共享在途航班；账不合并——快照分两个
-// ref，等人计数（活动栏徽章源）只计 inbound（裁决 D-3：lead 票等人是 lead Agent 的事）。
+// ref，等人计数（活动栏徽章源）只计 inbound（lead 票等人是 lead Agent 的事）。
 // 刷新时机 = 事件触发重拉（帧只当触发器，清单以 RPC 权威快照为准：subagents/updated
 // ∪ durable-interaction/* ∪ tasks/updated，去抖 500ms——runview 同款）+ 重连 / 换代
 // 恢复（onOpen / onEpoch；两源皆不可用经 resyncRetry 退避重试）+ 兜底轮询 60s（丢帧 /
@@ -18,7 +17,7 @@ import { resyncRetry, type ResyncRetryHandle, type RpcClientFace } from 'ac-clie
 import { fetchTickets, isWaiting, type TicketsSnapshot, type WireTicket } from './ticketsApi.ts';
 import { fetchLeadTickets, type LeadSnapshot } from './leadTickets.ts';
 
-/** 兜底轮询周期（cr-1979 D-6：15s → 60s——事件触发已覆盖绝大多数账面变化） */
+/** 兜底轮询周期（事件触发已覆盖绝大多数账面变化） */
 export const TICKETS_POLL_MS = 60_000;
 /** 事件去抖窗口（多帧连发合并一次拉取） */
 export const TICKETS_EVENT_DEBOUNCE_MS = 500;
@@ -46,7 +45,7 @@ export interface TicketsStore {
   /** 启动常驻（事件触发 + 兜底轮询）；返回停止函数（行卸载调用） */
   start(rpc: TicketsRpc): () => void;
   tickets: ComputedRef<WireTicket[]>;
-  /** inbound 等人中票数（活动栏徽章源——只计 inbound，cr-1979 D-3） */
+  /** inbound 等人中票数（活动栏徽章源——只计 inbound） */
   waitingCount: ComputedRef<number>;
   /** 会话 → 票（两账并查：输入 chip / 入口策略 / 叶选中态——派活会话唯一归属一张票） */
   ticketOf(conversationId: string): WireTicket | undefined;
@@ -85,7 +84,7 @@ export function createTicketsStore(): TicketsStore {
 
   // 重连 / 换代恢复：两源皆不可用视为失败（resyncRetry 只认 reject——退避 2/4/8s；
   // restart_host 首连常撞宿主 boot 早期窗口）；单源缺席是合法拓扑（行可摘除），不重试
-  // 退避链句柄留存（cr-1979 验收 L-1）：stop 时取消——否则卸载后 ≤3 次重试仍用陈旧 rpc
+  // 退避链句柄留存：stop 时取消——否则卸载后 ≤3 次重试仍用陈旧 rpc
   const resyncHandles = new Set<ResyncRetryHandle>();
   const resync = (): void => {
     resyncHandles.add(resyncRetry('tickets.reconnect', async () => {

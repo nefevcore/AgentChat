@@ -1,5 +1,5 @@
 // ============================================================
-// supervise.test.ts —— 常驻监护面纯域测试（cr-550）
+// supervise.test.ts —— 常驻监护面纯域测试
 // 拉起函数/时钟/回报面全注入（无真子进程——进程级 e2e 归既有 e2e 面）。
 // 数据根恒 sandbox（红线）。
 // ============================================================
@@ -31,7 +31,7 @@ class FakeShell implements AdoptedShellFace {
   private lineCb: ((line: string) => void) | null = null;
   private exitCb: ((code: number | null, signal: string | null) => void) | null = null;
   exited = false;
-  /** cr-662 诊断面：退出现场尾行（缺省空——事件不带 stderrTail 字段） */
+  /** 诊断面：退出现场尾行（缺省空——事件不带 stderrTail 字段） */
   tail: string[] = [];
   private readonly bootLines: string[];
   constructor(bootLines: string[]) { this.bootLines = bootLines; }
@@ -92,8 +92,8 @@ describe('superviseShell 常驻监护', () => {
     try {
       adopter.shells[0].emitBoot();
       expect(h.superviseEvents.some((e) => e.type === 'adopted')).toBe(true);
-      // 三拍内喂活在——tick 全 ok，无判死事件（cr-1129 批4：喂活源 =
-      // noteProbe 探测 / 锁 mtime——stdout ping 行退役）
+      // 三拍内喂活在——tick 全 ok，无判死事件（喂活源 =
+      // noteProbe 探测 / 锁 mtime；stdout ping 行不参与判活）
       for (let i = 0; i < 5; i++) {
         h.noteProbe();
         clock.advance(30_000);
@@ -151,7 +151,7 @@ describe('superviseShell 常驻监护', () => {
     } finally { h.stop(); }
   });
 
-  it('60s 窗内 3 崩 → 熔断（不再重拉）', async () => {
+  it('60s 窗内 3 崩 → 熔断（停止重拉）', async () => {
     const clock = new ManualClock();
     const adopter = new FakeAdopter();
     const reach = new ReachabilityTable();
@@ -179,7 +179,7 @@ describe('superviseShell 常驻监护', () => {
     } finally { h.stop(); }
   });
 
-  it('respawn 指数退避档（cr-551）：存活驱动 streak 抬档', async () => {
+  it('respawn 指数退避档：存活驱动 streak 抬档', async () => {
     const clock = new ManualClock();
     const adopter = new FakeAdopter();
     const reach = new ReachabilityTable();
@@ -205,7 +205,7 @@ describe('superviseShell 常驻监护', () => {
     } finally { h.stop(); }
   });
 
-  it('插件装载失败回报（cr-1129 批4）：boot-progress.json failures 字段 → sink 转发', async () => {
+  it('插件装载失败回报：boot-progress.json failures 字段 → sink 转发', async () => {
     const clock = new ManualClock();
     const adopter = new FakeAdopter();
     const reach = new ReachabilityTable();
@@ -231,7 +231,7 @@ describe('superviseShell 常驻监护', () => {
       expect(reports).toEqual([{ name: 'demo', error: 'entry syntax error' }]);
     } finally { h.stop(); }
   });
-  it('双源喂活（换代接管 D1）：stdout 静默 + noteProbe 在喂 → 不判死；双源齐断 → 判死强杀', async () => {
+  it('双源喂活：stdout 静默 + noteProbe 在喂 → 不判死；双源齐断 → 判死强杀', async () => {
     const clock = new ManualClock();
     const adopter = new FakeAdopter();
     const reach = new ReachabilityTable();
@@ -265,7 +265,7 @@ describe('superviseShell 常驻监护', () => {
     } finally { h.stop(); }
   });
 
-  it('cr-662 退出现场：shell-exit 编排事件带 signal + stderr 尾行', async () => {
+  it('退出现场：shell-exit 编排事件带 signal + stderr 尾行', async () => {
     const clock = new ManualClock();
     const adopter = new FakeAdopter();
     const reach = new ReachabilityTable();
@@ -282,15 +282,15 @@ describe('superviseShell 常驻监护', () => {
         { type: 'shell-exit'; code: number | null; signal?: string | null; stderrTail?: string[] } | undefined;
       expect(ev?.signal).toBe('SIGKILL');
       expect(ev?.stderrTail).toEqual(['Error: boom at run (x.ts:1)']);
-      // warden 事件面保持原口径（code 判定用——现场归编排事件）
+      // warden 事件面只带 code（判定用）——现场归编排事件
       expect(h.events.some((e) => e.type === 'shell-exit' && e.code === 1)).toBe(true);
     } finally { h.stop(); }
   });
 });
 
-// cr-1984：监护事件出口 onEvent——每个编排事件入数组的同时同步回调（宿主 boot 接
+// 监护事件出口 onEvent——每个编排事件入数组的同时同步回调（宿主 boot 接
 // ctx.emit('host/supervise-event')，ac-alerts 告警源消费）；观察者异常不阻断监护链。
-describe('superviseShell onEvent 出口（cr-1984）', () => {
+describe('superviseShell onEvent 出口', () => {
   it('adopted / shell-exit / respawned / declared-dead 逐条回调；回调抛错不影响事件入数组与重拉判定', async () => {
     const clock = new ManualClock();
     const adopter = new FakeAdopter();

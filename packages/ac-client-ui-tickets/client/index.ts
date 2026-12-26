@@ -1,22 +1,17 @@
 // ============================================================
 // ac-client-ui-tickets/client/index.ts —— 前台（reception）会话入口 client 半边
-//（cr-1605 任务账 B5 → cr-1890 reception-web-entry-plan B2）
 //
 // 贡献面：
-//   · primary-sidebar:domain（meta.panel='reception'）——前台树（cr-1899 判定会话全局
-//     一条；cr-1979 两源）：置顶判定会话 + 通道根 → 票叶（等人置顶、五桶、票行钻会话）
+//   · primary-sidebar:domain（meta.panel='reception'）——前台树（两源）：置顶判定会话
+//     （全局一条）+ 通道根 → 票叶（等人置顶、五桶、票行钻会话）
 //     + 「Agent 任务」根 → 按 Agent 分组的 lead 票（只读、钻会话；空 / 读面不可用不画）；
-//     meta.badge = inbound 等人中票数（lead 票等人不计——D-3；活动栏第四钮徽章，与 aux
+//     meta.badge = inbound 等人中票数（lead 票等人不计；活动栏第四钮徽章，与 aux
 //     rail.badge 同契约）；meta.enter = 面板入口策略
-//     （cr-1893 → cr-1896 壳契约：进面板缺省落判定会话，落点逻辑住 panelEntry.ts）。
-//     原 aux-sidebar 选区 'tickets'（注意力面板）随之退役——存量
-//     agentchat.auxPanel='tickets' 由 aux 选举回落（无该 id 候选 → 谓词选举）。
+//     （壳契约：进面板缺省落判定会话，落点逻辑住 panelEntry.ts）。
 //   · inject-card:view kind 'im-inbound'（placement timeline）——入站消息右侧气泡
 //   · conversation:composer-hint——输入上下文 chip（介入 · 不经判定 / → tk · steer）
-//     （cr-1911：会话头身份徽章席位 header-widget#speaker 退役——左栏前台树 / 会话
-//     列表已陈述会话身份，头部右侧只留 cr-1792 控件组）
 // 数据面 = ctx.rpc 契约（inbound/tickets——ac-inbound-row 宿主侧注册；tasks/list——
-// cr-1976 宿主读面，lead 票）；两源随本行装载常驻（ticketsStore：事件触发重拉 + 60s
+// 宿主读面，lead 票）；两源随本行装载常驻（ticketsStore：事件触发重拉 + 60s
 // 兜底轮询——面板未挂载时活动栏徽章也要在场）。后端行缺席或账停用 → 空态降级，
 // 不报错（双向可摘除）。
 // ============================================================
@@ -47,9 +42,9 @@ export const ticketsClientPlugin = clientPlugin({
           panel: 'reception',
           title: '前台',
           icon: 'bell',
-          // 徽章 = inbound 等人中票数（快照 ref 在求值中读到——活动栏帧自动跟随；lead 票等人不计，cr-1979 D-3）
+          // 徽章 = inbound 等人中票数（快照 ref 在求值中读到——活动栏帧自动跟随；lead 票等人不计）
           badge: () => ticketsStore().waitingCount.value,
-          // 入口策略（cr-1896）：进面板落判定会话——跨域服务可选探测（singles 行
+          // 入口策略：进面板落判定会话——跨域服务可选探测（singles 行
           // 缺席 → 不动主区；壳在启动链之后调用、调前先收覆盖层）
           enter: () => enterReceptionPanel({
             store: ticketsStore(),
@@ -62,7 +57,7 @@ export const ticketsClientPlugin = clientPlugin({
     );
     // 入站消息专用卡（时间线独立位——不挂 agent 轮）。直调 ctx.slots.register
     //（ask 行同款；席位键字面量是 seats 对账门的静态扫描面——助手
-    // registerInjectCardView 的键不可见，且经根 runtime 注册静默不发生，cr-1890）
+    // registerInjectCardView 的键不可见，且经根 runtime 注册静默不发生）
     const inboundView: InjectCardViewDef = { match: 'im-inbound', component: InboundBubbleAsync, priority: 0, placement: 'timeline' };
     ctx.slots.inject('inject-card:view', () =>
       ctx.slots.register('inject-card:view', {

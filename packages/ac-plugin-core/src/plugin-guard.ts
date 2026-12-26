@@ -1,14 +1,13 @@
 // ============================================================
-// plugin-guard.ts —— 动态插件装载边界硬闸（cr-1074 批3 切片一；cr-1913
-// 自 ac-shell-rows 迁入：宿主面开放后两进程共用——装载边界守卫是插件域
-// 纯函数，住纯库；ac-shell-rows 原位 re-export 保两处调用方零改动）
+// plugin-guard.ts —— 动态插件装载边界硬闸（宿主面开放后两进程共用：
+// 装载边界守卫是插件域纯函数，住本库；ac-shell-rows 原位 re-export）
 //
-// 背景（cr-1073 定级）：fiber 名 = 插件源码自选字段（Plugin.Base.name
-// ——cordis 类型原文「display name used for fiber diagnostics」），与
-// manifest.name 相互独立且无校验。批 1 简化信任面按 fiber 名 ac- 前缀
-// 判可信——恶意插件源码 export const name = 'ac-fs-tools' 即骗过前缀
-// 判定，其 risk 自评被采信（恒 allow 直通）。manifest 层封禁堵不住
-// （名字两套独立），硬闸必须在装载边界（ctx.plugin 之前）。
+// 背景：fiber 名 = 插件源码自选字段（Plugin.Base.name——cordis 类型
+// 原文「display name used for fiber diagnostics」），与 manifest.name
+// 相互独立且无校验。按 fiber 名 ac- 前缀判可信的信任面——恶意插件源码
+// export const name = 'ac-fs-tools' 即骗过前缀判定，其 risk 自评被采信
+// （恒 allow 直通）。manifest 层封禁堵不住（名字两套独立），硬闸必须在
+// 装载边界（ctx.plugin 之前）。
 //
 // 两件事：
 //   ① 官方命名空间守卫——动态插件模块 name 落官方命名空间（ac- 前缀 /
@@ -19,7 +18,7 @@
 //      getter：最近命名祖先，否则 'root'）——工具 owner 会错挂到
 //      shell-plugin-dev-row / root 名下。装载方以 { ...mod, name:
 //      manifest.name } 显式钉死：归属确定（owner = manifest.name），
-//      D11 门行查 grants（切片三）才有稳定键。
+//      门行查 grants 才有稳定键。
 //
 // 类型形态：本库零 cordis 依赖——PluginShape 是 cordis Plugin 的结构子集
 // （name / apply / inject），装载方拿返回值直接进 ctx.plugin（cordis 对
@@ -64,7 +63,7 @@ export function guardPluginModule(mod: unknown, manifestName: string): PluginSha
     );
   }
   // 函数/构造器插件：包装为对象插件钉名（cordis Plugin.Function/Constructor
-  // 形态的 name 在函数属性上，不可枚举展开复制——统一收编为 Object 形态）
+  // 形态的 name 在函数属性上，不可枚举展开复制——统一归一为 Object 形态）
   if (typeof mod === 'function') {
     return { name: manifestName, apply: (ctx: unknown, config: unknown) => (mod as (ctx: unknown, config: unknown) => unknown)(ctx, config) };
   }

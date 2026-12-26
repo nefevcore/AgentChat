@@ -1,7 +1,7 @@
 // ============================================================
-// e2e-host-face-plugin.test.ts —— 宿主面插件行 × 真宿主 boot（cr-1913）
+// e2e-host-face-plugin.test.ts —— 宿主面插件行 × 真宿主 boot
 //
-// 验收主线：第三方示例插件（测试用假入向适配器）——
+// 覆盖主线：第三方示例插件（测试用假入向适配器）——
 //   manifest 声明 permissions:['host'] + provides.inboundAdapters + rows ——
 //   经 staging 人审（grants 含 host）安装 → 宿主 boot 把它当 host 树行动态
 //   装载 → 插件 apply 内 ctx.inbound.registerAdapter 注册适配器 → 配置里
@@ -36,7 +36,7 @@ function writeAdapterPlugin(name: string, adapterId: string, permissions: string
     name, version: '0.1.0', entry: 'index.ts',
     permissions,
     provides: { inboundAdapters: [adapterId] },
-    rows: [{ id: name, requires: ['inbound'], description: '测试用假入向适配器（cr-1913 e2e）' }],
+    rows: [{ id: name, requires: ['inbound'], description: '测试用假入向适配器' }],
   }, null, 2));
   // 入口：向 inbound 注册面注册假适配器（经 ctx.get 软取——壳里没有 inbound 时零操作）
   fs.writeFileSync(path.join(dir, 'index.ts'), [
@@ -89,7 +89,7 @@ async function withRegistry<T>(fn: (reg: RegistryFace) => Promise<T>): Promise<T
   }
 }
 
-describe('宿主面插件行 × 真宿主 boot（cr-1913）', () => {
+describe('宿主面插件行 × 真宿主 boot', () => {
   it('主链：人审授予 host 的适配器插件 → 宿主装载 → registerAdapter → 通道启动；偏好停用即不装', async () => {
     const src = writeAdapterPlugin('my-fake-adapter', 'fake');
     // ① 安装：stage → 人审 approve（grants 含 host）→ installed.yml + registry 快照

@@ -1,53 +1,28 @@
 // ============================================================
-// ac-browser/src/browser.ts —— 浏览器 Service（ctx.browser）v2
+// ac-browser/src/browser.ts —— 浏览器 Service（ctx.browser）
 //
-// 2026-09-26 CDP 直连改造（docs/design/archive/platform/browser-cdp-plan.md）：
-//   · 执行层从「Python + playwright 守护进程」换成 Node 原生 CDP
-//     （ac-cdp-core 纯库）——协议实现可单测可 typecheck，桌面
-//     分发零 Python 依赖（Windows 宿主必装 Edge = Chromium）
-//   · 生命周期骨架保留（惰性启动 / boot 超时 / 世代计数 / dispose
-//     杀进程——C4 教训全保留）；「杀 Python」换成「树杀 Chrome +
-//     关 ws」
-//   · FIFO 单命令队列退役：CDP 命令 id 配对天然可并发；仅保留
-//     动作级互斥锁（导航/快照期间防并发抢页面）
-//   · 感知（M2）+ 诊断（M3）以新 action 出现：elements/read/scroll/
-//     wait/logs/response_body/tabs——LLM 可见工具面形态不变
+// 执行层：Node 原生 CDP（ac-cdp-core 纯库，正本
+// docs/design/archive/platform/browser-cdp-plan.md）——协议实现可单测，分发
+// 零 Python 依赖（Windows 宿主必装 Edge = Chromium）。命令 id 配对可并发，仅
+// 保留动作级互斥锁（导航 / 快照期间防并发抢页面）；生命周期骨架：惰性启动 /
+// boot 超时 / 世代计数 / dispose 杀进程。
 //
-// cr-1798 / cr-1816 2026-12-17 连接模式（docs/design/platform/browser-connection-modes.md）
-// ——登录态绕不过去的根因是「每代全新 profile + 关闭即删」；持久是缺省，按所有权分两态：
-//   · launch（缺省）：登录态持久 browser-profile/login-<agentId>/（跨会话 / 跨重启复用，
-//     在役即复用；行 options ephemeral 才按代一次性目录）——拥有进程、不拥有持久数据，
-//     teardown 不删 login 目录；缺省无界面，login / background 动作换窗口形态重拉
-//   · endpoint：外接浏览器 ws 端点——只拥有连接与自己开的标签页，
-//     teardown 不 Browser.close、不杀进程
+// 连接模式（docs/design/platform/browser-connection-modes.md）：
+//   · launch（缺省）：登录态持久 browser-profile/login-<agentId>/（跨会话 /
+//     跨重启复用；行 options ephemeral 才按代一次性目录）——拥有进程、不拥有
+//     持久数据，teardown 不删 login 目录；缺省无界面，login / background 换窗
+//   · endpoint：外接浏览器 ws 端点——只拥有连接与自己开的标签页，teardown
+//     不 Browser.close、不杀进程
 //
-// cr-1813 2026-12-17 感知-动作环修正（评估见 cr/logs/cr-1813.md）：
-//   · 页面按会话隔离（convTabs：会话 → 标签页栈）：一壳一实例但多会话并行
-//     调用，旧实现单 page + 服务级元素索引互相覆盖；浏览器仍是一代
-//   · 弹窗跟随：Target.setAutoAttach 监听新 page target——由某会话活动页
-//     打开的弹窗 / target=_blank 切为该会话活动页；用户自己开的只登记
-//     （tabs 可见、select 可附着）不抢
-//   · click/type 目标解析统一走「当帧重解析」：ref 按 backendNodeId 重解析
-//     （节点脱离即失稳）、selector/text 走页内定位器；滚入视口后校验可见 /
-//     禁用 / 遮挡，不再假成功
-//   · wait 改 Node 侧轮询（上限 10 分钟，交接等登录等得起），等待期间挂起
-//     空闲回收；scroll 以 scrollY 校验如实报未滚动；type 缺省替换；
-//     logs 的 network 条目带 requestId；query / back / forward / reload 新动作
-//   · 登录态跨源检查点（risk 面）：carriesIdentity × 非本机 origin 变化 → ask
-//
-// cr-1954 2026-12-23 有界面窗口三处根修（Agent 实测反馈）：
-//   · auto-attach 的 target 恒先 runIfWaitingForDebugger——Edge 对新 target（window.open
-//     弹窗尤甚）扣住等放行，事件回报 waitingForDebugger:false 不可信；不放行 = 弹窗空白
-//     + opener 同步 window.open 永不返回（整页冻结）
-//   · 有界面（login 窗口 / headless=false）不套仿真视口：页面跟随窗口尺寸（此前恒
-//     1280×720，窗口拉大缩小页面不动）
-//   · login 已是有界面时不重拉（重拉 = 整窗重开、页面状态全丢）；url 可省略沿用当前页；
-//     重拉前快照各会话页、重拉后按 URL 恢复（与 background 同一恢复面）
-//
-// cr-2037 2026-12-26 起始页收编：launch 拉起的浏览器自带一个 about:blank 起始页（cr-2022
-// 顶掉 Edge 的 newtab）——不是工作页但白挂一个页签 + 渲染进程，有界面 login 窗口里就是
-// 多出来的那个空白页签。boot 末在自建窗口期从 auto-attach 延后的会话里认出它，按自建页
-// 同款附着、登记为预备页；首个 openPage 消费它而不是再 createTarget。reuse / endpoint 不收编
+// 关键不变量：
+//   · 页面按会话隔离（convTabs：会话 → 标签页栈）；活动页打开的弹窗 /
+//     target=_blank 跟随即切换，用户自己开的只登记不抢
+//   · 目标解析当帧重解析，滚入视口后校验可见 / 禁用 / 遮挡；wait 在 Node 侧
+//     轮询，等待期间挂起空闲回收
+//   · auto-attach 的 target 恒先 runIfWaitingForDebugger（Edge 对 window.open
+//     扣住不放，事件回报不可信；不放行 = 弹窗空白 + opener 永不返回）
+//   · 有界面（login 窗口 / headless=false）不套仿真视口：页面跟随窗口尺寸
+//   · launch 的 about:blank 起始页接管为预备页，首个 openPage 消费它
 // ============================================================
 
 import * as fs from 'node:fs';
@@ -74,7 +49,7 @@ export interface BrowserRowOptions {
   agentId?: string;
   /**
    * 外接浏览器 ws 端点直连（endpoint 模式基线；也是测试注入 fake endpoint 的通道
-   * ——替换真实拉起）。与 executablePath 互斥；给出时不再 spawn 浏览器。
+   * ——替换真实拉起）。与 executablePath 互斥；给出时不 spawn 浏览器。
    */
   cdpEndpoint?: string;
 
@@ -86,9 +61,9 @@ export interface BrowserRowOptions {
   idleTimeoutMs?: number;
   /** 数据根显式覆盖（profile/截图落位；缺省 workspace root → ./data——测试注入） */
   dataRoot?: string;
-  /** 按代一次性 profile（关闭即删，不留登录态）——测试 / 显式不留痕迹；缺省持久 login-<agentId>/（cr-1816） */
+  /** 按代一次性 profile（关闭即删，不留登录态）——测试 / 显式不留痕迹；缺省持久 login-<agentId>/ */
   ephemeral?: boolean;
-  /** 有界面（缺省无界面——人要登录时经 `login` 动作显式开窗，cr-1816） */
+/** 有界面（缺省无界面——人要登录时经 `login` 动作显式开窗） */
   headful?: boolean;
 
   /** UA / locale / timezone 覆盖（缺省真实 UA 探测） */
@@ -124,15 +99,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LOGIN_HINT = '窗口已打开——请用户在浏览器窗口完成登录；登录后调用 browser background 回到后台继续';
 
 /**
- * open 动作的地址归一（cr-1712 2026-12-12；执行面与 risk 自评共用单源）：
+ * open 动作的地址归一（执行面与 risk 自评共用单源）：
  *   · 显式协议原样透传，限 http/https/file——file 是本地页面（自产 HTML 的
  *     预览/截图）。其余协议拒绝：data: / javascript: 可在 observe 档执行
  *     脚本（绕过 eval 的 inject 层级），chrome: 等特权页同理；
  *   · Windows 盘符路径（C:\x.html / C:/x.html）不是协议——按地址栏语义转
  *     file URL；
  *   · 主机:端口（localhost:3000）不是协议、其余裸主机/路径——补 https。
- * 旧判定只认 http(s)、其余一律加前缀：file:///C:/x.html 被改写成
- * https://file:///C:/x.html → 主机 file 解析失败，落 DNS 错误页。
  * @throws 带协议冒号却不属上述形态（白名单外协议）
  */
 export function resolveOpenUrl(raw: string): string {
@@ -165,7 +138,7 @@ export interface ConnectionPlan {
   /** endpoint 模式的浏览器级 ws 地址（其余模式为空串） */
   endpoint: string;
   /** 有界面：设置 headless（布尔，取反）> 行 options 显式 headful > 缺省无界面。
-   * 登录态是磁盘上的 login-<agentId>/ profile，不依赖窗口在场；人要登录时经 `login` 动作显式开窗（cr-1816）。 */
+   * 登录态是磁盘上的 login-<agentId>/ profile，不依赖窗口在场；人要登录时经 `login` 动作显式开窗。 */
   headful: boolean;
 
   /** 设置值非法的告警（调用方落日志；fail-soft 回落基线） */
@@ -176,7 +149,7 @@ function recordOf(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 }
 
-/** profile（cr-1798）已退役为 launch 的别名（cr-1816）——行 options / 设置两处读到即归一并告警 */
+/** profile 只是 launch 的别名——行 options / 设置两处读到即归一并告警 */
 const PROFILE_WARN = '[browser] 连接模式 profile 已并入 launch（登录态持久目录缺省化），按 launch 处理';
 
 /**
@@ -203,7 +176,7 @@ export function resolveConnection(
   }
   const endpoint = typeof s.endpoint === 'string' && s.endpoint.trim() ? s.endpoint.trim() : options.cdpEndpoint ?? '';
   // 窗口形态：forcedHeadful > 设置 browser.headless（布尔取反）> 行 options 显式 headful > 缺省无界面
-  //（cr-1816：登录态在磁盘 login-<agentId>/ 不依赖窗口；人要登录经 `login` 动作显式开窗）；非布尔设置值回落并告警
+//（登录态在磁盘 login-<agentId>/ 不依赖窗口；人要登录经 `login` 动作显式开窗）；非布尔设置值回落并告警
   let headful = forcedHeadful ?? options.headful ?? false;
   if (s.headless !== undefined) {
     if (typeof s.headless === 'boolean') headful = !s.headless;
@@ -229,7 +202,7 @@ export class BrowserService extends Service {
   private loginHold = false;
   /** 本次 boot 强制的窗口形态（login / background 重拉用；缺省按连接计划） */
   private forcedHeadful?: boolean;
-  /** 本代是否有界面（login 窗口 / 设置 headless=false）：页面跟随窗口尺寸，不套仿真视口（cr-1954） */
+  /** 本代是否有界面（login 窗口 / 设置 headless=false）：页面跟随窗口尺寸，不套仿真视口 */
   private headful = false;
   /** 外接端点基线（cdpEndpoint 配置：endpoint 模式 / 测试注入 fake endpoint） */
   private endpointOverride?: string;
@@ -240,23 +213,23 @@ export class BrowserService extends Service {
 
   /** 数据根（profile/截图落位）——workspace root → ./data（或 options.dataRoot） */
   private dataRoot?: string;
-  /** 本代浏览器的专属 profile 目录（cr-1707）；null = 本代未开目录或已回收 */
+  /** 本代浏览器的专属 profile 目录；null = 本代未开目录或已回收 */
   private profileHome: string | null = null;
   private launched: LaunchedBrowser | null = null;
-  /** 本代浏览器主进程 pid（cr-1738：关闭的确认与强制都认它——launch 返回的
-   *  ChildProcess 在 Windows 上是即退的启动器，杀不到真浏览器；注入端点时缺省） */
+/** 本代浏览器主进程 pid（关闭的确认与强制都认它——launch 返回的 ChildProcess
+   *  在 Windows 上是即退的启动器，杀不到真浏览器；注入端点时缺省） */
   private browserPid: number | undefined;
   private client: CdpClient | null = null;
   /** 全部已附着页面（targetId → 会话）：自己开的 + 弹窗跟随的 + tabs select 附着的 */
   private pages = new Map<string, CdpPage>();
   /** flat session → 页面（ws 事件按 sessionId 路由） */
   private sessions = new Map<string, CdpPage>();
-  /** 本代由我们打开的 target（createTarget / 我们的页面打开的弹窗 / 收编的起始页）——外接 teardown 只收这些 */
+/** 本代由我们打开的 target（createTarget / 我们的页面打开的弹窗 / 接管的起始页）——外接 teardown 只收这些 */
   private createdTargets = new Set<string>();
-  /** 预备页（cr-2037）：收编的 about:blank 起始页——首个 openPage 消费它而不是再 createTarget；页面销毁即失效 */
+/** 预备页：接管的 about:blank 起始页——首个 openPage 消费它而不是再 createTarget；页面销毁即失效 */
   private spare: CdpPage | null = null;
   /** 会话 → 该会话驱动的标签页栈（末项 = 活动页）。一壳一实例但多会话并行调用：
-   *  页面与元素索引按会话隔离（cr-1813；旧实现单 page + 服务级索引互相覆盖） */
+*  页面与元素索引按会话隔离（单 page + 服务级索引会让并行会话互相覆盖） */
   private convTabs = new Map<string, string[]>();
   /** 最近一次调用的会话（risk 面的 currentOrigin 读它的活动页） */
   private lastCid: string | undefined;
@@ -271,7 +244,7 @@ export class BrowserService extends Service {
   private isMacPlatform: boolean | undefined;
 
   private bootPromise: Promise<void> | null = null;
-  /** 最近一次 teardown（cr-1250：boot 开新代前 await 落定——句柄释放竞态） */
+/** 最近一次 teardown（boot 开新代前 await 落定——句柄释放竞态） */
   private teardownPromise: Promise<void> = Promise.resolve();
   private generation = 0;
   /** 动作级互斥锁（导航/快照原子性——多会话共享一个浏览器） */
@@ -322,7 +295,7 @@ export class BrowserService extends Service {
 
   // ── risk 面读口（index.ts 的 risk 自评用；纯读，不拉起浏览器） ──
 
-  /** 当前连接计划是否携带登录态：launch / endpoint 都可能（持久 login-<agentId>/ 缺省开启，cr-1816）；
+/** 当前连接计划是否携带登录态：launch / endpoint 都可能（持久 login-<agentId>/ 缺省开启）；
    *  ephemeral（测试 / 不留痕迹）才无登录态可言 */
   carriesIdentity(): boolean {
     return !this.optionEphemeral;
@@ -356,12 +329,12 @@ export class BrowserService extends Service {
 
   private async doBoot(conversationId?: string): Promise<void> {
     const conn = this.connection(conversationId);
-    // 上一代清理落定后再开新代（cr-1250）：idle 回收/失败 teardown 是异步
+    // 上一代清理落定后再开新代：idle 回收/失败 teardown 是异步
     // 清理，不等即「上代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     await this.teardownPromise;
     this.ownsBrowser = conn.mode !== 'endpoint';
     this.headful = conn.headful;
-    // 登录态目录缺省持久（cr-1816）：launch 落 login-<agentId>/，跨会话 / 跨重启复用；
+    // 登录态目录缺省持久：launch 落 login-<agentId>/，跨会话 / 跨重启复用；
     // 按代一次性目录（p-<pid>-<n>）只在行 options 显式 ephemeral 时用（测试 / 不留痕迹）
     this.persistProfile = conn.mode !== 'endpoint' && !this.optionEphemeral;
     if (conn.mode === 'endpoint') {
@@ -375,10 +348,10 @@ export class BrowserService extends Service {
       });
       this.launched = { child: null, webSocketDebuggerUrl: conn.endpoint };
     } else {
-      // 每代浏览器一个专属 profile 目录（cr-1707 / ISSUE-47）：目录与生命周期
-      // 所有者一一对应，别的壳持有什么都与本代无关——boot 开路不再清空共享
-      // 目录。家目录（browser-profile/）下已无拥有者的遗留目录（硬退壳的
-      // 孤儿浏览器 + profile）先行回收；持久登录目录（login-*）不在按代回收之列。
+      // 每代浏览器一个专属 profile 目录：目录与生命周期所有者一一对应，别的壳
+      // 持有什么都与本代无关——boot 不清空共享目录。家目录（browser-profile/）
+      // 下已无拥有者的遗留目录（硬退壳的孤儿浏览器 + profile）先行回收；持久
+      // 登录目录（login-*）不在按代回收之列。
       const profileRoot = path.join(this.root(), 'browser-profile');
       fs.mkdirSync(profileRoot, { recursive: true });
       await sweepStaleProfiles(profileRoot, { logger: this.ctx.logger });
@@ -405,11 +378,11 @@ export class BrowserService extends Service {
     // 新 page target 自动附着（弹窗 / 外接浏览器里用户新开的标签页）——waitForDebuggerOnStart
     // 关：页面照常起跑；waitingForDebugger 仍为真的 target 在 adoptPage 放行。
     // 窗口期（creating>0）：setAutoAttach 对既有 page 的会话先进 deferred——我们自己拉起的
-    // 浏览器先把起始页收编为预备页（cr-2037，adoptStartupPage），其余由 flushDeferred 照旧附着
+// 浏览器先把起始页接管为预备页（adoptStartupPage），其余由 flushDeferred 照旧附着
     this.creating++;
     try {
       await this.client.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-      if (this.launched.child) await this.adoptStartupPage(); // 复用在役浏览器（child=null）不收编
+      if (this.launched.child) await this.adoptStartupPage(); // 复用在役浏览器（child=null）不接管
     } finally {
       this.creating--;
       if (this.creating === 0) this.flushDeferred();
@@ -418,8 +391,8 @@ export class BrowserService extends Service {
 
   /**
    * 连接计划：use-time 软取 agents 服务（per-Agent 设置 settings.browser 覆盖行 options 基线）。
-   * cr-1812：工作区层——settingsOf 第三参 = 发起本次拉起的会话键（W 层只在冷启动
-   * 那一刻进链；运行中的一代不中途切换，见 browser-connection-modes §3.1 生效时机）。
+   * 工作区层——settingsOf 第三参 = 发起本次拉起的会话键（W 层只在冷启动那一刻
+   * 进链；运行中的一代不中途切换，见 browser-connection-modes §3.1 生效时机）。
    */
   private connection(conversationId?: string): ConnectionPlan {
     const agents = this.ctx.get('agents', false) as
@@ -443,7 +416,7 @@ export class BrowserService extends Service {
       userAgent: this.launchCfg.userAgent,
       locale: this.launchCfg.locale ?? 'zh-CN',
       timezone: this.launchCfg.timezone ?? 'Asia/Shanghai',
-      // 有界面窗口不套仿真视口（cr-1954）：页面跟随窗口尺寸——login 交接窗里用户拉大
+      // 有界面窗口不套仿真视口：页面跟随窗口尺寸——login 交接窗里用户拉大
       // 缩小窗口，页面要跟着重排；缺省（无界面）仍按 DEFAULT_VIEWPORT 起，resize 可改
       ...(this.headful ? { viewport: null } : {}),
     };
@@ -463,7 +436,7 @@ export class BrowserService extends Service {
           const info = ev.params.targetInfo as CdpTargetInfo | undefined;
           const sessionId = String(ev.params.sessionId ?? '');
           if (!info || info.type !== 'page' || !sessionId) return;
-          // cr-1954：恒先放行。Edge 对浏览器级 auto-attach 的新 target（window.open 弹窗尤甚）
+          // 恒先放行。Edge 对浏览器级 auto-attach 的新 target（window.open 弹窗尤甚）
           // 会扣住等 Runtime.runIfWaitingForDebugger——即便 setAutoAttach 传了 waitForDebuggerOnStart:false、
           // 事件也回报 waitingForDebugger:false。不放行 = 弹窗停在 about:blank、opener 的 window.open
           // 同步调用永不返回（同渲染进程整页冻结，click / eval 一起超时）。非等待态下本命令是 no-op
@@ -494,7 +467,7 @@ export class BrowserService extends Service {
       // 意外断线：世代推进 + 清状态（下次调用重新 boot——拒绝式收束）。
       // 只认自己这一代：reboot 的 teardown 先置 this.client = null、done 体再关旧 ws，
       // 而 reboot 的 boot 已把 this.client 换成新一代——close 事件迟到时不比对就会
-      // 把刚起来的新一代 teardown 掉（cr-1954 实锤：background 后报「会话不可用」）
+// 把刚起来的新一代 teardown 掉（迟到的 close 事件 → background 后报「会话不可用」）
       if (this.client === client && this.launched) {
         this.generation++;
         void this.teardown();
@@ -504,10 +477,10 @@ export class BrowserService extends Service {
 
   private teardown(): Promise<void> {
     this.clearIdleTimer();
-    // 关闭协议（cr-1738）：Browser.close → 等主进程退出 → 宽限内未退则核验
+    // 关闭协议：Browser.close → 等主进程退出 → 宽限内未退则核验
     // 身份后树杀。启动器 child 在 Windows 上是即退的（exitCode=0），killTree
     // 够不到真浏览器——认 browserPid 才等得到句柄释放、也才杀得到。
-    // cr-1250：清理链记账（teardownPromise）——boot 开新代前 await 落定，
+    // 清理链记账（teardownPromise）——boot 开新代前 await 落定，
     // 防「上一代句柄未释放 × 本代 sweep 回收其目录」竞态（Windows EPERM）
     const client = this.client;
     const ownsBrowser = this.ownsBrowser;
@@ -575,8 +548,8 @@ export class BrowserService extends Service {
 
   /**
    * 互斥锁内执行动作（导航/快照原子性）。在途动作不算空闲：空闲计时从最后一个
-   * 动作落定起算——此前在动作开始前 arm，动作耗时超过 idleMs 即被回收撕断在途
-   * CDP 命令（cr-1916 实锤：满载下用例 200ms 回收撕断 open）
+   * 动作落定起算——动作开始前 arm 会在耗时超过 idleMs 时回收撕断在途 CDP 命令
+   * （满载下 200ms 回收即可撕断 open）
    */
   private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
     this.inflight++;
@@ -602,7 +575,7 @@ export class BrowserService extends Service {
     return this.pageOf(cid) ?? this.openPage(cid);
   }
 
-  /** 会话新开标签页并登记为活动页：优先消费预备页（收编的起始页，cr-2037），没有才 createTarget 自建（about:blank） */
+/** 会话新开标签页并登记为活动页：优先消费预备页（接管的起始页），没有才 createTarget 自建（about:blank） */
   private async openPage(cid: string): Promise<CdpPage> {
     const client = this.client;
     if (!client || client.closed) throw new Error('browser 会话不可用（启动失败）');
@@ -637,7 +610,7 @@ export class BrowserService extends Service {
     if (!client || client.closed || this.pages.has(info.targetId)) return;
     this.adopting.add(info.targetId);
     try {
-      // 恒放行（cr-1954，见 wireEvents）：事件回报的 waitingForDebugger 不可信，非等待态下是 no-op
+// 恒放行（见 wireEvents）：事件回报的 waitingForDebugger 不可信，非等待态下是 no-op
       await client.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => undefined);
       // 弹窗按本服务视口策略附着（与自建页一致）；用户已开的标签页不覆盖视口（tabs select 路径）
       const ours = info.openerId !== undefined && this.createdTargets.has(info.openerId);
@@ -671,11 +644,11 @@ export class BrowserService extends Service {
   }
 
   /**
-   * 收编起始页（cr-2037）：launch 拉起的浏览器自带一个 about:blank 起始页——不是工作页，
+   * 接管起始页：launch 拉起的浏览器自带一个 about:blank 起始页——不是工作页，
    * 但白挂一个页签 + 渲染进程（有界面 login 窗口里就是那个多出来的空白页签）。从延后的
    * auto-attach 会话里认出它（page / about:blank / 无 opener），按自建页同款视口附着、登记
    * 为我方页与预备页。附着失败 = 良定义降级（本代照旧自建，起始页留着）：它是省资源的
-   * 优化，不该把 boot 拖失败。复用在役浏览器（reuse——child 为 null）不收编：页签归上一代 / 用户
+   * 优化，不该把 boot 拖失败。复用在役浏览器（reuse——child 为 null）不接管：页签归上一代 / 用户
    */
   private async adoptStartupPage(): Promise<void> {
     const i = this.deferred.findIndex(({ info }) => info.type === 'page' && info.url === 'about:blank' && info.openerId === undefined);
@@ -752,7 +725,7 @@ export class BrowserService extends Service {
     }
     if (action === 'open' && !(typeof args.url === 'string' && args.url.trim())) throw new Error('open 需要 url（目标地址）');
     // open / login 的地址归一先于 boot：协议不被支持时不必为此拉起浏览器
-    //（login 可省略 url——沿用当前页，cr-1954；空白串不归一，否则 'https://' 空主机落 DNS 错误页）
+//（login 可省略 url——沿用当前页；空白串不归一，否则 'https://' 空主机落 DNS 错误页）
     if ((action === 'open' || action === 'login') && typeof args.url === 'string' && args.url.trim()) {
       args = { ...args, url: resolveOpenUrl(args.url) };
     }
@@ -778,11 +751,11 @@ export class BrowserService extends Service {
   }
 
   /**
-   * login / background（cr-1816）：换窗口形态。
+   * login / background：换窗口形态。
    *   · login：以有界面重拉（登录态目录不变——login-<agentId>/），按快照恢复各会话页面、发起会话
-   *     导航到 url（省略 = 沿用当前页，cr-1954），置交接态（挂起空闲回收）；返回后 Agent 告诉用户
-   *     「窗口已开，登录后告诉我」并结束回合。本代已是有界面时不重拉（cr-1954：重拉 = 整窗重开、
-   *     页面状态全丢，用户看到的是重新加载后的站点首页）——原窗原页切到前台，仅按需导航
+   *     导航到 url（省略 = 沿用当前页），置交接态（挂起空闲回收）；返回后 Agent 告诉用户
+   *     「窗口已开，登录后告诉我」并结束回合。本代已是有界面时不重拉（重拉 = 整窗重开、
+   *     页面状态全丢）——原窗原页切到前台，仅按需导航
    *   · background：确认 cookie 落盘（Chrome 写盘有延迟——Network.getAllCookies 触发 flush 后再等一拍），
    *     以无界面重拉，恢复各会话活动页的 URL
    * endpoint 模式下两者都无意义（浏览器由用户保持打开）→ 如实报错。
@@ -859,7 +832,7 @@ export class BrowserService extends Service {
     await this.client?.send('Target.activateTarget', { targetId: page.targetId }).catch(() => undefined);
   }
 
-  /** 以指定窗口形态重拉浏览器（登录态目录不变；会话页栈清空，由调用方恢复 URL）。cid 同冷启动进 W 层（cr-1812） */
+  /** 以指定窗口形态重拉浏览器（登录态目录不变；会话页栈清空，由调用方恢复 URL）。cid 同冷启动进 W 层 */
   private async reboot(options: { headful: boolean }, cid: string): Promise<void> {
     await this.teardown();
     this.forcedHeadful = options.headful;
@@ -941,7 +914,7 @@ export class BrowserService extends Service {
     return this.isMacPlatform;
   }
 
-  /** 可达性判定：不可见 / 禁用 / 被遮挡即拒（force 跳过禁用与遮挡）——不再假成功 */
+  /** 可达性判定：不可见 / 禁用 / 被遮挡即拒（force 跳过禁用与遮挡），不误报成功 */
   private assertReachable(m: ElementLocate, desc: string, args: Record<string, unknown>): void {
     if (!m.visible) throw new Error(`目标不可见（display:none / visibility:hidden / 零尺寸）: ${desc}`);
     if (m.disabled && args.force !== true) throw new Error(`目标已禁用（disabled）: ${desc}`);
@@ -1127,12 +1100,12 @@ export class BrowserService extends Service {
       }
       case 'resize': {
         // 只改自建标签页的视口（attach 时即按仿真视口起）；tabs select 附着的用户标签页
-        // 不动——那是用户窗口的渲染（attach 传 viewport:null 的同一裁决，cr-1831）
+// 不动——那是用户窗口的渲染（attach 传 viewport:null 的同一裁决）
         if (!this.createdTargets.has(page.targetId)) {
           throw new Error('resize 只对 browser 自建的标签页生效（tabs select 附着的用户标签页不改视口）——用 open 新开标签页再 resize');
         }
         const mobile = args.mobile === true;
-        // 有界面窗口的缺省 = 页面跟随窗口尺寸（cr-1954）：不带参数即回到该态，而非 1280×720 仿真
+        // 有界面窗口的缺省 = 页面跟随窗口尺寸：不带参数即回到该态，而非 1280×720 仿真
         if (this.headful && args.width === undefined && args.height === undefined) {
           await page.clearViewport();
           this.lastElements.delete(cid);
@@ -1193,7 +1166,7 @@ export class BrowserService extends Service {
           out.console = entries.map((e) => ({ seq: e.seq, level: e.level, kind: e.kind, text: e.text.slice(0, 400) }));
         }
         if (kind === 'all' || kind === 'network') {
-          // requestId 必带（cr-1813：此前缺它，response_body 无从调用）；type 供筛 XHR/Fetch
+// requestId 必带（response_body 靠它取响应体）；type 供筛 XHR/Fetch
           out.network = page.netEntries(since).map((e) => ({
             seq: e.seq, requestId: e.requestId, type: e.resourceType, method: e.method, url: e.url.slice(0, 200), status: e.status,
             state: e.state, ...(e.durationMs !== undefined ? { durationMs: e.durationMs } : {}),
@@ -1258,10 +1231,10 @@ export class BrowserService extends Service {
         return { ok: true, output: { ...r, ...(withElements ? await this.followElements(page, cid) : {}) } };
       }
       case 'eval': {
-        // 结果保留 JSON 类型（数字/布尔/对象直出，不再字符串化——2026-10-09
-        // 复盘：双重 stringify 迫使消费方手工 Number() 解包）。function/Promise
-        // 误用在 evalExpr 层报可读错误（RemoteObject type/subtype 信号）；
-        // awaitPromise 缺省开（cr-1813）——async IIFE 结果不再静默成 {}
+        // 结果保留 JSON 类型（数字/布尔/对象直出——双重 stringify 会迫使消费方
+        // 手工 Number() 解包）。function/Promise 误用在 evalExpr 层报可读错误
+        // （RemoteObject type/subtype 信号）；awaitPromise 缺省开——async IIFE
+        // 结果不会静默成 {}
         let r: { value: unknown };
         try {
           r = await page.evalExpr(str('js'), true);

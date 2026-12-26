@@ -1,5 +1,5 @@
 // ============================================================
-// orchestrator-events.test.ts —— 壳拉起系统事件（cr-1182）
+// orchestrator-events.test.ts —— 壳拉起系统事件
 //
 // 锁定形态：shell-start 挂在 onAdopted（不是 ensureAgent 的 spawn 点）——
 // restart_shell（exit 42）/ 崩溃重拉走 warden 内部 respawn 链，只有 adopted
@@ -50,8 +50,8 @@ function shellOf(shells: FakeShell[]): FakeShell {
   return s;
 }
 
-describe('壳拉起系统事件（cr-1182 批1）', () => {
-  it('首拉落一条 shell-start（归属位 = agentId；他人不可见；载荷带本代 pid——cr-1649）', async () => {
+describe('壳拉起系统事件', () => {
+  it('首拉落一条 shell-start（归属位 = agentId；他人不可见；载荷带本代 pid）', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const shells: FakeShell[] = [];
     const orch = createOrchestrator({
@@ -87,7 +87,7 @@ describe('壳拉起系统事件（cr-1182 批1）', () => {
       // 覆盖率断言：respawn 形态至少再落一条（不是只认 ensureAgent 的 spawn 点）
       expect(events.length).toBeGreaterThanOrEqual(2);
       expect(events.every((e) => e.agentId === 'beta')).toBe(true);
-      // 回调路径（未来 adoption）同样带 pid——每条事件对应各自那一代壳（cr-1649）
+      // 回调路径（未来 adoption）同样带 pid——每条事件对应各自那一代壳
       expect(events.map((e) => e.payload?.pid)).toEqual(shells.map((s) => s.pid));
     } finally {
       orch.close();
@@ -95,9 +95,9 @@ describe('壳拉起系统事件（cr-1182 批1）', () => {
   }, 20_000);
 });
 
-// cr-1984：监护事件下沉口——宿主 boot 接 ctx.emit('host/supervise-event')，ac-alerts 告警源
+// 监护事件下沉口——宿主 boot 接 ctx.emit('host/supervise-event')，ac-alerts 告警源
 // （壳崩溃 / 判死）消费。缺席 = 事件只留在句柄 superviseEvents 数组（既有诊断面不变）。
-describe('监护事件下沉口（cr-1984）', () => {
+describe('监护事件下沉口', () => {
   it('onSuperviseEvent 逐条透传 adopted / shell-exit / respawned；缺席时不抛', async () => {
     const po = new PostOffice({ dataRoot: ROOT });
     const shells: FakeShell[] = [];
