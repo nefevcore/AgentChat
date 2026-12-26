@@ -1,6 +1,6 @@
 {
- "scannedHead": "86b540db411a9ce17d097e7e0aadc03fa6151215",
- "generatedAt": "2026-12-26T11:34:26.989Z",
+ "scannedHead": "d0f67c2ce26c377c67950158251ca9fcb1a72fb8",
+ "generatedAt": "2026-12-26T11:53:32.947Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15769,6 +15769,23 @@
     "sha": "a6574072295cb16cf6fbe3c7143c1c6e765e41ab",
     "date": "2026-12-26",
     "subject": "chore(cr): 投影同步（cr-2038..cr-2041）"
+   },
+   {
+    "sha": "3817b254cdb4068d1f92efeb5c46fcc3302e9e7d",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-2041）"
+   }
+  ],
+  "2042": [
+   {
+    "sha": "d0f67c2ce26c377c67950158251ca9fcb1a72fb8",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2042"
+   },
+   {
+    "sha": "b24de5476635db5ed6a8f05dbbc6ff073a95ae53",
+    "date": "2026-12-26",
+    "subject": "feat(webui): cr-2042 KV 走势弹窗 hover 弹层分层——单行五事（步号 / 率 / 未命中 / 时间 / 间隔）改三层卡片：标题「步 # · 第 N 轮」/ 全量 · 命中〔含率，<50% 冷启动步转 err 墨〕· 未命中 / 时间 · 距上一步；补此前缺席的全量（fmtTokenCount 同口径）；间隔 < 1 分按秒（新 fmtGapShort，原取整成「0 分」）。kit Tooltip 增 #content 具名插槽（text 仍必填——显隐 / 文案变化重定位的驱动位，兼回退；弹层 nowrap 不改、插槽根自置 normal）。真渲染用例 + fmtGapShort 用例；设计档 compaction-v2-redesign 展示面行追记。详情 cr/logs/cr-2042.md"
    }
   ]
  }
