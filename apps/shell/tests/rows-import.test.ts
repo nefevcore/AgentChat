@@ -1,11 +1,11 @@
 // ============================================================
-// M8.1 第一批 + 第二批行导入装配验收（cr-519/520）
+// 行导入装配
 //
-// 验收面：① cordis 装配通道（Context + IMPORTED_ROWS + 垫片行）真拉起
+// 覆盖：① cordis 装配通道（Context + IMPORTED_ROWS + 垫片行）真拉起
 // 主线沿用行；② 装配链效果可观测（persona/system-prompt 经 loop/before-run
 // 注入 system）；③ dispose 收割零悬挂；④ 数据根行 options 显式注入
 //（config/memory/skill root = sandbox 独立目录）。
-// 第二批追加：⑤ 模型编排 3 行服务真到位（ctx.llm / ctx.agentLoop）；
+// ⑤ 模型编排 3 行服务真到位（ctx.llm / ctx.agentLoop）；
 // ⑥ 工具面行工具真注册（fs_read/glob/math/web_search/adt_* 抽样）；
 // ⑦ credentials 垫片数据根直读（加密往返 + resolve 链）。
 // ============================================================
@@ -25,7 +25,7 @@ const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'app
 beforeEach(() => {
   fs.mkdirSync(ROOT, { recursive: true });
   // v3 播种经 writeAgentConfig（定义拷贝面读数据根 row-catalog.json——
-  // cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud）
+  // boot 对 config.json-only 形态 fail-loud）
   fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -35,18 +35,18 @@ function seedAgent(agentId: string, cfg: { rows?: AgentConfig['rows']; settings?
   writeAgentConfig(ROOT, { id: agentId, model: 'mock', ...cfg });
 }
 
-describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
+describe('行集收敛：cordis 装配通道', () => {
   it('boot 真装配沿用行（tools/persona/memory/goal…经 ctx.plugin 激活）+ dispose 零悬挂', async () => {
     seedAgent('alpha');
     const boot = await bootShell(
       { dataRoot: ROOT, agentId: 'alpha', catalogFile: CATALOG },
     );
     try {
-      // cr-1129 批4：节拍面 = boot-progress.json（stdout 信号退役）
+      // 节拍面 = boot-progress.json
       const progress = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'boot-progress.json'), 'utf-8'));
       expect(progress.bootId).toBe(boot.lockInfo.bootId);
       expect(typeof progress.rows).toBe('number');
-      // 缺省行集 = 基础壳行集（非捆绑行全量）——第一批导入行在内
+      // 缺省行集 = 基础壳行集（非捆绑行全量）
       expect(boot.rowset.rowIds).toContain('tools');
       expect(boot.rowset.rowIds).toContain('persona');
       // 真装配验证：ctx 上 tools 服务可用（主线 ToolsService 激活）
@@ -66,9 +66,8 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       const agents = boot.ctx.get('agents') as { settingsOf(id: string, name: string): unknown } | undefined;
       expect(agents).toBeDefined();
       expect(agents!.settingsOf('beta', 'persona')).toMatchObject({ text: '你是测试人格' });
-      // cr-881 段注册制：persona 行 = PERSONA 段（run() 入口组装），
-      // before-run 事件不再承载提示词装配——经 assemblePreview 观测（与
-      // run() 入口同源的组装面）
+      // 段注册制：persona 行 = PERSONA 段（run() 入口组装）——
+      // 经 assemblePreview 观测（与 run() 入口同源的组装面）
       const loop = boot.ctx.get('agentLoop') as {
         assemblePreview(req: { agent?: string; model: string; messages: unknown[] }): string | undefined;
       };
@@ -80,7 +79,7 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
     }
   }, 20_000);
 
-  it('第二批：模型编排 3 行服务到位 + 工具面行真注册 + credentials 垫片直读', async () => {
+  it('模型编排 3 行服务到位 + 工具面行真注册 + credentials 垫片直读', async () => {
     seedAgent('gamma');
     // credentials 垫片消费链预置：__global__ 级 github 条目（加密往返）
     const credDir = path.join(ROOT, 'credentials');
@@ -102,10 +101,9 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       const names = tools.list().map((t) => t.name);
       expect(names).toContain('math'); // math 行（非 bundle 基础行）
       expect(names).toContain('web_search'); // web-tools 行
-      expect(names).toContain('browser'); // browser 行（缺省面含全部能力行——cr-1717 起独立插件 ac-browser）
-      expect(names).not.toContain('submit_issue'); // issue-tools 行已退役（cr-1793）
-      // rows 缺省 = 全部能力行（cr-1022 批3 写侧单源——旧差量语义只在
-      // migrate 工具里；sap-adt 在缺省面）
+      expect(names).toContain('browser'); // browser 行（缺省面含全部能力行——独立插件 ac-browser）
+      expect(names).not.toContain('submit_issue'); // issue-tools 不在缺省面
+      // rows 缺省 = 全部能力行（写侧单源；sap-adt 在缺省面）
       expect(names.some((n) => n.startsWith('adt_'))).toBe(true);
       // 点名裁剪面下一用例验证（不进即不装）
       // ③ credentials 垫片：resolve 链（Agent 级缺席 → 全局级回落）
@@ -116,9 +114,9 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
     }
   }, 20_000);
 
-  it('第二批：能力行点名面（fs 族 + shell-tools）装配 + 伴生行 + 主体指纹盖住新行集', async () => {
+  it('能力行点名面（fs 族 + shell-tools）装配 + 伴生行 + 主体指纹盖住新行集', async () => {
     // 点名裁剪（正清单定义拷贝）：fs 族 + shell-tools（骨架恒在；requires
-    // 完备性校验——捆绑词 fs/infra 已退役，行 id 直读）
+    // 完备性校验——行 id 直读）
     seedAgent('delta', { rows: { include: ['fs-tools', 'fs-search', 'str-replace-editor', 'shell-tools'] } });
     const boot = await bootShell(
       { dataRoot: ROOT, agentId: 'delta', catalogFile: CATALOG },
@@ -133,11 +131,10 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
       expect(boot.rowset.rowIds).toContain('shell-tools');
       expect(boot.rowset.rowIds).toContain('jobs'); // 骨架行恒在集（tools/jobs）
       expect(names).not.toContain('run_code'); // B−T：未点名的能力行出局
-      expect(boot.ctx.get('fileSnapshots', false)).toBeDefined(); // 骨架行（cr-1653 转正——原 fs-tools 伴生）
+      expect(boot.ctx.get('fileSnapshots', false)).toBeDefined(); // 骨架行 file-snapshots
       expect(boot.ctx.get('fileVersions', false)).toBeDefined();
       expect(boot.rowset.rowIds).toContain('file-snapshots');
-      // 主体指纹：菜单内全部有 path 行入指纹（cr-1022 批2 path 单包根——
-      // packs 数组退役；伴生根随 cr-1653 转正并入行本身）
+      // 主体指纹：菜单内全部有 path 行入指纹（path 单包根；伴生根并入行本身）
       const fpRows = boot.rowset.rows.filter((r) => r.path !== undefined);
       const fsRow = fpRows.find((r) => r.id === 'fs-tools');
       expect(typeof fsRow!.path).toBe('string');
@@ -147,9 +144,9 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
     }
   }, 20_000);
 
-  it('cr-1717：web-tools 与 browser 各为独立插件——行在菜单才是开关', async () => {
-    // 此前两行同包共享一个插件（按插件引用去重）：只装 web-tools 行也带出
-    // browser 工具，「行未装备」不构成开关。拆行后逐行可观测。
+  it('web-tools 与 browser 各为独立插件——行在菜单才是开关', async () => {
+    // web-tools 与 browser 各为独立插件：行在菜单才是开关——若同包共享插件
+    //（按插件引用去重），只装 web-tools 行也会带出 browser 工具。
     const namesOf = (b: { ctx: { get(key: string, strict?: boolean): unknown } }) =>
       (b.ctx.get('tools') as { list(): Array<{ name: string }> }).list().map((t) => t.name);
     seedAgent('zeta', { rows: { include: ['web-tools'] } });
@@ -175,7 +172,7 @@ describe('M8.1 行集收敛第一批：cordis 装配通道', () => {
   }, 40_000);
 });
 
-describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools；convSettings 归垫片）', () => {
+describe('依赖链行装配（jobs/shell-tools/harness-tools；convSettings 归垫片）', () => {
   it('三行真装配 + 行集闭包自动补依赖（点名 shell-tools/harness-tools → tools/jobs 并入）', async () => {
     seedAgent('eps', { rows: { include: ['shell-tools', 'harness-tools'] } });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'eps', catalogFile: CATALOG });
@@ -184,13 +181,13 @@ describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools�
       for (const id of ['tools', 'jobs', 'shell-tools', 'harness-tools']) {
         expect(boot.rowset.rowIds, id + ' 应经闭包/点名在集').toContain(id);
       }
-      // conv-settings 已改树入宿主（cr-565）：壳侧服务由垫片提供（非行集行）
+      // conv-settings 归宿主：壳侧服务由垫片提供（非行集行）
       expect(boot.rowset.rowIds).not.toContain('conv-settings');
       expect(boot.ctx.get('jobs', false)).toBeDefined();
       const cs = boot.ctx.get('convSettings', false) as { listKeys(): Array<{ key: string }> };
       expect(cs).toBeDefined();
-      // harness-tools apply 真执行证据 = 工具注册面（cr-1094 整键退役后不再注册
-      // 会话键，见下方 run_harness 断言；cs 垫片本身仍须在场）
+      // harness-tools apply 真执行证据 = 工具注册面（见下方 run_harness 断言；
+      // cs 垫片本身仍须在场）
       // 工具面：平台命令工具 + job 管理 + harness 委托
       const tools = boot.ctx.get('tools') as { list(): Array<{ name: string }> };
       const names = tools.list().map((t) => t.name);
@@ -209,7 +206,7 @@ describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools�
       // 乱序装配：harness-tools 先行（tools 缺——convSettings 由垫片就位）→
       // PENDING；依赖行到位后 cordis notify 唤醒——await 排空后全部 ACTIVE。
       const shims = ctx.plugin(makeShimsRow(ROOT) as unknown as Plugin);
-      // cr-881：shell-tools 段注册面 inject ['agentLoop']——llm/loop 先行
+      // 段注册面：shell-tools inject ['agentLoop']——llm/loop 先行
       const l = ctx.plugin(IMPORTED_ROWS['llm']!);
       const lp = ctx.plugin(IMPORTED_ROWS['agent-loop']!);
       const h = ctx.plugin(IMPORTED_ROWS['harness-tools']!);
@@ -224,7 +221,7 @@ describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools�
       await Promise.all([t, j]);
       await Promise.all([h, s, t, j, l, lp]);
       for (const f of [shims, h, s, j, t, l, lp]) expect(f.state).toBe(FiberStates.ACTIVE);
-      // harness-tools apply 真执行证据 = 工具注册面（cr-1094：会话键注册已退役）
+      // harness-tools apply 真执行证据 = 工具注册面
       const toolsSvc = ctx.get('tools') as { list(): Array<{ name: string }> };
       expect(toolsSvc.list().map((t) => t.name)).toContain('run_harness');
     } finally {
@@ -234,7 +231,7 @@ describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools�
     }
   }, 20_000);
 
-  it('依赖完备性 fail-loud（cr-1022 批2）：行 requires 缺失 = boot 前拦截（骨架行恒装不可排除——旧 exclude 依赖行→PENDING 终检面退役，PENDING 契约由上一用例直测）', async () => {
+  it('依赖完备性 fail-loud：行 requires 缺失 = boot 前拦截（骨架行恒装不可排除；PENDING 契约由上一用例直测）', async () => {
     seedAgent('zet');
     const dir = path.join(ROOT, 'agents', 'zet');
     // v3 菜单片段点名行 + 缺失依赖（requires ⊆ 菜单——不进即不装，无自动注入）
@@ -249,7 +246,7 @@ describe('M8.1 第三批：依赖链行装配（jobs/shell-tools/harness-tools�
   }, 20_000);
 });
 
-describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-questions / bench）', () => {
+describe('交互承重与评测行（durable-interaction / ask-questions / bench）', () => {
   it('durable-interaction + ask-questions 真装配：服务到位 + jsonl 落盘指错数据根 + ask_questions 工具发起-作答闭环', async () => {
     seedAgent('eta', { rows: { include: ['ask-questions'] } });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'eta', catalogFile: CATALOG });
@@ -264,7 +261,7 @@ describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-
         get(id: string): { state: string } | undefined;
       };
       expect(svc).toBeDefined();
-      // 落盘锚定 agent 域（A8 per-agent 数据化 cr-528——jsonl 后端懒建目录，open 后才可见）
+      // 落盘锚定 agent 域（per-agent 数据化——jsonl 后端懒建目录，open 后才可见）
       const rec = svc.open({ key: 'a~b', kind: 'ask_questions', payload: { questions: [] }, owner: 'eta' });
       expect(rec.state).toBe('pending');
       expect(fs.existsSync(path.join(ROOT, 'agents', 'eta', 'interactions.jsonl'))).toBe(true);
@@ -278,7 +275,7 @@ describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-
     }
   }, 20_000);
 
-  it('M8.6 idle-exit 探针：durable pending 阻止收割，答毕且四面空闲 → 可收割', async () => {
+  it('idle-exit 探针：durable pending 阻止收割，答毕且四面空闲 → 可收割', async () => {
     seedAgent('eta', { rows: { include: ['ask-questions'] } });
     const { shellIsIdle } = await import('../boot.ts');
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'eta', catalogFile: CATALOG, mockProvider: true });
@@ -306,7 +303,7 @@ describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-
     }
   }, 20_000);
 
-  it('idle-exit 探针第 ⑤ 条（cr-1989）：archive 行报「待空闲压缩」→ 阻止收割；出窗 / 行缺席 / 不待压缩 → 原四条件结果', async () => {
+  it('idle-exit 探针第 ⑤ 条：archive 行报「待空闲压缩」→ 阻止收割；出窗 / 行缺席 / 不待压缩 → 原四条件结果', async () => {
     const { shellIsIdle } = await import('../boot.ts');
     seedAgent('idleProbe');
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'idleProbe', catalogFile: CATALOG, mockProvider: true });
@@ -364,7 +361,7 @@ describe('M8.1 第四批：交互承重与评测行（durable-interaction / ask-
   }, 30_000);
 });
 
-describe('M8.3 run 内 spawn 工具面（subagent 行 + 影子嵌套账本）', () => {
+describe('run 内 spawn 工具面（subagent 行 + 影子嵌套账本）', () => {
   it('subagent 行装配：工具在册 + ctx.subagents 软取（含 tools 闭包）', async () => {
     seedAgent('lamda', { rows: { include: ['subagent'] } });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'lamda', catalogFile: CATALOG });
@@ -373,7 +370,7 @@ describe('M8.3 run 内 spawn 工具面（subagent 行 + 影子嵌套账本）', 
         expect(boot.rowset.rowIds, id + ' 应经闭包/点名在集').toContain(id);
       }
       const tools = boot.ctx.get('tools') as { list(): Array<{ name: string }> };
-      // cr-1965：subagent 行的工具面拆四（旧名 subagent 不留）
+      // subagent 行的工具面拆四（旧名 subagent 不留）
       const names = tools.list().map((t) => t.name);
       expect(names).toEqual(expect.arrayContaining(['spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent']));
       expect(names).not.toContain('subagent');
@@ -381,7 +378,7 @@ describe('M8.3 run 内 spawn 工具面（subagent 行 + 影子嵌套账本）', 
     } finally { await boot.close(); }
   }, 20_000);
 
-  it('影子壳嵌套账本域：子壳 ledger 写 agents/<parent>/children/<child>/sessions/（D4 空间不变式）', async () => {
+  it('影子壳嵌套账本域：子壳 ledger 写 agents/<parent>/children/<child>/sessions/（空间不变式）', async () => {
     // 直接验证 LedgerService agentDirOverride 面（真子壳进程链归 e2e-subagent）
     const { makeLedgerRow } = await import('ac-ledger');
     const ctx = new Context();
@@ -406,7 +403,7 @@ describe('M8.3 run 内 spawn 工具面（subagent 行 + 影子嵌套账本）', 
   });
 });
 
-describe('M8.2 全量 loop 接线（conversation 域 + messaging-tools）', () => {
+describe('全量 loop 接线（conversation 域 + messaging-tools）', () => {
   it('messaging-tools 真装配：send_agent 工具在册 + deliver 方言叶闭环（注入会话真身）', async () => {
     seedAgent('iota', { rows: { include: ['messaging-tools'] } });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'iota', catalogFile: CATALOG });
@@ -439,9 +436,9 @@ describe('M8.2 全量 loop 接线（conversation 域 + messaging-tools）', () =
   }, 30_000);
 });
 
-describe('cr-593：agents 垫片词形展开（AgentConfig.rows 行 id → 工具名）', () => {
+describe('agents 垫片词形展开（AgentConfig.rows 行 id → 工具名）', () => {
   it('get()：行 id 按目录投影展开（保序去重）；对象形态 include/exclude 各自展开；无投影透传', async () => {
-    // cr-1036 批3：身份 fixture 走 v3 写口（mini shell 目录注入——定义拷贝面）
+    // 身份 fixture 走 v3 写口（mini shell 目录注入——定义拷贝面）
     const MINI_ROWS = ['fs-tools', 'shell-tools', 'subagent', 'math'].map((id) => ({ id, tree: 'shell' as const, zone: 'capability' as const }));
     writeAgentConfig(ROOT, {
       id: 'vocab', model: 'mock',
@@ -460,13 +457,13 @@ describe('cr-593：agents 垫片词形展开（AgentConfig.rows 行 id → 工�
       fibers.push(shim);
       await shim;
       const agents = ctx.get('agents') as unknown as { get(id: string): { rows: unknown } };
-      // 数组意图写入口 → v3 组合读恒 include 形态（cr-1036 批3，含骨架恒并面）：
+      // 数组意图写入口 → v3 组合读恒 include 形态（含骨架恒并面）：
       // 行 id 展开 + 工具名透传（骨架 = 数据根投影解析，断言能力面即可）
       const vocabRows = (agents.get('vocab').rows as { include: string[] }).include;
       expect(vocabRows).toEqual(expect.arrayContaining(['read', 'write', 'edit', 'subagent', 'math']));
       expect(vocabRows).toContain('tools'); // 骨架恒并在场
       // 对象形态：include 展开直读；exclude 在 v3 世代经「不进即不装」表达
-      //（cr-1036 批3——shell-tools 不进 defs，组合读无 exclude 键）
+      //（shell-tools 不进 defs，组合读无 exclude 键）
       const objRows = (agents.get('vocab-obj').rows as { include: string[] }).include;
       expect(objRows).toEqual(expect.arrayContaining(['read', 'write', 'edit']));
       expect(objRows).not.toContain('pwsh');
@@ -474,13 +471,13 @@ describe('cr-593：agents 垫片词形展开（AgentConfig.rows 行 id → 工�
     } finally {
       for (const f of [...fibers].reverse()) if (f.uid !== null) await f.dispose();
     }
-    // 无投影（旧调用面）：原样透传
+    // 无投影：原样透传
     const ctx2 = new Context();
     const shim2 = ctx2.plugin(makeShimsRow(ROOT) as unknown as Plugin);
     await shim2;
     try {
       const agents2 = ctx2.get('agents') as unknown as { get(id: string): { rows: unknown } };
-      // v3 组合读恒 include 形态（骨架 ∪ defs——cr-1036 批3 后无裸数组读面）
+      // v3 组合读恒 include 形态（骨架 ∪ defs）
       const plainRows = (agents2.get('vocab').rows as { include: string[] }).include;
       expect(plainRows).toEqual(expect.arrayContaining(['fs-tools', 'subagent', 'math']));
     } finally {

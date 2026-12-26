@@ -1,16 +1,15 @@
 // ============================================================
-// auth-registry-row.ts —— 宿主 auth-registry 行（cr-545；行集清单 R1
-// 「授权注册表写者」preview 落地）
+// auth-registry-row.ts —— 宿主 auth-registry 行（「授权注册表写者」）
 //
-// 三个入口、一个写口（D3 修订「两层皆宿主单写」）：
-//   ① grant 受理（协议 E；cr-1175 批 2 起经 grant.apply 服务帧）→
+// 三个入口、一个写口（「两层皆宿主单写」）：
+//   ① grant 受理（经 grant.apply 服务帧）→
 //      requestId 幂等 → 预检（资产面恒拒 row/inline；global scope 需
 //      user 审批——现阶段拒收，审批卡归 webui 产品批）→ priorFingerprint
 //      对拍（乐观锁）→ 写者面 → 回执（grant-applied/grant-rejected）随
-//      服务帧 response 返回（cr-1520 批 E：回执信封退役）；
+//      服务帧 response 返回；
 //   ② 凭据写面：writeCredential（ac-credentials-core 单源——credentials/
 //      目录条目文件制 + 机器绑定密钥）；
-//   ③ 授权编辑面（F2 分立，2026-10-19 裁决）：auth/* RPC 域前缀——
+//   ③ 授权编辑面：auth/* RPC 域前缀——
 //      per-agent denials 收紧/放宽 + 两层读视图（agent-admin 保持
 //      身份编辑面纯度——config/entries/文档，不碰 auth.json）。
 // ============================================================
@@ -39,7 +38,7 @@ import { writeCredential, listCredentialNames, deriveKey, machineMaterial } from
 export interface AuthRegistryRowOptions {
   /** 数据根（两层 auth.json + credentials/ + mcp.json 锚点） */
   dataRoot: string;
-  /** 宿主服务台（cr-1175 批 2 起 grant.apply 服务帧受理面） */
+  /** 宿主服务台（grant.apply 服务帧受理面） */
   desk: HostServiceDesk;
 }
 
@@ -53,8 +52,7 @@ interface WebFace {
  *——与 guardian 编排件同族），走 cordis 装配拿行集开关语义：摘行 =
  * 信封受理 + 编辑面下线（数据面两层 auth.json 照旧，壳只读健在）。
  * 编辑面挂 ctx.webServer（inject 声明——singles/groups/plugin-registry
- * 同款 cordis PENDING 装配序；cr-594：原 options.webServer 注入面 boot
- * 从不传，auth/* RPC 曾静默不绑）。
+ * 同款 cordis PENDING 装配序——经 inject 拿，不经 options 注入）。
  */
 export function makeAuthRegistryRow(options: AuthRegistryRowOptions): Plugin {
   return {
@@ -63,10 +61,9 @@ export function makeAuthRegistryRow(options: AuthRegistryRowOptions): Plugin {
     apply(ctx: Context) {
       const dataRoot = options.dataRoot;
 
-      // ---- ① grant 受理（cr-1175 批 2 起经服务帧 grant.apply——request 档）----
+      // ---- ① grant 受理（经服务帧 grant.apply——request 档）----
       // payload = GrantPayload 原样 + agent 发起方；回执随服务帧 response 返回
-      //（cr-1520 批 E：kind=receipt 信封退役——它只在会话账本留一条来自 host 的
-      // 空发言；结构化回执直接给调用方）
+      //（结构化回执直接给调用方，不往会话账本写 host 空发言信封）
       options.desk.register('grant.apply', async (payload: unknown) => {
         const agent = (payload as { agent?: unknown } | null)?.agent;
         const sender = typeof agent === 'string' && agent !== '' ? agent : 'unknown';
@@ -80,14 +77,14 @@ export function makeAuthRegistryRow(options: AuthRegistryRowOptions): Plugin {
   };
 }
 
-/** 受理编排（纯编排——写者词汇单源 ac-auth-core；cr-1175 起入参 = 服务帧 payload） */
+/** 受理编排（纯编排——写者词汇单源 ac-auth-core；入参 = 服务帧 payload） */
 function applyGrant(dataRoot: string, agent: string, payload: unknown): GrantReceiptPayload {
   const issues = validateGrantPayload(payload);
   if (issues.length > 0) {
     return { subject: 'grant-rejected', agent, ok: false, reason: '结构非法：' + issues.join('；') };
   }
   const p = payload as GrantPayload;
-  // 预检：global scope 需 user 审批（D4）——现阶段拒收（审批卡归 webui 产品批）
+  // 预检：global scope 需 user 审批——现阶段拒收（审批卡归 webui 产品批）
   if (p.scope === 'global') {
     return { subject: 'grant-rejected', agent, ok: false, reason: 'global scope 授予需 user 审批（审批信面未落地——webui 产品批）' };
   }

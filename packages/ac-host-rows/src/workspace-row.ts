@@ -1,11 +1,10 @@
 // ============================================================
-// workspace-row.ts —— 宿主 workspace 薄面行（cr-1803）
+// workspace-row.ts —— 宿主 workspace 薄面行
 //
 // 服务键 'workspace' 与壳侧 WorkspaceShim 同名同形——设置读取器
 // （ac-agents-core settings-layers）经 ctx.workspace 软取工作区层：会话挂载
-// 工作区 → 登记条目 settings。<unit>。壳侧此前已有该面；宿主侧缺席时
-// 宿主消费点（face-ops archiveBudgetOf 等）看不到工作区层 = 归因错层
-//（cr-1586 同款坑：读取器消费面假定某进程没有的服务方法）。
+// 工作区 → 登记条目 settings。<unit>。宿主侧缺此面时宿主消费点（face-ops
+// archiveBudgetOf 等）看不到工作区层 = 归因错层（读取器消费面假定服务方法恒在）。
 //
 // 本行只提供设置层读口（conversationSettings / conversationUnit / unit）；
 // 沙箱轴（根路径）与 REST 登记面仍走 ac-core-utils 纯函数——宿主没有壳侧

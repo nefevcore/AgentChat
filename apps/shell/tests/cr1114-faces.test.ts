@@ -1,5 +1,5 @@
 // ============================================================
-// cr1114-faces.test.ts —— cr-1114 批1 三面验收（cr-1121 换契约缓存源）
+// cr1114-faces.test.ts —— 宿主能力面承诺面（三面：工具面 / 首 run 快照 / SDK 声明）
 //
 // 目的态：白名单/程序化会话首 run 即见 timer 与 update_agent_profile——
 //   ① tc-base 会话工具面（llmToolFace 单源 → toolDefs）含二者
@@ -50,7 +50,7 @@ function seedAgent(id: string, rows?: string[]): void {
 
 /**
  * 契约缓存直投（真宿主 = host-face 行 discover 处理器落盘的注册面聚合
- * 契约；cr-1121 起壳侧 boot 静态面数据源——timer-face + profile-face
+ * 契约；壳侧 boot 静态面数据源——timer-face + profile-face
  * 贡献并集同款，GUIDELINES_TIMER 带 promise 标记）。
  */
 function seedContractCache(): void {
@@ -59,7 +59,7 @@ function seedContractCache(): void {
     version: 1,
     tools: [{
       name: 'timer',
-      description: '管理定时任务（cr-1147 探测循环）：set 安排一条探测任务（code = 判定脚本 (a, u) => ({ action?, next?, state?, active? })，落盘前自动干跑自检）；test 干跑看 verdict；list 查看条目；cancel 按 id 取消。会话维度：在哪个会话设置就回哪个会话。',
+      description: '管理定时任务（探测循环）：set 安排一条探测任务（code = 判定脚本 (a, u) => ({ action?, next?, state?, active? })，落盘前自动干跑自检）；test 干跑看 verdict；list 查看条目；cancel 按 id 取消。会话维度：在哪个会话设置就回哪个会话。',
       parameters: { type: 'object', properties: { action: { type: 'string', enum: ['set', 'list', 'cancel', 'test'] }, code: { type: 'string' }, label: { type: 'string' }, entry_id: { type: 'string' } }, required: ['action'] },
     }, {
       name: 'update_agent_profile',
@@ -94,9 +94,9 @@ async function boot(agentId: string): Promise<ShellBootResult> {
   return bootShell({ dataRoot: ROOT, agentId, catalogFile: CATALOG, mockProvider: true });
 }
 
-describe('cr-1114 批1 三面验收（宿主能力面承诺面）', () => {
+describe('宿主能力面承诺面（三面）', () => {
   it('① 白名单 Agent：tc-base 会话工具面含 timer 与 update_agent_profile（boot 即在册，无需首 run）', async () => {
-    // 能力行 host-face-tools 点名（cr-1934：宿主代理工具归能力行，骨架管道零工具面）
+    // 能力行 host-face-tools 点名（宿主代理工具归能力行，骨架管道零工具面）
     seedAgent('timerable', ['fs-tools', 'host-face-tools']);
     seedContractCache(); // 宿主写契约缓存在数据根（真宿主 discover 落盘同款）
     const shell = await boot('timerable');

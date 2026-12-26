@@ -1,5 +1,5 @@
 // ============================================================
-// 壳 boot 骨架单测（M3.2 验收）：argv 解析 / rowset 断言 / 三节拍序列 /
+// 壳 boot 骨架单测：argv 解析 / rowset 断言 / 三节拍序列 /
 // 锁互斥 / 缺装配器 fail-loud / 进程级冒烟
 // 数据根纪律：恒 sandbox/ 独立目录
 // ============================================================
@@ -25,27 +25,27 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-/** v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud） */
+/** v3 播种（boot 对 config.json-only 形态 fail-loud，须走 writeAgentConfig） */
 function seedAgent(agentId: string, rows?: string[]): void {
   writeAgentConfig(ROOT, { id: agentId, model: 'test-model', ...(rows !== undefined ? { rows } : {}) });
 }
 
-describe('M6.2 主体指纹自报（R-7 两形态同源）', () => {
+describe('主体指纹自报（两形态同源）', () => {
   it('bootShell 返回根 = 宿主侧同函数对拍同根（漂移 = fail-loud 信号）', async () => {
     seedAgent('fp1');
     const boot = await bootShell(
       { dataRoot: ROOT, agentId: 'fp1', catalogFile: CATALOG },
     );
     await boot.close();
-    // cr-1129 批 4：fingerprint 自报面 = boot-progress.json（stdout 信号退役）
+    // fingerprint 自报面 = boot-progress.json
     const progress = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'fp1', 'boot-progress.json'), 'utf-8'));
     expect(progress.bootId).toBe(boot.lockInfo.bootId);
     expect(progress.fingerprintRoot).toBe(boot.fingerprint.root);
     // 宿主侧 verify：同输入同函数（config + catalog + 菜单行包根 × 依赖闭包）
     const hostSide = subjectFingerprint({
-      configJson: JSON.stringify(readAgentConfig(ROOT, 'fp1')), // cr-918：与 boot.ts 同读面（patch 赢）
+      configJson: JSON.stringify(readAgentConfig(ROOT, 'fp1')), // 与 boot.ts 同读面（patch 赢）
       catalogJson: fs.readFileSync(CATALOG, 'utf-8'),
-      // cr-1022 批3 与 boot.ts 同口径：包根 × workspace 依赖闭包 + 伴生根
+      // 与 boot.ts 同口径：包根 × workspace 依赖闭包 + 伴生根
       rows: boot.rowset.rows
         .filter((row) => row.path !== undefined)
         .flatMap((row) => {
@@ -57,8 +57,8 @@ describe('M6.2 主体指纹自报（R-7 两形态同源）', () => {
   });
 });
 
-describe('boot 恢复链 R4 串行锁（cr-1015 S1 断根）', () => {
-  it('replayAnsweredAfterInbox：R4 重放起跑晚于 inboxRecovery 兑现（不双投）', async () => {
+describe('boot 恢复链串行锁', () => {
+  it('replayAnsweredAfterInbox：重放起跑晚于 inboxRecovery 兑现（不双投）', async () => {
     const events: string[] = [];
     let releaseInbox: (() => void) | undefined;
     const inboxRecovery = new Promise<void>((resolve) => { releaseInbox = resolve; });
@@ -73,10 +73,10 @@ describe('boot 恢复链 R4 串行锁（cr-1015 S1 断根）', () => {
       replayAnsweredAfterInbox(svc, inboxRecovery, () => {});
     });
     await Promise.resolve(); // 微任务排空一轮——直调并行形态会在此后即已起跑
-    expect(events).toEqual([]); // R4 未随 boot 同步起跑（旧形态此处已 push）
+    expect(events).toEqual([]); // 重放未随 boot 同步起跑
     releaseInbox!();
     await replayStarted;
-    expect(events).toEqual(['replay-start']); // R4 只在 inbox 恢复兑现后起跑一次
+    expect(events).toEqual(['replay-start']); // 只在 inbox 恢复兑现后起跑一次
   });
 
   it('重放计数 > 0 → interaction.replayed 信号；异常落 stderr 不外抛', async () => {
@@ -105,7 +105,7 @@ describe('boot 恢复链 R4 串行锁（cr-1015 S1 断根）', () => {
   });
 });
 
-describe('run 节拍壳侧直写（cr-740 → cr-1127/cr-1129 批4：TSV 信号退役）', () => {
+describe('run 节拍壳侧直写', () => {
   it('loop/run-started + loop/after-run → runbeat-<agent>.log 两行', async () => {
     seedAgent('rb1');
     const boot = await bootShell(
@@ -184,7 +184,7 @@ describe('rowset 派生断言', () => {
   });
 });
 
-describe('boot 编排（cr-1129 批4：节拍面 = 锁 + boot-progress.json）', () => {
+describe('boot 编排（节拍面 = 锁 + boot-progress.json）', () => {
   it('三节拍落盘形态：锁在场 → progress（rows + fingerprint，bootId 贯穿）', async () => {
     seedAgent('b1');
     const exits: Array<() => void> = [];
@@ -208,7 +208,7 @@ describe('boot 编排（cr-1129 批4：节拍面 = 锁 + boot-progress.json）',
   }, 20_000);
 
   it('缺装配器 fail-loud（目录外行 id——seed 不覆盖）', async () => {
-    seedAgent('b2', ['math']); // 行 id（工具名词形随 byTool 退役）
+    seedAgent('b2', ['math']); // 行 id
     const r = deriveAndAssertRowset(ROOT, 'b2', CATALOG);
     seedPlaceholderAssemblers(r.rows);
     // 目录外 id 直测 fail-loud 分支（真实场景 = 行集清单引用了不存在的行——
@@ -218,7 +218,7 @@ describe('boot 编排（cr-1129 批4：节拍面 = 锁 + boot-progress.json）',
 });
 
 describe('进程级冒烟（真起 boot.ts）', () => {
-  it('node boot.ts 全链：锁/progress 落盘 + SIGTERM 优雅退 0 + 锁释放（cr-1129 批4）', async () => {
+  it('node boot.ts 全链：锁/progress 落盘 + SIGTERM 优雅退 0 + 锁释放', async () => {
     seedAgent('c1');
     const child = spawn(process.execPath, [
       '--experimental-strip-types',
@@ -227,14 +227,13 @@ describe('进程级冒烟（真起 boot.ts）', () => {
       '--agent-id', 'c1',
       '--catalog', CATALOG,
     ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
-    // 就绪判据 = 锁 + probeIpc 实连（stdout 信号退役）
+    // 就绪判据 = 锁 + probeIpc 实连
     const lock = await waitForShellReady(path.join(ROOT, 'agents', 'c1'), 25_000);
     expect(lock.transportHint).toBe(socketPathFor(path.resolve(ROOT), 'c1'));
     const progress = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'c1', 'boot-progress.json'), 'utf-8'));
     expect(progress.bootId).toBe(lock.bootId);
     expect(typeof progress.rows).toBe('number');
-    // 关停走 manage system/shutdown 帧（Windows SIGTERM 不跑 JS handler——
-    // stdin shutdown 行已退役，cr-1129 批4）
+    // 关停走 manage system/shutdown 帧（Windows SIGTERM 不跑 JS handler）
     await manageRoundTrip(lock.transportHint, { ctrl: 'system', op: 'shutdown' }, 5_000);
     const code = await new Promise<number>((resolve) => {
       child.on('exit', (c) => resolve(c ?? -1));
@@ -243,13 +242,13 @@ describe('进程级冒烟（真起 boot.ts）', () => {
     expect(fs.existsSync(path.join(ROOT, 'agents', 'c1', 'activation.lock'))).toBe(false);
   }, 35_000);
 
-  // cr-1314：宿主换代接管后壳 stderr 指向死管（adopt 不重建管道），boot
-  // 中段（锁后、完成前）的 stderr 诊断写在旧形态下 EPIPE → uncaughtException
+  // 宿主换代接管后壳 stderr 指向死管（adopt 不重建管道），boot
+  // 中段（锁后、完成前）的 stderr 诊断写会 EPIPE → uncaughtException
   // → exit 1——被接管壳 spawn 的子代理批量崩（boot-progress 停中拍、无
   // messages.jsonl）。入口挂 error handler = 写死管静默吞，boot 照常走完。
   // 触发面：shell.patch.yml 顶层非数组 → readAssemblyPatch 警告 = 锁后首个
-  // stderr 写（Windows 死管写实证：无 handler 进程 exit 1，挂 handler 存活）。
-  it('死管道 stderr 不杀壳：中段诊断写 EPIPE 被吞，boot 照常完成 + 优雅退 0（cr-1314）', async () => {
+  // stderr 写（Windows 死管写会退出 1，挂 handler 则存活）。
+  it('死管道 stderr 不杀壳：中段诊断写 EPIPE 被吞，boot 照常完成 + 优雅退 0', async () => {
     seedAgent('dead1');
     fs.mkdirSync(path.join(ROOT, 'profile'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'profile', 'shell.patch.yml'), 'bad: true', 'utf-8'); // 顶层非数组 → 警告
@@ -261,12 +260,12 @@ describe('进程级冒烟（真起 boot.ts）', () => {
       '--catalog', CATALOG,
     ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     try {
-      // 掐死读端 = 死管（接管形态）；修复前首个中段写触发 uncaughtException
+      // 掐死读端 = 死管（接管形态）；无 error handler 时首个中段写触发 uncaughtException
       child.stderr!.destroy();
       const lock = await waitForShellReady(path.join(ROOT, 'agents', 'dead1'), 25_000);
       expect(lock.transportHint).toBe(socketPathFor(path.resolve(ROOT), 'dead1'));
       const progress = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'dead1', 'boot-progress.json'), 'utf-8'));
-      expect(typeof progress.fingerprintRoot).toBe('string'); // 终拍在（旧形态死于中拍）
+      expect(typeof progress.fingerprintRoot).toBe('string'); // 终拍在（无 handler 时死于中拍）
       await manageRoundTrip(lock.transportHint, { ctrl: 'system', op: 'shutdown' }, 5_000);
       const code = await new Promise<number>((resolve) => {
         child.on('exit', (c) => resolve(c ?? -1));
@@ -300,7 +299,7 @@ describe('进程级冒烟（真起 boot.ts）', () => {
     expect(stderr).toContain('单例语义拒绝');
   }, 30_000);
 
-  it('pid 复用现场（cr-1255）：前代锁 pid 活 + 租约超限 → 接管启动 + 凭据落盘', async () => {
+  it('pid 复用现场：前代锁 pid 活 + 租约超限 → 接管启动 + 凭据落盘', async () => {
     seedAgent('c3');
     const dir = path.join(ROOT, 'agents', 'c3');
     fs.writeFileSync(path.join(dir, 'activation.lock'), JSON.stringify({
@@ -320,7 +319,7 @@ describe('进程级冒烟（真起 boot.ts）', () => {
   }, 35_000);
 });
 
-describe('编译产物快照（cr-910 批6 切片四：审计视图）', () => {
+describe('编译产物快照（审计视图）', () => {
   it('boot 后 agents/<id>/boot-graph.json 落盘（行集 + 目录行摘要）', async () => {
     writeAgentConfig(ROOT, { id: 'snap1', model: 'mock' });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'snap1', catalogFile: CATALOG });
@@ -331,13 +330,13 @@ describe('编译产物快照（cr-910 批6 切片四：审计视图）', () => {
     expect(Array.isArray(snap.rows)).toBe(true);
     expect(snap.rows.length).toBeGreaterThan(0);
     expect(snap.rows).toContain('tools'); // 骨架行恒在集
-    expect(Array.isArray(snap.tools)).toBe(true); // 注册面 dump（cr-1022 批2 形状：rows/tools/rowTools）
+    expect(Array.isArray(snap.tools)).toBe(true); // 注册面 dump（形状：rows/tools/rowTools）
     await boot.close();
   });
 });
 
-describe('「已重启」注入取消契约（cr-1163：退出 take 未投键）', () => {
-  it('恢复面兑现前 take：未投键全量取走，投递循环不再消费', async () => {
+describe('「已重启」注入取消契约（退出 take 未投键）', () => {
+  it('恢复面兑现前 take：未投键全量取走，投递循环不消费', async () => {
     let resolveGate!: () => void;
     const gate = new Promise<void>((r) => { resolveGate = r; });
     const received: string[] = [];
@@ -372,7 +371,7 @@ describe('「已重启」注入取消契约（cr-1163：退出 take 未投键）
     expect(received).toEqual([]); // 尚无已完成投递
     expect(delivery.take()).toEqual(['conv-b']); // take 只取走未开始的（在途的 conv-a 归本代完成）
     await new Promise((r) => setTimeout(r, 80));
-    expect(received).toEqual(['conv-a']); // conv-a 照常完成、conv-b 不再投
+    expect(received).toEqual(['conv-a']); // conv-a 照常完成、conv-b 已取走不投
   });
 
   it('空键集：take 恒空（无注入面形态）', () => {
@@ -381,7 +380,7 @@ describe('「已重启」注入取消契约（cr-1163：退出 take 未投键）
   });
 });
 
-describe('「已重启」注入前收口（cr-1632：按会话状态先处理达阈归档）', () => {
+describe('「已重启」注入前收口（按会话状态先处理达阈归档）', () => {
   it('每键先 settle 再注入；settle 未放行前不注入', async () => {
     const events: string[] = [];
     let release!: () => void;
@@ -417,7 +416,7 @@ describe('「已重启」注入前收口（cr-1632：按会话状态先处理达
     expect(delivery.take()).toEqual([]);
   });
 
-  it('收口期间被 take 取走（退出路径）：该键不再注入、留待下代', async () => {
+  it('收口期间被 take 取走（退出路径）：该键不注入、留待下代', async () => {
     const events: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });

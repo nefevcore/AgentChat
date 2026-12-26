@@ -1,7 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/client/chatOps.ts —— 聊天面共享操作件
-//（M27.2-2 随 conversation 件迁入；原 webui api/chat-ops 门面已退役〔M28 §4.2〕
-// 旧路径——chatPresence 单例跨消费面共享）
+//（chatPresence 单例跨消费面共享）
 //
 // 持久件：
 //   · chatPresence：singles/groups 存在集合（帧路由判别）+ 上传指纹
@@ -16,15 +15,15 @@
 
 import type { DialogId } from './feed.ts';
 import { directDialog, singleDialog, groupDialog, pairDialog } from './feed.ts';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4——取代本地 uuid 正则）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import type { ChatMessage } from './types.ts';
 
-// ---- 存在集合（原 adapterState 的收编新家） ----
+// ---- 存在集合 ----
 
 interface ChatPresence {
   knownSingles: Set<string>;
   knownGroups: Set<string>;
-  /** 已知子/任务会话 id（cr-1369 §五 #7）：routeDialog 兜底闸用——裸 id 帧
+  /** 已知子/任务会话 id：routeDialog 兜底闸用——裸 id 帧
    *  若在此册则不落 direct（子 Agent 会话 / 任务会话 uuid 都不是 1v1 直答桶）。
    *  维护面 = subagents/list 首拉 + subagents/updated 帧（与 knownSingles 同款
    *  presence 设计：就绪前窗口仍可能漏，就绪后正常路由）。 */
@@ -40,7 +39,7 @@ export const chatPresence: ChatPresence = {
   uploadPaths: new Map(),
 };
 
-/** 本地行 id 生成（feed-core/chat-core 共用单源——重复两份迟早走散，cr-326 并源） */
+/** 本地行 id 生成（feed-core/chat-core 共用单源——重复两份迟早走散） */
 export function uid(prefix: string) { return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`; }
 
 // ---- 帧载荷路由（feed 三关的 preview 词汇版） ----
@@ -49,7 +48,7 @@ interface FrameKeys {
   /** feed 分区键语义：pair:<a>|<b> / single:<sid> / group:<gid>（群被 isUserConversation 过滤） */
   dialogId: DialogId;
   agentId?: string;
-  /** 发送方端点 id（M19：身份而非拓扑词） */
+  /** 发送方端点 id（身份而非拓扑词） */
   sender: string;
   /**
    * 信封拓扑词（source：'user'|'agent'|'event'；缺省 '' = 未知——工具级
@@ -62,7 +61,7 @@ interface FrameKeys {
 
 /**
  * preview 帧载荷（agentId/conversationId/sender）→ 分区路由。
- * M19 全对键统一：对桶 'a~b' → pair:a|b（含 viewer = 直答可写会话，
+ * 对键统一：对桶 'a~b' → pair:a|b（含 viewer = 直答可写会话，
  * 不含 = 矩阵只读视角）；single=sid；群成员 run conversationId=gid
  * （feed 群分区由 group/message-posted 驱动，过程流经 isUserConversation
  * 过滤防串台）。conversationId 缺省回退 agent（无会话键的直连 run）→
@@ -80,26 +79,25 @@ export function routeDialog(agent: string | undefined, conversationId: string | 
     if (!agent) return null;
     return { dialogId: groupDialog(conv), agentId: agent, sender: senderKey, source: sourceKey };
   }
-  // 对桶（M19）：'a~b'（含 a~a 自会话与 user~agent 直答）→ pair 分区
-  // 键词法单源（cr-1238 B4）：parseKey 判形
+  // 对桶：'a~b'（含 a~a 自会话与 user~agent 直答）→ pair 分区
+  // 键词法单源：parseKey 判形
   const s = parseKey(conv);
   if (s.shape === 'pair') {
     return { dialogId: pairDialog(s.left, s.right), ...(agent ? { agentId: agent } : {}), sender: senderKey, source: sourceKey };
   }
-  // cr-1369 §五 #7：已知子/任务会话 id（presence 注册面）→ 不落 direct（丢弃，
+  // 已知子/任务会话 id（presence 注册面）→ 不落 direct（丢弃，
   // 与 uuid/g- 闸同语义；比词形前缀更可靠——不依赖 sub-/sub_ 命名与 uuid 化）。
   if (chatPresence.knownChildren.has(conv)) return null;
-  // 无会话键（loop 直连 run 等）：viewer 直答对桶。词法闸（cr-1137）：
+  // 无会话键（loop 直连 run 等）：viewer 直答对桶。词法闸：
   // conv 形状在此不可能合法——uuid 形 = 独立会话键（knownSingles 未就绪/
   // 拉取失败时到达的 single 帧，误落 direct 即 unread 徽章错位到别的
   // Agent——丢弃，presence 就绪后正常路由）；'g-' 前缀 = 群键（群 run
-  // 过程流本就不进 1v1）。与服务端键库词法即身份裁决（cr-1120 同源——
-  // cr-1238 起单源 ac-conv-keys）。子 Agent 裸 id 帧不在此闸面：键库
-  // 无子专档（cr-1364——是不是子归注册面），前端 conversation 包无子
-  // 注册面可问（依赖方向 subagent → conversation，不可逆）；裸子 id
-  // 落 direct 与裸 agentId 同款——knownChildren presence 归 B5 消费面。
+  // 过程流本就不进 1v1）。与服务端键库词法即身份裁决（ac-conv-keys 单源）。
+  // 子 Agent 裸 id 帧不在此闸面：键库无子专档（是不是子归注册面），前端
+  // conversation 包无子注册面可问（依赖方向 subagent → conversation，
+  // 不可逆）；裸子 id 落 direct 与裸 agentId 同款。
   if (!agent) return null;
-  if (s.shape !== 'plain') return null; // uuid/g- 形不落 direct（词法闸 cr-1137——单源判形）
+  if (s.shape !== 'plain') return null; // uuid/g- 形不落 direct（词法闸——单源判形）
   return { dialogId: directDialog(agent), agentId: agent, sender: senderKey, source: sourceKey };
 }
 
@@ -135,25 +133,26 @@ export interface StreamState {
   /** index → 累积（id/name 分片各自到达即记、双全才成调用；argumentsDelta 拼接） */
   tools: Map<number, ToolCallAcc>;
   /**
-   * 参数流式阶段已建 preparing 占位的 index 集合（2026-09-13 反馈：模型生成
-   * 工具参数的数秒里前端完全静默——首个分片到达即建占位卡填补）。delta-end
-   * 时显式清空（StreamState 寿命已延至 run 收束——见 feed-core delta-end）；重复分片/冲洗片靠它去重，防止同调用两张卡。
+   * 参数流式阶段已建 preparing 占位的 index 集合（模型生成工具参数的数秒里
+   * 前端完全静默——首个分片到达即建占位卡填补）。delta-end 时显式清空
+   * （StreamState 寿命延至 run 收束——见 feed-core delta-end）；重复分片 /
+   * 冲洗片靠它去重，防止同调用两张卡。
    */
   preps: Set<number>;
   /**
-   * 步身份键 → 该步的流式载体消息（2026-09-24 身份贯通）：step-started /
-   * 首 delta 到达时登记，本步 delta 帧经 meta.stepId O(1) 直达——取代
-   * lastStreaming 位置扫描。旧后端帧无 stepId 时索引空置，回落启发式。
+   * 步身份键 → 该步的流式载体消息：step-started / 首 delta 到达时登记，
+   * 本步 delta 帧经 meta.stepId O(1) 直达（不做位置扫描）。旧后端帧无
+   * stepId 时索引空置，回落启发式。
    */
   carrier: Map<string, ChatMessage>;
   /** 相位标志所属步的 stepId（onStepStart 换步即重置——见 feed-core） */
   phaseStepId?: string;
   /**
-   * 步级 seq 已见水位（B2 帧有序性）：stepId → 该步已见最大 seq。llm/delta
+   * 步级 seq 已见水位（帧有序性）：stepId → 该步已见最大 seq。llm/delta
    * 帧携带 meta.seq 时按步配对去重——同 stepId 的回退帧（seq < 已见，
    * 重放/迟到旧批）整帧丢弃（重放不回退）。stepId 前缀已含 runId，水位
    * 天然按 run 分段（跨 run 永不混比）；帧无 seq（旧后端）索引空置，
-   * 行为与现状完全一致（缺席回落）。
+   * 行为不变（缺席回落）。
    */
   lastStepSeq?: Map<string, number>;
 }
@@ -168,7 +167,7 @@ export function streamOf(streams: Map<string, StreamState>, dialogId: string): S
 }
 
 /**
- * 参数流式粗提取（2026-09-21 前端反馈 #1）：从半截 arguments JSON 文本里
+ * 参数流式粗提取：从半截 arguments JSON 文本里
  * 尽力截取指定字符串字段的已生成部分。模型写 run_code 的 code 参数可达
  * 数 KB，参数阶段全程（数十秒）卡片只有裸 spinner——粗提取让代码面板
  * 边生成边可见。JSON 未闭合，靠「"field"\s*:\s*"」锚点 + 反向扫描未转义
@@ -231,7 +230,7 @@ export function toToolDefs(defs: Array<{ name: string; description: string; para
 // ---- 工具终值字符串化（tool/after-execute result.output unknown → 字符串） ----
 
 export function errText(err: unknown): string {
-  // cr-1477 显示层防线：undefined/空串/空 message 原样返回会拼出
+  // 显示层防线：undefined/空串/空 message 原样返回会拼出
   //「生成失败：undefined」红条——兜为可读文本。上游（describeError +
   // settle 兜底）已断源，此为帧字段缺席/旧后端数据下的最后防线。
   const text = err instanceof Error ? err.message
@@ -243,9 +242,9 @@ export function errText(err: unknown): string {
 
 export function stringifyToolResult(result: { ok: boolean; output?: unknown; error?: string } | undefined, error?: unknown): string {
   // 失败两路都产出 {ok:false, error} 信封 JSON——parseToolResult 归一为
-  // status:'error'（此前产出 "Error: …" 纯文本：专用卡片（read/write/edit
-  // 等）解析恒 null → 失败原因在流式与历史中均不可见，仅未知工具的
-  // <pre> 兜底可见）。成功仍为裸 output（parseToolResult 两形都认）。
+  // status:'error'（纯文本 "Error: …" 会让专用卡片（read/write/edit 等）
+  // 解析恒 null → 失败原因在流式与历史中均不可见，仅未知工具的 <pre>
+  // 兜底可见）。成功仍为裸 output（parseToolResult 两形都认）。
   if (error !== undefined && error !== null) return JSON.stringify({ ok: false, error: errText(error) });
   if (!result) return '';
   if (!result.ok) {
@@ -290,10 +289,10 @@ export interface AskQuestionsUiState {
 }
 
 /**
- * 选项文本归一（2026-09-15 反馈修复：模型可发 {label, description} 对象
- * 形态选项——后端 ac-durable-interaction 已归一，此处为恢复路径历史
- * 污染数据的同款防御）。规则与后端 optionText 一致；2026-09-17 补：
- * 未知键单键对象（映射形 {"选项全文": "alias"}）取键——与后端归一同步。
+ * 选项文本归一：模型可发 {label, description} 对象形态选项——后端
+ * ac-durable-interaction 已归一，此处为恢复路径历史污染数据的同款防御。
+ * 规则与后端 optionText 一致；未知键单键对象（映射形 {"选项全文": "alias"}）
+ * 取键——与后端归一同步。
  */
 function optionTextOf(v: unknown): string {
   if (typeof v === 'string') return v.trim();
@@ -320,8 +319,8 @@ function normalizeOptionList(v: unknown): string[] {
  * ask_questions 载荷 → 弹窗状态（两形归一）：
  *  · live 帧（durable-interaction/opened）：ws-bridge 已整形——questions 上提为顶层；
  *  · 恢复记录（interaction/list）：原始 store 记录——questions 在 payload 内。
- * 保留全部有效问题（每题 question + options 原样；2026-09-02 反馈 #2：
- * 此前只取第一题，Agent 问多题时其余问题用户无从作答）。
+ * 保留全部有效问题（每题 question + options 原样——只取第一题会让 Agent
+ * 问多题时其余问题用户无从作答）。
  * timeout_ms：有 deadline 用剩余毫秒（下限 0）；无 deadline = 0（永不自动关
  * ——后端工具在永久等待，前端先关会让用户失去作答入口）。非 ask_questions
  * 载荷 / 无有效问题 → null。

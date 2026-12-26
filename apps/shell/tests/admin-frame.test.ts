@@ -1,5 +1,5 @@
 // ============================================================
-// admin-frame.test.ts —— 壳内管理面控制帧（cr-569）
+// admin-frame.test.ts —— 壳内管理面控制帧
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import type { Context } from '@agentchat/cordis';
@@ -69,13 +69,13 @@ describe('admin 控制帧路由（goal / todo）', () => {
       .resolves.toEqual({ stopped: false });
   });
 
-  it('subagents-list 走 subagents.listOp（busy/exited 进程内态出口，cr-725）', () => {
+  it('subagents-list 走 subagents.listOp（busy/exited 进程内态出口）', () => {
     const ctx = fakeCtx({ subagents: { listOp: () => [{ childId: 'kid1', status: 'ready', pid: 1, busy: true }] } });
     expect(handleAdminFrame(ctx, { ctrl: 'admin', op: 'subagents-list', agentId: 'a1' }))
       .toEqual({ agents: [{ childId: 'kid1', status: 'ready', pid: 1, busy: true }] });
   });
 
-  it('session-archive 受理即回帧（cr-1188）：requestArchive 后台执行——帧不等分钟级整理 run，不撞宿主 ipc 15s 超时', async () => {
+  it('session-archive 受理即回帧：requestArchive 后台执行——帧不等分钟级整理 run，不撞宿主 ipc 15s 超时', async () => {
     let started = false;
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => { release = r; });
@@ -126,7 +126,7 @@ describe('admin 控制帧路由（goal / todo）', () => {
     expect(() => handleAdminFrame(ctx, { ctrl: 'admin', op: 'todo-get', agentId: 'a1' })).toThrow(/todos 服务缺席/);
   });
 
-  // cr-582 工具面：估算面（agents/tool-defs）与目录（tools/list）路由到 conversation 服务
+  // 工具面：估算面（agents/tool-defs）与目录（tools/list）路由到 conversation 服务
   it('tool-defs / tools-catalog：路由到壳内 conversation 服务', () => {
     const seen: string[] = [];
     const ctx = fakeCtx({

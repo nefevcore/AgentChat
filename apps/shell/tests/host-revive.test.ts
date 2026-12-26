@@ -1,5 +1,5 @@
 // ============================================================
-// host-revive 单测（D5 边 2 常态化，cr-612）：纯域 tick 语义——
+// host-revive 单测：纯域 tick 语义——
 // 失联确认 / 停机戳 stand down / O_EXCL 仲裁 / 退避档 / 恢复复位 +
 // startHostRevive 真实装配的锁物理面。
 // 数据根纪律：恒 sandbox/ 独立目录。
@@ -27,7 +27,7 @@ interface Fake {
   stamp: boolean;
   /** system 在场（缺省 false——缺席形态，恢复边在本壳） */
   system: boolean;
-  /** 新宿主接管完成证据（D2——缺省 false 无证据） */
+  /** 新宿主接管完成证据（缺省 false 无证据） */
   adopted: boolean;
   signals: string[];
   clock: number;
@@ -91,7 +91,7 @@ describe('tickHostRevive 纯域', () => {
     await tickHostRevive(state, fake.deps); // 第 2 败 → 拉起
     expect(fake.spawns).toBe(1);
     expect(fake.signals).toContain('host.revive.attempt');
-    await tickHostRevive(state, fake.deps); // 退避窗内 → 不再拉
+    await tickHostRevive(state, fake.deps); // 退避窗内 → 不拉起
     expect(fake.spawns).toBe(1);
   });
 
@@ -121,7 +121,7 @@ describe('tickHostRevive 纯域', () => {
     expect(fake.lockCalls).toBe(1);
   });
 
-  it('system 在场让路窗（cr-647 + cr-859 双证据）：失联确认后宽限内不拉起，宽限过才拉', async () => {
+  it('system 在场让路窗（双证据）：失联确认后宽限内不拉起，宽限过才拉', async () => {
     const fake = makeFake({ system: true });
     const state = createHostReviveState(fake.clock);
     const config = { reviveGraceMs: 10_000 };
@@ -140,7 +140,7 @@ describe('tickHostRevive 纯域', () => {
     expect(fake.spawns).toBe(1); // 宽限过 → supervisor 快路未接管才兜底
   });
 
-  it('system 缺席（cr-859 双证据假）：宽限不适用——失联确认即拉（dev:fg / supervisor 死亡形态）', async () => {
+  it('system 缺席（双证据假）：宽限不适用——失联确认即拉（dev:fg / supervisor 死亡形态）', async () => {
     const fake = makeFake({ system: false });
     const state = createHostReviveState(fake.clock);
     const config = { reviveGraceMs: 10_000 };
@@ -165,7 +165,7 @@ describe('tickHostRevive 纯域', () => {
     expect(fake.spawns).toBe(1); // 双证据假 → 宽限不适用，即时接管
   });
 
-  it('接管完成免除复活（D2/cr-968）：system 在场 ∧ 接管证据 → 宽限过后也不拉', async () => {
+  it('接管完成免除复活：system 在场 ∧ 接管证据 → 宽限过后也不拉', async () => {
     const fake = makeFake({ system: true, adopted: true });
     const state = createHostReviveState(fake.clock);
     const config = { reviveGraceMs: 10_000 };
@@ -202,7 +202,7 @@ describe('tickHostRevive 纯域', () => {
   });
 });
 
-describe('shellSelfRoot 三形态根锚（cr-995——dev bundle 裸 ../../ 锚回归）', () => {
+describe('shellSelfRoot 三形态根锚', () => {
   it('源码形态（apps/shell/）→ 仓库根 = 上两级', () => {
     const url = pathToFileURL(path.resolve('/r/apps/shell/host-revive.ts')).href;
     expect(path.resolve(shellSelfRoot(url, undefined))).toBe(path.resolve('/r'));
@@ -252,7 +252,7 @@ describe('startHostRevive 真实装配（锁物理面）', () => {
   });
 });
 
-describe('接管证据物理面（D2——hostAdoptedAlive 读 host-facts.json）', () => {
+describe('接管证据物理面（hostAdoptedAlive 读 host-facts.json）', () => {
   const writeFacts = (dir: string, facts: Record<string, unknown>): void => {
     fs.mkdirSync(path.join(dir, '.runtime'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.runtime', 'host-facts.json'), JSON.stringify(facts), 'utf-8');
@@ -269,8 +269,8 @@ describe('接管证据物理面（D2——hostAdoptedAlive 读 host-facts.json�
   });
 });
 
-describe('cr-662 复活宿主 stderr 落日志（物理面）', () => {
-  it('spawnHostProcess：宿主 stderr 落 host-revive-<ts>.log（不再 stdio ignore 零现场）', async () => {
+describe('复活宿主 stderr 落日志（物理面）', () => {
+  it('spawnHostProcess：宿主 stderr 落 host-revive-<ts>.log（不留 stdio ignore 零现场）', async () => {
     const dir = path.join(ROOT, 'revive-log');
     fs.mkdirSync(dir, { recursive: true });
     const boot = path.join(dir, 'boom.ts');

@@ -18,7 +18,7 @@ const props = withDefaults(defineProps<{
   fallbackIcon?: string;
   /** 纯 icon 占位（配 fallbackIcon）：无图不画 tinted 圆盘，仅一枚中性色图标 */
   plainFallback?: boolean;
-  /** 右上角标（cr-157）：数字 = 计数徽章（99+ 封顶）；true = 纯红点 */
+  /** 右上角标：数字 = 计数徽章（99+ 封顶）；true = 纯红点 */
   badge?: number | boolean;
 }>(), { shape: 'circle', size: 32 });
 
@@ -49,10 +49,10 @@ const showImage = computed(() => !!props.src && !failed.value);
 .ui-avatar--circle { border-radius: var(--r-full); }
 .ui-avatar--square { border-radius: var(--r-sm); }
 .ui-avatar-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-/* 右上角标配方单源在 badge.css（cr-157 全局——业务自建头像壳共用） */
+/* 右上角标配方单源在 badge.css（全局——业务自建头像壳共用） */
 .ui-avatar-fallback {
   width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-  border-radius: inherit; /* cr-182：容器 overflow:visible（cr-157 角标悬挂）不裁剪，圆角须自持——随 shape 取圆/方角 */
+  border-radius: inherit; /* 容器 overflow:visible（角标悬挂）不裁剪，圆角须自持——随 shape 取圆/方角 */
   background: var(--primary-light); color: var(--primary); font-weight: 600;
 }
 .ui-avatar-icon { font-size: 0; /* 图标不参与字号缩放，尺寸由 Icon size 控制 */ }

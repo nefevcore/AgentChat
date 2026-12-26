@@ -1,17 +1,15 @@
 /* ============================================================
-   settingsForm.css —— 「清单 + 表单」双栏节的表单体语义样式（cr-1803）
-   自 ui-agents agentSettings.css（cr-1687 2026-12-10 建立；cr-1700 改双栏；cr-1720
-   细节收口）迁入：Agent 设置 / 工作区设置两节共用，随 SettingsListFormLayout 壳引入
-  （节根 / 开合 / 清单列 / 选择条的编排段在 settingsListForm.css）。本文件只剩表单体
-   语义：表单列内容包裹 / 表单头 / 分区 / 横幅 / 注释 / 等宽小字 / 清单行主体 /
-   单元节状态文本——类名 as-* / ap-* 随历史保留（测试与两节模板按类名引用）。
-   行卡底座 = kit .ui-row、徽章 = .ui-badge 族、控件 = kit 标准件；非 scoped。
+   settingsForm.css —— 「清单 + 表单」双栏节的表单体语义样式
+   Agent 设置 / 工作区设置两节共用，随 SettingsListFormLayout 壳引入
+  （节根 / 开合 / 清单列 / 选择条的编排段在 settingsListForm.css）。
+  表单体语义：表单列内容包裹 / 表单头 / 分区 / 横幅 / 注释 / 等宽小字 / 清单行主体 /
+  单元节状态文本——类名 as-* / ap-* 是既有契约（测试与两节模板按类名引用）。
+  行卡底座 = kit .ui-row、徽章 = .ui-badge 族、控件 = kit 标准件；非 scoped。
    ============================================================ */
 
 /* 表单列内容包裹（.ap）：壳 .slf-form-col 的直系子项——占满列高的纵向 flex，表单头
    常驻、表单体独占滚动。两条缺一不可：flex:1 + min-height:0 把列高传下去，.as-form-body
-   的 overflow-y 才有滚动面；少了它表单体高度随内容撑开、被节根 overflow:hidden 整段裁掉
-  （cr-1805 实锤：本规则此前只在 AgentPane scoped 里，工作区设置节照抄了标记没抄到样式） */
+   的 overflow-y 才有滚动面；少了它表单体高度随内容撑开、被节根 overflow:hidden 整段裁掉 */
 .ap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* 表单头（常驻）：身份 + 撤销 / 保存 */
@@ -23,9 +21,9 @@
 .as-form-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); }
 .as-form-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 
-/* 表单体：分区单页纵排（组标题在卡片外——与「通用」节同语言，cr-1697）。
-   右内边距 = kit 细滚动条槽 6（cr-1773）+ 留白 6：表单体是滚动面、通栏到内容区右缘，
-   成框字段卡若贴边即压在槽下——条显形时与卡片描边重叠（cr-1808 实锤） */
+/* 表单体：分区单页纵排（组标题在卡片外——与「通用」节同语言）。
+   右内边距 = kit 细滚动条槽 6 + 留白 6：表单体是滚动面、通栏到内容区右缘，
+   成框字段卡若贴边即压在槽下——条显形时与卡片描边重叠 */
 .as-form-body {
   flex: 1; min-height: 0; overflow-y: auto; padding-right: 12px;
   display: flex; flex-direction: column;
@@ -33,7 +31,7 @@
 .as-sec { display: flex; flex-direction: column; gap: var(--space-3); }
 .as-sec + .as-sec { margin-top: var(--space-6); }
 /* 分区头（带动作 / 状态）：末项贴右——定时任务「添加」钮、单元节的覆盖状态；其余项紧随标题
-  （cr-1806 改自「标题 flex:1」：那会把标题后的徽章一并推到右缘，组头读不成「标题 + 单元 id」） */
+  （标题不做 flex:1：那会把标题后的徽章一并推到右缘，组头读不成「标题 + 单元 id」） */
 .as-sec-head { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .as-sec-head > :last-child { margin-left: auto; }
 .as-sec-title {
@@ -41,13 +39,13 @@
 }
 /* 分区说明（声明单元的 description）：与「通用」节组头说明同规格 */
 .as-sec-desc { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--text-3); }
-/* 定时任务条目行的内边距语境（cr-1735）：行结构归 ui-timer 的 TimerRow 单源，
+/* 定时任务条目行的内边距语境：行结构归 ui-timer 的 TimerRow 单源，
    横向内边距由所在面声明——设置分区取 16，条目名称与成框字段行的文字左缘
    对齐（框内边距 16 + 描边 1）；侧栏面板用行底座缺省 10 */
 .as-timers { --timer-row-px: var(--space-4); }
 
 
-/* 滚动条悬停显隐（cr-1720）：配方与事件面归 kit 全站单源（cr-1773——tokens.css 的
+/* 滚动条悬停显隐：配方与事件面归 kit 全站单源（tokens.css 的
    .sb-on 配方 + installAutoHideScrollbars 委托；槽位与全局同宽） */
 
 .as-banner code {
@@ -69,7 +67,7 @@
    min-width:0 让它在 flex 行（表单头副标）里可缩，不压到动作钮下面 */
 .as-path { direction: rtl; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- 清单行（cr-1803 自 AgentListPane scoped 上移——工作区设置行同款）---- */
+/* ---- 清单行（Agent 设置与工作区设置行同款）---- */
 /* 行底座 = 壳 .slf-row（kit .ui-row）；主区是原生 button（点击 / 回车选中——键盘可达） */
 .as-row-main {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
@@ -86,9 +84,8 @@
 /* 提示徽章整词显示（不吃省略——「未配置…」被截成半句读不懂） */
 .as-row-meta > .ui-badge { overflow: visible; flex: none; }
 
-/* ---- 单元节状态文本（cr-1803 自 AgentPane scoped 上移）：节头末项「继承全局 / 未设置」。
-   cr-1862 伞形组退役——Agent 设置也改单元各成分区（工作区设置节 cr-1806 已先改），ap-units /
-   ap-unit 段规则删除；节头布局与末项贴右归 .as-sec-head，弱化单元 id 走 kit .ui-badge.dim ---- */
+/* ---- 单元节状态文本：节头末项「继承全局 / 未设置」。
+   节头布局与末项贴右归 .as-sec-head，弱化单元 id 走 kit .ui-badge.dim ---- */
 .ap-unit-inherit { font-size: var(--fs-sm); color: var(--text-3); }
 /* 表单头名称（只读形态——Agent 节的名称是输入框，这里是不带边框的文本；工作区不可改名于此） */
 .as-form-name { font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); color: var(--text-1); }
@@ -98,7 +95,7 @@
   padding: 28px; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-loose); text-align: center;
 }
 .as-anno { font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-loose); flex: none; }
-/* 表单体直系的尾注（声明单元分区的取值序说明，cr-1862）：与末卡片留出节内间距——节内注释由
-   .as-sec 的 gap 分隔，直系兄弟没有（工作区设置节的尾注此前贴末卡片 0px） */
+/* 表单体直系的尾注（声明单元分区的取值序说明）：与末卡片留出节内间距——节内注释由
+   .as-sec 的 gap 分隔，直系兄弟没有 */
 .as-sec + .as-anno { margin-top: var(--space-3); }
 

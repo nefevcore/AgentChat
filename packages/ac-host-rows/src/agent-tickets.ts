@@ -1,8 +1,8 @@
 // ============================================================
-// agent-tickets.ts —— lead 票宿主侧只读面（cr-1976 2026-12-24 通用任务账第二批 B）
+// agent-tickets.ts —— lead 票宿主侧只读面
 //
 // truth 在盘：agents/<leadId>/tickets/<ticketId>.json（壳 TicketStore 单写者，tmp + rename）。
-// 宿主按读面搬迁判例（cr-824「truth 住在哪」）盘直读——不立行、不建镜像；解析经 ac-ticket-core
+// 宿主按读面搬迁判例（「truth 住在哪」）盘直读——不立行、不建镜像；解析经 ac-ticket-core
 // parseTicket 单源（face-shell 头注：投影禁重写第二份）。RPC 编排（digest 短路 / 参数归一）住
 // ac-host-webui/face-shell.ts；未来若立 ctx.tasks 行，本模块零搬运。
 //   · ticketFilesOf —— agents/<id>/tickets/ 枚举（leadId 给定只扫一域）；跳过 '.' 开头（.anchors.json
@@ -32,7 +32,7 @@ export interface TaskView extends Ticket {
 export interface TaskListFilter {
   /** 只扫该 lead 的票目录 */
   leadId?: string;
-  /** 派活会话键：dispatches[].conversationId 命中（subagents/list conversation 过滤同形，cr-1846） */
+  /** 派活会话键：dispatches[].conversationId 命中（subagents/list conversation 过滤同形） */
   conversation?: string;
   status?: TicketStatus;
   /** true = 只看等人票；false = 只看非等人票 */
@@ -66,12 +66,12 @@ export interface TicketFileRef {
 const TASK_LIST_LIMIT = 50;
 const TASK_LIST_LIMIT_MAX = 100;
 
-/** 等人票：blockers 非空且未撤回（壳 active() 同口径——cr-1973 L3 记档的两账分叉：done 也算等人） */
+/** 等人票：blockers 非空且未撤回（壳 active() 同口径——两账分叉：done 也算等人） */
 export function isTicketWaiting(t: Ticket): boolean {
   return t.status !== 'cancelled' && t.blockers.length > 0;
 }
 
-/** 在飞 / 等人票谓词并源 ac-ticket-core（cr-1976 验收 Info-2）：壳 TicketStore.active() 同一份——面板「活跃」与 lead 看到的一致 */
+/** 在飞 / 等人票谓词单源 ac-ticket-core：壳 TicketStore.active() 同一份——面板「活跃」与 lead 看到的一致 */
 export { isTicketActive };
 
 /** tasks/list 的 status 入参归一：缺席 → undefined；词表外 → 抛错（词表单源 ac-ticket-core） */
@@ -159,7 +159,7 @@ export function listAgentTickets(dataRoot: string, filter: TaskListFilter = {}):
   }
   // 等人置顶，其余按盘面时刻新→旧
   tasks.sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.updatedAt - a.updatedAt);
-  // 非正（0 / 负 / NaN）按缺省——与 subagents/list 的 > 0 守卫同款（验收 Low-1：负值经 || 漏网会成 slice 负截断）
+  // 非正（0 / 负 / NaN）按缺省——与 subagents/list 的 > 0 守卫同款（负值经 || 漏网会成 slice 负截断）
   const asked = Math.floor(filter.limit ?? TASK_LIST_LIMIT);
   const limit = asked > 0 ? Math.min(asked, TASK_LIST_LIMIT_MAX) : TASK_LIST_LIMIT;
   const page = tasks.slice(0, limit);

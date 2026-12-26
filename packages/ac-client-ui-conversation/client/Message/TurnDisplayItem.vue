@@ -22,18 +22,18 @@ import type { Turn, TurnStep, ChatMessage } from '../types.ts';
 const props = defineProps<{
   turn: Turn; settingsAgentId: string; showActions?: boolean;
   /** 延续轮：前面仅隔插播 event 的同 agent 轮（run 被 event 分隔切开）——
-   *  不再重复头像/名称，内容列对齐原块，读作同一 run 的连续片段 */
+   *  不重复头像/名称，内容列对齐同 run 首块，读作同一 run 的连续片段 */
   continuation?: boolean;
-  /** 所在会话键（M32 文件预览工作区推导——single = 会话 id；透传到
+  /** 所在会话键（文件预览工作区推导——single = 会话 id；透传到
    *  previewFile payload，服务端按挂载工作区定位相对路径引用） */
   conversationId?: string;
   /** 分支能力接线（single 形态传 true——按钮实际可见性还需 final 行有
    *  服务端锚点 persistedMsgId，见 showFork computed） */
   canFork?: boolean;
-  /** 渲染管线稳定轮键（A1 视图停靠：折叠位按它登记/取回——切会话重挂载
-   *  后用户手动展开的链栏不再弹回默认折叠） */
+  /** 渲染管线稳定轮键（视图停靠：折叠位按它登记/取回——切会话重挂载
+   *  后用户手动展开的链栏保持展开，不弹回默认折叠） */
   itemKey?: string;
-  /** 用户侧气泡形态（cr-1890）：'operator' = 介入（运营者在 Agent / 通道开立的
+  /** 用户侧气泡形态：'operator' = 介入（运营者在 Agent / 通道开立的
    *  会话里发言——会话身份 reception / task；宿主按 single.origin 派生） */
   userVariant?: 'operator';
   /** 介入标注（UserMessage 发送者行：不经判定 / 注入任务） */
@@ -76,7 +76,7 @@ const finalRenderer = computed(() => {
   return id ? resolveMessageViewRenderer(id) : null;
 });
 
-// 链体承载的步（cr-946）：纯函数住 feed.ts（chainSteps）——有思考/工具的步
+// 链体承载的步：纯函数住 feed.ts（chainSteps）——有思考/工具的步
 // 恒入链；纯正文步只在本轮另有活动时入链（中间口述：否则前一段 run 的终稿
 // 被整段吞掉）。纯正文轮返回空 → 维持 final 气泡路径。
 const meaningfulSteps = computed(() => chainSteps(props.turn.steps));
@@ -87,7 +87,7 @@ const hasChain = computed(() => meaningfulSteps.value.length > 0);
  *  步级 AssistantMessage 的 is-streaming 承担（见模板） */
 const finalIsStreaming = computed(() => !hasChain.value && isStreaming.value && !finalMsg.value);
 
-/** 纯文本轮的非正常收束标注（cr-1618）：零步形态（起跑前拦截 veto——终稿即拦截说明）
+/** 纯文本轮的非正常收束标注：零步形态（起跑前拦截 veto——终稿即拦截说明）
  *  没有链栏可挂，标在气泡下方；收束重拉后在场（直播期缺席）。链轮不出——
  *  标注已在链栏 label 里。 */
 const plainFinishLabel = computed(() => (hasChain.value ? undefined : plainMsg.value?.finishLabel));
@@ -104,7 +104,7 @@ const showFinalBubble = computed(() => {
 
 const senderAvatar = computed(() => {
   const aid = props.turn.agent_id;
-  // 名册单源（预设/未命中 → null → Avatar 首字回退）；不再盲拼
+  // 名册单源（预设/未命中 → null → Avatar 首字回退）；不盲拼
   // /api/agents/:id/avatar 探测——__standard__ 等预设永不进名册，
   // 每条消息都会打一发注定 404 的请求刷控制台
   return aid ? roster.getAgentAvatar(aid) : null;
@@ -117,12 +117,12 @@ const senderName = computed(() => {
 
 const canEdit = computed(() => props.turn.agent_id === VIEWER_ID.value);
 
-/** 重新推理/删除门控：assistant 轮同样允许（此前绑定 isSelf——settingsAgentId
+/** 重新推理/删除门控：assistant 轮同样允许（gate 不能绑定 isSelf——settingsAgentId
  *  固定为 VIEWER，assistant 轮恒 false → 按钮渲染了但点击永不触发）。
  *  仅排除 system 分隔轮与流式进行中的轮。 */
 const canRegenerate = computed(() => props.turn.agent_id !== 'system' && !isStreaming.value);
 
-// ── 事件转发（模板各处的统一出口；门控与原各分支内联表达式一致）──
+// ── 事件转发（模板各处的统一出口；门控同各分支内联表达式）──
 function onPreviewFile(filePath: string): void {
   emit('previewFile', { filePath, agentId: props.turn.agent_id, conversationId: props.conversationId });
 }
@@ -140,7 +140,7 @@ function onEdit(msgId: string, newContent: string): void {
   if (canEdit.value) emit('edit', msgId, newContent);
 }
 
-// ── 链栏 label 与实时耗时（2026-09-21 计时反馈：前端计时 + 后端耗时覆盖续计）──
+// ── 链栏 label 与实时耗时（前端计时 + 后端耗时覆盖续计）──
 // label 派生住 chainLabel.ts（纯函数、单测覆盖）；本处只持计时器：流式期间
 // 每秒跳动（interval 驱动 nowTick → chainLabel 重算），非流式（历史回放）
 // 不计时，label 回落 runMs / 时间戳推导。
@@ -161,34 +161,34 @@ const chainLabel = computed(() =>
 // ── 链栏折叠 ──
 // 折叠不受流式过程控制：流式中创建的轮默认展开（实时阅读思考过程——链内
 // 工具卡/思考消息各自默认折叠），历史轮默认折叠；此后仅用户手动切换，收束
-// 时不再自动折叠。A1 停靠：初始折叠态先取停靠位（用户手动切换过的值），
+// 时不自动折叠。停靠：初始折叠态先取停靠位（用户手动切换过的值），
 // 缺席回落默认。
 const isExpanded = ref(chainExpandInit(props.itemKey ?? '', isStreaming.value));
 
 // 行首图标位（hover 换折叠箭头 / 链活动中让给忙指示环）与 label 行配方归 kit
-// CollapseLabel（cr-1985）——与工具卡 / 思考行 / CardFrame 同件。
+// CollapseLabel——与工具卡 / 思考行 / CardFrame 同件。
 
 function isThinkingStreamingNow(sIdx: number): boolean {
   if (!isStreaming.value || sIdx !== meaningfulSteps.value.length - 1) return false;
   // 思考相位 = 仅思考文本在流入：正文或工具调用任一到场即思考收束
   //（思考消息 label 转「已思考 · XmYs」、思考计时定格——工具执行窗口
-  // 不再被误标为思考中）
+  // 不被误标为思考中）
   const a = meaningfulSteps.value[sIdx].assistant;
   return !a.content.trim() && !a.toolCalls?.length;
 }
 
-/** 懒加载在途登记（cr-1511）：同 run 请求在途不重复；落地即释放——收束
+/** 懒加载在途登记：同 run 请求在途不重复；落地即释放——收束
  *  重拉把已换身的行再换成摘要行时（stepsLazy 复现）须能再次发起 */
 const lazyRequested = new Set<string>();
 function toggleExpand(): void {
   isExpanded.value = !isExpanded.value;
-  // A1 停靠：登记用户手动切换（重挂载/切回时 chainExpandInit 取回）
+  // 停靠：登记用户手动切换（重挂载/切回时 chainExpandInit 取回）
   if (props.itemKey) noteChainExpanded(props.itemKey, isExpanded.value);
 }
-/** cr-1511 步懒加载：链栏展开 ∧ 轮内有摘要行（stepsLazy）→ 按 run 拉全量换身
- *  （feed 侧按 run 扫分区定位——UI 层不持分区键）。cr-1853 改 watch 驱动：
- *  「展开」不止用户点击一入口——流式轮默认展开、停靠位展开重挂载、展开态下
- *  收束重拉换入摘要行，此前都绕过 toggleExpand，工具卡停在占位。 */
+/** 步懒加载：链栏展开 ∧ 轮内有摘要行（stepsLazy）→ 按 run 拉全量换身
+ *  （feed 侧按 run 扫分区定位——UI 层不持分区键）。watch 驱动：「展开」不止
+ *  用户点击一入口——流式轮默认展开、停靠位展开重挂载、展开态下收束重拉换入
+ *  摘要行，都会绕过 toggleExpand，须由此补拉，否则工具卡停在占位。 */
 function requestLazySteps(): void {
   if (!isExpanded.value) return;
   for (const s of props.turn.steps) {
@@ -204,11 +204,11 @@ watch(
   { immediate: true },
 );
 
-// ── 大 run 分段（cr-1528 → cr-1530 按卡数预算 → cr-1546 头尾双窗）──
+// ── 大 run 分段（按卡数预算，头尾双窗）──
 // 头尾双窗 + 两段式展开：首建头尾各 14 张卡；第一次点击两侧各扩到 48 张
 //（中段仍折叠）；第二次点击全量。阅读意图多是看前后步骤、中间略过。预算
 // 按**卡数**计（每张工具卡挂载 ≈ 11ms：useToolResult/parseArgs/label——40 步
-// = 156 卡 ≈ 1.8s，按卡切 40 卡 ≈ 0.45s）；子调用随宿主卡平铺（cr-1530），
+// = 156 卡 ≈ 1.8s，按卡切 40 卡 ≈ 0.45s）；子调用随宿主卡平铺，
 // 预算自然覆盖。流式轮不分段（实时阅读尾步）。链栏 label 的步数仍取全量。
 /** 各展开阶段的单侧卡数预算：首建窗口 / 第一次点击 / 第二次点击（全量） */
 const CARD_BUDGET = [14, 48, Number.POSITIVE_INFINITY] as const;
@@ -233,14 +233,14 @@ function showMoreSteps(): void {
   expandStage.value = Math.min(2, expandStage.value + 1);
 }
 
-// ── 注入卡三落位（cr-1665；判据见 injectSlots.ts）──
+// ── 注入卡三落位（判据见 injectSlots.ts）──
 // 链内卡随步循环插卡（afterStep=0 组在链头，其余在该步之后，随链栏折叠）；
 // 轮头卡（零步轮——唤醒本轮的输入材料：时间信息 / 技能 / 系统状态）与链尾卡
 //（run 收束后注入）常显，分别在回复气泡之前 / 终稿气泡之后。
 const injectSlots = computed(() => splitInjectSlots(props.turn.injects, meaningfulSteps.value.length));
 
 /**
- * 步内正文/工具卡的相对渲染序（2026-09-12 顺序反馈）：
+ * 步内正文/工具卡的相对渲染序：
  * textBeforeTools = true（正文分片先于工具调用到达——模型先口述再调
  * 工具的偶见形态）→ 正文在前；缺省（工具先行，常见形态）→ 工具卡在
  * 前。思考卡恒定最前，不参与交换。
@@ -263,7 +263,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
 
     <!-- ═══ 用户视图轮（注册面判定，出厂 = viewer；无链）：插件 renderer / UserMessage
          直出，右对齐由 turn-item 承担。不套行结构：turn-item 的右对齐靠
-         align-items:flex-end，套 width:100% 的 flex 行会把气泡拉回左侧（cr-1666） -->
+         align-items:flex-end，套 width:100% 的 flex 行会把气泡拉回左侧 -->
     <template v-if="finalViewId === 'user' && !hasChain && plainMsg">
       <div v-if="finalRenderer && finalMsg" class="turn-bubble turn-bubble-right">
         <component :is="finalRenderer" :turn="turn" :final="finalMsg" />
@@ -293,7 +293,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
       <div class="turn-chain-col">
         <div v-if="!isSelf && senderName && !continuation" class="turn-sender-name">{{ senderName }}</div>
 
-        <!-- 轮头注入卡（cr-1665）：零步轮无链栏——唤醒本轮的输入材料（时间信息 / 技能 /
+        <!-- 轮头注入卡：零步轮无链栏——唤醒本轮的输入材料（时间信息 / 技能 /
 
              系统状态）常显在回复之前，与链内 afterStep=0 同语义（链轮此位恒空） -->
         <InjectCardHost
@@ -319,13 +319,12 @@ function stepKey(step: TurnStep, sIdx: number): string {
             @toggle="toggleExpand"
           />
 
-          <!-- v-if（2026-09-24 大会话切换卡顿终修）：历史轮默认折叠，此前 v-show
-               仍全量构建链体组件树（大会话 470 步/923 工具卡 + markdown 渲染
-               只是 display:none 藏着——切换卡 1-2s 的真正主体）。折叠 = 不构建，
-               用户展开才付费；流式轮 isExpanded 恒 true，直播路径无变化。 -->
+          <!-- v-if：历史轮默认折叠，v-show 会全量构建链体组件树（大会话 470 步 /
+               923 工具卡 + markdown 渲染只是 display:none 藏着——切换卡顿的主体）。
+               折叠 = 不构建，用户展开才付费；流式轮 isExpanded 恒 true，直播路径无变化。 -->
           <CollapseBody v-if="isExpanded" class="chain-body">
             <!-- 挂靠注入卡（afterStep=0 组）：链体展开才构建（与步链同款付费策略）——
-                 宿主按 kind 查 inject-card:view 席位（cr-765 #4 问答卡） -->
+                 宿主按 kind 查 inject-card:view 席位（如问答卡） -->
             <InjectCardHost
               v-for="c in injectSlots.inChain.get(0)"
               :key="c.key"
@@ -335,7 +334,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
               @preview-file="onPreviewFile"
             />
             <template v-for="{ step, sIdx } in shownSteps" :key="stepKey(step, sIdx)">
-              <!-- cr-1546 中间折叠：头窗末步之后、尾窗首步之前——sIdx === tailStart 的
+              <!-- 中间折叠：头窗末步之后、尾窗首步之前——sIdx === tailStart 的
                    这一迭代先出按钮再出该步；收口后 hiddenStepCount=0 不渲染 -->
               <div v-if="sIdx === chainWindow.tailStart && hiddenStepCount > 0" class="chain-more" @click="showMoreSteps">
                 <Icon :name="nextIsShowAll ? 'chevron-down' : 'more-horizontal'" :size="12" class="chain-toggle-icon" />
@@ -348,7 +347,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
               />
               <!-- 步内正文/工具卡相对序：textBeforeTools=true（正文分片先到）→
                    正文在前，工具卡随后；缺省（工具先行，常见形态）→ 工具卡在
-                   前。真实发生顺序与流式到达序一致（2026-09-12 顺序反馈） -->
+                   前。真实发生顺序与流式到达序一致 -->
               <template v-for="seg in stepBodyOrder(step)" :key="`${stepKey(step, sIdx)}-seg-${seg}`">
                 <template v-if="seg === 'tools'">
                   <ToolMessage
@@ -374,7 +373,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
                 </div>
               </template>
               <!-- 挂靠注入卡（afterStep={sIdx+1} 组）：注入时刻落在该步之后的
-                   mid-run 注入——原位还原落盘序（链尾卡见终稿气泡之后，cr-1665） -->
+                   mid-run 注入——原位还原落盘序（链尾卡见终稿气泡之后） -->
               <InjectCardHost
                 v-for="c in injectSlots.inChain.get(sIdx + 1)"
                 :key="c.key"
@@ -402,9 +401,9 @@ function stepKey(step: TurnStep, sIdx: number): string {
             @fork="onFork"
           />
         </div>
-        <!-- 非正常收束标注（cr-1618）：零步轮（起跑前拦截）无链栏可挂——标在气泡下方 -->
+        <!-- 非正常收束标注：零步轮（起跑前拦截）无链栏可挂——标在气泡下方 -->
         <div v-if="plainFinishLabel" class="turn-finish-note">{{ plainFinishLabel }}</div>
-        <!-- 链尾注入卡（cr-1665）：run 收束后注入（归档总结行 / 收束后记忆写入 /
+        <!-- 链尾注入卡：run 收束后注入（归档总结行 / 收束后记忆写入 /
              收束后到达的 silent 便签）——账本里排在终稿行之后，渲染序对齐：置于
              终稿气泡之后；终稿缺席（纯工具收尾）时直接衔接链体。常显，不随链栏折叠（纯文本轮
              此位恒空——零步轮的卡按定义全是轮头卡） -->
@@ -428,7 +427,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
    完全填满（与手机视口窄形态行为统一）。 */
 /* 屏外轮次跳过布局与绘制（历史长会话首屏成本主项：整页 markdown/高亮
    结果一次性进 DOM layout+paint）。contain-intrinsic-size 给占位尺寸，
-   滚动条不跳动；`auto` 关键字记住上次实测尺寸，回滚无重复估算。 */
+   滚动条不跳动；`auto` 关键字记住上次渲染尺寸，回滚无重复估算。 */
 .turn-item {
   display: flex; flex-direction: column; gap: 8px;
   max-width: min(100%, max(70%, 440px));
@@ -436,7 +435,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
   contain-intrinsic-size: auto 220px;
 }
 
-/* 窄屏行宽放宽（cr-37）：行容器含头像列（32 + gap 10 = 42px），70% 上限下
+/* 窄屏行宽放宽：行容器含头像列（32 + gap 10 = 42px），70% 上限下
    文本列被压到 ~209px（375 屏），另一侧却空 ~108px——「未考虑另一侧头像
    宽度」。88% + 两侧各 6% 呼吸边：文本列 ≈274px，对话密度正常。 */
 @media (max-width: 768px) {
@@ -462,7 +461,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
 /* 延续轮（前仅隔插播 event 的同 agent 轮）：不重复头像/名称，内容列对齐
    原块（头像 32 + 间距 10）——与上一段读作同一 run 的连续片段 */
 .turn-chain-row.is-cont { padding-left: 42px; }
-/* 非正常收束标注（cr-1618）：与链栏 header 同款小字弱色——只陈述收束事实，不用语义红
+/* 非正常收束标注：与链栏 header 同款小字弱色——只陈述收束事实，不用语义红
    （红只留给阻断/错误；error 收束另有红条行） */
 .turn-finish-note { font-size: var(--fs-sm); color: var(--text-2); padding: 0 2px; }
 .turn-chain-col {
@@ -506,7 +505,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
 /* 直播态：标题提亮到 text-1（hover 提亮归 CollapseLabel） */
 .chain-streaming :deep(.cl-title) { color: var(--text-1); }
 
-/* 「显示更多」（cr-1546 起居中折叠位）：与 chain-header 同款小字弱色行 */
+/* 「显示更多」（居中折叠位）：与 chain-header 同款小字弱色行 */
 .chain-more {
   display: flex; align-items: center; gap: 6px; width: fit-content;
   font-size: var(--fs-sm); color: var(--text-2);
@@ -516,9 +515,9 @@ function stepKey(step: TurnStep, sIdx: number): string {
 .chain-toggle-icon { width: 12px; height: 12px; flex-shrink: 0; }
 
 /* 左竖线体形态归 kit CollapseBody（margin 7 / border-left / padding-left 14 /
-   min-width 0——cr-1985；v-if 不建树的折叠策略不变，2026-09-24 性能裁决）；
+   min-width 0）；v-if 不建树的折叠策略不变；
    本处只留链内排布。flex item 收缩许可让链内卡（尤其 subcall 三层缩进后
-   可用宽最窄）的长内容不再把链撑出容器宽被裁，横向滚动收进各卡自己的滚动区 */
+   可用宽最窄）的长内容不撑出容器宽被裁，横向滚动收进各卡自己的滚动区 */
 .chain-body { display: flex; flex-direction: column; gap: 10px; }
 
 .chain-body :deep(.assistant-row) { max-width: 100% !important; }

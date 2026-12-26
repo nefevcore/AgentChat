@@ -1,5 +1,5 @@
 // ============================================================
-// global-config.ts —— 全局配置声明（cr-1684 2026-12-10）
+// global-config.ts —— 全局配置声明
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 →
 // 构建期 ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json →
@@ -11,7 +11,7 @@ import type { GlobalConfigGroup } from 'ac-extension-core';
 import { DEFAULT_TZ } from 'ac-core-utils';
 
 /**
- * 开发者模式全局开关（cr-1097 第二轮）：config.json 点路径键。读面 =
+ * 开发者模式全局开关：config.json 点路径键。读面 =
  * 宿主拉壳链（apps/host boot devModeOf——同引本常量，键名单源）：开关开
  * → 新拉壳注入 AGENTCHAT_DEV_MODE=1（壳侧 ac-sandbox-core DEV_MODE 解除
  * 系统域默认表）。声明归本包 = 宿主侧配置声明的包级落点（apps/host 非包）。

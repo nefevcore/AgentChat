@@ -1,5 +1,5 @@
 // ============================================================
-// M3.5 级联验收（D9 步 2）：CLI 直连形态多轮会话端到端。
+// CLI 直连形态多轮会话端到端。
 // 编排：boot 骨架（锁+rowset+节拍）× ledger（落账/幂等/settlement）
 // × conversation（run/steer/queue/budget）——宿主不在线，全程数据根。
 // ============================================================
@@ -18,7 +18,7 @@ const CATALOG = fileURLToPath(new URL('../../catalog/row-catalog.json', import.m
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-/** CLI 直连会话最小编排（run 本体 = 模拟 LLM——M5 才接真模型） */
+/** CLI 直连会话最小编排（run 本体 = 模拟 LLM，未接真模型） */
 async function cliTurn(
   agentId: string,
   uuid: string,
@@ -57,16 +57,16 @@ async function cliTurn(
   return '(排队)';
 }
 
-describe('M3.5 级联验收：CLI 直连多轮会话', () => {
+describe('CLI 直连多轮会话', () => {
   it('boot 骨架拉起 + 多轮 user 会话 + 账本重读续跑（宿主不在线）', async () => {
     // —— 壳 boot（锁 + rowset + 三节拍）——
-    // v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud——「先迁移」）
+    // v3 播种（boot 对 config.json-only 形态 fail-loud）
     fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
     writeAgentConfig(ROOT, { id: 'alpha', model: 'mock' });
     const boot = await bootShell(
       { dataRoot: ROOT, agentId: 'alpha', catalogFile: CATALOG },
     );
-    // cr-1129 批4：节拍面 = 锁 + boot-progress.json（stdout 信号退役）
+    // 节拍面 = 锁 + boot-progress.json
     const progress = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'alpha', 'boot-progress.json'), 'utf-8'));
     expect(progress.bootId).toBe(boot.lockInfo.bootId);
     expect(typeof progress.rows).toBe('number');    expect(boot.rowset.rowIds.length).toBeGreaterThan(0);

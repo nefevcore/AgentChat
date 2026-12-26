@@ -1,27 +1,21 @@
 <script setup lang="ts">
 // ============================================================
 // client/SystemPromptPanel.vue —— System Prompt aux 选区面板
-//（A1：对照会话阅读，边聊边看 prompt；入口 = 辅助活动栏 rail——
-// 会话头按钮已撤 cr-244〔冗余〕）
+//（对照会话阅读，边聊边看 prompt；入口 = 辅助活动栏 rail）
 //
 // 数据：chatStore systemPrompt 族。当选兜底请求覆盖 rail 直开场景
 // （选区激活且无内容时补一次）；keepAlive 语义：内容常驻，切换会话
 // 时由目标切换 watch 清空重取。
 //
-// cr-1802 改版——预览升级为「组成透视」：
-//   · agents/system-prompt 回执携带段清单（name / order / owner / text）
-//   · 两种呈现：全文（单块文本 + 行级轻着色）/ 组成（按段折叠 + 来源行 +
-//     token 占比条）；拦截链整体改写或旧宿主回执时 sections 为空 → 只呈现
-//     全文（切换钮隐藏）。
+// 呈现：agents/system-prompt 回执携带段清单（name / order / owner / text）。
+//   · 全文（单块文本 + 行级轻着色）/ 组成（按段折叠 + 来源行 + token 占比条）；
+//     拦截链整体改写或旧宿主回执时 sections 为空 → 只呈现全文（切换钮隐藏）。
 //   · 行级着色只分色不改字节——复制出去的仍是精确全文。
-//   · 复制反馈收回面板局部（chatStore.copyFeedback 退役——它只剩本面板消费）。
-//
-// cr-1992 引导归位——第三视图「工具面」：工具 schema 与 system prompt 是两个独立的模型
-// 输入面（schema 走 request.tools → provider tools[]，不进 system），此前前端没有任何面
-// 展示 schema 正文、TokenGauge 只拿它算 token 数——纪律塞进 schema 就成了预览盲区。
-// 现归位：行为纪律住 PromptSection（组成视图可审），schema 只留选型 + 调用语义，并由本视图
-// 按工具折叠呈现（数据 = agents/tool-defs 模型面：摘要 + 参数首分句，与真 run 同口径压缩
-// cr-1819；全文经 help 工具按需取回，不在此呈现）。
+//   · 第三视图「工具面」：工具 schema 走 request.tools → provider tools[]，不进
+//     system prompt——行为纪律住 PromptSection（组成视图可审），schema 只留选型 +
+//     调用语义，按工具折叠呈现（数据 = agents/tool-defs 模型面：摘要 + 参数首分句，
+//     与真 run 同口径压缩；全文经 help 工具按需取回，不在此呈现）。
+//   · 复制反馈为面板局部状态。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import { BusyRing, Icon, IconAction, Segmented, Tooltip } from '@agentchat/webui-kit';
@@ -39,7 +33,7 @@ const singlesBoard = ctx?.singleBoard;
 const ui = useUiStore();
 const chatStore = useChatStore();
 
-/** 群成员下钻（cr-1328 P4a / cr-1750 头部下拉）：ui.pairView 携群上下文
+/** 群成员下钻（头部下拉）：ui.pairView 携群上下文
  *（members 非空 = 从群进入的只读视角；真实 agent 对无此字段）。a = gid、
  *  b = 所下钻成员。 */
 const drill = computed<{ gid: string; member: string; label?: string } | null>(() => {
@@ -50,9 +44,8 @@ const groupsFace = computed(() => ctx?.groups as
   | { activeGroupId: { value: string }; groups: { value: Array<{ group_id: string; participants: string[] }> } }
   | undefined);
 /** 当前会话目标 Agent（与会话头 headerAgentId 同款解析：single 承载
- *  Agent 优先，回落活跃 1v1 Agent；群成员下钻 = 所下钻成员（cr-1802 修：
- *  此前恒取首成员，头部切成员轨迹面板不跟随）；群 IM 视角 = 代表成员
- *  〔首成员——cr-4 群主退役〕。 */
+ *  Agent 优先，回落活跃 1v1 Agent；群成员下钻 = 所下钻成员（面板须跟随头部
+ *  所切成员）；群 IM 视角 = 代表成员（首成员）。 */
 const agentId = computed(() => {
   const sid = singlesBoard?.activeSingleId.value;
   if (sid) {
@@ -95,7 +88,7 @@ function requestForView() {
   if (groupConversationId.value) chatStore.requestSystemPrompt(id, { conversationId: groupConversationId.value });
   else chatStore.requestSystemPrompt(id);
 }
-/** 工具面请求（cr-1992）：target / 会话键推导同 requestForView；toolDefs 是 chatStore
+/** 工具面请求：target / 会话键推导同 requestForView；toolDefs 是 chatStore
  *  全局态（TokenGauge 亦写）——每次进面 / 刷新重取，不信任可能属别的 Agent 的存量 */
 function requestToolsForView() {
   const id = agentId.value;
@@ -130,15 +123,15 @@ watch(() => [agentId.value, groupConversationId.value] as const, ([id, gid], old
   }
 });
 
-// ── 呈现模式：'text' 全文 / 'sections' 组成 / 'tools' 工具面（cr-1992）──
+// ── 呈现模式：'text' 全文 / 'sections' 组成 / 'tools' 工具面──
 type ViewMode = 'text' | 'sections' | 'tools';
 const sections = computed<SystemPromptSection[]>(() => chatStore.systemPromptSections);
-/** 段清单可用（拦截链未整体改写且宿主为 cr-1802+）——否则只能看全文 */
+/** 段清单可用（拦截链未整体改写且宿主回执带 sections）——否则只能看全文 */
 const sectionsAvailable = computed(() => sections.value.length > 0);
 /** 用户显式选择（null = 未选）。生效视图 = 显式选择 ?? 缺省：段清单可用 → 组成
- *  视图（用户裁决：打开先看结构），不可用 → 全文。加载中 sections 为空时不会把
- *  缺省锁死成全文（此前 immediate watch 在挂载瞬间把 view 永久写成 text）。
- *  cr-1992 加「工具面」：只经显式选择进入（不参与缺省推导——缺省仍是先看 prompt 结构）。 */
+ *  视图（打开先看结构），不可用 → 全文。加载中 sections 为空时不会把
+ *  缺省锁死成全文（不能在挂载瞬间把 view 写成 text）。
+ *  「工具面」只经显式选择进入（不参与缺省推导——缺省仍是先看 prompt 结构）。 */
 const userView = ref<ViewMode | null>(null);
 const view = computed<ViewMode>(() => userView.value ?? (sectionsAvailable.value ? 'sections' : 'text'));
 const viewItems = computed(() => [
@@ -159,7 +152,7 @@ const sectionRows = computed<SectionRow[]>(() => {
     return { sec, tokens, pct: total > 0 ? Math.round((tokens / total) * 100) : 0 };
   });
 });
-/** 折叠态：null = 缺省全折叠（用户裁决：先看结构再展开）；非 null = 用户已操作，
+/** 折叠态：null = 缺省全折叠（先看结构再展开）；非 null = 用户已操作，
  *  按段名记显式集合。新内容到达（会话切换）回缺省全折叠——旧 Agent 的段名不残留。 */
 const collapsed = ref<Set<string> | null>(null);
 watch(sectionsAvailable, (ok) => { if (ok) collapsed.value = null; });
@@ -181,7 +174,7 @@ function toggleAll() {
   else collapsed.value = anyCollapsed.value ? new Set() : null;
 }
 
-// ── 工具面视图（cr-1992）：agents/tool-defs 模型面按工具折叠 + 参数表——行派生住 promptTools.ts（纯函数可单测）──
+// ── 工具面视图：agents/tool-defs 模型面按工具折叠 + 参数表——行派生住 promptTools.ts（纯函数可单测）──
 const toolRows = computed(() => toolRowsOf(chatStore.toolDefs));
 const toolTokensTotal = computed(() => toolRows.value.reduce((n, r) => n + r.tokens, 0));
 /** 工具折叠态（缺省全折叠——先看面有哪些工具，再按需展开参数表） */
@@ -220,7 +213,7 @@ const lines = computed<PromptLine[]>(() => {
 const totalTokens = computed(() => estimateTokens(chatStore.systemPromptContent));
 const charCount = computed(() => chatStore.systemPromptContent.length.toLocaleString('en-US'));
 
-// ── 复制（反馈面板局部——cr-1802 自 chatStore.copyFeedback 收回） ──
+// ── 复制（反馈面板局部） ──
 const copied = ref<'' | 'all' | string>('');
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 async function copyText(text: string, key: 'all' | string): Promise<void> {
@@ -245,7 +238,7 @@ function fallbackCopy(text: string) {
 }
 
 /** 段来源行展示：owner 去 ac- 前缀（「来自 ac-persona 行」→ persona）；CALLER =
- *  调用方前缀；其余 owner 缺席 = cr-1802 前物化的存量快照（注册段恒有 owner） */
+ *  调用方前缀；其余 owner 缺席 = 存量快照（注册段恒有 owner） */
 function ownerLabel(owner: string | null, name: string): string {
   if (owner !== null) return owner.replace(/^ac-/, '');
   return name === 'CALLER' ? '调用方前缀' : '快照';
@@ -313,7 +306,7 @@ function sectionLabel(name: string): string {
     <div class="spp-body">
       <div v-if="inGroupView && view !== 'tools'" class="spp-empty">群聊无单一 System Prompt——切换到 1v1 或独立会话查看</div>
       <template v-else>
-        <!-- 工具面视图（cr-1992）：schema 面独立于 system prompt——按工具折叠 + 参数表 -->
+        <!-- 工具面视图：schema 面独立于 system prompt——按工具折叠 + 参数表 -->
         <template v-if="view === 'tools'">
           <div v-if="chatStore.toolDefsLoading" class="spp-state"><BusyRing :size="13" /><span>正在拉取工具面…</span></div>
           <div v-else-if="toolRows.length === 0" class="spp-empty">工具面为空（tc-none 会话 / 未装配工具行）——程序化会话的 LLM 面只有 run_code 入口，其余工具见「程序化 SDK」段</div>
@@ -444,7 +437,7 @@ function sectionLabel(name: string): string {
   color: var(--text-1);
 }
 
-/* ── 工具面视图（cr-1992）：工具行摘要省略 + 参数表 ── */
+/* ── 工具面视图：工具行摘要省略 + 参数表 ── */
 .spp-tool-name { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .spp-tool-desc { flex: 1; min-width: 0; margin-left: var(--space-2); font-size: var(--fs-2xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spp-tool-body { padding: var(--space-1) 16px var(--space-3) 24px; }

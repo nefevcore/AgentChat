@@ -1,6 +1,6 @@
 <!-- ============================================================
   DeclaredGroupsSection.vue —— 声明驱动设置节（实例级全局配置的泛化渲染面；
-  cr-1684 自「通用」节 GeneralSection 长出，cr-1757 按组 section 路由到各域节）
+  按组 section 路由到各域节）
 
   props.section = 本节渲染哪些声明组（config/schema 的 groups 按 section 过滤）：
   缺省 = 「通用」节（无 section 的组——跨域项：开发者模式 / 时区）；'files' /
@@ -12,8 +12,8 @@
   切换复用实例，按 section 重载）；③ 追加在域行节之后——域行贡献了叶（如「远程
   设备」：域组件在上、路由组在下，壳传 class 收紧顶距）。
   字段行（控件 / 提交 / 默认态 / 反馈）= DeclaredConfigField，按组装进 kit
-  FieldGroup 组容器（描边 + 行间细线 + 轻影，无底色——cr-1697）。数字 / 枚举下拉行标
-  short-control——宽面板里标签与控件并排，长输入保持上下（cr-1715）。
+  FieldGroup 组容器（描边 + 行间细线 + 轻影，无底色）。数字 / 枚举下拉行标
+  short-control——宽面板里标签与控件并排，长输入保持上下。
   ============================================================ -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
@@ -69,7 +69,7 @@ const groups = computed(() => entries.value);
     <div v-else-if="groups.length === 0" class="gs-status">暂无可配置的项</div>
     <section v-for="g in groups" :key="g.id" class="gs-group">
       <!-- 多字段组画组标题（label + owner 徽章）；单字段组不画标题，owner 徽章随行；
-           字段行装进 FieldGroup——组容器承担分层，行本身归平（cr-1697） -->
+           字段行装进 FieldGroup——组容器承担分层，行本身归平 -->
       <header v-if="g.fields.length > 1" class="gs-head">
         <span class="gs-head-title">{{ g.label }}</span>
         <span class="ui-badge dim" :title="'声明方：' + g.owner">{{ g.owner }}</span>

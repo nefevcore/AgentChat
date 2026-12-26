@@ -1,15 +1,13 @@
 // ============================================================
 // workdir-section.ts —— ENV_WORKDIR 段：[工作目录] / [Agent 私有工作区] /
-// [路径穿透白名单]（cr-1865 复活）
+// [路径穿透白名单]
 //
-// 沿革：cr-881 自 ac-system-prompt buildEnvBlock 迁入 ac-workspace 行；
-// cr-955 死代码审计随该行整体删除后无注册方——SECTION_ORDER 200 位空悬、
-// 沙箱注释仍引「提示词 [工作目录]」。本壳的工作区事实源 = ctx.workspace
-//（WorkspaceShim，ac-shell-rows）：展示与执行同源——基准 / 允许根全走
-// sandboxWorkdir / agentWorkdir / sandboxAllowedPaths，不另算路径。
-// 注册方 = conversation 行：会话挂载工作区按 conversationId 解析，与指纹
-// workspace 键、快照对账同住一处（挂载变化 → 段正文变 → ③ 重算，见
-// service.ts syncPrefixSnapshot）。workspace 服务缺席（CLI 直连等）= 零贡献。
+// 本壳的工作区事实源 = ctx.workspace（WorkspaceShim，ac-shell-rows）：展示与
+// 执行同源——基准 / 允许根全走 sandboxWorkdir / agentWorkdir /
+// sandboxAllowedPaths，不另算路径。注册方 = conversation 行：会话挂载工作区按
+// conversationId 解析，与指纹 workspace 键、快照对账同住一处（挂载变化 → 段
+// 正文变 → ③ 重算，见 service.ts syncPrefixSnapshot）。workspace 服务缺席
+//（CLI 直连等）= 零贡献。
 // ============================================================
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';

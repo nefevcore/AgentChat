@@ -3,12 +3,12 @@
 //
 // 目录分层（与 L 层对应）：
 //   base/     L0 设计令牌 tokens/row/badge/dropdown 四 css + L1 原语与标准件
-//             （Icon/Button/Avatar/Modal + 表单件 + 结构件；cr-327 死件清理后
-//             无 Dropdown/Label/PickTag——配方在 css，容器件零消费不设）
+//             （Icon/Button/Avatar/Modal + 表单件 + 结构件；无 Dropdown/Label/PickTag
+//             ——配方在 css，容器件零消费不设）
 //   feedback/ 语义反馈 FeedbackNotice + 全局 Toast（toast.ts 单例 + ToastHost 渲染半件）
-//   star/     L2 组合件 StarAvatar（StarCard/PulseTrace cr-116 判零消费、cr-327 补执行）
+//   star/     L2 组合件 StarAvatar
 //   icons/    图标族 ThoughtIcon（涟漪）+ icons.ts 注册表（ThinkingIcon 住注册表
-//             chain 名内部消费——cr-1338 头部开关退役后无独立导出面；注册表
+//             chain 名内部消费，无独立导出面；注册表
 //             不进本入口，见尾注）
 //   根级      纯函数 format.ts / starColor.ts
 //
@@ -37,14 +37,13 @@ export { default as Segmented } from './base/Segmented.vue';
 export { default as Tabs } from './base/Tabs.vue';
 export { default as DocTabs } from './base/DocTabs.vue';
 export { default as BusyRing } from './base/BusyRing.vue';
-// CardFrame（cr-765 批次A，cr-955 收口）：icon/tone/canExpand/controls 契约扩展
+// CardFrame：icon/tone/canExpand/controls 契约扩展
 export { default as CardFrame } from './base/CardFrame.vue';
-// 折叠行 label / 展开体两原语（cr-1985）：CardFrame 与链栏 / 工具卡 / 思考行同配方收口
+// 折叠行 label / 展开体两原语：CardFrame 与链栏 / 工具卡 / 思考行共用配方
 export { default as CollapseLabel } from './base/CollapseLabel.vue';
 export { default as CollapseBody } from './base/CollapseBody.vue';
-// 基准卡（cr-765 批次A §1.3）：纯展示内容渲染体——kit 两个无 markdown 依赖
-//（JsonCard 已删：测试反馈 #5——树状展开效果一般且数组不可点，兜底分支改
-//  CodeCard json 高亮直渲，renderer 侧单源）
+// 基准卡：纯展示内容渲染体——kit 两个无 markdown 依赖
+//（兜底分支走 CodeCard json 高亮直渲，renderer 侧单源）
 export { default as RawCard } from './base/RawCard.vue';
 export { default as DockCard } from './base/DockCard.vue';
 export { default as Avatar } from './base/Avatar.vue';
@@ -64,26 +63,25 @@ export {
 
 export { default as StarAvatar } from './star/StarAvatar.vue';
 // ThoughtIcon（涟漪）：思考行图标位专用——与 ThinkingIcon（chain 名经
-// icons.ts 注册表消费，cr-1338 起不独立导出）分工见该文件头注
-//（cr-327 曾误判重复归并，cr-333 恢复）
+// icons.ts 注册表消费，不独立导出）分工见该文件头注
 export { default as ThoughtIcon } from './icons/ThoughtIcon.vue';
 
 // icons/icons.ts（iconMap/resolveIcon）不进本入口：~icons/* 是 unplugin-icons
 // 虚拟模块，仅 webui/vite 工具链有类型源；根 tsc 经包入口跟进会把
-// icons.ts 拉进无该虚拟模块的程序（M29 P0-2 实录）。零外部消费者，
+// icons.ts 拉进无该虚拟模块的程序。零外部消费者，
 // Icon.vue 内部相对引用。
 
-// ---- 纯函数工具（M28 P3 自域行下沉——跨域消费面经 kit 直连） ----
+// ---- 纯函数工具（跨域消费面经 kit 直连） ----
 export { formatFileSize, formatDurationMs, formatRelativeTime } from './format.ts';
 export { starColor, type ThemeMode } from './starColor.ts';
 // Teleport 浮层定位（Select/DatePicker 内部消费；跨包弹层如 OpenWithButton 经此直连）
 export { hostZIndex } from './base/float.ts';
-// 锚定菜单定位组合式（cr-1540：头部动作件等「触发器 + Teleport 菜单」形态的统一定位）
+// 锚定菜单定位组合式（头部动作件等「触发器 + Teleport 菜单」形态的统一定位）
 export { useAnchoredMenu, type AnchoredMenuOptions } from './base/useAnchoredMenu.ts';
-// 点外关闭 + 弹层互斥组合式（cr-1859：头部 chip / Token 面板 / 更多菜单等「触发器 + 弹层」
+// 点外关闭 + 弹层互斥组合式（头部 chip / Token 面板 / 更多菜单等「触发器 + 弹层」
 // 形态的统一点外关闭——捕获阶段监听绕过 @click.stop，模块级登记开新即关旧）
 export { useClickOutside } from './base/useClickOutside.ts';
-// 右键菜单定位组合式（cr-1869：指针落点锚定——视口夹紧 / 滚动·resize·ESC 即关；
+// 右键菜单定位组合式（指针落点锚定——视口夹紧 / 滚动·resize·ESC 即关；
 // 与 useAnchoredMenu 同一套 Teleport+fixed 约束，锚点从触发器 rect 换成 contextmenu 落点）
 export { useContextMenu, type ContextMenuOptions } from './base/useContextMenu.ts';
 

@@ -1,52 +1,24 @@
-<!-- RunStatusDock.vue —— 会话运行状态指示（cr-744/751；cr-769~792 重塑）
-
-  视觉立场（用户裁决 2026-10-29，第 3~10 轮定稿）：**透明容器 + 整行双层色域 + 单点**。
-  前几版的问题：① 挂 DockCard 壳 + 主色胶囊带 → 读成「dock 列里又一张卡」；
-  ② 去壳成纯文字行 → 太轻；③ 悬浮 pill 壳（底/边/影）→ 壳本身与 composer 的
-  输入卡几乎同形，反而制造割裂；④ 纯无底行 → 读数与背后的消息文字混在一起，
-  密排时看不清；⑤ 光晕叠在色域上 → 发糊（色域已提供视觉承托，光晕是双份）；
-  ⑥ 色域分两块（文案区 / 计时区）→ 读起来像两个物件，且各自的 backdrop-filter
-  叠上去发糊。本版：**容器保持完全透明**（不铺底、不描边、不投影，绝不遮挡其下
-  内容），可读性交给**整行一条**「相位色域」。色带用 .chain-header.expanded 同款
-  「渐隐底色」手法：纵向渐变 + 横向 mask 双轴淡出，没有硬边；不用 backdrop-filter。
-  色带本身是**双层**（cr-791，用户 F12 调出的配方）：上层相位色、下层实底色——
-  只有色相层时读数仍会与背后的消息文字混，垫一层底才真正压得住。底色取 --rs-base
-  （默认 --bg-base，随主题走），因此暗色下不是白块、亮色下正好是白。
-  行高（cr-793）：纵向内边距 5px（内容 15 + 上下各 5 = 行高 25px）。渐变停点都是
-  百分比，行越高过渡的绝对像素越多——加高就是为了让 30%/70% 那段渐隐有地方展开；
-  短行（19px）上只有 5.7px 可展开，读起来像一条硬边。
-
-  构图：`[● 文案] [计时]` 一行，整行共用一条色域——**文案在前、计时在后**（cr-782：
-  读的人在找「现在在做什么」，时间只是它的注脚，放前面会先被当成主信息读）。
-  整行左缩进 = 消息区左 padding + 头像位（32 + 10）− 色域内边距，文字左缘仍精确
-  落在消息正文起点——读作正文的一行旁注。
-  计时与文案同一层级（--fs-sm / --text-2），唯一的强调是状态点：色相是「现在在
-  做什么」的唯一载体，同时也是整条色域的底色来源。计时刻意弱化到与文案同级
-  （第 4 轮：读数不做主角），第 6 轮再降一级字号；只留 tabular-nums 让秒进位不抖宽。
-  状态点 = 运行语义载体：主呼吸（scale + opacity）+ 外扩余波（心跳—余波）。
-
-  主题正确性（cr-773 根因修复）：文字一律走令牌——--text-2 / 错误 --err，
-  点与色域的相位色走 --tone（cr-1985 起引 tokens.css --phase-*-rgb 族：暗极 / 亮极各一套，
-  主题包可换色）。此前写死 rgba(255,255,255,…) 且以 [data-theme="aurora"] 判亮极：内置
-  主题 classic 下 data-theme 属性不存在（ac-client-ui-theme 对 classic 撤属性，只留
-  html.dark/.light），选择器永不命中 → 亮色下白字白底隐形。tokens.css 的亮极块同时挂
-  html.light，classic 下照样命中。无壳后不再有「底」——只剩文字与光。
-
-  相位 = 色相 × 呼吸周期（读文案之前先读颜色与节律）：
-    waking    冷灰 3.6s 慢呼吸——投递/冷启动窗
-    connecting 冰蓝 4.0s 极慢——连接 host 等待（wire 断开窗）
-    spawning  靛青 3.2s——启动 shell 等待（拉壳 → boot.ready）
-    calling   蓝   2.8s——模型往返等待
-    thinking  紫   2.4s——推理流
-    tooling   琥珀 1.6s 急促——工具执行
-    replying  绿   2.2s——内容外流
-    error     玫红 静止——失败不是活动（呼吸全停，只余静态点）
-  语义色只落在点与色域里，文字仍走中性层级——不与 ok/warn/err 墨色轴打架。
-
-  动效分级（cr-770 家法）：点的主呼吸 + 余波是忙指示——豁免 --motion-scale
-  （reduce 下不静止，「运行中」不能降级成静止图）；文案呼吸是氛围，时长乘
-  --motion-scale → reduce 下自然静止。
-  a11y：相位文案独占 role=status（计时每秒进位不进播报面）。 -->
+<!-- RunStatusDock.vue —— 会话运行状态指示
+  视觉：透明容器 + 整行双层色域 + 单点。容器不铺底不描边，可读性交给整行一条
+  「相位色域」：纵向渐变 + 横向 mask 淡出（无硬边），不用 backdrop-filter（会把
+  背后内容糊成雾）。双层 = 上层相位色、下层 --rs-base 实底色（取 --bg-base，
+  随主题走）——只有色相层时读数仍与背后消息文字相混。行高 = 内容 + 上下各 5px
+  内边距；渐变停点是百分比，行越高渐隐过渡的绝对像素越多。
+  构图：`[● 文案] [计时]`，文案在前、计时在后（读的人在找「现在在做什么」，
+  时间只是注脚）；左缩进 = 消息区左 padding + 头像位（32 + 10）− 色域内边距，
+  文字左缘与消息正文对齐。计时与文案同级（--fs-sm / --text-2），只留
+  tabular-nums 防秒进位抖宽。
+  主题：文字走令牌（--text-2 / 错误 --err），相位色走 --tone（tokens.css
+  --phase-*-rgb 族，暗极 / 亮极各一套）。不能写死 rgba(255,255,255,…) 并以
+  [data-theme="aurora"] 判亮极：classic 下没有 data-theme 属性（只留
+  html.dark/.light），选择器永不命中 → 亮色下白字白底隐形。
+  相位 = 色相 × 呼吸周期：waking 冷灰 3.6s · connecting 冰蓝 4.0s · spawning
+  靛青 3.2s · calling 蓝 2.8s · thinking 紫 2.4s · tooling 琥珀 1.6s ·
+  replying 绿 2.2s · error 玫红 静止。语义色只落在点与色域，文字仍走中性层级
+  （不与 ok/warn/err 墨色轴打架）。动效：点的主呼吸 + 余波是忙指示，豁免
+  --motion-scale（reduce 下「运行中」不能降级成静止图）；文案呼吸乘
+  --motion-scale，reduce 下自然静止。a11y：相位文案独占 role=status（计时
+  每秒进位不进播报面）。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
 import type { RunStatus } from './runStatus.ts';
@@ -75,8 +47,7 @@ const PHRASES: Record<string, string> = {
   replying: '正在回复…',
 };
 
-/** 整体耗时（自发送起算）：fmtElapsed「1m23s」——与链栏 / 思考 / 工具卡同一格式
- *  （cr-1985：原 formatDurationCn「1 分 23 秒」与同屏链栏两种写法，统一） */
+/** 整体耗时（自发送起算）：fmtElapsed「1m23s」——与链栏 / 思考 / 工具卡同一格式 */
 const elapsedText = computed(() => {
   const s = props.status;
   if (!('sinceMs' in s) || s.sinceMs <= 0) return '';
@@ -91,9 +62,7 @@ const phrase = computed(() => {
 </script>
 
 <template>
-  <!-- 透明容器 + 整行一条相位色域——左对齐，不铺满宽。
-       顺序 = 文案在前、计时在后（cr-782）：读的人在找「现在在做什么」，
-       时间只是它的注脚——放前面会先被当成主信息读。 -->
+  <!-- 透明容器 + 整行一条相位色域——左对齐，不铺满宽；文案在前、计时在后 -->
   <div v-if="visible" class="run-signal" :class="`phase-${kind}`" :aria-busy="kind !== 'error'">
     <span class="rs-line">
       <span class="rs-status">
@@ -112,11 +81,11 @@ const phrase = computed(() => {
    .run-signal 自身不设 background——容器恒透明 */
 .run-signal {
   --breath: 2.8s;
-  --tone: var(--phase-waking-rgb); /* 相位色 RGB 三元组（tokens.css --phase-*-rgb，cr-1985）：点 + 色域共用 */
+  --tone: var(--phase-waking-rgb); /* 相位色 RGB 三元组（tokens.css --phase-*-rgb）：点 + 色域共用 */
   --scrim-a: 0.22; /* 色域浓度（亮极减档，见 html.light 覆盖） */
   --ease-breath: cubic-bezier(0.45, 0, 0.55, 1); /* 对称缓动：起伏像呼吸不像脉冲 */
   /* 色域内边距：横向留出的距离（> 横向淡化宽度 10px）；纵向是「色带有多高」——
-     越高渐变过渡越有地方展开（cr-793）。行高 = 内容 19px + 2×padding。 */
+     越高渐变过渡越有地方展开。行高 = 内容 19px + 2×padding。 */
   --rs-pad-x: 12px;
   --rs-pad-y: 5px;
   /* 底色层：色相底下垫的一层「实色」，读数才真正压得住背后的消息文字。
@@ -125,8 +94,7 @@ const phrase = computed(() => {
      想保留半透，直接写 rgba(...)（渐变按预乘 alpha 插值，不会出灰雾）。 */
   --rs-base: var(--bg-base);
   /* 底色层边缘的软化宽度（占「行高」比例的起点）：越大越柔、越小越像硬边色片。
-     百分比随行高自动缩放——行高 29px 时 20% ≈ 上下各 6px 过渡（cr-793 加高后
-     的实测值），比原来 19px 行高上的 4px 更舒展。 */
+     百分比随行高自动缩放——行高 29px 时 20% ≈ 上下各 6px 过渡。 */
   --rs-base-ramp: 20%;
   display: flex;
   justify-content: flex-start;
@@ -134,7 +102,7 @@ const phrase = computed(() => {
   margin: 0 16px 4px calc(var(--space-4) + 42px - var(--rs-pad-x));
 }
 
-/* 读数行（cr-786）：色域载体从「文案区 / 计时区」两块收敛为整行一条——读数
+/* 读数行：色域载体从「文案区 / 计时区」两块收敛为整行一条——读数
    因此读作「一句话」而不是两个各自带底色的物件。max-width: 100% 让长错误文案
    能触发 .rs-label 的省略号（否则整行溢出容器）。色带本身见下方 ::before。 */
 .rs-line {
@@ -148,7 +116,7 @@ const phrase = computed(() => {
   border-radius: var(--r-full);
 }
 
-/* 相位色域（cr-786 → 789）：整行一条，读数读作「一句话」。
+/* 相位色域：整行一条，读数读作「一句话」。
    纵向由 background 双层渐变给（色相 + 底色，中段实色承载文字、上下缘化掉），
    横向由 mask 给（左右各 10px 淡出，否则左右两侧会被 border-radius 硬切）。
    不用 backdrop-filter：磨砂对文字-文字叠压的改善有限，却会把背后一切糊成雾。
@@ -161,7 +129,7 @@ const phrase = computed(() => {
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  /* 双层（cr-791，用户 F12 调出的配方）：上层色相、下层底色。
+  /* 双层：上层色相、下层底色。
      顺序即绘制序——先列的在最上，所以色相压在底色之上。
      底色层的实色段（20%/80%）比色相段（30%/70%）更宽：边缘先漏出一点中性
      底色再过渡到透明，读作「色带坐在一层薄壳里」，而不是纯色相硬贴上去。 */
@@ -182,7 +150,7 @@ const phrase = computed(() => {
   pointer-events: none;
 }
 
-/* 计时与相位文案同级（cr-773/775：读数不做主角、再降一级）。
+/* 计时与相位文案同级（读数不做主角）。
    tabular-nums 只保秒进位不抖宽 */
 .rs-clock {
   flex: none;
@@ -198,15 +166,15 @@ const phrase = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  /* 可伸缩：文案在前（cr-782），长错误文案靠它让位给 ellipsis；
+  /* 可伸缩：文案在前，长错误文案靠它让位给 ellipsis；
      计时是 flex: none——秒进位不因文案长短而跳宽 */
   flex: 0 1 auto;
   min-width: 0;
-  /* 文案与计时同级：字号由 .rs-status 统一给（cr-775 再降一级到 --fs-sm） */
+  /* 文案与计时同级：字号由 .rs-status 统一给（--fs-sm） */
   font-size: var(--fs-sm);
 }
 /* 状态点：运行语义的唯一载体（色相 = 相位）+ 本控件唯一的运动焦点。
-   光晕已撤（cr-780：色域的渐隐底色已提供足够的视觉承托，再叠光晕显得糊） */
+   不叠光晕：色域的渐隐底色已提供足够的视觉承托，再叠显得糊 */
 .rs-dot {
   position: relative;
   flex: none;
@@ -242,11 +210,11 @@ const phrase = computed(() => {
 }
 
 /* ── 相位：色相 × 呼吸周期 ──
-   色相（cr-1985）入 tokens.css --phase-*-rgb 族：暗极亮档 / 亮极 600 级（Aurora 块，
+   色相入 tokens.css --phase-*-rgb 族：暗极亮档 / 亮极 600 级（Aurora 块，
    html.light 与 data-theme 同触发——主题包可换相位色）；呼吸周期留本组件（节律是
    本控件的相位语义，非色令牌）。 */
 .phase-waking { --tone: var(--phase-waking-rgb); --breath: 3.6s; }
-/* connecting/spawning（cr-840）：等待相位——同族冷色阶但更慢更深。冰蓝与
+/* connecting/spawning：等待相位——同族冷色阶但更慢更深。冰蓝与
    calling 的蓝同族不同档（更暗 = 更「远」）；靛青取 primary 族偏冷档。 */
 .phase-connecting { --tone: var(--phase-connecting-rgb); --breath: 4s; }
 .phase-spawning { --tone: var(--phase-spawning-rgb); --breath: 3.2s; }

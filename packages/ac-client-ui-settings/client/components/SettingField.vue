@@ -2,8 +2,8 @@
 // ============================================================
 // SettingField.vue —— 单字段渲染（Schema 驱动的表单原子）
 // 8 种控件：checkbox / select / number / ratio / file / password / text / textarea
-// cr-169：控件全部换 kit 标准件（Checkbox/Select/Input/Slider/
-// PasswordInput），视觉单源 @agentchat/webui-kit（画廊对照 c-fx-* 格）
+// 控件全用 kit 标准件（Checkbox/Select/Input/Slider/PasswordInput），
+// 视觉单源 @agentchat/webui-kit
 // ============================================================
 import { computed, ref } from 'vue';
 import type { FieldMeta } from '../types.ts';
@@ -23,7 +23,7 @@ function displayValue(): unknown {
   return props.modelValue ?? props.field.default;
 }
 
-// 分组 / 品牌图标 / 禁选随行（模型池引用选项，cr-1987）——枚举选项不带这些键，形态不变
+// 分组 / 品牌图标 / 禁选随行（模型池引用选项）——枚举选项不带这些键，形态不变
 const selectOptions = computed(() => (props.field.options ?? []).map(o => ({
   value: String(o.value), label: o.label,
   ...(o.group !== undefined ? { group: o.group } : {}),
@@ -54,7 +54,7 @@ async function onBrowse() {
     <Select :options="selectOptions" :model-value="String(displayValue() ?? field.options[0]?.value ?? '')" @update:model-value="set" />
   </div>
 
-  <!-- number（空串保持空：parseNum 把 '' 数值化为 0——未设置态不得显示成 0，cr-1684） -->
+  <!-- number（空串保持空：parseNum 把 '' 数值化为 0——未设置态不得显示成 0） -->
   <div v-else-if="field.type === 'number'" class="sf-w-short">
     <Input type="number" :model-value="displayValue() === '' ? '' : parseNum(displayValue()) as string | number" :placeholder="field.placeholder" @update:model-value="set(parseNum($event))" />
   </div>
@@ -62,7 +62,7 @@ async function onBrowse() {
   <!-- ratio slider -->
   <Slider v-else-if="field.type === 'ratio'" class="sf-slider" :model-value="(displayValue() as number) ?? field.min ?? 0" :min="field.min ?? 0" :max="field.max ?? 1" :step="field.step ?? 0.01" :format="(v: number) => formatRatio(v, field.display)" @update:model-value="set" />
 
-  <!-- textarea（多行文本 / 字符串清单 / 结构化 JSON——cr-1684 全局配置声明面） -->
+  <!-- textarea（多行文本 / 字符串清单 / 结构化 JSON） -->
   <Textarea v-else-if="field.type === 'textarea'" :model-value="String(displayValue() ?? '')" :placeholder="field.placeholder" :rows="field.rows ?? 3" @update:model-value="set" />
 
   <!-- file -->
@@ -81,7 +81,7 @@ async function onBrowse() {
 </template>
 
 <style scoped>
-/* cr-169：控件本体样式已归 kit（ui-input/ui-sel/ui-slider/ui-secret/ui-check）。
+/* 控件本体样式归 kit（ui-input/ui-sel/ui-slider/ui-secret/ui-check）。
    尺寸约束用容器包裹（kit 件 width:100%——直传类与其同特异性，胜负随打包
    顺序漂移，不可赌）；flex/max-width 不冲突属性可直传 */
 .sf-w-select { width: 180px; }

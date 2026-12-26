@@ -1,8 +1,7 @@
 // ============================================================
-// 保留字表一致性（M23 P1b 恢复，cr-1928）：boot 全树对照实际注册面——
+// 保留字表一致性：boot 全树对照实际注册面——
 // 出厂行新增 / 改名工具未同步 BUILTIN_TOOL_NAMES = 本测试红灯。
-// 原测试住 ac-plugin-registry（随包退役 cr-696 删除后无替代）；现住能 boot
-// 整棵壳树的位置（apps/shell/tests——bootShell 同口径）。
+// 测试须住能 boot 整棵壳树的位置（apps/shell/tests——bootShell 同口径）。
 // 方向：注册面 ⊆ 表（出厂行注册名必在表）；表 ⊇ 注册面不成立是合法的
 //（平台相关 bash/pwsh 双占、需宿主在线的 host-face 代理、需配置的 adt_*）。
 // 数据根纪律：恒 sandbox/ 独立目录。
@@ -23,7 +22,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('保留字表一致性（cr-1928）', () => {
+describe('保留字表一致性', () => {
   it('boot 全树（缺省行集 = 全部能力行）注册面 ⊆ BUILTIN_TOOL_NAMES', async () => {
     writeAgentConfig(ROOT, { id: 'reserved', model: 'mock' });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'reserved', catalogFile: CATALOG });
@@ -33,7 +32,7 @@ describe('保留字表一致性（cr-1928）', () => {
       const table = new Set(BUILTIN_TOOL_NAMES);
       const missing = registered.filter((n) => !table.has(n));
       expect(missing, '出厂行注册名未进保留字表（动态插件可抢注 → 出厂行 FAILED）').toEqual([]);
-      // 五名专项（cr-1924 普查缺口）：协议载体 / 自省 / 重启面都是出厂注册
+      // 五名专项：协议载体 / 自省 / 重启面都是出厂注册
       for (const n of ['help', 'submit', 'session_digest', 'restart_shell', 'restart_host']) {
         expect(table.has(n), n).toBe(true);
       }
@@ -42,7 +41,7 @@ describe('保留字表一致性（cr-1928）', () => {
     }
   }, 30_000);
 
-  it('骨架行零工具面门禁（cr-1932；menu-assembly §2.1 全文禁令）：boot 全树后任一骨架行（zone=skeleton）不得注册工具', async () => {
+  it('骨架行零工具面门禁：boot 全树后任一骨架行（zone=skeleton）不得注册工具', async () => {
     writeAgentConfig(ROOT, { id: 'skeleton', model: 'mock' });
     const boot = await bootShell({ dataRoot: ROOT, agentId: 'skeleton', catalogFile: CATALOG });
     try {

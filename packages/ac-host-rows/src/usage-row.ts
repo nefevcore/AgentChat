@@ -1,25 +1,23 @@
 // ============================================================
-// usage-row.ts —— 宿主 usage 行（cr-538：R1 usage 行「计费聚合（对账
-// ledger 自报事件信）」preview 落地）
+// usage-row.ts —— 宿主 usage 行（行集清单「计费聚合（对账 ledger 自报
+// 事件信）」）
 //
-// 形态：UsageService 聚合并（主线零改动导入）+ usage.report 服务帧受理面
-//（cr-1175 批 2 前为会话信封 kind=receipt——寄生会话管道已退役）。壳 usage
-// 帧（subject=usage-run / usage-step 二态）到达 → reportMeter 入账
+// 形态：UsageService 聚合并（主线零改动导入）+ usage.report 服务帧受理面。
+// 壳 usage 帧（subject=usage-run / usage-step 二态）到达 → reportMeter 入账
 //（审计流水 + 内存聚合——查询面/webui 数据源与主线恒等）。
 // 主线 UsageService 的 loop/after-run 订阅在宿主进程内空转零成本
 //（无 loop 事件源——计量经事件信到达）。
 //
-// 对账回填（boot 一次，cr-842）：壳 ledger 的 usage 信是尽力面（cr-1904：
-// 收束点即壳退出点的 restart / archive 族在途帧被进程退出截断；宿主换代
-// 窗口的连接失败被吞——无 at-least-once 重发）。计量事实源 = 账本
+// 对账回填（boot 一次）：壳 ledger 的 usage 信是尽力面（收束点即壳退出点的
+// restart / archive 族在途帧被进程退出截断；宿主换代窗口的连接失败被吞——
+// 无 at-least-once 重发）。计量事实源 = 账本
 // agents/<agent>/sessions/<sid>/messages.jsonl 的 run-end 行（usage 随
-// run-end 行落账——cr-1489 计量迁入；此前 journal/partials.jsonl 的
-// journal-settled 行随 journal 退役清零，cr-1751 发现旧对账面自此空转）。
+// run-end 行落账）。
 // boot 扫账本：run-end 计量与 audit 流水对拍，差额行经 reportMeter
 // (timestamp=账本时间) 补录——丢的信从事实源补回，逐日数据恢复。
-// cr-871 水位增量：已覆盖 session 跳过 + messages 懒读（稳态零全读）。
-// cr-2021 在途让位：boot 前 grace 窗口内结束的 run 不回填（帧可能在路上——
-// 与真丢失在 boot 快照上不可分，回填会与后到的帧双计，ISSUE-51）；入账口
+// 水位增量：已覆盖 session 跳过 + messages 懒读（稳态零全读）。
+// 在途让位：boot 前 grace 窗口内结束的 run 不回填（帧可能在路上——
+// 与真丢失在 boot 快照上不可分，回填会与后到的帧双计）；入账口
 // 按 runId 幂等兜底（ac-usage admitRun），窗口内真丢失由下次 boot 补回。
 // ============================================================
 import * as fs from 'node:fs';
@@ -33,7 +31,7 @@ import type { HostServiceDesk } from './service-desk.ts';
 
 /** usage 行装配参数 */
 export interface UsageHostRowOptions extends UsageRowOptions {
-  /** 宿主服务台（cr-1175 批 2 起收 usage.report 服务帧——report 档） */
+  /** 宿主服务台（收 usage.report 服务帧——report 档） */
   desk: HostServiceDesk;
 }
 
@@ -48,7 +46,7 @@ export interface UsageHostRowOptions extends UsageRowOptions {
 // boot 对账从 O(全历史) 降为 O(新增 session)。水位随 usage/ 清空消失 =
 // 下次全量重建（清流水语义下从事实源重捞）。
 
-/** run-end 计量候选行（账本行自带时间戳——cr-1589 账本行时刻 = epoch ms） */
+/** run-end 计量候选行（账本行自带时间戳——账本行时刻 = epoch ms） */
 interface LedgerCandidateRow {
   agent: string;
   conversationId: string;
@@ -122,14 +120,14 @@ function scanLedgerMeters(dataRoot: string, watermarkMs: number | null): LedgerC
   return out;
 }
 
-/** 对拍身份键（cr-2021：runId 跨 agent 不唯一——群扇出同一条群消息派生的
+/** 对拍身份键（runId 跨 agent 不唯一——群扇出同一条群消息派生的
  *  run-g-* 由各成员壳共享、各自计量；纯 runId 对拍会让成员 A 已到账遮蔽成员 B
  *  的丢失帧）。与 ac-usage 入账口 admitRun 同键。 */
 function runKeyOf(agent: string, runId: string): string {
   return `${agent}\u0000${runId}`;
 }
 
-/** audit 流水已记账键集：(agent, runId) 键集（cr-1904 起流水带 runId——精确
+/** audit 流水已记账键集：(agent, runId) 键集（流水带 runId——精确
  *  对拍）+ 无 runId 存量行的五元组指纹计数（agent, conversationId,
  *  promptAccumulated, completion, steps——同 run 重投与对账补录不撞新指纹；
  *  同指纹多 run 按计数容差）。 */
@@ -164,15 +162,15 @@ function fingerprintOf(c: { agent: string; conversationId: string; usage: LoopRu
   return [c.agent, c.conversationId, c.usage.promptAccumulated, c.usage.completion, c.usage.steps].join('\u0000');
 }
 
-/** 在途让位窗口（cr-2021）：run-end 落账到壳 usage 帧送达之间的常规在途期
- *  （宿主刚换代时壳侧重连邮局，实测秒级——ISSUE-51 为 11s）；窗口内结束的
+/** 在途让位窗口：run-end 落账到壳 usage 帧送达之间的常规在途期
+ *  （宿主刚换代时壳侧重连邮局，通常秒级）；窗口内结束的
  *  run 不回填，帧到了即入账（带 stepCache 的第一手数据优先，不退化成回填
  *  行）。窗口内真丢失的帧由下次 boot 补回（水位卡在窗口起点）。 */
 export const RECONCILE_GRACE_MS = 120_000;
 
 /** 对账补录：账本有而 audit 无的计量行 → reportMeter(timestamp=账本时间,
  *  带 runId/origin) 补入。返回实际补录条数（boot 日志观测——快照后帧先到
- *  的被入账口拒重不计，cr-2021）。幂等：补录后 audit 即持 runId，下次对拍
+ *  的被入账口拒重不计）。幂等：补录后 audit 即持 runId，下次对拍
  *  为空。无候选（水位全覆盖）时零全读；补录中途抛错则水位不推进（下次
  *  重扫，幂等兜底）。 */
 function reconcileUsage(svc: UsageService, dataRoot: string): number {
@@ -186,7 +184,7 @@ function reconcileUsage(svc: UsageService, dataRoot: string): number {
     const missing: LedgerCandidateRow[] = [];
     for (const c of candidates) {
       if (audit.runIds.has(runKeyOf(c.agent, c.runId))) continue; // 已到账（精确——身份含 agent）
-      if (Date.parse(c.timestamp) > inFlightAfter) continue; // 在途窗口：让位给帧（cr-2021）
+      if (Date.parse(c.timestamp) > inFlightAfter) continue; // 在途窗口：让位给帧
       const fp = fingerprintOf(c);
       const seen = audit.fingerprints.get(fp) ?? 0;
       if (seen > 0) { audit.fingerprints.set(fp, seen - 1); continue; } // 已到账（存量行指纹容差消撞）
@@ -220,7 +218,7 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
     inject: [],
     apply(ctx: Context) {
       let svc: UsageService | null = null;
-      // 对账回填（cr-842）在服务构造器内跑：svc 捕获与 ctx.plugin 的 fiber
+      // 对账回填在服务构造器内跑：svc 捕获与 ctx.plugin 的 fiber
       // 时序不可依赖（plugin 装载异步），构造器是「this 就绪」的唯一确定点。
       // try/catch 包裹——对账失败不阻塞宿主 boot（观测面降级，信收面照常）。
       ctx.plugin(class extends UsageService {
@@ -235,7 +233,7 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
           }
         }
       });
-      // usage 计量受理面（cr-1175 批 2 起经服务帧 usage.report——report 档
+      // usage 计量受理面（经服务帧 usage.report——report 档
       // fire-and-forget；payload 原样沿用 UsageReportPayload 二态 subject）。
       // 非法 payload 抛错 = desk 回 ok:false 无回执面（report 档 W/E 日志——
       // 计量事实源在账本 run-end 行，对账面兜底）
@@ -244,18 +242,18 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
         if (issues.length > 0) throw new Error('[usage] 计量帧 payload 非法：' + issues.join('；'));
         const p = payload as UsageReportPayload | UsageStepPayload;
         if (svc === null) return; // 服务未就绪（理论上不可达——构造先于注册）
-        // 步级缓存帧（cr-760）：pending 入账——运行中 run 的 KV 走势实时段
-        // prompt 透传（cr-2028）：壳信自 cr-761 带 prompt，reportStepPending 据它发
-        // usage/reported usage-step 帧 + 走势 pending 点带 prompt（cr-1838）。本受理面
-        // 此前按 cr-760 形态重建对象把它丢了（cr-1838 改动面漏此适配器）——帧从未
-        // 发出，前端 run 中读数只能回落走势末点 = 上一 run 末步（恒陈旧一轮）。
+        // 步级缓存帧：pending 入账——运行中 run 的 KV 走势实时段
+        // prompt 透传：壳信带 prompt，reportStepPending 据它发
+        // usage/reported usage-step 帧 + 走势 pending 点带 prompt。丢了 prompt
+        // 帧就发不出去，前端 run 中读数只能回落走势末点 = 上一 run 末步
+        //（恒陈旧一轮）。
         if (p.subject === 'usage-step') {
           svc.reportStepPending(p.conversationId, { ts: p.ts, hit: p.hit, miss: p.miss, ...(p.prompt !== undefined ? { prompt: p.prompt } : {}) });
           return;
         }
-        // 归档整理轮（壳 settleRun origin='archive' 随信）成因透传入账（cr-1751：
-        // reportMeter 内分流——累加轨记、覆盖轨 / KV timeline 不记、pending 出清；
-        // cr-1398 曾在此整体丢弃，压缩成本从看板蒸发）
+        // 归档整理轮（壳 settleRun origin='archive' 随信）成因透传入账
+        //（reportMeter 内分流——累加轨记、覆盖轨 / KV timeline 不记、pending 出清；
+        // 不透传则压缩成本从看板蒸发）
         svc.reportMeter({
           agent: p.agent,
           model: p.model,

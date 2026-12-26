@@ -1,21 +1,19 @@
 <!-- ============================================================
-  SessionDefaultsSection.vue —— 设置「默认会话设置」节（cr-1689）
+  SessionDefaultsSection.vue —— 设置「默认会话设置」节
 
   settings:section 选举席贡献（section: 'sessionDefaults'，order 12——通用 /
   Agent 设置之后、模型管理之前）。数据面 = sessionDefaults（localStorage 单
-  键，整份读写）；本节是唯一写方。新会话从默认设置取初值，不再继承上次
+  键，整份读写）；本节是唯一写方。新会话从默认设置取初值，不继承上次
   会话：Agent/预设 · 模型 · 工作区 = 独立会话的草稿身份（singles
   board.startDraft），思考强度 · 工具调用模式 · 浏览器档 · 工具审批 = 输入栏
-  组合初值（ChatInput；工具审批为新会话落会话键 approval，cr-1692）。
+  组合初值（ChatInput；工具审批为新会话落会话键 approval）。
   交互同「通用」节：选择即写 + toast；显式设置过的项左条点亮 + 恢复缺省。
-  七行皆下拉（短控件）：行标 short-control——宽面板里标签与下拉并排、窄屏回落上下（cr-1715）。
-  默认模型行 = 单下拉按连接分组（cr-1722：连接 × 模型双下拉合并，与输入栏模型菜单同源）。
-  节的引导句住席位 meta.description——壳画节头（cr-1716），本组件不再自画。
+  七行皆下拉（短控件）：行标 short-control——宽面板里标签与下拉并排、窄屏回落上下。
+  默认模型行 = 单下拉按连接分组（与输入栏模型菜单同源）。
+  节的引导句住席位 meta.description——壳画节头，本组件不自画。
   失效项（Agent 已删 / 工作区已删 / 模型连接已删）就地提示——新会话按缺省
   处理（消费方用前回落），此处重新选择或恢复缺省即可。
-  本节只有新会话初值，不承载实例级配置项——cr-1690 曾让声明 section 的字段
-  路由进本节，cr-1698 整体退役（cr-1694 权限审批缺省处置迁回通用节后机制零
-  使用；实例级配置一律住「通用」节）。
+  本节只有新会话初值，不承载实例级配置项——实例级配置一律住「通用」节。
   ============================================================ -->
 
 <script setup lang="ts">
@@ -70,8 +68,7 @@ const agentOptions = computed(() => {
   ];
 });
 
-// ── 默认模型（单下拉按连接分组，值 = name@model 显式连接形态——cr-1722：连接 ×
-//    模型双下拉合并；选项与输入栏模型菜单同源）──
+// ── 默认模型（单下拉按连接分组，值 = name@model 显式连接形态；选项与输入栏模型菜单同源）──
 const pools = ref<Record<string, unknown>>({});
 const poolsLoaded = ref(false);
 const modelGroups = computed(() => poolModelGroups(pools.value));
@@ -166,7 +163,7 @@ onMounted(() => {
         <IconAction v-if="isSet('agentId')" icon="rotate-ccw" label="恢复缺省" @click="set('agentId', undefined)" />
       </FieldRow>
 
-      <!-- 默认模型：单下拉按连接分组（cr-1722——组 = 连接；与输入栏模型菜单同源） -->
+      <!-- 默认模型：单下拉按连接分组（组 = 连接；与输入栏模型菜单同源） -->
       <FieldRow label="默认模型" description="新会话的模型覆盖；缺省 = Agent 原配置的模型" :non-default="isSet('model')" short-control>
         <Select :options="modelOptions" :model-value="defaults.model ?? ''" @update:model-value="pickModel" />
         <IconAction v-if="isSet('model')" icon="rotate-ccw" label="恢复缺省" @click="set('model', undefined)" />
@@ -192,9 +189,9 @@ onMounted(() => {
         <IconAction v-if="isSet('browserTier')" icon="rotate-ccw" label="恢复缺省" @click="set('browserTier', undefined)" />
       </FieldRow>
 
-      <!-- 工具审批（cr-1692）：新会话初值——与上方组合初值同模型（输入栏草稿位取
+      <!-- 工具审批：新会话初值——与上方组合初值同模型（输入栏草稿位取
            初值、首条消息写会话键 approval）；实例级兜底「权限审批 · 工具需审批时
-           的缺省处置」住「通用」节（cr-1694；本节不承载实例级配置项，cr-1698） -->
+           的缺省处置」住「通用」节（本节不承载实例级配置项） -->
       <FieldRow label="工具审批" description="新会话的初始档位，首次发送时写入会话；缺省跟随模式 / Agent 审批设置（均未设置时用「通用」设置的权限审批缺省处置）" :non-default="isSet('approval')" short-control>
 
         <Select :options="approvalOptions" :model-value="defaults.approval ?? ''" @update:model-value="set('approval', ($event || undefined) as ComposeApproval | undefined)" />

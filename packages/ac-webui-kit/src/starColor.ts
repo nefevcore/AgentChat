@@ -1,21 +1,19 @@
 // ============================================================
-// webui-kit/src/starColor.ts —— Agent 星色系统（M28 P3 自
-// ac-client-ui-sidebar/client/starColor.ts 下沉——design-system §3.2
-// 的纯函数；跨域消费面〔agents/singles/runview〕经 kit 直连）
+// webui-kit/src/starColor.ts —— Agent 星色系统（纯函数；跨域消费面
+// 〔agents/singles/runview〕经 kit 直连）
 // ============================================================
 
 export type ThemeMode = 'nebula' | 'aurora';
 
-/** 9 色星板（双主题）——社区 Agent 身份色（cr-151/152 重排）：九档均匀色环
+/** 9 色星板（双主题）——社区 Agent 身份色：九档均匀色环
  *  35/70/105/175/210/245/275/305/320°（绿/黄/玫红语义带让位 ok/warn/err）；
- *  原板（马卡龙×星空 → cr-151 活力版）五分之四色挤在蓝紫红三带——均匀化后
- *  同屏多 Agent 才真正「各自异色」（cr-122 语义分离格局保留）：
+ *  均匀化后同屏多 Agent 才真正「各自异色」：
  *  薰衣草/蓝青/湖青/苔绿/橄榄/珊瑚/品红紫/暮蓝；
  *  暖端仅 2 位（珊瑚/橄榄），黄/玫红/绿三带让给语义色（ok/warn/err）。
- *  cr-151 活力版重定档：星色 = 社区 Agent 身份色（鲜活个性、色相拉开——
- *  Slack/Discord 用户色板语义），非「星空氛围色」（统一低调马卡龙）。
+ *  星色 = 社区 Agent 身份色（鲜活个性、色相拉开——Slack/Discord 用户色板
+ *  语义），非「星空氛围色」（统一低调马卡龙）。
  *  nebula = 果汁软糖档（S 拉满、L 亮）；aurora = 社区徽章档（600-800 活力色）。
- *  双 tint 锁（星色 0.14 / 标签 0.08）全过 4.5。 olive/coral 命名承旧（色相已
+ *  双 tint 锁（星色 0.14 / 标签 0.08）全过 4.5。 olive/coral 命名不改（色相已
  *  移向暖金/暖橙——身份连续性优先于名字）。 */
 const STAR_PALETTE: { nebula: string; aurora: string; label: string }[] = [
   { nebula: '#d199fa', aurora: '#8d0ce9', label: '薰衣草' },
@@ -42,7 +40,7 @@ function hashAgentId(id: string): number {
 }
 
 /**
- * hex → "r, g, b" 三元组（cr-32：tint 回退用——rgba(var(--x-rgb), α)）。
+ * hex → "r, g, b" 三元组（tint 回退用——rgba(var(--x-rgb), α)）。
  * 星色是运行时注入的内联 --sc/--tc，无法由 CSS 侧派生三元组，故由组件
  * 同时注入伴随变量；非 hex 输入（如已传 var(--primary)）回落主色三元组。
  */

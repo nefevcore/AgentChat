@@ -1,13 +1,13 @@
 // ============================================================
-// state.ts —— 会话状态机（M3.4；D2/D4 语义平移）
+// state.ts —— 会话状态机
 //
-// 串行化门（handle）：单参与者串行——busy 时入站按投递方式（delivery，
-// cr-1542）分流：steer = 注入活跃 run 的下一个步边界（落空转队列）；
-// queue = 跨 run 队列（turnQueue，QueueDock 可拔出 / 删）；silent = 只落账
-// 不进 inbox。投递方式由**信封携带**（发信方声明意图、收方状态机决策）——
-// 机器不自持计数：per-conversation 内存态在壳换代/restart/idle 收割后归零，
-// 信封位才是跨代稳定的承重字段。防自激预算 budget 已退役（cr-1542）：
-// 真实靴带 = replyTargetOf 自回环判定 + completion 标记 + 引导文案。
+// 串行化门（handle）：单参与者串行——busy 时入站按投递方式（delivery）分流：
+// steer = 注入活跃 run 的下一个步边界（落空转队列）；queue = 跨 run 队列
+//（turnQueue，QueueDock 可拔出 / 删）；silent = 只落账不进 inbox。投递方式由
+// **信封携带**（发信方声明意图、收方状态机决策）——机器不自持计数：
+// per-conversation 内存态在壳换代/restart/idle 收割后归零，信封位才是跨代
+// 稳定的承重字段。防自激不设计数预算：真实约束 = replyTargetOf 自回环判定 +
+// completion 标记 + 引导文案。
 // ============================================================
 
 import type { LoopSource } from 'ac-agent-loop';
@@ -28,8 +28,8 @@ export interface QueuedTurn {
 
 /**
  * 队列快照行（conversation/queue-changed 载荷——排队 UI 数据面的线上形状）。
- * cr-1680 自主线 ac-conversation 契约归位（该包退役删除）。与 QueuedTurn 的差异：
- * source 必填且收窄为拓扑词、不携带 conversationId（快照按会话发，会话键在帧上）。
+ * 与 QueuedTurn 的差异：source 必填且收窄为拓扑词、不携带 conversationId
+ *（快照按会话发，会话键在帧上）。
  */
 export interface ConversationQueuedItem {
   /** 稳定条目 id（删除/插话操作的寻址键） */
@@ -82,32 +82,32 @@ export class ConversationMachine {
   }
 
   /**
-   * 入站投递决策（决策点 = 门，M8.2 并发缝修复）：
+   * 入站投递决策（决策点 = 门）：
    *   · deduped（admitted=false）→ 不落账不激活
    *   · delivery='silent' → ledger-only（不开 run、不进 inbox——它等的是
-   *     「任意下一封信」触发的 run，复读靠 historyFor；cr-1542 §2.3）
-   *   · grant / revoke 控制面 → ledger-only（A4）
+   *     「任意下一封信」触发的 run，复读靠 historyFor）
+   *   · grant / revoke 控制面 → ledger-only
    *   · idle → run（占门）
-   *   · busy + steer → steer（落空 → 调用方转 turnQueue，cr-627/cr-746 语义不变）
-   *   · busy + queue → queue（turnQueue 入队；priority → 入队头，cr-1858）
+   *   · busy + steer → steer（落空 → 调用方转 turnQueue）
+   *   · busy + queue → queue（turnQueue 入队；priority → 入队头）
    * run 决策即占门（busy 同步置位——plan 与 runStarted 之间的 await
    * 窗口无并发缝；两封并发入站恒一 run 一 steer/queue）。
    */
   plan(input: {
-    /** 'event' = 事件信封（cr-1520）：无 sender——不走控制面判 ledger-only */
+    /** 'event' = 事件信封：无 sender——不走控制面判 ledger-only */
     kind: 'message' | 'grant' | 'revoke' | 'event';
     /** 发送方端点（话语信封）；事件信封无发送方——队列快照位由调用方填目标端点 */
     sender: string;
     requestId: string;
     admitted: boolean;
-    /** 投递方式（cr-1542；调用方传解析后的值——话语 payload.delivery / 事件
+    /** 投递方式（调用方传解析后的值——话语 payload.delivery / 事件
      *  本体字段，缺省 queue） */
     delivery: Delivery;
     /** 会话键 + 预览（queue 入队时随行——队列快照/steer 数据面） */
     conversationId?: string;
     preview?: string;
     source?: string;
-    /** 插队头（cr-1858）：busy 排队时入队头而非队尾——轮间让位的机制信
+    /** 插队头：busy 排队时入队头而非队尾——轮间让位的机制信
      *（归档整理轮）须先于已排队的下一轮起跑 */
     priority?: boolean;
   }): DeliverPlan {
@@ -153,17 +153,17 @@ export class ConversationMachine {
   }
 
   /**
-   * 清门不动队列（cr-685）：runSettled 会 shift 队头——收束点链跑消费它；
+   * 清门不动队列：runSettled 会 shift 队头——收束点链跑消费它；
    * 但 finally 收口等「早退或非链跑」路径若调 runSettled，
-   * 移位即静默丢弃一条排队 turn（实锤：creator 2 排队 turn 全蒸发）。这些
-   * 路径只清 busy/currentRun，队列留给后续链跑/恢复面消费。
+   * 移位即静默丢弃一条排队 turn。这些路径只清 busy/currentRun，
+   * 队列留给后续链跑/恢复面消费。
    */
   releaseGate(): void {
     this.busy = false;
     this.currentRun = null;
   }
 
-  // —— queue 队列读写（排队 UI 数据面——主线 queue/removeQueued/steerQueued 同语义） ——
+  // —— queue 队列读写（排队 UI 数据面） ——
 
   /** 排队快照（id = requestId；conversationId 给定时按会话过滤） */
   queued(conversationId?: string): Array<{ id: string; preview: string; sender: string; queuedAt: number; source?: string; conversationId?: string }> {
@@ -200,13 +200,13 @@ export class ConversationMachine {
     this.turnQueue.splice(Math.min(index, this.turnQueue.length), 0, item);
   }
 
-  /** 清空队列（死信出队——cr-1543 批量取信的伴生面；可跑条目走 removeQueued 逐条） */
+/** 清空队列（死信出队——批量取信的伴生面；可跑条目走 removeQueued 逐条） */
   drainQueue(): void {
     this.turnQueue.length = 0;
   }
 
   /**
-   * 补入队尾（cr-627）：busy 期 steer 决策落空（活跃 run 已收束封口——
+   * 补入队尾：busy 期 steer 决策落空（活跃 run 已收束封口——
    * per-门 busy 判定与注入窗口之间的缝）的信封转投 queue 队列，当前 run
    * 收束点链跑消费。与 plan 入队同形（queuedAt = now）。
    */

@@ -1,14 +1,14 @@
 // ============================================================
-// client/header/viewSelector.ts —— 会话头视图选择器模型（cr-1750）
+// client/header/viewSelector.ts —— 会话头视图选择器模型
 //
 // 「主区在看什么」的单一下拉（kit Select）：选项集 / 当前值 / 值编码全部
 // 是纯派生，消费方 = header/ConversationHeader（按会话形态取模型、按值
 // 派发到 feed 换档或视角导航）。
 //   · 直答 / 独立会话：轨迹 ⇄ IM 两档（值 = feed 分区 viewMode 原词）；
-//   · 群：IM（群即 IM——群分区无档）+「成员轨迹」分组（cr-1328 P4a 下钻：
+//   · 群：IM（群即 IM——群分区无档）+「成员轨迹」分组（下钻：
 //     选中成员 → openPairView(gid, member) 只读视角）；
 //   · 成员下钻的只读头：沿用群选项集、当前项 = 该成员——返回群聊 / 换成员
-//     原地可达（此前只读头无返回控件，只能侧栏重选群）。
+//     原地可达。
 // 真实 agent 对（矩阵进入的 pair）不属任何群语境——模型由调用方判 null。
 // ============================================================
 
@@ -18,7 +18,7 @@ import type { ViewMode } from '../feed-core.ts';
 export interface ViewOption {
   value: string;
   label: string;
-  /** 分组名（cr-1722：同组连续项只在组首带名，触发器显示「组 · 项」） */
+  /** 分组名（同组连续项只在组首带名，触发器显示「组 · 项」） */
   group?: string;
   icon?: string;
 }
@@ -31,7 +31,7 @@ export interface ViewModel {
 
 /** 成员项值前缀——与两档词（trace / im）不撞 */
 const MEMBER_PREFIX = 'member:';
-/** 群选项集第二段的分组名（与 cr-1328 P4a 原生下拉占位文案同词） */
+/** 群选项集第二段的分组名（与原生下拉占位文案同词） */
 export const MEMBER_GROUP = '成员轨迹';
 
 export function memberView(member: string): string {

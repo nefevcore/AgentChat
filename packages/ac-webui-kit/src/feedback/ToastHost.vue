@@ -58,7 +58,7 @@ const TONE_ICON = { ok: 'check-circle', error: 'alert-circle', warn: 'alert-tria
   gap: 8px;
   max-width: min(420px, calc(100vw - 32px));
   padding: 8px 10px;
-  /* cr-167：左角（色条侧）收窄 6px、右角保持 --r-lg——非对称圆角，
+  /* 左角（色条侧）收窄 6px、右角保持 --r-lg——非对称圆角，
      条区呈现独立小圆角视觉 */
   border-radius: 6px var(--r-lg) var(--r-lg) 6px;
   background: var(--bg-raised);
@@ -91,10 +91,9 @@ const TONE_ICON = { ok: 'check-circle', error: 'alert-circle', warn: 'alert-tria
 .toast-close:hover { background: var(--bg-hover); color: var(--text-1); }
 
 /* 语义配色（左侧独立色条 + 图标着色——文本恒主色保证可读；色条与图标是
-   图形件（1.4.11 · 3.0 线）取状态档（cr-123）。
-   cr-164：色条从 border-left 改为独立条分栏形态（::before 实现等效分栏——
-   不动 toast-item 的 DOM 结构，避免波及消费侧选择器）；容器已带
-   border-radius，条随圆角裁切 */
+   图形件（1.4.11 · 3.0 线）取状态档）。
+   色条走 ::before 独立条分栏（不动 toast-item 的 DOM 结构，避免波及消费侧
+   选择器）；容器已带 border-radius，条随圆角裁切 */
 .is-ok .toast-icon { color: var(--ok-status); }
 .is-error .toast-icon { color: var(--err-status); }
 .is-warn .toast-icon { color: var(--warn-status); }
@@ -105,7 +104,7 @@ const TONE_ICON = { ok: 'check-circle', error: 'alert-circle', warn: 'alert-tria
   position: absolute;
   left: 0; top: 0; bottom: 0;
   width: 4px;
-  /* 条直角——随容器 6px 左角裁切（cr-167：形态由容器左角主导） */
+  /* 条直角——随容器 6px 左角裁切（形态由容器左角主导） */
 }
 .is-ok::before { background: var(--ok-status); }
 .is-error::before { background: var(--err-status); }

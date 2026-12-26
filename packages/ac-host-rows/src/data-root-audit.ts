@@ -1,5 +1,5 @@
 // ============================================================
-// data-root-audit.ts —— 数据根分层契约的 boot doctor（数据分层 cr）
+// data-root-audit.ts —— 数据根分层契约的 boot doctor
 //
 // 契约文档 = docs/design/assembly/data-root-layers.md（分类表 + 三条操作规则）。
 // 本模块是它的机器面：boot 扫数据根顶层，未知目录/文件 warn——
@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 
 /**
- * 顶层已知项（契约口径，见 docs/design/assembly/data-root-layers.md）。
+ * 顶层已知项（契约口径，正本见文件头）。
  * 兼容窗项（groups / timer / remote / conv-settings / workspaces.json
  * ——迁居 meta/ 前的旧位置）收录但不新增：读侧回落认它们，全部迁出
 //  版本后移除并改 warn。
@@ -20,24 +20,24 @@ import * as fs from 'node:fs';
 const KNOWN_DIRS = new Set([
   'agents', // 第一层：真值账本（必须备份）
   'meta', // 第二层：小而珍贵、不可重建（必须备份）
-  'exports', // 第二层：source 物化面（cr-1165 timer 源触发——按视图重建，备份随源
+  'exports', // 第二层：source 物化面（timer 源触发——按视图重建，备份随源）
   'credentials', // 第二层特殊成员：独立隔离（加密/备份策略不同）
   'viewer', // 第三层：纯投影（整树可删、boot 自愈）
   'usage', // 派生流水（半可重建）
   'files', // 第一层附件：工作产物（必须备份）
   'file-snapshots', // 第一层附件（必须备份）
-  'file-versions', // 第一层附件（必须备份；cr-1653 版本链 blob + 日志——可重建性同快照）
+  'file-versions', // 第一层附件（必须备份；版本链 blob + 日志——可重建性同快照）
   'sap-adt', // 第一层附件（必须备份）
   'outbox', // durable 队列（勿清！在途 run）
   'profile', // 装配文档（生成物 + 用户编辑件）
   '.runtime', // 运行态（随时可丢）
   'plugins', // UI 插件目录（缺省 <dataRoot>/plugins）
   'skills', // 技能目录（数据根直读面）
-  // ---- cr-1516 补录（写者在册、契约清单此前漏列——boot 每次 5 条未知项刷屏）----
+  // ---- 契约补项（写者在册；缺则 boot 每次 5 条未知项刷屏）----
   'index', // 第三层：session-index.db（ac-session-index 派生索引，整目录可删重建）
   'reception', // 第一层：inbound 判定会话账本（ac-inbound-row sessions/ + delegations/——必须备份）
   'screenshots', // 第一层附件：browser 截图（ac-web-tools 工作产物——必须备份）
-  'browser-profile', // 第三层 p-*：browser 一次性 profile（惰性自建，随时可丢）；第一层附件 login-*：持久登录 profile（cr-1798——登录态，必须备份）
+  'browser-profile', // 第三层 p-*：browser 一次性 profile（惰性自建，随时可丢）；第一层附件 login-*：持久登录 profile（登录态，必须备份）
 
   // ---- 迁居兼容窗（旧位置，读侧回落；全部迁出后移除并改 warn）----
   'groups',
@@ -50,7 +50,7 @@ const KNOWN_FILES = new Set([
   'config.json', // 全局配置（留根级）
   'workspaces.json', // 兼容窗旧位置（新 = meta/workspaces.json）
   'host-rows.json', // 宿主行集偏好
-  'row-catalog.json', // 行集目录投影（cr-1033 B2 部署链随行物化——能力行归包携带面）
+  'row-catalog.json', // 行集目录投影（部署链随行物化——能力行归包携带面）
   'mcp.json', // 第二层：MCP 服务器清单（ac-mcp 全局层——文件存在即整体替换基线；必须备份）
 ]);
 

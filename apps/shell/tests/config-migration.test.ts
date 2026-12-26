@@ -1,7 +1,7 @@
 // ============================================================
-// config-migration.test.ts —— 行内 config 惰性迁移（cr-1037 批2）
+// config-migration.test.ts —— 行内 config 惰性迁移
 //
-// 两路径验收：无损边逐边升级落盘 / 缺边 legacy 明示；notice 单通道。
+// 两条路径：无损边逐边升级落盘 / 缺边 legacy 明示；notice 单通道。
 // 数据根纪律：恒 sandbox/ 独立目录。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -32,7 +32,7 @@ function seedWithConfig(agentId: string, config: Record<string, unknown>): void 
   writeAgentPatchV3At(path.join(ROOT, 'agents', agentId), defs, fingerprints);
 }
 
-describe('cr-1037 批2：boot config 惰性迁移', () => {
+describe('boot config 惰性迁移', () => {
   it('无损路径：v0 存量经链逐边升级 + configVersion 戳 + notice', () => {
     seedWithConfig('a1', { oldLevel: 'full' });
     const chain: ConfigMigrationEdge[] = [
@@ -75,10 +75,9 @@ describe('cr-1037 批2：boot config 惰性迁移', () => {
     expect(out.notices.some((n) => n.includes('config 迁移'))).toBe(false);
   });
 
-  it('端到端：用户层 config 未知键 warn + 链迁移同 boot 共存（批3c）', () => {
+  it('端到端：用户层 config 未知键 warn + 链迁移同 boot 共存', () => {
     seedWithConfig('a5', { oldLevel: 'full' });
-    // 用户全局差量层（catalogFile 用仓库静态资产——profile/ 基座在场；
-    // 基座旧名回退已随 cr-1056 退役，同名双义面消灭）
+    // 用户全局差量层（catalogFile 用仓库静态资产——profile/ 基座在场）
     fs.mkdirSync(path.join(ROOT, 'profile'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'profile', 'shell.patch.yml'),
       "- id: browser\n  config:\n    extra: true\n");

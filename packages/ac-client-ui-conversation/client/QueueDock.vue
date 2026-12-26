@@ -2,14 +2,12 @@
   纯展示组件：队列数据/插话/删除动作由父级（QueueDockHost 持 useQueuedMessages
   单一事实源）经 props 注入。展示规则（DSH 对齐）：队空隐藏；单条直渲染该行
   （无头卡——行首 lead 图标为卡族锚点）；两条及以上 = 可折叠卡（eyebrow 类别
-  + 条数 title，header 整体可点展开，cr-186 同 TodoPanel），展开完整列表
-  （180px 上限滚动；队列清空后下次出现恢复收起）。
-  cr-186：外壳终迁 kit DockCard（原自建壳/表头退役——dock 卡族六卡同壳）。
+  + 条数 title，header 整体可点展开，同 TodoPanel），展开完整列表
+  （180px 上限滚动；队列清空后下次出现恢复收起）。外壳 / 表头归 kit DockCard。
   行 = 单行预览 + 立即发送（插话，仅运行中可用——转移到活跃 run 下一步）
   + 删除。输入框没有插话按钮，"着急立即发送"的唯一点击位在这里（DSH 同款）。
-  cr-226：行内动作提示用原生 title（原 Tooltip ::after 绝对定位 + nowrap，隐藏态
-  也占 .queue-list 横向滚动范围——未满也出横向滚动条；显示态还会被滚动容器
-  顶/右裁剪。原生提示浮于顶层无此患，IconAction 同款 title+aria-label 双通道）。 -->
+  行内动作提示用原生 title：Tooltip ::after 在滚动容器内会被顶/右裁剪，隐藏态
+  还占 .queue-list 横向滚动范围（未满也出横向滚动条）。 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { DockCard, Icon, IconAction } from '@agentchat/webui-kit';
@@ -49,8 +47,8 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
         <span v-if="items.length === 1" class="queue-lead" aria-hidden="true"><Icon name="clock" :size="14" /></span>
         <span class="queue-preview" :title="q.preview">{{ q.preview || '（空消息）' }}</span>
         <span class="queue-actions">
-          <!-- 行内动作归 kit IconAction（cr-1985）：label 同写 title + aria-label——原生
-               title 提示保留（cr-226 裁决：Tooltip 在滚动容器内被裁） -->
+          <!-- 行内动作归 kit IconAction：label 同写 title + aria-label——原生
+               title 提示保留（Tooltip 在滚动容器内被裁） -->
           <IconAction
             class="queue-act steer"
             icon="zap"
@@ -67,12 +65,12 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
 </template>
 
 <style scoped>
-/* cr-186：壳/表头归 kit DockCard（本行只留列表与行内动作编排） */
+/* 壳/表头归 kit DockCard（本行只留列表与行内动作编排） */
 .queue-dock { flex-shrink: 0; }
 
 /* 列表（TodoPanel list 同构：gap 分隔无分割线 · 180px 上限滚动）。
    尾部 4px 呼吸位仅在多条展开（可能滚动）形态给——单条直渲染时卡内
-   上下对称、内容垂直居中（2026-09-12 反馈）。 */
+   上下对称、内容垂直居中。 */
 .queue-list {
   display: flex;
   flex-direction: column;
@@ -99,10 +97,10 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
   white-space: nowrap;
 }
 
-/* 行级动作归 kit IconAction（cr-1985：22px 视觉 · --hit-min 命中 · disabled 档） */
+/* 行级动作归 kit IconAction（22px 视觉 · --hit-min 命中 · disabled 档） */
 .queue-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
 
-/* 立即发送（插话）：运行中着警示色——"着急"的主操作位（原输入框按钮移此；
+/* 立即发送（插话）：运行中着警示色——"着急"的主操作位（输入框没有插话按钮；
    IconAction 本体恒中性，语义色经修饰类保留） */
 .queue-act.steer:not(:disabled) { color: var(--warn); }
 .queue-act.steer:not(:disabled):hover {

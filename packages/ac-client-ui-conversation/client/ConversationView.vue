@@ -2,24 +2,24 @@
 // ============================================================
 // client/ConversationView.vue —— 统一会话视图内核（四形态单一组件）
 //
-// 会话区重构产物（原 DialogView.vue 更名扩容）：
-//   · group prop 非空 → 群聊（成员抽屉已迁 aux-sidebar 选区 / 改名随群域）
+// 四形态：
+//   · group prop 非空 → 群聊（成员抽屉与改名在 aux-sidebar 群域选区）
 //   · single prop 非空 → 独立会话（消息渲染/direct 输入复用）
 //   · a/b + readonly → 只读会话对（pair 视角：仅阅读消息，禁止编辑类
-//     操作——无输入框/无 dock/无仪表/轮内动作关闭；原 PairDialogView
-//     并入，消息渲染链经 TranscriptList/useTurnDisplayItems 单源共享）
+//     操作——无输入框/无 dock/无仪表/轮内动作关闭；消息渲染链经
+//     TranscriptList/useTurnDisplayItems 单源共享）
 //   · 皆空 → direct 会话（激活 Agent 对桶）
 //
-// conversation-view-split-plan（2026-09-24 拆分精简）后本视图 = 纯组合壳，
-// 细节各归其位（方案：docs/design/archive/conversation-view-split-plan.md）：
+// 本视图 = 纯组合壳，细节各归其位
+//（正本：docs/design/archive/conversation-view-split-plan.md）：
 //   · useConversationIdentity —— 四形态判定/对话寻址/头部目标/标题徽标/
 //     席位与 dock 键的纯 computed 族
 //   · useConversationHistory —— 三条 load-more 路径 + 全部装载 watch
-//     （守卫与踩坑注释随迁在该文件）
+//     （守卫与踩坑注释在该文件）
 //   · useGroupSend —— 群发 RPC + 发送锁（10s 兜底）
 //   · header/ConversationHeader —— 头部模板与样式整块（pair 双端点头/
 //     思维链开关/席位/反馈 chip 悬挂锚）
-// 消息区住 TranscriptList（B 路线抽取）；滚动外壳随其在本地，本视图经
+// 消息区住 TranscriptList；滚动外壳随其在本地，本视图经
 // ref 拿 scrollToBottom/reset/container（expose 面声明 = useConversationHistory
 // 的 TranscriptListHandle）。
 // 头部动作区开 conversation:header-widget 席位（list，order 序）：jobs chip
@@ -69,7 +69,7 @@ const {
   dockAgentId, dockConversationId,
 } = identity;
 
-/** 会话身份（cr-1890）：single.origin（注册表 meta 透传）→ user / reception / task——
+/** 会话身份：single.origin（注册表 meta 透传）→ user / reception / task——
  *  用户侧气泡形态（我 / 介入）与介入标注的派生源；非 single 形态恒 user */
 const sessionRole = computed(() => sessionRoleOf(props.single?.origin));
 /** 前台判定会话隐去「入向消息」信封分隔行（克制版 v3：入站气泡已陈述原文） */
@@ -106,7 +106,7 @@ async function steerAllQueued() {
 const { groupTurnInProgress, sendGroupMessage } = useGroupSend(props);
 
 /** 用户发送完成（ChatInput sent——三输入形态统一：direct/single 默认路径、
- *  group 自定义 onSend）：消息区立即贴底（cr-1536）——snap 瞬达 + 窗口期内
+ *  group 自定义 onSend）：消息区立即贴底——snap 瞬达 + 窗口期内
  *  增长（本地气泡 flush 上屏 / 群回显到达）持续贴底。fresh 开场首条消息时
  *  TranscriptList 尚未挂载（可选链静默；首条不足一屏无需滚）。 */
 function onUserSent() {
@@ -117,7 +117,7 @@ function onUserSent() {
 //    全部装载 watch 迁 useConversationHistory——守卫与踩坑注释逐字随迁）──
 const { onTopThreshold, topLoading, firstLoadPending, firstPageBusy, refreshHistory } = useConversationHistory({ props, identity, transcript });
 
-// ── 会话页右键菜单（cr-1869）：入口在页面根（头部 + 消息区 + composer 空白），
+// ── 会话页右键菜单：入口在页面根（头部 + 消息区 + composer 空白），
 // 菜单本体住会话头（视图选择器模型 / ownerData 在那里——经 expose openContextMenu
 // 转交）。两类落点让位原生菜单：可编辑目标（输入框 / contenteditable——粘贴是
 // 比页面菜单更高频的意图）与选中文本（复制）。
@@ -130,11 +130,11 @@ function onContextMenu(e: MouseEvent) {
   headerRef.value?.openContextMenu(e);
 }
 
-// ── 渲染模型（useTurnDisplayItems 单源管线——B 路线抽取）──
+// ── 渲染模型（useTurnDisplayItems 单源管线）──
 const turns = computed<Turn[]>(() => (dialogId.value ? feed.getTurns(dialogId.value).value : []));
 const turnDisplayItems = useTurnDisplayItems(turns);
 
-/* ── 新会话开场（2026-09-18 布局重设计）──
+/* ── 新会话开场 ──
  * single 空会话：输入框区域整体居中呈现（工作区选择 | 预设模式选择
  * 置于输入卡上方）。首条消息后回到常规底部布局。direct/群/pair 无此面。
  * 空判定与 ChatInput.sessionLocked 同源口径：无 lastActivity 且 feed
@@ -162,7 +162,7 @@ const emptyText = computed(() => {
 });
 const showTurnActions = computed(() => !isGroup.value && !isPair.value);
 
-/** 文件预览（全局单例：stores/ui.ts）。context 三来源（M32 工作区推导）：
+/** 文件预览（全局单例：stores/ui.ts）。context 三来源（工作区推导）：
  *  payload 显式（消息链透传——说话者 Agent + 所在会话键）> 视图形态
  *  （single = 会话 id；pair = 任一端点作 fallback）> 激活 Agent。 */
 function handlePreviewFile(payload: string | { filePath: string; agentId?: string; conversationId?: string }) {
@@ -193,37 +193,36 @@ async function forkFromMessage(msgId: string) {
   await clientCtx?.get('singleBoard')?.fork(props.single.id, msgId);
 }
 
-// ── 手动刷新（cr-1869 刷新钮 / 溢出菜单项 / 右键菜单项——三入口同一）：
-//    当前会话首屏收敛到服务端权威 + 页内全量对账（cr-1996）。刷新此前只覆盖
-//    首屏——会话列表 / 群 / runs / jobs / 子 Agent / 票 / 装配视图 / pending
-//    交互停在陈旧态时只能 F5。对账走 rpc.reconcile = 宿主换代的同一条恢复链
-//    （各域幂等重拉）；feed 例外——断供收口不适用于 run 在途的人工刷新，由
-//    上面的首屏收敛承担。名册走 RosterCore 公开面（与 AgentList 下拉刷新
-//    同源）。首屏在途时入口已禁用（firstPageBusy）。──
+// ── 手动刷新（刷新钮 / 溢出菜单项 / 右键菜单项——三入口同一）：
+//    当前会话首屏收敛到服务端权威 + 页内全量对账（会话列表 / 群 / runs / jobs /
+//    子 Agent / 票 / 装配视图 / pending 交互一并重拉）。对账走 rpc.reconcile =
+//    宿主换代的同一条恢复链（各域幂等重拉）；feed 例外——断供收口不适用于
+//    run 在途的人工刷新，由上面的首屏收敛承担。名册走 RosterCore 公开面
+//    （与 AgentList 下拉刷新同源）。首屏在途时入口已禁用（firstPageBusy）。──
 function refreshPage(): void {
   refreshHistory();
   void roster.requestAgents();
   clientCtx?.rpc.reconcile?.();
 }
 
-// ── composer 浮层栈测高（cr-778 → 787）──
+// ── composer 浮层栈测高 ──
 // 栈内含数量不定的 dock 卡 + 高度可变的输入卡（多行输入/附件/mention 弹层），
 // 高度必须实测。ResizeObserver 在内容变更时同步回写。
 //
-// cr-788 起量的不再是「栈高」而是「可视区底边」：底边落在输入卡上缘再往下
+// 量的不是「栈高」而是「可视区底边」：底边落在输入卡上缘再往下
 // 重叠一段（COMPOSER_OVERLAP）。这样 dock 列是真浮层（消息从状态行背后经过），
 // 但消息不会完全穿过输入卡——只在它上缘露出一条，读得出「下面还有内容」而
 // 不至于把输入框糊满。
 const composerStack = ref<HTMLElement>();
 /** ChatInput 组件实例（取 cardEl 作输入卡元素——它的上缘就是可视区基准；
- *  cr-789：ChatInput 是多根 fragment 组件，$el 是占位文本节点，元素必须
+ *  ChatInput 是多根 fragment 组件，$el 是占位文本节点，元素必须
  *  经 defineExpose 显式暴露） */
 const composerInput = ref<{ cardEl?: HTMLElement } | null>(null);
 const composerInset = ref(0);
 /** 消息尾部留白（px）：滚到底时最后一条要停在**整个栈之上**，否则 dock 卡
- *  （排队/审批/任务…，高度随时可变）会盖住它的尾巴（cr-797 用户反馈）。
+ *  （排队/审批/任务…，高度随时可变）会盖住它的尾巴。
  *  = 内容浮在栈后的深度 = 输入卡上缘 − 栈顶 + OVERLAP。dock 列不存在时为
- *  OVERLAP，与旧行为一致。 */
+ *  OVERLAP。 */
 const composerTail = ref(0);
 let stackRO: ResizeObserver | null = null;
 
@@ -231,13 +230,13 @@ let stackRO: ResizeObserver | null = null;
  *  想调大/调小就改这里——它就是「消息能压进输入框多少」的唯一旋钮。 */
 const COMPOSER_OVERLAP = 16;
 
-/** 实测并回写（nextTick 兜首次渲染，RO 兜后续一切变化；window resize 兜
+/** 测量并回写（nextTick 兜首次渲染，RO 兜后续一切变化；window resize 兜
  *  视口变化下 dock 卡换行这类 RO 未必捕获的抖动）。
  *
  *  两个量的关系（同一份实测的两个侧面）：
  *    inset 决定「可视区底边在哪」→ 内容能浮到栈后多深（浮层观感的来源）；
  *    tail  决定「滚到底时最后一条落在哪」→ 必须 ≥ 那个深度，否则被 dock 盖住。
- *  只算 inset 不算 tail，就是 cr-797 那个 bug：dock 列越高，被盖得越多。 */
+ *  只算 inset 不算 tail：dock 列越高，被盖得越多。 */
 function syncComposerInset() {
   const stack = composerStack.value;
   if (!stack) {
@@ -333,11 +332,11 @@ onBeforeUnmount(() => {
           @fork-from-message="forkFromMessage"
         />
 
-        <!-- composer 浮层栈（cr-778）：dock 列 + 输入区脱离布局流，绝对定位
+        <!-- composer 浮层栈：dock 列 + 输入区脱离布局流，绝对定位
              贴底覆盖在消息区之上——消息区因此占满全高、内容真的从浮层底下滚过
-             （此前三者同处 flex 列抢同一份高度，消息区底边被物理截断在 dock
-             上缘，dock 透明与否都改变不了「像被遮挡」的观感）。高度由
-             ResizeObserver 实测后写进 --composer-inset，消息区据此留出底部
+             （同处 flex 列会让消息区底边被物理截断在 dock 上缘，dock 透明与否都
+             改变不了「像被遮挡」的观感）。高度由
+             ResizeObserver 测量后写进 --composer-inset，消息区据此留出底部
              内边距（最后一条能滚出浮层），浮层顶缘另挂渐隐带。
              群视角 dock 隐藏（多成员无单一归属桶）；pair 只读无 composer。 -->
         <div
@@ -378,7 +377,7 @@ onBeforeUnmount(() => {
           @sent="onUserSent"
         />
       </div>
-      <!-- 群视角右侧抽屉已迁 aux-sidebar 选区（ui-group 经 aside 区域贡献） -->
+      <!-- 群视角右侧抽屉在 aux-sidebar 群域选区（ui-group 经 aside 区域贡献） -->
     </div>
   </div>
 
@@ -412,8 +411,8 @@ onBeforeUnmount(() => {
    垂直居中——视觉焦点聚在"开始会话"这一步 ── */
 .chat-main.composer-centered { justify-content: center; }
 
-/* ── composer 浮层栈（cr-778）：dock 列 + 输入区脱流贴底，覆盖在消息区之上。
-   消息区不再被压缩（占满全高），内容真的从浮层底下穿过；--composer-inset
+/* ── composer 浮层栈：dock 列 + 输入区脱流贴底，覆盖在消息区之上。
+   消息区不被压缩（占满全高），内容真的从浮层底下穿过；--composer-inset
    由 ResizeObserver 实测写入，供消息区尾部留白与回到底部按钮抬升消费。
    z-index 让浮层恒在消息之上（滚动条/悬浮按钮另行抬升）。 ── */
 .composer-stack {
@@ -428,8 +427,7 @@ onBeforeUnmount(() => {
   position: relative;
   display: flow-root;
 }
-/* 渐隐带（cr-781/785/788）：**不要**在栈顶加渐隐带。cr-788 起消息真的从 dock
-   列背后经过（可视区底边落在输入卡上缘 + 16px），带子若留在栈顶会形成一圈
-   「淡出→又满强度」的空洞；浮层边缘的硬切线由浮层自身承担（dock 卡与输入卡
-   都是不透明面），这正是真浮层的正常观感。 */
+/* **不要**在栈顶加渐隐带：消息真的从 dock 列背后经过（可视区底边落在输入卡
+   上缘 + 16px），带子若留在栈顶会形成一圈「淡出→又满强度」的空洞；浮层边缘的
+   硬切线由浮层自身承担（dock 卡与输入卡都是不透明面），这正是真浮层的正常观感。 */
 </style>

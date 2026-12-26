@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // ============================================================
-// components/DeclaredUnitFields.vue —— 声明单元字段组 · 草稿态渲染（cr-1760 立；cr-1803
-// 自 ui-agents AgentUnitFields 下沉 ui-settings 并泛化为作用域无关：scope=agent 写
-// Agent 差异层、scope=workspace 写工作区设置层——同一份声明、同一个渲染器）
+// components/DeclaredUnitFields.vue —— 声明单元字段组 · 草稿态渲染（作用域无关：
+// scope=agent 写 Agent 差异层、scope=workspace 写工作区设置层——同一份声明、
+// 同一个渲染器）
 //
 // 一个 per-Agent 单元（agentConfig 组）的字段行：控件 / 类型闸 / 编辑文本复用
 // ui-settings 的声明渲染纯函数（fieldMetaOf / parseCommit / editTextOf / isInstant /
@@ -10,14 +10,14 @@
 // control 并排、非默认左条、恢复继承钮）。与 DeclaredConfigField 的分界：那边是
 // 「单键即写 + 回读」（config/set），本件是 Agent 面板「统一保存」草稿模型的一个
 // 分区——控件只改草稿（emit update），落盘归 saveAgent。
-// cr-1779：flat prop——行配置分区改「分区级一个组、单元分段」，本件在段内平铺
+// flat prop：行配置分区按「分区级一个组、单元分段」，本件在段内平铺
 //（不自框；kit FieldGroup flat）；缺省仍自框（独立消费面）。
 //
 // 三态：键在草稿 = 本层覆盖（左条 + 恢复钮）；键不在草稿 = 继承——说明位读出
 // 继承来源的值（全局层 settings.<unit>.<name> 在场 =「继承全局：X」，否则 = 声明缺省
 // 「缺省：X」）。枚举下拉多一个「继承」首项（'' 值——写回 = 从草稿删键）。
 // scope 只分叉文案（说明来源 / 继承去向 / 钮标签），控件与草稿语义两 scope 同款。
-// 池模型字段（type 'model'，cr-1987）：有选项源画 kit Select（首项仍是「继承」——其后是
+// 池模型字段（type 'model'）：有选项源画 kit Select（首项仍是「继承」——其后是
 // 池域行给的 name@model 选项）；无源走 SettingField 文本退化形。
 // ============================================================
 import { computed, onMounted, reactive } from 'vue';
@@ -33,10 +33,10 @@ const props = defineProps<{
   draft: Record<string, unknown> | undefined;
   /** 全局默认层 settings.<unit> 现值（继承态说明读出） */
   inherited: Record<string, unknown> | undefined;
-  /** 平铺形态（cr-1779）：所在面已由外层 FieldGroup 承框（行配置分区按单元分段、
-   *  分区级一个组）——本件不再自框，只排行距；内边距归所在面（kit flat，cr-1725） */
+  /** 平铺形态：所在面已由外层 FieldGroup 承框（行配置分区按单元分段、
+   *  分区级一个组）——本件不自框，只排行距；内边距归所在面（kit flat） */
   flat?: boolean;
-  /** 作用域（cr-1803）：agent = Agent 差异层（说明取 agentDescription、继承去向「全局」）；
+  /** 作用域：agent = Agent 差异层（说明取 agentDescription、继承去向「全局」）；
    *  workspace = 工作区设置层（说明取 description、未设置时回落 Agent / 全局） */
   scope?: 'agent' | 'workspace';
 }>();
@@ -73,9 +73,9 @@ function isOverridden(f: AgentConfigField): boolean {
 
 /** 下拉选项：枚举 + 「继承」首项（文案含继承去向）。继承项文案 = 「继承（X）」，X 取 enumLabels——
  *  可带括号说明（如「转后台继续（推荐）」），整体较长：枚举行的控件列放宽到 240 且下拉撑满列宽
- *  （见模板内联 --field-ctrl-w 与 .auf-ctrl 的覆盖规则，cr-1779） */
+ *  （见模板内联 --field-ctrl-w 与 .auf-ctrl 的覆盖规则） */
 function selectOptionsOf(f: AgentConfigField): Array<{ label: string; value: string; group?: string; icon?: string; iconColor?: string }> {
-  // 池模型字段（cr-1987）：候选项 = 池域行给的 name@model（去掉源的「未设置」首项——本件的
+  // 池模型字段：候选项 = 池域行给的 name@model（去掉源的「未设置」首项——本件的
   // 首项是带继承语义的「继承（X）」）；草稿现值不在清单（连接已删 / 模型下架）保留可见可改
   const opts: Array<{ label: string; value: string; group?: string; icon?: string; iconColor?: string }> = f.type === 'model'
     ? withCurrentOption(modelRefOptions('').filter((o) => o.value !== ''), props.draft?.[f.name])
@@ -201,7 +201,7 @@ const fields = computed(() => props.unit.fields);
         <span class="ui-switch-track"><span class="ui-switch-dot" /></span>
       </label>
     </div>
-    <!-- 池模型字段（cr-1987，有选项源）：kit Select 直挂控件列；首项「继承」= 删键 -->
+    <!-- 池模型字段（有选项源）：kit Select 直挂控件列；首项「继承」= 删键 -->
     <FieldRow
       v-for="f in fields.filter((x) => x.type === 'model' && modelSource)"
       :key="f.name"
@@ -240,7 +240,7 @@ const fields = computed(() => props.unit.fields);
 </template>
 
 <style scoped>
-/* 布尔开关行：与 kit FieldRow 同规格（cr-164 分栏语义——配方对齐 DeclaredConfigField） */
+/* 布尔开关行：与 kit FieldRow 同规格（分栏语义——配方对齐 DeclaredConfigField） */
 .auf { display: flex; flex-direction: column; }
 .auf-row {
   position: relative; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4);
@@ -257,10 +257,10 @@ const fields = computed(() => props.unit.fields);
 .auf-name { font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }
 .auf-desc { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.6; }
 .auf-ctrl { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); justify-content: var(--field-ctrl-align, flex-start); }
-/* SettingField 的按类型定宽（.sf-w-select 180 等，cr-162）早于 FieldRow 的控件列宽声明（cr-1715）——
+/* SettingField 的按类型定宽（.sf-w-select 180 等）早于 FieldRow 的控件列宽声明——
    在本件的列内让下拉 / 数字撑满列宽，列宽才真正生效（否则行上调多少都是 180）。枚举行的列宽
    240（模板内联）：继承项文案「继承（X）」的 X 取 enumLabels、可带括号说明（「转后台继续（推荐）」
-   ≈ 13 全角字 = 169px），加 padding 22 + 箭头 16 → 200 装不下、240 够（cr-1779） */
+   ≈ 13 全角字 = 169px），加 padding 22 + 箭头 16 → 200 装不下、240 够 */
 .auf-ctrl > :deep(.sf-w-select), .auf-ctrl > :deep(.sf-w-short) { flex: 1 1 auto; width: auto; min-width: 0; }
 
 </style>

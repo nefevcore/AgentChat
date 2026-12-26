@@ -1,10 +1,10 @@
 // ============================================================
-// unreadStore.ts —— 未读徽章状态（cr-1157 计数器方案前端面）
+// unreadStore.ts —— 未读徽章状态（计数器方案前端面）
 //
 // 轴键 = host 计数器键（对桶 a~b / 群 gid / single uuid——与 routeDialog
 // 分区键同构的词法域）。数据面：启动/重连 take 对齐（session/unread
-// 取走并清零；活跃轴不入基线——cr-1184：观看期累积只拦前端 live bump，
-// host 侧照计，take 回放即已消徽章复活）+ live 帧乐观 +1（cr-1139 语义）
+// 取走并清零；活跃轴不入基线——观看期累积只拦前端 live bump，host 侧照计，
+// take 回放即已消徽章复活）+ live 帧乐观 +1
 // + 点开/离开即清（mark-read 定向，无条件 RPC）+ 10min 慢周期 take 兜底
 //（帧丢失防护）。
 //
@@ -14,7 +14,7 @@
 import { ref, computed, type Ref } from 'vue';
 import type { RpcClientFace } from 'ac-client-runtime';
 import { unreadAxisKeyOf, userPairAxisKey } from 'ac-wire-format';
-import { parseKey, isUuidKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B4）
+import { parseKey, isUuidKey } from 'ac-conv-keys'; // 会话键词法单源
 
 /** 徽章轴键 → Agent/群行键：对桶取对端（非 viewer 端），群/ single 直用 */
 function badgeKeyToAgentKey(axisKey: string, viewer: string): string {
@@ -32,7 +32,7 @@ function axisKeyOfFrame(type: string, args: unknown[]): string | undefined {
   if (type === 'router/message-received') {
     const [agentId, , conversationId] = args as [string?, unknown?, string?];
     if (typeof agentId !== 'string' || !agentId) return undefined;
-    // 私信轴：cr-1339 语境路由后帧带会话键（single 桶原键 / viewer 对桶）
+    // 私信轴：语境路由后帧带会话键（single 桶原键 / viewer 对桶）
     // ——uuid 直用（single 会话轴）、pair 直用；键缺席（旧帧）回落
     // viewer⇄agent 对桶（判据单源 ac-wire-format 的 unreadAxisKeyOf）。
     if (typeof conversationId === 'string' && conversationId) {
@@ -61,14 +61,14 @@ export interface UnreadStore {
   sessionsTotal: () => number;
   /** 点开即清（axisKey = host 计数器键；本地即时 + mark-read RPC fire-and-forget） */
   markRead: (axisKey: string) => void;
-  /** 活跃轴取值器（正在看的会话不计数——cr-1057 语义；装配方注入） */
+  /** 活跃轴取值器（正在看的会话不计数——live 已可见；装配方注入） */
   setActiveAxis: (fn: () => string | undefined) => void;
   /** 启动/重连对齐（take 水合）；幂等 */
   init: () => void;
 }
 
 export interface UnreadStoreOptions {
-  /** uuid 会话是否用户会话（cr-1534）：子 Agent / Agent 间任务会话同住 uuid
+  /** uuid 会话是否用户会话：子 Agent / Agent 间任务会话同住 uuid
    *  键——非用户会话的收束 / 投递不计（徽章无处可消）。缺席或 true = 照计；
    *  false = 不计。宿主 tap 桥同款门控（sessionHasUser）。 */
   isUserSession?: (uuid: string) => boolean;
@@ -86,7 +86,7 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
   const pend = new Map<string, number>();
 
   const bump = (axisKey: string): void => {
-    // 正在看的会话不计数（cr-1057 语义——live 已可见，计了即「人在看还亮角标」）
+    // 正在看的会话不计数（live 已可见，计了即「人在看还亮角标」）
     if (activeAxis() === axisKey) return;
     if (taking) {
       pend.set(axisKey, (pend.get(axisKey) ?? 0) + 1);
@@ -95,7 +95,7 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
     counts.value = { ...counts.value, [axisKey]: (counts.value[axisKey] ?? 0) + 1 };
   };
 
-  /** take 在途共享（cr-1776）：init 直发与 onOpen 同拍只发一趟——take 是取走
+  /** take 在途共享：init 直发与 onOpen 同拍只发一趟——take 是取走
    *  即清的读，并发两发的第二趟回空表会把第一趟刚水合的基线冲掉。 */
   let takeFlight: Promise<void> | null = null;
 
@@ -110,7 +110,7 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
       // 直接叠加即双计），响应回来后叠加到快照上——不丢也不重。
       taking = true;
       const res = await rpc.call<{ entries: Record<string, { n: number }> }>('session/unread', {});
-      // 活跃轴不入基线（cr-1184：take 前观看期累积 host 有计数、live 被
+      // 活跃轴不入基线（take 前观看期累积 host 有计数、live 被
       // 活跃门控拦截——直接入基线即「看着看着徽章亮起」；host 侧已被
       // take 清零，两侧归一）。非活跃轴原样回放（离线累积提示）。
       const base: Record<string, number> = {};
@@ -129,8 +129,8 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
   }
 
   function markRead(axisKey: string): void {
-    // RPC 无条件（cr-1184）：本地 0 不代表 host 已清——观看期 host 侧照
-    // 累积（cr-1057 门控只拦 live bump，host 无「正在看」消费面），早退即
+    // RPC 无条件：本地 0 不代表 host 已清——观看期 host 侧照
+    // 累积（活跃轴门控只拦 live bump，host 无「正在看」消费面），早退即
     // host 滞留，restart_host 后 take 水合回放 = 已消徽章复活。
     void rpc.call('session/mark-read', { conversationId: axisKey }).catch(() => { /* 失败静默 */ });
     if (!counts.value[axisKey]) return;
@@ -144,12 +144,12 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
     initialized = true;
     rpc.onEvent((type, args) => {
       const key = axisKeyOfFrame(type, args);
-      // uuid 轴用户会话门控（cr-1534）——对桶 / 群轴不经
+      // uuid 轴用户会话门控——对桶 / 群轴不经
       if (key !== undefined && !(isUuidKey(key) && opts.isUserSession?.(key) === false)) bump(key);
     });
     rpc.onOpen?.(() => { void syncTake(); });
     void syncTake();
-    // 慢周期兜底（D3：帧丢失防护——非高频 take）
+    // 慢周期兜底（帧丢失防护——非高频 take）
     timer = setInterval(() => { void syncTake(); }, 10 * 60 * 1000);
   }
 
@@ -172,7 +172,7 @@ export function createUnreadStore(rpc: RpcClientFace, opts: UnreadStoreOptions =
     counts,
     countOfAgent: (agentKey) => agentTotals.value.by[agentKey] ?? 0,
     total: () => agentTotals.value.total,
-    // 活动栏双按钮聚合（cr-1157 微调：名册行口径 / single 口径——词法归本包，
+    // 活动栏双按钮聚合（名册行口径 / single 口径——词法归本包，
     // ActivityBar 零词法知识消费）
     agentsTotal: () => agentTotals.value.agents,
     sessionsTotal: () => agentTotals.value.sessions,

@@ -1,6 +1,6 @@
 // ============================================================
-// boot 控制帧面单测（M8.3）：mock 壳 control 直调——interrupt（无 run 时
-// false）/ bench（scripted 全链真跑 + TSV 信号）；persist 语义归 e2e。
+// boot 控制帧面单测：mock 壳 control 直调——interrupt（无 run 时
+// false）/ bench（scripted 全链真跑）；persist 语义归 e2e。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -13,7 +13,7 @@ import type { AgentConfig } from 'ac-agents-core';
 
 const ROOT = path.join('sandbox', 'test-ctrl-' + process.pid);
 const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'apps', 'catalog', 'row-catalog.json');
-/** v3 播种（cr-1022 批3：boot 对 config.json-only 旧形态 fail-loud） */
+/** v3 播种（boot 对 config.json-only 形态 fail-loud） */
 function seed(agentId: string, cfg: { rows?: AgentConfig['rows']; settings?: Record<string, unknown> } = {}): void {
   writeAgentConfig(ROOT, { id: agentId, model: 'mock', ...cfg });
 }
@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('M8.3 boot 控制帧面', () => {
+describe('boot 控制帧面', () => {
   it('interrupt：无活跃 run 返回 {interrupted:false}', async () => {
     seed('kilo');
     const boot = await bootShell(
@@ -35,7 +35,7 @@ describe('M8.3 boot 控制帧面', () => {
     } finally { await boot.close(); }
   });
 
-  it('bench：控制帧全链（scripted mock → loop → 对拍）——报告经 control 返回面（cr-1129 批4：TSV 信号退役）', async () => {
+  it('bench：控制帧全链（scripted mock → loop → 对拍）——报告经 control 返回面', async () => {
     const signals: string[] = [];
     const boot = await bootShell(
       { dataRoot: ROOT, agentId: 'kilo', catalogFile: CATALOG, mockProvider: true },
@@ -51,9 +51,9 @@ describe('M8.3 boot 控制帧面', () => {
   }, 30_000);
 
   it('preview：system-prompt 干跑（config.system 直过）+ assembly-tools 目录', async () => {
-    // cr-1934：宿主代理工具归能力行 host-face-tools——点名才在面（骨架管道零工具面）
+    // 宿主代理工具归能力行 host-face-tools——点名才在面（骨架管道零工具面）
     seed('kilo', { rows: { include: ['math', 'host-face-tools'] }, settings: { persona: { text: '我是 kilo' } } });
-    // cr-1121：壳 boot 静态面 = 宿主写契约缓存（无宿主进程的测试形态直投）
+    // 壳 boot 静态面 = 宿主写契约缓存（无宿主进程的测试形态直投）
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'host-face-contract.json'), JSON.stringify({
       version: 1,
@@ -69,8 +69,8 @@ describe('M8.3 boot 控制帧面', () => {
       const sys = await boot.control({ ctrl: 'preview', what: 'system-prompt' }) as { systemPrompt: string };
       expect(sys.systemPrompt).toContain('我是 kilo');
       const asm = await boot.control({ ctrl: 'preview', what: 'assembly-tools' }) as { tools: Array<{ name: string }>; enabled: string[] };
-      // cr-1121：数据源 = 宿主写契约缓存；cr-1934：工具归能力行 host-face-tools（点名即在面，
-      // 不点名即不装——不再是骨架恒装的全员工具）。点名行 math 照旧在面。
+      // 数据源 = 宿主写契约缓存；工具归能力行 host-face-tools（点名即在面，
+      // 不点名即不装）。点名行 math 照旧在面。
       expect(asm.enabled).toContain('math');
       expect(asm.enabled).toContain('timer');
       expect(asm.enabled).toContain('update_agent_profile');
@@ -88,7 +88,7 @@ describe('M8.3 boot 控制帧面', () => {
         .rejects.toThrow(/bench 服务缺席/);
     } finally { await boot.close(); }
   }, 30_000);
-  it('manage 帧：socket 通道答控制帧（控制面不绑 spawn 所有权——cr-675）', async () => {
+  it('manage 帧：socket 通道答控制帧（控制面不绑 spawn 所有权）', async () => {
     seed('kilo', { rows: { include: ['math'] }, settings: { persona: { text: '我是 kilo' } } });
     const boot = await bootShell(
       { dataRoot: ROOT, agentId: 'kilo', catalogFile: CATALOG, mockProvider: true },
@@ -96,7 +96,7 @@ describe('M8.3 boot 控制帧面', () => {
     const client = new IpcClient();
     try {
       await client.connect(boot.transportHint);
-      // manage 帧即唯一控制面入口（cr-1129 批4：stdin 帧对退役）：preview 干跑照常答
+      // manage 帧即唯一控制面入口：preview 干跑照常答
       const reply = await client.request(
         makeManageRequest('m1', { ctrl: 'preview', what: 'system-prompt' }),
         (f) => isManageReply(f, 'm1'),
@@ -116,7 +116,7 @@ describe('M8.3 boot 控制帧面', () => {
     }
   }, 30_000);
 
-  it('system/shutdown 帧（换代接管）：回执 ok 后触发 onShutdown（cr-1129 批4 起唯一优雅关停面）', async () => {
+  it('system/shutdown 帧（换代接管）：回执 ok 后触发 onShutdown（唯一优雅关停面）', async () => {
     seed('kilo', { rows: { include: ['math'] }, settings: { persona: { text: '我是 kilo' } } });
     let shutdownCalls = 0;
     const boot = await bootShell(

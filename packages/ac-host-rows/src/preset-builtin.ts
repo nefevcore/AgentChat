@@ -1,15 +1,14 @@
 // ============================================================
-// preset-builtin.ts —— 内置模板读面（cr-540；行集清单 R1「preset-builtin」
-// 改造落地）
+// preset-builtin.ts —— 内置模板读面（行集清单「preset-builtin」）
 //
 // 裁决簿〈注册表解体〉：内置模板 = 包目录下的静态 Agent 配置文件集，
 // 编辑面 create-from-template 直读，无独立承载机制——本文件即读面
 //（零 cordis 依赖纯函数）。模板住 templates/<模板键>/：
-//   config.json   AgentConfig（身份全量；行集引用词形——tag 词已退役）
+//   config.json   AgentConfig（身份全量；行集引用词形，无 tag 字段）
 //   meta.json     模板元数据（label/description/order/default——产品面）
-//   <NAME>.md     模板自带文档（cr-810 人设载体：settings.persona.file 指
+//   <NAME>.md     模板自带文档（人设载体：settings.persona.file 指
 //                 向裸文档名，物化时随 config 落地 agents/<id>/）
-//   avatar.<ext>  模板自带头像（cr-1739：预设头像随模板分发——读侧直读不物化）
+//   avatar.<ext>  模板自带头像（预设头像随模板分发——读侧直读不物化）
 //
 // 行缺席（行集无 preset-builtin）= 模板面不可用：agents 编辑面按良定义
 // 降级（身份 CRUD 照常，create-from-template / transient 合成报不可用）。
@@ -37,14 +36,14 @@ export function avatarFileIn(dir: string): string | undefined {
   return undefined;
 }
 
-/** 模板自带文档（cr-810：人设等 .md 实体随物化落地 agents/<id>/） */
+/** 模板自带文档（人设等 .md 实体随物化落地 agents/<id>/） */
 export interface TemplateDoc {
   /** 文档名（如 AGENTS.md） */
   name: string;
   content: string;
 }
 
-/** 模板自带技能（cr-879：物化到 files/<id>/skills/<dirName>/SKILL.md——Agent 专属技能面） */
+/** 模板自带技能（物化到 files/<id>/skills/<dirName>/SKILL.md——Agent 专属技能面） */
 export interface TemplateSkill {
   /** 技能目录名（param-case——与 ac-skill-core isSkillName 同词法） */
   dirName: string;
@@ -65,7 +64,7 @@ export interface AgentTemplate {
   docs?: TemplateDoc[];
   /** 模板目录自带技能（skills/<dirName>/SKILL.md；空 = 无技能模板） */
   skills?: TemplateSkill[];
-  /** 模板自带头像文件（avatar.<ext>；cr-1739：预设头像随模板分发——读侧回落源，不物化） */
+  /** 模板自带头像文件（avatar.<ext>；预设头像随模板分发——读侧回落源，不物化） */
   avatar?: string;
 }
 
@@ -99,7 +98,7 @@ function isTemplateKey(key: string): boolean {
 
 /**
  * 模板自带头像文件（templates/<key>/avatar.<ext>；词法非法键 / 缺席 = undefined）。
- * cr-1739：预设头像随模板分发——宿主读侧对预设 id 回落到此（数据根活体优先），
+ * 预设头像随模板分发——宿主读侧对预设 id 回落到此（数据根活体优先），
  * 不物化进数据根：出厂默认恒跟模板走，用户自传/手放的数据根头像盖过它。
  */
 export function templateAvatarPath(dir: string, key: string): string | undefined {
@@ -108,9 +107,9 @@ export function templateAvatarPath(dir: string, key: string): string | undefined
 
 /**
  * 模板 config → 物化身份 config：剥模板自身 id、改写目标 id（创建物/预设
- * 物化同口径——cr-811 三处并源：adoptShell / agents-row / preset-origin
- * reconcile。cr-880：preset 字段退役——模板/活体共用字段正是身份分裂根源；
- * 同一模板物化到保留字 id 即预设、到用户 id 即普通身份，类属由 id 词形承载）。
+ * 物化同口径——adoptShell / agents-row / preset-origin reconcile 三处单源）。
+ * 模板/活体共用同一组字段，同一模板物化到保留字 id 即预设、到用户 id 即
+ * 普通身份，类属由 id 词形承载。
  */
 export function materializeConfigOf(templateConfig: AgentConfig, agentId: string): AgentConfig {
   const { id: _templateId, ...body } = templateConfig;
@@ -181,7 +180,7 @@ export function agentSkillsRoot(dataRoot: string, agentId: string): string {
 }
 
 /**
- * 模板技能物化到 Agent 专属技能目录（cr-879）——skip-if-present：已存在不
+ * 模板技能物化到 Agent 专属技能目录——skip-if-present：已存在不
  * 覆盖（用户编辑优先，与文档物化同语义）；overwrite = true 时无条件覆盖
  * （reconcile follow 分支专用——判定已确证未编辑）。返回实际写入集（origin
  * 记账用——只记本次落盘的，与 docs 口径一致）。原子写（tmp + rename）。

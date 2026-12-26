@@ -1,12 +1,12 @@
 <!-- ============================================================
-  webui-kit/src/base/DockCard.vue —— composer 上方 dock 外壳（cr-121 新原语）
+  webui-kit/src/base/DockCard.vue —— composer 上方 dock 外壳
   归一 dock 卡族同 recipe 副本：ApprovalBar / InteractionBar / QueueDock /
-  GoalDockCard / TodoDockCard（cr-186：QueueDock 自建壳终迁入，六卡同壳）。
+  GoalDockCard / TodoDockCard（六卡同壳）。
 
   设计要点：
-  - 头部轻量（cr-186）：纯图标 lead + 不加粗文本——eyebrow = 类别/状态
-    （text-3）、title = 内容主体（text-1），替代旧「大写粗眉标 + 粗标题」；
-  - 可折叠（cr-186）：collapsible 时 header 整体是折叠开关（不再挤行尾
+  - 头部轻量：纯图标 lead + 不加粗文本——eyebrow = 类别/状态
+    （text-3）、title = 内容主体（text-1），不用大写粗眉标 + 粗标题；
+  - 可折叠：collapsible 时 header 整体是折叠开关（不另占行尾
     小钮），aria 范式对齐 CardFrame——真 button + aria-expanded/
     aria-controls、命中区 --hit-min，行尾自动 chevron；折叠态自动取
     紧凑档（dense 语义保留——不可折叠卡仍显式传）；
@@ -57,7 +57,7 @@ const hasHead = computed(() =>
     :aria-busy="tone === 'busy' || undefined"
   >
     <header v-if="hasHead || $slots.actions" class="dock-head">
-      <!-- cr-186：可折叠卡 header 整体可点（折叠开关不再挤行尾小钮） -->
+      <!-- 可折叠卡 header 整体可点（折叠开关不另挤行尾小钮） -->
       <button
         v-if="collapsible"
         type="button"
@@ -98,7 +98,7 @@ const hasHead = computed(() =>
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  /* cr-144：底与页面同层（base）——dock 长驻浮层与消息流同底，
+  /* 底与页面同层（base）——dock 长驻浮层与消息流同底，
      靠边线+影分层（surface 与输入卡错面，raised 又过浮——base 恰中） */
   background: var(--bg-base);
   box-shadow: var(--shadow-dock), var(--elev-hairline);
@@ -112,8 +112,8 @@ const hasHead = computed(() =>
 .dock-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .dock.min .dock-head { margin-bottom: 0; }
 /* 头部左区：可折叠 = 整体可点开关（命中区 --hit-min，CardFrame 家法），
-   否则静态流。cr-186 减重：纯图标 lead + 不加粗文本（eyebrow 弱色类别 ·
-   title 本色主体），替代旧「大写粗眉标 + 粗标题」双重视觉重量 */
+   否则静态流。纯图标 lead + 不加粗文本（eyebrow 弱色类别 · title 本色
+   主体）——头部只留一层重量 */
 .dock-toggle, .dock-static { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .dock-toggle {
   min-height: var(--hit-min);

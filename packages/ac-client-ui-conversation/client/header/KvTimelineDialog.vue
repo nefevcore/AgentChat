@@ -1,14 +1,13 @@
 // ============================================================
-// client/header/KvTimelineDialog.vue —— KV 缓存走势弹窗（cr-1991）
-// 占用面板里的走势图退役为本弹窗（cr-231 起住在弹层：220×44 的 sparkline
-// 在步数多时只剩一条 99% 直线——交叉验证报告结论：run 内步 1+ 命中率常态
-// ≥99%，未命中几乎全在每轮首请求）。弹窗给足尺寸画三件事：命中率折线
-//（降采样同 cr-311）、轮次分界（虚线，kv-timeline 的 run 序号）、冷启动点
+// client/header/KvTimelineDialog.vue —— KV 缓存走势弹窗
+// 只在弹层里画（占用面板的 220×44 sparkline 在步数多时只剩一条 99% 直线——
+// run 内步 1+ 命中率常态 ≥99%，未命中几乎全在每轮首请求）。弹窗给足尺寸画三件事：
+// 命中率折线（降采样）、轮次分界（虚线，kv-timeline 的 run 序号）、冷启动点
 //（红点 = 该步命中 <50%——多为每轮首请求，含跨首个 16K 边界的清零）；下方
 // 冷启动清单按推测原因归因（纯函数 kvSummaryOf，与面板摘要条同一函数）。
 // 数据由父组件传入——本件零 rpc。
-// 时间范围（cr-2024 2026-12-26）：长任务会话里太久远的步对分析作用不大——工具行
-// Segmented 选 1h / 1天 / 1周 / 1月 / 全部（缺省 1周——cr-2026 用户裁决，不持久化），
+// 时间范围：长任务会话里太久远的步对分析作用不大——工具行
+// Segmented 选 1h / 1天 / 1周 / 1月 / 全部（缺省 1周，不持久化），
 // 本件内按 ts 客户端过滤；一切派生量（降采样 / 摘要 / 轮次分界 / 冷启动 / hover）
 // 一律以范围内点为基。摘要由本件按范围自算（父组件只传压缩时刻）——面板摘要条
 // 仍持全量口径。
@@ -23,12 +22,12 @@ const props = defineProps<{
   visible: boolean;
   /** 全量步点（升序） */
   points: KvTimelinePoint[];
-  /** 压缩收束时刻（冷启动归因「压缩后首请求」的依据；摘要由本件算，cr-2024） */
+  /** 压缩收束时刻（冷启动归因「压缩后首请求」的依据；摘要由本件算） */
   compactions: Array<{ endTs: number }>;
 }>();
 const emit = defineEmits<{ close: [] }>();
 
-// ── 时间范围（cr-2024 2026-12-26）──
+// ── 时间范围 ──
 type RangeId = 'h1' | 'd1' | 'd7' | 'd30' | 'all';
 /** 预设档：标签与 RunTracking 范围分段器同词汇；ms = null 即全部 */
 const RANGES: Array<{ id: RangeId; label: string; ms: number | null }> = [
@@ -38,7 +37,7 @@ const RANGES: Array<{ id: RangeId; label: string; ms: number | null }> = [
   { id: 'd30', label: '1月', ms: 30 * 86_400_000 },
   { id: 'all', label: '全部', ms: null },
 ];
-const range = ref<RangeId>('d7'); // cr-2026：缺省近一周——开弹窗即看近期，太久远的步不再入图
+const range = ref<RangeId>('d7'); // 缺省近一周——开弹窗即看近期，太久远的步不入图
 const rangeDef = computed(() => RANGES.find((r) => r.id === range.value)!);
 /** 范围内步点：全部档原样；其余取 ts ≥ now − 档位时长。Date.now() 在 computed 内取——
  *  时钟非响应式，重算只随 points / range（弹窗开着跨过窗口边界不自动漂移，可接受） */
@@ -74,10 +73,10 @@ const cx = (i: number): number => {
   return (i / (n - 1)) * VIEW.W;
 };
 const cy = (rate: number): number => VIEW.padT + (1 - rate) * inner;
-/** 参考线：95% 健康基准（cr-243）/ 50% 冷启动判定线 */
+/** 参考线：95% 健康基准/ 50% 冷启动判定线 */
 const gridY = [{ rate: 0.95, label: '95%' }, { rate: 0.5, label: '50%' }];
 
-/** 折线段（empty 样本断线——无计量的步不连线糊弄，cr-311 语义不变） */
+/** 折线段（empty 样本断线——无计量的步不连线糊弄） */
 const polyline = computed(() => {
   const segs: string[] = [];
   let cur: string[] = [];
@@ -94,7 +93,7 @@ const polyline = computed(() => {
 });
 
 /** 轮次分界：每轮首请求的 x（第 0 步贴左边框不画）。轮次超过 80 时整体不画——
- *  600px 宽里每 3px 一线只剩灰底噪音（cr-1991 实拍 192 轮），图例同步隐藏。 */
+ *  600px 宽里每 3px 一线只剩灰底噪音（192 轮时即如此），图例同步隐藏。 */
 const RUN_LINE_MAX = 80;
 const runLines = computed(() => summary.value.runStarts.length > RUN_LINE_MAX
   ? []
@@ -121,10 +120,10 @@ function onMove(e: MouseEvent): void {
   }
   hoverIdx.value = best;
 }
-/** hover 卡片（cr-2042）：步号 / 轮序都是范围内序——与摘要「N 轮」同域（p.run 是全程 run
+/** hover 卡片：步号 / 轮序都是范围内序——与摘要「N 轮」同域（p.run 是全程 run
  *  序号，切片后对不上）；轮序取 runStarts 里 ≤ 本步的分界数（旧宿主无 run 序号时 runStarts 按间隔
- *  回落，同样成立）。单行曾承载步号 / 率 / 未命中 / 时间 / 间隔五事且缺全量——现分三层：标题 /
- *  量三行（全量 · 命中〔含率〕· 未命中）/ 时间行，经 Tooltip #content 插槽渲染；text（单行）仍是
+ *  回落，同样成立）。三层：标题 / 量三行（全量 · 命中〔含率〕· 未命中）/ 时间行，
+ *  经 Tooltip #content 插槽渲染；text（单行）仍是
  *  Tooltip 的显隐 / 重定位驱动与无插槽回退。 */
 interface HoverRow { label: string; value: string; rate?: string; cold?: boolean }
 const hover = computed<{ text: string; title: string; rows: HoverRow[]; meta: string }>(() => {
@@ -246,7 +245,7 @@ const coldRows = computed(() => summary.value.coldStarts.slice(-LIST_MAX).revers
 .kvd-cold { fill: var(--err-status); }
 .kvd-cursor { stroke: var(--primary); stroke-width: 0.8; }
 
-/* hover 卡片（cr-2042）：经 kit Tooltip #content 插槽承载——弹层缺省 nowrap，根自行 normal；
+/* hover 卡片：经 kit Tooltip #content 插槽承载——弹层缺省 nowrap，根自行 normal；
  * 标题 / 量三行（dt 弱、dd 右对齐 tabular）/ 时间行三层；率走语义墨色档（文字 4.5 线），冷启动步转 err */
 .kvd-tip { display: grid; gap: 6px; padding: 2px 2px; white-space: normal; min-width: 176px; }
 .kvd-tip__head { font-weight: 600; color: var(--text-1); }

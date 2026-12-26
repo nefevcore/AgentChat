@@ -1,20 +1,19 @@
 <!--
-  webui-kit/src/base/FieldRow.vue —— 设置字段行标准件（cr-168）
-  归一：AgentPane llm-item 等表单的「标签+描述+控件」行。
-  is-non-default：非默认值态——左侧 4px 主色分栏条 + 容器左角收窄（cr-167 非对称圆角）。
-  cr-327：原 Label 标准件（cr-173）散表单零消费退役，配方收回本件内联。
-  cr-1697：描边 / 圆角 / 影经 --field-* 变量可覆写——FieldGroup 组内归平；独立形态缺省不变。
-  cr-1699：仓内设置表单统一分组形态——字段行一律装组（对账门 tests/field-group-
+  webui-kit/src/base/FieldRow.vue —— 设置字段行标准件
+  归一：AgentPane llm-item 等表单的「标签 + 描述 + 控件」行。
+  is-non-default：非默认值态——左侧 4px 主色分栏条 + 容器左角收窄（非对称圆角）。
+  描边 / 圆角 / 影经 --field-* 变量可覆写——FieldGroup 组内归平；独立形态取缺省（成框）。
+  仓内设置表单统一分组形态——字段行一律装组（对账门 tests/field-group-
   form.test.ts）；独立形态只剩组外使用（未套组的第三方件的兼容长相）。
-  cr-1715：short-control = 短控件行（下拉 / 数字 / 滑块 / 分段器一类定宽控件）——所在
+  short-control = 短控件行（下拉 / 数字 / 滑块 / 分段器一类定宽控件）——所在
   FieldGroup 够宽时标签与控件并排（说明在左、控件列贴右）；窄容器与不支持容器查询的
-  环境回落上下布局。cr-174 的根修不变：长描述与宽控件不抢一行——长输入 / 多行文本
+  环境回落上下布局。长描述与宽控件不抢一行——长输入 / 多行文本
   不标 short-control。并排 = 「容器够宽 × 行自述控件短」的合取：宽度归容器量
   （FieldGroup 是查询容器），行只陈述控件短——窄弹窗里的短控件行无需消费方另行适配。
-  cr-1720：并排规则按两个容器名任一匹配——缺省名 field-group 阈值 700；紧凑
+  并排规则按两个容器名任一匹配——缺省名 field-group 阈值 700；紧凑
   语境（FieldGroup compact——窄栏里的设置表单）追加名 field-group-compact、
   阈值 520。阈值进不了变量（容器查询的条件不收 var()），故以容器名区分语境。
-  cr-1725：内边距读 --field-pad（缺省 12×16 不变）——所在 FieldGroup 标 flat（平铺
+  内边距读 --field-pad（缺省 12×16）——所在 FieldGroup 标 flat（平铺
   形态：弹窗面板等已成框面）时下发 0，内边距归所在面；与形态三件同一通道：组不认行
   的类名，经变量下发。
 -->
@@ -46,14 +45,14 @@ withDefaults(defineProps<{
 .ui-field {
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   padding: var(--field-pad, var(--space-3) var(--space-4));
-  /* 形态三件经变量可覆写：FieldGroup 组内下发归平值（cr-1697）；缺省 = 独立形态
-     （描边 + 圆角 + 浮起影——cr-1696：输入卡档，浮起可感不抢眼；两主题随令牌） */
+  /* 形态三件经变量可覆写：FieldGroup 组内下发归平值；缺省 = 独立形态
+     （描边 + 圆角 + 浮起影——输入卡档，浮起可感不抢眼；两主题随令牌） */
   border: var(--field-border, 1px solid var(--line));
   border-radius: var(--field-radius, var(--r-sm));
   box-shadow: var(--field-shadow, var(--shadow-input));
   position: relative;
 }
-/* cr-164/167：非默认态 = 左 4px 分栏条 + 容器左角收窄（条区独立小圆角视觉） */
+/* 非默认态 = 左 4px 分栏条 + 容器左角收窄（条区独立小圆角视觉） */
 .ui-field.is-non-default {
   border-radius: var(--field-radius-bar, 4px) var(--field-radius, var(--r-sm)) var(--field-radius, var(--r-sm)) var(--field-radius-bar, 4px);
   overflow: hidden;
@@ -63,14 +62,14 @@ withDefaults(defineProps<{
   width: 4px; background: var(--primary);
 }
 .ui-field-main { min-width: 0; }
-/* cr-173 抽出的名/说明配方（原 .ui-label 族；cr-327 Label 退役后单消费方内联） */
+/* 名 / 说明配方（标签名 + 说明纵向排列） */
 .ui-field-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ui-field-label-name { font-size: var(--fs-md); font-weight: 500; color: var(--text-1); }
 .ui-field-label-desc { font-size: var(--fs-sm); color: var(--text-3); }
 .ui-field-ctrl { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
-/* ── 并排形态（cr-1715）：仅 short-control 行，且所在 FieldGroup 内容宽达阈值
-   （缺省语境 ≥ 700px；紧凑语境 ≥ 520px，cr-1720——两名任一匹配即并排） ──
+/* ── 并排形态：仅 short-control 行，且所在 FieldGroup 内容宽达阈值
+   （缺省语境 ≥ 700px；紧凑语境 ≥ 520px——两名任一匹配即并排） ──
    标签 + 说明在左，控件列贴右（列宽 --field-ctrl-w，缺省 240px——kit Select / Input /
    Slider 的 width:100% 在列内即定宽，右缘跨行对齐）。窄容器匹配不到本块 = 上下布局
    （700 = 行内边距 32 + 控件列 240 + 列间距 24 + 标签列保底约 400——再窄说明折行过多）。

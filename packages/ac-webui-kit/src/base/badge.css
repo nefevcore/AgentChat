@@ -1,15 +1,13 @@
 /* ============================================================
-   webui-kit/src/base/badge.css —— 徽章语言（2026-09-26 统一裁决）
+   webui-kit/src/base/badge.css —— 徽章语言
    三族一底（inline-flex · mono 10px · 胶囊 · nowrap）：
    - 状态徽章：.ui-badge + 语义色调修饰（ok/err/warn/info/dim）——
-     插件卡片六态、装配/停用标记、市场来源、可配置标记（cfg 并入 info）
+     插件卡片六态、装配/停用标记、市场来源、可配置标记（cfg 即 info）
    - 标签徽章：.ui-badge.tag + --tag-hue（本色轻染 + 细描边）——
-     能力标签（tt-* 设 hue；.miss = 缺失态红染）
+     能力标签（tt-* 设 hue；.miss = 缺失态中性幽灵）
    - 类型徽记：.ui-badge.kind（配置弹窗字段名旁的小 chip——
      布尔/数字/枚举…控件形态一眼可辨）
-   迁移说明：PluginLibraryPane / ExtToolsPane 的 scoped
-   plugin-state-badge / plugin-cfg-badge / tool-tag 家族全部迁此，
-   组件不再自建徽章（视觉单源，防再漂移）。
+   组件不自建徽章（视觉单源，防漂移）。
    ============================================================ */
 .ui-badge {
   display: inline-flex; align-items: center; gap: 3px;
@@ -37,8 +35,7 @@
   background: rgba(var(--tag-hue-rgb, var(--text-3-rgb)), 0.08);
   border-color: rgba(var(--tag-hue-rgb, var(--text-3-rgb)), 0.18);
 }
-/* 缺失态：中性幽灵 + 虚线（行级警示归状态徽章琥珀——不在标签上重复用红，
-   2026-09-03 前的原设计意图保留） */
+/* 缺失态：中性幽灵 + 虚线（行级警示归状态徽章琥珀——不在标签上重复用红） */
 .ui-badge.tag.miss {
   background: rgba(var(--text-3-rgb), 0.05);
   border-style: dashed;
@@ -46,8 +43,8 @@
   color: var(--text-3);
 }
 
-/* 可配置徽章（⚙ 参数面标记）：配方与 .info 逐字相同（cr-122 并入——
-   cfg 只是带 ⚙ 图标的 info，图标由调用方给） */
+/* 可配置徽章（⚙ 参数面标记）：配方与 .info 逐字相同——
+   cfg 只是带 ⚙ 图标的 info，图标由调用方给 */
 
 /* 可聚焦徽章（带 title 的徽章应给 tabindex="0"，让键盘/读屏可达——
    title 提示对键盘用户原本不可达） */
@@ -62,7 +59,7 @@
   color: var(--text-3); background: transparent; border-color: var(--line);
 }
 
-/* ── 头像/入口角标（cr-157 全局配方——Avatar badge prop 与业务自建头像壳
+/* ── 头像/入口角标（全局配方——Avatar badge prop 与业务自建头像壳
    （AgentList 未读、MobileTabBar 计数）共用；计数 = err 底 + on-primary 字，
    99+ 封顶由宿主格式化；.dot = 纯红点） ── */
 .ui-avatar-badge {
@@ -78,10 +75,10 @@
 .ui-avatar-badge.dot { min-width: 7px; width: 7px; height: 7px; padding: 0; top: -2px; right: -2px; }
 
 /* ── 能力标签色相（tt-* 设 --tag-hue 与伴随三元组 --tag-hue-rgb；
-   cr-32：tint 走 rgba(var(--tag-hue-rgb), α)——WebView 92 无 color-mix。
+   tint 走 rgba(var(--tag-hue-rgb), α)——WebView 92 无 color-mix。
    两处工具清单共用；新增色相类须两值同加） ── */
-/* 色相双档（cr-121）：暗底取 300/400 档、亮底取 700/800 档——单值色相不可能
-   同时过两种底（旧值在暗底 8% tint 上只有 2.7~4.0，亮底 4.3）。
+/* 色相双档：暗底取 300/400 档、亮底取 700/800 档——单值色相不可能
+   同时过两种底（同一色相在暗底 8% tint 上只有 2.7~4.0，亮底 4.3）。
    新增色相类须两档同加（有测试锁）。 */
 .tt-base { --tag-hue: var(--primary-strong); --tag-hue-rgb: var(--primary-strong-rgb); }
 .tt-admin { --tag-hue: #fca5a5; --tag-hue-rgb: 252, 165, 165; }

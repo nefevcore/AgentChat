@@ -1,6 +1,5 @@
 // ============================================================
-// 壳侧插件行集测试（cr-543；cr-1001 镜像退役后装载输入 =
-// profile/installed.yml〔cr-1004 改名〕）：安装 = 授权动作 →
+// 壳侧插件行集测试（装载输入 = profile/installed.yml）：安装 = 授权动作 →
 // 壳行集条目（fit 反向适配并入存在合成）+ 插件行动态装载。
 // 数据根恒 sandbox（红线）。
 // ============================================================
@@ -44,7 +43,7 @@ function makeInstallDir(): string {
   return dir;
 }
 
-// v3 播种（cr-1022 批3）：正清单定义拷贝需 shell 能力目录——本文件用
+// v3 播种：正清单定义拷贝需 shell 能力目录——本文件用
 // fixture 目录（数据根无 row-catalog.json），经 opts.shellRows 显式注入
 function writeAgent(rows: string[]): void {
   const shellRows = readCatalog(CATALOG).rows.filter((r) => r.tree === 'shell');
@@ -79,20 +78,19 @@ describe('壳行集 × 插件行（install = 授权动作）', () => {
   it('插件行集合并后点名命中：行集含插件行 + 树归属 shell', () => {
     const installDir = makeInstallDir().replace(/\\/g, '/');
     // installed.yml 登记（link: 目录词形——安装器代写面的同款投影；
-    // cr-1004：无 scope 字段，face 反向适配在求值器；
-    // JSON 流映射 = js-yaml 合法子集）
+    // 无 scope 字段，face 反向适配在求值器；JSON 流映射 = js-yaml 合法子集）
     fs.mkdirSync(path.join(ROOT, 'profile'), { recursive: true });
     const entry = { id: 'demo', name: 'link:' + installDir };
     fs.writeFileSync(path.join(ROOT, 'profile', 'installed.yml'),
       '- ' + JSON.stringify(entry) + '\n', 'utf-8');
-    // v3 播种（cr-1067 基线戳退役——与 installed.yml 落盘顺序无关）；
+    // v3 播种（与 installed.yml 落盘顺序无关）；
     // demo-tools 点名在写侧静默
     // 丢（正清单），插件行经 installed 菜单注入进集
     writeAgent(['ledger', 'demo-tools']);
     const rowset = deriveAndAssertRowset(ROOT, 'demo-agent', CATALOG);
     expect(rowset.rowIds).toEqual(['demo-tools', 'ledger']);
     // 合并后的菜单里，插件行保持 shell 归属（宿主装配面不出现第三方行；
-    // tools 声明词汇退役——工具面经注册面 dump 观测，见下一用例）
+    // 工具面经注册面 dump 观测，见下一用例）
     expect(rowset.rows.find((row) => row.id === 'demo-tools')).toEqual({
       id: 'demo-tools', tree: 'shell', path: installDir,
     } as RowDescriptor);
@@ -110,7 +108,7 @@ describe('壳行集 × 插件行（install = 授权动作）', () => {
     } finally {
       await fiber.dispose();
     }
-    // path 缺席（数组形随 packs 词汇退役不可表达）= fail-loud——插件行须指单安装目录
+    // path 缺席 = fail-loud——插件行须指单安装目录
     await expect(assemblePluginRow({ id: 'x', tree: 'shell' }, ctx)).rejects.toThrow(/path 非法/);
   });
 });

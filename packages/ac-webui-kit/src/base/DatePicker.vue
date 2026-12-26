@@ -1,12 +1,12 @@
 <!--
-  webui-kit/src/base/DatePicker.vue —— 日期选择标准件（cr-254）
-  归一：原生 input type=date 弹层由 OS 绘制、不可定制（cr-162 Select 存在
-  理由同款——color-scheme 只保明暗正确，风格不同构）；本件以自建月历弹层
-  走 ui-dd 同语言配方。值面 = YYYY-MM-DD 字符串（与原生件等价），
-  消费面（TimerPane 日期、TokenUsage 自定义区间）零语义改动替换。
+  webui-kit/src/base/DatePicker.vue —— 日期选择标准件
+  归一：原生 input type=date 弹层由 OS 绘制、不可定制（color-scheme 只保
+  明暗正确，风格不同构）；本件以自建月历弹层走 ui-dd 同语言配方。
+  值面 = YYYY-MM-DD 字符串（与原生件等价），消费面（TimerPane 日期、
+  TokenUsage 自定义区间）零语义改动替换。
 
-  骨架复用 Select（cr-162/175/184）：Teleport body + fixed 视口锚定 +
-  向下不足翻上 + 祖先链 z 序自适应 + doc pointerdown 关层 + 滚动/resize 收起。
+  骨架同 Select：Teleport body + fixed 视口锚定 + 向下不足翻上 + 祖先链
+  z 序自适应 + doc pointerdown 关层 + 滚动/resize 收起。
 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -48,7 +48,7 @@ const open = ref(false);
 const rootEl = ref<HTMLElement>();
 const menuEl = ref<HTMLElement>();
 const viewYm = ref(''); // 当前视图 yyyymm；空 = 跟随选中值/今天
-const viewLevel = ref<'month' | 'year'>('month'); // cr-260：标题上钻两级（月 ↔ 年）
+const viewLevel = ref<'month' | 'year'>('month'); // 标题上钻两级（月 ↔ 年）
 const viewYear = ref(0); // 年视图锚年（进入年视图时初始化）
 const gridSeed = ref(0); // 切视图重建网格（清焦点残留）
 
@@ -127,13 +127,13 @@ function choose(key: string) {
   open.value = false;
 }
 
-// ── 弹层定位（Select cr-175/184 同款）──
+// ── 弹层定位（同 Select）──
 const menuPos = ref<{ x: number; y: number; down: boolean; w: number; z: number } | null>(null);
 
 function placeMenu(): void {
   const tr = rootEl.value?.getBoundingClientRect();
   if (!tr) return;
-  const MENU_W = 200; // cr-260：弹层定宽（7×24 矩形日格），不随触发器拉宽
+  const MENU_W = 200; // 弹层定宽（7×24 矩形日格），不随触发器拉宽
   const est = 240; // 头 + 星期行 + 6 行网格 + padding 的稳定估算
   const below = window.innerHeight - tr.bottom;
   const down = below >= est || below >= tr.top;
@@ -187,7 +187,7 @@ function onDocPointerDown(e: PointerEvent) {
   open.value = false;
 }
 
-/** 滚动/resize 即收起（cr-175 同款：fixed 弹层不跟随，收起比错位好） */
+/** 滚动/resize 即收起（fixed 弹层不跟随，收起比错位好） */
 function onScroll(e: Event) {
   if (!open.value) return;
   const t = e.target;
@@ -304,7 +304,7 @@ onUnmounted(unbindDoc);
 /* 月历弹层：定宽（7×32 + gap/padding），覆盖 ui-dd-menu 的滚动条假设 */
 .ui-dp-menu { width: 200px; padding: 10px; max-height: none; overflow: visible; }
 .ui-dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-/* 标题可点上钻/下钻（cr-260）——按钮语义 + hover 提示 */
+/* 标题可点上钻/下钻——按钮语义 + hover 提示 */
 .ui-dp-title {
   border: none; background: none; padding: 2px 6px; border-radius: var(--r-sm);
   font-size: var(--fs-md); font-weight: 600; color: var(--text-1); font-family: var(--font-ui);
@@ -329,7 +329,7 @@ onUnmounted(unbindDoc);
 .ui-dp-cell.is-today { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ui-dp-cell.is-sel { background: var(--primary); color: var(--on-primary); font-weight: 600; }
 .ui-dp-cell.is-sel.is-today { box-shadow: none; }
-/* 年视图（cr-260）：3×4 月格；选中月 tint 底 + 当月中性环（与日格同语义） */
+/* 年视图：3×4 月格；选中月 tint 底 + 当月中性环（与日格同语义） */
 .ui-dp-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
 .ui-dp-mcell {
   display: inline-flex; align-items: center; justify-content: center;

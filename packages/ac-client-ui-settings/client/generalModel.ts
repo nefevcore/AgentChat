@@ -1,5 +1,5 @@
 // ============================================================
-// generalModel.ts —— 声明驱动「通用」设置节的纯函数（cr-1684）
+// generalModel.ts —— 声明驱动「通用」设置节的纯函数
 //
 // 输入 = 声明目录条目（config/schema——各 owning 包 ac.globalConfig 的构建期
 // 聚合）与 config/get 现值；本模块只做映射与类型闸，零 RPC、零 Vue——
@@ -17,16 +17,16 @@ export function effectTextOf(field: GlobalConfigField): string {
   }
 }
 
-/** 是否即时提交型控件（布尔开关 / 枚举下拉 / 池模型下拉〔cr-1987〕——选择即写；其余失焦提交） */
+/** 是否即时提交型控件（布尔开关 / 枚举下拉 / 池模型下拉——选择即写；其余失焦提交） */
 export function isInstant(field: GlobalConfigField): boolean {
   return field.type === 'boolean' || field.type === 'model' || (field.type === 'string' && field.enum !== undefined);
 }
 
 
-/** 短控件行（cr-1715）：数字 / 枚举下拉 / 池模型下拉——定宽控件，所在组够宽时与标签并排（FieldRow
+/** 短控件行：数字 / 枚举下拉 / 池模型下拉——定宽控件，所在组够宽时与标签并排（FieldRow
  *  short-control）；文本 / 清单 / JSON / 路径的值可长，保持上下布局不吃横排挤压。
  *  说明超过 120 字（整段文字）同样通栏——并排后标签列只有半幅，长文折成多行反比
- *  上下布局高（实测 337 字的说明：并排 7 行 181px > 上下 153px）。 */
+ *  上下布局高（337 字的说明：并排 7 行 181px > 上下 153px）。 */
 export function isShortControl(field: GlobalConfigField): boolean {
   const fixedWidth = field.type === 'number' || field.type === 'model' || (field.type === 'string' && field.enum !== undefined);
   return fixedWidth && (field.description ?? '').length <= 120;
@@ -43,7 +43,7 @@ function defaultPlaceholder(field: GlobalConfigField): string | undefined {
  * 声明字段 → SettingField 控件元数据。boolean 不走 SettingField（开关行
  * 自绘）；file = 路径字符串走文本输入（浏览器无原生文件对话框——browseFile
  * 恒失败，不画无效的选择钮）；list / json / text → 多行文本；model = 池模型
- * 引用的文本退化形（无选项源时的控件——有源时渲染件改画 kit Select，cr-1987）。
+ * 引用的文本退化形（无选项源时的控件——有源时渲染件改画 kit Select）。
  */
 export function fieldMetaOf(field: GlobalConfigField): FieldMeta {
   const base = { key: field.key, label: field.label, description: field.description ?? '' };
@@ -83,7 +83,7 @@ export function isSet(config: unknown, field: GlobalConfigField): boolean {
 }
 
 /** 是否走声明缺省（键缺席——未设置即生效的是代码兜底值；枚举 / 布尔无 placeholder，
- *  控件直接显示兜底值，需显式标识让用户分辨「兜底」与「自设」——cr-1763） */
+ *  控件直接显示兜底值，需显式标识让用户分辨「兜底」与「自设」） */
 export function isDefaultState(config: unknown, field: GlobalConfigField): boolean {
   return !isSet(config, field) && field.default !== undefined;
 }
@@ -111,9 +111,9 @@ export function editTextOf(field: GlobalConfigField, value: unknown): string {
 }
 
 /**
- * 控件绑定值（v-model 侧单源，cr-1686）。即时型（下拉）绑**现值**——未设置
- * = undefined，由 SettingField 回落声明缺省。此前即时型恒绑 undefined：已落盘
- * 的值在下拉上永不显现（写成功而显示不动 = 「切不动」，且显示与实际生效值
+ * 控件绑定值（v-model 侧单源）。即时型（下拉）绑**现值**——未设置
+ * = undefined，由 SettingField 回落声明缺省（即时型若恒绑 undefined，已落盘的
+ * 值在下拉上永不显现：写成功而显示不动 = 「切不动」，且显示与实际生效值
  * 相反）。文本型绑草稿，无草稿回落现值的编辑文本。
  */
 export function controlValueOf(
@@ -150,7 +150,7 @@ export function parseCommit(field: GlobalConfigField, text: string): CommitParse
     case 'list':
       return { kind: 'value', value: text.split('\n').map((s) => s.trim()).filter((s) => s !== '') };
     case 'text':
-      // 多行文本（cr-1764 首次进目录：group.contractText）：空 = 回落内置正典——删键而非写 ''
+      // 多行文本（如 group.contractText）：空 = 回落内置正典——删键而非写 ''
       // （写 '' 会被 isSet 判为「已设置」亮左条，视觉上与「回落」相反；string 型的空串清除
       // 语义是有意的「空即有效值」，不波及）
       return text.trim() === '' ? { kind: 'clear' } : { kind: 'value', value: text };
@@ -172,7 +172,7 @@ export function parseCommit(field: GlobalConfigField, text: string): CommitParse
 }
 
 /** 行标签：字段名；单字段组且组名不同 → 组名作前缀（「定时任务 · 时区」）。组名与
- *  所在节同名时不加（节内「权限审批 · …」冗余——节头已是该词，cr-1757） */
+ *  所在节同名时不加（节内「权限审批 · …」冗余——节头已是该词） */
 export function rowLabelOf(
   group: Pick<GlobalConfigEntry, 'label'> & { fields: readonly unknown[] },
   field: Pick<GlobalConfigField, 'label'>,

@@ -1,15 +1,13 @@
 <script setup lang="ts">
 // ============================================================
-// components/SettingsListFormLayout.vue —— 「清单 + 表单」双栏节壳（cr-1803）
+// components/SettingsListFormLayout.vue —— 「清单 + 表单」双栏节壳
 //
-// 自 ui-agents AgentSettingsHost（cr-1700 立、cr-1720 / cr-1771 细节收口）抽出的
 // 宿主编排：Agent 设置 / 工作区设置两个 settings:section 节共用一份——开合、滚动面、
-// 行规格、空态、选择条在壳内单源，节只传数据与插槽。此前工作区设置节照抄了一份
-//（两套 UI 各自演化即走散——用户裁决不接受）。
+// 行规格、空态、选择条在壳内单源，节只传数据与插槽（两节若各抄一份，两套 UI
+// 各自演化即走散）。
 //
 // 壳管：
-//   · 容器查询开合（宽：清单列在左 / 窄：清单列收成表单列顶部选择条——阈值 756 与
-//     cr-1720 同口径）；
+//   · 容器查询开合（宽：清单列在左 / 窄：清单列收成表单列顶部选择条——阈值 756）；
 //   · 滚动面：节根 height:100% 填满壳层 .sp-main，表单头常驻、仅表单体与清单区滚
 //    （本壳不贡献 meta.description——画了壳层节头即溢出，说明住节内）；
 //   · 清单列：搜索 + 行清单（行渲染归默认插槽——头像 / 徽章 / 行内动作是域语义）+
@@ -42,7 +40,7 @@ const props = defineProps<{
   searchPlaceholder: string;
   /** 条目名词（foot 计数：「N 个 Agent」/「N 个工作区」） */
   itemNoun: string;
-  /** 清单列宽（缺省 208——cr-1777） */
+  /** 清单列宽（缺省 208） */
   listWidth?: number;
   /** 有条目时表单列是否已有选中（无 = 表单列空态） */
   hasSelection: boolean;

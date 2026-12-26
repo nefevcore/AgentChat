@@ -43,12 +43,11 @@ const { render, renderPlain } = useMarkdown();
 // 流式输出每次 token 都会触发重渲染；若直接在 v-html 里调 render()，
 // 每条消息每帧都会全量重跑 markdown-it + highlight.js，出字卡顿。
 //
-// v1（此前）：rAF 合并 + 缓存 HTML —— 每帧只渲染一次，但仍对"全部已累积内容"全量渲染，
-//             长消息呈 O(n²)（这就是"逐帧刷新"仍不够流畅的根源）。
-// v2（现在）：分块渲染 —— 内容切成"已提交前缀 + 待提交尾部"：
+// 分块渲染：内容切成"已提交前缀 + 待提交尾部"——
 //             已提交部分仅在跨越安全边界（代码围栏外的空行）时增长，HTML 缓存复用；
 //             待提交尾部转义后以纯文本追加显示（几乎零成本）。
-//             每帧渲染成本 ≈ 增量而非全部内容；与内容无关的更新命中缓存不再重渲染。
+//             每帧渲染成本 ≈ 增量而非全部内容（每帧全量重渲染长消息呈 O(n²)）；
+//             与内容无关的更新命中缓存，不重渲染。
 const {
   html: contentHtml,
   pendingText: contentPendingText,
@@ -87,8 +86,8 @@ const hasContent = computed(() => {
     return !!(props.message.content && props.message.content.trim().length > 0);
 });
 
-// cr-1332 终稿投递标记（delivered:'final'）：IM 白名单模式的终稿行徽标——
-// 观察打标/不打标效果的用户裁决显示面（chat 档同样可见——字段透明透传）。
+// 终稿投递标记（delivered:'final'）：IM 白名单模式的终稿行徽标——
+// 观察打标显示面（chat 档同样可见——字段透明透传）。
 const deliveredFinal = computed(() => props.message.delivered === 'final');
 
 // ── 思考消息折叠态与 label ──
@@ -97,7 +96,7 @@ const deliveredFinal = computed(() => props.message.delivered === 'final');
 const showThinking = ref(false);
 
 // label 行（图标位 hover 换折叠方向箭头 / 思考中旋转环 / 标题省略）归 kit
-// CollapseLabel（cr-1985）——与 ToolMessage 工具卡、TurnDisplayItem 链栏同件。
+// CollapseLabel——与 ToolMessage 工具卡、TurnDisplayItem 链栏同件。
 
 function toggleThinking() {
     showThinking.value = !showThinking.value;
@@ -109,7 +108,7 @@ function toggleThinking() {
 // 缓动追赶柔化（一顿一顿 → 连续流动），距底极近时直接吸收增量（视口
 // 视觉静止）；程序写入与用户滚动按「记账对账」区分——用户上滚帧粒度
 // 即察觉并停机让位，滚回底部附近自动恢复跟随。
-// 展开体是 kit CollapseBody（左竖线体形态归 kit，cr-1985）；本组件自管滚动，
+// 展开体是 kit CollapseBody（左竖线体形态归 kit）；本组件自管滚动，
 // 元素经其透出的 el 取。
 const thinkBodyRef = ref<InstanceType<typeof CollapseBody> | null>(null);
 const thinkBodyEl = () => thinkBodyRef.value?.el ?? null;
@@ -210,7 +209,7 @@ watch(showThinking, (expanded) => {
 // 跨步重建/组件重挂载不丢失）；无计时信息（历史/中断）→ 仅「已思考」。
 const isThinkingLive = computed(() => props.isStreaming && hasThinking.value);
 
-// ── 思考中实时耗时（2026-09-21 计时反馈）：「思考中 · 12s」每秒跳动 ──
+// ── 思考中实时耗时：「思考中 · 12s」每秒跳动 ──
 // 起点复用直播相位源（feed 的 StreamState.reasoningStartAt 派生入口）——
 // 组件无直接访问；此处用消息落位时刻近似（onThinkingStart 建占位/首片
 // 到达即挂 thinking），误差 ≤1 个 tick 且收束时被后端 reasoningMs 覆盖。
@@ -259,7 +258,7 @@ const thinkingLabel = computed(() => {
     return thinkingPreview.value ? `${head} · ${thinkingPreview.value}` : head;
 });
 
-// markdown 内容事件委托（文件路径链接点击——代码块复制按钮已收编至
+// markdown 内容事件委托（文件路径链接点击；代码块复制按钮归
 // 渲染管线的 document 级委托，见 useMarkdown.ts）
 const messageRoot = ref<HTMLElement | null>(null);
 
@@ -286,9 +285,9 @@ watch(messageRoot, (el, oldEl) => {
 });
 
 // 是否渲染根节点。多步轮次中"仅工具调用、无思考无正文"的 step（以及仅以
-// 工具调用收尾的空 final）会得到一个全空壳消息：此前仍渲染占位骨架，
-// 在思维链 flex gap 中产生多余空隙（微妙错位）→ 整个节点不渲染。
-// （流式活动指示统一由链栏 header 的 dots 承担，本组件不再渲染
+// 工具调用收尾的空 final）会得到一个全空壳消息：占位骨架在思维链 flex gap
+// 中产生多余空隙（微妙错位）→ 整个节点不渲染。
+// （流式活动指示统一由链栏 header 的 dots 承担，本组件不渲染
 //  typing dots/typing indicator）
 const shouldRender = computed(() => hasThinking.value || hasContent.value);
 
@@ -296,7 +295,7 @@ const shouldRender = computed(() => hasThinking.value || hasContent.value);
 const isError = computed(() => props.message.isError === true);
 
 // 复制消息全文（钮内态：图标 / 提示随 copyState 切换——钮本体归 kit
-// IconAction，cr-1985 与 UserMessage 同件）
+// IconAction，与 UserMessage 同件）
 const copyState = ref<'idle' | 'copied' | 'error'>('idle');
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 const copyTip = computed(() => (copyState.value === 'copied' ? '已复制' : copyState.value === 'error' ? '复制失败' : '复制全文'));
@@ -325,8 +324,8 @@ onBeforeUnmount(() => {
 <template>
     <div v-if="shouldRender" ref="messageRoot" class="message-item message-assistant">
         <div class="assistant-row">
-            <!-- 右侧列：思维链 → 最终回复（头像/名称由 TurnDisplayItem 轮头外置画——
-                 cr-1985 删 sender 死路径：三处调用均不传） -->
+            <!-- 右侧列：思维链 → 最终回复（头像/名称由 TurnDisplayItem 轮头外置画；
+                 三处调用均不传 sender） -->
             <div class="assistant-col">
                 <!-- ① 思考过程：label 行归 kit CollapseLabel -->
                 <div v-if="hasThinking" class="think-content-section" :class="{ 'in-group': compact, 'no-content-below': hasOnlyThinking && !isStreaming }">
@@ -358,11 +357,11 @@ onBeforeUnmount(() => {
                     <span v-if="contentPendingText" class="streaming-pending">{{ contentPendingText }}</span>
                 </div>
 
-                <!-- cr-1332 终稿投递标记：delivered:'final' 徽标（观察打标效果的用户裁决显示面——chat/im 双档可见） -->
-                <div v-if="deliveredFinal" class="delivered-final-tag" title="终稿投递标记（delivered:'final'——cr-1332 白名单词汇）">已投递 · 终稿</div>
+                <!-- 终稿投递标记：delivered:'final' 徽标（观察打标显示面——chat/im 双档可见） -->
+                <div v-if="deliveredFinal" class="delivered-final-tag" title="终稿投递标记（delivered:'final'——白名单词汇）">已投递 · 终稿</div>
 
                 <!-- ③ 动作行：操作序 非破坏（复制/分支）→ 改写（重新推理）→ 破坏（删除）收尾；
-                     全部 kit IconAction（cr-171 / cr-1985） -->
+                     全部 kit IconAction -->
                 <div v-if="showCopy !== false && hasContent" class="copy-btn-row">
                     <Tooltip :text="copyTip" placement="top">
                         <IconAction
@@ -443,7 +442,7 @@ onBeforeUnmount(() => {
     gap: 6px;
 }
 
-/* cr-1332 终稿投递标记徽标：轻量小字标签（与文本次要色同档——观察面非装饰） */
+/* 终稿投递标记徽标：轻量小字标签（与文本次要色同档——观察面非装饰） */
 .delivered-final-tag {
     font-size: var(--fs-xs);
     line-height: 1;
@@ -521,8 +520,8 @@ onBeforeUnmount(() => {
     margin-bottom: 8px;
 }
 
-/* 思考正文：kit CollapseBody 给左竖线体（margin 7 / border-left / padding-left 14，
-   cr-1985），本处只留滚动视口与排版 */
+/* 思考正文：kit CollapseBody 给左竖线体（margin 7 / border-left / padding-left 14），
+   本处只留滚动视口与排版 */
 .think-content-body {
     font-size: var(--fs-sm);
     line-height: 1.7;
@@ -530,9 +529,9 @@ onBeforeUnmount(() => {
     flex-direction: column;
     min-height: calc(12px * 1.7 + 12px);
     /* 限高滚动：超长思考收进固定视口（--card-viewport-max 统一令牌——
-       与各工具卡同高，流式随输出自动吸底见 script），不再把消息流撑出
-       数屏。原 justify-content: center 在滚动容器中会把溢出内容两端
-       裁掉（无法滚到顶部），故移除 */
+       与各工具卡同高，流式随输出自动吸底见 script），不把消息流撑出
+       数屏。justify-content: center 在滚动容器中会把溢出内容两端
+       裁掉（无法滚到顶部），故不设 */
     max-height: var(--card-viewport-max);
     overflow-y: auto;
     /* 同主容器（TranscriptList）：自管跟随引擎的视口禁锚定——锚定
@@ -546,7 +545,7 @@ onBeforeUnmount(() => {
     /* 防止思考区代码块（含 hljs-string 超长）撑破 */
     max-width: 100%;
 }
-/* 滚动条配方与显隐归 kit 全站单源（cr-1773；原 5px 自写变体退役） */
+/* 滚动条配方与显隐归 kit 全站单源 */
 
 .think-content-body :deep(p) {
     /* 对齐全局行距节奏（--md-gap-line）：换行/分段等距 */
@@ -592,7 +591,7 @@ onBeforeUnmount(() => {
 .think-content-body :deep(ul),
 .think-content-body :deep(ol) {
     /* 缩进对齐正文基准（markdown.css：ul/ol padding-left 4px + li 24px）——
-       此前 18px 使每级列表比正文多缩进 14px，嵌套列表累积错位 */
+       多余的左内边距会让每级列表比正文多缩进，嵌套列表累积错位 */
     padding-left: 4px;
     margin: 4px 0;
 }

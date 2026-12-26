@@ -1,5 +1,5 @@
 // ============================================================
-// shell.patch.yml 用户差量层集成测试（cr-1003 / cr-1004 改名）：经
+// shell.patch.yml 用户差量层集成测试：经
 // deriveAndAssertRowset 的词形三件——except 豁免 / 恒并席位护栏 /
 // replace 换向。数据根恒 sandbox（红线）。
 // ============================================================
@@ -19,8 +19,7 @@ function writeCustom(body: string): void {
 }
 
 function writeFixture(): void {
-  // cr-1022 批3 菜单语义：conversation = 骨架区（恒装席位——停用拒绝
-  // 生效的判据来自 zone，不再来自旧「基础集恒并」词表）
+  // 菜单语义：conversation = 骨架区（恒装席位——停用拒绝生效的判据来自 zone）
   fs.writeFileSync(CATALOG, JSON.stringify({
     version: 1,
     rows: [
@@ -32,8 +31,7 @@ function writeFixture(): void {
   }, null, 2) + '\n', 'utf-8');
 }
 
-// v3 播种（cr-1022 批3）：正清单定义拷贝经 opts.shellRows 注入 fixture 目录
-//（cr-1067 基线戳退役——播种与用户层落盘顺序不再有戳约束）
+// v3 播种：正清单定义拷贝经 opts.shellRows 注入 fixture 目录（与用户层落盘顺序无关）
 function seedAgent(agentId: string, rows: string[]): void {
   const shellRows = readCatalog(CATALOG).rows.filter((r) => r.tree === 'shell');
   writeAgentConfig(ROOT, { id: agentId, model: 'mock', rows }, { shellRows });
@@ -49,8 +47,8 @@ afterEach(() => {
   fs.rmSync(CATALOG, { force: true });
 });
 
-describe('deriveAndAssertRowset × shell-custom（cr-1003）', () => {
-  it('disable + except：豁免 Agent 保留；非豁免 Agent 点名被停用行 = 良定义降级（cr-1022 批2 菜单语义：用户层停用 = 全局显式意志，行出局不 throw）', () => {
+describe('deriveAndAssertRowset × shell-custom', () => {
+  it('disable + except：豁免 Agent 保留；非豁免 Agent 点名被停用行 = 良定义降级（用户层停用 = 全局显式意志，行出局不 throw）', () => {
     writeCustom('- { id: browser, disabled: true, except: [a1]}' + String.fromCharCode(10));
     seedAgent('a1', ['browser', 'math']);
     seedAgent('a2', ['browser', 'math']);
@@ -84,7 +82,7 @@ describe('deriveAndAssertRowset × shell-custom（cr-1003）', () => {
     writeCustom('- { id: math, replace: \'link:' + dir + '\'}\n');
     seedAgent('a1', ['math']);
     const rowset = deriveAndAssertRowset(ROOT, 'a1', CATALOG);
-    // 换向锚 = path + replacedIds（tools 声明词汇退役——工具面经注册面观测）
+    // 换向锚 = path + replacedIds（工具面经注册面观测）
     const math = rowset.rows.find((r) => r.id === 'math')!;
     expect(math.path).toBe(dir);
     expect(rowset.replacedIds.has('math')).toBe(true);

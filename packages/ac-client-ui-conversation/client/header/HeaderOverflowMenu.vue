@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // ============================================================
-// client/header/HeaderOverflowMenu.vue —— 窄屏会话头溢出菜单（cr-1799）
+// client/header/HeaderOverflowMenu.vue —— 窄屏会话头溢出菜单
 //
 // ui.narrow 下替代工具条的视图选择器 + 刷新钮 + 各域动作钮：单一「更多」入口。
-// 清单 = HeaderMenuItems（cr-1869 并源：与会话页右键菜单同一份——刷新 → 视图组
-//〔当前项打勾，分组标题同组首项带名，cr-1722 同规〕→ header-menu 动作项；契约
+// 清单 = HeaderMenuItems（与会话页右键菜单同一份——刷新 → 视图组
+//〔当前项打勾，分组标题同组首项带名〕→ header-menu 动作项；契约
 // 与归位见 headerMenu.ts）。宽屏不渲染（v-if 住 ConversationHeader）。
-// 定位 = kit useAnchoredMenu（Teleport + fixed 右锚定——cr-1540：absolute 形态
+// 定位 = kit useAnchoredMenu（Teleport + fixed 右锚定：absolute 形态
 // 被 .chat-view 裁剪且与 aux 活动栏同层比序）；容器 / 选项面归 kit
 // dropdown.css 配方。
 // ============================================================
@@ -37,8 +37,7 @@ const triggerRef = ref<HTMLElement>();
 const { style: menuStyle } = useAnchoredMenu(open, triggerRef, close, { width: 220, align: 'right', estHeight: 320 });
 /** 菜单根（Teleport 到 body——与触发器不同树，isInside 要两处都判） */
 const menuRef = ref<HTMLElement | null>(null);
-// 点外关闭 + 弹层互斥（cr-1859：kit useClickOutside——此前手写 document 冒泡监听，
-// 触发器 @click.stop 挡住别的弹层的关闭信号）
+// 点外关闭 + 弹层互斥（kit useClickOutside；触发器 @click.stop 挡住别的弹层的关闭信号）
 useClickOutside(open, close, (t) => !!((menuRef.value && menuRef.value.contains(t)) || (triggerRef.value && triggerRef.value.contains(t))));
 function toggle() {
   open.value = !open.value;
@@ -82,7 +81,7 @@ function run(action: () => void) {
 </template>
 
 <style scoped>
-/* cr-1792 头部工具条控件规格（32px 命中盒 / --r-sm / 16px lucide 图标 / hover·active 走 --bg-hover） */
+/* 头部工具条控件规格（32px 命中盒 / --r-sm / 16px lucide 图标 / hover·active 走 --bg-hover） */
 .overflow-btn {
   display: flex; align-items: center; justify-content: center;
   width: var(--ctl-h-md); height: var(--ctl-h-md); padding: 0;

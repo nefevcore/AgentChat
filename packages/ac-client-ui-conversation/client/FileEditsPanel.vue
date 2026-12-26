@@ -2,8 +2,7 @@
 // ============================================================
 // client/FileEditsPanel.vue —— 文件编辑 aux 选区面板
 //
-// cr-1822 范式重构：文件版本优先（钻取式，替代 cr-86 的「抬头工具行 +
-// 单文件视图」）。
+// 文件版本优先（钻取式）：内容事实源只有版本链，消息流只剩路径补全与计数。
 //   层级 1 概览：本会话触及的文件——清单 = fileSnapshots/list 首见快照
 //     （服务端事实，含新建文件）∪ 消息流编辑事件路径（快照 RPC 缺席兜底；
 //     sessionFilesOf）；每行 = 基名 / 目录 / 本会话编辑次数 / 末次时刻。
@@ -14,14 +13,12 @@
 //       （groupVersions）；本会话段内置「本会话净变更」聚合行
 //       （sessionDeltaOf：首写 parent → 末写 hash）= 默认选中；
 //     · 点行 = 看该次变更（相对父版本）；「设为基准」钉住一行后点其他
-//       行 = 两版对比（显式、可预期——替代原「点三下重置」隐式状态机）；
+//       行 = 两版对比（显式、可预期）；
 //     · 外部产生的版本（read 锚点新哈希 / 归因缺席）成行；链缺口
 //       （条目 prev ≠ 前一哈希）画分隔行，diff 附注「含中间外部修改」。
-//   原会话消息流重放层（按工具参数逆向重推内容）退役：内容事实源只有
-//   版本链；消息流只剩路径补全与计数。
 //
-// 选中态语义（2026-09-23 裁决承袭）：链刷新（写工具完成 / run 收束）
-// 是追加式——同下标节点哈希未变即保持用户正在看的版本。
+// 选中态语义：链刷新（写工具完成 / run 收束）是追加式——同下标节点哈希
+// 未变即保持用户正在看的版本。
 // ============================================================
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { IconAction, Icon, Segmented, Tooltip, toastError, BusyRing } from '@agentchat/webui-kit';
@@ -111,7 +108,7 @@ const files = computed(() => sessionFilesOf(snapshotPaths.value, events.value));
 const totalFiles = computed(() => files.value.length);
 const totalEdits = computed(() => events.value.filter((e) => e.ok).length);
 
-/** 清单行本会话净变更行数（cr-1823）：按文件查链取 sessionDelta 的 from→to
+/** 清单行本会话净变更行数：按文件查链取 sessionDelta 的 from→to
  *  行数。链只能「已知路径查链」——每个文件一趟 chain RPC，清单行数即趟数：
  *  串行限流（一次一趟）避免长会话几十文件并发打宿主；失败 / 无 delta 留空。
  *  路径键缓存（会话切换重拉；写工具完成只刷钻取中的链——概览统计下次进入时刷新）。 */
@@ -205,7 +202,7 @@ let chainSeq = 0;
 /** 选中态：delta = 本会话净变更；node = 某版（base null = 相对父版本，否则相对钉住的基准） */
 type Sel = { kind: 'delta' } | { kind: 'node'; index: number; base: number | null } | null;
 const sel = ref<Sel>(null);
-/** 钉住的对比基准（节点下标）——粘性（cr-1823）：钉住后连续对比多行，
+/** 钉住的对比基准（节点下标）——粘性：钉住后连续对比多行，
  *  再点基准行 / Esc / 提示条 ✕ 解除（VS Code「Compare with Selected」语义） */
 const baseIdx = ref<number | null>(null);
 /** 右栏模式：false = 变更（diff）；true = 全文 */
@@ -288,7 +285,7 @@ function clickNode(i: number): void {
   if (i === b) { baseIdx.value = null; sel.value = { kind: 'node', index: i, base: null }; return; } // 点基准行 = 取消
   sel.value = { kind: 'node', index: i, base: b }; // 基准保持——可继续点其他行对比
 }
-/** 钉住 / 再点已钉行 = 解除（pin 钮常驻，cr-1824——v-if 切换曾致行高突变） */
+/** 钉住 / 再点已钉行 = 解除（pin 钮常驻——v-if 切换会致行高突变） */
 function pinBase(i: number): void { baseIdx.value = baseIdx.value === i ? null : i; }
 function unpinBase(): void { baseIdx.value = null; }
 function selectDelta(): void { baseIdx.value = null; sel.value = { kind: 'delta' }; }
@@ -336,7 +333,7 @@ const toNode = computed(() => {
 });
 
 type PaneKind = 'diff' | 'content' | 'added' | 'unavailable';
-/** 右栏行模型（DiffView 直取，cr-1827）：diff = 宿主结构化行（双行号随行）；
+/** 右栏行模型（DiffView 直取）：diff = 宿主结构化行（双行号随行）；
  *  content / added = 全文按新号编行 */
 interface Pane { kind: PaneKind; lines: DiffViewLine[]; added: number; removed: number; note: string }
 const NONE_PANE: Pane = { kind: 'unavailable', lines: [], added: 0, removed: 0, note: '' };
@@ -417,7 +414,7 @@ async function loadPane(key: string | null): Promise<void> {
         : { kind: 'added', lines, added: lines.length, removed: 0, note: sel.value?.kind === 'delta' ? '本会话新建——全文皆新增' : '' });
       return;
     }
-    // cr-1827：结构化行随帧（lines——kind / 双行号 / 文本），渲染面直取；不再从 diff 文本反解析
+    // 结构化行随帧（lines——kind / 双行号 / 文本），渲染面直取；不从 diff 文本反解析
     const d = await rpc.call<{ available: boolean; lines?: DiffViewLine[]; added?: number; removed?: number }>(
       'fileVersions/diff', { pathKey: c.pathKey, from: r.from, to: r.to },
     );
@@ -433,7 +430,7 @@ async function loadPane(key: string | null): Promise<void> {
   }
 }
 
-/** 右栏语法高亮语言（cr-1832）：按钻取文件扩展名派生——变更 / 全文两模式共用 */
+/** 右栏语法高亮语言：按钻取文件扩展名派生——变更 / 全文两模式共用 */
 const paneLang = computed(() => (drillEntry.value ? langOfPath(drillEntry.value.path) : ''));
 
 /** 右窗格标签（所看版本的名——时间 + 身份，不用会漂的序号） */
@@ -467,7 +464,7 @@ const groupViews = computed<GroupView[]>(() => {
     day: dayLabel(c.nodes[g.first].ts),
   }));
 });
-/** 段头（他会话段）：会话标题优先（用户认标题不认键，cr-1823）——single 会话
+/** 段头（他会话段）：会话标题优先（用户认标题不认键）——single 会话
  *  经 singles/list 标题映射；对桶 / 群 / 查不到回落键原形；写入者另起一行 */
 function groupTitle(g: VersionGroup): string {
   if (g.kind === 'external') return '外部修改';
@@ -492,7 +489,7 @@ function rowTitle(n: VersionNode): string {
   const stat = n.added === null || n.removed === null ? '' : ` · +${n.added}/-${n.removed}`;
   return `${timeLabel(n.ts)} · ${who} · ${toolLabel(n)}${stat}`;
 }
-/** GC 截断 / 保留期标注（读面诚实性——cr-1664 方案 A：接受截断、如实标注） */
+/** GC 截断 / 保留期标注（读面诚实性：接受截断、如实标注） */
 const tlNotes = computed(() => {
   const c = chain.value;
   if (!c) return [];
@@ -541,7 +538,7 @@ function agentOfPath(path: string): string {
   const key = path.replace(/\\/g, '/');
   return [...events.value].reverse().find((e) => e.ok && e.path.replace(/\\/g, '/') === key && e.agentId)?.agentId ?? '';
 }
-// 「打开方式」菜单（cr-829）：与预览面板 / 工作区树共享清单与记住的选择
+// 「打开方式」菜单：与预览面板 / 工作区树共享清单与记住的选择
 const menu = useOpenWithMenu();
 onMounted(() => { if (rpc) void menu.load(rpc); });
 const openOptions = computed(() => optionsFor('file', menu.targets.value));
@@ -589,12 +586,12 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer); });
 
 /** diff 自动换行（缺省关 = 横向滚动——与预览页代码视图同语义；深行对照时开启软换行） */
 const wrap = ref(false);
-/** diff 布局（cr-1830）：unified 单栏（缺省）/ split 双栏——面板级记忆（与 wrap 同档：
+/** diff 布局：unified 单栏（缺省）/ split 双栏——面板级记忆（与 wrap 同档：
  *  选区卸载即回缺省）。窄面板（<760）双栏每半不足 ~250px，强制回落单栏 */
 const diffLayout = ref<DiffLayout>('unified');
 const effectiveLayout = computed<DiffLayout>(() => (ui.auxWidth < 760 ? 'unified' : diffLayout.value));
 function toggleLayout(): void { diffLayout.value = diffLayout.value === 'unified' ? 'split' : 'unified'; }
-/** 版本列表收起（cr-1839）：收起后 diff 占满面板宽——面板级记忆（与 wrap / diffLayout 同档：
+/** 版本列表收起：收起后 diff 占满面板宽——面板级记忆（与 wrap / diffLayout 同档：
  *  钻取切换 / 选区卸载回缺省 = 展开）。步进钮（↑↓）在收起态仍可切版本——列表不在也能翻 */
 const listCollapsed = ref(false);
 watch(drillPath, () => { listCollapsed.value = false; });
@@ -662,7 +659,7 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
             <IconAction icon="arrow-left" label="返回文件列表" :size="13" suppress-title @click="back" />
           </Tooltip>
           <span class="fe-drill-name" :title="drillEntry.path">{{ fileBaseName(drillEntry.path) }}</span>
-          <!-- 版本列表收起 / 展开（cr-1839）：收起后 diff 占满；↑↓ 步进仍可切版本 -->
+          <!-- 版本列表收起 / 展开：收起后 diff 占满；↑↓ 步进仍可切版本 -->
           <Tooltip :text="listCollapsed ? '展开版本列表' : '收起版本列表'" placement="bottom">
             <IconAction :icon="listCollapsed ? 'panel-left-open' : 'panel-left-close'" :label="listCollapsed ? '展开版本列表' : '收起版本列表'" :size="13" suppress-title :class="{ on: listCollapsed }" @click="toggleList" />
           </Tooltip>
@@ -677,7 +674,7 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
           <Tooltip :text="wrap ? '自动换行：开 · 点击关闭' : '自动换行：关 · 点击开启'" placement="bottom">
             <IconAction icon="wrap-text" label="自动换行" :size="14" suppress-title :class="{ on: wrap }" @click="wrap = !wrap" />
           </Tooltip>
-          <!-- 单栏 / 双栏（cr-1830）：常见 diff 两形态；全文视图无 diff 语义——仅变更视图露出 -->
+          <!-- 单栏 / 双栏：常见 diff 两形态；全文视图无 diff 语义——仅变更视图露出 -->
           <Tooltip v-if="!fullText" :text="effectiveLayout === 'split' ? '双栏对照 · 点击切单栏' : '单栏对照 · 点击切双栏'" placement="bottom">
             <IconAction
               icon="columns-2"
@@ -700,7 +697,7 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
               @click="copyVersion"
             />
           </Tooltip>
-          <!-- 打开方式（cr-829 分体形态）：主按钮 = 用记住的应用立即打开；箭头 = 换默认应用 -->
+          <!-- 打开方式：主按钮 = 用记住的应用立即打开；箭头 = 换默认应用 -->
           <OpenWithButton
             :options="openOptions"
             :model-value="chosenId"
@@ -723,9 +720,9 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
         </div>
         <!-- 双栏：左版本列表（最新在上）+ 右 diff。窄面板（<560px）上下堆叠 -->
         <div v-else class="fe-timeline" :class="{ stacked: ui.auxWidth < 560 && !listCollapsed, collapsed: listCollapsed }">
-          <!-- 左栏 = 固定头（净变更一键还原 + 钉住提示）+ 滚动列表（cr-1824：
-               聚合行原在列表内随段滚动——滚到深处即不可见）。v-show：收起态保留
-               滚动位 / 选中态（cr-1839） -->
+          <!-- 左栏 = 固定头（净变更聚合行 + 钉住提示）+ 滚动列表（聚合行固定在
+               头部——放列表内会随段滚动，滚到深处即不可见）。v-show：收起态保留
+               滚动位 / 选中态 -->
           <div v-show="!listCollapsed" class="fe-tl-side">
             <div class="fe-tl-side-head">
               <div
@@ -774,8 +771,8 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
                     <span v-if="!n.blob" class="fe-tl-noblob">未留档</span>
                     <!-- 对比标记（本行正与基准比：行尾 vs 标注） -->
                     <span v-if="sel?.kind === 'node' && sel.index === n.index && sel.base !== null" class="fe-tl-base-from">vs {{ timeLabel(chain.nodes[sel.base].ts) }}</span>
-                    <!-- 钉住基准：常驻（IconAction 根 button 自带 click.stop——不冒泡到行点击；禁用事件修饰符，cr-1664）；
-                         已钉行 = 激活态 + 行底色（cr-1824——v-if 切换致行高突变） -->
+                    <!-- 钉住基准：常驻（IconAction 根 button 自带 click.stop——不冒泡到行点击；禁用事件修饰符）；
+                         已钉行 = 激活态 + 行底色（不用 v-if 切换——会致行高突变） -->
                     <IconAction class="fe-tl-pin" :class="{ on: baseIdx === n.index }" icon="target" :label="baseIdx === n.index ? '取消基准' : '设为对比基准'" :size="12" suppress-title @click="pinBase(n.index)" />
                   </div>
                   <div v-if="n.kind === 'external'" class="fe-tl-l2">{{ n.observedBy ? `由 ${n.observedBy} 读取时发现` : '写入者未归因' }}</div>
@@ -800,9 +797,9 @@ const MODES = [{ id: 'diff', label: '变更' }, { id: 'full', label: '全文' }]
             <div v-if="rangeNote || pane.note" class="fe-pane-note">{{ [rangeNote, pane.note].filter(Boolean).join('；') }}</div>
             <div class="fe-diff">
               <div v-if="paneLoading" class="fe-tl-hint"><BusyRing label="读取版本内容" /></div>
-              <!-- DiffView（cr-1827）：结构化行直取——双行号 / 行号列宽 / 渲染上限归组件单源；
+              <!-- DiffView：结构化行直取——双行号 / 行号列宽 / 渲染上限归组件单源；
                    plain = 全文视图（无符号与旧号列）；lang = 按文件扩展名语法高亮 + 行内词级变更区间
-                   （cr-1832）。超大内容的完整版经上方复制 / 本地打开 -->
+                   。超大内容的完整版经上方复制 / 本地打开 -->
               <DiffView v-else-if="pane.lines.length > 0" :lines="pane.lines" :lang="paneLang" :wrap="wrap" :plain="pane.kind !== 'diff'" :layout="effectiveLayout" />
               <div v-else-if="pane.kind === 'unavailable'" class="fe-tl-hint">{{ pane.note || '内容未留档' }}</div>
               <div v-else class="fe-tl-hint">空文件</div>
@@ -846,7 +843,7 @@ export default { name: 'FileEditsPanel' };
 /* ── 层级 1：文件概览 ── */
 .fe-list-hint { font-size: var(--fs-2xs); color: var(--text-3); flex-shrink: 0; }
 .fe-file-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
-/* 文件行：kit .ui-row 承担 hover / 焦点环（row.css 单源——cr-1825）；本组件只排版 */
+/* 文件行：kit .ui-row 承担 hover / 焦点环（row.css 单源）；本组件只排版 */
 .fe-file-row { gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); cursor: pointer; flex-shrink: 0; }
 .fe-file-icon { flex-shrink: 0; color: var(--text-3); }
 .fe-file-name { font-size: var(--fs-xs); color: var(--text-1); flex-shrink: 0; }
@@ -878,13 +875,13 @@ export default { name: 'FileEditsPanel' };
 
 .fe-shell-note { font-size: var(--fs-xs); color: var(--text-3); text-align: center; padding: var(--space-2) var(--space-1); border-top: 1px dashed var(--line); flex-shrink: 0; }
 
-/* ── 层级 2 双栏：左版本列表 + 右 diff。comfyWidth 720（cr-1822）并排；
+/* ── 层级 2 双栏：左版本列表 + 右 diff。comfyWidth 720并排；
    窄面板（<560px，模板 stacked 类）上下堆叠——列表限高、diff 区吸收剩余 ── */
 .fe-timeline { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
 .fe-timeline.stacked { flex-direction: column; }
-/* 版本列表收起（cr-1839）：左栏 v-show 隐藏，gap 归零让 diff 贴左缘占满 */
+/* 版本列表收起：左栏 v-show 隐藏，gap 归零让 diff 贴左缘占满 */
 .fe-timeline.collapsed { gap: 0; }
-/* 左栏 = 固定头 + 滚动列表（cr-1824）。去盒装（cr-1826）：无边框、透明底——.ui-row 行语言
+/* 左栏 = 固定头 + 滚动列表。去盒装：无边框、透明底——.ui-row 行语言
    本就是「透明底 + 无边框」，盒装卡片是铁律 6 禁新增的形态；面板底色归宿主 aux 容器 */
 .fe-tl-side {
   flex: 0 0 236px; min-width: 0; min-height: 0;
@@ -900,7 +897,7 @@ export default { name: 'FileEditsPanel' };
    （primary-strong 墨 + primary-strong-rgb 0.08 底），不自配 tint 档 */
 .fe-tl-pin-hint { display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-2xs); color: var(--primary-strong); background: rgba(var(--primary-strong-rgb), 0.08); padding: var(--space-1) var(--space-2); margin: 0 var(--space-1); border-radius: var(--r-sm); font-family: var(--font-mono); }
 /* 段头（写入会话 × 写入者）：对齐 SessionList 桶头形态——24px 轻量小字行、text-3 600、
-   计数走 .ui-badge dim（cr-1825：原自建左缘竖条 + 主色文字退役；本会话段以主色墨区分） */
+   计数走 .ui-badge dim（本会话段以主色墨区分） */
 .fe-tl-group-head {
   display: flex; align-items: center; gap: var(--space-1); min-width: 0;
   height: 24px; margin: var(--space-1) 0 0; padding: 0 var(--space-2);
@@ -912,7 +909,7 @@ export default { name: 'FileEditsPanel' };
 .fe-tl-group-head.in-session .fe-tl-group-title { color: var(--primary-strong); }
 .fe-tl-group-head.external .fe-tl-group-title { color: var(--warn); }
 .fe-tl-group-day { flex-shrink: 0; font-family: var(--font-mono); font-weight: 400; }
-/* 本会话净变更聚合行：kit .ui-row--tree（hover / 选中 / 焦点环由 row.css 单源——cr-1825）；
+/* 本会话净变更聚合行：kit .ui-row--tree（hover / 选中 / 焦点环由 row.css 单源）；
    常态 primary-tint 底与版本行区分（它是聚合项不是某次写入） */
 .fe-tl-delta { flex-shrink: 0; margin: 0 var(--space-1); padding: var(--space-1) var(--space-2); gap: var(--space-2); cursor: pointer; background: var(--primary-tint); }
 .fe-tl-delta.is-selected { background: var(--role-selected-bg); }
@@ -938,7 +935,7 @@ export default { name: 'FileEditsPanel' };
 .fe-del-num { color: var(--err); }
 .fe-tl-noblob { color: var(--warn); flex-shrink: 0; font-size: var(--fs-2xs); }
 /* 钉住基准：常驻弱化（触屏无 hover），行 hover 加深；已钉行 = 激活态（primary 墨 + light 底，
-   与行 .is-active 底色双通道——cr-1824） */
+   与行 .is-active 底色双通道） */
 .fe-tl-pin { margin-left: auto; flex-shrink: 0; opacity: 0.3; }
 .fe-tl-row:hover .fe-tl-pin { opacity: 0.9; }
 .fe-tl-row .fe-tl-pin.on { opacity: 1; color: var(--primary-strong); background: var(--primary-light); }
