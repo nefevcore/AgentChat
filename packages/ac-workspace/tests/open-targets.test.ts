@@ -78,7 +78,7 @@ describe('目录表平台矩阵 resolveTarget', () => {
     expect(await resolveTarget(SPEC('notepad')!, fakeProbe({ platform: 'linux' }))).toBeNull();
   });
 
-  it('explorer（cr-831）：win file 定位器（SystemRoot 展开）携 fileArgs（文件=定位选中）', async () => {
+  it('explorer：win file 定位器（SystemRoot 展开）携 fileArgs（文件=定位选中）', async () => {
     const r = await resolveTarget(SPEC('explorer')!, fakeProbe({
       env: { SystemRoot: 'C:/Windows' },
       isFile: async (p) => p === 'C:/Windows/explorer.exe',

@@ -1,42 +1,34 @@
 // ============================================================
 // ac-persona —— 人设注入插件（事件化扩展四件套之一）
-//
 // src 轨道映射：agent-persona 的 runStartHook（前置 persona 角色块）
 // → preview 的 loop/before-run waterfall。
 //
-// 人设来源（settings[具名]，M14 形状升级 string → {enabled?, text?, file?}；
-// M24 X1 词汇收口 hooks→settings + A1 经 settingsOf 合成全局默认层）：
-//   · settings['persona'] = string              兼容旧形状（内联文本）
-//   · settings['persona'] = { text?, file? }    file 优先（本地实体覆盖——
+// 人设来源（settings['persona']，{enabled?, text?, file?}，兼容旧 string 形状）：
+//   · string：兼容旧形状（内联文本）；{ text?, file? }：file 优先（本地实体覆盖——
 //     src AGENT.md 语义）、text 回退（内联）；enabled=false 软停用
 //   file 解析：裸文件名（如 'AGENTS.md'）→ ctx.agentStore 的 Agent 文档
-//   （可选能力：agentStore 未装则跳过该路径）；带分隔符路径 → 相对
-//   cwd 的文件系统路径。persona 文档双名同义（2026-09-16 对齐生态事实
-//   标准 AGENTS.md）：读时 AGENTS.md 优先、AGENT.md（存量名）回退，
-//   写口归一写 AGENTS.md。读取后剥离 YAML frontmatter（src tryLoadFile
-//   同规则）。均无 → 不注入。
+//   （可选能力：agentStore 未装则跳过该路径）；带分隔符路径 → 相对 cwd
+//   的文件系统路径。文档双名同义（AGENTS.md 为生态标准名）：读时 AGENTS.md
+//   优先、AGENT.md 回退，写口归一写 AGENTS.md；读后剥离 YAML frontmatter
+//   （src tryLoadFile 同规则）。均无 → 不注入。
 //
-// 解析词法（PersonaSettings/resolvePersonaText）住 ac-core-utils 纯库
-// （2026-10-10 cr-321 下沉，normalizeToolSpecs 同构）：ac-singles 前缀
-// 快照修订键须与本行逐字节同口径复算 persona 终态——词法单源防两处
-// 漂移；本行值导入消费，agentStore 以最小结构形状传入（库零 cordis 依赖）。
+// 解析词法（PersonaSettings/resolvePersonaText）住 ac-core-utils 纯库：
+// ac-singles 前缀快照修订键须与本行逐字节同口径复算 persona 终态——词法单源
+// 防两处漂移；本行值导入消费，agentStore 以最小结构形状传入（库零 cordis 依赖）。
 //
-// 经 request.agent 查 ctx.agents——人设是 Agent 数据，不进 LoopRunRequest
-// 专属参数，也不进信封；本插件注入后 persona 直接成为 system prompt 的
-// 一部分（<persona> 块 = PERSONA 段，SECTION_ORDER 次低位——静态知识区
-// 首位，头部前置 hack 随 cr-881 段注册制拆除）。
-// request.agent 缺省（直连 loop）不注入。
+// 经 request.agent 查 ctx.agents——人设是 Agent 数据，不进 LoopRunRequest 专属参数
+// 也不进信封；注入后 persona 直接成为 system prompt 的一部分（<persona> 块 =
+// PERSONA 段，SECTION_ORDER 次低位，静态知识区首位）。request.agent 缺省（直连 loop）不注入。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import { resolvePersonaText } from 'ac-core-utils';
 import type {} from 'ac-agents'; // ctx.agents 服务类型增强（type-only）
 
-// KV Cache effect（M21/D9 声明纪律）: Prefix-stable —— persona 分块拼接
-// 确定性（输入不变则输出不变）。显式失效：人设文本/文件编辑 =
-// invalidate-from-0（该 Agent 全部会话一次 system 重置）。
+// KV Cache 约束：Prefix-stable —— persona 分块拼接确定性（输入不变则输出不变）。
+// 显式失效：人设文本/文件编辑 = invalidate-from-0（该 Agent 全部会话一次 system 重置）。
 
 export const name = 'ac-persona';
-// ── 扩展自述（A1 注册制目录）：运行时零依赖（type-only import）。per-Agent 参数面
+// ── 扩展自述（注册制目录）：运行时零依赖（type-only import）。per-Agent 参数面
 //    不设声明字段：人设正文的编辑面是 Agent 设置「人格」分区（AGENTS.md 文档），
 //    persona.json 单元的 text/file 是装配内联兜底（agent-data.md §四），不是面板项。
 import type { ExtensionMeta } from 'ac-extension-core';
@@ -54,25 +46,24 @@ export function apply(ctx: Context) {
     name: 'PERSONA',
     text: (request) => {
       const agentId = request.agent;
-      // cr-1368 B4.2（cr-1363 用户裁决）：per-session system 覆写 = **完全接管
-      // 人格**（与铸子路径「传入即完全接管、不继承父 persona」同语义）——
-      // 该会话的 PERSONA 段返回空串。标记由 ac-shell-conversation 装配 request
-      // 时按 sessions/<uuid>/session.json 的 system 在场置入 meta。
+      // per-session system 覆写 = **完全接管人格**（与铸子路径「传入即完全接管、
+      // 不继承父 persona」同语义）——该会话的 PERSONA 段返回空串。标记由
+      // ac-shell-conversation 装配 request 时按 sessions/<uuid>/session.json 的
+      // system 在场置入 meta。
       const reqMeta = request.meta as { systemOverride?: unknown } | undefined;
       if (reqMeta?.systemOverride === true) return '';
-      // M24 A1：settingsOf 合成全局默认层 ∪ 工作区层（cr-1811：会话挂载工作区
-      // 的项目人格压过 Agent 习惯）∪ Agent 差异层
+      // settingsOf 合成全局默认层 ∪ 工作区层（会话挂载工作区的项目人格压过
+      // Agent 习惯）∪ Agent 差异层
       const settings = agentId ? ctx.agents.settingsOf(agentId, 'persona', request.conversationId) : {};
       const persona = resolvePersonaText(ctx.get('agentStore'), agentId, settings);
       return persona ? `<persona>\n${persona}\n</persona>` : '';
     },
   }, 'ac-persona');
 
-  // ---- SUBAGENT_CONTEXT 段（cr-1351）：子 Agent 身份语境 ----
-  // 判据（cr-1396 E2 换面）= 会话快照 sessions/<uuid>/session.json 的
-  // origin === 'subagent'（同壳任务的身份事实源——spawn 时固化，recordSessionOrigin
-  // 首见保持）。铸子路径的 settings['subagent-context'] 物化标记随 spawnChildConfigOf
-  // 退役；同壳任务 run 在父壳内、agentId 即父——父 id 不再从标记读。
+  // ---- SUBAGENT_CONTEXT 段：子 Agent 身份语境 ----
+  // 判据 = 会话快照 sessions/<uuid>/session.json 的 origin === 'subagent'
+  //（同壳任务的身份事实源——spawn 时固化，recordSessionOrigin 首见保持）。
+  // 同壳任务 run 在父壳内、agentId 即父——父 id 直接取本 Agent。
   // 身份语境与人格（persona）分离：子可继承父人格或完全接管（system 参数），但
   // 「处于 subagent 之中」的运行语境恒注入——子 Agent 据此理解任务来源与终稿去向
   //（看不到父会话、结果回投父的发起会话、父可用 send 续聊）。位号 15：身份层。

@@ -1,6 +1,5 @@
 // ============================================================
 // ac-client-ui-ask/client/index.ts —— ask 域前端行 client 半边
-//（cr-765 #4）
 //
 // 贡献面：inject-card:view keyed 席位（kind: durable-interaction）——
 // ask_questions 的注入行（提问发起 / 作答回执 / 未响应通知）专用问答卡。

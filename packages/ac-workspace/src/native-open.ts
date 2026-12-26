@@ -9,7 +9,7 @@
 //
 // 平台矩阵（与 open 系工具同一套系统命令词汇）：
 //   win32   cmd /c start "" <path>（ShellExecute——直 CreateProcess
-//           explorer 的窗口在 Win11 可能永不显示，2026-09-14 排查；
+//           explorer 的窗口在 Win11 可能永不显示；
 //           选中：explorer.exe /select,<path>）。
 //   darwin  open <path>（选中：open -R <path>——Finder reveal）
 //   linux   xdg-open <path>（父目录定位 = xdg-open <dir>）。无选中
@@ -49,7 +49,7 @@ export function openCommands(
   if (platform === 'win32') {
     // 经 cmd start（ShellExecute）而非直呼 explorer.exe：Win11 直接
     // CreateProcess explorer 产的 CabinetWClass 窗口可能永不显示
-    //（实测 vis=False 的隐藏窗口池，2026-09-14 排查）；ShellExecute
+    //（直起 explorer 会落进 vis=False 的隐藏窗口池）；ShellExecute
     // 走 shell 集成路径稳定前台弹窗。start 后首个空串参数 = 标题占位
     //（防带空格路径被当窗口标题解析）。select 用 explorer /select 选中
     // 形态（cmd start 不支持选中参数——explorer 直接子命令）
@@ -99,8 +99,8 @@ export async function runNativeOpen(
     try {
       child = spawn(command.cmd, command.args, {
         stdio: 'ignore',
-        // windowsHide 禁用（cr-837 同款）：CREATE_NO_WINDOW 沿转发链继承会藏掉
-        // 目标 GUI 窗口（Store 版 notepad/explorer 桌面进程实测）；派发器无控制台可闪
+        // windowsHide 禁用：CREATE_NO_WINDOW 沿转发链继承会藏掉目标 GUI 窗口
+        // （Store 版 notepad/explorer 桌面进程如此）；派发器无控制台可闪
         detached: true,
       });
     } catch (err) {

@@ -1,7 +1,7 @@
 <!-- AskCard.vue -->
 <script setup lang="ts">
 // ============================================================
-// 问答卡（cr-765 #4）：ask_questions 的注入行专用卡——Q/A 结构化渲染。
+// 问答卡：ask_questions 的注入行专用卡——Q/A 结构化渲染。
 // 经 inject-card:view 席位（kind: durable-interaction）由 ac-client-ui-ask
 // 行注册；payload 缺席（旧会话）→ 全量回落通用 ContextInjectCard
 //（InjectCardHost 分流，本组件只在有 payload 时接手）。
@@ -9,9 +9,9 @@
 //   卡头：help-circle/messages-square + 「向用户提问」/「用户已回答」/「提问未获响应」；
 //   meta = 状态词（等待中/已回答/未响应）+ 题数；
 //   体：Q 段（序号 + 灰底左条，选项缩进带 square 图标）+ A 段（check 图标前缀 + ok 底）；
-//   已回答态（cr-1737：作答经 interactionId 并回本卡）A 段置顶 + 默认展开。
-// cr-1985：等待环归 kit BusyRing（原自建环不豁免 reduce）；◻/✓ 文本符号换 kit
-// Icon；「多选」胶囊换 .ui-badge（InteractionBar 同徽章族）。
+//   已回答态：作答经 interactionId 并回本卡，A 段置顶 + 默认展开。
+// 等待环用 kit BusyRing（自建环不豁免 reduced-motion）；◻/✓ 文本符号用 kit Icon；
+// 「多选」胶囊用 .ui-badge（InteractionBar 同徽章族）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import { CardFrame, BusyRing, Icon } from '@agentchat/webui-kit';
@@ -26,8 +26,8 @@ const props = defineProps<{
 const outcome = computed(() => props.card.payload?.outcome ?? 'pending');
 const hasPayload = computed(() => !!props.card.payload?.questions?.length);
 const canExpand = computed(() => hasPayload.value || !!props.card.content);
-// 已回答态默认展开（cr-1737：作答并回本卡——所选答案直接可见，不藏在收起态
-// 后）；用户手动开合后不再被顶开（直播期 pending → answered 翻态亦如此）
+// 已回答态默认展开：作答并回本卡，所选答案直接可见，不藏在收起态后；
+// 用户手动开合后不再被顶开（直播期 pending → answered 翻态亦如此）
 const isExpanded = ref(outcome.value === 'answered');
 const userToggled = ref(false);
 watch(outcome, (o) => { if (o === 'answered' && !userToggled.value) isExpanded.value = true; });
@@ -97,7 +97,7 @@ const answers = computed(() => props.card.payload?.answers ?? []);
 .ask-opt { font-size: var(--fs-2xs); color: var(--text-2); padding-left: 12px; }
 /* 行内图标（答案勾 / 选项空框）：按文字基线落位 */
 .ask-mark { vertical-align: -0.125em; }
-/* A 段：ok 色调底（方案 §2 #4 定稿视觉；badge.css 同 rgba 配方，cr-1985 去 color-mix） */
+/* A 段：ok 色调底（badge.css 同 rgba 配方） */
 .ask-a { background: rgba(var(--ok-rgb), 0.08); border-radius: var(--r-sm); padding: 6px 10px; }
 .ask-a-row { font-size: var(--fs-sm); color: var(--text-1); }
 .ask-a.is-timeout { color: var(--warn); }

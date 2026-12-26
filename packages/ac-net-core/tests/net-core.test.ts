@@ -1,5 +1,5 @@
 // ============================================================
-// ac-net-core 单测（cr-1158）：网卡分析 / DNS 探测 / 状态机翻转 /
+// ac-net-core 单测：网卡分析 / DNS 探测 / 状态机翻转 /
 // 本地端点判定。全部纯函数（时钟与探测注入），同参恒值。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -21,7 +21,7 @@ const WITH = { names: ['以太网'], hasAddress: true, virtualNames: [] } satisf
 const WITHOUT = { names: [], hasAddress: false, virtualNames: [] } satisfies InterfaceSignal;
 
 describe('analyzeInterfaces', () => {
-  it('滤 loopback/链路本地/无地址；虚拟网卡计入 virtualNames 不计在线信号（cr-1264）', () => {
+  it('滤 loopback/链路本地/无地址；虚拟网卡计入 virtualNames 不计在线信号', () => {
     const r = analyzeInterfaces({
       'Loopback Pseudo-Interface 1': [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '', internal: true, cidr: null, scopeid: undefined }],
       '以太网': [
@@ -40,7 +40,7 @@ describe('analyzeInterfaces', () => {
     expect(r.virtualNames).toEqual(['vEthernet (WSL)']);
     expect(r.hasAddress).toBe(true);
   });
-  it('VMware 常驻 IP 网卡被排除——物理断网不再在线假象（cr-1264 事故根因）', () => {
+  it('VMware 常驻 IP 网卡被排除——物理断网时不造成在线假象', () => {
     const r = analyzeInterfaces({
       'VMware Network Adapter VMnet1': [
         { address: '192.168.228.1', netmask: '255.255.255.0', family: 'IPv4', mac: '00:50:56:C0:00:08', internal: false, cidr: null, scopeid: undefined },
@@ -119,16 +119,16 @@ describe('nextNetState 状态机', () => {
     expect(s.dnsDisabled).toBeUndefined();
   });
 
-  it('DNS 慢即停用（裁决 3）：EWMA > 1000ms → dnsDisabled，判定退回网卡单源', () => {
+  it('DNS 慢即停用：EWMA > 1000ms → dnsDisabled，判定退回网卡单源', () => {
     let s: NetState & { flipped: boolean; wantDns: boolean } = { ...initialNetState(t0), flipped: false, wantDns: false };
     // 两轮慢探测累积 EWMA 超阈
     s = nextNetState(s, WITHOUT, 1800, t0 + 3000);
     s = nextNetState(s, WITHOUT, 2000, t0 + 6000);
     expect(s.dnsDisabled).toBe(true);
-    // 已停用：离线期不再请求探测
+    // dnsDisabled 置位：离线期停止请求探测
     const next = nextNetState(s, WITHOUT, undefined, t0 + 9000);
     expect(next.wantDns).toBe(false);
-    // 但 offline 判定不再被 DNS 拦住（网卡单源直翻）
+    // 但 offline 判定不被 DNS 拦住（网卡单源直翻）
     expect(next.online).toBe(false);
   });
 
@@ -154,7 +154,7 @@ describe('isLocalBaseUrl', () => {
   });
 });
 
-describe('preflightDns / hostOfBaseUrl / isIpLiteralHost（cr-1264）', () => {
+describe('preflightDns / hostOfBaseUrl / isIpLiteralHost', () => {
   it('预检三态：成功 pass / 失败 fail / 超时 timeout（放行语义由调用方）', async () => {
     expect(await preflightDns('api.deepseek.com', async () => '1.2.3.4', 500)).toBe('pass');
     expect(await preflightDns('nope.invalid', async () => { throw new Error('ENOTFOUND'); }, 500)).toBe('fail');

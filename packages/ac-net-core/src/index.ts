@@ -1,23 +1,21 @@
 // ============================================================
-// ac-net-core —— 网络状态判定纯库（cr-1158，零 cordis 依赖）。
+// ac-net-core —— 网络状态判定纯库（零 cordis 依赖）。
 // NetworkInterfaceInfo 类型自 node:os 引用（NodeJS 命名空间形态随
 // @types/node 版本漂移，os 侧类型是稳定单源）。
 //
-// 判定语义（用户裁决 2026-11-19）：网卡信号为主判据——有非内部
-// IPv4/IPv6 地址即 online；DNS 探测【只服务离线判定的确认与恢复】，
-// 在线期零探测（零流量、零耗时——不影响任何使用体验）。有网时
-// DNS 快不快与本闸门无关；断网时用它区分「真断网」与「网卡正在
-// 漫游/重配的瞬时无 IP」。
+// 判定语义：网卡信号为主判据——有非内部 IPv4/IPv6 地址即 online；
+// DNS 探测只服务离线判定的确认与恢复，在线期零探测（零流量、零
+// 耗时）。断网时用它区分「真断网」与「网卡正在漫游/重配的瞬时
+// 无 IP」。
 //
-// 虚拟宿主网卡排除（用户裁决 2026-11-23，cr-1264）：VMware/Hyper-V/
-// TAP 等宿主虚拟网卡持有与上行无关的常驻 IP，物理断网时把信号
-// 判据永久饱和（2026-11-23 午间断网五档速递全失败的事故根因）——
-// 改为不计入在线信号；误判真实网卡的安全网 = DNS 漫游窗口（疑似
-// 期探测成功维持在线）+ 闸门端点预检 fail-open（只拒确定解析失败）。
+// 虚拟宿主网卡排除：VMware/Hyper-V/TAP 等宿主虚拟网卡持有与上行
+// 无关的常驻 IP，物理断网时会把信号判据永久饱和（造成在线假象）
+// ——不计入在线信号；误判真实网卡的安全网 = DNS 漫游窗口（疑似期
+// 探测成功维持在线）+ 闸门端点预检 fail-open（只拒确定解析失败）。
 //
-// 自适应降级（用户裁决：探测慢就别探了）：离线/疑似期 DNS 探测
-// 延迟 EWMA > 1000ms 即 dnsDisabled——判定退回网卡单源，不再探测。
-// 恢复 online 翻转时重置（换网环境常见，给新 DNS 一次机会）。
+// 自适应降级：离线/疑似期 DNS 探测延迟 EWMA > 1000ms 即
+// dnsDisabled——判定退回网卡单源，停止探测；恢复 online 时重置
+// （换网环境常见，给新 DNS 一次机会）。
 // ============================================================
 
 /** 网卡分析结果（os.networkInterfaces() 的纯函数投影） */
@@ -59,8 +57,8 @@ function isVirtualIface(name: string, macs: string[]): boolean {
 
 /**
  * 网卡信号分析：滤除 loopback（internal）、链路本地（169.254/fe80）、
- * 无地址接口、宿主虚拟网卡（cr-1264——虚拟网卡持常驻 IP，物理断网
- * 时造成在线假象）。被排除的虚拟接口名进 virtualNames 供诊断。
+ * 无地址接口、宿主虚拟网卡（虚拟网卡持常驻 IP，物理断网时造成
+ * 在线假象）。被排除的虚拟接口名进 virtualNames 供诊断。
  */
 export function analyzeInterfaces(
   ifaces: Record<string, import('node:os').NetworkInterfaceInfo[] | undefined>,
@@ -108,7 +106,7 @@ export async function probeDns(
 export type PreflightVerdict = 'pass' | 'fail' | 'timeout';
 
 /**
- * 端点 DNS 预检（cr-1264 加固）：race 超时三态判定，供闸门在 online
+ * 端点 DNS 预检：race 超时三态判定，供闸门在 online
  * 状态下拒绝「连接在、DNS 坏」的调用（该形态 ENOTFOUND 必败，拒绝
  * 不损失任何本会成功的调用）。timeout 放行——慢 DNS 不拖累调用
  * （fetch 自会解析，预检代价与它同源）；失败与超时的区分由此保证
@@ -157,20 +155,20 @@ export interface NetState {
   missStreak: number;
   /** DNS 探测延迟 EWMA（毫秒；仅成功样本累积）；undefined = 尚无样本 */
   dnsEwma?: number;
-  /** DNS 辅助判定已停用（EWMA 超阈——退回网卡单源，不再探测） */
+  /** DNS 辅助判定停用标志（EWMA 超阈——判定退回网卡单源，停止探测） */
   dnsDisabled?: boolean;
 }
 
 /** 离线判定需要的连续无信号轮数（防 WiFi 漫游瞬时抖动误翻） */
 export const OFFLINE_CONFIRM = 2;
 
-/** DNS 延时停用阈（毫秒）——EWMA 超过即认为探测太慢，不再依赖 */
+/** DNS 延时停用阈（毫秒）——EWMA 超过即认为探测太慢，停用 DNS 辅助判定 */
 export const DNS_SLOW_MS = 1000;
 
 /**
  * 一轮探测的状态推进（纯函数：时钟与探测结果经参数注入）。
  *
- * 规则（在线期零 DNS——裁决 3）：
+ * 规则（在线期零 DNS）：
  *   · 网卡有信号 → online（missStreak 清零；不探测）。
  *   · 网卡无信号（疑似期首轮起 wantDns=true，阈值轮有新鲜样本）：
  *     达 OFFLINE_CONFIRM 轮时，DNS 探测成功 → 维持在线（漫游窗口），

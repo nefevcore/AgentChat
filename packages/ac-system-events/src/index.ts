@@ -1,5 +1,5 @@
 // ============================================================
-// ac-system-events —— 系统事件日志纯库（cr-1182 批1）
+// ac-system-events —— 系统事件日志纯库
 //
 // 定位：持久化 Agent 的环境感知数据面。宿主进程内系统级事件（宿主
 // 换代、壳拉起、行集变化）append-only 落 <dataRoot>/meta/system-events.jsonl；
@@ -7,13 +7,13 @@
 // 注入「自上次活跃后发生了什么」。读写两侧分进程：宿主单写者、壳纯
 // 读者——无多进程并发写（第二写者出现时再加文件锁）。
 //
-// 词汇裁决（cr-1182）：事件 kind 开放词汇（后续生态行可扩展），当前
+// 词汇裁决：事件 kind 开放词汇（后续生态行可扩展），当前
 // 最小集三事件全宿主进程内生产。timer 变更不进（写面 per-agent、作用域
-// per-agent、已有 timer 域状态文件为正位——全局公告流错配）。内部告警不进
-//（cr-2015 撤 cr-1984 的 alert kind）：告警是「无人在场的触发源」，经入向通道
-// 进判定会话由判定者分派处理，不广播进各 Agent 的 [系统状态]。
+// per-agent、已有 timer 域状态文件为正位——全局公告流错配）。内部告警不进：
+// 告警是「无人在场的触发源」，经入向通道进判定会话由判定者分派处理，不广播
+// 进各 Agent 的 [系统状态]。
 //
-// 折叠裁决（cr-1648 → cr-1756 收口）：渲染层按 kind 折叠重复事件（同 kind
+// 折叠裁决：渲染层按 kind 折叠重复事件（同 kind
 // ≥ 2 → 一行：首末时刻 ×N + 末代载荷）——长离线窗里十几行「壳重启」同义句是
 // 纯噪声，模型只需要「重启过几次、当前哪一代」。折叠是缺省：判据 = 重复条在
 // 渲染上是否还带独立信息——渲染词只取 kind（默认分支）或只取末代载荷的 kind
@@ -104,9 +104,9 @@ export function readSystemEventsSince(dataRoot: string, since: number): SystemEv
         const payload = raw.payload !== undefined && raw.payload !== null && typeof raw.payload === 'object'
           ? raw.payload as Record<string, unknown>
           : undefined;
-        // 归属位（读旧写新兼容窗）：现行写侧走顶层 agentId；cr-1182 修补前的
-        // 存量行把 agentId 放在 payload 里——读侧提升，旧行同样按 per-agent
-        // 过滤（append-only 日志不改历史行）。
+        // 归属位（读旧写新兼容窗）：现行写侧走顶层 agentId；存量行把 agentId
+        // 放在 payload 里——读侧提升，旧行同样按 per-agent 过滤（append-only
+        // 日志不改历史行）。
         const legacyAgent = payload !== undefined && typeof payload['agentId'] === 'string' ? payload['agentId'] as string : undefined;
         const agentId = typeof raw.agentId === 'string' && raw.agentId !== '' ? raw.agentId : legacyAgent;
         ev = {

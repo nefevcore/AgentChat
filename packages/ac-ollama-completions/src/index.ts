@@ -1,7 +1,7 @@
 // ============================================================
 // ac-ollama-completions —— Ollama 原生 /api/chat 纯库
 //
-// 【定位（llm-protocol-extensibility 备忘 cr-39 实施）】共享协议实现库，
+// 【定位】共享协议实现库，
 // **不是 provider/插件行**：零 cordis 依赖、不出现在 cordis.yml——
 // provider 注册唯一入口是 ac-llm-pool（池条目 protocol='ollama'）。
 // 与 ac-openai-completions 同款纪律：返回形状与 ac-llm 的 LlmProvider
@@ -54,7 +54,7 @@ export interface OllamaChunk {
   delta: string;
   reasoning?: string;
   toolCalls?: OllamaToolCallDelta[];
-  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名） */
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason） */
   stopReason?: string;
   usage?: OllamaUsage;
 }
@@ -118,12 +118,12 @@ export async function* ndjsonLines(body: ReadableStream<Uint8Array>): AsyncGener
  * messages 内（Ollama 收 system 角色）；role:tool 原样（Ollama natively
  * 支持）；assistant tool_calls 原样透传（同为 OpenAI 形态——剥
  * attachments 传输键与思考中立键：Ollama 思考回传是 message.thinking
- * wire 键，由本库流侧聚合——历史侧无回传语义，cr-294 同款剥法）。
+ * wire 键，由本库流侧聚合——历史侧无回传语义）。
  */
 export function toOllamaMessages(messages: OllamaMessage[]): Array<Record<string, unknown>> {
   return messages.map((m) => {
     const { attachments: _attachments, reasoning: _r, thinking: _t, reasoning_content: _rc, thinkingSignature: _ts, ...rest } = m as Record<string, unknown>;
-    // 调用级签名位（cr-443）：Gemini thoughtSignature 专有——剥掉（cr-294 同因同法）
+    // 调用级签名位：Gemini thoughtSignature 专有——剥掉
     if (Array.isArray((rest as { tool_calls?: unknown }).tool_calls)) {
       (rest as { tool_calls: unknown[] }).tool_calls = (rest as { tool_calls: unknown[] }).tool_calls.map((tc) => {
         if (tc && typeof tc === 'object' && 'signature' in tc) {
@@ -215,7 +215,7 @@ export function createOllamaChunkMapper(): (json: unknown) => OllamaChunk | null
   };
 }
 
-/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头；cr-98） */
+/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头） */
 async function httpError(response: Response): Promise<LlmHttpError> {
   const text = await response.text().catch(() => '');
   return new LlmHttpError(response.status, `LLM HTTP ${response.status}: ${text.slice(0, 500)}`, parseRetryAfter(response.headers.get('retry-after')));
@@ -305,7 +305,7 @@ export class OllamaCompletions {
 
   /**
    * GET /api/tags 模型发现（Ollama 原生清单端点；本地免鉴权）。返回条目
-   * { id }（字典序）——/api/tags 不暴露上下文窗口（cr-1881：Ollama 的运行
+   * { id }（字典序）——/api/tags 不暴露上下文窗口（Ollama 的运行
    * 窗口由 num_ctx 决定、与模型训练窗口不同，不猜）。
    */
   async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {

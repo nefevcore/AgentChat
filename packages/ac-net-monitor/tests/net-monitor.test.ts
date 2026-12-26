@@ -1,5 +1,5 @@
 // ============================================================
-// ac-net-monitor 单测（cr-1158）：服务探测循环（注入网卡/DNS/时钟）+
+// ac-net-monitor 单测：服务探测循环（注入网卡/DNS/时钟）+
 // 离线闸（online 放行 / offline 拒绝 / 本地端点豁免 / fail-open）。
 // boot 形态照 ac-llm/tests：new Context() → 逐行 ctx.plugin → await。
 // ============================================================
@@ -101,7 +101,7 @@ describe('ac-net-monitor 探测循环', () => {
     expect(svc.status().dnsDisabled).toBeUndefined();
   });
 
-  it('VMware 常驻 IP 网卡不算在线信号——物理断网正确翻 offline（cr-1264 事故根因）', async () => {
+  it('VMware 常驻 IP 网卡不算在线信号——物理断网正确翻 offline', async () => {
     const events: string[] = [];
     const { ctx } = await boot([llmRow, netRow]);
     const svc = ctx.netMonitor as NetMonitorService;
@@ -167,7 +167,7 @@ describe('ac-net-monitor 离线闸', () => {
     expect(r.text).toBe('ok');
   });
 
-  it('在线期端点 DNS 坏：预检 fail → 毫秒级拒绝，provider 不被调用（cr-1264）', async () => {
+  it('在线期端点 DNS 坏：预检 fail → 毫秒级拒绝，provider 不被调用', async () => {
     const p = providerRow('dns-broken', 'https://api.deepseek.com/v1');
     const { ctx } = await boot([llmRow, p.row, netRow]);
     const svc = ctx.netMonitor as NetMonitorService;

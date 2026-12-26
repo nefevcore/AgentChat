@@ -1,5 +1,5 @@
 // ============================================================
-// ac-persona：SUBAGENT_CONTEXT 段（cr-1351 → cr-1396 E2 换面）——子身份语境注入行为锁
+// ac-persona：SUBAGENT_CONTEXT 段 —— 子身份语境注入行为锁
 // 判据 = 会话快照 origin === 'subagent'（同壳任务身份事实源）→ 注入身份块；
 // 非子任务会话 / 无 conversationId / 无快照面 → 空串（普通 Agent 零影响）。
 // ============================================================
@@ -24,7 +24,7 @@ function bootWith(snapshots: Record<string, { origin?: string }>) {
   return sections;
 }
 
-describe('SUBAGENT_CONTEXT 段（cr-1396 E2：判据 = 会话快照 origin）', () => {
+describe('SUBAGENT_CONTEXT 段（判据 = 会话快照 origin）', () => {
   it('同壳任务会话（快照 origin=subagent）→ 注入身份块（父 id = 本 Agent）', () => {
     const sections = bootWith({ 'u-1': { origin: 'subagent' } });
     const seg = sections.find((s) => s.name === 'SUBAGENT_CONTEXT');

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-workspace/src/open-targets.ts —— 「打开方式」应用目录（cr-829）
+// ac-workspace/src/open-targets.ts —— 「打开方式」应用目录
 //（纯模块：编译期固定目录表 + 平台解析 + 启动编排；零 cordis 依赖
 //——与 native-open.ts 同族形态，行为面由单测全量锁定）
 //
@@ -8,8 +8,8 @@
 // 惰性、每进程一次成 map，点击不重探测；启动遇 ENOENT 只重解析该条目
 // 一次（卸载自愈），证不出即移除；新装应用要重启才出现（接受）。
 //
-// 目录表 6 条：explorer（cr-831 加入——文件=定位选中是 open-local 不覆盖的
-// 独立场景）/ vscode / cursor / notepad（仅文件）/ windowsterminal（仅目录）/
+// 目录表 6 条：explorer（文件=定位选中——open-local 不覆盖的独立场景）/
+// vscode / cursor / notepad（仅文件）/ windowsterminal（仅目录）/
 // terminal（mac）。
 //
 // 启动编排：detached + stdio ignore + env 白名单 + 看护窗确认（窗内
@@ -31,7 +31,7 @@ export interface LaunchCommand {
   command: string;
   args: string[];
   /**
-   * 文件目标时的替代参数（cr-831）：explorer 类「文件 = 定位选中」语义——
+   * 文件目标时的替代参数：explorer 类「文件 = 定位选中」语义——
    * win `explorer /select,<file>` / mac `open -R` / linux 无选中协议
    * （退化打开父目录）。缺席 = args + 路径（常规形态）。
    */
@@ -355,7 +355,7 @@ export async function runOpenWith(
   absPath: string,
   opts: { watchMs?: number; spawnImpl?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess; isDir?: boolean } = {},
 ): Promise<OpenWithOutcome> {
-  // windowsHide 禁用（cr-837）：CREATE_NO_WINDOW 沿 stub 转发链继承——Win11
+  // windowsHide 禁用：CREATE_NO_WINDOW 沿 stub 转发链继承——Win11
   // System32\notepad.exe 是 Store 版转发 stub、explorer 委托桌面进程，真窗口
   // 一并被藏（opened:true 但无窗口）。GUI 启动器本就无控制台可闪。
   const spawnIt = opts.spawnImpl ?? ((cmd, as, env) => spawn(cmd, as, { detached: true, stdio: "ignore", env }));
@@ -397,9 +397,9 @@ function watchLaunch(launch: () => ChildProcess, watchMs: number, always = false
   });
 }
 
-// ── 应用图标提取（cr-830：win exe 图标 → 16px PNG base64；mac/linux = null
-//   回落 lucide 线性图标。cr-833 上提为共享管线 extractExeIconPng：打开方式
-//   菜单（exe 主图标）与文件关联图标（DefaultIcon 的 path,index 形态）共用。
+// ── 应用图标提取（win exe 图标 → 16px PNG base64；mac/linux = null
+//   回落 lucide 线性图标。共享管线 extractExeIconPng：打开方式菜单
+//   （exe 主图标）与文件关联图标（DefaultIcon 的 path,index 形态）共用。
 //   每 id 提取一次进程内缓存，失败缓存 null）──
 
 const iconCache = new Map<string, string | null>();
@@ -409,7 +409,7 @@ const iconCache = new Map<string, string | null>();
  * source 分支：.png 文件直接解码（dsh PngFromIconSource 同款）；存在的
  * exe/ico/dll 按 index 走 SHDefExtractIcon（非零索引/负值资源 ID 精确取，
  * 比 ExtractAssociatedIcon 只取主图标准）；否则 ExtractAssociatedIcon 兜底
- * （exe 被删时从残留注册给占位图标——cr-830 既有行为保留）。
+ * （exe 被删时从残留注册给占位图标）。
  */
 export function extractExeIconPng(exePath: string, index = 0): Promise<string | null> {
   const psExe = exePath.replace(/'/g, "''");
@@ -451,7 +451,7 @@ export function extractExeIconPng(exePath: string, index = 0): Promise<string | 
     '$src = Get-SourceIcon -path \'' + psExe + '\' -index ' + index,
     'if ($null -eq $src) { exit 1 }',
     // 32→16 缩放提取端一次完成（GDI+ 预乘 alpha 正确）：浏览器非整比缩放
-    // 插值路径不受控，32px 原图直发会在边缘混出暗晕（2026-10-31 反馈）。
+    // 插值路径不受控，32px 原图直发会在边缘混出暗晕。
     // 幽灵环清理：A<24 近透明残影置 0——其 RGB 是插值噪声，任何底色呈脏边。
     '$b = New-Object System.Drawing.Bitmap(16, 16)',
     '$g = [System.Drawing.Graphics]::FromImage($b)',

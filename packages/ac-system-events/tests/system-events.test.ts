@@ -1,5 +1,5 @@
 // ============================================================
-// ac-system-events/tests —— 纯库单测（cr-1182 批1）
+// ac-system-events/tests —— 纯库单测
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -63,7 +63,7 @@ describe('作用域（per-agent vs 全局）', () => {
   it('读旧写新兼容窗：存量行 payload.agentId 提升为归属位（同样按 per-agent 过滤）', () => {
     const file = systemEventsFile(root);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    // cr-1182 修补前的存量形态：agentId 在 payload 里
+    // 存量形态：agentId 在 payload 里（读侧提升为归属位）
     fs.writeFileSync(file, [
       JSON.stringify({ seq: 1, ts: 1000, kind: 'host-boot', payload: { pid: 1 } }),
       JSON.stringify({ seq: 2, ts: 2000, kind: 'shell-start', payload: { agentId: 'alice' } }),
@@ -102,7 +102,7 @@ describe('渲染', () => {
   });
 });
 
-describe('折叠渲染（cr-1648 / cr-1756）：同 kind ≥ 2 → 一行（逐条载荷独立的 kind 除外）', () => {
+describe('折叠渲染：同 kind ≥ 2 → 一行（逐条载荷独立的 kind 除外）', () => {
   // 直写 jsonl：appendSystemEvent 取 Date.now()，同毫秒多条分不出首末——固定 ts 才能断言跨度
   const writeEvents = (rows: Array<Record<string, unknown>>): void => {
     const file = systemEventsFile(root);
@@ -149,9 +149,9 @@ describe('折叠渲染（cr-1648 / cr-1756）：同 kind ≥ 2 → 一行（逐�
     ]);
   });
 
-  // cr-1756：宿主每次启动异步自检（cr-1459）各写一条 timer-health——与 host-boot
-  // 成对出现、跨多次重启同 kind 不相邻；此前走默认分支逐条列出，×N 行只剩时刻差异
-  it('cr-1756：每次宿主启动一条 timer-health → 与重启行并列折叠成一行 ×N', () => {
+  // 宿主每次启动异步自检各写一条 timer-health——与 host-boot 成对出现，
+  // 跨多次重启同 kind 不相邻
+  it('每次宿主启动一条 timer-health → 与重启行并列折叠成一行 ×N', () => {
     writeEvents([
       { seq: 1, ts: at(12, 41, 13), kind: 'shell-start', payload: { pid: 1 } },
       { seq: 2, ts: at(16, 1, 14), kind: 'host-boot', payload: { pid: 10, rowsetFp: 'fp' } },
