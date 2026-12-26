@@ -1,9 +1,9 @@
 // ============================================================
-// ac-edit-core/src/executor.ts —— edit 统一执行管线（src 原样继承，路径外置）
+// ac-edit-core/src/executor.ts —— edit 统一执行管线（路径解析外置）
 //
 // 管线：读 → stripBom → 检测行尾 → 归一化 LF → old_string 文本匹配
 //   → 变更摘要（首变更行 + 增删计数）→ 写回（恒 LF 收敛；*.bat/*.cmd 保持 CRLF——
-//   cr-1000 行尾统一，与 .gitattributes 同款例外）。
+//   行尾统一，与 .gitattributes 同款例外）。
 // 路径解析（沙箱校验）归调用方——本库零策略。
 // ============================================================
 
@@ -26,20 +26,20 @@ import type { EditPosition, ReplaceEdit } from './types.ts';
 export interface EditBatch {
   textEdits: ReplaceEdit[];
   /**
-   * 写前钩子（cr-1653 版本保护挂点）：在突变队列内、读完磁盘内容之后、
+   * 写前钩子（版本保护挂点）：在突变队列内、读完磁盘内容之后、
    * 匹配之前调用——版本校验须先于 old_string 匹配（外部改了但 old_string
    * 恰好仍匹配 = 静默成功，正是要堵的洞）。抛错 = 拒绝编辑、文件原状。
    * 传入磁盘原始内容（BOM/行尾未处理），返回值透传给 afterWrite。
    */
   beforeWrite?: (rawContent: string) => unknown;
   /**
-   * 写后钩子（cr-1653）：写盘成功后、队列内调用。prevRaw = 写前磁盘原文，
+   * 写后钩子：写盘成功后、队列内调用。prevRaw = 写前磁盘原文，
    * written = 实际写入的最终文本，ctx = beforeWrite 的返回值。
    */
   afterWrite?: (written: string, prevRaw: string, ctx: unknown) => void;
 }
 
-/** 变更摘要 + 落点回显（cr-1663：不再携带 diff 文本——成功路径的 diff 是模型自付
+/** 变更摘要 + 落点回显（不携带 diff 文本——成功路径的 diff 是模型自付
  *  old/new 的复述、零活消费方；diff 文本的消费方〔前端面板 / 版本保护〕走 generateDiffString）*/
 export interface EditBatchResult {
   firstChangedLine: number | undefined;
@@ -50,7 +50,7 @@ export interface EditBatchResult {
   diffRemoved: number;
   /** 编辑落点核验回显（readback）：编辑区前后各 ~3 行，带行号（read 同款格式） */
   readback?: string;
-  /** 读入时修复的 CR 双写行尾损伤处数（\r\r\n → \r\n；0/无损伤省略——2026-09-21 画像 Ⓑ） */
+  /** 读入时修复的 CR 双写行尾损伤处数（\r\r\n → \r\n；0/无损伤省略） */
   repairedCr?: number;
 }
 
@@ -62,8 +62,8 @@ export interface EditBatchResult {
  *   2. old_string 文本匹配（唯一性交叉校验；Level 2 拒绝编辑）
  *   3. 语法预检（json 解析 / JS·TS 真实解析器 / 括号配平，失败拒绝写回、文件保持原状；
  *      原因附括号计数等增量线索）
- *   4. 变更摘要（首变更行 + 行级增删计数；不渲染 diff 文本——cr-1663）
- *   5. 写回（混合换行按行保留行尾）
+ *   4. 变更摘要（首变更行 + 行级增删计数）
+ *   5. 写回（恒 LF 收敛；*.bat/*.cmd 保持 CRLF）
  */
 export async function applyEditBatch(filePath: string, batch: EditBatch): Promise<EditBatchResult> {
   return withFileMutationQueue(filePath, async () => {
@@ -71,22 +71,21 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     try {
       await fs.access(filePath, constants.R_OK | constants.W_OK);
     } catch {
-      // 回显收到的路径原文而非 basename（cr-1505 / ISSUE-42）：basename 把
-      // 调用方的原意图路径抹掉——11-29 实测 1 例回显 `AgentChatpackages…`
-      //（反斜杠被 JS 转义吃掉，日志既看不出原路径也看不出被吃）。
+      // 回显收到的路径原文而非 basename：basename 把调用方的原意图路径抹掉
+      // （反斜杠被 JS 转义吃掉时回显成 `AgentChatpackages…`，日志既看不出原路径也看不出被吃）。
       // 本库只负责如实回显它收到的路径；「反斜杠被转义吃掉」的启发式提示归
       // 调用方（ac-fs-tools 的 edit）——那里才握有**未解析的用户原始输入**
       //（传到这里时已被 sandbox.resolve 成绝对路径，恒含分隔符，判不出）。
       throw new Error(`文件不存在: ${filePath}。如需创建新文件请使用 write 工具。`);
     }
     const buffer = await fs.readFile(filePath);
-    const rawContent = buffer.toString('utf-8'); // 保留原始（含 BOM/行尾），混合换行按行恢复用
-    // cr-1653：版本校验先于匹配（见 EditBatch.beforeWrite）——抛错即拒
+    const rawContent = buffer.toString('utf-8'); // 磁盘原文（含 BOM/行尾）：beforeWrite / afterWrite 的 rawContent 契约
+    // 版本校验先于匹配（见 EditBatch.beforeWrite）——抛错即拒
     const hookCtx = batch.beforeWrite?.(rawContent);
     const content = stripBom(rawContent);
-    // 存量 CR 双写损伤修复（\r{2,}\n → \r\n）：既往事故的行尾损伤会让后续
-    // 所有标准 CRLF old_string 失配——读入即修，一次损伤不再放大成连环失败
-    // （2026-09-21 画像 Ⓑ 实锤：一次行尾损伤放大成 27 次失配）
+    // 存量 CR 双写损伤修复（\r{2,}\n → \r\n）：行尾损伤会让后续
+    // 所有标准 CRLF old_string 失配——读入即修，一次损伤不放大成连环失败
+    //（一次行尾损伤可放大成 27 次失配）
     const { fixed: repairedContent, count: repairedCr } = repairDuplicatedCr(content);
     const lineEnding = detectLineEnding(repairedContent);
     const normalized = normalizeToLF(repairedContent);
@@ -102,9 +101,9 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     try {
       r = applyEditsToNormalizedContent(normalized, textEdits, filePath);
     } catch (err: unknown) {
-      // 失配诊断增强（画像 Ⓑ.2）：仅当磁盘文件或调用方原始 old_string 含 CR 时
-      // 附行尾形态统计（cr-1828：统计须取归一化**前**的文本——原实现对 normalized /
-      // textEdits 统计，两侧恒为 CRLF=0，整行构造上零信息；现双纯 LF 省略，含 CR
+      // 失配诊断：仅当磁盘文件或调用方原始 old_string 含 CR 时
+      // 附行尾形态统计（统计须取归一化**前**的文本——对 normalized /
+      // textEdits 统计两侧恒为 CRLF=0，构造上零信息；双纯 LF 省略，含 CR
       // 才有一眼判别价值）
       if (err instanceof Error && err.message.includes('未找到 old_string')) {
         const rawOlds = batch.textEdits.map((e) => e.oldText).join('\n');
@@ -119,13 +118,13 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     const currentContent = r.newContent;
     const editPositions = r.editPositions;
 
-    // 3. 写回前语法预检（P1 fail-fast）：json 解析 / JS·TS 真实解析器 / 括号配平失败 →
+    // 3. 写回前语法预检（fail-fast）：json 解析 / JS·TS 真实解析器 / 括号配平失败 →
     //    拒绝编辑、文件保持原状。编辑前已损坏的文件放行（修复编辑不该被旧伤锁死）。
     //    解析器懒加载——首次校验代码文件时才付 typescript 的加载成本。
     const syntax = await syntaxCheckBeforeWrite(filePath, normalized, currentContent);
     if (syntax) {
-      // cr-1685：原建议「可改用 write 整段重写」等于教调用方绕开护栏——write 不做预检，
-      // 账本 160 次拦截里 22 次最终走了 write。改为指向修正 new_string，并附增量线索。
+      // 不提示「改用 write 整段重写」：write 不做预检，等于教调用方绕开护栏——
+      // 拦截统计里 160 次中 22 次最终走了 write。建议指向修正 new_string，并附增量线索。
       const hint = editDeltaHint(
         textEdits.map((e) => e.oldText).join('\n'),
         textEdits.map((e) => e.newText).join('\n'),
@@ -141,14 +140,14 @@ export async function applyEditBatch(filePath: string, batch: EditBatch): Promis
     // 4. 变更摘要（无编辑位置 = 无变更，摘要自带零值短路）
     const { firstChangedLine, diffAdded, diffRemoved } = summarizeEdits(normalized, currentContent, editPositions);
 
-    // 5. 写回（恒 LF 收敛——非 bat/cmd 文件编辑一次即归一；cr-1000）
+    // 5. 写回（恒 LF 收敛——非 bat/cmd 文件编辑一次即归一）
     const finalContent = restoreLineEndings(currentContent, lineEnding, filePath);
     // 写回终检：任何路径产出的 CR 双写形态在此归一（防御性保险，零成本）
     const { fixed: safeContent } = repairDuplicatedCr(finalContent);
     await fs.writeFile(filePath, safeContent, 'utf-8');
     batch.afterWrite?.(safeContent, rawContent, hookCtx);
 
-    // 6. readback 回显（P2）：编辑落点核验用，行号格式与 read 工具一致
+    // 6. readback 回显：编辑落点核验用，行号格式与 read 工具一致
     const readback =
       editPositions.length > 0
         ? renderReadback(currentContent, editPositions)
@@ -177,15 +176,15 @@ function describeLineEndings(s: string): string {
 }
 
 /** readback 渲染：编辑区（新内容坐标）前后各 ~3 行，`行号 文本`（与 read 工具
- *  输出同格式；换行符前缀数组与二分查打 diff.ts 并源共享） */
+ *  输出同格式；换行符前缀数组与二分查与 diff.ts 共享同一实现） */
 function renderReadback(content: string, edits: EditPosition[]): string {
   const lines = content.split('\n');
   const breaks = findLineBreaks(content);
 
   const RANGE = 3;
   const selected = new Set<number>();
-  // cr-1662：oldCharStart 是写前坐标——前序编辑改变长度后在新内容里失准，须累加
-  // 偏移；窗口终点取编辑区末行（原按起点 ±3 取，多行替换的块尾与其后上下文缺失）
+  // oldCharStart 是写前坐标——前序编辑改变长度后在新内容里失准，须累加
+  // 偏移；窗口终点取编辑区末行（按起点 ±3 取会漏掉多行替换的块尾与其后上下文）
   let offset = 0;
   for (const e of edits) {
     const start = e.oldCharStart + offset;
@@ -199,7 +198,7 @@ function renderReadback(content: string, edits: EditPosition[]): string {
   }
 
   const out: string[] = [];
-  // cr-1662：首行之前不吐分隔符（原 prev=-2 初值让每个 readback 都以孤立的 `...` 开头）
+  // 首行之前不吐分隔符（prev 以 undefined 起，避免每个 readback 都以孤立的 `...` 开头）
   let prev: number | undefined;
   for (const l of Array.from(selected).sort((a, b) => a - b)) {
     if (prev !== undefined && l > prev + 1) out.push('...');

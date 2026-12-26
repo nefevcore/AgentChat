@@ -1,12 +1,11 @@
-<!-- WorkspaceTree.vue —— 工作区目录树面板（懒加载 + 点击预览；M28 P1 自 layout 随域迁入 workspace）
-  M33 前端反馈：树数据/展开态/滚动位置住 workspaceTreeStore（pinia）——
+<!-- WorkspaceTree.vue —— 工作区目录树面板（懒加载 + 点击预览）
+  树数据/展开态/滚动位置住 workspaceTreeStore（pinia）——
   aux 选区 volatile（区域收起/切换即卸载组件），store 保活重开恢复原位；
   树基准随活跃会话上下文定位（single 会话 > agent pair > group > 数据根）。
-  cr-1867 归一（右侧栏逐面板整理）：标题栏改 aux 工具条形态（RunTrackingPanel /
-  TimersPanel 同款）——自建关闭钮退役（窄清单面板口径：rail 二次点击收起，
-  窄屏 Sheet 自带关闭）；窄屏 fixed 覆盖层退役（cr-30 起窄屏由 AuxSidebarHost
-  全屏 Sheet 承载——残留的 fixed 铺满会盖住 Sheet 标题栏与底部 tab 栏）；
-  根层加载失败可重试（setContext 幂等早退此前放过错误态——收起重开面板也
+  标题栏为 aux 工具条形态（RunTrackingPanel / TimersPanel 同款）——不设自建关闭钮
+  （窄清单面板口径：rail 二次点击收起，窄屏 Sheet 自带关闭）；窄屏由 AuxSidebarHost
+  全屏 Sheet 承载（fixed 铺满会盖住 Sheet 标题栏与底部 tab 栏）；
+  根层加载失败可重试（setContext 幂等早退不能放过错误态——收起重开面板也
   不重载）。 -->
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, nextTick } from 'vue';
@@ -86,10 +85,10 @@ function onFileClick(node: TreeNode, parentPath: string) {
   emit('previewFile', full, agentId, conversationId);
 }
 
-// ── 原生关联图标（cr-833）：rpc 注入 store，树加载/展开后增量拉取 ──
+// ── 原生关联图标：rpc 注入 store，树加载/展开后增量拉取 ──
 const rpc = ctx?.rpc ?? null;
-// 标题图标（cr-836）：文件资源管理器原生图标（openWithMenu explorer 条目
-// 复用——cr-831 已提取，零新请求；null = kit folder 线性图标回落）
+// 标题图标：文件资源管理器原生图标（openWithMenu explorer 条目
+// 复用，零新请求；null = kit folder 线性图标回落）
 const menu = useOpenWithMenu();
 const headerIcon = computed(() => menu.targets.value.find((t) => t.id === 'explorer')?.icon ?? null);
 
@@ -134,8 +133,8 @@ onMounted(() => {
   display: flex; flex-direction: column;
   flex-shrink: 0; min-width: 0; height: 100%;
   overflow: hidden;
-  /* 左缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当（重叠曾呈双线） */
-  /* 底色归宿 aux 容器（cr-230 惯例）：面板透明，不叠表面底；宽度由
+  /* 左缘不设分界线：分界统一由布局骨架 ResizeHandle 细线担当（避免双线） */
+  /* 底色归宿 aux 容器：面板透明，不叠表面底；宽度由
      ui.auxPaneStyle 单源内联给（窄屏 100% / 宽屏 auxWidth），面板不自设 */
 }
 /* 标题栏（aux 工具条形态：内边距 10/14/6、标签 12px·600·字距 0.5·text-3——

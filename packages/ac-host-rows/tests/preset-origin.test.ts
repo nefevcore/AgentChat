@@ -1,5 +1,5 @@
 // ============================================================
-// preset-origin 单测（cr-812 copy-on-write）：指纹稳定性 + reconcile
+// preset-origin 单测（copy-on-write）：指纹稳定性 + reconcile
 // 四态（baseline 补记 / noop / follow 跟随 / notice 保留）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -21,7 +21,7 @@ const tplV2Skills = [{ dirName: 'plugin-dev', content: '# 技能 v2\n' }];
 
 function mkDir(): string { return fs.mkdtempSync(path.join(os.tmpdir(), 'ac-preset-origin-')); }
 
-describe('预设词形（cr-880 判定单源 ac-agents-core）', () => {
+describe('预设词形（判定单源 ac-agents-core）', () => {
   it('__key__ 命中（含下划线键）；普通身份/子域不命中', () => {
     expect(isPresetId('__creator__')).toBe(true);
     expect(isPresetId('__abap_dev__')).toBe(true); // 下划线键词形
@@ -71,9 +71,9 @@ describe('reconcilePresetOrigin 四态', () => {
     expect('notice' in r).toBe(true);
   });
 
-  it('cr-879 skills 判定：模板新增技能 → 跟随落地；未编辑 → 跟随；已编辑 → notice', () => {
+  it('skills 判定：模板新增技能 → 跟随落地；未编辑 → 跟随；已编辑 → notice', () => {
     const live = materializeConfigOf(tplConfig, '__creator__');
-    // origin 不含 skills（cr-812 时代基线）+ 模板新增技能 → 活体缺席 → follow 落地
+    // origin 不含 skills（基线无该键）+ 模板新增技能 → 活体缺席 → follow 落地
     const origin = originOf('creator', templateFingerprint({ config: tplConfig, docs: tplDocs, skills: [] }), live, tplDocs);
     const r1 = reconcilePresetOrigin({ agentId: '__creator__', templateKey: 'creator', liveConfig: live, liveDocs: { 'AGENTS.md': tplDocs[0].content }, liveSkills: {}, origin, currentTemplate: { config: tplConfig, docs: tplDocs, skills: tplSkills } });
     expect('follow' in r1).toBe(true);
@@ -92,14 +92,14 @@ describe('reconcilePresetOrigin 四态', () => {
     if ('notice' in r3) expect(r3.notice).toContain('plugin-dev');
   });
 
-  it('cr-879 origin 缺席 → baseline 纳入活体技能指纹', () => {
+  it('origin 缺席 → baseline 纳入活体技能指纹', () => {
     const live = materializeConfigOf(tplConfig, '__creator__');
     const r = reconcilePresetOrigin({ agentId: '__creator__', templateKey: 'creator', liveConfig: live, liveDocs: {}, liveSkills: { 'plugin-dev': '# 已在场\n' }, origin: undefined, currentTemplate: { config: tplConfig, docs: tplDocs, skills: tplSkills } });
     expect('baseline' in r).toBe(true);
     if ('baseline' in r) expect(r.baseline.skills?.['plugin-dev']).toBeTruthy();
   });
 
-  it('cr-1995 configHash 口径：stableStringify 键序无关——读面投影与内存形态键序不同，指纹仍同；数组保序（rows 排序归 presetLiveConfigOf）', () => {
+  it('configHash 口径：stableStringify 键序无关——读面投影与内存形态键序不同，指纹仍同；数组保序（rows 排序归 presetLiveConfigOf）', () => {
     const a = { id: '__creator__', name: 'x', rows: ['b', 'a'], settings: { persona: { file: 'AGENTS.md' } } } as unknown as AgentConfig;
     const b = { settings: { persona: { file: 'AGENTS.md' } }, rows: ['b', 'a'], name: 'x', id: '__creator__' } as unknown as AgentConfig;
     expect(configFingerprintOf(a)).toBe(configFingerprintOf(b));
@@ -116,7 +116,7 @@ describe('reconcilePresetOrigin 四态', () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('cr-1004 批2：origin 主写 agent.json 档案块；读面档案赢 → 旧映射 patch → 存量 json', () => {
+  it('origin 主写 agent.json 档案块；读面档案赢 → 旧映射 patch → 存量 json', () => {
     const root = mkDir();
     try {
       writeAgentPatch(root, '__creator__', { rows: ['fs-tools'] });

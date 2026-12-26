@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // ============================================================
-// client/EntryPickerModal.vue —— 本机路径选择弹窗（目录 / 文件双模式；M28 P1
-// 自 conversation 随域迁入 workspace——数据面 browse-dirs 归本包 fileApi）
+// client/EntryPickerModal.vue —— 本机路径选择弹窗（目录 / 文件双模式；
+// 数据面 browse-dirs 归本包 fileApi）
 // 数据面 = workspace/browse-dirs RPC（快捷根 → 逐层下钻；mode 'file'
 // 附带文件名清单——只列名不读内容）。共用方：
 //   · ExtensionSettingsModal（type:'file' 字段的「浏览…」——settings 跨包 import）
 //   · SessionList（新增工作区的文件夹选择——singles 行跨包 import）
-// 浏览器实现单源——各弹窗不再各自复制。
+// 浏览器实现单源——各弹窗共用本组件，不各自复制。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import { Icon, Modal, Button, Breadcrumb } from '@agentchat/webui-kit';
@@ -31,7 +31,7 @@ const roots = ref<Array<{ name: string; path: string }>>([]);
 /** null = 快捷根视图；否则当前目录浏览结果（含 error 降级） */
 const current = ref<BrowseDirsResult | null>(null);
 
-/** 面包屑（kit Breadcrumb——cr-157）：根层可点回快捷根；current 在场时为末项 cur */
+/** 面包屑（kit Breadcrumb）：根层可点回快捷根；current 在场时追加为末项 */
 const crumbItems = computed(() =>
   current.value
     ? [
@@ -142,7 +142,7 @@ watch(() => props.visible, (v) => { if (v) void loadRoots(); }, { immediate: tru
 
 <style scoped>
 .entry-picker { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 240px; }
-/* 面包屑已迁 kit Breadcrumb（cr-157）；当前层路径保持 mono 展示 */
+/* 面包屑用 kit Breadcrumb；当前层路径保持 mono 展示 */
 .entry-picker > :deep(.ui-crumb.cur) { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); word-break: break-all; }
 .entry-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; min-height: 0; }
 .entry-row {

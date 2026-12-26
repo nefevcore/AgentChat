@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ============================================================
-// client/ShellBaseView.vue —— 基座装配 · Agent 壳视图（cr-1682）
+// client/ShellBaseView.vue —— 基座装配 · Agent 壳视图
 //
 // 这里是全局默认层：菜单决定「Agent 能装什么」，行内 config 决定「装了之后
 // 默认值是什么」。Agent 基座在左树里是本节点的子节点——每个 Agent 可以在
@@ -9,12 +9,11 @@
 //
 // 写面：shell.patch.yml（base/layer-set proc=shell）——停用 / 豁免 / 行内
 // config 三词形。config 无键元数据源：按「全局默认层键 ∪ Agent 差异键」推断。
-// cr-1762 写读分离修复：行条目 config = 行装载 config（cordis options 基线），不是
-// 设置分层读取器读的「全局默认层」（config.json settings.<unit>）——此前「配置 /
-// 全局默认」钮写前者、Agent 视图按后者展示继承，用户以为改了全局默认而消费方读不到。
-// 进声明面的单元（declaredUnits——config/schema units）参数配置归设置面板（Agent
-// 设置「行配置」/ 全局设置同名项），本视图对其**只读**（抽屉查看）；未声明的行保留
-// 抽屉编辑（装配 config 的唯一 UI 面）。
+// 行条目 config = 行装载 config（cordis options 基线），不是设置分层读取器的全局层
+// （config.json settings.<unit>）——写前者而按后者展示继承，会让用户以为改了全局默认
+// 而消费方读不到。进声明面的单元（declaredUnits——config/schema units）参数配置归
+// 设置面板（Agent 设置「行配置」/ 全局设置同名项），本视图对其**只读**（抽屉查看）；
+// 未声明的行保留抽屉编辑（装配 config 的唯一 UI 面）。
 // ============================================================
 import { computed, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -35,7 +34,7 @@ const props = defineProps<{
   layer: LayerEntry[];
   agents: AgentBriefInfo[];
   globalSettings: Record<string, unknown>;
-  /** 进声明面的单元（cr-1762）——参数配置归设置面板，本视图只读 */
+  /** 进声明面的单元——参数配置归设置面板，本视图只读 */
   declaredUnits: Set<string>;
 }>();
 const emit = defineEmits<{
@@ -95,7 +94,7 @@ const rows = computed(() => {
 const byCat = computed(() => CATEGORY_ORDER
   .map((c) => ({ cat: c, rows: rows.value.filter((r) => categoryOf(r) === c) }))
   .filter((g) => g.rows.length > 0));
-/** 分类下拉选项（计数恒按全量能力区——与搜索 / 勾选过滤无关）；选中具体分类时不再分段 */
+/** 分类下拉选项（计数恒按全量能力区——与搜索 / 勾选过滤无关）；选中具体分类时不分段 */
 const catOptions = computed(() => [
   { value: 'all', label: '全部分类 ' + props.capability.length },
   ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABELS[c] + ' ' + (catCounts.value.get(c) ?? 0), icon: CATEGORY_ICONS[c] })),

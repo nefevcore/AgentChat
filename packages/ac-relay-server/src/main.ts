@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_LIMITS, RelayCore, type RelayConn } from './index.ts';
 
-/** env 数值读取（F-4：垃圾值产出 NaN，比较式 n >= NaN 恒 false → 限额静默
+/** env 数值读取（垃圾值产出 NaN，比较式 n >= NaN 恒 false → 限额静默
  *  禁用且失效方向是放行；非有限数一律回退缺省并告警——fail-safe 优于静默） */
 function envNum(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -43,7 +43,7 @@ const httpServer = cert && key
   ? createHttpsServer({
       cert: readFileSync(cert),
       key: readFileSync(key),
-      // 安全基线（sec-scan 2026-09-16）：仅前向保密套件（ECDHE）——禁静态 RSA
+      // 安全基线：仅前向保密套件（ECDHE）——禁静态 RSA
       // 密钥交换（AES128/256-SHA 可被录流量+私钥泄露回溯解密）；minVersion
       // 已默认 TLS1.2，套件白名单实际只协商 ECDHE-GCM/CHACHA20
       ciphers: [
@@ -71,7 +71,7 @@ httpServer.on('request', (req, res) => {
 
 // ws 层载荷上限留余量：超限判定归位到应用层（RelayCore 的 maxFrameBytes → 统一 close），
 // 两者相等时超限帧在 ws 层即 error——**未挂 error handler 会冒泡崩掉整个中继进程**
-// （M3.2 实测：单条 >1MB 帧使 relay status 1009 WS_ERR_UNSUPPORTED_MESSAGE_LENGTH 退出）。
+// （单条 >1MB 帧会以 status 1009 WS_ERR_UNSUPPORTED_MESSAGE_LENGTH 退出）。
 const wss = new WebSocketServer({
   server: httpServer,
   maxPayload: DEFAULT_LIMITS.maxFrameBytes + 64 * 1024,
@@ -109,8 +109,8 @@ wss.on('connection', (ws: WebSocket, req) => {
   if (!core.accept(conn)) ws.close(1013, 'try-again-later');
 });
 
-// 15s 一扫（cr-48：心跳超时 60s + sweep 60s 时僵尸房间最坏堵 ~120s，期间对端重连
-// join 全被 room-unavailable 挡——sweep 提频把窗口压到 ~75s 内；unref 不钉事件循环）
+// 15s 一扫：心跳超时 60s + sweep 60s 时僵尸房间最坏堵 ~120s，期间对端重连
+// join 全被 room-unavailable 挡——sweep 提频把窗口压到 ~75s 内；unref 不钉事件循环
 const sweeper = setInterval(() => core.sweep(), 15_000);
 sweeper.unref();
 

@@ -1,20 +1,20 @@
 <script setup lang="ts">
 // ============================================================
-// client/RowDrawer.vue —— 行详情 · 配置抽屉（cr-1682；kit Sheet right）
+// client/RowDrawer.vue —— 行详情 · 配置抽屉（kit Sheet right）
 //
 // 两模式同形（原型 detailBody / cfgForm）：
 //   · detail：描述 / 定义来源 / 依赖 / 工具面 / 所在基座 / 装备情况（哪些
 //     Agent 装了、全局停用与豁免）/ 配置键面三层归因表 / 生效时机
 //   · cfg：行内 config 编辑——shell 模式写 shell.patch.yml 的 config 条目
-//     （**行装载 config**——cordis options 基线；cr-1762 前文案叫「全局默认层」是
-//     错名：设置分层读取器的全局层读 config.json settings.<unit>，与此载体分离）；
+//     （**行装载 config**——cordis options 基线，不是设置分层读取器的全局层
+//     config.json settings.<unit>：两者载体分离，别把前者当「全局默认层」）；
 //     agent 模式写 agents/assembly/update settings（差异层，只存与全局默认不同
 //     的项）。每个字段标来源、一键恢复继承。
 // 无键元数据源：控件按现值类型推断（布尔 / 数字 / 枚举〔两层值并集 ≤ 6 时
 //     下拉〕/ JSON / 文本）。
-// cr-1762 写读分离修复：进声明面的单元（props.declaredUnits 含 row.id）参数配置归
-// 设置面板（Agent 设置「行配置」/ 全局设置同名项——同一份声明、有标签 / 说明 / 枚举
-// 文案）——本抽屉对其只读（键面三层归因表照画，不出编辑钮）。
+// 声明单元（props.declaredUnits 含 row.id）的参数配置归设置面板（Agent 设置「行配置」
+// / 全局设置同名项——同一份声明、有标签 / 说明 / 枚举文案）：本抽屉对其只读
+// （键面三层归因表照画，不出编辑钮）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -36,7 +36,7 @@ const props = defineProps<{
   layer: LayerEntry[];
   agents: AgentBriefInfo[];
   globalSettings: Record<string, unknown>;
-  /** 进声明面的单元（cr-1762）——参数配置归设置面板，本抽屉只读 */
+  /** 进声明面的单元——参数配置归设置面板，本抽屉只读 */
   declaredUnits?: Set<string>;
 }>();
 const emit = defineEmits<{
@@ -55,8 +55,8 @@ const globalUnit = computed(() => recordOf(props.row !== null ? props.globalSett
 const agentUnit = computed(() => recordOf(props.row !== null ? props.agentSettings?.[props.row.id] : undefined) ?? {});
 /** 只读判据：行是声明单元（参数配置在设置面板） */
 const declared = computed(() => props.row !== null && (props.declaredUnits?.has(props.row.id) ?? false));
-/** 键面：声明单元 = 两层现值并集（只读展示）；否则 = configKeys 声明 ∪ 两层现值（cr-1762 前形态——
- *  shell 模式编辑行装载 config 仍需现值并集：存量 config 条目的键未必在自述键面） */
+/** 键面：声明单元 = 两层现值并集（只读展示）；否则 = configKeys 声明 ∪ 两层现值
+ *  （shell 模式编辑行装载 config 仍需现值并集：存量 config 条目的键未必在自述键面） */
 const keys = computed(() => props.row !== null ? configKeysOf(props.row, agentUnit.value, globalUnit.value) : []);
 const agentEquipped = computed(() => props.row !== null && (props.agentRows ?? []).includes(props.row.id));
 const agentBlocked = computed(() => props.row !== null && isOff.value && !exemptSet.value.has(props.agent?.id ?? ''));

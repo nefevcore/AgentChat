@@ -1,11 +1,9 @@
 <script setup lang="ts">
 // ============================================================
 // client/PluginLibraryHost.vue —— 插件库节宿主（settings:section 贡献）
-//（M28 P2：原 settings SettingsPanel 内联 PluginLibraryPane 迁入；
-//  M29 P1-3a：数据面归域——本包 pluginApi 自取数〔D23-A〕；
-//  cr-1681：取数面收窄为包面——安装记录 / 暂存记录 / 健康对账 / 权限词汇。
-//  行偏好 / 目录 / 事件链各面随「插件目录」「插件配置」页签退场，契约仍住
-//  pluginApi——基座装配视图回归时直连）
+// 取数面为包面：安装记录 / 暂存记录 / 健康对账 / 权限词汇（数据面住本包
+// pluginApi）。行偏好 / 目录 / 事件链各面无视图消费方，契约仍住 pluginApi——
+// 基座装配视图直连。
 // ============================================================
 import { onMounted, onUnmounted, ref } from 'vue';
 import PluginLibraryPane from './PluginLibraryPane.vue';

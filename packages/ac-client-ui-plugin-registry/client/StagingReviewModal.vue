@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ============================================================
-// StagingReviewModal.vue —— 暂存插件人审（P3；cr-1682 换 kit 件）
+// StagingReviewModal.vue —— 暂存插件人审
 // 文件树 + 内容预览 + requiredGrants 强制勾选 + 批准/拒绝
 // 表单与按钮归 kit 标准件（Modal / Button / FieldGroup / FieldRow / Checkbox / Icon）；
 // 勾选警示补 risk 词（permission-gate-handoff §②：人审 UI 须认识 risk）。
@@ -20,7 +20,7 @@ const emit = defineEmits<{
   (e: 'done', kind: 'approved' | 'rejected'): void;
 }>();
 
-// rpc 契约面（M29 P1-3a：pluginApi rpc 必传——宿主 'rpc' 服务早退守卫）
+// rpc 契约面（pluginApi rpc 必传——宿主 'rpc' 服务早退守卫）
 const rpc = useClientContext()?.rpc ?? null;
 
 const files = ref<StagingFileInfo[]>([]);
@@ -195,8 +195,8 @@ const GRANT_WARN: Record<string, string> = {
 
 <style scoped>
 .review-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow-y: auto; }
-/* 概览组（kit FieldGroup 收编原手写归平规则，cr-1699；圆角 = 组容器缺省 r-md，与弹窗内
-   同级块一致——cr-1715 起不再覆写）：行密度比设置表单紧一档 */
+/* 概览组（kit FieldGroup；圆角 = 组容器缺省 r-md，与弹窗内同级块一致）：
+   行密度比设置表单紧一档 */
 .review-overview :deep(.ui-field) { padding: 8px 12px; }
 .review-overview :deep(.ui-field-ctrl) { gap: 10px; font-size: var(--fs-sm); color: var(--text-2); flex-wrap: wrap; }
 .review-overview :deep(.ui-field-label-name) { font-size: var(--fs-xs); color: var(--text-3); font-weight: 400; }

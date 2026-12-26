@@ -1,11 +1,10 @@
 // ============================================================
-// ac-sandbox-core/src/paths.ts —— 沙箱路径解析器（src toolkit 参数化平移）
+// ac-sandbox-core/src/paths.ts —— 沙箱路径解析器
 //
-// 解除 src toolkit→agent-config 依赖倒挂（地图 §3.4）：解析器不再读
-// AgentConfig，而是显式参数 createSandboxResolver({workdir, allowedPaths,
-// denyPatterns})——调用方（ac-security 行）负责从 AgentConfig.settings['security']
-// 取参。语义原样：目标必须落在允许根内，且不得命中敏感黑名单（DENY
-// 优先于 allow）。
+// 解析器显式参数化：createSandboxResolver({workdir, allowedPaths,
+// denyPatterns})——不读 AgentConfig，调用方（ac-security 行）负责从
+// AgentConfig.settings['security'] 取参。目标必须落在允许根内，且不得
+// 命中敏感黑名单（DENY 优先于 allow）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -24,7 +23,7 @@ export const BUILTIN_DENY_PATTERNS: string[] = [
   '**/*_rsa',
   '**/.npmrc',
   '**/.git-credentials',
-  // A3：凭据库文件名（ac-credentials owning 文件；任意目录层级同名全拦
+  // 凭据库文件名（ac-credentials owning 文件；任意目录层级同名全拦
   // ——名字足够特异无误伤。config.json 不走文件名模式：通用名会误伤用户
   // 项目文件，由控制面黑名单按数据根绝对路径精确注入）
   '**/credentials.json',
@@ -35,13 +34,12 @@ export const BUILTIN_DENY_PATTERNS: string[] = [
  * 绝对路径注入 deny 面；裸文件名在 isDeniedPath 三模式下永不匹配）：
  * 宿主配置（读改写 = 改装配/密钥池）/ 凭据库 / 补丁层 / 插件安装态。
  * 双消费方同词汇不漂移（词表单源住本纯库）：
- *   · ac-security 行——工具沙箱 denyPaths 注入（M23 E4/F1、G3）；
- *   · ac-workspace 行——HTTP 树/预览面的敏感遮蔽（会话区重构二轮：
- *     工作区树自 <root>/files 扩面到数据根后的读面防线）。
- * cr-1096 2026-11-15：对齐数据分层现状（data-root-layers §二）——
- * plugins/ 已不存在（目录缺席、词表保留为部署形态防御——远程/旧数据根
- * 仍可能存在）；credentials.json 文件名形态保留（BUILTIN 同款兜底——
- * 远程部署可能未迁）；config.json 留根级不变。
+ *   · ac-security 行——工具沙箱 denyPaths 注入；
+ *   · ac-workspace 行——HTTP 树/预览面的敏感遮蔽（工作区树覆盖数据根后
+ *     的读面防线）。
+ * 部署形态防御：plugins/ 目录当前不存在但词表保留（远程/旧数据根仍可能
+ * 存在）；credentials.json 文件名形态保留（BUILTIN 同款兜底——远程部署
+ * 可能未迁）；config.json 留根级不变。
  */
 export const CONTROL_PLANE_FILES: readonly string[] = [
   'cordis.patch.yml',
@@ -49,8 +47,8 @@ export const CONTROL_PLANE_FILES: readonly string[] = [
   'plugins/audit.jsonl',
   'plugins/.load-health.json',
   '.safe-mode',
-  // A3（2026-08-31 审计）：凭据库与宿主配置——预设 Agent 沙箱 = 数据根，
-  // read 可直读凭据库；config.json 同为控制面。
+  // 凭据库与宿主配置——预设 Agent 沙箱 = 数据根，read 可直读凭据库；
+  // config.json 同为控制面。
   'credentials.json',
   'config.json',
 ];
@@ -58,18 +56,15 @@ export const CONTROL_PLANE_FILES: readonly string[] = [
 /**
  * 持久化域树（access-tier §9.2，相对数据根的目录前缀禁）：owning
  * service 的数据目录——"跨域写走服务方法"映射为文件层"持久化域 fs
- * 双禁"。含本次核查发现的洞：agents/<id>/config.json（AgentConfig 落盘
- * 处，tags = 档位住在这里）此前不在黑名单——预设 Agent 可 fs 直写任意
- * Agent 的档位，绕过管理面与 update_agent_profile 白名单；sessions/ 同理
- * （改写 jsonl = 伪造历史/给未来上下文投毒）。
+ * 双禁"。agents/<id>/config.json（AgentConfig 落盘处，tags = 档位住在
+ * 这里）不在黑名单则预设 Agent 可 fs 直写任意 Agent 的档位，绕过管理面
+ * 与 update_agent_profile 白名单；sessions/ 同理（改写 jsonl = 伪造历史/
+ * 给未来上下文投毒）。
  *
- * cr-1096 2026-11-15：对齐数据分层第二层（data-root-layers §二）——
- * cr-1008/1081 把 sessions/subagents/usage/backups 迁入 meta/ 并物理删除
- * 旧根级目录后，词表未跟：根级锚点悬空（deny 面对真实数据树失配——
- * meta/sessions 实测可直读，写侧同查同表 = 篡改审批键/定时器/配对身份
- * 的静默通道）。修复：meta/ 整树 + 凭据目录 + 索引 + 在途队列 + 运行态
- * 一并入表（第二层用户域源数据全量 + 派生面）；usage/backups 为旧数据根
- * 防御性保留（新数据根不再生成）；agents/ 仍根级（真值账本）。
+ * meta/ 整树（承载 sessions / subagents / usage / backups）+ 凭据目录 +
+ * 索引 + 在途队列 + 运行态一并入表（第二层用户域源数据全量 + 派生面）；
+ * usage/backups 为旧数据根防御性保留（当前数据根不生成）；agents/ 仍
+ * 根级（真值账本）。
  */
 export const PERSISTENCE_TREES: readonly string[] = [
   'agents',
@@ -78,29 +73,28 @@ export const PERSISTENCE_TREES: readonly string[] = [
   'index',
   'outbox',
   '.runtime',
-  // cr-1165：source 物化面（exports/<source>/<view>/rows.jsonl——timer 源触发的
+  // source 物化面（exports/<source>/<view>/rows.jsonl——timer 源触发的
   // 输入）。读写双禁防两条静默通道：读 = 绕过视图 ACL 直读全量行；写 = 追加
-  // 伪造行让 rows-added+match 命中，向另一 Agent 语境投喂（timer-v3 §五明令
-  // 「不放 agents/<id>/files/」的同款威胁）。读授权走 inline asset 白名单（后续批）。
+  // 伪造行让 rows-added+match 命中，向另一 Agent 语境投喂。读授权走
+  // sourceAllowed（createDenyListsFactory）。
   'exports',
-  // 会话文件首见快照（ac-file-snapshots owning 数据目录；实测复盘
-  // 4cd1a90d：glob **/*run*code* 返回 48 条中约 40 条是快照路径——检索面
-  // 纯噪音且量随会话数无界增长，收录标准与本表其余条目一致）
+  // 会话文件首见快照（ac-file-snapshots owning 数据目录——glob 检索结果
+  // 中大量是快照路径，纯噪音且量随会话数无界增长，收录标准与本表其余
+  // 条目一致）
   'file-snapshots',
-  // 文件版本链（cr-1653：ac-file-snapshots 版本面 owning 数据目录——
-  // 全文 blob 按内容寻址 + 版本日志；Agent 经 fs 直写 = 伪造归因/篡改
-  // 票据比对基准，读写双禁）
+  // 文件版本链（ac-file-snapshots 版本面 owning 数据目录——全文 blob
+  // 按内容寻址 + 版本日志；Agent 经 fs 直写 = 伪造归因/篡改票据比对
+  // 基准，读写双禁）
   'file-versions',
-  // 旧数据根防御（cr-1081 已物理删除本地目录——远程/旧部署可能仍存在）
+  // 旧数据根防御（远程/旧部署可能仍存在这些目录）
   'usage',
   'backups',
   'subagents',
 ];
 
 /**
- * 用户域机密读黑名单默认表（access-tier §9.2 DEFAULT_READ_DENY，内置
- * 不可覆盖）：文件名模式（任意目录层级）。守护机密性——用户域秘密不进
- * 上下文。分层语义：黑名单保护的是无 bash 的低档读路径；sandbox+ 持
+ * 用户域机密读黑名单默认表（内置不可覆盖）：文件名模式（任意目录层级）。
+ * 守护机密性——用户域秘密不进上下文。分层语义：黑名单保护的是无 bash 的低档读路径；sandbox+ 持
  * bash 者 `cat` 可绕（软边界，如实接受）。
  */
 export const DEFAULT_READ_DENY: readonly string[] = [
@@ -113,11 +107,9 @@ export const DEFAULT_READ_DENY: readonly string[] = [
 ];
 
 /**
- * 授权工件恒禁模式（cr-1217 面2，ISSUE-20 自签事故）：permission-gate.json
- * = 审批裁决的 Agent 设置单元；auth.json = per-Agent 授权层。二者是
- * 「onAsk=allow ⇒ 运营者预授权」语义（cr-1079）的信任根——受管对象自写
- * 即自授（2026-11-16 __creator__ 被 deny 33 次后 write 自签 onAsk=allow
- * 解锁，八分钟盲试风暴的终点）。与凭据面同等待遇：前置进 accessDeny
+ * 授权工件恒禁模式：permission-gate.json = 审批裁决的 Agent 设置单元；
+ * auth.json = per-Agent 授权层。二者是「onAsk=allow ⇒ 运营者预授权」
+ * 语义的信任根——受管对象自写即自授。与凭据面同等待遇：前置进 accessDeny
  * **不随 dev 模式解除**（dev 解锁的是系统域默认表，见 accessDenyPatterns
  * ——本表独立于该分支）；运营者写口（UI/host 服务面）不经 fs 工具链路，
  * 不受影响。文件名模式任意层级（agents/<id>/ 与其余位置同拦——授权工件
@@ -126,13 +118,13 @@ export const DEFAULT_READ_DENY: readonly string[] = [
 export const AUTHZ_FILE_PATTERNS: readonly string[] = [
   '**/permission-gate.json',
   '**/auth.json',
-  // 共享授予登记（cr-1654）：自写 = 把任意路径「授予」自己或他人——与授权
+  // 共享授予登记：自写 = 把任意路径「授予」自己或他人——与授权
   // 工件同等待遇，唯一写口 = share/unshare 工具（内部过四边界校验）
   '**/shares.json',
 ];
 
 /**
- * 开发者模式（cr-1097 2026-11-15）：AGENTCHAT_DEV_MODE=1 时系统域默认表
+ * 开发者模式：AGENTCHAT_DEV_MODE=1 时系统域默认表
  * 不注入 accessDeny（解锁全部范围——控制面 + 持久化域，供开发迭代直读
  * 直写系统域）。凭据面**恒禁不随 dev 解锁**：BUILTIN_DENY_PATTERNS
  * （~/.agentchat、credentials.json 文件名模式等）与 readDeny 全量照常
@@ -144,11 +136,10 @@ export const AUTHZ_FILE_PATTERNS: readonly string[] = [
 export const DEV_MODE = process.env.AGENTCHAT_DEV_MODE === '1';
 
 /**
- * 组装访问黑名单（读 + 写双禁；access-tier §9.2）：控制面文件 +
+ * 组装访问黑名单（读 + 写双禁）：控制面文件 +
  * 持久化域树（均按数据根解析为绝对路径——deny 目录前缀判定）+ 调用方
  * 追加项（settings/行配置原样：绝对路径前缀或任意层级文件名模式）。
  * 消费方：ac-security 复检 + fs 工具行基线（两层同源不漂移）。
- * cr-1096 2026-11-15：sessions/ 已并入 meta/ 整树（数据分层第二层）。
  */
 export function accessDenyPatterns(dataRoot: string, extra: readonly string[] = []): string[] {
   if (DEV_MODE) return [...extra];
@@ -161,7 +152,7 @@ export function accessDenyPatterns(dataRoot: string, extra: readonly string[] = 
 
 /**
  * 组装读黑名单（仅读禁）：DEFAULT_READ_DENY + 调用方追加项。
- * full 档读路径只查访问黑名单、跳过读黑名单（§9.3 执行面分层）。
+ * full 档读路径只查访问黑名单、跳过读黑名单。
  */
 export function readDenyPatterns(extra: readonly string[] = []): string[] {
   return [...DEFAULT_READ_DENY, ...extra];
@@ -182,7 +173,7 @@ export function denyExtrasOf(security: unknown): { accessDenyPaths: string[]; re
 
 /**
  * 工具行基线的行级 deny 追加项形状（fs-search / fs-tools / str-replace-editor
- * 的 RowOptions 共用段——cr-363 随装配并源收拢）。
+ * 的 RowOptions 共用段）。
  */
 export interface DenyRowOptions {
   /** 追加访问黑名单（读+写双禁；系统默认表随 workspace 锚定自动内置） */
@@ -201,7 +192,7 @@ export interface DenyListsSource {
   /** agents 注册表（settingsOf 读取器——追加项来源） */
   agentsOf(): { settingsOf?(id: string, name?: string): unknown } | undefined;
   /**
-   * source 视图读授权（cr-1166）：agentId → 已授权物化目录前缀（绝对路径）。
+   * source 视图读授权：agentId → 已授权物化目录前缀（绝对路径）。
    * 缺席 = 无授权面（exports/ 双禁全量生效）。软依赖——ac-auth-core 消费方
    * 注入；纯库不 import 它（保持零依赖，测试可不注）。
    */
@@ -209,9 +200,8 @@ export interface DenyListsSource {
 }
 
 /**
- * per-call 双黑名单装配工厂（工具行基线共用单源）。cr-363 并源三姊妹：
- * fs-search searchDenyFilterOf / fs-tools denyListsOf / sre accessDenyListOf
- * 各持一份同构装配且已走散（sre 缺 workspace 缺失告警）——趁早并源。
+ * per-call 双黑名单装配工厂（工具行基线共用单源；fs-search / fs-tools /
+ * sre 三行同源装配）。
  * workspace 可用时锚定系统域默认表（控制面 + 持久化域树）；不可用 =
  * 系统部分缺失（best-effort 只查追加项，onDegraded 只发一次——ac-security
  * 加严层对 workspace 缺失 fail-closed 兜底）。追加项 = 行配置 ∪
@@ -236,13 +226,13 @@ export function createDenyListsFactory(
       warned = true;
       onDegraded?.();
     }
-    // source 视图读授权（cr-1166）：授权目录仅豁免【读】——白名单不是
+    // source 视图读授权：授权目录仅豁免【读】——白名单不是
     // allowlist 语义（accessDeny 照常全量），消费方在读路径先查它再查 deny。
     const sourceAllowed = root !== undefined && call.agentId !== undefined && source.sourceViewsOf !== undefined
       ? source.sourceViewsOf(call.agentId).map((rel) => path.join(root, 'exports', rel))
       : [];
     return {
-      // 授权工件恒禁前置（cr-1217 面2）：不随 dev 解除、不随 workspace
+      // 授权工件恒禁前置：不随 dev 解除、不随 workspace
       // 缺失降级丢失（root 不可达时仍保本表——降级面只剩追加项也不放
       // 授权工件）
       accessDeny: [...AUTHZ_FILE_PATTERNS, ...(root !== undefined ? accessDenyPatterns(root, accessExtra) : accessExtra)],
@@ -254,11 +244,11 @@ export function createDenyListsFactory(
 
 /** 沙箱解析器参数（ac-security 行从 AgentConfig.settings['security'] 装配） */
 export interface SandboxResolverOptions {
-  /** 相对路径解析基准（缺省 process.cwd()；src security.workdir 对应物） */
+  /** 相对路径解析基准（缺省 process.cwd()） */
   workdir?: string;
-  /** 额外允许根（相对路径按 workdir 解析；src security.allowedPaths 对应物） */
+  /** 额外允许根（相对路径按 workdir 解析） */
   allowedPaths?: string[];
-  /** 追加黑名单（内置不可覆盖；src security.denyPaths 对应物） */
+  /** 追加黑名单（内置不可覆盖） */
   denyPatterns?: string[];
 }
 
@@ -279,9 +269,9 @@ export interface SandboxResolver {
 export interface SandboxWorkdirSource {
   /**
    * 沙箱基准推导。conversationId 随工具执行身份透传：会话挂载工作区
-   * （singles）已分配时基准指向工作区根（会话级意图 > Agent 级配置，
-   * 2026-09-13 裁决——相对路径/bash cwd 锚工作区，而非并白名单）；缺省/
-   * 未挂 = Agent 级基准（显式 settings workdir > 专用空间）。
+   * （singles）已分配时基准指向工作区根（会话级意图 > Agent 级配置——
+   * 相对路径/bash cwd 锚工作区，而非并白名单）；缺省/未挂 = Agent 级基准
+   * （显式 settings workdir > 专用空间）。
    */
   sandboxWorkdir(id?: string, conversationId?: string): string | undefined;
   /**
@@ -292,7 +282,7 @@ export interface SandboxWorkdirSource {
    */
   sandboxAllowedPaths?(id?: string, conversationId?: string): string[];
   /**
-   * Agent 专用空间面（写侧对齐读侧，2026-09-05 裁决）：ac-memory 注入 /
+   * Agent 专用空间面（写侧对齐读侧）：ac-memory 注入 /
    * ac-archive 概要读取 / ac-skill 专属技能等读侧服务都锚
    * workspace.agentWorkdir——显式 settings['security'].workdir 使沙箱
    * 基准与其分叉时，专用空间经 agentSpaceRoots 自动并入允许根（Agent
@@ -302,7 +292,7 @@ export interface SandboxWorkdirSource {
 }
 
 /**
- * 写侧对齐读侧——Agent 专用空间自动并根（2026-09-05 裁决）：
+ * 写侧对齐读侧——Agent 专用空间自动并根：
  * 读侧服务（ac-memory 注入 / ac-archive 概要 / ac-skill 专属技能）锚定
  * agentWorkdir，而 fs 工具相对路径按沙箱基准（sandboxWorkdir）解析——
  * 显式 settings['security'].workdir 使两者分叉时，hint 相对路径会写错
@@ -310,9 +300,9 @@ export interface SandboxWorkdirSource {
  * 专用空间并入允许根（调用方 = 工具行基线缓存 + ac-security 复检，两处
  * 同源防漂移）：
  *   · 基准与专用空间相等（常规 Agent = files/<id>、预设 = 根）→ 空数组
- *     （不扩面，缓存键与旧版同形）；
+ *     （不扩面，缓存键不变）；
  *   · 基准不可知（sandboxWorkdir undefined——未知/虚拟端）或源未实现
- *     agentWorkdir 面 → 空数组（行为与旧版一致，fail-closed）。
+ *     agentWorkdir 面 → 空数组（行为不变，fail-closed）。
  * 黑名单（denyPatterns）仍优先于允许根——并根不放行敏感文件。
  */
 export function agentSpaceRoots(
@@ -379,7 +369,7 @@ export function isPathUnder(
 }
 
 /**
- * 朴素相对路径判定（cr-1078 risk 自评支持）：非空、无盘符/协议冒号、
+ * 朴素相对路径判定（risk 自评支持）：非空、无盘符/协议冒号、
  * 不以分隔符开头（绝对路径）、无 .. 段——写入此类路径的目标必然落在
  * 沙箱基准之内，risk 自评 allow 的实权限不越沙箱面（越界路径仍可
  * ask 后经审批注入 full-access——那是人的裁决，不是自评）。
@@ -407,7 +397,7 @@ function realpathQuiet(p: string): string | undefined {
  * 词法 + 身份双通道包含判定（单一事实源：resolve 白名单与 bash 扫描共用，
  * 两处判定永不漂移）。
  *
- * 身份回退的动机（2026-09-05 反馈）：词法前缀匹配在 win32 上对同一文件的
+ * 身份回退的动机：词法前缀匹配在 win32 上对同一文件的
  * 别名词形全部失配——大小写变体（C:\USERS\… 与 C:\Users\… 同文件）、
  * 8.3 短名（DOCUME~1）、junction/符号链接路径。相对路径不含根前缀恒过、
  * 绝对路径却因拼写被拦，表现为「绝对路径访问自己工作区也被拒（连读都
@@ -450,7 +440,7 @@ export function createRootsContainment(roots: string[]): (target: string) => boo
 
 /**
  * 构建沙箱路径解析器。
- * resolve 语义（src resolveSafePath 原样）：
+ * resolve 语义：
  *   · 相对路径以 workdir 为基准解析
  *   · 目标必须 === 某允许根，或落在某允许根之下（isPathUnder——平台
  *     大小写惯例 + 身份回退，见 createRootsContainment）
@@ -494,7 +484,7 @@ export function createSandboxResolver(options: SandboxResolverOptions = {}): San
  * 同 Agent 挂/未挂工作区的会话得到不同授予集，缓存键随 granted 集分桶）
  * ∪ Agent 专用空间（agentSpaceRoots：基准分叉时并根——写侧对齐读侧，见其注释）。
  * workspace 以 getter 注入（行内 `() => ctx.get('workspace')`）——无执行
- * 身份 / 未装 workspace 行 → 行缺省基准（M18 反馈 #3 语义原样收拢）。
+ * 身份 / 未装 workspace 行 → 行缺省基准。
  */
 export function createAgentSandboxCache(
   options: SandboxResolverOptions,

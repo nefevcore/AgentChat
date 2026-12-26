@@ -28,11 +28,11 @@ describe('download-gate 配额门', () => {
     dir = { root: join(base, 'root'), state: join(base, 'state') };
     mkdirSync(join(dir.root, 'v0.8.5'), { recursive: true });
     writeFileSync(join(dir.root, 'v0.8.5', 'AgentChat-Setup-0.8.5.exe'), 'x'.repeat(1000));
-    // 合法双点文件名（cr-65：原子串 includes('..') 误拒——段级判定后应放行）
+    // 合法双点文件名（段级判定应放行；字面 includes('..') 会误拒）
     writeFileSync(join(dir.root, 'v0.8.5', 'My..App-1.0.exe'), 'x'.repeat(100));
     writeFileSync(join(dir.root, 'manifest.json'), '{"releases":[]}');
     // esbuild 产物优先（毫秒启动，消除 npx tsx 冷启动在全量并行下的就绪预算竞争——
-    // 2026-09-30 连续两轮全量红皆此因，单跑恒绿）；产物缺失回落 tsx（开发态未构建）
+    // 冷启动可被拖过就绪窗口致全量红、单跑恒绿）；产物缺失回落 tsx（开发态未构建）
     const built = join(import.meta.dirname, '../dist/download-gate.mjs');
     const hasBuilt = existsSync(built);
     gate = hasBuilt
@@ -49,11 +49,10 @@ describe('download-gate 配额门', () => {
       // cwd 会握住目录句柄，全局 setup 的 rmSync(workspace/test) 即 EPERM
       cwd: tmpdir(),
     });
-    // 等就绪：子进程是 npx + tsx 冷启动（首次转换源码），全量并行下实测
-    // 可被拖过 10s——原 40×250ms 窗口在重载下偶发耗尽，表现为后续用例
-    // 集体 ECONNREFUSED（单独跑恒绿，属就绪预算不足而非被测行为错误）。
-    // 放宽到 30s，并在耗尽时显式报错（不再让下游用例以连接拒绝的形态
-    // 掩盖真因）。
+    // 等就绪：子进程是 npx + tsx 冷启动（首次转换源码），全量并行下可被拖过
+    // 10s——就绪窗口不足时后续用例集体 ECONNREFUSED（单独跑恒绿，属就绪预算
+    // 不足而非被测行为错误）。窗口给到 ~59s，耗尽时显式报错（不让下游用例以
+    // 连接拒绝的形态掩盖真因）。
     let ready = false;
     for (let i = 0; i < 236; i++) {
       try { await get('/healthz'); ready = true; break; } catch { await new Promise((r) => setTimeout(r, 250)); }
@@ -99,7 +98,7 @@ describe('download-gate 配额门', () => {
     expect(r.status).toBe(400);
   });
 
-  it('段级穿越判定：双点文件名放行、真段穿越仍拒（cr-65）', async () => {
+  it('段级穿越判定：双点文件名放行、真段穿越仍拒', async () => {
     const ok = await get('/v0.8.5/My..App-1.0.exe');
     expect(ok.status).toBe(200); // 文件名内的 .. 不是穿越
     // WHATWG URL 会归一字面与 %2E 点段——用 %2F 保段形状（服务端 decode 后
@@ -128,9 +127,9 @@ describe('download-gate 配额门', () => {
     expect(after).toBe(before);
   });
 
-  // F-1（2026-10-01 审计）：畸形输入统一 400 绝不崩进程。解析逻辑已抽为
-  // parseGatePath 纯函数——直测其畸形面（不依赖子进程 socket 时序，
-  // Windows 上 raw socket 对 keep-alive/RST 的时序噪声在 CI 曾三连挂）。
+  // 畸形输入统一 400 绝不崩进程。解析逻辑是 parseGatePath 纯函数——直测其
+  // 畸形面（不依赖子进程 socket 时序：Windows 上 raw socket 对 keep-alive/RST
+  // 的时序噪声大）。
   it('parseGatePath：畸形输入 → null（400 路径），正常输入原样解码', async () => {
     const { parseGatePath } = await import('../src/download-gate.ts');
     // %ZZ 非法百分号编码 → URIError → null
@@ -148,8 +147,7 @@ describe('download-gate 配额门', () => {
     expect(parseGatePath('/healthz', '')).toBe('/healthz');
   });
 
-  // 畸形请求经子进程的集成验证：undici 客户端会先拒 %ZZ（fetch 抛错）、
-  // raw socket 时序在 CI 上噪声大（RST/慢启动三连挂）——handler 层防御由
-  // parseGatePath 纯函数直测全量覆盖（上面用例），wiring 三行由正常路径
-  // 用例间接覆盖，不再做不稳定的 socket 级烟测。
+  // 畸形请求不做子进程级集成验证：undici 客户端会先拒 %ZZ（fetch 抛错）、
+  // raw socket 时序噪声大（RST/慢启动）——handler 层防御由 parseGatePath 纯函数
+  // 直测全量覆盖（上面用例），wiring 三行由正常路径用例间接覆盖。
 });

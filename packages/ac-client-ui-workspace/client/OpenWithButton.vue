@@ -1,8 +1,7 @@
-<!-- OpenWithButton.vue —— 「打开方式」分体按钮（cr-829）
+<!-- OpenWithButton.vue —— 「打开方式」分体按钮
   左主按钮 = 用记住的应用立即打开；右箭头 = 弹层换默认应用（选择不
-  触发打开——下拉+点击复合触发易误开，2026-10-31 用户反馈改 dsh
-  OpenTargetButton 分体形态）。弹层配方 = dropdown.css .ui-dd-*
-（Select 同源）；Teleport + fixed 定位（cr-175 剪裁教训同款）。 -->
+  触发打开——下拉+点击复合触发易误开，故取分体形态）。弹层配方 =
+  dropdown.css .ui-dd-*（Select 同源）；Teleport + fixed 定位（免裁切）。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { Icon, IconAction, hostZIndex } from '@agentchat/webui-kit';
@@ -103,7 +102,7 @@ function onDocPointerDown(e: PointerEvent) {
   open.value = false;
 }
 
-/** 滚动/resize 即收起（cr-175 同款：仅滚动源在祖先链上才关——消息区轮询不误关） */
+/** 滚动/resize 即收起（仅滚动源在祖先链上才关——消息区轮询不误关） */
 function onScroll(e: Event) {
   if (!open.value) return;
   const t = e.target;
@@ -200,10 +199,9 @@ onUnmounted(unbindDoc);
 </template>
 
 <style scoped>
-/* 连体分体钮（cr-831）：细边框包裹成一体（dsh 分体按钮同款实体形态）。
-   首版曾因「黑边不协调」反馈撤掉边框——后经 F12 确认那圈黑边实为自绘
-   button 未继承 kit border:none 的原生边框（已修：#icon 插槽回归单源），
-   1px --line 装饰线本身无辜。子钮 hover 各自亮 + 边框整体变亮。 */
+/* 连体分体钮：细边框包裹成一体（分体按钮同款实体形态）。
+   边框是真装饰线；自绘 button 须继承 kit border:none（#icon 插槽组件已自带），
+   否则会多出一圈不协调的原生黑边。子钮 hover 各自亮 + 边框整体变亮。 */
 .owb {
   display: inline-flex; align-items: stretch;
   border: 1px solid var(--line);

@@ -1,7 +1,7 @@
 // ============================================================
-// ac-sandbox-core/src/bash-scan.ts —— bash 命令级沙箱（src shell 原样平移）
+// ac-sandbox-core/src/bash-scan.ts —— bash 命令级沙箱
 //
-// 启发式静态检查（纵深防御非完备沙箱——src 明示，语义原样继承）：
+// 启发式静态检查（纵深防御，非完备沙箱）：
 //   · 拦截允许范围外访问——盘符绝对路径 / Unix 绝对路径 / cd 越界 /
 //     独立 ../ 引用
 //   · here-string / heredoc 载荷剥离（数据非命令）——避免载荷中的正则
@@ -9,13 +9,13 @@
 //   · 目标路径解析后落在 allowedRoots 内则放行（与 resolveSafePath
 //     白名单同源判定：词法 + 身份回退——大小写/8.3/junction 别名词形
 //     不误拦，见 paths.ts createRootsContainment）
-// 差异：roots/cwd 显式参数化（src 内部读 workspaceRoot 全局）。
+// roots/cwd 显式参数化（缺省 cwd）。
 //
-// hostKillViolation（2026-09-15 后端无端中断事故）：按进程名广谱杀
-// node/pnpm 的检测——宿主进程本身就是 node.exe（supervisor 同为 node），
-// `Stop-Process -Name node` / `taskkill /IM node.exe` / `pkill node` 类
-// 命令会把后端连同监护一起杀掉。**任何档位（含 full-access）都必须拦**，
-// 与路径越界的 bashCommandViolation（full 跳过）分开成独立函数。
+// hostKillViolation：按进程名广谱杀 node/pnpm 的检测——宿主进程本身
+// 就是 node.exe（supervisor 同为 node），`Stop-Process -Name node` /
+// `taskkill /IM node.exe` / `pkill node` 类命令会把后端连同监护一起
+// 杀掉。**任何档位（含 full-access）都必须拦**，与路径越界的
+// bashCommandViolation（full 跳过）分开成独立函数。
 // ============================================================
 import * as path from 'node:path';
 import { createRootsContainment } from './paths.ts';
@@ -48,7 +48,7 @@ export function stripHeredocPayloads(command: string): string {
 }
 
 /**
- * 剥离引号包裹的内联代码载荷（cr-1224/ISSUE-17，src 已知残留的根除）：
+ * 剥离引号包裹的内联代码载荷：
  * `node -e "…"` / `python -c '…'` / `pwsh -Command "…"` 的引号内是代码
  * 不是 shell 路径语法——其中的 JS 正则字面量（/^>/.test(s)）与除号会被
  * Unix 路径启发式误判。与 heredoc 同理（数据非命令），剥离后载荷外的
@@ -68,7 +68,7 @@ function stripInlineCodePayloads(command: string): string {
 }
 
 /**
- * 引号感知的命令段切分（; && || | 换行；cr-1257/ISSUE-31）：
+ * 引号感知的命令段切分（; && || | 换行）：
  * ' " 内的分隔符不是分隔符——引号载荷里的正则交替 |（Select-String
  * 'a|\d+'）不该切段；切段后以 \ 开头的段（正则转义 \[ \d \w）经
  * 反斜杠归一化成 /，恰好满足「段首 Unix 绝对路径」启发式 → 整条命令
@@ -115,10 +115,10 @@ const UNIX_TOP_DIRS = new Set([
 ]);
 
 /**
- * Windows 开关参数判定（2026-09-02 反馈：`dir /b`、`date /t`、
- * `taskkill /PID` 被误判为 Unix 绝对路径拦截）：单段、≤6 字符、
- * 字母/数字/?（可带 `:值`，如 /pid:123）、非已知 Unix 顶层目录的
- * `/token` 视为开关——多段路径（/etc/passwd）与已知 Unix 目录不豁免。
+ * Windows 开关参数判定：单段、≤6 字符、字母/数字/?（可带 `:值`，
+ * 如 /pid:123）、非已知 Unix 顶层目录的 `/token` 视为开关（`dir /b`、
+ * `date /t`、`taskkill /PID` 不是路径）——多段路径（/etc/passwd）与
+ * 已知 Unix 目录不豁免。
  */
 function isWindowsSwitch(token: string): boolean {
   const m = /^\/([A-Za-z?][A-Za-z0-9]{0,5})(?::[A-Za-z0-9_.\-]+)?$/.exec(token);
@@ -134,28 +134,24 @@ export function bashCommandViolation(command: string, options: BashScanOptions =
   const base = options.cwd ? path.resolve(options.cwd) : process.cwd();
   const roots =
     options.roots && options.roots.length > 0 ? options.roots.map((r) => path.resolve(r)) : [base];
-  // 载荷先行剥离（数据非命令），其余照旧归一化反斜杠后分段扫描。
-  // 双轨（cr-1258）：norm 反斜杠归一（规则 1/3/4 用）；raw 保留原文反斜杠
+  // 载荷先行剥离（数据非命令），其余归一化反斜杠后分段扫描。
+  // 双轨：norm 反斜杠归一（规则 1/3/4 用）；raw 保留原文反斜杠
   // （规则 2 用——正则转义 \d 与路径 \ 在原文层天然分离，见下）。
-  // 不做八进制转义剥离（cr-1703 2026-12-11）：2026-09-13 为 printf
-  // "\033[31m" 归一成 /033 假 Unix 路径 token 引入过 `\[0-7]{1,3}` 剥离，
-  // cr-1258 规则 2 改取原文轨后它已无作用面，只剩破坏面——Windows 路径的
-  // \03 是「分隔符 + 数字开头目录名」（\03.lowcode、\2024、\7-Zip），被吃掉
-  // 后路径粘连成另一条词形：盘符路径按粘连词形判定（根内误拦 + 报错路径
-  // 失真）、`..\04x` 粘成 `...x` 根内相对路径而漏拦、`D:\7-Zip` 吃散成
-  // 非盘符形态而漏拦。printf 转义无需剥离：规则 2 的 token 在原文轨取，
-  // 转义序列在原文层无 /，不构成 Unix 绝对路径。
+  // 不做八进制转义剥离：printf 的 "\033[31m" 归一成 /033 假 Unix 路径
+  // token，但 Windows 路径的 \03 是「分隔符 + 数字开头目录名」
+  // （\03.lowcode、\2024、\7-Zip），剥离会吃掉它使路径粘连成另一条词形：
+  // 盘符路径按粘连词形判定（根内误拦 + 报错路径失真）、`..\04x` 粘成
+  // `...x` 根内相对路径而漏拦、`D:\7-Zip` 吃散成非盘符形态而漏拦。
+  // printf 转义无需剥离：规则 2 的 token 在原文轨取，转义序列在原文层
+  // 无 /，不构成 Unix 绝对路径。
   const raw = stripHeredocPayloads(command);
   const norm = raw.replace(/\\/g, '/');
   /** 目标是否落在允许根内（与 resolveSafePath 同一判定：词法 + 身份回退） */
   const contains = createRootsContainment(roots);
   const isAllowed = (target: string): boolean => contains(path.resolve(base, target));
 
-  // 按命令段拆分（; && || | 换行）——引号内不拆（cr-1257/ISSUE-31）：
-  // 引号载荷里的正则交替 |（Select-String 'a|\d+'）不是分隔符；切段后
-  // 以 \ 开头的段（正则转义 \[ \d \w）归一化成 / 会被误判「Unix 绝对
-  // 路径」而整体拦截。未闭合引号原文不拆（只可能多拦不可能漏拦）。
-  // 双轨平行切段：norm 轨供规则 1/3/4，raw 轨供规则 2（见下）。
+  // 按命令段拆分（引号内不拆，见 splitSegments）；双轨平行切段：
+  // norm 轨供规则 1/3/4，raw 轨供规则 2（见下）。
   const segments = splitSegments(norm).map((s) => s.trim()).filter(Boolean);
   const rawSegments = splitSegments(raw).map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < segments.length; i++) {
@@ -174,19 +170,18 @@ export function bashCommandViolation(command: string, options: BashScanOptions =
       continue; // 盘符在白名单内 → 放行
     }
     // 2. Unix 风格绝对路径（独立路径参数，如 /etc /tmp）。token 在原文轨
-    //    （raw）上取（cr-1258）：真路径的 / 是原文就有的；引号包裹的路径
-    //    （Get-Content '/etc/passwd'）与规则 1/4 一致把引号当 token 边界
-    //    （ISSUE-28 缺口①同类）。正则转义 \d \[ 形 token 在原文层不存在
-    //    （/ 由反斜杠归一化而来），天然不中——无需形状启发式，cr-1257 的
-    //    引号感知切段修复不回退。
+    //    （raw）上取：真路径的 / 是原文就有的；引号包裹的路径
+    //    （Get-Content '/etc/passwd'）与规则 1/4 一致把引号当 token 边界。
+    //    正则转义 \d \[ 形 token 在原文层不存在（/ 由反斜杠归一化而来），
+    //    天然不中——无需形状启发式。
     //    Windows 开关参数豁免（isWindowsSwitch）：`dir /b` / `date /t` 等
     //    不是路径——跳过路径判定，cd/.. 规则照跑。
     const absTokens = segRaw.match(/(?:^|[\s'"`])\/[^\s;|&"'`]*/g) ?? [];
-    // 裸 /（cr-1224/ISSUE-17）：除号或撕裂的正则片段，非路径形态——
+    // 裸 /：除号或撕裂的正则片段，非路径形态——
     // 路径至少含一个非斜杠字符。
-    // token 边界含引号（cr-1258）——剥掉前导引号再判：带引号的串会被当
+    // token 边界含引号——剥掉前导引号再判：带引号的串会被当
     // 相对路径 resolve 进根内而误放行（trim 只剥空白）。
-    // URL 路径段豁免（cr-1354）：裸 /token 前邻 token 是 scheme:// 形态
+    // URL 路径段豁免：裸 /token 前邻 token 是 scheme:// 形态
     // （含 ://——http://x 等）时，本 token 是 URL 的路径尾巴（路由参数
     // /api/health——拼接与分离形态都覆盖），不是文件路径访问，跳过 Unix
     // 绝对路径判定。仅豁免多段 token（含内部 /，URL 路径形态）；单段
@@ -233,8 +228,8 @@ export function bashCommandViolation(command: string, options: BashScanOptions =
       }
     }
     // 4. 相对 ../.. 引用（解析后判断）。前邻限界用否定 lookbehind 覆盖
-    //    行首/空白/引号/=/括号——原实现要求前邻是行首或空白，引号包裹的
-    //    cat ../../x 形态整条绕过扫描（真机复现：无引号拦、单双引号均放行）。
+    //    行首/空白/引号/=/括号——只认行首或空白时，引号包裹的
+    //    cat ../../x 形态整条绕过扫描（无引号拦、单双引号均放行）。
     //    token 内 ..（git diff a..b）第二个点后非斜杠，本正则不匹配，行为不变。
     const refs = seg.match(/[^\s;|&"'`]*\.\.[\\/][^\s;|&"'`]*/g);
     if (refs) {
@@ -251,7 +246,7 @@ export function bashCommandViolation(command: string, options: BashScanOptions =
       }
     }
     // 5. 独立 .. 参数（无尾斜杠）：Get-ChildItem .. / -Recurse .. / dir /s ..
-    //    上一条规则要求 .. 后跟斜杠，非 cd 命令的裸 .. 参数无人接住——实测
+    //    上一条规则要求 .. 后跟斜杠，非 cd 命令的裸 .. 参数无人接住——
     //    Get-ChildItem -Recurse .. 可枚举整棵父目录树（结构泄露，虽读不到内容）。
     //    按边界切成词取纯 .. 词；a..b（token 内双点）与 ./a.txt 不含纯 .. 词，
     //    不受影响；echo .. 之类若解析后仍在允许根内则放行，不误拦。
@@ -342,14 +337,14 @@ function hostKillMessage(pointed: string): string {
 }
 
 // ============================================================
-// 命令只读性判定（cr-1078 risk 自评支持——遗留项① A 档裁决）
+// 命令只读性判定（risk 自评支持）
 // ============================================================
 
 /** 纯查看动词（首词白名单——参数面由沙箱轴兜底，allow ≠ full-access）。
  *  管道读 cmdlet 入列的前提：{} 全禁封死脚本块/计算属性向量。 */
 const READ_ONLY_VERBS: ReadonlySet<string> = new Set([
   'ls', 'dir', 'get-childitem', 'gci', 'get-content', 'gc', 'cat', 'head', 'tail', 'type',
-  // cr-1496 2026-12-01 只读动词补全（M-3）：纯查看 PS cmdlet——存在性/元数据/哈希/时刻
+  // 纯查看 PS cmdlet——存在性/元数据/哈希/时刻
   'get-item', 'test-path', 'resolve-path', 'get-filehash', 'get-date',
   'select-string', 'sls', 'findstr', 'grep', 'rg', 'wc', 'stat', 'file',
   'echo', 'write-output',
@@ -389,12 +384,12 @@ function isLowRiskSegment(seg: string): boolean {
 }
 
 /**
- * 命令只读性判定（cr-1078 用户裁决 A+测试构建档）：全部命令段
- * （; && || | 换行拆分）都是白名单动词（纯查看 / 测试构建）才 true。
+ * 命令只读性判定（risk 自评档：纯查看 + 测试构建）：全部命令段
+ * （; && || | 换行拆分）都是白名单动词才 true。
  * 重定向 <>、脚本块 {}、变量/命令替换 $、反引号、heredoc、脚本
  * 解释器直调（node/python/sh …）一律 false（fail-closed）。
  * 纵深保证：true 只回答「risk 自评 allow——不弹审批卡」，执行面仍受
- * 沙箱轴约束（越界路径照拦，D9）；不是执行边界。
+ * 沙箱轴约束（越界路径照拦）；不是执行边界。
  */
 export function isLowRiskCommand(command: string): boolean {
   // heredoc/here-string 出现即不收（写关联形态 overwhelmingly：Set-Content/

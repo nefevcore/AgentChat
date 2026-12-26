@@ -1,7 +1,7 @@
 <!-- FilePreviewTabPane.vue —— 多 tab 预览的单 pane（一 tab 一文件）
   内容逻辑 = filePreviewContent.ts composable（单一逻辑源）。
-  cr-1867 归一：语言徽章 / 重试钮 / 错误图标归 kit，字号 / 圆角令牌化；
-  头部可折行（窄屏名称不再被动作区挤成省略号）；「在新窗口打开」带读面上下文。
+  语言徽章 / 重试钮 / 错误图标用 kit 组件，字号 / 圆角走令牌；
+  头部可折行（窄屏名称不被动作区挤成省略号）；「在新窗口打开」带读面上下文。
   pane 常驻 v-show（保活——切 tab 不丢滚动/展开态）；enabled 门 =
   面板展开 && 本 pane 激活（首次激活才取数；已取数不重复请求）。
   头部动作（复制/本地打开）在各 pane 顶栏——tab 级动作随内容走。
@@ -28,7 +28,7 @@ const props = defineProps<{
   /** tab 键 = 请求路径（pane 生命周期内不变） */
   path: string;
   fallbackAgentId: string;
-  /** 会话键快照（M32：服务端按挂载工作区推导相对引用） */
+  /** 会话键快照（服务端按挂载工作区推导相对引用） */
   conversationId: string;
   /** 本 pane 是否激活（v-show 由外层控制；enabled 门在此） */
   active: boolean;
@@ -60,7 +60,7 @@ const showModeSelect = computed(() => modeOptions.value.length > 1);
 
 const MODE_LABELS = PREVIEW_MODE_LABELS;
 
-// ── 格式下拉（kit Select——cr-192 归一：弹层/选中态/键盘可达单源）──
+// ── 格式下拉（kit Select：弹层/选中态/键盘可达单源）──
 const modeSelectOptions = computed(() =>
   modeOptions.value.map((m) => ({ value: m, label: MODE_LABELS[m] }))
 );
@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
   invalidate(); // 作废在途请求
 });
 
-// ── 本地打开（cr-829 升级「打开方式」：下拉选应用；首项 = 系统默认程序）──
+// ── 本地打开（「打开方式」下拉选应用；首项 = 系统默认程序）──
 const rpc = useClientContext()?.rpc ?? null;
 const openLocalState = ref<'idle' | 'opening' | 'error'>('idle');
 const menu = useOpenWithMenu();
@@ -150,7 +150,7 @@ async function doOpen(id: string) {
         <span v-if="sizeDisplay" class="fpt-size">{{ sizeDisplay }}</span>
       </div>
       <div class="fpt-head-actions">
-        <!-- 格式选择（kit Select——cr-192；选项 = 该文件允许的格式，
+        <!-- 格式选择（kit Select；选项 = 该文件允许的格式，
              previewModeOptions 能力检查先行过滤） -->
         <Select
           v-if="showModeSelect"
@@ -168,8 +168,8 @@ async function doOpen(id: string) {
         <Tooltip v-if="wrapApplies" :text="wrap ? '自动换行：开 · 点击关闭' : '自动换行：关 · 点击开启'" placement="bottom">
           <IconAction icon="wrap-text" label="自动换行" :size="14" suppress-title :class="{ on: wrap }" @click="onToggleWrap" />
         </Tooltip>
-        <!-- 打开方式（cr-829 分体形态）：主按钮 = 用记住的应用立即打开；
-             箭头 = 换默认应用（不触发打开）。首项系统默认 = 原 open-local。 -->
+        <!-- 打开方式（分体形态）：主按钮 = 用记住的应用立即打开；
+             箭头 = 换默认应用（不触发打开）。首项 = 系统默认程序。 -->
         <OpenWithButton
           :options="openOptions"
           :model-value="chosenId"
@@ -188,8 +188,8 @@ async function doOpen(id: string) {
             @click="copyContent"
           />
         </Tooltip>
-        <!-- 新窗口打开：raw 直链带读面上下文（与 officeSrc 同源 rawUrl——此前只带
-             path，工作区推导命中的相对路径在新窗口 404） -->
+        <!-- 新窗口打开：raw 直链带读面上下文（与 officeSrc 同源 rawUrl——只带
+             path 时工作区推导命中的相对路径在新窗口 404） -->
         <Tooltip v-if="isHtml" text="在新窗口打开" placement="bottom">
           <a
             :href="rawUrl"
@@ -231,9 +231,8 @@ async function doOpen(id: string) {
         :src="officeSrc"
       />
 
-      <!-- 图片预览（v-else-if 链：html/office 之后、markdown 之前——Office
-           改动曾整段替换掉本分支，此处补回；imageSrc 为空（非图片/无载荷）
-           时不渲染，链继续向后兜底） -->
+      <!-- 图片预览（v-else-if 链：html/office 之后、markdown 之前；
+           imageSrc 为空（非图片/无载荷）时不渲染，链继续向后兜底） -->
       <div v-else-if="viewKind === 'image' && imageSrc" class="fpt-image-wrap">
         <img :src="imageSrc" :alt="fileName" class="fpt-image" />
       </div>
@@ -330,7 +329,7 @@ async function doOpen(id: string) {
   justify-content: flex-end;
   row-gap: var(--space-1);
 }
-/* ── 格式下拉 + icon 动作钮已迁 kit Select/IconAction（cr-192）；
+/* ── 格式下拉 + icon 动作钮用 kit Select/IconAction；
       此处仅留宿主态修饰（选中/错误/开启色 + 紧凑尺寸）── */
 /* Select 紧凑档：头部工具行高度 22px 档；根宽度回 auto（kit .ui-sel 为表单语境的
    width:100%——在可折行动作区里会按容器宽占满首行，把其余钮挤到下一行） */
@@ -380,7 +379,7 @@ async function doOpen(id: string) {
   min-height: 300px;
   border: none;
   /* iframe 画布底色 = Web 默认白：HTML 预览页自带底色时不可见，且不作为
-     主题底（主题底由沙箱文档自身调色板给）——非主题色常量，cr-127 保留 */
+     主题底（主题底由沙箱文档自身调色板给）——非主题色常量 */
   background: #fff;
 }
 .fpt-image-wrap {
@@ -470,6 +469,6 @@ async function doOpen(id: string) {
   word-break: break-all;
 }
 
-/* 亮色硬编码覆盖层已退役（cr-127）：pane 头分界/墨色/件底/悬停底全由 L0
-   令牌双主题单源承担（--line/--text-1/--bg-surface/--bg-hover/--bg-base）。 */
+/* pane 头分界/墨色/件底/悬停底全由 L0 令牌双主题单源承担
+   （--line/--text-1/--bg-surface/--bg-hover/--bg-base），不逐条覆写。 */
 </style>

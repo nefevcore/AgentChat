@@ -1,7 +1,7 @@
 // ============================================================
-// scripts/download-gate.mjs —— 下载面（公开静态 + 全局配额门）（M3.5）
+// scripts/download-gate.mjs —— 下载面（公开静态 + 全局配额门）
 //
-// 方案 §4.6「下载面防护四件套」的 Node 那两件：
+// 下载面防护四件套（正本：docs/design/platform/remote-client-relay-plan.md §4.6）的 Node 那两件：
 //   · **全局配额门**：Nginx 做不了跨重启的全局计数，故由本进程计数、
 //     **持久化在磁盘**（count-<YYYYMM>.json），跨重启/重部署都连续；
 //   · **只计安装包**：主页/manifest/图标命中不计配额（它们是浏览行为，
@@ -13,7 +13,7 @@
 //   · **GET /api/quota**：剩余次数（主页展示用）。
 //
 // 另两件（同 IP 限流 limit_req/limit_conn/limit_rate、账单告警）属 Nginx 与
-// 云监控职责——见 docs/design 的部署段。
+// 云监控职责。
 //
 // 用法：
 //   node scripts/download-gate.mjs --root <静态根> [--port 18080] [--quota 200]
@@ -22,7 +22,7 @@
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import { utcMonthKey } from '../packages/ac-core-utils/src/time-keys.ts'; // UTC 月键（cr-1052 收口）
+import { utcMonthKey } from '../packages/ac-core-utils/src/time-keys.ts'; // UTC 月键
 
 /** 计入配额的文件类型（安装包；其余走公开静态不计） */
 const INSTALLER_EXT = new Set(['.apk', '.exe', '.dmg', '.zip', '.appimage', '.msi']);
@@ -51,7 +51,7 @@ mkdirSync(stateDir, { recursive: true });
 
 /** 当月计数文件（按月分片——跨月自动归零，无需定时任务） */
 function statePath(now = new Date()) {
-  // UTC 月键与 packages/ac-relay-server/src/download-gate.ts 同口径（cr-1052 收口）
+  // UTC 月键与 packages/ac-relay-server/src/download-gate.ts 同口径
   return join(stateDir, 'count-' + utcMonthKey(now) + '.json');
 }
 
@@ -111,7 +111,7 @@ const server = createServer((req, res) => {
   const file = resolveUnderRoot(path);
   if (!file || !existsSync(file) || !statSync(file).isFile()) {
     // 404 也要有日志：静默 404 会让「客户端为什么拿不到清单」变成瞎猜
-    // （实测踩过：URL 比静态根多一层目录，现象与「网络不通」无法区分）
+    // （坑：URL 比静态根多一层目录时，现象与「网络不通」无法区分）
     console.log('[gate] 404 ' + path);
     json(res, 404, { error: 'not found' });
     return;
@@ -123,7 +123,7 @@ const server = createServer((req, res) => {
   if (isInstaller) {
     const c = readCount();
     if (c.used >= quota) {
-      // 超限不给字节——这是流量费的硬顶（方案 §4.6 的成本数学）
+      // 超限不给字节——这是流量费的硬顶
       json(res, 403, { error: '本月下载配额已用完', quota, used: c.used });
       console.log('[gate] 拒绝 ' + name + '（配额 ' + c.used + '/' + quota + '）');
       return;

@@ -1,5 +1,5 @@
 // ============================================================
-// 装卸请求受理面单测（cr-553；cr-1175 批 2 起服务帧 plugin.request）：
+// 装卸请求受理面单测（服务帧 plugin.request）：
 // installFromDir 免审三态 / uninstall 永久卸载 → 回执信 + 续跑信投递。
 // 数据根恒 sandbox（红线）。
 // ============================================================
@@ -59,7 +59,7 @@ class StubWebServer extends Service {
   broadcast(): void { /* 本面不断言帧 */ }
 }
 
-/** plugin.request 服务帧 response（cr-1520 批 E：结构化回执随 response 返回——不再投 receipt 信封） */
+/** plugin.request 服务帧 response（结构化回执随 response 返回） */
 type Receipt = { subject: string; ok: boolean; idempotent?: boolean; backupDir?: string };
 const call = async (h: Awaited<ReturnType<typeof boot>>, payload: unknown): Promise<Receipt> => {
   const ack = await h.call(payload) as { ok: boolean; result?: { applied?: boolean; receipt?: Receipt } };
@@ -103,7 +103,7 @@ async function boot(po: StubPostOffice) {
   };
 }
 
-describe('装卸请求受理面（cr-553；cr-1175 起服务帧）', () => {
+describe('装卸请求受理面（服务帧）', () => {
   it('install：免审安装全链——安装态写入 + 行集现算可见 + 回执 + 续跑信', async () => {
     const dir = makePluginDir('dev-hello', [{ id: 'dev-hello-row', tools: ['dev_hello'] }]);
     const po = new StubPostOffice();
@@ -119,7 +119,7 @@ describe('装卸请求受理面（cr-553；cr-1175 起服务帧）', () => {
     // 回执随 response 结构化返回（名称/版本/生效轴——工具卡可直接显示）
     expect(receipt.subject).toBe('plugin-installed');
     expect(receipt.ok).toBe(true);
-    // 只投一信：续跑（cr-1520 C9：事件信封——无 sender / kind；origin=plugin；text 本体字段）
+    // 只投一信：续跑（事件信封——无 sender / kind；origin=plugin；text 本体字段）
     expect(po.dispatched).toHaveLength(1);
     const retrigger = po.dispatched[0]!;
     expect(isEventEnvelope(retrigger)).toBe(true);

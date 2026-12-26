@@ -1,5 +1,5 @@
 // ============================================================
-// data-root-audit.test.ts —— 数据根分层契约 boot doctor（数据分层 cr）
+// data-root-audit.test.ts —— 数据根分层契约 boot doctor
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -14,7 +14,7 @@ describe('auditDataRootLayers（契约面）', () => {
   it('契约内全部顶层项不告警（分类表快照锁）', () => {
     for (const d of ['agents', 'meta', 'credentials', 'viewer', 'usage', 'files', 'file-snapshots', 'file-versions',
       'sap-adt', 'outbox', 'profile', '.runtime', 'plugins', 'skills',
-      // cr-1516 补录（平台写者在册）
+      // 平台写者在册
       'index', 'reception', 'screenshots', 'browser-profile',
       // 兼容窗旧位置（迁 meta/ 前的寄居名）
       'groups', 'timer', 'remote', 'conv-settings']) {

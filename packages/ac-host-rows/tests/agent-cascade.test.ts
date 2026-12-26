@@ -1,6 +1,6 @@
 // ============================================================
-// agent-cascade.test.ts —— agent 删除的会话面级联（cr-1209 / D1 硬删全部）
-// 数据根恒 sandbox（红线）。验收四面孤儿：对端 agent 副本 / meta 元数据 /
+// agent-cascade.test.ts —— agent 删除的会话面级联（硬删全部）
+// 数据根恒 sandbox（红线）。四面孤儿：对端 agent 副本 / meta 元数据 /
 // 群名册与成员流 / 会话快照；以及不动他人数据的边界。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -97,7 +97,7 @@ describe('cleanupAgentTraces（删树后清理）', () => {
     expect(stats).toMatchObject({ conversations: 1, peerDirs: 1, metaFiles: 1, groups: 1, snapshots: 2 });
   });
 
-  it('幂等：重复 cleanup 不再报错、计数归零（目录/文件已缺席）', () => {
+  it('幂等：重复 cleanup 不报错、计数归零（目录/文件已缺席）', () => {
     writeAgentConfig(ROOT, { id: 'gone' });
     const sid = 'eeeeeeee-1111-2222-3333-444444444444';
     seedMeta(sid, 'gone');

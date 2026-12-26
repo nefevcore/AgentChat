@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ============================================================
-// client/AgentBaseView.vue —— 基座装配 · Agent 基座视图（cr-1682）
+// client/AgentBaseView.vue —— 基座装配 · Agent 基座视图
 //
 // 每个 Agent 的 agent.patch.yml 是菜单片段：点名 = 装备，不点名 = 不装。
 // 顶部合成条显示 骨架 ∪ 装备 ∪ 第三方 = 总行数；「← Agent 壳」随时回到父节点。
@@ -14,12 +14,12 @@
 //
 // 配置三层归因：本 Agent 覆盖 > shell 全局默认 > 行缺省——只画行内 config
 // （旧 settings.<ns> 差异层通道不建模）。键面 = configKeys 声明 ∪ 两层键并集。
-// cr-1762 写读分离修复：进声明面的单元（declaredUnits——config/schema units）参数
-// 配置归设置面板（Agent 设置「行配置」分区写 agents/<id>/<unit>.json——与本视图
-// agents/assembly/update settings 补丁落同一文件；全局设置同名项写 config.json
-// settings.<unit>——本视图此前按它展示「继承」却只能写 shell.patch.yml 的行装载
-// config）。本视图对声明单元**只读**（chips + 指路），内联编辑只列 configKeys 声明
-// 键、不再按两层现值并集推断控件（声明之外的键不编辑——否则又是一个「两种可配置项」）。
+// 声明单元（declaredUnits——config/schema units）的参数配置归设置面板（Agent 设置
+// 「行配置」分区写 agents/<id>/<unit>.json——与本视图 agents/assembly/update settings
+// 补丁落同一文件；全局设置同名项写 config.json settings.<unit>，而本视图只写
+// shell.patch.yml 的行装载 config）。本视图对声明单元**只读**（chips + 指路），内联
+// 编辑只列 configKeys 声明键、不按两层现值并集推断控件（声明之外的键不编辑——否则
+// 又是一个「两种可配置项」）。
 // ============================================================
 import { computed, onMounted, ref } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -40,7 +40,7 @@ const props = defineProps<{
   disabledMap: Map<string, LayerEntry>;
   rowById: Map<string, RichRow>;
   globalSettings: Record<string, unknown>;
-  /** 进声明面的单元（cr-1762）——参数配置归设置面板，本视图只读 */
+  /** 进声明面的单元——参数配置归设置面板，本视图只读 */
   declaredUnits: Set<string>;
 }>();
 const emit = defineEmits<{ (e: 'pending', text: string): void }>();
@@ -161,7 +161,7 @@ const tab = ref<'rows' | 'equipped'>('rows');
 const query = ref('');
 const cat = ref<RowCategory | 'all'>('all');
 const onlyCfg = ref(false);
-/** 可内联编辑的键面（cr-1762）：只认 configKeys 声明——未自述 = 无可编辑项（不按两层现值并集推断控件） */
+/** 可内联编辑的键面：只认 configKeys 声明——未自述 = 无可编辑项（不按两层现值并集推断控件） */
 function editableKeys(r: RichRow): string[] { return r.configKeys ?? []; }
 function hasCfg(r: RichRow): boolean { return editableKeys(r).length > 0; }
 /** 声明单元行：参数配置在设置面板——本视图只读（chips 照画，不出编辑钮） */
@@ -181,7 +181,7 @@ const rows = computed(() => {
 const byCat = computed(() => CATEGORY_ORDER
   .map((c) => ({ cat: c, rows: rows.value.filter((r) => categoryOf(r) === c) }))
   .filter((g) => g.rows.length > 0));
-/** 分类下拉选项（计数恒按全量能力区）；选中具体分类时不再分段 */
+/** 分类下拉选项（计数恒按全量能力区）；选中具体分类时不分段 */
 const catOptions = computed(() => [
   { value: 'all', label: '全部分类 ' + props.capability.length },
   ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABELS[c] + ' ' + props.capability.filter((r) => categoryOf(r) === c).length, icon: CATEGORY_ICONS[c] })),

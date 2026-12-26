@@ -1,10 +1,10 @@
 // ============================================================
-// ac-edit-core/src/apply.ts —— 编辑应用（src edit 原样继承，路径解析外置）
+// ac-edit-core/src/apply.ts —— 编辑应用（路径解析外置）
 //
-// 2026-08-20 src 收敛后的形态：old_string/new_string 文本匹配单一形态。
-// 与 src executor 的差异：不含 AgentConfig/resolveSafePath——
+// old_string/new_string 文本匹配单一形态。
+// 与 executor 的差异：不含 AgentConfig/resolveSafePath——
 // 沙箱路径解析归调用方（ac-fs-tools 先解析再进本管线，
-// 解除 src toolkit→agent-config 依赖倒挂，地图 §3.4）。
+// 解除 toolkit→agent-config 依赖倒挂）。
 // ============================================================
 
 import { countOccurrencesByLevel, fuzzyFindText, normalizeForFuzzyMatch } from './fuzzy-match.ts';
@@ -13,14 +13,14 @@ import type { AppliedEditsResult, EditMatchLevel, EditPosition, FuzzyMatchResult
 /**
  * 对归一化后的内容执行多个精确替换。
  *
- * 验证规则（P0 匹配语义收口，事故背景 docs/design/archive/ops/edit-tool-incident-report.md）：
+ * 验证规则（事故背景见 docs/design/archive/ops/edit-tool-incident-report.md）：
  *   1. oldText 不能为空；oldText === newText 时拒绝（无变化的编辑没有任何
  *      效果，只会白白写盘、拍快照、碰 mtime——多半是模型笔误，写错一侧了）
  *   2. 仅 Level 0/1 可落编辑（Level 1 = NFKC + trimEnd + 引号/破折号归一化，
  *      覆盖 Unicode 噪声主场景）；Level 2（trim 行首空白）只定位不替换——
  *      行首缩进是代码语义的一部分，trim 归一化在重复文本文件里错位率过高
- *   3. 唯一性按**实际生效级别**计数（cr-1683）：精确命中要求精确文本全文件唯一，
- *      归一化命中要求归一化文本唯一。精确唯一即落点确定——不再因更宽松级别下
+ *   3. 唯一性按**实际生效级别**计数：精确命中要求精确文本全文件唯一，
+ *      归一化命中要求归一化文本唯一。精确唯一即落点确定——不因更宽松级别下
  *      与别处趋同而误拒（分隔注释、`});`、仅缩进不同的孪生块是高发误拒形态）
  *   4. 多个 edit 的匹配范围不能重叠
  *
@@ -70,8 +70,8 @@ export function applyEditsToNormalizedContent(
         `在 "${filePath}" 中未找到 old_string（精确与归一化匹配均未命中）。` +
           `\n未找到的文本："""\n${edit.oldText.slice(0, 300)}"""` +
           (edit.oldText.length > 300 ? '\n...（已截断）' : '') +
-          // cr-2020：转义形态让换行 / 首尾空白可见——三引号块里尾换行肉眼不可见，
-          // 曾把「尾部多一个换行」的失配误判成匹配逻辑问题
+          // 转义形态让换行 / 首尾空白可见——三引号块里尾换行肉眼不可见，
+          // 失配易被误判成匹配逻辑问题
           `\n转义形态（换行 / 首尾空白可见）：${JSON.stringify(edit.oldText.slice(0, 120))}${edit.oldText.length > 120 ? '…' : ''}` +
           (hint !== '' ? `\n${hint}` : '') +
           `\n恢复建议：用 read 重新读取该文件当前内容，从输出原样复制目标段落（连续编辑同一文件时，上一次编辑的产物 ≠ 记忆中的文本，old_string 必须重新 read 获取）。`,
@@ -79,7 +79,7 @@ export function applyEditsToNormalizedContent(
     }
 
     // 3. Level 2 只定位不替换：行首缩进是代码语义的一部分，trim 归一化
-    //    在重复文本场景下错位率过高（事故第 5 次 edit 即此路径静默错位）
+    //    在重复文本场景下错位率过高（静默错位）
     if (matchResult.fuzzyLevel === 2) {
       throw new Error(
         `编辑被拒绝：old_string 与文件内容仅在不区分行首缩进的归一化后匹配（fuzzy level 2），不允许模糊替换。` +
@@ -89,7 +89,7 @@ export function applyEditsToNormalizedContent(
       );
     }
 
-    // 4. 唯一性校验按实际生效级别（cr-1683）：fuzzyLevel 0 查精确计数、
+    // 4. 唯一性校验按实际生效级别：fuzzyLevel 0 查精确计数、
     //    fuzzyLevel 1 查归一化计数。更宽松级别下的趋同不影响落点——命中文本在
     //    该级别全文件唯一，替换位置就是确定的。
     const { exactCount, strictCount, lenientCount } = countOccurrencesByLevel(normalizedContent, edit.oldText);
@@ -161,14 +161,14 @@ function clipLine(line: string): string {
 }
 
 /**
- * 失配定位线索（2026-09-21 画像 Ⓑ.3 / 09-20 ③号）：⓪ 首尾空白差异（cr-2020）→
+ * 失配定位线索：⓪ 首尾空白差异→
  * ① old_string 的行在文件里找全等行（首 5 行候选）→「old_string 第 N 行与文件第
  * M 行一致，失配在附近其他行」；② 找不到全等再按归一化包含找最接近行。一行线索顶十次盲试。
  */
 function nearestLineHint(content: string, oldText: string): string {
-  // ⓪ 尾部换行/空白差异（cr-2020）：old_string 尾部多出换行或空白、trimEnd 后即可精确命中。
+  // ⓪ 尾部换行/空白差异：old_string 尾部多出换行或空白、trimEnd 后即可精确命中。
   //    必须先于 ①② 给出——② 把 needle trim 后做包含匹配，会把这形态报成「细微差异」，
-  //    排查方向被引错（实拍 cr-2019：尾多一个换行，两次改写 old_string 都没看出原因）。
+  //    排查方向被引错（尾多一个换行，两次改写 old_string 都没看出原因）。
   //    首部空白差异到不了这里——Level 2（逐行 trim）会先命中并以「不允许模糊替换」拒绝。
   const endTrimmed = oldText.trimEnd();
   const endAt = content.indexOf(endTrimmed);

@@ -1,5 +1,5 @@
 // ============================================================
-// workspace-files.test.ts —— 工作区文件面纯函数（cr-676）
+// workspace-files.test.ts —— 工作区文件面纯函数
 // 主线 ac-workspace 同语义：树基准三级优先序 / 读面两段定位 / 上传内容寻址。
 // 数据根自指 sandbox/（数据根隔离红线）。
 // ============================================================
@@ -31,7 +31,7 @@ beforeEach(() => {
   fs.rmSync(WS, { recursive: true, force: true });
   fs.mkdirSync(path.join(ROOT, 'files', 'neko'), { recursive: true });
   fs.mkdirSync(path.join(WS, 'src'), { recursive: true });
-  writeAgentConfig(ROOT, { id: 'neko', name: 'neko' }); // cr-1036 批3：v3 写口
+  writeAgentConfig(ROOT, { id: 'neko', name: 'neko' }); // v3 写口
   writeAgentConfig(ROOT, { id: '__standard__' });
   writeJson(path.join(ROOT, 'workspaces.json'), [
     { id: 'ws-1', name: '演示', path: path.resolve(WS), createdAt: '', updatedAt: '' },
@@ -54,13 +54,13 @@ describe('树基准（会话挂载工作区 > Agent 级基准 > 数据根）', (
     expect(workspaceTreeBase(ROOT, { conversationId: 'conv-a' })).toEqual({ dir: path.resolve(WS), label: '演示' });
     expect(workspaceTreeBase(ROOT, { agentId: 'neko' })).toEqual({ dir: path.resolve(ROOT, 'files', 'neko'), label: 'Agent/neko' });
     expect(conversationWorkspaceRoot(ROOT, 'conv-a')).toBe(path.resolve(WS));
-    // 预设 Agent 无专用空间 → 数据根兜底（词形判定单源——cr-880）
+    // 预设 Agent 无专用空间 → 数据根兜底（词形判定单源）
     expect(workspaceTreeBase(ROOT, { agentId: '__standard__' })).toEqual({ dir: path.resolve(ROOT), label: '' });
     expect(agentWorkdirOf(ROOT, '__standard__')).toBeUndefined();
     expect(workspaceTreeBase(ROOT)).toEqual({ dir: path.resolve(ROOT), label: '' });
   });
 
-  it('cr-1203 全局层 security.workdir（config.json 顶层 settings）生效；死键 agents.settings 不得生效', () => {
+  it('全局层 security.workdir（config.json 顶层 settings）生效；死键 agents.settings 不得生效', () => {
     fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify({
       settings: { security: { workdir: path.resolve(WS) } },
       agents: { settings: { security: { workdir: 'Z:/dead-key' } } }, // 死键形态——不得生效
@@ -70,7 +70,7 @@ describe('树基准（会话挂载工作区 > Agent 级基准 > 数据根）', (
   });
 
   it('显式 settings[security].workdir 最优先；损坏/缺席登记表按未挂载降级', () => {
-    writeAgentConfig(ROOT, { // cr-1036 批3：v3 写口（settings 拆 security 单元）
+    writeAgentConfig(ROOT, { // v3 写口（settings 拆 security 单元）
       id: 'tester',
       settings: { security: { workdir: path.resolve(WS) } },
     });
@@ -80,10 +80,10 @@ describe('树基准（会话挂载工作区 > Agent 级基准 > 数据根）', (
   });
 });
 
-// cr-1974：会话快照 workdir 层——agents/<agentId>/sessions/<cid>/session.json 的 workdir（同壳
+// 会话快照 workdir 层——agents/<agentId>/sessions/<cid>/session.json 的 workdir（同壳
 // spawn 写父挂载根 / 跨壳任务会话随首信封 meta 落盘）接进树基准与读面基准（同源）；
 // 层序：挂载 > 快照 > Agent 级基准 > 数据根。
-describe('cr-1974 会话快照 workdir 层（树基准 + 读面基准）', () => {
+describe('会话快照 workdir 层（树基准 + 读面基准）', () => {
   const SNAP = path.join('sandbox', 'test-ws-files-snap-' + process.pid);
   const seedSnapshot = (agentId: string, cid: string, snap: unknown): void => {
     const dir = path.join(ROOT, 'agents', agentId, 'sessions', cid);

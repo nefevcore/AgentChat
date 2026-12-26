@@ -1,5 +1,5 @@
 // ============================================================
-// 宿主 plugin-registry 行单测（cr-543）：装载裁决（install = 授权动作 →
+// 宿主 plugin-registry 行单测：装载裁决（install = 授权动作 →
 // installed 登记 + 行集现算视图）+ 熔断闸门（壳侧回报 → 行集剔除）+
 // 行集偏好急救 + staging 人审链路。数据根恒 sandbox（红线）。
 // ============================================================
@@ -105,7 +105,7 @@ describe('宿主 plugin-registry 行（装载裁决 + 编排）', () => {
   it('staging 人审全链：stage → 暂存清单/只读代理 → approve → 安装态 + 插件行集物化', async () => {
     const h = await boot();
     try {
-      const dir = makePluginDir('demo-plugin', [{ id: 'demo-tools', tools: ['demo_hello'], description: '演示工具行' }]); // tools 声明容忍忽略（cr-1022 批2 派生词退役）
+      const dir = makePluginDir('demo-plugin', [{ id: 'demo-tools', tools: ['demo_hello'], description: '演示工具行' }]); // tools 声明容忍忽略（不属于行条目字段）
       const staging = await h.registry.stage(dir, 'user');
       expect(staging.manifest.name).toBe('demo-plugin');
       expect(h.registry.stagingRecords().map((r) => r.id)).toEqual([staging.id]);
@@ -125,7 +125,7 @@ describe('宿主 plugin-registry 行（装载裁决 + 编排）', () => {
         description: '演示工具行',
         path: path.join(path.resolve(ROOT), 'plugins', 'demo-plugin'),
       }]);
-      // 行集现算视图与回执一致（cr-1001 镜像退役——纯现算，无文件物化）
+      // 行集现算视图与回执一致（纯现算，无文件物化）
       expect(h.registry.pluginRows().rows).toEqual(approved.rows);
       // 装载裁决：已安装可装；未安装不可装（fail-closed）
       expect(h.registry.canLoad('demo-plugin')).toBe(true);
@@ -245,7 +245,7 @@ describe('宿主 plugin-registry 行（装载裁决 + 编排）', () => {
         state: string; restartRequired: boolean; rows: Array<{ id: string; disabled: boolean }>;
       };
       expect(set.state).toBe('written');
-      // 恒冷生效（〈patch 机制退役〉——无热通道）
+      // 恒冷生效——无热通道
       expect(set.restartRequired).toBe(true);
       expect(set.rows.find((row) => row.id === 'backup')?.disabled).toBe(true);
       const health = await h.web.call('plugin/load-health') as { disabled: Record<string, unknown> };
@@ -258,7 +258,7 @@ describe('宿主 plugin-registry 行（装载裁决 + 编排）', () => {
   });
 });
 
-describe('v2 统一安装器换轨（cr-903 批2 切片四）', () => {
+describe('v2 统一安装器 installFromDir（安装/卸载）', () => {
   it('installFromDir：installed.yml 登记 + 回执带生效轴；healthz 对账零 issue；卸载对称', async () => {
     const h = await boot();
     try {
@@ -288,7 +288,7 @@ describe('v2 统一安装器换轨（cr-903 批2 切片四）', () => {
   });
 });
 
-describe('基座装配视图面（cr-1682：行目录字段透出 + 用户层读写）', () => {
+describe('基座装配视图面（行目录字段透出 + 用户层读写）', () => {
   /** 出厂目录换成带 shell 双区行的样本（目录在 boot 后改写——base/catalog 现读） */
   function writeRichCatalog(): void {
     fs.writeFileSync(path.join(ROOT, 'row-catalog.json'), JSON.stringify({

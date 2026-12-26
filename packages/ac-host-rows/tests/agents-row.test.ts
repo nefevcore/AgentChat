@@ -1,5 +1,5 @@
 // ============================================================
-// 宿主 agents 行单测（cr-540）：身份编辑面唯一写口——配置轴原子写 +
+// 宿主 agents 行单测：身份编辑面唯一写口——配置轴原子写 +
 // entries/ 机制数据 + 文档 + 头像 + 模板创建（skip-if-present / preset 剥除）
 // + transient 合成不落盘 + 词法闸 fail-loud。数据根恒 sandbox。
 // ============================================================
@@ -34,7 +34,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       h.agents.saveAgent({ id: 'beta', model: 'mock' });
       expect(h.agents.agentIds()).toEqual(['alpha', 'beta']);
       expect(h.agents.getAgent('alpha')?.name).toBe('甲');
-      // 落盘布局单源：agent.patch.yml（cr-918 patch 主写；无临时文件残留）
+      // 落盘布局单源：agent.patch.yml（patch 主写；无临时文件残留）
       const dir = path.join(ROOT, 'agents', 'alpha');
       expect(fs.existsSync(path.join(dir, 'agent.patch.yml'))).toBe(true);
       expect(h.agents.getAgent('alpha')?.model).toBe('mock');
@@ -53,7 +53,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
     }
   });
 
-  it('cr-1729 removeUnit：删设置单元文件（saveAgent 只写不删的删除半边）；缺席 = 无操作', async () => {
+  it('removeUnit：删设置单元文件（saveAgent 只写不删的删除半边）；缺席 = 无操作', async () => {
     const h = await boot(null);
     try {
       h.agents.saveAgent({ id: 'alpha', model: 'mock', settings: { 'permission-gate': { onAsk: 'allow' }, memory: { enabled: true } } });
@@ -69,7 +69,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
     }
   });
 
-  it('cr-1586 get 契约面：设置读取器在宿主 agents 面上取 Agent 层（此前缺此方法 → 宿主进程内 TypeError）', async () => {
+  it('get 契约面：设置读取器在宿主 agents 面上取 Agent 层（缺此方法 → 宿主进程内 TypeError）', async () => {
     const h = await boot(null);
     try {
       h.agents.saveAgent({ id: 'alpha', model: 'mock', settings: { inbound: { enabled: false }, timers: { timezone: 'Agent TZ' } } });
@@ -85,7 +85,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       expect(r.unit('absent')).toBeUndefined();
       expect(settingLayers(h.ctx, { agentId: 'ghost' }).unit('inbound')).toBeUndefined();
       expect(r.chain('timers', 'timezone')).toEqual([
-        { layer: '工作区设置（? 挂载工作区 settings.timers.timezone）', value: undefined }, // cr-1803：宿主树无 workspace 行 = 层空
+        { layer: '工作区设置（? 挂载工作区 settings.timers.timezone）', value: undefined }, // 宿主树无 workspace 行 = 层空
         { layer: 'Agent 设置（agents/alpha/timers.json）', value: 'Agent TZ' },
         { layer: '全局 config（config.json settings.timers.timezone）', value: undefined },
       ]);
@@ -145,7 +145,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
     }
   });
 
-  it('cr-1739 生效头像：预设 id 无活体 → 回落模板自带；活体盖过模板；删除只删活体', async () => {
+  it('生效头像：预设 id 无活体 → 回落模板自带；活体盖过模板；删除只删活体', async () => {
     const h = await boot();
     try {
       const tplAvatar = listTemplates().find((t) => t.id === 'standard')!.avatar!;
@@ -153,7 +153,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       expect(h.agents.avatarPath('__standard__')).toBe(tplAvatar);
       expect(fs.existsSync(path.join(ROOT, 'agents', '__standard__'))).toBe(false);
       expect(avatarFieldsOf(ROOT, '__standard__', TEMPLATE_DIR)).toEqual({ hasAvatar: true, avatarVersion: expect.stringMatching(/^\d+:\d+$/) });
-      // 普通身份不回落（非预设词形）；退役预设（模板缺席）亦无
+      // 普通身份不回落（非预设词形）；模板缺席的预设 id 亦无
       h.agents.saveAgent({ id: 'alpha', model: 'mock' });
       expect(h.agents.avatarPath('alpha')).toBeUndefined();
       expect(h.agents.avatarPath('__retired__')).toBeUndefined();
@@ -172,7 +172,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
     }
   });
 
-  it('cr-1739 模板面不可用（行缺席形态）：预设头像不回落', async () => {
+  it('模板面不可用（行缺席形态）：预设头像不回落', async () => {
     const h = await boot(null);
     try {
       expect(h.agents.avatarPath('__standard__')).toBeUndefined();
@@ -187,7 +187,7 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
     try {
       const created = h.agents.createFromTemplate('standard', 'helper');
       expect(created.id).toBe('helper');
-      expect('preset' in created).toBe(false); // 创建物是真实身份（cr-880：字段退役，词形判类属）
+      expect('preset' in created).toBe(false); // 创建物是真实身份（无 preset 字段；类属按 id 词形判定）
       expect(created.name).toBe('标准模式');
       expect('preset' in h.agents.getAgent('helper')!).toBe(false);
       // 用户改过之后重入：不覆盖（幂等 skip-if-present）
@@ -200,11 +200,11 @@ describe('宿主 agents 编辑面（身份文集唯一写口）', () => {
       expect(overridden.provider).toBe('p1');
       expect(overridden.rows).toEqual(created.rows);
       expect(() => h.agents.createFromTemplate('nope', 'x')).toThrow(/模板不存在/);
-      // cr-810：模板自带文档随物化落地（skip-if-present——用户编辑优先）
+      // 模板自带文档随物化落地（skip-if-present——用户编辑优先）
       const guide = h.agents.createFromTemplate('creator', 'plug-dev');
       expect(guide.settings?.['persona']).toEqual({ file: 'AGENTS.md' });
       expect(h.agents.readDoc('plug-dev', 'AGENTS.md')).toContain('load_skill');
-      // cr-879：模板自带技能落地 files/<id>/skills/（skip-if-present 同语义）
+      // 模板自带技能落地 files/<id>/skills/（skip-if-present 同语义）
       const skillFile = path.join(ROOT, 'files', 'plug-dev', 'skills', 'plugin-dev', 'SKILL.md');
       expect(fs.readFileSync(skillFile, 'utf-8')).toContain('name: plugin-dev');
       fs.writeFileSync(skillFile, '# 我的定制技能\n', 'utf-8');

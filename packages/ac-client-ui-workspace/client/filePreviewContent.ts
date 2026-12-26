@@ -1,7 +1,6 @@
 // ============================================================
 // client/filePreviewContent.ts —— 文件预览内容逻辑 composable
-//（P1 aux 预览选区：自 FilePreviewModal 抽出共用，单一逻辑源；cr-30 起
-//  Modal 形态退役——仅多 tab 面板 pane 消费，窄屏由 AuxSidebarHost Sheet 承载）
+//（aux 预览选区唯一逻辑源：多 tab 面板 pane 消费，窄屏由 AuxSidebarHost Sheet 承载）
 //
 // 职责：按 filePath 自取数（候选路径 fallback files/<agentId>/）+
 //   类型分派（HTML/图片/Markdown/代码）+ 高亮/渲染计算。
@@ -132,7 +131,7 @@ export function resolveViewKind(
 /**
  * 单个文件预览的自取数内容逻辑。
  * @param filePath 文件路径（ref——pane 的 key 路径；一个 pane 生命周期内不变）
- * @param context 读面推导上下文（agentId/conversationId——M32：服务端按
+ * @param context 读面推导上下文（agentId/conversationId：服务端按
  *   会话挂载工作区 > Agent 沙箱基准定位相对引用；404 后回落本地
  *   files/<agentId>/ 前缀猜测）
  * @param enabled 加载门（pane 显隐/面板开合时控制——false 期间不发起请求）
@@ -206,7 +205,7 @@ export function useFilePreviewContent(
   // 渲染源（@vue-office 三组件的 string src 一律按 URL 取数〔excel 侧 XHR、
   // docx 侧 fetch——base64 串会被当 URL 请求〕，故传链不传 base64 载荷；组件经
   // 同源 raw 端点拉字节流，天然命中 HTTP 缓存）+ HTML「在新窗口打开」同链
-  //（cr-1867 前只带 path，工作区推导命中的相对路径在新窗口 404）。
+  //（只带 path 时，工作区推导命中的相对路径在新窗口 404）。
   // path 取数据根命中回显的请求形路径（displayPath），取数前回落请求路径。
   const rawUrl = computed(() => {
     const ctx = context();
@@ -215,7 +214,7 @@ export function useFilePreviewContent(
   const officeSrc = computed(() => (fileData.value ? rawUrl.value : ''));
 
   // 代码高亮 → 逐行 HTML（wrap 态行号跟随的前提：行号/代码同行渲染，每行一段
-  // 高亮 HTML；跨行标签平衡 + 语言补齐后重算归 renderer highlightLinesOf 单源，cr-1832）
+  // 高亮 HTML；跨行标签平衡 + 语言补齐后重算归 renderer highlightLinesOf 单源）
   const highlightedLines = computed<string[]>(() => {
     const d = fileData.value;
     if (!d || d.binary || isHtml.value || isImage.value) return [];
@@ -260,7 +259,7 @@ export function useFilePreviewContent(
     return lines;
   });
 
-  // 文件大小格式化（kit formatFileSize 并源——cr-1867 前本地重写一份）
+  // 文件大小格式化（kit formatFileSize 单源）
   const sizeDisplay = computed(() => (fileData.value ? formatFileSize(fileData.value.size) : ''));
 
   // 加载文件（请求序号守卫：pane 内 filePath 不变，守卫在 enabled
@@ -274,7 +273,7 @@ export function useFilePreviewContent(
     error.value = '';
     fileData.value = null;
     // 候选路径：原路径（带 context——服务端数据根未命中时按会话/Agent
-    // 工作区基准推导，M32）；404 且未带 files/ 前缀时本地回落
+    // 工作区基准推导）；404 且未带 files/ 前缀时本地回落
     // files/<agentId>/<p>（Agent 回复常写 note/xxx.md 之类相对路径）。
     // 预设/虚拟 ID（__standard__ 等）不参与回落——预设无 files 桶，
     // 猜测请求恒 404，只会在控制台刷错误。

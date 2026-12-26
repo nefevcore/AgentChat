@@ -1,17 +1,14 @@
 <script setup lang="ts">
 // ============================================================
-// PluginLibraryPane.vue —— 插件市场（cr-1681 按原型二「基座装配 · 插件市场」
-// 节点重写：发现 / 已安装 / 待审三页签；cr-1743 标题与左树节点同名、
-// 页头一行化 + 长说明收进 ⓘ 折叠、脚注删除）
+// PluginLibraryPane.vue —— 插件市场（发现 / 已安装 / 待审三页签；标题与左树节点同名）
 //   「发现」—— 市场（npm / github）入口：当前留空面板，接入后续补充
 //     （数据面 marketSearch / marketStage 契约在 pluginApi，接入时直连）
 //   「已安装」—— 安装记录包卡（版本 / 来源锚定 / 权限 / 供给面 / 健康对账
 //     徽章）+ 详情抽屉 + 卸载；健康异常（熔断 / 登记断裂 / 物化缺席）行内呈现
 //   「待审」—— 暂存记录（申请者 / 申请权限 / 内容哈希）→ 审查文件与授予
 //     （StagingReviewModal 人审）/ 拒绝
-// 退场（裁决：待基座装配视图回归后再接入）：原「插件目录」（宿主行强制停用 /
-//   急救还原）与「插件配置」（内置行软停用 / 工具 / 事件视图）两页签——
-//   数据面契约仍住 pluginApi（rows/* · dep-graph · events/*）
+// 数据面契约仍住 pluginApi（rows/* · dep-graph · events/*）：行目录与插件配置两
+// 页签不在视图侧，由基座装配视图直连这些契约。
 // ============================================================
 import { computed, ref } from 'vue';
 import type { PluginPermissionsView } from 'ac-client-ui-settings/client/api';
@@ -39,7 +36,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: 'refresh'): void }>();
 
-// rpc 契约面（M29 P1-3a：pluginApi rpc 必传——宿主 'rpc' 服务早退守卫）
+// rpc 契约面（pluginApi rpc 必传——宿主 'rpc' 服务早退守卫）
 const rpc = useClientContext()?.rpc ?? null;
 
 const tab = ref<'discover' | 'installed' | 'pending'>('installed');
@@ -163,7 +160,7 @@ function reviewFromDetail(): void {
   if (pkg) reviewRecord.value = pkg;
 }
 
-/** 永久卸载（移出安装态 + 旧版本进 .backup + installed.yml 撤销——壳重启后行不再装载） */
+/** 永久卸载（移出安装态 + 旧版本进 .backup + installed.yml 撤销——壳重启后行不装载） */
 async function uninstall(pkg: InstalledPkg): Promise<void> {
   const name = pkg.manifest.name;
   const ok = await confirmRef.value?.ask({
@@ -372,7 +369,7 @@ function onReviewDone(kind: 'approved' | 'rejected'): void {
       </div>
     </Sheet>
 
-    <!-- 暂存人审弹窗（M23 组件复用：只读文件树 / 哈希 / 权限快照 / 来源锚定） -->
+    <!-- 暂存人审弹窗（只读文件树 / 哈希 / 权限快照 / 来源锚定） -->
     <StagingReviewModal :record="reviewRecord" :permissions="permissions" @close="reviewRecord = null" @done="onReviewDone" />
     <ConfirmDialog ref="confirmRef" />
   </div>

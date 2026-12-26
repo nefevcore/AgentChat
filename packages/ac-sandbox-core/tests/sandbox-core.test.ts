@@ -79,7 +79,7 @@ describe('沙箱路径解析器', () => {
   });
 });
 
-describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-363 三姊妹并源）', () => {
+describe('工具行基线双黑名单装配工厂（createDenyListsFactory）', () => {
   const mkSource = (root: string | undefined, security: unknown = undefined) => ({
     workspaceOf: () => (root === undefined ? undefined : ({ root })),
     agentsOf: () =>
@@ -99,12 +99,12 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     expect(d.readDeny).toContain('**/*.kdbx'); // 行配置追加项
   });
 
-  it('cr-1096：词表对齐数据分层第二层——meta/credentials/index/outbox/.runtime 全锚定，sessions 旧锚点已并入 meta', () => {
+  it('词表对齐数据分层第二层——meta/credentials/index/outbox/.runtime 全锚定，sessions 旧锚点已并入 meta', () => {
     const denyOf = createDenyListsFactory({}, mkSource('C:/data'));
     const d = denyOf({ agentId: 'a1' });
-    // 第二层用户域源数据整树 + 派生面（data-root-layers §二）
+    // 第二层用户域源数据整树 + 派生面
     expect(d.accessDeny).toContain(path.join('C:/data', 'meta'));
-    // cr-1165：source 物化面入双禁表（读 = 绕过视图 ACL；写 = 投喂触发层）
+    // source 物化面入双禁表（读 = 绕过视图 ACL；写 = 投喂触发层）
     expect(d.accessDeny).toContain(path.join('C:/data', 'exports'));
     expect(d.accessDeny).toContain(path.join('C:/data', 'credentials'));
     expect(d.accessDeny).toContain(path.join('C:/data', 'index'));
@@ -112,12 +112,12 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     expect(d.accessDeny).toContain(path.join('C:/data', '.runtime'));
     // 真值账本仍在根级
     expect(d.accessDeny).toContain(path.join('C:/data', 'agents'));
-    // 真实攻击路径（修复前可直读/直写）：approval 会话键 / 定时器 / 配对身份
+    // meta/ 下敏感面：approval 会话键 / 定时器 / 配对身份
     expect(isDeniedPath(d.accessDeny, path.join('C:/data', 'meta', 'conv-settings', 'sid.json'))).toBe(true);
     expect(isDeniedPath(d.accessDeny, path.join('C:/data', 'meta', 'sessions', 'sid.json'))).toBe(true);
     expect(isDeniedPath(d.accessDeny, path.join('C:/data', 'meta', 'timer', 'state.json'))).toBe(true);
     expect(isDeniedPath(d.accessDeny, path.join('C:/data', 'meta', 'remote', 'pair.json'))).toBe(true);
-    // 死锚点清理：sessions 不再单独出现在词表（已由 meta 前缀覆盖）
+    // sessions 不在词表单独出现（由 meta 前缀覆盖）
     expect(d.accessDeny).not.toContain(path.join('C:/data', 'sessions'));
   });
 
@@ -136,18 +136,18 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     denyOf({ agentId: 'x' });
     expect(fired).toBe(1);
     const d = denyOf({});
-    expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json', 'D:/only']); // 系统部分缺失（best-effort）；恒禁保底（cr-1217；shares.json cr-1654）
+    expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json', 'D:/only']); // 系统部分缺失（best-effort）；恒禁保底
     expect(d.readDeny).toEqual([...DEFAULT_READ_DENY]);
   });
 
-  it('cr-1097：AGENTCHAT_DEV_MODE=1 时 accessDeny 仅含追加项（默认表解除）；readDeny 照常全量（凭据机密不随 dev 解锁）', async () => {
+  it('AGENTCHAT_DEV_MODE=1 时 accessDeny 仅含追加项（默认表解除）；readDeny 照常全量（凭据机密不随 dev 解锁）', async () => {
     process.env.AGENTCHAT_DEV_MODE = '1';
     try {
       vi.resetModules();
       const { createDenyListsFactory: factoryOf, isDeniedPath: deniedOf, accessDenyPatterns: patternsOf } = await import('../src/paths.ts');
       const denyOf = factoryOf({ accessDenyPaths: ['D:/explicit'] }, mkSource('C:/data'));
       const d = denyOf({ agentId: 'a1' });
-      // 默认表解除：仅追加项 + 授权工件恒禁（cr-1217 面2 不随 dev 解；恒禁前置）
+      // 默认表解除：仅追加项 + 授权工件恒禁（不随 dev 解；恒禁前置）
       expect(d.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json', 'D:/explicit']);
       expect(deniedOf(d.accessDeny, path.join('C:/data', 'meta', 'sessions', 'sid.json'))).toBe(false);
       expect(deniedOf(d.accessDeny, path.join('C:/data', 'agents', 'a1', 'messages.jsonl'))).toBe(false);
@@ -169,22 +169,22 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     expect(() => denyOf({})).not.toThrow();
   });
 
-  it('cr-1217 面2：授权工件恒禁——dev 模式/无 workspace 亦不解除（ISSUE-20 自签事故）', async () => {
+  it('授权工件恒禁——dev 模式/无 workspace 亦不解除', async () => {
     // 生产态（默认表在）
     const denyOf = createDenyListsFactory({}, mkSource('C:/data'));
     const d = denyOf({ agentId: 'a1' });
     expect(isDeniedPath(d.accessDeny, path.join('C:/data', 'agents', 'a1', 'permission-gate.json'))).toBe(true);
     expect(isDeniedPath(d.accessDeny, path.join('C:/data', 'agents', 'a1', 'auth.json'))).toBe(true);
     expect(isDeniedPath(d.accessDeny, path.join('C:/anywhere', 'permission-gate.json'))).toBe(true); // 任意层级
-    // dev 模式：系统域默认表解除，授权工件恒禁不随解（与凭据面同拍——cr-1097）
+    // dev 模式：系统域默认表解除，授权工件恒禁不随解（与凭据面同拍）
     process.env.AGENTCHAT_DEV_MODE = '1';
     try {
       vi.resetModules();
       const { createDenyListsFactory: factoryOf, isDeniedPath: deniedOf } = await import('../src/paths.ts');
       const devD = factoryOf({}, mkSource('C:/data'))({ agentId: 'a1' });
-      expect(devD.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json']); // 默认表解除仅剩恒禁（含 cr-1654 shares.json）
+      expect(devD.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json']); // 默认表解除仅剩恒禁（含 shares.json）
       expect(deniedOf(devD.accessDeny, path.join('C:/data', 'agents', 'a1', 'permission-gate.json'))).toBe(true);
-      // workspace 缺失降级：追加项 only 的旧形态不再——恒禁表保底
+      // workspace 缺失降级：追加项之外恒禁表保底
       const degraded = factoryOf({}, mkSource(undefined))({ agentId: 'a1' });
       expect(degraded.accessDeny).toEqual(['**/permission-gate.json', '**/auth.json', '**/shares.json']);
     } finally {
@@ -193,7 +193,7 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     }
   });
 
-  it('cr-1166：source 视图白名单——授权目录前缀产出，未授权/无 workspace 为空', () => {
+  it('source 视图白名单——授权目录前缀产出，未授权/无 workspace 为空', () => {
     const src = mkSource('C:/data');
     const withGrant = createDenyListsFactory({}, { ...src, sourceViewsOf: (id: string) => (id === 'a1' ? ['fs/docs', 'wechat/news'] : []) });
     expect(withGrant({ agentId: 'a1' }).sourceAllowed).toEqual([
@@ -203,7 +203,7 @@ describe('工具行基线双黑名单装配工厂（createDenyListsFactory，cr-
     // 未授权 agent / 无执行身份 → 空（exports 双禁全量生效）
     expect(withGrant({ agentId: 'a2' }).sourceAllowed).toEqual([]);
     expect(withGrant({}).sourceAllowed).toEqual([]);
-    // 装配面不提供 sourceViewsOf（旧三姊妹形态）→ 空，不炸
+    // 装配面不提供 sourceViewsOf → 空，不炸
     expect(createDenyListsFactory({}, src)({ agentId: 'a1' }).sourceAllowed).toEqual([]);
   });
 });
@@ -245,7 +245,7 @@ describe('per-Agent 沙箱解析缓存（createAgentSandboxCache）', () => {
     expect(nekoBoth.resolve('a.txt')).toBe(path.resolve(AGENT_DIR, 'a.txt'));
   });
 
-  it('源未实现 sandboxAllowedPaths（可选面）→ 无附加授予根，行为与旧版一致', () => {
+  it('源未实现 sandboxAllowedPaths（可选面）→ 无附加授予根，基准不变', () => {
     const legacy = createAgentSandboxCache(
       { workdir: WS_BASE },
       () => ({ sandboxWorkdir: () => undefined }),
@@ -267,7 +267,7 @@ describe('per-Agent 沙箱解析缓存（createAgentSandboxCache）', () => {
     };
     const sandboxOf = createAgentSandboxCache({ workdir: WS_BASE }, () => ws);
 
-    // 挂载工作区的会话：基准 = 工作区根——相对路径锚工作区（不再落
+    // 挂载工作区的会话：基准 = 工作区根——相对路径锚工作区（而非
     // Agent 专用空间）、工作区内绝对路径放行（ToolCall.conversationId 透传）
     const inSession = sandboxOf({ agentId: 'neko', conversationId: 'sid-a' });
     expect(inSession.workdir).toBe(path.resolve(GRANT_A));
@@ -297,7 +297,7 @@ describe('per-Agent 沙箱解析缓存（createAgentSandboxCache）', () => {
     // 黑名单仍优先于并根（专用空间内敏感文件照拦）
     expect(() => sandboxOf({ agentId: 'neko' }).resolve(path.join(AGENT_DIR, '.env'))).toThrow(/敏感文件黑名单/);
 
-    // 基准与专用空间相等（常规/预设 Agent）→ 不扩面（缓存键与旧版同形）
+    // 基准与专用空间相等（常规/预设 Agent）→ 不扩面（缓存键不变）
     const aligned = createAgentSandboxCache({ workdir: WS_BASE }, () => ({
       sandboxWorkdir: () => AGENT_DIR,
       agentWorkdir: () => AGENT_DIR,
@@ -319,9 +319,9 @@ describe('per-Agent 沙箱解析缓存（createAgentSandboxCache）', () => {
   });
 });
 
-// ---- 包含判定：平台大小写惯例 + 身份回退（2026-09-05 反馈：同一文件的
-// 绝对路径词形——大小写变体/8.3/junction——被词法前缀误判越界，表现为
-// 「绝对路径访问自己工作区也被拦，连读都拦」而相对路径恒过）----
+// ---- 包含判定：平台大小写惯例 + 身份回退（同一文件的绝对路径词形——
+// 大小写变体/8.3/junction——词法前缀会误判越界，表现为「绝对路径访问
+// 自己工作区也被拦，连读都拦」而相对路径恒过）----
 describe('包含判定：平台大小写惯例 + 身份回退（别名词形同文件放行）', () => {
   it('isPathUnder 旗标语义：大小写折叠 / 根自身 / 兄弟前缀不误放', () => {
     // 词形按宿主分隔符（生产输入恒经 path.resolve——paths/bash-scan 同一前提）
@@ -422,7 +422,7 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
       expect(bashCommandViolation('Get-Content C:\\Windows\\win.ini', opts)).toMatch(/绝对路径/);
     } else {
       expect(bashCommandViolation('cat /ac-other/x.txt', opts)).toMatch(/Unix 绝对路径/);
-      // cr-1354：URL 路径段豁免——前邻 token 含 scheme://（http://x 等）时，
+      // URL 路径段豁免——前邻 token 含 scheme://（http://x 等）时，
       // 多段 /token 是 URL 尾巴（路由参数），不是文件路径访问
       // 完整 URL 本就不拦（前邻字母/数字非空白边界——规则 2 token 正则不中）
       expect(bashCommandViolation('curl http://localhost:3830/api/health', opts)).toBeNull();
@@ -446,7 +446,7 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
     expect(bashCommandViolation('curl https://example.com/api | head -5', opts)).toBeNull();
   });
 
-  it('cr-1224/ISSUE-17：引号内 -e/-c 代码载荷剥离——JS 正则字面量/除号不判路径', () => {
+  it('引号内 -e/-c 代码载荷剥离——JS 正则字面量/除号不判路径', () => {
     expect(bashCommandViolation('node -e "const s=process.stdin; if (/^>/.test(s) || /^-{3,}/.test(s)) return"', opts)).toBeNull();
     expect(bashCommandViolation("python -c 'import sys; x = len(sys.argv) / 2 if True else 0'", opts)).toBeNull();
     // 裸除号（空格分隔）不是路径形态
@@ -457,13 +457,13 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
     expect(bashCommandViolation('cat /etc/passwd', opts)).toMatch(/Unix 绝对路径/);
   });
 
-  it('cr-1257/ISSUE-31：引号内正则交替 | 不当分隔符切段——\\[ \\d \\w 转义段首不判路径', () => {
+  it('引号内正则交替 | 不当分隔符切段——\\[ \\d \\w 转义段首不判路径', () => {
     // 复现现场：切段不感知引号，正则交替切出的段以 \ 开头，归一化后
     // 恰是「段首 Unix 绝对路径」假形态 → 带交替的 Select-String 全中招
     expect(bashCommandViolation("Select-String 'a|\[b\]'", opts)).toBeNull();
     expect(bashCommandViolation("sls 'a|\d+'", opts)).toBeNull();
     expect(bashCommandViolation("grep 'a|\\\\b'", opts)).toBeNull();
-    // 引号内 | 前不带转义（b\[c\]）本就 PASS——回归防退化
+    // 引号内 | 前不带转义（b\[c\]）也 PASS——防退化
     expect(bashCommandViolation("sls 'a|b\[c\]' f.txt", opts)).toBeNull();
     // 引号外 / 正常段首路径照拦——引号感知只影响切段，不影响路径判定
     expect(bashCommandViolation("Select-String 'a|\d+' f; cat /etc/passwd", opts)).toMatch(/Unix 绝对路径/);
@@ -473,9 +473,9 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
     expect(bashCommandViolation("echo 'a|\d+' | cat /etc/passwd", opts)).toMatch(/Unix 绝对路径/);
     // 未闭合引号原文不拆——多拦侧（fail-closed）
     expect(bashCommandViolation("Select-String 'a|cat /etc/passwd", opts)).toMatch(/Unix 绝对路径/);
-    // cr-1258：引号包裹的越界路径照拦——规则 2 token 边界与规则 1/4 对齐，
+    // 引号包裹的越界路径照拦——规则 2 token 边界与规则 1/4 对齐，
     // 引号是 token 起点；token 在反斜杠归一化前的原文轨上取，正则转义形
-    // （'\d+'）在原文层无 /，天然不中（不回退 cr-1257）。
+    // （'\d+'）在原文层无 /，天然不中。
     expect(bashCommandViolation("Get-Content '/etc/passwd'", opts)).toMatch(/Unix 绝对路径/);
     expect(bashCommandViolation('Get-Content "/etc/passwd"', opts)).toMatch(/Unix 绝对路径/);
     expect(bashCommandViolation("Select-String -Path '/ws/root/a' 'a|\\d+'", opts)).toBeNull();
@@ -486,7 +486,7 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
     expect(bashCommandViolation('cat /etc/passwd', opts)).toMatch(/Unix 绝对路径/);
   });
 
-  it('Windows 开关参数豁免（2026-09-02 反馈：dir /b、date /t 被误判 Unix 绝对路径）；已知 Unix 目录不豁免', () => {
+  it('Windows 开关参数豁免（dir /b、date /t 不误判 Unix 绝对路径）；已知 Unix 目录不豁免', () => {
     // Windows 原生命令的开关：单段短 token，不是路径
     expect(bashCommandViolation('echo "bash 工具测试 OK" && dir /b', opts)).toBeNull();
     expect(bashCommandViolation('date /t', opts)).toBeNull();
@@ -508,7 +508,7 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
   });
 
   it('拒绝消息点名越界路径（不泛化成「绝对路径都被拦」）', () => {
-    // 用户实录（2026-09-05）：一条命令混两个绝对路径——根内一段 + 根外一段，
+    // 一条命令混两个绝对路径——根内一段 + 根外一段，
     // 整条被拦（fail-closed 正确），但消息必须点名越界的那条，让 Agent
     // 能只移除越界部分重试，而不是得出「绝对路径都被拦」
     if (IS_WIN) {
@@ -541,35 +541,34 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
     expect(bashCommandViolation(cmd, opts)).toMatch(/Unix 绝对路径/);
   });
 
-  it('printf 八进制转义不误判为 Unix 绝对路径（2026-09-13 CI：Unix 彩色输出被整体误拦）', () => {
+  it('printf 八进制转义不误判为 Unix 绝对路径', () => {
     // \033 归一成 /033 后恰好构成「空白后 / 开头」假路径 token——首字符数字
-    // 不落 Windows 开关豁免 → 整条命令被拦。现行防线 = 规则 2 取原文轨
-    // （cr-1258）：转义序列在原文层无 /，不构成路径 token——八进制剥离已随
-    // cr-1703 删除（Windows 路径 \03 = 分隔符 + 数字开头目录名，见源码注释）。
+    // 不落 Windows 开关豁免 → 整条命令被拦。防线 = 规则 2 取原文轨：转义
+    // 序列在原文层无 /，不构成路径 token（不做八进制剥离的缘由见源码注释）。
     expect(bashCommandViolation('printf "begin\\033[31m× fail\\033[0m end\\n"', opts)).toBeNull();
     expect(bashCommandViolation("echo -e '\\033[32mOK\\033[0m done'", opts)).toBeNull();
     // 转义序列不豁免真路径拦截
     expect(bashCommandViolation('printf "x\\033[0m"; cat /etc/passwd', opts)).toMatch(/Unix 绝对路径/);
   });
 
-  it('cr-1703：Windows「分隔符 + 数字开头目录」不被当八进制转义吃掉（\\03.lowcode / \\2024 / \\7-Zip）', ({ skip }) => {
+  it('Windows「分隔符 + 数字开头目录」不被当八进制转义吃掉（\\03.lowcode / \\2024 / \\7-Zip）', ({ skip }) => {
     if (!IS_WIN) {
       skip('反斜杠分隔符仅 win32 是路径语义');
       return;
     }
     const digitDir = path.join(WS_ROOT, '03.lowcode');
-    // 根内盘符路径：逐字参与判定，不再粘连成根外词形而误拦（用户实录：
-    // \03 被吃 → 「允许范围外的绝对路径（…\root.lowcode\…）」）
+    // 根内盘符路径：逐字参与判定，不粘连成根外词形而误拦（\03 被吃会报
+    // 「允许范围外的绝对路径（…\root.lowcode\…）」）
     expect(bashCommandViolation(`Get-Content ${digitDir}\\a.md`, opts)).toBeNull();
     expect(bashCommandViolation(`Get-Content "${digitDir}\\7zip\\x.md"`, opts)).toBeNull();
     expect(bashCommandViolation(`Get-ChildItem ${WS_ROOT}\\2024-12\\summary`, opts)).toBeNull();
     expect(bashCommandViolation(`cd ${digitDir}; ls`, opts)).toBeNull();
-    // 根外照拦，且报错点名真实路径（此前 \03 被吃 → 报错路径失真成 …\other.x\…）
+    // 根外照拦，且报错点名真实路径（\03 被吃会让报错路径失真成 …\other.x\…）
     const v = bashCommandViolation('Get-Content D:\\other\\03.x\\a.md', opts);
     expect(v).toMatch(/允许范围外的绝对路径（D:\/other\/03\.x\/a\.md）/);
     expect(v).not.toContain('other.x');
-    // 漏拦同步封死：剥离曾把 `..\04x` 粘成 `...x` 根内相对路径、
-    // 把 `D:\7-Zip` 吃散成非盘符形态（两条根外路径都不受检）
+    // 剥离会让 `..\04x` 粘成 `...x` 根内相对路径、把 `D:\7-Zip` 吃散成
+    // 非盘符形态（两条根外路径都不受检）
     expect(bashCommandViolation('Get-Content ..\\04other\\secret.txt', opts)).toMatch(/相对路径引用/);
     expect(bashCommandViolation('Get-ChildItem D:\\7-Zip\\7z.exe', opts)).toMatch(/允许范围外的绝对路径（D:\/7-Zip\/7z\.exe）/);
   });
@@ -582,8 +581,8 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
 });
 
 describe('防自杀检测（hostKillViolation）——按进程名广谱杀宿主进程拦截', () => {
-  it('事故原句（2026-09-15）：Stop-Process -Name node 清理测试进程连带杀宿主', () => {
-    // 事故实录：Agent 验证 pnpm dev 后清理 demo 进程，按名杀光所有 node
+  it('Stop-Process -Name node 清理测试进程连带杀宿主', () => {
+    // Agent 验证 pnpm dev 后清理 demo 进程，按名杀光所有 node
     const v = hostKillViolation(
       'if (!$p.HasExited) { Stop-Process -Id $p.Id -Force; Stop-Process -Name node -Force -ErrorAction SilentlyContinue }',
     );
@@ -657,7 +656,7 @@ describe('输出脱敏', () => {
   });
 });
 
-describe('isPlainRelativePath（cr-1078 risk 自评判定）', () => {
+describe('isPlainRelativePath（risk 自评判定）', () => {
   it('朴素相对路径 → true', () => {
     expect(isPlainRelativePath('a.txt')).toBe(true);
     expect(isPlainRelativePath('src/index.ts')).toBe(true);
@@ -672,7 +671,7 @@ describe('isPlainRelativePath（cr-1078 risk 自评判定）', () => {
   });
 });
 
-describe('isLowRiskCommand（cr-1078 risk 自评——A+测试构建档裁决）', () => {
+describe('isLowRiskCommand（risk 自评：只读动词 + 测试构建档）', () => {
   it('纯查看/只读 git/管道读/测试构建 → true', () => {
     expect(isLowRiskCommand('ls')).toBe(true);
     expect(isLowRiskCommand('Get-Content package.json')).toBe(true);
@@ -705,9 +704,9 @@ describe('isLowRiskCommand（cr-1078 risk 自评——A+测试构建档裁决）
   it('heredoc 出现即不收（写关联形态）', () => {
     expect(isLowRiskCommand('echo @\'\npayload > x\n\'@')).toBe(false);
   });
-  // cr-1496 只读动词补全（M-3）：纯查看 PS cmdlet——此前不在表内，无人
-  // 会话连「查看」都被拒（排障只剩 read/glob/grep，拿不到存在性/元数据）
-  it('cr-1496 补全的纯查看 cmdlet → true；带管道组合照常分段判定', () => {
+  // 纯查看 PS cmdlet（存在性/元数据/哈希/时刻）：只读表缺了它们时，
+  // 排障只剩 read/glob/grep，拿不到存在性/元数据
+  it('补全的纯查看 cmdlet → true；带管道组合照常分段判定', () => {
     expect(isLowRiskCommand('Get-Item sandbox/probe.txt')).toBe(true);
     expect(isLowRiskCommand('Test-Path .git')).toBe(true);
     expect(isLowRiskCommand('Get-Item . | Measure-Object')).toBe(true);

@@ -1,7 +1,7 @@
 // ============================================================
 // ac-edit-core/src/line-ending.ts —— BOM 与行尾处理
 //
-// 行尾政策（cr-1000）：仓库统一 LF；*.bat/*.cmd 例外保持 CRLF
+// 行尾政策：仓库统一 LF；*.bat/*.cmd 例外保持 CRLF
 //（Windows 批处理执行必需——与 .gitattributes/*.editorconfig 同款）。
 // 编辑写回 = 行尾收敛器：非例外文件被编辑一次即归一 LF。
 // ============================================================
@@ -32,7 +32,7 @@ export function normalizeToLF(content: string): string {
 
 /**
  * 写回行尾：*.bat/*.cmd 保持 CRLF（Windows 批处理执行必需），
- * 其余恒 LF——编辑即收敛（cr-1000 行尾统一）。
+ * 其余恒 LF——编辑即收敛。
  */
 export function restoreLineEndings(content: string, lineEnding: LineEnding, filePath?: string): string {
   if (lineEnding !== '\n' && filePath !== undefined && /\.(bat|cmd)$/i.test(filePath)) {
@@ -49,7 +49,7 @@ export interface RawLine {
 /**
  * 修复 CR 双写行尾损伤（\r{2,}\n → \r\n）。
  *
- * 2026-09-21 画像 Ⓑ 实锤形态：带 CRLF 的 new_string 混入 LF 匹配空间后，
+ * 成因：带 CRLF 的 new_string 混入 LF 匹配空间后，
  * 写回行尾恢复再叠一层 \r 产出 \r\r\n；后续 normalizeToLF 把 \r\r\n 拆成
  * 空行（\n\n），一次损伤放大成连环失配。读入即修（executor）+ 写回终检
  * （防御性）双向堵截。
@@ -62,7 +62,3 @@ export function repairDuplicatedCr(content: string): { fixed: string; count: num
   });
   return { fixed, count };
 }
-
-// parseRawLines/restoreLineEndingsPreserving 已删（cr-1000：写回恒 LF 后
-// 混合换行保留分支不可达；按行保留行尾的历史动机——防未编辑行字节污染——
-// 已由「全链 LF」政策消解）

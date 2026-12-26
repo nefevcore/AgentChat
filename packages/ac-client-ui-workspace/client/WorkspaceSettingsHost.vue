@@ -1,14 +1,13 @@
 <script setup lang="ts">
 // ============================================================
-// client/WorkspaceSettingsHost.vue —— 工作区设置节宿主（settings:section 贡献，cr-1803）
+// client/WorkspaceSettingsHost.vue —— 工作区设置节宿主（settings:section 贡献）
 //
-// 形态 = Agent 设置同款「清单 + 表单」双栏——cr-1803 UI 收口三：编排归 ui-settings
-// SettingsListFormLayout 壳（开合 / 滚动面 / 清单列 / 选择条 / 空态单源，本节不再
+// 形态 = Agent 设置同款「清单 + 表单」双栏：编排归 ui-settings
+// SettingsListFormLayout 壳（开合 / 滚动面 / 清单列 / 选择条 / 空态单源，本节不
 // 自持一份）；本宿主只剩取数、选中编排、草稿 diff → 按单元 patch、未保存守护。
 // 表单列内容包裹 .ap（头常驻 / 体独占滚动）同住壳引入的 settingsForm.css——标记与
-// 样式必须同源（cr-1805：此前只有 AgentPane scoped 带样式，本节抄了标记没抄到样式，
-// 表单体被节根裁掉不可滚）。
-// 单元 = 分区（cr-1806）：一单元一节、标题在卡片外、渲染器自框——与「通用」/ 目录派生节
+// 样式必须同源（表单体脱离承接样式会被节根裁掉不可滚）。
+// 单元 = 分区：一单元一节、标题在卡片外、渲染器自框——与「通用」/ 目录派生节
 // 同形；不套「能力配置」伞形组（一个框里塞十个单元段 = 组中组，观感与其他节不同）。
 // 右表单 = 声明单元字段的草稿态编辑（同一份 agentConfig 声明的第三个 scope，
 // DeclaredUnitFields scope=workspace）：键在草稿 = 本工作区覆盖，不在 = 回落
@@ -172,7 +171,7 @@ watch(dirty, (v) => { ui.agentEditorDirty = v; }, { immediate: true });
             <span>挂载工作区的设置层——取值序：会话设置 &gt; 工作区设置 &gt; Agent 设置 &gt; 全局设置 &gt; 缺省，对挂载该工作区的全部会话生效；未设置的项回落 Agent 设置 / 全局设置。</span>
           </div>
         </section>
-        <!-- 单元 = 分区（cr-1806）：节头 = 单元名 + 弱化单元 id + 覆盖状态，卡片 = 渲染器自框
+        <!-- 单元 = 分区：节头 = 单元名 + 弱化单元 id + 覆盖状态，卡片 = 渲染器自框
              （DeclaredUnitFields 非 flat）——与「通用」/ 目录派生节同形 -->
         <section v-for="u in units" :key="u.unit" class="as-sec">
           <div class="as-sec-head">

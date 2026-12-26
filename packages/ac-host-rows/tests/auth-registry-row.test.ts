@@ -1,5 +1,5 @@
 // ============================================================
-// auth-registry 行单测（cr-545；cr-1175 批 2 起服务帧 grant.apply）：
+// auth-registry 行单测（服务帧 grant.apply）：
 // grant 受理全链（预检·指纹对拍·写者·回执）/ 编辑面 RPC（F2 分立）/ 凭据写面。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -21,7 +21,7 @@ interface Rig {
   dispose(): Promise<void>;
 }
 
-/** webServer 捕获桩（本行 inject ['webServer']——cr-594 起 RPC 面挂 ctx.webServer） */
+/** webServer 捕获桩（本行 inject ['webServer']——RPC 面挂 ctx.webServer） */
 class StubWebServer extends Service {
   readonly handlers = new Map<string, (params: unknown) => unknown>();
   constructor(ctx: Context) {
@@ -43,7 +43,7 @@ async function rig(): Promise<Rig> {
   return { ctx, desk, dispose: async () => { await fiber.dispose(); await webFiber.dispose(); }, rpcs } as Rig & { rpcs: Map<string, (params: unknown) => unknown> };
 }
 
-/** grant.apply 服务帧直投（request 档）→ response.result.receipt（cr-1520 批 E：回执归 response） */
+/** grant.apply 服务帧直投（request 档）→ response.result.receipt（回执归 response） */
 type GrantReceipt = { subject: string; ok: boolean; newFingerprint?: string; reason?: string };
 const applyGrantFrame = async (h: Rig, agent: string, payload: Record<string, unknown>): Promise<GrantReceipt> => {
   const ack = await h.desk.handle({ svc: 'grant.apply', reqId: 'test-req', payload: { ...payload, agent, conversationId: 'conv-g' } }, null) as { ok: boolean; result?: { receipt?: GrantReceipt } };

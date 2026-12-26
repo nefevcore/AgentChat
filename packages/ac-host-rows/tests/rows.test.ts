@@ -1,5 +1,5 @@
 // ============================================================
-// ac-host-rows 装配测试（8.8 第一批，cr-537）
+// ac-host-rows 装配测试
 // ============================================================
 import { describe, it, expect, afterAll } from 'vitest';
 import * as path from 'node:path';
@@ -10,15 +10,15 @@ import { readCatalog, deriveHostRowset } from 'ac-rowset-core';
 
 const CATALOG = path.resolve(__dirname, '../../../apps/catalog/row-catalog.json');
 
-describe('ac-host-rows 第一批导入面', () => {
-  it('IMPORTED_ROWS 含九行（首批七 + cr-543 plugin-market + cr-565 conv-settings）', () => {
+describe('ac-host-rows 导入面', () => {
+  it('IMPORTED_ROWS 含九行', () => {
     expect(Object.keys(IMPORTED_ROWS).sort()).toEqual([
       'backup', 'config', 'conv-settings', 'event-policy', 'logger-console', 'plugin-market', 'remote-link', 'timer',
       'ws-bridge',
     ]);
   });
 
-  it('目录内第一批行全有 path（指纹单源）', () => {
+  it('目录内这些行全有 path（指纹单源）', () => {
     const cat = readCatalog(CATALOG);
     const firstBatch = ['logger-console', 'timer', 'config', 'event-policy', 'remote-link', 'backup', 'ws-bridge', 'post-office', 'guardian'];
     for (const id of firstBatch) {

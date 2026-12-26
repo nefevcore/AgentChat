@@ -1,26 +1,24 @@
 // ============================================================
 // ac-client-ui-plugin-registry/client/pluginApi.ts —— 插件域数据面
-//（M29 P1-3a 自 settings/api.ts 归域迁入——T3「数据面跟域走」兑现：
-// 视图已随行（M28 P2），数据面随视图归位）
 //
 // 形态：rpc 必传（RpcClientFace 契约面——消费组件经
-// useClientContext()?.rpc 取用 + 早退守卫，M27.2 先例形态；不再复制
-// settings 的 defaultRpc 缺省包装层）。
-// 类型词汇（PluginCatalog/StagingRecord 等）仍 type-import 自
-// settings/types.ts（弱依赖——契约词汇型面，运行时零依赖）。
-// 留守 settings 的域外函数：get/setEventPolicy（全局治理配置——
-// M29 开工裁决定留守）、get/setGlobalSetting（全局默认层 = config 域）。
+// useClientContext()?.rpc 取用 + 早退守卫；不设 settings 的 defaultRpc
+// 缺省包装层）。
+// 类型词汇（PluginCatalog/StagingRecord 等）type-import 自 settings/types.ts
+// （弱依赖——契约词汇型面，运行时零依赖）。
+// 留守 settings 的域外函数：get/setEventPolicy（全局治理配置）、
+// get/setGlobalSetting（全局默认层 = config 域）。
 //
-// cr-1681：插件库视图收窄为 发现 / 已安装 / 待审——行偏好（rows/*）、反依赖
-// 图、事件链（events/*）、市场（market/*）、会话装载各面在此无视图消费方，
-// 但契约保留（契约锁见 tests/plugin-registry-data.test.ts）：基座装配视图
-// 回归时直连，勿当死代码清除。
-// cr-1682：基座装配视图落地——新增 ⑪ 基座装配面（base/catalog 行目录 +
-// base/layer-get|set 用户层 + webui/rows 界面行 + agents 名册 / 装配视图）。
+// 插件库视图只有 发现 / 已安装 / 待审——行偏好（rows/*）、反依赖图、事件链
+// （events/*）、市场（market/*）、会话装载各面在此无视图消费方，但契约保留
+// （契约锁见 tests/plugin-registry-data.test.ts）：基座装配视图直连，勿当
+// 死代码清除。
+// ⑪ 基座装配面：base/catalog 行目录 + base/layer-get|set 用户层 + webui/rows
+// 界面行 + agents 名册 / 装配视图。
 // getCatalog / getLibrary / getPluginCatalog 的宿主 RPC（plugin/loaded ·
-// plugin/extension-catalog · plugin/dev-scan）已不在宿主注册面——调用即
-// 抛；其消费视图（ExtToolsPane 插件视图）随 cr-1682 退役，函数与契约锁
-// 暂留（会话装载面 registerSessionPlugin 等仍由壳侧行使用）。
+// plugin/extension-catalog · plugin/dev-scan）已不在宿主注册面——调用即抛；
+// 其消费视图已不在当前代码，函数与契约锁暂留（会话装载面 registerSessionPlugin 等
+// 仍由壳侧行使用）。
 // ============================================================
 import type {
   PluginCatalog,
@@ -37,7 +35,7 @@ import { highRiskOf } from 'ac-client-ui-settings/client/api';
 type Rpc = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 
 // ── 插件/工具目录（plugin/rows + extension-catalog + loaded + installed
-//    + tools/list 五源合成；M22 P2：扩展目录归后端）。行组合制：内置能力
+//    + tools/list 五源合成；扩展目录归后端）。行组合制：内置能力
 //    全是装配行（不经 pluginRegistry）。按名去重：
 //    · 同名 loaded + installed → 合并为一条 source 'installed'（installed 信息优先）
 //    · rows 与动态插件撞名 → 动态插件信息优先，rows 只补缺 ──
@@ -46,23 +44,23 @@ export async function getCatalog(rpc: Rpc): Promise<PluginCatalog> {
     rpc.call<{
       loaded?: Array<Record<string, any>>;
       failed?: Array<{ name: string; error: string }>;
-      /** 熔断跳过（M23 G9 第四态徽章） */
+      /** 熔断跳过（第四态徽章） */
       skipped?: Array<{ name: string; reason: string; count: number }>;
-      /** 安全模式（M23 L8 横幅） */
+      /** 安全模式（横幅） */
       safeMode?: boolean;
     }>('plugin/loaded'),
     rpc.call<{ installed?: Array<Record<string, any>> }>('plugin/installed'),
     // 装配行清单（旧后端无此面 → 容忍为空，退回旧两源合成）
     rpc.call<{ rows?: Array<Record<string, any>> }>('plugin/rows').catch(() => ({ rows: [] })),
     rpc.call<{ tools?: Array<{ name: string; description?: string; requiredTags?: string[]; owner?: string; parameters?: Record<string, unknown> }> }>('tools/list'),
-    // 扩展目录（M22 D4①；旧后端无此面 → 容忍为空）
+    // 扩展目录（旧后端无此面 → 容忍为空）
     rpc.call<{ extensions?: Array<Record<string, any>> }>('plugin/extension-catalog').catch(() => ({ extensions: [] })),
   ]);
   const byName = new Map<string, PluginInfo>();
   // ① cordis 装配行（内置基线；后续动态源同名覆盖）。描述取行包
   //  package.json（后端 plugin/rows 解析）；origin==='internal' 的进程
   //  内部行（loader/include/内联回调）不是可辨识能力，过滤不进目录。
-  //  origin==='dynamic'（M23 F11）在这里不进目录——动态行在「Agent 开发行」
+  //  origin==='dynamic' 在这里不进目录——动态行在「Agent 开发行」
   //  区单独呈现，plugins 合成由下方 loaded/installed 源覆盖。
   for (const r of rowsR.rows ?? []) {
     const name = String(r.name ?? '');
@@ -92,11 +90,11 @@ export async function getCatalog(rpc: Rpc): Promise<PluginCatalog> {
       ...(Array.isArray(m.permissions) ? { permissions: m.permissions as PluginInfo['permissions'] } : {}),
       ...(Array.isArray(l.allowedPermissions) ? { grantedPermissions: l.allowedPermissions as PluginInfo['grantedPermissions'] } : {}),
       ...(l.dir ? { dir: String(l.dir) } : {}),
-      // 供给面透传（M23 G4 修复的一半：manifest.provides → PluginInfo）
+      // 供给面透传（manifest.provides → PluginInfo）
       ...(m.provides && typeof m.provides === 'object' ? { provides: m.provides as PluginInfo['provides'] } : {}),
-      // 非隔离 UI 透传（M23 F7/F8：manifest.ui.isolated === false → 徽章）
+      // 非隔离 UI 透传（manifest.ui.isolated === false → 徽章）
       ...(m.ui?.isolated === false ? { uiNonIsolated: true } : {}),
-      // 高危 UI 席位透传（M27 D13：⚠ 名单——安装确认面明示）
+      // 高危 UI 席位透传（⚠ 名单——安装确认面明示）
       ...(highRiskOf(m.ui?.slots).length > 0 ? { uiHighRiskSlots: highRiskOf(m.ui?.slots) } : {}),
     });
   }
@@ -114,11 +112,11 @@ export async function getCatalog(rpc: Rpc): Promise<PluginCatalog> {
       ...(Array.isArray(l.permissions) ? { permissions: l.permissions as PluginInfo['permissions'] } : {}),
       ...(l.owner ? { owner: String(l.owner) } : {}),
       ...(l.installedAt ? { installedAt: String(l.installedAt) } : {}),
-      // 供给面透传（M23 G4 修复的一半：manifest.provides → PluginInfo）
+      // 供给面透传（manifest.provides → PluginInfo）
       ...(m.provides && typeof m.provides === 'object' ? { provides: m.provides as PluginInfo['provides'] } : {}),
-      // 非隔离 UI 透传（M23 F7/F8：installed 的 manifest 同样可能带 ui）
+      // 非隔离 UI 透传（installed 的 manifest 同样可能带 ui）
       ...(m.ui?.isolated === false ? { uiNonIsolated: true } : {}),
-      // 高危 UI 席位透传（M27 D13：同 loaded 组）
+      // 高危 UI 席位透传（同 loaded 组）
       ...(highRiskOf(m.ui?.slots).length > 0 ? { uiHighRiskSlots: highRiskOf(m.ui?.slots) } : {}),
     });
   }
@@ -128,12 +126,12 @@ export async function getCatalog(rpc: Rpc): Promise<PluginCatalog> {
       name: String(r.name ?? ''),
       fibers: Number(r.fibers ?? 0),
       active: r.active === true,
-      // origin 三值直传（M23 F11：'dynamic' = Agent 开发行；缺省/未知 → package）
+      // origin 三值直传（'dynamic' = Agent 开发行；缺省/未知 → package）
       origin: (r.origin === 'internal' || r.origin === 'dynamic' ? r.origin : 'package') as PluginCatalog['rows'][number]['origin'],
       ...(typeof r.description === 'string' && r.description ? { description: r.description } : {}),
       ...(typeof r.version === 'string' && r.version ? { version: r.version } : {}),
       ...(typeof r.owner === 'string' && r.owner ? { owner: r.owner } : {}),
-      // yml/include 树行 id（M24 P4：行偏好层开关锚点）
+      // yml/include 树行 id（行偏好层开关锚点）
       ...(typeof r.entryId === 'string' && r.entryId ? { entryId: r.entryId } : {}),
     })),
     extensions: (extR.extensions ?? []) as PluginCatalog['extensions'],
@@ -145,7 +143,7 @@ export async function getCatalog(rpc: Rpc): Promise<PluginCatalog> {
       ...(t.owner ? { owner: t.owner } : {}),
       ...(t as any).parameters ? { parameters: (t as any).parameters } : {},
     })),
-    // 装载状态（安装卡片三态徽章——M22 D6；G9 起扩第四态 + 安全模式）
+    // 装载状态（安装卡片三态徽章 + 第四态 / 安全模式）
     loaded: (loadedR.loaded ?? []).map((l) => String(l.name ?? '')),
     failed: loadedR.failed ?? [],
     skipped: loadedR.skipped ?? [],
@@ -153,7 +151,7 @@ export async function getCatalog(rpc: Rpc): Promise<PluginCatalog> {
   };
 }
 
-/** ③ 插件库：已安装 + 待审暂存 + 开发扫描（M22 D7：dev = plugin/dev-scan） */
+/** ③ 插件库：已安装 + 待审暂存 + 开发扫描（dev = plugin/dev-scan） */
 export async function getLibrary(rpc: Rpc): Promise<PluginLibrary> {
   const [installedR, stagingR, devR] = await Promise.all([
     rpc.call<{ installed?: Array<Record<string, any>> }>('plugin/installed'),
@@ -175,11 +173,11 @@ export async function getLibrary(rpc: Rpc): Promise<PluginLibrary> {
         ...(l.owner ? { owner: String(l.owner) } : {}),
         ...(l.dir ? { dir: String(l.dir) } : {}),
         ...(l.installedAt ? { installedAt: String(l.installedAt) } : {}),
-        // 供给面透传（M23 G4：已安装卡片"提供 N 工具/M provider/K 事件"行）
+        // 供给面透传（已安装卡片"提供 N 工具/M provider/K 事件"行）
         ...(m.provides && typeof m.provides === 'object' ? { provides: m.provides as PluginInfo['provides'] } : {}),
-        // 非隔离 UI 透传（M23 F7/F8：已安装卡片徽章数据源 = 本映射）
+        // 非隔离 UI 透传（已安装卡片徽章数据源 = 本映射）
         ...(m.ui?.isolated === false ? { uiNonIsolated: true } : {}),
-        // 高危 UI 席位透传（M27 D13：已安装卡片徽章）
+        // 高危 UI 席位透传（已安装卡片徽章）
         ...(highRiskOf(m.ui?.slots).length > 0 ? { uiHighRiskSlots: highRiskOf(m.ui?.slots) } : {}),
       };
     }),
@@ -189,7 +187,7 @@ export async function getLibrary(rpc: Rpc): Promise<PluginLibrary> {
   };
 }
 
-// ── ③a' 包面直连（cr-1681：插件库「已安装 / 待审」页签数据源）——安装记录与
+// ── ③a' 包面直连（插件库「已安装 / 待审」页签数据源）——安装记录与
 //    暂存记录走 plugin/installed · plugin/staging-list 原形直传（哈希 / 来源
 //    锚定 / 权限 / 供给面齐全——包卡与详情抽屉同源）；健康徽章走
 //    plugin/healthz（熔断 / 登记断裂 / 物化缺席对账） ──
@@ -208,7 +206,7 @@ export interface PkgSource {
 export interface PkgProvides {
   tools?: string[];
   llmProviders?: string[];
-  /** 入向通道适配器 id（cr-1913——宿主面扩展，须配 host 权限） */
+  /** 入向通道适配器 id（宿主面扩展，须配 host 权限） */
   inboundAdapters?: string[];
   events?: Array<string | { name: string }>;
 
@@ -235,7 +233,7 @@ export interface InstalledPkg {
   source?: PkgSource;
   /** 非隔离 UI（manifest.ui.isolated === false——可读会话流 / 以用户身份调 RPC） */
   uiNonIsolated?: boolean;
-  /** 高危 UI 席位（M27 D13 ⚠ 名单：整面板替换） */
+  /** 高危 UI 席位（⚠ 名单：整面板替换） */
   uiHighRiskSlots?: string[];
 }
 
@@ -289,7 +287,7 @@ export async function getHealth(rpc: Rpc): Promise<{ entries: PkgHealth[]; warni
   return { entries: r.entries ?? [], warnings: r.warnings ?? [] };
 }
 
-// ── ③b 目录信息架构（M24 P3/P4：plugin/catalog 两分组 + 待审并入） ──
+// ── ③b 目录信息架构（plugin/catalog 两分组 + 待审并入） ──
 
 /** 内置组行（包源清单；装配状态与 cordis registry 交叉） */
 export interface CatalogBuiltinRow {
@@ -314,7 +312,7 @@ export interface CatalogLocalRow {
   reason?: string;
   sessionOnly?: boolean;
   uiNonIsolated?: boolean;
-  /** 高危 UI 席位（M27 D13 ⚠ 名单：perspective 整面板替换——确认面明示） */
+  /** 高危 UI 席位（⚠ 名单：perspective 整面板替换——确认面明示） */
   uiHighRiskSlots?: string[];
   provides?: Record<string, unknown>;
   permissions?: string[];
@@ -330,9 +328,9 @@ export interface CatalogPendingRow {
   createdAt: string;
 }
 
-/** 目录（M24 P3：plugin/catalog RPC 直连）。
- *  不再吞错（2026-08-30 事故：旧后端容忍 .catch(()=>({})) 把「RPC 面下线」
- *  也吞成空清单——降级态必须上抛，宿主记 pluginCatalogError、UI 呈现
+/** 目录（plugin/catalog RPC 直连）。
+ *  不吞错（容忍 .catch(()=>({})) 会把「RPC 面下线」也吞成空清单——降级态
+ *  必须上抛，宿主记 pluginCatalogError、UI 呈现
  *  错误横幅 + 急救区，而非误导性"内置目录为空"） */
 export async function getPluginCatalog(rpc: Rpc): Promise<{
   builtin: CatalogBuiltinRow[];
@@ -349,7 +347,7 @@ export async function getPluginCatalog(rpc: Rpc): Promise<{
   };
 }
 
-// ── ③c 插件市场（M24 P5：market/search + market/stage） ──
+// ── ③c 插件市场（market/search + market/stage） ──
 
 /** 市场搜索结果条目 */
 export interface MarketResult {
@@ -427,7 +425,7 @@ export async function registerSessionPlugin(
   grants: string[] | undefined,
   rpc: Rpc,
 ): Promise<{ status: 'loaded' | 'replaced'; plugin: PluginInfo }> {
-  // 后端 plugin/load 读 agentId（会话装载归属 Agent；B2：此前发 owner 字段名错配）
+  // 后端 plugin/load 读 agentId（会话装载归属 Agent；字段名是 agentId 不是 owner）
   const r = await rpc.call<{ status?: string; name?: string }>('plugin/load', { dir, sessionOnly: true, ...(agentId ? { agentId } : {}), ...(grants ? { grants } : {}), watch: true });
   return { status: r.status === 'replaced' ? 'replaced' : 'loaded', plugin: { name: String(r.name ?? ''), label: String(r.name ?? ''), source: 'session' } };
 }
@@ -464,7 +462,7 @@ export async function getStagingFile(id: string, path: string, rpc: Rpc): Promis
   return { path, content: String(r.content ?? '') };
 }
 
-// ── ⑩ 反依赖图（M25 P3：停用承重行级联警告 + 保护行标记） ──
+// ── ⑩ 反依赖图（停用承重行级联警告 + 保护行标记） ──
 
 /** 反依赖图行节点（plugin/dep-graph；旧后端无此面 → 容忍为空） */
 export async function getDepGraph(
@@ -479,9 +477,8 @@ export async function getDepGraph(
   return { rows: r.rows ?? [], ...(r.note ? { note: r.note } : {}) };
 }
 
-// ── ⑦ 行集偏好层（rows/list | rows/set | rows/reset——cr-1116 重接：
-//    plugin/patch-* 后端 cr-485 起恒 throw；偏好文件 = host-rows.json，
-//    恒冷生效（无热通道，重启宿主后装载）） ──
+// ── ⑦ 行集偏好层（rows/list | rows/set | rows/reset；偏好文件 = host-rows.json，
+//    恒冷生效（无热通道，重启宿主后装载）——旧 plugin/patch-* 后端恒 throw） ──
 
 /** 行集偏好视图行（rows/list 的 rows 条目——host 行全集 × 偏好合成） */
 export interface RowPrefEntry {
@@ -516,7 +513,7 @@ export async function resetRowPrefs(rpc: Rpc): Promise<{ rows: RowPrefEntry[]; f
   return { rows: Array.isArray(r.rows) ? r.rows : [], file: typeof r.file === 'string' ? r.file : '' };
 }
 
-// ── ⑧ 事件执行链（M23 P4：events/listeners 静态读出） ──
+// ── ⑧ 事件执行链（events/listeners 静态读出） ──
 
 /** 事件执行链（按事件名排序；listeners 数组序 = waterfall 执行序；owner = 裸 fiber 名） */
 export async function getEventListeners(rpc: Rpc): Promise<{ events: EventChainEntry[] }> {
@@ -524,7 +521,7 @@ export async function getEventListeners(rpc: Rpc): Promise<{ events: EventChainE
   return { events: Array.isArray(r.events) ? r.events : [] };
 }
 
-// ── ⑨ 事件描述声明（M25 P2） ──
+// ── ⑨ 事件描述声明 ──
 
 /** 事件描述声明 × 执行链交叉（events/descriptions；旧后端无此面 → 容忍为空） */
 export async function getEventDescriptions(
@@ -539,7 +536,7 @@ export async function getEventDescriptions(
   };
 }
 
-// ── ⑪ 基座装配面（cr-1682：设置 → 插件与装配 的四基座视图——行目录 /
+// ── ⑪ 基座装配面（设置 → 插件与装配 的四基座视图——行目录 /
 //    用户层 / 界面行 / Agent 装配。宿主侧注册面：ac-host-rows plugin-registry
 //    行的 base/* + apps/ui webui-v3 行的 webui/rows + agent-admin 行的
 //    agents/assembly|update） ──

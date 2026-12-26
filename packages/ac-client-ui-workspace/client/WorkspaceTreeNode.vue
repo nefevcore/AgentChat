@@ -1,9 +1,8 @@
 <!-- WorkspaceTreeNode.vue —— 递归树节点（纯 script setup 自引用）
-  M33：展开态上提到 workspaceTreeStore（expanded 集合）——props 传入，
-  点击 emit 目标态；不再持本地 isOpen（卸载重挂可恢复展开位）。
-  cr-1867：文件类型静态图标表迁 workspaceTreeIcons.fileIconOf（纯模块——表住
-  模块级，不再每次渲染新建）；行内边距 10：滚动区 4 + 10 = 14，图标列与
-  标题栏标签对齐。 -->
+  展开态上提到 workspaceTreeStore（expanded 集合）——props 传入，
+  点击 emit 目标态（卸载重挂可恢复展开位）。
+  文件类型静态图标表住 workspaceTreeIcons 纯模块（模块级，不在每次渲染时
+  新建）；行内边距 10：滚动区 4 + 10 = 14，图标列与标题栏标签对齐。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Icon } from '@agentchat/webui-kit';
@@ -13,7 +12,7 @@ import { extOf, fileIconOf } from './workspaceTreeIcons.ts';
 // 递归自引用：通过 import 自身模块
 import WorkspaceTreeNode from './WorkspaceTreeNode.vue';
 
-// 原生关联图标（cr-833）：store 全局共享（ext → dataURL；null = 无关联回落）
+// 原生关联图标：store 全局共享（ext → dataURL；null = 无关联回落）
 const treeStore = useWorkspaceTreeStore();
 
 const props = defineProps<{
@@ -50,7 +49,7 @@ const nativeIcon = computed(() => {
   return ext === null ? undefined : treeStore.extIcons[ext];
 });
 
-/** 目录行图标（HKCR\Directory 系统文件夹 dataURL——cr-834；null = folder 线性图标回落） */
+/** 目录行图标（HKCR\Directory 系统文件夹 dataURL；null = folder 线性图标回落） */
 const dirIcon = computed(() => treeStore.dirIcon);
 </script>
 
@@ -95,7 +94,7 @@ const dirIcon = computed(() => treeStore.dirIcon);
 </template>
 
 <style scoped>
-/* 行基座/hover/is-active 已由 kit row.css --tree 变体提供（cr-157）；
+/* 行基座/hover/is-active 已由 kit row.css --tree 变体提供；
    此处只留树特有修饰（目录/文件配色、图标位、缩进线）。行内边距 10：滚动区 4
    + 10 = 14——图标列与标题栏标签对齐（TimersPanel 段头同配方） */
 .wtn-row { cursor: pointer; white-space: nowrap; overflow: hidden; min-width: 0; padding: 3px 10px; }

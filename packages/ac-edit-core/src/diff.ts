@@ -2,11 +2,11 @@
 // ac-edit-core/src/diff.ts —— 变更摘要与 unified diff 文本
 //
 //   · summarizeEdits     —— 编辑位置已知的变更摘要（首变更行 + 行级增删计数，O(edits)）
-//   · generateDiffLines  —— 全量逐行比对（Myers 内核）的结构化 diff 行（双行号随行，
-//                          cr-1827）——前端渲染面（文件编辑面板 / edit 工具卡）消费
+//   · generateDiffLines  —— 全量逐行比对（Myers 内核）的结构化 diff 行（双行号随行）
+//                          ——前端渲染面（文件编辑面板 / edit 工具卡）消费
 //   · generateDiffString —— 同一比对结果的 diff 文本（formatDiffLines 派生，字符串契约
 //                          不变）：版本保护 since-read / 提示词等文本消费面；edit 成功
-//                          路径不渲染（cr-1663）
+//                          路径不渲染
 //   · countLineChanges   —— 整文件行级增删统计（write 覆盖 / str_replace_editor）
 // ============================================================
 
@@ -20,7 +20,7 @@ import type { EditPosition } from './types.ts';
 /**
  * 基于已知编辑位置产出变更摘要：首变更行号 + 行级增删计数（工具卡 Label 的数据源）。
  *
- * 不渲染 diff 文本（cr-1663）：edit 成功路径的 diff 是模型自付 old/new 的复述，
+ * 不渲染 diff 文本：edit 成功路径的 diff 是模型自付 old/new 的复述，
  * 零活消费方——落点核验由 readback 承担；需要 diff 文本的消费方走 generateDiffString。
  */
 export function summarizeEdits(
@@ -148,7 +148,7 @@ function mergeLineRanges(oldRanges: LineRange[], newRanges: LineRange[]): Merged
 // Diff 生成（全量逐行比对——前端渲染面 / 版本保护 / 提示词消费）
 // ============================================================
 
-/** diff 行的结构化形态（cr-1827）：kind + 所在侧的 1-based 行号（另一侧 null）
+/** diff 行的结构化形态：kind + 所在侧的 1-based 行号（另一侧 null）
  *  + 行文本（不含前缀）。sep = hunk 间省略分隔（字符串形态的「...」）。 */
 export interface DiffLine {
   kind: 'add' | 'del' | 'ctx' | 'sep';
@@ -169,8 +169,8 @@ export interface DiffLines {
 }
 
 /**
- * 全量逐行比对 → 结构化 diff 行（cr-1827）：渲染面按行取 kind / 双行号 / 文本，
- * 不再从 diff 文本反解析——文本形态只带单列行号（ctx 带旧号、add 带新号），插入
+ * 全量逐行比对 → 结构化 diff 行：渲染面按行取 kind / 双行号 / 文本，而非
+ * 从 diff 文本反解析——文本形态只带单列行号（ctx 带旧号、add 带新号），插入
  * 后非单调，读者分不清是哪一侧的号；双行号随行携带即无歧义。
  */
 export function generateDiffLines(oldContent: string, newContent: string, contextLines = 4): DiffLines {
@@ -228,8 +228,8 @@ interface Change {
 
 /** 简单的逐行 diff：找出变化的连续块（Myers O(ND) 内核）。
  *
- * 2026-09-21 性能整改：原实现为 O(m×n) LCS DP 矩阵（时间与内存双二次），
- * 数千行文件的比对即卡顿主源（文件编辑面板逐版本 diff × 每渲染重算）。
+ * 不走 O(m×n) LCS DP 矩阵（时间与内存双二次）：数千行文件的比对即卡顿主源
+ * （文件编辑面板逐版本 diff × 每渲染重算）。
  * Myers 前向路径产出公共行配对（配对数 = LCS 长度——任意最优解下增删
  * 行数统计不变，块划分在歧义输入下可能不同但等价）；前后缀公共行快
  * 路径吸收 append/prepend 型编辑；编辑距离超 MYERS_D_CAP 时中段退化
@@ -252,7 +252,7 @@ function computeChanges(oldLines: string[], newLines: string[]): Change[] {
       changes.push({ oldStart: pre, oldEnd: N - suf, newStart: pre, newEnd: M - suf });
     }
   } else {
-    // 从公共配对反推变更区域（同原 LCS 回溯产物的推导口径）
+    // 从公共配对反推变更区域
     let oldPos = pre;
     let newPos = pre;
     for (const [ol, nl] of midPairs) {
@@ -427,7 +427,7 @@ function renderDiff(
  * 整文件行级变更统计（unified diff 语义——前缀无关）：行 LCS 定位变更块，
  * 块内 old 侧全部计删除、new 侧全部计新增（与 generateDiffString 渲染的
  * -/+ 行数一致——write 覆盖同内容 0/0、改共享尾文件仅计差异块）。
- * 两侧先归一 LF（cr-1828）：写回恒 LF 收敛，CRLF 文件首次 edit/write 即换行尾，
+ * 两侧先归一 LF：写回恒 LF 收敛，CRLF 文件首次 edit/write 即换行尾，
  * 按 \n 切行会让未改行也带尾部 \r 而整文件计变更——行尾收敛不计入增删。
  */
 export function countLineChanges(a: string, b: string): { added: number; removed: number } {

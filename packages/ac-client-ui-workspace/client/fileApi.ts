@@ -1,6 +1,5 @@
 // ============================================================
 // ac-client-ui-workspace/client/fileApi.ts —— 上传与目录浏览
-//（M28 P1 域资产归位：自 conversation 随域迁入——T3 数据面跟域走）
 //
 // browseDirs = workspace/browse-dirs RPC（路径穿透白名单的文件夹
 // 选择弹窗）；pickFolder = workspace/pick-folder RPC（本机系统原生
@@ -74,7 +73,7 @@ export function openLocalDir(
   });
 }
 
-/** workspace/open-with：「打开方式」指定应用打开（cr-829）。path 尾 / 或
+/** workspace/open-with：「打开方式」指定应用打开。path 尾 / 或
  * dir:true = 目录目标（树基准推导定位）；opened/error 二态同 open-local */
 export function openWith(
   id: string,
@@ -108,7 +107,7 @@ export interface UploadResult {
   originalName?: string;
   size?: number;
   path?: string;
-  /** 落点绝对路径（cr-22：LLM/UI 引用主形态——read 工具跨锚点可达） */
+  /** 落点绝对路径（LLM/UI 引用主形态——read 工具跨锚点可达） */
   absPath?: string;
 }
 

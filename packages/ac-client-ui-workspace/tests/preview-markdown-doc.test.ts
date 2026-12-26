@@ -3,7 +3,7 @@
 // ac-client-ui-workspace/tests/preview-markdown-doc.test.ts ——
 // Markdown 预览沙箱文档单测（markdownPreviewDoc + renderTrusted 组装链）
 //
-// 背景：Markdown 预览改为渲染进 sandbox iframe（与 HTML 预览同一安全
+// 背景：Markdown 预览渲染进 sandbox iframe（与 HTML 预览同一安全
 // 基线）——raw HTML（README 的 <div align>/<img>/<details>）经
 // renderTrusted（markdown-it html:true）真实渲染而非转义成字面文本；
 // 相对图片经 rewriteHtmlRefs 改 raw 直链（srcdoc 无自身 URL，相对路径
@@ -26,9 +26,9 @@ describe('markdownPreviewDoc', () => {
     expect(doc).toContain('<div class="markdown-body"><p>hi</p></div>');
   });
 
-  it('代码块 banner 样式 + 沙箱内复制脚本外链注入（cr-42：srcdoc 继承宿主 CSP script-src self，内联必被拦——脚本本体迁 webui public 同源托管）', () => {
+  it('代码块 banner 样式 + 沙箱内复制脚本外链注入（srcdoc 继承宿主 CSP script-src self，内联必被拦——脚本本体住 webui public 同源托管）', () => {
     const doc = markdownPreviewDoc('<p>hi</p>');
-    // banner/按钮全套样式（此前仅存应用侧样式表，srcdoc 文档拿不到）
+    // banner/按钮全套样式（应用侧样式表进不了 srcdoc 文档，须内嵌）
     expect(doc).toContain('.md-code-block-banner{');
     expect(doc).toContain('.md-code-block-btn.copied');
     // 复制脚本外链注入（父页事件委托进不了 iframe——sandbox 无 allow-same-origin；
@@ -49,7 +49,7 @@ describe('markdownPreviewDoc', () => {
     expect(markdownPreviewDoc('')).toBe('');
   });
 
-  // cr-838：正文裸 <script 中和——srcdoc 文档被浏览器当真 HTML 解析，未闭合
+  // 正文裸 <script 中和——srcdoc 文档被浏览器当真 HTML 解析，未闭合
   // 开标签会把余下整篇文档吞进脚本体（中文即非法 token → SyntaxError +
   // 预览在提及处截断）；html:true 渲染的散文提及（不在 code 内）原样落地。
   it('正文成对 script 整体剥除（含内嵌代码体）', () => {

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-host-face-client/tests/client-row.test.ts —— 壳侧能力面行（cr-886 → cr-1114 → cr-1121）
+// ac-host-face-client/tests/client-row.test.ts —— 壳侧能力面行
 //
 // 不起真宿主：起最小 ipc echo 服务端按需回契约帧——验 client 行的
 // boot 静态面（契约缓存驱动注册）、execute 惰性连接、对账重建、
@@ -38,7 +38,7 @@ function tmpRoot(): string {
 }
 
 /** 最小宿主替身：discover 回给定契约；execute 回固定结果；record = 记录到达的帧；
- *  holdSlots = slot-acquire 不回帧（宿主侧排队形态，cr-2009 中止用例） */
+ *  holdSlots = slot-acquire 不回帧（宿主侧排队形态，中止用例用） */
 async function fakeHost(dataRoot: string, contract: HostFaceContract, record?: HostFaceFrame[], holdSlots = false): Promise<void> {
   const { server } = await listenIpcConns(socketPathFor(dataRoot, 'host-face'), (payload) => {
     const f = payload as HostFaceFrame;
@@ -52,7 +52,7 @@ async function fakeHost(dataRoot: string, contract: HostFaceContract, record?: H
   servers.push(server);
 }
 
-/** 契约缓存直投（真宿主由 host-face 行 discover 处理器写——cr-1121） */
+/** 契约缓存直投（真宿主由 host-face 行 discover 处理器写） */
 function seedCache(dataRoot: string, contract: HostFaceContract): void {
   fs.mkdirSync(path.join(dataRoot, 'meta'), { recursive: true });
   fs.writeFileSync(path.join(dataRoot, 'meta', 'host-face-contract.json'), JSON.stringify(contract), 'utf-8');
@@ -64,7 +64,7 @@ const HOST_CONTRACT: HostFaceContract = {
   tools: [{
     name: 'timer',
     description:
-      '管理定时任务（cr-1147 探测循环：定时器 = 探测循环 + 判定脚本，Agent 自管理）：set 安排一条探测任务（code = 判定脚本，双参谓词 (a, u) => ({ action?, next?, state?, active? })，落盘前自动干跑自检）；test 干跑看 verdict（不落盘不触发）；list 查看条目（排程态诊断）；cancel 按 id 取消。会话维度：在哪个会话设置就回哪个会话。',
+      '管理定时任务（探测循环：定时器 = 探测循环 + 判定脚本，Agent 自管理）：set 安排一条探测任务（code = 判定脚本，双参谓词 (a, u) => ({ action?, next?, state?, active? })，落盘前自动干跑自检）；test 干跑看 verdict（不落盘不触发）；list 查看条目（排程态诊断）；cancel 按 id 取消。会话维度：在哪个会话设置就回哪个会话。',
     parameters: {
       type: 'object',
       properties: {
@@ -109,7 +109,7 @@ const HOST_CONTRACT: HostFaceContract = {
   facts: ['singles', 'group'],
 };
 
-/** withTools=false：只装管道行（cr-1934 骨架零工具面断言面）；缺省装配套能力行 host-face-tools；agentId = 本壳身份（契约 gate.agents 据此过滤） */
+/** withTools=false：只装管道行（骨架零工具面断言面）；缺省装配套能力行 host-face-tools；agentId = 本壳身份（契约 gate.agents 据此过滤） */
 async function bootClient(dataRoot: string, withTools = true, agentId?: string) {
   const ctx = new Context();
   const fibers: Fiber[] = [];
@@ -135,8 +135,8 @@ async function runOnce(ctx: Context): Promise<void> {
   await ctx.agentLoop.run({ runId: 'probe-' + Math.random().toString(36).slice(2, 6), agent: 'a', model: 'mock', tools: [], messages: [] });
 }
 
-describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
-  it('cr-1934 骨架零工具面：管道行单独装配 → 无代理工具（段 / Shim 照常）；工具归属能力行 host-face-tools', async () => {
+describe('宿主能力面壳侧行（缓存驱动 boot 面）', () => {
+  it('骨架零工具面：管道行单独装配 → 无代理工具（段 / Shim 照常）；工具归属能力行 host-face-tools', async () => {
     const root = tmpRoot();
     seedCache(root, HOST_CONTRACT);
     const pipeOnly = await bootClient(root, false);
@@ -149,7 +149,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(full.tools.getWithOwner('update_agent_profile')?.owner).toBe('shell-host-face-tools-row');
   });
 
-  it('cr-1934 能力行晚于管道装配：按当前契约（缓存）注册；冷启动则等首 run 对账', async () => {
+  it('能力行晚于管道装配：按当前契约（缓存）注册；冷启动则等首 run 对账', async () => {
     const root = tmpRoot();
     seedCache(root, HOST_CONTRACT);
     const ctx = await bootClient(root, false);
@@ -197,7 +197,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     const r = await ctx.tools.execute({ name: 'timer', args: { action: 'list' }, agentId: 'a1' } as never);
     expect(r.ok).toBe(true);
     expect((r.output as { via: string }).via).toBe('host');
-    // Shim：singles 判定经数据根（cr-973 迁 meta/sessions/）
+    // Shim：singles 判定经数据根（注册表住 meta/sessions/）
     fs.mkdirSync(path.join(root, 'meta', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(root, 'meta', 'sessions', '.singles-registry.json'),
       JSON.stringify({ version: 2, entries: { 's-1': { id: 's-1' } } }), 'utf-8');
@@ -206,7 +206,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(singles.get('other')).toBeUndefined();
   });
 
-  it('prepare 对账：契约与静态面漂移 → 重建 + emit tools/source-changed（cr-1114 事件面同构）', async () => {
+  it('prepare 对账：契约与静态面漂移 → 重建 + emit tools/source-changed（与 MCP 对账同构）', async () => {
     const root = tmpRoot();
     // 缓存只种 timer（update_agent_profile 缺席）+ 段文本异——宿主契约全量 = 漂移源
     seedCache(root, { ...HOST_CONTRACT, tools: [HOST_CONTRACT.tools[0]!] });
@@ -227,7 +227,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(diffs.length).toBe(1);
   });
 
-  it('cr-1937 对账：工具 spec 漂移（名集不变）→ 能力行按新契约重注册 + emit changed；恒等零操作', async () => {
+  it('对账：工具 spec 漂移（名集不变）→ 能力行按新契约重注册 + emit changed；恒等零操作', async () => {
     const root = tmpRoot();
     seedCache(root, HOST_CONTRACT);
     const drifted: HostFaceContract = {
@@ -240,7 +240,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     ctx.on('tools/source-changed', (d) => diffs.push(d as never));
     expect((ctx.tools.get('timer') as { description: string }).description).toContain('管理定时任务');
     await runOnce(ctx);
-    // 名集未变但 description 漂移——cr-1934 拆行后曾只比名，能力行拿不到新 spec
+    // 名集未变但 description 漂移也要重建——只比名会让能力行拿不到新 spec
     expect((ctx.tools.get('timer') as { description: string }).description).toBe('管理定时任务（v2 文案）');
     expect(ctx.tools.getWithOwner('timer')?.owner).toBe('shell-host-face-tools-row');
     expect(diffs).toHaveLength(1);
@@ -251,7 +251,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(diffs).toHaveLength(1);
   });
 
-  it('cr-1937 对账：gate.agents 漂移（判定者热切换，cr-1438）→ 能力行按新 gate 重注册', async () => {
+  it('对账：gate.agents 漂移（判定者热切换）→ 能力行按新 gate 重注册', async () => {
     const root = tmpRoot();
     const gated = (agents: string[]): HostFaceContract => ({ ...HOST_CONTRACT, tools: HOST_CONTRACT.tools.map((t) => ({ ...t, gate: { agents } })) });
     seedCache(root, gated(['judge-old']));
@@ -282,19 +282,19 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     const root = tmpRoot();
     seedCache(root, HOST_CONTRACT);
     const ctx = await bootClient(root);
-    // boot 即占位（不再需要 until 等待 discover）
+    // boot 即占位（缓存驱动，无需等 discover）
     expect(() => ctx.agentLoop.registerPromptSection({ name: 'GUIDELINES_TIMER', text: '[本地段]' }, 'test')).toThrow();
     const prompt = ctx.agentLoop.assemblePreview({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
     expect(prompt).toContain('主动用 timer'); // 静态面保持
   });
 
-  it('cr-1952 段位解析：非惯例名显式 order → 在册；缺 order / 越界 → warn 拒装，不饿死同批其它段', async () => {
+  it('段位解析：非惯例名显式 order → 在册；缺 order / 越界 → warn 拒装，不饿死同批其它段', async () => {
     const root = tmpRoot();
     await fakeHost(root, {
       ...HOST_CONTRACT,
       sections: [
         { name: 'GUIDELINES_DYN_OK', order: 358, text: 'DYN-OK' },
-        { name: 'GUIDELINES_DYN_NO_ORDER', text: 'DYN-NO-ORDER' }, // cr-1404 GUIDELINES_INBOUND 原形态
+        { name: 'GUIDELINES_DYN_NO_ORDER', text: 'DYN-NO-ORDER' }, // 非惯例名缺 order
         { name: 'GUIDELINES_DYN_OOB', order: 900, text: 'DYN-OOB' },
         ...HOST_CONTRACT.sections,
       ],
@@ -319,7 +319,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(warns.some((w) => w.includes('GUIDELINES_DYN_OOB'))).toBe(true);
   });
 
-  it('cr-1953 段名词形非法 / 核心保留名 → warn 拒装（词形此前被同名段 catch 静默吞掉，零 warn）', async () => {
+  it('段名词形非法 / 核心保留名 → warn 拒装（不静默吞掉）', async () => {
     const root = tmpRoot();
     await fakeHost(root, {
       ...HOST_CONTRACT,
@@ -346,7 +346,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(warns.filter((w) => w.includes('拒装')).length).toBe(2);
   });
 
-  it('cr-1953 惯例名显式 order 采信（与本地段 registerPromptSection 同序：显式优先、缺省回落表值）', async () => {
+  it('惯例名显式 order 采信（与本地段 registerPromptSection 同序：显式优先、缺省回落表值）', async () => {
     const root = tmpRoot();
     await fakeHost(root, {
       ...HOST_CONTRACT,
@@ -364,7 +364,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(names.indexOf('GUIDELINES_TIMER')).toBeLessThan(names.indexOf('GUIDELINES_DYN_AFTER')); // 357 < 358
   });
 
-  it('cr-1953 契约内段重名（旧宿主代 / 手改缓存形态）→ 后者 warn 拒装，不再静默', async () => {
+  it('契约内段重名（旧宿主代 / 手改缓存形态）→ 后者 warn 拒装', async () => {
     const root = tmpRoot();
     await fakeHost(root, {
       ...HOST_CONTRACT,
@@ -385,7 +385,7 @@ describe('宿主能力面壳侧行（cr-1121 缓存驱动 boot 面）', () => {
     expect(view.filter((v) => v.name === 'X_DUP').map((v) => v.text)).toEqual(['DUP-A']);
   });
 });
-describe('LLM 连接名额仲裁器接线（cr-2009）：管道行注册进 ctx.llm', () => {
+describe('LLM 连接名额仲裁器接线：管道行注册进 ctx.llm', () => {
   const tick = () => new Promise<void>((r) => setTimeout(r, 30));
   const register = (ctx: Context, maxConcurrent: number) => ctx.llm.register('glm', () => ({
     stream: async function* () { yield { delta: 'ok', stopReason: 'stop' }; },

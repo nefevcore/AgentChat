@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { RelayCore, TokenBucket, DEFAULT_LIMITS, normalizeIp, type RelayConn } from '../src/index.ts';
 
-describe('normalizeIp（F-2：IPv6 /64 聚合）', () => {
+describe('normalizeIp（IPv6 /64 聚合）', () => {
   it('IPv6 截前 4 组；IPv4 / 映射地址 / 非 IP 串原样或归一', () => {
     expect(normalizeIp('2001:db8:1:2:0:0:0:a')).toBe('2001:db8:1:2');
     expect(normalizeIp('2001:db8:1:2::dead:beef')).toBe('2001:db8:1:2');
@@ -75,7 +75,7 @@ describe('RelayCore 房间生命周期', () => {
     expect(a.lastOp()).toEqual({ op: 'room-unavailable' });    // 重复 join
   });
 
-  it('任一离线 → 房间保留，幸存者收 peer-left（cr-70 常住方模型）', () => {
+  it('任一离线 → 房间保留，幸存者收 peer-left（常住方模型）', () => {
     const core = new RelayCore();
     const a = new FakeConn('1.1.1.1');
     const b = new FakeConn('2.2.2.2');
@@ -102,11 +102,11 @@ describe('RelayCore 房间生命周期', () => {
     joinOk(a, 'r'.repeat(32)); joinOk(b, 'r'.repeat(32));
     a.recv(JSON.stringify({ op: 'frame', data: { n: 1, ct: '密文块==' } }));
     expect(b.lastOp()).toEqual({ op: 'frame', data: { n: 1, ct: '密文块==' } });
-    // a：joined 回执 + peer-arrived（b 加入通知，cr-70），无回声帧
+    // a：joined 回执 + peer-arrived（b 加入通知），无回声帧
     expect(a.sent.every((s) => JSON.parse(s).op !== 'frame')).toBe(true);
   });
 
-  it('全员离线 → 房间销毁（cr-70：无幸存者即收尾）', () => {
+  it('全员离线 → 房间销毁（无幸存者即收尾）', () => {
     const core = new RelayCore();
     const a = new FakeConn('1.1.1.1');
     const b = new FakeConn('2.2.2.2');
@@ -140,14 +140,14 @@ describe('RelayCore 房间生命周期', () => {
     b.recv(JSON.stringify({ op: 'ping' }));
     vi.advanceTimersByTime(DEFAULT_LIMITS.heartbeatTimeoutMs / 2 + 2000);
     core.sweep();
-    // cr-70：只清超时成员 a；b（有心跳）幸存并收 peer-left
+    // 只清超时成员 a；b（有心跳）幸存并收 peer-left
     expect(a.closed).toBe(true);
     expect(b.closed).toBe(false);
     expect(b.lastOp()).toEqual({ op: 'peer-left' });
     vi.useRealTimers();
   });
 
-  it('常住房回落 1 席 → 心跳保活（cr-72 语义，cr-246 与占座房统一）', () => {
+  it('常住房回落 1 席 → 心跳保活（与占座房同判据）', () => {
     vi.useFakeTimers();
     const core = new RelayCore(DEFAULT_LIMITS);
     const a = new FakeConn('1.1.1.1');
@@ -156,7 +156,7 @@ describe('RelayCore 房间生命周期', () => {
     const room = 'e9'.repeat(16);
     joinOk(a, room); joinOk(b, room); // 封闭过
     b.close(); // 回落 1 席（a 幸存，收 peer-left）
-    // 远超旧 TTL 的 5 分钟——只要 a 持续心跳，房间活着
+    // 远超 5 分钟——只要 a 持续心跳，房间活着
     for (let round = 0; round < 8; round++) {
       vi.advanceTimersByTime(45_000);
       a.recv(JSON.stringify({ op: 'ping' }));
@@ -170,14 +170,14 @@ describe('RelayCore 房间生命周期', () => {
     vi.useRealTimers();
   });
 
-  it('占座房（单方等待）心跳保活，停跳即收（cr-246：房间存活统一为心跳判活）', () => {
+  it('占座房（单方等待）心跳保活，停跳即收（房间存活统一为心跳判活）', () => {
     vi.useFakeTimers();
     const core = new RelayCore(DEFAULT_LIMITS);
     const a = new FakeConn('1.1.1.1');
     core.accept(a);
     joinOk(a, 'e'.repeat(32));
-    // 超过旧 openRoomTtl 5min 的时长——只要占座方持续心跳，房间活着（PC 常驻占座
-    // 等对端是合法形态，不再被「从未封闭」TTL 误杀）
+    // 超过 5 分钟的时长——只要占座方持续心跳，房间活着（PC 常驻占座等对端是
+    // 合法形态，不受「从未封闭」TTL 限制）
     for (let round = 0; round < 8; round++) {
       vi.advanceTimersByTime(45_000);
       a.recv(JSON.stringify({ op: 'ping' }));
@@ -207,9 +207,9 @@ describe('RelayCore 防滥用限额', () => {
     expect(core.accept(d)).toBe(true); // 断开释放名额
   });
 
-  it('join 频控：burst 耗尽后拒绝（cr-43 ⑬ 参数：30/min·burst 20）', () => {
+  it('join 频控：burst 耗尽后拒绝（30/min·burst 20）', () => {
     vi.useFakeTimers();
-    // maxOpenRoomsPerIp 放开到 burst 之上——本测试聚焦频控语义，不与 cr-64 房间配额纠缠
+    // maxOpenRoomsPerIp 放开到 burst 之上——本测试聚焦频控语义，不与房间配额纠缠
     const core = new RelayCore({ ...DEFAULT_LIMITS, maxConnPerIp: 40, maxOpenRoomsPerIp: 40 });
     // 单连接只进一个房间 → 频控测试用独立连接（同 IP）
     const mk = () => { const c = new FakeConn('8.8.8.8'); core.accept(c); return c; };
@@ -257,7 +257,7 @@ describe('RelayCore 防滥用限额', () => {
     expect(b.lastOp()).toEqual({ op: 'room-unavailable' });
   });
 
-  it('单 IP 未封闭房间配额：超过 maxOpenRoomsPerIp 拒新建（cr-64 占座阻断压缩）', () => {
+  it('单 IP 房间配额：超过 maxOpenRoomsPerIp 拒新建（占座阻断压缩）', () => {
     const core = new RelayCore({ ...DEFAULT_LIMITS, maxOpenRoomsPerIp: 2 });
     const mk = () => { const c = new FakeConn('7.7.7.7'); core.accept(c); return c; };
     // 同 IP 建 2 个未封闭（1 席）房间：配额内
@@ -276,7 +276,7 @@ describe('RelayCore 防滥用限额', () => {
     expect(joinOk(meet, 'm'.repeat(32))).toBe(true);
   });
 
-  it('sweep 清扫长期无 take 的频控 bucket（cr-64 泄漏修复）', () => {
+  it('sweep 清扫长期无 take 的频控 bucket（防泄漏）', () => {
     vi.useFakeTimers();
     // 速率 0（永不恢复）让「残留 bucket」与「清扫后重建」行为可区分：残留 = 永久拒绝
     const core = new RelayCore({ ...DEFAULT_LIMITS, joinBucket: { burst: 3, ratePerSec: 0 }, maxOpenRoomsPerIp: 8 });
@@ -302,7 +302,7 @@ describe('RelayCore 防滥用限额', () => {
     expect(a.closed).toBe(true);
   });
 
-  it('per-IP 房间配额含回落 1 席的常住房（F-2：封闭后退席不再移出统计）', () => {
+  it('per-IP 房间配额含回落 1 席的常住房（封闭后退席仍计入统计）', () => {
     const core = new RelayCore({ ...DEFAULT_LIMITS, maxOpenRoomsPerIp: 2 });
     const mk = () => { const c = new FakeConn('7.7.7.7'); core.accept(c); return c; };
     // 房1：两方封闭 → 一方退席（剩 1 席靠 ping 保活）
@@ -313,10 +313,10 @@ describe('RelayCore 防滥用限额', () => {
     expect(joinOk(mk(), 'w'.repeat(32))).toBe(true);
     const g = mk();
     g.recv(JSON.stringify({ op: 'join', room: 'x'.repeat(32) }));
-    expect(g.lastOp()).toEqual({ op: 'room-unavailable' }); // 旧实现此处放行（绕过）
+    expect(g.lastOp()).toEqual({ op: 'room-unavailable' }); // 回落 1 席的房仍占配额
   });
 
-  it('IPv6 同 /64 前缀聚合为一个频控桶（F-2：轮换源地址不再各自计数）', () => {
+  it('IPv6 同 /64 前缀聚合为一个频控桶（轮换源地址共享同一计数）', () => {
     const core = new RelayCore({ ...DEFAULT_LIMITS, maxConnPerIp: 2 });
     // 同 /64 内两个不同 /128 源地址 → 共享 per-IP 并发配额
     expect(core.accept(new FakeConn('2001:db8:1:2:0:0:0:a'))).toBe(true);
@@ -334,7 +334,7 @@ describe('RelayCore 防滥用限额', () => {
     expect(core.accept(new FakeConn('::ffff:9.9.9.9'))).toBe(true);
   });
 
-  it('全局总连接上限（F-2 兜底：maxTotalConns）', () => {
+  it('全局总连接上限（maxTotalConns 兜底）', () => {
     const core = new RelayCore({ ...DEFAULT_LIMITS, maxConnPerIp: 100, maxTotalConns: 3 });
     for (let i = 0; i < 3; i++) {
       expect(core.accept(new FakeConn(`10.0.${i}.1`))).toBe(true);
@@ -342,7 +342,7 @@ describe('RelayCore 防滥用限额', () => {
     expect(core.accept(new FakeConn('10.9.9.9'))).toBe(false); // 全局满（各 IP 均未超 per-IP 口）
   });
 
-  it('ping 同样收帧速率桶费（F-3：无限速 ping 不再绕过限速）', async () => {
+  it('ping 同样收帧速率桶费（ping 也计入帧速率限速）', async () => {
     vi.useFakeTimers();
     const core = new RelayCore({ ...DEFAULT_LIMITS, frameBucket: { burst: 3, ratePerSec: 0 } });
     const a = new FakeConn('1.1.1.1');

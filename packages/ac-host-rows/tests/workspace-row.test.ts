@@ -1,7 +1,7 @@
 // ============================================================
-// 宿主 workspace 薄面行单测（cr-1803）：服务键 'workspace' 与壳 WorkspaceShim
-// 同形——设置读取器经 ctx.workspace 取工作区层（此前宿主树无此面 → 宿主
-// 消费点看不到 W 层 = 归因错层，cr-1586 同款坑）。数据根恒 sandbox。
+// 宿主 workspace 薄面行单测：服务键 'workspace' 与壳 WorkspaceShim
+// 同形——设置读取器经 ctx.workspace 取工作区层；缺此面时宿主消费点
+// 看不到 W 层 = 归因错层。数据根恒 sandbox。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -31,7 +31,7 @@ function seed(conv: string, workspaceId: string): void {
   fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', conv + '.json'), JSON.stringify({ id: conv, workspaceId }), 'utf-8');
 }
 
-describe('宿主 workspace 薄面（cr-1803）', () => {
+describe('宿主 workspace 薄面', () => {
   it('conversationSettings / conversationUnit / unit：盘上登记 → 读面；未挂载 = undefined', async () => {
     const h = await boot();
     try {

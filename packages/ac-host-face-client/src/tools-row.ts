@@ -1,11 +1,11 @@
 // ============================================================
-// tools-row.ts —— 宿主能力面工具行（能力行，cr-1934；设计 run-level-slots §七-8）
+// tools-row.ts —— 宿主能力面工具行（能力行；设计 run-level-slots §七-8）
 //
 // 骨架 = RPC 管道（host-face-client 行：契约缓存 / 对账 / Shim），能力 = 经管道的工具。
 // 宿主契约声明的代理工具（timer / update_agent_profile / 入向通道判定者工具）在此注册：
-// 注册归属本行 fiber，Agent 不装本行 = 工具面无它们——「这个 Agent 有没有这个能力」回归
-// 菜单决策（此前骨架行恒装 ⇒ 全员可见，cr-1438 只能靠 gate.agents 打补丁）。宿主侧的
-// 按 Agent 收窄仍经契约 gate.agents（判定者热切换改 gate 即重拉契约）——与菜单两轴并存。
+// 注册归属本行 fiber，Agent 不装本行 = 工具面无它们——「这个 Agent 有没有这个能力」是
+// 菜单决策。宿主侧的按 Agent 收窄经契约 gate.agents（判定者热切换改 gate 即重拉契约）——
+// 与菜单两轴并存。
 // 对账：管道工具集变化（boot 缓存 → 首 run discover / invalidate 重拉）经 ctx.hostFace.onRebuild
 // 通知，本行 dispose 在册代理、按新契约重注册（注册即归属，随行卸载回收）。
 // ============================================================

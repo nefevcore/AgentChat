@@ -77,7 +77,7 @@ describe('applyEditsToNormalizedContent 校验', () => {
     ).toThrow(/未找到 old_string/);
   });
 
-  it('失配诊断（cr-2020）：尾部多出换行——转义形态可见，线索指出尾换行与文件中其后内容', () => {
+  it('失配诊断：尾部多出换行——转义形态可见，线索指出尾换行与文件中其后内容', () => {
     let err = '';
     try {
       applyEditsToNormalizedContent("const needle = ['a', 'b', 'c'];\nnext();\n", [{ oldText: ", 'b',\n", newText: ", 'B',\n" }], 'f.ts');
@@ -89,7 +89,7 @@ describe('applyEditsToNormalizedContent 校验', () => {
     expect(err).toContain('定位线索：old_string 尾部多出换行/空白（"\\n"），而文件中该文本其后是 " \'c\'];\\nnext();\\n"——去掉尾部换行/空白后重试');
   });
 
-  it('失配诊断（cr-2020）：尾换行但文件该处非行尾 → 尾部线索；尾空格无换行走 Level 1 落编辑；首部空白由 Level 2 既有拒绝兜住；无首尾差异的失配不出线索', () => {
+  it('失配诊断：尾换行但文件该处非行尾 → 尾部线索；尾空格无换行走 Level 1 落编辑；首部空白由 Level 2 既有拒绝兜住；无首尾差异的失配不出线索', () => {
     const content = 'value = compute(arg); // note\n';
     const msg = (oldText: string): string => {
       try {
@@ -152,7 +152,7 @@ describe('applyEditsToNormalizedContent 校验', () => {
   });
 });
 
-describe('变更摘要与 diff 文本（cr-1663：edit 成功路径只出摘要，不渲染 diff 文本）', () => {
+describe('变更摘要与 diff 文本（edit 成功路径只出摘要，不渲染 diff 文本）', () => {
   it('变更摘要（增量路径）：单行改写 → 首变更行 +1 -1', () => {
     const r = applyEditsToNormalizedContent(
       'a\nb\nc\nd',
@@ -197,13 +197,13 @@ describe('变更摘要与 diff 文本（cr-1663：edit 成功路径只出摘要�
     // 写回共享尾行：仅首行变更（write 覆盖的最常见形态）
     expect(countLineChanges('old\nshared1\nshared2', 'new\nshared1\nshared2'))
       .toEqual({ added: 1, removed: 1 });
-    // cr-1828：CRLF → LF 行尾收敛不计增删；真改一行仍按 1/1 计
+    // CRLF → LF 行尾收敛不计增删；真改一行仍按 1/1 计
     expect(countLineChanges('a\r\nb\r\n', 'a\nb\n')).toEqual({ added: 0, removed: 0 });
     expect(countLineChanges('a\r\nb\r\n', 'a\nB\n')).toEqual({ added: 1, removed: 1 });
   });
 });
 
-describe('结构化 diff 行 generateDiffLines（cr-1827：渲染面双行号随行；文本派生自同一结构）', () => {
+describe('结构化 diff 行 generateDiffLines（渲染面双行号随行；文本派生自同一结构）', () => {
   it('插入两行：add 带新号（旧号 null）、ctx 双号按块偏移对齐', () => {
     const oldText = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'l10'].join('\n');
     const newText = ['l1', 'l2', 'l3', 'N1', 'N2', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'l10'].join('\n');
@@ -253,7 +253,7 @@ describe('结构化 diff 行 generateDiffLines（cr-1827：渲染面双行号随
 });
 
 describe('行尾与 BOM', () => {
-  it('mixed 检测（写回恒 LF 后仅检测用——cr-1000 收敛器语义）', () => {
+  it('mixed 检测（写回恒 LF 后仅检测用——行尾收敛器语义）', () => {
     // 实现事实：hasCrlf 蕴含 hasLf，故含 CRLF 即报 mixed——restoreLineEndings
     // 只判 lineEnding !== '\n'（是否需要恢复 CRLF），mixed/\r\n 同归一，无害
     expect(detectLineEnding('keep1\r\nedit\nkeep2\r\n')).toBe('mixed');
@@ -302,7 +302,7 @@ describe('applyEditBatch 统一管线', () => {
     expect(r.fuzzyMatches).toBe(0);
   });
 
-  it('模糊命中计数 + CRLF 文件编辑后收敛 LF（cr-1000 行尾统一）', async () => {
+  it('模糊命中计数 + CRLF 文件编辑后收敛 LF（行尾统一）', async () => {
     const file = tmpFile('“quoted”\r\nplain\r\n');
     const r = await applyEditBatch(file, {
       // smart quotes 归一化后命中（Level 1 模糊）
@@ -312,14 +312,14 @@ describe('applyEditBatch 统一管线', () => {
     expect(r.fuzzyMatches).toBe(1);
   });
 
-  it('文件不存在 → 提示用 write 工具，且回显收到的路径原文（cr-1505）', async () => {
+  it('文件不存在 → 提示用 write 工具，且回显收到的路径原文', async () => {
     const file = path.join(os.tmpdir(), `nope-${Date.now()}.txt`);
     await expect(applyEditBatch(file, { textEdits: [{ oldText: 'a', newText: 'b' }] })).rejects.toThrow(
       new RegExp(`文件不存在: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}。如需创建新文件请使用 write 工具。$`),
     );
   });
 
-  it('文件不存在 → 逐字回显收到的路径（含未解析形态；转义提示归调用方，cr-1505）', async () => {
+  it('文件不存在 → 逐字回显收到的路径（含未解析形态；转义提示归调用方）', async () => {
     // 现场形态：模型把 Windows 路径写进 JS 字符串字面量，`\\p \\a \\s` 全被转义吃掉。
     // 本库只负责如实回显它收到的路径——启发式提示在 ac-fs-tools（那里握有
     // 未解析的用户原始输入；跑到这里时已被 sandbox.resolve 成绝对路径）。
@@ -339,15 +339,15 @@ describe('applyEditBatch 统一管线', () => {
 });
 
 // ============================================================
-// P0 匹配语义收口（事故回归：docs/design/archive/ops/edit-tool-incident-report.md）
+// 匹配语义护栏
 // ============================================================
 
 // ============================================================
-// 2026-09-21 画像 Ⓑ：行尾归一化 + CR 双写治理回归
+// 行尾归一化 + CR 双写治理
 // ============================================================
 
-describe('Ⓑ：行尾归一化与 CR 双写治理（2026-09-21 画像）', () => {
-  it('源头治理：带 CRLF 的 old_string/new_string 自动归一化 LF 匹配——不再产出 \r\r\n', async () => {
+describe('行尾归一化 + CR 双写治理', () => {
+  it('源头治理：带 CRLF 的 old_string/new_string 自动归一化 LF 匹配——不产出 \r\r\n', async () => {
     // CRLF 文件；模型从 read 复制的 old/new 带 \r\n（read 输出含行尾）
     const file = tmpFile('const a = 1;\r\nconst b = 2;\r\n');
     await applyEditBatch(file, {
@@ -371,8 +371,8 @@ describe('Ⓑ：行尾归一化与 CR 双写治理（2026-09-21 画像）', () =
     expect(fs.readFileSync(file, 'utf-8')).toBe('alpha\r\nBETA\r\n');
   });
 
-  it('存量损伤修复：读入时 \r\r\n → \r\n（一次行尾损伤不再放大成连环失配）', async () => {
-    // 文件带既往事故的 CR 双写损伤
+  it('存量损伤修复：读入时 \r\r\n → \r\n（一次行尾损伤不放大成连环失配）', async () => {
+    // 文件带 CR 双写损伤
     const file = tmpFile('line1\r\r\nline2\r\r\n');
     const r = await applyEditBatch(file, { textEdits: [{ oldText: 'line2', newText: 'LINE2' }] });
     expect(r.repairedCr).toBe(2); // 修复处数回显
@@ -387,7 +387,7 @@ describe('Ⓑ：行尾归一化与 CR 双写治理（2026-09-21 画像）', () =
     expect(fs.readFileSync(file, 'utf-8')).toBe('one\nTWO\n');
   });
 
-  it('失配诊断：未命中错误含定位线索；文件与 old_string 双纯 LF 时不附行尾诊断（cr-1828）', async () => {
+  it('失配诊断：未命中错误含定位线索；文件与 old_string 双纯 LF 时不附行尾诊断', async () => {
     const file = tmpFile('const target = 1;\nother = 2;\n');
     await expect(
       applyEditBatch(file, { textEdits: [{ oldText: 'const target = 1;\nwrong next = 3;', newText: 'X' }] }),
@@ -415,7 +415,7 @@ describe('Ⓑ：行尾归一化与 CR 双写治理（2026-09-21 画像）', () =
   });
 });
 
-describe('P0：模糊匹配护栏', () => {
+describe('模糊匹配护栏', () => {
   it('Level 2（trim 行首空白）命中 → 拒绝编辑、文件不变', async () => {
     const file = tmpFile('line1\nindented code\nline3\n');
     await expect(
@@ -424,7 +424,7 @@ describe('P0：模糊匹配护栏', () => {
     expect(fs.readFileSync(file, 'utf-8')).toBe('line1\nindented code\nline3\n'); // 文件未被破坏
   });
 
-  it('精确唯一但全归一化（trim）下趋同 → 放行（cr-1683：落点由精确文本确定）', () => {
+  it('精确唯一但全归一化（trim）下趋同 → 放行（落点由精确文本确定）', () => {
     // 两行内容相同、仅缩进不同；old_string 带第二行的行首缩进——精确文本全文件
     // 只出现一次（第一行行首是 4 空格，不是制表符），但 trim 空间下两处趋同
     const content = 'function a() {\n    doWork();\n}\nfunction b() {\n\tdoWork();\n}\n';
@@ -463,7 +463,7 @@ describe('P0：模糊匹配护栏', () => {
     ).toThrow(/有歧义/);
   });
 
-  it('清晰唯一的精确编辑不受影响（护栏零误伤回归）', async () => {
+  it('清晰唯一的精确编辑不受影响（护栏零误伤）', async () => {
     const file = tmpFile('const RESERVED = [\n  "a",\n];\ninterface T {\n  x?: number;\n}\n');
     const r = await applyEditBatch(file, {
       textEdits: [{ oldText: 'x?: number;', newText: 'x?: string;' }],
@@ -474,10 +474,10 @@ describe('P0：模糊匹配护栏', () => {
 });
 
 // ============================================================
-// P1 写回前语法预检
+// 写回前语法预检
 // ============================================================
 
-describe('P1：写回前语法预检', () => {
+describe('写回前语法预检', () => {
   it('.json 破坏（括号丢失）→ 拒绝写回、文件保持原状', async () => {
     const file = tmpFile('{"a": 1, "b": [2, 3]}\n', 'a.json');
     await expect(
@@ -546,7 +546,7 @@ describe('P1：写回前语法预检', () => {
     expect(r.fuzzyMatches).toBe(0);
   });
 
-  it('.ts 关键字后的正则不当除号（账本误拦复现）→ 预检放行', async () => {
+  it('.ts 关键字后的正则不当除号（误拦形态）→ 预检放行', async () => {
     const file = tmpFile(
       [
         '/** 单条库源码 → 值（函数直接求值；程序体形态包裹后求值取 return） */',
@@ -558,7 +558,7 @@ describe('P1：写回前语法预检', () => {
       'a.ts',
     );
     const r = await applyEditBatch(file, {
-      // 正则里的 \( 若被当代码扫描 → 栈里多一个永不闭合的 ( → 合法编辑被拒（cr-1685 前的实况）
+      // 正则里的 \( 若被当代码扫描 → 栈里多一个永不闭合的 ( → 合法编辑被拒
       textEdits: [{
         oldText: '/** 单条库源码 → 值',
         newText: [
@@ -599,7 +599,7 @@ describe('P1：写回前语法预检', () => {
     for (const name of ['tsconfig.json', 'tsconfig.spec.json', 'jsconfig.json', 'a.jsonc']) {
       const file = tmpFile('{\n  "include": ["a"]\n}\n', name);
       await applyEditBatch(file, {
-        // 账本实锤：往 tsconfig 写迁移说明注释被拒（cr-1685 前按严格 JSON 校验）
+        // tsconfig 允许 JSONC 注释（按严格 JSON 校验会误拒）
         textEdits: [{
           oldText: '  "include": ["a"]',
           newText: ['  // 迁移批说明', '  "include": [', '    "a",', '    "b",', '  ],'].join('\n'),
@@ -609,7 +609,7 @@ describe('P1：写回前语法预检', () => {
     }
   });
 
-  it('package.json 写入注释仍拦截（消费方读严格 JSON——账本实锤：带注释 = pnpm 装不上）', async () => {
+  it('package.json 写入注释仍拦截（消费方读严格 JSON：带注释 = pnpm 装不上）', async () => {
     const before = '{\n  "a": "1"\n}\n';
     const file = tmpFile(before, 'package.json');
     await expect(
@@ -627,7 +627,7 @@ describe('P1：写回前语法预检', () => {
     ).rejects.toThrow(/JSON 解析失败/);
   });
 
-  it('拒绝原因附括号计数，且恢复建议不再引导改用 write 绕过', async () => {
+  it('拒绝原因附括号计数，且恢复建议不引导改用 write 绕过', async () => {
     const file = tmpFile('const a = f(1);\nconst b = 2;\n', 'a.ts');
     const err = await applyEditBatch(file, { textEdits: [{ oldText: 'f(1);', newText: 'f(1;' }] }).catch((e: Error) => e.message);
     expect(err).toContain('括号计数（old_string→new_string）：( 1→1、) 1→0'); // 只列净差不为零的括号对
@@ -665,7 +665,7 @@ describe('P1：写回前语法预检', () => {
     expect(fs.readFileSync(file, 'utf-8')).toBe(before);
   });
 
-  it('.ts 字符串里的裸换行（括号没少——账本漏检的最大一类）→ 拦截并点名 new_string 的行号', async () => {
+  it('.ts 字符串里的裸换行（括号没少——漏检的最大一类）→ 拦截并点名 new_string 的行号', async () => {
     const before = "const s = 'x';\nconst t = 2;\n";
     const file = tmpFile(before, 'a.ts');
     const err = await applyEditBatch(file, { textEdits: [{ oldText: "'x'", newText: "'x\ny'" }] }).catch((e: Error) => e.message);
@@ -723,7 +723,7 @@ describe('P1：写回前语法预检', () => {
     expect(r.readback).toContain('记录：((( X))');
   });
 
-  it('.vue 模板段不参与校验：跨行属性值（账本误拦复现）→ 预检放行', async () => {
+  it('.vue 模板段不参与校验：跨行属性值（误拦形态）→ 预检放行', async () => {
     const file = tmpFile(
       ['<template>', '  <div class="row">x</div>', '</template>', '', '<script setup lang="ts">', 'const a = 1;', '</script>', ''].join('\n'),
       'a.vue',
@@ -785,10 +785,10 @@ describe('P1：写回前语法预检', () => {
 });
 
 // ============================================================
-// P2 readback 回显
+// readback 回显
 // ============================================================
 
-describe('P2：readback 回显', () => {
+describe('readback 回显', () => {
   it('编辑落点上下文带行号回显（read 同款格式），远距编辑用 ... 分隔', async () => {
     const file = tmpFile('l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12\n');
     const r = await applyEditBatch(file, {
@@ -814,7 +814,7 @@ describe('P2：readback 回显', () => {
     expect(r.readback).not.toContain('1 a');
   });
 
-  it('多行替换：readback 覆盖整个编辑区及其后 ~3 行（cr-1662——原按起点 ±3 取，块尾缺失）', async () => {
+  it('多行替换：readback 覆盖整个编辑区及其后 ~3 行（按起点 ±3 取会漏掉块尾）', async () => {
     const lines = Array.from({ length: 12 }, (_, i) => `l${i + 1}`);
     const file = tmpFile(lines.join('\n') + '\n');
     // 第 3-5 行（3 行）替换为 6 行
@@ -829,7 +829,7 @@ describe('P2：readback 回显', () => {
     ]);
   });
 
-  it('多处编辑且前一处改变长度：后一处按新内容坐标取窗口（cr-1662）', async () => {
+  it('多处编辑且前一处改变长度：后一处按新内容坐标取窗口', async () => {
     const lines = Array.from({ length: 20 }, (_, i) => String.fromCharCode(97 + i));
     const file = tmpFile(lines.join('\n') + '\n');
     // 第 2 行 b → 3 行（+2）；原第 15 行 o → 新第 17 行

@@ -1,32 +1,28 @@
 <script setup lang="ts">
 // ============================================================
-// client/BaseAssemblyHost.vue —— 「插件与装配」节宿主（settings:section 贡献；
-// cr-1682 按原型二「基座装配 · 设置面板」重写插件域面板）
+// client/BaseAssemblyHost.vue —— 「插件与装配」节宿主（settings:section 贡献）
 //
-// 两级左树（原型口径——缩进即继承）：
-//   宿主进程 / 界面 / Agent 壳 ▸ Agent 子节点（每个 Agent 一个基座）· 插件市场
-//   （= 原「插件库」节——cr-1681 三页签，装完进对应基座）
-// cr-1745：节点 = 原生 button（与设置壳外层叶同刻度：fs-md 常规字重、hover /
-//   选中态、aria-current）；子级用引导线 + 图标列对齐表达嵌套；收起态不画占位节点。
-// cr-1747：整行可点开合（点 Agent 壳行：未展开 → 选中 + 展开；已展开且正选中壳 → 收起；
-//   选中着子节点时点壳行 = 回到壳视图、保持展开；子列表末尾另有「收起」钮；caret 是
-//   纯状态指示）；树容器负外边距抵消宿主给节内容统一的 24px 横向内边距——贴边列表
-//   与外层 .sp-tree 同形，首列不再空出一块。
-// 右区按选中节点选举视图；底部待生效栏按基座给出生效时机（不再散落 toast）。
-// cr-1743 精简：右区页头一行化（BaseHead）、长说明收进 ⓘ 折叠、过滤行并排、
-// 脚注与树图例删除——同一事实只在生效位说一次（文件名在页头、生效时机在待生效栏）。
+// 两级左树（缩进即继承）：宿主进程 / 界面 / Agent 壳 ▸ Agent 子节点（每个 Agent
+// 一个基座）· 插件市场（发现 / 已安装 / 待审三页签，装完进对应基座）。
+//   · 节点 = 原生 button（与设置壳外层叶同刻度：fs-md 常规字重、hover / 选中态、
+//     aria-current）；子级用引导线 + 图标列对齐表达嵌套；收起态不画占位节点。
+//   · 整行可点开合：点壳行未展开 → 选中 + 展开；已展开且正选中壳 → 收起；选中着
+//     子节点时点壳行 = 回到壳视图、保持展开；子列表末尾另有「收起」钮；caret 只是
+//     状态指示。树容器负外边距抵消宿主给节内容统一的 24px 横向内边距——与外层
+//     .sp-tree 同形。
+// 右区按选中节点选举视图（页头一行化，长说明收进 ⓘ 折叠，文件名在页头）；底部
+// 待生效栏按基座给出生效时机——同一事实只在生效位说一次，不散落 toast。
 //
 // 取数（挂载即拉 + plugin/updated · agents/updated 帧刷新）：
 //   base/catalog 行目录 / webui/rows 界面行 / rows/list 宿主偏好 /
 //   base/layer-get shell 用户层 / agents/list 名册 / config settings 全局默认层 /
-//   config/schema units 声明单元（cr-1762：进声明面的行，其参数配置的编辑面在
-//   设置面板——Agent 设置「行配置」分区 + 全局设置同名项；本节只管装配，不再内联
-//   编辑这些单元的 config）。
-//   Agent 装配视图按选中 Agent 惰性拉（agents/assembly 经活壳——不预取）。
-// cr-1762 写读分离修复：此前本节「配置 / 全局默认」钮写 shell.patch.yml 行条目 config
-//（行装载 config——cordis options 基线），而设置分层读取器的全局层读 config.json
-// settings.<unit>：写面与消费面载体分离——用户以为改了全局默认，消费方读不到。装配
-// config 的编辑退役为只读（手编基座文档仍可），per-unit 全局默认层归声明面。
+//   config/schema units 声明单元。Agent 装配视图按选中 Agent 惰性拉
+//   （agents/assembly 经活壳——不预取）。
+//
+// 声明单元（config/schema units）：其参数配置的编辑面在设置面板（Agent 设置「行配置」
+// 分区 + 全局设置同名项），本节只管装配、对其只读。行条目 config 是行装载 config
+// （cordis options 基线），与设置分层读取器的全局层（config.json settings.<unit>）
+// 载体不同，不能互写；未声明行的装配 config 仍可手编基座文档。
 // ============================================================
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
@@ -58,7 +54,7 @@ const webuiRows = ref<WebuiRow[]>([]);
 const agents = ref<AgentBriefInfo[]>([]);
 const shellLayer = ref<LayerEntry[]>([]);
 const globalSettings = ref<Record<string, unknown>>({});
-/** 声明单元组（cr-1762：config/schema units）——进声明面的行 id 集合：本节对其只读 */
+/** 声明单元组（config/schema units）——进声明面的行 id 集合：本节对其只读 */
 const declaredUnits = ref<Set<string>>(new Set());
 const loadError = ref('');
 let seq = 0;
@@ -219,7 +215,7 @@ function collapseAgents(): void {
         <div v-if="loadError && selKind !== 'market'" class="ba-error">
           装配数据面不可用（{{ loadError }}）——plugin-registry 行不在宿主行集，或 RPC 面下线；恢复后点「刷新」。
         </div>
-        <!-- 插件市场 = 原「插件库」节整体（cr-1681 三页签，自带取数）——市场不是基座，是安装入口 -->
+        <!-- 插件市场（三页签，自带取数）——市场不是基座，是安装入口 -->
         <PluginLibraryHost v-if="sel === 'market'" />
         <HostBaseView v-else-if="sel === 'base:host'" :rows="rich.byTree.host" @pending="(t) => pushPending('host', t)" />
         <WebuiBaseView v-else-if="sel === 'base:webui'" :rows="webuiRows" @pending="(t) => pushPending('webui', t)" @changed="loadAll()" />

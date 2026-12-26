@@ -1,11 +1,11 @@
 // ============================================================
-// client/workspaceTreeStore.ts —— 工作区树域状态（M33 前端反馈）
+// client/workspaceTreeStore.ts —— 工作区树域状态
 //
 // pinia store（id 'workspaceTree'——workspace 域自有）：
 //   · 树数据 + 展开态 + 滚动位置：住 store 而非组件本地——aux 选区
 //     volatile（区域收起/切换选区即卸载组件），树体在 store 里保活，
-//     重开面板恢复原位（反馈 #2：预览跳转后回工作区保持位置）。
-//   · 会话上下文定位（反馈 #1）：树基准 = 当前活跃会话上下文
+//     重开面板恢复原位（预览跳转后回工作区保持位置）。
+//   · 会话上下文定位：树基准 = 当前活跃会话上下文
 //     （single > agent pair > group > 全局数据根），随上下文切换重定位；
 //     per-context 记忆（树数据/展开态各自独立，切回即恢复）。
 //   · 展开态跨刷新持久化：expanded 住 store 外另存 workspaceTreePrefs
@@ -61,7 +61,7 @@ function registeredState(key: string): TreeContextState {
 /** per-path in-flight 守卫（双击同一目录不重复请求） */
 const pendingDirs = new Set<string>();
 
-// ── 原生关联图标（cr-833）：全局共享（跨树基准——同一 ext 图标不分基准）──
+// ── 原生关联图标：全局共享（跨树基准——同一 ext 图标不分基准）──
 
 /** ext → dataURL（null = 无关联，前端回落静态表；缺席 = 未加载） */
 const extIcons = ref<Record<string, string | null>>({});
@@ -107,8 +107,8 @@ export const useWorkspaceTreeStore = defineStore('workspaceTree', () => {
 
   /** 切换/设定当前树基准（同 key 且状态在册且未出错 = 幂等；key 不在册则建空态、
    *  加载根层并重铺持久化展开态（恢复链按深度序逐层懒加载）。出错态不幂等：
-   *  同 key 再入（面板收起重开 / 错误态重试钮）即重载根层——cr-1867 前幂等早退
-   *  放过错误态，宿主重启期一次抖动的红字粘滞到换会话/刷新。 */
+   *  同 key 再入（面板收起重开 / 错误态重试钮）即重载根层——否则宿主重启期
+   *  一次抖动的红字会粘滞到换会话/刷新。 */
   async function setContext(agentId: string, conversationId: string): Promise<void> {
     const key = contextKey(agentId, conversationId);
     const st = trees.value[key];
@@ -144,7 +144,7 @@ export const useWorkspaceTreeStore = defineStore('workspaceTree', () => {
         st.root = children; // 根层写回（setContext 不接返回值——数据落 store）
         st.label = d.root?.label ?? '';
       }
-      // 原生图标增量收集（cr-833）：新层 ext 差分拉取；失败静默（静态表回落）
+      // 原生图标增量收集：新层 ext 差分拉取；失败静默（静态表回落）
       void ensureTreeIcons(children);
       return children;
     } catch (err: any) {

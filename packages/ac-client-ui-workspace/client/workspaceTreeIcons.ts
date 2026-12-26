@@ -1,5 +1,5 @@
 // ============================================================
-// client/workspaceTreeIcons.ts —— 工作区树图标前端半边（cr-833）
+// client/workspaceTreeIcons.ts —— 工作区树图标前端半边
 //
 // 纯函数模块（零组件依赖）：ext 提取 / 树快照扩展名收集（增量差分用）/
 // 文件类型静态图标表（原生关联图标缺席时的回落）；数据面（extIcons 状态 +
@@ -34,11 +34,9 @@ export function collectFileExts(root: readonly TreeNode[]): Set<string> {
   return out;
 }
 
-// ── 文件类型静态图标表（cr-1867 自 WorkspaceTreeNode 迁入：表与 Set 住模块级——
-// 此前在组件内每次渲染调用新建 18 个 Set）──
-// 图标色 = 分类色板（图标身份色：不随主题切换、不进语义令牌族——cr-1867 归一时
-// 裁决保留：文件树按类型着色是通用惯例，目录与多数行仍是中性；新增/调整色相属
-// 图标族设计变更，不属 hex 清零范围）。
+// ── 文件类型静态图标表（表与 Set 住模块级——不在每次渲染时新建）──
+// 图标色 = 分类色板（图标身份色：不随主题切换、不进语义令牌族——文件树按
+// 类型着色是通用惯例，目录与多数行仍是中性；新增/调整色相属图标族设计变更）。
 const CODE_EXTS = new Set(['ts','tsx','js','jsx','mjs','cjs','vue','svelte','py','go','rs','java','c','cpp','cc','h','hpp','cs','php','rb','swift','kt','scala','css','scss','sass','less','html','htm','sql','graphql','gql']);
 const TERM_EXTS = new Set(['sh','bash','zsh','fish','ps1','bat','cmd']);
 const IMG_EXTS = new Set(['png','jpg','jpeg','gif','svg','webp','ico','bmp']);

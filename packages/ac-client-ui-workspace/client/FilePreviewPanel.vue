@@ -5,10 +5,9 @@
     · 收起（ui.auxVisible=false）不关 tab——重开恢复。
   数据：各 pane 自取数（filePreviewContent composable）。
   移动端（≤768）：辅助活动栏不渲染，本选区由 AuxSidebarHost 全屏
-  Sheet 承载（cr-30 Phase②——同一选区注册面零改动）。
-  cr-1867：宽度绑线（ui.auxPaneStyle——窄屏 100% / 宽屏 auxWidth）并入面板根，
-  纯透传宿主 FilePreviewPanelHost 退役；tab 标题走 baseNameOf（预览域单源）；
-  「全部关闭」走 store.closeAll（零消费方的那份实现归位）。 -->
+  Sheet 承载（同一选区注册面零改动）。
+  宽度绑线（ui.auxPaneStyle——窄屏 100% / 宽屏 auxWidth）在面板根；
+  tab 标题走 baseNameOf（预览域单源）；「全部关闭」走 store.closeAll。 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Button, DocTabs, IconAction } from '@agentchat/webui-kit';
@@ -56,7 +55,7 @@ function onClose() {
 
 <template>
   <div class="fpp-panel" :style="ui.auxPaneStyle">
-    <!-- tab 条（kit DocTabs——cr-157 归一 fpp-tab/wsp-tab 双副本） -->
+    <!-- tab 条（kit DocTabs） -->
     <DocTabs
       :tabs="docTabs"
       :active-key="tabs.activeKey"
@@ -98,10 +97,10 @@ function onClose() {
   min-width: 0;
   overflow: hidden;
   background: var(--bg-base);
-  /* 左缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当（重叠曾呈双线） */
+  /* 左缘不设分界线：分界统一由布局骨架 ResizeHandle 细线担当（避免双线） */
 }
 
-/* ── tab 条已迁 kit DocTabs（cr-157）；仅留两处宿主修饰 ── */
+/* ── tab 条用 kit DocTabs；仅留两处宿主修饰 ── */
 /* 高度对齐会话头（--layout-header-height）——三区顶部齐线，减少视觉割裂 */
 .fpp-panel :deep(.ui-doc-tabs-strip) { height: var(--layout-header-height, 48px); }
 /* actions 区左缘分界（DocTabs 通用配方无分界——预览面板条满宽时需要） */
@@ -121,6 +120,6 @@ function onClose() {
   min-width: 0;
 }
 
-/* 亮色硬编码覆盖层已退役（cr-127）：面板底/分界/件底/墨色全由 L0 令牌
-   双主题单源承担（--bg-base/--line/--bg-hover/--text-1），不再逐条覆写。 */
+/* 面板底/分界/件底/墨色全由 L0 令牌双主题单源承担
+   （--bg-base/--line/--bg-hover/--text-1），不逐条覆写。 */
 </style>

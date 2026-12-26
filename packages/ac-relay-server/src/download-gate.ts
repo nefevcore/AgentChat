@@ -9,7 +9,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { utcMonthKey } from 'ac-core-utils'; // UTC 月键（cr-1052 收口——与 scripts/download-gate.mjs 同口径）
+import { utcMonthKey } from 'ac-core-utils'; // UTC 月键（与 scripts/download-gate.mjs 同口径）
 
 const PORT = Number(process.env.DL_GATE_PORT ?? 12700);
 const ROOT = process.env.DL_GATE_ROOT ?? '/var/www/agentchat/downloads';
@@ -45,9 +45,9 @@ function json(res: ServerResponse, code: number, body: unknown): void {
   res.end(s);
 }
 
-/** 请求行解析（F-1 抽出为纯函数——畸形输入处理可直测，不依赖 socket 时序）：
+/** 请求行解析（抽为纯函数——畸形输入处理可直测，不依赖 socket 时序）：
  *  %ZZ 非法编码抛 URIError、畸形 Host 抛 TypeError、CONNECT 类 req.url
- *  为 undefined——原实现任一命中即 uncaughtException 崩掉整个下载面。
+ *  为 undefined——任一命中未接住即 uncaughtException 崩掉整个下载面。
  *  统一 null = 400。 */
 export function parseGatePath(rawUrl: string | undefined, host: unknown): string | null {
   try {
@@ -71,7 +71,6 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   if (path === '/healthz') return json(res, 200, { ok: true });
 
   if (path === '/api/quota') {
-    // F-8：一次读盘复用（原实现同请求两次 readCount——低频路径顺手修正）
     const used = readCount();
     return json(res, 200, { ok: true, quota: QUOTA, used, remaining: Math.max(0, QUOTA - used), month: utcMonthKey() });
   }
@@ -82,8 +81,8 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     // URL 前缀归一：/downloads/<ver>/<file> 与 /<file> 皆可（ROOT 指向
     // 下载根目录；manifest 用 /downloads/ 前缀——nginx 扩展名路由的同域约定）
     const clean = path.replace(/^\/+/, '').replace(/^downloads\//, '');
-    // 路径段级校验（cr-65：原子串 includes('..') 会误拒「My..App.exe」类合法
-    // 文件名——穿越判定按段：某段恰为 '..' 或 '.' 才是穿越，段内出现点号是文件名）
+    // 路径段级校验：某段恰为 '..' 或 '.' 才是穿越，段内出现点号是文件名
+    // （字面 includes('..') 会误拒「My..App.exe」类合法文件名）
     if (clean.includes('\0') || clean.split('/').some((seg) => seg === '..' || seg === '.')) {
       return json(res, 400, { ok: false, error: 'bad path' });
     }
@@ -99,7 +98,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     writeCount(used + 1);
     // Nginx internal location 发字节（限速/并发在 Nginx 侧）。clean 已过段级
     // 校验（无 .. / NUL），这里再拦解码残留的控制字符——头值含 CR/LF 会触发
-    // Node ERR_INVALID_CHAR（F-1 第三抛错点），防御性 400 而非崩进程。
+    // Node ERR_INVALID_CHAR，防御性 400 而非崩进程。
     if (/[\r\n\0]/.test(clean)) {
       return json(res, 400, { ok: false, error: 'bad path' });
     }
