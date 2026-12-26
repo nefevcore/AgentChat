@@ -1,6 +1,6 @@
 {
- "scannedHead": "e2faef0ef11cd353a1d1cc2107c6be7fe5bfe7c8",
- "generatedAt": "2026-12-26T01:03:29.852Z",
+ "scannedHead": "ec7e1bfc7e14f3e155ae6a05c4205f4b6d167e6b",
+ "generatedAt": "2026-12-26T01:17:47.294Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15554,6 +15554,23 @@
     "sha": "4ee2111d9e6b45b8e3ea3e3acca1c903b24ce333",
     "date": "2026-12-26",
     "subject": "feat(webui): cr-2026 KV 走势弹窗时间范围缺省改为 1 周（用户裁决——太久远记录对分析作用不大，开弹窗即看近期）——range 初值 d7；缺省用例改为一周内入图 / 8 天前点滤掉 / 切到全部恢复全量；§2.8 文档与 cr-2024 详情同步"
+   },
+   {
+    "sha": "cca206a743fa78fcfdb565dac87fa155c001eae5",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2026）"
+   }
+  ],
+  "2027": [
+   {
+    "sha": "ec7e1bfc7e14f3e155ae6a05c4205f4b6d167e6b",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2027"
+   },
+   {
+    "sha": "d1e39678aa9fd62d7dc5811c9ec1af7e5b877663",
+    "date": "2026-12-26",
+    "subject": "fix(subagent): cr-2027 进度停滞看门狗误报根修——账本最新 run 已收束不判（ProgressDerivation 暴露 runEnded，工具面形状不变）：空闲压缩归档 run 让已完成子会话在飞数秒时，不再拿旧 run 尾巴报「45 分钟无步进」；+1 用例（收束后在飞不报 / 新 run 物化后照常判）+ runEnded 真/假断言"
    }
   ]
  }
