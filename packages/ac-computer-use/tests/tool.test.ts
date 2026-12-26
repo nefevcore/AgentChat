@@ -149,5 +149,8 @@ describe('computer 工具行（cr-1791）', () => {
     expect(def.risk!({ action: 'type', text: 'x' })).toBe('ask');
     const props = (def.parameters as { properties: Record<string, { enum?: string[] }> }).properties;
     expect(props.action!.enum).toEqual(expect.arrayContaining(['screenshot', 'left_click_drag', 'hold_key', 'wait']));
+    // cr-2053：description 一句话意图参数在 schema——形状校验放行、照常执行（buildCommand 不透传）
+    expect(props.description).toBeDefined();
+    expect((await exec(ctx, { action: 'cursor_position', description: '看光标在哪' })).ok).toBe(true);
   });
 });

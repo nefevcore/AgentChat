@@ -120,6 +120,9 @@ function subcallBrief(name: string, args: Record<string, unknown>, result: ToolR
       case 'grep': return str(args.pattern).slice(0, 40);
       case 'pwsh': case 'bash': return str(args.description) || str(args.command).slice(0, 60);
       case 'web_search': return str(args.query).slice(0, 50) || str(args.description);
+      // cr-2053：description 意图优先（与 toolLabel.ts argDetail 同族）
+      case 'browser': return str(args.description) || (Array.isArray(args.steps) && args.steps.length ? `steps[${args.steps.length}]` : `${str(args.action)} ${str(args.url)}`.trim());
+      case 'computer': return str(args.description) || [str(args.action), str(args.text).slice(0, 30)].filter(Boolean).join(' · ');
       case 'math': return str(args.expression).slice(0, 50);
       case 'spawn_subagent': return 'spawn';
       case 'send_subagent': return Array.isArray(args.answers) ? 'answer' : str(args.mode) || 'send';

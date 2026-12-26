@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T05:15:01.568Z",
+  "generatedAt": "2026-12-26T14:37:22.140Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2048,6 +2048,10 @@
           "continue_on_error": {
             "type": "boolean",
             "description": "批量模式：某步失败后是否继续（默认 false）"
+          },
+          "description": {
+            "type": "string",
+            "description": "本次调用的一句话意图（给用户看的步骤说明——工具卡标题用；不影响执行）"
           }
         }
       },
@@ -2127,6 +2131,10 @@
           "with_screenshot": {
             "type": "boolean",
             "description": "输入动作后是否自动截屏注入（缺省按动作：点击 / 拖拽 / 滚动 / 按键 / 输入后截，mouse_move / 按下松开 / wait 不截）"
+          },
+          "description": {
+            "type": "string",
+            "description": "本次动作的一句话意图（给用户看的操作说明——工具卡标题用；不影响执行）"
           }
         },
         "required": [
@@ -2475,7 +2483,7 @@
     },
     {
       "name": "list_models",
-      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）与各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）。无参数。",
+      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）、各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）与各连接的说明（connections：运营者写的来源 / 定位 / 适用场景与禁忌——选模型时按它取舍，标明仅限辅助任务的连接不要用于关键任务）。无参数。",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -3837,16 +3845,16 @@
       "name": "durable-interaction/replied",
       "listeners": [
         {
-          "owner": "ac-permission-gate",
-          "prepend": false,
-          "global": false,
-          "description": "审批答复分流：步级齐备 → 续跑事件；拒绝 → 关卡"
-        },
-        {
           "owner": "ac-ask-questions",
           "prepend": false,
           "global": false,
           "description": "作答分流：run 活着 steer 步边界注入（消费点落账）/ run 已收束 late-reply 回投唤起新 run"
+        },
+        {
+          "owner": "ac-permission-gate",
+          "prepend": false,
+          "global": false,
+          "description": "审批答复分流：步级齐备 → 续跑事件；拒绝 → 关卡"
         },
         {
           "owner": "shell-conversation-row",
@@ -4025,12 +4033,6 @@
           "description": "系统事件 delta 注入（env-pulse）"
         },
         {
-          "owner": "ac-permission-gate",
-          "prepend": false,
-          "global": false,
-          "description": "权限门：run 边界批准缓存失效"
-        },
-        {
           "owner": "McpService",
           "row": "ac-mcp",
           "prepend": false,
@@ -4063,6 +4065,12 @@
           "prepend": false,
           "global": false,
           "description": "群成员 run 注入群聊面板（活跃度 / 冷却 / 本轮唤醒——条件注入：storm 档恒注，线内档有 @ 或用户发言才注——cr-1847）"
+        },
+        {
+          "owner": "ac-permission-gate",
+          "prepend": false,
+          "global": false,
+          "description": "权限门：run 边界批准缓存失效"
         },
         {
           "owner": "MemoryService",
@@ -4216,16 +4224,16 @@
       "name": "tool/before-execute",
       "listeners": [
         {
-          "owner": "ac-permission-gate",
-          "prepend": false,
-          "global": false,
-          "description": "权限门：needPermission/risk 决策序（ask 上抛设置链+审批卡）"
-        },
-        {
           "owner": "ac-browser",
           "prepend": false,
           "global": false,
           "description": "browser 动作分层门禁（observe/manipulate/inject 层级判定；批量步级标 denied）"
+        },
+        {
+          "owner": "ac-permission-gate",
+          "prepend": false,
+          "global": false,
+          "description": "权限门：needPermission/risk 决策序（ask 上抛设置链+审批卡）"
         },
         {
           "owner": "shell-tools-gate",

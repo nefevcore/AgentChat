@@ -16,6 +16,9 @@
 // ui_expand（UIA 常驻 PowerShell 宿主 uia.ts ⇄ uia-host.ps1）——免坐标按名操作、
 // 文本化读取；坐标折算到截图坐标系（uia-actions.ts 单源），与 computer 的
 // 点动作互通。仅 win32 注册。
+//
+// cr-2053 2026-12-26：computer 顶层 description 参数（一句话意图——与 pwsh / run_code
+// 的 description 同语义，前端工具卡 Label 意图优先）；buildCommand 白名单构造，不触达执行器。
 // ============================================================
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -184,6 +187,7 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
         scroll_amount: { type: 'integer', minimum: 1, maximum: MAX_SCROLL_CLICKS, description: '[scroll] 滚动格数（1-' + MAX_SCROLL_CLICKS + '，缺省 3）' },
         duration: { type: 'number', description: '[wait] 等待秒数（缺省 1，上限 ' + MAX_WAIT_MS / 1000 + '）；[hold_key] 长按时长秒（缺省 1，上限 ' + MAX_HOLD_MS / 1000 + '）' },
         with_screenshot: { type: 'boolean', description: '输入动作后是否自动截屏注入（缺省按动作：点击 / 拖拽 / 滚动 / 按键 / 输入后截，mouse_move / 按下松开 / wait 不截）' },
+        description: { type: 'string', description: '本次动作的一句话意图（给用户看的操作说明——工具卡标题用；不影响执行）' },
       },
       required: ['action'],
     },

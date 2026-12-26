@@ -27,6 +27,7 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   job: '后台任务',
   web_search: '网络搜索',
   browser: '浏览器',
+  computer: '电脑操作', // cr-2053：无专属卡行——本表即唯一词条
   // cr-1965 工具拆四（旧名 subagent 留作存量消息回落）
   subagent: '子 Agent 调度',
   spawn_subagent: '派出子 Agent',
@@ -93,8 +94,17 @@ function argDetail(name: string, a: Record<string, unknown>): string {
     case 'web_search':
       return str(a.description) || `搜索 ${str(a.query).slice(0, 40)}`;
     case 'browser': {
+      // 意图优先（cr-2053，与 bash/job/run_code 的 description 同语义）
+      if (str(a.description)) return str(a.description);
       if (Array.isArray(a.steps) && a.steps.length) return `steps[${a.steps.length}]`;
       return `${str(a.action)} ${str(a.url)}`.trim();
+    }
+    case 'computer': {
+      // cr-2053：意图优先；回落 action[ · text 片段]（key/type 的文本让动作可读）
+      if (str(a.description)) return str(a.description);
+      const action = str(a.action) || '?';
+      const t = str(a.text).slice(0, 30);
+      return t ? `${action} · ${t}` : action;
     }
     case 'spawn_subagent':
       return spawnDetail(a);

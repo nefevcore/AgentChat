@@ -23,6 +23,8 @@
 // background（observe）入层表。cr-1831：resize（observe——只改自建页视口，不触页面
 // 内容）入层表。cr-1954：action 接受 steps 作批量别名；参数 schema 顶层与步级单源
 // （ACTION_PARAMS）——此前 steps.items 是手抄子集，17 个参数在批量里不可声明。
+// cr-2053 2026-12-26：顶层 description 参数（一句话意图——与 pwsh / run_code 的
+// description 同语义，前端工具卡 Label 意图优先）；不进 ACTION_PARAMS，步级不透传。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-tools'; // ctx.tools 服务类型增强（type-only，无运行时依赖）
@@ -221,6 +223,8 @@ export function apply(ctx: Context, options: BrowserRowOptions = {}) {
           },
         },
         continue_on_error: { type: 'boolean', description: '批量模式：某步失败后是否继续（默认 false）' },
+        // cr-2053：不进 ACTION_PARAMS——STEP_KEYS 自其派生，步级不会把它带进 browser.run
+        description: { type: 'string', description: '本次调用的一句话意图（给用户看的步骤说明——工具卡标题用；不影响执行）' },
       },
     },
     async execute(args, call) {

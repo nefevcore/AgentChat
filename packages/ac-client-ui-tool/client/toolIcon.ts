@@ -33,6 +33,7 @@ const TOOL_ICONS: Record<string, string> = {
   // ── 网络 / 搜索 / 浏览器 ──
   web_search: 'globe',
   browser: 'monitor', // 浏览器卡住 ui-browser 行；无行装载时本表回落
+  computer: 'mouse-pointer-click', // cr-2053：电脑操作（无专属卡行，本表即唯一词条）
   // ── 计算 / 技能 ──
   math: 'calculator',
   skill: 'book-open',
