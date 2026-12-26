@@ -319,6 +319,17 @@ function cmdCheck() {
     if (gitOk(['ls-files', '--error-unmatch', 'cr-commits.json'], HOME) != null) {
       errs.push('锁7：cr-commits.json 被 git 跟踪——投影是本地缓存不入库（cr-2043）：git rm --cached 并加 .gitignore');
     }
+    // 台账待提交（劝告，v3.6 cr-2046）：只读——批龄标记缺席按「未知」报，不写任何文件
+    // （提交门住 cr.mjs ledger；这里只让守门看见未入库的台账行）
+    const pd = gitOk(['diff', 'HEAD', '--', 'cr-log.md'], HOME) || '';
+    const pend = [...pd.matchAll(/^\+- 【cr-\d+ /gm)].length;
+    const metaDirty = (gitOk(['diff', 'HEAD', '--name-only', '--', 'cr-meta.json'], HOME) || '').trim().length > 0;
+    if (pend || metaDirty) {
+      let since = null;
+      try { since = Number(fs.readFileSync(join(HOME, 'cr-pending.since'), 'utf8').trim()) || null; } catch { /* 缺席 = 批龄未知 */ }
+      softWarns.push('台账未提交 ' + (pend ? pend + ' 条' : 'meta 变更') + (pend && metaDirty ? ' + meta' : '')
+        + '，批龄 ' + (since == null ? '未知' : ((Date.now() - since) / 3_600_000).toFixed(1) + 'h') + '——到 4h 跑 node cr/cr.mjs ledger');
+    }
   }
   if (errs.length) {
     console.error('check 失败（' + errs.length + ' 项）：\n  ' + errs.join('\n  '));
@@ -417,6 +428,7 @@ function cmdSelftest() {
     fs.rmSync(join(proj, 'cr', 'cr-commits.json'), { force: true });
     run(['check']);
     assert(!fs.existsSync(join(proj, 'cr', 'cr-commits.json')), 'check 落盘了投影（写副作用）');
+    assert(!fs.existsSync(join(proj, 'cr', 'cr-pending.since')), 'check 写了批龄标记（写副作用）');
     t('check 零写副作用（投影不落盘）', () => {});
     // ⑨ 显式 sync 落盘 + 无悬空
     const out9 = run(['sync']);

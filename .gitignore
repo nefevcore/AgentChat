@@ -10,6 +10,9 @@ packages/*.lock
 # check 懒同步现算、sync 显式重建；被跟踪 check 锁⑦ 即红
 cr/cr-commits.json
 
+# CR 台账批龄标记（cr-pending.since = 非空待提交集首次被观察的时刻，cr-2046 见 cr.mjs ledger）
+cr/cr-pending.since
+
 # Build output
 dist/
 *.tsbuildinfo

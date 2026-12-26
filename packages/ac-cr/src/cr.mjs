@@ -4,7 +4,7 @@
 // v3 = cr-1043 索引/内容分离；v3.1 = cr-1045 元数据出索引——
 // 尾部块迁 cr-meta.json，索引行纯净，头行「当前号」退役 →
 // cr-log.md 真 append-only；v3.5 = cr-2045 commit 子命令——并行委派下把
-// 提交纪律机械化）
+// 提交纪律机械化；v3.6 = cr-2046 ledger 子命令——台账按批龄提交）
 //
 // 定位：本地零依赖脚本（Node 内置模块 only）。CR = Change Record，
 // 登记是动手前自律动作，非审批流。寻址自包含：工具与台账同住 cr/。
@@ -35,6 +35,10 @@
 //           --type；保证含本号；>100 字截断、全文进 body）+ body 指向
 //           logs/cr-N.md + pathspec 提交只带点名路径（共享工作树并行的
 //           安全形态，台账文件拒入；不碰 meta——commit ≠ 收口）。
+//   ledger  台账提交门（v3.6）：最老未提交行批龄 ≥ --max-age H（缺省 4h）
+//           或条数 ≥ --min N 才提交，--force 无条件；只带 cr-log.md /
+//           cr-meta.json。批龄起点住本地标记 cr-pending.since（不入库）。
+//           append / set / commit 回执报「台账未提交 k 条，批龄 Xh」。
 //   selftest sandbox 临时 cr/ 副本命令面自测。
 //
 // git 面（sync/check）住 cr-git.mjs。
@@ -59,6 +63,9 @@ const LOG = join(HOME, 'cr-log.md');
 const META = join(HOME, 'cr-meta.json');
 const LOGS_DIR = join(HOME, 'logs');
 const LOCK = join(HOME, 'cr.lock');
+// v3.6 台账批龄标记（本地，不入库）：非空待提交集首次被写命令观察到的时刻
+const PENDING = join(HOME, 'cr-pending.since');
+const LEDGER_MAX_AGE_H = 4;
 const STATUSES = new Set(['plan', 'doing', 'done', 'drop']);
 
 // v3.1 索引行：纯【cr-N 日期 描述】（无尾部块）；legacy 兼容读：
@@ -327,6 +334,8 @@ function cmdAppend(args) {
       + (tail ? ' ' + tail : '')
       + (fs.existsSync(detailPath(next)) ? '（logs/cr-' + next + '.md 已在场——随批沉淀详情）' : ''));
   });
+  const hint = pendingHint(pendingState({ write: true }));
+  if (hint) console.log(hint);
 }
 
 // —— set ————————————————————————————————————————
@@ -370,6 +379,8 @@ function cmdSet(args) {
     console.log('cr-' + n + ' → ' + next.status
       + (sparse ? '（缺省态：无 meta 记录）' : '（cr-meta.json' + (tail ? '：' + tail : '') + '）'));
   });
+  const hint = pendingHint(pendingState({ write: true }));
+  if (hint) console.log(hint);
 }
 
 // —— get ————————————————————————————————————————
@@ -507,6 +518,68 @@ function cmdStats() {
   } else console.log('欠账清单：空');
 }
 
+// —— git 提交 / 台账待提交状态 ————————————————————————
+// git commit（index.lock 竞态重试一次——并行会话同一工作树）；失败透出 stderr，
+// 成功回短 sha。只走 pathspec：不动其他已暂存内容（commit / ledger 共用）。
+function gitCommit(msgArgs, paths) {
+  const gitArgs = ['commit', '-q', ...msgArgs, '--', ...paths];
+  let r;
+  for (let attempt = 0; ; attempt++) {
+    r = spawnSync('git', gitArgs, { encoding: 'utf8' });
+    if (r.status === 0 || attempt >= 1 || !/index\.lock/.test(r.stderr || '')) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  }
+  if (r.status !== 0) return die((r.stderr || r.stdout || '').trim() || 'git commit 失败（exit ' + r.status + '）');
+  return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+}
+
+function gitIn(args) {
+  const r = spawnSync('git', args, { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout : null;
+}
+
+// 未提交行 = 工作树 cr-log.md 相对 HEAD 新增的条目行（未入库 = 全部条目，首笔）；
+// meta 脏 = cr-meta.json 与 HEAD 有差或未入库。批龄起点住 cr-pending.since：
+// 索引行只有日期没有时刻，批龄只能从工具观察点起算——写命令（append / set /
+// commit / ledger）首次见到非空待提交集即写 now，读命令（check）不写（cr-1136
+// 守门零写副作用），标记缺席按 0 起算（首笔最多多等一个 H）。
+function pendingState({ write = false } = {}) {
+  const tracked = gitIn(['ls-files', '--error-unmatch', LOG]) != null;
+  const diff = tracked ? gitIn(['diff', 'HEAD', '--', LOG]) : null;
+  if (tracked && diff == null) return { git: false, lines: [], metaDirty: false, since: null, ageH: 0 };
+  const lines = tracked
+    ? [...diff.matchAll(/^\+- 【cr-(\d+) /gm)].map((m) => Number(m[1]))
+    : parse(readLog()).entries.map((e) => e.n);
+  const metaTracked = gitIn(['ls-files', '--error-unmatch', META]) != null;
+  const metaDirty = !metaTracked
+    ? fs.existsSync(META)
+    : (gitIn(['diff', 'HEAD', '--name-only', '--', META]) || '').trim().length > 0;
+  let since = null;
+  try { since = Number(fs.readFileSync(PENDING, 'utf8').trim()) || null; } catch { /* 缺席 = 批龄未知 */ }
+  if (lines.length || metaDirty) {
+    if (since == null && write) { fs.writeFileSync(PENDING, String(Date.now())); since = Date.now(); }
+  } else if (since != null) {
+    if (write) { try { fs.rmSync(PENDING); } catch {} } // 待提交集清空（含他方手工提交）→ 标记退场
+    since = null;
+  }
+  return { git: true, lines, metaDirty, since, ageH: since == null ? 0 : (Date.now() - since) / 3_600_000 };
+}
+
+function fmtAge(h) {
+  return h < 1 ? Math.round(h * 60) + 'm' : h.toFixed(1) + 'h';
+}
+
+function pendingDesc(ps) {
+  if (!ps.lines.length) return 'meta 变更';
+  return ps.lines.length + ' 条' + (ps.metaDirty ? ' + meta' : '');
+}
+
+function pendingHint(ps) {
+  if (!ps.git || (!ps.lines.length && !ps.metaDirty)) return null;
+  const aged = ps.since != null && ps.ageH >= LEDGER_MAX_AGE_H;
+  return '台账未提交 ' + pendingDesc(ps) + '，批龄 ' + (ps.since == null ? '未知' : fmtAge(ps.ageH))
+    + (aged ? '——已到龄，跑 node cr/cr.mjs ledger' : '（到 ' + LEDGER_MAX_AGE_H + 'h 由任一会话 cr 调用触发提交；立即提交 ledger --force）');
+}
 // —— commit（v3.5 cr-2045）——————————————————————————————————
 // 把提交纪律机械化：subject 一行（索引行描述 → 类型前缀 + 本号）、body 指向详情、
 // pathspec 提交只带点名路径（共享工作树下无视其他已暂存内容——子 Agent / 多会话
@@ -548,24 +621,52 @@ function cmdCommit(args) {
   const cut = subject.length > SUBJECT_MAX ? subject.slice(0, SUBJECT_MAX - 1) + '…' : null;
   const dp = detailPath(n);
   const body = [cut ? e.desc : '', fs.existsSync(dp) ? '详情 cr/logs/' + tag + '.md' : ''].filter(Boolean).join('\n\n');
-  const gitArgs = ['commit', '-q', '-m', cut || subject];
-  if (body) gitArgs.push('-m', body);
-  gitArgs.push('--', ...paths);
-  // index.lock 竞态（并行会话同一工作树）重试一次；其余失败原样透出 stderr
-  let r;
-  for (let attempt = 0; ; attempt++) {
-    r = spawnSync('git', gitArgs, { encoding: 'utf8' });
-    if (r.status === 0 || attempt >= 1 || !/index\.lock/.test(r.stderr || '')) break;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
-  }
-  if (r.status !== 0) return die((r.stderr || r.stdout || '').trim() || 'git commit 失败（exit ' + r.status + '）');
-  const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  const sha = gitCommit(['-m', cut || subject, ...(body ? ['-m', body] : [])], paths);
   console.log('已提交 ' + sha + '：' + (cut || subject) + (cut ? '（截 ' + SUBJECT_MAX + ' 字，全文进 body）' : ''));
   // 共享 index 感知：点名之外仍有已暂存内容 → 提示（不带入、不丢弃）
   const staged = spawnSync('git', ['diff', '--cached', '--name-only'], { encoding: 'utf8' }).stdout.trim();
   if (staged) console.log('未带入（仍在暂存区，按各自 CR 另提）：' + staged.split(/\r?\n/).join(' '));
+  const hint = pendingHint(pendingState({ write: true }));
+  if (hint) console.log(hint);
 }
 
+// —— ledger（v3.6 cr-2046）—————————————————————————————————
+// 台账提交门：最老未提交行批龄 ≥ --max-age H（缺省 4h）或条数 ≥ --min N 才提交，
+// --force 无条件。模拟实测（近 31 天 610 行）：逐 CR 提交 242 次/月；批龄 ≥ 4h
+// → ≈ 70 次/月、平均滞留 7h、p90 13h——条数阈值给不了滞留上界，固定钟点
+// 间隔与年龄触发重合却要 timer，日边界 p90 27h 过粗。只带两台账文件。
+function cmdLedger(args) {
+  const usageLedger = 'ledger 用法：node cr/cr.mjs ledger [--max-age H] [--min N] [--force]\n'
+    + '  （台账提交门：批龄 ≥ H（缺省 ' + LEDGER_MAX_AGE_H + 'h）或条数 ≥ N 才提交；--force 无条件；只带 cr-log.md / cr-meta.json，不动其他已暂存内容）';
+  let maxAge = LEDGER_MAX_AGE_H, min = null, force = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--max-age') { maxAge = Number(args[++i]); if (!(maxAge > 0)) return die('--max-age 须为正数（小时）'); }
+    else if (a === '--min') { min = Number(args[++i]); if (!(Number.isInteger(min) && min > 0)) return die('--min 须为正整数'); }
+    else if (a === '--force') force = true;
+    else return die('ledger 不认识的参数：' + a + '\n' + usageLedger);
+  }
+  const ps = pendingState({ write: true });
+  if (!ps.git) return die('ledger 需要 git 仓库（cr/ 所在项目）');
+  if (!ps.lines.length && !ps.metaDirty) return console.log('台账无未提交变更');
+  const state = '未提交 ' + pendingDesc(ps) + '，批龄 ' + fmtAge(ps.ageH);
+  const why = [];
+  if (force) why.push('--force');
+  if (min != null && ps.lines.length >= min) why.push(ps.lines.length + ' 条 ≥ --min ' + min);
+  if (ps.ageH >= maxAge) why.push('批龄 ' + fmtAge(ps.ageH) + ' ≥ ' + maxAge + 'h');
+  if (!why.length) return console.log('未到阈值：' + state + '（阈值 ' + maxAge + 'h' + (min != null ? ' / ' + min + ' 条' : '') + '）');
+  const nums = ps.lines.slice().sort((a, b) => a - b);
+  const range = nums.length
+    ? 'cr-' + nums[0] + (nums.length > 1 ? '..cr-' + nums[nums.length - 1] : '') + '（' + nums.length + ' 条' + (ps.metaDirty ? ' + meta' : '') + '）'
+    : 'meta 状态/标签同步';
+  // 未入库（首笔）：pathspec 提交收不了未跟踪文件，先 add 这两个
+  if (gitIn(['ls-files', '--error-unmatch', LOG]) == null) spawnSync('git', ['add', '--', LOG]);
+  if (ps.metaDirty && gitIn(['ls-files', '--error-unmatch', META]) == null) spawnSync('git', ['add', '--', META]);
+  const paths = [LOG, ...(ps.metaDirty ? [META] : [])];
+  const sha = gitCommit(['-m', 'chore(cr): 台账 ' + range], paths);
+  try { fs.rmSync(PENDING); } catch {} // 批已入库，标记退场
+  console.log('已提交 ' + sha + '：chore(cr): 台账 ' + range + '  [' + why.join('；') + ']');
+}
 // —— selftest ————————————————————————————————————————
 function cmdSelftest() {
   const dir = join(HOME, '..', 'sandbox', 'cr-selftest-' + Date.now());
@@ -682,11 +783,36 @@ function cmdSelftest() {
     if (!s4.startsWith('fix(webui): cr-4 长') || s4.length > 100 || !s4.endsWith('…')) throw new Error('前缀复用/截断异常（' + s4.length + '）：' + s4);
     if (!gitH(['log', '-1', '--format=%b']).includes('长'.repeat(150))) throw new Error('截断后 body 应带全文');
     t('commit 子命令：拼接 / 前缀复用 / 截断 / pathspec 隔离 / 台账拒入', () => {});
+    // ledger 子命令（v3.6）：阈值门 / 批龄标记（回拨到龄）/ 条数触发 / --force / meta-only / 回执提示
+    const marker = join(home, 'cr', 'cr-pending.since');
+    if (!fs.existsSync(marker)) throw new Error('append 未建批龄标记');
+    const headBefore = gitH(['rev-parse', '--short', 'HEAD']).trim();
+    const outL0 = runIn(['ledger', '--max-age', '4']);
+    if (!/未到阈值：未提交 1 条，批龄/.test(outL0)) throw new Error('ledger 未到阈值应不提交：' + outL0);
+    if (gitH(['rev-parse', '--short', 'HEAD']).trim() !== headBefore) throw new Error('未到阈值却提交了');
+    fs.writeFileSync(marker, String(Date.now() - 5 * 3600_000)); // 回拨 5h → 到龄
+    const outL1 = runIn(['ledger']);
+    if (!/已提交 [0-9a-f]+：chore\(cr\): 台账 cr-4（1 条）  \[批龄 [\d.]+h ≥ 4h\]/.test(outL1)) throw new Error('到龄提交异常：' + outL1);
+    if (fs.existsSync(marker)) throw new Error('提交后批龄标记未退场');
+    if (gitH(['diff', 'HEAD', '--name-only', '--', 'cr/cr-log.md', 'cr/cr-meta.json']).trim() !== '') throw new Error('台账提交后仍有差异');
+    if (gitH(['diff', '--cached', '--name-only']).trim() !== 'b.txt') throw new Error('台账提交动了其他暂存路径');
+    runIn(['append', '第五条']);
+    runIn(['append', '第六条']);
+    if (!/未到阈值：未提交 2 条/.test(runIn(['ledger', '--min', '3', '--max-age', '999']))) throw new Error('条数不足应不提交');
+    runIn(['append', '第七条']);
+    if (!/台账 cr-5\.\.cr-7（3 条）  \[3 条 ≥ --min 3\]/.test(runIn(['ledger', '--min', '3', '--max-age', '999']))) throw new Error('条数触发异常');
+    const outA = runIn(['append', '第八条']);
+    if (!/台账未提交 1 条，批龄/.test(outA)) throw new Error('append 回执缺待提交提示：' + outA);
+    if (!/台账 cr-8（1 条）  \[--force\]/.test(runIn(['ledger', '--force', '--max-age', '999']))) throw new Error('--force 提交异常');
+    runIn(['set', '8', 'doing']);
+    if (!/台账 meta 状态\/标签同步  \[--force\]/.test(runIn(['ledger', '--force', '--max-age', '999']))) throw new Error('meta-only 提交异常');
+    if (!/台账无未提交变更/.test(runIn(['ledger', '--force']))) throw new Error('无变更应如实回执');
+    t('ledger 子命令：阈值门 / 批龄回拨 / 条数触发 / --force / meta-only / 回执提示 / 标记退场', () => {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   if (failures.length) return die('selftest 失败：\n  ' + failures.join('\n  '));
-  console.log('selftest 全绿（init/append 纯净+meta+回显/稀疏/set 隔离+标签后补+fail-loud+锁不泄漏/get 聚合/grep 双面+meta/legacy 兼容/幂等/commit 拼接+前缀复用+截断+pathspec 隔离+台账拒入）');
+  console.log('selftest 全绿（init/append 纯净+meta+回显/稀疏/set 隔离+标签后补+fail-loud+锁不泄漏/get 聚合/grep 双面+meta/legacy 兼容/幂等/commit 拼接+前缀复用+截断+pathspec 隔离+台账拒入/ledger 阈值门+批龄+条数+force+meta-only+标记退场）');
 }
 
 function usage() {
@@ -700,6 +826,7 @@ function usage() {
     '  node cr/cr.mjs grep [head|detail] <词>... [--status S] [--id cr-N] [--scope #x] [-n N] [--oneline]',
     '  node cr/cr.mjs stats                       计数面 + plan/doing 欠账清单',
     "  node cr/cr.mjs commit <crN> [--type T] [--scope S] -- <paths>…   提交：subject 一行自动拼 + pathspec 只带点名路径（新文件先 git add）",
+    "  node cr/cr.mjs ledger [--max-age H] [--min N] [--force]   台账提交门：批龄 ≥ 4h（或 ≥ N 条）才提交；--force 无条件",
     '  node cr/cr.mjs selftest                    sandbox 临时 cr/ 命令面自测',
     'cr-log.md = 纯索引（append-only）；cr-meta.json = 元数据（CLI 维护）；logs/ = 详情正本。',
   ].join('\n'));
@@ -713,5 +840,6 @@ else if (cmd === 'get') cmdGet(rest);
 else if (cmd === 'grep') cmdGrep(rest);
 else if (cmd === 'stats') cmdStats(rest);
 else if (cmd === 'commit') cmdCommit(rest);
+else if (cmd === 'ledger') cmdLedger(rest);
 else if (cmd === 'selftest') cmdSelftest();
 else usage();

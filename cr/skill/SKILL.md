@@ -33,6 +33,7 @@ node cr/cr.mjs set <crN> [plan|doing|done|drop] ['#标签…'] ['→cr-引用…
 node cr/cr.mjs grep [head|detail] <词>… [--status S] [--id cr-N] [--scope #x] [-n N] [--oneline]
 node cr/cr.mjs stats                        # 计数 + plan/doing 欠账清单
 node cr/cr.mjs commit <crN> [--type T] [--scope S] -- <paths>…   # 提交：subject 自动拼 + pathspec 只带点名路径
+node cr/cr.mjs ledger [--max-age H] [--min N] [--force]   # 台账提交门：批龄 ≥ 4h（或 ≥ N 条）才提交；--force 无条件
 node cr/cr.mjs init [目标项目路径]           # 落地 cr/（重跑 = 升级工具）
 node cr/cr-git.mjs migrate                  # v3.1 一次性：行内块剥离入 meta（幂等）
 node cr/cr-git.mjs sync [--rebuild]         # cr-commits.json 投影 = 本地缓存（不入库；check 懒同步现算）
@@ -43,7 +44,7 @@ node cr/cr-git.mjs check                    # 守门
 - **`#标签` 一律加引号**（`'#session'`）：PowerShell 把未引号的 `#词` 当注释，连同其后所有参数一起吞掉——node 收不到、工具无从察觉（cr-1566 实锤：详情头声明的标签/引用大面积未落 meta）。append/set 回执回显实际落盘的标签/引用，与意图不符即 shell 吞参。
 - 提交用 `cr.mjs commit <crN> -- <paths>`：subject 一行自动拼（索引行描述带 `fix(x):` 前缀则复用，否则给 `--type`；保证含本号；> 100 字截断、全文进 body），body 指向 `cr/logs/cr-N.md`，只带点名路径、不动其他已暂存内容；新文件先 `git add`。手写时同形态：`类型(域): cr-N 一句话`，叙事进 body 或详情文件。sync 扫 message 建 cr↔commit 反向索引。
 - 投影 `cr-commits.json` 是 git log 扫描的**本地缓存，不入库**（已 gitignore；被跟踪 `check` 锁⑦即红）——没有「投影同步」提交；amend / rebase 后缓存失祖自动全量重建，无需纪律。
-- 台账（cr-log.md + cr-meta.json）**攒批**独立 chore 提交：一段工作收口时一次 `chore(cr): 台账 cr-A..cr-B`，不逐 CR 提、不随功能提交混；logs/ 详情可随功能提交。
+- 台账提交按**批龄**机械化（近 30 天实测：逐 CR 提交 242 次/月、单行占 50%，「攒批」写 6 周没守住；批龄 ≥ 4h 门 → ≈ 70 次/月且滞留有上界）：append / set / commit 回执报「台账未提交 k 条，批龄 Xh」；任一会话的 `node cr/cr.mjs ledger` 在批龄 ≥ 4h（`--max-age`）或 ≥ `--min N` 条时提交，否则回「未到阈值」。**收口动作 = 跑一次 `ledger`，未到阈值不用管**——行留给后续会话到龄提交；要立即提交用 `--force`。不逐 CR 手提台账、不随功能提交混；logs/ 详情可随功能提交。
 
 ## 委派与并行（子 Agent / 多会话）
 
