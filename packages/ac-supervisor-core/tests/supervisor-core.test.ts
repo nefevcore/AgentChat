@@ -113,7 +113,7 @@ describe('.runtime 单写者锁', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('陈旧锁回收（M16）：死 pid 残留文件 → 回收后重获', async () => {
+  it('陈旧锁回收：死 pid 残留文件 → 回收后重获', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ac-sup-'));
     const lockFile = runtimeLockPath(dir);
     // 模拟持有进程崩溃遗留：pid 为不存在的极大值（99999999 在 Windows/Linux 均无此进程）

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-quota/tests/quota-row.test.ts —— 前端行宿主半边验收
+// ac-client-ui-quota/tests/quota-row.test.ts —— 前端行宿主半边测试
 //（零功能行：图成员 = 行存在性；本面锁「装载/卸载零副作用 + extension 自述
 // 形状」——ac-client-ui-usage tests/usage-row.test.ts 同款）
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。
@@ -13,7 +13,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('cr-1959 · ac-client-ui-quota 宿主半边（零功能行）', () => {
+describe('ac-client-ui-quota 宿主半边（零功能行）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);

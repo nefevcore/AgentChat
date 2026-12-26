@@ -6,7 +6,7 @@
 // delta；codex reasoning → reasoning；工具执行与文件变更 → notice；
 // 终态不走事件（terminal facts 直供 finalize 收敛，usage 两家口径差异
 // 保留 optional）。损坏行/未知事件 → 丢弃 + 计数（stats.unknownEvents
-// ——流不中断，前向兼容 D7）。
+// ——流不中断）。
 // ============================================================
 
 /** 归一事件流（claude-code / codex JSONL 的公共形状） */

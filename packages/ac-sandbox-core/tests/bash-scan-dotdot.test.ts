@@ -6,9 +6,9 @@ const WS = path.resolve('/ws/root');
 const opts = { roots: [WS], cwd: WS };
 
 // 相对上跳的路径越界检查。
-// 缺口史（ISSUE-28）：① 前邻限界只认行首/空白 ⇒ 引号包覆整条绕过；
-// ② 只认 token 起始处的 .. ⇒ ./../../x 与 x/../../../y 绕过；
-// ③ cd 规则只认 \bcd\s+ ⇒ Set-Location/pushd/chdir 直接绕过。
+// 三类绕过面均须拦住：① 前邻限界不能只认行首/空白（引号可包覆整条）；
+// ② 不能只认 token 起始处的 ..（./../../x 与 x/../../../y 同样越界）；
+// ③ 换目录规则不能只认 cd（Set-Location / pushd / chdir 同义）。
 describe('bash 扫描：相对 ../.. 越界（包覆符/前缀/换目录别名不得绕过）', () => {
  const up = path.join('..', '..', 'secret', 'x.txt');
 
@@ -16,17 +16,17 @@ describe('bash 扫描：相对 ../.. 越界（包覆符/前缀/换目录别名�
    expect(bashCommandViolation('Get-Content ' + up, opts)).toMatch(/相对路径引用/);
  });
 
- it('单引号 / 双引号包覆越界 → 拦截（缺口①）', () => {
+ it('单引号 / 双引号包覆越界 → 拦截', () => {
    expect(bashCommandViolation("Get-Content '" + up + "'", opts)).toMatch(/相对路径引用/);
    expect(bashCommandViolation('Get-Content "' + up + '"', opts)).toMatch(/相对路径引用/);
  });
 
- it('./ 前缀越界 → 拦截（缺口②，人的自然写法）', () => {
+ it('./ 前缀越界 → 拦截（人的自然写法）', () => {
    expect(bashCommandViolation("Get-Content './" + up + "'", opts)).toMatch(/相对路径引用/);
    expect(bashCommandViolation('Get-Content ./' + up, opts)).toMatch(/相对路径引用/);
  });
 
- it('路径中段越界 → 拦截（缺口②）', () => {
+ it('路径中段越界 → 拦截', () => {
    expect(bashCommandViolation('Get-Content x/../../../y', opts)).toMatch(/相对路径引用/);
  });
 
@@ -34,7 +34,7 @@ describe('bash 扫描：相对 ../.. 越界（包覆符/前缀/换目录别名�
    expect(bashCommandViolation('tool --file=' + up, opts)).toMatch(/相对路径引用/);
  });
 
- it('换目录别名（Set-Location / pushd / chdir）越界 → 拦截（缺口③）', () => {
+ it('换目录别名（Set-Location / pushd / chdir）越界 → 拦截', () => {
    for (const c of ['cd', 'Set-Location', 'pushd', 'chdir']) {
      expect(bashCommandViolation(c + ' ..; Get-Content x', opts), c).toMatch(/越出允许范围/);
    }
@@ -60,7 +60,7 @@ describe('bash 扫描：相对 ../.. 越界（包覆符/前缀/换目录别名�
    expect(bashCommandViolation('echo hello..world', opts)).toBeNull();
  });
 
-  it('裸 .. 参数（无尾斜杠）越界 → 拦截（缺口⑤）', () => {
+  it('裸 .. 参数（无尾斜杠）越界 → 拦截', () => {
     // 上一条规则要求 .. 后跟斜杠，非 cd 命令的裸 .. 参数无人接住：
     // -Recurse .. 可枚举整棵父目录树（结构泄露，虽读不到文件内容）。
     for (const c of ['Get-ChildItem ..', 'Get-ChildItem -Recurse ..', 'dir /s ..', 'Get-Item ..', 'ls ..']) {

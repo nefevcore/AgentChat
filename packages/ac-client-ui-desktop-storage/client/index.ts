@@ -1,8 +1,7 @@
 // ============================================================
 // ac-client-ui-desktop-storage/client —— 桌面壳「存储管理」设置节
-//（数据根可配置 P2 前端半边，2026-09-16 裁决）
 //
-//   仅桌面形态可用：数据从壳层桥（http://127.0.0.1:<p+1..p+4>/desktop-bridge/，
+//   仅桌面形态可用：数据从壳层桥（http://127.0.0.1:<p+1..p+4>/desktop-bridge/storage）
 //   取（fetch 失败 = 非桌面形态/桥端口被占 → 本节从设置树移除，优雅降级）。
 //   CLI/npm 形态数据根 = 启动目录，本节不适用（无桥即无节）。
 // ============================================================
@@ -20,7 +19,7 @@ export const desktopStorageClientPlugin = clientPlugin({
       ctx.slots.register('settings:section', {
         id: 'webui-desktop-storage.storage',
         component: StorageHostAsync,
-        // 系统区（cr-1771）：插件与装配 40 之后、远程设备 95 之前——order 只是组内序
+        // 系统区：插件与装配 40 之后、远程设备 95 之前——order 只是组内序
         order: 90,
         meta: {
           section: 'storage',

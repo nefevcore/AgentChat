@@ -1,11 +1,11 @@
 // ============================================================
-//（M28 P1 自 conversation 随域迁入 ui-skill——T3 数据面跟域走）
-//（M27.2-2 conversation 视图半边随件迁：ChatInput / 快捷输入）
+// skillsApi.ts —— skills/list RPC 客户端（skill 域数据面；跨包消费走
+// 本文件深路径直连）
 //
 // skills/list RPC：agentId/conversationId 均可选——给出 = listForAgent
 // 合成口（全局白名单过滤 + 本 Agent 专属 + 会话工作区约定目录）；
 // 缺省 = 全局目录。行未装（rpc error）由调用方归一为空清单——技能区
-// 静默隐藏。rpc 必传（契约面）；原 webui api/skills.ts 门面已退役〔M28 §4.2〕。
+// 静默隐藏。rpc 必传（契约面）。
 // ============================================================
 import type { RpcClientFace } from 'ac-client-runtime';
 

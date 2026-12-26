@@ -8,7 +8,7 @@
 //   · sanitizeSurrogates —— lone surrogate 替换 U+FFFD（字符串面清洗）
 //   · sanitizeJsonLine  —— JSON 行/请求体文本级清洗（转义面兜底）
 //
-// lone surrogate 三防线（2026-08-05 归档轮 DeepSeek 400 事故，9c6f8fdf）：
+// lone surrogate 三防线（DeepSeek 网关解析序列化文本时报 400 "lone leading surrogate"）：
 // 根修 = 截断不切代理对（safeClipByTokens/safeTruncate）；纵深 = 落盘前
 // 字符串面清洗（sanitizeSurrogates——内存字段粒度）；兜底 = 序列化后
 // 转义文本级清洗（sanitizeJsonLine——行/请求体粒度，JSON.stringify 对
@@ -37,7 +37,7 @@ export function sanitizeSurrogates(text: string): string {
 /**
  * JSON 行/请求体文本级清洗（转义面兜底）：JSON.stringify 对 lone surrogate
  * 输出 \udXXX 转义文本（Node 20+ well-formed 序列化），网关解析时报
- * 400 "lone leading surrogate"（DeepSeek 2026-08-05 实测）。本函数在已
+ * 400 "lone leading surrogate"。本函数在已
  * 序列化的文本上把孤立转义对（后无 low 转义跟随的 high 转义 / 前无 high
  * 转义的 low 转义）替换为 \ufffd。成对转义（合法代理对的序列化产物）不动。
  */

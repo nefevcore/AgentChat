@@ -1,5 +1,5 @@
 // ============================================================
-// roster.test.ts —— 名册小表回归（cr-1185）
+// roster.test.ts —— 名册小表回归
 //
 // refreshConversation 同源维护 roster 行（发言口径身份/时标 + seek 回源
 // 正文截断 + stat 指纹）；rosterGapOf 缺口判定（未入账/追加后陈旧/孤儿）；
@@ -43,7 +43,7 @@ function appendMessages(domain: string, convId: string, lines: string[]): void {
 const row = (o: Record<string, unknown>) => JSON.stringify(o);
 const UUID = '3f2b8c1a-9d4e-4f7a-b2c6-1e8a5d0f9b31';
 
-describe('cr-1185 · roster 行同源维护', () => {
+describe('roster 行同源维护', () => {
   it('发言口径末行身份/时标 + seek 回源正文截断 + speech/total', () => {
     writeMessages('alpha', 'alpha~user', [
       row({ role: 'user', agent_id: 'user', content: '在吗', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),
@@ -62,7 +62,7 @@ describe('cr-1185 · roster 行同源维护', () => {
     expect(r.lastAt).toBe('2026-11-10T01:00:05.000Z');
     expect(r.speech).toBe(2);
     expect(r.total).toBe(3);
-    expect(r.messageCount).toBe(2); // 批3：snapshot messageCount 换源口径（发言行数）
+    expect(r.messageCount).toBe(2); // messageCount 口径 = 发言行数（run-end 事件行不计）
     expect(r.lastText).not.toBeNull();
     expect(r.lastText!.length).toBeLessThanOrEqual(120);
     expect(r.lastText!.startsWith('在的')).toBe(true);
@@ -111,7 +111,7 @@ describe('cr-1185 · roster 行同源维护', () => {
   });
 });
 
-describe('cr-1185 · rosterSnapshot 群成员流折叠', () => {
+describe('rosterSnapshot 群成员流折叠', () => {
   it('g-<gid>~<member> 行折叠进 gid：last_* 取最大、speech/total 求和', () => {
     writeMessages('alpha', 'g-g1x~alpha', [
       row({ role: 'agent', agent_id: 'alpha', content: 'A 说', timestamp: Date.parse('2026-11-10T01:00:00.000Z'), seq: 1, run: 'r1' }),

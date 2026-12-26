@@ -1,9 +1,9 @@
 // ============================================================
-// ac-client-ui-browser/client/index.ts —— 工具卡行 client 半边（M28 P2 §2.2）
+// ac-client-ui-browser/client/index.ts —— 工具卡行 client 半边
 //
 // 贡献面：tool-card:result-view keyed seat——行卸载 → def 消失 →
 // resolve 回落默认文本渲染。browser → ToolResultBrowser
-//（多动作 tab / steps 批量；browser 域镜像，§2.2）。
+//（多动作 tab / steps 批量；browser 域镜像）。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';

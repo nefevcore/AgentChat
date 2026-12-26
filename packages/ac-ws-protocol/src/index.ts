@@ -3,18 +3,18 @@
 //
 // src 轨道 ws/protocol.ts 的 preview 形态（地图 §3.3）：
 //   · 帧格式原样：{ type, data } JSON 单行；
-//   · 词汇表收敛：src 的 18 类 chat.* 私有词汇**不再镜像**——出站业务帧
+//   · 词汇表收敛：不镜像 src 的 18 类 chat.* 私有词汇——出站业务帧
 //     type = 事件名直转（`loop/after-step`、`group/message-posted`…），
 //     机器可读事件目录即协议目录（sdk/protocol 跨端契约消解的推论）；
 //   · 控制帧四种（本包固定词汇）：
-//       rpc/call    入站：显式注册的 RPC 调用（弃 src 反射全量）
+//       rpc/call    入站：显式注册的 RPC 调用（不走反射全量）
 //       rpc/result  出站：RPC 应答（ok/result | error）
 //       ws/ack      出站：投递回执（deduped / busy / parked）
 //       ws/ready    出站：握手就绪（epoch = 宿主代数）
 //
 // ack 语义（src WSHandler 的 preview 归位，地图 §2）：
 //   · deduped —— 传输层幂等去重命中（同 requestId 短窗重发不重复投递；
-//     src #53/#91 重连 flush 重复持久化事故的教训）
+//     挡住重连 flush 把同一条消息重复持久化）
 //   · busy    —— 会话忙，消息已进队列/注入（conversation outcome
 //     steered/queued 的上报形态）
 //   · parked  —— placement='next-run' 等待空闲停靠（outcome timeout 前
@@ -45,7 +45,7 @@ export interface RpcCallPayload {
 /** ws/ack 的回执种类 */
 export type WsAckKind = 'deduped' | 'busy' | 'parked';
 
-/** ws/ready 载荷（cr-948）：epoch = 宿主代数（宿主形态注入 host-facts bootAt 单源），
+/** ws/ready 载荷：epoch = 宿主代数（宿主形态注入 host-facts bootAt 单源），
  *  同一宿主进程的每次连接恒定；变化 = 宿主已换代重启。 */
 export interface WsReadyPayload {
   protocol: number;
@@ -65,11 +65,10 @@ export interface WsAckPayload {
 
 /**
  * 后台会话判定：source='event'（timer/archive/restart/late-reply 等
- * 机制触发的信封拓扑类）。src isBackgroundRunSource 的 preview 收敛——
- * 前台 = user 直答与 agent 委托，后台 = event 触发的自主推理。
- * 边界事件（run-started/after-run）不过滤，src 同款语义。
- * M19：信封身份（sender=端点 id）与拓扑（source）分离后，本判定消费
- * source；参数名保留 sender 兼容既有调用面（值为拓扑词）。
+ * 机制触发的信封拓扑类）；前台 = user 直答与 agent 委托，后台 = event
+ * 触发的自主推理。边界事件（run-started/after-run）不过滤。
+ * 信封身份（sender=端点 id）与拓扑（source）分离——本判定只消费 source；
+ * 参数名保留 sender 兼容既有调用面（值为拓扑词）。
  */
 export function isBackgroundSender(sender: string | undefined): boolean {
   return sender === 'event';

@@ -1,7 +1,7 @@
 // ============================================================
 // ac-client-ui-skill/client/index.ts —— skill 域前端行 client 半边
-//（M28 P1 §4.1 原案：数据面行——暂无席位贡献；跨包消费走
-//  ./skillsApi.ts 深路径直连，本模块仅出 boot graph 插件）
+// （数据面行——暂无席位贡献；跨包消费走 ./skillsApi.ts 深路径直连，
+//  本模块仅出 boot graph 插件）
 // ============================================================
 import { clientPlugin } from 'ac-client-runtime';
 

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-run-code/client/index.ts —— 工具卡行 client 半边（M28 P2 §2.2）
+// ac-client-ui-run-code/client/index.ts —— 工具卡行 client 半边
 //
 // 贡献面：tool-card:result-view keyed seat——行卸载 → def 消失 →
 // resolve 回落默认文本渲染。run_code → ToolResultRunCode

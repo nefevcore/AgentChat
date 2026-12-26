@@ -1,9 +1,10 @@
 // ============================================================
-// gateway.test.ts —— QQ 网关连接状态机（cr-1429）
+// gateway.test.ts —— QQ 网关连接状态机
 //
-// 此前只有消息解析被测；本用例覆盖连接状态机：op 10 心跳/IDENTIFY、
-// READY 才重置退避（附录 A #4 的 10 小时风暴根因）、op 7 重连、
+// 覆盖连接状态机：op 10 心跳/IDENTIFY、op 7 重连、
 // op 9 session 失效重 IDENTIFY、4004 强制刷新 token。
+// 退避只在收到 READY 时重置——op 10 握手成功不代表会话建立，提前重置会放大
+// 重连频率（网关故障时可连续重连 10 小时）。
 // 用本地 ws 服务器 + mock fetch（不触网）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';

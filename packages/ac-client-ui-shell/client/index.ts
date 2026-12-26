@@ -1,10 +1,9 @@
 // ============================================================
-// ac-client-ui-shell/client/index.ts —— 工具卡行 client 半边（M28 P2 §2.2）
+// ac-client-ui-shell/client/index.ts —— 工具卡行 client 半边
 //
 // 贡献面：tool-card:result-view keyed seat——行卸载 → def 消失 →
-// resolve 回落默认文本渲染。bash / pwsh（2026-09-16 工具拆分双名，
-// executor 平台分支各注册其一）→ ToolResultTerminal（ac-shell-tools
-// 镜像，§2.2；精确名 match 双 def）。
+// resolve 回落默认文本渲染。bash / pwsh 双名（executor 平台分支各注册
+// 其一）→ ToolResultTerminal（ac-shell-tools 镜像；精确名 match 双 def）。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
