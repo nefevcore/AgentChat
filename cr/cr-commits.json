@@ -1,6 +1,6 @@
 {
- "scannedHead": "b3e84a3603cf898394d5166e8dc39a8496f9d868",
- "generatedAt": "2026-12-26T05:25:29.375Z",
+ "scannedHead": "faf854de91930d1f777df4c3933352c033a65bba",
+ "generatedAt": "2026-12-26T06:46:35.052Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15627,6 +15627,16 @@
     "sha": "3f87d913dd970d79b11a2ad078233264065a4cc7",
     "date": "2026-12-26",
     "subject": "refactor(assembly): cr-2030 ac-artifacts 行退役删除 + WebUI <file path> 标签渲染器退役——GUIDELINES_ARTIFACTS 段从未进入真实 run（骨架/模板/具名菜单均未装），教学与渲染配对一并撤；shell-rows 去映射与依赖、sections 撤槽位、行数锚点 82→81 / 30→29、base-version 16、catalog 重生成；useMarkdown 删 parseFileTags 往返、AssistantMessage 去 .file-tag；判定者 WORK_ROWS 与 UI 分类表去 artifacts"
+   },
+   {
+    "sha": "2eade22b976fe7e17a619df3b618e6335efc369a",
+    "date": "2026-12-26",
+    "subject": "docs(prompt): cr-2036 GUIDELINES_FS 补图片内嵌展示规则（自 ac-artifacts 归位，cr-2030 用户裁决只保留这一句；<file> 入口句改行内代码）"
+   },
+   {
+    "sha": "f56f12d9af7e472c60d53c4063e81b6e9b552e5f",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账攒批 cr-2030..cr-2035（ac-artifacts 退役 / session-query→system-status / inbound 最小改动 / harness 描述 / reception 改名 / 原语下沉）+ 投影同步"
    }
   ],
   "2031": [
@@ -15662,6 +15672,35 @@
     "sha": "b3e84a3603cf898394d5166e8dc39a8496f9d868",
     "date": "2026-12-26",
     "subject": "refactor(inbound): cr-2035 原语下沉——workspaces 宽松读口 readWorkspaceDocs（history / shims 并源）、conversationDirs 下沉 ac-ledger-core（判定者读面改调）、readConversationFile 改调 readTailLines（tailPreview 保留：分块回扫性能特征）、judgeGate 判定者门控热切换助手（inbound / alerts face 同形并源）；host-face-tools 行描述如实列 10 个代理工具，base-version 19、catalog 重生成"
+   },
+   {
+    "sha": "f56f12d9af7e472c60d53c4063e81b6e9b552e5f",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账攒批 cr-2030..cr-2035（ac-artifacts 退役 / session-query→system-status / inbound 最小改动 / harness 描述 / reception 改名 / 原语下沉）+ 投影同步"
+   }
+  ],
+  "2036": [
+   {
+    "sha": "45a49a55fd9408bd288ed6f15ad993fb31f88bcc",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2036"
+   },
+   {
+    "sha": "2eade22b976fe7e17a619df3b618e6335efc369a",
+    "date": "2026-12-26",
+    "subject": "docs(prompt): cr-2036 GUIDELINES_FS 补图片内嵌展示规则（自 ac-artifacts 归位，cr-2030 用户裁决只保留这一句；<file> 入口句改行内代码）"
+   }
+  ],
+  "2037": [
+   {
+    "sha": "faf854de91930d1f777df4c3933352c033a65bba",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2037"
+   },
+   {
+    "sha": "0246f0bf5c1040ed1d3a515f74965ce9496cfb58",
+    "date": "2026-12-26",
+    "subject": "fix(browser): cr-2037 收编 about:blank 起始页为预备页——doBoot 末 setAutoAttach 包进自建窗口期（既有 page 的会话先进 deferred），自己拉起的浏览器认出起始页（page / about:blank / 无 opener）按自建页同款视口附着、登记 createdTargets + spare，首个 openPage 消费它而非再 createTarget（login 窗口不再多一个空白页签，headless 少一个渲染进程）；reuse / endpoint 不收编，附着失败良定义降级；launch 缺省 args 增 --test-type（「不受支持的命令行标志 --no-sandbox」信息栏只挂起始页，实测吃掉 47px 视口高度）；集成 / 单测行为锁 + 设计文档 §3.3 增行。详情 cr/logs/cr-2037.md"
    }
   ]
  }
