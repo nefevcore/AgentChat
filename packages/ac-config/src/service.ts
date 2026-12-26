@@ -2,26 +2,21 @@
 // ac-config/src/service.ts —— 全局配置服务（cordis Service）
 //
 // 本包是配置域的 owning package：ctx.config 服务 + config/changed 事件
-// （./events.ts）。owns <root>/config.json 的读写（ADR-5 持久化归
-// owning service——禁止其他域直写本文件）。
+// （./events.ts）。owns <root>/config.json 的读写（持久化归 owning
+// service——禁止其他域直写本文件）。
 //
-// src ConfigService 的教训与对策：
-//   · 原地 mutate 保对象引用（保 AgentLoader/Assembly 捕获的引用不失效）
-//     → preview 用 config/changed(E) 订阅刷新：变更即事件，订阅方重查
-//     服务拿新值，零引用技巧；
-//   · 重载丢默认值（chat~admin~undefined 事故）→ 本服务不注入默认值
-//     （默认值是消费方词汇）；文件即全量，reload 只重读。
-//   · 跨进程写盘无人调 reload（宿主 WebUI 写盘后壳读不到新配置，须重启
-//     壳——cr-1246）→ 构造挂目录 fs.watch，防抖后 reload：深等价去重使
-//     自身写盘回声零广播（内存态已含新值），外部写盘（宿主/其他进程）
-//     实时吸收并广播 config/changed。
-//
-// 写入原子性：临时文件 + rename（继承 timer 状态文件模式，资产 #8）。
-// 快照隔离双侧对称：读侧 all/get 与写侧 set/merge 值均深拷贝——服务
-// 内态与调用方对象互不渗漏（写侧存引用 = 调用方事后变异静默绕过写盘
-// 与事件，读侧隔离承诺被写侧戳穿）。深等价提交静默返回（同值 set 不
-// 写盘不唤醒订阅方——全量重查是纯空转）；变更键随 config/changed
-// 第二参广播（gap-backlog #14 P1/P2，cr-377）。
+// 关键不变量：
+//   · 订阅刷新：变更即广播 config/changed，订阅方重查 ctx.config 拿新值，
+//     不缓存旧引用（不靠原地 mutate 保引用）；
+//   · 不注入默认值（默认值是消费方词汇）：文件即全量，reload 只重读；
+//   · 跨进程热同步：构造挂目录 fs.watch，防抖后 reload——深等价去重使自身
+//     写盘回声零广播（内存态已含新值），外部写盘（宿主/其他进程）实时吸收
+//     并广播 config/changed；
+//   · 写入原子性：临时文件 + rename（继承 timer 状态文件模式）；
+//   · 快照隔离双侧对称：读侧 all/get 与写侧 set/merge 值均深拷贝，服务内态
+//     与调用方对象互不渗漏（写侧存引用 = 调用方事后变异静默绕过写盘与事件）；
+//   · 深等价提交静默返回（同值 set 不写盘不唤醒订阅方——全量重查是纯空转）；
+//     变更键随 config/changed 第二参广播。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -41,12 +36,12 @@ export class ConfigService extends Service {
     super(ctx, 'config');
     this.file = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data', 'config.json');
     this.data = this.readFile();
-    // 跨进程热同步 watch 面（cr-1246）：随本服务 fiber 回收
+    // 跨进程热同步 watch 面：随本服务 fiber 回收
     ctx.effect(() => this.watchFile());
   }
 
   /**
-   * 目录 watch → 防抖 reload（外部写盘同步入口的自动接线，cr-1246）。
+   * 目录 watch → 防抖 reload（外部写盘同步入口的自动接线）。
    * · 目录 watch（非文件 watch）：rename 原子替换与 config.json 首建都触发
    *   （watchLedger / watchAsksOf 先例同款形态）；
    * · persistent:false——不阻进程 idle-exit 收割；
@@ -200,7 +195,7 @@ function isTransientRenameError(err: unknown): boolean {
   return code === 'EACCES' || code === 'EBUSY' || code === 'EPERM';
 }
 
-/** 原子写 JSON：临时文件 + rename（瞬时占用有界退避重试——cr-705；
+/** 原子写 JSON：临时文件 + rename（瞬时占用有界退避重试；
  * 同款口径住 ac-plugin-core/fsx.ts，owning service 自持写法不跨包 import） */
 function writeJsonAtomic(file: string, data: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });

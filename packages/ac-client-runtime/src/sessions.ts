@@ -1,12 +1,12 @@
 // ============================================================
-// ac-client-runtime/src/sessions.ts —— 会话服务契约面（M27 S3-1b）
+// ac-client-runtime/src/sessions.ts —— 会话服务契约面
 //
 // conversation 基础件（webui clients/base/conversation.ts）提供的
 // ctx.sessions 契约：行 client（groups/singles 等）与门面（stores/
 // feed·chat）消费的结构子集。与 RpcClientFace 同款裁决——接口住
 // 运行时包（行 client 不 import webui 内部），宿主实现（ConversationService
 // 结构满足；feed/chat 富类型由 webui 门面侧 cast 取回）。
-// D22 服务名查重：'sessions' 与服务端 'session' 单数占名无碰撞。
+// 服务名查重：'sessions' 与服务端 'session' 单数占名无碰撞。
 // ============================================================
 import type { Ref } from 'vue';
 
@@ -26,7 +26,7 @@ export interface SessionsChatFace {
   clearSingleContext(): void;
 }
 
-/** 未读徽章面（cr-1157 计数器方案——轴键 = host 计数器键词法域） */
+/** 未读徽章面（计数器方案——轴键 = host 计数器键词法域） */
 export interface UnreadBadgeFace {
   /** 轴键 → n（响应式；对桶 a~b / 群 gid / single uuid） */
   readonly counts: Ref<Record<string, number>>;
@@ -48,7 +48,7 @@ export interface UnreadBadgeFace {
 export interface SessionsClientFace {
   readonly feed: SessionsFeedFace;
   readonly chat: SessionsChatFace;
-  /** 未读徽章状态（cr-1157——行 client/组件消费角标） */
+  /** 未读徽章状态（行 client/组件消费角标） */
   readonly unread: UnreadBadgeFace;
   /** 生命周期（幂等）：wire 订阅 + 名册启动链（装配序列显式发起） */
   init(): void;

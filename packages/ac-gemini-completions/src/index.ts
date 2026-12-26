@@ -1,7 +1,7 @@
 // ============================================================
 // ac-gemini-completions —— Google Gemini 原生 generateContent 纯库
 //
-// 【定位（llm-protocol-extensibility 备忘 cr-39 实施）】共享协议实现库，
+// 【定位（正本：llm-protocol-extensibility 备忘）】共享协议实现库，
 // **不是 provider/插件行**：零 cordis 依赖、不出现在 cordis.yml——
 // provider 注册唯一入口是 ac-llm-pool（池条目 protocol='gemini'）。
 // 与 ac-openai-completions 同款纪律：返回形状与 ac-llm 的 LlmProvider
@@ -13,10 +13,10 @@
 //   · 鉴权 x-goog-api-key 头（不进 query，避免 URL 泄 key）；
 //   · 请求体 { contents, systemInstruction?, tools?, generationConfig? }；
 //   · SSE data JSON：candidates[0].content.parts[]（text / thought /
-//     functionCall〔含 thoughtSignature——cr-442〕）+ usageMetadata +
-//     finishReason；promptFeedback.blockReason = 请求级安全拦截（cr-442）；
+//     functionCall〔含 thoughtSignature〕）+ usageMetadata +
+//     finishReason；promptFeedback.blockReason = 请求级安全拦截；
 //   · tool 结果回传 = user 消息 functionResponse part（同轮并行调用
-//     合并进单个 user content——官方角色交替形态，cr-442）。
+//     合并进单个 user content——官方角色交替形态）。
 // ============================================================
 import { LlmHttpError, parseRetryAfter } from 'ac-error-core';
 import { modelEntriesOf, sseDataEvents, stripTransportKeys, type LlmModelEntry } from 'ac-openai-completions';
@@ -53,7 +53,7 @@ export interface GeminiToolCallDelta {
   id?: string;
   name?: string;
   argumentsDelta?: string;
-  /** 思考签名（cr-442）：functionCall part 级 thoughtSignature 原样透传 */
+  /** 思考签名：functionCall part 级 thoughtSignature 原样透传 */
   signature?: string;
 }
 
@@ -61,7 +61,7 @@ export interface GeminiChunk {
   delta: string;
   reasoning?: string;
   toolCalls?: GeminiToolCallDelta[];
-  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名） */
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason） */
   stopReason?: string;
   usage?: GeminiUsage;
 }
@@ -123,11 +123,11 @@ export function mapGeminiUsage(raw: unknown): GeminiUsage | undefined {
 //     多条 system 拼接——systemInstruction 是请求级单值）；
 //   · role assistant → 'model'，user/tool → 'user'；
 //   · assistant 带 tool_calls → parts [{functionCall:{name, args,
-//     thoughtSignature?}}]（签名随调用透传——cr-442）；
+//     thoughtSignature?}}]（签名随调用透传）；
 //   · role:'tool'（name=工具名）→ functionResponse part，**同一轮并行
 //     调用的结果合并进单个 user content**（官方角色交替形态：连续同角色
 //     contents 在多轮工具场景有 400 风险——官方文档 function calling 指南
-//     明示合并形态，cr-442）；
+//     明示合并形态）；
 //   · 其余原样 {role, parts:[{text}]}。
  */
 export function toGeminiContents(messages: GeminiMessage[]): { systemInstruction?: string; contents: Array<Record<string, unknown>> } {
@@ -213,10 +213,10 @@ function safeParseJson(raw: unknown): Record<string, unknown> {
  * 到达（Gemini 无参数增量）——每次发完整 arguments 一次（chat 聚合器
  * 天然拼接兼容）。多 candidates 只取 [0]。
  *
- * thoughtSignature（cr-442）：Gemini 2.5 系思考模型的 functionCall part
+ * thoughtSignature：Gemini 2.5 系思考模型的 functionCall part
  * 携带思考签名，官方文档明示多轮工具调用须原样回传（附在
  * functionResponse / 下一轮 functionCall part），不回传即 400——与
- * Anthropic thinkingSignature 同型语义（cr-98/cr-440）。签名随 toolCall
+ * Anthropic thinkingSignature 同型语义。签名随 toolCall
  * 分片透传（toolCalls[].signature），chat 聚合进 toolCalls[].signature；
  * 回放侧 toGeminiContents 从中性 tool_calls[].signature 读取。
  */
@@ -247,7 +247,7 @@ export function createGeminiChunkMapper(): (json: unknown) => GeminiChunk | null
     }
     const stopReason = mapGeminiFinishReason(candidate?.finishReason as string | undefined);
     const usage = mapGeminiUsage(r.usageMetadata);
-    // 请求级安全拦截（cr-442）：promptFeedback.blockReason 在场即整请求被
+    // 请求级安全拦截：promptFeedback.blockReason 在场即整请求被
     // 拦（candidates 缺席/空）——映射为中性停因原值透传（SAFETY/RECITATION/
     // BLOCKLIST/PROHIBITED_CONTENT/SEXUAL/...），调用方（loop/前端）按 stopReason
     // 诊断；不映射 = 空文本静默成功，用户侧无任何解释。
@@ -264,7 +264,7 @@ export function createGeminiChunkMapper(): (json: unknown) => GeminiChunk | null
   };
 }
 
-/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头；cr-98） */
+/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头） */
 async function httpError(response: Response): Promise<LlmHttpError> {
   const text = await response.text().catch(() => '');
   return new LlmHttpError(response.status, `LLM HTTP ${response.status}: ${text.slice(0, 500)}`, parseRetryAfter(response.headers.get('retry-after')));
@@ -356,7 +356,7 @@ export class GeminiCompletions {
   /**
    * GET /v1beta/models 模型发现（Gemini 原生清单端点）。返回支持
    * generateContent 的模型条目 { id, contextWindow? }（剥 models/ 前缀，
-   * 字典序）；contextWindow = 端点 inputTokenLimit（cr-1881）。
+   * 字典序）；contextWindow = 端点 inputTokenLimit。
    */
   async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('GeminiCompletions 已 close');

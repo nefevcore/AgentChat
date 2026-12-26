@@ -1,7 +1,7 @@
 // ============================================================
 // ac-config：读写 / 点路径 / 原子写 / 热重载 / config/changed
-// + 深等价提交去重 / 写侧快照隔离 / 载荷变更键（cr-377）
-// + 跨进程写盘热同步：目录 watch → 防抖 reload（cr-1246）
+// + 深等价提交去重 / 写侧快照隔离 / 载荷变更键
+// + 跨进程写盘热同步：目录 watch → 防抖 reload
 // ============================================================
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -175,7 +175,7 @@ describe('ac-config', () => {
     expect(events).toEqual([['m']]);
   });
 
-  it('跨进程写盘热同步（cr-1246）：外部写盘 → watch 防抖 reload → config/changed 广播 + 读值翻新', async () => {
+  it('跨进程写盘热同步：外部写盘 → watch 防抖 reload → config/changed 广播 + 读值翻新', async () => {
     const root = tmpRoot();
     const ctx = await boot(root);
     ctx.config.set('a', 1); // 先落一份（顺带让目录就位）
@@ -191,7 +191,7 @@ describe('ac-config', () => {
     expect(ctx.config.get('a')).toBe(100); // 读值翻新（订阅刷新模式语义）
   });
 
-  it('自身写盘回声零自激（cr-1246）：set 写盘 → watch 触发 reload → 深等价静默，无第二轮广播', async () => {
+  it('自身写盘回声零自激：set 写盘 → watch 触发 reload → 深等价静默，无第二轮广播', async () => {
     const root = tmpRoot();
     const ctx = await boot(root);
     let fires = 0;

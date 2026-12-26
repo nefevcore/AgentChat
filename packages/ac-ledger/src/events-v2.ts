@@ -1,7 +1,7 @@
 // ============================================================
-// events-v2.ts —— 事件词汇 v2 壳（cr-1245 B1：纯核迁 ac-ledger-core
+// events-v2.ts —— 事件词汇 v2 壳：词汇与归一化纯核在 ac-ledger-core
 // events-core.ts，本文件保留 fs 读面 + 全量 re-export——出口面不变，
-// 既有依赖方零改动）。
+// 既有依赖方零改动。
 // ============================================================
 export {
   domainFactsOf, compactionBoundaryOf,
@@ -26,9 +26,9 @@ export function readDomainFacts(dir: string, domain: string): DomainFacts {
 }
 
 /**
- * 单域归一化 fs 壳——展示口径（cr-1512）：主日志行 + 归档段行一并归一。
- * 归档段 = compact 物理回收搬走的原行（cr-974），此前无读面——归档后
- * webui 历史查看被截断。仅 webui 投影消费（foldSession includeArchive）；
+ * 单域归一化 fs 壳——展示口径：主日志行 + 归档段行一并归一。
+ * 归档段 = compact 物理回收搬走的原行——无此读面则归档后 webui 历史
+ * 查看被截断。仅 webui 投影消费（foldSession includeArchive）；
  * LLM 回放/阈值估算/进度派生走 readDomainFacts 不变——归档 = 从模型
  * 上下文移出，并入即回放重新膨胀。段行 seq 早于主日志（空间重叠现场
  * 亦然——writer 重编号后旧段 seq 与新代不互认），按「段在前、主日志在

@@ -1,6 +1,6 @@
 
 // ============================================================
-// ac-invoke 测试：cr-1951 渐进暴露轴——invoke 工具行
+// ac-invoke 测试：invoke 工具行（渐进暴露轴的延迟面通道）
 // · owner = ac-invoke；注册名 = ac-agents INVOKE_NAME（拆分与注册同源）；discover tc-base only
 // · 可达集 = call.deferred：常驻面工具拒绝并指路直接调；未知名最近名建议；空延迟面如实告知
 // · 身份 / 契约 meta / 面上下文原样继承宿主调用（载体守卫读 call.meta 可达）；submit 冒泡并先盖子调用名
@@ -55,7 +55,7 @@ const ECHO = {
 const REVIEW_META = { origin: 'archive', deliverable: { kind: 'summary', via: 'session_digest', stop: true } };
 const FACE = ['echo', 'help', 'invoke'];
 
-describe('cr-1951 invoke 工具行', () => {
+describe('invoke 工具行', () => {
   it('能力行：owner = ac-invoke；注册名 = INVOKE_NAME；discover tc-base only（tc-programmatic 由 SDK 桥覆盖）', async () => {
     const ctx = await boot();
     const own = ctx.tools.getWithOwner(INVOKE_NAME);
@@ -129,7 +129,7 @@ describe('cr-1951 invoke 工具行', () => {
     expect(r2.ok).toBe(false);
     expect(r2.error).toContain('仅在归档整理轮可用');
     expect(r2.submit).toBeUndefined();
-    // args 非对象按空参面校验（cr-1577 同款：不抛、按缺参报错即文档）
+    // args 非对象按空参面校验（不抛、按缺参报错即文档）
     const r3 = await ctx.tools.execute({ name: 'invoke', args: { name: 'session_digest', args: 'oops' }, face: FACE, deferred: ['session_digest'] });
     expect(r3.ok).toBe(false);
     expect(r3.error).toContain('缺必填参数 text');

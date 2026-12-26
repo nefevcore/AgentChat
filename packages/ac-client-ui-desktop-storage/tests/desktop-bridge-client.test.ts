@@ -4,9 +4,8 @@
 //
 // bridge.ts 的 useDesktopBridge 是本节「非桌面形态自动降级隐藏」的
 // 全部前提（src/index.ts 头注与 StorageHost 门控 v-if="ready && info"
-// 都指向它）。此前该模块全仓零测试：壳层桥服务端回归（startBridge
-// 端口防御链）住 desktop/tests，但客户端探测逻辑从未锁定。cr-481
-// 补锁四条契约：候选序列形状、探活失败降级、非 ok 顺延、基址复用。
+// 都指向它）；壳层桥服务端测试（startBridge 端口防御链）住 desktop/tests。
+// 此处锁四条契约：候选序列形状、探活失败降级、非 ok 顺延、基址复用。
 //（jsdom 环境供 location/fetch 桩；vi.resetModules 隔离模块级 bridgeBase；
 //  端口按 location.port 动态匹配——jsdom 缺省 3000，不硬编码）
 // ============================================================
@@ -48,7 +47,7 @@ describe('useDesktopBridge 降级语义（bridge.ts）', () => {
     const b = useDesktopBridge();
     await vi.waitFor(() => expect(b.ready.value).toBe(true));
     expect(b.info.value?.dataRoot).toBe('/d');
-    // 基址复用：后续 pick 不再探测，直发胜出候选
+    // 基址复用：pick 直接发给缓存的胜出基址，不重新探测
     fetchMock.mockReset();
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ canceled: false, path: '/new' }) });
     await b.pick();

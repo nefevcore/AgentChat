@@ -1,5 +1,5 @@
 // ============================================================
-// client/useToolResult.ts —— 工具结果解析与渲染 composable（M27.2-2 视图半边自 webui composables/ 迁入）
+// client/useToolResult.ts —— 工具结果解析与渲染 composable
 // 组件分发改由 core/registry/toolResultViews 注册表承担（扩展点）。
 // ============================================================
 
@@ -32,11 +32,10 @@ function parseToolResult(content: string): ToolResultData | null {
   try {
     const obj = JSON.parse(trimmed);
     if (obj === null || typeof obj !== 'object') return null;
-    // 三形归一（2026-09-03 修复：src 工具结果此前解析恒 null——专用卡片
-    // 只见参数预览，read/write/edit 正文全空）：
+    // 三形归一：
     //   ① 历史回放形：{ok, output} 信封（JSON.stringify(ToolResult 全对象)）
     //   ② live 形：裸 output 对象（stringifyToolResult = JSON.stringify(output)）
-    //   ③ 旧 preview 形：{status, ...}（扩展插件仍可用）
+    //   ③ preview 形：{status, ...}（扩展插件沿用）
     if (typeof (obj as Record<string, unknown>).ok === 'boolean') {
       const o = obj as { ok: boolean; output?: unknown; error?: unknown };
       if (o.ok) return { status: 'success', ...(asData(o.output) !== undefined ? { data: asData(o.output)! } : {}) };
@@ -56,9 +55,9 @@ function parseToolResult(content: string): ToolResultData | null {
 export function useToolResult(rawContent: Ref<string>, toolName?: Ref<string | undefined>) {
   const parsed = computed<ToolResultData | null>(() => parseToolResult(rawContent.value));
   const isJson = computed(() => parsed.value !== null);
-  // 组件分发改由注册表解析（getToolResultComponent 兼容导出无外部引用已删除）
+  // 组件分发经注册表解析
   const component = computed(() => resolveToolResultView(toolName?.value));
-  // cr-1967：错误态是否仍渲染专用卡由卡自述（def.renderOnError）——消费面不再枚举工具名
+  // 错误态是否仍渲染专用卡由卡自述（def.renderOnError），消费面不枚举工具名
   const renderOnError = computed(() => resolveToolResultRenderOnError(toolName?.value));
   return { parsed, isJson, component, renderOnError };
 }

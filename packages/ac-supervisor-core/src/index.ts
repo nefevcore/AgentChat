@@ -1,10 +1,9 @@
 // ============================================================
 // ac-supervisor-core —— Supervisor 监护策略纯库（零 cordis 依赖）
 //
-// src boot/supervisor-policy.ts 原样搬运（资产 #6）+ .runtime 单写者
-// 锁（资产 #7：wx 排他创建消灭双启 TOCTOU——M12 ac-timer 遗留项的
-// M13 落点）。本模块只做决策（纯数据/逻辑，无 spawn/无事件循环状态），
-// supervisor.mjs 进程层脚本持状态执行。
+// 本模块只做决策（纯数据/逻辑，无 spawn/无事件循环状态），
+// supervisor.mjs 进程层脚本持状态执行；.runtime 单写者锁用 wx 排他创建
+// 消灭双启 TOCTOU。
 //
 // 退出码协议（宿主 worker → supervisor）：
 //   0   = 正常退出          → supervisor 一并退出
@@ -130,12 +129,12 @@ export function decideOnExit(
 }
 
 // ============================================================
-// .runtime 单写者锁（资产 #7：wx 排他创建消灭双启 TOCTOU）
+// .runtime 单写者锁（wx 排他创建消灭双启 TOCTOU）
 // ============================================================
 
 /**
  * 以 'wx' 排他模式创建单写者标识文件。
- * 已存在（双启）→ 陈旧锁回收后重试一次（M16：Windows 上持有进程
+ * 已存在（双启）→ 陈旧锁回收后重试一次（Windows 上持有进程
  * 崩溃/被强杀后锁文件残留——wx 打开恒 EEXIST，supervised 永久 78）；
  * 仍失败 → 抛 EEXIST 错误（真实双启）。成功 → 返回解锁函数。
  * 陈旧判定：文件内记录的 pid 在本机已不存在（ESRCH）——pid 被复用
@@ -190,7 +189,7 @@ export function runtimeLockPath(root: string): string {
 }
 
 // ============================================================
-// 配方盘面（§五.1）+ system 心跳面（§五.2）—— cr-859
+// 配方盘面 + system 心跳面（supervisor-service-plan §五）
 // ============================================================
 export * from './recipes.ts';
 export * from './system-heartbeat.ts';

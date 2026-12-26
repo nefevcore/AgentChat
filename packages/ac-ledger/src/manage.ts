@@ -1,22 +1,21 @@
 // ============================================================
-// manage.ts —— 会话账本的管理面改写（cr-566）
+// manage.ts —— 会话账本的管理面改写
 //
 // 与 append 主链分工：writer 串行队列只追加尾部新行；这里是「按 message_id
 // 定位 → 原子重写整个 messages.jsonl」——服务 UI 的显式裁断（删消息 / 行内
 // 编辑截断 / 会话分支拷贝）。
 //
-// 物理布局（D4 端点轴）：
+// 物理布局（端点轴）：
 //   agents/<agentId>/sessions/<conversationId>/messages.jsonl  agent 域账本
 // 一次用户动作对「该会话的全部账本」生效（否则对端仍记得被删的行）。
-// cr-998：viewer 域枚举退役（存量投影树纯派生物可整删；管理面动作
-// 只落 agent 域）。
+// 管理面动作只落 agent 域——viewer 域是投影树的纯派生物，可整删。
 //
 // 竞态边界：在途 run 的追加只落尾部新行，重写窗口内到达的行会随重写丢失——
 // 管理面动作本就是用户显式裁断（主线 truncateAfter 同语义），不做锁。
 //
-// cr-2035：会话目录枚举 conversationDirs 下沉 ac-ledger-core（判定者读面同枚举）
-// ——此处 re-export 保既有导入面（包内 view/fold/fingerprint/events-v2/user 与
-// 宿主消费方均从 ac-ledger / ./manage.ts 取）。
+// conversationDirs 本体在 ac-ledger-core（判定者读面同枚举）——此处 re-export
+// 保既有导入面（包内 view/fold/fingerprint/events-v2/user 与宿主消费方均从
+// ac-ledger / ./manage.ts 取）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';

@@ -1,5 +1,5 @@
 // ============================================================
-// recipes.test.ts —— 配方盘面单测（cr-859 §五.1）
+// recipes.test.ts —— 配方盘面单测
 // 数据根纪律：恒 sandbox/ 独立目录。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';

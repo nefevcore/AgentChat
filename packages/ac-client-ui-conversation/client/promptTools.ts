@@ -1,10 +1,10 @@
 // ============================================================
-// client/promptTools.ts —— System Prompt 面板「工具面」视图的纯派生（cr-1992）
+// client/promptTools.ts —— System Prompt 面板「工具面」视图的纯派生
 //
 // agents/tool-defs 回执经 toToolDefs 成 provider 载荷形（{ type:'function',
 // function:{ name, description, parameters } }）；本模块把它摊成按名排序的
 // 行（名 / 摘要 / token 估算 / 参数表）。纯函数、零 Vue 依赖——jsdom 单测直测。
-// 呈现口径 = 模型面（摘要 + 参数首分句，与真 run 同口径压缩 cr-1819）；用法全文
+// 呈现口径 = 模型面（摘要 + 参数首分句，与真 run 同口径压缩）；用法全文
 // 经 help 工具按需取回，不在面板呈现。
 // ============================================================
 import { estimateTokens } from './tokens.ts';

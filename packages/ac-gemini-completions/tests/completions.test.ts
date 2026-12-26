@@ -32,7 +32,7 @@ describe('toGeminiContents', () => {
     ]);
   });
 
-  it('cr-442 · 同轮并行 functionResponse 合并进单个 user content（官方角色交替形态）', () => {
+  it('同轮并行 functionResponse 合并进单个 user content（官方角色交替形态）', () => {
     const out = toGeminiContents([
       { role: 'user', content: '查两个文件' },
       { role: 'assistant', content: '', tool_calls: [
@@ -57,7 +57,7 @@ describe('toGeminiContents', () => {
     ]);
   });
 
-  it('cr-442 · 中性 tool_calls[].signature → functionCall.thoughtSignature 回传', () => {
+  it('中性 tool_calls[].signature → functionCall.thoughtSignature 回传', () => {
     const out = toGeminiContents([
       { role: 'user', content: 'hi' },
       { role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'read', arguments: '{}' }, signature: 'sig-abc' }] },
@@ -66,7 +66,7 @@ describe('toGeminiContents', () => {
     expect(out.contents[1]).toEqual({ role: 'model', parts: [{ functionCall: { name: 'read', args: {}, thoughtSignature: 'sig-abc' } }] });
   });
 
-  it('cr-442 · 尾部 tool 消息（语义化中断后不再有 assistant）也合并收口', () => {
+  it('尾部 tool 消息（语义化中断：无 assistant 收尾）也合并收口', () => {
     const out = toGeminiContents([
       { role: 'user', content: 'x' },
       { role: 'assistant', content: '', tool_calls: [{ function: { name: 'ask', arguments: '{}' } }] },
@@ -105,13 +105,13 @@ describe('createGeminiChunkMapper', () => {
     expect(m({ candidates: [{}] })).toBeNull();
   });
 
-  it('cr-442 · functionCall part 携带 thoughtSignature → toolCalls[].signature 透传', () => {
+  it('functionCall part 携带 thoughtSignature → toolCalls[].signature 透传', () => {
     const m = createGeminiChunkMapper();
     expect(m({ candidates: [{ content: { parts: [{ functionCall: { name: 'read', args: {}, thoughtSignature: 'sig-xyz' } }] } }] }))
       .toMatchObject({ toolCalls: [{ index: 0, signature: 'sig-xyz' }] });
   });
 
-  it('cr-442 · promptFeedback.blockReason（请求级安全拦截）→ stopReason 原值透传，不再静默空成功', () => {
+  it('promptFeedback.blockReason（请求级安全拦截）→ stopReason 原值透传，不静默空成功', () => {
     const m = createGeminiChunkMapper();
     expect(m({ candidates: [{ finishReason: 'SAFETY' }] })).toEqual({ delta: '', stopReason: 'SAFETY' });
     expect(m({ promptFeedback: { blockReason: 'SAFETY' } })).toEqual({ delta: '', stopReason: 'SAFETY' });
@@ -185,7 +185,7 @@ describe('GeminiCompletions.listModels', () => {
     const models = await client.listModels({ api_key: 'k' });
     expect(captured.url).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000');
     expect(captured.init.headers['x-goog-api-key']).toBe('k');
-    expect(models).toEqual([{ id: 'gemini-a' }, { id: 'gemini-b' }]); // 条目形态（cr-1881）
+    expect(models).toEqual([{ id: 'gemini-a' }, { id: 'gemini-b' }]); // 条目形态
   });
 
   it('inputTokenLimit 进 contextWindow（数字 / 纯数字串收；缺省 / 非法不带；非 generateContent 模型即便带值也不进）', async () => {
@@ -205,7 +205,7 @@ describe('GeminiCompletions.listModels', () => {
   });
 });
 
-describe('GeminiCompletions.chat（cr-442 聚合）', () => {
+describe('GeminiCompletions.chat（流式聚合）', () => {
   it('functionCall thoughtSignature 聚合进 toolCalls[].signature；usage 直取末片', async () => {
     const client = new GeminiCompletions({
       fetchImpl: (async () => sseResponse([

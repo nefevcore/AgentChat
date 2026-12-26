@@ -1,12 +1,12 @@
 // ============================================================
-// system-heartbeat.ts —— system 心跳面（supervisor-service-plan §五.2，cr-859）
+// system-heartbeat.ts —— system 心跳面（supervisor-service-plan §五.2）
 //
-// supervisor ≡ system 层：其存活判定从 AGENTCHAT_SUPERVISED env 继承链
-// （第三方重拉壳后失真——§三.1 判定基础升级的动因）升级为**双证据探测**：
+// supervisor ≡ system 层：存活判定不依赖 AGENTCHAT_SUPERVISED env 继承链
+// （第三方重拉壳后失真），而以**双证据探测**为准：
 //   证据 1：.runtime 锁内 pid 在本机存活；
 //   证据 2：心跳文件 mtime 新鲜（supervisor 周期 touch）。
 // 两证据皆真 = system 在场（壳侧让路——supervisor 是常态恢复快路）；
-// 任一假 = system 缺席（壳侧恢复职责即时生效——§三 恢复边降级语义）。
+// 任一假 = system 缺席（壳侧恢复职责即时生效）。
 //
 // 与 isStaleLock 的分工：锁回收判定在系统启动时一次性裁决「谁能当
 // supervisor」；本模块是运行期周期探测「当前 supervisor 还活着吗」——
@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSyn
 import { join } from 'node:path';
 
 /** 心跳新鲜窗（ms）：supervisor 触碰周期 2s 的 5 倍——容忍调度抖动，
- * 挡住挂起（pid 活但事件循环卡死 = 不再 touch，mtime 老化出局）。 */
+ * 挡住挂起（pid 活但事件循环卡死 = 停止 touch，mtime 老化出局）。 */
 export const SYSTEM_HEARTBEAT_FRESH_MS = 10_000;
 
 /** system 心跳文件路径（<dataRoot>/.runtime/system-heartbeat） */
@@ -76,7 +76,7 @@ export interface SystemAliveProbe {
 }
 
 /**
- * system 存活探测（对象侧守望统一判定，§三.1）。
+ * system 存活探测（对象侧守望统一判定）。
  * now / freshMs 可注入供测试。锁文件路径由调用方给（supervisor 锚
  * 仓库根的 .runtime——双 supervisor 布局下与数据根 .runtime 是两个
  * 文件，见各自入口的注释）。

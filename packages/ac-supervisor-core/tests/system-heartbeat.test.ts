@@ -1,5 +1,5 @@
 // ============================================================
-// system-heartbeat.test.ts —— system 心跳双证据单测（cr-859 §五.2）
+// system-heartbeat.test.ts —— system 心跳双证据单测
 // 数据根纪律：恒 sandbox/ 独立目录。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';

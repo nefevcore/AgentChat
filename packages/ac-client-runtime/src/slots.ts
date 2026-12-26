@@ -1,16 +1,16 @@
 // ============================================================
-// ac-client-runtime/src/slots.ts —— SlotRegistry（cordis Service，M27 S0/S1.5）
+// ac-client-runtime/src/slots.ts —— SlotRegistry（cordis Service）
 //
 // 纯核（SlotCore，ac-client-slots）之上的运行时面：
 //   · register/declare 经 this.ctx.fiber.effect 路由进【调用方】fiber
-//     ——插件卸载即级联回收其全部 slot 贡献（D5，与服务端注册中心
+//     ——插件卸载即级联回收其全部 slot 贡献（与服务端注册中心
 //     「注册即归属」同构；this.ctx 经 cordis tracker 指向调用方 ctx，
 //     register 必须保持原型方法——DSH slots.d.ts 注释的坑原样规避）；
 //   · 'slots/changed' 事件桥（载荷 = slot key；渲染面细粒度失效轴）；
-//   · install(renderer) boot-once（D4 唯一渲染器安装口）+ render()
+//   · install(renderer) boot-once（唯一渲染器安装口）+ render()
 //     ctx 级渲染入口（§0.1 ⑥ app.mount(renderSlot('root')) 的委托面）；
-//   · 声明账本 snapshot 调试面（BUILTIN_SLOTS 静态表的退役方向，D1）；
-//   · S1.5 增强级：inject 面（声明存活期效应，D6）+ store 座位实例轴
+//   · 声明账本 snapshot 调试面；
+//   · inject 面（声明存活期效应）+ store 座位实例轴
 //     （acquireStore/dropScope——引用计数/会话死即清）+ entry 崩溃监督
 //     （reportEntryError → abdicate 退位 + onEntryError 钩子）。
 // ============================================================
@@ -29,7 +29,7 @@ import {
 
 /**
  * 席位渲染器（框架中立接口；Vue 实现住 webui/src/runtime/vueRenderer.ts）。
- * 同轴 order 合并与 single 默认插槽回落由框架侧 Outlet 承担（D16）——
+ * 同轴 order 合并与 single 默认插槽回落由框架侧 Outlet 承担——
  * render 只回答「这个席位有哪些外部贡献要渲染」。
  */
 export interface SlotRenderer {
@@ -49,13 +49,13 @@ export interface SlotsServiceOptions {
 
 export class SlotsService extends Service {
   private core = new SlotCore();
-  /** store 座位实例轴（S1.5：handle × scope key / 引用计数 / 会话死即清） */
+  /** store 座位实例轴（handle × scope key / 引用计数 / 会话死即清） */
   readonly stores = new SlotStoreAxis();
   private renderer: SlotRenderer | undefined;
-  /** 贡献条目 → 注册方 ctx（wrapComponent 隔离 ctx 的数据源，D17） */
+  /** 贡献条目 → 注册方 ctx（wrapComponent 隔离 ctx 的数据源） */
   private owners = new WeakMap<SlotEntry, Context>();
   private onEntryError: EntryErrorHandler | undefined;
-  /** inject 面（S1.5-4）：key → 声明存活期效应（uid = 待声明态 diff 轴，cr-798） */
+  /** inject 面：key → 声明存活期效应（uid = 待声明态 diff 轴） */
   private injectEffects = new Map<string, { uid: number; effect: () => (() => void) | void; dispose?: () => void }[]>();
   private injectSeq = 0;
 
@@ -118,7 +118,7 @@ export class SlotsService extends Service {
   }
   private readonly lastErrors = new Map<SlotKey, unknown>();
 
-  /** single 型选举（cell shadow；无贡献 → undefined——回落交渲染面默认插槽，D16-②） */
+  /** single 型选举（cell shadow；无贡献 → undefined——回落交渲染面默认插槽） */
   single(key: SlotKey): SlotEntry | undefined {
     return this.core.single(key);
   }
@@ -128,7 +128,7 @@ export class SlotsService extends Service {
     return this.core.declOf(key);
   }
 
-  /** 席位版本计数（渲染面响应式失效轴：key 级，D14） */
+  /** 席位版本计数（渲染面响应式失效轴：key 级） */
   version(key: SlotKey): number {
     return this.core.version(key);
   }
@@ -139,7 +139,7 @@ export class SlotsService extends Service {
   }
 
   /**
-   * inject 面（S1.5-4，D6）：依赖【席位声明存活期】的效应——
+   * inject 面：依赖【席位声明存活期】的效应——
    * 声明在场即执行（立即或下一次 declare 时），声明塌缩即回收。
    * 效应可返回清理函数；监听本身随调用方 fiber 卸载撤销。
    *
@@ -176,7 +176,7 @@ export class SlotsService extends Service {
   }
 
   /**
-   * 待声明 inject 效果快照（诊断面，cr-798）：key → 挂起中效果的 uid 集。
+   * 待声明 inject 效果快照（诊断面）：key → 挂起中效果的 uid 集。
    * seats 对账区分「真不注册」与「slots.inject 惰性等声明」（声明方通道
    * 装载序在后 = 合法 deferred，非漂移）。
    */
@@ -189,7 +189,7 @@ export class SlotsService extends Service {
     return out;
   }
 
-  // ---- store 座位实例轴（S1.5-3）----
+  // ---- store 座位实例轴 ----
 
   /**
    * store 座位获取（引用计数 +1；scope:'root' 席位 scopeKey 恒 'root'，
@@ -211,7 +211,7 @@ export class SlotsService extends Service {
     return this.stores.dropScope(scopeKey);
   }
 
-  // ---- entry 崩溃监督 + 退位（S1.5-5）----
+  // ---- entry 崩溃监督 + 退位 ----
 
   /**
    * 动态 chunk 加载失败判定（资源性瞬时错误——非 entry 代码缺陷）：
@@ -252,7 +252,7 @@ export class SlotsService extends Service {
   }
 
   /**
-   * 出厂装配封印（D3）：此后 factory 席位（root 等）的注册一律入动态层
+   * 出厂装配封印：此后 factory 席位（root 等）的注册一律入动态层
    * （tier 1，选举恒低于出厂层）。装配序列在「基础插件集合装配完成」
    * 后调用（main.ts）。
    */
@@ -266,13 +266,13 @@ export class SlotsService extends Service {
   }
 
   /**
-   * 渲染器安装（boot-once，D4）：装配序列第②步，先于一切渲染。
+   * 渲染器安装（boot-once）：装配序列第②步，先于一切渲染。
    * 重复安装抛错——一个运行时只有一个渲染器。
    */
   install(renderer: SlotRenderer): void {
     if (this.renderer) {
       throw new Error(
-        `slot 渲染器已安装（${this.renderer.framework}）——install 是 boot-once 契约（M27 D4），一个运行时只装一个渲染器`,
+        `slot 渲染器已安装（${this.renderer.framework}）——install 是 boot-once 契约，一个运行时只装一个渲染器`,
       );
     }
     this.renderer = renderer;
@@ -286,7 +286,7 @@ export class SlotsService extends Service {
   /** ctx 级渲染入口：委托已安装渲染器（未安装 → 可诊断抛错） */
   render(key: SlotKey, data?: unknown): unknown[] {
     if (!this.renderer) {
-      throw new Error('slot 渲染器未安装——装配序列第②步 install(renderer) 必须先于渲染（M27 D4）');
+      throw new Error('slot 渲染器未安装——装配序列第②步 install(renderer) 必须先于渲染');
     }
     return this.renderer.render(key, data);
   }

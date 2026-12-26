@@ -97,7 +97,7 @@ async function onConfirm() {
       <p class="sub">若 10 秒后窗口未自动恢复，请手动启动 AgentChat。</p>
     </div>
 
-    <!-- 确认弹层（kit ConfirmBody left——cr-157；z-index 高于设置面板 1000） -->
+    <!-- 确认弹层（kit ConfirmBody left；z-index 高于设置面板 1000） -->
     <Modal :visible="confirming" title="确认切换存储位置" :width="440" :z-index="1200" @close="confirming = false">
       <ConfirmBody
         align="left"
@@ -121,7 +121,7 @@ async function onConfirm() {
 .storage-pane { display: flex; flex-direction: column; gap: var(--space-3); }
 .sub { color: var(--text-3); font-size: 12px; margin: 0; line-height: 1.5; }
 
-/* 卡片：--r-md + line 描边、透明底（cr-178 去 surface 实底，承 cr-172 扁平方向） */
+/* 卡片：--r-md + line 描边、透明底（扁平方向：不用 surface 实底） */
 .card { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--space-3) var(--space-4); }
 
 /* 错误横幅：role-active 语义（错误细节由文案承载） */
@@ -133,15 +133,15 @@ async function onConfirm() {
 .k { color: var(--text-3); min-width: 72px; font-size: 12px; flex: none; }
 .v { font-size: 13px; font-variant-numeric: tabular-nums; }
 .mono-v { font-family: var(--font-mono); font-size: 11.5px; background: var(--bg-inset); padding: 2px 8px; border-radius: var(--r-sm); word-break: break-all; }
-/* cr-129 R3：自定义标记 = ui-badge info（形状/配色归 kit，此处只留编排） */
+/* 自定义标记 = ui-badge info（形状/配色归 kit，此处只留编排） */
 .custom-badge { flex: none; }
 .breakdown { margin-top: var(--space-1); border-top: 1px dashed var(--line); padding-top: var(--space-1); }
 
 /* 迁移编排 */
 .picked { margin-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); }
 .migrate-opt { font-size: 12px; color: var(--text-2); align-items: flex-start; }
-/* 迁移须知清单（cr-169 裁定保留本地：多行静态说明列表，kit 无对应件——
-   FeedbackNotice 只承载单行纯文本反馈，形态不符；cr-164 分栏条语义沿用） */
+/* 迁移须知清单（多行静态说明列表，kit 无对应件——FeedbackNotice 只承载
+   单行纯文本反馈，形态不符；左侧竖条沿用分栏条语义） */
 .warn { font-size: 12px; color: var(--text-3); padding-left: 10px; position: relative; }
 .warn::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: rgba(var(--warn-rgb), 0.45); }
 .warn p { margin: 2px 0; }
@@ -151,6 +151,6 @@ async function onConfirm() {
 .restarting { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-5) var(--space-4); text-align: center; }
 .restart-line { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--text-1); }
 
-/* 确认弹层（cr-157 归一 kit ConfirmBody——弹体样式由 kit 承载） */
+/* 确认弹层内文案（ConfirmBody 弹体样式由 kit 承载） */
 .warn-inline { color: var(--warn); font-size: 12px; }
 </style>

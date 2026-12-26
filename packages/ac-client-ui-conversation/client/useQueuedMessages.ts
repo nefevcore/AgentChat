@@ -1,5 +1,5 @@
 // ============================================================
-// client/useQueuedMessages.ts —— 会话级 next-turn 排队状态（M27.2-2 视图半边自 webui composables/ 迁入；rpc 契约面参数化）
+// client/useQueuedMessages.ts —— 会话级 next-turn 排队状态（rpc 契约面参数化）
 //
 // DSH queue 姿势的 Port B 形态（对齐 useTaskTracking）：
 //   · 活值经 conversation/queue RPC 拉取（会话切换 watch immediate）
@@ -42,7 +42,7 @@ export function useQueuedMessages(
   /** rpc 契约面（缺省取 clientRuntime 单例——app 内恒在场；测试可注入桩） */
   rpc: RpcClientFace | null = clientRuntime()?.rpc ?? null,
   /** busy 信号源（可选）：run 收束翻转（busy→false）时对账一次——
-   *  堵 WS 断连窗口丢 queue-changed 帧后的陈旧面（cr-1345：帧是唯一增量
+   *  堵 WS 断连窗口丢 queue-changed 帧后的陈旧面（帧是唯一增量
    *  推送面，丢帧后 refresh 只在会话切换触发——dock 恒陈旧直到切走再切回） */
   busySource?: WatchSource<boolean>,
 ): QueuedMessages {
@@ -117,7 +117,7 @@ export function useQueuedMessages(
 }
 
 // ------------------------------------------------------------
-// store 座位实例轴（M28 §4.2）：排队 dock 的 per-conversation 核心
+// store 座位实例轴：排队 dock 的 per-conversation 核心
 // 态——conversation:dock-widget 贡献 entry.store 工厂返回值。axis 键 =
 // (slotKey × entryId 'queue' × scopeKey=conversationId)；引用计数
 // 归零（切走会话）/ dropScope（会话死）即 dispose（退订 rpc 事件）。
@@ -155,7 +155,7 @@ export function createQueuedDockStore(
 
 // ------------------------------------------------------------
 // useQueueSeat —— 座位取用接线（ConversationView 与 QueueDockHost
-// 两个取用方的并源单份）：会话键变化 → 释放旧座位/取新座位（引用计数
+// 两个取用方共用单份）：会话键变化 → 释放旧座位/取新座位（引用计数
 // 换发），组件卸载经 onCleanup 释放；agentId per-scope 恒定，取用时
 // 置位一次（触发首拉），迟到经第二 watch 兜底（同值幂等写不触发
 // 重复拉取）。无 runtime ctx（裸测试环境）→ 恒 null（空队列语义）。

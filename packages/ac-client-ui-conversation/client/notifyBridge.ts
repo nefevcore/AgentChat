@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-conversation/client/notifyBridge.ts —— 系统通知
-// 发口（cr-291 移动端后台唤回）
+// 发口（移动端后台唤回）
 //
 // 触发面：Agent 私信到达（showInbound）、独立会话/直答 run 收束
 //（收束词 completed）——用户不在看时（页面后台或非当前
@@ -8,9 +8,9 @@
 //   · Web Notification API（桌面浏览器/已授权壳）直弹；
 //   · 安卓壳桥队列（window.__agentchatNotifyQueue + dirty 置位）：壳内
 //     WebView 后台被节流、Web Notification 因 POST_NOTIFICATIONS 未授
-//     权不可用——壳的前台服务常驻（cr-109），1s 轮询队列经原生
+//     权不可用——壳的前台服务常驻，1s 轮询队列经原生
 //     NotificationManager 弹系统通知（独立 channel）。与
-//     __agentchatBootReady（cr-274）同款 evaluateJavascript 桥姿势。
+//     __agentchatBootReady 同款 evaluateJavascript 桥姿势。
 //
 // 归位：读方 = feed-core 触发点（唯一写方），住 conversation 行 client，
 // 客户端 UI 增益态裁决同款（不进后端）；不引 DOM lib

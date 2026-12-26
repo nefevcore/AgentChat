@@ -1,5 +1,5 @@
 // ============================================================
-// 驱动真实 supervisor.mjs 的进程级集成测试（cr-428）
+// 驱动真实 supervisor.mjs 的进程级集成测试
 //
 // 起因：supervisor.mjs startChild 曾每次 spawn 全量重置 policyState，
 // 指数退避恒 1.5s、熔断永不可达——纯库（本包）测试全绿但从未覆盖进程
@@ -36,8 +36,8 @@ describe('supervisor.mjs 进程层监护接线', () => {
     let child: ReturnType<typeof spawn> | undefined;
     try {
       // 真身源码 → 临时副本：仅替换 worker 入口（替换命中数=1，上游改行即 fail-loud）。
-      // cr-859：入口移 apps/system/ 后 TRACK_DIR = resolve(dirname, '../..')（锚仓库根）
-      // ——副本在临时目录解析会漂移，故 WORKER_ENTRY 直接注入绝对路径。
+      // 入口在 apps/system/ 时 TRACK_DIR = resolve(dirname, '../..')（锚仓库根）——
+      // 副本在临时目录解析会漂移，故 WORKER_ENTRY 直接注入绝对路径。
       const original = await readFile(SUPERVISOR_SRC, 'utf-8');
       const probeEntry = `const WORKER_ENTRY = ${JSON.stringify(join(dir, 'worker.mjs'))};`;
       const from = "const WORKER_ENTRY = path.join(TRACK_DIR, 'apps', 'host', 'boot.ts');";
@@ -80,8 +80,8 @@ describe('supervisor.mjs 进程层监护接线', () => {
         });
       });
       expect(exitCode).toBe(1);
-      // cr-1503：supervisor 自身决策行须落盘到数据根 .runtime/logs/supervisor.log
-      //（INV-1 复盘实锤：此前只打终端，终端关了就只剩 host-*.log footer 可反推）。
+      // supervisor 自身决策行须落盘到数据根 .runtime/logs/supervisor.log——
+      // 只打终端的话，终端一关就只剩 host-*.log footer 可反推。
       // 数据根跟随 AGENTCHAT_DATA_ROOT 而非仓库缺省——路径解析与心跳/配方同源。
       const supervisorLog = await readFile(join(dir, 'data', '.runtime', 'logs', 'supervisor.log'), 'utf-8');
       expect(supervisorLog).toContain('已获取单写者锁');

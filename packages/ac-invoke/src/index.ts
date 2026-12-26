@@ -1,18 +1,17 @@
 // ============================================================
-// ac-invoke/src/index.ts —— invoke 工具行（cr-1951 渐进暴露轴）
+// ac-invoke/src/index.ts —— invoke 工具行：延迟面的执行通道
 //
 // 问题：tc-base 面的 tools 数组在 system / history 之前序列化，是 KV cache 前缀的一部分。
-// run 事实门控的载体（discover 读 meta.deliverable.via：契约指名的 submit；session_digest 自
-// cr-1982 起恒在基线面，不再经此轴）进面 = tools 多一项 = 整段前缀失效——整理轮恰在上下文最满
-// 时发生，是最贵的一次 miss（cr-1942 只稳住了 system 那一半）。
+// run 事实门控的载体（discover 读 meta.deliverable.via：契约指名的 submit；session_digest 恒在
+// 基线面，不经此轴）进面 = tools 多一项 = 整段前缀失效——整理轮恰在上下文最满时发生，是最贵
+// 的一次 miss。
 //
 // 机制归机制、工具归工具（run-level-slots §5.1）：面拆两层——request.tools（与无 run 事实的
 // 基线逐字节一致）+ 延迟面（conversation.llmToolFace 经 ac-agents splitDeferredFace 拆出，
-// invoke ∈ 面才拆；loop 透传 ToolCall.deferred）。本行是延迟面的执行通道：按名调用 call.deferred
-// 内的工具，身份 / 契约 meta / 面上下文原样继承宿主调用（与 run_code 子调用桥同形——载体守卫读
-// call.meta 可达），submit 键冒泡并先盖子调用名（loop 见 via 已在不覆盖，消费方按 deliverable.via
-// 校验对得上）。可见性归机制自己的入站指令（cr-1942：请求行正文写明载体名与调用方式）+ help
-// 目录态（helpFace 含延迟面）。
+// invoke ∈ 面才拆；loop 透传 ToolCall.deferred）。本行按名调用 call.deferred 内的工具，身份 /
+// 契约 meta / 面上下文原样继承宿主调用（与 run_code 子调用桥同形——载体守卫读 call.meta 可达），
+// submit 键冒泡并先盖子调用名（loop 见 via 已在不覆盖，消费方按 deliverable.via 校验对得上）。
+// 可见性归机制自己的入站指令（请求行正文写明载体名与调用方式）+ help 目录态（helpFace 含延迟面）。
 //
 // 可见性 = discover tc-base only（与 help 同口径：tc-programmatic 的 SDK 桥 tools.<name> 本就是
 // 按名调用，注册 invoke 进索引只会双轨；tc-none 恒空面）。可达集 = call.deferred（唯一权威——
@@ -63,7 +62,7 @@ export function apply(ctx: Context) {
     summary: '按名调用本轮解锁的工具（不在常驻列表、机制指令点名的，如 submit）；常驻工具直接调；args = 该工具参数',
     parameters: INVOKE_PARAMETERS as unknown as Record<string, unknown>,
     // 外层不套缺省超时：内层按被调工具自身 timeoutMs 计（ctx.tools.execute runWithTimeout），
-    // 外层再套更小缺省只会把载体自身预算架空（run_code 同款先例，cr-1504）
+    // 外层再套更小缺省只会把载体自身预算架空（run_code 同款先例）
     timeoutMs: 0,
     execute: async (args, call): Promise<ToolResult> => {
       const deferred = Array.isArray(call.deferred) ? call.deferred : [];
@@ -107,7 +106,7 @@ export function apply(ctx: Context) {
         ...(call.access !== undefined ? { access: call.access } : {}),
         runCodeSubcall: true,
       });
-      // 提交冒泡（cr-1920 / cr-1931 同规则）：载体只返 submit 键、不知道谁在要——宿主先盖子调用名，
+      // 提交冒泡：载体只返 submit 键、不知道谁在要——宿主先盖子调用名，
       // loop 见 via 已在不覆盖（否则盖成 invoke，消费方按 deliverable.via 校验就对不上）
       if (result.ok && result.submit !== undefined && result.submit.via === undefined) {
         return { ...result, submit: { ...result.submit, via: name } };
