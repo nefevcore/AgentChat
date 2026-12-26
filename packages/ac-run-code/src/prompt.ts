@@ -1,27 +1,18 @@
 // ============================================================
-// ac-run-code/src/prompt.ts —— SDK 投影注入（实测复盘 #A1/#A2 修复）
+// ac-run-code/src/prompt.ts —— run_code 的 system 块注入（SDK 投影 + 程序书写纪律）
 //
-// P0 首版投影「发送即丢弃」：工具体算了 projection 发给 worker，
-// worker 存下不用——模型可见面为空，等于盲调 API（实测第一轮即
-// 因 read 目录返回类型猜错失败）；返回值压缩纪律也没送达（第二轮
-// 12.7KB 原样包回）。
-//
-// 修复：PTC_SDK 段注入 system 块（cr-881 段注册制）：
-//   · SDK 投影声明（buildSdkProjection——字典序稳定，工具集不变则
-//     字节不变，KV cache 前缀友好；cr-1801 起为索引形态：摘要 + 签名，
-//     用法全文经 worker 内置 tools.help 按需取——全文表由 tool.ts 随
-//     init 注入，与投影同一快照）；
-//   · 程序书写纪律（GUIDELINES_PTC 段，cr-1992）：此前是 PTC_SDK 代码块后的
-//     一段正文（ac-run-code-core DEFAULT_GUIDANCE），与十余 KB 的代码块同段
-//     不可分——预览面无法单独审阅 / 算占比；且约半数是跨工具纪律（edit 锚点 /
-//     pwsh 退出码 / 超时 handoff / 并行子任务），与 GUIDELINES_FS / SHELL /
-//     JOBS / SUBAGENT 段双写。引导归位（cr-1992）：跨工具半删除（各段经
-//     widenToolsForGating 在程序化形态本就注入），run_code 自有半独立成段。
-// 注入条件（cr-1049 两步投影）：请求面恰等于模式入口集
-// （modeEntry 声明者——router 程序化档合成；与 narrowToolsByMode 同源，cr-1930）
-// 即注入。并存形态已随注入轴退役（入口工具不进常规面，请求面不含
-// 它们）。每次注入前按 request 现算生效面（与 run_code 工具体同源
-// resolveEffectiveTools——不缓存，防装卸窗口漂移）。
+// 投影必须进模型可见面（工具体算了 projection 发给 worker 是不算数的——模型
+// 盲调 API，read 目录返回类型都会猜错）。注入走两段 system prompt（段注册）：
+//   · PTC_SDK：SDK 投影声明（buildSdkProjection——字典序稳定，工具集不变则
+//     字节不变，KV cache 前缀友好）+ INTRO；索引形态 = 摘要 + 签名，用法全文经
+//     worker 内置 tools.help 按需取（全文表由 tool.ts 随 init 注入，与投影同一
+//     快照）；
+//   · GUIDELINES_PTC：程序书写纪律（PTC_GUIDANCE）——只含 run_code 自有语义；
+//     跨工具纪律归各能力行的 GUIDELINES_* 段（程序化形态经 widenToolsForGating
+//     同样注入），不在此双写。
+// 注入条件（两步投影）：请求面恰等于模式入口集（modeEntry 声明者——router
+// 程序化档合成；与 narrowToolsByMode 同源）即注入。每次注入前按 request 现算
+// 生效面（与 run_code 工具体同源 resolveEffectiveTools——不缓存，防装卸窗口漂移）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // ctx.agentLoop 段注册面类型（type-only）
@@ -36,7 +27,7 @@ const MARKER = '# run_code 工具 SDK（程序化模式）';
 const INTRO = '本会话为程序化模式：一切工具操作经 run_code 编写 TypeScript 程序完成（限可擦除语法，不允许 import）——下方 tools.* 是本模式唯一的工具 API（索引形态：每工具一行摘要 + 类型签名，描述全文与参数语义按需 tools.help(name) 同步取，参数校验失败时错误自带该工具用法全文）。书写纪律见「程序化纪律」段。';
 
 /**
- * 程序书写纪律正文（GUIDELINES_PTC 段，cr-1992）——只含 run_code 自有语义：子调用
+ * 程序书写纪律正文（GUIDELINES_PTC 段）——只含 run_code 自有语义：子调用
  * 并行 / 串行、help 披露、return / console 出口、结果解包、可擦除 TS、vars、临时库、
  * 预算收束。跨工具纪律（edit 锚点 / pwsh 退出码 / 子 Agent 派发…）不在此——归各
  * 能力行的 GUIDELINES_* 段（程序化形态经 widenToolsForGating 同样注入）。静态文本，
@@ -45,7 +36,7 @@ const INTRO = '本会话为程序化模式：一切工具操作经 run_code 编�
 export const PTC_GUIDANCE = [
   '程序化纪律：',
   '- 并行 / 串行：只读工具（read/glob/grep/web_search 等）可用 Promise.all 并行（上限 5）；写路径（write/edit/str_replace_editor）与命令（pwsh/bash）按提交序自动串行——代码里怎么排都安全，不必手动排队。',
-  '- 工具用法按需披露（cr-1801）：SDK 块常驻摘要 + 签名（参数名/类型/必填/枚举齐全）——常规工具按签名直接调；要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）先 tools.help(\'name\') 取全文（同步、不计子调用，可与其他调用同程序）；参数校验失败时错误自带该工具用法全文，按它改参即可。',
+  '- 工具用法按需披露：SDK 块常驻摘要 + 签名（参数名/类型/必填/枚举齐全）——常规工具按签名直接调；要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）先 tools.help(\'name\') 取全文（同步、不计子调用，可与其他调用同程序）；参数校验失败时错误自带该工具用法全文，按它改参即可。',
   '- 结论出口二选一，同一程序内不混用：① return——程序末尾一次合成压缩后的结论（读文件/搜索结果取摘要，不回传全文；超限会被截断），适合信息完备时一次给全；② console.log——沿途按序打印，程序无 return 值（undefined/null 均视为无值）时各行按序合成返回，适合边执行边给结论、失败时留下过程现场。console 是本环境唯一输出通道（直接写 process.stdout/stderr 不进结果）。',
   '- 结果解包：子调用返回 { ok, output?, error? }——用 r.output?.xxx 取值，勿透传 {ok, output} 信封或整个结果对象；失败为 {ok:false, error}（无 output），取值链用 ?.，判成败看 ok。注入型工具（load_skill）返回值只有回执——程序内判定成功看 r.output?.status === "injected"，正文随后进上下文，不要把返回值当数据处理。',
   '- 程序体是可擦除 TS（不做类型检查）：类型标注可自由省略，访问属性直接写 r.output?.total，无需 as any；enum / 命名空间 / 类参数属性不可用；不允许 import。',
@@ -59,7 +50,7 @@ export const PTC_GUIDANCE = [
 /**
  * 程序化互斥形态判定（两段同一门控）：LLM 面判定（run 级请求面优先）——request.tools 是
  * router 合成后的终值（含程序化开关收窄）。「请求面恰等于模式入口集」一处定义
- * （cr-1930：入口集 = modeEntry 声明者）；isModeToolFace 与 fs-tools 等门控行同源。
+ * （入口集 = modeEntry 声明者）；isModeToolFace 与 fs-tools 等门控行同源。
  */
 function isProgrammaticRequest(ctx: Context, request: LoopRunRequest): boolean {
   const modeToolNames = ctx.tools.list().filter((d) => d.modeEntry !== undefined).map((d) => d.name);
@@ -68,7 +59,7 @@ function isProgrammaticRequest(ctx: Context, request: LoopRunRequest): boolean {
 }
 
 /**
- * PTC_SDK + GUIDELINES_PTC 两段注册（cr-881 段注册制；ac-run-code/src/index.ts apply 调用）。
+ * PTC_SDK + GUIDELINES_PTC 两段注册（ac-run-code/src/index.ts apply 调用）。
  * 非程序化调用（LLM 面非单 run_code）→ 两段皆空串不贡献。
  */
 export function registerProjectionInjection(ctx: Context): void {
@@ -81,7 +72,7 @@ export function registerProjectionInjection(ctx: Context): void {
       // 什么都调不了）
       const projectionFace = resolveEffectiveTools(ctx, request.agent, request.conversationId, { sessionOrigin: request.sessionOrigin, meta: request.meta });
       // 代码块只含 API 类型签名（help / console / lib 的签名语义住 JSDoc）——纪律
-      // 不嵌块内（2026-09-21 裁决：块外一份），cr-1992 起块外那份独立成 GUIDELINES_PTC 段
+      // 不嵌块内（块外一份，独立成 GUIDELINES_PTC 段）
       return [MARKER, '', INTRO, '', '```ts', buildSdkProjection(projectionFace), '```'].join('\n');
     },
   }, 'ac-run-code');

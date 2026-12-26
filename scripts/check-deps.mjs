@@ -1,51 +1,48 @@
 // ============================================================
 // scripts/check-deps.mjs —— 工作区依赖卫生守卫
 //
-// 防止耦合分析（2026-08-20）中发现的问题回归 + M29 P0-1 开眼：
+// 规则（违例 = 退出码 1，CI 阻断）：
 //   R1 未声明依赖：包 src//client/ 生产代码的【运行时值导入】所及
 //      @agentchat/* 与 ac-* 工作区包必须声明在 dependencies（或
 //      peerDependencies）；type-only 导入至少 devDependencies
-//      （M29：IMPORT 面自正则升级为 TS AST——非域名裸名 ac-* 纳入、
-//      side-effect 裸 import（css 等）与 export type 边界一并可见）
+//      （import 面取自 TS AST——非域名裸名 ac-* 纳入、side-effect 裸
+//      import（css 等）与 export type 边界一并可见）
 //   R2 测试依赖：tests/ 或 *.test.* import 的 @agentchat/* 与 ac-* 至少
 //      声明在 dependencies ∪ devDependencies（type-only 同样计入——
 //      测试文件无运行时/类型之分的地毯要求）
 //   R3 深路径 import：@agentchat/<pkg>/<deep/...> 形式禁止（绕过包入口，
 //      内部文件移动即断；exports 映射的非通配显式子路径 = 合法入口，
-//      './src/*' 通配覆盖同样算深路径）；暂无豁免条目。裸名 ac-* 不适用
-//      （UI 行 client/ 子路径 = 设计入口，M29 裁决豁免）
+//      './src/*' 通配覆盖同样算深路径）；暂无豁免条目。裸名 ac-* 同判：
+//      前端行跨包引用只许 exports 显式键（./client 插件面〔骨架〕 /
+//      ./client/api 共享面）
 //   R4 无用声明：@agentchat/* 与 ac-* 声明后全包（src + tests + client）
 //      零 import（值或类型）视为冗余；npm 依赖同判（dependencies 面
-//      ——2026-09-11 补扫：消费证据 = 源码裸名 import〔静态 from / 动态
-//      import() / require，值与类型同计〕、vite.config.* 打包面引用
-//      〔manualChunks 分组等〕、.vue 生产文件对 vue 的 SFC 隐式消费、
-//      @iconify-json/* 的 unplugin-icons 约定消费、工作区依赖的
-//      peerDependencies 供给义务；devDependencies 的 npm 侧不扫——
-//      tsc/vitest/@types 等工具链无 import 消费形态）
+//      ——消费证据 = 源码裸名 import〔静态 from / 动态 import() / require，
+//      值与类型同计〕、vite.config.* 打包面引用〔manualChunks 分组等〕、
+//      .vue 生产文件对 vue 的 SFC 隐式消费、@iconify-json/* 的
+//      unplugin-icons 约定消费、工作区依赖的 peerDependencies 供给义务；
+//      devDependencies 的 npm 侧不扫——tsc/vitest/@types 等工具链无
+//      import 消费形态）
 //   R5 运行时循环依赖：工作区包（packages/vendor 上游除外）源文件的
 //      【运行时值导入】构建包级图，Tarjan SCC 检环——环 = 构建期硬失败
 //      （type-only 互相引用是弱依赖，不构成环）。.ts 边进图，.vue 边
 //      不进（bundler 层 .vue 环由 R7 相位守卫按 base→domain 方向覆盖）
-//   R6 行包图跨域边（M29 改守；2026-09-11 扩权 .ts/.vue 同权重）：原守
-//      webui/src/clients 目录已随 M28 退役（幽灵规则）；改为守行包图——
-//      domain 行生产文件（.ts 与 .vue）的运行时值导入不得指向其他
-//      domain 行（域间运行时耦合只允许经 base 服务面/席位贡献）。
-//      2026-09-11 前仅守 .ts 边，.vue 媒介数据面 import 落盲区
-//      （PoolManager→rosterApi 实证）；扩权后 .vue 组件/数据面跨域边
-//      一律显式入册 scripts/dep-cycles.yml（基线一次性扩充裁决）
-//   R7 相位守卫（M29 新增）：base 行不得静态运行时依赖 domain 行
-//      （T4；.ts 与 .vue 边同权重——bundler 层 .vue 互引同样是运行时边，
-//      复审 F1 实证）。相位源 = 各行 package.json
-//      agentchat.client.phase。存量违例以 scripts/dep-cycles.yml 白名单
-//      入册，**白名单只减不增**：新边 = 红；条目消化后不删 = 红
+//   R6 行包图跨域边（.ts/.vue 同权重）：domain 行生产文件（.ts 与 .vue）
+//      的运行时值导入不得指向其他 domain 行（域间运行时耦合只允许经
+//      base 服务面/席位贡献）；跨域边一律显式入册 scripts/dep-cycles.yml
+//   R7 相位守卫：base 行不得静态运行时依赖 domain 行（.ts 与 .vue 边
+//      同权重——bundler 层 .vue 互引同样是运行时边）。相位源 = 各行
+//      package.json agentchat.client.phase。存量违例以
+//      scripts/dep-cycles.yml 白名单入册，**白名单只减不增**：新边 = 红；
+//      条目消化后不删 = 红
+//
+// 包发现根按 pnpm-workspace.yaml 同源枚举（packages/ 与 packages/vendor/
+// 一级目录 + apps/ 一级目录 + desktop/），不递归——包图漏空会让全部检查
+// 空转恒绿。违例基线棘轮（scripts/dep-violations-baseline.json）只豁免
+// 旧键，新键照拦；--write-baseline 重写基线（重写即承认现状，勿随手跑）。
 //
 // 用法：node scripts/check-deps.mjs（或 pnpm check:deps；publish.yml CI 门槛）
 // 退出码：发现违例 = 1（CI 阻断）
-//
-// cr-1401 2026-11-29：包发现根修复——原 walk(ROOT/src) 是 cr-703 单轨布局前
-// 的路径，src/ 已不存在 → 包图恒空、全部检查空转恒绿（含 CI 门）；改按
-// pnpm-workspace.yaml 同源枚举恢复实效。暴露的 122 项存量一次性入册基线
-// （--write-baseline 生成；只拦新增；消化走 cr-1402），门即刻恢复实效。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -70,9 +67,8 @@ function findAllPackages() {
     try { pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')); } catch { return; }
     if (typeof pkg?.name === 'string' && pkg.name) out.set(pkg.name, { pkgDir, pkg });
   };
-  // cr-1401：包发现根按 pnpm-workspace.yaml 同源枚举（一级目录；vendor 二级），
-  // 不递归——包内测试夹具的 package.json 不入图。原 walk(ROOT/src) 是 cr-703
-  // 单轨布局前的路径，src/ 已不存在 → 包图恒空，全部检查空转恒绿。
+  // 包发现根按 pnpm-workspace.yaml 同源枚举（一级目录；vendor 二级），
+  // 不递归——包内测试夹具的 package.json 不入图。
   const oneLevel = (base) => {
     let ents;
     try { ents = fs.readdirSync(base, { withFileTypes: true }); } catch { return; }
@@ -104,10 +100,8 @@ for (const [name, { pkg }] of workspace) {
  * R3 深路径判定（@agentchat/* 域名包 + 裸名 ac-* 工作区包）：子路径超出
  * 包名且【不在】exports 映射的非通配显式键上 = 绕过策展入口（'./src/*' /
  * './client/*' 通配同样算深路径——入口自述与文件布局解耦才是 R3 的保护
- * 对象）。
- * cr-1642 撤 M29 对裸名 ac-* 的豁免：前端行跨包引用只许 exports 显式键
- *（./client 插件面〔骨架〕/ ./client/api 共享面——webui-channel-split §四）。
- * 外部 npm 裸名包（非工作区）无 exports 可查，不适用。
+ * 对象）。前端行跨包引用只许 exports 显式键（./client 插件面〔骨架〕 /
+ * ./client/api 共享面）。外部 npm 裸名包（非工作区）无 exports 可查，不适用。
  */
 function isDeepPath(spec) {
   const isDomain = spec.startsWith('@agentchat/') || (workspace.has(packageNameOf(spec)) && /^ac-/.test(spec));
@@ -121,10 +115,10 @@ function isDeepPath(spec) {
 }
 
 /**
- * 扫描包源码目录：src/ + tests/ + client/（M29 P0-1 补 client——UI 行半边）。
+ * 扫描包源码目录：src/ + tests/ + client/。
  * apps/* 布局无 src/——入口 .ts 直接住包根（boot.ts / orchestrate.ts …）：补扫包根
- * 顶层源文件（cr-1913 实锤：apps/host/boot.ts import ac-plugin-core 只因不被扫
- * 而误报 R4 无用声明）。只扫顶层，不递归（子目录仍只认 src/tests/client）。
+ * 顶层源文件（否则 apps/host/boot.ts 的 import 不可见，会误报 R4 无用声明）。
+ * 只扫顶层，不递归（子目录仍只认 src/tests/client）。
  */
 function listFiles(pkgDir) {
   const out = [];
@@ -153,9 +147,9 @@ function listFiles(pkgDir) {
 const isTestFile = (file) =>
   file.replaceAll(path.sep, '/').includes('/tests/') || /\.test\.[a-z]+$/.test(file);
 
-// cr-1401 基线棘轮：errors 元素 { key, message }，key = 规则|包→目标（不含
+// 基线棘轮：errors 元素 { key, message }，key = 规则|包→目标（不含
 // 文件行号——行移不脱靶）；基线 scripts/dep-violations-baseline.json 只豁免
-// 旧键，新键照拦。存量 = 包发现根失效期间积累，消化走 cr-1402。
+// 旧键，新键照拦。
 const BASELINE_FILE = path.join(ROOT, 'scripts', 'dep-violations-baseline.json');
 const WRITE_BASELINE = process.argv.includes('--write-baseline');
 const errors = [];
@@ -276,8 +270,7 @@ for (const [, { pkgDir, pkg }] of workspace) {
     }
   }
 
-  // R4 无用声明（npm dependencies 面——2026-09-11 补扫，实证：settings
-  // 声明 pinia 零 import 漏网）。消费证据四白名单见文件头 R4 注记。
+  // R4 无用声明（npm dependencies 面；消费证据白名单见文件头 R4 注记）
   const npmDeps = [...deps].filter((d) => !d.startsWith('@agentchat/') && !d.startsWith('ac-'));
   if (npmDeps.length > 0) {
     // peer 供给面：工作区依赖声明的 peerDependencies = 本包应供给的
@@ -408,12 +401,12 @@ function loadDepWhitelist() {
 }
 
 // ============================================================
-// R6 行包图跨域边 + R7 相位守卫（M29 P0-1；R6 2026-09-11 扩权）
+// R6 行包图跨域边 + R7 相位守卫
 //
 // 相位表 = agentchat.client.phase（'base' | 'domain'）。生产文件 =
 // client/ + src/（排除 tests）。R7：base→domain 运行时边（.ts/.vue
-// 同权重）；R6：domain→domain 跨行运行时边（.ts/.vue 同权重——
-// 2026-09-11 扩权，消 .vue 媒介盲区）。两者均需白名单裁决。
+// 同权重）；R6：domain→domain 跨行运行时边（.ts/.vue 同权重）。
+// 两者均需白名单裁决。
 // ============================================================
 let whitelistRemaining = 0;
 {
@@ -450,8 +443,8 @@ let whitelistRemaining = 0;
     return found;
   };
 
-  const r7 = collect((from, to) => from === 'base' && to === 'domain'); // 相位违例（T4）
-  const r6 = collect((from, to) => from === 'domain' && to === 'domain'); // 跨域边（.ts/.vue 同权重——2026-09-11 扩权）
+  const r7 = collect((from, to) => from === 'base' && to === 'domain'); // 相位违例
+  const r6 = collect((from, to) => from === 'domain' && to === 'domain'); // 跨域边（.ts/.vue 同权重）
 
   const used = new Set();
   const report = (found, label) => {
@@ -474,12 +467,12 @@ let whitelistRemaining = 0;
 }
 
 // 基线棘轮判定：只拦新增；--write-baseline 把当前全部违例重写为基线
-// （消化修复后收缩用——重写即承认现状，勿随手跑）。存量消化走 cr-1402。
+// （消化修复后收缩用——重写即承认现状，勿随手跑）。
 const currentKeys = new Set(errors.map((e) => e.key));
 if (WRITE_BASELINE) {
   const d = new Date();
   const recorded = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  fs.writeFileSync(BASELINE_FILE, JSON.stringify({ version: 1, cr: 1401, recorded, note: 'cr-1401 包发现根修复的一次性存量入册；只拦新增；消化走 cr-1402', items: [...currentKeys].sort() }, null, 2) + '\n');
+  fs.writeFileSync(BASELINE_FILE, JSON.stringify({ version: 1, recorded, note: '包发现根修复的一次性存量入册；只拦新增；消化后收缩', items: [...currentKeys].sort() }, null, 2) + '\n');
   console.log(`基线已重写：${currentKeys.size} 项 → ${path.relative(ROOT, BASELINE_FILE)}`);
   process.exit(0);
 }
@@ -493,5 +486,5 @@ if (fresh.length > 0) {
 }
 console.log(
   `✓ 依赖卫生检查通过（R1 未声明 / R2 测试声明 / R3 深路径 / R4 无用声明〔工作区 + npm dependencies〕 / R5 运行时环 / R6 行包跨域边〔.ts/.vue 同权重〕 / R7 相位 base↛domain）` +
-    `——白名单余 ${whitelistRemaining} 条（scripts/dep-cycles.yml，只减不增）；基线存量 ${carried} 项（cr-1401 入册，消化走 cr-1402${retired > 0 ? `，已消化 ${retired} 项可 --write-baseline 收缩` : ''}）`,
+    `——白名单余 ${whitelistRemaining} 条（scripts/dep-cycles.yml，只减不增）；基线存量 ${carried} 项（只拦新增${retired > 0 ? `，已消化 ${retired} 项可 --write-baseline 收缩` : ''}）`,
 );

@@ -1,5 +1,5 @@
 // ============================================================
-// plugin-cli.test.ts —— 作者工具链单测（cr-907 批5 切片一：init/publish 门禁/finalize）
+// plugin-cli.test.ts —— 作者工具链单测：init/publish 门禁/finalize
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -20,7 +20,7 @@ function cli(...args: string[]): string {
   return execFileSync('node', [CLI, ...args], { encoding: 'utf-8' });
 }
 
-describe('ac plugin 作者工具链（cr-907 批5 切片一）', () => {
+describe('ac plugin 作者工具链', () => {
   it('init：零 PLACEHOLDER 脚手架（ac 字段 + owner 工具名 + keywords 自标）', () => {
     const out = cli('init', 'my-demo', '--owner', 'helper', '--dir', path.join(ROOT, 'my-demo'));
     expect(out).toContain('helper-my-demo');
@@ -35,7 +35,7 @@ describe('ac plugin 作者工具链（cr-907 批5 切片一）', () => {
     expect(src).not.toContain('PLACEHOLDER');
   });
 
-  it('finalize：定型物化 = 统一安装器 + installed 行 owner 锚（cr-1004：scope 退役）', () => {
+  it('finalize：定型物化 = 统一安装器 + installed 行 owner 锚', () => {
     cli('init', 'fin-me', '--owner', 'dev-agent', '--dir', path.join(ROOT, 'fin-me'));
     const out = cli('finalize', path.join(ROOT, 'fin-me'), '--data-root', path.join(ROOT, 'root'), '--owner', 'dev-agent');
     expect(out).toContain('applied');
@@ -57,7 +57,7 @@ describe('ac plugin 作者工具链（cr-907 批5 切片一）', () => {
   });
 });
 
-describe('ac plugin dev（cr-907 批5 切片二：watch 热试跑）', () => {
+describe('ac plugin dev（watch 热试跑）', () => {
   it('装载冒烟通过（门禁 + 模块即插件契约 + apply 形状）；坏形状 fail-loud', async () => {
     const { spawn } = await import('node:child_process');
     cli('init', 'dev-me', '--dir', path.join(ROOT, 'dev-me'));

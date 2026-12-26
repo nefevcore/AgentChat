@@ -2,11 +2,10 @@
 // ac-agents/src/service.ts —— Agent 注册中心（cordis Service）
 //
 // 本包是 Agent 域服务的 owning package：AgentsService 注册中心 +
-// 门禁词汇纯函数。AgentConfig 契约 owning 在 ac-agents-core（cr-953
-// 起单源 re-export——本包历史双份定义已随 tags 退役批并源，消灭
-// tools/tags 旧词形漂移面）。
+// 门禁词汇纯函数。AgentConfig 契约 owning 在 ac-agents-core（单源
+// re-export，避免旧词形漂移面）。
 //
-// 关键认知：Agent 是【数据】不是插件（迁移研究映射表 #12/#15）。
+// 关键认知：Agent 是【数据】不是插件。
 // ctx.agents 只做注册表；两类注册方：
 //   · 插件行（预设 Agent）：fiber 归属，随行卸载自动回收；
 //   · 数据驱动（根/运行期 API）：同一 register，disposer 留给调用方手动撤。
@@ -23,7 +22,7 @@ import {
   toolModeOf,
   workspaceSettingsOf,
 } from 'ac-agents-core';
-import { parseKey } from 'ac-conv-keys'; // 会话键词法单源（cr-1238 B3）
+import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 
 export type { AgentConfig, AccessLevel, ToolMode } from 'ac-agents-core';
 
@@ -35,29 +34,24 @@ export {
 } from 'ac-agents-core';
 
 // ============================================================
-// 门禁词汇（cr-953：requiredTags 能力词门禁退役——授权 = 行装载
-// 单闸；档位/模式判定换轨结构化字段；levels 行内档位唯一载体）
+// 门禁词汇（授权 = 行装载单闸；档位/模式判定用结构化字段；levels 行内档位唯一载体）
 // ============================================================
 
 /**
- * per-call 两态判定（cr-1082 批B 简化；cr-363 收编单源沿革）：full 的
- * 唯一来源 = 门注入的 call.access——agents 底座合成随 AgentConfig.access
- * 退役删除。旧字段名 elevation 读兼容（cr-947 前名）与 unknown 宽容
- * 缺省照旧：非 'full-access' 值一律按沙箱态。
+ * per-call 两态判定：full 的唯一来源 = 门注入的 call.access。
+ * 旧字段名 elevation 读兼容与 unknown 宽容：非 'full-access' 值一律按沙箱态。
  */
 export function isFullAccessCall(call: { access?: unknown; elevation?: unknown }): boolean {
   return call.access !== undefined
     ? isFullAccess(call)
-    : call.elevation === 'full-access'; // 旧字段名读兼容（cr-947 前名）
+    : call.elevation === 'full-access'; // 旧字段名读兼容
 }
 
 /**
- * 有效能力集（cr-953 缩减 + cr-1004 批2b：能力词门禁退役——tags 轴整段
- * 删除；合成 = {'base', 'agent:<id>'} ∪ levels 行内档位合成词（browser
- * 层级 / collab admin）∪ settings.collab 回滚兼容线（browser 侧回滚线随
- * cr-1718 退役——档位唯一载体 = levels.browser）。dev-tools 键随行
- * 退役。无身份（宿主直调）= {'base'}。工具可见性门禁随 requiredTags
- * 退役——本函数仅剩 browser 分层门禁（web-tools 行内）与 UI 诊断面消费。
+ * 有效能力集：{'base', 'agent:<id>'} ∪ levels 行内档位合成词（browser
+ * 层级 / collab admin）∪ settings.collab 回滚兼容线（browser 档位唯一
+ * 载体 = levels.browser）。无身份（宿主直调）= {'base'}。
+ * 消费方：browser 分层门禁（web-tools 行内）与 UI 诊断面。
  */
 export function capabilitySetOf(
   ctx: Pick<Context, 'agents'>,
@@ -67,8 +61,8 @@ export function capabilitySetOf(
   if (agentId === undefined) return caps;
   caps.add(`agent:${agentId}`);
   const agent = ctx.agents.get(agentId);
-  // 行内档位合成（cr-906 批4 X1 回滚 + cr-953：levels 赢——行内档位唯一
-  // 载体；settings.collab 为回滚兼容线，settingsOf 两层合成口）
+  // 行内档位合成：levels 赢——行内档位唯一载体；settings.collab 为回滚兼容线
+  // （settingsOf 两层合成口）
   const settingsOf = (name: string): Record<string, unknown> | undefined => {
     const merged = ctx.agents.settingsOf(agentId, name);
     return merged !== null && typeof merged === 'object' && !Array.isArray(merged)
@@ -78,8 +72,7 @@ export function capabilitySetOf(
   const levels = agent?.levels ?? {};
   const browserLevel = levels.browser;
   // 装配档位词（层级：observe < manipulate < inject——高层含全部低层 + web）。
-  // cr-1718：settings.browser 布尔回滚线（cr-906 X1 兼容窗口）退役——档位
-  // 唯一载体 = levels.browser，存量 browser 单元文件不再授予能力。
+  // 档位唯一载体 = levels.browser。
   if (typeof browserLevel === 'string' && levelQuotaOk(browserLevel)) {
     caps.add('web');
     caps.add('observe');
@@ -89,7 +82,6 @@ export function capabilitySetOf(
   const collabLevel = levels.collab;
   if (collabLevel === 'admin' || collabLevel === true) caps.add('admin');
   else if (settingsOf('collab')?.admin === true) caps.add('admin');
-  // dev-tools 键随行退役（cr-520 行已撤、'dev' 能力词无消费面——cr-1004 批2b）
   return caps;
 }
 
@@ -100,18 +92,17 @@ function levelQuotaOk(level: string): boolean {
 /**
  * 会话形态词（工具交互轴 ToolDefinition.requiresInteraction 的判定输入）：
  * 'self' 自会话（对角线桶 a~a——机制 run 落点，无人值守）。conversationFormOf
- * 单源判定，router / run_code 交互面共用。
- * （2026-09-21 语义收窄：'single' 独立会话词退役——excludeForms 轴整体
- * 撤销，工具交互性改经 requiresInteraction 布尔声明，self 会话自动排除。）
+ * 单源判定，router / run_code 交互面共用；requiresInteraction 工具在
+ * self 会话自动排除。
  */
 export type ConversationForm = 'self';
 
 /**
- * conversationId → 会话形态（交互轴单源，2026-02-00 'self'）：对角线对桶
+ * conversationId → 会话形态（交互轴单源）：对角线对桶
  * （恰两段且相等——Agent id 禁 `~`（assertAgentId），词法判定构造性
  * 可靠）= 'self'；其余 = null。纯查询零会话状态。
- * （cr-1079 注意：'self' 只表「机制自会话桶」，不再等价「无人」——人类
- * 参与判定单源已移至 humanPresentOf。）
+ * 注意：'self' 只表「机制自会话桶」，不等价「无人」——人类参与判定单源
+ * 在 humanPresentOf。
  */
 export function conversationFormOf(
   ctx: Pick<Context, 'get'>,
@@ -123,23 +114,22 @@ export function conversationFormOf(
 }
 
 /**
- * 会话来由词（cr-1377；cr-1889 改词 viewer→direct）：RunOrigin 里描述「这个会话
- * 为何存在」的子集——端点首信（direct：user 开的 singles / 运营者介入）/ agent
- * 端点任务首信（task / subagent）/ 入向通道判定会话首信（inbound——cr-1403
- * P1.5：外部 IM 判定 run 的会话来由，判「无人」）。其余 origin（timer / archive /
+ * 会话来由词：RunOrigin 里描述「这个会话为何存在」的子集——端点首信
+ * （direct：user 开的 singles / 运营者介入）/ agent 端点任务首信
+ * （task / subagent）/ 入向通道判定会话首信（inbound：外部 IM 判定 run 的
+ * 会话来由，判「无人」）。其余 origin（timer / archive /
  * goal / job / bench / interaction / mechanism / dream …）描述「本轮为何触发」，
  * 可发生在任何既有会话上，**不是会话身份**。白名单而非黑名单：新机制词加入
  * RunOrigin 时默认不污染会话身份。
  * 消费方：conversation.recordSessionOrigin 只固化会话来由（机制轮首信不写
  * session.json）；driveRun 经 LoopRunRequest.sessionOrigin 独立透传——门臂 /
- * 可达判定 / auto-title 读它，本轮来由（origin）不再被它压顶。
+ * 可达判定 / auto-title 读它，本轮来由（origin）不压过会话身份。
  */
 const SESSION_ORIGINS: ReadonlySet<string> = new Set(['direct', 'task', 'subagent', 'inbound']);
 
 export type SessionOrigin = 'direct' | 'task' | 'subagent' | 'inbound';
 
-/** 读侧兼容（cr-1889）：cr-1889 前首见固化的 session.json.origin = 'viewer'（user 端点
- *  首信旧词）→ 归一 'direct'；写侧只写新词（落盘恒经 sessionOriginOf 取值） */
+/** 读侧兼容：存量 session.json.origin = 'viewer'（user 端点首信旧词）→ 归一 'direct'；写侧只写新词（落盘恒经 sessionOriginOf 取值） */
 const LEGACY_SESSION_ORIGINS: ReadonlyMap<string, SessionOrigin> = new Map([['viewer', 'direct']]);
 
 /** 会话来由归一（读侧单源）：白名单词原样、存量 'viewer' → 'direct'；非会话来由 = undefined */
@@ -150,28 +140,27 @@ export function sessionOriginOf(origin: string | undefined): SessionOrigin | und
 }
 
 /**
- * 此刻人可达吗（cr-1889——「问人可达吗」的派生谓词，取代 cr-1366 respondersOf
- * 「用机制词答应答问题」）：由键形 + 会话身份 + 本轮说话人三事实派生，不再由
- * 任何单个 run 成因词代答（origin 一词答两问的病根：H1 任务会话里运营者说话
- * 被判无人、H5 缺省 viewer 让「发信点忘了写」≡「确认有人」）。
+ * 此刻人可达吗：由键形 + 会话身份 + 本轮说话人三事实派生，不由任何单个
+ * run 成因词代答（origin 一词答两问：任务会话里运营者说话被判无人、缺省
+ * viewer 让「发信点忘了写」≡「确认有人」）。
  *
  *   · pair 形（a~b / a~a）：键形词法——任一段 'user' 即有人（a~user 两向同判）；
  *     其余无人。群成员流（gid~member：左段在册群 ∧ 右段是其成员——键面与普通
- *     pair 同形，语义问名册 opts.group）恒不可达：裁决 #4，群是广播面，不设审批
+ *     pair 同形，语义问名册 opts.group）恒不可达：群是广播面，不设审批
  *     应答面——群内要人裁的调用 fail-closed，靠预授权解锁。名册缺席（无 run 上下文
  *     的读面）退词法：成员恒 Agent、不含 user 段，同判不可达。
  *   · uuid 形（独立会话 / 任务 session）按**会话身份 + 本轮说话人**判：
  *       会话身份 direct（含存量 viewer）→ 确证可达（用户开的会话，含其中 timer /
- *         interaction 轮，修 H6）；
- *       task / subagent / inbound ∧ source='user' → 确证可达（运营者刚在本轮说话，
- *         修 H1 / H2）；∧ source=agent/event → 不可达（委派只认发起会话授权，
- *         cr-1394；判定会话来信者在通道另一端）；
+ *         interaction 轮）；
+ *       task / subagent / inbound ∧ source='user' → 确证可达（运营者刚在本轮说话）；
+ *         ∧ source=agent/event → 不可达（委派只认发起会话授权；判定会话来信者
+ *         在通道另一端）；
  *       身份缺席（存量 / 毒化词）∧ source='user' → **未确证可达**（有人在说、身份
- *         未确证——开卡但挂 noReply deadline，保留 cr-1366 超时保险，裁决 #6）；
- *         ∧ source=agent/event → 不可达（极性翻转：原 origin 缺席 → 判有人）；
+ *         未确证——开卡但挂 noReply deadline 超时保险）；
+ *         ∧ source=agent/event → 不可达；
  *       source 缺席（无 run 上下文的读面）→ 确证可达（键形降级：单段历来视为
- *         用户独立会话——humanPresentOf 行为不变，cr-1079）。
- *   · group / plain（裸 agent id 直连 run）：M19 用户直答面，可达。
+ *         用户独立会话）。
+ *   · group / plain（裸 agent id 直连 run）：用户直答面，可达。
  *
  * Agent id 禁 `~`（assertAgentId），键形判定构造性可靠。纯查询零会话状态。
  */
@@ -201,7 +190,7 @@ export function humanReachOf(conversationId: string | undefined, opts: HumanReac
       return sessionOriginOf(opts.sessionOrigin) === undefined ? 'unconfirmed' : 'confirmed';
     }
     if (opts.source !== undefined) return 'none';
-    return 'confirmed'; // 无 run 上下文的读面：键形降级（单段 = 用户独立会话，cr-1079 行为不变）
+    return 'confirmed'; // 无 run 上下文的读面：键形降级（单段 = 用户独立会话）
   }
   return 'confirmed';
 }
@@ -212,9 +201,9 @@ export function humanReachable(conversationId: string | undefined, opts: HumanRe
 }
 
 /**
- * conversationId → 是否有人类参与（cr-1079 权限门 D7 判定单源；cr-1889 起为
- * humanReachable 的无 run 上下文薄包装——键形 + 「身份缺席」档，行为与 cr-1079
- * 完全一致）。有会话身份 / 说话人可读的调用点直接用 humanReachOf 分档。
+ * conversationId → 是否有人类参与（权限门判定单源）：humanReachable 的无
+ * run 上下文薄包装——键形 + 「身份缺席」档。有会话身份 / 说话人可读的
+ * 调用点直接用 humanReachOf 分档。
  */
 export function humanPresentOf(conversationId: string | undefined): boolean {
   return humanReachable(conversationId);
@@ -226,7 +215,7 @@ export function humanPresentOf(conversationId: string | undefined): boolean {
  * include/exclude 再终滤，故本函数只做单工具判定）：
  * requiresInteraction && self 会话（机制 run）→ 裁剪（等待用户应答的
  * 工具在机制 run 里永无回音）。
- * 注意（cr-1079）：本轴**不**换用 humanPresentOf——群/agent~agent 会话里
+ * 注意：本轴**不**换用 humanPresentOf——群/agent~agent 会话里
  * 用户可能在界面上看着（ask_questions 是可回答的），与权限门「无人桶
  * 不弹审批卡」的理由（避免审核风暴）不同轴。两轴各用各的判定。
  */
@@ -255,7 +244,7 @@ export const LLM_SAMPLING_KEYS = new Set([
 
 /**
  * 过滤 llmParams 为白名单采样键（未知键丢弃——防协议注入）。
- * 归一（推理档位统一，2026-09-03「Agent 面模型设置简化」）：
+ * 归一：
  *   · `null`/`''` 值剔除——update-config 的 deepMerge 删除语义落到本键、
  *     及旧自由文本字段存下的空串（显式清除/未设置不透传给协议体）；
  *   · `reasoning_effort: 'none'` → `thinking: {type:'disabled'}`——OpenAI
@@ -283,7 +272,7 @@ export function filterLlmParams(
 }
 
 /**
- * Agent id 词法校验（M19 承重墙）：对键桶模型下 conversationId 含 `~`
+ * Agent id 词法校验：对键桶模型下 conversationId 含 `~`
  *（pairKey(a,b) 排序连接），Agent id 若也含 `~` 会与对键撞键、破坏
  * runAddress 从右解析的歧义性——故 id 禁 `~`、路径分隔/遍历与空白
  *（预设 id 如 `__standard__` 合法）。注册中心唯一执法点。
@@ -298,7 +287,7 @@ export function assertAgentId(id: string): void {
 
 /**
  * 生效工具调用模式：会话覆盖（conv-settings toolMode）?? toolModeOf(agent)。
- * 单源合成（2026-09-18 估算失真修复）：router / system-prompt 干跑 /
+ * 单源合成：router / system-prompt 干跑 /
  * agents/tool-defs 估算面三处共用——「LLM 面按模式收窄」的判定输入
  * 必须与真实 run 同口径，否则估算（工具 schema 数 + 系统提示词门控块
  * + run_code SDK 投影块）随会话开关漂移。
@@ -306,8 +295,8 @@ export function assertAgentId(id: string): void {
 export interface EffectiveToolModeEnv {
   /**
    * conv-settings 会话覆盖读取（ctx.get('convSettings', false) 面）。读面
-   * 统一 effective（cr-1083 conv-scope 批1）：无人桶恒 {}——残留 toolMode
-   * 不再压 Agent 配置（toolModeOf 接管）。
+   * 统一 effective：无人桶恒 {}——残留 toolMode
+   * 不压 Agent 配置（toolModeOf 接管）。
    */
   convSettings?: { effective(conversationId: string): { toolMode?: ToolMode } } | undefined;
 }
@@ -321,7 +310,7 @@ export function effectiveToolMode(
 }
 
 /**
- * 两步投影·第①步（发现，cr-1049）：注册面 → 当前投影上下文下可发现的
+ * 两步投影·第①步（发现）：注册面 → 当前投影上下文下可发现的
  * 工具。discover 缺省 true；谓词 throw 按 false 处理（fail-closed）。
  * 纯函数——估算/预览/快照/真 run 四面同口径的基座。
  */
@@ -342,16 +331,14 @@ export function discoverTools(
 }
 
 /**
- * 两步投影·第②步（处理，cr-1049——narrowToolsByMode 后继）：
+ * 两步投影·第②步（处理 narrowToolsByMode）：
  *   · tc-none → []（恒空——无工具是最强约束，fail-closed）；
  *   · tc-base → baseFace（恒等——缺省档；调用方已做行集收窄）；
  *   · 扩展档 → discovered（第①步全量）中保留显式入口（modeEntry ===
- *     生效模式且当前上下文发现为 true——「入口集」，cr-1930 入口解耦：此前
- *     以 discover 在场当入口代理），空集 = 回退 baseFace
- *     + warn 留痕（cr-1021 语义延续：news~news 空面植物人事故裁决——
- *     可用性优先）；词未注册（模式行被摘）同样回退——回退条件统一为
- *     「入口集空」。入口不经行集收窄（原 mode 工具语义：行在装即合成
- *     ——编排壳的授权由子调用逐个过闸，入口本身不吃 include/exclude）。
+ *     生效模式且当前上下文发现为 true——「入口集」），空集 = 回退 baseFace
+ *     + warn 留痕（可用性优先：静默空面 = 植物人）；词未注册（模式行被摘）
+ *     同样回退——回退条件统一为「入口集空」。入口不经行集收窄（行在装即
+ *     合成——编排壳的授权由子调用逐个过闸，入口本身不吃 include/exclude）。
  * 模式与工具的关联知识唯一落点 = 入口工具的 modeEntry 标记——本函数
  * 零模式特有分支。消费方：router dispatch（真实 run）+ system-prompt
  * 干跑 / agents/tool-defs（估算面——与真实 run 同口径）。
@@ -368,23 +355,23 @@ export function narrowToolsByMode(
   const entries = defs
     .filter((d) => d.modeEntry === mode && disc.has(d.name))
     .map((d) => d.name);
-  // 入口集空 = 回退常规面（cr-1021）：词未注册或入口行被摘。warn 留痕
+  // 入口集空 = 回退常规面：词未注册或入口行被摘。warn 留痕
   // 归调用方（llmToolFace / face-shell 自检）——静默空面 = 植物人重演。
   if (entries.length === 0) return baseFace;
   return entries;
 }
 
 /**
- * 渐进暴露的路由入口名（cr-1951）：tc-base 面按名调用延迟面工具的入口——ac-invoke 能力行
+ * 渐进暴露的路由入口名：tc-base 面按名调用延迟面工具的入口——ac-invoke 能力行
  * 注册它、splitDeferredFace 据它在场与否决定拆不拆。词汇单源（注册侧 import 本常量）。
  */
 export const INVOKE_NAME = 'invoke';
 
 /**
- * 渐进暴露轴（cr-1951；设计 run-level-slots §5.1）：面中**只因 run meta 才被发现**的工具
+ * 渐进暴露轴（设计 run-level-slots §5.1）：面中**只因 run meta 才被发现**的工具
  * 不进 request.tools、改经 invoke 路由——tools 数组与无 run 事实的基线逐字节一致，KV cache
- * 前缀不因机制轮（契约指名的 submit；cr-1982 前还有整理轮的 session_digest——现已恒可见进基线）失效（cr-1942 只稳住了
- * system：tools 在 system 之前序列化，载体进面同样整段失效）。拆分前提 = invoke ∈ 面（行未装 /
+ * 前缀不因机制轮（契约指名的 submit；session_digest 恒可见进基线）失效（只稳住
+ * system 不够：tools 在 system 之前序列化，载体进面同样整段失效）。拆分前提 = invoke ∈ 面（行未装 /
  * 受限面没收窄到 → 不拆、照旧投影，fail-safe 到正确：多付一次前缀不丢功能）。
  * 纯函数：投影面与基线发现集（同一上下文去掉 meta 的 discoverTools）都由调用方现算。
  */
@@ -402,10 +389,9 @@ export function splitDeferredFace(
 
 /**
  * 请求面是否恰为模式入口集（程序化互斥形态判定——run_code SDK 投影
- * 注入的既有口径，2026-09-21 单源化；cr-1049 载荷从 injection 标记换
- * 入口集，cr-1930 入口集 = modeEntry 声明者）：request.tools 与入口集互为
+ * 注入的口径；入口集 = modeEntry 声明者）：request.tools 与入口集互为
  * 子集且非空。系统提示各
- * 门控行（system-prompt 指引块 / fs-tools @引用 / #会话引用〔owner 行已退役 cr-2031〕/
+ * 门控行（system-prompt 指引块 / fs-tools @引用 / #会话引用 /
  * messaging-tools @名称）在程序化模式下请求面已被收窄成 ['run_code']，
  * 若按请求面判「工具在场」会误伤全部基线段——本函数是「这是模式合成
  * run 吗」的判别入口。
@@ -423,7 +409,7 @@ export function isModeToolFace(
 }
 
 /**
- * 门控用工具名合成（请求面 → 能力面展开，2026-09-21 PTC 基线段丢失修复）：
+ * 门控用工具名合成（请求面 → 能力面展开）：
  * 系统提示门控行按「工具能力在场」注入指引，但 PTC 模式下 request.tools
  * 已收窄为 ['run_code']——直读会让模型明明能经 tools.read 调 read 却
  * 学不到对应基线（@/# 引用约定、宿主环境、产出物引用等）。本函数在
@@ -431,10 +417,8 @@ export function isModeToolFace(
  * 面（形态面终滤——与 run_code 投影源同口径，跳过 include/exclude 的
  * LLM 直调面收窄）；常规面照旧原样返回请求面。消费方只做「有没有某
  * 工具」的成员判定，不消费执行面语义——门控宽度 fail-safe（声明了
- * 没授权的工具顶多多教一段指引）。
- * cr-953：requiredTags 门禁退役——能力面 = 注册面（行装载单闸），
- * 不再过滤工具可见性（cr-1092 grants 注入与 toolAllowedFor 恒 true
- * 链随轴清零）。
+ * 没授权的工具顶多多教一段指引）。能力面 = 注册面（行装载单闸），
+ * 不按能力词过滤工具可见性。
  */
 export function widenToolsForGating(
   ctx: Pick<Context, 'get'>,
@@ -448,7 +432,7 @@ export function widenToolsForGating(
     | { list(): Array<{ name: string; modeEntry?: string; requiresInteraction?: boolean }> }
     | undefined;
   const all = tools ? tools.list() : [];
-  // 模式入口集 = modeEntry 声明者（cr-1930 入口解耦——门控只问「谁是入口」，
+  // 模式入口集 = modeEntry 声明者（门控只问「谁是入口」，
   // 当前上下文是否发现由调用方按需求值）
   const modeToolNames = all.filter((d) => d.modeEntry !== undefined).map((d) => d.name);
   if (!isModeToolFace(requested, modeToolNames)) {
@@ -463,7 +447,7 @@ export function widenToolsForGating(
 }
 
 /**
- * 本 run 生效工具调用模式（cr-1933 压缩前置条件 / cr-1936 载体可达判定的输入）：agents /
+ * 本 run 生效工具调用模式（压缩前置条件 / 载体可达判定的输入）：agents /
  * convSettings 两服务 use-time 软取——最小装配树无 agents 时回落 tc-base；测试替身可能只有
  * settingsOf，.get 须 typeof 守卫。手里已有 AgentConfig 的调用方直接用 effectiveToolMode。
  */
@@ -487,8 +471,8 @@ export interface RunFaceFacts {
 }
 
 /**
- * SDK 投影的面上下文（cr-1930 §3.2 ③；cr-1937 自 ac-run-code 迁入——loop 的载体可达判定
- * 同源）：与 conversation.llmToolFace 同三事实——键形 / 会话身份 / run meta。会话身份取
+ * SDK 投影的面上下文（loop 的载体可达判定同源）：与 conversation.llmToolFace
+ * 同三事实——键形 / 会话身份 / run meta。会话身份取
  * run 透传位（真 run 在场），缺席再读会话快照（宿主直调 / 直接调用者）。
  */
 export function toolFaceContextOf(
@@ -512,13 +496,12 @@ export function toolFaceContextOf(
 }
 
 /**
- * SDK 投影源（run_code 子调用面；cr-1937 自 ac-run-code 迁入，loop 载体可达判定同源）：
+ * SDK 投影源（run_code 子调用面；loop 载体可达判定同源）：
  * 注册面直取（不经 include/exclude 收窄——互斥形态的程序要能调到全部已授权工具；声明宽 =
  * fail-safe，子调用执行照走 ctx.tools.execute 全门禁）− 模式入口（modeEntry——恒定标记，
  * tc-base 下同样排除，防程序内自调）− 交互裁剪（formDeniedBy）→ 过 discoverTools（条件可见性
- * 谓词在投影生效：run 门控载体按会话身份 / run meta 进出投影面，此前投影跳过发现步、只能靠
- * 硬编码剔除名单兜 help 一类）→ 会话快照 tools 收窄（cr-1392 F2：spawn 的「⊆ 父授权」传导到
- * 子调用面；无快照 = 不收窄）。校验面 = 注入面 = 本函数产物（调用方 run 开头解析一次）。
+ * 谓词在投影生效：run 门控载体按会话身份 / run meta 进出投影面）→ 会话快照 tools 收窄
+ * （spawn 的「⊆ 父授权」传导到子调用面；无快照 = 不收窄）。校验面 = 注入面 = 本函数产物（调用方 run 开头解析一次）。
  */
 export function resolveEffectiveTools(
   ctx: Pick<Context, 'get'>,
@@ -543,7 +526,7 @@ export function resolveEffectiveTools(
 
 export class AgentsService extends Service {
   private configs = new Map<string, AgentConfig>();
-  /** 扩展模式注册表（cr-1049：纯元数据；核心两档不进表） */
+  /** 扩展模式注册表（纯元数据；核心两档不进表） */
   private toolModes = new Map<string, ToolModeDef>();
 
   constructor(ctx: Context) {
@@ -551,7 +534,7 @@ export class AgentsService extends Service {
   }
 
   /**
-   * 注册扩展工具调用模式（cr-1049）。fiber 归属：从模式行调用时随该行
+   * 注册扩展工具调用模式。fiber 归属：从模式行调用时随该行
    * 卸载自动回收（词面/判定随之退场——「模式完全自主装卸」）。
    * @returns effect disposer
    */
@@ -584,11 +567,10 @@ export class AgentsService extends Service {
   }
 
   /**
-   * 双向名册校验（cr-4 撞形防线②反向卡位）：Agent id 撞已存在群 id →
+   * 双向名册校验：Agent id 撞已存在群 id →
    * 拒（gid~member 成员流键会与 1v1 对桶争用同一会话桶）。group 为可选
    * 能力——未装载时无群可撞。register（插件行/目录扫描）与 reassign
-   *（管理面写/预设热更）共用——写口归一，防第三口绕过
-   *（cr-351：管理面 create/update 走 reassign 此前不校验）。
+   *（管理面写/预设热更）共用——写口归一，防第三口绕过。
    */
   private assertNoGroupCollision(id: string): void {
     const group = this.ctx.get('group', false) as { get(id: string): unknown } | undefined;
@@ -619,13 +601,13 @@ export class AgentsService extends Service {
   }
 
   /**
-   * 具名设置合成口（M24 A1：读取消费侧单点）：
+   * 具名设置合成口（读取消费侧单点）：
    * `settingsOf(id, name?)` = deepMerge(config.settings[name] ?? {}, agent.settings?.[name] ?? {})
    * —— 与 agents/update-config 同源语义（对象递归合并、数组整体替换、
    * 差异层键优先）。
    *   · config.json `settings` 域 = 全局默认层（`{ '<行名>': { …默认 } }`，
    *     `enabled` 合法——全局软停用，Agent 差异层可覆盖回 true）；
-   *   · 工作区层（cr-1803 立 / cr-1811 接入本口）：第三参 conversationId =
+   *   · 工作区层：第三参 conversationId =
    *     会话挂载工作区的登记条目 settings（ctx.workspace 软取），插在全局层与
    *     Agent 层之间——与壳 AgentsShim.settingsOf / 读取器 unit 同序；不传 /
    *     未挂载 / 服务缺席 = 该层空；
@@ -682,11 +664,11 @@ export class AgentsService extends Service {
   }
 
   /**
-   * 数据驱动覆盖注册（M15）：直接替换注册表条目，**不挂 fiber effect**——
+   * 数据驱动覆盖注册：直接替换注册表条目，**不挂 fiber effect**——
    * 生命周期由调用方语义持有（配置已持久化，重启自恢复）。
    * 用于"覆盖既有注册"的场景（update_agent_profile 改档案、管理面热重载）：
    * 若用 register 会把覆盖注册归属到调用行 fiber，行卸载时连原始注册
-   * 一并删掉（M15 对账勘误）。旧注册的 effect disposer 不受影响（幂等 delete）。
+   * 一并删掉。旧注册的 effect disposer 不受影响（幂等 delete）。
    */
   reassign(config: AgentConfig): void {
     if (!config.id) throw new Error('Agent reassign 缺少 id');

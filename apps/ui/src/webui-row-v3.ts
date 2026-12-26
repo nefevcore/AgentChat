@@ -1,20 +1,18 @@
 // ============================================================
-// webui-row-v3.ts —— webui 本体行 v3（cr-928 切片①；docs/design/webui/webui-v3.md §4.1-4.3）
+// webui-row-v3.ts —— webui 本体行 v3（正本 docs/design/webui/webui-v3.md §4.1-4.3）
 //
 // 职责（v3 装载链宿主半边）：
 //   · webui 基座 fiber 域：直构 Loader（in-memory 树——write 无持久面），
 //     分层求值行名单（webui-doc.ts）→ loader entries（web 面行零功能
 //     node 半）；行装卸瞬间 = fiber 构造/销毁事件 → WebuiWireGraph 打脏
-//     flush → wire 增删行（裁决一：一致性由构造保证）。
-//   · GET /api/ui/wire：全量幂等（唯一获取路径——裁决六；内联预载后继）。
+//     flush → wire 增删行（一致性由构造保证）。
+//   · GET /api/ui/wire：全量幂等（唯一获取路径）。
 //   · GET /ui-asset/:id/:rev/*：包内 client/dist 原位服务——realpath 囚笼
-//     + MIME 白名单 + revision URL 永久缓存（裁决四）。
+//     + MIME 白名单 + revision URL 永久缓存。
 //   · WS 帧：wire/graph（载荷 rev，rev 变才发；dev stat-poll 探测到产物重建
-//     亦经 rescan 走它——cr-1844：wire/rebuilt 帧无消费方，退役）——走既有
-//     webServer.broadcast（裁决七）。
+//     亦经 rescan 走它）——走既有 webServer.broadcast。
 // 出厂行 fail-loud 分类（§4.2）：基座点名行的装载/解析失败 = error 日志
-// + warnings [出厂] 标记（切片②全量构建就位后升格 throw——发布链 bug 面）。
-// 与旧 webui-row 并存至切片②全量切换（cutover 删旧链 §4.9）。
+// + warnings [出厂] 标记（最终应升格 throw——发布链 bug 面）。
 // ============================================================
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -46,7 +44,7 @@ const ASSET_TYPES: Record<string, string> = {
 const rootSpecOf = (s: string): string => s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0]!;
 
 /**
- * 缺省种子词表（cr-930）：宿主模块表词根 ∈ 非通道行包（无 ac.faces.web
+ * 缺省种子词表：宿主模块表词根 ∈ 非通道行包（无 ac.faces.web
  * ——骨架 3 件/基座库）→ 种子词（版本区间 = 壳在位 ^major.minor）；
  * 通道行包根 → wire 行（跨行经行深导出面解析，不作种子）。壳 = apps/ui。
  */
@@ -170,9 +168,9 @@ export function makeWebuiRowV3(options: WebuiRowV3Options): Plugin {
       // 与装配文档短 id（midnight/agents/…）不同轴，直接对拍恒假阳性。
       // 审计窗 = 装载趟收口后（装载中行缺席是时序假象，非缺陷）。
       let auditArmed = false;
-      // 退场 disarm（cr-996）：收面期（restart_host close 链）loader 拆 wire
+      // 退场 disarm：收面期（restart_host close 链）loader 拆 wire
       // 触发 onGraphChanged → 审计——不 disarm 则每条出厂行误报 error 级
-      // 「行缺席 wire」（2026-11-10 现场：退场刻 31 条，装载全程正常）。
+      // 「行缺席 wire」（退场刻 31 条，装载全程正常）。
       ctx.effect(() => () => { auditArmed = false; }, 'webui-v3 出厂审计退场 disarm');
       const auditFactoryRows = () => {
         if (!auditArmed) return;
@@ -189,7 +187,7 @@ export function makeWebuiRowV3(options: WebuiRowV3Options): Plugin {
         call.res.end(JSON.stringify(graph.wire()));
       });
 
-      // 界面行清单（cr-1682 设置 UI 基座装配「界面」视图取数面）：文档
+      // 界面行清单（设置 UI 基座装配「界面」视图取数面）：文档
       // 意志读侧派生——基座点名 ∪ installed 登记 + 停用态。停用写面在
       // plugin-registry 行（base/layer-set proc=webui——webui.patch.yml 与
       // host/shell 用户层同文件族、同写者）；生效 = 宿主重扫（本行 boot 读

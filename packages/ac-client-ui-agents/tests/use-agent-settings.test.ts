@@ -1,13 +1,13 @@
 // ============================================================
-// ac-client-ui-agents/tests/use-agent-settings.test.ts —— Agent 设置节编排（cr-1687）
+// ac-client-ui-agents/tests/use-agent-settings.test.ts —— Agent 设置节编排
 //
-// 锁随面板重写收口的行为：
-//   ① 装配通道（agents/assembly）只在第三方插件页签在场时走——此前无条件
-//      加载，开一次编辑器可能为算装配拉起该 Agent 的壳；
+// 锁编排行为：
+//   ① 装配通道（agents/assembly）只在第三方插件页签在场时走——无条件加载会为算
+//      装配拉起该 Agent 的壳；
 //   ② 动作回执：loadAgent 失败回 false（宿主留列表）、保存失败回 false + 错误文案；
 //   ③ 装配热刷新不吞未保存的档案编辑（基线只同步 tools / settings 两键）
 //      + 装载窗口不残留上一位的定时任务；
-//   ④ cr-1700 撤销：草稿回到保存基线（配置 / 双文档 / 定时任务 / 装配差异）。
+//   ④ 撤销：草稿回到保存基线（配置 / 双文档 / 定时任务 / 装配差异）。
 // runtime 经 setClientRuntime 注入 rpc / slots 桩（defaultRpc 与页签解析面的
 // 读取口）。node 环境。
 // ============================================================
@@ -102,7 +102,7 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 20));
 
 afterEach(() => { resetClientRuntime(); });
 
-describe('cr-1687 · 装配通道按插件页签门控', () => {
+describe('装配通道按插件页签门控', () => {
   it('无插件页签：loadAgent 不触 agents/assembly（不为算装配拉壳）；菜单行透出', async () => {
     const rt = installRuntime({ routes: routesOf(), tabs: [] });
     const s = useAgentSettings(timerFace());
@@ -151,7 +151,7 @@ describe('cr-1687 · 装配通道按插件页签门控', () => {
   });
 });
 
-describe('cr-1687 · 动作回执', () => {
+describe('动作回执', () => {
   it('loadAgent 失败回 false + 错误文案；编辑态清空', async () => {
     installRuntime({ routes: routesOf(), tabs: [] });
     const s = useAgentSettings(timerFace());
@@ -208,7 +208,7 @@ describe('cr-1687 · 动作回执', () => {
   });
 });
 
-describe('cr-1687 · 清单重拉', () => {
+describe('清单重拉', () => {
   it('loadAgents：保存后重拉清单（名称 / 档位徽章即时反映落盘结果）；失败保留旧数据', async () => {
     installRuntime({
       routes: { ...routesOf(), 'agents/list': { agents: [{ id: 'a', name: '改名后', toolMode: 'tc-none' }] } },
@@ -224,7 +224,7 @@ describe('cr-1687 · 清单重拉', () => {
   });
 });
 
-describe('cr-1687 · 装载窗口不串台', () => {
+describe('装载窗口不串台', () => {
   it('上一位的定时任务不残留：下一位读取失败 → 空清单（不是上一位的条目）', async () => {
     installRuntime({ routes: routesOf(), tabs: [] });
     const s = useAgentSettings(timerFace({ a: [{ id: 't1', label: 'A 的任务' }] }, ['b']));
@@ -238,7 +238,7 @@ describe('cr-1687 · 装载窗口不串台', () => {
   });
 });
 
-describe('cr-1700 · 撤销（revertAgent——页头常驻「撤销更改」）', () => {
+describe('撤销（revertAgent——页头常驻「撤销更改」）', () => {
   it('草稿回到保存基线：配置 / 双文档 / 定时任务全部还原，脏态清除', async () => {
     installRuntime({ routes: routesOf(), tabs: [] });
     const timer = { id: 't1', label: 'A 的任务', enabled: true, when: [], action: { text: 'x' } };
@@ -289,7 +289,7 @@ describe('cr-1700 · 撤销（revertAgent——页头常驻「撤销更改」）
 const lastPatch = (rt: ReturnType<typeof installRuntime>) =>
   (rt.log.filter((l) => l.method === 'agents/update-config').at(-1)!.params as { patch: Record<string, unknown> }).patch;
 
-describe('cr-1730 / cr-1760 · 声明单元（审批走通用 raw.units 通道）读写映射', () => {
+describe('声明单元（审批走通用 raw.units 通道）读写映射', () => {
   /** loadMeta 取 schema.units → loadAgent 按单元名清单物化 */
   async function loaded(rt: ReturnType<typeof installRuntime>) {
     const s = useAgentSettings(timerFace());
@@ -338,7 +338,7 @@ describe('cr-1730 / cr-1760 · 声明单元（审批走通用 raw.units 通道�
     s.disposeWs();
   });
 
-  it('保存后 diff 基线随已发补丁刷新（评审 H1）：删键保存 → 加回原值再保存 → 第二次也发补丁（陈旧基线会判未改动而静默丢失）', async () => {
+  it('保存后 diff 基线随已发补丁刷新：删键保存 → 加回原值再保存 → 第二次也发补丁（陈旧基线会判未改动而静默丢失）', async () => {
     const rt = installRuntime({ routes: {
       ...routesOf(),
       'agents/get-config': (p: { agentId: string }) => configOf(p.agentId, p.agentId === 'a'
@@ -378,7 +378,7 @@ describe('cr-1730 / cr-1760 · 声明单元（审批走通用 raw.units 通道�
     s.disposeWs();
   });
 });
-describe('cr-1732 · 沙箱允许路径（Agent 层安全单元）读写映射', () => {
+describe('沙箱允许路径（Agent 层安全单元）读写映射', () => {
   it('读：agents/get-config 的 settings.security → raw.security（原单元，含其余键）；缺席 / 空对象不落键；其余单元不物化', async () => {
     const rt = installRuntime({ routes: {
       ...routesOf(),

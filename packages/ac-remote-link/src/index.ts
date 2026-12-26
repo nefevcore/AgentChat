@@ -4,7 +4,7 @@
 // inject ['webServer']：服务本体（ctx.remoteLink）+ 管理 RPC（注册即
 // 归属——摘本行 = 设备管理面下线，remote-link 服务不受影响）。
 //
-// 方法面（P1）：
+// 方法面：
 //   remote/status         服务状态（identity 公钥/relay/在线设备）
 //   remote/devices        设备清单（注册表 + 在线状态合并）
 //   remote/revoke         吊销设备（断连 + 删注册表）
@@ -13,15 +13,15 @@
 //   remote/pair-cancel    取消配对会话
 //   remote/connect        手动连 relay（重连模式）
 //   remote/disconnect     断开全部连接
-//   http/read|write       宿主 HTTP 面通用转发（M3.4——httpParams 窄化器在此）
-//   http/static           webui dist 静态面代理（cr-101 变体B）
+//   http/read|write       宿主 HTTP 面通用转发（httpParams 窄化器在此）
+//   http/static           webui dist 静态面代理
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import z from '@agentchat/schemastery';
 import { RemoteLinkService } from './service.ts';
 import { proxyToSelf, type HttpBridgeParams } from './http-bridge.ts';
 import { createBridgeCatalog } from 'ac-wire-format';
-import { isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记——cr-318 下沉纯库
+import { isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记
 import { isGroupHint } from 'ac-core-utils';
 import { isBackgroundSender } from 'ac-ws-protocol';
 
@@ -54,7 +54,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'remote-link',
   label: '远程链路',
-  description: '出站 relay 连接 + Noise E2E + 设备注册表 + 配对（cr-105：RPC 面全放行，deliver 强制改写保留）',
+  description: '出站 relay 连接 + Noise E2E + 设备注册表 + 配对（RPC 面全放行，deliver 强制改写保留）',
   automatic: true,
 };
 
@@ -76,10 +76,9 @@ function optBool(source: Record<string, unknown>, key: string): boolean | undefi
 }
 
 /** HTTP 转发的参数窄化（缺省 GET；path 必填——其余由 http-bridge 校验）。
- *  协商位全字段透传：ifNoneMatch（cr-82 缓存重协商）与 supportsGzip（cr-257
- *  桥侧压缩）缺一即整条优化静默失效——曾因窄化器只透传四字段，两项在真机
- *  链路从未生效（壳侧一直在发；桥测试直调 proxyToSelf 绕过了本层，从未红，
- *  cr-342 修复并加窄化层透传锁）。 */
+ *  协商位全字段透传：ifNoneMatch（缓存重协商）与 supportsGzip（桥侧压缩）
+ *  缺一即整条优化静默失效——且桥测试直调 proxyToSelf 会绕过本层，漏透传
+ *  不会变红（有窄化层透传测试锁）。 */
 function httpParams(p: Record<string, unknown>): HttpBridgeParams {
   return {
     method: typeof p.method === 'string' ? p.method : undefined,
@@ -104,7 +103,7 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
     const st = remote().status();
     const session = new Map(st.devices.map((d) => [d.deviceId, d.session]));
     return {
-      // session 会话态（cr-246 两维度）：online=在线传输 / waiting=占座等对端 / 无=未连
+      // session 会话态（两维度）：online=在线传输 / waiting=占座等对端 / 无=未连
       devices: remote().listDevices().map((d: import('./device-registry.ts').RemoteDevice) => ({ ...d, session: session.get(d.id) ?? null })),
       relayUrl: st.relayUrl,
       identityPubkey: st.identityPubkey,
@@ -123,7 +122,7 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
 
   web.registerRpc('remote/pair-confirm', (params) => {
     const p = obj(params);
-    // sas（R-2）：接受时必填——服务端与握手产物核对，堵盲确认
+    // sas：接受时必填——服务端与握手产物核对，堵盲确认
     return remote().confirmPairing(
       reqStr(p, 'sessionId'),
       optBool(p, 'accept') !== false,
@@ -142,10 +141,10 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
     return remote().connect(deviceId ? { deviceId } : undefined);
   });
 
-  // ---- 宿主 HTTP 面转发（M3.4）----
+  // ---- 宿主 HTTP 面转发 ----
   // 远程 WebView 的 /api/* 请求经此投回核心端自身 web-server（通用转发，非逐端点
-  // bridge——后者会持续追着 webui 新增端点跑）。cr-105 起 scopes 闸门退役，
-  // read/static 桥自带 GET-only 硬校验（方法闸在桥层，不依赖设备权限）。
+  // bridge——后者会持续追着 webui 新增端点跑）。read/static 桥自带 GET-only
+  // 硬校验（方法闸在桥层，不依赖设备权限）。
   web.registerRpc('http/read', async (params) => {
     const p = httpParams(obj(params));
     if ((p.method ?? 'GET').toUpperCase() !== 'GET') {
@@ -154,10 +153,10 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
     return proxyToSelf(await web.ready(), p);
   });
 
-  // GET 静态面代理（cr-101 变体B）：webui dist 的在线取用——webui 更新后手机端
-  // 免重装 APK，WebView 加载核心端最新 dist（缓存协商由 cacheHeaders 白名单承载，
-  // cr-82）。仅 GET（此处硬校验）；路径校验住 http-bridge safePath——/api/ = 动态面，
-  // 其余 = 静态面全通（cr-108 白名单退役），逃逸形态拒绝。与 http/read 分立两个
+  // GET 静态面代理：webui dist 的在线取用——webui 更新后手机端免重装 APK，
+  // WebView 加载核心端最新 dist（缓存协商由 cacheHeaders 白名单承载）。
+  // 仅 GET（此处硬校验）；路径校验住 http-bridge safePath——/api/ = 动态面，
+  // 其余 = 静态面全通，逃逸形态拒绝。与 http/read 分立两个
   // method：静态面只回 GET 且行为面独立（后续如需限流有独立落点）。
   web.registerRpc('http/static', async (params) => {
     const p = httpParams(obj(params));
@@ -171,10 +170,9 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
     proxyToSelf(await web.ready(), httpParams(obj(params))));
 
   // ---- 事件下行（会话流 → 远程设备）----
-  // cr-108 并源：订阅清单/过滤/整形与 ws-bridge 消费同一共享目录
-  // （ac-wire-format createBridgeCatalog——域判定经注入，域词汇住各域）。
-  // 13 事件白名单退役：手机端从此与桌面同面（群消息/决策卡/列表刷新等
-  // 29 种事件此前静默缺失）。delta 批器住 service（WAN 微批实例独立）。
+  // 订阅清单/过滤/整形与 ws-bridge 消费同一共享目录
+  // （ac-wire-format createBridgeCatalog——域判定经注入，域词汇住各域）；
+  // 手机端与桌面同面。delta 批器住 service（WAN 微批实例独立）。
   const catalog = createBridgeCatalog({
     isBackgroundSender,
     isArchiveReviewRun,

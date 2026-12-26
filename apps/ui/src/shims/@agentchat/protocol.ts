@@ -1,24 +1,19 @@
 // ============================================================
-// shims/@agentchat/protocol.ts —— 协议契约自包含垫片（preview 同源迁移）
+// shims/@agentchat/protocol.ts —— 协议契约自包含垫片
 //
-// src UI 从 '@agentchat/protocol' import 的类型（cr-1108 起纯类型垫片——
-// 唯一运行时值 isBackgroundRunSource 已随 src 轨道冻结退役删除）。
-// 原包 re-export 自 '@agentchat/types'，
+// src UI 从 '@agentchat/protocol' import 的类型（纯类型垫片）。
 // 此处内联为单文件（零 workspace 依赖；vite alias + tsconfig paths
 // 双指向本文件）。内容与 src/sdk/protocol + src/core/types 逐字段
-// 一致——src UI 零改动的代价是本文件必须手动跟随上游演化（有
-// adapter.test.ts 之外的独立 vigilance：src 轨道冻结，实际风险低）。
+// 一致——src UI 零改动的代价是本文件必须手动跟随上游演化。
 // ============================================================
 
 // ---- 内联自 @agentchat/types（MessageSource 契约族） ----
 
-// cr-1112 渲染契约切片 D:MessageSourceKind 死枚举退役(六值零生产者,src
-// 轨道冻结遗产;cr-1112 复查:零导入者,别名一并删除)——kind 直接开放
-// string,运行时值 = 存储 source 决策词(词表见 scripts/check-replay-vocab.mjs),
-// 卡片注册表按词精确匹配。
+// kind 直接开放 string：运行时值 = 存储 source 决策词
+//（词表见 scripts/check-replay-vocab.mjs），卡片注册表按词精确匹配。
 
 export interface MessageSource {
-  /** 来源决策词(开放 string——cr-1112 开放化) */
+  /** 来源决策词(开放 string) */
   kind: string;
   summary?: string;
   message_id?: string;
@@ -120,14 +115,13 @@ export type PluginPermission = 'fs' | 'network' | 'process' | 'shell' | 'ui' | '
 export type PluginSource = 'builtin' | 'installed' | 'dev' | 'session';
 
 /**
- * 供给面声明（M23 E3/G4 对象形状；存量 {tools} 兼容——tools 恒收编为数组，
- * hooks 域已删除）。ui/agents 为预留面（保留字护栏/对账用）。
- * events（M25 P2）：string | {name, description?} 混排（事件视图声明目录）。
+ * 供给面声明（tools 恒归一为数组）。ui/agents 为预留面（保留字护栏/对账用）。
+ * events：string | {name, description?} 混排（事件视图声明目录）。
  */
 export interface PluginProvides {
   tools?: string[];
   llmProviders?: string[];
-  /** 入向通道适配器 id（cr-1913——宿主面扩展，须配 host 权限） */
+  /** 入向通道适配器 id（宿主面扩展，须配 host 权限） */
   inboundAdapters?: string[];
   events?: Array<string | { name: string; description?: string }>;
   ui?: boolean;
@@ -147,15 +141,15 @@ export interface PluginInfo {
   entry?: string;
   dir?: string;
   provides?: PluginProvides;
-  /** 携带非隔离 UI（manifest.ui.isolated === false；M23 F7/F8 如实呈现：
+  /** 携带非隔离 UI（manifest.ui.isolated === false；如实呈现：
    *  可读会话流、以用户会话身份调全部 RPC 含写口） */
   uiNonIsolated?: boolean;
-  /** 高危 UI 席位清单（M27 D13 ⚠ 名单：manifest ui.slots ∩ HIGH_RISK——
+  /** 高危 UI 席位清单（⚠ 名单：manifest ui.slots ∩ HIGH_RISK——
    *  安装确认面/已装卡片徽章；pluginApi highRiskOf 填充） */
   uiHighRiskSlots?: string[];
 }
 
-/** 事件落点已知子集（UI 徽章标签映射用；A1 注册制后 wire 面 targets 为
+/** 事件落点已知子集（UI 徽章标签映射用；wire 面 targets 为
  *  string——落点随行声明自由生长） */
 export type ExtensionTarget =
   | 'loop/before-run'
@@ -165,7 +159,7 @@ export type ExtensionTarget =
   | 'loop/after-run';
 
 /**
- * 扩展目录条目（plugin/extension-catalog；M22 D4 → A1 注册制）：
+ * 扩展目录条目（plugin/extension-catalog；注册制）：
  * UI「扩展」单元 = 消费事件的扩展行（行包入口模块自述，registry 聚合）。
  */
 export interface ExtensionEntry {
@@ -179,14 +173,14 @@ export interface ExtensionEntry {
   targets: string[];
   /** 基础设施行：装载即生效，per-Agent 不可关 */
   automatic?: boolean;
-  /** 全局默认参数命名空间（= settings 键锚点；M24 P4：插件库·配置弹窗写 config/set → settings.<configNs>） */
+  /** 全局默认参数命名空间（= settings 键锚点；插件库·配置弹窗写 config/set → settings.<configNs>） */
   configNs?: string;
-  /** per-Agent 参数面字段（settings[name].*；2026-08-30 起携带字段级描述） */
+  /** per-Agent 参数面字段（settings[name].*；字段可带 description） */
   fields?: Array<string | { name: string; description?: string; type?: 'string' | 'text' | 'number' | 'boolean' | 'list' | 'json' | 'file'; enum?: string[]; min?: number; max?: number; step?: number; default?: unknown }>;
 }
 
-/** cordis 装配行（plugin/rows；M18 附 package.json 元数据。M23 F11：origin
- *  增第三态 'dynamic' = Agent 开发/安装的动态插件行（registry.json ∪ listLoaded） */
+/** cordis 装配行（plugin/rows；附 package.json 元数据。origin
+ *  第三态 'dynamic' = Agent 开发/安装的动态插件行（registry.json ∪ listLoaded） */
 export interface AssemblyRowInfo {
   name: string;
   fibers: number;
@@ -196,7 +190,7 @@ export interface AssemblyRowInfo {
   version?: string;
   /** origin='dynamic'：归属 Agent（开发/安装者） */
   owner?: string;
-  /** yml/include 树行 id（M24 P4：行偏好层开关锚点——patch 按 id 匹配） */
+  /** yml/include 树行 id（行偏好层开关锚点——patch 按 id 匹配） */
   entryId?: string;
 }
 
@@ -207,7 +201,7 @@ export interface AgentToolInfo {
   requiredTags?: string[];
   /** 权限轴声明（access-tier）：无人审时执行该工具所需档位（write/bash/web 面 true） */
   needPermission?: boolean;
-  /** JSON Schema（M24 P4：目录 · 工具视图 schema 弹窗数据源） */
+  /** JSON Schema（目录 · 工具视图 schema 弹窗数据源） */
   parameters?: Record<string, unknown>;
   ns?: string;
   /** 注册方行名（tools/list 附带，注册即归属的框架侧事实——目录按来源行分组折叠锚点） */
@@ -220,8 +214,8 @@ export interface ToolOverrides {
 }
 
 /**
- * preview agents/assembly 直连形状（M22 P2：src AssemblyView 适配层退场，
- * 前端直消费后端形状）。settings = 具名配置（name → 配置对象），
+ * agents/assembly 直连形状（前端直消费后端形状）。
+ * settings = 具名配置（name → 配置对象），
  * tools = include/exclude 意图 + 全量目录 + 生效集合。
  */
 export interface AssemblyData {
@@ -235,14 +229,14 @@ export interface AssemblyData {
   };
 }
 
-/** agents/assembly/update 补丁（settings per-name 浅合并 / null 删除——M22 D5；
- * ◐b cr-691 rows 键随 preview 轨 AgentConfig 更名——主线 RPC 双键收讫） */
+/** agents/assembly/update 补丁（settings per-name 浅合并 / null 删除；
+ * rows 键与 AgentConfig 同名，主线 RPC 双键收讫） */
 export interface AssemblyPatch {
   rows?: ToolOverrides;
   settings?: Record<string, Record<string, unknown> | null>;
 }
 
-/** 开发插件（plugin/dev-scan；M22 D7：<数据根>/plugins/<agentId>/<name>/） */
+/** 开发插件（plugin/dev-scan；<数据根>/plugins/<agentId>/<name>/） */
 export interface DevPluginInfo {
   name: string;
   version?: string;
@@ -271,11 +265,11 @@ export interface PluginCatalog {
   tools: AgentToolInfo[];
   /** 已装载插件名（plugin/loaded；安装卡片三态徽章用） */
   loaded: string[];
-  /** 装载失败记录（plugin/loaded.failed——M22 D6） */
+  /** 装载失败记录（plugin/loaded.failed） */
   failed: Array<{ name: string; error: string }>;
-  /** 熔断跳过记录（plugin/loaded.skipped——M23 G9 第四态"已熔断"徽章） */
+  /** 熔断跳过记录（plugin/loaded.skipped——第四态"已熔断"徽章） */
   skipped?: Array<{ name: string; reason: string; count: number }>;
-  /** 安全模式（plugin/loaded.safeMode——M23 L8 横幅：动态插件本次全部未装载） */
+  /** 安全模式（plugin/loaded.safeMode——横幅：动态插件本次全部未装载） */
   safeMode?: boolean;
 }
 
@@ -288,9 +282,9 @@ export interface PluginLibrary {
 }
 
 /**
- * 事件执行链条目（events/listeners；M23 P4）：listeners 数组序 = waterfall
- * 执行序；owner 为裸 fiber 名（M25 聚合为行名 row——治理键仍用 owner 原文）。
- * description = 注册时自述（ctx.on 第三参；2026-08-30 起透出）。
+ * 事件执行链条目（events/listeners）：listeners 数组序 = waterfall
+ * 执行序；owner 为裸 fiber 名（行名 row 为聚合，治理键仍用 owner 原文）。
+ * description = 注册时自述（ctx.on 第三参）。
  */
 export interface EventChainEntry {
   name: string;
@@ -298,10 +292,10 @@ export interface EventChainEntry {
 }
 
 /**
- * 事件描述声明条目（events/descriptions；M25 P2）：owning 行目录声明 ∪
+ * 事件描述声明条目（events/descriptions）：owning 行目录声明 ∪
  * 动态插件 manifest provides.events。全量事件清单以声明目录为准
  * （events/listeners 天然漏零监听器事件）。description 仅真实声明
- * （2026-08-30 起无模板兜底——未声明时前端不渲染事件描述行）。
+ * （无模板兜底——未声明时前端不渲染事件描述行）。
  */
 export interface EventDescriptionEntry {
   owner: string;
@@ -314,14 +308,14 @@ export interface EventDescriptionEntry {
   automatic?: boolean;
 }
 
-/** events/policy-list 形状（M25 P2 治理面） */
+/** events/policy-list 形状（治理面） */
 export interface EventPolicyView {
   disabled: string[];
   live: string[];
 }
 
 /**
- * 行偏好层条目（plugin/patch-list；M23 P3-lite）：cordis.patch.yml 的官方
+ * 行偏好层条目（plugin/patch-list）：cordis.patch.yml 的官方
  * PatchOptions 首期子集 {id, disabled} + 未知键透传。
  */
 export interface PluginPatchEntry {
@@ -366,8 +360,7 @@ export interface UIExtensionDescriptor {
   slots: string[];
   isolated: boolean;
   status: 'installed' | 'session';
-  /** 授予的权限快照（cr-403 对齐服务端 UiExtensionDescriptor 实发字段名——
-   *  原 grantedPermissions 系镜像漂移，前端零读侧，改名无行为影响） */
+  /** 授予的权限快照（字段名对齐服务端 UiExtensionDescriptor） */
   permissions: PluginPermission[];
 }
 

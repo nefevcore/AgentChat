@@ -24,7 +24,7 @@
     /* 内联代码字号联动：链栏 12px 模式下由外部覆盖为 11px */
     --md-inline-fs: 0.88em;
     /* 代码块字号联动：同为小字上下文（思考卡/链栏口述 12px 正文）覆盖为
-       11px——此前写死 13px，小字正文里代码块反比正文大（用户反馈割裂） */
+       11px——写死 13px 时小字正文里代码块反比正文大 */
     --md-code-fs: 13px;
     /* 行距节奏基准：段间距对齐段内行间隙。注意真实行间隙由字体度量决定
        （Inter/中文字体 ascent+descent ≈ 1.21em），非 line-height 系数本身：
@@ -78,7 +78,7 @@
     color: var(--text-2);
 }
 
-/* ── 弱化档（cr-2051）──
+/* ── 弱化档 ──
    思考卡 / 注入材料卡一类「给人复核的参考文本」：整块降 text-2，元素级的
    text-1 声明（strong / code / th）一并降——否则加粗与行内代码在灰字里跳黑。
    两种挂法都认：同元素（.markdown-body.md-quiet）/ 祖先（.md-quiet .markdown-body） */
@@ -290,8 +290,8 @@
     margin: 12px 0;
 }
 .markdown-body .md-table-wrapper table {
-    /* cr-1183：表宽 hug——小表收缩内容宽，宽表封顶容器宽（此前 width:100%
-       恒拉满气泡，2 列键值小表也被撑到全宽，右侧大片空白） */
+    /* 表宽 hug——小表收缩内容宽，宽表封顶容器宽（width:100% 会把 2 列键值小表
+       撑到全宽，右侧大片空白） */
     width: max-content;
     max-width: 100%;
     box-sizing: border-box;
@@ -327,12 +327,10 @@
     border-bottom: none;
 }
 
-/* ── cr-1183/1210 贪婪列封顶：渲染器按列内容分类——列内「≥25 连续类
-   ASCII 词字符」的长 token 占总字符 ≥60%（URL/SHA 列 90~100%，中文
-   散文列 <45%）才标 md-col-clamp。auto 布局按 max-content 比例分宽，
-   真贪婪列会吃光表宽饿死其他列（break-word 只影响 min-content，治不了
-   贪婪）。封顶 + anywhere 允许 token 内断行，实测 720px 容器贪婪列
-   643px → 286px（20em），短列恢复可读宽。── */
+/* ── 贪婪列封顶：渲染器按列内容分类——列内「≥25 连续类 ASCII 词字符」的长
+   token 占总字符 ≥60%（URL/SHA 列 90~100%，中文散文列 <45%）才标 md-col-clamp。
+   auto 布局按 max-content 比例分宽，真贪婪列会吃光表宽饿死其他列（break-word
+   只影响 min-content，治不了贪婪）。封顶 + anywhere 允许 token 内断行。── */
 .markdown-body th.md-col-clamp {
     max-width: 20em;
 }
@@ -344,7 +342,7 @@
 /* ===================================================================
    代码块 (md-code-block)
    所有上下文统一：带边框 + 圆角(var(--radius-md)) 的轻卡片，
-   左右保留宿主 padding 的间隔（原 .md-bleed 全出血形态已废弃）。
+   左右保留宿主 padding 的间隔。
    =================================================================== */
 
 .markdown-body .md-code-block {
@@ -352,7 +350,7 @@
     border-radius: var(--radius-md);
     background: var(--md-code-bg);
     /* 细边框：亮色下代码块底(#fff)与气泡底(#F7F7F7)对比过弱，
-       无边框时边界模糊（用户反馈）；用预留 token --color-code-border */
+       无边框时边界模糊；用预留 token --color-code-border */
     border: 1px solid var(--color-code-border);
     overflow: hidden;
     /* 防止 hljs 高亮的超长 span（如 curl URL 字符串）撑破容器溢出屏幕：
@@ -362,9 +360,8 @@
     max-width: 100%;
 }
 
-/* 全出血形态已废弃（2026-09-13 用户反馈）：代码块加边框后贴边拉通显得奇怪，
-   气泡内与其他上下文统一为带圆角、左右留间隔的轻卡片形态，
-   仅保留 .md-bleed 作为气泡上下文的语义标记（无样式作用）。 */
+/* .md-bleed 仅作气泡上下文的语义标记（无样式作用）：代码块加边框后贴边拉通显得奇怪，
+   气泡内与其他上下文统一为带圆角、左右留间隔的轻卡片形态。 */
 
 /* ── 顶部栏 ── */
 .markdown-body .md-code-block-banner {
@@ -430,7 +427,7 @@
 .markdown-body .md-code-block-btn:active {
     transform: scale(0.95);
 }
-/* 复制完成后保持可见，避免状态闪烁（cr-130：旧档位化石亮绿 hex → 语义墨色 --ok） */
+/* 复制完成后保持可见，避免状态闪烁；用语义墨色 --ok */
 .markdown-body .md-code-block-btn.copied {
     opacity: 1;
     color: var(--ok);

@@ -1,8 +1,7 @@
 // ============================================================
-// boot.ts —— 骨架面共享件（cr-933 收窄：旧 bootUiClient 装载序列随
-// webui-v3 cutover 退役〔cr-932/933〕；cr-1642 再收窄：skeletonModuleHost
-// 退役——种子面单源 = client/seeds-v3.ts，对账锁改锁生成器）。
-// 本文件只剩 boot-v3 消费的骨架件：skeletonPlugins / loadChannelCss。
+// boot.ts —— 骨架面共享件
+// 本文件只剩 boot-v3 消费的骨架件：skeletonPlugins / loadChannelCss
+//（种子面单源 = client/seeds-v3.ts）。
 // ============================================================
 import type { ClientPluginObject } from 'ac-client-runtime';
 import { themeClientPlugin } from 'ac-client-ui-theme/client';

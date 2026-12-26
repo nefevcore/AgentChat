@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/migrate-sessions-v2.mjs —— v1 存量会话全量迁移工具（M-B cr-1271）
+// scripts/migrate-sessions-v2.mjs —— v1 存量会话全量迁移工具
 //
-// 链驱动（runChain）：探测/换算代码零——SESSION_CHAIN 边（cr-1270）+
+// 链驱动（runChain）：探测/换算代码零——SESSION_CHAIN 边+
 // migrateSessionForm 产物面（头行 + v2 行序列）；对账判据单源
-// sessionFactsEqual（facts 相等 ⇔ fold 四投影恒等——cr-1270 裁决 3）。
-// 一次性迁移脚本禁令（cr-1036）：新增换档 = 注册新边，本文件不长换算代码。
+// sessionFactsEqual（facts 相等 ⇔ fold 四投影恒等）。
+// 一次性迁移脚本禁令：新增换档 = 注册新边，本文件不长换算代码。
 //
 // 原子性：staging 写入 → verify（重读再对账）→ rename 换名 →
-// journal/subcalls 转挂 .migrated（agent.patch 批 3 同款先例——旧读者
-// 窗口退役，留审计副本）。换名先于转挂：v2 头与 journal 原名同场时
-// domainFactsOf 会把 journal 相位事件重复并入 runs（双计），先换头后
-// 转挂则中间态只多出 inject 事件副本（fold steps 走段行 aggregated
-// 优先，无消费面）——崩溃窗口伤害最小序。幂等重入：v2 头跳过；v2 头 +
-// journal 原名在场 = 上次中断 → 补转归档后报告。
+// journal/subcalls 转挂 .migrated（留审计副本，旧读者窗口关闭）。换名先于
+// 转挂：v2 头与 journal 原文件同场时 domainFactsOf 会把 journal 相位事件重复
+// 并入 runs（双计），先换头后转挂则中间态只多出 inject 事件副本（fold steps
+// 走段行 aggregated 优先，无消费面）——崩溃窗口伤害最小序。幂等重入：v2 头
+// 跳过；v2 头 + journal 原文件在场 = 上次中断 → 补转归档后报告。
 //
 // 用法：node scripts/migrate-sessions-v2.mjs <dataRoot> [--dry] [--agent <glob>] [--conv <子串>]
 //   --agent：glob 匹配 <agent>（直属域）或 <parent>/children/<child>（子域）
@@ -86,12 +85,12 @@ const SIDECARS = [path.join('journal', 'partials.jsonl'), 'subcalls.jsonl'];
 const MESSAGES = 'messages.jsonl';
 const STAGING_SUFFIX = '.migrate-staging';
 
-/** journal/subcalls 原名在场集合（转挂 .migrated 的候选） */
+/** journal/subcalls 未转挂（仍在本路径）集合（转挂 .migrated 的候选） */
 function sidecarHits(dir) {
   return SIDECARS.filter((rel) => fs.existsSync(path.join(dir, rel)));
 }
 
-/** 原名 → .migrated（目标在场即抛——不覆盖既有审计副本） */
+/** 本路径 → 同名 + .migrated（目标在场即抛——不覆盖既有审计副本） */
 function renameSidecars(dir, rels) {
   for (const rel of rels) {
     const from = path.join(dir, rel);
@@ -128,7 +127,7 @@ function headerInheritOk(oldHeader, newHeader) {
  *   { status: 'v2' }          已最新（跳过）
  *   { status: 'residue', note } 上次中断残留 → journal/subcalls 补转 .migrated
  *   { status: 'empty' }       无可迁面（空会话）
- *   { status: 'journal-only' } messages.jsonl 缺席、仅 journal——崩溃孤儿域（M-C 前置判定）
+ *   { status: 'journal-only' } messages.jsonl 缺席、仅 journal——崩溃孤儿域
  * 不可迁显式抛错（fail-loud——不静默兜底）。
  */
 function processSession(s, isDry) {
@@ -137,18 +136,18 @@ function processSession(s, isDry) {
   if (header === null && rows.length === 0) {
     return sidecars.length > 0 ? { status: 'journal-only' } : { status: 'empty' };
   }
-  // cr-1589/cr-1590：账本行时刻统一 epoch ms——行面仍是 ISO 串 = 时刻键未迁移；
-  // 本链的归一化按数字面读（串归 0，静默丢时刻）。fail-loud：先跑时刻键迁移。
+  // 账本行时刻统一 epoch ms——行面仍是 ISO 串 = 时刻键未迁移；本链的归一化
+  // 按数字面读（串归 0，静默丢时刻）。fail-loud：先跑时刻键迁移。
   const iso = rows.find((r) => typeof r.timestamp === 'string');
   if (iso !== undefined) {
-    throw new Error('行时刻仍为 ISO 串（' + String(iso.timestamp).slice(0, 32) + '）——先执行 node scripts/migrate-ledger-time-keys.mjs <dataRoot> --yes（cr-1590）再跑本链');
+    throw new Error('行时刻仍为 ISO 串（' + String(iso.timestamp).slice(0, 32) + '）——先执行 node scripts/migrate-ledger-time-keys.mjs <dataRoot> --yes 再跑本链');
   }
-  // cr-1308：无头但行在（cr-1306 归一工具曾丢头的现场）——按 v2 行面判定：
-  // 行面是 v2 事件行 = 丢头现场 → 需经迁移边升格 v2 头（幂等键恢复），不能
-  // 落回 version ?? 1 被当 v1 会话重迁/变造（裸行判别会误吞 v2 行）。
+  // 无头但行在（归一时丢头的现场）——按 v2 行面判定：行面是 v2 事件行 =
+  // 丢头现场 → 需经迁移边升格 v2 头（幂等键恢复），不能落回 version ?? 1
+  // 被当 v1 会话重迁/变造（裸行判别会误吞 v2 行）。
   if (header === null && rows.length > 0) {
     const v2ish = rows.some((r) => typeof r.type === 'string' && r.type !== '' && r.type !== 'session-header');
-    if (v2ish) return { status: 'residue', note: '无头但行面为 v2 事件行（丢头现场）——需补头升格（cr-1308）' };
+    if (v2ish) return { status: 'residue', note: '无头但行面为 v2 事件行（丢头现场）——需补头升格' };
   }
   const version = Number(header?.version ?? 1);
   if (version >= 2) {
@@ -187,7 +186,7 @@ function processSession(s, isDry) {
     renameSidecars(s.dir, sidecars);
   }
   const bare = rows.filter((r) => r.type === undefined && r.message_id === undefined).length;
-  const bareNote = bare > 0 ? `，${bare} 行缺 message_id（cr-978 裸行——迁后落空串）` : '';
+  const bareNote = bare > 0 ? `，${bare} 行缺 message_id（裸行——迁后落空串）` : '';
   return { status: 'v1', note: `v${version}→v2（v2 行 ${v2Rows.length}；journal/subcalls ${journal.length + subcalls.length} 行转 .migrated${bareNote}）` };
 }
 
@@ -205,7 +204,7 @@ for (const s of sessionDirs(dataRoot)) {
     const r = processSession(s, dry);
     if (r.status === 'v1') { stats.v1++; console.log('  ' + (dry ? '[dry] ' : '') + r.note + ' — ' + label); }
     else if (r.status === 'residue') { stats.residue++; console.log('  补归档 ' + r.note + ' — ' + label); }
-    else if (r.status === 'journal-only') { stats.journalOnly++; console.log('  [跳过] 仅 journal（messages.jsonl 缺席——崩溃孤儿域，M-C 前置判定）— ' + label); }
+    else if (r.status === 'journal-only') { stats.journalOnly++; console.log('  [跳过] 仅 journal（messages.jsonl 缺席——崩溃孤儿域）— ' + label); }
     else if (r.status === 'v2') { stats.v2++; }
     else { stats.empty++; }
   } catch (err) {

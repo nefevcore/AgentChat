@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/migrate-ledger-time-keys.mjs —— 账本时刻键一次性迁移（cr-1590）
+// scripts/migrate-ledger-time-keys.mjs —— 账本时刻键一次性迁移
 //
-// 账本时刻词汇统一（cr-1589，计划 docs/design/session/
-// ledger-time-key-unification-plan.md）的存量落地：读面自 cr-1589 起按
-// 「行时刻 = timestamp: number（epoch ms）」读，存量行须经本脚本变换。
+// 账本时刻词汇统一的存量落地（计划：docs/design/session/
+// ledger-time-key-unification-plan.md）：读面按「行时刻 = timestamp: number
+// （epoch ms）」读，存量行须经本脚本变换。
 // 三种变换正交、逐行独立、幂等（已是终态的行零变换）：
-//   ① 任意行 appendedAt → deliveredAt（cr-1591 T1 键名收口）
+//   ① 任意行 appendedAt → deliveredAt（键名收口）
 //   ② 轨迹行（step/* · inject · run-end · compaction*）ts → timestamp（值不变）
 //   ③ 任意行 timestamp ISO 串 → epoch ms（账本行时刻唯一键：message / context 行、
 //      无 type 的 v1 role 行、旧 baked role:event/error 行同键同义——读面同走 msOf）
@@ -25,10 +25,10 @@
 // sandbox/ledger-migrate-<YYYY-MM-DD>.log。
 //
 // 迁移后注意：
-//   · 会话指针索引（ac-session-index sqlite）须整库重建——cr-1589 起旧 schema
-//     （records 含 ts 文本列）打开即弃重建，无需手工处理；
-//   · 运行中的旧代进程仍会按旧键写行（T1~T3 期间不重启纪律）——重启换代后
-//     **再跑一遍本脚本**收尾（幂等：二次 dry-run 零变换即收敛）；
+//   · 会话指针索引（ac-session-index sqlite）旧 schema（records 含 ts 文本列）
+//     打开即弃重建，无需手工处理；
+//   · 运行中的旧代进程仍会按旧键写行——重启换代后**再跑一遍本脚本**收尾
+//     （幂等：二次 dry-run 零变换即收敛）；
 //   · v1 存量根若还要跑 migrate-sessions-v2.mjs，须先跑本脚本（该链按数字面读）。
 //
 // 用法：node scripts/migrate-ledger-time-keys.mjs [--root <数据根>] [--dry-run] [--backup <目录>] [--yes] [--verbose]
@@ -43,7 +43,7 @@ import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-/** 轨迹行 type 词（cr-974 事件词汇 v2——行键 ts → timestamp） */
+/** 轨迹行 type 词（行键 ts → timestamp） */
 const TRACK_TYPES = new Set([
   'step/reasoning', 'step/content', 'step/tool-call', 'step/tool-call-result',
   'inject', 'run-end', 'compaction', 'compaction/start', 'compaction/summary', 'compaction/end',

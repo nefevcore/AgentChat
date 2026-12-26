@@ -1,10 +1,9 @@
 // ============================================================
-// face.test.ts —— host-face 工具执行层（cr-1436）
+// face.test.ts —— host-face 工具执行层
 //
-// 此前 dispatch_task/reply/notify 只通过「服务方法」间接测过，
-// face.ts 里三个 execute* 的执行体零直接覆盖——而那才是 Agent 真正
-// 调用的入口（参数校验、identity.meta 提取、错误文案都在这里）。
-// 本用例经 plugin 装配 + fake registry 捕获 executor，走真实路径。
+// face.ts 的 execute* 执行体是 Agent 真正调用的入口（参数校验、
+// identity.meta 提取、错误文案都在这里）；本用例经 plugin 装配 +
+// fake registry 捕获 executor，走真实路径。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -35,7 +34,7 @@ function mountFace(svc: unknown): { exec: Map<string, Exec>; tools: string[] } {
   };
   const ctx = {
     get: (k: string) => (k === 'hostFaceRegistry' ? registry : k === 'inbound' ? svc : undefined),
-    on: () => {}, // cr-1438：config/changed 订阅面
+    on: () => {}, // config/changed 订阅面
     logger: { info: () => {} },
   } as unknown as Context;
   const plugin = makeInboundFaceRows({ dataRoot: ROOT });
@@ -57,7 +56,7 @@ function fakeSvc(over: Partial<Record<string, unknown>> = {}): Record<string, un
     async dispatchNew(a: unknown) { calls.push({ m: 'dispatchNew', a }); return { ok: true, result: { requestId: 'R2', conversationId: 'u1' } }; },
     async replyToSource(id: string, text: string) { calls.push({ m: 'replyToSource', a: { id, text } }); return { ok: true, result: { sent: 1 } }; },
     async notifySend(a: unknown) { calls.push({ m: 'notifySend', a }); return { ok: true, result: { sent: 1 } }; },
-    // cr-1499：模板解析/只读面（默认空模板；用例按需覆盖）
+    // 模板解析/只读面（默认空模板；用例按需覆盖）
     routeTemplateOf() { return { ok: true, id: 'work', template: {} }; },
     templatesOf() { return []; },
     workspacesOf() { return []; },
@@ -66,7 +65,7 @@ function fakeSvc(over: Partial<Record<string, unknown>> = {}): Record<string, un
   return svc;
 }
 
-describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () => {
+describe('gate.agents：判定者工具/段不污染其他 Agent', () => {
   it('工具 gate.agents 过滤：非目标 Agent 不注册（client 层）', async () => {
     // 直接验 client 的过滤逻辑（用最小 ctx 桩）
     const specs = [
@@ -116,10 +115,10 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     const { makeInboundFaceRows } = await import('../src/face.ts');
     const plugin = makeInboundFaceRows({ dataRoot: ROOT });
     (plugin.apply as (c: unknown) => void)(ctx);
-    // 全部工具带 gate.agents = ['bot-a']（判定者住全局块 inbound.reception，cr-1899；通道级 receptionAgentId 不读）
+    // 全部工具带 gate.agents = ['bot-a']（判定者住全局块 inbound.reception；通道级 receptionAgentId 不读）
     const all = [...contributions.values()];
     const tools = all.flatMap((c) => c.tools);
-    // cr-1453：读面四工具（判定者路由职责的历史/状态/侦察）+ 原四工具
+    // 读面四工具（判定者路由职责的历史 / 状态 / 侦察）+ dispatch_task / send_reply / list_conversations
     expect(tools.map((t) => t.name).sort()).toEqual([
       'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path', 'read_conversation', 'search_history', 'send_reply',
     ]);
@@ -129,13 +128,13 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     // 判定者提示段也带门控
     const sec = all.flatMap((c) => c.sections).find((s) => s.name === 'GUIDELINES_INBOUND')!;
     expect(sec.gate?.agents).toEqual(['bot-a']);
-    // cr-1952：非 SECTION_ORDER 惯例名——壳侧段位解析要求显式 order ∈ [0,900)，缺省即拒装
-    //（cr-1404 起该段从未进过判定者 system prompt；358 = DIRECT_IM_CONTRACT 356 后、GUIDELINES_TIMER 360 前）
+    // 非 SECTION_ORDER 惯例名——壳侧段位解析要求显式 order ∈ [0,900)，缺省即拒装
+    //（该段不进判定者 system prompt；358 = DIRECT_IM_CONTRACT 356 后、GUIDELINES_TIMER 360 前）
     expect(sec.order).toBe(358);
   });
 });
 describe('face 工具执行层', () => {
-  it('注册两动作工具（dispatch_task / send_reply）+ list_conversations + cr-1453 读面四工具（notify 已删 cr-2034）', () => {
+  it('注册两动作工具（dispatch_task / send_reply）+ list_conversations + 读面四工具（不含 notify）', () => {
     const { tools } = mountFace(fakeSvc());
     expect(tools.sort()).toEqual([
       'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path', 'read_conversation', 'search_history', 'send_reply',
@@ -158,7 +157,7 @@ describe('face 工具执行层', () => {
     expect(r.error).toContain('缺少 text');
   });
 
-  it('dispatch_task continue：delivery 正确传导（缺省 queue；显式 steer）——cr-1542', async () => {
+  it('dispatch_task continue：delivery 正确传导（缺省 queue；显式 steer）', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
     const r = await exec.get('dispatch_task')!(null, { text: '补充', continue: 'c1' }, { meta: { inboundRequestId: 'R0' } });
@@ -174,7 +173,7 @@ describe('face 工具执行层', () => {
     expect(call2.a.delivery).toBe('steer');
   });
 
-  it('dispatch_task new → dispatchNew（带 template）；回执键 snake_case（cr-2034）', async () => {
+  it('dispatch_task new → dispatchNew（带 template）；回执键 snake_case', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
     const r = await exec.get('dispatch_task')!(null, { text: '调研', new: 'worker', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
@@ -187,7 +186,7 @@ describe('face 工具执行层', () => {
     expect(call.a.templateId).toBe('work');
   });
 
-  it('dispatch_task：ticket / summary 透传到 continue 与 new（cr-1600 任务账）；缺省不带', async () => {
+  it('dispatch_task：ticket / summary 透传到 continue 与 new（任务账）；缺省不带', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
     const id = { meta: { inboundRequestId: 'in-1' } };
@@ -210,7 +209,7 @@ describe('face 工具执行层', () => {
     expect(r.error).toContain('需要 continue');
   });
 
-  it('cr-1499 仅模板形态：模板声明 agent → dispatchNew（targetAgent 交服务层解析）', async () => {
+  it('仅模板形态：模板声明 agent → dispatchNew（targetAgent 交服务层解析）', async () => {
     const svc = fakeSvc({ routeTemplateOf: () => ({ ok: true, id: 'dev', template: { agent: 'worker', workspace: 'ws-main' } }) });
     const { exec } = mountFace(svc);
     const r = await exec.get('dispatch_task')!(null, { text: '干活', template: 'dev' }, { meta: { inboundRequestId: 'R0' } });
@@ -222,21 +221,21 @@ describe('face 工具执行层', () => {
     expect(call.a.text).toBe('干活');
   });
 
-  it('cr-1499 仅模板形态：模板未声明 agent → 拒绝（不凭模板开盲会话）', async () => {
+  it('仅模板形态：模板未声明 agent → 拒绝（不凭模板开盲会话）', async () => {
     const { exec } = mountFace(fakeSvc());
     const r = await exec.get('dispatch_task')!(null, { text: 'x', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('未声明 agent');
   });
 
-  it('cr-1499 template 与 continue 同用 → 拒绝（fail-loud，不静默忽略）', async () => {
+  it('template 与 continue 同用 → 拒绝（fail-loud，不静默忽略）', async () => {
     const { exec } = mountFace(fakeSvc());
     const r = await exec.get('dispatch_task')!(null, { text: 'x', continue: 'c1', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('仅适用于 new 形态');
   });
 
-  it('cr-1499 显式 digest=false/outputLimit 透传（可覆盖模板缺省）', async () => {
+  it('显式 digest=false/outputLimit 透传（可覆盖模板缺省）', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
     await exec.get('dispatch_task')!(null, { text: 'x', new: 'worker', template: 'dev', digest: false, outputLimit: 300 }, { meta: { inboundRequestId: 'R0' } });
@@ -245,7 +244,7 @@ describe('face 工具执行层', () => {
     expect(call.a.outputLimit).toBe(300);
   });
 
-  it('cr-1499 list_conversations 返回 templates 清单（判定者不猜模板名/字段）', async () => {
+  it('list_conversations 返回 templates 清单（判定者不猜模板名/字段）', async () => {
     const svc = fakeSvc({ templatesOf: () => [{ id: 'dev', workspace: 'ws-main', outputLimit: 800 }] });
     const { exec } = mountFace(svc);
     const r = await exec.get('list_conversations')!(null, {}, { meta: { inboundRequestId: 'R0' } }) as { result?: { templates?: unknown } };
@@ -275,10 +274,10 @@ describe('face 工具执行层', () => {
     expect(bad.error).toContain('缺少 text');
   });
 
-  it('send_reply 显式收件人（cr-2034 吸收 notify）：透传 channel/openid；无来源且无收件人 → fail-closed；缺 text 拒', async () => {
+  it('send_reply 显式收件人：透传 channel/openid；无来源且无收件人 → fail-closed；缺 text 拒', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    expect(exec.has('notify')).toBe(false); // notify 工具已删
+    expect(exec.has('notify')).toBe(false); // 无独立 notify 工具：显式收件人走 send_reply
     await exec.get('send_reply')!(null, { text: '提醒', channel: 'qq', openid: 'u1' }, {});
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('notifySend');
@@ -309,7 +308,7 @@ describe('face 工具执行层', () => {
   });
 });
 
-describe('cr-1453 判定者读面工具', () => {
+describe('判定者读面工具', () => {
   function seedConversation(): void {
     const dir = path.join(ROOT, 'agents', 'worker', 'sessions', 'conv-x');
     fs.mkdirSync(dir, { recursive: true });
@@ -323,7 +322,7 @@ describe('cr-1453 判定者读面工具', () => {
     fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-x.json'), JSON.stringify({ id: 'conv-x', title: '桌面清单' }), 'utf8');
   }
 
-  it('read_conversation：完整历史 + 标题 + 最近 run 收束态（分页字段在场）；cr-1950 缺省带 meta（步内发言同出）、include_meta=false 只回发言', async () => {
+  it('read_conversation：完整历史 + 标题 + 最近 run 收束态（分页字段在场）；缺省带 meta（步内发言同出）、include_meta=false 只回发言', async () => {
     seedConversation();
     const { exec } = mountFace(fakeSvc());
     const out = await exec.get('read_conversation')!(null, { conversation_id: 'conv-x' }, {});
@@ -384,7 +383,7 @@ describe('cr-1453 判定者读面工具', () => {
     expect(out.ok).toBe(false);
   });
 
-  it('dispatch_status 任务维度（cr-1600）：按 ticket_id 查票的全部派活（含已撤回）+ 附票面；记录带 ticket_id；cancelled 票面 verdict', async () => {
+  it('dispatch_status 任务维度：按 ticket_id 查票的全部派活（含已撤回）+ 附票面；记录带 ticket_id；cancelled 票面 verdict', async () => {
     const ticket = { ticketId: 'tk-1', status: 'working', round: 2, decision: '整理周报', dispatches: [], blockers: [] };
     const svc = fakeSvc({
       ticketView: (id: string) => (id === 'tk-1' ? ticket : undefined),
@@ -408,7 +407,7 @@ describe('cr-1453 判定者读面工具', () => {
     const none = await exec.get('dispatch_status')!(null, { ticket_id: 'tk-nope' }, {});
     expect(none.ok).toBe(false);
     expect(String(none.error)).not.toContain('票在账上');
-    // cr-2032：票在账上但派活未登记 / 已裁剪 → 不报错：票面 + 空记录 + 说明
+    // 票在账上但派活未登记 / 已裁剪 → 不报错：票面 + 空记录 + 说明
     const orphan = fakeSvc({
       ticketView: (id: string) => (id === 'tk-2' ? { ...ticket, ticketId: 'tk-2' } : undefined),
       pairings: () => [

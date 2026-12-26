@@ -1,13 +1,12 @@
 // ============================================================
-// isolated-host-v3.ts —— isolated 档 v3 壳侧宿主（cr-934；webui-v3
-// §4.6 裁决八：sandbox iframe 独立模块表 + 自含产物——不进主文档物化面）
+// isolated-host-v3.ts —— isolated 档 v3 壳侧宿主（webui-v3 §4.6：
+// sandbox iframe 独立模块表 + 自含产物——不进主文档物化面）
 //
-// 与旧链（已删：ui-plugin-iframe.html + isolated-runtime 双份）的差异：
-// iframe 不再加载宿主静态入口，而是 srcdoc 内联自举文档——极简
+// iframe 不加载宿主静态入口，而是 srcdoc 内联自举文档——极简
 // ClientModuleSystem 等价物（__ModuleLoader__.load 注册表 + 同步 require，
 // 无种子——§4.4 定界：沙盒内无种子 = 既有安全边界）+ <script src=entry>
 //（revision URL，自含 bundle）→ require(rowId) 物化 → default.install(ctx)。
-// postMessage 桥协议与旧链逐语义一致（source/kind 词汇不动）：request 经
+// postMessage 桥协议（source/kind 词汇不动）：request 经
 // 父窗白名单代理（fetch——只读 GET 子集）、onEvent 经父窗白名单转发
 //（isAllowedIsolatedEvent 单源）、onUnload 随 cleanup 收割。
 // ============================================================
@@ -19,8 +18,7 @@ import { hostUrl } from './host-endpoint.ts';
 
 /**
  * v3 isolated request 白名单（§4.6）：只读 GET 子集，路径前缀 /api/ 与
- * /ui-asset/（旧链白名单是端点枚举形态，v3 产物寻址全走 /ui-asset/——
- * 前缀形态覆盖面收紧于端点枚举之外的资产面）。
+ * /ui-asset/（产物寻址全走 /ui-asset/，前缀形态覆盖资产面）。
  */
 const ISOLATED_REQUEST_PREFIXES = ['/api/', '/ui-asset/'];
 
@@ -64,8 +62,8 @@ export function generateIsolatedDoc(input: IsolatedDocInput): string {
 
 /**
  * iframe 内自举脚本（宿主生成、沙盒内执行）。语义对齐 module-system.ts
- * 的 ④ 支（factory 注册 → 同步物化）与旧 isolated-runtime 桥协议；
- * 无种子支（自含 bundle 的依赖全打包在内——裁决八）。
+ * 的 ④ 支（factory 注册 → 同步物化）与 isolated 桥协议；
+ * 无种子支（自含 bundle 的依赖全打包在内）。
  */
 const BOOTSTRAP_SCRIPT = `(function () {
   'use strict';
@@ -209,7 +207,7 @@ const BOOTSTRAP_SCRIPT = `(function () {
 
 // ---------------- 父窗宿主半边 ----------------
 
-/** postMessage 桥消息形（旧链词汇原样——source/kind 与 iframe 侧对齐） */
+/** postMessage 桥消息形（source/kind 与 iframe 侧对齐） */
 interface IframeMessage {
   source: 'agentchat-ui-plugin-iframe' | 'agentchat-ui-iframe-host';
   plugin: string;
@@ -266,7 +264,7 @@ function isolatedPlaceholderComponent(handle: IsolatedRowHandle) {
 /**
  * 装载 isolated wire 行：sandbox iframe（allow-scripts、无 allow-same-origin
  * → opaque origin 无法带凭据直访宿主 API）+ 席位占位注册 + 白名单代理。
- * 席位词须为已声明席位（'new:' 词形仅 isolated:false——cr-690）；未声明
+ * 席位词须为已声明席位（'new:' 词形仅 isolated:false）；未声明
  * 席位 warn 跳过（wire 词汇漂移面归 seats-audit 门）。
  */
 export function loadIsolatedRowV3(ctx: ClientContext, row: WireRow & { entry: string }): IsolatedRowHandle {
@@ -277,7 +275,7 @@ export function loadIsolatedRowV3(ctx: ClientContext, row: WireRow & { entry: st
   iframe.referrerPolicy = 'no-referrer';
   iframe.dataset.uiIsolated = row.id;
   iframe.srcdoc = generateIsolatedDoc({ id: row.id, entryUrl });
-  // 屏幕外寄存（非 display:none——部分浏览器不建隐藏 frame 树；旧链同款）
+  // 屏幕外寄存（非 display:none——部分浏览器不建隐藏 frame 树）
   iframe.setAttribute('aria-hidden', 'true');
   Object.assign(iframe.style, { position: 'fixed', left: '-9999px', top: '0', width: '0', height: '0', border: '0' });
 

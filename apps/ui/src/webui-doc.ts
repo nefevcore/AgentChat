@@ -1,11 +1,9 @@
 // ============================================================
-// webui-doc.ts —— webui 基座文档 → loader 行名单（cr-928 切片①；webui-v3 §4.2）
+// webui-doc.ts —— webui 基座文档 → loader 行名单（webui-v3 §4.2）
 //
-// 分层求值语义与旧链（ac-webui-core webui-layer.ts）同源：
-//   基座(profile/webui.yml) − custom 停用 ∪ installed(scope:webui)
-// 区别：求值产物不是 boot graph 而是 **loader 行名单**（装配态锚——
-// v3 裁决一）；点名缺席降级（装载失败/物化缺席 = 警告 + 跳过）发生在
-// entry 创建与 flush 层，不再做目录扫描对账。
+// 分层求值：基座(profile/webui.yml) − custom / installed 停用 ∪ installed 登记。
+// 求值产物是 **loader 行名单**（装配态锚）；点名缺席降级（装载失败/物化缺席 =
+// 警告 + 跳过）发生在 entry 创建与 flush 层，不做目录扫描对账。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -19,7 +17,7 @@ interface DocEntry {
   [key: string]: unknown;
 }
 
-/** installed.yml 条目词形子集（cr-1004：scope 退役——face 反向适配） */
+/** installed.yml 条目词形子集 */
 interface InstalledEntry {
   id: string;
   name?: string;
@@ -51,7 +49,7 @@ export interface WebuiDocRow {
   factory: boolean;
 }
 
-/** 行清单条目（cr-1682 基座装配「界面」视图——含被停用行；停用态合成） */
+/** 行清单条目（基座装配「界面」视图——含被停用行；停用态合成） */
 export interface WebuiRowListing {
   id: string;
   /** 包目录（link: 去 link: 的仓库相对路径；裸名 = 模块名原样） */
@@ -65,7 +63,7 @@ export interface WebuiRowListing {
 }
 
 /**
- * 行清单（cr-1682 设置 UI 基座装配「界面」视图的取数面）：基座点名 ∪
+ * 行清单（设置 UI 基座装配「界面」视图的取数面）：基座点名 ∪
  * installed 登记（不看 face——装载入口判定，与 deriveWebuiRows 同口径），
  * 附停用态。只读派生，不改求值语义。
  */
@@ -129,8 +127,7 @@ export function specOfDocName(name: string): string {
 /** webui 分层求值（纯函数 + fs）：文档意志 → loader 行名单 */
 export function deriveWebuiRows(profileDir: string): WebuiDocResult {
   const warnings: string[] = [];
-  // 基座 webui.yml（cr-1004 改名）；用户差量层 = webui.patch.yml，旧 custom
-  // 名兼容
+  // 基座 webui.yml；用户差量层 = webui.patch.yml（webui-custom.patch.yml 兼容读）
   const base = readDoc(path.join(profileDir, 'webui.yml'));
   if (base === null) return { rows: [], warnings: ['webui 基座文档缺席（部署链未跑？）'] };
   const customAll = [...(readDoc(path.join(profileDir, 'webui.patch.yml')) ?? []), ...(readDoc(path.join(profileDir, 'webui-custom.patch.yml')) ?? [])];
@@ -155,8 +152,8 @@ export function deriveWebuiRows(profileDir: string): WebuiDocResult {
   }
   const seen = new Set(rows.map((r) => r.id));
   for (const e of installed) {
-    // cr-1004：scope 退役——已安装条目按 face 声明在装载入口判定；此处
-    // 文档求值只看登记事实（disabled/撞名），face 过滤归 loader 装载面
+    // 已安装条目按 face 声明在装载入口判定；此处文档求值只看登记事实
+    //（disabled/撞名），face 过滤归 loader 装载面
     if (disabled.has(e.id) || seen.has(e.id)) continue;
     rows.push({ id: e.id, spec: specOfDocName(e.name ?? e.id), factory: false });
   }

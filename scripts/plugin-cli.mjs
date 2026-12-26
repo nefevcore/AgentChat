@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/plugin-cli.mjs —— ac plugin 作者工具链（cr-907 / cr-901
-// v2.1 批5 §4.6：发布三命令——init → dev → publish）
+// scripts/plugin-cli.mjs —— ac plugin 作者工具链（发布命令：init → dev → publish）
 //
 //   init <name> [--owner <agentId>] [--dir <d>]   零 PLACEHOLDER 脚手架
 //   publish [--dir <d>] [--dry]                   TS 直发 npm（无构建步）
 //   finalize <dir> --data-root <r> --owner <id>   定型物化（统一安装器
 //                                                 代写 installed 行 owner 锚）
 //   dev [--dir <d>]   watch 热试跑（门禁 + 装载冒烟；壳内试跑用 register_plugin）
-//   build [--dir <d>]   web 面构建（cr-1642：ac.faces.web 在场的包 → 统一构建器
-//                       产 client/dist；install/finalize 已自动构建，此命令供
+//   build [--dir <d>]   web 面构建（ac.faces.web 在场的包 → 统一构建器产
+//                       client/dist；install/finalize 已自动构建，此命令供
 //                       作者显式重建/排查）
 // ============================================================
 import * as fs from 'node:fs';
@@ -37,7 +36,7 @@ function init() {
   const dir = path.resolve(opt('dir') ?? name);
   if (fs.existsSync(path.join(dir, 'package.json'))) die('目标已含 package.json：' + dir);
   const toolName = owner + '-' + name;
-  const web = args.includes('--web'); // cr-1642：UI 插件脚手架（席位贡献 + client/api 共享面消费示例）
+  const web = args.includes('--web'); // UI 插件脚手架（席位贡献 + client/api 共享面消费示例）
   fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
   if (web) fs.mkdirSync(path.join(dir, 'client'), { recursive: true });
   const pkg = {
@@ -58,10 +57,10 @@ function init() {
   };
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + String.fromCharCode(10));
   const tpl = fs.readFileSync(TEMPLATE, 'utf-8').replaceAll('__OWNER__', owner).replaceAll('__TOOL__', toolName);
-  // web 插件的 node 半 = 零功能（webui-v3 §4.1：web 面行只携带 ac.faces.web 声明——
-  // 装配 = 图成员资格，不在 node 侧注册任何服务；工具行模板不适用）
+  // web 插件的 node 半 = 零功能（web 面行只携带 ac.faces.web 声明——装配 =
+  // 图成员资格，不在 node 侧注册任何服务；工具行模板不适用）
   fs.writeFileSync(path.join(dir, 'src', 'index.ts'), web
-    ? "// UI 插件 node 半（cr-1642）：零功能——web 面行只携带 package.json ac.faces.web\n// 声明进 webui fiber 域（装配 = 图成员资格）。工具/服务行请另建插件。\nexport function apply() {}\n"
+    ? "// UI 插件 node 半：零功能——web 面行只携带 package.json ac.faces.web\n// 声明进 webui fiber 域（装配 = 图成员资格）。工具/服务行请另建插件。\nexport function apply() {}\n"
     : tpl);
   if (web) {
     const pascal = name.split('-').map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join('');
@@ -101,11 +100,11 @@ async function finalize() {
 }
 
 
-// ---- dev：watch 热试跑（cr-907 批5 切片二） ----
+// ---- dev：watch 热试跑 ----
 // 门禁 + 模块装载冒烟（Node strip-types 动态 import entry → default
 // export 插件形状校验）——装载链真验证零壳依赖；壳内会话级试跑（运行
-// 期工具面）沿用 register_plugin 既有面（cr-553 plugin-dev 行）。文件
-// 变更 → 重跑（watch 节流 300ms）；Ctrl-C 退出。定型 = finalize。
+// 期工具面）用 register_plugin。文件变更 → 重跑（watch 节流 300ms）；
+// Ctrl-C 退出。定型 = finalize。
 async function dev() {
   const dir = path.resolve(opt('dir') ?? '.');
   await checkOnce(dir, true);
@@ -128,7 +127,7 @@ async function checkOnce(dir, first) {
   const entry = admission.pkg.ac?.faces?.node?.entry ?? './src/index.ts';
   try {
     const rel = entry.replace(/^\.\//, '');
-    // 装载契约同壳内 loadSession（cr-553）：模块本身即插件对象（命名导出
+    // 装载契约同壳内 loadSession：模块本身即插件对象（命名导出
     // apply；mod.default 兼容）；?t= 缓存穿透——watch reload 取新代码
     const mod = await import(pathToFileURL(path.join(dir, rel)).href + '?t=' + Date.now());
     const plugin = mod.default !== undefined && typeof mod.default.apply === 'function'
@@ -144,7 +143,7 @@ async function checkOnce(dir, first) {
   }
 }
 
-// ---- build：web 面构建（cr-1642）——统一构建器，与第一方同形产物 ----
+// ---- build：web 面构建——统一构建器，与第一方同形产物 ----
 async function build() {
   const dir = path.resolve(opt('dir') ?? '.');
   if (!needsWebBuild(dir)) die('包未声明 web 面（package.json ac.faces.web.entry / .theme 缺席）——纯 node 插件无需构建');

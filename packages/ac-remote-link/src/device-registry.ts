@@ -9,9 +9,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { atomicWrite } from './identity.ts';
 
-/** 远程设备权限档（read/chat 默认）。cr-105 起不再参与 RPC 逐方法闸门——
+/** 远程设备权限档（read/chat 默认）。不参与 RPC 逐方法闸门——
  * 仅存语义：下行事件流按 read 档过滤（chat-only 设备不收明文）。
- * files/admin 两档自 cr-105 起无闸门消费者，保留为注册表开放词汇。 */
+ * files/admin 两档无闸门消费者，保留为注册表开放词汇。 */
 export type RemoteScope = 'read' | 'chat' | 'files' | 'admin';
 
 export interface RemoteDevice {
@@ -90,7 +90,7 @@ export class DeviceRegistry {
    * 同一设备重复配对（重装 App 后重扫、二维码过期重试）**必须替换原条目**：
    * makeId 提供 id 生成。追加而非替换会留下多条同公钥记录，
    * 而 KK 重连房间按 deviceId 派生——两端各取一条即房间错位、连接永远建不起来
-   * （M3.2 实测：7 条同公钥记录使桥的上游在配对后数分钟内静默失效）。
+   * （7 条同公钥记录即可使桥的上游在配对后数分钟内静默失效）。
    *
    * 保留原 id：设备身份在核心端是 (id, pubkey) 对，换 id 会让已配对设备的
    * 派生命名空间漂移（手机端缓存的是旧 id）。

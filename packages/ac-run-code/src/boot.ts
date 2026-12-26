@@ -1,28 +1,26 @@
 // ============================================================
 // ac-run-code/src/boot.ts —— worker 引导链（候选序 + 握手探测 + 镜像回退）
 //
-// cr-1652 自 tool.ts 提出：引导链只依赖 Worker / fs / esbuild，与
-// executeRunCode 的预算冻结、桥接、收尾无共享状态。本文件零 cordis
-// 依赖（logger 经参数注入）。
+// 引导链只依赖 Worker / fs / esbuild，与 executeRunCode 的预算冻结、桥接、
+// 收尾无共享状态。本文件零 cordis 依赖（logger 经参数注入）。
 //
-// worker 镜像（cr-1744 / ISSUE-48）：候选一律是「自包含镜像」——esbuild 把
+// worker 镜像：候选一律是「自包含镜像」——esbuild 把
 // worker.ts + protocol/lib-runtime/diagnostics + ac-run-code-core 全部内联
 // 成零 import 的 ESM 字符串，直接 new Worker(js, { eval: true }) 起线程
 // （不经磁盘）。镜像 = 一个已知可整体运行的 worker，与磁盘上任何源码
 // 的后续改动无关。
 //
-// 此前形态（单文件快照 + import 绝对化到活源码）在 2026-12-08 事故中证伪：
-// 快照只冻结 worker.ts 一个文件，依赖全部钉在会漂移的磁盘上——dev 开发
-// 中间态（worker.ts 已 import isVarsKeySafe、core 的 re-export 还没加）让
-// dev 与 disk 快照同死，短寿壳（news 每 30 分钟新进程，进程内快照恒空）
-// 候选全灭 20 小时。
+// 单文件快照 + import 绝对化到活源码的形态不行：快照只冻结 worker.ts 一个
+// 文件，依赖全钉在会漂移的磁盘上——dev 中间态（worker.ts 已 import
+// isVarsKeySafe、core 的 re-export 还没加）让 dev 与 disk 快照同死，短寿壳
+//（每 30 分钟新进程，进程内快照恒空）候选全灭 20 小时。
 //
 // 候选序：pinned → dev → bundle → disk
 //   · pinned：本进程已握手成功的镜像（来源 dev/bundle/disk 任一）——长寿
-//     壳此后不再读活 dev，开发者的编辑中途态击不穿在跑的壳
+//     壳此后不读活 dev，开发者的编辑中途态击不穿在跑的壳
 //   · dev：esbuild 现构建（构建即预检——语法/链接错误都在此暴露，不花
 //     spawn）；run 顺利收到 done 即把该镜像落盘为磁盘镜像
-//   · bundle：发布形态 ./worker.mjs（自包含产物——原样 spawn，不再构建）
+//   · bundle：发布形态 ./worker.mjs（自包含产物——原样 spawn，无需构建）
 //   · disk：tmpdir 下「最近一次 dev 成功引导」的镜像（固定名按协议版本；
 //     dev 坏着时它就是上一个好版本——不按当前 dev 源码 hash 命名：坏
 //     源码的 hash 永远对不上任何好镜像，那正是事故场景）
@@ -238,7 +236,7 @@ export async function bootRunCodeWorker(logger: BootLogger): Promise<BootResult>
   if (pinned !== null) {
     attempts.push({
       kind: 'pinned:' + pinned.from,
-      image: undefined, // 已钉住——不再刷新来源
+      image: undefined, // 已钉住——不刷新来源
       start: () => bootCandidate('pinned', () => new Worker(pinned.js, { eval: true, execArgv })),
     });
   }
@@ -275,14 +273,14 @@ export async function bootRunCodeWorker(logger: BootLogger): Promise<BootResult>
       continue;
     }
     // 首次成功即钉住进程内镜像（来源随候选；bundle 是磁盘上恒在的产物，
-    // 不是镜像——不钉）——此后本进程不再读活 dev
+    // 不是镜像——不钉）——此后本进程不读活 dev
     if (pinnedImage === null && attempt.image !== undefined) {
       pinnedImage = { js: attempt.image, from: attempt.kind };
     }
     return { ok: true, worker: outcome.worker, bootedFrom: attempt.kind, devImage };
   }
   // 候选耗尽：文案面向调用方 Agent（任意 Agent 都可能收到）——不得指使
-  // 它改源码（ISSUE-48：旧文案的「git checkout」收信方可能不是开发者）
+  // 它改源码（收信方可能不是开发者）
   const recovery = devExists
     ? '恢复：修复 ' + devEntry + ' 的构建错误后重启壳（由开发者操作；调用方勿自行改动源码）'
     : '恢复：确认部署形态（dev 检出应有 packages/ac-run-code/src/worker.ts；bundle 应有 worker.mjs）';
@@ -292,8 +290,8 @@ export async function bootRunCodeWorker(logger: BootLogger): Promise<BootResult>
 /**
  * 引导走磁盘镜像回退时的降级告知。只有 disk 是真降级（dev 坏、本进程无
  * 钉住镜像、靠上次落盘的镜像续命——镜像可能落后当前 worker.ts）。
- * pinned 是设计上的正常路径（钉住后本进程不再读活 dev——cr-1744 的核心
- * 行为），与 dev/bundle 同列不告警。
+ * pinned 是设计上的正常路径（钉住后本进程不读活 dev），与 dev/bundle
+ * 同列不告警。
  */
 export function degradedNotice(bootedFrom: string): string | undefined {
   if (bootedFrom !== 'disk') return undefined;
@@ -301,7 +299,7 @@ export function degradedNotice(bootedFrom: string): string | undefined {
 }
 
 // ── 测试钩子（仅集成测试消费——生产代码不引用）──
-// 事故场景无法直接复现（不能真改 worker.ts——会污染工作区），以钩子注入形态验证引导链。
+// 引导失败场景无法直接复现（不能真改 worker.ts——会污染工作区），以钩子注入形态验证引导链。
 export const __bootTestHooks = {
   setPinnedImage(js: string | null, from?: string): void {
     pinnedImage = js === null ? null : { js, from: from ?? 'dev' };
@@ -332,7 +330,7 @@ export const __bootTestHooks = {
   clearDiskSnapshot(): void {
     try { rmSync(workerSnapshotFile(), { force: true }); } catch { /* 无既有文件 */ }
   },
-  /** 覆写镜像目录（测试隔离：vitest 各文件是并行进程、共用 tmpdir 下同一目录——拒绝类用例种下的镜像会被邻文件引导时覆盖成新镜像，cr-1980 验收 L3） */
+  /** 覆写镜像目录（测试隔离：vitest 各文件是并行进程、共用 tmpdir 下同一目录——拒绝类用例种下的镜像会被邻文件引导时覆盖成新镜像） */
   overrideSnapshotDir(dir: string): () => void {
     const prev = workerSnapshotDirFn;
     workerSnapshotDirFn = () => dir;

@@ -1,20 +1,16 @@
 // ============================================================
-// boot-v3.ts —— 壳 v3 装配序列（cr-929 切片①；webui-v3 §4.1 壳 v3）
+// boot-v3.ts —— 壳 v3 装配序列（webui-v3 §4.1）
 //
-// 与旧 boot.ts 并存至 cutover（切片②全量切换、③删旧链）。差异：
-//   ④ 通道装载 → wire 装载：GET /api/ui/wire（全量幂等）→
-//      ClientModuleSystem（lazy CJS 模块表 + 种子词表）逐行物化 →
-//      default export 插件对象 ctx.plugin → 席位渲染。
-//      importmap / __ac_channel_modules__ / shared-modules 收集 /
-//      installChannelImportmap 全部退役（裁决二）——种子词即解析面；
-//      cr-1642：跨行引用一律经 <pkg>/client/api 种子，__deep 深导出面退役。
-//   更新 = WS wire/graph 帧 / 宿主换代重连（rpc-wire 同通道）→ 重拉全量 wire
-//      与上次比对：非隔离行集合或 entry 变化（新增 · rev 变化 · 移除）= 整页
-//      重 boot（cr-1844——就地重物化对带 Service 的行从未成立：新实例是无人
-//      启动的空状态，装配序列即生命周期）；isolated 行 rev 变化 = 重建 iframe；
-//      纯样式行就地应用。
-// 骨架 3 件仍 in-bundle 直载（协议持有者）；isolated 行走 isolated-host-v3
-//（裁决八：sandbox iframe 独立模块表 + 自含产物——不进主文档物化面）。
+// 通道装载 → wire 装载：GET /api/ui/wire（全量幂等）→
+//   ClientModuleSystem（lazy CJS 模块表 + 种子词表）逐行物化 →
+//   default export 插件对象 ctx.plugin → 席位渲染。
+//   种子词即解析面：跨行引用一律经 <pkg>/client/api 种子，wire 行只按行 id 物化。
+// 更新 = WS wire/graph 帧 / 宿主换代重连（rpc-wire 同通道）→ 重拉全量 wire
+//   与上次比对：非隔离行集合或 entry 变化（新增 · rev 变化 · 移除）= 整页
+//   重 boot（就地重物化对带 Service 的行不成立：新实例是无人启动的空状态，
+//   装配序列即生命周期）；isolated 行 rev 变化 = 重建 iframe；纯样式行就地应用。
+// 骨架 3 件 in-bundle 直载（协议持有者）；isolated 行走 isolated-host-v3
+//（sandbox iframe 独立模块表 + 自含产物——不进主文档物化面）。
 // ============================================================
 import type { ClientContext, ClientPluginObject } from 'ac-client-runtime';
 import { createClient, traceSwitch } from 'ac-client-runtime';
@@ -42,23 +38,22 @@ export interface BootV3Options {
   /** 整页重 boot 动作（缺省 location.reload()；测试注入） */
   rebootPage?: () => void;
   /** 重 boot 推迟门：true = 此刻不刷、每 REBOOT_RETRY_MS 重判直到放行（缺省恒放行；
-   *  main.ts 接流式窗口守卫——cr-846 守卫同款） */
+   *  main.ts 接流式窗口守卫） */
   rebootBlocked?: () => boolean;
 }
 
 export interface BootV3Result {
   ctx: ClientContext;
-  /** 装载结果（行 id → ok/err——逐条隔离语义与旧链一致） */
+  /** 装载结果（行 id → ok/err——逐条隔离，单行失败不拖垮其余） */
   channel: Map<string, 'ok' | 'err'>;
   /** 模块系统（测试/诊断面：import 取行物化 exports；更新语义不走它——见 reload） */
   modules: ReturnType<typeof createClientModuleSystem>;
   wire: Wire;
   /**
    * wire/graph 帧 / 宿主换代重连消费（§4.3.3 断连/更新语义：重拉全量 wire 与上次
-   * 比对）。非隔离行集合或 entry 变化（新增 · rev 变化 · 移除）= 整页重 boot
-   *（cr-1844：就地重物化对带 Service 的行从未成立——装配序列即生命周期），
-   * 推迟期间基线不更新（页面仍跑旧行集，下次比对仍判需重 boot）；isolated 行
-   * rev 变化 → 重建 iframe、移除 → 回收；纯样式 / theme 行就地应用；其余零动作。
+   * 比对）。非隔离行集合或 entry 变化 = 整页重 boot（推迟期间基线不更新：页面仍跑
+   * 旧行集，下次比对仍判需重 boot）；isolated 行 rev 变化 → 重建 iframe、移除 →
+   * 回收；纯样式 / theme 行就地应用；其余零动作。
    */
   reload: () => Promise<void>;
 }
@@ -90,8 +85,7 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
   const wire = await fetchWire();
   traceSwitch('boot-wire', `wire 拉取 ${Date.now() - tWire}ms（${wire.rows.length} 行）`);
   const rowsById = new Map<string, WireRow>(wire.rows.map((r) => [r.id, r]));
-  // cr-1642：深路径归一（<pkg>/client... → <pkg> 行）退役——跨行引用一律经
-  // <pkg>/client/api 种子（提供方声明面）；wire 行只按行 id 物化。
+  // 跨行引用一律经 <pkg>/client/api 种子（提供方声明面）；wire 行只按行 id 物化。
   const modules = createClientModuleSystem({
     seeds: options.seeds ?? skeletonSeedsV3(),
     rowOf: (id) => rowsById.get(id),
@@ -113,7 +107,7 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
   // ② 骨架 3 件 in-bundle（await 序装载——形态壳占 root 出厂层）
   for (const plugin of skeletonPlugins) await ctx.plugin(plugin as ClientPluginObject);
 
-  // ③ 出厂封印（D3）：此后 root 席位动态注册恒入低优层
+  // ③ 出厂封印：此后 root 席位动态注册恒入低优层
   ctx.slots.sealFactory();
 
   // ④ wire 装载：模块表逐行物化（拓扑序 = wire 行序）→ ctx.plugin → 席位渲染。
@@ -131,7 +125,7 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
   };
   applyStylesAndThemes(wire);
   const loadable = wire.rows.filter((row) => !row.isolated && row.entry !== undefined);
-  // 两段装载（cr-930）：先全到达（仅注册 factory——跨行 require 在物化期
+  // 两段装载：先全到达（仅注册 factory——跨行 require 在物化期
   // 同步解析，届时全部 factory 已注册）；再按 wire 行序逐行物化
   for (const row of loadable) {
     try {
@@ -158,7 +152,7 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
       channel.set(row.id, 'err');
     }
   }
-  // ④b isolated 档（裁决八）：sandbox iframe 自含装载 + 席位占位
+  // ④b isolated 档：sandbox iframe 自含装载 + 席位占位
   //（不进模块表/种子面——独立于主文档物化面）
   // entry 行判型（属性检查不收窄整对象——hostIsolatedRow 需要 entry 非空）
   const hasEntry = (row: WireRow): row is WireRow & { entry: string } => row.entry !== undefined;
@@ -177,9 +171,9 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
     channel.set(row.id, hostIsolatedRow(row) ? 'ok' : 'err');
   }
 
-  // cr-1844：整页重 boot（推迟门 + 重试）。非隔离行就地重物化对带 Service 的
-  // 行从未成立——新实例是无人启动的空状态（sessions.init() 等启动链只在 boot
-  // 跑一次，激活态随旧实例蒸发），装配序列即生命周期：行集变了就重走它。
+  // 整页重 boot（推迟门 + 重试）。非隔离行就地重物化对带 Service 的行不成立——
+  // 新实例是无人启动的空状态（sessions.init() 等启动链只在 boot 跑一次，
+  // 激活态随旧实例蒸发），装配序列即生命周期：行集变了就重走它。
   let rebootTimer: ReturnType<typeof setTimeout> | undefined;
   const rebootPage = options.rebootPage ?? ((): void => { location.reload(); });
   const requestReboot = (): void => {

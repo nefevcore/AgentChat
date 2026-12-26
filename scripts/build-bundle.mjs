@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * build-bundle.mjs —— 组装自包含 npm 发布产物 dist/（cr-702 发布链换轨）
+ * build-bundle.mjs —— 组装自包含 npm 发布产物 dist/
  *
  * 宿主-壳架构 = 宿主 + 按需 spawn 壳 + 浏览器通道装载。发布产物三面：
  *
@@ -12,12 +12,12 @@
  *                        存在性守卫——包缺席跳过）
  *   webui/               前端静态产物（apps/ui/dist——需先
  *                        pnpm build:frontend 构建）
- *   packages/            出厂 UI 通道包真身（cr-932 cutover：package.json +
+ *   packages/            出厂 UI 通道包真身（package.json +
  *                        src node 半 + client/dist web 半，ac-client-ui-* /
  *                        ac-client-theme-*——宿主 boot 播种进
  *                        <dataRoot>/plugins；不依赖任何数据根预置态）
  *   row-catalog.json     行集目录（宿主/壳共享——从 apps/catalog 拷贝）
- *   profile/             基座源文档 {host,shell}.patch.yml（cr-902 批1）
+ *   profile/             基座源文档 {host,shell}.patch.yml
  *   templates/           内置 Agent 模板配置集（ac-host-rows/templates）
  *   version.json         版本自述（system/version 锚——AGENTCHAT_VERSION_JSON 指路）
  *   CHANGELOG.md         更新日志（system/version-changelog 源）
@@ -52,14 +52,13 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 cpSync(uiDist, path.join(dist, 'webui'), { recursive: true });
 cpSync(path.join(root, 'apps', 'catalog', 'row-catalog.json'), path.join(dist, 'row-catalog.json'));
-// 基座源文档（cr-902 / cr-901 v2.1 批1）：profile/ 与 row-catalog.json 同目录
-// ——readCatalog 双读按 catalogFile 同目录 profile/ 寻基座；host boot 部署链
-// 以其为源物化进数据根。
+// 基座源文档：profile/ 与 row-catalog.json 同目录——readCatalog 双读按
+// catalogFile 同目录 profile/ 寻基座；host boot 部署链以其为源物化进数据根。
 cpSync(path.join(root, 'apps', 'catalog', 'profile'), path.join(dist, 'profile'), { recursive: true });
 cpSync(path.join(root, 'packages', 'ac-host-rows', 'templates'), path.join(dist, 'templates'), { recursive: true });
-// 出厂通道 v3（cr-932 cutover）：v3 factory 产物直构进各包 client/dist，
-// 发布产物携带通道包真身（package.json + src node 半 + client/dist web 半——
-// TS 源直载，Node 24 strip-only）。link:packages/... 经 catalog 同级 packages/ 解析。
+// 出厂通道：factory 产物直构进各包 client/dist，发布产物携带通道包真身
+// （package.json + src node 半 + client/dist web 半——TS 源直载，Node 24
+// strip-only）。link:packages/... 经 catalog 同级 packages/ 解析。
 const r = spawnSync(process.execPath, [path.join(root, 'apps', 'ui', 'scripts', 'build-channel.mjs')], { stdio: 'inherit' });
 if (r.status !== 0) {
   console.error('[build-bundle] 出厂通道构建失败（build-channel）');
@@ -68,7 +67,7 @@ if (r.status !== 0) {
 const pkgOut = path.join(dist, 'packages');
 mkdirSync(pkgOut, { recursive: true });
 for (const ent of readdirSync(path.join(root, 'packages'), { withFileTypes: true })) {
-  // 包族词形与 build-channel/gen-webui-base 同款（cr-936）：前端行 + 主题包
+  // 包族词形与 build-channel/gen-webui-base 同款：前端行 + 主题包
   if (!ent.isDirectory() || !(ent.name.startsWith('ac-client-ui-') || ent.name.startsWith('ac-client-theme-'))) continue;
   const pkgJson = JSON.parse(readFileSync(path.join(root, 'packages', ent.name, 'package.json'), 'utf8'));
   if (pkgJson.ac?.faces?.web === undefined) continue;
@@ -80,8 +79,8 @@ for (const ent of readdirSync(path.join(root, 'packages'), { withFileTypes: true
 }
 
 // ── esbuild 双入口 ──
-// Windows TEMP 重定向（cr-558 同族处置：%TEMP% 被实时防护占用时 esbuild
-// 写产物/临时文件偶发 Access denied——包内临时目录规避，构建后自清）
+// Windows TEMP 重定向：%TEMP% 被实时防护占用时 esbuild 写临时文件偶发
+// Access denied——改用包内临时目录，构建后自清
 const tmpDir = path.join(root, '.tmp-bundle');
 if (process.platform === 'win32') {
   mkdirSync(tmpDir, { recursive: true });
@@ -98,12 +97,12 @@ try {
 }
 
 const banner = { js: "import { createRequire as __createRequire } from 'module'; const require = __createRequire(import.meta.url);" };
-// write:false + node 终写（cr-920：esbuild.exe 在受实时防护约束的机器上被拒
-// 直接写产物文件（cr-558 同族——彼时拦 TEMP 临时文件，本机拦终写）——产物
-// 从内存 outputFiles 取出，由本进程落盘（node 写不受限），esbuild 零直写。
-// cr-1810：发布链【不】注入 rg 路径——自包含产物不携带 node_modules，绝对路径
-// 会绑死构建机（publish.yml 在 ubuntu-latest 构建，用户机器必失效）；发布形态
-// 维持既有回落（resolveRgPath → import 失败 → Node 回退）。dev 壳 bundle 才注入。
+// write:false + node 终写：实时防护约束的机器上 esbuild.exe 会被拒直接写
+// 产物文件——产物从内存 outputFiles 取出，由本进程落盘（node 写不受限），
+// esbuild 零直写。
+// 发布链【不】注入 rg 路径——自包含产物不携带 node_modules，绝对路径会绑死
+// 构建机（publish.yml 在 ubuntu-latest 构建，用户机器必失效）；发布形态维持
+// 回落（resolveRgPath → import 失败 → Node 回退）。dev 壳 bundle 才注入。
 const common = { bundle: true, platform: 'node', format: 'esm', target: 'node20', banner, logLevel: 'info', write: false };
 
 async function buildEntry(entry, outfile) {

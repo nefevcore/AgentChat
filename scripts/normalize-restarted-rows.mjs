@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/normalize-restarted-rows.mjs —— restarted-* 存量通知行归一（cr-1309）
+// scripts/normalize-restarted-rows.mjs —— restarted-* 存量通知行归一
 //
-// 把盘上 cr-946 前落形的「壳已重启」通知行（speech 词形：type=message +
-// agent_id='user' + requestId 前缀 restarted-*）改写成现行 context+event
-// 词形——解锁 3 处读侧判别分支退役（plan §八/6）。等价判据：fold view 投影
-// 恒等（改写前后）；LLM 回放面包 <system-reminder> 壳为已知收敛差异（向
-// cr-946 现行机制收敛——event 词 wrapForReplay 缺省 wrapper 档，非回归）。
+// 把盘上旧词形的「壳已重启」通知行（speech 词形：type=message +
+// agent_id='user' + requestId 前缀 restarted-*）改写成 context+event
+// 词形（使读侧判别分支可删除）。等价判据：fold view 投影恒等（改写前后）；
+// LLM 回放面包 <system-reminder> 壳为已知收敛差异（event 词 wrapForReplay
+// 缺省 wrapper 档）。
 //
-// 现行机制通知行（context+event 词形）不在迁移目标内——幂等重入天然跳过。
+// context+event 词形的通知行不在迁移目标内——幂等重入天然跳过。
 // run 键 run-restarted-* 的步相位行是通知触发的正常续跑 run 数据，零触碰。
 //
-// 原子性 + 保头（cr-1308 教训）：staging 首行 = 原 session-header 原样写回
-// → 重读 verify（view 投影恒等）→ rename。备份住 sandbox/（调用方先做）。
+// 原子性 + 保头：staging 首行 = 原 session-header 原样写回 → 重读 verify
+// （view 投影恒等）→ rename。备份住 sandbox/（调用方先做）。
 //
 // 用法：node scripts/normalize-restarted-rows.mjs <dataRoot> [--dry] [--agent <glob>] [--conv <子串>]
 // ============================================================
@@ -94,11 +94,11 @@ for (const s of sessionDirs(dataRoot)) {
   const legacyIdx = lines.map((l, i) => isLegacyRestartedRow(l) ? i : -1).filter((i) => i >= 0);
   if (legacyIdx.length === 0) continue;
   withLegacy += legacyIdx.length;
-  // 头行保真（cr-1308）：首行是 session-header 则原样携带
+  // 头行保真：首行是 session-header 则原样携带
   let headerLine = '';
   if (lines[0] !== undefined && lines[0].trim().startsWith('{"type":"session-header"')) headerLine = lines[0];
   else {
-    // 无头文件（理论不该有——cr-1308 已修复全根）——如实携带首行原样
+    // 无头文件（理论不该有）——headerLine 留空
     headerLine = '';
   }
   const domain = s.dir.split(/[\\/]/).at(-3);
@@ -108,7 +108,7 @@ for (const s of sessionDirs(dataRoot)) {
     if (l === headerLine) { outLines.push(l); continue; }
     if (!isLegacyRestartedRow(l)) { outLines.push(l); continue; }
     const o = JSON.parse(l);
-    // cr-946 现行词形：context+event（身份字段原值携带——message_id/timestamp/seq 锚不丢）
+    // 现行词形：context+event（身份字段原值携带——message_id/timestamp/seq 锚不丢）
     outLines.push(JSON.stringify({
       role: 'context', source: 'event', content: o.content,
       agent_id: domain, requestId: o.requestId,

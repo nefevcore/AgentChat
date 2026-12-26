@@ -1,15 +1,14 @@
 // ============================================================
-// ac-inbound-row config 解析单测（cr-1404 P2）：§8 配置面——
-// 缺省值、非法通道跳过（fail-soft）、白名单/路由/模板/凭据解析；
-// cr-1899 全局判定职位块 inbound.reception（缺席 / 非法 → undefined + 诊断）
-// 与通道级退役键告警。
+// ac-inbound-row config 解析单测：缺省值、非法通道跳过（fail-soft）、
+// 白名单/路由/模板/凭据解析；全局判定职位块 inbound.reception
+// （缺席 / 非法 → undefined + 诊断）与通道级废弃键告警。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { credentialsOf, parseInboundConfig, type InboundChannelConfig } from '../src/config.ts';
 
 const RECEPTION = { agentId: 'admin' };
 
-describe('parseInboundConfig · 全局判定职位块（cr-1899）', () => {
+describe('parseInboundConfig · 全局判定职位块', () => {
   it('缺席 / agentId 非法 / 非对象 → reception undefined + 诊断（行侧全部通道拒启）', () => {
     const none = parseInboundConfig({ channels: [{ id: 'qq', adapter: 'qqbot' }] });
     expect(none.reception).toBeUndefined();
@@ -29,7 +28,7 @@ describe('parseInboundConfig · 全局判定职位块（cr-1899）', () => {
     expect(parseInboundConfig({ reception: { agentId: 'admin', tools: [] } }).reception).toEqual({ agentId: 'admin' });
   });
 
-  it('通道级退役键在场 → 诊断列键（不静默）、值被忽略、通道照常解析', () => {
+  it('通道级废弃键在场 → 诊断列键（不静默）、值被忽略、通道照常解析', () => {
     const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       receptionAgentId: 'boss', receptionTools: ['fs-tools'], receptionWorkspace: 'ws-x', timezone: 'UTC', userIsolation: true, allowFrom: ['u1'] }] });
     expect(cfg.channels[0]).not.toHaveProperty('receptionAgentId');
@@ -47,7 +46,7 @@ describe('parseInboundConfig · 全局判定职位块（cr-1899）', () => {
 });
 
 describe('parseInboundConfig · 通道', () => {
-  it('system 通道（cr-2015）allowFrom 缺省 = [system]（入口封闭——只有宿主内部源从它进来）；显式配置以配置为准；其余适配器缺省仍空（fail-closed）', () => {
+  it('system 通道 allowFrom 缺省 = [system]（入口封闭——只有宿主内部源从它进来）；显式配置以配置为准；其余适配器缺省仍空（fail-closed）', () => {
     const cfg = parseInboundConfig({ reception: RECEPTION, channels: [
       { id: 'alerts', adapter: 'system' },
       { id: 'alerts-2', adapter: 'system', allowFrom: ['x'] },
@@ -62,7 +61,7 @@ describe('parseInboundConfig · 通道', () => {
     expect(parseInboundConfig({ channels: 'nope' }).channels).toEqual([]);
   });
 
-  it('缺 id / adapter 的通道跳过（判定者不再是通道必需键——住全局块，cr-1899）', () => {
+  it('缺 id / adapter 的通道跳过（判定者住全局块，不是通道必需键）', () => {
     const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq' }, { adapter: 'qqbot' }, { id: 'qq', adapter: 'qqbot' }] });
     expect(cfg.channels.map((c) => c.id)).toEqual(['qq']);
   });
@@ -96,9 +95,9 @@ describe('parseInboundConfig · 通道', () => {
     const list = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { allowedTargets: ['work', 7], templates: { work: { model: 'x@y', approval: 'ask', tools: ['fs-tools', 9], levels: { browser: 'observe' } } } } }] });
     expect(list.channels[0].route.allowedTargets).toEqual(['work']);
-    // cr-1499：合法值保留 + 诊断（非字符串 tools 项 → invalid；未实现字段
-    // tools/levels → unsupported）——dispatch_task 时 fail-loud 拒绝。model 自 cr-1902
-    // 起是生效字段（模板级模型选择；连接 / 清单校验在派发闸③，非解析期）。
+    // 合法值保留 + 诊断（非字符串 tools 项 → invalid；未实现字段
+    // tools/levels → unsupported）——dispatch_task 时 fail-loud 拒绝。model 是生效字段
+    // （模板级模型选择；连接 / 清单校验在派发闸③，非解析期）。
     expect(list.channels[0].route.templates.work).toEqual({
       model: 'x@y', approval: 'ask', tools: ['fs-tools'], levels: { browser: 'observe' },
       invalid: ['tools'],
@@ -106,7 +105,7 @@ describe('parseInboundConfig · 通道', () => {
     });
   });
 
-  it('cr-1499 模板扩展字段：workspace/agent/target 别名/digest/outputLimit', () => {
+  it('模板扩展字段：workspace/agent/target 别名/digest/outputLimit', () => {
     const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { templates: {
         dev: { approval: 'allow-sandbox', workspace: 'ws-main', agent: 'worker', digest: true, outputLimit: 800 },
@@ -118,7 +117,7 @@ describe('parseInboundConfig · 通道', () => {
     expect(cfg.channels[0].route.templates.alias).toEqual({ agent: 'worker2' });
   });
 
-  it('cr-1499 模板非法/未知字段进诊断（不静默丢弃）', () => {
+  it('模板非法/未知字段进诊断（不静默丢弃）', () => {
     const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'qq', adapter: 'qqbot',
       route: { templates: {
         bad: { workspace: 42, agent: '', digest: 'yes', outputLimit: -1, workspcae: 'x' },
@@ -138,7 +137,7 @@ describe('parseInboundConfig · 通道', () => {
 });
 
 describe('credentialsOf', () => {
-describe('egress（cr-1908 出口显式配置）', () => {
+describe('egress（出口显式配置）', () => {
   const parse = (egress: unknown, id = 'git') => parseInboundConfig({ reception: RECEPTION,
     channels: [{ id, adapter: 'event-source', allowFrom: ['git'], egress }] });
 
@@ -187,7 +186,7 @@ describe('egress（cr-1908 出口显式配置）', () => {
   });
 });
 
-describe('ticketLedger（cr-1599 任务账开关）', () => {
+describe('ticketLedger（任务账开关）', () => {
   it('缺省开（未配置 = undefined）；配置了对象才落键；enabled 非布尔按缺省开（fail-soft）', () => {
     const parse = (ticketLedger: unknown) => parseInboundConfig({ reception: RECEPTION, channels: [{ id: 'q', adapter: 'qqbot', ticketLedger }] }).channels[0].ticketLedger;
     expect(parse(undefined)).toBeUndefined();

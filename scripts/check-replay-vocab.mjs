@@ -1,4 +1,4 @@
-// cr-1106 词表 watchdog:扫数据根全部 messages.jsonl,断言 source/injectSource
+// 词表 watchdog:扫数据根全部 messages.jsonl,断言 source/injectSource
 // 词 ∈ 声明词表(机制词 + 内容词 + v1 历史词)——防私生词落盘。比文档可靠:
 // 新词未登记即在这里 fail-loud。
 // 用法:node scripts/check-replay-vocab.mjs [dataRoot]
@@ -7,12 +7,12 @@ import * as path from 'node:path';
 
 const dataRoot = path.resolve(process.argv[2] ?? './workspace/home');
 
-// 声明词表（cr-1245 B5：机制词段与 ac-ledger-core REPLAY_BUILTIN_WORDS 单源——
-// 此处硬编码副本是走散活案例；内容词/历史词为数据根实证集合，暂随脚本维护）
+// 声明词表（机制词段与 ac-ledger-core REPLAY_BUILTIN_WORDS 单源——
+// 此处硬编码副本须与之一致；内容词/历史词为数据根实际出现的集合，暂随脚本维护）
 const VOCAB = new Set([
   // 机制词(封闭)
   'event', 'error', 'inject', 'segment', 'resume',
-  // 内容词(历史既得 + cr-1104 狗粮注册)
+  // 内容词
   'skill', 'memory-snapshot', 'memory-delta', 'durable-interaction',
   // v1 导入/历史投影专用
   'subcall', 'corrupt-line',

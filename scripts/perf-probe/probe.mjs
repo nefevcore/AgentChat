@@ -1,5 +1,5 @@
 // ============================================================
-// probe.mjs —— P0-B 基线采集（cr-1296；口径 = cr-258 §五）
+// probe.mjs —— 性能基线采集
 //
 // 用法：node scripts/perf-probe/probe.mjs <label> [--seconds 10]
 //   --url     采集前先导航（缺省沿用当前页）
@@ -7,7 +7,7 @@
 // 输出：sandbox/perf-probe/<label>.json（探针脚本住 sandbox 跑完清理
 // ——本目录只留工具，报告数据按数据根纪律住 sandbox）
 //
-// 指标面（cr-258 §五口径）：
+// 指标面：
 //   · rAF 间隔直方图（空闲/流式各采一窗）——主线程节拍画像
 //   · longtask 计数与耗时分布（PerformanceObserver）
 //   · JS 堆 / DOM 规模 / 活跃动画数
@@ -20,8 +20,8 @@ const args = process.argv.slice(2);
 const label = args[0] ?? 'baseline';
 const flag = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
 
-/** 采窗前后各读一次兜底探针/帧统计，差分出本窗增量（cr-1299：累计值含
- *  采集前历史 + derive 重扫重复计数——窗增量才是本窗行为画像） */
+/** 采窗前后各读一次兜底探针/帧统计，差分出本窗增量（累计值含采集前历史
+ *  + derive 重扫重复计数——窗增量才是本窗行为画像） */
 const readProbes = () => cdp.eval(`JSON.stringify({
   fallbackProbes: (typeof window.__AC_FALLBACK_PROBES__ === 'function') ? window.__AC_FALLBACK_PROBES__() : null,
   frameStats: window.__AC_FRAME_STATS__ ? window.__AC_FRAME_STATS__() : null,
@@ -80,9 +80,9 @@ const metricTimer = setInterval(async () => {
   } catch {}
 }, 1000);
 
-// cr-1301 采集前置断言：hidden 页 rAF 不回调 / setTimeout 受 intensive
-// throttling / computed 不被渲染求值——frameStats 与探针双双冻结，读数无意义
-// （曾据此类读数误判「帧没到前端」）。hidden 直接判无效并显式报告。
+// 采集前置断言：hidden 页 rAF 不回调 / setTimeout 受 intensive throttling /
+// computed 不被渲染求值——frameStats 与探针双双冻结，读数无意义。hidden
+// 直接判无效并显式报告。
 const visibility = await cdp.eval('document.visibilityState');
 const pageVisible = visibility === 'visible';
 if (!pageVisible) {
@@ -98,7 +98,7 @@ const delta = (a, b) => {
   if (a === null || b === null) return null;
   const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
   const out = {};
-  // 形状归一：旧读面值为纯数字（cr-1299 前页面），新读面 {hits, rows}
+  // 形状归一：旧读面值为纯数字，新读面 {hits, rows}
   const norm = (v) => (typeof v === 'number' ? { hits: v, rows: null } : (v ?? { hits: 0, rows: 0 }));
   for (const k of keys) {
     if (b[k] === undefined) { out[k] = { hitDelta: 0, rowsDelta: null, final: a[k] }; continue; } // 仅首读在场（本窗零命中）
@@ -159,7 +159,7 @@ const ltSorted = [...d.longtasks.map((t) => t.dur)].sort((a, b) => a - b);
 
 const report = {
   label, capturedAt: new Date().toISOString(), url: target.url, seconds,
-  /** cr-1301：采集有效性门——false 表示页面处于 hidden，全部帧/探针指标不可用 */
+  /** 采集有效性门——false 表示页面处于 hidden，全部帧/探针指标不可用 */
   pageVisible,
   userAgent: await cdp.eval('navigator.userAgent'),
   raf: {

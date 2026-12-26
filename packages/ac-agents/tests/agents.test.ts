@@ -64,7 +64,7 @@ describe('ac-agents 注册中心', () => {
   });
 });
 
-describe('撞形防线（cr-4 双向卡位——reassign 同守，cr-351 写口归一）', () => {
+describe('撞形防线：Agent id 撞已存在群 id 双拒（register 与 reassign 同守）', () => {
   it('register 与 reassign 均拒撞群 id；群未装载时静默通过', async () => {
     const { ctx } = await boot();
     // group 为可选能力——未装载时两写口都直接通过
@@ -98,7 +98,7 @@ describe('撞形防线（cr-4 双向卡位——reassign 同守，cr-351 写口�
   });
 });
 
-describe('ac-agents 档案变更通知（agents/updated，M7）', () => {
+describe('ac-agents 档案变更通知（agents/updated）', () => {
   it('reassign → updated；remove → removed；register 不发', async () => {
     const { ctx } = await boot();
     const seen: Array<{ id: string; change: string; model?: string }> = [];

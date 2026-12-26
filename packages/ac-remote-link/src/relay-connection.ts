@@ -6,7 +6,7 @@
 //   · join(roomId) → 房间封闭（恰好两方）；
 //   · XK（配对）/ KK（重连）握手 → TransportCipher 帧泵；
 //   · 帧格式 { t: "frame", n, ct }（业务载荷 JSON 与本地 WS 协议同构）；
-//   · KK 占座模型（cr-246）：进房即占座，对端未到/离线一律 waiting-peer 驻留
+//   · KK 占座模型：进房即占座，对端未到/离线一律 waiting-peer 驻留
 //     （房内 ping 保活，对端 m1 随到随握手）——会合与 PC 端重试节律解耦；
 //     仅 ws 真死（relay 重启/网络断）才废弃重拨。配对（XK）仍一次性生命周期。
 //
@@ -44,7 +44,7 @@ export type LinkState =
   | 'handshaking'
   | 'online'
   | 'pairing-sas'
-  | 'waiting-peer'   // 占座驻留（cr-70 对端离线 / cr-246 首握前占座）：房内待命等 m1
+  | 'waiting-peer'   // 占座驻留（对端离线 / 首握前占座）：房内待命等 m1
   | 'closed';
 
 export interface RelayConnectOptions {
@@ -69,7 +69,7 @@ export interface HandshakeOutcome {
 }
 
 /**
- * 单个 relay 连接生命周期。cr-70 常住方模型后：PC 端 KK 连接常住房间——
+ * 单个 relay 连接生命周期。PC 端 KK 连接常住房间：
  * 对端离线（peer-left）不弃链，原地待命（waiting-peer），对端回归的新 m1
  * 在同一条 ws 上重握手（kkRespond）。仅 ws 真死（relay 重启/网络断）才整体
  * 废弃重拨（新房间/新握手）。配对（XK）会话仍是一次性生命周期。
@@ -90,7 +90,7 @@ export class RelayConnection {
   /** 常住模式：对端回归重握手成功——服务层恢复在线状态用 */
   onRehandshake: ((outcome: HandshakeOutcome) => void) | null = null;
 
-  /** ws 通道活态（cr-43：connect 区分「健康在线跳过」与「死链清理重建」用） */
+  /** ws 通道活态（connect 区分「健康在线跳过」与「死链清理重建」用） */
   get isOpen(): boolean {
     return this.ws !== null && this.ws.readyState === this.ws.OPEN;
   }
@@ -106,8 +106,7 @@ export class RelayConnection {
 
   /**
    * 出站连接 + join + 响应方握手（核心端永远是 responder）。
-   * XK/KK 模式由 roomId 前缀判定（'p' 配对 / 'r' 重连）——历史参数
-   * knownDevices 注册表查询已无调用面（判定早已前缀化），cr-342 删除。
+   * XK/KK 模式由 roomId 前缀判定（'p' 配对 / 'r' 重连）。
    */
   async connectAndHandshake(
     opts: RelayConnectOptions,
@@ -121,11 +120,10 @@ export class RelayConnection {
     ws.on('close', () => {
       this.stopKeepalive();
       this.state = 'closed';
-      // 挂起中的握手等待立即唤醒（cr-69 真机+relay 日志双实锤：手机撞门轮
-      // cancel 切 TCP → relay 销房 RST 掉本端 → 死 ws 上的 70s 等待若只靠
-      // 定时器自然到期，盲等窗口内手机后续撞门全是空房——两端相位互屠，
-      // 二次启动永远连不上。close 即 reject：失败路径立刻进 2s 快速重试，
-      // 与手机 7.5s 撞门轮快速对齐相位。）
+      // 挂起中的握手等待立即唤醒：手机撞门轮 cancel 切 TCP → relay 销房 RST
+      // 掉本端 → 死 ws 上的 70s 等待若只靠定时器自然到期，盲等窗口内手机后续
+      // 撞门全是空房——两端相位互屠，二次启动永远连不上。close 即 reject：
+      // 失败路径立刻进 2s 快速重试，与手机 7.5s 撞门轮快速对齐相位。
       this.failPendingHandshake('ws closed');
       this.onClose?.('ws closed');
     });
@@ -146,10 +144,10 @@ export class RelayConnection {
     this.state = 'handshaking';
     // 诊断锚点：真机排障时这两行能区分「房间没进」「对端没发」「发了没收到」
     this.onState?.(`joined ${opts.roomId}，等待首条握手消息`);
-    // KK 目标公钥前置（cr-249 根因修复）：首握等待可能超时转入占座驻留（holdForPeer），
-    // 驻留期对端 m1 到达即 kkRespond——依赖 kkTargetPubkey 已就位。原实现赋值在
-    // firstMsg 之后，驻留态该值为 null，hs 帧落入空等待队列被吞（真机实锤：PC 占座
-    // 后手机撞门 m1 全部无应答）。前置到等待之前，驻留分支才真正可用。
+    // KK 目标公钥前置：首握等待可能超时转入占座驻留（holdForPeer），
+    // 驻留期对端 m1 到达即 kkRespond——依赖 kkTargetPubkey 已就位；
+    // 若赋值在 firstMsg 之后，驻留态该值为 null，hs 帧落入空等待队列被吞
+    // （PC 占座后手机撞门 m1 全部无应答）。必须在等待之前赋值。
     if (!opts.roomId.startsWith('p')) {
       const targetPub = opts.targetDevicePubkey;
       if (!targetPub) {
@@ -158,8 +156,8 @@ export class RelayConnection {
       }
       this.kkTargetPubkey = targetPub;
     }
-    // 首握等待窗（cr-246）：只兜「对端已在房但 m1 丢失」的网络抖动判定——超时
-    // 不再弃房，进入占座驻留等对端（见下方 KK 分支）。对端真不在线时这里
+    // 首握等待窗：只兜「对端已在房但 m1 丢失」的网络抖动判定——超时
+    // 不弃房，进入占座驻留等对端（见下方 KK 分支）。对端真不在线时这里
     // 15s 白等一轮才转驻留；可接受：占座语义下这是唯一一次。
     const firstMsg = await this.expectHandshakeMessage(opts.waitFirstMsgMs ?? opts.timeoutMs ?? 15000);
     this.onState?.(`收到首条握手消息 ${firstMsg.length}B`);
@@ -193,7 +191,7 @@ export class RelayConnection {
       this.state = 'online';
       outcome = { kind: 'paired', device: info, sas, transport: pair, handshakeHash: pair.handshakeHash };
     } else {
-      // KK 常住方（cr-70）：首条 m1 与后续重握手共用同一处理。
+      // KK 常住方：首条 m1 与后续重握手共用同一处理。
       // kkTargetPubkey 已在等待首握前设定（见上）——此处直接响应。
       outcome = this.kkRespond(firstMsg);
     }
@@ -201,7 +199,7 @@ export class RelayConnection {
   }
 
   /**
-   * KK 首握超时 → 占座驻留（cr-246）：不弃房，房内 ping 保活等对端 m1。
+   * KK 首握超时 → 占座驻留：不弃房，房内 ping 保活等对端 m1。
    * 对端到达（handleWire 的 hs 分支）即 kkRespond 恢复。ws 真死（relay 重启/
    * 网络断）由 close 事件收束 → 服务层重拨。返回 promise 永不 resolve——
    * 驻留期状态经 onPeerLeftArrival 观察口上报，调用方不必 await。
@@ -219,7 +217,7 @@ export class RelayConnection {
   private kkRespond(m1: Buffer): HandshakeOutcome {
     const targetPub = this.kkTargetPubkey!;
     const hs = new NoiseHandshake('KK', 'responder', this.identity, unb64u(targetPub));
-    // 真 KK（cr-64）：m1 含发起方加密 s 段 + ss DH——静态私钥不持有者无法算出
+    // 真 KK：m1 含发起方加密 s 段 + ss DH——静态私钥不持有者无法算出
     // 正确密钥链，readMessage 必抛错（解 s 段失败或身份比对不符）。
     hs.readMessage(m1);
     const m2 = hs.writeMessage();
@@ -256,7 +254,7 @@ export class RelayConnection {
    * 服务层的 ensureHeartbeat 只在 connections.size > 0 时启动，配对期的连接
    * 尚未入表，恰好是盲区。真机表现：用户从「点添加设备」到「扫码完成」
    * 超过 60 秒（打开 App、授权相机、对准二维码）即 room-unavailable——
-   * 必现，且 M3.1 的 loopback 客户端（拿码后毫秒级 join）测不出来。
+   * 必现，且拿码后毫秒级 join 的 loopback 客户端测不出来。
    */
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -267,8 +265,8 @@ export class RelayConnection {
     this.stopKeepalive();
     this.lastInboundAt = Date.now();
     this.keepaliveTimer = setInterval(() => {
-      // pong watchdog（cr-48）：ws 库不发协议层 ping，盲发应用层 ping 对半开连接
-      // 零感知——ping 进死 TCP 缓冲区毫无回声，此前只能等 relay sweep 销毁。
+      // pong watchdog：ws 库不发协议层 ping，盲发应用层 ping 对半开连接
+      // 零感知——ping 进死 TCP 缓冲区毫无回声，只能等 relay sweep 销毁。
       // 62s 无任何入站即自行断开进入重连（正常时 pong 每 25s 一回）。
       if (Date.now() - this.lastInboundAt > 62_000) {
         this.onState?.('pong watchdog 超时——判定死链，主动断开');
@@ -307,7 +305,7 @@ export class RelayConnection {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(opts.url, {
         handshakeTimeout: opts.timeoutMs ?? 15000,
-        rejectUnauthorized: false, // 自签——认证在 Noise 层（上游方案 §4.3）；M1 加 pin 时在 tls 对象上校验
+        rejectUnauthorized: false, // 自签——认证在 Noise 层（上游方案 §4.3），pin 校验见下方 open 回调
       });
       const timer = setTimeout(() => {
         ws.terminate();
@@ -383,9 +381,9 @@ export class RelayConnection {
       return;
     }
     if (frame.op === 'joined' || frame.op === 'room-unavailable' || frame.op === 'pong') {
-      // room-unavailable 同样解除 join 等待（cr-81：真机实锤——房满被拒时
-      // expectOp 只等定时器自然到期，白等满 15s 才进重试，撞门相遇窗被拉长
-      // 3~5 倍；拒帧即 resolve(false)，走既有 join failed 错误路径快速重试）。
+      // room-unavailable 同样解除 join 等待：房满被拒时若 expectOp 只等定时器
+      // 自然到期，白等满 15s 才进重试（撞门相遇窗被拉长 3~5 倍）；拒帧即
+      // resolve(false)，走既有 join failed 错误路径快速重试。
       // pong 不碰等待者——上轮 ping 的回包迟到落在 join 窗内时，不得误判失败。
       if (frame.op !== 'pong') {
         const waiter = this.pendingOps.shift();
@@ -393,7 +391,7 @@ export class RelayConnection {
       }
       return;
     }
-    // 对端离线（cr-70）：房间保留，丢弃 transport 原地待命。
+    // 对端离线：房间保留，丢弃 transport 原地待命。
     // 不触发 onClose（连接本身健康）；服务层经 onPeerLeft 观察下线。
     if (frame.op === 'peer-left') {
       if (this.state === 'online') {
@@ -412,7 +410,7 @@ export class RelayConnection {
     if (frame.op === 'frame') {
       const data = (frame.data ?? {}) as { hs?: unknown; n?: unknown; ct?: unknown };
       if (typeof data.hs === 'string') {
-        // 占座/常住会合（cr-70/246）：waiting 态收到 m1 = 对端到达（首握或回归），
+        // 占座/常住会合：waiting 态收到 m1 = 对端到达（首握或回归），
         // 直接做 KK 响应。失败（伪冒/坏帧）只 sever 这条连接交上层重拨——不影响其他设备。
         if (this.state === 'waiting-peer' && this.kkTargetPubkey) {
           try {

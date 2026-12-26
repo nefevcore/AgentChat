@@ -1,14 +1,13 @@
 // ============================================================
 // ac-run-code/src/console-collector.ts —— 程序内 console 输出收集器（worker 侧）
 //
-// cr-1818：run_code 输出通道从闭包参数 log(...) 换成 console.*。
-// 根因（账本复盘）：log 是领域高频数据名（git log / *.log / cr 日志），模型把
-// 子调用结果命名为 log 时静默遮蔽输出通道——编译通过、子调用全部跑完后第一次
-// log(...) 才 TypeError，白耗一轮往返（本机 ≈10 会话各 1-2 次；tools/lib 同类
-// 遮蔽 0 例——根因是输出通道占了领域高频名词的顶层标识符位）。
-// console 无人用作数据名，且是零学习成本的惯用法。
+// run_code 输出通道是 console.*（不是闭包参数 log）。
+// 根因：log 是领域高频数据名（git log / *.log / cr 日志），模型把子调用结果
+// 命名为 log 时静默遮蔽输出通道——编译通过、子调用全部跑完后第一次 log(...)
+// 才 TypeError，白耗一轮往返（tools/lib 同类遮蔽 0 例——输出通道占领域高频
+// 名词的顶层标识符位）。console 无人用作数据名，且是零学习成本的惯用法。
 //
-// 形态（cr-1818 实测裁决）：
+// 形态：
 //   · node:console Console 接内存 sink 替换 globalThis.console——全套标准
 //     方法（time/count/group/dir/assert/trace…）零成本到位，不手写方法集；
 //   · 一次 console 调用 = 一次 write = 一条目（含空参 / 多行字串 / group 块）；
@@ -16,12 +15,12 @@
 //     内层元素仍展开，单 Infinity 不生效）+ depth:Infinity（工具结果嵌套 4 层，
 //     缺省 depth 2 打成 [Array] 等于逼模型再 log 一次）；
 //   · warn/error 行首标签（原生与 log 无区分；assert/trace 内部经 this.warn/
-//     this.error，自动带标签）；table 换 Markdown（原生 box 表 20×4 实测
+//     this.error，自动带标签）；table 换 Markdown（原生 box 表 20×4 为
 //     1956B/25 行，Markdown 729B/22 行）；profile 族实例上不存在——补 no-op
 //     （只在全局 console 上是 no-op，直接调用会 TypeError）。
 //
-// 零 worker_threads 依赖（sink 为普通 Writable）——可单测（与 lib-runtime.ts
-// 的 cr-1652 先例同款：worker.ts 顶层即要求 worker 环境，main() 闭包不可测）。
+// 零 worker_threads 依赖（sink 为普通 Writable）——可单测（worker.ts 顶层即
+// 要求 worker 环境，main() 闭包不可测——与 lib-runtime.ts 同款）。
 // ============================================================
 import { Console } from 'node:console';
 import { Writable } from 'node:stream';
@@ -32,10 +31,8 @@ export const LOG_ENTRY_LIMIT = 500;
 /**
  * 输出预算执行：超限中段截断（保头 60% / 尾 20%），标注原始长度
  * （return 值与 console 条目共用）。预算按字节判定，切割偏移同为字节——
- * 经 byteOffsetToIndex 换算成字符索引再 slice。
- * 实测复盘：旧实现把 head/tail 字节数直接当字符索引用，CJK 文本（3B/字符）实际
- * 保留 3x 预算字节——10000B 预算对两万汉字返回约 24000B，预算形同虚设；纯 ASCII
- * 下两口径等价，行为不变。
+ * 经 byteOffsetToIndex 换算成字符索引再 slice（字节数直接当字符索引用会让
+ * CJK 文本 3B/字符实得 3x 预算：10000B 预算对两万汉字返回约 24000B）。
  */
 export function enforceOutputBudget(text: string, maxBytes: number): string {
   const totalBytes = Buffer.byteLength(text, 'utf8');
@@ -131,7 +128,7 @@ export interface ConsoleCollector {
 
 /**
  * 建收集器：Console 接内存 sink，一次调用一条目。maxBytes 与 return 值同预算
- * 口径（cr-534：退役独立 2000 字符上限——两套口径是认知税）。
+ * 口径（两套截断口径是认知税）。
  */
 export function createConsoleCollector(maxBytes: number): ConsoleCollector {
   const logs: string[] = [];

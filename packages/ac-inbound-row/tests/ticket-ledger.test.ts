@@ -1,5 +1,5 @@
 // ============================================================
-// ticket-ledger.test.ts —— 任务账 B1（cr-1599）：inbound 行装配账；B2（cr-1600）：dispatch_task 接登记
+// ticket-ledger.test.ts —— 任务账 B1：inbound 行装配账；B2：dispatch_task 接登记
 //
 // 覆盖 superagent-tickets-plan §六 B1 验证目标：账在场而派活路径未改 / 开关
 // 关闭（无文件、RPC disabled）/ 坏文件不阻断启动 / 宿主重启后账面不变；外加
@@ -24,7 +24,7 @@ import { DEFAULT_CUSTODY, normalizeCustody, type CustodyBucket } from '../src/cu
 import { parseInboundConfig } from '../src/config.ts';
 import { createWebuiAdapter } from '../src/webui-adapter.ts';
 
-// cr-1767 落盘写面用例要替换 fs.renameSync：node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用），
+// 落盘写面用例要替换 fs.renameSync：node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用），
 // 展开成普通对象放行——全部导出直通原值，对其余用例零差异。
 vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal<typeof import('node:fs')>()) }));
 
@@ -33,7 +33,7 @@ const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', 
 const TICKETS_FILE = path.join(ROOT, 'meta', 'inbound-tickets.json');
 const RECEPTION_ROWS = { include: ['host-face-client'] };
 const SCOPE = { channel: 'qq', openid: 'u1' };
-/** 全局判定职位块（cr-1899：判定者住 inbound.reception；通道只带入口属性） */
+/** 全局判定职位块（判定者住 inbound.reception；通道只带入口属性） */
 const RECEPTION = { agentId: 'admin' };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -61,7 +61,7 @@ class FakeAdapter implements ChannelAdapter {
 /** fake 邮局：捕获 dispatch_task 的信封 */
 class FakePostOffice implements PostOfficeLike {
   readonly dispatched: Array<Record<string, unknown>> = [];
-  /** 模拟投递失败（cr-1600 投递失败结算用例）：非空即抛 */
+  /** 模拟投递失败（投递失败结算用例）：非空即抛 */
   failWith: string | null = null;
   async dispatch(envelope: unknown): Promise<unknown> {
     if (this.failWith !== null) throw new Error(this.failWith);
@@ -77,19 +77,19 @@ interface Harness {
   po: FakePostOffice;
   /** inbound/tickets RPC 往返（webServer 桩收集的处理器） */
   tickets(p?: unknown): Promise<unknown>;
-  /** webServer 桩的 RPC 表：registerRpc 注册面与 callRpc 调用面共用（与真 webServer 同一张表）；用例据此注入 interaction/reply 应答桩（cr-1709） */
+  /** webServer 桩的 RPC 表：registerRpc 注册面与 callRpc 调用面共用（与真 webServer 同一张表）；用例据此注入 interaction/reply 应答桩 */
   rpc: Map<string, (p: unknown) => unknown>;
   setInbound(over: Record<string, unknown>): void;
-  /** 加 webui 通道（cr-1898）：fake 通道保留，webui 走真适配器 */
+  /** 加 webui 通道：fake 通道保留，webui 走真适配器 */
   setInboundWithWebui(webuiOver?: Record<string, unknown>): void;
-  /** 壳控制面桩（cr-1600 取消协作）：fn = null = 无活壳 / 无编排面（降级路径）；frames 收全部控制帧 */
+  /** 壳控制面桩（取消协作）：fn = null = 无活壳 / 无编排面（降级路径）；frames 收全部控制帧 */
   shell: {
     fn: ((agentId: string, frame: Record<string, unknown>) => Promise<unknown>) | null;
     readonly frames: Array<{ agentId: string; frame: Record<string, unknown> }>;
   };
   /** 服务台桩收到的 session.register 载荷（dispatch_task new 的会话登记面） */
   regs: Array<Record<string, unknown>>;
-  /** 壳状态镜像桩（cr-1613 看护相位扫）：null = 本拍无数据（编排面缺席 / 无订阅） */
+  /** 壳状态镜像桩（看护相位扫）：null = 本拍无数据（编排面缺席 / 无订阅） */
   mirror: { snapshot: Map<string, { conversations: ReadonlyArray<CustodyBucket> }> | null };
   dispose(): Promise<void>;
 }
@@ -109,7 +109,7 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   const po = new FakePostOffice();
   const ctx = new Context();
   const calls = new Map<string, (p: unknown) => unknown>();
-  // 进程内 RPC 桩（cr-1709）：callRpc 与注册面共用一张表、未注册抛 unknown-method——与真
+  // 进程内 RPC 桩：callRpc 与注册面共用一张表、未注册抛 unknown-method——与真
   // webServer.callRpc 同义（inbound 行经它调 interaction/reply，与 WebUI 待答卡同一入口）
   ctx.provide('webServer', {
     registerRpc: (n: string, h: (p: unknown) => unknown) => { calls.set(n, h); },
@@ -128,20 +128,20 @@ async function boot(over: Record<string, unknown> = {}, setup?: (ctx: Context) =
   const setInbound = (o: Record<string, unknown>): void => {
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [{ ...CHANNEL, ...o }] });
   };
-  // webui 通道在场（cr-1898）：与 fake 通道并存（ CHANNEL 仍是 qq 主通道——既有用例零差异）
+  // webui 通道在场：与 fake 通道并存（ CHANNEL 仍是 qq 主通道——既有用例零差异）
   const setInboundWithWebui = (webuiOver: Record<string, unknown> = {}): void => {
     (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', { reception: RECEPTION, channels: [
       { ...CHANNEL },
       { ...CHANNEL, id: 'webui', adapter: 'webui', allowFrom: ['operator'], ...webuiOver },
     ] });
   };
-  // 配置先于行装载（cr-1899：与生产同序——判定职位块在场时行首启；此前「装行后再设配置」
-  // 会让首启 reload 撞上「全局块缺席」的 error，污染日志断言）
+  // 配置先于行装载（与生产同序——判定职位块在场时行首启；反序会让首启 reload 撞上
+  // 「全局块缺席」的 error，污染日志断言）
   setInbound(over);
   const f2 = ctx.plugin(class extends InboundService {
     constructor(c: Context) {
       super(c, {
-        dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter, webui: () => createWebuiAdapter() }, // webui 走真适配器（cr-1898）
+        dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter, webui: () => createWebuiAdapter() }, // webui 走真适配器
         // 服务台桩：session.register 落 meta/sessions/<id>.json（取消协作按它反查目标 Agent）
         desk: {
           async handle(frame) {
@@ -218,7 +218,7 @@ const interaction = (id: string, key = 'conv-a', kind = 'ask_questions') => ({
 });
 
 /**
- * 交互帧面（cr-1709）：壳内 durable-interaction/* 经旁带流 + stream-bridge 投影到宿主观察面
+ * 交互帧面：壳内 durable-interaction/* 经旁带流 + stream-bridge 投影到宿主观察面
  * （post-office/frame-projected）的前端帧——§7.3 的唯一事件源（cordis 事件不出进程）。
  * opened 的 ask_questions 载荷按 stream-bridge interactionWireOf 整形：questions 上提顶层、
  * payload 剥除——与生产帧逐字段同形（改前用例直发宿主 ctx 事件，测的是生产不存在的路径）。
@@ -359,7 +359,7 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
     } finally { await h.dispose(); }
   });
 
-  // 收束词自 cr-1616 全链同拼写、事实链上不并词：循环结果 → 账本 run-end 行的原样入账锁在
+  // 收束词全链同拼写、事实链上不并词：循环结果 → 账本 run-end 行的原样入账锁在
   // ac-shell-conversation 用例，行 → 帧锁在 ac-wire-format 用例——本用例锁行侧。
   it('结局口径：ok ⇔ completed——interrupted / error / max-steps / veto 记 failed 且收束词原样留存；缺席按 error 记 failed → recoverable；再派开新轮', async () => {
     seedFile();
@@ -382,7 +382,7 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('收束词表对拍（cr-1616）：票面词表 ≡ 账本词表（ac-ticket-core 与 ac-ledger-core 零依赖并存，任一处改词另一处没跟上即红）', () => {
+  it('收束词表对拍：票面词表 ≡ 账本词表（ac-ticket-core 与 ac-ledger-core 零依赖并存，任一处改词另一处没跟上即红）', () => {
     expect([...RUN_FINISH_WORDS].sort()).toEqual([...LEDGER_RUN_FINISH_WORDS].sort());
   });
 
@@ -422,7 +422,7 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('interaction：开 → 记在该会话最近的派活（cr-1613：run 收束后仍在）；replied 出账（审批卡答复后不 close）；closed 出账', async () => {
+  it('interaction：开 → 记在该会话最近的派活（run 收束后仍在）；replied 出账（审批卡答复后不 close）；closed 出账', async () => {
     seedFile((t) => t.onRunStarted({ conversationId: 'conv-a', runId: 'r1', ticketId: 'tk-1' }));
     const h = await boot();
     try {
@@ -458,11 +458,11 @@ describe('任务账 B1：持久化与启动恢复（§3.7）', () => {
       runSettled(h2, 'conv-a', 'r1', 'completed');
       const t = ticketOf('tk-1');
       expect(t.status).toBe('done');
-      expect(t.blockers).toEqual([{ interactionId: 'ask-1', requestId: 'qd-1' }]); // 收束不清等人（cr-1613）
+      expect(t.blockers).toEqual([{ interactionId: 'ask-1', requestId: 'qd-1' }]); // 收束不清等人
     } finally { await h2.dispose(); }
   });
 
-  it('对账补结·任务账单边（cr-1622）：派活在飞而已无在飞配对条目，账本已有收束行 → 60s 扫补结局（无回程锚不投信）；读不到 / 词外 = 不猜', async () => {
+  it('对账补结·任务账单边：派活在飞而已无在飞配对条目，账本已有收束行 → 60s 扫补结局（无回程锚不投信）；读不到 / 词外 = 不猜', async () => {
     seedFile((t) => {
       t.onRunStarted({ conversationId: 'conv-a', runId: 'r-ok', ticketId: 'tk-1' });
       t.register({ ticketId: 'tk-1', scope: SCOPE, requestId: 'qd-2', conversationId: 'conv-b', delivery: 'queue' });
@@ -529,7 +529,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1890 前台树读面：list 回执带 reception[]（判定会话索引）+ channels[]（通道索引）；派活条目带执行者 agentId；账停用同样带索引', async () => {
+  it('前台树读面：list 回执带 reception[]（判定会话索引）+ channels[]（通道索引）；派活条目带执行者 agentId；账停用同样带索引', async () => {
     // 注册表里已有派活会话的 meta（dispatch_task new 登记面落的）——执行者由它反查
     fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-a.json'), JSON.stringify({ id: 'conv-a', agentId: 'worker' }), 'utf8');
@@ -538,7 +538,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     try {
       const r = (await h.tickets({})) as { disabled: boolean; reception: Array<Record<string, unknown>>; channels: Array<Record<string, unknown>>; tickets: Ticket[] };
       expect(r.disabled).toBe(false);
-      // 判定会话索引（cr-1899 全局一条）：恒一条 key:'global'；判定者 = 全局块；通道索引只带入口属性
+      // 判定会话索引（全局一条）：恒一条 key:'global'；判定者 = 全局块；通道索引只带入口属性
       const conv = h.svc.status()[0].receptionConversationId as string;
       expect(r.reception).toEqual([{ key: 'global', conversationId: conv, agentId: 'admin' }]);
       expect(r.channels).toEqual([{ id: 'qq', adapter: 'fake', running: true }]);
@@ -557,7 +557,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1899 判定会话索引恒一条（key:global）；登记 origin agent:inbound-global、不带 channel 词形；多用户 / 多通道不增条', async () => {
+  it('判定会话索引恒一条（key:global）；登记 origin agent:inbound-global、不带 channel 词形；多用户 / 多通道不增条', async () => {
     const h = await boot({ allowFrom: ['u1', 'u2'] });
     try {
       h.adapter.onMessage!(MSG({ msgId: 'm-iso' }));
@@ -581,7 +581,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('stop：在飞票 → cancelled、revoked = 在飞派活 requestId、等人出账；幂等；此后帧不再改账；未知票拒', async () => {
+  it('stop：在飞票 → cancelled、revoked = 在飞派活 requestId、等人出账；幂等；停止后帧不改账；未知票拒', async () => {
     seedFile((t) => t.onRunStarted({ conversationId: 'conv-a', runId: 'r1', ticketId: 'tk-1' }));
     const h = await boot();
     try {
@@ -626,12 +626,12 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       const env = h.po.dispatched[poBefore] as { to: string; origin: string; uuid: string; delivery: string; text: string; payload: { meta: Record<string, unknown> } };
       expect(env.to).toBe('admin');
       expect(env.origin).toBe('inbound');
-      expect(env.delivery).toBe('queue'); // cr-1946：判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
+      expect(env.delivery).toBe('queue'); // 判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
       expect(env.uuid).toBe(h.svc.status()[0].receptionConversationId);
       expect(env.text).toContain('【任务重试】');
       expect(env.text).toContain('tk-1');
       expect(env.text).toContain('整理周报');
-      expect(env.text).toContain('conv-a · failed（被中断）'); // cr-1618：收束词按词表标注写明
+      expect(env.text).toContain('conv-a · failed（被中断）'); // 收束词按词表标注写明
       expect(env.payload.meta.inboundRequestId).toBe('qd-1'); // dispatch_task / send_reply 按它取入站来源
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before); // 账面零写入
 
@@ -687,7 +687,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 });
-// ---------------- B2（cr-1600）：dispatch_task 接登记——票走真派活路径 ----------------
+// ---------------- B2：dispatch_task 接登记——票走真派活路径 ----------------
 
 /** 谓词轮询（取消协作的壳侧作废是异步尽力面——帧到达时刻不固定） */
 async function waitUntil(pred: () => boolean, timeoutMs = 3_000, pollMs = 20): Promise<void> {
@@ -732,7 +732,7 @@ describe('任务账 B2：dispatch_task 接登记（§3.0 插入点 / §六 B2）
       const rec = h.svc.pairingOf(out.requestId)!;
       expect(rec.ticketId).toBe(out.ticketId);
       expect(rec.dispatchEnvelopeId).toBe(env.requestId);
-      // 服务台收到的登记含判定会话恒登记（cr-1890）——按会话 id 取派活登记
+      // 服务台收到的登记含判定会话恒登记——按会话 id 取派活登记
       expect(h.regs.find((x) => x.id === out.conversationId)).toMatchObject({ agentId: 'worker', origin: 'agent:admin', channel: 'qq@u1' });
       // worker 收束：run-started 绑 run → run/settled 记 outcome（ok ⇔ stop）
       runStarted(h, out.conversationId, 'run-' + env.requestId, { inboundRequestId: out.requestId, ticketId: out.ticketId });
@@ -889,8 +889,8 @@ describe('任务账 B2：dispatch_task 接登记（§3.0 插入点 / §六 B2）
     } finally { await h.dispose(); }
   });
 });
-describe('任务账 B2：判定输入任务段（§3.4）', () => {
-  it('pending 表之后并入：全量投影（cr-1899——所有入口 / 用户的票一张表，票行带通道标签）、decision 不截断、派活压缩、等人置顶 + 不可续投标注、总量上限；账停用无此段', async () => {
+describe('任务账：判定输入任务段（§3.4）', () => {
+  it('pending 表之后并入：全量投影（所有入口 / 用户的票一张表，票行带通道标签）、decision 不截断、派活压缩、等人置顶 + 不可续投标注、总量上限；账停用无此段', async () => {
     const h = await boot();
     try {
       const inId = await inbound(h, 'm-1', '第一句');
@@ -942,7 +942,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(h.po.dispatched).toHaveLength(before + 1);
       const notice = h.po.dispatched[before] as { text: string; uuid: string; delivery: string; payload: { meta: Record<string, unknown> } };
       expect(notice.uuid).toBe(h.svc.status()[0].receptionConversationId);
-      expect(notice.delivery).toBe('queue'); // cr-1946：判定 run 已收束（判定者 dispatch_task 完终稿），pending 等 send_reply——不再 steer 注入会话上别的 run
+      expect(notice.delivery).toBe('queue'); // 判定 run 已收束（判定者 dispatch_task 完终稿），pending 等 send_reply——steer 会注入会话上别的 run
       expect(notice.text).toContain('【结束通知】');
       expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok → 票面 done（第 1 轮）');
       expect(notice.text).toContain('- 收束态：正常完成');
@@ -955,13 +955,13 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       runSettled(h, b.conversationId, 'r2', 'error', '');
       await sleep(40);
       const notice2 = h.po.dispatched.at(-1) as { text: string };
-      expect(notice2.text).toContain('本派活 failed（运行出错） → 票面 recoverable'); // cr-1618：失败原因按词表标注写明
+      expect(notice2.text).toContain('本派活 failed（运行出错） → 票面 recoverable'); // 失败原因按词表标注写明
       expect(notice2.text).toContain('- 收束态：运行出错');
       expect(notice2.text).toContain('dispatch_task 带 ticket=' + b.ticketId + ' 续投');
     } finally { await h.dispose(); }
   });
 
-  it('结束通知落全局判定会话（cr-1899：发件人各异也同一会话——与任务账三封信同源；cr-1627 的 per-openid 落点退役）；同通道他用户判定条目在飞仍 steer', async () => {
+  it('结束通知落全局判定会话（发件人各异也同一会话——与任务账三封信同源，无 per-openid 落点）；同通道他用户判定条目在飞仍 steer', async () => {
     const h = await boot({ allowFrom: ['u1', 'u2'], digestMode: 'always' });
     try {
       const inId = await inbound(h, 'm-1');
@@ -978,13 +978,13 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       const notice = h.po.dispatched[before] as { text: string; uuid: string; delivery: string };
       expect(notice.text).toContain('【结束通知】');
       expect(notice.uuid).toBe(u1Conv);
-      // cr-1946：判定 run 未在飞（m-1 判定 run 已收束）→ queue；跨源不并批判据仍在（judgeDeliveryOf 循环体），
-      // 本例验证落点；同源在飞 steer 见 service.test cr-1946 用例
+      // 判定 run 未在飞（m-1 判定 run 已收束）→ queue；跨源不并批判据仍在（judgeDeliveryOf 循环体），
+      // 本例验证落点；同源在飞 steer 见 service.test 对应用例
       expect(notice.delivery).toBe('queue');
     } finally { await h.dispose(); }
   });
 
-  it('三封判定信同规则（cr-1899 方案 a）：他通道判定条目在飞时，本通道的结束通知 / 重试信 queue；判定会话空闲时 steer', async () => {
+  it('三封判定信同规则：他通道判定条目在飞时，本通道的结束通知 / 重试信 queue；判定会话空闲时 steer', async () => {
     seedFile();
     const h = await boot({ digestMode: 'always' });
     // 两通道并存且都走通知链路（setInboundWithWebui 的 qq 通道是 digestMode:off——此处直接设）
@@ -1019,7 +1019,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       const retry = h.po.dispatched.at(-1) as { text: string; delivery: string };
       expect(retry.text).toContain('【任务重试】');
       expect(retry.delivery).toBe('queue');
-      // 运营者的判定条目收束（判定会话空闲）→ 同票再重试：cr-1946 起判据 = 判定 run 真在飞（run-started 帧），
+      // 运营者的判定条目收束（判定会话空闲）→ 同票再重试：判据 = 判定 run 真在飞（run-started 帧），
       // 不是「pending 判定条目在场」——此处无 run-started → queue（空闲即起 run，与 steer 同效）
       h.svc['table'].settleRun({ conversationId: webuiEntry.conversationId, runId: 'r-webui', text: '已派' });
       h.svc['table'].bindRun({ conversationId: webuiEntry.conversationId, requestId: webuiEntry.requestId, runId: 'r-webui' });
@@ -1055,7 +1055,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       const letter = h.po.dispatched[before] as { text: string; to: string; uuid: string; delivery: string; payload: { meta: Record<string, unknown> } };
       expect(letter.to).toBe('admin');
       expect(letter.uuid).toBe(h.svc.status()[0].receptionConversationId);
-      expect(letter.delivery).toBe('queue'); // cr-1946：判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
+      expect(letter.delivery).toBe('queue'); // 判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
       expect(letter.text).toContain('【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 tk-1');
       expect(letter.text).toContain('- 任务：整理周报');
       expect(letter.text).toContain('会话 conv-w · failed（被中断） → 票面 recoverable（第 1 轮）');
@@ -1075,9 +1075,9 @@ describe('任务账 B2：结束通知（§3.6）', () => {
 });
 
 
-// ---------------- channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道 ----------------
+// ---------------- channel:webui：WebUI 运营者前台作为虚拟通道 ----------------
 
-describe('channel:webui（cr-1898）：运营者发言经入站链进账——dispatch_task 核心路径不改', () => {
+describe('channel:webui：运营者发言经入站链进账——dispatch_task 核心路径不改', () => {
   it('deliverInbound → 配对登记 + 判定信（带入站锚 + 工具面 meta）；白名单外丢弃；isWebuiReception 只认真判定会话', async () => {
     const h = await boot();
     h.setInboundWithWebui();
@@ -1176,7 +1176,7 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
   });
 });
 
-describe('收束词表批 2（cr-1618）：veto 收束兜底 + 结束通知写明原因', () => {
+describe('收束词表：veto 收束兜底 + 结束通知写明原因', () => {
   it('veto 收束兜底：run 起跑前被拦截不发 run-started——收束帧带驱动信封 id，按它补绑未绑的派活条目；两账当场结算（failed + veto），不等配对超时', async () => {
     const h = await boot();
     try {
@@ -1189,10 +1189,10 @@ describe('收束词表批 2（cr-1618）：veto 收束兜底 + 结束通知写�
       // 无 run-started 帧（veto 不发）；收束帧带 run-end 行投影的 envelopeId
       runSettled(h, a.conversationId, run, 'veto', '本会话起跑前被策略拦截', { envelopeId });
       await sleep(40);
-      // 配对表：补绑 → settled → 拦截说明照发用户（off 直发）→ sent；不再等超时告知
+      // 配对表：补绑 → settled → 拦截说明照发用户（off 直发）→ sent；不等超时告知
       expect(h.svc.pairingOf(a.requestId)).toMatchObject({ runId: run, status: 'sent' });
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: '本会话起跑前被策略拦截', msgRef: 'm-1' }]);
-      // 任务账：run 绑定 + 当场结算 failed（veto）→ recoverable（此前：等配对超时才记「超时」）
+      // 任务账：run 绑定 + 当场结算 failed（veto）→ recoverable（而非等配对超时才记「超时」）
       expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ runId: run, outcome: 'failed', finish: 'veto' });
       expect(ticketOf(a.ticketId!).status).toBe('recoverable');
     } finally { await h.dispose(); }
@@ -1232,7 +1232,7 @@ describe('收束词表批 2（cr-1618）：veto 收束兜底 + 结束通知写�
     } finally { await h.dispose(); }
   });
 
-  it('结束通知写明原因：步数耗尽 → 收束态与任务账行写「步数预算耗尽」（末步旁白非空不再读成正常完成）；同轮其余派活的显式原因（超时）进文案', async () => {
+  it('结束通知写明原因：步数耗尽 → 收束态与任务账行写「步数预算耗尽」（末步旁白非空不读成正常完成）；同轮其余派活的显式原因（超时）进文案', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       const inId = await inbound(h);
@@ -1280,7 +1280,7 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
       });
       expect(h.shell.frames[1]).toMatchObject({ agentId: 'worker', frame: { ctrl: 'admin', op: 'run-state' } });
       expect(h.shell.frames[2]).toMatchObject({ agentId: 'worker', frame: { ctrl: 'interrupt', conversationId: a.conversationId } });
-      // 迟到收束帧：两账零动作、零回发；判定输入里派活不再在飞
+      // 迟到收束帧：两账零动作、零回发；判定输入里派活已非在飞
       const snap = fs.readFileSync(TICKETS_FILE, 'utf8');
       runSettled(h, a.conversationId, 'run-b', 'completed', '迟到的结果');
       await sleep(30);
@@ -1362,7 +1362,7 @@ describe('任务账 B2：取消协作（§3.2）与挂起交互 FIFO', () => {
   });
 });
 
-// ---------------- B3（cr-1601）：强度 Gate——bot 作者只登记 observed 票、不起判定 run ----------------
+// ---------------- B3：强度 Gate——bot 作者只登记 observed 票、不起判定 run ----------------
 
 describe('任务账 B3：强度 Gate（§二处理序 / §六 B3）', () => {
   it('bot 作者的 IM 消息只产生 observed ticket：无判定投递、无配对条目、不进合并缓冲；票面记来源与所见', async () => {
@@ -1483,7 +1483,7 @@ async function firstTicketId(h: Harness): Promise<string> {
   return t.ticketId;
 }
 
-// ---------------- B6（cr-1602）：线程键——同线程键的后续事件直通所属票，不触发判定 run ----------------
+// ---------------- B6：线程键——同线程键的后续事件直通所属票，不触发判定 run ----------------
 
 /** 线程票播种：带线程键的入站 → 判定 dispatchNew（票继承线程键）；返回首派与入站键 */
 async function seedThreadTicket(h: Harness, thread = 'pr-42'): Promise<{ a: DispatchOut; inId: string }> {
@@ -1657,14 +1657,14 @@ describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
   });
 });
 
-// ---------------- B4（cr-1603）：看护——循环 / 预算走帧面，停滞走定时扫（对账补结之后才判） ----------------
+// ---------------- B4：看护——循环 / 预算走帧面，停滞走定时扫（对账补结之后才判） ----------------
 
 /** tool/result 帧（宿主观察面；载荷 = step/tool-call-result 行投影：conversationId / run / name / arguments / result） */
 function toolResult(h: Harness, conversationId: string, run: string, result: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
   h.ctx.emit('post-office/frame-projected', { agentId: 'worker', frame: { type: 'tool/result', data: { args: [{ conversationId, run, toolCallId: 'tc', result, ...extra }] } } });
 }
 
-/** 壳状态镜像桩（cr-1613 看护相位扫）：worker 壳一个会话桶（queue / pending 缺省为空） */
+/** 壳状态镜像桩（看护相位扫）：worker 壳一个会话桶（queue / pending 缺省为空） */
 const mirrorOf = (conversationId: string, bucket: Partial<Omit<CustodyBucket, 'conversationId'>> = {}): Harness['mirror']['snapshot'] =>
   new Map([['worker', { conversations: [{ conversationId, queue: [], pending: [], ...bucket }] }]]);
 
@@ -1711,7 +1711,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       const letter = envelopeAt(h, before + 1);
       expect(letter.to).toBe('admin');
       expect(letter.uuid).toBe(h.svc.status()[0].receptionConversationId);
-      expect(letter.delivery).toBe('queue'); // cr-1946：判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
+      expect(letter.delivery).toBe('queue'); // 判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
       expect(letter.text).toContain('【任务看护】需要你注意：票 ' + a.ticketId + '（修 bug）疑似循环——同一错误重复 3 次：ENOENT: no such file');
       expect(letter.text).toContain('- 派活：' + a.requestId + ' · 会话 ' + a.conversationId + ' · run run-1 · 第 1 轮');
       expect(letter.text).toContain('dispatch_task{continue, delivery:"steer", ticket:' + a.ticketId + '}');
@@ -1721,7 +1721,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       // 判定输入任务段标注介入次数
       await inbound(h, 'm-2', '怎么样了');
       expect(envelopeAt(h, h.po.dispatched.length - 1).text).toContain('· 看护已介入 2 次 ·');
-      // 三级（cr-1612）：只通知不撤回——判定会话收升级信（写明未自动撤回），票不落 cancelled、run 不中断
+      // 三级：只通知不撤回——判定会话收升级信（写明未自动撤回），票不落 cancelled、run 不中断
       const beforeThird = h.po.dispatched.length;
       fail(); fail(); fail();
       await sleep(40);
@@ -1747,7 +1747,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       expect(ticketOf(a.ticketId!).status).toBe('cancelled');
       expect(h.svc.pairingOf(a.requestId)?.status).toBe('cancelled');
       await waitUntil(() => h.shell.frames.some((f) => f.frame.ctrl === 'interrupt'));
-      // 撤回后帧不再介入
+      // 撤回后帧不介入
       fail(); fail(); fail();
       await sleep(20);
       expect(ticketOf(a.ticketId!).interventions).toHaveLength(4);
@@ -1781,7 +1781,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       expect(h.po.dispatched).toHaveLength(before + 2);
       expect(envelopeAt(h, before + 1).text).toContain('疑似循环——同一步骤（grep）连续重复 3 次');
       expect(ticketOf(a.ticketId!).interventions.map((i) => [i.level, i.kind])).toEqual([['nudge', 'loop'], ['escalate', 'loop']]);
-      // run 收束 → 计数释放、帧不再归属（已非在飞）
+      // run 收束 → 计数释放、帧不归属（已非在飞）
       runSettled(h, a.conversationId, 'run-1', 'completed', '完成');
       await sleep(40);
       for (let i = 0; i < 6; i++) toolResult(h, a.conversationId, 'run-1', { ok: false, error: 'boom' });
@@ -1791,7 +1791,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('预算（cr-1608）：缺省不限——用量再大也不判越线不介入；显式阈值只登记越线（不投信、不终止）；用量记账照旧', async () => {
+  it('预算：缺省不限——用量再大也不判越线不介入；显式阈值只登记越线（不投信、不终止）；用量记账照旧', async () => {
     // 缺省（未配置 budgetTokens）→ 0 = 不限：累计用量超旧缺省 200 万也零记录、零信封
     const d = await boot();
     try {
@@ -1815,7 +1815,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       runStarted(h, a.conversationId, 'run-2', { inboundRequestId: b.requestId, ticketId: a.ticketId });
       runSettled(h, a.conversationId, 'run-2', 'completed', 'v2', { usage: { prompt: 1, completion: 200, promptAccumulated: 300, totalAccumulated: 500, steps: 2 } });
       await sleep(40);
-      expect(custodyLetters(h)).toEqual([]); // 关键：越线不再投判定会话（不 steer）
+      expect(custodyLetters(h)).toEqual([]); // 关键：越线不投判定会话（不 steer）
       expect(ticketOf(a.ticketId!).status).not.toBe('cancelled'); // 不终止 run / 不 cancel（本票可正常收束为 done）
       expect(ticketOf(a.ticketId!).interventions).toEqual([
         expect.objectContaining({ level: 'escalate', kind: 'budget', round: 2, detail: '累计用量 1500 tokens 超阈值 1000（跨轮累计，仅观测）' }),
@@ -1830,7 +1830,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       runSettled(h, a.conversationId, 'run-4', 'completed', 'v4', { usage: { prompt: 1, completion: 100, promptAccumulated: 500, steps: 2 } });
       await sleep(40);
       expect(h.svc['tickets']!.ticketUsage(a.ticketId!)).toBe(2100);
-      h.svc['sweepExpired'](); // run-3 的收束帧丢了 → 对账补结（cr-1622）
+      h.svc['sweepExpired'](); // run-3 的收束帧丢了 → 对账补结
       await sleep(40);
       expect(h.svc.pairingOf(c.requestId)?.status).toBe('sent'); // 连回程一起办（off 档直发）
       await sleep(40);
@@ -1840,7 +1840,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·丢帧先补结（cr-1622）：镜像报 thinking 超时但账本已有收束切片 → 对账补结（含 usage）连回程一起办，零看护介入、零看护信、不误 cancel', async () => {
+  it('相位扫·丢帧先补结：镜像报 thinking 超时但账本已有收束切片 → 对账补结（含 usage）连回程一起办，零看护介入、零看护信、不误 cancel', async () => {
     const h = await boot({ custody: { thinkingMs: 1 } });
     try {
       const { a } = await seedInFlight(h);
@@ -1851,17 +1851,17 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       await sleep(20);
       expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'ok', finish: 'completed', usage: { promptAccumulated: 100, completion: 50, steps: 2 } });
       expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done', interventions: [] });
-      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'sent' }); // 回程照办（off 档直发）——不再等配对超时
+      expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'sent' }); // 回程照办（off 档直发）——不等配对超时
       expect(h.adapter.sent).toEqual([{ to: 'u1', text: 'x', msgRef: 'm-1' }]);
       expect(h.po.dispatched).toHaveLength(before);
       expect(h.shell.frames).toHaveLength(0);
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·按相位判（cr-1613）：acting 再久不判、无相位不判、等人不判；thinking 超时 → nudge → 冷却内不连跳 → escalate → 三级只通知不撤回', async () => {
-    // cr-1766：thinkingMs 同时是「介入冷却」时长（sweepPhases：距上次介入不足阈值不再介入）——
+  it('相位扫·按相位判：acting 再久不判、无相位不判、等人不判；thinking 超时 → nudge → 冷却内不连跳 → escalate → 三级只通知不撤回', async () => {
+    // thinkingMs 同时是「介入冷却」时长（sweepPhases：距上次介入不足阈值不介入）——
     // 取 200 让冷却远宽于 sleep 对齐误差；nudge 触发靠 since 预设 600s 前不受阈值大小影响。
-    // 此前 50ms 时「冷却内再扫」与 nudge 相距 30+20=50 恰撞边界，全量并发下必偶发误 escalate。
+    // 取 50ms 时「冷却内再扫」与 nudge 相距 30+20=50 恰撞边界，全量并发下必偶发误 escalate。
     const h = await boot({ custody: { thinkingMs: 200, queuedMs: 50 } });
     try {
       const { a } = await seedInFlight(h);
@@ -1902,7 +1902,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       await sleep(30);
       expect(h.po.dispatched).toHaveLength(before + 2);
       expect(envelopeAt(h, before + 1).text).toContain('疑似停滞——模型调用 ');
-      // 再冷却过后 → 三级（cr-1612）：只通知不撤回
+      // 再冷却过后 → 三级：只通知不撤回
       await sleep(230);
       h.svc['sweepExpired']();
       await sleep(30);
@@ -1916,7 +1916,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·无镜像不判（cr-1613）：编排面缺席 / 本拍无数据 / 镜像无该壳 = 未知——宁漏不误', async () => {
+  it('相位扫·无镜像不判：编排面缺席 / 本拍无数据 / 镜像无该壳 = 未知——宁漏不误', async () => {
     const h = await boot({ custody: { thinkingMs: 1 } });
     try {
       const { a } = await seedInFlight(h);
@@ -1932,7 +1932,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·排队超时（cr-1613）：派活已投 run 未起、会话桶有排队 → 直升判定会话（nudge 位越级）；无桶内排队不判', async () => {
+  it('相位扫·排队超时：派活已投 run 未起、会话桶有排队 → 直升判定会话（nudge 位越级）；无桶内排队不判', async () => {
     const h = await boot({ custody: { queuedMs: 50 } });
     try {
       const { a } = await seedInFlight(h, { bind: false });
@@ -1956,7 +1956,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('相位扫·壳报 run 不在飞而账面未收束（cr-1613）：连续两拍才成立（镜像滞后一拍，宁漏不误）——账本有收束切片的已由对账补结（不介入），无的才介入', async () => {
+  it('相位扫·壳报 run 不在飞而账面未收束：连续两拍才成立（镜像滞后一拍，宁漏不误）——账本有收束切片的已由对账补结（不介入），无的才介入', async () => {
     // 分支一：首拍只记首见；账本随后落了 run-end 行（丢帧）→ 第二拍先补结局，不介入
     const h = await boot({ custody: { thinkingMs: 1 } });
     try {
@@ -2006,10 +2006,10 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('单检测关闭：loopRepeats=0 只关循环（相位照扫）；配置归一（非法回缺省、0 = 关、未配置 = 全缺省、旧键 stallMs 不再识别）', async () => {
+  it('单检测关闭：loopRepeats=0 只关循环（相位照扫）；配置归一（非法回缺省、0 = 关、未配置 = 全缺省、stallMs 不是已知键）', async () => {
     expect(normalizeCustody(undefined)).toEqual(DEFAULT_CUSTODY);
     expect(normalizeCustody({ loopRepeats: -3, budgetTokens: 'x', thinkingMs: 1200.7, queuedMs: -1, enabled: 'no' })).toEqual({ enabled: true, loopRepeats: 0, budgetTokens: 0, thinkingMs: 1200, queuedMs: 0 });
-    expect(normalizeCustody({ stallMs: 5 })).toEqual(DEFAULT_CUSTODY); // 账本写入时长判据退役（cr-1613）
+    expect(normalizeCustody({ stallMs: 5 })).toEqual(DEFAULT_CUSTODY); // stallMs 不是已知键 → 归缺省
     const cfg = parseInboundConfig({ reception: RECEPTION, channels: [{ ...CHANNEL, id: 'qq', custody: { budgetTokens: 0 } }] }).channels[0];
     expect(cfg.custody).toEqual({ enabled: true, loopRepeats: 3, budgetTokens: 0, thinkingMs: 600_000, queuedMs: 600_000 });
     expect(parseInboundConfig({ reception: RECEPTION, channels: [{ ...CHANNEL, id: 'qq' }] }).channels[0].custody).toBeUndefined();
@@ -2029,9 +2029,9 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
   });
 });
 
-// ---------------- 配对表对账补结（cr-1622）：帧是通知不是账本——收束帧丢失的条目按账本收束切片重放 ----------------
+// ---------------- 配对表对账补结：帧是通知不是账本——收束帧丢失的条目按账本收束切片重放 ----------------
 
-describe('配对表对账补结（cr-1622）', () => {
+describe('配对表对账补结', () => {
   it('已绑 run 只丢收束帧（off 档）：按账本切片重放——配对条目 sent、终稿回发用户、票 done（含 usage）；不等配对超时', async () => {
     const h = await boot();
     try {
@@ -2049,7 +2049,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('always 档：对账补结走结束通知——判定会话收【结束通知】带任务账行（一次收束恒一封）+ 投递态（cr-1944：切片带 submission / deliverable，已提交不被补结成「未调 submit」），条目 settled + 通知在飞锚', async () => {
+  it('always 档：对账补结走结束通知——判定会话收【结束通知】带任务账行（一次收束恒一封）+ 投递态（切片带 submission / deliverable，已提交不被补结成「未调 submit」），条目 settled + 通知在飞锚', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       const { a } = await seedInFlight(h);
@@ -2071,7 +2071,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('对账补结的投递态（cr-1944）：切片有契约无提交 → 「未调 submit」保留；切片无契约 → 不标注（与实时帧同判）', async () => {
+  it('对账补结的投递态：切片有契约无提交 → 「未调 submit」保留；切片无契约 → 不标注（与实时帧同判）', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       const { a } = await seedInFlight(h);
@@ -2133,7 +2133,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('无在飞配对条目的任务账派活（条目已超时）：补结局 + 投【任务收束】信——结果此前没人办过', async () => {
+  it('无在飞配对条目的任务账派活（条目已超时）：补结局 + 投【任务收束】信——结果无人办过', async () => {
     const h = await boot();
     try {
       const { a } = await seedInFlight(h);
@@ -2162,7 +2162,7 @@ describe('配对表对账补结（cr-1622）', () => {
       const before = h.po.dispatched.length;
       h.svc['sweepExpired']();
       await sleep(40);
-      expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done' }); // 票面不再卡 working / 不可续投
+      expect(ticketOf(a.ticketId!)).toMatchObject({ status: 'done' }); // 票面不卡 working / 不可续投
       expect(h.po.dispatched).toHaveLength(before);
       expect(h.adapter.sent).toHaveLength(0);
     } finally { await h.dispose(); }
@@ -2200,7 +2200,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('异常收束无正文：对账补结照发可读失败文案（cr-1422 口径），不静默标记 sent', async () => {
+  it('异常收束无正文：对账补结照发可读失败文案，不静默标记 sent', async () => {
     const h = await boot();
     try {
       const { a } = await seedInFlight(h);
@@ -2213,7 +2213,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('判定 run 起跑 / 收束两帧都丢（cr-1623）：判定信封 id 落条目——对账按信封 id 结构命中，判定直答回发用户；不等判定超时告知', async () => {
+  it('判定 run 起跑 / 收束两帧都丢：判定信封 id 落条目——对账按信封 id 结构命中，判定直答回发用户；不等判定超时告知', async () => {
     const h = await boot();
     try {
       const inId = await inbound(h, 'm-1', '今天天气怎么样');
@@ -2230,7 +2230,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('合并批两帧都丢（cr-1623）：一批 N 条落同一个判定信封 id——对账一次补绑整批并收口（归宿与帧路径逐字一致：主条目 sent、其余 settled、终稿只回发一次）', async () => {
+  it('合并批两帧都丢：一批 N 条落同一个判定信封 id——对账一次补绑整批并收口（归宿与帧路径逐字一致：主条目 sent、其余 settled、终稿只回发一次）', async () => {
     const h = await boot({ mergeWindowMs: 40 });
     try {
       const first = await inbound(h, 'm-1', '帮我查一下天气');
@@ -2246,8 +2246,8 @@ describe('配对表对账补结（cr-1622）', () => {
       const before = h.adapter.sent.length;
       h.svc['sweepExpired']();
       await sleep(40);
-      // 批次收口是既有语义（cr-1455：settleRun 批次收口只标 settled、不各自发送——N 条消息一个答复，
-      // 不发 N 遍；非主条目留在 settled 等通知链路兜底）。对账重放与帧路径同形，此处断言的就是它
+      // 批次收口语义：settleRun 批次收口只标 settled、不各自发送——N 条消息一个答复，
+      // 不发 N 遍；非主条目留在 settled 等通知链路兜底。对账重放与帧路径同形，此处断言的就是它
       expect(h.svc.pairingOf(first)).toMatchObject({ status: 'sent', runId: 'jr-batch' });
       expect(h.svc.pairingOf('qqb-m-2')).toMatchObject({ status: 'settled', runId: 'jr-batch' });
       expect(h.adapter.sent).toHaveLength(before + 1); // 同一终稿：只回发一次
@@ -2255,7 +2255,7 @@ describe('配对表对账补结（cr-1622）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('通知 / 重试 run 的收束帧丢失不误补（cr-1623）：它们带的 inboundRequestId 指向终态条目——对账只认在飞条目，零重复出向', async () => {
+  it('通知 / 重试 run 的收束帧丢失不误补：它们带的 inboundRequestId 指向终态条目——对账只认在飞条目，零重复出向', async () => {
     const h = await boot();
     try {
       const { a } = await seedInFlight(h);
@@ -2273,10 +2273,10 @@ describe('配对表对账补结（cr-1622）', () => {
   });
 });
 
-// cr-1767：两账落盘写面撞 Windows 瞬时占用（rename EACCES/EBUSY/EPERM——杀毒 / 索引器短暂锁目标
-// 文件，并发 / 高负载下偶发；本机实测 EPERM）→ 有界退避重试；耗尽 / 非瞬时错 → 告警、内存态照走（P8）。
+// 两账落盘写面撞 Windows 瞬时占用（rename EACCES/EBUSY/EPERM——杀毒 / 索引器短暂锁目标
+// 文件，并发 / 高负载下偶发）→ 有界退避重试；耗尽 / 非瞬时错 → 告警、内存态照走。
 // node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用）——直接赋值替换 renameSync，afterEach 还原。
-describe('落盘写面：Windows 瞬时占用有界重试（cr-1767）', () => {
+describe('落盘写面：Windows 瞬时占用有界重试', () => {
   const realRename = fs.renameSync;
   const PAIRINGS_FILE = path.join(ROOT, 'meta', 'inbound-pairings.json');
   interface RenameLock { remaining: number; calls: number }
@@ -2314,7 +2314,7 @@ describe('落盘写面：Windows 瞬时占用有界重试（cr-1767）', () => {
       expect(tk.calls).toBe(4); // 撞 3 次 + 第 4 次成功
       expect(pair.calls).toBe(3); // 撞 2 次 + 第 3 次成功
       expect(dispatchOf(ticketOf('tk-1'), 'qd-1').runId).toBe('r1');
-      // cr-1796 起落盘形态为 { records, seqs }（fromJSON 兼容读旧数组）
+      // 落盘形态为 { records, seqs }（fromJSON 兼容读旧数组）
       const pairDisk = JSON.parse(fs.readFileSync(PAIRINGS_FILE, 'utf8')) as { records: Array<{ requestId: string; runId?: string }> };
       expect(pairDisk.records.find((r) => r.requestId === 'qd-1')?.runId).toBe('r1');
       expect(errors).toEqual([]);

@@ -1,5 +1,5 @@
 // ============================================================
-// migrate-sessions-v2.test.ts —— M-B cr-1271 迁移工具锁定：
+// migrate-sessions-v2.test.ts —— 迁移工具（scripts/migrate-sessions-v2.mjs）锁定：
 //   多代夹具（v0 无标注 / 纯 v1 / 过渡态）全量迁移对拍 + staging 原子
 //   换名（journal/subcalls 转 .migrated 防双计）+ 幂等重入（v2 头跳过 /
 //   中断残留补归档）+ --dry 零写入 + --agent/--conv 过滤 + 崩溃孤儿跳过。
@@ -26,7 +26,7 @@ function run(...args: string[]): string {
   return execFileSync('node', [SCRIPT, ROOT, ...args], { encoding: 'utf-8' });
 }
 
-/** 纯 v1 会话夹具（M-A pureV1 同构：入站 + 单步 run + 注入 + 收束） */
+/** 纯 v1 会话夹具（与 session-chain.test 的 pureV1 同构：入站 + 单步 run + 注入 + 收束） */
 function writePureV1(domain: string, convId: string, opts: { v0?: boolean; bare?: boolean; torn?: boolean } = {}): string {
   const dir = path.join(ROOT, 'agents', domain, 'sessions', convId);
   fs.mkdirSync(path.join(dir, 'journal'), { recursive: true });
@@ -37,7 +37,7 @@ function writePureV1(domain: string, convId: string, opts: { v0?: boolean; bare?
     JSON.stringify({ role: 'agent', content: '问个问题', message_id: 'm-1', timestamp: T0, agent_id: 'user', requestId: 'send-1', seq: 1 }),
     JSON.stringify({ role: 'agent', content: '终稿答案', message_id: 'm-2', timestamp: T0 + 30_000, agent_id: domain, requestId: 'send-1', run: RUN, runMs: 30_000, seq: 5 }),
   ];
-  if (opts.bare) rows.push(JSON.stringify({ role: 'agent', content: '裸行', agent_id: domain })); // cr-978 缺 message_id/timestamp
+  if (opts.bare) rows.push(JSON.stringify({ role: 'agent', content: '裸行', agent_id: domain })); // 裸行：缺 message_id/timestamp
   if (opts.torn) rows.push('{"role":"agent","content":"撕裂'); // 坏行（readLedger 滤）
   fs.writeFileSync(path.join(dir, 'messages.jsonl'), rows.join('\n') + '\n', 'utf-8');
   fs.writeFileSync(path.join(dir, 'journal/partials.jsonl'), [
@@ -52,7 +52,7 @@ function writePureV1(domain: string, convId: string, opts: { v0?: boolean; bare?
 beforeEach(() => { fs.mkdirSync(ROOT, { recursive: true }); });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('M-B 多代夹具全量迁移', () => {
+describe('多代夹具全量迁移', () => {
   it('纯 v1：v2 头 + 注入锚回填 + journal/subcalls 转 .migrated + 零双计', () => {
     const dir = writePureV1('alpha', 'conv-1');
     const out = run();
@@ -61,7 +61,7 @@ describe('M-B 多代夹具全量迁移', () => {
     expect(header?.version).toBe(2);
     expect(header?.migratedFrom).toBe(1);
     expect(header?.migrated).toBe(true); // 旧头附加键继承
-    // journal 转挂（防双计——v2 头 + journal 原名同场会双计）
+    // journal 转挂（防双计——v2 头与未转挂的 journal/partials.jsonl 同场会双计）
     expect(fs.existsSync(path.join(dir, 'journal/partials.jsonl'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'journal/partials.jsonl.migrated'))).toBe(true);
     const facts = domainFactsOf('alpha', 2, rows, readJournal(dir), []);
@@ -88,10 +88,10 @@ describe('M-B 多代夹具全量迁移', () => {
     }
   });
 
-  it('cr-978 裸行：缺 message_id 迁后落空串（note 计数）；撕裂行两侧读面均滤', () => {
+  it('裸行：缺 message_id 迁后落空串（note 计数）；撕裂行两侧读面均滤', () => {
     const dir = writePureV1('alpha', 'conv-bare', { bare: true, torn: true });
     const out = run();
-    expect(out).toContain('1 行缺 message_id（cr-978 裸行——迁后落空串）');
+    expect(out).toContain('1 行缺 message_id（裸行——迁后落空串）');
     const { rows } = readLedger(dir);
     const bare = rows.filter((r) => r.content === '裸行');
     expect(bare).toHaveLength(1);
@@ -100,7 +100,7 @@ describe('M-B 多代夹具全量迁移', () => {
   });
 });
 
-describe('M-B 幂等重入与残留', () => {
+describe('幂等重入与残留', () => {
   it('v2 头跳过：重跑零变化；--dry 零写入', () => {
     writePureV1('alpha', 'conv-1');
     run();
@@ -120,12 +120,12 @@ describe('M-B 幂等重入与残留', () => {
     expect(fs.existsSync(path.join(dirB, 'journal/partials.jsonl'))).toBe(true); // journal 未动
   });
 
-  it('中断残留：v2 头 + journal 原名在场 → 补转 .migrated 后报告', () => {
+  it('中断残留：v2 头 + journal/partials.jsonl 未转挂 → 补转 .migrated 后报告', () => {
     const dir = writePureV1('alpha', 'conv-1');
     run();
-    // 人为复原中断态：journal 从 .migrated 改回原名（模拟换名后、转挂前崩溃）
+    // 人为复原中断态：journal 从 .migrated 改回 partials.jsonl（模拟转挂前崩溃）
     fs.renameSync(path.join(dir, 'journal/partials.jsonl.migrated'), path.join(dir, 'journal/partials.jsonl'));
-    const { rows } = readLedger(dir); // v2 头 + journal 原名 = 双计现场
+    const { rows } = readLedger(dir); // v2 头 + 未转挂的 journal = 双计现场
     const doubled = domainFactsOf('alpha', 2, rows, readJournal(dir), []);
     expect(doubled.runs.get(RUN)!.events.filter((e) => e.kind === 'inject')).toHaveLength(2); // 双计证据
     const out = run();
@@ -153,7 +153,7 @@ describe('M-B 幂等重入与残留', () => {
   });
 });
 
-describe('M-B 过滤与子域', () => {
+describe('过滤与子域', () => {
   it('--agent glob：直属域与 children 子域；--conv 子串', () => {
     writePureV1('alpha', 'conv-1');
     writePureV1('beta', 'conv-2');

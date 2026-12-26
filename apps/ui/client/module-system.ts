@@ -1,6 +1,6 @@
 // ============================================================
-// module-system.ts —— 浏览器模块运行时 ClientModuleSystem（cr-929 切片①；
-// docs/design/webui/webui-v3.md §4.4）
+// module-system.ts —— 浏览器模块运行时 ClientModuleSystem
+//（正本 docs/design/webui/webui-v3.md §4.4）
 //
 // lazy CJS 模块表，Node 内部 ESM loader 的浏览器对位物：
 //   import 'X' / require('X')
@@ -12,8 +12,8 @@
 // 分工：①管单例、②管惰性、③管到达、④管物化。装载序无需外部编排：
 // wire 行序 = 宿主 inject 拓扑序，消费行物化时其依赖行已进 memo。
 // 同步 require 无装载支（③）——未注册的 wire 行 require 即 throw（防绕过）。
-// cr-1642：跨行共享一律经种子（<pkg>/client/api——提供方在 exports 声明），
-// 行 bundle 不再导出深路径面；深路径 → 行归一支退役。
+// 跨行共享一律经种子（<pkg>/client/api——提供方在 exports 声明）；
+// 行 bundle 不导出深路径面。
 //
 // window.__ModuleLoader__ = 本系统的装载协议面（load({id, factory})——
 // 非安全边界，§4.4 定界：安全边界 = isolated 档 + 资产 realpath 囚笼）。
@@ -30,7 +30,7 @@ export interface FactoryRegistration {
 export type ScriptLoader = (url: string) => Promise<void>;
 
 export interface ClientModuleSystemOptions {
-  /** 种子词表（词 → 壳活实例——skeletonModuleHost 同源） */
+  /** 种子词表（词 → 壳活实例） */
   seeds: Record<string, unknown>;
   /** wire 行查询（装载支 ③ 的行寻址） */
   rowOf: (id: string) => WireRow | undefined;
@@ -41,12 +41,12 @@ export interface ClientModuleSystemOptions {
   onError?: (error: unknown) => void;
 }
 
-/** ESM 命名空间标注（CJS interop 协议面——crash-hardening 批）：模块表
+/** ESM 命名空间标注（CJS interop 协议面）：模块表
  *  值（种子/深导出/memo）是 ESM 命名空间（import * 形），但规范命名空间
  *  不带 __esModule 旗标；rollup CJS 产物的默认导入解包依赖它
  *  （_interopDefault: e => e.__esModule ? e : { default: e }）。缺旗标 =
- *  命名空间整体被当作 default → 跨包 .vue 组件静默空渲染（2026-11-07
- *  会话面板空白事故根因的协议半边——另半边是构建器 interop:'auto'）。
+ *  命名空间整体被当作 default → 跨包 .vue 组件静默空渲染
+ *  （协议半边——另半边是构建器 interop:'auto'）。
  *  冻结命名空间（rollup 生产构建 Object.freeze 产物——vitest 态不冻结，
  *  真机才踩）：不可加旗标 → 可写浅拷贝替身（可枚举导出面全量复制 +
  *  旗标）；替身经 WeakMap 记忆——require 恒等性（module 单例契约）保持）。 */

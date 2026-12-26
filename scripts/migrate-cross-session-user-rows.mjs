@@ -1,8 +1,8 @@
 // ============================================================
-// migrate-cross-session-user-rows.mjs —— cr-1484 存量迁移（幂等）：
+// migrate-cross-session-user-rows.mjs —— 存量迁移（幂等）：
 // user 域孤儿投递行补写 sender 域出站行。
 //
-// 病灶：cr-1344 退役了 agent→user 出站行，跨会话发起（quant~quant 定时
+// 病灶：agent→user 出站行不落 sender 域，跨会话发起（quant~quant 定时
 // 作业向 user mid-run 通报一类）的投递行只落 user 域——sender 域缺席 =
 // 目标桶 LLM 回放（historyMessagesFor 单域读 agent 域）对这条消息永久
 // 失明，下一轮回复丢失上文。
@@ -57,12 +57,12 @@ try { convs = fs.readdirSync(userSessions, { withFileTypes: true }).filter((e) =
 let migrated = 0;
 let skipped = 0;
 for (const conv of convs) {
-  // cr-1485 统一契约：键形不再限制（pair 键 a~user 与 singles uuid 桶同判——
-  // 投递行是「发送方域出站行 + 接收方域入站行」双写，uuid 桶的 singles
-  // 对话同款）。判据只按行面：agent 行 + delivered:true + 无 run 键
-  //（postReply 终稿带 run，sender 域已有同键 settle 行，不入）+ sender 域
-  // 同 requestId 缺席 → 补写。timer 直投的机制信是 context 行、user 域
-  // 无 t- 前缀行（timer 唤醒目标是 agent），天然不在候选。
+  // 统一契约：键形不限（pair 键 a~user 与 singles uuid 桶同判——投递行是
+  // 「发送方域出站行 + 接收方域入站行」双写，uuid 桶的 singles 对话同款）。
+  // 判据只按行面：agent 行 + delivered:true + 无 run 键（postReply 终稿带
+  // run，sender 域已有同键 settle 行，不入）+ sender 域同 requestId 缺席
+  // → 补写。timer 直投的机制信是 context 行、user 域无 t- 前缀行（timer
+  // 唤醒目标是 agent），天然不在候选。
   const userFile = path.join(userSessions, conv, 'messages.jsonl');
   for (const r of readRows(userFile)) {
     // msg3 型判定：agent 行 + sender 归属（agent_id 非空非 user）+ 投递标记
@@ -72,7 +72,7 @@ for (const conv of convs) {
     if (r.delivered !== true) continue;
     if (typeof r.run === 'string' && r.run !== '') continue;
     // timer 直投机制信（req 前缀 t-，timers-row 经 po.dispatch 直投——不经
-    // deliver 落账面，无「发送方域出站行」语义；cr-1438 另有委托账记账）
+    // deliver 落账面，无「发送方域出站行」语义；另有委托账记账）
     if (typeof r.requestId === 'string' && r.requestId.startsWith('t-')) continue;
     const sender = r.agent_id;
     const senderFile = path.join(root, 'agents', sender, 'sessions', conv, 'messages.jsonl');

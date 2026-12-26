@@ -1,5 +1,5 @@
 // ============================================================
-// ac-agents/tests/settings-of.test.ts —— M24 A1 全局默认层合成口
+// ac-agents/tests/settings-of.test.ts —— 全局默认层合成口
 //   · settingsOf 合并语义：对象递归 / 数组整体替换 / 差异层键优先
 //   · 预设 / 未知 id：回落全局层
 //   · get() 保持差异层原样
@@ -42,7 +42,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('AgentsService.settingsOf（M24 A1）', () => {
+describe('AgentsService.settingsOf', () => {
   it('合并语义：对象递归 / 数组整体替换 / 差异层键优先；未给 name = 全图合并', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.config.set('settings', {
@@ -117,9 +117,9 @@ describe('AgentsService.settingsOf（M24 A1）', () => {
     expect(ctx.agents.settingsOf('a', 'memory')).toEqual({});
   });
 
-  // cr-1811：第三参 conversationId = 工作区层（cr-1803 立、本口接入）——与壳
-  // AgentsShim.settingsOf / 读取器 unit 同序（全局打底 → W 覆盖 → Agent 覆盖）。
-  it('cr-1811 工作区层：第三参 conversationId → 全局 ∪ W ∪ Agent；不传 / 未挂载 = 两层行为不变', async () => {
+  // 第三参 conversationId = 工作区层——与壳 AgentsShim.settingsOf / 读取器 unit
+  // 同序（全局打底 → W 覆盖 → Agent 覆盖）。
+  it('工作区层：第三参 conversationId → 全局 ∪ W ∪ Agent；不传 / 未挂载 = 两层行为不变', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.provide('workspace', {
       conversationSettings: (cid: string) => (cid === 'conv-w' ? { memory: { maxTokens: 9000 }, persona: { tags: ['w'] } } : undefined),
@@ -130,7 +130,7 @@ describe('AgentsService.settingsOf（M24 A1）', () => {
     expect(ctx.agents.settingsOf('a', 'memory', 'conv-w')).toEqual({ maxTokens: 9000 });
     // Agent 压过 W；W 独有键与 Agent 层合并（对象递归）
     expect(ctx.agents.settingsOf('a', 'persona', 'conv-w')).toEqual({ text: 'Agent 覆盖', tags: ['w'] });
-    // 不传 / 未挂载 = cr-1561 两层行为不变
+    // 不传 / 未挂载 = 两层行为不变
     expect(ctx.agents.settingsOf('a', 'memory')).toEqual({ maxTokens: 4000 });
     expect(ctx.agents.settingsOf('a', 'memory', 'conv-other')).toEqual({ maxTokens: 4000 });
     // 两层皆空仍 {}（主线形状：冻结坑守卫）

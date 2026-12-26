@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/normalize-segment-rows.mjs —— 段行存量归一（cr-1306）
+// scripts/normalize-segment-rows.mjs —— 段行存量归一
 //
 // 把盘上 `source:'segment'` 段行（v1 settlement 聚合轨迹）展开成 v2 相位
-// 事件行，使读侧 aggOrder 顺序簿分支可退役（cr-1305 判据：新代已不产段行）。
+// 事件行，使读侧 aggOrder 顺序簿分支可删除（现行写面已不产段行）。
 //
 // 等价判据（对拍面）：同一 run 的 foldStepsOf 产出语义恒等——
 // content / reasoning / textBeforeTools / toolCalls / meter 族 / stepId / ts
@@ -66,8 +66,8 @@ function sessionDirs(root) {
   return out;
 }
 
-// cr-1307：synthNullResults 归一判据提升为库面（session-chain.ts 导出）——
-// 工具经 import 单源消费，不再本地复写。
+// synthNullResults 归一判据住在库面（session-chain.ts 导出）——经 import
+// 单源消费，不在本地复写。
 
 /** 每 run 步投影 canon（seq 豁免 / 空数组归一 / 键序无关；withSynth = 对拍 before 侧） */
 function runStepsCanon(rows, domain, withSynth = false) {
@@ -106,10 +106,9 @@ for (const s of sessionDirs(dataRoot)) {
   const file = path.join(s.dir, 'messages.jsonl');
   if (!fs.existsSync(file)) continue;
   scanned++;
-  // cr-1308：头行必须随产物保真（readLedger 解构 header；staging 首行写回）——
-  // cr-1306 曾只取 rows → rename 后 218 文件 session-header 全丢（version/
-  // createdAt/participants/kind/migrated 追溯标记），对拍面（投影恒等）测不出
-  // 头行丢失——判据含头恒等即防再犯。
+  // 头行必须随产物保真（readLedger 解构 header；staging 首行写回）——只取
+  // rows 落盘会丢 session-header（version/createdAt/participants/kind/migrated
+  // 追溯标记），而对拍面（投影恒等）测不出头行丢失。
   const { header, rows } = readLedger(s.dir);
   const segCount = rows.filter((r) => r.source === 'segment').length;
   if (segCount === 0) continue;
@@ -149,8 +148,8 @@ for (const s of sessionDirs(dataRoot)) {
   }
   // —— staging → verify（重读对拍）→ rename ——
   const staging = file + '.normalizing';
-  // cr-1308：staging 首行 = 原头行原样（保真写回；无头文件如实无头——
-  // 不虚构，修头走一次性补头通道）。
+  // staging 首行 = 原头行原样（保真写回；无头文件如实无头——不虚构，
+  // 修头走一次性补头通道）。
   const headerLine = header !== null ? JSON.stringify(header) + '\n' : '';
   fs.writeFileSync(staging, headerLine + finalRows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const recheck = readLedger(s.dir); // 仍读旧文件（staging 不参与读面）

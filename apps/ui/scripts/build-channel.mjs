@@ -1,26 +1,23 @@
 // ============================================================
-// build-channel.mjs —— 通道模块唯一构建器（cr-927 webui-v3 切片① v3 形态；
-// cr-1642 单遍化：消费生成的宿主模块表，__deep 合成 / 两遍构建 /
-// shared-externalize 相对归一 / 动态 import 改写一并退役——
-// docs/design/webui/webui-channel-split.md §3.1）
+// build-channel.mjs —— 通道模块唯一构建器
+//（正本 docs/design/webui/webui-channel-split.md §3.1）
+// 消费生成的宿主模块表（单遍构建）
 //
 // 产物（<pkg>/client/dist/）：factory 注册 bundle（window.__ModuleLoader__.
 // load({id, factory})，模块体副作用全延迟到首物化）+ revision 清单
 // manifest.json（rev = 内容哈希；宿主只读不算）。
-// isolated:true 自含档（不外部化种子——bundle 自带 vue 等依赖，§4.6 裁决八）；
+// isolated:true 自含档（不外部化种子——bundle 自带 vue 等依赖）；
 // 缺省外部化宿主模块表（纯度门：产物剩余 require ⊆ 宿主模块表，违例 fail-loud）。
 //
-// 包发现（cr-1642）：--root <dir> 指定包根（缺省 <repo>/packages）——第三方
+// 包发现：--root <dir> 指定包根（缺省 <repo>/packages）——第三方
 // 插件目录（数据根 files/<id>/<name>/ 的父目录）同一构建器可达；判据 =
-// ac.faces.web 声明在场，不再按包名前缀筛（前缀是仓库约定不是装载语义）。
+// ac.faces.web 声明在场（包名前缀是仓库约定，不是装载语义）。
 // ============================================================
-// cr-1642（cr-1488 完整根因）：本脚本是【生产】构建器——dev 与发版同一脚本
-// 同一产物（webui-v3 原则 2）。@vue/compiler-core 按【加载时】的 NODE_ENV 选
-// prod/dev 构建：vitest 进程的 NODE_ENV=test 经 execFile 泄漏进本子进程 →
-// Vue 走 dev 编译 → 产物字节不同于生产 → revision 漂（宿主内存清单与盘面
-// 脱节，「构建了但不生效」）。cr-1567 只对齐了 comments 一个点；此处进程级
-// 锚定 production，且必须先于 vite/plugin-vue 加载（ESM 静态 import 会提升
-// 到模块顶——故三者改动态 import）。
+// 本脚本是【生产】构建器——dev 与发版同一脚本同一产物。@vue/compiler-core 按
+//【加载时】的 NODE_ENV 选 prod/dev 构建：vitest 进程的 NODE_ENV=test 经 execFile
+// 泄漏进本子进程 → Vue 走 dev 编译 → 产物字节不同于生产 → revision 漂（宿主内存
+// 清单与盘面脱节，「构建了但不生效」）。故此处进程级锚定 production，且必须先于
+// vite/plugin-vue 加载（ESM 静态 import 会提升到模块顶——故三者改动态 import）。
 process.env.NODE_ENV = 'production';
 const { build } = await import('vite');
 const { default: vue } = await import('@vitejs/plugin-vue');
@@ -32,7 +29,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { HOST_MODULE_SPECS } from './host-module-table.ts';
 
-// cr-1567：Vue 模板编译剥注释。@vue/compiler-core 按「加载时」的 NODE_ENV 选构建
+// Vue 模板编译剥注释。@vue/compiler-core 按「加载时」的 NODE_ENV 选构建
 //（未设 → dev 构建：保留模板注释，且「单元素根 + 根级注释」的模板编译成带
 // DEV_ROOT_FRAGMENT 的片段根）；通道 bundle 却跑在 prod 运行时上——该标记只有
 // dev 运行时才拆包回单根，prod 下 Fragment 根静默丢 attrs 透传（Token 用量面板
@@ -51,7 +48,7 @@ const webFaceOf = (dir) => {
   let pkg;
   try { pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')); } catch { return null; }
   const web = pkg.ac?.faces?.web;
-  // v3 两形态（cr-936）：entry 行（factory bundle）或 theme 行（纯样式——
+  // v3 两形态：entry 行（factory bundle）或 theme 行（纯样式——
   // theme id + styles 声明，无 entry）
   const hasFace = web !== undefined && web !== null && typeof web === 'object'
     && ((typeof web.entry === 'string' && web.entry !== '') || typeof web.theme === 'string');
@@ -82,8 +79,7 @@ if (modules.length === 0) { console.error('[build-channel] 无匹配通道包（
 // 任何深词也外部化（壳 in-bundle 持有整包，深词在运行时经模块系统归一）。
 const isExternal = (id) => HOST_MODULE_SPECS.some((x) => id === x || id.startsWith(x + '/'));
 
-// cr-1642：行 bundle 不再导出深路径面——跨行引用一律经 <pkg>/client/api 种子。
-// 模块系统 rowsOf 归一（<pkg>/client... → <pkg>）退役；wire 行只按 id 物化。
+// 行 bundle 不导出深路径面——跨行引用一律经 <pkg>/client/api 种子；wire 行只按 id 物化。
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 /** 通道行包判定（有 ac.faces.web 的包——wire 行而非种子；深词不作种子版本对拍） */
@@ -133,7 +129,7 @@ function seedRange(shellDir, spec) {
   }
 }
 
-// ---- 纯样式档（cr-936 主题包）----
+// ---- 纯样式档（主题包）----
 for (const { short, dir, web } of modules.filter((m) => m.pureStyle)) {
   const distDir = join(dir, 'client', 'dist');
   rmSync(distDir, { recursive: true, force: true });
@@ -178,7 +174,7 @@ for (const { short, dir, pkg, web } of builtModules) {
   console.log('[build-channel] ' + short + ' → client/dist（' + (selfContained ? 'isolated 自含档' : '外部化宿主模块表 ' + HOST_MODULE_SPECS.length + ' 键') + '）');
   await build({
     configFile: false,
-    // publicDir:false（cr-938）：vite 缺省从 CWD 拷 public/ 壳资产进包 dist
+    // publicDir:false：vite 缺省从 CWD 拷 public/ 壳资产进包 dist
     //（从 apps/ui 跑即污染 + revision 清单 EISDIR 崩）——库构建零公共资产
     publicDir: false,
     plugins: [vuePlugin(), Icons({ compiler: 'vue3' })],

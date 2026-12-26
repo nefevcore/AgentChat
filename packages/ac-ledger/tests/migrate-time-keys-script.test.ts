@@ -1,5 +1,5 @@
 // ============================================================
-// migrate-time-keys-script.test.ts —— 账本时刻键迁移脚本自测（cr-1590）
+// migrate-time-keys-script.test.ts —— 账本时刻键迁移脚本自测
 //
 // 黑盒（子进程跑真脚本——migrate-agent-patch.test 同款形态）：夹具覆盖三类
 // 可变换行（appendedAt / 轨迹行 ts / ISO timestamp）+ 旧 baked role 行 +
@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('账本时刻键迁移脚本（cr-1590）', () => {
+describe('账本时刻键迁移脚本', () => {
   it('dry-run：报数正确且零写入（字节级不变）', () => {
     const before = fs.readFileSync(path.join(ROOT, 'agents/alpha/sessions/conv-1/messages.jsonl'));
     const r = run('--dry-run');

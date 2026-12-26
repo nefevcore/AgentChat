@@ -1,8 +1,7 @@
 {
   "version": 1,
-  "cr": 1401,
   "recorded": "2026-12-07",
-  "note": "cr-1401 包发现根修复的一次性存量入册；只拦新增；消化走 cr-1402",
+  "note": "包发现根修复的一次性存量入册；只拦新增；消化后收缩",
   "items": [
     "R1t|ac-client-ui-markdown-render→@agentchat/cordis",
     "R1t|ac-datetime→ac-agents",

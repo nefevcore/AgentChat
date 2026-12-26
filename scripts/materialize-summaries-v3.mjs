@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/materialize-summaries-v3.mjs —— 摘要载体归一 V3 物化工具（cr-1274）
+// scripts/materialize-summaries-v3.mjs —— 摘要载体归一 V3 物化工具
 //
-// 存量摘要 summary.md 物化为
-// archive-summary 注入行（V3 单源形态——cr-1189 词形，与 archive 行
-// deliverRow 同款写面 LedgerWriter.deliver：requestId 幂等 + allocSeq
-// 续接 + append/fsync）。物化后回放头单源序只剩 foldDigestOf 一级，
-// V1/V2 摘要读面随批退役（summaryTextOf / foldSummaryOf / 概要窗）。
+// 存量摘要 summary.md 物化为 archive-summary 注入行（V3 单源形态，与
+// archive 行 deliverRow 同款写面 LedgerWriter.deliver：requestId 幂等 +
+// allocSeq 续接 + append/fsync）。物化后回放头单源序只剩 foldDigestOf 一级。
 //
-// timestamp 取当前时刻：cr-1156 时刻放行（ts > 任一历史代 endTs）
-// 恒不被 shadow；后续正常压缩轮滚动出新 V3 行时本行按序被新一代
-// shadow——滚动语义不变。
+// timestamp 取当前时刻：ts > 任一历史代 endTs 恒不被 shadow；后续正常压缩
+// 轮滚动出新 V3 行时本行按序被新一代 shadow——滚动语义不变。
 //
 // 用法：node scripts/materialize-summaries-v3.mjs <dataRoot> [--dry]
 // ============================================================
@@ -51,7 +48,7 @@ function sessionDirs(root) {
   return out;
 }
 
-/** summary.md 文本（物化取源——退役前的最后读它一次） */
+/** summary.md 文本（物化取源） */
 function mdTextOf(dir) {
   try {
     return fs.readFileSync(path.join(dir, 'summary.md'), 'utf-8').trim();
@@ -83,8 +80,8 @@ for (const s of sessionDirs(dataRoot)) {
       }
       continue;
     }
-    // digest null：唯一取源 = summary.md（v2 代取源已死——cr-1192 起压缩写面不写
-    // summary 字段，摘要住 V3 行；cr-1274 读面退役后存量亦已全量物化）
+    // digest null：唯一取源 = summary.md（压缩写面不写 summary 字段，
+    // 摘要住 V3 行）
     if (mdText === '') continue; // 无任何摘要：不动
     const text = mdText;
     stats.materialized++;

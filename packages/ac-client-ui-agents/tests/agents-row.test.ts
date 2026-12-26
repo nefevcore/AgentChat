@@ -1,6 +1,6 @@
 // ============================================================
-// ac-client-ui-agents/tests/agents-row.test.ts —— 前端行验收
-//（M27.1：boot graph 声明 + 卸载级联回收 + 双向摘除）
+// ac-client-ui-agents/tests/agents-row.test.ts —— 前端行装配与摘除
+//（boot graph 声明 + 卸载级联回收 + 双向摘除）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -18,7 +18,7 @@ async function loadBackendRow(ctx: Context): Promise<Fiber> {
   return plug(backend, undefined);
 }
 
-describe('M27.1 · ac-client-ui-agents 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-agents 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -32,7 +32,7 @@ describe('M27.1 · ac-client-ui-agents 宿主半边（零功能行——cr-1117�
   });
 });
 
-describe('M27.1 · 双向摘除（UI 行 ⇄ 后端行独立可摘）', () => {
+describe('双向摘除（UI 行 ⇄ 后端行独立可摘）', () => {
   it('卸 UI 行 → 后端行照常在场（ctx.agents 服务可调）', async () => {
     const ctx = new Context();
     const backendFiber = await loadBackendRow(ctx);

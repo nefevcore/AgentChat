@@ -1,12 +1,11 @@
 // ============================================================
 // ac-agents/tests/capability-settings.test.ts —— 行内档位合成
-// （cr-953：tags 轴退役——capabilitySetOf = levels 行内档位单源 +
-// settings.collab 回滚兼容线）
+// （capabilitySetOf = levels 行内档位单源 + settings.collab 回滚兼容线）
 //   · levels.browser.{observe,manipulate,inject} 档位词 → web+层级词
 //     （高层含低层——与 conv-settings browserTier grants 同形）
-//   · levels.collab === 'admin' → admin；levels['dev-tools'] === true → dev
+//   · levels.collab === 'admin' → admin；dev-tools 键无消费面（不产出 dev 词）
 //   · settings.collab 同键形状 = 回滚兼容线（levels 赢）；settings.browser
-//     回滚线随 cr-1718 退役（存量单元文件不再授予能力）
+//     布尔不授予能力（档位唯一载体 = levels.browser）
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -45,8 +44,8 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('capabilitySetOf 行内档位 settings 合成（◐a cr-691）', () => {
-  it('settings.browser 层级布尔不再授予能力（cr-1718：回滚线退役——档位唯一载体 = levels.browser）', async () => {
+describe('capabilitySetOf 行内档位 settings 合成', () => {
+  it('settings.browser 层级布尔不授予能力（档位唯一载体 = levels.browser）', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.agents.register({
       id: 'b1',
@@ -65,7 +64,7 @@ describe('capabilitySetOf 行内档位 settings 合成（◐a cr-691）', () => 
     }
   });
 
-  it('settings.collab.admin → admin（回滚兼容线）；dev-tools 线随行退役（cr-1004 批2b）', async () => {
+  it('settings.collab.admin → admin（回滚兼容线）；dev-tools 键不产出 dev 词', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.agents.register({
       id: 's1',
@@ -74,7 +73,7 @@ describe('capabilitySetOf 行内档位 settings 合成（◐a cr-691）', () => 
     });
     const c1 = capabilitySetOf(ctx, 's1');
     expect(c1.has('admin')).toBe(true);
-    expect(c1.has('dev')).toBe(false); // 'dev' 能力词退役
+    expect(c1.has('dev')).toBe(false); // dev-tools 键不产出 'dev' 词
   });
 
   it('全 false / 缺席 browser = 无合成词（不误授）', async () => {
@@ -90,7 +89,7 @@ describe('capabilitySetOf 行内档位 settings 合成（◐a cr-691）', () => 
   });
 });
 
-describe('levels 档位归装配（cr-906 批4 切片四 / X1 回滚：levels 赢）', () => {
+describe('levels 档位归装配（levels 赢 settings 同键）', () => {
   it('levels.browser 档位词 → web + 层级词（高层含低层）；levels 赢过 settings 同键', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.agents.register({
@@ -106,13 +105,13 @@ describe('levels 档位归装配（cr-906 批4 切片四 / X1 回滚：levels �
     expect(c.has('inject')).toBe(false);
   });
 
-  it('levels.collab admin；settings 行内档位回滚线仍生效（无 levels 时）；dev-tools 键随行退役（cr-1004 批2b）', async () => {
+  it('levels.collab admin；无 levels 时 settings 回滚线仍生效；dev-tools 键不产出 dev 词', async () => {
     const { ctx } = await boot(tmpRoot());
     ctx.agents.register({ id: 'L2', model: 'm', levels: { collab: 'admin', 'dev-tools': true } });
     const c2 = capabilitySetOf(ctx, 'L2');
     expect(c2.has('admin')).toBe(true);
-    expect(c2.has('dev')).toBe(false); // 'dev' 能力词随 dev-tools 行退役（无消费面）
-    ctx.agents.register({ id: 'L3', model: 'm', settings: { collab: { admin: true } } }); // 旧线
+    expect(c2.has('dev')).toBe(false); // dev-tools 键不产出 'dev' 词（无消费面）
+    ctx.agents.register({ id: 'L3', model: 'm', settings: { collab: { admin: true } } }); // settings 回滚兼容线
     expect(capabilitySetOf(ctx, 'L3').has('admin')).toBe(true);
   });
 });

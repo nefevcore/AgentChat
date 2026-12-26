@@ -2,18 +2,17 @@
 
 /* ============================================================
    设计令牌层 (Design Tokens) —— 历史兼容层
-   业务面经 --radius-* / --space-* 别名消费（--color-* 别名已随 cr-131 清零）；与 webui-kit
+   业务面经 --radius-* / --space-* 别名消费；与 webui-kit
    同名的别名由 @agentchat/webui-kit/tokens.css（单一来源、无层加载，
    层样式优先级恒低于无层样式）覆盖，此处值仅作无 kit 上下文兜底。
-   cr-131（P7）：--color-* 全族零消费（业务件归本源令牌、kit 不再依赖自身别名），
-   重复定义整族剪除；仅留 markdown.css 仍在消费的 --color-code-*。
+   仅留 markdown.css 仍在消费的 --color-code-*。
    ============================================================ */
 @layer design-tokens {
   :root {
     /* 告诉浏览器本页面同时支持亮/暗模式，原生控件自动适配 */
     color-scheme: light;
 
-    /* ── 代码块（cr-130 删全仓零消费别名 --color-code-toolbar；cr-131 保留 --color-code-bg/-border——markdown.css 仍消费） ── */
+    /* ── 代码块（--color-code-bg/-border 为 markdown.css 消费） ── */
     --color-code-bg: #ffffff;
     --color-code-border: #dfe6e9;
 
@@ -21,7 +20,7 @@
     --layout-content-max-width: 840px;
     --layout-header-height: 48px;
     --layout-sidebar-width: 260px;
-    /* 会话消息区尾部「额外呼吸位」（cr-796）：TranscriptList 的 .composer-spacer
+    /* 会话消息区尾部「额外呼吸位」：TranscriptList 的 .composer-spacer
        在「重叠补偿」之外再叠这一层。默认 0 = 刚好不被浮层挡住；调大可让滚到底时
        最后一条离输入卡更远。声明在此只为「有默认值、DevTools 里看得见」——
        消费点本身也带 var(--composer-extra, 0px) 兜底，未声明同样成立；
@@ -48,7 +47,6 @@
   html.light {
     color-scheme: light;
 
-    /* cr-131（P7）：零消费 --color-* 重复定义剪除；代码块两枚（--color-code-bg/-border）为 markdown.css 消费，保留 */
     --color-code-bg: #ffffff;
     --color-code-border: #dfe6e9;
   }
@@ -57,7 +55,6 @@
   html.dark {
     color-scheme: dark;
 
-    /* cr-131（P7）：零消费 --color-* 重复定义剪除；代码块两枚（--color-code-bg/-border）为 markdown.css 消费，保留 */
     --color-code-bg: #2d2d2d;
     --color-code-border: #404040;
   }
@@ -72,11 +69,8 @@
     :root:not(.light) {
       color-scheme: dark;
 
-      /* cr-131（P7）：零消费 --color-* 重复定义剪除；代码块两枚（--color-code-bg/-border）为 markdown.css 消费，保留 */
       --color-code-bg: #2d2d2d;
       --color-code-border: #404040;
-      /* cr-137：--el-* Element Plus 覆盖族剪除——EP 已全量移除（依赖与消费双零），
-         且只写在 prefers-color-scheme 媒询内（手动切暗色本就不生效），死代码 */
     }
   }
 
@@ -94,28 +88,15 @@
    全局重置、滚动条、无障碍偏好
    ============================================================ */
 @layer base {
-  /* 滚动条：全站唯一源在 @agentchat/webui-kit/tokens.css（8px + --scroll-thumb，
-     cr-1773 收口——此前这里的无前缀 ::-webkit-scrollbar 选择器不匹配任何元素，是死规则） */
+  /* 滚动条：全站唯一源在 @agentchat/webui-kit/tokens.css（8px + --scroll-thumb） */
 
-  /* 减少动画偏好（.run-spin / .ring-spin 除外：StarAvatar 头像光环与
-     运行矩阵格子光环是功能性状态指示——「正在运行」，运动即语义，静止则提示失效；
-     系统级关闭动画的机器（SPI client-area animation=0）浏览器会报 reduce，若不豁免，
-     光环表现为「有环无动画」） */
   @media (prefers-reduced-motion: reduce) {
-    /* 豁免功能性状态指示（「正在运行」运动即语义，静止则提示失效）：
-       .run-spin / .ring-spin 头像与矩阵光环；.dot / .loading-dot 活动
-       dots——工具结果加载等；.busy-ring 忙指示环（kit 唯一源，静止的环
-       与静止的 dots 一样会被读作"卡死"：任务清单 in_progress 行首环
-       cr-129 起归一——原 .glyph-spin / .g-spin 自建环类随 cr-129 退役、
-       cr-454 清出豁免表；工具卡/思考卡/链栏行首环 cr-1667 起归一——原
-       .tool-spin-ring / .think-spin-ring / .chain-spin-ring 同批清出）。
-       系统级关闭动画的机器（SPI client-area animation=0）浏览器报
-       reduce，不豁免则「有指示无动画」（2026-09-04 反馈：
-       chain-header dots 静止）。
-       cr-149 补：.busy-ring（kit 忙环唯一源——cr-129 归一后所有忙指示
-       走它，静止的忙环同样被读作卡死）/ .ic-spin（v2 预览页图标旋转）
-       cr-751 补：.rs-hand（run-status 状态卡时钟指针——旋转即「运行中」
-       语义，同忙指示豁免家法） */
+    /* 豁免功能性状态指示（运动即语义，静止会被读作卡死）：.run-spin /
+       .ring-spin——StarAvatar 头像光环与运行矩阵格子光环；.dot / .loading-dot
+       活动 dots；.busy-ring 忙指示环（kit 唯一源）；.ic-spin 预览页图标旋转；
+       .rs-hand run-status 状态卡时钟指针（旋转即「运行中」）。
+       系统级关闭动画的机器（SPI client-area animation=0）浏览器会报 reduce，
+       不豁免则「有指示无动画」 */
     *:not(.run-spin):not(.ring-spin):not(.dot):not(.loading-dot):not(.busy-ring):not(.ic-spin):not(.rs-hand),
     *::before,
     *::after {
@@ -127,6 +108,5 @@
   }
 }
 
-/* 组件样式层 (Components)：cr-130（P6）清理——零消费自建 spinner 工具类
-   （.spin-icon + @keyframes spin；全仓无消费者）已删；忙指示唯一源为 kit
-   BusyRing（R2），消息卡 label 行内环按 cr-125 例外各自保留。 */
+/* 组件样式层 (Components)：忙指示唯一源为 kit BusyRing，
+   消息卡 label 行内环例外各自保留。 */

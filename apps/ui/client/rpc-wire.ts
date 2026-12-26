@@ -1,19 +1,17 @@
 // ============================================================
-// rpc-wire.ts —— 浏览器 rpcWire 真面（8.5e）
+// rpc-wire.ts —— 浏览器 rpcWire 真面（wireRpc 单例语义）
 //
-// 主线 webui/src/api/wire.ts 的 preview 平移（wireRpc 单例语义——
-// rpc-host.ts RpcWire 注入面的浏览器实现）：
+// rpc-host.ts 的 RpcWire 注入面的浏览器实现：
 //   · 单 WS 通道 /ws：rpc/call + requestId 相关性 + 超时；
 //   · 事件帧解包直转（批帧 llm/delta-batch 展开为逐帧 llm/delta——
-//     feed-core 消费面，主线 wire.ts 同款）；
+//     feed-core 消费面）；
 //   · 断线重连（退避 2s→30s + healthz 探测快路，onOpen 通知）；
-//   · 换代检测（cr-948）：WS_READY epoch 变化 = 宿主已重启 → 触发 onEpoch
+//   · 换代检测：WS_READY epoch 变化 = 宿主已重启 → 触发 onEpoch
 //     钩子（域层全量对账——wire/名册/会话列表/子面板等各域幂等重拉）；
-//   · 页内全量对账（cr-1996）：reconcile() 复用同一订阅面——会话页刷新的
+//   · 页内全量对账：reconcile() 复用同一订阅面——会话页刷新的
 //     页内广播，不重连、不触发 onOpen；
 //   · 身份守卫（isCurrent——被顶替连接的迟到回调一律忽略）。
-// 主线终态 = apps/ui/src/api/wire.ts 整体平移进 ac-webui 单包
-// client/ 半边（cutover 收编本文件——ui-tree §4）。
+// 本文件是 ac-webui 单包 client/ 半边（正本 docs/design/webui/ui-tree.md §4）。
 // ============================================================
 import { unpackWireFrames } from 'ac-wire-format';
 import { traceSwitch } from 'ac-client-runtime';
@@ -32,7 +30,7 @@ export function setWireSocketFactory(ctor: SocketCtor): void {
 const RPC_TIMEOUT_MS = 60_000;
 export const RECONNECT_BASE_MS = 2000;
 const RECONNECT_MAX_MS = 30_000;
-// 换代重启的快路重连间隔（cr-948）：宿主 restart_host 窗口通常 <5s，
+// 换代重启的快路重连间隔：宿主 restart_host 窗口通常 <5s，
 // 退避爬到 30s 对它是钝刀；healthz 探测到宿主在听即提前重连。
 const PROBE_MS = 500;
 const WS_READY = 'ws/ready';
@@ -41,7 +39,7 @@ type EventHook = (type: string, args: unknown[]) => void;
 type OpenHook = () => void;
 type CloseHook = () => void;
 type AckHook = (payload: { requestId: string; kind: string; info?: Record<string, unknown> }) => void;
-// 换代重启钩子（cr-948）：epoch 变化的重连触发——区别于普通 onOpen。
+// 换代重启钩子：epoch 变化的重连触发——区别于普通 onOpen。
 type EpochHook = () => void;
 
 interface Pending {
@@ -107,9 +105,7 @@ class WireRpcClient {
     };
   }
 
-  /** 页内全量对账（cr-1996：会话页刷新钮 / 右键菜单项）：与换代同一订阅面
-   *  ——不重连、不触发 onOpen（断供收口不适用于 run 在途的人工刷新；会话
-   *  首屏由调用方自行收敛） */
+  /** 页内全量对账（会话页刷新钮 / 右键菜单项）：与换代同一订阅面 */
   reconcile(): void {
     this.fireEpoch();
   }
@@ -130,13 +126,13 @@ class WireRpcClient {
     if (existing && existing.readyState === WebSocket.OPEN) return Promise.resolve(existing);
     if (this.connecting) return this.connecting;
     const Ctor = socketFactory ?? WebSocket;
-    // 独立部署形态（cr-917）：宿主端点非同源时 WS 指向宿主 origin
+    // 独立部署形态：宿主端点非同源时 WS 指向宿主 origin
     //（hostUrl 同源返回相对路径——现状 URL 逐字节等价）；协议随宿主 origin
     const target = new URL(hostUrl('/ws'), location.href);
     const wsUrl = (target.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + target.host + target.pathname;
     const ws = new Ctor(wsUrl);
     this.ws = ws;
-    // 身份守卫（主线同款——2026-09-26 前端流式叠词根因）：被顶替连接的
+    // 身份守卫：被顶替连接的
     // 迟到生命周期回调/帧一律不分发（防双连接双投递）
     const isCurrent = () => this.ws === ws;
     this.connecting = new Promise<WebSocket>((resolve, reject) => {
@@ -169,7 +165,7 @@ class WireRpcClient {
       const data = frame.data;
       if (typeof type !== 'string' || data === null || typeof data !== 'object') return;
       const d = data as Record<string, unknown>;
-      // WS_READY（cr-948）：epoch 变化 = 宿主换代重启（restart_host 等）——
+      // WS_READY：epoch 变化 = 宿主换代重启（restart_host 等）——
       // 断连窗口的事件帧全部不可追，各域须全量对账。首连（lastEpoch 为空）
       // 只记录基线，不触发——冷启动各域本就走首拉。
       if (type === WS_READY && typeof d.epoch === 'string') {
@@ -187,10 +183,9 @@ class WireRpcClient {
       } else if (type === WS_ACK && typeof d.requestId === 'string') {
         for (const h of [...this.ackHooks]) h(d as { requestId: string; kind: string; info?: Record<string, unknown> });
       } else {
-        // 事件帧：data.args 数组。批帧（llm/delta-batch，cr-85）在此展开——
-        // 全部消费者（feed-core 等 onEvent 面）零改动见逐帧序列（主线 wire.ts
-        // 同款；cr-586：preview 平移版曾漏此解包，feed-core 只认 llm/delta →
-        // 流式 delta 全部静默丢弃）。
+        // 事件帧：data.args 数组。批帧（llm/delta-batch）在此展开——
+        // 全部消费者（feed-core 等 onEvent 面）零改动见逐帧序列；
+        // 漏此解包则 feed-core（只认 llm/delta）丢弃全部流式 delta。
         const args = Array.isArray(d.args) ? d.args : [];
         for (const [t, a] of unpackWireFrames(type, args)) {
           for (const h of [...this.eventHooks]) {
@@ -219,7 +214,7 @@ class WireRpcClient {
     this.startProbe();
   }
 
-  /** healthz 探测快路（cr-948）：宿主 restart_host 窗口内退避序列会爬到
+  /** healthz 探测快路：宿主 restart_host 窗口内退避序列会爬到
    *  数十秒——每 PROBE_MS 探一次传输基座端点，通了即立刻重连（restart
    *  后首连常撞 boot 早期窗口，onOpen 恢复钩子的退避重试兜住）。 */
   private startProbe(): void {
@@ -246,7 +241,7 @@ class WireRpcClient {
 
   call<T>(method: string, params?: unknown, requestId?: string, timeoutMs?: number): Promise<T> {
     const t0 = Date.now();
-    // cr-1774：rpc-call 打点——首屏哪些方法发了几次、带什么参数（rpc-slow 只
+    // rpc-call 打点——首屏哪些方法发了几次、带什么参数（rpc-slow 只
     // 报慢的，看不出「同方法多路齐发」）；params 截 80 字符。
     traceSwitch('rpc-call', method + (params !== undefined ? ' ' + JSON.stringify(params).slice(0, 80) : ''));
     return new Promise<T>((resolve, reject) => {
@@ -258,7 +253,7 @@ class WireRpcClient {
       this.pending.set(id, {
         resolve: (v: unknown) => {
           const dt = Date.now() - t0;
-          // rpc-queued（cr-1774）：300ms–1s 的往返——同 tick 多帧在宿主串行叠加
+          // rpc-queued：300ms–1s 的往返——同 tick 多帧在宿主串行叠加
           // 的排队形态（rpc-slow 的 1s 阈值之下还有一档「明显在等」）
           if (dt > 300) traceSwitch('rpc-queued', `${method} ${dt}ms`);
           if (dt > 1000) traceSwitch('rpc-slow', `${method} ${dt}ms`);
@@ -284,5 +279,5 @@ class WireRpcClient {
   }
 }
 
-/** 单例（主线 wireRpc 同形） */
+/** 单例 */
 export const wireRpcBrowser = new WireRpcClient();

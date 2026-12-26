@@ -18,23 +18,23 @@ export interface PairingSession {
   sas?: string;
   /** 手机上报的设备信息（握手载荷） */
   deviceName?: string;
-  /** 对端静态公钥指纹（cr-65：SAS 确认面显示——设备名可伪造不作信任提示，
+  /** 对端静态公钥指纹（SAS 确认面显示——设备名可伪造不作信任提示，
    * 指纹才绑定密码学身份；真机 App「关于本机」处可核对同值） */
   devicePubkey?: string;
 }
 
-/** 服务状态快照（管理面展示用）——两维度（cr-246）：link 传输面 + devices 会话面 */
+/** 服务状态快照（管理面展示用）——两维度：link 传输面 + devices 会话面 */
 export interface RemoteLinkStatus {
   identityPubkey: string;
   relayUrl: string | null;
-  /** TLS pin 是否已配置（cr-65——UI 提示用；值本身不下发远端，只随二维码给配对方） */
+  /** TLS pin 是否已配置（UI 提示用；值本身不下发远端，只随二维码给配对方） */
   tlsPinConfigured: boolean;
   /** 传输面：本机→relay 链路可达性（占座驻留/重试中均算 ok——会合进度看 devices） */
   link: 'unconfigured' | 'ok' | 'error';
   /** 会话面：每设备的加密会话进度（占座等对端 / 在线传输） */
   devices: Array<{ deviceId: string; session: 'waiting' | 'online' }>;
   lastError: string | null;
-  /** 活动配对会话快照（cr-43：UI 关页丢会话态的修复——服务端为单一事实源，
-   *  新窗口/重开页经 status 对账恢复 SAS 确认界面） */
+  /** 活动配对会话快照（服务端为单一事实源——新窗口/重开页经 status
+   *  对账恢复 SAS 确认界面） */
   pairing?: PairingSession | null;
 }
