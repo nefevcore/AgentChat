@@ -1,7 +1,7 @@
 // ============================================================
-// global-config.test.ts —— 全局配置声明聚合（cr-1684）
+// global-config.test.ts —— 全局配置声明聚合
 // 链路：package.json ac.globalConfig { module } → 声明模块
-// globalConfig 导出（形状/缺省自洽闸）+ globalConfigSections 节声明（cr-1757）
+// globalConfig 导出（形状/缺省自洽闸）+ globalConfigSections 节声明
 // → aggregateGlobalConfig（可写域闸 / 撞名闸 / 节引用闸 / 共享节一致闸）
 // → row-catalog.json 顶层 globalConfig / globalConfigSections（gen 携带）。
 // ============================================================
@@ -46,7 +46,7 @@ const GOOD = [
   "] }",
 ].join('\n');
 
-describe('cr-1684 声明面', () => {
+describe('声明面', () => {
   it('decl 解析：缺席 null / 正常 / 白名单外与坏形 fail-loud', () => {
     expect(parseGlobalConfigDecl(undefined, 'p.json')).toBeNull();
     expect(parseGlobalConfigDecl(null, 'p.json')).toBeNull();
@@ -65,7 +65,7 @@ describe('cr-1684 声明面', () => {
   });
 });
 
-describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () => {
+describe('形状与缺省自洽闸（validateGlobalConfigGroups）', () => {
 
   const validate = (src: string) => {
     // 同包同路径跨用例不复用（ESM 模块缓存）——每条用例独立包目录
@@ -116,7 +116,7 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
       .rejects.toThrow('enum 须为 type string');
   });
 
-  it('enumLabels：带 enum 的 string 上的 { 值: 文案 }——enum 外的值 / 空文案 / 无 enum fail-loud（cr-1686）', async () => {
+  it('enumLabels：带 enum 的 string 上的 { 值: 文案 }——enum 外的值 / 空文案 / 无 enum fail-loud', async () => {
     const field = (body: string) => 'export const globalConfig = [{ id: "g", label: "G", fields: [{ key: "a.b", label: "x", type: "string", ' + body + ' }] }];';
     await expect(validate(field('enum: ["a", "b"], enumLabels: { a: "甲" }')))
       .resolves.toMatchObject([{ fields: [{ enumLabels: { a: '甲' } }] }]);
@@ -147,7 +147,7 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
     await expect(validate(field('pattern: "("'))).rejects.toThrow('pattern 非合法正则');
   });
 
-  it('字段 section 仍退役（cr-1698）：字段级声明 = 白名单外字段 fail-loud；组级 section 路由合法（cr-1757）', async () => {
+  it('section 只在组级：字段级声明 = 白名单外字段 fail-loud；组级 section 路由合法', async () => {
     await expect(validate('export const globalConfig = [{ id: "g", label: "G", fields: [{ key: "a.b", label: "x", type: "string", section: "sessionDefaults" }] }];'))
       .rejects.toThrow('白名单外字段 section');
     const groups = await validate('export const globalConfig = [{ id: "g", label: "G", section: "files", fields: [{ key: "a.b", label: "x", type: "string" }] }];');
@@ -156,7 +156,7 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
       .rejects.toThrow('section 须为节 id');
   });
 
-  it('节声明（cr-1757）：缺席 = []；非数组 / 词形 / 白名单外字段 fail-loud；归一键序固定', () => {
+  it('节声明：缺席 = []；非数组 / 词形 / 白名单外字段 fail-loud；归一键序固定', () => {
     expect(validateGlobalConfigSections(undefined, 'x')).toEqual([]);
     expect(validateGlobalConfigSections([{ id: 'files', label: '文件', description: 'd', order: 21 }], 'x'))
       .toEqual([{ id: 'files', label: '文件', description: 'd', order: 21 }]);
@@ -186,7 +186,7 @@ describe('cr-1684 形状与缺省自洽闸（validateGlobalConfigGroups）', () 
   });
 });
 
-describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
+describe('聚合（aggregateGlobalConfig）', () => {
   it('并集聚合 + owner 溯源 + 排序（order 升序 → owner → id）', async () => {
     writePkg('pkg-zeta', "export const globalConfig = [{ id: 'z', label: 'Z', fields: [{ key: 'settings.z.k', label: 'k', type: 'boolean' }] }];");
     writePkg('pkg-alpha', "export const globalConfig = [{ id: 'dev', label: 'D', order: 10, fields: [{ key: 'settings.dev.on', label: 'on', type: 'boolean' }] }];", ['settings', 'source']);
@@ -221,7 +221,7 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
     expect(await aggregateGlobalConfig(ROOT)).toEqual({ groups: [], sections: [], units: [] });
   });
 
-  it('节聚合（cr-1757）：共享节 owners 并集 + 引用组保留 section；节按 order → id 排序；声明包序在引用包之后亦通过（两遍）', async () => {
+  it('节聚合：共享节 owners 并集 + 引用组保留 section；节按 order → id 排序；声明包序在引用包之后亦通过（两遍）', async () => {
     // 引用包先于声明包入册（readdir 序）——引用闸在全包收集之后
     writePkg('pkg-a-ref', "export const globalConfig = [{ id: 'snap', label: 'S', section: 'files', fields: [{ key: 'settings.snap.k', label: 'k', type: 'boolean' }] }];");
     writePkg('pkg-b-decl', "export const globalConfigSections = [{ id: 'files', label: '文件', order: 21 }, { id: 'mcp', label: 'M', order: 24 }];\nexport const globalConfig = [{ id: 'fs', label: 'F', section: 'files', fields: [{ key: 'settings.fs.k', label: 'k', type: 'boolean' }] }];");
@@ -248,7 +248,7 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('组指向未声明节：o → files（pkg-orphan');
   });
 
-  it('节 group（cr-1771）：归一保留、缺席不带键（节序仍 order → id）；共享节一方带 group = 走散；词表外 fail-loud', async () => {
+  it('节 group：归一保留、缺席不带键（节序仍 order → id）；共享节一方带 group = 走散；词表外 fail-loud', async () => {
     writePkg('pkg-sec', "export const globalConfigSections = [{ id: 'files', label: '文件', order: 21, group: 'system' }, { id: 'mcp', label: 'M' }];\nexport const globalConfig = [{ id: 'sec-fs', label: 'F', section: 'files', fields: [{ key: 'settings.secFs.k', label: 'k', type: 'boolean' }] }];");
     const out = await aggregateGlobalConfig(ROOT);
     expect(out.sections).toEqual([
@@ -261,7 +261,7 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
     writePkg('pkg-sec-bad', "export const globalConfigSections = [{ id: 'x', label: 'X', group: 'advanced' }];\nexport const globalConfig = [{ id: 'sec-bad', label: 'B', fields: [{ key: 'settings.secBad.k', label: 'k', type: 'boolean' }] }];");
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('group 须为 main/capability/system 之一');
   });
-  // ── cr-1760：per-Agent 单元字段（agentConfig）──
+  // ── per-Agent 单元字段（agentConfig）──
   it('单元字段：校验复用字段闸（键位合成 settings.<unit>.<name>）+ 派生全局组（id = unit、带 unit 标记、agentDescription 剥除）', async () => {
     writePkg('pkg-unit', [
       "export const agentConfig = [{ unit: 'shell-tools', label: '命令执行', order: 30, section: 'general-x', fields: [",
@@ -318,7 +318,7 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/撞字段键：settings\.same\.k（pkg-(u1|hand2) 与 pkg-(hand2|u1)）/);
   });
 
-  it('字段词汇按形状分闸（评审 M2）：全局字段误写 agentDescription → 拒；单元字段误写 key → 拒（键位由聚合器合成）', async () => {
+  it('字段词汇按形状分闸：全局字段误写 agentDescription → 拒；单元字段误写 key → 拒（键位由聚合器合成）', async () => {
     writePkg('pkg-g-ad', "export const globalConfig = [{ id: 'g', label: 'G', fields: [{ key: 'settings.g.k', label: 'k', type: 'boolean', agentDescription: 'x' }] }];");
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/agentDescription/); // 白名单外字段即红
     fs.rmSync(path.join(ROOT, 'packages', 'pkg-g-ad'), { recursive: true, force: true });
@@ -331,7 +331,7 @@ describe('cr-1684 聚合（aggregateGlobalConfig）', () => {
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow('组指向未声明节：u → nope（pkg-u-sec');
   });
 
-  it('撞名指路不依赖入池序（评审 M1）：手写包名字母序在单元包之前（pkg-a 先于 pkg-u）仍出指路文案', async () => {
+  it('撞名指路不依赖入池序：手写包名字母序在单元包之前（pkg-a 先于 pkg-u）仍出指路文案', async () => {
     writePkg('pkg-u1', "export const agentConfig = [{ unit: 'same', label: 'A', fields: [{ name: 'k', label: 'k', type: 'boolean' }] }];");
     writePkg('pkg-a-hand', "export const globalConfig = [{ id: 'same', label: 'H', fields: [{ key: 'settings.other.k', label: 'k', type: 'boolean' }] }];");
     await expect(aggregateGlobalConfig(ROOT)).rejects.toThrow(/撞组 id：same（pkg-(u1|a-hand) 与 pkg-(a-hand|u1)）——单元字段派生的全局组以单元名为 id/);

@@ -1,24 +1,23 @@
 // ============================================================
 // ac-shell-tools/src/shells.ts —— shell 平台谱系定义
 //
-// 工具拆分（2026-09-16）：单平台工具行（pwsh / bash）各自的 shell
-// 声明。每行工具在自己平台下注册，本模块回答「这个平台上用哪个
-// 可执行体、命令怎么预处理」：
+// 单平台工具行（pwsh / bash）各自的 shell 声明。每行工具在自己平台下注册，
+// 本模块回答「这个平台上用哪个可执行体、命令怎么预处理」：
 //   · pwsh（Windows）：探测 pwsh → powershell.exe（两者皆不可执行 =
 //     null——命令工具执行期报不可用；cmd 不完整方言不入谱系）；命令过
 //     Unix→PS 翻译（fail-closed）+ UTF-8 输出编码前缀。探测在首次
-//     执行时做（cr-1629：pwsh 冷启动 ~300ms，不占壳 boot 关键路径）。
+//     执行时做（pwsh 冷启动 ~300ms，不占壳 boot 关键路径）。
 //   · bash（Unix）：/bin/bash -c 纯透传，零预处理。
-// 探测结果一次性缓存（沿用旧 shell.ts 行为）。
+// 探测结果一次性缓存。
 //
-// 会话粘性 cwd 收尾（cr-1868）：给定 cwdFile 时，命令串尾部追加「进程
+// 会话粘性 cwd 收尾：给定 cwdFile 时，命令串尾部追加「进程
 // 真实 cwd 写入该文件」的收尾语句（pwsh = .NET WriteAllText；bash =
 // printf "$PWD"）——执行体读回即为该会话下次调用的缺省 workdir。
 // 退出码语义原样保持（pwsh 捕 $? 再按原规则 exit；bash 捕 $? 后
 // exit）。用户命令自己 exit / throw 的，收尾不跑、cwd 不更新（丢一次
 // 便利，不是错误）。不给 cwdFile = 包装零变化。
 //
-// 后台结束哨兵（cr-1977）：jobEnd=true（仅后台路径）在命令尾部追加「退出前
+// 后台结束哨兵：jobEnd=true（仅后台路径）在命令尾部追加「退出前
 // 输出一行 __AC_JOB_END__ <exitcode>」——退出码口径与各自 exitPass 同源
 // （pwsh：跑过原生命令取 $LASTEXITCODE，纯 cmdlet 按 $? 0/1；bash：$?）。
 // 壳重启后 executor 续接轮询据日志尾判终态（真实退出码 / pid 死无哨兵 =
@@ -65,8 +64,8 @@ function bashSingleQuoted(s: string): string {
 }
 
 /** pwsh：Unix→PS 翻译（fail-closed：不认识的形状原样透传）+ UTF-8 前缀；
- * cwdFile 给定时追加 cwd 回报收尾（cr-1868）；jobEnd 给定时追加结束哨兵
- * （cr-1977）——见文件头 */
+ * cwdFile 给定时追加 cwd 回报收尾；jobEnd 给定时追加结束哨兵
+ * ——见文件头 */
 export function preparePwsh(command: string, cwdFile?: string, jobEnd = false): PreparedCommand {
   let commandToRun = command;
   let translatedCommand: string | undefined;
@@ -76,17 +75,17 @@ export function preparePwsh(command: string, cwdFile?: string, jobEnd = false): 
     translatedCommand = translated.command;
   }
   // 强制 UTF-8 输出编码（消除中文 GBK 乱码）
-  // 缓冲区宽度（cr-1768）：工具进程无控制台时 BufferSize 回落 120 列，管道
+  // 缓冲区宽度：工具进程无控制台时 BufferSize 回落 120 列，管道
   // 末端的 PowerShell 对象（MatchInfo / Format-Table 等）按该宽度硬折行——
-  // 长行被切成两半落进日志，失败清单一类的输出据此误判（01a27a69 会话
-  // 实锤）。放宽后对象输出不再折行；setter 在真实控制台可能受限，失败即保持原状
+  // 长行被切成两半落进日志，失败清单一类的输出据此误判。放宽后对象
+  // 输出随之为宽行（不折行）；setter 在真实控制台可能受限，失败即保持原状
   //
-  // cr-1770：退出码透传——pwsh -Command 取最后语句成败，原生命令的退出码被
-  // 管道尾语句遮蔽（01a27a69 实锤：exit 0 却 Failed Tests 4）。仅当本进程
+  // 退出码透传——pwsh -Command 取最后语句成败，原生命令的退出码被
+  // 管道尾语句遮蔽（exit 0 却 Failed Tests 4）。仅当本进程
   // 跑过原生命令（$LASTEXITCODE 非空）才透传；纯 cmdlet 保持 pwsh 原生
   // 语义（成功 0 / 出错 1）——无条件 exit 会把「命令不存在」的 1 盖成 0
   const exitPass = 'if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }';
-  // cr-1868：收尾语句成为「最后语句」后，纯 cmdlet 失败 → exit 1 不再由
+  // 收尾语句成为「最后语句」后，纯 cmdlet 失败 → exit 1 无法依赖
   // pwsh 默认行为给出——显式捕 $? 补回。写文件走 .NET（无 BOM 无换行，
   // PS 5.1 回退同样可用），cmdlet 不动 $LASTEXITCODE
   const tail = jobEnd
@@ -97,7 +96,7 @@ export function preparePwsh(command: string, cwdFile?: string, jobEnd = false): 
   return {
     commandToRun:
       `try { $Host.UI.RawUI.BufferSize = New-Object Management.Automation.Host.Size(4000, 3000) } catch {}; ` +
-      // jobEnd 换行接尾（验收 Low）：用户命令以 # 注释结尾时同行 `; ` 后的哨兵整段被注释吞掉；换行是语句分隔，与 bash 分支同款
+      // jobEnd 换行接尾：用户命令以 # 注释结尾时同行 `; ` 后的哨兵整段被注释吞掉；换行是语句分隔，与 bash 分支同款
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${commandToRun}${jobEnd ? '\n' : '; '}` +
       tail,
     translatedCommand,
@@ -105,8 +104,8 @@ export function preparePwsh(command: string, cwdFile?: string, jobEnd = false): 
 }
 
 /** bash：纯透传（Unix 原生方言，零预处理）；cwdFile 给定时换行追加 cwd
- * 回报收尾（cr-1868）；jobEnd 给定时换行追加结束哨兵（cr-1977，与 cwdFile
- * 同款 $? 捕获形态）。不包裹 { }——用户命令以 # 注释结尾时花括号会被
+ * 回报收尾；jobEnd 给定时换行追加结束哨兵（与 cwdFile 同款 $? 捕获
+ * 形态）。不包裹 { }——用户命令以 # 注释结尾时花括号会被
  * 注释吞掉，换行拼接无此问题。命令以 \ 续行符结尾会把下一行吞进去
  * （该形态本身即语法错，不另防） */
 export function prepareBash(command: string, cwdFile?: string, jobEnd = false): PreparedCommand {

@@ -1,8 +1,7 @@
 // ============================================================
-// ac-rowset-core 单测（M2.3 验收 / cr-1022 批3 收口）：宿主偏好派生 +
-// 盘直读往返。菜单合成三护栏在 menu.test.ts 锁定；存量差量换算面已
-// 迁 scripts/migrate-agent-patch.mjs（批3 读侧桥删除），由
-// ac-agents-core/tests/migrate-agent-patch.test 样本回归承担。
+// ac-rowset-core 单测：宿主偏好派生 + 盘直读往返。菜单合成三护栏在
+// menu.test.ts 锁定；存量差量换算在 scripts/migrate-agent-patch.mjs，
+// 由 ac-agents-core/tests/migrate-agent-patch.test 样本回归承担。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';

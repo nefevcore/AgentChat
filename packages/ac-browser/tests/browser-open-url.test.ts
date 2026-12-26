@@ -1,9 +1,9 @@
 // ============================================================
-// cr-1712：browser open 的地址归一（resolveOpenUrl）行为锁 + 打开本地文件
-// 的 risk 自评接线。
+// browser open 的地址归一（resolveOpenUrl）行为锁 + 打开本地文件的
+// risk 自评接线。
 //
-// 现场：open 只认 http(s)、其余一律加 https 前缀——file:///C:/x.html 被
-// 改写成 https://file:///C:/x.html，主机 file 解析失败落 DNS 错误页。
+// 约束：open 默认只认 http(s)、其余一律加 https 前缀——file:// 与 Windows
+// 盘符路径必须例外（否则被改写成 https://file:///… 落 DNS 错误页）。
 // 真实浏览器端的落页验证在 browser-open-file.integration.test.ts。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -46,8 +46,8 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('resolveOpenUrl：open 地址归一（cr-1712）', () => {
-  it('file:// 原样透传——不再被加 https 前缀', () => {
+describe('resolveOpenUrl：open 地址归一', () => {
+  it('file:// 原样透传——不补 https 前缀', () => {
     expect(resolveOpenUrl('file:///C:/work/report.html')).toBe('file:///C:/work/report.html');
     expect(resolveOpenUrl('FILE:///C:/work/report.html')).toBe('FILE:///C:/work/report.html');
   });
@@ -73,7 +73,7 @@ describe('resolveOpenUrl：open 地址归一（cr-1712）', () => {
   });
 });
 
-describe('browser risk 自评：打开本地文件上抛审批链（cr-1712）', () => {
+describe('browser risk 自评：打开本地文件上抛审批链', () => {
   it('file:// open → ask；web 面（https open / read / eval）→ allow', async () => {
     const ctx = await boot();
     const b = ctx.tools.get('browser')!;
@@ -81,7 +81,7 @@ describe('browser risk 自评：打开本地文件上抛审批链（cr-1712）',
     expect(b.risk?.({ action: 'open', url: 'https://example.com' })).toBe('allow');
     expect(b.risk?.({ action: 'read' })).toBe('allow');
     expect(b.risk?.({ action: 'eval', js: '1' })).toBe('allow'); // 层级门禁归 tags 面，risk 不变
-    expect(b.risk?.({ action: 'login', url: 'https://example.com' })).toBe('ask'); // cr-1816：开可见窗口 = 请用户介入
+    expect(b.risk?.({ action: 'login', url: 'https://example.com' })).toBe('ask'); // 开可见窗口 = 请用户介入
     expect(b.risk?.({ action: 'background' })).toBe('allow');
   });
 

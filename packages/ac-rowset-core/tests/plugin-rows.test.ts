@@ -1,7 +1,6 @@
 // ============================================================
-// plugin-rows 纯库单测（cr-543；cr-1001 文件域退役后仅 manifest 投影 +
-// 目录合并）：插件行集条目 schema + 三条判据（树归属恒 shell / 路径恒
-// 安装目录 / 撞名出厂行丢弃）。
+// plugin-rows 纯库单测：manifest 投影 + 目录合并，锁插件行集条目 schema
+// 与三条判据（树归属恒 shell / 路径恒安装目录 / 撞名出厂行丢弃）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -23,7 +22,7 @@ describe('插件行集条目 schema', () => {
         { id: 'demo-extra', bundle: 'demo', requires: ['demo-tools'], description: '演示' },
       ],
     });
-    expect(warnings).toEqual([]); // tools/bundle 派生词退役——登记在场容忍忽略，不告警
+    expect(warnings).toEqual([]); // tools/bundle 派生词：登记在场容忍忽略，不告警
     expect(rows).toEqual([
       { id: 'demo-tools', tree: 'shell', path: INSTALL_DIR },
       { id: 'demo-extra', tree: 'shell', requires: ['demo-tools'], description: '演示', path: INSTALL_DIR },
@@ -40,7 +39,7 @@ describe('插件行集条目 schema', () => {
         'not-an-object',
       ],
     });
-    expect(read.decls).toEqual([{ id: 'ok-row' }, { id: 'ok-row-2' }]); // tools 不再是合法词汇——静默忽略
+    expect(read.decls).toEqual([{ id: 'ok-row' }, { id: 'ok-row-2' }]); // tools 不是合法词汇——静默忽略
     expect(read.warnings.length).toBe(3);
     // 未声明 rows = 无行集条目（插件只提供工具时不必声明）
     expect(readPluginRowDeclarations({ name: 'x' }).decls).toEqual([]);

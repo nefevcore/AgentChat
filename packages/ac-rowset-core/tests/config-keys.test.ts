@@ -1,5 +1,5 @@
 // ============================================================
-// config-keys.test.ts —— 行内 config 键面自述（cr-1037 批3b）
+// config-keys.test.ts —— 行内 config 键面自述
 //
 // 链路：ac.rows[].configKeys → aggregatePackageRows → RowDescriptor
 // 投影 → applyAssemblyLayer 未知键 warn（不阻断；机制键豁免）。
@@ -10,7 +10,7 @@ import { projectBaseEntry } from '../src/base-docs.ts';
 
 const menuOf = (ids: string[]): Menu => mergeMenu({ skeleton: ids.map((id) => ({ id })) });
 
-describe('cr-1037 批3b：键面自述', () => {
+describe('键面自述', () => {
   it('投影透传：configKeys 经 projectBaseEntry 进 RowDescriptor', () => {
     const d = projectBaseEntry({ id: 'browser', name: 'link:packages/ac-web-tools', configKeys: ['level', 'headless'] }, 'shell');
     expect(d.configKeys).toEqual(['level', 'headless']);

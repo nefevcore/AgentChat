@@ -1,5 +1,5 @@
 // ============================================================
-// global-config.ts —— per-Agent 单元字段声明（cr-1760 2026-12-15）
+// global-config.ts —— per-Agent 单元字段声明
 // package.json ac.globalConfig 指向本模块 → 构建期 aggregateGlobalConfig 聚合进
 // row-catalog.json（agentConfig + 派生全局组）→ Agent 设置「行配置」分区（scope=agent）
 // 与全局设置「命令与执行」节（scope=global）同一份声明两处渲染。
@@ -8,9 +8,8 @@
 import type { AgentConfigGroup, GlobalConfigSection } from 'ac-extension-core';
 import { DEFAULT_DEFAULT_TIMEOUT, DEFAULT_MAX_TIMEOUT, DEFAULT_OUTPUT_MAX_LEN, DEFAULT_TIMEOUT_ACTION } from './defaults.ts';
 
-/** 面板落点节（cr-1763 2026-12-15：原「Agent 行为」目录派生节退役——参数按域各归）：
- *  命令与执行——命令执行（pwsh/bash）与程序化执行（run_code）两行的超时 / 输出预算域节。
- *  节声明由本包出，ac-run-code 只指 section。 */
+/** 面板落点节（参数按域各归）：命令执行（pwsh/bash）与程序化执行（run_code）两行的
+ *  超时 / 输出预算域节。节声明由本包出，ac-run-code 只指 section。 */
 export const globalConfigSections: GlobalConfigSection[] = [
   { id: 'execution', label: '命令与执行', order: 13, description: '命令执行与程序化执行的超时、输出预算——Agent 设置「行配置」分区可按 Agent 覆盖，此处是全局默认层（不写 = 行内置缺省）。' },
 ];

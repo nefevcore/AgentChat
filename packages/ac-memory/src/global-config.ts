@@ -1,5 +1,5 @@
 // ============================================================
-// global-config.ts —— per-Agent 单元字段声明（cr-1760 2026-12-15）
+// global-config.ts —— per-Agent 单元字段声明
 // package.json ac.globalConfig 指向本模块 → 构建期 aggregateGlobalConfig 聚合进
 // row-catalog.json（agentConfig + 派生全局组）→ Agent 设置「行配置」分区（scope=agent）
 // 与全局设置「记忆归档」节（scope=global；节声明由 ac-archive-core 出）同一份声明两处渲染。

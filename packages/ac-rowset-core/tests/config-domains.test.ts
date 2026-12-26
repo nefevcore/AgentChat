@@ -1,5 +1,5 @@
 // ============================================================
-// config-domains.test.ts —— 包级配置域聚合（cr-1199）
+// config-domains.test.ts —— 包级配置域聚合
 // 链路：package.json ac.configDomains → aggregateConfigDomains
 // → row-catalog.json 顶层 configDomains（gen 携带）。
 // ============================================================
@@ -18,7 +18,7 @@ const writePkg = (name: string, ac: unknown): void => {
 
 beforeEach(() => { fs.rmSync(path.join(ROOT, 'packages'), { recursive: true, force: true }); });
 afterEach(() => { /* ROOT 复用，仅清子目录 */ });
-describe('aggregateConfigDomains（cr-1199）', () => {
+describe('aggregateConfigDomains', () => {
   it('并集聚合 + 排序稳定 + 首包溯源锚', () => {
     writePkg('pkg-b', { configDomains: ['settings', 'source'] });
     writePkg('pkg-a', { configDomains: ['llmProviders'] });

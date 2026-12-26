@@ -5,7 +5,7 @@ import * as llmRow from '../src/index';
 import { LlmError, LlmService } from '../src/service';
 import { LlmHttpError } from 'ac-error-core';
 
-// ---- cr-99：裸模型名路由确定性（同名多命中字典序消歧，与注册序无关）----
+// ---- 裸模型名路由确定性（同名多命中字典序消歧，与注册序无关）----
 
 
 // ---- 脚手架：脚本化 mock provider 薄行 ----
@@ -81,7 +81,7 @@ describe('ac-llm 路由', () => {
   });
 
   it('chat 聚合：空冲洗片（无 id/name/args 的裸 index 分片）不产出幻影调用', async () => {
-    // 背景（2026-09-04 双工具卡反馈）：provider 偶发下发全空 tool_calls 冲洗片，
+    // provider 偶发下发全空 tool_calls 冲洗片，
     // 聚合器见 index 即建条目 → id/name 双空的"幻影调用"被 loop 执行
     // （unknown tool: ''）并落一条无结果的工具卡（前端永久转圈）
     const chunks: LlmStreamChunk[] = [
@@ -102,7 +102,7 @@ describe('ac-llm 路由', () => {
     ]);
   });
 
-  it('chat 聚合：步内相位序 textBeforeTools——正文/工具分片首见先后如实记录（2026-09-12 卡片顺序反馈）', async () => {
+  it('chat 聚合：步内相位序 textBeforeTools——正文/工具分片首见先后如实记录', async () => {
     // 形态一（偶见）：reasoning → 正文 → 工具调用 → 标记 true（正文先行）
     const textFirst: LlmStreamChunk[] = [
       { delta: '', reasoning: '想想' },
@@ -289,7 +289,7 @@ describe('ac-llm 流式细分事件（llm/delta-*）', () => {
   });
 });
 
-describe('provider 健康面（cr-99：chat-error → lastError 健康态 → stats）', () => {
+describe('provider 健康面（chat-error → lastError 健康态 → stats）', () => {
   it('AUTH 失败记录 lastError（kind 分类 + stats 透出）；成功路径无记录', async () => {
     const ctx = new Context();
     const fibers: Fiber[] = [];
@@ -316,7 +316,7 @@ describe('provider 健康面（cr-99：chat-error → lastError 健康态 → st
   });
 });
 
-describe('裸模型名路由确定性（cr-99）', () => {
+describe('裸模型名路由确定性', () => {
   /** 两连接同名模型：zeta 先注册，alpha 后注册——字典序 alpha 胜 */
   async function bootAmbiguous() {
     const ctx = new Context();
@@ -352,8 +352,8 @@ describe('裸模型名路由确定性（cr-99）', () => {
   });
 });
 
-describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
-  /** undici 网络层失败的标准形状（nana 会话里那条裸 "fetch failed" 的真身） */
+describe('ac-llm 瞬时网络错误重试', () => {
+  /** undici 网络层失败的标准形状（裸 "fetch failed" 的真身） */
   function undiciError(code = 'ECONNRESET'): TypeError {
     return new TypeError('fetch failed', {
       cause: Object.assign(new Error(`connect ${code} 1.2.3.4:443`), { code }),
@@ -416,7 +416,7 @@ describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
     expect(seen).toHaveLength(1);
   });
 
-  it('已产出 chunk 后的失败不重试：重放会重复输出已聚合文本（cr-1042：部分聚合返回而非上抛）', async () => {
+  it('已产出 chunk 后的失败不重试：重放会重复输出已聚合文本（部分聚合返回而非上抛）', async () => {
     const calls = { attempts: 0 };
     const row = {
       name: 'mock-midstream',
@@ -436,8 +436,8 @@ describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
       },
     };
     const { ctx } = await bootFast([row]);
-    // 不重试（重放会重复输出）；已聚合的「半」不再丢弃——aborted +
-    // streamError 部分返回（错误步保真，cr-1042）
+    // 不重试（重放会重复输出）；已聚合的「半」不丢弃——aborted +
+    // streamError 部分返回（错误步保真）
     const result = await ctx.llm.chat({ model: 'm-1', messages: USER });
     expect(calls.attempts).toBe(1);
     expect(result.aborted).toBe(true);
@@ -452,7 +452,7 @@ describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
     expect(calls.attempts).toBe(1);
   });
 
-  // ── cr-98：HTTP 429/5xx 结构化可重试（LlmHttpError）──
+  // ── HTTP 429/5xx 结构化可重试（LlmHttpError）──
   it('429 LlmHttpError 首块前可重试：退避后成功', async () => {
     const calls = { attempts: 0 };
     const { ctx } = await bootFast([flakyRow(2, calls, () => new LlmHttpError(429, 'LLM HTTP 429: slow down', 1))]);
@@ -472,7 +472,7 @@ describe('ac-llm 瞬时网络错误重试（2026-09-05 nana 事故）', () => {
       expect(auth.attempts).toBe(1); }
   });
 
-  it('退避等待中被调用方中止：不再重试，中止原因上抛', async () => {
+  it('退避等待中被调用方中止：不重试，中止原因上抛', async () => {
     const calls = { attempts: 0 };
     const controller = new AbortController();
     const row = {

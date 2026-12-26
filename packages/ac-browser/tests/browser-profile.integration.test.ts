@@ -1,5 +1,5 @@
 // ============================================================
-// ac-browser browser profile 隔离（cr-1707 / ISSUE-47）集成行为锁——
+// ac-browser browser profile 隔离集成行为锁——
 // 真实浏览器、同一数据根、另一个「壳」（browser-holder 子进程）在役：
 //   · 对方浏览器持有自己的 profile 时本壳照常 boot——互不删除，对方
 //     退出不影响本壳，收尾后家目录无残留；
@@ -50,7 +50,7 @@ async function bootShellLike(dataRoot: string): Promise<Context> {
     [toolsRow, undefined],
     [llmRow, undefined],
     [loopRow, undefined],
-    // cr-1816：本件测的是「按代目录 p-* 的隔离 / 回收」——那是 ephemeral 模式的语义（缺省已改持久 login-*）
+    // 本件测的是「按代目录 p-* 的隔离 / 回收」——那是 ephemeral 模式的语义（缺省是持久 login-*）
     [browserRow, { dataRoot, ephemeral: true }],
   ] as Array<[unknown, unknown]>) {
     fibers.push(ctx.plugin(row as any, opts)); // 同 browser-gate.test.ts 的行装配写法
@@ -106,7 +106,7 @@ afterAll(() => {
 // 可用性探测（顶层一次性）：拉不起浏览器（未安装 / CI runner）→ 整件跳过
 const browserAvailable = await probeBrowser(tmps);
 
-describe.skipIf(!browserAvailable)('browser profile 隔离（cr-1707 / ISSUE-47）', () => {
+describe.skipIf(!browserAvailable)('browser profile 隔离', () => {
   it('另一壳的浏览器在役时本壳 boot：互不删除，对方退出不影响本壳，收尾无残留', async () => {
     const root = tmpRoot();
     const holder = await startHolder(root);

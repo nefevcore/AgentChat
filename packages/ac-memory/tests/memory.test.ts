@@ -1,11 +1,11 @@
 // ============================================================
-// ac-memory/tests/memory.test.ts —— 记忆时间线（cr-4）
+// ac-memory/tests/memory.test.ts —— 记忆时间线
 //
 // · 存储：files/<agentId>/memory/timeline.md 单文件（条目 = 宿主铸造头
 //   + 正文；seq 位置派生）；persist=false 纯内存后端同语义
-// · 注入：checkpoint/delta 协议（loop/before-run seam——cr-1102 迁移；
-//   cr-1154 水位归时间线私有 .anchors.json per-(Agent×会话)：H>S delta /
-//   H=S 稳态 / 无锚或 H<S 快照重定基线；账本注入行 = 纯回放材料）
+// · 注入：checkpoint/delta 协议（loop/before-run seam；水位归时间线私有
+//   .anchors.json per-(Agent×会话)：H>S delta / H=S 稳态 / 无锚或 H<S 快照重定基线；
+//   账本注入行 = 纯回放材料）
 // · system 侧：恒定静态指引（memory-guide）
 // · 工具：memory_write / memory_grep（memory 标签门禁）
 // ============================================================
@@ -42,9 +42,8 @@ function scriptedProvider() {
   });
 }
 
-/** 假 session（注入协议测试）：cr-1251 后 memory 不再调 recordContext——
- *  落账面 = 订阅 loop/inject-consumed 收集注入行（模拟 ac-ledger 落账），
- *  测试断言面（rows 形状）不变。 */
+/** 假 session（注入协议测试）：落账面 = 订阅 loop/inject-consumed 收集注入行
+ *  （模拟 ac-ledger 落账）——memory 不直接调 recordContext，rows 即断言面。 */
 class FakeSession extends Service {
   rows = new Map<string, Array<{ role: string; source?: string; content: string; agent_id?: string; payload?: unknown }>>();
   constructor(ctx: Context) {
@@ -57,14 +56,14 @@ class FakeSession extends Service {
     });
   }
 
-  /** 回放读面（cr-1645）：账本最小面——rows 即回放口径投影（压缩出清 =
+  /** 回放读面：账本最小面——rows 即回放口径投影（压缩出清 =
    *  用例直接改写 rows） */
   async records(conversationId: string) {
     return this.rows.get(conversationId) ?? [];
   }
 }
 
-/** 假 workspace 面（cr-1811 工作区层）：conversationSettings 读口 = 会话 → 登记条目 settings；agentWorkdir 供时间线路径 */
+/** 假 workspace 面（工作区层）：conversationSettings 读口 = 会话 → 登记条目 settings；agentWorkdir 供时间线路径 */
 class FakeWorkspaceSettings extends Service {
   private table: Record<string, Record<string, unknown>>;
   private root: string;
@@ -86,7 +85,7 @@ interface BootOpts {
   withAgents?: boolean;
   /** 传 true 挂假 session（注入协议测试） */
   fakeSession?: boolean;
-  /** 会话 → 工作区设置层整表（cr-1811：挂假 workspace 面 conversationSettings） */
+  /** 会话 → 工作区设置层整表（挂假 workspace 面 conversationSettings） */
   workspaceSettings?: Record<string, Record<string, unknown>>;
 }
 
@@ -166,7 +165,7 @@ describe('ac-memory 服务面（write/entries/grep 三口）', () => {
     expect(entries[1].tags).toEqual(['偏好']);
     // date 回填：**本地日历日** = 参数值（时刻取当下）。
     // 断言不能看 at 字符串前缀——at 是 UTC 串，东八区 05:00 前的条目其 UTC 日
-    // 比本地日早一天（曾因此把本地日直接拼进 UTC 串，产出整体偏移一天的错误时刻）。
+    // 比本地日早一天（本地日直接拼进 UTC 串会产出整体偏移一天的错误时刻）。
     // 正确断言 = at 转本地后日期为参数值，且正文前缀同源。
     const localDayOf = (iso: string): string => {
       const d = new Date(iso);
@@ -180,8 +179,8 @@ describe('ac-memory 服务面（write/entries/grep 三口）', () => {
   });
 
   it('date 回填的时区正确性：at 必须是该本地日的真实瞬间（不整体偏移一天）', async () => {
-    // 回归：原实现 `${date}T${UTC时分}` 把本地日期与 UTC 时分混拼，
-    // 按 UTC 解析后整体前移一天（东八区本地 11-23 05:35 → 11-23T21:35Z → 本地 11-24）。
+    // 时区陷阱：本地日期与 UTC 时分混拼（`${date}T${UTC时分}`）按 UTC 解析后
+    // 整体前移一天（东八区本地 11-23 05:35 → 11-23T21:35Z → 本地 11-24）。
     // 此用例在非 UTC 时区（如 Asia/Shanghai）能直接抓出该缺陷；UTC 时区下退化为一致性检查。
     const { ctx } = await boot();
     ctx.memory.write('a1', { content: '[档案] 回填测试', date: '2026-03-05' });
@@ -190,8 +189,8 @@ describe('ac-memory 服务面（write/entries/grep 三口）', () => {
     const pad = (n: number): string => String(n).padStart(2, '0');
     const localDay = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     expect(localDay).toBe('2026-03-05');
-    // 时分秒应取「当下」（date 只替换日期）。旧缺陷会把整体时刻偏移一天，
-    // 但日/时/分都还在原值上——所以校验时分秒而非与 now 的绝对差（date 可能是历史日）。
+    // 时分秒应取「当下」（date 只替换日期）——校验时分秒而非与 now 的绝对差
+    // （date 可能是历史日）。
     const now = new Date();
     expect(d.getHours()).toBe(now.getHours());
     expect(d.getMinutes()).toBe(now.getMinutes());
@@ -223,12 +222,12 @@ describe('ac-memory 服务面（write/entries/grep 三口）', () => {
   });
 });
 
-describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors——cr-1154）', () => {
+describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors）', () => {
   /** 经真实 seam 触发（agentLoop.run → loop/before-run waterfall） */
   async function runOnce(ctx: Context, agent: string, conversationId: string) {
     await ctx.agentLoop.run({ agent, model: 'mock-1', system: 'BASE', messages: USER, conversationId });
   }
-  /** 尾部 user 消息内容（cr-1101 live 注入对齐：工作数组 = 落账行的包裹形） */
+  /** 尾部 user 消息内容（live 注入对齐：工作数组 = 落账行的包裹形） */
   function tailUser(i = 0): string {
     const m = captured[i]?.messages?.at(-1);
     return m && m.role === 'user' ? String(m.content) : '';
@@ -251,11 +250,11 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(rows[0].source).toBe('memory-snapshot');
     expect(rows[0].content).toContain('记忆时间线：2 条');
     expect(rows[0].content).toContain('记忆二');
-    expect(rows[0].payload).toBeUndefined(); // cr-1154：注入行纯回放材料，水位不寄生 payload
-    expect(tailUser()).toBe(wrapSystemReminder(rows[0].content!)); // cr-1101：落账裸文，工作数组包裹 = 回放投影同字节
+    expect(rows[0].payload).toBeUndefined(); // 注入行纯回放材料，水位不寄生 payload
+    expect(tailUser()).toBe(wrapSystemReminder(rows[0].content!)); // 落账裸文，工作数组包裹 = 回放投影同字节
   });
 
-  it('cr-1233 dryRun（previewSystemPrompt 干跑）→ 不落账不推水位，真实 run 照常快照', async () => {
+  it('dryRun（previewSystemPrompt 干跑）→ 不落账不推水位，真实 run 照常快照', async () => {
     const ctx = await bootSession();
     const session = ctx.get('session') as unknown as FakeSession;
     ctx.memory.write('a1', { content: '记忆一' });
@@ -295,10 +294,10 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(rows[1].source).toBe('memory-delta');
     expect(rows[1].content).toContain('他源写的');
     expect(rows[1].content).not.toContain('本会话写的');
-    expect(rows[1].payload).toBeUndefined(); // cr-1154：纯回放材料
+    expect(rows[1].payload).toBeUndefined(); // 纯回放材料
   });
 
-  it('cr-1746：delta 接预算（行配置 maxTokens）——超预算只注最近条 + 注记，锚推进到 H 后稳态不补注', async () => {
+  it('delta 接预算（行配置 maxTokens）——超预算只注最近条 + 注记，锚推进到 H 后稳态不补注', async () => {
     const { ctx } = await boot({ fakeSession: true, withAgents: true, memoryConfig: { persist: false, migrate: false, maxTokens: 400 } });
     ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
     const session = ctx.get('session') as unknown as FakeSession;
@@ -319,9 +318,9 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(session.rows.get('alice~a1')!).toHaveLength(2);
   });
 
-  // cr-1811：maxTokens 取自 settingsOf(agent, 'memory', cid)——会话挂载工作区的
+  // maxTokens 取自 settingsOf(agent, 'memory', cid)——会话挂载工作区的
   // settings.memory 经 before-run 的 request.conversationId 进链（W 层只在挂载会话生效）
-  it('cr-1811：maxTokens 工作区层——挂载会话按 W 层预算截断 delta，同 Agent 未挂载会话走行基线', async () => {
+  it('maxTokens 工作区层——挂载会话按 W 层预算截断 delta，同 Agent 未挂载会话走行基线', async () => {
     const { ctx } = await boot({
       fakeSession: true, withAgents: true,
       memoryConfig: { persist: false, migrate: false, maxTokens: 50_000 },
@@ -345,15 +344,11 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(baseRows[1].content).toContain('他源1'); // 行基线 50000 → 全量注入
   });
 
-  // （cr-1102「锚检测兼容 v2 inject 行形态」用例随锚扫描机制退役删除——
-  //  认锚从账本行改为锚文件私有，账本行对判定零影响的语义由下方
-  //  「水位私有化：脏账本」用例锁定。）
-
-  it('水位私有化：脏账本（乱序/无 seq/重复 memory 行在场）不影响判定——锚恒私有(cr-1155 回归同源)', async () => {
+  it('水位私有化：脏账本（乱序/无 seq/重复 memory 行在场）不影响判定——锚恒私有', async () => {
     const ctx = await bootSession();
     const session = ctx.get('session') as unknown as FakeSession;
     // 模拟事故形态的脏账本：v1 无 seq 行 + 重复 delta + 乱序混排——
-    // cr-1154 后这些行对判定零影响（水位不在账本上）
+    // 这些行对判定零影响（水位不在账本上）
     session.rows.set('alice~a1', [
       { role: 'context', source: 'memory-delta', content: '旧 delta\n记忆基线 seq=1', agent_id: 'a1' },
       { role: 'context', source: 'memory-delta', content: '旧 delta\n记忆基线 seq=1', agent_id: 'a1' },
@@ -394,7 +389,7 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(r2[1].source).toBe('memory-snapshot'); // H<S → 快照重定基线
   });
 
-  it('双人格共桶（cr-46→cr-1154）：水位 per-Agent 私有——共桶对方水位天然隔离', async () => {
+  it('双人格共桶：水位 per-Agent 私有——共桶对方水位天然隔离', async () => {
     const ctx = await bootSession();
     const session = ctx.get('session') as unknown as FakeSession;
     // news 人格：4 条，已注入（锚在 news 自己的 .anchors 里）
@@ -411,7 +406,7 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(rows).toHaveLength(2); // H=S=4 稳态不注入
   });
 
-  it('cr-1154 锚持久化（persist 模式）：跨 Context 重启水位存活——重启后稳态不重注', async () => {
+  it('锚持久化（persist 模式）：跨 Context 重启水位存活——重启后稳态不重注', async () => {
     const root = tmpRoot();
     const first = await boot({ memoryConfig: { root, migrate: false }, fakeSession: true });
     for (let i = 1; i <= 3; i++) first.ctx.memory.write('a1', { content: `条目${i}` });
@@ -441,7 +436,7 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     booted.push({ ctx: ctx2, fibers: fibers2 });
     const s2 = ctx2.get('session') as unknown as FakeSession;
     // 账本随数据根持久（FakeSession 是内存替身）：搬运注入行 = 重启后回放在场
-    //（cr-1645 起稳态判定同时看锚与回放——只搬锚不搬行 = 压缩出清形态）
+    //（稳态判定同时看锚与回放——只搬锚不搬行 = 压缩出清形态）
     s2.rows.set('alice~a1', s1.rows.get('alice~a1') ?? []);
     await ctx2.agentLoop.run({ agent: 'a1', model: 'mock-1', system: 'BASE', messages: USER, conversationId: 'alice~a1' });
     expect(s2.rows.get('alice~a1')).toHaveLength(1); // 锚存活且回放在场 → H=S 稳态，不注入
@@ -456,14 +451,14 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(session.rows.get('alice~a1')).toBeUndefined();
   });
 
-  it('cr-1645：压缩出清记忆行（回放读面无本 Agent 记忆行，锚仍 S=H）→ 视为无锚 → 快照重定基线；他 Agent 的记忆行不算在场', async () => {
+  it('压缩出清记忆行（回放读面无本 Agent 记忆行，锚仍 S=H）→ 视为无锚 → 快照重定基线；他 Agent 的记忆行不算在场', async () => {
     const ctx = await bootSession();
     const session = ctx.get('session') as unknown as FakeSession;
     ctx.memory.write('a1', { content: '记忆一' });
     await runOnce(ctx, 'a1', 'alice~a1'); // 快照 + 锚
     await runOnce(ctx, 'a1', 'alice~a1'); // 稳态
     expect(session.rows.get('alice~a1')).toHaveLength(1);
-    // 压缩：记忆行被边界 shadow，读面不再投影；共桶里只剩他 Agent 的记忆行
+    // 压缩：记忆行被边界 shadow，读面不投影；共桶里只剩他 Agent 的记忆行
     session.rows.set('alice~a1', [{ role: 'context', source: 'memory-snapshot', content: '他 Agent 的快照', agent_id: 'someone-else' }]);
     await runOnce(ctx, 'a1', 'alice~a1');
     const rows = session.rows.get('alice~a1')!;
@@ -477,7 +472,7 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
 
 });
 
-describe('cr-1154 锚健壮性（脏输入自愈）', () => {
+describe('锚健壮性（脏输入自愈）', () => {
   const runOnce = (ctx: Context, agent: string, conversationId: string) =>
     ctx.agentLoop.run({ agent, model: 'mock-1', system: 'BASE', messages: USER, conversationId });
 
@@ -534,8 +529,8 @@ describe('system 静态指引（字节恒定）', () => {
   });
 });
 
-describe('工具面（memory 标签门禁）', () => {
-  it('memory_write 写入 + 返回 seq；无标签 Agent 不可见', async () => {
+describe('工具面（memory_write / memory_grep）', () => {
+  it('memory_write 写入 + 返回 seq；执行身份铸造 origin', async () => {
     const { ctx } = await boot({ withAgents: true });
     ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
     const defs = ctx.tools.list();
@@ -559,7 +554,7 @@ describe('工具面（memory 标签门禁）', () => {
   });
 });
 
-describe('cr-1252 物化 seq + memory_forget（回收站语义）', () => {
+describe('物化 seq + memory_forget（回收站语义）', () => {
   it('write 物化单调 seq；连续写入 seq 递增且头注释携带', async () => {
     const { ctx } = await boot();
     const s1 = ctx.memory.write('a1', { content: '一' });
@@ -618,12 +613,12 @@ describe('cr-1252 物化 seq + memory_forget（回收站语义）', () => {
     expect(String(r.error)).toContain('降级');
   });
 
-  it('撞号防线：旧代码壳写入的无 seq 条目不与新铸 seq 冲突（条目数作下界）', async () => {
+  it('撞号防线：无 seq 写入方写入的条目不与新铸 seq 冲突（条目数作下界）', async () => {
     const root = tmpRoot();
     const { ctx } = await boot({ memoryConfig: { root, migrate: false } });
     ctx.memory.write('a1', { content: '一' });
     ctx.memory.write('a1', { content: '二' });
-    // 模拟旧版本壳（mintEntry 不铸 seq）继续写入——头注释无 seq 字段
+    // 模拟不铸 seq 的写入方（mintEntry 不铸 seq）：头注释无 seq 字段
     const { appendFileSync, readFileSync } = await import('node:fs');
     appendFileSync(
       ctx.memory.timelineFileOf('a1'),
@@ -642,7 +637,7 @@ describe('cr-1252 物化 seq + memory_forget（回收站语义）', () => {
     const root = tmpRoot();
     const dir = join(root, 'files', 'a1', 'memory');
     mkdirSync(dir, { recursive: true });
-    // 混合形态：物化 seq 1/2/4（3 被 forget 过，留空号）+ 一条旧代码无 seq 条目
+    // 混合形态：物化 seq 1/2/4（3 被 forget 过，留空号）+ 一条无 seq 条目
     writeFileSync(join(dir, 'timeline.md'), [
       '<!-- at:2026-10-01T00:00:00.000Z | origin:old | seq:1 -->',
       '[2026-10-01] 一',
@@ -661,7 +656,7 @@ describe('cr-1252 物化 seq + memory_forget（回收站语义）', () => {
   });
   it('materializeSeq 顺编：存量文件获得物化 seq（幂等）', async () => {
     const root = tmpRoot();
-    // 手工铺存量格式（无 seq 头注释——cr-4 时代形态）
+    // 手工铺存量格式（无 seq 头注释）
     const dir = join(root, 'files', 'a1', 'memory');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'timeline.md'), [
@@ -680,7 +675,7 @@ describe('cr-1252 物化 seq + memory_forget（回收站语义）', () => {
   });
 });
 
-describe('cr-1254 记忆整理轮（dream）', () => {
+describe('记忆整理轮（dream）', () => {
   /** 起一个带 conversation stub 的 Context（deliver 只记录，不真跑 run） */
   async function bootDream(opts: { root: string; delivered: Array<Record<string, unknown>>; dream?: Record<string, unknown> }) {
     const ctx = new Context();
@@ -723,7 +718,7 @@ describe('cr-1254 记忆整理轮（dream）', () => {
     await trigger(ctx);
     expect(delivered).toHaveLength(1);
     expect(delivered[0].conversationId).toBe('a1~a1');
-    expect(delivered[0].origin).toBe('dream'); // cr-1520 C13：成因由事件信封 origin 承载（mechanism 标记退役）
+    expect(delivered[0].origin).toBe('dream'); // 成因由事件信封 origin 承载
     expect(delivered[0].mechanism).toBeUndefined();
     expect(String(delivered[0].requestId)).toMatch(/^dream-run-/);
     const prompt = String(delivered[0].inbound);
@@ -764,7 +759,7 @@ describe('cr-1254 记忆整理轮（dream）', () => {
     // 模拟整理轮收束（runId = 'run-' + requestId）
     (ctx as any).emit('loop/after-run', { agent: 'a1', runId: 'run-' + requestId, conversationId: 'a1~a1' }, { ok: true });
     await new Promise((r) => setTimeout(r, 30));
-    expect(delivered).toHaveLength(1); // 自身收束不再投递
+    expect(delivered).toHaveLength(1); // 自身收束不投递
     // 水位落盘（冷却生效：紧接着再检测也不投递）
     const stateFile = join(root, 'files', 'a1', 'memory', '.dream.json');
     const { readFileSync } = await import('node:fs');
@@ -772,7 +767,7 @@ describe('cr-1254 记忆整理轮（dream）', () => {
     expect(typeof state.lastDreamAt).toBe('number');
     expect(state.lastEntryCount).toBe(1);
     await trigger(ctx);
-    expect(delivered).toHaveLength(1); // 冷却期内不再唤醒
+    expect(delivered).toHaveLength(1); // 冷却期内不唤醒
   });
 
   it('重试下界：上次尝试未满 1h → 不投递（状态文件回读完整）', async () => {
@@ -872,7 +867,7 @@ describe('存量迁移（幂等 marker）', () => {
     expect(delivered2).toHaveLength(0);
   });
 
-  it('行装载单闸（cr-953）：有存量桶的普通 Agent 全迁（无标签门）；预设不迁', async () => {
+  it('行装载单闸：有存量桶的普通 Agent 全迁（无标签门）；预设不迁', async () => {
     const root = tmpRoot();
     mkdirSync(join(root, 'files', 'ia', 'memory'), { recursive: true });
     writeFileSync(join(root, 'files', 'ia', 'memory', 'u~ia.md'), 'infra Agent 的旧记忆', 'utf-8');
@@ -904,12 +899,12 @@ describe('存量迁移（幂等 marker）', () => {
     // 普通 Agent：投递迁移（无标签门——行装载单闸）
     expect(delivered).toHaveLength(1);
     expect(delivered[0].agentId).toBe('ia');
-    expect(saved).toHaveLength(0); // 补标签通路随 tags 退役
+    expect(saved).toHaveLength(0); // 无补标签通路（行装载单闸，无标签门）
     // 预设（词形判定）不迁移
     expect(existsSync(join(root, 'files', 'ia', 'memory', '.migrated'))).toBe(true);
   });
 
-  it('投递失败不落 marker（重试语义——补：投递成功才 writeMarker）', async () => {
+  it('投递失败不落 marker（重试语义：投递成功才 writeMarker）', async () => {
     const root = tmpRoot();
     mkdirSync(join(root, 'files', 'a2', 'memory'), { recursive: true });
     writeFileSync(join(root, 'files', 'a2', 'memory', 'b~a2.md'), '内容', 'utf-8');

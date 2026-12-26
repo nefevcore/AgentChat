@@ -1,5 +1,5 @@
 // ============================================================
-// ac-browser 连接模式（cr-1798 / cr-1816）集成行为锁——真实浏览器：
+// ac-browser 连接模式集成行为锁——真实浏览器：
 //   · launch（缺省）：登录目录 browser-profile/login-<agentId>/，close 后目录留存
 //     （登录态所在——拥有进程不拥有数据），不产生 p-* 一次性目录；再次启动
 //     复用同一目录；
@@ -93,8 +93,8 @@ afterAll(() => {
 
 const browserAvailable = await probeBrowser(tmps);
 
-describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
-  // cr-1816：launch 缺省即持久 login-<agentId>/（profile 退役为别名）——跨代留存、不产生一次性目录
+describe.skipIf(!browserAvailable)('browser 连接模式', () => {
+  // launch 缺省即持久 login-<agentId>/（profile 归一为别名）——跨代留存、不产生一次性目录
   it('launch 模式（缺省）：login-<agentId> 目录跨代留存（close 不删），不产生一次性目录；下一代复用', async () => {
     const root = tmpRoot();
     const dir = loginProfileDir(path.join(root, 'browser-profile'), 'alice');
@@ -150,9 +150,9 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     await closeAndWait(ctx);
   }, 90_000);
 
-  // cr-1816：login → background 全流程——login 有界面重拉 + 交接态挂起回收；
+  // login → background 全流程——login 有界面重拉 + 交接态挂起回收；
   // background 落盘确认 + 无界面重拉 + 恢复页面；登录态目录全程不变。
-  // cr-1916：此前 open / 恢复页在途即被 200ms 空闲回收撕断（exclusive 在动作前 arm）
+  // 动作前即 arm exclusive：open / 恢复页在途不被空闲回收（idleTimeoutMs=200）撕断
   it('login / background：有界面开窗 → 交接态不回收 → 回后台恢复页面', async () => {
     const root = tmpRoot();
     const page = path.join(root, 'site.html');
@@ -168,7 +168,7 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     await sleep(600);
     expect(pidAlive(pidOf(ctx)!)).toBe(true); // 交接态：空闲回收不触发
     expect(ctx.browser.running).toBe(true);
-    // cr-1954：已有界面时再 login 不重拉——pid 不变、页面不重新加载（window 变量还在）；
+    // 已有界面时再 login 不重拉——pid 不变、页面不重新加载（window 变量还在）；
     // url 可省略沿用当前页
     const pidLogin = pidOf(ctx);
     await ctx.browser.run('eval', { js: 'window.__keep = 1' });
@@ -185,7 +185,7 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
   }, 120_000);
 
 
-  // cr-1954：login 省略 url 且当前会话尚无页面 → 如实报错（不拉起浏览器）
+  // login 省略 url 且当前会话尚无页面 → 如实报错（不拉起浏览器）
   it('login 无 url 且无当前页：fail-loud 不拉起', async () => {
     const root = tmpRoot();
     const ctx = await bootShellLike(root, { agentId: 'erin' });
@@ -193,10 +193,10 @@ describe.skipIf(!browserAvailable)('browser 连接模式（cr-1798）', () => {
     expect(pidOf(ctx)).toBeUndefined();
   });
 
-  // cr-2037：起始页收编——launch 拉起的浏览器自带 about:blank 起始页，boot 末收编为预备页，
-  // 首个会话页消费它而非再 createTarget：open 后 page target 只有会话页（此前 about:blank + 会话页）；
-  // login 重拉的新一代同样（有界面窗口不再多一个空白页签）
-  it('起始页收编：open 与 login 重拉后 page target 都只有会话页', async () => {
+  // 起始页接管——launch 拉起的浏览器自带 about:blank 起始页，boot 末接管为预备页，
+  // 首个会话页消费它而非再 createTarget：open 后 page target 只有会话页；
+  // login 重拉的新一代同样（有界面窗口不多一个空白页签）
+  it('起始页接管：open 与 login 重拉后 page target 都只有会话页', async () => {
     const root = tmpRoot();
     const page = path.join(root, 'site.html');
     fs.writeFileSync(page, '<!doctype html><html><head><title>site</title></head><body><h1>Site</h1></body></html>');

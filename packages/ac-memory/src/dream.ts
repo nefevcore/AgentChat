@@ -1,7 +1,7 @@
 // ============================================================
-// dream.ts —— 睡眠期记忆整理轮（dream，cr-1254）
+// dream.ts —— 睡眠期记忆整理轮（dream）
 //
-// 灵感与依据：Anthropic《The components of agent memory》（2026-11-05）的
+// 灵感与依据：Anthropic《The components of agent memory》的
 //   Dreaming 范式 + Letta 的 sleep-time compute——利用空闲时段对记忆做
 //   巩固：纠错/合并/沉降/精炼，而不是等到注入预算被旧条目挤爆。
 //
@@ -20,8 +20,8 @@
 //   · 收束 = 整理 run 的 after-run 更新水位（.dream.json：lastDreamAt /
 //     lastEntryCount）——不做轮询等待，事件驱动天然幂等。
 //
-// 指令纪律（Anthropic 实证：给方向、不给硬性规则——强模型上固定规则反
-//   而降低记忆增益）；限额 maxSteps 防失控。
+// 指令纪律：给方向、不给硬性规则（强模型上固定规则反而降低记忆增益）；
+//   限额 maxSteps 防失控。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -72,7 +72,7 @@ const DEFAULT_MAX_ENTRIES = 400;
 const DEFAULT_MAX_STEPS = 20;
 /** 在途整理轮的失效窗（超窗视为投递丢失，允许重来） */
 const PENDING_TTL_MS = 15 * 60_000;
-/** 重试下界：上一次投递尝试距现在不足此值时不再投（防反复重投） */
+/** 重试下界：上一次投递尝试距现在不足此值时不投（防反复重投） */
 const RETRY_GAP_MS = 60 * 60_000;
 
 export class DreamController {
@@ -131,8 +131,8 @@ export class DreamController {
     const now = Date.now();
     this.pending.set(agentId, now);
     try {
-      // cr-1520 C13：整理轮 = 事件（origin:'dream'——成因由信封本体承载，不再经
-      // meta.origin / mechanism 标记转手；sender / source 随类型分离删除）
+      // 整理轮 = 事件（origin:'dream' 由信封本体承载，不经 meta.origin /
+      // mechanism 标记转手）
       await conv.deliver(agentId, this.promptOf(entries, state), {
         origin: 'dream',
         conversationId: agentId + '~' + agentId, // 自会话：不打扰任何用户线程
@@ -176,8 +176,8 @@ export class DreamController {
   private readState(agentId: string): DreamState {
     try {
       const parsed = JSON.parse(fs.readFileSync(this.stateFileOf(agentId), 'utf-8')) as unknown;
-      // 原样返回（字段逐条白名单会让新增字段静默失传——cr-1254 现场：
-      // lastAttemptAt 被剥掉后重试下界失效）；只挡非对象畸形值。
+      // 原样返回（字段逐条白名单会让新增字段静默失传，如 lastAttemptAt 被剥掉后重试下界失效）；
+      // 只挡非对象畸形值。
       return parsed !== null && typeof parsed === 'object' ? parsed as DreamState : {};
     } catch {
       return {}; // 缺席/坏文件 = 从未整理（最坏多整理一次，幂等收敛）
@@ -196,7 +196,7 @@ export class DreamController {
     }
   }
 
-  /** per-Agent 配置（settings['memory'].dream；工作区层随触发会话键，cr-1811） */
+  /** per-Agent 配置（settings['memory'].dream；工作区层随触发会话键） */
   private settingsOf(agentId: string, conversationId?: string): DreamSettings {
     const agents = this.ctx.get('agents', false) as
       | { settingsOf(id: string, name?: string, conversationId?: string): unknown }

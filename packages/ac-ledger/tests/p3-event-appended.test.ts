@@ -1,9 +1,8 @@
 // ============================================================
-// p3-event-appended.test.ts —— cr-976 直播管线 B 案 ledger 半边：
-// 落账切片 durable 后泛化通知 ledger/event-appended（D3-2——step-journaled
-// 的泛化形态）。断言面：
+// p3-event-appended.test.ts —— 落账切片 durable 后泛化通知
+// ledger/event-appended（step-journaled 的泛化形态）。断言面：
 //   · 步相位批：rows = journalStep 切片内追加行全集（含 seq，行序即步内序）
-//   · 收束切片：终稿 message 行 + run-end 行同批（E-2 因果链数据源——
+//   · 收束切片：终稿 message 行 + run-end 行同批（因果链数据源——
 //     宿主据此投影 run/settled，落盘通知与重拉权威同一事实）
 //   · 工具结果行：单行批（tool/after-execute 落账面）
 //   · 注入行：单行批（inject 不投影前端帧，通知仍发射——消费方自决）
@@ -36,7 +35,7 @@ async function bootLedger(root: string, agentId: string): Promise<{ ctx: import(
   };
 }
 
-describe('ledger/event-appended（cr-976 泛化通知）', () => {
+describe('ledger/event-appended（泛化通知）', () => {
   it('journalStep：步相位批 rows 全集 + 行序即步内序 + seq 与落盘行一致', async () => {
     const h = await bootLedger(ROOT, 'p3a');
     try {
@@ -46,7 +45,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
       const p = h.got[0]!;
       expect(p).toMatchObject({ agent: 'p3a', conversationId: uuid });
       expect(p.rows.map((r) => r.type)).toEqual(['step/reasoning', 'step/tool-call', 'step/content']);
-      // 行序即步内序（cr-946 相位序：正文先行步 text 先于工具调用行）
+      // 行序即步内序（相位序：正文先行步 text 先于工具调用行）
       const seqs = p.rows.map((r) => r.seq);
       expect(seqs).toEqual([...seqs].sort((a, b) => (a as number) - (b as number)));
       // 载荷行即落盘行（durable 后通知——读回对拍）
@@ -71,7 +70,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
     } finally { await h.stop(); }
   });
 
-  it('tool/after-execute 落账：单行 step/tool-call-result 批（name 恒落——cr-1143）', async () => {
+  it('tool/after-execute 落账：单行 step/tool-call-result 批（name 恒落）', async () => {
     const h = await bootLedger(ROOT, 'p3c');
     try {
       h.ctx.emit('tool/after-execute', { agentId: 'p3c', conversationId: uuid, runId: 'run-t', toolCallId: 'call-9', name: 'hello' } as never, { ok: true, output: '输出' } as never, undefined, 30);
@@ -80,7 +79,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
       expect(hit).toBeDefined();
       expect(hit!.rows).toHaveLength(1);
       // name 恒落：顶层直调行也带名（tool/result 帧按名路由——todo/goal
-      // dock 刷新触发；cr-1143 前仅 run_code 子调用落 name）
+      // dock 刷新触发）
       expect(hit!.rows[0]).toMatchObject({ run: 'run-t', toolCallId: 'call-9', name: 'hello', durationMs: 30 });
     } finally { await h.stop(); }
   });
@@ -96,7 +95,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
     } finally { await h.stop(); }
   });
 
-  it('收束词写面（cr-1616）：五词原样落 run-end 行；词外拒写、盘面不留行', async () => {
+  it('收束词写面：五词原样落 run-end 行；词外拒写、盘面不留行', async () => {
     const h = await bootLedger(ROOT, 'p3e');
     try {
       const ledger = h.ctx.ledger as unknown as { settleMechanismFor(u: string, r: string, f: string): Promise<void> };
@@ -114,7 +113,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
     } finally { await h.stop(); }
   });
 
-  it('驱动信封 id 随 run-end 落账（cr-1618）：独立键 envelopeId（不复用行级 requestId）；缺席不落键；读侧事件带出；中断原因入账（cr-1619）', async () => {
+  it('驱动信封 id 随 run-end 落账：独立键 envelopeId（不复用行级 requestId）；缺席不落键；读侧事件带出；中断原因入账', async () => {
     const h = await bootLedger(ROOT, 'p3f');
     try {
       const ledger = h.ctx.ledger as unknown as {
@@ -122,7 +121,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
       };
       await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '拦截说明', agent_id: 'p3f', requestId: 'reply-q1' }, 'run-e1', 'veto', { origin: 'viewer', envelopeId: 'env-1' });
       await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '答', agent_id: 'p3f', requestId: 'reply-q2' }, 'run-e2', 'completed');
-      // cr-1619：中断原因入账（facts.interruptReason）——run-end 行与读侧事件都带
+      // 中断原因入账（facts.interruptReason）——run-end 行与读侧事件都带
       await ledger.settleRun(uuid, ['p3f', 'user'], 'user', { role: 'agent', content: '', agent_id: 'p3f', requestId: 'reply-q3' }, 'run-e3', 'interrupted',
         { envelopeId: 'env-3', interruptReason: { type: 'user-abort', reason: 'stop 请求' } });
       const ends = h.got.flatMap((p) => p.rows).filter((r) => r.type === 'run-end');
@@ -137,7 +136,7 @@ describe('ledger/event-appended（cr-976 泛化通知）', () => {
     } finally { await h.stop(); }
   });
 
-  it('显式提交随 run-end 落账（cr-1918）：facts.submission → 行键 + 读侧事件；缺席不落键；脏值读侧当缺席', async () => {
+  it('显式提交随 run-end 落账：facts.submission → 行键 + 读侧事件；缺席不落键；脏值读侧当缺席', async () => {
     const h = await bootLedger(ROOT, 'p3g');
     try {
       const ledger = h.ctx.ledger as unknown as {

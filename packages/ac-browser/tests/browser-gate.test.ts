@@ -1,8 +1,7 @@
 // ============================================================
-// ac-browser browser 分层门禁行为锁（cr-1092 grants 退役改直读的
-// 回归锚点）：tier = max(Agent levels.browser 档位, 会话 browserTier 覆盖)——
-// 并集只升不降；disabled 臂直读拦截；settings.browser 布尔回滚线已随
-// cr-1718 退役（存量单元文件不再授予档位）。
+// ac-browser browser 分层门禁行为锁：tier = max(Agent levels.browser 档位,
+// 会话 browserTier 覆盖)——并集只升不降；disabled 臂直读拦截；
+// settings.browser 布尔开关不授予档位。
 // 放行例断言「错误不含门禁文案」：门禁放行后由下游 browser 执行面接管
 //（无 CDP 环境即其错误，恰好证明门禁已过）。
 // ============================================================
@@ -58,7 +57,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖)）', () => {
+describe('browser 分层门禁（直读：max(Agent 档位, 会话覆盖)）', () => {
   it('Agent observe 档 + click（需 manipulate）→ 拒；会话 browserTier=manipulate → 门禁放行', async () => {
     const ctx = await boot();
     ctx.agents.register({ id: 'a1', model: 'm', levels: { browser: 'observe' } });
@@ -73,7 +72,7 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
     expect(String((allowed as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
   });
 
-  it('resize 归 observe 层（cr-1831）：observe 档不拦——有浏览器则真执行、无则启动失败文案，皆非门禁文案', async () => {
+  it('resize 归 observe 层：observe 档不拦——有浏览器则真执行、无则启动失败文案，皆非门禁文案', async () => {
     const ctx = await boot();
     ctx.agents.register({ id: 'a5', model: 'm', levels: { browser: 'observe' } });
     const r = await exec(ctx, 'a5', 'user~helper', 'resize');
@@ -89,7 +88,7 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
     expect(String((r as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
   });
 
-  it('settings.browser 布尔回滚线已退役（cr-1718）：manipulate=true 不再授予档位；拒绝文案指引去 Agent 设置', async () => {
+  it('settings.browser 布尔开关不授予档位：manipulate=true 仍被拒；拒绝文案指引去 Agent 设置', async () => {
     const ctx = await boot();
     ctx.agents.register({ id: 'a3', model: 'm', settings: { browser: { observe: true, manipulate: true } } });
     const r = await exec(ctx, 'a3', 'user~helper', 'click');
@@ -106,10 +105,10 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
     expect(String((r as { error?: unknown }).error)).toMatch(/本会话禁用/);
   });
 
-  // cr-1250：steps 批量步级门禁——越权步就地标 denied 续跑合法步，
+  // steps 批量步级门禁——越权步就地标 denied 续跑合法步，
   // 停批/续跑归 continue_on_error；整批全越权才整批 veto。
   // 无 CDP 环境：合法步失败于「浏览器启动失败」（恰证门禁已过，同上风格）
-  describe('steps 批量步级门禁（cr-1250）', () => {
+  describe('steps 批量步级门禁', () => {
     const steps = [
       { action: 'open', url: 'https://example.com' },
       { action: 'eval', js: '1' },
@@ -126,7 +125,7 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
     }
 
     // 下面两件经真浏览器 + 真网络（example.com）：全量套件并行负载下浏览器 boot + 导航
-    // 会超过 15s 缺省——显式 60s（与集成件同口径；断言不绑环境，见 cr-1348）
+    // 会超过 15s 缺省——显式 60s（与集成件同口径；断言不绑环境）
     it('observe 档 + eval 越权步：合法步照跑、越权步步级 denied（continue_on_error=true）', async () => {
       const ctx = await boot();
       ctx.agents.register({ id: 'b1', model: 'm', levels: { browser: 'observe' } });
@@ -145,14 +144,13 @@ describe('browser 分层门禁（cr-1092 直读：max(Agent 档位, 会话覆盖
       const r = await execSteps(ctx, 'b2', { steps, continue_on_error: false });
       expect(r.ok).toBe(false);
       const out = (r as { output?: { failedStep?: number; results?: Array<{ action?: string }> } }).output;
-      // cr-1348：断言语义不变量（首失败步停批 + 后续步不执行），不绑环境——
-      // 无 CDP 时 open 失败（step 1）、有 CDP 时 open 过而 eval 越权失败
-      //（step 2）；旧断言硬编码 1 在并发/有浏览器环境下假红。
+      // 断言语义不变量（首失败步停批 + 后续步不执行），不绑环境——
+      // 无 CDP 时 open 失败（step 1）、有 CDP 时 open 过而 eval 越权失败（step 2）
       expect([1, 2]).toContain(out?.failedStep);
       expect((out?.results ?? []).some((x) => x.action === 'read')).toBe(false);
     }, 60_000);
 
-    // cr-1954：action 填 steps 是批量别名（描述里「steps 批量依次执行」的常见读法）；不带数组如实报错
+    // action 填 steps 是批量别名（描述里「steps 批量依次执行」的常见读法）；不带数组如实报错
     it('action=steps 别名：带 steps 数组即批量执行（步级可用顶层全部参数）；不带数组如实报错', async () => {
       const ctx = await boot();
       ctx.agents.register({ id: 'b4', model: 'm', levels: { browser: 'inject' } });

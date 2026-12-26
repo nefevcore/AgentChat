@@ -1,5 +1,5 @@
 // ============================================================
-// concurrency-gate.test.ts —— 连接并发闸（cr-2008）
+// concurrency-gate.test.ts —— 连接并发闸
 //   · 额度 = 注册 meta.maxConcurrent（正整数；缺省 / 非法 = 不限）：超额请求排队（FIFO），
 //     流结束释放名额并移交队首；整个重试流占一个名额——provider 抛错同样释放（finally）
 //   · 排队中被调用方中止：出队、以中止原因拒绝、llm/chat-error 如实上报、不记健康态错误
@@ -67,7 +67,7 @@ const stat = (ctx: Context) => ctx.llm.stats().find((s) => s.name === 'p')!;
 /** 让在途的 microtask 链（chat → generator → acquire → provider）跑到位 */
 const tick = () => new Promise<void>((r) => setTimeout(r, 10));
 
-describe('连接并发闸（cr-2008）', () => {
+describe('连接并发闸', () => {
   it('额度 2：第三个请求排队；首个流结束即放行队首；全部结束后在途 / 排队归零', async () => {
     const g: Gate = { entered: [], open: () => {}, closed: 0 };
     const ctx = await boot({ models: ['m'], maxConcurrent: 2 }, g);
@@ -164,7 +164,7 @@ describe('连接并发闸（cr-2008）', () => {
     }
   });
 });
-describe('跨壳仲裁器组合（cr-2009）：本地闸先取，再向宿主取', () => {
+describe('跨壳仲裁器组合：本地闸先取，再向宿主取', () => {
   it('宿主准许：释放先还宿主再还本地；stats 在途随流结束归零', async () => {
     const g: Gate = { entered: [], open: () => {}, closed: 0 };
     const ctx = await boot({ models: ['m'], maxConcurrent: 1 }, g);
@@ -244,6 +244,6 @@ describe('跨壳仲裁器组合（cr-2009）：本地闸先取，再向宿主取
     expect(seen).toEqual([['p', 3], ['p', undefined]]);
     await row.dispose();
     ctx.llm.replaceMeta('p', { models: ['m'], maxConcurrent: 2 });
-    expect(seen).toHaveLength(2); // 卸载后不再通知
+    expect(seen).toHaveLength(2); // 卸载后不通知
   });
 });

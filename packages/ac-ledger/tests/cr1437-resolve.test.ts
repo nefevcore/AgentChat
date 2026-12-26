@@ -1,4 +1,4 @@
-// cr-1437 寻址契约测试：resolveDir 双视角 + 布局根可配 + 重定向表命中/回退 + sessionRoots 穿透
+// 寻址契约测试：resolveDir 双视角 + 布局根可配 + 重定向表命中/回退 + sessionRoots 穿透
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -41,7 +41,7 @@ const writeTable = (v: unknown) => {
   fs.writeFileSync(table(), JSON.stringify(v));
 };
 
-describe('cr-1437 resolveDir 寻址单源', () => {
+describe('resolveDir 寻址单源', () => {
   it('缺省：session/delegation 各归布局根（与旧行为等价）', async () => {
     const { svc, dispose } = await mkSvc({ dataRoot: ROOT, agentId: 'bot-a' });
     try {
@@ -103,10 +103,10 @@ describe('cr-1437 resolveDir 寻址单源', () => {
     } finally { dispose(); }
   });
 
-  // cr-1947：真机 2026-12-22 19:49——__creator__ 壳 boot 快照枚举了 admin 判定会话（reception
-  // 重定向域）的 inbox，恢复面把 admin 在途的归档整理信当「上代遗留」偷跑：两进程同写一本账
-  //（seq 撞号 / compaction 双落）。归属闸：重定向会话只认 meta/sessions 登记 agentId === 本壳。
-  it('cr-1947 inboxSnapshot 归属闸：重定向会话登记给别壳 → 不进本壳快照；登记本壳 → 进；无登记 → 不进（fail-closed）', async () => {
+  // 归属闸的由来：壳 boot 快照若不认归属，会枚举别壳的重定向会话（reception 域）inbox，
+  // 恢复面把在途信当「上代遗留」偷跑：两进程同写一本账（seq 撞号 / compaction 双落）。
+  // 判据：重定向会话只认 meta/sessions 登记 agentId === 本壳。
+  it('inboxSnapshot 归属闸：重定向会话登记给别壳 → 不进本壳快照；登记本壳 → 进；无登记 → 不进（fail-closed）', async () => {
     const recDir = path.join(ROOT, 'reception', 'sessions', 'rec');
     fs.mkdirSync(recDir, { recursive: true });
     writeTable({ rec: { session: 'reception/sessions/rec' } });

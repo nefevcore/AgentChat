@@ -1,8 +1,7 @@
 // ============================================================
-// custom-layer.test.ts —— <proc>.patch.yml 用户差量层单测（cr-909 批6
-// 切片三；cr-1003 词形扩展；cr-1004 改名 + 差量层词形 + 引擎分责：
-// 层解析/replace 换向在此，disable/豁免/席位护栏在 evaluate——
-// rowset.test.ts 已锁，此处锁换向解析面）
+// custom-layer.test.ts —— <proc>.patch.yml 用户差量层单测
+// 层解析 / replace 换向在此；disable / 豁免 / 席位护栏在 evaluate，
+// 由 rowset.test.ts 锁定。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -19,7 +18,7 @@ function writeShellPatch(body: string, file = 'shell.patch.yml'): void {
 }
 const NL = String.fromCharCode(10);
 
-describe('readAssemblyPatch（cr-909 / cr-1003 / cr-1004 改名）', () => {
+describe('readAssemblyPatch', () => {
   it('缺席 = 空层零警告（常态）；disable 面解析；坏文件 = 空层 + 警告不炸', () => {
     expect(readAssemblyPatch(PROFILE, 'host')).toEqual({ entries: [], replace: new Map(), warnings: [] });
     writeShellPatch('- id: sap-adt' + String.fromCharCode(10) + '  disabled: true' + String.fromCharCode(10));
@@ -32,7 +31,7 @@ describe('readAssemblyPatch（cr-909 / cr-1003 / cr-1004 改名）', () => {
     expect(bad.warnings.join()).toContain('不可读');
   });
 
-  it('旧名 <proc>-custom.patch.yml 只读兼容（改名窗口）', () => {
+  it('旧名 <proc>-custom.patch.yml 只读兼容', () => {
     writeShellPatch('- id: browser' + String.fromCharCode(10) + '  disabled: true' + String.fromCharCode(10), 'shell-custom.patch.yml');
     const layer = readAssemblyPatch(PROFILE, 'shell');
     expect(layer.entries).toEqual([{ id: 'browser', disabled: true }]);
@@ -57,7 +56,7 @@ describe('readAssemblyPatch（cr-909 / cr-1003 / cr-1004 改名）', () => {
   });
 });
 
-describe('resolveReplacements（cr-1003：replace 先行换向）', () => {
+describe('resolveReplacements：replace 先行换向', () => {
   const CATALOG: RowsetCatalog = { rows: [
     { id: 'backup', tree: 'host' },
     { id: 'conversation', tree: 'shell' },
@@ -73,7 +72,7 @@ describe('resolveReplacements（cr-1003：replace 先行换向）', () => {
     }), 'utf-8');
   });
 
-  it('replace：id 不变 path 换向 + 同 id 声明覆盖 requires（tools 派生词已随 cr-1022 批2 退役）', () => {
+  it('replace：id 不变 path 换向 + 同 id 声明覆盖 requires', () => {
     const replace = new Map([['math', 'link:' + IMPL_DIR.replace(/\\/g, '/')]]);
     const out = resolveReplacements(CATALOG.rows, replace, ROOT);
     const math = out.rows.find((r) => r.id === 'math')!;

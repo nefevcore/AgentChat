@@ -1,17 +1,13 @@
 // ============================================================
 // project.test.ts —— user 终稿层读时投影（projectUserReplay）单测
 //
-// cr-973（cr-972 第一刀）：viewer 物化账本（cr-698 UserLedger /
-// deriveViewerLedger）退役——终稿层不再是落盘派生物，而是 agent 域账本
-// 的纯读时投影。本文件接替 user.test.ts / derive.test.ts 的语义覆盖：
-//   · user 发言行 = agent 域入站行（agent_id='user'——viewer 时代
-//     writeOwn 落账的同一条消息，写权归壳侧）；peer 行 = agent 自著
-//     终稿/通知行（原 derive 谓词：requestId 幂等 / run 键单行 /
+// 终稿层是 agent 域账本的纯读时投影（非落盘派生物）：
+//   · user 发言行 = agent 域入站行（agent_id='user'，写权归壳侧）；
+//     peer 行 = agent 自著终稿/通知行（判据：requestId 幂等 / run 键单行 /
 //     空终稿不投 / 段行与注入行不投）；
-//   · 排序键 = 送达时刻优先（cr-1588：deliveredAt ?? 行时间戳；同刻 user 行
+//   · 排序键 = 送达时刻优先（deliveredAt ?? 行时间戳；同刻 user 行
 //     先于 peer 行——稳定排序）。行时间戳是发言时刻（排队信早于落账），
 //     展示序按落账序以保因果。
-// cr-998：viewer 存量直读兼容窗退役（数据根已迁移归零）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -35,7 +31,7 @@ function writerOf(agent: string, uuid: string): LedgerWriter {
   return w;
 }
 
-/** user 发言行（壳侧入站落账形态——cr-973 起 writeOwn 退役后的落账侧） */
+/** user 发言行（壳侧入站落账形态——写权归壳侧） */
 async function userSays(agent: string, uuid: string, text: string, requestId: string, ts?: number): Promise<boolean> {
   return writerOf(agent, uuid).deliver({ role: 'agent', content: text, agent_id: 'user', requestId, uuid, ...(ts !== undefined ? { timestamp: ts } : {}) });
 }
@@ -49,7 +45,7 @@ async function agentFinal(agent: string, uuid: string, text: string, requestId: 
   });
 }
 
-describe('projectUserReplay（cr-973 读时投影）', () => {
+describe('projectUserReplay（读时投影）', () => {
   it('user + peer 投影：入站行投 user、自著终稿投 peer（run/runMs/requestId/timestamp 透传）', async () => {
     const uuid = 'p-basic';
     await userSays('alpha', uuid, '第一问', 'q-1', Date.parse('2026-11-09T10:00:00.000Z'));
@@ -59,10 +55,10 @@ describe('projectUserReplay（cr-973 读时投影）', () => {
     expect(replay[0]).toMatchObject({ role: 'user', agentId: 'user', content: '第一问', requestId: 'q-1', timestamp: Date.parse('2026-11-09T10:00:00.000Z') });
     expect(replay[0]!.run).toBeUndefined();
     expect(replay[1]).toMatchObject({ role: 'peer', agentId: 'alpha', content: '终稿回复', run: 'run-9', runMs: 4200, requestId: 'reply-q-1' });
-    // 行时刻在场（cr-716/cr-1589）：读面历史排序的事实键（epoch ms）
+    // 行时刻在场：读面历史排序的事实键（epoch ms）
     expect(typeof replay[0].timestamp).toBe('number');
     expect(typeof replay[1].timestamp).toBe('number');
-    // 行级 seq 透传（B1——agent 域 seq 空间，viewer 行已不存在）
+    // 行级 seq 透传（agent 域 seq 空间）
     expect(typeof replay[0].seq).toBe('number');
     expect(typeof replay[1].seq).toBe('number');
   });
@@ -77,8 +73,8 @@ describe('projectUserReplay（cr-973 读时投影）', () => {
     ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
   };
 
-  // cr-1588：排序键从「发言时刻」改为「送达时刻优先」（deliveredAt ??
-  // timestamp）——排队信按实际进入会话的位置落位（展示序 = 落账序）。
+  // 排序键 = 送达时刻优先（deliveredAt ?? timestamp）——排队信按实际进入
+  // 会话的位置落位（展示序 = 落账序）。
   it('排序：送达时刻升序（deliveredAt 与发言时刻交叉时以落账序为准）', () => {
     const uuid = 'p-order';
     writeRaw(uuid, [
@@ -121,7 +117,7 @@ describe('projectUserReplay（cr-973 读时投影）', () => {
     expect(replay[0]).toMatchObject({ role: 'user', content: '问' });
   });
 
-  it('run 键单行：同 run 空 content 终稿不投、非空终稿投一行（原 derive 谓词）', async () => {
+  it('run 键单行：同 run 空 content 终稿不投、非空终稿投一行', async () => {
     const uuid = 'p-run';
     await agentFinal('alpha', uuid, '', 'orphan-r', 'run-r', Date.parse('2026-11-09T10:00:00.000Z'));
     await agentFinal('alpha', uuid, '真终稿', 'reply-r', 'run-r', Date.parse('2026-11-09T10:00:01.000Z'));
@@ -144,7 +140,7 @@ describe('projectUserReplay（cr-973 读时投影）', () => {
     expect(replay.map((r) => r.content)).toEqual(['终稿']);
   });
 
-  it('cr-1309：cr-946 前 restarted-* speech 落形已归一——replay 无 legacy 滤除分支也不投影通知', async () => {
+  it('restarted-* 通知按 context 行落盘——replay 不投影（无 legacy 滤除分支）', async () => {
     const uuid = 'p-restart';
     await userSays('alpha', uuid, '正常问', 'q-1', Date.parse('2026-11-09T10:00:00.000Z'));
     // 现行词形直接落盘（归一工具的产物形态）——user replay 天然不投 context 行

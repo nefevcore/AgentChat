@@ -1,5 +1,5 @@
 // ============================================================
-// ac-inbound-core 单测（cr-1400 P1）：配对状态机全路径
+// ac-inbound-core 单测：配对状态机全路径
 // （多任务并存/乱序回程/awaiting_answer/pending 关闭解耦/run 绑定与
 //  未绑终稿不回发/steer 并入）+ 文本分片 + 白名单 + 退避计算。
 // ============================================================
@@ -56,7 +56,7 @@ describe('配对状态机：登记与多任务并存', () => {
 });
 
 describe('持久化往返（toJSON / fromJSON）', () => {
-  it('digest 标记随表落盘再恢复（cr-1457：修前 fromJSON 丢字段 → 重启后摘要分派退直发）', () => {
+  it('digest 标记随表落盘再恢复（fromJSON 丢字段 → 重启后摘要分派退直发）', () => {
     const t = newTable();
     t.register({ requestId: 'D1', source: SRC, conversationId: 'conv-a', digest: true });
     const back = PairingTable.fromJSON(JSON.parse(JSON.stringify(t.toJSON())));
@@ -69,7 +69,7 @@ describe('持久化往返（toJSON / fromJSON）', () => {
     expect(settled?.digest).toBe(true);
   });
 
-  it('cr-1796 被动序号表随表落盘再恢复——同 msgRef 跨宿主重启续增，不回到 1（重启前已发的回复不会被撞键丢弃）', () => {
+  it('被动序号表随表落盘再恢复——同 msgRef 跨宿主重启续增，不回到 1（重启前已发的回复不会被撞键丢弃）', () => {
     const t = newTable();
     expect(t.nextSeq('m-1')).toBe(1);
     expect(t.nextSeq('m-1')).toBe(2);
@@ -79,7 +79,7 @@ describe('持久化往返（toJSON / fromJSON）', () => {
     expect(back.nextSeq('m-2')).toBe(2);
   });
 
-  it('cr-1796 toPersist 含记录快照（toJSON 仍是纯记录数组）；旧裸数组落盘形态兼容读（序号表为空）', () => {
+  it('toPersist 含记录快照（toJSON 仍是纯记录数组）；旧裸数组落盘形态兼容读（序号表为空）', () => {
     const t = newTable();
     t.register({ requestId: 'S1', source: SRC, conversationId: 'conv-a' });
     const persist = JSON.parse(JSON.stringify(t.toPersist())) as { records: unknown[]; seqs: unknown[] };
@@ -90,7 +90,7 @@ describe('持久化往返（toJSON / fromJSON）', () => {
     expect(legacy.nextSeq('m-1')).toBe(1);
   });
 
-  it('cr-1796 序号表按末次分配时刻裁剪（超被动窗的锚不再有被动回复，序号随之失效）', () => {
+  it('序号表按末次分配时刻裁剪（超被动窗的锚已无被动回复，序号随之失效）', () => {
     const t = newTable();
     t.nextSeq('m-1');
     tick(30 * 60_000);
@@ -137,7 +137,7 @@ describe('run 绑定（run-started 帧）', () => {
   });
 });
 
-describe('收束兜底绑定 bindUnstarted（cr-1618——起跑前拦截 veto 不发 run-started 帧）', () => {
+describe('收束兜底绑定 bindUnstarted（起跑前拦截 veto 不发 run-started 帧）', () => {
   it('按派活信封 id 结构命中：dispatchEnvelopeId 相等 + 会话一致 + 未绑待飞 → 补绑；合并消费批一次补绑多条', () => {
     const t = newTable();
     t.register({ requestId: 'D1', source: SRC, conversationId: 'conv-a', dispatchEnvelopeId: 'env-1' });
@@ -168,7 +168,7 @@ describe('收束兜底绑定 bindUnstarted（cr-1618——起跑前拦截 veto �
     expect(t.bindUnstarted('conv-a', 'run-9', ['env-1'])).toEqual([]); // 非待飞
   });
 });
-describe('驱动信封回填 markEnvelope（cr-1623 判定条目）', () => {
+describe('驱动信封回填 markEnvelope（判定条目）', () => {
   it('本批待飞条目回填为实际信封 id（合并批共享一个信封）；未知 / 非待飞的不改；回填后收束兜底按它结构命中', () => {
     const t = newTable();
     t.register({ requestId: 'J1', source: SRC, conversationId: 'conv-a' });
@@ -334,8 +334,8 @@ describe('超时（行内定时器驱动）', () => {
   });
 });
 
-describe('人撤回 cancel + 任务账关联键（cr-1600 B2 取消协作）', () => {
-  it('在飞 → cancelled（终态）：不再在飞 / 不超时 / 收束帧不回发；steer 并入随主；幂等；未知 → []', () => {
+describe('人撤回 cancel + 任务账关联键（取消协作）', () => {
+  it('在飞 → cancelled（终态）：移出在飞 / 不超时 / 收束帧不回发；steer 并入随主；幂等；未知 → []', () => {
     const t = newTable();
     t.register({ requestId: 'P1', source: SRC, conversationId: 'conv-a', ticketId: 'tk-1', dispatchEnvelopeId: 'env-1' });
     t.bindRun({ conversationId: 'conv-a', requestId: 'P1', runId: 'run-1' });
@@ -380,9 +380,9 @@ describe('序列化（行持久化面）', () => {
     expect(restored.settleRun({ conversationId: 'conv-a', runId: 'run-1', text: 'x' })?.requestId).toBe('R1');
   });
 
-  // cr-1620：settled 原名 completed——盘面旧词兼容读。升级时待发 / 通知在飞的条目若因换名
+  // 盘面旧词 completed → settled 兼容读。升级时待发 / 通知在飞的条目若因换名
   // 载入失败，行侧按「坏文件 = 空表」兜底，等于把用户在飞的消息静默丢掉。
-  it('旧词兼容读（cr-1620）：盘面 status=completed 读入即 settled、可续走 markSent；toJSON 只出新词', () => {
+  it('旧词兼容读：盘面 status=completed 读入即 settled、可续走 markSent；toJSON 只出新词', () => {
     const t = PairingTable.fromJSON([
       { requestId: 'L1', source: SRC, conversationId: 'conv-a', status: 'completed', createdAt: 1, settledAt: 2 },
       { requestId: 'L2', source: SRC, conversationId: 'conv-a', status: 'settled', createdAt: 1, settledAt: 2 },
@@ -442,11 +442,11 @@ describe('plainify（markdown 瘦身）', () => {
 });
 
 describe('isAllowedSender（白名单 fail-closed）', () => {
-  it('空表全拒（§6.1）', () => {
+  it('空表全拒', () => {
     expect(isAllowedSender([], { id: 'op1' })).toBe(false);
   });
 
-  it('id / name 两键并查（桥接实测形态）', () => {
+  it('id / name 两键并查（桥接形态）', () => {
     expect(isAllowedSender(['op1'], { id: 'op1' })).toBe(true);
     expect(isAllowedSender(['小明'], { id: 'op1', name: '小明' })).toBe(true);
     expect(isAllowedSender(['op2'], { id: 'op1', name: '小明' })).toBe(false);
@@ -473,7 +473,7 @@ describe('BackoffCalculator（退避策略计算）', () => {
     expect(b.recordFailure().waitMs).toBe(5000);
   });
 
-  it('recordSuccess 清零（READY/RESUMED 才调——附录 A #4）', () => {
+  it('recordSuccess 清零（READY/RESUMED 才调）', () => {
     const b = new BackoffCalculator();
     b.recordFailure();
     b.recordFailure();
@@ -506,7 +506,7 @@ describe('BackoffCalculator（退避策略计算）', () => {
   });
 });
 
-describe('cr-1455 批次收口（同 run 多条 pending 一并 settled）', () => {
+describe('批次收口（同 run 多条 pending 一并 settled）', () => {
   it('绑定同 run 的多条 → settle 时全部关闭（不挂到超时）', () => {
     const t = newTable();
     for (const id of ['b-1', 'b-2', 'b-3']) {
@@ -533,7 +533,7 @@ describe('cr-1455 批次收口（同 run 多条 pending 一并 settled）', () =
   });
 });
 
-describe('cr-1466 未送达出向（undelivered）：登记 / 按来源检索 / 持久化', () => {
+describe('未送达出向（undelivered）：登记 / 按来源检索 / 持久化', () => {
   it('markUndelivered 落在条目上（状态不变）；undeliveredFor 按 (channel, openid) 升序；clear 后消失', () => {
     const t = newTable();
     t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
@@ -566,7 +566,7 @@ describe('cr-1466 未送达出向（undelivered）：登记 / 按来源检索 / 
     expect(bad.get('a')?.undelivered).toBeUndefined();
   });
 
-  it('cr-1466：带 undelivered 的条目不随终态留痕期裁剪（裁掉 = 补发机会消失）；补发清除后照常裁', () => {
+  it('带 undelivered 的条目不随终态留痕期裁剪（裁掉 = 补发机会消失）；补发清除后照常裁', () => {
     const t = newTable();
     t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
     t.register({ requestId: 'b', source: SRC, conversationId: 'conv-a' });

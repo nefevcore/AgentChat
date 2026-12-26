@@ -1,15 +1,14 @@
 // ============================================================
-// cr946-projection.test.ts —— 会话投影顺序三修（cr-946）读写面回归锁
+// cr946-projection.test.ts —— 会话投影顺序读写面回归锁
 //
-// ① textBeforeTools 落盘链路：LoopStepRecord → journalStep → journal-step
-//    → projectStep/segmentizeRun → settle 物化段行（cr-804 曾修、后被重构
-//    整体回退：账本层零引用 → 所有历史步只剩「工具在前、正文在后」）。
+// ① 相位序落盘链路：journalStep 按相位序落 step/* 行（reasoning → content →
+//    tool-call），序即语义（行内无 textBeforeTools 字段）；读面 fold 据此
+//    推导 textBeforeTools。
 // ② 机制通知行读面投影：壳自身合成的催办信（重启「已重启」）按机制行
 //    （context+event、无 run 锚）投为事件分隔符；存量「按入站 user 行落账」
 //    形态同样按机制行投影（账本 append-only，不改写历史）。
-// ③ agent 域账本 seq：两个 writer 实例交替写同一文件 → seq 严格单调不重号
-//    （cr-973 起 viewer 账本退役——多写者形态回归锁平移到 agent 域文件，
-//    种子行改为 agent 域 LedgerWriter 直落并带显式递增时间戳）。
+// ③ agent 域账本 seq：跨 writer 实例（每 run 新实例）交替写同一文件 →
+//    seq 严格单调不重号（种子行由 agent 域 LedgerWriter 直落并带显式递增时间戳）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -22,7 +21,7 @@ const ROOT = path.join('sandbox', 'test-ledger-cr946-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('cr-946 ① 相位序落盘链路（cr-974 v2：textBeforeTools 字段退役——相位序由事件行序承载）', () => {
+describe('① 相位序落盘链路（相位序由事件行序承载，行内无 textBeforeTools 字段）', () => {
   it('journalStep 按相位序落 step/* 行（reasoning 先行、正文先于调用）→ fold 投影推导 textBeforeTools；settle run-end 后读面仍带标记', async () => {
     const { Context } = await import('@agentchat/cordis');
     const { makeLedgerRow } = await import('../src/service.ts');
@@ -47,7 +46,7 @@ describe('cr-946 ① 相位序落盘链路（cr-974 v2：textBeforeTools 字段�
       });
       const dir = sessionDir(ROOT, 'alpha', uid);
       // 相位行序 = 步内序（reasoning → content → tool-call；行内无
-      // textBeforeTools——该字段退役，序即语义）
+      // textBeforeTools——序即语义）
       const rows = readLedger(dir).rows as unknown as Array<Record<string, unknown>>;
       const phases = rows.filter((r) => typeof r.type === 'string' && String(r.type).startsWith('step/'));
       expect(phases.map((r) => r.type)).toEqual(['step/reasoning', 'step/content', 'step/tool-call']);
@@ -65,7 +64,7 @@ describe('cr-946 ① 相位序落盘链路（cr-974 v2：textBeforeTools 字段�
   });
 });
 
-describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界）', () => {
+describe('② 机制通知行读面投影（事件分隔符 + 轮边界）', () => {
   /** 种一段存量对话：用户问 + 两段 run 终稿（agent 域行，显式递增时间戳——投影按 ts 排序） */
   async function seedRuns(conv: string): Promise<void> {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -94,7 +93,7 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
     expect(typeof ev!.timestamp).toBe('number');
   });
 
-  it('cr-1565：事件行 delivery/origin 透传；silent 便签派生锚（挂轮成卡的数据面）', async () => {
+  it('事件行 delivery/origin 透传；silent 便签派生锚（挂轮成卡的数据面）', async () => {
     const conv = 'mech-delivery';
     await seedRuns(conv);
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -112,17 +111,17 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
     expect(silent).toMatchObject({ role: 'event', delivery: 'silent', origin: 'mechanism' });
     expect(legacy).toMatchObject({ role: 'event' });
     expect('delivery' in legacy!).toBe(false);
-    // silent 便签参与锚派生（cr-1132 同款）：其后无 agent 发言行 → 前向回落锚
+    // silent 便签参与锚派生：其后无 agent 发言行 → 前向回落锚
     // 到最近 agent 行（rq-b 的 message_id）
     expect(silent!.anchor).toBe('rq-b');
     // 非 silent 事件行是轮边界——不派生锚
     expect(steer!.anchor).toBeUndefined();
   });
 
-  // cr-1737：带展示数据面的事件行（ask 作答回投——injectSource 在场）投为卡片行：
+  // 带展示数据面的事件行（ask 作答回投——injectSource 在场）投为卡片行：
   // ViewRow.source = 卡片注册键（非机制词 event）+ label / payload 随行——前端走注入
-  // 卡通道并按 interactionId 并回原提问卡；此前作答行裸投 → 给模型看的全文当分隔行直出
-  it('cr-1737：事件行展示数据面透传（source = injectSource、label、payload）；裸事件行不受影响', async () => {
+  // 卡通道并按 interactionId 并回原提问卡。
+  it('事件行展示数据面透传（source = injectSource、label、payload）；裸事件行不受影响', async () => {
     const conv = 'mech-ask';
     await seedRuns(conv);
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
@@ -145,7 +144,7 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
     expect('label' in plain!).toBe(false);
   });
 
-  it('cr-1309：legacy speech 落形经归一工具换写后与现行形态同投（迁移判据）', async () => {
+  it('legacy speech 落形经归一工具换写后与现行形态同投（迁移判据）', async () => {
     // 归一工具产物词形（normalize-restarted-rows.mjs）与「新写面」用例同一投影路径
     const conv = 'mech-legacy';
     await seedRuns(conv);
@@ -168,10 +167,9 @@ describe('cr-946 ② 机制通知行读面投影（事件分隔符 + 轮边界�
   });
 });
 
-describe('cr-946 ③ agent 域账本 seq 跨实例单调', () => {
-  // cr-973 起 viewer 账本退役、每目录恒单写者（cr-946 的 per-write 尾行
-  // 对账形态随之退役）——多写者保护回归锁平移为：跨 writer 实例（每 run
-  // 新实例的真实形态）交替落行，seq 经首分配前尾行扫描续接，单调不回退。
+describe('③ agent 域账本 seq 跨实例单调', () => {
+  // 每目录恒单写者：跨 writer 实例（每 run 新实例的真实形态）交替落行，
+  // seq 经首分配前尾行扫描续接，单调不回退。
   it('逐次新实例交替写同一 agent 域文件 → seq 无重号且严格递增', async () => {
     const conv = 'seq-1';
     const fresh = () => new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });

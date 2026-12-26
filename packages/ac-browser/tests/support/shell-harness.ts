@@ -33,7 +33,7 @@ export async function waitUntil(pred: () => boolean, what: string, timeoutMs = 1
  * 浏览器可用性探测（调用方文件顶层一次性）：拉不起浏览器（未安装 / CI
  * runner）→ false，调用方据此整件跳过。探测用的临时根登记进 tmps，随
  * 文件收尾清理。探测自己的浏览器当场收干净（关闭协议 + 删 profile）：把还
- * 活着的浏览器留给用例收尾去 rmSync 即 EPERM（cr-1738 实锤——Edge 159 收
+ * 活着的浏览器留给用例收尾去 rmSync 即 EPERM（Edge 159 收
  * Browser.close 后主进程滞留约 14.5s，滞留期内目录删不掉）。
  */
 export async function probeBrowser(tmps: string[]): Promise<boolean> {

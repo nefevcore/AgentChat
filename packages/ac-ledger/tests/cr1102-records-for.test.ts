@@ -1,8 +1,7 @@
 // ============================================================
-// ac-ledger/tests/cr1102-records-for.test.ts —— cr-1102/1103
-//   recordsFor 统一行读面：context 行（存量 v1/v2）+ inject 事件
-//   （v2 现行）投影为 role:'context' 行，source=injectSource，seq 升序；
-//   发言行不入投影；缺席域 = 空清单（fail-open）。
+// cr1102-records-for.test.ts —— recordsFor 统一行读面：
+//   context 行（存量 v1/v2）+ inject 事件投影为 role:'context' 行，
+//   source=injectSource，seq 升序；发言行不入投影；缺席域 = 空清单（fail-open）。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -18,7 +17,7 @@ afterEach(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
-describe('recordsFor（cr-1102/1103 统一行读面）', () => {
+describe('recordsFor（统一行读面）', () => {
   it('context 行 + inject 事件统一投影（seq 升序；inject 行 source=injectSource）；发言行不入投影', async () => {
     const ctx = new Context();
     const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
@@ -44,7 +43,7 @@ describe('recordsFor（cr-1102/1103 统一行读面）', () => {
     expect(svc.recordsFor('none~alpha')).toEqual([]);
   });
 
-  it('cr-1155：无 seq 的 v1 存量行归位最旧——不排投影尾部冒充最新', async () => {
+  it('无 seq 的 v1 存量行归位最旧——不排投影尾部冒充最新', async () => {
     const ctx = new Context();
     const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
     fibers.push(fiber);
@@ -70,7 +69,7 @@ describe('recordsFor（cr-1102/1103 统一行读面）', () => {
     expect(typeof rows[1].seq).toBe('number');
   });
 
-  it('cr-1191：压缩代会话 shadowed 行不出现在投影——回放口径在场判定（技能去重根修）', async () => {
+  it('压缩代会话 shadowed 行不出现在投影——回放口径在场判定（技能去重判据）', async () => {
     const ctx = new Context();
     const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
     fibers.push(fiber);
@@ -89,13 +88,13 @@ describe('recordsFor（cr-1102/1103 统一行读面）', () => {
     // 压缩后：新技能注入行（boundary 之后落账）
     await svc.journalInject(uid, 'run-2', '<system-reminder>已加载技能\n<skill_content name="fresh-skill">\n新正文\n</skill_content></system-reminder>', 'steer-2', { injectSource: 'skill' });
     const rows = svc.recordsFor(uid);
-    // shadowed 旧行不在投影——ac-skill 去重不再误判「已注入」；新行在场
+    // shadowed 旧行不在投影——ac-skill 去重不把旧行误判为「已注入」；新行在场
     expect(rows.some((r) => r.content.includes('archived-skill'))).toBe(false);
     expect(rows.some((r) => r.content.includes('fresh-skill'))).toBe(true);
     expect(boundary).toBeGreaterThan(0);
   });
 
-  it('cr-1645：v1 无 seq 的 context 行按时刻维 shadow（此前键名笔误 { ts } 让时刻维失效、一律放行）——与 LLM 回放（foldLlmReplay）同口径', async () => {
+  it('v1 无 seq 的 context 行按时刻维 shadow——与 LLM 回放（foldLlmReplay）同口径', async () => {
     const ctx = new Context();
     const fiber = ctx.plugin(makeLedgerRow({ dataRoot: ROOT, agentId: 'alpha' }));
     fibers.push(fiber);
@@ -110,7 +109,7 @@ describe('recordsFor（cr-1102/1103 统一行读面）', () => {
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'messages.jsonl');
     // 直接文件预置 v1 行（写面已恒 v2 形态）：带数字 timestamp 的旧行 + 无 timestamp 行
-    //（读侧 msOf 归 0——cr-1589：缺时刻的裸行按最旧判）
+    //（读侧 msOf 归 0——缺时刻的裸行按最旧判）
     fs.writeFileSync(file, [
       JSON.stringify({ role: 'context', source: 'memory-snapshot', agent_id: 'alpha', content: 'v1 带时间戳旧行', timestamp: Date.now() - 60_000 }),
       JSON.stringify({ role: 'context', source: 'memory-delta', agent_id: 'alpha', content: 'v1 无时间戳行' }),
@@ -121,7 +120,7 @@ describe('recordsFor（cr-1102/1103 统一行读面）', () => {
     const replay = svc.historyMessagesFor(uid).map((m) => String(m.content));
     expect(replay.some((t) => t.includes('带时间戳旧行'))).toBe(false);
     expect(replay.some((t) => t.includes('无时间戳行'))).toBe(false);
-    // recordsFor 与回放同口径（此前两行都被投影「在场」——在场判定类消费被误导）
+    // recordsFor 与回放同口径：两行皆不在投影「在场」之列
     const rows = svc.recordsFor(uid);
     expect(rows.some((r) => r.content.includes('带时间戳旧行'))).toBe(false);
     expect(rows.some((r) => r.content.includes('无时间戳行'))).toBe(false);

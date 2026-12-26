@@ -3,9 +3,9 @@ import { Context, type Fiber } from '@agentchat/cordis';
 import type { LlmChatInput, LlmProvider, LlmStreamChunk } from 'ac-llm';
 import * as llmRow from '../src/index';
 
-// ---- chat() 中止/错误收敛（cr-766 / cr-1042）：流不完整不再丢弃已聚合内容 ----
+// ---- chat() 中止/错误收敛：流不完整不丢弃已聚合内容 ----
 // 中断/失败时已流出的思考/正文是会话事实——部分聚合（aborted: true）返回，
-// 调用方（loop）据此构造保真步记录（落盘）。流中途失败（cr-1042）额外带
+// 调用方（loop）据此构造保真步记录（落盘）。流中途失败额外带
 // streamError 供归因。reasoningMs 在中止时以最后 reasoning 片时刻收口
 //（不把 abort 往返延迟计入思考时长）。
 
@@ -65,7 +65,7 @@ afterEach(async () => {
   }
 });
 
-describe('chat 聚合：中止收敛（cr-766）', () => {
+describe('chat 聚合：中止收敛', () => {
   it('signal 中止 → 部分聚合返回（aborted + reasoning 保留），不上抛', async () => {
     const controller = new AbortController();
     const ctx = await boot([providerRow('aborter', abortingProvider(controller))]);
@@ -92,7 +92,7 @@ describe('chat 聚合：中止收敛（cr-766）', () => {
     expect(result.text).toBe('');
   });
 
-  it('流中途失败（已产出内容）→ 部分聚合返回（aborted + streamError），不上抛（cr-1042）', async () => {
+  it('流中途失败（已产出内容）→ 部分聚合返回（aborted + streamError），不上抛', async () => {
     const failing: LlmProvider = {
       stream: async function* (): AsyncIterable<LlmStreamChunk> {
         yield { delta: '', reasoning: '想了一半' };
@@ -136,10 +136,10 @@ describe('chat 聚合：中止收敛（cr-766）', () => {
     expect(result.reasoningMs!).toBeLessThan(50); // 思考→正文即时切换
   });
 
-  // cr-1761：服务端流内终止（HTTP 200 内）——停因为截断词表内的词即视同流中途失败。
-  // 2026-12-15 实锤：GLM 推理 27s 后流终止，停因非中性、无 usage、无正文，此前 chat()
-  // 原样返回（aborted 缺省）→ loop 判 completed + 空终稿。
-  it('cr-1761 停因为截断词（适配器哨兵 error / GLM sensitive）→ aborted + streamError，已流出 reasoning 保留', async () => {
+  // 服务端流内终止（HTTP 200 内）——停因为截断词表内的词即视同流中途失败：
+  // 停因非中性、无 usage、无正文的残缺响应若原样返回（aborted 缺省），loop 判
+  // completed + 空终稿。
+  it('停因为截断词（适配器哨兵 error / GLM sensitive）→ aborted + streamError，已流出 reasoning 保留', async () => {
     for (const word of ['error', 'sensitive', 'network_error', 'content_filter']) {
       const truncating: LlmProvider = {
         stream: async function* (): AsyncIterable<LlmStreamChunk> {
@@ -156,7 +156,7 @@ describe('chat 聚合：中止收敛（cr-766）', () => {
     }
   });
 
-  it('cr-1761 中性停因（stop / tool_calls / length / 未归一原值 end_turn / max_tokens）不触发收敛', async () => {
+  it('中性停因（stop / tool_calls / length / 未归一原值 end_turn / max_tokens）不触发收敛', async () => {
     for (const word of ['stop', 'tool_calls', 'length', 'end_turn', 'max_tokens']) {
       const normal: LlmProvider = {
         stream: async function* (): AsyncIterable<LlmStreamChunk> {

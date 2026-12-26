@@ -1,6 +1,6 @@
 // ============================================================
-// installed-rows.test.ts —— installed.yml 反向适配分析单测（cr-908 批6
-// 切片一 / cr-1004 §三：scope 投影退役——基座分析包 face 声明）
+// installed-rows.test.ts —— installed.yml 反向适配分析单测
+// 基座分析依包 face 声明（faces / manifest.rows / provides.tools）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -17,7 +17,7 @@ function seedInstalled(entries: unknown[], file = 'installed.yml'): void {
     entries.map((e) => '- ' + JSON.stringify(e)).join(String.fromCharCode(10)) + String.fromCharCode(10));
 }
 
-describe('fitInstalledRows 反向适配（cr-1004）', () => {
+describe('fitInstalledRows 反向适配', () => {
   it('link: 词形物化 + manifest.rows 投影；owner 锚过滤非 owner', () => {
     const dir = path.join(ROOT, 'plugins', 'ac-plugin-x');
     fs.mkdirSync(dir, { recursive: true });
@@ -52,14 +52,14 @@ describe('fitInstalledRows 反向适配（cr-1004）', () => {
     fs.writeFileSync(path.join(webDir, 'package.json'), JSON.stringify({
       name: 'web-only', ac: { faces: { web: { entry: './src/ui.ts' } } },
     }));
-    // 旧文件名 installed.patch.yml 读侧兼容（cr-1004 改名窗口）
+    // 旧文件名 installed.patch.yml 读侧兼容
     seedInstalled([{ id: 'web-only', name: 'web-only' }], 'installed.patch.yml');
     expect(fitInstalledRows(ROOT, 'shell', 'me').rows).toEqual([]); // 不适配 shell = 自然跳过
     expect(fitInstalledRows(ROOT, 'webui', 'me').rows.length).toBeGreaterThan(0); // face:web 命中
     expect(fitInstalledRows(ROOT, 'host', 'me').rows).toEqual([]); // 不声明 host = 不进宿主面
   });
 
-  it('host 面（cr-1913 开放裁决）：声明 host 权限 ∧ registry 人审授予 → 行进 host 树；未授予 → 空 + 警告（可见）', () => {
+  it('host 面：声明 host 权限 ∧ registry 人审授予 → 行进 host 树；未授予 → 空 + 警告（可见）', () => {
     const dir = path.join(ROOT, 'plugins', 'my-adapter');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
@@ -109,7 +109,7 @@ describe('fitInstalledRows 反向适配（cr-1004）', () => {
     expect(merged.catalog.rows.map((r2) => r2.id)).toContain('y-row');
   });
 
-  it('packageDeclaresFace：faces 声明 / manifest.rows / provides.tools 历史容忍', () => {
+  it('packageDeclaresFace：faces 声明 / manifest.rows / provides.tools 兼容容忍', () => {
     const mk = (pkg: unknown): string => {
       const dir = path.join(ROOT, 'p-' + Math.random().toString(36).slice(2));
       fs.mkdirSync(dir, { recursive: true });

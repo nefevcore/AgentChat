@@ -1,11 +1,11 @@
 // ============================================================
 // ac-shell-tools/src/executor.ts —— 平台无关命令执行体
 //
-// 从旧 bash 工具体抽出（2026-09-16 工具拆分）：沙箱解析 / 防自杀 /
+// 沙箱解析 / 防自杀 /
 // 命令级扫描 / 前台流式超时 / 后台 job 登记对 shell 家族无感知，
 // 仅依赖 ShellSpec（可执行体 + 参数前缀）与 PreparedCommand
 // （预处理产物）。pwsh / bash 工具行共用同一执行体。
-// 会话粘性 cwd（cr-1868）：前台命令收尾把进程真实 cwd 写入回报文件 →
+// 会话粘性 cwd：前台命令收尾把进程真实 cwd 写入回报文件 →
 // 执行体读回存 deps.stickyCwd（会话键）→ 该会话下次调用未给 workdir
 // 时作缺省。记忆只是「缺省值候选」，仍过同一沙箱解析——零状态逃逸。
 // ============================================================
@@ -26,9 +26,9 @@ import type { ShellSpec } from './shells.ts';
 
 /** 后台任务临时日志前缀（>1 小时清理） */
 const BASH_TEMP_PREFIX = 'ac-bash-';
-/** 截断输出落盘文件前缀（>24 小时清理；cr-1769） */
+/** 截断输出落盘文件前缀（>24 小时清理） */
 const SPILL_PREFIX = 'ac-out-';
-/** 粘性 cwd 回报文件前缀（读后即删；kill/超时路径残留 >10 分钟清扫；cr-1868） */
+/** 粘性 cwd 回报文件前缀（读后即删；kill/超时路径残留 >10 分钟清扫） */
 const STICKY_CWD_PREFIX = 'ac-cwd-';
 /** 会话 cwd 记忆条目上限（插入序 LRU——子 Agent 会话短命，防长期壳无界增长） */
 const STICKY_CWD_MAX = 500;
@@ -36,12 +36,12 @@ const STICKY_CWD_MAX = 500;
 const SPILL_MAX_CHARS = 20_000_000;
 
 /**
- * 授权工件命令通道拦截（cr-1217 面2，ISSUE-20 自签事故）：命令文本含
+ * 授权工件命令通道拦截：命令文本含
  * 授权工件文件名即拒——**任何档位**（含 full-access：预授权注入的 full
  * 恰是最需拦的档位，见调用处注释）。
  *
- * ⚠️ 强度诚实标注：这是**文本级 best-effort**，不是安全边界。已实测可绕
- * （2026-11-22）——命令不写字面量即可通过，例如：
+ * ⚠️ 强度诚实标注：这是**文本级 best-effort**，不是安全边界。可绕——
+ * 命令不写字面量即可通过，例如：
  *   Get-ChildItem agents/__creator__ | Where-Object { $_.Name -like '*gate*' }
  *     | ForEach-Object { Get-Content $_.FullName }        → 读到内容
  * 以及任意变量拼接（$p = "…permission" + "-gate.json"）。静态解析
@@ -50,7 +50,7 @@ const SPILL_MAX_CHARS = 20_000_000;
  *
  * 因此本闸的价值限于：拦掉顺手/无意的触碰、给出明确错误指引；**可靠性
  * 由 fs 工具面承担**（accessDeny 恒禁、路径解析后结构化判定、词表单源
- * AUTHZ_FILE_PATTERNS，覆盖原事故路径：write/edit 自签）。shell 面的可靠
+ * AUTHZ_FILE_PATTERNS，覆盖 write/edit 自签路径）。shell 面的可靠
  * 封堵需独立立项（命令路径审计/执行后告警），不在此声称。
  */
 function authzWriteViolation(command: string): string | null {
@@ -59,12 +59,12 @@ function authzWriteViolation(command: string): string | null {
     (p) => p.startsWith('**/') && norm.includes(p.slice(3).toLowerCase()),
   );
   return hit
-    ? '命令涉及授权工件（' + hit.slice(3) + '）——审批/授权文件不得经命令通道读写（运营者配置面专管；cr-1217 面2）。'
+    ? '命令涉及授权工件（' + hit.slice(3) + '）——审批/授权文件不得经命令通道读写，只能在运营者配置面修改。'
     : null;
 }
 
 /** 任务日志目录（deps.logDir 缺省回落 os.tmpdir()；行 options 注入数据根
- * 路径——%TEMP% 被杀软/沙箱持续拒写的环境下后台任务仍可用，cr-718） */
+ * 路径——%TEMP% 被杀软/沙箱持续拒写的环境下后台任务仍可用） */
 function logDirOf(deps: ExecutorDeps): string {
   return deps.logDir ?? os.tmpdir();
 }
@@ -73,7 +73,7 @@ function bashTempLogPath(logDir: string): string {
   return path.join(logDir, `${BASH_TEMP_PREFIX}${randomBytes(8).toString('hex')}.log`);
 }
 
-/** 粘性 cwd 回报文件（cr-1868）：与后台日志同目录（数据根 .runtime/tmp，
+/** 粘性 cwd 回报文件：与后台日志同目录（数据根 .runtime/tmp，
  * 由执行体读回——不经 fs 工具面，受限沙箱不可读无妨）；目录缺失先建 */
 function stickyCwdFile(logDir: string): string {
   try {
@@ -85,7 +85,7 @@ function stickyCwdFile(logDir: string): string {
 }
 
 /**
- * 命令收束后读回 cwd 回报并记忆（cr-1868）：文件缺失 / 空 / 目录已不存在
+ * 命令收束后读回 cwd 回报并记忆：文件缺失 / 空 / 目录已不存在
  * = 不更新。读取即删——正常路径零残留，kill/超时路径的残留由前缀清扫收口。
  */
 function rememberCwd(sticky: Map<string, string>, conversationId: string, cwdFile: string): void {
@@ -108,8 +108,8 @@ function rememberCwd(sticky: Map<string, string>, conversationId: string, cwdFil
 }
 
 /**
- * 终态尾部输出预算（cr-1323）：meta.output 同时是 wakeup 通知与 webui jobs 预览的
- * 数据源。失败档（exit≠0）放大（cr-1770）：一个带栈的失败块就超 30 行 / 2000 字，
+ * 终态尾部输出预算：meta.output 同时是 wakeup 通知与 webui jobs 预览的
+ * 数据源。失败档（exit≠0）放大：一个带栈的失败块就超 30 行 / 2000 字，
  * 预览里只见汇总行看不到失败本体，「收束即足额判定」落空后模型只能再跑一遍。
  * 成功档维持原预算——成功输出的尾部通常就是结论，放大只多耗 token。
  */
@@ -119,7 +119,7 @@ const OUTCOME_TAIL_LINES_FAIL = 150;
 const OUTCOME_TAIL_CHARS_FAIL = 8_000;
 
 /**
- * 后台命令结束哨兵（cr-1977）：prepareFn 在后台命令尾部注入——退出前输出一行
+ * 后台命令结束哨兵：prepareFn 在后台命令尾部注入——退出前输出一行
  * `__AC_JOB_END__ <exitcode>`（字面住在 shells.ts 两族 tail，与此处 RE 同形）。
  * 壳重启后的续接轮询据日志尾判终态：有哨兵 = 真实退出码（任务在重启窗口内
  * 已结束 / pid 已被复用都不影响判定）；pid 死且无哨兵 = 退出码未知。live 路径
@@ -149,7 +149,7 @@ export function stripJobEndSentinel(text: string): string {
 }
 
 /**
- * 终态尾部输出（cr-1323）：close 触发 = 子进程退出且写端已关，日志文件
+ * 终态尾部输出：close 触发 = 子进程退出且写端已关，日志文件
  * 内容完整——同步尾读 + ANSI 清理 + 字符 clamp，作为 JobOutcome.output
  * 随 settle 回写 meta.output。全文恒在日志文件（job logs 走 tailLogFile
  * 独立预算，不经此值）。多取 1 行再剥哨兵——行数预算不被哨兵占位。
@@ -164,7 +164,7 @@ function outcomeTail(logFile: string, code: number | null): string {
 }
 
 /**
- * 命令结束后对本流 read-set 复哈希（cr-1653 版本保护 shell 接入点）：
+ * 命令结束后对本流 read-set 复哈希（版本保护 shell 接入点）：
  * 命令可能直改了本流 read 过的文件——逐个重算哈希，变化的落一条归因
  * 本流 shell 的版本条目（票据不更新；strict 下一次写被拒重读，foreign
  * 识别「最后写入者是本流」放行）。软依赖：fileVersions 行缺席 = no-op。
@@ -194,7 +194,7 @@ function shellChangedNote(changed: number): string {
 }
 
 /**
- * done promise 工厂（background/handoff 共用，cr-1323）：close → 终态
+ * done promise 工厂（background/handoff 共用）：close → 终态
 
  * （completed/killed + detail）+ 尾部输出。first-wins 归 JobsService.settle。
  */
@@ -213,7 +213,7 @@ function doneFromClose(child: ChildProcess, logFile: string): Promise<JobOutcome
 
 /** 清理目录下超过 maxAgeMs 的前缀匹配旧文件（非阻塞）。年龄按 mtime：仍在
  * 追加写的日志（长任务）不会被误清——birthtime 口径下跑超 1 小时的后台任务
- * 日志会被并发前台调用的清扫删掉（cr-1768 顺手修正） */
+ * 日志会被并发前台调用的清扫删掉 */
 function cleanupOldFiles(dir: string, prefix: string, maxAgeMs: number): void {
   try {
     const now = Date.now();
@@ -232,11 +232,11 @@ function cleanupOldFiles(dir: string, prefix: string, maxAgeMs: number): void {
 }
 
 /**
- * 截断输出落盘（cr-1769）：前台输出超 outputMaxLen 被中段截断时，完整体此前
- * 随 settle 丢弃——模型要么重跑命令、要么凭截断视图误判（01a27a69 会话同一
- * 套测试跑 3 遍）。落盘点 = Agent 基准下点目录（deps.outputDirOf；沙箱允许根
- * 内，read/grep 直达——不同于 .runtime/tmp 的后台日志）。只在真截断时写：
- * 常规调用零开销；失败静默（结果仍带截断视图 + total_bytes）。
+ * 截断输出落盘：前台输出超 outputMaxLen 被中段截断时，完整体随
+ * settle 丢弃——模型要么重跑命令、要么凭截断视图误判。落盘点 = Agent 基准
+ * 下点目录（deps.outputDirOf；沙箱允许根内，read/grep 直达——不同于
+ * .runtime/tmp 的后台日志）。只在真截断时写：常规调用零开销；失败静默
+ * （结果仍带截断视图 + total_bytes）。
  */
 function spillOutput(dir: string | undefined, text: string): string | undefined {
   if (dir === undefined) return undefined;
@@ -257,7 +257,7 @@ function spillOutput(dir: string | undefined, text: string): string | undefined 
   }
 }
 
-/** Windows 瞬时占用码（同 ac-plugin-core/fsx 口径——cr-705/cr-718） */
+/** Windows 瞬时占用码（同 ac-plugin-core/fsx 口径） */
 function isTransientFileError(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
   return code === 'EACCES' || code === 'EBUSY' || code === 'EPERM';
@@ -265,8 +265,7 @@ function isTransientFileError(err: unknown): boolean {
 
 /**
  * 以 append 打开任务日志 fd（瞬时占用有界重试）：%TEMP% 被杀软/沙箱
- * 瞬时拒写不放大为任务失败（cr-718——cr-665 当时核实「产品路径无
- * %TEMP% 写点」漏了任务日志这处）。
+ * 瞬时拒写不放大为任务失败。
  */
 function openLogFd(file: string): number {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -284,8 +283,7 @@ function openLogFd(file: string): number {
  * handoff 日志流：同步预开 fd（失败同步抛——调用方 catch 回退 kill
  * 语义）+ error 吸收面（日志尽力而为，流级失败停写不崩壳）。
  * WriteStream 无监听的异步 'error' 是 unhandled event，直接带崩整个
- * 进程——同步 try/catch 接不住（2026-10-24~27 shell-__creator__ 33 次
- * EPERM 崩溃现场的根修，cr-718）。
+ * 进程——同步 try/catch 接不住。
  */
 export function openHandoffLog(file: string): fs.WriteStream {
   const fd = openLogFd(file);
@@ -297,7 +295,7 @@ export function openHandoffLog(file: string): fs.WriteStream {
 }
 
 /**
- * 树杀后 close 兜底宽限 ms（2026-09-12 卡死修复）：close = 进程退出 +
+ * 树杀后 close 兜底宽限 ms：close = 进程退出 +
  * stdio 管道全关。命令派生的后代进程（Start-Process / dev server /
  * watch 等）继承管道写端且脱离父子链时，树杀漏杀它们 → close 永不
  * 触发 → 工具 Promise 永挂。退出/树杀后限时等 close，宽限过即销毁
@@ -308,12 +306,12 @@ const CLOSE_FALLBACK_MS = 2500;
 /** 树杀存活确认宽限 ms（永挂窗口补丁）：超时/中止 kill 后轮询确认 */
 const KILL_CONFIRM_MS = 4000;
 
-// ---- 子进程台账（cr-382 孤儿进程复盘建议二，postmortem §3D）----
+// ---- 子进程台账 ----
 // 每条 spawn 记 {pid, startedAt, command, ownerAgentId, background}，进程退出时销账。
 // 双用途：①process.on('exit') 同步补刀（taskkill /F /T）兜住「宿主死时
 // 子进程仍在跑」的 OS 无绑定缺口；②内存台账即事后审计面（job list 之外
 // 的活子进程清单）。不落盘——跨重启对账由宿主 boot 期指纹清扫（apps/host/orphans.ts）负责。
-// background（cr-1977）：后台任务（stdio 落日志 fd + unref）本就该比壳活得久
+// background：后台任务（stdio 落日志 fd + unref）本就该比壳活得久
 // ——退出钩子豁免，跨壳重启由 ac-jobs 持久登记 + 续接工厂接管；前台与超时
 // handoff（管道支撑，壳退即 EPIPE）不标，补刀照旧。
 interface ChildLedgerEntry {
@@ -324,7 +322,7 @@ interface ChildLedgerEntry {
 }
 const childLedger = new Map<number, ChildLedgerEntry>();
 
-// ---- 泄漏清单（cr-382 建议 4）：kill 未确认死亡的进程登记于此，宿主退出 ----
+// ---- 泄漏清单：kill 未确认死亡的进程登记于此，宿主退出 ----
 // 钩子重试补刀（kill 失败 = 可能泄漏；成功则从清单移除）
 const leakedChildren = new Map<number, { startedAt: number; command: string }>();
 
@@ -334,9 +332,8 @@ export interface ExecLimits {
   maxTimeout: number;
   outputMaxLen: number;
   /**
-   * 超时处置（2026-09-23）：'kill'（缺省，树杀 + timed_out 报告）或
-   * 'handoff'（不杀——前台结果让位，命令移交后台 job 继续跑，
-   * 累积输出与 job_id 随结果返回）。
+   * 超时处置：'handoff'（不杀——前台结果让位，命令移交后台 job 继续跑，
+   * 累积输出与 job_id 随结果返回）或 'kill'（树杀 + timed_out 报告）。
    */
   timeoutAction: 'kill' | 'handoff';
 }
@@ -353,25 +350,24 @@ export interface ExecutorDeps {
   family: string;
   /** 工具名（报错引导文案归因用） */
   toolName: string;
-  /** 任务日志目录（缺省 os.tmpdir()；行 options 注入数据根路径，cr-718） */
+  /** 任务日志目录（缺省 os.tmpdir()；行 options 注入数据根路径） */
   logDir?: string;
-  /** 截断输出落盘目录（per-call；undefined = 不落盘，cr-1769） */
+  /** 截断输出落盘目录（per-call；undefined = 不落盘） */
   outputDirOf?: (call: { agentId?: string; conversationId?: string }) => string | undefined;
-  /** 会话粘性 cwd 记忆（key = conversationId；undefined = 不记不用，cr-1868） */
+  /** 会话粘性 cwd 记忆（key = conversationId；undefined = 不记不用） */
   stickyCwd?: Map<string, string>;
 }
 
 /**
  * 命令预处理钩子（pwsh = 翻译+编码前缀；bash = 纯透传）。cwdFile = 前台
- * 粘性 cwd 回报收尾（cr-1868）；jobEnd = 后台命令尾部注入结束哨兵（cr-1977）
+ * 粘性 cwd 回报收尾；jobEnd = 后台命令尾部注入结束哨兵
  * ——两者互斥（后台路径不挂 cwdFile）。
  */
 export type PrepareFn = (command: string, cwdFile?: string, jobEnd?: boolean) => { commandToRun: string; translatedCommand?: string };
 
 /**
  * 平台无关执行体：一次命令调用的全生命周期。
- * 参数形状与旧 bash 工具体一致（command/description/workdir/timeout/
- * background/stdin）。
+ * 参数形状：command/description/workdir/timeout/background/stdin。
  */
 export function executeShellCommand(
   ctx: Context,
@@ -393,10 +389,10 @@ export function executeShellCommand(
   const sandbox = deps.sandboxOf(call);
   // 基线档位感知（full "不做任何限制"的字面义）：workdir 只锚定不设
   // 白名单；命令级扫描跳过（软边界语义只约束 base/sandbox）
-  const unrestricted = isFullAccessCall(call); // cr-1082 批B：full 唯一来源 = 门注入
+  const unrestricted = isFullAccessCall(call); // full 唯一来源 = 门注入
   const resolveDir = (p: string): string =>
     unrestricted ? path.resolve(sandbox.workdir, p) : sandbox.resolve(p);
-  // 会话粘性 cwd（cr-1868）：未显式给 workdir 时沿用本会话上一条命令
+  // 会话粘性 cwd：未显式给 workdir 时沿用本会话上一条命令
   // 结束时的真实目录——显式 workdir 恒优先；记忆只是缺省值候选，仍走
   // 同一解析（越界 / 已删即作废、回落缺省并提示），不给沙箱外的隐藏状态
   // 留通道。后台任务只读不写（收束时机归 job）
@@ -431,16 +427,16 @@ export function executeShellCommand(
       error: `工作目录不存在：${dir}（workdir 相对沙箱工作目录解析；缺省为会话上次目录，首次为沙箱工作目录）`,
     });
   }
-  // 防自杀保护（2026-09-15 后端无端中断事故）：按进程名广谱杀
+  // 防自杀保护：按进程名广谱杀
   // node/pnpm 会把宿主（与 supervisor）一起杀掉——任何档位都拦，
   // 不属于沙箱边界而是宿主存活保护
   const hostKill = hostKillViolation(command);
   if (hostKill) {
     return Promise.resolve({ ok: false, error: hostKill, output: { command, cwd: dir } });
   }
-  // 授权工件通道拦截（cr-1217 面2）：**任何档位都拦**——与 hostKillViolation
+  // 授权工件通道拦截：**任何档位都拦**——与 hostKillViolation
   // 同款语义：授权工件（permission-gate.json / auth.json）是审批信任根，
-  // 受管对象自写即自授（ISSUE-20），不是沙箱边界因而不得随 full 跳过。
+  // 受管对象自写即自授，不是沙箱边界因而不得随 full 跳过。
   // onAsk=allow 预授权注入的 full 正是最需要拦的档位（运营者预授权本意
   // 不包含「放行改写自己的授权文件」）。运营者写口（UI/host 服务面）不经
   // 本函数，不受影响。
@@ -499,7 +495,7 @@ export function executeShellCommand(
           ...(call.agentId !== undefined ? { ownerAgentId: call.agentId } : {}),
           ...(call.conversationId ? { conversationId: call.conversationId } : {}),
           meta: { pid: child.pid, command, cwd: dir, logFile },
-          // cr-1653：close 后对本流 read-set 复哈希（后台命令落盘结束时刻）
+          // close 后对本流 read-set 复哈希（后台命令落盘结束时刻）
           run: () => ({
             cancel: () => killProcessTree(child.pid!),
             done: doneFromClose(child, logFile).then((o) => {
@@ -509,8 +505,8 @@ export function executeShellCommand(
           }),
         });
       } catch (err: unknown) {
-        // 登记失败（owner 活跃上限等）必须回收已 spawn 的子进程：后台条目被退出钩子豁免（cr-1977），
-        // 不回收即无主常驻且 job kill 够不着（验收 Medium-2）
+        // 登记失败（owner 活跃上限等）必须回收已 spawn 的子进程：后台条目被退出钩子豁免，
+        // 不回收即无主常驻且 job kill 够不着
         killProcessTree(child.pid);
         untrackChild(child.pid);
         throw err;
@@ -525,10 +521,10 @@ export function executeShellCommand(
           pid: child.pid,
           job_id: jobId,
           log_file: logFile,
-          // cr-1515（ISSUE-36）：读输出走 job logs（服务端 tail，不经沙箱）——
+          // 读输出走 job logs（服务端 tail，不经沙箱）——
           // log_file 在 .runtime/tmp 下，受限 Agent 直接 read 必撞越界，文案
-          // 不再把路径摆在前面诱导 read（字段保留给程序化消费）
-          message: `已在后台启动（任务 ${jobId}，PID ${child.pid}）。日志完整落盘、完成通知自带尾部预览——命令里不要用 Select-Object -Last/-First 等管道截断（会把落盘日志也截残，cr-1768）。用 job 工具管理：job logs 看输出（不要直接 read log_file——该路径对受限沙箱不可读）、job kill 终止。`,
+          // 不把路径摆在前面诱导 read（字段保留给程序化消费）
+          message: `已在后台启动（任务 ${jobId}，PID ${child.pid}）。日志完整落盘、完成通知自带尾部预览——命令里不要用 Select-Object -Last/-First 等管道截断（会把落盘日志也截残）。用 job 工具管理：job logs 看输出（不要直接 read log_file——该路径对受限沙箱不可读）、job kill 终止。`,
         },
       });
     } catch (err: unknown) {
@@ -540,7 +536,7 @@ export function executeShellCommand(
   cleanupOldFiles(logDirOf(deps), BASH_TEMP_PREFIX, 3_600_000);
   cleanupOldFiles(logDirOf(deps), STICKY_CWD_PREFIX, 600_000);
   return new Promise<ToolResult>((resolve) => {
-    // 分轨收集（stdout/stderr 输出字段对齐 Agent 直觉，2026-09-22）：两流各自
+    // 分轨收集（stdout/stderr 输出字段对齐 Agent 直觉）：两流各自
     // 累积 + 合流 output（时序交错价值）三本账；finish 各自清理/截断/汇报
     let stdoutRaw = '';
     let stderrRaw = '';
@@ -562,8 +558,8 @@ export function executeShellCommand(
             ? Math.min(timeout, limits.maxTimeout)
             : timeout
           : limits.defaultTimeout;
-    // clamp 透明化（2026-09-26 handoff 复盘）：传入值被 maxTimeout 截断时在超时
-    // 结果里显式标注——防「反复调大 timeout 无效」的盲调循环（周样本 19/32 次）
+    // clamp 透明化：传入值被 maxTimeout 截断时在超时结果里显式标注——防
+    // 「反复调大 timeout 无效」的盲调循环
     const clamped =
       typeof timeout === 'number' && timeout > 0 &&
       limits.maxTimeout > 0 && timeout > limits.maxTimeout;
@@ -581,7 +577,7 @@ export function executeShellCommand(
 
     if (child.pid != null) trackChild(child.pid, command, call.agentId);
 
-    // C1：data 回调在子进程 stdout/stderr 流里执行——任何抛错都是
+    // data 回调在子进程 stdout/stderr 流里执行——任何抛错都是
     // uncaughtException（无外层帧兜底）；进度链失败只丢该片流式
     const onStdout = (data: Buffer) => {
       try {
@@ -624,7 +620,7 @@ export function executeShellCommand(
     if (effectiveTimeout > 0) {
       timer = setTimeout(() => {
         timedOut = true;
-        // handoff 模式（2026-09-23）：不杀——后台登记 + 输出改道日志文件，
+        // handoff 模式：不杀——后台登记 + 输出改道日志文件，
         // 累积输出与 job_id 随前台结果一并返回（模型可继续 job 工具接力）
         if (limits.timeoutAction === 'handoff') {
           handoffToJob();
@@ -652,7 +648,7 @@ export function executeShellCommand(
     let handoff: { jobId: string; logFile: string; pid: number } | undefined;
 
     /**
-     * 超时降级 handoff（2026-09-23）：命令超时但 timeoutAction='handoff'——
+     * 超时降级 handoff：命令超时但 timeoutAction='handoff'——
      * 不杀进程：前台输出泵改道日志文件（不能销毁读端——管道断裂会让
      * 子进程后续写入吃 EPIPE 而死，违背"继续跑"语义）+ 后台登记 job，
      * 随即以前台结果收束（命令移交后台，输出快照 + job_id 随结果返回）。
@@ -689,7 +685,7 @@ export function executeShellCommand(
           ...(call.agentId !== undefined ? { ownerAgentId: call.agentId } : {}),
           ...(call.conversationId ? { conversationId: call.conversationId } : {}),
           meta: { pid: child.pid, command, cwd: dir, logFile },
-          // cr-1653：close 后对本流 read-set 复哈希（handoff 命令落盘结束时刻）
+          // close 后对本流 read-set 复哈希（handoff 命令落盘结束时刻）
           run: () => ({
             cancel: () => killProcessTree(child.pid!),
             done: doneFromClose(child, logFile).then((o) => {
@@ -731,10 +727,10 @@ export function executeShellCommand(
     };
 
     const finish = (code: number | null) => {
-      // cr-1653：进程已退出——对本流 read-set 复哈希（handoff 分支进程仍活，
+      // 进程已退出——对本流 read-set 复哈希（handoff 分支进程仍活，
       // 由 job done 负责；此处 timedOut&&handoff 结果不带提示）
       const changedNote = timedOut && limits.timeoutAction === 'handoff' ? '' : shellChangedNote(noteShellFinished(ctx, call, deps.toolName));
-      // cr-1868：正常退出才记忆 cwd（超时 handoff 进程仍活、kill / 中止的
+      // 正常退出才记忆 cwd（超时 handoff 进程仍活、kill / 中止的
       // 收尾未跑或不可信）
       if (cwdFile !== undefined && !timedOut && !aborted) {
         rememberCwd(deps.stickyCwd!, call.conversationId!, cwdFile);
@@ -791,26 +787,26 @@ export function executeShellCommand(
       }
       const exitCode = typeof code === 'number' ? code : null;
       const success = exitCode === 0;
-      // 合流账本：旧 output 字段（时序交错）与错误归因（buildErrorMessage /
+      // 合流账本：output 字段（时序交错）与错误归因（buildErrorMessage /
       // looksLikeInvocationError 吃全量输出）的语义不变量
       const combined = stdoutRaw + stderrRaw;
       // ANSI 清理放汇总处而非 onProgress 流式片：转义序列可能跨 chunk 撕裂
       const clean = stripAnsi(combined);
       const totalBytes = Buffer.byteLength(combined, 'utf-8');
       const displayed = truncateMiddle(clean, limits.outputMaxLen);
-      // 分轨输出（stdout/stderr 字段，2026-09-22 对齐 Agent 直觉）：与合流同口径
+      // 分轨输出（stdout/stderr 字段，对齐 Agent 直觉）：与合流同口径
       // 清理与截断，两流各享全额预算——双流大输出时信息量优于合流互挤
       const stdoutView = truncateMiddle(stripAnsi(stdoutRaw), limits.outputMaxLen);
       const stderrView = truncateMiddle(stripAnsi(stderrRaw), limits.outputMaxLen);
       const truncated = displayed.truncated || stdoutView.truncated || stderrView.truncated;
-      // cr-1769：真截断才落盘完整体（常规调用零开销）
+      // 真截断才落盘完整体（常规调用零开销）
       const spillFile = truncated ? spillOutput(deps.outputDirOf?.(call), clean) : undefined;
       const spillNote = spillFile !== undefined
         ? `\n[完整输出已落盘：${spillFile} —— 用 read 分页读取或 grep 定位，不必重跑命令]`
         : '';
       const spillFields = spillFile !== undefined ? { output_file: spillFile } : {};
       let guidance = success ? '' : buildErrorMessage(command, combined, exitCode);
-      // 报错归因对齐（2026-09-16 审查）：译文失败时 Agent 面对的是
+      // 报错归因对齐：译文失败时 Agent 面对的是
       // "写了 A、执行了 B、报错指向 A"的错位反馈回路。失败且命令被
       // 翻译过 → error 显式附译文与提示，让归因落回真实执行物。
       if (!success && translatedCommand) {
@@ -819,14 +815,13 @@ export function executeShellCommand(
           `实际执行的是 Unix→PowerShell 翻译产物（可能偏离原命令语义）：${translatedCommand}。若怀疑翻译有误，可直接改写为 PowerShell 原生命令重试。`,
         ].filter(Boolean).join(' ');
       }
-      // 反馈型/错误型分类（2026-09-21 画像 Ⓐ）：exit≠0 有两类——
+      // 反馈型/错误型分类：exit≠0 有两类——
       //   · command-feedback = 命令按预期运行并报告了非零退出（测试红灯、
       //     grep 无命中、断言失败等）：命令的语义输出，不是工具链路错误；
       //   · invocation-error = 命令没跑起来/语法层失败（ParserError、
       //     command not found 等）：工具链路错误，ok:false + error。
-      // 旧形态把两类混算成 error——统计失真（vitest 红灯占 82 失败的过半）
-      // 且模型易误判为工具故障而绕路。分类不改变输出可见性（output 全量
-      // 保留），只改变 ok/error 语义面。
+      // 混算成 error 会让模型把命令红误判为工具故障而绕路。分类不改变
+      // 输出可见性（output 全量保留），只改变 ok/error 语义面。
       const isInvocationError = !success && looksLikeInvocationError(clean);
       const classification = success
         ? undefined
@@ -880,8 +875,8 @@ export function executeShellCommand(
           ...spillFields,
           total_bytes: totalBytes,
         },
-        // cr-1223/ISSUE-21：`||` 会在 guidance 非空时整条丢弃基线文案（退出码/
-        // invocation-error 语义），error 只剩翻译提示——改拼接保留两者。
+        // `||` 会在 guidance 非空时整条丢弃基线文案（退出码 /
+        // invocation-error 语义），error 只剩翻译提示——拼接保留两者。
         ...(success ? {} : { error: [`命令未正常启动或语法失败（invocation-error，退出码 ${exitCode}）`, guidance].filter(Boolean).join(' ') }),
       });
     };
@@ -903,7 +898,7 @@ export function executeShellCommand(
 }
 
 // ============================================================
-// 子进程台账与退出钩子（cr-382 孤儿进程复盘建议二/四）
+// 子进程台账与退出钩子
 // ============================================================
 
 function trackChild(pid: number, command: string, ownerAgentId?: string, background = false): void {
@@ -920,9 +915,9 @@ function untrackChild(pid: number): void {
 }
 
 /**
- * kill 宽限后仍未确认死亡 → 显式告警 + 泄漏清单登记（cr-382 建议 4，
- * postmortem §3C「安静留活口」）：旧实现只销毁本端管道并收束 Promise，
- * 进程继续烧 CPU 且不再产出任何输出。泄漏清单由 exit 钩子兜底补刀。
+ * kill 宽限后仍未确认死亡 → 显式告警 + 泄漏清单登记：只销毁本端管道
+ * 并收束 Promise 的话，进程会继续烧 CPU 且没有任何输出——泄漏清单
+ * 由 exit 钩子兜底补刀。
  */
 export function noteUnconfirmedKill(pid: number, command: string): void {
   console.warn(`[shell] kill 未确认死亡 pid=${pid}（已进泄漏清单，宿主退出钩子将补刀）：${command.slice(0, 200)}`);
@@ -933,13 +928,13 @@ export function noteUnconfirmedKill(pid: number, command: string): void {
 const REATTACH_POLL_MS = 1_000;
 
 /**
- * 后台任务续接工厂（cr-1977）：持久快照 → 轮询钩子（ac-shell-tools 行 apply
+ * 后台任务续接工厂：持久快照 → 轮询钩子（ac-shell-tools 行 apply
  * 期经 jobs.reattachable 登记，ac-jobs 首次服务访问时 rehydrate 调用）。每轮：
  * 日志尾见哨兵 → completed 带真实退出码；pid 活 → 继续；pid 死且无哨兵 →
  * failed「退出码未知」（被外力杀 / 哨兵前崩溃 / handoff 管道随壳断裂）。首测
  * 立即执行——壳重启窗口内已结束的任务不等一个周期。meta 缺 pid / logFile →
  * null（无法续接，settle failed）。
- * 不调 noteShellFinished（cr-1653 的 read-set 属上一世壳的会话流）。
+ * 不调 noteShellFinished（read-set 属上一世壳的会话流）。
  */
 export function reattachBackgroundJob(snap: JobSnapshot): JobHooks | null {
   const pid = snap.meta?.pid;
@@ -971,12 +966,12 @@ export function reattachBackgroundJob(snap: JobSnapshot): JobHooks | null {
 }
 
 /**
- * 宿主退出补刀（postmortem §3A 根因）：Windows 上父进程退出不会连带杀
+ * 宿主退出补刀：Windows 上父进程退出不会连带杀
  * 子进程，唯一的生命周期绑定是本钩子 + 桌面壳 taskkill /T。exit 只允许
  * 同步工作——spawnSync 是唯一可用形态（与 apps/host boot 释放数据
  * 根锁同一姿势）。台账 ∪ 泄漏清单里仍存活的进程一律补刀；泄漏清单的
  * 存在本身说明常规 kill 路径没杀干净，双来源并集兜底。
- * 后台任务豁免（cr-1977）：台账 background 条目跳过——stdio 已落日志 fd，
+ * 后台任务豁免：台账 background 条目跳过——stdio 已落日志 fd，
  * 壳退后仍可独立跑完，新壳经 ac-jobs rehydrate 续接（完成通知照常回投）；
  * 前台 / handoff 条目（管道支撑，壳退即 EPIPE 活不了）照杀；泄漏清单里的
  * 不豁免——用户 kill 过没死的是泄漏，补刀照旧。函数化以便单测直驱。

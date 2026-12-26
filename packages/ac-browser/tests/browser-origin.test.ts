@@ -1,8 +1,8 @@
 // ============================================================
-// cr-1813 行为锁（fake ws，不依赖真实浏览器）：
+// ac-browser 行为锁（fake ws，不依赖真实浏览器）：
 //   · 登录态跨源检查点（risk 自评）：profile / endpoint 模式下 open 到与当前页
 //     不同 origin 的非本机地址 → ask；本机 / 同源 / launch 模式 → allow
-//   · tabs select 附着既有标签页（外接浏览器里用户已开的页）；resize 不动它（cr-1831）
+//   · tabs select 附着既有标签页（外接浏览器里用户已开的页）；resize 不动它
 //   · wait 条件等待（text / selector）Node 侧轮询：命中即返、超时如实 found:false
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -64,7 +64,7 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('登录态跨源检查点（cr-1813）', () => {
+describe('登录态跨源检查点', () => {
   it('ephemeral（一次性 profile，无登录态）：任何 open 都 allow（不设卡）', async () => {
     const ctx = await boot({ ephemeral: true });
     const b = ctx.tools.get('browser')!;
@@ -98,7 +98,7 @@ describe('登录态跨源检查点（cr-1813）', () => {
   });
 });
 
-describe('tabs select：附着既有标签页（cr-1813）', () => {
+describe('tabs select：附着既有标签页', () => {
   it('select:n → Target.attachToTarget 该 target 并切为活动页；tabs 列表 active 随之', async () => {
     const s = await fake();
     const ctx = await boot({ mode: 'endpoint', cdpEndpoint: s.url() });
@@ -111,7 +111,7 @@ describe('tabs select：附着既有标签页（cr-1813）', () => {
     expect(tabs.find((t) => t.index === 1)).toMatchObject({ active: true, attached: true });
   });
 
-  it('resize 不动用户标签页（attach 时 viewport:null 的同一裁决，cr-1831）：拒绝、零设备度量命令', async () => {
+  it('resize 不动用户标签页（attach 时 viewport:null 的同一裁决）：拒绝、零设备度量命令', async () => {
     const s = await fake();
     const ctx = await boot({ mode: 'endpoint', cdpEndpoint: s.url() });
     await ctx.browser.run('tabs', { select: 1 });
@@ -124,7 +124,7 @@ describe('tabs select：附着既有标签页（cr-1813）', () => {
   });
 });
 
-describe('wait 条件等待（Node 侧轮询，cr-1813）', () => {
+describe('wait 条件等待（Node 侧轮询）', () => {
   it('selector 命中即返 found:true；text 超时如实 found:false 且等待时长到位', async () => {
     const s = await fake({ condition: true });
     const ctx = await boot({ mode: 'endpoint', cdpEndpoint: s.url() });

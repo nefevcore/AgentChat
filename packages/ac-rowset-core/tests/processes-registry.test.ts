@@ -1,5 +1,5 @@
 // ============================================================
-// processes-registry.test.ts —— 进程种类注册表（cr-910 批6 切片四）
+// processes-registry.test.ts —— 进程种类注册表
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';

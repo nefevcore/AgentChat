@@ -37,13 +37,13 @@ export { LlmService } from './service.ts';
 export { TTFT_WINDOW } from './service.ts';
 export type { LlmRegisterMeta, LlmProviderStats, LlmRouteQuery, LlmServiceOptions, LlmSlotArbiter, LlmTtftStats, TransientRetryPolicy } from './service.ts';
 
-// name@model 引用语法（llm-provider-model-plan P1：纯函数，边界拆分单点）
+// name@model 引用语法：纯函数，边界拆分单点
 export { splitModelRef, joinModelRef } from './refs.ts';
 export type { ModelRef } from './refs.ts';
 
-// 池配置词汇（cr-319 自 ac-llm-pool 归位：config llmProviders 形状与读侧解析）
+// 池配置词汇（config llmProviders 形状与读侧解析）
 export { normalizePoolModels, defaultPoolConnection, poolFallbackRef } from './pool.ts';
 export type { LlmPoolEntry, PoolModelEntry, SessionHeaderSpec } from './pool.ts';
 
-// agentOf 命名读取器（M25 §3.2：owning 包导出，类型锚定自家 contract）
+// agentOf 命名读取器（owning 包导出，类型锚定自家 contract）
 export { agentOfChatCall, agentOfChatInput } from './readers.ts';

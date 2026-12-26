@@ -1,6 +1,6 @@
 // ============================================================
 // ac-browser/tests/tool-schema.test.ts —— browser 参数 schema 形状锁
-//   cr-2053：顶层 description（一句话意图）在 schema；steps 步级不含
+//   顶层 description（一句话意图）在 schema；steps 步级不含
 //   description——STEP_KEYS 自 ACTION_PARAMS 派生，步级不透传进 browser.run。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -10,7 +10,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as browserRow from '../src/index.ts';
 
-describe('browser 参数 schema（cr-2053）', () => {
+describe('browser 参数 schema', () => {
   it('顶层 description 在 schema；steps 步级 properties 不含 description', async () => {
     const ctx = new Context();
     const fibers: Fiber[] = [];

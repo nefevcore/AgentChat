@@ -1,7 +1,7 @@
 // ============================================================
-// ac-browser 连接模式（cr-1798）行为锁——不依赖真实浏览器：
+// ac-browser 连接模式行为锁——不依赖真实浏览器：
 //   · resolveConnection 纯函数：settings.browser 覆盖行 options 基线、非法值
-//     回落并告警、profile 归一为 launch、缺省无界面（cr-1816）；
+//     回落并告警、profile 归一为 launch、缺省无界面；
 //   · endpoint 模式（fake ws）：只拥有连接——close 不发 Browser.close、
 //     收走自己开的标签页；缺端点 fail-loud 指路设置面。
 // 真实浏览器侧（登录目录留存 / 在役复用 / login→background / 外接浏览器存活）见
@@ -67,8 +67,8 @@ afterEach(async () => {
   for (const dir of tmps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('resolveConnection（cr-1798：settings.browser 覆盖行 options 基线）', () => {
-  // cr-1816：profile 退役为 launch 别名；缺省全模式无界面（登录经 login 动作显式开窗）
+describe('resolveConnection（settings.browser 覆盖行 options 基线）', () => {
+  // profile 归一为 launch 别名；缺省全模式无界面（登录经 login 动作显式开窗）
   it('无设置：缺省 launch（无界面）；给出 cdpEndpoint 即 endpoint；profile 归一为 launch 并告警', () => {
     expect(resolveConnection({}, undefined)).toEqual({ mode: 'launch', endpoint: '', headful: false });
     expect(resolveConnection({ cdpEndpoint: 'ws://x/devtools/browser/a' }, {})).toEqual({
@@ -88,7 +88,7 @@ describe('resolveConnection（cr-1798：settings.browser 覆盖行 options 基�
     });
   });
 
-  // cr-1814 / cr-1816：headless 显式开关——缺省无界面（登录态落盘不依赖窗口在场，
+  // headless 显式开关——缺省无界面（登录态落盘不依赖窗口在场，
   // 登录经 login 动作开窗）；设置 > 行 options > 缺省
   it('headless：未设 = 缺省无界面；设置 false → 有界面（调试）；行 options 居中；endpoint 下无意义但不砸 boot', () => {
     expect(resolveConnection({ mode: 'launch' }, { headless: true })).toEqual({ mode: 'launch', endpoint: '', headful: false });
@@ -131,7 +131,7 @@ describe('endpoint 模式（fake ws）：只拥有连接', () => {
     expect(ctx.browser.running).toBe(false);
   });
 
-  // cr-1954：浏览器级 auto-attach 的 page target 恒先放行（Runtime.runIfWaitingForDebugger）
+  // 浏览器级 auto-attach 的 page target 恒先放行（Runtime.runIfWaitingForDebugger）
   // ——Edge 扣住新 target 等它，事件回报的 waitingForDebugger:false 不可信；放行先于附着链，
   // 弹窗（opener 是自建页）登记为会话活动页
   it('attachedToTarget 即便回报 waitingForDebugger:false 也先 runIfWaitingForDebugger，再附着跟随为活动页', async () => {
@@ -152,9 +152,9 @@ describe('endpoint 模式（fake ws）：只拥有连接', () => {
     expect(s.calls.some((c) => c.method === 'Runtime.evaluate' && c.sessionId === 'sess-pop')).toBe(true);
   });
 
-  // cr-2037：起始页收编只对 launch 自己拉起的浏览器——endpoint 下 setAutoAttach 期附着的既有
+  // 起始页接管只对 launch 自己拉起的浏览器——endpoint 下 setAutoAttach 期附着的既有
   // about:blank 页签是用户的：延后到 boot 末照旧附着登记（不套自建视口），会话页照旧 createTarget
-  it('endpoint 模式：setAutoAttach 期的既有 about:blank 页签不收编——只登记，会话页照旧 createTarget', async () => {
+  it('endpoint 模式：setAutoAttach 期的既有 about:blank 页签不接管——只登记，会话页照旧 createTarget', async () => {
     const s = await fake();
     s.handlers.set('Target.setAutoAttach', () => {
       s.emit('Target.attachedToTarget', {
@@ -175,10 +175,10 @@ describe('endpoint 模式（fake ws）：只拥有连接', () => {
     await expect(ctx.browser.run('tabs', {})).rejects.toThrow(/endpoint 需要浏览器 ws 地址/);
   });
 
-  // cr-1812：工作区层——W 层 settings.browser.endpoint 经 run 第三参（工具入口传
+  // 工作区层——W 层 settings.browser.endpoint 经 run 第三参（工具入口传
   // call.conversationId）在冷启动那一刻进链；W 层只在挂载会话生效（同 Agent 无会话键
   // 仍 fail-loud）
-  it('cr-1812 工作区层：挂载会话的 settings.browser.endpoint 供冷启动；无会话键不取 W 层', async () => {
+  it('工作区层：挂载会话的 settings.browser.endpoint 供冷启动；无会话键不取 W 层', async () => {
     const s = await fake();
     const agents = { settingsOf: (_id: string, name: string, cid?: string) => (cid === 'conv-w' && name === 'browser' ? { endpoint: s.url() } : undefined) };
     const ctx = await boot({ mode: 'endpoint', agentId: 'alpha', agents });

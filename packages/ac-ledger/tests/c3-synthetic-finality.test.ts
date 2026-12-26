@@ -1,8 +1,8 @@
 // ============================================================
-// ac-ledger/tests/c3-synthetic-finality.test.ts —— C3 合成收尾：
+// c3-synthetic-finality.test.ts —— 合成收尾：
 // 中断 run 的 settlement 把无结果调用物化为确定性终态
 //（TOOL_NOT_STARTED / TOOL_OUTCOME_UNKNOWN——对齐 DSH repair 思想）。
-// cr-998：夹具改手写 v1 存量 journal 文件（writer 停写——读面经归一化消费）。
+// 夹具手写 v1 存量 journal 文件（writer 停写 journal——读面经归一化消费）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -24,7 +24,7 @@ function seedJournal(agentId: string, lines: Array<Record<string, unknown>>): st
   return dir;
 }
 
-describe('C3：中断 run 的合成收尾（v1 存量读面）', () => {
+describe('中断 run 的合成收尾（v1 存量读面）', () => {
   it('interrupted：aborted 步合成 TOOL_NOT_STARTED，完整步合成 TOOL_OUTCOME_UNKNOWN', () => {
     const dir = seedJournal('alpha', [
       { type: 'journal-step', run: 'run1', step: 0, content: '', reasoning: '思考', ts: 1,
@@ -44,8 +44,8 @@ describe('C3：中断 run 的合成收尾（v1 存量读面）', () => {
     expect(aborted.result).toEqual({ ok: false, error: 'TOOL_NOT_STARTED' });
   });
 
-  it('error 收束（cr-1042）：aborted 步合成 TOOL_NOT_STARTED，完整步合成 TOOL_OUTCOME_UNKNOWN', () => {
-    // 错误步保真（cr-1042）：流中途失败的步带 aborted 标记照落——error
+  it('error 收束：aborted 步合成 TOOL_NOT_STARTED，完整步合成 TOOL_OUTCOME_UNKNOWN', () => {
+    // 错误步保真：流中途失败的步带 aborted 标记照落——error
     // 收束下的合成收尾与 interrupted 同判
     const dir = seedJournal('delta', [
       { type: 'journal-step', run: 'run1', step: 0, content: '', reasoning: '思考', ts: 1,

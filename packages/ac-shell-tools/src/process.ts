@@ -95,7 +95,7 @@ export function buildErrorMessage(command: string, output: string, exitCode: num
     if (missing === '' && /[;&|]/.test(command)) {
       return 'PowerShell 报告命令未找到，但命令是管道/组合形态——缺失的可能是其中某一段而非首个命令。建议：拆成单条命令逐段执行定位缺失段；若段内有正则或含 | 的参数（如 -Pattern），需给参数加引号（-Pattern "a|b"）。';
     }
-    // cr-1227/ISSUE-18 建议③：点名准确之后仍缺「为什么」——命令含管道/组合符时，
+    // 点名准确之后仍缺「为什么」——命令含管道/组合符时，
     // 缺失段通常不是笔误而是 `|` 被 shell 解析成管道（`-Pattern a|b` 一段变两条命令）。
     // 不提这句，用户看到「找不到命令 待办」还得自己倒推病因。
     const pipeHint = /[;&|]/.test(command)
@@ -123,13 +123,13 @@ export function buildErrorMessage(command: string, output: string, exitCode: num
  * 判定失败输出是否为「命令未跑起来/语法层失败」（invocation-error）：
  * PowerShell ParserError / command not found 形态 / 终端语法拒绝。
  * 其余非零退出（测试红灯、断言失败、grep 无命中）= command-feedback
- * ——命令语义输出，不是工具链路错误（2026-09-21 画像 Ⓐ）。
+ * ——命令语义输出，不是工具链路错误。
  */
 export function looksLikeInvocationError(cleanOutput: string): boolean {
   const low = cleanOutput.toLowerCase();
   if (/parsererror|incompleteinput|missingclosing|unexpectedtoken/.test(low)) return true;
-  // 命令不存在形态：MISSING_COMMAND_RE 单源（变体表含中文 PS 实测形态
-  // "术语 'x' 不会被识别为"——2026-09-21 画像 Ⓐ）
+  // 命令不存在形态：MISSING_COMMAND_RE 单源（变体表含中文 PS 形态
+  // "术语 'x' 不会被识别为"）
   if (MISSING_COMMAND_RE.test(low)) return true;
   if (/terminator.*missing|missing.*terminator/.test(low)) return true;
   return false;
@@ -138,8 +138,8 @@ export function looksLikeInvocationError(cleanOutput: string): boolean {
 function extractMissingCommand(output: string, command: string): string {
   const patterns = [
     /无法将["“']?([^"“'”]+?)["”']?项识别为/,
-    // PS 7.7 zh-CN 形态「术语 'x' 不会被识别为…」（cr-1223/ISSUE-18：缺此
-    // 模式时落回兜底取命令首词——Get-Content | 中文词 断管后错报 Get-Content）
+    // PS 7.7 zh-CN 形态「术语 'x' 不会被识别为…」（缺此模式时落回兜底
+    // 取命令首词——Get-Content | 中文词 断管后错报 Get-Content）
     /术语\s+["“']?([^"“'”\s]+?)["”']?\s*不会被识别为/,
     /'([^']+)' 不是内部或外部命令/,
     /'([^']+)' is not recognized/,
@@ -151,7 +151,7 @@ function extractMissingCommand(output: string, command: string): string {
     const m = output.match(re);
     if (m) return m[1].trim();
   }
-  // 兜底护栏（cr-1223/ISSUE-18）：命令含管道/分号/`&` 组合时，报错缺的
+  // 兜底护栏：命令含管道/分号/`&` 组合时，报错缺的
   // 可能是其中任一段——取首词归因会点名一个存在的命令（真缺的是裸 `|`
   // 后的中文词段），不猜名，改说组合命令某段失败。
   if (/[;&|]/.test(command)) return '';

@@ -1,8 +1,7 @@
 // ============================================================
-// cr-1712 行为锁（真实浏览器）：browser open 打开本地页面——file:// 与
+// ac-browser 行为锁（真实浏览器）：browser open 打开本地页面——file:// 与
 // Windows 盘符路径都落到 file 页面，正文可读回，回执 url 未被改写。
-// 修复前：file:// 被加 https 前缀 → https://file:///… → 主机 file 解析
-// 失败落 DNS 错误页。无 Chromium 系浏览器的环境（CI 无头 runner）整件跳过。
+// 无 Chromium 系浏览器的环境（CI 无头 runner）整件跳过。
 // ============================================================
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -68,8 +67,8 @@ afterAll(() => {
 // 可用性探测（顶层一次性）：拉不起浏览器（未安装 / CI runner）→ 整件跳过
 const browserAvailable = await probeBrowser(tmps);
 
-describe.skipIf(!browserAvailable)('browser open 打开本地页面（cr-1712）', () => {
-  it('file:// 原样导航、正文可读回——不再被改写成 https://file:///…', async () => {
+describe.skipIf(!browserAvailable)('browser open 打开本地页面', () => {
+  it('file:// 原样导航、正文可读回——不被改写成 https://file:///…', async () => {
     const root = tmpRoot();
     const file = writePage(root, '本地报告', '<h1>CR1712 本地页面标记</h1>');
     const ctx = await bootShellLike(root);

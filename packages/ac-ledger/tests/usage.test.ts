@@ -1,6 +1,6 @@
 // ============================================================
-// usage 计量单测（cr-538；cr-1175 批 3b 起去信封面）：writer settle
-// 计量随 run-end 落事件日志 / usage.report 帧 payload schema 校验。
+// usage 计量单测：writer settle 计量随 run-end 落事件日志 /
+// usage.report 帧 payload schema 校验。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -16,7 +16,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 const uuid = '0192aaaa-bbbb-7ccc-8ddd-eeeeffff0010';
 const meter = { usage: { prompt: 120, completion: 30, promptAccumulated: 200, steps: 2, cacheHit: 50 }, model: 'mock', provider: 'mock-provider' };
 
-describe('writer settle 计量（run-end 事件行——R2）', () => {
+describe('writer settle 计量（run-end 事件行）', () => {
   it('meter 随 run-end 落盘（usage + model + provider 字段）', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', uuid), { participants: ['alpha', 'user'], kind: 'user' });
     await w.settle({
@@ -28,7 +28,7 @@ describe('writer settle 计量（run-end 事件行——R2）', () => {
     expect(end!.usage).toMatchObject({ prompt: 120, steps: 2 });
   });
 
-  it('runEnd（机制 run 收束面）与 settle 同形：meter 的 provider 随 run-end 行（cr-1775）', async () => {
+  it('runEnd（机制 run 收束面）与 settle 同形：meter 的 provider 随 run-end 行', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'gamma', uuid), { participants: ['gamma', 'user'], kind: 'user' });
     await w.runEnd('run-r3', 'interrupted', { usage: { prompt: 1, completion: 1, promptAccumulated: 1, steps: 1 }, model: 'mock', provider: 'mock-provider' });
     const rows = readLedger(sessionDir(ROOT, 'gamma', uuid)).rows as unknown as Array<Record<string, unknown>>;
@@ -67,7 +67,7 @@ describe('usage.report 帧 payload schema（envelope-core）', () => {
     expect(validateUsagePayload({ ...payload, conversationId: '' })).toContain('conversationId 缺席');
   });
 
-  it('usage-step 步级缓存帧（cr-760）：合法零 issues + fail-closed', () => {
+  it('usage-step 步级缓存帧：合法零 issues + fail-closed', () => {
     const step = { subject: 'usage-step' as const, agent: 'alpha', conversationId: 'user~alpha', runId: 'run-r1', step: 2, ts: 1234, hit: 100, miss: 5 };
     expect(validateUsagePayload(step)).toEqual([]);
     expect(validateUsagePayload({ ...step, hit: undefined })).toContain('hit 缺席');

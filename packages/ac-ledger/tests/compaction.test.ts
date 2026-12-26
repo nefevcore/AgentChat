@@ -1,10 +1,10 @@
 // ============================================================
-// compaction.test.ts —— 压缩事件化 + 归档物理回收（cr-974 §2.3 / S5）
+// compaction.test.ts —— 压缩事件化 + 归档物理回收
 //
-// ① 事件回路（cr-1274 摘要头退役后）：compaction 落账 → 边界过滤生效；
-//    事件 summary 字段不再作为回放头（摘要单源 = V3 archive-summary 行）。
+// ① 事件回路：compaction 落账 → 边界过滤生效；事件 summary 字段不作回放头
+//    （摘要单源 = V3 archive-summary 行）。
 // ② webui 视图：compaction 事件 log-only 不渲染。
-// ③ 物理回收（S5 白名单唯一重写）：shadowed 前缀整段单流 gzip 落
+// ③ 物理回收（白名单唯一重写）：shadowed 前缀整段单流 gzip 落
 //    archive/history_N.jsonl.gz（Node 24.18 无 zstdSync——回落 gzip）；
 //    主日志保留 header + compaction 事件 + 尾部；解压恒等于归档行。
 // ④ 索引一致性：重写后 refreshConversation 触发 shrink 对账重建。
@@ -46,7 +46,7 @@ function readRows(dir: string): Array<Record<string, unknown>> {
     .split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>);
 }
 
-describe('压缩事件化（cr-974 §2.3）', () => {
+describe('压缩事件化', () => {
   it('事件回路：compaction 落账 → summaryOf → LLM 回放 = 事件摘要头 + 边界后行', async () => {
     const w = v2Writer();
     await seed(w);
@@ -60,7 +60,7 @@ describe('压缩事件化（cr-974 §2.3）', () => {
     expect(fold.compactions[0]?.boundarySeq).toBe(oldFinalSeq);
 
     const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
-    // cr-1274：事件 summary 不再当回放头（V3 单源）——无摘要行即无 system 头
+    // 事件 summary 不当回放头（V3 单源）——无摘要行即无 system 头
     expect(llm[0]?.role).not.toBe('system');
     expect(llm.some((m) => m.content === '旧问')).toBe(false); // shadowed 前缀不注入
     expect(llm.some((m) => m.content === '旧答步')).toBe(false);
@@ -77,7 +77,7 @@ describe('压缩事件化（cr-974 §2.3）', () => {
     expect(view.some((r) => String((r as unknown as Record<string, unknown>).type ?? '').startsWith('compaction'))).toBe(false); // ViewRow 无 type——防御性断言保留
   });
 
-  it('物理回收（S5）：压缩段 gzip 单流 + 主日志保留 compaction 事件与尾部 + 尾部投影不变 + 索引重建', async () => {
+  it('物理回收：压缩段 gzip 单流 + 主日志保留 compaction 事件与尾部 + 尾部投影不变 + 索引重建', async () => {
     const w = v2Writer();
     await seed(w);
     const dir = sessionDir(ROOT, AGENT, UUID);
@@ -96,7 +96,7 @@ describe('压缩事件化（cr-974 §2.3）', () => {
     // 主日志：header + compaction 事件（late-merge 保留）+ 尾部行
     const after = readRows(dir);
     expect(after[0]?.type).toBe('session-header');
-    expect(after.some((r) => r.type === 'compaction')).toBe(true); // cr-1160 单事件
+    expect(after.some((r) => r.type === 'compaction')).toBe(true); // 单事件
     expect(after.some((r) => r.type === 'run-end' && r.run === 'cmp-1')).toBe(true);
     expect(after.some((r) => r.content === '旧答')).toBe(false);
     expect(after.some((r) => r.content === '新答')).toBe(true);
@@ -110,7 +110,7 @@ describe('压缩事件化（cr-974 §2.3）', () => {
     // 尾部投影不变（边界后内容三面同源）
     const fold = foldSession(ROOT, UUID);
     const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
-    expect(llm[0]?.role).not.toBe('system'); // cr-1274：事件摘要不当头
+    expect(llm[0]?.role).not.toBe('system'); // 事件摘要不当头
     expect(llm.some((m) => m.content === '新问')).toBe(true);
     expect(llm.some((m) => m.content === '新答')).toBe(true);
     const view = foldViewRecords(fold, ROOT, UUID);
@@ -121,7 +121,7 @@ describe('压缩事件化（cr-974 §2.3）', () => {
     expect(fs.existsSync(path.join(dir, 'summary.md'))).toBe(false);
   });
 });
-describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () => {
+describe('压缩 V2（单事件 + 多轮边界 + 概要协议）', () => {
   it('单事件：compaction 一行携带摘要/边界/时刻 → 回放三态正确', async () => {
     const w = v2Writer();
     await seed(w);
@@ -131,13 +131,13 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     await w.compaction('cmp-1', { summary: '此前，第一轮。', shadowedSeq: seqOf('旧答'), stats: { shadowedRows: 5, estimatedTokens: 100 }, model: 'test-model' });
     const after = readRows(dir);
     expect(after.some((r) => r.type === 'compaction' && r.summary === '此前，第一轮。' && r.model === 'test-model')).toBe(true);
-    expect(after.some((r) => String(r.type).startsWith('compaction/'))).toBe(false); // 单事件不再落三连
+    expect(after.some((r) => String(r.type).startsWith('compaction/'))).toBe(false); // 单事件不落三连
     const fold = foldSession(ROOT, UUID);
     expect(fold.compactions.length).toBe(1);
     expect(fold.compactions[0]?.generation).toBe(1);
     expect(fold.compactions[0]?.stats?.estimatedTokens).toBe(100);
     const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
-    expect(llm[0]?.role).not.toBe('system'); // cr-1274：事件摘要不当头
+    expect(llm[0]?.role).not.toBe('system'); // 事件摘要不当头
     expect(llm.some((m) => m.content === '旧问')).toBe(false);
     expect(llm.some((m) => m.content === '新问')).toBe(true);
   });
@@ -156,13 +156,13 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     expect(fold.compactions.length).toBe(2);
     expect(fold.compactions[1]?.generation).toBe(2);
     const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
-    expect(llm[0]?.role).not.toBe('system'); // cr-1274：事件摘要不当头
+    expect(llm[0]?.role).not.toBe('system'); // 事件摘要不当头
     expect(llm.some((m) => m.content === '旧问')).toBe(false); // 第 1 代边界仍生效
     expect(llm.some((m) => m.content === '新问')).toBe(false); // 第 2 代边界
     expect(llm.some((m) => m.content === '第三问')).toBe(true);
   });
 
-  it('概要协议：本代无摘要（P3 不合格）→ 事件照落、回放头回落上一代概要', async () => {
+  it('概要协议：本代无摘要 → 事件照落、无 system 回放头', async () => {
     const w = v2Writer();
     await seed(w);
     const dir = sessionDir(ROOT, AGENT, UUID);
@@ -175,14 +175,14 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     const fold = foldSession(ROOT, UUID);
     expect(fold.compactions.length).toBe(2);
     expect(fold.compactions[1]?.summaryOmitted).toBe(true);
-    // cr-1274：事件摘要头退役——无 V3 行即无 system 头（回落上一代的语义随之退役）
+    // 无 V3 摘要行即无 system 头
     const llm = foldLlmReplay(fold, AGENT, ROOT, UUID);
     expect(llm[0]?.role).not.toBe('system');
     expect(llm.some((m) => m.content === '新问')).toBe(false); // 边界照滤
     expect(llm.some((m) => m.content === '第三问')).toBe(true);
   });
 
-  it('旧三连 boundarySeq 回落：end 行缺该字段 → 取自身 seq（cr-974 原语义）', () => {
+  it('旧三连 boundarySeq 回落：end 行缺该字段 → 取自身 seq', () => {
     const uuid = 'conv-boundary-fb';
     const dir = sessionDir(ROOT, AGENT, uuid);
     fs.mkdirSync(dir, { recursive: true });
@@ -222,13 +222,13 @@ describe('cr-1160 压缩 V2（单事件 + 多轮边界 + 概要协议）', () =>
     expect(fold.compactions[0]?.summary).toBe('此前，旧内容。');
     expect(fold.compactions[0]?.boundarySeq).toBe(1);
     const llm = foldLlmReplay(fold, AGENT, ROOT, uuid);
-    expect(llm[0]?.role).not.toBe('system'); // cr-1274：事件摘要不当头
+    expect(llm[0]?.role).not.toBe('system'); // 事件摘要不当头
     expect(llm.some((m) => m.content === '旧问')).toBe(false);
     expect(llm.some((m) => m.content === '新问')).toBe(true);
   });
 });
 
-describe('cr-2006 跨压缩代 run：步级出清（前半由摘要承载、后半由轨迹承载）', () => {
+describe('跨压缩代 run：步级出清（前半由摘要承载、后半由轨迹承载）', () => {
   const T0 = Date.parse('2026-12-24T10:00:01.000Z');
   /** 终稿在边界之后、起步在边界之前的 run：步 0/1 各带 tool 对，步 1 后一条 inject，步 2 纯正文 */
   async function seedStraddling(w: LedgerWriter) {
@@ -250,7 +250,7 @@ describe('cr-2006 跨压缩代 run：步级出清（前半由摘要承载、后�
   }
   type Msg = Record<string, unknown>;
   const replay = (): Msg[] => foldLlmReplay(foldSession(ROOT, UUID), AGENT, ROOT, UUID) as unknown as Msg[];
-  /** 协议合法：每个 tool 行的 id 此前已由某 assistant.tool_calls 发出；末尾无悬空调用 */
+  /** 协议合法：每个 tool 行的 id 都在前面某条 assistant.tool_calls 中发出过；末尾无悬空调用 */
   function assertProtocol(llm: Msg[]) {
     const pending = new Set<string>();
     for (const m of llm) {

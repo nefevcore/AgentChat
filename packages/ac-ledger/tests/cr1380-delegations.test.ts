@@ -1,4 +1,4 @@
-// cr-1380 A2/A3：委派方账本域（delegations/）分流与 openDelegation 原语
+// 委派方账本域（delegations/）分流与 openDelegation 原语
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -34,8 +34,8 @@ async function mkSvc(agentId: string) {
 
 const agentDir = () => path.join(ROOT, 'agents', 'alpha');
 
-describe('sessionDirOf 分流（cr-1380 A2）', () => {
-  it('sessionDirOf 恒 sessions/（cr-1381 修正：委派目录在场也不改路由）', async () => {
+describe('sessionDirOf 分流', () => {
+  it('sessionDirOf 恒 sessions/（委派目录在场也不改路由）', async () => {
     const { svc, dispose } = await mkSvc('alpha');
     try {
       expect(svc.sessionDirOf(A)).toBe(path.join(agentDir(), 'sessions', A));
@@ -52,7 +52,7 @@ describe('sessionDirOf 分流（cr-1380 A2）', () => {
   });
 });
 
-describe('openDelegation + 两域隔离（cr-1380 A3）', () => {
+describe('openDelegation + 两域隔离', () => {
   it('开启后本壳对该 uuid 的 deliverRow / inbox / history 全部落委派方域；对照会话不受影响', async () => {
     const { svc, dispose } = await mkSvc('alpha');
     try {
@@ -65,7 +65,7 @@ describe('openDelegation + 两域隔离（cr-1380 A3）', () => {
       expect(svc.delegationRows(A).map((r) => r.requestId)).toEqual(['deleg-a1']);
       // 被委派方域此刻还是空的（run 尚未落账）
       expect(fs.existsSync(path.join(agentDir(), 'sessions', A))).toBe(false);
-      // conv 面落账（run 轨迹 / inbox）恒走被委派方域——cr-1381：不靠盘面旁路
+      // conv 面落账（run 轨迹 / inbox）恒走被委派方域——不靠盘面旁路判归属
       await svc.deliverRow(A, ['alpha', 'alpha'], 'self', { role: 'agent', content: '子终稿', agent_id: 'alpha', requestId: 'reply-deleg-a1', uuid: A });
       const runRows = readLedger(path.join(agentDir(), 'sessions', A)).rows;
       expect(runRows.map((r) => r.requestId)).toEqual(['reply-deleg-a1']);

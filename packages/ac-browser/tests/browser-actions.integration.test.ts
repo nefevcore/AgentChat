@@ -1,8 +1,8 @@
 // ============================================================
-// cr-1813 感知-动作环行为锁（真实浏览器）：修复前——scroll 方向反（页顶 down
-// 是 no-op）、elements 视口过滤用文档坐标（首屏以下整体不可达）、selector 点击
-// 离屏元素假成功、type 追加不清空、async IIFE 静默 {}、confirm 被静默取消、
-// 新标签页不跟随。无 Chromium 系浏览器的环境（CI 无头 runner）整件跳过。
+// ac-browser 感知-动作环行为锁（真实浏览器）：scroll 方向语义、elements 视口
+// 坐标过滤（首屏以下可达）、selector 点击离屏元素自动滚入、type 追加不清空、
+// async IIFE 被等待、confirm 自动取消入 logs、新标签页跟随。
+// 无 Chromium 系浏览器的环境（CI 无头 runner）整件跳过。
 // ============================================================
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -75,7 +75,7 @@ afterAll(() => {
 
 const browserAvailable = await probeBrowser(tmps);
 
-describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () => {
+describe.skipIf(!browserAvailable)('browser 感知-动作环', () => {
   it('scroll 方向 / elements 视口坐标 / ref 点击当帧重解析（首屏以下可达）', async () => {
     const { root, page1 } = site();
     const ctx = await bootShellLike(root);
@@ -93,7 +93,7 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     // role=button 的 div 进索引（交互性扩展）
     expect(all.some((l) => l.includes('DivBtn') && l.includes('role=button'))).toBe(true);
 
-    // scroll down 真的向下（修复前：页顶 no-op）
+    // scroll down 真的向下（页顶 down 不能是 no-op）
     const down = await ctx.browser.run('scroll', { direction: 'down', amount: 1200 });
     expect(down.output).toMatchObject({ scrollY: 1200, scrolled: true });
     const view = await linesOf(ctx, {});
@@ -118,7 +118,7 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     expect(late.output!.title).toBe('LATE');
   }, 90_000);
 
-  it('resize：视口真实生效 / mobile 模式尊重 viewport meta / 旧索引失效 / 缺省恢复（cr-1831）', async () => {
+  it('resize：视口真实生效 / mobile 模式尊重 viewport meta / 旧索引失效 / 缺省恢复', async () => {
     const { root, page1 } = site();
     const mobilePage = pathToFileURL(path.join(root, 'mobile.html')).href;
     fs.writeFileSync(path.join(root, 'mobile.html'), '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>mobile</title></head><body><button onclick="document.title=\'MB\'">MBTN</button></body></html>');
@@ -138,8 +138,8 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     const m = await ctx.browser.run('resize', { width: 375, height: 812, mobile: true, withElements: true });
     expect(m.output).toMatchObject({ mobile: true, innerWidth: 375, innerHeight: 812 });
     expect((m.output!.elements as string[]).some((l) => l.includes('MBTN'))).toBe(true);
-    // mobile:true 下无 meta 的桌面页：布局视口回落 ≈980（真机的布局半边；Chrome 按 375/980
-    // 最小缩放取整，实测 innerWidth=981）——桌面模式同尺寸只会排成 375
+    // mobile:true 下无 meta 的桌面页：布局视口回落 ≈980（真机的布局视口宽度；Chrome 按 375/980
+    // 最小缩放取整得 innerWidth=981）——桌面模式同尺寸只会排成 375
     await ctx.browser.run('open', { url: page1 });
     const legacy = await ctx.browser.run('resize', { width: 375, height: 812, mobile: true });
     expect(legacy.output!.innerWidth).toBeGreaterThan(900);
@@ -193,7 +193,7 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     // eval：async IIFE 被等待；未调用函数报可读错误
     expect(await evalOf(ctx, '(async () => { await new Promise((r) => setTimeout(r, 50)); return 42; })()')).toBe(42);
     await expect(ctx.browser.run('eval', { js: '(() => 1)' })).rejects.toThrow(/function 本体/);
-    // confirm：自动取消不再静默——dialog 条目入 console
+    // confirm：自动取消不静默——dialog 条目入 console
     await ctx.browser.run('click', { selector: '#cf' });
     expect(await evalOf(ctx, 'document.title')).toBe('CANCELLED');
     const logs = await ctx.browser.run('logs', { kind: 'console' });
@@ -240,8 +240,8 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     }
     expect(tabs.some((t) => t.active && t.url.endsWith('pop.html'))).toBe(true);
     expect(await evalOf(ctx, 'location.href')).toContain('pop.html');
-    // cr-1954：window.open 弹窗——修复前停在 about:blank（弹窗空白）且 opener 的同步 window.open
-    // 永不返回；放行后弹窗真导航、opener 可继续动作
+    // window.open 弹窗：自动放行 page target（runIfWaitingForDebugger），弹窗真导航、
+    // opener 的同步 window.open 返回后可继续动作
     await ctx.browser.run('tabs', { select: tabs.find((t) => t.url.startsWith(page1))!.index });
     await ctx.browser.run('click', { selector: '#wopen' });
     tabs = [];
@@ -277,10 +277,9 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     await ctx.browser.run('close', {});
   }, 120_000);
 
-  // cr-1954：有界面窗口（login 交接形态）——页面跟随窗口尺寸（此前恒 1280×720 仿真视口，窗口
-  // 拉大缩小页面不动）；window.open 弹窗跟随为活动页且 opener 不冻结；resize 显式尺寸仍可
-  // 仿真、不带参数回到跟随窗口
-  it('有界面：视口跟随窗口 / window.open 弹窗跟随且 opener 不冻 / resize 缺省回跟随（cr-1954）', async () => {
+  // 有界面窗口（login 交接形态）——页面跟随窗口尺寸；window.open 弹窗跟随为活动页且
+  // opener 不冻结；resize 显式尺寸仍可仿真、不带参数回到跟随窗口
+  it('有界面：视口跟随窗口 / window.open 弹窗跟随且 opener 不冻 / resize 缺省回跟随', async () => {
     const { root, page1 } = site();
     const ctx = await bootShellLike(root, { headful: true });
     await ctx.browser.run('open', { url: page1 });
@@ -300,7 +299,7 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     // 窗口宽 +200 / 高 +100 → 视口同幅变化（跟随窗口；仿真视口下恒 1280×720 不动）
     expect(w2 - w1).toBe(200);
     expect(h2 - h1).toBe(100);
-    // window.open 弹窗：跟随为活动页、真的导航了（修复前停在 about:blank 且 opener 冻结）
+    // window.open 弹窗：跟随为活动页、真的导航了（opener 不冻结）
     await ctx.browser.run('click', { selector: '#wopen' });
     for (let i = 0; i < 30 && !(await evalOf(ctx, 'document.title')); i++) await new Promise((r) => setTimeout(r, 100));
     expect(await evalOf(ctx, 'document.title')).toBe('pop');
@@ -313,8 +312,8 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环（cr-1813）', () =
     expect(reset.output).toMatchObject({ followsWindow: true });
     // 清除仿真后渲染进程重排是异步的：满载下回显可能仍是旧值，轮询到落定再断言
     expect(reset.output!.innerWidth as number).toBeGreaterThan(800);
-    // background 回后台：重拉后会话活动页按快照恢复。修复前旧 ws 的 close 事件迟到，
-    // 把刚 boot 的新一代 teardown 掉——background 报「会话不可用」
+    // background 回后台：重拉后会话活动页按快照恢复——旧 ws 的 close 事件可能迟到，
+    // 不得把刚 boot 的新一代 teardown 掉（否则 background 报「会话不可用」）
     const back = await ctx.browser.run('background', {});
     expect(back.ok).toBe(true);
     expect(back.output!.restored as Array<{ url: string }>).toEqual([expect.objectContaining({ url: expect.stringContaining('page1') })]);

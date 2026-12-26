@@ -1,7 +1,7 @@
 // ============================================================
-// cr-1815 行为锁（真实浏览器）：AutoDL 类 element-plus 表格的三处定位反馈
+// ac-browser 行为锁（真实浏览器）：AutoDL 类 element-plus 表格的三处定位反馈
 //   · exact:true 的文本比较 trim（<button><span> 开机 </span></button>）
-//   · 子串定位可见优先于 DOM 序（display:none 的 li 不再抢在真按钮前）
+//   · 子串定位可见优先于 DOM 序（display:none 的 li 不抢在真按钮前）
 //   · 固定列克隆：文本定位优先主表真身（横向滚入视口），克隆条目在 query 里标 clone
 // ============================================================
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
@@ -51,7 +51,7 @@ async function openFixed(): Promise<{ ctx: Context; root: string }> {
   return { ctx, root };
 }
 
-describe.skipIf(!browserAvailable)('固定列克隆 / trim / 可见优先（cr-1815）', () => {
+describe.skipIf(!browserAvailable)('固定列克隆 / trim / 可见优先', () => {
   it('text=开机：跳过隐藏 li，优先主表真身（横向滚入视口），点击落在 MAIN', async () => {
     const { ctx } = await openFixed();
     const idx = await ctx.browser.run('elements', { all: true });

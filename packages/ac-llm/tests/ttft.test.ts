@@ -4,8 +4,8 @@ import { LlmHttpError } from 'ac-error-core';
 import type { LlmChatInput, LlmProvider, LlmStreamChunk } from 'ac-llm';
 import { LlmService, TTFT_WINDOW } from '../src/service';
 
-// ---- 首字延迟（TTFT）遥测（cr-1631）----
-// 背景：provider 健康面（cr-99）只有 lastError，首字延迟零遥测——elapsedMs
+// ---- 首字延迟（TTFT）遥测----
+// 背景：provider 健康面只有 lastError，首字延迟零遥测——elapsedMs
 // 是整段流时间（被输出长度主导），llm/delta-start 是调用起点而非首字。
 // 本测试锁定：计时起点 = 本次尝试的请求发起；终点 = 首个有效载荷片
 // （非空正文/推理/工具分片——usage/收尾片不算）；按 provider 入滚动窗口，
@@ -90,7 +90,7 @@ afterEach(async () => {
   }
 });
 
-describe('provider 首字延迟遥测（cr-1631：dispatch 首个有效载荷片 → 滚动窗口 → stats）', () => {
+describe('provider 首字延迟遥测（dispatch 首个有效载荷片 → 滚动窗口 → stats）', () => {
   it('首字 = 首个有效载荷片：usage 片不算，计时到首个 reasoning 片', async () => {
     const ctx = await boot([providerRow('thinker', scriptedProvider([
       { chunk: { delta: '', usage: { prompt: 3, completion: 0 } } }, // Anthropic message_start 形态

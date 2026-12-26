@@ -1,11 +1,9 @@
 // ============================================================
-// cr1335-steer-sender-gate.test.ts —— cr-1335 误打标修复：
-// loop/inject-consumed 的 steer 注入打标加 sender 门——机制信（restart
-// 唤醒 / job 完成回投等）busy 时同样走 steer 通道（message.role 恒
-// 'user'），sender 才是唯一可靠判据：仅 sender='user'（或缺席——旧 emit
-// 保守放行）打 delivered:true；机制信（sender=对端/系统端点）不打标。
-// 现场回放：cr-1334 验证会话里 [系统通知] 后台任务 ×2 以 injectSource:
-// steer + delivered:true 落盘、IM 视图混入机制通知。
+// cr1335-steer-sender-gate.test.ts —— steer 注入打标的 sender 门：
+// loop/inject-consumed 的 steer 注入，机制信（restart 唤醒 / job 完成回投等）
+// busy 时同样走 steer 通道（message.role 恒 'user'），sender 才是唯一可靠判据：
+// 仅 sender='user'（或缺席——旧 emit 保守放行）打 delivered:true；机制信
+// （sender=对端/系统端点）不打标，IM 视图不混入机制通知。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -32,7 +30,7 @@ async function rowsOf(root: string, agent: string, conv: string): Promise<Array<
   return readLedger(sessionDir(root, agent, conv)).rows as unknown as Array<Record<string, unknown>>;
 }
 
-describe('cr-1335：steer 注入打标 sender 门', () => {
+describe('steer 注入打标 sender 门', () => {
   it('机制信走 steer 通道（sender=对端）不打 delivered——restart 通知/job 回投现场形态', async () => {
     const h = await bootLedger(ROOT, 'g1');
     try {

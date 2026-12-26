@@ -1,9 +1,9 @@
 // ============================================================
-// b2-step-journaled.test.ts —— B2 帧携带 ledger 半边：
-//   · writer.appendEvents 返回末行 seq（v2 事件日志——批即语义单元）
+// b2-step-journaled.test.ts —— 步落盘携带 ledger 半边：
+//   · writer.appendEvents 返回末行 seq（事件日志单文件——批即语义单元）
 //   · journalStep 落盘完成后补发 ledger/step-journaled 锚事件（刻意晚于
-//     落盘——cr-707「事件先于落盘」不反转，事件语义即「seq 已 durable」；
-//     cr-974 v2：seq = 步内末相位行，落 messages.jsonl 事件日志）
+//     落盘——「事件先于落盘」不反转，事件语义即「seq 已 durable」；
+//     seq = 步内末相位行，相位行住 messages.jsonl 事件日志）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -17,7 +17,7 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 const uuid = '0192aaaa-bbbb-7ccc-8ddd-eeeeffff1001';
 
-describe('B2 帧携带：journal seq 返回 + 落盘后锚事件', () => {
+describe('步落盘携带：journal seq 返回 + 落盘后锚事件', () => {
   it('writer.appendEvents 返回批末行 seq（与落盘行一致、单调）', async () => {
     const w = new LedgerWriter(sessionDir(ROOT, 'b2a', uuid), { participants: ['b2a', 'user'], kind: 'user' });
     const s1 = await w.appendEvents([{ type: 'step/content', run: 'run-b', step: 0, text: '第一步', timestamp: 1 }]);
@@ -51,7 +51,7 @@ describe('B2 帧携带：journal seq 返回 + 落盘后锚事件', () => {
       expect(got[1]).toMatchObject({ agent: 'b2b', conversationId: uuid, runId: 'run-j', step: 3 });
       expect('stepId' in got[1]!).toBe(false);
       // 锚事件携带的 seq 即步内末相位落盘行 seq（已 durable 的身份锚；
-      // cr-974 v2——相位行住 messages.jsonl，journal 停写）
+      // 相位行住 messages.jsonl，journal 停写）
       const rows = readLedger(sessionDir(ROOT, 'b2b', uuid)).rows as unknown as Array<Record<string, unknown>>;
       const stepRows = rows.filter((r) => r.type === 'step/content' && r.step === 2);
       expect(stepRows.at(-1)?.seq).toBe(got[0]!.seq);

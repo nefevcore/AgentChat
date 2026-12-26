@@ -9,28 +9,27 @@
 //     tracker 指向【调用方插件】的 context，注册随该插件卸载自动回收
 //     （已实例化的 provider 会被调用 close()）——插件作者零 dispose 代码。
 //   · stream —— AsyncIterable<Chunk>；chat 是 stream 的聚合语法糖。
-//   · 首块前重试（2026-09-05 nana 事故 + cr-98 扩展）：dispatch 在【首块
+//   · 首块前重试：dispatch 在【首块
 //     chunk 产出前】遇可重试故障——网络层瞬时故障（fetch failed/
 //     ECONNRESET…，isTransientNetworkError）∪ HTTP 429 限流/5xx 服务端
 //     故障（isRetryableLlmHttpError，LlmHttpError 结构化分类住
 //     ac-error-core）——按退避重试（缺省 2 次：500ms/1500ms）；HTTP 侧
 //     等待尊重服务端 Retry-After（缺省回落固定退避）。已产出任何 chunk
 //     后不重试——重放会向下游重复输出已聚合文本。重试过程走
-//     logger.warn；llm/chat-error 仅在最终失败时发射（语义不变）。裁决
-//     依据：重试属调用编排域，不属连接定义域
+//     logger.warn；llm/chat-error 仅在最终失败时发射。取舍依据：重试属
+//     调用编排域，不属连接定义域
 //     （docs/llm-protocol-extensibility §五）。
 //   · 事件：llm/before-chat（waterfall 拦截，改写输入或短路）、
 //     llm/chat-error（emit，监控/降级订阅）。
-//   · 首字延迟遥测（cr-1631）：dispatch 按尝试计时——请求发起 → 首个
+//   · 首字延迟遥测：dispatch 按尝试计时——请求发起 → 首个
 //     有效载荷片（非空正文/推理/工具分片）到达，按 provider 入滚动窗口
 //     （lastErrors 同族的健康面），stats 透出 lastMs/p50Ms/p95Ms。
-//   · 连接并发闸（cr-2008）：并发的真实约束在提供商 / 账号侧，按连接的注册
+//   · 连接并发闸：并发的真实约束在提供商 / 账号侧，按连接的注册
 //     meta.maxConcurrent 限流（ac-llm-pool 按池条目透传）——dispatch 在解析
 //     连接后、取 provider 实例前取名额，超额排队（FIFO、可被 signal 中止），
 //     整个重试流占一个名额。额度变更经 replaceMeta 原位生效（不重挂）。
-//     此前按「在飞子任务数」限流（settings.subagent.maxConcurrent，cr-1963 →
-//     cr-2008 撤）：限错了对象——低并发连接下 3 个子任务已超额，高并发连接
-//     下又被人为压到 3。//
+//     限流对象是连接而非「在飞子任务数」：子任务数在低并发连接下已超额、
+//     高并发连接下又被压到 3。
 // 关键语义：路由发生在拦截【之后】——拦截器改写 input.model 即改写路由。
 // 升级 llm provider = 换一行：inject 的依赖方 fiber 由 cordis 自动回滚重载。
 // ============================================================
@@ -47,7 +46,7 @@ import type {
 } from './contract.ts';
 
 /**
- * 服务端流内终止的步级停因词（cr-1761）：命中即视同流中途失败（aborted + streamError）。
+ * 服务端流内终止的步级停因词：命中即视同流中途失败（aborted + streamError）。
  * `error` = ac-openai-completions 流 EOF 无停因时合成的哨兵词；其余为 OpenAI 兼容网关
  * 的非标准 finish_reason 原值（GLM：sensitive 输出审核拦截 / network_error 断流；OpenAI
  * 官方 content_filter）。中性词 stop / tool_calls / length 与各适配器未归一原值
@@ -75,14 +74,14 @@ export interface LlmRegisterMeta {
   /** 连接锚点（诊断 + /models 发现 RPC 的 baseURL 透出；可选） */
   baseUrl?: string;
   /**
-   * 连接协议（cr-39 多态扩展）：注册行声明（ac-llm-pool 按池条目
+   * 连接协议：注册行声明（ac-llm-pool 按池条目
    * protocol 透传）；stats 透出供前端/诊断区分——不参与路由。
    */
   protocol?: string;
   /**
    * 模型能力元数据（探测/手配）：model → {vision?, hidden?, contextWindow?}。
    * llm/providers stats 透出 → 前端视觉徽章与下拉过滤；contextWindow = 手配
-   * 容量声明（cr-99 观测面——溢出预警消费）；不参与路由。
+   * 容量声明（观测面——溢出预警消费）；不参与路由。
    */
   modelMeta?: Record<string, { vision?: boolean; hidden?: boolean; contextWindow?: number }>;
   /**
@@ -91,13 +90,13 @@ export interface LlmRegisterMeta {
    * `visionOf()` 查询口（系统提示词模型能力注入）同一判定单源。
    */
   visionModels?: string[];
-  /** 连接并发额度（cr-2008：注册行按池条目 maxConcurrent 透传；dispatch 据此排队限流。
+  /** 连接并发额度（注册行按池条目 maxConcurrent 透传；dispatch 据此排队限流。
    *  额度是闸的参数而非连接意图——变更经 replaceMeta 原位生效，不重挂、不中断在途流） */
   maxConcurrent?: number;
 }
 
 /**
- * 跨进程名额仲裁器（cr-2009）：并发的真实约束在提供商侧、额度跨壳共享——本地闸只管
+ * 跨进程名额仲裁器：并发的真实约束在提供商侧、额度跨壳共享——本地闸只管
  * 本进程，宿主级仲裁由壳侧管道行（ac-host-face-client 的 HostFacePipe）注册进来；
  * LlmService 不认识宿主，只认本接口。
  */
@@ -119,7 +118,7 @@ export interface LlmRouteQuery {
 }
 
 /**
- * 首字延迟（TTFT，time to first token）遥测快照（cr-1631）：dispatch 层
+ * 首字延迟（TTFT，time to first token）遥测快照：dispatch 层
  * 按尝试计时——请求发起 → 首个有效载荷片（非空正文/推理/工具分片）到达。
  * 不含拦截链（离线闸预检/凭据注入）、重试退避与失败尝试（失败尝试无
  * 首字）；stream/chat 两路径同计。窗口 = 该 provider 最近 TTFT_WINDOW 次
@@ -150,13 +149,13 @@ export interface LlmProviderStats {
   modelMeta?: Record<string, { vision?: boolean; hidden?: boolean; contextWindow?: number }>;
   /** 视觉门控有效清单（显式 ∪ 探测；visionOf 查询与适配层同源） */
   visionModels?: string[];
-  /** 连接协议（cr-39 多态：注册行按池条目 protocol 透传；诊断区分用） */
+  /** 连接协议（注册行按池条目 protocol 透传；诊断区分用） */
   protocol?: string;
-  /** 最近错误健康态（cr-99：AUTH/QUOTA/RATE_LIMIT/SERVER/INVALID/UNKNOWN + 时间 + 摘要；前端徽章数据源） */
+  /** 最近错误健康态（AUTH/QUOTA/RATE_LIMIT/SERVER/INVALID/UNKNOWN + 时间 + 摘要；前端徽章数据源） */
   lastError?: { kind: string; at: number; message: string };
-  /** 首字延迟遥测（cr-1631；该 provider 尚无成功出首字的调用 = 缺席） */
+  /** 首字延迟遥测（该 provider 尚无成功出首字的调用 = 缺席） */
   ttft?: LlmTtftStats;
-  /** 并发闸快照（cr-2008；未声明额度的 provider 缺席）：max = 声明额度，inflight = 在途，
+  /** 并发闸快照（未声明额度的 provider 缺席）：max = 声明额度，inflight = 在途，
    *  queued = 排队等名额的请求数 */
   concurrency?: { max: number; inflight: number; queued: number };
 }
@@ -173,13 +172,13 @@ function modelMatchesPatterns(model: string, patterns: string[] | undefined): bo
 }
 
 /**
- * 首字延迟样本窗口（cr-1631）：每 provider 保留最近 N 次成功出首字的调用
+ * 首字延迟样本窗口：每 provider 保留最近 N 次成功出首字的调用
  * ——滚动覆盖最旧。
  */
 export const TTFT_WINDOW = 64;
 
 /**
- * 首字判定（cr-1631）：片携带实际产出——非空正文 / 非空推理 / 工具调用
+ * 首字判定：片携带实际产出——非空正文 / 非空推理 / 工具调用
  * 分片。只带 usage / stopReason / 签名的片不算首字：Anthropic message_start
  * 的 {usage} 片先于任何内容到达，空响应的收尾片亦然——按「首块 chunk」
  * 计时会把它们误记成首字。
@@ -206,7 +205,7 @@ export interface LlmServiceOptions {
   transientRetry?: TransientRetryPolicy;
 }
 
-/** 可中止的退避等待：signal 中止即以 reason 拒绝（中止不是故障，不再重试） */
+/** 可中止的退避等待：signal 中止即以 reason 拒绝（中止不是故障，不重试） */
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
@@ -262,7 +261,7 @@ export class LlmService extends Service {
   }
 
   /**
-   * 原位替换一个已注册 provider 的元数据（cr-99 观测/意图分离）：只动
+   * 原位替换一个已注册 provider 的元数据（观测/意图分离）：只动
    * meta，不动工厂、不换实例、不触发 close——观测性更新（发现缓存刷新、
    * 探测标志、健康状态）经此通道，在途请求不受影响。意图性变更（连接
    * 定义变了：baseUrl/协议/凭据语义）仍走撤/挂重注册——重挂才会
@@ -318,10 +317,10 @@ export class LlmService extends Service {
   }
 
   /**
-   * 同名 model 跨 provider 命中清单（确定性消歧依据；cr-99）。
+   * 同名 model 跨 provider 命中清单（确定性消歧依据）。
    * 精确命中与前缀命中各自收集全部命中的 provider 名，>1 时取字典序
-   * 最小者并向 logger.warn 报一次歧义——裸模型名路由不再依赖注册序
-   * （config 键序）：调换连接先后不再悄悄改变路由结果。
+   * 最小者并向 logger.warn 报一次歧义——裸模型名路由不依赖注册序
+   * （config 键序）：调换连接先后不会改变路由结果。
    */
   private resolveByModels(model: string, exact: boolean): string | undefined {
     const hits: string[] = [];
@@ -344,7 +343,7 @@ export class LlmService extends Service {
     return hits[0];
   }
 
-  /** 解析 provider 名：显式指定 > models 精确匹配 > models 前缀匹配（同名多命中 = 字典序消歧 + warn，cr-99） */
+  /** 解析 provider 名：显式指定 > models 精确匹配 > models 前缀匹配（同名多命中 = 字典序消歧 + warn） */
   resolveProvider(query: LlmRouteQuery): string {
     if (query.provider) {
       if (!this.factories.has(query.provider)) {
@@ -405,11 +404,11 @@ export class LlmService extends Service {
         reasoningMs = Math.max(1, at - reasoningStartAt);
       }
     };
-    // 正文相位计时（cr-766）：首个正文 delta 到达 → 流末（正常收束/中止）。
+    // 正文相位计时：首个正文 delta 到达 → 流末（正常收束/中止）。
     let textStartAt = 0;
     this.ctx.emit('llm/delta-start', input, input.meta);
-    // 中止/错误收敛（cr-766 / cr-1042）：AbortError 与流中途失败均不再
-    // 丢弃已聚合内容上抛——部分聚合（aborted: true）返回，调用方（loop）
+    // 中止/错误收敛：AbortError 与流中途失败均不丢弃已聚合内容上抛——
+    // 部分聚合（aborted: true）返回，调用方（loop）
     // 据此构造保真步记录。已产出任何 chunk 后流中断是用户中断的常态
     // 形态；流中途失败（断连/断流）同样带出中断前模型已流出的思考/
     // 正文——丢弃 = 半截输出整段蒸发。首块前失败无内容可保真，照常上抛。
@@ -437,7 +436,7 @@ export class LlmService extends Service {
           if (frag.id) acc.id = frag.id;
           if (frag.name) acc.name = frag.name;
           if (frag.argumentsDelta) acc.args += frag.argumentsDelta;
-          // 签名透传（cr-443）：Gemini 整段到达——last-wins 覆盖即聚合
+          // 签名透传：Gemini 整段到达——last-wins 覆盖即聚合
           if (frag.signature) acc.signature = frag.signature;
           toolCalls.set(frag.index, acc);
         }
@@ -448,20 +447,20 @@ export class LlmService extends Service {
     } catch (err) {
       const isAbort = input.signal?.aborted && (err instanceof Error ? err.name === 'AbortError' : String(err).includes('abort'));
       if (isAbort) aborted = true;
-      // 错误收敛（cr-1042）：流中途失败且已产出内容 → 部分聚合返回
+      // 错误收敛：流中途失败且已产出内容 → 部分聚合返回
       //（streamError 供调用方归因中断/错误）；首块前失败照常上抛。
       else if (produced) { aborted = true; streamError = describeError(err); }
       else throw err;
     } finally {
       this.ctx.emit('llm/delta-end', input, input.meta);
     }
-    // cr-1761 流截断收敛：步级停因为非中性词 = 服务端在 HTTP 200 的流内终止了推理
+    // 流截断收敛：步级停因为非中性词 = 服务端在 HTTP 200 的流内终止了推理
     //（适配器哨兵合成的 'error'——流 EOF 无停因；或网关原值 'sensitive' / 'network_error' /
-    // 'content_filter'——GLM 审核拦截 / 断流形态）。此前只认抛错为失败，这类残缺响应
-    // 被当成完整回答 → loop 判 completed + 空终稿。与抛错路径同款收敛：aborted + streamError
-    //（已流出的思考/正文照常保留，cr-1042），loop 据此 error 收束——不新增 run 收束词。
+    // 'content_filter'——GLM 审核拦截 / 断流形态）。这类残缺响应不能当成完整回答
+    //（loop 会判 completed + 空终稿）：与抛错路径同款收敛为 aborted + streamError
+    //（已流出的思考/正文照常保留），loop 据此 error 收束——不新增 run 收束词。
     // 中性词（stop / tool_calls / length 及各适配器未归一原值如 end_turn / max_tokens）
-    // 不在此判定——它们是「模型正常停了」，归一现状见 run-finish-vocabulary §六。
+    // 不在此判定——它们是「模型正常停了」。
     if (!aborted && stopReason !== undefined && STREAM_TRUNCATION_STOP_REASONS.has(stopReason)) {
       aborted = true;
       streamError = `模型流被服务端终止（finish_reason=${stopReason}）`;
@@ -502,7 +501,7 @@ export class LlmService extends Service {
   }
 
   /**
-   * provider 最近错误健康态（cr-99 健康面）：name → { kind, at, message }。
+   * provider 最近错误健康态：name → { kind, at, message }。
    * dispatch 最终失败时记录（成功调用不清除——「上次错误」是有效的历史
    * 诊断信息）；stats 透出供前端徽章（key 失效/限流中）。LlmHttpError
    * 结构化分类，其余错误归 'UNKNOWN'。
@@ -510,17 +509,17 @@ export class LlmService extends Service {
   private readonly lastErrors = new Map<string, { kind: string; at: number; message: string }>();
 
   /**
-   * 首字延迟样本窗（cr-1631）：provider → { samples（时间序，最近 N 次）,
+   * 首字延迟样本窗：provider → { samples（时间序，最近 N 次）,
    * at（最近样本时刻） }。随 provider 名存活、重挂不清——与 lastErrors
    * 同款：历史诊断信息，窗口滚动自然淘汰。
    */
   private readonly ttft = new Map<string, { samples: number[]; at: number }>();
 
   /**
-   * 连接并发闸（cr-2008）：provider → 在途数 / 排队等待者（FIFO）。额度读注册
+   * 连接并发闸：provider → 在途数 / 排队等待者（FIFO）。额度读注册
    * meta.maxConcurrent（正整数才生效，缺省 = 不限）。不变量：在途数或额度每次
    * 变化后调 drain——释放方先减在途再唤醒（同一同步段内完成，新到请求无法插队），
-   * 被唤醒者由 drain 记在途数（自己不再加，避免双重计数）。
+   * 被唤醒者由 drain 记在途数（自己不加，避免双重计数）。
    */
   private readonly inflight = new Map<string, number>();
   private readonly waiters = new Map<string, Array<() => void>>();
@@ -540,7 +539,7 @@ export class LlmService extends Service {
   }
 
   /**
-   * 取名额（cr-2008 本地闸 → cr-2009 跨壳）：本地先取；声明了额度且有仲裁器 → 再向
+   * 取名额（本地闸 → 跨壳仲裁器）：本地先取；声明了额度且有仲裁器 → 再向
    * 宿主取（总量准确）。宿主不可达只持本地（fail-open）；宿主侧排队被中止 → 本地名额
    * 一并退还再抛。释放序：先还宿主再还本地。
    */
@@ -611,7 +610,7 @@ export class LlmService extends Service {
     // 头透传）；其剥离在协议库序列化边界（ac-openai-completions 与
     // api_key 同纪律：OpenAI 对未知顶层字段严格 400）
     const { meta: _meta, ...providerInput } = input;
-    // 并发闸（cr-2008）：连接额度已满则排队等名额。排队中被调用方中止 → 出队并
+    // 并发闸：连接额度已满则排队等名额。排队中被调用方中止 → 出队并
     // 如实上报（与退避等待中止同款），不记健康态错误（中止不是故障）。
     const release = await this.acquire(provider, input.signal).catch((err: unknown) => {
       this.ctx.emit('llm/chat-error', input, err);
@@ -625,7 +624,7 @@ export class LlmService extends Service {
   }
 
   /**
-   * 持名额的单次分发（含瞬时网络错误退避重试，2026-09-05 nana 事故）：仅【首块
+   * 持名额的单次分发（含瞬时网络错误退避重试）：仅【首块
    * chunk 产出前】的失败可重试——重放已部分输出的流会向 chat()/stream() 消费方
    * 重复产出（文本翻倍）。provider 实例在拿到名额后才取：排队期间连接可能已
    * 重挂（撤注册 close 旧实例），先取会用到已关闭的实例。
@@ -643,7 +642,7 @@ export class LlmService extends Service {
       // delivered = 已向下游产出过 chunk。置位先于 yield：即便首块
       // 投递时消费方抛错（throw-in），也已过可重试点
       let delivered = false;
-      // 首字取时点（cr-1631 遥测）：本次尝试首个有效载荷片到达；0 = 尚未
+      // 首字取时点（遥测）：本次尝试首个有效载荷片到达；0 = 尚未
       // 出首字。按尝试各自起算——失败尝试无首字，退避等待不计入
       let firstTokenAt = 0;
       const attemptStart = Date.now();
@@ -660,7 +659,7 @@ export class LlmService extends Service {
         return;
       } catch (err) {
         // 可重试 = 网络层瞬时故障 ∪ 可重试 HTTP 状态（429 限流/5xx 服务端；
-        // cr-98——AUTH/QUOTA/INVALID 重试无意义，直抛）。HTTP 侧等待尊重
+        // AUTH/QUOTA/INVALID 重试无意义，直抛）。HTTP 侧等待尊重
         // 服务端 Retry-After 提示（缺省回落固定退避）。
         const retryable = isTransientNetworkError(err) || isRetryableLlmHttpError(err);
         if (delivered || attempt >= retries || !retryable) {
@@ -680,7 +679,7 @@ export class LlmService extends Service {
         try {
           await abortableSleep(wait, input.signal);
         } catch (abortErr) {
-          // 退避等待中被调用方中止：如实上报中止原因，不再重试
+          // 退避等待中被调用方中止：如实上报中止原因，不重试
           this.ctx.emit('llm/chat-error', input, abortErr);
           throw abortErr;
         }

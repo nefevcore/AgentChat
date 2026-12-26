@@ -1,26 +1,26 @@
 // ============================================================
 // ac-inbound-core —— 入向通道纯库（零 cordis 依赖）
 //
-// cr-1400 2026-11-28 inbound P1（设计：docs/design/platform/
-// inbound-channel-plan.md）：外部 IM 消息进入 AgentChat 的通道机制
-// 纯库——机制状态恒在宿主，本库不含任何 cordis/IO：
-//   · 通道契约 —— ChannelAdapter / InboundMessage（§4.1）
-//   · 配对状态机 —— PairingTable（§4.2）：requestId 多任务并存；
+// 设计正本：docs/design/platform/inbound-channel-plan.md
+// 外部 IM 消息进入 AgentChat 的通道机制纯库——机制状态恒在宿主，
+// 本库不含任何 cordis/IO：
+//   · 通道契约 —— ChannelAdapter / InboundMessage
+//   · 配对状态机 —— PairingTable：requestId 多任务并存；
 //     run 绑定经 run-started 帧（conversationId + meta.requestId 命中）；
 //     终稿配对 (conversationId, runId) 精确命中——未绑 run 的终稿不回发
 //     （宁漏不误由结构保证，非时间戳启发式）；steer 并入随主同生共死；
 //     awaiting_answer（ask/审批卡在途）；pending 关闭唯一条件 =
 //     已绑 run 的 run/settled（判定终稿回发/判定 run 收束不关闭分派）
 //   · 文本分片 —— splitText（换行优先切点）+ plainify（markdown 瘦身）
-//   · 白名单 —— isAllowedSender（§6.1 fail-closed：空 = 全拒）
-//   · 退避策略计算 —— BackoffCalculator（附录 A #4：READY/RESUMED 才
+//   · 白名单 —— isAllowedSender（fail-closed：空 = 全拒）
+//   · 退避策略计算 —— BackoffCalculator（READY/RESUMED 才
 //     清零、限流显式长退避、连败熔断；只算等待时长，定时器在行）
-// 装配行（适配器收发/判定投递/outbound 回程）在 ac-inbound-row（P2）；
+// 装配行（适配器收发/判定投递/outbound 回程）在 ac-inbound-row；
 // 配对表持久化在行（宿主数据根），本库只出 toJSON/fromJSON 面。
 // ============================================================
 
 // ============================================================
-// 通道契约（§4.1——适配器实现面；适配器是数据不是行）
+// 通道契约（适配器实现面；适配器是数据不是行）
 // ============================================================
 
 /** 出向收件人（来源三元组的 openid 落点） */
@@ -28,7 +28,7 @@ export interface Recipient {
   id: string;
   name?: string;
   /**
-   * 被动回复序号（cr-1796 2026-12-16）：QQ 等平台按 (msg_id, msg_seq) 去重——同一
+   * 被动回复序号：QQ 等平台按 (msg_id, msg_seq) 去重——同一
    * 入站消息的多次回复（已派活告知 / 分片 / 终稿）必须互不重号，重号即静默丢弃
    * （平台 2xx、零痕迹）。序号是平台侧去重事实，寿命 ≥ 被动锚窗口，由行侧配对表
    * 持久化供给（PairingTable.nextSeq）；适配器不得自持进程内计数——宿主重启即清零
@@ -38,23 +38,23 @@ export interface Recipient {
 }
 
 /**
- * 作者类型（cr-1601 2026-12-05 B3 强度语义，tickets-plan §四 B3）：发言者是人还是机器。
- * 缺省（未标注）按人处理——存量适配器零改动、行为不变；事件源适配器（B7）把 CI /
+ * 作者类型（强度语义）：发言者是人还是机器。
+ * 缺省（未标注）按人处理——存量适配器零改动、行为不变；事件源适配器把 CI /
  * 代码托管等机器作者映射到 'bot'。
  */
 export type InboundAuthor = 'human' | 'bot';
 
-/** 附件（图片为平台鉴权 URL + 有效期——下载转存在行侧 image.ts，cr-1406） */
+/** 附件（图片为平台鉴权 URL + 有效期——下载转存在行侧 image.ts） */
 export interface InboundAttachment {
   kind: 'image' | 'file';
   url: string;
   mime?: string;
 }
 
-/** 入站消息（纯图片消息 text 为空——附录 A #6，勿以 text 判丢弃） */
+/** 入站消息（纯图片消息 text 为空，勿以 text 判丢弃） */
 export interface InboundMessage {
   /**
-   * 通道身份。**由行按 cfg.id 归一**（cr-1457）——适配器可填占位值，但不得
+   * 通道身份。**由行按 cfg.id 归一**——适配器可填占位值，但不得
    * 据此假定通道 id（配对键 / 盘面过滤 / 账本定位全按行归一后的值）。
    */
   channel: string;
@@ -64,20 +64,20 @@ export interface InboundMessage {
   msgId: string;
   at: number;
   /**
-   * 群会话 id（cr-1410）：在场 = 群消息（from = 群内发言者）。群会话语义
+   * 群会话 id：在场 = 群消息（from = 群内发言者）。群会话语义
    * （g- 键、群内回发）未接通——行侧据此明确拒绝而非静默当私聊回复
    *（群 openid 发到 C2C 端点必失败，且语义错）。
    */
   groupId?: string;
   /**
-   * 作者类型（cr-1601 B3）：'bot' = inferred 触发——行侧强度 Gate 只登记 observed 票、
-   * 不起判定 run（机器作者不得命令判定，架构档 §三）；缺省 / 'human' 照常判定。
+   * 作者类型：'bot' = inferred 触发——行侧强度 Gate 只登记 observed 票、
+   * 不起判定 run（机器作者不得命令判定）；缺省 / 'human' 照常判定。
    */
   author?: InboundAuthor;
   /**
-   * 线程键（cr-1602 2026-12-05 B6 结构化直通，架构档 G3）：适配器给的平台结构化关联键——
+   * 线程键（结构化直通）：适配器给的平台结构化关联键——
    * 话题 / 群帖 / PR / issue 的 id，不透明字符串（行与任务账不解其语义，只做相等比较）。
-   * 同键的后续消息命中本 scope 已有的票即直通续投、不触发判定 run（tickets-plan §四 B6）；
+   * 同键的后续消息命中本 scope 已有的票即直通续投、不触发判定 run；
    * 无票照常判定，票诞生即继承该键。
    */
   thread?: string;
@@ -99,7 +99,7 @@ export interface SendResult {
 }
 
 /**
- * 出向附件（cr-1492）：摘要正文 + 文件卡片（「轰炸 vs 信息损失」的中间态——
+ * 出向附件：摘要正文 + 文件卡片（「轰炸 vs 信息损失」的中间态——
  * 正文短摘要、全文走附件）。URL 形态——平台代上传转存，宿主无需文件读权限。
  */
 export interface OutboundMedia {
@@ -114,13 +114,13 @@ export interface ChannelAdapter {
   readonly id: string;
   start(opts: ChannelStartOptions): Promise<void>;
   /**
-   * 出向发送（cr-1908 起为可选面）：无出向能力的适配器（事件源 / WebUI 运营者前台）不实现
+   * 出向发送（可选面）：无出向能力的适配器（事件源 / WebUI 运营者前台）不实现
    * ——行侧据此解析通道出口（缺省 none：出向只落通信卷，不发送）；要转送到别处由通道
    * 配置 `egress: { channel, openid }` 显式声明。实现了 send 的适配器缺省 self（回本通道来源 openid）。
    */
   send?(to: Recipient, text: string, msgRef?: string): Promise<SendResult>;
   /**
-   * 富媒体发送（cr-1492，可选面）：不支持富媒体的适配器不实现——行侧
+   * 富媒体发送（可选面）：不支持富媒体的适配器不实现——行侧
    * fail-soft 提示（缺特性按调用点既定策略降级，插槽-插头原则）。
    */
   sendMedia?(to: Recipient, media: OutboundMedia, msgRef?: string): Promise<SendResult>;
@@ -128,22 +128,22 @@ export interface ChannelAdapter {
 }
 
 // ============================================================
-// 配对状态机（§4.2——requestId 多任务并存，终稿配对 (conversationId, runId)）
+// 配对状态机（requestId 多任务并存，终稿配对 (conversationId, runId)）
 // ============================================================
 
 /**
  * 配对状态：pending →（已绑 run 的 run/settled）→ settled →（分片发送后）→ sent；awaiting_answer = ask/审批卡在途；
- * expired = 超时（告知用户，可「继续」重查）；cancelled = 人撤回（任务账 stop 的配对侧协作，cr-1600——
- * 终态：收束帧不再回发、不超时告知）。
+ * expired = 超时（告知用户，可「继续」重查）；cancelled = 人撤回（任务账 stop 的配对侧协作——
+ * 终态：收束帧不回发、不超时告知）。
  *
- * settled 原名 completed（cr-1620 改名）：它陈述「终稿已配对、待回发 / 通知在飞」（与条目上的
- * settledAt 同源），和 run 收束词 completed（自然收束）不是一回事——两词曾在同一表达式里同屏
- * 异义（`rec.status === 'completed' && run.finish !== 'completed'`）。盘面旧词由 fromJSON 兼容读。
+ * settled 陈述「终稿已配对、待回发 / 通知在飞」（与条目上的 settledAt 同源），和 run 收束词
+ * completed（自然收束）不是一回事——两词同屏异义，读码易误判，故状态词命名避开 completed。
+ * 盘面旧词由 fromJSON 兼容读。
  */
 export type PairingStatus = 'pending' | 'awaiting_answer' | 'settled' | 'sent' | 'expired' | 'cancelled';
 
 const PAIRING_STATUS_SET = new Set<string>(['pending', 'awaiting_answer', 'settled', 'sent', 'expired', 'cancelled']);
-/** 盘面旧词（cr-1620 前 settled 落盘为 completed）——只在反序列化处映射，留痕期（24h）内自然轮换 */
+/** 盘面旧词（completed → settled）——只在反序列化处映射，留痕期（24h）内自然轮换 */
 const LEGACY_PAIRING_STATUS: Readonly<Record<string, PairingStatus>> = { completed: 'settled' };
 const ACTIVE_STATUSES = new Set<PairingStatus>(['pending', 'awaiting_answer']);
 /** 状态次序（steer 级联用）：在飞 1 → settled 2 → 终态 3 */
@@ -171,57 +171,57 @@ export interface PairingRecord {
   /** 判定摘要（分派依据——判定 Agent 换人后的连续性供给） */
   dispatchNote?: string;
   /**
-   * 摘要出口（cr-1450 digest）：分派时判定者声明——worker 终稿不直接回发
+   * 摘要出口（digest）：分派时判定者声明——worker 终稿不直接回发
    * 用户，先回判定会话产出 IM 摘要（长报告防碎片轰炸/平台限频）。
    */
   digest?: boolean;
-  /** worker 终稿正文（settleRun 落行——cr-1500 两级超时的 undelivered 原文来源，不再第二载体） */
+  /** worker 终稿正文（settleRun 落行——两级超时的 undelivered 原文唯一来源） */
   text?: string;
   createdAt: number;
   settledAt?: number;
   sentAt?: number;
   expiredAt?: number;
   /**
-   * 未送达的出向（cr-1466）：终稿/告知分片被平台拒收后留在条目上的
+   * 未送达的出向：终稿/告知分片被平台拒收后留在条目上的
    * 「待补发」事实——正文 + 拒收原因 + 时刻。补发时机 = 该用户下一条入站
    * 消息到达（其 msgRef 是新鲜的被动锚——主动消息配额被拒后唯一可靠的
-   * 送达通道）；补发成功即清。在此之前它是「用户零回复」的唯一可查证据
-   * （配对表 status=settled 看不出原因——此前拒收只留一行 warn 日志）。
+   * 送达通道）；补发成功即清。补发前它是「用户零回复」的唯一可查证据
+   * （配对表 status=settled 看不出原因，拒收也不止一行 warn 日志）。
    */
   undelivered?: { text: string; error: string; at: number };
-  // cr-1500（层2 最小登记）：通知在飞锚。成员资格可派生（status=settled ∧
+  // 通知在飞锚（最小登记）。成员资格可派生（status=settled ∧
   // 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），但投出时刻与通知 run 的
-  // 键值对是「存活/在途」事实——规约§五：纯计算判不出编排方存活，登记补空隙。
+  // 键值对是「存活/在途」事实——纯计算判不出编排方存活，登记补空隙。
   // notifiedAt 同时是两级超时（sweepDigesting 10 分钟）的计时锚——durable 后
   // 重启不清零，跨重启继续走兜底。
   notifiedAt?: number;
-  /** 通知信封开出的 run id（cr-1500：flushDigest 按 run 精确对账——根治跨条目复制） */
+  /** 通知信封开出的 run id（flushDigest 按 run 精确对账——防跨条目复制） */
   notifiedRun?: string;
-  /** 最近一次 reply 的文本锚（cr-1500 落行：终稿/reply 去重跨重启生效——此前内存态丢失=重复可发） */
+  /** 最近一次 reply 的文本锚（落行：终稿/reply 去重跨重启生效——内存态丢失即重复可发） */
   lastReplyText?: string;
   /**
-   * 所属任务票（cr-1600 B2，架构档 §2.2 关联键）：dispatch 行内登记后原样留存——取消时按它
+   * 所属任务票（关联键）：dispatch 行内登记后原样留存——取消时按它
    * 定位派活（配对表不读任务账字段，任务账经 revoked requestId 回查本表）。
    */
   ticketId?: string;
   /**
    * 驱动本条目的信封 requestId——结构命中键：
-   *   · 派活条目（cr-1600）：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键——取消作废
+   *   · 派活条目：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键——取消作废
    *     未起派活时据此定位 next-turn 队列条目（run 未起时配对表尚无 runId）；
-   *   · 判定条目（cr-1623）：驱动它的判定投递信封（合并批的每条入站条目落同一个信封 id）。
-   * run-end 行带驱动信封 id（cr-1618）——run-started / 收束两帧都丢时，对账补结与收束兜底
-   * （bindUnstarted）按本键结构命中未绑的待飞条目，不再等配对超时。
+   *   · 判定条目：驱动它的判定投递信封（合并批的每条入站条目落同一个信封 id）。
+   * run-end 行带驱动信封 id——run-started / 收束两帧都丢时，对账补结与收束兜底
+   * （bindUnstarted）按本键结构命中未绑的待飞条目，不等配对超时。
    */
   dispatchEnvelopeId?: string;
   /** 人撤回时刻（cancelled 终态的时间锚——裁剪与诊断用） */
   cancelledAt?: number;
-  /** 触发它的入站消息的线程键（cr-1602 B6）：dispatch 登记时原样抄进票面（票诞生即继承）；行内续投 / 诊断用 */
+  /** 触发它的入站消息的线程键：dispatch 登记时原样抄进票面（票诞生即继承）；行内续投 / 诊断用 */
   thread?: string;
 }
 
 /**
- * 配对表落盘形态（cr-1796）：记录快照 + 被动回复序号表。toJSON 仍是纯记录数组
- * （盘面 / 诊断面消费方零改动）；fromJSON 兼容读 cr-1796 前的裸记录数组。
+ * 配对表落盘形态：记录快照 + 被动回复序号表。toJSON 仍是纯记录数组
+ * （盘面 / 诊断面消费方零改动）；fromJSON 兼容读裸记录数组（无序号表的形态）。
  */
 export interface PairingTablePersist {
   records: PairingRecord[];
@@ -248,7 +248,7 @@ export interface RunFrame {
   runId: string;
 }
 
-/** run-started 帧：透传投递 meta 的 requestId（§4.2 绑定键） */
+/** run-started 帧：透传投递 meta 的 requestId（绑定键） */
 export interface RunStartedFrame extends RunFrame {
   requestId: string;
 }
@@ -269,10 +269,10 @@ export interface SettleOutcome {
   text: string;
   /** text 非空白才回发（判定终稿无事可报） */
   send: boolean;
-  /** 摘要出口（cr-1450）：digest 分派的终稿不直接回发，交判定会话产出摘要 */
+  /** 摘要出口：digest 分派的终稿不直接回发，交判定会话产出摘要 */
   digest?: boolean;
   /**
-   * 合并投递批次的其余条目（cr-1455）：一次判定 run 处理 N 条入向消息时，
+   * 合并投递批次的其余条目：一次判定 run 处理 N 条入向消息时，
    * 全部 N 条 pending 随同一终稿收口（不能只关主条目——余下会挂到超时，
    * 变成「判完仍显示在飞」）。
    */
@@ -292,12 +292,12 @@ export interface ExpiredOutcome {
 export interface PendingSummary {
   requestId: string;
   conversationId: string;
-  /** 来源通道（cr-1899 全局判定会话：判定输入全通道，行带通道标签；跨源不并批判据） */
+  /** 来源通道（全局判定会话：判定输入全通道，行带通道标签；跨源不并批判据） */
   channel: string;
   status: PairingStatus;
   createdAt: number;
   dispatchNote?: string;
-  /** 已绑 run（cr-1946：judgeDeliveryOf 判「判定 run 真在飞」）——缺席 = 未绑（刚投出 / 已收束待 reply） */
+  /** 已绑 run（judgeDeliveryOf 判「判定 run 真在飞」）——缺席 = 未绑（刚投出 / 已收束待 reply） */
   runId?: string;
 }
 
@@ -307,7 +307,7 @@ function snapshotOf(record: PairingRecord): PairingRecord {
 
 export class PairingTable {
   private readonly records = new Map<string, PairingRecord>();
-  /** 被动回复序号表（cr-1796）：msgRef → 已分配最大 seq + 末次分配时刻；随表落盘，宿主重启不清零 */
+  /** 被动回复序号表：msgRef → 已分配最大 seq + 末次分配时刻；随表落盘，宿主重启不清零 */
   private readonly seqs = new Map<string, { seq: number; at: number }>();
   private readonly now: () => number;
 
@@ -347,7 +347,7 @@ export class PairingTable {
   }
 
   /**
-   * 驱动信封回填（cr-1623 判定条目）：判定投递的信封 id 投递时才知道（合并批共享一个信封，
+   * 驱动信封回填（判定条目）：判定投递的信封 id 投递时才知道（合并批共享一个信封，
    * 入站条目却逐条登记）——投出前把本批每条待飞条目的 dispatchEnvelopeId 回填为实际信封 id。
    * 已非待飞（投出前已被收口 / 撤回）的不改。返回回填的条数。
    */
@@ -366,7 +366,7 @@ export class PairingTable {
    * run 绑定步（run-started 帧）：conversationId 命中 + meta.requestId
    * 命中才填 runId。未知键 / 会话不一致 / steer 形态（恒空）/ 已绑
    * （幂等不覆盖）/ 非待飞态 → false 不绑——绑定前竞态窗内的外来 run
-   * 不携带该键即不绑（§4.2）。
+   * 不携带该键即不绑。
    */
   bindRun(frame: RunStartedFrame): boolean {
     const record = this.records.get(frame.requestId);
@@ -380,10 +380,10 @@ export class PairingTable {
   }
 
   /**
-   * 收束兜底绑定（cr-1618）：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上
-   * run，终稿配对与任务账的 (conversationId, runId) 索引都查不到，此前只能等配对超时。
+   * 收束兜底绑定：起跑前拦截（veto）不发 run-started 帧——派活条目绑不上
+   * run，终稿配对与任务账的 (conversationId, runId) 索引都查不到，不补绑就只能等配对超时。
    * 收束帧带驱动信封 id（run-end 行 envelopeId）时按它补绑「未绑的待飞条目」
-   * （派活条目 / 判定条目——cr-1623 起判定投递的信封 id 也落条目），返回补绑的条目。
+   * （派活条目 / 判定条目——两类条目都落 dispatchEnvelopeId），返回补绑的条目。
    * 命中键 = 条目的 dispatchEnvelopeId 与信封 id 精确相等 + 会话一致
    * （结构命中，非启发式：只有该信封驱动的 run 才带这个 id）；其余守卫与 bindRun 同款
    * （steer 并入 / 已绑 / 非待飞 → 不绑）。常规路径（run-started 已绑）恒空。
@@ -410,8 +410,8 @@ export class PairingTable {
     const at = this.now();
     record.status = 'settled';
     record.settledAt = at;
-    record.text = frame.text; // cr-1500：终稿正文落行（undelivered 原文/sweep 单源——不再第二载体）
-    // cr-1455 批次收口：同 runId 的其余条目一并 settled（它们与本条由同一次
+    record.text = frame.text; // 终稿正文落行（undelivered 原文/sweep 单源）
+    // 批次收口：同 runId 的其余条目一并 settled（它们与本条由同一次
     // 合并投递产生、经同一 run 判定——不关会挂到超时，用户看到「判完还在飞」）
     const batchClosed: string[] = [];
     for (const other of this.records.values()) {
@@ -451,7 +451,7 @@ export class PairingTable {
   }
 
   /**
-   * 人撤回（cr-1600，任务账 stop 的配对侧协作）：在飞条目 → cancelled（终态：收束帧不回发、
+   * 人撤回（任务账 stop 的配对侧协作）：在飞条目 → cancelled（终态：收束帧不回发、
    * 不超时告知）；steer 并入条目随主级联，返回一并 cancelled 的键。非在飞 → []（幂等）。
    */
   cancel(requestId: string): string[] {
@@ -474,9 +474,9 @@ export class PairingTable {
   }
 
   /**
-   * 未送达登记（cr-1466）：终稿/告知分片被平台拒收 → 正文与原因留在条目上
+   * 未送达登记：终稿/告知分片被平台拒收 → 正文与原因留在条目上
    * （status 不动：settled/expired 各自语义不变；「有没有送达」由本字段
-   * 单独承载——不再让审计从 settled 猜）。幂等覆盖（重试再败刷新原因）。
+   * 单独承载——审计不必从 settled 猜）。幂等覆盖（重试再败刷新原因）。
    */
   markUndelivered(requestId: string, text: string, error: string): void {
     const record = this.records.get(requestId);
@@ -484,7 +484,7 @@ export class PairingTable {
     record.undelivered = { text, error, at: this.now() };
   }
 
-  /** 补发成功 → 清未送达事实（送达后条目即「已送达」，原因不再有意义） */
+  /** 补发成功 → 清未送达事实（送达后条目即「已送达」，原因已无意义） */
   clearUndelivered(requestId: string): void {
     const record = this.records.get(requestId);
     if (record !== undefined) delete record.undelivered;
@@ -524,8 +524,7 @@ export class PairingTable {
   /**
    * 判定输入：pending 表快照（在飞分派 + 各落哪个会话）。
    * channel 在场即只取该通道条目（通道停用终结面）；缺席 = 全通道——判定会话
-   * 全局一条（cr-1899），判定者统管全部入口的在飞任务，行带 channel 供标签。
-   * userIsolation 按 openid 收窄已随隔离退役（cr-1899）。
+   * 全局一条，判定者统管全部入口的在飞任务，行带 channel 供标签。
    */
   pendingSummary(channel?: string): PendingSummary[] {
     return [...this.records.values()]
@@ -538,14 +537,14 @@ export class PairingTable {
         status: r.status,
         createdAt: r.createdAt,
         ...(r.dispatchNote !== undefined ? { dispatchNote: r.dispatchNote } : {}),
-        // cr-1946：判定投递判据要分「pending 判定条目」与「判定 run 真在飞」（已绑 run）
+        // 判定投递判据要分「pending 判定条目」与「判定 run 真在飞」（已绑 run）
         ...(r.runId !== undefined ? { runId: r.runId } : {}),
       }));
   }
 
   /**
-   * 按通道终结全部在飞条目（通道停用/重载时用——cr-1415）。返回终结的 requestId。
-   * 与 expire() 区别：不受超时约束，是「通道不再服务」的管理性收束。
+   * 按通道终结全部在飞条目（通道停用/重载时用）。返回终结的 requestId。
+   * 与 expire() 区别：不受超时约束，是通道停用/重载时的管理性收束。
    */
   expireChannel(channel: string): string[] {
     const at = this.now();
@@ -563,7 +562,7 @@ export class PairingTable {
 
   /**
    * 在飞条目计数（pending / awaiting_answer）。可按通道过滤——多通道
-   * 诊断面每通道报自己的在飞数（cr-1413 修：行侧此前 filter 失效报全局数）。
+   * 诊断面每通道报自己的在飞数。
    */
   activeCount(channel?: string): number {
     let n = 0;
@@ -592,9 +591,9 @@ export class PairingTable {
   }
 
   /**
-   * 通知在飞集合（cr-1500 层1 派生）：status=settled ∧ 无 sentAt ∧ 无
-   * undelivered ∧ notifiedAt 在场——成员资格恒可从盘面重建，替代原内存
-   * Map（digesting）。表即真相源，进程重启零恢复代码。
+   * 通知在飞集合（派生）：status=settled ∧ 无 sentAt ∧ 无
+   * undelivered ∧ notifiedAt 在场——成员资格恒可从盘面重建（表即真相源，
+   * 进程重启零恢复代码），不另设内存集合。
    */
   digestingFor(): PairingRecord[] {
     const out: PairingRecord[] = [];
@@ -606,7 +605,7 @@ export class PairingTable {
     return out;
   }
 
-  /** 通知投出登记（cr-1500 层2）：notifiedAt=计时锚（两级超时 durable 不清零），notifiedRun=对账键 */
+  /** 通知投出登记：notifiedAt=计时锚（两级超时 durable 不清零），notifiedRun=对账键 */
   markNotified(requestId: string, at: number): boolean {
     const record = this.records.get(requestId);
     if (record === undefined || record.status !== 'settled') return false;
@@ -614,7 +613,7 @@ export class PairingTable {
     return true;
   }
 
-  /** 通知 run 回记（cr-1500）：通知信封投出时 runId 不可知——判定壳 run-started 帧
+  /** 通知 run 回记：通知信封投出时 runId 不可知——判定壳 run-started 帧
    *  带 meta.inboundRequestId 回传时记，作 flushDigest 对账键（通知 run 唯一归属）。 */
   markNotifiedRun(requestId: string, run: string): void {
     const record = this.records.get(requestId);
@@ -622,7 +621,7 @@ export class PairingTable {
     record.notifiedRun = run;
   }
 
-  /** 通知 run 收口（cr-1500）：找「通知在飞 ∧ notifiedRun 匹配」的条目。runId 全局唯一，
+  /** 通知 run 收口：找「通知在飞 ∧ notifiedRun 匹配」的条目。runId 全局唯一，
    *  无需 conv 过滤（条目挂 worker conv，通知 run 开在判定 conv——按 conv 滤恒不命中）。 */
   notifyHit(runKey: string): PairingRecord | undefined {
     for (const record of this.records.values()) {
@@ -641,7 +640,7 @@ export class PairingTable {
     delete record.notifiedRun;
   }
 
-  /** reply 文本锚（cr-1500 落行：终稿/reply 去重跨重启生效） */
+  /** reply 文本锚（落行：终稿/reply 去重跨重启生效） */
   setReplyAnchor(requestId: string, text: string): void {
     const record = this.records.get(requestId);
     if (record !== undefined) record.lastReplyText = text;
@@ -654,10 +653,10 @@ export class PairingTable {
   }
 
   /**
-   * 按终态时效裁剪（cr-1416）：终态条目（settled/sent/expired）超过 ttlMs
+   * 按终态时效裁剪：终态条目（settled/sent/expired）超过 ttlMs
    * 即删——诊断面留痕够用，不无限累积（每条含来源三元组/会话键/任务描述，
    * 长期留存既膨胀又是隐私面）。在飞条目恒不裁。返回删除条数。
-   * cr-1466：带 undelivered 的条目同样不裁——它们是「待补发事实」，裁掉
+   * 带 undelivered 的条目同样不裁——它们是「待补发事实」，裁掉
    * = 补发机会随之消失（用户长期不发消息后回来，积压回复本应送达）。
    */
   prune(ttlMs: number): number {
@@ -674,10 +673,10 @@ export class PairingTable {
   }
 
   /**
-   * 被动回复序号分配（cr-1796 2026-12-16）：同 msgRef 下已分配的最大序号 + 1。
+   * 被动回复序号分配：同 msgRef 下已分配的最大序号 + 1。
    * 平台按 (msg_id, msg_seq) 去重——同号静默丢弃（2xx 零痕迹）；序号寿命 ≥ 被动锚
-   * 窗口，故住表随盘持久化，不归适配器进程内存（cr-1445 的进程内 Map 宿主重启
-   * 清零 → 派活终稿与重启前已发的「已派活」告知同号被丢，整条丢失——12-16 实锤）。
+   * 窗口，故住表随盘持久化，不归适配器进程内存（进程内 Map 宿主重启即清零 →
+   * 派活终稿与已发出的「已派活」告知同号被丢，整条丢失）。
    * 调用方分配即落盘：发送中途崩溃 / 优雅重启不得让已投出的序号被复用。
    */
   nextSeq(msgRef: string): number {
@@ -686,7 +685,7 @@ export class PairingTable {
     return next;
   }
 
-  /** 序号表裁剪：末次分配距今超 ttlMs 的 msgRef 删除——超被动窗的锚不再有被动回复，序号随之失效。返回删除条数 */
+  /** 序号表裁剪：末次分配距今超 ttlMs 的 msgRef 删除——超被动窗的锚已无被动回复，序号随之失效。返回删除条数 */
   pruneSeqs(ttlMs: number): number {
     const at = this.now();
     let removed = 0;
@@ -702,7 +701,7 @@ export class PairingTable {
     return [...this.records.values()].map(snapshotOf);
   }
 
-  /** 落盘形态（cr-1796）：记录 + 被动序号表——行侧 persist 写它，fromJSON 读它 */
+  /** 落盘形态：记录 + 被动序号表——行侧 persist 写它，fromJSON 读它 */
   toPersist(): PairingTablePersist {
     return {
       records: this.toJSON(),
@@ -711,7 +710,7 @@ export class PairingTable {
   }
 
   static fromJSON(data: unknown, now: () => number = Date.now): PairingTable {
-    // cr-1796：兼容两种落盘形态——此前为裸记录数组；此后为 toPersist 的 { records, seqs }
+    // 兼容两种落盘形态：裸记录数组与 toPersist 的 { records, seqs }
     const persist = data !== null && typeof data === 'object' && Array.isArray((data as { records?: unknown }).records)
       ? data as Partial<PairingTablePersist>
       : undefined;
@@ -728,7 +727,7 @@ export class PairingTable {
       if (src === undefined || typeof src.channel !== 'string' || typeof src.openid !== 'string') {
         throw new Error('配对表反序列化失败：来源三元组缺失（' + r.requestId + '）');
       }
-      // 旧词兼容读（cr-1620：completed → settled）——升级时在飞条目不因换名整表载入失败
+      // 旧词兼容读（completed → settled）——升级时在飞条目不因换名整表载入失败
       const rawStatus = r.status;
       const status = typeof rawStatus === 'string' ? (LEGACY_PAIRING_STATUS[rawStatus] ?? rawStatus) : rawStatus;
       if (typeof status !== 'string' || !PAIRING_STATUS_SET.has(status)) {
@@ -747,31 +746,31 @@ export class PairingTable {
       if (typeof r.mergedInto === 'string') record.mergedInto = r.mergedInto;
       if (typeof r.timeoutMs === 'number') record.timeoutMs = r.timeoutMs;
       if (typeof r.dispatchNote === 'string') record.dispatchNote = r.dispatchNote;
-      // cr-1457：digest 随表持久化（此前漏恢复——宿主在「分派 → worker 终稿」
-      // 间重启则摘要分派静默退直发，正是 cr-1450 要防的碎片轰炸）
+      // digest 随表持久化（漏恢复则宿主在「分派 → worker 终稿」间重启后
+      // 摘要分派静默退直发 → 碎片轰炸）
       if (r.digest === true) record.digest = true;
       if (typeof r.settledAt === 'number') record.settledAt = r.settledAt;
       if (typeof r.sentAt === 'number') record.sentAt = r.sentAt;
       if (typeof r.expiredAt === 'number') record.expiredAt = r.expiredAt;
-      // cr-1466：未送达出向随表持久化（重启不丢待补发事实）
+      // 未送达出向随表持久化（重启不丢待补发事实）
       const undel = r.undelivered as { text?: unknown; error?: unknown; at?: unknown } | undefined;
       if (undel !== undefined
         && typeof undel.text === 'string' && typeof undel.error === 'string' && typeof undel.at === 'number') {
         record.undelivered = { text: undel.text, error: undel.error, at: undel.at };
       }
-      // cr-1500：通知在飞锚随表持久化（重启不清零——两级超时跨重启继续走）
+      // 通知在飞锚随表持久化（重启不清零——两级超时跨重启继续走）
       if (typeof r.notifiedAt === 'number') record.notifiedAt = r.notifiedAt;
       if (typeof r.notifiedRun === 'string') record.notifiedRun = r.notifiedRun;
       if (typeof r.lastReplyText === 'string') record.lastReplyText = r.lastReplyText;
-      // cr-1600：任务账关联键 / 派活信封 id / 撤回锚随表持久化（重启后取消协作仍能定位队列条目）
+      // 任务账关联键 / 派活信封 id / 撤回锚随表持久化（重启后取消协作仍能定位队列条目）
       if (typeof r.ticketId === 'string') record.ticketId = r.ticketId;
       if (typeof r.dispatchEnvelopeId === 'string') record.dispatchEnvelopeId = r.dispatchEnvelopeId;
       if (typeof r.cancelledAt === 'number') record.cancelledAt = r.cancelledAt;
-      // cr-1602：线程键随表持久化（判定者 dispatch 时票面要继承它）
+      // 线程键随表持久化（判定者 dispatch 时票面要继承它）
       if (typeof r.thread === 'string') record.thread = r.thread;
       table.records.set(record.requestId, record);
     }
-    // cr-1796：被动序号表随表恢复（旧形态无此段 = 空表，与 cr-1796 前行为一致）
+    // 被动序号表随表恢复（裸记录数组无 seqs 段 = 空表）
     for (const s of persist?.seqs ?? []) {
       if (typeof s.msgRef === 'string' && typeof s.seq === 'number' && typeof s.at === 'number') {
         table.seqs.set(s.msgRef, { seq: s.seq, at: s.at });
@@ -809,7 +808,7 @@ export class PairingTable {
 }
 
 // ============================================================
-// 文本分片（附录 B bridge.mjs 移植——QQ 桥接实测形态）
+// 文本分片（bridge.mjs 移植——QQ 桥接形态）
 // ============================================================
 
 // 反引号以 fromCharCode 表达（源码可安全嵌入模板串，bridge.mjs 同法）
@@ -849,10 +848,10 @@ export function splitText(text: string, maxChars: number): string[] {
 }
 
 // ============================================================
-// 白名单（§6.1 fail-closed：allowFrom 空 = 全拒，非成员丢弃不回执）
+// 白名单（fail-closed：allowFrom 空 = 全拒，非成员丢弃不回执）
 // ============================================================
 
-/** 匹配 from.id 或 from.name（桥接实测两键并查）；空表恒 false */
+/** 匹配 from.id 或 from.name（桥接两键并查）；空表恒 false */
 export function isAllowedSender(allowFrom: readonly string[], from: Recipient): boolean {
   if (allowFrom.length === 0) return false;
   if (allowFrom.includes(from.id)) return true;
@@ -921,7 +920,7 @@ export class BackoffCalculator {
     return { waitMs: explicitDelayMs ?? backoffMs, fatal: false, attempts: attemptNo, totalFails };
   }
 
-  /** READY/RESUMED 才调（附录 A #4：open ≠ 认证成功，早清零 = 恒定 2s 重连风暴 → 限流封禁） */
+  /** READY/RESUMED 才调（open ≠ 认证成功，早清零 = 恒定 2s 重连风暴 → 限流封禁） */
   recordSuccess(): void {
     this.attempts = 0;
     this.totalFails = 0;

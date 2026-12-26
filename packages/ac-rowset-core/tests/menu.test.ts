@@ -1,5 +1,5 @@
 // ============================================================
-// menu.test.ts —— 菜单合成引擎单测（cr-1022 批1 / menu-assembly.md §七）
+// menu.test.ts —— 菜单合成引擎单测（menu-assembly.md §七）
 //
 // 锁定三护栏 + 双区解析：
 //   1. 撞名：骨架 > patch > installed，低优先丢弃 + notice；
@@ -75,7 +75,7 @@ describe('requires 完备性校验（fail-loud，不做自动注入）', () => {
   });
 });
 
-describe('词汇白名单拒绝（cr-1025）', () => {
+describe('词汇白名单拒绝', () => {
   it('白名单恰为 id/name/requires/config', () => {
     expect(MENU_ENTRY_KEYS).toEqual(['id', 'name', 'requires', 'config']);
   });
@@ -103,9 +103,8 @@ describe('双区基座解析 + 分区校验', () => {
     return file;
   };
 
-  // cr-1033 B3：基座文档回单区数组（v5）——能力定义归包 ac.rows，双区
-  // 解析面（readDualZoneBaseDoc/dualZoneEntries）随窗口关闭退役；包自述
-  // 行的词汇白名单/撞名护栏在 package-rows.test.ts 锚定。
+  // 基座文档为单区条目数组——能力定义归包 ac.rows；包自述行的词汇白名单 /
+  // 撞名护栏在 package-rows.test.ts 锚定。
   it('单区读面：条目数组 + 版本戳 + 壳基座行投影派生 zone=skeleton', () => {
     const file = write('ok.yml', [
       '# ac-base-version: 5',
@@ -123,7 +122,7 @@ describe('双区基座解析 + 分区校验', () => {
     expect(projectBaseEntry({ id: 'h' }, 'host').zone).toBeUndefined(); // 宿主行无分区
   });
 
-  it('顶层双区映射（v4 存量）→ throw 指路（cr-1033 B3 退役）', () => {
+  it('顶层双区映射（v4 存量）→ throw 指路', () => {
     const dualFile = write('dual.yml', '# ac-base-version: 4\nskeleton:\n  - id: a\ncapability: []\n');
     expect(() => readBaseDoc(dualFile, 'shell')).toThrow('顶层必须是条目数组');
     const noStamp = write('nostamp.yml', '- id: a\n');

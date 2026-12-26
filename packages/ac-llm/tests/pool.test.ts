@@ -1,6 +1,5 @@
 // ============================================================
-// ac-llm/tests/pool.test.ts —— 池词汇（config llmProviders 读侧
-// 解析）单测：cr-319 自 ac-llm-pool/tests/pool.test.ts 随词汇迁入
+// ac-llm/tests/pool.test.ts —— 池词汇（config llmProviders 读侧解析）单测
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { normalizePoolModels, defaultPoolConnection, poolFallbackRef } from '../src/pool.ts';
@@ -28,7 +27,7 @@ describe('normalizePoolModels（models 数组宽容归一——读侧唯一解�
   });
 });
 
-describe('poolFallbackRef（模型缺省回落单源——cr-313 第四态）', () => {
+describe('poolFallbackRef（模型缺省回落单源）', () => {
   it('provider 显式 → 该连接默认模型（defaultModel → 清单降序首项，引用不物化）', () => {
     const pool = {
       alpha: { base_url: 'https://alpha.example/v1', defaultModel: 'a-1' },
@@ -57,8 +56,8 @@ describe('poolFallbackRef（模型缺省回落单源——cr-313 第四态）', 
 
 describe('defaultPoolConnection（「默认/继承全局」物化单源）', () => {
   it('defaultModel 优先；缺省回落 models 可见清单降序首项（≈ 命名最新）', () => {
-    // 2026-09-10 反馈场景：自定义提供方做默认连接——只填了连接与清单缓存，
-    // 未选默认模型。「默认/继承全局」物化失败 → 建 Agent 报错
+    // 自定义提供方做默认连接——只填了连接与清单缓存、未选默认模型时，
+    // 「默认/继承全局」物化失败 → 建 Agent 报错
     const pool = {
       'my-gw': {
         base_url: 'https://gw.example/v1',
