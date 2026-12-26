@@ -1,6 +1,6 @@
 {
- "scannedHead": "5c16fbf1c92be0ba6f881bd7ac78de6afba11b13",
- "generatedAt": "2026-12-26T02:57:43.703Z",
+ "scannedHead": "b3e84a3603cf898394d5166e8dc39a8496f9d868",
+ "generatedAt": "2026-12-26T05:25:29.375Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -1960,6 +1960,11 @@
     "sha": "0543bd87612174d56524dcb5d4723fd85175574f",
     "date": "2026-10-12",
     "subject": "cr-345: ac-harness-tools/core 深审收口（审计清单#29/#30，P3 裁决=用、留）——退役否决四依据： ①设计档案完备（harness-bridge-plan P1+P2 已实施、P3 观察中）②消费链完整（cordis.yml/TREE 行集、 reserved.ts run_harness 占名 cr-288 红灯补登实证、tag-registry harness 标签、harnessTier 实验键 grants 通路、settings[harness-tools] 软停用面）③三轮根修史（cr-282 激活序/cr-288 行集声明/cr-305 预设子行移除）④explore 档案引其为隔离先例（harness 模式泛化演进叙事）。 修四真 bug（P2 续接链路零件全绿、链路断裂）： ①续接从未生效——gateway 只直播 started 事件，runKey（claude session_id 在 system init 行/codex  thread_id 在 thread.started 行，两家 terminal 均不带）从未捕获进 terminal facts → recordSession  永不执行、sessions.json 永不落盘、resume=auto 恒落空（cr-279 承诺从未生效）；修复 = started 捕获回填。 ②codex 成功终稿丢失——turn.completed 终态 text 恒空串（注释宣称『终稿在 agent_message 里累积 ——见 finalize』但 finalize 无累积逻辑）→ 每个成功 run 只回『无终稿输出』；修复 = accrue 钩子 （agent_message 整段全文、末条即终稿）+ gateway 空稿回填。 ③续接键位随 cwd 漂移——agentDir=dirname(cwd) 显式深 cwd 即凭据丢失；修复 = 恒基准根（cwd 只是工作 目录，凭据是 Agent 的）。 ④reasoning 事件行侧丢弃（codex 思考流不直播）——补 else 收口直播。 精简六处：probeGateway 零消费死面删（D8 装探意图已由 spawn fail-loud 错误面达成）；done 事件变体 零生产删（plan『终态→done』自 P1 起从未实现）；两 adapter finalize 已走散并源 finalizeRun（codex 非零退出缺 runKey——失败 run 连凭据都拿不回）；delta 预截断 400 删（全文直播截断归消费面）； extension.fields 撤（maxConcurrent/defaultTimeoutMs 是行配置，settings 面写了被静默忽略——假配置面， sap-adt config-layer-bug 同款裁决）；导出收紧（clip/str/num 收回，parseJsonlLine 测试消费保留）。 注释漂移订正三处：cr-280→282 引错号；spawn 错误提示 settings[harness].gateways→行配置  harness-tools.gateways；events.ts 头注『终态→done』→『终态不走事件』。plan 文档同步：状态行补  cr-345、§5.4 子代理预设缺席如实记档（cr-305 裁决）、六章配置形状订正（行配置非 settings）、 十章测试计划 probe 退役备注；README 两包行述同步。 测试 +6（core 25/tools 12）：gateway 凭据链回填/空稿终稿回填、adapters accrue 语义/终态无 runKey 锁定/不预截断；行级 e2e 假 CLI 探明死路后撤回（node 对 claude 风格 argv bad option 退出 9——argv 适配器拼装不可注入，既有头注死路结论）转 core 层三段覆盖。 克制不动：7 处 JSDoc 细节、两包不合并（纯库分层正位）。 验证：typecheck/check:deps/smoke/定向 lint/两包 37 测全绿；全仓单测 2563 过 1 失败 = ac-conversation  deliver-idempotent 并发时敏 flake（定向复跑绿，与本改动零交集，审计 #16/#18/#23 同款先例）"
+   },
+   {
+    "sha": "79d4626ea975aca300c06d7fdc47a82e83179259",
+    "date": "2026-12-26",
+    "subject": "chore(harness): cr-2033 harness-tools 行描述更正（链路验证措辞随 cr-345 退役）+ 网关表单源（enum / 命令 / 适配器派生自 GATEWAYS）；base-version 18、catalog 重生成"
    }
   ],
   "346": [
@@ -15610,6 +15615,53 @@
     "sha": "8186138a1f209899f00650503ef22fb471584c3b",
     "date": "2026-12-26",
     "subject": "fix(run-code): cr-2029 vars 作用域对象——闭包第三参固定注入 vars（vars.<键> ≡ 裸名、vars[name] 动态取值；freeze 副本 + 仅 set 拦截 Proxy，写入抛错；不做抛错型 get——JSON.stringify 探 toJSON / String 探 toString 会被误伤，未知键按 JS 常规 undefined），isVarsKeySafe 禁 vars 作键名（与 tools/lib 同槽互斥），指引与 schema 描述补「vars 对象本身在作用域内（只读）」，tool-catalog 重生成。动机：账本跨 5 个 Agent 8 例 vars is not defined（整理轮 session_digest({ text: vars.x }) ×3、designer vars.m1、vars[o] 动态取值），裸名形态下整程序重发且按名取值做不到。验证：定向 vitest 两包全过（cr1670-vars +5 经真实 worker）；typecheck / check:deps / eslint 零错；test:unit 679/680 文件（唯一红 e2e-v3 行数锚点并行抖动，隔离复跑绿）；restart_shell 后新壳直调冒烟过。详情 cr/logs/cr-2029.md"
+   },
+   {
+    "sha": "226a6f0aa6f2459a8cc395255cbc9e093e7271b8",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2029）"
+   }
+  ],
+  "2030": [
+   {
+    "sha": "3f87d913dd970d79b11a2ad078233264065a4cc7",
+    "date": "2026-12-26",
+    "subject": "refactor(assembly): cr-2030 ac-artifacts 行退役删除 + WebUI <file path> 标签渲染器退役——GUIDELINES_ARTIFACTS 段从未进入真实 run（骨架/模板/具名菜单均未装），教学与渲染配对一并撤；shell-rows 去映射与依赖、sections 撤槽位、行数锚点 82→81 / 30→29、base-version 16、catalog 重生成；useMarkdown 删 parseFileTags 往返、AssistantMessage 去 .file-tag；判定者 WORK_ROWS 与 UI 分类表去 artifacts"
+   }
+  ],
+  "2031": [
+   {
+    "sha": "48874a5f1c8222a68410cbee0ae04cdbd77c9be3",
+    "date": "2026-12-26",
+    "subject": "refactor(assembly): cr-2031 session-query 行退役 → system-status 能力行立行 + grep_history / read_history 移除（全账本 114 次 / 0.1% / 近两月归零）——system_status 扩五分区（runtime 版本戳 / assembly 行装载 + run_face / sessions / context / host 开卷告警·定时器·MCP·job pull 读）；boot 装配器换行、ac.rows 换名、保留字表留退役名、周边 UI/文档/测试同步、base-version 17、catalog 重生成；存量 11 Agent 菜单换行 + 三预设补装"
+   }
+  ],
+  "2032": [
+   {
+    "sha": "c36b456ff91a2f8fa7ee2b74bbeb972b4e86181c",
+    "date": "2026-12-26",
+    "subject": "fix(inbound): cr-2032 判定指令词形对齐 schema（next-turn / lane 退役词仍在教）、faceHasTool 查判定者实际面 + 词形一致性测试、alert_resolve 进缺省面 + system 通道配置、notify 退面、dispatch_status 票在账上不报错、search_history 缺省抬高、WORK_ROWS 补 computer"
+   }
+  ],
+  "2033": [
+   {
+    "sha": "79d4626ea975aca300c06d7fdc47a82e83179259",
+    "date": "2026-12-26",
+    "subject": "chore(harness): cr-2033 harness-tools 行描述更正（链路验证措辞随 cr-345 退役）+ 网关表单源（enum / 命令 / 适配器派生自 GATEWAYS）；base-version 18、catalog 重生成"
+   }
+  ],
+  "2034": [
+   {
+    "sha": "53149153a5e84a6443d8335a0d857d0da98cf4bd",
+    "date": "2026-12-26",
+    "subject": "refactor(inbound): cr-2034 reception 工具改名方案 A——dispatch→dispatch_task、conversations→list_conversations、reply→send_reply（吸收 notify 的 channel/openid，notify 删）、workspace_stat→probe_path、alert_resolve→resolve_alert；删 pair；回执键 snake_case（工具边界单点）；文案/指引段/判定信/测试/设计文档/host.yml 同步，base-version 10、catalog 重生成"
+   }
+  ],
+  "2035": [
+   {
+    "sha": "b3e84a3603cf898394d5166e8dc39a8496f9d868",
+    "date": "2026-12-26",
+    "subject": "refactor(inbound): cr-2035 原语下沉——workspaces 宽松读口 readWorkspaceDocs（history / shims 并源）、conversationDirs 下沉 ac-ledger-core（判定者读面改调）、readConversationFile 改调 readTailLines（tailPreview 保留：分块回扫性能特征）、judgeGate 判定者门控热切换助手（inbound / alerts face 同形并源）；host-face-tools 行描述如实列 10 个代理工具，base-version 19、catalog 重生成"
    }
   ]
  }

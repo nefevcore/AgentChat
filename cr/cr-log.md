@@ -2048,4 +2048,10 @@
 - 【cr-2027 2026-12-26 进度停滞看门狗误报根修：账本最新 run 已收束不判停滞——空闲压缩归档 run 让已完成子会话短暂在飞时，看门狗拿旧 run 尾巴报「45 分钟无步进」】
 - 【cr-2028 2026-12-26 上下文占用仪表压缩后下一 run 读数虚高根修——宿主 usage.report 受理面透传步级 prompt（cr-1838 漏改适配器）+ P+delta 锚跨代守卫改按 run 起点（run 内自主压缩后 P 仍是全量上下文）】
 - 【cr-2029 2026-12-26 run_code vars 作用域对象：闭包注入 vars（vars.<键> ≡ 裸名、vars[name] 动态取值、只读、未知键报错），vars 键名禁用】
+- 【cr-2030 2026-12-26 ac-artifacts 行退役删除（GUIDELINES_ARTIFACTS 段随包撤——从未进入真实 run）+ WebUI <file path> 标签渲染器同步退役（教学与渲染配对，一并撤）】
+- 【cr-2031 2026-12-26 session-query 行退役：grep_history / read_history 移除（趋零）、system_status 拆为 system-status 能力行并扩展分区（版本戳 / 行装载状态 / host 分区）、存量 patch 换行脚本】
+- 【cr-2032 2026-12-26 inbound 最小改动：判定信 next-turn 与手册 lane 词形漂移修正、教的⊆面一致性测试、alert_resolve 进缺省面 + system 通道、notify 退面、dispatch_status 票查询】
+- 【cr-2033 2026-12-26 harness-tools 行描述修正（链路验证措辞随 cr-345 退役）+ harness enum 派生自 ac-harness-core registry】
+- 【cr-2034 2026-12-26 reception 工具改名方案 A：dispatch_task / list_conversations / send_reply / probe_path / resolve_alert；删 notify 与 pair；读面输入与回执键统一 snake_case】
+- 【cr-2035 2026-12-26 原语下沉：workspaces.json 读口 / conversationDirs / history 尾读 / judgeGate 助手各并源；host-face-client 行描述如实列 11 个代理工具】
 
