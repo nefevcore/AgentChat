@@ -1,6 +1,6 @@
 {
- "scannedHead": "b4534306edb8245de98d2e867e196220ae7ec49d",
- "generatedAt": "2026-12-25T21:01:57.592Z",
+ "scannedHead": "e2faef0ef11cd353a1d1cc2107c6be7fe5bfe7c8",
+ "generatedAt": "2026-12-26T01:03:29.852Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15515,6 +15515,16 @@
     "sha": "065bec05fc584e06e8eadbaab1bad4e9b3e01638",
     "date": "2026-12-26",
     "subject": "feat(webui): cr-2024 KV 缓存走势弹窗加时间范围预设（1h/1天/1周/1月/全部，缺省全部）——范围内步点重算走势与冷启动摘要（弹窗自算 kvSummaryOf(scoped, compactions) 单一路径）、空态整段退位、hover 轮序按范围内计、换档复位 hover；6 用例 + §2.8 文档追记"
+   },
+   {
+    "sha": "4ee2111d9e6b45b8e3ea3e3acca1c903b24ce333",
+    "date": "2026-12-26",
+    "subject": "feat(webui): cr-2026 KV 走势弹窗时间范围缺省改为 1 周（用户裁决——太久远记录对分析作用不大，开弹窗即看近期）——range 初值 d7；缺省用例改为一周内入图 / 8 天前点滤掉 / 切到全部恢复全量；§2.8 文档与 cr-2024 详情同步"
+   },
+   {
+    "sha": "2e60e7f9b487d409741685fda33d9f00fe4f2512",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2024 cr-2025）"
    }
   ],
   "2025": [
@@ -15527,6 +15537,23 @@
     "sha": "eaa3754b0871723710a16885eb152d44eade38a2",
     "date": "2026-12-26",
     "subject": "feat(runview): cr-2025 矩阵快照列轴加群——runs/snapshot 账本展开纳入在册群成员流（g-<gid>~<member>，孤儿流不入），格 = 成员在群的轨迹（消息量/上下文同口径），群列头 users 标识 + .col-sep 分隔、cellKey 含列类别防碰撞、点击进群；宿主/投影/视图 +4 用例"
+   },
+   {
+    "sha": "2e60e7f9b487d409741685fda33d9f00fe4f2512",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2024 cr-2025）"
+   }
+  ],
+  "2026": [
+   {
+    "sha": "e2faef0ef11cd353a1d1cc2107c6be7fe5bfe7c8",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2026"
+   },
+   {
+    "sha": "4ee2111d9e6b45b8e3ea3e3acca1c903b24ce333",
+    "date": "2026-12-26",
+    "subject": "feat(webui): cr-2026 KV 走势弹窗时间范围缺省改为 1 周（用户裁决——太久远记录对分析作用不大，开弹窗即看近期）——range 初值 d7；缺省用例改为一周内入图 / 8 天前点滤掉 / 切到全部恢复全量；§2.8 文档与 cr-2024 详情同步"
    }
   ]
  }
