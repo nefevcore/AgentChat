@@ -1,14 +1,13 @@
 // ============================================================
-// markdown-render 骨架行（8.5b 划分；cr-920 自 apps/ui/channel 壳迁入真身包）
+// markdown-render 骨架行：纯资产模块，无服务面。
 //
-// 消息内容渲染策略模块：useMarkdown 606 行 + hljs + KaTeX + 内联语法
-// 色板。conversation 是消费者非独占者；第三方可做自己的内容渲染管线
+// 消息内容渲染策略：useMarkdown + hljs + KaTeX + 内联语法色板。
+// conversation 是消费者而非独占者；第三方可另做自己的内容渲染管线
 //（自定义阶梯 ③ 换壳——「完全自定义」达标线）。
-// owning 声明（本包）+ 资产 re-export 主线 renderer（零副本）。
+// 渲染资产由主线 renderer 持有，本包只做 re-export（零副本）。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 
-// 资产面 re-export（消费方迁移期双径可用的过渡锚点——8.5c 收敛后唯一）
 export { useMarkdown, parseFrontmatterEntries } from 'ac-client-ui-renderer/client/api';
 export { ScrollableViewport } from 'ac-client-ui-renderer/client/api';
 export { katexVersion } from 'ac-client-ui-renderer/client/api';
@@ -17,9 +16,7 @@ export { katexVersion } from 'ac-client-ui-renderer/client/api';
 export const markdownRenderPlugin = clientPlugin({
   name: 'ui-channel-markdown-render',
   apply(_ctx: ClientContext) {
-    // 渲染策略资产经 re-export 面消费——本插件无席位注册动作；装载成功
-    // 即模块在图（graph 条目 ok 态）。策略激活（色板接 theme 词汇契约）
-    // 归 8.5c 域行收敛批。
+    // 纯资产包：无席位注册动作，装载成功即模块在图（graph 条目 ok 态）。
   },
 });
 

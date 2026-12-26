@@ -1,5 +1,5 @@
 // ============================================================
-// workspaces.test.ts —— 工作区登记表纯函数面（cr-583）
+// workspaces.test.ts —— 工作区登记表纯函数面
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -10,14 +10,14 @@ const ROOT = path.join('sandbox', 'test-workspaces-' + process.pid);
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('工作区登记表（cr-583：主线 ac-workspace 四方法语义）', () => {
+describe('工作区登记表：ac-workspace 四方法语义', () => {
   it('空根 = 空登记（文件缺席不抛）；register 生成 id + 缺省名 = 目录名', () => {
     expect(listWorkspaces(ROOT)).toEqual([]);
     const ws = registerWorkspace(ROOT, 'C:\\proj\\my-app');
     expect(ws.name).toBe('my-app');
     expect(ws.id).toMatch(/^ws-/);
     expect(listWorkspaces(ROOT)).toEqual([ws]);
-    // 显式名优先；空白名回落目录名（主线 trim 语义）
+    // 显式名优先；空白名回落目录名（trim 后判空）
     expect(registerWorkspace(ROOT, 'C:\\x', '  ').name).toBe('x');
     expect(registerWorkspace(ROOT, 'C:\\y', '自定义').name).toBe('自定义');
   });
@@ -41,7 +41,7 @@ describe('工作区登记表（cr-583：主线 ac-workspace 四方法语义）',
   });
 });
 
-describe('数据分层第二批（meta/workspaces.json 读旧写新——单源 ac-core-utils）', () => {
+describe('数据分层：meta/workspaces.json 读旧写新——单源 ac-core-utils', () => {
   it('写侧恒新位置 meta/；旧位置文件不动', () => {
     const legacy = path.join(ROOT, 'workspaces.json');
     fs.writeFileSync(legacy, JSON.stringify([{ id: 'ws-old', name: '旧', path: 'C:\\old', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }]), 'utf-8');
@@ -55,7 +55,7 @@ describe('数据分层第二批（meta/workspaces.json 读旧写新——单源 
     expect(ids).toContain('ws-old');
   });
 
-  it('新位置缺席 → 回落旧位置读（寄居期文件不迁移）', () => {
+  it('新位置缺席 → 回落旧位置读（旧档留在原位不迁移）', () => {
     const legacy = path.join(ROOT, 'workspaces.json');
     fs.writeFileSync(legacy, JSON.stringify([{ id: 'ws-legacy', name: '旧档', path: 'C:\\legacy', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }]), 'utf-8');
     expect(listWorkspaces(ROOT).map((w) => w.id)).toEqual(['ws-legacy']);

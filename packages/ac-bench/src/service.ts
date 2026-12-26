@@ -8,7 +8,7 @@
 //   · registerSuite —— fiber 归属（行卸载自动回收，注册中心标准形态）；
 //   · run —— 逐用例：合成临时工具（用后即焚 disposer）→ agentLoop
 //     机制 run（meta 带 ARCHIVE_REVIEW_META：不入会话账/不记 usage/
-//     不进上下文视图，M20 机制标记）→ 聚合实际调用 → eval 对拍 →
+//     不进上下文视图）→ 聚合实际调用 → eval 对拍 →
 //     报告。事件：run-started / case-settled / run-completed（emit）。
 //
 // 跨服务方法调用一律 this.ctx.get（铁律 2）；static inject 声明硬依赖
@@ -16,7 +16,7 @@
 // ============================================================
 import { randomUUID } from 'node:crypto';
 import { Service, type Context } from '@agentchat/cordis';
-import { ARCHIVE_REVIEW_META } from 'ac-core-utils'; // 机制 run 标记——cr-318 下沉纯库
+import { ARCHIVE_REVIEW_META } from 'ac-core-utils'; // 机制 run 标记（不入会话账 / 不记 usage）
 import type { ToolDefinition } from 'ac-tools';
 import type { LoopRunRequest, LoopRunResult } from 'ac-agent-loop';
 import type {

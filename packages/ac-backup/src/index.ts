@@ -2,8 +2,8 @@
 // ac-backup —— 数据备份插件行（ctx.backup）
 //
 // 纯库 ac-backup-core 的 owning 行：备份 = Service 方法
-///（WebUI 手工 force——M13；定时自动备份的机制任务 backup-all 随全局定时任务
-// 退役，cr-1861）。
+// （仅 WebUI 手工「立即备份」force 触发；无自动调度——机制任务 backup-all 不存在，
+// intervalMs 只在显式 run 未带 force 时兜底节流）。
 // 布局：备份源 = 数据根 <root>（sessions/agents/archive/timer/usage
 // 全量）；备份目录 = <root>/backups（walk 防递归已排除）。
 // ============================================================
