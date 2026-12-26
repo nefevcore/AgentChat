@@ -1,6 +1,6 @@
 // ============================================================
-// ac-goal goal-round 驱动（cr-1050）：轮次记账 meta 贯通 + 等待态门；
-// 补位点（cr-1695）：job/settled 补位在会话有在途 run 时挂到门收口点。
+// ac-goal goal-round 驱动：轮次记账 meta 贯通 + 等待态门；
+// 补位点：job/settled 补位在会话有在途 run 时挂到门收口点。
 // 编排：真 cordis 树（tools/agent-loop/agentStore/jobs/goal）× 假
 // conversation（记录投递）——驱动面收束即验，不跑真 LLM。
 // ============================================================
@@ -19,7 +19,7 @@ let delivered: Array<{ agent: string; message: string; options: Record<string, u
 const fakes: FakeConversationService[] = [];
 
 /** 假 conversation：记录 goal-round 投递（deliver 形状——主线/壳两方言叶同构）。
- *  active = 该会话有在途 run（isRunActive 面——cr-1695 补位点选择；置 undefined = 无该面的旧方言叶） */
+ *  active = 该会话有在途 run（isRunActive 面——补位点选择；置 undefined = 无该面的方言叶） */
 class FakeConversationService extends Service {
   active = false;
   isRunActive: (() => boolean) | undefined = () => this.active;
@@ -134,7 +134,7 @@ function manualJob(
   return { settle };
 }
 
-describe('ac-goal goal-round 驱动（cr-1050）', () => {
+describe('ac-goal goal-round 驱动', () => {
   it('goal-round run 收束 → roundsDone+1 且续投下一轮（meta 轮号贯通）', async () => {
     const { ctx } = await boot();
     const goal = ctx.goals.create('a', 'user~a', '完成目标');
@@ -147,7 +147,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(1);
     expect(delivered[0]!.message).toContain('Round: 2/20');
     expect(delivered[0]!.options.meta).toEqual({ 'goal-round': 2 }); // 轮次记账键
-    expect(delivered[0]!.options).toMatchObject({ origin: 'goal' }); // cr-1520 C6：成因由事件信封 origin 承载（不再经 meta）
+    expect(delivered[0]!.options).toMatchObject({ origin: 'goal' }); // 成因由事件信封 origin 承载（不经 meta）
   });
 
   it('非 goal-round run 收束不记账，但 active 目标照常开轮（Round 1）', async () => {
@@ -197,7 +197,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(1);
   });
 
-  it('异常收束 → 自动暂停（回归：finish=error 不投轮）', async () => {
+  it('异常收束 → 自动暂停（finish=error 不投轮）', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     runSettles(ctx, 'error');
@@ -208,7 +208,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(goal.autoPausedReason).toContain('异常收束');
   });
 
-  it('轮次上限 → 自动暂停（回归：maxRounds 达到不投轮）', async () => {
+  it('轮次上限 → 自动暂停（maxRounds 达到不投轮）', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标', undefined, 1);
     runSettles(ctx, 'completed', { 'goal-round': 1 });
@@ -217,7 +217,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(ctx.goals.currentOf('a', 'user~a')!.status).toBe('paused');
   });
 
-  it('paused/blocked 目标不驱动（回归）', async () => {
+  it('paused/blocked 目标不驱动', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     ctx.goals.update('a', 'user~a', { status: 'paused' });
@@ -226,7 +226,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  it('cr-1695：在途 run 内 owner 自杀 → 补位不投（不排在它后面）；该 run 收束后由 after-run 主路径恰投一轮', async () => {
+  it('在途 run 内 owner 自杀 → 补位不投（不排在它后面）；该 run 收束后由 after-run 主路径恰投一轮', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     const conversation = conversationOf();
@@ -235,7 +235,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
       ownerKills(ctx, 'a', 'user~a');
       await tick(); // 现场形态：逐次 kill（上一个 job 已收束再杀下一个）
     }
-    // 回归：此前每 kill 一次即投一轮——3 条同号轮信排进该 run 的 next-turn 队列
+    // 在途 run 内 kill 3 次也不得投轮（否则同号轮信排进该 run 的 next-turn 队列）
     expect(delivered).toHaveLength(0);
     // run 收束：after-run 主路径评估等待门（job 已终态）→ 恰投一轮
     conversation.active = false;
@@ -250,7 +250,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(1);
   });
 
-  it('cr-1695：after-run 已评估过门（job 在途 → 暂缓）、job 才收束 → 门收口补位恰投一轮（缺口唤醒不丢）', async () => {
+  it('after-run 已评估过门（job 在途 → 暂缓）、job 才收束 → 门收口补位恰投一轮（缺口唤醒不丢）', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     const conversation = conversationOf();
@@ -273,7 +273,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(1);
   });
 
-  it('cr-1695：conversation 无 isRunActive 面（旧方言叶）→ 即时补位，行为不变', async () => {
+  it('conversation 无 isRunActive 面 → 即时补位', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     conversationOf().isRunActive = undefined;
@@ -282,7 +282,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(1);
   });
 
-  it('cr-1903：归档整理 run（origin=archive / archive-review-request）收束不触发 goal-round', async () => {
+  it('归档整理 run（origin=archive / archive-review-request）收束不触发 goal-round', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     runSettles(ctx, 'completed', { origin: 'archive', 'archive-review-request': true }, { origin: 'archive' });
@@ -290,7 +290,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  it('cr-1903：暂停/完成/删除目标撤销排队中的 goal-round；before-run 否决过期 goal-round run', async () => {
+  it('暂停/完成/删除目标撤销排队中的 goal-round；before-run 否决过期 goal-round run', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标');
     runSettles(ctx);
@@ -315,7 +315,7 @@ describe('ac-goal goal-round 驱动（cr-1050）', () => {
     expect(allowed.finish).toBe('completed');
   });
 
-  it('cr-1903：completed/delete 同样撤销排队中的 goal-round', async () => {
+  it('completed/delete 同样撤销排队中的 goal-round', async () => {
     const { ctx } = await boot();
     ctx.goals.create('a', 'user~a', '完成目标 1');
     runSettles(ctx);

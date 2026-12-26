@@ -1,8 +1,7 @@
 // ============================================================
-// e2e-inbound-row.test.ts —— 入向通道行在真宿主的装配与启动链（cr-1428）
+// e2e-row-lifecycle.test.ts —— 入向通道行在真宿主的装配与启动链
 //
-// 此前只验证过 RPC 在册（服务激活）。本用例补：配置真实通道后，
-// 通道是否被装配进 runtimes、低权校验是否拦、热重载是否生效。
+// 配置真实通道后，通道是否被装配进 runtimes、低权校验是否拦、热重载是否生效。
 // 用 fake 适配器（不触网），凭据内联。数据根恒 sandbox/（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -51,7 +50,7 @@ async function boot(over: Record<string, unknown> = {}) {
   };
 }
 
-/** 全局判定职位块（cr-1899） */
+/** 全局判定职位块 */
 const RECEPTION = { agentId: 'admin' };
 const CHANNEL = {
   id: 'qq', adapter: 'fake', allowFrom: ['u1'],
@@ -59,7 +58,7 @@ const CHANNEL = {
   route: { allowedTargets: '*', templates: {} },
 };
 
-describe('入向通道行：配置 → 启动链（cr-1428）', () => {
+describe('入向通道行：配置 → 启动链', () => {
   it('低权合法的判定 Agent → 通道真实启动（适配器 started）', async () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['host-face-client'] } });
     const h = await boot();

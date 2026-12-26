@@ -11,7 +11,7 @@
 //   · 搜索 / 浏览 / 计算 → 各自象形（globe / monitor / calculator）
 //   · Agent / 群组协作 → 人形与会话气泡系
 //   · 追踪类 → target / clipboard / timer 等已有品牌意象
-// 与 toolLabel.ts 的 TOOL_FRIENDLY_NAMES 口径保持一致。M28 P3/T9：
+// 与 toolLabel.ts 的 TOOL_FRIENDLY_NAMES 口径保持一致。
 // 卡行携带 icon 词条（meta.def.icon）优先——本表为无卡行装载时的回落词汇。
 // ============================================================
 
@@ -33,13 +33,13 @@ const TOOL_ICONS: Record<string, string> = {
   // ── 网络 / 搜索 / 浏览器 ──
   web_search: 'globe',
   browser: 'monitor', // 浏览器卡住 ui-browser 行；无行装载时本表回落
-  computer: 'mouse-pointer-click', // cr-2053：电脑操作（无专属卡行，本表即唯一词条）
+  computer: 'mouse-pointer-click', // 电脑操作（无专属卡行，本表即唯一词条）
   // ── 计算 / 技能 ──
   math: 'calculator',
   skill: 'book-open',
   load_skill: 'book-open',
   // ── Agent / 协作 ──
-  // cr-1965 工具拆四（旧名 subagent 留作存量消息回落）
+  // subagent 族（四个新名；旧名 subagent 留作存量消息回落）
   subagent: 'bot',
   spawn_subagent: 'bot',
   send_subagent: 'bot',
@@ -53,17 +53,17 @@ const TOOL_ICONS: Record<string, string> = {
   list_groups: 'users-round',
   read_agent_info: 'id-card',
   update_agent_profile: 'user-cog',
-  list_models: 'cpu', // cr-2005：连接池可用模型清单
+  list_models: 'cpu', // 连接池可用模型清单
   // ── 任务追踪 ──
   todo: 'clipboard-list',
   goal: 'target',
   timer: 'timer',
   // ── 会话 / 历史 ──
-  read_history: 'history', // 工具已退役（cr-2031）——存量账本行仍要渲染图标
+  read_history: 'history', // 存量账本行仍要渲染图标
   grep_history: 'history',
   // ── 链路 ──
   hello: 'activity',
-  list_tools: 'wrench', // 工具已退役（cr-1934）——存量账本行仍要渲染图标
+  list_tools: 'wrench', // 存量账本行仍要渲染图标
 };
 
 
@@ -73,7 +73,7 @@ export const FALLBACK_TOOL_ICON = 'wrench';
 /** 工具名 → 图标名（多工具聚合 / 未知工具回落 wrench） */
 export function toolIconName(name: string | undefined | null): string {
   if (!name) return FALLBACK_TOOL_ICON;
-  // T9：卡行图标词条（meta.def.icon）优先——注册表 election 先于静态表
+  // 卡行图标词条（meta.def.icon）优先——注册表 election 先于静态表
   const meta = resolveToolDisplayMeta(name);
   if (meta?.icon) return meta.icon;
   const exact = TOOL_ICONS[name];

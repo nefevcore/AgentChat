@@ -1,5 +1,5 @@
 // ============================================================
-// image.ts 单测（cr-1406 P4）：图片转存——成功/失败/超限/无图
+// image.ts 单测：图片转存——成功/失败/超限/无图
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -50,7 +50,7 @@ describe('saveImagesIntoText', () => {
       { kind: 'image', url: 'https://x/2' },
     ], path.join(ROOT, 'd'));
     expect(r.paths).toHaveLength(1);
-    // cr-1460：正文不再宣称「用 read_image 读」（exports 属持久化域读写双禁，
+    // 正文不得宣称「用 read_image 读」（exports 属持久化域读写双禁，
     // 判定者即便有 read_image 也读不到——提示与实际能力必须一致）
     expect(r.text).not.toContain('read_image');
     expect(r.text).toContain('0.jpg');

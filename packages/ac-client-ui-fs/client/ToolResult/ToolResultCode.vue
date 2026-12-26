@@ -79,7 +79,7 @@ const startLine = computed(() => Number(props.data.start_line || 0));
 const endLine = computed(() => Number(props.data.end_line || 0));
 const isRange = computed(() => startLine.value > 0 && endLine.value > 0);
 
-// ---- 卡头补充 meta（cr-765 #17A：并进 CodeCard 头；行数 CodeCard 自带） ----
+// ---- 卡头补充 meta（并进 CodeCard 头；行数 CodeCard 自带） ----
 const metaText = computed(() => {
   const items: string[] = [];
   const sz = Number(props.data.size);
@@ -135,7 +135,7 @@ const metaText = computed(() => {
       </div>
     </template>
 
-    <!-- ==================== 文件内容（cr-765 #17A：CodeCard 统一形态） ==================== -->
+    <!-- ==================== 文件内容（CodeCard 统一形态） ==================== -->
     <template v-else>
       <!-- 执行中：文件已定位，内容未返回 -->
       <div v-if="loading && !content" class="code-loading">
@@ -155,8 +155,8 @@ const metaText = computed(() => {
 
 <style scoped>
 .tool-result-code {
-  /* 文件类型分类色（非语义状态色——与 --warn 不同轴）：目录琥珀。cr-129 保留理由：
-     类型身份色，非结果态语义；单源声明，勿在规则内散写色值。 */
+  /* 文件类型分类色（非语义状态色——与 --warn 不同轴）：目录琥珀。
+     类型身份色而非结果态语义；单源声明，勿在规则内散写色值。 */
   --ft-dir: #e6a817;
   padding: 0;
   border-radius: var(--r-md);
@@ -214,14 +214,14 @@ const metaText = computed(() => {
   text-overflow: ellipsis;
 }
 
-/* cr-129 R3：语言徽记 = ui-badge kind（形状/配色归 kit 徽章族，此处只留排版修饰） */
+/* 语言徽记 = ui-badge kind（形状/配色归 kit 徽章族，此处只留排版修饰） */
 .code-lang-badge {
   text-transform: uppercase;
   letter-spacing: 0.3px;
   flex-shrink: 0;
 }
 
-/* cr-129 R3：元信息徽章 = ui-badge dim（同上） */
+/* 元信息徽章 = ui-badge dim（同上） */
 .code-meta-badge {
   white-space: nowrap;
 }
@@ -311,8 +311,7 @@ const metaText = computed(() => {
   font-size: 12px;
   color: var(--text-2);
 }
-/* cr-129 R2：自建忙指示（三点脉冲）→ BusyRing（忙指示唯一源；
-   reduced-motion 归一由组件自带，main.css 同名豁免项随之作废） */
+/* 忙指示 = BusyRing（唯一源；reduced-motion 归一由组件自带） */
 .code-loading-text { margin-left: 2px; }
 
 /* ==============================

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-inbound-row/tests/history.test.ts —— cr-1453 判定者读面
+// ac-inbound-row/tests/history.test.ts —— 判定者读面
 //   会话目录解析（agent 域 + reception 重定向表）/ 历史投影 /
 //   跨会话检索 / 工作区侦察
 // ============================================================
@@ -63,7 +63,7 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-describe('cr-1453 会话目录解析', () => {
+describe('会话目录解析', () => {
   it('agent 域扫描命中；重定向表命中 reception 真身', () => {
     const agentDirs = resolveConversationDirs(root, 'conv-1');
     expect(agentDirs).toHaveLength(1);
@@ -83,7 +83,7 @@ describe('cr-1453 会话目录解析', () => {
   });
 });
 
-describe('cr-1453 历史投影', () => {
+describe('历史投影', () => {
   it('include_meta=false 只出会话发言；机制行 / 步内发言 / run-end 不混入', () => {
     const { rows } = readConversationFile(resolveConversationDirs(root, 'conv-1')[0]);
     const history = projectHistory(rows, false);
@@ -93,7 +93,7 @@ describe('cr-1453 历史投影', () => {
     expect(history[0].index).toBe(1);
   });
 
-  it('cr-1950 include_meta 缺省开：context + 步内发言（step/content）都出，index 连续', () => {
+  it('include_meta 缺省开：context + 步内发言（step/content）都出，index 连续', () => {
     const { rows } = readConversationFile(resolveConversationDirs(root, 'conv-1')[0]);
     const history = projectHistory(rows);
     expect(history.map((h) => h.kind)).toEqual(['message', 'content', 'context', 'message']);
@@ -101,7 +101,7 @@ describe('cr-1453 历史投影', () => {
     expect(history[1]!.content).toBe('中间步');
   });
 
-  it('cr-1950 步内发言的 speaker 按同 run 的发言行回填（行本身无 agent_id）；回填不到标 agent 不标 system', () => {
+  it('步内发言的 speaker 按同 run 的发言行回填（行本身无 agent_id）；回填不到标 agent 不标 system', () => {
     writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-6', 'messages.jsonl'), [
       { seq: 1, type: 'message', role: 'agent', agent_id: 'worker', run: 'run-x', content: '终稿', timestamp: 1000 },
       { seq: 2, type: 'step/content', run: 'run-x', text: '提交后的补充', timestamp: 1500 },
@@ -119,7 +119,7 @@ describe('cr-1453 历史投影', () => {
   });
 
 
-  it('lastRunOf 取最近一次收束（finish 是「跑完没有」的判据）；cr-1944：投递态五词随行（无契约 none / 已提交 / 载体缺席）', () => {
+  it('lastRunOf 取最近一次收束（finish 是「跑完没有」的判据）；投递态五词随行（无契约 none / 已提交 / 载体缺席）', () => {
     const conv1 = lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-1')[0]).rows);
     expect(conv1).toMatchObject({ run: 'run-9', finish: 'completed', runMs: 1234, steps: 7, delivery: 'none', submitted: false });
     const conv2 = lastRunOf(readConversationFile(resolveConversationDirs(root, 'conv-2')[0]).rows);
@@ -136,7 +136,7 @@ describe('cr-1453 历史投影', () => {
   });
 });
 
-describe('cr-1622 收束切片回读（对账补结的读面）', () => {
+describe('收束切片回读（对账补结的读面）', () => {
   it('runEndsOf：会话内全部收束切片——finish / usage 原样、终稿正文取同切片终稿行、驱动信封 id 直通', () => {
     writeJsonl(path.join(root, 'agents', 'worker', 'sessions', 'conv-3', 'messages.jsonl'), [
       { seq: 1, type: 'message', role: 'agent', run: 'run-a', content: '跑的中途发言', timestamp: 1000 },
@@ -152,7 +152,7 @@ describe('cr-1622 收束切片回读（对账补结的读面）', () => {
       { seq: 9, type: 'run-end', run: 'cmp-1', finish: 'completed', timestamp: 6000 },
     ]);
     expect(runEndsOf(root, 'conv-3')).toEqual([
-      // cr-1944：提交载荷 + 契约回声随切片带出（对账补结重放 run/settled 帧时投递态不丢）
+      // 提交载荷 + 契约回声随切片带出（对账补结重放 run/settled 帧时投递态不丢）
       { run: 'run-a', finish: 'completed', usage: { steps: 2 }, text: '周报好了', envelopeId: 'inbound-1', inboundRequestIds: ['inbound-1', 'inbound-2'], deliverable: { kind: 'result', via: 'submit' }, submission: { result: '周报好了', status: 'completed', via: 'submit' } },
       { run: 'run-b', finish: 'error', text: '' },
       { run: 'cmp-1', finish: 'completed' },
@@ -173,7 +173,7 @@ describe('cr-1622 收束切片回读（对账补结的读面）', () => {
   });
 });
 
-describe('cr-1453 会话清单与检索', () => {
+describe('会话清单与检索', () => {
   it('清单带标题、按写入时间新→旧（判定者认「用户说的那个会话」靠标题）', () => {
     const list = listConversations(root, { limit: 10 });
     // 清单只扫 agent 域（reception 真身按 conversationId 读——走重定向表）
@@ -201,7 +201,7 @@ describe('cr-1453 会话清单与检索', () => {
   });
 });
 
-describe('cr-1453 工作区侦察', () => {
+describe('工作区侦察', () => {
   it('工作区内路径 → exists/type/size；区外 → 拒绝（不做全盘探测）', () => {
     const inside = probePath(root, path.join(root, 'ws-demo', 'README.md'));
     expect(inside).toMatchObject({ exists: true, type: 'file', workspace: 'demo', sizeBytes: 5 });
@@ -220,7 +220,7 @@ describe('cr-1453 工作区侦察', () => {
   });
 });
 
-describe('cr-2035 原语并源（读口字段取舍 / 尾读）', () => {
+describe('读口字段取舍 / 尾读', () => {
   it('readWorkspaces：登记表宽松读口 → name 缺省 = id、path 缺席不出键、有 path 解析为绝对、无 id 条目跳过', () => {
     fs.writeFileSync(path.join(root, 'meta', 'workspaces.json'), JSON.stringify([
       { id: 'ws-a' },
@@ -251,7 +251,7 @@ describe('cr-2035 原语并源（读口字段取舍 / 尾读）', () => {
   });
 });
 
-describe('cr-1453 标题读面', () => {
+describe('标题读面', () => {
   it('titleOf 读 meta/sessions；缺席 = undefined', () => {
     expect(titleOf(root, 'conv-1')).toBe('桌面清单整理');
     expect(titleOf(root, 'nope')).toBeUndefined();

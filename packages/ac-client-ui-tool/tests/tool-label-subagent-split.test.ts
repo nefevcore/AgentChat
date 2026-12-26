@@ -1,12 +1,12 @@
 // ============================================================
-// ac-client-ui-tool/tests/tool-label-subagent-split.test.ts —— cr-1965 工具拆四后的卡头
+// ac-client-ui-tool/tests/tool-label-subagent-split.test.ts —— subagent 工具拆四后的卡头
 // · 四个新名各有友好名 + 参数摘要（spawn 带任务前 40 字与工具数；send 带消息；stop 带 delete）
 // · 旧名 subagent 保留（存量消息回落——按 action 分支的旧摘要格式不变）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { toolDisplayLabel } from '../client/toolLabel.ts';
 
-describe('cr-1965 toolDisplayLabel · subagent 拆四', () => {
+describe('toolDisplayLabel · subagent 拆四', () => {
   it('spawn_subagent：友好名 + 任务摘要 + 工具数（tools 为 {include,exclude} 对象时不计）', () => {
     expect(toolDisplayLabel('spawn_subagent', 'spawn_subagent', { task: '调研 X 的现状并给出建议', tools: ['fs-tools', 'web-tools'] }))
       .toBe('派出子 Agent · 调研 X 的现状并给出建议 · 2 工具');

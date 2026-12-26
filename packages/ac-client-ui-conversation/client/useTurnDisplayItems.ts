@@ -1,18 +1,17 @@
 // ============================================================
 // client/useTurnDisplayItems.ts —— turns → DisplayItem 渲染管线
-//（会话区重构 B 路线抽取：原 DialogView / PairDialogView 各持一份的
-//  逐字重复管线收拢单源）。四步：
+//（DialogView / PairDialogView 共用的单源实现）。四步：
 //   ① 稳定 key：turnId 在场（投影分组行）直接作 key——键生即稳；缺席
-//      （直播行/旧投影）回落 agent + 轮首时间戳 + 同刻计数序数。数组下标
+//      （直播行 / 无 turnId 投影）回落 agent + 轮首时间戳 + 同刻计数序数。数组下标
 //      在历史前插时全量平移，用作 key 会整列表重建（展开态/卡片内部态全
 //      丢）；刻意不含 final 长度与 steps 数——两者在收束物化/步追加时变化
 //      → key 变 → 整轮重挂载恰逢链栏折叠时刻（「看一半被折叠」根因）。
 //   ② event / error 消息 → 特殊分隔符（非轮次渲染）；注入卡挂靠在
-//      Turn.injects（buildTurns 数据层归位，2026-09-26 注入卡）——本层
+//      Turn.injects（buildTurns 数据层给出）——本层
 //      仅消费：system 空轮（无 agent 轮可挂的降级承载）→ 独立卡 item。
 //   ③ run 中插播 event 观感优化（纯展示层不改派生）：同 agent 轮次
 //      序列仅被 event 打断时——event 紧凑内联弱化切断感，其后延续轮
-//      不再重复头像/名称（一个 run 读作连续块）。
+//      不重复头像/名称（一个 run 读作连续块）。
 //   ④ insertTimeSeparators 时间分隔符插入。
 // 消费方：ConversationView（经 TranscriptList 渲染）。
 // ============================================================
@@ -28,11 +27,10 @@ export function useTurnDisplayItems(turns: ComputedRef<Turn[]>): ComputedRef<Dis
     const turnList = turns.value;
     if (turnList.length === 0) return [];
     const items: DisplayItem[] = [];
-    // 同刻消歧（P1-3 cr-1269）：同 agent 同轮首 ts 碰撞（Date.now 精度边界/
-    // 同刻多轮/注入风暴）下 key 重复 → Vue 同 key 复用错乱。键源升级
-    // （cr-1286 P4-1）：turnId 在场（投影分组行）直接作 key——键生即稳（不
-    // 随收束物化/步追加变化，跨窗口同轮同键，上翻续拉不再整轮重挂）；
-    // 缺席（直播行/旧投影——双写过渡期）回落 (agent, ts) + 计数序数消歧。
+    // 同刻消歧：同 agent 同轮首 ts 碰撞（Date.now 精度边界/同刻多轮/注入风暴）
+    // 下 key 重复 → Vue 同 key 复用错乱。turnId 在场（投影分组行）直接作 key
+    // ——键生即稳（不随收束物化/步追加变化，跨窗口同轮同键，上翻续拉不整轮
+    // 重挂）；缺席（直播行 / 无 turnId 投影）回落 (agent, ts) + 计数序数消歧。
     const keySeq = new Map<string, number>();
     for (let i = 0; i < turnList.length; i++) {
       const t = turnList[i];

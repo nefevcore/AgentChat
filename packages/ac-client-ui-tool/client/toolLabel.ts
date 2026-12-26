@@ -1,20 +1,16 @@
 // ============================================================
 // 工具卡片标签（utils/toolLabel.ts）
 //
-// 背景：旧轨（src/core agent-loop）的 Tool 带 label + extractLabel(args)，
-// loop 每次调用生成 "友好名 + 参数摘要"（如 "读取文件 src/main.ts"）落进步
-// 记录并随 tool.start 推给前端。preview→src 轨道转正后该契约丢失：
-// ToolDefinition 无 label 字段、loop 不再生成——各数据面退化为 label=name
-// （llm/delta-end / resume / history 均如此），工具卡头部只剩裸名（"read"、
-// "bash"）。此处在展示层按 工具名+参数 重建旧词汇，覆盖流式/resume/历史
-// 全部路径；未来后端若恢复真实 label 契约（label ≠ name）则自动优先采用。
+// 数据面普遍只带 label = name（llm/delta-end / resume / history 均如此），
+// 工具卡头部若不在展示层重建就只剩裸名（"read" / "bash"）。本模块按
+// 工具名 + 参数合成「友好名 · 参数摘要」，覆盖流式 / resume / 历史全部路径；
+// 后端给出真实 label 契约（label ≠ name）时直接优先采用。
 // ============================================================
 
 import { resolveToolDisplayMeta } from './toolResultViews.ts';
 
-/** 工具名 → 友好名（旧轨各工具行注册的 label 词汇。
- *  M28 P3/T9：卡行携带词条（meta.def.label）优先——本表为无 runtime/
- *  行未装载时的回落词汇（与 toolResultViews 旧数组回落同款语义） */
+/** 工具名 → 友好名（静态回落词汇；卡行携带词条（meta.def.label）优先。
+ *  无 runtime / 行未装载时用本表，与 toolResultViews 旧数组回落同款语义） */
 const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   read: '读取文件',
   write: '写入文件',
@@ -27,8 +23,8 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   job: '后台任务',
   web_search: '网络搜索',
   browser: '浏览器',
-  computer: '电脑操作', // cr-2053：无专属卡行——本表即唯一词条
-  // cr-1965 工具拆四（旧名 subagent 留作存量消息回落）
+  computer: '电脑操作', // 无专属卡行——本表即唯一词条
+  // subagent 族（四个新名；旧名 subagent 留作存量消息回落）
   subagent: '子 Agent 调度',
   spawn_subagent: '派出子 Agent',
   send_subagent: '发消息给子 Agent',
@@ -50,7 +46,7 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-/** subagent 族参数摘要（cr-1965 拆四：新四名与旧名 subagent 的存量回落共用） */
+/** subagent 族参数摘要（新四名与旧名 subagent 的存量回落共用） */
 function spawnDetail(a: Record<string, unknown>): string {
   const t = str(a.task).slice(0, 40);
   const tools = Array.isArray(a.tools) && a.tools.length ? ` · ${a.tools.length} 工具` : '';
@@ -63,7 +59,7 @@ function sendDetail(a: Record<string, unknown>): string {
   return m ? `${m}${mode}` : (mode ? `代答${mode}` : '');
 }
 
-/** 参数摘要（旧轨各工具 extractLabel 的行为对齐；返回空串 = 只显示友好名）。
+/** 参数摘要（对齐 extractLabel 行为；返回空串 = 只显示友好名）。
  *  摘要内部子段统一以「·」连接（与 label↔摘要 的连接符一致——一种表述构造） */
 function argDetail(name: string, a: Record<string, unknown>): string {
   switch (name) {
@@ -94,13 +90,13 @@ function argDetail(name: string, a: Record<string, unknown>): string {
     case 'web_search':
       return str(a.description) || `搜索 ${str(a.query).slice(0, 40)}`;
     case 'browser': {
-      // 意图优先（cr-2053，与 bash/job/run_code 的 description 同语义）
+      // 意图优先（与 bash/job/run_code 的 description 同语义）
       if (str(a.description)) return str(a.description);
       if (Array.isArray(a.steps) && a.steps.length) return `steps[${a.steps.length}]`;
       return `${str(a.action)} ${str(a.url)}`.trim();
     }
     case 'computer': {
-      // cr-2053：意图优先；回落 action[ · text 片段]（key/type 的文本让动作可读）
+      // 意图优先；回落 action[ · text 片段]（key/type 的文本让动作可读）
       if (str(a.description)) return str(a.description);
       const action = str(a.action) || '?';
       const t = str(a.text).slice(0, 30);
@@ -116,7 +112,7 @@ function argDetail(name: string, a: Record<string, unknown>): string {
     }
     case 'stop_subagent':
       return a.delete === true ? '停止并收割' : '停止';
-    // 旧名单工具（cr-1965 拆四前）——存量消息回落：按 action 分发到同一组摘要
+    // 旧名 subagent 工具——存量消息回落：按 action 分发到同一组摘要
     case 'subagent': {
       const action = str(a.action) || '?';
       if (action === 'spawn') return spawnDetail(a) ? `${action} · ${spawnDetail(a)}` : action;
@@ -243,14 +239,14 @@ export function toolDiffStat(content: unknown): DiffStat | null {
  */
 export function toolDisplayLabel(name: string | undefined, label: string | undefined, args: unknown): string {
   const toolName = (name ?? '').trim();
-  // 显式 label 优先（流式占位"正在调用工具: X"、后端恢复真实 label 契约时直接生效）；
+  // 显式 label 优先（流式占位"正在调用工具: X"、后端给出真实 label 契约时直接生效）；
   // label === name 是当前各数据面的退化合成，与裸名等价 → 走友好合成
   if (label && label !== toolName) return label;
   if (!toolName) return label || '工具调用';
-  // T9：卡行词条（meta.def.label）优先——注册表 election 先于静态回落表
+  // 卡行词条（meta.def.label）优先——注册表 election 先于静态回落表
   const base = resolveToolDisplayMeta(toolName)?.label ?? (TOOL_FRIENDLY_NAMES[toolName] ?? toolName);
-  // 参数摘要上限 80 字符；超限截断并以「…」收尾（此前裸切 60 字符，
-  // 用户无法察觉还有更多内容——"Label 被裁剪"观感的直接来源）
+  // 参数摘要上限 80 字符；超限截断并以「…」收尾（裸切不带「…」时，
+  // 读起来像 Label 被裁剪）
   const MAX_DETAIL_CHARS = 80;
   const rawDetail = argDetail(toolName, asArgs(args)).trim();
   const detail = rawDetail.length > MAX_DETAIL_CHARS
@@ -259,9 +255,8 @@ export function toolDisplayLabel(name: string | undefined, label: string | undef
   // 统一表述：label 与参数摘要以「·」连接（与思考行「已思考 · XmYs · 预览」
   // 同款构造）；摘要内部的子段亦用「·」连接（见 argDetail）
   const head = detail ? `${base} · ${detail}` : base;
-  // cr-1674：run_code 带 vars 常量（cr-2019 起为对象 { 名字: 字符串 }；历史行为
-  // cr-1673 段头文本）时尾缀键数——拼在截断之后（不被 80 字符上限挤压掉；
-  // description 满长时尾缀仍可见）。
+  // run_code 带 vars 常量（对象 { 名字: 字符串 }；历史行为段头文本）时尾缀键数——
+  // 拼在截断之后（不被 80 字符上限挤压掉；description 满长时尾缀仍可见）。
   if (toolName === 'run_code') {
     const a = asArgs(args);
     const v = a.vars;

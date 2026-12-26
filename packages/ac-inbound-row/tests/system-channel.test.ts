@@ -1,5 +1,5 @@
 // ============================================================
-// ac-inbound-row/tests/system-channel.test.ts —— 系统内部源虚拟通道（cr-2015）
+// ac-inbound-row/tests/system-channel.test.ts —— 系统内部源虚拟通道
 //
 // deliverSystem 入站链（ac-alerts 告警枢轴的入站口）：判定信 origin inbound → 判定者、
 // meta 带入站锚（alerts b-<msgId>）、配对登记来源 = alerts × system、判定文案系统分支
@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 afterEach(() => { fs.rmSync(ROOT, { recursive: true, force: true }); });
 
-describe('system 通道 · deliverSystem 入站链（cr-2015）', () => {
+describe('system 通道 · deliverSystem 入站链', () => {
   it('判定信 origin inbound → 判定者：系统分支文案（dispatch_task + resolve_alert 在场）+ 告警正文；meta 带入站锚；配对登记 alerts × system', async () => {
     const h = await boot([SYSTEM_CHANNEL], ['dispatch_task', 'resolve_alert']);
     expect(h.svc.adapterIds()).toContain(SYSTEM_ADAPTER_ID);
@@ -95,7 +95,7 @@ describe('system 通道 · deliverSystem 入站链（cr-2015）', () => {
     await h.dispose();
   });
 
-  it('提示按工具在场性（cr-1419 同款）：dispatch_task 缺席 → 直接作答分支；resolve_alert 缺席 → 不提登记', async () => {
+  it('提示按工具在场性：dispatch_task 缺席 → 直接作答分支；resolve_alert 缺席 → 不提登记', async () => {
     // 按 requestId 取对应判定信（同测试内二次装配会经 recoverBuffers 重投上个装配未绑 run 的缓冲条目——
     // 窗口 0 的直投不回收缓冲，属既有行为）
     const letterOf = (h: Harness, requestId: string): string | undefined =>

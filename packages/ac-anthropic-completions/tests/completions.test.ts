@@ -44,7 +44,7 @@ describe('mapFinishReason / mapAnthropicUsage', () => {
   it('tool_use → tool_calls；cache 归一', () => {
     expect(mapFinishReason('tool_use')).toBe('tool_calls');
     expect(mapFinishReason('stop')).toBe('stop');
-    // cr-440 官方口径：input_tokens 仅非缓存输入（100），prompt = 100+60 = 160
+    // 官方口径：input_tokens 仅非缓存输入（100），prompt = 100+60 = 160
     expect(mapAnthropicUsage({ input_tokens: 100, output_tokens: 5, cache_read_input_tokens: 60 })).toEqual({
       prompt: 160, completion: 5, total: 165, cacheHit: 60, cacheMiss: 100,
     });
@@ -138,7 +138,7 @@ describe('AnthropicCompletions.listModels', () => {
     const models = await client.listModels({ api_key: 'k' });
     expect(captured.url).toBe('https://api.anthropic.com/v1/models?limit=1000');
     expect(captured.init.headers['x-api-key']).toBe('k');
-    expect(models).toEqual([{ id: 'claude-a' }, { id: 'claude-b' }]); // 条目形态（cr-1881）；端点不暴露窗口
+    expect(models).toEqual([{ id: 'claude-a' }, { id: 'claude-b' }]); // 条目形态；端点不暴露窗口
   });
 
   it('close 后拒绝调用', async () => {
@@ -150,7 +150,7 @@ describe('AnthropicCompletions.listModels', () => {
   });
 });
 
-describe('thinking 回放（cr-98：签名捕获 → 历史重建）', () => {
+describe('thinking 回放（签名捕获 → 历史重建）', () => {
   it('signature_delta 增量累积、content_block_stop 收束发射（官方流式形态）', () => {
     const map = createAnthropicChunkMapper();
     expect(map({ type: 'content_block_start', index: 0, content_block: { type: 'thinking' } })).toBeNull();
@@ -189,12 +189,12 @@ describe('thinking 回放（cr-98：签名捕获 → 历史重建）', () => {
     const { messages } = toAnthropicMessages([
       { role: 'assistant', content: '正文', reasoning: '纯思考', tool_calls: [] },
     ] as never);
-    // 无签名 → 不走重建分支：纯文本原样直传（string content，与旧行为一致）
+    // 无签名 → 不走重建分支：纯文本原样直传（string content）
     expect(messages[0]).toEqual({ role: 'assistant', content: '正文' });
   });
 });
 
-describe('usage 分段合并（cr-440：message_start 输入侧 + message_delta 输出侧）', () => {
+describe('usage 分段合并（message_start 输入侧 + message_delta 输出侧）', () => {
   it('分段报告合并后 prompt 不被输出段归零（真机形态）', () => {
     const m = createAnthropicChunkMapper();
     // 官方真机形态：message_start 报输入侧，message_delta 只报输出侧
@@ -229,7 +229,7 @@ describe('usage 分段合并（cr-440：message_start 输入侧 + message_delta 
   });
 });
 
-describe('attachments 物化（cr-1909：vision 门控 + Anthropic 原生块 + 剥离不漏体）', () => {
+describe('attachments 物化（vision 门控 + Anthropic 原生块 + 剥离不漏体）', () => {
   function sseOk(): Response {
     return sseResponse([
       { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
@@ -296,7 +296,7 @@ describe('attachments 物化（cr-1909：vision 门控 + Anthropic 原生块 + �
     expect(messages[0]).toEqual({ role: 'user', content: 'hi' });
   });
 
-  it('物化失败（无 resolver / resolver 返回 undefined）→ 图片不可用占位（cr-1470 文案与 openai 库同源）', async () => {
+  it('物化失败（无 resolver / resolver 返回 undefined）→ 图片不可用占位（文案与 openai 库同源）', async () => {
     const messages = await bodyMessagesOf(
       { visionModels: ['claude-v'] },
       [{ role: 'user', content: '看', attachments: [{ kind: 'image', ref: 'files/gone.png', filename: 'gone.png' }] }],
@@ -350,7 +350,7 @@ describe('attachments 物化（cr-1909：vision 门控 + Anthropic 原生块 + �
     expect(blocks.at(-1)).toEqual({ type: 'text', text: '[其余 3 个附件未发送（超出单条 50 上限）]' });
   });
 
-  it('cr-1472 自愈：带图 400 → 降级重试成功 + 后续轮次跳过坏引用；仍 400 → 撤回标记抛原错；无媒体不重试', async () => {
+  it('自愈：带图 400 → 降级重试成功 + 后续轮次跳过坏引用；仍 400 → 撤回标记抛原错；无媒体不重试', async () => {
     const bodies: any[] = [];
     let n = 0;
     const client = new AnthropicCompletions({
@@ -367,7 +367,7 @@ describe('attachments 物化（cr-1909：vision 门控 + Anthropic 原生块 + �
     await client.chat({ model: 'claude-v', messages: msgs as any });
     expect(bodies[0].messages[0].content[1].type).toBe('image');
     expect(JSON.stringify(bodies[1].messages[0].content)).toContain('已跳过');
-    // 后续轮次：坏引用不再进体
+    // 后续轮次：坏引用被标记跳过，请求体不含 image 块
     await client.chat({ model: 'claude-v', messages: msgs as any });
     expect(JSON.stringify(bodies[2].messages[0].content)).not.toContain('"image"');
     // 降级重试仍 400 → 撤回标记、抛原错（原始 + 一次降级 = 2 次）
@@ -399,7 +399,7 @@ describe('attachments 物化（cr-1909：vision 门控 + Anthropic 原生块 + �
   });
 });
 
-describe('鉴权头形态 + 视觉探测（cr-1910）', () => {
+describe('鉴权头形态 + 视觉探测', () => {
   function captureFetch(statusOf: Record<string, number> = {}): { seen: Array<{ url: string; headers: Record<string, string>; body: any }>; fetch: typeof fetch } {
     const seen: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
     const impl = (async (url: any, init: any) => {

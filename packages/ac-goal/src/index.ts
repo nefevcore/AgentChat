@@ -9,10 +9,10 @@
 //     投递下一轮【goal-round N/M】消息（sender=Agent 自身，同 timer
 //     自会话姿势）；异常收束（error/interrupted）→ 自动暂停（防打断
 //     后又自己跑起来）。
-//   · 等待态门（cr-1050）：收束时本 Agent 有活跃 job/busy 子 Agent →
+//   · 等待态门：收束时本 Agent 有活跃 job/busy 子 Agent →
 //     暂缓开新轮——完成通知回投唤醒的 run 收束点再评估，门开即投
 //     （owner 自杀形态无通知，由 job/settled 监听补位；该会话有在途
-//     run 时补位挂到门收口点，cr-1695）。
+//     run 时补位挂到门收口点）。
 //   · 轮次记账：goal-round run（信封 meta[GOAL_ROUND_META]）收束时
 //     roundsDone+1；达到 maxRounds（创建时可设，缺省 20，上限 200）
 //     → 自动暂停并注明。MAX_AUTO_WAKES 只约束单 deliver 链内的
@@ -20,13 +20,13 @@
 //   · 状态到达模型的通道 = **消息面**（goal-round 事件消息 + 工具调用
 //     及结果的历史行），**不改写 system**——目标/待办状态逐轮变化，
 //     system 注入会使 [system+tool schema] 前缀每轮失效（KV cache 全
-//     miss）；消息面追加只扩展前缀尾部（M21/D4 同口径，system 恒定）。
+//     miss）；消息面追加只扩展前缀尾部（system 恒定）。
 //
 // 状态归属（对齐 ac-memory 键规约）：
 //   · 桶键 = conversationId ?? agentId——目标随会话桶走：1v1 对话、
 //     群、独立会话（sid）、Agent 自会话（a~a）各一份，互不串扰
 //     （预设 __standard__ 服务全部 singles，按 sid 分桶即天然隔离）；
-//   · 持久化归 ac-agent-store（ADR-5：entry key 'goal'，单 entry 存
+//   · 持久化归 ac-agent-store（entry key 'goal'，单 entry 存
 //     该 Agent 全部桶；桶数上限 32 按 updatedAt 淘汰，防无界增长）；
 //   · 同一桶至多一个未完成目标（current）——完成即入 history（上限 20）。
 //
@@ -38,14 +38,14 @@
 //   max_rounds/note 调整；delete 删除当前目标（放弃，不入历史——UI
 //   删除口同款语义）。
 //
-// 停推进留工具 = goal status='paused'（数据面状态流转——cr-794 软门
-// 退役后唯一停轮面；行出集 = 工具与推进一起消失）。
+// 停推进留工具 = goal status='paused'（数据面状态流转即唯一停轮面；
+// 行出集 = 工具与推进一起消失）。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记——cr-318 下沉纯库（归档整理 run 成因词）
+import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记（归档整理 run 成因词，纯库 ac-core-utils）
 import type { LoopRunResult } from 'ac-agent-loop';
-import type {} from 'ac-jobs'; // job/settled 事件类型锚定（cr-1050 等待门再评估）
+import type {} from 'ac-jobs'; // job/settled 事件类型锚定（等待门再评估）
 
 /** 目标状态：active 推进中（开轮）/ paused 已暂停（停轮）/ blocked 受阻 / completed 已达成（终态入 history） */
 export type GoalStatus = 'active' | 'paused' | 'completed' | 'blocked';
@@ -102,7 +102,7 @@ export interface GoalUpdatePatch {
   maxRounds?: number;
 }
 
-/** goal-round 信封 meta 键（M20 机制标记透明通道同款；值 = 轮号） */
+/** goal-round 信封 meta 键（机制标记经信封透明通道；值 = 轮号） */
 const GOAL_ROUND_META = 'goal-round';
 
 /** agentStore entry key（param-case；机制数据归 agent-store 唯一写口） */
@@ -128,7 +128,7 @@ function isGoalStatus(v: unknown): v is GoalStatus {
   return v === 'active' || v === 'paused' || v === 'completed' || v === 'blocked';
 }
 
-/** 门收口再评估挂号键（cr-1695）：owner × 会话桶——NUL 分隔（端点 / 会话键词表不含该字符） */
+/** 门收口再评估挂号键：owner × 会话桶——NUL 分隔（端点 / 会话键词表不含该字符） */
 function recheckKeyOf(agentId: string, conversationId: string): string {
   return agentId + '\u0000' + conversationId;
 }
@@ -158,7 +158,7 @@ function renderGoalRoundMessage(goal: GoalRecord, round: number): string {
 }
 
 /**
- * 盘读投影（cr-824 读面搬迁批一）：entries/goal.json 原始形态 → 会话桶快照。
+ * 盘读投影：entries/goal.json 原始形态 → 会话桶快照。
  * 宿主读面（face-shell goal/get 盘直读）与壳内服务共用同一投影——单源禁漂移。
  * store 缺席/损坏（readEntry 语义）= 空快照（history: []，无 current）。
  */
@@ -177,23 +177,22 @@ export function goalSnapshotOf(store: unknown, conversationId: string): GoalSnap
 }
 
 /** conversation 服务最小形状（结构性；经 ctx.get root-traced 解析——deliver 深链）。
- *  goal-round 是事件（cr-1520 C6）：deliver 只传 origin + 会话键 + 轮次 meta——
- *  此前 goalRoundSender 凑「桶对端」作 sender 是为让 CONVERSATION 段的对话对象行
- *  不随轮次翻转（KV 前缀）；该段自 cr-1520 A6 起只读会话键，凑法失去理由。 */
+ *  goal-round 是事件：deliver 只传 origin + 会话键 + 轮次 meta，不传 sender——
+ *  CONVERSATION 段只读会话键，对话对象行不随轮次变化（KV 前缀稳定）。 */
 interface ConversationLike {
   deliver(
     agentId: string,
     inbound: string,
     options: { origin: 'goal'; conversationId: string; meta?: Record<string, unknown>; requestId?: string },
   ): Promise<unknown>;
-  /** 单会话门活跃判定（cr-1390 F3）：该会话键是否有在途 run——补位点选择（cr-1695） */
+  /** 该会话键是否有在途 run——补位点选择 */
   isRunActive?(conversationId: string): boolean;
-  /** 撤销 next-turn 排队条目（cr-1903：目标离开 active 时撤销尚未消费的 goal-round） */
+  /** 撤销 next-turn 排队条目（目标离开 active 时撤销尚未消费的 goal-round） */
   removeQueued?(id: string): boolean;
 }
 
 /**
- * 等待态查询面（cr-1050 等待门）：可选服务软依赖——行缺席 = 无等待态，
+ * 等待态查询面：可选服务软依赖——行缺席 = 无等待态，
  * 照常投递（降级良定义）。判据 = 查询时刻的即时状态，不做持续等待：
  * job/子 Agent 的完成通知会回投发起会话并驱动新 run，其收束点再次
  * 评估本门——门在通知驱动的收束时刻自然重开，链路自洽不滞死。
@@ -205,7 +204,7 @@ interface WaitStateLookup {
   subagents?: { listOp?(conversationId?: string): Array<{ busy: boolean; status: string }> };
 }
 
-/** 本 Agent 是否有在途等待态（活跃 job / busy 子 Agent）——cr-1050 */
+/** 本 Agent 是否有在途等待态（活跃 job / busy 子 Agent） */
 function activeWaitOf(ctx: Context, agentId: string, conversationId: string): string | undefined {
   const jobs = ctx.get('jobs', false) as WaitStateLookup['jobs'] | undefined;
   if (jobs !== undefined) {
@@ -221,9 +220,9 @@ function activeWaitOf(ctx: Context, agentId: string, conversationId: string): st
 }
 
 export class GoalsService extends Service {
-  /** 门收口再评估挂号（cr-1695）：job/settled 补位时该会话有在途 run 的桶键集——conversation/run-settled 兑现即摘 */
+  /** 门收口再评估挂号：job/settled 补位时该会话有在途 run 的桶键集——conversation/run-settled 兑现即摘 */
   private readonly gateRecheck = new Set<string>();
-  /** 已投递尚未消费的 goal-round requestId（cr-1903）：目标离开 active 时经 conversation.removeQueued 撤销 */
+  /** 已投递尚未消费的 goal-round requestId：目标离开 active 时经 conversation.removeQueued 撤销 */
   private readonly pendingRounds = new Map<string, Set<string>>();
 
   constructor(ctx: Context) {
@@ -234,7 +233,7 @@ export class GoalsService extends Service {
       void this.maybeContinue(request.agent, request.conversationId, request.meta, request.origin, request.runId, result);
     }, { description: 'goal-round 驱动：未达成目标自动续跑下一轮（异常/上限自动暂停）' });
 
-    // 过期 goal-round 拦截（cr-1903）：排队期间目标已暂停/完成/删除（或换代后残留的
+    // 过期 goal-round 拦截：排队期间目标已暂停/完成/删除（或换代后残留的
     // 轮信）→ before-run 否决本轮——不调模型、不空转。撤销排队是主路径，本闸兜底
     // 撤销竞态与壳重放。
     this.ctx.on('loop/before-run', (call, next) => {
@@ -254,18 +253,18 @@ export class GoalsService extends Service {
       return Promise.resolve(result);
     }, { description: '过期 goal-round 拦截：目标非 active 时否决已排队的 goal-round run（暂停/完成/删除即时生效，不空转）' });
 
-    // 等待门再评估（cr-1050）：job 收束 = 等待清除。只在 wakeup 不通知的
+    // 等待门再评估：job 收束 = 等待清除。只在 wakeup 不通知的
     // 形态（owner 自杀：killedBy='owner' 且非 failed——接收者即制造者，
     // 无完成通知可依赖）由本面补位投轮；正常完成的通知 run 收束会重新
     // 评估等待门（after-run 主路径），此处再投只会 steer 注入通知 run——
     // 不计轮数、白耗一轮执行，故收窄到缺口形态。
-    // cr-1695：补位点 = 该会话无在途 run 的时刻。owner 自杀发生在本会话
-    // 一个 run 的工具步内——run 在途时投轮只会排进它后面的 next-turn
-    // 队列，而该 run 收束点的 after-run 主路径还会再投一轮：每 kill 一次
-    // 多积一条同号轮信，逐条被链跑消费成整轮执行（2026-12-10 实证：一个
-    // run 内 kill 5 次，排队积起 5 条 goal_round）。在途 run 在场 → 挂到
-    // conversation/run-settled（门已收口、链跑已尽）再评估——既不与
-    // after-run 重复，也不丢「after-run 已评估过门、job 才收束」的唤醒。
+    // 补位点 = 该会话无在途 run 的时刻。owner 自杀发生在本会话一个 run
+    // 的工具步内——run 在途时投轮只会排进它后面的 next-turn 队列，而该
+    // run 收束点的 after-run 主路径还会再投一轮：每 kill 一次多积一条同号
+    // 轮信，逐条被链跑消费成整轮执行（一个 run 内 kill 5 次就排队 5 条
+    // goal_round）。在途 run 在场 → 挂到 conversation/run-settled
+    // （门已收口、链跑已尽）再评估——既不与 after-run 重复，也不丢
+    // 「after-run 已评估过门、job 才收束」的唤醒。
     this.ctx.on('job/settled', (job) => {
       const owner = job.ownerAgentId;
       if (owner === undefined) return;
@@ -299,9 +298,9 @@ export class GoalsService extends Service {
   ): Promise<void> {
     try {
       if (agentId === undefined || conversationId === undefined) return; // 子 Agent / loop 直连无桶
-      // 机制 run 不推进目标：bench / 旧三不（archive-review 键）与归档整理 run
-      //（cr-1189 起标记为 archive-review-request + origin=archive；cr-1903：此前只认
-      //  archive-review 键，整理轮收束被当成普通 run 续投——同轮号重复入队）
+      // 机制 run 不推进目标：bench 与归档整理 run 都不驱动（整理 run 标记 =
+      // archive-review-request + origin=archive；只看 archive-review 键会漏掉
+      // 整理轮——其收束被当成普通 run 续投，同轮号重复入队）
       if (isArchiveReviewRun(meta) || origin === ARCHIVE_RUN_ORIGIN || meta?.origin === ARCHIVE_RUN_ORIGIN) return;
       const goal = this.currentOf(agentId, conversationId);
       if (!goal || goal.status !== 'active') return; // 无目标 / 暂停 / 受阻：不驱动
@@ -335,14 +334,14 @@ export class GoalsService extends Service {
 
   /**
    * 投递下一轮 goal-round（无目标/非 active/有等待态 = 静默不投）。
-   * after-run 主路径与 job/settled 再评估（即时 / 门收口点，cr-1695）共用——等待门判定单源。
+   * after-run 主路径与 job/settled 再评估（即时 / 门收口点）共用——等待门判定单源。
    */
   private async deliverNextRound(agentId: string, conversationId: string): Promise<void> {
     try {
       const goal = this.currentOf(agentId, conversationId);
       if (!goal || goal.status !== 'active') return;
 
-      // 等待态门（cr-1050）：本 run 刚派生的后台任务/子 Agent 仍在途时
+      // 等待态门：本 run 刚派生的后台任务/子 Agent 仍在途时
       // 暂缓开新轮——上一轮成果未收口就催新轮，模型只能空转或重复派活。
       // 不阻塞：完成通知回投发起会话 → 唤醒 run → 其收束点再次评估本门，
       // 门开即投。行缺席（ctx.get 落空）= 无等待态，照常投递。
@@ -352,20 +351,19 @@ export class GoalsService extends Service {
         return;
       }
 
-      // conversation 经行 inject 声明（硬依赖——驱动闭环离开会话机无意义，
-      // cr-765）；运行时经 ctx.get 解析（跨服务方法调用纪律），空判仅防
-      // 卸载竞态窗口，不再是「会话行缺席静默丢轮」的降级口
+      // conversation 经行 inject 声明（硬依赖——驱动闭环离开会话机无意义）；
+      // 运行时经 ctx.get 解析（跨服务方法调用纪律），空判仅防卸载竞态窗口
       const conversation = this.ctx.get('conversation', false) as ConversationLike | undefined;
       if (conversation === undefined) return;
       const maxRounds = goal.maxRounds ?? DEFAULT_MAX_ROUNDS;
       const round = (goal.roundsDone ?? 0) + 1;
       const requestId = 'goal-round-' + crypto.randomUUID();
       this.ctx.logger.info('[goals] goal-round %C/%C → %C（conv=%C）', String(round), String(maxRounds), goal.id, conversationId);
-      // 先挂号再投递（cr-1903）：暂停/完成/删除时按 requestId 撤销排队中的轮信
+      // 先挂号再投递：暂停/完成/删除时按 requestId 撤销排队中的轮信
       this.trackPending(agentId, conversationId, requestId);
       try {
         await conversation.deliver(agentId, renderGoalRoundMessage(goal, round), {
-          origin: 'goal', // 因果机器 = goal 轮（cr-1520 C6：信封 origin 直通 run 成因）
+          origin: 'goal', // 因果机器 = goal 轮（信封 origin 直通 run 成因）
           conversationId,
           requestId,
           meta: { [GOAL_ROUND_META]: round }, // 轮次记账键（maybeContinue 收束点读）
@@ -379,7 +377,7 @@ export class GoalsService extends Service {
     }
   }
 
-  /** goal-round requestId 挂号（cr-1903） */
+  /** goal-round requestId 挂号 */
   private trackPending(agentId: string, conversationId: string, requestId: string): void {
     const key = recheckKeyOf(agentId, conversationId);
     let ids = this.pendingRounds.get(key);
@@ -405,7 +403,7 @@ export class GoalsService extends Service {
     this.untrackPending(agentId, conversationId, runId.slice('run-'.length));
   }
 
-  /** 目标离开 active（暂停/受阻/完成/删除/自动暂停）→ 撤销尚未消费的 goal-round（cr-1903） */
+  /** 目标离开 active（暂停/受阻/完成/删除/自动暂停）→ 撤销尚未消费的 goal-round */
   private discardPending(agentId: string, conversationId: string): void {
     const key = recheckKeyOf(agentId, conversationId);
     const ids = this.pendingRounds.get(key);
@@ -479,7 +477,7 @@ export class GoalsService extends Service {
   // 查询 API
   // ============================================================
 
-  /** 桶快照（current + history；只读副本）——投影单源 goalSnapshotOf（cr-824） */
+  /** 桶快照（current + history；只读副本）——投影单源 goalSnapshotOf */
   snapshot(agentId: string, key: string): GoalSnapshot {
     this.assertKey(agentId, key);
     return goalSnapshotOf(this.loadStore(agentId), key);
@@ -587,7 +585,7 @@ export class GoalsService extends Service {
       delete goal.blockedReason;
     }
     goal.updatedAt = now;
-    // 离开 active（paused/blocked/completed）即撤销尚未消费的 goal-round（cr-1903）
+    // 离开 active（paused/blocked/completed）即撤销尚未消费的 goal-round
     if (hasStatus && goal.status !== 'active') this.discardPending(agentId, key);
 
     if (goal.status === 'completed') {
@@ -658,23 +656,22 @@ export function apply(ctx: Context) {
   // + 驱动监听同 fiber 归属，摘行整体回收
   const service = new GoalsService(ctx);
 
-  // ---- GUIDELINES_GOAL 段（cr-881，自 ac-system-prompt 指引拆分——goal/todo
-  //      各教各的）；门控 = goal 在场 ----
+  // ---- GUIDELINES_GOAL 段（goal/todo 指引各教各的）；门控 = goal 在场 ----
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_GOAL',
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('goal')) return '';
-      // cr-1819 瘦身：action/status 词形住工具参数描述（[action] 前缀映射型，模型面
-      // 恒不截）；提示词只留工具描述教不了的——何时用 + blocked 纪律
+      // action/status 词形住工具参数描述（[action] 前缀映射型，模型面恒不截）；
+      // 提示词只留工具描述教不了的——何时用 + blocked 纪律
       return '目标与待办：承担跨会话的长期任务时，用 goal 登记目标——登记后宿主自动逐轮推进直至完成/受阻；达成即标 completed 收口，受阻才标 blocked——同一阻塞条件连续多个轮次仍无法绕开才标（困难、不确定、还有可做的事都不是 blocked，仍有可推进的工作时继续推进）。';
     },
   }, 'ac-goal');
 
-  // infra 标签（2026-09-16 全量标签化）：任务追踪属会话基础设施
+  // infra 标签：任务追踪属会话基础设施
   ctx.tools.register({
     name: 'goal',
-    // cr-1819 authored 摘要：派生首句切在括号中段
+    // authored 摘要：派生首句切在括号中段
     summary: '管理跨会话长期目标：create 登记后宿主自动逐轮推进直至完成/受阻；update 流转 paused/active/blocked/completed；get 查看；delete 放弃',
     description:
       '管理跨会话长期目标：create 登记（一句话、可判完成；登记后宿主自动逐轮推进直至完成/受阻，max_rounds 为轮次预算；有在途后台任务/子 Agent 时自动暂缓开轮，其完成后续推——无需自行催轮）/ get 查看（当前目标 + 历史 + 轮次进度）/ update 流转（paused 暂停停轮、active 恢复、blocked 受阻[必填 blocked_reason；判据见系统提示「目标与待办」段]、completed 达成收口；可改 objective/note/max_rounds）/ delete 删除当前目标（放弃，不入历史）。',

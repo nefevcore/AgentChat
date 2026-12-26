@@ -1,10 +1,10 @@
 // ============================================================
-// e2e-fake-platform.test.ts —— 真适配器 × 假 QQ 平台（cr-1435）
+// e2e-fake-platform.test.ts —— 真适配器 × 假 QQ 平台
 //
-// 意义：此前 FakeAdapter 测的是「服务逻辑」，网关测试测的是「适配器状态机」；
-// 两者之间「真适配器 ↔ 服务」这条缝没测过。本用例起一个说 QQ 协议的本地
-// WS 服务器 + mock REST，让 **真的 ac-im-qqbot** 与 **真的 InboundService**
-// 跑全链：平台注入消息 → 适配器解析 → 服务判定投递 → run 收束 → 适配器回发。
+// FakeAdapter 测的是「服务逻辑」，网关测试测的是「适配器状态机」；本用例补
+// 「真适配器 ↔ 服务」这条缝：起一个说 QQ 协议的本地 WS 服务器 + mock REST，
+// 让 **真的 ac-im-qqbot** 与 **真的 InboundService** 跑全链：
+// 平台注入消息 → 适配器解析 → 服务判定投递 → run 收束 → 适配器回发。
 //
 // 不碰 QQ 真实服务器，因此不需要凭据；测的是我们这侧的集成正确性。
 // ============================================================
@@ -119,7 +119,7 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
       expect(rec).toBeDefined();
       expect(rec.source.openid).toBe('u-e2e');
       expect(rec.source.msgRef).toBe('plat-msg-1');
-      const env = dispatched[0] as { to: string; text: string; payload: { meta: Record<string, unknown> } }; // cr-1520 C1：事件信封（text 本体字段）
+      const env = dispatched[0] as { to: string; text: string; payload: { meta: Record<string, unknown> } }; // 事件信封（text 本体字段）
       expect(env.to).toBe('admin');
       expect(env.text).toContain('帮我查下天气');
       expect(env.payload.meta.inboundRequestId).toBe('qqb-plat-msg-1');
@@ -141,8 +141,8 @@ describe('真适配器 × 假 QQ 平台（适配器↔服务集成缝）', () =>
     } finally { await f2.dispose(); await f1.dispose(); }
   }, 30_000);
 
-  // cr-1600 任务账 B2：真适配器 + 缺省 digestMode（always）下的完整链——IM → 判定 → dispatch → 有票
-  // → worker 收束 → 记 outcome + 结束通知带任务账行（§六 B2 验证目标的集成缝复证）
+  // 真适配器 + 缺省 digestMode（always）下的完整链——IM → 判定 → dispatch → 有票
+  // → worker 收束 → 记 outcome + 结束通知带任务账行
   it('平台注入消息 → 判定 → dispatch new（有 ticket）→ worker 收束 → outcome + 结束通知带任务账行', async () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['host-face-client'] } });
     const dispatched: Array<Record<string, unknown>> = [];

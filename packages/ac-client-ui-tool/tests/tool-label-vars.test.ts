@@ -1,8 +1,8 @@
 // ============================================================
-// ac-client-ui-tool/tests/tool-label-vars.test.ts —— cr-1674 run_code 标签 vars 尾缀
-// · 带 vars（cr-2019 对象形态：键数；历史行 cr-1673 段头文本：段头数）→ 尾缀「· vars N」
-// · 尾缀拼在 80 字符截断之后：description 满长/超长时尾缀仍在（回归锁——
-//   首版把尾缀放进 argDetail，被 toolDisplayLabel 的截断挤压掉）
+// ac-client-ui-tool/tests/tool-label-vars.test.ts —— run_code 标签 vars 尾缀
+// · 带 vars（对象形态：键数；历史行段头文本：段头数）→ 尾缀「· vars N」
+// · 尾缀拼在 80 字符截断之后：description 满长/超长时尾缀仍在（锁——尾缀若
+//   放进 argDetail，会被 toolDisplayLabel 的截断挤压掉）
 // · 无 vars / 空对象 → 不尾缀
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -12,8 +12,8 @@ const VARS = { page: '<p>hi</p>', cfg: '{"a":1}', note: 'x' };
 const LEGACY_VARS = '=== page ===\n<p>hi</p>\n\n=== cfg ===\n{"a":1}\n=== note ===\nx\n';
 const FULL_DESC = '这是一段刚好写满六十个字符上限的程序意图描述文本用来验证尾缀不会被截断掉'; // > 60
 
-describe('cr-1674 toolDisplayLabel · run_code vars 尾缀', () => {
-  it('对象形态（cr-2019）：尾缀键数', () => {
+describe('toolDisplayLabel · run_code vars 尾缀', () => {
+  it('对象形态：尾缀键数', () => {
     const out = toolDisplayLabel('run_code', 'run_code', { description: '写入页面', code: 'return 1;', vars: VARS });
     expect(out).toBe('运行程序 · 写入页面 · vars 3');
   });
@@ -30,7 +30,7 @@ describe('cr-1674 toolDisplayLabel · run_code vars 尾缀', () => {
     expect(out).toBe('运行程序 · 读文件 · vars 1');
   });
 
-  it('历史行（cr-1673 段头文本）：仍按段头计尾缀——旧会话回放标签不变', () => {
+  it('历史行（段头文本）：仍按段头计尾缀——旧会话回放标签不变', () => {
     expect(toolDisplayLabel('run_code', 'run_code', { description: '写入页面', code: 'return 1;', vars: LEGACY_VARS })).toBe('运行程序 · 写入页面 · vars 3');
   });
 

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-client-ui-tool/tests/tool-result-views-error.test.ts —— cr-1967 renderOnError
+// ac-client-ui-tool/tests/tool-result-views-error.test.ts —— renderOnError
 // · 卡自述 renderOnError：election 命中的 def 决定错误态是否渲染（无 runtime → legacyViews）
 // · 精确名优先于正则族：正则族声明 renderOnError 不被精确名（未声明）覆盖
 // · 未注册工具 / 未声明 = false；四解析面同一 election
@@ -10,7 +10,7 @@ import { registerToolResultView, resolveToolResultView, resolveToolResultRenderO
 const Stub = { render() { return null; } } as never;
 const Other = { render() { return null; } } as never;
 
-describe('cr-1967 renderOnError · 卡自述 + election 单源', () => {
+describe('renderOnError · 卡自述 + election 单源', () => {
   it('声明 true 的卡：错误态仍渲染；未声明 / 未注册 = false', () => {
     const off1 = registerToolResultView('probe_card_on', Stub, { renderOnError: true });
     const off2 = registerToolResultView('probe_card_off', Stub, { priority: 0 });

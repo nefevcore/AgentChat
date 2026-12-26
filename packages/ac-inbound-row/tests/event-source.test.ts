@@ -1,7 +1,7 @@
 // ============================================================
-// event-source.test.ts —— 事件源适配器 × inbound 行（cr-1607 B7 验收）
+// event-source.test.ts —— 事件源适配器 × inbound 行
 //
-// 必证（superagent-tickets-plan §六 B7）：
+// 覆盖：
 //   · CI 事件进判定（起判定 run——人作者事件过强度 Gate 照常判定）
 //   · 作者类型 bot → observed（只登记、不起判定 run）
 //   · 游标跨重启不丢（拉过的事件不重拉）
@@ -167,7 +167,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-describe('B7：CI 事件进判定（§三 代码托管 / CI 行）', () => {
+describe('CI 事件进判定（代码托管 / CI 行）', () => {
   it('人作者 CI 失败 → 起判定 run：判定投递正文含事件，配对条目按 msgId 登记', async () => {
     const h = await boot([HUMAN_EVENT]);
     try {
@@ -217,7 +217,7 @@ describe('B7：CI 事件进判定（§三 代码托管 / CI 行）', () => {
   });
 });
 
-describe('B7：游标跨重启不丢（拉过的事件不重拉）', () => {
+describe('游标跨重启不丢（拉过的事件不重拉）', () => {
   it('首启拉取后游标落盘；重启（新服务 + 新适配器实例）从游标续拉、零重复投递', async () => {
     const first = await boot([HUMAN_EVENT, BOT_EVENT]);
     try {

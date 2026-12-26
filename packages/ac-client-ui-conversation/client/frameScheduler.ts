@@ -1,22 +1,16 @@
 // ============================================================
-// client/frameScheduler.ts —— 单 rAF 流水线调度器（cr-1287 P4-2）
+// client/frameScheduler.ts —— 单 rAF 流水线调度器
 //
-// 病灶（docs/design/archive/session/session-render-pipeline-plan.md §一 1.2 末段，已归档）：五个独立节拍交错——
-// feed 同步直写 / markdown 自持 rAF + idle-commit setTimeout / 滚动 rAF /
-// refill setTimeout——闪烁节律不齐，且「每帧提交次数」无处断言。
-//
-// 终态：一条 rAF 链按阶段序执行同帧任务——
-//   ingest → derive → commit（markdown）→ scroll
+// 一条 rAF 链按阶段序执行同帧任务：ingest → derive → commit（markdown）→ scroll。
 // 同帧内各阶段任务按登记序执行、每阶段只跑一次；跨阶段顺序是构造性保证
-// （提交先于滚动：本帧渲染出的新高度当帧即被滚动引擎看到，不再等下一帧）。
+// （提交先于滚动：本帧渲染出的新高度当帧即被滚动引擎看到，不等下一帧）。
 //
-// 静默判据升为调度器级（§四 P4-2「idle-commit 升为调度器级静默判据」）：
-// 活动时钟由 markActivity 单点维护（feed ingest / 组件 update / flush 均
-// 打点），静默订阅者（markdown idle-commit 等）共用同一判据——不再各自
-// 持定时器各算各的「静止」。
+// 静默判据是调度器级的：活动时钟由 markActivity 单点维护（feed ingest /
+// 组件 update / flush 均打点），静默订阅者（markdown idle-commit 等）共用
+// 同一判据——各订阅者不各自持定时器各算各的「静止」。
+// 设计正本：docs/design/archive/session/session-render-pipeline-plan.md
 //
-// 探针：noteCommit 记提交次数，frameStats 读；测试断言「每帧恰一次提交」
-// （cr-258 P3 原始提案的验收口径）。
+// 探针：noteCommit 记提交次数，frameStats 读；测试断言「每帧恰一次提交」。
 // ============================================================
 
 /** 帧内阶段（顺序即执行序：后阶段可见前阶段的写入） */

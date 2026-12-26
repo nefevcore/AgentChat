@@ -1,19 +1,19 @@
 // ============================================================
-// admin-frame.ts —— 壳内管理面控制帧（cr-569）
+// admin-frame.ts —— 壳内管理面控制帧
 //
 // 背景：goal / todo / 工具目录 / 队列这类**会话桶状态与壳内服务**住壳进程
-//（R0a 判据 1：只有壳内 agent-loop 与行服务才知道它们的真实态），宿主 RPC
-// 面只能经控制帧往返。帧形 = { ctrl: 'admin', op, agentId, ... }——
-// 与 cr-552 的 preview 帧同一通道（stdin 行协议 → control() → ctrl.done）。
+//（只有壳内 agent-loop 与行服务才知道它们的真实态），宿主 RPC 面只能经
+// 控制帧往返。帧形 = { ctrl: 'admin', op, agentId, ... }——
+// 与 preview 帧同一通道（stdin 行协议 → control() → ctrl.done）。
 //
 // 桶键语义与主线一致：conversationId ?? agentId（目标/清单随会话桶走）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 
 /** admin 帧的 op 词表（宿主 RPC 面的壳内半边）。
- *  cr-824 读面搬迁：goal-get / todo-get / interaction-list 的宿主侧读面
- *  已改盘直读（truth 在盘上），新宿主不再发这三个帧——词表保留（老壳
- *  回执兼容 + 路由测试在验），交互/reply 写面照走帧。 */
+ *  goal-get / todo-get / interaction-list 的宿主侧读面直接读盘（truth 在
+ *  盘上），宿主不发这三个帧——词表保留（兼容壳侧回执 + 路由测试在验），
+ *  交互 / reply 写面照走帧。 */
 export type AdminOp =
   | 'goal-get' | 'goal-update' | 'goal-delete' | 'todo-get'
   | 'interaction-reply' | 'interaction-list' | 'jobs-list' | 'jobs-kill' | 'session-archive' | 'subagents-stop' | 'subagents-list'
@@ -92,30 +92,29 @@ export function handleAdminFrame(ctx: Context, frame: AdminFrame): unknown {
     return subs.stopOp(frame.id);
   }
   if (frame.op === 'subagents-list') {
-    // 在场清单（含 busy/exited 进程内态——cr-725：宿主 subagents/list 盘读面
-    // 叠加活态的来源；纯路由同上，域规则在 ShellSubagentService.listOp）
+    // 在场清单（含 busy/exited 进程内态——宿主 subagents/list 盘读面叠加
+    // 活态的来源；纯路由同上，域规则在 ShellSubagentService.listOp）
     const subs = requireService<{ listOp(): unknown[] }>(ctx, 'subagents', 'subagents');
     return { agents: subs.listOp() };
   }
   if (frame.op === 'session-archive') {
     const archive = requireService<{ requestArchive(uuid: string): Promise<void> }>(ctx, 'archive', 'archive');
     if (frame.conversationId === undefined || frame.conversationId === '') throw new Error('admin 帧缺 conversationId（session-archive）');
-    // cr-1188 受理语义：归档编排（整理 run 分钟级 + 重建）壳内后台执行，帧
-    // 立即返回。此前 await 全流程——撞宿主 ipc 15s 回帧超时（用户侧「归档
-    // 触发失败:ipc回帧超时」）；执行结果由 archive/completed 广播面呈报，
-    // 失败仅落日志。
+    // 受理语义：归档编排（整理 run 分钟级 + 重建）壳内后台执行，帧立即
+    // 返回——await 全流程会撞宿主 ipc 15s 回帧超时（用户侧「归档触发失败:
+    // ipc回帧超时」）；执行结果由 archive/completed 广播面呈报，失败仅落日志。
     void archive.requestArchive(frame.conversationId).catch((err: unknown) => {
       ctx.logger.warn('[archive] 归档请求失败（' + frame.conversationId + '）: ' + String(err));
     });
     return { triggered: true, conversationId: frame.conversationId };
   }
   if (frame.op === 'tool-defs') {
-    // 生效工具集（agents/tool-defs 估算面——Token 仪表固定开销，cr-582）
+    // 生效工具集（agents/tool-defs 估算面——Token 仪表固定开销）
     const conversation = requireService<{ toolDefs(conversationId?: string): unknown }>(ctx, 'conversation', 'conversation');
     return conversation.toolDefs(frame.conversationId);
   }
   if (frame.op === 'tools-catalog') {
-    // 全量工具目录（tools/list 的壳内半边——注册面 + owner 分组锚点，cr-582）
+    // 全量工具目录（tools/list 的壳内半边——注册面 + owner 分组锚点）
     const conversation = requireService<{ toolsCatalog(): unknown[] }>(ctx, 'conversation', 'conversation');
     return { tools: conversation.toolsCatalog() };
   }

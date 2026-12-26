@@ -1,6 +1,5 @@
 // ============================================================
-// ac-inbound-row/tests/judge-gate.test.ts —— 判定者门控 + 热切换 resync（cr-2035 并源：
-// inbound-face / alerts-face 此前各写一份同形块）
+// ac-inbound-row/tests/judge-gate.test.ts —— 判定者门控 + 热切换 resync
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import type { Context } from '@agentchat/cordis';

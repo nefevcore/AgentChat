@@ -1,12 +1,11 @@
 // ============================================================
-// ac-client-ui-fs/client/index.ts —— 工具卡行 client 半边（M28 P2 §2.2）
+// ac-client-ui-fs/client/index.ts —— 工具卡行 client 半边
 //
 // 贡献面：tool-card:result-view keyed seat——行卸载 → def 消失 →
 // resolve 回落默认文本渲染（meta.def 形状对齐 ToolResultViewDef
 // 解析契约：{ match, component, priority }）。fs 行双卡同后端域
-//（ac-fs-tools + ac-str-replace-editor 镜像，§2.2）；write 不占卡——
-// Label 点击直达文件预览（cr-465：ToolResultWrite 自 4116723a
-// openPreview 直达引入后渲染不可达，删除落回直达语义）。
+//（ac-fs-tools + ac-str-replace-editor 镜像）；write 不占卡——
+// Label 点击直达文件预览。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';

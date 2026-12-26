@@ -1,10 +1,9 @@
 // ============================================================
 // ac-client-ui-conversation/client/fileApi.ts —— 上传与目录浏览
-//（消费门面——M28 P1 owning 迁 ac-client-ui-workspace/client/fileApi.ts）
+//（消费门面——owning 在 ac-client-ui-workspace/client/fileApi.ts）
 //
 // 会话域行为收口：上传指纹 → chatPresence 路径登记（chat.send 附件
-// 行合成 + 同内容去重复用）。browseDirs 纯转发。ChatInput / webui
-// 原 webui api/files.ts 门面已退役〔M28 §4.2〕。
+// 行合成 + 同内容去重复用）。browseDirs 纯转发。ChatInput / webui 经此门面调用。
 // ============================================================
 import {
   browseDirs as rawBrowseDirs,
@@ -27,8 +26,8 @@ export function browseDirs(path: string, opts: { files?: boolean } | undefined, 
  *  会话键透传：agentId 缺席时后端经 singles 推导承载 Agent） */
 export async function uploadFile(formData: FormData, agentId?: string, conversationId?: string): Promise<UploadResult> {
   const body = await rawUploadFile(formData, agentId, conversationId);
-  // 登记主形态 = absPath（cr-22：[附件] 行/attachments.ref/chips 全链绝对形；
-  // 旧后端无 absPath 时降级相对 path——双形态消费端均直通）
+  // 登记主形态 = absPath（[附件] 行/attachments.ref/chips 全链绝对形；
+  // 无 absPath 的后端降级相对 path——双形态消费端均直通）
   const ref = typeof body.absPath === 'string' ? body.absPath : body.path;
   if (typeof ref === 'string') {
     if (body.hash) chatPresence.uploadPaths.set(body.hash, ref);

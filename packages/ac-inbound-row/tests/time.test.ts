@@ -1,10 +1,10 @@
 // ============================================================
-// ac-inbound-row/tests/time.test.ts —— cr-1454 时序标注格式化
+// ac-inbound-row/tests/time.test.ts —— 时序标注格式化
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { formatAgo, formatSpan, formatStamp, formatStampMinute } from '../src/time.ts';
 
-describe('cr-1454 时间戳格式', () => {
+describe('时间戳格式', () => {
   it('绝对时刻：日期 + 星期 + 时分秒 + 时区偏移', () => {
     // 2026-11-29T08:40:23Z = 16:40:23 +08:00（周日）
     expect(formatStamp(Date.UTC(2026, 10, 29, 8, 40, 23), 'Asia/Shanghai'))

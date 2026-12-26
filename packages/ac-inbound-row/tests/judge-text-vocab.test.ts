@@ -1,9 +1,8 @@
 // ============================================================
-// 判定指令词形一致性（cr-2032）：四层指令（schema / 指引段 / 判定信 / 手册）教给判定者的
-// dispatch_task 参数词与值 ⊆ schema；判定信与指引段不得再教退役词（next-turn / lane——cr-1542
-// 退役的 delivery 词形仍在教，判定账本 95 封 qq 判定信全带）；faceHasTool 点名的工具 ⊆
-// 判定者可达面（教了面里得有——session_digest 8 轮 / 归档轮 5 次的坑）。静态读源：判定信
-// 文案是拼字符串，不经运行时也能对账。
+// 判定指令词形一致性：四层指令（schema / 指引段 / 判定信 / 手册）教给判定者的
+// dispatch_task 参数词与值 ⊆ schema；判定信与指引段的 delivery 值只教
+// steer / queue（不得教 next-turn / lane）；faceHasTool 点名的工具 ⊆ 判定者可达面（教了面里得有）。
+// 静态读源：判定信文案是拼字符串，不经运行时也能对账。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -27,7 +26,7 @@ function dispatchSchemaKeys(): Set<string> {
   return keys;
 }
 
-describe('判定指令词形 ⊆ schema（cr-2032）', () => {
+describe('判定指令词形 ⊆ schema', () => {
   const sources = { 'service.ts': stripComments(read('service.ts')), 'face.ts': stripComments(read('face.ts')) };
 
   it('dispatch_task{…} 里教的参数词都是 schema 属性', () => {
@@ -46,7 +45,7 @@ describe('判定指令词形 ⊆ schema（cr-2032）', () => {
     }
   });
 
-  it('delivery 教的值只有 steer / queue；不再教 next-turn / lane', () => {
+  it('delivery 教的值只有 steer / queue；不教 next-turn / lane', () => {
     for (const [file, src] of Object.entries(sources)) {
       for (const m of src.matchAll(/delivery[\\s]*[:=][\\s]*"([a-z-]+)"/g)) {
         expect(['steer', 'queue'], file + ': delivery=' + m[1]).toContain(m[1]);
@@ -58,7 +57,7 @@ describe('判定指令词形 ⊆ schema（cr-2032）', () => {
   });
 
   it('faceHasTool 点名的工具 ⊆ 判定者可达面（缺省面 ∪ 显式配置专用）', () => {
-    // notify 退出缺省面（cr-2032）但实现保留给显式配置——判定信按面里有才教
+    // notify 不在缺省面，但实现保留给显式配置——判定信按面里有才教
     const reachable = new Set([...DEFAULT_RECEPTION_TOOLS, 'notify']);
     const names = [...sources['service.ts'].matchAll(/faceHasTool\('([a-z_]+)'\)/g)].map((m) => m[1]);
     expect(names.length).toBeGreaterThan(0);

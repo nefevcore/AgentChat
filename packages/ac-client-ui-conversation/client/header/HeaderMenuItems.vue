@@ -1,12 +1,11 @@
 <!-- ============================================================
-  client/header/HeaderMenuItems.vue —— 会话头菜单项清单（cr-1869 并源）
+  client/header/HeaderMenuItems.vue —— 会话头菜单项清单
 
   窄屏溢出菜单（HeaderOverflowMenu——触发器锚定）与会话页右键菜单
   （ConversationContextMenu——指针锚定）内容同源：刷新 → 视图组（当前项打勾，
-  分组标题同组首项带名〔cr-1722 同规〕）→ 分隔 → conversation:header-menu
-  贡献的动作项。两处只有锚定方式不同、清单一份——动作项契约与归位见
-  headerMenu.ts。本件只渲染 + 转发（select / refresh / action），派发后的关层
-  由宿主负责。
+  分组标题同组首项带名）→ 分隔 → conversation:header-menu 贡献的动作项。
+  两处只有锚定方式不同、清单一份——动作项契约与归位见 headerMenu.ts。
+  本件只渲染 + 转发（select / refresh / action），派发后的关层由宿主负责。
 ============================================================ -->
 <script setup lang="ts">
 import { BusyRing, Icon } from '@agentchat/webui-kit';

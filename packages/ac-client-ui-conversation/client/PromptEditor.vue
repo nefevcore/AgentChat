@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /**
- * PromptEditor —— ChatInput 编辑面（tiptap v3 单层渲染，2026-09-21 转正）。
+ * PromptEditor —— ChatInput 编辑面（tiptap v3 单层渲染）。
  *
- * 动机：原路线 = 透明文字 textarea + 同度量 div 遮罩（.ta-highlight），
+ * 为什么不走透明文字 textarea + 同度量 div 遮罩（.ta-highlight）：
  * 两条排版管线（编辑控件 vs DOM 布局）存在引擎级残余错位（kerning/断行
  * 点/亚像素取整），只能逼近无法归零。本组件把文字与 token 药丸放进同一
  * 个 contenteditable DOM——错位在物理上不可能发生。
  *
- * 设计约束（与原 textarea 面对齐）：
+ * 设计约束（与字符串输入面对齐）：
  * - 文档模型 = 纯文本段落（Document/Paragraph/Text），send/draft 出口
- *   getText('\n') 与原 v-model 字符串逐字节一致——数据模型零改动；
+ *   getText('\n') 与 v-model 字符串逐字节一致——数据模型零改动；
  * - token 检测单源：mention.ts tokenizeMentionHighlights 原函数喂
  *   ProseMirror Decoration（token 均不跨行 → 按段落独立 tokenize 等价）；
  * - 键盘协议委托回 ChatInput.onKeydown（弹层导航/Enter 语义/忙态手势
@@ -19,8 +19,8 @@
  *   <pre> 原样）+ trimPastedText 收尾归一（去整段首尾空白），按 \n
  *   分段插入——不交给 PM 默认解析（空段/链接会失真）；
  *   内部回贴（data-pm-slice 开口标记）走段融合语义（replaceSelection
- *   原生融合开放段——段内局部剪切回贴不再裂段）；
- * - IME：PM 原生组合处理；组合期 onActivity 静默（等价原 isComposing 门）。
+ *   原生融合开放段——段内局部剪切回贴不裂段）；
+ * - IME：PM 原生组合处理；组合期 onActivity 静默（等价 isComposing 门）。
  * - 复制出口：clipboardTextSerializer 定制 text/plain = getText('\n')
  *   口径（PM 默认块分隔 "\n\n" 会把换行复制成空行）。
  *
@@ -156,10 +156,10 @@ const editor = useEditor({
     },
   },
   onUpdate({ editor: ed }) {
-    // IME 组合期不 emit（等价原 v-model 组合门），但标记 pending——短组合
+    // IME 组合期不 emit（等价 v-model 组合门），但标记 pending——短组合
     // （…… 直出标点类）定稿事务可在 compositionend 前被 MutationObserver flush
     // dispatch（composing 仍 true），若不补发，v-model 永久滞留旧值：界面有字、
-    // 数据层为空，发送按钮灰死（2026-09-21 …… 发不出根因）
+    // 数据层为空，发送按钮灰死
     if (ed.view.composing) { composeEmitPending = true; return; }
     composeEmitPending = false;
     emit('update:modelValue', ed.getText({ blockSeparator: '\n' }));
@@ -185,11 +185,11 @@ function withoutActivityEcho(fn: () => void): void {
 }
 
 /** 外部程序性改值（发送清空/草稿恢复/mention 替换）→ 回写编辑器。
- *  等值守门：用户输入 echo 回流的 modelValue 不再 setContent。 */
+ *  等值守门：用户输入 echo 回流的 modelValue 不 setContent。 */
 watch(() => props.modelValue, (v) => {
   const ed = editor.value;
   if (!ed || ed.isDestroyed) return;
-  // 程序性改写前先消费在途组合变异（cr-850）：组合中 DOM 变异未上账时 doc
+  // 程序性改写前先消费在途组合变异：组合中 DOM 变异未上账时 doc
   // 是旧的，守门比较与 setContent 都要基于真实现势；不 flush 则发送清空会与
   // 迟到定稿 emit 竞争，文本遗留在输入框（PM blur/contextmenu 同款语义）
   flushPendingDom();
@@ -299,7 +299,7 @@ function focus(): void {
   editor.value?.commands.focus();
 }
 
-/** 同步读取编辑器现势文本（发送路径专用，cr-850）：v-model 在 IME 组合期
+/** 同步读取编辑器现势文本（发送路径专用）：v-model 在 IME 组合期
  *  是滞后值（组合门拦 emit），发送直读 doc 前先 flush——把在途组合变异同步
  *  上账（PM contextmenu/blur 同款 forceFlush 语义），读到用户真实所见文本。
  *  同时作废 pending 补发：定稿文本经返回值交调用方消费，modelValue 随后由
@@ -321,7 +321,7 @@ function takeText(): string {
   return ed.getText({ blockSeparator: '\n' });
 }
 
-/** 发送出口同步清空（cr-867）：v-model 赋值 '' 空转（组合期滞后——旧值
+/** 发送出口同步清空：v-model 赋值 '' 空转（组合期滞后——旧值
  *  本就是 ''）时 watch 不触发、doc 不被清，文本遗留输入框；发送路径
  *  在赋值外显式清 doc 断根。含 takeText 同款作废（flush 后 doc 已上账，
  *  清空即终值；pending/迟到 emit 只会把旧文本写回已清空的输入框）。 */
@@ -363,6 +363,7 @@ defineExpose({ focus, caret, replaceRange, setCaret, takeText, clear });
   font-family: inherit;
   line-height: 1.5;
   /* 高度随内容动态变化：默认两行（3em）起步、10 行（15em）封顶，超出内滚；
+     min/max 用 em——行数语义随字号自动换算（contenteditable 无 rows 概念）；
      滚动条隐藏（经典滚动条占内容宽会改变换行点） */
   min-height: 3em;
   max-height: 15em;
@@ -374,10 +375,6 @@ defineExpose({ focus, caret, replaceRange, setCaret, takeText, clear });
   caret-color: var(--text-1);
 }
 
-/* 历史注记：窄屏（≤768px）曾有差异化规则——单行起步/3 行上限（cr-111）；
-   2026-10 起基础规则统一动态高度、窄屏不再差异化（媒体查询已移除）；
-   cr-850 起 min/max 由 px 改 em（默认两行起步/10 行封顶——行数语义随
-   字号自动换算，contenteditable 无 rows 概念）。 */
 
 .pe-wrap :deep(.pe-editor)::-webkit-scrollbar {
   display: none;

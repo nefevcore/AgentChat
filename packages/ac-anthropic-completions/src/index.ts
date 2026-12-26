@@ -1,12 +1,11 @@
 // ============================================================
 // ac-anthropic-completions —— Anthropic 原生 /v1/messages 纯库
 //
-// 【定位（llm-protocol-extensibility 备忘 cr-39 实施）】共享协议
-// 实现库，**不是 provider/插件行**：本包不注册任何 ctx.llm provider、
-// 零 cordis 依赖、不出现在 cordis.yml——provider 注册唯一入口是
-// ac-llm-pool（配置驱动 llmProviders 池，条目 protocol='anthropic'）。
-// 与 ac-openai-completions 同款纪律：返回形状与 ac-llm 的 LlmProvider
-// 结构化兼容（协议库负责把原生响应映射成中性分片）。
+// 共享协议实现库，**不是 provider/插件行**：本包不注册任何 ctx.llm
+// provider、零 cordis 依赖、不出现在 cordis.yml——provider 注册唯一入口
+// 是 ac-llm-pool（配置驱动 llmProviders 池，条目 protocol='anthropic'）。
+// 返回形状与 ac-llm 的 LlmProvider 结构化兼容（协议库负责把原生响应
+// 映射成中性分片），与 ac-openai-completions 同款纪律。
 //
 // 线格式（Anthropic Messages API）：
 //   · 鉴权头 x-api-key + anthropic-version: 2023-06-01（必需）；
@@ -17,7 +16,7 @@
 //   · assistant 历史消息的 tool_calls 与 user 的 tool 角色按 Anthropic
 //     形态互转（tool_use / tool_result content 块）；
 //   · user 消息 attachments 按视觉门控物化为原生块（image：base64 / url 源；
-//     document：仅 PDF；cr-1909）——骨架与 openai 库同源（materializeAttachments），
+//     document：仅 PDF）——骨架与 openai 库同源（materializeAttachments），
 //     未命中 / 未配置一律剥离（fail-closed 纯文本路径）。
 // ============================================================
 import { LlmHttpError, parseRetryAfter } from 'ac-error-core';
@@ -43,7 +42,7 @@ export interface AnthropicOptions {
   /** 注入 fetch（测试用）；缺省全局 fetch */
   fetchImpl?: typeof fetch;
   /**
-   * 鉴权头形态（cr-1910）：缺省 'x-api-key'（Anthropic 官方）；'authorization' =
+   * 鉴权头形态：缺省 'x-api-key'（Anthropic 官方）；'authorization' =
    * `Authorization: Bearer <key>`——Bearer-only 的 Anthropic 兼容网关（如 GLM
    * Coding Plan 的 /api/anthropic）对 x-api-key 回 401「未收到 Authorization」。
    * 池条目 authHeader 透传；值域窄（两值）——与 openai 库「任意头名 + 裸值」不同，
@@ -67,7 +66,7 @@ export type AnthropicMediaSource =
   | { type: 'url'; url: string };
 
 /**
- * attachments 物化产物块（cr-1909）：text（正文 / 占位 / 溢出行）、image、
+ * attachments 物化产物块：text（正文 / 占位 / 溢出行）、image、
  * document（仅 PDF）。tool_use / tool_result / thinking 块形态见 toAnthropicMessages。
  */
 export type AnthropicContentBlock =
@@ -103,10 +102,10 @@ export interface AnthropicChunk {
   delta: string;
   reasoning?: string;
   toolCalls?: AnthropicToolCallDelta[];
-  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason；cr-1619 改名） */
+  /** 步级停因（中性词——见 ac-llm LlmStreamChunk.stopReason） */
   stopReason?: string;
   usage?: AnthropicUsage;
-  /** 思考块签名（cr-98 回放；cr-440 形态校准）：signature_delta 增量累积、thinking 块收束时发射——重建历史 thinking 块必需 */
+  /** 思考块签名（signature_delta 增量累积、thinking 块收束时发射）——重建历史 thinking 块必需 */
   thinkingSignature?: string;
 }
 
@@ -143,7 +142,7 @@ export function mapFinishReason(stopReason: string | null | undefined): string |
 }
 
 /**
- * Anthropic usage → 中性（cr-440 语义校准）：官方 input_tokens 仅计非缓存
+ * Anthropic usage → 中性：官方 input_tokens 仅计非缓存
  * 输入，cache_read / cache_creation 是独立桶（与 OpenAI/DeepSeek 的
  * 「prompt 含缓存」口径不同）——中性 prompt = 三桶之和；cacheMiss =
  * prompt − cacheHit（含写入桶，openai 库同款推导）；total 官方无此字段，
@@ -188,7 +187,7 @@ export function toAnthropicMessages(messages: AnthropicMessage[]): { system?: st
       });
       continue;
     }
-    // thinking 回放（cr-98）：Anthropic 扩展思考 + 工具调用要求回传上一 turn
+    // thinking 回放：Anthropic 扩展思考 + 工具调用要求回传上一 turn
     // 的 thinking 块（含签名），否则 400。assistant 消息带 reasoning +
     // thinkingSignature 时原样重建。
     const sig = (m as { thinkingSignature?: unknown }).thinkingSignature;
@@ -233,10 +232,7 @@ function safeParseJson(raw: unknown): Record<string, unknown> {
   try { return JSON.parse(String(raw)) as Record<string, unknown>; } catch { return {}; }
 }
 
-/**
- * assistant 消息 → content 块序列：[thinking 块?] + text + tool_use…
- * （cr-440 并源：thinking 回放与普通 tool_calls 两分支的同构尾部）
- */
+/** assistant 消息 → content 块序列：[thinking 块?] + text + tool_use… */
 function assistantBlocks(m: AnthropicMessage, think?: { thinking: string; signature: string }): Array<Record<string, unknown>> {
   const blocks: Array<Record<string, unknown>> = [];
   if (think) blocks.push({ type: 'thinking', thinking: think.thinking, signature: think.signature });
@@ -253,8 +249,7 @@ function assistantBlocks(m: AnthropicMessage, think?: { thinking: string; signat
  * index 归属：Anthropic 事件带顶层 index（content block 序号）——映射器
  * 维护 block index → tool index 的指派（content_block_start 时登记）。
  * usage 分段合并：输入侧计数只在 message_start 报告，输出侧只在
- * message_delta——部分值缺省归 0，若 spread 覆盖会把输入侧清零（cr-440：
- * 此前无合并状态，消费方各自为政，真机 prompt 统计恒 0）。
+ * message_delta——部分值缺省归 0，若 spread 覆盖会把输入侧清零。
  */
 export function createAnthropicChunkMapper(): (json: unknown) => AnthropicChunk | null {
   const toolIndexByBlock = new Map<number, number>();
@@ -309,7 +304,7 @@ export function createAnthropicChunkMapper(): (json: unknown) => AnthropicChunk 
         }
         if (d?.type === 'thinking_delta') return { delta: '', reasoning: String(d.thinking ?? '') };
         if (d?.type === 'signature_delta') {
-          // 官方流式签名形态（cr-440 校准）：增量传输、按块累积，
+          // 官方流式签名形态：增量传输、按块累积，
           // content_block_stop 只收束不携带载荷
           if (thinkingBlocks.has(blockIndex)) {
             sigBufByBlock.set(blockIndex, (sigBufByBlock.get(blockIndex) ?? '') + String(d.signature ?? ''));
@@ -326,7 +321,7 @@ export function createAnthropicChunkMapper(): (json: unknown) => AnthropicChunk 
       }
       case 'message_delta': {
         // 真实线格式：stop_reason 在事件顶层 delta 子对象、usage 在事件
-        // 顶层（官方 SDK 事件形态）；兼容 message.stop_reason 旧读法
+        // 顶层（官方 SDK 事件形态）；亦兼容 message.stop_reason 形态
         const d = e.delta as { stop_reason?: unknown } | undefined;
         const stopReason = mapFinishReason((d?.stop_reason ?? e.message?.stop_reason) as string | undefined);
         const usage = mergeUsage(e.usage ?? e.message?.usage);
@@ -351,7 +346,7 @@ export function createAnthropicChunkMapper(): (json: unknown) => AnthropicChunk 
   };
 }
 
-/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头；cr-98） */
+/** HTTP 错误响应 → LlmHttpError（读 body 文案 + Retry-After 头） */
 async function httpError(response: Response): Promise<LlmHttpError> {
   const text = await response.text().catch(() => '');
   return new LlmHttpError(response.status, `LLM HTTP ${response.status}: ${text.slice(0, 500)}`, parseRetryAfter(response.headers.get('retry-after')));
@@ -388,7 +383,7 @@ function dataUrlOf(url: string): { mediaType: string; data: string } | undefined
  *   · file → 仅 PDF 有原生 document 块（url 源按扩展名判、data: 源按
  *     mediaType 判）；其余类型 → 不支持占位；
  *   · video → Anthropic 无视频输入面 → 不支持占位。
- * 取不到数据 → 不可用占位（cr-1470 文案与 openai 库同源）。
+ * 取不到数据 → 不可用占位（文案与 openai 库同源）。
  */
 function toAnthropicBlock(a: CompletionsAttachment, data: string | undefined): AnthropicContentBlock {
   const name = a.filename ?? a.ref;
@@ -427,8 +422,8 @@ export class AnthropicCompletions {
   private readonly authHeader: AnthropicOptions['authHeader'];
   private readonly controllers = new Set<AbortController>();
   /**
-   * 已知会触发 provider 拒绝（400）的媒体引用（cr-1472，ac-openai-completions
-   * 同款）：带媒体请求 400 后降级重试成功即坐实成因——后续轮次直接跳过。实例级。
+   * 已知会触发 provider 拒绝（400）的媒体引用（ac-openai-completions 同款）：
+   * 带媒体请求 400 后降级重试成功即坐实成因——后续轮次直接跳过。实例级。
    */
   private readonly badMediaRefs = new Set<string>();
   private closed = false;
@@ -455,8 +450,8 @@ export class AnthropicCompletions {
     const { max_tokens, temperature, top_p, stop, tools, messages, ...rest } = restStripped as Record<string, unknown>;
     const anthropicTools = toAnthropicTools(tools);
     // 请求体按需构建：attachments 物化/剥离在构建内完成（attachments 键绝不进
-    // body——Anthropic 拒未知字段）；cr-1472 媒体降级重试需二次物化（重试轮同
-    // 引用已被标记为坏引用 → 走「已跳过」占位）
+    // body——Anthropic 拒未知字段）；媒体降级重试需二次物化（重试轮同引用已被
+    // 标记为坏引用 → 走「已跳过」占位）
     const mediaRefs: string[] = [];
     const buildBody = async (): Promise<Record<string, unknown>> => ({
       model,
@@ -502,7 +497,7 @@ export class AnthropicCompletions {
     try {
       armProgressTimeout();
       let response = await doFetch(await buildBody());
-      // 媒体降级自愈（cr-1472，ac-openai-completions 同款）：带媒体的请求被 400 =
+      // 媒体降级自愈（ac-openai-completions 同款）：带媒体的请求被 400 =
       // 「这张图这轮发不出去」的强信号——就此抛出则坏引用留在账本、每轮回放重发，
       // 会话永久无法完成请求。剔除媒体重发一次：成功即坐实 ref 为成因 → 记入
       // badMediaRefs（后续轮次直接跳过）；仍失败则撤回标记（媒体非成因）并如实抛
@@ -538,7 +533,7 @@ export class AnthropicCompletions {
 
   /**
    * attachments 物化/剥离（委托协议无关骨架 materializeAttachments——门控、
-   * 剥离、cr-1472 坏引用、50 上限、cr-98 字节封顶同源；块形状 = Anthropic 原生
+   * 剥离、坏引用、50 上限、字节封顶同源；块形状 = Anthropic 原生
    * image / document / text 占位，见 toAnthropicBlock）
    */
   private materializeMessages(
@@ -559,9 +554,8 @@ export class AnthropicCompletions {
 
   /**
    * GET /v1/models 模型发现（Anthropic 原生清单端点；部分账号需在端点
-
-   * 设置中显式启用）。返回条目 { id }（字典序）——端点不暴露上下文窗口
-   * （cr-1881），contextWindow 不带。
+   * 设置中显式启用）。返回条目 { id }（字典序）——端点不暴露上下文窗口，
+   * contextWindow 不带。
    */
   async listModels(params: { api_key?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<LlmModelEntry[]> {
     if (this.closed) throw new Error('AnthropicCompletions 已 close');
@@ -582,14 +576,14 @@ export class AnthropicCompletions {
   }
 
   /**
-   * 视觉能力探测（ac-llm LlmProvider.probeVision 可选能力；cr-1910）：非流式
+   * 视觉能力探测（ac-llm LlmProvider.probeVision 可选能力）：非流式
    * 最小请求（1×1 PNG image 块〔与 openai 库同一张探测图〕+ "1"，max_tokens=1），
    * 按状态三态：2xx → true；400 → false（拒图 = 文本模型）；其余 / 网络异常 →
    * undefined（凭据错 / 限流 / 故障不可归因于「不支持图片」，不猜）。
-   * 不经 stream()——探测不该触发 cr-1472 媒体自愈（400 在此是结论不是故障）。
-   * 已知边界（cr-1910 真机）：部分 Anthropic 兼容网关对文本模型静默吞掉 image 块
-   * 回 200（GLM /api/anthropic 对 glm-4.5 / glm-5.2 回 200，而同网关 openai
-   * 协议回 400「取值范围 ['text']」）——此类网关上探测恒 true，结论不可信；
+   * 不经 stream()——探测不该触发媒体自愈（400 在此是结论不是故障）。
+   * 已知边界：部分 Anthropic 兼容网关对文本模型静默吞掉 image 块回 200
+   * （GLM /api/anthropic 对 glm-4.5 / glm-5.2 回 200，而同网关 openai 协议回
+   * 400「取值范围 ['text']」）——此类网关上探测恒 true，结论不可信；
    * 用户可在池里手改 vision 标志纠偏。
    */
   async probeVision(

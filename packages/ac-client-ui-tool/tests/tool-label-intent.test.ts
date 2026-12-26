@@ -1,13 +1,13 @@
 // ============================================================
 // ac-client-ui-tool/tests/tool-label-intent.test.ts —— 工具卡 Label 意图优先
-//   cr-2053：browser / computer 带 description（模型给用户看的一句话意图）
-//   时卡头优先显示意图（与 bash / job / run_code 的 description 同语义）；
-//   无意图时回落原摘要（steps[N] / action url；computer 的 action[ · text]）。
+//   browser / computer 带 description（模型给用户看的一句话意图）时卡头
+//   优先显示意图（与 bash / job / run_code 的 description 同语义）；
+//   无意图时回落参数摘要（steps[N] / action url；computer 的 action[ · text]）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { toolDisplayLabel } from '../client/toolLabel.ts';
 
-describe('cr-2053 toolDisplayLabel · browser / computer description 意图优先', () => {
+describe('toolDisplayLabel · browser / computer description 意图优先', () => {
   it('browser：description 优先；空白意图视同无；回落 steps[N] / action url', () => {
     expect(toolDisplayLabel('browser', 'browser', { action: 'steps', steps: [{ action: 'open' }, { action: 'click' }], description: '登录后台并导出报表' }))
       .toBe('浏览器 · 登录后台并导出报表');

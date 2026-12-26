@@ -16,7 +16,7 @@ export type ComposeEffort = '' | 'low' | 'high' | 'max';
 export type ComposeToolMode = '' | 'tc-base' | 'tc-programmatic' | 'tc-none';
 /** 浏览器档（实验性钮词汇；''=跟随 Agent tags browser-tier 抉择组） */
 export type ComposeBrowserTier = '' | 'observe' | 'manipulate' | 'inject' | 'disabled';
-/** 工具审批（会话键 approval 词汇，cr-1692；''=跟随——不落会话键，审批落
+/** 工具审批（会话键 approval 词汇；''=跟随——不落会话键，审批落
  *  模式 / Agent 审批设置 > 实例级缺省 > 每次询问链） */
 export type ComposeApproval = '' | 'allow-sandbox' | 'allow-full' | 'ask' | 'deny';
 
@@ -105,7 +105,7 @@ export const BROWSER_TIER_OPTIONS: ReadonlyArray<ComposeOption<ComposeBrowserTie
   },
 ];
 
-/** 工具审批选项（cr-1692 新会话初值——设置「默认会话设置」节 + sessionDefaults
+/** 工具审批选项（新会话初值——设置「默认会话设置」节 + sessionDefaults
  *  读侧词表）。非空词与会话键 approval 的 enum 同序（ac-conv-settings
  *  BUILTIN_KEYS，有对账测试）；输入栏实验性菜单的档位文案走服务端键目录，
  *  不用本表。 */

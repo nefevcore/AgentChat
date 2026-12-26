@@ -1,14 +1,14 @@
 // ============================================================
-// ac-inbound-row/tests/text.test.ts —— cr-1461 入站表情规范化
+// ac-inbound-row/tests/text.test.ts —— 入站表情规范化
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { normalizeInboundText } from '../src/text.ts';
 
 const extOf = (name: string): string => Buffer.from(JSON.stringify({ text: name }), 'utf8').toString('base64');
 
-describe('cr-1461 入站表情规范化', () => {
+describe('入站表情规范化', () => {
   it('真机采样复现：[摆烂] / [笔芯] 正确解码', () => {
-    // 原始样本来自 2026-11-29 判定卷（faceType=4 + ext）
+    // 原始样本来自判定卷（faceType=4 + ext）
     const raw1 = '<faceType=4,faceId="",ext="eyJ0ZXh0IjoiW+aRhueDgl0ifQ==">';
     expect(normalizeInboundText(raw1).text).toBe('[表情:摆烂]');
     const raw2 = '<faceType=4,faceId="",ext="eyJ0ZXh0IjoiW+eslOiKr10ifQ==">';

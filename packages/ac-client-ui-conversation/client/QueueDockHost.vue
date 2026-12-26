@@ -1,13 +1,12 @@
 <!-- QueueDockHost.vue —— 排队 dock 贡献容器（conversation:dock-widget entry 'queue'）
-  M28 §4.2（注记 0b）：排队状态从视图本地 composable 迁 store 座位
-  实例轴——per-conversation 实例（slots.acquireStore × scopeKey=conversationId，
-  引用归零即 dispose 退订）；本容器 = 贡献半边（data props = 席位 owner
-  透传的会话归属），ConversationView = 另一取用方（ChatInput 计数/整队列插话），
-  同轴同实例。QueueDock 保持纯展示；行级动作（steer 补气泡 / remove 回退
-  排队登记）在此编排——与旧内联实现同款语义。 -->
+  排队状态住 store 座位实例轴——per-conversation 实例（slots.acquireStore ×
+  scopeKey=conversationId，引用归零即 dispose 退订）；本容器 = 贡献半边
+  （data props = 席位 owner 透传的会话归属），ConversationView = 另一取用方
+  （ChatInput 计数/整队列插话），同轴同实例。QueueDock 保持纯展示；行级动作
+  （steer 补气泡 / remove 回退排队登记）在此编排。 -->
 <script setup lang="ts">
 import { computed, watch } from 'vue';
-import { isPairKey } from 'ac-conv-keys'; // 键词法单源（cr-1238 B4）
+import { isPairKey } from 'ac-conv-keys'; // 键词法单源
 import { useChatStore } from './chatStore.ts';
 import { useFeedStore } from './feedStore.ts';
 import QueueDock from './QueueDock.vue';
@@ -22,7 +21,7 @@ const props = defineProps<{
 const chatStore = useChatStore();
 const feed = useFeedStore();
 
-/** 当前会话的轴上实例（useQueueSeat 并源接线——与 ConversationView 同轴同实例） */
+/** 当前会话的轴上实例（useQueueSeat 接线——与 ConversationView 同轴同实例） */
 const store = useQueueSeat(
   () => props.data.conversationId ?? null,
   () => props.data.agentId ?? null,
@@ -32,10 +31,10 @@ const store = useQueueSeat(
 const dialogId = computed(() => {
   const conv = props.data.conversationId;
   if (!conv) return null;
-  return isPairKey(conv) ? directDialog(props.data.agentId ?? '') : singleDialog(conv); // cr-1238 B4
+  return isPairKey(conv) ? directDialog(props.data.agentId ?? '') : singleDialog(conv);
 });
 
-// busy→false（run 收束）= 排队面权威快照对账点（cr-1345）：消费/清队的
+// busy→false（run 收束）= 排队面权威快照对账点：消费/清队的
 // queue-changed 帧若在 WS 断连窗口丢失，帧唯一增量推送面断档——此处补拉
 // 一次权威快照，堵「消息进队后页面重连 dock 恒陈旧/恒空」
 watch(() => chatStore.contextBusy, (now, prev) => {
@@ -53,7 +52,7 @@ async function steerQueuedItem(item: QueuedMessage) {
 async function removeQueuedItem(id: string) {
   const s = store.value;
   if (!s) return;
-  // 条目删除 = 消费回显不再到来——回退排队发送登记（防同文后续回显
+  // 条目删除后消费回显不会到来——回退排队发送登记（防同文后续回显
   // 经登记命中误补重复气泡）
   const item = s.items.value.find((q) => q.id === id);
   if (item && dialogId.value) {
