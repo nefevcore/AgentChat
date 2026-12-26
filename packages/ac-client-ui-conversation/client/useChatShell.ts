@@ -346,10 +346,18 @@ export function useChatShell(opts: ChatShellOptions) {
   // 组件卸载/作用域销毁：停掉跟随循环（rAF 不再触达已卸载容器）
   onScopeDispose(stopFollow);
 
+  /** 程序写 scrollTop（带对账记账——cr-2052 上翻前插锚定用：回声不参与方向
+   *  判定、不误触顶部阈值回调）。容器缺席 no-op。 */
+  function programScrollTop(y: number): void {
+    const el = opts.container.value;
+    if (el) writeScrollTop(el, y);
+  }
+
   return {
     isUserScrolledUp,
     scrollToBottom,
     reset,
     onScroll,
+    writeScrollTop: programScrollTop,
   };
 }

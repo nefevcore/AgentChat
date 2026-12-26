@@ -11,6 +11,7 @@ import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { formatRelativeTime, eventLineExpandable } from './format.ts';
 import { BusyRing, Icon, Modal, Tooltip } from '@agentchat/webui-kit';
 import { useChatShell, type ScrollMode } from './useChatShell.ts';
+import { holdPrependAnchor, type PrependAnchorHold } from './prependAnchor.ts';
 import { scheduleFrame } from './frameScheduler.ts';
 import type { DisplayItem } from './types.ts';
 import TurnDisplayItem from './Message/TurnDisplayItem.vue';
@@ -91,6 +92,22 @@ const shell = useChatShell({
 });
 const isUserScrolledUp = computed(() => shell.isUserScrolledUp.value);
 
+// ── 上翻前插锚（cr-2052）：续拉 / 补挂把条目前插到内容顶部时，按「首个可见
+// 条目」的视口偏移校正 scrollTop（高度差补偿会把指示器 / content-visibility
+// 占位展开等非前插增长全算成补偿——机制与实测见 prependAnchor.ts）。同一
+// 时刻只持有一个锚：新持即释放旧的；会话切换 / reveal 定位 / 卸载即释放。──
+let anchorHold: PrependAnchorHold | null = null;
+function holdAnchor(): PrependAnchorHold | null {
+  anchorHold?.release();
+  const box = messagesContainer.value;
+  anchorHold = box ? holdPrependAnchor(box, shell.writeScrollTop) : null;
+  return anchorHold;
+}
+function releaseAnchor(): void {
+  anchorHold?.release();
+  anchorHold = null;
+}
+
 // ── 窗口化挂载（2026-01-00 首载分帧引入；2026-09-24 收口为「首载窗口 + 上翻分帧」）──
 // 背景：历史首载时页内全部 thinking/正文/工具输出在同一次 Vue flush 里同步跑
 // markdown-it + highlight.js（基准实测重页 ~60ms 主线程阻塞；大会话 800+ 条
@@ -133,13 +150,15 @@ function scheduleRefill() {
     const keepBottom = !shell.isUserScrolledUp.value;
     const prevHeight = box?.scrollHeight ?? 0;
     const prevTop = box?.scrollTop ?? 0;
+    // 上翻态：补挂前持锚（锚缺席——无可见条目——回落高度差）
+    const hold = keepBottom ? null : holdAnchor();
     renderFrom.value = Math.max(0, renderFrom.value - REFILL_BATCH);
     void nextTick(() => {
       const el = messagesContainer.value;
       if (el) {
-        el.scrollTop = keepBottom
-          ? el.scrollHeight - el.clientHeight          // 贴底：视口静止
-          : prevTop + (el.scrollHeight - prevHeight);  // 上翻：保持距顶偏移
+        if (keepBottom) el.scrollTop = el.scrollHeight - el.clientHeight; // 贴底：视口静止
+        else if (hold) hold.settle();                                    // 上翻：锚点原位
+        else el.scrollTop = prevTop + (el.scrollHeight - prevHeight);
       }
       scheduleRefill();
     });
@@ -192,13 +211,14 @@ watch(() => shell.isUserScrolledUp.value, (up) => {
   scheduleRefill();
 });
 
-onBeforeUnmount(clearRefill);
+onBeforeUnmount(() => { clearRefill(); releaseAnchor(); });
 
 /** 滚动定位到指定条目（视图停靠原位复位——viewParking；机制立于 cr-230）：
  *  按 item key 找 DOM 锚。窗口化挂载（renderFrom > 0 = 更旧条目未挂）时先
  *  全量挂载再定位——目标可能在窗口外，须 await nextTick 等 v-if 重渲染。
  *  锚缺席（条目已不在 items）→ false，调用方静默。 */
 async function reveal(key: string): Promise<boolean> {
+  releaseAnchor(); // 显式定位优先于锚定（全量挂载会整体重排）
   if (renderFrom.value !== 0) {
     clearRefill();
     renderFrom.value = 0; // 定位优先于分帧性能（一次性全挂）
@@ -214,9 +234,11 @@ async function reveal(key: string): Promise<boolean> {
 
 defineExpose({
   scrollToBottom: (mode?: ScrollMode) => shell.scrollToBottom(mode),
-  reset: () => shell.reset(),
+  reset: () => { releaseAnchor(); shell.reset(); },
   container: () => messagesContainer.value,
   reveal,
+  /** 上翻前插持锚（cr-2052）：续拉落地前调用，nextTick 后 settle；锚缺席 null */
+  anchorPrepend: holdAnchor,
 });
 </script>
 
@@ -238,12 +260,6 @@ defineExpose({
             <Icon name="message-square" :size="48" class="empty-state-icon" />
             <p>{{ emptyText }}</p>
           </template>
-        </div>
-
-        <!-- 加载更多历史消息指示器（空态时由上方加载占位承担） -->
-        <div v-if="messageCount > 0 && loading" class="history-loading">
-          <BusyRing :size="16" />
-          <span class="history-loading-text">加载历史消息中…</span>
         </div>
 
         <template v-for="(item, idx) in items" :key="item.key ?? `${item.type}-${idx}`">
@@ -325,6 +341,14 @@ defineExpose({
           :style="{ height: `calc(${bottomTail}px + var(--composer-extra, 0px))` }"
         />
       </div>
+    </div>
+
+    <!-- 顶部加载指示（cr-2052）：浮层，不进滚动内容——在流内会随出现 / 落地
+         消失各推内容一次（~53px），且污染续拉落地时刻的补偿测量。空态时由
+         容器内的加载占位承担（避免双重提示）。 -->
+    <div v-if="messageCount > 0 && loading" class="history-loading" role="status">
+      <BusyRing :size="16" />
+      <span class="history-loading-text">加载历史消息中…</span>
     </div>
 
     <!-- 定位锚与 Tooltip 分层（2026-10-04 cr-222）：kit Tooltip 根 span 是
@@ -434,7 +458,15 @@ defineExpose({
   padding-left: 42px;
 }
 
-.history-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; color: var(--text-3); font-size: var(--fs-md); }
+/* 顶部加载指示浮层（cr-2052）：贴可视区顶缘居中的胶囊——盖在首条可见内容上，
+   实底 + 阴影保证可读；z 低于回到底部按钮锚（50） */
+.history-loading {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 8px; padding: 4px 12px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: var(--bg-base); color: var(--text-3); font-size: var(--fs-md);
+  box-shadow: var(--shadow-pop); pointer-events: none;
+}
 /* 空态加载占位（kit BusyRing 居中大号；对齐空态 svg 的 margin-bottom） */
 .empty-state-spinner { margin-bottom: 12px; }
 .history-loading-text { user-select: none; }

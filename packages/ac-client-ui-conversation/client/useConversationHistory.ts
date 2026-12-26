@@ -16,6 +16,7 @@ import { useFeedStore } from './feedStore.ts';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import { parkView, takeParkedView, clearParkedView, captureViewAnchor } from './viewParking.ts';
 import { TOP_THRESHOLD, type ScrollMode } from './useChatShell.ts';
+import type { PrependAnchorHold } from './prependAnchor.ts';
 import type { ConversationViewProps, ConversationIdentity } from './useConversationIdentity.ts';
 
 /** TranscriptList expose 面的结构化声明（.ts 不导 .vue 组件类型）
@@ -29,6 +30,9 @@ export interface TranscriptListHandle {
   container(): HTMLElement | undefined;
   /** 定位到指定 item key（视图停靠原位复位——viewParking）；锚缺席返回 false */
   reveal(key: string): Promise<boolean>;
+  /** 上翻前插持锚（cr-2052）：续拉发出前调用，落地 nextTick 后 settle——按首个
+   *  可见条目原位校正；锚缺席（无可见条目）null，调用方回落高度差补偿 */
+  anchorPrepend(): PrependAnchorHold | null;
 }
 
 export function useConversationHistory(opts: {
@@ -60,7 +64,10 @@ export function useConversationHistory(opts: {
    * 切换重新判定）。 */
   const restoredFor = ref<string | null>(null);
 
-  /** direct：触发加载更多历史并保持滚动位置（新消息插入顶部，scrollTop 同步下移） */
+  /** direct：触发加载更多历史并保持滚动位置（新消息插入顶部，视口原位）。
+   *  原位校正走前插锚（cr-2052：首个可见条目 + 沉降窗——高度差补偿把指示器 /
+   *  content-visibility 占位展开等非前插增长全算成补偿，视口被推离锚点千余
+   *  像素，见 prependAnchor.ts）；锚缺席回落高度差。 */
   async function triggerLoadMore() {
     if (isGroup.value || isPair.value) return; // 群/pair 走前插路径
     if (isLoadingMore.value) return;
@@ -69,10 +76,12 @@ export function useConversationHistory(opts: {
     isLoadingMore.value = true;
     const container = transcript.value?.container();
     if (!container) { isLoadingMore.value = false; return; }
+    const hold = transcript.value?.anchorPrepend() ?? null;
     const prevScrollTop = container.scrollTop;
     const prevScrollHeight = container.scrollHeight;
     // 身份守卫：await 期间切换会话（同一 DOM 容器复用）时，迟到恢复不得
-    // 按新会话的内容计算滚动补偿（高度差会把无关变化当作"新插入历史"）
+    // 按新会话的内容校正（锚已随切换 reset 释放；高度差会把无关变化当作
+    // "新插入历史"）
     const dialogAtStart = dialogId.value;
 
     chatStore.loadMoreHistory();
@@ -80,9 +89,9 @@ export function useConversationHistory(opts: {
     await nextTick();
 
     if (dialogId.value === dialogAtStart) {
-      const addedHeight = container.scrollHeight - prevScrollHeight;
-      container.scrollTop = prevScrollTop + addedHeight;
-    }
+      if (hold) hold.settle();
+      else container.scrollTop = prevScrollTop + (container.scrollHeight - prevScrollHeight);
+    } else hold?.release();
     isLoadingMore.value = false;
 
     // 内容仍不足一屏且还有更多 → 继续续拉
@@ -116,13 +125,16 @@ export function useConversationHistory(opts: {
     isLoadingMore.value = true;
     try {
       const container = transcript.value?.container();
+      // cr-2052：原位校正走前插锚（锚缺席回落高度差）
+      const hold = transcript.value?.anchorPrepend() ?? null;
       const prevHeight = container ? container.scrollHeight : 0;
       const older = await feed.loadOlderGroupHistory(dialogId.value, props.group.group_id);
       if (older && older.length > 0) {
         nextTick(() => {
-          if (container) container.scrollTop = container.scrollHeight - prevHeight;
+          if (hold) hold.settle();
+          else if (container) container.scrollTop = container.scrollHeight - prevHeight;
         });
-      }
+      } else hold?.release();
     } finally {
       isLoadingMore.value = false;
     }
@@ -136,15 +148,18 @@ export function useConversationHistory(opts: {
     isLoadingMore.value = true;
     try {
       const container = transcript.value?.container();
+      // cr-2052：原位校正走前插锚（锚缺席回落高度差）
+      const hold = transcript.value?.anchorPrepend() ?? null;
       const prevHeight = container ? container.scrollHeight : 0;
       const a = props.a!;
       // cr-1328 P4a：群下钻（a = gid）上翻同传原序键
       const older = await feed.loadOlderPairHistory(dialogId.value, a, props.b!, isGroupKey(a) ? a + '~' + props.b! : undefined);
       if (older && older.length > 0) {
         nextTick(() => {
-          if (container) container.scrollTop = container.scrollHeight - prevHeight;
+          if (hold) hold.settle();
+          else if (container) container.scrollTop = container.scrollHeight - prevHeight;
         });
-      }
+      } else hold?.release();
     } finally {
       isLoadingMore.value = false;
     }

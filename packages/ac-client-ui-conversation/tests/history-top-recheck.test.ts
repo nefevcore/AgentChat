@@ -89,6 +89,7 @@ async function mountView(rpc: Rpc) {
     scrollToBottom: () => { geo.scrollTop = SCROLL_HEIGHT - CLIENT_HEIGHT; },
     reset: () => {},
     reveal: async () => false,
+    anchorPrepend: () => null,
   });
   const identity = {
     dialogId: computed(() => (activeAgentId.value ? directDialog(activeAgentId.value) : null)),

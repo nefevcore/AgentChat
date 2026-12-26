@@ -85,6 +85,7 @@ async function mountView(rpc: Rpc, form: Form) {
     scrollToBottom: () => { geo.scrollTop = BOTTOM; },
     reset: () => {},
     reveal: async () => false,
+    anchorPrepend: () => null,
   });
   const id = form === 'pair' ? pairDialog('alpha', 'beta') : form === 'group' ? groupDialog('g1') : directDialog('alpha');
   const identity = {
