@@ -1,6 +1,6 @@
 {
- "scannedHead": "062d61ab9ecc05f06fa32734cf7f0bd450fc73d3",
- "generatedAt": "2026-12-26T01:35:18.938Z",
+ "scannedHead": "5c16fbf1c92be0ba6f881bd7ac78de6afba11b13",
+ "generatedAt": "2026-12-26T02:57:43.703Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15593,6 +15593,23 @@
     "sha": "711fe84da301a8d521810663dd62bc63e0189862",
     "date": "2026-12-26",
     "subject": "fix(webui,session): cr-2028 上下文占用仪表压缩后下一 run 读数虚高根修——宿主 usage.report 受理面透传步级 prompt（cr-1838 漏改适配器：usage-step 帧从未到场、走势回落恒取上一 run 末点）+ P+delta 锚跨代守卫按 run 的 LLM 首调判（run 内自主压缩后末步 prompt 仍是旧代全量）；+3 用例"
+   },
+   {
+    "sha": "6c85e117c01ae3861e8877328ad6027769751264",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2028）"
+   }
+  ],
+  "2029": [
+   {
+    "sha": "5c16fbf1c92be0ba6f881bd7ac78de6afba11b13",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2029"
+   },
+   {
+    "sha": "8186138a1f209899f00650503ef22fb471584c3b",
+    "date": "2026-12-26",
+    "subject": "fix(run-code): cr-2029 vars 作用域对象——闭包第三参固定注入 vars（vars.<键> ≡ 裸名、vars[name] 动态取值；freeze 副本 + 仅 set 拦截 Proxy，写入抛错；不做抛错型 get——JSON.stringify 探 toJSON / String 探 toString 会被误伤，未知键按 JS 常规 undefined），isVarsKeySafe 禁 vars 作键名（与 tools/lib 同槽互斥），指引与 schema 描述补「vars 对象本身在作用域内（只读）」，tool-catalog 重生成。动机：账本跨 5 个 Agent 8 例 vars is not defined（整理轮 session_digest({ text: vars.x }) ×3、designer vars.m1、vars[o] 动态取值），裸名形态下整程序重发且按名取值做不到。验证：定向 vitest 两包全过（cr1670-vars +5 经真实 worker）；typecheck / check:deps / eslint 零错；test:unit 679/680 文件（唯一红 e2e-v3 行数锚点并行抖动，隔离复跑绿）；restart_shell 后新壳直调冒烟过。详情 cr/logs/cr-2029.md"
    }
   ]
  }
