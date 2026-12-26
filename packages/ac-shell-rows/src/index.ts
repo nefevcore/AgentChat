@@ -36,7 +36,6 @@ import * as submitRow from 'ac-submit'; // 投递槽载体（能力行，ac.rows
 import * as helpRow from 'ac-help'; // 按需披露（能力行——投影轴的槽，cr-1934 自 ac-tools 骨架行迁出）
 import * as invokeRow from 'ac-invoke'; // 渐进调用（能力行——渐进暴露轴的执行通道，cr-1951）
 import { makeHostFaceToolsRow } from 'ac-host-face-client'; // 宿主契约代理工具能力行（cr-1934，同包管道行的配套能力行）
-import * as artifactsRow from 'ac-artifacts';
 import * as memoryRow from 'ac-memory';
 import * as skillRow from 'ac-skill';
 import * as goalRow from 'ac-goal';
@@ -88,7 +87,6 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   'help': helpRow as unknown as Plugin, // 能力行（cr-1934）：discover tc-base only；在场 ⇔ 其他工具描述可压缩（disclosureFor）
   'invoke': invokeRow as unknown as Plugin, // 能力行（cr-1951）：discover tc-base only；在场 ⇔ run 事实进面的载体拆延迟面经它可达
   'host-face-tools': makeHostFaceToolsRow(), // 能力行（cr-1934）：宿主契约代理工具，经 ctx.hostFace 管道注册
-  'artifacts': artifactsRow as unknown as Plugin,
   'memory': memoryRow as unknown as Plugin,
   'skill': skillRow as unknown as Plugin,
   'goal': goalRow as unknown as Plugin,

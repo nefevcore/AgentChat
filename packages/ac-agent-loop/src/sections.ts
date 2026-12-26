@@ -53,7 +53,6 @@ export const SECTION_ORDER = {
   GUIDELINES_RESTART: 312, // 指引：安全重启（cr-1992：restart_shell / restart_host 判据与时序，ac-shell-rows restart 行）
   GUIDELINES_JOBS: 320, // 指引：后台任务
   GUIDELINES_WEB: 330, // 指引：网络结果防注入
-  GUIDELINES_ARTIFACTS: 340, // 指引：产出物引用
   GUIDELINES_COLLAB: 350, // 指引：多Agent协作 + 群聊协作
   GROUP_CONTRACT: 355, // 群聊行为契约（cr-944 P3：纯行为规则静态化——群身份单源 CONVERSATION）
   DIRECT_IM_CONTRACT: 356, // 1v1 直答 IM 契约（cr-1327 dual-view P3：send_agent(user) 主动通报教育——双轨并存）

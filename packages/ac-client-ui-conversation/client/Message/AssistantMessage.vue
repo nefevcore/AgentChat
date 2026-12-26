@@ -266,9 +266,8 @@ const messageRoot = ref<HTMLElement | null>(null);
 function handleMarkdownClick(e: Event) {
     const target = e.target as HTMLElement;
 
-    // 文件路径链接点击（正则匹配的路径 + <file> 标签）
-    const fileLink = target.closest('.file-path-link') as HTMLElement | null
-        || target.closest('.file-tag') as HTMLElement | null;
+    // 文件路径链接点击（正则匹配的路径）
+    const fileLink = target.closest('.file-path-link') as HTMLElement | null;
     if (fileLink) {
         const path = fileLink.dataset.filePath;
         if (path) {
@@ -630,9 +629,10 @@ onBeforeUnmount(() => {
     color: var(--err);
 }
 
-/* ===== 文件路径链接 + <file> 标签（同一链接形态，cr-1985 合一） ===== */
-:deep(.file-path-link),
-:deep(.file-tag) {
+/* ===== 文件路径链接 ===== */
+:deep(.file-path-link) {
+    padding: 1px 6px;
+    font-family: var(--font-mono);
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -646,16 +646,7 @@ onBeforeUnmount(() => {
     transition: all 0.15s ease;
     word-break: break-all;
 }
-/* 两者仅差：路径链接 mono 字体 + 紧内距；<file> 标签随正文字体、留图标位 */
-:deep(.file-path-link) {
-    padding: 1px 6px;
-    font-family: var(--font-mono);
-}
-:deep(.file-tag) {
-    padding: 1px 8px;
-}
-:deep(.file-path-link):hover,
-:deep(.file-tag):hover {
+:deep(.file-path-link):hover {
     background: var(--primary-light);
     border-color: var(--primary);
     color: var(--primary-strong);

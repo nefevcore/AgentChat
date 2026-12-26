@@ -36,7 +36,7 @@ export const CATEGORY_ICONS: Record<RowCategory, string> = {
 };
 
 const CATEGORY_OF: Record<string, RowCategory> = {
-  artifacts: 'orch', 'ask-questions': 'collab', 'auto-title': 'orch', bench: 'dev',
+  'ask-questions': 'collab', 'auto-title': 'orch', bench: 'dev',
   browser: 'web', 'fs-search': 'tools', 'fs-tools': 'tools', goal: 'personal',
   'harness-tools': 'dev', math: 'tools', mcp: 'integ',
   memory: 'personal', 'messaging-tools': 'collab', 'plugin-dev': 'dev', restart: 'dev',

@@ -25,6 +25,10 @@
 > ac-shell-conversation，正文 = 工作目录 / Agent 私有工作区 / 路径穿透白名单，工作区事实源
 > ctx.workspace 垫片 use-time 软取；挂载变化由 ④ 通知升 ③ 重算并补发 #5 句）；GUIDELINES_ARTIFACTS
 > 补图片内嵌展示引导（markdown 图片语法 + 前端路径词表）。
+>
+> cr-2030 增补（2026-12-26）：ac-artifacts 退役删除——GUIDELINES_ARTIFACTS 段随包撤（用户裁决：
+> 骨架 / 三模板 / 具名 Agent 菜单从未装它，事实上从未进入真实 run；业界 harness 普遍由宿主从工具
+> 调用派生产出物而非提示规则）；WebUI <file path> 标签渲染器（useMarkdown parseFileTags）同步退役。
 
 ## 1. 机制：PromptSection 注册制（dsh 适配版）
 
@@ -69,7 +73,7 @@ ac-skill [引用约定] 词形锚点插入（insertSkillsBlock）。
 | ENV_HOST / ENV_MODEL | [宿主环境]/[模型能力] | ac-shell-tools / ac-agent-loop（ENV_MODEL——ac-llm inject 会与 agent-loop inject ['llm'] 成环；visionOf use-time 软取） |
 | TERMINOLOGY | 术语约定 | ac-collab-tools |
 | GROUP_CONTRACT | 群聊行为契约（群名 + 回复走 send_group；会话动态） | ac-collab-tools |
-| GUIDELINES_FS / SHELL / JOBS / WEB / ARTIFACTS / COLLAB / TIMER / ASK / SUBAGENT / GOAL / TODO | 指引条目 | ac-fs-tools / ac-shell-tools（SHELL+JOBS——jobs 指引主体是后台命令生命周期，job 工具是 shell 伴生面）/ ac-web-tools / ac-artifacts / ac-collab-tools / **TIMER 遗留**（见 §6）/ ac-ask-questions / ac-shell-subagent / ac-goal / ac-todo（GUIDELINES_ISSUE 已随 issue-tools 退役 cr-1793） |
+| GUIDELINES_FS / SHELL / JOBS / WEB / COLLAB / TIMER / ASK / SUBAGENT / GOAL / TODO | 指引条目 | ac-fs-tools / ac-shell-tools（SHELL+JOBS——jobs 指引主体是后台命令生命周期，job 工具是 shell 伴生面）/ ac-web-tools / ac-collab-tools / **TIMER 遗留**（见 §6）/ ac-ask-questions / ac-shell-subagent / ac-goal / ac-todo（GUIDELINES_ISSUE 已随 issue-tools 退役 cr-1793；GUIDELINES_ARTIFACTS 已随 ac-artifacts 退役 cr-2030） |
 | CONDUCT | 专业客观 | ac-conduct |
 | CONVERSATION | 对话信息块 | ac-conversation |
 | DATETIME | ~~日期行（绝对收尾）~~（cr-1182 退役——before-run 消息流注入，SKILLS 同构；位号不回收） | ac-datetime |

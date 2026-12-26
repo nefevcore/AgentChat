@@ -42,7 +42,6 @@
     "R3|ac-shell-app→ac-shell-conversation",
     "R4n|ac-plugin-core→yaml",
     "R4|ac-agent-loop→ac-agents",
-    "R4|ac-artifacts→ac-agent-loop",
     "R4|ac-client-ui-layout→ac-client-ui-conversation",
     "R4|ac-client-ui-run-code→ac-client-ui-tool",
     "R4|ac-client-ui-workspace→ac-agents",

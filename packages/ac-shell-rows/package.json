@@ -60,7 +60,6 @@
     "ac-permission-gate": "workspace:*",
     "ac-datetime": "workspace:*",
     "ac-persona": "workspace:*",
-    "ac-artifacts": "workspace:*",
     "ac-conduct": "workspace:*",
     "ac-submit": "workspace:*",
     "ac-help": "workspace:*",

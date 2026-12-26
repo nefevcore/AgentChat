@@ -553,53 +553,7 @@ const FILE_PATH_PATTERN = (() => {
     );
 })();
 
-// ---- <file> 标签解析 ----
-// <file> 标签由 LLM 输出，前端解析为可点击的文件链接。
-// <msg> 标签仅存在于 LLM 上下文（loadGroupHistory 格式化），前端无需解析。
-//
-// 占位符使用 __MD_X_<随机>_<序号> 格式，不含任何 HTML 特殊字符，
-// 确保安全穿过 markdown-it 渲染管线。
-
-interface ParsedTag {
-  placeholder: string;
-  replacement: string;
-}
-
-/** 每次渲染生成唯一占位符，不含任何 markdown 特殊字符 */
-function makePlaceholder(index: number): string {
-  const rnd = Math.random().toString(36).slice(2, 10);
-  return `MDFT_${rnd}_${index}`;
-}
-
-/** 解析 <file path="...">name</file> 标签，替换为安全占位符 */
-function parseFileTags(content: string): { text: string; tags: ParsedTag[] } {
-  const tags: ParsedTag[] = [];
-  const filePattern = /<file\s+path=(['"])(.*?)\1\s*>(.*?)<\/file>/gi;
-
-  const text = content.replace(filePattern, (match, _quote, filePath, displayName) => {
-    const escapedPath = filePath.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const escapedName = displayName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const placeholder = makePlaceholder(tags.length);
-    tags.push({
-      placeholder,
-      replacement: `<span class="file-tag" data-file-path="${escapedPath}" title="点击预览文件">${escapedName}</span>`,
-    });
-    return placeholder;
-  });
-
-  return { text, tags };
-}
-
-/** 在 markdown 渲染后还原占位符为 HTML */
-function restoreTags(html: string, tags: ParsedTag[]): string {
-  let result = html;
-  for (const tag of tags) {
-    result = result.split(tag.placeholder).join(tag.replacement);
-  }
-  return result;
-}
-
-/** HTML 属性值转义（路径可含 & " < >；与 parseFileTags 同款转义序列） */
+/** HTML 属性值转义（路径可含 & " < >） */
 function escapeAttr(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -695,17 +649,13 @@ export function useMarkdown() {
         const trimmed = content.trimEnd();
         if (!trimmed) return '';
         try {
-            // 1. 预处理：解析 <file> 标签 → 占位符
-            const { text: afterTags, tags: fileTags } = parseFileTags(trimmed);
-
-            // 2. Markdown 渲染（首次遇公式懒装配 KaTeX：本次回落原文，
+            // Markdown 渲染（首次遇公式懒装配 KaTeX：本次回落原文，
             //    引擎就绪后 katexVersion 递增 → 消费方重渲染补齐公式）
-            if (MATH_HINT.test(afterTags)) void ensureKatex();
-            const rendered = md.render(afterTags).trimEnd();
+            if (MATH_HINT.test(trimmed)) void ensureKatex();
+            const rendered = md.render(trimmed).trimEnd();
 
-            // 3. 后处理：还原占位符 → HTML + 正则兜底文件路径
-            const withTags = restoreTags(rendered, fileTags);
-            return linkifyFilePaths(withTags);
+            // 后处理：正则兜底文件路径
+            return linkifyFilePaths(rendered);
         } catch (error) {
             logger.error('Markdown 渲染失败:', error);
             return md.utils.escapeHtml(content);
@@ -721,15 +671,11 @@ export function useMarkdown() {
         const trimmed = content.trimEnd();
         if (!trimmed) return '';
         try {
-            // 1. 预处理：解析 <file> 标签 → 占位符
-            const { text: afterTags, tags: fileTags } = parseFileTags(trimmed);
+            // Markdown 渲染
+            const rendered = mdPlain.render(trimmed).trimEnd();
 
-            // 2. Markdown 渲染
-            const rendered = mdPlain.render(afterTags).trimEnd();
-
-            // 3. 后处理：还原占位符 → HTML + 正则兜底文件路径
-            const withTags = restoreTags(rendered, fileTags);
-            return linkifyFilePaths(withTags);
+            // 后处理：正则兜底文件路径
+            return linkifyFilePaths(rendered);
         } catch (error) {
             logger.error('Markdown 渲染失败:', error);
             return mdPlain.utils.escapeHtml(content);
@@ -743,10 +689,8 @@ export function useMarkdown() {
         const trimmed = content.trimEnd();
         if (!trimmed) return '';
         try {
-            const { text: afterTags, tags: fileTags } = parseFileTags(trimmed);
-            const rendered = mdTrusted.render(afterTags).trimEnd();
-            const withTags = restoreTags(rendered, fileTags);
-            return linkifyFilePaths(withTags);
+            const rendered = mdTrusted.render(trimmed).trimEnd();
+            return linkifyFilePaths(rendered);
         } catch (error) {
             logger.error('Markdown 渲染失败:', error);
             return mdTrusted.utils.escapeHtml(content);

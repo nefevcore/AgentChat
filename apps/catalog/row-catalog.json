@@ -354,13 +354,6 @@
       "path": "packages/ac-file-snapshots"
     },
     {
-      "id": "artifacts",
-      "tree": "shell",
-      "zone": "capability",
-      "description": "产出物引用指引段",
-      "path": "packages/ac-artifacts"
-    },
-    {
       "id": "ask-questions",
       "tree": "shell",
       "zone": "capability",
