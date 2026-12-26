@@ -1,6 +1,5 @@
 // ============================================================
 // card-healthz.test.ts —— 审批卡 + healthz + 豁免单测
-//（cr-903 / cr-901 v2.1 批2 切片三）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -71,7 +70,7 @@ describe('审批卡', () => {
       ac: { permissions: ['fs'] },
     }));
     const rules: ExemptionRule[] = [
-      { id: 'legacy-abi', plugin: 'dev-plugin-old', gate: 'engines', note: '迁移期例外（cr-903）' },
+      { id: 'legacy-abi', plugin: 'dev-plugin-old', gate: 'engines', note: '迁移期例外' },
     ];
     const v = admissionOf(SRC, undefined, rules);
     expect(v.ok).toBe(true);

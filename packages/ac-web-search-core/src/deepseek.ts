@@ -1,16 +1,13 @@
 // ============================================================
 // ac-web-search-core/src/deepseek.ts —— DeepSeek Search Provider
 //
-// 官方专用检索端点（2026-10-16 上线）：POST {baseURL}/tools/search，
-// 与 DeepSeek 模型共用同一 API Key（DEEPSEEK_API_KEY），Bearer 鉴权。
-// base 默认 https://api.deepseek.com/v1 —— 与 LLM 聊天的
-// https://api.deepseek.com 同源（/v1 路径已在 base 内）。
+// 专用检索端点：POST {baseURL}/tools/search，与 DeepSeek 模型共用同一
+// API Key（DEEPSEEK_API_KEY），Bearer 鉴权。base 默认
+// https://api.deepseek.com/v1 —— 与 LLM 聊天的 https://api.deepseek.com
+// 同源（/v1 路径已在 base 内）。
 //
-// 前史（已退役，cr-486）：DeepSeek 无专用检索端点时期，曾借
-// Anthropic 兼容 Messages API（/anthropic/v1/messages）+ 原生
-// web_search_20250305 服务端工具实现搜索——一次搜索 = 一次完整模型
-// 回合（计 token、慢、需模型结构化输出解析）。官方端点上线后整体
-// 退役；存量配置里的 model/maxUses/maxTokens/apiVersion 键静默忽略。
+// 存量配置里的 model/maxUses/maxTokens/apiVersion 键（Anthropic Messages
+// 特型）静默忽略。
 // ============================================================
 import type { ProviderConfig, SearchParams, SearchProvider, SearchResponse, SearchResult } from './types.ts';
 

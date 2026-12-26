@@ -1,6 +1,6 @@
 // ============================================================
-// legacy-plugins-cleanup.ts —— 旧链数据根出厂副本物理清理（cr-935；
-// webui-v3 §4.9「数据根出厂副本」收口——cr-918 手法）
+// legacy-plugins-cleanup.ts —— 旧链数据根出厂副本物理清理
+// （正本：docs/design/webui/webui-v3.md §4.9「数据根出厂副本」）
 //
 // v3 装载锚 = 宿主活装配态（wire = 活 fiber 投影），<dataRoot>/plugins
 // 恒不读写。旧链出厂播种的痕迹 = .factory-stamp.json 名册内的目录

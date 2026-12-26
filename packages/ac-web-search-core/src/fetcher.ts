@@ -1,12 +1,12 @@
 // ============================================================
 // ac-web-search-core/src/fetcher.ts —— 网页抓取（web_fetch 纯库）
 //
-// 双路（用户 2026-11-27 要求：优先 DeepSeek，回落本地）：
-//   ① DeepSeek 官方 /v1/tools/fetch（2026-11 实测：POST {url} →
+// 双路：优先 DeepSeek，回落本地。
+//   ① DeepSeek 官方 /v1/tools/fetch：POST {url} →
 //      {title, content}——content 为 Markdown 正文；与 /tools/search
 //      共用同一 API Key 与 baseURL；403=安全策略拒/429=超 QPS（Fetch 25 QPS）；
 //      404=上游单句「failed to fetch URL」——站点 404 与抓取失败同形，两路
-//      全败按本地回落结果消歧（cr-1905）。URL 约束：≤8192 字符、HTTP(S)、
+//      全败按本地回落结果消歧。URL 约束：≤8192 字符、HTTP(S)、
 //      含 host、无用户名密码。
 //   ② 本地回落：原生 fetch 拉 HTML → 剥离为近 Markdown 纯文本
 //      （脚本/样式/注释剔除 + 块级标签转换）。无 key / API 失败时启用。
@@ -28,7 +28,7 @@ export interface FetchResult {
   response_time: number;
 }
 
-// ---- 错误面（cr-1905 2026-12-21）----
+// ---- 错误面 ----
 // 两路失败各有结构化形态：fetchPage 交叉归因读 DeepSeek status 与本地失败种类，
 // 不从 message 文本反解。连接层失败 Node fetch 只抛 `fetch failed`，真因在 err.cause。
 
@@ -206,7 +206,7 @@ export async function localFetch(url: string, timeoutMs = 30000): Promise<FetchR
   } catch (err) {
     // 超时与连接层分开报：abort 只抛裸 `This operation was aborted`、连接层只抛
     // `fetch failed`（真因在 cause）——不带出来日志上分不清「本地等满 30s」与
-    // 「DNS/TLS 挂」（cr-1905）
+    // 「DNS/TLS 挂」
     if (controller.signal.aborted) {
       const t = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
       throw new LocalFetchError('timeout', `本地抓取超时 (${t})`);
@@ -243,8 +243,8 @@ export async function localFetch(url: string, timeoutMs = 30000): Promise<FetchR
  * 抓取双路编排：优先 DeepSeek /tools/fetch，失败回落本地。
  * 回落时经 opts.fallbackReason 回传 DeepSeek 侧失败原因（诊断面）。
  * 两路全败的错误面带交叉归因：DeepSeek 对「站点 404」与「抓取器抓不到」回同一句
- * `(404)：failed to fetch URL`，只有本地回落结果能消歧（cr-1905——此前 22 例把
- * 本地网络不可达误读成 URL 写错）。
+ * `(404)：failed to fetch URL`，只有本地回落结果能消歧（否则本地网络不可达
+ * 会被误读成 URL 写错）。
  */
 export async function fetchPage(
   url: string,
@@ -254,8 +254,8 @@ export async function fetchPage(
   try {
     return await deepseekFetch(url, cfg);
   } catch (err) {
-    // 两路全败：错误面带 url + 两阶段原因（cr-1506 / ISSUE-40）——此前裸抛本地侧
-    // `本地抓取返回错误 (404 …)`，不带 url、丢 DeepSeek 侧原因，只能回翻 arguments。
+    // 两路全败：错误面带 url + 两阶段原因——裸抛本地侧
+    // `本地抓取返回错误 (404 …)` 不带 url、丢 DeepSeek 侧原因，只能回翻 arguments。
     const message = deepseekFailureText(err);
     opts.fallbackReason?.(message);
     try {

@@ -8,11 +8,11 @@
 //      （parameters 已是标准 JSON Schema 直传；execute 返回值归一
 //       {ok, output} / {ok:false, error}，输出经 deepCompact 去
 //       undefined——模型边界是 JSON 而非 JS）
-//   2. 能力门禁：全部工具 requiredTags ['sap-adt']——只有 tags 里
-//      显式加了 sap-adt 的 Agent 可见/可调（对齐 DSH 侧"默认不加载、
-//      按需启用"的哲学；普通 Agent 的工具列表不被 37 个工具淹没）
+//   2. 门禁：工具不声明 requiredTags——行装载即注册全部工具；per-Agent
+//      是否可见由行是否装入该 Agent 的行集决定（对齐 DSH 侧"默认不加载、
+//      按需启用"的哲学）
 //   3. 启停：行 config `enabled:false` = 进程级硬停（boot 不注册工具）；
-//      per-Agent 不装 = 行出集（cr-794 软门退役——「不装即无」）
+//      per-Agent 不装 = 行出集（「不装即无」）
 //   4. 服务缝：fs → <数据根>/sap-adt/ 子树内的 node:fs 适配器
 //      （快照/导出/本地检查）；credentials → ac-credentials 全局级
 //      （密码引用 ADT_<NAME>_PASSWORD 加密落盘）；host → AgentChat
@@ -26,15 +26,12 @@
 // files/<agentId>/.ac-sap-adt/destinations.yaml；single 预设会话（挂载
 // 项目工作区）→ <项目>/.ac-sap-adt/destinations.yaml——各项目各持一份，
 // 互不可见；仅真宿主直调（无身份且无工作区解析）→
-// <数据根>/.ac-sap-adt/destinations.yaml（2026-09-17 重构：废弃
-// agents/<id>[ws/<slug>] 自建树——隔离维度与 [工作目录] 同构，同一事实
-// 源，不再有第二套切分逻辑）。快照/导出的 fs 子树是独立的
-// <数据根>/sap-adt/。demo 目的地（进程内 mock ADT 服务器）默认
-// 开启——零 SAP 系统即可端到端体验。
-//   6. 使用规约注入（cr-944：PromptSection 段注册 sap-adt-guide@500，原
-//      loop/before-run 尾部 append 退役——hack 落在当时的尾档日期行 DATETIME 之后
-//      破坏收尾不变量；DATETIME 位本身已随 cr-1182 退役）：
-//      生效工具集（widenToolsForGating 展开面）含 adt_* → 注入静态规约
+// <数据根>/.ac-sap-adt/destinations.yaml。隔离维度与 [工作目录] 同构，
+// 只有这一套切分逻辑。快照/导出的 fs 子树是独立的 <数据根>/sap-adt/。
+// demo 目的地（进程内 mock ADT 服务器）默认开启——零 SAP 系统即可
+// 端到端体验。
+//   6. 使用规约注入：PromptSection 段注册 sap-adt-guide@500；生效工具集
+//      （widenToolsForGating 展开面）含 adt_* → 注入静态规约
 //      （先问后建/复用已有传输请求/删改前确认/先读后写）。
 //      判据只看工具名前缀 `adt_`（代际无关）；文案不引用具体工具名，
 //      引擎升级后指引自动跟随。
@@ -67,8 +64,6 @@ import { SapAdtFs, credentialsServiceOf } from './engine.ts';
 
 export const name = 'ac-sap-adt';
 
-/** 能力标签：Agent 的 tags 须包含它才能看到/调用 adt_* 工具 */
-
 /**
  * ADT 工具使用规约（生效工具集含 adt_* 时注入 system prompt；对齐
  * ac-fs-tools FILE_MENTION_GUIDE / ac-messaging-tools AGENT_MENTION_GUIDE
@@ -77,8 +72,7 @@ export const name = 'ac-sap-adt';
  * 收敛规约）。**静态常量**：KV Cache 前缀稳定（输入不变则输出不变）。
  *
  * 文案纪律：不引用具体工具名（判据与文案都只认 `adt_` 前缀——引擎
- * 换代换名不换前缀，0.8 fs 风格 → 0.9+ 整合收敛两代都成立），
- * 指引随引擎升级自动成立，不改这块文本。
+ * 换代换名不换前缀），指引随引擎升级自动成立，不改这块文本。
  */
 const ADT_TOOLS_GUIDE = [
   '<sap-adt-tools>',
@@ -95,7 +89,7 @@ const ADT_TOOLS_GUIDE = [
  * AgentChat 宿主档案（内核 hostprofile 检测缝，core ≥ 0.7.1）：声明本宿主
  * 的凭证存储词汇与工作区 destinations 目录，内核据此把 adt_create_destination
  * 的工具描述/notes/hint 与 destinations.yaml 自文档注释全部换成 AgentChat
- * 语境（不再出现 .dsh-abap-adt / ~/.dsh 的 DSH 词汇）。两处接缝：
+ * 语境（不出现 .dsh-abap-adt / ~/.dsh 等 DSH 词汇）。两处接缝：
  * host 门面的 get('host')（措辞）与 AdtRegistry.create 的 hostProfile（存储
  * 权威——目录与文件注释以它为准）。
  */
@@ -148,7 +142,7 @@ export const extension: ExtensionMeta = {
     '需 sap-adt 能力标签；引擎配置走行 config 与 config.json `sap-adt:` 段（热生效）；' +
     'demo 目的地（进程内 mock）默认可用',
   listeners: [
-    // cr-944：规约注入已迁段注册制（sap-adt-guide@500）——listeners 无事件面
+    // 使用规约走 agentLoop 段注册（sap-adt-guide@500），本行无事件订阅
   ],
 };
 
@@ -186,17 +180,15 @@ export async function apply(ctx: Context, options: SapAdtRowOptions = {}) {
     },
   };
 
-  // ---- 启停：行 config 硬停（cr-794 settings 软门退役）----
-  // 进程级硬停：boot 期装配开关（改它需要重载行——文档已注明）；
-  // per-Agent 不装 = 行出集（壳行装载替代软门）。
+  // ---- 启停：行 config 硬停 ----
+  // 进程级硬停：boot 期装配开关（改它需要重载行）；
+  // per-Agent 不装 = 行出集（「不装即无」）。
   const rowHardOff = options.enabled === false;
 
-  // ---- 使用规约段（cr-944 §2.3：before-run 尾部 append hack 退役 → 段注册制。
-  // 原 hack 落在当时的尾档日期行（DATETIME，位已随 cr-1182 退役）之后破「日期行绝对收尾」；
-  // 且判据 request.tools ?? 全目录
-  // 在 tc-programmatic 下（面收窄为 ['run_code']）静默漏注入——改用
-  // widenToolsForGating 展开面判定（与 messaging-tools/fs-tools 各段同源单例：程序化
-  // run 按能力面展开，模型经 run_code SDK 能调 adt_* 即教）。
+  // ---- 使用规约段（sap-adt-guide@500）----
+  // 判据必须用 widenToolsForGating 展开面（与 messaging-tools/fs-tools 各段同源单例）：
+  // 只看 request.tools ?? 全目录会在 tc-programmatic 下（面收窄为 ['run_code']）静默
+  // 漏注入——程序化 run 按能力面展开，模型经 run_code SDK 能调 adt_* 即教。
   // 判据只认 `adt_` 前缀：engine 代际换名不影响成立；文案不引用具体工具名。----
   ctx.agentLoop.registerPromptSection({
     name: 'sap-adt-guide',
@@ -244,13 +236,9 @@ export async function apply(ctx: Context, options: SapAdtRowOptions = {}) {
     for (const tool of catalog) {
       // 执行上下文垫片：内核读 exec.signal（取消）与
       // exec.agent.session.header.cwd（per-call 工作区层锚点）。
-      // 锚点 = ac-workspace sandboxWorkdir 唯一事实源（与提示词 [工作目录]
-      // 同源，2026-09-17 重构）：Agent 会话 → 自身专用空间 files/<agentId>/，
-      // single 预设会话 → 挂载的项目工作区；destinations.yaml 落锚点下
-      // .ac-sap-adt/ 子目录。仅宿主直调（无身份且无工作区解析）回落
-      // <数据根>/.ac-sap-adt/。废弃旧 agents/<id>[ws/<slug>] 自建树——
-      // 隔离语义与 [工作目录] 完全同构，不再有第二套切分维度。
-      // 快照/导出仍锚定 fs 适配器自己的 <数据根>/sap-adt/ 子树，与该锚点无关。
+      // 锚点 = ac-workspace sandboxWorkdir（唯一事实源，与提示词 [工作目录]
+      // 同源，布局见文件头）；快照/导出仍锚定 fs 适配器自己的
+      // <数据根>/sap-adt/ 子树，与该锚点无关。
       type WorkspaceFace = {
         sandboxWorkdir?(agentId: string | undefined, conversationId?: string): string | undefined;
       };
@@ -289,8 +277,8 @@ export async function apply(ctx: Context, options: SapAdtRowOptions = {}) {
     if (engine || disposed || rowHardOff) return;
     const { config: effective, warnings } = await currentEffective();
     for (const warning of warnings) logger.warn(warning);
-    // hostProfile = 存储权威：destinations 落盘 .agentchat/abap-adt/，
-    // 文件注释按本宿主词汇渲染（与 host 门面声明同一份档案）
+    // hostProfile = 存储权威：destinations.yaml 落会话锚点，文件注释按本
+    // 宿主词汇渲染（与 host 门面声明同一份档案）
     const registry = await AdtRegistry.create(effective, {
       credentialResolver: credentialResolverOf(host),
       hostProfile: AGENTCHAT_HOST_PROFILE,

@@ -1,14 +1,11 @@
 // ============================================================
-// ac-client-ui-layout/tests/ui-store.test.ts —— 布局状态机核心
-// 语义锁（cr-332：包内测试比 3.9% → ~15%，先补覆盖再动刀的审计项）。
+// ac-client-ui-layout/tests/ui-store.test.ts —— 布局状态机核心语义锁
 //
-// 覆盖此前只在 webui/tests 有锁或完全无锁的面：
-//   · 主区导航互斥（openTrackingView/openPairView/openSubagentView/
-//     exitOverlays 单点互斥 + 窄屏 push）
-//   · aux 宽度形态解析（applyAuxPanelWidth：half/number/缺省三态）
-//   · localStorage 持久化往返（primaryPanel/auxPanel/auxWidth）
-//   · resize 数学边界（MIN/maxAux 钳制 + 让位阈 + 双击还原 = 导出常量）
-//   · aux 让位恢复（cr-1705：区域收起 / 选区切回窄形态回展开；手动收起不动）
+// 覆盖：主区导航互斥（openTrackingView/openPairView/openSubagentView/
+// exitOverlays 单点互斥 + 窄屏 push）、aux 宽度形态解析（applyAuxPanelWidth：
+// half/number/缺省三态）、localStorage 持久化往返（primaryPanel/auxPanel/
+// auxWidth）、resize 数学边界（MIN/maxAux 钳制 + 让位阈 + 双击还原 = 导出
+// 常量）、aux 让位恢复（区域收起 / 选区切回窄形态回展开；手动收起不动）。
 //
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容——同包内既有测试）。
 // ============================================================
@@ -94,7 +91,7 @@ describe('主区导航 · 显式互斥（单点开关语义）', () => {
     expect(ui.subagentView).toBeNull();
   });
 
-  it('openPairView 携下钻上下文（cr-1750）：opts 原样落 pairView；真实 agent 对不传 = 无 members', () => {
+  it('openPairView 携下钻上下文：opts 原样落 pairView；真实 agent 对不传 = 无 members', () => {
     const ui = useUiStore();
     ui.openPairView('g-x', 'alice', { label: '测试群', members: ['alice', 'bob'] });
     expect(ui.pairView).toEqual({ a: 'g-x', b: 'alice', label: '测试群', members: ['alice', 'bob'] });
@@ -191,7 +188,7 @@ describe('resize 数学边界（拖拽/双击还原）', () => {
   });
 });
 
-describe('aux 让位恢复（cr-1705：让位因消失即回展开，手动收起不动）', () => {
+describe('aux 让位恢复（让位因消失即回展开，手动收起不动）', () => {
   it('区域收起 → 让位的主栏恢复：closeAux / toggleAux / 域面板直写三路同', () => {
     const ui = useUiStore();
     drag(ui, 'aux', -200); // 280 → 480 > 384：让位收起
@@ -263,8 +260,8 @@ describe('aux 让位恢复（cr-1705：让位因消失即回展开，手动收�
   });
 });
 
-describe('aux 占满态（cr-1869：纯呈现态——不动让位 / 宽度状态机，区域收起即复位）', () => {
-  it('toggle：占满 ⇄ 还原，不碰展开态（cr-1956：入口仅展开态可见，收起态 no-op——隐式展开退役）；还原只回分屏不收区', () => {
+describe('aux 占满态（纯呈现态——不动让位 / 宽度状态机，区域收起即复位）', () => {
+  it('toggle：占满 ⇄ 还原，不碰展开态（入口仅展开态可见，收起态 no-op）；还原只回分屏不收区', () => {
     const ui = useUiStore();
     ui.toggleAuxMaximized(); // 收起态 no-op：不翻标志、不展开（悬空标志会让下次直开意外铺满）
     expect(ui.auxMaximized).toBe(false);
@@ -303,10 +300,10 @@ describe('aux 占满态（cr-1869：纯呈现态——不动让位 / 宽度状�
     expect(ui.primaryVisible).toBe(true); // 280 ≤ 让位阈 384：占满本身不触发让位
     expect(ui.primaryYielded).toBe(false);
     ui.toggleAuxMaximized(); // 回分屏
-    // 残留超宽（此前拖宽）下占满态展开：按直开同口径让位，还原后分屏一致
+    // 残留超宽（拖宽后未复位）下占满态展开：按直开同口径让位，还原后分屏一致
     drag(ui, 'aux', -200); // 280 → 480 > 384：拖拽当场让位
     expect(ui.primaryVisible).toBe(false);
-    ui.closeAux(); // 让位因消失即回展开（cr-1705）
+    ui.closeAux(); // 让位因消失即回展开
     expect(ui.primaryVisible).toBe(true);
     ui.openAux(); // 残留 480 超宽：直开重新让位（与占满无关）
     expect(ui.primaryVisible).toBe(false);
@@ -336,7 +333,7 @@ describe('持久化往返（localStorage 刷新保持）', () => {
     expect(ui2.primaryPanel).toBe('tracking');
   });
 
-  it('reception 主面板（cr-1890）：持久化键 agentchat.primaryPanel=reception 刷新保持；存量脏值回落缺省', () => {
+  it('reception 主面板：持久化键 agentchat.primaryPanel=reception 刷新保持；存量脏值回落缺省', () => {
     const ui = useUiStore();
     ui.openPrimaryPanel('reception');
     expect(store.get('agentchat.primaryPanel')).toBe('reception');
@@ -373,7 +370,7 @@ describe('杂项 · 全局面板', () => {
     expect(ui.settingsSectionTarget).toBe('');
   });
 
-  it('导出面无死词（togglePrimary/closePairView 已收私有——cr-332）', () => {
+  it('导出面无死词：togglePrimary/closePairView 未导出', () => {
     const ui = useUiStore();
     expect((ui as unknown as Record<string, unknown>).togglePrimary).toBeUndefined();
     expect((ui as unknown as Record<string, unknown>).closePairView).toBeUndefined();

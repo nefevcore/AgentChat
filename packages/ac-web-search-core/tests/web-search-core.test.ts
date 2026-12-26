@@ -27,7 +27,7 @@ function jsonResponse(data: unknown, status = 200): Response {
 }
 
 describe('PROVIDER_REGISTRY', () => {
-  it('2026-09-06 收敛：恰好含 tavily/deepseek 两个键（serpapi/brave/duckduckgo 不在表）', () => {
+  it('恰好含 tavily/deepseek 两个键（serpapi/brave/duckduckgo 不在表）', () => {
     expect(Object.keys(PROVIDER_REGISTRY).sort()).toEqual(['deepseek', 'tavily']);
     expect(PROVIDER_REGISTRY).not.toHaveProperty('serpapi');
     expect(PROVIDER_REGISTRY).not.toHaveProperty('brave');
@@ -155,7 +155,7 @@ describe('createTavilyProvider', () => {
   });
 });
 
-describe('createDeepSeekProvider 纯函数（cr-486 /v1/tools/search）', () => {
+describe('createDeepSeekProvider 纯函数（/v1/tools/search）', () => {
   it('mapSearchResponse：summary 填 content、date 前缀、rerank_score/3 归一、title 回退 URL、缺 url 跳过、maxResults 截断', () => {
     const data = {
       results: [

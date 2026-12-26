@@ -1,15 +1,12 @@
 // ============================================================
-// ac-client-ui-layout/tests/activity-bar.test.ts —— 活动栏
-// 两壳随件资产验收（2026-09-11 自 ac-client-ui-sidebar 行归并壳件）
-//
-// 原 sidebar 行的宿主半边（ui-sidebar boot graph 声明/卸载级联）随行
-// 消亡——归并后由 ui-layout 行承担（见 layout-row.test.ts）；此处保留
-// 归并资产的数据面锁：activityBarActions 解析语义（ctx 参数化——注册表
-// order 轴）。node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。
+// ac-client-ui-layout/tests/activity-bar.test.ts —— 活动栏数据面锁：
+// activityBarActions 解析语义（ctx 参数化——注册表 order 轴）、主面板
+// 徽章与面板入口策略执行器。宿主半边（boot graph 声明/卸载级联）在
+// layout-row.test.ts。node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 
-describe('归并资产 · activityBarActions 解析（活动栏插件动作位）', () => {
+describe('activityBarActions 解析（活动栏插件动作位）', () => {
   it('entries → def 视图（meta.def 原样携带；order 缺省 100 升序）', async () => {
     const { createClient } = await import('ac-client-runtime');
     const ctx = await createClient();
@@ -29,7 +26,7 @@ describe('归并资产 · activityBarActions 解析（活动栏插件动作位�
     expect(useActivityBarActions(undefined).value).toEqual([]);
   });
 
-  it('主面板徽章（cr-1890）：primary-sidebar:domain 贡献 meta.badge 安全求值 → panel → 文案；0/空/抛错不渲染；>99 封顶', async () => {
+  it('主面板徽章：primary-sidebar:domain 贡献 meta.badge 安全求值 → panel → 文案；0/空/抛错不渲染；>99 封顶', async () => {
     const { createClient } = await import('ac-client-runtime');
     const { ref } = await import('vue');
     const ctx = await createClient();
@@ -59,12 +56,12 @@ describe('归并资产 · activityBarActions 解析（活动栏插件动作位�
     const metas = usePrimaryPanelMetas(ctx).value;
     expect(metas.map((m) => m.panel)).toEqual(['reception', 'tracking', 'broken', 'p']);
     expect(usePrimaryPanelBadges(undefined).value).toEqual({});
-    // 入口策略（cr-1896）：meta.enter 函数原样透传（壳执行器调用）；缺席 / 非函数不透传
+    // 入口策略：meta.enter 函数原样透传（壳执行器调用）；缺席 / 非函数不透传
     expect(metas.find((m) => m.panel === 'p')?.enter).toBe(enter);
     expect(metas.find((m) => m.panel === 'tracking')?.enter).toBeUndefined();
   });
 
-  it('面板入口策略执行器（cr-1896）：每轮等启动链 → enter；收覆盖层只在进面板（开页首进 / 切换——无 enter 的面板也记进入），同面板重挂载只重跑落点；enter 抛错不断链', async () => {
+  it('面板入口策略执行器：每轮等启动链 → enter；收覆盖层只在进面板（开页首进 / 切换——无 enter 的面板也记进入），同面板重挂载只重跑落点；enter 抛错不断链', async () => {
     const { createPanelEntryRunner } = await import('../client/activityBarActions.ts');
     let overlays = 0;
     const shell = { primaryEnteredPanel: '', exitOverlays: () => { overlays++; } };

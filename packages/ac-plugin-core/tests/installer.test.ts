@@ -1,6 +1,5 @@
 // ============================================================
 // installer.test.ts —— 统一安装器 + 两轴回执单测
-//（cr-903 / cr-901 v2.1 批2 切片二）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -39,7 +38,7 @@ function writePlugin(extra: Record<string, unknown> = {}, manifestExtra: Record<
 }
 
 describe('admissionOf 门禁', () => {
-  it('host 信任位（cr-1913）：免审路径 grants 含 host 也被剥除 → 拒绝并指路人审；人签路径放行且快照含 host', () => {
+  it('host 信任位：免审路径 grants 含 host 也被剥除 → 拒绝并指路人审；人签路径放行且快照含 host', () => {
     writePlugin(
       { permissions: ['host'], provides: { inboundAdapters: ['fake'] } },
       { permissions: ['host'], provides: { inboundAdapters: ['fake'] } },
@@ -80,8 +79,8 @@ describe('admissionOf 门禁', () => {
     const r = admissionOf(SRC, ['fs', 'shell']);
     expect(r.ok).toBe(false);
     expect(r.reasons.join()).toContain('保留');
-    // cr-1207：package 形态保留名门禁（pkg.name 撞官方命名空间 → 门禁 reasons
-    // 拒绝，不再静默哑弹到装载期 plugin-guard；admissionOf 捕获读取 throw 入 reasons）
+    // package 形态保留名门禁：pkg.name 撞官方命名空间 → 门禁 reasons 拒绝（不留到装载期
+    // plugin-guard 才炸）；admissionOf 捕获读取 throw 并入 reasons
     fs.rmSync(path.join(SRC, 'manifest.json'));
     fs.writeFileSync(path.join(SRC, 'package.json'), JSON.stringify({
       name: 'ac-evil', version: '1.0.0',

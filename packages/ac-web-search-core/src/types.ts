@@ -1,14 +1,14 @@
 // ============================================================
 // ac-web-search-core/src/types.ts —— web_search 共享类型 & SearchProvider 接口
-// （src web/web-search/types 原样平移；零 cordis 依赖）
+// （零 cordis 依赖）
 // ============================================================
 
 /** 传递给 provider 的运行时配置（apiKey 来自 ac-credentials 解析链或环境变量） */
 export interface ProviderConfig {
   apiKey: string;
   // ── DeepSeek 搜索扩展字段（其余 provider 忽略；缺省由 provider 内置默认）。
-  //    cr-486 换用官方 /v1/tools/search 端点后仅 baseURL 仍被消费；model/
-  //    maxUses/maxTokens/apiVersion 为旧 Messages 特型键，存量配置静默忽略 ──
+  //    /v1/tools/search 端点只消费 baseURL；model/maxUses/maxTokens/apiVersion
+  //    是 Anthropic Messages 特型键，存量配置静默忽略 ──
   /** 搜索端点 base（默认 https://api.deepseek.com/v1） */
   baseURL?: string;
   /** @deprecated 旧 Anthropic Messages 特型键——专用搜索端点无模型参数，忽略 */

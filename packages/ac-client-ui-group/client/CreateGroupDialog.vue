@@ -1,10 +1,9 @@
-<!-- CreateGroupDialog.vue —— 创建群组向导（M28 P1 自 layout 随域迁入 ui-group） -->
+<!-- CreateGroupDialog.vue —— 创建群组向导（ui-group 域内组件） -->
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useClientContext } from 'ac-client-runtime';
 import type { AgentInfo } from 'ac-client-ui-conversation/client/api';
-// VIEWER_ID 单源住 ac-client-runtime（M29 P1-1）——conversation/viewer.ts
-// 仅保留旧路径 re-export，新消费直连 runtime
+// VIEWER_ID 单源住 ac-client-runtime（conversation/viewer.ts）——新消费直连 runtime
 import { VIEWER_ID } from 'ac-client-runtime';
 import { fetchAgents } from 'ac-client-ui-agents/client';
 import { createGroup as apiCreateGroup } from './groupApi.ts';
@@ -406,7 +405,7 @@ async function createGroup() {
   margin-left: 4px;
 }
 
-/* cr-129 R2：自建忙指示（三点弹跳）→ BusyRing（忙指示唯一源） */
+/* 忙指示用 BusyRing（忙指示唯一源），不自定义 */
 
 .error {
   font-size: 13px;

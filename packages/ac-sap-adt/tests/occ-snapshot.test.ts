@@ -1,12 +1,11 @@
 // ============================================================
-// ac-sap-adt：OCC 快照链路回归（cr-1349）
+// ac-sap-adt：OCC 快照链路
 //
-// 用户曾反馈「OCC 快照与系统 saved 脱钩，activate 用旧快照回写」。实测
-//（2026-11-27，内核 0.12.0，demo 端到端）双行为均正确：
+// demo 端到端（内核 0.12.0）锁两态：
 //   ① write/edit/push 的 postWriteStatus 在 verifyPersisted 读回后刷新快照
 //      （saveSnapshot）——连续编辑不需重读；
 //   ② 服务器内容与快照 baseHash 不符（他人保存）→ edit 拒绝并报
-//      [CONFLICT]（本次修改未应用、服务器未触碰）。本测试锁两态。
+//      [CONFLICT]（本次修改未应用、服务器未触碰）。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -44,7 +43,7 @@ afterEach(() => {
   }
 });
 
-describe('OCC 快照链路（cr-1349 回归锁）', () => {
+describe('OCC 快照链路', () => {
   it('write 后快照刷新（连续编辑免重读）；服务器被他人改 → edit 报 CONFLICT 且不落写', async () => {
     const { ctx, dataRoot } = await boot();
     const exec = (name: string, args: Record<string, unknown>) => ctx.tools.execute({ name, args } as never) as Promise<any>;

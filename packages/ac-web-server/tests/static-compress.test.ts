@@ -1,9 +1,8 @@
 // ============================================================
 // ac-web-server：静态资源压缩（Accept-Encoding 协商 + 结果缓存）
 //
-// 背景（前端性能分析 2026-01-00）：serveStatic 曾 readFile → end 裸传原始
-// 字节——1.57MB 的 markdown chunk（gzip 519KB）全量过线。此处用 node:http
-// 原始请求（不走 fetch 的自动解压）验证协商分支、解压一致性与缓存失效。
+// 此处用 node:http 原始请求（不走 fetch 的自动解压）验证协商分支、
+// 解压一致性与缓存失效。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
@@ -68,7 +67,7 @@ describe('ac-web-server 静态资源压缩', () => {
     expect(r.body.length).toBeLessThan(BIG_JS.length);
   });
 
-  it('serveFileRoute：ETag 304 + br 压缩 + 重建失效 + 缺席 false（cr-843 通道面应答原语）', async () => {
+  it('serveFileRoute：ETag 304 + br 压缩 + 重建失效 + 缺席 false（通道面应答原语）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ac-web-etag-'));
     const file = join(dir, 'chan.js');
     await writeFile(file, BIG_JS);

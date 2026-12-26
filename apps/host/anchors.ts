@@ -1,5 +1,5 @@
 // ============================================================
-// anchors.ts —— 运行时资产锚（cr-702 发布链换轨）
+// anchors.ts —— 运行时资产锚
 //
 // 两种形态单源解析：
 //   · bundle（发布产物）：AGENTCHAT_HOME env 指向 dist 安装根——
@@ -10,7 +10,7 @@
 // env 显式覆盖（AGENTCHAT_CATALOG/TEMPLATES/STATIC/SHELL_BOOT）优先于
 // 两形态缺省——诊断/定制部署通道。
 //
-// dev 壳 bundle 偏好（cr-961 冷启 IO 治本）：仓库形态下 dist/shell.mjs
+// dev 壳 bundle 偏好（冷启 IO 治本）：仓库形态下 dist/shell.mjs
 //（pnpm build:shell 产物）在场且指纹新鲜 → 优先于源码直载（1904 文件
 // 装载 → 1 文件）；任何输入源码漂移（mtime/size 对拍失配）→ 回落源码。
 // ============================================================
@@ -33,7 +33,7 @@ export interface HostAnchors {
 }
 
 /**
- * dev 壳 bundle 解析（cr-961）：dist/shell.mjs + 指纹旁车在场且全部输入
+ * dev 壳 bundle 解析：dist/shell.mjs + 指纹旁车在场且全部输入
  * mtime/size 对拍一致 → bundle 路径；旁车缺席/失配/任何 stat 失败 → null
  *（回落源码直载——dev 改码后无需重建即自动回源，产物只在显式
  * pnpm build:shell 后生效）。enabled 注入面：测试环境恒 false（源码形态

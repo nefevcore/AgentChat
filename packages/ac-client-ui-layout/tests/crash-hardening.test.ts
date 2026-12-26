@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 // ============================================================
-// ac-client-ui-layout/tests/crash-hardening.test.ts —— 崩溃隔离三防线
-// 回归锁（crash-hardening 批：2026-11-07 root 退位白屏事故收口）
+// ac-client-ui-layout/tests/crash-hardening.test.ts —— 崩溃隔离三防线回归锁
 //
 // 三防线（DSH 对位物）：
 //   ① MainViewHost 选举渲染经 entryVNode——当选视图崩溃 = 退位该条目
 //      + 重选举次位（chat 兜底），不上抛击穿壳；
-//   ② 出口三态契约——席位曾有贡献且全退位（dead cell）= 崩溃面占位，
-//      不再空白（root 退位白屏的收口）；
+//   ② 出口三态契约——席位曾有贡献且全退位（dead cell）= 崩溃面占位
+//      （不空白）；
 //   ③ PerspectiveHost 视角级就地降级卡——含 async component loader
-//      错误类（事故根因：该 info 标签曾漏过过滤器直穿 root）。
+//      错误类（该 info 标签漏出过滤器会直穿 root）。
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick, defineAsyncComponent } from 'vue';
@@ -44,7 +43,7 @@ function mountWith(ctx: ClientContext, node: () => unknown) {
   return () => app.unmount();
 }
 
-describe('crash-hardening · 防线① MainViewHost 选举渲染崩溃隔离', () => {
+describe('防线① MainViewHost 选举渲染崩溃隔离', () => {
   it('当选视图崩溃 → 退位该条目 + chat 兜底接管（AppFrame 不知情）', async () => {
     const ctx = await makeCtx();
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -74,8 +73,8 @@ describe('crash-hardening · 防线① MainViewHost 选举渲染崩溃隔离', (
   });
 });
 
-describe('crash-hardening · 防线② 出口三态契约（dead cell 崩溃面）', () => {
-  it('single 席位全退位 → 出口崩溃面占位（不再空白——root 白屏收口）', async () => {
+describe('防线② 出口三态契约（dead cell 崩溃面）', () => {
+  it('single 席位全退位 → 出口崩溃面占位（不空白）', async () => {
     const ctx = await makeCtx();
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     ctx.slots.register('root', { id: 'app-frame', component: Boom });
@@ -85,7 +84,7 @@ describe('crash-hardening · 防线② 出口三态契约（dead cell 崩溃面�
     try {
       expect(ctx.slots.abdicatedOf('root').length).toBe(1); // 条目退位
       const face = document.querySelector('[data-slot-error="root"]');
-      expect(face).not.toBeNull(); // 三态第三态：崩溃面（旧行为 = 空白）
+      expect(face).not.toBeNull(); // 三态第三态：崩溃面
       expect(face?.textContent).toContain('root');
     } finally {
       un(); errSpy.mockRestore();
@@ -93,13 +92,13 @@ describe('crash-hardening · 防线② 出口三态契约（dead cell 崩溃面�
   });
 });
 
-describe('crash-hardening · 防线③ PerspectiveHost 视角级降级（async loader 类）', () => {
+describe('防线③ PerspectiveHost 视角级降级（async loader 类）', () => {
   it('async component loader 崩溃 → 就地错误卡（不退位壳、不上抛 root）', async () => {
     const ctx = await makeCtx();
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { registerPerspective } = await import('../client/perspectives.ts');
-    // 事故词形对位：defineAsyncComponent + 拒绝的 loader（Vue info 标签 =
-    // 'async component loader'——2026-11-07 事故正是该类错误穿过过滤器）
+    // 词形对位：defineAsyncComponent + 拒绝的 loader（Vue info 标签 =
+    // 'async component loader'——该类错误漏出过滤器会直穿 root）
     const BadAsync = defineAsyncComponent(() => Promise.reject(
       new TypeError("Failed to resolve module specifier 'ac-client-ui-conversation/client/api'"),
     ));

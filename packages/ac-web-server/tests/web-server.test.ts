@@ -1,7 +1,7 @@
 // ============================================================
 // ac-web-server：HTTP 路由注册中心 + WS rpc/ack/dedup/事件
 // 真实起服（port 0 随机端口），fetch + ws 客户端双通道验证。
-// + A1 信任边界回归：非回环 Origin / 非回环 Host 拒绝（浏览器跨站
+// + 信任边界：非回环 Origin / 非回环 Host 拒绝（浏览器跨站
 //   探测与 DNS rebinding 面），白名单显式放行。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -29,7 +29,7 @@ type Ctx = import('@agentchat/cordis').Context;
 async function boot(
   options: Record<string, unknown> = {},
 ): Promise<{ ctx: Ctx; svc: WebServerService; port: number; url: string }> {
-  // cr-1383 第二步：port:0（系统分配）监听失败时 ready() 返回 -1（无口）。
+  // port:0（系统分配）监听失败时 ready() 返回 -1（无口）。
   // 全量高并发下系统端口池可能瞬时耗尽——重试而非直接拼 http://127.0.0.1:-1
   // （那会让 fetch 报 TypeError: bad port，掩盖真实原因）。
   for (let attempt = 1; ; attempt++) {
@@ -82,7 +82,7 @@ afterEach(async () => {
   for (const svc of servers.splice(0)) await svc.stop();
 });
 
-describe('监听失败档位（cr-619 strict）', () => {
+describe('监听失败档位（strict）', () => {
   it('缺省降级：端口被占 → warn 继续，ready() 返回配置端口', async () => {
     const blocker = http.createServer();
     await new Promise<void>((res) => blocker.listen(0, '127.0.0.1', () => res()));
@@ -91,7 +91,7 @@ describe('监听失败档位（cr-619 strict）', () => {
     const svc = new WebServerService(ctx, { port, heartbeatMs: 0 } as never);
     servers.push(svc);
     await expect(svc.ready()).resolves.toBe(port); // 降级不 reject
-    await new Promise<void>((res) => { blocker.close(() => res()); }); // cr-1383：等真正释放（同步 close 留下 TIME_WAIT 撞后续用例）
+    await new Promise<void>((res) => { blocker.close(() => res()); }); // 等真正释放（同步 close 留下 TIME_WAIT 撞后续用例）
   });
 
   it('strict 档：端口被占 → ready() reject（宿主身份 fail-fast）', async () => {
@@ -102,7 +102,7 @@ describe('监听失败档位（cr-619 strict）', () => {
     const svc = new WebServerService(ctx, { port, heartbeatMs: 0, strict: true } as never);
     await expect(svc.ready()).rejects.toThrow();
     await svc.stop().catch(() => { /* 未监听形态 stop 幂等 */ });
-    await new Promise<void>((res) => { blocker.close(() => res()); }); // cr-1383 同上
+    await new Promise<void>((res) => { blocker.close(() => res()); }); // 同上
   });
 });
 
@@ -173,7 +173,7 @@ describe('ac-web-server HTTP 路由注册中心', () => {
 
     const html = await fetch(`${url}/`);
     expect(await html.text()).toContain('app');
-    // 缓存策略（2026-08-30 事故回归）：index.html 无缓存头 → 浏览器启发式
+    // 缓存策略：index.html 无缓存头 → 浏览器启发式
     // 缓存旧 bundle；assets 内容哈希 → immutable
     expect(html.headers.get('cache-control')).toBe('no-cache');
     const js = await fetch(`${url}/assets/app.js`);
@@ -187,12 +187,12 @@ describe('ac-web-server HTTP 路由注册中心', () => {
     expect(apiMiss.status).toBe(404);
     expect(apiMiss.headers.get('content-type')).toContain('application/json');
     await expect(apiMiss.json()).resolves.toMatchObject({ error: expect.stringContaining('api') });
-    // assets/* 不落 SPA fallback（cr-189 回归）：dist 重建后旧页面请求旧 hash
+    // assets/* 不落 SPA fallback：dist 重建后旧页面请求旧 hash
     // chunk，fallback 回 200 text/html 会被当 JS 解析 → 懒组件静默失败
     const staleChunk = await fetch(`${url}/assets/gone-OLDHASH.js`);
     expect(staleChunk.status).toBe(404);
     expect(staleChunk.headers.get('content-type')).toContain('text/plain');
-    // HEAD：与 GET 同头无body（此前 404）
+    // HEAD：与 GET 同头无body
     const head = await fetch(`${url}/assets/app.js`, { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(head.headers.get('content-length')).toBe(String('console.log(1)'.length));
@@ -213,7 +213,7 @@ describe('ac-web-server WS：rpc 显式注册 + dedup + ack', () => {
     expect(svc.listConnections()).toHaveLength(1);
   });
 
-  it('cr-948 · ws/ready 载荷带 epoch（同服务恒定）+ /healthz 传输基座探活在听', async () => {
+  it('ws/ready 载荷带 epoch（同服务恒定）+ /healthz 传输基座探活在听', async () => {
     const { url } = await boot({ epoch: 'boot-2026-11-08T00:00:00Z' });
     const { ready } = await connect(Number(new URL(url).port));
     expect((ready as { epoch?: unknown }).epoch).toBe('boot-2026-11-08T00:00:00Z');
@@ -325,7 +325,7 @@ describe('ac-web-server WS：rpc 显式注册 + dedup + ack', () => {
   });
 });
 
-describe('ac-web-server A1 信任边界：Origin / Host 校验', () => {
+describe('ac-web-server 信任边界：Origin / Host 校验', () => {
   /** 原生 http.request 可携带任意 Origin/Host（fetch 会剥离受限头） */
   function rawRequest(
     port: number,
@@ -399,7 +399,7 @@ describe('ac-web-server A1 信任边界：Origin / Host 校验', () => {
   });
 });
 
-describe('跨源 CORS 放行回显（cr-917 webui 独立部署 §3.3）', () => {
+describe('跨源 CORS 放行回显（webui 独立部署）', () => {
   it('白名单 Origin：应答回显 ACAO；预检 OPTIONS 204 + 放行头', async () => {
     const { svc, port } = await boot({ allowedOrigins: ['https://chat.example.com'] });
     svc.route('GET', '/probe', (call) => {

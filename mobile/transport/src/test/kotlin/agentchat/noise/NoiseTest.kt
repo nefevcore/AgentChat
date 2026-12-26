@@ -1,5 +1,5 @@
 // ============================================================
-// M3.1 Kotlin Noise 测试——与 packages/ac-noise-core/tests/noise.test.ts 对齐：
+// Kotlin Noise 测试——与 packages/ac-noise-core/tests/noise.test.ts 对齐：
 //   · RFC 7748 §6.1 x25519 向量 / RFC 8439 §2.8.2 AEAD 向量（双锚定）
 //   · HKDF-SHA256（与 node hkdfSync 对照基准）
 //   · XK/KK 往返、伪冒拒绝、篡改/重放拒绝、SAS 形态、b64u 往返
@@ -138,7 +138,7 @@ class NoiseTest {
         assertFailsWith<NoiseException> { init.readMessage(m2) }
     }
 
-    // ---- KK 握手（重连——cr-64 真 KK：m1 含 s/ss，发起方身份入密钥链）----
+    // ---- KK 握手（重连：m1 含 s/ss，发起方身份入密钥链）----
 
     @Test
     fun kk_roundtrip() {

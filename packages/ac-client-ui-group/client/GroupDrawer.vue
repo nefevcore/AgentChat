@@ -3,14 +3,12 @@
 // ac-client-ui-group/client/GroupDrawer.vue —— 群聊信息面板
 //（成员/名称/简介/群主/删除）
 //
-// M29 P1-2 自 conversation 迁域归位（复审 F4 漏迁）：群域视图随域走。
-// 会话区重构再迁形：group:drawer 席位（chat-body 内嵌抽屉）→ aux-sidebar
-// 选区（右侧第四区域的标准选区之一——与工作区同级；右缘切换条按钮 +
-// 二次点击收起，AuxSidebarHost 供给）。当选即整体渲染（开合态 =
-// 选区 active：drawerOpen 域态 + 显式选区），零 props：当前群取自本域
-// ctx.groups 服务（与群视角 perspective def 同一查找式，同一对象引用
-// ——面板内的本地回写〔改名/简介/属主〕天然同步主视图）；删除编排
-//（确认弹窗 + deleteGroup RPC + onGroupDeleted 收口）随件内迁。
+// 形态：aux-sidebar 选区（右侧第四区域的标准选区之一——与工作区同级；
+// 右缘切换条按钮 + 二次点击收起，AuxSidebarHost 供给）。当选即整体渲染
+//（开合态 = 选区 active：drawerOpen 域态 + 显式选区），零 props：当前群
+// 取自本域 ctx.groups 服务（与群视角 perspective def 同一查找式，同一对象
+// 引用——面板内的本地回写〔改名/简介/属主〕天然同步主视图）；删除编排
+//（确认弹窗 + deleteGroup RPC + onGroupDeleted 收口）件内自理。
 // ============================================================
 
 import { ref, computed, watch } from 'vue';
@@ -43,7 +41,7 @@ const saving = ref(false);
 function closePanel() {
   groupSvc?.closeDrawer();
   if (ui.auxVisible) ui.toggleAux();
-  // 窄屏 aux 已隐藏（cr-29）——本调用主要服务宽屏；窄屏回 root 由返回键/返回钮承担
+  // 窄屏 aux 已隐藏——本调用主要服务宽屏；窄屏回 root 由返回键/返回钮承担
 }
 
 // ── 删除编排（确认弹窗 + RPC + onGroupDeleted）──
@@ -91,12 +89,12 @@ const memberItems = computed(() =>
     name: getMemberName(id),
     avatar: getMemberAvatar(id) ?? null,
     isViewer: id === VIEWER_ID.value,
-    // 成员私有转录流可查看（cr-4：run 推理/工具/终稿的回放材料；viewer 成员行不显示——user 端点无成员流）
+    // 成员私有转录流可查看（run 推理/工具/终稿的回放材料；viewer 成员行不显示——user 端点无成员流）
     canViewStream: id !== VIEWER_ID.value,
   }))
 );
 
-// ── 成员转录流查看（cr-4：会话视图入口——session/history 标准桶 gid~member）──
+// ── 成员转录流查看（会话视图入口——session/history 标准桶 gid~member）──
 const streamOpen = ref(false);
 const streamMember = ref('');
 const streamMemberName = ref('');
@@ -127,17 +125,16 @@ async function openMemberStream(memberId: string, name: string) {
   }
 }
 
-/** 名称/简介任一变更即脏（仅改简介也可保存——曾因禁用条件只看名称，
- *  简介改动后保存钮恒禁用，改了也存不进） */
+/** 名称/简介任一变更即脏（仅改简介也可保存——禁用条件不能只看名称，
+ *  否则简介改动后保存钮恒禁用） */
 const infoDirty = computed(() => {
   const g = group.value;
   return editingName.value.trim() !== (g?.name ?? '')
     || editingDescription.value !== (g?.description ?? '');
 });
 
-/** 挂载（或切换群组）时初始化编辑字段——此前初始化函数从未被调用，
- *  名称输入框永远为空、保存按钮恒禁用。（aux 选区当选即挂载——
- *  volatile 生命周期随选举，无 visible 维度） */
+/** 挂载（或切换群组）时初始化编辑字段——否则名称输入框为空、保存按钮
+ *  恒禁用。（aux 选区当选即挂载——volatile 生命周期随选举，无 visible 维度） */
 watch(() => group.value?.group_id, () => {
   if (!group.value) return;
   editingName.value = group.value.name;
@@ -148,7 +145,7 @@ watch(() => group.value?.group_id, () => {
 
 async function saveGroupInfo() {
   if (saving.value || !editingName.value.trim() || !group.value) return;
-  // 只发变更字段（仅改简介不再附带 rename——群名未变不发 group/renamed）
+  // 只发变更字段（仅改简介不附带 rename——群名未变不发 group/renamed）
   const body: Record<string, string> = {};
   if (editingName.value.trim() !== group.value.name) body.name = editingName.value.trim();
   if (editingDescription.value !== (group.value.description ?? '')) body.description = editingDescription.value;
@@ -159,7 +156,7 @@ async function saveGroupInfo() {
   if (!rpc) { renameError.value = 'RPC 不可用'; saving.value = false; return; }
   try {
     await updateGroup(group.value.group_id, body, rpc);
-    // 本地回写（名称此前不回写，标题/列表残留旧名）+ 刷新列表保持一致；
+    // 本地回写（否则标题/列表残留旧名）+ 刷新列表保持一致；
     // 简介清空 = 删键（与后端"空 → undefined 清空"对齐）
     group.value.name = editingName.value.trim();
     if (editingDescription.value) group.value.description = editingDescription.value;
@@ -180,7 +177,7 @@ async function saveGroupInfo() {
   <div v-if="group" class="drawer-panel" :style="ui.auxPaneStyle" @click.stop>
       <div class="drawer-head">
         <span class="drawer-head-title">群聊信息</span>
-        <!-- cr-226：原生 title——Tooltip ::after 溢出会撑宽滚动容器（drawer-panel）且被其裁剪 -->
+        <!-- 原生 title——Tooltip ::after 溢出会撑宽滚动容器（drawer-panel）且被其裁剪 -->
         <button class="drawer-close-btn" title="收起面板" aria-label="收起面板" @click="closePanel">
           <Icon name="x" :size="15" />
         </button>
@@ -198,16 +195,15 @@ async function saveGroupInfo() {
               <span v-if="m.isViewer" class="member-me">我</span>
             </div>
             <span class="member-name" :title="m.name">{{ m.name }}</span>
-            <!-- cr-226：原生 title——Tooltip ::after 溢出会撑宽滚动容器（drawer-member-list）且被其裁剪 -->
+            <!-- 原生 title——Tooltip ::after 溢出会撑宽滚动容器（drawer-member-list）且被其裁剪 -->
             <button v-if="m.canViewStream" class="member-stream-btn" title="查看该成员的私有会话流（推理/工具/发言回放）" aria-label="查看该成员的私有会话流（推理/工具/发言回放）" @click.stop="openMemberStream(m.id, m.name)">会话</button>
           </div>
           <div v-if="memberItems.length === 0" class="drawer-empty">未找到匹配的成员</div>
         </div>
       </div>
 
-      <!-- 名称 + 简介合并为一节共用保存钮：简介区曾只有孤立 textarea、无任何保存
-           入口（唯一保存钮在名称行）——「简介改了存不了」即此；Enter 在名称框直接
-           保存，简介为多行字段改用 Ctrl+Enter -->
+      <!-- 名称 + 简介合并为一节共用保存钮（简介区不能只有孤立 textarea 而保存钮
+           只挂在名称行）；Enter 在名称框直接保存，简介为多行字段改用 Ctrl+Enter -->
       <div class="drawer-section">
         <div class="drawer-section-title">群聊信息（名称与简介）</div>
         <div class="drawer-name-row">
@@ -225,7 +221,7 @@ async function saveGroupInfo() {
         </button>
       </div>
 
-      <!-- ═══ 删除确认弹窗（kit ConfirmBody——cr-157）═══ -->
+      <!-- ═══ 删除确认弹窗（kit ConfirmBody）═══ -->
       <Modal :visible="deleteOpen" :width="380" @close="deleteOpen = false">
         <ConfirmBody
           title="删除群聊群组"
@@ -243,7 +239,7 @@ async function saveGroupInfo() {
         </ConfirmBody>
       </Modal>
 
-      <!-- ═══ 成员私有转录流查看（cr-4：run 推理/工具/终稿回放——session/history 标准桶）═══ -->
+      <!-- ═══ 成员私有转录流查看（run 推理/工具/终稿回放——session/history 标准桶）═══ -->
       <Modal :visible="streamOpen" :width="560" @close="streamOpen = false">
         <div class="stream-dialog">
           <h4>{{ streamMemberName }} 的群会话流</h4>
@@ -267,7 +263,7 @@ async function saveGroupInfo() {
 
 <style scoped>
 .drawer-panel {
-  /* 左缘分界线退役：分界统一由布局骨架 ResizeHandle 细线担当（重叠曾呈双线） */
+  /* 不设左缘分界线：分界统一由布局骨架 ResizeHandle 细线担当（否则重叠双线） */
   flex-shrink: 0;
   background: var(--bg-surface); display: flex; flex-direction: column;
   overflow-y: auto; min-width: 180px;
@@ -313,7 +309,7 @@ async function saveGroupInfo() {
 .drawer-desc-input { width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 12px; background: transparent; color: var(--text-1); outline: none; resize: vertical; font-family: inherit; line-height: 1.5; min-height: 52px; }
 .drawer-desc-input:focus { border-color: var(--primary); }
 .drawer-error { font-size: 11px; color: var(--err); margin-top: 4px; }
-/* 成员转录流查看弹层（cr-4） */
+/* 成员转录流查看弹层 */
 .stream-dialog { padding: 20px 18px 16px; }
 .stream-dialog h4 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 .stream-hint { margin: 0 0 10px; font-size: 11px; color: var(--text-3); }
@@ -328,7 +324,7 @@ async function saveGroupInfo() {
 .drawer-delete-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: none; border-radius: var(--r-sm); font-size: 13px; cursor: pointer; text-align: left; }
 .drawer-delete-btn { background: none; color: var(--err); }
 .drawer-delete-btn:hover { background: rgba(var(--err-rgb), 0.1); }
-/* 删除弹体框架已迁 kit ConfirmBody（cr-157）；此处仅留富文本正文修饰与流弹窗底钮 */
+/* 删除弹体框架由 kit ConfirmBody 提供；此处只定义正文修饰与流弹窗底钮样式 */
 .delete-warning { margin: 0 0 4px; font-size: 14px; color: var(--text-2); }
 .delete-warning strong { color: var(--err); }
 .delete-detail { margin: 0 0 4px; font-size: 12px; color: var(--text-3); line-height: 1.6; }

@@ -1,8 +1,8 @@
 // ============================================================
-// shell-state-poller.ts —— 宿主侧壳状态轮询面（cr-748 状态对账批）
+// shell-state-poller.ts —— 宿主侧壳状态轮询面
 //
-// 丢帧根因：shell 的状态转移此前只有 push 面（stdout TSV 节拍 + B3 旁带
-// 流——连接断即丢不重放），宿主换代/断连窗口内收束的 run 对宿主不可见，
+// 丢帧根因：shell 的状态转移只有 push 面（stdout TSV 节拍 + 旁带流——
+// 连接断即丢不重放），宿主换代/断连窗口内收束的 run 对宿主不可见，
 // UI 卡「运行中」直到下次 RPC。本面 = pull 对账骨干：定期 peek() 活壳
 // run-state 快照（含 recentSettled 收束尾巴），对拍出「活跃集消失但宿主
 // 未见过 settled 帧」的缺口，投递 run-settled 对账事件。
@@ -47,7 +47,7 @@ export type PollerEvent =
  * 壳状态轮询面：每拍 peek() → 更新快照缓存 → 对拍投递事件。
  * 对拍规则（per agent）：
   *   · recentSettled 里有宿主未见过的 runId → run-settled 事件（短命 run 的
-  *     收束至此可见——两拍之间完整起收的 run 不再对宿主透明）；
+  *     收束至此可见——两拍之间完整起收的 run 对宿主可见）；
   *   · 快照缺席（探测失败/壳退出）→ 清该 agent 的已见集（壳换代后新
   *     bootId 的 recentSettled 从头认，不误投旧壳的收束）。
  */

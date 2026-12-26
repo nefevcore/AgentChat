@@ -1,9 +1,9 @@
 // ============================================================
-// ac-web-search-core：web_fetch 纯库行为锁定（cr-1347——打桩 fetch，零真实网络）
+// ac-web-search-core：web_fetch 纯库行为锁定（打桩 fetch，零真实网络）
 //   · validateFetchUrl：DeepSeek API 约束对齐（协议/host/凭据/长度）
 //   · deepseekFetch：请求形状 + 响应映射 + 错误面（非 2xx → DeepseekFetchError）
 //   · fetchPage：DeepSeek 失败回落本地（fallbackReason 回传）；两路全败交叉归因
-//     （cr-1905：DeepSeek 404 与站点 404 同文案——按本地结果消歧）
+//     （DeepSeek 404 与站点 404 同文案——按本地结果消歧）
 //   · localFetch HTML→Markdown 剥离（非 HTML 原文直返）；连接层错误展开 cause / 超时显式
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -69,7 +69,7 @@ describe('deepseekFetch', () => {
   });
 });
 
-describe('deepseekFetch 错误结构化（cr-1905）', () => {
+describe('deepseekFetch 错误结构化', () => {
   it('非 2xx → DeepseekFetchError（status / detail 字段——归因不反解 message）', async () => {
     vi.stubGlobal('fetch', async () =>
       new Response(JSON.stringify({ error: 'failed to fetch URL' }), { status: 404 }));
@@ -111,9 +111,9 @@ describe('fetchPage（双路编排）', () => {
     expect(r.source).toBe('deepseek');
     expect(n).toBe(1);
   });
-  it('两路全败 → 错误面带 url + DeepSeek 侧原因 + 本地侧原因（cr-1506 / ISSUE-40）', async () => {
-    // 现场形态（11-29 neko 8 例）：裸抛 `本地抓取返回错误 (404 Not Found)`——
-    // 不带 url、丢 DeepSeek 侧原因，无法区分「站点反爬 / 路径写错 / 回落缺陷」
+  it('两路全败 → 错误面带 url + DeepSeek 侧原因 + 本地侧原因', async () => {
+    // 裸抛 `本地抓取返回错误 (404 Not Found)` 不带 url、丢 DeepSeek 侧原因，
+    // 无法区分「站点反爬 / 路径写错 / 回落缺陷」
     vi.stubGlobal('fetch', async (url: string | URL) => {
       if (String(url).includes('tools/fetch')) {
         return new Response(JSON.stringify({ error: 'quota' }), { status: 429 });
@@ -126,7 +126,7 @@ describe('fetchPage（双路编排）', () => {
     ).rejects.toThrow(/抓取失败 url=https:\/\/natalie\.mu\/archives\/123｜DeepSeek: .*429.*｜本地回落: 本地抓取返回错误 \(404 Not Found\)/);
     expect(reason).toMatch(/429/); // 诊断面回传不受影响
   });
-  it('DeepSeek 404 × 本地网络不可达 → 归因「URL 是否存在无法判定」（cr-1905：此前 22 例误读成 URL 写错）', async () => {
+  it('DeepSeek 404 × 本地网络不可达 → 归因「URL 是否存在无法判定」（不误读成 URL 写错）', async () => {
     vi.stubGlobal('fetch', async (url: string | URL) => {
       if (String(url).includes('tools/fetch')) {
         return new Response(JSON.stringify({ error: 'failed to fetch URL (request_id: r1)' }), { status: 404 });
@@ -194,7 +194,7 @@ describe('fetchPage（双路编排）', () => {
 });
 
 describe('localFetch（HTML 剥离）', () => {
-  it('HTML → Markdown：pre 不被 p 规则吞（短词边界——cr-1347 实锤坑）', async () => {
+  it('HTML → Markdown：pre 不被 p 规则吞（短词边界）', async () => {
     vi.stubGlobal('fetch', async () => new Response(
       '<body><p>正文</p><pre>x()</pre></body>',
       { status: 200, headers: { 'Content-Type': 'text/html' } },
@@ -239,7 +239,7 @@ describe('localFetch（HTML 剥离）', () => {
     expect(r.content).toBe('plain text body');
     expect(r.source).toBe('local');
   });
-  it('连接层失败 → 展开 err.cause（Node 只抛 fetch failed；code 不在 message 时前置——cr-1905）', async () => {
+  it('连接层失败 → 展开 err.cause（Node 只抛 fetch failed；code 不在 message 时前置）', async () => {
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('fetch failed', {
         cause: Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }),

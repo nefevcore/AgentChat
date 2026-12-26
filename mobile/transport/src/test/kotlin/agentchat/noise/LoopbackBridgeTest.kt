@@ -1,9 +1,9 @@
 // ============================================================
-// M3.2 回环桥测试：与 ac-web-server 线上协议同构性（无需 Android 设备）
+// 回环桥测试：与 ac-web-server 线上协议同构性（无需 Android 设备）
 //   · ws/ready：连接即下发 { protocol:1, connId, serverStartedAt }；
 //   · 上行：WebView rpc/call → 原样进上游（其余类型忽略）；
 //   · 下行：上游载荷 → 广播给全部 WebView 连接。
-//   · 静态面（cr-101 变体B）：在线经 http/static 代理核心端（含 304 重协商），
+//   · 静态面：在线经 http/static 代理核心端（含 304 重协商），
 //     上游失败回落本地 dist（SPA fallback 依旧）。
 // ============================================================
 package agentchat.noise
@@ -40,7 +40,7 @@ private class FakeUpstream : Upstream {
  * 从而在无核心端的情况下验证桥的转发契约（方法分流 / 路径带 query / 体字节）。
  * fail=true 时回失败应答，验证桥的 502 分支（静态面 = 回落本地 dist）。
  * staticHtml 非空时对 http/static 回核心端式静态应答（200 + ETag；
- * If-None-Match 命中回 304 零字节——cr-101 变体B）。
+ * If-None-Match 命中回 304 零字节）。
  */
 private class ProxyFakeUpstream(
     private val fail: Boolean = false,
@@ -84,7 +84,7 @@ private class ProxyFakeUpstream(
             }
         } else {
             val p = data.getAsJsonObject("params")
-            // Gson 构造（cr-82）：手拼 JSON 在含引号值（如 ifNoneMatch 的 ETag
+            // Gson 构造：手拼 JSON 在含引号值（如 ifNoneMatch 的 ETag
             // 带引号字面量）上必错转义——结构化构造后序列化。
             val echoed = com.google.gson.JsonObject().apply {
                 addProperty("upstreamMethod", data.get("method").asString)
@@ -96,7 +96,7 @@ private class ProxyFakeUpstream(
                 addProperty("status", 200)
                 addProperty("contentType", "application/json")
                 addProperty("bodyB64", b64u(echoed.toByteArray()))
-                // cr-82：核心端 proxyToSelf 的缓存头白名单帧（etag/cache-control）
+                // 核心端 proxyToSelf 的缓存头白名单帧（etag/cache-control）
                 add("cacheHeaders", com.google.gson.JsonObject().apply {
                     addProperty("etag", "\"av-1-2\"")
                     addProperty("cache-control", "no-cache")
@@ -115,7 +115,7 @@ private class ProxyFakeUpstream(
     }
 }
 
-/** gz 应答假上游（cr-259）：对 rpc/call 回压缩形态 { gz, resultB64 }，验证桥还原。 */
+/** gz 应答假上游：对 rpc/call 回压缩形态 { gz, resultB64 }，验证桥还原。 */
 private class GzFakeUpstream : Upstream {
     val sent = mutableListOf<String>()
     override var onPayload: ((String) -> Unit)? = null
@@ -125,7 +125,7 @@ private class GzFakeUpstream : Upstream {
         if (o.get("type")?.asString != "rpc/call") return
         val data = o.getAsJsonObject("data")
         val rid = data.get("requestId").asString
-        // 大 JSON 结果 gzip + base64url（对齐核心端 cr-259 形态）
+        // 大 JSON 结果 gzip + base64url（对齐核心端形态）
         val big = "{\"pad\":\"" + "g".repeat(8192) + "\"}"
         val bos = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(bos).use { it.write(big.toByteArray()) }
@@ -151,7 +151,7 @@ class LoopbackBridgeTest {
 
     @Test
     fun staticAndWebsocketShareOnePort() = runBlocking {
-        // 静态面在线代理后（cr-101 变体B），同口 HTTP 静态必须走会应答的上游——
+        // 静态面在线代理后，同口 HTTP 静态必须走会应答的上游——
         // 永不应答的 FakeUpstream 会让每个静态请求挂 15s 超时再回落。
         val up = ProxyFakeUpstream(staticHtml = "<html>core</html>")
         val bridge = LoopbackBridge(up, distDir)
@@ -197,7 +197,7 @@ class LoopbackBridgeTest {
     }
 
     /**
-     * cr-56：固定端口是产品语义——localStorage 按 origin（含端口）分区，
+     * 固定端口是产品语义——localStorage 按 origin（含端口）分区，
      * 桥必须监听请求的端口。占住固定端口后 start 应回退随机而非失败。
      */
     @Test
@@ -228,7 +228,7 @@ class LoopbackBridgeTest {
         b4.stop()
     }
 
-    /** cr-49：链路重连只换上行通道，桥不死端口不变，下行随新通道恢复 */
+    /** 链路重连只换上行通道，桥不死端口不变，下行随新通道恢复 */
     @Test
     fun swapUpstreamKeepsPortAndDownlinkAlive() = runBlocking {
         val up1 = FakeUpstream()
@@ -259,7 +259,7 @@ class LoopbackBridgeTest {
         }
     }
 
-    // ---- /api/ 通用转发（M3.4）----
+    // ---- /api/ 通用转发 ----
 
     /** 假上游：对 http/read|http/write 自动回应答，模拟核心端转发面 */
     @Test
@@ -274,12 +274,12 @@ class LoopbackBridgeTest {
             assertContains(got, "\"upstreamMethod\":\"http/read\"")
             assertContains(got, "\"path\":\"/api/workspaces\"")
 
-            // cr-82：缓存头白名单帧下行进响应头（WebView 原生 HTTP 缓存前提）
+            // 缓存头白名单帧下行进响应头（WebView 原生 HTTP 缓存前提）
             assertEquals("\"av-1-2\"", client.get("http://127.0.0.1:$port/api/workspaces")
                 .headers[HttpHeaders.ETag])
             assertEquals("no-cache", client.get("http://127.0.0.1:$port/api/workspaces")
                 .headers[HttpHeaders.CacheControl])
-            // cr-82：WebView 重协商条件请求 If-None-Match 原样上行
+            // WebView 重协商条件请求 If-None-Match 原样上行
             val cond = client.get("http://127.0.0.1:$port/api/workspaces") {
                 header(HttpHeaders.IfNoneMatch, "\"av-1-2\"")
             }.bodyAsText()
@@ -304,7 +304,7 @@ class LoopbackBridgeTest {
         }
     }
 
-    // ---- 静态面在线代理（cr-101 变体B）----
+    // ---- 静态面在线代理 ----
 
     /** 在线：静态走 http/static（read 档）；If-None-Match 命中 → 304 零字节 */
     @Test
@@ -352,7 +352,7 @@ class LoopbackBridgeTest {
         }
     }
 
-    /** 上游失败（旧核心端不认 http/static / rpc 错误应答）→ 回落本地 dist */
+    /** 上游失败（不认 http/static / rpc 错误应答）→ 回落本地 dist */
     @Test
     fun staticProxyFailureFallsBackToLocalDist() = runBlocking {
         if (distDir == null) return@runBlocking
@@ -375,7 +375,7 @@ class LoopbackBridgeTest {
         try {
             val resp = HttpClient(CIO).get("http://127.0.0.1:$port/api/nope")
             assertEquals(HttpStatusCode.BadGateway, resp.status)
-            // 关键：**不得**回落 index.html（M3.2 教训——回落 HTML 会掩盖真实缺口）
+            // 关键：**不得**回落 index.html（回落 HTML 会掩盖真实缺口）
             assertContains(resp.bodyAsText(), "remote bridge:")
         } finally {
             bridge.stop()
@@ -384,7 +384,7 @@ class LoopbackBridgeTest {
 
     @Test
     fun gzResultRestoredBeforeReachingWebView() = runBlocking {
-        // cr-259：WebView 的 rpc/call 桥层注入协商位；gz 应答在桥内还原成普通
+        // WebView 的 rpc/call 桥层注入协商位；gz 应答在桥内还原成普通
         // result 再广播（wire.ts 只认 result/error 形态）
         val up = GzFakeUpstream()
         val bridge = LoopbackBridge(up, null)
@@ -406,7 +406,7 @@ class LoopbackBridgeTest {
             // 上行帧：协商位已注入
             val sent = up.sent.first()
             assertContains(sent, "\"supportsGzip\":true")
-            // 下行帧：gz 形态已还原为普通 result（8KB pad 完整到达，无 resultB64 残留）
+            // 下行帧：gz 形态在桥内还原为普通 result（8KB pad 完整到达，无 resultB64 残留）
             assertContains(received, "\"requestId\":\"w1\"")
             assertContains(received, "\"result\":{\"pad\":\"gggg")
             assertEquals(false, received.contains("resultB64"))

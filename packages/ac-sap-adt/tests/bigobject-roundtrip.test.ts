@@ -1,12 +1,10 @@
 // ============================================================
-// ac-sap-adt：大对象读/导出全量完整性回归（cr-1349）
+// ac-sap-adt：大对象读/导出全量完整性
 //
-// 用户曾反馈「read 与 export_objects 同源 64KB 截断且无 truncated 标记」。
-// 实测（2026-11-27，内核 0.12.0，demo 端到端）：85KB 源码 adt_object_read
-// 完整读回（source == bigSource、totalLines 1501/2401），export_objects
-// 落盘字节数与源一致——双链无 64KB 截断。旧观察对旧版成立或指真实
-// 后端行为。本测试把「大对象全量回」锁进基线：若未来引入截断，
-// 断言让截断**显式可见**（长度差 + 无 note 标记即失败）。
+// demo 端到端（内核 0.12.0）：85KB 源码（> 64KB）adt_object_read 完整
+// 读回（source 长度一致、totalLines 2401），export_objects 落盘字节数
+// 与源一致——双链均无 64KB 截断。本测试把「大对象全量回」锁进基线：
+// 若未来引入截断，长度断言显式失败。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, mkdirSync } from 'node:fs';
@@ -48,7 +46,7 @@ afterEach(() => {
   }
 });
 
-describe('大对象读/导出全量完整性（cr-1349 回归锁）', () => {
+describe('大对象读/导出全量完整性', () => {
   it('85KB 源码：read 完整读回、export 落盘字节一致（无 64KB 截断）', async () => {
     const { ctx, dataRoot } = await boot();
     const bigSource = 'REPORT zbig_full.\n' +

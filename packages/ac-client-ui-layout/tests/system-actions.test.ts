@@ -1,9 +1,8 @@
 // ============================================================
-// ac-client-ui-layout/tests/system-actions.test.ts —— 备份执行器/
-// 版本检查单源（cr-332 并源）行为锁 + kit 图标消费面锁。
+// ac-client-ui-layout/tests/system-actions.test.ts —— 备份执行器 /
+// 版本检查（单源）行为锁 + kit 图标消费面锁。
 //
-// 备份 toast 反馈（busy → ok/error 同 key 原位刷新）此前零测试——
-// 两份内联实现已走散正是无锁之故；并源后锁单点。node 环境。
+// 备份 toast 反馈（busy → ok/error 同 key 原位刷新）。node 环境。
 // ============================================================
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createBackupRunner, checkUpdateOnce } from '../client/systemActions.ts';

@@ -1,6 +1,6 @@
 // ============================================================
 // ac-client-ui-layout/tests/layout-row.test.ts —— 前端行宿主半边
-// 验收（M27.2-2 出包之七：boot graph 声明〔base 阶段〕+ 卸载级联）
+// 行为锁（boot graph 声明〔base 阶段〕+ 卸载级联）与视角解析数据面
 //
 // node 环境（jsdom 的 URL 垫片与 node:url 不兼容）。
 // ============================================================
@@ -13,7 +13,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('M27.2 · ac-client-ui-layout 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-layout 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -32,8 +32,8 @@ describe('M27.2 · ac-client-ui-layout 宿主半边（零功能行——cr-1117�
 // redirectTo 回退 + 无 runtime 回落）
 // ------------------------------------------------------------
 
-describe('M27.2 · ac-client-ui-layout 数据面（视角解析）', () => {
-  it('activePerspective 选举：active 谓词 + 注册撤销回退（D18-3 redirectTo）', async () => {
+describe('ac-client-ui-layout 数据面（视角解析）', () => {
+  it('activePerspective 选举：active 谓词 + 注册撤销回退（redirectTo）', async () => {
     const { activePerspective, registerPerspective, bindPerspectives } = await import('../client/perspectives.ts');
     const { createClient, setClientRuntime } = await import('ac-client-runtime');
     const ctx = await createClient();
@@ -51,7 +51,7 @@ describe('M27.2 · ac-client-ui-layout 数据面（视角解析）', () => {
     expect(activePerspective()?.id).toBe('p2'); // active 谓词选举
     off2();
     expect(activePerspective()).toBe(null); // 唯一 active 撤销 → 无激活视角
-    expect(fellBack).toBe(true); // 正激活视角撤销 → redirectTo 回退（D18-3）
+    expect(fellBack).toBe(true); // 正激活视角撤销 → redirectTo 回退
     off1();
   });
 });

@@ -1,7 +1,7 @@
 // ============================================================
 // events.ts —— 宿主 app 事件目录（声明合并，零运行时；packages/ac-*/src/events.ts 同形）
 //
-// cr-1984：host/supervise-event——编排面监护事件（supervise.ts SuperviseEvent）
+// host/supervise-event——编排面监护事件（supervise.ts SuperviseEvent）
 // 的进程内广播。发射点 = apps/host/boot.ts 编排面装配处（OrchestratorOptions.
 // onSuperviseEvent → ctx.emit）；订阅方 = 宿主行 ac-alerts（壳崩溃 / 判死告警源）。
 // 载荷 = SuperviseEvent 原样（宿主内进程内传递，不过线——wire 整形归消费面）。

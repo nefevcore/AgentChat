@@ -1,5 +1,5 @@
 // ============================================================
-// ac-plugin-core/tests/audit-rotate.test.ts —— M24 X5：audit.jsonl 轮转
+// ac-plugin-core/tests/audit-rotate.test.ts —— audit.jsonl 轮转
 //   · 写前大小检查：超 5 MiB → .1（→ .2，保留 2 份）
 //   · readAudit 只读当前份（历史份不进 RPC 面）
 //   · 未超上限零操作（幂等）
@@ -27,7 +27,7 @@ const entry = (n: number): PluginAuditEntry => ({
   outcome: 'loaded',
 });
 
-describe('audit 轮转（M24 X5）', () => {
+describe('audit 轮转', () => {
   it('超上限轮转：.1 → .2（保留 2 份），readAudit 只读当前份', () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, 'plugins'), { recursive: true });

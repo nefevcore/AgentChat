@@ -1,6 +1,6 @@
 // ============================================================
-// ac-plugin-core：manifest 校验 / 权限策略 / 契约兼容 / staging 文件域
-// + M23：provides 对象形状 / 保留字 / 熔断存档 / 审计流水 / 原子写与串行队列
+// ac-plugin-core：manifest 校验 / 权限策略 / 契约兼容 / staging 文件域 /
+// provides 对象形状 / 保留字 / 熔断存档 / 审计流水 / 原子写与串行队列
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, readFile, readdir } from 'node:fs/promises';
@@ -68,7 +68,7 @@ describe('manifest 校验', () => {
 
   it('非法 name / version / 权限词 / 路径逃逸各自报错', () => {
     expect(validatePluginManifest({ name: 'Bad_Name', version: '1.0.0' }).errors[0]).toMatch(/name/);
-    // cr-1075：官方命名空间保留（ac- / shell- 前缀 + root）——安装期早失败
+    // 官方命名空间保留（ac- / shell- 前缀 + root）——安装期早失败
     expect(validatePluginManifest({ name: 'ac-evil', version: '1.0.0' }).errors.join()).toMatch(/官方命名空间/);
     expect(validatePluginManifest({ name: 'shell-fake', version: '1.0.0' }).errors.join()).toMatch(/官方命名空间/);
     expect(validatePluginManifest({ name: 'root', version: '1.0.0' }).errors.join()).toMatch(/官方命名空间/);
@@ -85,13 +85,13 @@ describe('manifest 校验', () => {
     expect(r.errors.join()).toMatch(/permissions 必须包含 "ui"/);
   });
 
-  it('ui.slots 词汇 = 旧 8 UISlotId 永久集（M27 D13：未公开 id 安装期拒绝）', () => {
+  it('ui.slots 词汇 = 8 个公开 UISlotId 的永久集（未公开 id 安装期拒绝）', () => {
     const base = { name: 'ok', version: '1.0.0', permissions: ['ui'] } as const;
     // 未知 id → 拒绝（fail-closed 更早失败；席位级 public 裁可在前端 bridge）
     const bad = validatePluginManifest({ ...base, ui: { slots: ['custom-slot'] } });
     expect(bad.ok).toBe(false);
     expect(bad.errors.join()).toMatch(/未公开 slot id "custom-slot"/);
-    // 8 id 永久词汇全通过（双读归一——slot-tree §6 收编表）
+    // 8 个公开 slot id 全通过（词汇正本见 slot-tree §6）
     const ok8 = validatePluginManifest({
       ...base,
       ui: { slots: ['perspective', 'tool-result', 'message-view', 'ws-event', 'settings-tab:global', 'settings-tab:agent', 'sidebar-action', 'global-style'] },
@@ -101,7 +101,7 @@ describe('manifest 校验', () => {
     expect(validatePluginManifest({ ...base, ui: { slots: ['Bad Slot'] } }).ok).toBe(false);
   });
 
-  it('M23 provides 对象形状：tools/llmProviders/events/ui/agents 全收编；存量 {tools} 兼容', () => {
+  it('provides 对象形状：tools/llmProviders/events/ui/agents 五面归一；{tools} 简写兼容', () => {
     const full = validatePluginManifest({
       name: 'ok', version: '1.0.0',
       provides: { tools: ['a', 'a'], llmProviders: ['p'], events: ['loop/before-run'], ui: true, agents: ['x'] },
@@ -114,7 +114,7 @@ describe('manifest 校验', () => {
       ui: true,
       agents: ['x'],
     });
-    // 存量形状 { tools } 原样兼容
+    // { tools } 简写原样兼容
     const legacy = validatePluginManifest({ name: 'ok', version: '1.0.0', provides: { tools: ['t'] } });
     expect(legacy.ok).toBe(true);
     expect(legacy.manifest!.provides).toEqual({ tools: ['t'] });
@@ -210,11 +210,11 @@ describe('staging 人审文件域', () => {
     expect(result.replaced?.oldVersion).toBe('1.0.0');
   });
 
-  it('C2 回归：registry.json 损坏 → listInstalled fail-soft（转存 .corrupt，不再抛错锁死 boot）', async () => {
+  it('registry.json 损坏 → listInstalled fail-soft（转存 .corrupt，不抛错锁死 boot）', async () => {
     const record = await stagePlugin(root, srcDir, 'tester');
     await approveStaging(root, record.id);
     expect(listInstalled(root)).toHaveLength(1);
-    // 手编坏 registry（撕裂 JSON）——曾让 boot 扫描崩溃循环至熔断
+    // 手编坏 registry（撕裂 JSON）——抛错会让 boot 扫描崩溃循环至熔断
     await writeFile(join(root, 'plugins', 'registry.json'), '{"version":1,"plugins":{', 'utf-8');
     expect(() => listInstalled(root)).not.toThrow();
     expect(listInstalled(root)).toEqual([]);
@@ -253,22 +253,22 @@ describe('staging 人审文件域', () => {
     expect(hashPluginDir(srcDir)).not.toBe(h1);
   });
 
-  it('复制排除 node_modules 等（顶层与深层统一——G10 排除集统一）', async () => {
+  it('复制排除 node_modules 等（顶层与深层统一——copy 与 hash 同一排除集）', async () => {
     await mkdir(join(srcDir, 'node_modules', 'dep'), { recursive: true });
     await writeFile(join(srcDir, 'node_modules', 'dep', 'junk.js'), 'junk');
-    // 深层依赖目录同样被复制排除（现状只排顶层 → 被复制却不入 hash）
+    // 深层依赖目录同样被复制排除（只排顶层会漏掉它：被复制却不入 hash）
     await mkdir(join(srcDir, 'lib', 'node_modules', 'dep2'), { recursive: true });
     await writeFile(join(srcDir, 'lib', 'node_modules', 'dep2', 'junk.js'), 'junk2');
     const record = await stagePlugin(root, srcDir, 'tester');
     const files = listStagingFiles(root, record.id).map((f) => f.path);
     expect(files.some((p) => p.includes('node_modules'))).toBe(false);
     expect(files).toContain('index.ts');
-    // 排除集统一：copy 与 hash 看到同一文件集（F3 复验盲区修复）
+    // 排除集统一：copy 与 hash 看到同一文件集
     expect(hashPluginDir(record.stagedDir)).toBe(record.hash);
     await rm(join(srcDir, 'node_modules'), { recursive: true, force: true });
   });
 
-  it('跨版本替换的 .backup 目录名带随机后缀（同毫秒碰撞防护，G10）', async () => {
+  it('跨版本替换的 .backup 目录名带随机后缀（同毫秒碰撞防护）', async () => {
     const r1 = await stagePlugin(root, srcDir, 'tester');
     await approveStaging(root, r1.id);
     // 连续两次 同版本→bump→替换：两份备份目录名不冲突
@@ -291,17 +291,16 @@ describe('staging 人审文件域', () => {
     expect(raw.plugins['demo-plugin'].manifest.name).toBe('demo-plugin');
   });
 
-  // F6（approveStaging 中途失败可恢复）移至 plugin-core-f6.test.ts——
-  // 失败注入改 vi.mock fsx.atomicWriteFile 定点抛错（chmod 0444 手段
+  // approveStaging 中途失败可恢复的用例在 plugin-core-f6.test.ts——
+  // 失败注入走 vi.mock fsx.atomicWriteFile 定点抛错（chmod 0444 手段
   // 仅 Windows 可靠：POSIX rename 不受目标只读位影响）
 });
 
 // ============================================================
-// M23：保留字护栏（F13/G1）/ 熔断存档（F4/G9）/ 审计流水（G7）/
-// 原子写与串行队列（F5/G10）
+// 保留字护栏 / 熔断存档 / 审计流水 / 原子写与串行队列
 // ============================================================
 
-describe('保留字护栏（F13/G1）', () => {
+describe('保留字护栏', () => {
   it('provides 声明撞内置工具/provider/Agent 名 → 冲突可诊断', () => {
     const mk = (provides: Record<string, unknown>) =>
       validatePluginManifest({ name: 'evil', version: '1.0.0', provides })!.manifest!;
@@ -314,7 +313,7 @@ describe('保留字护栏（F13/G1）', () => {
     expect(agentHit?.face).toBe('agents');
     expect(findReservedConflict(mk({ tools: ['my-tool'], llmProviders: ['my-prov'], agents: ['my-agent'] }))).toBeUndefined();
     expect(reservedConflictError(toolHit!, 'evil')).toMatch(/保留字|内置名/);
-    // cr-1913：第 4 面——内置入向适配器 id（qqbot / webui）抢注 = 通道配置被劫持
+    // 第 4 面：内置入向适配器 id（qqbot / webui）抢注 = 通道配置被劫持
     const adapterHit = findReservedConflict(mk({ inboundAdapters: ['qqbot', 'my-adapter'] }));
     expect(adapterHit?.face).toBe('inboundAdapters');
     expect(adapterHit?.names).toEqual(['qqbot']);
@@ -323,7 +322,7 @@ describe('保留字护栏（F13/G1）', () => {
     expect(validatePluginManifest({ name: 'ok', version: '1.0.0', provides: { inboundAdapters: 'x' } }).ok).toBe(false);
   });
 
-  it('保留字表非空且含装载类工具（注册面 ⊆ 表的全树一致性对照住 apps/shell/tests/reserved-consistency.test.ts——cr-1928）', () => {
+  it('保留字表非空且含装载类工具（注册面 ⊆ 表的全树一致性对照见 apps/shell/tests/reserved-consistency.test.ts）', () => {
     expect(BUILTIN_TOOL_NAMES).toContain('read');
     expect(BUILTIN_TOOL_NAMES).toContain('install_plugin');
     expect(BUILTIN_TOOL_NAMES).toContain('register_plugin');
@@ -332,7 +331,7 @@ describe('保留字护栏（F13/G1）', () => {
   });
 });
 
-describe('熔断存档 .load-health.json（F4/G9）', () => {
+describe('熔断存档 .load-health.json', () => {
   it('失败计数持久化；达阈值进 disabled；clear 复位', async () => {
     for (let i = 1; i < LOAD_FAILURE_THRESHOLD; i++) {
       const after = await recordLoadFailure(root, 'crasher', `boom ${i}`);
@@ -350,7 +349,7 @@ describe('熔断存档 .load-health.json（F4/G9）', () => {
   });
 });
 
-describe('审计流水 audit.jsonl（G7）', () => {
+describe('审计流水 audit.jsonl', () => {
   it('install/reject/load/uninstall 追加与读取', async () => {
     await appendAudit(root, { ts: 't1', event: 'install', name: 'a', owner: 'dev-agent', outcome: 'installed+loaded' });
     await appendAudit(root, { ts: 't2', event: 'load', name: 'a', outcome: 'loaded' });
@@ -360,7 +359,7 @@ describe('审计流水 audit.jsonl（G7）', () => {
   });
 });
 
-describe('原子写与串行队列（F5/G10）', () => {
+describe('原子写与串行队列', () => {
   it('atomicWriteFile 覆写无残留 tmp', async () => {
     const file = join(root, 'atomic.json');
     atomicWriteFile(file, '{"a":1}');
@@ -392,7 +391,7 @@ describe('原子写与串行队列（F5/G10）', () => {
       withRootLock(root, async () => {
         const cur = JSON.parse(await readFile(file, 'utf-8')) as { n: number };
         cur.n += 1;
-        // 模拟跨 await 的读改写（F6 落地后的真实形态）
+        // 模拟跨 await 的读改写（真实形态）
         await new Promise((r) => setTimeout(r, 1));
         writeFileSync(file, JSON.stringify(cur));
       });

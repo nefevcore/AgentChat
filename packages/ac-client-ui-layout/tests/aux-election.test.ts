@@ -1,10 +1,8 @@
 // ============================================================
-// ac-client-ui-layout/tests/aux-election.test.ts —— aux 选区选举
-// 解析面 + auxBadgeText 徽章格式化（cr-332 并源后的语义锁）。
+// ac-client-ui-layout/tests/aux-election.test.ts —— aux 选区选举解析面
+// + auxBadgeText 徽章格式化（AuxActivityBar / MobileMoreSheet 共用单源）。
 //
-// 选举面此前只在 webui/tests（clients-workspaces/aux-badge）有锁——
-// 包内零覆盖；徽章格式化本次并源（AuxActivityBar/MobileMoreSheet 双份
-// 收单源），行为锁随迁。node 环境。
+// node 环境。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -78,7 +76,7 @@ describe('aux 选区选举（显式优先 + 谓词回落）', () => {
     offA(); offB();
   });
 
-  it('cr-1961 rail 序 = def.order 升序（顶层 order 不传——出厂 9 选区 8 个如此）；缺席按 100；同序保持注册序', async () => {
+  it('rail 序 = def.order 升序（顶层 order 不传——出厂 9 选区 8 个如此）；缺席按 100；同序保持注册序', async () => {
     const ctx = await makeCtx();
     // 注册序刻意打乱（模仿 wire 装载序）：顺序 = usage(15) → prompt(35) → workspace(40) → web(12) → timer(30)
     const reg = (id: string, order?: number) => ctx.slots.register(AUX_SIDEBAR_SLOT, {

@@ -17,7 +17,7 @@ import * as loopRow from 'ac-agent-loop';
 import * as sapAdtRow from '../src/index.ts';
 import { SapAdtFs } from '../src/engine.ts';
 
-/** agentLoop 真 boot 脚手架（cr-944 段注册制）：tools + llm + mock provider +
+/** agentLoop 真 boot 脚手架（段注册制）：tools + llm + mock provider +
  * loop 行——sap-adt 段真注册，assemblePreview 直验（sections.test 同款）。 */
 const loopRows = (): Array<unknown> => [
   toolsRow,
@@ -72,25 +72,23 @@ afterEach(() => {
 });
 
 describe('ac-sap-adt 行装配', () => {
-  it('注册全部 adt_* 工具（cr-953 起能力标签门禁已退役，判据是行在不在集里）', async () => {
+  it('注册全部 adt_* 工具（判据是行在不在集里，无能力标签门禁）', async () => {
     const { ctx } = await boot();
     expect(ctx.tools.has('adt_search')).toBe(true);
     expect(ctx.tools.has('adt_object_read')).toBe(true);
     expect(ctx.tools.has('adt_object_write')).toBe(true);
     const def = (ctx as any).tools.get('adt_search');
-    expect(def?.name).toBe('adt_search'); // cr-953：requiredTags 声明已随门禁退役
+    expect(def?.name).toBe('adt_search'); // 无 requiredTags 声明
     // 参数 schema 是标准 JSON Schema（引擎 defineTool 已转换）
     expect(def?.parameters?.type).toBe('object');
     expect(def?.parameters?.required).toContain('query');
-    // 工具目录规模（引擎 0.13 实测 37：33 专用 + 4 fs_ops 门面——0.8 起
-    // CRUD 时代 A 组 9 名退位为内部路由引擎；0.9 起整合批次再收敛：
-    // 调试器五件套→adt_debug、ATC/dumps/transports 的 list+get 对→
-    // 单工具、textelements→adt_object_read {part}；0.13 补 5 个（cr-1706）：
-    // atc_exemption/transport_diff/object_types/quickfix/gateway_errors；
-    // 与 ac-plugin-core reserved.ts 占名名单精确一致——reserved-consistency 锁定）
+    // 工具目录规模（引擎 0.13：37 = 33 专用 + 4 fs_ops 门面；
+    // 其中 adt_atc_exemption/adt_transport_diff/adt_object_types/
+    // adt_quickfix/adt_gateway_errors 为 0.13 新增面）；
+    // 与 ac-plugin-core reserved.ts 占名名单精确一致——reserved-consistency 锁定
     const adtNames = (ctx as any).tools.list().filter((d: { name: string }) => d.name.startsWith('adt_'));
     expect(adtNames.length).toBeGreaterThanOrEqual(37);
-    // 0.13 新增面：逐一在场（数量断言挡不住「多了几个、少了那几个」）
+    // 新面逐一在场（数量断言挡不住「多了几个、少了那几个」）
     for (const name of ['adt_atc_exemption', 'adt_transport_diff', 'adt_object_types', 'adt_quickfix', 'adt_gateway_errors']) {
       expect(ctx.tools.has(name)).toBe(true);
     }
@@ -153,7 +151,7 @@ describe('ac-sap-adt demo 端到端（进程内 mock ADT）', () => {
 });
 
 describe('ac-sap-adt 宿主档案（host seam，core ≥ 0.7.1）', () => {
-  it('destinations 落盘 <数据根>/.ac-sap-adt/，工具描述不再出现 DSH 词汇', async () => {
+  it('destinations 落盘 <数据根>/.ac-sap-adt/，工具描述用 AgentChat 词汇（无 DSH 词汇）', async () => {
     const root = mkdtempSync(join(tmpdir(), 'ac-sap-adt-host-'));
     const { ctx } = await boot({}, root);
     const res = await exec(ctx, 'adt_create_destination', {
@@ -216,7 +214,7 @@ describe('ac-sap-adt 宿主档案（host seam，core ≥ 0.7.1）', () => {
     off();
   });
 
-  it('单一锚点形态：会话挂载工作区（single 预设）优先于 Agent 专用空间；各工作区互不可见；旧 agents 树不再读写', { timeout: 60_000 }, async () => {
+  it('单一锚点形态：会话挂载工作区（single 预设）优先于 Agent 专用空间；各工作区互不可见', { timeout: 60_000 }, async () => {
     const root = mkdtempSync(join(tmpdir(), 'ac-sap-adt-ws-'));
     const { ctx } = await boot({}, root);
     // 假 workspace 服务：sandboxWorkdir 优先序 = 会话挂载工作区 > Agent 专用
@@ -257,7 +255,7 @@ describe('ac-sap-adt 宿主档案（host seam，core ≥ 0.7.1）', () => {
     // 同一 Agent 无会话工作区 → 专用空间 files/<id>/.ac-sap-adt/
     const plain = await exec(ctx, 'adt_create_destination', { name: 'plain', url: 'https://plain.example.com' }, '__abap_dev__');
     expect(plain.output.file).toBe(join(root, 'files', '__abap_dev__', '.ac-sap-adt', 'destinations.yaml'));
-    // 旧布局树 .ac-sap-adt/agents/ 不再被创建
+    // 单一锚点：.ac-sap-adt/agents/ 子树不创建
     expect(existsSync(join(root, '.ac-sap-adt', 'agents'))).toBe(false);
     offWorkspace();
   });
@@ -296,7 +294,7 @@ describe('SapAdtFs 路径守卫：别名词形（大小写/junction·symlink）�
   });
 });
 
-describe('ac-sap-adt 使用规约段（cr-944 段注册制 sap-adt-guide@500）', () => {
+describe('ac-sap-adt 使用规约段（sap-adt-guide@500）', () => {
   /** 组装预览（真注册面——段贡献经 assemblePreview 求值，与 run() 入口同源） */
   const guideOf = (ctx: Context, request: Record<string, unknown>): string | undefined =>
     ctx.agentLoop.assemblePreview({ model: 'm', messages: [], ...request } as never);
@@ -315,7 +313,7 @@ describe('ac-sap-adt 使用规约段（cr-944 段注册制 sap-adt-guide@500）'
   it('tools 未声明 → 回落全目录（demo boot 含 adt_*）→ 注入；无 adt 前缀的工具集不注入', async () => {
     const { ctx } = await boot();
     expect(guideOf(ctx, {})).toContain('<sap-adt-tools>');
-    // cr-1865：ENV_PLATFORM 静态段随 agent-loop 恒在——「不注入」按段缺席断言
+    // ENV_PLATFORM 静态段随 agent-loop 恒在——「不注入」按 <sap-adt-tools> 缺席断言
     expect(guideOf(ctx, { tools: ['read', 'write'] })).not.toContain('<sap-adt-tools>');
   });
 

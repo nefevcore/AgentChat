@@ -2,17 +2,16 @@
 // ac-web-server/src/service.ts —— Web 传输服务（ctx.webServer）
 //
 // src WebUIServer + HttpRouteRegistry + WSHandler 传输半边的 preview
-// 形态（地图 §3.3 / ADR-6：宿主中间层删除——本服务不 import 任何业务
-// 服务，业务面由各域行注册）：
+// 形态（本服务不 import 任何业务服务，业务面由各域行注册）：
 //   · HTTP：路由注册中心（method+pattern 注册、`:param`/尾 `*` 捕获、
 //     注册即归属 fiber.effect、同 method+pattern 重注册抛错）
 //   · 静态：staticDir 可选（安全路径解析 + SPA fallback）
-//   · 信任边界（A1 加固）：缺省只绑 127.0.0.1；HTTP 与 WS upgrade 双面
+//   · 信任边界：缺省只绑 127.0.0.1；HTTP 与 WS upgrade 双面
 //     校验 Origin（浏览器跨站/DNS rebinding——WS 不受 CORS 约束）+ Host
 //     （回环绑定态）；非回环一律 403，allowedOrigins/allowedHosts 显式放行
 //   · WS：广播/定向帧、30s 心跳（2 拍无 pong terminate）、
 //     rpc/call 显式分发表、requestId 幂等去重（deduped ack——src
-//     #53/#91 重连 flush 重复持久化事故的教训原样继承，窗口 30s）
+//     重连 flush 重复持久化的教训，窗口 30s）
 //   · ack：deduped（传输层内置判定）+ busy/parked（投递方经 ack() 上报）
 // ============================================================
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -45,8 +44,8 @@ export interface WebServerRowOptions {
   /** 监听端口（缺省 3830；0 = 随机，测试用） */
   port?: number;
   /**
-   * 监听地址（缺省 '127.0.0.1'——只回环，LAN 不可达；A1 加固：
-   * '::' 双栈全网卡曾是缺省，LAN 内任意主机直连即全权）。
+   * 监听地址（缺省 '127.0.0.1'——只回环，LAN 不可达；'::' 双栈
+   * 全网卡时 LAN 内任意主机直连即全权）。
    * 显式绑非回环地址 = 管理员主动暴露到网络。
    */
   host?: string;
@@ -73,11 +72,11 @@ export interface WebServerRowOptions {
   heartbeatMs?: number;
   /** JSON 请求体上限字节（缺省 10 MiB） */
   maxBodyBytes?: number;
-  /** 宿主代数（cr-948）：WS_READY epoch 字段源——恒定标识宿主进程代。
+  /** 宿主代数：WS_READY epoch 字段源——恒定标识宿主进程代。
    *  宿主 boot 注入 host-facts bootAt 单源；缺省 = 服务构造时刻。 */
   epoch?: string;
   /**
-   * 监听失败 fail-fast 档（cr-619，缺省 false = 主线既有降级继续）。宿主 boot
+   * 监听失败 fail-fast 档（缺省 false = 降级继续）。宿主 boot
    * 形态传 true：端口 = 产品身份，EADDRINUSE 即reject——降级继续会产生无头
    * 第二宿主与真宿主共存（不同数据根时管道防线不撞，端口是唯一冲突点）。
    */
@@ -110,8 +109,8 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 // ── 静态资源压缩（br/gzip 协商 + 结果缓存）──
-// 背景（前端性能分析 2026-01-00）：serveStatic 此前 readFile → end 裸传原始
-// 字节，1.57MB 的 markdown chunk（gzip 519KB）全量过线。Node http 不会
+// 背景：静态资源直接 readFile → end 裸传原始字节时，1.57MB 的 markdown
+// chunk（gzip 519KB）全量过线。Node http 不会
 // 自动压缩，传输层必须自己做——这是首屏最大的单项浪费。
 const gzipAsync = promisify(gzip);
 const brotliAsync = promisify(brotliCompress);
@@ -122,7 +121,7 @@ const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.sv
 const MIN_COMPRESS_BYTES = 1024;
 /**
  * 压缩结果缓存条目上限。稳态工作集 = dist 静态面 + /ui-plugin/ 通道面
- * （cr-843 实测 131 + 135 文件，可压缩大件 ~100）——上限须覆盖，否则逐次
+ * （131 + 135 文件，可压缩大件 ~100）——上限须覆盖，否则逐次
  * 整体清空 → 下一阵请求全量重压缩（texmath 649KB 单件 br q5 ~250ms，
  * 秒级抖动的结构性来源）。超限逐最旧（Map 插入序 = LRU）。
  */
@@ -171,7 +170,7 @@ export class WebServerService extends Service {
   /** requestId 幂等缓存：`${method}|${requestId}` → 最近处理时刻 */
   private readonly recentCalls = new Map<string, number>();
   private connSeq = 0;
-  /** 宿主代数（cr-948）：WS_READY epoch——进程生命周期内恒定 */
+  /** 宿主代数：WS_READY epoch——进程生命周期内恒定 */
   private readonly epoch: string;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private readonly listening: Promise<number>;
@@ -215,7 +214,7 @@ export class WebServerService extends Service {
       this.ctx.logger.warn(`[webServer] 传输层错误（降级继续）: ${err.message}`);
     });
 
-    // 传输基座探活（cr-948）：前端断连后重连快路探测点——服务构造期
+    // 传输基座探活：前端断连后重连快路探测点——服务构造期
     // 即在路由表（宿主 web-api 行的 /api/healthz 带数据根计数，装配后段
     // 才注册；boot 窗口只有本端点在听）。
     this.route('GET', '/healthz', async (call) => {
@@ -226,13 +225,13 @@ export class WebServerService extends Service {
       const onListenError = (err: Error) => {
         if (this.options.strict === true) {
           this.server.off('error', onListenError);
-          reject(err); // fail-fast 档（cr-619）：端口 = 宿主身份，被占即拒启
+          reject(err); // fail-fast 档：端口 = 宿主身份，被占即拒启
           return;
         }
         this.ctx.logger.warn(
           `[webServer] 监听失败（${err.message}）——传输面降级：路由/RPC 注册继续可用，但无外部访问口`,
         );
-        // cr-1383 修：配置端口 0（系统分配）时降级**不可能**有可用口——resolve 0
+        // 配置端口 0（系统分配）时降级**不可能**有可用口——resolve 0
         // 会让调用方拿着 0 去 fetch（TypeError: bad port）。显式 -1 表达「无口」，
         // 消费方据此跳过外部访问（测试侧用 > 0 判定）。
         resolve(this.options.port > 0 ? this.options.port : -1);
@@ -241,7 +240,7 @@ export class WebServerService extends Service {
         this.server.off('error', onListenError);
         const addr = this.server.address();
         const port = typeof addr === 'object' && addr ? addr.port : this.options.port;
-        // M18 调试可见性：启动即打印实际监听口（port=0 随机口时尤其重要）
+        // 启动即打印实际监听口（port=0 随机口时尤其重要）
         this.ctx.logger.info(
           `[webServer] 已监听 http://%C:%C（WS/HTTP/RPC 同口；静态目录 %C）`,
           this.options.host,
@@ -267,8 +266,7 @@ export class WebServerService extends Service {
   /** 实际监听端口（port 0 时测试需要）。
    *  监听失败且配置端口 > 0 → 返回配置端口（降级语义：路由/RPC 仍可用，
    *  只是外部不可达）；配置端口为 0（系统分配）时**返回 -1**——无口不可能
-   *  有值，调用方据此跳过网络访问（cr-1383：此前 resolve 0 会让 fetch 报
-   *  TypeError: bad port）。 */
+   *  有值，调用方据此跳过网络访问。 */
   async ready(): Promise<number> {
     return this.listening;
   }
@@ -366,9 +364,9 @@ export class WebServerService extends Service {
         this.replyJson(res, 403, { error: denied });
         return;
       }
-      // 跨源放行回显（webui-standalone-protocol §3.3，cr-917）：白名单命中的
+      // 跨源放行回显（规格见 webui-standalone-protocol §3.3）：白名单命中的
       // 跨源请求（独立部署 webui 的 fetch 面）补 CORS 应答头；预检直答 204。
-      // 回环 Origin（同源/本机联调）无需 CORS——现状零变化。
+      // 回环 Origin（同源/本机联调）无需 CORS。
       const origin = req.headers.origin;
       if (typeof origin === 'string' && !isLoopbackHostname(originHostname(origin))) {
         res.setHeader('Access-Control-Allow-Origin', origin);
@@ -437,7 +435,7 @@ export class WebServerService extends Service {
   }
 
   /**
-   * multipart/form-data 解析（M17-E 上传面；最小实现：boundary 分割 +
+   * multipart/form-data 解析（上传面；最小实现：boundary 分割 +
    * Content-Disposition name/filename）。字段 → fields，文件 → files
    * （Buffer 二进制安全）。解析失败返回 undefined（413/400 已应答）。
    */
@@ -566,8 +564,8 @@ export class WebServerService extends Service {
       this.replyJson(res, 403, { error: 'forbidden' });
       return;
     }
-    // 缓存策略（2026-08-30 事故：无任何缓存头 → 浏览器启发式缓存旧
-    // index.html → dist 重建后浏览器永远跑旧 bundle，前端修复"不生效"）：
+    // 缓存策略（无缓存头 → 浏览器启发式缓存旧 index.html → dist 重建后
+    // 仍跑旧 bundle，前端修复"不生效"）：
     //   · assets/* = 构建产物内容哈希文件名（vite）→ immutable 长缓存
     //   · 其余（index.html / SPA fallback / 杂项静态）= no-cache 每次协商
     const cacheControl = rel.startsWith('assets/')
@@ -577,14 +575,14 @@ export class WebServerService extends Service {
     let s = await stat(full).catch(() => undefined);
     if (s?.isDirectory()) full = join(full, 'index.html');
     if (await this.serveFileRoute(res, full, { acceptEncoding, cacheControl, head })) return;
-    // API 路径不落 SPA fallback（2026-08-30：级联降级期 /api/* 路由不在，
+    // API 路径不落 SPA fallback（级联降级期 /api/* 路由不在，
     // 回退 index.html → 客户端 JSON 解析报 "Unexpected token '<'"——
     // API 调用方应得 JSON 404）
     if (rel === 'api' || rel.startsWith('api/')) {
       this.replyJson(res, 404, { error: `no api route: ${path}` });
       return;
     }
-    // assets/* 同理不落 fallback（cr-189：dist 重建后旧页面懒加载旧 hash
+    // assets/* 同理不落 fallback（dist 重建后旧页面懒加载旧 hash
     // chunk，fallback 回 200 text/html 会被当 JS 解析失败——懒组件静默
     // 不挂，预览等面板点击无反应；直回 404 让浏览器报真实加载错误）
     if (rel === 'assets' || rel.startsWith('assets/')) {
@@ -604,9 +602,9 @@ export class WebServerService extends Service {
   }
 
   /**
-   * 文件应答公共原语（cr-843）：stat + readFile + ETag 协商 + br/gzip 压缩
+   * 文件应答公共原语：stat + readFile + ETag 协商 + br/gzip 压缩
    * + content-length。dist 静态面（serveStatic）与 /ui-plugin/ 通道资产面
-   * （webui 行路由）共用同一应答路径——此前通道面裸传原始字节且无任何
+   * （webui 行路由）共用同一应答路径——通道面若裸传原始字节且无任何
    * 缓存头，浏览器每次刷新全量回源（108 JS 3.4MB + 27 CSS 1.7MB）。
    * ETag = mtime-size（弱验证子）：If-None-Match 命中 → 304 零字节应答；
    * 非哈希文件名通道产物经 304 协商免整文件重传。
@@ -640,7 +638,7 @@ export class WebServerService extends Service {
     headers['content-type'] = CONTENT_TYPES[ext] ?? 'application/octet-stream';
     headers['content-length'] = body.length;
     if (COMPRESSIBLE_EXTS.has(ext)) {
-      // 既有 Vary（跨源 CORS 面 cr-917 setHeader 的 Origin）合并——writeHead 值
+      // 已有 Vary（跨源 CORS 面 setHeader 的 Origin）合并——writeHead 值
       // 覆盖 setHeader，维度丢失会让中间缓存按 Origin 混发错版
       const prev = res.getHeader('vary');
       headers['vary'] = prev !== undefined ? 'accept-encoding, ' + String(prev) : 'accept-encoding';
@@ -746,7 +744,7 @@ export class WebServerService extends Service {
   }
 
   /**
-   * 进程内 RPC 调用（M1 remote-link 用：远程设备的 rpc/call 经 scopes 闸门
+   * 进程内 RPC 调用（remote-link 用：远程设备的 rpc/call 经 scopes 闸门
    * 后由此进入本地注册面——与 WS 帧到达同一条 handleRpc 处理链，无第
    * 二实现）。未注册 method 抛 unknown-method（与 WS 同口径）。
    */
