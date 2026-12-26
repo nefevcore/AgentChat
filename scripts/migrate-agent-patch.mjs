@@ -1,18 +1,17 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/migrate-agent-patch.mjs —— 身份迁移工具（cr-906 / cr-918 /
-// cr-1004 批2 / cr-1022 批2 / cr-1036 批2 链驱动换轨）
+// scripts/migrate-agent-patch.mjs —— 身份迁移工具（链驱动）
 //
-// 换轨逻辑零代码：探测/换算/对账全部住 PATCH_CHAIN 注册边
+// 换算逻辑零代码：探测/换算/对账全部住 PATCH_CHAIN 注册边
 //（ac-agents-core/patch-chain.ts）+ migrateAgentPatchAt 链驱动执行器；
-// 本工具只做目录遍历 + 报告。一次性迁移脚本禁令（cr-1036）：新增换档
-// = 注册新边，本文件不再长换算代码。
+// 本工具只做目录遍历 + 报告。一次性迁移脚本禁令：新增换档
+// = 注册新边，本文件不新增换算代码。
 //
 // 输入形态（链探测）：v2（ac-menu 标记）→ 跳过；v1（数组差量）/
 // v0（旧映射 agent.patch.yml ∨ config.json）→ 链驱动逐边迁移到 v2。
-// config.json 收编转 .migrated（批3——旧读者窗口退役）。
+// config.json 迁移后改名 .migrated（迁移后不读取该路径）。
 // --revert = 回退（删 agent.json 与 agent.patch.yml——config.json.migrated
-// 不自动恢复，见报告）。（cr-1067：--rebase 已随基线戳退役删除。）
+// 不自动恢复，见报告）。
 //
 // 用法：node scripts/migrate-agent-patch.mjs <dataRoot> [--revert] [--dry]
 // ============================================================

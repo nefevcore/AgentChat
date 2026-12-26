@@ -1,9 +1,8 @@
 // ============================================================
-// tests/helpers.ts —— shell-tools 测试共用装配（拆分自单文件版）
+// tests/helpers.ts —— shell-tools 测试共用装配
 //
-// 单文件时代（shell-tools.integration.test.ts ~36s）19 个用例串行共享
-// 一条时间线；拆分后各文件独立进程并行，墙钟 ≈ 最长文件而非总和。
-// 装配件不变：tmpRoot/boot/exec/afterEach 清理全部原样迁移。
+// 各测试文件独立进程并行，墙钟 ≈ 最长文件而非总和。
+// 装配件：tmpRoot / registerTmp / boot / bootRows / exec / afterEach 清理。
 // ============================================================
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -43,13 +42,13 @@ const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
 /**
  * 最小装配（tools + jobs + shell 行）。shellRow 经参数传入（各测试文件
- * 自行 import 本包 src/index.ts，保持与原文件相同的模块图）。
+ * 自行 import 本包 src/index.ts，保持同一模块图）。
  */
 export async function boot(root: string, options: Record<string, unknown> = {}) {
   return bootRows([
     [toolsRow, undefined],
     [llmRow, undefined],
-    [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+    [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
     [jobsRow, undefined],
     [await import('../src/index.ts'), { workdir: root, ...options }],
   ]);

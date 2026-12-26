@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-run-code/tests/run-code-vars-section.test.ts
-// —— cr-1674 vars 常量段区验收：cr-2019 起对象形态 { 名字: 字符串 } 逐键 CodeCard
-// 展示、缺省折叠（切换钮 → 展开/收起）、键名/字节/行数/语言推断；历史 cr-1673
+// —— vars 常量段区：对象形态 { 名字: 字符串 } 逐键 CodeCard
+// 展示、缺省折叠（切换钮 → 展开/收起）、键名/字节/行数/语言推断；历史
 // 段头文本仍逐段回放；无 vars / 空对象不渲染；程序体行号不受 vars 影响（独立卡，不拼接）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -20,7 +20,7 @@ async function mountCard(data: Record<string, unknown>): Promise<Mount> {
 }
 
 const SUMMARY = { calls: 1, ok: 1, failed: 0, computeMs: 5, wallMs: 8, denied: [], serialized: [], trace: [] };
-// cr-1673 历史段头文本——现行载体为对象（cr-2019），字符串只出现在旧会话回放
+// 历史段头文本——现行载体为对象，字符串只出现在旧会话回放
 const VARS = [
   '=== page ===',
   '<!DOCTYPE html>',
@@ -35,7 +35,7 @@ const VARS = [
 ].join('\n');
 const CODE = 'const w = await tools.write({ file_path: "a.html", content: page });\nreturn w.output;';
 
-describe('run_code 卡 · vars 常量段区（cr-1674；cr-2019 对象载体）', () => {
+describe('run_code 卡 · vars 常量段区（对象载体）', () => {
   it('缺省折叠：只有切换钮（段数 + 总字节），段卡不渲染', async () => {
     const { root, unmount } = await mountCard({ code: CODE, vars: VARS, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
     const btn = root.querySelector('.rc-vars-toggle') as HTMLButtonElement;
@@ -45,7 +45,7 @@ describe('run_code 卡 · vars 常量段区（cr-1674；cr-2019 对象载体）'
     // 程序体卡照常独立（不拼接 vars，行号不受影响）
     const codeCards = root.querySelectorAll('.rc-code-card');
     expect(codeCards.length).toBe(1);
-    // cr-1675：阅读序即执行序——vars 切换钮（与展开后的段区）先于程序卡
+    // 阅读序即执行序——vars 切换钮（与展开后的段区）先于程序卡
     const card = root.querySelector('.tool-result-run-code')!;
     const order = () => Array.from(card.children);
     expect(order().indexOf(btn)).toBeLessThan(order().indexOf(codeCards[0]));
@@ -72,7 +72,7 @@ describe('run_code 卡 · vars 常量段区（cr-1674；cr-2019 对象载体）'
     const metas = Array.from(cards).map(c => c.querySelector('.cc-meta')?.textContent?.replace(/\s+/g, ' ').trim());
     // metaText 追加在 CodeCard 自带行数之后：形如「html4 行27 B」——以字节结尾、行数只出现一次
     for (const m of metas) {
-      if (m === undefined) throw new Error('cc-meta 缺席——cr-1809 收窄：querySelector 链可空');
+      if (m === undefined) throw new Error('cc-meta 缺席——querySelector 链可空');
       expect(m).toMatch(/\d+ B$/);
       expect((m.match(/行/g) ?? []).length).toBe(1);
     }
@@ -89,7 +89,7 @@ describe('run_code 卡 · vars 常量段区（cr-1674；cr-2019 对象载体）'
     unmount();
   });
 
-  it('对象形态（cr-2019 现行载体）：切换钮键数、展开逐键 CodeCard、值逐字、语言推断', async () => {
+  it('对象形态：切换钮键数、展开逐键 CodeCard、值逐字、语言推断', async () => {
     const { root, unmount } = await mountCard({ code: CODE, vars: { page: '<!DOCTYPE html>\n<p>hi</p>\n', cfg: '{"rows":[1,2]}', note: '# 标题\n正文' }, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
     const btn = root.querySelector('.rc-vars-toggle') as HTMLButtonElement;
     expect(btn.textContent).toContain('vars 3 段');
@@ -101,7 +101,7 @@ describe('run_code 卡 · vars 常量段区（cr-1674；cr-2019 对象载体）'
     unmount();
   });
 
-  it('历史行值非字符串（cr-1670 任意 JSON 值）：按 JSON 文本展示，不崩', async () => {
+  it('历史行值非字符串（任意 JSON 值）：按 JSON 文本展示，不崩', async () => {
     const { root, unmount } = await mountCard({ code: CODE, vars: { cfg: { rows: [1, 2] } }, summary: SUMMARY, programHash: 'ab12cd34', value: { ok: true } });
     (root.querySelector('.rc-vars-toggle') as HTMLButtonElement).click(); await nextTick();
     expect(root.querySelectorAll('.rc-vars-card').length).toBe(1);

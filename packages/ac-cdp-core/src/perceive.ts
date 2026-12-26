@@ -1,21 +1,21 @@
 // ============================================================
-// ac-cdp-core/src/perceive.ts —— 感知层（M2）
+// ac-cdp-core/src/perceive.ts —— 感知层
 //
 // DOMSnapshot.captureSnapshot（扁平索引数组形态）→ 树重建 →
 // 交互性过滤 → 可见性（layoutIndex -1 = 未绘制）→ 稳定 ref 编号
 // → 序列化（[n]<tag role name> 截断形）。正文抽取：正文密度启发，
 // 输出 markdown 化文本（绕过 innerText 对 shadow DOM/虚拟列表的短板）。
 //
-// cr-1813 2026-12-17 感知-动作环修正：
-//   · 坐标系：DOMSnapshot 的 bounds 是文档坐标——旧实现直接当视口坐标做
-//     视口过滤与点击，首屏以下元素整体不可达；现减 scrollOffset 得视口
-//     坐标，all 模式列出离屏元素（click 侧再 scrollIntoView 重解析）
-//   · 交互性：标签/onclick 之外增认 role=button 族、tabindex≥0、
-//     cursor:pointer（computedStyles）——框架 addEventListener 挂的
-//     可点目标此前不进索引；disabled / 离屏状态随行输出
-//   · ref 失稳处置（browser-cdp-plan §10 兑现）：条目携带 backendNodeId，
-//     click 时按它当帧重解析（service 侧），节点脱离即失稳拒
-//   · read 不再整树跳过 FORM（表单页正文残缺）；extractText 支持 offset
+// 关键不变量（设计正本：docs/design/archive/platform/browser-cdp-plan.md §10）：
+//   · 坐标系：DOMSnapshot 的 bounds 是文档坐标——减 scrollOffset 得视口
+//     坐标再做视口过滤与点击；all 模式列出离屏元素（click 侧再 scrollIntoView
+//     重解析）
+//   · 交互性：标签/onclick 之外认 role=button 族、tabindex≥0、
+//     cursor:pointer（computedStyles）——框架 addEventListener 挂的可点目标
+//     也要进索引；disabled / 离屏状态随行输出
+//   · ref 失稳处置：条目携带 backendNodeId，click 时按它当帧重解析（service
+//     侧），节点脱离即失稳拒
+//   · read 不整树跳过 FORM（表单页正文残缺）；extractText 支持 offset
 // ============================================================
 import type { CdpFlatNodes, CdpSnapshotDoc } from './protocol.ts';
 
@@ -105,7 +105,7 @@ function buildTree(nodes: CdpFlatNodes, strings: string[], layout?: { nodeIndex:
   return root;
 }
 
-/** 无障碍角色启发（不调 Accessibility 域——DOM 形状启发够 M2 用） */
+/** 无障碍角色启发（不调 Accessibility 域——DOM 形状启发已够用） */
 function roleOf(tag: string, attrs: Map<string, string>): string {
   const role = attrs.get('role');
   if (role) return role;
@@ -247,7 +247,7 @@ export interface ExtractedText {
 /**
  * 正文抽取（正文密度启发）：跳过 script/style/nav/header/footer/aside/
  * noscript/svg/iframe/button/select，保留标题层级与链接文本的 markdown 化
- * （# 前缀 / [text](url)）。FORM 不整树跳过（cr-1813：表单页正文残缺）。
+ * （# 前缀 / [text](url)）。FORM 不整树跳过（表单页正文残缺）。
  * offset 起读（长文分页），total / nextOffset 回报全文长度与下一页。
  */
 export function extractText(doc: CdpSnapshotDoc, maxLen: number, offset = 0): ExtractedText {

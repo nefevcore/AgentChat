@@ -1,5 +1,5 @@
 // ============================================================
-// ac-file-snapshots/src/versions.ts —— 文件版本链纯库（cr-1653）
+// ac-file-snapshots/src/versions.ts —— 文件版本链纯库
 //
 // 多执行流（同 Agent 多会话/子 Agent/并行工具调用/多 Agent 多壳）并发改
 // 同一交付目录时的陈旧写检测与变更归因。只做两件事：
@@ -32,8 +32,8 @@ import { looksLikeText } from './store.ts';
 /** 版本记录准入上限（与首见快照同款 2 MiB；超过只记哈希不存 blob） */
 export const VERSION_MAX_BYTES = 2 * 1024 * 1024;
 
-/** GC 缺省参数（cr-1653：按本机数据根实测——同文件首见链长 p99=12、
- * max=128，30 天覆盖 51% 首见——双限：热点文件截尾、长尾文件按期清） */
+/** GC 缺省参数（按本机数据根统计：同文件首见链长 p99=12、max=128，
+ * 30 天覆盖 51% 首见——双限：热点文件截尾、长尾文件按期清） */
 export const GC_DEFAULTS = { keepPerFile: 50, maxAgeDays: 30 } as const;
 
 /** 内容哈希（内容寻址 + 票据）——对 Buffer 字节算，与磁盘口径一致 */
@@ -296,7 +296,7 @@ export class VersionStore {
 /** 严格度档位（Agent 级 settings['fs-tools'].versioning；缺省 strict） */
 export type VersioningMode = 'off' | 'foreign' | 'strict';
 
-/** 陈旧写保护缺省档位（行配置 / settings.fs-tools.versioning 缺席时的全壳兜底；cr-1764 键名统一前全局层键为 fileVersions） */
+/** 陈旧写保护缺省档位（行配置 / settings.fs-tools.versioning 缺席时的全壳兜底） */
 export const DEFAULT_VERSIONING: VersioningMode = 'strict';
 
 /** 写入者身份（流键 = agentId × conversationId；两者皆无 = 宿主直调，不参与票据） */
@@ -331,7 +331,7 @@ export type VersionCheckResult = VersionCheckOk | VersionCheckStale;
  *   · 有票据且一致 → 放行；
  *   · 有票据但磁盘上已无此文件（自票据后被删/移走）→ 票据作废、等同无票据
  *     （没有可丢的在途内容；按「不一致」拒会让 write 永久被拒——拒绝指引
- *     「重新 read」对不存在的文件必 ENOENT、票据永不刷新，cr-1960）；
+ *     「重新 read」对不存在的文件必 ENOENT、票据永不刷新）；
  *   · 有票据但不一致 → 按严格度判：strict 任何变更都拒；foreign 只拒
  *     「变更来自别的流」（本流自己的 pwsh 直改放行——foreign 的语义是
  *     协作者之间的互不覆盖，不是对本流的约束）。
@@ -394,9 +394,7 @@ export class StaleWriteDetector {
     if (mode === 'off' || writer.key === null) return { ok: true, current: null };
     const current = hashFile(absPath);
     const expected = this.ticketOf(writer, pathKey);
-    // 无票据 / 票据所指文件已不在磁盘（自票据后被删——票据作废、等同无票据：
-    // 磁盘上没有可丢的在途内容；若按「不一致」拒，拒绝指引「重新 read」对不存在
-    // 的文件必 ENOENT、票据永不刷新，write 永久被拒——cr-1960）：
+    // 无票据 / 票据所指文件已不在磁盘（自票据后被删——票据作废、等同无票据，理由见 StaleWriteDetector）：
     // write 类对已存在文件拒绝（无任何兜底的 lost update 主口）；
     // 新建文件（current null）/ edit 类放行
     if (expected === undefined || current === null) {

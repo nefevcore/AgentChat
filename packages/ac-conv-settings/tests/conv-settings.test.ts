@@ -42,8 +42,8 @@ describe('ac-conv-settings 注册制扩展键（生态行贡献会话覆盖键�
     const next = ctx.convSettings.set('user~helper', { pluginMode: 'pm-a' });
     expect(next).toMatchObject({ pluginMode: 'pm-a' });
     expect(JSON.parse(fs.readFileSync(path.join(root, 'meta', 'conv-settings', 'user~helper.json'), 'utf-8'))).toMatchObject({ pluginMode: 'pm-a' });
-    // cr-1091 键域校验退役：非法枚举值也原样落盘（落盘即真相——垃圾值由
-    // 消费方天然回落兜底）
+    // 不做键域校验：非法枚举值也原样落盘（落盘即真相——垃圾值由消费方
+    // 天然回落兜底）
     expect(ctx.convSettings.set('user~helper', { pluginMode: 'pm-x' })).toEqual({ pluginMode: 'pm-x' });
     // null 删键
     ctx.convSettings.set('user~helper', { pluginMode: 'pm-b' });
@@ -75,10 +75,10 @@ describe('ac-conv-settings 注册制扩展键（生态行贡献会话覆盖键�
     await pluginFiber;
     ctx.convSettings.set('user~helper', { pluginMode: 'pm-a' });
     expect(ctx.convSettings.get('user~helper')).toMatchObject({ pluginMode: 'pm-a' });
-    // 卸载生态行 → 键回收：键目录不再含该键（UI/治理面消失）
+    // 卸载生态行 → 键回收：键目录里该键消失（UI/治理面消失）
     await pluginFiber.dispose();
     expect(ctx.convSettings.listKeys().some((k) => k.key === 'pluginMode')).toBe(false);
-    // cr-1091 落盘即真相：已落盘值保留不清理——消费方不炸、天然回落兜底
+    // 落盘即真相：已落盘值保留不清理——消费方不炸、天然回落兜底
     expect(ctx.convSettings.get('user~helper')).toEqual({ pluginMode: 'pm-a' });
   });
 });
@@ -135,19 +135,19 @@ describe('ac-conv-settings', () => {
     expect(ctx.convSettings.get('user~helper').toolMode).toBe('tc-none');
     ctx.convSettings.set('user~helper', { toolMode: 'tc-base' });
     expect(ctx.convSettings.get('user~helper').toolMode).toBe('tc-base');
-    // 开放词（cr-1049）：tc- 前缀词合法（'tc-foo' 持久；注册表校验在投影端
-    // 兜底——未注册词回退常规面 + warn）；'false'/null → 删键（cr-1091
-    // 起字符串值一律落盘，删键只剩 null 显式语义）
+    // 开放词：tc- 前缀词合法（'tc-foo' 持久；注册表校验在投影端兜底——
+    // 未注册词回退常规面 + warn）；'false' 字符串值原样落盘，删键只剩
+    // null 显式语义
     next = ctx.convSettings.set('user~helper', { toolMode: 'tc-foo' });
     expect(next).toEqual({ toolMode: 'tc-foo' });
     next = ctx.convSettings.set('user~helper', { toolMode: 'false' as never });
     expect(next).toEqual({ toolMode: 'false' });
     ctx.convSettings.set('user~helper', { toolMode: null });
-    // 与 model/access 共存（键级独立）
+    // 与 model 共存（键级独立）
     ctx.convSettings.set('user~helper', { model: 'glm@glm-5.3', toolMode: 'tc-none' });
     expect(ctx.convSettings.get('user~helper')).toEqual({ model: 'glm@glm-5.3', toolMode: 'tc-none' });
-    // 盘上损坏值（toolMode: 'programmatic'——旧开关词不迁移）：cr-1091
-    // 落盘即真相——原样透出，消费方（投影端）不命中即回落
+    // 盘上损坏值（toolMode: 'programmatic'——未迁移的旧开关词）：落盘即
+    // 真相——原样透出，消费方（投影端）不命中即回落
     fs.writeFileSync(
       path.join(root, 'meta', 'conv-settings', 'bad.json'),
       JSON.stringify({ toolMode: 'programmatic' }),
@@ -163,11 +163,11 @@ describe('ac-conv-settings', () => {
     expect(ctx.convSettings.get('legacy')).toEqual({});
   });
 
-  it('access 键已退役（cr-1082）：盘上存量值原样透出、无人消费（cr-1091 落盘即真相）', async () => {
+  it('access/elevation 残留键：盘上存量值原样透出、无人消费（落盘即真相）', async () => {
     const root = tmpRoot();
     const ctx = await boot(root);
-    // 盘上存量值（access/elevation 旧形态）原样透出——退役键零消费方，透出
-    // 即无效；物理删除由 cr-1082 清理脚本负责（键域校验已退役不再读侧清）
+    // 盘上存量值（access/elevation 残留键）原样透出——无消费方，透出即无效；
+    // 读侧不清（物理删除由外部清理负责）
     fs.mkdirSync(path.join(root, 'meta', 'conv-settings'), { recursive: true });
     fs.writeFileSync(
       path.join(root, 'meta', 'conv-settings', 'legacy-elev.json'),
@@ -207,12 +207,12 @@ describe('ac-conv-settings', () => {
     expect(() => ctx.convSettings.get('a b')).toThrow(/非法/);
     expect(() => ctx.convSettings.get('')).toThrow(/非法/);
     expect(() => ctx.convSettings.set('../escape', { model: 'm' })).toThrow(/非法/);
-    // cr-1091 未知键字符串值落盘（wire 宽容；删键只剩 null 显式语义）
+    // 未知键字符串值落盘（wire 宽容；删键只剩 null 显式语义）
     expect(ctx.convSettings.set('a~b', { effort: 'high' } as never)).toEqual({ effort: 'high' });
     ctx.convSettings.set('a~b', { effort: null });
   });
 
-  // cr-1083 conv-scope 批1 V1：决策面读取 effective——无人桶恒 {}，
+  // 决策面读取 effective——无人桶恒 {}，
   // 有人桶（a~user / singles sid）= get；get 保持原样（展示面读残留）。
   it('effective：无人桶（self/agent~agent/g~member）文件有残值也恒 {}；有人桶同 get', async () => {
     const ctx = await boot(tmpRoot());

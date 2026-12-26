@@ -4,30 +4,30 @@
 // · 探测链 Chrome → Edge（标准安装路径直测 + PATH 兜底）——
 //   Windows 宿主必装 Edge（Chromium，CDP 兼容），桌面分发零额外依赖
 // · --remote-debugging-port=0 由 OS 分配（自选随机端口有竞态：
-//   Windows 残留进程占端口是高频事故），真实端口轮询读
+//   Windows 残留进程占端口是高频问题），真实端口轮询读
 //   user-data-dir 下 DevToolsActivePort 文件（puppeteer 手法）
-// · 探活走 node:http 而非 fetch（cr-1708）：随机调试口可能恰落 Fetch
+// · 探活走 node:http 而非 fetch：随机调试口可能恰落 Fetch
 //   规范的禁用端口，fetch 恒报 bad port——浏览器就绪却判启动超时
 // · user-data-dir 必为自定义目录——Chrome 136+ 在默认目录上
 //   静默忽略调试端口开关（反 infostealer；无任何报错），
 //   自定义目录不是可选项而是端口能开启的前提
 // · 树杀（taskkill /T /F 语义）——Node kill 不杀树，Chrome 子
 //   进程会残留并锁住 profile
-// · 关闭协议（cr-1738）：Browser.close 是请求不是保证——请求 → 确认
+// · 关闭协议：Browser.close 是请求不是保证——请求 → 确认
 //   主进程退出 → 宽限内未退则核验身份后树杀
-// · profile 家目录（cr-1707）：每代浏览器一个专属目录
+// · profile 家目录：每代浏览器一个专属目录
 //   browser-profile/p-<拥有者 pid>-<序号>——目录与其生命周期所有者
 //   一一对应，跨壳/跨代不共享；boot 前回收已无拥有者的遗留目录
-// · 连接所有权（cr-1798）：持久登录 profile（login-<agentId>）的在役浏览器
+// · 连接所有权：持久登录 profile（login-<agentId>）的在役浏览器
 //   经 reuse 直连不 spawn；closeBrowserSettled（拥有进程——关闭协议）与
 //   detachExternalBrowser（外接——只收自己开的标签页 + 断连接）是两种所有权
 //   的收尾面，外接浏览器永不 Browser.close
-// · 缺省参数面（cr-2022）：--disable-component-extensions-with-background-pages
+// · 缺省参数面：--disable-component-extensions-with-background-pages
 //   + 起始页 about:blank——Edge 新 profile 起动即拉 7 个内置扩展上下文并开
 //   edge://newtab（重定向拉 MSN 信息流），各占渲染进程且无人消费；
 //   --disable-extensions 对组件扩展无效，只有前者管用。起始页不是工作页：ac-browser
-//   boot 末把它收编为预备页，首个会话页消费它（cr-2037）
-// · --test-type（cr-2037）：Chromium 的「不受支持的命令行标志 --no-sandbox」信息栏只挂在
+//   boot 末把它转为预备页，首个会话页消费它
+// · --test-type：Chromium 的「不受支持的命令行标志 --no-sandbox」信息栏只挂在
 //   起始页上——起始页成了登录页后它会压在页顶并吃掉 47px 视口高度，测试模式不弹它
 // ============================================================
 
@@ -148,9 +148,9 @@ async function waitDevToolsActivePort(
 
 
 /**
- * GET /json/version（cr-1708：走 node:http 而非 fetch——调试口由 OS 随机
- * 分配，恰落 Fetch 规范的禁用端口〔如 6666〕时 fetch 恒报 bad port：浏览器
- * 已就绪却被判启动超时，失败路径还留下孤儿）。导出仅供行为锁直测，不进包公开面。
+ * GET /json/version——走 node:http 而非 fetch：调试口由 OS 随机分配，恰落
+ * Fetch 规范的禁用端口〔如 6666〕时 fetch 恒报 bad port，浏览器已就绪却被
+ * 判启动超时，失败路径还留下孤儿。导出仅供行为锁直测，不进包公开面。
  */
 export function getJsonVersion(port: number, timeoutMs: number): Promise<CdpVersionInfo> {
   return new Promise((resolve, reject) => {
@@ -195,7 +195,7 @@ async function fetchVersion(port: number, timeoutMs: number): Promise<CdpVersion
 /**
  * 拉起浏览器并完成探活握手（fail-loud：spawn 失败/即退/超时都抛错并清理）。
  * spawn 的 error 事件（ENOENT 等）在 Windows 上不伴随 exit——单独监听，
- * 否则等待窗口空转到超时（2026-09-26 真机首测事故）。
+ * 否则等待窗口空转到超时。
  */
 export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBrowser> {
   // 复用在役浏览器：端口文件在场、其浏览器仍应答且 ws 路径逐字相符 → 直连不
@@ -223,15 +223,15 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
     '--disable-sync',
     '--no-sandbox',
     // 测试模式：不弹「不受支持的命令行标志 --no-sandbox」等信息栏——它只挂在起始页上，
-    // 起始页被收编为会话页后（cr-2037）就压在登录页顶上、吃掉 47px 视口高度
+    // 起始页被用作会话页后就压在登录页顶上、吃掉 47px 视口高度
     '--test-type',
     // 组件扩展的后台页（Edge 内置：Edge 反馈 / WebRTC Internals / Microsoft Voices /
     // Media Internals + 3 个 service worker——各占一个渲染进程，自动化无人消费；
-    // --disable-extensions 对组件扩展无效）。cr-2022 2026-12-26 实测 Edge 159 新
-    // profile：单实例私有内存 777→361MB、进程 19→12
+    // --disable-extensions 对组件扩展无效）。Edge 159 新 profile：单实例私有内存
+    // 777→361MB、进程 19→12
     '--disable-component-extensions-with-background-pages',
     // 起始页 about:blank：Edge 无 URL 起动开 edge://newtab 并重定向到 ntp.msn.cn 拉
-    // 信息流——起始页不是工作页（ac-browser boot 末收编为预备页，cr-2037）
+    // 信息流——起始页不是工作页（ac-browser boot 末把它转为预备页）
     'about:blank',
     ...(options.headless === false ? [] : ['--headless=new']),
     ...(options.extraArgs ?? []),
@@ -239,7 +239,7 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
   const child = spawn(exe, args, { stdio: 'ignore', windowsHide: true });
   // spawn 失败（ENOENT，Windows 上不伴随 exit）与异常即退才 fail；
   // code=0 即退是 Edge/Chrome 启动器进程的常态（fork 真浏览器后自退，
-  // DevToolsActivePort 由子进程写出）——不判失败，继续等文件（真机首测事故）
+  // DevToolsActivePort 由子进程写出）——不判失败，继续等文件
   const earlyExit = new Promise<string>((resolve) => {
     child.once('error', (err) => resolve(`spawn 失败: ${err.message}`));
     child.once('exit', (code) => {
@@ -270,11 +270,11 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
   return { child, webSocketDebuggerUrl: version.webSocketDebuggerUrl };
 }
 
-// ---- profile 家目录生命周期（cr-1707 / ISSUE-47） ----
-// 旧模型共享单一 browser-profile/：目录按平台命名，生命周期却归单个服务
+// ---- profile 家目录生命周期 ----
+// 共享单一 browser-profile/ 行不通：目录按平台命名，生命周期却归单个服务
 // 实例所有——别的壳（每 Agent 一个进程）持有浏览器期间，本方 boot 开路
-// 清空即 EPERM（cr-1250 只断进程内两代竞态，跨进程这一面从未覆盖）；且
-// 共享路径下「别人的活会话」与「自己的残留」无法区分，模型自救杀进程即互杀。
+// 清空即 EPERM（进程内竞态锁覆盖不到跨进程）；且共享路径下「别人的活会话」
+// 与「自己的残留」无法区分，模型自救杀进程即互杀。
 
 /** 同进程内的目录序号（每代浏览器取一个——同 pid 下多实例/多代不重名） */
 let profileSeq = 0;
@@ -285,7 +285,7 @@ export function profileHomeDir(profileRoot: string, pid: number): string {
 }
 
 /**
- * 持久登录 profile 目录（cr-1798）：家目录之下 login-<agentId>——按 Agent 锚定
+ * 持久登录 profile 目录：家目录之下 login-<agentId>——按 Agent 锚定
  * （一 Agent 一壳一目录 = 单拥有者），跨代复用、不参与按代回收；名形不含 p-<pid>
  * 故 sweepStaleProfiles 天然跳过。
  */
@@ -303,7 +303,7 @@ export interface SweepStaleProfilesOptions {
 /** 名下 pid 仍存活的目录：老化到此时长之前一律按现役浏览器对待、不碰 */
 const FOREIGN_PROFILE_MAX_AGE_MS = 24 * 60 * 60_000;
 
-/** 家目录子目录名形 p-<pid>-<序号> 的解析——不合规名（非本机制产物，如持久登录 profile 的 login-*〔cr-1798，不按代回收〕）返回 undefined */
+/** 家目录子目录名形 p-<pid>-<序号> 的解析——不合规名（非本机制产物，如持久登录 profile 的 login-*，不按代回收）返回 undefined */
 function parseProfileHome(name: string): { pid: number } | undefined {
 
   const m = /^p-(\d+)-\d+$/.exec(name);
@@ -343,10 +343,10 @@ async function recordedBrowserUrl(active: { port: number; browserPath: string })
   }
 }
 
-// ---- 浏览器关闭协议（cr-1738）----
+// ---- 浏览器关闭协议----
 // Browser.close 是请求不是保证：Edge 159 收到后子进程约 2s 内退出，浏览器主
 // 进程却滞留约 14.5s 才退，滞留期内 profile 目录删不掉（EPERM）；卡死时永不
-// 退。而真浏览器 pid 此前无处可寻——launch 返回的 ChildProcess 在 Windows 上
+// 退。而真浏览器 pid 无处可寻——launch 返回的 ChildProcess 在 Windows 上
 // 是即退的启动器（exitCode=0），killTree 对真浏览器恒为空操作。把「已发关闭」
 // 当「已退出」的代码全断在这里（teardown 删目录撞句柄、孤儿回收等不到退出）。
 
@@ -401,7 +401,7 @@ export async function closeBrowserSettled(client: CdpClient, options: CloseBrows
 }
 
 /**
- * 外接浏览器（endpoint 模式）的收尾（cr-1798）：只收自己开的标签页 + 断开 ws
+ * 外接浏览器（endpoint 模式）的收尾：只收自己开的标签页 + 断开 ws
  * ——浏览器进程与用户的其余标签页不是我们的，永不 Browser.close。关闭标签页
  * best-effort（浏览器侧已关 / 协议不支持即忽略）。
  */

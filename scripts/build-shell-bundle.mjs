@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * build-shell-bundle.mjs —— dev 形态壳 bundle（cr-961 冷启 IO 治本）
+ * build-shell-bundle.mjs —— dev 形态壳 bundle（冷启 IO 治本）
  *
  * 壳 boot 的成本模型 = 每进程 × 全量源码图 × 冷文件系统 × AV 滤镜：
- * 1904 文件装载 / 5373 模块解析，暖态 ~1.3s，待机唤醒冷态实测 40~47s
+ * 1904 文件装载 / 5373 模块解析，暖态 ~1.3s，待机唤醒冷态 40~47s
  * （11 天 44 次 adopt 超时误杀现场）。本脚本把壳 boot 图 esbuild 成单文件
  * dist/shell.mjs（IO 降两个数量级），并写指纹旁车 dist/shell.bundle.json
  * （全部输入源文件的 mtime/size 清单）——宿主 anchors 据此在「bundle 新鲜
@@ -12,8 +12,8 @@
  *
  * 与 build-bundle.mjs（发布链全量产物）的分野：本脚本只产壳双入口
  * （shell.mjs + worker.mjs），不动 dist/ 其余面（webui/plugins/templates
- * 等归发布链）。esbuild 接线同源：TEMP 重定向（cr-558）+ write:false
- * node 终写（cr-920）+ createRequire banner。
+ * 等归发布链）。esbuild 接线同源：TEMP 重定向+ write:false
+ * node 终写+ createRequire banner。
  *
  * 用法：pnpm build:shell
  */
@@ -26,7 +26,7 @@ import { rgDefine } from './rg-define.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 
-// Windows TEMP 重定向（cr-558 同族）：%TEMP% 被实时防护占用时 esbuild 写
+// Windows TEMP 重定向：%TEMP% 被实时防护占用时 esbuild 写
 // 临时文件偶发 Access denied——包内临时目录规避，构建后自清。
 const tmpDir = path.join(root, '.tmp-shell-bundle');
 if (process.platform === 'win32') {
@@ -44,9 +44,9 @@ try {
 }
 
 const banner = { js: "import { createRequire as __createRequire } from 'module'; const require = __createRequire(import.meta.url);" };
-// write:false + node 终写（cr-920）：esbuild.exe 在受实时防护约束的机器上
+// write:false + node 终写：esbuild.exe 在受实时防护约束的机器上
 // 被拒直接写产物——产物从内存取出由本进程落盘。
-// cr-1810：rg 二进制路径构建期注入（bundle 内联 @vscode/ripgrep 后解析基准漂移——见 rg-define.mjs）
+// rg 二进制路径构建期注入（bundle 内联 @vscode/ripgrep 后解析基准漂移——见 rg-define.mjs）
 const common = { bundle: true, platform: 'node', format: 'esm', target: 'node20', banner, logLevel: 'info', write: false, absWorkingDir: root, metafile: true, define: rgDefine(root) };
 
 /** 输入指纹（mtime/size——宿主 spawn 侧 stat 对拍，任何漂移即回落源码直载） */

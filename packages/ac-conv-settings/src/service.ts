@@ -7,7 +7,7 @@
 // 持久化（规约 1：本服务 owns <root>/meta/conv-settings/<conversationId>.json
 // ——数据分层第二层；读侧兼容窗回落旧位置 <root>/conv-settings/<id>.json）：
 //   · 文件名即 conversationId（规约 2）——对桶 `a~b` / 群 gid 均文件系统
-//     安全（Agent id 禁 `~`/路径分隔/`..`，M19 承重墙；gid/sid 由各域
+//     安全（Agent id 禁 `~`/路径分隔/`..`；gid/sid 由各域
 //     生成器保证无路径字符）；
 //   · 原子写（tmp + rename，同 singles）；
 //   · 覆盖语义：逐键可选，键删除 = 文件删除（无键可存即无文件）。
@@ -22,7 +22,7 @@ import { humanReachable } from 'ac-agents';
 import type { ConvSettings } from './contract.ts';
 
 export interface ConvSettingsRowOptions {
-  /** 数据根目录（缺省 AGENTCHAT_DATA_ROOT → './data'；设置目录 = <root>/conv-settings） */
+  /** 数据根目录（缺省 AGENTCHAT_DATA_ROOT → './data'；设置目录 = <root>/meta/conv-settings） */
   root?: string;
 }
 
@@ -40,14 +40,12 @@ function assertConversationId(conversationId: string): void {
 }
 
 /**
- * 键描述：纯 UI 展示元数据（cr-1092 grants 随轴退役——值→能力标签注入
- * 通路整体删除，会话授权由消费方直读 effective；enum = UI 选项列表（泛写口
- * 渲染数据源；不承担值域校验——cr-1091 落盘即真相，垃圾值由消费方
- * 天然回落兜底）；label/group/order 供前端目录驱动渲染；options 逐值
- * 展示词。
- * 作用域（cr-1083 conv-scope）：**全部键默认仅有人会话生效**——行为由
- * 读取面统一保证（effective：无人桶恒 {}），ConvSettingsKeyDef 不加
- * per-key 字段（全键统一语义；未来确需无人桶生效的键再加 opt-out）。
+ * 键描述：纯 UI 展示元数据。enum = UI 选项列表（泛写口渲染数据源；不承担
+ * 值域校验——落盘即真相，垃圾值由消费方天然回落兜底）；label/group/order
+ * 供前端目录驱动渲染；options 逐值展示词。
+ * 作用域：**全部键默认仅有人会话生效**——行为由读取面统一保证
+ * （effective：无人桶恒 {}），ConvSettingsKeyDef 不加 per-key 字段
+ * （全键统一语义；未来确需无人桶生效的键再加 opt-out）。
  */
 export interface ConvSettingsKeyDef {
   key: string;
@@ -60,7 +58,7 @@ export interface ConvSettingsKeyDef {
   /** 值展示词表（enum 各值的 UI 文案；缺省直显枚举值） */
   options?: Record<string, string>;
   /**
-   * 选择即写（cr-1259）：泛写口按此分流写时机——true = 控件选择即落盘
+   * 选择即写：泛写口按此分流写时机——true = 控件选择即落盘
    * （per-step 生效），false/缺省 = 发送边界随 flush 一次 patch。**只标给
    * 消费方逐调用读取的键**（写落盘即被下一次消费看见——「写即生效」语义
    * 自洽）；run 装配点读的键（toolMode 收窄工具面）mid-run 写不改变进行中
@@ -71,12 +69,9 @@ export interface ConvSettingsKeyDef {
 
 const BUILTIN_KEYS: ConvSettingsKeyDef[] = [
   { key: 'model', description: '会话级模型覆盖（name@model 引用或裸模型名）' },
-  //（cr-1082：access 键随轴整体退役——「会话级武装」语义并入 approval
-  // 键〔设置链 allow = 免弹卡，注 sandbox-access——cr-1248 注入分级〕；
-  // 存量 857 键清理见迁移脚本）
   {
-    // cr-1049 开放词：核心两档 + 扩展档（tc- 前缀任意——注册表校验在投影
-    // 端兜底，未注册词回退常规面 + warn〔cr-1021〕，写入面不跨进程查表）
+    // 开放词：核心两档 + 扩展档（tc- 前缀任意——注册表校验在投影端兜底，
+    // 未注册词回退常规面 + warn，写入面不跨进程查表）
     key: 'toolMode',
     description: '工具调用模式覆盖（tc-* 轴——核心 tc-base/tc-none + 扩展档开放词）',
   },
@@ -90,11 +85,10 @@ const BUILTIN_KEYS: ConvSettingsKeyDef[] = [
     options: { observe: '只读浏览', manipulate: '交互操作', inject: 'JS 注入', disabled: '禁用浏览器' },
   },
   {
-    // cr-1066 权限门：ask 建议的归宿键。cr-1261 会话层四档：allow-sandbox
-    // （免卡，沙箱照拦）/ allow-full（免卡全权——越沙箱与机密读默认表）/
-    // ask（弹卡，缺省）/ deny（拒）。存量 'allow' 读侧映射 allow-sandbox
-    // （保守兼容）；第二 / 三层（Agent / 全局 onAsk——cr-1688 全局开放、cr-1759
-    // Agent 层并入）四档与本键同词——allow-full 同样免卡注 full-access。
+    // 权限门：ask 建议的归宿键。会话层四档：allow-sandbox（免卡，沙箱照拦）/
+    // allow-full（免卡全权——越沙箱与机密读默认表）/ ask（弹卡，缺省）/
+    // deny（拒）。存量 'allow' 读侧映射 allow-sandbox（保守兼容）；第二 / 三
+    // 层（Agent / 全局 onAsk）四档与本键同词——allow-full 同样免卡注 full-access。
 
     // 进内置键而非门行 registerKey：壳/宿主分树下垫片注册的键宿主 set 面
     // 不认识，内置注册打通宿主读写链全链。
@@ -110,7 +104,7 @@ const BUILTIN_KEYS: ConvSettingsKeyDef[] = [
       ask: '每次询问（缺省）',
       deny: '本会话一律拒绝',
     },
-    // cr-1259：门 onAskOf 逐工具调用读 effective——选择即写落盘即生效
+    // 门 onAskOf 逐工具调用读 effective——选择即写落盘即生效
     // （进行中 run 的下一次 tool call 即见；草稿位无会话键仍走发送边界）。
     immediate: true,
   },
@@ -127,8 +121,7 @@ export class ConvSettingsService extends Service {
   constructor(ctx: Context, options: ConvSettingsRowOptions = {}) {
     super(ctx, 'convSettings');
     const root = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data');
-    // 数据分层第二层：会话设置是小而珍贵、不可重建的用户域源数据，
-    // 迁入 meta/（此前在数据根顶层）
+    // 数据分层第二层：会话设置是小而珍贵、不可重建的用户域源数据，存 meta/
     this.settingsDir = path.join(root, 'meta', 'conv-settings');
     this.legacyDir = path.join(root, 'conv-settings');
     for (const def of BUILTIN_KEYS) this.keys.set(def.key, def);
@@ -136,8 +129,8 @@ export class ConvSettingsService extends Service {
 
   /**
    * 注册扩展键（生态行贡献会话覆盖键的正路——插件不能改 owning 包源码，
-   * 经注册面进目录）。注册即归属：注册方卸载时键自动回收（此后不再出现
-   * 在键目录/UI；已落盘值保留不清理——消费方天然回落兜底，cr-1091）。
+   * 经注册面进目录）。注册即归属：注册方卸载时键自动回收（从键目录/UI
+   * 消失；已落盘值保留不清理——消费方天然回落兜底）。
    * 键冲突（含与内置键撞名）抛错——fail-loud 不静默覆盖。
    */
   registerKey(def: ConvSettingsKeyDef): void {
@@ -174,12 +167,10 @@ export class ConvSettingsService extends Service {
       const parsed: unknown = JSON.parse(text);
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
       const raw = parsed as Record<string, unknown>;
-      //（cr-1082：access/elevation 读窗随轴退役——存量值静默失效，
-      // 由清理脚本物理删除）
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(raw)) {
-        // cr-1091 回读不校验键域：落盘即真相（字符串即透出——壳侧 Shim
-        // 同读法；垃圾值由消费方天然回落兜底）
+        // 回读不校验键域：落盘即真相（字符串即透出——壳侧 Shim 同读法；
+        // 垃圾值由消费方天然回落兜底）
         if (typeof v === 'string') out[k] = v;
       }
       return out as unknown as ConvSettings;
@@ -202,22 +193,21 @@ export class ConvSettingsService extends Service {
   }
 
   /**
-   * 决策面读取（cr-1083 conv-scope 批1）：无人桶（self a~a / agent~agent /
-   * 群成员流——humanReachable 单源）恒返 {}。会话键是用户偏好载体，
-   * 无人桶无用户偏好可言——残留键值不得压 Agent 侧同语义配置。get 保持
-   * 原样（展示面读残留）；一切参与决策/合成/继承的读取换本方法。
+   * 决策面读取：无人桶（self a~a / agent~agent / 群成员流——humanReachable
+   * 单源）恒返 {}。会话键是用户偏好载体，无人桶无用户偏好可言——残留键值
+   * 不得压 Agent 侧同语义配置。get 保持原样（展示面读残留）；一切参与决策/
+   * 合成/继承的读取换本方法。
    */
   effective(conversationId: string): ConvSettings {
-    // cr-1889：humanReachable 无 run 上下文读面（只走键形——uuid 会话按存量语义
+    // humanReachable 无 run 上下文读面（只走键形——uuid 会话按存量语义
     // 视为用户独立会话；任务会话的无人语义由 run 面传会话身份 / 说话人判定）
     return humanReachable(conversationId) ? this.get(conversationId) : {};
   }
 
   /**
    * 合并写（patch 键级：值覆盖、null = 删键；全空结果 = 删文件）。
-   * 字符串值原样写入——键域校验已退役（cr-1091：落盘即真相，垃圾值
-   * 由消费方天然回落兜底）。emit conv-settings/updated（终态载荷
-   * ——观察者见即所得）。
+   * 字符串值原样写入，不做键域校验（落盘即真相，垃圾值由消费方天然回落
+   * 兜底）。emit conv-settings/updated（终态载荷——观察者见即所得）。
    */
   set(conversationId: string, patch: Record<string, string | null | undefined>): ConvSettings {
     assertConversationId(conversationId);

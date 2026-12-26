@@ -1,11 +1,11 @@
 // ============================================================
-// cr-1148 无人值守会话 ask_questions 两道防线验收：
-//   C —— 无人桶不设期限（cr-1610：10 分钟无回音期限随挂起态退役——提问后
-//        run 收束，等人是会话待办；payload 不带 noReply / noReplyDeadlineMs）。
-//   B —— peer 提问路由（cr-1366 统一词汇）：agent~agent 无人桶 ask opened
+// 无人值守会话 ask_questions 两道防线：
+//   C —— 无人桶不设期限：提问后 run 收束，等人是会话待办；payload 不带
+//        noReply / noReplyDeadlineMs。
+//   B —— peer 提问路由（统一词汇）：agent~agent 无人桶 ask opened
 //        → interactionOpened 信封通知对端；对端壳登记代答桥，该会话终稿
 //        （postReply）自动投 interactionReply → 发起侧 store.answered。
-//        （[peer-ask:<id>] 正文标记协议已退役——壳按桥登记自动回投。）
+//        （壳按桥登记自动回投，正文不带 [peer-ask:<id>] 标记。）
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -75,7 +75,7 @@ type DiFace = {
   list(filter?: Record<string, unknown>): Array<{ id: string; state: string; key: string; owner?: string; payload?: unknown }>;
 };
 
-describe('cr-1148 C：无人桶提问不设期限', () => {
+describe('C：无人桶提问不设期限', () => {
   it('工具发起：无人桶 / 有人桶 payload 均无 noReply / noReplyDeadlineMs——等人是会话待办，run 不吊着', async () => {
     const { ctx, fibers } = await bootAsker();
     try {
@@ -106,7 +106,7 @@ describe('cr-1148 C：无人桶提问不设期限', () => {
   }, 15_000);
 });
 
-describe('cr-1148 B：peer 提问路由（cr-1366 interactionOpened 统一通道）', () => {
+describe('B：peer 提问路由（interactionOpened 统一通道）', () => {
   it('无人桶 ask opened → interactionOpened 信封落对端 inbox（载荷带 record + 回投键）', async () => {
     const { ctx, fibers } = await bootAsker();
     try {
@@ -125,10 +125,10 @@ describe('cr-1148 B：peer 提问路由（cr-1366 interactionOpened 统一通道
       expect(env.to).toBe('beta');
       const text = String((env.payload as { text?: unknown }).text ?? '');
       expect(text).toContain('文件谁修？');
-      expect(text).toContain('直接回答即可'); // 标记协议退役——正文改为「直接回答」
-      expect(text).not.toContain('[peer-ask:'); // 标记不再引导
+      expect(text).toContain('直接回答即可'); // 正文引导「直接回答」
+      expect(text).not.toContain('[peer-ask:'); // 正文不带 [peer-ask: 标记
       expect(text).toContain('alpha~beta');
-      // B2.1：载荷带完整 record（对端零盘读）
+      // 载荷带完整 record（对端零盘读）
       const p = env.payload as { replyConversation?: string; interactionOpened?: { record?: { id?: string; payload?: { questions?: unknown } } } };
       expect(p.interactionOpened?.record?.id).toBe(rec.id);
       expect(p.replyConversation).toBe('alpha~beta');
@@ -212,7 +212,7 @@ describe('cr-1148 B：peer 提问路由（cr-1366 interactionOpened 统一通道
         // 测试树无 ipc listener——回投的 interactionReply 信封落 alpha inbox 文件；
         // 真实拓扑 = 活壳直投 ipc → 收信面 iReply 分支。此处直投回环模拟同链：
         const fwdFile = path.join(ROOT, 'agents', 'alpha', 'sessions', 'alpha~beta', 'inbox', 'peer-answer-' + rec.id + '.json');
-        expect(fs.existsSync(fwdFile)).toBe(true); // 代答桥自动回投（正文标记退役的证据）
+        expect(fs.existsSync(fwdFile)).toBe(true); // 代答桥自动回投（无正文标记）
         const fwdEnv = JSON.parse(fs.readFileSync(fwdFile, 'utf-8')) as Envelope;
         const out3 = await conv.receiveEnvelope(fwdEnv, { fresh: true });
         expect(out3).toBe('ledger-only');

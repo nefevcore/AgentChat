@@ -1,7 +1,6 @@
 // ============================================================
-// ac-client-ui-run-code/tests/run-code-card-row.test.ts —— 程序卡行验收
-//（M28 P2 §2.2：boot graph 声明 + 卸载级联回收；席位贡献见
-// webui/tests/clients-tool-cards）
+// ac-client-ui-run-code/tests/run-code-card-row.test.ts —— 程序卡行：
+// boot graph 声明 + 卸载级联回收（席位贡献见 webui/tests/clients-tool-cards）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -12,7 +11,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('M28 P2 · ac-client-ui-run-code 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-run-code 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -26,7 +25,7 @@ describe('M28 P2 · ac-client-ui-run-code 宿主半边（零功能行——cr-11
   });
 });
 
-describe('卡片数据面 · run_code 参数层并入（实测复盘 4cd1a90d：收束后程序体消失）', () => {
+describe('卡片数据面 · run_code 参数层并入（完成态程序体仍在）', () => {
   // ToolMessage.resultData 的归一逻辑镜像：完成态 = { ...args, ...resultData }
   // （结果字段优先）。run_code 结果不含程序体（上下文纪律——只有 programHash），
   // 程序体在 arguments.code——不并入则收束/刷新后程序段 v-if="code" 直接消失。

@@ -1,16 +1,16 @@
 // ============================================================
 // scripts/vitest-global-setup.mjs —— 全量测试前置
-// 1) 清空并重建本轮测试数据根（cr-1211 起为 workspace/test-run-<pid>，由
+// 1) 清空并重建本轮测试数据根（workspace/test-run-<pid>，由
 //    vitest.config.ts 求值期注入 AGENTCHAT_TEST_ROOT；回落 workspace/test
 //    兼容不经根配置直跑的形态）；
-// 2) 预置标准三连接 fixture（openai/deepseek/glm——经 config 而非种子，
-//    种子机制已移除：连接池 = 唯一事实源；默认根启动的全树测试
+// 2) 预置标准三连接 fixture（openai/deepseek/glm——经 config 注册而非种子：
+//    连接池 = 唯一事实源；默认根启动的全树测试
 //    [tree/config-boot/chat/aggregate-boot/patch-layer] 与冒烟共享同款）。
-// 3) GC：清扫 workspace/test-run-* 中 pid 已死的残根（cr-1211——测试结束
+// 3) GC：清扫 workspace/test-run-* 中 pid 已死的残根（测试结束
 //    不做 teardown 清理：detached 壳/防病毒残留句柄会让已全绿的轮次在收尾
 //    阶段挂掉；死根由下一轮开工时回收，磁盘占用封顶于活轮数）。
 // 安全护栏：只操作精确解析为 <repo>/workspace 下 test 或 test-run-<pid> 的路径。
-// 清理带 EPERM/EBUSY 有界重试（cr-705）：瞬时占用句柄时给出占用者诊断而非
+// 清理带 EPERM/EBUSY 有界重试：瞬时占用句柄时给出占用者诊断而非
 // 裸 EPERM 悬案；重试耗尽仍失败才抛（本轮根 fail-loud 保现场，GC 根跳过）。
 // ============================================================
 import { rmSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
@@ -40,7 +40,7 @@ export const FIXTURE_POOL = {
   },
 };
 
-// 护栏（cr-1211 泛化）：仅放行 <repo>/workspace/test（回落兼容）与
+// 护栏：仅放行 <repo>/workspace/test（回落兼容）与
 // <repo>/workspace/test-run-<pid>（每轮专属根）。env 被污染指向任意路径时拒绝。
 const isLegacyRoot = TEST_ROOT === join(WORKSPACE_DIR, 'test');
 const isRunRoot = dirname(TEST_ROOT) === WORKSPACE_DIR && /^test-run-\d+$/.test(basename(TEST_ROOT));
@@ -58,7 +58,7 @@ if (isLegacyRoot || isRunRoot) {
   throw new Error(`测试数据根路径异常，拒绝清理: ${TEST_ROOT}`);
 }
 
-/** 回收死轮残根（cr-1211）：test-run-<pid> 中宿主进程已死者。探活用
+/** 回收死轮残根：test-run-<pid> 中宿主进程已死者。探活用
  * process.kill(pid, 0)：成功或 EPERM = 进程在场（跳过）；ESRCH = 已死
  * （回收）。pid 复用只会导致漏清（保守跳过），无跨根误删路径。best-effort：
  * 单根清理失败仅 warn 不阻塞本轮——残根留给下一轮。 */
@@ -91,7 +91,7 @@ function sweepDeadRunRoots() {
   }
 }
 
-/** 递归删除（Windows 瞬时占用有界重试 + 诊断——cr-705）。
+/** 递归删除（Windows 瞬时占用有界重试 + 诊断）。
  * 占用者多为 detached 测试壳（apps/shell/boot.ts）或防病毒扫描；
  * 诊断列测试根下仍锁着的文件路径，便于定位是哪个测试的残留。 */
 function rmWithRetry(dir, attempts = 5) {

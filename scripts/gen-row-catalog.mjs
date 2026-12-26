@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/gen-row-catalog.mjs —— row-catalog.json 生成器（cr-902；cr-1022
-// 批2 投影逻辑并源 base-docs.ts；cr-1033 B2 能力定义归包：能力行事实源
+// scripts/gen-row-catalog.mjs —— row-catalog.json 生成器：能力行事实源
 // = 各包 package.json ac.rows（aggregatePackageRows 聚合），基座文档只
-// 供宿主行 + 壳骨架）。
+// 供宿主行 + 壳骨架；投影逻辑在 base-docs.ts。
 //
 // 产物 apps/catalog/row-catalog.json（生成物，禁止手改——漂移由
-// ac-rowset-core/tests 的投影等价测试锁定）。B1-B2 窗口期：包聚合与
-// shell.yml 能力区双源等价锁在 package-rows.test.ts（B3 删能力区随窗
-// 退役）。
+// ac-rowset-core/tests 的投影等价测试锁定）。包聚合与 shell.yml 能力区的
+// 双源等价锁在 package-rows.test.ts。
 //
 // 用法：node scripts/gen-row-catalog.mjs（幂等；写前比对，无差异零写入）
 // ============================================================
@@ -33,7 +31,7 @@ const capability = aggregatePackageRows(REPO_ROOT)
   .map((e) => projectBaseEntry({ ...e, zone: 'capability' }, 'shell'));
 const rows = [...skeletonAndHost, ...capability];
 
-// config 迁移链完备性构建期校验（cr-1037 批1）：声明即可校验——缺环/
+// config 迁移链完备性构建期校验：声明即可校验——缺环/
 // 跳边的链 gen 即红，不待运行时碰运气
 const configChains = await aggregateConfigChains(REPO_ROOT);
 for (const [rowId, chain] of Object.entries(configChains.chains)) {
@@ -44,7 +42,7 @@ for (const [rowId, chain] of Object.entries(configChains.chains)) {
   }
 }
 
-// 全局配置声明目录（cr-1684 / cr-1757 / cr-1760）：各包 ac.globalConfig 声明模块聚合
+// 全局配置声明目录：各包 ac.globalConfig 声明模块聚合
 //（组 + 节 + 单元字段）——键首段可写域闸/撞名/形状闸/节引用闸都在聚合器内 fail-loud（gen 即红）
 const { groups: globalConfig, sections: globalConfigSections, units: agentConfig } = await aggregateGlobalConfig(REPO_ROOT);
 

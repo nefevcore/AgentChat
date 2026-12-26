@@ -1,12 +1,12 @@
 // ============================================================
-// cr-1813 行为锁（fake ws）：输入 / 求值 / 滚动 / 附着的协议面
+// 行为锁（fake ws）：输入 / 求值 / 滚动 / 附着的协议面
 //   · press 修饰键组合：Control+A → rawKeyDown(modifiers=2, commands=selectAll)，
 //     可打印字符走 keyDown 带 text；非法修饰键 fail-loud 且零命令
-//   · evalExpr 缺省 awaitPromise（async IIFE 不再静默 {}）；显式不等待时
+//   · evalExpr 缺省 awaitPromise（async IIFE 得到解析后的值）；显式不等待时
 //     Promise 结果报可读错误
 //   · scroll 方向：down 取负 yDistance（CDP 正值 = 向上），手势锚视口中心
 //   · attach：DOM.enable 进域启用链；viewport:null 不覆盖设备度量
-//   · setViewport（cr-1831）：运行时重发设备度量，mobile 透传、走本 session
+//   · setViewport：运行时重发设备度量，mobile 透传、走本 session
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import { CdpClient } from '../src/client.ts';
@@ -29,7 +29,7 @@ async function page(): Promise<{ s: FakeCdpServer; p: CdpPage }> {
 }
 const keyEvents = (s: FakeCdpServer) => s.calls.filter((x) => x.method === 'Input.dispatchKeyEvent');
 
-describe('press 修饰键组合（cr-1813）', () => {
+describe('press 修饰键组合', () => {
   it('Control+a → rawKeyDown + keyUp，modifiers=2，commands=selectAll，不送 text', async () => {
     const { s, p } = await page();
     await p.press('Control+a');
@@ -58,7 +58,7 @@ describe('press 修饰键组合（cr-1813）', () => {
   });
 });
 
-describe('evalExpr awaitPromise 缺省开（cr-1813）', () => {
+describe('evalExpr awaitPromise 缺省开', () => {
   it('缺省 awaitPromise=true；显式 false 下 Promise 结果报可读错误', async () => {
     const { s, p } = await page();
     // 桩：awaitPromise=false 时页面回未等待的 Promise（真实浏览器行为）；开启时回解析后的值
@@ -69,7 +69,7 @@ describe('evalExpr awaitPromise 缺省开（cr-1813）', () => {
   });
 });
 
-describe('scroll 方向与锚点（cr-1813）', () => {
+describe('scroll 方向与锚点', () => {
   it('down → yDistance 负值；up → 正值；锚在视口中心', async () => {
     const { s, p } = await page();
     await p.scroll('down', 800);
@@ -95,7 +95,7 @@ describe('CdpPage.attach（弹窗跟随 / tabs select 的附着链）', () => {
   });
 });
 
-describe('setViewport（cr-1831 browser resize：运行时改设备度量）', () => {
+describe('setViewport（browser resize：运行时改设备度量）', () => {
   it('open 缺省 1280×720 mobile:false；setViewport 重发设备度量、mobile 透传、走本 session', async () => {
     const { s, p } = await page();
     const metrics = () => s.calls.filter((x) => x.method === 'Emulation.setDeviceMetricsOverride');

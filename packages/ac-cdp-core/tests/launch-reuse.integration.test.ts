@@ -1,5 +1,5 @@
 // ============================================================
-// ac-cdp-core launchBrowser reuse（cr-1798）集成行为锁——真实浏览器：
+// ac-cdp-core launchBrowser reuse 集成行为锁——真实浏览器：
 //   · 同目录在役浏览器 → 直连复用（child null、同一 ws endpoint），不 spawn；
 //   · 浏览器关闭后 reuse → 重新 spawn（child 非 null）；
 //   · 硬退遗留的 DevToolsActivePort（指向无人监听的端口）不卡探活。
@@ -48,7 +48,7 @@ const browserAvailable = await (async () => {
   }
 })();
 
-describe.skipIf(!browserAvailable)('launchBrowser reuse（cr-1798：在役即复用）', () => {
+describe.skipIf(!browserAvailable)('launchBrowser reuse（在役即复用）', () => {
   it('在役 → 直连不 spawn；关闭后 → 重新 spawn；陈旧端口文件不卡探活', async () => {
     const dir = path.join(tmpRoot(), 'login-x');
     dirs.push(dir);

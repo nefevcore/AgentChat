@@ -1,6 +1,6 @@
 // ============================================================
-// allowlist.test.ts —— 设置化低风险命令白名单（cr-1217 面1）单测：
-// 解析过滤 + 全文匹配语义（复合命令不收）
+// allowlist.test.ts —— 设置化低风险命令白名单单测：
+// 解析过滤 + 首部前缀匹配（复合命令不收）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { extraLowRiskListOf, hitsAllowlist } from '../src/allowlist.ts';
@@ -15,13 +15,13 @@ describe('extraLowRiskListOf（settings 解析——非法值 fail-closed）', (
   });
 });
 
-describe('hitsAllowlist（首部前缀 + 词边界 + 危险字符闸——cr-1218）', () => {
+describe('hitsAllowlist（首部前缀 + 词边界 + 危险字符闸）', () => {
   const list = ['node cr/cr.mjs list', 'node cr/cr.mjs grep'];
 
   it('精确命中与带参数命中（只读子命令必须能带参数才有用）', () => {
     expect(hitsAllowlist('node cr/cr.mjs list', list)).toBe(true);
     expect(hitsAllowlist('node cr/cr.mjs list -n 10', list)).toBe(true);
-    expect(hitsAllowlist('node cr/cr.mjs grep detail ISSUE-20', list)).toBe(true); // 全文匹配时代会被误判失效
+    expect(hitsAllowlist('node cr/cr.mjs grep detail ISSUE-20', list)).toBe(true); // 首部前缀匹配 → 带参数的只读子命令仍命中
   });
 
   it('词边界：首部之后必须空白或结尾', () => {

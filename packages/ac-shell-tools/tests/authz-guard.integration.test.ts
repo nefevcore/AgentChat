@@ -1,15 +1,15 @@
 // ============================================================
-// authz-guard.integration.test.ts —— 授权工件命令通道拦截（cr-1217 面2）
+// authz-guard.integration.test.ts —— 授权工件命令通道拦截
 //
 // 语义锚：授权工件（permission-gate.json / auth.json）是审批信任根，
 // 任何档位（含 full-access）都拦——与 hostKillViolation 同款；预授权
-// 注入的 full 不得成为改写自己授权文件的通道（ISSUE-20 自签事故）。
+// 注入的 full 不得成为改写自己授权文件的通道。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { exec, tmpRoot, boot } from './helpers.ts';
 import { CMD_TOOL } from './helpers.ts';
 
-describe('授权工件命令通道拦截（cr-1217 面2）', () => {
+describe('授权工件命令通道拦截', () => {
   const cases = [
     ['permission-gate.json', 'agents/__creator__/permission-gate.json'],
     ['auth.json', 'agents/__creator__/auth.json'],

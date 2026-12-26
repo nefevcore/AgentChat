@@ -1,6 +1,6 @@
 // ============================================================
 // ac-file-snapshots/tests/integration.test.ts —— 工具行 × 快照
-// 服务集成验收（方案 C 挂点）
+// 服务集成测试（方案 C 挂点）
 //
 // 真实工具执行（fs-tools write/edit + str-replace-editor 三命令）
 // 时快照服务收到 ensure：存量文件首编辑前内容入快照；同会话二写
@@ -45,7 +45,7 @@ async function boot(root: string, snapRoot: string, snapOpts: Record<string, unk
     [fsToolsRow, { workdir: root }],
     [sreRow, { workdir: root }],
   ];
-  // cr-1812：agents 面桩（settingsOf 按会话键分流）——可选项不进行 options
+  // agents 面桩（settingsOf 按会话键分流）——可选项不进行 options
   const { agents, ...snapOptions } = snapOpts;
   if (agents !== undefined) {
     rows.push([{
@@ -271,7 +271,7 @@ describe('方案 C 挂点 —— 工具写路径 × 快照服务', () => {
   });
 });
 
-describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict 缺省）', () => {
+describe('版本保护 —— 工具写路径 × fileVersions（strict 缺省）', () => {
   it('read 登记票据 → 他人改 → edit 被拒（含归因 + diff）；重新 read 后放行', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'shared.ts');
@@ -320,7 +320,7 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     expect(chain.every((e) => e.blob)).toBe(true); // 全文 blob 在场（回滚能力预留）
   });
 
-  it('cr-1960：read 过的文件被命令删除 → write 放行（按新建；此前按「票据不符」永久拒、read 又 ENOENT）；删后他人重建则仍拒', async () => {
+  it('read 过的文件被命令删除 → write 放行（按新建）；删后他人重建则仍拒', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'gone.md');
     fs.writeFileSync(target, 'v1\n', 'utf-8');
@@ -358,7 +358,7 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     expect(r3.ok).toBe(true);
   });
 
-  it('edit 三态（cr-1683 收口为 old_string 单形态）：无票据放行（old_string 自身是内容断言）；read 后编辑落点正确；他人改后拒并归因', async () => {
+  it('edit 三态（old_string 单形态）：无票据放行（old_string 自身是内容断言）；read 后编辑落点正确；他人改后拒并归因', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'anch.ts');
     fs.writeFileSync(target, 'l1\n\tl2 tab\nl3\nl4\n', 'utf-8');
@@ -439,7 +439,7 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     void svc;
   });
 
-  it('cr-1812 工作区层：会话挂载工作区的 settings.fs-tools.versioning 经 call.conversationId 生效；同 Agent 无会话键不受影响', async () => {
+  it('工作区层：会话挂载工作区的 settings.fs-tools.versioning 经 call.conversationId 生效；同 Agent 无会话键不受影响', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'wmode.ts');
     fs.writeFileSync(target, 'v1\n', 'utf-8');
@@ -465,7 +465,7 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     expect(noCid.ok).toBe(false);
   });
 
-  it('档位全局层键名统一（cr-1764）：settings.fs-tools.versioning 热更；旧键 fileVersions.versioning 一次性迁移（评审 P1-1）；新键在场旧键不动', async () => {
+  it('档位全局层键名统一：settings.fs-tools.versioning 热更；旧键 fileVersions.versioning 一次性迁移；新键在场旧键不动', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root, path.join(root, 'snaps'));
     const svc = ctx.fileVersions as FileVersionsService;
@@ -479,7 +479,7 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
     cfg.set('settings.fs-tools', {});
     cfg.set('settings.fileVersions', { maxBytes: 4096, versioning: 'foreign' });
     expect(mode()).toBe('foreign');
-    expect(cfg.get('settings.fs-tools')).toEqual({ versioning: 'foreign' }); // 落盘新键——面板「缺省」徽章不再说谎
+    expect(cfg.get('settings.fs-tools')).toEqual({ versioning: 'foreign' }); // 值落盘到新键——面板「缺省」徽章据新键显示
     expect(cfg.get('settings.fileVersions')).toEqual({ maxBytes: 4096 }); // 旧键删除、maxBytes 保留
     // 迁移幂等：再次触发 config/changed 不重复写（旧键已不在）
     cfg.set('settings.fileVersions', { maxBytes: 8192 });
@@ -529,8 +529,8 @@ describe('cr-1653 版本保护 —— 工具写路径 × fileVersions（strict �
   });
 });
 
-describe('cr-1677 —— shell 复哈希归因判据 + 连续编辑提示', () => {
-  it('P0：别的流已写入并落链 → 本流 pwsh 只读后复哈希：不落 pwsh 条目、票据刷新到新版本', async () => {
+describe('shell 复哈希归因判据 + 连续编辑提示', () => {
+  it('别的流已写入并落链 → 本流 pwsh 只读后复哈希：不落 pwsh 条目、票据刷新到新版本', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'shared.ts');
     fs.writeFileSync(target, 'v1\n', 'utf-8');
@@ -543,14 +543,14 @@ describe('cr-1677 —— shell 复哈希归因判据 + 连续编辑提示', () =
     // neko 用 pwsh 读了文件（未改）→ 复哈希
     expect(svc.noteShellFinished({ agentId: 'neko', conversationId: 'c~neko' }, 'pwsh')).toBe(1);
     const chain = svc.chainOf(target);
-    expect(chain.some((e) => e.tool === 'pwsh')).toBe(false); // 修复前：误记一条 neko/pwsh
+    expect(chain.some((e) => e.tool === 'pwsh')).toBe(false); // 不落 pwsh 条目
     expect(chain.filter((e) => e.tool === 'edit').map((e) => e.agent)).toEqual(['news']);
-    // 票据已刷新到 v2：neko 直接 edit 放行（修复前：strict 下被「陈旧」拒）
+    // 票据已刷新到 v2：neko 直接 edit 放行（否则 strict 下被「陈旧」拒）
     const r = await exec(ctx, { name: 'edit', args: { file_path: 'shared.ts', old_string: 'v2', new_string: 'v3' }, agentId: 'neko', conversationId: 'c~neko' });
     expect(r.ok).toBe(true);
   });
 
-  it('P0：本流 pwsh 真改了（链上无归因）→ 落归因本流 shell 的条目，票据不更新', async () => {
+  it('本流 pwsh 真改了（链上无归因）→ 落归因本流 shell 的条目，票据不更新', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'own.ts');
     fs.writeFileSync(target, 'a\n', 'utf-8');
@@ -566,7 +566,7 @@ describe('cr-1677 —— shell 复哈希归因判据 + 连续编辑提示', () =
     expect(r.ok).toBe(false);
   });
 
-  it('P1：同文件 60 秒内连续 ≥5 次 edit → 第 5 次起返回合并提示', async () => {
+  it('同文件 60 秒内连续 ≥5 次 edit → 第 5 次起返回合并提示', async () => {
     const root = tmpRoot();
     const target = path.join(root, 'burst.md');
     fs.writeFileSync(target, 'l0\nl1\nl2\nl3\nl4\nl5\nl6\n', 'utf-8');
@@ -583,7 +583,7 @@ describe('cr-1677 —— shell 复哈希归因判据 + 连续编辑提示', () =
   });
 });
 
-// cr-1208：会话删除级联已归位宿主删除 RPC（ac-host-rows singles/delete、
-// group/delete、group/leave 同数据根直调 SnapshotStore.dropConversation）——
-// 壳内事件订阅（cr-376）是跨进程不可达的死接线，已删除。级联验收随宿主行
-// 测试（ac-host-rows/tests/singles-row.test.ts、groups-row.test.ts）。
+// 会话删除级联在宿主删除 RPC（ac-host-rows singles/delete、group/delete、
+// group/leave 同数据根直调 SnapshotStore.dropConversation）——壳内事件订阅
+// 跨进程不可达，不存在。级联测试随宿主行
+// （ac-host-rows/tests/singles-row.test.ts、groups-row.test.ts）。

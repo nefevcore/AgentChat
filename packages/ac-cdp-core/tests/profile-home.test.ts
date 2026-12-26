@@ -1,8 +1,8 @@
 // ============================================================
-// ac-cdp-core profile 家目录生命周期（cr-1707 / ISSUE-47）行为锁：
+// ac-cdp-core profile 家目录生命周期行为锁：
 // 每代浏览器一个专属目录；boot 前回收已无拥有者的遗留目录——拥有者仍
 // 在役的不碰，孤儿浏览器经 CDP 优雅关后再删，端口已被别的浏览器复用
-// 时绝不关错人。关闭协议（cr-1738）：Browser.close 只是请求——确认主进程
+// 时绝不关错人。关闭协议：Browser.close 只是请求——确认主进程
 // 退出，宽限内未退核验身份后树杀。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -132,7 +132,7 @@ describe('sweepStaleProfiles（boot 前回收无拥有者的遗留目录）', ()
   });
 });
 
-describe('closeBrowserSettled（cr-1738：请求 → 确认 → 强制）', () => {
+describe('closeBrowserSettled（请求 → 确认 → 强制）', () => {
   const connect = (s: FakeCdpServer) => CdpClient.connect(s.url(), { connectTimeoutMs: 2_000, commandTimeoutMs: 3_000 });
 
   it('browserPidOf：取 SystemInfo.getProcessInfo 的 browser 项；应答缺项 = undefined', async () => {

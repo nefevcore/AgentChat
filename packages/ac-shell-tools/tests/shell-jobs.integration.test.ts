@@ -1,5 +1,5 @@
 // ============================================================
-// 后台 job 链路：list/kill/logs/settled 事件（拆分自单文件版 ③/4）
+// 后台 job 链路：list/kill/logs/settled 事件
 // 含轮询等待后台任务终态——本文件墙钟 ~8s。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -67,7 +67,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 后台 job`, () => {
     expect(ctx.jobs.get(jobId, 'a1').status).toBe('completed');
     expect(settled).toHaveLength(1);
     expect(settled[0]).toMatchObject({ id: jobId, status: 'completed', conversationId: 'a1~user' });
-    // cr-1323：settle 回写 meta.output = 日志尾部（wakeup 通知/ webui 预览数据源）
+    // settle 回写 meta.output = 日志尾部（wakeup 通知 / webui 预览数据源）
     expect(settled[0].meta?.output).toContain('quick');
     // 无执行身份会话（宿主直调）→ conversationId 缺省（唤醒行回退 owner 自会话桶）
     const r2 = await exec(ctx, {

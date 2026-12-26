@@ -4,13 +4,13 @@
 // 档位：
 //   unit         只跑快用例（*.test.ts 去掉集成件）—— 本地日常循环
 //   integration  只跑集成件（*.integration.test.ts，限流 8 路）
-//   affected     只跑受影响包测试（git 变更反查依赖图，cr-1047；求解器
+//   affected     只跑受影响包测试（git 变更反查依赖图；求解器
 //                scripts/resolve-affected.mjs——结构域变更 exit 5 转全量；
 //                仍走根目录单进程 vitest + 路径过滤，不做 pnpm -r 并行）
-//   all          全量单次运行（缺省；CI/发布门用，与改造前逐字等价）
+//   all          全量单次运行（缺省；CI/发布门用）
 //   watch        unit 档 watch 模式
 //
-// 为什么 all 不做成「unit + integration 两段串行」：实测全量墙钟由单个
+// 为什么 all 不做成「unit + integration 两段串行」：全量墙钟由单个
 // 最长文件决定（shell-tools 自身 ~36s），两段串行 = 21s + 33s = 54s，
 // 反而比单次全并发（~44s）慢——分档的价值在【快循环】与【定向跑限流】，
 // 不在给全量门提速。
@@ -20,7 +20,7 @@
 // workspace/test，而各 worker 的 cwd 正是其下分桶（workspace/test/wN——见
 // vitest-setup-chdir.mjs）。projects 并发触发各自的 globalSetup → 一边
 // worker 驻留 wN，另一边把整棵树删掉：Windows 句柄被占即 EPERM，Linux 上
-// worker cwd 失效。cr-1211 起每轮根为 test-run-<pid>，跨进程互踩已消，但
+// worker cwd 失效。每轮根为 test-run-<pid>，跨进程互踩已消，但
 // projects 是【同进程多 globalSetup】——同 pid 同根，清根与驻留 cwd 的冲突
 // 同构存在，论证不变。故分档只能是【进程级隔离】。
 //
@@ -89,7 +89,7 @@ if (mode === 'unit') {
 } else if (mode === 'watch') {
   code = await runVitest('unit', true);
 } else if (mode === 'affected') {
-  // cr-1047：求解受影响测试面（--base/AFFECTED_BASE 可覆写基线）。exit 5 =
+  // 求解受影响测试面（--base/AFFECTED_BASE 可覆写基线）。exit 5 =
   // 结构域变更 → 全量兜底；空面 = 变更全落在无测试包 → 跳过；路径过滤器
   // 与用户透传参数拼接（vitest 多过滤器为并集）。
   const solved = spawnSync(

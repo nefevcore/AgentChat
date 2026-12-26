@@ -1,5 +1,5 @@
 // ============================================================
-// ac-file-snapshots/tests/snapshots.test.ts —— 快照纯库验收
+// ac-file-snapshots/tests/snapshots.test.ts —— 快照纯库测试
 //
 // 核心不变量：ensure 幂等（首见后绝不二写）、新建标记（首见不
 // 存在 = existed:false）、get/list/drop 往返、键编码安全（Windows
@@ -78,7 +78,7 @@ describe('SnapshotStore —— list / drop', () => {
     expect(store.list('conv~2')).toHaveLength(1); // 其他会话不受影响
   });
 
-  it('metaOnly（cr-1822）：只读 meta 不读内容——路径 / 时刻齐全，content 恒 null', () => {
+  it('metaOnly：只读 meta 不读内容——路径 / 时刻齐全，content 恒 null', () => {
     const a = path.join(dir, 'a.ts');
     fs.writeFileSync(a, 'body', 'utf-8');
     store.ensure('conv~1', a);
@@ -93,7 +93,7 @@ describe('SnapshotStore —— list / drop', () => {
   });
 });
 
-describe('SnapshotStore —— gc 按时间（cr-1655；cr-1772 异步 + 目录 mtime 预判）', () => {
+describe('SnapshotStore —— gc 按时间（异步 + 目录 mtime 预判）', () => {
   /** 把某会话目录下全部 meta 的 capturedAt 改写为指定时刻（原地覆写不动目录 mtime——预判面另控） */
   const ageConv = (conv: string, ts: number): void => {
     const d = path.join(dir, 'snapshots', encodeURIComponent(conv));
@@ -105,7 +105,7 @@ describe('SnapshotStore —— gc 按时间（cr-1655；cr-1772 异步 + 目录 
       fs.writeFileSync(f, JSON.stringify(meta), 'utf-8');
     }
   };
-  /** 目录 mtime 回拨：生产中超龄目录的 mtime 必旧（ensure 建文件即动目录项，此后不再写） */
+  /** 目录 mtime 回拨：生产中超龄目录的 mtime 必旧（ensure 建文件即动目录项，此后不改写） */
   const ageDir = (conv: string, ts: number): void => {
     const p = path.join(dir, 'snapshots', encodeURIComponent(conv));
     fs.utimesSync(p, ts / 1000, ts / 1000);

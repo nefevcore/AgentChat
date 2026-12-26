@@ -1,5 +1,5 @@
 // ============================================================
-// 沙箱面与 per-Agent 限额（拆分自单文件版 ④/4）
+// 沙箱面与 per-Agent 限额
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as llmRow from 'ac-llm';
@@ -45,7 +45,7 @@ class FakeWorkspaceService extends Service {
   }
 }
 
-/** 工作区设置层面（cr-1803 / cr-1811）：conversationSettings 读口 = 会话 → 登记条目 settings；沙箱面给空实现（基准回落行 options.workdir） */
+/** 工作区设置层面：conversationSettings 读口 = 会话 → 登记条目 settings；沙箱面给空实现（基准回落行 options.workdir） */
 class FakeWorkspaceSettings extends Service {
   private table: Record<string, Record<string, unknown>>;
   constructor(ctx: Context, table: Record<string, Record<string, unknown>>) {
@@ -72,7 +72,7 @@ describe('ac-shell-tools × workspace 沙箱面（allowedPaths 端到端）', ()
     return bootRows([
       [toolsRow, undefined],
       [llmRow, undefined],
-      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
       [jobsRow, undefined],
       [FakeWorkspaceService, { agents, sessions }],
       [shellRow, { workdir: root }],
@@ -142,7 +142,7 @@ describe('ac-shell-tools per-Agent 限额（settings.shell-tools 分层）', () 
     return bootRows([
       [toolsRow, undefined],
       [llmRow, undefined],
-      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
       [jobsRow, undefined],
       [agentsRow, undefined],
       [shellRow, { workdir: root }],
@@ -177,7 +177,7 @@ describe('ac-shell-tools per-Agent 限额（settings.shell-tools 分层）', () 
       settings: { 'shell-tools': { maxTimeout: 1500, timeoutAction: 'kill' } },
     });
     // 传 60s 超时 → 被 per-Agent maxTimeout=1500 clamp → 1.5s 即超时
-    // （timeoutAction=kill：clamp 用例钉树杀旧行为，handoff 见专项件）
+    // （timeoutAction=kill：clamp 用例钉树杀语义，handoff 见专项件）
     const r = await exec(ctx, {
       name: CMD_TOOL,
       agentId: 'short-max',
@@ -188,14 +188,14 @@ describe('ac-shell-tools per-Agent 限额（settings.shell-tools 分层）', () 
     expect(r.error).toMatch(/超时（1500ms，传入 60000ms 已按上限 1500ms 截断/);
   }, 20000);
 
-  // cr-1811：读取器 scope 此前只带 agentId——W 层对 shell-tools 恒不可见；
-  // limitsOf / extraLowRiskOf 经 call.conversationId 进链。
-  it('cr-1811 工作区层：会话挂载工作区的 settings.shell-tools 经 call.conversationId 生效；同 Agent 无会话键 = 不受影响', async () => {
+  // 读取器 scope 须带 conversationId（limitsOf / extraLowRiskOf 经 call.conversationId 进链），
+  // 否则工作区 W 层设置对 shell-tools 不可见。
+  it('工作区层：会话挂载工作区的 settings.shell-tools 经 call.conversationId 生效；同 Agent 无会话键 = 不受影响', async () => {
     const root = tmpRoot();
     const { ctx } = await bootRows([
       [toolsRow, undefined],
       [llmRow, undefined],
-      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
       [jobsRow, undefined],
       [agentsRow, undefined],
       [FakeWorkspaceSettings, { 'conv-w': { 'shell-tools': { outputMaxLen: 10 } } }],

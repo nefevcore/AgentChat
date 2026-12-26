@@ -2,7 +2,7 @@
 // ac-ask-questions/tests/settle-wake.integration.test.ts —— 收束-唤醒全链路
 //
 // loop + durable-interaction + ask-questions 同装配（mock provider）。
-// cr-1610（run-state-conversation-buckets）：run 无等人态——
+// run 无等人态——
 //   · ask 步 → 模型自然停 → run 正常收束；此后作答 → late-reply deliver 唤醒
 //   · run 仍在跑时作答 → steer 步边界注入（同 run 续走，不回投）
 //   · 收束后无人作答 → 交互保持 pending，不设期限
@@ -81,7 +81,7 @@ async function boot(scripts: Script[], extra?: { deliveries?: Delivery[]; contex
     class SessionStub extends (Service as any) {
       constructor(c: any) {
         super(c, 'session');
-        // cr-1251：消费点桥——steer 注入行经 loop/inject-consumed 落账（模拟 ledger）；
+        // 消费点桥——steer 注入行经 loop/inject-consumed 落账（模拟 ledger）；
         // 提问行仍走 recordContext（ask 发起体）
         c.on('loop/inject-consumed', (agent: string, conversationId: string, _runId: string, consumed: Array<{ message: { content?: unknown }; meta: { injectSource: string; payload?: unknown } }>) => {
           for (const it of consumed) contexts.push({ conversationId, agentId: agent ?? '', content: String(it.message.content ?? ''), source: it.meta.injectSource, payload: it.meta.payload });
@@ -137,12 +137,12 @@ describe('ask_questions 收束-唤醒全链路', () => {
     await new Promise((r) => setTimeout(r, 80));
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]!.agentId).toBe('bot');
-    // cr-1520 C11：回投 = 事件（origin:'interaction'——机器重开 run 闭环）
+    // 回投 = 事件（origin:'interaction'——机器重开 run 闭环）
     expect(deliveries[0]!.options).toMatchObject({ origin: 'interaction', conversationId: 'conv1' });
     expect(deliveries[0]!.message).toContain('已收到用户回答');
     expect(deliveries[0]!.message).toContain('「选哪个？」');
-    // cr-1737：作答行展示数据面随投递（卡片 kind + 文案 + 问答载荷含关联键）——
-    // 此前 late-reply 只带正文 → 前端把模型视角全文当机制事件行直出
+    // 作答行展示数据面随投递（卡片 kind + 文案 + 问答载荷含关联键）——
+    // 缺它则前端把模型视角全文当机制事件行直出
     expect(deliveries[0]!.options).toMatchObject({
       display: {
         injectSource: 'durable-interaction', label: '已收到用户回答',
@@ -201,7 +201,7 @@ describe('ask_questions 收束-唤醒全链路', () => {
     expect(ctx.durableInteraction.get(open.id)?.state).toBe('closed');
     const answerRow = contexts.find((c) => c.content.includes('已收到用户回答'));
     expect(answerRow).toMatchObject({ conversationId: 'conv-busy', agentId: 'bot', source: 'durable-interaction' });
-    // cr-1737：steer 与 late-reply 两路的作答展示数据面同一份
+    // steer 与 late-reply 两路的作答展示数据面同一份
     expect(answerRow!.payload).toMatchObject({ interactionId: open.id, outcome: 'answered', answers: ['A'] });
   });
 

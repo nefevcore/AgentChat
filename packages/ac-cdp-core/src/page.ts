@@ -2,24 +2,23 @@
 // ac-cdp-core/src/page.ts —— 页面会话（单标签页 + 诊断采集）
 //
 // 一个 CdpPage = 一个 flat session（Target.attachToTarget flatten），
-// 经同一条浏览器级连接路由。诊断采集（M3）在 session 建立时订阅：
+// 经同一条浏览器级连接路由。诊断采集在 session 建立时订阅：
 // Network 请求生命周期（只记 method/url/status/耗时——默认不记
 // header，防 cookie/token 入 LLM 上下文）、Runtime 控制台与异常、
 // Log.entryAdded（CORS/网络层错误的来源）。环形缓冲 + marker 游标
-// （logs since 语义）。弹窗自动 dismiss，但 dismiss 事实入 console 缓冲
-// （kind=dialog——此前静默取消，Agent 不知情）。
+// （logs since 语义）。弹窗自动 dismiss，dismiss 事实入 console 缓冲
+// （kind=dialog——静默取消会让 Agent 据 click 成功回执继续走）。
 //
-// cr-1813 2026-12-17 感知-动作环修正（评估见 cr/logs/cr-1813.md）：
-//   · scroll 方向：CDP yDistance 正值 = 向上——旧实现 down 取正值，
-//     在页顶 no-op、up 反而向下；手势锚点改视口中心
+// 关键不变量：
+//   · scroll 方向：CDP yDistance 正值 = 向上——down 取负值，手势锚在视口中心
+//   · evalExpr 缺省 awaitPromise——returnByValue 下未等待的 Promise 序列化为空对象
 //   · press 支持修饰键（Control+A 等；Ctrl 组合映射编辑命令 commands）
-//   · evalExpr 缺省 awaitPromise——async IIFE 不再静默返回 {}
 //   · attach（附着既有 target——弹窗跟随 / tabs select）与 open 同一
 //     域启用链；url 随导航事件跟踪（open 的跨源审批检查点读它）
 //   · locate：页内 JS 定位器（selector / 可见文本）——返回视口 rect、
 //     可见性、遮挡命中与 CSS 路径，click/type/query 共用单源
-// cr-1831 2026-12-18：setViewport（运行时改视口——browser resize 动作；设备度量
-//   参数与 attach 初始化同源 deviceMetricsParams）；缺省视口 DEFAULT_VIEWPORT 单源
+//   · setViewport（运行时改视口——browser resize 动作；设备度量参数与
+//     attach 初始化同源 deviceMetricsParams）；缺省视口 DEFAULT_VIEWPORT 单源
 // ============================================================
 import type { CdpClient } from './client.ts';
 import type { CdpRemoteObject, CdpSnapshotDoc } from './protocol.ts';
@@ -208,7 +207,7 @@ export const DEFAULT_VIEWPORT: { width: number; height: number } = { width: 1280
 /** 弹窗会从 opener 继承的覆盖项（attach 时重复设置报 already in effect，视为已到位） */
 const INHERITED_EMULATION = new Set(['Emulation.setLocaleOverride', 'Emulation.setTimezoneOverride']);
 
-/** 设备度量参数——attach 初始化与运行时 setViewport 同一形状（cr-1831） */
+/** 设备度量参数——attach 初始化与运行时 setViewport 同一形状 */
 function deviceMetricsParams(viewport: { width: number; height: number }, mobile: boolean): Record<string, unknown> {
   return { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile };
 }
@@ -330,7 +329,7 @@ export class CdpPage {
       }
       case 'Page.javascriptDialogOpening': {
         // 自动 dismiss（不 accept——accept 可能触发下载/导航），但取消事实入缓冲：
-        // 此前静默取消，Agent 据 click 的成功回执继续走，不知道「确定删除」被替它点了取消
+        // 静默取消时 Agent 据 click 的成功回执继续走，不知道「确定删除」被替它点了取消
         const type = String(params.type ?? 'dialog');
         const message = String(params.message ?? '');
         this.pushConsole({
@@ -440,7 +439,7 @@ export class CdpPage {
     if (vp) emu.push(['Emulation.setDeviceMetricsOverride', deviceMetricsParams(vp, false)]);
     for (const [method, params] of emu) {
       await client.send(method, params, s).catch((err: unknown) => {
-        // cr-1954：window.open 弹窗继承 opener 的 locale / 时区覆盖——对它再设即报
+        // window.open 弹窗继承 opener 的 locale / 时区覆盖——对它再设即报
         // "already in effect"（Chromium 按 target 记该状态，不按 session）：目标态已到位，
         // 不是失败；attach 若在此抛出，弹窗就不会被登记跟随。其余错误照常抛
         if (INHERITED_EMULATION.has(method) && /already in effect/i.test(String(err instanceof Error ? err.message : err))) return;
@@ -513,9 +512,9 @@ export class CdpPage {
 
   /**
    * 表达式求值（returnByValue；undefined 结果返回 null）。
-   * 缺省 awaitPromise（cr-1813：async IIFE 此前静默返回 {}——returnByValue 下
-   * 未等待的 Promise 序列化为空对象，守卫从未命中）。function 结果带可读
-   * 报错（IIFE 漏写调用括号的高频笔误——2026-10-09 复盘决断）。
+   * 缺省 awaitPromise：returnByValue 下未等待的 Promise 序列化为空对象，
+   * async IIFE 会静默返回 {}。function 结果带可读报错（IIFE 漏写调用括号
+   * 的高频笔误）。
    */
   async evalExpr(expression: string, awaitPromise = true): Promise<{ value: unknown }> {
     const r = await this.send<{ result: CdpRemoteObject; exceptionDetails?: { text?: string; exception?: { description?: string } } }>(
@@ -607,8 +606,8 @@ export class CdpPage {
 
   /**
    * 按键（含修饰键组合：`Control+A` / `Shift+Tab`）。未映射键（如 F1/PrintScreen）
-   * fail-loud 抛错——旧形态回 code 0 合成无 keydown 的 rawKeyDown，页面无输入
-   * 且工具面报成功（假成功）。可打印字符送 text 走 keyDown（字符事件），
+   * fail-loud 抛错——回 code 0 合成无 keydown 的 rawKeyDown 是假成功：页面无输入
+   * 而工具面报成功。可打印字符送 text 走 keyDown（字符事件），
    * Ctrl 组合映射编辑命令 commands。
    */
   async press(key: string): Promise<void> {
@@ -625,8 +624,7 @@ export class CdpPage {
 
   /**
    * 滚动（trusted 手势）。CDP yDistance 正值 = 向上（Input.synthesizeScrollGesture
-   * 语义）——cr-1813 修正方向：此前 down 取正值，在页顶 no-op、up 反而向下。
-   * 手势锚在视口中心：锚 (0,0) 可能落在不可滚动的固定层边角。
+   * 语义），故 down 取负值。手势锚在视口中心：锚 (0,0) 可能落在不可滚动的固定层边角。
    */
   async scroll(direction: 'up' | 'down', amountPx: number, viewport: { width: number; height: number } = DEFAULT_VIEWPORT): Promise<void> {
     await this.send('Input.synthesizeScrollGesture', {
@@ -637,7 +635,7 @@ export class CdpPage {
   }
 
   /**
-   * 运行时改视口（cr-1831 browser resize 动作）。mobile=true 让页面按手机处理
+   * 运行时改视口（browser resize 动作）。mobile=true 让页面按手机处理
    * viewport meta（无 meta 的桌面页布局视口回落 ≈980px，而非桌面模式的 375px）；
    * 只改设备度量，不动 UA / 触摸 / DPR（移动端布局调试，不是设备仿真）。
    */
@@ -645,7 +643,7 @@ export class CdpPage {
     await this.send('Emulation.setDeviceMetricsOverride', deviceMetricsParams(viewport, mobile));
   }
 
-  /** 清除设备度量覆盖：页面回到跟随窗口尺寸（有界面窗口的缺省态，cr-1954） */
+  /** 清除设备度量覆盖：页面回到跟随窗口尺寸（有界面窗口的缺省态） */
   async clearViewport(): Promise<void> {
     await this.send('Emulation.clearDeviceMetricsOverride');
   }

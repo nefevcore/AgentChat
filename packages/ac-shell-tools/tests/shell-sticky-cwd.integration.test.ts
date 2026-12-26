@@ -1,8 +1,8 @@
 // ============================================================
-// 会话粘性 cwd（cr-1868）：命令收尾回报进程真实 cwd → 同会话下次调用
+// 会话粘性 cwd：命令收尾回报进程真实 cwd → 同会话下次调用
 // 未给 workdir 时作缺省。显式 workdir 恒优先；越界 / 已删回落并提示；
 // 后台任务只读不写；退出码语义不因收尾改变。
-// 立项依据（账本实测 2,255 会话 / 33,922 次 pwsh 调用）：cd 前缀 2.6%，
+// 立项依据（账本统计 2,255 会话 / 33,922 次 pwsh 调用）：cd 前缀 2.6%，
 // 其中半数只是 cd 到仓库根——无挂载工作区的会话每条命令都在重敲 cd。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -15,7 +15,7 @@ const IS_WIN = process.platform === 'win32';
 /** 平台方言 cd（pwsh 直写 Set-Location——cd 是其别名） */
 const cd = (dir: string): string => (IS_WIN ? `Set-Location ${dir}` : `cd ${dir}`);
 
-describe(`ac-shell-tools ${CMD_TOOL} 会话粘性 cwd（cr-1868）`, () => {
+describe(`ac-shell-tools ${CMD_TOOL} 会话粘性 cwd`, () => {
   it('同会话：首条 cd 进子目录，次条未给 workdir 即在子目录执行（cwd_is_default=false）', async () => {
     const root = tmpRoot();
     const sub = path.join(root, 'sub');
@@ -57,7 +57,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 会话粘性 cwd（cr-1868）`, () => {
     expect(path.resolve(noConv.output.cwd)).toBe(path.resolve(root));
   });
 
-  it('记忆目录被删：回落缺省 + note 说明 + 记忆作废（不再反复提示）', async () => {
+  it('记忆目录被删：回落缺省 + note 说明 + 记忆作废（不反复提示）', async () => {
     const root = tmpRoot();
     const sub = path.join(root, 'gone');
     fs.mkdirSync(sub);
@@ -121,7 +121,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 会话粘性 cwd（cr-1868）`, () => {
     const next = await exec(ctx, { name: CMD_TOOL, conversationId: 'c-bg', args: { command: 'echo y' } });
     expect(path.resolve(next.output.cwd)).toBe(path.resolve(a));
     // 等后台进程本体退出：它以 tmpRoot 下目录为 cwd，afterEach 递归清理会撞
-    // Windows EPERM（并行集成跑实测）
+    // Windows EPERM（并行集成跑时会出现）
     const jobId = bg.output.job_id as string;
     for (const until = Date.now() + 8000; ctx.jobs.get(jobId).status !== 'completed'; ) {
       if (Date.now() > until) throw new Error(`后台任务 ${jobId} 未在 8s 内结束`);
@@ -139,7 +139,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 会话粘性 cwd（cr-1868）`, () => {
   });
 });
 
-describe('prepare 收尾包装（cr-1868；bash 分支本机不可执行，纯函数锚定）', () => {
+describe('prepare 收尾包装（bash 分支本机不可执行，纯函数锚定）', () => {
   it('不给 cwdFile：pwsh / bash 包装零变化', () => {
     expect(preparePwsh('echo x').commandToRun).not.toContain('WriteAllText');
     expect(prepareBash('echo x')).toEqual({ commandToRun: 'echo x' });

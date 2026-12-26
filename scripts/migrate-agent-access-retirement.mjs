@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// cr-1083（access-retirement 批A #2）：Agent 配置 access/tier 字段退役迁移。
-// 语义迁移前提已满足：4 个 full Agent（abap-dev/admin/news/tester）与 8 个
-// sandbox Agent 的 permission-gate.json 均已在位（onAsk=allow——cr-1079 期间
-// 铺设；sandbox 与不配置等价，无需迁移语义）。本脚本只清字段：
+// Agent 配置 access/tier 字段移除迁移。
+// 前提：full Agent 的 permission-gate.json 已在位（onAsk=allow；
+// sandbox 与不配置等价，无需迁移语义）。本脚本只清字段：
 //   · access === 'full-access' → 删字段（语义已在 permission-gate onAsk=allow）
 //   · access === 'sandbox-access' / 旧 tier 字段 → 删字段（等价无配置）
 // 幂等：无字段 Agent 零改动。用法：node scripts/migrate-agent-access-retirement.mjs <dataRoot>

@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1813 行为锁（纯函数面）：感知层坐标系与交互性判定
+// 行为锁（纯函数面）：感知层坐标系与交互性判定
 //   · elements 的 bounds 是文档坐标——减 scrollOffset 得视口坐标再做视口过滤
 //   · all 模式列出离屏元素（[offscreen]），coords 模式行尾带 @x,y
 //   · 交互性增认 role / tabindex≥0 / cursor:pointer；disabled 随行输出
@@ -45,7 +45,7 @@ const tall = (): N[] => [
   { parent: 5, type: 3, name: '', text: 'FARBTN' },
 ];
 
-describe('extractElements 视口坐标系（cr-1813）', () => {
+describe('extractElements 视口坐标系', () => {
   it('缺省只列视口内元素；坐标 = 文档坐标 − scrollOffset', () => {
     const top = extractElements(doc(tall()), VP);
     expect(top.map((r) => r.name)).toEqual(['TOPBTN']);
@@ -94,7 +94,7 @@ describe('extractElements 视口坐标系（cr-1813）', () => {
 });
 
 
-describe('extractText：FORM 不整树跳过 + offset 分页（cr-1813）', () => {
+describe('extractText：FORM 不整树跳过 + offset 分页', () => {
   const form = (): N[] => [
     { parent: -1, type: 9, name: '' }, { parent: 0, type: 1, name: 'HTML' }, { parent: 1, type: 1, name: 'BODY' },
     { parent: 2, type: 1, name: 'FORM' },

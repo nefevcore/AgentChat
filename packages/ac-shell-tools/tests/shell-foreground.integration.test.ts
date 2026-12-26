@@ -1,5 +1,5 @@
 // ============================================================
-// 前台执行：输出/退出码/ANSI 清理/沙箱/tierOf（拆分自单文件版 ①/4）
+// 前台执行：输出/退出码/ANSI 清理/沙箱/tierOf
 // 全为快命令（echo/exit/cat 拦截），无真实等待——本文件墙钟 ~5s。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -14,19 +14,19 @@ import * as jobsRow from 'ac-jobs';
 import { CMD_TOOL, exec, tmpRoot, registerTmp, boot, bootRows } from './helpers.ts';
 import * as shellRow from '../src/index.ts';
 
-describe('ac-shell-tools 平台注入（2026-09-16 工具拆分）', () => {
+describe('ac-shell-tools 平台注入', () => {
   it('按宿主平台注册单命令工具：Windows → pwsh（无别名）；Unix → bash', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const names = ctx.tools.list().map((t) => t.name).sort();
-    // 单平台单工具（无别名——双名会让 tag:shell 展开出重复工具）；骨架零工具面（cr-1934：
-    // help 归能力行 ac-help，本树不装）——注册面只有本行两件
+    // 单平台单工具（无别名——双名会让 tag:shell 展开出重复工具）；help 归能力行 ac-help，
+    // 本树不装——注册面只有本行两件
     expect(names).toEqual(process.platform === 'win32' ? ['job', 'pwsh'] : ['bash', 'job']);
     // 门禁元数据随平台工具
     const def = ctx.tools.get(CMD_TOOL);
-    expect(def?.needPermission).toBe(true); // cr-953：requiredTags 声明随门禁退役
+    expect(def?.needPermission).toBe(true); // 门禁声明字段：needPermission
     expect(def?.needPermission).toBe(true);
-    // risk 自评接线（cr-1078）：白名单命令 allow，写动词 ask（判定单测住
+    // risk 自评接线：白名单命令 allow，写动词 ask（判定单测住
     // ac-sandbox-core——此处只锚接线的存在与分派）
     expect(def?.risk?.({ command: 'git status' })).toBe('allow');
     expect(def?.risk?.({ command: 'pnpm test' })).toBe('allow');
@@ -70,7 +70,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
     expect(chunks.join('')).toContain('hello-shell');
   });
 
-  it('前台执行分轨输出（2026-09-22 对齐 Agent 直觉）：stdout/stderr 字段 + 合流 output 保留', async () => {
+  it('前台执行分轨输出：stdout/stderr 字段 + 合流 output 保留', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const cmd =
@@ -108,7 +108,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
     expect(r.output.failure_class).toBe('command-feedback');
   });
 
-  it('测试红灯形态（exit 1 + 断言输出）= command-feedback（vitest 反馈环不再计入工具失败）', async () => {
+  it('测试红灯形态（exit 1 + 断言输出）= command-feedback（vitest 反馈环不计入工具失败）', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const cmd =
@@ -134,7 +134,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
   it('ANSI 颜色码清理：彩色输出（vitest/pwsh 场景）返回纯文本', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
-    // 用户反馈实例形态：红色 × + 反显 + 耗时着色（跨 chunk 撕裂由汇总处清理兜底）
+    // 实例形态：红色 × + 反显 + 耗时着色（跨 chunk 撕裂由汇总处清理兜底）
     const cmd =
       process.platform === 'win32'
         ? 'Write-Host "begin" -NoNewline; [Console]::Write([char]27 + "[31m× fail" + [char]27 + "[0m " + [char]27 + "[32m43ms" + [char]27 + "[39m"); Write-Host "end"'
@@ -161,18 +161,18 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
     expect(okCmd.error ?? '').not.toMatch(/沙箱/);
   });
 
-  it('基线两态判定（cr-1082）：沙箱态照拦（Agent access 不再参与）；call.access=full（门注入位）跳过', async () => {
+  it('基线两态判定：沙箱态照拦（Agent access 不参与）；call.access=full-access（门注入位）跳过', async () => {
     const root = tmpRoot();
     const { ctx } = await bootRows([
       [toolsRow, undefined],
       [llmRow, undefined],
-      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
       [await import('ac-jobs'), undefined],
       [agentsRow, undefined],
       [shellRow, { workdir: root }],
     ]);
     ctx.agents.register({ id: 'basea', model: 'm' });
-    ctx.agents.register({ id: 'fulla', model: 'm' }); // cr-1082：Agent access 退役——原 full 语义迁 onAsk=allow（审批面）
+    ctx.agents.register({ id: 'fulla', model: 'm' }); // Agent access 不参与执行边界——full 语义归审批面 onAsk=allow
     const outside = registerTmp(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-shell-out-')));
 
     // 沙箱态：越界 workdir 被白名单拦
@@ -192,7 +192,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
     expect(baseCmd.ok).toBe(false);
     expect(baseCmd.error).toMatch(/沙箱/);
 
-    // cr-1082：Agent 档位不再参与执行边界——原 full Agent（无 call.access）同样沙箱照拦
+    // Agent 档位不参与执行边界——无 call.access 的 Agent 同样沙箱照拦
     const formerFull = await exec(ctx, {
       name: CMD_TOOL,
       args: { command: 'cat /etc/passwd', workdir: outside },

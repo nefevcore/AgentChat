@@ -11,7 +11,7 @@
 //   不存在 = 「新建」标记，null 内容照样落账，绝不二写）。
 //   快照是**首见时刻**的磁盘事实，不追踪后续变更（变更在消息流）。
 //
-// 快照准入（2026-09-22 收敛——快照面只服务文本 diff 重建）：
+// 快照准入（快照面只服务文本 diff 重建）：
 //   · 仅文本文件（前 8 KiB 无 NUL/控制符/utf-8 替换符——与
 //     ac-workspace readFile 的 binary 判定同式 + 替换符加固）；
 //   · 单文件 ≤ maxBytes（缺省 SNAPSHOT_MAX_BYTES = 2 MiB；<=0 关闭）。
@@ -40,12 +40,12 @@ import * as path from 'node:path';
 export const SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
- * 快照时间 GC 缺省保留天数（cr-1655；settings.fileSnapshots.maxAgeDays 缺席
+ * 快照时间 GC 缺省保留天数（settings.fileSnapshots.maxAgeDays 缺席
  * 时的兜底——宿主 singles 行每小时一轮，0 = 关闭时间清理）
  */
 export const SNAPSHOT_MAX_AGE_DAYS = 30;
 
-/** gc 读 meta 段的时间片让出阈值（cr-1772——face-ops SLICE_MS 同款 ~12ms 纪律） */
+/** gc 读 meta 段的时间片让出阈值（face-ops SLICE_MS 同款 ~12ms 纪律） */
 const GC_SLICE_MS = 12;
 
 /** 文本嗅探窗口（字节）——与 ac-workspace readFile 的 binary 判定同窗 */
@@ -75,7 +75,7 @@ export interface FileSnapshot {
    * 首见时磁盘内容；null = 无内容快照——三种情形：首见时不存在
    * （会话内新建，skipped 不在场）/ 超上限跳过（skipped=too-large）/
    * 二进制跳过（skipped=not-text）。existed 且未跳过时恒为 string
-   * （读失败 = 内容 ''——保守不阻断写路径）。metaOnly 清单（cr-1822）
+   * （读失败 = 内容 ''——保守不阻断写路径）。metaOnly 清单
    * 同样为 null——该形态只保证路径 / 时刻。
    */
   content: string | null;
@@ -168,7 +168,7 @@ export class SnapshotStore {
   }
 
   /** 读取快照（无 = undefined——首见未发生或已清理）。metaOnly = 只读 meta 不读
-   *  内容文件（清单面用，cr-1822：文件编辑面板只要路径——逐条读全文是白付的 I/O） */
+   *  内容文件（清单面用：文件编辑面板只要路径——逐条读全文是白付的 I/O） */
   get(conversationId: string, absPath: string, metaOnly = false): FileSnapshot | undefined {
     const { contentFile, metaFile } = this.fileOf(conversationId, absPath);
     let meta: { existed?: boolean; skipped?: string; capturedAt?: number };
@@ -225,10 +225,9 @@ export class SnapshotStore {
   }
 
   /**
-   * 读文件当前磁盘内容（cr-1653 下沉：前端「磁盘终版 + 逆向回推初版」
-   * 重建的数据源 + 版本拒绝引导的兜底读——此前壳内服务与宿主 face-ops
-   * 各持一份同构复制）。准入与本库同款：普通文件、≤ maxBytes、文本嗅探。
-   * 不存在/不可读/超限/二进制 = null。
+   * 读文件当前磁盘内容（前端「磁盘终版 + 逆向回推初版」重建的
+   * 数据源 + 版本拒绝引导的兜底读）。准入与本库同款：普通文件、
+   * ≤ maxBytes、文本嗅探。不存在/不可读/超限/二进制 = null。
    */
   readCurrent(absPath: string): string | null {
     try {
@@ -244,23 +243,23 @@ export class SnapshotStore {
   }
 
   /**
-   * 按时间 GC（cr-1655）：会话目录的最新 meta.capturedAt 超过 maxAgeDays 天
+   * 按时间 GC：会话目录的最新 meta.capturedAt 超过 maxAgeDays 天
    * → 整目录删（会话内快照同时刻差不了多少，按会话整删最干净）。
    * maxAgeDays <= 0 = 关闭。
    * 返回 { scanned, pruned }——scanned = 扫过的会话目录数（含无 meta 的空
    * 目录，它们按超龄处理），pruned = 实际删除数。
    *
-   * 归属：删除级联已在宿主（cr-1208 跨进程不可达裁决），GC 同住宿主。
+   * 归属：删除级联在宿主删除 RPC 同进程直调，GC 同住宿主。
    *
-   * cr-1772 改异步分片：此前同步全扫——本机 397 会话目录 / 17k meta 逐文件
-   * read+parse，在宿主事件循环上实测冻结 9.6s（启动 + 每小时一轮，期间 RPC
-   * 全体排队）。两处收口：
+   * 异步分片：同步全扫会把本机 397 会话目录 / 17k meta 逐文件 read+parse
+   * 压在宿主事件循环上（冻结 9.6s；启动 + 每小时一轮，期间 RPC 全体
+   * 排队）。两处收口：
    *   · 目录 mtime 预判：ensure 建快照必在会话目录新建文件（目录项变更即
    *     动目录 mtime；meta 首见后绝不二写），目录 mtime ≥ cutoff ⇒ 目录内
    *     必有窗口内快照 ⇒ 整目录保留、零文件读——新鲜目录是绝大多数，只有
    *     候选超龄目录才读 meta。误判方向保守：目录被外部动过而内容全旧 =
    *     多留一轮，不丢快照；
-   *   · 读 meta 按时间片让出、删目录走异步 rm——宿主不再整段独占。
+   *   · 读 meta 按时间片让出、删目录走异步 rm——不让宿主事件循环整段独占。
    */
   async gc(maxAgeDays: number): Promise<{ scanned: number; pruned: number }> {
     const out = { scanned: 0, pruned: 0 };

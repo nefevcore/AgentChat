@@ -1,5 +1,5 @@
 // ============================================================
-// ac-shell-tools 后台续接面（cr-1977）：① 哨兵注入（prepareFn 第三参，
+// ac-shell-tools 后台续接面：① 哨兵注入（prepareFn 第三参，
 // pwsh / bash 各一种）② 哨兵解析与剥离 ③ 续接工厂三结局（哨兵 → 真实
 // 退出码 / pid 死无哨兵 → 退出码未知 / pid 活 → 继续轮询）。纯逻辑面，
 // 不起壳；真进程的退出钩子豁免与跨壳链路见 shell-reattach.integration.test.ts。
@@ -36,7 +36,7 @@ describe('哨兵注入（prepareFn jobEnd）', () => {
     expect(commandToRun).toContain('[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; echo hi\n');
   });
 
-  it('pwsh：用户命令以 # 注释结尾时哨兵换行起（同行会被注释吞掉——cr-1977 验收 Low）', () => {
+  it('pwsh：用户命令以 # 注释结尾时哨兵换行起（同行会被注释吞掉）', () => {
     const { commandToRun } = preparePwsh('echo hi # 备注', undefined, true);
     expect(commandToRun).toContain('# 备注\n$__acOk = $?;');
     expect(commandToRun).toContain('"__AC_JOB_END__ $__acCode"');

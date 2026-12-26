@@ -1,5 +1,5 @@
 // ============================================================
-// make-node-identity.mjs —— node.exe 品牌副本生成（cr-620；cr-624 单映像收敛）
+// make-node-identity.mjs —— node.exe 品牌副本生成（单映像 AgentChat.exe）
 //
 // 目的：任务管理器里 AgentChat 的 node 进程（supervisor/宿主/壳）与其它
 // Node.js 进程可辨可杀。单映像 bin/AgentChat.exe——任务管理器按映像名
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin');
 const TARGET = path.join(BIN, 'AgentChat.exe');
-/** cr-620/623 的三角色旧形态（cr-624 收敛为单映像后清理） */
+/** 收敛为单映像前的三角色旧映像名（构建时清理残留） */
 const LEGACY = ['AgentChatHost.exe', 'AgentChatShell.exe', 'AgentChatSupervisor.exe'];
 
 const exists = (p) => access(p, constants.F_OK).then(() => true, () => false);

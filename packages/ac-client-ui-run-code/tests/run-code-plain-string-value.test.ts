@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 // ============================================================
 // ac-client-ui-run-code/tests/run-code-plain-string-value.test.ts
-// —— 返回值分形渲染验收：run_code return 纯 string 时按普通文本
+// —— 返回值分形渲染：run_code return 纯 string 时按普通文本
 // 直显（保留换行、无引号包裹），对象/数组仍走 JSON 代码块；
-// 卡内「工具调用」时间线退役验收（cr-764——逐条子调用由紧随的
-// subcall 平铺卡展示，卡内只留汇总徽章行）。
+// 子调用不卡内逐条渲染——由紧随的 subcall 平铺卡展示，卡内只留汇总徽章。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
@@ -45,7 +44,7 @@ describe('run_code 卡 · return 纯 string 按普通文本渲染', () => {
     unmount();
   });
 
-  it('多行 string 超长护栏（cr-765 反馈 #3/#4：默认全量直出，仅 50KB 极端值折叠）', async () => {
+  it('多行 string 超长护栏（默认全量直出，仅 50KB 极端值折叠）', async () => {
     // 常规文本（< 50KB）：默认全量直出，无折叠按钮
     const text = Array.from({ length: 40 }, (_, i) => '行' + i + '：' + '内容文本段落'.repeat(5)).join('\n');
     const { root, unmount } = await mountCard({ summary: SUMMARY, programHash: 'ab12cd34', value: text });
@@ -66,7 +65,7 @@ describe('run_code 卡 · return 纯 string 按普通文本渲染', () => {
   });
 });
 
-describe('run_code 卡 · 工具调用时间线退役（cr-764）', () => {
+describe('run_code 卡 · 子调用不逐条渲染（卡内只留汇总徽章）', () => {
   const TRACE_SUMMARY = {
     ...SUMMARY,
     calls: 3, ok: 2, failed: 1, serialized: [2],
@@ -78,7 +77,7 @@ describe('run_code 卡 · 工具调用时间线退役（cr-764）', () => {
     ],
   };
 
-  it('逐条时间线不渲染（rc-trace* 全消失）；调用徽章在程序体卡头（cr-765 #10 下沉），机器耗时在 return 段卡头', async () => {
+  it('逐条时间线不渲染（rc-trace* 全消失）；调用徽章在程序体卡头，机器耗时在 return 段卡头', async () => {
     const { root, unmount } = await mountCard({ summary: TRACE_SUMMARY, programHash: 'ab12cd34' });
     expect(root.querySelector('.rc-trace')).toBeNull();
     expect(root.querySelector('.rc-trace-list')).toBeNull();

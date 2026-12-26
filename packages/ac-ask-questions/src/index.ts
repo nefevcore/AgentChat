@@ -3,29 +3,26 @@
 //
 // execute 是发起体（校验归一 → open 落盘 → context 行 → 即时返回）：run 不为
 // 等人吊着——「等人」是会话的待办事实（交互存储里的 pending 记录），不是 run
-// 的状态（cr-1610，run-state-conversation-buckets 设计；2026-02-00 挂起重构的
-// run 挂起态随之退役）。模型提问后照常收束，答案按 run 状态两态分流：
+// 的状态。模型提问后照常收束，答案按 run 状态两态分流：
 //   · run 仍活着 → replied 监听器 steer 步边界即时注入（对齐用户插话语义，
-//     2026-09-22：不等自然停点——立案现场 run 连续 39 分钟不停步）；
+//     不等自然停点——立案现场 run 连续 39 分钟不停步）；
 //   · run 已收束 → deliver 唤醒新 run（late-reply），答案纯 context 行
 //     （不走 backfillToolResult）。
-// 两路产出相同的会话转录形状（ask 步 + context 答案行）。提问不设期限——无人
-// 会话的 10 分钟无回音期限（cr-1148）随挂起态退役：run 不吊着，无需兜底。
+// 两路产出相同的会话转录形状（ask 步 + context 答案行）。提问不设期限——run
+// 不吊着，无需兜底。
 //
-// 历史（2026-09-17 自 ac-durable-interaction 拆出的核/行分离不变）：
-// 核（open/reply/close 状态机 + 三事件）被 ac-security（approval）、
-// ac-web-api（interaction/list|reply RPC）等多方共用。
+// 核/行分离：核（open/reply/close 状态机 + 三事件）在 ac-durable-interaction，
+// 被 ac-security（approval）、ac-web-api（interaction/list|reply RPC）等多方共用。
 //   · write-ahead：durableInteraction.open 先落盘（jsonl 后端）再通知
 //   · correlationId = toolCallId（执行身份——恢复对账用）
 //   · 会话键 = call.conversationId（执行身份；缺省 agentId 1v1）
-//   · 交互面（2026-02-00 起，2026-09-21 契约化）：requiresInteraction:true——
-//     自会话桶（机制 run，无人值守）自动排除。用户应答通道在 1v1/群/
-//     独立会话，机制 run 里提问无人能答。
+//   · 交互面：requiresInteraction:true——自会话桶（机制 run，无人值守）自动排除。
+//     用户应答通道在 1v1/群/独立会话，机制 run 里提问无人能答。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
 import type { DurableInteraction } from 'ac-durable-interaction';
-import { runAddress } from 'ac-core-utils'; // run 寻址——cr-318 下沉纯库
+import { runAddress } from 'ac-core-utils'; // run 寻址（下沉纯库）
 
 export const name = 'ac-ask-questions';
 
@@ -43,7 +40,7 @@ export const inject = ['tools', 'durableInteraction', 'agentLoop'];
 interface ConversationLike {
   deliver(agentId: string, message: string | Record<string, unknown>, options?: {
     sender?: string; source?: string; origin?: string; conversationId?: string;
-    /** 事件投递的展示数据面（cr-1737：卡片 kind / 文案 / 结构化载荷——随行落盘） */
+    /** 事件投递的展示数据面（卡片 kind / 文案 / 结构化载荷——随行落盘） */
     display?: { injectSource: string; label?: string; payload?: Record<string, unknown> };
   }): Promise<unknown>;
 }
@@ -59,8 +56,8 @@ interface SessionLike {
 
 /**
  * agentLoop 可选能力面（窄类型，软依赖）：steer 步边界注入——run 活着时
- * 作答的即时通道（2026-09-22 steer 对齐）。返回 false = 该地址无活跃 run /
- * 已封口（replied 监听器据此回落 late-reply deliver）；行未装同此。
+ * 作答的即时通道。返回 false = 该地址无活跃 run / 已封口
+ * （replied 监听器据此回落 late-reply deliver）；行未装同此。
  */
 interface AgentLoopLike {
   steer(handle: string, message: { role: 'user'; content: string }, meta?: { sender?: string; source?: string }, injectMeta?: { injectSource: string; label?: string; payload?: unknown }): boolean;
@@ -73,11 +70,11 @@ function formatAnswer(v: string | string[] | null | undefined): string {
 }
 
 /** 应答通知正文：answers 与工具结果同形（Agent 醒来即可继续决策）。
- * export（cr-636）：正文单源——preview 壳 boot 恢复面（跨壳重放 answered
- * 交互）复用同款正文做转录精确比对与重投，防第二份格式逻辑漂移。 */
-/** 应答行（question → answer）：answerNotice 正文的行半边——cr-1547 export
+ *  export：正文单源——preview 壳 boot 恢复面（跨壳重放 answered
+ *  交互）复用同款正文做转录精确比对与重投，防第二份格式逻辑漂移。 */
+/** 应答行（question → answer）：answerNotice 正文的行半边。export
  *  给宿主 face-shell 落 user 域出站行（IM 视图 = user 账本，作答是用户的
- *  发言）复用同一行格式，防第二份格式逻辑漂移。 */
+ *  发言），复用同一行格式，防第二份格式逻辑漂移。 */
 export function answerLines(record: DurableInteraction): string[] {
   const payload = record.payload as { questions?: Array<{ question?: string }> } | null;
   const qs = Array.isArray(payload?.questions) ? payload!.questions! : [];
@@ -93,7 +90,7 @@ export function answerNotice(record: DurableInteraction): string {
   return `[系统通知] 你此前发起的提问（interaction ${record.id}）已收到用户回答：\n${answerLines(record).join('\n')}\n请基于以上回答继续之前的任务。`;
 }
 
-/** 作答载荷（cr-1737：作答注入行 / late-reply 事件行 / user 域出站行三处同形。
+/** 作答载荷（作答注入行 / late-reply 事件行 / user 域出站行三处同形。
  *  export 给宿主 face-shell 落作答用户行复用，防第二份格式逻辑漂移） */
 // type 别名而非 interface：落账面 payload 是 Record<string, unknown>（公共数据面），
 // 对象字面量类型别名带隐式索引签名、可直接赋值
@@ -132,8 +129,8 @@ import { widenToolsForGating } from 'ac-agents';
 export function apply(ctx: Context) {
   const service = ctx.durableInteraction;
 
-  // ---- GUIDELINES_ASK 段（cr-881，自 ac-system-prompt 指引迁）：不可逆
-  //      操作前询问 + 主动但不越权；门控 = ask_questions 在场 ----
+  // ---- GUIDELINES_ASK 段：不可逆操作前询问 + 主动但不越权；
+  //      门控 = ask_questions 在场 ----
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_ASK',
     text: (request) => {
@@ -143,20 +140,19 @@ export function apply(ctx: Context) {
     },
   }, 'ac-ask-questions');
 
-  // 消费对账（cr-747）：答案一旦注入任何路径（steer/late-reply）即
-  // close('consumed')——answered 悬置会让 boot 重放面（cr-636）每次重启
-  // 重投同一条 notice（二次唤醒现场 dur-mvrrebv9：row7 inject 消费 +
-  // row10 重放双投）。close 幂等（applyClose 对 closed 返回 undefined）。
+  // 消费对账：答案一旦注入任何路径（steer/late-reply）即
+  // close('consumed')——answered 悬置会让 boot 重放面每次重启重投同一条
+  // notice（inject 消费 + 重放双投）。close 幂等（applyClose 对 closed 返回 undefined）。
   const consume = (id: string) => {
     try { service.close(id, 'consumed'); } catch { /* 尽力对账——重放面比对兜底 */ }
   };
 
-  // ---- 作答分流（replied 事件单点；cr-1610 两态）：run 活着 → steer 步边界即时注入；
+  // ---- 作答分流（replied 事件单点）：run 活着 → steer 步边界即时注入；
   // run 已收束 → late-reply deliver 唤醒新 run ----
   // 活性判定 = agentLoop.steer 的返回值（该地址无活跃 run / 已封口 = false）——
-  // 不设「本 run 未消费交互」登记表：挂起等待退役后它只剩分流一个用途，而
-  // steer 落空本身就是「run 已死」的权威信号；且等人归属会话而非发起它的
-  // 那个 run（裁决 #1）——同会话若有新 run 在跑，迟到的回答照样步边界注入。
+  // 不设「本 run 未消费交互」登记表：steer 落空本身就是「run 已死」的权威
+  // 信号；且等人归属会话而非发起它的那个 run——同会话若有新 run 在跑，
+  // 迟到的回答照样步边界注入。
   ctx.on('durable-interaction/replied', async (record) => {
     if (record.kind !== 'ask_questions') return; // approval 等其他交互各有等待方
     const owner = record.owner;
@@ -164,9 +160,9 @@ export function apply(ctx: Context) {
     if (!owner || !convKey) return; // 旧记录缺执行身份——无处回投
     const handle = runAddress(owner, convKey);
     const agentLoop = ctx.get('agentLoop', false) as AgentLoopLike | undefined;
-    // 作答行展示数据面（cr-1737）——steer 与 late-reply 两路同一份：卡片 kind +
-    // 文案 + 结构化载荷。cr-1610 两态分流后 late-reply 曾只带正文 → 前端无数据面，
-    // 把给模型看的全文当机制事件行直出（内部 id / 「请基于以上回答继续」）。
+    // 作答行展示数据面——steer 与 late-reply 两路同一份：卡片 kind +
+    // 文案 + 结构化载荷。缺数据面则前端把给模型看的全文当机制事件行直出
+    // （内部 id / 「请基于以上回答继续」）。
     const answered = { injectSource: 'durable-interaction', label: '已收到用户回答', payload: answerPayload(record) };
     const steered =
       handle !== undefined &&
@@ -175,7 +171,7 @@ export function apply(ctx: Context) {
         handle,
         { role: 'user', content: answerNotice(record) },
         { sender: owner, source: 'event' },
-        // cr-1251：meta 随队列 item 走——步边界消费点统一落账（账本文件序 =
+        // meta 随队列 item 走——步边界消费点统一落账（账本文件序 =
         // 模型消息序），答案行跨 run 存活
         answered,
       );
@@ -184,13 +180,12 @@ export function apply(ctx: Context) {
       return;
     }
     // steer 落空（run 已收束 / 收束竞态封口后 / 注入通道缺席）→ late-reply
-    // 回投：D3 语义——消息入账一次不丢不重，deliver 的 next-run 等待与入账
-    // 由 ac-conversation 承担，本行只负责发起回投。会话行未装（组合可选）
-    // → 作答只落记录。
+    // 回投：一次不丢不重——deliver 的 next-run 等待与入账由 ac-conversation
+    // 承担，本行只负责发起回投。会话行未装（组合可选）→ 作答只落记录。
     const conversation = ctx.get('conversation', false) as ConversationLike | undefined;
     if (!conversation) return;
-    // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——run 已死、
-    // 作答迟到，机器重开 run 闭环；此前凑 sender=owner + source:'event'）
+    // late-reply 回投 = 事件（origin:'interaction'——run 已死、作答迟到，
+    // 机器重开 run 闭环）
     void conversation
       .deliver(owner, answerNotice(record), {
         origin: 'interaction',
@@ -206,11 +201,10 @@ export function apply(ctx: Context) {
   // ---- ask_questions：向用户批量提问（发起体——即时返回；答案经 replied 分流到达） ----
 
   /**
-   * 选项/问题文本归一（2026-09-15 反馈修复：模型发 {label, description}
-   * 对象形态的选项——schema 声明 string[] 但模型不守约是常态，此前
-   * String() 直转成 "[object Object]" 且污染选项照常放行）。归一规则：
-   * 字符串原样；{label, description} → "label —— description"；其余形态
-   * （数字/布尔可显示，null/undefined/空串丢弃）。
+   * 选项/问题文本归一。schema 声明 string[] 但模型不守约是常态：模型会发
+   * {label, description} 对象形态的选项，String() 直转会成 "[object Object]"
+   * 并污染选项。归一规则：字符串原样；{label, description} →
+   * "label —— description"；其余形态（数字/布尔可显示，null/undefined/空串丢弃）。
    */
   function optionText(v: unknown): string {
     if (typeof v === 'string') return v.trim();
@@ -226,13 +220,13 @@ export function apply(ctx: Context) {
   }
 
   /**
-   * 单题归一（2026-09-17 事故新增：两种新的模型不守 schema 变体）：
+   * 单题归一（模型不守 schema 的两种变体）：
    * · 变体 A「嵌套题形」：options 里嵌的是 {question, options}——模型把
-   *   整个题结构塞进了 options 数组（事故现场 5cb5b75c）。上提子题为
-   *   独立题（子题的 question/options 再走常规归一）。
+   *   整个题结构塞进了 options 数组。上提子题为独立题（子题的
+   *   question/options 再走常规归一）。
    * · 变体 B「映射形选项」：options: [{"选项全文": "value"}]——单键对象，
-   *   键是给用户看的选项文本（事故现场 35c642be，且 JSON 键内带 \t 转义）。
-   *   取键为选项文本（值是模型内部代称，不展示）。
+   *   键是给用户看的选项文本（键内可能带 \t 转义）。取键为选项文本
+   *   （值是模型内部代称，不展示）。
    * 两者都不可救时返回 null（该题丢弃）。
    */
   function normalizeQuestionItem(q: Record<string, unknown> | null | undefined): Array<{ question: string; options: string[]; multi?: true }> | null {
@@ -291,7 +285,7 @@ export function apply(ctx: Context) {
     }
   }
 
-  // 回放声明（cr-1104 注册制）：durable-interaction 词的回放档由本行
+  // 回放声明（注册制）：durable-interaction 词的回放档由本行
   // owning 声明（wrapper——问答/作答/超时通知注入体）。账本行未装 =
   // 降级缺省 wrapper（同语义）。
   (ctx.get('ledger', false) as { registerReplayPolicy?: (d: { source: string; replay: 'original' | 'wrapper' | 'none' }) => unknown } | undefined)
@@ -348,16 +342,15 @@ export function apply(ctx: Context) {
       const agentId = call.agentId !== undefined ? String(call.agentId) : undefined;
 
       // write-ahead：open 先落盘再通知（opened 事件随 open 发出；无人桶的 peer
-      // 提问路由由 ac-shell-conversation 订阅 opened 驱动——cr-1148 / cr-1366）
+      // 提问路由由 ac-shell-conversation 订阅 opened 驱动）
       const record = service.open({
         key: String(conversationId),
         kind: 'ask_questions',
         payload: {
           questions: qs,
-          // 原 run 档位留痕（2026-09-12 反馈：重启后 late-reply 唤醒的
-          // 新 run 丢权限 → 逐工具审批疲劳）。cr-947 起回投不再透传——
-          // 继承走 conv-settings access 会话键（deliver 边界合成）；
-          // 留痕仅作诊断。放 payload（types 契约的展示/处理数据区）。
+          // 原 run 档位留痕（仅作诊断；不随回投透传，否则新 run 会丢权限
+          // 或走逐工具审批）。继承走 conv-settings access 会话键（deliver
+          // 边界合成）。放 payload（types 契约的展示/处理数据区）。
           ...(call.access ? { access: call.access } : {}),
         },
         ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),

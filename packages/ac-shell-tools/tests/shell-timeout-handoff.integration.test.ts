@@ -1,7 +1,7 @@
 // ============================================================
-// 超时 handoff（2026-09-23）：timeoutAction=handoff 时前台超时自动
+// 超时 handoff：timeoutAction=handoff 时前台超时自动
 // 转后台 job——不杀进程、输出改道日志文件、job_id 随结果返回。
-// kill 旧行为的回归在 lifecycle/quota 件（显式传 timeoutAction）。
+// kill 路径在 lifecycle/quota 件（显式传 timeoutAction）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import * as llmRow from 'ac-llm';
@@ -43,8 +43,8 @@ describe(`ac-shell-tools ${CMD_TOOL} 超时 handoff`, () => {
     expect(r.output.timeout_action).toBe('handoff');
     expect(typeof r.output.job_id).toBe('string');
     expect(typeof r.output.log_file).toBe('string');
-    // cr-1515（ISSUE-36）：读输出指引必须是 job logs（服务端 tail，受限沙箱可走），
-    // 不得回退成「日志：<path>」把模型引去 read .runtime 下的越界路径
+    // 读输出指引必须是 job logs（服务端 tail，受限沙箱可走），
+    // 不得用「日志：<path>」把模型引去 read .runtime 下的越界路径
     expect(r.error).toContain('job logs');
     expect(r.error).not.toMatch(/日志：/);
     // 进程仍活：job list 里 running
@@ -71,7 +71,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 超时 handoff`, () => {
     await killAndWait(ctx, r.output.job_id);
   }, 20000);
 
-  it('logDir 注入（cr-718）：handoff 日志落指定目录而非 %TEMP%——被拒写环境下后台任务仍可用', async () => {
+  it('logDir 注入：handoff 日志落指定目录而非 %TEMP%——被拒写环境下后台任务仍可用', async () => {
     const root = tmpRoot();
     const logDir = path.join(root, 'rt-tmp');
     const { ctx } = await boot(root, { logDir });
@@ -86,12 +86,12 @@ describe(`ac-shell-tools ${CMD_TOOL} 超时 handoff`, () => {
     await killAndWait(ctx, r.output.job_id);
   }, 20000);
 
-  it('timeoutAction=kill（settings 差异层）：旧行为——树杀 + timed_out 报告，无 job 登记', async () => {
+  it('timeoutAction=kill（settings 差异层）：树杀 + timed_out 报告，无 job 登记', async () => {
     const root = tmpRoot();
     const { ctx } = await bootRows([
       [toolsRow, undefined],
       [llmRow, undefined],
-      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
       [jobsRow, undefined],
       [agentsRow, undefined],
       [shellRow, { workdir: root }],
@@ -131,7 +131,7 @@ describe(`ac-shell-tools ${CMD_TOOL} 超时 handoff`, () => {
     const { ctx } = await bootRows([
       [toolsRow, undefined],
       [llmRow, undefined],
-      [loopRow, undefined], // cr-881：shell 行段注册面 inject ['agentLoop']
+      [loopRow, undefined], // shell 行段注册面 inject ['agentLoop']
       [jobsRow, undefined],
       [agentsRow, undefined],
       [shellRow, { workdir: root, maxTimeout: 3000 }],

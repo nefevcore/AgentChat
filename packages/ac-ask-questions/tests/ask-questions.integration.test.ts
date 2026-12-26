@@ -25,7 +25,7 @@ async function boot(diOptions: Record<string, unknown> = {}) {
   for (const [plugin, config] of [
     [toolsRow, undefined],
     [llmRow, undefined],
-    [loopRow, undefined], // cr-881：ask 行段注册面 inject ['agentLoop']
+    [loopRow, undefined], // ask 行段注册面 inject ['agentLoop']
     [diRow, diOptions],
     [askRow, undefined],
   ] as Array<[unknown, unknown]>) {
@@ -50,7 +50,7 @@ afterEach(async () => {
 });
 
 describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行）', () => {
-  it('选项对象形态归一：{label,description} → "label —— description"；垃圾项丢弃（2026-09-15 [object Object] 反馈回归）', async () => {
+  it('选项对象形态归一：{label,description} → "label —— description"；垃圾项丢弃', async () => {
     const { ctx } = await boot({ backend: 'memory' });
     const r = await exec(ctx, {
       name: 'ask_questions',
@@ -108,7 +108,7 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     const fibers = [
       ctx.plugin(toolsRow as any),
       ctx.plugin(llmRow as any),
-      ctx.plugin(loopRow as any), // cr-881：ask 行段注册面 inject ['agentLoop']
+      ctx.plugin(loopRow as any), // ask 行段注册面 inject ['agentLoop']
       ctx.plugin(SessionStub as any),
       ctx.plugin(diRow as any, { backend: 'memory' }),
       ctx.plugin(askRow as any),
@@ -179,7 +179,7 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     expect(qs[2].multi).toBeUndefined();
   });
 
-  it('嵌套题形归一（2026-09-16 事故 5cb5b75c 回归）：options 里嵌 {question, options} → 上提为独立题', async () => {
+  it('嵌套题形归一：options 里嵌 {question, options} → 上提为独立题', async () => {
     const { ctx } = await boot({ backend: 'memory' });
     const r = await exec(ctx, {
       name: 'ask_questions',
@@ -204,7 +204,7 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     }]);
   });
 
-  it('映射形选项归一（2026-09-17 事故 35c642be 回归）：{"选项全文": "内部代称"} 单键对象 → 取键为选项文本', async () => {
+  it('映射形选项归一：{"选项全文": "内部代称"} 单键对象 → 取键为选项文本', async () => {
     const { ctx } = await boot({ backend: 'memory' });
     const r = await exec(ctx, {
       name: 'ask_questions',
@@ -293,7 +293,7 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     expect(qs[0].options).toEqual(['A', 'B']);
   });
 
-  it('门注入档位留痕（2026-09-12 反馈；cr-1082 后唯一合法来源 = 门）：call.access 进 payload；无授权无字段', async () => {
+  it('门注入档位留痕（唯一合法来源 = 门）：call.access 进 payload；无授权无字段', async () => {
     const { ctx } = await boot({ backend: 'memory' });
     await exec(ctx, {
       name: 'ask_questions',
@@ -320,12 +320,12 @@ describe('ask_questions 发起体（write-ahead + 即返 awaiting + context 行�
     const { ctx } = await boot({ backend: 'memory' });
     await exec(ctx, {
       name: 'ask_questions',
-      args: { questions: [{ question: 'q', options: ['x'] }], deadline_ms: 5000 }, // 旧参数传入也被忽略
+      args: { questions: [{ question: 'q', options: ['x'] }], deadline_ms: 5000 }, // 传入 deadline_ms 也被忽略
       agentId: 'helper',
       conversationId: 'helper',
     });
     const open = ctx.durableInteraction.listOpen({ key: 'helper' })[0];
-    expect(open.deadline).toBeUndefined(); // 不落盘（cr-1610：run 不挂起，等人无期限）
+    expect(open.deadline).toBeUndefined(); // 不落盘（run 不挂起，等人无期限）
   });
 
 
@@ -347,7 +347,7 @@ describe('late-reply 唤醒（run 已收束时的作答回投——steer 落空�
     const fibers = [
       ctx.plugin(toolsRow as any),
       ctx.plugin(llmRow as any),
-      ctx.plugin(loopRow as any), // cr-881：ask 行段注册面 inject ['agentLoop']
+      ctx.plugin(loopRow as any), // ask 行段注册面 inject ['agentLoop']
       ctx.plugin(ConvStub as any),
       ctx.plugin(diRow as any, { backend: 'memory' }),
       ctx.plugin(askRow as any),
@@ -372,10 +372,10 @@ describe('late-reply 唤醒（run 已收束时的作答回投——steer 落空�
     await new Promise((r) => setTimeout(r, 50));
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]!.agentId).toBe('helper');
-    // cr-1520 C11：late-reply 回投 = 事件（origin:'interaction'——没有发送方）
+    // late-reply 回投 = 事件（origin:'interaction'——没有发送方）
     expect(deliveries[0]!.options).toMatchObject({
       origin: 'interaction', conversationId: 'sid-late',
-      // cr-1737：展示数据面随投递
+      // 展示数据面随投递
       display: { injectSource: 'durable-interaction', label: '已收到用户回答', payload: { interactionId: rec.id, outcome: 'answered', answers: ['A'] } },
     });
     expect(deliveries[0]!.message).toContain('选哪个？');

@@ -1,8 +1,8 @@
 // ============================================================
-// ac-cdp-core 启动探活（cr-1708）行为锁：/json/version 走 node:http。
+// ac-cdp-core 启动探活行为锁：/json/version 走 node:http。
 // 调试口由 OS 随机分配，恰落 Fetch 规范的禁用端口（如 6666）时全局 fetch
-// 恒报 bad port——浏览器已就绪却被判启动超时（2026-12-11 集成测试现场：
-// Edge 正常监听 127.0.0.1:6666，fetch failed / cause: bad port）。
+// 恒报 bad port——浏览器已就绪却被判启动超时（例：Edge 正常监听
+// 127.0.0.1:6666，fetch 报 failed / cause: bad port）。
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
 import * as http from 'node:http';
@@ -31,7 +31,7 @@ afterEach(async () => {
   for (const s of servers.splice(0)) await new Promise<void>((r) => s.close(() => r()));
 });
 
-describe('getJsonVersion（cr-1708：探活走 node:http，不受 Fetch 禁用端口限制）', () => {
+describe('getJsonVersion（探活走 node:http，不受 Fetch 禁用端口限制）', () => {
   it('禁用端口（6666）上照常取到应答——同一端口全局 fetch 恒报 bad port', async (ctx) => {
     const url = { Browser: 'x', webSocketDebuggerUrl: 'ws://127.0.0.1:6666/devtools/browser/abc' };
     try {
@@ -41,7 +41,7 @@ describe('getJsonVersion（cr-1708：探活走 node:http，不受 Fetch 禁用�
       return;
     }
     // 前提自证（否则本用例锁不住任何东西）：fetch 对禁用端口直接拒绝。
-    // 若某天此断言变红 = Node 放宽了禁用端口，cr-1708 的前提随之消失。
+    // 若某天此断言变红 = Node 放宽了禁用端口，node:http 探活的前提随之消失。
     let fetchError = '';
     try {
       await fetch('http://127.0.0.1:6666/json/version');
