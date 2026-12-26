@@ -2060,4 +2060,5 @@
 - 【cr-2039 2026-12-26 ENV_APPROVAL 环境事实段取代 GUIDELINES_SANDBOX：按会话现算审批档位（档位 / 裁决层 / 可达 / 档位语义）；快照求值请求补 sessionOrigin】
 - 【cr-2040 2026-12-26 连接池条目增运营者说明 description：注册 meta 透传 → list_models 以 connections 透出给 Agent（来源 / 定位 / 适用场景与禁忌，避免辅助小模型被用在关键任务）+ 池表单说明字段与列表展示】
 - 【cr-2041 2026-12-26 前缀快照物化抢在 host-face 对账之前（首 run 冻结缓存旧面 → 下一 run ③）：driveRun / 预览先跑 section prepares 再 syncPrefixSnapshot；③ 重算记录漂移键；陈旧面启动不得同代 ③ 的用例】
+- 【cr-2042 2026-12-26 KV 走势弹窗 hover 弹层结构化：全量 / 命中（含率）/ 未命中分三行 + 时间行，kit Tooltip 增 #content 具名插槽（text 仍必填——驱动显隐与重定位）；间隔不足 1 分按秒显示】
 
