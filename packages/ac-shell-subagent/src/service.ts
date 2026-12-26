@@ -36,6 +36,8 @@
 // 连接最近 AUTH/QUOTA 失败、模型不在连接声明清单 → 随回执告警。
 // cr-2004 2026-12-24 进度停滞看门狗（sweepProgressStalls，同拍）：在飞任务账本最近一行距今 ≥ stallNotifyMs → 直投 lead 一次事实级
 // 通知（按最近步时刻去重）；subagents 列清单加 active 过滤。
+// cr-2027 2026-12-26 看门狗误报根修：账本最新 run 已收束（run-end 在场）不判——空闲压缩（cr-1989，缺省 45 分钟）的归档整理 run 让已完成的
+// 子会话在飞数秒，同拍看门狗拿旧 run 尾巴报「45 分钟无步进」（flow-host-obs / flow-il-order-2 现场，确定性复现）；deriveProgress 暴露 runEnded。
 // ============================================================
 import { widenToolsForGating } from 'ac-agents';
 import { usageOf, type DispatchSettled, type RunFinish, type TicketUpdate } from 'ac-ticket-core';
@@ -783,8 +785,9 @@ export class ShellSubagentService extends Service {
    * 进度停滞看门狗（cr-2004；boot + 60s 拍，票停滞判定之后）：在飞同壳任务（activeSpawns）的账本最近一行距今 ≥ stallNotifyMs →
    * 直投 lead 一次事实级通知（与票停滞通知同通道：origin job + steer；不 nudge 不重派，决定权在 lead——长工具调用也会静默，
    * 所以是「疑似」而非判定）。去重按「最近步时刻」：同一次停滞只报一次，步进恢复（last_step_at 变）即重新武装；不在飞的记账随拍清出。
-   * 账本未立 / 无 run 事实 / 读面缺席 = 不判；阈值 null = 不扫。无在飞 = 本拍无事（先看候选再读设置——boot 时表空不碰 settingsOf，
-   * 与 cr-1974 同约束）。返回本拍通知条数。
+   * 账本最新 run 已收束（runEnded，cr-2027）= 不判：在飞的是尚未物化的新 run（首步前——归档整理 / 续聊唤起）或门态陈旧，旧 run 的尾巴
+   * 不是「无步进」证据（与 sweepStalls「在飞即不判」同口径）。账本未立 / 无 run 事实 / 读面缺席 = 不判；阈值 null = 不扫。无在飞 = 本拍无事
+   * （先看候选再读设置——boot 时表空不碰 settingsOf，与 cr-1974 同约束）。返回本拍通知条数。
    */
   sweepProgressStalls(now: number = Date.now()): number {
     const live = this.activeSpawns();
@@ -799,6 +802,7 @@ export class ShellSubagentService extends Service {
       if (!fs.existsSync(path.join(dir, 'messages.jsonl'))) continue;
       const derived = deriveProgress(readDomainFacts(dir, this.agentId), now);
       if (!derived.available || derived.value.last_step_at === undefined) continue;
+      if (derived.runEnded) continue; // 旧 run 的尾巴不是「无步进」证据（cr-2027）
       if (this.progressStallNotified.get(s.id) === derived.value.last_step_at) continue; // 本次停滞已报
       if ((derived.value.since_last_step_ms ?? 0) < ttl) { this.progressStallNotified.delete(s.id); continue; } // 在前进：重新武装
       this.progressStallNotified.set(s.id, derived.value.last_step_at);

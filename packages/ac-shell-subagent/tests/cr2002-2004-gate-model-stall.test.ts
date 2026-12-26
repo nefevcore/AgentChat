@@ -6,6 +6,7 @@
 //     连接最近 AUTH/QUOTA 失败 / name@model 的 model 不在声明清单 → 回执 note 告警；llm 行缺席不校验
 //   · cr-2004 sweepProgressStalls：在飞任务账本最近一行 ≥ stallNotifyMs → 向 lead 投一次（origin job + steer），同停滞不重报、
 //     恢复步进重新武装、无发起会话计数不投、阈值 0 不扫、无在飞不读设置；subagents({active:true}) 只列在飞
+//   · cr-2027 账本最新 run 已收束 → 不判（空闲压缩归档 run 让已完成任务短暂在飞，旧 run 尾巴不是「无步进」证据）；新 run 物化后照常判
 // 轻量桩（cr1963 / cr1970 同形）：快照真落盘（isInProcessTask / originConversationOf 读 session.json）、账本夹具直写。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -75,13 +76,18 @@ function seedTask(uuid: string, opts: { origin?: string; reply?: string; name?: 
 
 let seq = 0;
 /** 账本夹具：v2 单文件——header + 步行（deriveProgress 读当前 run 末行 timestamp） */
-function seedLedgerStep(uuid: string, at: number): void {
+function seedLedgerStep(uuid: string, at: number, run = 'r1'): void {
   const dir = path.join(ROOT, 'agents', 'a', 'sessions', uuid);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'messages.jsonl');
   if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ type: 'session-header', version: 2, createdAt: '2026-12-24T00:00:00.000Z', participants: ['a', 'a'], kind: 'agent' }) + '\n', 'utf-8');
   seq += 1;
-  fs.appendFileSync(file, JSON.stringify({ type: 'step/tool-call', run: 'r1', step: seq, toolCallId: 't' + seq, name: 'read', arguments: '{}', timestamp: at, seq, usage: { prompt: 100, completion: 5, total: 105 } }) + '\n', 'utf-8');
+  fs.appendFileSync(file, JSON.stringify({ type: 'step/tool-call', run, step: seq, toolCallId: 't' + seq, name: 'read', arguments: '{}', timestamp: at, seq, usage: { prompt: 100, completion: 5, total: 105 } }) + '\n', 'utf-8');
+}
+/** 账本 run-end 行（cr-2027）：该 run 收束——deriveProgress 据此 runEnded，看门狗不拿它的尾巴判停滞 */
+function seedLedgerRunEnd(uuid: string, at: number, run = 'r1'): void {
+  seq += 1;
+  fs.appendFileSync(path.join(ROOT, 'agents', 'a', 'sessions', uuid, 'messages.jsonl'), JSON.stringify({ type: 'run-end', run, finish: 'completed', timestamp: at, seq }) + '\n', 'utf-8');
 }
 const jobNotices = (t: Tree) => t.delivered.filter((d) => d.options?.origin === 'job');
 
@@ -173,6 +179,25 @@ describe('cr-2004 进度停滞看门狗', () => {
       expect(t.svc.sweepProgressStalls(now + 2 * MIN)).toBe(0);
       expect(t.svc.sweepProgressStalls(now + 18 * MIN)).toBe(1); // 距最近步 17 分钟 ≥ 15
       expect(jobNotices(t)).toHaveLength(2);
+    } finally { await t.dispose(); }
+  });
+
+  it('账本最新 run 已收束 → 不判（cr-2027：空闲压缩归档 run 让已完成任务短暂在飞，旧 run 尾巴不是「无步进」证据）；新 run 物化后照常判', async () => {
+    const now = Date.now();
+    const t = await boot({ running: new Set([TASK_A]), settingsOf: (_id, key) => (key === 'subagent' ? { stallNotifyMs: 15 * MIN } : undefined) });
+    try {
+      seedTask(TASK_A, { reply: SELF, name: 'done-long-ago' });
+      seedLedgerStep(TASK_A, now - 46 * MIN);
+      seedLedgerStep(TASK_A, now - 45 * MIN);
+      seedLedgerRunEnd(TASK_A, now - 45 * MIN); // 任务 run 早已收束；running 集里的活跃是归档整理 run（首步前，账本尚无它的行）
+      expect(t.svc.sweepProgressStalls(now)).toBe(0);
+      expect(jobNotices(t)).toHaveLength(0);
+      expect((t.svc as unknown as { progressStallNotified: Map<string, number> }).progressStallNotified.size).toBe(0);
+      seedLedgerStep(TASK_A, now, 'r2'); // 新 run 物化首步 → 回到正常判定
+      expect(t.svc.sweepProgressStalls(now + MIN)).toBe(0); // 1 分钟不过阈
+      expect(t.svc.sweepProgressStalls(now + 16 * MIN)).toBe(1); // r2 未收束、16 分钟无新行 → 照常报
+      expect(jobNotices(t)).toHaveLength(1);
+      expect(jobNotices(t)[0]!.message).toContain('在飞但已 16 分钟无步进');
     } finally { await t.dispose(); }
   });
 

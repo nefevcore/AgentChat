@@ -31,14 +31,20 @@ export interface SubagentProgress {
   tool_calls: number;
   /** 最近一次步行落盘时刻（epoch ms） */
   last_step_at?: number;
-  /** 距最近步的毫秒数（= 快照时刻 - last_step_at；长 = 疑似停滞） */
+  /** 距最近步的毫秒数（= 快照时刻 - last_step_at；长 = 疑似停滞——仅派生结果 runEnded=false 时成立：已收束 run 的长龄只是「距完成」） */
   since_last_step_ms?: number;
   /** [tokens=null] 未知原因（人读） */
   tokens_unavailable_reason?: string;
 }
 
 export type ProgressDerivation =
-  | { available: true; value: SubagentProgress }
+  | {
+    available: true;
+    value: SubagentProgress;
+    /** 账本最新 run 已收束（run-end 在场，cr-2027）：四数与 last_step_at 属于一个已关闭的 run——会话若在飞，活跃的是尚未物化的新 run
+     *  （首步前：归档整理 / 续聊唤起）或门态陈旧，两种都不是「无步进」证据 */
+    runEnded: boolean;
+  }
   | { available: false; reason: string };
 
 /**
@@ -86,5 +92,5 @@ export function deriveProgress(facts: DomainFacts, now: number = Date.now()): Pr
       : {}),
     ...(typeof lastTs === 'number' ? { last_step_at: lastTs, since_last_step_ms: now - lastTs } : {}),
   };
-  return { available: true, value };
+  return { available: true, value, runEnded: current.end !== undefined };
 }

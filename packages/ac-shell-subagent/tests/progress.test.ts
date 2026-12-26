@@ -1,5 +1,5 @@
 // ============================================================
-// progress.test.ts —— subagent 进度四数（cr-1489）
+// progress.test.ts —— subagent 进度四数（cr-1489）+ runEnded（cr-2027：账本最新 run 已收束——看门狗不拿旧 run 尾巴判停滞）
 //
 // 三条硬约束：
 //   ① 四数同源（步投影）——步计量挂在末相位行 = tool-call 时也不丢；
@@ -31,6 +31,7 @@ describe('deriveProgress（cr-1489）', () => {
     expect(d.value.total_tokens).toBe(12);
     expect(d.value.last_step_at).toBe(1100); // 末条相位行 ts（run-end 不是步）
     expect(d.value.since_last_step_ms).toBe(900);
+    expect(d.runEnded).toBe(true); // run-end 在场
   });
 
   it('无计量 → tokens:null + 原因（不是 0）', () => {
@@ -76,5 +77,6 @@ describe('deriveProgress（cr-1489）', () => {
     expect(d.value.tokens).toBe(34);
     expect(d.value.total_steps).toBe(2);
     expect(d.value.total_tokens).toBe(44); // 10 + 34
+    expect(d.runEnded).toBe(false); // 当前 run（r2）未收束
   });
 });
