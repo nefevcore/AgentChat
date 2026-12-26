@@ -1,15 +1,14 @@
 // ============================================================
 // ac-memory-core/src/index.ts —— 记忆时间线渲染/解析纯库
 //
-// 记忆时间线重构（docs/design/archive/platform/memory-timeline-plan.md）：单文件
-// files/<agentId>/memory/timeline.md，条目 = 头注释（宿主铸造：时间戳 /
-// origin=写入时会话标识 / peers / tags）+ 正文；seq = 条目在文件中的
-// 序号（1-based，位置派生）——零计数器状态。
+// 正本：docs/design/archive/platform/memory-timeline-plan.md。
+// 单文件 files/<agentId>/memory/timeline.md，条目 = 头注释（宿主铸造：at /
+// origin=写入时会话标识 / seq / peers / tags）+ 正文。seq 取头注释物化的
+// 单调号，无物化号时按位置派生 1-based——零计数器状态。
 //
-// 本库只做纯计算（零 cordis 依赖）：条目头铸造/容错解析、快照/delta 确定
-// 性渲染（同一尾部预算装载器：整数条截断 + 预算内最近 M 条）、grep 过滤轴
-// 语义。
-// I/O（读写文件/origin 铸造）住 ac-memory 服务。
+// 本库只做纯计算（零 cordis 依赖）：条目头铸造 / 容错解析、快照 / delta
+// 确定性渲染（同一尾部预算装载器：整数条截断 + 预算内最近条）、grep 过滤
+// 轴语义。I/O（读写文件 / origin 铸造）住 ac-memory 服务。
 //
 // 容错（fs 裸写破坏头）：头解析失败 → 条目降级为纯文本行（grep/渲染
 // 不崩，丢失元数据轴）。协议正确性不依赖头的真实性（H<S 自愈、seq
@@ -17,13 +16,13 @@
 // ============================================================
 import { estimateTokens } from 'ac-text-budget';
 
-/** 记忆条目（解析产物；seq 位置派生 1-based） */
+/** 记忆条目（解析产物；seq 物化号优先，缺省位置派生 1-based） */
 export interface MemoryEntry {
-  /** 条目序号（头注释物化 seq 优先，缺省位置派生 1-based——cr-1252 物化单调 seq：删除零漂移、跨会话句柄稳定） */
+  /** 条目序号（头注释物化 seq 优先，缺省位置派生 1-based）。物化 seq 单调：删除零漂移、跨会话句柄稳定 */
   seq: number;
   /** seq 是否为文件物化值（头注释带合法 seq:N 字段）——位置派生兜底时为 false。
    * 顺编保号与 forget 句柄守卫必须依赖本标记：parse 产物的 seq 值本身
-   * 无法区分物化/派生（cr-1252 现场：无 seq 条目的派生值撞上物化 max）。 */
+   * 无法区分物化/派生（无 seq 条目的派生值会撞上物化 max）。 */
   materialized?: boolean;
   /** 头注释铸造时间（ISO 串；容错降级行为 undefined） */
   at?: string;
@@ -72,10 +71,10 @@ export function parseTimeline(text: string): MemoryEntry[] {
   let current: MemoryEntry | null = null;
   const push = (entry: MemoryEntry): void => {
     // tags 轴权威 = 正文前缀（`[date] [tag|tag] 正文`——Agent 直写通道）：首行
-    // 带前缀标签段则提升覆盖；无前缀段保留头注释 tags（存量形态兼容）。
+    // 带前缀标签段则提升覆盖；无前缀段保留头注释 tags（头注释形态兼容）。
     const m = entry.content.match(/^\[\d{4}-\d{2}-\d{2}\]\s+\[([^\]\n]+)\]/);
     if (m) entry.tags = m[1].split("|").map((t) => t.trim()).filter(Boolean);
-    entry.seq = entry.seq > 0 ? entry.seq : entries.length + 1; // 物化 seq 优先（cr-1252），缺省位置派生
+    entry.seq = entry.seq > 0 ? entry.seq : entries.length + 1; // 物化 seq 优先，缺省位置派生
     entries.push(entry);
   };
   for (const rawLine of text.split("\n")) {
@@ -144,9 +143,9 @@ export function parseTimeline(text: string): MemoryEntry[] {
  * （`[date] [tag|tag] 正文`——前缀即标签通道，parse 侧提取为轴）。
  *
  * **日期按本地日历取**：at 是 UTC ISO 串，直接 slice(0,10) 得到的是 UTC 日——
- * 东八区 05:00 前的条目会显示成前一天（实测本地 11-23 05:36 写成 at=…T21:36Z，
- * slice 得 11-22，用户看到的日期比实际早一天）。改为把 at 转本地时刻后取年月日。
- * 无法解析的 at（降级行/畸形串）回落原 slice 行为。
+ * 东八区 05:00 前的条目会显示成前一天（本地 11-23 05:36 的条目写成
+ * at=…T21:36Z，slice 得 11-22）。所以把 at 转本地时刻后取年月日；
+ * 无法解析的 at（降级行/畸形串）回落 slice(0, 10)。
  */
 function entryPrefix(at: string): string {
   const d = new Date(at);
@@ -174,7 +173,7 @@ export function mintEntry(input: {
   at: string;
   origin: string;
   peers?: string[];
-  /** 物化序号（cr-1252：宿主铸单调节点；缺省不写——历史无 seq 形态兼容） */
+  /** 物化序号（宿主铸单调节点；缺省不写——兼容无 seq 的头注释形态） */
   seq?: number;
   content: string;
 }): string {
@@ -185,7 +184,7 @@ export function mintEntry(input: {
   return `<!-- ${fields.join(" | ")} -->\n${entryPrefix(input.at)}${body}\n`;
 }
 
-/** 快照/delta 渲染参数（两形态同一预算口径——cr-1746：delta 曾无预算） */
+/** 快照/delta 渲染参数（快照与 delta 同一预算口径） */
 export interface RenderOptions {
   /** token 预算（含统计/说明行；<=0 不截断；缺省 2000） */
   maxTokens?: number;
@@ -198,7 +197,7 @@ const DEFAULT_MAX_ENTRIES = 200;
 
 /**
  * 渲染单条（log 形态）：日期段以条目轴（头注释 at）为准重铸、正文首行若
- * 无标签段则从头注释 tags 补（存量兼容）；正文其余原样。降级行裸正文直出。
+ * 无标签段则从头注释 tags 补（头注释形态兼容）；正文其余原样。降级行裸正文直出。
  */
 function renderEntry(e: MemoryEntry): string {
   if (e.at === undefined) return e.content;
@@ -238,11 +237,13 @@ export function renderSnapshot(entries: MemoryEntry[], options: RenderOptions = 
 }
 
 /**
- * 尾部预算装载（快照/delta 共用——cr-1746：delta 曾无预算，休眠会话醒来
- * 一次吃进数万 token 他源写入，而注入行随会话流每步重发）：整数条、保留
- * 最近；超 maxEntries 先截；reserved = 头部行已占 token；最新一条即便独自
- * 超预算也保留（空体注入比超预算更糟——单条限幅归写口，不在此截断）。
- * omitted = 入参总数 - 保留数（含 maxEntries 截断部分）。
+ * 尾部预算装载（快照/delta 共用）：整数条、保留最近；超 maxEntries 先截；
+ * reserved = 头部行已占 token；最新一条即便独自超预算也保留（空体注入比
+ * 超预算更糟——单条限幅归写口，不在此截断）。omitted = 入参总数 - 保留数
+ * （含 maxEntries 截断部分）。
+ *
+ * delta 必须同口径预算：会话休眠期间他源写入会堆积，注入行又随会话流每步
+ * 重发，无预算一次就能吃进数万 token。
  */
 function loadTail(entries: MemoryEntry[], reserved: number, maxTokens: number, maxEntries: number): { kept: string[]; omitted: number } {
   const candidate = entries.slice(-maxEntries);
@@ -260,7 +261,7 @@ function loadTail(entries: MemoryEntry[], reserved: number, maxTokens: number, m
 
 /**
  * delta 渲染（(S, H] 区间条目，升序；origin 过滤由调用方先做）：头行计
- * 区间全量条数，预算口径与快照同（RenderOptions 缺省 2000/200，cr-1746）
+ * 区间全量条数，预算口径与快照同（RenderOptions 缺省 2000/200）
  * ——预算外只注记「另有 N 条」，锚仍推进到 H、不追赶（追赶 = 每 run 永久
  * 加价，比一次截断贵得多）。空区间返回 undefined（调用方据此不注入）。
  */
@@ -337,7 +338,7 @@ export function renderGrepResult(entries: MemoryEntry[], limit = 50): string {
 }
 
 /**
- * 文本内最大物化 seq（cr-1252：新条目 seq 铸造基数——无物化 seq 时归 0）。
+ * 文本内最大物化 seq（新条目 seq 的铸造基数——无物化 seq 时归 0）。
  * 行级正则扫描，不整文件 parseTimeline——forget.md 只承担 seq 高水位
  * 守护（不进注入/渲染），按行扫足够且 O(行) 快于 O(parse)。
  */
@@ -351,9 +352,9 @@ export function maxSeqOf(text: string): number {
 }
 
 /**
- * 铸造遗忘归档行（cr-1252：memory_forget 写口——条目移入 forget 文件时
- * 宿主重铸单头，原 at/origin/peers/seq 保留 + forgotten 时间戳 + 可选
- * reason。forget 文件不进注入/grep，复用 parseTimeline 仅为恢复/审计面）。
+ * 铸造遗忘归档行（memory_forget 写口——条目移入 forget 文件时宿主重铸单头：
+ * 保留 at/origin/peers/seq + forgotten 时间戳 + 可选 reason。forget 文件不进
+ * 注入/grep，复用 parseTimeline 仅为恢复/审计面）。
  */
 export function mintForgotten(e: MemoryEntry, forgottenAt: string, reason?: string): string {
   const fields = [
@@ -366,8 +367,3 @@ export function mintForgotten(e: MemoryEntry, forgottenAt: string, reason?: stri
   ];
   return `<!-- ${fields.join(" | ")} -->\n${e.content}\n`;
 }
-
-/**
- * clipMemoryForInjection 退役（快照渲染内建预算——renderSnapshot 整数条
- * 截断语义取代裸文本截断；见 memory-timeline-plan §3.6）。
- */

@@ -8,7 +8,7 @@ const props = defineProps<{ data: Record<string, unknown>; loading?: boolean }>(
 // 终端输入（命令工具返回 command）+ 执行环境
 const command = computed(() => String(props.data.command || ''));
 const cwd = computed(() => String(props.data.cwd || ''));
-// 会话工作目录基线与异地判定（cr-765 #8/A-5）：cwd_is_default === false →
+// 会话工作目录基线与异地判定：cwd_is_default === false →
 // 渲染「PS <cwd>」提示符行；true/缺席（旧记录）→ 整行省略不猜
 const workdir = computed(() => String(props.data.workdir || ''));
 const cwdIsDefault = computed(() => props.data.cwd_is_default === true || props.data.cwd_is_default === undefined);
@@ -17,7 +17,7 @@ const cwdIsDefault = computed(() => props.data.cwd_is_default === true || props.
 const dirSensitive = computed(() => /^\s*(cd|pushd|chdir|Set-Location)\b/i.test(command.value));
 const showPrompt = computed(() => !!cwd.value && !cwdIsDefault.value || (!!cwd.value && dirSensitive.value));
 // Unix→PowerShell 翻译产物（pwsh 工具 fail-closed 翻译层）：实际执行的
-// 命令与请求命令不同时展示，归因落回真实执行物（2026-09-16 报错归因对齐）
+// 命令与请求命令不同时展示，归因落回真实执行物
 const translated = computed(() => String(props.data.translated_command || ''));
 const exitCode = computed(() => {
   const c = props.data.exit_code;
@@ -71,8 +71,8 @@ watch([stdout, stderr, () => props.loading], async () => {
     <div class="term-card">
       <ScrollableViewport ref="viewportRef" class="term-scroll" @scroll="onScroll">
         <!-- IN：输入命令；被翻译过 → 下一行展示实际执行的 PowerShell 命令 -->
-        <!-- PS 提示符行（cr-765 #8 第三轮定稿）：异地 workdir 或目录敏感命令时
-             独占一行——不再受 40% 截断，长路径整行可读；同目录普通命令整行省略 -->
+        <!-- PS 提示符行：异地 workdir 或目录敏感命令时独占一行（长路径整行可读），
+             同目录普通命令整行省略 -->
         <div v-if="showPrompt" class="term-row term-prompt">
           <span class="term-ps">PS</span>
           <span class="term-path" :title="cwd">{{ cwd }}</span>
@@ -100,7 +100,7 @@ watch([stdout, stderr, () => props.loading], async () => {
             <pre v-if="stdout"><code>{{ stdout }}</code></pre>
             <pre v-if="stderr" class="term-stderr"><code>{{ stderr }}</code></pre>
 
-            <!-- 执行中（cr-765 #9）：label 行已有琥珀环——卡内只留灰字，不再双环 -->
+            <!-- 执行中：label 行已有琥珀环，卡内只留灰字（避免双环） -->
             <div v-if="loading && !hasOutput" class="term-loading">
               <span class="term-loading-text">正在执行...</span>
             </div>
@@ -129,7 +129,7 @@ watch([stdout, stderr, () => props.loading], async () => {
 }
 
 /* ---- 单卡片终端 ---- */
-/* 终端皮肤（cr-129 保留例外）：恒暗底 + 固定调色板——终端是跨主题同貌的
+/* 终端皮肤：恒暗底 + 固定调色板——终端是跨主题同貌的
    仿真面（真实终端不随系统明暗换肤）；此处色值**不可**换语义令牌：亮色主题的
    墨色档（--ok/--warn/--err）在 #0f1117 暗底上对比低于 3.0，换令牌必失读。
    该色族为终端分类色板（IN/OUT/cwd/exit/stderr/提示），非 UI 状态色。 */
@@ -149,9 +149,8 @@ watch([stdout, stderr, () => props.loading], async () => {
   gap: 8px;
 }
 
-/* >>> 轨道（cr-765 #8 第三轮定稿）：同宽同列 3 字符 mono，左缘成竖线贯穿；
-   IN 绿（=原 IN: 色）、OUT 蓝 ×0.7 透明（=原 OUT: 色弱一档）——方向靠颜色，
-   层级靠透明度 */
+/* >>> 轨道：同宽同列 3 字符 mono，左缘成竖线贯穿；
+   IN 绿、OUT 蓝 ×0.7 透明——方向靠颜色，层级靠透明度 */
 .term-gutter {
   font-weight: 700;
   flex-shrink: 0;
@@ -285,6 +284,6 @@ watch([stdout, stderr, () => props.loading], async () => {
   color: #94a3b8;
   user-select: none;
 }
-/* cr-129 R2：自建忙指示（三点脉冲）→ BusyRing（忙指示唯一源） */
+/* 忙指示唯一源是 BusyRing（label 行琥珀环），卡内只留文字 */
 .term-loading-text { margin-left: 2px; }
 </style>

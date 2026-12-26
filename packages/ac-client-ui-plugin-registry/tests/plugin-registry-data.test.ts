@@ -1,9 +1,8 @@
 // ============================================================
 // ac-client-ui-plugin-registry/tests/plugin-registry-data.test.ts
-// —— 数据面（client/pluginApi）契约锁（cr-328 审计清单#12：21 导出
-//    中 16 个零覆盖——五源合成/会话插件面已有 port-b 锁，此处补齐
-//    目录直连〔不吞错〕/patch 三态/dep-graph·events 降级/staging
-//    人审链/市场链/卸载链 + highRiskOf 未收录 id 回归）
+// —— 数据面（client/pluginApi）契约锁：目录直连〔不吞错〕/patch 三态/
+//    dep-graph·events 降级/staging 人审链/市场链/卸载链 + highRiskOf
+//    未收录 id 不崩。
 //    纯数据映射层：mock rpc 即全隔离，不 boot 宿主。
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -39,13 +38,13 @@ describe('pluginApi · 目录直连（plugin/catalog）', () => {
     expect(cat.pending[0]).toMatchObject({ pendingId: 'st-1', requiredGrants: ['fs'] });
   });
 
-  it('不吞错（2026-08-30 事故契约：RPC 面下线上抛——降级态由宿主呈现，不再吞成空清单）', async () => {
+  it('不吞错：RPC 面缺失时上抛错误，降级态由宿主呈现', async () => {
     const { rpc } = rec({}); // plugin/catalog 未注册 → call 抛
     await expect(api.getPluginCatalog(rpc)).rejects.toThrow('no such face: plugin/catalog');
   });
 });
 
-describe('pluginApi · 行集偏好层（rows/list|set|reset——cr-1116 重接）', () => {
+describe('pluginApi · 行集偏好层（rows/list|set|reset）', () => {
   it('getRowPrefs 空态兜底（rows/file/warnings 各归空型）', async () => {
     const { rpc } = rec({ 'rows/list': {} });
     const r = await api.getRowPrefs(rpc);
@@ -67,7 +66,7 @@ describe('pluginApi · 行集偏好层（rows/list|set|reset——cr-1116 重接
   });
 });
 
-describe('pluginApi · 降级面（旧后端缺面 → 空集不阻断）', () => {
+describe('pluginApi · 降级面（后端缺面 → 空集不阻断）', () => {
   it('getDepGraph / getEventDescriptions 缺面容忍为空', async () => {
     const { rpc, calls } = rec({});
     const dep = await api.getDepGraph(rpc);
@@ -143,7 +142,7 @@ describe('pluginApi · 卸载与会话链', () => {
   });
 });
 
-describe('pluginApi · 包面直连（cr-1681：插件库 已安装 / 待审 / 健康对账）', () => {
+describe('pluginApi · 包面直连（插件库 已安装 / 待审 / 健康对账）', () => {
   it('getInstalled：安装记录原形直传 + 非隔离 / 高危 UI 透传 + warnings', async () => {
     const { rpc } = rec({
       'plugin/installed': {
@@ -194,7 +193,7 @@ describe('pluginApi · 包面直连（cr-1681：插件库 已安装 / 待审 / �
   });
 });
 
-describe('pluginApi · getCatalog 高危/非隔离透传（highRiskOf 回归锁）', () => {  it('manifest.ui.slots 含未收录 id 不崩（cr-328 可选链断根——五源合成不再被单个脏 manifest 拖崩）', async () => {
+describe('pluginApi · getCatalog 高危/非隔离透传（highRiskOf 查表锁）', () => {  it('manifest.ui.slots 含未收录 id 不崩：五源合成不被单个脏 manifest 拖崩', async () => {
     const { rpc } = rec({
       'plugin/loaded': {
         loaded: [{ name: 'dirty', manifest: { name: 'dirty', ui: { isolated: false, slots: ['perspective', 'made-up-slot'] } } }],
@@ -202,14 +201,14 @@ describe('pluginApi · getCatalog 高危/非隔离透传（highRiskOf 回归锁�
       'plugin/installed': { installed: [] },
       'tools/list': { tools: [] },
     });
-    const cat = await api.getCatalog(rpc); // 修复前：此处 TypeError（读 undefined.highRisk）
+    const cat = await api.getCatalog(rpc); // 未收录 id 不在查表里，读 highRisk 需可选链
     const p = cat.plugins.find((x) => x.name === 'dirty')!;
     expect(p.uiNonIsolated).toBe(true);
     expect(p.uiHighRiskSlots).toEqual(['perspective']); // 收录高危项保留，未收录 id 静默过滤
   });
 });
 
-describe('pluginApi · 基座装配面（cr-1682：行目录 / 用户层 / 界面行 / Agent 装配）', () => {
+describe('pluginApi · 基座装配面（行目录 / 用户层 / 界面行 / Agent 装配）', () => {
   it('getBaseCatalog / getWebuiRows / listAgents：直传 + 缺字段兜底', async () => {
     const { rpc } = rec({
       'base/catalog': { rows: [{ id: 'browser', tree: 'shell', zone: 'capability', requires: ['tools'], path: 'packages/ac-web-tools' }], warnings: ['w'] },

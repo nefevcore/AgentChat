@@ -3,9 +3,9 @@
 //
 // 布局：types.ts 归一化模型（QuotaDoc 三态契约）→ adapters/{deepseek,minimax,zhipu}.ts
 // 每 provider 一个适配器（fetch → 归一化）→ registry.ts host → 适配器 → 本文件
-// checkQuota / formatSummary 编排。零 cordis 依赖（cr-1959 降为纯库：额度查询是
-// 宿主 / WebUI 域能力、与 Agent 工具面无关；消费方 = ac-host-webui face-ops 的
-// quota/check RPC，前端行 ac-client-ui-quota 经 rpc 消费）。cr-1957
+// checkQuota / formatSummary 编排。零 cordis 依赖：额度查询是宿主 / WebUI 域能力、
+// 与 Agent 工具面无关；消费方 = ac-host-webui face-ops 的 quota/check RPC，
+// 前端行 ac-client-ui-quota 经 rpc 消费。
 // ============================================================
 import type { QuotaAdapter, QuotaDoc, QuotaWindow } from './types.ts';
 import { detectAdapter, supportedLabel } from './registry.ts';
@@ -90,7 +90,7 @@ function fmtTime(iso: string | null): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 窗口一行：状态词（剩 N% / 已用尽）+ 重置时刻后缀。用尽窗口照报重置——exhausted 与 resetsAt 正交，null 才是未知（cr-2014） */
+/** 窗口一行：状态词（剩 N% / 已用尽）+ 重置时刻后缀。用尽窗口照报重置——exhausted 与 resetsAt 正交，null 才是未知 */
 function fmtWindow(w: QuotaWindow): string {
   const label = WINDOW_LABEL[w.name] ?? w.name;
   const state = w.exhausted ? '已用尽' : `剩 ${w.remainingPct}%`;

@@ -7,13 +7,13 @@
 //
 // status 三态是契约红线：live = 取到读数；unavailable = 账号没有这类额度（如智谱
 // 账号无 Coding Plan 返回空 limits）；error = 查询失败（HTTP / 鉴权 / 形状不符）。
-// 失败不得呈现为「剩余 0%」——消费方先看 status 再看数值。cr-1957
+// 失败不得呈现为「剩余 0%」——消费方先看 status 再看数值。
 // ============================================================
 
 /** 已接入的提供商（= 适配器 id；新增提供商 = 加适配器 + 进注册表 ADAPTERS）。纯库：消费方 = 宿主 quota/check RPC（ac-host-webui face-ops） */
 export type QuotaProviderId = 'deepseek' | 'minimax' | 'zhipu';
 
-/** 余额条目（按币种一条；提供商字段原为字符串，此处已 parseFloat） */
+/** 余额条目（按币种一条；金额由适配器从提供商的字符串字段 parseFloat 而来） */
 export interface QuotaBalance {
   currency: string;
   /** 总余额 = 赠金 + 充值 */
@@ -76,7 +76,7 @@ export interface QuotaFetchInput {
 export interface QuotaAdapter {
   readonly id: QuotaProviderId;
   readonly kind: QuotaDoc['kind'];
-  /** 已实测的官方连接 host（小写）；模型池 base_url 的 host 精确命中才归属本提供商 */
+  /** 官方连接 host（小写）；模型池 base_url 的 host 精确命中才归属本提供商 */
   readonly hosts: readonly string[];
   fetch(input: QuotaFetchInput): Promise<QuotaDoc>;
 }

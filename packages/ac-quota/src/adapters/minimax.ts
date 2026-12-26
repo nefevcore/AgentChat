@@ -5,7 +5,7 @@
 // 只取 model_remains 里 model_name=general 的条目（Go 档 DeepSeek-Flash 精确大写只耗周额度、
 // 5h 恒 0%——其余条目不重复计；无 general 时退首条）。百分比字段带 "%" 字符串；
 // *_status 1 正常 / 2 已用尽 / 3 无此限制（该窗口不报）。base_resp.status_code 0 成功 /
-// 1016 Key 无效 / 1003 无权限。实测脚本 admin/scripts/minimax-quota-check.cjs；笔记 §2。cr-1957
+// 1016 Key 无效 / 1003 无权限。核验脚本 admin/scripts/minimax-quota-check.cjs；笔记 §2。
 // ============================================================
 import { getJson, isoFromMs, liveDoc, num, originOf, QuotaFetchError, round1 } from './shared.ts';
 import type { QuotaAdapter, QuotaDoc, QuotaFetchInput, QuotaWindow } from '../types.ts';

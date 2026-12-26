@@ -3,10 +3,9 @@
 // 设计：展示用 effective（后端解析），编辑用 raw（差异），
 //       dirty 检测基于保存快照，保存统一走 api.ts。
 //
-// M29 P1-3 数据面归域后的留守面：全局配置 + schema/pools 元数据 +
-// 保存编排 + 重启。agent 编辑编排归 ui-agents（useAgentSettings）、
-// 插件域状态归 ui-plugin-registry（PluginLibraryHost/ExtToolsPane
-// 自取数）、池编排归 ui-llm-pool（Host 自理）。
+// 职责边界：只持全局配置 + schema/pools 元数据 + 保存编排 + 重启。agent 编辑
+// 编排归 ui-agents（useAgentSettings）、插件域状态归 ui-plugin-registry
+// （PluginLibraryHost/ExtToolsPane 自取数）、池编排归 ui-llm-pool（Host 自理）。
 // ============================================================
 
 import { ref, computed } from 'vue';
@@ -21,13 +20,13 @@ export function useSettings() {
   const llmSchemas = ref<Record<string, any[]>>({});
   const searchSchemas = ref<Record<string, any[]>>({});
   const pools = ref<PoolData>({ llmProviders: {}, searchProviders: {} });
-  /** 池元数据是否成功加载（cr-21 空池防覆盖守门判据：getPools 失败时 pools
+  /** 池元数据是否成功加载（空池防覆盖守门判据：getPools 失败时 pools
    *  停留初始 {}——此时整域保存〔config/set llmProviders/searchProviders〕
    *  会清光后端现有连接，Host.saveNow 须拒绝） */
   const poolsLoaded = ref(false);
   const loading = ref(false);
   const error = ref('');
-  /** 全局配置声明目录（cr-1684 / cr-1757）：组按 section 路由到设置节、节派生
+  /** 全局配置声明目录：组按 section 路由到设置节、节派生
    *  左树叶——壳层据此合并叶 + 判定当前节是否追加路由组（节内容 = 声明节组件自取渲染）。
    *  units 段由 Agent 设置编排层（ui-agents useAgentSettings）自取——本壳不持（每次 useSettings()
    *  是独立闭包，跨包不共享） */
@@ -64,7 +63,7 @@ export function useSettings() {
         schemaGroups.value = schemaR.value.groups;
         schemaSections.value = schemaR.value.sections;
       }
-      // 静默失败此前出空 UI 无任何报错（provider 下拉空、表单"无配置项"）——聚合提示
+      // 单源静默失败只会出空 UI（provider 下拉空、表单「无配置项」）——聚合提示
       const failed = [llmR, searchR, poolR, schemaR].filter(r => r.status === 'rejected') as PromiseRejectedResult[];
       if (failed.length > 0) {
         error.value = `部分元数据加载失败（${failed.length}/4 项）：${failed.map(f => f.reason?.message ?? String(f.reason)).join('; ')}`;
@@ -94,7 +93,7 @@ export function useSettings() {
     }
     try {
       // sanitize 后再写盘：llm $ref 折叠（防 GET 展开对象回写冻结池引用）、
-      // 掩码 api_key 清理（此前仅快照用 sanitize，写盘是原始对象——接线遗漏）
+      // 掩码 api_key 清理（写盘与快照同口径）
       await api.saveGlobalConfig(sanitizeGlobalConfig(globalConfig.value));
       globalSaved.value = snapshot(globalConfig.value);
       return true;

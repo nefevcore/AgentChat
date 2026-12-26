@@ -1,11 +1,11 @@
 // ============================================================
-// ac-harness-tools/src/sessions.ts —— runKey 持久化（P2/cr-279）
+// ac-harness-tools/src/sessions.ts —— runKey 持久化
 //
 // Agent 专属空间 harness/sessions.json：conversationId → { gateway, runKey, ts }。
 // 语义：run 成功（finish=stop）即记——同会话下次委托默认续接（resume=auto）；
 // 失败/超时/中止不覆盖（上次成功凭据保留，模型可显式 resume=new 重开）。
 // 原子写（tmp+rename 同仓惯例）；读失败/损坏 = 空表（宽松降级——续接是优化不是承诺）。
-// agentDir 恒为基准根（行侧 base，cr-345）：显式 cwd 不改映射表位置——键位恒定。
+// agentDir 恒为基准根（行侧 base）：显式 cwd 不改映射表位置——键位恒定。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -46,14 +46,14 @@ function toTable(v: unknown): Table {
   return out;
 }
 
-/** Windows 瞬时占用码（同 ac-config/fsx 口径——cr-705） */
+/** Windows 瞬时占用码（同 ac-config/fsx 口径） */
 function isTransientRenameError(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
   return code === 'EACCES' || code === 'EBUSY' || code === 'EPERM';
 }
 
 /** 记一条（finish=stop 时调用）：读-合-原子写（瞬时占用有界重试）。
- * 写失败 warn 不抛（续接降级为 new——但不再是零诊断的静默吞）。 */
+ * 写失败 warn 不抛（续接降级为 new；warn 留下诊断，不静默吞）。 */
 export function recordSession(agentDir: string, conversationId: string, entry: HarnessSessionEntry): void {
   const file = fileOf(agentDir);
   try {

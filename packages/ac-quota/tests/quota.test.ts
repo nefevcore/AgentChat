@@ -1,8 +1,8 @@
 // ============================================================
-// ac-quota 测试（cr-1957 立 / cr-1959 降纯库）
-// · 适配器归一化——用 admin 笔记的实测样本（DeepSeek 真实响应；MiniMax / 智谱按字段表构造）
+// ac-quota 测试
+// · 适配器归一化——用 admin 笔记的样本（DeepSeek 真实响应；MiniMax / 智谱按字段表构造）
 // · status 三态：HTTP / 业务码失败 → 抛（checkQuota 收敛 error）；limits 空 → unavailable；绝不呈现为 0%
-// · host → 适配器（只认实测 host）
+// · host → 适配器（只认已接入的官方 host）
 // · checkQuota 编排：全量并行 / 单连接 / 单条失败不拖垮其余 / 前置错误 QuotaCheckError
 // ============================================================
 import { describe, it, expect } from 'vitest';
@@ -31,12 +31,12 @@ const T1 = 1766914680000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 describe('detectAdapter（host → 适配器）', () => {
-  it('实测 host 精确命中（大小写无关）；海外 / 网关 / 无法解析 → null', () => {
+  it('官方 host 精确命中（大小写无关）；海外 / 网关 / 无法解析 → null', () => {
     expect(detectAdapter('https://api.deepseek.com/')?.id).toBe('deepseek');
     expect(detectAdapter('https://API.Minimax.cn/v1')?.id).toBe('minimax');
     expect(detectAdapter('https://open.bigmodel.cn/api/coding/paas/v4')?.id).toBe('zhipu');
     expect(detectAdapter('https://api.z.ai/api/coding/paas/v4')?.id).toBe('zhipu');
-    expect(detectAdapter('https://api.minimax.io/v1')).toBeNull(); // 海外 host 未实测，不认
+    expect(detectAdapter('https://api.minimax.io/v1')).toBeNull(); // 海外 host 未接入，不认
     expect(detectAdapter('https://some-gateway.example/v1')).toBeNull();
     expect(detectAdapter('not a url')).toBeNull();
     expect(detectAdapter(undefined)).toBeNull();
@@ -49,10 +49,10 @@ describe('detectAdapter（host → 适配器）', () => {
 });
 
 describe('DeepSeek 适配器（余额）', () => {
-  // admin 笔记 quota-provider-apis.md §1 实测样本（2026-12-22）
+  // admin 笔记 quota-provider-apis.md §1 样本
   const sample = { is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '977.58', granted_balance: '0.00', topped_up_balance: '977.58' }] };
 
-  it('实测样本 → balance 文档：金额 parseFloat、赠金 / 充值分列、Bearer 头、无窗口', async () => {
+  it('样本响应 → balance 文档：金额 parseFloat、赠金 / 充值分列、Bearer 头、无窗口', async () => {
     const cap: Capture = {};
     const doc = await deepseek.fetch(input({ baseUrl: 'https://api.deepseek.com/', fetchImpl: fetchReturning(sample, 200, cap) }));
     expect(cap.url).toBe('https://api.deepseek.com/user/balance');
@@ -221,7 +221,7 @@ describe('formatSummary（文本摘要）', () => {
     results: [{ provider: 'zhipu', account: 'addon', plan: 'pro', kind: 'quota', status: 'live', error: null, retrievedAt: iso(T0), balances: [], windows, details: {} }],
   });
 
-  it('用尽窗口照报重置时刻（cr-2014：exhausted 与 resetsAt 正交）；resetsAt 缺席只报已用尽', () => {
+  it('用尽窗口照报重置时刻（exhausted 与 resetsAt 正交）；resetsAt 缺席只报已用尽', () => {
     expect(formatSummary(result([exhausted()]))).toEqual([expect.stringMatching(/^addon \[pro\]：周 已用尽（重置 \d{2}-\d{2} \d{2}:\d{2}）$/)]); // 本地时区
     expect(formatSummary(result([exhausted({ resetsAt: null })]))).toEqual(['addon [pro]：周 已用尽']);
   });

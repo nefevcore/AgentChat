@@ -72,7 +72,7 @@ describe('parseTimeline', () => {
   });
 });
 
-describe('cr-1252 物化 seq 标记', () => {
+describe('物化 seq 标记', () => {
   it('materialized：头注释带 seq:N → true；无 seq 头 → undefined（位置派生兜底）', () => {
     const withSeq = parseTimeline(mintEntry({ at: now, origin: 'o', seq: 7, content: '带号' }));
     expect(withSeq[0].seq).toBe(7);
@@ -92,7 +92,7 @@ describe('cr-1252 物化 seq 标记', () => {
     expect(maxSeqOf('无任何 seq 字段')).toBe(0);
   });
 
-  it('mintForgotten：原字段 + forgotten + reason，可被 parseTimeline 读回（复原面）', () => {
+  it('mintForgotten：保留字段 + forgotten + reason，可被 parseTimeline 读回（复原面）', () => {
     const [e] = parseTimeline(mintEntry({ at: now, origin: 'g:群', seq: 5, peers: ['alice'], content: '[教训] 待忘条目' }));
     const line = mintForgotten(e, '2026-11-22T15:00:00.000Z', '已失效');
     expect(line).toContain('seq:5');
@@ -147,7 +147,7 @@ describe('renderDelta', () => {
     expect(out).not.toContain('条目 2');
   });
 
-  // cr-1746：delta 曾无预算——休眠会话醒来一次吃进 285 条 / 15 万 token，且注入行随每步重发
+  // delta 注入行随会话流每步重发，无预算时休眠会话醒来一次能吃进数万 token
   it('超预算：头行计区间全量 + 只保留最近整数条 + 溢出注记 = 全量 - 注入数；总 token 含注记不超预算', () => {
     const entries = parseTimeline(
       [1, 2, 3, 4, 5, 6].map((i) => entry(`条目${i} ${'x'.repeat(400)}`, `2026-12-0${i}T00:00:00.000Z`)).join('\n'),
@@ -171,7 +171,7 @@ describe('renderDelta', () => {
     expect(out).toContain('另有 3 条');
   });
 
-  it('maxTokens <= 0 显式不限（存量形态）；预算内输出与显式不限字节一致', () => {
+  it('maxTokens <= 0 显式不限；预算内输出与显式不限字节一致', () => {
     const entries = parseTimeline([1, 2, 3].map((i) => entry(`条目 ${i}`)).join('\n'));
     const unbudgeted = renderDelta(entries, { from: 0, to: 3 }, { maxTokens: 0 })!;
     expect(unbudgeted).toContain('条目 1');

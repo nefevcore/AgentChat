@@ -1,12 +1,10 @@
 // ============================================================
 // desktop/tests/desktop-kill-tree.test.ts
-// desktop killBackendTree 回归（cr-382 孤儿进程复盘建议 1；cr-481 归位壳域）
+// desktop killBackendTree 树杀路径（被测面即 desktop/main.mjs）
 //
-// postmortem §3B：旧实现「backend.kill() 后 3s 内退出即不再补刀」在最
-// 常见的优雅退出路径上跳过 taskkill /T——shell 孙进程原地成孤儿。本
-// 测试驱动 main.mjs 的树杀路径，断言 win32 下 taskkill /F /T 无条件
-// 发出（不被 exitCode 竞态跳过）。spawn 以 no-op 假体替换——绝不能让
-// 真实 taskkill 打向任意 pid。
+// 断言 win32 下 taskkill /F /T 无条件发出（不被 exitCode 竞态跳过）：
+// 优雅退出路径本身会跳过 reap，shell 孙进程原地成孤儿。spawn 以 no-op
+// 假体替换——绝不能让真实 taskkill 打向任意 pid。
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 import * as nodeFs from 'node:fs';
@@ -36,7 +34,7 @@ function findMainMjs(): string {
 }
 const MAIN_URL = pathToFileURL(findMainMjs()).href;
 
-describe('desktop killBackendTree（cr-382 树杀回归）', () => {
+describe('desktop killBackendTree 树杀', () => {
   it('win32：后端存活即无条件 taskkill /F /T（不被优雅退出竞态跳过）', async () => {
     const mod = (await import(MAIN_URL)) as unknown as AnyRec;
     const spawnMock = vi.mocked(spawn);

@@ -1,15 +1,14 @@
 // ============================================================
 // desktop/tests/desktop-bridge.test.ts
-// —— 桥端口防御链回归（P0/P1：listen EACCES 不炸壳 + 候选序列顺延）
-//（cr-481 自 ac-client-ui-desktop-storage/tests 归位壳域——被测面即
-// desktop/main.mjs，壳域测试与被测物同住；vitest 根发现面覆盖 desktop/tests）
+// —— 桥端口防御链：listen EACCES 不炸壳 + 候选序列顺延；被测面即
+// desktop/main.mjs（壳域测试与被测物同住；vitest 根发现面覆盖 desktop/tests）
 //
-// 背景（2026-09-21 桌面端用户事故）：桥 listen 3831 报 EACCES（Windows
-// Hyper-V/WinNAT 动态排除区可覆盖任意高位口），原实现两重失效——
-//   1. startBridge 用同步 try/catch 包异步 listen：EACCES 经 error 事件
-//      抛出，catch 永远捕不到（虚假防御）；
-//   2. bridgeServer 无 error 监听 + Electron 主进程无 uncaughtException
-//      兜底 → "A JavaScript error occurred in the main process" 整壳崩溃。
+// 平台怪癖：Windows Hyper-V/WinNAT 动态排除区可覆盖任意高位口，桥 listen
+// 3831 会报 EACCES。两处非显然约束：
+//   1. startBridge 的 listen 是异步的，EACCES 经 error 事件抛出——同步
+//      try/catch 捕不到（虚假防御），必须监听 error 并 reject；
+//   2. bridgeServer 无 error 监听 + 主进程无 uncaughtException 兜底 →
+//      "A JavaScript error occurred in the main process" 整壳崩溃。
 //
 // 本测试直接驱动 desktop/main.mjs 的 startBridge（Node 环境，Electron
 // import 由 vi.mock 垫片），断言：
@@ -80,7 +79,7 @@ describe('startBridge 端口防御链（desktop/main.mjs）', () => {
     expect(typeof main.startBridge).toBe('function');
   });
 
-  it('端口被占（EADDRINUSE）→ reject 而非上炸（P0：Promise 化捕获异步 listen 错误）', async () => {
+  it('端口被占（EADDRINUSE）→ reject 而非上炸（Promise 化捕获异步 listen 错误）', async () => {
     const main = await loadMain();
     const blocker = await holdPort(0); // 随机口占住
     held.push(blocker);
@@ -88,7 +87,7 @@ describe('startBridge 端口防御链（desktop/main.mjs）', () => {
     await expect(main.startBridge(busyPort)).rejects.toThrow();
   });
 
-  it('成功路径 → resolve 端口，且 GET /desktop-bridge/storage 应答 CORS + JSON（P1：跨源放行）', async () => {
+  it('成功路径 → resolve 端口，且 GET /desktop-bridge/storage 应答 CORS + JSON（跨源放行）', async () => {
     const main = await loadMain();
     // 随机口探测一个空闲口（listenProbe 同款逻辑）
     const probe = await holdPort(0);
@@ -119,11 +118,11 @@ describe('startBridge 端口防御链（desktop/main.mjs）', () => {
     await main.__testCloseBridge?.();
   });
 
-  it('候选序列编排：首口被占顺延次口成功（P1 壳层编排行为——驱动 main.mjs 本体）', async () => {
+  it('候选序列编排：首口被占顺延次口成功（壳层编排行为——驱动 main.mjs 本体）', async () => {
     const main = await loadMain();
-    // 两口同时在役再放次口：原版按「探测口 +1 / +2」取口——临时口顺序分配，探测口
-    // 刚释放时 +1/+2 恰是并发 worker listen(0) 接下来要拿到的口，满载即被抢（cr-1915：
-    // 单跑恒绿、满载 flaky）。在役口由本用例持有 → EADDRINUSE 确定发生；次口是刚释放
+    // 两口同时在役再放次口：不按「探测口 +1 / +2」取口——临时口顺序分配，探测口
+    // 刚释放时 +1/+2 恰是并发 worker listen(0) 接下来要拿到的口，满载即被抢（单跑
+    // 恒绿、满载 flaky）。在役口由本用例持有 → EADDRINUSE 确定发生；次口是刚释放
     // 的既有口而非下一个分配口
     const busy = await holdPort(0);
     held.push(busy);

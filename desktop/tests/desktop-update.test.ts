@@ -1,9 +1,8 @@
 // ============================================================
 // desktop/tests/desktop-update.test.ts
-// —— 桌面壳更新面回归（静默预下载 + sha256/size 双校验 + 桥路由）
-//（cr-481 自 ac-client-ui-desktop-storage/tests 归位壳域——被测面即 desktop/main.mjs）
+// —— 桌面壳更新面（静默预下载 + sha256/size 双校验 + 桥路由）；被测面即 desktop/main.mjs
 //
-// 需求背景（2026-09-24 用户裁决：不做静默安装；静默预下载免打扰）：
+// 需求背景（不做静默安装；静默预下载免打扰）：
 //   · 壳层发现新版即后台下载安装包（哈希/大小双校验），完成不提醒；
 //   · 版本面板经桥见就绪态，点「安装」才拉起安装器（win=NSIS 向导，
 //     覆盖安装自动带出 HKCU InstallLocation 记的原目录——NSIS 模板
@@ -215,7 +214,7 @@ describe('下载链路（downloadInstallerAsync → 校验 → 状态面 → ins
     await main.downloadInstallerAsync(asset);
     const st = main.updateStatusJson();
     expect(st.status).toBe('failed');
-    // 语义（2026-09-24 续传改造）：字节数与 manifest 不符视为「传输不完整」，
+    // 语义：字节数与 manifest 不符视为「传输不完整」，
     // 走断点续传重试；重试用尽仍未补齐 → failed（绝不以半包进 ready）。
     expect(String(st.error)).toContain('传输不完整');
   });
@@ -232,7 +231,7 @@ describe('下载链路（downloadInstallerAsync → 校验 → 状态面 → ins
     expect(launched).toBe(0);
   });
 
-  // R-1（2026-10-01 审计）：拉起前就地复核 sha256——ready 态文件被调换后
+  // 拉起前就地复核 sha256——ready 态文件被调换后
   // 必须拒绝（防暂存区投毒/同机进程篡改）。
   it('install 路由：ready 包被篡改 → 400 拒绝拉起 + 状态置 failed', async () => {
     main = (await mainPromise) as unknown as AnyRec;
@@ -264,7 +263,7 @@ describe('下载链路（downloadInstallerAsync → 校验 → 状态面 → ins
   });
 });
 
-describe('manifestsDisagree / 双源信任锚（R-1 纯函数）', () => {
+describe('manifestsDisagree / 双源信任锚（纯函数）', () => {
   it('版本/哈希/size 全等 → null；任一不一致 → 具体原因', async () => {
     const main = (await mainPromise) as unknown as AnyRec;
     const files = [

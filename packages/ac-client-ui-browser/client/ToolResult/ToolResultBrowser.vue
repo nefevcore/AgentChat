@@ -4,7 +4,7 @@
          scroll / resize / wait / logs / response_body / tabs / back / forward / reload / login /
          background / eval / close
        - 批量：steps 模式 {status, count, results:[{step, action, repeat, result}]}（回显不带 params——
-         摘要从结果字段派生，cr-1813；截图步可预览）
+         摘要从结果字段派生；截图步可预览）
        - 错误：{status:'error', message, results?}（批量部分成功也完整展示）
 -->
 <script setup lang="ts">
@@ -43,7 +43,7 @@ const elements = computed<string[]>(() => Array.isArray(props.data.elements) ? (
 const consoleLogs = computed<Array<{ seq: number; level?: string; text: string }>>(() => Array.isArray(props.data.console) ? (props.data.console as Array<{ seq: number; level?: string; text: string }>) : []);
 const netLogs = computed<Array<{ seq: number; method?: string; url: string; status?: number; state?: string; error?: string }>>(() => Array.isArray(props.data.network) ? (props.data.network as Array<{ seq: number; method?: string; url: string; status?: number; state?: string; error?: string }>) : []);
 const tabsList = computed<Array<{ index: number; title: string; url: string; active?: boolean }>>(() => Array.isArray(props.data.tabs) ? (props.data.tabs as Array<{ index: number; title: string; url: string; active?: boolean }>) : []);
-// query 动作（cr-1813）：matches 列表（tag / 文本 / rect / 可见·离屏·禁用·遮挡）
+// query 动作：matches 列表（tag / 文本 / rect / 可见·离屏·禁用·遮挡）
 interface QueryMatch { tag: string; text: string; rect?: { x: number; y: number; w: number; h: number }; inView?: boolean; visible?: boolean; disabled?: boolean; covered?: string | null }
 const queryMatches = computed<QueryMatch[]>(() => Array.isArray(props.data.matches) ? (props.data.matches as QueryMatch[]) : []);
 const queryTotal = computed(() => Number(props.data.total ?? queryMatches.value.length));
@@ -61,8 +61,8 @@ const singleType = computed<'screenshot' | 'page' | 'eval' | 'elements' | 'query
 });
 
 // ── action 元信息（icon = lucide 图标名，经 ui/Icon 渲染——不用符号文本） ──
-// 色板口径（cr-128）：本表是「动作类型分类色板」（每动作一色 = 类型标识，非状态语义），
-// 按 R1 例外保持独立色板——不把 --ok/--warn/--err 语义色拉进分类板；徽章形态归 kit
+// 色板口径：本表是「动作类型分类色板」（每动作一色 = 类型标识，非状态语义），
+// 保持独立色板——不把 --ok/--warn/--err 语义色拉进分类板；徽章形态归 kit
 // .ui-badge.tag，色相经 --tag-hue / --tag-hue-rgb 内联注入（tagHueRgb 派生）。
 const ACTION_META: Partial<Record<string, { icon: string; label: string; color: string }>> = {
   open: { icon: 'external-link', label: '打开', color: '#3b82f6' },
@@ -105,7 +105,7 @@ function isStepErr(item: any): boolean {
   return item.status === 'error' || item.result?.status === 'error';
 }
 
-/** 步骤摘要文本（结果字段为源——steps 回显不再带 params，cr-1813） */
+/** 步骤摘要文本（数据源为结果字段——steps 回显不带 params） */
 function stepSummary(item: any): string {
   if (isStepErr(item)) return String(item.message || item.result?.message || '执行失败');
   const r = item.result || {};
@@ -205,7 +205,7 @@ function toggleStep(i: number) {
   expandedSteps.value[i] = !expandedSteps.value[i];
 }
 
-// ── 截图预览（单动作 / 批量共用，cr-1813）：/api/workspace/file 加载 base64，按 relPath 记状态 ──
+// ── 截图预览（单动作 / 批量共用）：/api/workspace/file 加载 base64，按 relPath 记状态 ──
 interface ShotState { src?: string; loading?: boolean; error?: string }
 const shots = ref(new Map<string, ShotState>());
 const shot = computed(() => shots.value.get(relPath.value));
@@ -407,15 +407,13 @@ const displayUrl = computed(() => {
 .brw-error {
   color: var(--err); font-size: 12px; margin: 2px 0 6px;
   white-space: pre-wrap; word-break: break-word;
-  /* cr-131（P7）：legacy 别名 --color-error-rgb 归本源三元组（定义 = var(--err-rgb)，视觉零差）——
-     原保活引用退役，别名条目随死条剪除（css-color-tokens 测试③）；已删硬编码回退 231,76,60（R1 铁律不留 hex） */
+  /* 背景走 --err-rgb 三元组令牌（rgba 拼 alpha 需三元组；不留 hex 硬编码，css-color-tokens 测试③ 锁） */
   background: rgba(var(--err-rgb), 0.1); border-radius: 6px; padding: 6px 10px;
 }
 
 .brw-steps { display: flex; flex-direction: column; gap: 4px; }
 
-/* 步骤行 = 工具结果卡内的内容步骤区（保留盒装形态：R4 的「设置域清单行」口径，
-   见 cr-128 报告待裁决），色值全令牌化 */
+/* 步骤行 = 工具结果卡内的内容步骤区（保留盒装形态，色值全令牌化） */
 .brw-step {
   display: flex; align-items: flex-start; gap: 8px;
   padding: 5px 8px; border-radius: 6px;
@@ -425,10 +423,10 @@ const displayUrl = computed(() => {
 }
 .brw-step-err { border-color: rgba(var(--err-rgb), 0.4); background: rgba(var(--err-rgb), 0.05); }
 
-/* .brw-step-badge 自建徽章样式已退役（cr-128）：动作类型徽记归 kit .ui-badge.tag
-   （色相经 --tag-hue / --tag-hue-rgb 内联注入，形状与配色单源 badge.css） */
+/* 动作类型徽记用 kit .ui-badge.tag（色相经 --tag-hue / --tag-hue-rgb 内联注入，
+   形状与配色单源 badge.css） */
 .brw-step-no { font-size: 11px; color: var(--text-3); font-family: monospace; flex-shrink: 0; }
-/* 步骤状态字形（纯图形件、无文字）→ 状态档（cr-123 · 3.0 线；同 StatusDot 口径） */
+/* 步骤状态字形（纯图形件、无文字）→ 状态档（同 StatusDot 口径） */
 .brw-step-status { font-weight: 700; color: var(--ok-status); flex-shrink: 0; display: inline-flex; align-items: center; }
 .brw-step-status.st-err { color: var(--err-status); }
 
@@ -501,7 +499,7 @@ const displayUrl = computed(() => {
 /* ── 单动作：元素索引/日志/标签页 ── */
 .brw-elements { display: flex; flex-direction: column; gap: 6px; }
 .brw-logs { display: flex; flex-direction: column; gap: 6px; }
-/* 日志分栏页签已迁 kit Tabs line（cr-157） */
+/* 日志分栏页签用 kit Tabs line */
 .brw-log-list { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
 .brw-log-row { display: flex; gap: 6px; font-size: 11px; align-items: baseline; }
 .brw-log-level, .brw-log-status { flex-shrink: 0; font-family: monospace; color: var(--text-3); min-width: 34px; }
@@ -519,8 +517,7 @@ const displayUrl = computed(() => {
 .brw-tab-url { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── 单动作：其他 ── */
-/* .brw-badge / .brw-badge-icon / .brw-badge-ok 自建徽章样式已退役（cr-128）：
-   标签徽章归 kit .ui-badge 族（dim = 中性标签；ok = 完成态），模板 class 已切换 */
+/* 标签徽章用 kit .ui-badge 族（dim = 中性标签；ok = 完成态） */
 .brw-eval { display: flex; flex-direction: column; gap: 4px; }
 .brw-ok { padding: 2px 0; }
 </style>

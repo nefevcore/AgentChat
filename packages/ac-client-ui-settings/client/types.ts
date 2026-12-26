@@ -2,7 +2,7 @@
 // settings/types.ts —— 设置面板共享类型
 // ============================================================
 
-/** UI/Web 插件化共享契约（与 preview @agentchat/protocol 对齐；M22 后直连 preview 形状） */
+/** UI/Web 插件化共享契约（re-export 自 @agentchat/protocol） */
 export type {
   PluginPermission,
   PluginSource,
@@ -37,7 +37,7 @@ export interface FieldMeta {
   label: string;
   description?: string;
   type: 'text' | 'password' | 'number' | 'ratio' | 'checkbox' | 'select' | 'file' | 'textarea';
-  /** select 选项（group = 分组标题——kit Select 在组名变化处画组标题；icon = 品牌图标〔模型池引用，cr-1987〕） */
+  /** select 选项（group = 分组标题——kit Select 在组名变化处画组标题；icon = 品牌图标〔模型池引用〕） */
   options?: Array<{ label: string; value: string | number; group?: string; icon?: string; iconColor?: string; disabled?: boolean }>;
   min?: number;
   max?: number;

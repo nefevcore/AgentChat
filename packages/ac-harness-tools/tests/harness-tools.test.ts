@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 describe('ac-harness-tools run_harness', () => {
-  it('工具注册三轴：name/needPermission（discover 缺省可发现；requiredTags 随 cr-953 门禁退役）', async () => {
+  it('工具注册三轴：name/needPermission（discover 缺省可发现；无 requiredTags 门禁）', async () => {
     const ctx = await boot([[toolsRow, undefined], [convSettingsRow, {}], [harnessRow, {}]]);
     const def = ctx.tools.get('run_harness');
     expect(def).toBeDefined();
@@ -55,7 +55,7 @@ describe('ac-harness-tools run_harness', () => {
     const ctx = await boot([[toolsRow, undefined], [convSettingsRow, {}], [harnessRow, {}]]);
     const r1 = await exec(ctx, { name: 'run_harness', args: { harness: 'dsh', task: 'x' } });
     expect(r1.ok).toBe(false);
-    // cr-1819：harness 是 schema enum——执行入口形状校验先于工具体收敛
+    // harness 是 schema enum——执行入口形状校验先于工具体收敛
     expect(r1.error).toMatch(/不在合法值集|未知 harness/);
     const r2 = await exec(ctx, { name: 'run_harness', args: { harness: 'claude-code', task: '  ' } });
     expect(r2.ok).toBe(false);
@@ -84,7 +84,7 @@ describe('ac-harness-tools run_harness', () => {
     expect(r.output?.text).toContain('definitely-missing-cmd-xyz');
   });
 
-  it('cr-1094 harnessTier 整键退役：行不注册会话键、不依赖 conv-settings', async () => {
+  it('无会话开关：工具行不依赖 conv-settings，run_harness 照常注册', async () => {
     // 只装 tools + harness 行（无 conv-settings）——注入依赖已无 convSettings
     const ctx = await boot([[toolsRow, undefined], [harnessRow, {}]]);
     expect(ctx.get('convSettings', false)).toBeUndefined();
@@ -96,6 +96,6 @@ describe('ac-harness-tools run_harness', () => {
   // agent 维互斥与看门狗的 exec 层用例住 core 的 gateway.test.ts（argv 可控：node -e 慢命令）；
   // 续接凭据链同样锁在 core（gateway.test.ts：started 捕获回填；adapters.test.ts：claude 终态
   // 不带 runKey + codex accrue；sessions.test.ts：映射表语义）——行级 argv 由适配器拼装不可
-  // 注入（假 CLI 死路，本文件头注），故 L207 recordSession 接线靠类型与三段覆盖守护。
+  // 注入（假 CLI 死路，本文件头注），故 recordSession 接线靠类型与三段覆盖守护。
   // 真并发占线由集成档补（AGENTCHAT_HARNESS_E2E=1）。
 });

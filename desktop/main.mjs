@@ -9,8 +9,8 @@
 //   · 后端 = spawn(process.execPath, [agentchat.mjs, --port, N]) +
 //     ELECTRON_RUN_AS_NODE=1 —— 复用 Electron 自带 Node（≥20，满足
 //     engines），不引入第二条运行时；
-//   · 插件目录：bundle 同目录的 plugin-catalog.json 是生产源（0.8.1
-//     落地的构建期清单），壳层再用 AGENTCHAT_PLUGIN_MANIFEST 显式指路
+//   · 插件目录：bundle 同目录的 plugin-catalog.json 是生产源（构建期
+//     清单），壳层再用 AGENTCHAT_PLUGIN_MANIFEST 显式指路
 //     兜底——不复制也不绕开 npm 形态已验证的回退链；
 //   · 数据根 = Electron userData（显式 AGENTCHAT_DATA_ROOT；不设则
 //     bootstrap 会锚定"启动文件夹"，桌面形态下是安装目录甚至系统
@@ -46,7 +46,7 @@ const backendDir = app.isPackaged
 const backendEntry = path.join(backendDir, 'agentchat.mjs');
 const iconPath = path.join(import.meta.dirname, 'build', 'icon.png');
 
-// 数据根锚定：指针读取链（2026-09-16 存储管理裁决）
+// 数据根锚定：指针读取链
 //   env AGENTCHAT_DATA_ROOT（调试/CI 覆盖）
 //   > 注册表 HKCU\Software\AgentChat\DataRoot（预留：安装向导/企业部署写入面）
 //   > <appData>/AgentChat/data-root.txt（设置面板「存储管理」写入面）
@@ -124,8 +124,8 @@ function tailText() {
   return logTail.slice(-30).join('\n');
 }
 
-// ---- 进程级兜底（P2）：壳主进程的异步错误此前零防护——listen EACCES 一类
-// 错误经 EventEmitter throw 上炸 uncaughtException，Electron 默认弹
+// ---- 进程级兜底：壳主进程的异步错误（listen EACCES 一类）经 EventEmitter
+// throw 上炸 uncaughtException，Electron 默认弹
 // "A JavaScript error occurred in the main process" 后整壳退出。
 // 兜底策略 = 先留现场（落盘 backend.log + 尾队）再默认退出：壳职责薄
 // （spawn/窗口/托盘），吞异常续跑有状态损坏风险，关键失败路径已有 fatal()。
@@ -154,8 +154,8 @@ function spawnBackend(port) {
       AGENTCHAT_DATA_ROOT: dataRoot,
       AGENTCHAT_PLUGIN_MANIFEST: catalogManifest,
       AGENTCHAT_DESKTOP: '1',
-      // cr-702 发布链换轨：bundle 运行时资产锚（row-catalog/templates/plugins/
-      // webui 静态面/shell.mjs——见 apps/host/anchors.ts）
+      // bundle 运行时资产锚（row-catalog/templates/plugins/webui 静态面/
+      // shell.mjs——见 apps/host/anchors.ts）
       AGENTCHAT_HOME: backendDir,
       AGENTCHAT_VERSION_JSON: path.join(backendDir, 'version.json'),
     },
@@ -184,10 +184,9 @@ function spawnBackend(port) {
   return backend;
 }
 
-/** 杀后端进程树（cr-382 孤儿进程复盘建议 1）：无条件先 taskkill /F /T
- * （win32）——/T 连孙进程一起回收，不需要「先礼后兵」。旧实现
- * 「backend.kill() 后 3s 内退出即不再补刀」恰在最常见的优雅退出路径上
- * 跳过 reap，shell 工具孙进程原地成孤儿（postmortem §3B）。后端已退
+/** 杀后端进程树：无条件先 taskkill /F /T（win32）——/T 连孙进程一起回收，
+ * 不能靠「backend.kill() 后 3s 内未退出再补刀」：优雅退出路径本身就会
+ * 跳过 reap，shell 工具孙进程原地成孤儿。后端已退
  * （exitCode !== null）时树已无根，直接返回。 */
 function killBackendTree() {
   if (!backend || backend.exitCode !== null) return;
@@ -339,7 +338,7 @@ function createTray() {
 }
 
 // ------------------------------------------------------------
-// 更新面（2026-09-24 用户裁决：不做静默安装；静默预下载免打扰）：
+// 更新面（不做静默安装；静默预下载免打扰）：
 //   启动 15s 首查 + 每 4h 复查下载面 manifest.json——有新版即后台静默
 //   下载安装包（size + sha256 双校验，哈希以 gen-manifest 为准），下载
 //   完成不提醒；用户打开版本面板时经桥看到就绪态，点「安装」才拉起
@@ -349,7 +348,7 @@ function createTray() {
 //   本平台包 → 前端回落下载页外链（同旧版行为）。fail-soft：检查/
 //   下载失败静默留痕，绝不打断使用。
 //
-//   信任链（R-1，2026-10-01 审计）：manifest 与 sha256 同源同信道（同
+//   信任链：manifest 与 sha256 同源同信道（同
 //   一台 HTTP 服务器），MITM 换掉 manifest 即同时换掉哈希与版本号——
 //   校验只防传输损坏不防投毒。恢复哈希/字节分离：GitHub Releases 为
 //   独立信道的信任锚（发布流每次都经 Releases draft 中转，tag release
@@ -379,7 +378,7 @@ function cmpVersion(a, b) {
 }
 
 /**
- * 双源拉取校验（R-1）：主源 = 下载面 manifest（国内直连）；信任锚 =
+ * 双源拉取校验：主源 = 下载面 manifest（国内直连）；信任锚 =
  * GitHub Releases 最新 tag 资产 manifest.json（独立信道，发布流产物）。
  * 两源 releases[0].version 一致且每个文件 sha256/size 一致才放行——
  * MITM/服务器沦陷只改单侧时校验必失败。
@@ -523,7 +522,7 @@ async function cleanupUpdateFiles(keep) {
   try {
     for (const ent of await fs.promises.readdir(updatesDir)) {
       if (ent === 'update.json') continue;
-      // 保留在途 .part：跨重启续传（断点字节不再白下）
+      // 保留在途 .part：跨重启续传（断点字节不重下）
       if (typeof keep === 'string' && keep && (ent === keep || ent === `${keep}.part`)) continue;
       await fs.promises.rm(path.join(updatesDir, ent), { force: true, recursive: true });
     }
@@ -546,7 +545,7 @@ async function partBytes(partPath) {
 /**
  * 单次传输：从 .part 已有字节处续传（HTTP Range）→ { sha256, received, resumed }。
  * 传输中断（网络抖动/服务器提前断流）抛错给调用方，.part 保留供下次续传
- * ——这是「重试不再白下 90MB」的关键：sha256 无状态可恢复，续传时把已有
+ * ——这是「重试不白下 90MB」的关键：sha256 无状态可恢复，续传时把已有
  * 前缀重新并入累计哈希即可得到全量摘要。
  */
 async function transferToPart(partPath, expectedSize, url) {
@@ -605,7 +604,7 @@ async function transferToPart(partPath, expectedSize, url) {
 
 /**
  * 静默下载 + 双校验（size + sha256）。
- * 韧性（2026-09-24 用户裁决追加）：断点续传 + 指数退避重试——传输中断/不完整
+ * 韧性：断点续传 + 指数退避重试——传输中断/不完整
  * 保留 .part 续传，哈希不符（字节损坏）丢弃 .part 重下（坏前缀不可续传）。
  * 原子性：全程写 <file>.part，校验通过才 rename 为正式名——任何时刻进程被
  * 杀都不会留下「看似就绪实则半包」的文件。
@@ -733,7 +732,7 @@ function updateStatusJson() {
   out.error = st.error ?? null;
   if (st.status === 'failed') out.status = 'failed';
   else if (st.status === 'ready' && typeof st.fileName === 'string' && fs.existsSync(path.join(updatesDir, st.fileName))) {
-    // 就绪但已被更新版本取代 → 视作待重下（检查器会拉新版并清旧包）
+    // 就绪但 latest 更新 → 视作待重下（检查器会拉新版并清旧包）
     out.status = out.latest && cmpVersion(out.latest, String(st.version ?? '0.0.0')) > 0 ? 'idle' : 'ready';
   }
   return out;
@@ -761,7 +760,7 @@ async function launchInstaller(file) {
 }
 
 // ------------------------------------------------------------
-// 存储管理桥（P2：WebUI 设置面板「存储管理」的壳层半边）
+// 存储管理桥（WebUI 设置面板「存储管理」的壳层半边）
 //   独立回环 http server（pickedPort+1，WebUI 从 location.port 推导同源族）。
 //   GET  /desktop-bridge/storage       —— 当前数据根 + 占用统计
 //   POST /desktop-bridge/storage/pick  —— 原生目录选择对话框（Electron dialog）
@@ -830,8 +829,8 @@ async function setStorageRoot(newRoot, { migrate }) {
 
 // 桥 CORS：桥口与页面口不同源（3831 vs 3830），页面 fetch 桥是跨源请求——
 // 拦截有两层：① CSP connect-src（apps/ui/index.html 已放行 http://127.0.0.1:*，
-// 覆盖 pickedPort+1..+4 候选序列——2026-09-22 修复：此前只有 'self'，CSP 先于
-// CORS 拦死桥探活 → 存储管理节静默降级隐藏）；② 本处 CORS 头，无则浏览器拦死
+// 覆盖 pickedPort+1..+4 候选序列——CSP 先于 CORS 拦死桥探活 → 存储管理节
+// 静默降级隐藏）；② 本处 CORS 头，无则浏览器拦死
 // （probe 失败 → 存储节永远隐藏，即便端口没被占）。
 // 仅放行回环 Origin（与 ac-web-server checkRequestOrigin 同口径：局域网/外网一律拒）。
 function isLoopbackOrigin(origin) {
@@ -932,7 +931,7 @@ async function bridgeHandler(req, res, port) {
       res.end(body);
       return;
     }
-    // R-1 第三道：拉起前就地复核 sha256——ready 态是「下载完成时刻」的结论，
+    // 拉起前就地复核 sha256——ready 态是「下载完成时刻」的结论，
     // 到用户点安装可能隔数小时（暂存区在用户磁盘，但 state 文件与包文件可被
     // 同机恶意进程调换/损坏）；复核 state 记录的哈希与磁盘字节一致才放行。
     const file = path.join(updatesDir, st.fileName);
@@ -1062,8 +1061,8 @@ export { pickUpdateAsset, readUpdateState, updateStatusJson, cmpVersion, downloa
 export { updatesDir as __testUpdatesDir };
 /** 测试注入口：替代真实安装器拉起（避免测试态真起进程/弹挂载） */
 export function __testSetInstallLauncher(fn) { installLauncherOverride = fn; }
-/** 测试注入口：置 backend 句柄并触发 killBackendTree（cr-382 树杀回归——
- *  mock 掉 spawn 断言 taskkill /F /T 无条件发出，不再被优雅退出竞态跳过） */
+/** 测试注入口：置 backend 句柄并触发 killBackendTree（mock 掉 spawn 断言
+ *  taskkill /F /T 无条件发出，不被优雅退出竞态跳过） */
 export function __testKillBackendTree(fakeBackend) { backend = fakeBackend; killBackendTree(); }
 /** 测试注入口：重试退避延时（0 = 用例免等待） */
 export function __testSetRetryDelay(ms) { dlRetryDelayMs = ms; }

@@ -1,5 +1,5 @@
 // ============================================================
-// modelRefOptions.ts —— 声明字段 model 型的选项源插槽（cr-1987 2026-12-24）
+// modelRefOptions.ts —— 声明字段 model 型的选项源插槽
 //
 // 声明字段 type 'model'（辅助模型：自动标题等）的控件是按连接分组的池模型下拉，选项
 // 来自模型池——池知识住 llm-pool 域前端行，而依赖方向是 llm-pool → settings（poolApi

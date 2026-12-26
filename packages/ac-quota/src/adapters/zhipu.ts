@@ -2,12 +2,12 @@
 // ac-quota/src/adapters/zhipu.ts —— 智谱 GLM Coding Plan（BigModel / Z.AI）：订阅 5h / 周 / 月工具额度（kind=quota）
 //
 // GET <origin>/api/monitor/usage/quota/limit，头 authorization: <完整 API key>——⚠ 不加 Bearer
-// （格式 <id>.<secret>，与另两家不同；笔记 §3 实测）。响应 { code: 200, data: { level, limits[] } }。
+// （格式 <id>.<secret>，与另两家不同；见笔记 §3）。响应 { code: 200, data: { level, limits[] } }。
 // 按 type + unit + number 认窗口（不可用下标）：CREDIT_LIMIT / TOKENS_LIMIT × (unit 3, number 5)
 // = 5 小时 prompt 池；(unit 6, number 1) = 周 prompt 池（部分账号不返回）；TIME_LIMIT × (unit 5,
 // number 1) = 月工具 / MCP 额度。percentage = 已用百分比；nextResetTime 毫秒。limits 为空 =
-// 账号无 Coding Plan → unavailable（不是失败）。实测脚本 admin/scripts/zai-quota-check.cjs；
-// 来源 zai-org/zcode。cr-1957
+// 账号无 Coding Plan → unavailable（不是失败）。核验脚本 admin/scripts/zai-quota-check.cjs；
+// 来源 zai-org/zcode。
 // ============================================================
 import { getJson, isoFromMs, liveDoc, num, originOf, QuotaFetchError, round1 } from './shared.ts';
 import type { QuotaAdapter, QuotaDoc, QuotaFetchInput, QuotaWindow } from '../types.ts';

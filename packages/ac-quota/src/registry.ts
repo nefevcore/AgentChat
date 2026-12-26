@@ -1,8 +1,8 @@
 // ============================================================
 // ac-quota/src/registry.ts —— 提供商适配器注册表（连接 base_url 的 host → 适配器）
 //
-// 只认已实测的官方 host（admin 笔记标「未实测」的提供商 / 海外 host 不接——接了也无法
-// 验证）。新增提供商 = 加一个 QuotaAdapter 进 ADAPTERS，工具行零改动。cr-1957
+// 只认核实过的官方 host（海外 host 不接——接了也无法验证）。
+// 新增提供商 = 加一个 QuotaAdapter 进 ADAPTERS，工具行零改动。
 // ============================================================
 import { deepseek } from './adapters/deepseek.ts';
 import { minimax } from './adapters/minimax.ts';
