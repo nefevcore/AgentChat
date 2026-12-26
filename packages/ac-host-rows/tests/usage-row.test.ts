@@ -94,6 +94,23 @@ describe('宿主 usage 行（usage.report 服务帧受理面）', () => {
     }
   });
 
+  it('cr-2028：usage-step 的 prompt 透传——usage/reported usage-step 帧带 prompt、走势 pending 点带 prompt；无 prompt 的步不发帧', async () => {
+    const h = await boot();
+    try {
+      const seen: unknown[] = [];
+      h.ctx.on('usage/reported', (p: unknown) => { seen.push(p); });
+      await report(h.desk, { subject: 'usage-step', agent: 'alpha', conversationId: 'user~alpha', runId: 'run-live', step: 0, ts: 1000, hit: 600, miss: 100, prompt: 50_000 });
+      expect(seen).toEqual([{ subject: 'usage-step', conversationId: 'user~alpha', prompt: 50_000, ts: 1000 }]);
+      expect(h.ctx.usage.conversationTimeline('user~alpha')).toEqual([{ ts: 1000, hit: 600, miss: 100, prompt: 50_000, run: 0 }]);
+      // 旧壳 / 无计量步（无 prompt 键）：入账照旧，不发帧
+      await report(h.desk, { subject: 'usage-step', agent: 'alpha', conversationId: 'user~alpha', runId: 'run-live', step: 1, ts: 2000, hit: 600, miss: 100 });
+      expect(seen).toHaveLength(1);
+      expect(h.ctx.usage.conversationTimeline('user~alpha').map((p) => p.ts)).toEqual([1000, 2000]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('非法 payload fail-loud（handler 抛错——report 档 W/E 日志即丢，不炸通道）', async () => {
     const h = await boot();
     try {

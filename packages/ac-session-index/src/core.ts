@@ -816,9 +816,9 @@ export class SessionIndex {
   /** P+delta 锚面（cr-1194——TokenGauge idle 态外推数据源）：末次 run
    *  落账末端之后活跃代行的 est 合计。锚 = 末次 run 的账本末端时刻：
    *  P（末步 prompt）覆盖到该 run 最后一行入账为止，之后新落的行才该
-   *  入 delta。锚早于任一域最新代 compaction end_ts = 跨代断层（P 属旧代）
-   *  → null（调用方回落净估算，下轮 run 收束自然重锚）——取代 cr-1191
-   *  P/E 病理界。无带 run 的 records 行（从未跑过 run）= null。 */
+   *  入 delta。跨代断层 = 末次 run 的 LLM 首调不晚于任一域最新代 compaction
+   *  end_ts（P 属旧代）→ null（调用方回落净估算，下轮 run 收束自然重锚）——
+   *  取代 cr-1191 P/E 病理界。无带 run 的 records 行（从未跑过 run）= null。 */
   pdeltaAnchorOf(dataRoot: string, convId: string, opts: { refresh?: boolean } = {}): { anchorTs: number; estSince: number } | null {
     if (sessionDirs(dataRoot, convId).length === 0) return null;
     if (opts.refresh === false) {
@@ -838,13 +838,18 @@ export class SessionIndex {
         'ORDER BY ts_num DESC, seq DESC LIMIT 1',
     ).get(convId) as { run: string | null } | undefined;
     if (lastRun === undefined || lastRun.run === null) return null; // 无 run 行 = P 无依据
-    const anchorRow = this.stmt(
-      'SELECT MAX(ts_num) AS anchor FROM records WHERE conv = ? AND run = ?',
-    ).get(convId, lastRun.run) as { anchor: number | null };
-    const anchorTs = anchorRow.anchor;
+    const spanRow = this.stmt(
+      'SELECT MAX(ts_num) AS anchor, MIN(ts_num) AS start, ' +
+        "MIN(CASE WHEN type LIKE 'step/%' THEN ts_num END) AS firstStep FROM records WHERE conv = ? AND run = ?",
+    ).get(convId, lastRun.run) as { anchor: number | null; start: number | null; firstStep: number | null };
+    const anchorTs = spanRow.anchor;
     if (anchorTs === null) return null;
-    // 跨代守卫：锚早于任一域最新代 end_ts（含无 boundary 的滚事件代——
-    // cr-1192 小会话形态）即 P 属旧代，外推无意义
+    // 跨代守卫（cr-2028 按 run 的 LLM 首调判，不按末行判）：run 内上下文起步定形、
+    // 压缩点之后的剩余步骤仍跑全量（cr-1982 自主压缩落边界后 run 继续）——压缩
+    // 落在 run 内时末行已越过 end_ts 而末步 prompt 仍是旧代。首调时刻取首个
+    // step/* 行（入站行可能早于压缩点落账：整理轮排队形态下用户消息先到、run 后起），
+    // 无 step 行的 run 回落全行 MIN。含无 boundary 的滚事件代（cr-1192）。
+    const runStart = spanRow.firstStep ?? spanRow.start;
     const gens = this.stmt(
       'SELECT domain, MAX(generation) AS gen FROM compactions WHERE conv = ? GROUP BY domain',
     ).all(convId) as Array<{ domain: string; gen: number }>;
@@ -852,7 +857,7 @@ export class SessionIndex {
       const endTs = (this.stmt(
         'SELECT end_ts FROM compactions WHERE conv = ? AND domain = ? AND generation = ?',
       ).get(convId, g.domain, g.gen) as { end_ts: number | null }).end_ts;
-      if (endTs !== null && anchorTs <= endTs) return null;
+      if (endTs !== null && runStart !== null && runStart <= endTs) return null;
     }
     // delta = 锚后活跃代行 est 合计（est_tokens 白名单单源：机制行 NULL、
     // subcall 0、摘要行计入——cr-1190 Q2；NULL 行 SUM 自动跳过）

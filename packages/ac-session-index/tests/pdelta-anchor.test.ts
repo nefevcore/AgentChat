@@ -2,7 +2,8 @@
 // pdelta-anchor.test.ts —— P+delta 锚面（cr-1194）
 // 锚 = 末次 run 在 records 的末行时刻（纯 records 自足——journal_lines
 // 对多数会话不入账，不作判定依据）；delta = 活跃代 ts_num > 锚 的 est 合计；
-// 锚早于末代 compaction end_ts（跨代断层）= null。
+// 跨代断层 = null：末代 compaction end_ts 不早于末次 run 的 LLM 首调（cr-2028
+// 按首调判——run 内压缩时末行越界而末步 prompt 仍是旧代）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -92,6 +93,44 @@ describe('P+delta 锚面（cr-1194）', () => {
       expect(a!.anchorTs).toBe(T1 + 2000); // 末次 run=r2 的末行
       expect(a!.estSince).toBeGreaterThan(0);
       expect(a!.estSince).toBeLessThan(5);
+    } finally { idx.close(); }
+  });
+
+  it('run 内压缩（cr-1982 自主压缩）：压缩点落在末次 run 中段——末行晚于 end_ts 仍 null（run 内剩余步骤跑全量，末步 prompt 是旧代）', () => {
+    const uuid = 'pd-inrun';
+    const T0 = Date.parse('2026-11-21T12:00:00Z');
+    const DIGEST = T0 + 30_000;
+    writeLedger('alpha', uuid, [
+      { role: 'agent', agent_id: 'user', content: '压缩前入站', message_id: 'm1', run: 'r1', timestamp: T0 },
+      { type: 'step/content', run: 'r1', text: '压缩前步骤', timestamp: T0 + 10_000 },
+      { type: 'compaction', run: 'r1', boundarySeq: 2, timestamp: DIGEST },
+      { type: 'step/content', run: 'r1', text: '压缩点之后仍跑全量上下文的步骤', timestamp: DIGEST + 10_000 },
+      { role: 'agent', agent_id: 'alpha', content: '答', message_id: 'm2', run: 'r1', timestamp: DIGEST + 20_000 },
+    ]);
+    const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
+    try {
+      idx.refreshConversation(ROOT, uuid);
+      expect(idx.pdeltaAnchorOf(ROOT, uuid)).toBeNull();
+    } finally { idx.close(); }
+  });
+
+  it('入站行早于压缩点、run 的 LLM 首调晚于它（整理轮排队形态）→ 有效：首调已在新代', () => {
+    const uuid = 'pd-queued';
+    const T0 = Date.parse('2026-11-21T12:00:00Z');
+    const ARCH = T0 + 1000;
+    writeLedger('alpha', uuid, [
+      { role: 'agent', agent_id: 'user', content: '旧代入站', message_id: 'm0', run: 'r0', timestamp: T0 },
+      { type: 'compaction', run: 'r-arch', boundarySeq: 0, timestamp: ARCH },
+      { role: 'agent', agent_id: 'user', content: '整理轮期间先到的用户消息', message_id: 'm1', run: 'r2', timestamp: ARCH - 500 },
+      { type: 'step/content', run: 'r2', text: '压缩后才起跑的首步', timestamp: ARCH + 5000 },
+      { role: 'agent', agent_id: 'alpha', content: '答', message_id: 'm2', run: 'r2', timestamp: ARCH + 6000 },
+    ]);
+    const idx = new SessionIndex(path.join(ROOT, 'index', 'session-index.db'));
+    try {
+      idx.refreshConversation(ROOT, uuid);
+      const a = idx.pdeltaAnchorOf(ROOT, uuid);
+      expect(a).not.toBeNull();
+      expect(a!.anchorTs).toBe(ARCH + 6000);
     } finally { idx.close(); }
   });
 });

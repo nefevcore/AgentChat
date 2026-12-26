@@ -1248,8 +1248,8 @@ function registerRunsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
     }
     // P+delta 外推面（cr-1194）：P = usage 桶 lastContextPrompt（usage.prompt
     // 覆盖轨 = 末步 prompt，天然含 system/工具定义/模板/本 run 轨迹全部真实
-    // 开销）；锚/delta 由索引锚面给（跨代守卫在彼——锚早于末代 compaction
-    // 即 null）。P 无效（0/无计量）或锚面缺席 = pdelta 不出场，前端回落
+    // 开销）；锚/delta 由索引锚面给（跨代守卫在彼——末次 run 的 LLM 首调
+    // 不晚于末代 compaction 即 null，cr-2028）。P 无效（0/无计量）或锚面缺席 = pdelta 不出场，前端回落
     // 净估算（cr-1193 降级路径）。
     let pdelta: { prompt: number; estSince: number } | undefined;
     if (lastRunPrompt > 0) {

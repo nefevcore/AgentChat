@@ -245,8 +245,12 @@ export function makeUsageHostRow(options: UsageHostRowOptions): Plugin {
         const p = payload as UsageReportPayload | UsageStepPayload;
         if (svc === null) return; // 服务未就绪（理论上不可达——构造先于注册）
         // 步级缓存帧（cr-760）：pending 入账——运行中 run 的 KV 走势实时段
+        // prompt 透传（cr-2028）：壳信自 cr-761 带 prompt，reportStepPending 据它发
+        // usage/reported usage-step 帧 + 走势 pending 点带 prompt（cr-1838）。本受理面
+        // 此前按 cr-760 形态重建对象把它丢了（cr-1838 改动面漏此适配器）——帧从未
+        // 发出，前端 run 中读数只能回落走势末点 = 上一 run 末步（恒陈旧一轮）。
         if (p.subject === 'usage-step') {
-          svc.reportStepPending(p.conversationId, { ts: p.ts, hit: p.hit, miss: p.miss });
+          svc.reportStepPending(p.conversationId, { ts: p.ts, hit: p.hit, miss: p.miss, ...(p.prompt !== undefined ? { prompt: p.prompt } : {}) });
           return;
         }
         // 归档整理轮（壳 settleRun origin='archive' 随信）成因透传入账（cr-1751：
