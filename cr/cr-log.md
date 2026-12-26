@@ -2063,4 +2063,5 @@
 - 【cr-2042 2026-12-26 KV 走势弹窗 hover 弹层结构化：全量 / 命中（含率）/ 未命中分三行 + 时间行，kit Tooltip 增 #content 具名插槽（text 仍必填——驱动显隐与重定位）；间隔不足 1 分按秒显示】
 - 【cr-2043 2026-12-26 cr 工具 v3.4 提交三段式优化：投影 cr-commits.json 出库为本地缓存（gitignore + check 锁⑦ 禁入库）、台账提交定形攒批、commit subject 一行化；顺带 cr-1864 回流包源码】
 - 【cr-2044 2026-12-26 fix(webui): single 会话发言人身份打标回落 session uuid——agentKeyOf 未读帧登记的 streamAgent，同一 Agent 的轮被裂成两组（刷新无效、F5 才合）】
+- 【cr-2045 2026-12-26 cr 工具 v3.5 并行委派：commit 子命令（subject 自动拼 + pathspec 提交）+ skill 补「委派与并行」】
 
