@@ -7,7 +7,7 @@
 //   · 桥接词汇：帧 type = 事件名直转（机器可读事件目录即协议目录）；
 //     帧载荷 { args: [...] }（事件参数序同名目录，前端按目录解构）
 //   · 桥接策略（订阅清单/过滤/整形）住 ac-wire-format 的 createBridgeCatalog
-//     （cr-108 并源：remote-link 下行链路消费同一目录——两链不再各自持清单走散）；
+//     （remote-link 下行链路消费同一目录——两链共用一份清单，不各自漂移）；
 //     本行注入域判定（isGroupHint/isBackgroundSender/isArchiveReviewRun——
 //     域词汇住各域包，纯库零域依赖）
 //   · waterfall 事件（before-*/transform-*）绝不桥——拦截链不是广播面
@@ -16,13 +16,13 @@
 //   · 摘行即静默：桥接面消失，webServer 与事件源互不影响
 // ============================================================
 import type { Context } from '@agentchat/cordis';
-import { isArchiveReviewRun, isGroupHint } from 'ac-core-utils'; // 机制 run 标记（cr-318 下沉纯库）/ 群 hint 判定
+import { isArchiveReviewRun, isGroupHint } from 'ac-core-utils'; // 机制 run 标记 / 群 hint 判定
 import { isBackgroundSender } from 'ac-ws-protocol';
 import { LlmDeltaBatcher, LLM_DELTA_BATCH, createBridgeCatalog } from 'ac-wire-format';
 
 export const name = 'ac-ws-bridge';
 
-// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
+// ── 扩展自述（注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
 import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'ws-bridge',
@@ -53,8 +53,8 @@ export function apply(ctx: Context, options: WsBridgeRowOptions = {}) {
     ctx.webServer.broadcast(name, { args });
   };
 
-  // llm/delta 微批（cr-85）：30ms 窗口攒帧——帧量降一个数量级，慢消费端不再逐帧
-  // 摊发送开销（2026-09-05 OOM 事故的载荷放大类别从根上消除）。行卸载清空在途
+  // llm/delta 微批：30ms 窗口攒帧——帧量降一个数量级，慢消费端不逐帧
+  // 摊发送开销，避免载荷放大打爆内存。行卸载清空在途
   // 批（不丢帧）：disposer 经 ctx.effect 挂本行 fiber——注册即归属。
   const deltaBatcher = new LlmDeltaBatcher((args) => forward(LLM_DELTA_BATCH, [args]));
   ctx.effect(() => () => deltaBatcher.flushNow());
@@ -71,7 +71,7 @@ export function apply(ctx: Context, options: WsBridgeRowOptions = {}) {
 
   // delta 家族：start/end 边界直转（含批器清界），delta 本体进批器（投影在批器内）。
   // 三者各用目录原生 wire——边界帧形 [input, meta]，与 remote-link 下行同源同形
-  // （cr-402：曾统一借 llm/delta 项 3 参 wire，边界帧多出 null 中位、两链路帧形走散）
+  // （套 llm/delta 的 3 参 wire 会给边界帧多加中位 null、两链路帧形走散）
   const deltaWireOf = (name: string) => catalog.events.find((e) => e.name === name)?.wire;
   const startWire = deltaWireOf('llm/delta-start');
   const bodyWire = deltaWireOf('llm/delta');

@@ -1,16 +1,16 @@
 // ============================================================
 // ac-noise-transport —— Noise 协议 Kotlin 实现（XK / KK + AEAD 帧）
 //
-// packages/ac-noise-core/src/index.ts 的逐函数移植（M3.1）。实现纪律：
+// packages/ac-noise-core/src/index.ts 的逐函数移植。实现纪律：
 //   · 严格照 Noise spec rev34 消息模式表实现，不发明自有步骤；
 //   · DH 输出全零（低阶点）→ 立即终止（spec §7.1）；
 //   · x25519 / ChaCha20-Poly1305 / SHA-256 / HKDF 全部走 JDK 原语。
 //
 // 模式表（与 TS 蓝本一致；roomId 前缀 p/r 区分配对/重连）：
 //   XK: [e] [e,ee,s,es] [s,se]
-//   KK: [e,es,s,ss] [e,ee]（cr-64 真 KK——原精简版实为 NK，发起方静态
-//       私钥不参与任何 DH，知道 PC 公钥即可冒充已配对设备；s 段 + ss 把
-//       发起方身份搅进密钥链，responder 解出后与预置公钥比对）
+//   KK: [e,es,s,ss] [e,ee]（用 s 段 + ss 把发起方身份搅进密钥链：NK 下
+//       发起方静态私钥不参与任何 DH，知道 PC 公钥即可冒充已配对设备；
+//       responder 解出 s 后与预置公钥比对）
 // ============================================================
 package agentchat.noise
 
@@ -115,7 +115,7 @@ private val X25519_BASEPOINT = ByteArray(DH_LEN).also { it[0] = 9 }
  * 为什么要探测：JDK 与 Android（Conscrypt）的算法名注册集不同——
  *   · JDK 17：KeyPairGenerator("X25519") 可用；
  *   · Android API 28–32：**没有** X25519/XDH 的 KeyPairGenerator
- *     （实测 NoSuchAlgorithmException: X25519 KeyPairGenerator not available），
+ *     （抛 NoSuchAlgorithmException: X25519 KeyPairGenerator not available），
  *     但 KeyFactory/KeyAgreement("X25519") 自 API 28 起可用；
  *   · Android 13+：KeyPairGenerator 可用（名字视实现，故两个都试）。
  *
@@ -163,8 +163,8 @@ fun generateStaticIdentity(random: SecureRandom = SecureRandom()): StaticIdentit
  * DH(priv, pub) —— RFC 7748；全零输出（低阶点）抛错（spec §7.1）。
  *
  * 两条等价路径：平台 JCA（API 33+ Conscrypt / JDK——硬件加速）优先；
- * 探测不到（真机 Android API ≤ 32 实况：三算法名全无，BC 裁剪版亦无 XDH）
- * 落 X25519Pure 纯实现（M3 真机验证 §1.3 闪退修复）。向量测试锚定两路径一致。
+ * 探测不到（Android API ≤ 32：三算法名全无，BC 裁剪版亦无 XDH）
+ * 落 X25519Pure 纯实现。向量测试锚定两路径一致。
  */
 fun dh(priv: ByteArray, pub: ByteArray): ByteArray {
     val out = X25519Platform.keyAgreementAlgorithm?.let { kaAlg ->
@@ -419,7 +419,7 @@ class NoiseHandshake(
                     if (message.size - off < sLen) throw NoiseException("noise: truncated s")
                     rsSeen = ss.decryptAndHash(message.copyOfRange(off, off + sLen))
                     off += sLen
-                    // 显式身份校验（cr-64）：本端持已知对端静态公钥时，解出的 s 段不符即断
+                    // 显式身份校验：本端持已知对端静态公钥时，解出的 s 段不符即断
                     if (remoteStaticKnown != null && !rsSeen!!.contentEquals(remoteStaticKnown)) {
                         throw NoiseException("noise: remote static key mismatch")
                     }

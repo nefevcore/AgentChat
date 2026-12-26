@@ -1,9 +1,9 @@
 // ============================================================
-// packages/ac-todo/tests/todo.test.ts —— todo 工具验收
+// packages/ac-todo/tests/todo.test.ts —— todo 工具测试
 //
 // 后端行全链路（UI 行装配面见 ac-client-ui-todo/tests）：
 // · write 整表全量重写 / read 查看（经 ctx.tools.execute 真注册面）
-// · action 缺省推定（带 todos = write——程序化直传漏 action 实测高频）
+// · action 缺省推定（带 todos = write——程序化直传漏 action 高频）
 // · 桶隔离（conversationId ?? agentId——桶互不串扰）
 // · 域校验（非数组 / 空条目 / 非法 status / 上限 / 缺身份）
 // · agentStore 落盘形状；卸载级联回收工具
@@ -180,7 +180,7 @@ describe('todo 工具 · 域校验与边界', () => {
     expect(r.output?.todos?.[1]).toEqual({ content: '不再做', status: 'cancelled' });
   });
 
-  it('多项 in_progress 并行 → 接受（at-most-one 限制已随 cr-958 退役）', async () => {
+  it('多项 in_progress 并行 → 接受（无 at-most-one 限制）', async () => {
     const ctx = await boot();
     const r = await exec(ctx, { action: 'write', todos: [
       { content: '甲', status: 'in_progress' },

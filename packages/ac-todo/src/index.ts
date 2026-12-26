@@ -8,7 +8,7 @@
 // 状态到达模型的通道 = **消息面**（todo 工具调用与结果的历史行），
 // **不改写 system**——清单逐轮变化，system 注入会使 [system+tool
 // schema] 前缀每轮失效（KV cache 全 miss）；消息面追加只扩展前缀
-// 尾部（M21/D4 同口径，system 恒定）。需要状态对齐时模型经
+// 尾部（system 恒定）。需要状态对齐时模型经
 // todo(action="read") 主动读（跨 run 推进同口径——工具描述与 goal
 // 轮消息均引导 read，不注入清单快照）。
 //
@@ -22,7 +22,7 @@
 // 工具面（repo 惯例：单工具 + action 枚举）：
 //   todo(action=write/read) —— write 携带整表（todos 数组，空表 = 清单
 //   清空），read 查看当前清单。action 缺省按携带面推定：带 todos =
-//   write（程序化直传漏 action 是实测高频失误——execute 层兜底，
+//   write（程序化直传漏 action 是高频失误——execute 层兜底，
 //   schema required 拦不住不走 schema 门的调用）。
 // ============================================================
 import { Service, type Context } from '@agentchat/cordis';
@@ -63,7 +63,7 @@ function isTodoStatus(v: unknown): v is TodoStatus {
 }
 
 /**
- * 盘读投影（cr-824 读面搬迁批一）：entries/todo.json 原始形态 → 会话桶清单。
+ * 盘读投影：entries/todo.json 原始形态 → 会话桶清单。
  * 宿主读面（face-shell todo/get 盘直读）与壳内服务共用同一投影——单源禁漂移。
  * store 缺席/损坏（readEntry 语义）= 空表。
  */
@@ -115,7 +115,7 @@ export class TodosService extends Service {
   // 查询 / 写 API（域规则违反抛错——工具面由 ac-tools 收敛）
   // ============================================================
 
-  /** 当前清单（只读副本；无清单 = 空表）——投影单源 todoListOf（cr-824） */
+  /** 当前清单（只读副本；无清单 = 空表）——投影单源 todoListOf */
   list(agentId: string, key: string): TodoItem[] {
     this.assertKey(agentId, key);
     return todoListOf(this.loadStore(agentId), key);
@@ -180,11 +180,11 @@ export const extension: ExtensionMeta = {
 export function apply(ctx: Context) {
   // 服务直接挂本行 fiber（durable-interaction 形态）：service + 工具注册
   // 同 fiber 归属，摘行整体回收。前端半边 = ac-client-ui-todo 独立 UI 行
-  //（M27.1，D19 改裁：前端插件一律 ac-client-ui-* 包——本行回归纯后端）
+  //（前端插件一律 ac-client-ui-* 包——本行纯后端）
   const service = new TodosService(ctx);
 
-  // ---- GUIDELINES_TODO 段（cr-881，自 ac-system-prompt 指引拆分——goal/todo
-  //      各教各的）；门控 = todo 在场 ----
+  // ---- GUIDELINES_TODO 段（goal/todo 各教各的）；
+  //      门控 = todo 在场 ----
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_TODO',
     text: (request) => {
@@ -194,7 +194,7 @@ export function apply(ctx: Context) {
     },
   }, 'ac-todo');
 
-  // infra 标签（2026-09-16 全量标签化）：任务追踪属会话基础设施
+  // infra 标签：任务追踪属会话基础设施
   ctx.tools.register({
     name: 'todo',
     summary: '管理工作清单：write 整表全量重写（替换旧表；空数组 = 清空）、read 查看；条目状态随做随更',

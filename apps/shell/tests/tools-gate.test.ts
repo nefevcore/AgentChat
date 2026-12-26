@@ -1,7 +1,7 @@
 // ============================================================
-// M8.6 tools 授权门验收（cr-527——A14 落地）
+// tools 授权门：门随行集含 tools 即装配（per-run 现算投影 + 工具 waterfall 硬闸）。
 //
-// 验收面：门真装配（行集含 tools 即得）；MCP 服务器资产硬闸——
+// 门语义：
 //   · fail-closed：投影空（无 auth）→ MCP 工具执行被拒，非 MCP 照常；
 //   · 放行线：per-agent grants [{mcp}] → 该服务器工具可执行；
 //   · 每 run 前重读：吊销后经 loop/before-run 边界生效（最终一致）；
@@ -47,8 +47,7 @@ const ECHO: McpToolDef = {
 
 /** 装配带 mcp 行 + 假服务器 alpha 的壳，注册假 MCP 工具 */
 async function bootWithMcp(agentId: string, writeAuth?: (root: string) => void) {
-  // v3 播种（cr-1022 批3）：正清单定义拷贝——mcp/math 点名才装
-  //（骨架行恒装不进 rows；旧「基础集恒并 mcp」语义随正清单退役）
+  // 正清单定义拷贝——mcp/math 点名才装（骨架行恒装，不进 rows）
   fs.copyFileSync(CATALOG, path.join(ROOT, 'row-catalog.json'));
   writeAgentConfig(ROOT, { id: agentId, model: 'mock', rows: ['mcp', 'math'] });
   writeAuth?.(ROOT);
@@ -75,7 +74,7 @@ async function runBoundary(ctx: Context): Promise<void> {
     async () => ({ finish: 'completed' }) as never);
 }
 
-describe('M8.6 tools 授权门（A14：投影 per-run 现算 + 工具 waterfall 硬闸）', () => {
+describe('tools 授权门（投影 per-run 现算 + 工具 waterfall 硬闸）', () => {
   it('fail-closed：无授权 → MCP 工具被拒，非 MCP 工具照常（装了即可见）', async () => {
     const { boot, mcp, tools } = await bootWithMcp('anon');
     try {

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-executor-core/src/index.ts —— 执行者角色库纯库（cr-1968 2026-12-23）
+// ac-executor-core/src/index.ts —— 执行者角色库纯库
 //
 // 角色模板 = files/<agentId>/executors/<name>.md：YAML frontmatter（name /
 // description / tools? / model? / skills?）+ 正文（system prompt）。解析 /
@@ -32,7 +32,7 @@ export interface ExecutorManifest {
   description: string;
   tools?: string[] | ExecutorToolSpec;
   model?: string;
-  /** 本期只存不用（cr-1968 范围外：skills 预载） */
+  /** 只存不用：skills 预载不在本库职责范围 */
   skills?: string[];
   /** 正文 = 子 Agent 的 system prompt */
   system: string;
@@ -206,7 +206,7 @@ export function discoverExecutors(dir: string): ExecutorDiscovery {
 }
 
 /** 目录指纹（sha256 前 16 hex）= 注入块本身的指纹：清单行变（增删 / 改名 / 改首行描述 / 换目录）才变——
- *  正文与 description 非首行不进清单，改了不触发重注（正文只在 spawn 时读文件；cr-1968 L1 验收）。
+ *  正文与 description 非首行不进清单，改了不触发重注（正文只在 spawn 时读文件）。
  *  空清单 = 空串（无角色不注入，调用方先判空） */
 export function executorsFingerprint(block: string): string {
   return hash16(block);

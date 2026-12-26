@@ -1,6 +1,6 @@
 // ============================================================
 // ac-mcp-core/tests/mcp-core.test.ts —— 纯函数 + SDK 包装（假 loader）
-// （describeError 住 ac-error-core，测试随实现归位——此处不重复覆盖）
+// （describeError 住 ac-error-core，测试同在该包——此处不重复覆盖）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -192,7 +192,7 @@ describe('SdkConnection（注入假 loader）', () => {
     expect(conn.connected).toBe(false);
   });
 
-  it('listChanged 通知面（cr-1122）：构造透传 listChanged.tools（autoRefresh=false）→ 通知到达 handler；退订即静默', async () => {
+  it('listChanged 通知面：构造透传 listChanged.tools（autoRefresh=false）→ 通知到达 handler；退订即静默', async () => {
     let clientOptions: { listChanged?: { tools?: { autoRefresh?: boolean; onChanged: (...a: unknown[]) => void } } } | undefined;
     const sdk: McpSdk = {
       Client: class {

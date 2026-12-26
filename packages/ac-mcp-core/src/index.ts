@@ -1,10 +1,8 @@
 // ============================================================
-// ac-mcp-core/src/index.ts —— MCP 客户端纯库（M14）
-//
-// src agent-mcp 的 mcp.ts 平移重构（零 cordis 依赖；协议实现住纯库、
-// 注册中心/装配住 ac-mcp 行——"协议实现/重算法 → 纯库包"）：
+// ac-mcp-core/src/index.ts —— MCP 客户端纯库（零 cordis 依赖；协议实现
+// 住纯库、注册中心/装配住 ac-mcp 行——"协议实现/重算法 → 纯库包"）：
 //   · McpConnection       连接抽象（connect/listTools/callTool/close +
-//     可选 onToolsListChanged 通知订阅——cr-1122 接 notifications/tools/
+//     可选 onToolsListChanged 通知订阅——接 notifications/tools/
 //     list_changed，SDK ClientOptions.listChanged 面承载：能力门控 +
 //     300ms debounce 内建，autoRefresh=false 重发现由消费方对账链主导）
 //   · createSdkConnection 官方 SDK 包装（HTTP[StreamableHTTP] /
@@ -77,9 +75,8 @@ export interface McpConnection {
 // 纯工具函数
 // ============================================================
 
-// describeError 实现 2026-09-05 迁至 ac-error-core 纯库（ac-llm 瞬时
-// 网络错误重试与 ac-agent-loop 收束诊断共享同源判定）；本包内部消费
-// （下方连接/调用失败诊断）
+// describeError 实现住 ac-error-core 纯库（ac-llm 瞬时网络错误重试与
+// ac-agent-loop 收束诊断共享同源判定）；本包内部消费（下方连接/调用失败诊断）
 import { describeError } from 'ac-error-core';
 
 /** stdio env 的 ${VAR} 展开（缺失变量展开为空串） */
@@ -202,9 +199,8 @@ export class SdkConnection implements McpConnection {
   private async doConnect(): Promise<void> {
     try {
       const { Client } = await this.loadSdk();
-      // cr-1122：listChanged 通知面（SDK 在 initialize 后按服务器能力门控装配
-      // handler，内建 300ms debounce；autoRefresh=false——SDK 只报事件不刷表，
-      // 重发现由消费方对账链主导）
+      // listChanged 通知面（SDK 门控装配 + 300ms debounce 内建；
+      // autoRefresh=false——SDK 只报事件不刷表，重发现由消费方对账链主导）
       this.client = new Client({ name: 'AgentChat', version: '1.0.0' }, {
         listChanged: { tools: { autoRefresh: false, onChanged: () => this.toolsListChangedHandler?.() } },
       });

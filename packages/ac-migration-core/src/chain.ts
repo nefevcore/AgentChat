@@ -1,7 +1,7 @@
 // ============================================================
-// chain.ts —— 迁移链核心（cr-1036 / docs/design/assembly/migration-chain-completeness.md）
+// chain.ts —— 迁移链核心（正本：docs/design/assembly/migration-chain-completeness.md）
 //
-// 版本化持久形态的换轨器统一组织：每个形态注册一条链
+// 版本化持久形态的换档链统一组织：每个形态注册一条链
 //   edges: { from, to, migrate }[]
 // 新增换档 = 注册新边（一次性 migrate 脚本禁令）；完备性由校验器静态
 // 保证——注册时即红，不待运行。DSH CompiledSessionFormatChain 先例的
@@ -13,8 +13,8 @@
 //   3. 链完整：v0..current 每环都在，缺环 fail-loud 列名；
 //   4. 未来拒绝：输入版本 > current → 显式报错，绝不静默降级读。
 //
-// 纯函数：无身份、无 fs、零 cordis 依赖。migrate 边为纯函数（旧形态值
-// → 新形态值），不可迁显式抛错报告（纯库不猜降级语义，调用方决定）。
+// 纯函数：无身份、无 fs、零 cordis 依赖。migrate 边为纯函数（版本 from
+// 的形态值 → 版本 to 的形态值），不可迁显式抛错报告（纯库不猜降级语义，调用方决定）。
 // ============================================================
 
 /** 迁移边（一条 = 一次换档）：from → to 逐边应用纯函数 */
@@ -23,7 +23,7 @@ export interface MigrationEdge<T> {
   from: number;
   /** 目标版本（断言 1：恒 = from + 1） */
   to: number;
-  /** 换档函数（旧形态值 → 新形态值——可判定无损，或显式抛错报告不可迁） */
+  /** 换档函数（版本 from 的形态值 → 版本 to 的形态值——可判定无损，或显式抛错报告不可迁） */
   migrate: (value: T) => T;
 }
 
@@ -112,7 +112,7 @@ export function assertChainIntegrity<T>(form: string, chain: MigrationEdge<T>[])
 // —— 执行语义 ——
 
 /** 现算剩余边序列（storedVersion → current 的逐边计划，按 from 升序）。
- * 断言 4 前置：storedVersion > current = 未来版本（新数据旧代码），显式
+ * 断言 4 前置：storedVersion > current = 未来版本（由更新版本的代码写出），显式
  * 抛错拒绝降级读；链不完备同样抛（运行时兜底——与注册时即红双保险）。 */
 export function planChain<T>(
   chain: MigrationEdge<T>[],

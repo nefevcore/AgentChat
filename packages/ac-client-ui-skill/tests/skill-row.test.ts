@@ -1,6 +1,5 @@
 // ============================================================
-// ac-client-ui-skill/tests/skill-row.test.ts —— 前端行验收
-//（M28 P1 §4.1：数据面行——boot graph 声明 + 卸载级联回收 + 纯函数）
+// ac-client-ui-skill/tests/skill-row.test.ts —— 前端行与 skillsApi 数据面测试
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
@@ -11,7 +10,7 @@ async function loadRow(ctx: Context): Promise<Fiber> {
   return plug(row, undefined);
 }
 
-describe('M28 P1 · ac-client-ui-skill 宿主半边（零功能行——cr-1117：装载/卸载零副作用 + extension 形状）', () => {
+describe('ac-client-ui-skill 宿主半边（零功能行：装载/卸载零副作用 + extension 形状）', () => {
   it('行装载/卸载零副作用（apply 空实现，无宿主面注册）', async () => {
     const ctx = new Context();
     const fiber = await loadRow(ctx);
@@ -25,7 +24,7 @@ describe('M28 P1 · ac-client-ui-skill 宿主半边（零功能行——cr-1117�
   });
 });
 
-describe('M28 P1 · skillsApi 数据面', () => {
+describe('skillsApi 数据面', () => {
   it('fetchSkills：RPC 失败（后端行摘除）→ null（技能区静默隐藏，不抛）', async () => {
     const { fetchSkills } = await import('../client/skillsApi.ts');
     const badRpc = {

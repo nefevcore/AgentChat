@@ -1,5 +1,5 @@
 // ============================================================
-// chain.test.ts —— 迁移链核心单测（cr-1036 批1 / migration-chain-completeness.md §五）
+// chain.test.ts —— 迁移链核心单测（正本：docs/design/assembly/migration-chain-completeness.md §五）
 //
 // 锁定四断言 + 执行语义：
 //   1. 严格相邻：to === from + 1（跳版/负数/非整数 = 红）；
@@ -72,7 +72,7 @@ describe('断言 3：链完整（缺环 fail-loud）', () => {
 });
 
 describe('断言 4：未来拒绝（stored > current 显式抛错）', () => {
-  it('stored 超前 = 抛错并明示新数据旧代码', () => {
+  it('stored 超前 = 抛错并明示未来版本拒绝降级读', () => {
     expect(() => planChain([edge(0)], 2)).toThrow(/未来版本拒绝降级读.*current v1/);
   });
 

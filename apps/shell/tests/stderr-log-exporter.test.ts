@@ -1,5 +1,5 @@
 // ============================================================
-// cr-1941：壳侧 logger warn / error 落 stderr 诊断面（宿主捕获进 shell-<agent>.log）
+// 壳侧 logger warn / error 落 stderr 诊断面（宿主捕获进 shell-<agent>.log）
 // ============================================================
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Context } from '@agentchat/cordis';
@@ -7,8 +7,8 @@ import { installStderrLogExporter } from '../boot.ts';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe('cr-1941 壳侧 logger → stderr', () => {
-  it('warn / error 写 stderr（[shell] 前缀 + 级别 + logger 名 + 原文）；info / debug 不写；dispose 后不再写', () => {
+describe('壳侧 logger → stderr', () => {
+  it('warn / error 写 stderr（[shell] 前缀 + 级别 + logger 名 + 原文）；info / debug 不写；dispose 后不写', () => {
     const ctx = new Context();
     const dispose = installStderrLogExporter(ctx);
     const writes: string[] = [];
