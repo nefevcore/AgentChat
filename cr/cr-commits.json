@@ -1,6 +1,6 @@
 {
- "scannedHead": "faf854de91930d1f777df4c3933352c033a65bba",
- "generatedAt": "2026-12-26T06:46:35.052Z",
+ "scannedHead": "288a3c345925b6c41ba0e1ca45aea01ed97c9407",
+ "generatedAt": "2026-12-26T11:30:23.591Z",
  "_comment": "生成物：node cr/cr-git.mjs sync——禁手改（cr-984）",
  "entries": {
   "1": [
@@ -15689,6 +15689,11 @@
     "sha": "2eade22b976fe7e17a619df3b618e6335efc369a",
     "date": "2026-12-26",
     "subject": "docs(prompt): cr-2036 GUIDELINES_FS 补图片内嵌展示规则（自 ac-artifacts 归位，cr-2030 用户裁决只保留这一句；<file> 入口句改行内代码）"
+   },
+   {
+    "sha": "960daa794327ad28e2a010e0306b02ca49d36213",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2036..cr-2037）"
    }
   ],
   "2037": [
@@ -15701,6 +15706,49 @@
     "sha": "0246f0bf5c1040ed1d3a515f74965ce9496cfb58",
     "date": "2026-12-26",
     "subject": "fix(browser): cr-2037 收编 about:blank 起始页为预备页——doBoot 末 setAutoAttach 包进自建窗口期（既有 page 的会话先进 deferred），自己拉起的浏览器认出起始页（page / about:blank / 无 opener）按自建页同款视口附着、登记 createdTargets + spare，首个 openPage 消费它而非再 createTarget（login 窗口不再多一个空白页签，headless 少一个渲染进程）；reuse / endpoint 不收编，附着失败良定义降级；launch 缺省 args 增 --test-type（「不受支持的命令行标志 --no-sandbox」信息栏只挂起始页，实测吃掉 47px 视口高度）；集成 / 单测行为锁 + 设计文档 §3.3 增行。详情 cr/logs/cr-2037.md"
+   },
+   {
+    "sha": "960daa794327ad28e2a010e0306b02ca49d36213",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 投影同步（cr-commits.json 覆盖 cr-2036..cr-2037）"
+   }
+  ],
+  "2038": [
+   {
+    "sha": "288a3c345925b6c41ba0e1ca45aea01ed97c9407",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2038..cr-2041"
+   },
+   {
+    "sha": "13ff9d79f8d1e1003c7ff2a29544fed22c76b962",
+    "date": "2026-12-26",
+    "subject": "feat(prompt): cr-2038 · cr-2039 · cr-2041 审批档位环境事实段 + 前缀快照对账改序——GUIDELINES_SANDBOX@305 成段（沙箱与审批两轴事实）→ 改 ENV_APPROVAL@215 环境事实段（首句「本会话生效 <档位>（裁决层）」，档位 / 归因走门同一裁决链 onAskOf、可达按会话级 humanReachOf 分三叉，路径轴事实只在 fs/shell 工具在场时给；门控改「面内有受门管辖的工具」；快照求值请求补 sessionOrigin——子任务 / 入向臂不再按标准链算错）→ 物化前先跑 section prepares（driveRun / 预览：此前首 run 冻结契约缓存旧面、对账在 run() 内换面、下一 run ③ 自愈 = 压缩轮冷前缀；同代代码内也发生），①/③ 落日志带 trigger 与逐键漂移短哈希（driftedKeysOf）。面板段名「审批档位」；设计档 decentralization-plan §3 / run-level-slots §5.1 补记。详情 cr/logs/cr-2038.md、cr-2039.md、cr-2041.md"
+   }
+  ],
+  "2039": [
+   {
+    "sha": "13ff9d79f8d1e1003c7ff2a29544fed22c76b962",
+    "date": "2026-12-26",
+    "subject": "feat(prompt): cr-2038 · cr-2039 · cr-2041 审批档位环境事实段 + 前缀快照对账改序——GUIDELINES_SANDBOX@305 成段（沙箱与审批两轴事实）→ 改 ENV_APPROVAL@215 环境事实段（首句「本会话生效 <档位>（裁决层）」，档位 / 归因走门同一裁决链 onAskOf、可达按会话级 humanReachOf 分三叉，路径轴事实只在 fs/shell 工具在场时给；门控改「面内有受门管辖的工具」；快照求值请求补 sessionOrigin——子任务 / 入向臂不再按标准链算错）→ 物化前先跑 section prepares（driveRun / 预览：此前首 run 冻结契约缓存旧面、对账在 run() 内换面、下一 run ③ 自愈 = 压缩轮冷前缀；同代代码内也发生），①/③ 落日志带 trigger 与逐键漂移短哈希（driftedKeysOf）。面板段名「审批档位」；设计档 decentralization-plan §3 / run-level-slots §5.1 补记。详情 cr/logs/cr-2038.md、cr-2039.md、cr-2041.md"
+   }
+  ],
+  "2040": [
+   {
+    "sha": "ec4dad3c8bba2b55921fa8ff6c0980fe98f29ec1",
+    "date": "2026-12-26",
+    "subject": "feat(llm): cr-2040 连接池条目增运营者说明 description——desiredProviders 解析进 Desired → metaOf 透传 LlmRegisterMeta.description（未写回落机械描述；纯观测字段：全量签名含、意图签名不含，改说明走 replaceMeta 不重挂）→ list_models 以 connections 透出给 Agent（来源 / 定位 / 适用场景与禁忌，避免辅助小模型被用在关键任务）；池表单「说明」textarea + 列表第三行展示；设计文档 §⑥。详情 cr/logs/cr-2040.md"
+   }
+  ],
+  "2041": [
+   {
+    "sha": "288a3c345925b6c41ba0e1ca45aea01ed97c9407",
+    "date": "2026-12-26",
+    "subject": "chore(cr): 台账 cr-2038..cr-2041"
+   },
+   {
+    "sha": "13ff9d79f8d1e1003c7ff2a29544fed22c76b962",
+    "date": "2026-12-26",
+    "subject": "feat(prompt): cr-2038 · cr-2039 · cr-2041 审批档位环境事实段 + 前缀快照对账改序——GUIDELINES_SANDBOX@305 成段（沙箱与审批两轴事实）→ 改 ENV_APPROVAL@215 环境事实段（首句「本会话生效 <档位>（裁决层）」，档位 / 归因走门同一裁决链 onAskOf、可达按会话级 humanReachOf 分三叉，路径轴事实只在 fs/shell 工具在场时给；门控改「面内有受门管辖的工具」；快照求值请求补 sessionOrigin——子任务 / 入向臂不再按标准链算错）→ 物化前先跑 section prepares（driveRun / 预览：此前首 run 冻结契约缓存旧面、对账在 run() 内换面、下一 run ③ 自愈 = 压缩轮冷前缀；同代代码内也发生），①/③ 落日志带 trigger 与逐键漂移短哈希（driftedKeysOf）。面板段名「审批档位」；设计档 decentralization-plan §3 / run-level-slots §5.1 补记。详情 cr/logs/cr-2038.md、cr-2039.md、cr-2041.md"
    }
   ]
  }
