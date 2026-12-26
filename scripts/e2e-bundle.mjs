@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/e2e-bundle.mjs —— 发布产物全链 e2e（cr-703 followups 1.2）
+// scripts/e2e-bundle.mjs —— 发布产物全链 e2e
 //
 // 与 build-bundle 后的静态冒烟（HTTP 200 / 通道播种）互补，本脚本锁**双入口
 // spawn 链**：从 dist/agentchat.mjs 起 true 宿主 → WS RPC 建/选 Agent → user

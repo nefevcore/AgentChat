@@ -1,9 +1,7 @@
 // ============================================================
-// types.ts —— 事件源适配器契约（cr-1607 2026-12-05 任务账 B7）
+// types.ts —— 事件源适配器契约
 //
-// 设计：docs/design/platform/superagent-tickets-plan.md §四 B7 / §六 B7；
-//       inbound-channel-plan.md §3（适配器是数据不是行）/ §4.1（ChannelAdapter 契约）；
-//       dispatch-session-contract.md §四（无用户身份的事件源 channel 只给 channelId，如 git）。
+// 设计正本：docs/design/platform/superagent-tickets-plan.md
 //
 // 事件源与 IM 的形态差异只有一处：**拉取式**。IM 适配器由平台推送消息（WS /
 // webhook），事件源适配器按周期向 provider 要一批事件，provider 同时交出
@@ -15,9 +13,9 @@ import type { InboundAttachment } from 'ac-inbound-core';
 
 /**
  * 事件作者类型（与 ac-inbound-core `InboundAuthor` 同词形）。
- * 事件源**恒为无人触发**（架构档 §三）：平台能明确指认人为作者时（code hosting
+ * 事件源**恒为无人触发**：平台能明确指认人为作者时（code hosting
  * 的 push / PR / issue 事件）才映射 'human'，其余（CI 系统事件 / bot 触发）映射
- * 'bot'——行侧强度 Gate 对 bot 只登记 observed 票、不起判定 run（cr-1601）。
+ * 'bot'——行侧强度 Gate 对 bot 只登记 observed 票、不起判定 run。
  */
 export type EventAuthorType = 'human' | 'bot';
 
@@ -52,7 +50,7 @@ export interface SourceEvent {
   actor?: EventActor;
   /**
    * 结构化关联键（PR / issue / 会话 id）→ `InboundMessage.thread`：
-   * 同键的后续事件命中已有票即直通续投、不再起判定 run（架构档 G3 / cr-1602）。
+   * 同键的后续事件命中已有票即直通续投、不再起判定 run。
    */
   thread?: string;
   /** 事件详情页（URL——正文末尾附一行，判定者 / 回程可引用） */

@@ -1,22 +1,20 @@
 // ============================================================
 // ac-timer-core —— 定时算法纯库（零 cordis 依赖）
 //
-// cr-1164 timer v3 换轨（哑触发层，取代 cr-1147 探测循环）：触发器是
-// 数据不是代码——when[]（OR 语义触发词汇）+ gates[]（AND 时间门）+
-// until / missed / jitter 声明式词汇，本库承载：
+// 触发器是数据不是代码——when[]（OR 语义触发词汇）+ gates[]（AND 时间门）+
+// until / missed / jitter 声明式词汇。本库承载：
 //   · 条目契约 —— TimerEntry（entries/timer.json v3 形态）+
 //     validateTimerEntries（set 时静态校验单源）
 //   · 推导纯函数 —— nextGridMs / lastDueMs（owner 时区墙钟网格，
 //     base 三形态 wall / anchor / after-last）、gatesPass、previewFires
 //   · match v1 算子 —— eq/ne/gt/lt/in/contains 单层字段（源触发配套）
-//   · 迁移编译器 —— migrateLegacyEntry（旧 5 模式 → v3，§八映射表）
+//   · 迁移编译器 —— migrateLegacyEntry（旧 5 模式 → v3）
 //   · 留存内核 —— parseInterval / createHolidayResolver / localISO /
 //     时区墙上时钟算术（zonedParts / zonedWallToUtc）
-// v2 脚本面（TimerCheckFn 族 / compileEntry / inspectVerdict）随换轨
-// 退役——timer 无代码执行面。
+// timer 无代码执行面。
 // ============================================================
 import * as lunar from 'chinese-lunar';
-import { DEFAULT_TZ, resolveTimezone } from 'ac-core-utils'; // 缺省时区单源（cr-1053）
+import { DEFAULT_TZ, resolveTimezone } from 'ac-core-utils'; // 缺省时区单源
 
 // ============================================================
 // 条目契约（timer.json v3：整表 { version: 3, entries: [...] }）
@@ -44,7 +42,7 @@ export interface WeeklyTrigger {
 }
 
 /**
- * every 的 base 三形态（cr-1161 三裁决：统一形状、不开放——v1 仅 every 消费）：
+ * every 的 base 三形态（统一形状、不开放——v1 仅 every 消费）：
  *   'wall'（缺省）——当日 00:00 起的墙钟网格（cron 心智）
  *   { at: 'HH:mm' } 或 ISO 串——显式锚（最近锚日起的网格）
  *   'after-last'——链式：max(lastFired, armedAt) + iv（v2 delay 语义）
@@ -68,7 +66,7 @@ export interface MatchCond {
   value: unknown;
 }
 
-/** 源事件触发（事件驱动，无时刻；采集层 = source 行，cr-1161 再下一步批） */
+/** 源事件触发（事件驱动，无时刻；采集层 = source 行） */
 export interface SourceTrigger {
   kind: 'source';
   source: string;
@@ -87,9 +85,8 @@ export type TimerGate = { kind: 'workday' } | { kind: 'holiday' } | { kind: 'hou
 /** 终结条件（count 按投递次数记账） */
 export type TimerUntil = { count: number } | { date: string };
 
-/** 投递面（宿主安全面持有）：唤醒文本 + 可选落点会话。cr-1861：task（机制
- *  任务 archive-all / backup-all）/ target（全局扇出）/ to·channel（reception
- *  落点，cr-1604）随全局定时任务退役——条目恒归属 Agent，唤醒恒投 Agent 会话 */
+/** 投递面（宿主安全面持有）：唤醒文本 + 可选落点会话。条目恒归属 Agent，
+ *  唤醒恒投 Agent 会话 */
 export interface TimerAction {
   text: string;
   conversationId?: string;
@@ -105,7 +102,7 @@ export interface TimerEntry {
   until?: TimerUntil;
   /** 停机策略：周期触发缺省 skip，once 缺省 catchup-once */
   /**
-   * 停机策略（cr-1459）：skip = 错过即跳（周期缺省）；catchup-once = 只补最近
+   * 停机策略：skip = 错过即跳（周期缺省）；catchup-once = 只补最近
    * 一格（once 缺省）；catchup-all = 逐格补跑直到追平（可选——每格都有业务
    * 意义的周期任务用；有单次追平上限防爆发）。
    */
@@ -113,7 +110,7 @@ export interface TimerEntry {
   action: TimerAction;
 }
 
-/** 源触发 cooldown 缺省值（§十一倾向：5m） */
+/** 源触发 cooldown 缺省值（5m） */
 export const DEFAULT_COOLDOWN = '5m';
 
 const HHMM = /^(\d{1,2}):(\d{2})$/;
@@ -252,7 +249,7 @@ export function validateTimerEntries(raw: unknown): TimerEntry[] {
 }
 
 // ============================================================
-// 推导纯函数（owner 时区墙钟网格；恒 24h——DST 偏差视为噪声，cr-1161 裁决 1）
+// 推导纯函数（owner 时区墙钟网格；恒 24h——DST 偏差视为噪声）
 // ============================================================
 
 /** 时间触发器（有网格刻度可推导；source 事件驱动不在列） */
@@ -286,7 +283,7 @@ function wallEpoch(y: number, mo: number, d: number, min: number, tz: string): n
 interface WallNow { y: number; m: number; d: number; min: number; dow: number }
 function wallNow(now: number, tz: string): WallNow {
   const p = zonedParts(new Date(now), tz);
-  const wd = new Date(p.y, p.m - 1, p.d).getDay(); // 墙上日历无 tz 歧义（恒 24h 裁决）
+  const wd = new Date(p.y, p.m - 1, p.d).getDay(); // 墙上日历无 tz 歧义（恒 24h 口径）
   return { y: p.y, m: p.m, d: p.d, min: p.h * 60 + p.mi, dow: wd };
 }
 
@@ -322,12 +319,9 @@ export function nextGridMs(t: TimeTrigger, now: number, ctx: DeriveCtx): number 
   const jitterMs = t.kind === 'every' && t.jitter !== undefined ? parseInterval(t.jitter)! : 0;
   let grid = nextGridStrict(t, now, ctx);
   if (jitterMs === 0) return grid;
-  // cr-1231 同刻度重投：抖动负偏把投递点推到**刻度之前**，此刻 now 仍早于该
-  // 刻度——投递完重算时 nextGridStrict 又返回同一个刻度，于是同一刻被反复
-  // 投递。真机（neko t-pofx4t，every 7h30m + jitter 2h15m）一个刻度投了 5
-  // 次：06:29:34×2 + 07:00:04 + 07:01:10×2；另有 15:00 刻度在 13:13:48
-  // （−106min）与 15:48:09（+48min）各投一次。判据：lastFiredAt 落在本刻度
-  // 的抖动窗内 ⇒ 该刻度已消费，取下一格。
+  // 同刻度重投：抖动负偏把投递点推到**刻度之前**，此刻 now 仍早于该刻度——
+  // 投递完重算时 nextGridStrict 又返回同一个刻度，于是同一刻被反复投递。
+  // 判据：lastFiredAt 落在本刻度的抖动窗内 ⇒ 该刻度已消费，取下一格。
   const lf = ctx.lastFiredAt;
   if (lf !== undefined && Math.abs(lf - grid) <= jitterMs) grid = nextGridStrict(t, grid, ctx);
   const rand = ctx.rand ?? Math.random;
@@ -430,7 +424,7 @@ export function previewFires(
   const out: PreviewFire[] = [];
   const virtual: DeriveCtx = { ...ctx };
   // 每触发器已消费基点（缺省全局 now；仅胜出触发器推进——未胜出者的
-  // 下一刻在下轮重新提名，与原全局 now 推进语义等价）。cr-1225/ISSUE-23③：
+  // 下一刻在下轮以 base 重新提名，与全局 now 推进等价）。
   // gates 过滤在提名内完成——被门挡的刻度就地跳过续找，预览不说谎。
   // SKIP_LIMIT 防病态 gates（如 hours 全天无窗）无限推进。
   const SKIP_LIMIT = 400;
@@ -497,11 +491,11 @@ export function matchRow(match: MatchCond, row: Record<string, unknown>): boolea
 }
 
 // ============================================================
-// 迁移编译器（旧 5 模式 → v3，cr-1161 §八映射表；数据 → 数据直译）
+// 迁移编译器（旧 5 模式 → v3，§八映射表；数据 → 数据直译）
 // ============================================================
 
 /**
- * 旧 5 模式条目（cr-1147 前持久形态）。磁盘上仍可能是此形状——宿主 boot 时
+ * 旧 5 模式条目（持久形态）。磁盘上仍可能是此形状——宿主 boot 时
  * 经 migrateLegacyEntry 一次性转 v3。
  */
 export interface LegacyTimerEntry {
@@ -524,7 +518,7 @@ export function isLegacyEntryShape(e: unknown): e is LegacyTimerEntry {
   return r.kind === undefined && typeof r.mode === 'string';
 }
 
-/** v2 脚本条目判据（code 形态——换轨退役，boot 迁移丢弃归档） */
+/** 脚本条目判据（code 形态——boot 迁移时丢弃归档） */
 export function isScriptEntryShape(e: unknown): boolean {
   if (typeof e !== 'object' || e === null) return false;
   return (e as Record<string, unknown>).kind === 'script';
@@ -581,7 +575,7 @@ export function migrateLegacyEntry(legacy: LegacyTimerEntry): TimerEntry {
   const a = legacy as unknown as Record<string, unknown>;
   const action: TimerAction = { text: legacy.hint };
   if (typeof a.conversationId === 'string' && a.conversationId) action.conversationId = a.conversationId;
-  // v1 的 task（机制任务）/ target（扇出）随全局定时任务退役丢弃（cr-1861）——条目只剩唤醒语义
+  // task（机制任务）/ target（扇出）等无关字段丢弃——条目只剩唤醒语义
   return {
     id: legacy.id,
     enabled: legacy.enabled,
@@ -624,7 +618,7 @@ export function describeTrigger(t: WhenTrigger): string {
   }
 }
 
-/** 人读摘要：停用条目带前缀（cr-1180 停用但保留——list / UI 单源） */
+/** 人读摘要：停用条目带前缀（停用但保留——list / UI 单源） */
 export function describeEntry(e: TimerEntry): string {
   const parts = e.when.map(describeTrigger);
   const gates = e.gates?.map((g) => g.kind === 'hours' ? g.from + '-' + g.to : g.kind === 'workday' ? '工作日' : '节假日').join(' 且 ') ?? '';
@@ -716,7 +710,7 @@ function formatDate(d: Date): string {
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** 农历节日窗口（src 现状原样） */
+/** 农历节日窗口 */
 function isLunarHoliday(date: Date): boolean {
   try {
     const l = lunar.solarToLunar(date);
@@ -742,7 +736,7 @@ function isSolarHoliday(date: Date): boolean {
 
 /**
  * 创建节假日判定器（调休优先 → 配置节假日 → 农历 → 阳历 → 周末）。
- * tz = owner 生效时区（cr-1053 单源）。
+ * tz = owner 生效时区（单源）。
  */
 export function createHolidayResolver(options: HolidayOptions = {}, tz?: string) {
   const holidays = new Set(options.holidays ?? []);

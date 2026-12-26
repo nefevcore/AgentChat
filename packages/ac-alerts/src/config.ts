@@ -1,8 +1,8 @@
 // ============================================================
-// ac-alerts/src/config.ts —— settings.alerts 解析（cr-1984；cr-2015 判定者 = 入向判定者，不再可配）
+// ac-alerts/src/config.ts —— settings.alerts 解析
 //
 // 配置住全局默认层 config.json settings.alerts（经 ac.globalConfig 声明进设置
-// 面板——cr-1760）；本模块只做形状归一与缺省兜底，缺省值即实现兜底常量本体
+// 面板）；本模块只做形状归一与缺省兜底，缺省值即实现兜底常量本体
 //（声明模块 global-config.ts 直接引用，防两处漂移）。judge 路由的判定者恒为入向
 // 判定者（inbound.reception——告警经入向通道入站，由它分派），本单元无判定 Agent 键。
 // ============================================================
@@ -23,13 +23,13 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   'shell-crash': 'Agent 壳崩溃',
 };
 
-/** 冷却阶梯 ms：5m / 15m / 1h / 6h（裁决：按已处置次数进位，末位封顶） */
+/** 冷却阶梯 ms：5m / 15m / 1h / 6h（按已处置次数进位，末位封顶） */
 export const DEFAULT_COOLDOWNS_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
 
 /** 全局闸缺省：每小时判定信上限（防告警风暴把判定者的额度烧在告警上） */
 export const DEFAULT_MAX_PER_HOUR = 6;
 
-/** 路由缺省（裁决 ②）：额度类三词 notify-only（零 LLM——provider 挂了判定 run 同样会挂）；
+/** 路由缺省：额度类三词 notify-only（零 LLM——provider 挂了判定 run 同样会挂）；
  *  异常中止 / 壳崩溃 judge（经入向通道进判定会话分派） */
 export const DEFAULT_ROUTES: Readonly<Record<AlertKind, AlertRoute>> = {
   quota: 'notify-only',

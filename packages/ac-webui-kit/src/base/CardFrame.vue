@@ -1,16 +1,14 @@
 <!-- ============================================================
-  webui-kit/src/base/CardFrame.vue —— 卡片骨架（cr-765 批次A：CollapseRow 升级）
-  所有会话流卡片共用：label 行（图标位 + 标题 + 右侧 meta/控件）+ 左竖线体
-  + 限高视口 + 吸底跟随。原 CollapseRow 契约全保留（aria-expanded /
-  aria-controls / aria-live=off / running 吸底 / 回到底部出口）。
+  webui-kit/src/base/CardFrame.vue —— 卡片骨架（会话流卡片共用）
+  label 行（图标位 + 标题 + 右侧 meta/控件）+ 左竖线体 + 限高视口 + 吸底跟随；
+  aria-expanded / aria-controls / aria-live=off / running 吸底 / 回到底部出口。
 
-  新增契约（optimization.md §1.2）：
+  契约：
   - icon：语义图标名（icons.ts 注册表）；hover 让位折叠箭头，running 让位
-    旋转环——label 行本身归 CollapseLabel（cr-1985），与 ToolMessage /
+    旋转环——label 行本身归 CollapseLabel，与 ToolMessage /
     AssistantMessage 思考行 / TurnDisplayItem 链栏同一份配方；
-  - tone：warn/err 状态色（#7 无输出标黄等）；failed 是 err 的旧别名；
-  - canExpand=false：无展开体（#7 无输出卡）——label 不再是 button，
-    仅状态展示行；
+  - tone：warn/err 状态色（failed 等价于 err）；
+  - canExpand=false：无展开体（无输出卡）——label 为纯状态展示行（非 button）；
   - controls slot：右侧控件锚点（复制/展开全文等——布局与顺序归骨架，
     业务只声明「有哪些钮」）。
   ============================================================ -->
@@ -33,9 +31,9 @@ const props = withDefaults(defineProps<{
   open?: boolean;
   /** 执行中：label 行渲染 BusyRing，正文吸底跟随 */
   running?: boolean;
-  /** 状态色：err=失败红 / warn=警示黄（failed 为 err 旧别名保留） */
+  /** 状态色：err=失败红 / warn=警示黄 */
   tone?: 'err' | 'warn' | '';
-  /** 失败态（= tone err 的旧入口，迁移期保留） */
+  /** 失败态（= tone 'err'，优先于 tone） */
   failed?: boolean;
   /** 无展开体：label 退化为纯状态行（非 button、无 aria 折叠语义） */
   canExpand?: boolean;
@@ -51,7 +49,7 @@ const inner = ref<HTMLElement | null>(null);
 /** 内容是否处于吸底跟随（用户上翻即退出跟随） */
 const stuck = ref(true);
 
-/** 状态色归一：failed 是 err 的旧别名 */
+/** 状态色归一：failed 优先归为 err */
 const toneClass = computed(() => props.failed ? 'err' : props.tone);
 /** 展开体根元素（CollapseBody 透出）——滚动位读写的对象 */
 const bodyEl = () => body.value?.el ?? null;

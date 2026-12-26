@@ -1,5 +1,5 @@
 <!-- ============================================================
-  webui-kit/src/base/CollapseBody.vue —— 折叠行展开体（左竖线体单源，cr-1985）
+  webui-kit/src/base/CollapseBody.vue —— 折叠行展开体（左竖线体单源）
   会话流折叠卡展开体的共用形态：margin-left 7 / border-left 1px --line /
   padding-left 14（对齐 label 行 14px 图标位中心）——CardFrame /
   ToolMessage / AssistantMessage 思考体 / TurnDisplayItem 链体四处收口。

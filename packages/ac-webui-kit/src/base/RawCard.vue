@@ -1,7 +1,7 @@
 <!-- ============================================================
-  webui-kit/src/base/RawCard.vue —— 纯文本兜底卡（cr-765 批次A §1.3）
+  webui-kit/src/base/RawCard.vue —— 纯文本兜底卡
   不可解析结果 / 未知工具 / 纯文本的统一渲染体：mono 正文 + 限高滚动。
-  排版沿 ToolMessage 旧 .tool-output 取值（12px/1.7 mono，pre-wrap）。
+  排版与 ToolMessage 正文同源（12px/1.7 mono，pre-wrap）。
   ============================================================ -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
@@ -57,5 +57,5 @@ watch(() => props.text, () => {
   scrollbar-gutter: stable;
 }
 .raw-card:not(.mono) { font-family: var(--font-ui); }
-/* 滚动条配方与显隐归 tokens.css 全站单源（cr-1773；原 5px 自写变体退役） */
+/* 滚动条配方与显隐归 tokens.css 全站单源（此处不覆写） */
 </style>

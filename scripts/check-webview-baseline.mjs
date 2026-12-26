@@ -1,10 +1,10 @@
 // ============================================================
 // check-webview-baseline.mjs —— webui 产物最低运行环境守门
 //
-// 基线：Chrome / Android WebView **92**（真机 Redmi K20 实测 92.0.4515.131）。
+// 基线：Chrome / Android WebView **92**（真机 Redmi K20 为 92.0.4515.131）。
 //
 // 为什么需要守门：桌面与模拟器 Chromium 版本远新于真机，基线差异在那边永远看不见
-// ——M3 真机验证 §1.1 连续踩了两层，都是同一根因「产物没声明最低运行环境」：
+// ——真机验证连续踩了两层，都是同一根因「产物没声明最低运行环境」：
 //   ① 运行时 API：esbuild（含 vite build.target）只降语法、不补 API，cordis 打包进的
 //      Object.hasOwn（Chrome 93）→ 真机 `is not a function`，装配期白屏；
 //   ② 语法面：esbuild 对 class static block **不降级、只警告**，须显式 supported 授意
@@ -32,7 +32,7 @@ const assetsDir = join(dist, 'assets');
 const SHIM = 'legacy-runtime.js';
 const BASELINE_WEBVIEW = 92;
 
-/** CSS 面 color-mix() 声明数上限（cr-32 棘轮，只减不增——同 dep-cycles.yml 纪律）
+/** CSS 面 color-mix() 声明数上限（棘轮，只减不增——同 dep-cycles.yml 纪律）
  *  基线 WebView 92 不解析 color-mix（Chrome 111+）：可静态表达者一律改写为
  *  rgba(var(--x-rgb), α)（tokens.css 三元组，语义等价）；无法表达者（动态内联色 /
  *  currentColor / 与非透明色混色）保留 color-mix 但必须在同属性前置静态回退声明。
@@ -49,7 +49,7 @@ const fail = [];
 // ---- 判据①：垫片在位，且执行语义确实早于应用代码 ----
 // 判据是**语义**而非字面位置：module 脚本恒为 deferred（解析完才执行），而 classic
 // 非 defer/async 脚本解析到即执行——故垫片在 body、入口 module 被 vite 提到 head
-// （实测布局）时垫片仍先执行，位置无关。真正会垫不上的是：垫片自己被标成 module，
+// （构建产物实际布局）时垫片仍先执行，位置无关。真正会垫不上的是：垫片自己被标成 module，
 // 或带了 async/defer 而文档位置又在入口 module 之后（那才落入 defer 队列序列）。
 const shimPath = join(dist, SHIM);
 const shimSrc = existsSync(shimPath) ? readFileSync(shimPath, 'utf8') : '';
@@ -132,7 +132,7 @@ if (existsSync(assetsDir)) {
     }
   }
 
-  // ---- 判据④：CSS 面——color-mix()（Chrome 111）基线不解析（cr-32） ----
+  // ---- 判据④：CSS 面——color-mix()（Chrome 111）基线不解析 ----
   // 静态可表达者改写为 rgba(var(--x-rgb), α)；无法表达者保留但须有静态回退。
   // 棘轮：只减不增（消化一处即下调 CSS_COLOR_MIX_CAP）。
   const cssFiles = readdirSync(assetsDir).filter((f) => f.endsWith('.css'));

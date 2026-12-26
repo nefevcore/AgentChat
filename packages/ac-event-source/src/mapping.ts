@@ -1,5 +1,5 @@
 // ============================================================
-// mapping.ts —— 事件 → InboundMessage（cr-1607 B7：作者类型映射到强度）
+// mapping.ts —— 事件 → InboundMessage（作者类型映射到强度）
 //
 // 机械映射，零 IO / 零状态（单测面）。三条语义裁决：
 //
@@ -9,13 +9,13 @@
 //    `<channelId>`（如 `git`）。白名单 / scope / 判定读面全按这个身份走，
 //    行侧零改动（onInbound 已有 isAllowedSender / scope.openid 两条现成通道）。
 //
-// ② 作者类型 → 强度：`InboundMessage.author`（cr-1601）是行侧强度 Gate 的输入。
+// ② 作者类型 → 强度：`InboundMessage.author`是行侧强度 Gate 的输入。
 //    provider 能指认人为作者时给 actor.type='human'（code hosting 的 push / PR），
 //    照常判定；缺省 / 机器作者给 'bot' → 行侧只登记 observed 票、不起判定 run
-//    （机器作者不得命令判定——架构档 §三 / I1）。
+//    （机器作者不得命令判定）。
 //
 // ③ 未投递语义不新增：msgId = 事件 id（行侧幂等键），thread = 结构化关联键
-//    （PR / issue——命中已有票即直通续投，cr-1602），text 由 title/text/url 拼装。
+//    （PR / issue——命中已有票即直通续投），text 由 title/text/url 拼装。
 // ============================================================
 import type { InboundAuthor, InboundMessage } from 'ac-inbound-core';
 import type { SourceEvent } from './types.ts';
@@ -23,7 +23,7 @@ import type { SourceEvent } from './types.ts';
 /** 映射入参 */
 export interface EventMappingOptions {
   /**
-   * `InboundMessage.channel` 占位。**行按 cfg.id 归一**（cr-1457）——适配器
+   * `InboundMessage.channel` 占位。**行按 cfg.id 归一**——适配器
    * 拿不到通道 id，缺省用 sourceId 占位，行侧入口会覆写成配置值。
    */
   channel?: string;

@@ -3,9 +3,7 @@
   variant: primary / ghost / danger
   size: sm / md（高度取 --ctl-h-sm/md，勿再写裸 px）
 
-  soft 变体已收编进 ghost（cr-121 定案，cr-179 落地）：全仓 19 处调用
-  codemod 至 ghost 后删型删配方——soft 与 ghost 唯一差异是常态底色
-  （bg-hover vs 透明），hover 态本就一致。
+  不设 soft 变体：与 ghost 唯一差异是常态底色（bg-hover vs 透明），hover 态一致。
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -63,11 +61,11 @@ const classes = computed(() => [
 
 .ui-btn-spinner {
   width: 12px; height: 12px; border-radius: var(--r-full);
-  /* 回退（cr-32）：currentColor 无法派生 RGB 三元组（任意色上下文），
+  /* 回退：currentColor 无法派生 RGB 三元组（任意色上下文），
      故轨道环用中性灰——仅 ◯ 弧（border-top-color: currentColor）是主视觉 */
   border: 2px solid rgba(var(--text-3-rgb), 0.32);
   border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
-  /* cr-161：loading 是功能语义（承 cr-149 BusyRing 先例）——不经 --motion-scale，
+  /* loading 是功能语义——不经 --motion-scale，
      系统「减少动态」下仍旋转（静止的环被读作卡死） */
   border-top-color: currentColor; animation: ui-spin 0.7s linear infinite;
 }

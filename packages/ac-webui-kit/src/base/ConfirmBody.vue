@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/ConfirmBody.vue —— 确认弹体（Modal 内容件，cr-157）
+  webui-kit/src/base/ConfirmBody.vue —— 确认弹体（Modal 内容件）
   归一：AgentHeaderActions / SingleHeaderActions / GroupDrawer .delete-dialog（三份同 recipe
   居中排版）与 StorageHost .confirm-body（左对齐表单式）。居中形态用于破坏性确认；
   左对齐经 align=left（表单提交确认）。

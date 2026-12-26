@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// cr-1083 合流清理（conv-scope 批3 #4 + access 批C #3）：一次性存量清理。
+// 一次性存量清理：
 //   ① 无人桶 conv-settings 文件删除（humanPresentOf 单源判定：self /
 //     agent~agent / g-<gid>~member——内容全是残值，effective 已挡，物删收口）；
-//   ② 有人桶 access/elevation 存量键退役：删除 + elevation=full → approval=allow
-//     迁移（「通过即 full」行为连续——批A 后等价）；全空文件删除。
+//   ② 有人桶删除存量 access/elevation 键 + elevation=full → approval=allow
+//     迁移（「通过即 full」等价）；全空文件删除。
 // 幂等：重跑零改动。用法：node scripts/conv-scope-access-retirement-cleanup.mjs <dataRoot>
 
 import * as fs from 'node:fs';
@@ -41,7 +41,7 @@ for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     console.log('no-bucket deleted: ' + id);
     continue;
   }
-  // ② 有人桶：access/elevation 键退役
+  // ② 有人桶：删除 access/elevation 存量键
   let raw;
   try { raw = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { continue; }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;

@@ -1,10 +1,10 @@
 // ============================================================
-// face.ts —— 宿主能力面贡献行：resolve_alert（cr-1984；cr-2015 门控 = 入向判定者、alert_id 显式）
+// face.ts —— 宿主能力面贡献行：resolve_alert（门控 = 入向判定者、alert_id 显式）
 //
-// 判定者的处置登记工具（修复边界 v1：只读诊断 + 通知 + 登记处置）。在宿主执行；门控 =
+// 判定者的处置登记工具（修复边界：只读诊断 + 通知 + 登记处置）。在宿主执行；门控 =
 // 入向判定 Agent（gate.agents = inbound.reception.agentId——告警经入向通道进判定会话，由它
-// 分派 / 处置；判定者热切换改 gate 即重拉契约——与 inbound-face 同一助手 judgeGate，cr-2035
-// 并源自 ac-inbound-row）；壳侧经能力行 host-face-tools 注册代理。alert_id 显式必给（告警信
+// 分派 / 处置；判定者热切换改 gate 即重拉契约——与 inbound-face 同一助手 judgeGate）；
+// 壳侧经能力行 host-face-tools 注册代理。alert_id 显式必给（告警信
 // 正文末尾带 alert_id=…）：判定信由 inbound 行铸造、run meta 不带告警锚——不给即拒绝
 //（fail-closed：工具只对告警处置有意义）。
 // ============================================================

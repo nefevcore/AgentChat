@@ -1,7 +1,7 @@
 // ============================================================
-// cdp.mjs —— CDP 客户端最小面（P0-B cr-1296）
+// cdp.mjs —— CDP 客户端最小面
 // 经 adb forward 的 DevTools socket 连目标（Android 浏览器 /
-// WebView / desktop Chrome 同形）。只做本批采集需要的面：
+// WebView / desktop Chrome 同形）。只做采集需要的面：
 //   attach / send / eval / navigate / onEvent
 // 长任务、rAF 直方图、CPU profile 由 probe.mjs 编排。
 // ============================================================

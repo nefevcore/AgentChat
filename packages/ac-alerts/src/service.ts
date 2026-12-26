@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/src/service.ts —— 告警枢轴宿主行（cr-1984；cr-2015 路由改入向通道）
+// ac-alerts/src/service.ts —— 告警枢轴宿主行
 //
 // 链路：告警源（post-office/frame-projected 的 run/settled 行 + host/supervise-event）
 // → 归类（classify.ts）→ 去重 / 冷却（backoff.ts）→ 路由（judge / notify-only）
@@ -7,7 +7,7 @@
 // → judge 时经入向通道入站（InboundService.deliverSystem：system 虚拟通道 → 白名单 /
 // 幂等 / 配对登记 / 判定信带入站锚 → 判定会话），由判定者（inbound.reception）dispatch_task
 // 分派给某个会话处理——告警是「无人在场的触发源」，与 IM / WebUI 源同一条入站链、同一个
-// 判定会话、同一套分派闸面；不写 system-events / [系统状态] 注入（cr-2015 撤）。
+// 判定会话、同一套分派闸面；不写 system-events / [系统状态] 注入。
 //
 // 退避：冷却阶梯按已处置次数进位；健康信号（同 provider / 同 agent 的 completed、脱离
 // 重拉链的 adopted）闭卷复位；判定会话上由本告警点火的 run 撞 QUOTA/AUTH → 本卷
@@ -15,7 +15,7 @@
 //
 // 回环防线：判定会话（inbound.isReception）上的收束行永不产告警（其 error 只作降级回锚）。
 // 判定者分派出的 worker 失败仍告警（run-error|worker 另开卷，受阶梯与 maxPerHour 约束——
-// 有界放大）。系统只记账不拆解——修复边界 v1 = 判定者只读诊断 + 通知 + resolve_alert。
+// 有界放大）。系统只记账不拆解——修复边界 = 判定者只读诊断 + 通知 + resolve_alert。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -67,7 +67,7 @@ export class AlertsService extends Service {
   private readonly now: () => number;
   private cfg: AlertsConfig;
   private readonly ledger: AlertLedger;
-  /** 宿主收面闸（cr-1984 验收 中-2）：stop 后不再从源产告警——宿主 reap 路径先 stop 再收割壳，
+  /** 宿主收面闸：stop 后不再从源产告警——宿主 reap 路径先 stop 再收割壳，
    *  否则收割打断在途 run 的 aborted 收束会被当 run-error 记账 + 投判定信 */
   private stopped = false;
   /** 判定信处置时刻（maxPerHour 滚动窗） */
@@ -90,7 +90,7 @@ export class AlertsService extends Service {
     ctx.on('config/changed', () => this.reload());
   }
 
-  /** 入向判定者 id（resolve_alert 门控清源；解析单源 ac-inbound-row receptionAgentsOf——cr-2035 并源） */
+  /** 入向判定者 id（resolve_alert 门控清源；解析单源 ac-inbound-row receptionAgentsOf） */
   receptionAgentId(): string | undefined {
     return receptionAgentsOf(this.ctx)[0];
   }
@@ -216,7 +216,7 @@ export class AlertsService extends Service {
     else this.ctx.logger.warn('[alerts] 判定信入站被拒（system 通道不在场）——本卷留账待下次进位再投：' + record.alertId);
   }
 
-  /** 判定信正文（裁决 ③：判定者只读诊断 + 通知 + 登记处置——不给重启 / 切 provider） */
+  /** 判定信正文（判定者只读诊断 + 通知 + 登记处置——不给重启 / 切 provider） */
   private letterOf(r: AlertRecord): string {
     return [
       '[系统告警 #' + String(r.seq) + '] ' + ALERT_KIND_LABELS[r.kind] + ' · ' + r.subject,

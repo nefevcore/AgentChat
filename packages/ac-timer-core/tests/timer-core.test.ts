@@ -1,7 +1,7 @@
 // ============================================================
-// ac-timer-core 单测（cr-1164 v3 哑触发层）：推导纯函数（nextGridMs /
+// ac-timer-core 单测（v3 哑触发层）：推导纯函数（nextGridMs /
 // lastDueMs / gatesPass / previewFires / untilReached）、match v1 算子、
-// validateTimerEntries、migrateLegacyEntry（§八映射表）。
+// validateTimerEntries、migrateLegacyEntry。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
@@ -77,7 +77,7 @@ describe('nextGridMs（墙钟网格推导）', () => {
     expect(nextGridMs(t, NOW, ctx({ rand: () => 1 }))).toBe(iso('2026-11-17T09:35:00+08:00'));
     expect(nextGridMs(t, NOW, ctx({ rand: () => 0.5 }))).toBe(iso('2026-11-17T09:30:00+08:00'));
   });
-  it('cr-1231①：抖动负偏不得把投递点推到过去（过去值 = wait 0 立即投递）', () => {
+  it('抖动负偏不得把投递点推到过去（过去值 = wait 0 立即投递）', () => {
     const t = { kind: 'every', iv: '30m', jitter: '5m' } as const;
     // now 距网格（09:30）仅 1 分钟，rand=0 的候选是 09:25（过去）→ 退化为刻度本身
     const near = iso('2026-11-17T09:29:00+08:00');
@@ -85,8 +85,8 @@ describe('nextGridMs（墙钟网格推导）', () => {
     // 正常情形（候选仍在未来）不退化——语义未被压扁
     expect(nextGridMs(t, NOW, ctx({ rand: () => 0 }))).toBe(iso('2026-11-17T09:25:00+08:00'));
   });
-  it('cr-1231②：同一刻度不得重复投递（负偏投递后重算仍指同一刻度）', () => {
-    // 真机面复刻：neko t-pofx4t = every 7h30m + jitter 2h15m；
+  it('同一刻度不得重复投递（负偏投递后重算仍指同一刻度）', () => {
+    // 场景：every 7h30m + jitter 2h15m；
     // 13:13:48 对 15:00 刻度负偏投递（−106min），重算又指回 15:00 → 15:48:09 再投一次。
     const t = { kind: 'every', iv: '7h30m', jitter: '2h15m' } as const;
     const fired = iso('2026-11-21T13:13:48+08:00');
@@ -97,7 +97,7 @@ describe('nextGridMs（墙钟网格推导）', () => {
     expect(nextGridMs(t, fired, ctx({ rand: () => 0.5, armedAt: iso('2026-11-20T00:00:00+08:00') })))
       .toBe(iso('2026-11-21T15:00:00+08:00'));
   });
-  it('cr-1231③：正常晚投不误跳下一格（抖动窗判别不得吞掉正常节奏）', () => {
+  it('正常晚投不误跳下一格（抖动窗判别不得吞掉正常节奏）', () => {
     const t = { kind: 'every', iv: '30m', jitter: '5m' } as const;
     // 09:30 刻度已在 09:32 投出（+2min 晚投）→ 下一格应是 10:00，不得跳到 10:30
     const fired = iso('2026-11-17T09:32:00+08:00');
@@ -171,7 +171,7 @@ describe('previewFires（静态预览）', () => {
     expect(fires[0]!.at).toBe(iso('2026-11-24T00:00:00+08:00'));
     expect(fires[1]!.at).toBe(iso('2026-12-01T00:00:00+08:00'));
   });
-  it('cr-1225/ISSUE-23③：预览应用 gates——被门挡的刻度跳过，给真正会投的点', () => {
+  it('预览应用 gates：被门挡的刻度跳过，给真正会投的点', () => {
     // NOW=2026-11-17（周二）09:05；daily 09:00 当日已过 → 首刻 11-18；
     // 周六/周日 09:00 被挡，三连刻 = 11-18/19/20（周三/四/五）
     const fires = previewFires(
@@ -182,7 +182,7 @@ describe('previewFires（静态预览）', () => {
       iso('2026-11-18T09:00:00+08:00'), iso('2026-11-19T09:00:00+08:00'), iso('2026-11-20T09:00:00+08:00'),
     ]);
   });
-  it('cr-1225：hours 门内无刻度的触发器不出列（预览不说谎）', () => {
+  it('hours 门内无刻度的触发器不出列（预览不说谎）', () => {
     // daily 03:00 + hours 08:00-23:00 → 每日 03:00 恒被挡 → 空列
     const fires = previewFires(
       entry([{ kind: 'daily', at: '03:00' }], { gates: [{ kind: 'hours', from: '08:00', to: '23:00' }] }),
@@ -190,11 +190,11 @@ describe('previewFires（静态预览）', () => {
     );
     expect(fires).toHaveLength(0);
   });
-  it('诚实性（cr-1167）：once 单条不重复 / until.count 截断 / 过期 once 空列', () => {
-    // once 只进一条（v3 换轨首版曾同刻重复 3 条——预览谎报触点数）
+  it('诚实性：once 单条不重复 / until.count 截断 / 过期 once 空列', () => {
+    // once 只进一条（同一时刻不重复入列）
     const once = previewFires(entry([{ kind: 'once', at: '2026-11-18T09:00:00+08:00' }]), NOW, ctx(), 3);
     expect(once).toHaveLength(1);
-    // until.count 2 → 最多 2 条（首版仍给 3——超出终结点的投递不存在）
+    // until.count 2 → 最多 2 条（超出终结点的投递不存在）
     const capped = previewFires(entry([{ kind: 'every', iv: '1h' }], { until: { count: 2 } }), NOW, ctx(), 3);
     expect(capped).toHaveLength(2);
     // 过期 once（at < now 且无 catchup 语义）：未来无点可期——空列
@@ -231,7 +231,7 @@ describe('validateTimerEntries（set 静态校验单源）', () => {
     expect(list).toHaveLength(1);
     expect(list[0]!.when[0]).toEqual({ kind: 'daily', at: '09:00' });
   });
-  it('kind 字段已退役 / 非法 when / gates / until / action 拒', () => {
+  it('非法 kind / when / gates / until / action 拒', () => {
     expect(() => validateTimerEntries([ok({ kind: 'script' })])).toThrow('kind');
     expect(() => validateTimerEntries([ok({ when: [{ kind: 'cron', expr: '*' }] })])).toThrow('when[].kind');
     expect(() => validateTimerEntries([ok({ when: [{ kind: 'daily', at: '9点' }] })])).toThrow('HH:mm');
@@ -250,7 +250,7 @@ describe('validateTimerEntries（set 静态校验单源）', () => {
   });
 });
 
-describe('migrateLegacyEntry（§八映射表）', () => {
+describe('migrateLegacyEntry（旧 5 模式 → v3）', () => {
   const L = (over: Partial<LegacyTimerEntry> & Record<string, unknown>): LegacyTimerEntry => ({ id: 'x', enabled: true, mode: 'delay', hint: 'h', ...over } as LegacyTimerEntry);
   it('time 每天 / 周X / 定点 ISO（once 缺省 catchup-once）', () => {
     expect(migrateLegacyEntry(L({ mode: 'time', time: '09:00' })).when).toEqual([{ kind: 'daily', at: '09:00' }]);
@@ -272,7 +272,7 @@ describe('migrateLegacyEntry（§八映射表）', () => {
     expect(g.gates).toEqual([{ kind: 'hours', from: '06:30', to: '23:30' }]);
     expect(migrateLegacyEntry(L({ mode: 'delay', delay: '5m', repeatCount: 3 })).until).toEqual({ count: 3 });
   });
-  it('gate/gateOnError 丢弃；投递面透传 conversationId；v1 机制任务 / 扇出字段随全局条目退役丢弃（cr-1861）', () => {
+  it('gate / gateOnError / task / target 等无关字段丢弃；投递面透传 conversationId', () => {
     const m = migrateLegacyEntry(L({ mode: 'time', time: '09:00', conversationId: 'c1', task: 'archive-all', target: 'a,b', gate: 'x.py', gateOnError: 'run' }));
     expect(m.action).toEqual({ text: 'h', conversationId: 'c1' });
     expect('gate' in m).toBe(false);
@@ -291,7 +291,7 @@ describe('人读摘要 / 留存内核', () => {
   it('isTimeTrigger / describeEntry', () => {
     expect(isTimeTrigger({ kind: 'source', source: 's', view: 'v', on: 'stale' })).toBe(false);
     expect(describeEntry(entry([{ kind: 'daily', at: '09:00' }], { gates: [{ kind: 'workday' }], until: { count: 5 } }))).toContain('每天 09:00');
-    // cr-1180 停用但保留：停用条目带前缀（list / UI 单源）
+    // 停用但保留：停用条目带前缀（list / UI 单源）
     expect(describeEntry(entry([{ kind: 'daily', at: '09:00' }], { enabled: false }))).toMatch(/^已停用｜/);
     expect(describeEntry(entry([{ kind: 'daily', at: '09:00' }]))).not.toContain('已停用');
   });

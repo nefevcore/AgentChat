@@ -1,6 +1,6 @@
 // ============================================================
-// gen-webui-module-table.mjs —— 宿主模块表 / 壳种子表生成器（cr-1642；
-// docs/design/webui/webui-channel-split.md §3.1）
+// gen-webui-module-table.mjs —— 宿主模块表 / 壳种子表生成器
+// （正本：docs/design/webui/webui-channel-split.md §3.1）
 //
 // 判据：共享面由提供方在 package.json exports["./client/api"] 声明——
 // 不由消费方的深引定义。本脚本扫 packages/ 下全部 ac-client-ui-* /
@@ -32,7 +32,7 @@ function findRepoRoot() {
 const repoRoot = findRepoRoot();
 const pkgRoot = join(repoRoot, 'packages');
 
-/** 骨架 3 件（ui-tree §2 协议持有者；phase 与此对齐） */
+/** 骨架 3 件（ui-tree 协议持有者；phase 与此对齐） */
 export const SKELETON = Object.freeze(['ac-client-ui-theme', 'ac-client-ui-renderer', 'ac-client-ui-layout']);
 /** 库种子（壳 in-bundle；第三方可引的最小面——不含任何 ac-client-ui-* 词） */
 export const LIBRARY_SEEDS = Object.freeze([
@@ -83,7 +83,7 @@ export function sharedModulesSource(scan) {
   }
   const header = [
     '// ============================================================',
-    '// shared-modules.ts —— 壳种子表：共享面键 → 壳活实例（cr-1642 生成物，禁手改）',
+    '// shared-modules.ts —— 壳种子表：共享面键 → 壳活实例（生成物，禁手改）',
     '//',
     '// 单源 = 各包 package.json exports["./client/api"] 声明 + 骨架 3 件插件面。',
     '// 生成器：scripts/gen-webui-module-table.mjs；漂移由 apps/ui/tests/',
@@ -110,7 +110,7 @@ export function sharedModulesSource(scan) {
 export function hostTableSource(specs) {
   return [
     '// ============================================================',
-    '// host-module-table.ts —— 宿主模块表（cr-1642 生成物，禁手改）',
+    '// host-module-table.ts —— 宿主模块表（生成物，禁手改）',
     '//',
     '// 键集 = 库种子 ∪ 骨架 3 件插件面 ∪ 各包 exports["./client/api"] 声明的',
     '// 共享面。生成器：scripts/gen-webui-module-table.mjs；对账锁 =',

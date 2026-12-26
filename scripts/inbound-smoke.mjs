@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/inbound-smoke.mjs —— 入向通道真机冒烟（cr-1432 / cr-1434 重写）
+// scripts/inbound-smoke.mjs —— 入向通道真机冒烟
 //
 // 用途：运营者拿到 QQ 凭据后，一条命令验证「通道能否真的收发」。
 //
-// **设计原则（cr-1434）**：直接复用 packages/ac-im-qqbot 的 createQqBotAdapter，
+// **设计原则**：直接复用 packages/ac-im-qqbot 的 createQqBotAdapter，
 // 不另写一套网关协议。原因：并行实现会带来「测的不是实际跑的代码」的风险——
 // 冒烟通过但生产不通（或反之）时，排查方向会被彻底带偏。
 // 这里只做「进程编排 + 结果判定」，协议实现零重复。

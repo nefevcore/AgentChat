@@ -1,5 +1,5 @@
 // ============================================================
-// github-actions.ts —— GitHub Actions 事件源 provider（cr-1607 B7 的 CI 面）
+// github-actions.ts —— GitHub Actions 事件源 provider（CI 面）
 //
 // 事件源适配器的第一个具体协议实现：拉 `GET /repos/{owner}/{repo}/actions/runs`
 // （workflow runs 列表），把 run 状态变化映射成 SourceEvent。纯库——网络经注入的

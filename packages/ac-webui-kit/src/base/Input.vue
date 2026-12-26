@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/Input.vue —— 文本输入标准件（cr-168）
+  webui-kit/src/base/Input.vue —— 文本输入标准件
   归一：全仓表单原生 input 配方（gallery fx-input / AgentPane info-input /
   SearchInput 等同语系）——焦点光晕 3px、边框转主色。
   type 透传原生（text/number/url…）；密码与搜索有专用件 PasswordInput/SearchInput。
@@ -30,7 +30,7 @@ const emit = defineEmits<{ 'update:modelValue': [v: string] }>();
   width: 100%; box-sizing: border-box;
   height: var(--ctl-h-md); padding: 0 10px;
   border: 1px solid var(--line); border-radius: var(--r-sm);
-  background: transparent; color: var(--text-1); /* cr-181：去填充底——边框形态即输入语义，填充块反读作非输入项 */
+  background: transparent; color: var(--text-1); /* 无填充底——边框形态即输入语义，填充块反读作非输入项 */
   font-size: var(--fs-md); font-family: var(--font-ui);
   outline: none;
   transition: border-color var(--dur-fast), box-shadow var(--dur-fast);

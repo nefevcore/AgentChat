@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/OptionRow.vue —— 选项行（单选/多选，cr-157）
+  webui-kit/src/base/OptionRow.vue —— 选项行（单选/多选）
   归一：InteractionBar .ib-option（提问选项：单选 radiogroup 即选即走、
   多选 checkbox 组停留勾选）。marker 位支持 radio 圆点 / checkbox 勾 / 序号。
 -->

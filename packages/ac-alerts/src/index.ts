@@ -1,11 +1,11 @@
 // ============================================================
-// ac-alerts —— 内部告警枢轴宿主行（cr-1984；cr-2015 判定经入向通道）
+// ac-alerts —— 内部告警枢轴宿主行
 //
 // 行形态装配：apply → ctx.plugin(AlertsService)。宿主 boot 经 host.yml 装配
 //（id: alerts / alerts-face，name: link:packages/ac-alerts；options 由 ac-host-rows
 // rowOptionsFor 注入：dataRoot）。judge 路由 = 经入向通道入站（use-time 软取 ctx.inbound：
 // 行缺席或 system 通道未配置 = 全部 notify-only）；settings.alerts.enabled=false = 行在场
-// 但不记账不投递（运营者可关——R0b 独立装载决策）。摘除 = 不告警 fail-soft：无消费方
+// 但不记账不投递（运营者可关）。摘除 = 不告警 fail-soft：无消费方
 // 依赖本行激活。
 // ============================================================
 import type { Context, Plugin } from '@agentchat/cordis';

@@ -1,21 +1,19 @@
 #!/usr/bin/env node
 // ============================================================
-// scripts/migrate-outbound-user-rows.mjs —— agent→user 出站行迁 user 域（cr-1344）
+// scripts/migrate-outbound-user-rows.mjs —— agent→user 出站行迁 user 域
 //
-// cr-1343 user 域对称化批 C：send_agent(user) 的存量出站行（agent 域
-// deliver 跨壳分支产物：role=agent + agent_id=sender=域 + delivered:true
-// + 无 run 键）迁入 user 域入站行（agents/user/sessions/<uuid>/——与
-// user 桩落账同形态），agent 域原行剔除（出站行退役——user 域行是唯一
-// 正身；sender 工作记忆由 tool 对承载）。
+// send_agent(user) 的存量出站行（agent 域 deliver 跨壳分支产物：
+// role=agent + agent_id=sender=域 + delivered:true + 无 run 键）迁入 user
+// 域入站行（agents/user/sessions/<uuid>/——与 user 桩落账同形态）；agent 域
+// 该行剔除：user 域行是唯一正身，sender 工作记忆由 tool 对承载。
 //
 // 目标会话桶：pair 含 user 端点（agent~user 对桶）或 uuid 形 single 桶——
-// send_agent(user) 语境路由的两种落桶形态（cr-1339）。agent~agent 委托桶
-// 出站行不迁（双域投影是保留语义——本批边界）。机制行/终稿行（delivered
-// 缺席 / 'final'）零触碰。
+// send_agent(user) 语境路由的两种落桶形态。agent~agent 委托桶出站行不迁
+// （双域投影是保留语义）。机制行/终稿行（delivered 缺席 / 'final'）零触碰。
 //
 // 幂等：user 域同 requestId 行在场 → 跳过；agent 域行已剔 → 第二轮空转。
-// 原子性：agent 域重写走 staging + verify + rename（cr-1308 教训）；user 域
-// 追加走 LedgerWriter.deliver（requestId 准入幂等）。
+// 原子性：agent 域重写走 staging + verify + rename（增量直写会留下半写账本）；
+// user 域追加走 LedgerWriter.deliver（requestId 准入幂等）。
 //
 // 用法：node scripts/migrate-outbound-user-rows.mjs <dataRoot> [--dry] [--agent <glob>]
 // ============================================================

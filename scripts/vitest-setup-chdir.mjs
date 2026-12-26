@@ -5,7 +5,7 @@
 // （root ?? env ?? './data'，相对 cwd 解析）整体落到集中管理的
 // workspace/test/data；**不设 AGENTCHAT_DATA_ROOT**——ac-group/
 // ac-conversation 的"env 未设 = 纯内存态"语义是多数单测的隐含前提，
-// 全局设 env 会打开持久化造成跨测试踩踏（曾致 9 红）。
+// 全局设 env 会打开持久化造成跨测试踩踏（会致 9 红）。
 // 生产入口（boot.ts/chat.ts）自行锚定 env，不受影响。
 // ============================================================
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -26,16 +26,14 @@ function resolveRepoRoot() {
 }
 
 const REPO_ROOT = resolveRepoRoot();
-// cr-1211：本轮专属根由 vitest.config.ts 求值期注入（同进程直写 env，探针
-// 实证 worker 继承可见）；回落 workspace/test 兼容自定义配置直跑形态。
+// 本轮专属根由 vitest.config.ts 求值期注入（同进程直写 env，worker 继承可见）；
+// 回落 workspace/test 兼容自定义配置直跑形态。
 const TEST_ROOT = process.env.AGENTCHAT_TEST_ROOT ?? join(REPO_ROOT, 'workspace', 'test');
 
-// ac-ask-questions 的 ASK_WAIT_WINDOW_MS 注释）。
-
-// 环境渗漏防线（2026-09-10 事故）：开发 shell 为 `pnpm dev` 导出的
+// 环境渗漏防线：开发 shell 为 `pnpm dev` 导出的
 // AGENTCHAT_DATA_ROOT 会渗入测试进程——bootTree 只显式隔离部分持久化行
 // （session/group/…），其余行按 `root ?? env ?? './data'` 回落链解析，
-// 渗漏 env 使它们直连【真实数据根】。事故形态：pnpm test 的
+// 渗漏 env 使它们直连【真实数据根】。后果：pnpm test 的
 // singles/create → purgeEmpty() 在真实根上按「空白会话」硬删 8 条真实
 // 会话元数据（hasMessages 走的却是临时根 session 服务，恒 false），同时
 // 真实根被写入 helper/f2 等测试 Agent 与 g/gg/team 等测试群。本文件的
@@ -47,19 +45,19 @@ if (process.env.AGENTCHAT_DATA_ROOT !== undefined) {
   );
   delete process.env.AGENTCHAT_DATA_ROOT;
 }
-// AGENTCHAT_DEV_MODE 渗漏防线（cr-1174）：开发者 shell 以该 env 运行时，
-// 测试进程继承后系统域双禁默认表被解除——sandbox 断言两例假红（cr-1114/
-// 1121/1142/1149/1165/1166 六次踩坑）。测试环境不测开发者模式语义，摘除。
+// AGENTCHAT_DEV_MODE 渗漏防线：开发者 shell 以该 env 运行时，测试进程
+// 继承后系统域双禁默认表被解除——sandbox 断言随之假红。测试环境不测
+// 开发者模式语义，摘除。
 if (process.env.AGENTCHAT_DEV_MODE !== undefined) {
   console.warn(
-    `[vitest-setup-chdir] 摘除渗漏的 AGENTCHAT_DEV_MODE=${process.env.AGENTCHAT_DEV_MODE}（系统域双禁默认表须在场——cr-1174）`,
+    `[vitest-setup-chdir] 摘除渗漏的 AGENTCHAT_DEV_MODE=${process.env.AGENTCHAT_DEV_MODE}（系统域双禁默认表须在场）`,
   );
   delete process.env.AGENTCHAT_DEV_MODE;
 }
-// 孤儿对账清扫默认关闭（cr-382）：测试进程会真枚举/真杀机器上的进程
+// 孤儿对账清扫默认关闭：测试进程会真枚举/真杀机器上的进程
 // ——非密封动作，测试环境一律不做；生产 boot 路径不受影响。
 process.env.AGENTCHAT_ORPHAN_REAP = 'off';
-// TEMP/TMP 锚定（cr-665）：测试树与测试拉起的子进程不写本机 %TEMP%
+// TEMP/TMP 锚定：测试树与测试拉起的子进程不写本机 %TEMP%
 //（Windows 实时防护占用 / 沙箱拒写——同域瞬时 EPERM）。os.tmpdir() 每次
 // 调用现读 env，worker 与 spawn 子进程均生效；锚定失败回落本机 TEMP。
 try {

@@ -1,11 +1,11 @@
 // ============================================================
-// ac-alerts/src/contract.ts —— 内部告警域契约（cr-1984；cr-2015 路由改入向通道）
+// ac-alerts/src/contract.ts —— 内部告警域契约（judge 路由经入向通道）
 //
 // 定位：宿主侧单枢轴——告警源（run/settled 投影行文案分类 + 监护事件）→
 // (kind, subject) 去重 + 冷却阶梯 → judge 路由经入向通道（system 虚拟通道入站，由
 // inbound.reception 判定者分派会话处理）或 notify-only（只记账）→ 记账
 // meta/alerts.jsonl（append-only，宿主单写者）。
-// 系统只记账不拆解：解释与处置归判定者及其分派出的会话；修复边界 v1 = 只读诊断 +
+// 系统只记账不拆解：解释与处置归判定者及其分派出的会话；修复边界 = 只读诊断 +
 // 通知 + alert_resolve 登记处置（不自动重启 / 不切 provider）。
 // ============================================================
 import * as path from 'node:path';

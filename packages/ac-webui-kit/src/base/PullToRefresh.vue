@@ -1,5 +1,5 @@
 <!--
-  webui-kit/src/base/PullToRefresh.vue —— 触屏下拉刷新原语（cr-80）
+  webui-kit/src/base/PullToRefresh.vue —— 触屏下拉刷新原语
   用法：<PullToRefresh class="滚动容器类" :on-refresh="handler">…列表内容…</PullToRefresh>
   根元素即滚动容器（class/监听器经 fallthrough 落根），内容包一层 track：
   顶部在位 + 竖直下拉过 slop → 接管手势（touchmove preventDefault，阻尼 0.5 跟手），
@@ -14,11 +14,11 @@ const props = withDefaults(defineProps<{
   /** 松手触发；返回的 Promise 落定 = 刷新完成（spinner 收口） */
   onRefresh: () => unknown | Promise<unknown>;
   /** 触发阈值 px（阻尼后位移达到即「松开刷新」） */
-  /** @deprecated 零覆写 → 已固化常量 THRESHOLD（P1 批次移除该 prop） */
+  /** @deprecated 全仓零覆写：阈值已固化为常量 THRESHOLD，该 prop 不参与计算 */
   threshold?: number;
 }>(), {});
 
-/** 触发阈值（cr-121 固化：全仓零覆写——0 消费的旋钮不留在 API 面上） */
+/** 触发阈值 px（全仓零覆写，故固化常量——0 消费的旋钮不留在 API 面上） */
 const THRESHOLD = 64;
 
 /** 手势态：idle → pulling（跟手）→ refreshing（驻留）→ done（驻留一瞬）→ idle */
@@ -158,7 +158,7 @@ async function trigger() {
 .ui-pull-indicator.is-done .ui-pull-bubble { color: var(--ok-status); border-color: var(--ok-status); }
 .ui-pull-arrow { transition: transform var(--dur-fast) var(--ease-out); }
 .ui-pull-arrow.armed { transform: rotate(180deg); }
-/* cr-161：刷新旋转是功能语义（同 cr-149 BusyRing 先例）——不经 --motion-scale，
+/* 刷新旋转是功能语义——不经 --motion-scale，
    系统「减少动态」下仍旋转（静止的环被读作卡死） */
 .ui-pull-spin { animation: ui-pull-rot 0.7s linear infinite; }
 @keyframes ui-pull-rot { to { transform: rotate(360deg); } }

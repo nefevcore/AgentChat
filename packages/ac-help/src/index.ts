@@ -1,27 +1,26 @@
 // ============================================================
-// ac-help/src/index.ts —— help 工具行（cr-1819 按需披露；cr-1934 归位能力行）
+// ac-help/src/index.ts —— help 工具行（按需披露的取回通道）
 //
-// 设计 run-level-slots §五「投影轴」：help 在场 ⇔ 其他工具的描述可压缩成摘要——
+// 投影轴（run-level-slots §五）：help 在场 ⇔ 其他工具的描述可压缩成摘要——
 // 模型见摘要时必须能按需取回全文，否则「摘要形态出现、全文为功能」的契约断裂。
 // 本行是那个取回通道：摘除 = loop 投影压缩关（disclosureFor 判 help ∉ 面 → 全文），
 // 多付 token 不丢功能——良定义降级。「要不要给判定会话加 help」是运营者的 token
-// 取舍，不再是正确性前提（cr-1914 之前是）。
+// 取舍，不是正确性前提。
 //
-// 可见性 = discover `tc-base` only（cr-1930 入口解耦后条件门控工具可以挂 discover）：
+// 可见性 = discover `tc-base` only（条件门控工具可挂 discover）：
 // tc-programmatic 由 worker 内置 `tools.help` 覆盖（SDK 契约的一部分，不依赖注册工具），
-// 注册 help 进索引只会双轨——两入口共享 ac-tool-disclosure 的入口层（cr-1980 并源：
-// 目录 / 查找 / 上限 / 最近名同实现，只差全文渲染器），该锁的是不变量
+// 注册 help 进索引只会双轨——两入口共享 ac-tool-disclosure 的入口层
+// （目录 / 查找 / 上限 / 最近名同实现，只差全文渲染器），该锁的是不变量
 // 「两种 help 描述的集合 = 该模式下模型可调集」+「同面同参 docs 段字节一致」（见本包 tests）。
 //
-// 可见面 = call.face（loop 透传的请求面）∪ call.deferred（延迟面，cr-1951：discover 按 run 事实发现、
+// 可见面 = call.face（loop 透传的请求面）∪ call.deferred（延迟面：discover 按 run 事实发现、
 // 经 invoke 按名可达的载体——目录态列得出、全文取得到）——与真 run 同源，不泄露被收窄 / 模式入口
 // 工具；缺席（直接调用 / 宿主直调）= 注册面减模式入口（modeEntry 声明者）。
-// 成本纪律（cr-1284 §2.4：一次 help 往返 ≈ 该步整份 prompt，只许偶发）：description
+// 成本纪律（一次 help 往返 ≈ 该步整份 prompt，只许偶发）：description
 // 明写「常规工具不要先取」；参数形状类错误走报错即文档（ac-tools 执行入口内联用法
 // 全文，零额外轮次）。
 // 落位：独立薄行包（依赖 ac-tool-disclosure + ac-tools，ac.rows 能力行 requires tools）——
-// 不并入纯库（零依赖是 R3 与 worker 镜像零膨胀的前提，cr-1819）；不留骨架（menu-assembly
-// §2.1 全文禁令，cr-1934）。ac-tools 回归纯注册中心。
+// 不并入纯库（零依赖是 worker 镜像零膨胀的前提）；不留骨架（ac-tools 保持纯注册中心）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ExtensionMeta } from 'ac-extension-core';
@@ -54,7 +53,7 @@ const HELP_PARAMETERS = {
 
 /**
  * 可见面解析（共享纯函数）：call.face 点名 ∩ 注册面；缺席 = 注册面减模式入口
- * （modeEntry 声明者，cr-1930）；字典序稳定。自省工具读面唯一口径——面只有一处权威
+ * （modeEntry 声明者）；字典序稳定。自省工具读面唯一口径——面只有一处权威
  * （llmToolFace → request.tools → ToolCall.face），自省工具从权威通道读就是普通消费者。
  */
 export function helpFace(call: Pick<ToolCall, 'face' | 'deferred'>, all: readonly ToolDefinition[]): ToolDefinition[] {
@@ -81,7 +80,7 @@ export function apply(ctx: Context) {
     ].join(''),
     summary: '按需取指定工具的完整 schema 与用法说明（仅在要调用不熟的工具时取；常规工具直接调；无参 = 面内目录）',
     parameters: HELP_PARAMETERS as unknown as Record<string, unknown>,
-    // 入口逻辑（目录 / 查找 / 上限 / 最近名）住 ac-tool-disclosure（cr-1980 两入口并源）——
+    // 入口逻辑（目录 / 查找 / 上限 / 最近名）住 ac-tool-disclosure（两入口共享）——
     // 本行只做面解析 + 输出对象装配；输出形状是模型面契约，不动。
     execute(args, call): ToolResult {
       const index = buildHelpIndex(helpFace(call, tools.list()), renderToolHelp);

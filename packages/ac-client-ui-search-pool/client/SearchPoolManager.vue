@@ -1,13 +1,10 @@
 <script setup lang="ts">
 // ============================================================
-// SearchPoolManager.vue —— 搜索引擎池管理（2026-09-11 自 ui-llm-pool
-// PoolManager〔kind='search'〕拆分行迁：模型池与搜索池两对象各自
-// 成件——本件只含 search 形态，llm 连接管理留 ui-llm-pool
-// PoolManager。行为与拆分前 kind='search' 分支逐字节等价。）
+// SearchPoolManager.vue —— 搜索引擎池管理
 // · 条目 = 搜索引擎连接（provider 类型 + api_key〔凭据侧信道〕+
 //   调优字段 defaultResults/defaultDepth/…）。
-// · cr-299 抽取：编辑弹窗体拆往 SearchEntryForm.vue（设置弹窗与首启
-//   向导第 3 步共用）；本件保留列表 + Modal 外壳 + 落盘编排。
+// · 编辑弹窗体 = SearchEntryForm.vue（设置弹窗与首启向导第 3 步共用）；
+//   本件保留列表 + Modal 外壳 + 落盘编排。
 // ============================================================
 import { ref } from 'vue';
 import type { PoolEntry } from 'ac-client-ui-settings/client/api';
@@ -66,7 +63,7 @@ function onFormSave(name: string, entry: Record<string, any>): void {
 
 /** 删除条目：确认弹窗后同步删侧信道凭据 searchpool:<名>（api_key 经
  *  config/set 提取进凭据库——与 llm 侧 pool:<名> 同款侧信道；locked
- *  守卫在服务端 cr-310，warnings 经 callGuarded toast） */
+ *  守卫在服务端，warnings 经 callGuarded toast） */
 const confirmRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 async function removeEntry(name: string) {
   const ok = await confirmRef.value?.ask({
@@ -134,7 +131,7 @@ function detailOf(name: string, entry: PoolEntry): string {
       </div>
     </div>
 
-    <!-- 编辑弹窗（表单体 = SearchEntryForm——cr-299 抽取共用件） -->
+    <!-- 编辑弹窗（表单体 = SearchEntryForm 共用件） -->
     <Modal :visible="editingName !== null" :title="editingName ? '编辑 ' + editingName : '新建条目'" :width="440" :z-index="1200" @close="cancelEdit()">
       <div class="pool-modal-body">
         <SearchEntryForm
@@ -157,20 +154,20 @@ function detailOf(name: string, entry: PoolEntry): string {
 .pool { display: flex; flex-direction: column; gap: 12px; }
 .pool-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .pool-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
-/* 动作钮已归 kit Button（cr-171）；.pool-empty 空态保留 */
+/* 动作钮走 kit Button；.pool-empty 为空态 */
 .pool-empty { text-align: center; padding: 24px; color: var(--text-3); font-size: 13px; }
 .pool-list { display: flex; flex-direction: column; gap: 6px; }
 .pool-entry {
-  /* C8 收敛 A 语言：底座 = ui/row.css .ui-row（cr-171 起行语言无边框，星标走 --star 语义色） */
+  /* 底座 = ui/row.css .ui-row：行语言无边框，星标走 --star 语义色 */
   justify-content: space-between; padding: 8px 12px;
 }
 .pool-entry-info { display: flex; flex-direction: column; gap: 2px; }
 .pool-entry-name { font-size: 13px; font-weight: 500; color: var(--text-1); }
-/* cr-172 实心星标：与 PoolManager 同款 */
+/* 实心星标：与 PoolManager 同款 */
 .pool-star { color: var(--star); margin-right: 4px; display: inline-flex; align-items: center; }
 .pool-star :deep(svg path) { fill: currentColor; }
 .pool-entry-detail { font-size: 11px; color: var(--text-3); }
 .pool-entry-actions { display: flex; gap: 6px; }
-/* cr-169：表单控件已归 kit（Input/Select） */
+/* 表单控件走 kit（Input/Select） */
 .pool-modal-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
 </style>

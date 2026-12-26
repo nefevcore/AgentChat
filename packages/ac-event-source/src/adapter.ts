@@ -1,5 +1,5 @@
 // ============================================================
-// adapter.ts —— 事件源适配器（ChannelAdapter 契约实现，cr-1607 B7）
+// adapter.ts —— 事件源适配器（ChannelAdapter 契约实现）
 //
 // 与 ac-im-qqbot 同一形态：纯库、零 cordis / 零行依赖，只做「机制 + IO」，
 // 装配经 inbound 行既有 `adapterFactories` 挂载点（行本体零改动）。差别只有
@@ -12,7 +12,7 @@
 // 两个裁决：
 //
 // ① **先投递、后推进游标**（at-least-once）。反过来（先推进）会在两行之间崩溃
-//    时永久丢事件；这个方向崩溃只重拉，行侧按 msgId 幂等去重（cr-1453）吸收。
+//    时永久丢事件；这个方向崩溃只重拉，行侧按 msgId 幂等去重吸收。
 //    「拉过的事件不重拉」由游标落盘保证（正常路径零重拉），崩溃窗口退化为至多重投。
 //
 // ② **首启默认只落水位不投递**（bootstrap='baseline'）：新装的事件源若把整页
@@ -132,7 +132,7 @@ class EventSourceAdapter implements ChannelAdapter {
     this.schedule(0); // 首次立即拉（start 不阻塞：拉取失败走运行期退避）
   }
 
-  // 不实现 send（cr-1908）：事件源只入站（架构档 §三：无应答能力）——无出向能力即契约，行侧据此
+  // 不实现 send：事件源只入站（无应答能力）——无出向能力即契约，行侧据此
   // 解析出口 none（出向只落通信卷，不发送不积压）；要转送到 IM 由通道配置 egress: { channel, openid } 声明。
 
   stop(): void {
@@ -269,7 +269,7 @@ class EventSourceAdapter implements ChannelAdapter {
  *   },
  * })
  * // 通道配置：{ id: 'git', adapter: 'event-source', allowFrom: ['git'] }
- * //   出口（cr-1908）：不实现 send → 缺省 none（结果只落通信卷）；要送达 IM 配
+ * //   出口：不实现 send → 缺省 none（结果只落通信卷）；要送达 IM 配
  * //   egress: { channel: 'qqbot', openid: '<收件人>' }——出向转送到该通道（主动消息）
  * ```
  */

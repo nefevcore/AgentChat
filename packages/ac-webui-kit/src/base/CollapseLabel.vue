@@ -1,16 +1,16 @@
 <!--
-  webui-kit/src/base/CollapseLabel.vue —— 折叠行 label（cr-1985）
+  webui-kit/src/base/CollapseLabel.vue —— 折叠行 label
   会话流「可折叠卡」label 行的单源：CardFrame / ToolMessage 工具卡 /
   AssistantMessage 思考行 / TurnDisplayItem 链栏四处同配方收口
   （flex · gap 6 · fs-sm/500 · text-2 · hover text-1 · 标题单行省略 ·
   hover 让位折叠箭头 · running 让位旋转环 · tone 整行变色）。
   插槽只有两个具名位：#meta（标题后的元信息——工具卡 diff-stat / 耗时 / 直达提示）
-  / #controls（右侧控件锚点）；默认插槽不渲染（契约，tests/collapse-label.test.ts 锁定——
-  cr-1985 验收 S1-1：尾缀误放默认插槽整段静默消失）。
+  / #controls（右侧控件锚点）；默认插槽不渲染（契约，tests/collapse-label.test.ts 锁定：
+  尾缀误放默认插槽会整段静默消失）。
   line-height 继承外层（button 的 UA 字体重置会把它归 normal，body 的 1.6 丢失）；
   行盒 ≥ --hit-min（折叠开关的触发面即行盒——webui-style L0 命中区口径）。
   只管 label 行：不含展开体与显隐策略——链栏折叠是 v-if 不建树
-  （2026-09-24 性能裁决），套不了 CardFrame 的 v-show 体，故与 CardFrame
+  （性能裁决），套不了 CardFrame 的 v-show 体，故与 CardFrame
   平级而非被其替代。
 -->
 <script setup lang="ts">
@@ -89,8 +89,8 @@ function onClick(ev: MouseEvent) {
 .cl {
   display: flex; align-items: center; gap: 6px;
   padding: 2px 0; border: 0; background: transparent; text-align: left;
-  /* line-height 显式继承：button 的 UA 字体重置会把它归 normal（S3-2）；
-     min-height = 命中区托底（S4-2） */
+  /* line-height 显式继承：button 的 UA 字体重置会把它归 normal；
+     min-height = 命中区托底（--hit-min） */
   font-family: inherit; font-size: var(--fs-sm); font-weight: 500; line-height: inherit;
   min-width: 0; min-height: var(--hit-min);
   color: var(--text-2); cursor: pointer; user-select: none;

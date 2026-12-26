@@ -1,4 +1,4 @@
-// cr-1245 B4 ledger doctor CLI：扫数据根全部会话，结构化报告违例
+// ledger doctor CLI：扫数据根全部会话，结构化报告违例
 //（seq 合法性 / 文法未知词 / 主张对拍）。用法：node scripts/ledger-doctor.mjs [dataRoot]
 // —— exit 1 当存在 error 级违例（fail-loud 审计，不修数）。
 import * as fs from 'node:fs';

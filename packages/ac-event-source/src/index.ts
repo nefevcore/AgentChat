@@ -1,9 +1,7 @@
 // ============================================================
-// ac-event-source —— 事件源适配器纯库（cr-1607 2026-12-05 任务账 B7）
+// ac-event-source —— 事件源适配器纯库
 //
-// 设计：docs/design/platform/superagent-tickets-plan.md §四 B7 / §六 B7；
-//       inbound-channel-plan.md §3（适配器是数据不是行）/ §4.1（ChannelAdapter）；
-//       dispatch-session-contract.md §四（无用户身份的事件源 channel 只给 channelId，如 git）。
+// 设计正本：docs/design/platform/superagent-tickets-plan.md
 //
 // 事件源（CI / 代码托管 / 环境事件）与 IM 的形态差异只有一处：**拉取式**。
 // 本包实现 ac-inbound-core 的 ChannelAdapter 契约：
@@ -14,8 +12,8 @@
 //     机器作者 → author:'bot' → 行侧强度 Gate → observed 票、不起判定 run。
 //
 // 纯库零 cordis 依赖、零行依赖：装配经 inbound 行既有 `adapterFactories`
-// 注入点挂载，ac-inbound-row 本体零改动（验收：事件接入不需要改行本体）。
-// 出向：不实现 send（cr-1908）——行侧据此解析出口 none；转送 IM 由通道 `egress` 配置声明。
+// 注入点挂载，ac-inbound-row 本体零改动（事件接入不需要改行本体）。
+// 出向：不实现 send——行侧据此解析出口 none；转送 IM 由通道 `egress` 配置声明。
 
 // 详见 createEventSourceAdapter 的挂载示例。
 // ============================================================

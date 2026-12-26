@@ -1,9 +1,9 @@
 <!--
-  webui-kit/src/base/DocTabs.vue —— 可关闭文档页签（cr-157）
+  webui-kit/src/base/DocTabs.vue —— 可关闭文档页签
   归一：FilePreviewPanel .fpp-tab 与 WebSearchPanel .wsp-tab（两份同 recipe 副本）。
   结构：tabs 条（icon + title + close）+ 尾部 actions 钮位（+ / 全关）+ 内容 pane 区。
   pane 区经默认 slot 投影（宿主自带 v-show 切换）。
-  根高度不设 100%（cr-190）：两消费方均把本组件当「一条」嵌入自家
+  根高度不设 100%：两消费方均把本组件当「一条」嵌入自家
   flex column——自足分栏的高度语义会挤塌宿主的兄弟 pane 区。
 -->
 <script setup lang="ts">
@@ -61,7 +61,7 @@ const emit = defineEmits<{
   cursor: pointer; white-space: nowrap; flex-shrink: 0;
 }
 .ui-doc-tab:hover { background: var(--bg-hover); color: var(--text-1); }
-/* 选中底 = role-selected-bg（全站选中角色色，承 cr-122；bg-surface 亮色下与宿主 bg-base 几不可辨且弱于 hover） */
+/* 选中底 = role-selected-bg（全站选中角色色；bg-surface 亮色下与宿主 bg-base 几不可辨且弱于 hover） */
 .ui-doc-tab.on { color: var(--text-1); background: var(--role-selected-bg); box-shadow: inset 0 -2px 0 var(--primary); }
 .ui-doc-tab:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-ring-width)); }
 .ui-doc-tab-title { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }

@@ -1,8 +1,8 @@
 
 // ============================================================
-// ac-help 测试：cr-1819 按需披露——help 工具三形态；cr-1934 归位能力行
-// · owner = ac-help（ac-tools 回归纯注册中心，零工具面）
-// · 可见性 = discover tc-base only（cr-1930 入口解耦后条件门控可挂 discover）
+// ac-help 测试：help 工具三形态
+// · owner = ac-help（ac-tools 保持纯注册中心，零工具面）
+// · 可见性 = discover tc-base only（条件门控可挂 discover）
 // · 可见面 = call.face（不泄露被收窄 / 模式入口工具）；缺席 = 注册面减 modeEntry
 // · 双 help 同集不变量：注册 help 描述集 = call.face；SDK help 描述集 = 索引条目集
 // ============================================================
@@ -46,12 +46,12 @@ const ECHO = {
 const MODE_ENTRY = {
   name: 'run_code_like',
   description: '模式入口工具',
-  modeEntry: 'tc-programmatic', // cr-1930：入口身份经显式标记，与 discover 无关
+  modeEntry: 'tc-programmatic', // 入口身份经显式标记，与 discover 无关
   discover: () => true,
   execute: () => ({ ok: true }),
 };
 
-describe('cr-1819 help 工具', () => {
+describe('help 工具', () => {
   it('能力行注册：owner = ac-help；ac-tools 单行树零工具面', async () => {
     const ctx = await boot();
     const own = ctx.tools.getWithOwner('help');
@@ -100,7 +100,7 @@ describe('cr-1819 help 工具', () => {
     expect(r3.ok).toBe(false);
   });
 
-  it('cr-1951：延迟面进可见面——不在 face 但在 call.deferred 的载体：目录态列得出、全文取得到；两面都不在仍未知', async () => {
+  it('延迟面进可见面——不在 face 但在 call.deferred 的载体：目录态列得出、全文取得到；两面都不在仍未知', async () => {
     const ctx = await boot();
     ctx.tools.register(ECHO);
     const DIGEST = { name: 'session_digest', description: '归档整理轮提交载体。', parameters: { type: 'object', properties: { text: { type: 'string', description: '总结全文' } }, required: ['text'] }, execute: () => ({ ok: true }) };
@@ -112,7 +112,7 @@ describe('cr-1819 help 工具', () => {
     const doc = await ctx.tools.execute({ name: 'help', args: { names: ['session_digest'] }, face: ['echo'], deferred: ['session_digest'] });
     expect(doc.ok).toBe(true);
     expect((doc.output as { docs: string }).docs).toContain('## session_digest');
-    // 两面都不在：仍未知（face 收窄不泄露的既有语义不变）
+    // 两面都不在：仍未知（face 收窄不泄露）
     const unk = await ctx.tools.execute({ name: 'help', args: { names: ['session_digest'] }, face: ['echo'] });
     expect(unk.ok).toBe(false);
   });
@@ -131,8 +131,8 @@ describe('cr-1819 help 工具', () => {
   });
 });
 
-describe('cr-1934 归位能力行 + 双 help 同集不变量', () => {
-  it('owner = ac-help；discover 挂 tc-base（不再靠硬编码名单隐藏）；tc-programmatic 下不可见', async () => {
+describe('能力行归属 + 双 help 同集不变量', () => {
+  it('owner = ac-help；discover 挂 tc-base；tc-programmatic 下不可见', async () => {
     const ctx = await boot();
     const own = ctx.tools.getWithOwner('help');
     expect(own?.owner).toBe('ac-help');
@@ -160,7 +160,7 @@ describe('cr-1934 归位能力行 + 双 help 同集不变量', () => {
     const docNames = Object.keys(docs).sort();
     // 只看 tools 成员区（declare const tools: { … }; 之间）——console / lib 成员区同形
     const toolsBlock = sdk.slice(sdk.indexOf('declare const tools: {'), sdk.indexOf('declare const console:'));
-    const entryLines = toolsBlock.split('\n').filter((l) => /^  [a-z_]+\(/.test(l) && !/^  help\(/.test(l)); // help 内置成员（签名随 cr-1980 可变）不是条目
+    const entryLines = toolsBlock.split('\n').filter((l) => /^  [a-z_]+\(/.test(l) && !/^  help\(/.test(l)); // help 内置成员（签名可变）不是条目
     expect(docNames.length).toBeGreaterThan(0);
     for (const n of docNames) expect(entryLines.filter((l) => l.startsWith(`  ${n}(`))).toHaveLength(1);
     expect(entryLines).toHaveLength(docNames.length);
@@ -169,10 +169,10 @@ describe('cr-1934 归位能力行 + 双 help 同集不变量', () => {
     expect(sdk).toContain('help(name?: string | string[]): string;');
   });
 
-  // cr-1980 两入口并源：入口逻辑（目录 / 查找 / 上限 / 最近名 / 拼接）单源于 ac-tool-disclosure，
+  // 两入口共享入口逻辑（目录 / 查找 / 上限 / 最近名 / 拼接，单源于 ac-tool-disclosure）：
   // 两入口只差面解析与全文渲染器。同面同参 → 注册 help 的 docs 字段 = SDK 字符串
   // 在同一渲染器下的 docs 段；unknown / skipped 的文案与上限同源。
-  it('cr-1980 同面同参 docs 段字节一致：注册 help（renderToolHelp）≡ SDK renderHelp 注同一渲染器', async () => {
+  it('同面同参 docs 段字节一致：注册 help（renderToolHelp）≡ SDK renderHelp 注同一渲染器', async () => {
     const ctx = await boot();
     ctx.tools.register(ECHO);
     ctx.tools.register(MODE_ENTRY);

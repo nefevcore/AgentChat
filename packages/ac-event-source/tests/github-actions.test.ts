@@ -1,5 +1,5 @@
 // ============================================================
-// github-actions.test.ts —— GitHub Actions provider（cr-1607 B7 的 CI 面）
+// github-actions.test.ts —— GitHub Actions provider（CI 面）
 //
 // 覆盖：run → 事件映射（结论 / 作者类型 / PR 线程键 / URL）、updated_at 游标语义
 // （同毫秒多 run 不互吞、状态变化成新事件、被过滤的 run 也推进游标）、分页与上限、

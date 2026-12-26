@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/src/backoff.ts —— 去重 / 冷却阶梯 / 账折叠（纯库，cr-1984）
+// ac-alerts/src/backoff.ts —— 去重 / 冷却阶梯 / 账折叠（纯库）
 //
 // 开卷状态机：(kind, subject) 为键。首见 raised（处置一次，level 0）；冷却窗内
 // 复现 = repeat（count++ / lastAt 前移，不处置）；冷却过期后复现 = escalated

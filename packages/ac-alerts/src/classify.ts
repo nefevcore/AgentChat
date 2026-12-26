@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/src/classify.ts —— 告警源归类（纯函数，cr-1984）
+// ac-alerts/src/classify.ts —— 告警源归类（纯函数）
 //
 // 两个采集点各一个归类函数，产出 AlertSignal（去重 / 记账 / 处置都按它）：
 //   · run/settled 投影行（post-office/frame-projected）：finish='error' ∧ 文案分类
@@ -35,7 +35,7 @@ export function signalOfRunSettled(view: RunSettledView): AlertSignal | null {
   };
   switch (classifyLlmErrorText(view.error ?? '')) {
     // 额度类主体 = provider（额度是 provider 级：N 个 Agent 同挂只出 1 条）；帧无 provider
-    //（meter 缺席的旧壳）退化 agent 主体——宁可多一条，不可无主体
+    //（meter 缺席）退化 agent 主体——宁可多一条，不可无主体
     case 'QUOTA':
       return { kind: 'quota', subject: provider ?? agentId ?? '?', ...base };
     case 'AUTH':
@@ -56,7 +56,7 @@ export function signalOfSupervise(event: SuperviseEventView): AlertSignal | null
         ? { kind: 'shell-crash', subject: event.agentId, agentId: event.agentId, detail: '心跳判死（heartbeat-lost）——假死壳已强杀' }
         : null;
     case 'shell-exit': {
-      if (event.code === SHELL_RESTART_EXIT) return null; // restart_shell 有意重启（cr-629）
+      if (event.code === SHELL_RESTART_EXIT) return null; // restart_shell 有意重启
       const signaled = typeof event.signal === 'string' && event.signal !== '';
       if (event.code !== null && event.code !== 0 || signaled) {
         const tail = event.stderrTail !== undefined && event.stderrTail.length > 0

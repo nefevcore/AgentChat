@@ -1,14 +1,13 @@
 <script setup lang="ts">
 // ============================================================
-// client/SearchEntryForm.vue —— 搜索引擎连接编辑表单体（cr-299 抽取）
+// client/SearchEntryForm.vue —— 搜索引擎连接编辑表单体
 //
-// 自 SearchPoolManager.vue 编辑弹窗体原样抽取（行为分毫不变）：名称/
-// Provider 类型/schema 字段 + 保存守门（cr-21 Key 清空确认）。设置面板
-// 弹窗（SearchPoolManager 套 Modal）与首启向导第 3 步共用本件。
+// 名称 / Provider 类型 / schema 字段 + 保存守门（Key 掩码清空 = 删凭据，先确认）。
+// 设置面板弹窗（SearchPoolManager 套 Modal）与首启向导第 3 步共用本件。
 //
 // props：pools（全池快照）；schemas（provider → schema）；editingName
-//（null=新建）；embedded（cr-1873：嵌进向导底栏——隐自带取消/保存，保存
-// 经 expose 的 submit 由宿主调用）。emits：save(name, entry) / cancel。
+//（null=新建）；embedded（嵌进向导底栏——隐自带取消/保存，保存经
+// expose 的 submit 由宿主调用）。emits：save(name, entry) / cancel。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import type { PoolEntry, FieldMeta } from 'ac-client-ui-settings/client/api';
@@ -24,7 +23,7 @@ const props = defineProps<{
   schemas: Record<string, any[]>;
   /** 编辑目标名（null = 新建） */
   editingName: string | null;
-  /** 嵌入形态（cr-1873）：不出自带取消/保存——保存动作由宿主底栏经 submit 调用 */
+  /** 嵌入形态：不出自带取消/保存——保存动作由宿主底栏经 submit 调用 */
   embedded?: boolean;
 }>();
 
@@ -33,7 +32,7 @@ const emit = defineEmits<{
   (e: 'cancel'): void;
 }>();
 
-// ── 字段基线（原 SearchPoolManager 同款随迁）──
+// ── 字段基线 ──
 const SEARCH_FIELDS: FieldMeta[] = [
   { key: 'api_key', label: 'API Key', description: '加密存于凭据库（不入 config.json）；显示 •• 为已设置，留空保存即删除', type: 'password', sensitive: true },
   { key: 'baseURL', label: 'API 地址', type: 'text' },
@@ -83,7 +82,7 @@ const effectiveSchemas = computed<Partial<Record<string, any[]>>>(() => {
 const draft = ref<Record<string, any>>({});
 const error = ref('');
 
-/** 新建条目的缺省 provider（cr-1874：读 settings 单源 = 运行时缺省源同一家）；
+/** 新建条目的缺省 provider（读 settings 单源 = 运行时缺省源同一家）；
  *  schema 表无该项时回落表首项——不下拉里没有的 provider */
 const defaultProvider = computed(() => {
   const keys = Object.keys(effectiveSchemas.value);
@@ -122,7 +121,7 @@ function onProviderChange(newProvider: string) {
   if (name !== undefined) draft.value.poolName = name;
 }
 
-/** 保存守门（cr-21）：Key 掩码清空（= 删凭据）先确认 */
+/** 保存守门：Key 掩码清空（= 删凭据）先确认 */
 async function guardKeyCleared(entry: Record<string, any>, oldEntry: PoolEntry | undefined): Promise<boolean> {
   if (!oldEntry) return true;
   const keyCleared = oldEntry.api_key === '••••••••' && (entry.api_key === '' || entry.api_key === undefined);

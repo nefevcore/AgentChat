@@ -1,9 +1,9 @@
 // scripts/release-preflight.mjs —— 发版本地预检（CI 同序五步 + 可选干净安装档）
 //
-// 背景：v0.8.0 起 12 个版本无一首发全绿（见 docs/design/ops/release-ci-postmortem.md），
-// 失败集中在平台/形态/环境三边界。CI 的五步本地全有命令，缺的是「一条命令按 CI
-// 同序跑一遍」的入口，以及「干净安装」档（三连败全是本地 node_modules 历史残留
-// 掩盖的干净安装问题——uplot 声明/解析/postinstall 档位）。
+// 背景：首发失败集中在平台/形态/环境三边界（见 docs/design/ops/release-ci-postmortem.md）。
+// CI 的五步本地全有命令，缺的是「一条命令按 CI 同序跑一遍」的入口，以及
+// 「干净安装」档（本地 node_modules 历史残留会掩盖干净安装问题——uplot 声明/
+// 解析/postinstall 档位）。
 //
 // 用法：
 //   pnpm release:preflight          # 快档：按 CI 同序六步（用现有 node_modules）
@@ -11,11 +11,11 @@
 //                                  #（约多 2-4 分钟；发布前建议至少跑一次）
 //   pnpm release:preflight --wsl    # Linux 真环境档：WSL Ubuntu 里跑 install/check:deps/
 //                                  # build:frontend（大小写敏感等平台边界问题的唯一拦截面）
-// 六步与 .github/workflows/publish.yml 完全同序（cr-921 起通道由 bundle
-// 自构，独立 build:channels 步退役）：
+// 六步与 .github/workflows/publish.yml 完全同序（通道由 bundle 自构，无独立
+// build:channels 步）：
 //   install(--frozen-lockfile) → check:deps → build:frontend →
 //   test → build:bundle
-// 末步 bundle 全链 e2e（cr-705）：dist 宿主→RPC→信封→dist 壳→账本终稿——
+// 末步 bundle 全链 e2e：dist 宿主→RPC→信封→dist 壳→账本终稿——
 // CI 无等价面，本地预检是唯一拦截面。
 // npm publish / electron-builder / 上传等发布动作不预检（有副作用）。
 
@@ -44,8 +44,8 @@ function run(label, cmd, args) {
 
 if (CLEAN) {
   console.log('[preflight] 干净档：删除全部 node_modules（顶层 + 各包）……');
-  // cr-705：src/ 已随 cr-703 重组删除——改为扫 pnpm workspace 实包目录
-  //（packages/ + apps/；vendor/docs 等非包目录无 node_modules，跳过不报错）
+  // 扫顶层 + workspace 实包目录（packages/ + apps/ + desktop/）的 node_modules；
+  // vendor/docs 等非包目录没有 node_modules，跳过不报错
   const dirs = [path.join(root, 'node_modules')];
   for (const area of ['packages', 'apps', 'desktop']) {
     const areaDir = path.join(root, area);
@@ -61,9 +61,9 @@ if (CLEAN) {
 }
 
 if (WSL) {
-  // Linux 真环境档（WSL Ubuntu）：平台边界问题（大小写敏感/路径语义/)
-  // 只有真 Linux 能暴露——v0.8.14 的 uplot 大小写三连败就是 Windows 不敏感
-  // 掩盖的（本地怎么跑都绿）。用法：先备好 WSL 侧工作副本（见下方提示）。
+  // Linux 真环境档（WSL Ubuntu）：平台边界问题（大小写敏感/路径语义）
+  // 只有真 Linux 能暴露——uplot 大小写不一致这类问题被 Windows 的不敏感
+  // 掩盖（本地怎么跑都绿）。用法：先备好 WSL 侧工作副本（见下方提示）。
   const wslRepo = process.env.WSL_REPO || '~/ci-sim';
   console.log(`[preflight] WSL 档：在 Ubuntu-24.04 的 ${wslRepo} 跑 Linux 验证`);
   console.log('[preflight] 提示：WSL 侧副本需先同步（git pull / rsync），本档不自动同步');

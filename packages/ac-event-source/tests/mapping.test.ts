@@ -1,7 +1,7 @@
 // ============================================================
-// mapping.test.ts —— 事件 → InboundMessage 映射（cr-1607 B7）
+// mapping.test.ts —— 事件 → InboundMessage 映射
 //
-// 覆盖 §六 B7 的两条语义：无用户身份（from.id = 事件源身份，channel 占位 =
+// 覆盖两条语义：无用户身份（from.id = 事件源身份，channel 占位 =
 // sourceId）；作者类型映射（缺省 / 机器 → 'bot' → 行侧强度 Gate → observed；
 // 平台指认的人 → 'human' → 照常判定）。
 // ============================================================
@@ -33,7 +33,7 @@ describe('作者类型映射（强度入口）', () => {
 });
 
 describe('无用户身份的来源词形', () => {
-  it('from.id = 事件源身份；channel 占位缺省同词（行侧按 cfg.id 归一，cr-1457）', () => {
+  it('from.id = 事件源身份；channel 占位缺省同词（行侧按 cfg.id 归一）', () => {
     const msg = toInboundMessage(BOT_EVENT, { sourceId: 'git' });
     expect(msg.from).toEqual({ id: 'git' });
     expect(msg.channel).toBe('git');
@@ -47,7 +47,7 @@ describe('无用户身份的来源词形', () => {
     expect(msg.channel).toBe('ci');
   });
 
-  it('线程键透传（同键后续事件命中票即直通续投，cr-1602）；空串不落键', () => {
+  it('线程键透传（同键后续事件命中票即直通续投）；空串不落键', () => {
     expect(toInboundMessage({ ...BOT_EVENT, thread: 'pr-7' }, { sourceId: 'git' }).thread).toBe('pr-7');
     expect(toInboundMessage({ ...BOT_EVENT, thread: '' }, { sourceId: 'git' }).thread).toBeUndefined();
   });

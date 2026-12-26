@@ -1,9 +1,9 @@
 // ============================================================
-// global-config.ts —— 全局配置声明（cr-1984；cr-2015 判定经入向通道）
+// global-config.ts —— 全局配置声明（settings.alerts 键元数据单源）
 //
 // 实例级配置键的元数据单源：package.json ac.globalConfig 指向本模块 → 构建期
 // ac-rowset-core aggregateGlobalConfig 聚合进 row-catalog.json → 宿主 config/schema
-// RPC → 设置面板泛化渲染。本模块的组落「内部告警」节（节声明随组同居，cr-1757）。
+// RPC → 设置面板泛化渲染。本模块的组落「内部告警」节（节声明随组同居）。
 // 纪律：只做 type 导入与引实现侧常量（gen 链直接 import——被引模块须纯数据 / 纯库）；
 // 缺省值即实现兜底常量本体。键位 settings.alerts.*（可写域 settings 已注册）。
 // ============================================================
