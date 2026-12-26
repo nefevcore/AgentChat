@@ -1,6 +1,8 @@
 // ============================================================
 // webui-base.test.ts —— webui 基座源文档漂移锁定
-// 不变量：通道目录增删或改 manifest 而未重跑 gen-webui-base → 红
+// 不变量：通道目录增删或改 manifest 而未重跑 gen-webui-base → 红；
+//         生成器按整份文档（含头注释）升戳——只比条目体会让同版本内容漂移
+//         带进数据根（boot 物化 fail-loud）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -37,6 +39,32 @@ describe('webui 基座源文档（生成物漂移锁定）', () => {
     expect(ids).toEqual(dirs);
     for (const line of text.split('\n')) {
       if (line.startsWith('  name: ')) expect(line).toContain('link:packages/ac-client-');
+    }
+  });
+
+  it('生成器按整份文档升戳（头注释改动也 +1）', () => {
+    const root = fs.mkdtempSync(path.join(REPO, 'sandbox', 'gen-webui-base-'));
+    try {
+      const gen = path.join(root, 'scripts/gen-webui-base.mjs');
+      fs.mkdirSync(path.dirname(gen), { recursive: true });
+      fs.mkdirSync(path.join(root, 'apps/catalog/profile'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'packages/ac-client-ui-fake'), { recursive: true });
+      fs.copyFileSync(path.join(REPO, 'scripts/gen-webui-base.mjs'), gen);
+      fs.writeFileSync(path.join(root, 'packages/ac-client-ui-fake/package.json'), JSON.stringify({
+        name: 'ac-client-ui-fake',
+        ac: { faces: { web: { entry: 'client/index.ts' } } },
+      }));
+      const out = path.join(root, 'apps/catalog/profile/webui.yml');
+      const run = () => execFileSync(process.execPath, [gen], { encoding: 'utf-8' });
+      run();
+      expect(fs.readFileSync(out, 'utf-8')).toMatch(/^# ac-base-version: 1$/m);
+      // 只改头注释模板：条目体不变也必须升戳
+      fs.writeFileSync(gen, fs.readFileSync(gen, 'utf-8').replace('webui 进程基座源文档——', 'webui 进程基座源文档（改）——'));
+      expect(run()).toContain('v2');
+      expect(fs.readFileSync(out, 'utf-8')).toMatch(/^# ac-base-version: 2$/m);
+      expect(run()).toContain('已同步');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });
