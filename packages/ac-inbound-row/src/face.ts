@@ -1,8 +1,8 @@
 // ============================================================
-// face.ts —— 宿主能力面贡献行：dispatch / conversations（cr-1404 P2）
+// face.ts —— 宿主能力面贡献行：dispatch_task / list_conversations（cr-1404 P2）
 //
 // 判定 Agent 的通道工具（§5.3），在宿主执行（HostToolIdentity 带 runId /
-// meta——dispatch 读 meta.inboundRequestId 锚定本条入站的配对条目）。
+// meta——dispatch_task 读 meta.inboundRequestId 锚定本条入站的配对条目）。
 // executor 不带工具名（registry 按贡献行的 tools[] 命中），故两工具各
 // 注册一条贡献行（注册即归属，卸载自动回收）。
 // ============================================================
@@ -66,10 +66,10 @@ export function conversationsView(dataRoot: string, agentFilter?: string, limit 
   for (const item of all) {
     const row = {
       agent: item.agent,
-      conversationId: item.conversationId,
+      conversation_id: item.conversationId,
       ...(item.title !== undefined ? { title: item.title } : {}),
       preview: item.preview,
-      lastAt: item.lastAt,
+      last_at: item.lastAt,
     };
     const cost = JSON.stringify(row).length;
     if (used + cost > TOTAL_CHARS_BUDGET) break;
@@ -197,7 +197,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
       };
       const svc = ctx.get('inbound') as InboundService;
       // 判定 Agent 全集（cr-1438）：工具与段都挂这个门控——否则 host-face-client
-      // 在骨架行 → 全系统每个 Agent 都会看到 dispatch/reply/notify 并被注入判定者提示
+      // 在骨架行 → 全系统每个 Agent 都会看到 dispatch_task/reply/notify 并被注入判定者提示
       const gate: { agents: string[] } = { agents: receptionAgentsOf(ctx) };
       // 判定者热切换 → 契约需跟着变（工具 gate 与段 gate 都依赖它）
       ctx.on('config/changed', () => {
@@ -209,10 +209,10 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         ctx.logger.info('[inbound] 判定者变更 → 契约重同步（新判定者：' + (next.join(',') || '无') + '）');
       });
 
-      // ---- dispatch ----
-      const dispatch: HostFaceContribution = {
+      // ---- dispatch_task ----
+      const dispatchTask: HostFaceContribution = {
         tools: [{
-          name: 'dispatch',
+          name: 'dispatch_task',
           gate,
           description:
             '把外部 IM 用户的任务分派到目标会话（入向通道判定专用）。{continue: conversationId} 继续既有会话（delivery：补充材料=steer 注入活跃 run；同目标新任务=queue 排队，缺省 queue）；{new: agentId, template?} / {pair: agentId} 向该 Agent 开新会话（独立任务）。template 是**完整派活契约**：可携带默认 workspace / agent / digest / outputLimit / approval / model（model = 该新会话的模型覆写——运营者按模板指定，判定者只能选模板 id）——显式参数优先、模板补缺；模板字段非法或目标不存在/无权时 fail-closed 拒绝派发，不静默降级。任务账（ticket / summary）：同一件事的后续派活带 ticket=<票 id>（续投同票，票 id 见判定输入 [任务账] 段或 dispatch_status{ticket_id}；已撤回的票拒派），铸新任务给 summary（一句话任务描述，缺省取 text 首行）。回执 = 受理凭据 {requestId, conversationId, ticketId?, workspaceId, ...}（非阻塞——终稿会经通道自动回发给用户，勿在此等待）。text 为投递正文。',
@@ -221,13 +221,12 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
             properties: {
               continue: { type: 'string', description: '[continue] 目标会话 conversationId（继续既有会话；不可与 template 同用）' },
               new: { type: 'string', description: '[new] 目标 Agent id（开新会话——独立任务；可省，由模板 agent 补缺）' },
-              pair: { type: 'string', description: '[pair] 目标 Agent id（同 new；保留词形）' },
-              template: { type: 'string', description: '[new/pair] 路由模板 id（运营者预定义的完整派活契约；取值见 conversations 返回的 templates 清单——含 approval/workspace/agent/digest/outputLimit/model。授权键只从模板取，不收权限参数）' },
-              workspace: { type: 'string', description: '[new/pair] 挂靠工作区 id（可选；取值见 conversations 返回的 workspaces 清单；缺省先取模板 workspace，模板也没有才不挂靠——开发/文件类任务必须挂靠，否则产物静默错位。模板/显式 workspace 不在可用清单 → fail-closed 拒绝派发）' },
-              digest: { type: 'boolean', description: '[new/pair] 摘要出口（可选；显式值优先于模板 digest）：预期 worker 终稿为长报告/长清单时置 true——终稿先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 reply。缺省取模板 digest，再无则 false。注意（cr-1491）：digestMode=always（缺省）时收束都会回到你这里分流，置 true 仅在 explicit 模式下起开关作用' },
-              outputLimit: { type: 'number', description: '[new/pair] 终稿字数约束（可选；显式值优先于模板 outputLimit）：正整数。会确定性地追加到投递正文的【输出约束】行（文本级约束，不是强制截断）——省得每次手写输出要求。' },
+              template: { type: 'string', description: '[new] 路由模板 id（运营者预定义的完整派活契约；取值见 list_conversations 返回的 templates 清单——含 approval/workspace/agent/digest/outputLimit/model。授权键只从模板取，不收权限参数）' },
+              workspace: { type: 'string', description: '[new] 挂靠工作区 id（可选；取值见 list_conversations 返回的 workspaces 清单；缺省先取模板 workspace，模板也没有才不挂靠——开发/文件类任务必须挂靠，否则产物静默错位。模板/显式 workspace 不在可用清单 → fail-closed 拒绝派发）' },
+              digest: { type: 'boolean', description: '[new] 摘要出口（可选；显式值优先于模板 digest）：预期 worker 终稿为长报告/长清单时置 true——终稿先回判定会话由你产出 ≤300 字 IM 摘要（含全文指引）再 send_reply。缺省取模板 digest，再无则 false。注意（cr-1491）：digestMode=always（缺省）时收束都会回到你这里分流，置 true 仅在 explicit 模式下起开关作用' },
+              outputLimit: { type: 'number', description: '[new] 终稿字数约束（可选；显式值优先于模板 outputLimit）：正整数。会确定性地追加到投递正文的【输出约束】行（文本级约束，不是强制截断）——省得每次手写输出要求。' },
               delivery: { type: 'string', enum: ['steer', 'queue'], description: '[continue] 投递方式：steer = 补充材料，注入活跃 run 的下一步；queue = 同目标新任务，排队到本轮收束后独立 run（缺省 queue）' },
-              ticket: { type: 'string', description: '[continue/new/pair] 续投到该票的 ticketId（任务账——同一件事的后续 / 补充 / 重试）。缺省 = 铸新票。已撤回（cancelled）或非本用户范围的票拒派——要重新开始请不带 ticket' },
+              ticket: { type: 'string', description: '[continue/new] 续投到该票的 ticketId（任务账——同一件事的后续 / 补充 / 重试）。缺省 = 铸新票。已撤回（cancelled）或非本用户范围的票拒派——要重新开始请不带 ticket' },
               summary: { type: 'string', description: '一句话任务描述（任务账 decision——你理解「这件事是什么」的摘要，后续判定与重试信靠它认任务）。铸新票缺省取 text 首行；续投给则覆写票面' },
               text: { type: 'string', description: '投递给目标会话的正文' },
             },
@@ -239,19 +238,19 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           // cr-1952：非 SECTION_ORDER 惯例名——壳侧段位解析不回落表值，动态段必须自报 order
           //（缺省 = warn 拒装，cr-1404 起即如此）。358：IM 直答契约（356）后、GUIDELINES_TIMER（360）前
           order: 358,
-          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch{continue, delivery:"steer"}；② 同目标新任务 → dispatch{continue, delivery:"queue"}；③ 异目标新任务 → dispatch{new}（目标 Agent 取 conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + [任务账] 段 + conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。任务账：[任务账] 段列出本通道的任务票（等人置顶）——同一件事的后续 / 补充 / 重试 → dispatch 带 ticket=<票 id>（续投同票，不铸新）；标「不可续投」的票有在飞派活，续投会排在其后；标「等人中」的票在等用户答复，用户的下一条消息可能就是答案（交互回投自动处理，不要重复 dispatch）；铸新任务给 summary（一句话任务描述）。【结束通知】带「任务账」行时按它决定：票面 recoverable → 续投（带 ticket）或 reply 告知用户失败与下一步；done → 等用户下一步，用户要补充 / 重做时带 ticket 续投。派新任务时优先用 conversations.templates 里的路由模板（完整派活契约：workspace/agent/digest/outputLimit/approval/model；显式参数优先、模板补缺）——不要凭空猜模板名；模板字段非法或目标不存在/无权会 fail-closed 拒绝，不会静默降级。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）reply 原样转发，长终稿 reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。运营者介入（cr-1890）：本轮输入若来自 WebUI 运营者——运营者在本判定会话里直接发言，不经 IM、不带入向消息头——按指令执行（查询 / 核对 / 给建议），不要再次判定意图、不要 reply 回 IM 用户；本轮无入站来源，dispatch / reply 不可用：需要派活或回信时给出建议指令由运营者决定（运营者自己的任务请在 WebUI 前台通道的判定会话下达，cr-1898——那里派活进任务账），可用的读面（conversations / read_conversation / dispatch_status）照常。',
-          gate: { toolsAny: ['dispatch'], agents: gate.agents },
+          text: '你是入向通道判定者：外部 IM 消息经你判定落点。可选动作——① 补充材料（对在飞任务的追加说明）→ dispatch_task{continue, delivery:"steer"}；② 同目标新任务 → dispatch_task{continue, delivery:"queue"}；③ 异目标新任务 → dispatch_task{new}（目标 Agent 取 list_conversations 的 agents 名册）；④ 闲聊/ack/元指令 → 直接文字回复（你的终稿自动回发给用户）。判据 = 投递正文自带的 pending 表 + [任务账] 段 + list_conversations 读近况。conversationId 只取 pending 表出现过的值，不要臆造。任务账：[任务账] 段列出本通道的任务票（等人置顶）——同一件事的后续 / 补充 / 重试 → dispatch_task 带 ticket=<票 id>（续投同票，不铸新）；标「不可续投」的票有在飞派活，续投会排在其后；标「等人中」的票在等用户答复，用户的下一条消息可能就是答案（交互回投自动处理，不要重复 dispatch_task）；铸新任务给 summary（一句话任务描述）。【结束通知】带「任务账」行时按它决定：票面 recoverable → 续投（带 ticket）或 send_reply 告知用户失败与下一步；done → 等用户下一步，用户要补充 / 重做时带 ticket 续投。派新任务时优先用 list_conversations.templates 里的路由模板（完整派活契约：workspace/agent/digest/outputLimit/approval/model；显式参数优先、模板补缺）——不要凭空猜模板名；模板字段非法或目标不存在/无权会 fail-closed 拒绝，不会静默降级。你分派的 worker 任务收束后会收到【结束通知】（含会话 id）：用 read_conversation 读该会话终稿，短终稿（≤600 字且完整）send_reply 原样转发，长终稿 send_reply 摘要 ≤300 字 + 全文/文件指引；用户视角口吻、不暴露内部细节。收到【摘要任务】信封时按其指令执行。运营者介入（cr-1890）：本轮输入若来自 WebUI 运营者——运营者在本判定会话里直接发言，不经 IM、不带入向消息头——按指令执行（查询 / 核对 / 给建议），不要再次判定意图、不要 send_reply 回 IM 用户；本轮无入站来源，dispatch_task / send_reply 不可用：需要派活或回信时给出建议指令由运营者决定（运营者自己的任务请在 WebUI 前台通道的判定会话下达，cr-1898——那里派活进任务账），可用的读面（list_conversations / read_conversation / dispatch_status）照常。',
+          gate: { toolsAny: ['dispatch_task'], agents: gate.agents },
         }],
         executor: (_c, args, identity: HostToolIdentity) => executeDispatch(svc, args, identity),
       };
-      registry.contribute(ctx, 'inbound-dispatch', dispatch);
+      registry.contribute(ctx, 'inbound-dispatch-task', dispatchTask);
 
-      // ---- conversations ----
-      const conversations: HostFaceContribution = {
+      // ---- list_conversations ----
+      const listConversationsTool: HostFaceContribution = {
         tools: [{
-          name: 'conversations',
+          name: 'list_conversations',
           gate,
-          description: '读面：roster 摘要（在场 Agent）+ 各会话近况预览（判定「这条消息落哪个会话」用）+ 可用工作区清单（dispatch new 的 workspace 参数取值）+ 可用路由模板清单与字段（dispatch 的 template 参数取值——含 approval/workspace/agent/digest/outputLimit/model 与 problem 诊断）。只读。',
+          description: '读面：roster 摘要（在场 Agent）+ 各会话近况预览（判定「这条消息落哪个会话」用）+ 可用工作区清单（dispatch_task new 的 workspace 参数取值）+ 可用路由模板清单与字段（dispatch_task 的 template 参数取值——含 approval/workspace/agent/digest/outputLimit/model 与 problem 诊断）。只读。',
           parameters: {
             type: 'object',
             properties: {
@@ -271,7 +270,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
                 typeof args.agent === 'string' ? args.agent : undefined,
                 typeof args.limit === 'number' ? args.limit : 20,
               ),
-              // cr-1448：dispatch new 的 workspace 取值面（单源 workspaces.json，
+              // cr-1448：dispatch_task new 的 workspace 取值面（单源 workspaces.json，
               // 逐 run 现读——工作区增删即刻反映，无需重启；通道配 workspaceMenu
               // 时按白名单收窄）
               workspaces: typeof inboundRequestId === 'string' && inboundRequestId !== ''
@@ -280,7 +279,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
               // cr-1453：Agent 名册 + 忙闲（在飞条目归属统计——盲派问题的解）
               agents: rosterView(options.dataRoot, typeof svc.pairings === 'function' ? svc.pairings() : []),
               // cr-1499：可用路由模板清单与字段（判定者不猜模板名/字段；
-              // problem 诊断在场的模板 dispatch 必拒，读面先暴露）
+              // problem 诊断在场的模板 dispatch_task 必拒，读面先暴露）
               templates: typeof inboundRequestId === 'string' && inboundRequestId !== ''
                 ? svc.templatesOf(inboundRequestId)
                 : [],
@@ -288,7 +287,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           };
         },
       };
-      registry.contribute(ctx, 'inbound-conversations', conversations);
+      registry.contribute(ctx, 'inbound-list-conversations', listConversationsTool);
 
       // ---- read_conversation（cr-1453：判定者的会话历史读面） ----
       // 判定者的核心痛点：只见每个会话最后一条预览 → 用户说「我和 X 上次那个
@@ -304,7 +303,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           parameters: {
             type: 'object',
             properties: {
-              conversation_id: { type: 'string', description: '目标会话 id（conversations 工具返回的 conversationId，或 dispatch 回执里的）' },
+              conversation_id: { type: 'string', description: '目标会话 id（list_conversations 工具返回的 conversation_id，或 dispatch_task 回执里的）' },
               offset: { type: 'number', description: '起始序号（1 基；缺省 = 从最新一页开始）' },
               limit: { type: 'number', description: '返回条数（缺省 40，最大 200）' },
               include_meta: { type: 'boolean', description: 'false = 只返回会话发言（message 行）。缺省 true：同时返回 context/inject（派活正文 / 注入的技能与系统事件）与 content（worker 在工具步旁说的话——提交后的补充说明住这里）' },
@@ -318,7 +317,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           if (conversationId === '') return err('read_conversation 需要 conversation_id');
           const dirs = resolveConversationDirs(options.dataRoot, conversationId);
           if (dirs.length === 0) {
-            return err('会话不存在或账本缺席：' + conversationId + '（先用 conversations 确认会话 id）');
+            return err('会话不存在或账本缺席：' + conversationId + '（先用 list_conversations 确认会话 id）');
           }
           const includeMeta = args.include_meta !== false; // cr-1950：缺省开
 
@@ -369,7 +368,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
             properties: {
               pattern: { type: 'string', description: '正则表达式（JS RegExp 语法）' },
               conversation_id: { type: 'string', description: '只搜该会话（可选）' },
-              agent: { type: 'string', description: '只搜该 Agent 的会话（可选，agent 名册见 conversations）' },
+              agent: { type: 'string', description: '只搜该 Agent 的会话（可选，agent 名册见 list_conversations）' },
               limit: { type: 'number', description: '命中上限（缺省 100，最大 250）' },
               max_conversations: { type: 'number', description: '最多扫描会话数（缺省 30，最大 60）' },
             },
@@ -405,9 +404,9 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           parameters: {
             type: 'object',
             properties: {
-              request_id: { type: 'string', description: 'dispatch 回执里的 requestId（精确查）' },
+              request_id: { type: 'string', description: 'dispatch_task 回执里的 request_id（精确查）' },
               conversation_id: { type: 'string', description: '按目标会话查其分派记录' },
-              ticket_id: { type: 'string', description: '按任务票查其全部派活（含已撤回）+ 票面（dispatch 回执或判定输入 [任务账] 段里的 ticketId）' },
+              ticket_id: { type: 'string', description: '按任务票查其全部派活（含已撤回）+ 票面（dispatch_task 回执或判定输入 [任务账] 段里的 ticket_id）' },
               limit: { type: 'number', description: '最近列表条数（缺省 10，最大 50）' },
             },
           },
@@ -466,10 +465,10 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
       };
       registry.contribute(ctx, 'inbound-dispatch-status', dispatchStatus);
 
-      // ---- workspace_stat（cr-1453 次要项：轻量核对，只读侦察） ----
+      // ---- probe_path（cr-1453 次要项：轻量核对，只读侦察） ----
       const workspaceStat: HostFaceContribution = {
         tools: [{
-          name: 'workspace_stat',
+          name: 'probe_path',
           gate,
           description: '核对路径是否存在（只读侦察，限定已登记工作区内）：区分「文件真的不在」与「派过去也读不到」。'
             + '返回 exists / type（file|dir）/ sizeBytes / 所属工作区。不给内容。',
@@ -484,83 +483,58 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         sections: [],
         executor: (_c, args) => {
           const p = typeof args.path === 'string' ? args.path : '';
-          if (p.trim() === '') return err('workspace_stat 需要 path');
+          if (p.trim() === '') return err('probe_path 需要 path');
           return { ok: true, result: probePath(options.dataRoot, p) };
         },
       };
-      registry.contribute(ctx, 'inbound-workspace-stat', workspaceStat);
+      registry.contribute(ctx, 'inbound-probe-path', workspaceStat);
 
-      // ---- reply（§5.3：锚定触发本 run 的入站来源；无源拒绝 fail-closed） ----
-      const reply: HostFaceContribution = {
+      // ---- send_reply（§5.3：锚定触发本 run 的入站来源；无源拒绝 fail-closed） ----
+      const sendReply: HostFaceContribution = {
         tools: [{
-          name: 'reply',
+          name: 'send_reply',
           gate,
-          description: '向触发本 run 的外部 IM 用户主动发一条消息（长任务期间的进度汇报/中间结果）——锚定本源，无需指定收件人。本 run 无入站来源时拒绝（fail-closed）。终稿会自动回发，故只用于中间过程汇报。',
+          description: '向外部 IM 用户发一条消息：缺省锚定触发本 run 的入站来源（长任务期间的进度汇报/中间结果，无需指定收件人）；给 channel + openid 则显式指定收件人（无入站来源的主动推送——收件人须白名单成员；cr-2034 吸收 notify）。两者皆无时拒绝（fail-closed）。终稿会自动回发，故只用于中间过程汇报。',
           parameters: {
             type: 'object',
             properties: {
               text: { type: 'string', description: '要发送的文本' },
+              channel: { type: 'string', description: '显式收件通道 id（可选；给了即走显式收件人，须与 openid 同给）' },
+              openid: { type: 'string', description: '显式收件 openid（可选；须白名单成员）' },
               attachment: { type: 'object', description: '富媒体附件（可选，cr-1492）：正文短摘要 + 文件卡片的中间态。对象 {kind, url}——kind=image/video/voice/file，url 须可公开访问（平台拉取转存，上限 100MB）。适配器不支持时附件降级，正文照发' },
             },
             required: ['text'],
           },
         }],
         sections: [],
-        executor: (_c, args, identity: HostToolIdentity) => executeReply(svc, args, identity),
+        executor: (_c, args, identity: HostToolIdentity) => executeSendReply(svc, args, identity),
       };
-      registry.contribute(ctx, 'inbound-reply', reply);
+      registry.contribute(ctx, 'inbound-send-reply', sendReply);
 
-      // ---- notify（显式通道收件人；无入站 run 的主动推送） ----
-      const notify: HostFaceContribution = {
-        tools: [{
-          name: 'notify',
-          gate,
-          description: '向外部 IM 推送一条消息（显式指定 channel 与 openid，或 channel 缺省取该会话最近入站来源）。用于无入站 run 的主动提醒（定时唤醒后的结果通知、跨端提醒）。收件人恒须白名单成员。',
-          parameters: {
-            type: 'object',
-            properties: {
-              text: { type: 'string', description: '要推送的文本' },
-              channel: { type: 'string', description: '通道 id（缺省 = 该会话最近入站来源的通道）' },
-              openid: { type: 'string', description: '收件 openid（缺省 = 该会话最近入站来源）' },
-              attachment: { type: 'object', description: '富媒体附件（可选，cr-1492）：{kind, url}——kind=image/video/voice/file，url 须可公开访问' },
-            },
-            required: ['text'],
-          },
-        }],
-        sections: [],
-        executor: (_c, args, identity: HostToolIdentity) => executeNotify(svc, args, identity),
-      };
-      registry.contribute(ctx, 'inbound-notify', notify);
+      // notify 工具已删（cr-2034）：显式收件人并入 send_reply 的 channel / openid 可选参数（判定账本 52:1）
+
     },
   } satisfies Plugin;
 }
 
-/** reply：按本 run 投递链的 inboundRequestId 反查来源三元组 → 通道发送 */
-async function executeReply(
-  svc: InboundService,
-  args: Record<string, unknown>,
-  identity: HostToolIdentity,
-): Promise<{ ok: boolean; result?: unknown; error?: string }> {
-  const reqId = identity.meta?.inboundRequestId;
-  if (typeof reqId !== 'string' || reqId === '') {
-    return err('reply 仅在入向 run 内可用（本 run 无入站来源——fail-closed）');
-  }
-  const text = typeof args.text === 'string' ? args.text : '';
-  if (text.trim() === '') return err('reply 缺少 text');
-  return svc.replyToSource(reqId, text, parseAttachment(args.attachment));
-}
-
-/** notify：显式 channel/openid，或按本 run 入站来源兜底 */
-async function executeNotify(
+/** send_reply：显式 channel/openid → notifySend；否则按本 run 投递链的 inboundRequestId 反查来源三元组 → 通道发送 */
+async function executeSendReply(
   svc: InboundService,
   args: Record<string, unknown>,
   identity: HostToolIdentity,
 ): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   const text = typeof args.text === 'string' ? args.text : '';
-  if (text.trim() === '') return err('notify 缺少 text');
+  if (text.trim() === '') return err('send_reply 缺少 text');
   const channel = typeof args.channel === 'string' && args.channel !== '' ? args.channel : undefined;
   const openid = typeof args.openid === 'string' && args.openid !== '' ? args.openid : undefined;
-  return svc.notifySend({ text, channel, openid, attachment: parseAttachment(args.attachment), inboundRequestId: typeof identity.meta?.inboundRequestId === 'string' ? identity.meta.inboundRequestId : undefined });
+  if (channel !== undefined || openid !== undefined) {
+    return svc.notifySend({ text, channel, openid, attachment: parseAttachment(args.attachment), inboundRequestId: typeof identity.meta?.inboundRequestId === 'string' ? identity.meta.inboundRequestId : undefined });
+  }
+  const reqId = identity.meta?.inboundRequestId;
+  if (typeof reqId !== 'string' || reqId === '') {
+    return err('send_reply 仅在入向 run 内可用（本 run 无入站来源，且未给 channel + openid——fail-closed）');
+  }
+  return svc.replyToSource(reqId, text, parseAttachment(args.attachment));
 }
 
 /** attachment 参数归一（cr-1492）：{kind, url} 对象校验，非法 → undefined + 报错由调用方给出 */
@@ -575,6 +549,18 @@ function parseAttachment(v: unknown): OutboundMedia | undefined {
   return { kind: kinds.has(kind) ? (kind as OutboundMedia['kind']) : 'file', url };
 }
 
+/** 回执键 → snake_case（cr-2034：与读面输入 / dispatch_status 记录同形，判定者不再在两种写法间搬运 id） */
+const RECEIPT_KEYS: Record<string, string> = {
+  requestId: 'request_id', conversationId: 'conversation_id', agentId: 'agent_id', ticketId: 'ticket_id',
+  workspaceId: 'workspace_id', workspaceNote: 'workspace_note', templateApplied: 'template_applied',
+};
+function snakeReceipt<T extends { ok: boolean; result?: unknown; error?: string }>(res: T): T {
+  if (!res.ok || res.result === null || typeof res.result !== 'object') return res;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(res.result as Record<string, unknown>)) out[RECEIPT_KEYS[k] ?? k] = v;
+  return { ...res, result: out };
+}
+
 async function executeDispatch(
   svc: InboundService,
   args: Record<string, unknown>,
@@ -582,10 +568,10 @@ async function executeDispatch(
 ): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   const inboundRequestId = identity.meta?.inboundRequestId;
   if (typeof inboundRequestId !== 'string' || inboundRequestId === '') {
-    return err('dispatch 仅在入向判定 run 内可用（本 run 无入站来源——meta.inboundRequestId 缺席）');
+    return err('dispatch_task 仅在入向判定 run 内可用（本 run 无入站来源——meta.inboundRequestId 缺席）');
   }
   const text = typeof args.text === 'string' ? args.text : '';
-  if (text.trim() === '') return err('dispatch 缺少 text');
+  if (text.trim() === '') return err('dispatch_task 缺少 text');
   // cr-1600 任务账：ticket = 续投到该票（缺省铸新）；summary = 判定摘要（票面 decision）
   const ticketId = typeof args.ticket === 'string' && args.ticket !== '' ? args.ticket : undefined;
   const summary = typeof args.summary === 'string' && args.summary.trim() !== '' ? args.summary : undefined;
@@ -593,18 +579,16 @@ async function executeDispatch(
     ...(ticketId !== undefined ? { ticketId } : {}),
     ...(summary !== undefined ? { summary } : {}),
   };
-  // cr-1499 模板契约：模板只作用于 new/pair（continue 目标会话已有自身
+  // cr-1499 模板契约：模板只作用于 new（continue 目标会话已有自身
   // 配置）——显式带 template 却走 continue 属误用，fail-loud 而非静默忽略。
   const templateId = typeof args.template === 'string' && args.template !== '' ? args.template : undefined;
   const continueId = typeof args.continue === 'string' && args.continue !== '' ? args.continue : undefined;
   if (continueId !== undefined && templateId !== undefined) {
-    return err('template 仅适用于 new/pair 形态（continue 目标会话已有自身配置）——fail-closed');
+    return err('template 仅适用于 new 形态（continue 目标会话已有自身配置）——fail-closed');
   }
   // new / pair 形态（§5.3）：向既有端点开新 uuid 会话（pair 与 new 同链——
   // 宿主侧无 per-openid 命名对桶语义，pair 视作 new 的同义形态）
-  const explicitNew = typeof args.new === 'string' && args.new !== ''
-    ? args.new
-    : (typeof args.pair === 'string' && args.pair !== '' ? args.pair : undefined);
+  const explicitNew = typeof args.new === 'string' && args.new !== '' ? args.new : undefined;
   const shared = {
     inboundRequestId,
     text,
@@ -619,21 +603,21 @@ async function executeDispatch(
     ...(typeof args.outputLimit === 'number' ? { outputLimit: args.outputLimit } : {}),
   };
   if (explicitNew !== undefined) {
-    return svc.dispatchNew({ ...shared, targetAgent: explicitNew });
+    return snakeReceipt(await svc.dispatchNew({ ...shared, targetAgent: explicitNew }));
   }
   if (continueId !== undefined) {
     const delivery = args.delivery === 'steer' ? 'steer' : 'queue';
-    return svc.dispatchContinue({ inboundRequestId, conversationId: continueId, text, delivery, ...ticketOpts });
+    return snakeReceipt(await svc.dispatchContinue({ inboundRequestId, conversationId: continueId, text, delivery, ...ticketOpts }));
   }
-  // 既无 continue 也无显式 new/pair：仅当模板声明了 agent 才允许——模板
+  // 既无 continue 也无显式 new：仅当模板声明了 agent 才允许——模板
   // 是完整派活契约（agent 缺省），但不得在模板未声明目标时凭模板开盲会话。
   if (templateId !== undefined) {
     const tplRes = svc.routeTemplateOf(inboundRequestId, templateId);
     if (!tplRes.ok) return err(tplRes.error);
     if (tplRes.template?.agent === undefined) {
-      return err('dispatch 需要 continue 或 new/pair（模板 ' + templateId + ' 未声明 agent——不能仅凭模板开新会话）');
+      return err('dispatch_task 需要 continue 或 new（模板 ' + templateId + ' 未声明 agent——不能仅凭模板开新会话）');
     }
-    return svc.dispatchNew({ ...shared });
+    return snakeReceipt(await svc.dispatchNew({ ...shared }));
   }
-  return err('dispatch 需要 continue（目标会话 conversationId）或 new/pair');
+  return err('dispatch_task 需要 continue（目标会话 conversationId）或 new');
 }

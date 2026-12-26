@@ -126,7 +126,7 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 | 载体 | 工具，能力行 | 只返 `ToolResult.submit = { result, status }`——不知道谁在要；submit 与 session_digest 返同一形状；execute 守卫保留（可见性是提示，守卫是授权闸） |
 | stop 解释 | loop 单点 | 本步有 submit 键 → 按 `deliverable.stop` 决定续步 → `LoopRunResult.submission` 带 `via: call.name`；via 指名则本步优先认命中 via 的提交（同步多载体并发不按调用序碰运气），stop:false 登记型末次为准、指名载体不被非指名顶掉（cr-1939，见 §8.1 ①） |
 | 消费 | 机制读 run-end `submission` | archive 三件手搓退役，改读 `runSubmissionOf`；按 `kind` + `via` 校验，不匹配当未提交走自己的回退 |
-| 五态 | 账本 run-end 行 | 无契约 / 载体缺席 / 未提交 / 受阻 / 已提交——机制无关，跨重启在账本；「载体缺席」态解掉 dispatch 假阳性（cr-1918 否决能力行的理由）。判读单点 `runDeliveryStateOf`——账本读面 / 壳侧任务回执同读；机制要载荷另读 `runSubmissionOf` 按 kind + via 校验（「交没交」与「是不是给我的」两问分开，cr-1939） |
+| 五态 | 账本 run-end 行 | 无契约 / 载体缺席 / 未提交 / 受阻 / 已提交——机制无关，跨重启在账本；「载体缺席」态解掉 dispatch_task 假阳性（cr-1918 否决能力行的理由）。判读单点 `runDeliveryStateOf`——账本读面 / 壳侧任务回执同读；机制要载荷另读 `runSubmissionOf` 按 kind + via 校验（「交没交」与「是不是给我的」两问分开，cr-1939） |
 | 载体 discover | 工具 | **恒可见进基线面**（cr-1982：discover 只留 toolMode 判据、不读 via——run 事实不进 tools 数组，整理轮里它在基线 → `splitDeferredFace` 不拆、零额外前缀失效）；execute 守卫读 via 分流两形态：命中 = 整理轮只返 `submit`；未命中 = 自主压缩（`archive.compactNow` 走同一边界写入路径，返普通回执不收束）——可见性与授权不再同源，授权闸仍是 run meta |
 | 指引段 | 机制包 | 门控从「submit 在请求面」（工具名当机制标记）改为「`run.deliverable` 在场 ∧ via 命中」；archive 的 `reviewPrompt` 同形 |
 
@@ -271,12 +271,12 @@ list_tools 重算漏两件事：**会话快照覆写**（读 Agent patch 的 `se
   ⑤ **submit discover 与守卫同一谓词** `submitRequested`（任务 / 子 Agent 会话按身份 ∨ 契约 via 指名 submit）：此前 discover 按身份可见、守卫只认 meta.deliverable——宿主直调 / 存量缺派生时「看得见、一调就被拒」；契约指名别的载体改为拒并指路（受理一份机制会按 via 丢弃的提交，只会让模型误以为已交付）。
   ⑥ **会话级快照契约恒 stop:true**：持久契约不支持登记型——「末次为准」以 run 为界，固化到会话没有对应语义（SessionSnapshot.deliverable 不持久 stop，driveRun 派生时补 stop:true）。
   ⑦ 卫生：session_digest 载体名唯一落点 `SESSION_DIGEST_NAME`（archive 预检 / 契约声明 / digestOf 校验同取）；carrierReachable JSDoc 损坏修复；死导出 `submissionOf` 删。
-- **cr-1944 / cr-1945 dispatch 链收口（投递槽落地后的第三轮——按判定会话真机 01a224ab → worker 01a29cdc 对账）**：
-  ① **GUIDELINES_SUBMIT 对 singles 任务会话恒缺席**（cr-1931 引入的回归）：前缀快照由 `snapshotRequest` 物化（无 meta / deliverable），loop 见 `frozenSections` 即跳过注册面求值；cr-1931 把段门控改为「`request.deliverable` 在场」后快照请求永远不满足，段被冻结前缀吞掉（快照 20 段无此段；worker 首轮 19 步未提交）。修在机制行：dispatch 派活正文追加【交付契约】指令——与 cr-1942 同一通则「run 事实层的指令落 history」；快照指纹缺 run 事实维度的结构缺口仍是上条记档的另批项。
-  ② **五态此前没通到 dispatch 消费侧**：`run/settled` 帧只带 submission、结束通知与 `read_conversation` 只读 submission——`none` / `carrier-absent` 一律读成「未调 submit」，§四「carrier-absent 解掉 dispatch 假阳性」未兑现（cr-1939 ② 只收口了 `notifyCompletion`）。改：帧直通 deliverable；结束通知 / `RunSummary.delivery` / `SubagentReply.delivery` 同走 `runDeliveryStateOf`，`deliveryNoteOf` 按消费者各一份文案（态的判读单点不变）。
+- **cr-1944 / cr-1945 dispatch_task 链收口（投递槽落地后的第三轮——按判定会话真机 01a224ab → worker 01a29cdc 对账）**：
+  ① **GUIDELINES_SUBMIT 对 singles 任务会话恒缺席**（cr-1931 引入的回归）：前缀快照由 `snapshotRequest` 物化（无 meta / deliverable），loop 见 `frozenSections` 即跳过注册面求值；cr-1931 把段门控改为「`request.deliverable` 在场」后快照请求永远不满足，段被冻结前缀吞掉（快照 20 段无此段；worker 首轮 19 步未提交）。修在机制行：dispatch_task 派活正文追加【交付契约】指令——与 cr-1942 同一通则「run 事实层的指令落 history」；快照指纹缺 run 事实维度的结构缺口仍是上条记档的另批项。
+  ② **五态此前没通到 dispatch_task 消费侧**：`run/settled` 帧只带 submission、结束通知与 `read_conversation` 只读 submission——`none` / `carrier-absent` 一律读成「未调 submit」，§四「carrier-absent 解掉 dispatch_task 假阳性」未兑现（cr-1939 ② 只收口了 `notifyCompletion`）。改：帧直通 deliverable；结束通知 / `RunSummary.delivery` / `SubagentReply.delivery` 同走 `runDeliveryStateOf`，`deliveryNoteOf` 按消费者各一份文案（态的判读单点不变）。
   ③ 对账补结重放（`sweepReconcile` / `RunEndSlice`）带 submission + deliverable——帧丢失 ≠ 提交丢失。
   ④ continue / 线程直通的 **queue 形态**信封带 `deliverable` + 正文契约（排队新轮与 new 同为派活；inbound 事件首信对无快照键的会话固化契约键，存量 worker 会话由此补齐）；steer 不带（本轮契约已定）。
-- **cr-1946 结束通知进一步即收束的 run 从未消费**（cr-1944 真机验收「没返回结果」）：投递槽让整理轮 submit 即停——这正是设计要的确定性收束，但暴露了 steer 协议的两个既有缺口：① loop 对「受理成功后、下一步消费前收束」的注入只发观测事件（`loop/steer-dropped` 零订阅方），cr-627 的落空转投只在 `steer()` 返回 false 时触发；② inbound `judgeDeliveryOf` 用「判定会话上有同源 pending 条目」代理「判定 run 在飞」——判定 run 收束后 pending 条目等 reply，此时会话上任何别的 run 都会被注入。修：封口时仍在队列的注入 emit `loop/steer-leftover`，壳侧按 requestId 取回 inbox durable 重走 receiveEnvelope（门仍持有 → queue 落 turnQueue，本次链跑消费）；inbound 以 `judgeRuns`（run-started 入 / settled 出）判「判定 run 真在飞」，否则 queue。**通则**：一步即收束的 run（投递槽载体 / max-steps）是 steer 的黑洞形态——任何「受理后异步消费」的注入面都要有收束点的转投，不能只靠下一步。
+- **cr-1946 结束通知进一步即收束的 run 从未消费**（cr-1944 真机验收「没返回结果」）：投递槽让整理轮 submit 即停——这正是设计要的确定性收束，但暴露了 steer 协议的两个既有缺口：① loop 对「受理成功后、下一步消费前收束」的注入只发观测事件（`loop/steer-dropped` 零订阅方），cr-627 的落空转投只在 `steer()` 返回 false 时触发；② inbound `judgeDeliveryOf` 用「判定会话上有同源 pending 条目」代理「判定 run 在飞」——判定 run 收束后 pending 条目等 send_reply，此时会话上任何别的 run 都会被注入。修：封口时仍在队列的注入 emit `loop/steer-leftover`，壳侧按 requestId 取回 inbox durable 重走 receiveEnvelope（门仍持有 → queue 落 turnQueue，本次链跑消费）；inbound 以 `judgeRuns`（run-started 入 / settled 出）判「判定 run 真在飞」，否则 queue。**通则**：一步即收束的 run（投递槽载体 / max-steps）是 steer 的黑洞形态——任何「受理后异步消费」的注入面都要有收束点的转投，不能只靠下一步。
 - **cr-1949 提交即停 → 登记 + 引导收束**（真机实验 2026-12-22 会话 01a29de2：派活正文要求「submit 后再补一句注意事项」，worker 思考里明确看见矛盾、决定「submit 返回后用最终消息补充」——run 在 submit 后立即收束，那句话蒸发；模型把 submit 当普通工具「返回后还能说」，与契约冲突时相信 ReAct 惯性）。开源 harness 对照：Codex / Claude SDK / LangGraph 无终止工具（停调工具即完成）；SWE-agent / OpenHands 的 submit / finish 是**纯信号**、内容在环境里（patch 文件），不存在「提交后还有话」；finesub 的 submit 是校验门、可打回重交，且 accepted 后**压住回复 10 秒**防 CLI 再发一次收尾——「终止工具调用后模型还想再发一轮」是普遍现象。AgentChat 的 submit 是「纯信号的终止语义 + 校验门的内容承载」，唯一表达通道（result）同时是终止信号，是 B/C 都没有的张力。改：① 契约 stop 缺省翻为 false（有契约 ∧ 未显式 stop → 登记型；**无契约的 run 保持 cr-1918「工具请求收束即收束」**——没有消费者，登记与引导无意义；机制轮 archive 显式 stop:true 一报了之）；② 登记型下 loop 在该调用的**工具结果**上附收束引导（`attachSubmitHint`：陈述「已登记、不需要再调工具」+ 点明「有补充可说 / 再提交，没有就收束」——住 tool result 不进 system，只在真提交后出现，模型在「工具返回」处最愿顺从；与 subagent hint 同风格）；③ 同 via 多次提交**合并汇总**（`mergeSubmissions`：result 按序拼接、artifacts 去重并集、status 任一 blocked 即 blocked——改 cr-1939「末次为准」，Agent 想到什么再补是正当行为，覆盖 = 静默丢产出）；④ 合并上限 `SUBMIT_MERGE_MAX=3` 到顶强制收束（防呆：模型若把「可再提交」当成每步必做，run 会一路跑到 max-steps——单测 mock 实锤死循环；上限前一次引导预告「下次即收束」）；⑤ 终稿 text 有提交即取 `submission.result`（登记型不再「末步旁白即终稿」——缺省翻转后那是主流形态，收束语 / 补充住 step/content 行，不冒充交付物）。via rank 规则不变（指名载体不被非指名顶掉）。**通则**：契约文案与派活正文冲突时，模型相信派活方——机制不能靠陈述句「无补充机会」约束，要给补充一个去处或让冲突不可能表达。
 
 
@@ -307,7 +307,7 @@ list_tools 重算漏两件事：**会话快照覆写**（读 Agent patch 的 `se
 
 | 既有裁决 | 关系 |
 |---|---|
-| cr-1918〈会话结构性工具归骨架：submit〉| 裁决采纳后**被取代**：类别撤回、例外撤回；dispatch 假阳性的解法移到消费侧（回执二态） |
+| cr-1918〈会话结构性工具归骨架：submit〉| 裁决采纳后**被取代**：类别撤回、例外撤回；dispatch_task 假阳性的解法移到消费侧（回执二态） |
 | cr-1922「会话结构性工具」类别 + 面谓词旁路 | 已撤回（cr-1923）——旁路 = 重新发明 discover 并加第二通道 |
 | cr-1819 help 骨架自注册 / 不挂 discover | **部分被取代**：落位改能力行；「不挂 discover」的理由随入口解耦消失；双实现「同名同义」裁决不变 |
 | cr-1284 开放裁决 3（list_tools 去留）| 落定：退役吸收 |

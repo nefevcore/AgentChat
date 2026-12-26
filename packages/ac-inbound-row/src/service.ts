@@ -19,16 +19,16 @@
 // durable-interaction 事件宿主侧收不到）。
 //
 // 任务账（cr-1599 B1 / cr-1600 B2，tickets-plan §3.0–§3.7）：reception 的第二本账——
-//   dispatch 过三闸 → 行内 register（铸会话之后、配对登记之前；记账失败照投，P8）
+//   dispatch_task 过三闸 → 行内 register（铸会话之后、配对登记之前；记账失败照投，P8）
 //   → ticketId 随信封 meta 与配对条目下发 → run-started 绑 run / run-settled 记 outcome
 //   （steer 并入随主结算；interaction 开 / 答 / 关 记 blocker 出账）
 //   取消 = 账面 cancelled + 配对表 cancelled + 活壳 queue-remove / interrupt（尽力）；
 //   判定输入并入任务段；派活收束投判定会话结束通知（配对表未命中时以任务账为路由依据）。
 //   channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道——webui 适配器无连接、出向只落通信卷；
 //   web-api 对其判定会话的发言经 deliverInbound 走本条入站链（白名单 / 幂等 / 配对 / 判定信），
-//   dispatch 核心路径零改动；回程（终稿 / reply / 结束通知产出）由判定会话通信卷 im 视图呈现给运营者。
+//   dispatch_task 核心路径零改动；回程（终稿 / send_reply / 结束通知产出）由判定会话通信卷 im 视图呈现给运营者。
 //   channel:system（cr-2015）：系统内部源作为虚拟通道——内部告警枢轴（ac-alerts）经 deliverSystem
-//   走本条入站链进判定会话，由判定者 dispatch 决定哪个会话处理（无人在场的触发源必经判定）。
+//   走本条入站链进判定会话，由判定者 dispatch_task 决定哪个会话处理（无人在场的触发源必经判定）。
 //   出口显式化（cr-1908）：通道出口 = 配置 egress × 适配器能力 → self / none / redirect（resolveEgress），
 //   全部出向点经 sendRouted 按出口路由——不再默认「来源通道能发」（事件源 / webui = none，CI 可 redirect 到 IM）。
 //   判定会话全局一条（cr-1899）：判定者是职位不是 Agent——agentId / tools / workspace /
@@ -36,7 +36,7 @@
 //   重定向表 → session.register，与通道启停解耦，零通道在场仍在场）；配对 / 两本账 / 注册表
 //   全部寻址同一 uuid；跨源不并批（judgeDeliveryOf：判定会话上 pending 条目全属本通道才 steer）。
 //   B3 强度 Gate（cr-1601）：bot 作者只登记 observed 票、不起判定 run；
-//   B6 线程键（cr-1602）：同线程键的后续事件直通所属票（threadPassthrough，与 dispatch 同一事务尾）；
+//   B6 线程键（cr-1602）：同线程键的后续事件直通所属票（threadPassthrough，与 dispatch_task 同一事务尾）；
 //   B4 看护（cr-1603，custody.ts 纯逻辑）：循环 / 预算走帧面、停滞走定时扫（对账补结之后才判），
 //   介入三级 nudge → escalate → stop（记录 append-only 落票面）。
 //   对账补结（cr-1622，sweepReconcile——60s 扫首位）：帧是通知不是账本，宿主重启窗口 / 壳连接
@@ -68,7 +68,7 @@ import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type Custo
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
 
 /**
- * 任务账登记的来源面（cr-1602 B6）：配对条目的子集——判定者 dispatch 传入站条目本身，线程直通
+ * 任务账登记的来源面（cr-1602 B6）：配对条目的子集——判定者 dispatch_task 传入站条目本身，线程直通
  * 合成同形对象（入站键 + 来源三元组 + 线程键）。两账关联只经这些键抄写，不读其余字段（P7）。
  */
 type TicketOrigin = Pick<PairingRecord, 'requestId' | 'source' | 'thread'>;
@@ -76,7 +76,7 @@ type TicketOrigin = Pick<PairingRecord, 'requestId' | 'source' | 'thread'>;
 /** 看护信的事实词（升级信标题：票 X（decision）<词>——<detail>） */
 const CUSTODY_KIND_WORD: Record<CustodyKind, string> = { loop: '疑似循环', stall: '疑似停滞', budget: '预算越线' };
 
-/** 邮局最小面（宿主 boot 注入单例；dispatch 为投递执行器） */
+/** 邮局最小面（宿主 boot 注入单例；dispatch_task 为投递执行器） */
 export interface PostOfficeLike {
   dispatch(envelope: unknown): Promise<unknown>;
 }
@@ -90,7 +90,7 @@ export interface InboundRowOptions {
   postOffice?: PostOfficeLike;
   /** 行集目录（判定 Agent 配置读口径——低权校验用；缺省 = 数据根 row-catalog.json） */
   catalogFile?: string;
-  /** 宿主服务台（新会话登记 session.register——dispatch new 形态） */
+  /** 宿主服务台（新会话登记 session.register——dispatch_task new 形态） */
   desk?: { handle(frame: { svc: string; reqId?: string; payload: unknown }, senderSocket: unknown): Promise<unknown> };
   /**
    * 适配器工厂（测试注入 fake / 第一方装配期追加）。生产态扩展点不是它——是
@@ -234,8 +234,8 @@ export interface LowPrivilegeCheck {
 }
 
 /**
- * 前台判定会话缺省工具面（cr-1437 能力面固化）：dispatch/conversations/
- * reply/notify——「按什么分派/在飞什么/给用户回什么/主动通知」。
+ * 前台判定会话缺省工具面（cr-1437 能力面固化）：dispatch_task/conversations/
+ * send_reply/notify——「按什么分派/在飞什么/给用户回什么/主动通知」。
  * cr-1451 补 load_skill：判定会话挂靠工作区后，工作区约定目录（skills/）
  * 的手册以技能目录注入——技能正文要经 load_skill 拉取，缺它则看得到
  * 卡片却打不开（实测：手册 skill 注入在场，工具面被固化吃掉加载入口）。
@@ -278,11 +278,11 @@ interface DeliveryItem {
 
 export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 路由/回执面（notify 退出缺省面 cr-2032：判定账本 52:1、用例不可达——实现保留给显式配置）
-  'dispatch', 'conversations', 'reply',
+  'dispatch_task', 'list_conversations', 'send_reply',
   // 技能（cr-1451：工作区手册）
   'load_skill',
   // 读面（cr-1453）：会话历史 / 跨会话检索 / 分派状态 / 工作区侦察
-  'read_conversation', 'search_history', 'dispatch_status', 'workspace_stat',
+  'read_conversation', 'search_history', 'dispatch_status', 'probe_path',
   // 记忆（cr-1453）：写口恒落判定者自己的记忆时间线（MemoryService 的
   // agentId 作用域），不碰文件/账本——路由角色需要的「记住用户偏好」
   'memory_write', 'memory_grep',
@@ -292,7 +292,7 @@ export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   'session_digest',
   // 告警闭卷口（cr-2032；cr-2015 设计「告警必经判定」）：system 通道的信教判定者处置后登记闭卷——
   // 缺省面少了它 = 教了调不了（账本 29 条告警全部只记账）
-  'alert_resolve',
+  'resolve_alert',
 ];
 
 /**
@@ -396,8 +396,8 @@ function safeSegment(s: string): string {
  * 会话键 → 目标 Agent。
  *   · pair 键（a~b）：取非 user 侧；agent~agent 委托桶取右段。
  *   · uuid 键（任务/独立会话）：静态键推不出——回读 `meta/sessions/<uuid>.json`
- *     的 agentId（cr-1414 修：此前直接返 null，导致 dispatch new 开出的会话
- *     无法再被 continue 追加（用户补一句就被拒），而 uuid 正是 dispatch new 的产物）。
+ *     的 agentId（cr-1414 修：此前直接返 null，导致 dispatch_task new 开出的会话
+ *     无法再被 continue 追加（用户补一句就被拒），而 uuid 正是 dispatch_task new 的产物）。
  */
 function agentOfConversation(dataRoot: string, conversationId: string): string | null {
   const parts = conversationId.split('~');
@@ -427,15 +427,15 @@ function channelWordOf(source: SourceTriple): string {
 }
 
 /**
- * 契约 C1 会话先在（cr-1596 §二）：dispatch 任何形态投递前 conversationId 显式
+ * 契约 C1 会话先在（cr-1596 §二）：dispatch_task 任何形态投递前 conversationId 显式
  * 在场——接收侧的对桶缺省（ac-conversation：conversationId ?? pairKey(sender,
- * agentId)）对 dispatch 禁用：判定者代用户派活 = 代理投递，必须显式目的地。
+ * agentId)）对 dispatch_task 禁用：判定者代用户派活 = 代理投递，必须显式目的地。
  * 缺席 = 拒（不登记配对、不投递）。
  */
 function isExplicitConversationId(id: unknown): id is string {
   return typeof id === 'string' && id.trim() !== '';
 }
-const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch 禁用）';
+const C1_MISSING_CONVERSATION = '缺少显式目的地 conversationId（契约 C1：会话先在——对桶缺省对 dispatch_task 禁用）';
 
 /**
  * 派活的投递契约（cr-1932 → cr-1945）：判定者代用户派活 = 产出由判定者机器消费——worker 会话
@@ -461,14 +461,14 @@ function withContractNote(text: string): string {
 /**
  * 结束通知的投递态标注（cr-1944）：态的判读归 runDeliveryStateOf（ac-ledger-core 五态单点——
  * 壳侧任务回执同读，cr-1939），本函数只是态 → 面向判定者的文案。此前只读 submission：
- * 无契约 / 载体缺席一律读成「未调 submit」——cr-1918 否决能力行的 dispatch 假阳性原样存在。
+ * 无契约 / 载体缺席一律读成「未调 submit」——cr-1918 否决能力行的 dispatch_task 假阳性原样存在。
  * none（无契约——普通会话 / 续投到非 worker 会话）不标注。
  */
 function deliveryNoteOf(delivery: RunDeliveryState): string {
   switch (delivery) {
     case 'submitted': return '（已显式提交）';
-    case 'blocked': return '（受阻提交：run 正常收束，但 worker 声明任务未完成——result 写卡点与下一步建议；按需 dispatch 带 ticket 续投）';
-    case 'unsubmitted': return '（worker 未调 submit——产出未经它确认，按草稿对待：需确认就 dispatch 带 ticket 续问并要求完成后 submit）';
+    case 'blocked': return '（受阻提交：run 正常收束，但 worker 声明任务未完成——result 写卡点与下一步建议；按需 dispatch_task 带 ticket 续投）';
+    case 'unsubmitted': return '（worker 未调 submit——产出未经它确认，按草稿对待：需确认就 dispatch_task 带 ticket 续问并要求完成后 submit）';
     case 'carrier-absent': return '（worker 会话无提交面——目标 Agent 未装 submit 能力行，产出按普通终稿对待，不是 worker 没交；要显式提交需给目标 Agent 装 submit 行）';
     default: return '';
   }
@@ -626,13 +626,13 @@ export class InboundService extends Service {
    * 进程内存态：宿主重启即丢——未答的转发提问此后回落判定路由（WebUI 待答卡仍可答）。
    */
   private readonly pendingInteractions = new Map<string, Array<{ id: string; requestId: string; kind: string }>>();
-  /** requestId → reply 次数（频控 maxRepliesPerPending） */
+  /** requestId → send_reply 次数（频控 maxRepliesPerPending） */
   // 层3 声明（cr-1500 补注）：重启丢失无害——频控配额重置=防轰炸软闸放宽一轮，
-  // 语义是「本进程内连续 reply 计数」，非跨进程事实。
+  // 语义是「本进程内连续 send_reply 计数」，非跨进程事实。
   private readonly replyCounts = new Map<string, number>();
   /** digest/通知在飞索引（cr-1450 / cr-1491 / cr-1494）：requestId → 回程路由 + 起时 +
    * 终稿原文（兜底材料）+ escalation 层级（0=首轮通知，1=已发异常分析通知）
-   * + conv（判定会话 uuid——cr-1494 通知 run 收尾兜底按它命中）。reply 出向命中即删除。
+   * + conv（判定会话 uuid——cr-1494 通知 run 收尾兜底按它命中）。send_reply 出向命中即删除。
    */
   // cr-1500：digesting Map 退役（层4→层1）——通知在飞集合 = table.digestingFor()
   // 派生（completed ∧ 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），表即真相源。
@@ -641,7 +641,7 @@ export class InboundService extends Service {
   private readonly receptionRegistered = new Set<string>();
   /** 入站合并缓冲（cr-1455）：bufferKey → 待投递批次 + 窗口定时器 */
   private readonly deliveryBuffers = new Map<string, { items: DeliveryItem[]; timer: ReturnType<typeof setTimeout> | null }>();
-  /** requestId → 最近一条 reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
+  /** requestId → 最近一条 send_reply 正文（cr-1417 终稿去重：与终稿雷同则不重发） */
   // cr-1500：lastReplyText Map 退役——锚落 PairingRecord.lastReplyText（跨重启去重生效）
   // 层3 声明：escalatedDigest 重启丢失无害——升级幂等，丢失=最多多投一次异常
   // 分析通知（判定者语义处理，非机械直发），无害。
@@ -1017,7 +1017,7 @@ export class InboundService extends Service {
   /**
    * WebUI 运营者发言入口（cr-1898）：web-api 对 webui 通道判定会话的 `conversation/deliver`
    * 改走本面——与适配器 onMessage 同一条入站链（白名单 / 幂等 / 交互 FIFO / 配对登记 / 判定信
-   * 带入站锚），dispatch 核心路径零改动。通道未配置 / 未运行 → false（调用方回落直投 run——
+   * 带入站锚），dispatch_task 核心路径零改动。通道未配置 / 未运行 → false（调用方回落直投 run——
    * 判定会话仍是可对话的会话，只是不经账）。失败不抛（onInbound 内部已接住）。
    */
   async deliverInbound(text: string, options: { msgId?: string; senderName?: string } = {}): Promise<boolean> {
@@ -1045,7 +1045,7 @@ export class InboundService extends Service {
   /**
    * 系统内部源入口（cr-2015）：内部告警枢轴（ac-alerts）把告警信经本面送进入站链——与适配器
    * onMessage / deliverInbound 同一条链（白名单 / 幂等 / 配对登记 / 判定信带入站锚），判定者据此
-   * dispatch 决定哪个会话处理（无人在场的触发源必经判定）。msgId = 告警幂等键（同 alertId × level
+   * dispatch_task 决定哪个会话处理（无人在场的触发源必经判定）。msgId = 告警幂等键（同 alertId × level
    * 重投被配对表去重）。system 通道未配置 / 未运行 → false（调用方只记账）。
    */
   async deliverSystem(text: string, options: { msgId?: string } = {}): Promise<boolean> {
@@ -1404,7 +1404,7 @@ export class InboundService extends Service {
       this.ctx.logger.info('[inbound/' + rt.cfg.id + '] 合并投递 ' + batch.length + ' 条（窗口 ' + (rt.cfg.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS) + 'ms）');
     }
     // cr-1456：**投递成功后才出盘**——此前是「先出盘再投」，优雅退出（exit 42）
-    // 时进程可能来不及完成异步 dispatch，消息就既不在盘上也没投出去（新的丢窗口）。
+    // 时进程可能来不及完成异步 dispatch_task，消息就既不在盘上也没投出去（新的丢窗口）。
     // 投递失败（邮局未注入）则条目原样留盘。崩溃在「投递后-出盘前」的极小窗口
     // 内重投时，recoverBuffers 以「配对已绑 run」判据跳过（已投递成功）。
     const ok = await this.deliverReception(rt, batch);
@@ -1480,7 +1480,7 @@ export class InboundService extends Service {
       // 回发用户），事件无回信面（replyTargetOf 恒 null）——cr-1441/1517/1518 在
       // sender 位贴的三块胶布（host / broadcast / event）随类型分离一并撤除。
       // delivery（cr-1542 §1.2 并批 → cr-1899 方案 a 跨源不并批）：判定会话全局一条后，steer 会把
-      // 本通道消息注入**他通道**的在途判定 run（dispatch / reply 全锚错的来源）——judgeDeliveryOf：
+      // 本通道消息注入**他通道**的在途判定 run（dispatch_task / send_reply 全锚错的来源）——judgeDeliveryOf：
       // 判定会话上 pending 条目全属本通道才 steer（同源连发并批照旧），否则 queue 独立起轮。
       await this.po.dispatch(makeEventEnvelope({
         uuid: receptionConv,
@@ -1494,8 +1494,8 @@ export class InboundService extends Service {
           // exports——那是持久化域读写双禁）。壳侧 attachmentsOf → 账本行 →
           // 回放还原 LlmMessage.attachments → provider resolveFile 物化。
           ...(imageAttachments.length > 0 ? { attachments: imageAttachments } : {}),
-          // cr-1437：工具模式固化 base 档——判定会话是直调工具面（dispatch/
-          // conversations/reply/notify），不经程序化编排层。判定者自身若是
+          // cr-1437：工具模式固化 base 档——判定会话是直调工具面（dispatch_task/
+          // list_conversations/reply/notify），不经程序化编排层。判定者自身若是
           // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
           // 工具（run_code），快照 rows 的直调工具全被吃掉。
           // cr-1453：toolsOverride 让壳侧快照跟配置走（此前「首见固化」=
@@ -1503,7 +1503,7 @@ export class InboundService extends Service {
           // cr-1454：receivedAt（平台时间戳）/ deliveredAt（本次投递）进 meta——
           // 壳侧补投重放时可对照出「首次 vs 本次」，账本审计也有时间锚。
           meta: {
-            // 首条为主锚（reply/dispatch 的默认回程），全量清单供 run 绑定
+            // 首条为主锚（send_reply/dispatch 的默认回程），全量清单供 run 绑定
             // 批量收口（cr-1455：一次判定 run 对应 N 条入向消息）
             inboundRequestId: batch[0].requestId,
             ...(batch.length > 1 ? { inboundRequestIds: batch.map((it) => it.requestId) } : {}),
@@ -1565,8 +1565,8 @@ export class InboundService extends Service {
   }
 
   /**
-   * 判定来信的 meta（判定会话收到的每封信同款）：回程锚 inboundRequestId（判定 run 的 dispatch /
-   * reply 按它取入站来源）+ 工具面固化（cr-1437 / cr-1453——与首投同清单，通知 / 重试 / 升级 run
+   * 判定来信的 meta（判定会话收到的每封信同款）：回程锚 inboundRequestId（判定 run 的 dispatch_task /
+   * send_reply 按它取入站来源）+ 工具面固化（cr-1437 / cr-1453——与首投同清单，通知 / 重试 / 升级 run
    * 也在判定会话）。
    */
   private judgeMeta(anchor: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -1655,7 +1655,7 @@ export class InboundService extends Service {
     const omitted = pending.length - shown.length;
     // cr-1444：pending 表排除判定会话自身条目——判定 run 自己的 pending 对它
     // 不是「在飞任务」（实测：判定者反复把自身条目当待办读，甚至尝试
-    // dispatch{continue} 指向自己再撞自激闸，浪费步数与上下文）
+    // dispatch_task{continue} 指向自己再撞自激闸，浪费步数与上下文）
     const visible = shown.filter((p) => !this.isReception(p.conversationId));
     lines.push('[pending 分派表] ' + (visible.length === 0 ? '（空——无在飞任务）' : ''));
     for (const p of visible) {
@@ -1672,40 +1672,40 @@ export class InboundService extends Service {
     if (taskLines.length > 0) lines.push('', ...taskLines);
     lines.push('');
     // 工具在场性决定提示词（cr-1419 可摘除性）：inbound-face 行被摘时
-    // dispatch 不存在——仍教它调 dispatch 只会诱发幻觉/道歉。降级为纯直答。
+    // dispatch_task 不存在——仍教它调 dispatch_task 只会诱发幻觉/道歉。降级为纯直答。
     const reqIds = batch.map((it) => it.requestId).join(', ');
     // cr-1455 合并判定须知：与工具在场性无关（纯直答模式同样需要判据——
     // 否则合并投递反而让模型把 N 条当一条读）
     if (batch.length > 1) {
       lines.push('（合并判定须知：本轮 ' + batch.length + ' 条消息已在一次投递里给你，请一次判定完——'
-        + '① 同一话题（连发补充 / 一句话拆成几条 / 重复表达）→ 合并成一次 dispatch，正文写清「用户连发 N 条，主旨是 X」；'
-        + '② 不同话题 → 分别 dispatch，每条各落对应会话；'
+        + '① 同一话题（连发补充 / 一句话拆成几条 / 重复表达）→ 合并成一次 dispatch_task，正文写清「用户连发 N 条，主旨是 X」；'
+        + '② 不同话题 → 分别 dispatch_task，每条各落对应会话；'
         + '③ 纯闲聊 / ack → 合并成一句回复即可；'
         + '④ 逐条判重按各自 requestId，同一件事不要重复分派。）');
     }
-    // cr-2015：system 通道——宿主内部的告警（来源无人在场）：判定者据 dispatch 分派会话处理，不向来源提问；
-    // alert_resolve 不在场（alerts-face 行缺席）则不提登记（cr-1419 同款：不教判定者调不存在的工具）
-    const resolveHint = this.faceHasTool('alert_resolve') ? '；处置后 alert_resolve{alert_id} 登记闭卷（alert_id 在正文）' : '';
+    // cr-2015：system 通道——宿主内部的告警（来源无人在场）：判定者据 dispatch_task 分派会话处理，不向来源提问；
+    // resolve_alert 不在场（alerts-face 行缺席）则不提登记（cr-1419 同款：不教判定者调不存在的工具）
+    const resolveHint = this.faceHasTool('resolve_alert') ? '；处置后 resolve_alert{alert_id} 登记闭卷（alert_id 在正文）' : '';
     if (rt.cfg.adapter === SYSTEM_ADAPTER_ID) {
-      lines.push(this.faceHasTool('dispatch')
+      lines.push(this.faceHasTool('dispatch_task')
         ? [
-          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。本条 requestId = ' + reqIds + '）',
+          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch_task（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → send_reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。本条 requestId = ' + reqIds + '）',
           '（终稿须知：按通道出口发出（none = 只落本会话通信卷；redirect = 发给配置的收件人）。简洁给结论——分派只需一句「已交给 X 处理」；无实质内容可说时宁可不发。）',
         ].join('')
         : '（本条来自系统告警枢轴。本次未装配任务分派能力（inbound-face 行缺席）——直接作答' + resolveHint + '。本条 requestId = ' + reqIds + '）');
     } else if (rt.cfg.adapter === WEBUI_CHANNEL) {
       // cr-1898：WebUI 运营者前台——发言人是坐在电脑前的运营者（指令，不是待判定的用户消息）；
       // 终稿进本会话通信卷给运营者看，不是 IM 消息。内部 id 可提（运营者看得懂），但仍要简洁。
-      lines.push(this.faceHasTool('dispatch')
+      lines.push(this.faceHasTool('dispatch_task')
         ? [
-          '（本条来自 WebUI 运营者前台——发言人是运营者，按指令执行：① 要派活 → dispatch（continue / new，可用模板与任务账，与 IM 路径同一闸面；派活进任务账，worker 收束后结束通知回本会话）；② 直接提问 → 直接作答。不要再次判定意图。本条 requestId = ' + reqIds + '）',
+          '（本条来自 WebUI 运营者前台——发言人是运营者，按指令执行：① 要派活 → dispatch_task（continue / new，可用模板与任务账，与 IM 路径同一闸面；派活进任务账，worker 收束后结束通知回本会话）；② 直接提问 → 直接作答。不要再次判定意图。本条 requestId = ' + reqIds + '）',
           '（终稿须知：你的终稿进本会话，运营者在 WebUI 读——直接给结论，可以提会话 id / 票 id / 文件路径等运营者要用的坐标；不必写成 IM 口吻。无实质内容可说时宁可不发。）',
         ].join('')
         : '（本条来自 WebUI 运营者前台。本次未装配任务分派能力（inbound-face 行缺席）——直接作答。本条 requestId = ' + reqIds + '）');
     } else {
-      lines.push(this.faceHasTool('dispatch')
+      lines.push(this.faceHasTool('dispatch_task')
         ? [
-          '（你是入向通道判定者：判断本条消息是①补充材料→dispatch{continue, delivery:"steer"}；②同目标新任务→dispatch{continue, delivery:"queue"}；③异目标新任务→dispatch{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
+          '（你是入向通道判定者：判断本条消息是①补充材料→dispatch_task{continue, delivery:"steer"}；②同目标新任务→dispatch_task{continue, delivery:"queue"}；③异目标新任务→dispatch_task{new}；④闲聊/ack→直接回复（你的终稿会回发给用户）。本条 requestId = ' + reqIds + '）',
           // cr-1444 输出风格：判定终稿是**发给外部用户的 IM 消息**，不是内部
           // 工作日志。实测：判定者把调试报告（工具名/requestId/表格/自省）原样
           // 回发，用户收到一堆看不懂的内部细节。
@@ -1808,7 +1808,7 @@ export class InboundService extends Service {
         : rawText;
       const out = this.table.settleRun({ conversationId: a.conversationId, runId: a.run, text });
       if (out === null) {
-        // cr-1494 通知 run 收尾兜底：判定者没调 reply 直答时，其终稿就是给用户
+        // cr-1494 通知 run 收尾兜底：判定者没调 send_reply 直答时，其终稿就是给用户
         // 的内容（通知指令要求的产出）——在飞条目以终稿出向收口。
         // cr-1500：带 run 键精确对账（原按 conv 广播=跨条目复制根因）。
         // cr-1501：升级 run 已在 run-started 回记时被排除（meta.escalation 不回
@@ -1827,7 +1827,7 @@ export class InboundService extends Service {
       // cr-1491 通知链路（digestMode）：'always' = pending 收束恒投判定会话结束
       // 通知（不携终稿全文——判定者 read_conversation 自读，短直发/长摘要分流）；
       // 'explicit' = 仅 digest 分派触发（cr-1450 语义，正文携全文的旧形态）；
-      // 'off' = 直发。三档共用 digesting 在飞索引与 reply 出向收口。
+      // 'off' = 直发。三档共用 digesting 在飞索引与 send_reply 出向收口。
       const rec1491 = this.table.get(out.requestId);
       const rt1491 = rec1491 !== undefined ? this.runtimes.get(rec1491.source.channel) : undefined;
       const mode1491 = rt1491?.cfg.digestMode ?? 'always';
@@ -1873,10 +1873,10 @@ export class InboundService extends Service {
    * deliverReception（judgeDeliveryOf——锚 = 条目的来源通道）。
    * · mode='always'（cr-1491 缺省）：投**结束通知**（不携终稿全文）——判定者
    *   read_conversation 自读 worker 会话（终稿 + 近上下文），按长短分流：
-   *   短终稿原样转发、长终稿摘要 + 全文指引，reply 回用户。判定会话上下文
+   *   短终稿原样转发、长终稿摘要 + 全文指引，send_reply 回用户。判定会话上下文
    *   只进一行通知，全文留在 worker 会话账本按需拉（长滚动会话卫生）。
    * · mode='explicit'（cr-1450 旧语义）：终稿全文随通知投递，判定者就地摘要。
-   * 内存索引 digesting 记录在飞通知（reply 出向命中即收口；超时两级兜底
+   * 内存索引 digesting 记录在飞通知（send_reply 出向命中即收口；超时两级兜底
    * 见 sweepDigesting）。
    */
   private async requestDigest(out: SettleOutcome, mode: 'always' | 'explicit' = 'always', ticket?: DispatchSettled, finish: RunFinish = 'completed', delivery: RunDeliveryState = 'none'): Promise<void> {
@@ -1894,17 +1894,16 @@ export class InboundService extends Service {
     this.persist();
     // 任务账行（§3.6）：票 id + 本派活结局 + 票面——判定者据此续投（同票）或向来源汇报
     const ticketLines = this.ticketNoticeLines(ticket);
-    // 回程指引（cr-1908）：无出口通道的 reply 只落卷、发不到任何人——判定者改走 notify 显式指定收件人
-    // （webui 例外：运营者就在判定会话里读 reply，走下方专属文案）
+    // 回程指引（cr-1908）：无出口通道的 send_reply 只落卷、发不到任何人——判定者改走 notify 显式指定收件人
+    // （webui 例外：运营者就在判定会话里读 send_reply，走下方专属文案）
     const noEgress = rt.egress.kind === 'none' && rt.cfg.adapter !== WEBUI_CHANNEL;
     const replyLines = noEgress
       ? [
-        '本条来源无出口（通道 ' + rt.cfg.id + ' egress none）：不要用 reply 回用户——发不到任何人，结果已在 worker 会话卷。',
+        '本条来源无出口（通道 ' + rt.cfg.id + ' egress none）：不要用 send_reply 回用户——发不到任何人，结果已在 worker 会话卷。',
         // notify 退出缺省面（cr-2032）：判定者面里有才教（faceHasTool = 注册面 ∩ 判定者实际面）
-        ...(this.faceHasTool('notify') ? ['需要通知人时用 notify 工具显式指定 channel + openid；'] : []),
         '不需要就不回复。',
       ]
-      : ['完成后用 reply 工具发送（本 run 已锚定原入站来源）'];
+      : ['完成后用 send_reply 工具发送（本 run 已锚定原入站来源）'];
     const alwaysText = [
       '【结束通知】你分派的 worker 任务已收束：会话 ' + (rec?.conversationId ?? '(未知)'),
       // 收束态（cr-1618）：按收束词写明——max-steps 的末步旁白非空，按正文有无推「正常完成」
@@ -1919,10 +1918,10 @@ export class InboundService extends Service {
           '请用 read_conversation 读取该会话（缺省读最新页即可），把结果直接写在你的终稿里给运营者：',
           '- 终稿 ≤600 字且完整：原样给出（可保留文件路径等运营者要用的坐标）',
           '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引',
-          '- 收束异常（无正文/中断/报错）：如实告知运营者结果状态与可重试建议；需续投 → dispatch 带 ticket',
+          '- 收束异常（无正文/中断/报错）：如实告知运营者结果状态与可重试建议；需续投 → dispatch_task 带 ticket',
         ]
         : [
-          '请用 read_conversation 读取该会话（缺省读最新页即可），然后 reply 回用户：',
+          '请用 read_conversation 读取该会话（缺省读最新页即可），然后 send_reply 回用户：',
           '- 终稿 ≤600 字且完整：原样转发（用户视角口吻，不暴露内部细节）',
           '- 长终稿/清单/报告：摘要 ≤300 字（突出结果与关键数字）+「全文在哪」指引（终稿提到文件路径就带上）',
           '- 收束异常（无正文/中断/报错）：如实告知用户结果状态与可重试建议',
@@ -1931,8 +1930,8 @@ export class InboundService extends Service {
     ].join('\n');
     const explicitText = [
       noEgress
-        ? '【摘要任务】worker 终稿已收（digest 分派，只读——本来源无出口，不要 reply）。'
-        : '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 reply 发送：',
+        ? '【摘要任务】worker 终稿已收（digest 分派，只读——本来源无出口，不要 send_reply）。'
+        : '【摘要任务】worker 终稿已收（digest 分派）。请产出面向 IM 用户的摘要并 send_reply 发送：',
       // cr-1945：explicit 形态此前无收束态 / 投递态行——草稿与已提交同形，与 always 形态分叉
       '- 收束态：' + (finish === 'completed' ? '正常完成' : RUN_FINISH_LABEL[finish]) + deliveryNoteOf(delivery),
       ...ticketLines,
@@ -1981,11 +1980,11 @@ export class InboundService extends Service {
       this.ctx.logger.warn('[inbound] outbound 无通道运行时（' + source.channel + '）——终稿滞留');
       return;
     }
-    // 去重（cr-1417）：终稿与刚发过的 reply 雷同 → 不重发（用户已看到同样内容）
+    // 去重（cr-1417）：终稿与刚发过的 send_reply 雷同 → 不重发（用户已看到同样内容）
     // cr-1500：锚读盘面（跨重启生效——原内存态丢失=去重失效=重复可发）
     if (this.table.get(requestId)?.lastReplyText === text.trim()) {
       this.updateRowSent(requestId);
-      this.ctx.logger.info('[inbound] 终稿与最近 reply 相同，跳过重发：' + requestId);
+      this.ctx.logger.info('[inbound] 终稿与最近 send_reply 相同，跳过重发：' + requestId);
       return;
     }
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
@@ -2018,7 +2017,7 @@ export class InboundService extends Service {
     this.table.markSent(requestId);
     this.table.clearUndelivered(requestId);
     this.replyCounts.delete(requestId);
-    this.table.settleNotified(requestId); // cr-1500：reply 命中=通知收口（原 digesting.delete）
+    this.table.settleNotified(requestId); // cr-1500：send_reply 命中=通知收口（原 digesting.delete）
     this.table.clearReplyAnchor(requestId);
     this.persist();
   }
@@ -2323,11 +2322,11 @@ export class InboundService extends Service {
   }
 
   /**
-   * digest/通知在飞兜底（cr-1450 → cr-1491 两级）：投出后 10 分钟未收 reply
+   * digest/通知在飞兜底（cr-1450 → cr-1491 两级）：投出后 10 分钟未收 send_reply
    * （判定者故障/忙/信未被消费）——
    * · 一级（escalation 0→1）：改投异常分析通知给判定者（它可能判断「用户已
    *   看过/需要补发/自己重发」，语义处理优先于机械直发）；
-   * · 二级（escalation 1→终态）：再超 10 分钟仍无 reply → 终稿落 undelivered
+   * · 二级（escalation 1→终态）：再超 10 分钟仍无 send_reply → 终稿落 undelivered
    *   等该用户下一条入站消息的新鲜被动窗补发（cr-1466 flushUndelivered，
    *   机械直发退为最后防线——worker 结果不能因通知层挂掉而消失）。
    */
@@ -2401,15 +2400,15 @@ export class InboundService extends Service {
         origin: 'inbound',
         delivery: this.judgeDeliveryOf(rt.cfg.id),
         text: [
-          '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 reply。',
-          '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 reply 重发摘要或补发终稿）。',
-          '若再 10 分钟仍无 reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
+          '【超时升级】requestId ' + requestId + ' 的结束通知（worker 会话 ' + (rec?.conversationId ?? '(未知)') + '）已投 10 分钟未见 send_reply。',
+          '请分析原因并处理（可选：read_conversation 核对该会话收束态；判断用户是否已看到结果；必要时直接 send_reply 重发摘要或补发终稿）。',
+          '若再 10 分钟仍无 send_reply，系统将把终稿原文转入补发队列（用户下一条消息时送达）。',
         ].join('\n'),
         payload: {
           meta: this.judgeMeta(requestId, {
             // cr-1501：升级 run 标记——收束分流用。升级通知的语义是「让判定者
             // 判断要不要处理」，其终稿是判断结论（可以是不回），不等于给用户的
-            // 内容——不得走直答兜底出向。判定者要发必须显式 reply。
+            // 内容——不得走直答兜底出向。判定者要发必须显式 send_reply。
             escalation: true,
           }),
         },
@@ -2524,11 +2523,11 @@ export class InboundService extends Service {
 
   /**
    * 宿主能力面是否含某工具（cr-1419 可摘除性：行缺席 → 提示词不教判定者调不存在的工具——
-   * dispatch 缺席降级直答；alert_resolve 缺席不提登记，cr-2015）。
+   * dispatch_task 缺席降级直答；resolve_alert 缺席不提登记，cr-2015）。
    */
   private faceHasTool(name: string): boolean {
     // cr-2032：判据 = 注册面 ∩ 判定者实际面（reception.tools 固化进判定会话 meta.tools，与判定者
-    // 行集无关）——只查注册面时「教了但面里没有」账本实证过：session_digest 8 轮、归档轮 dispatch/reply 5 次
+    // 行集无关）——只查注册面时「教了但面里没有」账本实证过：session_digest 8 轮、归档轮 dispatch_task/reply 5 次
     if (this.reception !== undefined && !this.reception.tools.includes(name)) return false;
     const registry = this.ctx.get('hostFaceRegistry', false) as { contract?(): { tools: Array<{ name: string }> } } | undefined;
     try {
@@ -2741,7 +2740,7 @@ export class InboundService extends Service {
       .map((w) => ({ id: w.id, name: w.name }));
   }
 
-  /** 模板解析期诊断 → 可读错误（dispatch 与只读面共用；有诊断即 fail-loud） */
+  /** 模板解析期诊断 → 可读错误（dispatch_task 与只读面共用；有诊断即 fail-loud） */
   private templateProblem(templateId: string, tpl: RouteTemplate): string | undefined {
     const parts: string[] = [];
     if (tpl.unknown !== undefined && tpl.unknown.length > 0) {
@@ -2853,9 +2852,9 @@ export class InboundService extends Service {
   }
 
   /**
-   * 路由模板只读面（conversations 返回；cr-1499）：判定者不再猜模板名/字段。
+   * 路由模板只读面（list_conversations 返回；cr-1499）：判定者不再猜模板名/字段。
    * 只投影生效字段 + 诊断（invalid/unsupported/unknown/problem）——诊断在场
-   * 的模板 dispatch 必拒，读面先暴露。
+   * 的模板 dispatch_task 必拒，读面先暴露。
    */
   templatesOf(inboundRequestId: string): Array<Record<string, unknown>> {
     const rec = this.table.get(inboundRequestId);
@@ -2995,27 +2994,27 @@ export class InboundService extends Service {
   }
 
   /**
-   * 判定信的锚说明（cr-1898）：票的来源通道是 WebUI 前台 → 运营者任务（dispatch 可用、reply 不可用）；
+   * 判定信的锚说明（cr-1898）：票的来源通道是 WebUI 前台 → 运营者任务（dispatch_task 可用、send_reply 不可用）；
    * 否则是 IM 判定 run 的既有措辞。
    */
   private anchorWordOf(ticket: Ticket): string {
     return this.ticketFromWebui(ticket)
-      ? '（本 run 已锚定该票派活来源——运营者下达的任务，dispatch 可用、reply 不可用）'
-      : '（本 run 已锚定入站来源，dispatch / reply 可用）';
+      ? '（本 run 已锚定该票派活来源——运营者下达的任务，dispatch_task 可用、send_reply 不可用）'
+      : '（本 run 已锚定入站来源，dispatch_task / send_reply 可用）';
   }
 
-  /** 判定信的告知面（cr-1898）：WebUI 前台的票 → 写终稿给运营者；IM 票 → reply 回用户 */
+  /** 判定信的告知面（cr-1898）：WebUI 前台的票 → 写终稿给运营者；IM 票 → send_reply 回用户 */
   private informWordOf(ticket: Ticket): string {
     return this.ticketFromWebui(ticket)
-      ? '需告知运营者 → 把结论写在终稿里（reply 不可用）'
-      : '需告知用户 → reply';
+      ? '需告知运营者 → 把结论写在终稿里（send_reply 不可用）'
+      : '需告知用户 → send_reply';
   }
 
-  /** 重试信的动作行（cr-1898）：IM 票保留「reply 告知用户」一条；WebUI 票只剩「写终稿」 */
+  /** 重试信的动作行（cr-1898）：IM 票保留「send_reply 告知用户」一条；WebUI 票只剩「写终稿」 */
   private judgeActionLines(ticket: Ticket, head: string): string[] {
     const lines = [head + this.anchorWordOf(ticket) + '：'];
-    if (!this.ticketFromWebui(ticket)) lines.push('- 不可续投 / 需用户补充信息 → reply 告知用户原因与下一步');
-    else lines.push('- 不可续投 / 需运营者补充信息 → 把原因与下一步写在终稿里（reply 不可用）');
+    if (!this.ticketFromWebui(ticket)) lines.push('- 不可续投 / 需用户补充信息 → send_reply 告知用户原因与下一步');
+    else lines.push('- 不可续投 / 需运营者补充信息 → 把原因与下一步写在终稿里（send_reply 不可用）');
     return lines;
   }
 
@@ -3036,7 +3035,7 @@ export class InboundService extends Service {
     const proj = tickets.forScope(undefined, undefined, TICKET_INPUT_LIMIT);
     if (proj.tickets.length === 0) return [];
     const lines = ['[任务账] ' + (proj.tickets.length + proj.omitted) + ' 件（等人置顶，其余新→旧；'
-      + '同一件事的后续 / 补充 / 重试 → dispatch 带 ticket=<票 id>，不铸新；状态 observed=只登记 working=在飞 recoverable=本轮有失败 done=本轮全成 cancelled=已撤回）'];
+      + '同一件事的后续 / 补充 / 重试 → dispatch_task 带 ticket=<票 id>，不铸新；状态 observed=只登记 working=在飞 recoverable=本轮有失败 done=本轮全成 cancelled=已撤回）'];
     for (const t of proj.tickets) {
       const marks: string[] = [t.status, '通道 ' + t.channel];
       if (t.waiting) marks.push('等人中');
@@ -3181,10 +3180,10 @@ export class InboundService extends Service {
       + ' → 票面 ' + settled.status + (round !== undefined ? '（第 ' + round + ' 轮）' : '');
     const rest = ticket !== undefined ? this.roundRestLine(ticket, settled.requestId) : [];
     if (settled.status === 'recoverable') {
-      return [head + '——本轮有失败：可 dispatch 带 ticket=' + settled.ticketId + ' 续投（同票开新轮），或 reply 告知用户失败原因与下一步', ...rest];
+      return [head + '——本轮有失败：可 dispatch_task 带 ticket=' + settled.ticketId + ' 续投（同票开新轮），或 send_reply 告知用户失败原因与下一步', ...rest];
     }
     if (settled.status === 'done') {
-      return [head + '——任务完成；用户若要补充 / 重做，dispatch 带 ticket=' + settled.ticketId + '（同票续投，不铸新）', ...rest];
+      return [head + '——任务完成；用户若要补充 / 重做，dispatch_task 带 ticket=' + settled.ticketId + '（同票续投，不铸新）', ...rest];
     }
     return [head + '——同票另有在飞派活，任务尚未结束', ...rest];
   }
@@ -3214,7 +3213,7 @@ export class InboundService extends Service {
         + ' → 票面 ' + settled.status + '（第 ' + ticket.round + ' 轮）',
       ...this.roundRestLine(ticket, settled.requestId),
       '- 终稿：' + (text.trim() !== '' ? '用 read_conversation 读该会话最新页' : '无正文（见收束说明）'),
-      '- 请判定并处理' + this.anchorWordOf(ticket) + '：需续投 → dispatch 带 ticket='
+      '- 请判定并处理' + this.anchorWordOf(ticket) + '：需续投 → dispatch_task 带 ticket='
         + settled.ticketId + '；' + this.informWordOf(ticket),
     ];
     const sent = await this.sendTicketLetter('任务收束信', ticket, 'inbound-ticket-settled-' + issueRequestId(), lines.join('\n'));
@@ -3353,7 +3352,7 @@ export class InboundService extends Service {
   /**
    * 任务重试（retry）：账面零写入——retry 不在显式写四类里（架构档 §4.2 #2），它是运营者
    * 发起的「请判定者续投」：投判定会话一封信（ticketId + 任务 + 上轮结局），由判定者决定
-   * dispatch 续投还是 reply 向用户说明（全部介入走信封，P4）。仅已收束票可重试
+   * dispatch_task 续投还是 send_reply 向用户说明（全部介入走信封，P4）。仅已收束票可重试
    * （recoverable / done——续投开新轮）；在飞 / observed / cancelled 拒。
    */
   private async ticketRetry(tickets: TicketTable, ticketId: string): Promise<Record<string, unknown>> {
@@ -3369,7 +3368,7 @@ export class InboundService extends Service {
         .map((d) => '会话 ' + d.conversationId + ' · ' + (d.outcome ?? 'in-flight') + dispatchCauseOf(d))
         .join('；'),
       ...this.judgeActionLines(ticket, '请判定并处理'),
-      '- 可续投 → dispatch（continue 回原会话，或 new），正文说明这是重试',
+      '- 可续投 → dispatch_task（continue 回原会话，或 new），正文说明这是重试',
     ].join('\n');
     const sent = await this.sendTicketLetter('重试信', ticket, 'inbound-retry-' + issueRequestId(), text);
     if (!sent.ok) return { ok: false, error: sent.error };
@@ -3378,12 +3377,12 @@ export class InboundService extends Service {
   }
 
   /**
-   * 任务账侧判定信（sendTicketLetter）的回程锚（meta.inboundRequestId）：dispatch / reply 工具都按
-   * 本 run 的这个键取入站来源（无键 = 「dispatch 仅在入向判定 run 内可用」拒绝），故无锚不
+   * 任务账侧判定信（sendTicketLetter）的回程锚（meta.inboundRequestId）：dispatch_task / send_reply 工具都按
+   * 本 run 的这个键取入站来源（无键 = 「dispatch_task 仅在入向判定 run 内可用」拒绝），故无锚不
    * 发信。候选 = 派活条目（新→旧）回落来源入站条目。仍在飞（pending / awaiting_answer）与
    * 通知在飞（notifiedAt）的条目不作锚——判定 run 的 run-started 会绑上 / 回记它们，其终稿
    * 会被当作该条目的答复 / 摘要发出去。终态条目（sent / expired / cancelled）可作锚：
-   * 绑定与回记对其空操作，reply 照常可用。
+   * 绑定与回记对其空操作，send_reply 照常可用。
    */
   private judgeAnchorOf(ticket: Ticket): string | undefined {
     const candidates = ticket.dispatches.map((d) => d.requestId).reverse().concat([...ticket.origin].reverse());
@@ -3398,7 +3397,7 @@ export class InboundService extends Service {
 
   /**
    * 任务账侧三封判定信（任务收束 / 重试 / 看护升级）共用的投递面：投全局判定会话（cr-1899），
-   * 回程锚同重试信（judgeAnchorOf——无锚不发：判定 run 的 dispatch / reply 都按 meta.inboundRequestId
+   * 回程锚同重试信（judgeAnchorOf——无锚不发：判定 run 的 dispatch_task / send_reply 都按 meta.inboundRequestId
    * 取入站来源，无键两者均不可用）；delivery = judgeDeliveryOf(票的来源通道)——同源才并入在途判定 run。
    * 失败不抛，返回整句原因（调用方记日志或回 RPC 错误）；成功返回判定会话 uuid。
    */
@@ -3409,7 +3408,7 @@ export class InboundService extends Service {
     }
     const anchor = this.judgeAnchorOf(ticket);
     if (anchor === undefined) {
-      return { ok: false, error: name + '无回程锚，不投：票 ' + ticket.ticketId + '（该票的派活 / 来源配对条目已裁剪、在飞或通知在飞——判定 run 取不到入站来源，dispatch / reply 均不可用）' };
+      return { ok: false, error: name + '无回程锚，不投：票 ' + ticket.ticketId + '（该票的派活 / 来源配对条目已裁剪、在飞或通知在飞——判定 run 取不到入站来源，dispatch_task / send_reply 均不可用）' };
     }
     const reception = this.receptionOf();
     try {
@@ -3592,17 +3591,17 @@ export class InboundService extends Service {
         : '【任务看护】需要你注意：票 ') + ticket.ticketId + '（' + ticket.decision + '）' + CUSTODY_KIND_WORD[record.kind] + '——' + record.detail,
       '- 派活：' + target.requestId + ' · 会话 ' + target.conversationId + (target.runId !== undefined ? ' · run ' + target.runId : '') + ' · 第 ' + ticket.round + ' 轮',
       final
-        ? '- 未自动撤回：在飞 run 未中断、票未取消（中断会丢失上下文与半截状态——撤回留给人）。持续出问题，请判定并处理：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；' + this.informWordOf(ticket) + '；确需撤回 → 面板 stop'
-        : '- 请判定并处理' + this.anchorWordOf(ticket) + '：需纠偏 → dispatch{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；' + this.informWordOf(ticket) + '；再介入一次会再次升级（不自动撤回）',
+        ? '- 未自动撤回：在飞 run 未中断、票未取消（中断会丢失上下文与半截状态——撤回留给人）。持续出问题，请判定并处理：需纠偏 → dispatch_task{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；' + this.informWordOf(ticket) + '；确需撤回 → 面板 stop'
+        : '- 请判定并处理' + this.anchorWordOf(ticket) + '：需纠偏 → dispatch_task{continue, delivery:"steer", ticket:' + ticket.ticketId + '} 带纠正说明；' + this.informWordOf(ticket) + '；再介入一次会再次升级（不自动撤回）',
     ];
     const sent = await this.sendTicketLetter('看护升级信', ticket, 'inbound-custody-' + issueRequestId(), lines.join('\n'));
     if (!sent.ok) this.ctx.logger.warn('[inbound] ' + sent.error);
   }
 
-  // ---------------- dispatch（判定 run → 目标会话） ----------------
+  // ---------------- dispatch_task（判定 run → 目标会话） ----------------
 
   /**
-   * dispatch continue 形态（§5.3）：继续既有会话。
+   * dispatch_task continue 形态（§5.3）：继续既有会话。
    * 三闸（§6.2，P2 基础版）：目标白名单 + 档位上限（P3 完整：模板物化）；
    * 登记配对（源从入站条目复制 → 终稿回发同一用户）+ 投递信封
    * （meta.inboundRequestId = 新分派键，run-started 帧回填绑定 runId）。
@@ -3619,15 +3618,15 @@ export class InboundService extends Service {
     /** 判定摘要（票面 decision）；铸新缺省取正文首行，续投缺省沿用票面 */
     summary?: string;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
-    // 契约 C1（cr-1596）：目的地显式在场——对桶缺省对 dispatch 禁用（先于一切副作用）
+    // 契约 C1（cr-1596）：目的地显式在场——对桶缺省对 dispatch_task 禁用（先于一切副作用）
     if (!isExplicitConversationId(input.conversationId)) {
-      return { ok: false, error: 'dispatch continue ' + C1_MISSING_CONVERSATION };
+      return { ok: false, error: 'dispatch_task continue ' + C1_MISSING_CONVERSATION };
     }
     const origin = this.table.get(input.inboundRequestId);
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId + '（可能已过期）' };
     const rt = this.runtimes.get(origin.source.channel);
     if (rt === undefined) return { ok: false, error: '通道未运行：' + origin.source.channel };
-    if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch 无投递面' };
+    if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch_task 无投递面' };
     const gates = this.continueGates(rt, input.conversationId);
     if (!gates.ok) return gates;
     // cr-1442 steer 并入：steer 形态没有独立 run 生命周期（注入活跃 run，
@@ -3639,7 +3638,7 @@ export class InboundService extends Service {
     if (input.delivery === 'steer' && steerHost === undefined) {
       // steer 无主（目标会话无活跃 pending）：注入会进「无主活跃 run」——
       // 终稿无配对锚，用户收不到回发。显式告知判定者换 queue。
-      return { ok: false, error: '目标会话 ' + input.conversationId.slice(0, 14) + ' 无活跃 pending（无并入主）——steer 形态不可用，请改用 delivery=queue（排队新轮）或 dispatch new' };
+      return { ok: false, error: '目标会话 ' + input.conversationId.slice(0, 14) + ' 无活跃 pending（无并入主）——steer 形态不可用，请改用 delivery=queue（排队新轮）或 dispatch_task new' };
     }
     return this.dispatchQueued(rt, origin, {
       conversationId: input.conversationId,
@@ -3657,11 +3656,11 @@ export class InboundService extends Service {
 
   /**
    * continue 形态的三闸（§6.2；契约 C1 / 来源条目 / 通道 / 邮局四项前置由调用方先查）：自激闸 →
-   * 目标白名单 → 目标 Agent 可推断 → Agent 层开关。判定者的 dispatch 与线程直通（cr-1602 B6）
+   * 目标白名单 → 目标 Agent 可推断 → Agent 层开关。判定者的 dispatch_task 与线程直通（cr-1602 B6）
    * 同一闸面——直通不是后门，续投到哪张票的会话照样过闸。不过 → {ok:false, error}。
    */
   private continueGates(rt: ChannelRuntime, conversationId: string): { ok: true; target: string } | { ok: false; error: string } {
-    // 闸⓪ 自激防护（cr-1419）：不得 dispatch 回判定会话本身——那会让判定
+    // 闸⓪ 自激防护（cr-1419）：不得 dispatch_task 回判定会话本身——那会让判定
     // Agent 在自己的会话里再跑一轮（上下文自吃 + 配对表语义混淆）。
     if (this.isReception(conversationId)) {
       return { ok: false, error: '不能把任务分派到判定会话本身（会形成自激回环）——请指定实际执行任务的目标会话' };
@@ -3697,7 +3696,7 @@ export class InboundService extends Service {
     ticketId?: string; decision?: string; mergedInto?: string; dispatchNote: string; trace: string; thread?: string;
   }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     const po = this.po;
-    if (po === undefined) return { ok: false, error: '邮局未注入——dispatch 无投递面' };
+    if (po === undefined) return { ok: false, error: '邮局未注入——dispatch_task 无投递面' };
     const requestId = input.requestId ?? rt.cfg.id + 'd-' + issueRequestId();
     // 派活信封 id：壳侧队列条目 id = 'req:' + 本键、runId = 'run-' + 本键（取消作废未起派活时定位）
     const envelopeId = 'inbound-dispatch-' + issueRequestId();
@@ -3790,7 +3789,7 @@ export class InboundService extends Service {
   }
 
   /**
-   * dispatch new/pair 形态（§5.3）：向既有端点开新 uuid 会话并投首信。
+   * dispatch_task new/pair 形态（§5.3）：向既有端点开新 uuid 会话并投首信。
    * 宿主侧等价链（与壳内已退役的 spawnToTarget 同构——但本链投的是 origin:'inbound' 事件信封，
    * 会话身份是 'inbound' 不是 'task'）：铸 uuid →
    * session.register（宿主受理面，origin='agent:<判定者>'=任务会话、channel=
@@ -3818,7 +3817,7 @@ export class InboundService extends Service {
     if (origin === undefined) return { ok: false, error: '入站条目不存在：' + input.inboundRequestId };
     const rt = this.runtimes.get(origin.source.channel);
     if (rt === undefined) return { ok: false, error: '通道未运行：' + origin.source.channel };
-    if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch 无投递面' };
+    if (this.po === undefined) return { ok: false, error: '邮局未注入——dispatch_task 无投递面' };
 
     // 闸③：模板解析（不存在/字段诊断/approval 非法或超档 → 原样拒绝）
     const tplRes = this.routeTemplateOf(input.inboundRequestId, input.templateId);
@@ -3834,7 +3833,7 @@ export class InboundService extends Service {
     if (targetAgent === undefined) {
       return {
         ok: false,
-        error: 'dispatch new/pair 缺少目标 Agent（显式 new/pair 或模板 '
+        error: 'dispatch_task new/pair 缺少目标 Agent（显式 new/pair 或模板 '
           + (templateId ?? '?') + '.agent；fail-closed）',
       };
     }
@@ -3895,7 +3894,7 @@ export class InboundService extends Service {
     // 契约 C1（cr-1596）：铸会话是事务序第一步（铸 → 登记 → 配对 → 投递）——
     // 登记前断言会话键在场：契约由检查保证，不靠行序巧合
     if (!isExplicitConversationId(uuid)) {
-      return { ok: false, error: 'dispatch new 铸会话失败——' + C1_MISSING_CONVERSATION };
+      return { ok: false, error: 'dispatch_task new 铸会话失败——' + C1_MISSING_CONVERSATION };
     }
     // 新会话登记（宿主受理面；无 desk = 降级跳过清单面，会话本身照常）
     if (this.desk !== undefined) {
@@ -4005,7 +4004,7 @@ export class InboundService extends Service {
         ...(ticketId !== undefined ? { ticketId } : {}),
         workspaceId: workspaceId ?? null,
         ...(workspaceId === undefined
-          ? { workspaceNote: '未挂工作区——相对路径落 Agent 专用空间（files/' + targetAgent + '/）；开发类任务请 dispatch 带 workspace（或让路由模板声明 workspace）' }
+          ? { workspaceNote: '未挂工作区——相对路径落 Agent 专用空间（files/' + targetAgent + '/）；开发类任务请 dispatch_task 带 workspace（或让路由模板声明 workspace）' }
           : {}),
         ...(tpl?.model !== undefined ? { model: tpl.model } : {}),
         ...(templateId !== undefined ? { template: templateId } : {}),
@@ -4016,9 +4015,9 @@ export class InboundService extends Service {
     };
   }
 
-  // ---------------- reply / notify（§5.3 / §7.4） ----------------
+  // ---------------- send_reply / notify（§5.3 / §7.4） ----------------
 
-  /** reply：锚定本源（来源三元组反查）——频控 maxRepliesPerPending + 内容红act（P3 简化为长度约束）
+  /** send_reply：锚定本源（来源三元组反查）——频控 maxRepliesPerPending + 内容红act（P3 简化为长度约束）
    * attachment（cr-1492 可选）：富媒体随发（同锚、同频控计数）——适配器不支持
    * 则富媒体降级为文本指引行，文本本体照发（fail-soft）。 */
   async replyToSource(inboundRequestId: string, text: string, attachment?: OutboundMedia): Promise<{ ok: boolean; result?: unknown; error?: string }> {
@@ -4031,7 +4030,7 @@ export class InboundService extends Service {
     if (rt === undefined) return { ok: false, error: '通道未运行：' + rec.source.channel };
     const used = (this.replyCounts.get(inboundRequestId) ?? 0);
     if (used >= rt.cfg.maxRepliesPerPending) {
-      return { ok: false, error: '本条任务的 reply 次数已达上限（' + rt.cfg.maxRepliesPerPending + '）——请把剩余内容并入终稿' };
+      return { ok: false, error: '本条任务的 send_reply 次数已达上限（' + rt.cfg.maxRepliesPerPending + '）——请把剩余内容并入终稿' };
     }
     const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     const ref = this.passiveRefOf(rec.source, rec.createdAt);
@@ -4060,7 +4059,7 @@ export class InboundService extends Service {
         ? '通道 ' + rt.cfg.id + ' 无出口（egress none），富媒体未发送'
         : await this.sendMediaWithNote(target.rt, target.openid, attachment, rt.egress.kind === 'redirect' ? undefined : ref);
     }
-    // cr-1450：摘要 reply 出向成功 → digest 条目收口（用户已收到摘要）
+    // cr-1450：摘要 send_reply 出向成功 → digest 条目收口（用户已收到摘要）
     // cr-1500：在飞判断走表派生（notifiedAt 在场 = 通知已投未收口）
     if (this.table.get(inboundRequestId)?.notifiedAt !== undefined) {
       this.updateRowSent(inboundRequestId);
@@ -4195,7 +4194,7 @@ export class InboundService extends Service {
     return ticket === undefined ? undefined : { ...ticket };
   }
 
-  /** 按 requestId 反查（reply 工具锚定本源；P3 消费） */
+  /** 按 requestId 反查（send_reply 工具锚定本源；P3 消费） */
   pairingOf(requestId: string): PairingRecord | undefined {
     return this.table.get(requestId);
   }

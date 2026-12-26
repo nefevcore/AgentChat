@@ -83,12 +83,13 @@ describe('宿主 boot（单树装配面）', () => {
     const contract = JSON.parse(fs.readFileSync(path.join(dataRoot, 'meta', 'host-face-contract.json'), 'utf-8')) as {
       tools: Array<{ name: string }>;
     };
-    // cr-1404：inbound-face 贡献 dispatch/conversations/reply/notify（宿主能力面工具集）
-    // cr-1453：+ 判定者读面四工具（会话历史/检索/分派状态/工作区侦察）
-    // cr-1984：+ alerts-face 贡献 alert_resolve（告警判定登记处置；gate.agents 随判定者）
+    // cr-1404：inbound-face 贡献 dispatch_task / send_reply（宿主能力面工具集；cr-2034 改名方案 A，notify 删）
+    // cr-1453：+ 判定者读面四工具（list_conversations / read_conversation / search_history / dispatch_status / probe_path）
+    // cr-1984：+ alerts-face 贡献 resolve_alert（告警判定登记处置；gate.agents 随判定者）
     expect(contract.tools.map((t) => t.name).sort()).toEqual([
-      'alert_resolve', 'conversations', 'dispatch', 'dispatch_status', 'notify',
-      'read_conversation', 'reply', 'search_history', 'timer', 'update_agent_profile', 'workspace_stat',
+      'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path',
+      'read_conversation', 'resolve_alert', 'search_history', 'send_reply',
+      'timer', 'update_agent_profile',
     ]);
 
     // 回归锁：webServer 消费者在单树形态下必须真激活（双 ctx 形态恒 PENDING）

@@ -1,5 +1,5 @@
 // ============================================================
-// ticket-ledger.test.ts —— 任务账 B1（cr-1599）：inbound 行装配账；B2（cr-1600）：dispatch 接登记
+// ticket-ledger.test.ts —— 任务账 B1（cr-1599）：inbound 行装配账；B2（cr-1600）：dispatch_task 接登记
 //
 // 覆盖 superagent-tickets-plan §六 B1 验证目标：账在场而派活路径未改 / 开关
 // 关闭（无文件、RPC disabled）/ 坏文件不阻断启动 / 宿主重启后账面不变；外加
@@ -58,7 +58,7 @@ class FakeAdapter implements ChannelAdapter {
   stop(): void { this.started = false; }
 }
 
-/** fake 邮局：捕获 dispatch 的信封 */
+/** fake 邮局：捕获 dispatch_task 的信封 */
 class FakePostOffice implements PostOfficeLike {
   readonly dispatched: Array<Record<string, unknown>> = [];
   /** 模拟投递失败（cr-1600 投递失败结算用例）：非空即抛 */
@@ -87,7 +87,7 @@ interface Harness {
     fn: ((agentId: string, frame: Record<string, unknown>) => Promise<unknown>) | null;
     readonly frames: Array<{ agentId: string; frame: Record<string, unknown> }>;
   };
-  /** 服务台桩收到的 session.register 载荷（dispatch new 的会话登记面） */
+  /** 服务台桩收到的 session.register 载荷（dispatch_task new 的会话登记面） */
   regs: Array<Record<string, unknown>>;
   /** 壳状态镜像桩（cr-1613 看护相位扫）：null = 本拍无数据（编排面缺席 / 无订阅） */
   mirror: { snapshot: Map<string, { conversations: ReadonlyArray<CustodyBucket> }> | null };
@@ -408,7 +408,7 @@ describe('任务账 B1：帧与 interaction 分流（§3.1）', () => {
     seedFile(() => {}, 'conv-w');
     const h = await boot();
     try {
-      // 配对表侧的派活条目（B2 的 dispatch 路径将落此形态；此处手工登记）
+      // 配对表侧的派活条目（B2 的 dispatch_task 路径将落此形态；此处手工登记）
       h.svc['table'].register({ requestId: 'qd-1', source: { channel: 'qq', openid: 'u1', msgRef: 'm-9' }, conversationId: 'conv-w', timeoutMs: 600_000 });
       runStarted(h, 'conv-w', 'r1', { inboundRequestId: 'qd-1', ticketId: 'tk-1' });
       expect(h.svc.pairingOf('qd-1')?.runId).toBe('r1');
@@ -530,7 +530,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
   });
 
   it('cr-1890 前台树读面：list 回执带 reception[]（判定会话索引）+ channels[]（通道索引）；派活条目带执行者 agentId；账停用同样带索引', async () => {
-    // 注册表里已有派活会话的 meta（dispatch new 登记面落的）——执行者由它反查
+    // 注册表里已有派活会话的 meta（dispatch_task new 登记面落的）——执行者由它反查
     fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', 'conv-a.json'), JSON.stringify({ id: 'conv-a', agentId: 'worker' }), 'utf8');
     seedFile((t) => t.register({ scope: SCOPE, requestId: 'qd-2', conversationId: 'conv-b', delivery: 'queue', decision: '乙的任务' }));
@@ -632,7 +632,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       expect(env.text).toContain('tk-1');
       expect(env.text).toContain('整理周报');
       expect(env.text).toContain('conv-a · failed（被中断）'); // cr-1618：收束词按词表标注写明
-      expect(env.payload.meta.inboundRequestId).toBe('qd-1'); // dispatch / reply 按它取入站来源
+      expect(env.payload.meta.inboundRequestId).toBe('qd-1'); // dispatch_task / send_reply 按它取入站来源
       expect(fs.readFileSync(TICKETS_FILE, 'utf8')).toBe(before); // 账面零写入
 
       // 重试 run 起跑 / 收束：配对表零出向（锚条目非在飞、非通知在飞——终稿不当答复发）
@@ -687,7 +687,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
     } finally { await h.dispose(); }
   });
 });
-// ---------------- B2（cr-1600）：dispatch 接登记——票走真派活路径 ----------------
+// ---------------- B2（cr-1600）：dispatch_task 接登记——票走真派活路径 ----------------
 
 /** 谓词轮询（取消协作的壳侧作废是异步尽力面——帧到达时刻不固定） */
 async function waitUntil(pred: () => boolean, timeoutMs = 3_000, pollMs = 20): Promise<void> {
@@ -708,8 +708,8 @@ async function inbound(h: Harness, msgId = 'm-1', text = '帮我整理周报'): 
   return 'qqb-' + msgId;
 }
 
-describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', () => {
-  it('一条 IM 消息 → 判定 → dispatch → 有 ticket（铸新 + 首派）；worker 收束 → 记 outcome、票面 done、终稿回发不变', async () => {
+describe('任务账 B2：dispatch_task 接登记（§3.0 插入点 / §六 B2）', () => {
+  it('一条 IM 消息 → 判定 → dispatch_task → 有 ticket（铸新 + 首派）；worker 收束 → 记 outcome、票面 done、终稿回发不变', async () => {
     const h = await boot();
     try {
       const inId = await inbound(h);
@@ -747,7 +747,7 @@ describe('任务账 B2：dispatch 接登记（§3.0 插入点 / §六 B2）', ()
     } finally { await h.dispose(); }
   });
 
-  it('续投同票（dispatch 带 ticket）：已收束再派开新轮、decision 缺省沿用（给则覆写）；steer 并入派活随主收束', async () => {
+  it('续投同票（dispatch_task 带 ticket）：已收束再派开新轮、decision 缺省沿用（给则覆写）；steer 并入派活随主收束', async () => {
     const h = await boot();
     try {
       const inId = await inbound(h);
@@ -942,13 +942,13 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(h.po.dispatched).toHaveLength(before + 1);
       const notice = h.po.dispatched[before] as { text: string; uuid: string; delivery: string; payload: { meta: Record<string, unknown> } };
       expect(notice.uuid).toBe(h.svc.status()[0].receptionConversationId);
-      expect(notice.delivery).toBe('queue'); // cr-1946：判定 run 已收束（判定者 dispatch 完终稿），pending 等 reply——不再 steer 注入会话上别的 run
+      expect(notice.delivery).toBe('queue'); // cr-1946：判定 run 已收束（判定者 dispatch_task 完终稿），pending 等 send_reply——不再 steer 注入会话上别的 run
       expect(notice.text).toContain('【结束通知】');
       expect(notice.text).toContain('任务账：票 ' + a.ticketId + ' · 本派活 ok → 票面 done（第 1 轮）');
       expect(notice.text).toContain('- 收束态：正常完成');
       expect(notice.text).toContain('同票续投');
       expect(notice.payload.meta.inboundRequestId).toBe(a.requestId);
-      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
+      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 send_reply
       // 失败结局 → recoverable：点明续投路径
       const b = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '乙', summary: '乙' })).result as DispatchOut;
       runStarted(h, b.conversationId, 'r2', { inboundRequestId: b.requestId, ticketId: b.ticketId });
@@ -957,7 +957,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       const notice2 = h.po.dispatched.at(-1) as { text: string };
       expect(notice2.text).toContain('本派活 failed（运行出错） → 票面 recoverable'); // cr-1618：失败原因按词表标注写明
       expect(notice2.text).toContain('- 收束态：运行出错');
-      expect(notice2.text).toContain('dispatch 带 ticket=' + b.ticketId + ' 续投');
+      expect(notice2.text).toContain('dispatch_task 带 ticket=' + b.ticketId + ' 续投');
     } finally { await h.dispose(); }
   });
 
@@ -999,7 +999,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       await sleep(40);
       const webuiEntry = h.svc.pairings().find((p) => p.source.channel === 'webui')!;
       expect(webuiEntry.status).toBe('pending');
-      // qq 入站 → 判定 → dispatch → 收束 → 结束通知：webui 条目在飞 → queue（不注入运营者的判定 run）
+      // qq 入站 → 判定 → dispatch_task → 收束 → 结束通知：webui 条目在飞 → queue（不注入运营者的判定 run）
       const inId = await inbound(h, 'm-1');
       const a = (await h.svc.dispatchNew({ inboundRequestId: inId, targetAgent: 'worker', text: '甲', summary: '甲' })).result as DispatchOut;
       runStarted(h, a.conversationId, 'r1', { inboundRequestId: a.requestId, ticketId: a.ticketId });
@@ -1059,7 +1059,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
       expect(letter.text).toContain('【任务收束】你分派的派活已收束，但配对表无在飞条目（经任务账路由）：票 tk-1');
       expect(letter.text).toContain('- 任务：整理周报');
       expect(letter.text).toContain('会话 conv-w · failed（被中断） → 票面 recoverable（第 1 轮）');
-      expect(letter.text).toContain('dispatch 带 ticket=tk-1');
+      expect(letter.text).toContain('dispatch_task 带 ticket=tk-1');
       expect(letter.payload.meta.inboundRequestId).toBe('qqb-m-1');
       expect(h.adapter.sent).toHaveLength(0); // 配对表无此 run：不直发
       expect(ticketOf('tk-1').status).toBe('recoverable');
@@ -1077,7 +1077,7 @@ describe('任务账 B2：结束通知（§3.6）', () => {
 
 // ---------------- channel:webui（cr-1898）：WebUI 运营者前台作为虚拟通道 ----------------
 
-describe('channel:webui（cr-1898）：运营者发言经入站链进账——dispatch 核心路径不改', () => {
+describe('channel:webui（cr-1898）：运营者发言经入站链进账——dispatch_task 核心路径不改', () => {
   it('deliverInbound → 配对登记 + 判定信（带入站锚 + 工具面 meta）；白名单外丢弃；isWebuiReception 只认真判定会话', async () => {
     const h = await boot();
     h.setInboundWithWebui();
@@ -1097,11 +1097,11 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
       expect(env.text).toContain('来自 运营者(operator)');
       expect(env.text).toContain('本条来自 WebUI 运营者前台');
       expect(env.text).not.toContain('你是入向通道判定者');
-      expect(env.payload.meta).toMatchObject({ inboundRequestId: expect.stringMatching(/^webuib-/), toolMode: 'tc-base', toolsOverride: true, tools: expect.arrayContaining(['dispatch', 'reply']) });
+      expect(env.payload.meta).toMatchObject({ inboundRequestId: expect.stringMatching(/^webuib-/), toolMode: 'tc-base', toolsOverride: true, tools: expect.arrayContaining(['dispatch_task', 'send_reply']) });
       const rec = h.svc.pairingOf(env.payload.meta.inboundRequestId as string)!;
       expect(rec.source).toEqual({ channel: 'webui', openid: 'operator' });
       expect(rec.conversationId).toBe(conv);
-      // 判定 run 收束（直答，未 dispatch）→ 终稿不出向 IM（webui 适配器不发送），条目 sent
+      // 判定 run 收束（直答，未 dispatch_task）→ 终稿不出向 IM（webui 适配器不发送），条目 sent
       runStarted(h, conv, 'rj', { inboundRequestId: rec.requestId });
       runSettled(h, conv, 'rj', 'completed', '已收到');
       await sleep(40);
@@ -1110,7 +1110,7 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
     } finally { await h.dispose(); }
   });
 
-  it('判定者 dispatch → 票 scope = webui × operator；worker 收束 → 结束通知回 webui 判定会话（写终稿措辞，无 reply 要求）；reply 落通信卷不报错', async () => {
+  it('判定者 dispatch_task → 票 scope = webui × operator；worker 收束 → 结束通知回 webui 判定会话（写终稿措辞，无 send_reply 要求）；send_reply 落通信卷不报错', async () => {
     const h = await boot();
     h.setInboundWithWebui({ digestMode: 'always' });
     await sleep(60);
@@ -1132,9 +1132,9 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
       expect(notice.uuid).toBe(conv);
       expect(notice.text).toContain('【结束通知】');
       expect(notice.text).toContain('把结果直接写在你的终稿里给运营者');
-      expect(notice.text).not.toContain('然后 reply 回用户');
+      expect(notice.text).not.toContain('然后 send_reply 回用户');
       expect(h.adapter.sent).toHaveLength(0);
-      // 判定者仍可 reply（落通信卷即送达——运营者在会话里看）
+      // 判定者仍可 send_reply（落通信卷即送达——运营者在会话里看）
       const r = await h.svc.replyToSource(a.requestId, '周报摘要');
       expect(r.ok).toBe(true);
       expect(h.adapter.sent).toHaveLength(0);
@@ -1142,7 +1142,7 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
     } finally { await h.dispose(); }
   });
 
-  it('决策卡不转发（不入挂起队列——下一条发言不被吞作答案）；重试信锚 webui 派活条目、写明 reply 不可用', async () => {
+  it('决策卡不转发（不入挂起队列——下一条发言不被吞作答案）；重试信锚 webui 派活条目、写明 send_reply 不可用', async () => {
     const h = await boot();
     h.setInboundWithWebui();
     await sleep(60);
@@ -1169,8 +1169,8 @@ describe('channel:webui（cr-1898）：运营者发言经入站链进账——di
       expect(await act(h, { action: 'retry', ticketId: a.ticketId })).toMatchObject({ ok: true });
       const letter = h.po.dispatched[before] as { text: string; uuid: string };
       expect(letter.uuid).toBe(conv);
-      expect(letter.text).toContain('reply 不可用');
-      expect(letter.text).not.toContain('reply 告知用户');
+      expect(letter.text).toContain('send_reply 不可用');
+      expect(letter.text).not.toContain('send_reply 告知用户');
       expect(h.adapter.sent).toHaveLength(0);
     } finally { await h.dispose(); }
   });
@@ -1211,7 +1211,7 @@ describe('收束词表批 2（cr-1618）：veto 收束兜底 + 结束通知写�
       const notice = h.po.dispatched[before] as { text: string };
       expect(notice.text).toContain('- 收束态：起跑前被拦截');
       expect(notice.text).toContain('本派活 failed（起跑前被拦截） → 票面 recoverable（第 1 轮）');
-      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
+      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 send_reply
       // 判定会话读得到空正文的事实：任务账侧收束词原样留存
       expect(dispatchOf(ticketOf(a.ticketId!), a.requestId)).toMatchObject({ outcome: 'failed', finish: 'veto' });
     } finally { await h.dispose(); }
@@ -1498,7 +1498,7 @@ interface Envelope { to: string; uuid: string; delivery?: string; text: string; 
 const envelopeAt = (h: Harness, i: number): Envelope => h.po.dispatched[i] as unknown as Envelope;
 
 describe('任务账 B6：线程键（§四 B6 / §六 B6）', () => {
-  it('票继承线程键：带 thread 的入站 → 配对条目带键、判定输入标注 [线程]；dispatch 后票面带键、任务段标注、RPC 按线程查询', async () => {
+  it('票继承线程键：带 thread 的入站 → 配对条目带键、判定输入标注 [线程]；dispatch_task 后票面带键、任务段标注、RPC 按线程查询', async () => {
     const h = await boot();
     try {
       const { a } = await seedThreadTicket(h);
@@ -1714,7 +1714,7 @@ describe('任务账 B4：看护（§3.5 / §六 B4）', () => {
       expect(letter.delivery).toBe('queue'); // cr-1946：判据 = 判定 run 真在飞（run-started 帧），非 pending 判定条目在场
       expect(letter.text).toContain('【任务看护】需要你注意：票 ' + a.ticketId + '（修 bug）疑似循环——同一错误重复 3 次：ENOENT: no such file');
       expect(letter.text).toContain('- 派活：' + a.requestId + ' · 会话 ' + a.conversationId + ' · run run-1 · 第 1 轮');
-      expect(letter.text).toContain('dispatch{continue, delivery:"steer", ticket:' + a.ticketId + '}');
+      expect(letter.text).toContain('dispatch_task{continue, delivery:"steer", ticket:' + a.ticketId + '}');
       expect(letter.text).toContain('再介入一次会再次升级（不自动撤回）');
       expect(letter.payload!.meta.inboundRequestId).toBe('qqb-m-1');
       expect(ticketOf(a.ticketId!).interventions.map((i) => i.level)).toEqual(['nudge', 'escalate']);
@@ -2067,7 +2067,7 @@ describe('配对表对账补结（cr-1622）', () => {
       expect(notice.text).not.toContain('未调 submit');
       expect(notice.payload?.meta?.inboundRequestId).toBe(a.requestId);
       expect(h.svc.pairingOf(a.requestId)).toMatchObject({ status: 'settled', notifiedAt: expect.any(Number) });
-      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 reply
+      expect(h.adapter.sent).toHaveLength(0); // 通知在飞，等判定者 send_reply
     } finally { await h.dispose(); }
   });
 
@@ -2262,7 +2262,7 @@ describe('配对表对账补结（cr-1622）', () => {
       runSettled(h, a.conversationId, 'run-1', 'completed', '结果'); // 派活收束（off 档直发）
       await sleep(40);
       expect(h.adapter.sent).toHaveLength(1);
-      // 判定者事后对同一来源发 reply（run 由通知 / 重试类信封驱动，帧丢失）——账本有收束切片
+      // 判定者事后对同一来源发 send_reply（run 由通知 / 重试类信封驱动，帧丢失）——账本有收束切片
       const origin = h.svc.pairingOf('qqb-m-1')!;
       writeLedger(origin.conversationId, settledSlice('jr-reply', 'completed', '补充说明', { envelopeId: 'inbound-digest-xyz' }));
       h.svc['sweepExpired']();

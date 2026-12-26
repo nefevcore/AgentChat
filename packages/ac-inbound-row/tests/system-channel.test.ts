@@ -3,7 +3,7 @@
 //
 // deliverSystem 入站链（ac-alerts 告警枢轴的入站口）：判定信 origin inbound → 判定者、
 // meta 带入站锚（alerts b-<msgId>）、配对登记来源 = alerts × system、判定文案系统分支
-//（dispatch / alert_resolve 在场性决定提示）；同 msgId 幂等；通道缺席 false；
+//（dispatch_task / resolve_alert 在场性决定提示）；同 msgId 幂等；通道缺席 false；
 // systemChannelReady；allowFrom 缺省。fake postOffice + 可选能力面桩（不起真壳）。
 // 数据根恒 sandbox。
 // ============================================================
@@ -43,7 +43,7 @@ interface Harness { ctx: Context; svc: InboundService; po: FakePostOffice; dispo
 /** system 通道（告警枢轴入站口；窗口 0 = 立即投递，合并另有专测） */
 const SYSTEM_CHANNEL = { id: 'alerts', adapter: SYSTEM_ADAPTER_ID, mergeWindowMs: 0 };
 
-/** 裸 Context 装入向行：判定者 admin 低权在场；tools 给定 = 注册能力面桩（dispatch / alert_resolve 在场性） */
+/** 裸 Context 装入向行：判定者 admin 低权在场；tools 给定 = 注册能力面桩（dispatch_task / resolve_alert 在场性） */
 async function boot(channels: Array<Record<string, unknown>>, tools?: string[]): Promise<Harness> {
   const po = new FakePostOffice();
   const ctx = new Context();
@@ -72,8 +72,8 @@ beforeEach(() => {
 afterEach(() => { fs.rmSync(ROOT, { recursive: true, force: true }); });
 
 describe('system 通道 · deliverSystem 入站链（cr-2015）', () => {
-  it('判定信 origin inbound → 判定者：系统分支文案（dispatch + alert_resolve 在场）+ 告警正文；meta 带入站锚；配对登记 alerts × system', async () => {
-    const h = await boot([SYSTEM_CHANNEL], ['dispatch', 'alert_resolve']);
+  it('判定信 origin inbound → 判定者：系统分支文案（dispatch_task + resolve_alert 在场）+ 告警正文；meta 带入站锚；配对登记 alerts × system', async () => {
+    const h = await boot([SYSTEM_CHANNEL], ['dispatch_task', 'resolve_alert']);
     expect(h.svc.adapterIds()).toContain(SYSTEM_ADAPTER_ID);
     expect(h.svc.systemChannelReady()).toBe(true);
     expect(await h.svc.deliverSystem('[系统告警 #1] run 异常中止 · a1\nalert_id=al-1', { msgId: 'alert-al-1-0' })).toBe(true);
@@ -87,7 +87,7 @@ describe('system 通道 · deliverSystem 入站链（cr-2015）', () => {
     expect(text).toContain('[系统告警 #1] run 异常中止 · a1');
     expect(text).toContain('本条来自系统告警枢轴');
     expect(text).toContain('由你判断交给谁处理');
-    expect(text).toContain('alert_resolve{alert_id} 登记闭卷');
+    expect(text).toContain('resolve_alert{alert_id} 登记闭卷');
     expect(text).toContain('不要向来源提问');
     expect(h.svc.pairings()[0]).toMatchObject({
       requestId: 'alertsb-alert-al-1-0', source: { channel: 'alerts', openid: SYSTEM_SENDER_ID }, status: 'pending',
@@ -95,7 +95,7 @@ describe('system 通道 · deliverSystem 入站链（cr-2015）', () => {
     await h.dispose();
   });
 
-  it('提示按工具在场性（cr-1419 同款）：dispatch 缺席 → 直接作答分支；alert_resolve 缺席 → 不提登记', async () => {
+  it('提示按工具在场性（cr-1419 同款）：dispatch_task 缺席 → 直接作答分支；resolve_alert 缺席 → 不提登记', async () => {
     // 按 requestId 取对应判定信（同测试内二次装配会经 recoverBuffers 重投上个装配未绑 run 的缓冲条目——
     // 窗口 0 的直投不回收缓冲，属既有行为）
     const letterOf = (h: Harness, requestId: string): string | undefined =>
@@ -105,12 +105,12 @@ describe('system 通道 · deliverSystem 入站链（cr-2015）', () => {
     await waitUntil(() => letterOf(bare, 'alertsb-m-1') !== undefined);
     expect(letterOf(bare, 'alertsb-m-1')).toContain('本条来自系统告警枢轴。本次未装配任务分派能力');
     await bare.dispose();
-    const noResolve = await boot([SYSTEM_CHANNEL], ['dispatch']);
+    const noResolve = await boot([SYSTEM_CHANNEL], ['dispatch_task']);
     await noResolve.svc.deliverSystem('x', { msgId: 'm-2' });
     await waitUntil(() => letterOf(noResolve, 'alertsb-m-2') !== undefined);
     const text = letterOf(noResolve, 'alertsb-m-2')!;
     expect(text).toContain('由你判断交给谁处理');
-    expect(text).not.toContain('alert_resolve{');
+    expect(text).not.toContain('resolve_alert{');
     await noResolve.dispose();
   });
 

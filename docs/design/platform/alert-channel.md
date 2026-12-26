@@ -9,7 +9,7 @@
 | 目标 | 落点 |
 |---|---|
 | 事实已在、无人消费的告警源被接住 | 额度 / 鉴权 / 限流 / run 异常中止（run-end 行文案）、壳崩溃 / 判死 / 熔断（监护编排事件） |
-| 需要解释与处置的告警有人看 | **进入入向通道**：judge 路由的告警经 system 虚拟通道走 IM 同一条入站链进判定会话，由判定者 dispatch 分派给某个会话处理——架构档分界线「无人在场的触发源必经判定」（superagent-architecture §2.2） |
+| 需要解释与处置的告警有人看 | **进入入向通道**：judge 路由的告警经 system 虚拟通道走 IM 同一条入站链进判定会话，由判定者 dispatch_task 分派给某个会话处理——架构档分界线「无人在场的触发源必经判定」（superagent-architecture §2.2） |
 | 告警不放大故障 | (kind, subject) 去重 + 冷却阶梯；额度类默认仅记账；判定会话撞额度即降级；每小时判定信上限；判定会话上的收束不自激 |
 | 不污染各 Agent 的上下文 | 告警**不**写 system-events / [系统状态] 注入（cr-2015 撤 cr-1984 形态）；只记账 + `alert/raised` 帧供面板消费 |
 
@@ -45,7 +45,7 @@
 | notify-only | 缺省额度类三词；或 judge 被截流（入向通道行缺席 / system 通道未配置或已停 / 本卷已降级 / 本小时判定信达 maxPerHour） | 账行 + `alert/raised` 帧 |
 | judge | 缺省 run-error / shell-crash；或 `settings.alerts.routes.<kind> = 'judge'` 显式开启 | 另经入向通道入站：`inbound.deliverSystem(判定信, { msgId: 'alert-<alertId>-<level>' })` |
 
-入站口 = **system 虚拟通道**（`inbound.channels[]` 里 `adapter: 'system'` 的通道，cr-2015）：与 webui 运营者通道同形（无连接、无 send），入站经 `InboundService.deliverSystem` 直送 `onInbound`——白名单（allowFrom 缺省 `['system']`，入口封闭：只有宿主内部源从它进来）/ 幂等（msgId = alertId × level，同卷同级重投被配对表去重）/ 配对登记（来源 = 通道 × system）/ 判定信带入站锚（origin `'inbound'`，`meta.inboundRequestId = <通道>b-alert-<alertId>-<level>`）。判定输入按 system 分支给行为约束：由判定者判断交给谁处理（dispatch new / continue）、只需知会则 notify / reply（出口按通道 egress：缺省 none 只落判定会话通信卷，可 redirect 到 IM 收件人）、处置后 alert_resolve 闭卷、来源无人在场不向来源提问；dispatch / alert_resolve 不在场时对应提示不出现（cr-1419 同款）。
+入站口 = **system 虚拟通道**（`inbound.channels[]` 里 `adapter: 'system'` 的通道，cr-2015）：与 webui 运营者通道同形（无连接、无 send），入站经 `InboundService.deliverSystem` 直送 `onInbound`——白名单（allowFrom 缺省 `['system']`，入口封闭：只有宿主内部源从它进来）/ 幂等（msgId = alertId × level，同卷同级重投被配对表去重）/ 配对登记（来源 = 通道 × system）/ 判定信带入站锚（origin `'inbound'`，`meta.inboundRequestId = <通道>b-alert-<alertId>-<level>`）。判定输入按 system 分支给行为约束：由判定者判断交给谁处理（dispatch_task new / continue）、只需知会则 notify / send_reply（出口按通道 egress：缺省 none 只落判定会话通信卷，可 redirect 到 IM 收件人）、处置后 resolve_alert 闭卷、来源无人在场不向来源提问；dispatch_task / resolve_alert 不在场时对应提示不出现（cr-1419 同款）。
 
 投递归通道：入站后的 at-least-once 由 inbound 行缓冲盘 / 邮局 outbox 承担，枢轴不重投。判定者 = `inbound.reception`（职位，cr-1899）——告警与 IM / WebUI 源同一会话、同一套分派闸面、同一本任务账；判定者分派出的 worker 失败仍告警（run-error|worker 另开卷，受阶梯与 maxPerHour 约束——有界放大）。
 
@@ -55,7 +55,7 @@
 
 ### 2.5 修复边界 v1
 
-判定者能做的 = 自身工具面只读诊断 + dispatch 分派 + notify / reply + `alert_resolve{alert_id, note}` 登记处置（宿主能力面贡献行 alerts-face，gate.agents = inbound.reception.agentId；alert_id 显式必给——判定信由 inbound 行铸造、run meta 无告警锚，告警信正文末尾带 `alert_id=…`；不在卷 id 拒绝）。不自动重启、不切 provider——系统只记账不拆解。扩展位：job 连续失败升级、quota-low 主动预警、前端 Badge / Toast。
+判定者能做的 = 自身工具面只读诊断 + dispatch_task 分派 + notify / send_reply + `resolve_alert{alert_id, note}` 登记处置（宿主能力面贡献行 alerts-face，gate.agents = inbound.reception.agentId；alert_id 显式必给——判定信由 inbound 行铸造、run meta 无告警锚，告警信正文末尾带 `alert_id=…`；不在卷 id 拒绝）。不自动重启、不切 provider——系统只记账不拆解。扩展位：job 连续失败升级、quota-low 主动预警、前端 Badge / Toast。
 
 ## 三、与代码的映射点
 
@@ -66,7 +66,7 @@
 | 去重 / 冷却 / 折叠 | `packages/ac-alerts/src/backoff.ts` |
 | settings.alerts 解析与缺省 | `packages/ac-alerts/src/config.ts`；面板声明 `packages/ac-alerts/src/global-config.ts`（节「内部告警」） |
 | 枢轴服务（源订阅 / 路由 / 记账 / 经入向通道投递 / 降级 / 热更） | `packages/ac-alerts/src/service.ts`（入向通道消费面 = use-time 软取 `ctx.inbound`，结构子集 InboundLike） |
-| alert_resolve 贡献行 | `packages/ac-alerts/src/face.ts` |
+| resolve_alert 贡献行 | `packages/ac-alerts/src/face.ts` |
 | 事件目录 | `packages/ac-alerts/src/events.ts`（alert/raised）、`apps/host/events.ts`（host/supervise-event） |
 | 监护事件出口 | `apps/host/supervise.ts` SuperviseOptions.onEvent；`apps/host/orchestrator.ts` onSuperviseEvent；`apps/host/boot.ts` 接线（reap 前 `alerts.stop()`） |
 | system 入站口 | `packages/ac-inbound-row/src/system-adapter.ts`（适配器 / 发送者词）；`service.ts` deliverSystem / systemChannelReady / receptionText 系统分支；`config.ts` allowFrom 缺省 |

@@ -1,5 +1,5 @@
 // ============================================================
-// ac-alerts/tests/face.test.ts —— alert_resolve 能力面贡献行（cr-1984；cr-2015 门控 = 入向判定者）
+// ac-alerts/tests/face.test.ts —— resolve_alert 能力面贡献行（cr-1984；cr-2015 门控 = 入向判定者）
 // 门控 = inbound.reception（receptionAgentId 单源在枢轴）；alert_id 显式必给（判定信由
 // inbound 行铸造、run meta 无告警锚）；登记处置回执。
 // ============================================================
@@ -28,8 +28,8 @@ function mountFace(svc: { receptionAgentId: () => string | undefined; resolve: (
   return { tools: contribution.tools, exec: contribution.executor, resyncs: () => resyncs, fireChanged: () => onChanged?.() };
 }
 
-describe('alert_resolve 贡献行', () => {
-  it('单工具 alert_resolve（alert_id 必填）；gate.agents = 入向判定者（解析单源在枢轴）；无判定者 = 空集（不注册给任何人）', () => {
+describe('resolve_alert 贡献行', () => {
+  it('单工具 resolve_alert（alert_id 必填）；gate.agents = 入向判定者（解析单源在枢轴）；无判定者 = 空集（不注册给任何人）', () => {
     const a = mountFace({ receptionAgentId: () => 'bot-a', resolve: () => null, open: () => [] });
     expect(a.tools.map((t) => t.name)).toEqual([ALERT_RESOLVE_TOOL]);
     expect(a.tools[0]!.gate).toEqual({ agents: ['bot-a'] });

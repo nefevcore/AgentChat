@@ -1,7 +1,7 @@
 // ============================================================
 // face.test.ts —— host-face 工具执行层（cr-1436）
 //
-// 此前 dispatch/reply/notify 只通过「服务方法」间接测过，
+// 此前 dispatch_task/reply/notify 只通过「服务方法」间接测过，
 // face.ts 里三个 execute* 的执行体零直接覆盖——而那才是 Agent 真正
 // 调用的入口（参数校验、identity.meta 提取、错误文案都在这里）。
 // 本用例经 plugin 装配 + fake registry 捕获 executor，走真实路径。
@@ -121,7 +121,7 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
     const tools = all.flatMap((c) => c.tools);
     // cr-1453：读面四工具（判定者路由职责的历史/状态/侦察）+ 原四工具
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'conversations', 'dispatch', 'dispatch_status', 'notify', 'read_conversation', 'reply', 'search_history', 'workspace_stat',
+      'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path', 'read_conversation', 'search_history', 'send_reply',
     ]);
     for (const t of tools) {
       expect(t.gate?.agents).toEqual(['bot-a']);
@@ -135,33 +135,33 @@ describe('cr-1438 gate.agents：判定者工具/段不污染其他 Agent', () =>
   });
 });
 describe('face 工具执行层', () => {
-  it('注册三工具（dispatch / reply / notify）+ conversations + cr-1453 读面四工具', () => {
+  it('注册两动作工具（dispatch_task / send_reply）+ list_conversations + cr-1453 读面四工具（notify 已删 cr-2034）', () => {
     const { tools } = mountFace(fakeSvc());
     expect(tools.sort()).toEqual([
-      'conversations', 'dispatch', 'dispatch_status', 'notify', 'read_conversation', 'reply', 'search_history', 'workspace_stat',
+      'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path', 'read_conversation', 'search_history', 'send_reply',
     ]);
   });
 
-  it('dispatch：无 meta.inboundRequestId → 拒绝（fail-closed，仅在入向 run 内可用）', async () => {
+  it('dispatch_task：无 meta.inboundRequestId → 拒绝（fail-closed，仅在入向 run 内可用）', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    const r = await exec.get('dispatch')!(null, { text: 'x', continue: 'c' }, {});
+    const r = await exec.get('dispatch_task')!(null, { text: 'x', continue: 'c' }, {});
     expect(r.ok).toBe(false);
     expect(r.error).toContain('仅在入向判定 run 内可用');
     expect((svc._calls as unknown[]).length).toBe(0);
   });
 
-  it('dispatch：缺 text → 拒绝', async () => {
+  it('dispatch_task：缺 text → 拒绝', async () => {
     const { exec } = mountFace(fakeSvc());
-    const r = await exec.get('dispatch')!(null, { continue: 'c' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { continue: 'c' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('缺少 text');
   });
 
-  it('dispatch continue：delivery 正确传导（缺省 queue；显式 steer）——cr-1542', async () => {
+  it('dispatch_task continue：delivery 正确传导（缺省 queue；显式 steer）——cr-1542', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    const r = await exec.get('dispatch')!(null, { text: '补充', continue: 'c1' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { text: '补充', continue: 'c1' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(true);
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('dispatchContinue');
@@ -169,34 +169,31 @@ describe('face 工具执行层', () => {
     expect(call.a.conversationId).toBe('c1');
     expect(call.a.inboundRequestId).toBe('R0');
     // 显式 steer（补充材料）
-    await exec.get('dispatch')!(null, { text: 'x', continue: 'c1', delivery: 'steer' }, { meta: { inboundRequestId: 'R1' } });
+    await exec.get('dispatch_task')!(null, { text: 'x', continue: 'c1', delivery: 'steer' }, { meta: { inboundRequestId: 'R1' } });
     const call2 = (svc._calls as Array<{ a: Record<string, unknown> }>)[1]!;
     expect(call2.a.delivery).toBe('steer');
   });
 
-  it('dispatch new/pair → dispatchNew（带 template）', async () => {
+  it('dispatch_task new → dispatchNew（带 template）；回执键 snake_case（cr-2034）', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    const r = await exec.get('dispatch')!(null, { text: '调研', new: 'worker', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { text: '调研', new: 'worker', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(true);
+    expect(r.result).toMatchObject({ request_id: 'R2', conversation_id: 'u1' }); // 服务层回执 camelCase → 工具边界 snake
+    expect('requestId' in (r.result as object)).toBe(false);
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('dispatchNew');
     expect(call.a.targetAgent).toBe('worker');
     expect(call.a.templateId).toBe('work');
-    // pair 与 new 同链
-    const svc2 = fakeSvc();
-    const { exec: e2 } = mountFace(svc2);
-    await e2.get('dispatch')!(null, { text: 'x', pair: 'worker' }, { meta: { inboundRequestId: 'R0' } });
-    expect((svc2._calls as Array<{ m: string }>)[0]!.m).toBe('dispatchNew');
   });
 
-  it('dispatch：ticket / summary 透传到 continue 与 new（cr-1600 任务账）；缺省不带', async () => {
+  it('dispatch_task：ticket / summary 透传到 continue 与 new（cr-1600 任务账）；缺省不带', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
     const id = { meta: { inboundRequestId: 'in-1' } };
-    await exec.get('dispatch')!(null, { continue: 'c', text: 'x', ticket: 'tk-1', summary: '一句话' }, id);
-    await exec.get('dispatch')!(null, { new: 'w', text: 'y', ticket: 'tk-1' }, id);
-    await exec.get('dispatch')!(null, { new: 'w', text: 'z' }, id);
+    await exec.get('dispatch_task')!(null, { continue: 'c', text: 'x', ticket: 'tk-1', summary: '一句话' }, id);
+    await exec.get('dispatch_task')!(null, { new: 'w', text: 'y', ticket: 'tk-1' }, id);
+    await exec.get('dispatch_task')!(null, { new: 'w', text: 'z' }, id);
     const calls = svc._calls as Array<{ m: string; a: Record<string, unknown> }>;
     expect(calls.map((c) => c.m)).toEqual(['dispatchContinue', 'dispatchNew', 'dispatchNew']);
     expect(calls[0].a).toMatchObject({ ticketId: 'tk-1', summary: '一句话' });
@@ -206,9 +203,9 @@ describe('face 工具执行层', () => {
     expect('summary' in calls[2].a).toBe(false);
   });
 
-  it('dispatch：既无 continue 也无 new/pair → 拒绝', async () => {
+  it('dispatch_task：既无 continue 也无 new → 拒绝', async () => {
     const { exec } = mountFace(fakeSvc());
-    const r = await exec.get('dispatch')!(null, { text: 'x' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { text: 'x' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('需要 continue');
   });
@@ -216,7 +213,7 @@ describe('face 工具执行层', () => {
   it('cr-1499 仅模板形态：模板声明 agent → dispatchNew（targetAgent 交服务层解析）', async () => {
     const svc = fakeSvc({ routeTemplateOf: () => ({ ok: true, id: 'dev', template: { agent: 'worker', workspace: 'ws-main' } }) });
     const { exec } = mountFace(svc);
-    const r = await exec.get('dispatch')!(null, { text: '干活', template: 'dev' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { text: '干活', template: 'dev' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(true);
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('dispatchNew');
@@ -227,81 +224,85 @@ describe('face 工具执行层', () => {
 
   it('cr-1499 仅模板形态：模板未声明 agent → 拒绝（不凭模板开盲会话）', async () => {
     const { exec } = mountFace(fakeSvc());
-    const r = await exec.get('dispatch')!(null, { text: 'x', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { text: 'x', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('未声明 agent');
   });
 
   it('cr-1499 template 与 continue 同用 → 拒绝（fail-loud，不静默忽略）', async () => {
     const { exec } = mountFace(fakeSvc());
-    const r = await exec.get('dispatch')!(null, { text: 'x', continue: 'c1', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
+    const r = await exec.get('dispatch_task')!(null, { text: 'x', continue: 'c1', template: 'work' }, { meta: { inboundRequestId: 'R0' } });
     expect(r.ok).toBe(false);
-    expect(r.error).toContain('仅适用于 new/pair');
+    expect(r.error).toContain('仅适用于 new 形态');
   });
 
   it('cr-1499 显式 digest=false/outputLimit 透传（可覆盖模板缺省）', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    await exec.get('dispatch')!(null, { text: 'x', new: 'worker', template: 'dev', digest: false, outputLimit: 300 }, { meta: { inboundRequestId: 'R0' } });
+    await exec.get('dispatch_task')!(null, { text: 'x', new: 'worker', template: 'dev', digest: false, outputLimit: 300 }, { meta: { inboundRequestId: 'R0' } });
     const call = (svc._calls as Array<{ a: Record<string, unknown> }>)[0]!;
     expect(call.a.digest).toBe(false);
     expect(call.a.outputLimit).toBe(300);
   });
 
-  it('cr-1499 conversations 返回 templates 清单（判定者不猜模板名/字段）', async () => {
+  it('cr-1499 list_conversations 返回 templates 清单（判定者不猜模板名/字段）', async () => {
     const svc = fakeSvc({ templatesOf: () => [{ id: 'dev', workspace: 'ws-main', outputLimit: 800 }] });
     const { exec } = mountFace(svc);
-    const r = await exec.get('conversations')!(null, {}, { meta: { inboundRequestId: 'R0' } }) as { result?: { templates?: unknown } };
+    const r = await exec.get('list_conversations')!(null, {}, { meta: { inboundRequestId: 'R0' } }) as { result?: { templates?: unknown } };
     expect(r.result?.templates).toEqual([{ id: 'dev', workspace: 'ws-main', outputLimit: 800 }]);
   });
 
-  it('reply：无入站来源 → 拒绝（fail-closed）', async () => {
+  it('send_reply：无入站来源 → 拒绝（fail-closed）', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    const r = await exec.get('reply')!(null, { text: '进度' }, {});
+    const r = await exec.get('send_reply')!(null, { text: '进度' }, {});
     expect(r.ok).toBe(false);
     expect(r.error).toContain('仅在入向 run 内可用');
     expect((svc._calls as unknown[]).length).toBe(0);
   });
 
-  it('reply：有来源 → 锚定本源发送；缺 text 拒', async () => {
+  it('send_reply：有来源 → 锚定本源发送；缺 text 拒', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    const ok = await exec.get('reply')!(null, { text: '进度 50%' }, { meta: { inboundRequestId: 'R9' } });
+    const ok = await exec.get('send_reply')!(null, { text: '进度 50%' }, { meta: { inboundRequestId: 'R9' } });
     expect(ok.ok).toBe(true);
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('replyToSource');
     expect(call.a.id).toBe('R9');
     expect(call.a.text).toBe('进度 50%');
-    const bad = await exec.get('reply')!(null, {}, { meta: { inboundRequestId: 'R9' } });
+    const bad = await exec.get('send_reply')!(null, {}, { meta: { inboundRequestId: 'R9' } });
     expect(bad.ok).toBe(false);
     expect(bad.error).toContain('缺少 text');
   });
 
-  it('notify：透传 channel/openid 与来源兜底键；缺 text 拒', async () => {
+  it('send_reply 显式收件人（cr-2034 吸收 notify）：透传 channel/openid；无来源且无收件人 → fail-closed；缺 text 拒', async () => {
     const svc = fakeSvc();
     const { exec } = mountFace(svc);
-    await exec.get('notify')!(null, { text: '提醒', channel: 'qq', openid: 'u1' }, {});
+    expect(exec.has('notify')).toBe(false); // notify 工具已删
+    await exec.get('send_reply')!(null, { text: '提醒', channel: 'qq', openid: 'u1' }, {});
     const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
     expect(call.m).toBe('notifySend');
     expect(call.a.channel).toBe('qq');
     expect(call.a.openid).toBe('u1');
     expect(call.a.inboundRequestId).toBeUndefined();
-    const bad = await exec.get('notify')!(null, {}, {});
+    const noSrc = await exec.get('send_reply')!(null, { text: 'x' }, {});
+    expect(noSrc.ok).toBe(false);
+    expect(noSrc.error).toContain('fail-closed');
+    const bad = await exec.get('send_reply')!(null, {}, {});
     expect(bad.ok).toBe(false);
     expect(bad.error).toContain('缺少 text');
   });
 
-  it('conversations：读面返回会话预览（无 agents 目录 → 空数组不抛）', async () => {
+  it('list_conversations：读面返回会话预览（无 agents 目录 → 空数组不抛）', async () => {
     const { exec } = mountFace(fakeSvc());
-    const r = await exec.get('conversations')!(null, {}, {});
+    const r = await exec.get('list_conversations')!(null, {}, {});
     expect(r.ok).toBe(true);
     expect((r.result as { conversations: unknown[] }).conversations).toEqual([]);
     // 造一个会话
     const dir = path.join(ROOT, 'agents', 'a1', 'sessions', 's1');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ type: 'message', content: '最后一句', ts: 1000 }) + '\n');
-    const r2 = await exec.get('conversations')!(null, { agent: 'a1' }, {});
+    const r2 = await exec.get('list_conversations')!(null, { agent: 'a1' }, {});
     const list = (r2.result as { conversations: Array<{ conversationId: string; preview: string }> }).conversations;
     expect(list).toHaveLength(1);
     expect(list[0]!.preview).toBe('最后一句');
@@ -419,16 +420,16 @@ describe('cr-1453 判定者读面工具', () => {
     expect(orphanOut.result).toMatchObject({ ticket: { ticketId: 'tk-2' }, records: [], note: expect.stringContaining('未登记') });
   });
 
-  it('workspace_stat：工作区内可见存在性（只读侦察）', async () => {
+  it('probe_path：工作区内可见存在性（只读侦察）', async () => {
     const wsDir = path.join(ROOT, 'ws-a');
     fs.mkdirSync(wsDir, { recursive: true });
     fs.writeFileSync(path.join(wsDir, 'a.txt'), 'x', 'utf8');
     fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'), JSON.stringify([{ id: 'ws-a', name: 'a', path: wsDir }]), 'utf8');
     const { exec } = mountFace(fakeSvc());
-    const hit = await exec.get('workspace_stat')!(null, { path: path.join(wsDir, 'a.txt') }, {});
+    const hit = await exec.get('probe_path')!(null, { path: path.join(wsDir, 'a.txt') }, {});
     expect((hit.result as { exists: boolean }).exists).toBe(true);
-    const miss = await exec.get('workspace_stat')!(null, { path: path.join(wsDir, 'nope.txt') }, {});
+    const miss = await exec.get('probe_path')!(null, { path: path.join(wsDir, 'nope.txt') }, {});
     expect((miss.result as { exists: boolean }).exists).toBe(false);
   });
 });

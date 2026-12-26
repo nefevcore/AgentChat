@@ -2,7 +2,7 @@
 // e2e-host-alerts.test.ts —— 内部告警枢轴行在**真宿主 boot** 中的全链（cr-1984；cr-2015 入向通道）
 //
 // 裸 Context 用例（packages/ac-alerts/tests）覆盖了枢轴逻辑；这里锁定真宿主行集下的
-// 接线：host.yml 派生行 alerts / alerts-face 激活、契约缓存含 alert_resolve（门控 = 入向
+// 接线：host.yml 派生行 alerts / alerts-face 激活、契约缓存含 resolve_alert（门控 = 入向
 // 判定者）、监护事件经 ctx.emit 到达枢轴、judge 路由的判定信经入向通道（system 通道 →
 // inbound 行 → 真邮局）落 outbox、判定会话 run-end 不回环、system-events 零 alert 行。
 // orchestrate:false（不拉真壳——判定信以 outbox 滞留形态观察）。数据根恒 sandbox。
@@ -71,7 +71,7 @@ async function bootWithJudge(settings: Record<string, unknown> = {}, systemChann
 }
 
 describe('内部告警枢轴 × 真宿主 boot（cr-1984；cr-2015 入向通道）', () => {
-  it('行集派生 alerts / alerts-face 激活；服务在 ctx；契约缓存含 alert_resolve（门控 = 入向判定者）', async () => {
+  it('行集派生 alerts / alerts-face 激活；服务在 ctx；契约缓存含 resolve_alert（门控 = 入向判定者）', async () => {
     host = await bootWithJudge();
     expect(host.rowIds).toContain('alerts');
     expect(host.rowIds).toContain('alerts-face');
@@ -79,7 +79,7 @@ describe('内部告警枢轴 × 真宿主 boot（cr-1984；cr-2015 入向通道�
     expect(svc).toBeDefined();
     expect(svc!.open()).toEqual([]);
     const contract = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'host-face-contract.json'), 'utf-8')) as { tools: Array<{ name: string; gate?: { agents?: string[] }; parameters?: { required?: string[] } }> };
-    const tool = contract.tools.find((t) => t.name === 'alert_resolve');
+    const tool = contract.tools.find((t) => t.name === 'resolve_alert');
     expect(tool).toBeDefined();
     expect(tool!.gate).toEqual({ agents: ['judge'] });
     expect(tool!.parameters?.required).toEqual(['alert_id']);

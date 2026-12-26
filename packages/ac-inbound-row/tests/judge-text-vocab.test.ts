@@ -1,6 +1,6 @@
 // ============================================================
 // 判定指令词形一致性（cr-2032）：四层指令（schema / 指引段 / 判定信 / 手册）教给判定者的
-// dispatch 参数词与值 ⊆ schema；判定信与指引段不得再教退役词（next-turn / lane——cr-1542
+// dispatch_task 参数词与值 ⊆ schema；判定信与指引段不得再教退役词（next-turn / lane——cr-1542
 // 退役的 delivery 词形仍在教，判定账本 95 封 qq 判定信全带）；faceHasTool 点名的工具 ⊆
 // 判定者可达面（教了面里得有——session_digest 8 轮 / 归档轮 5 次的坑）。静态读源：判定信
 // 文案是拼字符串，不经运行时也能对账。
@@ -16,10 +16,10 @@ const read = (f: string): string => fs.readFileSync(path.join(SRC, f), 'utf8');
 function stripComments(s: string): string {
   return s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
 }
-/** dispatch schema 属性名（face.ts 的 parameters.properties 键） */
+/** dispatch_task schema 属性名（face.ts 的 parameters.properties 键） */
 function dispatchSchemaKeys(): Set<string> {
   const face = read('face.ts');
-  const start = face.indexOf("name: 'dispatch',");
+  const start = face.indexOf("name: 'dispatch_task',");
   const end = face.indexOf("required: ['text']", start);
   const block = face.slice(start, end);
   const keys = new Set<string>();
@@ -30,7 +30,7 @@ function dispatchSchemaKeys(): Set<string> {
 describe('判定指令词形 ⊆ schema（cr-2032）', () => {
   const sources = { 'service.ts': stripComments(read('service.ts')), 'face.ts': stripComments(read('face.ts')) };
 
-  it('dispatch{…} 里教的参数词都是 schema 属性', () => {
+  it('dispatch_task{…} 里教的参数词都是 schema 属性', () => {
     const allowed = dispatchSchemaKeys();
     expect(allowed.has('delivery')).toBe(true); // 自检：schema 块定位正确
     for (const [file, src] of Object.entries(sources)) {
@@ -39,8 +39,8 @@ describe('判定指令词形 ⊆ schema（cr-2032）', () => {
           const p = part.trim();
           if (!/[A-Za-z]/.test(p)) continue; // 拼接碎片（引号 / 空白）跳过
           const key = /^([A-Za-z_]+)/.exec(p)?.[1];
-          expect(key, file + ': dispatch{' + m[1] + '}').toBeDefined();
-          expect(allowed.has(key!), file + ': dispatch{' + m[1] + '} 的 ' + key).toBe(true);
+          expect(key, file + ': dispatch_task{' + m[1] + '}').toBeDefined();
+          expect(allowed.has(key!), file + ': dispatch_task{' + m[1] + '} 的 ' + key).toBe(true);
         }
       }
     }

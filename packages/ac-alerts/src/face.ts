@@ -1,5 +1,5 @@
 // ============================================================
-// face.ts —— 宿主能力面贡献行：alert_resolve（cr-1984；cr-2015 门控 = 入向判定者、alert_id 显式）
+// face.ts —— 宿主能力面贡献行：resolve_alert（cr-1984；cr-2015 门控 = 入向判定者、alert_id 显式）
 //
 // 判定者的处置登记工具（修复边界 v1：只读诊断 + 通知 + 登记处置）。在宿主执行；门控 =
 // 入向判定 Agent（gate.agents = inbound.reception.agentId——告警经入向通道进判定会话，由它
@@ -11,8 +11,8 @@ import type { Context, Plugin } from '@agentchat/cordis';
 import type { HostFaceContribution } from 'ac-host-face';
 import type { AlertsService } from './service.ts';
 
-/** 工具名（宿主能力面内唯一——与 dispatch / notify 同级词形） */
-export const ALERT_RESOLVE_TOOL = 'alert_resolve';
+/** 工具名（宿主能力面内唯一——与 dispatch_task / notify 同级词形） */
+export const ALERT_RESOLVE_TOOL = 'resolve_alert';
 
 export function makeAlertsFaceRow(): Plugin {
   return {
@@ -62,7 +62,7 @@ async function executeResolve(
   args: Record<string, unknown>,
 ): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   const id = typeof args.alert_id === 'string' && args.alert_id !== '' ? args.alert_id : undefined;
-  if (id === undefined) return { ok: false, error: 'alert_resolve 需要 alert_id（告警信正文末尾 alert_id=…）' };
+  if (id === undefined) return { ok: false, error: 'resolve_alert 需要 alert_id（告警信正文末尾 alert_id=…）' };
   const resolved = svc.resolve(id, 'judge');
   if (resolved === null) return { ok: false, error: '告警不在卷（已闭卷或不存在）：' + id };
   return { ok: true, result: { resolved, open: svc.open() } };

@@ -158,7 +158,7 @@ describe('判定路由（judge → 入向通道 → 判定会话）', () => {
     const letter = h.inbound.letters[0]!;
     expect(letter.text).toContain('[系统告警 #1] run 异常中止 · a1');
     expect(letter.text).toContain('经入向通道投递（不是用户发言）');
-    expect(letter.text).toContain('alert_resolve{alert_id:"' + h.rows()[0]!.alertId);
+    expect(letter.text).toContain('resolve_alert{alert_id:"' + h.rows()[0]!.alertId);
     expect(letter.msgId).toBe('alert-' + h.rows()[0]!.alertId + '-0');
     expect(h.rows()[0]!.route).toBe('judge');
     expect(h.frames[0]).toMatchObject({ event: 'raised', route: 'judge' });
@@ -298,7 +298,7 @@ describe('处置 / 热更 / 折叠', () => {
     await h.dispose();
   });
 
-  it('receptionAgentId：inbound.reception 缺席 → undefined（alert_resolve 门控空集）', async () => {
+  it('receptionAgentId：inbound.reception 缺席 → undefined（resolve_alert 门控空集）', async () => {
     const h = await boot();
     expect(h.svc.receptionAgentId()).toBeUndefined();
     await h.dispose();

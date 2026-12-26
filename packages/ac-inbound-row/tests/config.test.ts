@@ -23,8 +23,8 @@ describe('parseInboundConfig · 全局判定职位块（cr-1899）', () => {
   });
 
   it('完整块：agentId 必填；tools / workspace / timezone 可选（空数组视同未配）；未知键进诊断', () => {
-    const full = parseInboundConfig({ reception: { agentId: 'admin', tools: ['dispatch', 42, '', 'conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo', toolz: 1 } });
-    expect(full.reception).toEqual({ agentId: 'admin', tools: ['dispatch', 'conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo' });
+    const full = parseInboundConfig({ reception: { agentId: 'admin', tools: ['dispatch_task', 42, '', 'list_conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo', toolz: 1 } });
+    expect(full.reception).toEqual({ agentId: 'admin', tools: ['dispatch_task', 'list_conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo' });
     expect(full.diagnostics).toEqual(['全局块 inbound.reception 含未知键 toolz（已忽略）']);
     expect(parseInboundConfig({ reception: { agentId: 'admin', tools: [] } }).reception).toEqual({ agentId: 'admin' });
   });
@@ -97,7 +97,7 @@ describe('parseInboundConfig · 通道', () => {
       route: { allowedTargets: ['work', 7], templates: { work: { model: 'x@y', approval: 'ask', tools: ['fs-tools', 9], levels: { browser: 'observe' } } } } }] });
     expect(list.channels[0].route.allowedTargets).toEqual(['work']);
     // cr-1499：合法值保留 + 诊断（非字符串 tools 项 → invalid；未实现字段
-    // tools/levels → unsupported）——dispatch 时 fail-loud 拒绝。model 自 cr-1902
+    // tools/levels → unsupported）——dispatch_task 时 fail-loud 拒绝。model 自 cr-1902
     // 起是生效字段（模板级模型选择；连接 / 清单校验在派发闸③，非解析期）。
     expect(list.channels[0].route.templates.work).toEqual({
       model: 'x@y', approval: 'ask', tools: ['fs-tools'], levels: { browser: 'observe' },

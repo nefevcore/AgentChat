@@ -184,7 +184,7 @@
     {
       "id": "inbound-face",
       "tree": "host",
-      "description": "能力面贡献行：dispatch/conversations（判定 Agent 通道工具；需 host-face 在集）",
+      "description": "能力面贡献行：dispatch_task/conversations（判定 Agent 通道工具；需 host-face 在集）",
       "path": "packages/ac-inbound-row"
     },
     {
@@ -196,7 +196,7 @@
     {
       "id": "alerts-face",
       "tree": "host",
-      "description": "能力面贡献行：alert_resolve（入向判定 Agent 登记处置；需 host-face 在集）",
+      "description": "能力面贡献行：resolve_alert（入向判定 Agent 登记处置；需 host-face 在集）",
       "path": "packages/ac-alerts"
     },
     {

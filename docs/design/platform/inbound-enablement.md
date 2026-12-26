@@ -36,7 +36,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 ```json
 {
   "inbound": {
-    "reception": { "agentId": "admin", "tools": ["dispatch", "conversations", "reply", "notify", "load_skill"], "workspace": "ws-reception" },
+    "reception": { "agentId": "admin", "tools": ["dispatch_task", "list_conversations", "send_reply", "notify", "load_skill"], "workspace": "ws-reception" },
     "channels": [{
       "id": "qq",
       "adapter": "qqbot",
@@ -61,17 +61,17 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 |---|---|---|
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
 | `reception`（全局块） | 必填 `agentId` | 判定职位（cr-1899：一个职位一份，所有通道共用）：`agentId` 判定 Agent——热切换重校验 + 重登记（`session.register` rebind 刷新注册表；判定会话 uuid 不变）；**配合 `tools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行）；`workspace` 判定会话挂靠工作区（手册 skill 跟工作区走，cr-1451）；`timezone` 判定读面时区（缺省沿 settings.timers.timezone，cr-1454）。通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 已退役——配了启动有 warn 列键、值被忽略 |
-| `reception.tools` | 缺省 12 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 12 项（`service.ts` `DEFAULT_RECEPTION_TOOLS`）——路由/回执 4（`dispatch` `conversations` `reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `workspace_stat`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）+ 归档整理轮提交面 1（`session_digest`，cr-1914；守卫仍在 `ac-shell-rows/src/archive.ts`——非整理轮调用返回 `ok:false` 无副作用）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
+| `reception.tools` | 缺省 12 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 12 项（`service.ts` `DEFAULT_RECEPTION_TOOLS`）——路由/回执 4（`dispatch_task` `list_conversations` `send_reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `probe_path`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）+ 归档整理轮提交面 1（`session_digest`，cr-1914；守卫仍在 `ac-shell-rows/src/archive.ts`——非整理轮调用返回 `ok:false` 无副作用）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
 | 数据位置 | — | 判定会话**全局一条**（cr-1899），uuid 住 `meta/inbound-reception.json`（`{ "reception": "<uuid>" }`）；真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走；通道启停不碰它 |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
 | `pendingTimeoutMs` | 1800000 | 分派任务过期（超时后用户需重新发指令） |
 | `maxReplyChars` | 1400 | 单条出向上限（超出自动分片） |
-| `maxRepliesPerPending` | 5 | 单任务 reply 次数上限（防刷屏） |
+| `maxRepliesPerPending` | 5 | 单任务 send_reply 次数上限（防刷屏） |
 | `route.allowedTargets` | `"*"` | 可分派目标白名单 |
 | `timezone` | settings.timers.timezone | **已退役**（cr-1899 上提为 `reception.timezone`）：入向消息时间标注时区（cr-1454：正文带接收/受理/投递三时刻） |
 | `mergeWindowMs` | 1200 | 同用户连发合并投递窗口（cr-1455；cr-1456 落盘恢复） |
 | `mergeMax` | 5 | 单次合并投递消息数上限（cr-1455） |
-| `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`reply` 回用户；`explicit` = 仅 `dispatch{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发、无通知层（cr-1520 起分派信封是事件信封——worker 终稿不再回执唤醒判定者，回程一律归本行 run/settled 订阅面）。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
+| `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`send_reply` 回用户；`explicit` = 仅 `dispatch_task{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发、无通知层（cr-1520 起分派信封是事件信封——worker 终稿不再回执唤醒判定者，回程一律归本行 run/settled 订阅面）。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
 | `receptionWorkspace` | — | **已退役**（cr-1899 上提为 `reception.workspace`）：判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
 | `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派；非法档位名 fail-closed） |
 | `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit / model（cr-1902），见 §3.1 |
@@ -104,11 +104,11 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 |---|---|---|---|
 | `approval` | `deny\|ask\|allow-sandbox\|allow-full` | 物化进目标会话快照（信封 meta → `sessions/<uuid>/session.json`），权限门消费 | 只从模板取；不接受模型传权限参数。非法档位名或超 `maxApprovalTier` → 拒绝 |
 | `workspace` | string（工作区 id） | `session.register.workspaceId`（目标会话挂靠） | 必须在通道可用工作区清单内（`meta/workspaces.json`，受 `workspaceMenu` 收窄）；不在 → 拒绝，**不降级成无工作区会话** |
-| `agent`（别名 `target`） | string（Agent id） | 模板缺省目标 Agent（dispatch 未显式 `new`/`pair` 时开新会话到该 Agent） | 不存在 / 不在 `allowedTargets` / `settings.inbound.enabled=false` → 拒绝 |
+| `agent`（别名 `target`） | string（Agent id） | 模板缺省目标 Agent（dispatch_task 未显式 `new`/`pair` 时开新会话到该 Agent） | 不存在 / 不在 `allowedTargets` / `settings.inbound.enabled=false` → 拒绝 |
 | `digest` | boolean | 分派配对条目 `digest` + 回程形态 | 显式 `dispatch.digest` 优先（显式 `false` 可覆盖模板 `true`） |
 | `outputLimit` | 正整数 | 追加一行【输出约束】到投递正文 + 回执/信封 meta 回显 | **文本级约束，不是强制截断**；显式 `dispatch.outputLimit` 优先 |
 | `model` | string（`连接@模型` 或裸模型名） | 物化进目标会话快照（信封 meta → `sessions/<uuid>/session.json`），run 装配按它取模型（cr-1902；首个 run 即生效——壳侧装配前先落快照，cr-1906） | 只从模板取、无显式参数（判定者只能选模板 id）。`连接@模型`：连接须在模型池，清单非空时模型须被清单收录；裸模型名：须被某连接清单收录（全部清单为空 = 未做模型发现，不判）。典型用法：订阅额度耗尽时给模板配按量连接，不动目标 Agent 的模型 |
-| `tools` / `levels` | — | **未实现** | 解析保留但 dispatch 一律拒绝（防「配了以为生效」；cr-1457 观察项收口） |
+| `tools` / `levels` | — | **未实现** | 解析保留但 dispatch_task 一律拒绝（防「配了以为生效」；cr-1457 观察项收口） |
 
 ### 生效语义（显式参数优先、模板补缺）
 
@@ -152,7 +152,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 
 ### 判定者侧只读面
 
-`conversations` 返回 `templates: [{ id, approval?, model?, workspace?, agent?, digest?, outputLimit?, invalid?, unsupported?, unknown?, problem? }]`。判定者据此选模板，不需要猜模板名，也不需要读配置；带 `problem` 的模板 dispatch 必拒，读面先暴露。
+`list_conversations` 返回 `templates: [{ id, approval?, model?, workspace?, agent?, digest?, outputLimit?, invalid?, unsupported?, unknown?, problem? }]`。判定者据此选模板，不需要猜模板名，也不需要读配置；带 `problem` 的模板 dispatch_task 必拒，读面先暴露。
 
 ### 明确不做
 
@@ -161,12 +161,12 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 
 ### 判定者侧怎么派活（可同步到 reception-handbook）
 
-1. **先读再派**：`conversations` 一次拿全 `templates`（含 workspace/agent/digest/outputLimit/model/problem）、`workspaces`、`agents`——不要猜模板名。
-2. **新任务优先用模板**：`dispatch { template: "<id>", text }`。模板已带 workspace/agent/输出约束，你不必手写；只模板形态（不写 `new`）时，模板必须声明 `agent`，否则会被拒。
+1. **先读再派**：`list_conversations` 一次拿全 `templates`（含 workspace/agent/digest/outputLimit/model/problem）、`workspaces`、`agents`——不要猜模板名。
+2. **新任务优先用模板**：`dispatch_task { template: "<id>", text }`。模板已带 workspace/agent/输出约束，你不必手写；只模板形态（不写 `new`）时，模板必须声明 `agent`，否则会被拒。
 3. **显式参数只用于当场判断**：用户明确要求换工作区/换目标/改摘要/改字数时再传 `workspace`/`new`/`digest`/`outputLimit`——显式值优先，模板补缺。
 4. **派完看回执**：`workspaceId`、`templateApplied`、`digest`、`outputLimit`、`model`。若 `workspaceId=null` 且是开发/文件类任务 → 落点错了，补 `workspace` 重派（或换带 workspace 的模板）。
-5. **失败即停**：模板不存在/字段非法/目标不存在/workspace 不在清单/model 不在模型池或连接清单 → dispatch 直接拒绝且**不创建会话**；按错误文案改配置或改参数，不要用假模板名或占位正文试探生产通道。
-6. **`continue` 不带模板**：补充材料/同会话新任务走 `dispatch{continue}`，模板只用于 `new`/`pair`。
+5. **失败即停**：模板不存在/字段非法/目标不存在/workspace 不在清单/model 不在模型池或连接清单 → dispatch_task 直接拒绝且**不创建会话**；按错误文案改配置或改参数，不要用假模板名或占位正文试探生产通道。
+6. **`continue` 不带模板**：补充材料/同会话新任务走 `dispatch_task{continue}`，模板只用于 `new`/`pair`。
 
 ## 4. 验证通了没有
 
@@ -197,7 +197,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 | 现象 | 原因 | 处置 |
 |---|---|---|
-| 日志 `判定职位不可用——全部通道拒启：判定 Agent ... 含工作类工具行`（cr-1899 前为 `通道 qq 拒启：...` 每通道一条） | 判定 Agent 不够低权 | 二选一：从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行；**或全局块配 `reception.tools: ["dispatch","conversations","reply","notify"]`**（前台能力面固化豁免——admin 等高权 Agent 即可入住，cr-1437） |
+| 日志 `判定职位不可用——全部通道拒启：判定 Agent ... 含工作类工具行`（cr-1899 前为 `通道 qq 拒启：...` 每通道一条） | 判定 Agent 不够低权 | 二选一：从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行；**或全局块配 `reception.tools: ["dispatch_task","list_conversations","send_reply","notify"]`**（前台能力面固化豁免——admin 等高权 Agent 即可入住，cr-1437） |
 | 日志 `判定职位不可用——全部通道拒启：全局块 inbound.reception 缺席` | 升级到 cr-1899 后未迁移配置（通道级 `receptionAgentId` 不再读） | 按 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8：`receptionAgentId` → `inbound.reception.agentId`，顺手删 `userIsolation`；存量两条判定会话先修剪到一条（loader 恰一条自动采用，多条 warn + 铸新）。补上块后 `config/changed` 热启，无需重启 |
 | 日志 `通道 qq 的退役键被忽略：receptionAgentId, userIsolation` | 通道配置残留退役键（值被忽略，运行取全局块） | 删掉即可（不影响运行；告警是防「配了以为生效」） |
 | 日志 `判定职位热更新被拒（保留判定者 ...）` | 热切换的目标 Agent 校验不过 | 通道照常运行（旧判定者）；修正目标 Agent 行集或全局块 `tools` 后再切 |
@@ -205,7 +205,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | 消息无任何反应 | `allowFrom` 不含你的 openid | 加进去（日志有「非白名单丢弃」） |
 | 有回复但内容不对 | 判定 Agent 误判落点 | 看它的 run 轨迹；可在 `route.templates` 收紧 |
 | 群消息无反应 | 群会话语义**未接通**（明确拒收，日志有记录） | 当前仅支持私聊 |
-| 消息无回复、配对表却显示 `sent` / 出向账有 `delivered` | cr-1463 之前：适配器 `{ok:false}` 被当成功（修复后拒收不再冒充 sent：条目留 `settled`（原名 completed，cr-1620）、日志有 `outbound 发送失败` + 平台原文）。cr-1796 之后仅剩平台静默去重一类（见下行） | 拒收看日志原因：超被动窗口的回发走主动消息，QQ 官方 bot 主动消息受配额限制，被拒是常态——长任务应在窗口内先 `reply` 一句受理回执（cr-1463） |
+| 消息无回复、配对表却显示 `sent` / 出向账有 `delivered` | cr-1463 之前：适配器 `{ok:false}` 被当成功（修复后拒收不再冒充 sent：条目留 `settled`（原名 completed，cr-1620）、日志有 `outbound 发送失败` + 平台原文）。cr-1796 之后仅剩平台静默去重一类（见下行） | 拒收看日志原因：超被动窗口的回发走主动消息，QQ 官方 bot 主动消息受配额限制，被拒是常态——长任务应在窗口内先 `send_reply` 一句受理回执（cr-1463） |
 | 只收到「已派活」、终稿没来；配对表 `sent`、无 `undelivered`、日志零失败 | QQ 按 `(msg_id, msg_seq)` 去重，重号**静默丢弃且仍 2xx**。cr-1796 之前 msg_seq 由适配器进程内计数——宿主在「已派活」与终稿之间重启（派活改了宿主侧代码后 `restart_host` 即触发）则计数清零回 1，终稿首片与已派活同号被丢 | 升级到 cr-1796 之后并重启宿主：序号改由配对表持久化供给（`meta/inbound-pairings.json` 的 `seqs[]`），跨重启续增。已丢终稿正文仍在条目 `text` / 会话账本，可手动取出 |
 | 消息无回复、配对表条目 `settled`/`expired` 且带 `undelivered` | 出向被平台拒收（cr-1466 起拒收落条目：`undelivered.error` 带通道/片序/平台原文，`undelivered.text` 是未送达正文）——不再是「只留一行 warn 日志」 | **等该用户下一条消息**：它带来的新鲜被动锚会自动补发（前缀「【补发】此前未能送达的回复」，成功即 `sent` + `undelivered` 清）。想立刻看原因：读 `meta/inbound-pairings.json` 该条目的 `undelivered.error`，不再需要翻日志 |
 | 审批卡没人回 → 超时拒 | IM 审批恒单次档（§6.3） | 属预期安全行为 |
@@ -229,11 +229,11 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 | 工具 | 归属 | 作用 |
 |---|---|---|
-| `conversations` | 宿主能力面 | 会话清单（标题/预览）+ Agent 名册忙闲 + 工作区清单 |
+| `list_conversations` | 宿主能力面 | 会话清单（标题/预览）+ Agent 名册忙闲 + 工作区清单 |
 | `read_conversation` | 宿主能力面 | 跨域会话完整历史分页 + 标题 + 最近 run 收束态 |
 | `search_history` | 宿主能力面 | 跨会话正则检索（mtime 新→旧，候选上限 60） |
 | `dispatch_status` | 宿主能力面 | 分派/任务状态：`verdict` = running/stalled/done/failed/not_started/settled_unrecorded/expired |
-| `workspace_stat` | 宿主能力面 | 路径存在性侦察（限定已登记工作区，不做全盘探测） |
+| `probe_path` | 宿主能力面 | 路径存在性侦察（限定已登记工作区，不做全盘探测） |
 | `load_skill` | 壳侧行 | 加载工作区手册（`reception.workspace` 的 `skills/`；cr-1899 前为通道级 `receptionWorkspace`） |
 | `memory_grep` | 壳侧行 | 检索判定者自己的记忆时间线 |
 
@@ -248,17 +248,17 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | 工具 | 归属 | 边界 |
 |---|---|---|
 | `memory_write` | 壳侧行 | 只写判定者自己的记忆时间线（`MemoryService` 的 agentId 作用域），不碰文件/账本 |
-| `reply` / `notify` | 宿主能力面 | 出向消息（锚定本源 / 显式收件人），属回执面 |
+| `send_reply` / `notify` | 宿主能力面 | 出向消息（锚定本源 / 显式收件人），属回执面 |
 
 ### 7.3 执行面（不给，明确反对）
 
-`fs-tools` / `fs-search` / `shell-tools` / `str-replace-editor` / `run-code` / `browser` / `web-tools` / `subagent` / `plugin-dev` / `restart` 等一律不进判定会话——理由是**外部触发路径的权限放大**：IM 消息是外部输入，一旦判定者具备执行面，注入攻击的成功面从「消息投错会话」升级为「代码执行」。需要执行的任务走 `dispatch` 交给 worker。
+`fs-tools` / `fs-search` / `shell-tools` / `str-replace-editor` / `run-code` / `browser` / `web-tools` / `subagent` / `plugin-dev` / `restart` 等一律不进判定会话——理由是**外部触发路径的权限放大**：IM 消息是外部输入，一旦判定者具备执行面，注入攻击的成功面从「消息投错会话」升级为「代码执行」。需要执行的任务走 `dispatch_task` 交给 worker。
 
 ### 7.4 怎么改
 
 1. 改全局块 `inbound.reception.tools`（数组，列工具名或行 id；cr-1899 前为通道级 `receptionTools`）。
 2. 下一条入站消息到达时，宿主带 `meta.toolsOverride: true` 重写会话快照——**无需手清快照、无需重启**。
-3. `workspaceMenu` 收窄 dispatch 可选工作区（通道级入口属性）；`reception.workspace` 定判定会话挂靠工作区（手册 skill 随它走）。
+3. `workspaceMenu` 收窄 dispatch_task 可选工作区（通道级入口属性）；`reception.workspace` 定判定会话挂靠工作区（手册 skill 随它走）。
 
 ### 7.5 已知边界
 
@@ -374,12 +374,12 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 （你是入向通道判定者：…本条 requestId = qq-mainb-…_xxx, qq-mainb-…_yyy, qq-mainb-…_zzz）
 ```
 
-判定者据「合并判定须知」一次判完：同一话题 → 一次 dispatch（正文写「连发 3 条，主旨是整理清单」）。
+判定者据「合并判定须知」一次判完：同一话题 → 一次 dispatch_task（正文写「连发 3 条，主旨是整理清单」）。
 
 ### 9.5 已知边界
 
 - 合并窗口内到达的**单条**消息会延迟 ≤1.2 秒投递（代价换合并能力）。要即时可配 `mergeWindowMs: 0`。
-- 合并批次只有**一条终稿**（一次用户可见回复）——这是合并的目的；若判定者要为不同话题分别回复，应分别 dispatch 给 worker（各自回执各自回发）。
+- 合并批次只有**一条终稿**（一次用户可见回复）——这是合并的目的；若判定者要为不同话题分别回复，应分别 dispatch_task 给 worker（各自回执各自回发）。
 - `steer` 形态（判定 run 进行中的补充材料）不走合并：它由壳侧 `delivery:'steer'` 语义处理（cr-1542），合并层不介入。
 
 ### 9.6 缓冲的持久性边界（cr-1456）
@@ -397,7 +397,7 @@ cr-1455 的合并窗口把投递推迟了最多 1.2 秒，这 1.2 秒内消息�
 | 优雅退出（`restart_host` exit 42 / `restart_shell`） | `stopAll` → `stopChannel(false)` → `flushAllBuffers` 立即投出；投递成功才出盘 | 不丢 |
 | `SIGTERM`（可捕获） | 同上（cordis dispose 链） | 不丢 |
 | **`SIGKILL` / 崩溃 / 断电** | 无 flush 机会；**消息正文已先落盘**（`meta/inbound-buffer.json`），下次启动 `recoverBuffers` 读盘重投 | 不丢（重投） |
-| 投递失败（邮局未注入 / dispatch 抛错） | 条目原样留盘（`deliverReception` 返回 false 不出盘） | 不丢（留待恢复） |
+| 投递失败（邮局未注入 / dispatch_task 抛错） | 条目原样留盘（`deliverReception` 返回 false 不出盘） | 不丢（留待恢复） |
 
 #### 9.6.3 关键设计：先落库、投递成功才出库
 
@@ -411,7 +411,7 @@ flush:
   成功 → dropBuffered          // 才出盘（失败/崩溃则留盘）
 ```
 
-**为什么出盘在投递之后**：此前实现是「先出盘再投」，优雅退出时进程可能来不及完成异步 dispatch，消息就既不在盘上也没投出去——那是修持久性时新造的丢窗口。改为「投递成功才出盘」后，最坏情况变成**重复投递**而不是丢失。
+**为什么出盘在投递之后**：此前实现是「先出盘再投」，优雅退出时进程可能来不及完成异步 dispatch_task，消息就既不在盘上也没投出去——那是修持久性时新造的丢窗口。改为「投递成功才出盘」后，最坏情况变成**重复投递**而不是丢失。
 
 #### 9.6.4 重投的去重判据（防重复）
 
@@ -503,7 +503,7 @@ exports 在 PERSISTENCE_TREES: true
 | `low`（本实现） | 路由判断（是什么/给谁） | 最低 token |
 | `high` / `original` | 细节识别（OCR、细粒度对比） | 高 token，且判定用不上 |
 
-若判定者需要细节（例如判断截图里写的是哪份文件），正确做法是 **dispatch 给 worker**（worker 有完整工具面），而不是把判定会话变成图像分析会话。
+若判定者需要细节（例如判断截图里写的是哪份文件），正确做法是 **dispatch_task 给 worker**（worker 有完整工具面），而不是把判定会话变成图像分析会话。
 
 ### 10.4 正文形态（判定者看到的）
 

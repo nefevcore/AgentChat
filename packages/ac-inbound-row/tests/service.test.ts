@@ -66,7 +66,7 @@ class FakeAdapter implements ChannelAdapter {
   stop(): void { this.started = false; }
 }
 
-/** fake 邮局：捕获 dispatch 的信封 */
+/** fake 邮局：捕获 dispatch_task 的信封 */
 class FakePostOffice implements PostOfficeLike {
   readonly dispatched: Array<Record<string, unknown>> = [];
   async dispatch(envelope: unknown): Promise<unknown> { this.dispatched.push(envelope as Record<string, unknown>); return [{ to: 'x', channel: 'direct', ack: { ack: 'ok', fresh: true } }]; }
@@ -90,7 +90,7 @@ async function boot(over: Record<string, unknown> = {}, regs?: Array<Record<stri
     constructor(c: Context) {
       super(c, {
         dataRoot: ROOT, postOffice: po, adapterFactories: { fake: () => adapter },
-        // 宿主服务台桩：session.register 载荷直投捕获（dispatch new 登记面断言用）
+        // 宿主服务台桩：session.register 载荷直投捕获（dispatch_task new 登记面断言用）
         ...(regs !== undefined ? { desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } } } : {}),
       });
     }
@@ -182,12 +182,12 @@ describe('入站 → 判定投递', () => {
 });
 
 describe('cr-1796 被动回复序号：同 msgRef 跨宿主重启续增（QQ 按 (msg_id, msg_seq) 去重，重号静默丢弃）', () => {
-  it('重启（service 重建、配对表从盘面恢复）后终稿回发的序号接着重启前已发的 reply，不回到 1', async () => {
+  it('重启（service 重建、配对表从盘面恢复）后终稿回发的序号接着重启前已发的 send_reply，不回到 1', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG()); // msgRef m-1
       await waitUntil(() => h.po.dispatched.length === 1);
-      // 重启前：判定者 reply「已派活」→ seq 1
+      // 重启前：判定者 send_reply「已派活」→ seq 1
       expect((await h.svc.replyToSource('qqb-m-1', '已派活')).ok).toBe(true);
       expect(h.adapter.seqs).toEqual([1]);
     } finally { await h.dispose(); }
@@ -297,7 +297,7 @@ describe('run 绑定与终稿回发', () => {
   });
 });
 
-describe('dispatch（判定 run → 目标会话）', () => {
+describe('dispatch_task（判定 run → 目标会话）', () => {
   it('continue 形态：登记分派配对（源复制）+ 投递信封（meta.inboundRequestId / delivery；cr-1945：queue 带投递契约 + 正文交付指令，steer 不带）', async () => {
     const h = await boot();
     try {
@@ -366,8 +366,8 @@ describe('dispatch（判定 run → 目标会话）', () => {
   });
 });
 
-describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
-  it('dispatch new：铸新会话 + session.register + 投递（meta 绑定键）', async () => {
+describe('P3：dispatch_task new / send_reply / notify / awaiting_answer', () => {
+  it('dispatch_task new：铸新会话 + session.register + 投递（meta 绑定键）', async () => {
     const regs: Array<Record<string, unknown>> = [];
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
     const ctx = new Context();
@@ -416,7 +416,7 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 
-  it('dispatch new：白名单外目标拒；模板超档拒（三闸 fail-closed）', async () => {
+  it('dispatch_task new：白名单外目标拒；模板超档拒（三闸 fail-closed）', async () => {
     const h = await boot({ route: { allowedTargets: ['ok-agent'], maxApprovalTier: 'allow-sandbox', templates: { bad: { approval: 'allow-full' } } } });
     try {
       h.adapter.onMessage!(MSG());
@@ -430,7 +430,7 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
     } finally { await h.dispose(); }
   });
 
-  it('reply：锚定本源发送 + 频控上限（maxRepliesPerPending）', async () => {
+  it('send_reply：锚定本源发送 + 频控上限（maxRepliesPerPending）', async () => {
     const h = await boot({ maxRepliesPerPending: 2 });
     try {
       h.adapter.onMessage!(MSG());
@@ -445,7 +445,7 @@ describe('P3：dispatch new / reply / notify / awaiting_answer', () => {
     } finally { await h.dispose(); }
   });
 
-  it('reply：无入站来源拒（fail-closed）', async () => {
+  it('send_reply：无入站来源拒（fail-closed）', async () => {
     const h = await boot();
     try {
       const res = await h.svc.replyToSource('ghost', 'x');
@@ -680,7 +680,7 @@ describe('cr-1409 审批卡答复形态（ac-permission-gate ApprovalAnswer 同�
   async function withInteraction(): Promise<{ h: Harness; replies: Array<{ id: string; answer: unknown }> }> {
     const h = await boot();
     const replies: Array<{ id: string; answer: unknown }> = [];
-    // 应答面桩 = interaction/reply RPC（cr-1709：与 WebUI 待答卡同一入口；记录 reply 载荷）
+    // 应答面桩 = interaction/reply RPC（cr-1709：与 WebUI 待答卡同一入口；记录 send_reply 载荷）
     h.ctx.provide('webServer', {
       callRpc: async (method: string, params?: unknown) => {
         if (method !== 'interaction/reply') throw new Error('unknown method: ' + method);
@@ -960,7 +960,7 @@ describe('cr-1413 自审修复：多通道隔离 / 被动窗口 / 计数回收',
     } finally { await h.dispose(); }
   });
 });
-describe('cr-1596 dispatch→会话链契约（C1 会话先在 / C4 双字段）', () => {
+describe('cr-1596 dispatch_task→会话链契约（C1 会话先在 / C4 双字段）', () => {
   it('C1：continue 缺显式目的地 conversationId → 拒，且零副作用（不登记配对、不投递）', async () => {
     const h = await boot();
     try {
@@ -996,7 +996,7 @@ describe('cr-1596 dispatch→会话链契约（C1 会话先在 / C4 双字段）
 });
 
 describe('cr-1414 自审修复：uuid 会话的目标推断', () => {
-  it('dispatch new 开出的 uuid 会话可被 continue 追加（此前恒拒）', async () => {
+  it('dispatch_task new 开出的 uuid 会话可被 continue 追加（此前恒拒）', async () => {
     const regs: Array<Record<string, unknown>> = [];
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
     writeAgentConfig(ROOT, { id: 'worker', model: 'mock', rows: RECEPTION_ROWS });
@@ -1029,7 +1029,7 @@ describe('cr-1414 自审修复：uuid 会话的目标推断', () => {
       adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 60));
       po.dispatched.length = 0;
-      // 先 dispatch new（uuid 会话）
+      // 先 dispatch_task new（uuid 会话）
       const created = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '调研一下' });
       expect(created.ok).toBe(true);
       const uuidConv = (created.result as { conversationId: string }).conversationId;
@@ -1192,8 +1192,8 @@ describe('cr-1416/1417 自审：配对表裁剪 / 判定者热切换', () => {
     } finally { await h.dispose(); }
   });
 });
-describe('cr-1417 reply 与终稿去重', () => {
-  it('终稿与最近 reply 相同 → 不重发（但条目照常终态）', async () => {
+describe('cr-1417 send_reply 与终稿去重', () => {
+  it('终稿与最近 send_reply 相同 → 不重发（但条目照常终态）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG({ msgId: 'dedup-1' }));
@@ -1209,7 +1209,7 @@ describe('cr-1417 reply 与终稿去重', () => {
     } finally { await h.dispose(); }
   });
 
-  it('终稿与 reply 不同 → 正常发送', async () => {
+  it('终稿与 send_reply 不同 → 正常发送', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG({ msgId: 'dedup-2' }));
@@ -1248,7 +1248,7 @@ describe('cr-1418 判定上下文预算（§5.3 token 硬上限）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('conversations 总量预算：超预算即止（不按条目数硬吃到爆）', async () => {
+  it('list_conversations 总量预算：超预算即止（不按条目数硬吃到爆）', async () => {
     const { conversationsView } = await import('../src/face.ts');
     // 造 30 个会话，每个预览接近上限
     const dir = path.join(ROOT, 'agents', 'a1', 'sessions');
@@ -1276,7 +1276,7 @@ describe('cr-1418 判定上下文预算（§5.3 token 硬上限）', () => {
   });
 });
 describe('cr-1419 自激闸 / 可摘除性降级', () => {
-  it('dispatch 到判定会话本身 → 拒（防自激）', async () => {
+  it('dispatch_task 到判定会话本身 → 拒（防自激）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG({ msgId: 'self-1' }));
@@ -1298,7 +1298,7 @@ describe('cr-1419 自激闸 / 可摘除性降级', () => {
       await new Promise((r) => setTimeout(r, 60));
       const env = h.po.dispatched[0] as { payload: { text: string } };
       expect(textOf(env)).toContain('未装配任务分派能力');
-      expect(textOf(env)).not.toContain('dispatch{continue}');
+      expect(textOf(env)).not.toContain('dispatch_task{continue}');
     } finally { await h.dispose(); }
   });
 });
@@ -1484,7 +1484,7 @@ describe('cr-1425 §8 settings 分层开关', () => {
     } finally { await h.dispose(); }
   });
 
-  it('目标 Agent 不接受通道消息 → dispatch 拒（new/continue 两形态）', async () => {
+  it('目标 Agent 不接受通道消息 → dispatch_task 拒（new/continue 两形态）', async () => {
     const h = await boot();
     const realGet = h.ctx.get.bind(h.ctx) as (k: string, d?: boolean) => unknown;
     (h.ctx as unknown as { get: (k: string, d?: boolean) => unknown }).get = (k: string, d?: boolean): unknown =>
@@ -1661,7 +1661,7 @@ describe('cr-1899 判定会话全局一条 × 多通道交叉（此前 cr-1430 �
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 });
-describe('cr-1431 交叉维度：图片目录隔离 / 停用×多用户 / reply×多通道', () => {
+describe('cr-1431 交叉维度：图片目录隔离 / 停用×多用户 / send_reply×多通道', () => {
   it('图片转存目录按 openid 隔离（不同用户不同目录，不互见）', async () => {
     const h = await boot({ allowFrom: ['u1', 'u2'] });
     try {
@@ -1702,7 +1702,7 @@ describe('cr-1431 交叉维度：图片目录隔离 / 停用×多用户 / reply�
     } finally { await h.dispose(); }
   });
 
-  it('reply × 多通道：reply 只发到本源通道（不串到另一通道适配器）', async () => {
+  it('send_reply × 多通道：send_reply 只发到本源通道（不串到另一通道适配器）', async () => {
     const a1 = new FakeAdapter();
     const a2 = new FakeAdapter();
     const po = new FakePostOffice();
@@ -1725,12 +1725,12 @@ describe('cr-1431 交叉维度：图片目录隔离 / 停用×多用户 / reply�
       a1.onMessage!(MSG({ channel: 'ca', from: { id: 'u1' }, msgId: 'r1' }));
       a2.onMessage!(MSG({ channel: 'cb', from: { id: 'u2' }, msgId: 'r2' }));
       await new Promise((r) => setTimeout(r, 100));
-      // reply 到 ca 的条目 → 只进 a1
+      // send_reply 到 ca 的条目 → 只进 a1
       const res1 = await svc.replyToSource('cab-r1', '进度 A');
       expect(res1.ok).toBe(true);
       expect(a1.sent).toEqual([{ to: 'u1', text: '进度 A', msgRef: 'r1' }]);
       expect(a2.sent).toHaveLength(0); // 不串
-      // reply 到 cb 的条目 → 只进 a2
+      // send_reply 到 cb 的条目 → 只进 a2
       await svc.replyToSource('cbb-r2', '进度 B');
       expect(a2.sent).toEqual([{ to: 'u2', text: '进度 B', msgRef: 'r2' }]);
       expect(a1.sent).toHaveLength(1); // 未被污染
@@ -1777,19 +1777,19 @@ describe('持久化与诊断面', () => {
 describe('cr-1437 前台会话契约', () => {
   it('判据②：全局块配 tools（干净清单）→ 高权 Agent 豁免通过（cr-1899：清单从通道级上提）', () => {
     writeAgentConfig(ROOT, { id: 'admin7', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'run-code'] } });
-    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch', 'conversations', 'reply', 'notify']);
+    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch_task', 'list_conversations', 'send_reply', 'notify']);
     expect(r.ok).toBe(true);
   });
 
   it('判据②失败形态：tools 含工作类工具 → 豁免失效回判据①（拒）', () => {
     writeAgentConfig(ROOT, { id: 'admin7', model: 'mock', rows: { include: ['fs-tools'] } });
-    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch', 'fs-tools']);
+    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch_task', 'fs-tools']);
     expect(r.ok).toBe(false);
     expect(r.offending).toContain('fs-tools');
   });
 
   it('判据②：Agent 不存在仍拒（豁免不免存在性）', () => {
-    const r = checkReceptionLowPrivilege(ROOT, 'nobody', undefined, ['dispatch']);
+    const r = checkReceptionLowPrivilege(ROOT, 'nobody', undefined, ['dispatch_task']);
     expect(r.ok).toBe(false);
     expect(r.error).toContain('不存在');
   });
@@ -1805,7 +1805,7 @@ describe('cr-1437 前台会话契约', () => {
     await Promise.all([f1, f2]);
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        reception: { agentId: 'boss', tools: ['dispatch', 'conversations'] },
+        reception: { agentId: 'boss', tools: ['dispatch_task', 'list_conversations'] },
         channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'],
           route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
@@ -1831,9 +1831,9 @@ describe('cr-1437 前台会话契约', () => {
       // cr-1453：判定者读面（历史/检索/状态/侦察）+ 记忆写入
       // cr-1914：session_digest 在场——归档整理轮提交面（守卫仍在 archive 行）
       expect(env.payload.meta.tools).toEqual([
-        'dispatch', 'conversations', 'reply', 'load_skill',
-        'read_conversation', 'search_history', 'dispatch_status', 'workspace_stat',
-        'memory_write', 'memory_grep', 'session_digest', 'alert_resolve', // cr-2032：notify 退面、alert_resolve 进缺省面
+        'dispatch_task', 'list_conversations', 'send_reply', 'load_skill',
+        'read_conversation', 'search_history', 'dispatch_status', 'probe_path',
+        'memory_write', 'memory_grep', 'session_digest', 'resolve_alert', // cr-2032：notify 退面、resolve_alert 进缺省面
       ]);
       // cr-1453：toolsOverride——配置即快照（否则能力面更新到不了存量会话）
       expect(env.payload.meta.toolsOverride).toBe(true);
@@ -1841,19 +1841,19 @@ describe('cr-1437 前台会话契约', () => {
   });
 
   it('配置全局块 tools 后首投 meta.tools = 配置清单', async () => {
-    const h = await boot({ reception: { tools: ['dispatch', 'conversations'] } });
+    const h = await boot({ reception: { tools: ['dispatch_task', 'list_conversations'] } });
 
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
       const env = h.po.dispatched[0] as { payload: { meta: Record<string, unknown> } };
-      expect(env.payload.meta.tools).toEqual(['dispatch', 'conversations']);
+      expect(env.payload.meta.tools).toEqual(['dispatch_task', 'list_conversations']);
     } finally { await h.dispose(); }
   });
 
   it('cr-1914：判定会话默认工具面包含 session_digest，且补它不破坏判据②低权豁免', () => {
     expect(DEFAULT_RECEPTION_TOOLS).toContain('session_digest');
-    expect(DEFAULT_RECEPTION_TOOLS).toContain('alert_resolve'); // cr-2032 告警闭卷口进缺省面
+    expect(DEFAULT_RECEPTION_TOOLS).toContain('resolve_alert'); // cr-2032 告警闭卷口进缺省面
     expect(DEFAULT_RECEPTION_TOOLS).not.toContain('notify'); // cr-2032 notify 退面
     // 只补这一个工具：其它工具仍是缺省清单原样（不是整套放开）
     expect(DEFAULT_RECEPTION_TOOLS.filter((t) => t === 'session_digest')).toHaveLength(1);
@@ -1886,7 +1886,7 @@ describe('cr-1438 双端账本（通道端通信账）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('出向回执入账（reply 经通道发出 → delegation 卷出向行）', async () => {
+  it('出向回执入账（send_reply 经通道发出 → delegation 卷出向行）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -1926,7 +1926,7 @@ describe('cr-1438 升级路径：存量单端重定向表补 delegation 条目',
 });
 
 describe('cr-1440 回到前台（cr-1520 C1 起分派 = 事件信封，回程归 run-end 订阅面）', () => {
-  it('dispatch new：事件信封（origin=inbound、无 sender / replyTo / replyConversation）投新 uuid；worker 收束经订阅面直发用户', async () => {
+  it('dispatch_task new：事件信封（origin=inbound、无 sender / replyTo / replyConversation）投新 uuid；worker 收束经订阅面直发用户', async () => {
     const h = await boot(); // boot 缺省 digestMode:'off'——直发档
     try {
       h.adapter.onMessage!(MSG());
@@ -1965,7 +1965,7 @@ describe('cr-1440 回到前台（cr-1520 C1 起分派 = 事件信封，回程归
     } finally { await h.dispose(); }
   });
 
-  it('dispatch continue：同款事件信封（delivery 进本体字段）；目标 = 判定会话（自激）不投（上游闸拦截）', async () => {
+  it('dispatch_task continue：同款事件信封（delivery 进本体字段）；目标 = 判定会话（自激）不投（上游闸拦截）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -2022,20 +2022,20 @@ describe('cr-1446 DSML 裸文本拦截', () => {
       });
       h.ctx.emit('post-office/frame-projected', {
         agentId: 'admin',
-        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-dsml', text: '\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="dispatch">' }] } },
+        frame: { type: 'run/settled', data: { args: [{ agent: 'admin', conversationId: conv, run: 'run-dsml', text: '\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="dispatch_task">' }] } },
       });
       await new Promise((r) => setTimeout(r, 60));
       expect(h.adapter.sent.length).toBe(0);
     } finally { await h.dispose(); }
   });
 
-  it('reply 工具传 DSML 文本 → 拒', async () => {
+  it('send_reply 工具传 DSML 文本 → 拒', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 60));
       const rec = h.svc.pairings().find((r) => r.status === 'pending');
-      const res = await h.svc.replyToSource(rec!.requestId, '<｜｜DSML｜｜ invoke name="reply">');
+      const res = await h.svc.replyToSource(rec!.requestId, '<｜｜DSML｜｜ invoke name="send_reply">');
       expect(res.ok).toBe(false);
       expect(res.error).toContain('工具标记');
     } finally { await h.dispose(); }
@@ -2531,7 +2531,7 @@ describe('cr-1449 出向账逐片记账', () => {
 });
 
 describe('cr-1450 digest 摘要出口', () => {
-  it('digest 分派 → 终稿不直发，投判定会话摘要请求 → reply 出向收口', async () => {
+  it('digest 分派 → 终稿不直发，投判定会话摘要请求 → send_reply 出向收口', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -2556,7 +2556,7 @@ describe('cr-1450 digest 摘要出口', () => {
       await new Promise((r) => setTimeout(r, 80));
       // 用户不应直接收到终稿
       expect(h.adapter.sent.length).toBe(0);
-      // 判定会话收到摘要请求（dispatch 信封 to=admin、正文带摘要指令）
+      // 判定会话收到摘要请求（dispatch_task 信封 to=admin、正文带摘要指令）
       const digestEnv = h.po.dispatched.find((e) => (e as { requestId?: string }).requestId?.startsWith('inbound-digest-'));
       expect(digestEnv).toBeDefined();
       const envText = String(textOf(digestEnv));
@@ -2572,7 +2572,7 @@ describe('cr-1450 digest 摘要出口', () => {
     } finally { await h.dispose(); }
   });
 
-  it('通知超时（10 分钟未收 reply）→ 一级异常分析通知 → 二级 undelivered 补发（cr-1491 两级兜底）', async () => {
+  it('通知超时（10 分钟未收 send_reply）→ 一级异常分析通知 → 二级 undelivered 补发（cr-1491 两级兜底）', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -2622,7 +2622,7 @@ describe('cr-1450 digest 摘要出口', () => {
 });
 
 describe('cr-1491 通知链路（digestMode 三档）', () => {
-  it('always：普通分派收束 → 投结束通知（不携终稿全文）；reply 出向收口', async () => {
+  it('always：普通分派收束 → 投结束通知（不携终稿全文）；send_reply 出向收口', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       h.adapter.onMessage!(MSG());
@@ -2654,7 +2654,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       expect((notifyEnv as { payload?: { broadcast?: unknown } }).payload?.broadcast).toBeUndefined();
       const meta = (notifyEnv as { payload?: { meta?: Record<string, unknown> } }).payload?.meta;
       expect(String(meta?.toolMode)).toBe('tc-base');
-      // reply 出向收口：判定者发摘要 → 用户收到 + 条目 sent
+      // send_reply 出向收口：判定者发摘要 → 用户收到 + 条目 sent
       const r2 = await h.svc.replyToSource(out.requestId, '已整理完成：桌面 23 个文件归入 4 类（报告/截图/安装包/临时）');
       expect(r2.ok).toBe(true);
       expect(h.adapter.sent.length).toBe(1);
@@ -2691,7 +2691,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       expect(await settle('run-s3', { deliverable: CONTRACT, submission: { result: '缺凭据', status: 'blocked' } })).toContain('（受阻提交');
       // 脏值提交当缺席：有契约 → 未调 submit（此前与「无契约」同形——cr-1944 修正点）
       expect(await settle('run-s4', { deliverable: CONTRACT, submission: 'garbage' })).toContain('未调 submit');
-      // 载体缺席：目标未装 submit 行——不是 worker 没交（cr-1918 否决能力行的 dispatch 假阳性在此解掉）
+      // 载体缺席：目标未装 submit 行——不是 worker 没交（cr-1918 否决能力行的 dispatch_task 假阳性在此解掉）
       const absent = await settle('run-s5', { deliverable: { ...CONTRACT, carrierAbsent: true } });
       expect(absent).toContain('无提交面');
       expect(absent).not.toContain('未调 submit');
@@ -2703,17 +2703,17 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1946：判定 run 已收束、pending 条目仍在（等 reply）时，结束通知 queue 而非 steer——否则注入会话上别的 run（真机：归档整理轮一步即收束）；判定 run 真在飞才 steer', async () => {
+  it('cr-1946：判定 run 已收束、pending 条目仍在（等 send_reply）时，结束通知 queue 而非 steer——否则注入会话上别的 run（真机：归档整理轮一步即收束）；判定 run 真在飞才 steer', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 60));
       const recep = h.svc.status()[0]!.receptionConversationId;
       const judgeRun = 'run-j-' + Date.now();
-      // 判定 run 起跑 + 收束（判定者已 dispatch，run 结束；pending 条目等 reply）
+      // 判定 run 起跑 + 收束（判定者已 dispatch_task，run 结束；pending 条目等 send_reply）
       h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'loop/run-started', data: { args: [{ conversationId: recep, run: judgeRun, meta: { inboundRequestId: 'qqb-m-1' } }] } } });
       h.ctx.emit('post-office/frame-projected', { agentId: 'admin', frame: { type: 'run/settled', data: { args: [{ conversationId: recep, run: judgeRun, text: '已派出', finish: 'completed' }] } } });
-      // 第二条入站（判定 run 已收束后到达——judgeRuns 空）；判定者用它 dispatch
+      // 第二条入站（判定 run 已收束后到达——judgeRuns 空）；判定者用它 dispatch_task
       h.adapter.onMessage!(MSG({ msgId: 'm-2', text: '派个活' }));
       await new Promise((r) => setTimeout(r, 60));
       const res = await h.svc.dispatchNew({ inboundRequestId: 'qqb-m-2', targetAgent: 'worker', text: '任务' });
@@ -2791,7 +2791,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
     } finally { await h.dispose(); }
   });
 
-  it('cr-1494：通知 run 直答（不调 reply）→ 终稿兜底出向收口；分派信封无 replyConversation', async () => {
+  it('cr-1494：通知 run 直答（不调 send_reply）→ 终稿兜底出向收口；分派信封无 replyConversation', async () => {
     const h = await boot({ digestMode: 'always' });
     try {
       h.adapter.onMessage!(MSG());
@@ -2813,7 +2813,7 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
       });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.sent.length).toBe(0); // 不直发
-      // 判定会话通知 run 直答（不调 reply）。
+      // 判定会话通知 run 直答（不调 send_reply）。
       // cr-1500：通知 run 先 run-started（meta.inboundRequestId 回记对账键）
       const notifyEnv = h.po.dispatched.find((e) => String((e as { requestId?: string }).requestId ?? '').startsWith('inbound-digest-'));
       expect(notifyEnv).toBeDefined();
@@ -2888,8 +2888,8 @@ describe('cr-1491 通知链路（digestMode 三档）', () => {
   });
 });
 
-describe('cr-1492 附件出向（reply/notify 富媒体随发）', () => {
-  it('reply 带 attachment：文本先发 + 富媒体跟发（同锚）；结果带 media 无错', async () => {
+describe('cr-1492 附件出向（send_reply/notify 富媒体随发）', () => {
+  it('send_reply 带 attachment：文本先发 + 富媒体跟发（同锚）；结果带 media 无错', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -3536,7 +3536,7 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
     } finally { await h.dispose(); }
   });
 
-  it('拒收后平台恢复 → reply 补发正常送达并记账（无脏状态残留）', async () => {
+  it('拒收后平台恢复 → send_reply 补发正常送达并记账（无脏状态残留）', async () => {
     const h = await boot();
     try {
       h.adapter.rejectWith = 'sendC2C 500';
@@ -3550,7 +3550,7 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
     } finally { await h.dispose(); }
   });
 
-  it('reply 工具：平台拒收 → ok:false + 平台原文，不记出向账、不计频控', async () => {
+  it('send_reply 工具：平台拒收 → ok:false + 平台原文，不记出向账、不计频控', async () => {
     const h = await boot();
     try {
       h.adapter.onMessage!(MSG());
@@ -3560,7 +3560,7 @@ describe('cr-1463 出向发送：SendResult.ok 必须被检查（平台拒收 �
       expect(r.ok).toBe(false);
       expect(r.error).toContain('403 forbidden');
       expect(outboundRows(h.svc.pairingOf('qqb-m-1')!.conversationId)).toHaveLength(0);
-      // 频控计数不消耗（没发出去不算一次 reply）：首次成功 reply 后 remaining 应仍是 上限-1
+      // 频控计数不消耗（没发出去不算一次 send_reply）：首次成功 send_reply 后 remaining 应仍是 上限-1
       h.adapter.rejectWith = null;
       const r2 = await h.svc.replyToSource('qqb-m-1', '真正发出去的');
       expect(r2.ok).toBe(true);
@@ -3780,7 +3780,7 @@ describe('cr-1908 出口路由：none / redirect（出向不再默认「来源�
     } finally { await h.dispose(); }
   });
 
-  it('none：reply 只落卷（ok）；notify 兜底到来源 → 明确拒绝、显式 channel + openid 照常；ask 不转发不入队', async () => {
+  it('none：send_reply 只落卷（ok）；notify 兜底到来源 → 明确拒绝、显式 channel + openid 照常；ask 不转发不入队', async () => {
     const h = await bootEgress();
     const calls: unknown[] = [];
     h.ctx.provide('webServer', { callRpc: async (m: string, p?: unknown) => { calls.push({ m, p }); return { status: 'ok' }; } } as never);
@@ -3789,7 +3789,7 @@ describe('cr-1908 出口路由：none / redirect（出向不再默认「来源�
       await waitUntil(() => h.po.dispatched.length === 1);
       const rec = h.svc.pairingOf('gitb-e1')!;
       expect((await h.svc.replyToSource('gitb-e1', '已派活')).ok).toBe(true);
-      expect(outboundRows(rec.conversationId)).toHaveLength(1); // reply 落卷
+      expect(outboundRows(rec.conversationId)).toHaveLength(1); // send_reply 落卷
       const n = await h.svc.notifySend({ inboundRequestId: 'gitb-e1', text: '主动通知' });
       expect(n.ok).toBe(false);
       expect(n.error).toContain('无出口');
@@ -3806,7 +3806,7 @@ describe('cr-1908 出口路由：none / redirect（出向不再默认「来源�
     } finally { await h.dispose(); }
   });
 
-  it('none：结束通知文案不要求 reply（发不到任何人），改指引 notify 显式指定收件人', async () => {
+  it('none：结束通知文案不要求 send_reply（发不到任何人），改指引 notify 显式指定收件人', async () => {
     const h = await bootEgress({ digestMode: 'always' });
     try {
       h.git.onMessage!(EVENT('e1'));
@@ -3820,11 +3820,11 @@ describe('cr-1908 出口路由：none / redirect（出向不再默认「来源�
       const notice = h.po.dispatched.find((e) => String((e as { requestId?: unknown }).requestId).startsWith('inbound-digest-'))!;
       expect(textOf(notice)).toContain('无出口');
       expect(textOf(notice)).not.toContain('notify'); // cr-2032：notify 退出缺省面——面里没有就不教
-      expect(textOf(notice)).not.toContain('完成后用 reply');
+      expect(textOf(notice)).not.toContain('完成后用 send_reply');
     } finally { await h.dispose(); }
   });
 
-  it('redirect：终稿 / reply / ask 经出口转送到目标通道收件人（主动消息，无来源锚）；notify 兜底到出口收件人；答案从目标通道回来', async () => {
+  it('redirect：终稿 / send_reply / ask 经出口转送到目标通道收件人（主动消息，无来源锚）；notify 兜底到出口收件人；答案从目标通道回来', async () => {
     const h = await bootEgress({ egress: { channel: 'qq', openid: 'alice' } });
     const calls: unknown[] = [];
     h.ctx.provide('webServer', { callRpc: async (m: string, p?: unknown) => { calls.push({ m, p }); return { status: 'ok' }; } } as never);

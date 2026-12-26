@@ -1,6 +1,6 @@
 // cr-1437 工具模式固化：判定会话在 tc-programmatic Agent 下工具面不被扩展档吃掉
 // （narrowToolsByMode 在扩展档下只留入口工具 run_code——快照 rows 的直调
-//  工具必须靠 toolMode=tc-base 固化保住，否则前台判定会话拿不到 dispatch）
+//  工具必须靠 toolMode=tc-base 固化保住，否则前台判定会话拿不到 dispatch_task）
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -110,7 +110,7 @@ describe('cr-1437 真投递链（merge 面回归锁）', () => {
         to: 'admin',
         origin: 'inbound',
         text: '[入向消息 · qq-main] 来自测试用户',
-        payload: { meta: { inboundRequestId: 'b-1', tools: ['dispatch', 'conversations'], toolMode: 'tc-base' } },
+        payload: { meta: { inboundRequestId: 'b-1', tools: ['dispatch_task', 'list_conversations'], toolMode: 'tc-base' } },
       });
       const outcome = await conv.receiveEnvelope(env, { fresh: true });
       expect(String(outcome)).toBe('settled'); // run 走通（run 完成后快照已在盘）
@@ -124,7 +124,7 @@ describe('cr-1437 真投递链（merge 面回归锁）', () => {
       }
       // 文件扁平形态（writePluginConfigAt 直写 value；readPluginConfigsAt 才包一层）
       const raw = JSON.parse(fs.readFileSync(snapFile, 'utf8')) as Record<string, unknown>;
-      expect(raw.tools).toEqual(['dispatch', 'conversations']);
+      expect(raw.tools).toEqual(['dispatch_task', 'list_conversations']);
       expect(raw.toolMode).toBe('tc-base'); // 本洞回归锁：merge 白名单曾漏此键
     } finally {
       for (const f of fibers.reverse()) await f.dispose();
@@ -134,7 +134,7 @@ describe('cr-1437 真投递链（merge 面回归锁）', () => {
   it('cr-1906 首信 meta.model 先于 run 装配落快照——跨壳发起会话的首个 run 即按它取模型', async () => {
     const { writeAgentConfig } = await import('ac-agents-core');
     // Agent 级模型 mock-1：首信 meta.model 未及落盘则回落它（事故形态——inbound
-    // dispatch 模板指定的按量连接落空，回落订阅模型撞额度 429/1310）
+    // dispatch_task 模板指定的按量连接落空，回落订阅模型撞额度 429/1310）
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock-1' } as never, { shellRows: [] });
     let viaTemplate = false; // 模板模型所在连接的工厂被调用 = run 请求带了它
     const ctx = new Context();

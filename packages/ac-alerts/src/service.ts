@@ -5,7 +5,7 @@
 // → 归类（classify.ts）→ 去重 / 冷却（backoff.ts）→ 路由（judge / notify-only）
 // → 记账 meta/alerts.jsonl（宿主单写者）+ alert/raised 帧
 // → judge 时经入向通道入站（InboundService.deliverSystem：system 虚拟通道 → 白名单 /
-// 幂等 / 配对登记 / 判定信带入站锚 → 判定会话），由判定者（inbound.reception）dispatch
+// 幂等 / 配对登记 / 判定信带入站锚 → 判定会话），由判定者（inbound.reception）dispatch_task
 // 分派给某个会话处理——告警是「无人在场的触发源」，与 IM / WebUI 源同一条入站链、同一个
 // 判定会话、同一套分派闸面；不写 system-events / [系统状态] 注入（cr-2015 撤）。
 //
@@ -15,7 +15,7 @@
 //
 // 回环防线：判定会话（inbound.isReception）上的收束行永不产告警（其 error 只作降级回锚）。
 // 判定者分派出的 worker 失败仍告警（run-error|worker 另开卷，受阶梯与 maxPerHour 约束——
-// 有界放大）。系统只记账不拆解——修复边界 v1 = 判定者只读诊断 + 通知 + alert_resolve。
+// 有界放大）。系统只记账不拆解——修复边界 v1 = 判定者只读诊断 + 通知 + resolve_alert。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -90,7 +90,7 @@ export class AlertsService extends Service {
     ctx.on('config/changed', () => this.reload());
   }
 
-  /** 入向判定者 id（alert_resolve 门控清源；inbound.reception.agentId 解析单源在 ac-inbound-row 的纯解析器） */
+  /** 入向判定者 id（resolve_alert 门控清源；inbound.reception.agentId 解析单源在 ac-inbound-row 的纯解析器） */
   receptionAgentId(): string | undefined {
     const cfgSvc = this.ctx.get('config', false) as { get<T>(k: string, f?: T): T | undefined } | undefined;
     try { return parseInboundConfig(cfgSvc?.get('inbound')).reception?.agentId; } catch { return undefined; }
@@ -99,10 +99,10 @@ export class AlertsService extends Service {
   /** 停止从源产告警（幂等；宿主 close 收割壳之前调用——见 stopped） */
   stop(): void { this.stopped = true; }
 
-  /** 开卷告警（账本视图——alert_resolve 回执 / 诊断） */
+  /** 开卷告警（账本视图——resolve_alert 回执 / 诊断） */
   open(): AlertRecord[] { return this.ledger.openAll(); }
 
-  /** 登记处置（alert_resolve 工具面）：非开卷 id = null */
+  /** 登记处置（resolve_alert 工具面）：非开卷 id = null */
   resolve(alertId: string, reason: 'healthy' | 'judge'): AlertRecord | null {
     const row = this.ledger.resolve(alertId, this.now(), reason);
     if (row !== null) this.append(row, false);
@@ -224,8 +224,8 @@ export class AlertsService extends Service {
       '首次 ' + iso(r.firstAt) + ' / 最近 ' + iso(r.lastAt) + ' / 累计 ' + String(r.count) + ' 次（第 ' + String(r.level + 1) + ' 次通知）',
       '现场：agent=' + (r.agentId ?? '-') + ' conv=' + (r.conv ?? '-') + ' run=' + (r.run ?? '-') + ' provider=' + (r.provider ?? '-'),
       '错误：' + (r.detail !== undefined ? clip(r.detail, DETAIL_MAX_CHARS) : '（无错误文案）'),
-      '处置：本信由系统告警枢轴经入向通道投递（不是用户发言）。由你判断交给哪个会话处理（dispatch）；'
-        + '处置后用 alert_resolve{alert_id:"' + r.alertId + '", note} 登记闭卷（健康信号也会自动闭卷）。alert_id=' + r.alertId,
+      '处置：本信由系统告警枢轴经入向通道投递（不是用户发言）。由你判断交给哪个会话处理（dispatch_task）；'
+        + '处置后用 resolve_alert{alert_id:"' + r.alertId + '", note} 登记闭卷（健康信号也会自动闭卷）。alert_id=' + r.alertId,
     ].join('\n');
   }
 }

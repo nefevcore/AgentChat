@@ -35,8 +35,8 @@
 | 判定 Agent 低权校验 fail-loud | `checkReceptionLowPrivilege`（17 类工作行）；启动 + 热切换两处 |
 | `'inbound'` 入 RunOrigin + SESSION_ORIGINS | ac-agent-loop contract.ts / ac-agents service.ts；判定投递 `meta.origin` |
 | §5.2 每条消息恒过一次判定 run | `onInbound` 无缓存无捷径，恒 `deliverReception` |
-| §5.3 工具面 dispatch/conversations/reply/notify | `ac-inbound-row/face.ts` 四条 host-face 贡献 |
-| §5.3 刻意不提供（会话创建/权限参数/工作类工具/路由记忆） | 均未提供；dispatch 模板只能取运营者预定义 |
+| §5.3 工具面 dispatch_task/conversations/reply/notify | `ac-inbound-row/face.ts` 四条 host-face 贡献 |
+| §5.3 刻意不提供（会话创建/权限参数/工作类工具/路由记忆） | 均未提供；dispatch_task 模板只能取运营者预定义 |
 
 ## 四、§7 进程归属与终稿捕获（4/4）
 
@@ -53,8 +53,8 @@
 |---|---|
 | credentialsRef 不落明文 | `env:<PREFIX>` 形态；内联仅开发用 |
 | **全局层 settings.inbound.enabled** | `globalInboundEnabled()`：false 即全部通道不启动（`reload` 热生效） |
-| **Agent 层 settings.inbound.*** | `agentAcceptsInbound(agentId)` 经 `agents.settingsOf(id,'inbound')`：判定侧丢弃 + dispatch new/continue 目标两处拒 |
-| route.templates 继承与收窄 | 模板未指定键继承通道配置；approval 超档/非法档位名按序拒；cr-1499 起模板是完整派活契约（workspace/agent/digest/outputLimit），非法字段 fail-closed；cr-1902 增 `model`（模板级模型选择，池校验 fail-closed）；`conversations.templates` 只读面暴露字段与诊断 |
+| **Agent 层 settings.inbound.*** | `agentAcceptsInbound(agentId)` 经 `agents.settingsOf(id,'inbound')`：判定侧丢弃 + dispatch_task new/continue 目标两处拒 |
+| route.templates 继承与收窄 | 模板未指定键继承通道配置；approval 超档/非法档位名按序拒；cr-1499 起模板是完整派活契约（workspace/agent/digest/outputLimit），非法字段 fail-closed；cr-1902 增 `model`（模板级模型选择，池校验 fail-closed）；`list_conversations.templates` 只读面暴露字段与诊断 |
 | RPC 三面 | `inbound/list`（分页/过滤）· `inbound/send` · `inbound/reload` |
 
 > 更正（cr-1425）：本节初次成文（cr-1424）时只核了 credentialsRef 与 RPC 两条，
@@ -74,7 +74,7 @@
 
 | 要求 | 落点 / 判据 |
 |---|---|
-| §2.1 dispatch 非阻塞 | 回执 = `{requestId, conversationId}` 受理凭据，非任务结果 |
+| §2.1 dispatch_task 非阻塞 | 回执 = `{requestId, conversationId}` 受理凭据，非任务结果 |
 | §2.1 判定 run 不等待目标 | 无同步等待链（`settleRun` 只由帧事件驱动） |
 | §2.1 并发天然成立 | 无 per-openid 锁 / busy 表 |
 | §2.1 通道知识不出宿主 | `ac-inbound-core` 零通道词汇（channel 只是字符串） |
@@ -126,11 +126,11 @@
 
 > 未落地面（如实记录）：stop 的配对表侧作废与派活收束的结束通知已随 B2 落地（六之五）；票面保留策略（架构档 §4.2 #5）尚无归属批次——`inbound/tickets` 读面先以缺省 200 上限 + `omitted` 计数兜底。
 
-## 六之五、任务账 B2：dispatch 接登记（cr-1600）
+## 六之五、任务账 B2：dispatch_task 接登记（cr-1600）
 
 | 要求（superagent-tickets-plan） | 落点 | 测试（`tests/ticket-ledger.test.ts` B2 段 + `face.test.ts` + `e2e-fake-platform.test.ts`） |
 |---|---|---|
-| §3.0 插入点：三闸 → 铸会话 → register → 配对登记 → 投递 | `dispatchContinue` / `dispatchNew` 在 `table.register` 之前调 `registerTicket`（账停用 = 跳过）；语义拒绝 → 拒派零副作用；其余失败告警照投无票（P8） | 「一条 IM 消息 → 判定 → dispatch → 有 ticket…」「register 抛错时派活照投…」「语义拒绝拒派…」 |
+| §3.0 插入点：三闸 → 铸会话 → register → 配对登记 → 投递 | `dispatchContinue` / `dispatchNew` 在 `table.register` 之前调 `registerTicket`（账停用 = 跳过）；语义拒绝 → 拒派零副作用；其余失败告警照投无票（P8） | 「一条 IM 消息 → 判定 → dispatch_task → 有 ticket…」「register 抛错时派活照投…」「语义拒绝拒派…」 |
 | 信封 meta 与配对条目带 ticketId | 派活信封 `payload.meta.ticketId`；`PairingRecord.ticketId` / `dispatchEnvelopeId`（ac-inbound-core，随表持久化） | 同上（断言信封 / 配对条目 / 回执三处） |
 | steer 并入随主结算 | `onFrame` run/settled：配对表 `steerClosed` → `TicketTable.settleMerged`（结局与收束词随主） | 「续投同票…steer 并入派活随主收束」 |
 | 派活结算三路 | 投递失败 / 配对超时（`sweepExpired`）/ 通道停用（`stopChannel`）→ `settle` failed | 「投递失败 → …」「派活条目超时 → …」 |
@@ -138,7 +138,7 @@
 | §3.6 结束通知 | 配对命中：`requestDigest` 信带 `ticketNoticeLines`；配对未命中：`notifyTicketSettled` 独立信（锚 = `judgeAnchorOf`，无锚不发）。落点统一（cr-1627 → cr-1899 全局判定会话）：结束通知 / 异常分析升级通知 / 任务账三封信一律投**全局**判定会话（delivery 同判定投递规则 `judgeDeliveryOf`；`convOfRecord` / `receptionConvOfSender`——userIsolation 时 per-openid），不再落通道共享键 | 「digestMode always：…」「配对表未命中的收束…」「userIsolation：结束通知落发件人的判定会话」+ e2e |
 | §3.2 取消协作 | `ticketStop`：配对表 `cancel`（新终态 `cancelled`）+ `revokeDispatches`（活壳 queue-remove / run-state 对拍 interrupt）；`InboundRowOptions.shellControl` ← `rowOptionsFor` ← boot `shellPort`（只取句柄池活壳） | 「未起派活 → …」「run 已非会话当前 run → …」+ `ac-inbound-core` cancel 两用例 |
 | `pendingInteractions` FIFO | `Map<openid, 条目[]>`：开 → 队尾；答 → 队首；answered / closed 按 id 出队 | 「pendingInteractions FIFO…」 |
-| `dispatch_status` 增任务维度 | `face.ts`：`ticket_id` 过滤 + `ticketView` 票面 + verdict `cancelled`；`dispatch` 工具增 `ticket` / `summary` 参数与指引 | `face.test.ts`「dispatch_status 任务维度」「dispatch：ticket / summary 透传」 |
+| `dispatch_status` 增任务维度 | `face.ts`：`ticket_id` 过滤 + `ticketView` 票面 + verdict `cancelled`；`dispatch_task` 工具增 `ticket` / `summary` 参数与指引 | `face.test.ts`「dispatch_status 任务维度」「dispatch_task：ticket / summary 透传」 |
 | 开关关闭：链路不变、回发不变 | 账停用时 `registerTicket` 直接返回、信封 / 配对条目无 ticketId、无任务段、`disabled` | 「开关关闭：同一链路 e2e 仍通…」+ 既有 140 用例全绿 |
 
 ## 六之六、任务账 B3 强度 / B6 线程键 / B4 看护（cr-1601 / cr-1602 / cr-1603）
@@ -146,7 +146,7 @@
 | 要求（superagent-tickets-plan） | 落点 | 测试 |
 |---|---|---|
 | B3：`InboundMessage` 作者类型标注；强度 Gate 插在幂等之后；bot → `observe` | `ac-inbound-core` `InboundAuthor` / `InboundMessage.author?`；`service.ts` `onInbound` 幂等块之后 `msg.author === 'bot'` → `observeInbound`（不登记配对、不进合并缓冲、不起判定 run；幂等按 `TicketTable.seenOrigin`）；账停用 / 登记失败 → 丢弃记日志不回落判定 | `ticket-ledger.test.ts` B3 段 7 用例；`ticket-core.test.ts` seenOrigin |
-| B6：`InboundMessage` 线程键；Ticket `thread?`；`inbound/tickets` 按线程查询；同线程键后续事件直通所属票 | `InboundMessage.thread?` / `PairingRecord.thread?`；`Ticket.thread?`（诞生即继承、续投补缺）+ `TicketTable.byThread` + `forScope` 线程过滤；`service.ts` `threadPassthrough`（`continueGates` 三闸 + `dispatchQueued` 事务尾——与判定者 dispatch 共用；入站键即派活条目；steer / queue 按目标会话活跃 pending 选）；判定输入 `[线程]` 行 + 任务段「线程 <键>」；RPC `list` 增 `thread` | B6 段 7 用例；`ticket-core.test.ts` 线程键 4 用例 |
+| B6：`InboundMessage` 线程键；Ticket `thread?`；`inbound/tickets` 按线程查询；同线程键后续事件直通所属票 | `InboundMessage.thread?` / `PairingRecord.thread?`；`Ticket.thread?`（诞生即继承、续投补缺）+ `TicketTable.byThread` + `forScope` 线程过滤；`service.ts` `threadPassthrough`（`continueGates` 三闸 + `dispatchQueued` 事务尾——与判定者 dispatch_task 共用；入站键即派活条目；steer / queue 按目标会话活跃 pending 选）；判定输入 `[线程]` 行 + 任务段「线程 <键>」；RPC `list` 增 `thread` | B6 段 7 用例；`ticket-core.test.ts` 线程键 4 用例 |
 | B4：行内策略模块；循环 / 预算订阅帧面；相位定时扫；介入三级（三级只通知） | `custody.ts`（`CustodyConfig` / `normalizeCustody` / `LoopTracker` / `judgePhase`）；`service.ts`：`onFrame` `tool/result` 分流 → `onToolResult`（`boundRun` 归属）→ `custodyIntervene`；收束 `usage` 落派活（`usageOf`）→ `custodyBudget`（cr-1608：缺省不限、只观测不介入，显式阈值只登记不投信）；`sweepExpired` 首位 `sweepReconcile`（对账补结，六之十）→ 挂 `sweepPhases`（cr-1613：`inFlightDispatches` → 读壳状态镜像 `judgePhase`——thinking / 排队超阈值、run 不在飞连续两拍 → 嫌疑；等人豁免；冷却；走到这里的都是回读过的「仍在飞」，直接介入）；`custodyIntervene` 三级（nudge `custodyNudge` / escalate 与三级 `custodyEscalate`——三级只通知不撤回，cr-1612；撤回只走面板 `ticketStop`）；配置 `custody` | 「任务账 B4：看护」段 10 用例；`ticket-core.test.ts`「看护账面」段 4 用例 |
 
 > 未落地面（如实记录）：配对表侧对账已随 cr-1622 落地（六之十——原「停滞扫补上结局的派活，其配对条目仍 pending 到超时告知」闭环）；`qqbot` 适配器未标注 `author`（QQ 事件无可靠 bot 标志，缺省按人）与 `thread`（C2C 无话题键）——两者由 B7 事件源适配器映射（cr-1607 落地，见六之七）。
@@ -225,11 +225,11 @@
 | CR | 内容 |
 |---|---|
 | cr-1413 | 多通道 pending 隔离 · **跨用户泄漏** · **被动窗口致消息丢失** · 计数回收 |
-| cr-1414 | uuid 会话目标推断（dispatch new 的会话可 continue） |
+| cr-1414 | uuid 会话目标推断（dispatch_task new 的会话可 continue） |
 | cr-1415 | 通道停用时在飞任务处置（告知 + 终结；进程收束不终结） |
 | cr-1416 | 配对表终态时效裁剪（隐私/体积） |
-| cr-1417 | reply 与终稿去重 |
-| cr-1418 | 判定上下文 token 预算（conversations 总量 / pending 表上限） |
+| cr-1417 | send_reply 与终稿去重 |
+| cr-1418 | 判定上下文 token 预算（list_conversations 总量 / pending 表上限） |
 | cr-1419 | 自激闸 · 可摘除性降级 |
 | cr-1420 | 入站图片保留期清理 |
 | cr-1421 | 适配器启动失败退避重试 |
