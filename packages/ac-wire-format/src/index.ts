@@ -19,6 +19,11 @@ export {
 } from './ledger-projection.ts';
 // 未读轴键归一（frame → 计数器轴键的投影；宿主 tap 桥与 webui 前端同源）
 export { unreadAxisKeyOf, userPairAxisKey } from './unread-axis.ts';
+// 面板在场回报的入站线格式（cr-2120 P3：前端 → 宿主 RPC panel/presence 的载荷解析与 TTL；目录只收出站，入站登记 = RPC）
+export {
+  parsePanelPresence, PANEL_PRESENCE_FRAME, PANEL_PRESENCE_TTL_MS,
+  type PanelPresenceWire, type PanelTypeUse,
+} from './panel-presence.ts';
 
 /** llm/delta 线帧的 input 投影（瘦身：剥 messages/tools 等全量上下文） */
 export function wireLlmInput(input: unknown): unknown {

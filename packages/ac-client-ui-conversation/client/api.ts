@@ -13,6 +13,8 @@ export * from './header/headerMenu.ts';
 export type { HeaderWidgetOwnerData, ComposerHintOwnerData } from './useConversationIdentity.ts';
 export * from './historyApi.ts';
 export * from './injectCardViews.ts';
+export * from './panelViews.ts'; // panel:view 席位键 / PanelViewDef / resolvePanelView（面板域行贡献 def 的类型源）
+export type { PanelApi, PanelToolResult, PanelUiState } from './chatOps.ts'; // 面板组件契约 props { interaction, api } 的类型面（cr-2120）
 export * from './sessionRole.ts';
 export * from './messageViews.ts';
 export { isImageRef, filePreviewUrl } from './media.ts'; // 注入卡图片面（域行专用卡与 ContextInjectCard 同款缩略图 / 直链）

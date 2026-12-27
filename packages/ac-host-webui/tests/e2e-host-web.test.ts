@@ -660,5 +660,34 @@ describe('宿主 web 面接线', () => {
       ws.close();
     }
   }, 30_000);
+
+  // cr-2120 P3 面板在场回报：入站走 rpc/call 真链路（method panel/presence，params
+  // 认契约帧形 { args: [{ key, types }] }）→ 活壳各收 admin panel-presence 帧。
+  // 裸 {type:'panel/presence'} 业务帧被传输层丢弃（ac-web-server 入站只分发
+  // rpc/call）——先发裸帧、再发 RPC：同连接帧序处理，RPC 回执到达即裸帧已处理，
+  // 活壳只收到 RPC 那一帧。
+  it('panel/presence：rpc/call 形到达活壳；裸业务帧被传输层丢弃', async () => {
+    const frames: Array<Record<string, unknown>> = [];
+    const alphaHandle = { control: async (f: Record<string, unknown>) => { frames.push(f); return { ok: true }; } };
+    const shellPort = () => ({ handles: () => new Map([['alpha', alphaHandle]]) });
+    host = await bootHostWeb({ dataRoot: ROOT, shellPort: shellPort as never });
+    const { ws } = await connect(host.port);
+    try {
+      ws.send(JSON.stringify({ type: 'panel/presence', data: { args: [{ key: 'k-raw', types: [{ type: 'checklist' }] }] } }));
+      const out = await rpc<{ delivered: number }>(ws, 'panel/presence', {
+        args: [{ key: 'alpha~user', types: [{ type: 'checklist', uses: ['read'] }] }],
+      });
+      expect(out).toEqual({ delivered: 1 });
+      // 活壳另收宿主自发探针帧（stats 的 run-state 等）——只看 panel-presence：
+      // 恰一帧且会话键是 RPC 那次的（裸帧的 k-raw 全程不见 = 被传输层丢弃）
+      expect(frames.filter((f) => f.op === 'panel-presence')).toEqual([{
+        ctrl: 'admin', agentId: 'alpha', op: 'panel-presence', conversationId: 'alpha~user',
+        types: [{ type: 'checklist', uses: ['read'] }], ttlMs: 150_000,
+      }]);
+      expect(frames.some((f) => f.conversationId === 'k-raw')).toBe(false);
+    } finally {
+      ws.close();
+    }
+  }, 30_000);
 });
 

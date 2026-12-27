@@ -36,10 +36,12 @@ describe('admin 控制帧路由（goal / todo）', () => {
     ]);
   });
 
-  it('todo-get 走 todos 服务（同桶键语义）', () => {
+  it('todo-get 走 todos 服务（同桶键语义）；未登记 op fail-loud（不落 todo 兜底）', () => {
     const ctx = fakeCtx({ todos: { list: (agentId: string, key: string) => [{ id: 't1', key }] } });
     expect(handleAdminFrame(ctx, { ctrl: 'admin', op: 'todo-get', agentId: 'a1', conversationId: 'c1' }))
       .toEqual({ todos: [{ id: 't1', key: 'c1' }] });
+    // 上一代壳把未知 op 落到 todo 兜底 → 宿主枚举面误当命中；现在必须抛
+    expect(() => handleAdminFrame(ctx, { ctrl: 'admin', op: 'panel-call-v2' as never, agentId: 'a1' })).toThrow(/未知 admin op/);
   });
 
   it('interaction / jobs / archive：路由到壳内 owning 服务（帧只带 id/answer）', () => {
@@ -71,6 +73,62 @@ describe('admin 控制帧路由（goal / todo）', () => {
     handleAdminFrame(ctx, { ctrl: 'admin', op: 'interaction-act', agentId: 'a1', id: 'i2' });
     expect(seen).toEqual(['act:i1:{"action":"pause","actionId":"x1","expectedRev":1}', 'act:i2:{"action":null}']);
     expect(() => handleAdminFrame(ctx, { ctrl: 'admin', op: 'interaction-act', agentId: 'a1' })).toThrow(/缺 id/);
+  });
+
+  it('panel-presence（cr-2120）：路由到 ctx.panelPresence.apply（会话键 / types / ttlMs 透传；types 缺省空 = 离场；行缺席静默忽略）', () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const ctx = fakeCtx({ panelPresence: { apply: (f: Record<string, unknown>) => { seen.push(f); } } });
+    expect(handleAdminFrame(ctx, { ctrl: 'admin', op: 'panel-presence', agentId: 'a1', conversationId: 'c1', types: [{ type: 'chart', uses: ['read'] }], ttlMs: 5000 }))
+      .toEqual({ ok: true });
+    // 离场：types 空；无 conversationId 时登记表按 agentId 落键
+    handleAdminFrame(ctx, { ctrl: 'admin', op: 'panel-presence', agentId: 'a1' });
+    expect(seen).toEqual([
+      { agentId: 'a1', conversationId: 'c1', types: [{ type: 'chart', uses: ['read'] }], ttlMs: 5000 },
+      { agentId: 'a1', types: [] },
+    ]);
+    // 行缺席（ac-panel 未装）：没有读者，不 fail-loud
+    expect(handleAdminFrame(fakeCtx({}), { ctrl: 'admin', op: 'panel-presence', agentId: 'a1', types: [{ type: 'x' }] })).toEqual({ ok: true });
+  });
+
+  it('panel-call（cr-2120）：L3 机制载体拒 + uses 白名单约束 + 其余交 tools.execute（panelCall 标记 / 身份透传 / 缺字段 fail-loud）', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const execute = async (call: Record<string, unknown>) => { seen.push(call); return { ok: true, output: { echo: call.args } }; };
+    // 归属核验的假账本：只有 dur-1 是本壳持有的 board 面板（其余 id / 非 panel kind → not-found）
+    type FakeRec = { kind: string; payload: { type?: string } };
+    const ledger: Record<string, FakeRec> = { 'dur-1': { kind: 'panel:board', payload: { type: 'board' } } };
+    const durableOf = (extra: Record<string, FakeRec> = {}) => ({ get: (id: string): FakeRec | undefined => ({ ...ledger, ...extra })[id] });
+    const ctx = fakeCtx({
+      tools: { execute },
+      durableInteraction: durableOf(),
+      panelPresence: { lookup: (key: string, type: string) => (key === 'c1' && type === 'board' ? { type, uses: ['read', 'grep'] } : undefined) },
+    });
+    const base = { ctrl: 'admin' as const, op: 'panel-call' as const, agentId: 'a1', conversationId: 'c1', id: 'dur-1', panelType: 'board' };
+    // 归属核验先于一切：未知 id / 非 panel kind / type 不符 / 账本缺席 → not-found（宿主换壳），不进 execute
+    expect(await handleAdminFrame(ctx, { ...base, id: 'dur-x', name: 'read' })).toEqual({ status: 'not-found' });
+    const ctxF = fakeCtx({ tools: { execute }, durableInteraction: durableOf({ 'dur-2': { kind: 'form', payload: {} }, 'dur-3': { kind: 'panel:chart', payload: { type: 'chart' } } }) });
+    expect(await handleAdminFrame(ctxF, { ...base, id: 'dur-2', name: 'read' })).toEqual({ status: 'not-found' });
+    expect(await handleAdminFrame(ctxF, { ...base, id: 'dur-3', name: 'read' })).toEqual({ status: 'not-found' });
+    expect(await handleAdminFrame(fakeCtx({ tools: { execute } }), { ...base, name: 'read' })).toEqual({ status: 'not-found' });
+    expect(seen).toHaveLength(0);
+    await expect(handleAdminFrame(ctx, { ...base, name: 'read', args: { file_path: 'x.ts' } })).resolves.toEqual({ ok: true, output: { echo: { file_path: 'x.ts' } } });
+    expect(seen[0]).toEqual({ name: 'read', args: { file_path: 'x.ts' }, agentId: 'a1', conversationId: 'c1', panelCall: true, panelInteraction: 'dur-1', panelType: 'board' });
+    // uses 白名单外 → 拒（不进 execute）
+    expect(() => handleAdminFrame(ctx, { ...base, name: 'write' })).toThrow(/uses 白名单/);
+    expect(seen).toHaveLength(1);
+    // L3：机制载体 / 模型级动作即使登记进 uses 也拒——白名单不能放宽硬闸
+    const ctx2 = fakeCtx({ tools: { execute }, durableInteraction: durableOf(), panelPresence: { lookup: () => ({ type: 'board', uses: ['run_code', 'write', 'spawn_subagent'] }) } });
+    expect(() => handleAdminFrame(ctx2, { ...base, name: 'run_code' })).toThrow(/模型级动作.*followUp/);
+    expect(() => handleAdminFrame(ctx2, { ...base, name: 'spawn_subagent' })).toThrow(/模型级动作/);
+    // 写文件 / 命令不在黑名单：交 tools.execute（L2 由权限门 panelCall 臂弹卡）
+    await expect(handleAdminFrame(ctx2, { ...base, name: 'write' })).resolves.toEqual({ ok: true, output: { echo: {} } });
+    // 登记表缺席 / 会话键未报该 type：不约束；无 conversationId 不传键
+    const ctx3 = fakeCtx({ tools: { execute }, durableInteraction: durableOf() });
+    await expect(handleAdminFrame(ctx3, { ctrl: 'admin', op: 'panel-call', agentId: 'a1', id: 'dur-1', panelType: 'board', name: 'grep' })).resolves.toEqual({ ok: true, output: { echo: {} } });
+    expect(seen[2]).not.toHaveProperty('conversationId');
+    // 缺字段 fail-loud
+    expect(() => handleAdminFrame(ctx, { ...base, id: '', name: 'read' })).toThrow(/缺 id/);
+    expect(() => handleAdminFrame(ctx, { ...base, panelType: '', name: 'read' })).toThrow(/panelType/);
+    expect(() => handleAdminFrame(ctx, { ctrl: 'admin', op: 'panel-call', agentId: 'a1', id: 'dur-1', panelType: 'board' })).toThrow(/缺 name/);
   });
 
   it('subagents-stop 走 subagents.stopOp（实体保留可续聊）', async () => {

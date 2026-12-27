@@ -1,5 +1,6 @@
 // ============================================================
-// ac-panel/src/index.ts —— 交互式面板工具行（P1：show_form 表单面板）
+// ac-panel/src/index.ts —— 交互式面板工具行（P1：show_form 表单面板；
+// P3：show_panel 自定义组件面板）
 //
 // 面板 = durable interaction 的一个 kind（设计正本 docs/design/platform/
 // interactive-panel.md）。execute 是发起体：归一 → open 落盘 → 即时返回——run
@@ -8,6 +9,9 @@
 // kind 过滤 + 格式化。
 //   · kind = 'form'；payload = FormSpec（工具结果同形——工具卡固化渲染的数据源
 //     是账本里的作答 context 行，不落发起 context 行：工具结果已是账本行）
+//   · kind = 'panel:<type>'（P3）；payload = { type, title, props, actions? }——
+//     组件由前端行按 type 注册渲染，本行只开卡与回投；可见性读在场登记表
+//     （./presence.ts：前端注册的 types 随 ws 订阅经宿主广播到壳）
 //   · 答案三态：submitted（携 values）/ declined（拒绝填写）/ cancelled（关闭，
 //     可携部分草稿）——对齐 MCP elicitation 的 accept / decline / cancel
 //   · 交互面 requiresInteraction:true（self 桶自动排除）；discover 读
@@ -16,8 +20,9 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import { relayReply, type DurableInteraction, type DurableInteractionPatchOp, type DurableInteractionWrite } from 'ac-durable-interaction';
+import { relayReply, type DurableInteraction, type DurableInteractionPatchOp, type DurableInteractionWrite, type JsonValue } from 'ac-durable-interaction';
 import { widenToolsForGating } from 'ac-agents';
+import { PanelPresenceService, normalizePanelType } from './presence.ts';
 
 export const name = 'ac-panel';
 
@@ -26,13 +31,16 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'panel',
   label: '交互式面板',
-  description: '交互式面板工具行（P1：show_form 表单面板——durable-interaction kind=form，七字段类型 / 三态答案）',
+  description: '交互式面板工具行（show_form 表单面板 kind=form 七字段 / 三态答案；show_panel 自定义组件面板 kind=panel:<type>，按会话在场发现）',
 };
 
 export const inject = ['tools', 'durableInteraction', 'agentLoop'];
 
-/** 交互 kind（durable interaction 记录的 kind 词；P3 自定义面板用 'panel:<type>'） */
+/** 交互 kind（durable interaction 记录的 kind 词） */
 export const FORM_KIND = 'form';
+/** 自定义组件面板 kind 前缀：'panel:<type>'——前端行按 type 注册 panel:view 席位 */
+export const PANEL_KIND_PREFIX = 'panel:';
+export const isPanelKind = (kind: string): boolean => kind.startsWith(PANEL_KIND_PREFIX);
 
 export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'date'] as const;
 export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
@@ -299,6 +307,55 @@ export function formNotice(record: DurableInteraction): string {
   return `[系统通知] 你此前发起的表单「${title}」（interaction ${record.id}）用户已提交：\n${formAnswerLines(record).join('\n')}\n请基于以上内容继续之前的任务。`;
 }
 
+// ---- P3 自定义组件面板（kind 'panel:<type>'）：payload / 归一 / 回投格式化 ----
+
+/** 自定义面板 payload（组件 props 契约 { interaction, api } 的数据面；actions 同表单动作钮） */
+export type PanelPayload = {
+  type: string;
+  title: string;
+  props: Record<string, JsonValue>;
+  actions?: FormAction[];
+};
+
+/** 记录 → 面板 payload（规格缺席 / 走形时回落 kind 段——通知正文仍可读） */
+export function panelOf(record: DurableInteraction): PanelPayload {
+  const fallback = isPanelKind(record.kind) ? record.kind.slice(PANEL_KIND_PREFIX.length) : record.kind;
+  const p = record.payload;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return { type: fallback, title: fallback, props: {} };
+  const o = p as { type?: unknown; title?: unknown; props?: unknown; actions?: unknown };
+  const type = textOf(o.type) || fallback;
+  const props = o.props && typeof o.props === 'object' && !Array.isArray(o.props) ? (o.props as Record<string, JsonValue>) : {};
+  const actions = Array.isArray(o.actions) ? normalizeActions(o.actions) : [];
+  return { type, title: textOf(o.title) || type, props, ...(actions.length > 0 ? { actions } : {}) };
+}
+
+/** props 归一：缺省 {}；非对象 / 不可 JSON 无损序列化 → 错误（store 只收 JsonValue——JSON 往返即深拷贝 + 校验） */
+export function normalizePanelProps(v: unknown): { ok: true; props: Record<string, JsonValue> } | { ok: false; error: string } {
+  if (v === undefined || v === null) return { ok: true, props: {} };
+  if (typeof v !== 'object' || Array.isArray(v)) {
+    return { ok: false, error: `props 须为 JSON 对象（收到：${Array.isArray(v) ? '数组' : typeof v}）` };
+  }
+  try {
+    return { ok: true, props: JSON.parse(JSON.stringify(v)) as Record<string, JsonValue> };
+  } catch {
+    return { ok: false, error: 'props 不可 JSON 序列化（含 BigInt / 循环引用）' };
+  }
+}
+
+/** act 事件的动作键（字符串直给 / {key} 对象）——表单与面板的 acted 回投共用 */
+function actKeyOf(record: DurableInteraction): { action: unknown; key: string } {
+  const action = record.events?.findLast((e) => e.type === 'act')?.action;
+  const key = action && typeof action === 'object' && !Array.isArray(action) ? textOf((action as Record<string, unknown>).key) : textOf(action);
+  return { action, key };
+}
+
+/** 面板提交通知（组件任意 JSON 作答——原样回显，不做三态判读） */
+export function panelNotice(record: DurableInteraction): string {
+  let answer: string;
+  try { answer = JSON.stringify(record.answer ?? null); } catch { answer = String(record.answer); }
+  return `[系统通知] 你发起的面板「${panelOf(record).title}」（interaction ${record.id}）用户已提交：${answer}\n请基于以上内容继续`;
+}
+
 /** 作答展示载荷（context 行 payload：工具卡据 interactionId 关联、按 outcome / values 固化渲染） */
 export function formAnswerPayload(record: DurableInteraction): Record<string, unknown> {
   const form = formOf(record);
@@ -315,16 +372,23 @@ export function formAnswerPayload(record: DurableInteraction): Record<string, un
 export function apply(ctx: Context) {
   const service = ctx.durableInteraction;
 
-  // ---- GUIDELINES_PANEL 段：面板选型 + 作答语义；门控 = show_form 在场 ----
+  // ---- 面板在场登记表（P3）：admin 帧 panel-presence 的落点、show_panel / panel-call 的读面 ----
+  ctx.plugin(PanelPresenceService);
+  /** use-time 软取（本行自注册的子插件，boot 后恒在场；缺席 = 无人在线 → 不可见） */
+  const presence = () => ctx.get('panelPresence', false) as PanelPresenceService | undefined;
+
+  // ---- GUIDELINES_PANEL 段：面板选型 + 作答语义；门控 = show_form / show_panel 在场 ----
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_PANEL',
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
-      if (!names.has('show_form')) return '';
+      if (!names.has('show_form') && !names.has('show_panel')) return '';
       const names2 = names;
       const canUpdate = names2.has('update_form');
+      const canPanel = names2.has('show_panel');
       return '面板选型：需要用户结构化输入（多字段、文本 / 数字 / 日期）用 show_form；只需选择或确认用 ask_questions；同一请求不要重复发起。表单被拒绝（declined）或关闭（cancelled）不是故障，是用户的决策输入——据此调整方案，不要原样重发。'
-        + (canUpdate ? '多轮：开卡时可给 actions（用户中途动作钮，如「需要更多选项」）并在 writes 声明 update；用户点动作钮会唤醒你而表单仍开着——用 update_form 改字段 / 选项（JSON Patch，路径 /form/…），不要重开一张。' : '');
+        + (canUpdate ? '多轮：开卡时可给 actions（用户中途动作钮，如「需要更多选项」）并在 writes 声明 update；用户点动作钮会唤醒你而表单仍开着——用 update_form 改字段 / 选项（JSON Patch，路径 /form/…），不要重开一张。' : '')
+        + (canPanel ? '有域面板 type（前端已注册的图表 / 看板等）时可用 show_panel：只渲染——props 只负责展示，数据先用其他工具取好再传入，面板里不发请求、不等数据。面板组件可反向调工具（结果只回组件，不进你的上下文）；需要模型级动作（写文件 / 命令 / 派子 Agent / 提交）时由组件发 followUp 落 user 消息，你自己调工具走正常门。' : '');
     },
   }, 'ac-panel');
 
@@ -340,15 +404,35 @@ export function apply(ctx: Context) {
   // ---- 用户动作回投（acted，cr-2119）：同链 relayReply 但不消费——表单仍开着 ----
   ctx.on('durable-interaction/acted', async (record) => {
     if (record.kind !== FORM_KIND) return;
-    const evt = record.events?.findLast((e) => e.type === 'act');
-    const action = evt?.action;
-    const key = action && typeof action === 'object' && !Array.isArray(action) ? textOf((action as Record<string, unknown>).key) : textOf(action);
+    const { action, key } = actKeyOf(record);
     const label = formOf(record)?.actions?.find((a) => a.key === key)?.label ?? (key || '动作');
     await relayReply(ctx, record, {
       content: `[系统通知] 用户在你发起的表单「${formOf(record)?.title ?? '表单'}」（interaction ${record.id}）上点了动作钮「${label}」。表单仍开着（用户可继续填写，不算作答）。如需响应，用 update_form 改字段 / 选项（writes 须含 update），不要重开一张表单。`,
       display: { injectSource: 'durable-interaction', label: `用户动作：${label}`, payload: { interactionId: record.id, action, rev: record.rev } },
     }, { consume: false });
   }, { description: '表单用户动作回投：act 事件经 relayReply（不消费——表单仍开着）' });
+
+  // ---- P3 面板提交回投（replied）：认领 kind 'panel:*'——组件任意 JSON 作答原样回显，消费 ----
+  ctx.on('durable-interaction/replied', async (record) => {
+    if (!isPanelKind(record.kind)) return;
+    const panel = panelOf(record);
+    await relayReply(ctx, record, {
+      content: panelNotice(record),
+      display: { injectSource: 'durable-interaction', label: '用户已提交面板', payload: { interactionId: record.id, panel: { type: panel.type }, answer: record.answer ?? null } },
+    });
+  }, { description: '面板提交回投：通知经 relayReply（run 活着 steer 步边界注入 / 已收束 late-reply 唤醒）' });
+
+  // ---- P3 面板用户动作回投（acted）：同链 relayReply 不消费——面板仍开着 ----
+  ctx.on('durable-interaction/acted', async (record) => {
+    if (!isPanelKind(record.kind)) return;
+    const panel = panelOf(record);
+    const { action, key } = actKeyOf(record);
+    const label = panel.actions?.find((a) => a.key === key)?.label ?? (key || '动作');
+    await relayReply(ctx, record, {
+      content: `[系统通知] 用户在你发起的面板「${panel.title}」（interaction ${record.id}）上点了动作钮「${label}」。面板仍开着（不算提交）。如需响应用户动作，继续当前工作即可；不要重开同一面板。`,
+      display: { injectSource: 'durable-interaction', label: `用户动作：${label}`, payload: { interactionId: record.id, action, rev: record.rev } },
+    }, { consume: false });
+  }, { description: '面板用户动作回投：act 事件经 relayReply（不消费——面板仍开着）' });
 
   ctx.tools.register({
     name: 'show_form',
@@ -426,6 +510,89 @@ export function apply(ctx: Context) {
           interaction_id: record.id,
           form: normalized.form,
           notice: '已向用户展示表单。本 run 收束后，用户提交会自动唤起继续——你现在可以给出收尾说明（或继续做不依赖答案的工作），不要重复发起同一表单。',
+          ...(writes.length > 0 ? { writes } : {}),
+        },
+      };
+    },
+  });
+
+  // ---- show_panel：P3 自定义组件面板——只渲染（数据来自前序工具）；可见性 = 会话在场 ----
+  ctx.tools.register({
+    name: 'show_panel',
+    requiresInteraction: true, // 交互轴：self 会话（机制 run）自动排除（formDeniedBy 单源）
+    // inbound 会话不可见（同 show_form）；且该会话键须有在场观看端——前端行注册的
+    // panel types 经宿主 admin 帧进登记表（./presence.ts）。discover 看不到参数，
+    // 只判「有人在线且有面板能力」，具体 type 由 execute 核。在场只门控发现，
+    // 不门控持久（I1）。
+    discover: (face) => {
+      if (face.sessionOrigin === 'inbound') return false;
+      const key = face.conversationId ?? face.agentId;
+      return key !== undefined && presence()?.present(String(key)) === true;
+    },
+    description: '向用户展示一张自定义组件面板（type 须是前端已注册的面板类型，如域行提供的图表 / 看板；props 只负责渲染，数据先用其他工具取好再传入）。只渲染、不等数据：面板组件可反向调工具（结果只回组件，不进你的上下文）；需要模型级动作（写文件 / 命令 / 派子 Agent）时由组件发 followUp，你自己调工具走正常门。用户提交时自动唤起新 run 继续（run 仍在跑则在下一步注入结果）。当前会话无观看端（无人在线 / 前端未注册该 type）时不可用——改用 show_form / ask_questions。IM 通道会话不可用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', description: '面板类型（前端注册名；小写 [a-z0-9_-]、≤32 字符）' },
+        title: { type: 'string', description: '面板标题（缺省 = type）' },
+        props: { type: 'object', description: '渲染数据（JSON 对象；缺省 {}）' },
+        actions: {
+          type: 'array',
+          description: '用户中途动作钮（至多 6 个；点按唤醒你而面板仍开着）。声明即允许 act 写口',
+          items: {
+            type: 'object',
+            properties: { key: { type: 'string', description: '动作键（回投时携带）' }, label: { type: 'string', description: '按钮文案' }, help: { type: 'string', description: '说明' } },
+            required: ['label'],
+          },
+        },
+        writes: {
+          type: 'array',
+          items: { type: 'string', enum: [...FORM_WRITES] },
+          description: '声明的核写口：act = 允许用户动作钮（有 actions 时自动含）',
+        },
+      },
+      required: ['type'],
+    },
+    async execute(args, call): Promise<ToolResult> {
+      const type = normalizePanelType(args.type);
+      if (type === null) {
+        let got: string;
+        try { got = String(JSON.stringify(args.type)); } catch { got = '(不可序列化)'; }
+        return { ok: false, error: `type 无效：须为小写 [a-z0-9_-]+ 且 ≤32 字符（收到：${got}）` };
+      }
+      const conversationId = call.conversationId ?? call.agentId;
+      if (!conversationId) {
+        return { ok: false, error: '缺少会话上下文（show_panel 需要会话归属键）' };
+      }
+      const key = String(conversationId);
+      // 在场核到具体 type：discover 看不到参数，这里是唯一能判「该 type 有人能渲染」的点——
+      // 不在场不开卡（开了也没人渲染，等人永无应答）
+      if (presence()?.lookup(key, type) === undefined) {
+        return { ok: false, error: `面板类型 ${type} 在当前会话无观看端（前端未注册该 type 或无人在线）——改用 show_form / ask_questions` };
+      }
+      const props = normalizePanelProps(args.props);
+      if (!props.ok) return { ok: false, error: props.error };
+      const agentId = call.agentId !== undefined ? String(call.agentId) : undefined;
+      const actions = normalizeActions(args.actions);
+      const writes = normalizeWrites(args.writes, actions);
+      const panel: PanelPayload = { type, title: textOf(args.title) || type, props: props.props, ...(actions.length > 0 ? { actions } : {}) };
+      // write-ahead：open 先落盘再通知（opened 事件随 open 发出——前端据 kind 的 type 段选席位渲染）
+      const record = service.open({
+        key,
+        kind: PANEL_KIND_PREFIX + type,
+        payload: panel,
+        ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
+        ...(agentId !== undefined ? { owner: agentId } : {}),
+        ...(writes.length > 0 ? { writes } : {}),
+      });
+      // 即时返回：发起体契约（同 show_form）——run 照常收束；提交到达走回投链
+      return {
+        ok: true,
+        output: {
+          status: 'awaiting_user',
+          interaction_id: record.id,
+          panel: { type, title: panel.title },
+          notice: '已向用户展示面板。本 run 收束后，用户提交会自动唤起继续——你现在可以给出收尾说明（或继续做不依赖答案的工作），不要重复发起同一面板。',
           ...(writes.length > 0 ? { writes } : {}),
         },
       };

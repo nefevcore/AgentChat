@@ -52,8 +52,9 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // forget_executor）/ ac-durable-interaction / ac-timer-tools
   'subagent', 'spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent', 'define_executor', 'forget_executor', 'ask_questions', 'timer',
   // ac-panel（show_form 表单面板——交互式面板 P1，durable-interaction kind=form；
-  // update_form 多轮改卡——P2-b，cr-2119）
-  'show_form', 'update_form',
+  // update_form 多轮改卡——P2-b，cr-2119；show_panel 自定义组件面板 kind=panel:<type>
+  // ——P3，cr-2120）
+  'show_form', 'update_form', 'show_panel',
   // ac-run-code（程序化模式 PTC：tc-programmatic 标签门禁——标签即模式）
   'run_code',
   // ac-harness-tools（run_harness：本地 CLI 委托）

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "panel 域前端行：ac-client-ui-* 独立 UI 行包——包名即身份；宿主 apply 仅向 ac-webui 声明 boot graph 条目，client/ 半边 = show_form 工具卡固化渲染（tool-card:result-view；作答经 feed 回并到工具行 output.answer——等待 / 已提交 / 已拒绝 / 已关闭四态）；与 ac-panel 后端行经工具结果数据面耦合，双向可独立摘除",
+  "description": "panel 域前端行：ac-client-ui-* 独立 UI 行包——包名即身份；宿主 apply 仅向 ac-webui 声明 boot graph 条目，client/ 半边 = show_form 工具卡固化渲染（tool-card:result-view；作答经 feed 回并到工具行 output.answer——等待 / 已提交 / 已拒绝 / 已关闭四态）+ 自定义面板示例 panel:view#checklist 清单组件（cr-2120：props { interaction, api }，conversation 的 PanelDock 经席位选举渲染，卸载即回落降级说明卡）；与 ac-panel 后端行经工具结果数据面耦合，双向可独立摘除",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*",
@@ -25,6 +25,7 @@
       "web": {
         "entry": "./client/dist/index.js",
         "seats": [
+          "panel:view",
           "tool-card:result-view"
         ],
         "isolated": false

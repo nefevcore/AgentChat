@@ -3,8 +3,9 @@
 //
 // · 宿主半边：零功能行（装载 / 卸载零副作用）+ extension 形状；
 // · client 半边：出场贡献（tool-card:result-view keyed seat id 'show_form'，
-//   def.match = 'show_form'）+ 行卸载级联回收（前端可摘除性证据——def 消失 →
-//   工具卡回落通用 JSON 卡）。
+//   def.match = 'show_form'；panel:view keyed seat id 'checklist'，def.match =
+//   'checklist' + uses 声明——cr-2120）+ 行卸载级联回收（前端可摘除性证据——
+//   def 消失 → 工具卡回落通用 JSON 卡 / PanelDock 回落降级说明卡）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { Context, Service } from '@agentchat/cordis';
@@ -38,6 +39,7 @@ describe('ac-client-ui-panel client 半边（出场贡献 + 可摘除性）', ()
     const ctx = await createClient();
     await ctx.plugin(StubRpcService);
     ctx.slots.declare({ key: 'tool-card:result-view', kind: 'list', elect: true });
+    ctx.slots.declare({ key: 'panel:view', kind: 'list', elect: true, public: true });
     const { panelClientPlugin } = await import('../client/index.ts');
     const fiber = await ctx.plugin(panelClientPlugin);
     const card = ctx.slots.entries('tool-card:result-view').find((e) => e.id === 'show_form');
@@ -48,5 +50,38 @@ describe('ac-client-ui-panel client 半边（出场贡献 + 可摘除性）', ()
     expect(def.icon).toBe('clipboard-list');
     await fiber.dispose();
     expect(ctx.slots.entries('tool-card:result-view').map((e) => e.id)).not.toContain('show_form');
+  });
+
+  it('panel:view#checklist 贡献：def.match / label / uses 在场；组件契约 props { interaction, api }；卸载级联回收', async () => {
+    const { createClient } = await import('ac-client-runtime');
+    const ctx = await createClient();
+    await ctx.plugin(StubRpcService);
+    ctx.slots.declare({ key: 'tool-card:result-view', kind: 'list', elect: true });
+    ctx.slots.declare({ key: 'panel:view', kind: 'list', elect: true, public: true });
+    const { panelClientPlugin } = await import('../client/index.ts');
+    const fiber = await ctx.plugin(panelClientPlugin);
+    const entry = ctx.slots.entries('panel:view').find((e) => e.id === 'checklist');
+    expect(entry).toBeDefined();
+    const def = entry!.meta?.def as { match?: string; label?: string; icon?: string; uses?: string[]; component?: unknown };
+    expect(def.match).toBe('checklist');
+    expect(def.label).toBe('清单');
+    expect(def.uses).toEqual([]);
+    expect(def.component).toBe(entry!.component);
+    // 声明缺席（conversation 行未装）时 inject 挂起——不抛、不注册（惰性等声明）
+    await fiber.dispose();
+    expect(ctx.slots.entries('panel:view').map((e) => e.id)).not.toContain('checklist');
+  });
+
+  it('panel:view 声明缺席：贡献经 slots.inject 惰性挂起，声明落地即注册', async () => {
+    const { createClient } = await import('ac-client-runtime');
+    const ctx = await createClient();
+    await ctx.plugin(StubRpcService);
+    const { panelClientPlugin } = await import('../client/index.ts');
+    const fiber = await ctx.plugin(panelClientPlugin);
+    expect(ctx.slots.pendingInjects().get('panel:view')?.size).toBe(1);
+    ctx.slots.declare({ key: 'panel:view', kind: 'list', elect: true });
+    expect(ctx.slots.entries('panel:view').map((e) => e.id)).toContain('checklist');
+    expect(ctx.slots.pendingInjects().has('panel:view')).toBe(false);
+    await fiber.dispose();
   });
 });

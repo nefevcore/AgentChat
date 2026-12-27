@@ -14,7 +14,7 @@ import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { RosterCore } from 'ac-client-ui-agents/client';
 import { logger } from 'ac-client-ui-renderer/client/api';
 import { VIEWER_ID } from './viewer.ts';
-import { toToolDefs, chatPresence, pickPending, uid, type AskQuestionsUiState, type ApprovalUiState, type FormUiState, type PendingUiState } from './chatOps.ts';
+import { toToolDefs, chatPresence, pickPending, uid, type AskQuestionsUiState, type ApprovalUiState, type FormUiState, type PanelApi, type PanelToolResult, type PanelUiState, type PendingUiState } from './chatOps.ts';
 import type { FormAnswerUi } from './types.ts';
 import { directDialog, singleDialog, bucketKey, pairConversationKey, parseDialogId, splitAttachmentLines, pairPartnerOf, type DialogId } from './feed.ts';
 import { isImageRef } from './media.ts';
@@ -217,23 +217,27 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   const pendingByKind = ref<PendingUiState[]>([]);
 
   /**
-   * 当前上下文某 kind 的待答条目：会话键路由（pair = viewer 对桶 / single =
+   * 当前上下文的待答条目池（升序）：会话键路由（pair = viewer 对桶 / single =
    * sid，与 interaction record 的 key 同词表）精确匹配优先；旧载荷无 key 回落
    * agent 匹配（无 agent_id 放行——兼容）。切到哪个会话就答哪个会话的，别家
-   * 更新的条目不占槽遮挡。newest = 取最新（审批：后到的先批），缺省取最早
-   *  （提问 / 表单：先问先答）。
+   * 更新的条目不占槽遮挡。pick 决定取哪个 kind（面板族按 kind 归一词取）。
    */
-  function currentOf<T extends PendingUiState>(kind: string, newest = false): T | null {
+  function poolOf<T extends PendingUiState>(pick: (it: PendingUiState) => it is T): T[] {
     const ctx = resolveContext();
-    if (!ctx) return null;
+    if (!ctx) return [];
     const convKey = ctx.kind === 'single' && ctx.sessionId
       ? ctx.sessionId
       : bucketKey(VIEWER_ID.value, ctx.agentId);
-    const mine = pendingByKind.value.filter((it): it is T => it.kind === kind);
+    const mine = pendingByKind.value.filter(pick);
     const keyed = mine.filter((it) => it.key === convKey);
-    const pool = keyed.length > 0
+    return keyed.length > 0
       ? keyed
       : mine.filter((it) => !it.key && (!it.agent_id || it.agent_id === ctx.agentId));
+  }
+  /** 当前上下文某 kind 的待答条目：newest = 取最新（审批：后到的先批），缺省取最早
+   *  （提问 / 表单：先问先答） */
+  function currentOf<T extends PendingUiState>(kind: string, newest = false): T | null {
+    const pool = poolOf((it): it is T => it.kind === kind);
     return pool.length > 0 ? pool[newest ? pool.length - 1 : 0] : null;
   }
   /** 当前上下文的待答提问（ask_questions dock 卡数据面） */
@@ -242,6 +246,15 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   const approval = computed(() => currentOf<ApprovalUiState>('approval', true));
   /** 当前上下文的待填表单（form dock 卡数据面：先发起先填） */
   const form = computed(() => currentOf<FormUiState>('form'));
+  /**
+   * 当前上下文的自定义面板（cr-2120；升序，跨 type 混排——dock 卡取首张、
+   * 同会话其余排队计数）。kind 归一为 'panel'，类型在 panelType。
+   */
+  const panels = computed(() => poolOf((it): it is PanelUiState => it.kind === 'panel'));
+  /** 当前上下文某类型的面板（域行按 type 取自己的卡；先发起先答） */
+  function panelOf(type: string): PanelUiState | null {
+    return panels.value.find((p) => p.panelType === type) ?? null;
+  }
   /** ask 专属视图（升序）——会话列表徽标 / 提问卡排队计数的消费面 */
   const pendingInteractions = computed(() => pendingByKind.value.filter((it): it is AskQuestionsUiState => it.kind === 'ask_questions'));
   /** 某 kind 的全部待答条目（升序） */
@@ -793,19 +806,20 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     });
   }
   /**
-   * 表单用户动作钮（cr-2119 act 写口）：表单仍开着，Agent 被唤醒；actionId 幂等键
-   * 由调用点给（同钮同 rev 重放 = duplicate 不重投），expectedRev 落后 = stale
-   * （Agent 刚改过表单——提示用户按最新内容重试）。
+   * 用户动作钮（cr-2119 act 写口；表单 / 自定义面板共用）：记录仍开着，Agent 被
+   * 唤醒；actionId 幂等键由调用点给（同钮同 rev 重放 = duplicate 不重投），
+   * expectedRev 落后 = stale（Agent 刚改过内容——提示用户按最新内容重试）。
+   * noun = 反馈文案的主语（表单 / 面板）。
    */
-  function actInteraction(id: string, action: unknown, actionId: string, expectedRev: number | undefined): Promise<{ status?: string }> {
+  function actInteraction(id: string, action: unknown, actionId: string, expectedRev: number | undefined, noun = '表单'): Promise<{ status?: string }> {
     return rpc.call<{ status?: string }>('interaction/act', {
       id, action, actionId,
       ...(expectedRev !== undefined ? { expectedRev } : {}),
     }).then((outcome) => {
       const status = outcome.status;
-      if (status === 'stale') setBusyFeedback('表单刚被 Agent 更新，已按最新内容刷新——请再点一次', 'error');
-      else if (status === 'forbidden') setBusyFeedback('该表单不支持此动作', 'error');
-      else if (status === 'closed' || status === 'answered') setBusyFeedback('表单已结束，动作未送达', 'error');
+      if (status === 'stale') setBusyFeedback(`${noun}刚被 Agent 更新，已按最新内容刷新——请再点一次`, 'error');
+      else if (status === 'forbidden') setBusyFeedback(`该${noun}不支持此动作`, 'error');
+      else if (status === 'closed' || status === 'answered') setBusyFeedback(`${noun}已结束，动作未送达`, 'error');
       if (busyFeedbackTimer) clearTimeout(busyFeedbackTimer);
       busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
       return outcome;
@@ -815,6 +829,53 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
       throw err;
     });
+  }
+
+  // ── 自定义面板（cr-2120 P3）：反向调工具 + 窄化桥 ──
+
+  /**
+   * 反向调工具（宿主 RPC panel/tool-call → 壳 admin op）：三级门控全在宿主 /
+   * 权限门（L1 直调 / L2 恒弹卡 / L3 不开直调——跨域被拒时组件改走 followUp）；
+   * 结果回组件、不进模型上下文（I5）。失败 reject（错误文案由组件自呈现）。
+   */
+  function callPanelTool(interactionId: string, panelType: string, name: string, args?: Record<string, unknown>): Promise<PanelToolResult> {
+    return rpc.call<PanelToolResult>('panel/tool-call', {
+      interactionId, panelType, name, ...(args !== undefined ? { args } : {}),
+    });
+  }
+
+  /** 动作键提取：字符串动作原样 / {key} 对象取 key / 其余 JSON 序列化（幂等键与按钮语义对齐） */
+  function actionKeyOf(action: unknown): string {
+    if (typeof action === 'string') return action;
+    if (action && typeof action === 'object' && typeof (action as { key?: unknown }).key === 'string') {
+      return (action as { key: string }).key;
+    }
+    // JSON.stringify(undefined) 运行时返 undefined（lib 类型未标）——显式标注再回落
+    try { return (JSON.stringify(action) as string | undefined) ?? 'act'; } catch { return 'act'; }
+  }
+
+  /**
+   * 面板组件的窄化桥：四个写口全部绑死本 interaction id（act 的 expectedRev
+   * 取调用时刻的现值——updated 帧换身后不拿陈旧 rev）；followUp 以用户身份
+   * 在当前会话发消息（复用 sendMessage：本地气泡 / 排队决策 / 失败反馈同一
+   * 路径，不另造投递）。
+   */
+  function panelApi(state: PanelUiState): PanelApi {
+    const id = state.interaction_id;
+    return {
+      reply: (answer) => replyInteraction(id, answer, {
+        duplicate: '该面板已在其他端处理，本端操作未生效',
+        failed: '面板作答未送达（连接不可用），请稍后重新提交',
+      }),
+      act: (action, actionId) => {
+        // expectedRev 取现值：面板经 updated 帧换身（props 补丁）后 rev 已进
+        const cur = pendingByKind.value.find((it) => it.interaction_id === id) as PanelUiState | undefined;
+        const rev = cur?.rev;
+        return actInteraction(id, action, actionId ?? `${actionKeyOf(action)}@${rev ?? 0}`, rev, '面板');
+      },
+      callTool: (name, args) => callPanelTool(id, state.panelType, name, args),
+      followUp: (text) => sendMessage(text),
+    };
   }
 
   /** answer 同源深比对：区分「自己的重试」与「他端先答」 */
@@ -1127,6 +1188,11 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     // 表单面板（FormPanel dock 卡消费面；三态作答）
     form,
     respondForm,
+    // 自定义面板（PanelDock / panel:view 贡献组件消费面，cr-2120）：当前会话面板列、
+    // 按 type 取卡、窄化桥、反向调工具；followUp = 以用户身份发消息（与 sendMessage
+    // 同一路径——别名只为组件契约可读，不是第二条投递链）
+    panels, panelOf, panelApi, callPanelTool,
+    followUp: sendMessage,
     // 提权审批（access-tier 消费面）
     approval,
     respondApproval,

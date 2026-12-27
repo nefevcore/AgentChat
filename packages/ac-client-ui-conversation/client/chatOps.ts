@@ -16,7 +16,7 @@
 import type { DialogId } from './feed.ts';
 import { directDialog, singleDialog, groupDialog, pairDialog } from './feed.ts';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
-import type { ChatMessage, FormSpecUi } from './types.ts';
+import type { ChatMessage, FormActionUi, FormSpecUi } from './types.ts';
 
 // ---- 存在集合 ----
 
@@ -448,17 +448,121 @@ export function pickForm(r: Record<string, unknown> | null | undefined, now = Da
 
 // ---- 待答条目按 kind 分发（chat-core 单列 pendingByKind 的入列口） ----
 
+// ---- panel 自定义组件面板载荷归一（cr-2120 P3：kind 'panel:<type>'，payload = props） ----
+
+/** 自定义面板的 kind 前缀（durable kind = 前缀 + 面板类型；席位 panel:view 按 type 键控） */
+export const PANEL_KIND_PREFIX = 'panel:';
+
+/** 面板工具调用结果（宿主 RPC panel/tool-call 回执；与工具 ToolResult 同形） */
+export interface PanelToolResult {
+  ok: boolean;
+  output?: unknown;
+  error?: string;
+}
+
+/**
+ * 面板组件契约的窄化桥（panel:view 贡献组件的 api prop）：全部方法已绑定到
+ * 该 interaction id 与当前会话键——组件拿不到别的面板 / 别的会话的写口。
+ * L3 模型级动作不开直调：组件要写文件 / 跑命令只能 followUp 落 user 消息，
+ * 由 Agent 自己走正常权限门（interactive-panel §3.5 三级）。
+ */
+export interface PanelApi {
+  /** 终态作答（reply 写口；replied 帧回投唤醒 Agent 并关卡） */
+  reply(answer: unknown): void;
+  /** 中途动作（act 写口；面板仍开着，Agent 被唤醒）。actionId 缺省 = 动作键 @ 当前 rev */
+  act(action: unknown, actionId?: string): Promise<{ status?: string }>;
+  /** 反向调工具（宿主 panel/tool-call；L1 直调 / L2 恒弹卡——门控在宿主与权限门） */
+  callTool(name: string, args?: Record<string, unknown>): Promise<PanelToolResult>;
+  /** 以用户身份在当前会话发一条消息（复用 sendMessage 路径——落 user 行进模型上下文） */
+  followUp(text: string): void;
+}
+
+/** 自定义面板卡状态（chat-core pendingByKind 中 kind='panel' 的载荷形状；类型在 panelType） */
+export interface PanelUiState extends PendingUiBase {
+  kind: 'panel';
+  /** 面板类型（席位 panel:view 的 match 键；= durable kind 'panel:<type>' 切片 / payload.type） */
+  panelType: string;
+  interaction_id: string;
+  agent_id: string;
+  /** 会话归属键（record.key；与 pending 条目 key 同词表——single = sid，pair = 对桶键） */
+  key?: string;
+  created_at: number;
+  /** 面板不设期限（后端不设 deadline）——恒 0（与表单同：无倒计时逻辑） */
+  timeout_ms: number;
+  title: string;
+  /** 渲染数据（show_panel 的 props 原样；组件自解释） */
+  props: Record<string, unknown>;
+  /** Agent 声明的动作钮（声明即开 act 写口；形同表单动作钮） */
+  actions: FormActionUi[];
+  /** 事件流 rev（updated / acted 帧递增；act 的 expectedRev 源） */
+  rev?: number;
+  /** 开卡声明的核写口（'update' | 'act'；缺省 = 只许 reply） */
+  writes?: string[];
+  /** 最近一帧的写口成因（updated = Agent 补丁 / acted = 用户动作） */
+  last_event?: 'updated' | 'acted';
+}
+
+/** 动作钮归一：只收带字符串 key 的对象项（label 缺省 = key） */
+function panelActionsOf(v: unknown): FormActionUi[] {
+  if (!Array.isArray(v)) return [];
+  const out: FormActionUi[] = [];
+  for (const a of v as Array<Record<string, unknown> | null | undefined>) {
+    if (!a || typeof a !== 'object') continue;
+    const key = typeof a.key === 'string' ? a.key.trim() : '';
+    if (!key) continue;
+    out.push({
+      key,
+      label: typeof a.label === 'string' && a.label.trim() ? a.label.trim() : key,
+      ...(typeof a.help === 'string' ? { help: a.help } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * panel 记录 → 面板卡状态：kind 以 'panel:' 开头即认领（类型 = payload.type，
+ * 缺席用 kind 切片）；payload { title?, props?, actions? } 原样归一——面板的
+ * 数据形状归组件自解释，核心不校验 props（与 form 校验 fields 不同：没有
+ * 通用规格可校）。切片为空（kind 恰为前缀）→ null。
+ */
+export function pickPanel(r: Record<string, unknown> | null | undefined, now = Date.now()): PanelUiState | null {
+  if (!r || typeof r.kind !== 'string' || !r.kind.startsWith(PANEL_KIND_PREFIX)) return null;
+  const payload = r.payload && typeof r.payload === 'object' && !Array.isArray(r.payload)
+    ? (r.payload as Record<string, unknown>)
+    : {};
+  const panelType = typeof payload.type === 'string' && payload.type ? payload.type : r.kind.slice(PANEL_KIND_PREFIX.length);
+  if (!panelType) return null;
+  return {
+    kind: 'panel',
+    panelType,
+    interaction_id: String(r.id ?? ''),
+    agent_id: String(r.owner ?? ''),
+    ...(typeof r.key === 'string' && r.key ? { key: r.key } : {}),
+    created_at: typeof r.createdAt === 'number' ? r.createdAt : 0,
+    timeout_ms: typeof r.deadline === 'number' ? Math.max(0, r.deadline - now) : 0,
+    title: typeof payload.title === 'string' && payload.title ? payload.title : panelType,
+    props: payload.props && typeof payload.props === 'object' && !Array.isArray(payload.props)
+      ? (payload.props as Record<string, unknown>)
+      : {},
+    actions: panelActionsOf(payload.actions),
+    ...(typeof r.rev === 'number' ? { rev: r.rev } : {}),
+    ...(Array.isArray(r.writes) ? { writes: r.writes.map(String) } : {}),
+  };
+}
+
 /** 全部待答条目形状（各 kind 的 UiState 并集——新 kind 在此并入） */
-export type PendingUiState = AskQuestionsUiState | ApprovalUiState | FormUiState;
+export type PendingUiState = AskQuestionsUiState | ApprovalUiState | FormUiState | PanelUiState;
 
 /**
  * 交互记录（live opened 帧 / interaction/list 恢复记录）→ 待答条目：按 kind
  * 分发到各自的归一器；未认领的 kind 或无效载荷 → null（不渲染、不入列）。
+ * 新 kind 是白名单：在此加一支即同时进 opened 分发与 interaction/list 恢复。
  */
 export function pickPending(r: Record<string, unknown> | null | undefined, now = Date.now()): PendingUiState | null {
   if (!r || typeof r.kind !== 'string') return null;
   if (r.kind === 'ask_questions') return pickAskQuestions(r, now);
   if (r.kind === 'approval') return pickApproval(r, now);
   if (r.kind === 'form') return pickForm(r, now);
+  if (r.kind.startsWith(PANEL_KIND_PREFIX)) return pickPanel(r, now);
   return null;
 }

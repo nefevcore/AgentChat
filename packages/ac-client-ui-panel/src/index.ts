@@ -13,7 +13,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'ui-panel',
   label: '交互式面板（前端）',
-  description: 'panel 域前端行：show_form 表单工具卡固化渲染（tool-card:result-view；与 ac-panel 后端行双向可独立摘除）',
+  description: 'panel 域前端行：show_form 表单工具卡固化渲染（tool-card:result-view）+ checklist 示例面板组件（panel:view，cr-2120）；与 ac-panel 后端行双向可独立摘除',
   automatic: true,
 };
 

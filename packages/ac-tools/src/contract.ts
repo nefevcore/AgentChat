@@ -228,6 +228,18 @@ export interface ToolCall {
    */
   runCodeSubcall?: boolean;
   /**
+   * 面板反向调用标记（cr-2120 P3）：本调用由自定义面板组件经 api.callTool 发起
+   *（宿主 RPC panel/tool-call → 壳 admin op panel-call → tools.execute），非模型直接
+   * tool_call。开放词汇面（与 runCodeSubcall 同构的结构化标记）：权限门据此走
+   * panelCall 臂（ask 恒弹卡——会话 / Agent / 全局层的 allow 对组件不生效）；
+   * ac-session 入账 / UI 可据此区分来源。工具行与安全行只读取，执行面语义不变。
+   */
+  panelCall?: boolean;
+  /** 面板反向调用的来源面板 type（durable interaction kind 'panel:<type>' 的 type 段；审批卡 / 账本归因） */
+  panelType?: string;
+  /** 面板反向调用的来源 interaction id（show_panel 开卡返回的 interaction_id） */
+  panelInteraction?: string;
+  /**
    * 请求面：本 run 的 LLM 工具面名清单——loop 装配 request.tools；
    * 直接调用 / 宿主直调 / run_code 子调用桥缺席。自省类工具（help）据此限定
    * 可见集：与真 run 同源，不泄露被收窄 / 模式入口工具。工具行与安全行只读取。

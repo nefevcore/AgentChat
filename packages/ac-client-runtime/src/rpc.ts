@@ -57,6 +57,14 @@ export interface RpcClientFace {
    * 直播断供收口（feed 关流式占位等）不适用于 run 在途的人工刷新。可选成员。
    */
   reconcile?(): void;
+  /**
+   * 单向上行（无应答语义）：宿主侧按 RPC method 'type' 收（线形 rpc/call，params
+   * = { args }；实现自铸每拍不同的 requestId 且不登记应答——回执静默丢弃）。
+   * 消费面 = 周期性软态上报（cr-2120 panel/presence 面板在场回报——丢一拍由
+   * 下一拍补齐）。实现语义：未连接即静默丢弃，不入重连队列。可选成员（桩
+   * 实现可省略——省略 = 该上报面不存在，消费方不得依赖送达）。
+   */
+  notify?(type: string, args: unknown[]): void;
 }
 
 declare module './context.ts' {

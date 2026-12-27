@@ -24,6 +24,7 @@ import { ReadOnlyJsonlDurableInteractionStore, type DurableInteraction } from 'a
 import { answerLines, answerPayload } from 'ac-ask-questions';
 import { foldSession, foldViewRecords, metaSessionsDir, readSubcalls } from 'ac-ledger';
 import { listAgentTickets, readAgentTicket, ticketStatusOf } from 'ac-host-rows';
+import { PANEL_PRESENCE_FRAME, PANEL_PRESENCE_TTL_MS, parsePanelPresence } from 'ac-wire-format'; // 面板在场回报的入站载荷解析（cr-2120）
 import type { Context } from '@agentchat/cordis';
 
 interface WebFace {
@@ -328,11 +329,70 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       .sort((a, b) => (a.agentId < b.agentId ? -1 : 1));
   };
 
-  // 待答清单的应答（参数只有 {id, answer}——条目住在某只壳的 durable 存储里，
-  // 按活壳枚举直到命中；无活壳持有时按盘上归属拉起后重投）
+  /** 交互 id 壳寻址（reply / act / panel-call 同一骨架——cr-2120 收编三份同构
+   *  循环）：按活壳枚举直到回执 status 非 not-found（not-found = 该壳不持此
+   *  id，继续）；无活壳持有时盘上定位持有 Agent → ensureAgent 拉起后重投（壳
+   *  按需拉起是常态——重启后无活壳持有该 id 不等于死信，动作自身即唤醒面，
+   *  与 shellCall「写面按需拉壳」同纪律）。单壳不应答（boot 窗口 / 换代瞬态）
+   *  不拖垮整次调用：跳过继续枚举并由拉起兜底。onOutcome = 命中回执旁路
+   *  （reply 的 ask 作答落 user 出站行）；label 进日志与报错；ownerFirst = 盘上
+   *  归属先于枚举（壳侧不核交互归属的 op 用，见函数体内注释）。 */
+  const addressInteraction = async (
+    id: string,
+    label: string,
+    frameOf: (agentId: string) => Record<string, unknown>,
+    onOutcome?: (outcome: unknown) => void,
+    ownerFirst = false,
+  ): Promise<unknown> => {
+    const port = deps.port();
+    /** 定向投递：持有 Agent 的活壳直投，不在则拉起后重投 */
+    const deliverToOwner = async (owner: string, port: ShellAdminPort): Promise<unknown> => {
+      const live = liveShells().find((s) => s.agentId === owner);
+      const control = live !== undefined
+        ? live.control
+        : (await port.ensureAgent(owner).catch((err: unknown) => {
+          throw new Error(label + '所在 Agent 拉起失败（' + owner + '）：' + (err instanceof Error ? err.message : String(err)));
+        })).control;
+      const outcome = await control(frameOf(owner));
+      onOutcome?.(outcome);
+      return outcome;
+    };
+    // 归属优先（ownerFirst）：壳侧不核交互归属的 op（panel-call 直接 tools.execute，
+    // 回执恒非 not-found）走活壳枚举会落到首个活壳（agentId 序）而非持有该交互
+    // 的壳——工具面 / 权限层 / 账本域全部错位；盘上定位先于枚举。盘上无归属
+    // 仍退回下方枚举（记录未落盘等窗口）。
+    if (ownerFirst && port !== null) {
+      const owner = interactionTopOwnerOf(deps.dataRoot, id);
+      if (owner !== null) return deliverToOwner(owner, port);
+    }
+    let last: unknown = null;
+    for (const shell of liveShells()) {
+      try {
+        const outcome = await shell.control(frameOf(shell.agentId));
+        last = outcome;
+        if ((outcome as { status?: string } | null)?.status !== 'not-found') {
+          onOutcome?.(outcome);
+          return outcome;
+        }
+      } catch (err) {
+        ctx.logger.warn('[face-shell] ' + label + ' 壳 ' + shell.agentId + ' 不应答：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
+    const owner = interactionTopOwnerOf(deps.dataRoot, id);
+    if (owner !== null && port !== null) {
+      const outcome = await deliverToOwner(owner, port);
+      last = outcome;
+      if ((outcome as { status?: string } | null)?.status !== 'not-found') return outcome;
+    }
+    if (last === null) throw new Error('未找到' + label + '：当前没有活壳持有该 id（先让目标 Agent 跑起来）');
+    return last;
+  };
+
+  // 待答清单的应答（参数只有 {id, answer}——条目住在某只壳的 durable 存储里）
   web.registerRpc('interaction/reply', async (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
+    const answer = p.answer ?? null;
     // ask 作答 user 域出站行（IM 视图 = user 账本直读——作答是用户的发言）。
     // 正文 = owning 包 answerLines 单源；幂等键 = 交互 id（重答 duplicate 非 ok）。
     const noteUserAnswer = (outcome: unknown): void => {
@@ -344,75 +404,72 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
       void deps.user.writeOutbound(record.key, answerLines(record).join('\n'), { requestId: 'ask-' + record.id, payload: answerPayload(record) })
         .catch((err: unknown) => { ctx.logger.warn('[face-shell] ask 作答出站行落账失败（' + record.id + '）：' + String(err)); });
     };
-    let last: unknown = null;
-    for (const shell of liveShells()) {
-      try {
-        const outcome = await shell.control({ ctrl: 'admin', agentId: shell.agentId, op: 'interaction-reply', id, answer: p.answer ?? null });
-        last = outcome;
-        const status = (outcome as { status?: string } | null)?.status;
-        if (status !== 'not-found') {
-          noteUserAnswer(outcome);
-          return outcome;
-        }
-      } catch (err) {
-        // 单壳不应答（boot 窗口 / 换代瞬态）不拖垮回复：reply 幂等（duplicate 回原
-        // 回答），跳过继续枚举并由下方拉起兜底——否则一只坏壳让整次回复失败。
-        ctx.logger.warn('[face-shell] interaction/reply 壳 ' + shell.agentId + ' 不应答：' + (err instanceof Error ? err.message : String(err)));
-      }
-    }
-    // 壳按需拉起是常态——重启后无活壳持有该 id 不等于死信。盘上定位持有
-    // Agent → ensureAgent 拉起后重投，回复自身即唤醒面（与 shellCall「写面
-    // 按需拉壳」同纪律）。
-    const owner = interactionTopOwnerOf(deps.dataRoot, id);
-    const port = deps.port();
-    if (owner !== null && port !== null) {
-      const handle = await port.ensureAgent(owner).catch((err: unknown) => {
-        throw new Error('待答条目所在 Agent 拉起失败（' + owner + '）：' + (err instanceof Error ? err.message : String(err)));
-      });
-      const outcome = await handle.control({ ctrl: 'admin', agentId: owner, op: 'interaction-reply', id, answer: p.answer ?? null });
-      last = outcome;
-      if ((outcome as { status?: string } | null)?.status !== 'not-found') {
-        noteUserAnswer(outcome);
-        return outcome;
-      }
-    }
-    if (last === null) throw new Error('未找到待答条目：当前没有活壳持有该 id（先让目标 Agent 跑起来）');
-    return last;
+    return addressInteraction(id, '待答条目', (agentId) => ({ ctrl: 'admin', agentId, op: 'interaction-reply', id, answer }), noteUserAnswer);
   });
 
   // 用户侧中途动作（cr-2119）：{id, action, actionId?, expectedRev?}——与 reply
-  // 同一壳寻址（活壳枚举 → 盘上归属拉起重投）；不落 user 出站行（动作不是发言，
-  // 回投链由 ac-panel 经 acted 事件 + relayReply 承担）
+  // 同一壳寻址；不落 user 出站行（动作不是发言，回投链由 ac-panel 经 acted
+  // 事件 + relayReply 承担）
   web.registerRpc('interaction/act', async (params) => {
     const p = obj(params);
     const id = reqStr(p, 'id');
-    const frame = (agentId: string): Record<string, unknown> => ({
+    return addressInteraction(id, '动作目标', (agentId) => ({
       ctrl: 'admin', agentId, op: 'interaction-act', id, action: p.action ?? null,
       ...(p.actionId !== undefined ? { actionId: p.actionId } : {}),
       ...(typeof p.expectedRev === 'number' ? { expectedRev: p.expectedRev } : {}),
-    });
-    let last: unknown = null;
-    for (const shell of liveShells()) {
-      try {
-        const outcome = await shell.control(frame(shell.agentId));
-        last = outcome;
-        if ((outcome as { status?: string } | null)?.status !== 'not-found') return outcome;
-      } catch (err) {
-        ctx.logger.warn('[face-shell] interaction/act 壳 ' + shell.agentId + ' 不应答：' + (err instanceof Error ? err.message : String(err)));
-      }
-    }
-    const owner = interactionTopOwnerOf(deps.dataRoot, id);
+    }));
+  });
+
+  // 面板反向调工具（cr-2120 P3）：{ interactionId, panelType, name, args?, conversationId? }
+  // → 壳 admin panel-call → ToolResult { ok, output?, error? } 原样透传。壳寻址
+  // 归属优先（盘上定位持有 Agent 定向，见 addressInteraction）；三级门控（L1 直调 /
+  // L2 恒弹卡 / L3 拒绝）与账本落行全在壳侧——宿主只寻址与透传，结果回组件
+  // 不进模型上下文（不变式 I5）。
+  web.registerRpc('panel/tool-call', async (params) => {
+    const p = obj(params);
+    const id = reqStr(p, 'interactionId');
+    const panelType = reqStr(p, 'panelType');
+    const name = reqStr(p, 'name');
+    const args: unknown = p.args ?? {};
+    if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new Error('参数 args 须为对象');
+    const conversationId = optStr(p.conversationId);
+    // 盘上无归属 = 不枚举、直接 not-found：反向调用的身份根是「盘上那张卡」（open
+    // 是 write-ahead，卡能被组件操作时记录必已落盘）；盲枚举会把伪造 id 投到
+    // 任一活壳——上一代壳对未知 op 的兜底回执会被当命中（运行时实测）。
     const port = deps.port();
-    if (owner !== null && port !== null) {
-      const handle = await port.ensureAgent(owner).catch((err: unknown) => {
-        throw new Error('动作目标所在 Agent 拉起失败（' + owner + '）：' + (err instanceof Error ? err.message : String(err)));
-      });
-      const outcome = await handle.control(frame(owner));
-      last = outcome;
-      if ((outcome as { status?: string } | null)?.status !== 'not-found') return outcome;
-    }
-    if (last === null) throw new Error('未找到动作目标：当前没有活壳持有该 id（先让目标 Agent 跑起来）');
-    return last;
+    if (port === null || interactionTopOwnerOf(deps.dataRoot, id) === null) return { status: 'not-found' };
+    return addressInteraction(id, '面板交互', (agentId) => ({
+      ctrl: 'admin', agentId, op: 'panel-call', id, panelType, name, args,
+      ...(conversationId !== undefined ? { conversationId } : {}),
+    }), undefined, true);
+  });
+
+  // 面板在场回报（cr-2120 P3）：前端会话激活期间每 30s 重发，types 空 = 离场。
+  // 入站走 RPC——ac-web-server 只分发 rpc/call（业务帧是出站语义，裸
+  // {type:'panel/presence'} 帧静默丢弃）；载荷解析 / TTL 单源住 ac-wire-format。
+  // 广播给全部活壳（壳侧 panelPresence 登记表按会话键自取所需），单壳失败只
+  // warn——在场是尽力而为的发现门控信号，不是必须送达的写；不拉起壳（无人
+  // 观看的 Agent 不因一次心跳被拉起）；编排面缺席 = delivered 0 良定义降级。
+  web.registerRpc(PANEL_PRESENCE_FRAME, async (params) => {
+    const entries = parsePanelPresence(params);
+    if (entries.length === 0) throw new Error('panel/presence：参数须为 { key, types }（或 { args: [{ key, types }, …] }）');
+    let delivered = 0;
+    // 壳间并行、同壳条目保序（前端切会话一帧带「旧键撤场 + 新键在场」两条——
+    // 乱序到达会让新键在场被旧键撤场覆盖成离场）
+    await Promise.all(liveShells().map(async (shell) => {
+      for (const entry of entries) {
+        try {
+          await shell.control({
+            ctrl: 'admin', agentId: shell.agentId, op: 'panel-presence',
+            conversationId: entry.key, types: entry.types, ttlMs: PANEL_PRESENCE_TTL_MS,
+          });
+          delivered += 1;
+        } catch (err) {
+          ctx.logger.warn('[face-shell] panel-presence 壳 ' + shell.agentId + ' 不应答：' + (err instanceof Error ? err.message : String(err)));
+        }
+      }
+    }));
+    return { delivered };
   });
 
   // 待答清单——盘直读：durable 落盘 per-agent 域

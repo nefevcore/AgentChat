@@ -5,6 +5,10 @@
 // 不变量：批帧在 wire 入口展开为逐帧 llm/delta（参数序 [input(投影), chunk, meta]）。
 // llm/delta-batch 是 stream-bridge 经 LlmDeltaBatcher 合帧的下行词汇——
 // 若原样到达 feed-core（只认 case 'llm/delta'），流式 delta 会被全部静默丢弃。
+// notify（cr-2120）：单向上行——线形仍是 rpc/call（宿主入站只分发该型）：method =
+// 帧名、params { args }、每拍新铸 requestId（宿主 method+requestId 30s 去重窗）且
+// 不登记 pending（回执由结果路由静默丢弃）；panel/presence 在场回报的发送面；
+// 断线静默（不入重连队列——在场靠周期重报补齐）。
 // ============================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import { wireRpcBrowser, setWireSocketFactory, RECONNECT_BASE_MS } from '../client/rpc-wire.ts';
@@ -100,5 +104,36 @@ describe('rpc-wire 批帧解包', () => {
     expect(epoch).toEqual([1, 2]);
     expect(opened).toEqual([]);
     offEpoch(); offThrow(); offAfter(); offOpen();
+  });
+
+  it('notify：rpc/call 线形（method + params.args + 每拍新 requestId，不登记 pending）；回执静默；非 OPEN 静默丢弃', async () => {
+    // 本用例置末：断线分支把当前 socket 置为非 OPEN，后续用例的 currentSocket 语义会变
+    wireRpcBrowser.onEvent(() => undefined); // 有订阅即拉起连接（FakeWebSocket 构造即 OPEN）
+    await new Promise((r) => setTimeout(r, 0));
+    const ws = currentSocket();
+    const before = ws.sent.length;
+    const entry = { key: 'user~alpha', types: [{ type: 'checklist', uses: [] }] };
+    wireRpcBrowser.notify('panel/presence', [entry]);
+    wireRpcBrowser.notify('panel/presence', [{ key: 'user~alpha', types: [] }, { key: 'sid-9', types: entry.types }]);
+    expect(ws.sent).toHaveLength(before + 2);
+    const f1 = JSON.parse(ws.sent[before]) as { type: string; data: { method: string; requestId: string; params: unknown } };
+    const f2 = JSON.parse(ws.sent[before + 1]) as typeof f1;
+    // 宿主只分发 rpc/call：method = 帧名、params = { args }（多条目同帧）
+    expect(f1.type).toBe('rpc/call');
+    expect(f1.data.method).toBe('panel/presence');
+    expect(f1.data.params).toEqual({ args: [entry] });
+    expect(f2.data.params).toEqual({ args: [{ key: 'user~alpha', types: [] }, { key: 'sid-9', types: entry.types }] });
+    // 每拍 requestId 不同（宿主 method+requestId 30s 去重窗——同 id 重放会被吞）
+    expect(typeof f1.data.requestId).toBe('string');
+    expect(f1.data.requestId.length).toBeGreaterThan(0);
+    expect(f2.data.requestId).not.toBe(f1.data.requestId);
+    // 回执无人认领：结果路由静默丢弃（不抛、不误配到在途 call）
+    expect(() => ws.feed({ type: 'rpc/result', data: { requestId: f1.data.requestId, ok: true, result: { delivered: 1 } } })).not.toThrow();
+    // 断线：readyState 非 OPEN → 静默
+    ws.readyState = 3;
+    const n = ws.sent.length;
+    expect(() => wireRpcBrowser.notify('panel/presence', [])).not.toThrow();
+    expect(ws.sent).toHaveLength(n);
+    ws.readyState = 1; // 复位（单例跨用例共享）
   });
 });

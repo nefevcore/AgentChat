@@ -186,6 +186,168 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(written).toHaveLength(0);
   });
 
+  // ---- cr-2120 P3：面板在场回报 / 反向调工具 ----
+  // 入站走 RPC（ac-web-server 只分发 rpc/call）：广播给全部活壳，帧形
+  // { ctrl:'admin', op:'panel-presence', conversationId:<会话键>, types, ttlMs }；
+  // 单壳失败只 warn；types 空 = 离场照播；两形参数皆认；不拉起壳。
+  it('panel/presence（cr-2120）：广播 admin panel-presence 到全部活壳；单壳失败只 warn；离场照播；两形皆认；不拉起壳', async () => {
+    const { web, handlers } = collect();
+    const frames: Array<Record<string, unknown>> = [];
+    const warns: string[] = [];
+    const ensured: string[] = [];
+    const port: ShellAdminPort = {
+      async ensureAgent(agentId: string) { ensured.push(agentId); return { control: async () => ({}) }; },
+      liveShellIds: () => ['a1', 'stale', 'b2'],
+      async control(agentId, frame) {
+        if (agentId === 'stale') throw new Error('活壳 stale 不认控制帧');
+        frames.push(frame);
+        return { ok: true };
+      },
+    };
+    const logCtx = { get: () => undefined, logger: { warn: (m: string) => warns.push(m) } } as unknown as Context;
+    registerShellFace(web, logCtx, { dataRoot: 'X', port: () => port });
+    const presence = handlers.get('panel/presence')!;
+    // rpc params 直给形
+    expect(await presence({ key: 'alpha~user', types: [{ type: 'checklist', uses: ['read'] }, { type: 'job' }] }))
+      .toEqual({ delivered: 2 });
+    expect(frames).toEqual([{
+      ctrl: 'admin', agentId: 'a1', op: 'panel-presence', conversationId: 'alpha~user',
+      types: [{ type: 'checklist', uses: ['read'] }, { type: 'job' }], ttlMs: 150_000,
+    }, {
+      ctrl: 'admin', agentId: 'b2', op: 'panel-presence', conversationId: 'alpha~user',
+      types: [{ type: 'checklist', uses: ['read'] }, { type: 'job' }], ttlMs: 150_000,
+    }]);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toContain('stale');
+    // 契约帧形 { args: [{ key, types }, …] } 逐条保序：切会话一帧带「旧键撤场 + 新键在场」
+    frames.length = 0;
+    expect(await presence({ args: [{ key: 'old', types: [] }, { key: 'k2', types: [{ type: 'job' }] }] }))
+      .toEqual({ delivered: 4 });
+    // 壳间并行（全局序不定）、同壳条目保序
+    const byShell = (id: string) => frames.filter((f) => f.agentId === id).map((f) => [f.op, f.conversationId, f.types, f.ttlMs]);
+    expect(frames).toHaveLength(4);
+    for (const id of ['a1', 'b2']) {
+      expect(byShell(id)).toEqual([
+        ['panel-presence', 'old', [], 150_000], ['panel-presence', 'k2', [{ type: 'job' }], 150_000],
+      ]);
+    }
+    // 缺 key fail-loud；非法 types 条目被归一（非对象 / 空 type 丢弃）
+    await expect(presence({ types: [{ type: 'x' }] })).rejects.toThrow(/panel\/presence/);
+    await expect(presence({ args: ['junk'] })).rejects.toThrow(/panel\/presence/);
+    frames.length = 0;
+    await presence({ key: 'k3', types: [{ type: 'ok' }, 'junk', { type: '' }] });
+    expect(frames[0]!.types).toEqual([{ type: 'ok' }]);
+    expect(ensured).toEqual([]); // 在场回报不拉起壳
+  });
+
+  it('panel/presence：编排面缺席 = delivered 0（独立 web 面形态良定义降级）', async () => {
+    const { web, handlers } = collect();
+    registerShellFace(web, ctx, { dataRoot: 'X', port: () => null });
+    expect(await handlers.get('panel/presence')!({ key: 'k1', types: [{ type: 'x' }] })).toEqual({ delivered: 0 });
+  });
+
+  // 壳寻址同 interaction/act：活壳枚举 not-found 继续 → 盘上归属 ensureAgent 拉起重投；
+  // 回执 ToolResult { ok, output?, error? } 原样透传（三级门控在壳侧）。
+  it('panel/tool-call（cr-2120）：盘上归属定向（只投持有壳）；帧带 id / panelType / name / args（缺省 {}）/ conversationId 可选；ToolResult 透传', async () => {
+    const rootDir = 'sandbox/test-face-panel-shape-' + process.pid;
+    fs.mkdirSync(rootDir + '/agents/b1', { recursive: true });
+    const now = Date.now();
+    const rec = (id: string, kind: string) => JSON.stringify({ id, key: 'k1', kind, payload: {}, state: 'pending', createdAt: now, updatedAt: now });
+    fs.writeFileSync(rootDir + '/agents/b1/interactions.jsonl', rec('p1', 'panel:checklist') + '\n' + rec('p2', 'panel:job') + '\n', 'utf-8');
+    try {
+      const { web, handlers } = collect();
+      const frames: Array<Record<string, unknown>> = [];
+      const port: ShellAdminPort = {
+        async ensureAgent() { throw new Error('不该拉起壳'); },
+        liveShellIds: () => ['a1', 'b1'], // a1 序在前：枚举形态下会被错投
+        async control(agentId, f) {
+          frames.push(f);
+          // 只有持有壳 b1 会收到帧；a1 若被投中说明退回了枚举
+          return agentId === 'b1'
+            ? (f.id === 'p1' ? { ok: false, error: 'L3：机制载体不开直调' } : { ok: true, output: { rows: [] } })
+            : { ok: true, output: { via: agentId } };
+        },
+      };
+      registerShellFace(web, ctx, { dataRoot: rootDir, port: () => port });
+      const toolCall = handlers.get('panel/tool-call')!;
+      expect(await toolCall({ interactionId: 'p1', panelType: 'checklist', name: 'write' }))
+        .toEqual({ ok: false, error: 'L3：机制载体不开直调' });
+      expect(frames).toEqual([
+        { ctrl: 'admin', agentId: 'b1', op: 'panel-call', id: 'p1', panelType: 'checklist', name: 'write', args: {} },
+      ]);
+      // args / conversationId 在场即透传；成功 ToolResult 原样回
+      frames.length = 0;
+      expect(await toolCall({ interactionId: 'p2', panelType: 'job', name: 'list', args: { agentId: 'a1' }, conversationId: 'sid-1' }))
+        .toEqual({ ok: true, output: { rows: [] } });
+      expect(frames).toEqual([
+        { ctrl: 'admin', agentId: 'b1', op: 'panel-call', id: 'p2', panelType: 'job', name: 'list', args: { agentId: 'a1' }, conversationId: 'sid-1' },
+      ]);
+      // 缺参 / args 非对象 fail-loud（不发帧）；盘上无归属 = not-found（不枚举、不发帧）
+      frames.length = 0;
+      await expect(toolCall({ panelType: 'x', name: 'y' })).rejects.toThrow(/interactionId/);
+      await expect(toolCall({ interactionId: 'p2', panelType: 'job', name: 'list', args: ['not', 'object'] })).rejects.toThrow(/args/);
+      expect(await toolCall({ interactionId: 'ghost', panelType: 'job', name: 'list' })).toEqual({ status: 'not-found' });
+      expect(frames).toHaveLength(0);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  // 归属优先：壳侧 panel-call 不核交互归属（直接 tools.execute，回执恒非
+  // not-found）——活壳枚举会落到 agentId 序首个活壳而非持有壳。盘上定位先行：
+  // 持有壳在跑只投它；不在则拉起重投；盘上无归属才退回枚举；两者皆无 fail-loud。
+  it('panel/tool-call：盘上归属优先定向（持有壳直投 / 不在拉起重投）；无归属不枚举直接 not-found', async () => {
+    const rootDir = 'sandbox/test-face-panel-' + process.pid;
+    fs.mkdirSync(rootDir + '/agents/a1', { recursive: true });
+    const now = Date.now();
+    fs.writeFileSync(
+      rootDir + '/agents/a1/interactions.jsonl',
+      JSON.stringify({ id: 'p1', key: 'k1', kind: 'panel:checklist', payload: {}, state: 'pending', createdAt: now, updatedAt: now }) + '\n',
+      'utf-8',
+    );
+    try {
+      const { web, handlers } = collect();
+      const ensured: string[] = [];
+      const frames: Array<Record<string, unknown>> = [];
+      let live: string[] = ['a0', 'a1']; // a0 序在前：枚举形态下会被错投
+      const port: ShellAdminPort = {
+        async ensureAgent(agentId: string) {
+          ensured.push(agentId);
+          return { control: async (frame: Record<string, unknown>) => { frames.push(frame); return { ok: true, output: { via: 'spawn' } }; } };
+        },
+        liveShellIds: () => live,
+        async control(agentId, frame) {
+          frames.push(frame);
+          return agentId === 'a1' ? { ok: true, output: { via: 'live' } } : { ok: true, output: { via: agentId } };
+        },
+      };
+      registerShellFace(web, ctx, { dataRoot: rootDir, port: () => port });
+      const toolCall = handlers.get('panel/tool-call')!;
+      const p1Frame = { ctrl: 'admin', agentId: 'a1', op: 'panel-call', id: 'p1', panelType: 'checklist', name: 'read', args: {} };
+      // ① 持有壳在跑：只投 a1（a0 不收），不拉起
+      expect(await toolCall({ interactionId: 'p1', panelType: 'checklist', name: 'read' })).toEqual({ ok: true, output: { via: 'live' } });
+      expect(frames).toEqual([p1Frame]);
+      expect(ensured).toEqual([]);
+      // ② 持有壳不在：ensureAgent 拉起后重投（不经 a0）
+      live = ['a0'];
+      expect(await toolCall({ interactionId: 'p1', panelType: 'checklist', name: 'read' })).toEqual({ ok: true, output: { via: 'spawn' } });
+      expect(ensured).toEqual(['a1']);
+      expect(frames).toEqual([p1Frame, p1Frame]);
+      // ③ 盘上无归属：不枚举、直接 not-found（伪造 id 不落任何活壳——上一代壳对未知
+      //    op 的兜底回执会被当命中；open 是 write-ahead，可操作的卡必已落盘）
+      live = ['a0', 'a1'];
+      expect(await toolCall({ interactionId: 'ghost', panelType: 'checklist', name: 'read' })).toEqual({ status: 'not-found' });
+      expect(frames).toHaveLength(2);
+      // ④ 无归属且无活壳 / 编排面缺席：同样 not-found（不拉起、不 fail-loud——这是
+      //    组件面的「没有这张卡」，不是故障）
+      live = [];
+      expect(await toolCall({ interactionId: 'ghost', panelType: 'checklist', name: 'read' })).toEqual({ status: 'not-found' });
+      expect(ensured).toEqual(['a1']);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   // ask 作答落 user 域出站行（IM 视图 = user 账本——作答是用户的发言）。
   // 正文 = owning 包 answerLines 单源。
   it('interaction/reply：ask_questions ok → user 桩 writeOutbound（requestId=ask-<id>）；其他 kind / duplicate 不落', async () => {

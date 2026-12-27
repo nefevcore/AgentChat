@@ -20,6 +20,8 @@ export interface RpcWire {
   onEpoch?(handler: () => void): () => void;
   /** 页内全量对账——真面 = WireRpcClient.reconcile；桩可省略 */
   reconcile?(): void;
+  /** 单向上行（线形 rpc/call，不等回执）——真面 = WireRpcClient.notify；桩可省略（省略 = 上报面不存在） */
+  notify?(type: string, args: unknown[]): void;
   connected(): boolean;
 }
 
@@ -61,6 +63,10 @@ export class RpcHostService extends Service {
 
   reconcile(): void {
     this.wire.reconcile?.();
+  }
+
+  notify(type: string, args: unknown[]): void {
+    this.wire.notify?.(type, args);
   }
 }
 

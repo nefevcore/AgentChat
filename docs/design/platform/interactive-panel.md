@@ -1,7 +1,7 @@
 # 交互式面板（interactive-panel）
 
 > 性质：域深设计——Agent 向用户呈现可操作面板的统一机制：表单面板（P1）、工具进度面板（P2-a）、多轮交互（P2-b）、自定义组件面板与反向调工具（P3）；全部建在 durable-interaction 核之上，「等人」是会话事实而非 run 状态。
-> 状态：现行 · cr-2115 2026-12-27 成文（裁决四项同日：三态答案 / P2-a→P2-b / 反向调工具按三级放开 / 能力面按会话在场回传）；前置重构与 P1 已实施并运行时验证（cr-2116 / cr-2117，2026-12-27——三态回投链兑现，工具卡固化渲染生效）；P2-a 已实施并运行时验证（cr-2118，2026-12-27——`ToolCall.panel.patch` 结构化通道 + bash 执行器 + 终端卡状态条 / 停止钮）；P2-b 已实施并运行时验证（cr-2119，2026-12-27——核写口 `update` / `act` + append-only 事件流、`update_form` 工具、表单动作钮与同卡原位换身、`relayReply` 不消费回投）；P3 立项（cr-2120）。
+> 状态：现行 · cr-2115 2026-12-27 成文（裁决四项同日：三态答案 / P2-a→P2-b / 反向调工具按三级放开 / 能力面按会话在场回传）；前置重构与 P1 已实施并运行时验证（cr-2116 / cr-2117，2026-12-27——三态回投链兑现，工具卡固化渲染生效）；P2-a 已实施并运行时验证（cr-2118，2026-12-27——`ToolCall.panel.patch` 结构化通道 + bash 执行器 + 终端卡状态条 / 停止钮）；P2-b 已实施并运行时验证（cr-2119，2026-12-27——核写口 `update` / `act` + append-only 事件流、`update_form` 工具、表单动作钮与同卡原位换身、`relayReply` 不消费回投）；P3 已实施并运行时验证（cr-2120，2026-12-27——`panel:view` 公开席位 + `show_panel` + 在场回报门控发现 + `panel/tool-call` 反向调工具三级 + 示例 `checklist` 面板；isolated iframe 桥与非 run 调用落账为后续子步）。
 > 读者：动 `ac-durable-interaction` 核、`ac-ask-questions` 回投链、`ac-panel` 行、会话 dock 卡与工具卡（`ac-client-ui-conversation` / `ac-client-ui-panel`）、`apps/shell/admin-frame.ts` 的人。
 
 ## 〇、一句话与边界
@@ -96,6 +96,7 @@
 | 能力面回传 | 前端注册的 panel types 随该会话的 ws 订阅报给宿主：`conversationKey → { types, viewerCount, lastSeenAt }`（订阅即在场，短 TTL 容忍重连）；`show_panel` 的 `discover` 要求该会话键有在场观看者且报了该 type——在场只门控发现，不门控持久 |
 | 反向调工具 | 三级（下表）；账本落 tool 行并打 `call.panelCall: true`（与 `runCodeSubcall` 同构的开放标记）；结果回组件，不进模型上下文 |
 | 入口 | 宿主 RPC `panel/tool-call`（活壳枚举 / 盘上定位拉起照 `interaction/reply`）→ 壳 admin op `panel-call` |
+| 实现（cr-2120） | 工具 `show_panel({ type, props, title?, actions?, writes? })`（type 归一小写 ≤32；props JSON 往返；actions → writes 含 act）；discover = 非 inbound ∧ 会话键有在场观看端，execute 核该 type 在场（不在场不开卡、指路 show_form）；`panel:*` 的 replied → relayReply 消费（answer JSON 原样回显）、acted → 不消费；壳 `panel-call` 归属核验（本壳不持该卡 → not-found，宿主换壳——伪造 id 不落首壳）；L3 黑名单硬编码于 admin-frame；在场 TTL 150s（ac-panel / wire-format 同值）；**未做**：第三方 isolated iframe 桥、非 run 面板调用落账本 tool 行（现有 `recordContext` 无 tool 行 API）、L3 黑名单一致性测试 |
 
 反向调工具三级：
 
@@ -126,9 +127,15 @@
 | `packages/ac-panel/src/index.ts` | `show_form` 工具行：归一 / 开卡 / 即返；replied 监听；PromptSection 选型纪律 |
 | `packages/ac-client-ui-conversation/client/chat-core.ts` | pending 单列 + kind 路由 |
 | `packages/ac-client-ui-conversation/client/FormPanel.vue` | dock 卡（内置 entry `form`） |
-| `packages/ac-client-ui-panel/client/` | `tool-card:result-view#show_form` 固化卡（P3 后加 `panel:view`） |
-| `apps/shell/admin-frame.ts` | P3 `panel-call` op |
-| `packages/ac-permission-gate/src/index.ts` | P3 L2 决策序（`panelCall` 臂） |
+| `packages/ac-client-ui-panel/client/` | `tool-card:result-view#show_form` 固化卡；P3 `panel:view#checklist`（示例第一方面板：ChecklistPanel） |
+| `packages/ac-panel/src/presence.ts` | P3 在场登记表（`ctx.panelPresence`：会话键 → types/uses，TTL 150s）；`show_panel` 的 discover / execute 与 `panel-call` 的 uses 约束读它 |
+| `packages/ac-client-ui-conversation/client/panelViews.ts` | `panel:view` 席位解析面（declare public/elect；按 type 匹配贡献，`meta.def.{match,uses}`） |
+| `packages/ac-client-ui-conversation/client/PanelDock.vue` | 自定义面板 dock 卡（order 13）：有贡献渲染 `{ interaction, api }`；无贡献降级说明卡（可摘除性） |
+| `packages/ac-client-ui-conversation/client/panelPresence.ts` | 在场回报（激活即报 + 30s 重报；切会话同帧「旧键撤场 + 新键在场」；RPC 形 `panel/presence`） |
+| `packages/ac-wire-format/src/panel-presence.ts` | `panel/presence` 入站帧目录项 + 解析（宿主 ws 只分发 rpc/call——入站登记 = RPC） |
+| `packages/ac-host-webui/src/face-shell.ts` | RPC `panel/presence`（广播 admin `panel-presence` 到全部活壳）/ `panel/tool-call`（壳寻址：盘上归属优先 → 活壳枚举，not-found 换壳） |
+| `apps/shell/admin-frame.ts` | P3 `panel-presence` / `panel-call` op（归属核验 not-found → L3 机制载体拒 → uses 白名单 → `tools.execute({ panelCall: true })`） |
+| `packages/ac-permission-gate/src/index.ts` | P3 L2 决策序（`panelCall` 臂：ask 不读设置链、不吃 run 批准缓存） |
 
 ## 六、分期与验证目标
 
@@ -150,5 +157,9 @@
 | 2026-12-27 | P2-b 写口由 kind 在 open 时声明（`writes`），缺省只许 reply | ask / approval / 单轮 form 语义零变化；存量记录无 `events` 即不补写——零迁移 |
 | 2026-12-27 | act 回投走 `relayReply` 但不消费（`consume:false`） | 动作不是作答：记录须保持 pending 供用户继续填；answered 悬置会让 boot 重放面重投同一通知 |
 | 2026-12-27 | update 走 JSON Patch 而非整份 payload 替换 | 事件流可重放、补丁不可应用时落盘前拒绝（投影不变）；路径省略 `/form` 前缀也认——模型少踩一层 |
+| 2026-12-27 | P3 在场回报走 RPC 形 `panel/presence`（rpc/call，不等回执） | 宿主 ws 入站只分发 rpc/call，裸帧静默丢弃；RPC 面 30s 去重窗 → requestId 每拍新铸；在场是周期重报的软态，丢一拍下一拍补齐 |
+| 2026-12-27 | 壳 `panel-call` 先核归属（本壳持该 `panel:<type>` 卡）再执行，否则 not-found | 宿主枚举面协议：没有归属核验，伪造 id 会落到枚举序首壳执行；反向调用的身份根是「本壳持有这张卡」 |
+| 2026-12-27 | L3 机制载体在壳 admin op 黑名单拒绝，不靠门 | 门只看 risk / needPermission；run_code / spawn_subagent 等的语义是「模型级动作」，组件越权面应在入口就断——组件发 followUp 走正常门 |
+| 2026-12-27 | 壳 admin 未登记 op fail-loud；`panel/tool-call` 盘上无归属不枚举直接 not-found | 运行时实测：伪造 id 退回活壳枚举，上一代壳对未知 op 落到「todo 清单」兜底被当命中——换代窗口里错答比不应答更坏；open 是 write-ahead，可操作的卡必已落盘，无归属即无此卡 |
 | 2026-12-27 | 反向调工具三级放开 | 业界放开的是「组件调自己域的数据工具」；模型级动作经 followUp 保留模型判断与正常权限门 |
 | 2026-12-27 | 能力面按会话在场回传 | 面板只在有人看时才有意义；无人会话回落 durable 的 ask / form |

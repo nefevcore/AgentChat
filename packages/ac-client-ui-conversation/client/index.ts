@@ -37,6 +37,8 @@ const SystemPromptPanelHostAsync = defineAsyncComponent(() => import('./SystemPr
 const FileEditsPanelHostAsync = defineAsyncComponent(() => import('./FileEditsPanelHost.vue'));
 // 设置「默认会话设置」节宿主（settings:section 出厂贡献 order 12；异步同上）
 const SessionDefaultsSectionAsync = defineAsyncComponent(() => import('./SessionDefaultsSection.vue'));
+// 自定义面板 dock 卡（conversation:dock-widget 出厂贡献 order 13；异步同上）
+const PanelDockAsync = defineAsyncComponent(() => import('./PanelDock.vue'));
 
 // ------------------------------------------------------------
 // message:final-view 契约词表（SLOT_KEY/MessageViewDef 单源住
@@ -55,6 +57,8 @@ const BUILTIN_MESSAGE_VIEWS: MessageViewDef[] = [
 ];
 
 import { INJECT_VIEW_SLOT, bindInjectCardViews } from './injectCardViews.ts';
+import { PANEL_VIEW_SLOT, bindPanelViews, panelViewTypes } from './panelViews.ts';
+import { createPanelPresence, presenceKeyOfDialog } from './panelPresence.ts';
 
 // ------------------------------------------------------------
 // SlotMap 类型化声明：composer 上方任务追踪 dock 卡列席位
@@ -111,6 +115,10 @@ declare module 'ac-client-slots' {
      *  专用卡（如 ac-client-ui-ask 注册的 durable-interaction）。未命中回落
      *  通用 ContextInjectCard）。 */
     'inject-card:view': { kind: 'list'; elect: true };
+    /** 自定义组件面板视图（keyed by panel type——durable kind panel:<type> 切片；
+     *  域行按 show_panel 的 type 注册组件 props { interaction, api }；未命中
+     *  PanelDock 回落降级说明卡。账本同时是 panel/presence 在场回报的 types 源） */
+    'panel:view': { kind: 'list'; elect: true };
   }
 }
 
@@ -217,13 +225,28 @@ export const conversationClientPlugin = clientPlugin({
   inject: ['slots', 'rpc'],
   async apply(ctx: ClientContext) {
     await ctx.plugin(ConversationService);
+    // 面板在场回报（cr-2120 P3）：活跃分区 → 会话键（single = sid / 直答 = 对桶
+    // 键），types = panel:view 账本；激活期间周期重报、切走 / 账本清空发空 types
+    // 撤场。随本行 fiber 回收（effect 返回停表函数）；宿主 show_panel 的 discover
+    // 据此对无观看者的会话关门
+    // sessions 由本 apply 内的 ConversationService 提供——插件自身不 inject 自己
+    // 提供的服务（会死等），活跃分区经 ctx.get 取用（use-time 软取，与 groups /
+    // singleBoard 探测同款；服务未就绪的窗口 = null 不报）
+    ctx.effect(() => createPanelPresence({
+      rpc: (ctx as ClientContext).rpc,
+      keyOf: () => {
+        const svc = ctx.get('sessions') as unknown as ConversationService | undefined;
+        return svc ? presenceKeyOfDialog(svc.feed.activeDialogId.value) : null;
+      },
+      typesOf: panelViewTypes,
+    }));
     // 任务追踪 dock 卡列席位声明（ComposerDock 渲染 outlet；todo 卡由
     // ac-todo 行 client 贡献、goal 条为宿主内置。三态契约见 SlotMap 声明）
     ctx.slots.declare({
       key: 'conversation:dock-widget',
       kind: 'list',
       scope: 'session',
-      description: 'composer 上方任务追踪 dock 卡列（order 序：状态(5) → 决策(10) → 表单(12) → 审批(20) → 排队(30) → 任务(40) → 目标(50)；store 座位实例轴 scope=session）',
+      description: 'composer 上方任务追踪 dock 卡列（order 序：状态(5) → 决策(10) → 表单(12) → 面板(13) → 审批(20) → 排队(30) → 任务(40) → 目标(50)；store 座位实例轴 scope=session）',
       ownerProps: {
         // 刷新时机契约：贡献卡自理数据——会话切换 + tool/result ·
         // run/settled 事件模式
@@ -254,6 +277,17 @@ export const conversationClientPlugin = clientPlugin({
       description: '注入卡专用视图（keyed by kind——注入行 UI 决策词；未命中回落通用 ContextInjectCard）',
     });
     bindInjectCardViews();
+    // 自定义面板视图席位（cr-2120 P3：keyed by panel type——域行按 show_panel 的
+    // type 注册组件，PanelDock 选举渲染；未命中回落降级说明卡。公开席位：第三方
+    // 面板行可贡献）
+    ctx.slots.declare({
+      key: PANEL_VIEW_SLOT,
+      kind: 'list',
+      elect: true,
+      public: true,
+      description: '自定义组件面板视图（keyed by panel type——durable kind panel:<type> 切片；贡献组件 props { interaction, api }〔api = reply / act / callTool / followUp 窄化桥〕，未命中回落 PanelDock 降级说明卡；账本同时是 panel/presence 在场回报的 types 源）',
+    });
+    bindPanelViews();
     // 会话头动作区席位（头部按钮族域行贡献化。ownerProps = { form, agentId,
     // conversationId, single }——贡献按形态自取自gate；三态契约同 dock：
     // null/空 = 不渲染）
@@ -319,6 +353,14 @@ export const conversationClientPlugin = clientPlugin({
       id: 'form',
       component: defineAsyncComponent(() => import('./FormPanel.vue')),
       order: 12,
+    });
+    // 自定义面板 dock 卡（show_panel 开的 panel:<type> 卡；order 13 = 表单卡之后、
+    // 审批卡之前——待办行动卡族；视图经 panel:view 席位选举，无贡献降级说明卡；
+    // 数据面 = chat-core panels 路由 + 窄化桥 panelApi）
+    ctx.slots.register('conversation:dock-widget', {
+      id: 'panel',
+      component: PanelDockAsync,
+      order: 13,
     });
     // 提权审批 dock 卡（access-tier 的消费面：base+有人桶的询问提权
     // 审批——批准 = 本次按 full-access 执行；order 20 = 决策卡之后）

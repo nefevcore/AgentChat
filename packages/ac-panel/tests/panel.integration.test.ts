@@ -9,6 +9,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as diRow from 'ac-durable-interaction';
 import * as panelRow from '../src/index.ts';
+import type { PanelPresenceService } from '../src/presence.ts';
 
 type Delivery = { agentId: string; message: string; options: Record<string, unknown> | undefined };
 type ExecRes = { ok: boolean; output: any; error?: string };
@@ -55,7 +56,7 @@ async function boot(opts: { deliveries?: Delivery[]; recordContextCalls?: unknow
     fibers.push(fiber);
   }
   for (let i = 0; i < 1000; i++) {
-    if ((ctx as any).durableInteraction && (ctx as any).tools?.has('show_form')) break;
+    if ((ctx as any).durableInteraction && (ctx as any).tools?.has('show_form') && ctx.get('panelPresence', false) !== undefined) break;
     await new Promise((r) => setTimeout(r, 1));
   }
   booted.push({ fibers });
@@ -303,5 +304,92 @@ describe('多轮（cr-2119）：actions / writes + act 回投（不消费）+ up
     const forb = await exec(ctx, { name: 'update_form', args: { interaction_id: r2.output.interaction_id, patch: [{ op: 'replace', path: '/title', value: 'z' }] }, agentId: 'noUpd', conversationId: 'noUpd' });
     expect(forb.ok).toBe(false);
     expect(forb.error).toContain('writes 未含 update');
+  });
+});
+
+describe('P3 show_panel（cr-2120）：在场门控发现 / 开卡 / 回投', () => {
+  const presence = (ctx: Context) => ctx.get('panelPresence', false) as PanelPresenceService;
+
+  it('type 归一（小写）；非词表 / 超长 → 错误不开卡；props 缺省 {}、JSON 往返、非对象拒；kind panel:<type>', async () => {
+    const ctx = await boot();
+    presence(ctx).apply({ agentId: 'p3', conversationId: 'p3', types: [{ type: 'Chart' }] });
+    const r = await exec(ctx, { name: 'show_panel', args: { type: 'CHART', props: { when: new Date(0) } }, agentId: 'p3', conversationId: 'p3', toolCallId: 'tc-1' });
+    expect(r.ok).toBe(true);
+    expect(r.output).toMatchObject({ status: 'awaiting_user', interaction_id: expect.any(String), panel: { type: 'chart', title: 'chart' } });
+    const rec = ctx.durableInteraction.listOpen({ key: 'p3' })[0]!;
+    expect(rec).toMatchObject({ kind: 'panel:chart', owner: 'p3', correlationId: 'tc-1', payload: { type: 'chart', title: 'chart', props: { when: '1970-01-01T00:00:00.000Z' } } });
+    expect(rec.writes).toBeUndefined(); // 无 actions → P1 语义：不声明写口
+    const bad1 = await exec(ctx, { name: 'show_panel', args: { type: 'chart.v2' }, agentId: 'p3', conversationId: 'p3' });
+    expect(bad1.ok).toBe(false);
+    expect(bad1.error).toContain('type 无效');
+    const bad2 = await exec(ctx, { name: 'show_panel', args: { type: 'x'.repeat(33) }, agentId: 'p3', conversationId: 'p3' });
+    expect(bad2.ok).toBe(false);
+    expect(bad2.error).toContain('type 无效');
+    const bad3 = await exec(ctx, { name: 'show_panel', args: { type: 'chart', props: [1, 2] }, agentId: 'p3', conversationId: 'p3' });
+    expect(bad3.ok).toBe(false);
+    expect(bad3.error).toContain('props 须为 JSON 对象');
+    expect(ctx.durableInteraction.listOpen({ key: 'p3' })).toHaveLength(1);
+  });
+
+  it('在场门控：无观看端 → discover 不可见 + execute 拒（指路 show_form）；报了别的 type discover 仍可见但 execute 拒；离场 / TTL 过期即不在场', async () => {
+    const ctx = await boot();
+    const def = ctx.tools.get('show_panel')!;
+    expect(def.requiresInteraction).toBe(true);
+    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(false); // 无人在线
+    presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [{ type: 'other' }] });
+    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(true); // 在场只判「有人在线且有面板能力」
+    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3', sessionOrigin: 'inbound' })).toBe(false);
+    const r = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-p3' });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('面板类型 chart 在当前会话无观看端');
+    expect(r.error).toContain('show_form / ask_questions');
+    expect(ctx.durableInteraction.listOpen({ key: 'c-p3' })).toHaveLength(0);
+    // 离场（types 空）与 TTL 过期两路都不在场
+    presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [] });
+    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(false);
+    presence(ctx).apply({ agentId: 'a', conversationId: 'c-ttl', types: [{ type: 'chart' }], ttlMs: 15 });
+    expect(presence(ctx).lookup('c-ttl', 'chart')).toEqual({ type: 'chart' });
+    await new Promise((res) => setTimeout(res, 25));
+    expect(presence(ctx).present('c-ttl')).toBe(false);
+    expect(presence(ctx).lookup('c-ttl', 'chart')).toBeUndefined();
+    // 缺会话上下文
+    const noc = await exec(ctx, { name: 'show_panel', args: { type: 'chart' } });
+    expect(noc.ok).toBe(false);
+    expect(noc.error).toContain('缺少会话上下文');
+  });
+
+  it('提交回投：acted 不消费（动作钮文案按 actions 解析）；replied 认领 panel:* → late-reply 原样回显 JSON + display，消费', async () => {
+    const deliveries: Delivery[] = [];
+    const ctx = await boot({ deliveries });
+    presence(ctx).apply({ agentId: 'bot', conversationId: 'conv-p3', types: [{ type: 'chart', uses: ['read'] }] });
+    const r = await exec(ctx, { name: 'show_panel', args: { type: 'chart', title: '销量图', actions: ['换月'] }, agentId: 'bot', conversationId: 'conv-p3' });
+    const id = r.output.interaction_id as string;
+    expect(r.output.writes).toEqual(['act']); // 有 actions 自动含 act
+    expect(presence(ctx).lookup('conv-p3', 'chart')).toEqual({ type: 'chart', uses: ['read'] }); // uses 供 panel-call 约束
+    ctx.durableInteraction.act(id, { action: { key: '换月' }, actionId: 'k1' });
+    await new Promise((res) => setTimeout(res, 50));
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]!.message).toContain('用户在你发起的面板「销量图」');
+    expect(deliveries[0]!.message).toContain('点了动作钮「换月」');
+    expect(deliveries[0]!.message).toContain('面板仍开着');
+    expect(deliveries[0]!.options!.display).toMatchObject({ injectSource: 'durable-interaction', label: '用户动作：换月', payload: { interactionId: id, rev: 2 } });
+    expect(ctx.durableInteraction.get(id)!.state).toBe('pending');
+    ctx.durableInteraction.reply(id, { range: '2026-Q4', series: [1, 2] });
+    await new Promise((res) => setTimeout(res, 50));
+    expect(deliveries).toHaveLength(2);
+    expect(deliveries[1]!.message).toBe(`[系统通知] 你发起的面板「销量图」（interaction ${id}）用户已提交：{"range":"2026-Q4","series":[1,2]}\n请基于以上内容继续`);
+    expect(deliveries[1]!.options).toMatchObject({ origin: 'interaction', conversationId: 'conv-p3' });
+    expect(deliveries[1]!.options!.display).toEqual({ injectSource: 'durable-interaction', label: '用户已提交面板', payload: { interactionId: id, panel: { type: 'chart' }, answer: { range: '2026-Q4', series: [1, 2] } } });
+    expect(ctx.durableInteraction.get(id)).toMatchObject({ state: 'closed', closedReason: 'consumed' });
+  });
+
+  it('GUIDELINES_PANEL 段：面内有 show_panel 时增选型段（只渲染 / 数据先取 / 模型级动作走 followUp）', async () => {
+    const ctx = await boot();
+    const view = ctx.agentLoop.sectionsView({ model: 'm', tools: ['show_form', 'show_panel'], agent: 'bot', conversationId: 'c1', messages: [] });
+    const s = view.find((v) => v.name === 'GUIDELINES_PANEL')!;
+    expect(s.owner).toBe('ac-panel');
+    expect(s.text).toContain('有域面板 type');
+    expect(s.text).toContain('数据先用其他工具取好');
+    expect(s.text).toContain('followUp');
   });
 });

@@ -2,7 +2,9 @@
 // rpc-wire.ts —— 浏览器 rpcWire 真面（wireRpc 单例语义）
 //
 // rpc-host.ts 的 RpcWire 注入面的浏览器实现：
-//   · 单 WS 通道 /ws：rpc/call + requestId 相关性 + 超时；
+//   · 单 WS 通道 /ws：rpc/call + requestId 相关性 + 超时；notify 单向上行
+//     （线形仍是 rpc/call——宿主入站只分发该型；cr-2120 panel/presence 在场回报，
+//     不等回执、断线静默）；
 //   · 事件帧解包直转（批帧 llm/delta-batch 展开为逐帧 llm/delta——
 //     feed-core 消费面）；
 //   · 断线重连（退避 2s→30s + healthz 探测快路，onOpen 通知）；
@@ -119,6 +121,22 @@ class WireRpcClient {
 
   connected(): boolean {
     return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  /**
+   * 单向上行（无应答语义：panel/presence 在场回报等）。线形仍是 rpc/call——宿主
+   * ws 入站只分发 type:'rpc/call'，其他帧静默丢弃（cr-2120 契约修正）：method =
+   * 帧名、params = { args }。requestId 每拍新铸（宿主 method+requestId 有 30s
+   * 去重窗，同 id 重放会被吞）但**不登记 pending**——回执的 requestId 无人认领，
+   * 由结果路由静默丢弃。不等连接、不入重连队列、不重试：未连接即静默丢弃
+   * （在场是周期重报的软态，丢一拍由下一拍补齐，宿主侧短 TTL 容忍）；需要可靠
+   * 送达的上行一律走 call 的等连接 + 超时语义。
+   */
+  notify(type: string, args: unknown[]): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const requestId = 'n-' + (++this.seq) + '-' + Date.now().toString(36);
+    ws.send(JSON.stringify({ type: RPC_CALL, data: { method: type, requestId, params: { args } } }));
   }
 
   private socket(): Promise<WebSocket> {

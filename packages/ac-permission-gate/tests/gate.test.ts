@@ -1273,3 +1273,92 @@ describe('ENV_APPROVAL 段（环境事实段）', () => {
     expect(text).toContain('[工作目录]'); // pwsh ∈ 受沙箱约束面 → 路径轴事实
   });
 });
+
+describe('panelCall 臂（cr-2120 L2：面板组件发起的写面调用恒过人）', () => {
+  /** 面板发起的调用（宿主 panel-call → tools.execute 带 panelCall 三元组）：自动应答本组的卡 */
+  async function panelRun(ctx: Context, opts: { runId?: string; panelCall?: boolean } = {}, answer: unknown = { approved: true, scope: 'call' }) {
+    const p = ctx.tools.execute({
+      name: 'panel-asker', args: { q: 1 }, conversationId: 'user~probe', ...(opts.runId !== undefined ? { runId: opts.runId } : {}),
+      ...(opts.panelCall === false ? {} : { panelCall: true, panelType: 'board', panelInteraction: 'dur-1' }),
+    });
+    for (let i = 0; i < 100; i++) {
+      if (ctx.durableInteraction.listOpen({ kind: 'approval' }).length > 0) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const open = ctx.durableInteraction.listOpen({ kind: 'approval' });
+    const card = open.find((r) => (r.payload as { panel?: unknown } | null)?.panel !== undefined) ?? open.at(-1);
+    if (card !== undefined) ctx.durableInteraction.reply(card.id, answer as diRow.JsonValue);
+    return { result: await p, card };
+  }
+
+  it('会话键 allow-full 对组件不生效：仍弹卡；卡载荷带 panel 归因与来源 need；批准注 full-access', async () => {
+    const accesses: unknown[] = [];
+    const { ctx } = await boot({ convSettings: { 'user~probe': { approval: 'allow-full' } } });
+    const f = ctx.plugin({ name: 'ac-test-panel-asker', inject: ['tools'], apply(c: Context) {
+      c.tools.register({ name: 'panel-asker', risk: () => 'ask', execute: (_a, call) => { accesses.push(call.access); return { ok: true }; } });
+    } });
+    await f; booted.at(-1)!.fibers.push(f);
+    const { result, card } = await panelRun(ctx);
+    expect(result.ok).toBe(true);
+    expect(accesses).toEqual(['full-access']); // 人审批 = 单次按 full（与模型弹卡同权）
+    expect(card?.payload).toMatchObject({ tool: 'panel-asker', args: { q: 1 }, panel: { interaction: 'dur-1', type: 'board' } });
+    expect((card?.payload as { need: string }).need).toContain('面板组件「board」发起的调用');
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(1);
+  });
+
+  it('Agent 层 / 全局层 allow 同样不生效（不读设置链）；拒绝 → veto 文案点明「面板发起的调用」', async () => {
+    const { ctx } = await boot({
+      globalConfig: { settings: { 'permission-gate': { onAsk: 'allow' } } },
+      agentSettings: { 'permission-gate': { onAsk: 'allow' } } },
+    );
+    const probe = await reg(ctx, { name: 'panel-asker', risk: () => 'ask' });
+    const { result } = await panelRun(ctx, {}, false);
+    expect(result.ok).toBe(false);
+    expect(probe.executed).toBe(0);
+    expect(String(result.error)).toContain('面板发起的调用');
+    expect(String(result.error)).toContain('未获批准');
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(1); // 弹了卡（设置链 allow 未放行）
+  });
+
+  it('run 级缓存两头不吃：模型批准 scope=run 后同 runId 的面板调用仍弹卡；面板批准也不进缓存', async () => {
+    const { ctx } = await boot();
+    await reg(ctx, { name: 'panel-asker', risk: () => 'ask' });
+    // 模型调用：批准 scope=run → runApproved 缓存
+    const r1 = await runWithReply(ctx, { name: 'panel-asker', args: { q: 1 }, conversationId: 'user~probe', runId: 'run-1' }, { approved: true, scope: 'run' });
+    expect(r1.ok).toBe(true);
+    // 同 runId 的面板调用：缓存不吃——再弹卡（批准 scope=run 也不该进缓存）
+    const { card } = await panelRun(ctx, { runId: 'run-1' }, { approved: true, scope: 'run' });
+    expect(card).toBeDefined();
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(2);
+    // 清掉模型的 run 缓存后，面板批准过的 runId 不构成免问：模型调用仍弹卡
+    await (ctx as any).waterfall('loop/before-run', {}, async () => ({}));
+    const r3 = await runWithReply(ctx, { name: 'panel-asker', args: { q: 1 }, conversationId: 'user~probe', runId: 'run-1' });
+    expect(r3.ok).toBe(true);
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(3);
+  });
+
+  it('无人桶：照 fail-closed；Agent 层 allow 不解锁；文案带「面板发起的调用」与 followUp 指路', async () => {
+    const { ctx } = await boot({ agentSettings: { 'permission-gate': { onAsk: 'allow' } } });
+    const probe = await reg(ctx, { name: 'panel-asker', risk: () => 'ask' });
+    const r = await ctx.tools.execute({ name: 'panel-asker', args: {}, conversationId: 'alice~alice', agentId: 'alice', panelCall: true, panelType: 'board' });
+    expect(r.ok).toBe(false);
+    expect(probe.executed).toBe(0);
+    expect(String(r.error)).toContain('面板发起的调用');
+    expect(String(r.error)).toContain('改发 followUp');
+    expect(String(r.error)).not.toContain('可解锁');
+    expect(ctx.durableInteraction.listOpen({ kind: 'approval' })).toHaveLength(0);
+  });
+
+  it('deny / allow 自评照旧：risk deny 拒、risk allow 直通（无卡）——panelCall 只改 ask 分支', async () => {
+    const { ctx } = await boot();
+    const denied = await reg(ctx, { name: 'panel-deny', risk: () => 'deny' });
+    const r1 = await ctx.tools.execute({ name: 'panel-deny', args: {}, conversationId: 'user~probe', panelCall: true, panelType: 'board' });
+    expect(r1.ok).toBe(false);
+    expect(denied.executed).toBe(0);
+    const passed = await reg(ctx, { name: 'panel-allow', risk: () => 'allow' });
+    const r2 = await ctx.tools.execute({ name: 'panel-allow', args: {}, conversationId: 'user~probe', panelCall: true, panelType: 'board' });
+    expect(r2.ok).toBe(true);
+    expect(passed.executed).toBe(1);
+    expect(ctx.durableInteraction.list({ kind: 'approval' })).toHaveLength(0);
+  });
+});

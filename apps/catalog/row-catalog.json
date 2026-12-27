@@ -518,7 +518,7 @@
       "id": "panel",
       "tree": "shell",
       "zone": "capability",
-      "description": "交互式面板（show_form 表单卡；作答 = user 端点消息）",
+      "description": "交互式面板（show_form 表单卡 / update_form 多轮 / show_panel 自定义面板；作答 = user 端点消息）",
       "requires": [
         "tools",
         "durable-interaction"

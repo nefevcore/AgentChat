@@ -20,6 +20,9 @@
 //       → 批准（call/run）→ 变异 call.access='full-access' 放行（弹卡 payload 含完整命令 =
 //       知情授权）/ 拒绝·超时 → 拒 / run 中止（等待面与 call.signal 竞速）→ 卡片留存 + 拒。
 // run 级批准缓存：Map<runId>，loop/before-run 清（批准一次本轮 ask 全免）。
+// 面板反向调用臂（cr-2120，call.panelCall——组件经 api.callTool 发起）：ask 恒弹卡
+//   ——不读设置链（s 恒 'ask'：会话 / Agent / 全局层 allow 对组件不生效，设计
+//   interactive-panel I6）、不吃 run 缓存、面板批准不进缓存；deny / allow 自评照旧。
 // 门缺席 = dontAsk 化（沙箱边界轴照拦——workdir / 命令级扫描在工具内）。
 // ============================================================
 import type { Context } from '@agentchat/cordis';
@@ -240,7 +243,10 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       payload: {
         tool: call.name,
         args: call.args ?? {},
-        need: approvalNeedText(call.name, call.args ?? {}),
+        // 面板发起的调用（cr-2120）：need 段点名来源——人要知道批准的是组件的请求，不是模型的
+        need: (call.panelCall === true ? `面板组件「${call.panelType ?? '?'}」发起的调用——` : '') + approvalNeedText(call.name, call.args ?? {}),
+        // 来源面板归因（interaction / type）：审批卡与账本可追溯
+        ...(call.panelCall === true ? { panel: { interaction: call.panelInteraction, type: call.panelType } } : {}),
         // 仅未确证可达档挂 noReply deadline（确证可达无期限等用户）
         ...(reachOf(call) === 'unconfirmed' ? { noReply: true, noReplyDeadlineMs: Date.now() + NO_REPLY_TIMEOUT_MS } : {}),
         // 检查点标记——同一步的多个审批调用同组（step = 归组键），stop 后卡片
@@ -460,7 +466,15 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     }
     // 决策序 5：ask → 设置链先行（预授权在无人桶同样生效——问不出的
     // 问题不问：无人桶只压「要弹卡」这一格）
-    const s = onAskOf(call);
+    // 面板反向调用臂（cr-2120）：组件发起的写面调用恒过人——不读设置链（s 恒
+    // 'ask'，会话 / Agent / 全局层 allow 对组件不生效，I6）、不吃 run 级缓存
+    //（缓存兑现的是「模型本轮已获批」，不是给人的面板的授权）；deny / allow 自评照旧。
+    const panelCall = call.panelCall === true;
+    const s: { value: OnAsk; layer: string; strength?: AllowStrength } = panelCall
+      ? { value: 'ask', layer: '面板发起的调用（组件恒弹卡，不读设置链）' }
+      : onAskOf(call);
+    // veto 文案前缀：面板发起的调用被拒时点明来源（组件据错误文本决定 followUp 还是放弃）
+    const who = panelCall ? '面板发起的调用：' : '';
     // 设置链 allow = 预授权通过（免弹卡）。注入 sandbox-access 而非
     // full-access（知情通过才 full：预授权放行的是「类别的执行」，运营者
     // 没看过具体命令——命令扫描/写白名单/readDeny 照拦。否则会出现倒挂：
@@ -484,6 +498,10 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // fail-closed 拒（判定在设置链后——预授权层 allow 已放行）。任务 / 判定会话里
     // 运营者刚说话（source=user）视为可达。
     if (reachOf(call) === 'none') {
+      // 面板臂无「设置解锁」指引：任何层的 allow 对组件都不生效——可达的人是唯一出路
+      if (panelCall) {
+        return veto(execution, `${who}工具 ${call.name} 需要审批，但本会话无人类参与（机制/Agent 间/群会话）——面板组件的写面调用恒过人，设置链 allow 对其不生效（裁决层：${s.layer}=ask），fail-closed 拒绝；无人类观看端时组件不应发起写面调用，改发 followUp。`);
+      }
       // 解锁指引按裁决臂分叉——同壳子任务臂只认 spawn 时
       // 固化的发起会话 approval 快照，不读 Agent / 全局层（「任一层设 allow
       // 可解锁」对它是假话：运营者改了也无效，Agent 据此盲等）；标准链臂
@@ -496,7 +514,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
     // s = ask：run 级缓存 → 审批卡
     // 缓存命中 = 本 run 已获人批准——与首批准同权注入 full-access（否则
     // base 档免问调用仍撞工具内沙箱墙，比首调用更严，违背「本轮全免」）
-    if (call.runId !== undefined && runApproved.has(call.runId)) {
+    if (!panelCall && call.runId !== undefined && runApproved.has(call.runId)) {
       // run 缓存命中 → sandbox-access（缓存兑现的是「本轮免再问」，
       // 后续命令与首条不同、人未逐条看过——边界检查照跑，与预授权同拍）
       execution.call = { ...call, access: 'sandbox-access' };
@@ -508,12 +526,13 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
       // 卡片仍待处理（stop 不关卡——审批点暂停，批准后自动续跑）。veto
       // 路径补发 after-execute→ 账本落显式「未执行」结果行，读侧
       // 不合成「结果未知」。
-      return veto(execution, `工具 ${call.name} 的审批等待期间 run 被中断（stop/中止）——工具未执行；审批卡仍待处理，批准后自动续跑。`);
+      return veto(execution, `${who}工具 ${call.name} 的审批等待期间 run 被中断（stop/中止）——工具未执行；审批卡仍待处理，批准后自动续跑。`);
     }
     if (!decision.approved) {
-      return veto(execution, `工具 ${call.name} 的审批请求未获批准（拒绝/超时）——操作已取消。`);
+      return veto(execution, `${who}工具 ${call.name} 的审批请求未获批准（拒绝/超时）——操作已取消。`);
     }
-    if (decision.scopeRun && call.runId !== undefined) runApproved.add(call.runId);
+    // 面板批准不进 run 缓存：缓存是模型 run 的「本轮已获批」，组件调用各次恒过人
+    if (!panelCall && decision.scopeRun && call.runId !== undefined) runApproved.add(call.runId);
     // 人审批 = 单次按 full 执行（ToolCall.access 合法来源第 3 处——契约
     // 承诺的审批注入位；否则 base 档审批通过后仍撞工具内沙箱墙）
     execution.call = { ...call, access: 'full-access' };

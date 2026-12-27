@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "交互式面板工具行（P1）：show_form 表单面板——durable-interaction kind=form，七字段类型 / 三态答案（submitted·declined·cancelled）/ inbound 会话不可见；作答回投经 relayReply",
+  "description": "交互式面板工具行：show_form 表单面板（P1：七字段类型 / 三态答案 / inbound 不可见）+ update_form 多轮改卡（P2-b：JSON Patch / 动作钮 acted 回投不消费）+ show_panel 自定义组件面板（P3：kind panel:<type>，在场观看端门控发现，前端 panel:view 席位渲染，反向调工具经 admin panel-call 三级门）；作答回投经 relayReply",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -15,7 +15,7 @@
     "rows": [
       {
         "id": "panel",
-        "description": "交互式面板（show_form 表单卡；作答 = user 端点消息）",
+        "description": "交互式面板（show_form 表单卡 / update_form 多轮 / show_panel 自定义面板；作答 = user 端点消息）",
         "requires": [
           "tools",
           "durable-interaction"

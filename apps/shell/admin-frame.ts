@@ -17,6 +17,7 @@ import type { Context } from '@agentchat/cordis';
 export type AdminOp =
   | 'goal-get' | 'goal-update' | 'goal-delete' | 'todo-get'
   | 'interaction-reply' | 'interaction-act' | 'interaction-list' | 'jobs-list' | 'jobs-kill' | 'session-archive' | 'subagents-stop' | 'subagents-list'
+  | 'panel-presence' | 'panel-call'
   | 'run-state' | 'queue-list' | 'queue-remove' | 'queue-steer'
   | 'tool-defs' | 'tools-catalog';
 
@@ -36,6 +37,32 @@ export interface AdminFrame {
   expectedRev?: number;
   /** interaction-list 的过滤（主线 DurableInteractionFilter 子集——state/key/owner） */
   filter?: { state?: 'pending' | 'answered' | 'closed'; key?: string; owner?: string };
+  /** panel-presence（P3 能力面回传）：该会话在场观看端注册的 panel types（空 = 离场）；uses = 该 type 允许反向调的工具白名单 */
+  types?: Array<{ type: string; uses?: string[] }>;
+  /** panel-presence 的在场 TTL（毫秒；缺省由登记表定 120s——短 TTL 容忍重连） */
+  ttlMs?: number;
+  /** panel-call（P3 反向调工具）：来源面板 type + 目标工具与参数（id = 来源 interaction id） */
+  panelType?: string;
+  name?: string;
+  args?: Record<string, unknown>;
+}
+
+/**
+ * panel-call 的 L3 黑名单（设计 §3.5 反向调工具三级）：机制载体与模型级动作
+ * 不对面板组件开直调——组件发 followUp 落 user 消息，Agent 自己调工具走正常门。
+ * 写文件 / 命令不在表内：它们走 L2（权限门 panelCall 臂恒弹卡）。
+ */
+const PANEL_CALL_FORBIDDEN: ReadonlySet<string> = new Set([
+  'run_code', 'invoke', 'submit', 'ask_questions', 'show_form', 'show_panel', 'update_form',
+  'spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent', 'define_executor', 'forget_executor',
+  'restart_shell', 'restart_host', 'install_plugin', 'unregister_plugin', 'register_plugin',
+  'timer', 'goal', 'todo',
+]);
+
+/** ctx.panelPresence 窄面（ac-panel 行的在场登记表；行缺席 = 软取 undefined） */
+interface PanelPresenceLike {
+  apply(frame: { agentId: string; conversationId?: string; types: Array<{ type: string; uses?: string[] }>; ttlMs?: number }): void;
+  lookup(key: string, panelType: string): { type: string; uses?: string[] } | undefined;
 }
 
 /** 桶键（会话级优先——与主线 goal/todo 服务同口径） */
@@ -91,6 +118,60 @@ export function handleAdminFrame(ctx: Context, frame: AdminFrame): unknown {
   if (frame.op === 'interaction-list') {
     const durable = requireService<{ list(filter?: { state?: 'pending' | 'answered' | 'closed'; key?: string; owner?: string }): unknown[] }>(ctx, 'durableInteraction', 'durableInteraction');
     return { interactions: durable.list(frame.filter) };
+  }
+  if (frame.op === 'panel-presence') {
+    // P3 能力面回传（cr-2120）：前端注册的 panel types 随会话 ws 订阅报给宿主，
+    // 宿主广播到全部活壳——壳按会话键存登记表（show_panel 的 discover / execute
+    // 与 panel-call 的 uses 约束读它）。行缺席（ac-panel 未装）= 静默忽略：没有读者。
+    const presence = ctx.get('panelPresence', false) as PanelPresenceLike | undefined;
+    presence?.apply({
+      agentId: frame.agentId,
+      ...(frame.conversationId !== undefined ? { conversationId: frame.conversationId } : {}),
+      types: Array.isArray(frame.types) ? frame.types : [],
+      ...(frame.ttlMs !== undefined ? { ttlMs: frame.ttlMs } : {}),
+    });
+    return { ok: true };
+  }
+  if (frame.op === 'panel-call') {
+    // P3 反向调工具（cr-2120）：面板组件 api.callTool → 宿主 RPC panel/tool-call
+    //（活壳枚举 / 盘上定位拉起照 interaction/reply）→ 本帧。三级门控的壳内半边：
+    // L3 机制载体 / 模型级动作不开直调；uses 约束 = 登记时该 type 声明的白名单
+    //（缺席 / 未声明不约束）；其余 L1 / L2 交 tools.execute——门视野外放行，
+    // 有 risk / needPermission 的交权限门（panelCall 臂：ask 恒弹卡）。
+    if (frame.id === undefined || frame.id === '') throw new Error('admin 帧缺 id（panel-call）');
+    if (typeof frame.panelType !== 'string' || frame.panelType === '') throw new Error('admin 帧缺 panelType（panel-call）');
+    if (typeof frame.name !== 'string' || frame.name === '') throw new Error('admin 帧缺 name（panel-call）');
+    // 归属核验（宿主枚举面协议）：本壳不持此交互 / 它不是该 type 的面板 →
+    // not-found，宿主据此换下一壳（与 interaction/reply 同协议）。没有这一步，
+    // 伪造的 id 会落到枚举序首个活壳执行——面板反向调用的身份根是「本壳持有
+    // 这张卡」，不是帧里自报的 agentId。
+    const durable = ctx.get('durableInteraction', false) as
+      | { get(id: string): { kind?: unknown; payload?: { type?: unknown } } | undefined }
+      | undefined;
+    const rec = durable?.get(frame.id);
+    if (durable === undefined || rec === undefined
+      || typeof rec.kind !== 'string' || !rec.kind.startsWith('panel:')
+      || rec.payload?.type !== frame.panelType) {
+      return { status: 'not-found' };
+    }
+    if (PANEL_CALL_FORBIDDEN.has(frame.name)) {
+      throw new Error(`工具 ${frame.name} 是机制载体 / 模型级动作，不对面板组件开直调——组件发 followUp（落 user 消息），由 Agent 自己调用`);
+    }
+    const presence = ctx.get('panelPresence', false) as PanelPresenceLike | undefined;
+    const uses = presence?.lookup(key, frame.panelType)?.uses;
+    if (uses !== undefined && !uses.includes(frame.name)) {
+      throw new Error(`工具 ${frame.name} 不在面板 ${frame.panelType} 登记的 uses 白名单内（${uses.join(', ')}）——组件只能调登记时声明的工具`);
+    }
+    const tools = requireService<{ execute(call: Record<string, unknown>): Promise<unknown> }>(ctx, 'tools', 'tools');
+    return tools.execute({
+      name: frame.name,
+      args: frame.args ?? {},
+      agentId: frame.agentId,
+      ...(frame.conversationId !== undefined && frame.conversationId !== '' ? { conversationId: frame.conversationId } : {}),
+      panelCall: true,
+      panelInteraction: frame.id,
+      panelType: frame.panelType,
+    });
   }
   if (frame.op === 'jobs-list') {
     const jobs = requireService<{ list(ownerAgentId?: string): unknown[] }>(ctx, 'jobs', 'jobs');
@@ -150,6 +231,14 @@ export function handleAdminFrame(ctx: Context, frame: AdminFrame): unknown {
     if (frame.op === 'queue-remove') return { removed: conversation.removeQueued(frame.id) };
     return conversation.steerQueued(frame.id).then((outcome) => ({ outcome }));
   }
-  const todos = requireService<{ list(agentId: string, key: string): unknown[] }>(ctx, 'todos', 'todos');
-  return { todos: todos.list(frame.agentId, key) };
+  // op 在类型层已被上面的分支穷尽，但运行时可能收到更新版宿主的新 op——按 string 再判一次
+  const op: string = frame.op;
+  if (op === 'todo-get') {
+    const todos = requireService<{ list(agentId: string, key: string): unknown[] }>(ctx, 'todos', 'todos');
+    return { todos: todos.list(frame.agentId, key) };
+  }
+  // 未登记的 op 必须 fail-loud：旧版壳对新 op 曾落到「todo 清单」兜底，宿主枚举面
+  // 会把这份无关回执当作命中（cr-2120 运行时实测：伪造 interaction id 的
+  // panel-call 被上一代壳以 { todos: [] } 应答）——换代窗口里错答比不应答更坏。
+  throw new Error('未知 admin op：' + op);
 }
