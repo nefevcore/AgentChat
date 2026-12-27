@@ -2140,4 +2140,6 @@
 - 【cr-2119 2026-12-27 feat(panel): P2-b 多轮交互——核写口泛化 open/update/act/reply/close 事件流投影 + rev + durable-interaction/updated|acted】
 - 【cr-2120 2026-12-27 feat(panel): P3 自定义组件面板——panel:view 席位 + 能力面按会话在场回传 + 反向调工具三级（读面直调 / 自有域写面恒弹卡 / 模型级动作走 followUp）+ isolated 桥】
 - 【cr-2121 2026-12-27 fix(fs-tools): read_image 注入即快照——附件 ref 指向内容寻址不可变副本（files/<agent>/_tmp/<sha1-12><ext>，与上传同形）；此前引用可变路径，源截图被测试脚本覆写即历史图片字节漂移：KV 前缀从该图起全断（会话 01a2b6ff 实测 8 步各丢 8~41 万 token 命中）且模型所见历史画面被事后改写】
+- 【cr-2122 2026-12-27 feat(gc): 数据根 GC 底座——ac-gc 宿主行：收集器注册面 + boot/定时运行 + 媒体附件引用扫描（agents/*/sessions 账本 + 归档 gz）+ files/*/_tmp 与 exports/inbound 孤儿回收（引用在场的快照永不回收）】
+- 【cr-2123 2026-12-27 fix(inbound): 入站图片转存改内容寻址不可变快照（files/<判定者>/_tmp，与上传 / read_image 同形）——退役 24h 保留期清理，历史图不再降级为文本占位；回收归 GC 底座按引用判】
 
