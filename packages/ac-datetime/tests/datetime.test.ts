@@ -276,14 +276,14 @@ describe('行为（before-run 注入链）', () => {
   });
 });
 
-describe('间隔注入（状态文件基准）', () => {
+describe('间隔注入（会话键基准）', () => {
   it('距上次回复 ≥1h → 时间信息行追加到信封尾', async () => {
     captured.length = 0;
     recorded.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
-    const stateFile = path.join(root, 'files', '__standard__', 'datetime', '.last-reply.json');
+    const stateFile = path.join(root, 'files', '__standard__', 'datetime', '.reply-anchor.json');
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify({ lastReplyAt: Date.now() - 2 * 60 * 60 * 1000 }), 'utf-8');
+    fs.writeFileSync(stateFile, JSON.stringify({ c4: Date.now() - 2 * 60 * 60 * 1000 }), 'utf-8');
     const ctx = new Context();
     await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
     await ctx.agentLoop.run({
@@ -306,7 +306,7 @@ describe('间隔注入（状态文件基准）', () => {
     const dir = path.join(root, 'files', '__standard__', 'datetime');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, '.hour-anchor.json'), JSON.stringify({ c7: thisHourKey() }), 'utf-8');
-    fs.writeFileSync(path.join(dir, '.last-reply.json'), JSON.stringify({ lastReplyAt: Date.now() - 3 * 60 * 60 * 1000 }), 'utf-8');
+    fs.writeFileSync(path.join(dir, '.reply-anchor.json'), JSON.stringify({ c7: Date.now() - 3 * 60 * 60 * 1000 }), 'utf-8');
     const ctx = new Context();
     await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
     await ctx.agentLoop.run({
@@ -321,9 +321,9 @@ describe('间隔注入（状态文件基准）', () => {
   it('距上次回复 <1h → 不注入时间信息行', async () => {
     captured.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
-    const stateFile = path.join(root, 'files', '__standard__', 'datetime', '.last-reply.json');
+    const stateFile = path.join(root, 'files', '__standard__', 'datetime', '.reply-anchor.json');
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify({ lastReplyAt: Date.now() - 5 * 60_000 }), 'utf-8');
+    fs.writeFileSync(stateFile, JSON.stringify({ c5: Date.now() - 5 * 60_000 }), 'utf-8');
     const ctx = new Context();
     await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
     await ctx.agentLoop.run({
@@ -336,17 +336,72 @@ describe('间隔注入（状态文件基准）', () => {
     expect(contents.some((c) => c.includes('距上次回复'))).toBe(false);
   });
 
-  it('after-run 记录最后回复时刻（状态文件）', async () => {
+  it('after-run 按会话键记录最后回复时刻；他会话键原样保留', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    const dir = path.join(root, 'files', '__standard__', 'datetime');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.reply-anchor.json'), JSON.stringify({ 'other-conv': 123456 }), 'utf-8');
     const ctx = new Context();
     await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
     await ctx.agentLoop.run({
       model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c6',
       messages: [{ role: 'user', content: 'hi' }],
     });
-    const stateFile = path.join(root, 'files', '__standard__', 'datetime', '.last-reply.json');
-    const raw = JSON.parse(fs.readFileSync(stateFile, 'utf-8')) as { lastReplyAt: number };
-    expect(raw.lastReplyAt).toBeGreaterThan(Date.now() - 60_000);
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, '.reply-anchor.json'), 'utf-8')) as Record<string, number>;
+    expect(raw['c6']).toBeGreaterThan(Date.now() - 60_000);
+    expect(raw['other-conv']).toBe(123456);
+  });
+
+  it('会话键隔离·误报向：他会话 2h 前回复、本会话无基准 → 纯时间行，不报「距上次回复」', async () => {
+    captured.length = 0;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    const dir = path.join(root, 'files', '__standard__', 'datetime');
+    fs.mkdirSync(dir, { recursive: true });
+    // per-agent 单值形态下的实拍串扰：他会话 03:55 回复 → 本会话 05:18 被告知「距上次回复已过 1 小时 23 分钟」
+    fs.writeFileSync(path.join(dir, '.reply-anchor.json'), JSON.stringify({ 'other-conv': Date.now() - 2 * 60 * 60 * 1000 }), 'utf-8');
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c-fresh',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    const contents = captured[0].messages.map((m) => String(m.content));
+    expect(contents.some((c) => c.includes('距上次回复'))).toBe(false);
+    expect(contents.filter((c) => c.includes('[当前时间]'))).toHaveLength(1); // 本小时首条 → 纯时间行
+  });
+
+  it('会话键隔离·漏注向：本会话 3h 前回复、他会话 1 分钟前回复 → 仍注 3 小时间隔', async () => {
+    captured.length = 0;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    const dir = path.join(root, 'files', '__standard__', 'datetime');
+    fs.mkdirSync(dir, { recursive: true });
+    // per-agent 取 max 形态下基准被他会话压成 1 分钟 → 本会话隔了 3h 却得不到重新定向信号
+    fs.writeFileSync(path.join(dir, '.reply-anchor.json'), JSON.stringify({ 'c-stale': Date.now() - 3 * 60 * 60 * 1000, 'other-conv': Date.now() - 60_000 }), 'utf-8');
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c-stale',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    const times = captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'));
+    expect(times).toHaveLength(1);
+    expect(String(times[0]?.content)).toMatch(/距上次回复已过 3 小时/);
+  });
+
+  it('旧 per-agent 单值 .last-reply.json 在场 → 不读不迁（串扰基准弃用），走纯时间行', async () => {
+    captured.length = 0;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-dt-'));
+    const dir = path.join(root, 'files', '__standard__', 'datetime');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.last-reply.json'), JSON.stringify({ lastReplyAt: Date.now() - 2 * 60 * 60 * 1000 }), 'utf-8');
+    const ctx = new Context();
+    await boot(ctx, [...standardRows(), sessionStubRow(), datetimeRow], { root });
+    await ctx.agentLoop.run({
+      model: 'mock-1', system: 'BASE', agent: '__standard__', conversationId: 'c-legacy',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    const contents = captured[0].messages.map((m) => String(m.content));
+    expect(contents.some((c) => c.includes('距上次回复'))).toBe(false);
   });
 });
 

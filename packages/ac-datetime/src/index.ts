@@ -3,12 +3,14 @@
 //
 // 时间信息一律走消息流，不进 system prompt（system 全静态，环境动态零 KV 失效）。
 // 每 run 至多一条时间行，单判定树（loop/before-run）：
-//   ① 距 agent 最后回复 ≥ 阈值（缺省 1h）→ 时间行 + 距上次回复间隔；
+//   ① 距本会话内 agent 最后回复 ≥ 阈值（缺省 1h）→ 时间行 + 距上次回复间隔；
 //   ② 否则同会话本小时首次 → 时间行；
 //   ③ 否则不注。
-// 间隔基准 = agent 最后回复时刻（非用户发送）：信封 LlmMessage 不带 timestamp
-// （fold 投影只留 role+content），基准在 loop/after-run 时点记入私有状态文件
-// files/<agentId>/datetime/.last-reply.json。
+// 间隔基准 = 本会话内 agent 最后回复时刻（非用户发送）：信封 LlmMessage 不带 timestamp
+// （fold 投影只留 role+content），基准在 loop/after-run 时点按会话键记入私有状态文件
+// files/<agentId>/datetime/.reply-anchor.json（cr-2110：按会话键隔离——「距上次回复」
+// 是本对话内的连续性信号，取他会话回复即串扰：他会话刚回复 → 本会话误报间隔，
+// 本会话隔久了 → 被他会话近期回复压成 <1h 漏注；旧 per-agent 单值 .last-reply.json 弃用）。
 // 时间行带 HH:MM，幂等粒度 = 小时桶而非自然日：带时刻后模型手里「当前时间」
 // 不刷新的上界是整个自然日，小时桶把它压回 1h 量级（与间隔分支同阶）。
 // 两分支同前缀、仅差间隔后缀，label 统一「时间信息」。
@@ -18,7 +20,6 @@
 // 时区按 owner 生效时区（settings〔timers〕.timezone，与定时触发同词汇）。
 // 落账归 loop 消费点统一发射（ac-ledger 订阅落账）——本行只声明注入。
 // ============================================================
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
 import type {} from 'ac-agent-loop'; // loop/* 事件类型增强（type-only）
@@ -81,7 +82,7 @@ export const extension: ExtensionMeta = {
   name: 'datetime',
   label: '时间注入',
   description:
-    '每 run 至多注入一条时间行：距 agent 最后回复 ≥1h 注时间行（日期+时刻+距上次回复间隔；基准由 loop/after-run 记入私有状态文件），否则同会话本小时首次注时间行（小时桶幂等；锚命中但回放读面无时间行〔压缩出清〕即重注）；无会话键不注入',
+    '每 run 至多注入一条时间行：距本会话内 agent 最后回复 ≥1h 注时间行（日期+时刻+距上次回复间隔；基准由 loop/after-run 按会话键记入私有状态文件，他会话回复不串扰），否则同会话本小时首次注时间行（小时桶幂等；锚命中但回放读面无时间行〔压缩出清〕即重注）；无会话键不注入',
   listeners: [
     { event: 'loop/before-run', role: '时间行注入', description: '间隔超阈值注时间行+间隔，否则本小时首条注时间行' },
     { event: 'loop/after-run', role: '最后回复时刻记录', description: 'run 收束记最后回复时刻（间隔注入基准）' },
@@ -91,40 +92,27 @@ export const extension: ExtensionMeta = {
 export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
   const dataRoot = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data');
 
-  // ---- 私有状态（per-agent；tmp+rename 原子写）----
-  // .last-reply.json：{ lastReplyAt }——间隔注入基准
+  // ---- 私有状态（per-agent×会话键；读写经 ac-core-utils anchor-map，tmp+rename 原子写）----
+  // .reply-anchor.json：{ <会话键>: <最后回复时刻 epoch ms> }——间隔注入基准（按会话键隔离）
   // .hour-anchor.json：{ <会话键>: <已锚定小时桶键> }——小时桶幂等（判「变没变」
   //   走本文件单源；判「模型手里还有没有」走回放读面：压缩边界 shadow 旧时间行
-  //   而锚不动，仅凭锚 = 压缩后本小时余下 run 全无时间行）。读写经
-  //   ac-core-utils anchor-map。
+  //   而锚不动，仅凭锚 = 压缩后本小时余下 run 全无时间行）。
   const stateDir = (agentId: string): string => path.join(dataRoot, 'files', agentId, 'datetime');
-  const readLastReply = (agentId: string): number | undefined => {
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(stateDir(agentId), '.last-reply.json'), 'utf-8')) as { lastReplyAt?: unknown };
-      return typeof raw.lastReplyAt === 'number' && raw.lastReplyAt > 0 ? raw.lastReplyAt : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-  const writeLastReply = (agentId: string, ts: number): void => {
-    try {
-      const file = path.join(stateDir(agentId), '.last-reply.json');
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ lastReplyAt: ts }), 'utf-8');
-      fs.renameSync(tmp, file);
-    } catch { /* fail-soft：写失败 → 下次 run 间隔判断退化（多注一次），无震荡 */ }
-  };
+  /** 回复时刻锚解析：正整数 epoch ms（0 / 负 / 非数 = 无锚） */
+  const parseEpochMs = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined);
+  const replyAnchorFile = (agentId: string): string => path.join(stateDir(agentId), '.reply-anchor.json');
+  const readLastReply = (agentId: string, convId: string): number | undefined => readAnchorMap(replyAnchorFile(agentId), convId, parseEpochMs);
+  // 写失败 fail-soft：下次 run 间隔判断退化（多注一次），无震荡
+  const writeLastReply = (agentId: string, convId: string, ts: number): void => writeAnchorMap(replyAnchorFile(agentId), convId, ts, parseEpochMs);
   const hourAnchorFile = (agentId: string): string => path.join(stateDir(agentId), '.hour-anchor.json');
 
-  // ---- after-run：记最后回复时刻（per-agent 单值——多会话取 max） ----
+  // ---- after-run：按会话键记最后回复时刻（同会话串行 → 时刻单调，直写） ----
   ctx.on('loop/after-run', (request, result) => {
     const agentId = request.agent;
-    if (agentId === undefined || request.conversationId === undefined) return;
+    const convId = request.conversationId;
+    if (agentId === undefined || convId === undefined) return;
     if (result.finish === 'error' || result.finish === 'interrupted') return; // 失败 run 不刷新基准
-    const cur = readLastReply(agentId);
-    const now = Date.now();
-    if (cur === undefined || now > cur) writeLastReply(agentId, now);
+    writeLastReply(agentId, convId, Date.now());
   }, { description: '记录最后回复时刻（datetime 间隔注入基准）' });
 
   // ---- before-run：时间行注入（注入面单写） ----
@@ -153,7 +141,7 @@ export function apply(ctx: Context, options: DatetimeRowOptions = {}) {
     // 注入面单写——消息进数组 + 消费点落账由 loop 统一承担，
     // 落位 = 首步相位行之前（模型消息序）。
     const hourKey = hourKeyOf(now, tz);
-    const lastReplyAt = readLastReply(agentId);
+    const lastReplyAt = readLastReply(agentId, convId);
     const elapsed = lastReplyAt === undefined ? undefined : now.getTime() - lastReplyAt;
     if (elapsed !== undefined && elapsed >= RESYNC_INTERVAL_MS) {
       call.inject({ role: 'user', content: timeInfoLine(now, tz, elapsed) }, { injectSource: 'datetime', label: '时间信息' });
