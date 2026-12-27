@@ -38,7 +38,7 @@ export const PTC_GUIDANCE = [
   '- 并行 / 串行：只读工具（read/glob/grep/web_search 等）可用 Promise.all 并行（上限 5）；写路径（write/edit/str_replace_editor）与命令（pwsh/bash）按提交序自动串行——代码里怎么排都安全，不必手动排队。',
   '- 工具用法按需披露：SDK 块常驻摘要 + 签名（参数名/类型/必填/枚举齐全）——常规工具按签名直接调；要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）先 tools.help(\'name\') 取全文（同步、不计子调用，可与其他调用同程序）；参数校验失败时错误自带该工具用法全文，按它改参即可。',
   '- 结论出口二选一，同一程序内不混用：① return——程序末尾一次合成压缩后的结论（读文件/搜索结果取摘要，不回传全文；超限会被截断），适合信息完备时一次给全；② console.log——沿途按序打印，程序无 return 值（undefined/null 均视为无值）时各行按序合成返回，适合边执行边给结论、失败时留下过程现场。console 是本环境唯一输出通道（直接写 process.stdout/stderr 不进结果）。',
-  '- 结果解包：子调用返回 { ok, output?, error? }——用 r.output?.xxx 取值，勿透传 {ok, output} 信封或整个结果对象；失败为 {ok:false, error}（无 output），取值链用 ?.，判成败看 ok。注入型工具（load_skill）返回值只有回执——程序内判定成功看 r.output?.status === "injected"，正文随后进上下文，不要把返回值当数据处理。',
+  '- 结果解包：子调用返回 { ok, output?, error? }——用 r.output?.xxx 取值，勿透传 {ok, output} 信封或整个结果对象；失败为 {ok:false, error}（无 output），取值链用 ?.，判成败看 ok。成功也可以无 output：提交类载体（session_digest 整理轮 / submit）的回执只有 { ok: true }——提交由宿主冒泡、程序拿不到 submit 键，判定成功看 r.ok；JSON.stringify(undefined) 返回 undefined，对 r.output ?? r.error 做 .slice 等字符串加工会炸，打印回执写 console.log(r.ok, r.error)。注入型工具（load_skill）返回值只有回执——程序内判定成功看 r.output?.status === "injected"，正文随后进上下文，不要把返回值当数据处理。',
   '- 程序体是可擦除 TS（不做类型检查）：类型标注可自由省略，访问属性直接写 r.output?.total，无需 as any；enum / 命名空间 / 类参数属性不可用；不允许 import。',
   '- 注释只写代码事实（为什么这样做 / 非显然边界），用 // 或 /* */——# 不是 TS 注释符（#x 是 class 私有字段语法，shell/Python 语感的 # 注释会导致校验失败）；思考过程（计划、猜测、备选分析）不写注释——结论经 return / console.log 回上下文，注释不是草稿纸。',
   '- 大段内容经 vars 传入（防擦除失败）：多行或含引号 / 反斜杠 / 反引号 / ${ 的大段内容（HTML、Markdown 正文、代码片段、JSON 文本）一律走 vars、代码里只写名字——这些字符是擦除失败源，程序越大失败率越高（≥8k 字符的程序约 1/4 失败）；edit 的 new_string / write 的 content 同理。单行无特殊字符的短串仍可内联。',

@@ -299,7 +299,7 @@ async function main(): Promise<void> {
     let msg = err instanceof Error ? err.message : String(err);
     // 错误带位置：运行时错误「程序第 N 行第 M 列」+ 源行
     msg += err instanceof Error ? frameOf(err, raw) : '';
-    msg += hintRuntime(err instanceof Error ? err.message : String(err));
+    msg += hintRuntime(err instanceof Error ? err.message : String(err), raw);
     if (err instanceof SyntaxError) {
       const hashAt = indexCodeHash(raw);
       if (hashAt !== undefined) msg += `——${HASH_HINT}（附近：${snippetAt(raw, hashAt)}）`;

@@ -35,13 +35,18 @@ export function hintSyntaxRecovery(code: string, msg = ''): string {
 }
 
 /**
- * 运行时错误的修复提示：本环境没有 log 函数（输出通道是 console.log）——
- * 沿用 log(...) 写法的程序报 ReferenceError，按错误消息特征定向指出正解；
- * 其余运行时错误无提示（返回空串）。
+ * 运行时错误的修复提示（按错误消息 + 程序体特征定向指出正解；对不上返回空串）：
+ * · 本环境没有 log 函数（输出通道是 console.log）——沿用 log(...) 写法报 ReferenceError；
+ * · cr-2111：对 undefined 取属性且程序调过提交类载体（session_digest / submit）——
+ *   其回执只有 { ok: true }（提交由宿主冒泡、程序拿不到 submit 键），r.output ?? r.error
+ *   为 undefined，JSON.stringify(undefined) 再 .slice 即炸；只在此组合下提示，不猜其他场景。
  */
-export function hintRuntime(msg: string): string {
+export function hintRuntime(msg: string, code = ''): string {
   if (/\blog is not defined\b/.test(msg)) {
     return '——本环境没有 log 函数：输出用 console.log(...)（命名数据也请避开 console）';
+  }
+  if (/Cannot read properties of undefined/.test(msg) && /\b(session_digest|submit)\(/.test(code)) {
+    return '——提交类载体（session_digest / submit）的回执只有 { ok: true }，没有 output 也没有 error：判定成功看 r.ok，不要对 r.output ?? r.error 做字符串加工（JSON.stringify(undefined) 返回 undefined，.slice 即炸）';
   }
   return '';
 }

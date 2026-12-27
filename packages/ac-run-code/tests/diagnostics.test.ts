@@ -2,6 +2,7 @@
 // ac-run-code 测试：错误归因纯函数
 // · frameOf：strip 帧格式（:行号 + ^ 指标）与 vm.compileFunction 运行时帧格式（文件名:行:列）
 // · hintSyntaxRecovery：源码特征 → 针对性嫌疑；无嫌疑时无「——常见嫌疑」前缀
+// · hintRuntime：错误消息 + 程序体特征 → 定向提示（cr-2111 提交类载体回执 { ok: true }）
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { compileFunction } from 'node:vm';
@@ -83,8 +84,18 @@ describe('hintRuntime', () => {
     expect(h).toContain('console.log');
     expect(h).toContain('没有 log 函数');
   });
-  it('其他运行时错误无提示', () => {
+  // cr-2111：session_digest 整理轮回执只有 { ok: true }——打印处 JSON.stringify(undefined).slice 即炸
+  it('undefined 取属性 + 程序调过提交类载体 → 指向 { ok: true } 回执', () => {
+    const code = 'const r = await tools.session_digest({ text });\nconsole.log(JSON.stringify(r.output ?? r.error).slice(0, 200));';
+    const h = hintRuntime("Cannot read properties of undefined (reading 'slice')", code);
+    expect(h).toContain('{ ok: true }');
+    expect(h).toContain('r.ok');
+    expect(h).toContain('JSON.stringify(undefined)');
+    expect(hintRuntime("Cannot read properties of undefined (reading 'x')", 'await tools.submit({ result: "a" });')).not.toBe('');
+  });
+  it('undefined 取属性但未调提交类载体 / 其他运行时错误 → 无提示（不猜）', () => {
     expect(hintRuntime('Cannot read properties of undefined')).toBe('');
-    expect(hintRuntime('x is not defined')).toBe('');
+    expect(hintRuntime("Cannot read properties of undefined (reading 'map')", 'const r = await tools.glob({ pattern: "**" });\nreturn r.output.paths.map(String);')).toBe('');
+    expect(hintRuntime('x is not defined', 'await tools.session_digest({ text });')).toBe('');
   });
 });
