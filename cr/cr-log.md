@@ -2128,4 +2128,15 @@
 - 【cr-2107 2026-12-27 feat(conversation): 视口控制器批 1——reading 态锚内核收编 prependAnchor，pinAcross 跨 DOM 前插统一三续拉路径与补挂上翻分支，TranscriptList 无裸 scrollTop 写】
 - 【cr-2108 2026-12-27 feat(conversation): 视口控制器批 2+4——跟随引擎归控制器（following 态底部哨兵），scrollTop 唯一写者，删三变量对账/塌缩豁免/回声分支（只留 lastWritten + 几何判据），useChatShell 并入；holdAcross 跨 DOM 变更按态分流（reading 锚 / following 贴底）】
 - 【cr-2109 2026-12-27 fix(conversation): reading 态常驻锚——自由滚动期间 content-visibility 占位翻转按内容坐标同帧校正；沉降窗统一盯条目容器（去同级 O(n) 观察）；跟随引擎停机判据放宽到 1px（非整数 DPR 钳位）】
+- 【cr-2110 2026-12-27 fix(datetime): 间隔注入基准按会话键隔离——.last-reply.json 由 per-agent 单值改为 {<会话键>: 时刻} map（与 .hour-anchor 同构，复用 anchor-map），消除跨会话串扰：他会话回复刷新基准致本会话误注「距上次回复」、本会话真隔久了被他话近期回复压成 <1h 漏注】
+- 【cr-2111 2026-12-27 run_code 结果解包引导补「成功可无 output」态（session_digest/submit 回执仅 {ok:true}）+ hintRuntime 对 undefined 属性读取定向提示】
+- 【cr-2112 2026-12-27 list_models 补充提供商额度：复用 ac-quota 纯库（quota/check RPC 同源）按连接查余额 / 订阅窗口，壳侧凭据走 credentials 垫片 getGlobal(pool:<名>)；results 去 details 精简、skipped 透出；指引段并行度一句带订阅额度余量】
+- 【cr-2113 2026-12-27 fix(webui): QueueDock 卡底幻影 padding——queue-list 末行/行尾 IconAction 命中层 ::after 外扩 1px 触发双向滚动条（6px 细条透明占位）：横向 overflow 关掉 + 块尾 1px 呼吸位】
+- 【cr-2114 2026-12-27 fix(conversation): 排队消息双现——busy 入队即进历史/会话流（与「排队不上屏、消费投递才补气泡」相悖），dock 删除后历史残留孤儿 user 轮】
+- 【cr-2115 2026-12-27 feat(panel): 交互式面板总纲——durable-interaction 新 kind 的表单面板（P1）+ 工具进度面板（P2-a）+ 多轮交互（P2-b）+ 自定义组件面板与反向调工具三级（P3）；设计正本 docs/design/platform/interactive-panel.md [#panel ]】
+- 【cr-2116 2026-12-27 refactor(interaction): 面板前置重构——作答回投链抽 ac-durable-interaction relayReply helper（ask 行迁移）+ chat-core pending 列表按 kind 泛化（ask/approval 迁入）】
+- 【cr-2117 2026-12-27 feat(panel): P1 表单面板——ac-panel 行 show_form 工具（七字段类型 / 三态 submitted·declined·cancelled / inbound 会话不可见）+ FormPanel dock 卡 + show_form 工具卡固化渲染（作答 context 行解析）】
+- 【cr-2118 2026-12-27 feat(panel): P2-a 工具进度面板——call.panel 结构化通道（snapshot/delta + rev）承接 onProgress，取消→call.signal，结束快照写进工具结果】
+- 【cr-2119 2026-12-27 feat(panel): P2-b 多轮交互——核写口泛化 open/update/act/reply/close 事件流投影 + rev + durable-interaction/updated|acted】
+- 【cr-2120 2026-12-27 feat(panel): P3 自定义组件面板——panel:view 席位 + 能力面按会话在场回传 + 反向调工具三级（读面直调 / 自有域写面恒弹卡 / 模型级动作走 followUp）+ isolated 桥】
 

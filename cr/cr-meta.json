@@ -6298,6 +6298,110 @@
    "refs": [
     2108
    ]
+  },
+  "2110": {
+   "status": "done",
+   "scopes": [
+    "#datetime",
+    "#session"
+   ],
+   "refs": [
+    1182,
+    1462
+   ]
+  },
+  "2111": {
+   "status": "done",
+   "scopes": [
+    "#run-code",
+    "#prompt"
+   ],
+   "refs": []
+  },
+  "2112": {
+   "status": "done",
+   "scopes": [
+    "#llm"
+   ],
+   "refs": [
+    2005
+   ]
+  },
+  "2113": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    1985,
+    226
+   ]
+  },
+  "2114": {
+   "status": "done",
+   "scopes": [
+    "#webui"
+   ],
+   "refs": [
+    2113,
+    575
+   ]
+  },
+  "2115": {
+   "status": "doing",
+   "scopes": [
+    "#webui",
+    "#session"
+   ],
+   "refs": []
+  },
+  "2116": {
+   "status": "doing",
+   "scopes": [
+    "#session",
+    "#webui"
+   ],
+   "refs": [
+    2115
+   ]
+  },
+  "2117": {
+   "status": "doing",
+   "scopes": [
+    "#panel"
+   ],
+   "refs": [
+    2115
+   ]
+  },
+  "2118": {
+   "status": "plan",
+   "scopes": [
+    "#panel"
+   ],
+   "refs": [
+    2115
+   ]
+  },
+  "2119": {
+   "status": "plan",
+   "scopes": [
+    "#panel",
+    "#session"
+   ],
+   "refs": [
+    2115
+   ]
+  },
+  "2120": {
+   "status": "plan",
+   "scopes": [
+    "#panel",
+    "#webui"
+   ],
+   "refs": [
+    2115
+   ]
   }
  }
 }
