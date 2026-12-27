@@ -19,7 +19,10 @@ type LlmRole = 'system' | 'user' | 'assistant' | 'tool';
  * 约定——落盘与回放天然零膨胀、前缀缓存不受污染。
  * ref 词表：http(s) URL 直传 provider；其余（workspace 相对路径，如
  * `files/<agent>/_tmp/x.png`）由适配层 resolveMedia 读文件物化为
- * data: base64 URL。kind 词表 → 各协议原生块：
+ * data: base64 URL。**ref 必须指向不可变内容**（注入源落快照——ac-fs-tools
+ * read_image snapshotImage，cr-2121）：物化按 ref 现读、源文件被覆写即
+ * 重物化，引用可变路径 = 历史图片字节漂移 = provider 前缀缓存从该图起断裂。
+ * kind 词表 → 各协议原生块：
  *   · image —— OpenAI 兼容 image_url 块（DeepSeek/GLM 通用；GLM-4V-Flash 仅
  *     URL）；Anthropic image 块（http → source.url；data: → source.base64）；
  *   · video —— video_url 块（GLM 形状；仅 http(s) 引用——视频过大不做 base64）；

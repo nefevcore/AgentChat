@@ -25,16 +25,20 @@ const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
 /** workspace 桩：root 解析 + resolveFile（根内受理，越界抛错——同 shims 语义） */
 class WorkspaceStub extends Service {
-  private root: string;
-  constructor(ctx: Context, root: string) {
+  private rootDir: string;
+  private withRoot: boolean;
+  constructor(ctx: Context, root: string, withRoot = true) {
     super(ctx, 'workspace');
-    this.root = root;
+    this.rootDir = root;
+    this.withRoot = withRoot;
   }
-  sandboxWorkdir(): string { return this.root; }
-  agentWorkdir(): string { return this.root; }
+  /** 数据根（WorkspaceShim.root 同形）——缺席 = read_image 快照不可得 */
+  get root(): string | undefined { return this.withRoot ? this.rootDir : undefined; }
+  sandboxWorkdir(): string { return this.rootDir; }
+  agentWorkdir(): string { return this.rootDir; }
   resolveFile(ref: string): string {
-    const abs = path.resolve(this.root, ref);
-    const rel = path.relative(this.root, abs);
+    const abs = path.resolve(this.rootDir, ref);
+    const rel = path.relative(this.rootDir, abs);
     if (rel.startsWith('..') || path.isAbsolute(rel)) {
       throw new Error('媒体引用越界（仅限工作区目录内）：' + ref);
     }
@@ -44,7 +48,7 @@ class WorkspaceStub extends Service {
 
 type Injected = { message: { role: string; content: string; attachments?: unknown[] }; meta?: { injectSource?: string; label?: string } };
 
-async function boot(root: string, injectDurableImpl?: (handle: string, message: Injected['message'], meta?: Injected['meta']) => boolean) {
+async function boot(root: string, opts: { withRoot?: boolean } = {}) {
   const ctx = new Context();
   const fibers: Fiber[] = [];
   const rows: Array<[unknown, unknown]> = [
@@ -57,7 +61,7 @@ async function boot(root: string, injectDurableImpl?: (handle: string, message: 
     const fiber = config === undefined ? ctx.plugin(plugin as any) : ctx.plugin(plugin as any, config as any);
     await fiber; fibers.push(fiber);
   }
-  const wsFiber = ctx.plugin(class extends WorkspaceStub { constructor(c: Context) { super(c, root); } });
+  const wsFiber = ctx.plugin(class extends WorkspaceStub { constructor(c: Context) { super(c, root, opts.withRoot !== false); } });
   await wsFiber; fibers.push(wsFiber);
   booted.push({ ctx, fibers });
   return { ctx };
@@ -99,7 +103,9 @@ describe('read_image', () => {
     const atts = captured[0]!.message.attachments as Array<{ kind: string; ref: string; mime: string; filename?: string }>;
     expect(atts).toHaveLength(1);
     expect(atts[0]!.kind).toBe('image');
-    expect(atts[0]!.ref).toContain('dot.png');
+    // 注入即快照（cr-2121）：ref = 数据根相对的内容寻址副本，filename 保留原名
+    expect(atts[0]!.ref).toMatch(/^files\/a1\/_tmp\/[0-9a-f]{12}\.png$/);
+    expect(fs.readFileSync(path.join(root, atts[0]!.ref))).toEqual(png);
     expect(atts[0]!.mime).toBe('image/png');
     expect(atts[0]!.filename).toBe('dot.png'); // filename 随行（降级占位按名指认）
     expect(captured[0]!.meta?.injectSource).toBe('image');
@@ -156,6 +162,48 @@ describe('read_image', () => {
     expect(skipped).toContain('9000×20000');
     expect(skipped).toContain('8192');
     expect(skipped).toContain('缩小或分段');
+  });
+
+  it('注入即快照：源文件覆写后已注入的 ref 字节不变；重新 read_image 得到新副本，同内容幂等', async () => {
+    const root = tmpRoot();
+    const pngA = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const pngB = Buffer.from(pngA);
+    pngB[pngB.length - 1] ^= 0x01; // 同尺寸、不同字节（模拟测试脚本重生成的截图）
+    fs.writeFileSync(path.join(root, 'shot.png'), pngA);
+    const captured: Injected[] = [];
+    const { ctx } = await boot(root);
+    const loopSvc = ctx.get('agentLoop') as { injectDurable: unknown };
+    (loopSvc as Record<string, unknown>).injectDurable = (_h: string, m: Injected['message']) => { captured.push({ message: m }); return true; };
+    const call = () => ctx.tools.execute({ name: 'read_image', args: { path: 'shot.png' }, agentId: 'a1', conversationId: 'u~a1' } as never) as Promise<{ ok: boolean; error?: string }>;
+    const refOf = (i: number) => (captured[i]!.message.attachments as Array<{ ref: string }>)[0]!.ref;
+    expect((await call()).ok).toBe(true);
+    const refA = refOf(0);
+    // 源截图被覆写：历史快照字节不变（provider 前缀缓存与模型所见历史都稳定）
+    fs.writeFileSync(path.join(root, 'shot.png'), pngB);
+    expect(fs.readFileSync(path.join(root, refA))).toEqual(pngA);
+    expect((await call()).ok).toBe(true);
+    const refB = refOf(1);
+    expect(refB).not.toBe(refA);
+    expect(fs.readFileSync(path.join(root, refB))).toEqual(pngB);
+    expect(fs.readFileSync(path.join(root, refA))).toEqual(pngA); // 旧快照仍在
+    // 同内容幂等：内容寻址同名，不重复落盘
+    expect((await call()).ok).toBe(true);
+    expect(refOf(2)).toBe(refB);
+    expect(fs.readdirSync(path.join(root, 'files', 'a1', '_tmp'))).toHaveLength(2);
+  });
+
+  it('workspace 无数据根（root 缺席）→ 快照不可得，ref 回落源路径（旧行为）', async () => {
+    const root = tmpRoot();
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    fs.writeFileSync(path.join(root, 'dot.png'), png);
+    const captured: Injected[] = [];
+    const { ctx } = await boot(root, { withRoot: false });
+    const loopSvc = ctx.get('agentLoop') as { injectDurable: unknown };
+    (loopSvc as Record<string, unknown>).injectDurable = (_h: string, m: Injected['message']) => { captured.push({ message: m }); return true; };
+    const r = await ctx.tools.execute({ name: 'read_image', args: { path: 'dot.png' }, agentId: 'a1', conversationId: 'u~a1' } as never) as { ok: boolean; error?: string };
+    expect(r.ok, r.error).toBe(true);
+    const atts = captured[0]!.message.attachments as Array<{ ref: string }>;
+    expect(path.resolve(atts[0]!.ref)).toBe(path.resolve(root, 'dot.png'));
   });
 
   it('无 run 地址（agentId 缺席）→ 明确错误（注入需要 run 上下文）', async () => {

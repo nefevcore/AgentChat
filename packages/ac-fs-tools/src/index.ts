@@ -19,6 +19,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 import type { Context } from '@agentchat/cordis';
 import {
   createAgentSandboxCache,
@@ -61,6 +62,31 @@ function readFileHead(file: string, size: number, limit: number): Buffer {
     fs.closeSync(fd);
   }
   return buf;
+}
+
+/**
+ * 注入即快照（cr-2121 2026-12-27）：图片落内容寻址的不可变副本
+ * `<dataRoot>/files/<bucket>/_tmp/<sha1-12><ext>`（与上传 saveWorkspaceUpload
+ * 同形：同内容同名、已存在即跳过），返回数据根相对 ref；dataRoot 缺席 /
+ * 读写失败 → undefined（调用方回落源路径，注入不因此失败）。
+ * 为什么必须快照：回放物化按 ref 现读文件、mtime/size 变即重物化
+ *（ac-llm-pool workspaceMediaResolver）——ref 指向可变路径时，源文件被覆写
+ *（测试脚本重生成截图）会让历史图片字节漂移：provider 前缀缓存从该图起
+ * 全断（实测单步丢 8~41 万 token 命中），且模型所见的历史画面被事后改写。
+ */
+function snapshotImage(file: string, bucket: string, dataRoot: string | undefined): string | undefined {
+  if (typeof dataRoot !== 'string' || dataRoot === '') return undefined;
+  try {
+    const data = fs.readFileSync(file);
+    const dir = path.resolve(dataRoot, 'files', bucket, '_tmp');
+    const storedName = createHash('sha1').update(data).digest('hex').slice(0, 12) + path.extname(file).toLowerCase();
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, storedName);
+    if (!fs.existsSync(target)) fs.writeFileSync(target, data);
+    return `files/${bucket}/_tmp/${storedName}`;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Node「未找到」类错误码：ENOENT 路径不存在 / ENOTDIR 中间段是文件 */
@@ -381,11 +407,13 @@ type VersionsFace = {
   // 图片本体经 run 级 durable 注入（injectDurable user 消息携带 attachments
   // 引用）——provider 适配层物化 image_url（workspace resolveFile → data
   // base64，LRU 缓存）；非视觉模型自动剥离附件（降级文本占位）。
+  // 引用 = 不可变快照（snapshotImage，cr-2121）：源文件之后被覆写不漂移
+  // 历史图片字节——provider 前缀缓存与模型所见历史都因此稳定。
   // 图片域白名单（与 ac-llm-pool MEDIA_MIME 图片子集同口径）。
   ctx.tools.register({
     name: 'read_image',
     description:
-      '读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:"injected" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）；宽或高超 8192px 的图会被拒物化为文本占位（provider 硬限）——超长截图请先缩小或分段。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。',
+      '读取本地图片文件并注入多模态上下文（png/jpg/jpeg/gif/webp）。注意：注入型工具——返回值只有 path/mime/size/status:"injected" 回执，图片不进返回值（由注入机制随后进入上下文，模型在下一步看到图片本体；注入的是调用时的快照——之后源文件被改写不影响已注入的图，要看新图请重新调用）；程序内判定成功看 status 字段，不要把返回值当数据处理。多图可传 paths 数组（一次注入多张）。非视觉模型会剥离图片（文本占位）；宽或高超 8192px 的图会被拒物化为文本占位（provider 硬限）——超长截图请先缩小或分段。图片必须在 workspace 可解析范围内（Agent 专用空间或挂载的工作区）。',
     parameters: {
       type: 'object',
       properties: {
@@ -412,7 +440,9 @@ type VersionsFace = {
         const sandbox = sandboxOf(call);
         const images: Array<{ ref: string; mime: string; size: number; name: string }> = [];
         const errors: string[] = [];
-        const ws = ctx.get('workspace', false) as { resolveFile?(ref: string): string } | undefined;
+        const ws = ctx.get('workspace', false) as { root?: string; resolveFile?(ref: string): string } | undefined;
+        // 快照桶 = 执行 Agent（无身份 / 含路径组件 → shared，与上传同口径）
+        const bucket = call.agentId !== undefined && isValidAgentId(call.agentId) ? call.agentId : 'shared';
         for (const raw of listed) {
           const file = path.resolve(sandbox.workdir, raw);
           const denied = readDeniedMessage(call, file, raw);
@@ -448,7 +478,14 @@ type VersionsFace = {
             errors.push(raw + ': 图片 ' + dims.width + '×' + dims.height + ' 超出 ' + MAX_IMAGE_DIMENSION_PX + 'px 硬限（provider 视觉面）——请缩小或分段后再注入');
             continue;
           }
-          images.push({ ref: file, mime, size: stat.size, name: path.basename(file) });
+          // 注入即快照（cr-2121）：ref 指向不可变副本；快照不可得 / 不可物化
+          // （resolveFile 拒）→ 回落源路径（旧行为，注入不因此失败）
+          const snapshot = snapshotImage(file, bucket, ws.root);
+          let ref = file;
+          if (snapshot !== undefined) {
+            try { ws.resolveFile(snapshot); ref = snapshot; } catch { /* 不可物化：回落源路径 */ }
+          }
+          images.push({ ref, mime, size: stat.size, name: path.basename(file) });
         }
         if (images.length === 0) {
           return { ok: false, error: '没有可注入的图片：' + errors.join('；') };
