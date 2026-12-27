@@ -94,6 +94,7 @@
     "ac-harness-tools": "workspace:*",
     "ac-durable-interaction": "workspace:*",
     "ac-ask-questions": "workspace:*",
+    "ac-panel": "workspace:*",
     "ac-bench": "workspace:*",
     "ac-messaging-tools": "workspace:*",
     "ac-archive-core": "workspace:*",

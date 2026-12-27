@@ -314,6 +314,27 @@ export function isAskAnswer(p: InjectCard['payload'] | undefined): p is InjectCa
   return !!p && p.outcome === 'answered' && typeof p.interactionId === 'string' && Array.isArray(p.questions);
 }
 
+/** 表单作答载荷判据：三态 outcome + 关联键（无 questions——与 ask 作答区分）。
+ *  作答行不另出卡：回并到同 interaction_id 的 show_form 工具步结果（answer 补丁，
+ *  工具卡据此翻「已提交 / 已拒绝 / 已关闭」）；工具步不在窗口（分页切掉）→
+ *  作答行独立成卡（回落，不丢事实）。 */
+export function isFormAnswer(p: InjectCard['payload'] | undefined): p is InjectCard['payload'] & { interactionId: string; outcome: 'submitted' | 'declined' | 'cancelled' } {
+  return !!p && typeof p.interactionId === 'string'
+    && (p.outcome === 'submitted' || p.outcome === 'declined' || p.outcome === 'cancelled');
+}
+
+/** 工具行 content → output 对象（三形归一：{ok,output} 信封 / 裸 output / 其余 null） */
+function toolOutputOf(content: string): Record<string, unknown> | null {
+  try {
+    const obj = JSON.parse(content) as unknown;
+    if (!obj || typeof obj !== 'object') return null;
+    const out = typeof (obj as { ok?: unknown }).ok === 'boolean' ? (obj as { output?: unknown }).output : obj;
+    return out && typeof out === 'object' && !Array.isArray(out) ? (out as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 作答文本格式化（问答卡 / QA 气泡共用单源）：多选数组 → 「A、B」；null → (跳过) */
 export function formatAskAnswer(v: string | string[] | null | undefined): string {
   if (Array.isArray(v)) return v.length ? v.join('、') : '(跳过)';
@@ -494,6 +515,8 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   // 原地改发起卡对象到不了轮上。
   const askIds = new Set<string>();
   const askPatches = new Map<string, { answers: NonNullable<InjectCard['payload']>['answers']; outcome: 'answered' }>();
+  // 表单回并：作答行 → 同 interaction_id 的 show_form 工具步结果补丁（收尾落地）
+  const formPatches = new Map<string, InjectCard>();
   // 各 run 当前已积步数（cur 内同 run 步数——agent 分支推进）与已收束轮的
   // run 步数终值（flush 快照）：延迟卡到达 run 首步时挂头（afterStep=0）、
   // run 已过则挂其轮尾（afterStep=终值）。runTurnIndex = run → 已 flush 轮
@@ -539,6 +562,11 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
             askPatches.set(askId, { answers: card0.payload.answers, outcome: 'answered' });
             continue;
           }
+        } else if (isFormAnswer(card0.payload)) {
+          // 表单作答：不另出卡——回并到 show_form 工具步（收尾补丁；工具步不在
+          // 窗口时收尾独立成卡回落）
+          formPatches.set(askId, card0);
+          continue;
         } else {
           askIds.add(askId);
         }
@@ -784,6 +812,28 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         const patch = c.payload?.interactionId !== undefined ? askPatches.get(c.payload.interactionId) : undefined;
         return patch === undefined ? c : { ...c, payload: { ...c.payload, ...patch } };
       });
+    }
+  }
+  // 表单回并落地——作答补丁写进同 interaction_id 的 show_form 工具行（换新行对象
+  // 与 content，不改冻结原行；output.answer = 作答载荷，工具卡据此固化）；工具行
+  // 不在窗口的作答 → system 空轮独立成卡（与问答回并的回落同款，不丢事实）
+  if (formPatches.size) {
+    const applied = new Set<string>();
+    for (const t of allTurns) {
+      for (const step of t.steps) {
+        step.tools = step.tools.map((m) => {
+          if (m.toolName !== 'show_form' && m.name !== 'show_form') return m;
+          const out = toolOutputOf(m.content);
+          const id = out === null ? '' : String(out.interaction_id ?? '');
+          const patch = id ? formPatches.get(id) : undefined;
+          if (!patch || !out) return m;
+          applied.add(id);
+          return { ...m, content: JSON.stringify({ ok: true, output: { ...out, answer: patch.payload } }) };
+        });
+      }
+    }
+    for (const [id, card] of formPatches) {
+      if (!applied.has(id)) allTurns.push({ agent_id: 'system', steps: [], final: null, injects: [card], turnId: card.key });
     }
   }
   return allTurns;

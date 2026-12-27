@@ -14,7 +14,8 @@ import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { RosterCore } from 'ac-client-ui-agents/client';
 import { logger } from 'ac-client-ui-renderer/client/api';
 import { VIEWER_ID } from './viewer.ts';
-import { toToolDefs, chatPresence, pickAskQuestions, pickApproval, uid } from './chatOps.ts';
+import { toToolDefs, chatPresence, pickPending, uid, type AskQuestionsUiState, type ApprovalUiState, type FormUiState, type PendingUiState } from './chatOps.ts';
+import type { FormAnswerUi } from './types.ts';
 import { directDialog, singleDialog, bucketKey, pairConversationKey, parseDialogId, splitAttachmentLines, pairPartnerOf, type DialogId } from './feed.ts';
 import { isImageRef } from './media.ts';
 import { agentInFlight } from './runStatus.ts';
@@ -208,79 +209,62 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     busyTone.value = tone;
   }
 
-  // ══ ask_questions 交互（决策工具）══
-  /** 全部待答 ask_questions（按 created_at 降序）。live opened 帧与
-   *  interaction/list 恢复记录共同维护——多个 Agent（或同一 Agent 多会话）
-   *  并发提问时各有各的作答入口，互不覆盖；作答/超时/别处已答按 id 移除。 */
-  const pendingInteractions = ref<Array<import('./chatOps.ts').AskQuestionsUiState>>([]);
+  // ══ 待答交互（durable interaction 按 kind 一列：ask_questions / approval / …）══
+  /** 全部待答交互（恒按 created_at 升序）。live opened 帧与 interaction/list
+   *  恢复记录共同维护——多个 Agent（或同一 Agent 多会话）并发时各有各的作答
+   *  入口，互不覆盖；作答/超时/别处已答按 id 移除。各 kind 的当前条目经
+   *  currentOf 路由，dock 卡各读自己 kind。 */
+  const pendingByKind = ref<PendingUiState[]>([]);
 
-  /** 当前上下文的待答提问：会话键路由（pair = viewer 对桶 / single = sid，
-   *  与 interaction record 的 key 同词表）精确匹配优先；旧载荷无 key 回落
-   *  agent 匹配（无 agent_id 放行——兼容）。切到哪个会话就答哪个会话的题，
-   *  别家更新的提问不会占槽遮挡。 */
-  const interaction = computed(() => {
+  /**
+   * 当前上下文某 kind 的待答条目：会话键路由（pair = viewer 对桶 / single =
+   * sid，与 interaction record 的 key 同词表）精确匹配优先；旧载荷无 key 回落
+   * agent 匹配（无 agent_id 放行——兼容）。切到哪个会话就答哪个会话的，别家
+   * 更新的条目不占槽遮挡。newest = 取最新（审批：后到的先批），缺省取最早
+   *  （提问 / 表单：先问先答）。
+   */
+  function currentOf<T extends PendingUiState>(kind: string, newest = false): T | null {
     const ctx = resolveContext();
     if (!ctx) return null;
     const convKey = ctx.kind === 'single' && ctx.sessionId
       ? ctx.sessionId
       : bucketKey(VIEWER_ID.value, ctx.agentId);
-    const keyHit = pendingInteractions.value.find((it) => it.key === convKey);
-    if (keyHit) return keyHit;
-    return pendingInteractions.value.find((it) =>
-      !it.key && (!it.agent_id || it.agent_id === ctx.agentId)) ?? null;
-  });
+    const mine = pendingByKind.value.filter((it): it is T => it.kind === kind);
+    const keyed = mine.filter((it) => it.key === convKey);
+    const pool = keyed.length > 0
+      ? keyed
+      : mine.filter((it) => !it.key && (!it.agent_id || it.agent_id === ctx.agentId));
+    return pool.length > 0 ? pool[newest ? pool.length - 1 : 0] : null;
+  }
+  /** 当前上下文的待答提问（ask_questions dock 卡数据面） */
+  const interaction = computed(() => currentOf<AskQuestionsUiState>('ask_questions'));
+  /** 当前上下文的待审批（approval dock 卡数据面：base+有人桶的询问提权） */
+  const approval = computed(() => currentOf<ApprovalUiState>('approval', true));
+  /** 当前上下文的待填表单（form dock 卡数据面：先发起先填） */
+  const form = computed(() => currentOf<FormUiState>('form'));
+  /** ask 专属视图（升序）——会话列表徽标 / 提问卡排队计数的消费面 */
+  const pendingInteractions = computed(() => pendingByKind.value.filter((it): it is AskQuestionsUiState => it.kind === 'ask_questions'));
+  /** 某 kind 的全部待答条目（升序） */
+  function pendingOf(kind: string): PendingUiState[] {
+    return pendingByKind.value.filter((it) => it.kind === kind);
+  }
 
-  /** ask_questions 载荷入列（两形归一见 chat-ops）：按 interaction_id upsert
-   *  （同 id 重放仅刷新剩余倒计时），列表恒按 created_at 升序（先问先答——
-   *  多条并存时旧提问优先展示，新提问排队队尾，不打断正在作答的卡）。 */
-  function applyAskQuestions(r: Record<string, unknown> | null | undefined): void {
-    const state = pickAskQuestions(r);
+  /** 载荷入列（live 帧 / 恢复记录两形归一见 chat-ops pickPending）：按
+   *  interaction_id upsert（同 id 重放仅刷新剩余倒计时），列表恒升序（先问先答
+   *  ——多条并存时旧条目优先展示，新条目排队队尾，不打断正在作答的卡）。 */
+  function applyPending(r: Record<string, unknown> | null | undefined): void {
+    const state = pickPending(r);
     if (!state) return;
-    const rest = pendingInteractions.value.filter((it) => it.interaction_id !== state.interaction_id);
-    rest.push(state);
-    rest.sort((a, b) => a.created_at - b.created_at);
-    pendingInteractions.value = rest;
+    pendingByKind.value = [
+      ...pendingByKind.value.filter((it) => it.interaction_id !== state.interaction_id),
+      state,
+    ].sort((a, b) => a.created_at - b.created_at);
     turnInProgress.value = true;
   }
 
   /** 按 id 移除（作答提交 / 本端关闭 / 别处已答 replied / 后端超时 closed） */
-  function removeInteraction(id: string): void {
-    pendingInteractions.value = pendingInteractions.value.filter((it) => it.interaction_id !== id);
-  }
-
-  // ══ approval 提权审批（access-tier：base+有人桶的询问提权桥）══
-  /** 全部待审批（按 created_at 降序）——live opened 帧与 interaction/list
-   *  恢复记录共同维护；作答/拒绝/关闭按 id 移除（与 ask_questions 同构）。 */
-  const pendingApprovals = ref<Array<import('./chatOps.ts').ApprovalUiState>>([]);
-
-  /** 当前上下文的待审批：会话键路由同 interaction（精确匹配优先，旧载荷
-   *  回落 agent 匹配）——切到哪个会话就批哪个会话的请求。 */
-  const approval = computed(() => {
-    const ctx = resolveContext();
-    if (!ctx) return null;
-    const convKey = ctx.kind === 'single' && ctx.sessionId
-      ? ctx.sessionId
-      : bucketKey(VIEWER_ID.value, ctx.agentId);
-    const keyHit = pendingApprovals.value.find((it) => it.key === convKey);
-    if (keyHit) return keyHit;
-    return pendingApprovals.value.find((it) =>
-      !it.key && (!it.agent_id || it.agent_id === ctx.agentId)) ?? null;
-  });
-
-  /** approval 载荷入列（两形归一）：按 interaction_id upsert，created_at 降序 */
-  function applyApproval(r: Record<string, unknown> | null | undefined): void {
-    const state = pickApproval(r);
-    if (!state) return;
-    const rest = pendingApprovals.value.filter((it) => it.interaction_id !== state.interaction_id);
-    rest.push(state);
-    rest.sort((a, b) => b.created_at - a.created_at);
-    pendingApprovals.value = rest;
-    turnInProgress.value = true;
-  }
-
-  /** 按 id 移除（提交/别处已答/后端关闭） */
-  function removeApproval(id: string): void {
-    pendingApprovals.value = pendingApprovals.value.filter((it) => it.interaction_id !== id);
+  function removePending(id: string): void {
+    pendingByKind.value = pendingByKind.value.filter((it) => it.interaction_id !== id);
   }
 
   /** 提交审批：approved=true 时 scope 选档（'call' 仅本次 = 原语义；
@@ -302,49 +286,37 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
         busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
       }
     }).catch(() => undefined);
-    removeApproval(current.interaction_id);
+    removePending(current.interaction_id);
   }
 
   /** pending 恢复在途共享：onOpen / 首屏 init / remote/resync 多路
    *  同拍只发一趟 interaction/list——落定即释放（重连后的恢复是新航班）。 */
   let restoreFlight: Promise<void> | null = null;
 
-  /** 刷新/重连恢复：一次拉取全部 pending 交互，按 kind 分发两列——approval
-   *  重挂审批卡、ask_questions 重挂弹窗（每条各有会话归属，按上下文路由展示；
-   *  两列共用同一份载荷，只发一次 RPC）。opened 事件只在工具
-   *  调用时刻广播一次——页面刷新后无人重推；write-ahead store 是唯一恢复源。
-   *  对账语义：快照是 pending 真源——发出请求时已在本地、快照里却没有的
-   *  条目 = 离线期间已被答/关闭（事件错过），剔除；请求在途期间新到的
-   *  live opened（不在快照）保留。 */
+  /** 刷新/重连恢复：一次拉取全部 pending 交互，按 kind 各归其卡（每条各有会话
+   *  归属，按上下文路由展示；一列共用同一份载荷，只发一次 RPC）。opened 事件
+   *  只在工具调用时刻广播一次——页面刷新后无人重推；write-ahead store 是唯一
+   *  恢复源。对账语义：快照是 pending 真源——发出请求时已在本地、快照里却没有
+   *  的条目 = 离线期间已被答/关闭（事件错过），剔除；请求在途期间新到的 live
+   *  opened（不在快照）保留。 */
   function restorePending(): Promise<void> {
     restoreFlight ??= (async (): Promise<void> => {
       try {
-        const beforeApprovals = new Set(pendingApprovals.value.map((it) => it.interaction_id));
-        const beforeAsks = new Set(pendingInteractions.value.map((it) => it.interaction_id));
+        const before = new Set(pendingByKind.value.map((it) => it.interaction_id));
         const r = await rpc.call<{ interactions?: Array<Record<string, unknown>> }>('interaction/list', { state: 'pending' });
-        const all = r.interactions ?? [];
-        const approvals = all
-          .filter((it) => it.kind === 'approval')
-          .map((it) => pickApproval(it))
-          .filter((s): s is import('./chatOps.ts').ApprovalUiState => !!s);
-        pendingApprovals.value = [
-          ...approvals,
-          ...pendingApprovals.value.filter((it) =>
-            !beforeApprovals.has(it.interaction_id) && !approvals.some((s) => s.interaction_id === it.interaction_id)),
-        ].sort((a, b) => b.created_at - a.created_at);
-        const asks = all
-          .filter((it) => it.kind === 'ask_questions')
-          .map((it) => pickAskQuestions(it))
-          .filter((s): s is import('./chatOps.ts').AskQuestionsUiState => !!s);
-        pendingInteractions.value = [
-          ...asks,
-          ...pendingInteractions.value.filter((it) =>
-            !beforeAsks.has(it.interaction_id) && !asks.some((s) => s.interaction_id === it.interaction_id)),
-        ].sort((a, b) => a.created_at - b.created_at); // 先问先答（与 applyAskQuestions 同口径）
+        const restored = (r.interactions ?? [])
+          .map((it) => pickPending(it))
+          .filter((s): s is PendingUiState => !!s);
+        const restoredIds = new Set(restored.map((s) => s.interaction_id));
+        pendingByKind.value = [
+          ...restored,
+          ...pendingByKind.value.filter((it) => !before.has(it.interaction_id) && !restoredIds.has(it.interaction_id)),
+        ].sort((a, b) => a.created_at - b.created_at);
       } catch { /* 恢复尽力而为（后端不可达/旧后端无该 RPC） */ }
     })().finally(() => { restoreFlight = null; });
     return restoreFlight;
   }
+
   //（onWireOpen 订阅与首次恢复随 init() 执行——见文件尾幂等守卫块）
 
   // ══ System Prompt 预览 ══
@@ -775,26 +747,26 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
    * computed 可能已被新到达的提问顶换（同会话双 ask 场景），取现值会把
    * 答案提交到另一条 interaction 上——「后续提问被前面回答直接回复」的根因。
    */
-  function respondInteraction(id: string, answers: Array<string | string[] | null>) {
+  function replyInteraction(id: string, answer: unknown, texts: { duplicate: string; failed: string }) {
     let attempts = 0;
     const attempt = () => {
       attempts++;
-      rpc.call<{ status?: string; answer?: unknown }>('interaction/reply', { id, answer: { answers } })
+      rpc.call<{ status?: string; answer?: unknown }>('interaction/reply', { id, answer })
         .then((outcome) => {
           // 多端竞态：先答者赢在 store 状态机已是结构保证——answered
           // 不覆盖、不发事件。本端迟到时 outcome.status = 'duplicate'：
           // · 已落盘答案与本端提交同源（深比对）= 自己先前送达的重试 → 成功；
           // · 不同源 = 其他端已先答 → 如实提示，不冒充成功。
-          if (outcome.status === 'duplicate' && !answersMatch(outcome.answer, { answers })) {
-            setBusyFeedback('该提问已在其他端回答，本端回复未生效');
+          if (outcome.status === 'duplicate' && !answersMatch(outcome.answer, answer)) {
+            setBusyFeedback(texts.duplicate);
             if (busyFeedbackTimer) clearTimeout(busyFeedbackTimer);
             busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
           }
-          removeInteraction(id);
+          removePending(id);
         })
         .catch(() => {
           if (attempts >= REPLY_RETRY_MAX) {
-            setBusyFeedback('回答未送达（连接不可用），请稍后重新提交', 'error');
+            setBusyFeedback(texts.failed, 'error');
             if (busyFeedbackTimer) clearTimeout(busyFeedbackTimer);
             busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
             return;
@@ -804,6 +776,20 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     };
     attempt();
   }
+  /** ask_questions 作答（answers 与 questions 对齐，未答/跳过传 null） */
+  function respondInteraction(id: string, answers: Array<string | string[] | null>) {
+    replyInteraction(id, { answers }, {
+      duplicate: '该提问已在其他端回答，本端回复未生效',
+      failed: '回答未送达（连接不可用），请稍后重新提交',
+    });
+  }
+  /** 表单作答（三态：submitted 携 values / declined / cancelled 可携部分草稿） */
+  function respondForm(id: string, answer: FormAnswerUi) {
+    replyInteraction(id, answer, {
+      duplicate: '该表单已在其他端处理，本端操作未生效',
+      failed: '表单未送达（连接不可用），请稍后重新提交',
+    });
+  }
 
   /** answer 同源深比对：区分「自己的重试」与「他端先答」 */
   function answersMatch(a: unknown, b: unknown): boolean {
@@ -811,7 +797,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   }
   function dismissInteraction() {
     const current = interaction.value;
-    if (current) removeInteraction(current.interaction_id);
+    if (current) removePending(current.interaction_id);
   }
 
   // ── System Prompt 预览 ──
@@ -1049,19 +1035,15 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       return;
     }
     if (type === 'durable-interaction/opened') {
-      applyAskQuestions(args[0] as Record<string, unknown>);
-      applyApproval(args[0] as Record<string, unknown>);
+      applyPending(args[0] as Record<string, unknown>);
       return;
     }
     if (type === 'durable-interaction/replied' || type === 'durable-interaction/closed') {
-      // 本端或其他端已作答/后端超时关闭：按 id 出列（respondInteraction 已
-      // 本地移除；这里覆盖"别处回答/后端超时"场景——弹窗不悬空，同会话
-      // 下一条 pending 自然接棒）
+      // 本端或其他端已作答/后端超时关闭：按 id 出列（作答提交已本地移除；
+      // 这里覆盖"别处回答/后端超时"场景——弹窗不悬空，同会话下一条 pending
+      // 自然接棒）
       const id = String((args[0] as Record<string, unknown> | undefined)?.id ?? '');
-      if (id) {
-        removeInteraction(id);
-        removeApproval(id);
-      }
+      if (id) removePending(id);
       return;
     }
     if (type === 'subagents/updated') {
@@ -1106,9 +1088,13 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     sessionArchivedAt,
     // 交互
     interaction,
-    // 全部待答 ask_questions（会话列表徽标等跨面板消费面——live 帧 +
-    // interaction/list 恢复共源维护，本文件内弹窗路由仍走 interaction computed）
+    // ask 专属待答视图（升序；会话列表徽标 / 提问卡排队计数的消费面）
     pendingInteractions,
+    // 某 kind 的全部待答条目（dock 卡排队计数等按 kind 取）
+    pendingOf,
+    // 表单面板（FormPanel dock 卡消费面；三态作答）
+    form,
+    respondForm,
     // 提权审批（access-tier 消费面）
     approval,
     respondApproval,

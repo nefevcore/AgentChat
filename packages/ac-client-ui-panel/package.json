@@ -1,0 +1,52 @@
+{
+  "name": "ac-client-ui-panel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "panel 域前端行：ac-client-ui-* 独立 UI 行包——包名即身份；宿主 apply 仅向 ac-webui 声明 boot graph 条目，client/ 半边 = show_form 工具卡固化渲染（tool-card:result-view；作答经 feed 回并到工具行 output.answer——等待 / 已提交 / 已拒绝 / 已关闭四态）；与 ac-panel 后端行经工具结果数据面耦合，双向可独立摘除",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*",
+    "./client": "./client/index.ts"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "agentchat": {
+    "plugin": true,
+    "client": {
+      "platform": "web",
+      "entry": "./client/index.ts",
+      "phase": "domain"
+    }
+  },
+  "ac": {
+    "faces": {
+      "web": {
+        "entry": "./client/dist/index.js",
+        "seats": [
+          "tool-card:result-view"
+        ],
+        "isolated": false
+      }
+    }
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "@agentchat/webui-kit": "workspace:*",
+    "ac-client-runtime": "workspace:*",
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "ac-client-ui-conversation": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "agentchat"
+  ],
+  "files": [
+    "src",
+    "client/dist"
+  ]
+}

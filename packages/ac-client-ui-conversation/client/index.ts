@@ -223,7 +223,7 @@ export const conversationClientPlugin = clientPlugin({
       key: 'conversation:dock-widget',
       kind: 'list',
       scope: 'session',
-      description: 'composer 上方任务追踪 dock 卡列（order 序：状态(5) → 决策(10) → 审批(20) → 排队(30) → 任务(40) → 目标(50)；store 座位实例轴 scope=session）',
+      description: 'composer 上方任务追踪 dock 卡列（order 序：状态(5) → 决策(10) → 表单(12) → 审批(20) → 排队(30) → 任务(40) → 目标(50)；store 座位实例轴 scope=session）',
       ownerProps: {
         // 刷新时机契约：贡献卡自理数据——会话切换 + tool/result ·
         // run/settled 事件模式
@@ -312,6 +312,13 @@ export const conversationClientPlugin = clientPlugin({
       id: 'interaction',
       component: defineAsyncComponent(() => import('./InteractionBar.vue')),
       order: 10,
+    });
+    // 表单面板 dock 卡（show_form 待填；order 12 = 决策卡之后、审批卡之前——
+    // 待办行动卡族；数据面 = chat-core form 路由 + 三态作答）
+    ctx.slots.register('conversation:dock-widget', {
+      id: 'form',
+      component: defineAsyncComponent(() => import('./FormPanel.vue')),
+      order: 12,
     });
     // 提权审批 dock 卡（access-tier 的消费面：base+有人桶的询问提权
     // 审批——批准 = 本次按 full-access 执行；order 20 = 决策卡之后）

@@ -1,0 +1,44 @@
+{
+  "name": "ac-panel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "交互式面板工具行（P1）：show_form 表单面板——durable-interaction kind=form，七字段类型 / 三态答案（submitted·declined·cancelled）/ inbound 会话不可见；作答回投经 relayReply",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "ac": {
+    "rows": [
+      {
+        "id": "panel",
+        "description": "交互式面板（show_form 表单卡；作答 = user 端点消息）",
+        "requires": [
+          "tools",
+          "durable-interaction"
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-agents": "workspace:*",
+    "ac-durable-interaction": "workspace:*",
+    "ac-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-agent-loop": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "ac-llm": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

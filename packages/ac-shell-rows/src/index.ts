@@ -57,6 +57,7 @@ import * as harnessToolsRow from 'ac-harness-tools';
 // 交互承重与评测（conversation/session 均组合可选——主线行零改动导入）
 import * as durableInteractionRow from 'ac-durable-interaction';
 import * as askQuestionsRow from 'ac-ask-questions';
+import * as panelRow from 'ac-panel';
 import * as benchRow from 'ac-bench';
 // 协作工具（inject conversation）
 import * as collabToolsRow from 'ac-messaging-tools';
@@ -106,6 +107,7 @@ export const IMPORTED_ROWS: Record<string, Plugin> = {
   // 交互承重与评测
   'durable-interaction': durableInteractionRow as unknown as Plugin,
   'ask-questions': askQuestionsRow as unknown as Plugin,
+  'panel': panelRow as unknown as Plugin, // 能力行：show_form 表单面板（kind=form）——交互式面板 P1
   'bench': benchRow as unknown as Plugin,
   // 协作工具
   'messaging-tools': collabToolsRow as unknown as Plugin,

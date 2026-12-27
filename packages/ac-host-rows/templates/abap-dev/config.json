@@ -10,6 +10,7 @@
     "browser",
     "messaging-tools",
     "ask-questions",
+    "panel",
     "subagent",
     "goal",
     "todo",

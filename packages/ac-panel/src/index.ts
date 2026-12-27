@@ -1,0 +1,346 @@
+// ============================================================
+// ac-panel/src/index.ts —— 交互式面板工具行（P1：show_form 表单面板）
+//
+// 面板 = durable interaction 的一个 kind（设计正本 docs/design/platform/
+// interactive-panel.md）。execute 是发起体：归一 → open 落盘 → 即时返回——run
+// 不为等人吊着；答案经 replied 事件到达，回投链（run 活着 steer / 已收束
+// late-reply）由 ac-durable-interaction 的 relayReply 单点承担，本行只做
+// kind 过滤 + 格式化。
+//   · kind = 'form'；payload = FormSpec（工具结果同形——工具卡固化渲染的数据源
+//     是账本里的作答 context 行，不落发起 context 行：工具结果已是账本行）
+//   · 答案三态：submitted（携 values）/ declined（拒绝填写）/ cancelled（关闭，
+//     可携部分草稿）——对齐 MCP elicitation 的 accept / decline / cancel
+//   · 交互面 requiresInteraction:true（self 桶自动排除）；discover 读
+//     sessionOrigin——inbound 会话不可见（IM 渲染不了表单、作答回不来，模型回落
+//     ask_questions）
+// ============================================================
+import type { Context } from '@agentchat/cordis';
+import type { ToolResult } from 'ac-tools';
+import { relayReply, type DurableInteraction } from 'ac-durable-interaction';
+import { widenToolsForGating } from 'ac-agents';
+
+export const name = 'ac-panel';
+
+// ── 扩展自述（A1 注册制目录：ac-web-api 扫 cordis registry 读取本声明——插件清单 label 数据源）──
+import type { ExtensionMeta } from 'ac-extension-core';
+export const extension: ExtensionMeta = {
+  name: 'panel',
+  label: '交互式面板',
+  description: '交互式面板工具行（P1：show_form 表单面板——durable-interaction kind=form，七字段类型 / 三态答案）',
+};
+
+export const inject = ['tools', 'durableInteraction', 'agentLoop'];
+
+/** 交互 kind（durable interaction 记录的 kind 词；P3 自定义面板用 'panel:<type>'） */
+export const FORM_KIND = 'form';
+
+export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'date'] as const;
+export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
+
+/** 字段上限（超出截断——dock 卡一次看全的体量；与 ask 五题六选项同量级的护栏） */
+export const FORM_MAX_FIELDS = 12;
+export const FORM_MAX_OPTIONS = 12;
+
+// type 别名而非 interface：开卡 payload 是 JsonValue（公共数据面），对象字面量
+// 类型别名带隐式索引签名、可直接赋值（ask 行 AnswerPayload 同例）
+export type FormField = {
+  /** 值键（answer.values[key]；模型缺省时按序补 field_N，重复键加序号后缀） */
+  key: string;
+  label: string;
+  type: FormFieldType;
+  /** select / multiselect 的选项（归一去重后至少一项，否则该字段降级 text） */
+  options?: string[];
+  placeholder?: string;
+  default?: string | number | boolean | string[];
+  required?: true;
+  min?: number;
+  max?: number;
+  help?: string;
+}
+
+/** 表单规格（开卡 payload = 工具结果 output.form 同形） */
+export type FormSpec = {
+  title: string;
+  description?: string;
+  submitLabel?: string;
+  fields: FormField[];
+}
+
+export type FormValue = string | number | boolean | string[] | null;
+
+/** 作答形状（interaction/reply 的 answer） */
+export type FormAnswer =
+  | { outcome: 'submitted'; values: Record<string, FormValue> }
+  | { outcome: 'declined' }
+  | { outcome: 'cancelled'; values?: Record<string, FormValue> };
+
+// ---- 归一（模型不守 schema 是常态——变体就地归一，照 ask 的 normalizeQuestionItem） ----
+
+function textOf(v: unknown): string {
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return '';
+}
+
+/** 选项归一：字符串原样；{label,text,value,description} 对象取展示名；单键映射形取键 */
+function optionTextOf(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v !== 'object') return textOf(v);
+  const o = v as Record<string, unknown>;
+  const label = textOf(o.label) || textOf(o.text) || textOf(o.value);
+  if (label) return label;
+  const keys = Object.keys(o);
+  return keys.length > 0 ? keys[0]!.trim() : '';
+}
+
+function normalizeOptions(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v) {
+    const s = optionTextOf(item);
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= FORM_MAX_OPTIONS) break;
+  }
+  return out;
+}
+
+/** 单字段归一：键 / 标签 / 类型纠偏（无选项的 select 降 text、有选项的缺省类型升 select）/ 默认值按型校验 */
+function normalizeField(raw: unknown, index: number, usedKeys: Set<string>): FormField | null {
+  let spec: Record<string, unknown>;
+  let fallbackKey: string;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    spec = raw as Record<string, unknown>;
+    fallbackKey = '';
+  } else {
+    const s = textOf(raw);
+    if (!s) return null;
+    // 字符串简写：只有标签，类型 text
+    spec = { label: s };
+    fallbackKey = '';
+  }
+  let key = textOf(spec.key) || textOf(spec.name) || textOf(spec.id) || `field_${index + 1}`;
+  if (usedKeys.has(key)) {
+    let n = 2;
+    while (usedKeys.has(`${key}_${n}`)) n++;
+    key = `${key}_${n}`;
+  }
+  const label = textOf(spec.label) || textOf(spec.title) || textOf(spec.question) || key;
+  const options = normalizeOptions(spec.options ?? spec.choices);
+  const rawType = textOf(spec.type).toLowerCase();
+  let type: FormFieldType = (FORM_FIELD_TYPES as readonly string[]).includes(rawType) ? (rawType as FormFieldType) : (options.length > 0 ? 'select' : 'text');
+  if ((type === 'select' || type === 'multiselect') && options.length === 0) type = 'text';
+  const field: FormField = { key, label, type, ...(options.length > 0 ? { options } : {}) };
+  const placeholder = textOf(spec.placeholder);
+  if (placeholder) field.placeholder = placeholder;
+  const help = textOf(spec.help) || textOf(spec.description);
+  if (help) field.help = help;
+  if (spec.required === true) field.required = true;
+  if (type === 'number') {
+    if (typeof spec.min === 'number') field.min = spec.min;
+    if (typeof spec.max === 'number') field.max = spec.max;
+  }
+  const d = spec.default ?? spec.value;
+  if (d !== undefined && d !== null) {
+    if (type === 'checkbox') { if (typeof d === 'boolean') field.default = d; }
+    else if (type === 'number') { if (typeof d === 'number') field.default = d; }
+    else if (type === 'multiselect') { if (Array.isArray(d)) field.default = d.map(textOf).filter(Boolean); }
+    else if (typeof d === 'string' || typeof d === 'number') field.default = String(d);
+  }
+  usedKeys.add(key);
+  return field;
+}
+
+/**
+ * 表单参数归一：fields 数组（对象 / 字符串简写）或对象映射形 {键: 规格}；
+ * 上限截断；无有效字段 → 错误（回显收到的结构摘要帮模型一轮自愈）。
+ */
+export function normalizeForm(args: Record<string, unknown>): { ok: true; form: FormSpec } | { ok: false; error: string } {
+  const title = textOf(args.title) || '请填写以下信息';
+  const description = textOf(args.description);
+  const submitLabel = textOf(args.submitLabel);
+  const raw = args.fields ?? args.form;
+  let list: unknown[];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (raw && typeof raw === 'object') {
+    // 映射形 {键: 规格对象 | 标签字符串}：键即字段键
+    list = Object.entries(raw as Record<string, unknown>).map(([k, v]) =>
+      v && typeof v === 'object' && !Array.isArray(v) ? { key: k, ...(v as object) } : { key: k, label: textOf(v) });
+  } else {
+    list = [];
+  }
+  const usedKeys = new Set<string>();
+  const fields: FormField[] = [];
+  for (let i = 0; i < list.length && fields.length < FORM_MAX_FIELDS; i++) {
+    const f = normalizeField(list[i], i, usedKeys);
+    if (f) fields.push(f);
+  }
+  if (fields.length === 0) {
+    let got = '(空)';
+    try { const s = JSON.stringify(args.fields ?? args.form); got = s && s.length > 200 ? s.slice(0, 200) + '…' : s || '(空)'; } catch { got = '(不可序列化)'; }
+    return { ok: false, error: `fields 无效：需要 [{key, label, type, options?}, ...]（type ∈ ${FORM_FIELD_TYPES.join(' | ')}；收到：${got}）` };
+  }
+  return { ok: true, form: { title, ...(description ? { description } : {}), ...(submitLabel ? { submitLabel } : {}), fields } };
+}
+
+// ---- 作答格式化（通知正文给模型；display 载荷给前端工具卡固化渲染） ----
+
+function formOf(record: DurableInteraction): FormSpec | null {
+  const p = record.payload;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const o = p as { form?: unknown; fields?: unknown; title?: unknown };
+  const cand = o.form && typeof o.form === 'object' ? (o.form as Partial<FormSpec>) : (Array.isArray(o.fields) ? (o as unknown as Partial<FormSpec>) : null);
+  if (!cand || !Array.isArray(cand.fields)) return null;
+  return cand as FormSpec;
+}
+
+function answerOf(record: DurableInteraction): { outcome?: unknown; values?: unknown } {
+  const a = record.answer;
+  return a && typeof a === 'object' && !Array.isArray(a) ? (a as { outcome?: unknown; values?: unknown }) : {};
+}
+
+/** 三态判定（无 outcome 的作答按 submitted 处理——旧端 / 他端作答防御） */
+export function formOutcomeOf(record: DurableInteraction): 'submitted' | 'declined' | 'cancelled' {
+  const o = answerOf(record).outcome;
+  return o === 'declined' || o === 'cancelled' ? o : 'submitted';
+}
+
+export function formatFormValue(v: FormValue | undefined): string {
+  if (v === undefined || v === null || v === '') return '(未填)';
+  if (Array.isArray(v)) return v.length ? `「${v.join('、')}」` : '(未选)';
+  if (typeof v === 'boolean') return v ? '是' : '否';
+  return String(v);
+}
+
+function valuesOf(record: DurableInteraction): Record<string, FormValue> {
+  const v = answerOf(record).values;
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, FormValue>) : {};
+}
+
+/** 作答行（label → value）：表单规格驱动（规格缺席 = 空行，正文仍可读） */
+export function formAnswerLines(record: DurableInteraction): string[] {
+  const form = formOf(record);
+  if (!form) return [];
+  const values = valuesOf(record);
+  return form.fields.map((f) => `- ${f.label}: ${formatFormValue(values[f.key])}`);
+}
+
+/** 作答行展示文案（前端 context 行 label；三态各一词） */
+export function formAnswerLabel(record: DurableInteraction): string {
+  return { submitted: '用户已提交表单', declined: '用户拒绝填写表单', cancelled: '用户关闭了表单' }[formOutcomeOf(record)];
+}
+
+/** 应答通知正文（与工具结果同形——Agent 醒来即可继续决策） */
+export function formNotice(record: DurableInteraction): string {
+  const form = formOf(record);
+  const title = form?.title ?? '表单';
+  const outcome = formOutcomeOf(record);
+  if (outcome === 'declined') {
+    return `[系统通知] 你此前发起的表单「${title}」（interaction ${record.id}）被用户拒绝填写。\n请据此调整方案，不要原样重发同一表单。基于以上情况继续之前的任务。`;
+  }
+  if (outcome === 'cancelled') {
+    return `[系统通知] 你此前发起的表单「${title}」（interaction ${record.id}）被用户关闭（未提交）。\n${formAnswerLines(record).join('\n')}\n请据此调整方案，不要原样重发同一表单。基于以上情况继续之前的任务。`;
+  }
+  return `[系统通知] 你此前发起的表单「${title}」（interaction ${record.id}）用户已提交：\n${formAnswerLines(record).join('\n')}\n请基于以上内容继续之前的任务。`;
+}
+
+/** 作答展示载荷（context 行 payload：工具卡据 interactionId 关联、按 outcome / values 固化渲染） */
+export function formAnswerPayload(record: DurableInteraction): Record<string, unknown> {
+  const form = formOf(record);
+  const values = valuesOf(record);
+  const outcome = formOutcomeOf(record);
+  return {
+    interactionId: record.id,
+    ...(form ? { form } : {}),
+    outcome,
+    ...(outcome === 'declined' ? {} : { values }),
+  };
+}
+
+export function apply(ctx: Context) {
+  const service = ctx.durableInteraction;
+
+  // ---- GUIDELINES_PANEL 段：面板选型 + 作答语义；门控 = show_form 在场 ----
+  ctx.agentLoop.registerPromptSection({
+    name: 'GUIDELINES_PANEL',
+    text: (request) => {
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      if (!names.has('show_form')) return '';
+      return '面板选型：需要用户结构化输入（多字段、文本 / 数字 / 日期）用 show_form；只需选择或确认用 ask_questions；同一请求不要重复发起。表单被拒绝（declined）或关闭（cancelled）不是故障，是用户的决策输入——据此调整方案，不要原样重发。';
+    },
+  }, 'ac-panel');
+
+  // ---- 作答回投（replied 事件单点）：本行只认领 kind + 格式化 ----
+  ctx.on('durable-interaction/replied', async (record) => {
+    if (record.kind !== FORM_KIND) return;
+    await relayReply(ctx, record, {
+      content: formNotice(record),
+      display: { injectSource: 'durable-interaction', label: formAnswerLabel(record), payload: formAnswerPayload(record) },
+    });
+  }, { description: '表单作答回投：三态通知经 relayReply（run 活着 steer 步边界注入 / 已收束 late-reply 唤醒）' });
+
+  ctx.tools.register({
+    name: 'show_form',
+    requiresInteraction: true, // 交互轴：self 会话（机制 run）自动排除（formDeniedBy 单源）
+    // inbound 会话（IM 通道）不可见：表单渲染不了、作答回不来——模型回落 ask_questions
+    discover: (face) => face.sessionOrigin !== 'inbound',
+    description: '向用户展示一张表单并等待提交（字段类型：text / textarea / number / select / multiselect / checkbox / date）。需要用户结构化输入时用它；只需选择或确认用 ask_questions。发起即时生效：本 run 照常收束，用户提交 / 拒绝 / 关闭时自动唤起新 run 继续（run 仍在跑则在下一步注入结果）。IM 通道会话不可用。答案三态：submitted 携带 values；declined = 用户拒绝填写；cancelled = 用户关闭。字段至多 12 个、选项至多 12 个，超出截断。',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '表单标题' },
+        description: { type: 'string', description: '说明（为什么需要这些信息）' },
+        submitLabel: { type: 'string', description: '提交按钮文案（缺省「提交」）' },
+        fields: {
+          type: 'array',
+          description: '字段列表（至多 12 个）',
+          items: {
+            type: 'object',
+            properties: {
+              key: { type: 'string', description: '值键（答案 values 的键；缺省按序补 field_N）' },
+              label: { type: 'string', description: '字段标签（给用户看）' },
+              type: { type: 'string', enum: [...FORM_FIELD_TYPES], description: '字段类型' },
+              options: { type: 'array', items: { type: 'string' }, description: 'select / multiselect 的选项（纯字符串数组）' },
+              placeholder: { type: 'string', description: '占位提示' },
+              default: { description: '默认值（类型与字段一致）' },
+              required: { type: 'boolean', description: '必填' },
+              min: { type: 'number', description: 'number 类型下限' },
+              max: { type: 'number', description: 'number 类型上限' },
+              help: { type: 'string', description: '字段说明' },
+            },
+            required: ['label'],
+          },
+        },
+      },
+      required: ['fields'],
+    },
+    async execute(args, call): Promise<ToolResult> {
+      const normalized = normalizeForm(args);
+      if (!normalized.ok) return { ok: false, error: normalized.error };
+      const conversationId = call.conversationId ?? call.agentId;
+      if (!conversationId) {
+        return { ok: false, error: '缺少会话上下文（show_form 需要会话归属键）' };
+      }
+      const agentId = call.agentId !== undefined ? String(call.agentId) : undefined;
+      // write-ahead：open 先落盘再通知（opened 事件随 open 发出）
+      const record = service.open({
+        key: String(conversationId),
+        kind: FORM_KIND,
+        payload: { form: normalized.form },
+        ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
+        ...(agentId !== undefined ? { owner: agentId } : {}),
+      });
+      // 即时返回：发起体契约——run 照常收束；作答到达时 run 在跑则步边界注入，
+      // 已收束则唤起新 run（relayReply）
+      return {
+        ok: true,
+        output: {
+          status: 'awaiting_user',
+          interaction_id: record.id,
+          form: normalized.form,
+          notice: '已向用户展示表单。本 run 收束后，用户提交会自动唤起继续——你现在可以给出收尾说明（或继续做不依赖答案的工作），不要重复发起同一表单。',
+        },
+      };
+    },
+  });
+}

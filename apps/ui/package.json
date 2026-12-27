@@ -23,6 +23,7 @@
     "ac-client-slots": "workspace:*",
     "ac-client-ui-agents": "workspace:*",
     "ac-client-ui-ask": "workspace:*",
+    "ac-client-ui-panel": "workspace:*",
     "ac-client-ui-browser": "workspace:*",
     "ac-client-ui-conversation": "workspace:*",
     "ac-client-ui-desktop-storage": "workspace:*",

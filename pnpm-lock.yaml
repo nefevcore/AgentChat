@@ -730,6 +730,9 @@ importers:
       ac-client-ui-onboarding:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-onboarding
+      ac-client-ui-panel:
+        specifier: workspace:*
+        version: link:../../packages/ac-client-ui-panel
       ac-client-ui-plugin-registry:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-plugin-registry
@@ -1001,9 +1004,6 @@ importers:
       ac-agents:
         specifier: workspace:*
         version: link:../ac-agents
-      ac-core-utils:
-        specifier: workspace:*
-        version: link:../ac-core-utils
       ac-durable-interaction:
         specifier: workspace:*
         version: link:../ac-durable-interaction
@@ -1568,6 +1568,31 @@ importers:
         specifier: ^3.4.0
         version: 3.5.41(typescript@5.9.3)
     devDependencies:
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-client-ui-panel:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      '@agentchat/webui-kit':
+        specifier: workspace:*
+        version: link:../ac-webui-kit
+      ac-client-runtime:
+        specifier: workspace:*
+        version: link:../ac-client-runtime
+      vue:
+        specifier: ^3.4.0
+        version: 3.5.41(typescript@5.9.3)
+    devDependencies:
+      ac-client-ui-conversation:
+        specifier: workspace:*
+        version: link:../ac-client-ui-conversation
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core
@@ -2362,6 +2387,9 @@ importers:
       '@agentchat/cordis':
         specifier: workspace:*
         version: link:../vendor/cordis
+      ac-core-utils:
+        specifier: workspace:*
+        version: link:../ac-core-utils
     devDependencies:
       ac-extension-core:
         specifier: workspace:*
@@ -3459,6 +3487,34 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/ac-panel:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      ac-agents:
+        specifier: workspace:*
+        version: link:../ac-agents
+      ac-durable-interaction:
+        specifier: workspace:*
+        version: link:../ac-durable-interaction
+      ac-tools:
+        specifier: workspace:*
+        version: link:../ac-tools
+    devDependencies:
+      ac-agent-loop:
+        specifier: workspace:*
+        version: link:../ac-agent-loop
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      ac-llm:
+        specifier: workspace:*
+        version: link:../ac-llm
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/ac-permission-gate:
     dependencies:
       '@agentchat/cordis':
@@ -3924,6 +3980,9 @@ importers:
       ac-net-monitor:
         specifier: workspace:*
         version: link:../ac-net-monitor
+      ac-panel:
+        specifier: workspace:*
+        version: link:../ac-panel
       ac-permission-gate:
         specifier: workspace:*
         version: link:../ac-permission-gate

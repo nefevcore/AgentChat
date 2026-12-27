@@ -16,7 +16,7 @@
 import type { DialogId } from './feed.ts';
 import { directDialog, singleDialog, groupDialog, pairDialog } from './feed.ts';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
-import type { ChatMessage } from './types.ts';
+import type { ChatMessage, FormSpecUi } from './types.ts';
 
 // ---- 存在集合 ----
 
@@ -273,8 +273,19 @@ export interface AskQuestionsItem {
   multi?: boolean;
 }
 
-/** ask_questions 弹窗状态（stores/chat pendingInteractions 的载荷形状） */
-export interface AskQuestionsUiState {
+/** 待答条目公共面（按 kind 路由 / 排序 / 会话归属的共同字段——chat-core currentOf 的判据） */
+export interface PendingUiBase {
+  kind: string;
+  interaction_id: string;
+  agent_id: string;
+  key?: string;
+  created_at: number;
+  timeout_ms: number;
+}
+
+/** ask_questions 弹窗状态（chat-core pendingByKind 中 kind='ask_questions' 的载荷形状） */
+export interface AskQuestionsUiState extends PendingUiBase {
+  kind: 'ask_questions';
   interaction_id: string;
   agent_id: string;
   /** 会话归属键（record.key = conversationId；多 Agent 并发提问时前端按它
@@ -346,6 +357,7 @@ export function pickAskQuestions(r: Record<string, unknown> | null | undefined, 
   }
   if (questions.length === 0) return null;
   return {
+    kind: 'ask_questions',
     interaction_id: String(r.id ?? ''),
     agent_id: String(r.owner ?? ''),
     ...(typeof r.key === 'string' && r.key ? { key: r.key } : {}),
@@ -358,8 +370,9 @@ export function pickAskQuestions(r: Record<string, unknown> | null | undefined, 
 
 // ---- approval 提权审批载荷归一（access-tier §六；两形同 ask_questions） ----
 
-/** 提权审批卡状态（pendingApprovals 的载荷形状） */
-export interface ApprovalUiState {
+/** 提权审批卡状态（chat-core pendingByKind 中 kind='approval' 的载荷形状） */
+export interface ApprovalUiState extends PendingUiBase {
+  kind: 'approval';
   interaction_id: string;
   agent_id: string;
   /** 会话归属键（record.key = conversationId；多 Agent 并发审批时按它路由） */
@@ -388,6 +401,7 @@ export function pickApproval(r: Record<string, unknown> | null | undefined, now 
   const tool = typeof payload.tool === 'string' && payload.tool ? payload.tool : '';
   if (!tool) return null;
   return {
+    kind: 'approval',
     interaction_id: String(r.id ?? ''),
     agent_id: String(r.owner ?? ''),
     ...(typeof r.key === 'string' && r.key ? { key: r.key } : {}),
@@ -397,4 +411,46 @@ export function pickApproval(r: Record<string, unknown> | null | undefined, now 
     need: typeof payload.need === 'string' ? payload.need : '',
     timeout_ms: typeof r.deadline === 'number' ? Math.max(0, r.deadline - now) : 0,
   };
+}
+
+// ---- form 表单面板载荷归一（live 帧 / 恢复记录同形：规格在 payload.form） ----
+
+/** 表单卡状态（chat-core pendingByKind 中 kind='form' 的载荷形状） */
+export interface FormUiState extends PendingUiBase {
+  kind: 'form';
+  form: FormSpecUi;
+}
+
+/** form 记录 → 表单卡状态：payload.form 缺席或字段非数组 → null（不渲染） */
+export function pickForm(r: Record<string, unknown> | null | undefined, now = Date.now()): FormUiState | null {
+  if (!r || r.kind !== 'form') return null;
+  const payload = r.payload && typeof r.payload === 'object' ? (r.payload as { form?: unknown }) : null;
+  const form = payload?.form;
+  if (!form || typeof form !== 'object' || !Array.isArray((form as FormSpecUi).fields)) return null;
+  return {
+    kind: 'form',
+    interaction_id: String(r.id ?? ''),
+    agent_id: String(r.owner ?? ''),
+    ...(typeof r.key === 'string' && r.key ? { key: r.key } : {}),
+    created_at: typeof r.createdAt === 'number' ? r.createdAt : 0,
+    timeout_ms: typeof r.deadline === 'number' ? Math.max(0, r.deadline - now) : 0,
+    form: form as FormSpecUi,
+  };
+}
+
+// ---- 待答条目按 kind 分发（chat-core 单列 pendingByKind 的入列口） ----
+
+/** 全部待答条目形状（各 kind 的 UiState 并集——新 kind 在此并入） */
+export type PendingUiState = AskQuestionsUiState | ApprovalUiState | FormUiState;
+
+/**
+ * 交互记录（live opened 帧 / interaction/list 恢复记录）→ 待答条目：按 kind
+ * 分发到各自的归一器；未认领的 kind 或无效载荷 → null（不渲染、不入列）。
+ */
+export function pickPending(r: Record<string, unknown> | null | undefined, now = Date.now()): PendingUiState | null {
+  if (!r || typeof r.kind !== 'string') return null;
+  if (r.kind === 'ask_questions') return pickAskQuestions(r, now);
+  if (r.kind === 'approval') return pickApproval(r, now);
+  if (r.kind === 'form') return pickForm(r, now);
+  return null;
 }

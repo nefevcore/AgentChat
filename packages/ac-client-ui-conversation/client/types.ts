@@ -35,14 +35,50 @@ export interface Turn {
   injects?: InjectCard[];
 }
 
+/** 表单字段（后端 ac-panel FormField 的结构镜像——前端只取渲染所需） */
+export interface FormFieldUi {
+  key: string;
+  label: string;
+  type: string;
+  options?: string[];
+  placeholder?: string;
+  default?: string | number | boolean | string[];
+  required?: true;
+  min?: number;
+  max?: number;
+  help?: string;
+}
+
+/** 表单规格（后端 FormSpec 镜像：show_form 工具结果 output.form 同形） */
+export interface FormSpecUi {
+  title: string;
+  description?: string;
+  submitLabel?: string;
+  fields: FormFieldUi[];
+}
+
+export type FormValueUi = string | number | boolean | string[] | null;
+
+/** 表单作答（interaction/reply 的 answer）：三态，与后端 ac-panel FormAnswer 同形 */
+export type FormAnswerUi =
+  | { outcome: 'submitted'; values: Record<string, FormValueUi> }
+  | { outcome: 'declined' }
+  | { outcome: 'cancelled'; values?: Record<string, FormValueUi> };
+
 /** 问答载荷：提问行 / 作答行 / user 域作答出站行三处同形。
  *  interactionId = 提问 ↔ 作答关联键——提问与作答跨 run 落账、账本只追加不更新，
- *  buildTurns 据此把作答并回原提问卡（就地翻「用户已回答」）。 */
+ *  buildTurns 据此把作答并回原提问卡（就地翻「用户已回答」）。
+ *  表单作答行同住本类型（outcome 三态 submitted / declined / cancelled + form /
+ *  values）：isFormAnswer 据此把它回并到 show_form 工具步结果（工具卡固化）。 */
 export interface AskPayload {
   interactionId?: string;
   questions?: Array<{ question: string; options?: string[]; multi?: boolean }>;
   answers?: Array<string | string[] | null>;
-  outcome?: 'answered' | 'timeout';
+  outcome?: 'answered' | 'timeout' | 'submitted' | 'declined' | 'cancelled';
+  /** 表单规格（show_form 作答行随行——工具卡固化渲染的规格面） */
+  form?: FormSpecUi;
+  /** 表单作答值（submitted / cancelled 部分草稿；键 = 字段 key） */
+  values?: Record<string, FormValueUi>;
 }
 
 /**
