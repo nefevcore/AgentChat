@@ -67,7 +67,7 @@ describe('A) StreamState 相位标志按步重置', () => {
 // @vitest-environment jsdom
 import { createApp, h, ref, defineComponent, onMounted } from 'vue';
 import { createPinia } from 'pinia';
-import { useChatShell } from '../client/useChatShell.ts';
+import { useViewportController } from '../client/viewportController.ts';
 import TranscriptList from '../client/TranscriptList.vue';
 import type { DisplayItem } from '../client/types.ts';
 
@@ -147,12 +147,12 @@ describe('C) 流式增长帧保留方向判定', () => {
   it('scrollHeight 增长帧的用户上滚 → 正常置位；塌缩帧 → 豁免', async () => {
     const root = document.createElement('div');
     document.body.appendChild(root);
-    let shell!: ReturnType<typeof useChatShell>;
+    let shell!: ReturnType<typeof useViewportController>;
     let box!: HTMLElement;
     const Host = defineComponent({
       setup() {
         const container = ref<HTMLElement>();
-        shell = useChatShell({ container, onTopThreshold: () => {}, signal: () => [0, 0] as const });
+        shell = useViewportController({ container, onTopThreshold: () => {}, signal: () => [0, 0] as const });
         onMounted(() => { box = container.value!; });
         return () => h('div', { ref: container, style: 'height:100px;overflow:auto' });
       },
@@ -161,14 +161,16 @@ describe('C) 流式增长帧保留方向判定', () => {
     app.use(createPinia());
     app.mount(root);
     const setHeight = (v: number) => Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => v });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => 100 }); // jsdom 无布局：几何显式给
     // 帧1：贴底（高 2000，scrollTop 1900）
     setHeight(2000); box.scrollTop = 1900; shell.onScroll();
     expect(shell.isUserScrolledUp.value).toBe(false);
     // 帧2：流式增长（高 2400）+ 用户上滚到 1500 → 应置位（增长帧不得被豁免吞掉）
     setHeight(2400); box.scrollTop = 1500; shell.onScroll();
     expect(shell.isUserScrolledUp.value).toBe(true);
-    // 帧3：塌缩（高 800，scrollTop 被钳 700）→ 豁免不置位
-    shell.isUserScrolledUp.value = false;
+    // 用户滚回底部 → following；帧3：塌缩（高 800，scrollTop 被钳 700）→ 钳制落在新最大值 = 仍跟随，不置位
+    box.scrollTop = 2300; shell.onScroll();
+    expect(shell.isUserScrolledUp.value).toBe(false);
     setHeight(800); box.scrollTop = 700; shell.onScroll();
     expect(shell.isUserScrolledUp.value).toBe(false);
     app.unmount(); root.remove();

@@ -2,7 +2,7 @@
 // ============================================================
 // history-top-recheck.test.ts —— 首屏收口补判顶部阈值
 //
-// 顶部阈值的续拉触发不能只靠滚动事件（useChatShell.onScroll）。两种
+// 顶部阈值的续拉触发不能只靠滚动事件（视口控制器 onScroll）。两种
 // 「视口停在阈值内、仍有更早历史、却无人触发」的形态：
 //   ① 首屏请求在途（切回答发装载 / run 收束的静默收敛）时滚到顶——
 //      triggerLoadMore 被在途守卫挡下（分页状态未定），收口后无重触发；
@@ -21,7 +21,7 @@ import { ref, computed, nextTick, createApp, h, defineComponent } from 'vue';
 import { createFeedCore } from '../client/feed-core.ts';
 import { directDialog, singleDialog } from '../client/feed.ts';
 import { useConversationHistory, type TranscriptListHandle } from '../client/useConversationHistory.ts';
-import { TOP_THRESHOLD } from '../client/useChatShell.ts';
+import { TOP_THRESHOLD } from '../client/viewportController.ts';
 
 const stub = vi.hoisted(() => ({ chatStore: null as unknown, feed: null as unknown, roster: null as unknown }));
 vi.mock('../client/chatStore.ts', () => ({ useChatStore: () => stub.chatStore }));
@@ -89,7 +89,7 @@ async function mountView(rpc: Rpc) {
     scrollToBottom: () => { geo.scrollTop = SCROLL_HEIGHT - CLIENT_HEIGHT; },
     reset: () => {},
     reveal: async () => false,
-    anchorPrepend: () => null,
+    holdAcross: async (change) => { await change(); },
   });
   const identity = {
     dialogId: computed(() => (activeAgentId.value ? directDialog(activeAgentId.value) : null)),

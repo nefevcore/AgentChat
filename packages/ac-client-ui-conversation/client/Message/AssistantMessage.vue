@@ -103,7 +103,7 @@ function toggleThinking() {
 }
 
 // ── 思考卡限高滚动 + 流式平滑跟随 ──
-// 展开态思考正文超长时收进固定高度视口内滚动；流式跟随为 useChatShell
+// 展开态思考正文超长时收进固定高度视口内滚动；流式跟随为视口控制器
 // 同款算法的卡片级微缩：token 突发/代码块提交造成的高度跳变经 rAF 指数
 // 缓动追赶柔化（一顿一顿 → 连续流动），距底极近时直接吸收增量（视口
 // 视觉静止）；程序写入与用户滚动按「记账对账」区分——用户上滚帧粒度
@@ -116,7 +116,7 @@ const thinkBodyEl = () => thinkBodyRef.value?.el ?? null;
 /** 用户停在底部附近（scroll 事件回读；跟随拉起的意图门槛） */
 const thinkAtBottom = ref(true);
 
-/** 指数缓动时间常数（ms）——与 useChatShell GLIDE_TAU 一致 */
+/** 指数缓动时间常数（ms）——与 viewportController GLIDE_TAU 一致 */
 const THINK_GLIDE_TAU = 80;
 /** 距底容差（px）：scroll 事件判定「仍在底部附近」的阈值 */
 const THINK_BOTTOM_EPS = 16;

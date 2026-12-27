@@ -20,21 +20,21 @@ beforeEach(() => {
 
 describe('viewParking：滚动泊位（A1）', () => {
   it('park/take 不消费可重复取；clear 清位', () => {
-    parkView('single:s1', { anchorKey: 'turn-a-1', scrollTop: 480, msgCount: 12 });
-    expect(takeParkedView('single:s1')).toEqual({ anchorKey: 'turn-a-1', scrollTop: 480, msgCount: 12 });
-    expect(takeParkedView('single:s1')).toEqual({ anchorKey: 'turn-a-1', scrollTop: 480, msgCount: 12 });
+    parkView('single:s1', { anchorKey: 'turn-a-1', anchorOffset: 480, msgCount: 12 });
+    expect(takeParkedView('single:s1')).toEqual({ anchorKey: 'turn-a-1', anchorOffset: 480, msgCount: 12 });
+    expect(takeParkedView('single:s1')).toEqual({ anchorKey: 'turn-a-1', anchorOffset: 480, msgCount: 12 });
     expect(takeParkedView('single:s2')).toBeUndefined();
     clearParkedView('single:s1');
     expect(takeParkedView('single:s1')).toBeUndefined();
   });
 
   it('泊位上限 LRU：超限淘汰最旧', () => {
-    for (let i = 0; i < 61; i++) parkView('d' + i, { anchorKey: 'k' + i, scrollTop: i, msgCount: 1 });
+    for (let i = 0; i < 61; i++) parkView('d' + i, { anchorKey: 'k' + i, anchorOffset: i, msgCount: 1 });
     expect(takeParkedView('d0')).toBeUndefined(); // 最旧被淘汰
     expect(takeParkedView('d60')?.anchorKey).toBe('k60');
   });
 
-  it('captureViewAnchor：锚 = 首个底边越过视口顶的条目，scrollTop 原样带出', () => {
+  it('captureViewAnchor：锚 = 首个底边越过视口顶的条目，带出其视口偏移（内容坐标复位用）', () => {
     const box = document.createElement('div');
     const mk = (key: string, top: number, bottom: number) => {
       const el = document.createElement('div');
@@ -46,8 +46,7 @@ describe('viewParking：滚动泊位（A1）', () => {
     mk('turn-a-1', -30, 200);  // 顶部可见（底边越过视口顶）
     mk('turn-a-2', 210, 400);
     box.getBoundingClientRect = () => ({ top: 0, bottom: 600 } as DOMRect);
-    Object.defineProperty(box, 'scrollTop', { value: 137, configurable: true });
-    expect(captureViewAnchor(box)).toEqual({ anchorKey: 'turn-a-1', scrollTop: 137 });
+    expect(captureViewAnchor(box)).toEqual({ anchorKey: 'turn-a-1', anchorOffset: -30 });
   });
 
   it('captureViewAnchor：无可见条目返回 null', () => {

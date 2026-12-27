@@ -1,16 +1,14 @@
 <!-- TranscriptList.vue —— 会话消息区统一组件：滚动容器 + 分隔符 + 逐轮渲染 +
   回到底部 + 空态/加载指示单源；四视角（direct/group/single/
-  pair·readonly）共用。滚动外壳（useChatShell）随容器住在本地——宿主经
-  defineExpose 拿 scrollToBottom/reset/container（发送后滚底、切换会话重置、
-  历史前插滚动补偿需要容器元素）。
+  pair·readonly）共用。视口控制器（viewportController）随容器住在本地——宿主经
+  defineExpose 拿 scrollToBottom/reset/container/reveal/holdAcross。
   空态 gate：无消息 && 首载未回（firstLoadPending）→ 加载占位而非「开始
   对话」——首开有历史的会话不误显为空白新会话。 -->
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { formatRelativeTime, eventLineExpandable } from './format.ts';
 import { BusyRing, Icon, Modal, Tooltip } from '@agentchat/webui-kit';
-import { useChatShell, type ScrollMode } from './useChatShell.ts';
-import { holdPrependAnchor, type PrependAnchorHold } from './prependAnchor.ts';
+import { useViewportController } from './viewportController.ts';
 import { scheduleFrame } from './frameScheduler.ts';
 import type { DisplayItem } from './types.ts';
 import TurnDisplayItem from './Message/TurnDisplayItem.vue';
@@ -81,31 +79,16 @@ const wrapperStyle = computed(() =>
   props.bottomInset > 0 ? { paddingBottom: `${props.bottomInset}px` } : undefined,
 );
 
-// ── 滚动外壳（统一四形态；signal = 渲染条目数 + 流式尾长——条目粒度
+// ── 视口控制器（统一四形态；signal = 渲染条目数 + 流式尾长——条目粒度
 // 对「新增矮卡」敏感，原始消息数不敏感：step 行挂进既有轮次，消息数与
-// 尾长都不变）──
-const shell = useChatShell({
+// 尾长都不变）。它是 scrollTop 的唯一写者：reading / following 两态、跨前插
+// 锚定、跟随引擎都在里面，本组件只表达意图。──
+const viewport = useViewportController({
   container: messagesContainer,
   onTopThreshold: () => props.onTopThreshold(),
   signal: () => [props.items.length, props.streamingTailLen] as const,
 });
-const isUserScrolledUp = computed(() => shell.isUserScrolledUp.value);
-
-// ── 上翻前插锚：续拉 / 补挂把条目前插到内容顶部时，按「首个可见
-// 条目」的视口偏移校正 scrollTop（高度差补偿会把指示器 / content-visibility
-// 占位展开等非前插增长全算成补偿——机制见 prependAnchor.ts）。同一
-// 时刻只持有一个锚：新持即释放旧的；会话切换 / reveal 定位 / 卸载即释放。──
-let anchorHold: PrependAnchorHold | null = null;
-function holdAnchor(): PrependAnchorHold | null {
-  anchorHold?.release();
-  const box = messagesContainer.value;
-  anchorHold = box ? holdPrependAnchor(box, shell.writeScrollTop) : null;
-  return anchorHold;
-}
-function releaseAnchor(): void {
-  anchorHold?.release();
-  anchorHold = null;
-}
+const isUserScrolledUp = computed(() => viewport.isUserScrolledUp.value);
 
 // ── 窗口化挂载（首载窗口 + 上翻分帧）──
 // 背景：历史首载时页内全部 thinking/正文/工具输出在同一次 Vue flush 里同步跑
@@ -113,8 +96,8 @@ function releaseAnchor(): void {
 // 单帧挂载 = 秒级卡顿）。语义：
 //   · 切入/首载只挂尾部 INITIAL_WINDOW 条（最新消息在视口内）；
 //   · 更旧条目仅当用户上翻时分帧补挂（REFILL_BATCH × 16ms 让出主线程）；
-//   · 补挂按「用户是否在底部」二选一补偿——贴底态重贴底（视口静止）；
-//     上翻态保持距顶偏移（不跳）。
+//   · 补挂跨批次保持视口位（视口控制器按态分流）——贴底态重贴底（视口
+//     静止）；上翻态锚点原位（不跳）。
 // 流式追加与续拉前插不回退窗口（renderFrom 归零后保持为 0）。
 const INITIAL_WINDOW = 24;
 const REFILL_BATCH = 24;
@@ -141,26 +124,14 @@ function refilling(): boolean {
 function scheduleRefill() {
   if (refillQueued || renderFrom.value === 0) return;
   refillQueued = true;
-  scheduleFrame('scroll', () => {
+  scheduleFrame('scroll', async () => {
     if (!refillQueued) return; // 已被 clearRefill 失效
     refillQueued = false;
     if (renderFrom.value === 0) return;
-    const box = messagesContainer.value;
-    const keepBottom = !shell.isUserScrolledUp.value;
-    const prevHeight = box?.scrollHeight ?? 0;
-    const prevTop = box?.scrollTop ?? 0;
-    // 上翻态：补挂前持锚（锚缺席——无可见条目——回落高度差）
-    const hold = keepBottom ? null : holdAnchor();
-    renderFrom.value = Math.max(0, renderFrom.value - REFILL_BATCH);
-    void nextTick(() => {
-      const el = messagesContainer.value;
-      if (el) {
-        if (keepBottom) el.scrollTop = el.scrollHeight - el.clientHeight; // 贴底：视口静止
-        else if (hold) hold.settle();                                    // 上翻：锚点原位
-        else el.scrollTop = prevTop + (el.scrollHeight - prevHeight);
-      }
-      scheduleRefill();
-    });
+    if (!messagesContainer.value) return;
+    // 上翻：锚点原位（锚缺席回落高度差）；贴底：视口静止
+    await viewport.holdAcross(() => { renderFrom.value = Math.max(0, renderFrom.value - REFILL_BATCH); });
+    scheduleRefill();
   });
 }
 
@@ -203,40 +174,37 @@ watch(
 
 // 用户上翻：分帧补挂剩余条目（立即全量在大会话 = 一次性渲染千余组件的
 // 长任务；复用 16ms 分帧让出主线程，滚动保持跟手）
-watch(() => shell.isUserScrolledUp.value, (up) => {
-  if (!up || renderFrom.value === 0) return;
+watch(() => viewport.isUserScrolledUp.value, (up) => {
+  if (!up) return; // 回到底部 = 转 following，在持锚由控制器释放
+  if (renderFrom.value === 0) return;
   clearRefill();
   scheduleRefill();
 });
 
-onBeforeUnmount(() => { clearRefill(); releaseAnchor(); });
+onBeforeUnmount(clearRefill); // 引擎与锚随控制器的作用域销毁收束
 
-/** 滚动定位到指定条目（视图停靠原位复位——viewParking）：
- *  按 item key 找 DOM 锚。窗口化挂载（renderFrom > 0 = 更旧条目未挂）时先
- *  全量挂载再定位——目标可能在窗口外，须 await nextTick 等 v-if 重渲染。
- *  锚缺席（条目已不在 items）→ false，调用方静默。 */
-async function reveal(key: string): Promise<boolean> {
-  releaseAnchor(); // 显式定位优先于锚定（全量挂载会整体重排）
+/** 滚动定位到指定条目（视图停靠原位复位——viewParking；viewportOffset =
+ *  锚点顶边的视口偏移，按内容坐标复位，缺省居中入屏）。窗口化挂载
+ *  （renderFrom > 0 = 更旧条目未挂）时先全量挂载再定位——目标可能在窗口外，
+ *  须 await nextTick 等 v-if 重渲染。锚缺席（条目已不在 items）→ false，
+ *  调用方静默。 */
+async function reveal(key: string, viewportOffset?: number): Promise<boolean> {
+  viewport.release(); // 显式定位优先于在持锚（全量挂载会整体重排）
   if (renderFrom.value !== 0) {
     clearRefill();
     renderFrom.value = 0; // 定位优先于分帧性能（一次性全挂）
     await nextTick();
   }
-  const box = messagesContainer.value;
-  if (!box) return false;
-  const el = box.querySelector<HTMLElement>(`[data-item-key="${CSS.escape(key)}"]`);
-  if (!el) return false;
-  el.scrollIntoView({ block: 'center' });
-  return true;
+  return viewport.reveal(key, viewportOffset);
 }
 
 defineExpose({
-  scrollToBottom: (mode?: ScrollMode) => shell.scrollToBottom(mode),
-  reset: () => { releaseAnchor(); shell.reset(); },
+  scrollToBottom: viewport.scrollToBottom,
+  reset: viewport.reset,
   container: () => messagesContainer.value,
   reveal,
-  /** 上翻前插持锚：续拉落地前调用，nextTick 后 settle；锚缺席 null */
-  anchorPrepend: holdAnchor,
+  /** 跨一次 DOM 前插保持视口原位（续拉 / 前插路径用；语义见 viewportController） */
+  holdAcross: viewport.holdAcross,
 });
 </script>
 
@@ -246,7 +214,7 @@ defineExpose({
        消息滚到边界即被裁掉，不会在输入区背后继续移动（「遮挡错觉」的来源）。
        wrapper 的 overflow:hidden 让它成为真正的裁剪边界。 -->
   <div class="messages-wrapper" :style="wrapperStyle">
-    <div ref="messagesContainer" class="messages-container" @scroll="shell.onScroll">
+    <div ref="messagesContainer" class="messages-container" @scroll="viewport.onScroll">
       <div class="messages-content">
         <!-- 空态 gate（首载未回 = 加载占位，不显示「开始对话」） -->
         <div v-if="messageCount === 0" class="empty-state">
@@ -362,7 +330,7 @@ defineExpose({
         :style="{ bottom: 12 + bottomInset + bottomTail + 'px' }"
       >
         <Tooltip text="回到底部" placement="top">
-          <button class="scroll-to-bottom-btn" aria-label="回到底部" @click="shell.scrollToBottom('glide')">
+          <button class="scroll-to-bottom-btn" aria-label="回到底部" @click="viewport.scrollToBottom('glide')">
             <Icon name="chevron-down" :size="20" />
           </button>
         </Tooltip>
@@ -396,8 +364,8 @@ defineExpose({
   /* 自管滚动视口禁浏览器滚动锚定：贴底跟随期间上方内容收缩（思考卡
      收折/markdown 重排）时锚定会自动下调 scrollTop 补偿锚点，与跟随
      引擎的写入打架且派发 scroll 事件——在净高度不变的帧被方向判定
-     误读为用户上滚 → 跟随永久死亡（贴底时新卡不上屏滚动）。塌缩
-     补偿由 useChatShell 豁免逻辑自管，锚定是多余的第二引擎。 */
+     误读为用户上滚 → 跟随永久死亡（贴底时新卡不上屏滚动）。视口控制器
+     按几何判据自管塌缩钳制（落在新最大值 = 贴底），锚定是多余的第二引擎。 */
   overflow-anchor: none;
   overflow-x: hidden;
   padding: var(--space-4);

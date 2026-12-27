@@ -6,8 +6,8 @@
 // draftParking.ts）。背景：数据层多会话保留（dialogs 字典常驻、切走期间
 // WS 直播帧持续路由进后台分区），但视图状态切走即丢——切回恒滚底、手动
 // 展开的思维链弹回默认折叠。停靠语义：
-//   · 切走时泊位：滚动锚点（视口顶部可见条目的 data-item-key）+ 像素
-//     scrollTop + 消息条数；
+//   · 切走时泊位：滚动锚点（视口顶部可见条目的 data-item-key + 其视口
+//     偏移）+ 消息条数；
 //   · 切回时复位：仅当「切走期间无新消息」（泊位 msgCount === 当前分区
 //     条数——fingerprint unchanged 短路的视图侧等价判据：后台分区若收到
 //     直播帧，条数已变）才 reveal 原位复位；有新内容则滚底读新。
@@ -27,8 +27,9 @@ const MAX_CHAIN = 500;
 export interface ParkedView {
   /** 视口顶部可见条目的 data-item-key（reveal 定位锚） */
   anchorKey: string;
-  /** 像素 scrollTop（reveal 只保证条目入屏——随后按此精确复位） */
-  scrollTop: number;
+  /** 锚点顶边的视口偏移（px）：复位按「条目内容坐标 − 偏移」落点，内容
+   *  上方的变化（卡收折 / 占位展开）不漂移——像素 scrollTop 做不到这点 */
+  anchorOffset: number;
   /** 泊位时刻分区消息条数（切回比对：相等 = 切走期间无新消息） */
   msgCount: number;
 }
@@ -60,14 +61,14 @@ export function clearParkedView(dialogId: string): void {
  * 锚 = 首个底边越过视口顶的条目（顶部可见者）；窗口化渲染下窗口外条目
  * 无 DOM，锚必然在已挂窗口内（视口内的都在窗口内）。无条目 = null。
  */
-export function captureViewAnchor(container: HTMLElement): { anchorKey: string; scrollTop: number } | null {
+export function captureViewAnchor(container: HTMLElement): { anchorKey: string; anchorOffset: number } | null {
   const box = container.getBoundingClientRect();
   const els = Array.from(container.querySelectorAll<HTMLElement>('[data-item-key]'));
   for (const el of els) {
     const r = el.getBoundingClientRect();
     if (r.bottom > box.top + 1) {
       const key = el.dataset.itemKey;
-      if (key) return { anchorKey: key, scrollTop: container.scrollTop };
+      if (key) return { anchorKey: key, anchorOffset: r.top - box.top };
     }
   }
   return null;

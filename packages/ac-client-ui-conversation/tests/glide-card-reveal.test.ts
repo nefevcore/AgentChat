@@ -6,18 +6,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { createApp, h, ref, defineComponent, onMounted } from 'vue';
-import { useChatShell } from '../client/useChatShell.ts';
+import { useViewportController } from '../client/viewportController.ts';
 
 function mountShell() {
   const root = document.createElement('div');
   document.body.appendChild(root);
   const tail = ref(0);
-  let shell!: ReturnType<typeof useChatShell>;
+  let shell!: ReturnType<typeof useViewportController>;
   let box!: HTMLElement;
   const Host = defineComponent({
     setup() {
       const container = ref<HTMLElement>();
-      shell = useChatShell({
+      shell = useViewportController({
         container,
         onTopThreshold: () => {},
         signal: () => [1, tail.value] as const,
@@ -37,7 +37,7 @@ function mountShell() {
 // rAF 帧等待：scheduleAutoScroll 一帧 + followTick 至少一帧（jsdom rAF ~16ms/帧）
 const frames = (n: number) => new Promise((r) => setTimeout(r, n * 20));
 
-describe('useChatShell 贴底增量分流', () => {
+describe('视口控制器：贴底增量分流', () => {
   it('整卡增量（600px）→ 缓动揭示：数百 ms 内未瞬跳到 target', async () => {
     const t = mountShell();
     t.setViewport(500);

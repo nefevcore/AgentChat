@@ -13,7 +13,7 @@
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { effectScope, ref } from 'vue';
-import { useChatShell } from '../client/useChatShell.ts';
+import { useViewportController } from '../client/viewportController.ts';
 import { frameStats, resetFrameScheduler } from '../client/frameScheduler.ts';
 
 if (typeof (globalThis as any).requestAnimationFrame !== 'function') {
@@ -29,6 +29,9 @@ interface StubEl {
   readonly scrollHeight: number;
   readonly clientHeight: number;
   setContent(h: number): void;
+  /** 转 reading 时控制器捕获锚要读几何：替身无条目 → 锚缺席、不持锚 */
+  getBoundingClientRect(): { top: number; bottom: number };
+  querySelectorAll(): HTMLElement[];
 }
 
 /** stub 滚动容器：scrollTop 读写按最大滚动值钳制（浏览器同款） */
@@ -41,12 +44,14 @@ function makeEl(content: number, viewport = 400): StubEl {
     get scrollHeight() { return scrollHeight; },
     get clientHeight() { return viewport; },
     setContent(h: number) { scrollHeight = h; },
+    getBoundingClientRect: () => ({ top: 0, bottom: viewport }),
+    querySelectorAll: () => [],
   };
 }
 
 function mount(el: StubEl, signal: { value: readonly [number, number] }) {
   const scope = effectScope(true);
-  const api = scope.run(() => useChatShell({
+  const api = scope.run(() => useViewportController({
     container: ref(el as unknown as HTMLElement),
     onTopThreshold: () => {},
     signal: () => signal.value,
