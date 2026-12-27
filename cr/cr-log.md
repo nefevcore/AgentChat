@@ -2122,4 +2122,10 @@
 - 【cr-2101 2026-12-27 注释精简 K5（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb33–kb40】
 - 【cr-2102 2026-12-27 注释精简 K6（关键词补扫：不带 cr 号的变更史 / 日期 / 代号）：kb41–kb48】
 - 【cr-2103 2026-12-27 注释精简 K7（关键词余量审计：155 行逐条判定）】
+- 【cr-2104 2026-12-27 fix(webui): 前插锚沉降窗用户滚动重基线改预测式——滚动事件里实测锚点会把尚未吸收的占位展开烘进目标偏移，连续上滚时展开全不吸收（停顿/抖动）】
+- 【cr-2105 2026-12-27 修 webui 基座生成器版本戳漏升：头注释变化未 +1，boot 物化同版本漂移 fail-loud】
+- 【cr-2106 2026-12-27 docs(webui): 会话流视口模型提案——锚点为主状态、scrollTop 派生的单一视口控制器（取代多写者各自补偿；cr-2052/2104 是其内核的外挂形态）】
+- 【cr-2107 2026-12-27 feat(conversation): 视口控制器批 1——reading 态锚内核收编 prependAnchor，pinAcross 跨 DOM 前插统一三续拉路径与补挂上翻分支，TranscriptList 无裸 scrollTop 写】
+- 【cr-2108 2026-12-27 feat(conversation): 视口控制器批 2+4——跟随引擎归控制器（following 态底部哨兵），scrollTop 唯一写者，删三变量对账/塌缩豁免/回声分支（只留 lastWritten + 几何判据），useChatShell 并入；holdAcross 跨 DOM 变更按态分流（reading 锚 / following 贴底）】
+- 【cr-2109 2026-12-27 fix(conversation): reading 态常驻锚——自由滚动期间 content-visibility 占位翻转按内容坐标同帧校正；沉降窗统一盯条目容器（去同级 O(n) 观察）；跟随引擎停机判据放宽到 1px（非整数 DPR 钳位）】
 

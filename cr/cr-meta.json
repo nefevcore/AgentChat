@@ -6240,6 +6240,64 @@
    "refs": [
     2061
    ]
+  },
+  "2104": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#bugfix"
+   ],
+   "refs": [
+    2052
+   ]
+  },
+  "2105": {
+   "status": "done",
+   "scopes": [
+    "#assembly",
+    "#webui"
+   ],
+   "refs": []
+  },
+  "2106": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#design"
+   ],
+   "refs": [
+    2104
+   ]
+  },
+  "2107": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#conversation"
+   ],
+   "refs": [
+    2106
+   ]
+  },
+  "2108": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#conversation"
+   ],
+   "refs": [
+    2107
+   ]
+  },
+  "2109": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#viewport"
+   ],
+   "refs": [
+    2108
+   ]
   }
  }
 }
