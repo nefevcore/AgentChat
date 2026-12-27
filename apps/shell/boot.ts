@@ -1274,6 +1274,14 @@ export async function bootShell(
   ctx.on('durable-interaction/closed', (record: InteractionLike) => {
     emitStreamFrame({ stream: record.id, kind: 'interaction-closed', record, meta: interactionMeta(record) });
   });
+  // 多轮交互写口旁带（cr-2119）：updated（Agent 补丁 → 观看端刷新投影）/
+  // acted（用户中途动作 → 观看端同步事件流；回投链由 ac-panel 经 relayReply 承担）
+  ctx.on('durable-interaction/updated', (record: InteractionLike) => {
+    emitStreamFrame({ stream: record.id, kind: 'interaction-updated', record, meta: interactionMeta(record) });
+  });
+  ctx.on('durable-interaction/acted', (record: InteractionLike) => {
+    emitStreamFrame({ stream: record.id, kind: 'interaction-acted', record, meta: interactionMeta(record) });
+  });
   // 上下文注入旁带：session/context-injected → context-injected 帧
   //（宿主直转主线同名前端帧——前端 feed 事件分隔行：已收到用户回答等
   // label 直出；主线 ws-bridge wire 恒等透传同形）。发射失败静默（瞬态）。

@@ -33,6 +33,10 @@ describe('流式旁带帧', () => {
     expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-replied', record: { id: 'dur-1' } })).toBe(true);
     expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-closed', record: { id: 'dur-1' } })).toBe(true);
     expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-opened' })).toBe(false); // 缺 record
+    // 多轮交互写口帧（cr-2119）
+    expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-updated', record: { id: 'dur-1' } })).toBe(true);
+    expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-acted', record: { id: 'dur-1' } })).toBe(true);
+    expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-acted' })).toBe(false); // 缺 record
     // 上下文注入帧
     expect(isStreamFrame({ stream: 'c1', kind: 'context-injected', source: 'durable-interaction', label: '已收到用户回答' })).toBe(true);
     expect(isStreamFrame({ stream: 'c1', kind: 'context-injected' })).toBe(false); // 缺 source

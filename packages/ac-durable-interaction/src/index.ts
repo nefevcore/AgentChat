@@ -35,6 +35,13 @@ export type {
   DurableInteraction,
   DurableInteractionFilter,
   DurableInteractionStore,
+  DurableInteractionWrite,
+  DurableInteractionPatchOp,
+  DurableInteractionEvent,
+  DurableInteractionEventType,
+  ActInput,
+  WriteStatus,
+  WriteOutcome,
   ReplyStatus,
   ReplyOutcome,
 } from './types.ts';
@@ -42,6 +49,8 @@ export {
   DurableInteractionConflictError,
   DurableInteractionSerializationError,
   DurableInteractionCorruptionError,
+  DurableInteractionPatchError,
+  applyPatchJson,
 } from './types.ts';
 export { MemoryDurableInteractionStore, JsonlDurableInteractionStore, ReadOnlyJsonlDurableInteractionStore } from './store.ts';
 export type { JsonlDurableInteractionStoreOptions } from './store.ts';

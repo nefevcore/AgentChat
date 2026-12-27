@@ -178,6 +178,8 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
     { name: 'durable-interaction/opened', wire: ([payload]) => [interactionWire(payload)] },
     { name: 'durable-interaction/replied', wire: (a) => a },
     { name: 'durable-interaction/closed', wire: (a) => a },
+    { name: 'durable-interaction/updated', wire: (a) => a },
+    { name: 'durable-interaction/acted', wire: (a) => a },
     { name: 'archive/completed', wire: (a) => a },
     { name: 'agents/updated', wire: (a) => a },
     { name: 'singles/updated', wire: (a) => a },

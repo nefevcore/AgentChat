@@ -101,6 +101,35 @@ describe('表单待填条目路由（chat-core form 消费面）', () => {
     expect(core.form.value).toBeNull();
   });
 
+  it('多轮（cr-2119）：updated / acted 帧同 id 原位换身（规格 / rev 刷新，不点亮忙态）；actInteraction → interaction/act 携幂等键与 expectedRev', async () => {
+    const { rpc, core } = await setup();
+    const opened = { ...formRecord('dur-m', 1000), rev: 1, writes: ['update', 'act'], payload: { form: { ...FORM, actions: [{ key: 'more', label: '需要更多选项' }] } } };
+    for (const h of rpc.eventHandlers) h('durable-interaction/opened', [opened]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(core.form.value).toMatchObject({ interaction_id: 'dur-m', rev: 1, writes: ['update', 'act'] });
+    expect(core.form.value?.form.actions).toEqual([{ key: 'more', label: '需要更多选项' }]);
+    core.turnInProgress.value = false;
+    // Agent 补丁：同 id、rev 2、字段多一项——卡仍在、位置不变、忙态不被点亮
+    const updated = { ...opened, rev: 2, payload: { form: { ...opened.payload.form, fields: [...FORM.fields, { key: 'note', label: '备注', type: 'textarea' }] } } };
+    for (const h of rpc.eventHandlers) h('durable-interaction/updated', [updated]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(core.form.value).toMatchObject({ interaction_id: 'dur-m', rev: 2 });
+    expect(core.form.value?.form.fields).toHaveLength(2);
+    expect(core.pendingOf('form')).toHaveLength(1);
+    expect(core.turnInProgress.value).toBe(false);
+    // 用户动作：act RPC 携 action / actionId / expectedRev；acted 帧回刷 rev
+    rpc.call = ((method: string, params?: Record<string, unknown>) => {
+      rpc.calls.push({ method, ...(params !== undefined ? { params } : {}) });
+      return Promise.resolve(method === 'interaction/act' ? { status: 'ok', rev: 3 } : {});
+    }) as typeof rpc.call;
+    await core.actInteraction('dur-m', { key: 'more' }, 'more@2', 2);
+    expect(rpc.calls.find((c) => c.method === 'interaction/act')?.params).toEqual({ id: 'dur-m', action: { key: 'more' }, actionId: 'more@2', expectedRev: 2 });
+    for (const h of rpc.eventHandlers) h('durable-interaction/acted', [{ ...updated, rev: 3 }]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(core.form.value).toMatchObject({ interaction_id: 'dur-m', rev: 3 });
+    expect(core.pendingOf('form')).toHaveLength(1);
+  });
+
   it('别处已答 / 后端关闭（replied / closed 帧）→ 按 id 出列', async () => {
     const { rpc, core } = await setup();
     for (const h of rpc.eventHandlers) h('durable-interaction/opened', [formRecord('dur-1', 1000)]);

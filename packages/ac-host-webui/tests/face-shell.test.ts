@@ -166,6 +166,26 @@ describe('壳内服务面 RPC（goal / todo / interrupt）', () => {
     expect(calls).toEqual(['a1:interaction-reply', 'b1:interaction-reply']);
   });
 
+  it('interaction/act（cr-2119）：同 reply 的壳寻址；帧带 action / actionId / expectedRev；不落 user 出站行', async () => {
+    const { web, handlers } = collect();
+    const frames: Array<Record<string, unknown>> = [];
+    const port: ShellAdminPort = {
+      async ensureAgent() { throw new Error('不该拉起壳'); },
+      handles() {
+        return new Map([['a1', { control: async (f: Record<string, unknown>) => { frames.push(f); return { status: 'ok', rev: 3, interaction: { kind: 'form' } }; } }]]);
+      },
+    };
+    const written: unknown[] = [];
+    registerShellFace(web, ctx, {
+      dataRoot: 'X', port: () => port,
+      user: { writeOutbound: async () => { written.push(1); return 'u'; } },
+    });
+    const out = await handlers.get('interaction/act')!({ id: 'i1', action: { key: 'pause' }, actionId: 'k1', expectedRev: 2 });
+    expect(out).toMatchObject({ status: 'ok', rev: 3 });
+    expect(frames).toEqual([{ ctrl: 'admin', agentId: 'a1', op: 'interaction-act', id: 'i1', action: { key: 'pause' }, actionId: 'k1', expectedRev: 2 }]);
+    expect(written).toHaveLength(0);
+  });
+
   // ask 作答落 user 域出站行（IM 视图 = user 账本——作答是用户的发言）。
   // 正文 = owning 包 answerLines 单源。
   it('interaction/reply：ask_questions ok → user 桩 writeOutbound（requestId=ask-<id>）；其他 kind / duplicate 不落', async () => {

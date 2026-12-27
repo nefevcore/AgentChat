@@ -44,6 +44,59 @@ export interface DurableInteractionInput {
   deadline?: number;
   /** 确定性测试或跨写者协同时指定 id；缺省自动生成 */
   id?: string;
+  /**
+   * 本 kind 声明的核写口（cr-2119）：'update' = Agent 侧 payload 补丁、'act' = 用户侧
+   * 中途动作。缺省空 = 只许 reply（ask / approval / form 的既有语义不变）。
+   */
+  writes?: DurableInteractionWrite[];
+}
+
+/** 核写口词汇 */
+export type DurableInteractionWrite = 'update' | 'act';
+
+/** JSON Patch 操作（RFC 6902 子集：add · replace · remove；/arr/- 追加）——update 写口的补丁形 */
+export interface DurableInteractionPatchOp {
+  op: 'add' | 'replace' | 'remove';
+  path: string;
+  value?: JsonValue;
+}
+
+/** 事件流（append-only）：open → update* / act*（可交错）→ reply → close */
+export type DurableInteractionEventType = 'open' | 'update' | 'act' | 'reply' | 'close';
+
+export interface DurableInteractionEvent {
+  type: DurableInteractionEventType;
+  /** 单调版本：open = 1，其后每个事件 +1（观看端据此判新旧 / 丢弃迟到帧） */
+  rev: number;
+  at: number;
+  /** update：Agent 侧补丁（作用于 payload 投影） */
+  patch?: DurableInteractionPatchOp[];
+  /** act：用户侧动作（不改 state；经 relayReply 同链回投——唯一进模型的用户动作） */
+  action?: JsonValue;
+  /** act 幂等键（同 actionId 重放 = duplicate） */
+  actionId?: string;
+  /** reply：终态回答 */
+  answer?: JsonValue;
+  /** close：原因 */
+  reason?: string;
+}
+
+/** update / act 写口的结果（幂等语义） */
+export type WriteStatus = 'ok' | 'duplicate' | 'not-found' | 'closed' | 'answered' | 'forbidden' | 'stale';
+
+export interface WriteOutcome {
+  status: WriteStatus;
+  interaction?: DurableInteraction;
+  /** ok 后的最新 rev */
+  rev?: number;
+}
+
+export interface ActInput {
+  action: JsonValue;
+  /** 幂等键（缺省不判重） */
+  actionId?: string;
+  /** 观看端依据的 rev（乐观并发：落后于记录当前 rev 即 stale——先刷新再重放） */
+  expectedRev?: number;
 }
 
 /** 一条持久化交互记录（append-only store 的投影） */
@@ -62,6 +115,12 @@ export interface DurableInteraction {
   closedReason?: string;
   createdAt: number;
   updatedAt: number;
+  /** 本 kind 声明的核写口（open 时定；存量记录缺席 = 只许 reply） */
+  writes?: DurableInteractionWrite[];
+  /** 事件流投影（新记录恒含 open 事件；存量旧行缺席 = 事件流前的记录，reply/close 不补写） */
+  events?: DurableInteractionEvent[];
+  /** 最新事件 rev（= events.at(-1).rev；存量旧行缺席） */
+  rev?: number;
 }
 
 /** reply 的结果（幂等语义） */
@@ -95,6 +154,10 @@ export interface DurableInteractionStore {
   open(input: DurableInteractionInput): DurableInteraction;
   reply(id: string, answer: JsonValue): ReplyOutcome;
   close(id: string, reason?: string): boolean;
+  /** Agent 侧 payload 补丁（kind 须声明 'update'；仅 pending；先落盘再返回） */
+  update(id: string, patch: DurableInteractionPatchOp[], options?: { expectedRev?: number }): WriteOutcome;
+  /** 用户侧中途动作（kind 须声明 'act'；不改 state；actionId 幂等） */
+  act(id: string, input: ActInput): WriteOutcome;
   get(id: string): DurableInteraction | undefined;
   list(filter?: DurableInteractionFilter): DurableInteraction[];
   listOpen(filter?: DurableInteractionFilter): DurableInteraction[];
@@ -127,6 +190,14 @@ export class DurableInteractionSerializationError extends Error {
   }
 }
 
+/** 补丁不可应用（路径不存在 / 目标类型不符 / 非法 op）——落盘前拒绝 */
+export class DurableInteractionPatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DurableInteractionPatchError';
+  }
+}
+
 /** 持久文件损坏（非 torn tail 的重复/非法前缀） */
 export class DurableInteractionCorruptionError extends Error {
   constructor(message: string) {
@@ -148,6 +219,62 @@ export function cloneJson(value: JsonValue, field: string): JsonValue {
   } catch {
     throw new DurableInteractionSerializationError(field);
   }
+}
+
+/**
+ * JSON Patch（RFC 6902 子集）作用于 JSON 值：不可变（入参不动，产出新值）。
+ * add / replace 同义（路径不存在即创建）；remove 要求路径存在；数组下标 / '-' 追加；
+ * 根路径（''）= 整体替换。任何不满足即抛 DurableInteractionPatchError（写口落盘前拒绝）。
+ */
+export function applyPatchJson(target: JsonValue, ops: DurableInteractionPatchOp[], field = 'patch'): JsonValue {
+  // eslint-disable-next-line no-restricted-syntax -- 投影是 JSON 无损数据（store 契约），JSON 克隆即深拷贝
+  let root = JSON.parse(JSON.stringify(target ?? null)) as JsonValue;
+  for (const raw of ops) {
+    // 运行时形状校验（RPC 入参不受类型约束）：op / path 非法即整条补丁拒绝
+    const op = raw as unknown as { op?: unknown; path?: unknown; value?: unknown };
+    if (op.op !== 'add' && op.op !== 'replace' && op.op !== 'remove') {
+      throw new DurableInteractionPatchError(`${field}: unknown op "${String(op.op)}"`);
+    }
+    if (typeof op.path !== 'string') throw new DurableInteractionPatchError(`${field}: path must be a string`);
+    const segs = (op.path as string).split('/').slice(1).map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+    const isRemove = op.op === 'remove';
+    if (segs.length === 0) {
+      if (isRemove) throw new DurableInteractionPatchError(`${field}: cannot remove root`);
+      root = op.value === undefined ? null : cloneJson(op.value as JsonValue, field);
+      continue;
+    }
+    let node: JsonValue = root;
+    for (let i = 0; i < segs.length - 1; i++) {
+      const next = (node as { [k: string]: JsonValue } | null)?.[segs[i]!];
+      if (next === null || next === undefined) throw new DurableInteractionPatchError(`${field}: path "${op.path}" not found`);
+      node = next;
+    }
+    const last = segs[segs.length - 1]!;
+    if (Array.isArray(node)) {
+      if (op.op === 'remove') {
+        const idx = Number(last);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= node.length) throw new DurableInteractionPatchError(`${field}: remove index out of range "${op.path}"`);
+        node.splice(idx, 1);
+      } else if (last === '-') {
+        node.push(op.value === undefined ? null : cloneJson(op.value as JsonValue, field));
+      } else {
+        const idx = Number(last);
+        if (!Number.isInteger(idx) || idx < 0 || idx > node.length) throw new DurableInteractionPatchError(`${field}: index out of range "${op.path}"`);
+        node[idx] = op.value === undefined ? null : cloneJson(op.value as JsonValue, field);
+      }
+    } else if (node !== null && typeof node === 'object') {
+      const obj = node as { [k: string]: JsonValue };
+      if (op.op === 'remove') {
+        if (!(last in obj)) throw new DurableInteractionPatchError(`${field}: path "${op.path}" not found`);
+        delete obj[last];
+      } else {
+        obj[last] = op.value === undefined ? null : cloneJson(op.value as JsonValue, field);
+      }
+    } else {
+      throw new DurableInteractionPatchError(`${field}: path "${op.path}" not found`);
+    }
+  }
+  return root;
 }
 
 /** 生成稳定唯一的 interaction id */

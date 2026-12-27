@@ -1,7 +1,7 @@
 # 交互式面板（interactive-panel）
 
 > 性质：域深设计——Agent 向用户呈现可操作面板的统一机制：表单面板（P1）、工具进度面板（P2-a）、多轮交互（P2-b）、自定义组件面板与反向调工具（P3）；全部建在 durable-interaction 核之上，「等人」是会话事实而非 run 状态。
-> 状态：现行 · cr-2115 2026-12-27 成文（裁决四项同日：三态答案 / P2-a→P2-b / 反向调工具按三级放开 / 能力面按会话在场回传）；前置重构与 P1 已实施并运行时验证（cr-2116 / cr-2117，2026-12-27——三态回投链兑现，工具卡固化渲染生效）；P2-a 已实施并运行时验证（cr-2118，2026-12-27——`ToolCall.panel.patch` 结构化通道 + bash 执行器 + 终端卡状态条 / 停止钮）；P2-b / P3 立项（cr-2119 / cr-2120）。
+> 状态：现行 · cr-2115 2026-12-27 成文（裁决四项同日：三态答案 / P2-a→P2-b / 反向调工具按三级放开 / 能力面按会话在场回传）；前置重构与 P1 已实施并运行时验证（cr-2116 / cr-2117，2026-12-27——三态回投链兑现，工具卡固化渲染生效）；P2-a 已实施并运行时验证（cr-2118，2026-12-27——`ToolCall.panel.patch` 结构化通道 + bash 执行器 + 终端卡状态条 / 停止钮）；P2-b 已实施并运行时验证（cr-2119，2026-12-27——核写口 `update` / `act` + append-only 事件流、`update_form` 工具、表单动作钮与同卡原位换身、`relayReply` 不消费回投）；P3 立项（cr-2120）。
 > 读者：动 `ac-durable-interaction` 核、`ac-ask-questions` 回投链、`ac-panel` 行、会话 dock 卡与工具卡（`ac-client-ui-conversation` / `ac-client-ui-panel`）、`apps/shell/admin-frame.ts` 的人。
 
 ## 〇、一句话与边界
@@ -78,9 +78,11 @@
 
 | 项 | 规格 |
 |---|---|
-| 核写口 | append-only 事件流：`open` → `update`（Agent 侧 payload 补丁，rev+1）→ `act`（用户侧中途操作，**不改 state**）→ `reply`（终态）→ `close`；投影 = 最新 payload + 事件列表；kind 声明允许的写口（form 只许 reply） |
-| 事件 | `durable-interaction/updated`（广播观看端）、`durable-interaction/acted`（经 `relayReply` 同链回投——唯一进模型的用户动作） |
-| IM | `act` 映射为文本指令（「暂停」「取消」） |
+| 核写口 | append-only 事件流：`open` → `update`（Agent 侧 payload 补丁，JSON Patch，rev+1）→ `act`（用户侧中途操作，**不改 state**；`actionId` 幂等、`expectedRev` 乐观并发）→ `reply`（终态）→ `close`；投影 = 最新 payload + 事件列表 `events[]` + `rev`；写口由 kind 在 open 时声明（`writes`：缺省只许 reply——ask / approval / 单轮 form 不变；多轮 form 声明 `update` / `act`；存量无事件流旧行 reply / close 不补写） |
+| 事件 | `durable-interaction/updated`（广播观看端：流帧 `interaction-updated` → ws 帧 `durable-interaction/updated`）、`durable-interaction/acted`（经 `relayReply` 同链回投但 **不消费**——表单仍开着；唯一进模型的用户动作） |
+| 面板行 | `show_form` 增 `actions`（≤6 动作钮，声明即允许 act）与 `writes`；`update_form({interaction_id, patch, expected_rev?})` 只改自己仍开着的 form（路径省略 `/form` 前缀也认；forbidden / stale / 结束态门控）；acted → 「用户动作：<钮文案>」回投 + 指引用 update_form |
+| 前端 | updated / acted 帧同卡原位换身（规格 / rev 刷新，不点亮忙态）；`interaction/act` RPC（与 reply 同壳寻址）；表单卡底部虚线动作钮；规格变更草稿对账（新键补初值、删键出草稿、已填保留）；「表单已由 Agent 更新」只在 updated 帧闪 |
+| IM | `act` 映射为文本指令（「暂停」「取消」）——cr-2119 未做：form 在 inbound 会话不可见，暂无消费面；P3 自定义面板落地时按 kind 补映射 |
 | 风险 | 唯一动 store 投影 / 恢复 / 幂等语义的改动，单独实施与验证 |
 
 ### 3.5 P3 自定义组件面板与反向调工具
@@ -145,5 +147,8 @@
 | 2026-12-27 | P1 答案三态 submitted / declined / cancelled | 对齐 MCP elicitation；区分「拒绝」与「关掉」对模型有意义 |
 | 2026-12-27 | 固化渲染走工具卡，不走注入卡 | 一张卡按状态切换（AI SDK 6 形态）；工具结果是账本行，天然持久 |
 | 2026-12-27 | P2 先 a 后 b | P2-a 零核改动即覆盖长任务取消 / 调参；P2-b 动核投影，单独验证 |
+| 2026-12-27 | P2-b 写口由 kind 在 open 时声明（`writes`），缺省只许 reply | ask / approval / 单轮 form 语义零变化；存量记录无 `events` 即不补写——零迁移 |
+| 2026-12-27 | act 回投走 `relayReply` 但不消费（`consume:false`） | 动作不是作答：记录须保持 pending 供用户继续填；answered 悬置会让 boot 重放面重投同一通知 |
+| 2026-12-27 | update 走 JSON Patch 而非整份 payload 替换 | 事件流可重放、补丁不可应用时落盘前拒绝（投影不变）；路径省略 `/form` 前缀也认——模型少踩一层 |
 | 2026-12-27 | 反向调工具三级放开 | 业界放开的是「组件调自己域的数据工具」；模型级动作经 followUp 保留模型判断与正常权限门 |
 | 2026-12-27 | 能力面按会话在场回传 | 面板只在有人看时才有意义；无人会话回落 durable 的 ask / form |

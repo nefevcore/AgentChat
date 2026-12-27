@@ -216,3 +216,92 @@ describe('表单作答回投（三态）', () => {
     expect(deliveries).toHaveLength(0);
   });
 });
+
+describe('多轮（cr-2119）：actions / writes + act 回投（不消费）+ update_form', () => {
+  const MULTL = [
+    { key: 'env', label: '环境', type: 'select', options: ['测试', '生产'] },
+    { key: 'note', label: '备注', type: 'textarea' },
+  ];
+
+  it('show_form 带 actions：动作钮归一（字符串简写 / 去重）；缺省 writes = [act]，显式 writes 原样', async () => {
+    const ctx = await boot();
+    const r = await exec(ctx, {
+      name: 'show_form',
+      args: { title: '多轮', fields: MULTL, actions: ['需要更多选项', { key: 'more', label: '更多选项' }, { label: '暂停', help: '等我一下' }] },
+      agentId: 'multi', conversationId: 'multi',
+    });
+    expect(r.ok).toBe(true);
+    expect(r.output.form.actions).toEqual([
+      { key: '需要更多选项', label: '需要更多选项' },
+      { key: 'more', label: '更多选项' },
+      { key: '暂停', label: '暂停', help: '等我一下' },
+    ]);
+    expect(r.output.writes).toEqual(['act']);
+    const rec = ctx.durableInteraction.listOpen({ key: 'multi' })[0]!;
+    expect(rec.writes).toEqual(['act']);
+    expect(rec.rev).toBe(1);
+    const r2 = await exec(ctx, { name: 'show_form', args: { fields: MULTL, writes: ['update', 'act', 'bogus'] }, agentId: 'multi', conversationId: 'multi' });
+    expect(r2.output.writes).toEqual(['update', 'act']);
+    // 无 actions 无 writes：P1 语义不变（记录不声明写口）
+    const r3 = await exec(ctx, { name: 'show_form', args: { fields: MULTL }, agentId: 'p1', conversationId: 'p1' });
+    expect(r3.output.writes).toBeUndefined();
+    expect(ctx.durableInteraction.listOpen({ key: 'p1' })[0]!.writes).toBeUndefined();
+  });
+
+  it('act → late-reply 回投「用户动作：…」且记录保持 pending（不消费）；重复 actionId 不重投', async () => {
+    const deliveries: Delivery[] = [];
+    const ctx = await boot({ deliveries });
+    const r = await exec(ctx, { name: 'show_form', args: { title: '多轮', fields: MULTL, actions: ['需要更多选项'] }, agentId: 'act', conversationId: 'act' });
+    const id = r.output.interaction_id as string;
+    const o1 = ctx.durableInteraction.act(id, { action: { key: '需要更多选项' }, actionId: 'k1' });
+    expect(o1.status).toBe('ok');
+    await new Promise((res) => setTimeout(res, 50));
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]!.message).toContain('点了动作钮「需要更多选项」');
+    expect(deliveries[0]!.message).toContain('表单仍开着');
+    expect((deliveries[0]!.options!.display as { label: string; payload: { rev: number } }).label).toBe('用户动作：需要更多选项');
+    expect((deliveries[0]!.options!.display as { payload: { rev: number } }).payload.rev).toBe(2);
+    const rec = ctx.durableInteraction.get(id)!;
+    expect(rec.state).toBe('pending');
+    expect(rec.closedReason).toBeUndefined();
+    // 幂等重放：不二次回投
+    expect(ctx.durableInteraction.act(id, { action: { key: '需要更多选项' }, actionId: 'k1' }).status).toBe('duplicate');
+    await new Promise((res) => setTimeout(res, 50));
+    expect(deliveries).toHaveLength(1);
+  });
+
+  it('update_form：只改自己的表单；路径省略 /form 前缀也认；rev 递增并广播 updated；门控（forbidden / stale / 非本人 / 不可应用）', async () => {
+    const ctx = await boot();
+    const r = await exec(ctx, { name: 'show_form', args: { title: '多轮', fields: MULTL, writes: ['update'] }, agentId: 'own', conversationId: 'own' });
+    const id = r.output.interaction_id as string;
+    const updated: unknown[] = [];
+    ctx.on('durable-interaction/updated', (rec) => updated.push(rec));
+    const u = await exec(ctx, {
+      name: 'update_form',
+      args: { interaction_id: id, patch: [{ op: 'add', path: '/fields/0/options/-', value: '预发' }, { op: 'replace', path: '/description', value: '选环境' }] },
+      agentId: 'own', conversationId: 'own',
+    });
+    expect(u.ok).toBe(true);
+    expect(u.output.rev).toBe(2);
+    expect(u.output.form.fields[0].options).toEqual(['测试', '生产', '预发']);
+    expect(u.output.form.description).toBe('选环境');
+    expect(updated).toHaveLength(1);
+    // 非本人
+    const other = await exec(ctx, { name: 'update_form', args: { interaction_id: id, patch: [{ op: 'replace', path: '/title', value: 'x' }] }, agentId: 'intruder', conversationId: 'intruder' });
+    expect(other.ok).toBe(false);
+    expect(other.error).toContain('只能修改自己发起的表单');
+    // stale
+    const stale = await exec(ctx, { name: 'update_form', args: { interaction_id: id, patch: [{ op: 'replace', path: '/title', value: 'y' }], expected_rev: 1 }, agentId: 'own', conversationId: 'own' });
+    expect(stale.ok).toBe(false);
+    expect(stale.error).toContain('stale');
+    // 不可应用
+    const bad = await exec(ctx, { name: 'update_form', args: { interaction_id: id, patch: [{ op: 'replace', path: '/nope/x', value: 1 }] }, agentId: 'own', conversationId: 'own' });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toContain('补丁不可应用');
+    // 未声明 update
+    const r2 = await exec(ctx, { name: 'show_form', args: { fields: MULTL }, agentId: 'noUpd', conversationId: 'noUpd' });
+    const forb = await exec(ctx, { name: 'update_form', args: { interaction_id: r2.output.interaction_id, patch: [{ op: 'replace', path: '/title', value: 'z' }] }, agentId: 'noUpd', conversationId: 'noUpd' });
+    expect(forb.ok).toBe(false);
+    expect(forb.error).toContain('writes 未含 update');
+  });
+});

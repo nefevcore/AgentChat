@@ -16,7 +16,7 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import { relayReply, type DurableInteraction } from 'ac-durable-interaction';
+import { relayReply, type DurableInteraction, type DurableInteractionPatchOp, type DurableInteractionWrite } from 'ac-durable-interaction';
 import { widenToolsForGating } from 'ac-agents';
 
 export const name = 'ac-panel';
@@ -40,6 +40,9 @@ export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
 /** 字段上限（超出截断——dock 卡一次看全的体量；与 ask 五题六选项同量级的护栏） */
 export const FORM_MAX_FIELDS = 12;
 export const FORM_MAX_OPTIONS = 12;
+/** 用户动作钮上限（cr-2119 多轮：动作经 act 写口回投，表单仍开着） */
+export const FORM_MAX_ACTIONS = 6;
+export const FORM_WRITES = ['update', 'act'] as const;
 
 // type 别名而非 interface：开卡 payload 是 JsonValue（公共数据面），对象字面量
 // 类型别名带隐式索引签名、可直接赋值（ask 行 AnswerPayload 同例）
@@ -58,12 +61,20 @@ export type FormField = {
   help?: string;
 }
 
+/** 用户动作钮（cr-2119）：点按 = act 写口 {key}，不改 state，经 relayReply（不消费）回投 */
+export type FormAction = {
+  key: string;
+  label: string;
+  help?: string;
+};
+
 /** 表单规格（开卡 payload = 工具结果 output.form 同形） */
 export type FormSpec = {
   title: string;
   description?: string;
   submitLabel?: string;
   fields: FormField[];
+  actions?: FormAction[];
 }
 
 export type FormValue = string | number | boolean | string[] | null;
@@ -150,6 +161,49 @@ function normalizeField(raw: unknown, index: number, usedKeys: Set<string>): For
   return field;
 }
 
+/** 动作钮归一：字符串简写 / {key,label,help}；键去重（缺省按序 act_N）；上限截断 */
+export function normalizeActions(v: unknown): FormAction[] {
+  if (!Array.isArray(v)) return [];
+  const out: FormAction[] = [];
+  const used = new Set<string>();
+  for (const item of v) {
+    let key = '';
+    let label = '';
+    let help = '';
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const o = item as Record<string, unknown>;
+      key = textOf(o.key) || textOf(o.id) || textOf(o.value);
+      label = textOf(o.label) || textOf(o.text) || key;
+      help = textOf(o.help) || textOf(o.description);
+    } else {
+      label = textOf(item);
+    }
+    if (!label) continue;
+    if (!key) key = label;
+    if (used.has(key)) {
+      let n = 2;
+      while (used.has(`${key}_${n}`)) n++;
+      key = `${key}_${n}`;
+    }
+    used.add(key);
+    out.push({ key, label, ...(help ? { help } : {}) });
+    if (out.length >= FORM_MAX_ACTIONS) break;
+  }
+  return out;
+}
+
+/** 写口声明归一：只认 'update' | 'act'；缺省 = 有动作钮则 ['act']，否则 []（P1 语义不变） */
+export function normalizeWrites(v: unknown, actions: FormAction[]): DurableInteractionWrite[] {
+  const allowed = new Set<string>(FORM_WRITES);
+  const out = new Set<DurableInteractionWrite>();
+  if (Array.isArray(v)) {
+    for (const w of v) if (typeof w === 'string' && allowed.has(w)) out.add(w as DurableInteractionWrite);
+  } else if (actions.length > 0) {
+    out.add('act');
+  }
+  return [...out];
+}
+
 /**
  * 表单参数归一：fields 数组（对象 / 字符串简写）或对象映射形 {键: 规格}；
  * 上限截断；无有效字段 → 错误（回显收到的结构摘要帮模型一轮自愈）。
@@ -158,6 +212,7 @@ export function normalizeForm(args: Record<string, unknown>): { ok: true; form: 
   const title = textOf(args.title) || '请填写以下信息';
   const description = textOf(args.description);
   const submitLabel = textOf(args.submitLabel);
+  const actions = normalizeActions(args.actions);
   const raw = args.fields ?? args.form;
   let list: unknown[];
   if (Array.isArray(raw)) {
@@ -180,7 +235,7 @@ export function normalizeForm(args: Record<string, unknown>): { ok: true; form: 
     try { const s = JSON.stringify(args.fields ?? args.form); got = s && s.length > 200 ? s.slice(0, 200) + '…' : s || '(空)'; } catch { got = '(不可序列化)'; }
     return { ok: false, error: `fields 无效：需要 [{key, label, type, options?}, ...]（type ∈ ${FORM_FIELD_TYPES.join(' | ')}；收到：${got}）` };
   }
-  return { ok: true, form: { title, ...(description ? { description } : {}), ...(submitLabel ? { submitLabel } : {}), fields } };
+  return { ok: true, form: { title, ...(description ? { description } : {}), ...(submitLabel ? { submitLabel } : {}), fields, ...(actions.length > 0 ? { actions } : {}) } };
 }
 
 // ---- 作答格式化（通知正文给模型；display 载荷给前端工具卡固化渲染） ----
@@ -266,7 +321,10 @@ export function apply(ctx: Context) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('show_form')) return '';
-      return '面板选型：需要用户结构化输入（多字段、文本 / 数字 / 日期）用 show_form；只需选择或确认用 ask_questions；同一请求不要重复发起。表单被拒绝（declined）或关闭（cancelled）不是故障，是用户的决策输入——据此调整方案，不要原样重发。';
+      const names2 = names;
+      const canUpdate = names2.has('update_form');
+      return '面板选型：需要用户结构化输入（多字段、文本 / 数字 / 日期）用 show_form；只需选择或确认用 ask_questions；同一请求不要重复发起。表单被拒绝（declined）或关闭（cancelled）不是故障，是用户的决策输入——据此调整方案，不要原样重发。'
+        + (canUpdate ? '多轮：开卡时可给 actions（用户中途动作钮，如「需要更多选项」）并在 writes 声明 update；用户点动作钮会唤醒你而表单仍开着——用 update_form 改字段 / 选项（JSON Patch，路径 /form/…），不要重开一张。' : '');
     },
   }, 'ac-panel');
 
@@ -278,6 +336,19 @@ export function apply(ctx: Context) {
       display: { injectSource: 'durable-interaction', label: formAnswerLabel(record), payload: formAnswerPayload(record) },
     });
   }, { description: '表单作答回投：三态通知经 relayReply（run 活着 steer 步边界注入 / 已收束 late-reply 唤醒）' });
+
+  // ---- 用户动作回投（acted，cr-2119）：同链 relayReply 但不消费——表单仍开着 ----
+  ctx.on('durable-interaction/acted', async (record) => {
+    if (record.kind !== FORM_KIND) return;
+    const evt = record.events?.findLast((e) => e.type === 'act');
+    const action = evt?.action;
+    const key = action && typeof action === 'object' && !Array.isArray(action) ? textOf((action as Record<string, unknown>).key) : textOf(action);
+    const label = formOf(record)?.actions?.find((a) => a.key === key)?.label ?? (key || '动作');
+    await relayReply(ctx, record, {
+      content: `[系统通知] 用户在你发起的表单「${formOf(record)?.title ?? '表单'}」（interaction ${record.id}）上点了动作钮「${label}」。表单仍开着（用户可继续填写，不算作答）。如需响应，用 update_form 改字段 / 选项（writes 须含 update），不要重开一张表单。`,
+      display: { injectSource: 'durable-interaction', label: `用户动作：${label}`, payload: { interactionId: record.id, action, rev: record.rev } },
+    }, { consume: false });
+  }, { description: '表单用户动作回投：act 事件经 relayReply（不消费——表单仍开着）' });
 
   ctx.tools.register({
     name: 'show_form',
@@ -291,6 +362,20 @@ export function apply(ctx: Context) {
         title: { type: 'string', description: '表单标题' },
         description: { type: 'string', description: '说明（为什么需要这些信息）' },
         submitLabel: { type: 'string', description: '提交按钮文案（缺省「提交」）' },
+        actions: {
+          type: 'array',
+          description: '用户中途动作钮（至多 6 个；多轮：点按唤醒你而表单仍开着——如「需要更多选项」）。声明即允许 act 写口',
+          items: {
+            type: 'object',
+            properties: { key: { type: 'string', description: '动作键（回投时携带）' }, label: { type: 'string', description: '按钮文案' }, help: { type: 'string', description: '说明' } },
+            required: ['label'],
+          },
+        },
+        writes: {
+          type: 'array',
+          items: { type: 'string', enum: [...FORM_WRITES] },
+          description: '声明的核写口：update = 允许之后用 update_form 改这张表单；act = 允许用户动作钮（有 actions 时自动含）',
+        },
         fields: {
           type: 'array',
           description: '字段列表（至多 12 个）',
@@ -322,6 +407,7 @@ export function apply(ctx: Context) {
         return { ok: false, error: '缺少会话上下文（show_form 需要会话归属键）' };
       }
       const agentId = call.agentId !== undefined ? String(call.agentId) : undefined;
+      const writes = normalizeWrites(args.writes, normalized.form.actions ?? []);
       // write-ahead：open 先落盘再通知（opened 事件随 open 发出）
       const record = service.open({
         key: String(conversationId),
@@ -329,6 +415,7 @@ export function apply(ctx: Context) {
         payload: { form: normalized.form },
         ...(call.toolCallId !== undefined ? { correlationId: call.toolCallId } : {}),
         ...(agentId !== undefined ? { owner: agentId } : {}),
+        ...(writes.length > 0 ? { writes } : {}),
       });
       // 即时返回：发起体契约——run 照常收束；作答到达时 run 在跑则步边界注入，
       // 已收束则唤起新 run（relayReply）
@@ -339,8 +426,58 @@ export function apply(ctx: Context) {
           interaction_id: record.id,
           form: normalized.form,
           notice: '已向用户展示表单。本 run 收束后，用户提交会自动唤起继续——你现在可以给出收尾说明（或继续做不依赖答案的工作），不要重复发起同一表单。',
+          ...(writes.length > 0 ? { writes } : {}),
         },
       };
+    },
+  });
+
+  // ---- update_form：多轮——改自己仍开着的表单（JSON Patch，路径以 /form/… 为根） ----
+  ctx.tools.register({
+    name: 'update_form',
+    requiresInteraction: true,
+    discover: (face) => face.sessionOrigin !== 'inbound',
+    description: '修改你此前用 show_form 发起、用户尚未提交的表单（interaction_id 取自 show_form 返回）。patch 为 JSON Patch（op: add | replace | remove；路径指向表单规格，如 /form/description 改说明、/form/fields/1/options/- 追加选项；省略 /form 前缀也认）。开卡时 writes 须含 update。用户正在填的内容尽量不动：改说明 / 选项安全，删字段会丢用户已填值。用户点了动作钮（act）会唤醒你——那是用它响应的时机。',
+    parameters: {
+      type: 'object',
+      properties: {
+        interaction_id: { type: 'string', description: 'show_form 返回的 interaction_id' },
+        patch: {
+          type: 'array',
+          description: 'JSON Patch 操作列表',
+          items: {
+            type: 'object',
+            properties: { op: { type: 'string', enum: ['add', 'replace', 'remove'] }, path: { type: 'string', description: 'JSON Pointer（/form/…）' }, value: { description: '新值' } },
+            required: ['op', 'path'],
+          },
+        },
+        expected_rev: { type: 'number', description: '你看到的 rev（可选；落后于当前 rev 即拒绝——防覆盖用户期间触发的变更）' },
+      },
+      required: ['interaction_id', 'patch'],
+    },
+    async execute(args, call): Promise<ToolResult> {
+      const id = textOf(args.interaction_id ?? args.id);
+      if (!id) return { ok: false, error: '缺少 interaction_id（取自 show_form 的返回）' };
+      if (!Array.isArray(args.patch) || args.patch.length === 0) return { ok: false, error: 'patch 须为非空 JSON Patch 数组 [{op, path, value?}]' };
+      const current = service.get(id);
+      if (!current) return { ok: false, error: `表单 ${id} 不存在（已过期清理或 id 写错）` };
+      if (current.kind !== FORM_KIND) return { ok: false, error: `interaction ${id} 不是表单（kind=${current.kind}）` };
+      if (call.agentId !== undefined && current.owner !== undefined && current.owner !== String(call.agentId)) {
+        return { ok: false, error: '只能修改自己发起的表单' };
+      }
+      // 路径宽容：payload 根是 {form}——模型写 /fields/… 时自动补 /form 前缀
+      const patch = (args.patch as DurableInteractionPatchOp[]).map((op) => (typeof op.path === 'string' && !op.path.startsWith('/form') ? { ...op, path: `/form${op.path}` } : op));
+      let outcome;
+      try {
+        outcome = service.update(id, patch, { expectedRev: typeof args.expected_rev === 'number' ? args.expected_rev : undefined });
+      } catch (err) {
+        return { ok: false, error: `补丁不可应用：${err instanceof Error ? err.message : String(err)}` };
+      }
+      if (outcome.status !== 'ok' || !outcome.interaction) {
+        const hint = outcome.status === 'forbidden' ? '开卡时 writes 未含 update' : outcome.status === 'answered' ? '用户已提交' : outcome.status === 'closed' ? '表单已关闭' : outcome.status === 'stale' ? `rev 已到 ${outcome.rev}，先按最新表单重算` : outcome.status;
+        return { ok: false, error: `更新被拒绝（${outcome.status}）：${hint}` };
+      }
+      return { ok: true, output: { status: 'ok', interaction_id: id, rev: outcome.rev, form: formOf(outcome.interaction) } };
     },
   });
 }

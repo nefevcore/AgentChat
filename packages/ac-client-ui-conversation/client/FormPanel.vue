@@ -18,6 +18,16 @@ import type { FormFieldUi, FormValueUi } from './types.ts';
 const chatStore = useChatStore();
 const form = computed(() => chatStore.form);
 const fields = computed<FormFieldUi[]>(() => form.value?.form.fields ?? []);
+/** 用户动作钮（cr-2119 多轮）：点按 = act 写口，表单仍开着、Agent 被唤醒 */
+const actions = computed(() => form.value?.form.actions ?? []);
+/** 规格更新提示（Agent 用 update_form 改了表单——短暂提示用户内容已变） */
+const notice = ref('');
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+function flashNotice(text: string): void {
+  notice.value = text;
+  if (noticeTimer) clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice.value = ''; }, 3500);
+}
 
 /** 会话归属门控：store 的 form 已按当前上下文会话键路由，此处仅防御性复核（InteractionBar 同款） */
 const visible = computed(() => {
@@ -52,6 +62,23 @@ const drafts = computed(() => {
   let d = draftsByCard.get(it.interaction_id);
   if (!d) { d = reactive(initialDraft(it.form.fields)); draftsByCard.set(it.interaction_id, d); }
   return d;
+});
+
+/** 多轮规格变更（cr-2119）：同卡 rev 递增 → 新字段键补初值、删掉的字段键出草稿
+ *  （已有键的已填值保留——Agent 改说明 / 加选项不动用户输入） */
+watch(() => [form.value?.interaction_id, form.value?.rev, fields.value] as const, (cur, prev) => {
+  const it = form.value;
+  if (!it) return;
+  if (cur[0] !== prev[0]) return; // 换卡：草稿按 id 走，不在此处理
+  const d = draftsByCard.get(it.interaction_id);
+  if (d) {
+    const keys = new Set(fields.value.map((x) => x.key));
+    for (const k of Object.keys(d)) if (!keys.has(k)) delete d[k];
+    const init = initialDraft(fields.value);
+    for (const k of keys) if (!(k in d)) d[k] = init[k]!;
+  }
+  // 提示只在 Agent 补丁帧（updated）闪；用户自己的动作（acted）也递增 rev 但不提示
+  if (cur[1] !== prev[1] && cur[1] !== undefined && it.last_event === 'updated') flashNotice('表单已由 Agent 更新');
 });
 
 /** 收起态：只留头部条（不遮挡会话流） */
@@ -133,6 +160,13 @@ function cancel(): void {
   chatStore.respondForm(it.interaction_id, { outcome: 'cancelled', values: collect(true) });
   draftsByCard.delete(it.interaction_id);
 }
+/** 动作钮：act 写口（表单仍开着）；幂等键 = 钮键 @ 看到的 rev，expectedRev 同 rev */
+function act(a: { key: string; label: string }): void {
+  const it = form.value;
+  if (!it) return;
+  feedback.value = '';
+  void chatStore.actInteraction(it.interaction_id, { key: a.key }, `${a.key}@${it.rev ?? 0}`, it.rev).catch(() => {});
+}
 /** 短控件行（定宽控件与标签并排）：number / date；选项列（select / multiselect）
  *  占满整行更可读——窄右列里堆选项行会挤成一条 */
 const isShort = (f: FormFieldUi): boolean => f.type === 'date' || f.type === 'number';
@@ -181,10 +215,19 @@ const isShort = (f: FormFieldUi): boolean => f.type === 'date' || f.type === 'nu
       </div>
       <footer class="fp-footer">
         <div v-if="queueBehind > 0" class="fp-queue">还有 {{ queueBehind }} 张表单排队</div>
+        <div v-if="notice" class="fp-notice">{{ notice }}</div>
         <div class="fp-feedback"><FeedbackNotice :text="feedback" tone="error" /></div>
-        <div class="fp-actions">
-          <Button size="sm" class="fp-decline" @click="decline">拒绝</Button>
-          <Button variant="primary" size="sm" class="fp-submit" @click="submit">{{ form.form.submitLabel || '提交' }}</Button>
+        <div class="fp-footer-row">
+          <!-- 多轮动作钮（Agent 声明）：点了不关表单，Agent 被唤醒后可能更新此卡 -->
+          <div v-if="actions.length > 0" class="fp-user-actions">
+            <Tooltip v-for="a in actions" :key="a.key" :text="a.help || '通知 Agent（表单保持打开）'" placement="top">
+              <Button size="sm" variant="ghost" class="fp-act" @click="act(a)">{{ a.label }}</Button>
+            </Tooltip>
+          </div>
+          <div class="fp-actions">
+            <Button size="sm" class="fp-decline" @click="decline">拒绝</Button>
+            <Button variant="primary" size="sm" class="fp-submit" @click="submit">{{ form.form.submitLabel || '提交' }}</Button>
+          </div>
         </div>
       </footer>
     </DockCard>
@@ -193,6 +236,15 @@ const isShort = (f: FormFieldUi): boolean => f.type === 'date' || f.type === 'nu
 
 <style scoped>
 .form-panel { flex-shrink: 0; }
+.fp-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fp-user-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+/* 动作钮：虚线描边的次级钮——与「拒绝 / 提交」同一行但语义不同（不关表单） */
+.fp-footer-row .fp-act {
+  border: 1px dashed var(--border-1, var(--border, rgba(128, 128, 128, 0.45)));
+  color: var(--text-2);
+}
+.fp-footer-row .fp-act:hover { border-color: var(--primary); color: var(--primary); }
+.fp-notice { font-size: var(--fs-xs); color: var(--text-2); }
 .fp-title {
   margin: 0;
   font-size: var(--fs-md);

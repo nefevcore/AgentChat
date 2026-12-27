@@ -153,6 +153,16 @@ export function streamFrameToFrontend(
     send({ type: 'durable-interaction/closed', data: { args: [frame.record] } });
     return;
   }
+  if (frame.kind === 'interaction-updated') {
+    // 主线 durable-interaction/updated 帧形（args = [record]）——多轮交互 Agent 补丁（cr-2119）
+    send({ type: 'durable-interaction/updated', data: { args: [frame.record] } });
+    return;
+  }
+  if (frame.kind === 'interaction-acted') {
+    // 主线 durable-interaction/acted 帧形（args = [record]）——用户中途动作（cr-2119）
+    send({ type: 'durable-interaction/acted', data: { args: [frame.record] } });
+    return;
+  }
   if (frame.kind === 'context-injected') {
     // 主线 session/context-injected 帧形（args = [conversationId, agentId,
     // meta] 参数序，wire 恒等透传）——前端 feed 事件分隔行（label 直出）。

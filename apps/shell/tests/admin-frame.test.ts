@@ -61,6 +61,18 @@ describe('admin 控制帧路由（goal / todo）', () => {
     expect(seen).toEqual(['reply:i1:{"answers":["A"]}', 'kill:j1']);
   });
 
+  it('interaction-act（cr-2119）：路由到 durableInteraction.act（action / actionId / expectedRev 透传，缺省不带）', () => {
+    const seen: string[] = [];
+    const ctx = fakeCtx({
+      durableInteraction: { act: (id: string, input: Record<string, unknown>) => { seen.push('act:' + id + ':' + JSON.stringify(input)); return { status: 'ok', rev: 2 }; } },
+    });
+    expect(handleAdminFrame(ctx, { ctrl: 'admin', op: 'interaction-act', agentId: 'a1', id: 'i1', action: 'pause', actionId: 'x1', expectedRev: 1 }))
+      .toEqual({ status: 'ok', rev: 2 });
+    handleAdminFrame(ctx, { ctrl: 'admin', op: 'interaction-act', agentId: 'a1', id: 'i2' });
+    expect(seen).toEqual(['act:i1:{"action":"pause","actionId":"x1","expectedRev":1}', 'act:i2:{"action":null}']);
+    expect(() => handleAdminFrame(ctx, { ctrl: 'admin', op: 'interaction-act', agentId: 'a1' })).toThrow(/缺 id/);
+  });
+
   it('subagents-stop 走 subagents.stopOp（实体保留可续聊）', async () => {
     const ctx = fakeCtx({ subagents: { stopOp: async (childId: string) => ({ stopped: childId === 'kid1' }) } });
     await expect(handleAdminFrame(ctx, { ctrl: 'admin', op: 'subagents-stop', agentId: 'a1', id: 'kid1' }))

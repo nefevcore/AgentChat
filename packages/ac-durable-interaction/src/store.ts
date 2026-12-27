@@ -13,15 +13,20 @@ import * as path from 'node:path';
 import {
   DurableInteractionConflictError,
   DurableInteractionCorruptionError,
+  applyPatchJson,
   cloneJson,
   makeInteractionId,
   matchesFilter,
+  type ActInput,
   type DurableInteraction,
+  type DurableInteractionEvent,
   type DurableInteractionFilter,
   type DurableInteractionInput,
+  type DurableInteractionPatchOp,
   type DurableInteractionStore,
   type JsonValue,
   type ReplyOutcome,
+  type WriteOutcome,
 } from './types.ts';
 
 /** 单调时钟：同毫秒连续 open 也保持 createdAt 严格递增——created_at
@@ -49,7 +54,45 @@ function makeRecord(input: DurableInteractionInput): DurableInteraction {
     ...(input.deadline !== undefined ? { deadline: input.deadline } : {}),
     createdAt: now,
     updatedAt: now,
+    ...(input.writes !== undefined && input.writes.length > 0 ? { writes: [...input.writes] } : {}),
+    // 事件流投影（cr-2119）：新记录恒含 open 事件；存量旧行无 events = 事件流前的记录
+    events: [{ type: 'open', rev: 1, at: now }],
+    rev: 1,
   };
+}
+
+/** 事件追加（纯函数）：无事件流的存量记录返回 undefined（调用方走旧语义不补写） */
+function appendEvent(record: DurableInteraction, event: Omit<DurableInteractionEvent, 'rev' | 'at'> & { at?: number }): DurableInteraction {
+  if (!record.events) return record;
+  const rev = (record.rev ?? record.events.at(-1)?.rev ?? 0) + 1;
+  const evt: DurableInteractionEvent = { ...event, rev, at: event.at ?? Date.now() } as DurableInteractionEvent;
+  return { ...record, events: [...record.events, evt], rev };
+}
+
+/** 共享状态机：update 写口（Agent 侧 payload 补丁；仅 pending + kind 声明 'update'） */
+function applyUpdate(record: DurableInteraction, patch: DurableInteractionPatchOp[], options?: { expectedRev?: number }): WriteOutcome {
+  if (record.state === 'closed') return { status: 'closed', interaction: record };
+  if (record.state === 'answered') return { status: 'answered', interaction: record };
+  if (!record.writes?.includes('update')) return { status: 'forbidden', interaction: record };
+  if (!Array.isArray(patch) || patch.length === 0) return { status: 'ok', interaction: record, rev: record.rev };
+  if (options?.expectedRev !== undefined && record.rev !== undefined && options.expectedRev !== record.rev) return { status: 'stale', interaction: record, rev: record.rev };
+  // 落盘前校验：补丁不可应用即拒绝（投影不变）
+  const nextPayload = applyPatchJson(record.payload, patch);
+  const withEvent = appendEvent(record, { type: 'update', patch: cloneJson(patch as unknown as JsonValue, 'patch') as unknown as DurableInteractionPatchOp[] });
+  return { status: 'ok', interaction: { ...withEvent, payload: nextPayload, updatedAt: Date.now() }, rev: withEvent.rev };
+}
+
+/** 共享状态机：act 写口（用户侧中途动作；不改 state；actionId 幂等 + expectedRev 乐观并发） */
+function applyAct(record: DurableInteraction, input: ActInput): WriteOutcome {
+  if (record.state === 'closed') return { status: 'closed', interaction: record };
+  if (record.state === 'answered') return { status: 'answered', interaction: record };
+  if (!record.writes?.includes('act')) return { status: 'forbidden', interaction: record };
+  if (input.actionId !== undefined && record.events?.some((e) => e.type === 'act' && e.actionId === input.actionId)) {
+    return { status: 'duplicate', interaction: record, rev: record.rev };
+  }
+  if (input.expectedRev !== undefined && record.rev !== undefined && input.expectedRev !== record.rev) return { status: 'stale', interaction: record, rev: record.rev };
+  const next = appendEvent(record, { type: 'act', action: cloneJson(input.action, 'action'), ...(input.actionId !== undefined ? { actionId: input.actionId } : {}) });
+  return { status: 'ok', interaction: { ...next, updatedAt: Date.now() }, rev: next.rev };
 }
 
 /** 共享状态机：对某条记录执行 reply 语义（纯函数，不持久化） */
@@ -60,24 +103,27 @@ function applyReply(record: DurableInteraction, answer: JsonValue): ReplyOutcome
   if (record.state === 'answered') {
     return { status: 'duplicate', interaction: record, answer: record.answer };
   }
-  const next: DurableInteraction = {
+  const base: DurableInteraction = {
     ...record,
     state: 'answered',
     answer: cloneJson(answer, 'answer'),
     updatedAt: Date.now(),
   };
+  // 事件流记录：reply 亦入流（观看端按事件序重放）；存量无事件流记录不补写
+  const next = record.events ? appendEvent(base, { type: 'reply', answer: base.answer }) : base;
   return { status: 'ok', interaction: next };
 }
 
 /** 共享状态机：对某条记录执行 close 语义（纯函数，不持久化） */
 function applyClose(record: DurableInteraction, reason?: string): DurableInteraction | undefined {
   if (record.state === 'closed') return undefined;
-  return {
+  const base: DurableInteraction = {
     ...record,
     state: 'closed',
     closedReason: reason,
     updatedAt: Date.now(),
   };
+  return record.events ? appendEvent(base, { type: 'close', ...(reason !== undefined ? { reason } : {}) }) : base;
 }
 
 // ============================================================
@@ -113,9 +159,25 @@ export class MemoryDurableInteractionStore implements DurableInteractionStore {
     return true;
   }
 
+  update(id: string, patch: DurableInteractionPatchOp[], options?: { expectedRev?: number }): WriteOutcome {
+    const current = this.records.get(id);
+    if (!current) return { status: 'not-found' };
+    const outcome = applyUpdate(current, patch, options);
+    if (outcome.status === 'ok' && outcome.interaction && outcome.interaction !== current) this.records.set(id, outcome.interaction);
+    return outcome;
+  }
+
+  act(id: string, input: ActInput): WriteOutcome {
+    const current = this.records.get(id);
+    if (!current) return { status: 'not-found' };
+    const outcome = applyAct(current, input);
+    if (outcome.status === 'ok' && outcome.interaction) this.records.set(id, outcome.interaction);
+    return outcome;
+  }
+
   get(id: string): DurableInteraction | undefined {
     const record = this.records.get(id);
-    return record ? { ...record, payload: cloneJson(record.payload, 'payload') } : undefined;
+    return record ? { ...record, payload: cloneJson(record.payload, 'payload'), events: record.events?.map((e) => ({ ...e })) } : undefined;
   }
 
   list(filter?: DurableInteractionFilter): DurableInteraction[] {
@@ -230,9 +292,31 @@ export class JsonlDurableInteractionStore implements DurableInteractionStore {
     return true;
   }
 
+  update(id: string, patch: DurableInteractionPatchOp[], options?: { expectedRev?: number }): WriteOutcome {
+    const current = this.records.get(id);
+    if (!current) return { status: 'not-found' };
+    const outcome = applyUpdate(current, patch, options);
+    if (outcome.status === 'ok' && outcome.interaction && outcome.interaction !== current) {
+      this.append(outcome.interaction);
+      this.records.set(id, outcome.interaction);
+    }
+    return outcome;
+  }
+
+  act(id: string, input: ActInput): WriteOutcome {
+    const current = this.records.get(id);
+    if (!current) return { status: 'not-found' };
+    const outcome = applyAct(current, input);
+    if (outcome.status === 'ok' && outcome.interaction) {
+      this.append(outcome.interaction);
+      this.records.set(id, outcome.interaction);
+    }
+    return outcome;
+  }
+
   get(id: string): DurableInteraction | undefined {
     const record = this.records.get(id);
-    return record ? { ...record, payload: cloneJson(record.payload, 'payload') } : undefined;
+    return record ? { ...record, payload: cloneJson(record.payload, 'payload'), events: record.events?.map((e) => ({ ...e })) } : undefined;
   }
 
   list(filter?: DurableInteractionFilter): DurableInteraction[] {

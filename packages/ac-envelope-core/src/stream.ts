@@ -55,6 +55,10 @@ export type StreamFrame =
   | { stream: StreamId; kind: 'interaction-opened'; record: unknown; meta?: StreamMeta }
   | { stream: StreamId; kind: 'interaction-replied'; record: unknown; meta?: StreamMeta }
   | { stream: StreamId; kind: 'interaction-closed'; record: unknown; meta?: StreamMeta }
+  /** 多轮交互写口旁带（cr-2119）：durable-interaction/updated（Agent 补丁）/ acted
+   * （用户中途动作）——观看端按 rev 刷新面板投影；record 原样透传。stream = record.id。 */
+  | { stream: StreamId; kind: 'interaction-updated'; record: unknown; meta?: StreamMeta }
+  | { stream: StreamId; kind: 'interaction-acted'; record: unknown; meta?: StreamMeta }
   /** 上下文注入通知：主线 session/context-injected 事件旁带——
    * 前端流式运行期注入可见性（feed 事件分隔行：已收到用户回答/技能加载
    * 等 label 直出）。stream = conversationId；宿主直转主线同名帧。 */
@@ -159,6 +163,8 @@ export function isStreamFrame(payload: unknown): payload is StreamFrame {
   if (f.kind === 'interaction-opened' && 'record' in f) return true;
   if (f.kind === 'interaction-replied' && 'record' in f) return true;
   if (f.kind === 'interaction-closed' && 'record' in f) return true;
+  if (f.kind === 'interaction-updated' && 'record' in f) return true;
+  if (f.kind === 'interaction-acted' && 'record' in f) return true;
   if (f.kind === 'context-injected' && typeof (f as { source?: unknown }).source === 'string') return true;
   if (f.kind === 'job-event' && ((f as { phase?: unknown }).phase === 'started' || (f as { phase?: unknown }).phase === 'settled') && 'job' in f) return true;
   if (f.kind === 'subagents-updated' && 'info' in f) return true;

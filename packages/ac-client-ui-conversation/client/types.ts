@@ -49,12 +49,20 @@ export interface FormFieldUi {
   help?: string;
 }
 
+/** 用户动作钮（后端 FormAction 镜像，cr-2119）：点按 = act 写口 {key}，表单仍开着 */
+export interface FormActionUi {
+  key: string;
+  label: string;
+  help?: string;
+}
+
 /** 表单规格（后端 FormSpec 镜像：show_form 工具结果 output.form 同形） */
 export interface FormSpecUi {
   title: string;
   description?: string;
   submitLabel?: string;
   fields: FormFieldUi[];
+  actions?: FormActionUi[];
 }
 
 export type FormValueUi = string | number | boolean | string[] | null;

@@ -11,12 +11,15 @@ import { Service, type Context } from '@agentchat/cordis';
 import * as path from 'node:path';
 import { MemoryDurableInteractionStore, JsonlDurableInteractionStore } from './store.ts';
 import type {
+  ActInput,
   DurableInteraction,
   DurableInteractionFilter,
   DurableInteractionInput,
+  DurableInteractionPatchOp,
   DurableInteractionStore,
   JsonValue,
   ReplyOutcome,
+  WriteOutcome,
 } from './types.ts';
 
 export interface DurableInteractionConfig {
@@ -72,6 +75,32 @@ export class DurableInteractionService extends Service {
     const outcome = this.store.reply(id, answer);
     if (outcome.status === 'ok' && outcome.interaction) {
       this.ctx.emit('durable-interaction/replied', outcome.interaction);
+      this.scheduleSweep();
+    }
+    return outcome;
+  }
+
+  /**
+   * Agent 侧 payload 补丁（cr-2119）：kind 须声明 'update'；仅 pending；先落盘再广播
+   * durable-interaction/updated（观看端刷新投影）。
+   */
+  update(id: string, patch: DurableInteractionPatchOp[], options?: { expectedRev?: number }): WriteOutcome {
+    const outcome = this.store.update(id, patch, options);
+    if (outcome.status === 'ok' && outcome.interaction) {
+      this.ctx.emit('durable-interaction/updated', outcome.interaction);
+      this.scheduleSweep();
+    }
+    return outcome;
+  }
+
+  /**
+   * 用户侧中途动作（cr-2119）：kind 须声明 'act'；不改 state；先落盘再广播
+   * durable-interaction/acted（经 relayReply 同链回投——唯一进模型的用户动作）。
+   */
+  act(id: string, input: ActInput): WriteOutcome {
+    const outcome = this.store.act(id, input);
+    if (outcome.status === 'ok' && outcome.interaction) {
+      this.ctx.emit('durable-interaction/acted', outcome.interaction);
       this.scheduleSweep();
     }
     return outcome;
@@ -179,5 +208,18 @@ declare module '@agentchat/cordis' {
      * @scope host
      */
     'durable-interaction/closed'(payload: DurableInteraction): void;
+    /**
+     * Agent 侧补丁落盘通知（cr-2119 update 写口；先落盘再发）——观看端据 rev 刷新面板投影。
+     * @mode emit
+     * @scope host
+     */
+    'durable-interaction/updated'(payload: DurableInteraction): void;
+    /**
+     * 用户侧中途动作落盘通知（cr-2119 act 写口；先落盘再发；duplicate / stale 不发）
+     * ——kind owner 据此经 relayReply 回投（steer 优先 / late-reply）。
+     * @mode emit
+     * @scope host
+     */
+    'durable-interaction/acted'(payload: DurableInteraction): void;
   }
 }

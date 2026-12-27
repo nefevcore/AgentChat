@@ -16,7 +16,7 @@ import type { Context } from '@agentchat/cordis';
  *  交互 / reply 写面照走帧。 */
 export type AdminOp =
   | 'goal-get' | 'goal-update' | 'goal-delete' | 'todo-get'
-  | 'interaction-reply' | 'interaction-list' | 'jobs-list' | 'jobs-kill' | 'session-archive' | 'subagents-stop' | 'subagents-list'
+  | 'interaction-reply' | 'interaction-act' | 'interaction-list' | 'jobs-list' | 'jobs-kill' | 'session-archive' | 'subagents-stop' | 'subagents-list'
   | 'run-state' | 'queue-list' | 'queue-remove' | 'queue-steer'
   | 'tool-defs' | 'tools-catalog';
 
@@ -27,9 +27,13 @@ export interface AdminFrame {
   conversationId?: string;
   /** goal-update 的补丁（字段语义与主线同：undefined = 不动） */
   patch?: Record<string, unknown>;
-  /** interaction-reply 的目标 + 答案 */
+  /** interaction-reply / interaction-act 的目标 id */
   id?: string;
   answer?: unknown;
+  /** interaction-act（cr-2119 用户侧中途动作）：动作载荷 + 幂等键 + 观看端 rev */
+  action?: unknown;
+  actionId?: string;
+  expectedRev?: number;
   /** interaction-list 的过滤（主线 DurableInteractionFilter 子集——state/key/owner） */
   filter?: { state?: 'pending' | 'answered' | 'closed'; key?: string; owner?: string };
 }
@@ -72,6 +76,17 @@ export function handleAdminFrame(ctx: Context, frame: AdminFrame): unknown {
     const durable = requireService<{ reply(id: string, answer: unknown): unknown }>(ctx, 'durableInteraction', 'durableInteraction');
     if (frame.id === undefined || frame.id === '') throw new Error('admin 帧缺 id（interaction-reply）');
     return durable.reply(frame.id, frame.answer ?? null);
+  }
+  if (frame.op === 'interaction-act') {
+    // 用户侧中途动作（cr-2119）：kind 须声明 'act'；不改 state；acted 事件由
+    // 行服务 emit（ac-panel 据此 relayReply 回投）
+    const durable = requireService<{ act(id: string, input: { action: unknown; actionId?: string; expectedRev?: number }): unknown }>(ctx, 'durableInteraction', 'durableInteraction');
+    if (frame.id === undefined || frame.id === '') throw new Error('admin 帧缺 id（interaction-act）');
+    return durable.act(frame.id, {
+      action: frame.action ?? null,
+      ...(frame.actionId !== undefined ? { actionId: frame.actionId } : {}),
+      ...(frame.expectedRev !== undefined ? { expectedRev: frame.expectedRev } : {}),
+    });
   }
   if (frame.op === 'interaction-list') {
     const durable = requireService<{ list(filter?: { state?: 'pending' | 'answered' | 'closed'; key?: string; owner?: string }): unknown[] }>(ctx, 'durableInteraction', 'durableInteraction');

@@ -252,14 +252,16 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
   /** 载荷入列（live 帧 / 恢复记录两形归一见 chat-ops pickPending）：按
    *  interaction_id upsert（同 id 重放仅刷新剩余倒计时），列表恒升序（先问先答
    *  ——多条并存时旧条目优先展示，新条目排队队尾，不打断正在作答的卡）。 */
-  function applyPending(r: Record<string, unknown> | null | undefined): void {
+  function applyPending(r: Record<string, unknown> | null | undefined, opts: { quiet?: boolean; cause?: 'updated' | 'acted' } = {}): void {
     const state = pickPending(r);
     if (!state) return;
+    if (opts.cause) Object.assign(state, { last_event: opts.cause });
     pendingByKind.value = [
       ...pendingByKind.value.filter((it) => it.interaction_id !== state.interaction_id),
       state,
     ].sort((a, b) => a.created_at - b.created_at);
-    turnInProgress.value = true;
+    // quiet（cr-2119 updated / acted 帧）：同 id 原位换身只刷新规格 / rev，不点亮忙态
+    if (!opts.quiet) turnInProgress.value = true;
   }
 
   /** 按 id 移除（作答提交 / 本端关闭 / 别处已答 replied / 后端超时 closed） */
@@ -790,6 +792,30 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       failed: '表单未送达（连接不可用），请稍后重新提交',
     });
   }
+  /**
+   * 表单用户动作钮（cr-2119 act 写口）：表单仍开着，Agent 被唤醒；actionId 幂等键
+   * 由调用点给（同钮同 rev 重放 = duplicate 不重投），expectedRev 落后 = stale
+   * （Agent 刚改过表单——提示用户按最新内容重试）。
+   */
+  function actInteraction(id: string, action: unknown, actionId: string, expectedRev: number | undefined): Promise<{ status?: string }> {
+    return rpc.call<{ status?: string }>('interaction/act', {
+      id, action, actionId,
+      ...(expectedRev !== undefined ? { expectedRev } : {}),
+    }).then((outcome) => {
+      const status = outcome.status;
+      if (status === 'stale') setBusyFeedback('表单刚被 Agent 更新，已按最新内容刷新——请再点一次', 'error');
+      else if (status === 'forbidden') setBusyFeedback('该表单不支持此动作', 'error');
+      else if (status === 'closed' || status === 'answered') setBusyFeedback('表单已结束，动作未送达', 'error');
+      if (busyFeedbackTimer) clearTimeout(busyFeedbackTimer);
+      busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
+      return outcome;
+    }).catch((err: unknown) => {
+      setBusyFeedback('动作未送达（连接不可用），请稍后重试', 'error');
+      if (busyFeedbackTimer) clearTimeout(busyFeedbackTimer);
+      busyFeedbackTimer = setTimeout(() => { busyFeedback.value = ''; }, 8_000);
+      throw err;
+    });
+  }
 
   /** answer 同源深比对：区分「自己的重试」与「他端先答」 */
   function answersMatch(a: unknown, b: unknown): boolean {
@@ -1038,6 +1064,12 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       applyPending(args[0] as Record<string, unknown>);
       return;
     }
+    if (type === 'durable-interaction/updated' || type === 'durable-interaction/acted') {
+      // 多轮写口（cr-2119）：Agent 补丁 / 用户动作——记录仍 pending，同 id 原位换身
+      // （规格 / rev / 事件流刷新；不点亮忙态）。acted 的回投链在壳侧（relayReply）
+      applyPending(args[0] as Record<string, unknown>, { quiet: true, cause: type.endsWith('/updated') ? 'updated' : 'acted' });
+      return;
+    }
     if (type === 'durable-interaction/replied' || type === 'durable-interaction/closed') {
       // 本端或其他端已作答/后端超时关闭：按 id 出列（作答提交已本地移除；
       // 这里覆盖"别处回答/后端超时"场景——弹窗不悬空，同会话下一条 pending
@@ -1106,7 +1138,7 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
     convToolMode, setConvToolMode,
     convBrowserTier, setConvBrowserTier,
     // Actions
-    sendMessage, interruptGeneration, regenerateMessage, deleteMessage, editMessage,
+    sendMessage, interruptGeneration, regenerateMessage, deleteMessage, editMessage, actInteraction,
     appendOwnSteered,
     loadHistory, loadMoreHistory, archiveSession,
     respondInteraction, dismissInteraction,

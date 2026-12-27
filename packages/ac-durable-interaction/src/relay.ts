@@ -48,6 +48,7 @@ export async function relayReply(
   ctx: Context,
   record: DurableInteraction,
   reply: { content: string; display: ReplyDisplay },
+  options: { consume?: boolean } = {},
 ): Promise<RelayOutcome> {
   const owner = record.owner;
   const convKey = record.key;
@@ -59,8 +60,9 @@ export async function relayReply(
     handle !== undefined &&
     agentLoop !== undefined &&
     agentLoop.steer(handle, { role: 'user', content: reply.content }, { sender: owner, source: 'event' }, reply.display);
+  // consume:false（cr-2119 act 写口）：记录保持 pending——表单仍开着，用户可继续填
   if (steered) {
-    consume(ctx, record.id);
+    if (options.consume !== false) consume(ctx, record.id);
     return 'steered';
   }
   // steer 落空（run 已收束 / 收束竞态封口后 / 注入通道缺席）→ late-reply 回投：
@@ -70,7 +72,7 @@ export async function relayReply(
   try {
     // origin:'interaction'——run 已死、作答迟到，机器重开 run 闭环
     await conversation.deliver(owner, reply.content, { origin: 'interaction', conversationId: convKey, display: reply.display });
-    consume(ctx, record.id);
+    if (options.consume !== false) consume(ctx, record.id);
     return 'delivered';
   } catch (err: unknown) {
     ctx.logger.warn(`[durable-interaction] late-reply 唤醒 ${owner}（${convKey}）失败: ${String(err)}`);

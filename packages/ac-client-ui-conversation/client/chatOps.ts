@@ -419,6 +419,12 @@ export function pickApproval(r: Record<string, unknown> | null | undefined, now 
 export interface FormUiState extends PendingUiBase {
   kind: 'form';
   form: FormSpecUi;
+  /** 事件流 rev（cr-2119 多轮：updated / acted 帧递增；act 的 expectedRev 源） */
+  rev?: number;
+  /** 开卡声明的核写口（'update' | 'act'）——缺省 = 单轮（P1 语义） */
+  writes?: string[];
+  /** 最近一帧的写口成因（updated = Agent 补丁 / acted = 用户动作）——卡内提示据此分流 */
+  last_event?: 'updated' | 'acted';
 }
 
 /** form 记录 → 表单卡状态：payload.form 缺席或字段非数组 → null（不渲染） */
@@ -435,6 +441,8 @@ export function pickForm(r: Record<string, unknown> | null | undefined, now = Da
     created_at: typeof r.createdAt === 'number' ? r.createdAt : 0,
     timeout_ms: typeof r.deadline === 'number' ? Math.max(0, r.deadline - now) : 0,
     form: form as FormSpecUi,
+    ...(typeof r.rev === 'number' ? { rev: r.rev } : {}),
+    ...(Array.isArray(r.writes) ? { writes: r.writes.map(String) } : {}),
   };
 }
 

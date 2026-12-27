@@ -380,6 +380,41 @@ export function registerShellFace(web: WebFace, ctx: Context, deps: ShellFaceDep
     return last;
   });
 
+  // 用户侧中途动作（cr-2119）：{id, action, actionId?, expectedRev?}——与 reply
+  // 同一壳寻址（活壳枚举 → 盘上归属拉起重投）；不落 user 出站行（动作不是发言，
+  // 回投链由 ac-panel 经 acted 事件 + relayReply 承担）
+  web.registerRpc('interaction/act', async (params) => {
+    const p = obj(params);
+    const id = reqStr(p, 'id');
+    const frame = (agentId: string): Record<string, unknown> => ({
+      ctrl: 'admin', agentId, op: 'interaction-act', id, action: p.action ?? null,
+      ...(p.actionId !== undefined ? { actionId: p.actionId } : {}),
+      ...(typeof p.expectedRev === 'number' ? { expectedRev: p.expectedRev } : {}),
+    });
+    let last: unknown = null;
+    for (const shell of liveShells()) {
+      try {
+        const outcome = await shell.control(frame(shell.agentId));
+        last = outcome;
+        if ((outcome as { status?: string } | null)?.status !== 'not-found') return outcome;
+      } catch (err) {
+        ctx.logger.warn('[face-shell] interaction/act 壳 ' + shell.agentId + ' 不应答：' + (err instanceof Error ? err.message : String(err)));
+      }
+    }
+    const owner = interactionTopOwnerOf(deps.dataRoot, id);
+    const port = deps.port();
+    if (owner !== null && port !== null) {
+      const handle = await port.ensureAgent(owner).catch((err: unknown) => {
+        throw new Error('动作目标所在 Agent 拉起失败（' + owner + '）：' + (err instanceof Error ? err.message : String(err)));
+      });
+      const outcome = await handle.control(frame(owner));
+      last = outcome;
+      if ((outcome as { status?: string } | null)?.status !== 'not-found') return outcome;
+    }
+    if (last === null) throw new Error('未找到动作目标：当前没有活壳持有该 id（先让目标 Agent 跑起来）');
+    return last;
+  });
+
   // 待答清单——盘直读：durable 落盘 per-agent 域
   //（agents/<id>/interactions.jsonl + children 嵌套域），聚合全部域文件即
   // 全量；壳不在场照样可读（pending 提问在壳死/换代窗口不丢）。filter 白名单窄化沿用。
