@@ -47,3 +47,6 @@ export { MemoryDurableInteractionStore, JsonlDurableInteractionStore, ReadOnlyJs
 export type { JsonlDurableInteractionStoreOptions } from './store.ts';
 export { DurableInteractionService } from './service.ts';
 export type { DurableInteractionConfig } from './service.ts';
+// 作答回投链（kind 无关）：steer 优先 / late-reply 回落 / consumed 对账——kind owner 只做过滤 + 格式化
+export { relayReply } from './relay.ts';
+export type { RelayAgentLoopLike, RelayConversationLike, ReplyDisplay, RelayOutcome } from './relay.ts';

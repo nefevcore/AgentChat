@@ -1,15 +1,11 @@
 // ============================================================
-// ac-ask-questions/src/index.ts —— ask_questions 工具行（发起体 + 唤醒分流）
+// ac-ask-questions/src/index.ts —— ask_questions 工具行（发起体 + 作答回投）
 //
 // execute 是发起体（校验归一 → open 落盘 → context 行 → 即时返回）：run 不为
 // 等人吊着——「等人」是会话的待办事实（交互存储里的 pending 记录），不是 run
-// 的状态。模型提问后照常收束，答案按 run 状态两态分流：
-//   · run 仍活着 → replied 监听器 steer 步边界即时注入（对齐用户插话语义，
-//     不等自然停点——立案现场 run 连续 39 分钟不停步）；
-//   · run 已收束 → deliver 唤醒新 run（late-reply），答案纯 context 行
-//     （不走 backfillToolResult）。
-// 两路产出相同的会话转录形状（ask 步 + context 答案行）。提问不设期限——run
-// 不吊着，无需兜底。
+// 的状态。模型提问后照常收束；答案经 replied 事件到达，回投（run 活着 steer
+// 步边界注入 / 已收束 deliver 唤醒新 run）由 ac-durable-interaction 的 relayReply
+// 单点承担——本行只做 kind 过滤 + 格式化。提问不设期限——run 不吊着，无需兜底。
 //
 // 核/行分离：核（open/reply/close 状态机 + 三事件）在 ac-durable-interaction，
 // 被 ac-security（approval）、ac-web-api（interaction/list|reply RPC）等多方共用。
@@ -21,8 +17,7 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
-import type { DurableInteraction } from 'ac-durable-interaction';
-import { runAddress } from 'ac-core-utils'; // run 寻址（下沉纯库）
+import { relayReply, type DurableInteraction } from 'ac-durable-interaction';
 
 export const name = 'ac-ask-questions';
 
@@ -36,15 +31,6 @@ export const extension: ExtensionMeta = {
 
 export const inject = ['tools', 'durableInteraction', 'agentLoop'];
 
-/** conversation 可选能力面（行未装 = 无唤醒，作答只落记录不回投——组合可选惯例） */
-interface ConversationLike {
-  deliver(agentId: string, message: string | Record<string, unknown>, options?: {
-    sender?: string; source?: string; origin?: string; conversationId?: string;
-    /** 事件投递的展示数据面（卡片 kind / 文案 / 结构化载荷——随行落盘） */
-    display?: { injectSource: string; label?: string; payload?: Record<string, unknown> };
-  }): Promise<unknown>;
-}
-
 /**
  * session 可选能力面（软依赖；窄类型避免行耦合）——recordContext 落提问
  * context 行（execute 发起时）。答案行不经本面：steer 注入由 loop 消费点经
@@ -52,15 +38,6 @@ interface ConversationLike {
  */
 interface SessionLike {
   recordContext(conversationId: string, agentId: string, content: string, extra: { source: string; label?: string; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } }): string;
-}
-
-/**
- * agentLoop 可选能力面（窄类型，软依赖）：steer 步边界注入——run 活着时
- * 作答的即时通道。返回 false = 该地址无活跃 run / 已封口
- * （replied 监听器据此回落 late-reply deliver）；行未装同此。
- */
-interface AgentLoopLike {
-  steer(handle: string, message: { role: 'user'; content: string }, meta?: { sender?: string; source?: string }, injectMeta?: { injectSource: string; label?: string; payload?: unknown }): boolean;
 }
 
 /** 单项答案格式化：多选数组 → 「A、B」；null → (跳过) */
@@ -140,63 +117,17 @@ export function apply(ctx: Context) {
     },
   }, 'ac-ask-questions');
 
-  // 消费对账：答案一旦注入任何路径（steer/late-reply）即
-  // close('consumed')——answered 悬置会让 boot 重放面每次重启重投同一条
-  // notice（inject 消费 + 重放双投）。close 幂等（applyClose 对 closed 返回 undefined）。
-  const consume = (id: string) => {
-    try { service.close(id, 'consumed'); } catch { /* 尽力对账——重放面比对兜底 */ }
-  };
-
-  // ---- 作答分流（replied 事件单点）：run 活着 → steer 步边界即时注入；
-  // run 已收束 → late-reply deliver 唤醒新 run ----
-  // 活性判定 = agentLoop.steer 的返回值（该地址无活跃 run / 已封口 = false）——
-  // 不设「本 run 未消费交互」登记表：steer 落空本身就是「run 已死」的权威
-  // 信号；且等人归属会话而非发起它的那个 run——同会话若有新 run 在跑，
-  // 迟到的回答照样步边界注入。
+  // ---- 作答回投（replied 事件单点）：本行只认领 kind + 格式化；steer 优先 /
+  // late-reply 回落 / consumed 对账在 relayReply 单点 ----
   ctx.on('durable-interaction/replied', async (record) => {
     if (record.kind !== 'ask_questions') return; // approval 等其他交互各有等待方
-    const owner = record.owner;
-    const convKey = record.key;
-    if (!owner || !convKey) return; // 旧记录缺执行身份——无处回投
-    const handle = runAddress(owner, convKey);
-    const agentLoop = ctx.get('agentLoop', false) as AgentLoopLike | undefined;
-    // 作答行展示数据面——steer 与 late-reply 两路同一份：卡片 kind +
-    // 文案 + 结构化载荷。缺数据面则前端把给模型看的全文当机制事件行直出
-    // （内部 id / 「请基于以上回答继续」）。
-    const answered = { injectSource: 'durable-interaction', label: '已收到用户回答', payload: answerPayload(record) };
-    const steered =
-      handle !== undefined &&
-      agentLoop !== undefined &&
-      agentLoop.steer(
-        handle,
-        { role: 'user', content: answerNotice(record) },
-        { sender: owner, source: 'event' },
-        // meta 随队列 item 走——步边界消费点统一落账（账本文件序 =
-        // 模型消息序），答案行跨 run 存活
-        answered,
-      );
-    if (steered) {
-      consume(record.id);
-      return;
-    }
-    // steer 落空（run 已收束 / 收束竞态封口后 / 注入通道缺席）→ late-reply
-    // 回投：一次不丢不重——deliver 的 next-run 等待与入账由 ac-conversation
-    // 承担，本行只负责发起回投。会话行未装（组合可选）→ 作答只落记录。
-    const conversation = ctx.get('conversation', false) as ConversationLike | undefined;
-    if (!conversation) return;
-    // late-reply 回投 = 事件（origin:'interaction'——run 已死、作答迟到，
-    // 机器重开 run 闭环）
-    void conversation
-      .deliver(owner, answerNotice(record), {
-        origin: 'interaction',
-        conversationId: convKey,
-        display: answered,
-      })
-      .then(() => consume(record.id))
-      .catch((err: unknown) => {
-        ctx.logger.warn(`[ask-questions] late-reply 唤醒 ${owner}（${convKey}）失败: ${String(err)}`);
-      });
-  }, { description: '作答分流：run 活着 steer 步边界注入（消费点落账）/ run 已收束 late-reply 回投唤起新 run' });
+    // 作答行展示数据面——两路同一份：卡片 kind + 文案 + 结构化载荷。缺数据面
+    // 则前端把给模型看的全文当机制事件行直出（内部 id / 「请基于以上回答继续」）。
+    await relayReply(ctx, record, {
+      content: answerNotice(record),
+      display: { injectSource: 'durable-interaction', label: '已收到用户回答', payload: answerPayload(record) },
+    });
+  }, { description: '作答回投：run 活着 steer 步边界注入（消费点落账）/ run 已收束 late-reply 回投唤起新 run' });
 
   // ---- ask_questions：向用户批量提问（发起体——即时返回；答案经 replied 分流到达） ----
 
