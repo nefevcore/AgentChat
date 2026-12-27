@@ -1,0 +1,21 @@
+{
+  "name": "ac-gc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "数据根垃圾回收底座宿主行：收集器注册面（ctx.gc.register）+ boot 延迟 / 定时运行 + 内置媒体收集器（账本附件引用扫描〔agents/*/sessions 账本 + inbox + 归档 gz + 重定向表〕→ files/*/_tmp 与 exports/inbound 孤儿回收；引用在场的快照永不回收）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-ledger-core": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

@@ -52,7 +52,7 @@ describe('宿主 boot（单树装配面）', () => {
       dataRoot,
       catalogFile: CATALOG,
     });
-    const expected = ['agent-admin', 'agents', 'alerts', 'alerts-face', 'auth-registry', 'backup', 'config', 'conv-settings', 'event-policy', 'fs-source', 'group', 'guardian',
+    const expected = ['agent-admin', 'agents', 'alerts', 'alerts-face', 'auth-registry', 'backup', 'config', 'conv-settings', 'event-policy', 'fs-source', 'gc', 'group', 'guardian',
       'host-face', 'inbound', 'inbound-face', 'logger-console', 'post-office', 'plugin-market', 'plugin-registry', 'preset-builtin', 'profile-face',
       'remote-link', 'session-index', 'singles', 'timer', 'timer-face', 'timers', 'usage',
       'ws-bridge', 'web-server', 'webui', 'web-api', 'workspace',
@@ -282,7 +282,7 @@ describe('宿主 boot（单树装配面）', () => {
     fs.rmSync(dataRoot, { recursive: true, force: true });
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, preferences: [{ id: 'backup', disabled: true }] });
     expect(h.rowIds).not.toContain('backup');
-    expect(h.rowIds.length).toBe(32); // 全集 33 - disabled backup
+    expect(h.rowIds.length).toBe(33); // 全集 34 - disabled backup
     await h.close();
     fs.rmSync(dataRoot, { recursive: true, force: true });
   });

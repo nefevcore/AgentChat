@@ -98,6 +98,12 @@
       "path": "packages/ac-backup"
     },
     {
+      "id": "gc",
+      "tree": "host",
+      "description": "数据根垃圾回收底座（收集器注册面 + boot 延迟 / 周期运行；内置媒体收集器按账本附件引用回收 files/*/_tmp 与 exports/inbound 孤儿——引用在场永不回收）",
+      "path": "packages/ac-gc"
+    },
+    {
       "id": "web-server",
       "tree": "host",
       "description": "传输基座",

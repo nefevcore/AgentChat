@@ -24,9 +24,9 @@ const skeletonDefs = skeletonRows.map(toDef);
 const capabilityDefs = capabilityRows.map(toDef);
 
 describe('行集目录对账（manifest R8 恒等式）', () => {
-  it('总行数 82 = 宿主 33 + 壳 49', () => {
-    expect(catalog.rows).toHaveLength(82);
-    expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(33);
+  it('总行数 83 = 宿主 34 + 壳 49（cr-2122 gc 全新增）', () => {
+    expect(catalog.rows).toHaveLength(83);
+    expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(34);
     expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(49);
   });
 
@@ -53,7 +53,7 @@ describe('行集目录对账（manifest R8 恒等式）', () => {
     const menu = () => mergeMenu({ skeleton: skeletonDefs });
     expect(menu().entries.length).toBeGreaterThan(0);
     expect(menu().entries.map((e) => e.id)).not.toContain('dev-tools'); // 勘误剔除行不在目录
-    expect(deriveHostRowset([], catalog).rowIds).toHaveLength(33);
+    expect(deriveHostRowset([], catalog).rowIds).toHaveLength(34);
     // 骨架 = 恒装面——能力目录行不进骨架菜单（成组选择由 patch / 模板物化承担）
     expect(menu().entries.map((e) => e.id)).not.toContain('plugin-dev');
     expect(menu().entries.map((e) => e.id)).not.toContain('sap-adt');

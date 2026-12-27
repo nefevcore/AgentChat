@@ -30,6 +30,7 @@
     "ac-ledger-core": "workspace:*",
     "ac-agents-core": "workspace:*",
     "ac-file-snapshots": "workspace:*",
+    "ac-gc": "workspace:*",
     "ac-timer-core": "workspace:*",
     "ac-source-core": "workspace:*",
     "ac-ws-bridge": "workspace:*",

@@ -185,6 +185,9 @@ export type { PluginRegistryHostRowOptions, PluginRowsView, HostRowsView, Instal
 //    host-face 行不持有工具清单 ——
 import { makeHostFaceRow, makeTimerFaceRow, makeProfileFaceRow } from 'ac-host-face';
 import { makeInboundHostRow, makeInboundFaceHostRow, type CustodyBucket } from 'ac-inbound-row';
+// 数据根 GC 底座：收集器注册面 + 调度 + 内置媒体孤儿回收（cr-2122）
+import { makeGcHostRow } from 'ac-gc';
+export { makeGcHostRow };
 import { makeAlertsHostRow, makeAlertsFaceHostRow } from 'ac-alerts';
 export type { HostFaceRowOptions, HostFaceContribution } from 'ac-host-face';
 export { makeTimerFaceRow, makeProfileFaceRow };
@@ -210,6 +213,8 @@ export const HOST_ROW_FACTORIES: Record<string, ((options: never) => Plugin) | u
   // 入向通道：服务行 + 能力面贡献行（dispatch/conversations）
   'inbound': makeInboundHostRow as unknown as (options: never) => Plugin,
   'inbound-face': makeInboundFaceHostRow as unknown as (options: never) => Plugin,
+  // 数据根 GC：媒体孤儿按账本引用回收（boot 延迟首轮 + 周期）
+  gc: makeGcHostRow as unknown as (options: never) => Plugin,
   // 内部告警枢轴：服务行 + 能力面贡献行（alert_resolve）
   alerts: makeAlertsHostRow as unknown as (options: never) => Plugin,
   'alerts-face': (() => makeAlertsFaceHostRow()) as unknown as (options: never) => Plugin,
@@ -236,6 +241,8 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
     workspace: { dataRoot: opts.dataRoot },
     // 会话指针索引：DB 落 <dataRoot>/index/session-index.db
     'session-index': { dataRoot: opts.dataRoot },
+    // 数据根 GC 底座：数据根锚定（扫描账本引用 + 回收 _tmp / exports\inbound 孤儿）
+    gc: { dataRoot: opts.dataRoot },
     backup: backupOptions,
     'ws-bridge': wsBridgeOptions,
     'remote-link': { root: opts.dataRoot },

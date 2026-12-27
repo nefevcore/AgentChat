@@ -1,4 +1,4 @@
-# ac-base-version: 11
+# ac-base-version: 12
 # host 进程基座源文档——行→包映射单一事实源。
 # 顶层 = cordis-plugin-loader 官方方言条目数组（host 单区——骨架/能力分区
 # 立法只辖 shell，menu-assembly §2.1）；tree 字段由所在文档隐含（id 仅基座
@@ -53,6 +53,9 @@
 - id: backup
   name: link:packages/ac-backup
   description: 数据轴备份 + 快照链 GFS（分轴共行）
+- id: gc
+  name: link:packages/ac-gc
+  description: 数据根垃圾回收底座（收集器注册面 + boot 延迟 / 周期运行；内置媒体收集器按账本附件引用回收 files/*/_tmp 与 exports/inbound 孤儿——引用在场永不回收）
 - id: web-server
   name: link:packages/ac-web-server
   description: 传输基座
