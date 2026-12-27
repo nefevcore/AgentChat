@@ -7,7 +7,9 @@
   行 = 单行预览 + 立即发送（插话，仅运行中可用——转移到活跃 run 下一步）
   + 删除。输入框没有插话按钮，"着急立即发送"的唯一点击位在这里（DSH 同款）。
   行内动作提示用原生 title：Tooltip ::after 在滚动容器内会被顶/右裁剪，隐藏态
-  还占 .queue-list 横向滚动范围（未满也出横向滚动条）。 -->
+  还占 .queue-list 横向滚动范围（未满也出横向滚动条）。kit IconAction 的命中层
+  ::after 同样外扩 1px——贴行尾 / 作末行时越出滚动容器末边 1px 即拉出滚动条，
+  列表样式里留了对应呼吸位。 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { DockCard, Icon, IconAction } from '@agentchat/webui-kit';
@@ -69,16 +71,20 @@ watch(() => props.items.length, (n) => { if (n === 0) expanded.value = false; })
 .queue-dock { flex-shrink: 0; }
 
 /* 列表（TodoPanel list 同构：gap 分隔无分割线 · 180px 上限滚动）。
-   尾部 4px 呼吸位仅在多条展开（可能滚动）形态给——单条直渲染时卡内
-   上下对称、内容垂直居中。 */
+   行尾 / 末行的 IconAction 命中层 ::after 比钮盒大 1px：滚动容器末边留 1px
+   呼吸位让命中层留在 padding 盒内——越出 1px 就够把 6px 细滚动条（透明占位）
+   拉出来，卡底凭空多一截；横向本不该滚（预览单行省略），直接关掉。
+   多条展开（可能滚动）形态尾部放宽到 4px；单条直渲染只留这 1px。 */
 .queue-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-height: 180px;
   overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 0 1px;
 }
-.queue-list.multi { padding: 0 0 4px; }
+.queue-list.multi { padding-bottom: 4px; }
 .queue-lead { display: grid; place-items: center; color: var(--text-3); flex: none; }
 .queue-row {
   display: flex;

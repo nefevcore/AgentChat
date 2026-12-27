@@ -1,7 +1,9 @@
 <!--
   webui-kit/src/base/IconAction.vue —— 小图标动作钮
   归一：9 处自建关闭钮（fpp-tab-close / wsp-tab-close / chip-x / drawer-close-btn /
-  modal 内嵌 x 等）与 Tab 尾随 chevron 触发。视觉 16px、透明覆盖层撑命中区到 --hit-min。
+  modal 内嵌 x 等）与 Tab 尾随 chevron 触发。视觉 22px、透明覆盖层撑命中区到 --hit-min。
+  命中层 ::after 比钮盒大一圈（每边 1px）：贴滚动容器末边（行尾 / 末行）放置时，
+  越出 padding 盒 1px 就会拉出滚动条——滚动容器末边须留 ≥1px 内距。
   disabled 是正式 prop：仅靠属性透传到原生 button 虽已拦点击，却没有禁用
   视觉（读作可点却无响应）。
 -->
