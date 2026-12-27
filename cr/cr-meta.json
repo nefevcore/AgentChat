@@ -6356,7 +6356,7 @@
    "refs": []
   },
   "2116": {
-   "status": "doing",
+   "status": "done",
    "scopes": [
     "#session",
     "#webui"
@@ -6366,7 +6366,7 @@
    ]
   },
   "2117": {
-   "status": "doing",
+   "status": "done",
    "scopes": [
     "#panel"
    ],
@@ -6375,7 +6375,7 @@
    ]
   },
   "2118": {
-   "status": "plan",
+   "status": "done",
    "scopes": [
     "#panel"
    ],
@@ -6384,7 +6384,7 @@
    ]
   },
   "2119": {
-   "status": "plan",
+   "status": "done",
    "scopes": [
     "#panel",
     "#session"
@@ -6394,13 +6394,23 @@
    ]
   },
   "2120": {
-   "status": "plan",
+   "status": "done",
    "scopes": [
     "#panel",
     "#webui"
    ],
    "refs": [
     2115
+   ]
+  },
+  "2121": {
+   "status": "done",
+   "scopes": [
+    "#kv-cache",
+    "#fs-tools"
+   ],
+   "refs": [
+    294
    ]
   }
  }

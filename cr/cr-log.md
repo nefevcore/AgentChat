@@ -2139,4 +2139,5 @@
 - 【cr-2118 2026-12-27 feat(panel): P2-a 工具进度面板——call.panel 结构化通道（snapshot/delta + rev）承接 onProgress，取消→call.signal，结束快照写进工具结果】
 - 【cr-2119 2026-12-27 feat(panel): P2-b 多轮交互——核写口泛化 open/update/act/reply/close 事件流投影 + rev + durable-interaction/updated|acted】
 - 【cr-2120 2026-12-27 feat(panel): P3 自定义组件面板——panel:view 席位 + 能力面按会话在场回传 + 反向调工具三级（读面直调 / 自有域写面恒弹卡 / 模型级动作走 followUp）+ isolated 桥】
+- 【cr-2121 2026-12-27 fix(fs-tools): read_image 注入即快照——附件 ref 指向内容寻址不可变副本（files/<agent>/_tmp/<sha1-12><ext>，与上传同形）；此前引用可变路径，源截图被测试脚本覆写即历史图片字节漂移：KV 前缀从该图起全断（会话 01a2b6ff 实测 8 步各丢 8~41 万 token 命中）且模型所见历史画面被事后改写】
 
