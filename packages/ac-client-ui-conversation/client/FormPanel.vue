@@ -101,13 +101,15 @@ function validate(): string {
   return '';
 }
 
-/** 草稿 → 作答值：number 转数值、空值转 null（skipEmpty = 只带已填值——取消态的部分草稿） */
+/** 草稿 → 作答值：number 转数值、空值转 null（skipEmpty = 只带已填值——取消态的
+ *  部分草稿；checkbox 的 false 在缺省非 true 时视作未动，不进草稿） */
 function collect(skipEmpty: boolean): Record<string, FormValueUi> {
   const d = drafts.value;
   const out: Record<string, FormValueUi> = {};
   for (const f of fields.value) {
     const v = d[f.key];
-    if (isEmpty(v)) { if (!skipEmpty) out[f.key] = null; continue; }
+    const untouched = f.type === 'checkbox' && v === false && f.default !== true;
+    if (isEmpty(v) || (skipEmpty && untouched)) { if (!skipEmpty && !untouched) out[f.key] = null; continue; }
     out[f.key] = f.type === 'number' ? Number(v) : v;
   }
   return out;
@@ -131,7 +133,9 @@ function cancel(): void {
   chatStore.respondForm(it.interaction_id, { outcome: 'cancelled', values: collect(true) });
   draftsByCard.delete(it.interaction_id);
 }
-const isShort = (f: FormFieldUi): boolean => f.type === 'select' || f.type === 'date' || f.type === 'number';
+/** 短控件行（定宽控件与标签并排）：number / date；选项列（select / multiselect）
+ *  占满整行更可读——窄右列里堆选项行会挤成一条 */
+const isShort = (f: FormFieldUi): boolean => f.type === 'date' || f.type === 'number';
 </script>
 
 <template>
@@ -205,10 +209,11 @@ const isShort = (f: FormFieldUi): boolean => f.type === 'select' || f.type === '
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* 字段区限高内滚（题干 / 字段超长时不撑爆 composer 列） */
+/* 字段区限高内滚：dock 卡自 composer 列向上生长，体量过大会把 DockCard 头部
+  （折叠 / 关闭）顶出视口并挤没会话流——七字段表单也要留出头部与转录区 */
 .fp-body {
   margin-top: 6px;
-  max-height: min(56vh, 440px);
+  max-height: min(36vh, 300px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
