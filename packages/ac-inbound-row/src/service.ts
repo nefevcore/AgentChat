@@ -335,13 +335,6 @@ const TICKET_DECISION_FALLBACK_CHARS = 120;
 const TICKETS_RPC_MAX = 200;
 
 /**
- * 入站图片保留期：24h（与配对表同节奏）。图片只写不删会无限
- * 增长磁盘，且内容属用户隐私面——超过保留期即清（用户若需长期留存，
- * 应自行另存）。
- */
-const IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
-
-/**
  * 配对表终态留痕期：24h。终态条目（已回发/已过期）超期即裁——
  * 诊断面（inbound/list）看当日足够；永久留存是隐私与体积双负担。
  */
@@ -355,20 +348,6 @@ const PAIRING_RETENTION_MS = 24 * 60 * 60 * 1000;
  * 超窗后带 msg_id 发送会被平台拒，必须回落主动消息（不带锚）。
  */
 const PASSIVE_WINDOW_MS = 60 * 60 * 1000;
-
-/**
- * 路径段安全化（openid/msgId 落盘用——防目录穿越）。
- * 连点号序列也归一（`..` 只在作为独立段时才有穿越语义，
- * 但落盘文件名里保留它会让审计困惑，且某些平台/工具会二次解码）——
- * 连续两个以上点号压成一个。
- */
-function safeSegment(s: string): string {
-  const out = s
-    .replace(/[^A-Za-z0-9._-]/g, '_')
-    .replace(/\.{2,}/g, '.')
-    .slice(0, 64);
-  return out === '' || out === '.' || out === '..' ? 'x' : out;
-}
 
 /**
  * 会话键 → 目标 Agent。
@@ -1406,22 +1385,22 @@ export class InboundService extends Service {
       return false;
     }
     const receptionConv = reception.conv;
-    // 图片转存：鉴权 URL → 本机文件，目录按 openid 隔离（多用户不串）。合并批次逐条转存。
+    // 图片转存：鉴权 URL → 本机内容寻址快照（files/<判定者>/_tmp，cr-2123；
+    // 与上传 / read_image 同形——账本引用恒定，历史图不随保留期降级，回收归
+    // 数据根 GC 按引用判）。合并批次逐条转存。
     //
-    // 转存路径同时作为**多模态附件**挂进信封
+    // 快照引用同时作为**多模态附件**挂进信封
     // （payload.attachments → 壳侧 attachmentsOf → 账本行 → 回放还原
     // LlmMessage.attachments → provider 经 ctx.workspace.resolveFile 物化）。
-    // 为什么不是「给判定者 read_image」：exports/ 属持久化域读写双禁
-    // （PERSISTENCE_TREES），read_image 走 fs-tools 的 readDeny，读这里必被
-    // 拒——给了也是假能力。而 resolveFile 的根 = 数据根 ∪ 工作区根，不经
-    // readDeny，故多模态直挂是唯一真正可用的路径。
+    // 直挂仍是主路径（判定者不必再读图）；快照住 files/ 下与上传同级，
+    // 判定者按正文附注的本机路径也能 read_image 复看。
     const imageNotes: string[] = [];
     const imageAttachments: Array<{ kind: 'image'; ref: string; mime: string; detail: 'low' }> = [];
     let skippedImages = 0;
     for (const item of batch) {
       const msg = item.msg;
       if (msg.attachments === undefined || !msg.attachments.some((a) => a.kind === 'image')) continue;
-      const saved = await saveImagesIntoText(msg.attachments, this.imageDirOf(cfg.id, msg.from.id, msg.msgId));
+      const saved = await saveImagesIntoText(msg.attachments, { dataRoot: this.dataRoot, bucket: reception.agentId });
       imageNotes.push(saved.text);
       for (const img of saved.images) {
         if (imageAttachments.length >= MAX_JUDGE_IMAGES) {
@@ -2247,7 +2226,6 @@ export class InboundService extends Service {
   private sweepExpired(): void {
     this.sweepReconcile(); // 对账补结：收束帧丢失的条目按账本收束切片重放
     // 终态条文留痕期裁剪（表只增不减会膨胀 + 隐私留存）
-    this.sweepImages(); // 图片保留期清理
     this.sweepDigesting(); // 摘要在飞兜底（超时直发防零通知）
     this.sweepPhases(); // 看护·相位扫（读壳状态镜像判相位——丢帧已在本拍首位补结）
     const pruned = this.table.prune(PAIRING_RETENTION_MS);
@@ -2283,11 +2261,6 @@ export class InboundService extends Service {
   }
 
   // ---------------- 持久化 ----------------
-
-  /** 图片转存档位（按 channel/openid/msgId 三层隔离——多用户不串） */
-  private imageDirOf(channelId: string, openid: string, msgId: string): string {
-    return path.join(this.dataRoot, 'exports', 'inbound', channelId, safeSegment(openid), safeSegment(msgId || 'no-msgid'));
-  }
 
   /**
    * digest/通知在飞兜底（两级）：投出后 10 分钟未收 send_reply
@@ -2387,42 +2360,6 @@ export class InboundService extends Service {
       this.persist();
       this.ctx.logger.warn('[inbound] 异常分析通知投递失败，落 undelivered：' + requestId);
     }
-  }
-
-  /**
-   * 入站图片保留期清理：按 <channel>/<openid>/<msgId> 三层遍历，
-   * 整目录 mtime 超期即删（一个 msgId 目录 = 一条消息的图片组，成组清不带残）。
-   * 失败不抛（清理是后台卫生，不该影响收发）。
-   */
-  private sweepImages(): void {
-    const root = path.join(this.dataRoot, 'exports', 'inbound');
-    let channels: string[];
-    try { channels = fs.readdirSync(root); } catch { return; }
-    const now = Date.now();
-    let removed = 0;
-    for (const ch of channels) {
-      const chDir = path.join(root, ch);
-      let openids: string[];
-      try { openids = fs.readdirSync(chDir); } catch { continue; }
-      for (const oid of openids) {
-        const oidDir = path.join(chDir, oid);
-        let msgIds: string[];
-        try { msgIds = fs.readdirSync(oidDir); } catch { continue; }
-        for (const mid of msgIds) {
-          const dir = path.join(oidDir, mid);
-          try {
-            const st = fs.statSync(dir);
-            if (!st.isDirectory()) continue;
-            if (now - st.mtimeMs <= IMAGE_RETENTION_MS) continue;
-            fs.rmSync(dir, { recursive: true, force: true });
-            removed += 1;
-          } catch { /* 竞态/权限——跳过，下次再清 */ }
-        }
-        // 空 openid 目录顺手收掉
-        try { if (fs.readdirSync(oidDir).length === 0) fs.rmdirSync(oidDir); } catch { /* 非空/竞态 */ }
-      }
-    }
-    if (removed > 0) this.ctx.logger.info('[inbound] 清理入站图片目录 ' + removed + ' 个（保留期 24h）');
   }
 
   private pairingsFile(): string {

@@ -1,7 +1,7 @@
 # 回放契约（replay-contract）
 
 > 性质：设计契约——LLM 回放策略词汇表与其在 fold 单源的落实（第一阶段，只管回放；渲染契约另立计划）。
-> 状态：**实施中** · cr-1101 2026-11-15 · cr-1702 2026-12-11 续修（整理轮残留随本代压缩出清，§三-7 / §四）· 前序探索：`workspace/home/files/__creator__/source-词汇收敛探索草稿.md`（一轮）+ `source-词汇收敛-二轮探索.md`（二轮，含全部实证）。
+> 状态：**实施中** · cr-1101 2026-11-15 · cr-1702 2026-12-11 续修（整理轮残留随本代压缩出清，§三-7 / §四）· cr-2121 2026-12-27 §四 补媒体附件可变引用失效源（read_image 注入即快照）· cr-2123 2026-12-27 入站图同形快照、保留期清理退役 · 前序探索：`workspace/home/files/__creator__/source-词汇收敛探索草稿.md`（一轮）+ `source-词汇收敛-二轮探索.md`（二轮，含全部实证）。
 > 读者：动 fold.ts / events-v2.ts / 注入生产点（ac-skill / ac-ask-questions / 壳 conversation）的人。
 
 ## 一、原则（用户裁决，2026-11-15）
@@ -42,7 +42,7 @@
 
 - run 内（agentLoop 多步）：history 只在轮首取一次，loop 自持步进数组（流式累积）——run 内前缀天然 append-only；重派生只发生在轮边界（链跑轮 = 每轮独立 run，runId 随信封重赋值）。
 - 跨 run：新 run 的回放 = 全量重投影。**KV 命中模型**：投影确定性（同盘同出）⇒ 新数组头部与上一 run 字节一致——provider 命中公共前缀，仅尾部新行（终稿/轨迹/新入站）计费。「自然失效 = 追加触发」指此：失效只发生在公共前缀之后，非破坏。**包裹不引入新失效源**——包裹是投影层确定性函数，每一 run 对同一批行产生相同字节，不存在「上一轮没包、这一轮包了」的漂移；落盘字节不动。
-- 非追加式失效源（既有语义，非本批引入）：① 压缩——shadowed 前缀整段消失 + 摘要头置首（显式 replace，头部失效，设计如此）；② 孤儿 run 轨迹在下一 run 首次出现（追加位）。
+- 非追加式失效源（既有语义，非本批引入）：① 压缩——shadowed 前缀整段消失 + 摘要头置首（显式 replace，头部失效，设计如此）；② 孤儿 run 轨迹在下一 run 首次出现（追加位）；③ **媒体附件 ref 指向可变路径**（cr-2121 根修）：物化按 ref 现读、源文件被覆写即重物化——历史图片字节漂移，provider 前缀缓存从该图起全断（会话 01a2b6ff 实测 8 步各丢 8~41 万 token 命中，hit 恒锁在首张图的 token 位），且模型所见历史画面被事后改写。约束：附件 ref 必须指向不可变内容——read_image 注入即落内容寻址快照（`files/<agent>/_tmp/<sha1-12><ext>`，与上传同形）；入站图同形（cr-2123，退役 24h 保留期清理——到期即删同样让历史图降级为文本占位）；上传 / computer 截图本就唯一命名。回收归数据根 GC 按账本引用判（ac-gc，设计正本 platform/data-gc.md）。
 - **run 自身轨迹时机差（裁决 2026-11-15：最小消除，不全面消除）**：run N 在途时模型看到自己的步 = loop 内存流式形态，settle 后 = 磁盘投影形态。逐项对拍后唯一实质字节差 = **inject 文本**（在途裸文本 vs 回放包裹）——步协议对/终稿让位字节恒等；reasoning 的恒等自 cr-1975 起成立（此前跨 run 回放剥 reasoning、run 内 live 带——GLM 模板把无 reasoning 历史渲染成空 <think></think>，累计越多越跳过思考，z.ai 前缀缓存零命中；现 fold pushStep 与续跑前缀均带中立键，终稿让位时 reasoning 随终稿行走；**例外**：Anthropic / Gemini 面回放缺 thinkingSignature / tool_calls[].signature——ProjectedStep 无该字段、账本步投影不落签名，toAnthropicMessages 对无签名 reasoning 静默丢弃不上 wire，不 400；影响面 = resume 中途工具循环缺 thinking 块（cr-667 起既有，另 CR）），未收束调用合成终态是诚实补写（无「当时所见」可对齐）。**最小消除 = live 注入与回放注入字节对齐（已实施，cr-1101）**：包裹模板物理实现下沉 ac-core-utils（wrapSystemReminder——叶子包，注入生产方与回放投影方共享同一字节源防漂移；契约面仍是 ac-ledger wrapForReplay）；agent-loop **steer 消费点中央包裹**（一处覆盖全部 steer 调用方：busy-steer / ask 作答 / 子 Agent 通知；已烘焙文本原样放行）+ ac-memory 工作数组 append 包裹（落盘仍裸文，回放同函数包裹 → 恒等）——轮边界跨 run 前缀字节一致，原则 3 字节级贯彻。不采全面消除（loop 改读侧投影驱动步进）：架构反转代价大、KV 收益集中在单一字节差点、resume 路径已是投影形态消费（在途=内存/事后=投影的分工自洽）。
 - 压缩：compaction boundarySeq 语义不变（shadowed 前缀不进回放）。引导材料（技能目录 / 记忆快照 / 时间锚）被边界 shadow 后由各自注入行按回放在场重注（cr-1645——私有锚只判「变没变」，在场另问 records 读面）。整理轮残留随触发它的那次压缩一并出清（cr-1702，§三-7）——归入压缩这一既有失效点，不新增失效源。
 

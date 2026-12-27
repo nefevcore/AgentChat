@@ -1302,25 +1302,7 @@ describe('自激闸 / 可摘除性降级', () => {
     } finally { await h.dispose(); }
   });
 });
-describe('/1421/1422 自审：图片清理 / 启动重试 / 失败告知', () => {
-  it('图片目录超保留期被清（只写不删会无限增长）', async () => {
-    const h = await boot();
-    try {
-      const dir = h.svc['imageDirOf']('qq', 'u1', 'oldmsg');
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, '0.png'), 'x');
-      // 把 mtime 改到 25 小时前
-      const old = new Date(Date.now() - 25 * 3600_000);
-      fs.utimesSync(dir, old, old);
-      const fresh = h.svc['imageDirOf']('qq', 'u1', 'newmsg');
-      fs.mkdirSync(fresh, { recursive: true });
-      fs.writeFileSync(path.join(fresh, '0.png'), 'y');
-      h.svc['sweepImages']();
-      expect(fs.existsSync(dir)).toBe(false); // 超期已清
-      expect(fs.existsSync(fresh)).toBe(true); // 未超期保留
-    } finally { await h.dispose(); }
-  });
-
+describe('/1421/1422 自审：启动重试 / 失败告知（图片保留期清理随 cr-2123 退役——回收归数据根 GC 按引用判）', () => {
   it('适配器启动失败 → 退避重试（非一次放弃）', async () => {
     let attempts = 0;
     const flaky = {
@@ -1661,23 +1643,7 @@ describe('判定会话全局一条 × 多通道交叉', () => {
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 });
-describe('交叉维度：图片目录隔离 / 停用×多用户 / send_reply×多通道', () => {
-  it('图片转存目录按 openid 隔离（不同用户不同目录，不互见）', async () => {
-    const h = await boot({ allowFrom: ['u1', 'u2'] });
-    try {
-      const d1 = h.svc['imageDirOf']('qq', 'u1', 'm1');
-      const d2 = h.svc['imageDirOf']('qq', 'u2', 'm1');
-      expect(d1).not.toBe(d2);
-      // 目录含 openid 段（防穿越消毒后）
-      expect(d1).toContain('u1');
-      expect(d2).toContain('u2');
-      expect(d1.includes('u2')).toBe(false);
-      // 路径穿越防护
-      const evil = h.svc['imageDirOf']('qq', '../../etc', '../../../x');
-      expect(evil.includes('..')).toBe(false);
-    } finally { await h.dispose(); }
-  });
-
+describe('交叉维度：停用×多用户 / send_reply×多通道（入站图自 cr-2123 起落内容寻址快照、按判定者分桶，不再按 openid 分目录）', () => {
   it('通道停用：只终结本通道的判定条目（expireChannel 按通道——全部用户；判定会话本身不动）', async () => {
     const h = await boot({ allowFrom: ['u1', 'u2'] });
     try {
@@ -3439,10 +3405,11 @@ describe('判定投递带图片多模态附件', () => {
       expect(att.kind).toBe('image');
       expect(att.mime).toBe('image/png');
       expect(att.detail).toBe('low'); // 判定只需认出是什么——低细节档压 token
-      // ref 是落盘的绝对路径（provider 经 workspace.resolveFile 物化）
-      expect(String(att.ref)).toContain('exports');
-      expect(String(att.ref)).toMatch(/0\.png$/);
-      expect(fs.existsSync(String(att.ref))).toBe(true);
+      // ref 是数据根相对的内容寻址快照引用（files/<判定者>/_tmp/<sha1-12>.<ext>，
+      // provider 经 workspace.resolveFile 物化；cr-2123——不再落 exports/inbound）
+      expect(String(att.ref)).toMatch(/^files\/[^/]+\/_tmp\/[0-9a-f]{12}\.png$/);
+      expect(fs.existsSync(path.join(ROOT, String(att.ref)))).toBe(true);
+      expect(String(att.ref)).not.toContain('exports');
       // 正文不含 read_image 提示；图片消息说明「已随消息提供」
       expect(textOf(env)).not.toContain('read_image');
       expect(textOf(env)).toContain('多模态附件');
