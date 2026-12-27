@@ -145,8 +145,9 @@ export class UserStub {
     const sentAt = Date.now();
     // 发送方域出站行（③ 幂等门：writer requestId 准入——同键重发幂等，
     // options.requestId 显式携带时由调用方保证键稳定；幂等命中 false 不视为
-    // 错误——重发同键语义）
-    await this.writeOutboundRow(uuid, text, requestId, options.attachments, undefined, sentAt);
+    // 错误——重发同键语义）。expectsInbound：契约行——终稿层只投已有接收方
+    // 消费事实的（忙态排队 / 队列已删的行不进会话流，见 foldUserReplay）
+    await this.writeOutboundRow(uuid, text, requestId, options.attachments, undefined, sentAt, true);
     const dispatched = await this.po.dispatch(makeEnvelope({
       uuid, requestId, sender: 'user', to: agentId,
       payload: {
@@ -170,8 +171,10 @@ export class UserStub {
   }
 
   /** 发送方域出站行（role:agent + agent_id:'user' + delivered:true——
-   *  IM 档 user 域「我说的」行形态；send / writeOutbound 共用） */
-  private async writeOutboundRow(uuid: string, text: string, requestId: string, attachments: LedgerAttachment[] | undefined, payload: Record<string, unknown> | undefined, timestamp: number): Promise<void> {
+   *  IM 档 user 域「我说的」行形态；send / writeOutbound 共用）。
+   *  expectsInbound = 投递统一契约行（send 经邮局投递、期待接收方域入站行）；
+   *  writeOutbound 的扇出 / 作答行投递归调用方，不打标 */
+  private async writeOutboundRow(uuid: string, text: string, requestId: string, attachments: LedgerAttachment[] | undefined, payload: Record<string, unknown> | undefined, timestamp: number, expectsInbound: boolean): Promise<void> {
     await this.writerFor(uuid).deliver({
       role: 'agent',
       content: text,
@@ -182,6 +185,7 @@ export class UserStub {
       ...(payload !== undefined ? { payload } : {}),
       delivered: true as const,
       timestamp,
+      ...(expectsInbound ? { expectsInbound: true as const } : {}),
     });
   }
 
@@ -191,7 +195,7 @@ export class UserStub {
    *  读位锚）。 */
   async writeOutbound(uuid: string, text: string, options: { requestId?: string; attachments?: LedgerAttachment[]; payload?: Record<string, unknown> } = {}): Promise<string> {
     const requestId = options.requestId ?? 'u-' + issueRequestId();
-    await this.writeOutboundRow(uuid, text, requestId, options.attachments, options.payload, Date.now());
+    await this.writeOutboundRow(uuid, text, requestId, options.attachments, options.payload, Date.now(), false);
     this.onAppend?.(uuid);
     return requestId;
   }

@@ -134,6 +134,13 @@ export interface LedgerRow {
    *  前端 'final' 徽标观察面。IM 视图 = user 域账本直读，本字段不是 IM 行集判据。
    */
   delivered?: boolean | 'final';
+  /**
+   * 投递统一契约出站行标记：user 桩 send()「先 durable 后投递」写下的发送方域
+   * 出站行，期待接收方域入站行（run / 排队消费点落账）或注入记录（steer）配对。
+   * user 终稿层据此把尚无接收方消费事实的行视为在途（排队中 / 队列已删）不投影
+   * ——它还没进入这边的会话。扇出 / 作答等投递归调用方的出站行与存量行不打标。
+   */
+  expectsInbound?: true;
 }
 
 /**

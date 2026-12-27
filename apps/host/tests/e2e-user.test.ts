@@ -81,6 +81,11 @@ describe('user 壳半边端到端', () => {
       // run 键盖戳：投影行 run 与 agent 终稿行 run 一致——webui
       // history 按此联查 agent journal 带出思考/工具卡。
       expect(replay[1].run).toBe(arows[1].run);
+      // 契约出站行打标：user 域出站行 expectsInbound——终稿层据此把尚无接收方
+      // 消费事实的行（忙态排队 / 队列已删）视为在途不投影
+      const urow = readLedger(path.join(ROOT, 'agents', 'user', 'sessions', uuid)).rows
+        .find((r) => r.role === 'agent' && (r as { agent_id?: string }).agent_id === 'user');
+      expect(urow).toMatchObject({ requestId: expect.any(String), expectsInbound: true });
     } finally {
       user.stop();
       await po.close();

@@ -422,8 +422,24 @@ export function foldUserReplay(fold: SessionFold): UserReplayRow[] {
   }
   /** 消息键 → 送达时刻（跨域归集值优先，其次行自身） */
   const deliveredAtOfRow = (r: SpeechEvent): number | undefined => deliveredAtOf.get(r.requestId ?? r.messageId) ?? r.deliveredAt;
+  // 接收方消费事实（requestId 键）：agent 域入站发言行（run / 排队消费点落账）
+  // 或注入记录（steer 并入无入站行——账本记录归 journal-inject 与 settle 物化的
+  // inject 行）。投递契约出站行（expectsInbound——user 域 send() 先 durable 后
+  // 投递）尚无消费事实 = 在途（排队中 / 队列已删）：消息还没进入这边的会话，
+  // 终稿层不投影——刷新 / 对账重拉不得把它投成已发言（与 QueueDock 双现）。
+  const consumed = new Set<string>();
+  for (const r of fold.speech) {
+    if (r.domain !== 'user' && r.requestId !== undefined) consumed.add(r.requestId);
+  }
+  for (const c of fold.contexts) {
+    if (c.domain !== 'user' && c.requestId !== undefined) consumed.add(c.requestId);
+  }
+  for (const rf of fold.runs.values()) {
+    for (const ev of rf.events) if (ev.kind === 'inject' && ev.requestId !== undefined) consumed.add(ev.requestId);
+  }
   for (const r of fold.speech) {
     if (r.agentId !== 'user') continue;
+    if (r.domain === 'user' && r.expectsInbound === true && r.requestId !== undefined && !consumed.has(r.requestId)) continue;
     // 去重键缺席（手写夹具 / 极端存量的 undefined / 空串）不互吞——
     // 否则 seen.add(缺值) 会把后续全部无 id 行互吞
     if (r.messageId && seen.has(r.requestId ?? r.messageId)) continue;

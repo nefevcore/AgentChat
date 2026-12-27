@@ -51,6 +51,7 @@ quant~user 零落账，下一轮回复丢失上文（现场实锤）。cr-1484 �
 |---|---|---|---|
 | agent→user 投递（send_agent） | user 桩（宿主进程）+ sender 壳 | agents/user/sessions/<uuid>/messages.jsonl（入站行同构：role agent、agent_id=sender、delivered true、requestId 锚）+ sender 域出站行（cr-1485 终态） |  |
 | user→agent 发言 | 壳（现状不变） | agents/<agent>/sessions/<uuid>/ | 入站行 agent_id=user（现状不变） |
+| user→agent 发言的发送方域出站行（契约①，`UserStub.send` 先 durable 后投递） | user 桩（宿主进程） | agents/user/sessions/<uuid>/messages.jsonl | role agent、agent_id=user、delivered true、requestId 锚、**expectsInbound true**（cr-2114）。终稿层（`foldUserReplay`）只投已有接收方消费事实的契约行——agent 域入站行（run / 排队消费点落账）或 steer 注入记录；忙态排队 / 队列已删的在途行不进轨迹视图（与 QueueDock 双现即此病），IM 视图直读 user 域不受影响。`writeOutbound` 的扇出 / 作答行投递归调用方，不打标 |
 | agent→agent 委托 | 壳（现状不变） | 双方域各持投影（现状不变） | 不涉 |
 
 ### 2.2 读面（并读验证点）

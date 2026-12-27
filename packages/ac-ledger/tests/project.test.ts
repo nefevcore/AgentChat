@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { projectUserReplay } from '../src/project.ts';
+import { foldSession, foldUserIm } from '../src/fold.ts';
 import { LedgerWriter, sessionDir } from '../src/writer.ts';
 
 const ROOT = path.join('sandbox', 'test-project-' + process.pid);
@@ -167,6 +168,47 @@ describe('projectUserReplay（读时投影）', () => {
       ['peer', 'alpha', 'alpha 终稿'],
       ['peer', 'beta', 'beta 终稿'],
     ]);
+  });
+
+  // ── 投递契约出站行（user 桩 send() 先 durable 后投递——expectsInbound 打标）──
+  const T = Date.parse('2026-12-27T10:00:00.000Z');
+  /** user 域出站行（user 桩 writeOutboundRow 落账形态；expectsInbound = 契约行） */
+  async function userOutbound(uuid: string, text: string, requestId: string, ts: number, expectsInbound: boolean): Promise<boolean> {
+    return writerOf('user', uuid).deliver({
+      role: 'agent', content: text, agent_id: 'user', requestId, uuid, delivered: true, timestamp: ts,
+      ...(expectsInbound ? { expectsInbound: true as const } : {}),
+    });
+  }
+
+  it('契约出站行在途不投影：排队中 / 队列已删（无接收方事实）不进终稿层；入站行落账后投一条带送达时刻', async () => {
+    const uuid = 'p-pending';
+    await userOutbound(uuid, '排队问', 'send-1', T, true);
+    await userOutbound(uuid, '已删问', 'send-2', T + 1, true);
+    expect(projectUserReplay(ROOT, uuid)).toEqual([]);
+    // IM 视图 = user 域直读投递事实流——在途行照常在场（不删行）
+    expect(foldUserIm(foldSession(ROOT, uuid)).map((r) => r.content)).toEqual(['排队问', '已删问']);
+    // 接收方消费（排队消费点落账：入站行带送达时刻）→ 去重后只投一行，按送达时刻
+    await writerOf('alpha', uuid).deliver({ role: 'agent', content: '排队问', agent_id: 'user', requestId: 'send-1', uuid, deliveredAt: T + 5000 });
+    const replay = projectUserReplay(ROOT, uuid);
+    expect(replay.map((r) => [r.role, r.content, r.requestId])).toEqual([['user', '排队问', 'send-1']]);
+    expect(replay[0]!.deliveredAt).toBe(T + 5000);
+  });
+
+  it('steer 消费事实：注入记录带同 requestId（无入站行）→ 契约出站行照投', async () => {
+    const uuid = 'p-steer';
+    await userOutbound(uuid, '插话', 'send-s', T, true);
+    expect(projectUserReplay(ROOT, uuid)).toEqual([]);
+    await agentFinal('alpha', uuid, '终稿', 'reply-1', 'run-1', T + 10);
+    fs.appendFileSync(path.join(sessionDir(ROOT, 'alpha', uuid), 'messages.jsonl'), JSON.stringify(
+      { type: 'inject', run: 'run-1', content: '插话', requestId: 'send-s', injectSource: 'steer', timestamp: T + 5, seq: 90 },
+    ) + '\n', 'utf-8');
+    expect(projectUserReplay(ROOT, uuid).map((r) => [r.role, r.content])).toEqual([['user', '插话'], ['peer', '终稿']]);
+  });
+
+  it('未打标出站行（扇出 / 作答——投递归调用方）无接收方事实照常投影', async () => {
+    const uuid = 'p-unmarked';
+    await userOutbound(uuid, '作答', 'ask-1', T, false);
+    expect(projectUserReplay(ROOT, uuid).map((r) => r.content)).toEqual(['作答']);
   });
 
 });
