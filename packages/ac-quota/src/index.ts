@@ -3,9 +3,9 @@
 //
 // 布局：types.ts 归一化模型（QuotaDoc 三态契约）→ adapters/{deepseek,minimax,zhipu}.ts
 // 每 provider 一个适配器（fetch → 归一化）→ registry.ts host → 适配器 → 本文件
-// checkQuota / formatSummary 编排。零 cordis 依赖：额度查询是宿主 / WebUI 域能力、
-// 与 Agent 工具面无关；消费方 = ac-host-webui face-ops 的 quota/check RPC，
-// 前端行 ac-client-ui-quota 经 rpc 消费。
+// checkQuota / formatSummary 编排。零 cordis 依赖：消费方 = 宿主 ac-host-webui face-ops 的
+// quota/check RPC（前端行 ac-client-ui-quota 经 rpc 消费）与壳侧 list_models 工具的 quota 块
+//（ac-messaging-tools——cr-2112；不立工具行，cr-1959 裁决不变）。
 // ============================================================
 import type { QuotaAdapter, QuotaDoc, QuotaWindow } from './types.ts';
 import { detectAdapter, supportedLabel } from './registry.ts';

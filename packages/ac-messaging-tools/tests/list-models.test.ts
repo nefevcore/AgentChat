@@ -1,24 +1,25 @@
 // ============================================================
 // list-models.test.ts —— 连接池可用模型清单工具+ read_agent_info 自查生效模型
 //   · list_models：models = name@model 全形（隐藏模型不列）；unhealthy_connections 只列 AUTH/QUOTA（不自愈类）；
-//     池空带 note；llm 行缺席 ok:false（fail-loud）
+//     池空带 note；llm 行缺席 ok:false（fail-loud）；quota 块 = ac-quota 纯库按 stats 的 name + baseUrl
+//     并行查（credentials 垫片在场才出；fetch 桩按 host 回样本）——results 剔除 details、skipped 透出
 //   · read_agent_info：model = conversation.modelRefFor（会话覆盖 > Agent 档 > 池回落）——走池缺省的会话
 //     也显真实模型名；读面缺席回落 Agent 档原文；查他人不暴露模型面；模型清单归 list_models
 // ctx 桩（context-routing.test 同形）。
 // ============================================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import * as collab from '../src/index.ts';
 
 type Tool = { execute: (args: Record<string, unknown>, call: Record<string, unknown>) => Promise<unknown> };
 type Out = { ok: boolean; output?: Record<string, unknown>; error?: string };
 
-function bootCtx(opts: { agentModel?: string; modelRefFor?: (cid: string) => { provider?: string; model: string }; llm?: unknown } = {}) {
+function bootCtx(opts: { agentModel?: string; modelRefFor?: (cid: string) => { provider?: string; model: string }; llm?: unknown; credentials?: unknown } = {}) {
   const registered = new Map<string, Tool>();
   const ctx = {
     tools: { register: (t: never) => { const tool = t as unknown as { name: string } & Tool; registered.set(tool.name, tool); } },
     agents: { has: () => true, get: (id: string) => (id === 'user' ? { virtual: true, id } : { id, ...(opts.agentModel !== undefined ? { model: opts.agentModel } : {}) }), settingsOf: () => undefined, list: () => [] },
     conversation: { deliver: async () => ({ kind: 'sent' }), ...(opts.modelRefFor !== undefined ? { modelRefFor: opts.modelRefFor } : {}) },
-    get: (name: string) => (name === 'llm' ? opts.llm : undefined),
+    get: (name: string) => (name === 'llm' ? opts.llm : name === 'credentials' ? opts.credentials : undefined),
     agentLoop: { registerPromptSection: () => {} },
   };
   collab.apply(ctx as never);
@@ -69,6 +70,59 @@ describe('list_models', () => {
     const none = bootCtx({ llm: { stats: () => [{ name: 'a', models: ['m'] }] } });
     const r2 = await none.registered.get('list_models')!.execute({}, CALL) as Out;
     expect(r2.output?.concurrency_limits).toBeUndefined();
+  });
+});
+
+describe('list_models 提供商额度（quota 块——ac-quota 纯库，与宿主 quota/check RPC 同源）', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
+  type Quota = { checkedAt: string; results: Array<Record<string, unknown>>; skipped: string[] };
+  const POOL = [
+    { name: 'deepseek', models: ['deepseek-flash'], baseUrl: 'https://api.deepseek.com/' },
+    { name: 'zai-coding-cn', models: ['glm-5.4'], baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4' },
+    { name: 'gw', models: ['gpt-4o'], baseUrl: 'https://gw.example/v1' },
+  ];
+  /** fetch 桩（face-quota.test 同款）：按 host 回样本，记录请求 URL */
+  function stubFetch(): string[] {
+    const seen: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      seen.push(String(url));
+      const u = String(url);
+      if (u.includes('api.deepseek.com')) return new Response(JSON.stringify({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '977.58', granted_balance: '0.00', topped_up_balance: '977.58' }] }));
+      if (u.includes('bigmodel.cn')) return new Response('{"error":"nope"}', { status: 500 });
+      return new Response('{}', { status: 404 });
+    }) as unknown as typeof fetch;
+    return seen;
+  }
+
+  it('凭据垫片在场：按连接并行查（无适配器的连接不查不读凭据）；results 剔除 details、失败收敛 status=error；skipped 透出', async () => {
+    const seen = stubFetch();
+    const keys: string[] = [];
+    const { registered } = bootCtx({ llm: { stats: () => POOL }, credentials: { getGlobal: (k: string) => { keys.push(k); return 'k-' + k; } } });
+    const r = await registered.get('list_models')!.execute({}, CALL) as Out;
+    const quota = r.output?.quota as Quota;
+    expect(typeof quota.checkedAt).toBe('string');
+    expect(quota.results.map((d) => [d.account, d.provider, d.status])).toEqual([['deepseek', 'deepseek', 'live'], ['zai-coding-cn', 'zhipu', 'error']]);
+    expect(quota.results[0]?.balances).toEqual([{ currency: 'CNY', amount: 977.58, granted: 0, toppedUp: 977.58 }]);
+    expect(String(quota.results[1]?.error)).toMatch(/HTTP 500/);
+    expect(quota.results.every((d) => !('details' in d))).toBe(true);
+    expect(quota.skipped).toEqual(['gw']);
+    // 凭据键 = pool:<连接名>（与 llm-pool 注入链同词汇）；gw 无适配器不读凭据、不发请求
+    expect(keys).toEqual(['pool:deepseek', 'pool:zai-coding-cn']);
+    expect(seen).toHaveLength(2);
+    // 其余块照旧
+    expect(r.output?.models).toEqual(['deepseek@deepseek-flash', 'zai-coding-cn@glm-5.4', 'gw@gpt-4o']);
+  });
+
+  it('凭据垫片缺席 / 池空 → 不出 quota 块且不发请求', async () => {
+    const seen = stubFetch();
+    const noCreds = bootCtx({ llm: { stats: () => POOL } });
+    const r = await noCreds.registered.get('list_models')!.execute({}, CALL) as Out;
+    expect(r.output?.quota).toBeUndefined();
+    const empty = bootCtx({ llm: { stats: () => [] }, credentials: { getGlobal: () => 'k' } });
+    const r2 = await empty.registered.get('list_models')!.execute({}, CALL) as Out;
+    expect(r2.output?.quota).toBeUndefined();
+    expect(seen).toHaveLength(0);
   });
 });
 

@@ -1,7 +1,7 @@
 # 模型池加固记录（llm-pool-hardening-cr99）
 
 > 性质：域深设计——模型池（`ac-llm-pool`）加固记录：三脆弱点 + 三缺口的修法与边界裁决（cr-99，2026-10-01）。
-> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）；cr-2008 2026-12-24 增补 §⑤ 连接并发额度闸（池条目 `maxConcurrent` → LlmService 按连接排队限流；额度变更经 replaceMeta 不重挂）；cr-2009 2026-12-24 §⑤ 升级为宿主级跨壳仲裁（host-face slot 机制帧 + SlotArbiter，宿主不可达回落本地闸）；cr-2010 2026-12-24 模板额度缺省（GLM 系 5 / DeepSeek 128）；cr-2040 2026-12-26 增补 §⑥ 连接说明 description（运营者书写 → 注册 meta → `list_models` connections）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
+> 状态：现行 · cr-99 2026-10-01；cr-1008 2026-11-11 批 4 检阅经代码核实（`replaceMeta` / `intentSignatureOf` / `TRANSPORT_KEYS` / `resolveByModels` 均在位；缺口① `llm/pool-references` 后端注册仍缺，见 ① 注记）；cr-1631 2026-12-07 健康面补首字延迟遥测（§③）；cr-1881 2026-12-19 缺口② 收口（发现端点容量回写——协议库 listModels 返回对象化 + 池表单 contextWindow 编辑面，§②）；cr-2007 2026-12-24 健康面分类修正（429 形态的配额耗尽判 QUOTA，§③）；cr-2008 2026-12-24 增补 §⑤ 连接并发额度闸（池条目 `maxConcurrent` → LlmService 按连接排队限流；额度变更经 replaceMeta 不重挂）；cr-2009 2026-12-24 §⑤ 升级为宿主级跨壳仲裁（host-face slot 机制帧 + SlotArbiter，宿主不可达回落本地闸）；cr-2010 2026-12-24 模板额度缺省（GLM 系 5 / DeepSeek 128）；cr-2040 2026-12-26 增补 §⑥ 连接说明 description（运营者书写 → 注册 meta → `list_models` connections）；cr-2112 2026-12-27 增补 §⑦ 提供商额度透出（`list_models` quota 块——ac-quota 纯库壳侧复用，与 `quota/check` RPC 同源）。文件名 CR 号为历史既名（规范 §一.4），原样保留。
 > 读者：动模型池、路由消歧、传输键或连接健康面的开发者。
 
 背景：模型池设计评估（对齐 pi-ai 对照）识别出三个真实缺口与三个结构性
@@ -140,6 +140,30 @@ DeepSeek 128，新建连接时带入表单（可改；存量连接不动）。
 | 缺省 | 未写回落机械描述（协议 + 地址）——`stats().description` 恒在，诊断面不出现空值 |
 | 空值 | 空白串按未写处理（trim 后非空才收）；表单清空保存即删键 |
 | 测试 | `ac-llm-pool/tests/pool.test.ts` 说明进 meta + 变更不重挂 + 清空回落；`ac-messaging-tools/tests/list-models.test.ts` connections 只列有说明的连接 |
+
+### ⑦ 提供商额度透出（增补，cr-2112）
+
+根因：`list_models` 给并发额度（§⑤）与运行期健康态，但提供商 / 账号侧的**用量额度**（预充值余额、
+订阅 5h / 周窗口）只在 WebUI 面板可见（cr-1959）——Agent 自主编排选连接时对「窗口将尽 / 余额耗尽」
+一无所知，派出去的子任务到首次 LLM 调用才以 QUOTA 收场。cr-1959 裁决「额度是宿主 / WebUI 域能力、
+不立 Agent 工具行」不变：不新增工具面，额度作为 `list_models` 的输出块透出——该工具本就是「连接池现状」
+的 Agent 读面（模型 / 健康 / 并发 / 说明已在列，用量额度是同一决策的第五个输入）。
+
+修法：`list_models` 复用 `ac-quota` 纯库 `checkQuota`（与宿主 `quota/check` RPC 同一份编排与适配器）——
+连接清单取 `llm.stats()` 的 `name + baseUrl`（壳内有池，不必读 config），凭据走壳侧 `credentials` 垫片
+`getGlobal(pool:<名>)`（与 llm-pool 凭据注入链同一读面：能调用的连接就能查额度）；输出
+`quota: { checkedAt, results, skipped }`，`results` 剔除 `details`（提供商原始响应留档——面板排障用，
+Agent 只读归一化读数）。
+
+| 问题 | 裁决 |
+|---|---|
+| 落位 | 不走宿主 RPC（`quota/check` 是 WebUI 面，壳侧无代理段；壳内已有池 + 凭据两个读面）；不立壳侧行——纯库直调，`ac-messaging-tools` 依赖 ac-quota（立行资格三问皆否） |
+| 垫片缺席 / 池空 | 不出 `quota` 块（credentials 垫片随骨架行 ac-shell-rows 恒装，缺席只在裁剪测试面） |
+| 时延 | 额度端点是网络调用：工具级预算 8s（`AbortSignal.timeout`；适配器自带 20s 是面板口径）——超时按连接收敛为 status=error，其余连接照常 |
+| 三态契约 | 沿用 QuotaDoc live / unavailable / error——Agent 先看 status 再看数值，失败不得读成「剩余 0%」（description 写明） |
+| 不缓存 | 每次调用现查（与垫片「每调用现读」同口径）；Agent 选模型时才调用，频率低，不加 TTL 状态 |
+| 配套 | GUIDELINES_SUBAGENT 并行度一句带「订阅额度余量」；`tool-catalog.json` 重生成（description 变） |
+| 测试 | `ac-messaging-tools/tests/list-models.test.ts`：按连接 host 认适配器并行查、凭据键 `pool:<名>`、无适配器连接不读凭据不发请求、details 不透出、skipped 透出、垫片缺席 / 池空不出块 |
 
 ## 遗留（未入活清单——待挂 gap-backlog 或单独立项）
 

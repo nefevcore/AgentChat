@@ -3382,6 +3382,9 @@ importers:
       ac-core-utils:
         specifier: workspace:*
         version: link:../ac-core-utils
+      ac-quota:
+        specifier: workspace:*
+        version: link:../ac-quota
     devDependencies:
       ac-extension-core:
         specifier: workspace:*

@@ -13,7 +13,9 @@
 //                     〔conversation.modelRefFor〕）
 //   list_models     → ctx.llm.stats 软取（连接池可用模型 name@model 全形 + 不健康连接——
 //                     独立工具名自解释，spawn_subagent / define_executor 的 model 取值不必靠引导语指路；
-//                     附各连接说明 connections——运营者写的来源 / 定位 / 禁忌，选模型据此取舍）
+//                     附各连接说明 connections——运营者写的来源 / 定位 / 禁忌，选模型据此取舍；
+//                     附提供商额度 quota——ac-quota 纯库按连接查余额 / 订阅窗口，凭据走 ctx.credentials
+//                     垫片 getGlobal(pool:<名>)，与宿主 quota/check RPC 同源（cr-2112））
 //   update_agent_profile → ctx.agentStore 落盘（可选能力）+ ctx.agents
 //                     覆盖注册；persona 写 Agent 目录 AGENTS.md（文档
 //                     唯一写口）并挂载人设装载；改他人需 admin 能力
@@ -28,6 +30,8 @@
 // ============================================================
 import type { Context } from '@agentchat/cordis';
 import type { ToolResult } from 'ac-tools';
+import { checkQuota } from 'ac-quota'; // 提供商额度查询纯库（与宿主 quota/check RPC 同一份编排）
+import type { QuotaCredentialsFace } from 'ac-quota';
 import type { AgentConfig } from 'ac-agents';
 import { displayNameOf, widenToolsForGating } from 'ac-agents';
 import { GROUP_CONTRACT_TEXT } from 'ac-core-utils'; // 群聊行为契约正典
@@ -75,6 +79,9 @@ const AGENT_MENTION_GUIDE =
 
 /** wait=true 限时等待缺省（语法糖口径：常规对端 run 分钟级内；宿主墙钟兜底失控） */
 const WAIT_TIMEOUT_MS = 60_000;
+
+/** list_models 额度查询的时间预算：适配器自带 20s 是面板口径，工具调用要更快收束——超时按连接收敛为 status=error */
+const QUOTA_TIMEOUT_MS = 8_000;
 
 /**
  * 迟到回复薄通知：
@@ -742,11 +749,11 @@ export function apply(ctx: Context) {
   // ---- list_models：连接池可用模型清单——spawn_subagent / define_executor 的 model、会话模型覆盖的取值面 ----
   ctx.tools.register({
     name: 'list_models',
-    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）、各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）与各连接的说明（connections：运营者写的来源 / 定位 / 适用场景与禁忌——选模型时按它取舍，标明仅限辅助任务的连接不要用于关键任务）。无参数。',
+    description: '列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）、各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）与各连接的说明（connections：运营者写的来源 / 定位 / 适用场景与禁忌——选模型时按它取舍，标明仅限辅助任务的连接不要用于关键任务）与各连接的提供商额度（quota：results 按连接给预充值余额 balances / 订阅窗口 windows〔剩余百分比 + 重置时刻〕，status 三态——live 有读数 / unavailable 该账户无此类额度 / error 查询失败〔不等于余额为零〕；skipped = 无额度适配器的连接）。无参数。',
     parameters: { type: 'object', properties: {} },
     async execute(): Promise<ToolResult> {
       const llm = ctx.get('llm', false) as
-        | { stats(): Array<{ name: string; models: string[]; description?: string; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string }; concurrency?: { max: number; inflight: number; queued: number } }> }
+        | { stats(): Array<{ name: string; models: string[]; baseUrl?: string; description?: string; modelMeta?: Record<string, { hidden?: boolean }>; lastError?: { kind: string; at: number; message: string }; concurrency?: { max: number; inflight: number; queued: number } }> }
         | undefined;
       if (llm === undefined) return err('llm 行未装——无连接池可列');
       const stats = llm.stats();
@@ -760,6 +767,14 @@ export function apply(ctx: Context) {
       // 连接说明：运营者写的来源 / 定位 / 禁忌（未写 = 协议 + 地址的机械描述）——
       // Agent 自主编排选模型的取舍依据；辅助专用连接在此标明不用于关键任务
       const connections = stats.flatMap((s) => s.description ? [{ name: s.name, description: s.description }] : []);
+      // 提供商额度（cr-2112）：ac-quota 纯库按连接 base_url 的 host 认适配器并行查（宿主 quota/check RPC
+      // 同源）；连接取 stats 的 name + baseUrl，凭据走 credentials 垫片 getGlobal(pool:<名>)——与 llm-pool
+      // 凭据注入链同一读面（能调用的连接就能查额度）。垫片缺席 / 池空 = 不出 quota 块；details（提供商
+      // 原始响应留档，面板排障用）不透出——Agent 只读归一化读数。
+      const credentials = ctx.get('credentials', false) as QuotaCredentialsFace | undefined;
+      const quota = credentials !== undefined && stats.length > 0
+        ? await checkQuota({ pool: stats.map((s) => ({ name: s.name, baseUrl: s.baseUrl })), credentials, signal: AbortSignal.timeout(QUOTA_TIMEOUT_MS) })
+        : undefined;
       return {
         ok: true,
         output: {
@@ -767,6 +782,7 @@ export function apply(ctx: Context) {
           ...(unhealthy.length > 0 ? { unhealthy_connections: unhealthy } : {}),
           ...(limits.length > 0 ? { concurrency_limits: limits } : {}),
           ...(connections.length > 0 ? { connections } : {}),
+          ...(quota ? { quota: { checkedAt: quota.checkedAt, results: quota.results.map(({ details: _, ...doc }) => doc), skipped: quota.skipped } } : {}),
           ...(models.length === 0 ? { note: '连接池为空——运营者在设置「模型池」页添加连接' } : {}),
         },
       };

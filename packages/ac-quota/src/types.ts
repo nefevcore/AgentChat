@@ -10,7 +10,7 @@
 // 失败不得呈现为「剩余 0%」——消费方先看 status 再看数值。
 // ============================================================
 
-/** 已接入的提供商（= 适配器 id；新增提供商 = 加适配器 + 进注册表 ADAPTERS）。纯库：消费方 = 宿主 quota/check RPC（ac-host-webui face-ops） */
+/** 已接入的提供商（= 适配器 id；新增提供商 = 加适配器 + 进注册表 ADAPTERS）。纯库：消费方 = 宿主 quota/check RPC（ac-host-webui face-ops）与壳侧 list_models 工具（ac-messaging-tools） */
 export type QuotaProviderId = 'deepseek' | 'minimax' | 'zhipu';
 
 /** 余额条目（按币种一条；金额由适配器从提供商的字符串字段 parseFloat 而来） */

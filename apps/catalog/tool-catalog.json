@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T19:42:13.209Z",
+  "generatedAt": "2026-12-27T03:33:43.192Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2483,7 +2483,7 @@
     },
     {
       "name": "list_models",
-      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）、各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）与各连接的说明（connections：运营者写的来源 / 定位 / 适用场景与禁忌——选模型时按它取舍，标明仅限辅助任务的连接不要用于关键任务）。无参数。",
+      "description": "列出连接池当前可用的模型（name@model 全形，可直接填 spawn_subagent / define_executor 的 model 或会话模型覆盖），并标注不健康连接（最近一次失败为凭据失效 AUTH / 配额耗尽 QUOTA——不会自愈，派活前先避开）、各连接的并发额度（concurrency_limits：max = 该连接同时在途的请求数上限、inflight = 正在占用、queued = 排队等名额——并行派活的并行数按它拿捏，超额的调用排队等名额而不是失败）与各连接的说明（connections：运营者写的来源 / 定位 / 适用场景与禁忌——选模型时按它取舍，标明仅限辅助任务的连接不要用于关键任务）与各连接的提供商额度（quota：results 按连接给预充值余额 balances / 订阅窗口 windows〔剩余百分比 + 重置时刻〕，status 三态——live 有读数 / unavailable 该账户无此类额度 / error 查询失败〔不等于余额为零〕；skipped = 无额度适配器的连接）。无参数。",
       "parameters": {
         "type": "object",
         "properties": {}

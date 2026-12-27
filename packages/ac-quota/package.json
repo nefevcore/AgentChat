@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "模型额度 / 余额查询纯库：按连接池条目查 DeepSeek / MiniMax / 智谱 的余额与订阅窗口用量，归一化为 QuotaDoc（消费方 = 宿主 quota/check RPC）",
+  "description": "模型额度 / 余额查询纯库：按连接池条目查 DeepSeek / MiniMax / 智谱 的余额与订阅窗口用量，归一化为 QuotaDoc（消费方 = 宿主 quota/check RPC 与壳侧 list_models 工具）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
