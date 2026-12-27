@@ -70,6 +70,25 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
     expect(chunks.join('')).toContain('hello-shell');
   });
 
+  it('结构化面板通道（cr-2118）：开跑快照 running → 收束终态 done；终态同份写进 output.panel', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    const frames: Array<Record<string, unknown>> = [];
+    ctx.on('tool/panel', (_call: unknown, frame: unknown) => frames.push(frame as Record<string, unknown>));
+    const r = await exec(ctx, { name: CMD_TOOL, args: { command: 'echo hello-panel' } });
+    expect(r.ok).toBe(true);
+    expect(frames.length).toBeGreaterThanOrEqual(2);
+    expect(frames[0]).toMatchObject({ rev: 1, snapshot: { phase: 'running', outputBytes: 0 } });
+    expect(typeof (frames[0]!.snapshot as { startedAt: unknown }).startedAt).toBe('number');
+    const last = frames.at(-1)!;
+    expect(last.rev).toBe(frames.length); // rev 连续单调（字节增量帧夹在中间）
+    expect(last.snapshot).toMatchObject({ phase: 'done', exitCode: 0 });
+    expect(typeof (last.snapshot as { elapsedMs: unknown }).elapsedMs).toBe('number');
+    expect((last.snapshot as { outputBytes: number }).outputBytes).toBeGreaterThan(0);
+    // 固化源：终态随结果 output.panel（刷新后工具卡从结果重建）
+    expect(r.output.panel).toMatchObject({ phase: 'done', exitCode: 0 });
+  });
+
   it('前台执行分轨输出：stdout/stderr 字段 + 合流 output 保留', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);

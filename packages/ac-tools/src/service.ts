@@ -16,7 +16,7 @@ import { Service, type Context } from '@agentchat/cordis';
  *  ToolDefinition.timeoutMs 放大或置 0 交由调用方 signal。 */
 export const TOOL_TIMEOUT_DEFAULT_MS = 120_000;
 import { AUTHORED_SUMMARY_MAX, validateToolArgs, withToolDoc } from 'ac-tool-disclosure';
-import type { ToolCall, ToolExecution, ToolDefinition, ToolResult, ToolTransform } from './contract.ts';
+import type { ToolCall, ToolExecution, ToolDefinition, ToolPanelFrame, ToolResult, ToolTransform } from './contract.ts';
 
 /** 内部登记形态：定义 + 注册方行名（fiber.name——注册即归属的副产物） */
 interface ToolEntry {
@@ -160,6 +160,8 @@ export class ToolsService extends Service {
       this.ctx.emit('tool/started', finalCall);
       // 中央接线：工具体调 onProgress → 逐片 emit tool/progress，
       // 再委托调用方自挂的回调。包装对象传入工具体（不改写调用方对象）。
+      // 结构化面板通道（cr-2118）：rev 单调递增——前端据此去重 / 丢弃迟到旧帧
+      let panelRev = 0;
       const wired: ToolCall = {
         ...finalCall,
         onProgress: (chunk: string) => {
@@ -172,6 +174,12 @@ export class ToolsService extends Service {
           } catch (err: unknown) {
             this.ctx.logger.error(err);
           }
+        },
+        panel: {
+          patch: (frame: ToolPanelFrame) => {
+            panelRev++;
+            this.ctx.emit('tool/panel', finalCall, { ...frame, rev: panelRev });
+          },
         },
       };
       const started = Date.now();

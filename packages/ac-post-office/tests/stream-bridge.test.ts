@@ -160,6 +160,7 @@ describe('ShellStreamBridge（旁带 → 前端帧）', () => {
     const call = { agentId: 'alpha', conversationId: 'u~alpha', toolCallId: 'call-1', runId: 'run-r1', name: 'pwsh' };
     bridge.ingest({ stream: 'call-1', kind: 'tool-started', call, meta: { agent: 'alpha', conversationId: 'u~alpha', runId: 'run-r1' } });
     bridge.ingest({ stream: 'call-1', kind: 'tool-progress', call, chunk: '半截输出', meta: { agent: 'alpha' } });
+    bridge.ingest({ stream: 'call-1', kind: 'tool-panel', call, panel: { rev: 1, snapshot: { phase: 'running' } }, meta: { agent: 'alpha' } });
     bridge.ingest({
       stream: 'run-r1',
       kind: 'ledger-event',
@@ -168,6 +169,7 @@ describe('ShellStreamBridge（旁带 → 前端帧）', () => {
     });
     expect(frames.filter((f) => f.type === 'tool/started')).toEqual([{ type: 'tool/started', data: { args: [call] } }]);
     expect(frames.filter((f) => f.type === 'tool/progress')).toEqual([{ type: 'tool/progress', data: { args: [call, '半截输出'] } }]);
+    expect(frames.filter((f) => f.type === 'tool/panel')).toEqual([{ type: 'tool/panel', data: { args: [call, { rev: 1, snapshot: { phase: 'running' } }] } }]);
     const tr = frames.filter((f) => f.type === 'tool/result');
     expect(tr).toHaveLength(1);
     expect(tr[0].data.args[0]).toMatchObject({

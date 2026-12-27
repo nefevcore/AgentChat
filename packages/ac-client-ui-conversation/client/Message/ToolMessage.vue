@@ -247,6 +247,7 @@ function toggleExpand() {
                             :tool-name="message.name"
                             :agent-id="message.agent_id"
                             :conversation-id="conversationId"
+                            :panel="message.panel"
                         />
                         <!-- 无专用卡兜底：可解析结果走 CodeCard json 高亮
                              （自定义树状 JsonCard 效果一般且数组不可展开——直接 json 文本渲染
@@ -268,6 +269,7 @@ function toggleExpand() {
                         :tool-name="message.name"
                         :agent-id="message.agent_id"
                         :conversation-id="conversationId"
+                        :panel="message.panel"
                     />
                 </template>
 

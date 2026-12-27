@@ -25,6 +25,9 @@ describe('流式旁带帧', () => {
     expect(isStreamFrame({ stream: 'call-1', kind: 'tool-started', call: { toolCallId: 'call-1' } })).toBe(true);
     expect(isStreamFrame({ stream: 'call-1', kind: 'tool-progress', call: {}, chunk: '半截输出' })).toBe(true);
     expect(isStreamFrame({ stream: 'call-1', kind: 'tool-progress', call: {} })).toBe(false); // 缺 chunk
+    // 工具结构化面板帧（cr-2118）：panel 须为对象
+    expect(isStreamFrame({ stream: 'call-1', kind: 'tool-panel', call: {}, panel: { rev: 1, snapshot: {} } })).toBe(true);
+    expect(isStreamFrame({ stream: 'call-1', kind: 'tool-panel', call: {} })).toBe(false); // 缺 panel
     // 持久化交互帧
     expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-opened', record: { id: 'dur-1' } })).toBe(true);
     expect(isStreamFrame({ stream: 'dur-1', kind: 'interaction-replied', record: { id: 'dur-1' } })).toBe(true);

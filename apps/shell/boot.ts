@@ -1238,6 +1238,11 @@ export async function bootShell(
     if (stream === undefined) return;
     emitStreamFrame({ stream, kind: 'tool-progress', call, chunk, meta: toolFrameMeta(call) });
   });
+  ctx.on('tool/panel', (call: ToolCallLike, panel: unknown) => {
+    const stream = call.toolCallId ?? call.runId;
+    if (stream === undefined) return;
+    emitStreamFrame({ stream, kind: 'tool-panel', call, panel, meta: toolFrameMeta(call) });
+  });
   // 队列快照旁带：conversation/queue-changed → queue-changed 帧
   //（stream = conversationId；宿主桥接成主线同名前端帧——权威快照直接套用）。
   ctx.on('conversation/queue-changed', (

@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import type { Context } from '@agentchat/cordis';
-import type { ToolResult } from 'ac-tools';
+import type { ToolPanelFrame, ToolResult } from 'ac-tools';
 import { bashCommandViolation, hostKillViolation, AUTHZ_FILE_PATTERNS, type SandboxResolver } from 'ac-sandbox-core';
 import { isFullAccessCall } from 'ac-agents';
 import type { AgentConfig } from 'ac-agents';
@@ -380,6 +380,8 @@ export function executeShellCommand(
     conversationId?: string;
     signal?: AbortSignal;
     onProgress?: (chunk: string) => void;
+    /** 结构化面板通道（cr-2118；中央接线注入——开跑快照 / 字节增量 / 终态） */
+    panel?: { patch(frame: ToolPanelFrame): void };
     access?: string;
   },
   limits: ExecLimits,
@@ -576,6 +578,17 @@ export function executeShellCommand(
     });
 
     if (child.pid != null) trackChild(child.pid, command, call.agentId);
+    // 结构化面板（cr-2118）：开跑快照 → 字节增量（节流 500ms）→ 终态随 settle
+    // 写进结果 output.panel（固化源 = 工具结果；流时序帧不落盘）
+    const panelStartedAt = Date.now();
+    call.panel?.patch({ snapshot: { phase: 'running', startedAt: panelStartedAt, outputBytes: 0, ...(child.pid != null ? { pid: child.pid } : {}) } });
+    let panelBytesAt = 0;
+    const notePanelBytes = (): void => {
+      const now = Date.now();
+      if (now - panelBytesAt < 500) return;
+      panelBytesAt = now;
+      call.panel?.patch({ delta: [{ op: 'replace', path: '/outputBytes', value: stdoutRaw.length + stderrRaw.length }] });
+    };
 
     // data 回调在子进程 stdout/stderr 流里执行——任何抛错都是
     // uncaughtException（无外层帧兜底）；进度链失败只丢该片流式
@@ -584,6 +597,7 @@ export function executeShellCommand(
         const chunk = data.toString('utf-8');
         stdoutRaw += chunk;
         call.onProgress?.(chunk);
+        notePanelBytes();
       } catch (err: unknown) {
         stdoutRaw += `\n[stream error] ${err instanceof Error ? err.message : String(err)}\n`;
       }
@@ -593,6 +607,7 @@ export function executeShellCommand(
         const chunk = data.toString('utf-8');
         stderrRaw += chunk;
         call.onProgress?.(chunk);
+        notePanelBytes();
       } catch (err: unknown) {
         stderrRaw += `\n[stream error] ${err instanceof Error ? err.message : String(err)}\n`;
       }
@@ -614,6 +629,24 @@ export function executeShellCommand(
       if (fallbackTimer) clearTimeout(fallbackTimer);
       if (killWatchdog) clearInterval(killWatchdog);
       call.signal?.removeEventListener('abort', onAbort);
+      // 面板终态（cr-2118）：phase 由结果自述（handoff / timeout / aborted / done / error）
+      // ——末帧推给在看的工具卡，同份写进 output.panel 固化
+      const out = result.output;
+      if (out && typeof out === 'object') {
+        const o = out as Record<string, unknown>;
+        const phase = o.timed_out === true
+          ? (o.timeout_action === 'handoff' ? 'handoff' : 'timeout')
+          : o.aborted === true ? 'aborted' : result.ok ? 'done' : 'error';
+        const finalPanel = {
+          phase,
+          elapsedMs: Date.now() - panelStartedAt,
+          outputBytes: stdoutRaw.length + stderrRaw.length,
+          ...(typeof o.exit_code === 'number' ? { exitCode: o.exit_code } : {}),
+          ...(typeof o.job_id === 'string' ? { jobId: o.job_id } : {}),
+        };
+        call.panel?.patch({ snapshot: finalPanel });
+        result = { ...result, output: { ...o, panel: finalPanel } };
+      }
       resolve(result);
     };
 

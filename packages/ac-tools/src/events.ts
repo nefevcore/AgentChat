@@ -6,7 +6,7 @@
 // 消费方 `import type {} from 'ac-tools'` 即获得类型增强。
 // ============================================================
 import type {} from '@agentchat/cordis';
-import type { ToolCall, ToolDefinition, ToolExecution, ToolResult, ToolSourceDiff, ToolTransform } from './contract.ts';
+import type { ToolCall, ToolDefinition, ToolExecution, ToolPanelEvent, ToolResult, ToolSourceDiff, ToolTransform } from './contract.ts';
 
 declare module '@agentchat/cordis' {
   interface Events {
@@ -73,6 +73,15 @@ declare module '@agentchat/cordis' {
      * @scope run
      */
     'tool/progress'(call: ToolCall, chunk: string): void;
+
+    /**
+     * 工具结构化面板帧（cr-2118）：工具体调 `call.panel.patch({snapshot|delta})` 时由
+     * 本服务中央接线盖 rev 后 emit——流时序帧，不落盘（终值由工具体写进结果
+     * output.panel 固化；崩溃恢复语义随工具行）。
+     * @mode emit
+     * @scope run
+     */
+    'tool/panel'(call: ToolCall, frame: ToolPanelEvent): void;
 
     /**
      * 工具注册通知（注册生效即 emit；def 携带完整定义，供订阅方按字段自取）。

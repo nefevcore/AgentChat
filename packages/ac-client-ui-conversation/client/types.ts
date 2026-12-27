@@ -172,6 +172,12 @@ export interface ChatMessage {
    * 此标记。
    */
   stepsLazy?: boolean;
+  /**
+   * 结构化面板状态（工具行携带，cr-2118）：工具体 call.panel.patch 的快照 / JSON
+   * Patch 经 tool/panel 帧按 rev 合并（mergePanelFrame）；终值在工具结果
+   * output.panel——刷新后从结果重建，流时序帧不落盘。rev 键由前端维护。
+   */
+  panel?: Record<string, unknown>;
   /** 持久化消息 ID，用于后端删除操作 */
   persistedMsgId?: string;
   /**

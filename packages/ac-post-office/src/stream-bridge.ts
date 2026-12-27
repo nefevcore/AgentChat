@@ -123,6 +123,11 @@ export function streamFrameToFrontend(
     send({ type: 'tool/progress', data: { args: [frame.call, frame.chunk] } });
     return;
   }
+  if (frame.kind === 'tool-panel') {
+    // 主线 tool/panel 帧形（args = [call, panel]）——工具结构化面板（cr-2118）
+    send({ type: 'tool/panel', data: { args: [frame.call, frame.panel] } });
+    return;
+  }
   if (frame.kind === 'queue-changed') {
     // 主线 conversation/queue-changed 帧形（args 参数序：agentId, conversationId,
     // handle, items——前端 useQueuedMessages 权威快照直接套用）。

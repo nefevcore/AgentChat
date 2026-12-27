@@ -35,6 +35,7 @@
     "@agentchat/cordis": "workspace:*",
     "@agentchat/webui-kit": "workspace:*",
     "ac-client-runtime": "workspace:*",
+    "ac-client-ui-conversation": "workspace:*",
     "ac-client-ui-renderer": "workspace:*",
     "vue": "^3.4.0"
   },

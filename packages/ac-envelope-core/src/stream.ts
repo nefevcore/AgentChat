@@ -35,6 +35,9 @@ export type StreamFrame =
    * step/tool-call-result 行投影（tool/result 前端帧）。 */
   | { stream: StreamId; kind: 'tool-started'; call: unknown; meta?: StreamMeta }
   | { stream: StreamId; kind: 'tool-progress'; call: unknown; chunk: string; meta?: StreamMeta }
+  /** 工具结构化面板帧（cr-2118）：主线 tool/panel 直转——前端工具卡的面板状态
+   * （快照 / JSON Patch + rev，流时序帧不落盘；终值在结果 output.panel）。 */
+  | { stream: StreamId; kind: 'tool-panel'; call: unknown; panel: unknown; meta?: StreamMeta }
   /** 事件日志追加通知：rows = 单个串行队列切片内追加到 messages.jsonl 的行全集
    * （含 seq，fsync 后发射）。宿主投影转发层据此产出步级/工具/收束前端帧
    * （帧 = 事件的视图，收敛信号 = type:'run-end' 行——与 durable 落盘同一因果）。
@@ -148,6 +151,7 @@ export function isStreamFrame(payload: unknown): payload is StreamFrame {
   if (f.kind === 'run-started') return true;
   if (f.kind === 'tool-started' && 'call' in f) return true;
   if (f.kind === 'tool-progress' && typeof (f as { chunk?: unknown }).chunk === 'string') return true;
+  if (f.kind === 'tool-panel' && (f as { panel?: unknown }).panel !== null && typeof (f as { panel?: unknown }).panel === 'object') return true;
   if (f.kind === 'ledger-event' && Array.isArray((f as { rows?: unknown }).rows)
     && (f as { rows: unknown[] }).rows.length > 0) return true;
   if (f.kind === 'queue-changed' && typeof (f as { handle?: unknown }).handle === 'string'

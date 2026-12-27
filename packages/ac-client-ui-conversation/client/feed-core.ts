@@ -12,6 +12,7 @@ import { ref, computed, type ComputedRef, type Ref } from 'vue';
 import { resyncRetry, type RpcClientFace } from 'ac-client-runtime';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import type { ChatMessage, Turn } from './types.ts';
+import { mergePanelFrame, type PanelFrame } from './panelFrame.ts';
 import { useRosterCore } from 'ac-client-ui-agents/client/api';
 import type { RosterCore } from 'ac-client-ui-agents/client';
 import { logger } from 'ac-client-ui-renderer/client/api';
@@ -1876,6 +1877,26 @@ export function createFeedCore(
     if (asst && tc) reviseMsg(id, asst.id, (x) => ({ ...x, toolCalls: (x.toolCalls as any[]).map((e: any) => e.id === data.tool_call_id ? { ...e, result: (e.result || '') + (data.delta ?? '') } : e) }));
     bump(id);
   }
+  /** 工具结构化面板帧（cr-2118）：按 tool_call_id 定位工具行，mergePanelFrame 按 rev 合并到 panel 字段 */
+  function onToolPanel(id: DialogId | null, data: { tool_call_id: string; frame: PanelFrame }) {
+    if (!id) return;
+    const d = ensureById(id);
+    const msgs = d.rawMessages;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'tool' && msgs[i].tool_call_id === data.tool_call_id) {
+        const target = msgs[i];
+        const next = mergePanelFrame(target.panel, data.frame);
+        reviseMsg(id, target.id, (x) => ({ ...x, panel: mergePanelFrame(x.panel, data.frame) }));
+        // 同步宿主步 toolCalls 条目——turns 派生的 ToolMessage（子调用平铺卡）
+        // 内容来自 assistant.toolCalls，不同步则卡上读不到 panel（与 onToolUpdate 同口径）
+        const asst = [...msgs].reverse().find((m) => m.role === 'agent' && (m.toolCalls as any[] | undefined)?.some((tc: any) => tc.id === data.tool_call_id));
+        if (asst) reviseMsg(id, asst.id, (x) => ({ ...x, toolCalls: (x.toolCalls as any[]).map((tc: any) => tc.id === data.tool_call_id ? { ...tc, panel: next } : tc) }));
+        bump(id);
+        return;
+      }
+    }
+    // 工具行尚未建（帧早于占位）：丢弃——面板生命期 = 调用生命期，终值随结果重建
+  }
   function onInterrupted(id: DialogId | null, active: boolean) {
     if (!id) return;
     flushSpinHolds(id); // 延迟关闭立即收口——中断语义 = 全部占位定格
@@ -2678,6 +2699,19 @@ export function createFeedCore(
         // delta 都在刷新前，只余 progress 时切档不至于落到「唤醒中」）
         notePhase(keys.dialogId, 'tooling');
         onToolUpdate(keys.dialogId, { tool_call_id: call.toolCallId, delta: String(chunk) });
+        return;
+      }
+      case 'tool/panel': {
+        // 结构化面板帧（cr-2118）：与 progress 同路由口径；IM 档无工具载体不落
+        const [call, frame] = args as [any, PanelFrame | undefined];
+        const agent = frameAgentId(call?.agentId);
+        if (!isUserConversation(agent, call?.conversationId)) return;
+        const keys = routeDialog(agent, call?.conversationId);
+        if (!keys || typeof call?.toolCallId !== 'string' || !isForCurrentUser(keys)) return;
+        if (viewOf(keys.dialogId) === 'im') return;
+        if (!frame || typeof frame.rev !== 'number') return;
+        notePhase(keys.dialogId, 'tooling');
+        onToolPanel(keys.dialogId, { tool_call_id: call.toolCallId, frame });
         return;
       }
       case 'tool/started': {

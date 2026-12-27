@@ -204,6 +204,13 @@ export interface ToolCall {
    */
   onProgress?: (chunk: string) => void;
   /**
+   * 结构化面板通道（cr-2118）：工具体推送面板快照 / JSON Patch 增量（进度、
+   * 步骤、控制钮声明）——中央接线（ToolsService.execute）盖 rev 并 emit
+   * tool/panel，前端按 rev 合并到工具卡。生命期 = 本次调用：崩溃即随工具行
+   * 终结；结束态由工具体写进结果（output.panel）固化。文本进度仍走 onProgress。
+   */
+  panel?: ToolPanelChannel;
+  /**
    * 执行边界档位（两态）：
    * 'full-access' = 唯一授权态，合法来源唯一 = 权限门**弹卡批准**注入
    * （知情通过即 full——弹卡 payload 含完整命令，批准即知情授权）；
@@ -282,6 +289,24 @@ export interface ToolSourceDiff {
   /** schema/描述变更后重建的工具名 */
   changed: string[];
 }
+
+/**
+ * 面板帧：snapshot 全量替换 / delta JSON Patch（add · replace · remove，JSON Pointer
+ * 路径，/arr/- 追加）——同帧皆给时 snapshot 优先。内容是工具体自定的结构化数据
+ *（phase / 步骤清单 / 进度 / 日志尾 / controls），前端按工具卡自渲染。
+ */
+export interface ToolPanelFrame {
+  snapshot?: Record<string, unknown>;
+  delta?: Array<{ op: 'add' | 'replace' | 'remove'; path: string; value?: unknown }>;
+}
+
+/** 工具体侧通道（中央接线注入——挂在与 onProgress 同一包装对象上） */
+export interface ToolPanelChannel {
+  patch(frame: ToolPanelFrame): void;
+}
+
+/** 事件载荷形状：中央接线盖 rev（单调递增）——前端据此去重 / 丢弃迟到旧帧 */
+export type ToolPanelEvent = ToolPanelFrame & { rev: number };
 
 export interface ToolResult {
   ok: boolean;

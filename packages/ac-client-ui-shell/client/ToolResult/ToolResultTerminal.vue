@@ -1,9 +1,53 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { ScrollableViewport } from 'ac-client-ui-renderer/client/api';
-import { Icon } from '@agentchat/webui-kit';
+import { Icon, IconAction, Tooltip } from '@agentchat/webui-kit';
+import { useChatStore } from 'ac-client-ui-conversation/client/api';
 
-const props = defineProps<{ data: Record<string, unknown>; loading?: boolean }>();
+const props = defineProps<{ data: Record<string, unknown>; loading?: boolean; panel?: Record<string, unknown> }>();
+
+// ---- 结构化面板状态条（cr-2118）：执行期 live（tool/panel 帧 → message.panel）/
+// 收束后读结果 output.panel（固化源）——运行中给停止钮（取消 = 中断本轮 run） ----
+const chatStore = useChatStore();
+const panel = computed<Record<string, unknown> | undefined>(() => {
+  if (props.panel && typeof props.panel === 'object') return props.panel;
+  const p = props.data.panel;
+  return p && typeof p === 'object' ? (p as Record<string, unknown>) : undefined;
+});
+const panelPhase = computed(() => String(panel.value?.phase ?? ''));
+const panelRunning = computed(() => panelPhase.value === 'running');
+const now = ref(Date.now());
+let tick: ReturnType<typeof setInterval> | undefined;
+watch(panelRunning, (on) => {
+  if (on && tick === undefined) tick = setInterval(() => { now.value = Date.now(); }, 1000);
+  if (!on && tick !== undefined) { clearInterval(tick); tick = undefined; }
+}, { immediate: true });
+onUnmounted(() => { if (tick !== undefined) clearInterval(tick); });
+function fmtBytes(n: unknown): string {
+  const b = typeof n === 'number' ? n : 0;
+  return b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
+}
+function fmtDur(ms: number): string {
+  return ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
+}
+const PHASE_WORD: Record<string, string> = { done: '已完成', error: '失败', aborted: '已中止', timeout: '超时', handoff: '已转后台' };
+const statusText = computed(() => {
+  const p = panel.value;
+  if (!p) return '';
+  if (panelRunning.value) {
+    const startedAt = typeof p.startedAt === 'number' ? p.startedAt : now.value;
+    return [`运行中 · 已用 ${fmtDur(Math.max(0, now.value - startedAt))}`,
+      fmtBytes(p.outputBytes),
+      ...(typeof p.pid === 'number' ? [`pid ${p.pid}`] : []),
+    ].join(' · ');
+  }
+  return [
+    PHASE_WORD[panelPhase.value] ?? panelPhase.value,
+    ...(typeof p.elapsedMs === 'number' ? [`用时 ${fmtDur(p.elapsedMs)}`] : []),
+    ...(typeof p.exitCode === 'number' ? [`exit ${p.exitCode}`] : []),
+    ...(p.outputBytes !== undefined ? [fmtBytes(p.outputBytes)] : []),
+  ].filter(Boolean).join(' · ');
+});
 
 // 终端输入（命令工具返回 command）+ 执行环境
 const command = computed(() => String(props.data.command || ''));
@@ -119,6 +163,17 @@ watch([stdout, stderr, () => props.loading], async () => {
           </div>
         </div>
       </ScrollableViewport>
+      <!-- 面板状态条：执行中（已用 / 字节 / pid + 停止）→ 收束（终态 / 用时 / exit / 字节） -->
+      <div
+        v-if="statusText"
+        class="term-status"
+        :class="{ 'is-running': panelRunning, 'is-error': panelPhase === 'error' || panelPhase === 'timeout' }"
+      >
+        <span class="term-status-text">{{ statusText }}</span>
+        <Tooltip v-if="panelRunning" text="停止命令（中断本轮 run）" placement="top">
+          <IconAction icon="square" :size="12" label="停止命令（中断本轮 run）" suppress-title @click="chatStore.interruptGeneration()" />
+        </Tooltip>
+      </div>
     </div>
   </div>
 </template>
@@ -148,6 +203,23 @@ watch([stdout, stderr, () => props.loading], async () => {
   align-items: baseline;
   gap: 8px;
 }
+
+/* 面板状态条（终端分类色板：运行中琥珀 / 失败红 / 终态灰——同皮肤不换语义令牌） */
+.term-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 18px;
+}
+.term-status.is-running { color: #fbbf24; }
+.term-status.is-error { color: #f87171; }
+.term-status-text { flex: 1; min-width: 0; }
+.term-status :deep(.ui-icon-action) { color: inherit; }
 
 /* >>> 轨道：同宽同列 3 字符 mono，左缘成竖线贯穿；
    IN 绿、OUT 蓝 ×0.7 透明——方向靠颜色，层级靠透明度 */

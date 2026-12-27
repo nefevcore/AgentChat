@@ -379,6 +379,9 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
         // （如 bash 显示命令、edit/read 显示文件路径），无需等结果 JSON。
         arguments: tc.arguments,
         ...(tc.subcall === true ? { subcall: true } : {}), // run_code 子调用平铺标记
+        // 结构化面板状态（cr-2118）：在途 live 来自 tool/panel 帧合并（onToolPanel 同步到
+        // toolCalls 条目）；收束后终态在 content（= 结果 JSON 的 output.panel）
+        ...(tc.panel !== undefined ? { panel: tc.panel } : {}),
         isStreaming: pending, status: pending ? 'running' : undefined, timestamp: ts,
       } as ChatMessage;
     });
@@ -740,6 +743,7 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
           arguments: tc.arguments || tc.function?.arguments || '',
           result: '', label: tc.label || tc.name || '',
           ...(tc.subcall === true ? { subcall: true } : {}),
+          ...(tc.panel !== undefined ? { panel: tc.panel } : {}), // 结构化面板状态（cr-2118）
         })),
         content: msg.content || '',
         ts,
@@ -774,7 +778,7 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       // running 随 tool 行回填：直播在途信号源 = 工具行 isStreaming
       //（onToolStart 置位 / onToolEnd 收口）——只回填 result 的话派生层拿不到
       // 在途态，只能靠「result 空」反推（空输出工具会被误判永转）。
-      if (tc) { tc.result = msg.content || ''; tc.label = msg.label || msg.name || tc.name; tc.running = msg.isStreaming === true; }
+      if (tc) { tc.result = msg.content || ''; tc.label = msg.label || msg.name || tc.name; tc.running = msg.isStreaming === true; if (msg.panel !== undefined) tc.panel = msg.panel; }
     }
   }
   // run 级流式只归 agent 轮：step-started 已点亮 d.streaming 而首个

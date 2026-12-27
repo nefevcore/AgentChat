@@ -1862,6 +1862,9 @@ importers:
       ac-client-runtime:
         specifier: workspace:*
         version: link:../ac-client-runtime
+      ac-client-ui-conversation:
+        specifier: workspace:*
+        version: link:../ac-client-ui-conversation
       ac-client-ui-renderer:
         specifier: workspace:*
         version: link:../ac-client-ui-renderer

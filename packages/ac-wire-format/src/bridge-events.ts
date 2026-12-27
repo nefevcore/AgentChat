@@ -139,6 +139,10 @@ export function createBridgeCatalog(deps: CatalogDeps): BridgeCatalog {
       const c = call as { agentId?: string; conversationId?: string } | undefined;
       return hiddenOf(c?.agentId, c?.conversationId, undefined) ? undefined : [call, chunk];
     } },
+    { name: 'tool/panel', wire: ([call, panel]) => {
+      const c = call as { agentId?: string; conversationId?: string } | undefined;
+      return hiddenOf(c?.agentId, c?.conversationId, undefined) ? undefined : [call, panel];
+    } },
     // ── L2 loop：run 边界广播不过滤（登记/清表）──
     // durable 事实面由 ledger-event 投影帧族承载（step/journaled ·
     // tool/result · run/settled，见 ledger-projection.ts；壳链路经旁带帧，

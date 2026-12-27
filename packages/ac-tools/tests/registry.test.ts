@@ -254,4 +254,24 @@ describe('ac-tools 流式进度（tool/progress）', () => {
     await ctx.tools.execute({ name: 'plain' });
     expect(count).toBe(0);
   });
+
+  it('面板通道（cr-2118）：call.panel.patch → tool/panel 带 rev 单调递增；快照 / 增量原样透传', async () => {
+    const { ctx } = await boot();
+    ctx.tools.register({
+      name: 'panel',
+      async execute(_args, call) {
+        call.panel?.patch({ snapshot: { phase: 'running', steps: [] } });
+        call.panel?.patch({ delta: [{ op: 'add', path: '/steps/-', value: '编译' }] });
+        return { ok: true, output: { panel: { phase: 'done' } } };
+      },
+    });
+    const events: Array<{ agentId: string | undefined; frame: Record<string, unknown> }> = [];
+    ctx.on('tool/panel', (call, frame) => events.push({ agentId: call.agentId, frame: { ...frame } }));
+    const result = await ctx.tools.execute({ name: 'panel', agentId: 'a1', conversationId: 'c1' });
+    expect(result).toEqual({ ok: true, output: { panel: { phase: 'done' } } });
+    expect(events).toEqual([
+      { agentId: 'a1', frame: { rev: 1, snapshot: { phase: 'running', steps: [] } } },
+      { agentId: 'a1', frame: { rev: 2, delta: [{ op: 'add', path: '/steps/-', value: '编译' }] } },
+    ]);
+  });
 });
