@@ -14,13 +14,13 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const byId = (rows: Array<{ id: string }>) => [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 describe('包自述能力行聚合', () => {
-  it('聚合面：29 行覆盖全部能力行（id 全集锚定；骨架零工具面）', () => {
+  it('聚合面：30 行覆盖全部能力行（id 全集锚定；骨架零工具面）', () => {
     const aggregated = byId(aggregatePackageRows(REPO_ROOT));
-    expect(aggregated).toHaveLength(29);
+    expect(aggregated).toHaveLength(30);
     expect(aggregated.map((r) => r.id)).toEqual([
       'ask-questions', 'auto-title', 'bench', 'browser', 'computer',
       'fs-search', 'fs-tools', 'goal', 'harness-tools', 'help', 'host-face-tools', 'invoke', 'math', 'mcp',
-      'memory', 'messaging-tools', 'plugin-dev', 'restart', 'run-code', 'sap-adt', 'session-digest', 'shell-tools',
+      'memory', 'messaging-tools', 'panel', 'plugin-dev', 'restart', 'run-code', 'sap-adt', 'session-digest', 'shell-tools',
       'skill', 'str-replace-editor', 'subagent', 'submit', 'system-status', 'todo', 'web-tools',
     ]);
   });

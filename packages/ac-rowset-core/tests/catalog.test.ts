@@ -24,10 +24,10 @@ const skeletonDefs = skeletonRows.map(toDef);
 const capabilityDefs = capabilityRows.map(toDef);
 
 describe('行集目录对账（manifest R8 恒等式）', () => {
-  it('总行数 81 = 宿主 33 + 壳 48', () => {
-    expect(catalog.rows).toHaveLength(81);
+  it('总行数 82 = 宿主 33 + 壳 49', () => {
+    expect(catalog.rows).toHaveLength(82);
     expect(catalog.rows.filter((r) => r.tree === 'host')).toHaveLength(33);
-    expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(48);
+    expect(catalog.rows.filter((r) => r.tree === 'shell')).toHaveLength(49);
   });
 
   it('每树内 id 唯一（跨树同名 = 基座双计，合法）', () => {
