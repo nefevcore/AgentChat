@@ -2624,9 +2624,9 @@ export class ConversationService extends Service {
 
   /**
    * diff 指纹键面（注入清单的超集）：provider/model | 生效工具名清单 |
-   * toolMode | browserTier | workspace | ptcSdk 文本 hash | 技能
-   * 结构化名清单 | ext.<扩展键>。技能用名清单比、不做文本 diff（描述性小改
-   * 不触发）；PTC_SDK 存文本 hash（SDK 投影漂移检测）。
+   * toolMode | approval（ENV_APPROVAL 段正文）| browserTier | workspace
+   * | ptcSdk 文本 hash | 技能结构化名清单 | ext.<扩展键>。技能用名清单比、
+   * 不做文本 diff（描述性小改不触发）；PTC_SDK 存文本 hash（SDK 投影漂移检测）。
    */
   private fingerprintOf(sid: string, config: AgentConfig, modelRef: { provider?: string; model: string }, env: RunOverrides | null): Record<string, string> {
     const convSettings = this.ctx.get('convSettings', false) as
@@ -2644,6 +2644,10 @@ export class ConversationService extends Service {
       model: modelRef.model,
       tools: this.llmToolFace(config, sid).tools.join(','),
       toolMode: this.modeOf(config, sid),
+      // 审批档位 = ENV_APPROVAL 段正文现算（档位 / 裁决层 / 可达任一变即变）。
+      // 不计 sectionTexts：计入则切档位落 ③ 重算、每次杀整前缀（cr-2039 副作用）；
+      // 独立键走 ④ 通知，快照正文冻结首 run 档位（cr-2133）
+      approval: this.ctx.agentLoop.sectionText('ENV_APPROVAL', this.snapshotRequest(sid, config, modelRef)),
       // knob 值（清除 = '' 静默——语义在注入模板处）
       browserTier: settings.browserTier as string | undefined ?? '',
       workspace: ws?.conversationWorkspaceRoot?.(sid) ?? '',
@@ -2658,14 +2662,16 @@ export class ConversationService extends Service {
       // 段集维度三键（求值口径与 ptcSdk 同——snapshotRequest 现算）：
       // sectionSet = 段名集（增删段检测）；sectionOrders = 名+位序列（段位漂移
       // 检测——order 变 = system 字节变 = 缓存域必死，diff 分流走 ③ 重算）；
-      // sectionTexts = 名+位+文本 hash 序列（文本漂移检测——只重算不通知）。
-      // CALLER 排除（调用方前缀非注册面，已由快照正文承载）。
+      // sectionTexts = 名+位+文本 hash 序列（文本漂移检测——只重算不通知；
+      // ENV_APPROVAL 文本除外——走 approval 键）。CALLER 排除（调用方前缀非
+      // 注册面，已由快照正文承载）。
       ...this.sectionFingerprintKeys(sid, config, modelRef),
     };
     // 生态扩展键（conv-settings registerKey）：非内置键全量进指纹（值变 → 通用注入模板）
     for (const [k, v] of Object.entries(settings)) {
-      // issueSubmit 是废弃键：存量落盘值按忽略键处理，不入扩展指纹
-      if (k === 'model' || k === 'access' || k === 'toolMode' || k === 'browserTier' || k === 'issueSubmit') continue;
+      // issueSubmit 是废弃键：存量落盘值按忽略键处理，不入扩展指纹；approval
+      // 已是内置键（段正文而非设置值词）——再进 ext 即双句
+      if (k === 'model' || k === 'access' || k === 'toolMode' || k === 'browserTier' || k === 'approval' || k === 'issueSubmit') continue;
       fp['ext.' + k] = v;
     }
     return fp;
@@ -2675,7 +2681,8 @@ export class ConversationService extends Service {
    * 段集指纹三键：对 PromptSection 注册面按 snapshotRequest 口径现算
    * 求值（与 ptcSdk 同链），产出 sectionSet / sectionOrders / sectionTexts。
    * 求值时 CALLER 段排除（初始前缀非注册面）；空串段仍计入（门控缺席是快照
-   * 该段的缺席事实——重算/通知判定需要名集完整）。
+   * 该段的缺席事实——重算/通知判定需要名集完整）。ENV_APPROVAL 只进段集 / 段位
+   * 键、不进 sectionTexts：其正文随会话审批档位变，由 approval 键走 ④。
    */
   private sectionFingerprintKeys(
     sid: string,
@@ -2688,10 +2695,11 @@ export class ConversationService extends Service {
     const byName = new Map(sections.map((s) => [s.name, s]));
     const names = [...byName.keys()].sort();
     const hash = (input: string): string => crypto.createHash('sha256').update(input).digest('hex').slice(0, 16);
+    const textNames = names.filter((n) => n !== 'ENV_APPROVAL');
     return {
       sectionSet: hash(names.join(',')),
       sectionOrders: hash(names.map((n) => `${n}=${byName.get(n)!.order}`).join(';')),
-      sectionTexts: hash(names.map((n) => `${n}=${byName.get(n)!.order}:${hash(byName.get(n)!.text)}`).join(';')),
+      sectionTexts: hash(textNames.map((n) => `${n}=${byName.get(n)!.order}:${hash(byName.get(n)!.text)}`).join(';')),
     };
   }
 
@@ -2746,6 +2754,7 @@ export class ConversationService extends Service {
     // ptcSdk / tools / sectionTexts 任一变——这些键承载正文字节，变 = KV cache
     // 前缀必死，重算白纸无代价。sectionTexts 覆盖段名集 + 段位 + 段文本：段集
     // 增删与段位漂移皆落此键（注册面缺席的段如 DATETIME 不靠旧快照续命）；
+    // ENV_APPROVAL 文本不计入——切审批档位不是缓存域必死，走 ④（approval 键）；
     // orderDrift 是其子集，留作段位漂移的显式判据。
     const fp = snap?.settingsFingerprint;
     const orderDrift = fp !== undefined

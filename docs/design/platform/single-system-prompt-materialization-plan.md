@@ -1,7 +1,7 @@
 # singles system prompt 物化（cr-888）
 
 > 性质：域深设计（实施裁决存档）——singles 前缀物化四机制（物化/diff/模型切换重算/变化注入）、指纹键面与十类变化注入清单。
-> 状态：已实施待归档（cr-889 实施完成；后继增补 cr-944 §8.bis 段集三键、cr-947 access 键合并、cr-973 快照落点迁 `meta/sessions/`、cr-1865 工作区挂载变化升 ③ 重算〔ENV_WORKDIR 段携带挂载根，#5 句改经重算路径补发〕、cr-1866 预览面陈旧检测〔快照段集 / 段位与注册面不符 → 预览改走注册面，不落盘〕）· cr-888 2026-11-04 定稿。
+> 状态：已实施待归档（cr-889 实施完成；后继增补 cr-944 §8.bis 段集三键、cr-947 access 键合并、cr-973 快照落点迁 `meta/sessions/`、cr-1865 工作区挂载变化升 ③ 重算〔ENV_WORKDIR 段携带挂载根，#5 句改经重算路径补发〕、cr-1866 预览面陈旧检测〔快照段集 / 段位与注册面不符 → 预览改走注册面，不落盘〕、cr-2133 审批档位回 ④〔ENV_APPROVAL 不计 sectionTexts，指纹 approval 键 + #7 句改携带新段正文〕）· cr-888 2026-11-04 定稿。
 > 读者：排查 singles 快照/指纹漂移、或扩展变化注入清单的人。
 >
 > 取代关系：`docs/design/session/session-design.md` §5.2 旧轨疑点（prefix-snapshot.json 修订键方案，cr-726 标注现行树未实现）由本方案取代。
@@ -64,7 +64,7 @@ assembleSystemPrompt）。任何段内容变化 = system 字节变 = 前缀从�
 
 ```
 provider+model | 生效工具名清单（llmToolFace）| toolMode | browserTier
-| workspaceId | access（有效安全档位，cr-947 合并 tier+elevation）| PTC_SDK 文本 hash | 技能名清单
+| workspaceId | approval（ENV_APPROVAL 段正文，cr-2133；旧 access 键只做存量迁移）| PTC_SDK 文本 hash | 技能名清单
 ```
 
 - 技能用**结构化名清单**比，不做文本 diff（描述性小改不触发）。
@@ -87,7 +87,7 @@ provider+model | 生效工具名清单（llmToolFace）| toolMode | browserTier
 | 4 | ~~issueSubmit 开关~~（cr-1794 随 issue 功能退役） | — | — |
 | 5 | workspaceId 切换 | 成功读写旧路径轨迹，会继续引用旧绝对路径 | `[会话设置] 工作区已切换：/old/path → /new/path。` / 移除：`[会话设置] 工作区已移除，回到默认工作目录 /path。` |
 | 6 | 技能卸载 | load_skill 回执+正文在 history，仍按旧指引行事 | `[会话设置] 技能 x 已卸载，其指引不再适用。`（装载不注入——技能注入机制本身落 context 行已自明） |
-| 7 | 安全档位（access）变化 | 免授权直跑轨迹，降档后要授权/被拒 | `[会话设置] 安全档位已调整：full-access → base-access，部分工具调用将需要授权。`（cr-947 合并原 7/8 两类——tier 与 elevation 的行为面等价：都体现为有效档位变化） |
+| 7 | 审批档位变化（ENV_APPROVAL 段正文 / 指纹 `approval` 键） | 免授权直跑轨迹，降档后要授权/被拒 | `[会话设置] 审批档位已变化，以当前为准：<新段正文>`（cr-2133：段不计 sectionTexts、不 ③ 重算——system 头部冻结首 run 档位，通知行携带新正文；旧句 `[会话设置] 安全档位已调整：… → …` 只服务存量 access 键迁移） |
 | 9 | PTC_SDK 漂移 | 按旧 SDK 签名写 run_code 程序的轨迹，行更新后必然报错 | `[会话设置] run_code SDK 已更新，以当前工具 schema 与运行报错为准。` |
 | 10 | 生态扩展键 | 视键语义 | `[会话设置] <键名> 已变化：<旧值> → <新值>。`（留 per-key 模板 hook） |
 
@@ -148,6 +148,9 @@ pnpm check:deps + 定向 lint + pnpm test 全量 + pnpm test:integration。
   不变，缓存不死——走 ④）；
 - `sectionTexts`（名+位+文本 hash）：纯文本漂移 → 不通知（cr-944 裁决 B：
   行为面变化已由十类键覆盖，残余是散文），键值进指纹 = 漂移只报一次。
+- cr-2133：ENV_APPROVAL 文本不计 sectionTexts——审批档位随会话键现算，计入则
+  每次切档位落 ③（cr-2039 副作用：杀整前缀且 ④ 不可达）；改走 §3 `approval` 键
+  + §4-7 通知。存量快照 sectionTexts 口径变 → 下一 run 一次性 ③（带上新键）。
 
 §4 十类清单增第 11 类（段落构成变化）。原 §5「GUIDELINES_*/TERMINOLOGY/
 CONDUCT 措辞漂移不注入」裁决维持——sectionTexts 键只做指纹对齐不做通知源。

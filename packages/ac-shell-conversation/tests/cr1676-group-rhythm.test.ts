@@ -173,10 +173,15 @@ describe('壳侧装配：CONVERSATION 段 + 群节奏引导经 makeConversationR
     const { ctx, fibers } = await bootShell('news');
     try {
       const conv = ctx.get('conversation', false) as unknown as ConversationService;
-      // ENV_PLATFORM 静态段（ac-agent-loop 构造器注册）恒在，CONVERSATION 段居其后
-      const platform = ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
+      // ENV_PLATFORM / GUIDELINES_SECURITY 静态段（ac-agent-loop 构造器注册，不按工具门控）
+      // 恒在，CONVERSATION 段居其后
+      const secReq = { model: 'mock-1', messages: [] } as never;
+      const platform = ctx.agentLoop.sectionText('ENV_PLATFORM', secReq);
+      const security = ctx.agentLoop.sectionText('GUIDELINES_SECURITY', secReq);
       expect(platform.startsWith('[平台环境] 你在 AgentChat')).toBe(true);
-      expect(await conv.previewSystemPrompt('01a2011e-54fe-7a4f-b1e3-3fcd8e58e174')).toBe(platform + '\n\n[当前会话] 01a2011e-54fe-7a4f-b1e3-3fcd8e58e174');
+      expect(security.startsWith('[安全边界]')).toBe(true);
+      expect(await conv.previewSystemPrompt('01a2011e-54fe-7a4f-b1e3-3fcd8e58e174'))
+        .toBe(platform + '\n\n' + security + '\n\n[当前会话] 01a2011e-54fe-7a4f-b1e3-3fcd8e58e174');
       expect(await conv.previewSystemPrompt('someone~news')).toContain('[当前对话对象] 你正在与 someone（someone）对话');
     } finally {
       await dispose(fibers);

@@ -1,7 +1,7 @@
 # system prompt 去中心化（cr-881，2026-11-03）
 
 > 性质：域深设计（实施裁决存档）——PromptSection 注册制取代集中式 ac-system-prompt 包：机制契约、三层 seam 退役分析、段位分配表（§3 为现行段落归属真源）。
-> 状态：已实施待归档（cr-881 实施；后继演进见 cr-944——§1 机制升级为动态注册）· cr-881 2026-11-03。
+> 状态：已实施待归档（cr-881 实施；后继演进见 cr-944——§1 机制升级为动态注册；§3 段表随 cr-2131 / cr-2133 更新）· cr-881 2026-11-03。
 > 读者：查找某段提示词的归属行包、或理解 before-run 三档语义的人。
 >
 > 用户裁决（2026-11-03 会话）：① override 语义废弃；② 专业客观 → 新包 ac-conduct；
@@ -70,10 +70,10 @@ ac-skill [引用约定] 词形锚点插入（insertSkillsBlock）。
 | PTC_SDK | run_code SDK 投影段 | ac-run-code |
 | ENV_WORKDIR | [工作目录] + [Agent 私有工作区] + [路径穿透白名单] | ac-shell-conversation（cr-1865 复活——原 ac-workspace 行 cr-955 退役后无注册方；事实源 = ctx.workspace 垫片，use-time 软取；挂载变化 → 段正文变 → ③ 重算） |
 | ENV_PLATFORM | [平台环境]（205） | ac-agent-loop（cr-1865 静态串——平台运行时本体，无更小 owner 行） |
-| ENV_HOST / ENV_APPROVAL / ENV_MODEL | [宿主环境] / [审批档位] / [模型能力] | ac-shell-tools / ac-permission-gate（ENV_APPROVAL@215，cr-2039——本会话生效的审批档位 / 裁决层 / 人可达，按会话现算：档位走门同一裁决链 onAskOf〔子任务 / 入向臂读会话快照〕、可达按会话身份 + 键形；门控 = 面内有受门管辖的工具〔risk / needPermission〕，路径轴事实只在受沙箱约束的文件·命令工具在场时给、引 ENV_WORKDIR 段名；档位变 → 正文变 → ③ 重算）/ ac-agent-loop（ENV_MODEL——ac-llm inject 会与 agent-loop inject ['llm'] 成环；visionOf use-time 软取） |
+| ~~ENV_HOST~~ / ENV_APPROVAL / ENV_MODEL | ~~[宿主环境]~~（cr-2131 并入 GUIDELINES_SHELL，210 位留空不回收）/ [审批档位] / [模型能力] | ac-permission-gate（ENV_APPROVAL@215，cr-2039——本会话生效的审批档位 / 裁决层 / 人可达，按会话现算：档位走门同一裁决链 onAskOf〔子任务 / 入向臂读会话快照〕、可达按会话身份 + 键形；门控 = 面内有受门管辖的工具〔risk / needPermission〕，路径轴事实只在受沙箱约束的文件·命令工具在场时给、引 ENV_WORKDIR 段名；档位变 → 指纹 approval 键变 → ④ 通知行携带新正文——段不计 sectionTexts、不 ③ 重算，cr-2133）/ ac-agent-loop（ENV_MODEL——ac-llm inject 会与 agent-loop inject ['llm'] 成环；visionOf use-time 软取） |
 | TERMINOLOGY | 术语约定 | ac-collab-tools |
 | GROUP_CONTRACT | 群聊行为契约（群名 + 回复走 send_group；会话动态） | ac-collab-tools |
-| GUIDELINES_FS / SHELL / JOBS / WEB / COLLAB / TIMER / ASK / SUBAGENT / GOAL / TODO | 指引条目 | ac-fs-tools（GUIDELINES_SANDBOX@305 cr-2038 成段、cr-2039 改环境事实段 ENV_APPROVAL@215——段是「当前档位」事实不是机制指引）/ ac-shell-tools（SHELL+JOBS——jobs 指引主体是后台命令生命周期，job 工具是 shell 伴生面）/ ac-web-tools / ac-collab-tools / **TIMER 遗留**（见 §6）/ ac-ask-questions / ac-shell-subagent / ac-goal / ac-todo（GUIDELINES_ISSUE 已随 issue-tools 退役 cr-1793；GUIDELINES_ARTIFACTS 已随 ac-artifacts 退役 cr-2030） |
+| GUIDELINES_FS / SHELL / JOBS / WEB / COLLAB / TIMER / ASK / SUBAGENT / GOAL / TODO / SECURITY | 指引条目 | ac-agent-loop（GUIDELINES_SECURITY@331，cr-2131——静态常驻不按工具门控：外部不可信数据 + 密钥保护）/ ac-fs-tools（GUIDELINES_SANDBOX@305 cr-2038 成段、cr-2039 改环境事实段 ENV_APPROVAL@215——段是「当前档位」事实不是机制指引）/ ac-shell-tools（SHELL+JOBS——jobs 指引主体是后台命令生命周期，job 工具是 shell 伴生面）/ ac-web-tools / ac-collab-tools / **TIMER 遗留**（见 §6）/ ac-ask-questions / ac-shell-subagent / ac-goal / ac-todo（GUIDELINES_ISSUE 已随 issue-tools 退役 cr-1793；GUIDELINES_ARTIFACTS 已随 ac-artifacts 退役 cr-2030） |
 | CONDUCT | 专业客观 | ac-conduct |
 | CONVERSATION | 对话信息块 | ac-conversation |
 | DATETIME | ~~日期行（绝对收尾）~~（cr-1182 退役——before-run 消息流注入，SKILLS 同构；位号不回收） | ac-datetime |

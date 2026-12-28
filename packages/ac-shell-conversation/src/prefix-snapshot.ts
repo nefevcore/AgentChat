@@ -7,8 +7,9 @@
 //
 // 四机制（docs/design/platform/single-system-prompt-materialization-plan.md）：
 //   ① 物化（首 run）/ ② diff（每 run 指纹对比）/ ③ 重算（缓存域必死时
-//   重建基线——段位漂移 / sectionTexts 正文域漂移 / ptcSdk / tools 漂移）/
-//   ④ 注入（变化清单 → ledger context 通知行 + 指纹更新）。
+//   重建基线——段位漂移 / sectionTexts 正文域漂移 / ptcSdk / tools 漂移；
+//   ENV_APPROVAL 文本不计 sectionTexts，审批档位变化走 ④）/ ④ 注入（变化
+//   清单 → ledger context 通知行 + 指纹更新）。
 // 快照正文（人格层）不因 ④ 重写；③ 是唯一重写通道。
 // 崩溃窗口：先落账（await）后更新指纹——落账后崩 → 重复落同内容行
 //（requestId 幂等键收敛冗余，冗余但如实）；反序则漏通知。
@@ -126,7 +127,8 @@ export function workspaceNotice(oldWs: string, nextWs: string, defaultWorkdir: s
 }
 
 /**
- * 变化注入清单（安全档位以 access 单类表示）：逐键 diff → 通知句清单 + 幂等键。
+ * 变化注入清单（审批档位以 ENV_APPROVAL 段正文 approval 键表示——存量 access
+ * 单键只做迁移）：逐键 diff → 通知句清单 + 幂等键。
  * 合并规则：一次 diff 检出多项 → 多句并列（调用方合并一条 context 行）；
  * toolMode 连带的清单变化归 toolMode 一句，不重复报。措辞按方案表逐条锁定
  *（对齐 system-prompt 按条目锁措辞先例，防渐进膨胀）。
@@ -175,11 +177,17 @@ export function diffFingerprints(
     const removed = oldNames.filter((n) => !nextSet.has(n));
     if (removed.length > 0) notices.push('[会话设置] 技能 ' + removed.join('、') + ' 已卸载，其指引不再适用。');
   }
-  // #7 安全档位：行为面只看合成终值（access 单键）——底座/信封/会话覆盖任一
-  // 变化都体现为 access 键变；降档附授权提示，升档只报事实。旧快照兼容：旧两键
-  //（tier/elevation）取 rank 高者作旧值——旧 tier 含 base 值、旧 elevation
-  // 只有两档。
+  // #7 安全档位——现行 = 审批档位（ENV_APPROVAL 段正文，指纹 approval 键）：段不计
+  // sectionTexts、不触发 ③，system 头部冻结首 run 档位；通知行携带新正文（首句
+  // 自带「本会话生效 X（裁决层）」，与头部旧陈述一比即知升降；硬闸在门，头部陈旧
+  // 只是预期偏差）。存量快照无此键（改码前物化）：首见不发——它会先落 ③
+  //（sectionTexts 口径变）重算带上键。旧 access 单键只服务存量迁移通知。
   const legacyFp = oldFp as Record<string, string | undefined>;
+  if (legacyFp.approval !== undefined && legacyFp.approval !== nextFp.approval) {
+    notices.push('[会话设置] 审批档位已变化，以当前为准：' + nextFp.approval);
+  }
+  // 旧快照兼容：旧两键（tier/elevation）取 rank 高者作旧值——旧 tier 含 base 值、
+  // 旧 elevation 只有两档。
   // nextFp 恒无 access 键——只有旧快照真有值（access/tier/elevation 任一在场）
   // 才通知一次迁移；两边缺席零噪声。
   const oldAccessRaw = legacyFp.access ?? [
@@ -202,8 +210,10 @@ export function diffFingerprints(
   }
   // #9 PTC_SDK 漂移：ptcSdk 键漂移走 ③ 重算——本句不可达。快照正文重写即
   // 携带新 SDK 投影，无需通知行。
-  // #10 生态扩展键
-  const extKeys = [...new Set([...Object.keys(oldFp), ...Object.keys(nextFp)].filter((k) => k.startsWith('ext.')))].sort();
+  // #10 生态扩展键（ext.approval 除外——它是 approval 内置键的存量形态：cr-2133 前会话键
+  // 落 ext；由 #7 承接。不过滯的话，物化时 ENV_APPROVAL 为空段的存量快照〔不触发 ③〕
+  // 会发一句「approval 已变化：X → 无」噪声）
+  const extKeys = [...new Set([...Object.keys(oldFp), ...Object.keys(nextFp)].filter((k) => k.startsWith('ext.') && k !== 'ext.approval'))].sort();
   for (const k of extKeys) {
     const ov = oldFp[k] ?? '';
     const nv = nextFp[k] ?? '';

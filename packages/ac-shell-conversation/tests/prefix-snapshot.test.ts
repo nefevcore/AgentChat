@@ -304,6 +304,14 @@ describe('singles system prompt 物化', () => {
     // #10 扩展键
     expect(diffFingerprints(base, { ...base, 'ext.ui-theme': 'dark' }, { defaultWorkdir: '/w' }).notices)
       .toEqual(['[会话设置] ui-theme 已变化：无 → dark。']);
+    // #7 审批档位（ENV_APPROVAL 段正文 approval 键）：变化携带新正文；存量无键首见不发
+    expect(diffFingerprints({ ...base, approval: '[审批档位] 本会话生效 ask。' }, { ...base, approval: '[审批档位] 本会话生效 allow。' }, { defaultWorkdir: '/w' }).notices)
+      .toEqual(['[会话设置] 审批档位已变化，以当前为准：[审批档位] 本会话生效 allow。']);
+    expect(diffFingerprints(base, { ...base, approval: '[审批档位] 本会话生效 ask。' }, { defaultWorkdir: '/w' }).notices)
+      .toEqual([]);
+    // 存量 ext.approval（cr-2133 前会话键进 ext）不进 #10 通用模板——由 #7 承接；否则物化时
+    // ENV_APPROVAL 为空段的存量快照（不触发 ③）会发「approval 已变化：X → 无」噪声
+    expect(diffFingerprints({ ...base, 'ext.approval': 'allow-full' }, base, { defaultWorkdir: '/w' }).notices).toEqual([]);
     // 合并规则：多项变化 → 多句并列（一条 context 行）
     const multi = diffFingerprints(base, { ...base, tools: 'read', browserTier: 'disabled' }, { defaultWorkdir: '/w' });
     expect(multi.notices.length).toBe(1);
@@ -567,6 +575,51 @@ describe('singles system prompt 物化', () => {
       await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
       expect(sysPrompts[1]).toContain('[probe] identity=inbound');
       expect(readPrefixSnapshot(ROOT, SID)!.sections.find((s) => s.name === 'test-identity-probe')?.text).toBe('[probe] identity=inbound');
+    } finally {
+      for (const f of [...fibers].reverse()) await f.dispose();
+    }
+  });
+
+  // 审批档位（ENV_APPROVAL）不计 sectionTexts：切档位不 ③ 重算（system 与首 run 字节
+  // 一致、快照 createdAt 不动——头部留首 run 档位），指纹 approval 键 diff → ④ 通知行
+  // 携带新段正文；指纹对齐后不重发（此前经 sectionTexts 落 ③，每次切档位杀整前缀）。
+  it('ENV_APPROVAL 档位变化走 ④——前缀冻结不重算、通知行带新正文、幂等', async () => {
+    seedAgent('alpha');
+    seedSingles(SID);
+    const { ctx, fibers, conv, sysPrompts } = await bootTree('alpha');
+    // 门行替身：段正文按会话 conv-settings approval 现算（真实段走 onAskOf 同链）
+    const tierOf = (): string => {
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'conv-settings', SID + '.json'), 'utf-8')) as { approval?: string };
+        return raw.approval ?? 'ask';
+      } catch {
+        return 'ask';
+      }
+    };
+    ctx.agentLoop.registerPromptSection({
+      name: 'ENV_APPROVAL', order: 215,
+      text: () => '[审批档位] 本会话生效 ' + tierOf() + '（裁决层：会话键）。',
+    }, 'test-permission-gate');
+    const noticesOf = (): string[] => readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', SID)).rows
+      .filter((r) => r.role === 'context' && r.source === 'event').map((r) => r.content);
+    try {
+      await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
+      expect(sysPrompts[0]).toContain('[审批档位] 本会话生效 ask');
+      const created = readPrefixSnapshot(ROOT, SID)!.createdAt;
+      seedConvSettings(SID, { approval: 'allow' });
+      await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
+      expect(sysPrompts[1]).toBe(sysPrompts[0]); // 前缀冻结
+      expect(readPrefixSnapshot(ROOT, SID)!.createdAt).toBe(created); // 未 ③
+      expect(readPrefixSnapshot(ROOT, SID)!.settingsFingerprint.approval).toContain('本会话生效 allow');
+      expect(noticesOf()).toEqual(['[会话设置] 审批档位已变化，以当前为准：[审批档位] 本会话生效 allow（裁决层：会话键）。']);
+      // 幂等：同状态再跑不重发；再切一档再发一句，前缀仍冻结
+      await conv.receiveEnvelope(msg(SID, 'r3', '问三'), { fresh: true });
+      expect(noticesOf()).toHaveLength(1);
+      seedConvSettings(SID, { approval: 'allow-full' });
+      await conv.receiveEnvelope(msg(SID, 'r4', '问四'), { fresh: true });
+      expect(noticesOf()).toHaveLength(2);
+      expect(noticesOf()[1]).toContain('本会话生效 allow-full');
+      expect(sysPrompts[3]).toBe(sysPrompts[0]);
     } finally {
       for (const f of [...fibers].reverse()) await f.dispose();
     }

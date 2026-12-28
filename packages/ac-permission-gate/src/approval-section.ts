@@ -6,8 +6,8 @@
 // 静态机制说明（决策链全貌 + 判轴指引）不足以让模型知道自己处在哪一档——本文件把「当前档位」
 // 作为首要事实写进正文。
 // 纯函数零 cordis 依赖：输入由 index.ts 用门的同一裁决链（onAskOf）与 humanReachOf 现算，
-// 正文只做措辞。快照：档位变 → 正文变 → sectionTexts 漂移 → ③ 重算
-//（ac-shell-conversation syncPrefixSnapshot），无需单独指纹键。
+// 正文只做措辞。快照：本段不计 sectionTexts——档位变由指纹 approval 键走 ④ 通知行
+//（携带新正文），system 头部冻结首 run 档位不重算（切档位不杀 KV 前缀）。
 // ============================================================
 
 /** 审批档位词（设置链四档——会话层 allow-sandbox 读侧归一为沙箱档 allow） */

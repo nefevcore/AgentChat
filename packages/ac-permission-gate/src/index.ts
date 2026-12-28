@@ -89,7 +89,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   // onAskOf：会话键 > Agent > 全局 > 缺省，子任务 / 入向臂读会话快照）+ 人可达（会话级）。
   // 门控 = 面内有受门管辖的工具（risk / needPermission 声明——决策序 0 的同一判据；程序化
   // 面经 widenToolsForGating 展开）；路径轴事实只在受沙箱约束的文件 / 命令工具在场时给。
-  // 档位变 → 正文变 → sectionTexts 漂移 → ③ 重算（ac-shell-conversation），无需单独指纹键。
+  // 档位变 → 指纹 approval 键变 → ④ 通知行（本段不计 sectionTexts，不 ③ 重算）。
   ctx.agentLoop.registerPromptSection({
     name: 'ENV_APPROVAL',
     text: (request) => {
