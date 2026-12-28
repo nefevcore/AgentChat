@@ -448,6 +448,46 @@ class MainActivity : BridgeActivity() {
             }
         }, lp)
 
+        // ---- 宿主列表 / 切换（cr-2157 / R8）----
+        // 存储与切换 API 已就绪（HostRegistryCore + PairingStore）；此处提供
+        // 原生选择入口：点「切换」= selectHost → 停旧链路 → 以新宿主重启会话。
+        val hosts = agentchat.noise.HostRegistryCore.orderedForUi(
+            agentchat.noise.HostRegistryData(
+                activeHostId = store.activeHostId,
+                hosts = store.listHosts(),
+            ),
+        )
+        if (hosts.isNotEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "已配对宿主（${hosts.size}）"
+                setTextColor(Color.parseColor("#9AA4BF"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(0, dp(16), 0, dp(4))
+            }, lp)
+            val activeId = store.activeHostId
+            for (h in hosts) {
+                val label = (h.displayName?.takeIf { it.isNotBlank() } ?: h.relayUrl ?: h.id) +
+                    if (h.id == activeId) "（当前）" else ""
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(TextView(this).apply {
+                    text = label
+                    setTextColor(if (h.id == activeId) Color.parseColor("#7FD1FF") else Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (h.id != activeId) {
+                    row.addView(Button(this).apply {
+                        text = "切换"
+                        setOnClickListener { switchHost(h.id) }
+                    })
+                }
+                row.addView(Button(this).apply {
+                    text = "移除"
+                    setOnClickListener { confirmRemoveHost(h.id, label) }
+                })
+                root.addView(row, lp)
+            }
+        }
+
         statusView = TextView(this).apply {
             setTextColor(Color.parseColor("#C9D2E8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -504,6 +544,89 @@ class MainActivity : BridgeActivity() {
             setStatus("配对失败：" + (err.message ?: "未知"))
             pairingStarted = false // 允许重试
         }
+    }
+
+    // ---- 多宿主切换 / 移除（cr-2157 / R8）----
+
+    /**
+     * 切换活跃宿主：selectHost 落盘 → 停旧链路 → 重置 WebView 加载态 → 以新宿主
+     * resumeOnline。RemoteSession 的配对读取全走 PairingStore 活跃宿主 getter，
+     * 同一实例即可接管新宿主（无需重建服务）。
+     */
+    private fun switchHost(hostId: String) {
+        val store = PairingStore(this)
+        if (!store.selectHost(hostId)) {
+            setStatus("切换失败：宿主不存在")
+            return
+        }
+        SessionHolder.session?.stop()
+        resetBridgeLoadState()
+        hideConnectOverlay()
+        hidePanel()
+        setStatus(null)
+        if (!store.paired || store.deviceId == null) {
+            rebuildPairingPanel()
+            setStatus("宿主未完成配对——请重新扫码")
+            return
+        }
+        startAndLoad()
+        lifecycleScope.launch {
+            var waited = 0
+            while (SessionHolder.session == null && waited < 10_000) {
+                delay(100)
+                waited += 100
+            }
+            SessionHolder.session?.resumeOnline()
+        }
+    }
+
+    /** 移除宿主：确认后删除注册表条目；活跃宿主被移除时按回落宿主重启或回配对面板 */
+    private fun confirmRemoveHost(hostId: String, label: String) {
+        val store = PairingStore(this)
+        val wasActive = store.activeHostId == hostId
+        android.app.AlertDialog.Builder(this)
+            .setTitle("移除宿主？")
+            .setMessage("将移除对「$label」的配对信息（其他宿主保留）。")
+            .setPositiveButton("移除") { _, _ ->
+                store.removeHost(hostId)
+                if (!wasActive) {
+                    rebuildPairingPanel()
+                    return@setPositiveButton
+                }
+                SessionHolder.session?.stop()
+                resetBridgeLoadState()
+                hideConnectOverlay()
+                hidePanel()
+                val next = PairingStore(this)
+                if (next.paired && next.deviceId != null) {
+                    startAndLoad()
+                    lifecycleScope.launch {
+                        var waited = 0
+                        while (SessionHolder.session == null && waited < 10_000) {
+                            delay(100)
+                            waited += 100
+                        }
+                        SessionHolder.session?.resumeOnline()
+                    }
+                } else {
+                    rebuildPairingPanel()
+                    setStatus("已移除宿主——请重新扫码")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun resetBridgeLoadState() {
+        loadedBridge = false
+        loadedPort = 0
+        wasOnline = false
+    }
+
+    private fun rebuildPairingPanel() {
+        panel?.let { p -> (p.parent as? ViewGroup)?.removeView(p) }
+        panel = null
+        showPairingPanel(null)
     }
 
     // ---- 小工具 ----

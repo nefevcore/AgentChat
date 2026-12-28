@@ -19,6 +19,7 @@ import { gzip as gzipCb } from 'node:zlib';
 import { promisify } from 'node:util';
 import { b64u } from 'ac-noise-core';
 import { LlmDeltaBatcher, LLM_DELTA_BATCH, WireBatcher } from 'ac-wire-format';
+import { MuxServer, type MuxStreamContext } from 'ac-wire-mux';
 import { loadOrCreateIdentity, type StoredIdentity } from './identity.ts';
 import { DeviceRegistry, type RemoteDevice, type RemoteScope } from './device-registry.ts';
 import { RelayConnection, type LinkPayload } from './relay-connection.ts';
@@ -94,6 +95,11 @@ export class RemoteLinkService extends Service {
   /** 启动即连已触发（applySettings 的 URL 到位补触发只跑一次） */
   private bootConnected = false;
   private lastError: string | null = null;
+  /** 每设备当前链路的 Mux 服务端（cr-2158 / R5）与单调世代 */
+  private muxServers = new Map<string, MuxServer>();
+  private muxGeneration = new Map<string, number>();
+  /** 自定义 mux 端点处理器（如 http/stream；未登记的 endpoint 回落 forwardRpc） */
+  private muxEndpoints = new Map<string, (payload: unknown, ctx: MuxStreamContext) => Promise<void> | void>();
 
   constructor(ctx: Context, options: RemoteLinkRowOptions = {}) {
     super(ctx, 'remoteLink');
@@ -256,11 +262,69 @@ export class RemoteLinkService extends Service {
   /** 断开全部在线连接（手动下线；自动重连暂停到下次 connect） */
   disconnect(): void {
     for (const [id, conn] of this.connections) {
+      this.closeMuxForDevice(id);
       conn.close('manual-disconnect');
       this.connections.delete(id);
       this.ctx.emit('remote/device-offline', id, 'manual-disconnect');
     }
     this.disposeHeartbeat();
+  }
+
+  // ============ Mux 逻辑流路由（cr-2158 / R5） ============
+
+  /** 注册自定义 mux 端点处理器（如 http/stream）；未登记的 endpoint 回落 forwardRpc */
+  registerMuxEndpoint(endpoint: string, handler: (payload: unknown, ctx: MuxStreamContext) => Promise<void> | void): void {
+    this.muxEndpoints.set(endpoint, handler);
+  }
+
+  private closeMuxForDevice(deviceId: string): void {
+    const server = this.muxServers.get(deviceId);
+    if (server) {
+      server.close();
+      this.muxServers.delete(deviceId);
+    }
+  }
+
+  /**
+   * 连接上线/重握手：新建 MuxServer（世代递增）并下发 mux/ready 首帧。
+   * 旧 server 的取消在途流；与旧 rpc/call 线形并存（按 type 分流）。
+   */
+  private resetMuxForDevice(deviceId: string): void {
+    this.closeMuxForDevice(deviceId);
+    const conn = this.connections.get(deviceId);
+    if (!conn) return;
+    const generation = (this.muxGeneration.get(deviceId) ?? 0) + 1;
+    this.muxGeneration.set(deviceId, generation);
+    const server = new MuxServer({
+      generation,
+      clientId: 'core-' + deviceId.slice(-8),
+      caps: ['stream', 'follow', 'http-stream'],
+      send: (frame) => {
+        const c = this.connections.get(deviceId);
+        if (!c) return;
+        try {
+          c.sendPayload(frame as unknown as LinkPayload);
+        } catch { /* 链路已断——丢弃单帧 */ }
+      },
+      handle: (payload, ctx) => this.handleMuxStream(deviceId, ctx.endpoint, payload, ctx),
+    });
+    this.muxServers.set(deviceId, server);
+    server.emitReady();
+  }
+
+  private handleMuxStream(
+    deviceId: string,
+    endpoint: string,
+    payload: unknown,
+    ctx: MuxStreamContext,
+  ): Promise<void> | void {
+    const custom = this.muxEndpoints.get(endpoint);
+    if (custom) return custom(payload, ctx);
+    const device = this.registry.get(deviceId);
+    if (!device) throw new Error('unknown device');
+    return this.forwardRpc(device, endpoint, payload).then((result) => {
+      ctx.item(result);
+    });
   }
 
   // ============ 配对 ============
@@ -483,6 +547,7 @@ export class RemoteLinkService extends Service {
       this.reconnectAttempt = 0;
       void outcome; // transport 已在连接内换新；adoptConnection 只做登记
       this.sendResync(deviceId);
+      this.resetMuxForDevice(deviceId);
     };
     // onClose 不在此挂——统一由 adoptConnection 接管时挂（见彼处注释）
     try {
@@ -554,12 +619,15 @@ export class RemoteLinkService extends Service {
       // 新链已替换本链（superseded 摘钩在前，理论上到不了这里——防御性保留）
       if (this.connections.get(deviceId) !== conn) return;
       this.connections.delete(deviceId);
+      this.closeMuxForDevice(deviceId);
       // 退避计数随断链归零（断链 = 新周期，退避应从 1s 重新爬）
       this.reconnectAttempt = 0;
       this.ctx.emit('remote/device-offline', deviceId, reason);
       this.scheduleReconnect(deviceId);
     };
     this.connections.set(deviceId, conn);
+    // 在线会话（transport 非空）才下发 mux/ready；占座驻留等待 onRehandshake
+    if (transport) this.resetMuxForDevice(deviceId);
     this.ensureHeartbeat();
   }
 
@@ -604,6 +672,25 @@ export class RemoteLinkService extends Service {
    * forwardRpc → webServer.callRpc → 加密回帧。
    */
   private handleDevicePayload(deviceId: string, payload: LinkPayload): void {
+    // Mux 逻辑流帧（cr-2158）：与旧 rpc/call 按 type 分流，共用同一条加密链路
+    if (typeof payload.type === 'string' && payload.type.startsWith('mux/')) {
+      const device = this.registry.get(deviceId);
+      if (!device) return;
+      const frame = payload as unknown as {
+        type: string;
+        generation?: number;
+        data?: Record<string, unknown>;
+      };
+      if (!this.muxServers.has(deviceId)) this.resetMuxForDevice(deviceId);
+      const server = this.muxServers.get(deviceId);
+      if (!server) return;
+      server.handleFrame({
+        type: frame.type,
+        generation: frame.generation,
+        data: frame.data,
+      });
+      return;
+    }
     if (payload.type !== 'rpc/call') {
       // 出站语义的帧不应入站——忽略（与 web-server 同款纪律）
       return;

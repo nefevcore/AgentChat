@@ -249,3 +249,56 @@ export class HttpStreamService {
     return { streams: this.streams.size, uploads: this.uploads.size };
   }
 }
+
+/** Mux 逻辑流 item 出口（与 ac-wire-mux MuxStreamContext 结构兼容） */
+export interface MuxStreamSink {
+  item(payload: unknown): boolean;
+  readonly aborted: boolean;
+}
+
+/**
+ * http/stream Mux 逻辑流端点（cr-2159 / R6）：把一次 HTTP 代理结果按 256KiB
+ * 分片作为 mux/item 依次推给客户端——首片携带应答元数据（status/contentType/
+ * size/cacheHeaders/contentRange/acceptRanges），末片 done=true。客户端按序
+ * 收集拼回原文即可；Range 透传与只读 kind 校验与 HttpStreamService 同口径。
+ */
+export function createHttpStreamMuxHandler(proxy: ProxyFn) {
+  return async (payload: unknown, ctx: MuxStreamSink): Promise<void> => {
+    const p = (payload !== null && typeof payload === 'object' ? payload : {}) as StreamOpenParams;
+    const method = (p.method ?? 'GET').toUpperCase();
+    const kind = p.kind ?? (method === 'GET' ? (p.path?.startsWith('/api/') ? 'read' : 'static') : 'write');
+    if ((kind === 'read' || kind === 'static') && method !== 'GET') {
+      throw new Error(`http/stream: ${kind} 只接受 GET`);
+    }
+    const proxyParams: HttpBridgeParams = {
+      ...p,
+      method,
+      supportsGzip: false,
+      ...(p.range ? { range: p.range } : {}),
+    };
+    delete (proxyParams as { kind?: unknown }).kind;
+    const res = await proxy(proxyParams, { maxBytes: MAX_STREAM_BYTES });
+    const body = Buffer.from(res.bodyB64, 'base64url');
+    const chunkCount = Math.max(1, Math.ceil(body.byteLength / STREAM_CHUNK_BYTES));
+    for (let i = 0; i < chunkCount; i++) {
+      if (ctx.aborted) return;
+      const slice = body.subarray(i * STREAM_CHUNK_BYTES, Math.min(body.byteLength, (i + 1) * STREAM_CHUNK_BYTES));
+      ctx.item({
+        index: i,
+        chunkCount,
+        done: i === chunkCount - 1,
+        dataB64: slice.toString('base64url'),
+        ...(i === 0 ? {
+          status: res.status,
+          contentType: res.contentType,
+          size: body.byteLength,
+          ...(res.cacheHeaders ? { cacheHeaders: res.cacheHeaders } : {}),
+          ...(res.contentRange ? { contentRange: res.contentRange } : {}),
+          ...(res.acceptRanges ? { acceptRanges: res.acceptRanges } : {}),
+        } : {}),
+      });
+      // 让出事件循环：给 mux/cancel 与其他流调度机会
+      await Promise.resolve();
+    }
+  };
+}

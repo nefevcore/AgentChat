@@ -20,7 +20,7 @@ import type { Context } from '@agentchat/cordis';
 import z from '@agentchat/schemastery';
 import { RemoteLinkService } from './service.ts';
 import { proxyToSelf, type HttpBridgeParams } from './http-bridge.ts';
-import { HttpStreamService } from './stream-bridge.ts';
+import { HttpStreamService, createHttpStreamMuxHandler } from './stream-bridge.ts';
 import { createBridgeCatalog } from 'ac-wire-format';
 import { buildInteractionNotify, buildRemoteNotify, type ProjectedNotifyFrame } from './notify.ts';
 import { isInactiveDevice } from './audit.ts';
@@ -222,6 +222,12 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
   });
   web.registerRpc('http/upload-finish', (params) => streamSvc.uploadFinish(reqStr(obj(params), 'uploadId')));
   web.registerRpc('http/upload-cancel', (params) => streamSvc.uploadCancel(reqStr(obj(params), 'uploadId')));
+  // Mux 逻辑流直通 HTTP 端点（cr-2159 / R6）：一条 mux 流内按 256KiB 分片
+  // 推送 HTTP 代理结果（首片带状态/缓存/Range 头），无需逐片 RPC 往返。
+  svc.registerMuxEndpoint(
+    'http/stream',
+    createHttpStreamMuxHandler(async (p, opts) => proxyToSelf(await web.ready(), p, opts)),
+  );
 
   // ---- 事件下行（会话流 → 远程设备）----
   // 订阅清单/过滤/整形与 ws-bridge 消费同一共享目录

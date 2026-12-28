@@ -89,6 +89,15 @@ class HostRegistryStateTest {
     }
 
     @Test
+    fun uiOrderedByLastActiveDesc() {
+        val data = HostRegistryData(
+            activeHostId = "h1",
+            hosts = listOf(host("h1", "p1", last = 100), host("h2", "p2", last = 300), host("h3", "p3", last = 200)),
+        )
+        assertEquals(listOf("h2", "h3", "h1"), HostRegistryCore.orderedForUi(data).map { it.id })
+    }
+
+    @Test
     fun encodeDecodeRoundtripAndTolerance() {
         val data = HostRegistryData(
             activeHostId = "h1",

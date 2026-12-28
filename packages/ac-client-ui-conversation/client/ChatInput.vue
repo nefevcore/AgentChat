@@ -29,6 +29,7 @@ import { detectMention, replaceMentionToken, mentionMatches, formatFileMention, 
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { SlotOutlet } from 'ac-client-ui-renderer/client/api';
 import { loadSessionDefaults } from './sessionDefaults.ts';
+import { readonlyMode } from './readonlyMode.ts';
 import { BROWSER_TIER_OPTIONS, EFFORT_OPTIONS, TOOL_MODE_OPTIONS as TOOL_MODE_BASE, type ComposeEffort, type ComposeBrowserTier, type ComposeToolMode } from './composeOptions.ts';
 
 import InputMention, { type MentionItem, type MentionGroup } from './InputMention.vue';
@@ -97,6 +98,9 @@ const toolMode = ref<'' | 'tc-base' | 'tc-programmatic' | 'tc-none'>('');
 const browserTier = ref<'' | 'observe' | 'manipulate' | 'inject' | 'disabled'>('');
 const attachedFiles = ref<FileAttachment[]>([]);
 const uploading = ref(false);
+/** 大上传分片进度（cr-2159 / R6）：安卓回环桥广播 bridge/upload-progress 事件 */
+const uploadPct = ref<number | null>(null);
+let offUploadProgress: (() => void) | null = null;
 
 // ══ 会话模型选择：独立会话 = singles 覆盖；1v1 直答 = conv-settings ══
 const agentMenuOpen = ref(false);
@@ -146,8 +150,8 @@ const presetRetired = computed(() =>
   props.single?.agentId === '__programmatic__'
   && !roster.presets.value.some(p => p.id === '__programmatic__'));
 
-/** 输入禁用 = 调用方禁用 ∪ 退役预设防御 ∪ fresh 工作区门禁 */
-const inputDisabled = computed(() => props.disabled || presetRetired.value || freshWsGate.value);
+/** 输入禁用 = 调用方禁用 ∪ 退役预设防御 ∪ fresh 工作区门禁 ∪ 只读会话模式（cr-2161） */
+const inputDisabled = computed(() => props.disabled || presetRetired.value || freshWsGate.value || readonlyMode.value);
 
 /** fresh 工作区门禁：新会话草稿位尚未选择工作区 → 锁输入，
  *  点编辑区直开工作区下拉（工作区是开场身份——开始会话即固化，先选后写）。
@@ -913,6 +917,8 @@ const busyPlaceholder = computed(() => {
  *  （Cmd/Ctrl+Enter 在手机上不存在）。保留功能性提示（归档进行中——
  *  它说明的是 Agent 状态而非操作方式）。 */
 const placeholderText = computed(() => {
+  // 只读会话模式（cr-2161 / S1）：输入整体禁用
+  if (readonlyMode.value) return '只读会话模式已开启——可在设置中关闭';
   // fresh 工作区门禁：锁定期引导——点击即开工作区下拉
   if (freshWsGate.value) {
     return uiStore.narrow ? '请先选择工作区' : '开始前请选择工作区——点击此处选择';
@@ -972,6 +978,14 @@ onMounted(() => {
   document.addEventListener('click', onDocClick);
   window.addEventListener('scroll', onMenuViewportChange, true);
   window.addEventListener('resize', onMenuViewportChange);
+  // 上传分片进度事件（cr-2159 / R6）：回环桥经 ws 事件帧上报
+  if (rpc && typeof rpc.onEvent === 'function') {
+    offUploadProgress = rpc.onEvent((type, args) => {
+      if (type !== 'bridge/upload-progress' || !uploading.value) return;
+      const payload = Array.isArray(args) ? args[0] as { percent?: unknown } | undefined : undefined;
+      if (payload && typeof payload.percent === 'number') uploadPct.value = payload.percent;
+    });
+  }
   // 预载池数据 + 探测无缓存连接：未配置警示态挂载即可见且自动结算
   // （删除连接后无需打开菜单即翻警示；失败静默——不可选不显示）
   void loadPools().then(() => {
@@ -983,6 +997,8 @@ onUnmounted(() => {
   document.removeEventListener('click', onDocClick);
   window.removeEventListener('scroll', onMenuViewportChange, true);
   window.removeEventListener('resize', onMenuViewportChange);
+  offUploadProgress?.();
+  offUploadProgress = null;
   if (menuFloatRaf !== 0) cancelAnimationFrame(menuFloatRaf);
 });
 
@@ -1009,6 +1025,7 @@ async function prepareSend(): Promise<boolean> {
 // 运行中 Enter 发送 → 排队（lane next-turn，本轮结束后独立投递）；
 // 发送不隐式打断在途 run——停止是停止按钮的唯一职责。
 async function send() {
+  if (readonlyMode.value) return; // cr-2161 / S1：只读模式禁止发送
   const text = promptFace.takeText().trim(); // 直读编辑器现势（组合定稿未 emit 时 v-model 滞后，读旧值会丢字/遗留）
   if (!text && attachedFiles.value.length === 0) return;
   // 发送前置（草稿落盘 + 会话键一次落盘）：失败 = 消息不出门
@@ -1038,6 +1055,7 @@ async function send() {
 /** 立即发送（忙态 Cmd/Ctrl+Enter）：steer 注入活跃 run 下一步（DSH next-step）；
  *  空闲时等价普通发送。无按钮——点击位在 QueueDock 行级"立即发送"（DSH 同款）。 */
 async function sendNow() {
+  if (readonlyMode.value) return; // cr-2161 / S1：只读模式禁止发送
   const text = promptFace.takeText().trim(); // 与 send 同款
   if (!text && attachedFiles.value.length === 0) return;
   // 发送前置（与 send 同款：草稿落盘 + 会话键一次落盘）
@@ -1484,6 +1502,7 @@ watch(inputText, (v) => {
 async function uploadAndAttach(rawFiles: File[]): Promise<void> {
   if (rawFiles.length === 0) return;
   uploading.value = true;
+  uploadPct.value = null;
   // 上传桶键（进循环前固定）：single = 会话承载 Agent ?? 后端按 sid 推导；
   // 其余形态 = 激活 Agent（缺席交后端 shared/推导兜底）
   const curAgent = props.single
@@ -1528,6 +1547,7 @@ async function uploadAndAttach(rawFiles: File[]): Promise<void> {
     }
   }
   uploading.value = false;
+  uploadPct.value = null;
 }
 
 function triggerFileUpload() {
@@ -1991,6 +2011,7 @@ function onThumbError(i: number) {
           <button type="button" class="icon-btn" :disabled="uploading" aria-label="附件上传（也可直接在输入框 Ctrl+V 粘贴图片/文件）" @click="triggerFileUpload">
             <Icon name="paperclip" :size="17" />
             <BusyRing v-if="uploading" :size="13" class="uploading-spinner" />
+            <span v-if="uploading && uploadPct !== null" class="upload-pct">{{ uploadPct }}%</span>
           </button>
         </Tooltip>
 
@@ -2295,5 +2316,16 @@ html.dark .select-btn.open { background: var(--role-selected-bg); }
   inset: 0;
   margin: auto;
   background: var(--bg-base);
+}
+/* 大上传分片进度百分比（cr-2159 / R6）：贴按钮右下角小字 */
+.upload-pct {
+  position: absolute;
+  right: -8px;
+  bottom: -6px;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--primary);
+  pointer-events: none;
 }
 </style>

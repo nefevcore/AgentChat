@@ -19,6 +19,7 @@ import {
   parseShellEnvelope,
   type ShellEnvelope,
 } from 'ac-wire-format';
+import { onLastContextSaved } from 'ac-client-runtime';
 
 interface NativeShell {
   post(raw: string): string;
@@ -101,8 +102,25 @@ function installReceiver(): void {
         shellBridgeStateSet('theme', theme);
       }
     });
+    // 色板主题变更镜像（cr-2160 / R9）
+    w.addEventListener('theme-id-changed', (ev: unknown) => {
+      const id = (ev as { detail?: { themeId?: unknown } } | undefined)?.detail?.themeId;
+      if (typeof id === 'string' && id) shellBridgeStateSet('themeId', id);
+    });
   }
 }
+
+// 最近会话上下文镜像（cr-2160 / R9）：lastContext 持久化时同步到原生按宿主
+// 状态（lastConversationId 形如 `kind:id`；lastAgentId 仅 kind=agent）。
+onLastContextSaved((ctx) => {
+  if (ctx === null) {
+    shellBridgeStateSet('lastConversationId', '');
+    shellBridgeStateSet('lastAgentId', '');
+    return;
+  }
+  shellBridgeStateSet('lastConversationId', `${ctx.kind}:${ctx.id}`);
+  shellBridgeStateSet('lastAgentId', ctx.kind === 'agent' ? ctx.id : '');
+});
 
 /** 原生按宿主隔离状态读取（cr-2155）：桥不可用/键未设置返回 null */
 export function shellBridgeStateGet(key: string): string | null {
@@ -122,18 +140,41 @@ export function shellBridgeStateSet(key: string, value: string): boolean {
   return ack?.type === 'shell/ack' && data !== undefined && data.ok === true;
 }
 
+/** 原生状态键 → localStorage 键（首次启动 localStorage 缺席时回填；cr-2155/2160） */
+const STATE_RESTORE_MAP: Array<{ native: string; local: string }> = [
+  { native: 'theme', local: 'agentchat.theme' },
+  { native: 'themeId', local: 'agentchat.theme.id' },
+  { native: 'notifyEnabled', local: 'agentchat.notify.enabled' },
+  { native: 'notifyHideContent', local: 'agentchat.notify.hideContent' },
+];
+
 /**
- * 首次启动从原生状态恢复主题（按宿主隔离）：仅当 localStorage 尚无
- * agentchat.theme 时回填——不覆盖 WebView 现存量，旧数据平滑迁移到原生。
+ * 首次启动从原生按宿主状态恢复（cr-2155 / cr-2160）：仅当 localStorage 尚无
+ * 对应键时回填——不覆盖 WebView 现存量，旧数据平滑迁移到原生。
  */
-function restoreThemeFromNative(): void {
+function restoreStateFromNative(): void {
   try {
     const ls = win()?.localStorage;
     if (!ls) return;
-    if (ls.getItem('agentchat.theme') !== null) return;
-    const saved = shellBridgeStateGet('theme');
-    if (saved === 'light' || saved === 'dark' || saved === 'system') {
-      ls.setItem('agentchat.theme', saved);
+    for (const { native, local } of STATE_RESTORE_MAP) {
+      if (ls.getItem(local) !== null) continue;
+      const saved = shellBridgeStateGet(native);
+      if (saved !== null && saved !== '') ls.setItem(local, saved);
+    }
+    // 最近会话上下文（agentchat.lastContext = {kind, id}）
+    if (ls.getItem('agentchat.lastContext') === null) {
+      const conv = shellBridgeStateGet('lastConversationId');
+      if (conv) {
+        const idx = conv.indexOf(':');
+        const kind = idx > 0 ? conv.slice(0, idx) : '';
+        const id = idx > 0 ? conv.slice(idx + 1) : '';
+        if (id && (kind === 'single' || kind === 'group' || kind === 'agent')) {
+          ls.setItem('agentchat.lastContext', JSON.stringify({ kind, id }));
+        }
+      } else {
+        const agent = shellBridgeStateGet('lastAgentId');
+        if (agent) ls.setItem('agentchat.lastContext', JSON.stringify({ kind: 'agent', id: agent }));
+      }
     }
   } catch { /* 存储不可用静默 */ }
 }
@@ -151,8 +192,8 @@ export function shellBridgeHandshake(): boolean {
   negotiated = true;
   const rawCaps = ack.data?.caps;
   caps = Array.isArray(rawCaps) ? rawCaps.filter((c): c is string => typeof c === 'string') : [];
-  // 首次启动从原生按宿主状态恢复主题（cr-2155；localStorage 缺席时才回填）
-  restoreThemeFromNative();
+  // 首次启动从原生按宿主状态恢复（cr-2155/2160；localStorage 缺席时才回填）
+  restoreStateFromNative();
   // 握手即同步当前主题（替代 1s 主题轮询的首采）
   const dark = currentDark();
   if (dark !== null) callNative('shell/theme', { dark });

@@ -30,7 +30,15 @@ function makeEnv() {
         }
         if (env.type === 'shell/state-get') {
           const key = String(env.data?.key ?? '');
-          const value = key === 'theme' ? 'dark' : undefined;
+          const values: Record<string, string> = {
+            theme: 'dark',
+            themeId: 'midnight',
+            notifyEnabled: '1',
+            notifyHideContent: '1',
+            lastConversationId: 'single:s1',
+            lastAgentId: 'alpha',
+          };
+          const value = values[key];
           return JSON.stringify({
             v: 1,
             id: env.id,
@@ -44,6 +52,7 @@ function makeEnv() {
     localStorage: {
       getItem: (k: string) => ls.get(k) ?? null,
       setItem: (k: string, v: string) => { ls.set(k, v); },
+      removeItem: (k: string) => { ls.delete(k); },
     },
     addEventListener(type: string, fn: (ev: unknown) => void) {
       const arr = listeners.get(type) ?? [];
@@ -65,6 +74,8 @@ let mod: typeof import('../client/shellBridge.ts');
 beforeAll(async () => {
   env = makeEnv();
   (globalThis as unknown as { window: unknown }).window = env.win;
+  // ac-client-runtime 的 lastContext 持久化在模块装载时捕获 globalThis.localStorage
+  (globalThis as unknown as { localStorage: unknown }).localStorage = env.win.localStorage;
   vi.resetModules();
   mod = await import('../client/shellBridge.ts');
 });
@@ -84,10 +95,39 @@ describe('shellBridge 运行时（连接 native 注入接口）', () => {
     expect(ls.getItem('agentchat.theme')).toBe('dark');
     expect(env.calls.some((c) => c.type === 'shell/state-get' && c.data?.key === 'theme')).toBe(true);
   });
+  // 注：后续用例的 state-set 断言基于本文件 mock 的固定键值表
+
+  it('首次握手恢复色板主题/最近上下文/通知偏好（cr-2160 / R9）', () => {
+    const ls = env.win.localStorage as { getItem(k: string): string | null };
+    expect(ls.getItem('agentchat.theme.id')).toBe('midnight');
+    expect(JSON.parse(ls.getItem('agentchat.lastContext')!)).toEqual({ kind: 'single', id: 's1' });
+    expect(ls.getItem('agentchat.notify.enabled')).toBe('1');
+    expect(ls.getItem('agentchat.notify.hideContent')).toBe('1');
+  });
+
+  it('lastContext 保存/清除镜像到原生状态（cr-2160）', async () => {
+    const runtime = await import('ac-client-runtime');
+    runtime.saveLastContext({ kind: 'agent', id: 'alpha' });
+    const sets = env.calls.filter((c) => c.type === 'shell/state-set');
+    expect(sets.at(-2)?.data).toEqual({ key: 'lastConversationId', value: 'agent:alpha' });
+    expect(sets.at(-1)?.data).toEqual({ key: 'lastAgentId', value: 'alpha' });
+    runtime.clearLastContextIf('agent');
+    const after = env.calls.filter((c) => c.type === 'shell/state-set');
+    expect(after.at(-2)?.data).toEqual({ key: 'lastConversationId', value: '' });
+    expect(after.at(-1)?.data).toEqual({ key: 'lastAgentId', value: '' });
+  });
+
+  it('theme-id-changed 事件 → shell/state-set themeId（cr-2160）', () => {
+    const fns = env.listeners.get('theme-id-changed') ?? [];
+    expect(fns.length).toBeGreaterThan(0);
+    for (const fn of fns) fn({ detail: { themeId: 'aurora' } });
+    const last = env.calls.filter((c) => c.type === 'shell/state-set').at(-1);
+    expect(last?.data).toEqual({ key: 'themeId', value: 'aurora' });
+  });
 
   it('shellBridgeStateGet/Set 走 state-get/state-set 信封（cr-2155）', () => {
     expect(mod.shellBridgeStateGet('theme')).toBe('dark');
-    expect(mod.shellBridgeStateGet('lastAgentId')).toBeNull();
+    expect(mod.shellBridgeStateGet('apiKey')).toBeNull();
     expect(mod.shellBridgeStateSet('lastConversationId', 'pair:alpha|user')).toBe(true);
     const last = env.calls.filter((c) => c.type === 'shell/state-set').at(-1);
     expect(last?.data).toEqual({ key: 'lastConversationId', value: 'pair:alpha|user' });

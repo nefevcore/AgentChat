@@ -19,8 +19,10 @@ export { resyncRetry, type ResyncRetryHandle } from './resyncRetry.ts';
 // feed/chat 由实现侧深路径取用）
 export type { SessionsClientFace } from './sessions.ts';
 // 上次会话上下文持久化小件（roster/groups/singles 域行 client 共用）
-export { loadLastContext, saveLastContext, clearLastContextIf } from './lastContext.ts';
-export type { LastContext } from './lastContext.ts';
+export {
+  loadLastContext, saveLastContext, clearLastContextIf, onLastContextSaved,
+  type LastContext, type LastContextSavedListener,
+} from './lastContext.ts';
 // viewer 端点 id 单源（ref 形态，消费面 .value 读取）
 export { VIEWER_ID } from './viewer.ts';
 // 会话切换追踪诊断小件（事件链横切 conversation/agents/runview/singles 四行，

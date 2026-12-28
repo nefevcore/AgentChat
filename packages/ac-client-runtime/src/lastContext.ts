@@ -58,8 +58,24 @@ export function loadLastContext(): LastContext | null {
   return null;
 }
 
+/** 上次上下文持久化观察者（cr-2160 / R9：壳桥据此镜像到原生按宿主状态） */
+export type LastContextSavedListener = (ctx: LastContext | null) => void;
+const savedListeners = new Set<LastContextSavedListener>();
+
+export function onLastContextSaved(fn: LastContextSavedListener): () => void {
+  savedListeners.add(fn);
+  return () => { savedListeners.delete(fn); };
+}
+
+function notifySaved(ctx: LastContext | null): void {
+  for (const fn of [...savedListeners]) {
+    try { fn(ctx); } catch { /* 单订阅者异常不殃及持久化 */ }
+  }
+}
+
 export function saveLastContext(ctx: LastContext): void {
   try { store?.setItem(KEY, JSON.stringify(ctx)); } catch { /* ignore */ }
+  notifySaved(ctx);
 }
 
 /** 仅当当前记录的 kind 匹配时清除（避免跨类型误清：如选会话时触发的 deselectGroup） */
@@ -68,6 +84,9 @@ export function clearLastContextIf(kind: LastContextKind): void {
     const raw = store?.getItem(KEY);
     if (!raw) return;
     const v = JSON.parse(raw);
-    if (v?.kind === kind) store?.removeItem(KEY);
+    if (v?.kind === kind) {
+      store?.removeItem(KEY);
+      notifySaved(null);
+    }
   } catch { /* ignore */ }
 }

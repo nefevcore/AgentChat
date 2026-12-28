@@ -13,6 +13,10 @@ export {
 } from './mux.ts';
 export { MuxClient, type FollowHandle } from './client.ts';
 export {
+  MuxServer,
+  type MuxServerOptions, type MuxStreamContext, type MuxStreamHandler,
+} from './server.ts';
+export {
   DEFAULT_CHUNK_SIZE, MAX_CHUNK_BYTES,
   bytesToBase64Url, base64UrlToBytes, encodeChunks, ChunkAssembler,
   parseRangeHeader, formatRangeHeader, planResume, pullChunkedStream,

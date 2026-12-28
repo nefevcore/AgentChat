@@ -1,7 +1,7 @@
 # 移动壳桥契约（mobile shell bridge）
 
 > 性质：域深设计——Android 壳（MainActivity）与 WebView 前端之间的版本化 ShellBridge 契约、协议分层、通知直通、更新链路与多宿主原生状态
-> 状态：现行 · cr-2146～cr-2156 2026-12-29
+> 状态：现行 · cr-2146～cr-2161 2026-12-29
 > 读者：维护 `mobile/`、`apps/ui`、`ac-client-ui-layout`、`ac-remote-link`、`ac-wire-mux` 与调试真机壳桥/通知/更新/协议的开发者
 
 ## 一、设计目标
@@ -99,11 +99,19 @@
 | 项 | 落点 | 现状 |
 |---|---|---|
 | R7 follow/resync 不变量 | `packages/ac-wire-format/src/follow-guard.ts`（FollowGuard：generation 世代、首帧 snapshot、seq 严格连续、assistant revision 连续性、连续 resync 上限 6、历史分页补齐）；`ac-remote-link` `sendResync` 带 per-device generation/issuedAt；`chat-core` 消费 `remote/resync` 旧世代丢弃、旧空载荷兼容 | 已实施 + 单测（FollowGuard 8 条 + resync-converge 旧世代用例） |
-| R5 协议分层/逻辑流 | `packages/ac-wire-mux` 纯库：`Carrier`（call + openLink）→ `RpcLayer`（业务错 RpcRemoteError / 传输错 CarrierError）→ `MuxLayer`（`mux/open|item|end|cancel|error|ready`，世代 ready 15s 超时、旧世代丢弃、链路关闭收束、换代重连）→ `MuxClient`（call/openStream/collectStream/follow 首帧 snapshot）；Kotlin 镜像 `mobile/transport/.../WireMux.kt`（MuxProtocol/MuxGenerationGuard/MuxStreamState） | 已实施 + 17 TS 测试 + Kotlin 测试；**旧 rpc/call 线形保持兼容**，MuxClient 接线到现有回环桥留待后续渐进切换（协议层已独立可用） |
-| R6 大载荷分片/Range/流式/取消 | `ac-remote-link/src/stream-bridge.ts`：`http/stream-open|chunk|cancel`（下游 256KiB 分片、任意序号重拉、Range 透传、TTL 120s、32 会话上限、取消回收）+ `http/upload-open|chunk|finish|cancel`（大上传分片、缺片/重复/大小校验）；`http-bridge` 支持 range 头与 contentRange/acceptRanges；`LoopbackBridge.kt` 413 自动切分片流式、>512KiB 上传走分片、失败 cancel 清理；`ac-wire-mux/chunk.ts` 分片/Range/断点/取消纯工具 | 已实施 + 单测（stream-bridge 7 条 + chunk 9 条）；上传分片界面进度 UI 未做 |
-| R8 多宿主 | `HostRegistryCore.kt`（HostRecord 列表 + activeHostId，hostId=corePubkey sha256 前 12；upsert/select/remove 回落最近活跃/encode/decode/legacy 迁移）；`HostRegistryStore.kt` + `PairingStore.kt` 迁移旧单宿主键并保持旧属性语义映射活跃宿主；新增 `listHosts/selectHost/removeHost/activeHostId`；bridgePort 按宿主隔离 | 存储与切换 API 已实施 + 纯核心测试；**原生宿主列表/切换 UI 与 SSH 传输、局域网直连未做**（SSH 需引入依赖并评审体积/许可；LAN 直连需核心端显式监听安全评审） |
-| R9 原生状态按宿主隔离 | `HostStateCore.kt`（键白名单 theme/themeId/lastConversationId/lastAgentId/notifyEnabled/notifyHideContent + 值≤2048 字符 + 宿主 key 清洗）；`NativeStateStore.kt`（`filesDir/state/<hostId>.json` 原子写）；壳桥扩展 `shell/state-get|set`（TS/Kotlin 同构）；`shellBridge` 主题镜像 + 首次启动从原生回填 `agentchat.theme` | 已实施 + 状态存储/壳桥测试；其余键（最近会话等）API 就绪，前端消费面待接 |
-| S1 剩余 | `remote/audit` 查询 RPC（最近 limit 条，上限 500）；`isInactiveDevice` 30 天不活跃 + `remote/devices` 返回 `inactive` + 设备页「30 天未活跃」徽章；`remote/device-paired/online` 向除触发者外在线设备发 `remote/notify` 安全提醒；`RPC_FORWARD_DENY` 扩充 config/*、base/layer-set、rows/set|reset、plugin/load|unload|uninstall|approve|reject|stage、market/stage（保留 cr-105 全放行语义，仅挡破坏性管理面） | 已实施 + security.test 3 条；审计日志查询 UI/告警面板未做 |
+| R5 协议分层/逻辑流 | `packages/ac-wire-mux` 纯库：`Carrier`（call + openLink）→ `RpcLayer`（业务错 RpcRemoteError / 传输错 CarrierError）→ `MuxLayer`（`mux/open|item|end|cancel|error|ready`，世代 ready 15s 超时、旧世代丢弃、链路关闭收束、换代重连）→ `MuxClient`（call/openStream/collectStream/follow 首帧 snapshot）+ `MuxServer`（服务端路由：ready/世代/流上限/取消，cr-2158）；Kotlin 镜像 `WireMux.kt`；`ac-remote-link` 按 type 分流 mux/* 到 per-device MuxServer（未登记 endpoint 回落 forwardRpc）；`LoopbackBridge.kt` 转发 mux/* 上行帧 | 已实施 + 25 TS 测试（含 server 8 条）+ Kotlin 测试；**旧 rpc/call 线形保持兼容**；WebView 前端默认线形仍走 rpc/call，可逐端点切换 Mux |
+| R6 大载荷分片/Range/流式/取消 | `ac-remote-link/src/stream-bridge.ts`：`http/stream-open|chunk|cancel`（下游 256KiB 分片、任意序号重拉、Range 透传、TTL 120s、32 会话上限、取消回收）+ `http/upload-open|chunk|finish|cancel`（大上传分片、缺片/重复/大小校验）+ `createHttpStreamMuxHandler`（Mux 逻辑流 `http/stream` 端点：一条流内 256KiB 分片，首片带元数据/末片 done，cr-2159）；`http-bridge` 支持 range 头与 contentRange/acceptRanges；`LoopbackBridge.kt` 413 自动切分片流式、>512KiB 上传走分片、失败 cancel 清理、上传进度 ws 事件 `bridge/upload-progress`；`ac-wire-mux/chunk.ts` 分片/Range/断点/取消纯工具；`ChatInput.vue` 订阅上传进度并在附件按钮显示 % | 已实施 + 单测（stream-bridge 8 条含 mux 端点 + chunk 9 条） |
+| R8 多宿主 | `HostRegistryCore.kt`（HostRecord 列表 + activeHostId，hostId=corePubkey sha256 前 12；upsert/select/remove 回落最近活跃/orderedForUi/encode/decode/legacy 迁移）；`HostRegistryStore.kt` + `PairingStore.kt` 迁移旧单宿主键并保持旧属性语义映射活跃宿主；新增 `listHosts/selectHost/removeHost/activeHostId`；bridgePort 按宿主隔离；MainActivity 配对面板宿主列表（切换/移除）+ `RemoteSession.resumeOnline` 按活跃宿主刷新状态投影（cr-2157） | 已实施 + 纯核心测试；**SSH 传输与局域网直连未做**（SSH 需引入依赖并评审体积/许可；LAN 直连需核心端显式监听安全评审） |
+| R9 原生状态按宿主隔离 | `HostStateCore.kt`（键白名单 theme/themeId/lastConversationId/lastAgentId/notifyEnabled/notifyHideContent + 值≤2048 字符 + 宿主 key 清洗）；`NativeStateStore.kt`（`filesDir/state/<hostId>.json` 原子写）；壳桥扩展 `shell/state-get|set`（TS/Kotlin 同构）；`shellBridge.ts` 握手回填/镜像全键（theme/themeId/lastContext→lastConversationId+lastAgentId/notify 偏好）；`ac-client-runtime` onLastContextSaved 观察者；`theme-id-changed` 事件；`notifyPrefs.ts` + 设置「通知」节（cr-2160） | 已实施 + 状态存储/壳桥/通知偏好测试 |
+| S1 剩余 | `remote/audit` 查询 RPC（最近 limit 条，上限 500）；`isInactiveDevice` 30 天不活跃 + `remote/devices` 返回 `inactive` + 设备页「30 天未活跃」徽章；`remote/device-paired/online` 向除触发者外在线设备发 `remote/notify` 安全提醒；`RPC_FORWARD_DENY` 扩充 config/*、base/layer-set、rows/set|reset、plugin/load|unload|uninstall|approve|reject|stage、market/stage（保留 cr-105 全放行语义，仅挡破坏性管理面）；设备页「设备审计」卡片（remote/audit limit 50，cr-2161）；只读会话模式开关（`readonlyMode.ts` + 设置节 + ChatInput 禁用/发送守卫，cr-2161） | 已实施 + security.test 3 条 + remote-row/readonly-mode 测试；多设备并发在线真机验证仍待设备 |
+
+### 7.0 收尾接线（cr-2157～cr-2161）
+
+- R8 原生宿主列表/切换 UI（cr-2157）：MainActivity 配对面板宿主列表（切换 = selectHost → stop → 重置加载态 → resumeOnline；移除确认 + 回落）；`RemoteSession.resumeOnline` 同步活跃宿主状态投影。
+- R5 Mux 端到端（cr-2158）：`MuxServer` + `ac-remote-link` per-device mux 路由（ready 世代、mux/* 分流、未登记 endpoint 回落 forwardRpc）+ `LoopbackBridge` 转发 mux/* 上行；旧 rpc/call 兼容。
+- R6 剩余（cr-2159）：`http/stream` Mux 逻辑流端点（一条流分片推送 HTTP 响应）+ 上传分片进度事件 `bridge/upload-progress` 与 ChatInput % 显示。
+- R9 前端接线（cr-2160）：原生状态全键回填/镜像（themeId / lastContext / notify 偏好）+ 设置「通知」节 + notifyBridge 尊重偏好。
+- S1 剩余（cr-2161）：设备页「设备审计」卡片（remote/audit）+ 只读会话模式开关（设置节 + ChatInput 禁用）。
 
 ### 7.1 R6 线格式（与旧路兼容）
 

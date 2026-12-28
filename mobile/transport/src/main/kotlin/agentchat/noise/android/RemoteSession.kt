@@ -256,6 +256,13 @@ class RemoteSession(
         // 会双循环同房互踩（双连接占满 2 席把 PC 关在门外）。等循环自己成功即可。
         if (reconnectJob?.isActive == true) return false
         manualStop = false
+        // 活跃宿主可能已切换（cr-2157 / R8）：连接前先把状态投影刷新为新宿主
+        _state.value = _state.value.copy(
+            relayUrl = relayUrl,
+            deviceId = deviceId,
+            scopes = pairing.scopes,
+            message = null,
+        )
         val ok = tryReconnect(corePub, deviceId, relayUrl)
         if (!ok) startReconnectLoop(corePub, deviceId, relayUrl)
         return ok

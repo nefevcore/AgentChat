@@ -108,6 +108,10 @@ object HostRegistryCore {
         return HostRegistryData(activeHostId = id, hosts = listOf(host))
     }
 
+    /** 宿主列表展示序（最近活跃在前；cr-2157 原生宿主选择 UI 消费） */
+    fun orderedForUi(data: HostRegistryData): List<HostRecord> =
+        data.hosts.sortedByDescending { it.lastActiveAt }
+
     /** 测试/诊断用快照说明 */
     fun summary(data: HostRegistryData): String {
         val active = data.activeHostId ?: "(none)"

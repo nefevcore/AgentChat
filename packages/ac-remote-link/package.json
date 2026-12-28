@@ -22,6 +22,7 @@
     "ac-core-utils": "workspace:*",
     "ac-noise-core": "workspace:*",
     "ac-wire-format": "workspace:*",
+    "ac-wire-mux": "workspace:*",
     "ac-ws-protocol": "workspace:*",
     "ws": "^8.18.0"
   },

@@ -5,7 +5,7 @@
 // ============================================================
 import { describe, it, expect, vi } from 'vitest';
 import {
-  HttpStreamService, STREAM_CHUNK_BYTES, MAX_STREAM_BYTES, STREAM_TTL_MS,
+  HttpStreamService, createHttpStreamMuxHandler, STREAM_CHUNK_BYTES, MAX_STREAM_BYTES, STREAM_TTL_MS,
   type ProxyFn,
 } from '../src/stream-bridge.ts';
 import type { HttpBridgeParams, HttpBridgeResult } from '../src/http-bridge.ts';
@@ -117,6 +117,52 @@ describe('HttpStreamService：上传分片', () => {
     expect(Buffer.from(forwarded.bodyB64!, 'base64url')).toEqual(bytes);
     // finish 后会话清理
     await expect(svc.uploadFinish(up.uploadId)).rejects.toThrow(/不存在/);
+  });
+
+  it('http/stream Mux 端点：分片 item 推送（首片带元数据/末片 done）+ 取消停止', async () => {
+    const bytes = bodyOf(600 * 1024);
+    const capture = vi.fn();
+    const handler = createHttpStreamMuxHandler(fakeProxy({
+      status: 206,
+      contentType: 'application/octet-stream',
+      bodyB64: bytes.toString('base64url'),
+      contentRange: 'bytes 0-614399/614400',
+      acceptRanges: 'bytes',
+      cacheHeaders: { etag: '"x"' },
+    }, capture));
+    const items: Array<Record<string, unknown>> = [];
+    await handler(
+      { method: 'GET', path: '/api/big', range: 'bytes=0-614399', kind: 'read' },
+      { item: (p) => { items.push(p as Record<string, unknown>); return true; }, aborted: false },
+    );
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({
+      index: 0, chunkCount: 3, done: false, status: 206,
+      contentType: 'application/octet-stream', size: bytes.length,
+      contentRange: 'bytes 0-614399/614400', acceptRanges: 'bytes',
+      cacheHeaders: { etag: '"x"' },
+    });
+    expect(items[1]).not.toHaveProperty('status');
+    expect(items[2]).toMatchObject({ index: 2, done: true });
+    const rebuilt = Buffer.concat(items.map((it) => Buffer.from(String(it.dataB64), 'base64url')));
+    expect(rebuilt).toEqual(bytes);
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'GET', path: '/api/big', range: 'bytes=0-614399', supportsGzip: false }),
+      { maxBytes: MAX_STREAM_BYTES },
+    );
+    // read/static 只接受 GET
+    await expect(handler({ method: 'POST', path: '/api/x', kind: 'read' }, { item: () => true, aborted: false }))
+      .rejects.toThrow(/只接受 GET/);
+    // 取消后不再推送
+    const cancelled: unknown[] = [];
+    const handler2 = createHttpStreamMuxHandler(fakeProxy({
+      status: 200, contentType: 'application/octet-stream', bodyB64: bytes.toString('base64url'),
+    }));
+    await handler2({ path: '/api/big' }, {
+      item: (p) => { cancelled.push(p); return true; },
+      get aborted() { return cancelled.length >= 1; },
+    });
+    expect(cancelled).toHaveLength(1);
   });
 
   it('缺片/大小不符/超限报错并清理；cancel 清理', async () => {

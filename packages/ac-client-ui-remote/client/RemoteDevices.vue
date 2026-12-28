@@ -35,6 +35,18 @@ interface DeviceStatus extends DeviceRow {
   inactive?: boolean;
 }
 
+/** 设备审计条目（cr-2161 / S1：只含元数据，不含消息内容/密钥） */
+interface AuditEntry {
+  ts: number;
+  deviceId: string;
+  category: string;
+  action: string;
+  ok: boolean;
+  bytes?: number;
+  ms?: number;
+  reason?: string;
+}
+
 const devices = ref<DeviceStatus[]>([]);
 const relayUrl = ref<string | null>(null);
 const tlsPinConfigured = ref(false);
@@ -45,6 +57,9 @@ const pairing = ref<PairingState | null>(null);
 const pairingBusy = ref(false);
 const sasInput = ref('');
 const revoking = ref<string | null>(null);
+/** 审计条目（cr-2161 / S1）：按需/随 refresh 拉取最近 50 条 */
+const auditEntries = ref<AuditEntry[]>([]);
+const auditLoading = ref(false);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let offEvents: (() => void) | null = null;
 /** 设备事件驱动的刷新合并闸（同 tick 多事件只拉一次） */
@@ -91,6 +106,21 @@ async function refresh() {
     error.value = '';
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
+  }
+  void refreshAudit();
+}
+
+/** 设备审计查询面（cr-2156 RPC / cr-2161 UI）：最近 50 条元数据 */
+async function refreshAudit(): Promise<void> {
+  if (auditLoading.value) return;
+  auditLoading.value = true;
+  try {
+    const r = await rpc.call<{ entries: AuditEntry[] }>('remote/audit', { limit: 50 });
+    auditEntries.value = Array.isArray(r.entries) ? r.entries : [];
+  } catch {
+    /* 审计查询失败不打扰设备页主操作 */
+  } finally {
+    auditLoading.value = false;
   }
 }
 
@@ -286,6 +316,25 @@ onUnmounted(() => {
         <Button variant="ghost" size="sm" :disabled="revoking === d.id" @click="revoke(d.id)">{{ revoking === d.id ? '吊销中…' : '吊销' }}</Button>
       </div>
     </div>
+
+    <!-- 设备审计（cr-2161 / S1）：最近 50 条元数据（不含消息内容/密钥） -->
+    <div class="card audit-card">
+      <div class="list-head">
+        设备审计 <span class="count">{{ auditEntries.length }}</span>
+        <span class="audit-note">仅元数据，不含消息内容/密钥</span>
+        <Button variant="ghost" size="sm" :disabled="auditLoading" @click="refreshAudit">{{ auditLoading ? '刷新中…' : '刷新' }}</Button>
+      </div>
+      <div v-if="!auditEntries.length" class="empty-hint">暂无审计记录。</div>
+      <div v-for="(e, i) in [...auditEntries].reverse()" :key="e.ts + '-' + i" class="audit-row">
+        <StatusDot :status="e.ok ? 'ok' : 'err'" :size="6" />
+        <span class="audit-time">{{ fmtTime(e.ts) }}</span>
+        <code class="audit-dev">{{ e.deviceId }}</code>
+        <span class="audit-act">{{ e.category }}:{{ e.action }}</span>
+        <span v-if="e.ms !== undefined" class="audit-meta">{{ e.ms }}ms</span>
+        <span v-if="e.bytes !== undefined" class="audit-meta">{{ e.bytes }}B</span>
+        <span v-if="e.reason" class="audit-reason">{{ e.reason }}</span>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -340,4 +389,15 @@ onUnmounted(() => {
 .dev-name { font-size: 13px; color: var(--text-1); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 /* 徽标归一：在线标记 = ui-badge ok；scope 胶囊 = ui-badge dim */
 .dev-meta { color: var(--text-3); font-size: 11px; margin-top: 2px; }
+
+/* 审计日志（cr-2161） */
+.audit-card .list-head { justify-content: flex-start; flex-wrap: wrap; }
+.audit-note { font-size: 11px; font-weight: normal; color: var(--text-3); margin-right: auto; }
+.audit-row { display: flex; align-items: center; gap: var(--space-2); padding: 4px 0; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--text-2); flex-wrap: wrap; }
+.audit-row:first-of-type { border-top: none; }
+.audit-time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.audit-dev { font-family: var(--font-mono); color: var(--text-3); }
+.audit-act { color: var(--text-1); }
+.audit-meta { color: var(--text-3); }
+.audit-reason { color: var(--err); }
 </style>

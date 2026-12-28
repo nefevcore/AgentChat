@@ -94,6 +94,8 @@ export class ThemeCore {
     watch(this.themeId, (val) => {
       try { localStorage.setItem(THEME_ID_KEY, val); } catch { /* ignore */ }
       this.applyThemeClass();
+      // 色板主题变更事件（cr-2160 / R9：壳桥监听后镜像到原生按宿主状态）
+      try { window.dispatchEvent(new CustomEvent('theme-id-changed', { detail: { themeId: val } })); } catch { /* ignore */ }
     }, { immediate: true, flush: 'sync' });
   }
 

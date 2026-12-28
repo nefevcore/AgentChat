@@ -383,6 +383,38 @@ class LoopbackBridgeTest {
     }
 
     @Test
+    fun muxFramesForwardUplinkAndBroadcastDownlink() = runBlocking {
+        // cr-2158：WebView 上行 mux/* 帧原样进上游（与 rpc/call 分流）；
+        // 下行 mux/ready、mux/item 原样广播回 WebView
+        val up = FakeUpstream()
+        val bridge = LoopbackBridge(up, null)
+        val port = bridge.start()
+        try {
+            val client = HttpClient(CIO) { install(WebSockets) }
+            var received = ""
+            withTimeout(5000) {
+                client.webSocket("ws://127.0.0.1:$port/ws") {
+                    send(Frame.Text("{\"type\":\"mux/open\",\"generation\":1,\"data\":{\"streamId\":\"s1\",\"endpoint\":\"agents/list\"}}"))
+                    // 等上行出现在假上游
+                    while (up.sent.isEmpty()) kotlinx.coroutines.delay(10)
+                    up.onPayload?.invoke("{\"type\":\"mux/ready\",\"generation\":1,\"data\":{\"protocol\":1,\"generation\":1}}")
+                    for (frame in incoming) {
+                        if (frame !is Frame.Text) continue
+                        val text = frame.readText()
+                        if (text.contains("mux/ready")) { received = text; break }
+                    }
+                }
+            }
+            client.close()
+            assertContains(up.sent.first(), "\"mux/open\"")
+            assertContains(up.sent.first(), "\"agents/list\"")
+            assertContains(received, "\"mux/ready\"")
+        } finally {
+            bridge.stop()
+        }
+    }
+
+    @Test
     fun gzResultRestoredBeforeReachingWebView() = runBlocking {
         // WebView 的 rpc/call 桥层注入协商位；gz 应答在桥内还原成普通
         // result 再广播（wire.ts 只认 result/error 形态）

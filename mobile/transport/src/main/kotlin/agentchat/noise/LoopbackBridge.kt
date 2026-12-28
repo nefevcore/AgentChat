@@ -398,6 +398,7 @@ class LoopbackBridge(
         val uploadId = open.get("uploadId")?.asString
             ?: throw RelayClientException("upload-open 缺 uploadId")
         val chunkSize = (open.get("chunkSize")?.asInt ?: STREAM_CHUNK_BYTES).coerceIn(1, STREAM_CHUNK_BYTES)
+        broadcastUploadProgress(path, 0, body.size)
         try {
             var index = 0
             var off = 0
@@ -411,6 +412,7 @@ class LoopbackBridge(
                 callUpstream("http/upload-chunk", chunkParams, timeoutMs = 30_000)
                 off = end
                 index++
+                broadcastUploadProgress(path, off, body.size)
             }
             return callUpstream(
                 "http/upload-finish",
@@ -422,6 +424,32 @@ class LoopbackBridge(
                 callUpstream("http/upload-cancel", JsonObject().apply { addProperty("uploadId", uploadId) }, timeoutMs = 5_000)
             }
             throw t
+        }
+    }
+
+    /**
+     * 大上传分片进度广播（cr-2159 / R6）：经 ws 事件帧送 WebView，前端
+     * rpc.onEvent('bridge/upload-progress', [{path, uploaded, total, percent}]) 消费。
+     * 失败静默（进度是增益面，不影响上传主链路）。
+     */
+    private fun broadcastUploadProgress(path: String, uploaded: Int, total: Int) {
+        if (sockets.isEmpty()) return
+        runCatching {
+            val pct = if (total > 0) (uploaded.toLong() * 100 / total).toInt() else 0
+            val frame = JsonObject().apply {
+                addProperty("type", "bridge/upload-progress")
+                add("data", JsonObject().apply {
+                    add("args", com.google.gson.JsonArray().apply {
+                        add(JsonObject().apply {
+                            addProperty("path", path)
+                            addProperty("uploaded", uploaded)
+                            addProperty("total", total)
+                            addProperty("percent", pct)
+                        })
+                    })
+                })
+            }
+            broadcast(gson.toJson(frame))
         }
     }
 
@@ -564,7 +592,15 @@ class LoopbackBridge(
 
     private fun handleUplink(text: String) {
         val obj = runCatching { gson.fromJson(text, JsonObject::class.java) }.getOrNull() ?: return
-        if (obj.get("type")?.asString != "rpc/call") return // 出站语义帧不入站
+        val type = obj.get("type")?.asString ?: return
+        // Mux 逻辑流帧（cr-2158 / R5）：与旧 rpc/call 共存，原样上行（核心端按 type
+        // 分流：mux/open|item|end|cancel → MuxServer；不注入 rpc 协商位）
+        if (type == "mux/open" || type == "mux/item" || type == "mux/end" || type == "mux/cancel") {
+            onUplink?.invoke(text)
+            currentUpstream.send(text)
+            return
+        }
+        if (type != "rpc/call") return // 出站语义帧不入站
         // 协商位注入：WebView 的 rpc/call 统一在桥层加 supportsGzip——
         // 下行解压在 handleDownlink 的 pendingRpc 分支与 gz 广播还原处，webui 零感知
         val data = obj.getAsJsonObject("data")

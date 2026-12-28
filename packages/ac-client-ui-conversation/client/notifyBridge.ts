@@ -17,6 +17,7 @@
 // undefined → 静默无通知。
 // ============================================================
 import { shellBridgeNotify } from 'ac-client-ui-layout/client/api';
+import { loadNotifyPrefs } from './notifyPrefs.ts';
 
 /** 通知载荷（桥序列化面：title/body/tag——壳侧 JSON 直读） */
 export interface NotifyPayload {
@@ -62,18 +63,24 @@ export function pageHidden(): boolean {
  */
 export function notifyUser(payload: NotifyPayload): void {
   try {
+    // 通知偏好（cr-2160 / R9）：总开关关 = 不发；后台隐藏正文 = 脱敏 body
+    const prefs = loadNotifyPrefs();
+    if (!prefs.enabled) return;
+    const effective: NotifyPayload = prefs.hideContent && pageHidden()
+      ? { ...payload, body: '有新消息（已在通知设置中隐藏内容）' }
+      : payload;
     const N = win?.Notification;
     if (N && N.permission === 'granted') {
-      new N(payload.title, { body: payload.body, tag: payload.tag });
+      new N(effective.title, { body: effective.body, tag: effective.tag });
       return;
     }
     // 安卓壳桥事件化直推（cr-2146）：不再写队列等壳轮询；桥不可用才落旧队列
-    if (shellBridgeNotify(payload)) return;
+    if (shellBridgeNotify(effective)) return;
     const q = ensureQueue();
     if (!q) return;
-    const idx = q.findIndex((n) => n.tag === payload.tag);
+    const idx = q.findIndex((n) => n.tag === effective.tag);
     if (idx >= 0) q.splice(idx, 1);
-    q.push(payload);
+    q.push(effective);
     if (q.length > QUEUE_MAX) q.splice(0, q.length - QUEUE_MAX);
     win!.__agentchatNotifyDirty = true;
   } catch {

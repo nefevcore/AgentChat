@@ -37,6 +37,10 @@ const SystemPromptPanelHostAsync = defineAsyncComponent(() => import('./SystemPr
 const FileEditsPanelHostAsync = defineAsyncComponent(() => import('./FileEditsPanelHost.vue'));
 // 设置「默认会话设置」节宿主（settings:section 出厂贡献 order 12；异步同上）
 const SessionDefaultsSectionAsync = defineAsyncComponent(() => import('./SessionDefaultsSection.vue'));
+// 设置「通知」节宿主（cr-2160 / R9：通知总开关 + 锁屏隐藏内容）
+const NotifyPrefsSectionAsync = defineAsyncComponent(() => import('./NotifyPrefsSection.vue'));
+// 设置「只读会话模式」节宿主（cr-2161 / S1）
+const ReadOnlySectionAsync = defineAsyncComponent(() => import('./ReadOnlySection.vue'));
 // 自定义面板 dock 卡（conversation:dock-widget 出厂贡献 order 13；异步同上）
 const PanelDockAsync = defineAsyncComponent(() => import('./PanelDock.vue'));
 
@@ -447,6 +451,34 @@ export const conversationClientPlugin = clientPlugin({
           label: '默认会话设置',
           group: 'main',
           description: '新会话的初始设置——新增会话从这里取初值，不再继承上一个会话里的选择（会话内的调整只属于该会话）。',
+        },
+      }),
+    );
+    // 设置「通知」节（cr-2160 / R9）：通知偏好（总开关/锁屏隐藏内容）
+    ctx.slots.inject('settings:section', () =>
+      ctx.slots.register('settings:section', {
+        id: 'webui-base-conversation.notify-prefs',
+        component: NotifyPrefsSectionAsync,
+        order: 13,
+        meta: {
+          section: 'notifyPrefs',
+          label: '通知',
+          group: 'main',
+          description: '后台/锁屏时的系统通知行为；偏好随宿主保存在本机。',
+        },
+      }),
+    );
+    // 设置「只读会话模式」节（cr-2161 / S1）
+    ctx.slots.inject('settings:section', () =>
+      ctx.slots.register('settings:section', {
+        id: 'webui-base-conversation.readonly-mode',
+        component: ReadOnlySectionAsync,
+        order: 14,
+        meta: {
+          section: 'readonlyMode',
+          label: '只读会话模式',
+          group: 'main',
+          description: '开启后会话输入栏禁用（只看不写）；适合旁观或防止误操作。',
         },
       }),
     );
