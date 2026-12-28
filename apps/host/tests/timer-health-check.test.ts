@@ -54,6 +54,60 @@ describe('timer-health.cjs', () => {
     expect(report.issueSummary[0]!.maxGapMin).toBeGreaterThanOrEqual(140);
   });
 
+  it('日程解释（cr-2142）：expectOnline=false 的窗覆盖空窗 → 不进 issues、行内 EXPECTED-SCHEDULE、汇总行尾；scheduleWindows 投影', () => {
+    seed({ gapMinutes: 150 });
+    fs.mkdirSync(path.join(root, 'meta'), { recursive: true });
+    const now = Date.now();
+    fs.writeFileSync(path.join(root, 'meta', 'schedule.json'), JSON.stringify({ version: 1, events: [
+      { id: 'w', from: new Date(now - 5 * 3600e3).toISOString(), until: new Date(now - 10 * 60e3).toISOString(), kind: 'work-away', expectOnline: true, expectReachable: true },
+      { id: 't', from: new Date(now - 4 * 3600e3).toISOString(), until: new Date(now - 20 * 60e3).toISOString(), kind: 'travel', expectOnline: false, expectReachable: false, note: '在呼市' },
+    ] }), 'utf8');
+    const out = execFileSync(process.execPath, [SCRIPT, '--json', '--no-power', '--strict', '--hours', '6', '--root', root], { encoding: 'utf8' });
+    const report = JSON.parse(out) as {
+      needsAttention: boolean; issues: number;
+      scheduleWindows: Array<{ from: string; to: string; kind: string }>;
+      rows: Array<{ key: string; issues: string[]; explainedBySchedule: { gap: boolean; silent: boolean } }>;
+    };
+    expect(report.needsAttention).toBe(false);
+    expect(report.issues).toBe(0);
+    expect(report.scheduleWindows).toHaveLength(1); // 只投影 expectOnline=false
+    expect(report.scheduleWindows[0]!.kind).toBe('travel');
+    expect(report.rows[0]!.issues).toEqual([]);
+    expect(report.rows[0]!.explainedBySchedule).toEqual({ gap: true, silent: false }); // silent 未达判据（上次触发仅 30min 前）
+    const text = execFileSync(process.execPath, [SCRIPT, '--no-power', '--hours', '6', '--root', root], { encoding: 'utf8' });
+    expect(text).toContain('EXPECTED-SCHEDULE');
+    expect(text).toMatch(/无异常.*EXPECTED-SCHEDULE/);
+  });
+
+  it('日程解释：日键窗（until 含当日全天，Asia/Shanghai 墙钟）覆盖整窗 → UNDER-FIRE 被解释；expectOnline=true 不解释（仍报 GAP）', () => {
+    seed({ gapMinutes: 150 });
+    fs.mkdirSync(path.join(root, 'meta'), { recursive: true });
+    const day = (off: number): string => new Date(Date.now() + off * 86_400_000).toISOString().slice(0, 10);
+    const write = (expectOnline: boolean): void => fs.writeFileSync(path.join(root, 'meta', 'schedule.json'), JSON.stringify({ version: 1, events: [
+      { id: 'x', from: day(-1), until: day(1), kind: 'offline', expectOnline, expectReachable: true },
+    ] }), 'utf8');
+    const run = (): { needsAttention: boolean; rows: Array<{ issues: string[]; explainedBySchedule?: { gap: boolean } }> } =>
+      JSON.parse(execFileSync(process.execPath, [SCRIPT, '--json', '--no-power', '--hours', '6', '--root', root], { encoding: 'utf8'})) as never;
+    write(false);
+    const explained = run();
+    expect(explained.needsAttention).toBe(false);
+    expect(explained.rows[0]!.explainedBySchedule?.gap).toBe(true);
+    write(true);
+    const notExplained = run();
+    expect(notExplained.needsAttention).toBe(true);
+    expect(notExplained.rows[0]!.issues).toContain('GAP');
+  });
+
+  it('无日程文件：不增 scheduleWindows / explainedBySchedule 键（输出形状与 cr-1459 逐字节不变）', () => {
+    seed({ gapMinutes: 150 });
+    const raw = execFileSync(process.execPath, [SCRIPT, '--json', '--no-power', '--hours', '6', '--root', root], { encoding: 'utf8' });
+    expect(raw).not.toContain('scheduleWindows');
+    expect(raw).not.toContain('explainedBySchedule');
+    const text = execFileSync(process.execPath, [SCRIPT, '--no-power', '--hours', '6', '--root', root], { encoding: 'utf8' });
+    expect(text).toContain('未被电源窗解释的断档/静默');
+    expect(text).not.toContain('EXPECTED-SCHEDULE');
+  });
+
   it('--strict：有真断档 → 退出码 1（可接 CI/守护）', () => {
     seed({ gapMinutes: 150 });
     let code = 0;

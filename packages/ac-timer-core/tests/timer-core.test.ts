@@ -19,6 +19,7 @@ import {
   untilReached,
   validateTimerEntries,
   type DeriveCtx,
+  type GateResolver,
   type LegacyTimerEntry,
   type TimerEntry,
 } from '../src/index.ts';
@@ -139,6 +140,30 @@ describe('gatesPass / untilReached', () => {
     const night = iso('2026-11-17T23:30:00+08:00');
     expect(gatesPass([{ kind: 'hours', from: '23:00', to: '07:00' }], night, TZ, resolver)).toBe(true);
   });
+  it('available/busy 日程门（cr-2142）：谓词缺席直通；在场/差旅按 resolver 独立取值', () => {
+    // resolver 无日程谓词（schedule 行缺席）= 两门恒直通
+    expect(gatesPass([{ kind: 'available' }], NOW, TZ, resolver)).toBe(true);
+    expect(gatesPass([{ kind: 'busy' }], NOW, TZ, resolver)).toBe(true);
+    const noon = iso('2026-11-17T12:00:00+08:00');
+    const sched: GateResolver = {
+      isWorkday: resolver.isWorkday,
+      isAvailable: (d) => d.getTime() >= noon,
+      isBusy: (d) => d.getTime() < iso('2026-11-17T10:00:00+08:00'),
+    };
+    expect(gatesPass([{ kind: 'available' }], NOW, TZ, sched)).toBe(false); // 09:05 未进入在场窗
+    expect(gatesPass([{ kind: 'available' }], noon, TZ, sched)).toBe(true);
+    expect(gatesPass([{ kind: 'busy' }], NOW, TZ, sched)).toBe(false); // 09:05 仍在差旅窗
+    expect(gatesPass([{ kind: 'busy' }], noon, TZ, sched)).toBe(true);
+    // 与既有门 AND 组合
+    expect(gatesPass([{ kind: 'busy' }, { kind: 'workday' }], noon, TZ, sched)).toBe(true);
+    expect(gatesPass([{ kind: 'busy' }, { kind: 'hours', from: '00:00', to: '11:00' }], noon, TZ, sched)).toBe(false);
+  });
+  it('validateTimerEntries：available/busy 门词汇通过校验；未知 kind 拒', () => {
+    const ok = validateTimerEntries([entry([{ kind: 'daily', at: '09:00' }], { gates: [{ kind: 'available' }, { kind: 'busy' }] })]);
+    expect(ok[0]!.gates).toEqual([{ kind: 'available' }, { kind: 'busy' }]);
+    expect(describeEntry(ok[0]!)).toContain('在场窗口 且 差旅静默');
+    expect(() => validateTimerEntries([entry([{ kind: 'daily', at: '09:00' }], { gates: [{ kind: 'away' } as never] })])).toThrow(/available\/busy/);
+  });
   it('until：count 按投递次数 / date 时刻', () => {
     expect(untilReached({ count: 3 }, 3, NOW)).toBe(true);
     expect(untilReached({ count: 3 }, 2, NOW)).toBe(false);
@@ -147,6 +172,11 @@ describe('gatesPass / untilReached', () => {
 });
 
 describe('previewFires（静态预览）', () => {
+  it('busy 门：差旅窗内刻度跳过续推（与运行期 fire 前判定同语义）', () => {
+    const sched: GateResolver = { isWorkday: () => true, isBusy: (d) => d.getTime() < iso('2026-11-19T00:00:00+08:00') };
+    const fires = previewFires(entry([{ kind: 'daily', at: '09:00' }], { gates: [{ kind: 'busy' }] }), NOW, ctx(), 2, sched);
+    expect(fires.map((f) => f.at)).toEqual([iso('2026-11-19T09:00:00+08:00'), iso('2026-11-20T09:00:00+08:00')]);
+  });
   it('daily 三连刻', () => {
     const fires = previewFires(entry([{ kind: 'daily', at: '09:00' }]), NOW, ctx(), 3);
     expect(fires.map((f) => f.at)).toEqual([

@@ -51,6 +51,8 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // 调用名不得被第三方抢注，同 list_tools 先例；执行者角色库增 define_executor /
   // forget_executor）/ ac-durable-interaction / ac-timer-tools
   'subagent', 'spawn_subagent', 'send_subagent', 'subagents', 'stop_subagent', 'define_executor', 'forget_executor', 'ask_questions', 'timer',
+  // ac-schedule-row schedule-face（用户日程 declare/clear/status——cr-2142）
+  'schedule',
   // ac-panel（show_form 表单面板——交互式面板 P1，durable-interaction kind=form；
   // update_form 多轮改卡——P2-b，cr-2119；show_panel 自定义组件面板 kind=panel:<type>
   // ——P3，cr-2120）

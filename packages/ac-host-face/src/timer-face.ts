@@ -326,7 +326,7 @@ export function makeTimerFaceRow(): Plugin {
           description:
             '管理定时任务（哑触发层：到点只投递唤醒信，触发条件是声明式词汇，无脚本无代码执行）。set 安排一条定时（when = 触发器数组 OR 语义）；update 按 entry_id 幂等改写（未传字段继承现值——改 when/text/conversationId/enabled 不丢记账）；test 静态预览未来触发点；list 查看条目（nextAt/lastAt/triggeredCount/dormantReason/conversationId）；cancel 按 id 取消（归档留痕 timer-archive）。'
             + ' when 触发词汇：{kind:"once", at:"ISO"} 单次；{kind:"daily", at:"HH:mm"}；{kind:"weekly", dow:0-6(0=周日), at:"HH:mm"}；{kind:"every", iv:"30m", base?, jitter?} 间隔网格（base 缺省 wall=墙钟网格对齐 cron 心智；{at:"HH:mm"} 显式锚如「每小时的 :20」= iv:"1h"+base:{at:"00:20"}；"after-last" 链式=上次投递起算）；{kind:"source", source, view, on:"rows-added"|"stale", match?, cooldown?} 源事件（需对应 source 行已安装，否则条目 dormant；且需该视图的读授权——未授权会被拒，请让用户在授权面板授予 inline grant {kind:"source-view",source,view}）。'
-            + ' gates 时间门（AND）：{kind:"workday"}/{kind:"holiday"}/{kind:"hours", from, to}（from>to 为跨午夜形）。until 终结：{count:n}（按投递次数）或 {date:ISO}。missed 停机策略："skip"（缺省，周期触发错过直跳未来）或 "catchup-once"（once 缺省——错过补投一次）。enabled 启停（update）：false = 停用但保留（条目留在 list，不投递不计时；别用 cancel——那会归档删除），true = 恢复（从恢复时刻起算，不回补停用期间）。conversationId：唤醒信投递的会话键（缺省 = 发起会话；定时任务建议用 <agent>~<agent> 自会话与用户聊天解耦，须归属本 Agent）。'
+            + ' gates 时间门（AND）：{kind:"workday"}/{kind:"holiday"}/{kind:"hours", from, to}（from>to 为跨午夜形）/{kind:"available"}（仅用户日程在场窗内投）/{kind:"busy"}（日程差旅窗内不投、其余照投——见 schedule 工具）。until 终结：{count:n}（按投递次数）或 {date:ISO}。missed 停机策略："skip"（缺省，周期触发错过直跳未来）或 "catchup-once"（once 缺省——错过补投一次）。enabled 启停（update）：false = 停用但保留（条目留在 list，不投递不计时；别用 cancel——那会归档删除），true = 恢复（从恢复时刻起算，不回补停用期间）。conversationId：唤醒信投递的会话键（缺省 = 发起会话；定时任务建议用 <agent>~<agent> 自会话与用户聊天解耦，须归属本 Agent）。'
             + ' 语义判断归你：唤醒信只是「时间到/有事件」，值不值得做、做什么由 run 内判定。test 可验证 when 词汇与 match 求值（传 simulate_row 模拟源行）。时区按 owner（agent）配置。',
           parameters: {
             type: 'object',
@@ -335,7 +335,7 @@ export function makeTimerFaceRow(): Plugin {
               when: { type: 'array', description: '[set/test] 触发器数组（OR 语义——见工具描述词汇表）', items: { type: 'object' } },
               text: { type: 'string', description: '[set] 唤醒文本（到点投递的消息内容；语义提示写清楚——唤醒后由你判定做什么）' },
               label: { type: 'string', description: '[set] 人读标签（list 展示，可选）' },
-              gates: { type: 'array', description: '[set] 时间门数组（AND：workday/holiday/hours）', items: { type: 'object' } },
+              gates: { type: 'array', description: '[set] 时间门数组（AND：workday/holiday/hours/available/busy——后两门读用户日程）', items: { type: 'object' } },
               until: { type: 'object', description: '[set] 终结条件（{count:n} 按投递次数 / {date:ISO}）' },
               missed: { type: 'string', enum: ['skip', 'catchup-once', 'catchup-all'], description: '[set] 停机策略（周期缺省 skip；once 缺省 catchup-once）' },
               conversationId: { type: 'string', description: '[set] 唤醒信投递的会话键（缺省 = 发起本条目的会话）。定时任务建议指向自己的自会话 <agent>~<agent>（与用户聊天线程解耦）；须归属本 Agent：a~b 键一侧为己方，或自己名下已存在的会话键' },
@@ -348,7 +348,7 @@ export function makeTimerFaceRow(): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_TIMER',
-          text: "主动安排：值得跟进或提醒的事项主动用 timer(action=\"set\") 安排，不必等用户指令。定时器是哑触发层：when 触发词汇（once/daily/weekly/every/source）声明何时叫醒，gates 时间门（工作日/时段）限窗口，until 限次数——唤醒信只是「时间到」，要不要做、做什么由你 run 内判定。外部状态变化（如新消息）用 source 触发器（需对应 source 行 + 读授权）；test 预览触发点，list 查健康度；暂时停用用 update(entry_id, enabled:false)（保留可恢复），cancel 是删除归档别误用。",
+          text: "主动安排：值得跟进或提醒的事项主动用 timer(action=\"set\") 安排，不必等用户指令。定时器是哑触发层：when 触发词汇（once/daily/weekly/every/source）声明何时叫醒，gates 时间门（工作日/时段/日程在场·差旅静默）限窗口，until 限次数——唤醒信只是「时间到」，要不要做、做什么由你 run 内判定。外部状态变化（如新消息）用 source 触发器（需对应 source 行 + 读授权）；test 预览触发点，list 查健康度；暂时停用用 update(entry_id, enabled:false)（保留可恢复），cancel 是删除归档别误用。",
           promise: true,
           gate: { toolsAny: ['timer'] },
         }],

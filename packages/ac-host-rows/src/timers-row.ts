@@ -51,6 +51,7 @@ import {
   previewFires,
   untilReached,
   validateTimerEntries,
+  type GateResolver,
   type SourceTrigger,
   type TimeTrigger,
   type TimerEntry,
@@ -63,6 +64,15 @@ import { stableStringify } from './stable-json.ts';
 export interface EntriesEditFace {
   saveEntry(id: string, key: string, data: unknown): void;
   readEntry<T>(id: string, key: string): T | undefined;
+}
+
+/**
+ * 用户日程消费面（cr-2142）：use-time 软取 ctx.get('schedule')——ac-schedule-row
+ * 结构子集（测试可替身）。行缺席 = available/busy 两门直通（软取降级，不炸）。
+ */
+export interface ScheduleGateSource {
+  isAvailableAt(ms: number): boolean;
+  isBusyAt(ms: number): boolean;
 }
 
 /** 行配置 */
@@ -320,15 +330,24 @@ export class HostTimersService extends Service {
     return typeof t === 'string' && t.trim() ? t.trim() : this.baseTz;
   }
 
-  private resolverOf(owner: string): ReturnType<typeof createHolidayResolver> {
+  /** 门 resolver（per-owner）：节假日表 + 用户日程谓词（schedule 行缺席 = 直通） */
+  private resolverOf(owner: string): GateResolver {
     const s = this.layerOf(owner);
-    return createHolidayResolver(
+    const tz = this.tzOf(owner);
+    const holiday = createHolidayResolver(
       {
         holidays: Array.isArray(s.holidays) ? s.holidays : [],
         makeupWorkdays: Array.isArray(s.makeupWorkdays) ? s.makeupWorkdays : [],
       },
-      this.tzOf(owner),
+      tz,
     );
+    const schedule = this.ctx.get('schedule', false) as ScheduleGateSource | undefined;
+    if (schedule === undefined) return holiday;
+    return {
+      isWorkday: (d: Date) => holiday.isWorkday(d),
+      isAvailable: (d: Date) => schedule.isAvailableAt(d.getTime()),
+      isBusy: (d: Date) => schedule.isBusyAt(d.getTime()),
+    };
   }
 
   // ── 迁移（boot 时旧形态一次性转 v3） ──

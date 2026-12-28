@@ -18,6 +18,11 @@
 //     待机期不触发是设计行为（missed=skip）→ 标 SLEEP-* 不计告警；
 //     只有未被电源窗覆盖的空窗才升 ⚠（真静默停摆）。
 //   · 非 Windows / 取不到电源事件 → 待机解释不可用，标记 NO-POWER-DATA。
+//   · 空窗再做「日程解释」（cr-2142）：meta/schedule.json 里 expectOnline=false
+//     （机器预期关）的日程窗覆盖空窗（重叠 ≥ min(10min, 空窗一半)——与电源窗同构）
+//     → 不进 issues、行内标 EXPECTED-SCHEDULE、汇总行尾 EXPECTED-SCHEDULE。
+//     UNDER-FIRE 同电源窗守卫（日程覆盖 ≥ 窗口一半不算真欠发）。无日程文件 =
+//     输出与无日程时逐字节不变（不增键）。
 //
 // 输出分级：
 //   ⚠OVERDUE          nextAt 已过期 >5 分钟（排程链可能断了）
@@ -135,19 +140,82 @@ const NO_POWER = process.argv.includes('--no-power');
 const sleeps = NO_POWER ? null : sleepWindows();
 const fmt = (ms) => new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
 
-function overlapMs(a, b) {
-  if (!sleeps) return 0;
+function overlapIn(windows, a, b) {
+  if (!windows) return 0;
   let m = 0;
-  for (const [s, w] of sleeps) {
+  for (const [s, w] of windows) {
     const lo = Math.max(a, s);
     const hi = Math.min(b, w);
     if (hi > lo) m += hi - lo;
   }
   return m;
 }
+function overlapMs(a, b) {
+  return overlapIn(sleeps, a, b);
+}
 /** 空窗是否可被待机解释（重叠 > min(10min, 窗长一半)） */
 function explainedBySleep(a, b) {
   return sleeps !== null && overlapMs(a, b) > Math.min(10 * 60e3, (b - a) * 0.5);
+}
+
+// ---- 日程窗（meta/schedule.json，cr-2142）：只取 expectOnline=false（机器预期关）的事件 ----
+// 边界语义镜像 ac-schedule-core scheduleBoundMs（本脚本独立 CJS 子进程，无 TS 模块图）：
+// 日键 → 当日 00:00 / until 含当日全天；无偏移墙钟时刻按事件 tz；其余 Date 解析。
+// 缺席 / 坏文件 = null（调用方据此不增任何输出键）。
+function zonedParts(ms, tz) {
+  const p = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date(ms));
+  const get = (t) => Number(p.find((x) => x.type === t)?.value ?? 0);
+  return { y: get('year'), m: get('month'), d: get('day'), h: get('hour') % 24, mi: get('minute') };
+}
+function wallToUtc(y, m, d, h, mi, tz) {
+  const base = Date.UTC(y, m - 1, d, h, mi, 0, 0);
+  let guess = base;
+  let prev = NaN;
+  for (let i = 0; i < 3; i++) {
+    if (guess === prev) break;
+    prev = guess;
+    const p = zonedParts(guess, tz);
+    guess = base + (guess - Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, 0));
+  }
+  return guess;
+}
+function boundMs(s, tz, end) {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  if (day) {
+    const y = Number(day[1]), m = Number(day[2]), d = Number(day[3]);
+    return end ? wallToUtc(y, m, d + 1, 0, 0, tz) - 1 : wallToUtc(y, m, d, 0, 0, tz);
+  }
+  const dt = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s || '');
+  if (dt) {
+    return wallToUtc(Number(dt[1]), Number(dt[2]), Number(dt[3]), Number(dt[4]), Number(dt[5]), tz) + Number(dt[6] || 0) * 1000;
+  }
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : NaN;
+}
+function loadScheduleWindows() {
+  let j;
+  try { j = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'schedule.json'), 'utf8')); } catch { return null; }
+  if (!j || !Array.isArray(j.events)) return null;
+  const out = [];
+  for (const e of j.events) {
+    if (!e || e.expectOnline !== false) continue;
+    const tz = typeof e.tz === 'string' && e.tz ? e.tz : 'Asia/Shanghai';
+    const from = boundMs(e.from, tz, false);
+    const to = boundMs(e.until, tz, true);
+    if (Number.isFinite(from) && Number.isFinite(to) && to >= from) out.push([from, to, e.kind]);
+  }
+  return out;
+}
+const schedule = loadScheduleWindows();
+function awayMs(a, b) {
+  return overlapIn(schedule, a, b);
+}
+/** 空窗是否可被日程解释（判据与电源窗同构） */
+function explainedBySchedule(a, b) {
+  return schedule !== null && awayMs(a, b) > Math.min(10 * 60e3, (b - a) * 0.5);
 }
 
 function parseIv(s) {
@@ -200,13 +268,15 @@ function main() {
         if (g > maxGap) { maxGap = g; gapAt = ts[i - 1]; gapEnd = ts[i]; }
       }
       const asleep = Math.min(HOURS * 3600e3, overlapMs(since, now));
+      const away = Math.min(HOURS * 3600e3, awayMs(since, now));
       const expect = ivMs ? Math.floor((HOURS * 3600e3 - asleep) / ivMs) : null;
       const last = ts.length ? ts[ts.length - 1] : (st.lastFiredAt || 0);
       const gapBig = Boolean(ivMs && maxGap > Math.max(3 * 60e3, 2.5 * ivMs));
       const silentMs = (ivMs && e.enabled && !st.pausedAt && last) ? now - last : 0;
-      const gapReal = gapBig && !explainedBySleep(gapAt, gapEnd);
-      const silentReal = silentMs > 2.5 * (ivMs || Infinity) && !explainedBySleep(last, now);
-      const underReal = Boolean(ivMs && expect > 2 && ts.length < expect * 0.8 && asleep < 0.5 * HOURS * 3600e3);
+      const gapReal = gapBig && !explainedBySleep(gapAt, gapEnd) && !explainedBySchedule(gapAt, gapEnd);
+      const silentReal = silentMs > 2.5 * (ivMs || Infinity) && !explainedBySleep(last, now) && !explainedBySchedule(last, now);
+      // 日程覆盖 ≥ 窗口一半不算真欠发（与电源窗守卫同构）
+      const underReal = Boolean(ivMs && expect > 2 && ts.length < expect * 0.8 && asleep < 0.5 * HOURS * 3600e3 && away < 0.5 * HOURS * 3600e3);
       rows.push({
         key: k, kind: w.kind, interval: w.iv || w.at || '',
         enabled: e.enabled !== false, paused: Boolean(st.pausedAt),
@@ -226,6 +296,13 @@ function main() {
           gap: gapBig && !gapReal,
           silent: silentMs > 2.5 * (ivMs || Infinity) && !silentReal,
         },
+        // 日程解释投影——仅在有日程文件时增键（无日程 = 输出逐字节不变）
+        ...(schedule !== null ? {
+          explainedBySchedule: {
+            gap: gapBig && !explainedBySleep(gapAt, gapEnd) && explainedBySchedule(gapAt, gapEnd),
+            silent: silentMs > 2.5 * (ivMs || Infinity) && !explainedBySleep(last, now) && explainedBySchedule(last, now),
+          },
+        } : {}),
       });
     }
   }
@@ -236,6 +313,9 @@ function main() {
     windowHours: HOURS,
     dataRoot: ROOT,
     powerWindows: sleeps === null ? null : sleeps.map(([s, w]) => ({ from: new Date(s).toISOString(), to: new Date(w).toISOString() })),
+    ...(schedule !== null ? {
+      scheduleWindows: schedule.map(([s, w, kind]) => ({ from: new Date(s).toISOString(), to: new Date(w).toISOString(), ...(kind ? { kind } : {}) })),
+    } : {}),
     entries: rows.length,
     issues: issueRows.length,
     needsAttention: issueRows.length > 0,
@@ -271,6 +351,8 @@ if (AS_JSON) {
     }
     if (r.explainedBySleep.gap) flags.push('SLEEP-GAP ' + Math.round(r.maxGapMs / 60e3) + 'min');
     if (r.explainedBySleep.silent) flags.push('SLEEP-SILENT ' + Math.round(r.silentMs / 60e3) + 'min');
+    if (r.explainedBySchedule && r.explainedBySchedule.gap) flags.push('EXPECTED-SCHEDULE ' + Math.round(r.maxGapMs / 60e3) + 'min');
+    if (r.explainedBySchedule && r.explainedBySchedule.silent) flags.push('EXPECTED-SCHEDULE ' + Math.round(r.silentMs / 60e3) + 'min');
     console.log([
       r.key.padEnd(24), r.kind, r.interval,
       'missed=' + r.missed,
@@ -281,9 +363,10 @@ if (AS_JSON) {
     ].join(' | '));
   }
   console.log('');
-  console.log(report.needsAttention
-    ? '⚠ ' + report.issues + ' 个条目需要关注（未被电源窗解释的断档/静默）'
-    : '✓ 无异常（' + report.entries + ' 个条目，窗口 ' + report.windowHours + 'h）');
+  const anySchedule = report.rows.some((r) => r.explainedBySchedule && (r.explainedBySchedule.gap || r.explainedBySchedule.silent));
+  console.log((report.needsAttention
+    ? '⚠ ' + report.issues + ' 个条目需要关注（未被电源窗' + (schedule !== null ? '/日程窗' : '') + '解释的断档/静默）'
+    : '✓ 无异常（' + report.entries + ' 个条目，窗口 ' + report.windowHours + 'h）') + (anySchedule ? ' EXPECTED-SCHEDULE' : ''));
 }
 
 if (STRICT && report.needsAttention) process.exit(1);

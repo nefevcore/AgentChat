@@ -1,0 +1,27 @@
+{
+  "name": "ac-schedule-row",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "用户日程域宿主行：服务行 schedule（meta/schedule.json 唯一写口——原子写 / 快照 / available·busy 门谓词 / schedule 事件帧；不注册工具）+ 能力面贡献行 schedule-face（schedule 工具 declare/clear/status + GUIDELINES_SCHEDULE；needPermission 审批）——服务行与工具入口行拆分，不装 face = 纯机器域",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-core-utils": "workspace:*",
+    "ac-schedule-core": "workspace:*",
+    "ac-system-events": "workspace:*"
+  },
+  "devDependencies": {
+    "ac-host-face": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "agentchat": {
+    "plugin": true
+  }
+}

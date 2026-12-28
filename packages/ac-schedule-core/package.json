@@ -1,0 +1,20 @@
+{
+  "name": "ac-schedule-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "用户日程域纯库（零 cordis 依赖）：meta/schedule.json 事件契约 ScheduleEvent（id/from/until/kind/expectOnline/expectReachable/tz/note）+ 校验 validateScheduleEvents + 窗口解析 scheduleWindowsOf（日键含当日全天 / 墙钟时刻按事件 tz / ISO 精确）+ 门谓词 isAvailableAt / isBusyAt + 归因重叠 awayOverlapMs + 人读句 describeScheduleEvent",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "dependencies": {
+    "ac-core-utils": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  }
+}

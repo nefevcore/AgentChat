@@ -50,6 +50,7 @@ export const SECTION_ORDER = {
   GROUP_CONTRACT: 355, // 群聊行为契约（纯行为规则静态化——群身份单源 CONVERSATION）
   DIRECT_IM_CONTRACT: 356, // 1v1 直答 IM 契约（send_agent(user) 主动通报教育——双轨并存）
   GUIDELINES_TIMER: 360, // 指引：主动安排（远程段；快照 singles 亦注入；哑触发层心智）
+  GUIDELINES_SCHEDULE: 362, // 指引：用户日程声明（远程段；ac-schedule-row schedule-face——门禁/归因参照，cr-2142）
   GUIDELINES_ASK: 370, // 指引：不可逆操作前询问
   GUIDELINES_PANEL: 372, // 指引：面板选型（show_form / ask_questions；作答三态语义，ac-panel 行）
   GUIDELINES_SUBAGENT: 380, // 指引：并行子任务

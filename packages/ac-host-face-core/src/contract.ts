@@ -34,6 +34,14 @@ export interface HostFaceToolSpec {
   requiredTags?: string[];
   needPermission?: boolean;
   /**
+   * 参数值免卡分流（needPermission:true 时生效；可序列化的 risk 声明——契约
+   * 跨 IPC 只传数据不传函数，壳侧 tools-row 据此合成 ToolDefinition.risk）：
+   * args[arg] ∈ values 的调用自评 'allow'，其余（缺参 / 未知值）'ask'
+   *（fail-closed）。不声明 = 恒 ask（存量等价映射不变）。读写同工具按 action
+   * 分流用（schedule：status 免卡，declare/clear 仍审批）。
+   */
+  allowWhen?: { arg: string; values: string[] };
+  /**
    * 声明式门控：`agents` 在场即只对这些 Agent 注册——
    * 否则工具会进每个壳的工具面（host-face-client 在骨架行，全员可见）。
    * 典型场景 = 入向通道四工具只该给判定 Agent。

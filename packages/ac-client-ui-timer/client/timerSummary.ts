@@ -36,6 +36,8 @@ export function triggerText(t: WhenTrigger): string {
 function gateText(g: TimerGate): string {
   if (g.kind === 'workday') return '仅工作日';
   if (g.kind === 'holiday') return '仅节假日';
+  if (g.kind === 'available') return '仅日程在场窗'; // 读用户日程（schedule 工具声明的 expectOnline=true 窗）
+  if (g.kind === 'busy') return '差旅窗静默'; // 日程 expectOnline=false 窗内不投
   return `仅 ${g.from}–${g.to}`;
 }
 

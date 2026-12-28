@@ -1,7 +1,7 @@
 # 用户日程域（schedule domain）设计
 
 > 性质：域深设计——用户日程（可规划的时间结构）作为一等公民状态；timer 归因与调度是其弱耦合消费者（门禁），不是宿主
-> 状态：现行 · cr-1478 2026-11-30（取代 presence-aware-scheduling.md——本体重定位，见 §5；问题定性仍溯 cr-1473 草案）
+> 状态：现行 · cr-1478 2026-11-30（取代 presence-aware-scheduling.md——本体重定位，见 §5；问题定性仍溯 cr-1473 草案）；实施 cr-2142 2026-12-28（P0 + P1-a + P1-b 落地，见 §6）；cr-2144 2026-12-29（P1-c 通知降噪 + status 读面免卡 + WebUI 月历第二入口，见 §7——阶梯收口）
 > 读者：实施本域的开发者；配置定时门禁与通知降噪的运营者
 
 ## 0. 结论速查
@@ -169,5 +169,36 @@ cr-1473 草案：问题定性（四次误诊、缺参照系）、三属性、隐
 cr-1475/1476 presence 案：**推翻**。三个根因见 §1.1（本体错位：presence 是消费者解释非本体；融合层无消费者需要；tripPolicy 是调度核心强耦合）。用户裁决（2026-11-30）：「从一开始方向（meta/presence.json）就错了，应该是让用户日程可规划，timer 只是根据这个规划做门禁，不应该是强耦合的关系」。随整理批归档。
 
 cr-1476 声明链路立法（写权收敛/审批卡/冲突写/过期）——链路本身不依赖本体，**原样继承**（词汇 presence→schedule 改名）。
+
+## 6. 实施记录（cr-2142，2026-12-28）
+
+落地件：`packages/ac-schedule-core`（纯库）、`packages/ac-schedule-row`（服务行 + `makeScheduleFaceRow()` 贡献行）、`ac-timer-core` 门词汇 `available` / `busy` + `GateResolver`、`ac-host-rows` timers 行 resolver 软取注入、`scripts/timer-health.cjs` EXPECTED-SCHEDULE、`ac-system-events` schedule 渲染、host.yml 两行（基座戳 13）。与设计稿的两处实施偏差（语义不变，形态受既有机制约束）：
+
+| 偏差 | 设计稿 | 实施 | 缘由 |
+|---|---|---|---|
+| 审批挂法 | `risk: () => 'ask'` | `HostFaceToolSpec.needPermission: true` | 契约跨 IPC 序列化，函数不能过线；permission-gate 头注释明示「无 risk + needPermission:true ≡ risk:()=>'ask'」（有人会话审批卡 / 无人桶 fail-closed / 会话键预授权三语义全保留）。副作用：`status` 读面同走审批——读面免卡需契约扩可序列化 risk 声明，P1-c 批一并评估 |
+| resolver 形状 | `{ isWorkday, isAvailable }` | `{ isWorkday, isAvailable?, isBusy? }` | busy 不能写成 `!isAvailable`：无 expectOnline=true 声明时 isAvailable 恒 false，`busy` 会把全部时间判为差旅静默；两谓词各自缺省直通（available→true / busy→false），行缺席降级语义与 §1.2 表一致 |
+
+日键边界：`from` 当日 00:00、`until` 含当日全天（事件 tz ?? 行默认）；无偏移墙钟时刻 `YYYY-MM-DDTHH:mm` 按事件 tz 解析。timer-health 的日程解释只取 `expectOnline=false` 的窗（机器预期关才解释断档），判据与电源窗同构 `重叠 > min(10min, 空窗一半)`；无日程文件时脚本输出不增任何键。时区墙上时钟内核 `zonedParts` / `zonedWallToUtc` 自 ac-timer-core 私有函数并源至 ac-core-utils（时间词法单源）。
+
+## 7. 实施记录（cr-2144，2026-12-29——P1-c 通知降噪 + status 免卡 + WebUI 月历）
+
+落地件：
+
+| 件 | 落点 | 要点 |
+|---|---|---|
+| 可达谓词 + 读面投影 | `ac-schedule-core` | `unreachableWindowAt` / `isReachableAt`（多窗重叠取 until 最晚 = 攒批恢复点）；`scheduleViewOf(windows, now)` = 事件（解析窗 ms + ongoing + 人读句）+ gates 三谓词（available / busy / reachable）——status 工具、WebUI、攒批同一投影 |
+| status 读面免卡 | `ac-host-face-core` 契约 `allowWhen: { arg, values }` + `ac-host-face-client` tools-row | 可序列化 risk 声明：壳侧合成 `ToolDefinition.risk(args)`（args[arg] ∈ values → allow，其余 / 缺参 → ask，fail-closed）；对账等价判定并入 needPermission / allowWhen（声明漂移即重建）。schedule 工具声明 `allowWhen: { arg: 'action', values: ['status'] }`——§6 偏差 ① 的副作用就此消除 |
+| notify 攒批 | `ac-inbound-row/src/notify-hold.ts` + `notifySend` 前置 | `ctx.get('schedule')` 软取（行缺席 = 恒直发）；不可达窗内按 (channel, openid) 入内存队列，回执 `result.held='schedule' / queued / until`；恢复点 = 窗 until（setTimeout 到点）与 `schedule/changed`（撤销 / 改回可达 → 即时 flush）；合并摘要一条（头部条数 + 首末时刻 + 编号条目，单条截 200）；上限 20 / 收件人，超限丢最旧 + `notify-hold` 事件帧（逐条保留、人读句预渲染）；投出失败保队列 60s 重试；三入口（timer / changed / 直发前 flushKey）串行不重投。`inbound/list` 响应新增 `held` 快照（入队可查） |
+| 变更通知 | `ac-schedule-row` emit `schedule/changed`（@mode emit @scope host） | persist 后发；消费方只做「变更已发生」的唤醒，快照读面仍走谓词——本行不知道消费方存在 |
+| WebUI 月历 | 新包 `ac-client-ui-schedule`（aux-sidebar#schedule(32)，comfyWidth 420）+ `ac-host-webui` face-ops `schedule/list` RPC | Outlook 式只读月历：周一起始 6×7、多日事项逐格 chip（人不可达 = 琥珀状态档左条；进行中 = 主色 tint）、格内溢出 +N、门禁效果行只画有效果的徽章、本月事项清单（行文本 + 状态徽章 + 副行属性）；行缺席 = available:false → 画「未装配」不报错。写口仍是 schedule 工具（WebUI 直改留后续增量） |
+
+与 §2.4 的实施偏差（语义不变，受装配事实约束）：
+
+| 偏差 | 设计稿 | 实施 | 缘由 |
+|---|---|---|---|
+| net-monitor 读面 | 「读 schedule 快照 + net-monitor 网络态」 | 只读 schedule 快照 | net-monitor 住**壳基座**（host.yml 无此行），宿主 inbound 行跨进程读不到；离线时适配器发送本就失败、重投由 post-office outbox 承担——不为读不到的依赖造跨进程耦合 |
+| 带附件的 notify | 未区分 | 不攒（直发） | 附件随发语义不可合并进文本摘要 |
+| 恢复触发 | 「窗结束或 reachable 翻 true」 | 窗末 timer + `schedule/changed` 事件 | 「翻 true」= 用户 clear / 同 id 改回可达，只有写口知道——emit 事件唤醒消费方，不轮询 |
 
 （完）

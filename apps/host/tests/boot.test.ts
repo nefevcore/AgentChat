@@ -54,7 +54,7 @@ describe('宿主 boot（单树装配面）', () => {
     });
     const expected = ['agent-admin', 'agents', 'alerts', 'alerts-face', 'auth-registry', 'backup', 'config', 'conv-settings', 'event-policy', 'fs-source', 'gc', 'group', 'guardian',
       'host-face', 'inbound', 'inbound-face', 'logger-console', 'post-office', 'plugin-market', 'plugin-registry', 'preset-builtin', 'profile-face',
-      'remote-link', 'session-index', 'singles', 'timer', 'timer-face', 'timers', 'usage',
+      'remote-link', 'schedule', 'schedule-face', 'session-index', 'singles', 'timer', 'timer-face', 'timers', 'usage',
       'ws-bridge', 'web-server', 'webui', 'web-api', 'workspace',
     ];
     // 派生集即全集（无 ui 域行——通道装载面恒在 webui 行 boot graph）
@@ -85,10 +85,11 @@ describe('宿主 boot（单树装配面）', () => {
     // 工具集 = 各贡献行注册面聚合：inbound-face 贡献 dispatch_task / send_reply
     //（宿主能力面）；判定者读面五工具（list_conversations / read_conversation /
     // search_history / dispatch_status / probe_path）；alerts-face 贡献
-    // resolve_alert（告警判定登记处置；gate.agents 随判定者）
+    // resolve_alert（告警判定登记处置；gate.agents 随判定者）；schedule-face 贡献
+    // schedule（用户日程 declare/clear/status；needPermission——cr-2142）
     expect(contract.tools.map((t) => t.name).sort()).toEqual([
       'dispatch_status', 'dispatch_task', 'list_conversations', 'probe_path',
-      'read_conversation', 'resolve_alert', 'search_history', 'send_reply',
+      'read_conversation', 'resolve_alert', 'schedule', 'search_history', 'send_reply',
       'timer', 'update_agent_profile',
     ]);
 
@@ -282,7 +283,7 @@ describe('宿主 boot（单树装配面）', () => {
     fs.rmSync(dataRoot, { recursive: true, force: true });
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, preferences: [{ id: 'backup', disabled: true }] });
     expect(h.rowIds).not.toContain('backup');
-    expect(h.rowIds.length).toBe(33); // 全集 34 - disabled backup
+    expect(h.rowIds.length).toBe(35); // 全集 36 - disabled backup
     await h.close();
     fs.rmSync(dataRoot, { recursive: true, force: true });
   });

@@ -44,6 +44,7 @@
     "ac-credentials-core": "workspace:*",
     "ac-core-utils": "workspace:*",
     "ac-sandbox-core": "workspace:*",
+    "ac-schedule-row": "workspace:*",
     "ac-ticket-core": "workspace:*"
   },
   "devDependencies": {

@@ -74,6 +74,18 @@
       "path": "packages/ac-host-face"
     },
     {
+      "id": "schedule",
+      "tree": "host",
+      "description": "用户日程服务行（meta/schedule.json 唯一写口 + available/busy 门谓词 + schedule 事件帧；摘除 = timer 门直通、归因回落电源窗）",
+      "path": "packages/ac-schedule-row"
+    },
+    {
+      "id": "schedule-face",
+      "tree": "host",
+      "description": "能力面贡献行：schedule 远程工具（declare/clear/status，declare/clear 需审批）+ GUIDELINES_SCHEDULE 段（不装 = Agent 无代劳入口，数据面与门禁完好）",
+      "path": "packages/ac-schedule-row"
+    },
+    {
       "id": "timers",
       "tree": "host",
       "description": "定时唤醒（唤醒 = 投递信；源触发 = 订阅 source/updated + pull 兜底）",

@@ -153,6 +153,15 @@ function describeSystemEvent(ev: SystemEvent, count: number): string {
         : (p.pid !== undefined ? '新代 pid ' + String(p.pid) + '，' : '') + '进程内会话状态已重置') + '）';
     case 'rowset-changed':
       return '行集变化：' + (str('summary') ?? '指纹 ' + (str('rowsetFp') ?? '?'));
+    case 'schedule':
+      // 用户日程声明 / 撤销（全局公告——timer 门禁与断档归因的参照，全员相关；
+      // cr-2142）。人读句由写口（ac-schedule-row）经 describeScheduleEvent 预渲染
+      // 进 text——本库不依赖域库；旧载荷缺 text 时退回 id。
+      return (str('op') === 'clear' ? '用户日程撤销：' : '用户日程声明：') + (str('text') ?? str('id') ?? '?');
+    case 'notify-hold':
+      // notify 攒批超限丢最旧（日程降噪，cr-2144）——人读句由写口（ac-inbound-row）
+      // 预渲染进 text；丢的那条 Agent 可据此重发
+      return '通知攒批超限丢最旧：' + (str('text') ?? '?');
     default:
       // 开放词汇容错：只带 kind 名（载荷不渲染）——重复条同样只剩时刻差异，×N 随折叠
       return '[系统事件] ' + ev.kind + times;
@@ -164,10 +173,12 @@ export function renderSystemEvent(ev: SystemEvent): string {
   return stampOf(ev.ts) + ' ' + describeSystemEvent(ev, 1);
 }
 
-/** 逐条保留的 kind：每条各带独立载荷（rowset-changed——每次 diff 摘要都不同，折叠
- *  会丢中间信息）。其余 kind 缺省折叠（同 kind ≥ 2 → 一行；判据见文件头）——新增
- *  渲染词若逐条有独立信息，须登记进本表。 */
-const PER_LINE_KINDS = new Set(['rowset-changed']);
+/** 逐条保留的 kind：每条各带独立载荷（rowset-changed——每次 diff 摘要都不同；
+ *  schedule——每次声明 / 撤销的事件不同，折叠会丢中间声明；notify-hold——
+ *  每次丢的那条不同）。其余 kind 缺省
+ *  折叠（同 kind ≥ 2 → 一行；判据见文件头）——新增渲染词若逐条有独立信息，须
+ *  登记进本表。 */
+const PER_LINE_KINDS = new Set(['rowset-changed', 'schedule', 'notify-hold']);
 
 /** 折叠行（同 kind ≥ 2）：首–末时刻 + ×N + 末代载荷。跨天时两端带日期——长离线窗
  *  正是折叠的触发场景，裸 HH:mm 会把 23:50–00:10 读成倒流。 */

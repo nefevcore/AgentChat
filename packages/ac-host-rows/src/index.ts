@@ -189,6 +189,9 @@ import { makeInboundHostRow, makeInboundFaceHostRow, type CustodyBucket } from '
 import { makeGcHostRow } from 'ac-gc';
 export { makeGcHostRow };
 import { makeAlertsHostRow, makeAlertsFaceHostRow } from 'ac-alerts';
+// 用户日程域：服务行（meta/schedule.json 唯一写口 + 门谓词）+ 能力面贡献行（schedule 工具）——
+// 两行拆分，不装 face = 纯机器域（cr-2142）
+import { makeScheduleHostRow, makeScheduleFaceRow } from 'ac-schedule-row';
 export type { HostFaceRowOptions, HostFaceContribution } from 'ac-host-face';
 export { makeTimerFaceRow, makeProfileFaceRow };
 
@@ -218,6 +221,9 @@ export const HOST_ROW_FACTORIES: Record<string, ((options: never) => Plugin) | u
   // 内部告警枢轴：服务行 + 能力面贡献行（alert_resolve）
   alerts: makeAlertsHostRow as unknown as (options: never) => Plugin,
   'alerts-face': (() => makeAlertsFaceHostRow()) as unknown as (options: never) => Plugin,
+  // 用户日程：服务行 + 能力面贡献行（declare/clear/status）
+  schedule: makeScheduleHostRow as unknown as (options: never) => Plugin,
+  'schedule-face': (() => makeScheduleFaceRow()) as unknown as (options: never) => Plugin,
 } satisfies Record<string, ((options: never) => Plugin) | undefined>;
 
 export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
@@ -250,6 +256,8 @@ export function rowOptionsFor(opts: HostRowOptions): Record<string, unknown> {
     'host-face': { dataRoot: opts.dataRoot },
     // 档案写口贡献行：数据根锚定（agents 树读改写）
     'profile-face': { dataRoot: opts.dataRoot },
+    // 用户日程服务行：数据根锚定（meta/schedule.json 唯一写口）
+    schedule: { dataRoot: opts.dataRoot },
     // fs-source 行：数据根锚定（物化落 exports/fs/）——配置面
     // source.fs.roots 在 config（行内热重载，改源不重启）
     'fs-source': { dataRoot: opts.dataRoot },

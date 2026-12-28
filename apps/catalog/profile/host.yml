@@ -1,4 +1,4 @@
-# ac-base-version: 12
+# ac-base-version: 13
 # host 进程基座源文档——行→包映射单一事实源。
 # 顶层 = cordis-plugin-loader 官方方言条目数组（host 单区——骨架/能力分区
 # 立法只辖 shell，menu-assembly §2.1）；tree 字段由所在文档隐含（id 仅基座
@@ -41,6 +41,12 @@
 - id: profile-face
   name: link:packages/ac-host-face
   description: 能力面贡献行：update_agent_profile 档案写口（agents 树读改写，与编辑面同源）
+- id: schedule
+  name: link:packages/ac-schedule-row
+  description: 用户日程服务行（meta/schedule.json 唯一写口 + available/busy 门谓词 + schedule 事件帧；摘除 = timer 门直通、归因回落电源窗）
+- id: schedule-face
+  name: link:packages/ac-schedule-row
+  description: 能力面贡献行：schedule 远程工具（declare/clear/status，declare/clear 需审批）+ GUIDELINES_SCHEDULE 段（不装 = Agent 无代劳入口，数据面与门禁完好）
 - id: timers
   name: link:packages/ac-host-rows
   description: 定时唤醒（唤醒 = 投递信；源触发 = 订阅 source/updated + pull 兜底）

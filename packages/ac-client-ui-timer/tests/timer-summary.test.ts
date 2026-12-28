@@ -64,6 +64,7 @@ describe('条目行摘要 timerTitle / timerMeta', () => {
     expect(timerMeta(e)).toBe('每天 09:00 · 仅工作日 · 仅 22:00–06:00 · 共 5 次 · 另 1 个触发器');
     expect(timerMeta(entry({ until: { date: '2026-12-31T00:00:00.000Z' } }))).toBe('每天 09:00 · 2026-12-31 止');
     expect(timerMeta(entry({ gates: [{ kind: 'holiday' }] }))).toBe('每天 09:00 · 仅节假日');
+    expect(timerMeta(entry({ gates: [{ kind: 'busy' }, { kind: 'available' }] }))).toBe('每天 09:00 · 差旅窗静默 · 仅日程在场窗'); // 日程门（cr-2142）
   });
 
   it('有标签：唤醒文本全文殿后；无触发器的条目明示', () => {

@@ -48,6 +48,32 @@ describe('append / read 往返', () => {
   });
 });
 
+describe('schedule 事件渲染（cr-2142）', () => {
+  it('declare / clear 各成一句（载荷 text 预渲染）；同 kind 多条逐条保留不折叠', () => {
+    appendSystemEvent(root, 'schedule', { op: 'declare', id: 's-abc123', text: '差旅 2026-11-27~2026-11-30 在呼市（机器关·人不可达）' });
+    appendSystemEvent(root, 'schedule', { op: 'clear', id: 's-abc123', text: '差旅 2026-11-27~2026-11-30 在呼市（机器关·人不可达）' });
+    appendSystemEvent(root, 'schedule', { op: 'declare', id: 's-zzz999' }); // 旧载荷缺 text → 退回 id
+    const text = renderSystemEvents(readSystemEventsSince(root, 0), 'alice')!;
+    const lines = text.split('\n').slice(1);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/用户日程声明：差旅 2026-11-27~2026-11-30 在呼市（机器关·人不可达）$/);
+    expect(lines[1]).toMatch(/用户日程撤销：差旅 2026-11-27~2026-11-30/);
+    expect(lines[2]).toMatch(/用户日程声明：s-zzz999$/);
+    expect(text).not.toContain('×3');
+  });
+});
+
+describe('notify-hold 事件渲染（cr-2144）', () => {
+  it('攒批超限丢旧：人读句带预渲染 text；多条逐条保留不折叠', () => {
+    appendSystemEvent(root, 'notify-hold', { text: 'qq:u1 攒至 21 条，丢最旧「通知 A」' });
+    appendSystemEvent(root, 'notify-hold', { text: 'qq:u1 攒至 21 条，丢最旧「通知 B」' });
+    const text = renderSystemEvents(readSystemEventsSince(root, 0))!;
+    expect(text).toContain('通知攒批超限丢最旧：qq:u1 攒至 21 条，丢最旧「通知 A」');
+    expect(text).toContain('丢最旧「通知 B」');
+    expect(text).not.toContain('×2');
+  });
+});
+
 describe('作用域（per-agent vs 全局）', () => {
   it('agentId 落盘往返；filterEventsFor 只保留全局 + 本 Agent 事件', () => {
     appendSystemEvent(root, 'host-boot', { pid: 1 }); // 全局

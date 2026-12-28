@@ -14,7 +14,7 @@
 // timer 无代码执行面。
 // ============================================================
 import * as lunar from 'chinese-lunar';
-import { DEFAULT_TZ, resolveTimezone } from 'ac-core-utils'; // 缺省时区单源
+import { DEFAULT_TZ, resolveTimezone, zonedParts, zonedWallToUtc } from 'ac-core-utils'; // 缺省时区单源 + 时区墙上时钟内核（cr-2142 并源）
 
 // ============================================================
 // 条目契约（timer.json v3：整表 { version: 3, entries: [...] }）
@@ -79,8 +79,15 @@ export interface SourceTrigger {
 /** 触发器词汇（when 数组 OR 语义——任一命中即投递） */
 export type WhenTrigger = OnceTrigger | DailyTrigger | WeeklyTrigger | EveryTrigger | SourceTrigger;
 
-/** 时间门（gates 数组 AND 语义） */
-export type TimerGate = { kind: 'workday' } | { kind: 'holiday' } | { kind: 'hours'; from: string; to: string };
+/**
+ * 时间门（gates 数组 AND 语义——「此刻该不该投」的日历/日程知识）。
+ * workday/holiday/hours 查节假日表与墙钟（静态知识）；available/busy 查用户
+ * 日程（cr-2142，动态用户数据——经 resolver.isAvailable / isBusy 注入；
+ * schedule 行缺席 = 两门恒直通，软取降级）。kind 不做调度判断以外的语义。
+ */
+export type TimerGate =
+  | { kind: 'workday' } | { kind: 'holiday' } | { kind: 'hours'; from: string; to: string }
+  | { kind: 'available' } | { kind: 'busy' };
 
 /** 终结条件（count 按投递次数记账） */
 export type TimerUntil = { count: number } | { date: string };
@@ -191,12 +198,12 @@ function validateWhen(i: number, raw: unknown): WhenTrigger {
 function validateGate(i: number, raw: unknown): TimerGate {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) errAt(i, 'gates[]', '须为门对象');
   const g = raw as Record<string, unknown>;
-  if (g.kind === 'workday' || g.kind === 'holiday') return { kind: g.kind };
+  if (g.kind === 'workday' || g.kind === 'holiday' || g.kind === 'available' || g.kind === 'busy') return { kind: g.kind };
   if (g.kind === 'hours') {
     if (!isHhmm(g.from) || !isHhmm(g.to)) errAt(i, 'gates[]', "hours 门须带 'HH:mm' 形 from/to（from > to 为跨午夜形）");
     return { kind: 'hours', from: g.from, to: g.to };
   }
-  errAt(i, 'gates[].kind', '非法（' + String(g.kind) + '）——workday/holiday/hours');
+  errAt(i, 'gates[].kind', '非法（' + String(g.kind) + '）——workday/holiday/hours/available/busy');
 }
 
 /** v3 条目静态校验（set / boot 装载 / UI 保存共用单源；非法整表拒） */
@@ -376,18 +383,32 @@ export function lastDueMs(t: TimeTrigger, now: number, ctx: DeriveCtx): number |
   return prev <= now && prev > last ? prev : null;
 }
 
+/**
+ * 门 resolver（per-owner 构造，timers 行装配）。isWorkday 必有；日程两谓词
+ * 可选——缺省 isAvailable 恒 true / isBusy 恒 false（schedule 行摘除 = 直通）。
+ */
+export interface GateResolver {
+  isWorkday(date: Date): boolean;
+  /** at 落在任一 expectOnline=true 的日程窗内（available 门：仅在场窗口可投） */
+  isAvailable?(date: Date): boolean;
+  /** at 落在任一 expectOnline=false 的日程窗内（busy 门：差旅静默，其余照投） */
+  isBusy?(date: Date): boolean;
+}
+
 /** gatesAND 求值（at 时刻；workday/holiday 需 resolver——per-owner 配置构造） */
 export function gatesPass(
   gates: TimerGate[] | undefined,
   at: number,
   tz: string,
-  resolver: { isWorkday(date: Date): boolean },
+  resolver: GateResolver,
 ): boolean {
   if (gates === undefined || gates.length === 0) return true;
   const w = wallNow(at, tz);
   for (const g of gates) {
     if (g.kind === 'workday' && !resolver.isWorkday(new Date(at))) return false;
     if (g.kind === 'holiday' && resolver.isWorkday(new Date(at))) return false;
+    if (g.kind === 'available' && !(resolver.isAvailable?.(new Date(at)) ?? true)) return false;
+    if (g.kind === 'busy' && (resolver.isBusy?.(new Date(at)) ?? false)) return false;
     if (g.kind === 'hours') {
       const f = hhmmToMin(g.from), to = hhmmToMin(g.to);
       const inWin = f < to ? w.min >= f && w.min < to : w.min >= f || w.min < to; // from > to 跨午夜形
@@ -418,7 +439,7 @@ export function previewFires(
   now: number,
   ctx: DeriveCtx,
   n = 3,
-  resolver: { isWorkday(date: Date): boolean } = alwaysWorkday,
+  resolver: GateResolver = alwaysWorkday,
 ): PreviewFire[] {
   const cap = entry.until !== undefined && 'count' in entry.until ? Math.min(n, entry.until.count) : n;
   const out: PreviewFire[] = [];
@@ -618,10 +639,14 @@ export function describeTrigger(t: WhenTrigger): string {
   }
 }
 
+const GATE_LABELS: Record<TimerGate['kind'], string> = {
+  workday: '工作日', holiday: '节假日', available: '在场窗口', busy: '差旅静默', hours: '',
+};
+
 /** 人读摘要：停用条目带前缀（停用但保留——list / UI 单源） */
 export function describeEntry(e: TimerEntry): string {
   const parts = e.when.map(describeTrigger);
-  const gates = e.gates?.map((g) => g.kind === 'hours' ? g.from + '-' + g.to : g.kind === 'workday' ? '工作日' : '节假日').join(' 且 ') ?? '';
+  const gates = e.gates?.map((g) => g.kind === 'hours' ? g.from + '-' + g.to : GATE_LABELS[g.kind]).join(' 且 ') ?? '';
   const base = parts.join(' 或 ') + (gates ? '｜' + gates : '') + (e.until ? '｜' + ('count' in e.until ? '满 ' + e.until.count + ' 次' : '至 ' + e.until.date) : '');
   return e.enabled ? base : '已停用｜' + base;
 }
@@ -651,48 +676,6 @@ export function parseInterval(input: string): number | null {
     }
   }
   return total > 0 ? total : null;
-}
-
-// ============================================================
-// 时区墙上时钟（推导与 localISO 内核）
-// ============================================================
-
-interface ZonedParts {
-  y: number;
-  m: number;
-  d: number;
-  h: number;
-  mi: number;
-  s: number;
-}
-
-function zonedParts(date: Date, tz: string): ZonedParts {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false,
-  }).formatToParts(date);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return {
-    y: Number(get('year')), m: Number(get('month')), d: Number(get('day')),
-    h: Number(get('hour')) % 24, mi: Number(get('minute')), s: Number(get('second')),
-  };
-}
-
-/** 时区墙上时钟 → 纪元毫秒（定点迭代：DST 边界外一步收敛） */
-function zonedWallToUtc(y: number, m: number, d: number, h: number, mi: number, tz: string): number {
-  const base = Date.UTC(y, m - 1, d, h, mi, 0, 0);
-  let guess = base;
-  let prev = NaN;
-  for (let i = 0; i < 3; i++) {
-    if (guess === prev) break;
-    prev = guess;
-    const p = zonedParts(new Date(guess), tz);
-    const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s, 0);
-    guess = base + (guess - asUtc);
-  }
-  return guess;
 }
 
 // ============================================================

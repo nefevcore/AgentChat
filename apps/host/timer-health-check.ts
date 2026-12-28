@@ -41,6 +41,8 @@ export interface TimerHealthReport {
   windowHours: number;
   dataRoot: string;
   powerWindows: Array<{ from: string; to: string }> | null;
+  /** 日程窗投影（cr-2142：expectOnline=false 的事件窗——断档可被它解释；无日程文件时缺键） */
+  scheduleWindows?: Array<{ from: string; to: string; kind?: string }>;
   entries: number;
   issues: number;
   needsAttention: boolean;

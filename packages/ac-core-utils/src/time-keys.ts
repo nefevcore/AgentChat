@@ -33,6 +33,45 @@ export function resolveTimezone(tz: string | undefined): string {
   }
 }
 
+/** 时区墙上时钟分解（年月日时分秒—— Intl formatToParts 单次；DST 偏差视为噪声） */
+export interface ZonedParts {
+  y: number;
+  m: number;
+  d: number;
+  h: number;
+  mi: number;
+  s: number;
+}
+
+export function zonedParts(date: Date, tz: string): ZonedParts {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: resolveTimezone(tz),
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return {
+    y: Number(get('year')), m: Number(get('month')), d: Number(get('day')),
+    h: Number(get('hour')) % 24, mi: Number(get('minute')), s: Number(get('second')),
+  };
+}
+
+/** 时区墙上时钟 → 纪元毫秒（定点迭代：DST 边界外一步收敛） */
+export function zonedWallToUtc(y: number, m: number, d: number, h: number, mi: number, tz: string): number {
+  const base = Date.UTC(y, m - 1, d, h, mi, 0, 0);
+  let guess = base;
+  let prev = NaN;
+  for (let i = 0; i < 3; i++) {
+    if (guess === prev) break;
+    prev = guess;
+    const p = zonedParts(new Date(guess), tz);
+    const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s, 0);
+    guess = base + (guess - asUtc);
+  }
+  return guess;
+}
+
 function toDate(input: number | Date | string): Date {
   return input instanceof Date ? input : new Date(input);
 }
