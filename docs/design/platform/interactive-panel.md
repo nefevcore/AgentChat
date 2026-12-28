@@ -1,7 +1,7 @@
 # 交互式面板（interactive-panel）
 
 > 性质：域深设计——Agent 向用户呈现可操作面板的统一机制：表单面板（P1）、工具进度面板（P2-a）、多轮交互（P2-b）、自定义组件面板与反向调工具（P3）；全部建在 durable-interaction 核之上，「等人」是会话事实而非 run 状态。
-> 状态：现行 · cr-2115 2026-12-27 成文（裁决四项同日：三态答案 / P2-a→P2-b / 反向调工具按三级放开 / 能力面按会话在场回传）；前置重构与 P1 已实施并运行时验证（cr-2116 / cr-2117，2026-12-27——三态回投链兑现，工具卡固化渲染生效）；P2-a 已实施并运行时验证（cr-2118，2026-12-27——`ToolCall.panel.patch` 结构化通道 + bash 执行器 + 终端卡状态条 / 停止钮）；P2-b 已实施并运行时验证（cr-2119，2026-12-27——核写口 `update` / `act` + append-only 事件流、`update_form` 工具、表单动作钮与同卡原位换身、`relayReply` 不消费回投）；P3 已实施并运行时验证（cr-2120，2026-12-27——`panel:view` 公开席位 + `show_panel` + 在场回报门控发现 + `panel/tool-call` 反向调工具三级 + 示例 `checklist` 面板；isolated iframe 桥与非 run 调用落账为后续子步）。
+> 状态：现行 · cr-2115 2026-12-27 成文（裁决四项同日：三态答案 / P2-a→P2-b / 反向调工具按三级放开 / 能力面按会话在场回传）；前置重构与 P1 已实施并运行时验证（cr-2116 / cr-2117，2026-12-27——三态回投链兑现，工具卡固化渲染生效）；P2-a 已实施并运行时验证（cr-2118，2026-12-27——`ToolCall.panel.patch` 结构化通道 + bash 执行器 + 终端卡状态条 / 停止钮）；P2-b 已实施并运行时验证（cr-2119，2026-12-27——核写口 `update` / `act` + append-only 事件流、`update_form` 工具、表单动作钮与同卡原位换身、`relayReply` 不消费回投）；P3 已实施并运行时验证（cr-2120，2026-12-27——`panel:view` 公开席位 + `show_panel` + 在场回报门控发现〔cr-2126 2026-12-28 收敛为 execute 期门控：discover 不读在场，前缀稳定〕 + `panel/tool-call` 反向调工具三级 + 示例 `checklist` 面板；isolated iframe 桥与非 run 调用落账为后续子步）。
 > 读者：动 `ac-durable-interaction` 核、`ac-ask-questions` 回投链、`ac-panel` 行、会话 dock 卡与工具卡（`ac-client-ui-conversation` / `ac-client-ui-panel`）、`apps/shell/admin-frame.ts` 的人。
 
 ## 〇、一句话与边界
@@ -93,10 +93,10 @@
 | 工具 | `show_panel({ type, props })` → `open({ kind:'panel:<type>', payload: props })`；只渲染、数据来自前序工具（指引段写明「先取数再渲染」） |
 | 组件契约 | props `{ interaction, api }`；`api.reply(answer)` / `api.act(action)` / `api.callTool(name, args)` / `api.followUp(text)`——全部窄化到本 interaction id 与本会话键 |
 | 信任两档 | 第一方 / 已授权行 = 宿主内 Vue 组件（`isolated:false`）；第三方 = isolated iframe（cr-934 沙盒宿主）+ postMessage 窄化桥 |
-| 能力面回传 | 前端注册的 panel types 随该会话的 ws 订阅报给宿主：`conversationKey → { types, viewerCount, lastSeenAt }`（订阅即在场，短 TTL 容忍重连）；`show_panel` 的 `discover` 要求该会话键有在场观看者且报了该 type——在场只门控发现，不门控持久 |
+| 能力面回传 | 前端注册的 panel types 随该会话的 ws 订阅报给宿主：`conversationKey → { types, viewerCount, lastSeenAt }`（订阅即在场，短 TTL 容忍重连）；`show_panel` 的 `execute` 核该会话键是否报了该 type（cr-2126：`discover` 不读在场——在场是运行期瞬态，进工具面会导致前缀快照随壳重启漂移；不在场 = 返回错误降级指路 show_form）——在场只门控开卡，不门控持久 |
 | 反向调工具 | 三级（下表）；账本落 tool 行并打 `call.panelCall: true`（与 `runCodeSubcall` 同构的开放标记）；结果回组件，不进模型上下文 |
 | 入口 | 宿主 RPC `panel/tool-call`（活壳枚举 / 盘上定位拉起照 `interaction/reply`）→ 壳 admin op `panel-call` |
-| 实现（cr-2120） | 工具 `show_panel({ type, props, title?, actions?, writes? })`（type 归一小写 ≤32；props JSON 往返；actions → writes 含 act）；discover = 非 inbound ∧ 会话键有在场观看端，execute 核该 type 在场（不在场不开卡、指路 show_form）；`panel:*` 的 replied → relayReply 消费（answer JSON 原样回显）、acted → 不消费；壳 `panel-call` 归属核验（本壳不持该卡 → not-found，宿主换壳——伪造 id 不落首壳）；L3 黑名单硬编码于 admin-frame；在场 TTL 150s（ac-panel / wire-format 同值）；**未做**：第三方 isolated iframe 桥、非 run 面板调用落账本 tool 行（现有 `recordContext` 无 tool 行 API）、L3 黑名单一致性测试 |
+| 实现（cr-2120） | 工具 `show_panel({ type, props, title?, actions?, writes? })`（type 归一小写 ≤32；props JSON 往返；actions → writes 含 act）；discover = 非 inbound（cr-2126：不读在场，前缀稳定），execute 核该 type 在场（不在场不开卡、指路 show_form）；`panel:*` 的 replied → relayReply 消费（answer JSON 原样回显）、acted → 不消费；壳 `panel-call` 归属核验（本壳不持该卡 → not-found，宿主换壳——伪造 id 不落首壳）；L3 黑名单硬编码于 admin-frame；在场 TTL 150s（ac-panel / wire-format 同值）；**未做**：第三方 isolated iframe 桥、非 run 面板调用落账本 tool 行（现有 `recordContext` 无 tool 行 API）、L3 黑名单一致性测试 |
 
 反向调工具三级：
 
@@ -128,7 +128,7 @@
 | `packages/ac-client-ui-conversation/client/chat-core.ts` | pending 单列 + kind 路由 |
 | `packages/ac-client-ui-conversation/client/FormPanel.vue` | dock 卡（内置 entry `form`） |
 | `packages/ac-client-ui-panel/client/` | `tool-card:result-view#show_form` 固化卡；P3 `panel:view#checklist`（示例第一方面板：ChecklistPanel） |
-| `packages/ac-panel/src/presence.ts` | P3 在场登记表（`ctx.panelPresence`：会话键 → types/uses，TTL 150s）；`show_panel` 的 discover / execute 与 `panel-call` 的 uses 约束读它 |
+| `packages/ac-panel/src/presence.ts` | P3 在场登记表（`ctx.panelPresence`：会话键 → types/uses，TTL 150s）；`show_panel` 的 execute（cr-2126 起不含 discover）与 `panel-call` 的 uses 约束读它 |
 | `packages/ac-client-ui-conversation/client/panelViews.ts` | `panel:view` 席位解析面（declare public/elect；按 type 匹配贡献，`meta.def.{match,uses}`） |
 | `packages/ac-client-ui-conversation/client/PanelDock.vue` | 自定义面板 dock 卡（order 13）：有贡献渲染 `{ interaction, api }`；无贡献降级说明卡（可摘除性） |
 | `packages/ac-client-ui-conversation/client/panelPresence.ts` | 在场回报（激活即报 + 30s 重报；切会话同帧「旧键撤场 + 新键在场」；RPC 形 `panel/presence`） |

@@ -31,7 +31,7 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'panel',
   label: '交互式面板',
-  description: '交互式面板工具行（show_form 表单面板 kind=form 七字段 / 三态答案；show_panel 自定义组件面板 kind=panel:<type>，按会话在场发现）',
+  description: '交互式面板工具行（show_form 表单面板 kind=form 七字段 / 三态答案；show_panel 自定义组件面板 kind=panel:<type>，调用期判在场）',
 };
 
 export const inject = ['tools', 'durableInteraction', 'agentLoop'];
@@ -516,19 +516,15 @@ export function apply(ctx: Context) {
     },
   });
 
-  // ---- show_panel：P3 自定义组件面板——只渲染（数据来自前序工具）；可见性 = 会话在场 ----
+  // ---- show_panel：P3 自定义组件面板——只渲染（数据来自前序工具）；在场门控在 execute ----
   ctx.tools.register({
     name: 'show_panel',
     requiresInteraction: true, // 交互轴：self 会话（机制 run）自动排除（formDeniedBy 单源）
-    // inbound 会话不可见（同 show_form）；且该会话键须有在场观看端——前端行注册的
-    // panel types 经宿主 admin 帧进登记表（./presence.ts）。discover 看不到参数，
-    // 只判「有人在线且有面板能力」，具体 type 由 execute 核。在场只门控发现，
-    // 不门控持久（I1）。
-    discover: (face) => {
-      if (face.sessionOrigin === 'inbound') return false;
-      const key = face.conversationId ?? face.agentId;
-      return key !== undefined && presence()?.present(String(key)) === true;
-    },
+    // cr-2126：discover 只判会话身份（inbound 不可见，同 show_form），不再读在场
+    // 登记表——在场是运行期瞬态（壳重启后内存表为空 / 前端 30s 心跳 / TTL 过期），
+    // 读进 discover 会让工具面随壳重启抖动 → 前缀快照漂移 → KV cache 整段失效。
+    // 在场判断下移到 execute：该 type 无观看端时返回错误降级（指路 show_form）。
+    discover: (face) => face.sessionOrigin !== 'inbound',
     description: '向用户展示一张自定义组件面板（type 须是前端已注册的面板类型，如域行提供的图表 / 看板；props 只负责渲染，数据先用其他工具取好再传入）。只渲染、不等数据：面板组件可反向调工具（结果只回组件，不进你的上下文）；需要模型级动作（写文件 / 命令 / 派子 Agent）时由组件发 followUp，你自己调工具走正常门。用户提交时自动唤起新 run 继续（run 仍在跑则在下一步注入结果）。当前会话无观看端（无人在线 / 前端未注册该 type）时不可用——改用 show_form / ask_questions。IM 通道会话不可用。',
     parameters: {
       type: 'object',
@@ -565,8 +561,9 @@ export function apply(ctx: Context) {
         return { ok: false, error: '缺少会话上下文（show_panel 需要会话归属键）' };
       }
       const key = String(conversationId);
-      // 在场核到具体 type：discover 看不到参数，这里是唯一能判「该 type 有人能渲染」的点——
-      // 不在场不开卡（开了也没人渲染，等人永无应答）
+      // 在场核到具体 type（cr-2126：discover 不再读在场——瞬态不进工具面）：这里是
+      // 唯一能判「该 type 有人能渲染」的点——不在场不开卡（开了也没人渲染，等人永无应答），
+      // 以错误结果降级（模型可改走 show_form / ask_questions）
       if (presence()?.lookup(key, type) === undefined) {
         return { ok: false, error: `面板类型 ${type} 在当前会话无观看端（前端未注册该 type 或无人在线）——改用 show_form / ask_questions` };
       }

@@ -227,7 +227,7 @@ export const conversationClientPlugin = clientPlugin({
     await ctx.plugin(ConversationService);
     // 面板在场回报（cr-2120 P3）：活跃分区 → 会话键（single = sid / 直答 = 对桶
     // 键），types = panel:view 账本；激活期间周期重报、切走 / 账本清空发空 types
-    // 撤场。随本行 fiber 回收（effect 返回停表函数）；宿主 show_panel 的 discover
+    // 撤场。随本行 fiber 回收（effect 返回停表函数）；宿主 show_panel 的 execute
     // 据此对无观看者的会话关门
     // sessions 由本 apply 内的 ConversationService 提供——插件自身不 inject 自己
     // 提供的服务（会死等），活跃分区经 ctx.get 取用（use-time 软取，与 groups /

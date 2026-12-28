@@ -7,7 +7,7 @@
 // 选举（同命中高 priority 胜），未命中回落降级说明卡。与 inject-card:view /
 // tool-card:result-view 同构：entries() 轴由宿主解析面选举、SlotOutlet 恒空。
 // 在场回报（panel/presence）的 types 也从本账本派生：注册即在场——域行卸载
-// → types 收缩 → 宿主 show_panel 的 discover 对该 type 关门（可摘除性保持）。
+// → types 收缩 → 宿主 show_panel 的 execute 对该 type 关（可摘除性保持）。
 // ============================================================
 import { ref, type Component } from 'vue';
 import { clientRuntime } from 'ac-client-runtime';

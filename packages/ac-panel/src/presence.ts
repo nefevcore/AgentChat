@@ -5,11 +5,11 @@
 // 只在该会话确有能渲染它的观看端时才有意义。前端注册的 panel types 随该会话
 // 的 ws 订阅报给宿主，宿主经 admin 帧 panel-presence 广播到**全部活壳**，壳按
 // 会话键（conversationId ?? agentId，与 ToolCall 同口径）存登记表：
-//   · show_panel 的 discover 读「该会话键有在场观看端」（discover 看不到参数，
-//     不要求具体 type）；execute 再核该 type 是否在场（不在场 = 不开卡，错误
-//     指路 show_form / ask_questions）。
+//   · show_panel 的 execute 读该 type 是否在场（不在场 = 不开卡，错误指路
+//     show_form / ask_questions）——cr-2126 起 discover 不读在场（瞬态运行期
+//     状态不进工具面/前缀快照）。
 //   · panel-call 读该 type 登记的 uses（反向调工具的 L1 白名单）。
-// 在场只门控发现，不门控持久：开卡后观看端掉线，记录照常等人（I1）。
+// 在场只门控开卡，不门控持久：开卡后观看端掉线，记录照常等人（I1）。
 // TTL 缺省 150s（与 ac-wire-format PANEL_PRESENCE_TTL_MS 同值——宿主帧每拍覆盖，此处
 // 只是帧未带 ttlMs 时的兜底；两处须同改）——订阅即在场，短 TTL 容忍重连；过期即
 // 不在场（宿主周期重报）。
@@ -64,7 +64,7 @@ function normalizeUses(v: unknown): string[] | undefined {
 
 /**
  * ctx.panelPresence：壳内登记表（cordis Service——admin 帧经 ctx 取；行卸载即
- * 整表消失 = 无人在线，show_panel 随之不可发现）。实例态而非模块级单例：
+ * 整表消失 = 无人在线，show_panel 调用即拒）。实例态而非模块级单例：
  * 测试里多个 Context 互不串台。
  */
 export class PanelPresenceService extends Service {
@@ -109,7 +109,7 @@ export class PanelPresenceService extends Service {
     return e;
   }
 
-  /** 会话键是否有在场观看端（任何类型）——discover 用 */
+  /** 会话键是否有在场观看端（任何类型）——诊断用（show_panel 的 execute 走 lookup 按 type 核） */
   present(key: string): boolean {
     return this.entryOf(key) !== undefined;
   }
@@ -127,7 +127,7 @@ export class PanelPresenceService extends Service {
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 面板在场登记表（ac-panel 行提供）：admin panel-presence 写、show_panel discover / execute 与 panel-call uses 约束读 */
+    /** 面板在场登记表（ac-panel 行提供）：admin panel-presence 写、show_panel execute 与 panel-call uses 约束读 */
     panelPresence: PanelPresenceService;
   }
 }

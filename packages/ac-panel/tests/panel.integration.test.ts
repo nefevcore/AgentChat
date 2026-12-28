@@ -307,7 +307,7 @@ describe('多轮（cr-2119）：actions / writes + act 回投（不消费）+ up
   });
 });
 
-describe('P3 show_panel（cr-2120）：在场门控发现 / 开卡 / 回投', () => {
+describe('P3 show_panel（cr-2120）：在场门控调用 / 开卡 / 回投', () => {
   const presence = (ctx: Context) => ctx.get('panelPresence', false) as PanelPresenceService;
 
   it('type 归一（小写）；非词表 / 超长 → 错误不开卡；props 缺省 {}、JSON 往返、非对象拒；kind panel:<type>', async () => {
@@ -331,27 +331,36 @@ describe('P3 show_panel（cr-2120）：在场门控发现 / 开卡 / 回投', ()
     expect(ctx.durableInteraction.listOpen({ key: 'p3' })).toHaveLength(1);
   });
 
-  it('在场门控：无观看端 → discover 不可见 + execute 拒（指路 show_form）；报了别的 type discover 仍可见但 execute 拒；离场 / TTL 过期即不在场', async () => {
+  it('在场门控在 execute（cr-2126）：discover 不读在场（非 inbound 恒可见）；无观看端 / 未报该 type → execute 拒（指路 show_form）；离场 / TTL 过期即不在场', async () => {
     const ctx = await boot();
     const def = ctx.tools.get('show_panel')!;
     expect(def.requiresInteraction).toBe(true);
-    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(false); // 无人在线
-    presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [{ type: 'other' }] });
-    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(true); // 在场只判「有人在线且有面板能力」
+    // 无人在线也可见：在场是运行期瞬态，不进 discover（前缀稳定）；只判会话身份
+    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(true);
     expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3', sessionOrigin: 'inbound' })).toBe(false);
+    const none = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-p3' });
+    expect(none.ok).toBe(false);
+    expect(none.error).toContain('面板类型 chart 在当前会话无观看端');
+    expect(none.error).toContain('show_form / ask_questions');
+    expect(ctx.durableInteraction.listOpen({ key: 'c-p3' })).toHaveLength(0);
+    // 在场但没报该 type → execute 仍拒（discover 不判 type）
+    presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [{ type: 'other' }] });
+    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(true);
     const r = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-p3' });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('面板类型 chart 在当前会话无观看端');
-    expect(r.error).toContain('show_form / ask_questions');
     expect(ctx.durableInteraction.listOpen({ key: 'c-p3' })).toHaveLength(0);
     // 离场（types 空）与 TTL 过期两路都不在场
     presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [] });
-    expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(false);
+    expect(presence(ctx).lookup('c-p3', 'other')).toBeUndefined();
     presence(ctx).apply({ agentId: 'a', conversationId: 'c-ttl', types: [{ type: 'chart' }], ttlMs: 15 });
     expect(presence(ctx).lookup('c-ttl', 'chart')).toEqual({ type: 'chart' });
     await new Promise((res) => setTimeout(res, 25));
     expect(presence(ctx).present('c-ttl')).toBe(false);
     expect(presence(ctx).lookup('c-ttl', 'chart')).toBeUndefined();
+    const ttl = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-ttl' });
+    expect(ttl.ok).toBe(false);
+    expect(ttl.error).toContain('无观看端');
     // 缺会话上下文
     const noc = await exec(ctx, { name: 'show_panel', args: { type: 'chart' } });
     expect(noc.ok).toBe(false);

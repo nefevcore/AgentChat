@@ -2,7 +2,8 @@
 // ac-client-ui-conversation/client/panelPresence.ts —— 面板在场回报
 //（cr-2120 P3：能力面按会话在场回传，interactive-panel §3.5）
 //
-// 宿主 show_panel 的 discover 只对「有人看且报了该 type」的会话键放行；在场
+// 宿主 show_panel 的 execute 只对「有人看且报了该 type」的会话键开卡（cr-2126：
+// discover 不读在场——瞬态不进工具面）；在场
 // = 本端正在看该会话（活跃分区）+ 该 type 有渲染贡献（panel:view 账本）。
 // 规则：激活期间每 30s 重报（宿主侧短 TTL 容忍重连）；切走 / 贡献消失时发
 // 一次空 types 让宿主立刻撤场（不等 TTL）并停表；重连（onOpen）即重报。
