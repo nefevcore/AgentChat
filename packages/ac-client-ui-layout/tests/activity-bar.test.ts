@@ -108,6 +108,40 @@ describe('activityBarActions 解析（活动栏插件动作位）', () => {
     }
   });
 
+  it('激活态动作与主面板入口互斥：安全求值 + 点击先收起激活动作（同面板可见不触发同页收起）', async () => {
+    const { isActivityBarActionActive, dispatchPrimaryPanelClick } = await import('../client/activityBarActions.ts');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const boom = { id: 'boom', label: 'B', icon: 'i', onClick: () => {}, active: () => { throw new Error('boom'); } };
+      expect(isActivityBarActionActive({ id: 'x', label: 'X', icon: 'i', onClick: () => {} })).toBe(false);
+      expect(isActivityBarActionActive(boom)).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const closed: string[] = [];
+      const opened: string[] = [];
+      const action = { id: 'm', label: 'M', icon: 'i', onClick: () => { closed.push('close'); }, active: () => true };
+      const idle = { ...action, active: () => false };
+      const run = (a: { onClick: () => void }) => a.onClick();
+      const open = (p: string) => { opened.push(p); };
+      // 无激活动作：照常走 openPrimaryPanel（同面板也走原收起语义）
+      dispatchPrimaryPanelClick('sessions', { primaryPanel: 'sessions', primaryVisible: true, actions: [idle] }, run, open);
+      expect(closed).toEqual([]);
+      expect(opened).toEqual(['sessions']);
+      // 激活动作 + 同面板可见：只收起动作，不再触发同页收起
+      dispatchPrimaryPanelClick('sessions', { primaryPanel: 'sessions', primaryVisible: true, actions: [action] }, run, open);
+      expect(closed).toEqual(['close']);
+      expect(opened).toEqual(['sessions']);
+      // 激活动作 + 切面板：收起动作后切换
+      dispatchPrimaryPanelClick('agents', { primaryPanel: 'sessions', primaryVisible: true, actions: [action] }, run, open);
+      expect(closed).toEqual(['close', 'close']);
+      expect(opened).toEqual(['sessions', 'agents']);
+      // 激活动作 + 同面板但主栏隐藏：收起动作后走 openPrimaryPanel 重新展开
+      dispatchPrimaryPanelClick('sessions', { primaryPanel: 'sessions', primaryVisible: false, actions: [action] }, run, open);
+      expect(opened).toEqual(['sessions', 'agents', 'sessions']);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('面板入口策略执行器：各轮串行——在途轮次落定前下一轮不落（切换面板时迟到的落点不越过后来者）', async () => {
     const { createPanelEntryRunner } = await import('../client/activityBarActions.ts');
     const run = createPanelEntryRunner({ primaryEnteredPanel: '', exitOverlays: () => {} }, () => Promise.resolve());

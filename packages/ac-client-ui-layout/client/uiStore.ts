@@ -146,6 +146,11 @@ export const useUiStore = defineStore('ui', () => {
    *  收主区覆盖层 + 落点）与同面板重挂载（主栏收起再展开 / 域行重装——只重跑落点，
    *  修复刷新挤掉前缀外会话后的空态，不动用户打开的覆盖层）；不持久化（开页 = 首进） */
   const primaryEnteredPanel = ref('');
+  /** 显式导航序号：每次显式主区导航（openPrimaryPanel 任意调用 / openTrackingView /
+   *  openPairView / openSubagentView）递增——行自持主区覆盖层（如 monitor）watch 它
+   *  让位，壳零域知识。exitOverlays 不递增（它由覆盖层自身/入口策略调用，避免「开
+   *  新覆盖层先收旧覆盖层」反过来误杀新生）。 */
+  const navSeq = ref(0);
   // ── 主区「运行矩阵」视图（大画布）：由清单面板入口打开；选中 Agent/群/会话时让位回聊天 ──
   const trackingViewVisible = ref(false);
   // ── 主区「Agent 会话对」只读视角（pair）：矩阵格子/面板运行中行点击进入，
@@ -227,6 +232,7 @@ export const useUiStore = defineStore('ui', () => {
    *  主区不在此处动：面板带入口策略（meta.enter）时由 PrimarySidebarHost 随 domainPanel
    *  换条目执行落点，壳零域知识 */
   function openPrimaryPanel(panel: ListPanelId) {
+    navSeq.value++;
     if (primaryPanel.value === panel) {
       togglePrimary();
       return;
@@ -244,6 +250,7 @@ export const useUiStore = defineStore('ui', () => {
    *  主区宽度）。显式导航互斥：进矩阵清 pair/subagent 视角（会话态与
    *  矩阵态不叠——视角由进入路径拥有，非当选即静默） */
   function openTrackingView() {
+    navSeq.value++;
     pairView.value = null;
     subagentView.value = null;
     trackingViewVisible.value = true;
@@ -274,6 +281,7 @@ export const useUiStore = defineStore('ui', () => {
    *  不做「返回回矩阵」联动。opts = 下钻展示上下文
    *  （群成员下钻：label 群名 + members 成员清单）；真实 agent 对不传。 */
   function openPairView(a: string, b: string, opts?: { label?: string; members?: string[] }) {
+    navSeq.value++;
     subagentView.value = null; // 反向互斥（subagent 视角让位给 pair）
     trackingViewVisible.value = false; // 进会话收矩阵（显式导航互斥）
     pairView.value = { a, b, ...(opts ?? {}) };
@@ -284,6 +292,7 @@ export const useUiStore = defineStore('ui', () => {
    *  与 pairView 互斥；显式导航互斥同 pair——进会话收矩阵（无返回联动）。
    *  关闭即回到先前选中上下文（选中三元组未变）。 */
   function openSubagentView(subId: string, name?: string, parentId?: string) {
+    navSeq.value++;
     pairView.value = null;
     trackingViewVisible.value = false;
     subagentView.value = { subId, ...(name ? { name } : {}), ...(parentId ? { parentId } : {}) };
@@ -504,7 +513,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     // 面板
-    primaryVisible, primaryWidth, primaryPanel, primaryEnteredPanel,
+    primaryVisible, primaryWidth, primaryPanel, primaryEnteredPanel, navSeq,
     narrow: narrowRef, mobileMainOpen, pushMainIfNarrow, closeMobileMain,
     trackingViewVisible, pairView, subagentView,
     auxVisible, auxWidth, auxPanel, auxPaneStyle, openAuxPanel, closeAux,

@@ -104,9 +104,10 @@ interface MonitorItem {
 |---|---|---|
 | 左活动栏入口 | `activity-bar:plugin-actions` 数据席条目（id `monitor`，order 20） | 按钮点击 = `toggleMonitorView()`；current active 高亮（`meta.def.active`，壳安全求值）；移动端经 `MobileMoreSheet` 同一数据席可达 |
 | 主区展示 | `main` 席位 keyed 选举条目 `monitor`（order 30，先于 tracking 50 / chat 100） | `active()` 读本行模块级 `monitorVisible`；volatile（离开即卸载，轮询随卸载停） |
-| 让位协议 | 本行自有 `watch`：选中 Agent / 群 / 独立会话（激活 id 非空变化）→ 关监控回会话 | 与 runview 让位同款；进入监控时 `ui.exitOverlays()` 收矩阵 / pair / subagent |
+| 与顶栏三主入口互斥 | 顶栏 Agent 列表 / 会话列表 / 前台 | 监控开启时顶栏入口高亮让位（活动栏同一时刻只有一项选中）；点任一顶栏入口自动调监控动作 `onClick` 收起监控——同面板且主栏可见时不再走 `openPrimaryPanel` 的同页收起分支（监控退出同时保留主栏），面板不同则正常切面板并落该面板入口策略 |
+| 让位协议 | 本行自有 `watch`：① 选中 Agent / 群 / 独立会话（激活 id 非空变化）→ 关监控回会话；② `ui.navSeq` 显式导航（主面板入口任意点击 / 打开矩阵 / pair / subagent）→ 关监控（兜底移动端 tab 与编程入口） | 与 runview 让位同款；进入监控时 `ui.exitOverlays()` 收矩阵 / pair / subagent（`exitOverlays` 不递增 `navSeq`，不误关自身） |
 
-活动栏插件动作的 `active` 字段是 layout 席位的通用扩展（`ActivityBarActionDef.active?: () => boolean`），壳零域知识、安全求值（抛错 = 不激活）。
+活动栏插件动作的 `active` 字段是 layout 席位的通用扩展（`ActivityBarActionDef.active?: () => boolean`），壳零域知识、安全求值（抛错 = 不激活）。顶栏入口互斥实现住 layout `ActivityBar`（`activityBarActions.isActivityBarActionActive` / `dispatchPrimaryPanelClick`）：激活态插件动作视为占用主区视图，壳只读 `active()` 契约，不认监控域词汇。
 
 ### 3.2 展示布局（主区全宽视图）
 
@@ -126,7 +127,7 @@ interface MonitorItem {
 | `apps/shell/boot.ts` | `ControlFrame`：probe 帧扩展（identity + capRestart + 可选 detail）与 `restart` 帧（`requestRestart` → exit 42 安全重启链） |
 | `apps/host/boot.ts` + `ac-host-webui/{host-web,web-api}.ts` | `requestHostRestart` 钩子（`onRestartRequest('')`）透传到 `FaceOpsDeps` —— 面板 host 重启走既有 graceful exit 42 链路 |
 | `packages/ac-client-ui-monitor/` | 前端行：`client/index.ts`（席位注册 + 让位 watch）、`client/monitorState.ts`（模块级开关）、`client/monitorApi.ts`（契约镜像 + 格式化纯函数）、`client/MonitorView.vue`、`client/Sparkline.vue` |
-| `packages/ac-client-ui-layout/client/{activityBarActions.ts,ActivityBar.vue}` | 活动栏动作 `active` 通用高亮 |
+| `packages/ac-client-ui-layout/client/{activityBarActions.ts,ActivityBar.vue,uiStore.ts}` | 活动栏动作 `active` 通用高亮；激活态动作与顶栏三主入口互斥（`dispatchPrimaryPanelClick`）；`uiStore.navSeq` 显式导航序号（行自持覆盖层让位轴） |
 | `apps/catalog/profile/webui.yml` | `gen-webui-base` 从 `ac.faces.web` 生成的 webui 基座（自动升戳） |
 
 ## 四、扩展点

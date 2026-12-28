@@ -91,6 +91,23 @@ describe('主区导航 · 显式互斥（单点开关语义）', () => {
     expect(ui.subagentView).toBeNull();
   });
 
+  it('navSeq：显式导航递增（主面板点击含同页收起 / 矩阵 / pair / subagent）；exitOverlays 不递增', () => {
+    const ui = useUiStore();
+    expect(ui.navSeq).toBe(0);
+    ui.openPrimaryPanel('agents');
+    expect(ui.navSeq).toBe(1);
+    ui.openPrimaryPanel('agents'); // 同面板点击 = 收起（仍是显式导航意图）
+    expect(ui.navSeq).toBe(2);
+    ui.openTrackingView();
+    expect(ui.navSeq).toBe(3);
+    ui.openPairView('a', 'b');
+    expect(ui.navSeq).toBe(4);
+    ui.openSubagentView('s1');
+    expect(ui.navSeq).toBe(5);
+    ui.exitOverlays(); // 覆盖层自收口不递增（开监控先收旧覆盖层不误杀新生）
+    expect(ui.navSeq).toBe(5);
+  });
+
   it('openPairView 携下钻上下文：opts 原样落 pairView；真实 agent 对不传 = 无 members', () => {
     const ui = useUiStore();
     ui.openPairView('g-x', 'alice', { label: '测试群', members: ['alice', 'bob'] });

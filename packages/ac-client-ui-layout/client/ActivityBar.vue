@@ -5,7 +5,10 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { Avatar, Icon } from '@agentchat/webui-kit';
-import { useActivityBarActions, usePrimaryPanelBadges, type ActivityBarActionDef } from './activityBarActions.ts';
+import {
+  useActivityBarActions, usePrimaryPanelBadges, isActivityBarActionActive, dispatchPrimaryPanelClick,
+  type ActivityBarActionDef,
+} from './activityBarActions.ts';
 import type { ListPanelId } from './uiStore.ts';
 import { createBackupRunner, checkUpdateOnce } from './systemActions.ts';
 
@@ -16,7 +19,7 @@ const emit = defineEmits<{
   (e: 'showVersion'): void;
 }>();
 
-defineProps<{
+const props = defineProps<{
   primaryVisible: boolean;
   /** 列表槽位当前页面（活动栏高亮用） */
   primaryPanel: ListPanelId;
@@ -35,6 +38,8 @@ const currentAgentName = computed(() => roster?.getAgentName(VIEWER_ID.value) ||
 const sortedActivityBarActions = useActivityBarActions(clientCtx);
 // 主面板徽章（primary-sidebar:domain 贡献 meta.badge 供数；壳零域知识）
 const primaryBadges = usePrimaryPanelBadges(clientCtx);
+// 激活态插件视图动作（active() 安全求值；与顶栏三主入口互斥——入口高亮让位）
+const hasActivePluginAction = computed(() => sortedActivityBarActions.value.some(isActivityBarActionActive));
 
 // activity-bar:more-menu 贡献面（数据席位——两项硬编码之后按 order 升序追加）
 const moreMenuItems = computed(() => {
@@ -93,15 +98,14 @@ function runActivityBarAction(action: ActivityBarActionDef) {
   }
 }
 
-/** 动作激活态安全求值（抛错 = 非激活，不击穿活动栏） */
-function isActionActive(action: ActivityBarActionDef): boolean {
-  if (typeof action.active !== 'function') return false;
-  try {
-    return action.active() === true;
-  } catch (err) {
-    console.warn(`[ui-ext] 活动栏动作 "${action.id}" 的 active() 抛错——按非激活处理`, err);
-    return false;
-  }
+/** 顶栏主面板入口点击：先收起激活的插件视图动作（互斥），再按需落主面板入口 */
+function onPrimaryPanelClick(panel: ListPanelId) {
+  dispatchPrimaryPanelClick(
+    panel,
+    { primaryPanel: props.primaryPanel, primaryVisible: props.primaryVisible, actions: sortedActivityBarActions.value },
+    runActivityBarAction,
+    (p) => emit('openPrimaryPanel', p),
+  );
 }
 
 onMounted(async () => {
@@ -121,14 +125,14 @@ onUnmounted(() => {
 
     <!-- Agent 列表（活动栏第一位：Agent + 群组名册）；徽章 = 名册行口径未读聚合
          （direct 私信 + 群聊；single 会话时名册不可见，Agent 私信仍经此按钮提示） -->
-    <button class="activity-bar-btn" :class="{ active: primaryVisible && primaryPanel === 'agents' }" aria-label="Agent 列表" title="Agent 列表" @click="emit('openPrimaryPanel', 'agents')">
+    <button class="activity-bar-btn" :class="{ active: !hasActivePluginAction && primaryVisible && primaryPanel === 'agents' }" aria-label="Agent 列表" title="Agent 列表" @click="onPrimaryPanelClick('agents')">
       <Icon name="users" :size="22" />
       <span v-if="unread && unread.agentsTotal() > 0" class="activity-badge">{{ unread.agentsTotal() > 99 ? '99+' : unread.agentsTotal() }}</span>
     </button>
 
     <!-- 会话列表（独立会话页，与 Agent 列表同级）；徽章 = single 分区未读聚合
          （single 无名册行，SessionList 是其归属面板——本按钮为唯一未读提示位） -->
-    <button class="activity-bar-btn" :class="{ active: primaryVisible && primaryPanel === 'sessions' }" aria-label="会话列表" title="会话列表" @click="emit('openPrimaryPanel', 'sessions')">
+    <button class="activity-bar-btn" :class="{ active: !hasActivePluginAction && primaryVisible && primaryPanel === 'sessions' }" aria-label="会话列表" title="会话列表" @click="onPrimaryPanelClick('sessions')">
       <Icon name="message-circle" :size="22" />
       <span v-if="unread && unread.sessionsTotal() > 0" class="activity-badge">{{ unread.sessionsTotal() > 99 ? '99+' : unread.sessionsTotal() }}</span>
     </button>
@@ -136,7 +140,7 @@ onUnmounted(() => {
     <!-- 前台（reception）：通道 → 判定会话 + 票叶树（ui-tickets 行经
          primary-sidebar:domain 贡献面板，壳零域知识）；徽章 = 域面板 meta.badge
          （等人中票数——与 aux rail.badge 同契约，壳安全求值） -->
-    <button class="activity-bar-btn" :class="{ active: primaryVisible && primaryPanel === 'reception' }" aria-label="前台" title="前台 · 任务（等人置顶）" @click="emit('openPrimaryPanel', 'reception')">
+    <button class="activity-bar-btn" :class="{ active: !hasActivePluginAction && primaryVisible && primaryPanel === 'reception' }" aria-label="前台" title="前台 · 任务（等人置顶）" @click="onPrimaryPanelClick('reception')">
       <Icon name="bell" :size="22" />
       <span v-if="primaryBadges.reception" class="activity-badge">{{ primaryBadges.reception }}</span>
     </button>
@@ -157,7 +161,7 @@ onUnmounted(() => {
     <!-- 活动栏插件动作（activity-bar:plugin-actions 数据席）：宿主决定位置（底部），插件只填空 -->
     <button
       v-for="action in sortedActivityBarActions" :key="action.id"
-      class="activity-bar-btn" :class="{ active: isActionActive(action) }" :aria-label="action.label" :title="action.label" @click="runActivityBarAction(action)"
+      class="activity-bar-btn" :class="{ active: isActivityBarActionActive(action) }" :aria-label="action.label" :title="action.label" @click="runActivityBarAction(action)"
     >
       <Icon :name="action.icon" :size="22" />
     </button>

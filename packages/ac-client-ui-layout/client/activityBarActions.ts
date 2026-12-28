@@ -10,6 +10,7 @@
 import { computed, type ComputedRef } from 'vue';
 import type { ClientContext } from 'ac-client-runtime';
 import { badgeTextOf } from './auxSidebarViews.ts';
+import type { ListPanelId } from './uiStore.ts';
 
 /** 活动栏动作 def（label/icon/onClick/order 形状） */
 export interface ActivityBarActionDef {
@@ -18,8 +19,38 @@ export interface ActivityBarActionDef {
   icon: string;
   order?: number;
   onClick: () => void;
-  /** 当前是否处于激活态（主区视图开关型动作高亮；壳安全求值：抛错 = 非激活） */
+  /** 当前是否处于激活态（主区视图开关型动作高亮；壳安全求值：抛错 = 非激活）。
+   *  激活态动作与顶栏三个主面板入口互斥：顶栏入口高亮让位给激活动作；
+   *  点顶栏入口时壳先调激活动作 onClick 收起（同面板且主栏可见不再触发同页收起）。 */
   active?: () => boolean;
+}
+
+/** 活动栏动作激活态安全求值（抛错 = 非激活，不击穿活动栏） */
+export function isActivityBarActionActive(action: ActivityBarActionDef): boolean {
+  if (typeof action.active !== 'function') return false;
+  try {
+    return action.active() === true;
+  } catch (err) {
+    console.warn(`[ui-ext] 活动栏动作 "${action.id}" 的 active() 抛错——按非激活处理`, err);
+    return false;
+  }
+}
+
+/** 顶栏主面板入口点击委派（三个主面板按钮与激活动作互斥）：
+ *  - 有激活态插件视图动作：先经其 onClick 收起（开关型动作的 onClick 即切换）；
+ *  - 目标主面板已是当前可见面板：视为「回到该入口」，不再走 openPrimaryPanel 的
+ *    同页收起分支（否则监控退出 + 主栏被收起两件事同时发生）；
+ *  - 其余情况交给 openPrimaryPanel（切换面板 / 展开主栏）。 */
+export function dispatchPrimaryPanelClick(
+  panel: ListPanelId,
+  state: { primaryPanel: string; primaryVisible: boolean; actions: ReadonlyArray<ActivityBarActionDef> },
+  runAction: (action: ActivityBarActionDef) => void,
+  openPrimaryPanel: (panel: ListPanelId) => void,
+): void {
+  const active = state.actions.filter(isActivityBarActionActive);
+  for (const action of active) runAction(action);
+  if (active.length > 0 && panel === state.primaryPanel && state.primaryVisible) return;
+  openPrimaryPanel(panel);
 }
 
 /** 席位键（与 webui bridge 注册面同词汇） */

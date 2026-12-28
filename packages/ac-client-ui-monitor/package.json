@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "ac-extension-core": "workspace:*",
+    "pinia": "^2.1.7",
     "vitest": "^4.1.10"
   },
   "keywords": [

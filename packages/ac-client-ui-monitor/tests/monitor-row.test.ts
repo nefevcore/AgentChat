@@ -58,6 +58,45 @@ describe('client 席位注册（活动栏入口 + 主区视图）', () => {
   });
 });
 
+describe('监控视图与主区显式导航互斥（让位）', () => {
+  it('主面板入口 / 矩阵 / pair / subagent 导航（ui.navSeq 递增）→ 关监控；开监控自身不收', async () => {
+    const { createPinia, setActivePinia } = await import('pinia');
+    const { useUiStore } = await import('ac-client-ui-layout/client/api');
+    setActivePinia(createPinia());
+    const ctx = await createClient();
+    ctx.slots.declare({ key: 'activity-bar:plugin-actions', kind: 'list', data: true });
+    ctx.slots.declare({ key: 'main', kind: 'list', elect: true });
+    const plug = ctx.plugin as unknown as (p: unknown, c?: unknown) => Promise<unknown>;
+    await plug(monitorClientPlugin, undefined);
+    const ui = useUiStore();
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    openMonitorView(); // 内部 exitOverlays 不递增 navSeq——不误关自己
+    expect(monitorVisible.value).toBe(true);
+    await settle();
+    expect(monitorVisible.value).toBe(true);
+
+    ui.openPrimaryPanel('agents');
+    await settle();
+    expect(monitorVisible.value).toBe(false);
+
+    openMonitorView();
+    ui.openTrackingView();
+    await settle();
+    expect(monitorVisible.value).toBe(false);
+
+    openMonitorView();
+    ui.openPairView('a', 'b');
+    await settle();
+    expect(monitorVisible.value).toBe(false);
+
+    openMonitorView();
+    ui.openSubagentView('s1');
+    await settle();
+    expect(monitorVisible.value).toBe(false);
+  });
+});
+
 describe('monitorState 开关', () => {
   it('open / close / toggle 幂等可逆（pinia 未装配不抛）', () => {
     expect(monitorVisible.value).toBe(false);

@@ -5,13 +5,14 @@
 //   · activity-bar:plugin-actions（左活动栏入口，id 'monitor'）——点击开关主区监控视图；
 //   · main（主区视图，id 'monitor'，order 30——先于 tracking 50 / chat 100）——
 //     active 谓词读本行模块级 monitorVisible；volatile（离开即卸载，轮询随卸载停）；
-//   · 让位兜底 watch：选中 Agent / 群 / 独立会话 → 关监控回会话（与 runview 同款）。
+//   · 让位兜底 watch：选中 Agent / 群 / 独立会话 → 关监控回会话（与 runview 同款）；
+//     ui.navSeq 显式导航（主面板入口任意点击 / 矩阵 / pair / subagent）→ 关监控（互斥）。
 // 数据：monitor/snapshot 宿主 RPC（ac-host-webui monitor-face）。
 // ============================================================
 import { clientPlugin, clientRuntime, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent, watch } from 'vue';
-import type { MainViewDef } from 'ac-client-ui-layout/client/api';
-import { monitorVisible, toggleMonitorView } from './monitorState.ts';
+import { useUiStore, type MainViewDef } from 'ac-client-ui-layout/client/api';
+import { closeMonitorView, monitorVisible, toggleMonitorView } from './monitorState.ts';
 
 // 主区监控视图（异步——node 环境消费本模块不求值 .vue 视图链）
 const MonitorViewAsync = defineAsyncComponent(() => import('./MonitorView.vue'));
@@ -78,6 +79,26 @@ export const monitorClientPlugin = clientPlugin({
         (cur, prev) => {
           const selected = cur.some((v, i) => v && v !== prev[i]);
           if (selected) monitorVisible.value = false;
+        },
+      );
+      return () => stop();
+    });
+
+    // 显式导航让位（owning 行自理，壳零域知识）：顶栏主面板入口（含同面板点击）、
+    // 矩阵 / pair / subagent 等显式导航递增 ui.navSeq → 关监控回对应主区。
+    // 顶栏活动栏点击在 ActivityBar 侧已先行收起激活动作（同面板不收起主栏），
+    // 此处兜底移动端 tab / 编程入口。
+    ctx.effect(() => {
+      const stop = watch(
+        () => {
+          try {
+            return useUiStore().navSeq;
+          } catch {
+            return 0; // pinia 未装配（裸 boot 测试）——不建立让位依赖
+          }
+        },
+        () => {
+          if (monitorVisible.value) closeMonitorView();
         },
       );
       return () => stop();
