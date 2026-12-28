@@ -405,7 +405,7 @@ export function isVarsKeySafe(key: string): boolean {
  */
 export function parseVarsObject(input: unknown): { ok: true; vars: Record<string, string> } | { ok: false; error: string } {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
-    return { ok: false, error: `vars 参数须为 JSON 对象（键 = 常量名，值 = 字符串；不收字符串/数组/null）——收到 ${describeVarsKind(input)}` };
+    return { ok: false, error: `vars 参数须为 JSON 对象（键 = 常量名，值 = 字符串；不收字符串/数组/null）——收到 ${describeVarsKind(input)}；示例：{ "vars": { "page": "<p>hi</p>" } }` };
   }
   const vars: Record<string, string> = {};
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {

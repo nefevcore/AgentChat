@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T12:32:50.173Z",
+  "generatedAt": "2026-12-28T12:59:23.138Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2794,7 +2794,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "常量入参：JSON 对象，键 = 程序内常量名（单个标识符，不是保留字/全局名/tools/lib/vars），值 = 该常量的字符串（只收字符串；vars 对象本身也在作用域内，vars.title ≡ title；示例见系统提示「程序化纪律」段）"
+            "description": "常量入参：JSON 对象，键=程序内常量名，值=字符串；大段内容走这里（示例见「程序化纪律」段）"
           },
           "max_output_bytes": {
             "type": "number",
@@ -2806,6 +2806,7 @@
           "code"
         ]
       },
+      "summary": "以代码编排成批工具调用，降低 token 消耗：可擦除 TS 程序经 tools.<name>(args) 组合多步；大段内容走 vars 参数（见「程序化纪律」段）",
       "owner": "ac-run-code",
       "discover": false,
       "modeEntry": "tc-programmatic"

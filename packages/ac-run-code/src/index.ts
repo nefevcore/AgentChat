@@ -61,6 +61,9 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
     // 计时对自带墙钟的工具纯属冗余。调用方 signal（loop abort / 用户中止）
     // 经 timeoutMs:0 路径原样透传，不受影响。
     timeoutMs: 0,
+    // 模型面摘要：把「大段内容走 vars」提到调用点可见（cr-2132）——完整纪律仍住
+    // GUIDELINES_PTC 段；description 只留选型 + 指路。
+    summary: '以代码编排成批工具调用，降低 token 消耗：可擦除 TS 程序经 tools.<name>(args) 组合多步；大段内容走 vars 参数（见「程序化纪律」段）',
     // 描述只留选型 + 指路——书写纪律（并行/串行、return/console 出口、vars
     // 格式、lib 用法）住系统提示 GUIDELINES_PTC 段（模型面参数描述截首分句，长格式写在此处
     // 模型也看不到；全文面经 tools.help 本就重复一份）
@@ -71,7 +74,9 @@ export function apply(ctx: Context, options: RunCodeRowOptions = {}) {
       properties: {
         description: { type: 'string', description: '本次程序的一句话意图（做什么/要什么结论）——工具卡 Label 用；程序内不必重复书写' },
         code: { type: 'string', description: '可擦除 TS 程序体（类型标注可用；enum/命名空间/参数属性不可用；不允许 import）——tools.<name>(args) 调用工具，结论经 return 或 console.log 给出' },
-        vars: { type: 'object', additionalProperties: { type: 'string' }, description: '常量入参：JSON 对象，键 = 程序内常量名（单个标识符，不是保留字/全局名/tools/lib/vars），值 = 该常量的字符串（只收字符串；vars 对象本身也在作用域内，vars.title ≡ title；示例见系统提示「程序化纪律」段）' },
+        // cr-2132：模型面参数描述截首分句 ≤80 字——旧描述 125 字被截掉「值=字符串」与
+        // 「大段内容走 vars」指路；压缩到 80 字内保住调用点可见性，细节住 GUIDELINES_PTC。
+        vars: { type: 'object', additionalProperties: { type: 'string' }, description: '常量入参：JSON 对象，键=程序内常量名，值=字符串；大段内容走这里（示例见「程序化纪律」段）' },
         max_output_bytes: { type: 'number', minimum: 0, description: '输出字节上限（return 值与单条 console 条目共用口径；缺省 64KB；0 = 不限）' },
       },
       required: ['code'],

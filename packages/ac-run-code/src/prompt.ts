@@ -42,7 +42,8 @@ export const PTC_GUIDANCE = [
   "- 程序体是可擦除 TS（不做类型检查）：类型标注可省，直接写 r.output?.total，无需 as any；enum / 命名空间 / 类参数属性不可用；不允许 import。",
   "- 注释只写代码事实（为什么 / 非显然边界），用 // 或 /* */；# 不是 TS 注释符（# 开头会导致校验失败）；思考过程不写注释——结论经 return / console.log 回上下文。",
   "- 大段或含引号 / 反斜杠 / 反引号 / ${ 的内容一律走 vars 传入（代码里只写名字）——这些是擦除失败源（≥8k 字符的程序约 1/4 失败）；edit 的 new_string / write 的 content 同理；单行无特殊字符的短串可内联。",
-  "- vars 是 JSON 对象（名 → 字符串值）：键即程序内常量名（标识符、非保留字/全局名/tools/lib/vars）；值只收字符串，结构化数据在程序里 JSON.parse(文本) 或就地写字面量。程序里直接用该名或 vars[name]（只读）。",
+  "- vars 是 JSON 对象（run_code 的工具入参，名 → 字符串值），不是程序里声明的变量：键=程序内常量名（标识符、非保留字/全局名/tools/lib/vars），值只收字符串（按普通 JSON 字符串写，反斜杠/引号由传输层处理一次；结构化数据在程序里 JSON.parse(文本)）。示例：run_code({ code: \"...\", vars: { page: \"<p>hi</p>\" } })。",
+  "- 作用域 vars：运行时注入的只读对象，vars.<键> ≡ 裸名（也可 vars[name] 动态取值）；不要在程序里给 vars 赋值。",
   "- 临时库（lib）：lib.define('名', 函数或源码串) 注册（本程序起生效；源码串用具名 async function 或箭头函数，主体同步求值——调 tools 须 async；对象/数组等数据本体不能注册）。取用：lib.resolve('名') 或直调糖 lib.clip(...)；勿解构单名结果（得 undefined 是头号误用）；lib.resolve() 无参返回清单摘要。库函数须自包含（引用外部变量报 ReferenceError，define 返回值带 warning 即此）；容量 64KB / 32 条，只存小型工具函数，不存大数据。",
   "- 预算耗尽 / 中止 → interrupted 收束，已完成子调用如实计数——拆分程序或换策略续跑。",
 ].join('\n');

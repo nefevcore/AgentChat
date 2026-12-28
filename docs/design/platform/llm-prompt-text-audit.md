@@ -116,3 +116,22 @@
 
 修订后实测（restart_host + restart_shell 后，`agents/system-prompt` 预览）：`__creator__` **21,221 字符 / 26 段**（较精简前 24,493 仍 **-13.4%**；段数 27 → 26：移除 ENV_HOST / MCP_SERVERS，新增 GUIDELINES_SECURITY）。MCP 注入已在真实 run 的消息尾出现（`<available_mcp_servers>` 含 deepwiki）。
 
+## 七、run_code vars 采纳率修复（cr-2132，2026-12-28）
+
+审计数据（`sandbox/analyze-vars.mjs`，10.3 万次 run_code 调用）：vars 采纳率在 12-25 载体切换后由 10.4% 降至 4.5%（大载荷机会集 28.2% → 14.2%），但整体失败率未升（约 2.0%）。根因是调用点不可见与语义混淆，不是模型不会用：
+
+1. vars 参数描述 125 字，被 `ac-tool-disclosure` 的 80 字首分句截断，切掉「值=字符串」与「大段内容走 vars」。
+2. run_code 工具描述被 100 字摘要截断，末尾 vars 指路丢失。
+3. cr-2029 把「工具入参 vars」与「运行时只读作用域 vars」挤在同一条，模型把 vars 当成 tools/lib 一类运行时自带对象。
+
+修复（cr-2132）：
+
+- **run_code 新增 `summary`**（83 字，含「大段内容走 vars」）——模型面工具摘要直接可见。
+- **vars 参数描述 125 → 48 字**，80 字内不截断：保住「键=常量名、值=字符串、大段内容走这里」与指路。
+- **GUIDELINES_PTC 重写 vars 条**：明确「run_code 的工具入参对象，不是程序里声明的变量」；示例改真实参数形状 `run_code({ code, vars: { page } })`；新增独立「作用域 vars」条（只读、`vars.<键> ≡ 裸名`、不可赋值）；补「值按普通 JSON 字符串写，反斜杠/引号由传输层处理一次」。
+- 非对象错误补真实示例，降低自修成本。
+- 保留 cr-2019 裁决：对象载体 + `Record<string,string>`，不恢复旧段头格式、不放开任意 JSON 值；若 2–3 天观测不回升再评估格式兼容。
+
+观测计划：修复后复跑 `node sandbox/analyze-vars.mjs`，跟踪「写/编辑类 + 载荷 ≥500 的 vars 采纳率」与 `vars 参数须为 JSON 对象` 拒绝次数；基线见 `cr/logs/cr-2132.md`。
+
+

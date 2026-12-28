@@ -122,5 +122,15 @@ describe('tools.help 按需披露', () => {
     expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['run_code', 'echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
     expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
   });
+
+  it('run_code 模型面：summary 含 vars 触发；vars 参数描述 ≤80 字（首分句不截断）', async () => {
+    const { ctx } = await boot();
+    const def = ctx.tools.get('run_code')!;
+    expect(def.summary).toContain('vars');
+    const vars = (def.parameters as { properties: Record<string, { description?: string }> }).properties.vars;
+    expect(vars.description?.length ?? 0).toBeLessThanOrEqual(80);
+    expect(vars.description).toContain('大段内容');
+    expect(vars.description).toContain('JSON 对象');
+  });
 });
 
