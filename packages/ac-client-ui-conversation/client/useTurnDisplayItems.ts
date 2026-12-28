@@ -20,6 +20,7 @@ import { computed, type ComputedRef } from 'vue';
 import { VIEWER_ID } from './viewer.ts';
 import { insertTimeSeparators } from './format.ts';
 import type { DisplayItem, Turn } from './types.ts';
+import { groupInjectCards, isInjectGroup } from './Message/injectSlots.ts';
 
 /** turns（feed.getTurns 视图）→ TranscriptList 的 items */
 export function useTurnDisplayItems(turns: ComputedRef<Turn[]>): ComputedRef<DisplayItem[]> {
@@ -61,8 +62,9 @@ export function useTurnDisplayItems(turns: ComputedRef<Turn[]>): ComputedRef<Dis
       // system 空轮 + injects（buildTurns 降级承载：前后皆无 agent 轮可挂
       // 的注入卡）→ 独立降级卡 item（逐卡占位，同 ContextInjectCard 渲染）
       if (t.agent_id === 'system' && t.steps.length === 0 && !t.final && t.injects?.length) {
-        for (const card of t.injects) {
-          items.push({ type: 'inject', inject: card, key: card.key });
+        // 连续通用材料卡合成一组 item（cr-2141——与挂轮链头同规则）；专用卡逐张
+        for (const e of groupInjectCards(t.injects)) {
+          items.push(isInjectGroup(e) ? { type: 'inject', injects: e.cards, key: e.key } : { type: 'inject', inject: e, key: e.key });
         }
         continue;
       }

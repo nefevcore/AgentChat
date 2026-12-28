@@ -140,6 +140,9 @@ export interface DisplayItem {
   key?: string;
   /** （inject 独立降级卡）注入卡数据（前后皆无 agent 轮可挂时占位） */
   inject?: InjectCard;
+  /** （inject 独立降级位）合成组：连续通用材料卡并为一组（cr-2141——与挂轮
+   *  链头同规则，InjectGroupCard 渲染）；在场时 inject 缺席 */
+  injects?: InjectCard[];
 }
 
 /** 工具调用（来自 shared 契约，保持单源） */

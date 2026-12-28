@@ -471,8 +471,12 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         }
       }
       const t = buildTurnFromAgentMsgs([...cur.turns], live, cur.agent_id);
-      // 轮身份键随产物携带（渲染 key 源——useTurnDisplayItems 消费）
-      if (cur.turns[0]?.turnId !== undefined) t.turnId = cur.turns[0].turnId;
+      // 轮身份键随产物携带（渲染 key 源——useTurnDisplayItems 消费）。行键
+      // 缺席（旧帧 / 无 stepId 的惰性载体）回落首行 run 键：历史投影的
+      // turnId = run、占位轮 turnId = run——直播/刷新/首步前后三态同键不重挂载
+      const head0 = cur.turns[0];
+      if (head0.turnId !== undefined) t.turnId = head0.turnId;
+      else if (head0.runId !== undefined && cur.agent_id !== VIEWER_ID.value) t.turnId = head0.runId;
       if (curInjects.length) t.injects = curInjects;
       for (const t0 of cur.turns) {
         if (t0.runId !== undefined && !runTurnIndex.has(t0.runId)) runTurnIndex.set(t0.runId, t);
@@ -512,6 +516,17 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
     if (carries && m.runId !== undefined) runsInWindow.add(m.runId);
   }
   const deferredByRun: InjectCard[] = [];
+  // run 首步前到窗的 run 键卡（cr-2141 2026-12-28）：before-run 材料（时间
+  // 信息 / MCP 目录 / 技能目录 / 执行者清单）的直播帧与刷新投影行都先于该
+  // run 首步入窗——runsInWindow 判不出来。卡落在窗口尾段（其后无任何轮承载
+  // 域行）= 该 run 在途等首步 → 保留 run 键，收尾聚成占位轮；非尾段（其后
+  // 已有别的轮）= run 中断于首步前的存量 → 维持剥键走位置启发。
+  const pendingRunCards: InjectCard[] = [];
+  let lastCarrierIdx = -1;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const role = msgs[i].role;
+    if (role === 'agent' || role === 'user' || role === 'tool') { lastCarrierIdx = i; break; }
+  }
   // 问答回并：窗口内已见的提问卡 interactionId 集 + 作答补丁（提问行先于
   // 作答行入窗——账本序）。补丁在收尾写到各轮已挂载的提问卡上：挂载路径对卡
   // 做展开拷贝（pendingInjects / deferred* / curInjects 落位全是 {...card}），
@@ -586,8 +601,9 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
       // run 键挂靠——主机制。直播帧与刷新投影行同键（journal-inject 落账恒带
       // run，context-injected 帧随发），注入卡归属 run 在窗口内 → 挂到该 run
       // 步序所在轮（afterStep = 卡时刻前同 run 已积步数——run 中途注入还原
-      // 落盘序）；run 起点被分页边界切掉（卡先于首步到窗）→ 剥键走后续路径
-      // 并挂探针（观察窗归零即删该兜底）。
+      // 落盘序）；run 在窗口内无承载行 → 卡在窗口尾段 = run 在途等首步
+      //（保留键 → 占位轮，见 pendingRunCards）；否则 run 起点被分页边界切掉
+      // 或中断于首步前 → 剥键走后续路径并挂探针（观察窗归零即删该兜底）。
       if (card0.runId !== undefined && runsInWindow.has(card0.runId)) {
         // 目标 run 已过（其轮已 flush——穿插会话中注入行按 ts 落在轮收束后）
         // → 回挂该 run 所在轮尾；在跑（cur 内）→ 挂已积步数处；首步未到 →
@@ -607,6 +623,10 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         continue;
       }
       if (card0.runId !== undefined) {
+        if (k > lastCarrierIdx) {
+          pendingRunCards.push(card0);
+          continue;
+        }
         probeHit('inject-run-miss', card0.key);
         card0.runId = undefined; // 剥键走兜底（窗口边界态——与下方剥锚同义）
       }
@@ -793,6 +813,29 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
   // 残留 run 延迟卡（run 首步晚于窗口尾 → 目标轮不在窗内）——同
   // deferredAnchored 语义挂窗口内最近 agent 轮尾；无轮降级
   for (const card of deferredByRun) mountAnchoredTail(card);
+  // run 首步前到窗的 run 键卡 → 占位轮（零步 agent 轮，卡挂轮头 afterStep=0）：
+  // 读作「该 agent 的轮已开始（材料已到位），回复未到」——首步行到达即被真轮
+  // 接替（同 turnId = run 键：渲染 key 稳定不重挂载，卡转链头随链栏折叠）。
+  // 归属缺席（system / viewer）无法成轮 → 回落 pendingInjects 降级路径。
+  if (pendingRunCards.length) {
+    const byRun = new Map<string, InjectCard[]>();
+    for (const c of pendingRunCards) {
+      const rid = c.runId!;
+      const list = byRun.get(rid) ?? [];
+      list.push(c);
+      byRun.set(rid, list);
+    }
+    for (const [rid, cards] of byRun) {
+      const owner = cards.find((c) => !!c.agent_id && c.agent_id !== 'system' && c.agent_id !== VIEWER_ID.value)?.agent_id;
+      if (owner === undefined) {
+        pendingInjects.push(...cards);
+        continue;
+      }
+      const t: Turn = { agent_id: owner, steps: [], final: null, injects: cards.map((c) => ({ ...c, afterStep: 0 })), turnId: rid };
+      (t as any)[TURN_END] = curEnd;
+      allTurns.push(t);
+    }
+  }
   // 无轮可挂的注入卡处置：尾挂优先——最后一条在场是 agent 轮时挂其尾部
   //（afterStep = steps.length，链尾注入不降级成独立卡割裂读序：run 收束后
   // 的 after-run 兜底落账、收束后记忆写入等常见形态）；仅「整个会话无任何

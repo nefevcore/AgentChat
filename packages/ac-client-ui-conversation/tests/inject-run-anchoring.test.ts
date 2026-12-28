@@ -111,3 +111,91 @@ describe('双拍同形：直播行与刷新投影行恒同挂靠', () => {
     expect(liveOwner?.injects?.[0].afterStep).toBe(histOwner?.injects?.[0].afterStep);
   });
 });
+
+// ============================================================
+// cr-2141 2026-12-28 —— run 首步前到窗：before-run 材料（时间信息 / MCP 目录 /
+// 技能目录 / 执行者清单）的直播帧先于首步入窗（before-run 消费点发射早于
+// loop/run-started），刷新投影行同形（fold 活投影/尾段直落带 run）。此前
+// runsInWindow 判不出来 → 剥键走位置启发 → cur 是用户轮 → 降级逐张「独立上下文」
+// 卡（发送后立即冒出 4 张、首步到达再跳进链头——用户现场）。
+// ============================================================
+describe('run 首步前到窗（cr-2141）：尾段 run 键卡 → 占位轮', () => {
+  const R = 'run-send-1798470238640-szfd';
+  const user = (id: string, ts: number) => ({ id, role: 'user', content: '你好', agent_id: 'user', timestamp: ts } as never);
+  /** 直播注入行（showEventNotice 产物同形：帧带 run 键 + 注入目标 agent 归属） */
+  const material = (id: string, ts: number, kind: string, label: string, agent = 'a', runId: string | undefined = R) => ({
+    id, role: 'event', content: label, agent_id: agent, timestamp: ts,
+    source: { kind, summary: '' }, injectBytes: 300, ...(runId !== undefined ? { runId } : {}),
+  } as never);
+  const four = (ts: number, agent = 'a', runId?: string) => [
+    material('inj-1', ts, 'datetime', '时间信息', agent, runId),
+    material('inj-2', ts + 6, 'mcp', 'MCP 服务器', agent, runId),
+    material('inj-3', ts + 10, 'skill', '技能目录', agent, runId),
+    material('inj-4', ts + 15, 'executor', '执行者角色清单', agent, runId),
+  ];
+
+  it('直播：用户消息 → 材料 ×4（首步未到）→ 占位 agent 轮挂轮头，不降级独立上下文、不走剥键探针', () => {
+    resetFallbackProbes();
+    const turns = buildTurns([user('u1', 640), ...four(899)], true);
+    expect(turns.map((t) => t.agent_id)).toEqual(['user', 'a']);
+    const ph = turns[1]!;
+    expect(ph.steps).toEqual([]);
+    expect(ph.final).toBeNull();
+    expect(ph.turnId).toBe(R); // 占位轮与真轮同键（渲染 key 稳定）
+    expect(ph.injects?.map((c) => [c.label, c.afterStep, c.runId])).toEqual([
+      ['时间信息', 0, R], ['MCP 服务器', 0, R], ['技能目录', 0, R], ['执行者角色清单', 0, R],
+    ]);
+    expect(turns.some((t) => t.agent_id === 'system')).toBe(false);
+    expect(readFallbackProbes()['inject-run-miss']).toBeUndefined();
+  });
+
+  it('首步到达 → 真轮接替（同 turnId = run 键），材料转链头 afterStep=0', () => {
+    const turns = buildTurns([user('u1', 640), ...four(899), step('s1', 5000, R, 'a1')], true);
+    expect(turns.map((t) => t.agent_id)).toEqual(['user', 'a']);
+    const owner = turns[1]!;
+    expect(owner.turnId).toBe(R);
+    expect(owner.steps).toHaveLength(1);
+    expect(owner.injects?.map((c) => c.afterStep)).toEqual([0, 0, 0, 0]);
+    expect(turns.some((t) => t.agent_id === 'system')).toBe(false);
+  });
+
+  it('刷新投影行同形（toHistoryMessages：用户行 + 带 run 的 context 行，run 尚无步）→ 同占位轮', () => {
+    const rows = toHistoryMessages([
+      { role: 'user', content: '你好', agent_id: 'user', message_id: 'u1', timestamp: 640, turnId: 'u1' },
+      { role: 'context', content: '[当前时间] 2026-12-28', source: 'datetime', label: '时间信息', agent_id: 'a', message_id: 'inj-1', timestamp: 899, bytes: 24, run: R },
+      { role: 'context', content: '## MCP 服务器', source: 'mcp', label: 'MCP 服务器', agent_id: 'a', message_id: 'inj-2', timestamp: 905, bytes: 11, run: R },
+    ] as never, 'a~user');
+    const turns = buildTurns(rows.map((r) => historyRowToChatMessage(r)));
+    expect(turns.map((t) => t.agent_id)).toEqual(['user', 'a']);
+    expect(turns[1]!.turnId).toBe(R);
+    expect(turns[1]!.injects?.map((c) => [c.label, c.afterStep, c.content])).toEqual([
+      ['时间信息', 0, '[当前时间] 2026-12-28'], ['MCP 服务器', 0, '## MCP 服务器'],
+    ]);
+    expect(turns.some((t) => t.agent_id === 'system')).toBe(false);
+  });
+
+  it('多轮：前一 agent 轮在场 → 占位轮接在用户轮之后，不挂前一轮链尾', () => {
+    const turns = buildTurns([
+      step('s0', 100, 'run0', 'a0'), { id: 'f0', role: 'agent', content: '上一轮回复', agent_id: 'a', timestamp: 200, runId: 'run0', turnId: 'run0' } as never,
+      user('u2', 300), ...four(350),
+    ]);
+    expect(turns.map((t) => t.agent_id)).toEqual(['a', 'user', 'a']);
+    expect(turns[0]!.injects).toBeUndefined(); // 前一轮不被污染
+    expect(turns[2]!.turnId).toBe(R);
+    expect(turns[2]!.injects).toHaveLength(4);
+  });
+
+  it('非尾段（其后已有别的轮）→ 维持剥键兜底 + 探针（窗口边界态不变）', () => {
+    resetFallbackProbes();
+    const turns = buildTurns([...four(899), user('u2', 950), step('s1', 5000, 'run9', 'a9')]);
+    const owner = turns.find((t) => t.agent_id === 'a')!;
+    expect(owner.injects?.every((c) => c.runId === undefined && c.afterStep === 0)).toBe(true);
+    expect(readFallbackProbes()['inject-run-miss']).toEqual({ hits: 4, rows: 4 });
+  });
+
+  it('归属缺席（system）无法成轮 → 回落降级 system 空轮（独立卡）', () => {
+    const turns = buildTurns([user('u1', 640), ...four(899, 'system')]);
+    expect(turns.map((t) => t.agent_id)).toEqual(['user', 'system']);
+    expect(turns[1]!.injects).toHaveLength(4);
+  });
+});

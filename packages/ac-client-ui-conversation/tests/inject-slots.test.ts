@@ -92,3 +92,83 @@ describe('端到端：归档轮注入卡落位（01a254ae 现场形态）', () =
     expect(slots.afterFinal).toEqual([]);
   });
 });
+
+// ============================================================
+// cr-2141 2026-12-28 —— 链头 / 轮头位合成组（groupInjectCards）+ 占位轮端到端
+// ============================================================
+import { computed } from 'vue';
+import { registerInjectCardView } from '../client/injectCardViews.ts';
+import { groupInjectCards, isInjectGroup, type InjectGroup } from '../client/Message/injectSlots.ts';
+import { useTurnDisplayItems } from '../client/useTurnDisplayItems.ts';
+
+describe('groupInjectCards：连续通用材料卡合成一组', () => {
+  const g = (label: string, kind = 'skill', extra: Record<string, unknown> = {}): InjectCard => ({ label, key: 'k-' + label, kind, ...extra });
+  const shape = (entries: ReturnType<typeof groupInjectCards>): string[] =>
+    entries.map((e) => (isInjectGroup(e) ? `组(${e.cards.map((c) => c.label).join('+')})` : e.label));
+
+  it('连续 ≥2 张通用卡并为一组（账本序保持，key = 首卡派生）；单张原样透传', () => {
+    const out = groupInjectCards([g('时间信息', 'datetime'), g('MCP 服务器', 'mcp'), g('技能目录'), g('执行者角色清单', 'executor')]);
+    expect(out).toHaveLength(1);
+    expect(isInjectGroup(out[0])).toBe(true);
+    const grp = out[0] as InjectGroup;
+    expect(grp.cards.map((c) => c.label)).toEqual(['时间信息', 'MCP 服务器', '技能目录', '执行者角色清单']);
+    expect(grp.key).toBe('ing-k-时间信息'); // 组键 = ing- + 首卡键（与单卡键族不撞）
+    expect(groupInjectCards([g('单')])).toEqual([g('单')]);
+    expect(groupInjectCards(undefined)).toEqual([]);
+  });
+
+  it('专用视图卡 / 载荷卡 / 附件卡 / error 卡不进组——切断两侧各自成组；专用视图撤销（行摘除）回落可合成', () => {
+    const off = registerInjectCardView('durable-interaction', { template: '<div/>' } as never);
+    try {
+      const out = groupInjectCards([
+        g('时间信息', 'datetime'), g('问答', 'durable-interaction'), g('技能目录'),
+        g('载荷卡', 'x', { payload: {} }),
+        g('图片卡', 'x', { files: [{ text: '/tmp/a.png', filename: 'a.png' }] }),
+        g('出错了', 'error'),
+        g('执行者角色清单', 'executor'), g('MCP 服务器', 'mcp'),
+      ]);
+      expect(shape(out)).toEqual(['时间信息', '问答', '技能目录', '载荷卡', '图片卡', '出错了', '组(执行者角色清单+MCP 服务器)']);
+    } finally { off(); }
+    expect(shape(groupInjectCards([g('时间信息', 'datetime'), g('问答', 'durable-interaction')]))).toEqual(['组(时间信息+问答)']);
+  });
+});
+
+describe('端到端：占位轮 / 链头位的合成渲染单元', () => {
+  const R = 'run-1';
+  const user = { id: 'u1', role: 'user', content: '问', agent_id: 'user', timestamp: 500 } as never;
+  const mat = (id: string, ts: number, kind: string, label: string) => ({
+    id, role: 'event', content: label, agent_id: 'a', timestamp: ts, source: { kind }, contextContent: '正文 ' + label, runId: R,
+  } as never);
+  const four = () => [mat('i1', 600, 'datetime', '时间信息'), mat('i2', 601, 'mcp', 'MCP 服务器'), mat('i3', 602, 'skill', '技能目录'), mat('i4', 603, 'executor', '执行者角色清单')];
+
+  it('run 首步前到窗的 4 张材料 → 占位轮（零步）beforeFinal 合成一组；首步到达后同轮键、同组转链头', () => {
+    const pending = buildTurns([user, ...four()], true).find((t) => t.agent_id === 'a')!;
+    expect(chainSteps(pending.steps)).toHaveLength(0);
+    const slots0 = splitInjectSlots(pending.injects, 0);
+    expect(slots0.inChain.size).toBe(0);
+    const entries0 = groupInjectCards(slots0.beforeFinal);
+    expect(entries0).toHaveLength(1);
+    expect(isInjectGroup(entries0[0]) && entries0[0].cards.length).toBe(4);
+
+    const stepRow = { id: 's1', role: 'agent', content: '', thinking: '想', agent_id: 'a', timestamp: 900, toolCalls: [], runId: R, turnId: R } as never;
+    const live = buildTurns([user, ...four(), stepRow], true).find((t) => t.agent_id === 'a')!;
+    expect(live.turnId).toBe(pending.turnId); // 渲染 key 稳定
+    const slots1 = splitInjectSlots(live.injects, chainSteps(live.steps).length);
+    expect(slots1.beforeFinal).toEqual([]);
+    expect(slots1.inChain.get(0)).toHaveLength(4);
+    const entries1 = groupInjectCards(slots1.inChain.get(0));
+    expect(entries1).toHaveLength(1);
+    expect(isInjectGroup(entries1[0]) && entries1[0].cards.map((c) => c.label)).toEqual(['时间信息', 'MCP 服务器', '技能目录', '执行者角色清单']);
+  });
+
+  it('降级位（无 agent 轮可挂、归属 system）的连续材料 → useTurnDisplayItems 单个合成 item', () => {
+    const sys = (id: string, ts: number, kind: string, label: string) => ({ id, role: 'event', content: label, agent_id: 'system', timestamp: ts, source: { kind }, runId: 'run-x' } as never);
+    const turns = buildTurns([sys('i1', 600, 'datetime', '时间信息'), sys('i2', 601, 'mcp', 'MCP 服务器')]);
+    expect(turns.map((t) => t.agent_id)).toEqual(['system']);
+    const items = useTurnDisplayItems(computed(() => turns)).value;
+    const inj = items.filter((i) => i.type === 'inject');
+    expect(inj).toHaveLength(1);
+    expect(inj[0]!.injects?.map((c) => c.label)).toEqual(['时间信息', 'MCP 服务器']);
+    expect(inj[0]!.inject).toBeUndefined();
+  });
+});

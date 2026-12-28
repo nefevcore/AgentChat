@@ -1,7 +1,7 @@
 # 渲染契约(render-contract)——第三阶段分析稿
 
 > 性质:设计分析稿(待裁决项见 §六)——UI 如何从落盘事实取数投影,与回放契约彻底分面。
-> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染)· 前序:replay-contract.md(cr-1101~1108)。
+> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染;cr-2140/cr-2141:消费点直播帧随带 run 键 + 首步前注入卡占位轮 + 链头合成组——见 §2.5)· 前序:replay-contract.md(cr-1101~1108)。
 > 读者:动 foldViewRecords / web-api / historyApi / feed 的人。
 
 ## 一、现状事实(2026-11-15 复核)
@@ -68,6 +68,12 @@ resume 帧改落账 context 行(source='resume',label 照旧)+ `registerReplayPo
 - 直播行 agent_id 用帧 agentId(去 'system' 写死);
 - skill 写死文案删除——label 数据面已同源,通用文案回落;
 - 同形对拍测试:recordContext 帧构造的直播行 vs foldViewRecords 投影行,label/kind/payload/bytes 等值。
+
+### 2.5 首步前到窗的注入卡与链头合成(cr-2140 / cr-2141,2026-12-28)
+
+- **帧带 run 键**:`loop/inject-consumed` 消费点(ac-ledger)发射的 `session/context-injected` 帧随带 `run`(此前缺席——与 journal-inject 落账行 / 壳侧 recordContext 帧不对齐)。before-run 材料(时间信息 / MCP 目录 / 技能目录 / 执行者清单)的消费点发射先于 `loop/run-started` 与首步入窗,是本缺陷的主现场:帧无 run 键 → 前端只能走位置启发 → cur 是用户轮 → 降级成逐张「独立上下文」卡。
+- **占位轮**:buildTurns 对「run 在窗口内无承载行 ∧ 卡在窗口尾段(其后无任何轮承载域行)」的 run 键卡不再剥键,按 run 聚成零步 agent 轮(turnId = run,卡挂轮头 afterStep=0)——读作「该 agent 的轮已开始、回复未到」;首步行到达即被真轮接替(同键不重挂载,卡转链头随链栏折叠)。非尾段(其后已有别的轮 = run 中断于首步前的存量)维持剥键兜底 + 探针;归属缺席(system)回落降级独立卡。刷新投影行(fold 活投影 / 尾段直落带 run)同形同位。
+- **链头合成**:链头(inChain[0])/ 轮头(beforeFinal)/ 降级位连续 ≥2 张通用材料卡合成一张「上下文注入 ×N」组卡(InjectGroupCard:label 行直出组内标题串,展开体逐卡通用卡——各卡展开体 / 载入态单源不重实现);专用视图卡 / 载荷卡 / 附件卡 / error 卡独立不进组;链尾与步间卡不合成。规则单源 `injectSlots.groupInjectCards`。
 
 ### 2.4 降级矩阵(插槽-插头,与回放声明降级同构)
 

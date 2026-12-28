@@ -13,6 +13,7 @@ import { scheduleFrame } from './frameScheduler.ts';
 import type { DisplayItem } from './types.ts';
 import TurnDisplayItem from './Message/TurnDisplayItem.vue';
 import InjectCardHost from './Message/InjectCardHost.vue';
+import InjectGroupCard from './Message/InjectGroupCard.vue';
 
 const props = defineProps<{
   /** 渲染管线产物（useTurnDisplayItems） */
@@ -261,6 +262,16 @@ defineExpose({
           </div>
           <!-- 注入卡独立降级位（前后皆无 agent 轮可挂——会话仅机制行/失败
                run 收尾）：与挂轮卡同组件，占独立一行；外框与轮次同宽同缩进 -->
+          <!-- 合成组（cr-2141）：降级位的连续通用材料卡并为一组——与挂轮链头同规则 -->
+          <div v-else-if="item.type === 'inject' && item.injects?.length" class="standalone-inject">
+            <InjectGroupCard
+              :cards="item.injects"
+              :agent-id="item.injects[0]?.agent_id"
+              :conversation-id="conversationId"
+              degraded
+              @preview-file="(fp: string) => emit('preview-file', { filePath: fp, agentId: item.injects?.[0]?.agent_id, conversationId })"
+            />
+          </div>
           <div v-else-if="item.type === 'inject' && item.inject" class="standalone-inject">
             <InjectCardHost
               :card="item.inject"

@@ -10,12 +10,13 @@ import AssistantMessage from './AssistantMessage.vue';
 import ToolMessage from './ToolMessage.vue';
 import UserMessage from './UserMessage.vue';
 import InjectCardHost from './InjectCardHost.vue';
+import InjectGroupCard from './InjectGroupCard.vue';
 import { resolveMessageView, resolveMessageViewRenderer } from '../messageViews.ts';
 import { noteChainExpanded, chainExpandInit } from '../viewParking.ts';
 import { chainSteps } from '../feed.ts';
 import { chainLabelOf } from './chainLabel.ts';
 import { stepWindow } from './stepWindow.ts';
-import { splitInjectSlots } from './injectSlots.ts';
+import { splitInjectSlots, groupInjectCards, isInjectGroup } from './injectSlots.ts';
 import { Avatar, CollapseBody, CollapseLabel, Icon } from '@agentchat/webui-kit';
 import type { Turn, TurnStep, ChatMessage } from '../types.ts';
 
@@ -92,11 +93,20 @@ const finalIsStreaming = computed(() => !hasChain.value && isStreaming.value && 
  *  标注已在链栏 label 里。 */
 const plainFinishLabel = computed(() => (hasChain.value ? undefined : plainMsg.value?.finishLabel));
 
+/** 占位轮（cr-2141）：run 首步前到窗——材料已挂轮头、回复未到（零步无终稿
+ *  的 agent 轮，buildTurns 由 run 键卡聚成）：只画头像 / 名称 + 轮头卡，链栏与
+ *  终稿待首步行到达后由真轮接替（同 turnId 键，不重挂载）。此前此形态整轮
+ *  渲染为空（卡随 plainMsg=null 一起消失）。 */
+const headOnly = computed(() => plainMsg.value === null
+  && !!props.turn.agent_id && props.turn.agent_id !== 'system' && props.turn.agent_id !== VIEWER_ID.value
+  && (props.turn.injects?.length ?? 0) > 0);
+
 /** 终稿气泡门控：链轮空 final（仅以工具调用收尾、无正文）不渲染——空 turn-bubble
  *  会在 turn-chain-col 的 flex gap 中多出一段空隙（与链内空壳消息同源）；插件
  *  message-view renderer 除外（可能渲染自定义卡片）。纯文本轮不设门：final
- *  悬置期的流式 typing indicator 需要空气泡。 */
+ *  悬置期的流式 typing indicator 需要空气泡。占位轮无消息可画 → 不设气泡。 */
 const showFinalBubble = computed(() => {
+  if (plainMsg.value === null) return false;
   if (!hasChain.value) return true;
   const f = finalMsg.value;
   return !!f && (!!finalRenderer.value || f.content.trim() !== '');
@@ -238,6 +248,10 @@ function showMoreSteps(): void {
 // 轮头卡（零步轮——唤醒本轮的输入材料：时间信息 / 技能 / 系统状态）与链尾卡
 //（run 收束后注入）常显，分别在回复气泡之前 / 终稿气泡之后。
 const injectSlots = computed(() => splitInjectSlots(props.turn.injects, meaningfulSteps.value.length));
+// 链头 / 轮头位连续通用材料卡合成一张组卡（规则见 injectSlots.groupInjectCards
+// ——专用卡 / error 卡 / 载荷卡独立；链尾与步间卡不合成）
+const chainHeadEntries = computed(() => groupInjectCards(injectSlots.value.inChain.get(0)));
+const headEntries = computed(() => groupInjectCards(injectSlots.value.beforeFinal));
 
 /**
  * 步内正文/工具卡的相对渲染序：
@@ -286,7 +300,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
          轮与链轮共用——差异只有 hasChain 出链栏、isSelf 定终稿侧。final 强生命周期：
          loop 中 final 悬置 → 终稿位渲染流式尾步（plainMsg，与收束后同位）；收束后 → final。
          链轮 final 悬置时流式正文在链体内原位渲染（chain-step-content），终稿位留空 -->
-    <div v-else-if="plainMsg" class="turn-chain-row" :class="{ 'is-cont': continuation }">
+    <div v-else-if="plainMsg || headOnly" class="turn-chain-row" :class="{ 'is-cont': continuation }">
       <div v-if="!isSelf && !continuation" class="turn-avatar">
         <Avatar :src="senderAvatar" :name="senderName" :size="32" fallback-icon="bot" plain-fallback />
       </div>
@@ -294,16 +308,25 @@ function stepKey(step: TurnStep, sIdx: number): string {
         <div v-if="!isSelf && senderName && !continuation" class="turn-sender-name">{{ senderName }}</div>
 
         <!-- 轮头注入卡：零步轮无链栏——唤醒本轮的输入材料（时间信息 / 技能 /
-
-             系统状态）常显在回复之前，与链内 afterStep=0 同语义（链轮此位恒空） -->
-        <InjectCardHost
-          v-for="c in injectSlots.beforeFinal"
-          :key="c.key"
-          :card="c"
-          :agent-id="turn.agent_id"
-          :conversation-id="conversationId"
-          @preview-file="onPreviewFile"
-        />
+             系统状态）常显在回复之前，与链内 afterStep=0 同语义（链轮此位恒空；
+             占位轮 = 材料已到、首步未到的同位形态）。连续通用材料卡合成一张
+             组卡（cr-2141），专用卡独立 -->
+        <template v-for="e in headEntries" :key="e.key">
+          <InjectGroupCard
+            v-if="isInjectGroup(e)"
+            :cards="e.cards"
+            :agent-id="turn.agent_id"
+            :conversation-id="conversationId"
+            @preview-file="onPreviewFile"
+          />
+          <InjectCardHost
+            v-else
+            :card="e"
+            :agent-id="turn.agent_id"
+            :conversation-id="conversationId"
+            @preview-file="onPreviewFile"
+          />
+        </template>
 
         <template v-if="hasChain">
           <!-- 链栏 label 行：kit CollapseLabel（图标位 = 脑电波 ⇄ 折叠箭头 / 链活动中
@@ -324,15 +347,24 @@ function stepKey(step: TurnStep, sIdx: number): string {
                折叠 = 不构建，用户展开才付费；流式轮 isExpanded 恒 true，直播路径无变化。 -->
           <CollapseBody v-if="isExpanded" class="chain-body">
             <!-- 挂靠注入卡（afterStep=0 组）：链体展开才构建（与步链同款付费策略）——
-                 宿主按 kind 查 inject-card:view 席位（如问答卡） -->
-            <InjectCardHost
-              v-for="c in injectSlots.inChain.get(0)"
-              :key="c.key"
-              :card="c"
-              :agent-id="turn.agent_id"
-              :conversation-id="conversationId"
-              @preview-file="onPreviewFile"
-            />
+                 宿主按 kind 查 inject-card:view 席位（如问答卡）；连续通用材料卡
+                 合成一张组卡（cr-2141） -->
+            <template v-for="e in chainHeadEntries" :key="e.key">
+              <InjectGroupCard
+                v-if="isInjectGroup(e)"
+                :cards="e.cards"
+                :agent-id="turn.agent_id"
+                :conversation-id="conversationId"
+                @preview-file="onPreviewFile"
+              />
+              <InjectCardHost
+                v-else
+                :card="e"
+                :agent-id="turn.agent_id"
+                :conversation-id="conversationId"
+                @preview-file="onPreviewFile"
+              />
+            </template>
             <template v-for="{ step, sIdx } in shownSteps" :key="stepKey(step, sIdx)">
               <!-- 中间折叠：头窗末步之后、尾窗首步之前——sIdx === tailStart 的
                    这一迭代先出按钮再出该步；收口后 hiddenStepCount=0 不渲染 -->
@@ -391,7 +423,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
         <div v-if="showFinalBubble" :class="isSelf ? 'turn-bubble turn-bubble-right' : 'turn-bubble turn-bubble-left'">
           <component v-if="finalRenderer && finalMsg" :is="finalRenderer" :turn="turn" :final="finalMsg" />
           <AssistantMessage
-            v-else
+            v-else-if="plainMsg"
             :message="plainMsg" :is-streaming="finalIsStreaming"
             :show-actions="showActions"
             :show-fork="showFork"
