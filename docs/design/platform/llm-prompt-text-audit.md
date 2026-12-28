@@ -114,3 +114,5 @@
 - **GUIDELINES_ASK**：明确选择 / 确认走 ask_questions，结构化多字段输入才用 show_form；panel 不替代决策询问（IM / 无人值守场景 panel 不可用）。
 - 顺带修正 `GUIDELINES_PANEL` 一处多余引号（不影响语义）。
 
+修订后实测（restart_host + restart_shell 后，`agents/system-prompt` 预览）：`__creator__` **21,221 字符 / 26 段**（较精简前 24,493 仍 **-13.4%**；段数 27 → 26：移除 ENV_HOST / MCP_SERVERS，新增 GUIDELINES_SECURITY）。MCP 注入已在真实 run 的消息尾出现（`<available_mcp_servers>` 含 deepwiki）。
+
