@@ -243,8 +243,7 @@ export function buildSkillsBlock(groups: SkillGroup[]): string {
   header.push('## 可用技能');
   header.push('');
   header.push(
-    '当任务匹配某个技能的描述时，先用 load_skill 工具按 <name> 加载该技能的完整指令并遵其执行；' +
-      '若 load_skill 不可用，按 <location> 用 read 读取 SKILL.md。技能内相对路径以技能目录为基准解析。',
+    "当任务匹配某个技能描述时，先用 load_skill 工具按 <name> 加载其完整指令并照做；load_skill 不可用时按 <location> 用 read 读 SKILL.md。技能内相对路径以技能目录为基准解析。",
   );
   header.push('');
   header.push('<available_skills>');

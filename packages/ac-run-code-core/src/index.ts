@@ -69,7 +69,7 @@ export {
  * 可选性只由属性名的 `?` 表达（`?: T | undefined` 里的
  * `| undefined` 与 `?` 语义重复——30 工具面重复 ~80 次，纯体积）。
  */
-function schemaTypeToTs(schema: unknown): string {
+function schemaTypeToTs(schema: unknown, outer?: Record<string, unknown>): string {
   let base: string;
   if (schema === true || schema === undefined) base = 'unknown';
   else if (typeof schema !== 'object' || schema === null) base = 'unknown';
@@ -77,8 +77,8 @@ function schemaTypeToTs(schema: unknown): string {
     const s = schema as Record<string, unknown>;
     const anyOf = Array.isArray(s.anyOf) ? s.anyOf : undefined;
     const oneOf = Array.isArray(s.oneOf) ? s.oneOf : undefined;
-    if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x)).join(' | ');
-    if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x)).join(' | ');
+    if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x, outer)).join(' | ');
+    if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x, outer)).join(' | ');
     switch (s.type) {
       // string enum → 字面量联合（枚举值经 schema 直达模型，投影只给
       // string 会丢参数级语义）
@@ -90,20 +90,38 @@ function schemaTypeToTs(schema: unknown): string {
       case 'number':
       case 'integer': base = 'number'; break;
       case 'boolean': base = 'boolean'; break;
-      case 'array': base = `Array<${schemaTypeToTs(s.items)}>`; break;
+      case 'array': base = `Array<${schemaTypeToTs(s.items, outer)}>`; break;
       case 'object': {
         const props = s.properties;
         if (props === undefined || typeof props !== 'object' || props === null) {
           // 映射型对象：additionalProperties 为 schema 时投影其值类型
           // （run_code.vars → Record<string, string>）；true / 缺省 = 开放世界，仍 unknown
           const ap = s.additionalProperties;
-          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap)}>` : 'Record<string, unknown>';
+          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap, outer)}>` : 'Record<string, unknown>';
           break;
         }
+        const propObj = props as Record<string, unknown>;
+        const req = new Set(Array.isArray(s.required) ? (s.required as unknown[]).filter((x): x is string => typeof x === 'string') : []);
+        // cr-2130 形状复用：嵌套对象与顶层参数大面积同键同型时（browser.steps
+        // 步级 = 动作参数 + repeat/delay_ms），只投影差异键 + 开放索引签名——
+        // 同名参数的类型已在顶层签名列出一次
+        if (outer !== undefined) {
+          const keys = Object.keys(propObj);
+          const rest: string[] = [];
+          let shared = 0;
+          for (const key of keys) {
+            const sub = propObj[key];
+            if (Object.prototype.hasOwnProperty.call(outer, key) && schemaTypeToTs(sub) === schemaTypeToTs(outer[key])) shared++;
+            else rest.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, outer)};`);
+          }
+          if (keys.length >= 8 && shared >= Math.ceil(keys.length * 0.7)) {
+            rest.push('/* 同顶层同名参数 */ [key: string]: unknown;');
+            return `{ ${rest.join(' ')} }`;
+          }
+        }
         const inner: string[] = [];
-        const req = new Set(Array.isArray(s.required) ? (s.required as unknown[]) .filter((x): x is string => typeof x === 'string') : []);
-        for (const [key, sub] of Object.entries(props as Record<string, unknown>)) {
-          inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub)};`);
+        for (const [key, sub] of Object.entries(propObj)) {
+          inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, propObj)};`);
         }
         // 显式开放对象（additionalProperties:true）→ 索引签名：模型才能「在声明的
         // 键之外」直接平铺传参（如 execute_mcp_tool 的 server/tool + 该 MCP 工具自身
@@ -348,7 +366,7 @@ function withDoc(def: ProjectedToolDef, message: string): string {
 
 /** help 内置成员声明（常驻块首位——披露入口先于工具清单可见） */
 const HELP_DECL = [
-  `  /** 按需披露：返回指定工具的用法全文（描述 + 各参数语义 + 签名），同步返回字符串、不计子调用——要调用不熟的工具（多参数 / 带 action 枚举 / 参数语义不明）前取一次：log(tools.help('browser'))；常规工具（read/glob/grep/write/edit/pwsh）按签名直接调，不必先查。无参 = 面内目录（名 + 摘要）；数组 = 多名同取（一次最多 ${HELP_MAX_NAMES} 个） */`,
+  "  /** 取工具用法全文（描述 + 参数语义 + 签名）；同步、不计子调用。不熟 / 带 action 枚举的工具先调用：tools.help('browser')。无参 = 面内目录（名 + 摘要），数组 = 多名同取（最多 ${HELP_MAX_NAMES} 个） */",
   `  help(name?: string | string[]): string;`,
 ].join('\n');
 
@@ -379,7 +397,7 @@ function visibleDefs(defs: readonly ProjectedToolDef[]): ProjectedToolDef[] {
 export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
   const body = visibleDefs(defs).map(indexEntry).join('\n');
   return [
-    `// tools SDK —— 本次 run 生效工具的索引（字典序；声明与运行时桥接同名同构）。常驻面 = 摘要 + 类型签名（可直接调用）；描述全文与参数语义按需 tools.help(name) 同步取`,
+    "// tools SDK —— 本次 run 生效工具索引（字典序；与运行时桥接同名同构）。常驻 = 摘要 + 签名（可直接调用）；描述全文与参数语义按需 tools.help(name)",
     `declare const tools: {`,
     HELP_DECL,
     body,
@@ -388,8 +406,8 @@ export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
     // console：输出收集通道（复合返回协议——不用闭包参数 log：log 是领域高频
     // 数据名，顶层 const log = 子调用结果会静默遮蔽输出通道）：worker 内 globalThis.console
     // 已替换为收集器，Node 全套方法可用——程序无 return 值（undefined/null）时按序合成返回
-    `declare const console: {  // 收集器实例：log/info/debug 同通道；warn/error 行首加 [warn]/[error] 标签；table 出 Markdown 表`,
-    `  /** 输出收集：一次调用一条目（%s/%d/%j 占位符真替换；对象 inspect 单行紧凑形态，嵌套不截深）——程序无 return 值（undefined/null 均视为无值）时各行按序合成返回值，有 return 值时不回流 */`,
+    `declare const console: {  // 输出收集实例：log/info/debug 同通道；warn/error 前缀 [warn]/[error]；table 出 Markdown 表`,
+    `  /** 一次调用一条目（%s/%d/%j 占位符替换；对象 inspect 单行紧凑）。程序无 return 值时各行按序合成返回值 */`,
     `  log(...args: unknown[]): void;`,
     `  info(...args: unknown[]): void;`,
     `  debug(...args: unknown[]): void;`,
@@ -397,12 +415,12 @@ export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
     `  error(...args: unknown[]): void;`,
     `  /** 标量数组 → index/value 两列；对象数组 → 键并集为列；单元格内 | 与换行已转义 */`,
     `  table(data: unknown, properties?: readonly unknown[]): void;`,
-    `  /** 其余 Node 标准方法按原生语义（time/timeEnd/timeLog/count/countReset/group/groupCollapsed/groupEnd/dir/dirxml/assert/trace；clear 非 TTY 为 no-op；profile 族已补 no-op） */`,
+    `  /** 其余 Node 标准方法按原生语义（time/timeEnd/count/group/dir/assert/trace 等） */`,
     `};`,
     `declare const lib: {  // 已注册库名可直调（Proxy 糖）：lib.<名>(...) 等价 lib.resolve('<名>')(...)`,
-    `  /** 注册库（value = 函数源码或含 return 的程序体字符串）；本程序起生效，同会话后续程序可用 */`,
+    `  /** 注册库（value = 函数源码或源码串）；本程序起生效，同会话后续程序可用 */`,
     `  define(name: string, value: unknown): { ok: boolean; registered: string; sizeBytes: number };`,
-    `  /** 取用已注册库——传名单名返回该库本体（直接调用，勿解构！解构 undefined 是头号误用）；无参 = 清单摘要 { 名: { kind, size, preview } }（纯静态，不执行任何库源码）；未注册报错并附可用名单 */`,
+    `  /** 取库本体（勿解构单名结果！）；无参 = 清单摘要 { 名: { kind, size, preview } } */`,
     `  resolve(name: string): unknown;`,
     `  resolve(): Record<string, unknown>;`,
     `  resolve(name?: string): unknown;`,

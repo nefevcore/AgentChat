@@ -386,9 +386,9 @@ export function apply(ctx: Context) {
       const names2 = names;
       const canUpdate = names2.has('update_form');
       const canPanel = names2.has('show_panel');
-      return '面板选型：需要用户结构化输入（多字段、文本 / 数字 / 日期）用 show_form；只需选择或确认用 ask_questions；同一请求不要重复发起。表单被拒绝（declined）或关闭（cancelled）不是故障，是用户的决策输入——据此调整方案，不要原样重发。'
-        + (canUpdate ? '多轮：开卡时可给 actions（用户中途动作钮，如「需要更多选项」）并在 writes 声明 update；用户点动作钮会唤醒你而表单仍开着——用 update_form 改字段 / 选项（JSON Patch，路径 /form/…），不要重开一张。' : '')
-        + (canPanel ? '有域面板 type（前端已注册的图表 / 看板等）时可用 show_panel：只渲染——props 只负责展示，数据先用其他工具取好再传入，面板里不发请求、不等数据。面板组件可反向调工具（结果只回组件，不进你的上下文）；需要模型级动作（写文件 / 命令 / 派子 Agent / 提交）时由组件发 followUp 落 user 消息，你自己调工具走正常门。' : '');
+      return "面板选型：结构化输入（多字段、文本 / 数字 / 日期）用 show_form；只需选择或确认用 ask_questions；同一请求不要重复发起。declined / cancelled 不是故障，是用户的决策输入——据此调整方案，不要原样重发。"
+        + (canUpdate ? "多轮：开卡可给 actions（中途动作钮）并在 writes 声明 update；用户点动作钮会唤醒你而表单仍开着——用 update_form 改字段 / 选项（JSON Patch，/form/…），不要重开一张。" : '')
+        + (canPanel ? ""有域面板 type 时可用 show_panel（只渲染）：props 只展示，数据先用其他工具取好再传入；组件可反向调工具（结果只回组件），需模型级动作（写文件/命令/派子 Agent/提交）时由组件发 followUp 落 user 消息，你自己调工具走正常门。" : '');
     },
   }, 'ac-panel');
 

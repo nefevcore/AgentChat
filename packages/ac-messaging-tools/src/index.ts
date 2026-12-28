@@ -73,9 +73,7 @@ function isSingleConversation(ctx: Pick<Context, 'get'>, conversationId: string 
   return !!(singles && singles.get(conversationId));
 }
 
-const AGENT_MENTION_GUIDE =
-  '[引用约定] 用户消息中的 @<名称>（非路径形态）是用户提到的其他 Agent：'
-  + '用 list_agents 按名称解析出 id 后可经 send_agent 联系；解析不到时如实说明，不要虚构。';
+const AGENT_MENTION_GUIDE = "[引用约定] 用户消息中的 @<名称>（非路径形态）是用户提到的其他 Agent：用 list_agents 按名称解析 id 后经 send_agent 联系；解析不到如实说明，不要虚构。";
 
 /** wait=true 限时等待缺省（语法糖口径：常规对端 run 分钟级内；宿主墙钟兜底失控） */
 const WAIT_TIMEOUT_MS = 60_000;
