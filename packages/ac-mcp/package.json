@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "MCP 行（ctx.mcp）：单工具 execute_mcp_tool 动态分发（调用期懒建连 + tools/list 发现，cr-2127——工具面恒定，前缀快照稳定）；服务器清单分层（行 Config / settings.mcp 全局层 / Agent 差异层）；MCP_SERVERS 提示段列出生效服务器",
+  "description": "MCP 行（ctx.mcp）：单工具 execute_mcp_tool 动态分发（调用期懒建连 + tools/list 发现，cr-2127——工具面恒定，前缀快照稳定）；服务器清单分层（行 Config / settings.mcp 全局层 / Agent 差异层）；生效服务器经 before-run <available_mcp_servers> 上下文块注入",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"
@@ -23,7 +23,8 @@
   "dependencies": {
     "@agentchat/cordis": "workspace:*",
     "@agentchat/schemastery": "workspace:*",
-    "ac-mcp-core": "workspace:*"
+    "ac-mcp-core": "workspace:*",
+    "ac-core-utils": "workspace:*"
   },
   "devDependencies": {
     "ac-agents": "workspace:*",

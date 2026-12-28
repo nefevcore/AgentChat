@@ -155,29 +155,22 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   // 同步阻塞）移到首次执行时做并缓存，不占壳 boot（含从不执行命令的壳）。
   const shellTool: 'pwsh' | 'bash' = process.platform === 'win32' ? 'pwsh' : 'bash';
 
-  // ---- ENV_HOST 段 + GUIDELINES_SHELL 段 ----
-  // [宿主环境] 行 = 命令工具的宿主事实（翻译面/分轨/进程清理纪律：
-  // 宿主事实归环境段，指引只留响应纪律）；门控 =
-  // widenToolsForGating 展开面按平台名判「本平台 shell 工具在场」。
-  ctx.agentLoop.registerPromptSection({
-    name: 'ENV_HOST',
-    text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
-      if (shellTool === 'pwsh' && names.has('pwsh')) {
-        return "[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）自动翻译为等价写法（translated_command 为实际命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。pwsh 只做文件工具办不到的事（组合命令、进程、环境）。路径分隔符 \\ 或 / 均可。cd / Set-Location 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。";
-      }
-      if (shellTool === 'bash' && names.has('bash')) {
-        return "[宿主环境] 命令由 bash 执行。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。bash 只做文件工具办不到的事（组合命令、进程、环境）。cd 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。";
-      }
-      return '';
-    },
-  }, 'ac-shell-tools');
+  // ---- GUIDELINES_SHELL 段：命令执行 + 宿主运行面（cr-2131 合并原 ENV_HOST）----
+  // 宿主事实只有「命令怎么跑」这一层（PowerShell/bash、Unix 命令翻译、分轨、
+  // cwd 粘性、进程清理），本质是 shell 执行环境，不是独立的世界模型——并入
+  // 本段；指引只留响应纪律。门控 = 本平台 shell 工具在场（widenToolsForGating
+  // 展开面按平台名判）。
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_SHELL',
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
-      if (!names.has('bash') && !names.has('pwsh')) return '';
-      return "命令执行：非零退出码先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令有错。输出超限中段截断、完整体自动落盘（结果带 output_file）——用 read 分页或 grep 定位，不必重跑。枚举/检索文件优先 glob/grep——shell 里递归整棵目录（Get-ChildItem -Recurse / find .）会爬 node_modules，CPU 满载且久无输出。";
+      const hasPwsh = names.has('pwsh');
+      const hasBash = names.has('bash');
+      if (!hasPwsh && !hasBash) return '';
+      const host = shellTool === 'pwsh'
+        ? "[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）自动翻译为等价写法（translated_command 为实际命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。pwsh 只做文件工具办不到的事（组合命令、进程、环境）。路径分隔符 \\ 或 / 均可。cd / Set-Location 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。"
+        : "[宿主环境] 命令由 bash 执行。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。bash 只做文件工具办不到的事（组合命令、进程、环境）。cd 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。";
+      return host + " 命令执行：非零退出码先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令有错。输出超限中段截断、完整体自动落盘（结果带 output_file）——用 read 分页或 grep 定位，不必重跑。枚举/检索文件优先 glob/grep——shell 里递归整棵目录（Get-ChildItem -Recurse / find .）会爬 node_modules，CPU 满载且久无输出。";
     },
   }, 'ac-shell-tools');
   // GUIDELINES_JOBS 段住本行（指引主体是后台命令生命周期；job 工具是
@@ -188,7 +181,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('job') && !names.has('bash') && !names.has('pwsh')) return '';
-      return "后台任务：后台命令返回 job_id——完成通知自动送达（自带输出尾部预览，多数无需查日志；要完整/更早输出才用 job logs），不要用轮询或睡眠等待。确需等待用前台命令加长 timeout（单位毫秒，300000 = 5 分钟；超 maxTimeout 会被静默截断）；前台超时 ≠ 命令死亡，会自动转后台 job 续跑（带 job_id + 输出快照）——用 job 接力，不要原样重跑；可预期的长任务（构建/测试/远程/CI）直接 background:true。收尾前收集仍在运行的相关任务结果；不再需要的及时 job kill 释放并发额度；后台在跑时继续推进独立步骤，别重复干活。后台任务跨壳重启存活（restart_shell 不杀；宿主与壳同退才终止，重启后 job list 核对）。";
+      return "后台任务：后台命令返回 job_id——完成通知自动送达（自带输出尾部预览，多数无需查日志；要完整/更早输出才用 job logs），不要用轮询或睡眠等待。确需等待用前台命令加长 timeout（单位毫秒，300000 = 5 分钟；超 maxTimeout 会被静默截断）；前台超时 ≠ 命令死亡，会自动转后台 job 续跑（带 job_id + 输出快照）——用 job 接力，不要原样重跑；可预期的长任务（构建/测试/远程/CI）直接 background:true。收尾前收集仍在运行的相关任务结果；不再需要的及时 job kill 释放并发额度；后台在跑时继续推进独立步骤，别重复干活。后台任务不阻塞收尾：restart_shell 在本轮 run 收束后执行，不杀后台进程；持久登记让新壳按原 id 续接（宿主与壳同退才终止），重启后 job list 核对。";
     },
   }, 'ac-shell-tools');
 

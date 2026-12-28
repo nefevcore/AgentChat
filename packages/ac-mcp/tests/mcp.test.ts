@@ -8,7 +8,7 @@
 // · 服务器清单分层：行 Config 基线 / settings.mcp 全局层（mcp.json 文件）/
 //   Agent 差异层（可指向自己的清单、含池外服务器——调用时懒注册）；enabled
 //   软停用（discover 只读设置层——不碰连接 / 发现态）
-// · MCP_SERVERS 提示段：列出生效服务器名（只随生效清单变）
+// · MCP 服务器目录：before-run <available_mcp_servers> 上下文注入（不进 system prompt）
 // · listChanged 通知驱动重发现；Config schema 契约
 // ============================================================
 import { describe, it, expect, afterEach } from 'vitest';
@@ -23,7 +23,7 @@ import type { LlmChatInput, LlmStreamChunk } from 'ac-llm';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as mcpRow from '../src/index.ts';
-import { EXECUTE_MCP_TOOL_NAME } from '../src/index.ts';
+import { EXECUTE_MCP_TOOL_NAME, buildMcpContextBlock } from '../src/index.ts';
 import type { McpRowOptions, McpServerDef } from '../src/index.ts';
 import * as toolsRow from 'ac-tools';
 import type { McpConnection, McpToolDef } from 'ac-mcp-core';
@@ -582,27 +582,63 @@ describe('ac-mcp per-Agent 覆盖（settingsOf 合成：差异层 file 指向自
 });
 
 // ============================================================
-// MCP_SERVERS 提示段（cr-2127）
+// MCP 服务器目录注入（cr-2131：before-run 上下文注入，不进 system prompt）
 // ============================================================
-describe('MCP_SERVERS 提示段', () => {
-  it('列出生效服务器名 + 调用纪律；无服务器不出段；enabled:false 不出段', async () => {
-    const fake = fakeServer('srv', [ECHO]);
-    const ctx = new Context();
-    await boot(ctx, [...baseRows(), agentsRow]);
-    const mcpFiber = ctx.plugin(mcpRow, { servers: [fake.def] });
-    await mcpFiber;
+describe('MCP 服务器目录注入', () => {
+  it('纯函数：清单 + 调用指引 + <available_mcp_servers>；空清单 = 空串', () => {
+    expect(buildMcpContextBlock([])).toBe('');
+    const block = buildMcpContextBlock(['srv-b', 'srv-a']);
+    expect(block).toContain('## MCP 服务器');
+    expect(block).toContain('execute_mcp_tool');
+    expect(block).toContain('顶层'); // cr-2128：扁平参数引导
+    expect(block).toContain('不可信');
+    expect(block).toContain('<available_mcp_servers>');
+    expect(block.indexOf('srv-a')).toBeLessThan(block.indexOf('srv-b')); // 清单排序稳定（指纹可比）
+  });
 
-    const view = ctx.agentLoop.sectionsView({ model: 'm', tools: [EXECUTE_MCP_TOOL_NAME], agent: 'bot', conversationId: 'c1', messages: [] });
-    const s = view.find((v) => v.name === 'MCP_SERVERS')!;
-    expect(s.owner).toBe('ac-mcp');
-    expect(s.text).toContain('srv');
-    expect(s.text).toContain('execute_mcp_tool');
-    expect(s.text).toContain('顶层'); // cr-2128：扁平参数引导
-    expect(s.text).toContain('不可信');
+  it('首 run 注入上下文块；system 无 MCP_SERVERS；指纹未变第二 run 零注入', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cr2131-'));
+    const prevRoot = process.env.AGENTCHAT_DATA_ROOT;
+    process.env.AGENTCHAT_DATA_ROOT = root;
+    try {
+      const fake = fakeServer('srv', [ECHO]);
+      const ctx = new Context();
+      await boot(ctx, [...baseRows(), agentsRow]);
+      const mcpFiber = ctx.plugin(mcpRow, { servers: [fake.def] });
+      await mcpFiber;
 
-    ctx.agents.register({ id: 'off', model: 'mock-1', settings: { mcp: { enabled: false } } });
-    const offView = ctx.agentLoop.sectionsView({ model: 'm', tools: [], agent: 'off', conversationId: 'c2', messages: [] });
-    expect(offView.find((v) => v.name === 'MCP_SERVERS')).toBeUndefined();
+      const consumed: Array<{ injectSource: string; label?: string }> = [];
+      ctx.on('loop/inject-consumed', (_a, _c, _r, items) => {
+        for (const c of items) consumed.push({ injectSource: c.meta.injectSource, ...(c.meta.label !== undefined ? { label: c.meta.label } : {}) });
+      });
+      captured.length = 0;
+      await ctx.agentLoop.run({
+        model: 'mock-1', system: 'BASE', agent: 'bot', conversationId: 'u~bot',
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      const system = String(captured[0].messages[0].content);
+      expect(system).not.toContain('MCP_SERVERS');
+      expect(system).not.toContain('available_mcp_servers');
+      const last = captured[0].messages.at(-1);
+      expect(String(last?.content)).toContain('<available_mcp_servers>');
+      expect(String(last?.content)).toContain('srv');
+      expect(consumed).toHaveLength(1);
+      expect(consumed[0]).toMatchObject({ injectSource: 'mcp', label: 'MCP 服务器' });
+      expect(fs.existsSync(path.join(root, 'files', 'bot', 'mcp', '.anchors.json'))).toBe(true);
+
+      captured.length = 0;
+      consumed.length = 0;
+      await ctx.agentLoop.run({
+        model: 'mock-1', system: 'BASE', agent: 'bot', conversationId: 'u~bot',
+        messages: [{ role: 'user', content: 'again' }],
+      });
+      expect(consumed).toHaveLength(0); // 锚命中 + 回放在场（session 缺席 fail-open）→ 零注入
+      expect(String(captured[0].messages.at(-1)?.content)).toBe('again');
+    } finally {
+      if (prevRoot === undefined) delete process.env.AGENTCHAT_DATA_ROOT;
+      else process.env.AGENTCHAT_DATA_ROOT = prevRoot;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

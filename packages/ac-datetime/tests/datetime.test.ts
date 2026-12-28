@@ -128,6 +128,7 @@ describe('纯函数', () => {
 
 /** ENV_PLATFORM 静态段随 ac-agent-loop 构造器恒注册——system = 调用方前缀 + 平台段 */
 const platformOf = (ctx: Context): string => ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
+const securityOf = (ctx: Context): string => ctx.agentLoop.sectionText('GUIDELINES_SECURITY', { model: 'mock-1', messages: [] } as never);
 
 describe('行为（before-run 注入链）', () => {
   it('有会话键：时间行经注入面进入消息数组 + 消费点事件发射；system 不含日期行', async () => {
@@ -147,7 +148,7 @@ describe('行为（before-run 注入链）', () => {
     });
     const system = String(captured[0].messages[0].content);
     // system 全静态 = 调用方前缀 + ENV_PLATFORM 平台段（无日期行）
-    expect(system).toBe('BASE\n\n' + platformOf(ctx));
+    expect(system).toBe('BASE\n\n' + platformOf(ctx) + '\n\n' + securityOf(ctx));
     // 注入体进入模型消息数组（尾部，包裹形态）
     const injected = captured[0].messages.filter((m) => String(m.content).includes('[当前时间]'));
     expect(injected).toHaveLength(1);
@@ -165,7 +166,7 @@ describe('行为（before-run 注入链）', () => {
     await ctx.agentLoop.run({ model: 'mock-1', system: 'BASE', messages: [{ role: 'user', content: 'hi' }] });
     expect(recorded).toHaveLength(0);
     const system = String(captured[0].messages[0].content);
-    expect(system).toBe('BASE\n\n' + platformOf(ctx));
+    expect(system).toBe('BASE\n\n' + platformOf(ctx) + '\n\n' + securityOf(ctx));
   });
 
   it('dryRun（previewSystemPrompt 干跑）→ 不落盘不注入不写锚', async () => {
@@ -193,7 +194,7 @@ describe('行为（before-run 注入链）', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     expect(recorded).toHaveLength(0);
-    expect(String(captured[0].messages[0].content)).toBe('BASE\n\n' + platformOf(ctx)); // ENV_PLATFORM 静态段恒在
+    expect(String(captured[0].messages[0].content)).toBe('BASE\n\n' + platformOf(ctx) + '\n\n' + securityOf(ctx)); // ENV_PLATFORM + 安全段静态恒在
   });
 
   it('同小时第二 run：状态文件已锚定本小时桶 → 不重复落盘', async () => {

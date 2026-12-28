@@ -37,7 +37,7 @@ export const SECTION_ORDER = {
   TERMINOLOGY: 122, // 术语约定（词汇层聚簇：110/114/118/122 连续成链）
   ENV_WORKDIR: 200, // [工作目录] + [Agent 私有工作区] + [路径穿透白名单]（注册方 ac-shell-conversation）
   ENV_PLATFORM: 205, // [平台环境]（AgentChat 平台身份，静态段——ac-agent-loop）
-  ENV_HOST: 210, // [宿主环境]
+  // 210 空（原 [宿主环境]——cr-2131 并入 GUIDELINES_SHELL：宿主事实只有命令运行面）
   ENV_APPROVAL: 215, // [审批档位]（本会话生效的审批档位 / 裁决层 / 人可达——按会话现算，ac-permission-gate）
   ENV_MODEL: 220, // [模型能力]
   GUIDELINES_FS: 300, // 指引：文件操作
@@ -45,6 +45,7 @@ export const SECTION_ORDER = {
   GUIDELINES_RESTART: 312, // 指引：安全重启（restart_shell / restart_host 判据与时序，ac-shell-rows restart 行）
   GUIDELINES_JOBS: 320, // 指引：后台任务
   GUIDELINES_WEB: 330, // 指引：网络结果防注入
+  GUIDELINES_SECURITY: 331, // 指引：安全边界（外部数据 + 密钥保护；横向防御，ac-agent-loop）
   GUIDELINES_COLLAB: 350, // 指引：多Agent协作 + 群聊协作
   GROUP_CONTRACT: 355, // 群聊行为契约（纯行为规则静态化——群身份单源 CONVERSATION）
   DIRECT_IM_CONTRACT: 356, // 1v1 直答 IM 契约（send_agent(user) 主动通报教育——双轨并存）

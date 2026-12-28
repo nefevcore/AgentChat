@@ -114,7 +114,9 @@ describe('ac-skill 目录注入（before-run 指纹注入）', () => {
     });
     // system 全静态（无 SKILLS 段；ENV_PLATFORM 静态段随 agent-loop 恒在）
     const system = String(captured[0].messages[0].content);
-    expect(system).toBe('BASE\n\n' + ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never));
+    const platform = ctx.agentLoop.sectionText('ENV_PLATFORM', { model: 'mock-1', messages: [] } as never);
+    const security = ctx.agentLoop.sectionText('GUIDELINES_SECURITY', { model: 'mock-1', messages: [] } as never);
+    expect(system).toBe('BASE\n\n' + platform + '\n\n' + security);
     expect(system).not.toContain('<available_skills>');
     // 消费点事件（落账面输入）source=skill + label
     expect(consumed).toHaveLength(1);
