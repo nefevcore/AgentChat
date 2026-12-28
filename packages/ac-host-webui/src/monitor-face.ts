@@ -179,6 +179,13 @@ function resetCpuSample(id: string): void {
   cpuPrev.delete(id);
 }
 
+/** 本拍不在清单的 shell 清增量记忆——壳正常退出后不再进 collectShells，probe 失败分支够不着它（cr-2139） */
+function pruneCpuSamples(liveIds: ReadonlySet<string>): void {
+  for (const id of cpuPrev.keys()) {
+    if (id.startsWith('shell:') && !liveIds.has(id)) cpuPrev.delete(id);
+  }
+}
+
 // ---- host ----
 
 function collectHost(ctx: Context, deps: MonitorDeps, now: number): MonitorItem {
@@ -513,18 +520,11 @@ async function collectShells(
 
 // ---- host services（web-server / 入站通道）----
 
-function collectHostServices(ctx: Context, deps: MonitorDeps, hostItem: MonitorItem): MonitorItem[] {
+/** host 侧挂载服务——端口 / 连接数取 collectHost 已算好的 detail（单拍只读一遍 host-facts 与 webServer，cr-2139） */
+function collectHostServices(ctx: Context, hostItem: MonitorItem): MonitorItem[] {
   const out: MonitorItem[] = [];
-  const dataRoot = path.resolve(deps.dataRoot);
-  const facts = readJson(path.join(dataRoot, '.runtime', 'host-facts.json')) as { pid?: unknown; port?: unknown } | undefined;
-  const factsPid = facts?.pid;
-  const factsPort = facts?.port;
-  const samePid = typeof factsPid === 'number' && factsPid === process.pid;
-  const webServer = ctx.get('webServer', false) as { listConnections?: () => unknown[] } | undefined;
-  let connections: number | undefined;
-  if (typeof webServer?.listConnections === 'function') {
-    try { connections = webServer.listConnections().length; } catch { /* 观测失败不击穿 */ }
-  }
+  const port = hostItem.detail?.port;
+  const connections = hostItem.detail?.connections;
   out.push({
     id: 'service:web-server',
     kind: 'service',
@@ -533,8 +533,8 @@ function collectHostServices(ctx: Context, deps: MonitorDeps, hostItem: MonitorI
     status: 'up',
     ...(hostItem.uptimeMs !== undefined ? { uptimeMs: hostItem.uptimeMs } : {}),
     detail: {
-      ...(samePid && typeof factsPort === 'number' ? { port: factsPort } : {}),
-      ...(connections !== undefined ? { connections } : {}),
+      ...(typeof port === 'number' ? { port } : {}),
+      ...(typeof connections === 'number' ? { connections } : {}),
     },
   });
   const inbound = ctx.get('inbound', false) as { status?: () => unknown } | undefined;
@@ -622,7 +622,11 @@ function summarize(items: MonitorItem[]): MonitorSummary {
   return summary;
 }
 
-/** 默认壳探针：manage 通道 probe 帧（含 connect 全程超时——慢管道不拖垮整拍快照） */
+/**
+ * 默认壳探针：manage 通道 probe 帧。外层计时与 manageRoundTrip 内层同 ms 但不是重复兜底——
+ * 内层竞速只包 request 往返（connect 在 try 之外），慢管道上 connect 挂住时内层计时根本不启动；
+ * 外层覆盖 connect 段，整拍快照才不被一只壳拖住（cr-2139）。
+ */
 function probeWithTimeout(lock: ActivationLockInfo, timeoutMs: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('probe 超时（' + timeoutMs + 'ms）')), timeoutMs);
@@ -643,7 +647,8 @@ async function buildSnapshot(ctx: Context, deps: MonitorDeps, options: MonitorCo
   const hostItem = collectHost(ctx, deps, now);
   const systemItem = collectSystem(repoRoot, dataRoot, now);
   const shellItems = await collectShells(deps, now, probeShell);
-  const serviceItems = [...collectHostServices(ctx, deps, hostItem), ...shellItems.filter((i) => i.kind === 'service')];
+  pruneCpuSamples(new Set(shellItems.filter((i) => i.kind === 'shell').map((i) => i.id)));
+  const serviceItems = [...collectHostServices(ctx, hostItem), ...shellItems.filter((i) => i.kind === 'service')];
   const processItems = [hostItem, systemItem, ...shellItems.filter((i) => i.kind !== 'service')];
   serviceItems.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const items = [...processItems, ...serviceItems];
@@ -715,7 +720,10 @@ export interface MonitorRestartOptions {
 
 const AGENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** 等旧壳释放锁（pid 死 / 锁消失）后回调 onDead——旧壳兜底重拉用 */
+/**
+ * 等旧壳释放锁（pid 死 / 锁消失）后回调 onDead——旧壳兜底重拉用。
+ * 到 deadline 锁仍在：不重拉（旧壳未退，重拉必撞单例锁），落 warn 留痕（cr-2139）。
+ */
 function waitForLockDead(agentDir: string, timeoutMs: number, pollMs: number, onDead: () => void): void {
   const deadline = Date.now() + timeoutMs;
   const tick = (): void => {
@@ -724,10 +732,12 @@ function waitForLockDead(agentDir: string, timeoutMs: number, pollMs: number, on
       onDead();
       return;
     }
-    if (Date.now() < deadline) {
-      const t = setTimeout(tick, pollMs);
-      (t as unknown as { unref?: () => void }).unref?.();
+    if (Date.now() >= deadline) {
+      console.warn('[monitor] 旧壳 ' + Math.round(timeoutMs / 1000) + 's 内未释放锁，放弃重拉（' + path.basename(agentDir) + ' pid ' + lock.pid + '）');
+      return;
     }
+    const t = setTimeout(tick, pollMs);
+    (t as unknown as { unref?: () => void }).unref?.();
   };
   const t = setTimeout(tick, pollMs);
   (t as unknown as { unref?: () => void }).unref?.();
@@ -757,7 +767,9 @@ export async function restartMonitorTarget(
     const defer = options.defer ?? ((fn: () => void) => { setTimeout(fn, 250); });
     const requestHostRestart = deps.requestHostRestart;
     defer(() => {
-      try { requestHostRestart(); } catch { /* 宿主收面中 */ }
+      try { requestHostRestart(); } catch (err) {
+        console.warn('[monitor] 宿主重启请求未触发（RPC 已回执 accepted）：' + errMessage(err));
+      }
     });
     return {
       accepted: true, target, kind: 'host', mode: 'graceful-restart',

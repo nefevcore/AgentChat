@@ -4,7 +4,7 @@
 // 旧壳兜底（shutdown → 等锁释放 → ensureAgent）、死态拉起、熔断/路径校验、
 // RPC 注册。
 // ============================================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
@@ -57,6 +57,37 @@ describe('restartMonitorTarget', () => {
     expect(res).toMatchObject({ accepted: true, target: 'host', kind: 'host', mode: 'graceful-restart' });
     expect(fired).toBe(1);
     await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, 'host')).rejects.toThrow(/宿主重启入口未接入/);
+  });
+
+  it('延迟动作失败必落日志：host 钩子抛错不吞；锁等待超时 warn 且不重拉', async () => {
+    const warns: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((m: unknown) => { warns.push(String(m)); });
+    try {
+      const res = await restartMonitorTarget(
+        { dataRoot: DATA_ROOT, requestHostRestart: () => { throw new Error('exit 钩子已拆'); } },
+        'host',
+        { defer: (fn) => fn() },
+      );
+      expect(res.accepted).toBe(true);
+      expect(warns.some((w) => /宿主重启请求未触发.*exit 钩子已拆/.test(w))).toBe(true);
+
+      const ensured: string[] = [];
+      const port = { ensureAgent: async (id: string) => { ensured.push(id); return { control: async () => ({}) }; } };
+      await restartMonitorTarget(
+        { dataRoot: DATA_ROOT, shellPort: () => port as never },
+        'shell:alpha',
+        {
+          frameCall: async (_h, frame) => (frame.ctrl === 'probe' ? { bootId: 'boot-alpha', pid: process.pid } : {}),
+          respawnPollMs: 5,
+          respawnTimeoutMs: 30,
+        },
+      );
+      await new Promise((r) => setTimeout(r, 120));
+      expect(ensured).toEqual([]);
+      expect(warns.some((w) => /未释放锁.*alpha pid \d+/.test(w))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('system / 非法目标 / 路径遍历 / 不存在 Agent → fail-loud', async () => {

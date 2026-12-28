@@ -35,6 +35,7 @@ const restartTarget = ref<MonitorItem | null>(null);
 const restarting = ref(false);
 const restartNotice = ref<{ text: string; tone: 'ok' | 'info' | 'error' } | null>(null);
 let timer: ReturnType<typeof setInterval> | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function refresh(): Promise<void> {
   if (loading.value || !rpc) return;
@@ -103,8 +104,9 @@ async function confirmRestart(): Promise<void> {
     const res = await restartMonitorTarget(rpc, target.id);
     restartNotice.value = { tone: 'ok', text: (res.note ?? '重启请求已受理') + '：' + target.label };
     restartTarget.value = null;
-    // 壳重启后尽快刷新一拍（宿主重启则 WS 断连恢复后重拉）
-    setTimeout(() => { if (!paused.value) void refresh(); }, 800);
+    // 壳重启后尽快刷新一拍（宿主重启则 WS 断连恢复后重拉）；卸载时随轮询 timer 一并清
+    if (refreshTimer !== null) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { refreshTimer = null; if (!paused.value) void refresh(); }, 800);
   } catch (err) {
     restartNotice.value = { tone: 'error', text: '重启失败：' + ((err as Error).message || String(err)) };
     restartTarget.value = null;
@@ -130,6 +132,10 @@ onUnmounted(() => {
   if (timer !== null) {
     clearInterval(timer);
     timer = null;
+  }
+  if (refreshTimer !== null) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
   }
 });
 

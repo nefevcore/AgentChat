@@ -235,6 +235,44 @@ describe('monitor/snapshot 采集', () => {
     expect(alpha.error).toMatch(/熔断/);
   });
 
+  it('host 事实与 webServer 单拍只读一次（service:web-server 派生自 host detail）', async () => {
+    let webServerGets = 0;
+    const ctx = {
+      get: (key: string) => {
+        if (key === 'webServer') { webServerGets += 1; return { listConnections: () => [] }; }
+        return undefined;
+      },
+    } as unknown as Context;
+    const snap = await collectMonitorSnapshot(ctx, depsWithPort(), { now: () => NOW, cacheTtlMs: 0, probeShell: probeOk });
+    expect(webServerGets).toBe(1);
+    expect(snap.items.find((i) => i.id === 'service:web-server')?.detail).toEqual({ port: 3830, connections: 0 });
+  });
+
+  it('CPU 增量记忆随壳离场清理：回场重新起算（首拍缺省，不算跨代大增量）', async () => {
+    let cpuMs = 100;
+    const probe = async (lock: { bootId: string; pid: number }) => ({ ...await probeOk(lock), cpu: { userMs: cpuMs, systemMs: 0 } });
+    const base = { cacheTtlMs: 0, probeShell: probe };
+    const noShell = {
+      dataRoot: DATA_ROOT, repoRoot: REPO_ROOT,
+      shellPort: () => ({ spawningIds: () => [], handles: () => new Map() }) as never,
+    };
+    await collectMonitorSnapshot(stubCtx(), depsWithPort(), { ...base, now: () => NOW });
+    cpuMs = 200;
+    const second = await collectMonitorSnapshot(stubCtx(), depsWithPort(), { ...base, now: () => NOW + 1000 });
+    expect(second.items.find((i) => i.id === 'shell:alpha')!.cpuPercent).toBe(10);
+    // 离场一拍（锁释放、无拉起 / 无 handle）→ 增量记忆应随之清掉
+    fs.rmSync(path.join(DATA_ROOT, 'agents', 'alpha', 'activation.lock'), { force: true });
+    await collectMonitorSnapshot(stubCtx(), noShell, { ...base, now: () => NOW + 2000 });
+    // 回场：跨代 CPU 累计跳变——记忆已清则首拍缺省
+    writeLock('alpha', {
+      pid: process.pid, bootId: 'boot-a2',
+      acquiredAt: new Date(NOW).toISOString(), transportHint: 'pipe://alpha',
+    });
+    cpuMs = 5_000_000;
+    const back = await collectMonitorSnapshot(stubCtx(), depsWithPort(), { ...base, now: () => NOW + 3000 });
+    expect(back.items.find((i) => i.id === 'shell:alpha')!.cpuPercent).toBeUndefined();
+  });
+
   it('快照缓存单飞：TTL 内复用，过期重采', async () => {
     let now = NOW;
     let calls = 0;

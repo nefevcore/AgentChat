@@ -1,7 +1,7 @@
 # 进程监控面板（monitor panel）
 
 > 性质：域深设计——WebUI 进程监控面板：宿主 / supervisor / Agent 壳 / 挂载服务的只读运行时观测，左活动栏入口 + 主区展示。
-> 状态：现行 · cr-2124 2026-12-28
+> 状态：现行 · cr-2124 2026-12-28；cr-2125 2026-12-28 增 §2.4 重启面；cr-2129 2026-12-28 §3.1/3.3 与顶栏主入口互斥；cr-2139 2026-12-28 §2.4 补信任边界
 > 读者：扩展受监控进程种类、排查运行时进程状态、或动 monitor/snapshot 契约的人。
 
 ## 一、设计目标
@@ -67,7 +67,7 @@ interface MonitorItem {
 | `host` | 宿主进程自身 + `.runtime/host-facts.json` + `profile/{host,shell}.yml` | pid / uptime / 内存 / CPU 增量；port、WS 连接数（`ctx.get('webServer')`）、基座版本戳、数据根 |
 | `system` | `ac-supervisor-core` `probeSystemAlive(runtimeLockPath(repoRoot), dataRoot)` | 双证据：`<repo>/.runtime` 锁 pid 活 ∧ `<data>/.runtime/system-heartbeat` mtime 新鲜；心跳首行 ISO 作 startedAt；两项仅一项在场 → degraded，皆无 → off |
 | `shell:<agentId>` | `agents/<id>/activation.lock`（`readActivationLock`）+ stat mtime + 宿主 `shellPort.handles()/spawningIds()` + 直连 `manageRoundTrip(lock.transportHint, {ctrl:'probe', detail:true}, 700ms)` | 只看盘上锁 / 拉起中 / 熔断三类；pid 存活 + 心跳租约（`LOCK_DEADLINE_MS`）判 up/degraded/down；`boot-graph.json` 行数与 `boot-progress.json` 装载失败进 detail；handle 的 `isBroken()` = 熔断 down；probe 应答核对 bootId / pid，失配或超时不算应答 |
-| `service:web-server` | 宿主 `ctx.get('webServer')` | 端口 / 当前 WS 连接数 |
+| `service:web-server` | host 行 `detail`（同拍派生，不重读事实 / webServer） | 端口 / 当前 WS 连接数 |
 | `service:inbound:<id>` | 宿主 `ctx.get('inbound').status()` | 入站通道运行时清单（adapter / egress / pending） |
 | `service:net:<agentId>` | 壳 probe `detail.net`（ctx.get('netMonitor').status()） | online=false → degraded；含 interfaces / virtualInterfaces / dnsDisabled |
 | `service:mcp:<agentId>:<name>` | 壳 probe `detail.mcp`（ctx.get('mcp').listServers()） | enabled=false 或未建连 → off（懒建连非故障）；connected → up |
@@ -78,7 +78,7 @@ interface MonitorItem {
 ### 2.3 开销与护栏
 
 - 快照短缓存：默认 600ms + 单飞（同数据根并发调用共用一个 Promise）；多标签页同时轮询不放大探测。
-- 壳探测全量并发 `Promise.all`，单壳 700ms 超时；只对「锁 pid 存活」的壳发 probe。
+- 壳探测全量并发 `Promise.all`，单壳 700ms 超时（外层计时覆盖 connect 段——`manageRoundTrip` 内层竞速只包 request 往返，慢管道上 connect 挂住时内层不启动）；只对「锁 pid 存活」的壳发 probe。
 - CPU 百分比 = 相邻快照 CPU 累计值增量 / 墙钟增量（宿主用 `process.cpuUsage()`；壳用 probe 上报的累计 `userMs + systemMs`）；首拍缺省不显示。
 - probe 帧只读、无副作用：`{ ctrl: 'probe' }` 保持身份回显（锁接管探针面），`capRestart: true` 作为重启能力位；`detail: true` 才附带 `memory/cpu/uptime/node` 与 `detail.net/mcp/jobs`；老壳只回 `{bootId,pid}` 时按 lock-only 展示，不报错。
 
@@ -95,6 +95,13 @@ interface MonitorItem {
 | `system` | supervisor | 拒绝：由外部监护进程管理，不支持面板重启 | — |
 
 护栏：agentId 词法闸（`[A-Za-z0-9][A-Za-z0-9._-]*`）+ Agent 目录存在性校验；探针 bootId 与锁失配报「换代中请稍后重试」；壳控制通道不可达 fail-loud。
+
+信任边界（cr-2139）：
+
+- `monitor/restart` 是 `registerRpc` 注册面的普通 handler——只收 `params`、不带 caller 身份（注册面契约），RPC 内无法区分本地 WebUI 与远程转发；门禁只能落在调用面。
+- 远程转发面（`ac-remote-link` 的 `forwardRpc`）对 `monitor/restart` 一律拒绝（cr-2136）——配对设备不得触发宿主 / 壳重启，与其 scope 无关。
+- 本地 WebUI 的确认 Modal 是 UX（防误点），不是安全边界。
+- 新增进程级破坏性 RPC（重启 / 停止 / 拉起一类）须同步加入 remote-link 转发拒绝清单。
 
 ## 三、前端：入口与展示
 
