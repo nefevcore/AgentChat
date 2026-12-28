@@ -1,0 +1,53 @@
+{
+  "name": "ac-client-ui-schedule",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "schedule 域前端行：用户日程月历 aux 面板（SchedulePanel——Outlook 式月历视图：已记事项落格 + 此刻门禁效果 + 本月事项清单；只读，写口仍是 schedule 工具）。数据面 scheduleApi（schedule/list RPC；ScheduleView 类型单源 ac-schedule-core）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*",
+    "./client": "./client/index.ts"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "agentchat": {
+    "plugin": true,
+    "client": {
+      "platform": "web",
+      "entry": "./client/index.ts",
+      "phase": "domain"
+    }
+  },
+  "ac": {
+    "faces": {
+      "web": {
+        "entry": "./client/dist/index.js",
+        "seats": [
+          "aux-sidebar"
+        ],
+        "isolated": false
+      }
+    }
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "@agentchat/webui-kit": "workspace:*",
+    "ac-client-runtime": "workspace:*",
+    "ac-client-ui-layout": "workspace:*",
+    "ac-schedule-core": "workspace:*",
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "ac-extension-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "agentchat"
+  ],
+  "files": [
+    "src",
+    "client/dist"
+  ]
+}

@@ -26,12 +26,16 @@ export function makeHostFaceToolsRow(): Plugin {
         const bridge = pipe.bridge();
         for (const spec of tools) {
           if (!pipe.gateAllows(spec)) continue;
+          // 可序列化 risk 声明 → 壳侧函数（契约不过函数）：allowWhen 命中 = allow，
+          // 其余 / 缺参 = ask（fail-closed）；未声明 = 不挂 risk，走 needPermission 等价映射
+          const free = spec.needPermission === true ? spec.allowWhen : undefined;
           disposers.push(ctx.tools.register({
             name: spec.name,
             description: spec.description,
             parameters: spec.parameters,
             ...(spec.requiredTags !== undefined ? { requiredTags: spec.requiredTags } : {}),
             ...(spec.needPermission === true ? { needPermission: true } : {}),
+            ...(free !== undefined ? { risk: (args: Record<string, unknown>) => (free.values.includes(String(args[free.arg])) ? 'allow' : 'ask') } : {}),
             async execute(args, call) {
               return bridge.execute(spec, args as Record<string, unknown>, call);
             },

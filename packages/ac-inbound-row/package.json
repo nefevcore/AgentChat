@@ -23,6 +23,7 @@
     "ac-ledger-core": "workspace:*",
     "ac-llm": "workspace:*",
     "ac-sandbox-core": "workspace:*",
+    "ac-system-events": "workspace:*",
     "ac-ticket-core": "workspace:*"
   },
   "ac": {
@@ -33,6 +34,7 @@
     "ac-config": "workspace:*",
     "ac-event-source": "workspace:*",
     "ac-extension-core": "workspace:*",
+    "ac-schedule-row": "workspace:*",
     "vitest": "^4.1.10"
   }
 }

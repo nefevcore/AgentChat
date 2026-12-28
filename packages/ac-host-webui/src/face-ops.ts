@@ -17,6 +17,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Context } from '@agentchat/cordis';
 import type { TimerEntry } from 'ac-timer-core';
+import type { ScheduleView } from 'ac-schedule-core'; // 日程读面投影类型单源（schedule/list）
 import {
   TEMPLATE_DIR,
   avatarFieldsOf,
@@ -239,6 +240,15 @@ function registerTimers(web: WebFace, ctx: Context): void {
   web.registerRpc('timer/trigger', (params) => {
     const p = obj(params);
     return { triggered: timers().triggerNow(reqStr(p, 'agentId'), reqStr(p, 'entryId')) };
+  });
+}
+
+/** 用户日程面（ctx.schedule = 宿主 schedule 行；行缺席 = available:false——WebUI 画「未装配」
+ *  而非报错：纯机器域部署合法）。投影单源 service.view()（status 工具同一形状） */
+function registerSchedule(web: WebFace, ctx: Context): void {
+  web.registerRpc('schedule/list', () => {
+    const service = ctx.get('schedule', false) as { view(now: number): ScheduleView } | undefined;
+    return service === undefined ? { available: false } : { available: true, view: service.view(Date.now()) };
   });
 }
 
@@ -1582,6 +1592,7 @@ function registerQuota(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
 /** 一批注册（web-api 行装配时调用） */
 export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): void {
   registerTimers(web, ctx);
+  registerSchedule(web, ctx);
   registerIdentity(web, deps);
   registerSkills(web, deps);
   registerSnapshots(web, ctx, deps);

@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Context } from '@agentchat/cordis';
+import { Context, Service, type Fiber } from '@agentchat/cordis';
 import { ConfigService } from 'ac-config';
 import type { ChannelAdapter, InboundMessage, OutboundMedia, Recipient } from 'ac-inbound-core';
 import { fileURLToPath } from 'node:url';
@@ -3855,6 +3855,62 @@ describe('出口路由：none / redirect（出向不默认「来源通道能发�
       await settleGit(h, 'e1', '结果');
       expect(h.svc.pairingOf('gitb-e1')?.undelivered?.error).toContain('出口通道未运行');
     } finally { await h.dispose(); }
+  });
+});
+
+describe('notify 攒批（日程降噪，cr-2144）', () => {
+  /** 日程行替身（结构子集）：reachable / until 可变——模拟撤销与窗 */
+  function fakeSchedule(h: Harness, state: { reachable: boolean; until: number }): Fiber {
+    class FakeSchedule extends Service {
+      constructor(c: Context) { super(c, 'schedule'); }
+      isReachableAt(): boolean { return state.reachable; }
+      unreachableWindowAt(): { untilMs: number } | undefined { return state.reachable ? undefined : { untilMs: state.until }; }
+    }
+    return h.ctx.plugin(FakeSchedule);
+  }
+
+  it('不可达窗内入队不投（回执 held + 入队可查）；撤销 → schedule/changed 合并一条摘要；可达期直发回归', async () => {
+    const h = await boot();
+    const state = { reachable: false, until: Date.now() + 3_600_000 };
+    const f3 = fakeSchedule(h, state);
+    await f3;
+    try {
+      const r1 = await h.svc.notifySend({ text: '通知 1', channel: 'qq', openid: 'u1' });
+      expect(r1).toMatchObject({ ok: true, result: { held: 'schedule', queued: 1 } });
+      expect((r1.result as { until: string }).until).toBe(new Date(state.until).toISOString());
+      await h.svc.notifySend({ text: '通知 2', channel: 'qq', openid: 'u1' });
+      expect(h.adapter.sent).toHaveLength(0); // 窗内零投出
+      expect(h.svc.heldNotifies()).toHaveLength(1);
+      expect(h.svc.heldNotifies()[0]).toMatchObject({ channel: 'qq', openid: 'u1', count: 2, until: state.until });
+      // 用户撤销行程 → 日程行 emit schedule/changed → 合并一条摘要
+      state.reachable = true;
+      h.ctx.emit('schedule/changed', { events: 0 });
+      await waitUntil(() => h.adapter.sent.length === 1);
+      expect(h.adapter.sent[0]!.text).toContain('【日程静默期攒批 2 条】');
+      expect(h.adapter.sent[0]!.text).toContain('1. 通知 1\n2. 通知 2');
+      expect(h.svc.heldNotifies()).toEqual([]);
+      // 可达期直发（回归）
+      const r3 = await h.svc.notifySend({ text: '直发', channel: 'qq', openid: 'u1' });
+      expect(r3).toMatchObject({ ok: true, result: { sent: 1 } });
+      expect(h.adapter.sent).toHaveLength(2);
+    } finally { await f3.dispose(); await h.dispose(); }
+  });
+
+  it('带附件的 notify 不攒（附件不可合并——直发）；日程行缺席 = 恒直发', async () => {
+    const h = await boot();
+    const f3 = fakeSchedule(h, { reachable: false, until: Date.now() + 3_600_000 });
+    await f3;
+    try {
+      const r = await h.svc.notifySend({ text: '带图', channel: 'qq', openid: 'u1', attachment: { kind: 'image', url: 'https://x/y.png' } });
+      expect(r).toMatchObject({ ok: true, result: { sent: 1 } });
+      expect(h.adapter.sent).toHaveLength(1);
+      expect(h.svc.heldNotifies()).toEqual([]);
+    } finally { await f3.dispose(); await h.dispose(); }
+    const h2 = await boot();
+    try {
+      expect(await h2.svc.notifySend({ text: '无日程行', channel: 'qq', openid: 'u1' })).toMatchObject({ ok: true, result: { sent: 1 } });
+      expect(h2.svc.heldNotifies()).toEqual([]);
+    } finally { await h2.dispose(); }
   });
 });
 

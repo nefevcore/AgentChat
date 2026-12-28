@@ -1,4 +1,4 @@
-# ac-base-version: 18
+# ac-base-version: 19
 # webui 进程基座源文档——生成物：事实源 = packages/ac-client-ui-* / ac-client-theme-*（ac.faces.web），
 # 由 scripts/gen-webui-base.mjs 生成，禁止手改（漂移由 ac-rowset-core
 # tests/webui-base.test.ts 锁定）。分层合成与前端侧求值见 docs/design/webui/ui-plugin-form.md。
@@ -95,6 +95,10 @@
     - seat: main
     - seat: main:perspective
     - seat: primary-sidebar:domain
+- id: schedule
+  name: link:packages/ac-client-ui-schedule
+  seats:
+    - seat: aux-sidebar
 - id: search-pool
   name: link:packages/ac-client-ui-search-pool
   seats:

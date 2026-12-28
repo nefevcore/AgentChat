@@ -14,7 +14,7 @@ import * as toolsRow from 'ac-tools';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import { listenIpcConns, socketPathFor, type IpcServer } from 'ac-envelope-core';
-import type { HostFaceContract, HostFaceFrame } from 'ac-host-face-core';
+import type { HostFaceContract, HostFaceFrame, HostFaceToolSpec } from 'ac-host-face-core';
 import { makeHostFaceClientRow, makeHostFaceToolsRow, readContractCache } from '../src/index.ts';
 
 const tmps: string[] = [];
@@ -168,6 +168,27 @@ describe('宿主能力面壳侧行（缓存驱动 boot 面）', () => {
     expect(ctx.tools.has('update_agent_profile')).toBe(true);
     const prompt = ctx.agentLoop.assemblePreview({ model: 'm', tools: ['timer'], conversationId: 'c1', messages: [] });
     expect(prompt).toContain('主动用 timer(action=\"set\")'); // promise 段静态文本
+  });
+
+  it('allowWhen：needPermission 工具按参数值分流 risk（命中 allow / 其余与缺参 ask）；未声明 = 无 risk 走等价映射；声明漂移触发重建', async () => {
+    const root = tmpRoot();
+    const base = HOST_CONTRACT.tools[0]!;
+    const spec = (allowWhen?: { arg: string; values: string[] }): HostFaceToolSpec =>
+      ({ ...base, needPermission: true, ...(allowWhen !== undefined ? { allowWhen } : {}) });
+    seedCache(root, { ...HOST_CONTRACT, tools: [spec({ arg: 'action', values: ['list'] }), { ...base, name: 'legacy', needPermission: true }] });
+    const ctx = await bootClient(root);
+    const gated = ctx.tools.get('timer') as { needPermission?: boolean; risk?: (a: Record<string, unknown>) => string };
+    expect(gated.needPermission).toBe(true);
+    expect(gated.risk!({ action: 'list' })).toBe('allow');
+    expect(gated.risk!({ action: 'set' })).toBe('ask');
+    expect(gated.risk!({})).toBe('ask'); // 缺参 fail-closed
+    const legacy = ctx.tools.get('legacy') as { needPermission?: boolean; risk?: unknown };
+    expect(legacy.needPermission).toBe(true);
+    expect(legacy.risk).toBeUndefined(); // 未声明 = 等价映射（permission-gate 侧 ask）
+    // 声明漂移（values 变）→ 名集不变也重建，risk 随新声明
+    await fakeHost(root, { ...HOST_CONTRACT, tools: [spec({ arg: 'action', values: ['list', 'test'] }), { ...base, name: 'legacy', needPermission: true }] });
+    await runOnce(ctx);
+    expect((ctx.tools.get('timer') as { risk: (a: Record<string, unknown>) => string }).risk({ action: 'test' })).toBe('allow');
   });
 
   it('缓存缺席：boot 静态面空（冷启动盲窗如实），prepare 对账后收敛', async () => {

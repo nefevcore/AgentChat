@@ -68,6 +68,7 @@ boot graph 内按 **phase → 行 id 字典序**装载：**ui-conversation → u
 | `ac-client-ui-remote` | ui-remote | 远程设备设置节（设备列表 / 吊销 / 配对；remote-link P1） | settings:section#remote(95) |
 | `ac-client-ui-run-code` | ui-run-code | run_code 程序卡 | tool-card:result-view#run_code |
 | `ac-client-ui-runview` | ui-runview | 运行矩阵域（fetchRuns 族；client-only 行首例） | main#tracking(50)；primary-sidebar:domain#tracking；aux-sidebar#tracking(20)；main:perspective#pair(10) |
+| `ac-client-ui-schedule` | ui-schedule | 用户日程月历（只读：事项落格 + 此刻门禁效果 + 本月事项；schedule/list RPC，ScheduleView 单源 ac-schedule-core；写口仍是 schedule 工具——cr-2144） | aux-sidebar#schedule(32) |
 | `ac-client-ui-search-pool` | ui-search-pool | 搜索引擎池管理（searchPoolApi；无后端池服务，后端无池行） | settings:section#searchPools(30) |
 | `ac-client-ui-shell` | ui-shell | shell 工具卡 ×2 | tool-card:result-view#bash / #pwsh |
 | `ac-client-ui-singles` | ui-singles | 独立会话（ctx.singleBoard） | primary-sidebar:domain#sessions；main:perspective#single(40)；conversation:header-widget#single-actions(30)；conversation:header-menu#single-rename(30) / #single-archive(31) |

@@ -46,6 +46,9 @@ import { readAgentConfig, recordOf, resolveToolNames, settingLayers } from 'ac-a
 import { ExternalLedgerWriter, RUN_FINISH_LABEL, runDeliveryStateOf, type RunDeliveryState } from 'ac-ledger-core';
 import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
+import { NotifyHold, type HeldSummary, type NotifyHoldSource } from './notify-hold.ts';
+import { appendSystemEvent } from 'ac-system-events';
+import type {} from 'ac-schedule-row'; // schedule/changed 事件目录（攒批即时 flush 的唤醒源；快照读面仍走 ctx.get 软取）
 
 /**
  * 任务账登记的来源面：配对条目的子集——判定者 dispatch_task 传入站条目本身，线程直通
@@ -562,6 +565,8 @@ export class InboundService extends Service {
   private tickets: TicketTable | undefined;
   /** 看护·循环计数：按 (conversationId, runId) 键，只记本账在飞已绑的 run */
   private readonly loops = new LoopTracker();
+  /** notify 攒批（日程降噪——notify-hold.ts 文件头）：用户声明不可达窗内按收件人攒、恢复合并投出 */
+  private readonly hold: NotifyHold;
   /** 'gone' 嫌疑首见时刻（requestId → at）：连续两拍成立才介入——壳状态镜像至多滞后一拍
    *  （2s），刚起跑的 run 可能尚未入镜像（宁漏不误）。每拍重建，嫌疑解除的条目自然出表 */
   private goneSeen = new Map<string, number>();
@@ -704,8 +709,20 @@ export class InboundService extends Service {
     // 超时扫描（行内定时器——不在任何 run 内）
     this.expireTimer = setInterval(() => this.sweepExpired(), 60_000);
     this.expireTimer.unref();
+    // notify 攒批：日程行软取（use-time；行缺席 = 恒直发）；日程撤销 / 改回可达 → 即时评估 flush
+    this.hold = new NotifyHold({
+      now: Date.now,
+      source: () => this.ctx.get('schedule', false) as NotifyHoldSource | undefined,
+      audit: (d) => appendSystemEvent(this.dataRoot, 'notify-hold', {
+        text: d.channel + ':' + d.openid + ' 攒至 ' + (d.count + 1) + ' 条，丢最旧「' + d.text.slice(0, 80) + '」',
+      }),
+      deliver: async (channel, openid, digest) => (await this.sendNotifyText(channel, openid, digest, undefined)).ok,
+      stamp: (ms) => formatStampMinute(ms),
+    });
+    ctx.on('schedule/changed', () => this.hold.onScheduleChanged());
     ctx.fiber.effect(() => () => {
       if (this.expireTimer !== null) { clearInterval(this.expireTimer); this.expireTimer = null; }
+      this.hold.dispose();
       this.stopAll();
     }, 'inbound.stop');
     this.reload();
@@ -780,6 +797,8 @@ export class InboundService extends Service {
       rest.sort((x, y) => (y.sentAt ?? y.expiredAt ?? y.settledAt ?? y.createdAt) - (x.sentAt ?? x.expiredAt ?? x.settledAt ?? x.createdAt));
       return {
         channels: this.status(),
+        // 日程降噪攒批快照（入队可查——每收件人一行；空 = 无静默期积压）
+        held: this.heldNotifies(),
         // 在飞恒全给（量小且是诊断重点）；终态按需分页
         active: channel !== undefined ? active.filter((r) => r.source.channel === channel) : active,
         recent: a.all === true ? rest : rest.slice(offset, offset + limit),
@@ -3975,7 +3994,10 @@ export class InboundService extends Service {
   }
 
   /** notify：显式 channel/openid，缺省按入站来源兜底；收件人须白名单成员
-   * attachment（可选）：富媒体随发（同 replyToSource 语义）。 */
+   * attachment（可选）：富媒体随发（同 replyToSource 语义）。
+   * 日程降噪：用户声明 expectReachable=false 的窗内不直发，按收件人攒批
+   *（每收件人上限 NOTIFY_HOLD_MAX，超限丢最旧记 notify-hold 事件帧），恢复
+   * 后合并一条摘要投出——回执 result.held='schedule' 告知调用方已入队。 */
   async notifySend(input: { text: string; channel?: string; openid?: string; inboundRequestId?: string; attachment?: OutboundMedia }): Promise<{ ok: boolean; result?: unknown; error?: string }> {
     let channel = input.channel;
     let openid = input.openid;
@@ -4005,7 +4027,23 @@ export class InboundService extends Service {
     if (rt.egress.kind === 'self' && !isAllowedSender(rt.cfg.allowFrom, { id: openid })) {
       return { ok: false, error: '收件人 ' + openid + ' 不在通道白名单（fail-closed）' };
     }
-    const parts = splitText(plainify(this.outboundText(input.text)), rt.cfg.maxReplyChars);
+    // 日程降噪（cr-2144）：用户声明不可达窗内 → 攒批（恢复后合并一条摘要；附件不可
+    // 合并——带附件直发）。窗刚结束（恢复 timer 未到）→ 先投旧摘要，再发本条。
+    if (input.attachment === undefined) {
+      const held = this.hold.hold({ text: input.text, channel: rt.cfg.id, openid, inboundRequestId: input.inboundRequestId });
+      if (held !== undefined) {
+        return { ok: true, result: { held: 'schedule', queued: held.queued, until: new Date(held.untilMs).toISOString() } };
+      }
+      await this.hold.flushKey(rt.cfg.id, openid);
+    }
+    return this.sendNotifyText(rt.cfg.id, openid, input.text, input.inboundRequestId, input.attachment);
+  }
+
+  /** notify 直发本体（notifySend / 攒批摘要 flush 共用）：分片 → 主动发送 → 逐片记账 → 附件随发 */
+  private async sendNotifyText(channel: string, openid: string, text: string, inboundRequestId: string | undefined, attachment?: OutboundMedia): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    const rt = this.runtimes.get(channel);
+    if (rt === undefined) return { ok: false, error: '通道未运行：' + channel };
+    const parts = splitText(plainify(this.outboundText(text)), rt.cfg.maxReplyChars);
     let target: { rt: ChannelRuntime; openid: string } | undefined;
     try {
       target = await this.sendRouted(rt, openid, parts, undefined); // 主动消息（notify 恒无被动锚）
@@ -4018,15 +4056,20 @@ export class InboundService extends Service {
       for (const part of parts) {
         idx++;
         void this.recordChannelOutbound(rt, target?.openid ?? openid, part,
-          input.inboundRequestId ?? 'notify-' + issueRequestId(),
-          { part: idx, parts: parts.length, fullLength: this.outboundText(input.text).length });
+          inboundRequestId ?? 'notify-' + issueRequestId(),
+          { part: idx, parts: parts.length, fullLength: this.outboundText(text).length });
       }
     }
     // 附件随发（文本已达——附件失败不回滚文本，仅报错）
-    const media1492 = input.attachment !== undefined && target !== undefined
-      ? await this.sendMediaWithNote(target.rt, target.openid, input.attachment, undefined)
+    const media1492 = attachment !== undefined && target !== undefined
+      ? await this.sendMediaWithNote(target.rt, target.openid, attachment, undefined)
       : undefined;
     return { ok: true, result: { sent: parts.length, ...(media1492 !== undefined ? { media: media1492 } : {}) } };
+  }
+
+  /** 攒批快照（inbound/list held）：每收件人一行 */
+  heldNotifies(): HeldSummary[] {
+    return this.hold.snapshot();
   }
 
   // ---------------- 诊断面（RPC / 工具共用） ----------------

@@ -266,11 +266,12 @@ function sectionProvider(
   };
 }
 
-/** spec 等价判定（对账用——工具 name / description / parameters / gate 逐字段比对；gate 入比对：判定者热切换只改 gate.agents，名集不变也要重建） */
+/** spec 等价判定（对账用——工具 name / description / parameters / gate / 权限声明逐字段比对；gate 入比对：判定者热切换只改 gate.agents，名集不变也要重建；needPermission / allowWhen 入比对：risk 合成面随声明变） */
 function toolSpecEquals(a: HostFaceToolSpec, b: HostFaceToolSpec): boolean {
   return a.name === b.name && a.description === b.description
     && JSON.stringify(a.parameters) === JSON.stringify(b.parameters)
-    && JSON.stringify(a.gate) === JSON.stringify(b.gate);
+    && JSON.stringify(a.gate) === JSON.stringify(b.gate)
+    && a.needPermission === b.needPermission && JSON.stringify(a.allowWhen) === JSON.stringify(b.allowWhen);
 }
 
 function sectionSpecEquals(a: HostFaceSectionSpec, b: HostFaceSectionSpec): boolean {
