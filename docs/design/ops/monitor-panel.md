@@ -80,7 +80,21 @@ interface MonitorItem {
 - 快照短缓存：默认 600ms + 单飞（同数据根并发调用共用一个 Promise）；多标签页同时轮询不放大探测。
 - 壳探测全量并发 `Promise.all`，单壳 700ms 超时；只对「锁 pid 存活」的壳发 probe。
 - CPU 百分比 = 相邻快照 CPU 累计值增量 / 墙钟增量（宿主用 `process.cpuUsage()`；壳用 probe 上报的累计 `userMs + systemMs`）；首拍缺省不显示。
-- probe 帧只读、无副作用：`{ ctrl: 'probe' }` 保持身份回显（锁接管探针面），`detail: true` 才附带 `memory/cpu/uptime/node` 与 `detail.net/mcp/jobs`；老壳只回 `{bootId,pid}` 时按 lock-only 展示，不报错。
+- probe 帧只读、无副作用：`{ ctrl: 'probe' }` 保持身份回显（锁接管探针面），`capRestart: true` 作为重启能力位；`detail: true` 才附带 `memory/cpu/uptime/node` 与 `detail.net/mcp/jobs`；老壳只回 `{bootId,pid}` 时按 lock-only 展示，不报错。
+
+### 2.4 重启面：`monitor/restart`
+
+参数 `{ target }`：`host` 或 `shell:<agentId>`。回执 `{ accepted, target, kind, mode, note }`。
+
+| target | 判定 | 动作 | mode |
+|---|---|---|---|
+| `host` | 宿主自身 | 经 boot 注入的 `requestHostRestart` 触发 graceful exit 42（保壳保 run；延迟 250ms 让 RPC 回执先冲出）；不写会话通知标记；无钩子 fail-loud | `graceful-restart` |
+| `shell:<id>`（活壳，新） | 锁 pid 活 ∧ probe 回 `capRestart: true` | 发控制帧 `{ ctrl: 'restart' }`——复用安全重启链（`conversation.requestRestart` → `restart-ready` → exit 42 → 宿主立即重拉；busy 时本轮 run 自然收束后执行） | `graceful-restart` |
+| `shell:<id>`（活壳，旧） | probe 无 `capRestart` | 兜底：发 `{ ctrl: 'system', op: 'shutdown' }` 优雅退出（exit 0）→ 轮询锁释放（缺省 10s）→ 宿主 `ensureAgent` 重拉 | `shutdown-respawn` |
+| `shell:<id>`（死态 / 锁残留） | 锁缺失或 pid 死 | 直接宿主 `ensureAgent` 拉起；熔断态原样报错（需宿主重启解除） | `start` |
+| `system` | supervisor | 拒绝：由外部监护进程管理，不支持面板重启 | — |
+
+护栏：agentId 词法闸（`[A-Za-z0-9][A-Za-z0-9._-]*`）+ Agent 目录存在性校验；探针 bootId 与锁失配报「换代中请稍后重试」；壳控制通道不可达 fail-loud。
 
 ## 三、前端：入口与展示
 
@@ -98,7 +112,7 @@ interface MonitorItem {
 
 - **头部工具条**：标题 + 状态汇总 + 更新时间 + 暂停/继续轮询 + 立即刷新 + 关闭（回会话）。
 - **概览卡**：宿主内存（含 60 拍 sparkline）、Agent 壳数 / 壳内存（sparkline）、运行中 / 降级 / 异常 / 未运行计数。
-- **进程表**：host / system / shell 行——名称 + kind 徽章、状态徽章、PID、运行时长、内存、CPU、心跳龄、展开箭头；点击展开 key-value 详情（bootId、装载行数、net/mcp/jobs、lock 证据等）。
+- **进程表**：host / system / shell 行——名称 + kind 徽章、状态徽章、PID、运行时长、内存、CPU、心跳龄、操作列、展开箭头；点击展开 key-value 详情（bootId、装载行数、net/mcp/jobs、lock 证据等）。操作列：host / 常规 shell 显示重启钮（`IconAction rotate-ccw`，弹 `Modal + ConfirmBody` 确认，确认后调 `monitor/restart` 并把回执 `note` 出 `FeedbackNotice`）；system / 拉起中壳显示禁用态 + 原因提示（supervisor 外部管理 / 拉起中稍后再试）。
 - **服务表**：service 行按 parent 归属展示（Web 服务、入站通道、各壳的网络监控 / MCP / 后台任务）。
 - **最近系统事件**：时间 + 人读句（最新在上）。
 - 轮询 2s、`document.visibilityState === 'visible'` 才拉；RPC 失败保留上一拍快照并出 `FeedbackNotice` error。
@@ -109,7 +123,8 @@ interface MonitorItem {
 |---|---|
 | `packages/ac-host-webui/src/monitor-face.ts` | `collectMonitorSnapshot` + `registerMonitorFace`（`monitor/snapshot`） |
 | `packages/ac-host-webui/src/face-ops.ts` | `registerOpsFace` 末尾调 `registerMonitorFace` |
-| `apps/shell/boot.ts` | `ControlFrame` 的 probe 帧扩展（identity + 可选 detail） |
+| `apps/shell/boot.ts` | `ControlFrame`：probe 帧扩展（identity + capRestart + 可选 detail）与 `restart` 帧（`requestRestart` → exit 42 安全重启链） |
+| `apps/host/boot.ts` + `ac-host-webui/{host-web,web-api}.ts` | `requestHostRestart` 钩子（`onRestartRequest('')`）透传到 `FaceOpsDeps` —— 面板 host 重启走既有 graceful exit 42 链路 |
 | `packages/ac-client-ui-monitor/` | 前端行：`client/index.ts`（席位注册 + 让位 watch）、`client/monitorState.ts`（模块级开关）、`client/monitorApi.ts`（契约镜像 + 格式化纯函数）、`client/MonitorView.vue`、`client/Sparkline.vue` |
 | `packages/ac-client-ui-layout/client/{activityBarActions.ts,ActivityBar.vue}` | 活动栏动作 `active` 通用高亮 |
 | `apps/catalog/profile/webui.yml` | `gen-webui-base` 从 `ac.faces.web` 生成的 webui 基座（自动升戳） |

@@ -273,6 +273,8 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
   // host-facts bootAt（boot 尾落盘）同一常量。不能读盘取值——文件晚于
   // web-server 装配才写，读到的会是上一代的值；落盘面须与此处同一来源。
   const bootAt = new Date().toISOString();
+  // 面板重启宿主（monitor/restart）复用 boot 注入的重启钩子（sender 空 = 不投会话通知）
+  const onRestartRequest = options.onRestartRequest;
   const ringOptions = {
     dataRoot,
     bootAt,
@@ -281,6 +283,7 @@ export async function bootHost(options: HostBootOptions): Promise<HostBootResult
     catalogFile: options.catalogFile,
     shellPort: () => shellPort.port,
     pollerSnapshot: () => pollerRef.snap?.() ?? null,
+    ...(onRestartRequest !== undefined ? { requestHostRestart: () => onRestartRequest('') } : {}),
     postOffice: po,
   };
   let web: WebRing;

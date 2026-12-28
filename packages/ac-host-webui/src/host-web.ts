@@ -70,6 +70,8 @@ export interface HostWebOptions {
   shellPort?: () => ShellAdminPort | null;
   /** 宿主壳状态镜像（poller.snapshot 惰性端口；缺席 = 现探） */
   pollerSnapshot?: FaceOpsDeps['pollerSnapshot'];
+  /** 宿主重启入口（monitor/restart 的 host 目标） */
+  requestHostRestart?: FaceOpsDeps['requestHostRestart'];
 }
 
 /** web 环装配入参（两段原语共用；邮局恒由调用方持有——收信面单例） */
@@ -85,6 +87,8 @@ export interface WebRingOptions {
   shellPort?: () => ShellAdminPort | null;
   /** 宿主壳状态镜像（poller.snapshot 惰性端口；缺席 = 现探） */
   pollerSnapshot?: FaceOpsDeps['pollerSnapshot'];
+  /** 宿主重启入口（monitor/restart 的 host 目标） */
+  requestHostRestart?: FaceOpsDeps['requestHostRestart'];
   /** 宿主代数：boot 入口取值（= host-facts bootAt 同一常量）——
    *  WS_READY epoch / healthz epoch 与落盘事实源同一代。缺席 = 读盘回落
    * （独立形态 / 测试）或服务构造时刻 */
@@ -249,6 +253,7 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
     ...(options.catalogFile !== undefined ? { catalogFile: options.catalogFile } : {}),
     ...(options.shellPort !== undefined ? { shellPort: options.shellPort } : {}),
     ...(options.pollerSnapshot !== undefined ? { pollerSnapshot: options.pollerSnapshot } : {}),
+    ...(options.requestHostRestart !== undefined ? { requestHostRestart: options.requestHostRestart } : {}),
   })));
   for (const fiber of fibers) await fiber;
   const port = await ctx.webServer.ready();

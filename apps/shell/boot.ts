@@ -612,6 +612,8 @@ export type ControlFrame =
   | AdminFrame
   /** 系统面：shutdown = 优雅退出请求（接管宿主经 socket 下发） */
   | { ctrl: 'system'; op: 'shutdown' }
+  /** 监控面板重启：走安全重启链（requestRestart → exit 42，宿主立即重拉） */
+  | { ctrl: 'restart' }
   /** 持有者探针：无副作用只读——bootId/pid 身份回显，锁接管裁决用；detail = 监控面板附加运行指标 */
   | { ctrl: 'probe'; detail?: boolean };
 
@@ -1071,6 +1073,7 @@ export async function bootShell(
       const probe: Record<string, unknown> = {
         bootId: lockInfo.bootId,
         pid: process.pid,
+        capRestart: true,
         node: process.version,
         uptimeSeconds: Math.round(process.uptime()),
         memory: { rssMb: mb(mem.rss), heapUsedMb: mb(mem.heapUsed), heapTotalMb: mb(mem.heapTotal) },
@@ -1095,6 +1098,19 @@ export async function bootShell(
         probe.detail = detail;
       }
       return probe;
+    }
+    // 监控面板重启：复用安全重启链（requestRestart → conversation/restart-ready → exit 42）。
+    // 回执先冲出（setTimeout 让 manage 应答返回）；busy 时等待本轮 run 自然收束。
+    if (frame.ctrl === 'restart') {
+      const conv = ctx.get('conversation', false) as { requestRestart?: () => boolean } | undefined;
+      if (conv === undefined || typeof conv.requestRestart !== 'function') {
+        throw new Error('conversation 服务缺席——restart 无面');
+      }
+      const requestRestart = conv.requestRestart;
+      setTimeout(() => {
+        try { requestRestart.call(conv); } catch (err) { process.stderr.write('[shell] restart 帧失败：' + String(err) + '\n'); }
+      }, 30);
+      return { accepted: true, restarting: true };
     }
     if (frame.ctrl === 'system') {
       if (opts.onShutdown === undefined) throw new Error('system 帧无面（进程入口未接优雅退出）');

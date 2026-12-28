@@ -26,7 +26,8 @@ describe('client 席位注册（活动栏入口 + 主区视图）', () => {
     const ctx = await createClient();
     ctx.slots.declare({ key: 'activity-bar:plugin-actions', kind: 'list', data: true });
     ctx.slots.declare({ key: 'main', kind: 'list', elect: true });
-    await ctx.plugin(monitorClientPlugin as never);
+    const plug = ctx.plugin as unknown as (p: unknown, c?: unknown) => Promise<unknown>;
+    await plug(monitorClientPlugin, undefined);
 
     const actions = ctx.slots.entries('activity-bar:plugin-actions');
     expect(actions).toHaveLength(1);

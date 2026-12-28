@@ -73,6 +73,8 @@ export interface FaceOpsDeps {
    *  collectActivity 现探（独立形态/旧接线兼容）。类型 = 宿主镜像单源
    *  RunStateSnapshot。 */
   pollerSnapshot?: () => Map<string, RunStateSnapshot> | null;
+  /** 宿主重启入口（apps/host boot 注入——monitor/restart 的 host 目标走 graceful exit 42） */
+  requestHostRestart?: () => void;
 }
 
 /** 仓库根解析：AGENTCHAT_VERSION_JSON（bundle 形态 env 注入）> 包相对缺省。

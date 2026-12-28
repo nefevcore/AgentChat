@@ -132,6 +132,8 @@ export interface WebApiDeps {
   /** 宿主壳状态镜像（poller.snapshot 惰性端口；boot 创建
    *  poller 后回填，缺席 = 活跃集退回现探） */
   pollerSnapshot?: FaceOpsDeps['pollerSnapshot'];
+  /** 宿主重启入口（monitor/restart 的 host 目标；缺席 = 面板不可重启宿主） */
+  requestHostRestart?: FaceOpsDeps['requestHostRestart'];
 }
 
 // ---- 参数窄化（主线同款纪律：缺参 → rpc error） ----
@@ -744,6 +746,7 @@ export function makeWebApiRow(deps: WebApiDeps): Plugin {
           ...(deps.catalogFile !== undefined ? { catalogFile: deps.catalogFile } : {}),
           ...(deps.shellPort !== undefined ? { shellPort: deps.shellPort } : {}),
           ...(deps.pollerSnapshot !== undefined ? { pollerSnapshot: deps.pollerSnapshot } : {}),
+          ...(deps.requestHostRestart !== undefined ? { requestHostRestart: deps.requestHostRestart } : {}),
         },
       );
 

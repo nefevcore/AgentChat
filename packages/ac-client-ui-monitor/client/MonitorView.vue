@@ -7,12 +7,13 @@
 // 轮询 2s；页面隐藏 / 暂停时不拉；RPC 失败保留上一拍快照并出 FeedbackNotice。
 // ============================================================
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { Button, FeedbackNotice, Icon, IconAction } from '@agentchat/webui-kit';
+import { Button, ConfirmBody, FeedbackNotice, Icon, IconAction, Modal } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
 import { closeMonitorView } from './monitorState.ts';
 import {
   DETAIL_LABEL, KIND_LABEL, STATUS_BADGE_CLASS, STATUS_LABEL,
-  fetchMonitorSnapshot, fmtAge, fmtCpu, fmtDetailValue, fmtMemory, fmtTime, fmtUptime, totalMemoryMb,
+  canRestartItem, fetchMonitorSnapshot, fmtAge, fmtCpu, fmtDetailValue, fmtMemory, fmtTime, fmtUptime,
+  restartMonitorTarget, totalMemoryMb,
   type MonitorEvent, type MonitorItem, type MonitorSnapshot,
 } from './monitorApi.ts';
 import Sparkline from './Sparkline.vue';
@@ -30,6 +31,9 @@ const error = ref('');
 const expanded = ref<string[]>([]);
 const hostRssHistory = ref<number[]>([]);
 const shellRssHistory = ref<number[]>([]);
+const restartTarget = ref<MonitorItem | null>(null);
+const restarting = ref(false);
+const restartNotice = ref<{ text: string; tone: 'ok' | 'info' | 'error' } | null>(null);
 let timer: ReturnType<typeof setInterval> | null = null;
 
 async function refresh(): Promise<void> {
@@ -62,6 +66,51 @@ function toggleDetail(id: string): void {
   expanded.value = expanded.value.includes(id)
     ? expanded.value.filter((x) => x !== id)
     : [...expanded.value, id];
+}
+
+function openRestart(item: MonitorItem): void {
+  if (!rpc || !canRestartItem(item) || restarting.value) return;
+  restartTarget.value = item;
+}
+
+function closeRestart(): void {
+  if (restarting.value) return;
+  restartTarget.value = null;
+}
+
+function restartTitle(item: MonitorItem): string {
+  return item.kind === 'host' ? '重启宿主进程' : '重启壳进程';
+}
+
+function restartConfirmText(item: MonitorItem): string {
+  if (item.kind === 'host') {
+    return '宿主将优雅退出并以重启码 42 重载（保壳保 run——在途会话不受影响）。WebUI 会短暂断连，通常数秒内恢复。';
+  }
+  return '壳进程将优雅重启（重启码 42，宿主立即重拉，不计崩溃熔断）。在途 run 会在自然收束后执行重启；停在审批停点的 run 会被中断并按检查点续跑。';
+}
+
+function restartDisabledReason(item: MonitorItem): string {
+  if (item.kind === 'system') return 'supervisor 由外部监护进程管理，不支持面板重启';
+  if (item.kind === 'shell' && item.detail?.phase === 'spawning') return '壳正在拉起中，请稍后再操作';
+  return '该进程不支持面板重启';
+}
+
+async function confirmRestart(): Promise<void> {
+  const target = restartTarget.value;
+  if (target === null || rpc === null || restarting.value) return;
+  restarting.value = true;
+  try {
+    const res = await restartMonitorTarget(rpc, target.id);
+    restartNotice.value = { tone: 'ok', text: (res.note ?? '重启请求已受理') + '：' + target.label };
+    restartTarget.value = null;
+    // 壳重启后尽快刷新一拍（宿主重启则 WS 断连恢复后重拉）
+    setTimeout(() => { if (!paused.value) void refresh(); }, 800);
+  } catch (err) {
+    restartNotice.value = { tone: 'error', text: '重启失败：' + ((err as Error).message || String(err)) };
+    restartTarget.value = null;
+  } finally {
+    restarting.value = false;
+  }
 }
 
 onMounted(() => {
@@ -152,6 +201,7 @@ function kindIcon(kind: MonitorItem['kind']): string {
 
     <div class="mp-scroll">
       <FeedbackNotice v-if="error" :text="error" tone="error" />
+      <FeedbackNotice v-if="restartNotice" :text="restartNotice.text" :tone="restartNotice.tone" />
       <FeedbackNotice v-if="paused" text="轮询已暂停——点「继续」或「刷新」获取最新快照" tone="info" />
 
       <section class="mp-summary" aria-label="概览">
@@ -201,12 +251,13 @@ function kindIcon(kind: MonitorItem['kind']): string {
         <div class="mp-table" role="table">
           <div class="mp-tr mp-tr-head" role="row">
             <span>名称</span><span>状态</span><span>PID</span><span>运行时长</span>
-            <span>内存</span><span>CPU</span><span>心跳</span><span></span>
+            <span>内存</span><span>CPU</span><span>心跳</span><span>操作</span><span></span>
           </div>
           <template v-for="it in processItems" :key="it.id">
-            <button
-              type="button" class="mp-tr mp-tr-body" role="row"
+            <div
+              class="mp-tr mp-tr-body" role="row" tabindex="0"
               :aria-expanded="expanded.includes(it.id)" @click="toggleDetail(it.id)"
+              @keydown.enter.prevent="toggleDetail(it.id)" @keydown.space.prevent="toggleDetail(it.id)"
             >
               <span class="mp-name">
                 <Icon :name="kindIcon(it.kind)" :size="15" />
@@ -219,8 +270,20 @@ function kindIcon(kind: MonitorItem['kind']): string {
               <span class="mp-mono">{{ fmtMemory(it.memory?.rssMb) }}</span>
               <span class="mp-mono">{{ fmtCpu(it.cpuPercent) }}</span>
               <span class="mp-mono">{{ fmtAge(it.heartbeatAgeMs) }}</span>
+              <span class="mp-act" @click.stop>
+                <IconAction
+                  v-if="canRestartItem(it)"
+                  icon="rotate-ccw"
+                  :label="'重启 ' + it.label"
+                  :disabled="restarting || !rpc"
+                  @click="openRestart(it)"
+                />
+                <span v-else class="mp-act-na" :title="restartDisabledReason(it)">
+                  <Icon name="rotate-ccw" :size="14" />
+                </span>
+              </span>
               <span class="mp-chev"><Icon :name="expanded.includes(it.id) ? 'chevron-up' : 'chevron-down'" :size="14" /></span>
-            </button>
+            </div>
             <div v-if="it.error" class="mp-error-row">
               <Icon name="alert-circle" :size="14" /><span>{{ it.error }}</span>
             </div>
@@ -254,9 +317,10 @@ function kindIcon(kind: MonitorItem['kind']): string {
             <span>名称</span><span>状态</span><span>归属</span><span>详情</span><span></span>
           </div>
           <template v-for="it in serviceItems" :key="it.id">
-            <button
-              type="button" class="mp-tr mp-tr-svc mp-tr-body" role="row"
+            <div
+              class="mp-tr mp-tr-svc mp-tr-body" role="row" tabindex="0"
               :aria-expanded="expanded.includes(it.id)" @click="toggleDetail(it.id)"
+              @keydown.enter.prevent="toggleDetail(it.id)" @keydown.space.prevent="toggleDetail(it.id)"
             >
               <span class="mp-name">
                 <Icon name="settings-2" :size="15" />
@@ -266,7 +330,7 @@ function kindIcon(kind: MonitorItem['kind']): string {
               <span class="mp-mono mp-clip" :title="parentLabel(it.parent)">{{ parentLabel(it.parent) }}</span>
               <span class="mp-svc-desc" :title="serviceSummary(it)">{{ serviceSummary(it) }}</span>
               <span class="mp-chev"><Icon :name="expanded.includes(it.id) ? 'chevron-up' : 'chevron-down'" :size="14" /></span>
-            </button>
+            </div>
             <div v-if="expanded.includes(it.id)" class="mp-detail-row">
               <dl class="mp-detail-grid">
                 <template v-for="d in detailEntries(it)" :key="d.key">
@@ -294,6 +358,23 @@ function kindIcon(kind: MonitorItem['kind']): string {
         </div>
       </section>
     </div>
+
+    <Modal :visible="restartTarget !== null" :width="420" @close="closeRestart">
+      <ConfirmBody
+        v-if="restartTarget"
+        :title="restartTitle(restartTarget)"
+        :confirm-text="restarting ? '重启中…' : '确认重启'"
+        danger
+        :busy="restarting"
+        @confirm="confirmRestart"
+        @cancel="closeRestart"
+      >
+        <div class="mp-confirm">
+          <p><strong>{{ restartTarget.label }}</strong>（PID {{ restartTarget.pid ?? '—' }}）</p>
+          <p>{{ restartConfirmText(restartTarget) }}</p>
+        </div>
+      </ConfirmBody>
+    </Modal>
   </div>
 </template>
 
@@ -352,8 +433,8 @@ function kindIcon(kind: MonitorItem['kind']): string {
 .mp-table { display: flex; flex-direction: column; min-width: 0; overflow-x: auto; }
 .mp-tr {
   display: grid; align-items: center; gap: var(--space-2);
-  grid-template-columns: minmax(180px, 1.7fr) 78px 70px 92px 94px 68px 68px 22px;
-  min-width: 760px; padding: 8px var(--space-3);
+  grid-template-columns: minmax(170px, 1.6fr) 76px 66px 88px 90px 64px 64px 34px 22px;
+  min-width: 810px; padding: 8px var(--space-3);
   font-size: var(--fs-sm); color: var(--text-1); text-align: left;
   font-family: inherit;
 }
@@ -378,6 +459,11 @@ function kindIcon(kind: MonitorItem['kind']): string {
 .mp-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-status { white-space: nowrap; }
 .mp-chev { display: flex; justify-content: center; color: var(--text-3); }
+.mp-act { display: flex; align-items: center; justify-content: center; }
+.mp-act-na {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; color: var(--text-3); opacity: 0.35; cursor: not-allowed;
+}
 .mp-svc-desc { font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .mp-error-row {
@@ -408,4 +494,8 @@ function kindIcon(kind: MonitorItem['kind']): string {
 .mp-event-time { color: var(--text-3); flex-shrink: 0; }
 
 .mp-empty { padding: var(--space-4); text-align: center; color: var(--text-3); font-size: var(--fs-sm); }
+
+.mp-confirm p { margin: 0 0 var(--space-2); font-size: var(--fs-sm); color: var(--text-2); line-height: 1.5; }
+.mp-confirm p:last-child { margin-bottom: 0; }
+.mp-confirm strong { color: var(--text-1); }
 </style>

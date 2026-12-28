@@ -74,6 +74,8 @@ export interface MonitorDeps {
   dataRoot: string;
   repoRoot?: string;
   shellPort?: () => ShellAdminPort | null;
+  /** 宿主重启入口（apps/host boot 注入——面板 host 重启走 graceful exit 42） */
+  requestHostRestart?: () => void;
 }
 
 export interface MonitorCollectOptions {
@@ -690,13 +692,165 @@ export async function collectMonitorSnapshot(
   return promise;
 }
 
+// ---- 重启面（monitor/restart）----
+
+export interface MonitorRestartResult {
+  accepted: boolean;
+  target: string;
+  kind?: 'host' | 'shell';
+  mode?: 'graceful-restart' | 'shutdown-respawn' | 'start';
+  note?: string;
+}
+
+export interface MonitorRestartOptions {
+  /** 宿主重启调度注入（测试替身；缺省 setTimeout 250ms——先让 RPC 回执冲出） */
+  defer?: (fn: () => void) => void;
+  /** manage 控制帧往返注入（测试替身；缺省 manageRoundTrip） */
+  frameCall?: (hint: string, frame: Record<string, unknown>, timeoutMs: number) => Promise<unknown>;
+  probeTimeoutMs?: number;
+  frameTimeoutMs?: number;
+  respawnPollMs?: number;
+  respawnTimeoutMs?: number;
+}
+
+const AGENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** 等旧壳释放锁（pid 死 / 锁消失）后回调 onDead——旧壳兜底重拉用 */
+function waitForLockDead(agentDir: string, timeoutMs: number, pollMs: number, onDead: () => void): void {
+  const deadline = Date.now() + timeoutMs;
+  const tick = (): void => {
+    const lock = readActivationLock(agentDir);
+    if (lock === null || !pidAlive(lock.pid)) {
+      onDead();
+      return;
+    }
+    if (Date.now() < deadline) {
+      const t = setTimeout(tick, pollMs);
+      (t as unknown as { unref?: () => void }).unref?.();
+    }
+  };
+  const t = setTimeout(tick, pollMs);
+  (t as unknown as { unref?: () => void }).unref?.();
+}
+
+/**
+ * 重启一个受监控的进程（target = 'host' 或 'shell:<agentId>'）：
+ *   · host：经 boot 注入的 requestHostRestart 触发 graceful exit 42（保壳保 run），
+ *     延迟 250ms 让 RPC 回执冲出；返回到包后 WebUI 短暂断连再恢复。
+ *   · shell 活壳：先 probe 核对能力位——新壳发 { ctrl: 'restart' }（安全重启链：
+ *     requestRestart → exit 42 → 宿主立即重拉）；旧壳兜底发 system/shutdown（exit 0），
+ *     等锁释放后 ensureAgent 重拉。
+ *   · shell 不在运行（锁残留 / 死态）：直接 ensureAgent 拉起（熔断态原样报错）。
+ * system（supervisor）由外部监护进程管理——不支持面板重启（fail-loud 说明）。
+ */
+export async function restartMonitorTarget(
+  deps: MonitorDeps,
+  target: unknown,
+  options: MonitorRestartOptions = {},
+): Promise<MonitorRestartResult> {
+  if (typeof target !== 'string' || target === '') throw new Error('参数 target 缺失或非字符串');
+  const dataRoot = path.resolve(deps.dataRoot);
+  if (target === 'host') {
+    if (deps.requestHostRestart === undefined) {
+      throw new Error('宿主重启入口未接入（非标准宿主 CLI 形态）——无法重启宿主');
+    }
+    const defer = options.defer ?? ((fn: () => void) => { setTimeout(fn, 250); });
+    const requestHostRestart = deps.requestHostRestart;
+    defer(() => {
+      try { requestHostRestart(); } catch { /* 宿主收面中 */ }
+    });
+    return {
+      accepted: true, target, kind: 'host', mode: 'graceful-restart',
+      note: '宿主将优雅重启（exit 42，保壳保 run）——WebUI 短暂断连后恢复',
+    };
+  }
+  if (target === 'system') {
+    throw new Error('supervisor 由外部监护进程管理——不支持面板重启');
+  }
+  if (!target.startsWith('shell:')) {
+    throw new Error('未知重启目标：' + target + '（支持 host / shell:<agentId>）');
+  }
+  const agentId = target.slice('shell:'.length);
+  if (!AGENT_ID_RE.test(agentId)) throw new Error('非法 Agent id：' + JSON.stringify(agentId));
+  const agentDir = path.join(dataRoot, 'agents', agentId);
+  if (!fs.existsSync(agentDir)) throw new Error('Agent 目录不存在：' + agentId);
+  const port = deps.shellPort?.() ?? null;
+  if (port === null) throw new Error('壳编排面缺席——无法重启 Agent 壳');
+  const frameCall = options.frameCall
+    ?? ((hint: string, frame: Record<string, unknown>, ms: number) => manageRoundTrip(hint, frame, ms));
+  const lock = readActivationLock(agentDir);
+  const alive = lock !== null && pidAlive(lock.pid);
+  if (!alive) {
+    // 死态 / 锁残留：走宿主拉起面（熔断态 ensureAgent/restart 会抛错——宿主重启才是解）
+    try {
+      await port.ensureAgent(agentId);
+    } catch (err) {
+      throw new Error('壳拉起失败：' + errMessage(err));
+    }
+    return {
+      accepted: true, target, kind: 'shell', mode: 'start',
+      note: '壳未在运行——已由宿主重新拉起',
+    };
+  }
+  // 活壳：先探能力位（旧壳不认 restart 帧）
+  let probe: unknown;
+  try {
+    probe = await frameCall(lock.transportHint, { ctrl: 'probe' }, options.probeTimeoutMs ?? 2000);
+  } catch (err) {
+    throw new Error('壳控制通道不可达：' + errMessage(err));
+  }
+  const p = probe !== null && typeof probe === 'object' ? probe as Record<string, unknown> : undefined;
+  if (p !== undefined && typeof p.bootId === 'string' && p.bootId !== lock.bootId) {
+    throw new Error('壳探针 bootId 不匹配——锁与进程可能处于换代中，请稍后重试');
+  }
+  if (p?.capRestart === true) {
+    try {
+      await frameCall(lock.transportHint, { ctrl: 'restart' }, options.frameTimeoutMs ?? 5000);
+    } catch (err) {
+      throw new Error('重启帧失败：' + errMessage(err));
+    }
+    return {
+      accepted: true, target, kind: 'shell', mode: 'graceful-restart',
+      note: '壳将优雅重启（退出 42，宿主立即重拉；busy 时本轮 run 自然收束后执行）',
+    };
+  }
+  // 旧壳兜底：shutdown 帧优雅退出（exit 0）→ 等锁释放 → 宿主 ensureAgent 重拉
+  try {
+    await frameCall(lock.transportHint, { ctrl: 'system', op: 'shutdown' }, options.frameTimeoutMs ?? 5000);
+  } catch (err) {
+    throw new Error('旧壳 shutdown 帧失败：' + errMessage(err));
+  }
+  waitForLockDead(agentDir, options.respawnTimeoutMs ?? 10_000, options.respawnPollMs ?? 300, () => {
+    void port.ensureAgent(agentId).catch((err: unknown) => {
+      console.warn('[monitor] 旧壳重启后重拉失败（' + agentId + '）：' + errMessage(err));
+    });
+  });
+  return {
+    accepted: true, target, kind: 'shell', mode: 'shutdown-respawn',
+    note: '壳代码较旧（不支持 restart 帧）——已请求优雅退出，宿主将在锁释放后重拉',
+  };
+}
+
 /** 注册监控面 RPC（registerOpsFace 末尾调用） */
-export function registerMonitorFace(web: MonitorWebFace, ctx: Context, deps: Pick<MonitorDeps, 'dataRoot' | 'repoRoot' | 'shellPort'>): void {
+export function registerMonitorFace(
+  web: MonitorWebFace,
+  ctx: Context,
+  deps: Pick<MonitorDeps, 'dataRoot' | 'repoRoot' | 'shellPort' | 'requestHostRestart'>,
+): void {
   web.registerRpc('monitor/snapshot', () => collectMonitorSnapshot(ctx, {
     dataRoot: deps.dataRoot,
     ...(deps.repoRoot !== undefined ? { repoRoot: deps.repoRoot } : {}),
     ...(deps.shellPort !== undefined ? { shellPort: deps.shellPort } : {}),
   }));
+  web.registerRpc('monitor/restart', (params) => {
+    const p = params !== null && typeof params === 'object' ? params as Record<string, unknown> : {};
+    return restartMonitorTarget({
+      dataRoot: deps.dataRoot,
+      ...(deps.repoRoot !== undefined ? { repoRoot: deps.repoRoot } : {}),
+      ...(deps.shellPort !== undefined ? { shellPort: deps.shellPort } : {}),
+      ...(deps.requestHostRestart !== undefined ? { requestHostRestart: deps.requestHostRestart } : {}),
+    }, p.target);
+  });
 }
 
 /** 测试面复位（清缓存 + CPU 采样记忆） */

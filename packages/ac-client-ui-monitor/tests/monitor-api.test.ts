@@ -4,7 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   STATUS_LABEL, STATUS_BADGE_CLASS, KIND_LABEL,
-  fetchMonitorSnapshot, fmtAge, fmtCpu, fmtDetailValue, fmtMemory, fmtTime, fmtUptime, totalMemoryMb,
+  canRestartItem, fetchMonitorSnapshot, fmtAge, fmtCpu, fmtDetailValue, fmtMemory, fmtTime, fmtUptime,
+  restartMonitorTarget, totalMemoryMb,
   type MonitorItem,
 } from '../client/monitorApi.ts';
 
@@ -67,5 +68,23 @@ describe('monitorApi 格式化', () => {
     const rpc = { call: async <T>(m: string) => { calls.push(m); return {} as T; } };
     await fetchMonitorSnapshot(rpc);
     expect(calls).toEqual(['monitor/snapshot']);
+  });
+
+  it('canRestartItem：host / 常规 shell 可重启；system / service / 拉起中壳不可', () => {
+    const item = (kind: MonitorItem['kind'], detail?: Record<string, unknown>) => ({ kind, detail });
+    expect(canRestartItem(item('host'))).toBe(true);
+    expect(canRestartItem(item('shell'))).toBe(true);
+    expect(canRestartItem(item('shell', { probe: 'ok' }))).toBe(true);
+    expect(canRestartItem(item('shell', { phase: 'spawning' }))).toBe(false);
+    expect(canRestartItem(item('system'))).toBe(false);
+    expect(canRestartItem(item('service'))).toBe(false);
+  });
+
+  it('restartMonitorTarget：调用 monitor/restart 并透传 target', async () => {
+    const calls: Array<[string, unknown]> = [];
+    const rpc = { call: async <T>(m: string, p?: Record<string, unknown>) => { calls.push([m, p]); return { accepted: true, target: 'shell:alpha' } as T; } };
+    const res = await restartMonitorTarget(rpc, 'shell:alpha');
+    expect(calls).toEqual([['monitor/restart', { target: 'shell:alpha' }]]);
+    expect(res.accepted).toBe(true);
   });
 });

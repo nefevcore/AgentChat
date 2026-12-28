@@ -193,3 +193,23 @@ export function totalMemoryMb(items: MonitorItem[], kinds: ReadonlyArray<Monitor
   }
   return seen ? Math.round(sum * 10) / 10 : undefined;
 }
+
+export interface MonitorRestartResult {
+  accepted: boolean;
+  target: string;
+  kind?: 'host' | 'shell';
+  mode?: 'graceful-restart' | 'shutdown-respawn' | 'start';
+  note?: string;
+}
+
+/** 进程项是否可面板重启：host / shell（拉起中的壳排除）；system 由外部 supervisor 管理 */
+export function canRestartItem(item: Pick<MonitorItem, 'kind' | 'detail'>): boolean {
+  if (item.kind === 'host') return true;
+  if (item.kind !== 'shell') return false;
+  return item.detail?.phase !== 'spawning';
+}
+
+/** 重启受监控进程（host / shell:<agentId>）——宿主 RPC monitor/restart */
+export async function restartMonitorTarget(rpc: MonitorRpcLike, target: string): Promise<MonitorRestartResult> {
+  return rpc.call<MonitorRestartResult>('monitor/restart', { target });
+}
