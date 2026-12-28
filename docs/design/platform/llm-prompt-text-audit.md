@@ -71,7 +71,7 @@
 | 文件 | 改动 | 模型面节省 |
 |---|---|---:|
 | `ac-run-code-core/src/index.ts` | 嵌套形状复用投影（browser steps）；help/console/lib 固定壳 JSDoc 收短 | 约 -1.1K / 会话 |
-| `ac-run-code/src/prompt.ts` | `GUIDELINES_PTC` 2,355 → 1,525；INTRO 收短 | -884 |
+| `ac-run-code/src/prompt.ts` | `GUIDELINES_PTC` 2,355 → 1,531；INTRO 收短 | -878 |
 | `ac-shell-subagent/src/inherit.ts` | `GUIDELINES_SUBAGENT` 1,215 → 870 | -345 |
 | `ac-fs-tools/src/index.ts` | `GUIDELINES_FS` 833 → 537 | -296 |
 | `ac-shell-tools/src/index.ts` | `ENV_HOST`（bash/pwsh）、`GUIDELINES_SHELL`、`GUIDELINES_JOBS` 收短 | -441 |
@@ -88,7 +88,7 @@
 | `ac-messaging-tools/src/index.ts` | `REFERENCE_AGENT` 收短 | -12 |
 | `ac-host-rows/templates/creator/AGENTS.md`（+工作区副本） | 人格模板 749 → 534（重启判据改为指路「安全重启」段，保留前端构建配对规则） | -215 |
 
-合计：`__creator__` 常驻 system prompt 由 24,493 降至约 **20.7K 字符（约 -15%）**；8K 长期预算下每会话首轮固定开销同比例下降，后续轮次受 KV 前缀缓存保护。
+合计（重启后实测）：`__creator__` 常驻 system prompt 由 24,493 降至 **20,808 字符（-15.0%）**；`PTC_SDK` 13,690 → 12,541（`browser` 签名 1,822 → 1,024）。后续轮次受 KV 前缀缓存保护。
 
 ## 五、文案写作收敛规则（建议长期沿用）
 
