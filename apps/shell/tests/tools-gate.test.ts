@@ -26,6 +26,10 @@ const CATALOG = path.join(process.env.AGENTCHAT_REPO_ROOT ?? process.cwd(), 'app
 beforeEach(() => fs.mkdirSync(ROOT, { recursive: true }));
 afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
+/** 门拒绝文案（与 ac-shell-rows gate.ts 同文——精确等式锁契约，改文案须两侧同步） */
+const DENIED_NO_SERVER = '工具 execute_mcp_tool 缺少 server 参数——MCP 调用须点名服务器（授权门按 mcp-server 投影裁断，fail-closed）。';
+const DENIED_NOT_GRANTED = '工具 execute_mcp_tool 所属 MCP 服务器 "alpha" 不在本 agent 授权投影内（denials/未授予/行集不含 mcp 行）——门禁拒绝（fail-closed）。';
+
 /** 假 MCP 服务器连接（主线 mcp.test.ts 同款——零网络零子进程） */
 function fakeConnection(name: string, tools: McpToolDef[]): McpConnection {
   const state = { connected: false };
@@ -67,9 +71,9 @@ async function bootWithMcp(agentId: string, writeAuth?: (root: string) => void) 
   return { boot, mcp, tools };
 }
 
-/** MCP 调用（单工具 execute_mcp_tool：server=alpha, tool=gate_echo） */
+/** MCP 调用主路径（cr-2128 扁平：server=alpha, tool=gate_echo，参数直接放顶层） */
 function callMcp(tools: { execute(call: { name: string; args?: Record<string, unknown> }): Promise<ToolResult> }): Promise<ToolResult> {
-  return tools.execute({ name: 'execute_mcp_tool', args: { server: 'alpha', tool: 'gate_echo', arguments: {} } });
+  return tools.execute({ name: 'execute_mcp_tool', args: { server: 'alpha', tool: 'gate_echo' } });
 }
 
 /** 触发 run 边界（门在 loop/before-run 清投影缓存——吊销生效时点） */
@@ -87,10 +91,29 @@ describe('tools 授权门（投影 per-run 现算 + 工具 waterfall 硬闸）',
       expect(mcp.serverOfCall('math')).toBeUndefined(); // 非 MCP 工具
       const denied = await callMcp(tools);
       expect(denied.ok).toBe(false);
-      expect(String(denied.error)).toContain('fail-closed');
+      expect(denied.error).toBe(DENIED_NOT_GRANTED);
       // 非 MCP 工具：第一方行工具无第二闸（math 行基础集内）
       const math = await tools.execute({ name: 'math', args: { expression: '1+1' } });
       expect(math.ok).toBe(true);
+    } finally {
+      await boot.close();
+    }
+  }, 20_000);
+
+  it('缺 server 经真实 execute 路径 fail-closed：键缺席由 schema 前置校验拒；空名 / 空白名由门拒（文案精确）', async () => {
+    const { boot, tools } = await bootWithMcp('noserver');
+    try {
+      // 键缺席：ac-tools 前置校验（required: server）在 waterfall 之前拒——不进门，
+      // 报错即文档（内联用法全文）；门分支兜的是键在场但解不出服务器名
+      const absent = await tools.execute({ name: 'execute_mcp_tool', args: { tool: 'gate_echo' } });
+      expect(absent.ok).toBe(false);
+      expect(absent.error?.startsWith('工具 "execute_mcp_tool" 缺必填参数 server（schema required）——补参后重试。')).toBe(true);
+      // 键在场但解不出名（空串 / 空白）→ 进 waterfall → 门 serverOfCall = null → fail-closed
+      for (const args of [{ server: '' }, { server: '   ', tool: 'gate_echo' }]) {
+        const denied = await tools.execute({ name: 'execute_mcp_tool', args });
+        expect(denied.ok).toBe(false);
+        expect(denied.error).toBe(DENIED_NO_SERVER);
+      }
     } finally {
       await boot.close();
     }
@@ -105,6 +128,9 @@ describe('tools 授权门（投影 per-run 现算 + 工具 waterfall 硬闸）',
       const ok = await callMcp(tools);
       expect(ok.ok).toBe(true);
       expect(JSON.stringify(ok.output)).toContain('alpha:gate_echo');
+      // arguments 整包兼容形态（cr-2128 前写法）仍放行——门只看 server 实参
+      const compat = await tools.execute({ name: 'execute_mcp_tool', args: { server: 'alpha', tool: 'gate_echo', arguments: {} } });
+      expect(compat.ok).toBe(true);
     } finally {
       await boot.close();
     }
@@ -127,7 +153,7 @@ describe('tools 授权门（投影 per-run 现算 + 工具 waterfall 硬闸）',
       await runBoundary(boot.ctx);
       const denied = await callMcp(tools);
       expect(denied.ok).toBe(false);
-      expect(String(denied.error)).toContain('fail-closed');
+      expect(denied.error).toBe(DENIED_NOT_GRANTED);
     } finally {
       await boot.close();
     }
