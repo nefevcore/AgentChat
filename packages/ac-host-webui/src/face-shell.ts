@@ -84,7 +84,7 @@ function readEntryRaw(dataRoot: string, agentId: string, key: string): unknown {
 }
 
 /** 工具/事件目录静态快照：tool-catalog.json 直读（真装配
- *  dump 产物——对账锁 tool-catalog-parity.test 守护；mtime 缓存：进程内
+ *  dump 产物——时效守门 apps/shell/tests/tool-catalog.integration.test.ts（cr-2138）；mtime 缓存：进程内
  *  不重读，重生成为新文件即失效）。缺席/损坏 = 空底座（活壳增量仍在）。
  *  face-ops events 目录面共用本读口（单缓存单源）。 */
 export interface CatalogSnapshot {

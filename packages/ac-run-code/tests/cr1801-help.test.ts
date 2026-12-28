@@ -12,6 +12,7 @@ import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as agentsRow from 'ac-agents';
 import * as diRow from 'ac-durable-interaction';
+import { compactParameters } from 'ac-run-code-core';
 import * as runCodeRow from '../src/index.ts';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -123,14 +124,17 @@ describe('tools.help 按需披露', () => {
     expect(ctx.agentLoop.sectionText('GUIDELINES_PTC', { tools: ['echo'], agent: 'tester', conversationId: 'conv-1801' } as never)).toBe('');
   });
 
-  it('run_code 模型面：summary 含 vars 触发；vars 参数描述 ≤80 字（首分句不截断）', async () => {
+  it('run_code 模型面：summary 含 vars 触发；vars 参数描述经 compactParameters 原文不变（首分句不截断，cr-2132）', async () => {
     const { ctx } = await boot();
     const def = ctx.tools.get('run_code')!;
     expect(def.summary).toContain('vars');
-    const vars = (def.parameters as { properties: Record<string, { description?: string }> }).properties.vars;
-    expect(vars.description?.length ?? 0).toBeLessThanOrEqual(80);
-    expect(vars.description).toContain('大段内容');
-    expect(vars.description).toContain('JSON 对象');
+    // 模型面参数描述 = 注册面经 compactParameters（首分句 ≤PARAM_DESC_MAX）。锁「投影后逐字
+    // 不变」而非长度 ≤80：上限调小时长度断言仍绿而模型面已截（cr-2138）
+    const varsDesc = (p: Record<string, unknown>) => (p.properties as Record<string, { description?: string }>).vars.description;
+    const projected = varsDesc(compactParameters(def.parameters!));
+    expect(projected).toBe(varsDesc(def.parameters!));
+    expect(projected).toContain('大段内容');
+    expect(projected).toContain('JSON 对象');
   });
 });
 

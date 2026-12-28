@@ -109,11 +109,6 @@ export class PanelPresenceService extends Service {
     return e;
   }
 
-  /** 会话键是否有在场观看端（任何类型）——诊断用（show_panel 的 execute 走 lookup 按 type 核） */
-  present(key: string): boolean {
-    return this.entryOf(key) !== undefined;
-  }
-
   /** 该会话键该 type 的在场登记；undefined = 不在场 / 未报该 type（type 在此归一——admin 帧原样透传） */
   lookup(key: string, rawType: string): PanelPresenceEntry | undefined {
     const type = normalizePanelType(rawType);

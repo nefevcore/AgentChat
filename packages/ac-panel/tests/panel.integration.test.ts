@@ -309,6 +309,8 @@ describe('多轮（cr-2119）：actions / writes + act 回投（不消费）+ up
 
 describe('P3 show_panel（cr-2120）：在场门控调用 / 开卡 / 回投', () => {
   const presence = (ctx: Context) => ctx.get('panelPresence', false) as PanelPresenceService;
+  /** execute 在场核的错误降级全文（index.ts 原文——错误串确定，锁精确等式而非子串） */
+  const NO_VIEWER = '面板类型 chart 在当前会话无观看端（前端未注册该 type 或无人在线）——改用 show_form / ask_questions';
 
   it('type 归一（小写）；非词表 / 超长 → 错误不开卡；props 缺省 {}、JSON 往返、非对象拒；kind panel:<type>', async () => {
     const ctx = await boot();
@@ -340,15 +342,14 @@ describe('P3 show_panel（cr-2120）：在场门控调用 / 开卡 / 回投', ()
     expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3', sessionOrigin: 'inbound' })).toBe(false);
     const none = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-p3' });
     expect(none.ok).toBe(false);
-    expect(none.error).toContain('面板类型 chart 在当前会话无观看端');
-    expect(none.error).toContain('show_form / ask_questions');
+    expect(none.error).toBe(NO_VIEWER);
     expect(ctx.durableInteraction.listOpen({ key: 'c-p3' })).toHaveLength(0);
     // 在场但没报该 type → execute 仍拒（discover 不判 type）
     presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [{ type: 'other' }] });
     expect(def.discover!({ toolMode: 'tc-base', conversationId: 'c-p3' })).toBe(true);
     const r = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-p3' });
     expect(r.ok).toBe(false);
-    expect(r.error).toContain('面板类型 chart 在当前会话无观看端');
+    expect(r.error).toBe(NO_VIEWER);
     expect(ctx.durableInteraction.listOpen({ key: 'c-p3' })).toHaveLength(0);
     // 离场（types 空）与 TTL 过期两路都不在场
     presence(ctx).apply({ agentId: 'a', conversationId: 'c-p3', types: [] });
@@ -356,7 +357,6 @@ describe('P3 show_panel（cr-2120）：在场门控调用 / 开卡 / 回投', ()
     presence(ctx).apply({ agentId: 'a', conversationId: 'c-ttl', types: [{ type: 'chart' }], ttlMs: 15 });
     expect(presence(ctx).lookup('c-ttl', 'chart')).toEqual({ type: 'chart' });
     await new Promise((res) => setTimeout(res, 25));
-    expect(presence(ctx).present('c-ttl')).toBe(false);
     expect(presence(ctx).lookup('c-ttl', 'chart')).toBeUndefined();
     const ttl = await exec(ctx, { name: 'show_panel', args: { type: 'chart' }, agentId: 'a', conversationId: 'c-ttl' });
     expect(ttl.ok).toBe(false);

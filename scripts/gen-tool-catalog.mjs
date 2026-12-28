@@ -5,8 +5,12 @@
 //   字面量提取拿不到完整定义）。以 row-catalog.json 的行声明为寻址单源，
 //   临时数据根 bootShell 点名全部工具行（行集闭包自动补依赖），等注册面
 //   稳定后 dump → apps/catalog/tool-catalog.json。数据 = 注册代码的
-//   单源派生物（零人工维护）；对账锁 = 同装配对拍测试（catalog↔装配
-//   漂移测试同构——漂移即红，提示重跑本脚本）。
+//   单源派生物（零人工维护）；时效守门 = apps/shell/tests/
+//   tool-catalog.integration.test.ts：经 --out 重生成到临时目录与入库快照
+//   对拍（除 generatedAt 外须一致——漂移即红，提示重跑本脚本；cr-2138）。
+//
+// 用法：node scripts/gen-tool-catalog.mjs [--out <path>]
+//   --out：产物改写到指定路径（守门测试用；缺省写 apps/catalog 快照）
 //
 // 产物三段：
 //   · tools      —— ctx.tools.listWithOwner()（tools/list 静态底座）
@@ -22,7 +26,11 @@ import { pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const CATALOG = path.join(REPO, 'apps', 'catalog', 'row-catalog.json');
-const OUT = path.join(REPO, 'apps', 'catalog', 'tool-catalog.json');
+const OUT_IDX = process.argv.indexOf('--out');
+if (OUT_IDX !== -1 && process.argv[OUT_IDX + 1] === undefined) throw new Error('--out 须带产物路径');
+const OUT = OUT_IDX === -1
+  ? path.join(REPO, 'apps', 'catalog', 'tool-catalog.json')
+  : path.resolve(process.argv[OUT_IDX + 1]);
 
 // 数据根隔离红线：生成器进程必须独立临时目录（不触真实数据根）
 const DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-catalog-'));
