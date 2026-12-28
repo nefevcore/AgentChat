@@ -2160,4 +2160,7 @@
 - 【cr-2139 2026-12-28 cr-2125 跟进：延迟动作失败必落日志、probe 超时单源、collectHost 去重、cpuPrev 孤儿、视图定时器清理、文档状态行与信任边界】
 - 【cr-2140 2026-12-28 fix(ledger): loop/inject-consumed → session/context-injected 直播帧随带 run 键（与 journal-inject 落账行同键，前端按 run 归口不靠位置启发）】
 - 【cr-2141 2026-12-28 feat(webui): 注入卡合成——run 首步前的注入卡挂占位 agent 轮（不降级「独立上下文」）+ 链头/轮头连续通用卡合成一张「上下文注入 ×N」】
+- 【cr-2142 2026-12-28 feat(schedule): 用户日程域 P0+P1-a/b——ac-schedule-core 纯库（事件校验/窗口解析/门谓词）+ ac-schedule-row 服务行与 schedule-face 工具行（declare/clear/status，needPermission 审批）+ timer gates 新增 available/busy（resolver 注入，行缺席直通）+ timer-health EXPECTED-SCHEDULE 归因 + system-events schedule 渲染 + host.yml 两行升戳 13】
+- 【cr-2143 2026-12-29 ac-computer-use 架构完善：执行器 DPI 感知 + 坐标系单源 frame.ts + 显式图片预算（根因：非 DPI 感知进程 GetSystemMetrics 虚拟化 1707×960 而 BitBlt 拷 1:1 物理像素——全屏截图退化为左上角裁切、鼠标坐标偏 1.5×）】
+- 【cr-2144 2026-12-29 用户日程域 P1-c：notify 攒批降噪（日程不可达窗内按收件人攒批、恢复合并 flush）+ schedule status 读面免卡（host-face 契约 allowWhen 可序列化 risk 声明）+ WebUI 月历视图（新包 ac-client-ui-schedule，aux 选区）】
 
