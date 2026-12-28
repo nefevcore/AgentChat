@@ -624,16 +624,16 @@ MCP 工具面本质动态（服务器可换工具），故只有「缓存承诺�
 无 per-source 分支。
 
 
-# 〈MCP 工具面退出注入：单工具 execute_mcp_tool 动态分发〉（2026-12-28，cr-2127）
+# 〈MCP 工具面退出注入：单工具 execute_mcp_tool 动态分发〉（2026-12-28，cr-2127；形态修订 cr-2128）
 
 ## 裁决
 
-**MCP 不再把每个服务器工具注册进 `ctx.tools`（per-server 注入已退役）——工具面恒为单工具 `execute_mcp_tool({ server, tool?, arguments? })`，调用期现解析、懒建连、动态分发。**
+**MCP 不再把每个服务器工具注册进 `ctx.tools`（per-server 注入已退役）——工具面恒为单工具 `execute_mcp_tool({ server, tool?, ...该工具参数 })`，调用期现解析、懒建连、动态分发。**
 
 | 项 | 内容 |
 |---|---|
 | 根因 | 前缀快照 / KV cache 逐字节前缀匹配：MCP 工具面随发现时机（缓存承诺面 → 懒注册 → sync 对账 / 壳重启后差异层首轮懒注册）变化 → 工具数组 / PTC_SDK 段漂移 → ③ 重算，整段历史前缀失效 |
-| 形态 | `execute_mcp_tool`：server 必填（授权门按它裁断 mcp-server 资产投影）；省略 tool = 列该服务器工具与 inputSchema；给 tool + arguments = 调用。服务器名经提示段 `MCP_SERVERS`（ac-mcp 注册，order 373）列出生效清单 |
+| 形态 | `execute_mcp_tool`：server 必填（授权门按它裁断 mcp-server 资产投影）；省略 tool = 列该服务器工具与 inputSchema；给 tool = 调用——**工具参数直接放顶层（与 server/tool 平级，cr-2128）**：schema `additionalProperties:true`（SDK 投影带 `[key: string]: unknown` 索引签名），`arguments` 不进 schema 声明（出现即诱发模型多包一层 / 手滑字符串化）。`arguments` 整包仅作兼容与重名逃生口（工具自身参数名含 server/tool 时；对象或单层 JSON 字符串——只解析一层）；工具 schema 自己声明 `arguments` 参数时顶层 `arguments` 按数据传。服务器名经提示段 `MCP_SERVERS`（ac-mcp 注册，order 373）列出生效清单 |
 | 可见性 | 行装载 = 授权动作；discover 只读设置层 `enabled === false`（不读连接 / 发现态 / 服务器清单）——工具面与发现时机无关 |
 | 退役 | ToolSource 契约实现（ac-mcp 侧）/ 撞名命名空间 `pickToolName`（ac-mcp-core）/ 发现缓存 `meta/mcp-discovery/` / `loop/before-run` 工具面收敛 |
 | 保留 | 清单分层（行 Config / settings.mcp 全局层 mcp.json / Agent 差异层——调用时懒注册池外服务器）；连接单飞；listChanged 通知驱动重发现 |

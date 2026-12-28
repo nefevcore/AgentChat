@@ -155,8 +155,8 @@ describe('ac-mcp execute_mcp_tool 动态分发（cr-2127）', () => {
       tools: [{ name: 'echo', description: '回声', inputSchema: ECHO.inputSchema }],
     });
 
-    // 给 tool = 调用（arguments 原样透传）
-    const called = await execMcp(ctx, { server: 'srv', tool: 'echo', arguments: { text: 'x' } });
+    // 给 tool = 调用（cr-2128 扁平：该工具参数直接放顶层）
+    const called = await execMcp(ctx, { server: 'srv', tool: 'echo', text: 'x' });
     expect(called).toEqual({ ok: true, output: 'srv:echo' });
     expect(fake.state.calls).toEqual([{ toolName: 'echo', args: { text: 'x' } }]);
     expect(fake.state.connectCount).toBe(1); // 复用连接
@@ -172,7 +172,7 @@ describe('ac-mcp execute_mcp_tool 动态分发（cr-2127）', () => {
 
     const [a, b] = await Promise.all([
       execMcp(ctx, { server: 'srv' }),
-      execMcp(ctx, { server: 'srv', tool: 'echo', arguments: { text: 'x' } }),
+      execMcp(ctx, { server: 'srv', tool: 'echo', text: 'x' }),
     ]);
     expect(fake.state.connectCount).toBe(1);
     expect(fake.state.closed).toBe(0);
@@ -197,14 +197,14 @@ describe('ac-mcp execute_mcp_tool 动态分发（cr-2127）', () => {
     expect(ctx.mcp.listServers().find((s) => s.name === 'bad')?.connected).toBe(false);
 
     // good 照常
-    expect((await execMcp(ctx, { server: 'good', tool: 'echo', arguments: { text: 'x' } })).ok).toBe(true);
+    expect((await execMcp(ctx, { server: 'good', tool: 'echo', text: 'x' })).ok).toBe(true);
     const r2 = await execMcp(ctx, { server: 'bad' });
     expect(r2.ok).toBe(false);
     expect(bad.state.connectCount).toBe(2); // 重试
     expect(good.state.connectCount).toBe(1); // good 仍复用
   });
 
-  it('参数 / 工具纠错：未知服务器、未知工具（列可用）、arguments 非对象、协议级 isError 回填', async () => {
+  it('参数 / 工具纠错：未知服务器、未知工具（列可用）、协议级 isError 回填', async () => {
     const tools: McpToolDef[] = [ECHO];
     const fake = fakeServer('srv', tools);
     (fake.connection as unknown as { callTool: McpConnection['callTool'] }).callTool = async (toolName, args) => {
@@ -226,10 +226,6 @@ describe('ac-mcp execute_mcp_tool 动态分发（cr-2127）', () => {
     expect(noTool.error).toContain('无工具 "missing"');
     expect(noTool.error).toContain('echo');
 
-    const badArgs = await execMcp(ctx, { server: 'srv', tool: 'echo', arguments: [1] });
-    expect(badArgs.ok).toBe(false);
-    expect(badArgs.error).toContain('arguments 须为 JSON 对象');
-
     const emptyArgs = await execMcp(ctx, { server: 'srv', tool: 'echo' });
     expect(emptyArgs.ok).toBe(true);
     expect(emptyArgs.output).toBe('echo:');
@@ -239,6 +235,47 @@ describe('ac-mcp execute_mcp_tool 动态分发（cr-2127）', () => {
     const err = await execMcp(ctx, { server: 'srv', tool: 'boom' });
     expect(err.ok).toBe(false);
     expect(err.error).toContain('协议错误');
+  });
+
+  it('参数扁平（cr-2128）：除 server/tool 外的顶层键即该 MCP 工具参数（少包一层）', async () => {
+    const fake = fakeServer('srv', [ECHO]);
+    const ctx = new Context();
+    await boot(ctx, baseRows());
+    await ctx.plugin(mcpRow, { servers: [fake.def] });
+
+    const flat = await execMcp(ctx, { server: 'srv', tool: 'echo', text: 'hello' });
+    expect(flat).toEqual({ ok: true, output: 'srv:echo' });
+    expect(fake.state.calls).toEqual([{ toolName: 'echo', args: { text: 'hello' } }]);
+  });
+
+  it('arguments 逃生口 / 兼容：整包对象与单层 JSON 字符串；坏形状报错；工具自身声明 arguments / server 参数时语义正确', async () => {
+    const ARGTOOL: McpToolDef = { name: 'argtool', description: '自身有 arguments 参数', inputSchema: { type: 'object', properties: { arguments: { type: 'string' } } } };
+    const SRVTOOL: McpToolDef = { name: 'srvtool', description: '自身有 server 参数', inputSchema: { type: 'object', properties: { server: { type: 'string' } } } };
+    const fake = fakeServer('srv', [ECHO, ARGTOOL, SRVTOOL]);
+    const ctx = new Context();
+    await boot(ctx, baseRows());
+    await ctx.plugin(mcpRow, { servers: [fake.def] });
+
+    // 兼容对象整包
+    expect(await execMcp(ctx, { server: 'srv', tool: 'echo', arguments: { text: 'a' } })).toEqual({ ok: true, output: 'srv:echo' });
+    // 兼容 JSON 字符串（模型手滑字符串化）——只解析一层
+    expect(await execMcp(ctx, { server: 'srv', tool: 'echo', arguments: '{"text":"b"}' })).toEqual({ ok: true, output: 'srv:echo' });
+    expect(fake.state.calls).toEqual([
+      { toolName: 'echo', args: { text: 'a' } },
+      { toolName: 'echo', args: { text: 'b' } },
+    ]);
+    // 双字符串化 / 坏 JSON / 数组 → 明确报错（不二次解码）
+    for (const bad of [JSON.stringify(JSON.stringify({ text: 'x' })), '{bad', [1]]) {
+      const r = await execMcp(ctx, { server: 'srv', tool: 'echo', arguments: bad });
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain('arguments');
+    }
+    // 工具 schema 自己声明 arguments 参数 → 顶层 arguments 是数据，不是整包
+    expect(await execMcp(ctx, { server: 'srv', tool: 'argtool', arguments: 'raw-string' })).toEqual({ ok: true, output: 'srv:argtool' });
+    expect(fake.state.calls.at(-1)).toEqual({ toolName: 'argtool', args: { arguments: 'raw-string' } });
+    // 工具自身参数名有 server → 扁平无法表达，走 arguments 整包逃生口
+    expect(await execMcp(ctx, { server: 'srv', tool: 'srvtool', arguments: { server: 'inner' } })).toEqual({ ok: true, output: 'srv:srvtool' });
+    expect(fake.state.calls.at(-1)).toEqual({ toolName: 'srvtool', args: { server: 'inner' } });
   });
 
   it('工具面恒定：run 的 LLM 工具面含 execute_mcp_tool、不含服务器工具名；发现前后工具面字节一致', async () => {
@@ -560,6 +597,7 @@ describe('MCP_SERVERS 提示段', () => {
     expect(s.owner).toBe('ac-mcp');
     expect(s.text).toContain('srv');
     expect(s.text).toContain('execute_mcp_tool');
+    expect(s.text).toContain('顶层'); // cr-2128：扁平参数引导
     expect(s.text).toContain('不可信');
 
     ctx.agents.register({ id: 'off', model: 'mock-1', settings: { mcp: { enabled: false } } });

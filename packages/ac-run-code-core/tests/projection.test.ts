@@ -108,6 +108,28 @@ describe('buildSdkProjection（索引形态）', () => {
     expect(out).toContain('open?: Record<string, unknown>;');
     expect(out).toContain('anyV?: Record<string, unknown>;');
   });
+
+  it('顶层 additionalProperties:true → 索引签名（平铺未知键合法）；缺省 / false 不投影（cr-2128）', () => {
+    const open = {
+      name: 'open_tool',
+      description: '开放顶层参',
+      parameters: {
+        type: 'object',
+        properties: { server: { type: 'string' }, tool: { type: 'string' } },
+        required: ['server'],
+        additionalProperties: true,
+      },
+    } as never;
+    const closed = {
+      name: 'closed_tool',
+      description: '封闭顶层参',
+      parameters: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] },
+    } as never;
+    const out = buildSdkProjection([open, closed]);
+    expect(out).toContain('open_tool(args: { server: string; tool?: string; [key: string]: unknown; }): Promise<ToolResult>;');
+    expect(out).toContain('closed_tool(args: { a: string; }): Promise<ToolResult>;');
+    expect(out).not.toContain('closed_tool(args: { a: string; [key: string]: unknown; })');
+  });
 });
 
 describe('toolDoc（用法全文——tools.help 返回值 / 校验失败内联同一份）', () => {

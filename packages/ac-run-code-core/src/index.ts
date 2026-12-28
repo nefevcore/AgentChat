@@ -105,6 +105,10 @@ function schemaTypeToTs(schema: unknown): string {
         for (const [key, sub] of Object.entries(props as Record<string, unknown>)) {
           inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub)};`);
         }
+        // 显式开放对象（additionalProperties:true）→ 索引签名：模型才能「在声明的
+        // 键之外」直接平铺传参（如 execute_mcp_tool 的 server/tool + 该 MCP 工具自身
+        // 参数）；缺省 / false 不投影（防所有工具都长出未知键）
+        if (s.additionalProperties === true) inner.push('[key: string]: unknown;');
         base = inner.length > 0 ? `{ ${inner.join(' ')} }` : 'Record<string, unknown>';
         break;
       }
