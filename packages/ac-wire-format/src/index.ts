@@ -20,6 +20,11 @@ export {
   encodeShellCall, parseShellEnvelope, negotiateShellVersion, isShellNativeEvent,
   type ShellWebCallType, type ShellNativeEvent, type ShellEnvelope,
 } from './shell-bridge.ts';
+// follow/resync 协议不变量（cr-2151）：generation + snapshot + seq/revision 守卫
+export {
+  FollowGuard, parseResyncSignal, MAX_CONSECUTIVE_RESYNCS,
+  type FollowGuardState, type FollowSnapshot, type FollowEvent, type FollowVerdict, type ResyncSignal,
+} from './follow-guard.ts';
 export {
   projectLedgerAppend, RUN_SETTLED_FRAME, RUN_FINISH_WORDS, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME,
   type ProjectedFrame, type ProjectionMeta,

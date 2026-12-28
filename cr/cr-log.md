@@ -2169,4 +2169,10 @@
 - 【cr-2148 2026-12-29 移动端 R4：通知原生直通——核心端 remote/notify 帧 + 原生通知直出（去轮询）】
 - 【cr-2149 2026-12-29 移动端 R3：设备页事件驱动刷新 + 远程链路开放项文档收尾】
 - 【cr-2150 2026-12-29 移动端 S1（P1）：远程设备审计日志——remote/* 生命周期与 RPC 方法类别/耗时/结果大小落盘（不记内容与密钥）】
+- 【cr-2151 2026-12-29 移动端 R7：follow/resync 协议不变量——generation+snapshot+seq/revision 守卫（FollowGuard）与结构化 remote/resync 接线】
+- 【cr-2152 2026-12-29 移动端 R5：抽出 ac-wire-mux 分层（Carrier/Rpc/Mux/Client）与逻辑流协议】
+- 【cr-2153 2026-12-29 移动端 R6：大载荷分片 / Range / 流式 / 取消（http/stream-* + 桥侧回退与分片上传）】
+- 【cr-2154 2026-12-29 移动端 R8：多宿主 HostRegistry（纯核心 + Android 存储 + PairingStore 迁移/切换 API）】
+- 【cr-2155 2026-12-29 移动端 R9：移动状态迁原生按宿主隔离（HostStateCore/NativeStateStore + shell 桥 state/get|set）】
+- 【cr-2156 2026-12-29 S1 剩余：审计查询面 + 30 天不活跃提醒 + 登录/新设备提醒 + 高风险方法拒转复核】
 

@@ -66,6 +66,27 @@ describe('remote/resync 历史对账', () => {
     expect(hist.some(c => c.params && 'fingerprint' in c.params)).toBe(false);
   });
 
+  it('结构化 resync 旧世代信令被 FollowGuard 丢弃（cr-2151）', async () => {
+    const rpc = recordingRpc();
+    const roster = newRoster();
+    roster.bindRpc(rpc as never);
+    const feed = feedCore.createFeedCore(rpc as never, () => roster);
+    const core = chatCore.createChatCore(reactive(feed) as never, rpc as never, () => roster);
+    core.init();
+    await new Promise((r) => setTimeout(r, 20));
+    for (const h of rpc.eventHandlers) h('remote/resync', [{ generation: 3, issuedAt: 1 }]);
+    await new Promise((r) => setTimeout(r, 40));
+    const afterGen3 = rpc.calls.filter(c => c.method === 'agents/list').length;
+    // 旧世代（gen 2 < 3）信令不触发对账
+    for (const h of rpc.eventHandlers) h('remote/resync', [{ generation: 2, issuedAt: 2 }]);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(rpc.calls.filter(c => c.method === 'agents/list').length).toBe(afterGen3);
+    // 新世代（gen 4）照常触发
+    for (const h of rpc.eventHandlers) h('remote/resync', [{ generation: 4, issuedAt: 3 }]);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(rpc.calls.filter(c => c.method === 'agents/list').length).toBeGreaterThan(afterGen3);
+  });
+
   it('resync 到达 → 名册重取（agents/list 次数增加）', async () => {
     const rpc = recordingRpc();
     const roster = newRoster();

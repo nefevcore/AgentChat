@@ -10,6 +10,7 @@ type Posted = { v: number; id?: string; type: string; data?: Record<string, unkn
 function makeEnv() {
   const calls: Posted[] = [];
   const listeners = new Map<string, Array<(ev: unknown) => void>>();
+  const ls = new Map<string, string>();
   const win: Record<string, unknown> = {
     AgentChatShell: {
       post(raw: string): string {
@@ -27,8 +28,22 @@ function makeEnv() {
             data: { version: 1, caps: ['ready', 'theme', 'notify'], platform: 'android' },
           });
         }
+        if (env.type === 'shell/state-get') {
+          const key = String(env.data?.key ?? '');
+          const value = key === 'theme' ? 'dark' : undefined;
+          return JSON.stringify({
+            v: 1,
+            id: env.id,
+            type: 'shell/ack',
+            data: { ok: true, key, ...(value !== undefined ? { value } : {}) },
+          });
+        }
         return JSON.stringify({ v: 1, id: env.id, type: 'shell/ack', data: { ok: true } });
       },
+    },
+    localStorage: {
+      getItem: (k: string) => ls.get(k) ?? null,
+      setItem: (k: string, v: string) => { ls.set(k, v); },
     },
     addEventListener(type: string, fn: (ev: unknown) => void) {
       const arr = listeners.get(type) ?? [];
@@ -62,6 +77,20 @@ describe('shellBridge 运行时（连接 native 注入接口）', () => {
     expect(mod.shellBridgeCaps()).toContain('notify');
     const theme = env.calls.find((c) => c.type === 'shell/theme');
     expect(theme?.data?.dark).toBe(true);
+  });
+
+  it('首次握手从原生按宿主状态恢复主题（localStorage 缺席时回填）', () => {
+    const ls = env.win.localStorage as { getItem(k: string): string | null };
+    expect(ls.getItem('agentchat.theme')).toBe('dark');
+    expect(env.calls.some((c) => c.type === 'shell/state-get' && c.data?.key === 'theme')).toBe(true);
+  });
+
+  it('shellBridgeStateGet/Set 走 state-get/state-set 信封（cr-2155）', () => {
+    expect(mod.shellBridgeStateGet('theme')).toBe('dark');
+    expect(mod.shellBridgeStateGet('lastAgentId')).toBeNull();
+    expect(mod.shellBridgeStateSet('lastConversationId', 'pair:alpha|user')).toBe(true);
+    const last = env.calls.filter((c) => c.type === 'shell/state-set').at(-1);
+    expect(last?.data).toEqual({ key: 'lastConversationId', value: 'pair:alpha|user' });
   });
 
   it('shellBridgeNotify → shell/notify 信封（同步 ack = true）', () => {

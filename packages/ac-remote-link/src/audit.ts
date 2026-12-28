@@ -27,6 +27,21 @@ export interface RemoteAuditEntry {
   reason?: string;
 }
 
+/** 30 天不活跃复审阈值（M4 提醒，cr-2156） */
+export const INACTIVE_DEVICE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 设备是否超过 days 天未活跃（无 lastSeenAt 回落 pairedAt；都缺 = 视为不活跃） */
+export function isInactiveDevice(
+  device: { lastSeenAt?: number; pairedAt?: number },
+  now: number = Date.now(),
+  days: number = INACTIVE_DEVICE_DAYS,
+): boolean {
+  const last = device.lastSeenAt ?? device.pairedAt ?? 0;
+  if (last <= 0) return true;
+  return now - last > days * DAY_MS;
+}
+
 export function remoteAuditFile(root: string): string {
   return path.join(root, 'meta', 'remote', 'audit.jsonl');
 }

@@ -1,0 +1,20 @@
+{
+  "name": "ac-wire-mux",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "移动端传输协议分层纯库（cr-2152）：Carrier 抽象（一元 call + openLink）/ RpcLayer（业务错与传输错分离）/ MuxLayer（单链路多逻辑流 + 世代 ready + 取消）/ MuxClient（业务门面）+ 大载荷分片/Range 纯工具（cr-2153）——零 cordis/零 UI 依赖",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "agentchat"
+  ]
+}

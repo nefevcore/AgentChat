@@ -29,6 +29,7 @@ interface WindowLike {
   __agentchatShellReceive?: (env: unknown) => void;
   __agentchatBootReady?: boolean;
   addEventListener?: (type: string, listener: (ev: unknown) => void) => void;
+  localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   document?: {
     documentElement?: { classList?: { contains(name: string): boolean } };
   };
@@ -94,9 +95,47 @@ function installReceiver(): void {
     // 监听该事件即完成「主题切换主动上报」，无需修改 theme 包（无反向依赖）
     w.addEventListener('theme-changed', (ev: unknown) => {
       const theme = (ev as { detail?: { theme?: unknown } } | undefined)?.detail?.theme;
-      if (theme === 'dark' || theme === 'light') shellBridgeTheme(theme === 'dark');
+      if (theme === 'dark' || theme === 'light') {
+        shellBridgeTheme(theme === 'dark');
+        // 按宿主隔离原生状态镜像（cr-2155 / R9）：主题持久化脱离端口分区
+        shellBridgeStateSet('theme', theme);
+      }
     });
   }
+}
+
+/** 原生按宿主隔离状态读取（cr-2155）：桥不可用/键未设置返回 null */
+export function shellBridgeStateGet(key: string): string | null {
+  if (!shellBridgeHandshake()) return null;
+  const ack = callNative('shell/state-get', { key });
+  const data = ack?.data;
+  if (!ack || ack.type !== 'shell/ack' || data === undefined || data.ok !== true) return null;
+  const value = data.value;
+  return typeof value === 'string' ? value : null;
+}
+
+/** 原生按宿主隔离状态写入（cr-2155）：白名单键，成功返回 true */
+export function shellBridgeStateSet(key: string, value: string): boolean {
+  if (!shellBridgeHandshake()) return false;
+  const ack = callNative('shell/state-set', { key, value });
+  const data = ack?.data;
+  return ack?.type === 'shell/ack' && data !== undefined && data.ok === true;
+}
+
+/**
+ * 首次启动从原生状态恢复主题（按宿主隔离）：仅当 localStorage 尚无
+ * agentchat.theme 时回填——不覆盖 WebView 现存量，旧数据平滑迁移到原生。
+ */
+function restoreThemeFromNative(): void {
+  try {
+    const ls = win()?.localStorage;
+    if (!ls) return;
+    if (ls.getItem('agentchat.theme') !== null) return;
+    const saved = shellBridgeStateGet('theme');
+    if (saved === 'light' || saved === 'dark' || saved === 'system') {
+      ls.setItem('agentchat.theme', saved);
+    }
+  } catch { /* 存储不可用静默 */ }
 }
 
 /** 握手（幂等）：成功缓存协商版本与能力集；桥缺席/版本不支持返回 false */
@@ -112,6 +151,8 @@ export function shellBridgeHandshake(): boolean {
   negotiated = true;
   const rawCaps = ack.data?.caps;
   caps = Array.isArray(rawCaps) ? rawCaps.filter((c): c is string => typeof c === 'string') : [];
+  // 首次启动从原生按宿主状态恢复主题（cr-2155；localStorage 缺席时才回填）
+  restoreThemeFromNative();
   // 握手即同步当前主题（替代 1s 主题轮询的首采）
   const dark = currentDark();
   if (dark !== null) callNative('shell/theme', { dark });

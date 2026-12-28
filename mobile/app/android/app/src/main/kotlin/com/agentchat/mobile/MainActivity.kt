@@ -112,6 +112,14 @@ class MainActivity : BridgeActivity() {
                     NotificationPresenter.show(this@MainActivity, title, body, tag)
                 }
                 override fun onShellOpenUpdate() { checkForUpdate() }
+                // 按宿主隔离状态（cr-2155）：hostId = 活跃宿主（未配对回落 default）
+                override fun onShellStateGet(key: String): String? =
+                    agentchat.noise.NativeStateStore(filesDir)
+                        .get(PairingStore(this@MainActivity).activeHostId, key)
+
+                override fun onShellStateSet(key: String, value: String): Boolean =
+                    agentchat.noise.NativeStateStore(filesDir)
+                        .set(PairingStore(this@MainActivity).activeHostId, key, value)
             },
         )
         bridge?.webView?.let { shellHost?.attach(it) }

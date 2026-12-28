@@ -95,6 +95,20 @@ class ShellBridgeTest {
     }
 
     @Test
+    fun stateCallsAndStateAck() {
+        assertTrue("shell/state-get" in SHELL_WEB_CALL_TYPES)
+        assertTrue("shell/state-set" in SHELL_WEB_CALL_TYPES)
+        val ack = ShellBridgeProtocol.parseCall(ShellBridgeProtocol.stateAck("s1", "theme", "dark"))
+        assertNotNull(ack)
+        assertEquals("shell/ack", ack.type)
+        assertEquals("theme", ack.data.get("key").asString)
+        assertEquals("dark", ack.data.get("value").asString)
+        val missing = ShellBridgeProtocol.parseCall(ShellBridgeProtocol.stateAck("s2", "x", null))
+        assertNotNull(missing)
+        assertTrue(!missing.data.has("value"))
+    }
+
+    @Test
     fun notifyPayloadClipsLength() {
         val (t, b) = ShellBridgeProtocol.notifyPayload("x".repeat(200), "y".repeat(400))
         assertEquals(120, t.length)

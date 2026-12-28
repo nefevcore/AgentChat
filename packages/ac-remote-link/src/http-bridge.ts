@@ -63,6 +63,8 @@ export interface HttpBridgeParams {
   /** 对端壳支持 gzip 解压（协商位）：旧壳不认 gzip 标记却会拿到压缩字节
    *  当原文——JSON 解析全挂。只有显式 true 才启用桥侧压缩，新壳缺省向上兼容。 */
   supportsGzip?: boolean;
+  /** 条件/分段请求 Range 头（cr-2153）：原样转发给核心端 web-server（206 应答） */
+  range?: string;
 }
 
 export interface HttpBridgeResult {
@@ -79,6 +81,9 @@ export interface HttpBridgeResult {
    *  （WAN/移动网络）带宽是首要瓶颈——160KB JSON 压到 ~25KB。仅当请求带
    *  supportsGzip 协商位时产生（旧壳拿压缩字节当原文会全挂）。 */
   gzip?: boolean;
+  /** Range 应答头（cr-2153）：206 的 Content-Range / 全量 Accept-Ranges 透传 */
+  contentRange?: string;
+  acceptRanges?: string;
 }
 
 /** 校验并规范出待转发的路径（失败即抛——错误信息对远程可见，故写明原因）。
@@ -98,12 +103,18 @@ function safePath(raw: string): string {
  *
  * @param port 核心端 web-server 的**实际**监听口（service.ready()）
  */
-export async function proxyToSelf(port: number, params: HttpBridgeParams): Promise<HttpBridgeResult> {
+export interface ProxyOptions {
+  /** 单帧/整包字节上限覆盖（流式通道 cr-2153 放宽到 32MiB；缺省 4MiB 兼容旧路） */
+  maxBytes?: number;
+}
+
+export async function proxyToSelf(port: number, params: HttpBridgeParams, options: ProxyOptions = {}): Promise<HttpBridgeResult> {
   // 无监听口（web-server 降级且配置端口为 0 → ready() 返回 -1）：
   // 外部访问本就不可达，回可读错误而非拼出 http://127.0.0.1:-1 让 fetch 抛 bad port
   if (!(port > 0)) {
     throw new Error('核心端 web-server 无监听口（传输面降级）——远程 HTTP 桥不可用');
   }
+  const maxBytes = options.maxBytes ?? MAX_PROXY_BODY_BYTES;
   const method = (params.method ?? 'GET').toUpperCase();
   if (!ALLOWED_METHODS.has(method)) {
     throw new Error(`remote http: method ${method} not allowed`);
@@ -116,16 +127,17 @@ export async function proxyToSelf(port: number, params: HttpBridgeParams): Promi
   // 条件请求上行：桥转发 WebView 的 If-None-Match → 核心端路由才能回
   // 304 零字节应答（回程同为 cacheHeaders 白名单帧，304 不带 bodyB64 开销更小）。
   if (params.ifNoneMatch) headers['if-none-match'] = params.ifNoneMatch;
+  if (params.range) headers['range'] = params.range;
   // GET/HEAD 带 body 会被 fetch 拒绝——按方法决定是否附体
   const body = method === 'GET' || !params.bodyB64
     ? undefined
     : Buffer.from(params.bodyB64, 'base64url');
-  if (body && body.byteLength > MAX_PROXY_BODY_BYTES) {
+  if (body && body.byteLength > maxBytes) {
     return {
       status: 413,
       contentType: 'application/json',
       bodyB64: Buffer.from(JSON.stringify({
-        error: `remote http: request body exceeds ${MAX_PROXY_BODY_BYTES} bytes`,
+        error: `remote http: request body exceeds ${maxBytes} bytes`,
       })).toString('base64url'),
     };
   }
@@ -149,12 +161,14 @@ export async function proxyToSelf(port: number, params: HttpBridgeParams): Promi
     respBody = await gzipAsync(buf);
     gzipped = true;
   }
-  if (respBody.byteLength > MAX_PROXY_BODY_BYTES) {
+  const contentRange = res.headers.get('content-range') ?? undefined;
+  const acceptRanges = res.headers.get('accept-ranges') ?? undefined;
+  if (respBody.byteLength > maxBytes) {
     return {
       status: 413,
       contentType: 'application/json',
       bodyB64: Buffer.from(JSON.stringify({
-        error: `remote http: response exceeds ${MAX_PROXY_BODY_BYTES} bytes`,
+        error: `remote http: response exceeds ${maxBytes} bytes`,
       })).toString('base64url'),
     };
   }
@@ -164,6 +178,8 @@ export async function proxyToSelf(port: number, params: HttpBridgeParams): Promi
     bodyB64: respBody.toString('base64url'),
     ...(gzipped ? { gzip: true } : {}),
     ...(Object.keys(cacheHeaders).length > 0 ? { cacheHeaders } : {}),
+    ...(contentRange ? { contentRange } : {}),
+    ...(acceptRanges ? { acceptRanges } : {}),
   };
 }
 

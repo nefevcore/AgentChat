@@ -95,6 +95,13 @@ class LoopbackBridge(
     private var actualPort = 0
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    private companion object {
+        /** 大上传切分片阈值（cr-2153）：>512KiB 走 http/upload-* 分片通道 */
+        const val STREAM_UPLOAD_THRESHOLD = 512 * 1024
+        /** 与 ac-remote-link stream-bridge STREAM_CHUNK_BYTES 同值 */
+        const val STREAM_CHUNK_BYTES = 256 * 1024
+    }
+
     /** 下行/上行观察口（测试与日志；不影响转发） */
     var onDownlink: ((String) -> Unit)? = null
     var onUplink: ((String) -> Unit)? = null
@@ -333,28 +340,129 @@ class LoopbackBridge(
             // 条件请求上行：核心端头像等 /api/* 资源已带 ETag——WebView
             // 重协商请求的 If-None-Match 原样上行，核心端才有机会回 304 零字节。
             request.headers[HttpHeaders.IfNoneMatch]?.let { addProperty("ifNoneMatch", it) }
+            // Range 透传（cr-2153）：断点/分段请求原样上行，206 应答头经 replyProxied 回传
+            request.headers[HttpHeaders.Range]?.let { addProperty("range", it) }
         }
-        // 诊断口：本模块同时被 JVM 轨（测试/CLI）与 Android 轨编译，不能用 android.util.Log
-        // （android 子包被 JVM 轨排除）。println 两端都可达（Android 侧进 logcat 的 System.out）。
         println("[bridge] 代理 → " + method + " " + request.uri + " (body " + body.size + "B)")
-        // 写面超时放宽：上传体经 base64 单帧过 relay，移动网络上行兆级 body
-        // 需分钟级——缺省 15s 必超时。读面维持 15s（在途合并已挡重发风暴，
-        // 见 inflightHttp）。
+        // 大上传（cr-2153）：body > 512KiB 走分片通道（http/upload-*），避免 4MiB 单帧 413；
+        // 旧核心端不认新方法（unknown method）自动回落旧 http/write 路径（≤4MiB 仍可用）。
+        if (!isRead && body.size > STREAM_UPLOAD_THRESHOLD) {
+            val uploaded = runCatching {
+                uploadViaStream(method, request.uri, request.headers[HttpHeaders.ContentType], body)
+            }
+            if (uploaded.isSuccess) {
+                replyProxied(uploaded.getOrThrow())
+                return
+            }
+            val msg = uploaded.exceptionOrNull()?.message ?: ""
+            if (!msg.contains("unknown method", ignoreCase = true)) {
+                respondText(
+                    gson.toJson(mapOf("error" to ("remote bridge: " + msg))),
+                    ContentType.Application.Json,
+                    HttpStatusCode.BadGateway,
+                )
+                return
+            }
+        }
         val outcome = runCatching {
             callUpstream(if (isRead) "http/read" else "http/write", params, timeoutMs = if (isRead) 15_000 else 120_000)
         }
         println("[bridge] 代理 ← " + (outcome.getOrNull()?.get("status")?.asInt ?: -1) +
             (outcome.exceptionOrNull()?.let { " 失败: " + it.message } ?: ""))
-        outcome.fold(
-            onSuccess = { o -> replyProxied(o) },
-            onFailure = { err ->
-                respondText(
-                    gson.toJson(mapOf("error" to ("remote bridge: " + (err.message ?: "upstream failed")))),
-                    ContentType.Application.Json,
-                    HttpStatusCode.BadGateway,
-                )
-            },
+        if (outcome.isSuccess) {
+            val o = outcome.getOrThrow()
+            // 413（超过旧路 4MiB 上限）：切分片流式通道（cr-2153），失败回落原 413 应答
+            if (o.get("status")?.asInt == 413) {
+                val streamed = runCatching { streamFetch(params, timeoutMs = 60_000) }
+                if (streamed.isSuccess) { replyProxied(streamed.getOrThrow()); return }
+            }
+            replyProxied(o)
+            return
+        }
+        respondText(
+            gson.toJson(mapOf("error" to ("remote bridge: " + outcome.exceptionOrNull()?.message))),
+            ContentType.Application.Json,
+            HttpStatusCode.BadGateway,
         )
+    }
+
+    /** 大上传分片（cr-2153）：upload-open → chunk×N → finish；失败/取消时 upload-cancel 清理会话 */
+    private suspend fun uploadViaStream(method: String, path: String, contentType: String?, body: ByteArray): JsonObject {
+        val openParams = JsonObject().apply {
+            addProperty("method", method)
+            addProperty("path", path)
+            contentType?.let { addProperty("contentType", it) }
+            addProperty("size", body.size)
+        }
+        val open = callUpstream("http/upload-open", openParams, timeoutMs = 15_000)
+        val uploadId = open.get("uploadId")?.asString
+            ?: throw RelayClientException("upload-open 缺 uploadId")
+        val chunkSize = (open.get("chunkSize")?.asInt ?: STREAM_CHUNK_BYTES).coerceIn(1, STREAM_CHUNK_BYTES)
+        try {
+            var index = 0
+            var off = 0
+            while (off < body.size) {
+                val end = minOf(body.size, off + chunkSize)
+                val chunkParams = JsonObject().apply {
+                    addProperty("uploadId", uploadId)
+                    addProperty("index", index)
+                    addProperty("dataB64", b64u(body.copyOfRange(off, end)))
+                }
+                callUpstream("http/upload-chunk", chunkParams, timeoutMs = 30_000)
+                off = end
+                index++
+            }
+            return callUpstream(
+                "http/upload-finish",
+                JsonObject().apply { addProperty("uploadId", uploadId) },
+                timeoutMs = 120_000,
+            )
+        } catch (t: Throwable) {
+            runCatching {
+                callUpstream("http/upload-cancel", JsonObject().apply { addProperty("uploadId", uploadId) }, timeoutMs = 5_000)
+            }
+            throw t
+        }
+    }
+
+    /** 下游分片拉取（cr-2153）：stream-open → chunk×N → 组装成代理应答形；异常时 stream-cancel */
+    private suspend fun streamFetch(params: JsonObject, timeoutMs: Long): JsonObject {
+        val path = params.get("path")?.asString ?: ""
+        val openParams = JsonObject().apply {
+            params.entrySet().forEach { (k, v) -> add(k, v) }
+            addProperty("kind", if (path.startsWith("/api/")) "read" else "static")
+        }
+        val open = callUpstream("http/stream-open", openParams, timeoutMs = minOf(timeoutMs, 30_000))
+        val streamId = open.get("streamId")?.asString ?: throw RelayClientException("stream-open 缺 streamId")
+        val chunkCount = open.get("chunkCount")?.asInt ?: 0
+        val out = java.io.ByteArrayOutputStream()
+        try {
+            for (i in 0 until chunkCount) {
+                val c = callUpstream(
+                    "http/stream-chunk",
+                    JsonObject().apply {
+                        addProperty("streamId", streamId)
+                        addProperty("index", i)
+                    },
+                    timeoutMs = 15_000,
+                )
+                val data = c.get("dataB64")?.asString
+                if (!data.isNullOrEmpty()) out.write(unb64u(data))
+            }
+        } catch (t: Throwable) {
+            runCatching {
+                callUpstream("http/stream-cancel", JsonObject().apply { addProperty("streamId", streamId) }, timeoutMs = 5_000)
+            }
+            throw t
+        }
+        val res = JsonObject()
+        res.addProperty("status", open.get("status")?.asInt ?: 200)
+        res.addProperty("contentType", open.get("contentType")?.asString ?: "application/octet-stream")
+        res.addProperty("bodyB64", b64u(out.toByteArray()))
+        open.get("cacheHeaders")?.takeIf { it.isJsonObject }?.let { res.add("cacheHeaders", it) }
+        open.get("contentRange")?.takeIf { it.isJsonPrimitive }?.let { res.add("contentRange", it) }
+        open.get("acceptRanges")?.takeIf { it.isJsonPrimitive }?.let { res.add("acceptRanges", it) }
+        return res
     }
 
     /**
@@ -375,6 +483,7 @@ class LoopbackBridge(
             addProperty("method", "GET")
             addProperty("path", request.uri)
             request.headers[HttpHeaders.IfNoneMatch]?.let { addProperty("ifNoneMatch", it) }
+            request.headers[HttpHeaders.Range]?.let { addProperty("range", it) }
             addProperty("supportsGzip", true) // 协商位：本壳可解压 gz 应答
         }
         // 静态拉取超时的恢复策略：超时主因是链路静默死（WiFi 半开——OkHttp
@@ -390,7 +499,14 @@ class LoopbackBridge(
             }
         }
         outcome.fold(
-            onSuccess = { o -> replyProxied(o) },
+            onSuccess = { o ->
+                // 大静态资源（>4MiB）413 → 分片流式（cr-2153）；失败回落原 413
+                if (o.get("status")?.asInt == 413) {
+                    val streamed = runCatching { streamFetch(params, timeoutMs = 60_000) }
+                    if (streamed.isSuccess) { replyProxied(streamed.getOrThrow()); return@fold }
+                }
+                replyProxied(o)
+            },
             onFailure = { err ->
                 if (err is kotlinx.coroutines.TimeoutCancellationException) {
                     println("[bridge] 静态代理超时（上游忙，不回落本地防哈希断代）: " + request.uri)
@@ -425,6 +541,13 @@ class LoopbackBridge(
         }
         o.get("cacheHeaders")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { (k, v) ->
             if (v.isJsonPrimitive) response.headers.append(k, v.asJsonPrimitive.asString)
+        }
+        // Range 应答头（cr-2153）：206 的 Content-Range / 全量 Accept-Ranges 透传
+        o.get("contentRange")?.takeIf { it.isJsonPrimitive }?.asString?.let {
+            response.headers.append(HttpHeaders.ContentRange, it)
+        }
+        o.get("acceptRanges")?.takeIf { it.isJsonPrimitive }?.asString?.let {
+            response.headers.append(HttpHeaders.AcceptRanges, it)
         }
         respondBytes(bytes, contentTypeOf(o.get("contentType")?.asString), HttpStatusCode.fromValue(status))
     }

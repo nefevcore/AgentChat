@@ -40,6 +40,9 @@ val SHELL_WEB_CALL_TYPES: Set<String> = setOf(
     "shell/notify",
     "shell/theme",
     "shell/open-update",
+    // 原生按宿主隔离状态存储（cr-2155 / R9）：轻量偏好 KV（白名单见 HostStateCore）
+    "shell/state-get",
+    "shell/state-set",
 )
 
 /** native → web 合法事件名白名单 */
@@ -127,6 +130,15 @@ object ShellBridgeProtocol {
     fun ack(id: String?): String {
         val data = JsonObject()
         data.addProperty("ok", true)
+        return encode(SHELL_BRIDGE_VERSION, id, "shell/ack", data)
+    }
+
+    /** 状态读取应答：{ok:true,key,value?}（value 缺席 = 无值/键未设置） */
+    fun stateAck(id: String?, key: String, value: String?): String {
+        val data = JsonObject()
+        data.addProperty("ok", true)
+        data.addProperty("key", key)
+        if (value != null) data.addProperty("value", value)
         return encode(SHELL_BRIDGE_VERSION, id, "shell/ack", data)
     }
 

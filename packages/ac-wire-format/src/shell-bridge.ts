@@ -19,6 +19,8 @@ export const SHELL_WEB_CALL_TYPES = [
   'shell/notify',
   'shell/theme',
   'shell/open-update',
+  'shell/state-get',
+  'shell/state-set',
 ] as const;
 
 export type ShellWebCallType = (typeof SHELL_WEB_CALL_TYPES)[number];

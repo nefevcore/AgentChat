@@ -23,7 +23,7 @@ import { loadOrCreateIdentity, type StoredIdentity } from './identity.ts';
 import { DeviceRegistry, type RemoteDevice, type RemoteScope } from './device-registry.ts';
 import { RelayConnection, type LinkPayload } from './relay-connection.ts';
 import type { PairingSession, RemoteLinkStatus } from './contract.ts';
-import { appendAudit, auditCategoryOf, type RemoteAuditCategory } from './audit.ts';
+import { appendAudit, auditCategoryOf, readAudit, type RemoteAuditCategory, type RemoteAuditEntry } from './audit.ts';
 
 const gzipAsync = promisify(gzipCb);
 
@@ -60,7 +60,18 @@ const DELIVER_METHODS = new Set(['conversation/deliver', 'group/send', 'interact
  * RPC 内分不出本地 WebUI 与远程转发——配对设备（哪怕只持 read 档）不得经此触发宿主 / 壳
  * 重启。不是 scopes 白名单（那会与 webui 功能面失步，见上），是「守卫无法自持」的方法
  * 清单：新增进程级破坏性 RPC（重启 / 关闭类）须同步登记此处。 */
-const RPC_FORWARD_DENY: ReadonlySet<string> = new Set(['monitor/restart']);
+const RPC_FORWARD_DENY: ReadonlySet<string> = new Set([
+  'monitor/restart',
+  // cr-2156 高风险拒转复核：配置 / 装配行 / 插件装卸 / 市场投放（改宿主行为面，
+  // 手机端不做管理操作；与 cr-105 逐方法 scopes 白名单无关——本表只挡破坏性/
+  // 高影响管理面，会话读写在 RPC 全放行语义下保持可用）。
+  'config/save', 'config/set', 'config/delete', 'config/merge',
+  'base/layer-set',
+  'rows/set', 'rows/reset',
+  'plugin/load', 'plugin/unload', 'plugin/uninstall',
+  'plugin/approve', 'plugin/reject', 'plugin/stage',
+  'market/stage',
+]);
 
 export class RemoteLinkService extends Service {
   static inject = ['webServer'];
@@ -719,10 +730,20 @@ export class RemoteLinkService extends Service {
   private sendResync(deviceId: string): void {
     const conn = this.connections.get(deviceId);
     if (!conn) return;
+    // 结构化 resync 信令（cr-2151）：per-device generation 单调递增 + issuedAt；
+    // 旧壳只认 type 不读 data 仍兼容（额外字段无害）。snapshot 留待后续接入账本游标。
+    const generation = (this.resyncGenerations.get(deviceId) ?? 0) + 1;
+    this.resyncGenerations.set(deviceId, generation);
     try {
-      conn.sendPayload({ type: 'remote/resync', data: {} });
+      conn.sendPayload({
+        type: 'remote/resync',
+        data: { generation, issuedAt: Date.now(), protocol: 1 },
+      });
     } catch { /* 连接已断——下次上线再补 */ }
   }
+
+  /** per-device resync generation 计数（reconnect/rehandshake 触发递增） */
+  private resyncGenerations = new Map<string, number>();
 
   // ============ 下行事件单播 ============
 
@@ -777,7 +798,19 @@ export class RemoteLinkService extends Service {
    * RemoteSession 原生消费并弹系统通知，不依赖 WebView 存活。
    */
   sendNotify(note: { title: string; body: string; tag: string; conversationId?: string; kind: string }): void {
-    const frame: LinkPayload = {
+    this.sendToReadDevices(this.notifyFrameOf(note));
+  }
+
+  /** 安全提醒（cr-2156）：发给除触发设备外的其他在线 read 设备（新设备配对/登录） */
+  sendNotifyExcept(
+    exceptDeviceId: string,
+    note: { title: string; body: string; tag: string; conversationId?: string; kind: string },
+  ): void {
+    this.sendToReadDevices(this.notifyFrameOf(note), exceptDeviceId);
+  }
+
+  private notifyFrameOf(note: { title: string; body: string; tag: string; conversationId?: string; kind: string }): LinkPayload {
+    return {
       type: 'remote/notify',
       data: {
         title: note.title,
@@ -787,21 +820,27 @@ export class RemoteLinkService extends Service {
         kind: note.kind,
       },
     };
-    this.sendToReadDevices(frame);
   }
 
-  /** 单播全部 read 档在线设备 */
-  private sendToReadDevices(frame: LinkPayload): void {
+  /** 单播全部 read 档在线设备（exceptDeviceId：安全提醒跳过触发者自身） */
+  private sendToReadDevices(frame: LinkPayload, exceptDeviceId?: string): void {
     // read 过滤（scopes 仅存此语义）：下行事件全是会话内容流（llm/delta、
     // tool 轨迹等），chat-only（无 read 档）设备不应实时收明文——「能发不能看」
     // 的权限设计。
     for (const [deviceId, conn] of this.connections) {
+      if (exceptDeviceId !== undefined && deviceId === exceptDeviceId) continue;
       const device = this.registry.get(deviceId);
       if (!device || !device.scopes.includes('read')) continue;
       try {
         conn.sendPayload(frame);
       } catch { /* 单个失败不影响其余 */ }
     }
+  }
+
+  /** 审计查询面（cr-2156）：最近 limit 条（上限 500，只读元数据） */
+  auditEntries(limit = 200): RemoteAuditEntry[] {
+    const n = Number.isFinite(limit) ? Math.max(0, Math.min(500, Math.floor(limit))) : 200;
+    return readAudit(this.dataRoot, n).slice(-n);
   }
 
   /** 审计落盘入口（S1 / cr-2150）：生命周期与 RPC 元数据，不含内容/密钥 */

@@ -31,6 +31,10 @@ class ShellBridgeHost(
         fun onShellTheme(dark: Boolean)
         fun onShellNotify(title: String, body: String, tag: String)
         fun onShellOpenUpdate()
+        /** 按宿主隔离状态读取（cr-2155；白名单键，返回 null = 未设置） */
+        fun onShellStateGet(key: String): String? = null
+        /** 按宿主隔离状态写入（白名单/长度校验失败返回 false） */
+        fun onShellStateSet(key: String, value: String): Boolean = false
     }
 
     @Volatile var negotiated: Boolean = false
@@ -85,6 +89,17 @@ class ShellBridgeHost(
             "shell/open-update" -> {
                 main.post { listener.onShellOpenUpdate() }
                 ShellBridgeProtocol.ack(call.id)
+            }
+            "shell/state-get" -> {
+                val key = call.data.get("key")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+                val value = listener.onShellStateGet(key)
+                ShellBridgeProtocol.stateAck(call.id, key, value)
+            }
+            "shell/state-set" -> {
+                val key = call.data.get("key")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+                val value = call.data.get("value")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+                if (listener.onShellStateSet(key, value)) ShellBridgeProtocol.ack(call.id)
+                else ShellBridgeProtocol.error(call.id, "state-rejected", "状态键不在白名单或写入失败")
             }
             else -> ShellBridgeProtocol.error(call.id, "unknown-type", "未知壳桥调用：${call.type}")
         }

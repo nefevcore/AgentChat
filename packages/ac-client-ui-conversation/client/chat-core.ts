@@ -19,6 +19,7 @@ import type { FormAnswerUi } from './types.ts';
 import { directDialog, singleDialog, bucketKey, pairConversationKey, parseDialogId, splitAttachmentLines, pairPartnerOf, type DialogId } from './feed.ts';
 import { isImageRef } from './media.ts';
 import { agentInFlight } from './runStatus.ts';
+import { FollowGuard, parseResyncSignal } from 'ac-wire-format';
 import type { FeedView } from './feed-core.ts';
 
 /** deliver RPC 等整轮 run 收束才返回（web-api 语义）——长 run 专属超时
@@ -1061,6 +1062,8 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
 
   /** deliver 发起时登记 requestId → to（deduped ack 恢复历史用） */
   const deliverTargets = new Map<string, string>();
+  /** follow/resync 世代守卫（cr-2151）：结构化 remote/resync 去旧世代/计数上限 */
+  const resyncGuard = new FollowGuard();
 
   /** Init（幂等守卫）：wire 订阅 + 名册启动链——工厂期不执行；
    *  门面在 store 创建时调用（旧行为原样）；服务面经 ConversationService.init() */
@@ -1088,6 +1091,13 @@ export function createChatCore(feed: FeedView, rpc: RpcClientFace, roster: () =>
       // 失败后无重试——当前分区强制收敛（禁指纹短路，必拿权威行），其余
       // 分区按需重拉由用户切入时触发；名册一并重取（boot 期 agents/list 同样
       // 可能落在死窗内静默失败——侧栏空直到重启的姊妹症状）。
+      // cr-2151：结构化信令走 FollowGuard 世代守卫（旧世代/重复信令丢弃）；
+      // 旧核心端空载荷按 legacy 兼容照常收敛。
+      const signal = parseResyncSignal(args[0]);
+      if (!signal.legacy) {
+        const verdict = resyncGuard.onResync(signal);
+        if (verdict.decision === 'stale-generation') return;
+      }
       void restorePending();
       const active = feed.activeDialogId;
 

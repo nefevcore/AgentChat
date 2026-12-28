@@ -1,8 +1,8 @@
 # 移动壳桥契约（mobile shell bridge）
 
-> 性质：域深设计——Android 壳（MainActivity）与 WebView 前端之间的版本化 ShellBridge 契约、通知直通与更新链路
-> 状态：现行 · cr-2146 / cr-2147 / cr-2148 2026-12-29
-> 读者：维护 `mobile/`、`apps/ui`、`ac-client-ui-layout`、`ac-remote-link` 与调试真机壳桥/通知/更新的开发者
+> 性质：域深设计——Android 壳（MainActivity）与 WebView 前端之间的版本化 ShellBridge 契约、协议分层、通知直通、更新链路与多宿主原生状态
+> 状态：现行 · cr-2146～cr-2156 2026-12-29
+> 读者：维护 `mobile/`、`apps/ui`、`ac-client-ui-layout`、`ac-remote-link`、`ac-wire-mux` 与调试真机壳桥/通知/更新/协议的开发者
 
 ## 一、设计目标
 
@@ -89,7 +89,24 @@
 
 ## 六、验证口径
 
-- Kotlin JVM：`gradlew -p mobile/transport test`（ShellBridgeTest / UpdateCoreTest：Range 续传、sha256 失败清残片、幂等复用）。
+- Kotlin JVM：`gradlew -p mobile/transport test`（ShellBridgeTest / UpdateCoreTest：Range 续传、sha256 失败清残片、幂等复用；WireMuxTest；HostRegistryStateTest）。
 - Android 编译：`gradlew -p mobile/app/android compileDebugKotlin`。
-- 前端：`pnpm typecheck`、`pnpm webui:typecheck`、定向 vitest（shell-bridge / notify-bridge / remote-link notify）；改动通道包时成对跑 `pnpm --filter ac-ui-app build:channel` 与 `pnpm webui:build`。
+- 前端：`pnpm typecheck`、`pnpm webui:typecheck`、定向 vitest（shell-bridge / notify-bridge / remote-link notify / follow-guard / ac-wire-mux / stream-bridge）；改动通道包时成对跑 `pnpm --filter ac-ui-app build:channel` 与 `pnpm webui:build`。
 - 宿主侧核心端改动（ac-remote-link / ac-host-webui）经 `restart_host` 生效；真机验收项（键盘/Sheet/返回键/后台保活/通知直推/更新安装）见 `remote-client-relay-plan.md` §9.3（待设备）。
+
+## 七、P1 协议与状态能力（cr-2151～cr-2156）
+
+| 项 | 落点 | 现状 |
+|---|---|---|
+| R7 follow/resync 不变量 | `packages/ac-wire-format/src/follow-guard.ts`（FollowGuard：generation 世代、首帧 snapshot、seq 严格连续、assistant revision 连续性、连续 resync 上限 6、历史分页补齐）；`ac-remote-link` `sendResync` 带 per-device generation/issuedAt；`chat-core` 消费 `remote/resync` 旧世代丢弃、旧空载荷兼容 | 已实施 + 单测（FollowGuard 8 条 + resync-converge 旧世代用例） |
+| R5 协议分层/逻辑流 | `packages/ac-wire-mux` 纯库：`Carrier`（call + openLink）→ `RpcLayer`（业务错 RpcRemoteError / 传输错 CarrierError）→ `MuxLayer`（`mux/open|item|end|cancel|error|ready`，世代 ready 15s 超时、旧世代丢弃、链路关闭收束、换代重连）→ `MuxClient`（call/openStream/collectStream/follow 首帧 snapshot）；Kotlin 镜像 `mobile/transport/.../WireMux.kt`（MuxProtocol/MuxGenerationGuard/MuxStreamState） | 已实施 + 17 TS 测试 + Kotlin 测试；**旧 rpc/call 线形保持兼容**，MuxClient 接线到现有回环桥留待后续渐进切换（协议层已独立可用） |
+| R6 大载荷分片/Range/流式/取消 | `ac-remote-link/src/stream-bridge.ts`：`http/stream-open|chunk|cancel`（下游 256KiB 分片、任意序号重拉、Range 透传、TTL 120s、32 会话上限、取消回收）+ `http/upload-open|chunk|finish|cancel`（大上传分片、缺片/重复/大小校验）；`http-bridge` 支持 range 头与 contentRange/acceptRanges；`LoopbackBridge.kt` 413 自动切分片流式、>512KiB 上传走分片、失败 cancel 清理；`ac-wire-mux/chunk.ts` 分片/Range/断点/取消纯工具 | 已实施 + 单测（stream-bridge 7 条 + chunk 9 条）；上传分片界面进度 UI 未做 |
+| R8 多宿主 | `HostRegistryCore.kt`（HostRecord 列表 + activeHostId，hostId=corePubkey sha256 前 12；upsert/select/remove 回落最近活跃/encode/decode/legacy 迁移）；`HostRegistryStore.kt` + `PairingStore.kt` 迁移旧单宿主键并保持旧属性语义映射活跃宿主；新增 `listHosts/selectHost/removeHost/activeHostId`；bridgePort 按宿主隔离 | 存储与切换 API 已实施 + 纯核心测试；**原生宿主列表/切换 UI 与 SSH 传输、局域网直连未做**（SSH 需引入依赖并评审体积/许可；LAN 直连需核心端显式监听安全评审） |
+| R9 原生状态按宿主隔离 | `HostStateCore.kt`（键白名单 theme/themeId/lastConversationId/lastAgentId/notifyEnabled/notifyHideContent + 值≤2048 字符 + 宿主 key 清洗）；`NativeStateStore.kt`（`filesDir/state/<hostId>.json` 原子写）；壳桥扩展 `shell/state-get|set`（TS/Kotlin 同构）；`shellBridge` 主题镜像 + 首次启动从原生回填 `agentchat.theme` | 已实施 + 状态存储/壳桥测试；其余键（最近会话等）API 就绪，前端消费面待接 |
+| S1 剩余 | `remote/audit` 查询 RPC（最近 limit 条，上限 500）；`isInactiveDevice` 30 天不活跃 + `remote/devices` 返回 `inactive` + 设备页「30 天未活跃」徽章；`remote/device-paired/online` 向除触发者外在线设备发 `remote/notify` 安全提醒；`RPC_FORWARD_DENY` 扩充 config/*、base/layer-set、rows/set|reset、plugin/load|unload|uninstall|approve|reject|stage、market/stage（保留 cr-105 全放行语义，仅挡破坏性管理面） | 已实施 + security.test 3 条；审计日志查询 UI/告警面板未做 |
+
+### 7.1 R6 线格式（与旧路兼容）
+
+- 旧 `http/read|write|static` 维持 4MiB 单帧上限与语义不变；客户端仅在其返回 413（>4MiB）时自动改用 `http/stream-open` → `http/stream-chunk`×N（失败 `http/stream-cancel`）。
+- 上传 body > 512KiB 走 `http/upload-open` → `http/upload-chunk`×N → `http/upload-finish`；旧核心端不认新方法（unknown method）时桥侧回落旧 `http/write`。
+- 单帧分片 ≤256KiB base64url（≈342KiB），远低于 relay 8MiB 帧顶；Range 头原样透传，206 的 `Content-Range`/全量 `Accept-Ranges` 经代理应答回传。

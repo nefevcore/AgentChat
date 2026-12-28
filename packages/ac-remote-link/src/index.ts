@@ -20,8 +20,10 @@ import type { Context } from '@agentchat/cordis';
 import z from '@agentchat/schemastery';
 import { RemoteLinkService } from './service.ts';
 import { proxyToSelf, type HttpBridgeParams } from './http-bridge.ts';
+import { HttpStreamService } from './stream-bridge.ts';
 import { createBridgeCatalog } from 'ac-wire-format';
 import { buildInteractionNotify, buildRemoteNotify, type ProjectedNotifyFrame } from './notify.ts';
+import { isInactiveDevice } from './audit.ts';
 import { isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记
 import { isGroupHint } from 'ac-core-utils';
 import { isBackgroundSender } from 'ac-ws-protocol';
@@ -88,6 +90,7 @@ function httpParams(p: Record<string, unknown>): HttpBridgeParams {
     bodyB64: typeof p.bodyB64 === 'string' ? p.bodyB64 : undefined,
     ifNoneMatch: typeof p.ifNoneMatch === 'string' ? p.ifNoneMatch : undefined,
     supportsGzip: p.supportsGzip === true,
+    range: typeof p.range === 'string' ? p.range : undefined,
   };
 }
 
@@ -103,13 +106,26 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
   web.registerRpc('remote/devices', () => {
     const st = remote().status();
     const session = new Map(st.devices.map((d) => [d.deviceId, d.session]));
+    const now = Date.now();
     return {
       // session 会话态（两维度）：online=在线传输 / waiting=占座等对端 / 无=未连
-      devices: remote().listDevices().map((d: import('./device-registry.ts').RemoteDevice) => ({ ...d, session: session.get(d.id) ?? null })),
+      // inactive：30 天未活跃复审标记（cr-2156）
+      devices: remote().listDevices().map((d: import('./device-registry.ts').RemoteDevice) => ({
+        ...d,
+        session: session.get(d.id) ?? null,
+        inactive: isInactiveDevice(d, now),
+      })),
       relayUrl: st.relayUrl,
       identityPubkey: st.identityPubkey,
       tlsPinConfigured: st.tlsPinConfigured,
     };
+  });
+
+  // 设备审计查询面（cr-2156）：最近 limit 条元数据（不记内容/密钥），供管理面/诊断消费
+  web.registerRpc('remote/audit', (params) => {
+    const p = obj(params);
+    const limit = typeof p.limit === 'number' ? p.limit : 200;
+    return { entries: remote().auditEntries(limit) };
   });
 
   web.registerRpc('remote/revoke', (params) => {
@@ -170,6 +186,43 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
   web.registerRpc('http/write', async (params) =>
     proxyToSelf(await web.ready(), httpParams(obj(params))));
 
+  // ---- 大载荷分片 / Range / 流式 / 取消（cr-2153）----
+  // 旧 http/read|write|static 保持 4MiB 单帧上限兼容；新客户端在大响应 413
+  // 或大上传时切到下列分片方法（单帧 ≤256KiB base64url，不影响 relay 上限）。
+  const streamSvc = new HttpStreamService(async (p, opts) => proxyToSelf(await web.ready(), p, opts));
+  web.registerRpc('http/stream-open', async (params) => {
+    const p = obj(params);
+    const kindRaw = typeof p.kind === 'string' ? p.kind : undefined;
+    const kind = kindRaw === 'read' || kindRaw === 'static' || kindRaw === 'write' ? kindRaw : undefined;
+    return streamSvc.open({ ...httpParams(p), ...(kind ? { kind } : {}) });
+  });
+  web.registerRpc('http/stream-chunk', (params) => {
+    const p = obj(params);
+    const streamId = reqStr(p, 'streamId');
+    const index = typeof p.index === 'number' && Number.isFinite(p.index) ? Math.floor(p.index) : -1;
+    return streamSvc.chunk(streamId, index);
+  });
+  web.registerRpc('http/stream-cancel', (params) => streamSvc.cancel(reqStr(obj(params), 'streamId')));
+  web.registerRpc('http/upload-open', (params) => {
+    const p = obj(params);
+    return streamSvc.uploadOpen({
+      method: typeof p.method === 'string' ? p.method : 'POST',
+      path: reqStr(p, 'path'),
+      contentType: typeof p.contentType === 'string' ? p.contentType : undefined,
+      size: typeof p.size === 'number' && Number.isFinite(p.size) ? Math.floor(p.size) : 0,
+    });
+  });
+  web.registerRpc('http/upload-chunk', (params) => {
+    const p = obj(params);
+    return streamSvc.uploadChunk(
+      reqStr(p, 'uploadId'),
+      typeof p.index === 'number' ? Math.floor(p.index) : -1,
+      typeof p.dataB64 === 'string' ? p.dataB64 : '',
+    );
+  });
+  web.registerRpc('http/upload-finish', (params) => streamSvc.uploadFinish(reqStr(obj(params), 'uploadId')));
+  web.registerRpc('http/upload-cancel', (params) => streamSvc.uploadCancel(reqStr(obj(params), 'uploadId')));
+
   // ---- 事件下行（会话流 → 远程设备）----
   // 订阅清单/过滤/整形与 ws-bridge 消费同一共享目录
   // （ac-wire-format createBridgeCatalog——域判定经注入，域词汇住各域）；
@@ -201,9 +254,27 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
   }) as never, { description: '远程原生通知：交互卡开启 → remote/notify' });
 
   // ---- 设备审计（S1 / cr-2150）：生命周期事件入账 ----
-  ctx.on('remote/device-paired', (device) => remote().audit(device.id, 'paired', true, 'lifecycle'));
+  ctx.on('remote/device-paired', (device) => {
+    remote().audit(device.id, 'paired', true, 'lifecycle');
+    // 新设备配对安全提醒（cr-2156）：通知其他在线设备（如非本人操作可立即吊销）
+    remote().sendNotifyExcept(device.id, {
+      title: '新设备已配对',
+      body: `设备「${device.name || device.id}」已接入核心端，如非本人操作请立即在设备页吊销`,
+      tag: `security:paired:${device.id}`,
+      kind: 'security',
+    });
+  });
   ctx.on('remote/device-revoked', (deviceId) => remote().audit(deviceId, 'revoked', true, 'lifecycle'));
-  ctx.on('remote/device-online', (deviceId) => remote().audit(deviceId, 'online', true, 'lifecycle'));
+  ctx.on('remote/device-online', (deviceId) => {
+    remote().audit(deviceId, 'online', true, 'lifecycle');
+    const dev = remote().listDevices().find((d) => d.id === deviceId);
+    remote().sendNotifyExcept(deviceId, {
+      title: '设备登录提醒',
+      body: `设备「${dev?.name || deviceId}」已上线`,
+      tag: `security:online:${deviceId}`,
+      kind: 'security',
+    });
+  });
   ctx.on('remote/device-offline', (deviceId, reason) =>
     remote().audit(deviceId, 'offline', true, 'lifecycle', undefined, undefined, reason ? 'disconnected' : undefined));
 }

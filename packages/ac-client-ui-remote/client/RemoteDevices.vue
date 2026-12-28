@@ -31,6 +31,8 @@ interface PairingState {
 
 interface DeviceStatus extends DeviceRow {
   session: 'online' | 'waiting' | null;
+  /** 30 天未活跃复审标记（cr-2156） */
+  inactive?: boolean;
 }
 
 const devices = ref<DeviceStatus[]>([]);
@@ -276,6 +278,7 @@ onUnmounted(() => {
             {{ d.name }}
             <span v-if="d.session === 'online'" class="ui-badge ok">在线</span>
             <span v-else-if="d.session === 'waiting'" class="ui-badge dim">等待上线</span>
+            <span v-if="d.inactive" class="ui-badge dim" title="超过 30 天未活跃，建议复核并吊销不再使用的设备">30 天未活跃</span>
             <span v-for="s in d.scopes" :key="s" class="ui-badge dim">{{ s }}</span>
           </div>
           <div class="dev-meta">配对于 {{ fmtTime(d.pairedAt) }} · 最后活跃 {{ fmtTime(d.lastSeenAt) }}</div>
