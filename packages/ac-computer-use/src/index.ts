@@ -13,7 +13,8 @@
 //     预检急停（光标甩角落 / 检测到用户移动鼠标即中止，见 host.ts）
 //   · Windows 无障碍动作族 ui_read / ui_invoke / ui_set_value / ui_expand
 //     （UIA 常驻 PowerShell 宿主 uia.ts ⇄ uia-host.ps1）：免坐标按名操作、
-//     文本化读取；坐标折算到截图坐标系（uia-actions.ts 单源），与 computer
+//     文本化读取；坐标折算到截图坐标系（frame.ts 单源，cr-2143：执行器 DPI 感知，
+//     physical / input / image 三系显式换算），与 computer
 //     的点动作互通。仅 win32 注册
 //   · computer 顶层 description 参数（一句话意图——与 pwsh / run_code 的
 //     description 同语义，前端工具卡 Label 意图优先）；buildCommand 白名单
@@ -29,7 +30,7 @@ import type {} from 'ac-agent-loop';
 import type { ExtensionMeta } from 'ac-extension-core';
 import {
   COMPUTER_ACTIONS, READ_ACTIONS, MAX_SCROLL_CLICKS, MAX_WAIT_MS, MAX_HOLD_MS,
-  buildCommand, autoScreenshotOf, type Size,
+  buildCommand, autoScreenshotOf,
 } from './actions.ts';
 import { RobotExecutor } from './executor.ts';
 import { UiaClient, UIA_UNSUPPORTED } from './uia.ts';
@@ -37,8 +38,10 @@ import {
   UIA_READ_DEFAULT_MAX_NODES, UIA_READ_MAX_NODES, UIA_READ_MAX_DEPTH, UIA_MAX_VALUE_CHARS,
   normalizeReadArgs, normalizeFindArgs, normalizeSetValueArgs, normalizeExpandArgs,
   formatReadResult, formatTarget,
-  type CoordinateFrame, type UiaReadResult, type UiaNode, type Rect,
+  type UiaReadResult, type UiaNode,
 } from './uia-actions.ts';
+import { makeFrame, isDegraded, inputToImage, type Frame, type Point, type Size } from './frame.ts';
+import { DEFAULT_IMAGE_BUDGET, imageExt, imageMime, type ImageBudget } from './image.ts';
 
 export interface ComputerRowOptions {
   /** robotjs 宿主脚本路径（测试注入假宿主）；缺省 ./host.ts */
@@ -47,9 +50,14 @@ export interface ComputerRowOptions {
   uiaHostScript?: string;
   /** 平台覆盖（测试注入；缺省 process.platform——ui_* 仅 win32 注册） */
   platform?: string;
-  /** 注入截图的像素上限（超出按比例缩小；缺省 1920×1080——模型视觉面与 token 成本的折中） */
+  /** 注入截图的像素上限（超出按比例缩小；缺省 1600×900——cr-2143 实测 glm-5.4 图片 token ≈ 像素/784：
+   *  1600×900 ≈ 1.8k token/张且盲测小字可辨，1280×720 起出错字） */
   maxImageWidth?: number;
   maxImageHeight?: number;
+  /** 截图编码格式（缺省 jpeg：token 只看像素、与格式无关，而缩放后的 PNG 字节膨胀 2-3×；png 无损可选） */
+  imageFormat?: 'png' | 'jpeg';
+  /** JPEG 质量 1-100（缺省 75） */
+  imageQuality?: number;
   /** 执行器单次调用超时毫秒（缺省 30000） */
   callTimeoutMs?: number;
 }
@@ -70,7 +78,11 @@ export const inject = ['tools', 'agentLoop'];
 interface ShotInfo {
   width: number;
   height: number;
+  /** 物理屏幕尺寸 */
   screen: Size;
+  /** 截图覆盖的物理区域尺寸（执行器非 DPI 感知时 < screen） */
+  crop: Size;
+  cropped: boolean;
   file: string;
   bytes: number;
 }
@@ -84,8 +96,12 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
   ctx.fiber.effect(() => () => executor.dispose(), 'computer.executor');
   const uia = new UiaClient({ hostScript: options.uiaHostScript, platform, logger: ctx.logger });
   ctx.fiber.effect(() => () => uia.dispose(), 'computer.uia');
-  const maxWidth = options.maxImageWidth ?? 1920;
-  const maxHeight = options.maxImageHeight ?? 1080;
+  const budget: ImageBudget = {
+    maxWidth: options.maxImageWidth ?? DEFAULT_IMAGE_BUDGET.maxWidth,
+    maxHeight: options.maxImageHeight ?? DEFAULT_IMAGE_BUDGET.maxHeight,
+    format: options.imageFormat ?? DEFAULT_IMAGE_BUDGET.format,
+    quality: options.imageQuality ?? DEFAULT_IMAGE_BUDGET.quality,
+  };
   /** 最近一次注入截图的尺寸 = 模型坐标系（未截过屏时按屏幕尺寸 1:1） */
   let imageSize: Size | undefined;
   let seq = 0;
@@ -134,28 +150,49 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
       handle,
       {
         role: 'user',
-        content: '电脑截图已注入（computer ' + reason + ' 回执）：画面 ' + shot.width + '×' + shot.height + ' 像素，坐标以截图像素为准（原点左上角）。',
-        attachments: [{ kind: 'image', ref: shot.file, mime: 'image/png', filename }],
+        content: '电脑截图已注入（computer ' + reason + ' 回执）：画面 ' + shot.width + '×' + shot.height + ' 像素，坐标以截图像素为准（原点左上角）。'
+          + (shot.cropped ? '注意：执行器非 DPI 感知，画面只覆盖屏幕左上角（物理 ' + shot.crop.width + '×' + shot.crop.height + ' / 全屏 ' + shot.screen.width + '×' + shot.screen.height + '），右下部分不在画面里；按截图坐标点击仍会落到正确位置。' : ''),
+        attachments: [{ kind: 'image', ref: shot.file, mime: imageMime(budget.format), filename }],
       },
       { injectSource: 'image', label: '已注入电脑截图 ' + filename },
     );
     if (!ok) throw new Error('截图注入失败（run 已收束）');
   };
 
-  /** robotjs 屏幕尺寸（虚拟化像素；缓存——同进程内不变） */
-  let robotScreen: Size | undefined;
-  const screenOf = async (): Promise<Size> => {
-    if (robotScreen === undefined) robotScreen = await executor.call({ action: 'screen' }) as unknown as Size;
-    return robotScreen;
+  /** 坐标系单源（frame.ts）：input = robotjs 屏幕尺寸（缓存）；physical = DPI 感知执行器的 input，
+   *  非感知时 win32 取 UIA 根元素矩形（独立于虚拟化；其余平台无从得知 → 视同 input）；
+   *  image = 最近一次注入截图（未截过屏 = input 尺寸） */
+  let inputScreen: Size | undefined;
+  let physicalScreen: Size | undefined;
+  const inputOf = async (): Promise<Size> => {
+    if (inputScreen === undefined) inputScreen = await executor.call({ action: 'screen' }) as unknown as Size;
+    return inputScreen;
   };
+  const physicalOf = async (): Promise<Size> => {
+    if (physicalScreen !== undefined) return physicalScreen;
+    const input = await inputOf();
+    if (platform === 'win32' && executor.info?.dpiAware !== true) {
+      const d = await uia.call({ action: 'dpi' });
+      physicalScreen = { width: Number(d.width), height: Number(d.height) };
+    } else {
+      physicalScreen = input;
+    }
+    return physicalScreen;
+  };
+  const frameOf = async (): Promise<Frame> =>
+    makeFrame({ physical: await physicalOf(), input: await inputOf(), image: imageSize ?? undefined });
 
   /** 截屏 + 注入；更新模型坐标系（computer / ui_* 共用） */
   const takeShot = async (call: ToolCall, reason: string): Promise<ShotInfo> => {
-    const screen = await screenOf();
-    const file = path.join(shotDir(call), 'computer-' + Date.now().toString(36) + '-' + (seq++).toString(36) + '.png');
-    const shot = await executor.call(buildCommand('screenshot', {}, imageSize ?? screen, screen, file, maxWidth, maxHeight));
+    const file = path.join(shotDir(call), 'computer-' + Date.now().toString(36) + '-' + (seq++).toString(36) + '.' + imageExt(budget.format));
+    const shot = await executor.call(buildCommand('screenshot', {}, await frameOf(), file, budget));
     imageSize = { width: Number(shot.width), height: Number(shot.height) };
-    const info: ShotInfo = { width: imageSize.width, height: imageSize.height, screen: shot.screen as Size, file: String(shot.file), bytes: Number(shot.bytes) };
+    const frame = await frameOf();
+    const info: ShotInfo = {
+      width: imageSize.width, height: imageSize.height, screen: frame.physical,
+      crop: { width: frame.crop.w, height: frame.crop.h }, cropped: isDegraded(frame),
+      file: String(shot.file), bytes: Number(shot.bytes),
+    };
     injectShot(call, info, reason);
     return info;
   };
@@ -196,19 +233,25 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
         if (!(COMPUTER_ACTIONS as readonly string[]).includes(action)) {
           return { ok: false, error: '未知 action "' + action + '"（可用：' + COMPUTER_ACTIONS.join(' / ') + '）' };
         }
-        const screen = await screenOf();
+        const frame = await frameOf();
         if (action === 'screenshot') {
           return { ok: true, output: { action, ...(await takeShot(call, 'screenshot')), injected: true } };
         }
         if (action === 'cursor_position') {
           const r = await executor.call({ action });
-          return { ok: true, output: { action, x: r.x, y: r.y, screen } };
+          const p = inputToImage({ x: Number(r.x), y: Number(r.y) }, frame);
+          return { ok: true, output: { action, x: p.x, y: p.y, screen: frame.physical } };
         }
-        const cmd = buildCommand(action, args, imageSize ?? screen, screen, '', maxWidth, maxHeight);
+        const cmd = buildCommand(action, args, frame, '', budget);
         // 自身耗时的动作按量放大超时：键入（约 12ms/字符 + 重复分段停顿）/ wait / hold_key
         const ownMs = (cmd.text?.length ?? 0) * 40 + (cmd.ms ?? 0);
         const res = await executor.call(cmd, 30_000 + ownMs);
-        const output: Record<string, unknown> = { action, ...(cmd.point !== undefined ? { point: cmd.point } : {}), ...res, screen };
+        // 执行器回的光标位置是输入坐标——折算到截图坐标再给模型（模型只见 image 系）
+        const { mouse, ...rest } = res;
+        const mouseImage = typeof mouse === 'object' && mouse !== null ? inputToImage({ x: Number((mouse as Point).x), y: Number((mouse as Point).y) }, frame) : undefined;
+        const output: Record<string, unknown> = {
+          action, ...(cmd.point !== undefined ? { point: cmd.point } : {}), ...rest, ...(mouseImage ? { mouse: mouseImage } : {}), screen: frame.physical,
+        };
         if (autoScreenshotOf(args, action)) {
           try {
             output.screenshot = await takeShot(call, action);
@@ -223,17 +266,8 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
     },
   });
 
-  // ---- Windows 无障碍动作族（仅 win32 注册；坐标折算单源 uia-actions.ts）----
+  // ---- Windows 无障碍动作族（仅 win32 注册；坐标折算单源 frame.ts）----
   if (platform === 'win32') {
-    /** 坐标系：物理屏幕（UIA dpi，缓存）× 截图（imageSize ?? robotjs 虚拟化屏幕） */
-    let physical: Size | undefined;
-    const frameOf = async (): Promise<CoordinateFrame> => {
-      if (physical === undefined) {
-        const d = await uia.call({ action: 'dpi' });
-        physical = { width: Number(d.width), height: Number(d.height) };
-      }
-      return { physical, image: imageSize ?? (await screenOf()) };
-    };
     const fail = (err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) });
 
     ctx.tools.register({

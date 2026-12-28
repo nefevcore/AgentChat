@@ -15,29 +15,30 @@ import * as loopRow from 'ac-agent-loop';
 import * as computerRow from '../src/index.ts';
 import { UiaClient, UIA_UNSUPPORTED } from '../src/uia.ts';
 import {
-  toImageRect, centerOf, formatNode, formatReadResult, formatTarget,
+  formatNode, formatReadResult, formatTarget,
   normalizeReadArgs, normalizeFindArgs, normalizeSetValueArgs, normalizeExpandArgs, UiaError,
-  type CoordinateFrame, type UiaReadResult, type UiaNode,
+  type UiaReadResult, type UiaNode,
 } from '../src/uia-actions.ts';
+import { physicalToImageRect, centerOf, makeFrame } from '../src/frame.ts';
 
 const FAKE_UIA = path.resolve(import.meta.dirname, 'support/fake-uia-host.mjs');
 const FAKE_ROBOT = path.resolve(import.meta.dirname, 'support/fake-host.mjs');
 
 describe('uia-actions：坐标折算（物理 → 截图）', () => {
-  const frame: CoordinateFrame = { physical: { width: 2560, height: 1440 }, image: { width: 1707, height: 960 } };
+  const frame = makeFrame({ physical: { width: 2560, height: 1440 }, input: { width: 2560, height: 1440 }, image: { width: 1707, height: 960 } });
   it('按轴比例四舍五入；空矩形原样 null；中心点', () => {
-    const r = toImageRect({ x: 2560, y: 1440, w: 2560, h: 1440 }, frame)!;
+    const r = physicalToImageRect({ x: 2560, y: 1440, w: 2560, h: 1440 }, frame)!;
     expect(r.x).toBe(1707);
     expect(r.y).toBe(960);
     expect(r.w).toBe(1707);
     expect(r.h).toBe(960);
-    expect(toImageRect({ x: 1280, y: 720, w: 256, h: 144 }, frame)).toEqual({ x: 854, y: 480, w: 171, h: 96 });
-    expect(toImageRect(null, frame)).toBeNull();
+    expect(physicalToImageRect({ x: 1280, y: 720, w: 256, h: 144 }, frame)).toEqual({ x: 854, y: 480, w: 171, h: 96 });
+    expect(physicalToImageRect(null, frame)).toBeNull();
     expect(centerOf({ x: 100, y: 200, w: 80, h: 40 })).toEqual({ x: 140, y: 220 });
   });
   it('截图被缩到 1000×500 时同样按比例（与 left_click coordinate 互通）', () => {
-    const f2: CoordinateFrame = { physical: { width: 2560, height: 1440 }, image: { width: 1000, height: 500 } };
-    expect(toImageRect({ x: 2560, y: 1440, w: 1280, h: 720 }, f2)).toEqual({ x: 1000, y: 500, w: 500, h: 250 });
+    const f2 = makeFrame({ physical: { width: 2560, height: 1440 }, input: { width: 2560, height: 1440 }, image: { width: 1000, height: 500 } });
+    expect(physicalToImageRect({ x: 2560, y: 1440, w: 1280, h: 720 }, f2)).toEqual({ x: 1000, y: 500, w: 500, h: 250 });
   });
 });
 
@@ -70,7 +71,7 @@ describe('uia-actions：参数校验', () => {
 });
 
 describe('uia-actions：格式化', () => {
-  const frame: CoordinateFrame = { physical: { width: 2000, height: 1000 }, image: { width: 2000, height: 1000 } };
+  const frame = makeFrame({ physical: { width: 2000, height: 1000 }, input: { width: 2000, height: 1000 }, image: { width: 2000, height: 1000 } });
   it('节点行：序号 / 类型 / 名 / auto / 矩形 / 状态 / 动作提示', () => {
     const n: UiaNode = { i: 1, type: 'Button', name: '确定', rect: { x: 100, y: 100, w: 80, h: 40 }, off: false, en: true, auto: 'btn_ok', patterns: ['Invoke', 'ScrollItem'] };
     const s = formatNode(n, frame, 3);

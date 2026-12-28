@@ -92,11 +92,13 @@ describe('computer 工具行', () => {
     const { ctx, root, injected } = await boot();
     const r = await exec(ctx, { action: 'screenshot' });
     expect(r.ok).toBe(true);
-    expect(r.output).toMatchObject({ action: 'screenshot', width: 1000, height: 500, screen: { width: 2000, height: 1000 }, injected: true });
+    // cr-2143：screen = 物理屏幕（假宿主 DPI 感知 → = input）；crop = 截图覆盖的物理区域 = 全屏；未裁切
+    expect(r.output).toMatchObject({ action: 'screenshot', width: 1000, height: 500, screen: { width: 2000, height: 1000 }, crop: { width: 2000, height: 1000 }, cropped: false, injected: true });
     expect(injected).toHaveLength(1);
     const att = injected[0]!.message.attachments![0] as { kind: string; mime: string; ref: string; filename: string };
     expect(att.kind).toBe('image');
-    expect(att.mime).toBe('image/png');
+    expect(att.mime).toBe('image/jpeg');
+    expect(att.ref.endsWith('.jpg')).toBe(true);
     expect(att.ref.startsWith(path.join(root, 'files', 'a1', '_tmp', 'computer-'))).toBe(true);
     expect(fs.existsSync(att.ref)).toBe(true);
     expect(injected[0]!.meta).toMatchObject({ injectSource: 'image' });

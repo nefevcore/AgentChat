@@ -18,7 +18,8 @@ if (process.env.FAKE_HOST_MODE === 'unavailable') {
   process.send({ type: 'hello', ok: false, error: '桌面执行器不可用（win32/x64）：@jitsi/robotjs 加载失败——模拟' });
   process.exit(2);
 }
-process.send({ type: 'hello', ok: true, platform: process.platform, screen: SCREEN });
+// cr-2143：假宿主视为 DPI 感知（input = physical），回执形状与 host.ts 一致
+process.send({ type: 'hello', ok: true, platform: process.platform, screen: SCREEN, dpiAware: true, dpiAwareness: 'fake' });
 
 process.on('message', (msg) => {
   const { id, params } = msg;
@@ -36,7 +37,7 @@ process.on('message', (msg) => {
     case 'screenshot':
       fs.mkdirSync(path.dirname(params.file), { recursive: true });
       fs.writeFileSync(params.file, PNG_1x1);
-      reply({ ...IMAGE, screen: SCREEN, file: params.file, bytes: PNG_1x1.length });
+      reply({ ...IMAGE, screen: SCREEN, file: params.file, bytes: PNG_1x1.length, format: params.format === 'jpeg' ? 'jpeg' : 'png' });
       return;
     default:
       reply({ echo: params, mouse: params.point ?? { x: 0, y: 0 } });

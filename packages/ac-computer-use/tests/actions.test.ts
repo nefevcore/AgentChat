@@ -4,11 +4,14 @@
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import {
-  parseKeyCombo, parsePoint, toScreenPoint, parseScroll, parseDurationMs, buildCommand, autoScreenshotOf, ActionError,
+  parseKeyCombo, parsePoint, parseScroll, parseDurationMs, buildCommand, autoScreenshotOf, ActionError,
 } from '../src/actions.ts';
+import { makeFrame, type Frame } from '../src/frame.ts';
+import type { ImageBudget } from '../src/image.ts';
 
-const IMAGE = { width: 1000, height: 500 };
-const SCREEN = { width: 2000, height: 1000 };
+/** DPI 感知执行器（input = physical）2000×1000，截图缩到 1000×500 */
+const FRAME: Frame = makeFrame({ physical: { width: 2000, height: 1000 }, input: { width: 2000, height: 1000 }, image: { width: 1000, height: 500 } });
+const BUDGET: ImageBudget = { maxWidth: 1920, maxHeight: 1080, format: 'png', quality: 75 };
 
 describe('parseKeyCombo（xdotool 风格 → robotjs 键名）', () => {
   it('常见组合', () => {
@@ -33,7 +36,7 @@ describe('parseKeyCombo（xdotool 风格 → robotjs 键名）', () => {
   });
 });
 
-describe('parsePoint / toScreenPoint', () => {
+describe('parsePoint / 点动作坐标边界', () => {
   it('接受 [x,y] / {x,y} / "x,y"，缺席 → undefined', () => {
     expect(parsePoint([10, 20.6], 'coordinate')).toEqual({ x: 10, y: 21 });
     expect(parsePoint({ x: '1', y: 2 }, 'coordinate')).toEqual({ x: 1, y: 2 });
@@ -46,14 +49,10 @@ describe('parsePoint / toScreenPoint', () => {
     expect(() => parsePoint('abc', 'coordinate')).toThrow(ActionError);
     expect(() => parsePoint('nope', 'start_coordinate')).toThrow(/start_coordinate/);
   });
-  it('截图像素 → 屏幕：按轴比例换算；越界先拒；换算后夹在屏内', () => {
-    expect(toScreenPoint({ x: 100, y: 200 }, IMAGE, SCREEN)).toEqual({ x: 200, y: 400 });
-    expect(toScreenPoint({ x: 50, y: 50 }, SCREEN, SCREEN)).toEqual({ x: 50, y: 50 });
-    expect(toScreenPoint({ x: 999, y: 499 }, IMAGE, { width: 1500, height: 750 })).toEqual({ x: 1499, y: 749 });
-    // 四舍五入越出屏宽时夹回最后一个像素
-    expect(toScreenPoint({ x: 999, y: 0 }, IMAGE, { width: 1001, height: 500 })).toEqual({ x: 1000, y: 0 });
-    expect(() => toScreenPoint({ x: 1000, y: 0 }, IMAGE, SCREEN)).toThrow(/超出截图像素范围 1000×500/);
-    expect(() => toScreenPoint({ x: -1, y: 0 }, IMAGE, SCREEN)).toThrow(ActionError);
+  it('越界先拒（换算细节见 frame.test）', () => {
+    expect(() => buildCommand('left_click', { coordinate: [1000, 0] }, FRAME, '', BUDGET)).toThrow(/超出截图像素范围 1000×500/);
+    expect(() => buildCommand('left_click', { coordinate: [-1, 0] }, FRAME, '', BUDGET)).toThrow(ActionError);
+    expect(buildCommand('left_click', { coordinate: [999, 499] }, FRAME, '', BUDGET).point).toEqual({ x: 1998, y: 998 });
   });
 });
 
@@ -74,32 +73,32 @@ describe('parseScroll / parseDurationMs', () => {
 
 describe('buildCommand（模型参数 → 执行器命令）', () => {
   it('screenshot：文件 + 上限', () => {
-    expect(buildCommand('screenshot', {}, IMAGE, SCREEN, '/tmp/a.png', 1920, 1080)).toEqual({
-      action: 'screenshot', file: '/tmp/a.png', maxWidth: 1920, maxHeight: 1080,
+    expect(buildCommand('screenshot', {}, FRAME, '/tmp/a.png', BUDGET)).toEqual({
+      action: 'screenshot', file: '/tmp/a.png', maxWidth: 1920, maxHeight: 1080, format: 'png', quality: 75,
     });
   });
   it('点动作：坐标换算 + 鼠标键 / 次数', () => {
-    expect(buildCommand('left_click', { coordinate: [100, 200] }, IMAGE, SCREEN, '', 1920, 1080)).toEqual({
+    expect(buildCommand('left_click', { coordinate: [100, 200] }, FRAME, '', BUDGET)).toEqual({
       action: 'left_click', point: { x: 200, y: 400 }, button: 'left', clicks: 1,
     });
-    expect(buildCommand('triple_click', { coordinate: [10, 10] }, IMAGE, SCREEN, '', 1, 1)).toMatchObject({ button: 'left', clicks: 3 });
-    expect(buildCommand('right_click', {}, IMAGE, SCREEN, '', 1, 1)).toEqual({ action: 'right_click', button: 'right', clicks: 1 });
-    expect(() => buildCommand('mouse_move', {}, IMAGE, SCREEN, '', 1, 1)).toThrow(/mouse_move 需要 coordinate/);
+    expect(buildCommand('triple_click', { coordinate: [10, 10] }, FRAME, '', BUDGET)).toMatchObject({ button: 'left', clicks: 3 });
+    expect(buildCommand('right_click', {}, FRAME, '', BUDGET)).toEqual({ action: 'right_click', button: 'right', clicks: 1 });
+    expect(() => buildCommand('mouse_move', {}, FRAME, '', BUDGET)).toThrow(/mouse_move 需要 coordinate/);
   });
   it('left_click_drag：起点 + 终点都换算；缺一即拒', () => {
-    expect(buildCommand('left_click_drag', { start_coordinate: [0, 0], coordinate: [500, 250] }, IMAGE, SCREEN, '', 1, 1))
+    expect(buildCommand('left_click_drag', { start_coordinate: [0, 0], coordinate: [500, 250] }, FRAME, '', BUDGET))
       .toMatchObject({ from: { x: 0, y: 0 }, point: { x: 1000, y: 500 } });
-    expect(() => buildCommand('left_click_drag', { coordinate: [1, 1] }, IMAGE, SCREEN, '', 1, 1)).toThrow(/start_coordinate/);
+    expect(() => buildCommand('left_click_drag', { coordinate: [1, 1] }, FRAME, '', BUDGET)).toThrow(/start_coordinate/);
   });
   it('scroll / key / hold_key / type / wait', () => {
-    expect(buildCommand('scroll', { coordinate: [10, 10], scroll_direction: 'up', scroll_amount: 2 }, IMAGE, SCREEN, '', 1, 1))
+    expect(buildCommand('scroll', { coordinate: [10, 10], scroll_direction: 'up', scroll_amount: 2 }, FRAME, '', BUDGET))
       .toMatchObject({ point: { x: 20, y: 20 }, dx: 0, dy: -1, amount: 2 });
-    expect(buildCommand('key', { text: 'ctrl+s' }, IMAGE, SCREEN, '', 1, 1)).toEqual({ action: 'key', combo: { key: 's', modifiers: ['control'] } });
-    expect(buildCommand('hold_key', { text: 'shift', duration: 0.5 }, IMAGE, SCREEN, '', 1, 1)).toEqual({ action: 'hold_key', combo: { key: 'shift', modifiers: [] }, ms: 500 });
-    expect(buildCommand('type', { text: '你好\n第二行' }, IMAGE, SCREEN, '', 1, 1)).toEqual({ action: 'type', text: '你好\n第二行' });
-    expect(buildCommand('wait', { duration: 3 }, IMAGE, SCREEN, '', 1, 1)).toEqual({ action: 'wait', ms: 3000 });
-    expect(() => buildCommand('type', { text: 'x'.repeat(10_001) }, IMAGE, SCREEN, '', 1, 1)).toThrow(/过长/);
-    expect(() => buildCommand('key', {}, IMAGE, SCREEN, '', 1, 1)).toThrow(/key 动作需要 text/);
+    expect(buildCommand('key', { text: 'ctrl+s' }, FRAME, '', BUDGET)).toEqual({ action: 'key', combo: { key: 's', modifiers: ['control'] } });
+    expect(buildCommand('hold_key', { text: 'shift', duration: 0.5 }, FRAME, '', BUDGET)).toEqual({ action: 'hold_key', combo: { key: 'shift', modifiers: [] }, ms: 500 });
+    expect(buildCommand('type', { text: '你好\n第二行' }, FRAME, '', BUDGET)).toEqual({ action: 'type', text: '你好\n第二行' });
+    expect(buildCommand('wait', { duration: 3 }, FRAME, '', BUDGET)).toEqual({ action: 'wait', ms: 3000 });
+    expect(() => buildCommand('type', { text: 'x'.repeat(10_001) }, FRAME, '', BUDGET)).toThrow(/过长/);
+    expect(() => buildCommand('key', {}, FRAME, '', BUDGET)).toThrow(/key 动作需要 text/);
   });
 });
 

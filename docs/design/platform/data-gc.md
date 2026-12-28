@@ -19,7 +19,7 @@
 |---|---|---|---|
 | 用户上传 | `files/<bucket>/_tmp/<sha1-12><ext>` | user / agent 域发言行 `attachments[].ref` | ac-host-rows `saveWorkspaceUpload` |
 | read_image 快照 | 同上（bucket = 执行 Agent） | inject 行（injectSource:image） | ac-fs-tools `snapshotImage`（cr-2121） |
-| computer 截图 | 同上（唯一命名 `computer-<ts>-<seq>.png`） | inject 行 | ac-computer-use |
+| computer 截图 | 同上（唯一命名 `computer-<ts>-<seq>.jpg`，png 预算下为 .png——cr-2143） | inject 行 | ac-computer-use |
 | 入站图快照 | 同上（bucket = 判定者 Agent，无身份 → shared） | 投递信封 payload.attachments → 账本行 | ac-inbound-row `saveImage`（cr-2123） |
 | 旧入站图（存量） | `exports/inbound/<channel>/<openid>/<msgId>/<n>.<ext>` | 同上 | cr-2123 前的 ac-inbound-row |
 

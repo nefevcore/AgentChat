@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { inflateSync } from 'node:zlib';
 import { imageDimensionsOf } from 'ac-image-size';
-import { encodePng, downscaleBgra } from '../src/image.ts';
+import { encodePng, downscaleBgra, fitToBudget, encodeJpeg, imageExt, imageMime, DEFAULT_IMAGE_BUDGET } from '../src/image.ts';
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -77,5 +77,31 @@ describe('downscaleBgra', () => {
     const r = downscaleBgra(bgra2x2(), 2, 2, 12, 4096, 4096);
     expect(r.width).toBe(2);
     expect(r.height).toBe(2);
+  });
+});
+
+describe('图片预算（cr-2143）', () => {
+  it('fitToBudget：按较长轴比例缩、不放大、至少 1×1', () => {
+    expect(fitToBudget(2560, 1440, 1600, 900)).toEqual({ width: 1600, height: 900 });
+    expect(fitToBudget(2560, 1440, 1920, 1080)).toEqual({ width: 1920, height: 1080 });
+    expect(fitToBudget(1707, 960, 1600, 900)).toEqual({ width: 1600, height: 900 });
+    expect(fitToBudget(800, 600, 1600, 900)).toEqual({ width: 800, height: 600 });
+    expect(fitToBudget(1, 4000, 1600, 900)).toEqual({ width: 1, height: 900 });
+  });
+  it('缺省预算 1600×900 / jpeg / q75；扩展名与 MIME 对应', () => {
+    expect(DEFAULT_IMAGE_BUDGET).toEqual({ maxWidth: 1600, maxHeight: 900, format: 'jpeg', quality: 75 });
+    expect(imageExt('jpeg')).toBe('jpg');
+    expect(imageExt('png')).toBe('png');
+    expect(imageMime('jpeg')).toBe('image/jpeg');
+    expect(imageMime('png')).toBe('image/png');
+  });
+  it('encodeJpeg：合法 JPEG（SOI / EOI、尺寸可解析）', () => {
+    const raster = downscaleBgra(Buffer.alloc(64 * 32 * 4, 7), 64, 32, 64 * 4, 1600, 900);
+    const jpg = encodeJpeg(raster, 75);
+    expect(jpg[0]).toBe(0xff);
+    expect(jpg[1]).toBe(0xd8);
+    expect(jpg[jpg.length - 2]).toBe(0xff);
+    expect(jpg[jpg.length - 1]).toBe(0xd9);
+    expect(imageDimensionsOf(jpg)).toEqual({ width: 64, height: 32 });
   });
 });

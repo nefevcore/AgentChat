@@ -1,16 +1,14 @@
 // ============================================================
 // ac-computer-use/src/uia-actions.ts —— ui_* 动作的纯函数层（参数校验 / 坐标折算 / 输出格式化）
 //
-// UIA BoundingRectangle 是物理像素（2560×1440），screenshot 经 robotjs 非 DPI
-// 感知进程是虚拟化像素（1707×960）——两套坐标差一个缩放比。本模块是折算
-// 单源：所有回给模型的矩形都折算到「截图坐标系」，与 left_click coordinate
-// 完全互通（ui_read 看到的点可直接喂给 left_click）。
+// UIA BoundingRectangle 是物理像素；折算到截图坐标系归 frame.ts（坐标系单源，
+// cr-2143）：所有回给模型的矩形都与 left_click coordinate 互通。
 // ============================================================
-import type { Size } from './actions.ts';
+import { physicalToImageRect, centerOf, type Frame, type Rect } from './frame.ts';
 
 export class UiaError extends Error {}
 
-export interface Rect { x: number; y: number; w: number; h: number }
+export type { Rect } from './frame.ts';
 
 /** 宿主 read 返回的单节点（与 uia-host.ps1 Describe 同形） */
 export interface UiaNode {
@@ -37,32 +35,6 @@ export interface UiaReadResult {
   total: number;
   truncated: boolean;
   elapsedMs: number;
-}
-
-/** 坐标系换算参数：物理屏幕（UIA / dpi）与截图（模型坐标系） */
-export interface CoordinateFrame {
-  /** 物理屏幕尺寸（dpi 动作） */
-  physical: Size;
-  /** 截图尺寸（最近一次注入截图；未截过屏 = robotjs 虚拟化屏幕尺寸） */
-  image: Size;
-}
-
-/** 物理矩形 → 截图坐标（按轴比例；空矩形原样 null；不裁剪——离屏部分留给模型判断） */
-export function toImageRect(r: Rect | null, frame: CoordinateFrame): Rect | null {
-  if (r === null) return null;
-  const sx = frame.image.width / frame.physical.width;
-  const sy = frame.image.height / frame.physical.height;
-  return {
-    x: Math.round(r.x * sx),
-    y: Math.round(r.y * sy),
-    w: Math.max(1, Math.round(r.w * sx)),
-    h: Math.max(1, Math.round(r.h * sy)),
-  };
-}
-
-/** 矩形中心点（截图坐标）——点动作的目标 */
-export function centerOf(r: Rect): { x: number; y: number } {
-  return { x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) };
 }
 
 export const UIA_READ_DEFAULT_MAX_NODES = 200;
@@ -147,8 +119,8 @@ const ACTION_HINT: Readonly<Record<string, string>> = {
 };
 
 /** 单节点 → 模型可读一行（截图坐标矩形 + 可用动作提示） */
-export function formatNode(n: UiaNode, frame: CoordinateFrame, idx: number): string {
-  const r = toImageRect(n.rect, frame);
+export function formatNode(n: UiaNode, frame: Frame, idx: number): string {
+  const r = physicalToImageRect(n.rect, frame);
   const rect = r === null ? '-' : '(' + r.x + ',' + r.y + ' ' + r.w + '×' + r.h + ')';
   const hints = [...new Set(n.patterns.filter((p) => ACTION_HINT[p]).map((p) => ACTION_HINT[p]!))];
   const parts = [String(idx).padStart(2, ' '), n.type, JSON.stringify(n.name)];
@@ -161,10 +133,10 @@ export function formatNode(n: UiaNode, frame: CoordinateFrame, idx: number): str
 }
 
 /** read 结果 → 模型可读文本（头行 + 节点行；坐标全部为截图坐标系） */
-export function formatReadResult(res: UiaReadResult, frame: CoordinateFrame): string {
+export function formatReadResult(res: UiaReadResult, frame: Frame): string {
   const head = [
     'window: ' + JSON.stringify(res.window.name) + ' [class=' + res.window.class + ' hwnd=' + res.window.hwnd + ']',
-    'rect(image): ' + (toImageRect(res.window.rect, frame) === null ? '-' : JSON.stringify(toImageRect(res.window.rect, frame))),
+    'rect(image): ' + (physicalToImageRect(res.window.rect, frame) === null ? '-' : JSON.stringify(physicalToImageRect(res.window.rect, frame))),
     'nodes: ' + res.nodes.length + (res.truncated ? ' (truncated from ' + res.total + ' visited — narrow with types / maxDepth / maxNodes)' : '') + ' · ' + res.elapsedMs + 'ms',
     'coords: 截图像素坐标系，可直接用于 left_click coordinate / scroll',
   ].join('\n');
@@ -173,10 +145,10 @@ export function formatReadResult(res: UiaReadResult, frame: CoordinateFrame): st
 }
 
 /** 回执里带的 target 节点 → 精简描述（name / type / 截图坐标中心点） */
-export function formatTarget(t: unknown, frame: CoordinateFrame): Record<string, unknown> {
+export function formatTarget(t: unknown, frame: Frame): Record<string, unknown> {
   const n = t as Partial<UiaNode> | undefined;
   if (!n || typeof n !== 'object') return {};
-  const r = typeof n.rect === 'object' && n.rect !== null ? toImageRect(n.rect as Rect, frame) : null;
+  const r = typeof n.rect === 'object' && n.rect !== null ? physicalToImageRect(n.rect as Rect, frame) : null;
   return {
     type: n.type,
     name: n.name,

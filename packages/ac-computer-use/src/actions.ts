@@ -7,9 +7,11 @@
 // left_mouse_up / scroll / key / hold_key / type / wait）——GUI 微调模型
 // （Claude computer-use / UI-TARS 系）原样可发。按键用 xdotool 风格组合
 // （ctrl+s / alt+Tab / Return / super），在此归一为执行器键名。坐标以截图
-// 像素为模型坐标系，按轴独立比例换算到屏幕（截图被缩小时非恒等），边界
-// 校验先于换算。
+// 像素为模型坐标系，经 frame.ts 换算到执行器输入坐标（截图被缩小时非恒等；
+// 执行器非 DPI 感知时再按比例虚拟化），边界校验先于换算。
 // ============================================================
+import { imageToInput, type Frame, type Point } from './frame.ts';
+import type { ImageBudget } from './image.ts';
 
 export const COMPUTER_ACTIONS = [
   'screenshot', 'cursor_position', 'mouse_move',
@@ -45,8 +47,7 @@ const POINT_ACTIONS: ReadonlySet<string> = new Set([
   'left_mouse_down', 'left_mouse_up', 'scroll',
 ]);
 
-export interface Point { x: number; y: number }
-export interface Size { width: number; height: number }
+export type { Point, Size } from './frame.ts';
 
 /** 面向模型可读的参数错误（execute 收敛为 tool error） */
 export class ActionError extends Error {}
@@ -68,6 +69,8 @@ export interface ExecutorCommand {
   file?: string;
   maxWidth?: number;
   maxHeight?: number;
+  format?: 'png' | 'jpeg';
+  quality?: number;
 }
 
 export const MAX_WAIT_MS = 30_000;
@@ -102,17 +105,14 @@ export function parsePoint(raw: unknown, name: string): Point | undefined {
   return { x: Math.round(nx), y: Math.round(ny) };
 }
 
-/** 截图像素坐标 → 屏幕坐标（按轴独立比例；越界先拒，换算后夹在屏内） */
-export function toScreenPoint(p: Point, image: Size, screen: Size): Point {
-  if (p.x < 0 || p.y < 0 || p.x >= image.width || p.y >= image.height) {
+/** 截图像素坐标 → 执行器输入坐标：越界先拒（模型可读），换算归 frame.imageToInput */
+function checkedImagePoint(p: Point, frame: Frame): Point {
+  if (p.x < 0 || p.y < 0 || p.x >= frame.image.width || p.y >= frame.image.height) {
     throw new ActionError(
-      '坐标 (' + p.x + ', ' + p.y + ') 超出截图像素范围 ' + image.width + '×' + image.height + '（原点左上角；坐标以最近一次截图为准）',
+      '坐标 (' + p.x + ', ' + p.y + ') 超出截图像素范围 ' + frame.image.width + '×' + frame.image.height + '（原点左上角；坐标以最近一次截图为准）',
     );
   }
-  return {
-    x: Math.min(screen.width - 1, Math.round((p.x * screen.width) / image.width)),
-    y: Math.min(screen.height - 1, Math.round((p.y * screen.height) / image.height)),
-  };
+  return imageToInput(p, frame);
 }
 
 const MODIFIER_ALIASES: Readonly<Record<string, string | undefined>> = {
@@ -189,21 +189,21 @@ export function autoScreenshotOf(args: Record<string, unknown>, action: string):
   return AUTO_SCREENSHOT.has(action);
 }
 
-/** 把模型参数归一为执行器命令（纯函数：校验 + 坐标换算 + 按键归一；image = 最近一次截图尺寸） */
+/** 把模型参数归一为执行器命令（纯函数：校验 + 坐标换算 + 按键归一；frame.image = 最近一次截图尺寸） */
 export function buildCommand(
   action: string,
   args: Record<string, unknown>,
-  image: Size,
-  screen: Size,
+  frame: Frame,
   file: string,
-  maxWidth: number,
-  maxHeight: number,
+  budget: ImageBudget,
 ): ExecutorCommand {
   const cmd: ExecutorCommand = { action };
   if (action === 'screenshot') {
     cmd.file = file;
-    cmd.maxWidth = maxWidth;
-    cmd.maxHeight = maxHeight;
+    cmd.maxWidth = budget.maxWidth;
+    cmd.maxHeight = budget.maxHeight;
+    cmd.format = budget.format;
+    cmd.quality = budget.quality;
     return cmd;
   }
   if (action === 'wait') {
@@ -217,8 +217,8 @@ export function buildCommand(
     if (action === 'left_click_drag' && (point === undefined || from === undefined)) {
       throw new ActionError('left_click_drag 需要 start_coordinate（起点）与 coordinate（终点）');
     }
-    if (point !== undefined) cmd.point = toScreenPoint(point, image, screen);
-    if (from !== undefined) cmd.from = toScreenPoint(from, image, screen);
+    if (point !== undefined) cmd.point = checkedImagePoint(point, frame);
+    if (from !== undefined) cmd.from = checkedImagePoint(from, frame);
   }
   if (action in CLICKS_OF) {
     cmd.button = BUTTON_OF[action]!;

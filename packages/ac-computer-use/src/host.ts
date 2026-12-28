@@ -6,14 +6,17 @@
 //   · 急停手势：光标在屏幕角落（PyAutoGUI failsafe 同款）→ 拒绝执行
 //   · 用户接管：自上次动作后光标被外部移动（> USER_MOVE_PX）→ 拒绝并
 //     重新基线（用户在争抢鼠标时 Agent 让路；模型重试即恢复）
-// 已知限制：node 进程非 DPI 感知——高缩放屏上 getScreenSize / capture /
-// 坐标系一致地是虚拟化尺寸（2560×1440@150% → 1707×960），可用但偏软。
+// DPI 感知（cr-2143）：node 进程缺省非 DPI 感知——Windows 对其虚拟化 GetSystemMetrics
+// （2560×1440@150% → 1707×960），而屏幕 DC 的 BitBlt 给的是 1:1 物理像素：robotjs 按
+// 虚拟尺寸开位图 → 截图退化成左上角裁切（右下 1/3 丢失），鼠标 SendInput 按虚拟坐标
+// 归一 → 与截图坐标错位 1.5×。故在加载 robotjs 之前先把本进程设为 DPI 感知；失败则
+// 显式降级（hello dpiAware:false + stderr 警告，frame.ts 按比例折算仍可正确点击，但画面不全）。
 // ============================================================
 import { createRequire } from 'node:module';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Point } from './actions.ts';
-import { downscaleBgra, encodePng } from './image.ts';
+import { downscaleBgra, encodePng, encodeJpeg } from './image.ts';
 
 /** robotjs 面（CJS 原生模块，createRequire 显式加载；类型就地声明——包内 d.ts 只出命名导出） */
 interface RobotApi {
@@ -50,6 +53,35 @@ function send(msg: Record<string, unknown>): void {
   if (process.connected) process.send?.(msg);
 }
 
+/** 进程 DPI 感知：须在首次 user32 / GDI 调用（加载 robotjs）之前；koffi 经 createRequire 懒加载，缺失即降级 */
+function setDpiAwareness(): { dpiAware: boolean; dpiAwareness: string } {
+  if (process.platform !== 'win32') return { dpiAware: false, dpiAwareness: 'non-win32' };
+  let koffi: { load(path: string): { func(sig: string): (arg?: number) => boolean } };
+  try {
+    koffi = require('koffi');
+  } catch {
+    return { dpiAware: false, dpiAwareness: 'koffi-unavailable' };
+  }
+  try {
+    const user32 = koffi.load('user32.dll');
+    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4（Win10 1703+；混合 DPI 多屏下亦为物理像素）
+    const ctxType = process.arch === 'ia32' ? 'int32_t' : 'int64_t';
+    try {
+      if (user32.func('bool __stdcall SetProcessDpiAwarenessContext(' + ctxType + ' ctx)')(-4)) return { dpiAware: true, dpiAwareness: 'per-monitor-v2' };
+    } catch {
+      // 入口不存在（旧系统）→ 回落系统级感知
+    }
+    return user32.func('bool __stdcall SetProcessDPIAware()')() ? { dpiAware: true, dpiAwareness: 'system' } : { dpiAware: false, dpiAwareness: 'refused' };
+  } catch (err: unknown) {
+    return { dpiAware: false, dpiAwareness: 'error: ' + (err instanceof Error ? err.message : String(err)) };
+  }
+}
+
+const dpi = setDpiAwareness();
+if (!dpi.dpiAware && process.platform === 'win32') {
+  process.stderr.write('[computer executor] 执行器非 DPI 感知（' + dpi.dpiAwareness + '）：高缩放屏上截图退化为左上角裁切、鼠标坐标被虚拟化——点击仍按比例折算，但画面不全\n');
+}
+
 let robot: RobotApi;
 try {
   robot = require('@jitsi/robotjs') as RobotApi;
@@ -65,7 +97,7 @@ try {
   });
   process.exit(2);
 }
-send({ type: 'hello', ok: true, platform: process.platform, arch: process.arch, screen: robot.getScreenSize() });
+send({ type: 'hello', ok: true, platform: process.platform, arch: process.arch, screen: robot.getScreenSize(), ...dpi });
 
 /** 上次动作后的光标位置（用户接管检测的基线） */
 let lastPos: Point | undefined;
@@ -95,11 +127,12 @@ async function screenshot(params: Record<string, unknown>): Promise<Record<strin
   robot.updateScreenMetrics();
   const bmp = robot.screen.capture();
   const raster = downscaleBgra(bmp.image, bmp.width, bmp.height, bmp.byteWidth, Number(params.maxWidth) || 4096, Number(params.maxHeight) || 4096);
-  const png = encodePng(raster.data, raster.width, raster.height);
+  const format = params.format === 'jpeg' ? 'jpeg' : 'png';
+  const data = format === 'jpeg' ? encodeJpeg(raster, Number(params.quality) || 75) : encodePng(raster.data, raster.width, raster.height);
   const file = String(params.file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, png);
-  return { width: raster.width, height: raster.height, screen: robot.getScreenSize(), file, bytes: png.length };
+  fs.writeFileSync(file, data);
+  return { width: raster.width, height: raster.height, screen: robot.getScreenSize(), file, bytes: data.length, format };
 }
 
 /** 键入速率（字符 / 分钟）：5000 cpm ≈ 12ms/字符，与 Anthropic computer-use-demo 的

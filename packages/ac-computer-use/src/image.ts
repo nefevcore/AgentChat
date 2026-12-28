@@ -2,11 +2,17 @@
 // ac-computer-use/src/image.ts —— 截图像素处理（纯函数，零依赖）
 //
 // robotjs screen.capture 产出 BGRA 原始位图（byteWidth 行距），这里做两件事：
-// 面积平均降采样（大屏缩到模型友好的上限尺寸，保持宽高比、不放大）与 PNG
-// 编码（8bit RGBA、filter 0、node:zlib）——仓库不引入图像库。坐标换算
-// （截图像素 ↔ 屏幕）住 actions.ts，尺寸随截图回执一并回给模型。
+// 面积平均降采样（大屏缩到预算尺寸，保持宽高比、不放大）与编码：PNG 自写（8bit
+// RGBA、filter 0、node:zlib，无损）；JPEG 经 jpeg-js（纯 JS）——cr-2143 实测 glm-5.4：
+// 图片 token ≈ 像素/784 只看分辩率、与格式无关，而缩放后的 PNG 因抗锯齿噪声字节膨胀
+// （2560×1440 原图 277KB → 1920×1080 PNG 449KB），JPEG q75 仅 121KB 且盲测小字可辨，
+// 故预算缺省 JPEG；PNG 保留为无损选项。预算 ImageBudget 住本模块，坐标换算住 frame.ts。
 // ============================================================
+import { createRequire } from 'node:module';
 import * as zlib from 'node:zlib';
+
+/** CJS 纯 JS 模块经 createRequire 显式加载（与 host.ts 加载 robotjs 同款，依赖检查按此形态识别） */
+const require = createRequire(import.meta.url);
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -50,14 +56,51 @@ export interface Raster {
   height: number;
 }
 
+export interface ImageBudget {
+  maxWidth: number;
+  maxHeight: number;
+  format: 'png' | 'jpeg';
+  /** JPEG 质量 1-100（format=png 时忽略） */
+  quality: number;
+}
+
+/** 缺省预算（cr-2143 实测 glm-5.4：token ≈ 像素/784）：1600×900 ≈ 1.8k token/张、JPEG q75 ≈ 120KB；
+ *  盲测 1920×1080 q85 / 1600×900 q75 小字可辨，1280×720 起小字出错——取可辨的下沿 */
+export const DEFAULT_IMAGE_BUDGET: Readonly<ImageBudget> = { maxWidth: 1600, maxHeight: 900, format: 'jpeg', quality: 75 };
+
+/** 预算内的目标尺寸（不放大；按较长轴比例取较小缩放；至少 1×1） */
+export function fitToBudget(width: number, height: number, maxWidth: number, maxHeight: number): { width: number; height: number } {
+  const scale = Math.min(maxWidth / width, maxHeight / height, 1);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+const mimeOf: Readonly<Record<ImageBudget['format'], string>> = { png: 'image/png', jpeg: 'image/jpeg' };
+const extensionOf: Readonly<Record<ImageBudget['format'], string>> = { png: 'png', jpeg: 'jpg' };
+
+/** RGBA（每像素 4 字节，行距 width*4）→ JPEG 字节（基线 DCT，4:2:0） */
+export function encodeJpeg(raster: Raster, quality: number): Buffer {
+  // 懒加载：只有 JPEG 路径才需要 jpeg-js（PNG 路径与单测保持零图像依赖）
+  const jpeg = require('jpeg-js') as {
+    encode(img: { data: Buffer; width: number; height: number }, q: number): { data: Buffer };
+  };
+  const q = Math.min(100, Math.max(1, Math.round(quality)));
+  return jpeg.encode({ data: raster.data, width: raster.width, height: raster.height }, q).data;
+}
+
+/** 预算格式对应的落盘扩展名与注入 MIME */
+export function imageExt(format: ImageBudget['format']): string {
+  return extensionOf[format];
+}
+export function imageMime(format: ImageBudget['format']): string {
+  return mimeOf[format];
+}
+
 /**
  * BGRA 位图 → RGBA；尺寸超出 maxW×maxH 时按较长轴比例面积平均降采样。
  * alpha 恒置 255（采集的 alpha 字节无意义，保留会把桌面写成透明 PNG）。
  */
 export function downscaleBgra(src: Buffer, width: number, height: number, byteWidth: number, maxW: number, maxH: number): Raster {
-  const scale = Math.min(maxW / width, maxH / height, 1);
-  const dw = Math.max(1, Math.round(width * scale));
-  const dh = Math.max(1, Math.round(height * scale));
+  const { width: dw, height: dh } = fitToBudget(width, height, maxW, maxH);
   const out = Buffer.alloc(dw * dh * 4);
   if (dw === width && dh === height) {
     for (let y = 0; y < height; y++) {

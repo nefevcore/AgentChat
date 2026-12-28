@@ -26,7 +26,9 @@
     "@agentchat/cordis": "workspace:*",
     "@jitsi/robotjs": "^0.6.24",
     "ac-agents": "workspace:*",
-    "ac-conv-keys": "workspace:*"
+    "ac-conv-keys": "workspace:*",
+    "jpeg-js": "0.4.4",
+    "koffi": "3.5.1"
   },
   "devDependencies": {
     "ac-agent-loop": "workspace:*",
