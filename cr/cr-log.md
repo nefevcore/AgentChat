@@ -2158,4 +2158,6 @@
 - 【cr-2137 2026-12-28 cr-2127 跟进：授权门缺 server 端到端断言、teardown 等在飞建连、reconcile 清单缓存、description 纪律句归位、enabled:false 零注入锁】
 - 【cr-2138 2026-12-28 cr-2130/2126/2131 跟进：present() 死代码、cr1801 回归锁口径、MCP_SERVERS 文档残留、tool-catalog 时效守门、日志头补齐】
 - 【cr-2139 2026-12-28 cr-2125 跟进：延迟动作失败必落日志、probe 超时单源、collectHost 去重、cpuPrev 孤儿、视图定时器清理、文档状态行与信任边界】
+- 【cr-2140 2026-12-28 fix(ledger): loop/inject-consumed → session/context-injected 直播帧随带 run 键（与 journal-inject 落账行同键，前端按 run 归口不靠位置启发）】
+- 【cr-2141 2026-12-28 feat(webui): 注入卡合成——run 首步前的注入卡挂占位 agent 轮（不降级「独立上下文」）+ 链头/轮头连续通用卡合成一张「上下文注入 ×N」】
 
