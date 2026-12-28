@@ -212,6 +212,11 @@ export class LedgerService extends Service {
           // 前端判不出事件行 → subagent 回执渲染成未知注入卡。
           source: c.meta.origin !== undefined ? 'event' : c.meta.injectSource,
           injectionId,
+          // run 键随帧（cr-2140 2026-12-28）：下方 journalInject 落账恒带 run——
+          // 直播帧与刷新投影行同键，前端 buildTurns 按 run 归口（首步前到窗的
+          // before-run 材料挂占位轮、首步后挂轮头），不再剥键走位置启发降级成
+          // 「独立上下文」。与壳侧 recordContext 发射形态对齐。
+          run: runId,
           // 投递方式随帧——steer 忙路径注入在卡位（前端 delivery 判定源）
           delivery: 'steer',
           ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
