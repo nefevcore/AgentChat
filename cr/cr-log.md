@@ -2142,4 +2142,12 @@
 - 【cr-2121 2026-12-27 fix(fs-tools): read_image 注入即快照——附件 ref 指向内容寻址不可变副本（files/<agent>/_tmp/<sha1-12><ext>，与上传同形）；此前引用可变路径，源截图被测试脚本覆写即历史图片字节漂移：KV 前缀从该图起全断（会话 01a2b6ff 实测 8 步各丢 8~41 万 token 命中）且模型所见历史画面被事后改写】
 - 【cr-2122 2026-12-27 feat(gc): 数据根 GC 底座——ac-gc 宿主行：收集器注册面 + boot/定时运行 + 媒体附件引用扫描（agents/*/sessions 账本 + 归档 gz）+ files/*/_tmp 与 exports/inbound 孤儿回收（引用在场的快照永不回收）】
 - 【cr-2123 2026-12-27 fix(inbound): 入站图片转存改内容寻址不可变快照（files/<判定者>/_tmp，与上传 / read_image 同形）——退役 24h 保留期清理，历史图不再降级为文本占位；回收归 GC 底座按引用判】
+- 【cr-2124 2026-12-28 feat(monitor): 进程监控面板——host/supervisor/agent shell/服务目标数据面（monitor/snapshot）+ 活动栏入口 + 主区监控视图】
+- 【cr-2125 2026-12-28 feat(monitor): 进程清单重启——monitor/restart RPC（host graceful / shell ctrl restart + 旧壳 shutdown 兜底）+ 面板确认与动作】
+- 【cr-2126 2026-12-28 show_panel discover 去掉在场门控（改调用期判在场并返回错误降级），保持前缀稳定】
+- 【cr-2127 2026-12-28 MCP 不再按服务器注入工具面，改为单工具 execute_mcp_tool 动态分发（tc-base / tc-programmatic 通用）】
+- 【cr-2128 2026-12-28 execute_mcp_tool 参数改扁平顶层（避免模型把 arguments 再包一层/字符串化），兼容 arguments 整包与单层 JSON 字符串】
+- 【cr-2129 2026-12-28 监控面板与活动栏三大主入口互斥：主入口点击让位监控视图并统一活动栏选中态】
+- 【cr-2130 2026-12-28 prompt 文案审计与精简：system prompt 段 / SDK 投影 / 工具说明 / 人格模板体积收敛】
+- 【cr-2131 2026-12-28 按审阅反馈调整 prompt 文案与注入面：合并宿主段、新增安全段、MCP 清单动态注入、补 define_executor 步骤】
 

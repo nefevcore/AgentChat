@@ -6432,6 +6432,71 @@
     2122,
     2121
    ]
+  },
+  "2124": {
+   "status": "done",
+   "scopes": [
+    "#monitor"
+   ],
+   "refs": []
+  },
+  "2125": {
+   "status": "done",
+   "scopes": [
+    "#monitor"
+   ],
+   "refs": []
+  },
+  "2126": {
+   "status": "done",
+   "scopes": [
+    "#panel",
+    "#prefix"
+   ],
+   "refs": []
+  },
+  "2127": {
+   "status": "done",
+   "scopes": [
+    "#mcp",
+    "#tools",
+    "#prefix"
+   ],
+   "refs": []
+  },
+  "2128": {
+   "status": "done",
+   "scopes": [
+    "#mcp",
+    "#tools"
+   ],
+   "refs": [
+    2127
+   ]
+  },
+  "2129": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#ux"
+   ],
+   "refs": []
+  },
+  "2130": {
+   "status": "done",
+   "scopes": [
+    "#prompt"
+   ],
+   "refs": []
+  },
+  "2131": {
+   "status": "done",
+   "scopes": [
+    "#prompt"
+   ],
+   "refs": [
+    2130
+   ]
   }
  }
 }
