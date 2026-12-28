@@ -130,6 +130,65 @@ describe('buildSdkProjection（索引形态）', () => {
     expect(out).toContain('closed_tool(args: { a: string; }): Promise<ToolResult>;');
     expect(out).not.toContain('closed_tool(args: { a: string; [key: string]: unknown; })');
   });
+
+  it('形状复用折叠（cr-2130 / cr-2135）：≥8 键且 ≥70% 同名·同型·同必填才折；嵌套必填 / 顶层可选的键留在差异面不带 ?', () => {
+    const P: Record<string, unknown> = {
+      action: { type: 'string', enum: ['open', 'click'] },
+      url: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string' },
+      ref: { type: 'number' }, amount: { type: 'number' }, force: { type: 'boolean' }, append: { type: 'boolean' },
+    };
+    const tool = {
+      name: 'fold_tool',
+      description: '折叠',
+      parameters: {
+        type: 'object',
+        properties: {
+          ...P,
+          steps: { type: 'array', items: { type: 'object', properties: { ...P, repeat: { type: 'number' }, delay_ms: { type: 'number' } }, required: ['action', 'url'] } },
+        },
+        required: ['url'],
+      },
+    } as never;
+    const out = buildSdkProjection([tool]);
+    // 步级 action 必填而顶层可选 → 留差异面且无 ?；url 两层同必填 → 折；其余 6 键同形折进索引签名（7/10 ≥ 70%）
+    expect(out).toContain('steps?: Array<{ action: "open" | "click"; repeat?: number; delay_ms?: number; /* 同顶层同名参数 */ [key: string]: unknown; }>;');
+  });
+
+  it('折叠基准 = 最近外裹对象（差异键的子对象以本层而非顶层比较——cr-2135）', () => {
+    const P: Record<string, unknown> = { p1: { type: 'string' }, p2: { type: 'string' }, p3: { type: 'string' }, p4: { type: 'string' }, p5: { type: 'string' }, p6: { type: 'string' }, p7: { type: 'string' }, p8: { type: 'string' } };
+    const tool = {
+      name: 'nested_tool',
+      description: '孙层基准',
+      parameters: {
+        type: 'object',
+        properties: {
+          ...P,
+          steps: {
+            type: 'array',
+            items: { type: 'object', properties: { ...P, repeat: { type: 'number' }, delay_ms: { type: 'number' }, meta: { type: 'object', properties: { p1: { type: 'string' }, p2: { type: 'string' }, p3: { type: 'string' }, p4: { type: 'string' }, p5: { type: 'string' }, p6: { type: 'string' }, repeat: { type: 'number' }, delay_ms: { type: 'number' } } } } },
+          },
+        },
+      },
+    } as never;
+    const out = buildSdkProjection([tool]);
+    // meta 的 8 键全在其父（步级）出现 → 整体折进索引签名；若误以顶层为基准，repeat / delay_ms 会留在差异面
+    expect(out).toContain('steps?: Array<{ repeat?: number; delay_ms?: number; meta?: { /* 同顶层同名参数 */ [key: string]: unknown; }; /* 同顶层同名参数 */ [key: string]: unknown; }>;');
+  });
+
+  it('折叠门槛：<8 键不折，按全量投影（required 照常）', () => {
+    const tool = {
+      name: 'small_tool',
+      description: '不折',
+      parameters: {
+        type: 'object',
+        properties: { a: { type: 'string' }, nested: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } }, required: ['a'] } },
+        required: ['a'],
+      },
+    } as never;
+    const out = buildSdkProjection([tool]);
+    expect(out).toContain('nested?: { a: string; b?: string; };');
+    expect(out).not.toContain('[key: string]: unknown');
+  });
 });
 
 describe('toolDoc（用法全文——tools.help 返回值 / 校验失败内联同一份）', () => {

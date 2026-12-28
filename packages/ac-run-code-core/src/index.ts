@@ -20,11 +20,12 @@
 // KV cache：输出按工具名字典序稳定、内容确定——
 // 工具集不变则字节不变，声明块可安全进系统提示前缀。
 // ============================================================
-import { buildHelpIndex, deriveSummary, formatHelp, HELP_MAX_NAMES, nearestName, resolveSummary, SUMMARY_MAX, validateToolArgs, type HelpIndex } from 'ac-tool-disclosure';
+import { buildHelpIndex, compactParameters, deriveSummary, formatHelp, HELP_MAX_NAMES, nearestName, resolveSummary, SUMMARY_MAX, validateToolArgs, type HelpIndex } from 'ac-tool-disclosure';
 
-// 兼容 re-export（既有导入面：ac-run-code 测试 / 下游取 deriveSummary 调参）；HelpIndex 是
-// buildToolDocs 的返回形状，ac-run-code 协议类型经此引用、不另开 ac-tool-disclosure 依赖边
-export { deriveSummary, SUMMARY_MAX };
+// 兼容 re-export（既有导入面：ac-run-code 测试 / 下游取 deriveSummary 调参；compactParameters
+// 供 ac-run-code 测试锁模型面参数描述原文不变，cr-2138）；HelpIndex 是 buildToolDocs 的
+// 返回形状，ac-run-code 协议类型经此引用、不另开 ac-tool-disclosure 依赖边
+export { deriveSummary, compactParameters, SUMMARY_MAX };
 export type { HelpIndex } from 'ac-tool-disclosure';
 
 /** 投影输入的极小工具形状（ToolDefinition 的子集——纯库不依赖契约包运行时） */
@@ -68,8 +69,10 @@ export {
  * JSON Schema 单值 → 可擦除 TS 类型标注（宽松：不强校验 additionalProperties）。
  * 可选性只由属性名的 `?` 表达（`?: T | undefined` 里的
  * `| undefined` 与 `?` 语义重复——30 工具面重复 ~80 次，纯体积）。
+ * parent = 最近一层外裹 object schema（数组 / anyOf 透传不换层）——嵌套对象的
+ * 形状复用折叠以它为比较基准（cr-2130 / cr-2135）。
  */
-function schemaTypeToTs(schema: unknown, outer?: Record<string, unknown>): string {
+function schemaTypeToTs(schema: unknown, parent?: Record<string, unknown>): string {
   let base: string;
   if (schema === true || schema === undefined) base = 'unknown';
   else if (typeof schema !== 'object' || schema === null) base = 'unknown';
@@ -77,8 +80,8 @@ function schemaTypeToTs(schema: unknown, outer?: Record<string, unknown>): strin
     const s = schema as Record<string, unknown>;
     const anyOf = Array.isArray(s.anyOf) ? s.anyOf : undefined;
     const oneOf = Array.isArray(s.oneOf) ? s.oneOf : undefined;
-    if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x, outer)).join(' | ');
-    if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x, outer)).join(' | ');
+    if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x, parent)).join(' | ');
+    if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x, parent)).join(' | ');
     switch (s.type) {
       // string enum → 字面量联合（枚举值经 schema 直达模型，投影只给
       // string 会丢参数级语义）
@@ -90,29 +93,35 @@ function schemaTypeToTs(schema: unknown, outer?: Record<string, unknown>): strin
       case 'number':
       case 'integer': base = 'number'; break;
       case 'boolean': base = 'boolean'; break;
-      case 'array': base = `Array<${schemaTypeToTs(s.items, outer)}>`; break;
+      case 'array': base = `Array<${schemaTypeToTs(s.items, parent)}>`; break;
       case 'object': {
         const props = s.properties;
         if (props === undefined || typeof props !== 'object' || props === null) {
           // 映射型对象：additionalProperties 为 schema 时投影其值类型
           // （run_code.vars → Record<string, string>）；true / 缺省 = 开放世界，仍 unknown
           const ap = s.additionalProperties;
-          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap, outer)}>` : 'Record<string, unknown>';
+          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap, parent)}>` : 'Record<string, unknown>';
           break;
         }
         const propObj = props as Record<string, unknown>;
-        const req = new Set(Array.isArray(s.required) ? (s.required as unknown[]).filter((x): x is string => typeof x === 'string') : []);
-        // cr-2130 形状复用：嵌套对象与顶层参数大面积同键同型时（browser.steps
+        const req = requiredKeysOf(s);
+        // cr-2130 形状复用：嵌套对象与外层参数大面积同键同型时（browser.steps
         // 步级 = 动作参数 + repeat/delay_ms），只投影差异键 + 开放索引签名——
-        // 同名参数的类型已在顶层签名列出一次
-        if (outer !== undefined) {
+        // 同名参数的类型已在外层签名列出一次。同形判据含必填口径（cr-2135）：
+        // 步级 action 必填而顶层可选，折掉会丢「步级必填」语义；差异键的子对象
+        // 以本层（而非更外层）为折叠基准
+        if (parent !== undefined && parent.properties !== null && typeof parent.properties === 'object') {
+          const parentProps = parent.properties as Record<string, unknown>;
+          const parentReq = requiredKeysOf(parent);
           const keys = Object.keys(propObj);
           const rest: string[] = [];
           let shared = 0;
           for (const key of keys) {
             const sub = propObj[key];
-            if (Object.prototype.hasOwnProperty.call(outer, key) && schemaTypeToTs(sub) === schemaTypeToTs(outer[key])) shared++;
-            else rest.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, outer)};`);
+            if (Object.prototype.hasOwnProperty.call(parentProps, key)
+              && req.has(key) === parentReq.has(key)
+              && schemaTypeToTs(sub) === schemaTypeToTs(parentProps[key])) shared++;
+            else rest.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, s)};`);
           }
           if (keys.length >= 8 && shared >= Math.ceil(keys.length * 0.7)) {
             rest.push('/* 同顶层同名参数 */ [key: string]: unknown;');
@@ -121,7 +130,7 @@ function schemaTypeToTs(schema: unknown, outer?: Record<string, unknown>): strin
         }
         const inner: string[] = [];
         for (const [key, sub] of Object.entries(propObj)) {
-          inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, propObj)};`);
+          inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, s)};`);
         }
         // 显式开放对象（additionalProperties:true）→ 索引签名：模型才能「在声明的
         // 键之外」直接平铺传参（如 execute_mcp_tool 的 server/tool + 该 MCP 工具自身
@@ -134,6 +143,11 @@ function schemaTypeToTs(schema: unknown, outer?: Record<string, unknown>): strin
     }
   }
   return base;
+}
+
+/** object schema 的 required 名集（非字符串项忽略） */
+function requiredKeysOf(schema: Record<string, unknown>): Set<string> {
+  return new Set(Array.isArray(schema.required) ? (schema.required as unknown[]).filter((x): x is string => typeof x === 'string') : []);
 }
 
 /** 属性名非标识符安全时加引号 */
