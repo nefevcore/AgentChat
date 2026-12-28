@@ -8,6 +8,7 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Context, Plugin } from '@agentchat/cordis';
 import type { HostFaceContribution } from 'ac-host-face';
 import type { HostToolIdentity } from 'ac-host-face-core';
@@ -474,16 +475,24 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
           parameters: {
             type: 'object',
             properties: {
-              text: { type: 'string', description: '要发送的文本' },
+              text: { type: 'string', description: '要发送的文本（只发附件时可空）' },
               channel: { type: 'string', description: '显式收件通道 id（可选；给了即走显式收件人，须与 openid 同给）' },
               openid: { type: 'string', description: '显式收件 openid（可选；须白名单成员）' },
-              attachment: { type: 'object', description: '富媒体附件（可选）：正文短摘要 + 文件卡片的中间态。对象 {kind, url}——kind=image/video/voice/file，url 须可公开访问（平台拉取转存，上限 100MB）。适配器不支持时附件降级，正文照发' },
+              attachment: {
+                type: 'object',
+                description: '富媒体附件（可选）：发送图片/文件。两种来源：{kind, url}（http/https 公开地址，平台拉取转存）或 {kind, path}（本机文件路径——绝对路径、数据根相对如 files/<agent>/xxx.png、或已登记工作区相对路径；仅允许数据根/已登记工作区根内文件；推荐本地截图走这个）。kind=image/video/voice/file（缺省按扩展名推断）；filename 可选。QQ 适配器支持本地图片直传（png/jpg ≤20MB 软限制，>5MB 自动分片）；适配器不支持时附件降级，正文照发',
+                properties: {
+                  kind: { type: 'string', enum: ['image', 'video', 'voice', 'file'] },
+                  url: { type: 'string', description: 'http/https 公开地址' },
+                  path: { type: 'string', description: '本机文件路径（数据根/已登记工作区根内）' },
+                  filename: { type: 'string', description: '文件名（可选；path 缺省取 basename）' },
+                },
+              },
             },
-            required: ['text'],
           },
         }],
         sections: [],
-        executor: (_c, args, identity: HostToolIdentity) => executeSendReply(svc, args, identity),
+        executor: (_c, args, identity: HostToolIdentity) => executeSendReply(svc, args, identity, options.dataRoot),
       };
       registry.contribute(ctx, 'inbound-send-reply', sendReply);
 
@@ -498,31 +507,131 @@ async function executeSendReply(
   svc: InboundService,
   args: Record<string, unknown>,
   identity: HostToolIdentity,
+  dataRoot: string,
 ): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   const text = typeof args.text === 'string' ? args.text : '';
-  if (text.trim() === '') return err('send_reply 缺少 text');
+  const parsed = parseAttachment(args.attachment, dataRoot);
+  if (parsed.error !== undefined) return err(parsed.error);
+  const attachment = parsed.media;
+  if (text.trim() === '' && attachment === undefined) return err('send_reply 缺少 text');
   const channel = typeof args.channel === 'string' && args.channel !== '' ? args.channel : undefined;
   const openid = typeof args.openid === 'string' && args.openid !== '' ? args.openid : undefined;
   if (channel !== undefined || openid !== undefined) {
-    return svc.notifySend({ text, channel, openid, attachment: parseAttachment(args.attachment), inboundRequestId: typeof identity.meta?.inboundRequestId === 'string' ? identity.meta.inboundRequestId : undefined });
+    return svc.notifySend({ text, channel, openid, attachment, inboundRequestId: typeof identity.meta?.inboundRequestId === 'string' ? identity.meta.inboundRequestId : undefined });
   }
   const reqId = identity.meta?.inboundRequestId;
   if (typeof reqId !== 'string' || reqId === '') {
     return err('send_reply 仅在入向 run 内可用（本 run 无入站来源，且未给 channel + openid——fail-closed）');
   }
-  return svc.replyToSource(reqId, text, parseAttachment(args.attachment));
+  return svc.replyToSource(reqId, text, attachment);
 }
 
-/** attachment 参数归一：{kind, url} 对象校验，非法 → undefined + 报错由调用方给出 */
-function parseAttachment(v: unknown): OutboundMedia | undefined {
-  if (v === null || v === undefined) return undefined;
-  if (typeof v !== 'object') return undefined;
+/** attachment 解析结果：非法时 error 由调用方拒绝（不静默丢附件） */
+interface ParsedAttachment {
+  media?: OutboundMedia;
+  error?: string;
+}
+
+const ATTACHMENT_KINDS = new Set(['image', 'video', 'voice', 'file']);
+
+/** URL 形态（http/https） */
+function isHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** 本地附件允许根：数据根 ∪ 已登记工作区根（与 probe_path 同源） */
+function attachmentRoots(dataRoot: string): string[] {
+  const roots = [path.resolve(dataRoot)];
+  for (const w of readWorkspaces(dataRoot)) {
+    if (w.path !== undefined && w.path !== '') roots.push(path.resolve(w.path));
+  }
+  return [...new Set(roots)];
+}
+
+function withinRoot(file: string, root: string): boolean {
+  const rel = path.relative(root, file);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
+}
+
+/**
+ * 本地文件解析：允许绝对路径 / 数据根相对 / 工作区根相对；realpath 后必须仍落在
+ * 数据根或已登记工作区根内（符号链接逃逸同拒）。
+ */
+function resolveLocalAttachment(requested: string, dataRoot: string): { path?: string; error?: string } {
+  let raw = requested.trim();
+  if (raw === '') return { error: '本地附件路径为空' };
+  if (raw.startsWith('file://')) {
+    try { raw = fileURLToPath(raw); } catch { return { error: '本地附件 file:// 地址无法解析：' + requested }; }
+  }
+  const roots = attachmentRoots(dataRoot);
+  const realRoots = roots.map((r) => {
+    try { return fs.realpathSync(r); } catch { return r; }
+  });
+  const candidates: string[] = [];
+  if (path.isAbsolute(raw)) candidates.push(path.resolve(raw));
+  else {
+    candidates.push(path.resolve(dataRoot, raw));
+    candidates.push(path.resolve(raw));
+    for (const r of roots) candidates.push(path.resolve(r, raw));
+  }
+  let sawExistingOutside = false;
+  for (const candidate of [...new Set(candidates)]) {
+    if (!fs.existsSync(candidate)) continue;
+    let real: string;
+    try { real = fs.realpathSync(candidate); } catch { continue; }
+    if (!realRoots.some((r) => withinRoot(real, r))) { sawExistingOutside = true; continue; }
+    let st: fs.Stats;
+    try { st = fs.statSync(real); } catch { continue; }
+    if (!st.isFile()) return { error: '本地附件不是文件：' + requested };
+    return { path: real };
+  }
+  if (sawExistingOutside) return { error: '本地附件路径不在数据根或已登记工作区根内（拒发）：' + requested };
+  return { error: '本地附件文件不存在：' + requested };
+}
+
+/** 按扩展名推断 kind（仅 kind 缺省时用） */
+function inferKind(filename: string): OutboundMedia['kind'] {
+  if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(filename)) return 'image';
+  if (/\.(mp4|mov|webm)$/i.test(filename)) return 'video';
+  if (/\.(silk|mp3|wav|ogg)$/i.test(filename)) return 'voice';
+  return 'file';
+}
+
+/** attachment 参数归一：{kind, url} / {kind, path}（url 给非 http 地址也按本地路径解析） */
+function parseAttachment(v: unknown, dataRoot: string): ParsedAttachment {
+  if (v === null || v === undefined) return {};
+  if (typeof v !== 'object') return { error: 'attachment 须为对象 {kind, url|path}' };
   const o = v as Record<string, unknown>;
-  const kind = typeof o.kind === 'string' ? o.kind : '';
-  const url = typeof o.url === 'string' ? o.url.trim() : '';
-  if (url === '') return undefined;
-  const kinds = new Set(['image', 'video', 'voice', 'file']);
-  return { kind: kinds.has(kind) ? (kind as OutboundMedia['kind']) : 'file', url };
+  const rawKind = typeof o.kind === 'string' ? o.kind.trim().toLowerCase() : '';
+  if (rawKind !== '' && !ATTACHMENT_KINDS.has(rawKind)) {
+    return { error: 'attachment.kind 须为 image/video/voice/file：' + rawKind };
+  }
+  const explicitName = typeof o.filename === 'string' && o.filename.trim() !== '' ? o.filename.trim() : undefined;
+  const urlRaw = typeof o.url === 'string' ? o.url.trim() : '';
+  const pathRaw = typeof o.path === 'string' ? o.path.trim() : (typeof o.file === 'string' ? o.file.trim() : '');
+  const requested = pathRaw !== '' ? pathRaw : urlRaw;
+  if (requested === '') return { error: 'attachment 需要 url（公开地址）或 path（本机文件路径）' };
+  // http(s) 走 URL 形态（本地路径给在 url 字段也兼容）
+  if (pathRaw === '' && isHttpUrl(urlRaw)) {
+    const name = explicitName ?? (() => {
+      try {
+        const base = path.basename(new URL(urlRaw).pathname);
+        return base === '' || base === '/' ? undefined : base;
+      } catch { return undefined; }
+    })();
+    const kind = (rawKind as OutboundMedia['kind'] | '') || inferKind(name ?? '');
+    return { media: { kind, url: urlRaw, ...(name !== undefined ? { filename: name } : {}) } };
+  }
+  const resolved = resolveLocalAttachment(requested, dataRoot);
+  if (resolved.error !== undefined || resolved.path === undefined) return { error: resolved.error ?? '本地附件解析失败' };
+  const filename = explicitName ?? path.basename(resolved.path);
+  const kind = (rawKind as OutboundMedia['kind'] | '') || inferKind(filename);
+  return { media: { kind, path: resolved.path, filename } };
 }
 
 /** 回执键 → snake_case（与读面输入 / dispatch_status 记录同形，判定者不必在两种写法间搬运 id） */

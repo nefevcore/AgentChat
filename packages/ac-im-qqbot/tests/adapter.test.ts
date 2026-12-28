@@ -3,7 +3,9 @@
 // C2C/群@ 来源 openid、附件保真、纯图片消息不丢、
 // 真空消息才丢（事件帧形状缺字段）。
 // ============================================================
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { createQqBotAdapter, msgSeqCounters, nextMsgSeq } from '../src/index.ts';
 import { attachmentsOf, isGroupEvent, openidOf, toInboundMessage, type QqEvent } from '../src/index.ts';
 
@@ -42,9 +44,9 @@ describe('附件', () => {
   it('content_type 判图 + 扩展名兜底', () => {
     const atts = attachmentsOf({
       t: 'C2C_MESSAGE_CREATE',
-      d: { attachments: [{ content_type: 'image/png', url: 'https://a/1' }, { filename: 'doc.pdf', url: 'https://a/2' }, { filename: 'pic.JPG', url: 'https://a/3' }] },
+      d: { attachments: [{ content_type: 'image/png', url: 'https://a/1' }, { filename: 'doc.pdf', url: 'https://a/2' }, { filename: 'pic.JPG', url: 'https://a/3' }, { content_type: 'image', url: 'https://a/4' }] },
     });
-    expect(atts.map((a) => a.kind)).toEqual(['image', 'file', 'image']);
+    expect(atts.map((a) => a.kind)).toEqual(['image', 'file', 'image', 'image']);
     expect(atts[0].mime).toBe('image/png');
   });
 
@@ -130,5 +132,152 @@ describe('msg_seq 递增（QQ 被动回复去重键）', () => {
     expect(nextMsgSeq('mid-a')).toBe(1);
     expect(nextMsgSeq('mid-b')).toBe(1);
     expect(nextMsgSeq('mid-a')).toBe(2);
+  });
+});
+
+describe('出向富媒体（sendMedia）：QQ 上传 file_info → msg_type=7', () => {
+  const TMP = path.join('sandbox', 'test-qqbot-media-' + process.pid);
+
+  interface Captured {
+    url: string;
+    method: string;
+    body: unknown;
+  }
+
+  /** 桩 fetch：token / files / messages / 分片端点全捕获 */
+  function stubMediaFetch(over?: {
+    parts?: Array<{ index?: number; presigned_url: string; block_size?: number }>;
+  }): Captured[] {
+    const calls: Captured[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: unknown }) => {
+      const u = String(url);
+      const method = init?.method ?? 'GET';
+      const raw = init?.body;
+      let body: unknown = raw;
+      if (typeof raw === 'string') {
+        try { body = JSON.parse(raw); } catch { body = raw; }
+      }
+      calls.push({ url: u, method, body });
+      if (u.includes('bots.qq.com')) {
+        return new Response(JSON.stringify({ access_token: 'tk', expires_in: 7200 }), { status: 200 });
+      }
+      if (u.includes('/upload_prepare')) {
+        return new Response(JSON.stringify({
+          upload_id: 'up-1',
+          block_size: '3145728',
+          parts: over?.parts ?? [
+            { index: 0, presigned_url: 'https://cos.example/part-0', block_size: '3145728' },
+            { index: 1, presigned_url: 'https://cos.example/part-1', block_size: '3145728' },
+          ],
+        }), { status: 200 });
+      }
+      if (u.startsWith('https://cos.example/')) {
+        return new Response('', { status: 200 });
+      }
+      if (u.includes('/upload_part_finish')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.includes('/files')) {
+        // 分片合并（带 upload_id）与直传/URL 上传同端点——统一回 file_info
+        return new Response(JSON.stringify({ file_info: 'FI-' + calls.length, ttl: 300 }), { status: 200 });
+      }
+      if (u.includes('/messages')) {
+        return new Response(JSON.stringify({ id: 'sent-media-1' }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    return calls;
+  }
+
+  beforeEach(() => {
+    fs.rmSync(TMP, { recursive: true, force: true });
+    fs.mkdirSync(TMP, { recursive: true });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    msgSeqCounters.clear();
+  });
+  afterEach(() => {
+    fs.rmSync(TMP, { recursive: true, force: true });
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    msgSeqCounters.clear();
+  });
+
+  it('公网 URL 图片：POST /files {file_type:1, url, srv_send_msg:false}（无伪造 srv_file_id）→ msg_type:7', async () => {
+    const calls = stubMediaFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    const r = await adapter.sendMedia!({ id: 'u1', seq: 4 }, { kind: 'image', url: 'https://example.com/a.png' }, 'm-1');
+    expect(r).toMatchObject({ ok: true, messageId: 'sent-media-1' });
+    const files = calls.find((c) => c.url.includes('/files'))!;
+    expect(files.body).toMatchObject({ file_type: 1, url: 'https://example.com/a.png', srv_send_msg: false });
+    expect(files.body).not.toHaveProperty('srv_file_id');
+    const msg = calls.find((c) => c.url.includes('/messages'))!;
+    expect(msg.body).toMatchObject({ msg_type: 7, msg_id: 'm-1', msg_seq: 4, media: { file_info: expect.stringMatching(/^FI-/) } });
+  });
+
+  it('kind → file_type 映射（image 1 / video 2 / voice 3 / file 4）', async () => {
+    const calls = stubMediaFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    for (const kind of ['image', 'video', 'voice', 'file'] as const) {
+      const r = await adapter.sendMedia!({ id: 'u1' }, { kind, url: 'https://example.com/x' }, undefined);
+      expect(r.ok).toBe(true);
+    }
+    const types = calls.filter((c) => c.url.includes('/files')).map((c) => (c.body as { file_type: number }).file_type);
+    expect(types).toEqual([1, 2, 3, 4]);
+  });
+
+  it('本地图片文件（≤5MB）：file_data base64 直传（file_name 保留）→ msg_type=7，无需公网 URL', async () => {
+    const file = path.join(TMP, 'shot.png');
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    fs.writeFileSync(file, bytes);
+    const calls = stubMediaFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    const r = await adapter.sendMedia!({ id: 'u1', seq: 2 }, { kind: 'image', path: file, filename: 'shot.png' }, 'm-2');
+    expect(r.ok).toBe(true);
+    const files = calls.find((c) => c.url.includes('/files'))!;
+    expect(files.body).toMatchObject({ file_type: 1, file_name: 'shot.png', srv_send_msg: false });
+    expect((files.body as { file_data: string }).file_data).toBe(bytes.toString('base64'));
+    expect(files.body).not.toHaveProperty('url');
+    const msg = calls.find((c) => c.url.includes('/messages'))!;
+    expect(msg.body).toMatchObject({ msg_type: 7, msg_id: 'm-2', msg_seq: 2 });
+  });
+
+  it('本地大文件（>5MB）：走分片上传（prepare → PUT → part_finish → merge）', async () => {
+    const big = Buffer.alloc(5 * 1024 * 1024 + 1, 0xab);
+    const file = path.join(TMP, 'big.png');
+    fs.writeFileSync(file, big);
+    const calls = stubMediaFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    const r = await adapter.sendMedia!({ id: 'u1' }, { kind: 'image', path: file, filename: 'big.png' }, undefined);
+    expect(r.ok).toBe(true);
+    const prep = calls.find((c) => c.url.includes('/upload_prepare'))!;
+    expect(prep.body).toMatchObject({
+      file_type: 1,
+      file_size: String(big.byteLength),
+      file_name: 'big.png',
+      md5: expect.any(String),
+      sha1: expect.any(String),
+      md5_10m: expect.any(String),
+    });
+    const puts = calls.filter((c) => c.method === 'PUT' && c.url.startsWith('https://cos.example/'));
+    expect(puts).toHaveLength(2); // 3MB + 2MB+1
+    expect((puts[0]!.body as Buffer).byteLength).toBe(3145728);
+    expect((puts[1]!.body as Buffer).byteLength).toBe(big.byteLength - 3145728);
+    const finishes = calls.filter((c) => c.url.includes('/upload_part_finish'));
+    expect(finishes.map((c) => (c.body as { part_index: number }).part_index)).toEqual([0, 1]);
+    const merge = calls.filter((c) => c.url.includes('/files'))[0]!;
+    expect(merge.body).toMatchObject({ file_type: 1, file_name: 'big.png', upload_id: 'up-1', srv_send_msg: false });
+    expect(merge.body).not.toHaveProperty('url');
+    expect(merge.body).not.toHaveProperty('file_data');
+  });
+
+  it('本地文件不存在 / 非 http URL：fail-soft 返回错误（不抛）', async () => {
+    stubMediaFetch();
+    const adapter = createQqBotAdapter({ appId: 'a', clientSecret: 's' });
+    const missing = await adapter.sendMedia!({ id: 'u1' }, { kind: 'image', path: path.join(TMP, 'nope.png') }, undefined);
+    expect(missing.ok).toBe(false);
+    expect(missing.error).toContain('读取本地附件失败');
+    const badUrl = await adapter.sendMedia!({ id: 'u1' }, { kind: 'image', url: 'ftp://example.com/a.png' }, undefined);
+    expect(badUrl.ok).toBe(false);
+    expect(badUrl.error).toContain('http/https');
   });
 });

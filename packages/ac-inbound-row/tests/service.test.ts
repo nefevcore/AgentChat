@@ -44,8 +44,8 @@ class FakeAdapter implements ChannelAdapter {
   readonly sent: Array<{ to: string; text: string; msgRef?: string }> = [];
   /** 行侧供给的被动序号（与 sent 平行索引；undefined = 主动消息无锚） */
   readonly seqs: Array<number | undefined> = [];
-  /** 富媒体发送记录（kind/url 对） */
-  readonly media: Array<{ to: string; kind: string; url: string; msgRef?: string }> = [];
+  /** 富媒体发送记录（kind + url 或本地 path/filename） */
+  readonly media: Array<{ to: string; kind: string; url?: string; path?: string; filename?: string; msgRef?: string }> = [];
   started = false;
   /** 模拟平台拒收——非空则 send 返回 {ok:false, error}（契约：失败不抛） */
   rejectWith: string | null = null;
@@ -59,7 +59,14 @@ class FakeAdapter implements ChannelAdapter {
     return { ok: true };
   }
   async sendMedia(to: { id: string }, m: OutboundMedia, msgRef?: string): Promise<{ ok: boolean; error?: string }> {
-    this.media.push({ to: to.id, kind: m.kind, url: m.url, ...(msgRef !== undefined ? { msgRef } : {}) });
+    this.media.push({
+      to: to.id,
+      kind: m.kind,
+      ...(m.url !== undefined ? { url: m.url } : {}),
+      ...(m.path !== undefined ? { path: m.path } : {}),
+      ...(m.filename !== undefined ? { filename: m.filename } : {}),
+      ...(msgRef !== undefined ? { msgRef } : {}),
+    });
     if (this.mediaRejectWith !== null) return { ok: false, error: this.mediaRejectWith };
     return { ok: true };
   }
@@ -2894,6 +2901,23 @@ describe('附件出向（send_reply/notify 富媒体随发）', () => {
       expect(h.adapter.sent[0]!.msgRef).toBeUndefined(); // notify 恒主动
       expect(h.adapter.media.length).toBe(1);
       expect(h.adapter.media[0]!.msgRef).toBeUndefined();
+    } finally { await h.dispose(); }
+  });
+
+  it('send_reply 带本地附件 path：path/filename 原样交给适配器（不等同 url 通道）', async () => {
+    const h = await boot();
+    try {
+      h.adapter.onMessage!(MSG());
+      await new Promise((r) => setTimeout(r, 60));
+      const local = path.join(ROOT, 'files', 'admin', 'shot.png');
+      fs.mkdirSync(path.dirname(local), { recursive: true });
+      fs.writeFileSync(local, Buffer.from([1, 2, 3]));
+      const r1 = await h.svc.replyToSource('qqb-m-1', '见截图', { kind: 'image', path: local, filename: 'shot.png' });
+      expect(r1.ok).toBe(true);
+      expect((r1.result as { media?: unknown }).media).toBeUndefined();
+      expect(h.adapter.media).toHaveLength(1);
+      expect(h.adapter.media[0]).toMatchObject({ kind: 'image', path: local, filename: 'shot.png' });
+      expect(h.adapter.media[0]!.url).toBeUndefined();
     } finally { await h.dispose(); }
   });
 });

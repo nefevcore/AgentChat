@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "QQ 官方机器人适配器纯库：实现 ac-inbound-core 的 ChannelAdapter 契约——WS 网关（READY 才重置退避 / 4004 强制刷新 token / 限流长退避 / 连败熔断）+ REST 发送（C2C，被动回复锚 msgRef）+ 消息解析（C2C/群@，图片附件保真，纯图片 text 空不丢）",
+  "description": "QQ 官方机器人适配器纯库：实现 ac-inbound-core 的 ChannelAdapter 契约——WS 网关（READY 才重置退避 / 4004 强制刷新 token / 限流长退避 / 连败熔断）+ REST 发送（C2C，被动回复锚 msgRef）+ 富媒体 sending（msg_type=7：本地图片二进制/分片上传或 URL 转存）+ 消息解析（C2C/群@，图片附件保真，纯图片 text 空不丢）",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

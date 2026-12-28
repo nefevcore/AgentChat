@@ -3989,7 +3989,7 @@ export class InboundService extends Service {
     }
     const mr = await rt.adapter.sendMedia(this.passiveRecipient(openid, ref), media, ref);
     if (!mr.ok) return mr.error ?? '富媒体发送失败';
-    void this.recordChannelOutbound(rt, openid, '[' + media.kind + '] ' + media.url, 'media-' + issueRequestId());
+    void this.recordChannelOutbound(rt, openid, '[' + media.kind + '] ' + (media.url ?? media.filename ?? media.path ?? ''), 'media-' + issueRequestId());
     return undefined;
   }
 

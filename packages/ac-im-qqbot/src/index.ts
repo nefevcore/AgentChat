@@ -15,6 +15,10 @@
 // 做 IO 与状态机编排。
 // ============================================================
 import WS from 'ws';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { BackoffCalculator } from 'ac-inbound-core';
 import type {
   ChannelAdapter,
@@ -91,7 +95,8 @@ export function attachmentsOf(event: QqEvent): InboundAttachment[] {
   for (const a of raw) {
     const url = typeof a.url === 'string' ? a.url : '';
     if (url === '') continue;
-    const isImage = /^image\//i.test(String(a.content_type ?? ''))
+    // content_type 形如 image/jpeg（部分事件给裸 'image'）——扩展名兜底
+    const isImage = /^image(?:\/|$)/i.test(String(a.content_type ?? ''))
       || /\.(png|jpe?g|gif|webp|bmp)$/i.test(String(a.filename ?? url));
     out.push({
       kind: isImage ? 'image' : 'file',
@@ -159,10 +164,177 @@ async function fetchToken(cfg: QqBotConfig, state: TokenState, force: boolean, l
   return state.token;
 }
 
+/** 消息类型 → QQ 富媒体 file_type（1=图片 2=视频 3=语音 4=文件） */
+const FILE_TYPE_BY_KIND: Record<OutboundMedia['kind'], number> = {
+  image: 1,
+  video: 2,
+  voice: 3,
+  file: 4,
+};
+/** 二进制直传上限 5MB（官方文档）；超过走分片上传 */
+const MAX_INLINE_UPLOAD_BYTES = 5 * 1024 * 1024;
+/** md5_10m 取样字节数（文件前 10002432 字节） */
+const MD5_10M_BYTES = 10002432;
+/** QQ 富媒体硬上限 200MB */
+const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
+
+class QqHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function qqFetchJson(url: string, init: RequestInit, label: string): Promise<unknown> {
+  const r = await fetch(url, init);
+  const txt = await r.text();
+  if (!r.ok) throw new QqHttpError(r.status, label + ' ' + r.status + ' ' + txt.slice(0, 200));
+  if (txt === '') return {};
+  try {
+    return JSON.parse(txt) as unknown;
+  } catch {
+    throw new Error(label + ' 响应非 JSON: ' + txt.slice(0, 160));
+  }
+}
+
+function fileInfoOf(raw: unknown, label: string): string {
+  const src = raw !== null && typeof raw === 'object' && 'data' in raw
+    ? (raw as { data?: unknown }).data
+    : raw;
+  const fileInfo = src !== null && typeof src === 'object' ? (src as { file_info?: unknown }).file_info : undefined;
+  if (typeof fileInfo !== 'string' || fileInfo === '') {
+    throw new Error(label + ' 响应无 file_info: ' + JSON.stringify(raw).slice(0, 160));
+  }
+  return fileInfo;
+}
+
+function authHeaders(token: string): Record<string, string> {
+  return { Authorization: 'QQBot ' + token, 'Content-Type': 'application/json' };
+}
+
+/** URL 上传（平台拉取转存）——要求公网可访问 http(s) 地址 */
+async function uploadMediaByUrl(token: string, openid: string, fileType: number, url: string): Promise<string> {
+  const raw = await qqFetchJson(
+    API + '/v2/users/' + encodeURIComponent(openid) + '/files',
+    { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ file_type: fileType, url, srv_send_msg: false }) },
+    'upload media',
+  );
+  return fileInfoOf(raw, 'upload media');
+}
+
+/** 二进制直传（≤5MB：file_data 为 base64 字符串） */
+async function uploadMediaInline(token: string, openid: string, fileType: number, fileName: string, buf: Buffer): Promise<string> {
+  const raw = await qqFetchJson(
+    API + '/v2/users/' + encodeURIComponent(openid) + '/files',
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({ file_type: fileType, file_name: fileName, file_data: buf.toString('base64'), srv_send_msg: false }),
+    },
+    'upload media (inline)',
+  );
+  return fileInfoOf(raw, 'upload media (inline)');
+}
+
 /**
- * C2C 富媒体发送：URL 形态上传（POST /v2/users/{openid}/files，
- * 官方支持 url/file 两种）拿 file_info → msg_type=7 发送。文件上限 100MB；
- * 与文本同享被动锚（60 分钟窗口）与 msg_seq 递增。
+ * 分片上传合并（本地大文件 >5MB，官方推荐）：upload_prepare → 逐片 PUT 预签名 URL +
+ * upload_part_finish → 携带 upload_id 调 /files 合并拿 file_info。
+ */
+async function uploadMediaChunked(token: string, openid: string, fileType: number, fileName: string, buf: Buffer): Promise<string> {
+  const md5Of = (b: Uint8Array): string => createHash('md5').update(b).digest('hex');
+  const sha1Of = (b: Uint8Array): string => createHash('sha1').update(b).digest('hex');
+  const base = API + '/v2/users/' + encodeURIComponent(openid);
+  const prepareRaw = await qqFetchJson(
+    base + '/upload_prepare',
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        file_type: fileType,
+        file_size: String(buf.byteLength),
+        file_name: fileName,
+        md5: md5Of(buf),
+        sha1: sha1Of(buf),
+        md5_10m: md5Of(buf.subarray(0, Math.min(buf.byteLength, MD5_10M_BYTES))),
+      }),
+    },
+    'upload prepare',
+  );
+  const src = prepareRaw !== null && typeof prepareRaw === 'object' && 'data' in prepareRaw
+    ? (prepareRaw as { data?: Record<string, unknown> }).data ?? (prepareRaw as Record<string, unknown>)
+    : prepareRaw as Record<string, unknown>;
+  const uploadId = typeof src.upload_id === 'string' ? src.upload_id : '';
+  if (uploadId === '') throw new Error('upload prepare 响应无 upload_id: ' + JSON.stringify(prepareRaw).slice(0, 160));
+  const rawParts = Array.isArray(src.parts) ? src.parts as Array<Record<string, unknown>> : [];
+  if (rawParts.length === 0) throw new Error('upload prepare 响应无 parts: ' + JSON.stringify(prepareRaw).slice(0, 160));
+  const defaultBlock = Number(src.block_size) || 0;
+  const parts = rawParts
+    .map((p, i) => ({
+      index: Number(p.index ?? p.part_index ?? i) || 0,
+      url: typeof p.presigned_url === 'string' ? p.presigned_url : '',
+      blockSize: Number(p.block_size) || defaultBlock,
+    }))
+    .sort((a, b) => a.index - b.index);
+  let offset = 0;
+  for (const part of parts) {
+    if (part.url === '') throw new Error('upload prepare 分片 ' + part.index + ' 无 presigned_url');
+    const size = part.blockSize > 0 ? part.blockSize : buf.byteLength - offset;
+    const chunk = buf.subarray(offset, Math.min(buf.byteLength, offset + size));
+    offset += chunk.byteLength;
+    const put = await fetch(part.url, { method: 'PUT', body: chunk as unknown as BodyInit });
+    if (!put.ok) {
+      const txt = await put.text().catch(() => '');
+      throw new Error('upload part PUT ' + part.index + ' ' + put.status + ' ' + txt.slice(0, 160));
+    }
+    await qqFetchJson(
+      base + '/upload_part_finish',
+      {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({
+          upload_id: uploadId,
+          part_index: part.index,
+          block_size: String(chunk.byteLength),
+          md5: md5Of(chunk),
+        }),
+      },
+      'upload part finish',
+    );
+  }
+  const merged = await qqFetchJson(
+    base + '/files',
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({ file_type: fileType, file_name: fileName, upload_id: uploadId, srv_send_msg: false }),
+    },
+    'upload merge',
+  );
+  return fileInfoOf(merged, 'upload merge');
+}
+
+/** 本地附件来源：media.path 优先；url 给 file:// 或非 http(s) 本地路径也兼容 */
+function localMediaOf(media: OutboundMedia): { path: string; filename: string } | null {
+  let raw: string | undefined = media.path;
+  if (raw === undefined && media.url !== undefined) {
+    // url 字段兼容本地路径，但 http(s)/其他带协议地址仍走 URL 分支（非法协议由调用方报错）
+    if (media.url.startsWith('file://')) raw = media.url;
+    else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(media.url)) raw = media.url;
+  }
+  if (raw === undefined || raw === '') return null;
+  if (raw.startsWith('file://')) {
+    try { raw = fileURLToPath(raw); } catch { /* 保持原串，后续读文件报错 */ }
+  }
+  return { path: raw, filename: media.filename ?? path.basename(raw) };
+}
+
+/**
+ * C2C 富媒体发送（msg_type=7）：
+ *   · 本地文件（path）—— ≤5MB 走二进制直传（file_data base64），>5MB 走官方分片上传；
+ *   · 公网 URL（url）—— 平台下载转存。
+ * 上传拿 file_info → POST /v2/users/{openid}/messages {msg_type:7, media:{file_info}}；
+ * 与文本同享被动锚（60 分钟窗口）与 msg_seq 递增。单聊上传的文件只能发单聊。
  */
 async function sendC2CMedia(
   cfg: QqBotConfig,
@@ -174,27 +346,35 @@ async function sendC2CMedia(
 ): Promise<SendResult> {
   try {
     const tk = await fetchToken(cfg, state, false, log);
-    // 1) 上传拿 file_info（url 形态——平台拉取转存）
-    const up = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/files', {
-      method: 'POST',
-      headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file_type: 1, url: media.url, srv_file_id: 'cr-1492-' + Date.now() }),
-    });
-    const upTxt = await up.text();
-    if (!up.ok) {
-      if (up.status === 401) state.exp = 0;
-      return { ok: false, error: 'upload media ' + up.status + ' ' + upTxt.slice(0, 200) };
+    const fileTypeTable: Record<string, number> = FILE_TYPE_BY_KIND;
+    const fileType = fileTypeTable[media.kind] ?? 4;
+    const local = localMediaOf(media);
+    let fileInfo: string;
+    if (local !== null) {
+      let buf: Buffer;
+      try {
+        buf = fs.readFileSync(local.path);
+      } catch (err: unknown) {
+        return { ok: false, error: '读取本地附件失败（' + local.path + '）：' + (err instanceof Error ? err.message : String(err)) };
+      }
+      if (buf.byteLength === 0) return { ok: false, error: '本地附件为空文件：' + local.path };
+      if (buf.byteLength > MAX_MEDIA_BYTES) return { ok: false, error: '本地附件超过 QQ 200MB 上限：' + buf.byteLength + ' 字节' };
+      fileInfo = buf.byteLength <= MAX_INLINE_UPLOAD_BYTES
+        ? await uploadMediaInline(tk, to.id, fileType, local.filename, buf)
+        : await uploadMediaChunked(tk, to.id, fileType, local.filename, buf);
+    } else {
+      const url = media.url ?? '';
+      if (!/^https?:\/\//i.test(url)) {
+        return { ok: false, error: '附件 url 须为 http/https 地址（或给 path 本地文件）：' + url.slice(0, 120) };
+      }
+      fileInfo = await uploadMediaByUrl(tk, to.id, fileType, url);
     }
-    const fileInfo = ((upTxt === '' ? {} : JSON.parse(upTxt)) as { file_info?: string }).file_info;
-    if (typeof fileInfo !== 'string' || fileInfo === '') {
-      return { ok: false, error: 'upload media 响应无 file_info: ' + upTxt.slice(0, 160) };
-    }
-    // 2) 发送（msg_type=7；seq 与文本同规——行侧供给优先）
+    // 发送（msg_type=7；seq 与文本同规——行侧供给优先）
     const body: Record<string, unknown> = { msg_type: 7, msg_seq: outboundSeq(to, msgRef), media: { file_info: fileInfo } };
     if (msgRef !== undefined && msgRef !== '') body.msg_id = msgRef;
     const r = await fetch(API + '/v2/users/' + encodeURIComponent(to.id) + '/messages', {
       method: 'POST',
-      headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
+      headers: authHeaders(tk),
       body: JSON.stringify(body),
     });
     const txt = await r.text();
@@ -205,6 +385,7 @@ async function sendC2CMedia(
     const j = (txt === '' ? {} : JSON.parse(txt)) as { id?: string };
     return { ok: true, ...(typeof j.id === 'string' ? { messageId: j.id } : {}) };
   } catch (err: unknown) {
+    if (err instanceof QqHttpError && err.status === 401) state.exp = 0;
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }

@@ -54,7 +54,7 @@ function fakeSvc(over: Partial<Record<string, unknown>> = {}): Record<string, un
     _calls: calls,
     async dispatchContinue(a: unknown) { calls.push({ m: 'dispatchContinue', a }); return { ok: true, result: { requestId: 'R1', conversationId: 'c' } }; },
     async dispatchNew(a: unknown) { calls.push({ m: 'dispatchNew', a }); return { ok: true, result: { requestId: 'R2', conversationId: 'u1' } }; },
-    async replyToSource(id: string, text: string) { calls.push({ m: 'replyToSource', a: { id, text } }); return { ok: true, result: { sent: 1 } }; },
+    async replyToSource(id: string, text: string, attachment?: unknown) { calls.push({ m: 'replyToSource', a: { id, text, ...(attachment !== undefined ? { attachment } : {}) } }); return { ok: true, result: { sent: 1 } }; },
     async notifySend(a: unknown) { calls.push({ m: 'notifySend', a }); return { ok: true, result: { sent: 1 } }; },
     // 模板解析/只读面（默认空模板；用例按需覆盖）
     routeTemplateOf() { return { ok: true, id: 'work', template: {} }; },
@@ -290,6 +290,66 @@ describe('face 工具执行层', () => {
     const bad = await exec.get('send_reply')!(null, {}, {});
     expect(bad.ok).toBe(false);
     expect(bad.error).toContain('缺少 text');
+  });
+
+  it('send_reply 本地附件：数据根相对 / 绝对路径 → OutboundMedia{path, filename}（kind 缺省按扩展名推断）', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const file = path.join(ROOT, 'files', 'creator', '_tmp', 'shot.png');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from([1, 2, 3]));
+    const r = await exec.get('send_reply')!(null, { text: '截图', attachment: { path: 'files/creator/_tmp/shot.png' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(r.ok).toBe(true);
+    const call = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[0]!;
+    expect(call.a.attachment).toMatchObject({ kind: 'image', path: fs.realpathSync(file), filename: 'shot.png' });
+
+    const r2 = await exec.get('send_reply')!(null, { text: '截图2', attachment: { kind: 'image', path: file, filename: 'custom.png' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(r2.ok).toBe(true);
+    const call2 = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[1]!;
+    expect(call2.a.attachment).toMatchObject({ kind: 'image', path: fs.realpathSync(file), filename: 'custom.png' });
+
+    // 只发附件（text 可空）也放行
+    const r3 = await exec.get('send_reply')!(null, { attachment: { path: 'files/creator/_tmp/shot.png' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(r3.ok).toBe(true);
+    const call3 = (svc._calls as Array<{ m: string; a: Record<string, unknown> }>)[2]!;
+    expect(call3.a.text).toBe('');
+    expect(call3.a.attachment).toMatchObject({ kind: 'image', filename: 'shot.png' });
+  });
+
+  it('send_reply 附件校验：缺路径/不存在/越界（根外文件、符号链接逃逸）→ 拒绝且不发送', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const missing = await exec.get('send_reply')!(null, { text: 'x', attachment: { kind: 'image', path: 'files/nope.png' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(missing.ok).toBe(false);
+    expect(missing.error).toContain('不存在');
+    const empty = await exec.get('send_reply')!(null, { text: 'x', attachment: { kind: 'image' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(empty.ok).toBe(false);
+    expect(empty.error).toContain('需要 url');
+    const outside = await exec.get('send_reply')!(null, { text: 'x', attachment: { path: fileURLToPath(import.meta.url) } }, { meta: { inboundRequestId: 'R9' } });
+    expect(outside.ok).toBe(false);
+    expect(outside.error).toContain('不在数据根或已登记工作区根内');
+    // 符号链接指向根外 → realpath 后拒
+    const link = path.join(ROOT, 'files', 'escape.png');
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    try {
+      fs.symlinkSync(fileURLToPath(import.meta.url), link);
+      const escape = await exec.get('send_reply')!(null, { text: 'x', attachment: { path: 'files/escape.png' } }, { meta: { inboundRequestId: 'R9' } });
+      expect(escape.ok).toBe(false);
+      expect(escape.error).toContain('不在数据根或已登记工作区根内');
+    } catch { /* Windows 无权限建符号链接时跳过逃逸子断言（根外绝对路径已覆盖） */ }
+    expect((svc._calls as unknown[]).length).toBe(0);
+  });
+
+  it('send_reply 公网 URL 附件仍可用；非法 kind 拒', async () => {
+    const svc = fakeSvc();
+    const { exec } = mountFace(svc);
+    const r = await exec.get('send_reply')!(null, { text: 'x', attachment: { kind: 'image', url: 'https://example.com/a.png' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(r.ok).toBe(true);
+    const call = (svc._calls as Array<{ a: Record<string, unknown> }>)[0]!;
+    expect(call.a.attachment).toMatchObject({ kind: 'image', url: 'https://example.com/a.png' });
+    const bad = await exec.get('send_reply')!(null, { text: 'x', attachment: { kind: 'sticker', url: 'https://example.com/a.png' } }, { meta: { inboundRequestId: 'R9' } });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toContain('attachment.kind');
   });
 
   it('list_conversations：读面返回会话预览（无 agents 目录 → 空数组不抛）', async () => {

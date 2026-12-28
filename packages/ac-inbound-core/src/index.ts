@@ -100,13 +100,22 @@ export interface SendResult {
 
 /**
  * 出向附件：摘要正文 + 文件卡片（「轰炸 vs 信息损失」的中间态——
- * 正文短摘要、全文走附件）。URL 形态——平台代上传转存，宿主无需文件读权限。
+ * 正文短摘要、全文走附件）。
+ *
+ * 两种来源（url 与 path 至少给一个）：
+ *   · url  —— 可公开访问的 http(s) 地址，平台拉取转存；
+ *   · path —— 本机文件绝对路径（行侧校验在数据根/已登记工作区根内后交给适配器，
+ *             适配器读文件自行上传——解决「本地截图无法先放到公网」）。
  */
 export interface OutboundMedia {
   /** 平台文件类型：'image' | 'video' | 'voice' | 'file'（任意格式文件卡片） */
   kind: 'image' | 'video' | 'voice' | 'file';
-  /** 可公开访问的文件 URL（平台拉取转存） */
-  url: string;
+  /** 可公开访问的文件 URL（平台拉取转存）；与 path 二选一 */
+  url?: string;
+  /** 本机文件绝对路径（适配器读文件自行上传）；与 url 二选一 */
+  path?: string;
+  /** 文件名（可选；path 来源缺省取 basename） */
+  filename?: string;
 }
 
 /** 平台协议契约（QQ 官方 bot / 微信 / … 实现，纯库形态） */
