@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "MCP 行（ctx.mcp）：全局服务器注册（注册即归属/懒建连——对齐 ac-llm 范式）+ 发现工具注册进 ctx.tools（撞名命名空间前缀）；per-Agent 暴露走 AgentConfig.tools 白名单；行 Config.servers 放行服务器清单",
+  "description": "MCP 行（ctx.mcp）：单工具 execute_mcp_tool 动态分发（调用期懒建连 + tools/list 发现，cr-2127——工具面恒定，前缀快照稳定）；服务器清单分层（行 Config / settings.mcp 全局层 / Agent 差异层）；MCP_SERVERS 提示段列出生效服务器",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

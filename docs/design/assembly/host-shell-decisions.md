@@ -589,7 +589,11 @@ menu-assembly.md §四/§七。
   只改终态行与状态板。
 - 引用规则：母档案依据写 R-n / D-n / S-n；本簿条目按篇名引用。
 
-# 〈工具源统一：MCP 冷启动盲窗为显式取舍〉（2026-11-15，cr-1114 批2）
+# 〈工具源统一：MCP 冷启动盲窗为显式取舍〉（2026-11-15，cr-1114 批2；**被取代** 2026-12-28，cr-2127）
+
+> **状态：被取代**（cr-2127）：MCP 工具面退出注入，改单工具 `execute_mcp_tool` 动态分发——
+> 「工具面随发现时机变」这一盲窗/对账问题整体消失；发现缓存（`meta/mcp-discovery/`）随之下线。
+> 下方判例保留作历史。见后文〈MCP 工具面退出注入：单工具 execute_mcp_tool 动态分发〉。
 
 ## 裁决
 
@@ -619,6 +623,26 @@ MCP 工具面本质动态（服务器可换工具），故只有「缓存承诺�
 契约（`ac-tools/contract.ts`：bootFace / discover + `tools/source-changed` 事件），消费方
 无 per-source 分支。
 
+
+# 〈MCP 工具面退出注入：单工具 execute_mcp_tool 动态分发〉（2026-12-28，cr-2127）
+
+## 裁决
+
+**MCP 不再把每个服务器工具注册进 `ctx.tools`（per-server 注入已退役）——工具面恒为单工具 `execute_mcp_tool({ server, tool?, arguments? })`，调用期现解析、懒建连、动态分发。**
+
+| 项 | 内容 |
+|---|---|
+| 根因 | 前缀快照 / KV cache 逐字节前缀匹配：MCP 工具面随发现时机（缓存承诺面 → 懒注册 → sync 对账 / 壳重启后差异层首轮懒注册）变化 → 工具数组 / PTC_SDK 段漂移 → ③ 重算，整段历史前缀失效 |
+| 形态 | `execute_mcp_tool`：server 必填（授权门按它裁断 mcp-server 资产投影）；省略 tool = 列该服务器工具与 inputSchema；给 tool + arguments = 调用。服务器名经提示段 `MCP_SERVERS`（ac-mcp 注册，order 373）列出生效清单 |
+| 可见性 | 行装载 = 授权动作；discover 只读设置层 `enabled === false`（不读连接 / 发现态 / 服务器清单）——工具面与发现时机无关 |
+| 退役 | ToolSource 契约实现（ac-mcp 侧）/ 撞名命名空间 `pickToolName`（ac-mcp-core）/ 发现缓存 `meta/mcp-discovery/` / `loop/before-run` 工具面收敛 |
+| 保留 | 清单分层（行 Config / settings.mcp 全局层 mcp.json / Agent 差异层——调用时懒注册池外服务器）；连接单飞；listChanged 通知驱动重发现 |
+
+## 论据
+
+工具面只要还逐字节进入请求，就必须是「配置事实」的函数，不能是「运行期瞬态」的函数（连接 / 发现 / 缓存的
+时序）。单工具动态分发把动态性收进调用期（结果进上下文而非前缀），与 cr-1951 渐进暴露轴同理：**能不动的字节不动**。
+per-Agent enabled=false 仍走 discover（设置事实）——禁用即退出工具面。
 
 # 〈config 键面自述与守门〉（2026-11-12 立项定向，cr-1037 全批落地）
 

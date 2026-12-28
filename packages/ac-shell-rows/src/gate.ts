@@ -7,8 +7,9 @@
 // 语义（授权草稿 C 节）：
 //   · 每 run 前重读两层 auth → projectEffective 现算投影（缓存 run 级——
 //     在线吊销最坏延迟 = run 收束 + 下次重读，协议规格 E 最终一致）；
-//   · 裁断面 v1（授权资产轴）：MCP 工具执行硬闸——所属服务器 ∈ 投影
-//     mcp-server 放行集才放行（fail-closed：投影空 = 全拒）；
+//   · 裁断面 v1（授权资产轴）：MCP 调用硬闸——execute_mcp_tool 的 server 实参
+//     （cr-2127 起 MCP 为单工具动态分发；server 由 McpService.serverOfCall 解出）
+//     ∈ 投影 mcp-server 放行集才放行（fail-closed：投影空 / 缺 server = 全拒）；
 //   · 第一方行工具无第二闸——「装了即可见」（声明面 = 行集引用即授权，
 //     「装载 = 授权动作」）；
 //   · credential 资产不经门（resolve 链在 credentials 垫片，条目缺席 = 空）；
@@ -76,12 +77,18 @@ export function makeToolsGateRow(options: ToolsGateOptions): Plugin {
         return next();
       }, { description: 'tools 授权门：run 边界投影缓存失效（每 run 前重读）' });
 
-      // MCP 工具执行硬闸：所属服务器 ∈ 投影放行集（fail-closed）
+      // MCP 调用硬闸：目标服务器（execute_mcp_tool 的 server 实参）∈ 投影放行集（fail-closed）
       ctx.on('tool/before-execute', (execution: ToolExecution, next: () => Promise<ToolResult>) => {
-        const mcp = ctx.get('mcp', false) as { serverOfTool(n: string): string | undefined } | undefined;
+        const mcp = ctx.get('mcp', false) as { serverOfCall(n: string, a?: Record<string, unknown>): string | null | undefined } | undefined;
         if (mcp === undefined) return next(); // mcp 行不在集 = 无 MCP 工具
-        const server = mcp.serverOfTool(execution.call.name);
+        const server = mcp.serverOfCall(execution.call.name, execution.call.args);
         if (server === undefined) return next(); // 非 MCP 工具：装了即可见
+        if (server === null) {
+          return {
+            ok: false as const,
+            error: `工具 ${execution.call.name} 缺少 server 参数——MCP 调用须点名服务器（授权门按 mcp-server 投影裁断，fail-closed）。`,
+          };
+        }
         if (!project().mcpAllowed.has(server)) {
           return {
             ok: false as const,

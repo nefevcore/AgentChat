@@ -1008,14 +1008,14 @@
           "key": "settings.mcp.enabled",
           "label": "启用 MCP 暴露",
           "type": "boolean",
-          "description": "false = 软停用（本层生效范围收敛 MCP 工具暴露为空；定义保留——Agent 差异层 true 可复活重挂）。保存后热生效。",
+          "description": "false = 软停用（本 Agent 的 execute_mcp_tool 从工具面隐藏；定义保留——Agent 差异层 true 可恢复）。保存后热生效。",
           "default": true
         },
         {
           "key": "settings.mcp.file",
           "label": "服务器清单文件",
           "type": "file",
-          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一 run 生效。Agent 差异层指向自己的清单即覆盖（可含池外服务器）。",
+          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一调用生效。Agent 差异层指向自己的清单即覆盖（可含池外服务器）。",
           "default": "mcp.json"
         }
       ]
@@ -1459,14 +1459,14 @@
           "name": "enabled",
           "label": "启用 MCP 暴露",
           "type": "boolean",
-          "description": "false = 软停用（本层生效范围收敛 MCP 工具暴露为空；定义保留——Agent 差异层 true 可复活重挂）。保存后热生效。",
+          "description": "false = 软停用（本 Agent 的 execute_mcp_tool 从工具面隐藏；定义保留——Agent 差异层 true 可恢复）。保存后热生效。",
           "default": true
         },
         {
           "name": "file",
           "label": "服务器清单文件",
           "type": "file",
-          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一 run 生效。Agent 差异层指向自己的清单即覆盖（可含池外服务器）。",
+          "description": "清单载体 JSON（{ \"servers\": [...] } 或裸数组）；相对路径锚定工作区根（无工作区 = 数据根）。文件存在即整体替换行基线；下一调用生效。Agent 差异层指向自己的清单即覆盖（可含池外服务器）。",
           "default": "mcp.json"
         }
       ],

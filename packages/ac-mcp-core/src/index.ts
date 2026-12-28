@@ -15,8 +15,6 @@
 //     在 cause，message 只有 "fetch failed"）——实现住 ac-error-core
 //     纯库（ac-llm 重试判定/loop 收束诊断共享），本包内部消费
 //   · resolveEnvVars      stdio env 的 ${VAR} 展开
-//   · pickToolName        撞名命名空间策略（裸名 → `${server}__${name}`
-//     回退；仍撞 → null 跳过）
 //
 // 测试注入面：createSdkConnection 的 loaders（loadSdk/loadUndici）
 // 可注入假实现——纯库单测零网络零子进程。
@@ -90,17 +88,6 @@ export function isHttpTransport(config: McpServerConfig): boolean {
   if (config.transport === 'stdio') return false;
   if (config.url) return true;
   return /^https?:\/\//i.test(config.command ?? '');
-}
-
-/**
- * 撞名命名空间策略：裸名优先；已被占用（含其他 MCP 服务器/本地工具）
- * → `${server}__${name}` 前缀回退；仍占用 → null（跳过并告警）。
- * @param taken 已占用的工具名集合（调用方维护，含本次会注册的名字）
- */
-export function pickToolName(server: string, toolName: string, taken: Set<string>): string | null {
-  if (!taken.has(toolName)) return toolName;
-  const prefixed = `${server}__${toolName}`;
-  return taken.has(prefixed) ? null : prefixed;
 }
 
 // ============================================================

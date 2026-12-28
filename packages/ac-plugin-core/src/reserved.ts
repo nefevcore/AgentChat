@@ -63,6 +63,8 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   'goal', 'todo',
   // ac-skill（技能加载工具：按名加载全局/本 Agent 专属技能正文）
   'load_skill',
+  // ac-mcp（cr-2127：单工具动态分发 MCP 调用——server + tool + arguments）
+  'execute_mcp_tool',
   // ac-plugin-registry（install_plugin）
   'register_plugin', 'unregister_plugin', 'install_plugin',
   // ac-sap-adt（37 个 adt_* 工具：SAP ADT 直连——需 sap-adt 能力标签才可见，

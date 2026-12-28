@@ -80,9 +80,10 @@ reconcile 比对同源——此前写面记内存「模板 config 换 id」形�
 ### mcp（服务器清单）
 
 - `mcp.json`（缺省清单文件）：`{ servers: [...] }` 或裸数组——**文件存在即
-  整体替换行基线**（cordis.yml mcp 行 config），改动下一 run 热生效；
-- Agent 差异层 = 指向自己的清单文件即覆盖（可含池外服务器，run 时动态建连）；
-  暴露面按生效清单收敛（非 MCP 工具不动）。
+  整体替换行基线**（cordis.yml mcp 行 config），改动下一调用热生效；
+- Agent 差异层 = 指向自己的清单文件即覆盖（可含池外服务器，调用时懒注册懒建连）；
+  调用范围按生效清单收敛（cr-2127：工具面恒为单工具 `execute_mcp_tool`，
+  服务器清单经提示段 `MCP_SERVERS` 告知；`enabled:false` 隐藏该工具）。
 
 ### goal / todo
 

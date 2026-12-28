@@ -6,7 +6,6 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveEnvVars,
   isHttpTransport,
-  pickToolName,
   SdkConnection,
   type McpSdk,
   type SdkClientLike,
@@ -29,17 +28,6 @@ describe('resolveEnvVars / isHttpTransport', () => {
     expect(isHttpTransport({ name: 'a', command: 'https://x' })).toBe(true);
     expect(isHttpTransport({ name: 'a', command: 'npx', transport: 'stdio' })).toBe(false);
     expect(isHttpTransport({ name: 'a', command: 'npx' })).toBe(false);
-  });
-});
-
-describe('pickToolName（撞名命名空间策略）', () => {
-  it('裸名优先 → `${server}__${name}` 回退 → 仍撞 null', () => {
-    const taken = new Set<string>();
-    expect(pickToolName('s1', 'echo', taken)).toBe('echo');
-    taken.add('echo');
-    expect(pickToolName('s1', 'echo', taken)).toBe('s1__echo');
-    taken.add('s1__echo');
-    expect(pickToolName('s1', 'echo', taken)).toBeNull();
   });
 });
 
