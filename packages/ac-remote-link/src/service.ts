@@ -55,6 +55,12 @@ const MAX_REMOTE_RESULT_BYTES = 300 * 1024;
  * 防「被夺/伪造设备」注入伪造端点（非自我限制），语义见 forwardRpc 注释。 */
 const DELIVER_METHODS = new Set(['conversation/deliver', 'group/send', 'interaction/reply']);
 
+/** 进程级破坏性 RPC 拒绝转发（cr-2136）：registerRpc 处理器只收 params、无 caller 身份，
+ * RPC 内分不出本地 WebUI 与远程转发——配对设备（哪怕只持 read 档）不得经此触发宿主 / 壳
+ * 重启。不是 scopes 白名单（那会与 webui 功能面失步，见上），是「守卫无法自持」的方法
+ * 清单：新增进程级破坏性 RPC（重启 / 关闭类）须同步登记此处。 */
+const RPC_FORWARD_DENY: ReadonlySet<string> = new Set(['monitor/restart']);
+
 export class RemoteLinkService extends Service {
   static inject = ['webServer'];
 
@@ -643,8 +649,11 @@ export class RemoteLinkService extends Service {
     return r;
   }
 
-  /** deliver 改写 + webServer.callRpc（全放行） */
+  /** deliver 改写 + webServer.callRpc（全放行；进程级破坏性方法拒转——RPC_FORWARD_DENY） */
   private async forwardRpc(device: RemoteDevice, method: string, params: unknown): Promise<unknown> {
+    if (RPC_FORWARD_DENY.has(method)) {
+      throw new Error('remote: 方法不允许远程调用（进程级破坏性操作）：' + method);
+    }
     let forwardParams = params;
     // 远程大应答止血：session/history 按记录条数分页挡不住
     // 「单轮超大」的会话（subcalls 投影展开后 50 条仍 1.28MB，移动网络必炸）。

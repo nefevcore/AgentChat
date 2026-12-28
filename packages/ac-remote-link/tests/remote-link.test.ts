@@ -2,7 +2,7 @@
 // ac-remote-link 测试：
 //   · 身份密钥：首次生成落盘、重启（新实例同目录）加载同钥
 //   · 配对会话面：二维码 URI 形状 + 房间 id 合法（relay 正则）+ 重复开启幂等返回同会话
-//   · RPC 转发全放行（不按 scopes 逐方法拒绝；deliver 改写保留）
+//   · RPC 转发全放行（不按 scopes 逐方法拒绝；deliver 改写保留；进程级破坏性方法拒转 cr-2136）
 //   · 注册表持久化：add → 新实例读回 → revoke 删除
 //   · 事件下行：目录全量单播（不设白名单，经单批器漏斗合批）+ read 档过滤
 // 注：全链路 ws + Noise 握手的 e2e 由 noise-core 单测（XK/KK 往返）+
@@ -134,7 +134,7 @@ describe('配对会话面', () => {
   });
 });
 
-describe('RPC 转发放行（不按 scopes 逐方法拒绝）', () => {
+describe('RPC 转发放行（不按 scopes 逐方法拒绝；进程级破坏性方法拒转）', () => {
   it('任意方法穿通到 webServer.callRpc（不按 scopes/方法拒绝）', async () => {
     await boot();
     const calls: Array<{ method: string; params: any }> = [];
@@ -147,6 +147,18 @@ describe('RPC 转发放行（不按 scopes 逐方法拒绝）', () => {
     await svcAny.forwardRpc({ id: 'd1', scopes: ['read'] }, 'singles/update', { id: 's1', title: 'x' });
     await svcAny.forwardRpc({ id: 'd1', scopes: ['read', 'chat'] }, 'some/future-method', { ok: 1 });
     expect(calls.map((c) => c.method)).toEqual(['conv-settings/set', 'singles/update', 'some/future-method']);
+  });
+
+  it('进程级破坏性 RPC（monitor/restart）拒绝转发——不达 callRpc，错误经 rpc/result 回设备（cr-2136）', async () => {
+    await boot();
+    const calls: string[] = [];
+    (ctx.get('webServer') as { callRpc: (m: string, p?: unknown) => Promise<unknown> }).callRpc =
+      async (method) => { calls.push(method); return {}; };
+    const svcAny = svc as unknown as { forwardRpc(device: { id: string; scopes: string[] }, method: string, params: unknown): Promise<unknown> };
+    // 持 chat 档的配对设备同样拒——守卫无法自持的方法不看 scopes
+    await expect(svcAny.forwardRpc({ id: 'd1', scopes: ['read', 'chat'] }, 'monitor/restart', { target: 'host' }))
+      .rejects.toThrow('remote: 方法不允许远程调用（进程级破坏性操作）：monitor/restart');
+    expect(calls).toEqual([]);
   });
 });
 
