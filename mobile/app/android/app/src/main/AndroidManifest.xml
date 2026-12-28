@@ -70,8 +70,10 @@
     <!-- 前台服务（持链路）；Android 14 起 dataSync 型需显式声明 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- 通知（前台服务常驻通知） -->
+    <!-- 通知（前台服务常驻通知 + 消息通知） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 应用内更新安装（Android 8+ 需用户授权未知来源；cr-2147） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 后台保活：链路活动期 CPU 部分锁，防厂商省电策略冻结网络 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

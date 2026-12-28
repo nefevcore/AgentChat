@@ -21,10 +21,11 @@ android {
         // 127.0.0.1:18080 会让真机每次启动必检查失败）。
         // 本地联调用 -PupdateManifestUrl=... 覆盖。清单可信性靠 HTTPS + 落地前 sha256 校验，
         // 故它**不必**与下载面同源（版本清单与信任锚分离）。
-        // 注：下载面当前是明文 HTTP（HTTPS 需备案域名），手机端
-        // network_security_config 只放行 loopback/局域网——真机上此检查会因
-        // cleartext 策略失败（fail-closed，不阻断启动）；HTTPS 部署后自然通。
-        def manifestUrl = project.findProperty('updateManifestUrl') ?: 'http://47.110.63.135/downloads/manifest.json'
+        // cr-2147：清单地址必须是 HTTPS 信任锚（旧默认 http://… 被真机明文策略
+        // 拦截 = 更新链路断链）。下载面 APK 字节可走 HTTP（network_security_config
+        // 显式放行 47.110.63.135），落地前按清单 sha256 校验闭环。
+        // 本地联调可用 -PupdateManifestUrl=http://127.0.0.1:...（loopback 放行）。
+        def manifestUrl = project.findProperty('updateManifestUrl') ?: 'https://raw.githubusercontent.com/nefevcore/AgentChat/main/downloads/mobile/manifest.json'
         buildConfigField "String", "UPDATE_MANIFEST_URL", "\"" + manifestUrl + "\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

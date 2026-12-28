@@ -4,19 +4,19 @@
 //
 // 触发面：Agent 私信到达（showInbound）、独立会话/直答 run 收束
 //（收束词 completed）——用户不在看时（页面后台或非当前
-// 会话）经系统通知唤回。双通道：
-//   · Web Notification API（桌面浏览器/已授权壳）直弹；
-//   · 安卓壳桥队列（window.__agentchatNotifyQueue + dirty 置位）：壳内
-//     WebView 后台被节流、Web Notification 因 POST_NOTIFICATIONS 未授
-//     权不可用——壳的前台服务常驻，1s 轮询队列经原生
-//     NotificationManager 弹系统通知（独立 channel）。与
-//     __agentchatBootReady 同款 evaluateJavascript 桥姿势。
+// 会话）经系统通知唤回。三通道（优先级从高到低）：
+//   · Web Notification API（桌面浏览器/已授权）直弹；
+//   · 安卓壳桥事件 shell/notify（cr-2146）：壳桥握手成功时直接推送原生
+//     通知（零轮询；桥事件直出 NotificationPresenter）；
+//   · 旧壳降级队列（window.__agentchatNotifyQueue + dirty 置位）：桥缺席
+//     （旧版 APK）时沿用，壳侧已降频到 10s 低频兜底。
 //
 // 归位：读方 = feed-core 触发点（唯一写方），住 conversation 行 client，
 // 客户端 UI 增益态裁决同款（不进后端）；不引 DOM lib
 // ——浏览器面经结构化类型访问（本包进根 tsc 程序），node 测试环境
 // undefined → 静默无通知。
 // ============================================================
+import { shellBridgeNotify } from 'ac-client-ui-layout/client/api';
 
 /** 通知载荷（桥序列化面：title/body/tag——壳侧 JSON 直读） */
 export interface NotifyPayload {
@@ -67,6 +67,8 @@ export function notifyUser(payload: NotifyPayload): void {
       new N(payload.title, { body: payload.body, tag: payload.tag });
       return;
     }
+    // 安卓壳桥事件化直推（cr-2146）：不再写队列等壳轮询；桥不可用才落旧队列
+    if (shellBridgeNotify(payload)) return;
     const q = ensureQueue();
     if (!q) return;
     const idx = q.findIndex((n) => n.tag === payload.tag);

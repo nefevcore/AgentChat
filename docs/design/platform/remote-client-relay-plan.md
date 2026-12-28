@@ -615,14 +615,16 @@ git raw（HTTPS）取 manifest（可信），安装包从服务器取（快）�
 
 | # | 开放项 | 事实依据（源码核对） | 归属 |
 |---|---|---|---|
-| 9.1 | **P1 尾巴 1.2：设备页改事件驱动刷新**——后端转发面已就绪，前端仍 2s 轮询 | `RemoteDevices.vue` L202 仍 `setInterval(() => void refresh(), 2000)`；而 `remote/device-paired` 等四事件已在共享桥接目录（`src/ac-wire-format/src/bridge-events.ts` L193-196）且 ws-bridge 按目录通用订阅（`src/ac-ws-bridge/src/index.ts` L80-87）——**故 cr-108 之后本项只剩前端消费侧改动**（onEvent 驱动 + 轮询降频 10s 兜底） | 本仓可实现 |
+| 9.1 | ☑ **P1 尾巴 1.2：设备页改事件驱动刷新**（cr-2149 已收口） | `RemoteDevices.vue` 订阅 `remote/device-{paired,revoked,online,offline}` 四事件驱动刷新（同 tick 合并），2s 轮询降为 10s 兜底 | 已完成 |
 | 9.2 | P1 尾巴 1.1：桌面端视觉走查待用户确认 | 设置左树「远程设备」节（order 95）；走查点＝链路状态卡（未配置引导）/ 设备列表（在线点 + 吊销）/ 配对向导三态 | 用户动作 |
-| 9.3 | 移动端 Phase③ 真机验证轮待设备 | 键盘（adjustResize）/ tab / Sheet / 返回键逐层退出；清单 `src/docs/archive/m3-realdevice-checklist.md`。**本机无移动端仓**（`仓库根/../AgentChatMobile` 不存在），壳侧项按文档自述在档、未在本仓复验 | 待设备 |
+| 9.3 | 移动端 Phase③ 真机验证轮待设备 | 键盘（adjustResize）/ tab / Sheet / 返回键逐层退出；清单 `src/docs/archive/m3-realdevice-checklist.md`。2026-12-29 核对：`mobile/` 在仓内但本机无 adb 设备；壳桥/更新/通知 P0 改动走 JVM 单测 + `compileDebugKotlin`，真机复验仍待设备 | 待设备 |
 | 9.4 | 移动端 Phase② 遗留：设置面板（SettingsPanel）窄屏仍是既有形态，未纳入 Sheet 化 | 文档自述（cr-30 实况）；按真机反馈决定是否跟进 | 待反馈 |
 | 9.5 | color-mix 残量消化 | 棘轮上限已由 **12 下调到 9**（`scripts/check-webview-baseline.mjs` L40 `CSS_COLOR_MIX_CAP = 9`）——文档旧值 12 是 cr-32 时点值；消化一处即下调本数 | 持续 |
-| 9.6 | M4（可选，未实施）：多设备并发在线真机验证 / 按设备审计日志 / 登录提醒 / 30 天未活跃提醒 | 四项均无实现落点（`ac-remote-link` 无审计日志与提醒面） | 待定 |
+| 9.6 | M4：按设备审计日志已实施（cr-2150，`meta/remote/audit.jsonl` 元数据审计）；其余三项开放：多设备并发在线真机验证 / 登录提醒 / 30 天未活跃提醒 | `ac-remote-link/src/audit.ts` + service/index 接线；提醒面仍无落点 | ◐ 部分 |
 | 9.7 | M2 服务器侧遗留（用户动作，文档自述）：GitHub secrets 三项 + 部署钥、AK 轮换（AK 曾在聊天记录暴露）、22/3389 安全组收紧 | §7 尾「遗留」节 | 用户动作 |
 | 9.8 | 移动端渲染性能（cr-258 立项，独立文档 webui-mobile-render-perf-plan.md） | 该文档是独立在跑的方案，**不在本次四份合并范围内**，此处仅作索引（现落 `docs/design/webui/`） | 另文档 |
+
+**2026-12-29 移动端 P0 落地（cr-2146 / 2147 / 2148 / 2149）**：壳桥版本化事件化（R1，见 `mobile-shell-bridge.md`）、更新链路 HTTPS 清单 + 应用内 Range 下载 + sha256 接线 + 安装（R2）、通知原生直通 `remote/notify`（R4）、设备页事件驱动（R3-9.1）。P1（R5 协议分层 / R6 大载荷分片 / R7 follow-resync 不变量 / R8 多宿主与传输 / R9 原生状态 / S1 设备审计）仍开放。
 
 **引用残留待收口（本域外文件，本次未改，报母任务）**：`src/README.md:895`（设计档案索引行）、
 `cr-log.md:47` 与 `cr-log.md:70`（历史 CR 记录，只读纪律）、`src/ac-remote-link/src/service.ts:666`

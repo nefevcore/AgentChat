@@ -30,6 +30,7 @@
     "ac-client-ui-renderer": "workspace:*",
     "ac-client-ui-system": "workspace:*",
     "ac-client-ui-theme": "workspace:*",
+    "ac-wire-format": "workspace:*",
     "pinia": "^2.1.7",
     "vue": "^3.4.0"
   },

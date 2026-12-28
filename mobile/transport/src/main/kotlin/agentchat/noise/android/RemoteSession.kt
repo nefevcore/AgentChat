@@ -124,6 +124,13 @@ class RemoteSession(
     /** 回环桥的下行出口（bridge.start() 会写入；分发器转发非信令帧给它） */
     private var downlink: ((String) -> Unit)? = null
 
+    /**
+     * 核心端 remote/notify 帧的本机直出（cr-2148）：在原生侧消费、不下发
+     * WebView——WebView 被冻结/回收时通知链路仍活。由 RemoteLinkService 接线
+     * 到 NotificationPresenter（同 tag 去重与壳桥通知共用一处）。
+     */
+    @Volatile var onNotify: ((JsonObject) -> Unit)? = null
+
     /** 等核心端配对确认（remote/paired 帧） */
     @Volatile private var pairedWaiter: CompletableDeferred<JsonObject>? = null
 
@@ -507,6 +514,14 @@ class RemoteSession(
             val scopes = data.getAsJsonArray("scopes")?.map { it.asString } ?: emptyList()
             if (deviceId != null) pairing.saveDevice(deviceId, scopes)
             pairedWaiter?.complete(data)
+            return
+        }
+        if (type == "remote/notify") {
+            // 轻量通知帧（{title, body, tag, conversationId?, kind?}）：原生直出系统
+            // 通知（cr-2148）；不转发 WebView，避免与 WebView 通知双路径重复。
+            val data = obj.getAsJsonObject("data") ?: return
+            runCatching { onNotify?.invoke(data) }
+                .onFailure { Log.w(TAG, "remote/notify 处理失败: " + it.message) }
             return
         }
         if (type == null) Log.i(TAG, "入站帧无 type，转下行: " + json.take(80))

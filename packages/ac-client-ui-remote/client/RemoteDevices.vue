@@ -44,6 +44,17 @@ const pairingBusy = ref(false);
 const sasInput = ref('');
 const revoking = ref<string | null>(null);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let offEvents: (() => void) | null = null;
+/** 设备事件驱动的刷新合并闸（同 tick 多事件只拉一次） */
+let refreshQueued = false;
+function scheduleRefresh(): void {
+  if (refreshQueued) return;
+  refreshQueued = true;
+  queueMicrotask(() => {
+    refreshQueued = false;
+    void refresh();
+  });
+}
 
 /** 传输面链路状态：只表达本机↔relay 可达性，设备进度看各行 */
 const linkDot = computed(() => {
@@ -150,10 +161,20 @@ function fmtTime(ts?: number): string {
 
 onMounted(() => {
   void refresh();
-  pollTimer = setInterval(() => void refresh(), 2000);
+  // 事件驱动（cr-2149 / 开放项 9.1）：remote/device-* 四事件已在共享桥接目录，
+  // 配对/吊销/上下线实时刷新；10s 低频轮询仅作事件丢失兜底。
+  offEvents = rpc.onEvent((type: string) => {
+    if (type === 'remote/device-paired' || type === 'remote/device-revoked'
+      || type === 'remote/device-online' || type === 'remote/device-offline') {
+      scheduleRefresh();
+    }
+  });
+  pollTimer = setInterval(() => void refresh(), 10_000);
 });
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer);
+  offEvents?.();
+  offEvents = null;
 });
 </script>
 

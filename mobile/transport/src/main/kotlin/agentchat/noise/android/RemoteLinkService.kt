@@ -65,6 +65,14 @@ class RemoteLinkService : Service() {
         // 保留此日志——换设备/刷系统后的第一个排查锚点。
         println(agentchat.noise.probeX25519Support())
         val s = RemoteSession(applicationContext, WebuiAssets.ensure(applicationContext))
+        // 核心端 remote/notify 帧 → 原生系统通知直出（cr-2148）：不依赖 Activity/WebView 存活
+        s.onNotify = { data ->
+            val title = data.get("title")?.takeIf { it.isJsonPrimitive }?.asString ?: "AgentChat"
+            val body = data.get("body")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+            val tag = data.get("tag")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+            val (t, b) = agentchat.noise.ShellBridgeProtocol.notifyPayload(title, body)
+            NotificationPresenter.show(applicationContext, t, b, tag)
+        }
         SessionHolder.session = s
         scope.launch {
             // 已配对 → 直接 KK 重连；未配对 → 留在 IDLE 等配对面驱动

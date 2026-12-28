@@ -6,4 +6,5 @@ export * from './activityBarActions.ts';
 export * from './auxSidebarViews.ts';
 export * from './mainViews.ts';
 export * from './perspectives.ts';
+export * from './shellBridge.ts';
 export * from './uiStore.ts';

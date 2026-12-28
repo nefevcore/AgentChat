@@ -10,14 +10,21 @@
 // ============================================================
 package com.agentchat.mobile
 
+import agentchat.noise.AppUpdater
+import agentchat.noise.ShellBridgeProtocol
 import agentchat.noise.VersionChecker
 import agentchat.noise.VersionInfo
+import agentchat.noise.isTrustedManifestUrl
+import agentchat.noise.android.AppUpdateInstaller
 import agentchat.noise.android.BiometricGate
+import agentchat.noise.android.NotificationPresenter
 import agentchat.noise.android.ScanActivity
 import agentchat.noise.android.LinkPhase
 import agentchat.noise.android.PairingStore
 import agentchat.noise.android.RemoteLinkService
 import agentchat.noise.android.SessionHolder
+import agentchat.noise.android.ShellBridgeHost
+import com.google.gson.JsonObject
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,9 +55,15 @@ class MainActivity : BridgeActivity() {
 
     private companion object {
         const val SCAN_REQ = 7043
-        const val MSG_CHANNEL_ID = "agentchat.remote.messages"
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** 版本化壳桥宿主（cr-2146）：JS 接口 + 事件推送（替代三路高频轮询） */
+    private var shellHost: ShellBridgeHost? = null
+    /** boot 兜底轮询任务（桥缺席/旧壳 10s 低频；ready 事件到达即撤） */
+    private var bootPollRunnable: Runnable? = null
+    /** 更新进行中闸（防重复点击并发下载） */
+    private var updateBusy = false
     private var panel: LinearLayout? = null
     private var statusView: TextView? = null
     private var sasView: TextView? = null
@@ -84,6 +97,24 @@ class MainActivity : BridgeActivity() {
         // WebView CDP 调试口（debug 构建）——真机 UI 自动化/现场排障用：
         // chrome://inspect → agentchat WebView。仅 debug 生效，不进 release。
         if (BuildConfig.DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
+        // 版本化壳桥（cr-2146）：注入 window.AgentChatShell（JS→native 同步调用
+        // 返回应答信封）；native→web 事件经 __agentchatShellReceive 推送。
+        shellHost = ShellBridgeHost(
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE.toLong(),
+            object : ShellBridgeHost.Listener {
+                override fun onShellReady() { onBootReadyEvent() }
+                override fun onShellTheme(dark: Boolean) {
+                    webThemeKnown = true
+                    applyStatusBarStyle(dark)
+                }
+                override fun onShellNotify(title: String, body: String, tag: String) {
+                    NotificationPresenter.show(this@MainActivity, title, body, tag)
+                }
+                override fun onShellOpenUpdate() { checkForUpdate() }
+            },
+        )
+        bridge?.webView?.let { shellHost?.attach(it) }
         // 异形屏状态栏对齐：不声明状态栏颜色时 AppCompat 主题缺省灰条会悬在
         // webui 深底之上。webui 虽按 edge-to-edge 设计（viewport-fit=cover +
         // --safe-top 避让），但普通窗口下 WebView 的 env(safe-area-inset-*) 恒 0，
@@ -210,6 +241,19 @@ class MainActivity : BridgeActivity() {
                 return@launch
             }
             session.state.collect { st ->
+                // 链路状态镜像推送壳桥（native → web 事件）：与 wire 侧 remote/link-state
+                // 同义；web 端可选消费（旧路径仍经回环桥广播保留）
+                val linkLabel = when (st.phase) {
+                    LinkPhase.ONLINE -> "online"
+                    LinkPhase.CONNECTING, LinkPhase.ERROR -> "reconnecting"
+                    else -> null
+                }
+                if (linkLabel != null) {
+                    shellHost?.pushEvent("link-state", JsonObject().apply {
+                        addProperty("state", linkLabel)
+                        addProperty("phase", st.phase.name)
+                    })
+                }
                 when (st.phase) {
                     LinkPhase.ONLINE -> {
                         val port = st.bridgePort
@@ -227,6 +271,7 @@ class MainActivity : BridgeActivity() {
                             // 完成挂起 __agentchatBootReady 标志再撤（超时兜底：极慢
                             // 链路下 60s 后也撤，WebView 自身的加载态接管）。
                             showConnectOverlay("正在加载界面…", showUnpair = false)
+                            bridge?.webView?.let { shellHost?.attach(it) }
                             bridge?.webView?.loadUrl("http://127.0.0.1:$port/")
                             awaitBootReady()
                             startThemeWatch()
@@ -260,29 +305,41 @@ class MainActivity : BridgeActivity() {
     /**
      * 等 webui boot 完成再撤覆盖层。
      *
-     * webui main.ts 在装配序列末尾挂 window.__agentchatBootReady = true（等价
-     * 通道 CustomEvent 亦派发）；壳在 WebView 侧轮询该标志（500ms 一次，与返回键
-     * 桥同款 evaluateJavascript 通道）。webui 未加载/JS 未跑 = 恒 false，由 60s
-     * 超时兜底撤层（此时 WebView 已显示自身加载态或 splash）。
+     * 主路径 = 壳桥事件 shell/ready（webui main.ts 装配尾主动上报，cr-2146）；
+     * 兜底 = 10s 低频轮询旧全局 __agentchatBootReady（桥缺席/旧壳/页面崩溃
+     * 自愈），60s 超时撤层（让 WebView 自身加载态可见）。
      */
     private fun awaitBootReady() {
+        cancelBootPoll()
         val startedAt = System.currentTimeMillis()
         val poll = object : Runnable {
             override fun run() {
+                bootPollRunnable = null
+                if (connectOverlay == null) return
                 val webView = bridge?.webView ?: return
                 webView.evaluateJavascript("(window.__agentchatBootReady === true)") { ready ->
                     if (ready == "true") {
                         hideConnectOverlay()
                     } else if (System.currentTimeMillis() - startedAt < 60_000) {
-                        android.os.Handler(mainLooper).postDelayed(this, 500)
-                    }
-                    // 超时：撤层（60s 仍不就绪 = 极慢链路或 webui 异常，让 WebView
-                    // 自身状态可见——比无限盖着「正在加载界面」诚实）
-                    else hideConnectOverlay()
+                        bootPollRunnable = this
+                        mainHandler.postDelayed(this, 10_000)
+                    } else hideConnectOverlay()
                 }
             }
         }
-        android.os.Handler(mainLooper).post(poll)
+        bootPollRunnable = poll
+        mainHandler.postDelayed(poll, 10_000)
+    }
+
+    private fun cancelBootPoll() {
+        bootPollRunnable?.let { mainHandler.removeCallbacks(it) }
+        bootPollRunnable = null
+    }
+
+    /** 壳桥 ready 事件到达：立即撤覆盖层（主路径） */
+    private fun onBootReadyEvent() {
+        cancelBootPoll()
+        hideConnectOverlay()
     }
 
     // ---- 配对路径 ----
@@ -575,17 +632,15 @@ class MainActivity : BridgeActivity() {
     }
 
     /**
-     * 通知队列轮询：webui notifyBridge 把待发通知写进
-     * window.__agentchatNotifyQueue（页面后台时 WebView 定时器冻结，写入仍
-     * 即时——事件回调由链路线程驱动）+ __agentchatNotifyDirty 置位。壳侧
-     * 1s 轮询：dirty 才取队列、按 tag 去重后经原生 NotificationManager 弹。
-     * 前台也轮询（切到别的 App 分屏形态仍可能有消息；页面 visible 时 webui
-     * 自清 dirty，不会重复弹）。
+     * 通知兜底轮询（cr-2146/2148）：
+     *   · 主路径 = 壳桥事件 shell/notify（webui 直接推）+ 核心端 remote/notify
+     *     帧（RemoteSession 原生直出）——均经 NotificationPresenter 同 tag 去重；
+     *   · 本函数只兼容**旧壳/旧 webui**：读 window.__agentchatNotifyQueue 的
+     *     历史队列形态，已降频为 10s 低频兜底（原 1s 轮询争抢主线程）。
      */
     private fun startNotifyWatch() {
         if (notifyWatchJob?.isActive == true) return
         notifyWatchJob = lifecycleScope.launch {
-            val seenTags = HashMap<String, Long>() // tag → 上次弹出时间（10min 内同 tag 不重弹）
             while (isActive) {
                 val webView = bridge?.webView
                 if (webView != null) {
@@ -606,14 +661,11 @@ class MainActivity : BridgeActivity() {
                                 for (el in arr) {
                                     val o = el.asJsonObject
                                     val tag = o.get("tag")?.asString ?: ""
-                                    val now = System.currentTimeMillis()
-                                    if (tag.isNotEmpty() && (seenTags[tag] ?: 0L) > now - 600_000) continue
-                                    if (tag.isNotEmpty()) seenTags[tag] = now
-                                    showMsgNotification(
+                                    val (title, body) = ShellBridgeProtocol.notifyPayload(
                                         o.get("title")?.asString ?: "AgentChat",
                                         o.get("body")?.asString ?: "",
-                                        tag,
                                     )
+                                    NotificationPresenter.show(this@MainActivity, title, body, tag)
                                 }
                             }.onFailure { err ->
                                 android.util.Log.w("MainActivity", "通知队列解析失败", err)
@@ -621,52 +673,24 @@ class MainActivity : BridgeActivity() {
                         }
                     }
                 }
-                delay(1000)
+                delay(10_000)
             }
         }
     }
 
-    /** 消息通知 channel（独立于「远程链路」常驻通知——可独立关免打扰） */
-    private fun ensureMsgChannel() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
-        val mgr = getSystemService(android.app.NotificationManager::class.java)
-        if (mgr.getNotificationChannel(MSG_CHANNEL_ID) != null) return
-        mgr.createNotificationChannel(
-            android.app.NotificationChannel(
-                MSG_CHANNEL_ID, "消息提醒", android.app.NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
-    }
-
-    private fun showMsgNotification(title: String, body: String, tag: String) {
-        ensureMsgChannel()
-        val open = android.app.PendingIntent.getActivity(
-            this, 0, packageManager.getLaunchIntentForPackage(packageName),
-            android.app.PendingIntent.FLAG_IMMUTABLE,
-        )
-        val builder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            android.app.Notification.Builder(this, MSG_CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION") android.app.Notification.Builder(this)
-        }
-        val n = builder
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(android.app.Notification.BigTextStyle().bigText(body))
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        getSystemService(android.app.NotificationManager::class.java)
-            .notify(4700 + (tag.hashCode() % 300), n)
-    }
-
     private fun dp(v: Int): Int = ((v * resources.displayMetrics.density).toInt())
+
+    /** 壳桥生命周期事件（native → web） */
+    private fun pushLifecycle(state: String) {
+        shellHost?.pushEvent("lifecycle", JsonObject().apply { addProperty("state", state) })
+    }
 
     override fun onStop() {
         // 锁行语义：链路活动期（在线/重连中）不断链——MIUI 后台静默杀 TCP，
         // 切后台即断会让「回前台必重连」成为常态；改持 CPU 部分锁 + 前台服务
         // 通知扛省电策略（用户可见）。其余形态保持「切后台即断开」（丢机缓解纵深）。
+        pushLifecycle("background")
+        cancelBootPoll()
         watchJob?.cancel()
         themeWatchJob?.cancel()
         notifyWatchJob?.cancel()
@@ -676,6 +700,7 @@ class MainActivity : BridgeActivity() {
 
     override fun onStart() {
         super.onStart()
+        pushLifecycle("foreground")
         // 回前台：先释放保活锁（前台进程自身保 CPU）+ 通知服务，再做链路停摆兜底。
         RemoteLinkService.resume(this)
         // 回前台自愈：两处「链路停摆、无人重拉」的恢复缺口——
@@ -721,11 +746,10 @@ class MainActivity : BridgeActivity() {
     }
 
     /**
-     * web 主题 → 状态栏同步：轮询 html.dark class（ThemeCore
-     * .applyThemeClass 即时维护），变化即重涂——webui 内切主题、系统昼夜牵动
-     * system 档、启动恢复固定档，全走这一条。WebView 未就绪回调 null = 无从
-     * 判定，保持现涂不动。页面重载瞬间 class 为空会先亮后暗闪一下（≤1 个轮询
-     * 周期，端口切换重载才出现）——不值得为它加就绪信号。
+     * web 主题 → 状态栏同步：
+     *   · 主路径 = 壳桥 shell/theme 事件（ThemeCore theme-changed → shellBridge 主动上报，
+     *     零延迟、无先亮后暗闪烁，cr-2146）；
+     *   · 本函数为 10s 低频兜底（桥缺席 / 旧壳 / 崩溃自愈）：轮询 html.dark class。
      */
     private fun startThemeWatch() {
         themeWatchJob?.cancel()
@@ -739,7 +763,7 @@ class MainActivity : BridgeActivity() {
                         applyStatusBarStyle(dark == "true")
                     }
                 }
-                delay(1000)
+                delay(10_000)
             }
         }
     }
@@ -761,6 +785,16 @@ class MainActivity : BridgeActivity() {
     private fun checkForUpdate() {
         val url = BuildConfig.UPDATE_MANIFEST_URL
         if (url.isBlank()) return
+        // 明文策略的根因修复（cr-2147）：清单必须是 HTTPS 信任锚（loopback 联调除外）。
+        // 若构建注入/配置了 http 非 loopback 地址，直接显式提示——不再静默失败或
+        // 只跳浏览器兜底。
+        if (!isTrustedManifestUrl(url)) {
+            android.util.Log.w("AgentChatUpdate", "清单地址不是 HTTPS 信任锚：$url")
+            showUpdateMessage("更新检查失败：清单地址须为 HTTPS") {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+            return
+        }
         lifecycleScope.launch {
             // 失败必须可见：更新检查静默失败会让人以为「没新版本」，而真实原因
             // 可能是清单地址错/明文被拦/网络不通——三者排查方向完全不同。
@@ -784,21 +818,27 @@ class MainActivity : BridgeActivity() {
                     },
             )
             if (info != null) showUpdateBar(info!!)
+            else if (err != null && (err!!.contains("CLEARTEXT", true) || err!!.contains("UnknownServiceException"))) {
+                showUpdateMessage("更新检查被明文策略拦截 · 点击重试") { checkForUpdate() }
+            }
         }
     }
 
-    /** 顶部提示条：有新版本才出现；点击进下载面（浏览器/系统下载器接管） */
-    private fun showUpdateBar(info: VersionInfo) {
-        if (updateBar != null) return
+    /** 更新状态条（信息/错误通用；不覆盖已有更新条时新建） */
+    private fun showUpdateMessage(text: String, onClick: () -> Unit): TextView {
+        val existing = updateBar
+        if (existing != null) {
+            existing.text = text
+            existing.setOnClickListener { onClick() }
+            return existing
+        }
         val bar = TextView(this).apply {
-            text = "有新版本 " + info.version + " · 点击下载"
+            this.text = text
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#1E5AA8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            setOnClickListener {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.url))) }
-            }
+            setOnClickListener { onClick() }
         }
         addContentView(
             bar,
@@ -809,5 +849,65 @@ class MainActivity : BridgeActivity() {
             ),
         )
         updateBar = bar
+        return bar
+    }
+
+    /**
+     * 顶部提示条：有新版本才出现；点击走**应用内更新**（cr-2147）——
+     * Range 断点续传下载 → sha256 校验（verifySha256 接线）→ FileProvider 安装。
+     * 失败留在提示条显示原因并可点击重试（不再只是 ACTION_VIEW 跳浏览器）。
+     */
+    private fun showUpdateBar(info: VersionInfo) {
+        if (updateBar != null) return
+        showUpdateMessage("有新版本 " + info.version + " · 点击下载") {
+            startInAppUpdate(info)
+        }
+    }
+
+    /** 应用内更新：下载（Range 续传 + 进度）→ 校验 → 安装 */
+    private fun startInAppUpdate(info: VersionInfo) {
+        if (updateBusy) return
+        updateBusy = true
+        val bar = updateBar ?: showUpdateMessage("正在下载 ${info.version}…") { }
+        bar.text = "正在下载 ${info.version}…"
+        bar.setOnClickListener { }
+        lifecycleScope.launch {
+            var apk: java.io.File? = null
+            var err: String? = null
+            withContext(Dispatchers.IO) {
+                try {
+                    apk = AppUpdater(filesDir).download(
+                        info,
+                        onProgress = { p ->
+                            val pct = if (p.total > 0) ((p.downloaded * 100) / p.total).toInt() else 0
+                            mainHandler.post {
+                                bar.text = if (p.total > 0) "正在下载 ${info.version} · $pct%" else "正在下载 ${info.version}…"
+                            }
+                        },
+                    )
+                } catch (t: Throwable) {
+                    err = t.message ?: t.javaClass.simpleName
+                }
+            }
+            updateBusy = false
+            val file = apk
+            if (file == null) {
+                bar.text = "更新失败：${err ?: "未知错误"} · 点击重试"
+                bar.setOnClickListener { startInAppUpdate(info) }
+                return@launch
+            }
+            bar.text = "校验通过 · 点击安装 ${info.version}"
+            val installIssue = withContext(Dispatchers.Main) {
+                AppUpdateInstaller.install(this@MainActivity, file)
+            }
+            if (installIssue != null) {
+                bar.text = installIssue
+                bar.setOnClickListener {
+                    AppUpdateInstaller.install(this@MainActivity, file)?.let { bar.text = it }
+                }
+            } else {
+                bar.text = "正在安装 ${info.version}"
+            }
+        }
     }
 }

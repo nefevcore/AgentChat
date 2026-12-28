@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  明文策略：**只对 loopback 与本地联调网段放行**（回环桥 http://127.0.0.1:<port>
-  + 本地 relay ws://127.0.0.1:18443 / 局域网直连 ws://192.168.1.6:18443——
-  adb reverse 通道长时不稳，真机验证 M3 §1.4 实测约 25s 后下行即断（清单
-  §4.2 预言成真），改走 PC 局域网 IP 直连）。生产 relay 是 wss://（TLS），
-  不需要明文。
+  明文策略：**只对 loopback、本地联调网段与更新下载面显式放行**（回环桥
+  http://127.0.0.1:<port> + 本地 relay ws://127.0.0.1:18443 / 局域网直连
+  ws://192.168.1.6:18443——adb reverse 通道长时不稳，真机验证 M3 §1.4 实测
+  约 25s 后下行即断（清单 §4.2 预言成真），改走 PC 局域网 IP 直连；下载面
+  47.110.63.135 仅承载 APK 字节，清单走 HTTPS 信任锚 + sha256 校验闭环，cr-2147）。
+  生产 relay 是 wss://（TLS），不需要明文。
 
   为什么必须有这个文件：Android 9（API 28）起默认禁明文；而本 App 的正当
   用途是 loopback/本地明文——回环桥（WebView 只见明文，与本地开发同构）
@@ -21,5 +22,9 @@
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
         <domain includeSubdomains="false">192.168.1.6</domain>
+        <!-- 下载面（cr-2147）：「HTTPS 信任锚 + HTTP 下载面」——清单从 HTTPS 信
+             任锚取（sha256/size），安装包字节可走该明文域下载、落地前按清单
+             sha256 校验；MITM 换字节过不了校验。仅此域显式放行，不放开全局明文。 -->
+        <domain includeSubdomains="false">47.110.63.135</domain>
     </domain-config>
 </network-security-config>

@@ -202,11 +202,18 @@ export async function attachWebSurface(ctx: Context, options: WebRingOptions): P
   user.bindWebFaces((uuid) => {
     ctx.emit('ledger/viewer-appended', uuid);
   }, (agentId, text, requestId, uuid) => {
-    ctx.webServer.broadcast('router/message-received', {
-      // 投递直播帧透传 delivered（入站直播行判据——与重拉读面同词；
-      // 重拉读面同词的落盘行 = user 桩的 user 域入站行，非出站行）
-      args: [agentId, { role: 'user', content: text, message_id: requestId, delivered: true }, uuid, agentId, 'agent'],
-    });
+    // 投递直播帧透传 delivered（入站直播行判据——与重拉读面同词；
+    // 重拉读面同词的落盘行 = user 桩的 user 域入站行，非出站行）
+    const liveArgs = [agentId, { role: 'user', content: text, message_id: requestId, delivered: true }, uuid, agentId, 'agent'];
+    ctx.webServer.broadcast('router/message-received', { args: liveArgs });
+    // 旁带帧观察面（cr-2148）：与 run/settled 同口——ac-remote-link 据此给
+    // 在线手机发轻量 remote/notify（原生通知直通，不依赖 WebView 存活）
+    try {
+      ctx.emit('post-office/frame-projected', {
+        agentId,
+        frame: { type: 'router/message-received', data: { args: liveArgs } },
+      });
+    } catch { /* 观察者异常不炸广播 */ }
     // 独立私信未读计数：幂等键 = requestId（邮局重投不双计）。
     // 语境路由后 uuid = 投递目标会话键（single 桶原键或 viewer 对桶）：
     // 轴键 = uuid 键直用（single 会话轴，unreadAxisKeyOf 同词法）/ pair 键

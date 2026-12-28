@@ -23,6 +23,7 @@ import { loadOrCreateIdentity, type StoredIdentity } from './identity.ts';
 import { DeviceRegistry, type RemoteDevice, type RemoteScope } from './device-registry.ts';
 import { RelayConnection, type LinkPayload } from './relay-connection.ts';
 import type { PairingSession, RemoteLinkStatus } from './contract.ts';
+import { appendAudit, auditCategoryOf, type RemoteAuditCategory } from './audit.ts';
 
 const gzipAsync = promisify(gzipCb);
 
@@ -66,6 +67,8 @@ export class RemoteLinkService extends Service {
 
   private identity: StoredIdentity;
   private registry: DeviceRegistry;
+  /** 数据根（审计日志 meta/remote/audit.jsonl 落点） */
+  private dataRoot: string;
   private options: Required<Pick<RemoteLinkRowOptions, 'relayUrl' | 'tlsPin' | 'defaultScopes' | 'autoReconnect'>> &
     Pick<RemoteLinkRowOptions, 'root'>;
   private pairing: PairingSession | null = null;
@@ -95,6 +98,7 @@ export class RemoteLinkService extends Service {
       root: options.root,
     };
     const root = this.options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data';
+    this.dataRoot = root;
     // 数据分层第二层：配对身份/设备绑定迁 meta/remote/（删了静默丢功能——
     // 配对失联）。identity/known_devices 是单写者原子文件，构造（boot 期、
     // 任何写前）一次性 rename 整目录迁移；新目录已在 = 新位置胜出，旧目录不动。
@@ -598,6 +602,7 @@ export class RemoteLinkService extends Service {
     const call = payload.data as { method?: string; requestId?: string; params?: unknown; supportsGzip?: unknown } | undefined;
     if (!call || typeof call.method !== 'string' || typeof call.requestId !== 'string') return;
     const { method, requestId, params } = call;
+    const startedAt = Date.now();
     void (async () => {
       let result: unknown;
       let error: string | undefined;
@@ -606,6 +611,18 @@ export class RemoteLinkService extends Service {
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
       }
+      // 设备审计（cr-2150）：方法类别 / 结果 / 字节 / 耗时——不记 params 与正文
+      const resultBytes = error
+        ? error.length
+        : (() => {
+          try {
+            if (result === undefined) return 0;
+            return String(JSON.stringify(result)).length;
+          } catch {
+            return 0;
+          }
+        })();
+      this.audit(deviceId, method, !error, auditCategoryOf(method), resultBytes, Date.now() - startedAt, error ? 'error' : undefined);
       const conn = this.connections.get(deviceId);
       if (!conn) return;
       result = this.truncateRemoteResult(result);
@@ -754,6 +771,25 @@ export class RemoteLinkService extends Service {
     this.wireBatcher.push(type, args);
   }
 
+  /**
+   * 原生通知直出（cr-2148）：轻量 remote/notify 帧直发（不经 WireBatcher
+   * 批窗——通知时延敏感且量级稀少），只发 read 档在线设备。手机端
+   * RemoteSession 原生消费并弹系统通知，不依赖 WebView 存活。
+   */
+  sendNotify(note: { title: string; body: string; tag: string; conversationId?: string; kind: string }): void {
+    const frame: LinkPayload = {
+      type: 'remote/notify',
+      data: {
+        title: note.title,
+        body: note.body,
+        tag: note.tag,
+        ...(note.conversationId !== undefined ? { conversationId: note.conversationId } : {}),
+        kind: note.kind,
+      },
+    };
+    this.sendToReadDevices(frame);
+  }
+
   /** 单播全部 read 档在线设备 */
   private sendToReadDevices(frame: LinkPayload): void {
     // read 过滤（scopes 仅存此语义）：下行事件全是会话内容流（llm/delta、
@@ -766,6 +802,28 @@ export class RemoteLinkService extends Service {
         conn.sendPayload(frame);
       } catch { /* 单个失败不影响其余 */ }
     }
+  }
+
+  /** 审计落盘入口（S1 / cr-2150）：生命周期与 RPC 元数据，不含内容/密钥 */
+  audit(
+    deviceId: string,
+    action: string,
+    ok: boolean,
+    category: RemoteAuditCategory = 'lifecycle',
+    bytes?: number,
+    ms?: number,
+    reason?: string,
+  ): void {
+    appendAudit(this.dataRoot, {
+      ts: Date.now(),
+      deviceId,
+      category,
+      action,
+      ok,
+      ...(bytes !== undefined ? { bytes } : {}),
+      ...(ms !== undefined ? { ms } : {}),
+      ...(reason !== undefined ? { reason } : {}),
+    });
   }
 
   /** 连接测试口（测试直接注入 FakeConn 用） */

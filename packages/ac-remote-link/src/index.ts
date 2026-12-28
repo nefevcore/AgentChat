@@ -21,6 +21,7 @@ import z from '@agentchat/schemastery';
 import { RemoteLinkService } from './service.ts';
 import { proxyToSelf, type HttpBridgeParams } from './http-bridge.ts';
 import { createBridgeCatalog } from 'ac-wire-format';
+import { buildInteractionNotify, buildRemoteNotify, type ProjectedNotifyFrame } from './notify.ts';
 import { isArchiveReviewRun } from 'ac-core-utils'; // 机制 run 标记
 import { isGroupHint } from 'ac-core-utils';
 import { isBackgroundSender } from 'ac-ws-protocol';
@@ -185,6 +186,26 @@ export function apply(ctx: Context, options: Record<string, unknown> = {}) {
       remote().broadcastEvent(ev.name, wired);
     }) as never, { description: `远程下行：${ev.name} → 在线设备（Noise 加密帧）` });
   }
+
+  // ---- 原生通知直通（cr-2148）----
+  // 宿主观察面 post-office/frame-projected（run/settled + 私信直播帧）与
+  // durable-interaction/opened → 轻量 remote/notify 帧直发在线设备的原生层
+  // （不依赖 WebView 存活；与前端壳桥通知同 tag 原生 10min 去重防双弹）。
+  ctx.on('post-office/frame-projected' as never, ((payload: { agentId?: string; frame?: ProjectedNotifyFrame }) => {
+    const note = buildRemoteNotify(payload.frame);
+    if (note) remote().sendNotify(note);
+  }) as never, { description: '远程原生通知：旁带帧（私信/run 收束）→ remote/notify' });
+  ctx.on('durable-interaction/opened' as never, ((record: unknown) => {
+    const note = buildInteractionNotify(record);
+    if (note) remote().sendNotify(note);
+  }) as never, { description: '远程原生通知：交互卡开启 → remote/notify' });
+
+  // ---- 设备审计（S1 / cr-2150）：生命周期事件入账 ----
+  ctx.on('remote/device-paired', (device) => remote().audit(device.id, 'paired', true, 'lifecycle'));
+  ctx.on('remote/device-revoked', (deviceId) => remote().audit(deviceId, 'revoked', true, 'lifecycle'));
+  ctx.on('remote/device-online', (deviceId) => remote().audit(deviceId, 'online', true, 'lifecycle'));
+  ctx.on('remote/device-offline', (deviceId, reason) =>
+    remote().audit(deviceId, 'offline', true, 'lifecycle', undefined, undefined, reason ? 'disconnected' : undefined));
 }
 
 // ---- 契约出口（消费方 import type {} 即得服务类型 + remote/* 事件增强）----

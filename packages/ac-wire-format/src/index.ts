@@ -13,6 +13,13 @@
 // ============================================================
 
 export { createBridgeCatalog, type BridgeEvent, type BridgeCatalog, type CatalogDeps } from './bridge-events.ts';
+// 移动壳桥契约纯逻辑（cr-2146）：版本化信封 + 能力协商（与 Kotlin 侧同构）
+export {
+  SHELL_BRIDGE_VERSION, SHELL_BRIDGE_CHANNEL, SHELL_BRIDGE_RECEIVE,
+  SHELL_WEB_CALL_TYPES, SHELL_NATIVE_EVENTS,
+  encodeShellCall, parseShellEnvelope, negotiateShellVersion, isShellNativeEvent,
+  type ShellWebCallType, type ShellNativeEvent, type ShellEnvelope,
+} from './shell-bridge.ts';
 export {
   projectLedgerAppend, RUN_SETTLED_FRAME, RUN_FINISH_WORDS, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME,
   type ProjectedFrame, type ProjectionMeta,

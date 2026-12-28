@@ -1,0 +1,101 @@
+// ============================================================
+// ac-client-ui-layout/tests/shell-bridge.test.ts —— 移动壳桥浏览器侧运行时
+// （cr-2146）：握手协商 / 通知直推 / 主题上报 / ready 事件 / native 事件消费 /
+// 桥缺席静默降级。
+// ============================================================
+import { describe, it, expect, beforeAll, vi } from 'vitest';
+
+type Posted = { v: number; id?: string; type: string; data?: Record<string, unknown> };
+
+function makeEnv() {
+  const calls: Posted[] = [];
+  const listeners = new Map<string, Array<(ev: unknown) => void>>();
+  const win: Record<string, unknown> = {
+    AgentChatShell: {
+      post(raw: string): string {
+        const env = JSON.parse(raw) as Posted;
+        calls.push(env);
+        if (env.type === 'shell/handshake') {
+          const versions = Array.isArray(env.data?.versions) ? env.data!.versions as number[] : [];
+          if (!versions.includes(1)) {
+            return JSON.stringify({ v: 1, id: env.id, type: 'shell/error', data: { code: 'unsupported-version' } });
+          }
+          return JSON.stringify({
+            v: 1,
+            id: env.id,
+            type: 'shell/ack',
+            data: { version: 1, caps: ['ready', 'theme', 'notify'], platform: 'android' },
+          });
+        }
+        return JSON.stringify({ v: 1, id: env.id, type: 'shell/ack', data: { ok: true } });
+      },
+    },
+    addEventListener(type: string, fn: (ev: unknown) => void) {
+      const arr = listeners.get(type) ?? [];
+      arr.push(fn);
+      listeners.set(type, arr);
+    },
+    document: {
+      documentElement: {
+        classList: { contains: (name: string) => name === 'dark' },
+      },
+    },
+  };
+  return { win, calls, listeners };
+}
+
+let env: ReturnType<typeof makeEnv>;
+let mod: typeof import('../client/shellBridge.ts');
+
+beforeAll(async () => {
+  env = makeEnv();
+  (globalThis as unknown as { window: unknown }).window = env.win;
+  vi.resetModules();
+  mod = await import('../client/shellBridge.ts');
+});
+
+describe('shellBridge 运行时（连接 native 注入接口）', () => {
+  it('模块装载即握手（协商版本 + 能力）并同步当前主题', () => {
+    const hs = env.calls.find((c) => c.type === 'shell/handshake');
+    expect(hs).toBeTruthy();
+    expect(mod.shellBridgeAvailable()).toBe(true);
+    expect(mod.shellBridgeCaps()).toContain('notify');
+    const theme = env.calls.find((c) => c.type === 'shell/theme');
+    expect(theme?.data?.dark).toBe(true);
+  });
+
+  it('shellBridgeNotify → shell/notify 信封（同步 ack = true）', () => {
+    const ok = mod.shellBridgeNotify({ title: '甲', body: '乙', tag: 'pair:alpha|user' });
+    expect(ok).toBe(true);
+    const last = env.calls.filter((c) => c.type === 'shell/notify').at(-1);
+    expect(last?.data).toEqual({ title: '甲', body: '乙', tag: 'pair:alpha|user' });
+    expect(last?.v).toBe(1);
+    expect(typeof last?.id).toBe('string');
+  });
+
+  it('theme-changed 事件 → shell/theme 主动上报', () => {
+    const fns = env.listeners.get('theme-changed') ?? [];
+    expect(fns.length).toBeGreaterThan(0);
+    for (const fn of fns) fn({ detail: { theme: 'light' } });
+    const last = env.calls.filter((c) => c.type === 'shell/theme').at(-1);
+    expect(last?.data?.dark).toBe(false);
+  });
+
+  it('shellBridgeReady 置旧全局并上报 shell/ready', () => {
+    mod.shellBridgeReady();
+    expect(env.win.__agentchatBootReady).toBe(true);
+    expect(env.calls.some((c) => c.type === 'shell/ready')).toBe(true);
+  });
+
+  it('native → web shell/event 分发到订阅者', () => {
+    const got: Array<[string, Record<string, unknown>]> = [];
+    const off = mod.onShellBridgeEvent((name, payload) => got.push([name, payload]));
+    const receive = env.win.__agentchatShellReceive as (e: unknown) => void;
+    expect(typeof receive).toBe('function');
+    receive({ v: 1, type: 'shell/event', data: { event: 'link-state', payload: { state: 'reconnecting' } } });
+    expect(got).toEqual([['link-state', { state: 'reconnecting' }]]);
+    off();
+    receive({ v: 1, type: 'shell/event', data: { event: 'link-state', payload: { state: 'online' } } });
+    expect(got).toHaveLength(1);
+  });
+});

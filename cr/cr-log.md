@@ -2163,4 +2163,10 @@
 - 【cr-2142 2026-12-28 feat(schedule): 用户日程域 P0+P1-a/b——ac-schedule-core 纯库（事件校验/窗口解析/门谓词）+ ac-schedule-row 服务行与 schedule-face 工具行（declare/clear/status，needPermission 审批）+ timer gates 新增 available/busy（resolver 注入，行缺席直通）+ timer-health EXPECTED-SCHEDULE 归因 + system-events schedule 渲染 + host.yml 两行升戳 13】
 - 【cr-2143 2026-12-29 ac-computer-use 架构完善：执行器 DPI 感知 + 坐标系单源 frame.ts + 显式图片预算（根因：非 DPI 感知进程 GetSystemMetrics 虚拟化 1707×960 而 BitBlt 拷 1:1 物理像素——全屏截图退化为左上角裁切、鼠标坐标偏 1.5×）】
 - 【cr-2144 2026-12-29 用户日程域 P1-c：notify 攒批降噪（日程不可达窗内按收件人攒批、恢复合并 flush）+ schedule status 读面免卡（host-face 契约 allowWhen 可序列化 risk 声明）+ WebUI 月历视图（新包 ac-client-ui-schedule，aux 选区）】
+- 【cr-2145 2026-12-29 QQ 通道图片能力：出向 send_reply 支持本地图片文件（转存/上传 QQ 富媒体 msg_type=7，含 file_data/分片/URL 三路与 file_type 映射），入向图片链路复核与适配器解析补齐】
+- 【cr-2146 2026-12-29 移动端 R1：统一版本化 ShellBridge 契约，三路轮询事件化（notify/theme/ready，10s 兜底）】
+- 【cr-2147 2026-12-29 移动端 R2：更新链路修复——HTTPS 清单 + 应用内 Range 续传下载 + sha256 校验接线 + 安装】
+- 【cr-2148 2026-12-29 移动端 R4：通知原生直通——核心端 remote/notify 帧 + 原生通知直出（去轮询）】
+- 【cr-2149 2026-12-29 移动端 R3：设备页事件驱动刷新 + 远程链路开放项文档收尾】
+- 【cr-2150 2026-12-29 移动端 S1（P1）：远程设备审计日志——remote/* 生命周期与 RPC 方法类别/耗时/结果大小落盘（不记内容与密钥）】
 

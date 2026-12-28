@@ -17,7 +17,7 @@ import { installAutoHideScrollbars } from '@agentchat/webui-kit';
 import { createApp } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { CLIENT_CONTEXT_KEY, setClientRuntime } from 'ac-client-runtime';
-import { bindPerspectives } from 'ac-client-ui-layout/client/api';
+import { bindPerspectives, shellBridgeReady } from 'ac-client-ui-layout/client/api';
 import { bindMessageViews } from 'ac-client-ui-conversation/client/api';
 import { bindToolResultViews } from 'ac-client-ui-tool/client/api';
 import { bootUiClientV3 } from './boot-v3.ts';
@@ -78,9 +78,9 @@ async function boot(): Promise<void> {
   app.mount('#app');
   // splash 撤除（主线 index.html 同款语义：boot 完成 = 应用可交互）
   document.getElementById('boot-splash')?.remove();
-  // boot 就绪标志（安卓壳 awaitBootReady 的撤层判据）：置位点 = mount 之后、
-  // 通道行全部装配完成这一刻；置位缺席则壳等满 60s 超时。
-  (window as unknown as Record<string, unknown>).__agentchatBootReady = true;
+  // boot 就绪（cr-2146）：壳桥事件 shell/ready 主动上报（同时置旧全局
+  // __agentchatBootReady 兼容旧壳 / 壳侧 10s 兜底轮询的撤层判据）。
+  shellBridgeReady();
   // 连接拉起：无会话态下 feed 等消费者未启动，wire 惰性连接永不建立而
   // 断连横幅常驻——boot 尾主动探活一次（stats 空调用即拉起 WS）
   void ctx.rpc.call('conversation/stats').catch(() => undefined);
