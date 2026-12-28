@@ -284,6 +284,9 @@ importers:
       ac-client-ui-llm-pool:
         specifier: workspace:*
         version: link:packages/ac-client-ui-llm-pool
+      ac-client-ui-monitor:
+        specifier: workspace:*
+        version: link:packages/ac-client-ui-monitor
       ac-client-ui-onboarding:
         specifier: workspace:*
         version: link:packages/ac-client-ui-onboarding
@@ -1540,6 +1543,31 @@ importers:
       ac-client-ui-renderer:
         specifier: workspace:*
         version: link:../ac-client-ui-renderer
+
+  packages/ac-client-ui-monitor:
+    dependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
+      '@agentchat/webui-kit':
+        specifier: workspace:*
+        version: link:../ac-webui-kit
+      ac-client-runtime:
+        specifier: workspace:*
+        version: link:../ac-client-runtime
+      ac-client-ui-layout:
+        specifier: workspace:*
+        version: link:../ac-client-ui-layout
+      vue:
+        specifier: ^3.4.0
+        version: 3.5.41(typescript@5.9.3)
+    devDependencies:
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
   packages/ac-client-ui-onboarding:
     dependencies:
@@ -3024,6 +3052,12 @@ importers:
       ac-rowset-core:
         specifier: workspace:*
         version: link:../ac-rowset-core
+      ac-supervisor-core:
+        specifier: workspace:*
+        version: link:../ac-supervisor-core
+      ac-system-events:
+        specifier: workspace:*
+        version: link:../ac-system-events
       ac-text-budget:
         specifier: workspace:*
         version: link:../ac-text-budget

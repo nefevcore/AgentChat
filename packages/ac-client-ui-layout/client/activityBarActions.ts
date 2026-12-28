@@ -18,6 +18,8 @@ export interface ActivityBarActionDef {
   icon: string;
   order?: number;
   onClick: () => void;
+  /** 当前是否处于激活态（主区视图开关型动作高亮；壳安全求值：抛错 = 非激活） */
+  active?: () => boolean;
 }
 
 /** 席位键（与 webui bridge 注册面同词汇） */

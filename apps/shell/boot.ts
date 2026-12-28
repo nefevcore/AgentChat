@@ -612,8 +612,8 @@ export type ControlFrame =
   | AdminFrame
   /** 系统面：shutdown = 优雅退出请求（接管宿主经 socket 下发） */
   | { ctrl: 'system'; op: 'shutdown' }
-  /** 持有者探针：无副作用只读——bootId/pid 身份回显，锁接管裁决用 */
-  | { ctrl: 'probe' };
+  /** 持有者探针：无副作用只读——bootId/pid 身份回显，锁接管裁决用；detail = 监控面板附加运行指标 */
+  | { ctrl: 'probe'; detail?: boolean };
 
 /** 上下文注入事件 → 直播帧（字段清单单源——纯函数，可单测）。
  *  meta 的展示数据面逐键随帧：label / origin / delivery / injectionId / run /
@@ -1063,8 +1063,39 @@ export async function bootShell(
   // 控制面：transportHint socket 上的 manage 帧经 control() 执行——外壳换代后
   // 活壳仍可受控。
   const control = async (frame: ControlFrame): Promise<unknown> => {
-    // 持有者探针面（无副作用只读——判活用，不触任何服务/锁）
-    if (frame.ctrl === 'probe') return { bootId: lockInfo.bootId, pid: process.pid };
+    // 持有者探针面（无副作用只读——判活用，不触任何服务/锁）；detail = 监控面板附加运行指标
+    if (frame.ctrl === 'probe') {
+      const mem = process.memoryUsage();
+      const cpu = process.cpuUsage();
+      const mb = (bytes: number): number => Math.round((bytes / 1048576) * 10) / 10;
+      const probe: Record<string, unknown> = {
+        bootId: lockInfo.bootId,
+        pid: process.pid,
+        node: process.version,
+        uptimeSeconds: Math.round(process.uptime()),
+        memory: { rssMb: mb(mem.rss), heapUsedMb: mb(mem.heapUsed), heapTotalMb: mb(mem.heapTotal) },
+        cpu: { userMs: Math.round(cpu.user / 1000), systemMs: Math.round(cpu.system / 1000) },
+      };
+      if (frame.detail === true) {
+        const net = ctx.get('netMonitor', false) as { status?: () => Record<string, unknown> } | undefined;
+        const mcp = ctx.get('mcp', false) as { listServers?: () => unknown } | undefined;
+        const jobs = ctx.get('jobs', false) as { list?: (owner?: string) => Array<{ status?: string }> } | undefined;
+        const detail: Record<string, unknown> = {};
+        try { if (typeof net?.status === 'function') detail.net = net.status(); } catch { /* 观测失败不击穿探针 */ }
+        try { if (typeof mcp?.listServers === 'function') detail.mcp = mcp.listServers(); } catch { /* 同上 */ }
+        try {
+          if (typeof jobs?.list === 'function') {
+            const rows = jobs.list(args.agentId);
+            detail.jobs = {
+              running: rows.filter((j) => j.status === 'running' || j.status === 'stopping').length,
+              total: rows.length,
+            };
+          }
+        } catch { /* 同上 */ }
+        probe.detail = detail;
+      }
+      return probe;
+    }
     if (frame.ctrl === 'system') {
       if (opts.onShutdown === undefined) throw new Error('system 帧无面（进程入口未接优雅退出）');
       opts.onShutdown();

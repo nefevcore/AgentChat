@@ -34,16 +34,16 @@ const SKELETON4 = ['conversation', 'tool', 'settings', 'markdown-render'];
 const domainDirs = webPackages.filter((n) => !SKELETON4.includes(n));
 
 describe('通道包词表（真身包直构）', () => {
-  it('数量对账：域包 28 个（+ 骨架 4）', () => {
-    expect(domainDirs.length).toBe(28);
-    expect(webPackages.length).toBe(32);
+  it('数量对账：域包 29 个（+ 骨架 4）', () => {
+    expect(domainDirs.length).toBe(29);
+    expect(webPackages.length).toBe(33);
   });
 
   it('包词表稳定（对账面 = 包自身 ac.faces.web 声明）', () => {
-    // 28 域词表快照（防通道包增删漂移；装载面恒在 webui 行 boot graph）
+    // 29 域词表快照（防通道包增删漂移；装载面恒在 webui 行 boot graph）
     expect(domainDirs.join(',')).toBe([
       'agents', 'ask', 'browser', 'desktop-storage', 'fs', 'goal', 'group', 'jobs', 'llm-pool',
-      'onboarding', 'panel', 'plugin-registry', 'quota', 'remote', 'run-code', 'runview',
+      'monitor', 'onboarding', 'panel', 'plugin-registry', 'quota', 'remote', 'run-code', 'runview',
       'search-pool', 'shell', 'singles', 'skill', 'subagent', 'system', 'tickets',
       'timer', 'todo', 'usage', 'web', 'workspace',
     ].join(','));

@@ -1,0 +1,53 @@
+{
+  "name": "ac-client-ui-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "进程监控前端行：左活动栏入口（activity-bar:plugin-actions）+ 主区监控视图（main 席位 keyed 选举 order 30）——观测 host / supervisor / Agent 壳 / 挂载服务（web-server / 入站通道 / net-monitor / MCP / jobs）与系统事件；经 monitor/snapshot 宿主 RPC 与契约面耦合，双向可独立摘除",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*",
+    "./client": "./client/index.ts"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "agentchat": {
+    "plugin": true,
+    "client": {
+      "platform": "web",
+      "entry": "./client/index.ts",
+      "phase": "domain"
+    }
+  },
+  "ac": {
+    "faces": {
+      "web": {
+        "entry": "./client/dist/index.js",
+        "seats": [
+          "activity-bar:plugin-actions",
+          "main"
+        ],
+        "isolated": false
+      }
+    }
+  },
+  "dependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "@agentchat/webui-kit": "workspace:*",
+    "ac-client-runtime": "workspace:*",
+    "ac-client-ui-layout": "workspace:*",
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "ac-extension-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "agentchat"
+  ],
+  "files": [
+    "src",
+    "client/dist"
+  ]
+}

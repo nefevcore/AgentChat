@@ -32,6 +32,7 @@ import { validateTimerEntries } from 'ac-timer-core'; // 条目校验单源
 import { createPoolCredentials, maskSecrets } from './config-face.ts';
 import type { ShellAdminPort } from './face-shell.ts';
 import { readCatalogSnapshot } from './face-shell.ts';
+import { registerMonitorFace } from './monitor-face.ts';
 import { SnapshotStore, SNAPSHOT_MAX_BYTES } from 'ac-file-snapshots/src/store.ts';
 import { GC_DEFAULTS, VersionStore, versionPathKey } from 'ac-file-snapshots/src/versions.ts';
 import { generateDiffLines, formatDiffLines } from 'ac-edit-core';
@@ -1591,6 +1592,7 @@ export function registerOpsFace(web: WebFace, ctx: Context, deps: FaceOpsDeps): 
   registerLlm(web, ctx, deps);
   registerQuota(web, ctx, deps);
   registerRunsFace(web, ctx, deps);
+  registerMonitorFace(web, ctx, deps);
 }
 
 // ---- runs/snapshot 支撑件----

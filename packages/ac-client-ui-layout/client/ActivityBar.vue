@@ -93,6 +93,17 @@ function runActivityBarAction(action: ActivityBarActionDef) {
   }
 }
 
+/** 动作激活态安全求值（抛错 = 非激活，不击穿活动栏） */
+function isActionActive(action: ActivityBarActionDef): boolean {
+  if (typeof action.active !== 'function') return false;
+  try {
+    return action.active() === true;
+  } catch (err) {
+    console.warn(`[ui-ext] 活动栏动作 "${action.id}" 的 active() 抛错——按非激活处理`, err);
+    return false;
+  }
+}
+
 onMounted(async () => {
   hasUpdate.value = await checkUpdateOnce(clientCtx?.rpc);
 });
@@ -146,7 +157,7 @@ onUnmounted(() => {
     <!-- 活动栏插件动作（activity-bar:plugin-actions 数据席）：宿主决定位置（底部），插件只填空 -->
     <button
       v-for="action in sortedActivityBarActions" :key="action.id"
-      class="activity-bar-btn" :aria-label="action.label" :title="action.label" @click="runActivityBarAction(action)"
+      class="activity-bar-btn" :class="{ active: isActionActive(action) }" :aria-label="action.label" :title="action.label" @click="runActivityBarAction(action)"
     >
       <Icon :name="action.icon" :size="22" />
     </button>

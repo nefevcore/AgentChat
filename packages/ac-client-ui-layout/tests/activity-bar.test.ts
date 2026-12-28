@@ -26,6 +26,19 @@ describe('activityBarActions 解析（活动栏插件动作位）', () => {
     expect(useActivityBarActions(undefined).value).toEqual([]);
   });
 
+  it('插件动作 active 谓词透传（入口高亮数据面）', async () => {
+    const { createClient } = await import('ac-client-runtime');
+    const ctx = await createClient();
+    ctx.slots.declare({ key: 'activity-bar:plugin-actions', kind: 'list' });
+    ctx.slots.register('activity-bar:plugin-actions', {
+      id: 'm', component: { render: () => null },
+      meta: { def: { id: 'monitor', label: 'M', icon: 'i', onClick: () => {}, active: () => true } },
+    });
+    const { useActivityBarActions } = await import('../client/activityBarActions.ts');
+    const sorted = useActivityBarActions(ctx);
+    expect(sorted.value[0]?.active?.()).toBe(true);
+  });
+
   it('主面板徽章：primary-sidebar:domain 贡献 meta.badge 安全求值 → panel → 文案；0/空/抛错不渲染；>99 封顶', async () => {
     const { createClient } = await import('ac-client-runtime');
     const { ref } = await import('vue');
