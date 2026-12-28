@@ -6497,6 +6497,81 @@
    "refs": [
     2130
    ]
+  },
+  "2132": {
+   "status": "done",
+   "scopes": [
+    "#prompt"
+   ],
+   "refs": [
+    2130
+   ]
+  },
+  "2133": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#session",
+    "#permission-gate"
+   ],
+   "refs": [
+    2039
+   ]
+  },
+  "2134": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#session"
+   ],
+   "refs": [
+    2131
+   ]
+  },
+  "2135": {
+   "status": "done",
+   "scopes": [
+    "#prompt"
+   ],
+   "refs": [
+    2130
+   ]
+  },
+  "2136": {
+   "status": "done",
+   "scopes": [
+    "#security"
+   ],
+   "refs": [
+    2125
+   ]
+  },
+  "2137": {
+   "status": "done",
+   "scopes": [
+    "#mcp"
+   ],
+   "refs": [
+    2127
+   ]
+  },
+  "2138": {
+   "status": "done",
+   "scopes": [
+    "#prompt"
+   ],
+   "refs": [
+    2131
+   ]
+  },
+  "2139": {
+   "status": "done",
+   "scopes": [
+    "#monitor"
+   ],
+   "refs": [
+    2125
+   ]
   }
  }
 }

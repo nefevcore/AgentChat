@@ -2150,4 +2150,12 @@
 - 【cr-2129 2026-12-28 监控面板与活动栏三大主入口互斥：主入口点击让位监控视图并统一活动栏选中态】
 - 【cr-2130 2026-12-28 prompt 文案审计与精简：system prompt 段 / SDK 投影 / 工具说明 / 人格模板体积收敛】
 - 【cr-2131 2026-12-28 按审阅反馈调整 prompt 文案与注入面：合并宿主段、新增安全段、MCP 清单动态注入、补 define_executor 步骤】
+- 【cr-2132 2026-12-28 按 run_code vars 审计修复采纳率：参数描述截断、工具入参与作用域语义分离、示例形状】
+- 【cr-2133 2026-12-28 审批档位变化回 ④ 注入：ENV_APPROVAL 不计 sectionTexts（指纹 approval 键 + 专用通知句），切档位不再 ③ 重算杀前缀】
+- 【cr-2134 2026-12-28 cr1676 预览等式断言补 GUIDELINES_SECURITY 段——cr-2131 新增 [安全边界] 后未同步，HEAD 即红】
+- 【cr-2135 2026-12-28 SDK 投影折叠补 required 口径：嵌套必填 / 顶层可选不折 + 递归按父层比较 + 投影用例】
+- 【cr-2136 2026-12-28 remote-link 转发闸拒绝进程级破坏性 RPC（monitor/restart）：注册面 handler 无 caller 身份，配对设备不得触发宿主 / 壳重启】
+- 【cr-2137 2026-12-28 cr-2127 跟进：授权门缺 server 端到端断言、teardown 等在飞建连、reconcile 清单缓存、description 纪律句归位、enabled:false 零注入锁】
+- 【cr-2138 2026-12-28 cr-2130/2126/2131 跟进：present() 死代码、cr1801 回归锁口径、MCP_SERVERS 文档残留、tool-catalog 时效守门、日志头补齐】
+- 【cr-2139 2026-12-28 cr-2125 跟进：延迟动作失败必落日志、probe 超时单源、collectHost 去重、cpuPrev 孤儿、视图定时器清理、文档状态行与信任边界】
 
