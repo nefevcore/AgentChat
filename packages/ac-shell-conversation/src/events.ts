@@ -17,14 +17,15 @@ declare module '@agentchat/cordis' {
      * 不冲突；ask_questions 作答注入等 context 材料的前端直播行
      *（session/context-injected 前端帧）唯一驱动源）。meta.origin = 事件行
      * 成因词（卡语义图标）；meta.delivery = steer 忙路径注入 / silent 便签
-     *（前端渲染归位判据）。
+     *（前端渲染归位判据）；meta.content = 注入正文（带 bytes 的发射点恒带——
+     * 进程内扇出零成本，是否随帧由壳侧帧构造按 cr-2188 阈值单点裁）。
      * @mode emit
      * @scope session
      */
     'session/context-injected'(
       conversationId: string,
       agentId: string,
-      meta: { source: string; injectionId?: string; run?: string; label?: string; bytes?: number; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } },
+      meta: { source: string; injectionId?: string; run?: string; label?: string; bytes?: number; content?: string; origin?: string; delivery?: 'steer' | 'queue' | 'silent'; payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } },
     ): void;
     /**
      * 安全重启就绪（emit；restart_shell 的自然收束语义）：在途 run 已自然收束

@@ -9,7 +9,11 @@
 // ac-post-office/tests/stream-bridge.test.ts）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { contextInjectedFrameOf } from '../boot.ts';
+import { contextInjectedFrameOf, INJECT_INLINE_MAX_LEN } from '../boot.ts';
+
+// 返回类型是 StreamFrame 联合——按 kind 收窄后再读展示字段（帧字段清单本体的类型面）
+type CiFrame = Extract<ReturnType<typeof contextInjectedFrameOf>, { kind: 'context-injected' }>;
+const ci = (f: ReturnType<typeof contextInjectedFrameOf>) => f as CiFrame | null;
 
 describe('contextInjectedFrameOf：session/context-injected 事件 → 直播帧', () => {
   it('ask 作答帧：展示数据面逐键随帧（label / origin / delivery / injectionId / run / payload）', () => {
@@ -34,6 +38,20 @@ describe('contextInjectedFrameOf：session/context-injected 事件 → 直播帧
       meta: { agent: 'self', conversationId: 'sid-1' }, // agent 缺席回落本壳 agentId
     });
     expect(frame).not.toHaveProperty('payload');
+  });
+
+  // cr-2188 2026-12-29：小体积正文随帧——载入窗口（500ms 去抖 + 全量首屏重拉）
+  // 与注入体大小无关，几十字符的 before-run 材料走它是纯开销。阈值在此单点裁。
+  it('小体积正文随帧：≤ 阈值放行；超阈值 / 缺席不落键（bytes 仍随帧 → 前端回落载入态）', () => {
+    const small = ci(contextInjectedFrameOf('sid-1', 'alpha', { source: 'datetime', label: '时间信息', bytes: 26, content: '[当前时间] 2026-12-29' }, 'self'));
+    expect(small?.content).toBe('[当前时间] 2026-12-29');
+    const edge = 'x'.repeat(INJECT_INLINE_MAX_LEN);
+    expect(ci(contextInjectedFrameOf('sid-1', 'alpha', { source: 'skill', content: edge }, 'self'))?.content).toBe(edge);
+    const big = edge + 'x';
+    const over = ci(contextInjectedFrameOf('sid-1', 'alpha', { source: 'skill', bytes: big.length, content: big }, 'self'));
+    expect(over).not.toHaveProperty('content');
+    expect(over?.bytes).toBe(big.length);
+    expect(contextInjectedFrameOf('sid-1', 'alpha', { source: 'skill', label: '已加载技能 demo' }, 'self')).not.toHaveProperty('content');
   });
 
   it('会话键空 / meta 缺席 → 无帧（null）', () => {

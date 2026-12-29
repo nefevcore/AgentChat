@@ -1,7 +1,7 @@
 // ============================================================
 // inject-live-expand.test.ts —— 注入卡直播期可展开（cr-2164 2026-12-29）
 //
-// 直播帧按瘦身纪律不带正文：卡可展开依赖重拉同锚吸收 contextContent。
+// 直播帧超阈值不带正文（cr-2188 起小体积随帧）：卡可展开依赖重拉同锚吸收 contextContent。
 // 用户现场「发送消息后立即展示的注入上下文，无法点击展开」——三层根因
 // 各锁一条：
 //  ① before-run 材料帧同拍 ×N（20ms 内连发）→ 只发一次延迟重拉（去抖——
@@ -9,7 +9,8 @@
 //  ② 用户点开载入中的卡 → feed.loadInjectBodies 立即强制重拉（不带指纹、
 //     不等 500ms 定时器）→ 吸收；在途定时器作废不二次往返；
 //  ③ 上一 run 收束的 durable 重拉刚到、排队信紧接起跑（before-run 帧在
-//     2s 内到窗）→ 注入重拉不再被「兜底冗余」守卫吞掉（守卫已撤）。
+//     2s 内到窗）→ 注入重拉不再被「兜底冗余」守卫吞掉（守卫已撤）；
+//  ④ cr-2188：小体积正文随帧——到帧即可展开，不等重拉；重拉照发不覆盖。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { reactive } from 'vue';
@@ -118,5 +119,22 @@ describe('cr-2164：注入卡直播期可展开', () => {
     expect(t.calls() - before).toBe(2); // durable 1 + 注入 1（此前注入重拉被 2s 守卫吞掉）
     expect(t.liveInj().length).toBeGreaterThan(0);
     expect(t.liveInj().every((m) => m.contextContent !== undefined)).toBe(true);
+  });
+
+  // cr-2188 2026-12-29：小体积正文随帧——到帧即有 contextContent，不等 500ms
+  // 去抖 + 全量首屏重拉；重拉照发（权威行换身 / 附件 / persistedMsgId 仍需），
+  // 同锚吸收「历史值不回卷直播值」保证正文不被覆盖、行不翻倍。
+  it('④ 小体积正文随帧 → 直播行到帧即有 contextContent；重拉同锚吸收不覆盖不翻倍', async () => {
+    const t = await setup();
+    const before = t.calls();
+    t.feed.append(t.D as never, { id: 'u1', role: 'user', content: '你好', agent_id: 'user', timestamp: Date.now() } as never);
+    MATS.forEach(([kind, label, body], i) => t.fire('session/context-injected', [CONV, 'alpha', { source: kind, label, injectionId: 'inj-' + (i + 1), run: R, bytes: body.length, content: body }]));
+    expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body)); // 帧到即有正文，零 RPC
+    expect(t.calls() - before).toBe(0);
+    t.rpc.state.records = authoritative();
+    await new Promise((r) => setTimeout(r, 650));
+    expect(t.calls() - before).toBe(1); // 去抖重拉照发一次
+    expect(t.liveInj()).toHaveLength(MATS.length); // 同锚去重：权威行吸收不翻倍
+    expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body));
   });
 });

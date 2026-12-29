@@ -1,7 +1,7 @@
 # 渲染契约(render-contract)——第三阶段分析稿
 
 > 性质:设计分析稿(待裁决项见 §六)——UI 如何从落盘事实取数投影,与回放契约彻底分面。
-> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染;cr-2140/cr-2141:消费点直播帧随带 run 键 + 首步前注入卡占位轮 + 链头合成组;cr-2164:注入帧 bytes 过壳/桥白名单 + 载入中的卡点开即按需重拉 + 注入重拉去抖——见 §2.5;cr-2184:summary 档口述不截——思考过程展开态信息完整,口述归属思考过程随链栏折叠——见 §2.6)· 前序:replay-contract.md(cr-1101~1108)。
+> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染;cr-2140/cr-2141:消费点直播帧随带 run 键 + 首步前注入卡占位轮 + 链头合成组;cr-2164:注入帧 bytes 过壳/桥白名单 + 载入中的卡点开即按需重拉 + 注入重拉去抖——见 §2.5;cr-2188:小体积正文随帧(≤ 2K 字符)——直播注入卡到帧即可展开,不等 500ms 去抖 + 全量首屏重拉——见 §2.5;cr-2184:summary 档口述不截——思考过程展开态信息完整,口述归属思考过程随链栏折叠——见 §2.6)· 前序:replay-contract.md(cr-1101~1108)。
 > 读者:动 foldViewRecords / web-api / historyApi / feed 的人。
 
 ## 一、现状事实(2026-11-15 复核)
@@ -69,12 +69,13 @@ resume 帧改落账 context 行(source='resume',label 照旧)+ `registerReplayPo
 - skill 写死文案删除——label 数据面已同源,通用文案回落;
 - 同形对拍测试:recordContext 帧构造的直播行 vs foldViewRecords 投影行,label/kind/payload/bytes 等值。
 
-### 2.5 首步前到窗的注入卡与链头合成(cr-2140 / cr-2141 / cr-2164,2026-12-28~29)
+### 2.5 首步前到窗的注入卡与链头合成(cr-2140 / cr-2141 / cr-2164 / cr-2188,2026-12-28~29)
 
 - **帧带 run 键**:`loop/inject-consumed` 消费点(ac-ledger)发射的 `session/context-injected` 帧随带 `run`(此前缺席——与 journal-inject 落账行 / 壳侧 recordContext 帧不对齐)。before-run 材料(时间信息 / MCP 目录 / 技能目录 / 执行者清单)的消费点发射先于 `loop/run-started` 与首步入窗,是本缺陷的主现场:帧无 run 键 → 前端只能走位置启发 → cur 是用户轮 → 降级成逐张「独立上下文」卡。
 - **占位轮**:buildTurns 对「run 在窗口内无承载行 ∧ 卡在窗口尾段(其后无任何轮承载域行)」的 run 键卡不再剥键,按 run 聚成零步 agent 轮(turnId = run,卡挂轮头 afterStep=0)——读作「该 agent 的轮已开始、回复未到」;首步行到达即被真轮接替(同键不重挂载,卡转链头随链栏折叠)。非尾段(其后已有别的轮 = run 中断于首步前的存量)维持剥键兜底 + 探针;归属缺席(system)回落降级独立卡。刷新投影行(fold 活投影 / 尾段直落带 run)同形同位。
 - **链头合成**:链头(inChain[0])/ 轮头(beforeFinal)/ 降级位连续 ≥2 张通用材料卡合成一张「上下文注入 ×N」组卡(InjectGroupCard:label 行直出组内标题串,展开体逐卡通用卡——各卡展开体 / 载入态单源不重实现);专用视图卡 / 载荷卡 / 附件卡 / error 卡独立不进组;链尾与步间卡不合成。规则单源 `injectSlots.groupInjectCards`。
 - **直播期可展开**(cr-2164,2026-12-29):直播帧按瘦身纪律不带正文,卡可展开依赖重拉同锚吸收 contextContent。用户现场「发送消息后立即展示的注入上下文,无法点击展开」三层根因:① `bytes` 在壳 `contextInjectedFrameOf` 与宿主 `stream-bridge` 两跳白名单重建中被剥落 → 前端判不出载入窗口,卡无「载入中」提示、看似已就位;② 载入行 `canExpand=false`(label 退化为 div,点击无反应);③ 注入帧触发的 500ms 重拉被「durable 驱动 2s 内跳过」守卫吞掉(守卫服务的是已退役的 after-run 兜底;排队信在上一 run 收束瞬间起跑即命中——整个 run 存续期无正文),且同拍 ×N 帧各起一次 RPC。裁决:`bytes` 过两跳白名单;载入行(content 缺席 + bytes 在场)可点开——展开体亮「载入中」并经 `feed.loadInjectBodies(agentId, conversationId)` 立即强制重拉该分区(无指纹短路、不等定时器;组头与组内卡同触发,在途互斥归 feed);注入重拉按分区去抖(一拍一次),陈旧守卫撤。
+- **小体积正文随帧**(cr-2188,2026-12-29):cr-2164 让载入窗口可见后,用户现场「26 B 的时间信息载入这么久」——载入时长 = 固定 500ms 去抖 + 一次全量首屏 RPC 往返 + 同锚吸收,与注入体大小无关(瘦身纪律对几 KB 的技能正文成立,对几十字符的 before-run 材料是纯开销:为不广播 26 字符付出一次全量首屏)。裁决:瘦身纪律按体积分级——`content.length ≤ 2048`(`INJECT_INLINE_MAX_LEN`,口径与 bytes 同)的正文随 `session/context-injected` 帧过两跳白名单:四处带 bytes 的发射点(ledger 消费点 / 壳 recordContext / 事件行 / 归档请求行)恒带 content(进程内扇出零成本),壳 `contextInjectedFrameOf` 单点按阈值裁,宿主 `stream-bridge` 透传;前端 `showEventNotice` 直落直播行 `contextContent`,卡到帧即可展开、`isLoading` 不亮。超阈值不随帧,维持 cr-2164 载入态 + 重拉路径不变;注入帧的 500ms 去抖重拉照发(权威行换身 / 附件 / persistedMsgId 仍需),同锚吸收「历史值不回卷直播值」保证正文不被覆盖。
 - **占位轮接替与归档请求行**(cr-2176,2026-12-29):① 占位轮在非流式态下创建,链栏折叠位按「历史轮默认折叠」初始化——首步到达后同键复用组件实例,流式链停留在折叠态(链头注入卡与思考过程不可见);出生于占位形态的轮在流式链首次在场时按流式轮默认展开,用户手动切换过(本实例 / 停靠位)则尊重。② 归档整理请求行(`archive-review-request`)此前只有落账没有直播帧(deliverRow 直落不经 loop 消费点)——请求卡与「正在整理」态要等下一次重拉;现在 archive 行落账即发 `session/context-injected`(同锚同 run 键 = 整理轮 id),读侧 fold 恒归口(不要求整理 run 已有事实)——直播 / 刷新双拍同形落占位轮。正本见 ../session/compaction-v3-injection.md §8 #28。
 
 ### 2.6 思考过程展开态信息完整:summary 档口述不截(cr-2184,2026-12-29)

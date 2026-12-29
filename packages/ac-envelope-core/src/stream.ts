@@ -62,9 +62,12 @@ export type StreamFrame =
   /** 上下文注入通知：主线 session/context-injected 事件旁带——
    * 前端流式运行期注入可见性（feed 事件分隔行：已收到用户回答/技能加载
    * 等 label 直出）。stream = conversationId；宿主直转主线同名帧。
-   * bytes = 注入体字节数（cr-2164 2026-12-29）：正文不广播，前端据 bytes
-   * 判「载入窗口」——卡亮「载入中 · N KB」+ 可点开按需拉正文。 */
-  | { stream: StreamId; kind: 'context-injected'; source: string; label?: string; injectionId?: string; run?: string; origin?: string; delivery?: string; payload?: unknown; bytes?: number; meta?: StreamMeta }
+   * bytes = 注入体字节数（cr-2164 2026-12-29）：content 缺席时前端据 bytes
+   * 判「载入窗口」——卡亮「载入中 · N KB」+ 可点开按需拉正文。
+   * content = 小体积正文随帧（cr-2188 2026-12-29）：壳侧帧构造按阈值放行
+   *（≤ 2K 字符——时间信息 / 作答 / 事件行一类机制材料），前端直落直播行
+   * 即时可展开、不等 500ms 重拉；超阈值维持瘦身纪律不广播。 */
+  | { stream: StreamId; kind: 'context-injected'; source: string; label?: string; injectionId?: string; run?: string; origin?: string; delivery?: string; payload?: unknown; bytes?: number; content?: string; meta?: StreamMeta }
   /** 后台任务通知：主线 job/started · job/settled 事件旁带——
    * 前端 jobBoard（运行跟踪面板后台任务区/会话头 chip）帧驱动刷新唯一源。
    * stream = job id；job = 主线 JobSnapshot 透传（meta 预览化住宿主面）。 */

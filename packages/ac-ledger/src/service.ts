@@ -222,6 +222,8 @@ export class LedgerService extends Service {
           ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
           ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
           bytes: content.length,
+          // 正文随事件（cr-2188）：壳侧帧构造按阈值决定是否随帧——发射点不裁
+          content,
           ...(c.meta.payload !== undefined ? { payload: c.meta.payload as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } } : {}),
         });
         // 插话携带的附件随注入行落账（loop 传入的 LlmMessage 即真值源）

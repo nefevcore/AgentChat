@@ -654,7 +654,7 @@ export function createFeedCore(
   /** 收束 / 注入落账 → 重拉首屏（收敛协议）：
    *  · session/run-settled 事件（settlement durable 落盘后端确证）→ delay=0
    *    即时重拉——构造保证下无赌窗；
-   *  · session/context-injected 帧（注入落账，直播帧不带正文）→ delay=500
+   *  · session/context-injected 帧（注入落账，超阈值正文不随帧）→ delay=500
    *    去抖重拉，权威行 contextContent 同锚吸收进直播行（卡可展开）；
    *  · 用户点开载入中的注入卡 → loadInjectBodies 立即强制重拉（cr-2164）。
    *  期间新 run 开跑也无害——合并自带 live-wins 对齐。矩阵 pair（不含
@@ -2437,8 +2437,10 @@ export function createFeedCore(
 
   /** 机制通知上屏（source='event' 入站——message-received 空闲路径与
    *  steered 忙路径共用）：系统事件行（分隔符渲染），与落盘 role:'event' /
-   *  刷新历史同形。群分区同样不进（内容源 = post 行；群历史无 event 行）。 */
-  function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent'): void {
+   *  刷新历史同形。群分区同样不进（内容源 = post 行；群历史无 event 行）。
+   *  contextContent = 小体积正文随帧（cr-2188）：直播行到帧即有展开体，不等
+   *  重拉；超阈值帧缺席，仍靠重拉同锚吸收。 */
+  function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent', contextContent?: string): void {
     // anchor（injectionId）双重职责：消息行去重键 + 未读幂等锚
     const keys = routeDialog(agent, conversationId, agent);
     if (!keys) return;
@@ -2457,6 +2459,7 @@ export function createFeedCore(
       ...(injectSource !== undefined ? { source: { kind: injectSource, summary: '' } } : {}),
       ...(injectBytes !== undefined ? { injectBytes } : {}),
       ...(payload !== undefined ? { payload } : {}),
+      ...(contextContent !== undefined ? { contextContent } : {}),
       // run 归口键：直播注入卡与刷新投影行同键挂靠
       ...(runId !== undefined ? { runId } : {}),
       // 成因词 + 投递方式（事件行注入卡 kind / silent 便签判定）
@@ -2997,11 +3000,12 @@ export function createFeedCore(
       }
       case 'session/context-injected': {
         // 流式运行期 context 注入可见性：技能注入等 context 行落账即通知——
-        // 渲染为事件分隔行（与刷新后的 context 行同渲染位）。正文不广播
-        //（瘦身纪律）——文案 = label 直出，与刷新后 toHistoryMessages 的
+        // 渲染为事件分隔行（与刷新后的 context 行同渲染位）。正文按阈值随帧
+        //（cr-2188：小体积即到、卡到帧即可展开；超阈值不广播，重拉同锚吸收）
+        // ——文案 = label 直出，与刷新后 toHistoryMessages 的
         // r.label ?? r.content 同源同形（label 已是完整文案，不拼前缀）；
         // label 缺席回落摘要词。
-        const [conversationId, agentId, meta] = args as [string | undefined, string | undefined, { source?: unknown; label?: unknown; injectionId?: unknown; run?: unknown; bytes?: unknown; payload?: unknown; origin?: unknown; delivery?: unknown } | undefined];
+        const [conversationId, agentId, meta] = args as [string | undefined, string | undefined, { source?: unknown; label?: unknown; injectionId?: unknown; run?: unknown; bytes?: unknown; content?: unknown; payload?: unknown; origin?: unknown; delivery?: unknown } | undefined];
         if (!conversationId) return;
         const source = typeof meta?.source === 'string' ? meta.source : '';
         const label = typeof meta?.label === 'string' && meta.label ? meta.label : '';
@@ -3010,6 +3014,8 @@ export function createFeedCore(
         const frameDelivery = meta?.delivery === 'steer' || meta?.delivery === 'queue' || meta?.delivery === 'silent' ? meta.delivery : undefined;
         // 轻量 meta：bytes = 载入态显示；payload = 问答卡数据面
         const injectBytes = typeof meta?.bytes === 'number' && meta.bytes > 0 ? meta.bytes : undefined;
+        // 小体积正文随帧（cr-2188）：壳侧已按阈值裁——在场即直落直播行
+        const frameContent = typeof meta?.content === 'string' && meta.content ? meta.content : undefined;
         const payload = (meta?.payload && typeof meta.payload === 'object' ? meta.payload : undefined) as { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string } | undefined;
         const text = label || '已注入上下文';
         // injectionId（注入身份键）：直播行带锚——与刷新后的活投影行/提升行
@@ -3019,12 +3025,12 @@ export function createFeedCore(
         // run 死窗口注入缺席，直播行回落位置启发（与直落投影行同形）
         const injectRun = typeof meta?.run === 'string' && meta.run ? meta.run : undefined;
         // 注入型行（source 非机制词）带 source 挂直播行：
-        // 挂轮判定读 source.kind；正文仍不广播（瘦身纪律——延迟重拉补；
+        // 挂轮判定读 source.kind；超阈值正文不广播（瘦身纪律——延迟重拉补；
         // 否则 run 存续期间直播卡恒裸 label 无从展开，收束重拉对长 run 迟到）。
         // IM 档不建注入卡（服务端 im 投影剔 context 行——直播建行会在收束
         // 重拉后闪没）；「正在整理」态照常点亮（下方逻辑不受此门影响）。
         const imView = viewOf((routeDialog(frameAgentId(agentId), conversationId) ?? { dialogId: '' as DialogId }).dialogId);
-        if (imView !== 'im') showEventNotice(frameAgentId(agentId), conversationId, text, anchor, source || undefined, injectBytes, payload, injectRun, frameOrigin, frameDelivery);
+        if (imView !== 'im') showEventNotice(frameAgentId(agentId), conversationId, text, anchor, source || undefined, injectBytes, payload, injectRun, frameOrigin, frameDelivery, frameContent);
         // 注入落账即调度延迟重拉（500ms）：权威行带 contextContent，与直播行
         // 同锚合并（吸收语义）后卡片即可展开。与 settlement 重拉共用同一函数
         //（指纹短路 + requestId 守卫天然幂等，不产生风暴）。

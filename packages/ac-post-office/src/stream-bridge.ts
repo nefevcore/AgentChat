@@ -185,6 +185,8 @@ export function streamFrameToFrontend(
             ...(frame.payload !== undefined ? { payload: frame.payload } : {}),
             // 注入体字节数（cr-2164）：前端载入态判据——此处不带即前端永远判不出载入窗口
             ...(frame.bytes !== undefined ? { bytes: frame.bytes } : {}),
+            // 小体积正文（cr-2188）：壳侧已按阈值裁——此处不带即前端退回「载入中」等重拉
+            ...(frame.content !== undefined ? { content: frame.content } : {}),
           },
         ],
       },

@@ -241,8 +241,8 @@ export interface ChatMessage {
   /**
    * 注入正文（context 注入行专用）：role:'event' 行的 content 是 label 文案；
    * 注入体原文（<system-reminder>…）放本字段随行透传，卡片展开体渲染之。
-   * 历史行由 toHistoryMessages 展开携带；直播行缺席（帧不广播正文——瘦身
-   * 纪律），settlement 重拉权威行后在场。
+   * 历史行由 toHistoryMessages 展开携带；直播行仅小体积随帧（cr-2188），
+   * 超阈值缺席（瘦身纪律），settlement 重拉权威行后在场。
    */
   contextContent?: string;
   /**

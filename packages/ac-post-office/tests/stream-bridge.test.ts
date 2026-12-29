@@ -289,6 +289,20 @@ describe('ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(meta.run).toBe('run-1');
   });
 
+  // cr-2188 2026-12-29：小体积正文随帧——壳侧已按阈值放行，桥侧漏键即前端
+  // 退回「载入中」等重拉（白名单重建的同一类剥落）。
+  it('上下文注入帧：content 过桥——小体积正文直达前端直播行', () => {
+    const frames: FrontendFrame[] = [];
+    const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
+    bridge.ingest({
+      stream: 'sid-1', kind: 'context-injected', source: 'datetime', label: '时间信息',
+      injectionId: 'ctx-3', run: 'run-1', bytes: 26, content: '[当前时间] 2026-12-29',
+      meta: { agent: 'alpha', conversationId: 'sid-1' },
+    });
+    const meta = frames.find((f) => f.type === 'session/context-injected')!.data.args[2] as Record<string, unknown>;
+    expect(meta.content).toBe('[当前时间] 2026-12-29');
+  });
+
   it('思考/工具分片透传：chunk.reasoning / chunk.toolCalls 直达前端消费面', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });

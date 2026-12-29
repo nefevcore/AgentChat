@@ -702,6 +702,7 @@ export class ConversationService extends Service {
         // 承载——瘦身纪律：正文不随帧广播）
         this.ctx.emit('session/context-injected', uuid, this.agentId, {
           source: row.injectSource ?? 'event', origin: env.origin, delivery: row.delivery, injectionId: env.requestId, bytes: text.length,
+          content: text, // 正文随事件（cr-2188）：壳侧帧构造按阈值决定是否随帧
           label: row.label ?? (text.split('\n')[0] ?? '').trim(),
           ...(row.payload !== undefined ? { payload: row.payload } : {}),
         });
@@ -2297,9 +2298,9 @@ export class ConversationService extends Service {
     const injectionId = extra.injectionId ?? 'inj-' + crypto.randomUUID();
     const timestamp = Date.now();
     const run = this.machines.get(this.gateKey(conversationId))?.state().currentRun ?? '';
-    // 帧带轻量 meta：bytes = 注入体字节数（载入态显示用）——
-    // 正文仍不广播（瘦身纪律），几十字节 meta 不破例。payload 随帧透传
-    //（问答卡数据面）。run 随帧：注入卡
+    // 帧带轻量 meta：bytes = 注入体字节数（载入态显示用）；content 随事件
+    //（cr-2188：壳侧帧构造按阈值放行——小体积即时可展开，大体积仍不广播）。
+    // payload 随帧透传（问答卡数据面）。run 随帧：注入卡
     // 直播行与刷新投影行（journal-inject 落账恒带 run 键）同键挂靠——
     // 前端 buildTurns 按 run 归口，不靠位置启发。
     this.ctx.emit('session/context-injected', conversationId, this.agentId, {
@@ -2308,6 +2309,7 @@ export class ConversationService extends Service {
       ...(run !== '' ? { run } : {}),
       ...(extra.label !== undefined ? { label: extra.label } : {}),
       bytes: content.length,
+      content,
       ...(extra.payload !== undefined ? { payload: extra.payload } : {}),
     });
     // run 死窗口兜底：run 不活跃（收束竞态/迟到注入）时不能只发直播帧
