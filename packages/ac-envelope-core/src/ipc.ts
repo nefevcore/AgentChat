@@ -12,7 +12,9 @@
 // uuid 登记冲突 throw 被吞 → 壳 postReply 永挂 → activeRuns 泄漏
 //（壳 busy 永真、前端「运行中」假象）。
 // ============================================================
+import * as fs from 'node:fs';
 import * as net from 'node:net';
+import * as path from 'node:path';
 import { encodeFrame, FrameDecoder } from './frame.ts';
 import { isServiceAck, makeServiceReport, makeServiceRequest } from './service-frame.ts';
 import { readActivationLock, type ActivationLockInfo } from './lock.ts';
@@ -79,6 +81,18 @@ export function listenIpcConns(
   onFrame: (payload: unknown, senderSocket: net.Socket) => unknown | undefined | Promise<unknown | undefined>,
 ): Promise<{ server: IpcServer; conns: Set<net.Socket> }> {
   return new Promise((resolve, reject) => {
+    // POSIX 文件域 socket 要求父目录（<dataRoot>/ipc）已存在——否则 bind 报
+    // EACCES（目录缺席时内核不代为创建）；Windows named pipe 不走文件系统。
+    // 干净数据根首跑（新实例 / 隔离测试根）目录必缺席——在 listen 侧统一
+    // 物化，调用方零前置（cr-2211）。
+    if (!address.startsWith('\\\\\.\\pipe\\')) {
+      try {
+        fs.mkdirSync(path.dirname(address), { recursive: true });
+      } catch (err) {
+        reject(err);
+        return;
+      }
+    }
     // 连接跟踪：close 时强制销毁（对端常驻连接〔壳 postReply 池〕不主动
     // 断——server.close 回调等连接断尽会永挂；关停路径强制断连安全，
     // at-least-once 由发送方重发兜底）

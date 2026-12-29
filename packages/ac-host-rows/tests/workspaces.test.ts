@@ -13,13 +13,14 @@ afterEach(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 describe('工作区登记表：ac-workspace 四方法语义', () => {
   it('空根 = 空登记（文件缺席不抛）；register 生成 id + 缺省名 = 目录名', () => {
     expect(listWorkspaces(ROOT)).toEqual([]);
-    const ws = registerWorkspace(ROOT, 'C:\\proj\\my-app');
+    // 路径用宿主平台分隔符（缺省名取 path.basename——POSIX 上反斜杠不是分隔符）
+    const ws = registerWorkspace(ROOT, path.join('proj', 'my-app'));
     expect(ws.name).toBe('my-app');
     expect(ws.id).toMatch(/^ws-/);
     expect(listWorkspaces(ROOT)).toEqual([ws]);
     // 显式名优先；空白名回落目录名（trim 后判空）
-    expect(registerWorkspace(ROOT, 'C:\\x', '  ').name).toBe('x');
-    expect(registerWorkspace(ROOT, 'C:\\y', '自定义').name).toBe('自定义');
+    expect(registerWorkspace(ROOT, path.join('proj', 'x'), '  ').name).toBe('x');
+    expect(registerWorkspace(ROOT, path.join('proj', 'y'), '自定义').name).toBe('自定义');
   });
 
   it('update / remove / workspacePathOf：未命中 undefined/false；命中改写并回读', () => {

@@ -139,7 +139,7 @@ export function checkUiManifest(m: unknown): ManifestCheck {
     if (!Array.isArray(x.channelImports)) warnings.push('channelImports 非数组');
     else for (const ci of x.channelImports) {
       if (typeof ci !== 'string' || ci.length === 0) warnings.push('channelImports[] 非空字符串缺失');
-      else if (ci.startsWith('.') || ci.includes('\\') || path.isAbsolute(ci)) warnings.push('channelImports[] 须为裸包名或子路径说明符（非相对/绝对路径）：' + ci);
+      else if (ci.startsWith('.') || ci.includes('\\') || isAbsPath(ci)) warnings.push('channelImports[] 须为裸包名或子路径说明符（非相对/绝对路径）：' + ci);
       else if (ci.split('/').includes('..')) warnings.push('channelImports[] 路径逃逸：' + ci);
     }
   }
@@ -154,8 +154,15 @@ export function checkUiManifest(m: unknown): ManifestCheck {
   return { ok: warnings.length === 0, warnings };
 }
 
+// 绝对路径判定须与宿主平台无关（manifest 是纯数据，判据须跨平台确定：
+// POSIX 上 path.isAbsolute 放过 C:/x.css、Windows 上放过 /x.css）——盘符与
+// 根分隔符两种词形一律视为绝对（同 socket.ts 的跨平台判定，cr-2211）。
+function isAbsPath(p: string): boolean {
+  return path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]/.test(p);
+}
+
 function isAbsoluteOrEscape(rel: string): boolean {
-  return path.isAbsolute(rel) || rel.split(/[\\/]+/).includes('..');
+  return isAbsPath(rel) || rel.split(/[\\/]+/).includes('..');
 }
 
 // —— boot graph 组装（宿主行集内 ui 声明 → graph 下发） ——
