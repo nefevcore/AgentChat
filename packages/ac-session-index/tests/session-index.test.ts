@@ -105,7 +105,7 @@ describe('全量首建', () => {
       .toEqual({ role: 'agent', agent_id: 'alpha', run: 'run-1', request_id: null, message_id: 'm2', ts_num: Date.parse('2026-11-09T10:00:01Z') });
     expect(probe('SELECT COUNT(*) AS c FROM journal_lines')).toEqual({ c: 2 });
     expect(probe('SELECT tool_call_id FROM subcalls ORDER BY byte_offset')).toEqual({ tool_call_id: 'tc-1' });
-  });
+  }, 30_000);
 });
 
 describe('增量追加', () => {

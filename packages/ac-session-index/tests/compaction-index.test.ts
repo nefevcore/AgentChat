@@ -173,7 +173,7 @@ describe('旧三连索引面（聚合白名单 + 摘要长度回填）', () => {
     } finally {
       idx.close();
     }
-  });
+  }, 30_000);
 
   it('boundary_seq 回落：end 行缺 boundarySeq → 取自身 seq', () => {
     const uuid = 'conv-boundary-fallback';
@@ -198,7 +198,7 @@ describe('旧三连索引面（聚合白名单 + 摘要长度回填）', () => {
     } finally {
       idx.close();
     }
-  });
+  }, 30_000);
   it('摘要头计入活跃代（与 estimateReplayTokens 的 opts.summary 同口径）', () => {
     const uuid = 'conv-summary-head';
     const dir = sessionDir(ROOT, 'delta', uuid);

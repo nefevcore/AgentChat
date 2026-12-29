@@ -8,7 +8,17 @@
 // 时先归一（isAbsolute 双平台兼容判定）。
 // ============================================================
 
-import { isAbsolute, posix } from 'node:path';
+import * as fs from 'node:fs';
+import { dirname, isAbsolute, posix } from 'node:path';
+
+/**
+ * POSIX 文件域 socket 父目录物化（<dataRoot>/ipc）：内核不代建父目录，缺席时
+ * listen 报 EACCES；Windows named pipe 不走文件系统，跳过（cr-2211）。
+ */
+export function ensureSocketParent(address: string): void {
+  if (address.startsWith('\\\\.\\pipe\\')) return;
+  fs.mkdirSync(dirname(address), { recursive: true });
+}
 
 /** posix 规范形态：<dataRoot>/ipc/<agentId>.sock；win32 映射 named pipe */
 export function socketPathFor(dataRoot: string, agentId: string, platform: NodeJS.Platform = process.platform): string {

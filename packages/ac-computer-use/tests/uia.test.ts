@@ -104,7 +104,8 @@ describe('uia-actions：格式化', () => {
 
 describe('UiaClient（行协议）', () => {
   const clients: UiaClient[] = [];
-  const make = (o = {}) => { const c = new UiaClient({ hostScript: FAKE_UIA, logger: { warn: () => {} }, ...o }); clients.push(c); return c; };
+  // 行协议用例测宿主子进程交互语义（假宿主脚本），平台门控由独立用例显式传 platform 覆盖
+  const make = (o = {}) => { const c = new UiaClient({ hostScript: FAKE_UIA, logger: { warn: () => {} }, platform: 'win32', ...o }); clients.push(c); return c; };
   afterEach(async () => {
     delete process.env.FAKE_UIA_MODE;
     for (const c of clients.splice(0)) await c.dispose();

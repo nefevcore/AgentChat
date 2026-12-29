@@ -29,10 +29,9 @@ import {
   type WriteOutcome,
 } from './types.ts';
 
-/** 单调时钟：同毫秒连续 open 也保持 createdAt 严格递增——created_at
- *  语义 = 发生顺序（store 升序列出 / 前端「最新优先」路由都依赖它区分
- *  同步快速发出的多条交互；Date.now() 毫秒精度在单 step 双 ask_questions
- *  场景下会撞值，排序退化为插入序）。 */
+/** 单调时钟：同毫秒连续写入也保持时间戳严格递增——open/update/act/reply/close
+ *  全部走本函数（混用 Date.now() 会让后写行 updatedAt 回退 1ms，reload 的
+ *  「保留较新投影」判定随之把旧状态当新态，Linux 快机必现）。 */
 let lastStamp = 0;
 function nextStamp(): number {
   const now = Date.now();
@@ -65,7 +64,7 @@ function makeRecord(input: DurableInteractionInput): DurableInteraction {
 function appendEvent(record: DurableInteraction, event: Omit<DurableInteractionEvent, 'rev' | 'at'> & { at?: number }): DurableInteraction {
   if (!record.events) return record;
   const rev = (record.rev ?? record.events.at(-1)?.rev ?? 0) + 1;
-  const evt: DurableInteractionEvent = { ...event, rev, at: event.at ?? Date.now() } as DurableInteractionEvent;
+  const evt: DurableInteractionEvent = { ...event, rev, at: event.at ?? nextStamp() } as DurableInteractionEvent;
   return { ...record, events: [...record.events, evt], rev };
 }
 
@@ -79,7 +78,7 @@ function applyUpdate(record: DurableInteraction, patch: DurableInteractionPatchO
   // 落盘前校验：补丁不可应用即拒绝（投影不变）
   const nextPayload = applyPatchJson(record.payload, patch);
   const withEvent = appendEvent(record, { type: 'update', patch: cloneJson(patch as unknown as JsonValue, 'patch') as unknown as DurableInteractionPatchOp[] });
-  return { status: 'ok', interaction: { ...withEvent, payload: nextPayload, updatedAt: Date.now() }, rev: withEvent.rev };
+  return { status: 'ok', interaction: { ...withEvent, payload: nextPayload, updatedAt: nextStamp() }, rev: withEvent.rev };
 }
 
 /** 共享状态机：act 写口（用户侧中途动作；不改 state；actionId 幂等 + expectedRev 乐观并发） */
@@ -92,7 +91,7 @@ function applyAct(record: DurableInteraction, input: ActInput): WriteOutcome {
   }
   if (input.expectedRev !== undefined && record.rev !== undefined && input.expectedRev !== record.rev) return { status: 'stale', interaction: record, rev: record.rev };
   const next = appendEvent(record, { type: 'act', action: cloneJson(input.action, 'action'), ...(input.actionId !== undefined ? { actionId: input.actionId } : {}) });
-  return { status: 'ok', interaction: { ...next, updatedAt: Date.now() }, rev: next.rev };
+  return { status: 'ok', interaction: { ...next, updatedAt: nextStamp() }, rev: next.rev };
 }
 
 /** 共享状态机：对某条记录执行 reply 语义（纯函数，不持久化） */
@@ -107,7 +106,7 @@ function applyReply(record: DurableInteraction, answer: JsonValue): ReplyOutcome
     ...record,
     state: 'answered',
     answer: cloneJson(answer, 'answer'),
-    updatedAt: Date.now(),
+    updatedAt: nextStamp(),
   };
   // 事件流记录：reply 亦入流（观看端按事件序重放）；存量无事件流记录不补写
   const next = record.events ? appendEvent(base, { type: 'reply', answer: base.answer }) : base;
@@ -121,7 +120,7 @@ function applyClose(record: DurableInteraction, reason?: string): DurableInterac
     ...record,
     state: 'closed',
     closedReason: reason,
-    updatedAt: Date.now(),
+    updatedAt: nextStamp(),
   };
   return record.events ? appendEvent(base, { type: 'close', ...(reason !== undefined ? { reason } : {}) }) : base;
 }

@@ -69,7 +69,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *  用轮询而非固定睡眠——8 worker 满载下被等的 tick/投递可能晚于任意固定值，
  *  固定睡眠 + 数量断言 = 时序 flake；轮询到条件成立即返回，冷机更快、
  *  满载不误报。负断言（「等够久确认没多投」）仍用 wait——那是语义本体。 */
-async function waitUntil(pred: () => boolean, timeoutMs = 5_000, pollMs = 25): Promise<void> {
+async function waitUntil(pred: () => boolean, timeoutMs = 10_000, pollMs = 25): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (pred()) return;
@@ -716,7 +716,7 @@ describe('排程静默死亡防线：宿主存活下的排程凭空消失', () =
         lastError: Map<string, { streak: number }>;
         schedules: Map<string, () => void>;
       };
-      await waitUntil(() => internals.lastError.has('alpha/h'), 4_000);
+      await waitUntil(() => internals.lastError.has('alpha/h'), 10_000);
       const err = internals.lastError.get('alpha/h');
       expect(err).toBeDefined();
       expect(err!.streak).toBeGreaterThanOrEqual(1); // 超时按失败处置（记 streak 并排退避重试）

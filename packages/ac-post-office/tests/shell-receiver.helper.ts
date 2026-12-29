@@ -6,7 +6,7 @@
 // ============================================================
 import * as net from 'node:net';
 import * as fs from 'node:fs';
-import { AdmissionGate, FrameDecoder, encodeFrame, type Envelope } from '../node_modules/ac-envelope-core/src/index.ts';
+import { AdmissionGate, FrameDecoder, ensureSocketParent, encodeFrame, type Envelope } from '../node_modules/ac-envelope-core/src/index.ts';
 
 const [sockPath, agentDir] = process.argv.slice(2);
 if (process.argv.length < 4) {
@@ -40,4 +40,5 @@ const server = net.createServer((socket) => {
   });
   socket.on('error', () => socket.destroy());
 });
+ensureSocketParent(sockPath);
 server.listen(sockPath, () => process.stdout.write('ready\n'));

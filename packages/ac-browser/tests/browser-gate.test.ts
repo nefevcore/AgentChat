@@ -156,8 +156,13 @@ describe('browser 分层门禁（直读：max(Agent 档位, 会话覆盖)）', (
       ctx.agents.register({ id: 'b4', model: 'm', levels: { browser: 'inject' } });
       const r = await execSteps(ctx, 'b4', { action: 'steps', steps: [{ action: 'eval', js: '1+1' }, { action: 'eval', js: '2*2', delay_ms: 10 }], continue_on_error: true });
       expect(r.ok).toBe(true);
-      const out = (r as { output?: { results?: Array<{ result?: { result?: unknown } }> } }).output;
-      expect(out?.results?.map((x) => x.result?.result)).toEqual([2, 4]);
+      const out = (r as { output?: { results?: Array<{ action?: string; status?: string; message?: string; result?: { result?: unknown } }> } }).output;
+      // 别名路由 = 两步进批量面（无 CDP/无 Chromium 环境：步级回错但仍两条；有浏览器则校验求值结果）
+      expect(out?.results).toHaveLength(2);
+      expect(out?.results?.map((x) => x.action)).toEqual(['eval', 'eval']);
+      if (out?.results?.every((x) => x.status !== 'error')) {
+        expect(out.results.map((x) => x.result?.result)).toEqual([2, 4]);
+      }
       const bare = await execSteps(ctx, 'b4', { action: 'steps' });
       expect(bare.ok).toBe(false);
       expect(String((bare as { error?: unknown }).error)).toMatch(/steps 数组/);

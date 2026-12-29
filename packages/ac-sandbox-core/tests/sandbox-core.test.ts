@@ -478,7 +478,7 @@ describe('bash 命令扫描（heredoc 剥离 + 段级启发式）', () => {
     // （'\d+'）在原文层无 /，天然不中。
     expect(bashCommandViolation("Get-Content '/etc/passwd'", opts)).toMatch(/Unix 绝对路径/);
     expect(bashCommandViolation('Get-Content "/etc/passwd"', opts)).toMatch(/Unix 绝对路径/);
-    expect(bashCommandViolation("Select-String -Path '/ws/root/a' 'a|\\d+'", opts)).toBeNull();
+    expect(bashCommandViolation(`Select-String -Path '${WS_ROOT}/a' 'a|\\d+'`, opts)).toBeNull();
     expect(bashCommandViolation("Select-String -Path '/etc/x' 'a|\\d+'", opts)).toMatch(/Unix 绝对路径/);
   });
 

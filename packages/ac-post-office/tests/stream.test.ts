@@ -5,7 +5,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
-import { encodeFrame, socketPathFor } from 'ac-envelope-core';
+import { encodeFrame, socketPathFor, ensureSocketParent } from 'ac-envelope-core';
 import { tapShellStream } from '../src/stream.ts';
 
 const ROOT = path.join('sandbox', 'test-tap-' + process.pid);
@@ -21,6 +21,7 @@ describe('StreamTap（宿主订阅半边）', () => {
       conn = sock;
       for (const b of pending.splice(0)) sock.write(b);
     });
+    ensureSocketParent(addr);
     await new Promise<void>((res) => server.listen(addr, res));
     const received: unknown[] = [];
     const tap = await tapShellStream(addr, (f) => received.push(f));

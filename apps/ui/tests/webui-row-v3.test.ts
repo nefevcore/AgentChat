@@ -92,6 +92,21 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
+/** wire 行装载是异步趟（loader.create 逐行串行）——轮询到条件成立（上限 10s） */
+async function waitWireRows<T extends { rows: unknown[] }>(
+  port: number,
+  pick: (wire: T) => boolean,
+  timeoutMs = 10_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let wire = await (await fetch(`http://127.0.0.1:${port}/api/ui/wire`)).json() as T;
+  while (!pick(wire) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 25));
+    wire = await (await fetch(`http://127.0.0.1:${port}/api/ui/wire`)).json() as T;
+  }
+  return wire;
+}
+
 describe('webui v3 行（wire + 资产面）', () => {
   it('声明 → 装载 → wire → 资产：todo 一件通（HTTP 面）', async () => {
     const rootHolder = { root: '' };
@@ -118,7 +133,7 @@ describe('webui v3 行（wire + 资产面）', () => {
 
     const wireRes = await fetch(`http://127.0.0.1:${port}/api/ui/wire`);
     expect(wireRes.status).toBe(200);
-    const wire = await wireRes.json() as { rows: { id: string; entry: string; seats: string[] }[]; seeds: Record<string, string> };
+    const wire = await waitWireRows<{ rows: { id: string; entry: string; seats: string[] }[]; seeds: Record<string, string> }>(port, (w) => w.rows.length >= 1);
     expect(wire.rows).toHaveLength(1);
     expect(wire.rows[0]).toMatchObject({ id: 'plug-todo', entry: '/ui-asset/plug-todo/r1/index.js', seats: ['conversation:dock-widget'] });
     expect(wire.seeds).toEqual({ vue: '^3.5' });
@@ -155,9 +170,9 @@ describe('webui v3 行（wire + 资产面）', () => {
     }));
     await settle(handle);
 
-    const wire = await (await fetch(`http://127.0.0.1:${port}/api/ui/wire`)).json() as {
+    const wire = await waitWireRows<{
       rows: { id: string; entry?: string; styles?: string[]; themeId?: string; isolated: boolean }[];
-    };
+    }>(port, (w) => w.rows.length >= 1);
     expect(wire.rows).toHaveLength(1);
     expect(wire.rows[0]).toMatchObject({
       id: 'ac-client-theme-x',

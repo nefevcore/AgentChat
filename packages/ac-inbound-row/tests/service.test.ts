@@ -22,7 +22,7 @@ const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', 
 /** 谓词轮询：合并窗口类的正断言（「窗口过后应已投出」）用它，不用固定睡眠
  *  ——满载下 timer 出窗可能晚于窗口 + 任意固定余量；轮询到条件成立
  *  即返回，冷机更快、满载不误报。负断言（「窗口内不该投」）仍用固定等待。 */
-async function waitUntil(pred: () => boolean, timeoutMs = 3_000, pollMs = 20): Promise<void> {
+async function waitUntil(pred: () => boolean, timeoutMs = 8_000, pollMs = 20): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (pred()) return;

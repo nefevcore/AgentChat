@@ -90,13 +90,28 @@ afterAll(async () => {
 
 const http = (p: string) => `http://127.0.0.1:${port}${p}`;
 
+/** wire 行装载是异步趟（loader.create 逐行串行）——轮询到条件成立（上限 15s） */
+async function waitWire<T extends { rows: unknown[] }>(
+  base: string,
+  pick: (wire: T) => boolean,
+  timeoutMs = 15_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let wire = await (await fetch(base + '/api/ui/wire')).json() as T;
+  while (!pick(wire) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 25));
+    wire = await (await fetch(base + '/api/ui/wire')).json() as T;
+  }
+  return wire;
+}
+
 describe('webui-v3 · todo 一件通', () => {
   it('声明 → 装载 → wire → 物化 → 席位渲染', async () => {
     setActivePinia(createPinia());
 
     const wireRes = await fetch(http('/api/ui/wire'));
     expect(wireRes.status).toBe(200);
-    const wire = await wireRes.json() as { rows: { id: string; entry: string }[] };
+    const wire = await waitWire<{ rows: { id: string; entry: string }[] }>(`http://127.0.0.1:${port}`, (w) => w.rows.some((r) => r.id === 'ac-client-ui-todo'));
     const todoRow = wire.rows.find((r) => r.id === 'ac-client-ui-todo');
     expect(todoRow).toBeDefined();
     expect(todoRow!.entry).toMatch(/^\/ui-asset\/ac-client-ui-todo\/[0-9a-f]+\/index\.js$/);
@@ -130,7 +145,7 @@ describe('webui-v3 · 全量通（真基座文档）', () => {
     const base = 'http://127.0.0.1:' + h2.port;
     setActivePinia(createPinia());
 
-    const wire = await (await fetch(base + '/api/ui/wire')).json() as { rows: { id: string; isolated: boolean; entry?: string }[] };
+    const wire = await waitWire<{ rows: { id: string; isolated: boolean; entry?: string }[] }>(base, (w) => w.rows.filter((r) => !r.isolated && r.entry !== undefined).length >= 35);
     const loadable = wire.rows.filter((r) => !r.isolated && r.entry !== undefined).length;
     expect(loadable).toBe(35); // 全量通前置：宿主侧全部 35 行进 wire
 

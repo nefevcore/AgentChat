@@ -291,7 +291,7 @@ describe('标题模型三层解析', () => {
   }
 
   it('Agent 层配置 `pool-b@glm-flash` → 标题用该连接的该模型；run 路由模型只作回落', async () => {
-    const { address, server, frames } = await office('po-cr1981-agent');
+    const { address, server, frames } = await office('t1');
     const h = await boot(address, { agent: { 'auto-title': { model: 'pool-b@glm-flash' } } });
     try {
       await fire(h);
@@ -302,7 +302,7 @@ describe('标题模型三层解析', () => {
   });
 
   it('全局层配置（Agent 未配）→ 用全局 model；provider 缺席不继承 run 的连接，按模型名路由', async () => {
-    const { address, server } = await office('po-cr1981-global');
+    const { address, server } = await office('t2');
     const h = await boot(address, { global: { settings: { 'auto-title': { model: 'glm-flash' } } } });
     try {
       await fire(h);
@@ -312,7 +312,7 @@ describe('标题模型三层解析', () => {
   });
 
   it('层序 工作区 > Agent > 全局；引用不完整的层（`pool-a@`）跳过；盘上残留的 provider 键被忽略', async () => {
-    const { address, server } = await office('po-cr1981-order');
+    const { address, server } = await office('t3');
     const h = await boot(address, {
       workspace: { [CID]: { 'auto-title': { model: 'ws-model' } } },
       agent: { 'auto-title': { model: 'agent-model' } },
@@ -322,7 +322,7 @@ describe('标题模型三层解析', () => {
       await fire(h);
       expect(h.llm.calls[0]!.model).toBe('ws-model');
     } finally { await dispose(h.fibers); await server.close(); }
-    const { address: a2, server: s2 } = await office('po-cr1981-order-2');
+    const { address: a2, server: s2 } = await office('t4');
     const h2 = await boot(a2, {
       agent: { 'auto-title': { model: 'pool-a@' } },
       global: { settings: { 'auto-title': { model: 'pool-g@global-model', provider: 'stale-ignored' } } },
@@ -334,7 +334,7 @@ describe('标题模型三层解析', () => {
   });
 
   it('配置了的模型连接池解析不到 provider → stderr warn + 回落会话模型（run 路由的 model + provider）', async () => {
-    const { address, server, frames } = await office('po-cr1981-unroutable');
+    const { address, server, frames } = await office('t5');
     const h = await boot(address, { agent: { 'auto-title': { model: 'pool-b@ghost-model' } } });
     h.llm.known = new Set(['mock', 'glm-flash']);
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
