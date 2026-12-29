@@ -2724,15 +2724,6 @@ export class ConversationService extends Service {
       || snap.settingsFingerprint.sectionOrders !== now.sectionOrders;
   }
 
-  /** 通知的回落路径（工作区移除后的默认工作目录——sandboxWorkdir 单源） */
-  private defaultWorkdirOf(): string {
-    const ws = this.ctx.get('workspace', false) as
-      | { sandboxWorkdir?(agentId: string, conversationId?: string): string | null; root: string }
-      | undefined;
-    if (ws !== undefined) return ws.sandboxWorkdir?.(this.agentId) ?? ws.root;
-    return this.dataRoot;
-  }
-
   /**
    * 快照对账（run 入口）：① 无快照 → 全段求值物化；③ provider/model 变化、
    * 段位漂移（sectionOrders 键变 = system 字节变 = 缓存域必死）
@@ -2795,16 +2786,16 @@ export class ConversationService extends Service {
       // diffFingerprints 同一幂等键）。先落账后写快照：落账后崩 → 下 run 再
       // 重算再发同 requestId（writer admission 幂等收敛冗余）；反序则漏通知。
       if (fp !== undefined) {
-        const wsNotice = workspaceNotice(fp.workspace, nextFp.workspace, this.defaultWorkdirOf());
+        const wsNotice = workspaceNotice(fp.workspace, nextFp.workspace);
         if (wsNotice !== undefined) {
-          const requestId = diffFingerprints(fp, nextFp, { defaultWorkdir: this.defaultWorkdirOf() }).requestId;
+          const requestId = diffFingerprints(fp, nextFp).requestId;
           await this.deliverSettingsNotice(sid, runId, wsNotice, requestId);
         }
       }
       writePrefixSnapshot(this.dataRoot, sid, created);
       return created.sections;
     }
-    const d = diffFingerprints(snap.settingsFingerprint, nextFp, { defaultWorkdir: this.defaultWorkdirOf() });
+    const d = diffFingerprints(snap.settingsFingerprint, nextFp);
     if (d.notices.length > 0) {
       await this.deliverSettingsNotice(sid, runId, d.notices.join('\n'), d.requestId);
       writePrefixSnapshot(this.dataRoot, sid, { ...snap, settingsFingerprint: nextFp });

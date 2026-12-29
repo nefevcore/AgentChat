@@ -119,9 +119,11 @@ export function driftedKeysOf(oldFp: Record<string, string>, nextFp: Record<stri
  * #5 工作区挂载变化通知句（diffFingerprints 与 ③ 重算补发共用单源——措辞锁定
  * 面在下方测试）。无变化 = undefined。
  */
-export function workspaceNotice(oldWs: string, nextWs: string, defaultWorkdir: string): string | undefined {
+export function workspaceNotice(oldWs: string, nextWs: string): string | undefined {
   if (oldWs === nextWs) return undefined;
-  if (nextWs === '') return '[会话设置] 工作区已移除，回到默认工作目录 ' + defaultWorkdir + '。';
+  // 移除后默认基准（私有空间 files/<id>）多在数据根内——不写路径（cr-2198），
+  // 正文由 ENV_WORKDIR 段同轮 ③ 重算说明（段已给数据根相对形 + 变量表达式）
+  if (nextWs === '') return '[会话设置] 工作区已移除，回到默认工作目录（见 [工作目录] 段）。';
   if (oldWs === '') return '[会话设置] 工作区已挂载：' + nextWs + '。';
   return '[会话设置] 工作区已切换：' + oldWs + ' → ' + nextWs + '。';
 }
@@ -136,7 +138,6 @@ export function workspaceNotice(oldWs: string, nextWs: string, defaultWorkdir: s
 export function diffFingerprints(
   oldFp: Record<string, string>,
   nextFp: Record<string, string>,
-  opts: { defaultWorkdir: string },
 ): { notices: string[]; requestId: string } {
   const notices: string[] = [];
   const val = (s: string): string => (s === '' ? '默认' : s);
@@ -168,7 +169,7 @@ export function diffFingerprints(
   // #5 workspace（挂载根路径）——句形单源 workspaceNotice。挂载根进正文
   //（ENV_WORKDIR 段）后本键变化必落 ③ 重算、④ 路径不可达——重算路径经
   // service.ts syncPrefixSnapshot 补发同一句
-  const workspace = workspaceNotice(oldFp.workspace, nextFp.workspace, opts.defaultWorkdir);
+  const workspace = workspaceNotice(oldFp.workspace, nextFp.workspace);
   if (workspace !== undefined) notices.push(workspace);
   // #6 技能卸载（装载不注入——技能注入机制本身落 context 行已自明）
   if (oldFp.skills !== nextFp.skills) {

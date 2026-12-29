@@ -264,59 +264,59 @@ describe('singles system prompt 物化', () => {
       workspace: '', ptcSdk: 'h1', skills: '',
     };
     // #1 工具集（tools 漂移升 ③ 重算抢先，零通知）
-    expect(diffFingerprints(base, { ...base, tools: 'read' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints(base, { ...base, tools: 'read' }).notices)
       .toEqual([]);
     // #2 toolMode →tc-programmatic / →tc-none / →tc-base 恢复
-    expect(diffFingerprints(base, { ...base, toolMode: 'tc-programmatic' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints(base, { ...base, toolMode: 'tc-programmatic' }).notices)
       .toEqual(['[会话设置] 工具调用模式已切换：程序化——一切工具调用经 run_code 编排完成，不再逐个直调。']);
-    expect(diffFingerprints(base, { ...base, toolMode: 'tc-none' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints(base, { ...base, toolMode: 'tc-none' }).notices)
       .toEqual(['[会话设置] 工具调用模式已切换：工具已全部停用，纯对话。']);
-    expect(diffFingerprints({ ...base, toolMode: 'tc-programmatic' }, base, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, toolMode: 'tc-programmatic' }, base).notices)
       .toEqual(['[会话设置] 工具调用模式已恢复工具直调。']);
     // #3 browserTier 降档 / disabled
-    expect(diffFingerprints({ ...base, browserTier: 'manipulate' }, { ...base, browserTier: 'observe' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, browserTier: 'manipulate' }, { ...base, browserTier: 'observe' }).notices)
       .toEqual(['[会话设置] 浏览器能力档位已调整：manipulate → observe（交互动作不再可用）。']);
-    expect(diffFingerprints({ ...base, browserTier: 'observe' }, { ...base, browserTier: 'disabled' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, browserTier: 'observe' }, { ...base, browserTier: 'disabled' }).notices)
       .toEqual(['[会话设置] 浏览器工具本会话已停用。']);
-    expect(diffFingerprints({ ...base, browserTier: 'disabled' }, { ...base, browserTier: 'observe' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, browserTier: 'disabled' }, { ...base, browserTier: 'observe' }).notices)
       .toEqual(['[会话设置] 浏览器工具已恢复可用（档位 observe）。']);
     // #4 issueSubmit（非指纹键，无消费面）：存量快照旧键变化不产生通知
-    expect(diffFingerprints({ ...base, issueSubmit: 'disabled' }, base, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, issueSubmit: 'disabled' }, base).notices)
       .toEqual([]);
     // #5 workspace 切换 / 移除
-    expect(diffFingerprints({ ...base, workspace: '/old' }, { ...base, workspace: '/new' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, workspace: '/old' }, { ...base, workspace: '/new' }).notices)
       .toEqual(['[会话设置] 工作区已切换：/old → /new。']);
-    expect(diffFingerprints({ ...base, workspace: '/old' }, base, { defaultWorkdir: '/w' }).notices)
-      .toEqual(['[会话设置] 工作区已移除，回到默认工作目录 /w。']);
+    expect(diffFingerprints({ ...base, workspace: '/old' }, base).notices)
+      .toEqual(['[会话设置] 工作区已移除，回到默认工作目录（见 [工作目录] 段）。']); // 不写路径（cr-2198）
     // #6 技能卸载（装载不注入）
-    expect(diffFingerprints({ ...base, skills: 'a,b' }, { ...base, skills: 'b' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, skills: 'a,b' }, { ...base, skills: 'b' }).notices)
       .toEqual(['[会话设置] 技能 a 已卸载，其指引不再适用。']);
-    expect(diffFingerprints({ ...base, skills: 'b' }, { ...base, skills: 'a,b' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, skills: 'b' }, { ...base, skills: 'a,b' }).notices)
       .toEqual([]);
     // #7 安全档位（仅存量快照迁移：旧值在场 → 新缺键，一次性通知；两边缺席零噪声）
-    expect(diffFingerprints({ ...base, access: 'full-access' }, base, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, access: 'full-access' }, base).notices)
       .toEqual(['[会话设置] 安全档位已调整：full-access → 默认，部分工具调用将需要授权。']);
-    expect(diffFingerprints(base, base, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints(base, base).notices)
       .toEqual([]);
     // #9 PTC_SDK 漂移（ptcSdk 漂移升 ③ 重算抢先，零通知）
-    expect(diffFingerprints({ ...base, ptcSdk: 'h1' }, { ...base, ptcSdk: 'h2' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, ptcSdk: 'h1' }, { ...base, ptcSdk: 'h2' }).notices)
       .toEqual([]);
     // #10 扩展键
-    expect(diffFingerprints(base, { ...base, 'ext.ui-theme': 'dark' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints(base, { ...base, 'ext.ui-theme': 'dark' }).notices)
       .toEqual(['[会话设置] ui-theme 已变化：无 → dark。']);
     // #7 审批档位（ENV_APPROVAL 段正文 approval 键）：变化携带新正文；存量无键首见不发
-    expect(diffFingerprints({ ...base, approval: '[审批档位] 本会话生效 ask。' }, { ...base, approval: '[审批档位] 本会话生效 allow。' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints({ ...base, approval: '[审批档位] 本会话生效 ask。' }, { ...base, approval: '[审批档位] 本会话生效 allow。' }).notices)
       .toEqual(['[会话设置] 审批档位已变化，以当前为准：[审批档位] 本会话生效 allow。']);
-    expect(diffFingerprints(base, { ...base, approval: '[审批档位] 本会话生效 ask。' }, { defaultWorkdir: '/w' }).notices)
+    expect(diffFingerprints(base, { ...base, approval: '[审批档位] 本会话生效 ask。' }).notices)
       .toEqual([]);
     // 存量 ext.approval（cr-2133 前会话键进 ext）不进 #10 通用模板——由 #7 承接；否则物化时
     // ENV_APPROVAL 为空段的存量快照（不触发 ③）会发「approval 已变化：X → 无」噪声
-    expect(diffFingerprints({ ...base, 'ext.approval': 'allow-full' }, base, { defaultWorkdir: '/w' }).notices).toEqual([]);
+    expect(diffFingerprints({ ...base, 'ext.approval': 'allow-full' }, base).notices).toEqual([]);
     // 合并规则：多项变化 → 多句并列（一条 context 行）
-    const multi = diffFingerprints(base, { ...base, tools: 'read', browserTier: 'disabled' }, { defaultWorkdir: '/w' });
+    const multi = diffFingerprints(base, { ...base, tools: 'read', browserTier: 'disabled' });
     expect(multi.notices.length).toBe(1);
     // toolMode 连带的清单变化归 toolMode 一句
-    const modeAndTools = diffFingerprints(base, { ...base, toolMode: 'tc-none', tools: '' }, { defaultWorkdir: '/w' });
+    const modeAndTools = diffFingerprints(base, { ...base, toolMode: 'tc-none', tools: '' });
     expect(modeAndTools.notices).toEqual(['[会话设置] 工具调用模式已切换：工具已全部停用，纯对话。']);
   });
 
@@ -329,10 +329,10 @@ describe('singles system prompt 物化', () => {
       seedConvSettings(SID, { browserTier: 'disabled' });
       // 模拟「落账后崩」：手动预置同内容通知行 + 保持指纹陈旧
       const snap0 = readPrefixSnapshot(ROOT, SID)!;
-      const d = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, browserTier: 'disabled' }, { defaultWorkdir: '/w' });
+      const d = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, browserTier: 'disabled' });
       expect(d.notices.length).toBe(1);
       // requestId 由内容对（旧指纹|新指纹）决定——确定性幂等键
-      const d2 = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, browserTier: 'disabled' }, { defaultWorkdir: '/w' });
+      const d2 = diffFingerprints(snap0.settingsFingerprint, { ...snap0.settingsFingerprint, browserTier: 'disabled' });
       expect(d2.requestId).toBe(d.requestId);
       // 实跑：通知行落账（deliverRow 的 writer admission 幂等——同 requestId 不重复）
       await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
@@ -527,14 +527,15 @@ describe('singles system prompt 物化', () => {
     try {
       const own = path.resolve(ROOT, 'files', 'alpha');
       await conv.receiveEnvelope(msg(SID, 'r1', '问一'), { fresh: true });
-      expect(sysPrompts[0]).toContain(`[工作目录] ${own}（相对路径与命令 cwd 的解析基准）`);
+      expect(sysPrompts[0]).toContain('[工作目录] 数据根下 files/alpha（命令里 $env:AGENTCHAT_DATA_ROOT/files/alpha）（相对路径与命令 cwd 的解析基准）');
+      expect(sysPrompts[0]).not.toContain(own); // 私有空间不写绝对路径（cr-2198）
       expect(sysPrompts[0]).toContain('[Agent 私有工作区] 即工作目录');
       // 会话挂载共享工作区 → 段正文变 → ③ 重算（system 带新根，快照冻结新正文）
       const mounted = path.resolve(ROOT, 'ws-a');
       ws!.mounted = mounted;
       await conv.receiveEnvelope(msg(SID, 'r2', '问二'), { fresh: true });
       expect(sysPrompts[1]).toContain(`[工作目录] ${mounted}（本会话挂载的共享工作区`);
-      expect(sysPrompts[1]).toContain(`[Agent 私有工作区] ${own}（`);
+      expect(sysPrompts[1]).toContain('[Agent 私有工作区] 数据根下 files/alpha（命令里 $env:AGENTCHAT_DATA_ROOT/files/alpha）（');
       expect(readPrefixSnapshot(ROOT, SID)!.sections.find((s) => s.name === 'ENV_WORKDIR')?.text).toContain(mounted);
       const noticesOf = (): string[] => readLedger(path.join(ROOT, 'agents', 'alpha', 'sessions', SID)).rows
         .filter((r) => r.role === 'context' && r.source === 'event').map((r) => r.content);
@@ -546,10 +547,10 @@ describe('singles system prompt 物化', () => {
       // 移除挂载 → 回落私有工作区，通知句同口径（单源 workspaceNotice）
       ws!.mounted = null;
       await conv.receiveEnvelope(msg(SID, 'r4', '问四'), { fresh: true });
-      expect(sysPrompts[3]).toContain(`[工作目录] ${own}（`);
+      expect(sysPrompts[3]).toContain('[工作目录] 数据根下 files/alpha（');
       expect(noticesOf()).toEqual([
         '[会话设置] 工作区已挂载：' + mounted + '。',
-        '[会话设置] 工作区已移除，回到默认工作目录 ' + own + '。',
+        '[会话设置] 工作区已移除，回到默认工作目录（见 [工作目录] 段）。',
       ]);
     } finally {
       for (const f of [...fibers].reverse()) await f.dispose();
