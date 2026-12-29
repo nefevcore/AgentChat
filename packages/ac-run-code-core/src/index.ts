@@ -4,7 +4,8 @@
 // 程序化模式（PTC）的定义性构件之一：把「本次 run 的生效工具集」
 // 投影成一段可擦除 TS 声明文本，让模型在 run_code 程序里以
 // `tools.read({...})` 的类型化姿势编排工具调用。
-// 渐进披露：投影 = 索引（一行摘要 + 类型签名），用法全文按需——
+// 渐进披露：投影 = 索引（一行摘要 + 折叠签名：参数名 / 必填 / 短枚举——嵌套对象→Record、
+// >8 值联合→string，cr-2180），用法全文（含完整嵌套形状）按需——
 // buildToolDocs 产 help 索引经 init 注入、worker 内置 tools.help(name | names) 同步查表
 // （入口逻辑住 ac-tool-disclosure，注册面与 SDK 面同源）；
 // 参数校验失败即内联该工具全文（报错即文档）。调用面不变。
@@ -65,14 +66,24 @@ export {
 // 发现步兜住；list_tools 面由 help 目录态承载。校验面 = 投影面：validateInvoke 只认传入的
 // defs（调用方恒传 resolveEffectiveTools 产物），不在 defs 里即未知名拦截。
 
+/** 索引面字面量联合上限：超过即折成 string——枚举值全文住 toolDoc（help /
+ *  报错即文档）；8 恰容 job.action / subagents.mode 一类短枚举，browser.action
+ *  （26 值 ≈300 字符）折掉 */
+const COMPACT_ENUM_MAX = 8;
+
+/** 类型渲染上下文：compact = 索引常驻面（嵌套对象 / 长枚举折叠，cr-2180）；
+ *  depth = 距顶层参数对象的层数（0 = 顶层展开；数组元素与属性值各进一层，联合分支透传） */
+interface TypeCtx { compact: boolean; depth: number }
+
 /**
  * JSON Schema 单值 → 可擦除 TS 类型标注（宽松：不强校验 additionalProperties）。
  * 可选性只由属性名的 `?` 表达（`?: T | undefined` 里的
  * `| undefined` 与 `?` 语义重复——30 工具面重复 ~80 次，纯体积）。
- * parent = 最近一层外裹 object schema（数组 / anyOf 透传不换层）——嵌套对象的
- * 形状复用折叠以它为比较基准（cr-2130 / cr-2135）。
+ * 两档折叠由 ctx.compact 切换：索引面（常驻系统提示）顶层参数对象之外的对象形
+ * 一律 Record<string, unknown>、超长字面量联合折 string——常驻面只保参数名 /
+ * 必填 / 短枚举；全文面（toolDoc：help / 校验失败内联）完整展开嵌套形状。
  */
-function schemaTypeToTs(schema: unknown, parent?: Record<string, unknown>): string {
+function schemaTypeToTs(schema: unknown, ctx: TypeCtx): string {
   let base: string;
   if (schema === true || schema === undefined) base = 'unknown';
   else if (typeof schema !== 'object' || schema === null) base = 'unknown';
@@ -80,57 +91,43 @@ function schemaTypeToTs(schema: unknown, parent?: Record<string, unknown>): stri
     const s = schema as Record<string, unknown>;
     const anyOf = Array.isArray(s.anyOf) ? s.anyOf : undefined;
     const oneOf = Array.isArray(s.oneOf) ? s.oneOf : undefined;
-    if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x, parent)).join(' | ');
-    if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x, parent)).join(' | ');
+    if (anyOf && anyOf.length > 0) return anyOf.map((x) => schemaTypeToTs(x, ctx)).join(' | ');
+    if (oneOf && oneOf.length > 0) return oneOf.map((x) => schemaTypeToTs(x, ctx)).join(' | ');
+    const child: TypeCtx = { compact: ctx.compact, depth: ctx.depth + 1 };
     switch (s.type) {
       // string enum → 字面量联合（枚举值经 schema 直达模型，投影只给
-      // string 会丢参数级语义）
+      // string 会丢参数级语义）；索引面超长联合折 string
       case 'string': {
         const en = Array.isArray(s.enum) ? s.enum.filter((x): x is string => typeof x === 'string') : [];
-        base = en.length > 0 ? en.map((v) => JSON.stringify(v)).join(' | ') : 'string';
+        base = en.length > 0 && !(ctx.compact && en.length > COMPACT_ENUM_MAX)
+          ? en.map((v) => JSON.stringify(v)).join(' | ')
+          : 'string';
         break;
       }
       case 'number':
       case 'integer': base = 'number'; break;
       case 'boolean': base = 'boolean'; break;
-      case 'array': base = `Array<${schemaTypeToTs(s.items, parent)}>`; break;
+      case 'array': base = `Array<${schemaTypeToTs(s.items, child)}>`; break;
       case 'object': {
         const props = s.properties;
         if (props === undefined || typeof props !== 'object' || props === null) {
           // 映射型对象：additionalProperties 为 schema 时投影其值类型
           // （run_code.vars → Record<string, string>）；true / 缺省 = 开放世界，仍 unknown
           const ap = s.additionalProperties;
-          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap, parent)}>` : 'Record<string, unknown>';
+          base = ap !== null && typeof ap === 'object' ? `Record<string, ${schemaTypeToTs(ap, child)}>` : 'Record<string, unknown>';
+          break;
+        }
+        // 索引面嵌套对象折叠：顶层参数对象之外的对象形（fields / when·gates / brief /
+        // steps…）不再展开——常驻面体积的大头（cr-2180：签名 8.2K → 4.6K 字符）
+        if (ctx.compact && ctx.depth >= 1) {
+          base = 'Record<string, unknown>';
           break;
         }
         const propObj = props as Record<string, unknown>;
         const req = requiredKeysOf(s);
-        // cr-2130 形状复用：嵌套对象与外层参数大面积同键同型时（browser.steps
-        // 步级 = 动作参数 + repeat/delay_ms），只投影差异键 + 开放索引签名——
-        // 同名参数的类型已在外层签名列出一次。同形判据含必填口径（cr-2135）：
-        // 步级 action 必填而顶层可选，折掉会丢「步级必填」语义；差异键的子对象
-        // 以本层（而非更外层）为折叠基准
-        if (parent !== undefined && parent.properties !== null && typeof parent.properties === 'object') {
-          const parentProps = parent.properties as Record<string, unknown>;
-          const parentReq = requiredKeysOf(parent);
-          const keys = Object.keys(propObj);
-          const rest: string[] = [];
-          let shared = 0;
-          for (const key of keys) {
-            const sub = propObj[key];
-            if (Object.prototype.hasOwnProperty.call(parentProps, key)
-              && req.has(key) === parentReq.has(key)
-              && schemaTypeToTs(sub) === schemaTypeToTs(parentProps[key])) shared++;
-            else rest.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, s)};`);
-          }
-          if (keys.length >= 8 && shared >= Math.ceil(keys.length * 0.7)) {
-            rest.push('/* 同顶层同名参数 */ [key: string]: unknown;');
-            return `{ ${rest.join(' ')} }`;
-          }
-        }
         const inner: string[] = [];
         for (const [key, sub] of Object.entries(propObj)) {
-          inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, s)};`);
+          inner.push(`${safePropName(key)}${req.has(key) ? '' : '?'}: ${schemaTypeToTs(sub, child)};`);
         }
         // 显式开放对象（additionalProperties:true）→ 索引签名：模型才能「在声明的
         // 键之外」直接平铺传参（如 execute_mcp_tool 的 server/tool + 该 MCP 工具自身
@@ -205,13 +202,13 @@ function paramDocLines(def: ProjectedToolDef): string[] {
 }
 
 /**
- * 签名行（索引与全文共用同一渲染器——两面同构）。参数对象
- * { type:'object', properties:{...} } 由 object 分支展开；非对象形状由
+ * 签名行（索引与全文共用同一渲染器，按 compact 切折叠档——两面同构不同粒度）。
+ * 参数对象 { type:'object', properties:{...} } 由 object 分支展开；非对象形状由
  * schemaTypeToTs 退回宽松类型（模型自由传参，运行时按 schema 由工具行校验）。
  */
-function signatureLine(def: ProjectedToolDef): string {
+function signatureLine(def: ProjectedToolDef, compact: boolean): string {
   const argsType = def.parameters !== undefined && typeof def.parameters === 'object'
-    ? schemaTypeToTs(def.parameters)
+    ? schemaTypeToTs(def.parameters, { compact, depth: 0 })
     : 'Record<string, unknown>';
   return `  ${safePropName(def.name)}(args: ${argsType}): Promise<ToolResult>;`;
 }
@@ -233,15 +230,16 @@ export function toolDoc(def: ProjectedToolDef): string {
     for (const pl of params) lines.push(`   * ${escJsdoc(pl)}`);
     lines.push(`   */`);
   }
-  lines.push(signatureLine(def));
+  lines.push(signatureLine(def, false));
   return lines.join('\n');
 }
 
-/** 索引条目（常驻面）：一行摘要 + 签名——选型信息够用、结构齐全可直接调用；用法全文按需取 */
+/** 索引条目（常驻面）：一行摘要 + 折叠签名——选型 + 参数名 / 必填 / 短枚举够直接调用；
+ *  嵌套形状与长枚举全文按需取 */
 function indexEntry(def: ProjectedToolDef): string {
   // authored summary 优先（契约字段）——与 tc-base 模型面同一派生口径
   const summary = resolveSummary(def);
-  return (summary !== '' ? `  /** ${escJsdoc(summary)} */\n` : '') + signatureLine(def);
+  return (summary !== '' ? `  /** ${escJsdoc(summary)} */\n` : '') + signatureLine(def, true);
 }
 
 /**
@@ -399,19 +397,22 @@ function visibleDefs(defs: readonly ProjectedToolDef[]): ProjectedToolDef[] {
 
 /**
  * 生效工具集 → SDK 索引声明文本（可擦除 TS；渐进披露形态）。
- * 常驻面 = help 内置成员 + 每工具「一行摘要 + 类型签名」（结构齐全：参数名 /
- * 类型 / 必填 / 枚举——可直接调用）；用法全文住 buildToolDocs（worker 内置
- * tools.help 同步查表）。字典序稳定输出；可见性由调用方 resolveEffectiveTools 判定
+ * 常驻面 = help 内置成员 + 每工具「一行摘要 + 折叠签名」（参数名 / 必填 / 短枚举——
+ * 可直接调用；嵌套对象 → Record、>COMPACT_ENUM_MAX 值联合 → string，cr-2180）；用法全文
+ * （完整嵌套形状 + @param 语义）住 buildToolDocs（worker 内置 tools.help 同步查表）。
+ * 字典序稳定输出；可见性由调用方 resolveEffectiveTools 判定
  * （入口 run_code 经 modeEntry 排除——递归防护；help 经 discover 不进 tc-programmatic 投影）。
  *
  * 代码块只含 API 声明，不嵌书写纪律：纪律是行为指令，住 ac-run-code
- * 的 GUIDELINES_PTC 段（与 PTC_SDK 参考块分离——预览面可单独审阅 / 算占比）。
+ * 的 GUIDELINES_PTC 段（与 PTC_SDK 参考块分离——预览面可单独审阅 / 算占比）；
+ * console / lib 的 JSDoc 只留签名语义，书写纪律（出口二选一 / 自包含 / 勿解构）
+ * 不在此复述（cr-2181 去双写）。
  * 输出字节确定（KV cache 前缀不变量保持）。
  */
 export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
   const body = visibleDefs(defs).map(indexEntry).join('\n');
   return [
-    "// tools SDK —— 本次 run 生效工具索引（字典序；与运行时桥接同名同构）。常驻 = 摘要 + 签名（可直接调用）；描述全文与参数语义按需 tools.help(name)",
+    "// tools SDK —— 本次 run 生效工具索引（字典序；与运行时桥接同名同构）。常驻 = 摘要 + 折叠签名（参数名 / 必填 / 短枚举，可直接调用）；嵌套形状与描述全文按需 tools.help(name)",
     `declare const tools: {`,
     HELP_DECL,
     body,
@@ -420,8 +421,7 @@ export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
     // console：输出收集通道（复合返回协议——不用闭包参数 log：log 是领域高频
     // 数据名，顶层 const log = 子调用结果会静默遮蔽输出通道）：worker 内 globalThis.console
     // 已替换为收集器，Node 全套方法可用——程序无 return 值（undefined/null）时按序合成返回
-    `declare const console: {  // 输出收集实例：log/info/debug 同通道；warn/error 前缀 [warn]/[error]；table 出 Markdown 表`,
-    `  /** 一次调用一条目（%s/%d/%j 占位符替换；对象 inspect 单行紧凑）。程序无 return 值时各行按序合成返回值 */`,
+    `declare const console: {  // 输出收集实例：log/info/debug 同通道，warn/error 前缀 [warn]/[error]；一次一条目（%s/%d/%j 占位替换，对象 inspect 单行紧凑）；程序无 return 值（undefined/null）时各行按序合成返回值`,
     `  log(...args: unknown[]): void;`,
     `  info(...args: unknown[]): void;`,
     `  debug(...args: unknown[]): void;`,
@@ -431,12 +431,10 @@ export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
     `  table(data: unknown, properties?: readonly unknown[]): void;`,
     `  /** 其余 Node 标准方法按原生语义（time/timeEnd/count/group/dir/assert/trace 等） */`,
     `};`,
-    `declare const lib: {  // 已注册库名可直调（Proxy 糖）：lib.<名>(...) 等价 lib.resolve('<名>')(...)`,
-    `  /** 注册库（value = 函数源码或源码串）；本程序起生效，同会话后续程序可用 */`,
+    `declare const lib: {  // 已注册库名可直调（Proxy 糖）：lib.<名>(...) 等价 lib.resolve('<名>')(...)；注册 / 取用纪律见「程序化纪律」段`,
+    `  /** 注册库（函数或源码串）；本程序起生效，同会话后续程序可用 */`,
     `  define(name: string, value: unknown): { ok: boolean; registered: string; sizeBytes: number };`,
-    `  /** 取库本体（勿解构单名结果！）；无参 = 清单摘要 { 名: { kind, size, preview } } */`,
-    `  resolve(name: string): unknown;`,
-    `  resolve(): Record<string, unknown>;`,
+    `  /** 取库本体；无参 = 清单摘要 { 名: { kind, size, preview } } */`,
     `  resolve(name?: string): unknown;`,
     `};`,
     ``,

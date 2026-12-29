@@ -2,8 +2,9 @@
 // ac-run-code-core 测试：SDK 投影纯函数
 // · 字典序稳定输出（KV cache 前缀不变量）
 // · 递归防护（排除 run_code）
-// · 渐进披露：常驻索引 = 一行摘要 + 类型签名（required/可选/枚举/
-//   数组/嵌套对象）；用法全文（toolDoc）按需——描述多行 / @param / 含 */ 转义
+// · 渐进披露：常驻索引 = 一行摘要 + 折叠签名（required/可选/短枚举/数组；
+//   嵌套对象→Record、>8 值联合→string，cr-2180）；用法全文（toolDoc）按需——
+//   完整嵌套形状 / 描述多行 / @param / 含 */ 转义
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import { buildSdkProjection, buildToolDocs, renderHelp, toolDoc, deriveSummary, type ProjectedToolDef } from '../src/index.ts';
@@ -45,7 +46,7 @@ describe('buildSdkProjection（索引形态）', () => {
     expect(out).not.toContain('run_code');
   });
 
-  it('enum/数组/嵌套对象/布尔/anyOf 投影（可选性只由 ? 表达——不重复 | undefined）', () => {
+  it('enum/数组/布尔/anyOf 投影（可选性只由 ? 表达——不重复 | undefined）；嵌套对象索引面折叠、全文面展开', () => {
     const tool = {
       name: 'job',
       parameters: {
@@ -62,9 +63,10 @@ describe('buildSdkProjection（索引形态）', () => {
     const out = buildSdkProjection([tool]);
     expect(out).toContain('action: "list" | "kill" | "logs";');
     expect(out).toContain('tags?: Array<string>;');
-    expect(out).toContain('flags?: { force: boolean; };');
+    expect(out).toContain('flags?: Record<string, unknown>;'); // 索引面嵌套折叠（cr-2180）
     expect(out).toContain('tier?: string | number;');
     expect(out).not.toContain('| undefined');
+    expect(toolDoc(tool as never)).toContain('flags?: { force: boolean; };'); // 全文面照常展开
   });
 
   it('索引摘要单行 JSDoc；摘要含 */ 同样转义不破注释', () => {
@@ -131,7 +133,7 @@ describe('buildSdkProjection（索引形态）', () => {
     expect(out).not.toContain('closed_tool(args: { a: string; [key: string]: unknown; })');
   });
 
-  it('形状复用折叠（cr-2130 / cr-2135）：≥8 键且 ≥70% 同名·同型·同必填才折；嵌套必填 / 顶层可选的键留在差异面不带 ?', () => {
+  it('索引面嵌套对象折叠（cr-2180）：数组元素里的对象形一律 Record（browser.steps 形态）；全文面完整展开步级形状', () => {
     const P: Record<string, unknown> = {
       action: { type: 'string', enum: ['open', 'click'] },
       url: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string' },
@@ -150,35 +152,41 @@ describe('buildSdkProjection（索引形态）', () => {
       },
     } as never;
     const out = buildSdkProjection([tool]);
-    // 步级 action 必填而顶层可选 → 留差异面且无 ?；url 两层同必填 → 折；其余 6 键同形折进索引签名（7/10 ≥ 70%）
-    expect(out).toContain('steps?: Array<{ action: "open" | "click"; repeat?: number; delay_ms?: number; /* 同顶层同名参数 */ [key: string]: unknown; }>;');
+    expect(out).toContain('steps?: Array<Record<string, unknown>>;');
+    expect(out).not.toContain('/* 同顶层同名参数 */'); // cr-2130/2135 形状复用折叠随嵌套折叠退役
+    const doc = toolDoc(tool);
+    expect(doc).toContain('steps?: Array<{ action: "open" | "click"; url: string; selector?: string;'); // 全文面：步级必填口径保真
   });
 
-  it('折叠基准 = 最近外裹对象（差异键的子对象以本层而非顶层比较——cr-2135）', () => {
-    const P: Record<string, unknown> = { p1: { type: 'string' }, p2: { type: 'string' }, p3: { type: 'string' }, p4: { type: 'string' }, p5: { type: 'string' }, p6: { type: 'string' }, p7: { type: 'string' }, p8: { type: 'string' } };
+  it('索引面长枚举折叠：>8 值字面量联合 → string；≤8 值照常；全文面照常展开联合', () => {
+    const en9 = Array.from({ length: 9 }, (_, i) => 'a' + i);
+    const en8 = en9.slice(0, 8);
     const tool = {
-      name: 'nested_tool',
-      description: '孙层基准',
+      name: 'enum_tool',
+      description: '枚举',
       parameters: {
         type: 'object',
         properties: {
-          ...P,
-          steps: {
-            type: 'array',
-            items: { type: 'object', properties: { ...P, repeat: { type: 'number' }, delay_ms: { type: 'number' }, meta: { type: 'object', properties: { p1: { type: 'string' }, p2: { type: 'string' }, p3: { type: 'string' }, p4: { type: 'string' }, p5: { type: 'string' }, p6: { type: 'string' }, repeat: { type: 'number' }, delay_ms: { type: 'number' } } } } },
-          },
+          action: { type: 'string', enum: Array.from({ length: 26 }, (_, i) => 'op' + i) },
+          kind: { type: 'string', enum: en8 },
+          over: { type: 'string', enum: en9 },
+          tags: { type: 'array', items: { type: 'string', enum: en9 } },
         },
       },
     } as never;
     const out = buildSdkProjection([tool]);
-    // meta 的 8 键全在其父（步级）出现 → 整体折进索引签名；若误以顶层为基准，repeat / delay_ms 会留在差异面
-    expect(out).toContain('steps?: Array<{ repeat?: number; delay_ms?: number; meta?: { /* 同顶层同名参数 */ [key: string]: unknown; }; /* 同顶层同名参数 */ [key: string]: unknown; }>;');
+    expect(out).toContain('action?: string;');
+    expect(out).not.toContain('"op0"');
+    expect(out).toContain('kind?: ' + en8.map((v) => JSON.stringify(v)).join(' | ') + ';');
+    expect(out).toContain('over?: string;');
+    expect(out).toContain('tags?: Array<string>;'); // 数组元素同规则
+    expect(toolDoc(tool)).toContain('action?: ' + Array.from({ length: 26 }, (_, i) => JSON.stringify('op' + i)).join(' | ') + ';');
   });
 
-  it('折叠门槛：<8 键不折，按全量投影（required 照常）', () => {
+  it('小嵌套对象同样折叠（无键数门槛）；顶层参数名 / 必填照常；全文面保留 required', () => {
     const tool = {
       name: 'small_tool',
-      description: '不折',
+      description: '折叠',
       parameters: {
         type: 'object',
         properties: { a: { type: 'string' }, nested: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } }, required: ['a'] } },
@@ -186,8 +194,17 @@ describe('buildSdkProjection（索引形态）', () => {
       },
     } as never;
     const out = buildSdkProjection([tool]);
-    expect(out).toContain('nested?: { a: string; b?: string; };');
+    expect(out).toContain('small_tool(args: { a: string; nested?: Record<string, unknown>; }): Promise<ToolResult>;');
     expect(out).not.toContain('[key: string]: unknown');
+    expect(toolDoc(tool)).toContain('nested?: { a: string; b?: string; };');
+  });
+
+  it('console / lib 声明：五方法逐行在册、resolve 单行可选参、lib 纪律不在块内复述（cr-2181 去双写）', () => {
+    const out = buildSdkProjection([READ]);
+    expect(out).toContain('resolve(name?: string): unknown;');
+    expect(out.match(/^  resolve\(/gm)).toHaveLength(1);
+    expect(out).not.toContain('勿解构单名结果');
+    expect(out).toContain('见「程序化纪律」段');
   });
 });
 

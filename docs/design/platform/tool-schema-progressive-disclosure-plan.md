@@ -454,8 +454,8 @@ normalizeToolSpecs(defs, names, {
 
 | 面 | 形态 | 归位 |
 |---|---|---|
-| 常驻索引（PTC_SDK 段） | `help` 内置成员 + 每工具一行摘要（≤100 字，顶层句读切，括号 / 引号内不切）+ 类型签名；`ToolResult` 别名；可选参数去 `\| undefined` | `ac-run-code-core` `buildSdkProjection` / `deriveSummary` / `indexEntry` |
-| 用法全文 | 描述全文 + @param + 签名（`toolDoc`），`buildToolDocs` 随 `init` 注入，`tools.help(name)` 同步查表；未知名回最近名建议 | `ac-run-code-core` `toolDoc` / `buildToolDocs` / `renderHelp`；`ac-run-code/src/worker.ts` Proxy 内置成员 |
+| 常驻索引（PTC_SDK 段） | `help` 内置成员 + 每工具一行摘要（≤100 字，顶层句读切，括号 / 引号内不切）+ 折叠签名（参数名 / 必填 / 短枚举——嵌套对象 → Record、>8 值联合 → string，cr-2180；全文面 `toolDoc` 完整展开）；`ToolResult` 别名；可选参数去 `\| undefined` | `ac-run-code-core` `buildSdkProjection` / `deriveSummary` / `indexEntry` |
+| 用法全文 | 描述全文 + @param + 完整签名（嵌套对象 / 长枚举展开，`toolDoc`），`buildToolDocs` 随 `init` 注入，`tools.help(name)` 同步查表；未知名回最近名建议 | `ac-run-code-core` `toolDoc` / `buildToolDocs` / `renderHelp`；`ac-run-code/src/worker.ts` Proxy 内置成员 |
 | 报错即文档 | `validateInvoke` 参数形状类失败内联 `toolDoc` | `ac-run-code-core` `withDoc` |
 | 纪律 | INTRO / `DEFAULT_GUIDANCE` / run_code 描述各一句：常规工具按签名直调、不熟的先 help、校验失败按错误内文档改参 | `ac-run-code/src/prompt.ts`、`ac-run-code-core` `DEFAULT_GUIDANCE`、`ac-run-code/src/index.ts` |
 
