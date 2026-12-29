@@ -235,6 +235,9 @@ interface FeedAgentMsg {
   agent_id?: string;
   /** run 身份键（历史 steps 展开透传——注入卡 run 键挂靠判定源） */
   runId?: string;
+  /** 步摘要标记（历史透传——与 runId 成对，TurnDisplayItem.requestLazySteps 的
+   *  触发判据：步 assistant 缺任一键链栏展开即不换身；见 types.ts ChatMessage.stepsLazy） */
+  stepsLazy?: boolean;
   /** run 墙钟耗时（历史透传——终稿行 runMs；链栏「用时」段权威锚） */
   runMs?: number;
   /** 合并回复计数（历史透传——终稿行 mergedCount；链栏标注源） */
@@ -361,6 +364,11 @@ function buildTurnFromAgentMsgs(msgs: FeedAgentMsg[], streaming: boolean, agentI
       ...(t.runCalibMs !== undefined && t.runCalibAt !== undefined ? { runCalibMs: t.runCalibMs, runCalibAt: t.runCalibAt } : {}),
       ...(t.reasoningStartAt !== undefined ? { reasoningStartAt: t.reasoningStartAt } : {}),
       ...(t.runStartAt !== undefined ? { runStartAt: t.runStartAt } : {}),
+      // 懒加载触发对（cr-2186）：TurnDisplayItem.requestLazySteps 按步 assistant 读
+      // runId + stepsLazy——此前两键未透传，历史摘要行永不换身（口述停在 600 字 /
+      // 工具参数裁值 / 结果占位）
+      ...(t.runId !== undefined ? { runId: t.runId } : {}),
+      ...(t.stepsLazy === true ? { stepsLazy: true } : {}),
       toolCalls: t.tool_calls.map((tc: any) => ({ id: tc.id, name: tc.name, arguments: tc.arguments })) as any,
       isStreaming: stepStreaming && i === msgs.length - 1, timestamp: ts,
     };
@@ -770,6 +778,8 @@ export function buildTurns(msgs: ChatMessage[], streaming = false): Turn[] {
         isStreaming: msg.isStreaming,
         // run 身份键透传（注入卡 run 键挂靠——runsInWindow 判定源）
         ...(msg.runId !== undefined ? { runId: msg.runId } : {}),
+        // 步摘要标记透传（懒加载触发对——与 runId 成对；cr-2186）
+        ...(msg.stepsLazy === true ? { stepsLazy: true } : {}),
         // 轮身份键透传（键装配判据源）
         ...(msg.turnId !== undefined ? { turnId: msg.turnId } : {}),
         // run 墙钟耗时透传（历史首步在场——链栏「用时」段权威锚）

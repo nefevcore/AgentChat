@@ -3,6 +3,8 @@
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { RosterCore } from 'ac-client-ui-agents/client';
+import { toHistoryMessages } from '../client/historyApi.ts';
+import { buildTurns, historyRowToChatMessage } from '../client/feed.ts';
 
 let feedCore: typeof import('../client/feed-core.ts');
 beforeAll(async () => { feedCore = await import('../client/feed-core.ts'); });
@@ -59,5 +61,32 @@ describe('loadRunSteps：摘要行按 run 拉全量换身', () => {
     // 未知 run：零请求
     await feed.loadRunSteps('run-nope');
     expect(calls).toHaveLength(1);
+  });
+
+  it('摘要行 → buildTurns：步 assistant 携带 runId + stepsLazy（TurnDisplayItem.requestLazySteps 的触发判据——cr-2186 前两键未透传，链栏展开永不换身）', () => {
+    const rows = toHistoryMessages([
+      { role: 'user', content: '问', message_id: 'u1', timestamp: 1 },
+      {
+        role: 'agent', content: '', message_id: 'r1', run: 'run-1', turnId: 'run-1', timestamp: 2, agent_id: 'alpha', stepsSummary: true,
+        steps: [
+          { content: '口述'.repeat(300), reasoning: '想', reasoningMs: 3000, ts: 3, toolCalls: [{ id: 'tc-1', name: 'read', arguments: '{}', result: 'ok' }] },
+          { content: '终稿', ts: 4 },
+        ],
+      },
+    ], 'alpha~user');
+    const turns = buildTurns(rows.map((m) => historyRowToChatMessage(m)) as never);
+    const turn = turns[1];
+    const [s0, s1] = turn.steps;
+    expect(s0.assistant.runId).toBe('run-1');
+    expect(s0.assistant.stepsLazy).toBe(true);
+    expect(s1.assistant.runId).toBe('run-1');
+    expect(s1.assistant.stepsLazy).toBe(true);
+    // 组件 watch 源：轮内有摘要步 → 展开即触发 loadRunSteps
+    expect(turn.steps.some((s) => s.assistant.stepsLazy === true)).toBe(true);
+    // 全量历史行（无 stepsSummary）不带标记——不触发
+    const full = toHistoryMessages([{ role: 'agent', content: '', message_id: 'r2', run: 'run-2', timestamp: 5, agent_id: 'alpha', steps: [{ content: 'x', ts: 6 }] }], 'alpha~user');
+    const fullTurn = buildTurns(full.map((m) => historyRowToChatMessage(m)) as never)[0];
+    expect(fullTurn.steps[0].assistant.stepsLazy).toBeUndefined();
+    expect(fullTurn.steps[0].assistant.runId).toBe('run-2');
   });
 });
