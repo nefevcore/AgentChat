@@ -1054,6 +1054,37 @@
           "min": 0,
           "step": 1000,
           "default": 2000
+        },
+        {
+          "key": "settings.memory.layout",
+          "label": "快照布局",
+          "type": "string",
+          "description": "新会话快照形态：索引式按四型分段（规则一链一行常驻）；旧版 = 预算内最近条。",
+          "enum": [
+            "index",
+            "legacy"
+          ],
+          "enumLabels": {
+            "index": "索引式（身份块 + 问题簿 + 最近记录）",
+            "legacy": "旧版（最近 M 条）"
+          },
+          "default": "index"
+        },
+        {
+          "key": "settings.memory.requireKind",
+          "label": "写入必带类型",
+          "type": "boolean",
+          "description": "开：memory_write 不带 kind 即拒绝（四型选型纪律）；关：未带时按标签推导并在回执提示。",
+          "default": false
+        },
+        {
+          "key": "settings.memory.stateTtlDays",
+          "label": "状态缺省有效期（天）",
+          "type": "number",
+          "description": "kind=state 且未写 until 时的缺省过期天数；到期不再注入，交记忆整理沉降。",
+          "min": 1,
+          "step": 1,
+          "default": 14
         }
       ]
     },
@@ -1504,6 +1535,37 @@
           "min": 0,
           "step": 1000,
           "default": 2000
+        },
+        {
+          "name": "layout",
+          "label": "快照布局",
+          "type": "string",
+          "description": "新会话快照形态：索引式按四型分段（规则一链一行常驻）；旧版 = 预算内最近条。",
+          "enum": [
+            "index",
+            "legacy"
+          ],
+          "enumLabels": {
+            "index": "索引式（身份块 + 问题簿 + 最近记录）",
+            "legacy": "旧版（最近 M 条）"
+          },
+          "default": "index"
+        },
+        {
+          "name": "requireKind",
+          "label": "写入必带类型",
+          "type": "boolean",
+          "description": "开：memory_write 不带 kind 即拒绝（四型选型纪律）；关：未带时按标签推导并在回执提示。",
+          "default": false
+        },
+        {
+          "name": "stateTtlDays",
+          "label": "状态缺省有效期（天）",
+          "type": "number",
+          "description": "kind=state 且未写 until 时的缺省过期天数；到期不再注入，交记忆整理沉降。",
+          "min": 1,
+          "step": 1,
+          "default": 14
         }
       ],
       "section": "archive",
