@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  listWorkspaces, readWorkspaceDocs, registerWorkspace, updateWorkspace, removeWorkspace,
+  ensureWorkspace, listWorkspaces, readWorkspaceDocs, registerWorkspace, updateWorkspace, removeWorkspace,
   workspaceOf, workspacePathOf, workspaceUnitOf, workspaceSettingsOf,
 } from '../src/workspaces.ts';
 
@@ -29,6 +29,23 @@ describe('工作区登记表', () => {
     expect(removeWorkspace(ROOT, ws.id)).toBe(true);
     expect(removeWorkspace(ROOT, ws.id)).toBe(false);
     expect(listWorkspaces(ROOT)).toEqual([]);
+  });
+
+  it('系统工作区登记保障（固定 id）：缺席即登记；在场即原样返回——不覆写运营者改过的 name / path，不重复登记', () => {
+    const spec = { id: 'ws-reception-workspace', name: 'reception-workspace', path: path.join(ROOT, 'reception-workspace') };
+    const created = ensureWorkspace(ROOT, spec);
+    expect(created).toMatchObject(spec);
+    expect(listWorkspaces(ROOT)).toEqual([created]);
+    // 再保障 = 幂等（不重复登记）
+    expect(ensureWorkspace(ROOT, spec)).toEqual(created);
+    expect(listWorkspaces(ROOT)).toHaveLength(1);
+    // 运营者改过 name / path → 保障不覆写（系统只保证条目在场，不夺运营者的编辑权）
+    updateWorkspace(ROOT, spec.id, { name: '前台手册', path: 'D:\\elsewhere' });
+    expect(ensureWorkspace(ROOT, spec)).toMatchObject({ id: spec.id, name: '前台手册', path: 'D:\\elsewhere' });
+    expect(listWorkspaces(ROOT)).toHaveLength(1);
+    // 与用户建区并存：随机 id 条目不受影响
+    const user = registerWorkspace(ROOT, 'C:\\proj\\demo');
+    expect(listWorkspaces(ROOT).map((w) => w.id).sort()).toEqual([spec.id, user.id].sort());
   });
 
   it('缺席 / 损坏 / 非数组 = 空登记（损坏留档 .corrupt，防空表覆写）', () => {

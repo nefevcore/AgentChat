@@ -3,7 +3,7 @@
 //
 // 宿主侧通道域机制全量：适配器收发 · 白名单 · 配对表 · 判定投递 · 终稿捕获 · outbound
 // 回程路由 · 超时。判定智能租用壳 run（判定 Agent），机制状态恒在宿主——本服务不含任何
-// Agent 实体。正本：docs/design/platform/inbound-channel-plan.md（§2 机制 / §5.1 低权）。
+// Agent 实体。正本：docs/design/platform/inbound-channel-plan.md（§2 机制 / §5.1 前台归属）。
 //
 // 关键链路（非阻塞时序）：
 //   适配器 onMessage → 白名单 → 配对登记 pending → 判定投递（信封，meta
@@ -36,13 +36,14 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Reci
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { normalizePoolModels, splitModelRef, type LlmPoolEntry } from 'ac-llm';
-import { CHANNEL_DEFAULTS, credentialsOf, DEFAULT_RECEPTION_TOOLS, parseInboundConfig, type InboundChannelConfig, type InboundConfig, type ReceptionConfig, type RouteTemplate } from './config.ts';
+import { CHANNEL_DEFAULTS, credentialsOf, DEFAULT_RECEPTION_TOOLS, parseInboundConfig, RECEPTION_WORKSPACE_ID, RECEPTION_WORKSPACE_NAME, receptionWorkspaceDir, type InboundChannelConfig, type InboundConfig, type ReceptionConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
 import { createSystemAdapter, SYSTEM_ADAPTER_ID, SYSTEM_SENDER_ID } from './system-adapter.ts';
 import { makeSecretRedactor } from 'ac-sandbox-core';
-import { readAgentConfig, recordOf, resolveToolNames, settingLayers } from 'ac-agents-core';
+import { readAgentConfig, recordOf, settingLayers } from 'ac-agents-core';
+import { ensureWorkspace } from 'ac-core-utils';
 import { ExternalLedgerWriter, RUN_FINISH_LABEL, runDeliveryStateOf, type RunDeliveryState } from 'ac-ledger-core';
 import { RUN_FINISH_WORDS, TicketRejectedError, TicketTable, usageOf, type CustodyKind, type CustodyLevel, type DispatchOutcome, type DispatchSettled, type RunFinish, type Ticket, type TicketDispatch, type TicketIntervention, type TicketUsage } from 'ac-ticket-core';
 import { DEFAULT_CUSTODY, LoopTracker, judgePhase, runKeyOf, type CustodyBucket, type CustodyConfig, type PhaseSuspect } from './custody.ts';
@@ -71,7 +72,7 @@ const APPROVAL_TIERS = ['deny', 'ask', 'allow-sandbox', 'allow-full'] as const;
 export interface InboundRowOptions {
   dataRoot: string;
   postOffice?: PostOfficeLike;
-  /** 行集目录（判定 Agent 配置读口径——低权校验用；缺省 = 数据根 row-catalog.json） */
+  /** 行集目录（判定 Agent 配置读口径——存在性校验用；缺省 = 数据根 row-catalog.json） */
   catalogFile?: string;
   /** 宿主服务台（新会话登记 session.register——dispatch_task new 形态） */
   desk?: { handle(frame: { svc: string; reqId?: string; payload: unknown }, senderSocket: unknown): Promise<unknown> };
@@ -102,8 +103,10 @@ export interface InboundRowOptions {
 const RECEPTION_SESSION_ORIGIN = 'agent:inbound-global';
 /**
  * 生效中的判定职位（ensureReception 产物）：全局块 + 铸 / 采用的判定会话 uuid。
- * undefined = 全局块缺席 / 低权校验不过（首启 error + 全部通道拒启；热更 warn + 保留旧值）。
+ * undefined = 全局块缺席 / 判定 Agent 不存在（首启 error + 全部通道拒启；热更 warn + 保留旧值）。
  * 不变量：运行时通道在场 ⟹ 本对象在场（reload 先 ensureReception 再启通道）。
+ * tools / workspace 由系统指定（cr-2169）：tools 恒 DEFAULT_RECEPTION_TOOLS；workspace =
+ * RECEPTION_WORKSPACE_ID（undefined = 本次登记失败不挂靠）。
  */
 interface ActiveReception {
   conv: string;
@@ -195,27 +198,6 @@ const DEFAULT_FACTORIES: Record<string, AdapterFactory> = {
   },
 };
 
-/**
- * 工作类行 id（判定 Agent 低权要求的判据）：判定层无执行职责——越界
- * 后果上限 = 消息投错会话，不承担文件/命令/浏览器/子代理执行。
- *
- * 注意：判据是**行 id**（resolveToolNames 返回行 id 清单，非工具名）——
- * 一度误按工具名（read/pwsh…）写，导致 fs-tools 这类行漏检。
- */
-const WORK_ROWS: ReadonlySet<string> = new Set([
-  'fs-tools', 'fs-search', 'shell-tools', 'str-replace-editor', 'run-code',
-  'browser', 'web-tools', 'harness-tools', 'mcp', 'subagent', 'sap-adt',
-  'bench', 'plugin-dev', 'restart', 'messaging-tools', 'computer', // computer use 是执行面——判据漏行 = 判定者可截屏点鼠标
-]);
-
-/** 判定 Agent 低权校验结果 */
-export interface LowPrivilegeCheck {
-  ok: boolean;
-  /** 违规工作类工具（ok=false 时在场） */
-  offending?: string[];
-  error?: string;
-}
-
 /** 内容指纹幂等窗：平台消息 id 缺席时的去重窗口 */
 const CONTENT_DEDUPE_MS = 10 * 60_000;
 
@@ -248,47 +230,16 @@ interface DeliveryItem {
 
 
 /**
- * 判定 Agent 低权校验（双判据）：
- *
- *  ① Agent 级：判定 Agent 行集不含工作类行——判定层无执行职责。
- *  ② 职位级（前台能力面固化）：全局块配了 tools 且清单不含工作类工具 →
- *     豁免 Agent 级行集要求——判定会话的工具面经首投信封 meta.tools 固化
- *     （effectiveConfigOf 合成覆写），与入住者行集无关。前台「可随意换判定者」
- *     契约的安全等价：注入攻击进入判定会话，其工具面仍只有分派/会话/回复/
- *     通知——越界后果上限 = 消息投错会话（与低权 Agent 等价）。
- *
- * 判据② 不含工作类工具 = fail-closed（含 → 职位级豁免失效，回判据①）。
- * ensureReception 校验（首启 + 热切换判定者——全局一次，不按通道）。
+ * 判定 Agent 校验（cr-2169 起只校存在性）：判定会话的工具面由系统清单固化
+ * （首投 meta.tools + toolsOverride → effectiveConfigOf 合成覆写 config.rows），与入住者
+ * 行集无关——原 Agent 级低权判据（行集不含工作类行）与职位级豁免判据一并退役：
+ * 任意 Agent（含高权 admin）入住判定会话，能力面恒定，注入攻击的越界后果上限 =
+ * 消息投错会话。ensureReception 校验（首启 + 热切换判定者——全局一次，不按通道）。
+ * 返回问题文案（undefined = 通过）。
  */
-export function checkReceptionLowPrivilege(
-  dataRoot: string,
-  agentId: string,
-  catalogFile?: string,
-  /** 全局块 tools（判据②；缺省清单 = 仅判据①——缺省前台工具面不含工作类行，走判据①要求 Agent 自证低权） */
-  receptionTools?: readonly string[],
-): LowPrivilegeCheck {
-  // 判据②：职位级能力面在场且干净 → 豁免 Agent 级要求
-  if (receptionTools !== undefined && receptionTools.length > 0) {
-    const bad = receptionTools.filter((t) => WORK_ROWS.has(t));
-    if (bad.length === 0) {
-      const cfg = readAgentConfig(dataRoot, agentId, catalogFile !== undefined ? { catalogFile } : {});
-      if (cfg === null) return { ok: false, error: '判定 Agent 不存在或配置缺席：' + agentId };
-      return { ok: true };
-    }
-    // 全局块清单含工作类工具——豁免失效，继续走判据①（Agent 级必须自证低权）
-  }
+export function receptionAgentProblem(dataRoot: string, agentId: string, catalogFile?: string): string | undefined {
   const cfg = readAgentConfig(dataRoot, agentId, catalogFile !== undefined ? { catalogFile } : {});
-  if (cfg === null) return { ok: false, error: '判定 Agent 不存在或配置缺席：' + agentId };
-  const rows = resolveToolNames(cfg.rows);
-  // rows 缺席 = 行集全集（= 全部工作类工具在场）——判定 Agent 必须显式收窄
-  if (rows === undefined) {
-    return { ok: false, offending: [...WORK_ROWS], error: '判定 Agent ' + agentId + ' 未显式收窄行集——两条路任选其一：① 在其 agent.patch.yml 收窄为前台所需；② 全局块 inbound.reception 配置 tools（前台能力面固化，判定会话工具面与 Agent 行集解耦）' };
-  }
-  const offending = rows.filter((id) => WORK_ROWS.has(id));
-  if (offending.length > 0) {
-    return { ok: false, offending, error: '判定 Agent ' + agentId + ' 含工作类工具行（' + offending.join(', ') + '）——低权要求 fail-closed 拒启；两条路任选其一：移除这些行，或全局块 inbound.reception 配置 tools（能力面固化豁免）' };
-  }
-  return { ok: true };
+  return cfg === null ? '判定 Agent 不存在或配置缺席：' + agentId : undefined;
 }
 
 /** pending 表注入上限：判定上下文有界——超出部分只报总数 */
@@ -850,7 +801,7 @@ export class InboundService extends Service {
     this.lastParsed = parsed;
     this.problems.clear();
     for (const d of parsed.diagnostics) this.ctx.logger.warn('[inbound] ' + d);
-    // 判定职位先于通道（生命周期解耦）：全局块 → 低权校验 → 铸 / 采用 uuid → 重定向表
+    // 判定职位先于通道（生命周期解耦）：全局块 → 判定 Agent 存在性 → 工作区登记 → 铸 / 采用 uuid → 重定向表
     // → 登记。不通过：首启 error（下方通道全拒启，fail-closed）/ 热更 warn + 保留旧职位（通道照常）
     this.ensureReception(parsed.reception);
     const wanted = new Map<string, InboundChannelConfig>();
@@ -1500,8 +1451,8 @@ export class InboundService extends Service {
           // list_conversations/send_reply），不经程序化编排层。判定者自身若是
           // tc-programmatic（如 admin），不固化则 narrowToolsByMode 只留入口
           // 工具（run_code），快照 rows 的直调工具全被吃掉。
-          // toolsOverride：壳侧快照跟配置走——没有它则首见固化，改 receptionTools
-          // 必须手清快照，能力面更新到不了存量会话。
+          // toolsOverride：壳侧快照跟系统清单走——没有它则首见固化，改
+          // DEFAULT_RECEPTION_TOOLS 必须手清快照，能力面更新到不了存量会话。
           // receivedAt（平台时间戳）/ deliveredAt（本次投递）进 meta——壳侧补投
           // 重放时可对照出「首次 vs 本次」，账本审计也有时间锚。
           meta: {
@@ -2483,8 +2434,8 @@ export class InboundService extends Service {
    * dispatch_task 缺席降级直答；resolve_alert 缺席不提登记）。
    */
   private faceHasTool(name: string): boolean {
-    // 判据 = 注册面 ∩ 判定者实际面（reception.tools 固化进判定会话 meta.tools，与判定者
-    // 行集无关）——只查注册面会「教了但面里没有」（账本里出现过 session_digest 8 轮、归档轮 dispatch_task/reply 5 次）
+    // 判据 = 注册面 ∩ 判定者实际面（系统清单固化进判定会话 meta.tools，与判定者行集无关）
+    // ——只查注册面会「教了但面里没有」（账本里出现过 session_digest 8 轮、归档轮 dispatch_task/reply 5 次）
     if (this.reception !== undefined && !this.reception.tools.includes(name)) return false;
     const registry = this.ctx.get('hostFaceRegistry', false) as { contract?(): { tools: Array<{ name: string }> } } | undefined;
     try {
@@ -2502,10 +2453,13 @@ export class InboundService extends Service {
   }
 
   /**
-   * 判定职位就绪（reload 首位——先于通道；与通道启停解耦）：读全局块 → 低权校验 →
-   * 铸 / 采用 uuid → 重定向表 → session.register（刷新注册表判定者）→ 重定向一致性校验。
+   * 判定职位就绪（reload 首位——先于通道；与通道启停解耦）：读全局块 → 判定 Agent 存在性 →
+   * 工作区登记保障 → 铸 / 采用 uuid → 重定向表 → session.register（刷新注册表判定者）→
+   * 重定向一致性校验。
    * 不通过：首启（无旧职位）error + 通道全拒启（fail-closed）；热更 warn + 保留旧职位（通道照常
    * ——沿用判定者切换语义）。零通道在场同样执行——判定会话属于职位，运营者可从 WebUI 进去说话。
+   * 工具面与工作区由系统指定（cr-2169）：tools 恒 DEFAULT_RECEPTION_TOOLS；workspace 恒
+   * RECEPTION_WORKSPACE_ID（登记失败 = 本次不挂靠，warn——职位不因工作区缺席而拒启）。
    * 铸新落盘 { reception }（前台会话契约：铸造同时写重定向表 meta/session-redirects.json，
    * 只增不改——真身恒在 reception/sessions/<uuid>/，判定者随意换，新判定者的壳查表命中同一目录）。
    */
@@ -2514,16 +2468,16 @@ export class InboundService extends Service {
       this.rejectReception('全局块 inbound.reception 缺席或 agentId 非法');
       return;
     }
-    // 判据②只认显式配置的 tools（缺省清单本身干净，拿它豁免等于判据①永不生效）
-    const check = checkReceptionLowPrivilege(this.dataRoot, block.agentId, this.catalogFile, block.tools);
-    if (!check.ok) {
-      this.rejectReception(String(check.error));
+    const problem = receptionAgentProblem(this.dataRoot, block.agentId, this.catalogFile);
+    if (problem !== undefined) {
+      this.rejectReception(problem);
       return;
     }
-    const tools = block.tools ?? DEFAULT_RECEPTION_TOOLS;
+    const tools = DEFAULT_RECEPTION_TOOLS;
+    const workspace = this.ensureReceptionWorkspace();
     const prev = this.reception;
-    if (prev !== undefined && prev.agentId === block.agentId && prev.tools.join('|') === tools.join('|')
-      && prev.workspace === block.workspace && prev.timezone === block.timezone) return;
+    if (prev !== undefined && prev.agentId === block.agentId && prev.workspace === workspace
+      && prev.timezone === block.timezone) return;
 
     if (this.receptionConv === '') {
       this.receptionConv = issueConversationId();
@@ -2538,11 +2492,28 @@ export class InboundService extends Service {
       conv: this.receptionConv,
       agentId: block.agentId,
       tools,
-      ...(block.workspace !== undefined ? { workspace: block.workspace } : {}),
+      ...(workspace !== undefined ? { workspace } : {}),
       ...(block.timezone !== undefined ? { timezone: block.timezone } : {}),
     };
     this.registerReceptionSession();
     this.verifyRedirectIntegrity();
+  }
+
+  /**
+   * 判定工作区登记保障（系统指定，cr-2169）：<数据根>/reception-workspace 目录物化 + 登记表
+   * 补固定 id 条目（在场即沿用运营者改过的 name / path，不覆写——目录按条目 path 物化）。
+   * 失败 → warn + 本次不挂靠（手册 / 沙箱根缺席，判定照常——职位不是工作区的依赖方）。
+   */
+  private ensureReceptionWorkspace(): string | undefined {
+    try {
+      const dir = receptionWorkspaceDir(this.dataRoot);
+      const item = ensureWorkspace(this.dataRoot, { id: RECEPTION_WORKSPACE_ID, name: RECEPTION_WORKSPACE_NAME, path: dir });
+      fs.mkdirSync(item.path, { recursive: true });
+      return RECEPTION_WORKSPACE_ID;
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[inbound] 判定工作区登记失败（本次不挂靠——手册 / 沙箱根缺席）：' + (err instanceof Error ? err.message : String(err)));
+      return undefined;
+    }
   }
 
   /** 判定职位不可用：首启 error（下方通道全拒启）/ 热更 warn（保留旧职位，通道照常） */

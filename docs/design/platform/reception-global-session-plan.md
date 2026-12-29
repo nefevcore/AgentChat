@@ -1,7 +1,7 @@
 # 判定会话全局化（reception 全局单会话）
 
 > 性质：实施计划——判定会话从「每通道（userIsolation 时每 openid）一条」收敛为全局一条：职位属性上提、入口属性留通道、跨源不并批、通道与判定会话生命周期解耦、前台树改形。
-> 状态：现行 · cr-1899 2026-12-20 计划成文 · **cr-1900 2026-12-20 B1–B4 实施完毕**（落地偏离与核对项结论见文末「实施记录」）· cr-1911 2026-12-21 §2.7 `SpeakerChip` 行整体退役（会话头身份徽章，§七 I10）
+> 状态：现行 · cr-1899 2026-12-20 计划成文 · **cr-1900 2026-12-20 B1–B4 实施完毕**（落地偏离与核对项结论见文末「实施记录」）· cr-1911 2026-12-21 §2.7 `SpeakerChip` 行整体退役（会话头身份徽章，§七 I10）· cr-2169 2026-12-29 I8 取代（`tools` 键退役、判据①②一并退役——只校存在性）
 > 读者：动 `ac-inbound-row` 判定会话键形 / `ac-client-ui-tickets` 前台树 / 通道配置 schema 的开发者。
 
 ## 一、背景与裁决
@@ -187,7 +187,7 @@ B1–B4 同批落地。与本文规格的偏离（均为实施期核出的规格
 | I5 | §四 ①「A 第二条 → steer」在 B 的条目仍 pending 时与 §2.3 规则相抵（pending 的他源条目一律算——正是关「已投递、帧未到」竞态窗的理由） | 测试按 §2.3 规则写：A1 steer → A2 steer（同源）→ B1 queue → A3 **queue**（B1 仍在飞）；B 收束后 A 新条目回 steer。入站判定 / 结束通知 / 重试信三投递点同规则有用例 |
 | I6 | §2.7 `SpeakerChip`「通道标签改取消息行 payload 的通道字段」——头部席位 owner 数据只有 `{ form, agentId, conversationId, single }`，读不到消息行 | 去通道标签（只画「前台」，title 注明通道按入站消息行标注——InboundBubble 已带 `payload.channel`）：宁可不标也不标错 |
 | I7 | `ChannelRuntime.channelLedger`（startChannel 铸的 ExternalLedgerWriter）从未被读——实际写卷走 `channelLedgerOf` 惰性铸造 | 删除（零冗余）；单卷 writer 改单实例字段，不再按 uuid 建 Map |
-| I8 | 判据② 豁免若拿缺省 `DEFAULT_RECEPTION_TOOLS`（本身干净）去校验，等于判据①永不生效 | `ensureReception` 只把**显式配置**的 `block.tools` 交给校验，缺省清单仅用于生效职位 |
+| I8 | 判据② 豁免若拿缺省 `DEFAULT_RECEPTION_TOOLS`（本身干净）去校验，等于判据①永不生效 | `ensureReception` 只把**显式配置**的 `block.tools` 交给校验，缺省清单仅用于生效职位（**cr-2169 取代**：`tools` 键退役、清单即系统指定——判据①②一并退役，只校 Agent 存在性；见 [inbound-channel-plan.md](inbound-channel-plan.md) §5.1） |
 | I9 | 活数据根升级（§2.8）涉及删会话数据——不可逆 | 不由本 CR 自动执行：restart_host 前与运营者确认（哪条是测试会话、是否修剪 config.json）；loader 对旧 map 多条只 warn 不删 |
 | I10 | **cr-1911 2026-12-21**：§2.7 `SpeakerChip` 行（I6 去通道标签后只画「前台」/ 任务会话票短 id + 票状态）——运营者裁决：会话头右侧徽章与左栏前台树重复，退役 | 删 `SpeakerChip.vue` 与 `conversation:header-widget#speaker(5)` 贡献（ui-tickets 四席 → 三席）；详见 [reception-web-entry-plan.md](reception-web-entry-plan.md) §七 I18 |
 

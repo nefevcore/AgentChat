@@ -111,7 +111,7 @@ async function removeAt(idx: number): Promise<void> {
       <FeedbackNotice v-if="view === null" tone="info" text="入向通道行未装载（宿主行集不含 inbound）——运行态不可用，此处仍可编辑通道清单。" />
       <template v-else>
         <FeedbackNotice v-if="!view.enabled" tone="info" text="总开关已关闭——全部通道未启动（见下方「启用入向通道」）。" />
-        <FeedbackNotice v-else-if="view.reception === null" tone="error" text="判定职位不可用——全部通道拒启：请在下方配置判定 Agent（须为低权 Agent，或显式配置不含工作类工具的判定工具面）。" />
+        <FeedbackNotice v-else-if="view.reception === null" tone="error" text="判定职位不可用——全部通道拒启：请在下方配置判定 Agent（须为已存在的 Agent id）。" />
         <FeedbackNotice v-if="view.diagnostics.length > 0" tone="error" :text="'配置诊断：' + view.diagnostics.join('；')" />
       </template>
 

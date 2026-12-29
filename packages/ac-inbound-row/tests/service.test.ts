@@ -13,8 +13,8 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, Recipient } from 'a
 import { fileURLToPath } from 'node:url';
 import { writeAgentConfig } from 'ac-agents-core';
 import { isEventEnvelope } from 'ac-envelope-core';
-import { InboundService, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
-import { DEFAULT_RECEPTION_TOOLS } from '../src/config.ts';
+import { InboundService, receptionAgentProblem, type PostOfficeLike } from '../src/service.ts';
+import { DEFAULT_RECEPTION_TOOLS, RECEPTION_WORKSPACE_ID, receptionWorkspaceDir } from '../src/config.ts';
 
 const ROOT = path.join('sandbox', 'test-inbound-row-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
@@ -82,13 +82,13 @@ class FakePostOffice implements PostOfficeLike {
 
 interface Harness { ctx: Context; svc: InboundService; adapter: FakeAdapter; po: FakePostOffice; dispose(): Promise<void>; }
 
-/** 合法低权判定 Agent（§5.1：行集不含工作类工具） */
+/** 判定 Agent 行集（cr-2169 起行集不设限——工具面由系统固化；此处沿用它只是沿用历史夹具） */
 const RECEPTION_ROWS = { include: ['host-face-client'] };
 /** 全局判定职位块（判定者住 inbound.reception；通道只带入口属性） */
 const RECEPTION = { agentId: 'admin' };
 
 async function boot(over: Record<string, unknown> = {}, regs?: Array<Record<string, unknown>>): Promise<Harness> {
-  // 判定 Agent 须存在且低权（低权校验 fail-loud）
+  // 判定 Agent 须存在（存在性校验 fail-loud）
   writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
   const adapter = new FakeAdapter();
   const po = new FakePostOffice();
@@ -105,7 +105,7 @@ async function boot(over: Record<string, unknown> = {}, regs?: Array<Record<stri
   });
   await Promise.all([f1, f2]);
   const svc = ctx.get('inbound') as InboundService;
-  // 判定者住全局块——over.reception 覆盖职位块（agentId / tools / workspace / timezone），其余键归通道
+  // 判定者住全局块——over.reception 覆盖职位块（agentId / timezone；tools / workspace 已退役，在场即忽略），其余键归通道
   const { reception, ...channel } = over;
   (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
     reception: { ...RECEPTION, ...((reception as Record<string, unknown> | undefined) ?? {}) },
@@ -404,9 +404,8 @@ describe('dispatch_task new / send_reply / notify / awaiting_answer', () => {
       const res = await svc.dispatchNew({ inboundRequestId: 'qqb-m-1', targetAgent: 'worker', text: '调研一下' });
       expect(res.ok).toBe(true);
       const out = res.result as { requestId: string; conversationId: string };
-      // 判定会话恒登记（origin agent:inbound-global——全局一条不带通道键；未配工作区不带 workspaceId）
-      expect(regs.find((r) => r.origin === 'agent:inbound-global')).toMatchObject({ agentId: 'admin', participants: ['admin'], rebind: true });
-      expect(regs.find((r) => r.origin === 'agent:inbound-global')).not.toHaveProperty('workspaceId');
+      // 判定会话恒登记（origin agent:inbound-global——全局一条不带通道键；挂靠系统判定工作区 cr-2169）
+      expect(regs.find((r) => r.origin === 'agent:inbound-global')).toMatchObject({ agentId: 'admin', participants: ['admin'], rebind: true, workspaceId: RECEPTION_WORKSPACE_ID });
       expect(regs.find((r) => r.origin === 'agent:inbound-global')).not.toHaveProperty('channel');
       const dispatchRegs = regs.filter((r) => r.origin === 'agent:admin');
       expect(dispatchRegs).toHaveLength(1);
@@ -575,41 +574,24 @@ describe('出向脱敏（§6.4）', () => {
     } finally { await h.dispose(); }
   });
 });
-describe('§5.1 判定 Agent 低权校验', () => {
+describe('§5.1 判定 Agent 校验（cr-2169：只校存在性——工具面由系统固化，与行集无关）', () => {
   const check = (rows: unknown) => {
     writeAgentConfig(ROOT, { id: 'probe', model: 'mock', rows: rows as never });
-    return checkReceptionLowPrivilege(ROOT, 'probe');
+    return receptionAgentProblem(ROOT, 'probe');
   };
   // rows 用对象形态 {include: [...]}（数组形态需 shellRows 才转 v3 菜单）
 
-  it('低权行集 → 通过', () => {
-    expect(check({ include: ['host-face-client'] })).toEqual({ ok: true });
+  it('任意行集 → 通过（含工作类行的高权 Agent 也可入住：判定会话工具面恒为系统清单）', () => {
+    expect(check({ include: ['host-face-client'] })).toBeUndefined();
+    expect(check({ include: ['host-face-client', 'fs-tools', 'shell-tools'] })).toBeUndefined();
+    expect(check({ include: ['fs-tools', 'shell-tools', 'browser', 'subagent', 'run-code'] })).toBeUndefined();
   });
 
-  it('含工作类工具 → 拒 + 列出违规项', () => {
-    const r = check({ include: ['host-face-client', 'fs-tools', 'shell-tools'] });
-    expect(r.ok).toBe(false);
-    expect(r.offending).toEqual(['fs-tools', 'shell-tools']);
-    expect(r.error).toContain('低权要求');
+  it('Agent 不存在 → 问题文案', () => {
+    expect(receptionAgentProblem(ROOT, 'nobody')).toContain('不存在');
   });
 
-  it('全量能力行（收窄失效）→ 拒', () => {
-    // 注：readAgentConfig 读到 v3 菜单时恒返回显式行集（骨架 ∪ 定义），
-    // 「rows 缺席」分支只在极端形态可达——此处测更常见的「定义面被塞满」。
-    writeAgentConfig(ROOT, { id: 'probe', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'browser'] } } as never);
-    const r = checkReceptionLowPrivilege(ROOT, 'probe');
-    expect(r.ok).toBe(false);
-    expect(r.offending).toEqual(['fs-tools', 'shell-tools', 'browser']);
-  });
-
-  it('Agent 不存在 → 拒', () => {
-    const r = checkReceptionLowPrivilege(ROOT, 'nobody');
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain('不存在');
-  });
-
-  it('职位低权校验不过 → 全部通道拒启 + 一条 error（判定 Agent 含工作类工具 → 适配器不启动；全局块）', async () => {
-    writeAgentConfig(ROOT, { id: 'heavy', model: 'mock', rows: { include: ['fs-tools'] } });
+  it('判定 Agent 不存在 → 全部通道拒启 + 一条 error（适配器不启动；全局块）', async () => {
     const adapter = new FakeAdapter();
     const ctx = new Context();
     const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
@@ -621,13 +603,15 @@ describe('§5.1 判定 Agent 低权校验', () => {
     vi.spyOn(ctx.logger, 'error').mockImplementation((m: string) => { errors.push(m); });
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        reception: { agentId: 'heavy' },
+        reception: { agentId: 'ghost' },
         channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       expect(adapter.started).toBe(false);
       expect((ctx.get('inbound') as InboundService).status()).toHaveLength(0);
-      // 一条 error（不按通道逐条 warn）——fail-closed 不变
-      expect(errors.filter((s) => s.includes('判定职位不可用') && s.includes('全部通道拒启'))).toHaveLength(1);
+      // 一条 error（不按通道逐条 warn）——fail-closed 不变，文案点出不存在的 Agent
+      const rejected = errors.filter((s) => s.includes('判定职位不可用') && s.includes('全部通道拒启'));
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]).toContain('ghost');
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 
@@ -1158,7 +1142,7 @@ describe('/1417 自审：配对表裁剪 / 判定者热切换', () => {
       expect(rec.conversationId).toBe(h.svc.status()[0]!.receptionConversationId);
       expect(regs.filter((r) => r.origin === 'agent:inbound-global')).toHaveLength(1);
       expect(regs[0]).toMatchObject({ id: rec.conversationId, agentId: 'admin', rebind: true });
-      // 切换判定者（低权合法的 admin2）
+      // 切换判定者（admin2——行集不设限，cr-2169）
       (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
         reception: { agentId: 'admin2' },
         channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
@@ -1183,12 +1167,11 @@ describe('/1417 自审：配对表裁剪 / 判定者热切换', () => {
       await new Promise((r) => setTimeout(r, 60));
       expect((h.po.dispatched[0] as { to: string; uuid: string }).to).toBe('admin2');
       expect((h.po.dispatched[0] as { to: string; uuid: string }).uuid).toBe(rec.conversationId);
-      // 热切换被拒（高权 Agent）→ 保留旧职位 + warn，通道照常
-      writeAgentConfig(ROOT, { id: 'admin3', model: 'mock', rows: { include: ['fs-tools'] } });
+      // 热切换被拒（目标 Agent 不存在——唯一拒因，cr-2169）→ 保留旧职位 + warn，通道照常
       const warns: string[] = [];
       vi.spyOn(h.ctx.logger, 'warn').mockImplementation((m: string) => { warns.push(m); });
       (h.ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        reception: { agentId: 'admin3' },
+        reception: { agentId: 'ghost3' },
         channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'], route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
       expect(warns.some((s) => s.includes('热更新被拒') && s.includes('保留判定者 admin2'))).toBe(true);
@@ -1475,7 +1458,7 @@ describe('inbound/channels 设置面板读面（cr-2168）', () => {
       });
       const res = calls.get('inbound/channels')!({}) as View;
       expect(res.adapters).toEqual(expect.arrayContaining(['fake', 'nocred', 'qqbot', 'webui', 'system']));
-      expect(res.reception).toEqual({ agentId: 'admin' });
+      expect(res.reception).toEqual({ agentId: 'admin', workspace: RECEPTION_WORKSPACE_ID }); // 工作区由系统指定（只读回显，cr-2169）
       expect(res.enabled).toBe(true);
       expect(res.defaults.mergeWindowMs).toBe(1200);
       expect(res.defaults.maxApprovalTier).toBe('allow-sandbox');
@@ -1508,7 +1491,7 @@ describe('inbound/channels 设置面板读面（cr-2168）', () => {
       cfg.set('settings.inbound.enabled', false);
       const off = calls.get('inbound/channels')!({}) as View;
       expect(off.enabled).toBe(false);
-      expect(off.reception).toEqual({ agentId: 'admin' }); // 职位本身仍就绪（与通道启停解耦）
+      expect(off.reception).toEqual({ agentId: 'admin', workspace: RECEPTION_WORKSPACE_ID }); // 职位本身仍就绪（与通道启停解耦）
       expect(off.channels[0]).toMatchObject({ running: false, problem: '总开关已关闭' });
     } finally { await f2.dispose(); await f1.dispose(); }
   });
@@ -1823,26 +1806,13 @@ describe('持久化与诊断面', () => {
 });
 
 describe('前台会话契约', () => {
-  it('判据②：全局块配 tools（干净清单）→ 高权 Agent 豁免通过（清单住全局块）', () => {
+  it('判定 Agent 校验只校存在性：高权 Agent 通过、不存在的 Agent 拒（原判据①②随 tools 键退役，cr-2169）', () => {
     writeAgentConfig(ROOT, { id: 'admin7', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'run-code'] } });
-    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch_task', 'list_conversations', 'send_reply', 'notify']);
-    expect(r.ok).toBe(true);
+    expect(receptionAgentProblem(ROOT, 'admin7')).toBeUndefined();
+    expect(receptionAgentProblem(ROOT, 'nobody')).toContain('不存在');
   });
 
-  it('判据②失败形态：tools 含工作类工具 → 豁免失效回判据①（拒）', () => {
-    writeAgentConfig(ROOT, { id: 'admin7', model: 'mock', rows: { include: ['fs-tools'] } });
-    const r = checkReceptionLowPrivilege(ROOT, 'admin7', undefined, ['dispatch_task', 'fs-tools']);
-    expect(r.ok).toBe(false);
-    expect(r.offending).toContain('fs-tools');
-  });
-
-  it('判据②：Agent 不存在仍拒（豁免不免存在性）', () => {
-    const r = checkReceptionLowPrivilege(ROOT, 'nobody', undefined, ['dispatch_task']);
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain('不存在');
-  });
-
-  it('高权判定 Agent + 全局块 tools → 通道照启（豁免生效链）', async () => {
+  it('高权判定 Agent（行集含工作类行）→ 通道照启（工具面系统固化，无需任何配置）', async () => {
     writeAgentConfig(ROOT, { id: 'boss', model: 'mock', rows: { include: ['fs-tools', 'shell-tools'] } });
     const adapter = new FakeAdapter();
     const ctx = new Context();
@@ -1853,7 +1823,7 @@ describe('前台会话契约', () => {
     await Promise.all([f1, f2]);
     try {
       (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-        reception: { agentId: 'boss', tools: ['dispatch_task', 'list_conversations'] },
+        reception: { agentId: 'boss' },
         channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'],
           route: { allowedTargets: '*', templates: {} }, mergeWindowMs: 0 }],
       });
@@ -1888,26 +1858,28 @@ describe('前台会话契约', () => {
     } finally { await h.dispose(); }
   });
 
-  it('配置全局块 tools 后首投 meta.tools = 配置清单', async () => {
+  it('全局块 tools 键已退役：在场即忽略，首投 meta.tools 恒为系统清单（cr-2169）', async () => {
     const h = await boot({ reception: { tools: ['dispatch_task', 'list_conversations'] } });
 
     try {
       h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 50));
       const env = h.po.dispatched[0] as { payload: { meta: Record<string, unknown> } };
-      expect(env.payload.meta.tools).toEqual(['dispatch_task', 'list_conversations']);
+      expect(env.payload.meta.tools).toEqual([...DEFAULT_RECEPTION_TOOLS]);
     } finally { await h.dispose(); }
   });
 
-  it('判定会话默认工具面包含 session_digest，且补它不破坏判据②低权豁免', () => {
+  it('系统工具面清单：含 session_digest / resolve_alert，不含 notify 与任何执行面工具（安全不变量）', () => {
     expect(DEFAULT_RECEPTION_TOOLS).toContain('session_digest');
-    expect(DEFAULT_RECEPTION_TOOLS).toContain('resolve_alert'); // 告警闭卷口进缺省面
-    expect(DEFAULT_RECEPTION_TOOLS).not.toContain('notify'); // notify 不在缺省面
-    // 只补这一个工具：其它工具仍是缺省清单原样（不是整套放开）
+    expect(DEFAULT_RECEPTION_TOOLS).toContain('resolve_alert'); // 告警闭卷口进清单
+    expect(DEFAULT_RECEPTION_TOOLS).not.toContain('notify'); // notify 不在清单
     expect(DEFAULT_RECEPTION_TOOLS.filter((t) => t === 'session_digest')).toHaveLength(1);
-    writeAgentConfig(ROOT, { id: 'admin8', model: 'mock', rows: { include: ['fs-tools', 'shell-tools', 'run-code'] } });
-    const r = checkReceptionLowPrivilege(ROOT, 'admin8', undefined, DEFAULT_RECEPTION_TOOLS);
-    expect(r.ok).toBe(true);
+    // 执行面一律不进判定会话：IM 消息是外部输入，判定者一旦具备执行面，注入攻击的成功面
+    // 就从「消息投错会话」升级为「代码执行」（原低权判据的 WORK_ROWS 面随 cr-2169 退役，
+    // 不变量改由本清单自身守住）
+    for (const t of ['run_code', 'read', 'write', 'edit', 'pwsh', 'bash', 'spawn_subagent', 'browser', 'computer', 'web_search', 'mcp']) {
+      expect(DEFAULT_RECEPTION_TOOLS).not.toContain(t);
+    }
   });
 });
 
@@ -2997,9 +2969,8 @@ describe('附件出向（send_reply/notify 富媒体随发）', () => {
   });
 });
 
-describe('判定会话工作区挂靠（挂靠住全局块 inbound.reception.workspace）', () => {
-  it('配 workspace → 铸判定会话 session.register 带 workspaceId（幂等）', async () => {
-    const regs: Array<Record<string, unknown>> = [];
+describe('判定会话工作区挂靠（cr-2169：系统指定 <数据根>/reception-workspace，登记表自动补条目）', () => {
+  function bootWithRegs(regs: Array<Record<string, unknown>>) {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
     const ctx = new Context();
     const adapter = new FakeAdapter();
@@ -3011,30 +2982,61 @@ describe('判定会话工作区挂靠（挂靠住全局块 inbound.reception.wor
           desk: { async handle(frame) { regs.push(frame.payload as Record<string, unknown>); return { ok: true }; } } });
       }
     });
-    await Promise.all([f1, f2]);
-    const svc = ctx.get('inbound') as InboundService;
-    (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
-      reception: { ...RECEPTION, workspace: 'ws-hb' },
-      channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'], route: { allowedTargets: '*' } }],
-    });
+    return { ctx, adapter, svc: () => ctx.get('inbound') as InboundService,
+      start: async () => { await Promise.all([f1, f2]); }, dispose: async () => { await f2.dispose(); await f1.dispose(); } };
+  }
+  const setInbound = (ctx: Context) => (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+    reception: { ...RECEPTION },
+    channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'], route: { allowedTargets: '*' } }],
+  });
+
+  it('职位就绪 → 目录物化 + 登记表补固定 id 条目 + session.register 带 workspaceId（幂等）', async () => {
+    const regs: Array<Record<string, unknown>> = [];
+    const h = bootWithRegs(regs);
+    await h.start();
     try {
+      setInbound(h.ctx);
+      const dir = receptionWorkspaceDir(ROOT);
+      expect(fs.existsSync(dir)).toBe(true);
+      const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'workspaces.json'), 'utf8')) as Array<Record<string, unknown>>;
+      expect(table).toEqual([expect.objectContaining({ id: RECEPTION_WORKSPACE_ID, name: 'reception-workspace', path: dir })]);
       // 零消息依赖：职位就绪即铸造 + 登记（与通道启停解耦）
-      const reg = regs.find((r) => r.workspaceId === 'ws-hb');
+      const reg = regs.find((r) => r.workspaceId === RECEPTION_WORKSPACE_ID);
       expect(reg).toBeDefined();
       expect(reg!.agentId).toBe('admin');
       expect(reg!.origin).toBe('agent:inbound-global');
-      expect(reg!.id).toBe(svc.status()[0]!.receptionConversationId);
-      adapter.onMessage!(MSG());
+      expect(reg!.id).toBe(h.svc().status()[0]!.receptionConversationId);
+      // 配置再变（热更）→ 登记表仍是那一条（在场不重登、不覆写）
+      setInbound(h.ctx);
+      expect(JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'workspaces.json'), 'utf8'))).toHaveLength(1);
+      h.adapter.onMessage!(MSG());
       await new Promise((r) => setTimeout(r, 120));
       // 进程内去重：消息投递不发 session.register（受理方零负担）
       regs.length = 0;
-      adapter.onMessage!(MSG({ msgId: 'm-2' }));
+      h.adapter.onMessage!(MSG({ msgId: 'm-2' }));
       await new Promise((r) => setTimeout(r, 120));
-      expect(regs.filter((r) => r.workspaceId === 'ws-hb').length).toBe(0);
-    } finally {
-      await f2.dispose();
-      await f1.dispose();
-    }
+      expect(regs.filter((r) => r.workspaceId === RECEPTION_WORKSPACE_ID).length).toBe(0);
+    } finally { await h.dispose(); }
+  });
+
+  it('在场条目不覆写：运营者已登记同 id（改名 / 改路径）→ 原样沿用，只物化其目录', async () => {
+    const regs: Array<Record<string, unknown>> = [];
+    const custom = path.join(ROOT, 'handbook-elsewhere');
+    fs.mkdirSync(path.join(ROOT, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'workspaces.json'), JSON.stringify([
+      { id: RECEPTION_WORKSPACE_ID, name: '前台手册', path: custom, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+    ]), 'utf8');
+    const h = bootWithRegs(regs);
+    await h.start();
+    try {
+      setInbound(h.ctx);
+      const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'workspaces.json'), 'utf8')) as Array<Record<string, unknown>>;
+      expect(table).toHaveLength(1);
+      expect(table[0]).toMatchObject({ id: RECEPTION_WORKSPACE_ID, name: '前台手册', path: custom, updatedAt: '2026-01-01T00:00:00.000Z' });
+      expect(fs.existsSync(custom)).toBe(true);
+      expect(fs.existsSync(receptionWorkspaceDir(ROOT))).toBe(false); // 不另造系统目录
+      expect(regs.find((r) => r.origin === 'agent:inbound-global')!.workspaceId).toBe(RECEPTION_WORKSPACE_ID);
+    } finally { await h.dispose(); }
   });
 });
 

@@ -1,7 +1,7 @@
 // ============================================================
 // e2e-row-lifecycle.test.ts —— 入向通道行在真宿主的装配与启动链
 //
-// 配置真实通道后，通道是否被装配进 runtimes、低权校验是否拦、热重载是否生效。
+// 配置真实通道后，通道是否被装配进 runtimes、判定 Agent 存在性校验是否拦、热重载是否生效。
 // 用 fake 适配器（不触网），凭据内联。数据根恒 sandbox/（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -59,7 +59,7 @@ const CHANNEL = {
 };
 
 describe('入向通道行：配置 → 启动链', () => {
-  it('低权合法的判定 Agent → 通道真实启动（适配器 started）', async () => {
+  it('判定 Agent 在场 → 通道真实启动（适配器 started）', async () => {
     writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['host-face-client'] } });
     const h = await boot();
     try {
@@ -73,11 +73,21 @@ describe('入向通道行：配置 → 启动链', () => {
     } finally { await h.dispose(); }
   });
 
-  it('判定 Agent 含工作类行 → 通道拒启（适配器从未启动）', async () => {
-    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['fs-tools'] } });
+  it('判定 Agent 含工作类行 → 通道照启（工具面由系统固化，与行集无关，cr-2169）', async () => {
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: { include: ['fs-tools', 'shell-tools'] } });
     const h = await boot();
     try {
       h.setInbound({ reception: RECEPTION, channels: [CHANNEL] });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(h.adapter.started).toBe(true);
+      expect(h.svc.status()).toHaveLength(1);
+    } finally { await h.dispose(); }
+  });
+
+  it('判定 Agent 不存在 → 通道拒启（适配器从未启动；fail-closed 不变）', async () => {
+    const h = await boot();
+    try {
+      h.setInbound({ reception: { agentId: 'ghost' }, channels: [CHANNEL] });
       await new Promise((r) => setTimeout(r, 80));
       expect(h.adapter.started).toBe(false);
       expect(h.svc.status()).toHaveLength(0);

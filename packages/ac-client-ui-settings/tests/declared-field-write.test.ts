@@ -56,11 +56,12 @@ describe('声明字段写入与落点对账门', () => {
       archive: 'archive', inbound: 'inbound', 'inbound-reception': 'inbound', remoteLink: 'remote',
       alerts: 'alerts', // 内部告警组
     });
-    // 入向通道节三分（cr-2168）：总开关 + 判定职位四键是声明键（共用件写）；通道清单是领域对象清单
-    // ——不进声明面，专属编辑器 ac-client-ui-inbound 经 config/set 整值写（同 searchProviders）
+    // 入向通道节三分（cr-2168 / cr-2169）：总开关 + 判定职位两键是声明键（共用件写；tools / workspace
+    // 由系统指定、不进声明面）；通道清单是领域对象清单——不进声明面，专属编辑器
+    // ac-client-ui-inbound 经 config/set 整值写（同 searchProviders）
     expect(catalog.find((g) => g.id === 'inbound')!.fields.map((f) => f.key)).toEqual(['settings.inbound.enabled']);
     expect(catalog.find((g) => g.id === 'inbound-reception')!.fields.map((f) => f.key)).toEqual([
-      'inbound.reception.agentId', 'inbound.reception.tools', 'inbound.reception.workspace', 'inbound.reception.timezone',
+      'inbound.reception.agentId', 'inbound.reception.timezone',
     ]);
     expect(catalog.flatMap((g) => g.fields).map((f) => f.key)).not.toContain('inbound.channels');
     expect(read('packages/ac-client-ui-inbound/client/inboundApi.ts')).toContain("key: 'inbound.channels'");

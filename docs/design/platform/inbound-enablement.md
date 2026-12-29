@@ -1,7 +1,7 @@
 # 入向通道（inbound）启用手册
 
 > 性质：运营者操作手册——把 QQ 等外部 IM 接进 AgentChat 的启用步骤与排障。
-> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约；cr-1709 2026-12-11 §5 增交互转发排障两行；cr-1796 2026-12-16 §5 增被动序号撞键排障行；cr-1900 2026-12-20 判定职位上提全局块 `inbound.reception`（§2 配置示例 / §3 键表 / §5 排障 / §7 / §9.2——通道级 `receptionAgentId` 等四键与 `userIsolation` 退役，升级步骤见 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8）；cr-1902 2026-12-20 §3.1 增 `model` 字段（模板级模型选择——订阅额度耗尽时按模板切按量连接，不动目标 Agent 的模型）；cr-1906 2026-12-21 修首 run 装配时序（模板 `model` 自**首个 run** 起生效——此前首轮回落 Agent 模型）
+> 状态：现行 · cr-1411 2026-11-29（P1~P4 落地后补写；设计正文见 inbound-channel-plan.md）；cr-1499 2026-12-01 增 §3.1 路由模板完整派活契约；cr-1709 2026-12-11 §5 增交互转发排障两行；cr-1796 2026-12-16 §5 增被动序号撞键排障行；cr-1900 2026-12-20 判定职位上提全局块 `inbound.reception`（§2 配置示例 / §3 键表 / §5 排障 / §7 / §9.2——通道级 `receptionAgentId` 等四键与 `userIsolation` 退役，升级步骤见 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8）；cr-1902 2026-12-20 §3.1 增 `model` 字段（模板级模型选择——订阅额度耗尽时按模板切按量连接，不动目标 Agent 的模型）；cr-1906 2026-12-21 修首 run 装配时序（模板 `model` 自**首个 run** 起生效——此前首轮回落 Agent 模型）；cr-2169 2026-12-29 判定工具面 / 判定工作区改系统指定（§1 前置 / §3 键表 / §5 排障 / §7——`reception.tools` / `workspace` 两键退役，判定 Agent 行集不设限）
 > 读者：要给自己/团队接外部 IM 的运营者；排查通道不工作的开发者。
 
 ## 1. 前置条件
@@ -9,7 +9,7 @@
 | 项 | 要求 |
 |---|---|
 | 通道行 | `host.yml` 含 `inbound` 与 `inbound-face`（出厂已有——catalog 投影里可见） |
-| 判定 Agent | 全局块 `inbound.reception.agentId` 指定（cr-1899：判定者是职位不是 Agent——一个职位一份），满足低权双判据之一：**① 低权 Agent**（行集只含 `host-face-client` 之类，不含 fs-tools/shell-tools/browser 等 17 类执行行）；**② 全局块配 `tools`**（前台能力面固化——判定会话工具面与 Agent 行集解耦，高权 Agent 如 admin 可入住，cr-1437）。块缺席 / Agent 不存在 / 校验不过 → **全部通道拒启** + 一条 error（fail-closed） |
+| 判定 Agent | 全局块 `inbound.reception.agentId` 指定（cr-1899：判定者是职位不是 Agent——一个职位一份）。须为**已存在**的 Agent——行集不设限（cr-2169：判定会话工具面由系统清单固化，与 Agent 行集无关；高权 Agent 如 admin 可入住）。块缺席 / Agent 不存在 → **全部通道拒启** + 一条 error（fail-closed）。判定工具面与挂靠工作区由系统指定（`DEFAULT_RECEPTION_TOOLS` / `<数据根>/reception-workspace` 自动登记），不提供配置 |
 | 凭据 | QQ 开放平台的 `appId` + `clientSecret` |
 
 ## 2. 配置（两条路，择一）
@@ -36,7 +36,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 ```json
 {
   "inbound": {
-    "reception": { "agentId": "admin", "tools": ["dispatch_task", "list_conversations", "send_reply", "notify", "load_skill"], "workspace": "ws-reception" },
+    "reception": { "agentId": "admin" },
     "channels": [{
       "id": "qq",
       "adapter": "qqbot",
@@ -57,15 +57,16 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 
 ### 图形面（推荐，cr-2168）
 
-设置 → 入向通道：通道清单按表单增删改——基础（id / 适配器 / 启用）、入口（白名单 / 凭据引用 / 可选工作区）、出口（缺省 / 无出口 / 转送）、派活路由（允许目标 / 档位上限）、行为参数（超时 / 合并 / 终稿模式 / 记账与看护）；表单未覆盖的键（路由模板 / 默认派活目标 / 看护阈值 / 内联凭据 / 第三方适配器自定义键）在「高级」以 JSON 对象编辑，保存时与表单合并、不丢手写键。每条通道显示运行态与**未启原因**（已停用 / 判定职位不可用 / 总开关关 / 适配器未知 / 凭据不可用），解析诊断列在清单上方。判定职位（判定 Agent / 工具面 / 工作区 / 时区）与总开关在同一节下方按字段编辑。下文键表仍是各键的事实源。
+设置 → 入向通道：通道清单按表单增删改——基础（id / 适配器 / 启用）、入口（白名单 / 凭据引用 / 可选工作区）、出口（缺省 / 无出口 / 转送）、派活路由（允许目标 / 档位上限）、行为参数（超时 / 合并 / 终稿模式 / 记账与看护）；表单未覆盖的键（路由模板 / 默认派活目标 / 看护阈值 / 内联凭据 / 第三方适配器自定义键）在「高级」以 JSON 对象编辑，保存时与表单合并、不丢手写键。每条通道显示运行态与**未启原因**（已停用 / 判定职位不可用 / 总开关关 / 适配器未知 / 凭据不可用），解析诊断列在清单上方。判定职位（判定 Agent / 读面时区）与总开关在同一节下方按字段编辑；判定工具面与判定工作区由系统指定、不提供配置（cr-2169）。下文键表仍是各键的事实源。
 
 ## 3. 关键配置项
 
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `allowFrom` | `[]` | 白名单，**空 = 全拒**（fail-closed）。填 openid 或昵称 |
-| `reception`（全局块） | 必填 `agentId` | 判定职位（cr-1899：一个职位一份，所有通道共用）：`agentId` 判定 Agent——热切换重校验 + 重登记（`session.register` rebind 刷新注册表；判定会话 uuid 不变）；**配合 `tools` 时可为高权 Agent**（如 admin）——判据② 豁免行集要求（见下行）；`workspace` 判定会话挂靠工作区（手册 skill 跟工作区走，cr-1451）；`timezone` 判定读面时区（缺省沿 settings.timers.timezone，cr-1454）。通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 已退役——配了启动有 warn 列键、值被忽略 |
-| `reception.tools` | 缺省 12 项 | 判定会话工具面固化（cr-1437 前台能力面）：缺省 `DEFAULT_RECEPTION_TOOLS` 12 项（`service.ts` `DEFAULT_RECEPTION_TOOLS`）——路由/回执 4（`dispatch_task` `list_conversations` `send_reply` `notify`）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `probe_path`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）+ 归档整理轮提交面 1（`session_digest`，cr-1914；守卫仍在 `ac-shell-rows/src/archive.ts`——非整理轮调用返回 `ok:false` 无副作用）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）。清单含工作类工具 = 豁免失效 |
+| `reception`（全局块） | 必填 `agentId` | 判定职位（cr-1899：一个职位一份，所有通道共用）：`agentId` 判定 Agent——热切换重校验 + 重登记（`session.register` rebind 刷新注册表；判定会话 uuid 不变）；`timezone` 判定读面时区（缺省沿 settings.timers.timezone，cr-1454）。`tools` / `workspace` 已退役（cr-2169：工具面与工作区由系统指定，见下两行）——配了启动有 warn 列键、值被忽略；通道级 `receptionAgentId` / `receptionTools` / `receptionWorkspace` / `timezone` / `userIsolation` 同样已退役 |
+| 判定工具面（系统指定，不可配置） | `DEFAULT_RECEPTION_TOOLS` 12 项 | **无配置键**（cr-2169；原 `reception.tools` 退役）：判定会话工具面固化（cr-1437 前台能力面）——`ac-inbound-row/src/config.ts` `DEFAULT_RECEPTION_TOOLS` 12 项：路由/回执 3（`dispatch_task` `list_conversations` `send_reply`；notify 不在清单）+ 技能 `load_skill`（cr-1451）+ 读面 4（`read_conversation` `search_history` `dispatch_status` `probe_path`，cr-1453）+ 记忆 2（`memory_write` `memory_grep`，cr-1453）+ 归档整理轮提交面 1（`session_digest`，cr-1914；守卫仍在 `ac-shell-rows/src/archive.ts`——非整理轮调用返回 `ok:false` 无副作用）+ 告警闭卷口 1（`resolve_alert`）。经首投信封固化到会话快照——判定会话工具面恒为此清单，与判定 Agent 行集无关（高权 Agent 入住即受限形态）；清单不含任何执行面工具是安全不变量（单测守门）。要改 = 改常量并重启宿主，下一条入站消息带 `toolsOverride: true` 重写快照 |
+| 判定工作区（系统指定，不可配置） | `<数据根>/reception-workspace` | **无配置键**（cr-2169；原 `reception.workspace` 退役）：判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走）——登记表固定 id `ws-reception-workspace`，职位就绪时自动物化目录 + 补 `meta/workspaces.json` 条目（在场条目不覆写——运营者可改其 name / path）。手册放其 `skills/`；同时是判定会话的沙箱允许根。登记失败 → warn + 本次不挂靠（通道照常） |
 | 数据位置 | — | 判定会话**全局一条**（cr-1899），uuid 住 `meta/inbound-reception.json`（`{ "reception": "<uuid>" }`）；真身恒在 `workspace/home/reception/`（sessions/ = 前台处理账；delegations/ = 通道通信账：入向消息+出向回执同卷，cr-1438 双端账本）——与判定 Agent 无关，换判定者历史随会话走；通道启停不碰它 |
 | `receptionTimeoutMs` | 120000 | 判定 run 超时 |
 | `pendingTimeoutMs` | 1800000 | 分派任务过期（超时后用户需重新发指令） |
@@ -76,7 +77,7 @@ $env:QQBOT_CLIENT_SECRET="你的 clientSecret"
 | `mergeWindowMs` | 1200 | 同用户连发合并投递窗口（cr-1455；cr-1456 落盘恢复） |
 | `mergeMax` | 5 | 单次合并投递消息数上限（cr-1455） |
 | `digestMode` | `always` | 终稿回程模式（cr-1491）：`always` = worker 收束恒投判定会话【结束通知】（不携终稿全文），判定者 `read_conversation` 自读分流（≤600 字原样转发 / 长文摘要 ≤300 字 + 全文指引）`send_reply` 回用户；`explicit` = 仅 `dispatch_task{digest:true}` 触发（cr-1450 旧语义，通知携终稿全文）；`off` = 终稿直发、无通知层（cr-1520 起分派信封是事件信封——worker 终稿不再回执唤醒判定者，回程一律归本行 run/settled 订阅面）。两级超时兜底（一级 10min 投异常分析通知、二级落 undelivered 等被动窗补发） |
-| `receptionWorkspace` | — | **已退役**（cr-1899 上提为 `reception.workspace`）：判定会话挂靠工作区（cr-1451：手册 skill 跟工作区走） |
+| `receptionWorkspace` | — | **已退役**（cr-1899 上提为 `reception.workspace`；cr-2169 全局块键亦退役——工作区由系统指定，见上表「判定工作区」行） |
 | `route.maxApprovalTier` | `allow-sandbox` | 目标会话档位上限（超档拒分派；非法档位名 fail-closed） |
 | `route.templates.<id>` | `{}` | 路由模板 = **完整派活契约**（cr-1499）：approval / workspace / agent / digest / outputLimit / model（cr-1902），见 §3.1 |
 
@@ -201,10 +202,10 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 | 现象 | 原因 | 处置 |
 |---|---|---|
-| 日志 `判定职位不可用——全部通道拒启：判定 Agent ... 含工作类工具行`（cr-1899 前为 `通道 qq 拒启：...` 每通道一条） | 判定 Agent 不够低权 | 二选一：从其 `agent.patch.yml` 移除 fs-tools/shell-tools 等执行行；**或全局块配 `reception.tools: ["dispatch_task","list_conversations","send_reply","notify"]`**（前台能力面固化豁免——admin 等高权 Agent 即可入住，cr-1437） |
+| 日志 `判定职位不可用——全部通道拒启：判定 Agent 不存在或配置缺席：...`（cr-1899 前为 `通道 qq 拒启：...` 每通道一条） | 判定 Agent id 写错 / Agent 已删 | 改全局块 `reception.agentId` 为存在的 Agent——行集不设限（cr-2169：工具面由系统固化，admin 等高权 Agent 可入住；cr-2169 前的「含工作类工具行」拒因已随 `tools` 键退役） |
 | 日志 `判定职位不可用——全部通道拒启：全局块 inbound.reception 缺席` | 升级到 cr-1899 后未迁移配置（通道级 `receptionAgentId` 不再读） | 按 [reception-global-session-plan.md](reception-global-session-plan.md) §2.8：`receptionAgentId` → `inbound.reception.agentId`，顺手删 `userIsolation`；存量两条判定会话先修剪到一条（loader 恰一条自动采用，多条 warn + 铸新）。补上块后 `config/changed` 热启，无需重启 |
 | 日志 `通道 qq 的退役键被忽略：receptionAgentId, userIsolation` | 通道配置残留退役键（值被忽略，运行取全局块） | 删掉即可（不影响运行；告警是防「配了以为生效」） |
-| 日志 `判定职位热更新被拒（保留判定者 ...）` | 热切换的目标 Agent 校验不过 | 通道照常运行（旧判定者）；修正目标 Agent 行集或全局块 `tools` 后再切 |
+| 日志 `判定职位热更新被拒（保留判定者 ...）` | 热切换的目标 Agent 不存在 | 通道照常运行（旧判定者）；修正目标 Agent id 后再切 |
 | 日志 `凭据不可用` | `credentialsRef`/`credentials` 都没命中 | 检查环境变量名与前缀 |
 | 消息无任何反应 | `allowFrom` 不含你的 openid | 加进去（日志有「非白名单丢弃」） |
 | 有回复但内容不对 | 判定 Agent 误判落点 | 看它的 run 轨迹；可在 `route.templates` 收紧 |
@@ -226,7 +227,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 ## 7. 判定者能力面（cr-1453）
 
-判定者（reception）是**路由角色**，不是执行角色。能力面按「读面优先、写面最小、执行面不给」裁剪；清单落在全局块 `inbound.reception.tools`（cr-1899 前住通道配置 `receptionTools`；缺省 `DEFAULT_RECEPTION_TOOLS`），经首投信封 `meta.tools` 固化到会话快照（`reception/sessions/<uuid>/session.json`）。
+判定者（reception）是**路由角色**，不是执行角色。能力面按「读面优先、写面最小、执行面不给」裁剪；清单 = 系统常量 `DEFAULT_RECEPTION_TOOLS`（`ac-inbound-row/src/config.ts`；cr-2169 前可经全局块 `inbound.reception.tools` 配置，cr-1899 前住通道配置 `receptionTools`），经首投信封 `meta.tools` 固化到会话快照（`reception/sessions/<uuid>/session.json`）。
 
 
 ### 7.1 读面（给）
@@ -238,7 +239,7 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 | `search_history` | 宿主能力面 | 跨会话正则检索（mtime 新→旧，候选上限 60） |
 | `dispatch_status` | 宿主能力面 | 分派/任务状态：`verdict` = running/stalled/done/failed/not_started/settled_unrecorded/expired |
 | `probe_path` | 宿主能力面 | 路径存在性侦察（限定已登记工作区，不做全盘探测） |
-| `load_skill` | 壳侧行 | 加载工作区手册（`reception.workspace` 的 `skills/`；cr-1899 前为通道级 `receptionWorkspace`） |
+| `load_skill` | 壳侧行 | 加载工作区手册（系统判定工作区 `<数据根>/reception-workspace` 的 `skills/`，cr-2169；此前由 `reception.workspace` 配置） |
 | `memory_grep` | 壳侧行 | 检索判定者自己的记忆时间线 |
 
 ### 7.1.1 归档整理轮提交面（cr-1914）
@@ -260,9 +261,11 @@ node --experimental-strip-types scripts/inbound-smoke.mjs
 
 ### 7.4 怎么改
 
-1. 改全局块 `inbound.reception.tools`（数组，列工具名或行 id；cr-1899 前为通道级 `receptionTools`）。
-2. 下一条入站消息到达时，宿主带 `meta.toolsOverride: true` 重写会话快照——**无需手清快照、无需重启**。
-3. `workspaceMenu` 收窄 dispatch_task 可选工作区（通道级入口属性）；`reception.workspace` 定判定会话挂靠工作区（手册 skill 随它走）。
+能力面与工作区由系统指定（cr-2169），**不提供配置**：
+
+1. 改清单 = 改 `ac-inbound-row/src/config.ts` `DEFAULT_RECEPTION_TOOLS`（工具名；不得加入执行面工具——不变量有单测守门）并重启宿主。
+2. 下一条入站消息到达时，宿主带 `meta.toolsOverride: true` 重写会话快照——**无需手清快照**。
+3. 手册放 `<数据根>/reception-workspace/skills/`（登记表固定 id `ws-reception-workspace`，职位就绪时自动物化 + 登记；运营者可改其 name / path，系统不覆写）。`workspaceMenu` 收窄 dispatch_task 可选工作区（通道级入口属性）不受影响。
 
 ### 7.5 已知边界
 

@@ -63,6 +63,10 @@ describe('席位贡献与写面对账', () => {
     expect(svc).toContain('const DEFAULT_MERGE_MAX = 5');
     // 声明缺省 / 表单 placeholder 单源：通道级行为参数缺省住 config.ts CHANNEL_DEFAULTS
     expect(cfg).toContain('export const CHANNEL_DEFAULTS');
-    expect(read('../../ac-inbound-row/src/global-config.ts')).toContain("default: DEFAULT_RECEPTION_TOOLS");
+    // 判定工具面 / 判定工作区由系统指定（cr-2169）：不进声明面，常量住 config.ts
+    const decl = read('../../ac-inbound-row/src/global-config.ts');
+    expect(decl).not.toContain('inbound.reception.tools');
+    expect(decl).not.toContain('inbound.reception.workspace');
+    expect(cfg).toContain('export const RECEPTION_WORKSPACE_ID');
   });
 });

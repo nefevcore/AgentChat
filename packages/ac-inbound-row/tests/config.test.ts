@@ -21,11 +21,16 @@ describe('parseInboundConfig · 全局判定职位块', () => {
     expect(parseInboundConfig({ reception: ['x'] }).diagnostics.join('\n')).toContain('非对象');
   });
 
-  it('完整块：agentId 必填；tools / workspace / timezone 可选（空数组视同未配）；未知键进诊断', () => {
-    const full = parseInboundConfig({ reception: { agentId: 'admin', tools: ['dispatch_task', 42, '', 'list_conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo', toolz: 1 } });
-    expect(full.reception).toEqual({ agentId: 'admin', tools: ['dispatch_task', 'list_conversations'], workspace: 'ws-hb', timezone: 'Asia/Tokyo' });
-    expect(full.diagnostics).toEqual(['全局块 inbound.reception 含未知键 toolz（已忽略）']);
-    expect(parseInboundConfig({ reception: { agentId: 'admin', tools: [] } }).reception).toEqual({ agentId: 'admin' });
+  it('块键：agentId 必填；timezone 可选；tools / workspace 已退役（在场即诊断、值被忽略，cr-2169）；未知键进诊断', () => {
+    const full = parseInboundConfig({ reception: { agentId: 'admin', tools: ['dispatch_task'], workspace: 'ws-hb', timezone: 'Asia/Tokyo', toolz: 1 } });
+    expect(full.reception).toEqual({ agentId: 'admin', timezone: 'Asia/Tokyo' });
+    expect(full.diagnostics).toEqual([
+      '全局块 inbound.reception.tools 已退役——判定工具面由系统指定（DEFAULT_RECEPTION_TOOLS），值被忽略',
+      '全局块 inbound.reception.workspace 已退役——判定工作区由系统指定（<数据根>/reception-workspace，手册放其 skills/），值被忽略',
+      '全局块 inbound.reception 含未知键 toolz（已忽略）',
+    ]);
+    expect(parseInboundConfig({ reception: { agentId: 'admin' } }).reception).toEqual({ agentId: 'admin' });
+    expect(parseInboundConfig({ reception: { agentId: 'admin' } }).diagnostics).toEqual([]);
   });
 
   it('通道级废弃键在场 → 诊断列键（不静默）、值被忽略、通道照常解析', () => {

@@ -1,16 +1,17 @@
 // ============================================================
 // config.ts —— inbound 配置面：全局判定职位块 + 通道清单
 //
-// 行 config = 全局 reception 块（判定者 / 工具面 / 工作区 / 时区——一个职位
-// 一份）+ 通道定义（入口属性）与默认值；全局开关 settings.inbound.enabled；
+// 行 config = 全局 reception 块（判定者 / 时区——一个职位一份；工具面与工作区由系统
+// 指定，cr-2169）+ 通道定义（入口属性）与默认值；全局开关 settings.inbound.enabled；
 // 凭据一律走凭据服务（credentialsRef），不落明文（目前只支持 env: 形态）。
 // 非法通道 fail-soft 跳过（单通道坏不拖全行）——与 fs-source 同口径；全局块
 // 缺席 / agentId 非法 → reception undefined（行侧全部通道拒启，fail-closed）。
-// 通道级不生效键（判定者 / 工具面 / 工作区 / 时区 / userIsolation）解析期列诊断
-// ——调用方告警，不静默（防「配了以为生效」）。
-// 本模块是纯数据 / 纯库：global-config.ts（构建期 gen 链 import）引 DEFAULT_RECEPTION_TOOLS
-// 作声明缺省；inbound/channels RPC 引 CHANNEL_DEFAULTS 作表单 placeholder 单源（cr-2168）。
+// 不生效键（通道级判定者 / 工具面 / 工作区 / 时区 / userIsolation；全局块 tools / workspace）
+// 解析期列诊断——调用方告警，不静默（防「配了以为生效」）。
+// 本模块是纯数据 / 纯库：inbound/channels RPC 引 CHANNEL_DEFAULTS 作表单 placeholder 单源
+// （cr-2168）；系统指定的职位常量 DEFAULT_RECEPTION_TOOLS / RECEPTION_WORKSPACE_ID 住此。
 // ============================================================
+import * as path from 'node:path';
 import { normalizeCustody, type CustodyConfig } from './custody.ts';
 import { SYSTEM_ADAPTER_ID, SYSTEM_SENDER_ID } from './system-adapter.ts';
 
@@ -124,24 +125,12 @@ function parseTemplate(t: Record<string, unknown>): RouteTemplate {
 /**
  * 全局判定职位块（判定者是职位不是 Agent——一个职位一份；通道只带入口属性）。
  * 通道级同名字段（receptionAgentId / receptionTools / receptionWorkspace / timezone）
- * 一律解析期进诊断、值被忽略。
+ * 与全局块 tools / workspace 一律解析期进诊断、值被忽略（工具面与工作区由系统指定，
+ * cr-2169）。
  */
 export interface ReceptionConfig {
-  /** 判定 Agent id（可热切换——重校验通过即重登记） */
+  /** 判定 Agent id（可热切换——存在性校验通过即重登记） */
   agentId: string;
-  /**
-   * 判定会话工具面（缺省前台工具族，含 session_digest）：经首投
-   * 信封 meta.tools 固化会话快照——判定会话的工具面恒为此清单，与入住
-   * Agent 行集无关（effectiveConfigOf 合成覆写）。低权判据：配置在场
-   * 且清单不含工作类工具 → 判定 Agent 行集低权要求豁免。
-   */
-  tools?: string[];
-  /**
-   * 判定会话挂靠工作区：手册 skill 放该工作区约定目录（skills/ 或
-   * .claude/skills/）——skill 跟工作区走，与入住 Agent 无关：换判定 Agent 不丢手册；
-   * 同时该工作区也约束判定会话的沙箱允许根。
-   */
-  workspace?: string;
   /**
    * 时区：判定读面时间戳的格式化时区。缺省沿用
    * settings〔timers〕.timezone（与 ac-datetime / timer 同词源），
@@ -237,20 +226,27 @@ export interface InboundConfig {
 /** 通道级不生效键（判定者属性在全局块）——在场即列诊断、值被忽略 */
 const RETIRED_CHANNEL_KEYS = ['receptionAgentId', 'receptionTools', 'receptionWorkspace', 'timezone', 'userIsolation'] as const;
 /** 全局块已知键（未列出的键进诊断——拼写错误不静默） */
-const RECEPTION_KEYS = new Set(['agentId', 'tools', 'workspace', 'timezone']);
+const RECEPTION_KEYS = new Set(['agentId', 'timezone']);
+/** 全局块退役键（cr-2169：工具面 / 工作区改系统指定）——在场即列诊断、值被忽略 */
+const RETIRED_RECEPTION_HINT: Record<string, string> = {
+  tools: '全局块 inbound.reception.tools 已退役——判定工具面由系统指定（DEFAULT_RECEPTION_TOOLS），值被忽略',
+  workspace: '全局块 inbound.reception.workspace 已退役——判定工作区由系统指定（<数据根>/reception-workspace，手册放其 skills/），值被忽略',
+};
 
 /**
- * 前台判定会话缺省工具面（能力面固化——判定会话的工具面由本清单决定，与入住者
- * Agent 行集无关）：dispatch_task/list_conversations/send_reply——「按什么分派/在飞
- * 什么/给用户回什么」。清单成员须同时过两面：菜单轴「有没有能力」、安全轴「不含
- * WORK_ROWS 工作类行」。
+ * 判定会话工具面——系统指定（cr-2169 起不可配置，原全局块 inbound.reception.tools 退役）。
+ * 能力面固化：判定会话的工具面由本清单决定，与入住者 Agent 行集无关（高权 Agent 入住
+ * 即受限形态）。安全不变量：清单不含任何执行面工具（fs / shell / browser / 子代理等）——
+ * IM 消息是外部输入，判定者一旦具备执行面，注入攻击的成功面就从「消息投错会话」升级为
+ * 「代码执行」；需要执行的任务走 dispatch_task 交给 worker。
+ * dispatch_task/list_conversations/send_reply——「按什么分派/在飞什么/给用户回什么」。
  * load_skill：判定会话挂靠工作区后，工作区约定目录（skills/）的手册以技能目录
- * 注入——技能正文要经 load_skill 拉取，缺它则看得到卡片却打不开。只读加载器，不进
- * 低权判据。
+ * 注入——技能正文要经 load_skill 拉取，缺它则看得到卡片却打不开。只读加载器。
  * session_digest：判定会话同样会触发归档整理轮，缺它时归档轮只能手工替代；守卫语义
  * 不变（仅整理轮 meta 放行，见 ac-shell-rows/src/archive.ts）。
- * 住本模块（纯数据）：global-config.ts 声明 inbound.reception.tools 的缺省值引用它
- * ——构建期 gen 链 import 声明模块，被引模块不得带装载副作用（cr-2168）。
+ * resolve_alert：告警闭卷口（设计「告警必经判定」）——system 通道的信教判定者处置后登记
+ * 闭卷，缺它 = 教了调不了。notify 不在清单（判定账本 52:1、用例不可达）。
+ * 住本模块（纯数据）：service 首投 meta.tools 带它固化会话快照、faceHasTool 按它判「教了调得了」。
  */
 export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 路由/回执面（notify 不在缺省面——判定账本 52:1、用例不可达；实现保留给显式配置）
@@ -269,6 +265,18 @@ export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
   // 缺省面少了它 = 教了调不了
   'resolve_alert',
 ];
+
+/**
+ * 判定工作区——系统指定（cr-2169 起不可配置，原全局块 inbound.reception.workspace 退役）。
+ * 登记表 id 与落点都是常量：手册 skill 放 <数据根>/reception-workspace/skills/（skill 跟
+ * 工作区走，与入住 Agent 无关——换判定 Agent 不丢手册），同时该工作区是判定会话的沙箱
+ * 允许根。ensureReception 每次就绪时目录物化 + 登记表补条目（在场即沿用，不覆写）。
+ */
+export const RECEPTION_WORKSPACE_ID = 'ws-reception-workspace';
+export const RECEPTION_WORKSPACE_NAME = 'reception-workspace';
+export function receptionWorkspaceDir(dataRoot: string): string {
+  return path.join(dataRoot, 'reception-workspace');
+}
 
 /** 通道级行为参数缺省（解析兜底 + inbound/channels RPC 的表单 placeholder 单源，cr-2168） */
 export const CHANNEL_DEFAULTS = {
@@ -298,22 +306,16 @@ function parseReception(raw: unknown, diagnostics: string[]): ReceptionConfig | 
   }
   const r = raw as Record<string, unknown>;
   for (const k of Object.keys(r)) {
-    if (!RECEPTION_KEYS.has(k)) diagnostics.push('全局块 inbound.reception 含未知键 ' + k + '（已忽略）');
+    if (Object.hasOwn(RETIRED_RECEPTION_HINT, k)) diagnostics.push(RETIRED_RECEPTION_HINT[k]);
+    else if (!RECEPTION_KEYS.has(k)) diagnostics.push('全局块 inbound.reception 含未知键 ' + k + '（已忽略）');
   }
   const agentId = str(r.agentId);
   if (agentId === undefined) {
     diagnostics.push('全局块 inbound.reception.agentId 缺席或非法——判定职位不可用，全部通道拒启');
     return undefined;
   }
-  const tools = strList(r.tools);
-  const workspace = str(r.workspace);
   const timezone = str(r.timezone);
-  return {
-    agentId,
-    ...(tools !== undefined && tools.length > 0 ? { tools } : {}),
-    ...(workspace !== undefined ? { workspace } : {}),
-    ...(timezone !== undefined ? { timezone } : {}),
-  };
+  return { agentId, ...(timezone !== undefined ? { timezone } : {}) };
 }
 
 /** 解析 config 原值 → 规范配置（非法通道跳过） */
@@ -332,7 +334,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
     // 不生效键在场即告警并列键——值被忽略，判定者属性一律取全局块
     const retired = RETIRED_CHANNEL_KEYS.filter((k) => c[k] !== undefined);
     if (retired.length > 0) {
-      diagnostics.push('通道 ' + id + ' 的退役键被忽略：' + retired.join(', ') + '（判定者 / 工具面 / 工作区 / 时区请配置在全局块 inbound.reception；userIsolation 无替代配置，删掉即可）');
+      diagnostics.push('通道 ' + id + ' 的退役键被忽略：' + retired.join(', ') + '（判定者 / 时区请配置在全局块 inbound.reception；工具面 / 工作区由系统指定；userIsolation 无替代配置，删掉即可）');
     }
     // 白名单 fail-closed（空 = 全拒）。system 通道入口封闭——只有宿主内部源会从它进来，
     // allowFrom 缺席即取 ['system']（运营者不必写咒语；显式配置则以配置为准）

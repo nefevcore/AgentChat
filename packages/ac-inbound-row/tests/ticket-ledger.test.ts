@@ -21,7 +21,7 @@ import { RUN_FINISH_WORDS as LEDGER_RUN_FINISH_WORDS } from 'ac-ledger-core';
 import type { ChannelAdapter, InboundMessage } from 'ac-inbound-core';
 import { InboundService, type PostOfficeLike } from '../src/service.ts';
 import { DEFAULT_CUSTODY, normalizeCustody, type CustodyBucket } from '../src/custody.ts';
-import { parseInboundConfig } from '../src/config.ts';
+import { parseInboundConfig, RECEPTION_WORKSPACE_ID } from '../src/config.ts';
 import { createWebuiAdapter } from '../src/webui-adapter.ts';
 
 // 落盘写面用例要替换 fs.renameSync：node:fs 命名空间是 ESM 非 configurable（vi.spyOn 不可用），
@@ -573,7 +573,7 @@ describe('任务账 B1：inbound/tickets RPC（§9）', () => {
       const reg = h.regs.find((x) => x.id === r.reception[0]!.conversationId);
       expect(reg).toMatchObject({ agentId: 'admin', origin: 'agent:inbound-global', participants: ['admin'], rebind: true });
       expect(reg).not.toHaveProperty('channel'); // 判定会话不属于任何入口
-      expect(reg).not.toHaveProperty('workspaceId'); // 未配 workspace 也入册（WebUI 前台树经 singles/get 打开）
+      expect(reg).toHaveProperty('workspaceId', RECEPTION_WORKSPACE_ID); // 挂靠系统判定工作区（cr-2169）；WebUI 前台树经 singles/get 打开
       // 三个来源（u1 / u2 / 运营者）的配对条目都落同一判定会话
       expect(h.svc.pairingOf('qqb-m-iso')!.conversationId).toBe(r.reception[0]!.conversationId);
       expect(h.svc.pairingOf('qqb-m-iso-2')!.conversationId).toBe(r.reception[0]!.conversationId);

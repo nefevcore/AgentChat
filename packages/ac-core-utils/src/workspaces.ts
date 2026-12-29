@@ -113,6 +113,30 @@ export function registerWorkspace(dataRoot: string, wsPath: string, name?: strin
   return item;
 }
 
+/**
+ * 系统工作区登记保障（固定 id，cr-2169）：在场即返回现条目——不覆写运营者改过的
+ * name / path；缺席则按给定 id / name / path 登记（目录物化归调用方）。与
+ * registerWorkspace（随机 id、用户建区）区分：系统职位的工作区要跨实例可寻址。
+ * 写回走宽松读（readWorkspaceDocs）：保障是系统自动触发的，历史条目缺 path / name
+ * 也原样保留——不得借正典 read 的过滤丢运营者条目；损坏 / 非数组留档防线与正典同。
+ */
+export function ensureWorkspace(dataRoot: string, spec: { id: string; name: string; path: string }): WorkspaceRegistration {
+  const docs = readWorkspaceDocs(dataRoot);
+  const existing = docs.find((w) => w.id === spec.id);
+  if (existing !== undefined) return existing;
+  const file = readFileOf(dataRoot);
+  try {
+    if (!Array.isArray(JSON.parse(fs.readFileSync(file, 'utf-8')))) archiveCorrupt(file);
+  } catch (err) {
+    if (err instanceof SyntaxError) archiveCorrupt(file); // 在场但不可解析；缺席（ENOENT）= 合法空态
+  }
+  const now = new Date().toISOString();
+  const item: WorkspaceRegistration = { ...spec, createdAt: now, updatedAt: now };
+  docs.push(item);
+  write(dataRoot, docs);
+  return item;
+}
+
 /** 单元对象守卫（非对象 → 忽略） */
 function unitRecordOf(v: unknown): Record<string, unknown> | undefined {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
