@@ -6,6 +6,16 @@ All notable changes to AgentChat are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+### 0.9.0 批次摘要（0.8.16 之后，cr-1980..cr-2202）
+- **移动端远程链路**：R1 版本化 ShellBridge 契约与事件化壳桥（cr-2146）· R2 HTTPS 清单 + 应用内 Range 续传下载 + sha256 校验安装（cr-2147）· R4 通知原生直通（cr-2148）· R8 多宿主注册表 + 原生宿主切换（cr-2154/2157）· R5 ac-wire-mux 分层与 MuxServer 逻辑流（cr-2152/2158）· R6 分片/Range/流式/取消与上传进度（cr-2153/2159）· R7 FollowGuard 不变量与 resync（cr-2151）· R9 原生按宿主状态与前端消费面（cr-2155/2160）· S1 设备审计/30 天不活跃/登录提醒/只读会话模式（cr-2150/2156/2161）· 真机 16KB ELF 对齐修复（cr-2190）与真机验证轮实录（cr-2191）。
+- **移动端「面」**：F1 壳侧按端过滤 wire 行（cr-2195）· F2 面判定单源 + 降级行面感知 + 「更多」面开关（cr-2201）· 任务 dock 展开态返回键（cr-2192）· 窄屏 Agent 列表重进空白页修复（cr-2199）。
+- **用户日程域**：P0/P1 数据面 + 调度门 + 通知攒批 + WebUI 月历/日视图（cr-2142/2144/2165/2166/2167）。
+- **入向/记忆/平台**：QQ 通道图片能力（cr-2145）· 入向通道设置面与判定职位收敛（cr-2168/2169）· 记忆 v3 四型选型 + 问题链 + dream（cr-2172）· 内部告警通道（cr-1984/2015）· 前缀快照/压缩步级出清（cr-2006/2041）· 宿主级连接并发仲裁（cr-2009）。
+- **对话与 WebUI**：会话搜索增强——扩展/清空钮 + 居中弹层全文搜索（cr-2200）· 正文图片点击预览 + 弹层查看器（cr-2171）· 正文裸相对图片重写（cr-2170）· IM 视图 ask 作答透传（cr-2194）· 注入卡/链栏/步骤懒加载修复（cr-2176/2184/2186/2188）· 声明式延迟面（cr-2182/2183）· 系统提示去重与 SDK 投影签名折叠（cr-2180/2181）· fs-tools 图片指引与 ENV_WORKDIR 环境变量路径收敛（cr-2196/2197/2198）。
+- **测试与发版卫生**：boot.test 沙箱数据根按进程隔离 + 宿主锚 env 渗漏防线（cr-2202）。
+
 ### Added（自主压缩：session_digest 开放非整理轮——恒可见进基线面 + 两形态同一入口 + 四闸，cr-1982）
 - 问题：压缩节奏只归收束点阈值触发（cr-1858），Agent 自己判断「阶段收口 / 大任务前该压了」时没有入口——载体 `session_digest` 的 discover 与守卫同源读 `deliverable.via`，非整理轮调用只会被拒（「仅在归档整理轮可用」）。裁决（发起方 2026-12-24）：恒可见进基线面；最小上下文闸 = 活跃估算 ≤ 2×keepBudget；不注入用量信号；任务 / 子 Agent / 判定会话同开；reason 词 `self-summary`；验证点 ⑥ 必做。
 - 设计：discover 去 via 门（只留 toolMode 判据——run 事实不进 tools 数组，整理轮里它在基线 → `splitDeferredFace` 不拆、零额外前缀失效）；execute 两形态同一入口：text 护栏（空 / 超长）两形态同源 → via 命中 = 整理轮 `submit`（现状零变化）/ 未命中 = 自主形态——`archive.compactNow(uuid, runId, text)`：四闸（归档编排在途 / 10 分钟冷却〔与收束点触发同一 `lastCompactionAt` 锚，常量并源 `COMPACTION_COOLDOWN_MS`〕/ 活跃估算 ≤ 2×keepBudget / text 护栏）→ 登记 pending → `archiveAndRebuild` 同一边界写入路径（compaction 事件 + archive-summary 行 + 回收判定）→ `completedOf`（outcome `self-summary`：冷却锚 + 广播，滞回窗按新代计）→ 返普通回执**不带 submit 键**（无契约 run 带键 = 提交即收束）——run 继续跑完，run-end 不落 submission，`staleDigestOf` 不回捞。回执带出清行数与前后估算，文案点明「本轮剩余步全量 / 下一轮起只剩总结 + 最近消息 + 本 run 轨迹 / 出清不可回读、压前落盘」。
