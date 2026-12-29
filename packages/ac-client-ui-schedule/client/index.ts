@@ -2,8 +2,9 @@
 // ac-client-ui-schedule/client/index.ts —— schedule 域前端行 client 半边
 //
 // 贡献面：aux-sidebar 选区（id 'schedule'）：用户日程月历（Outlook 式第二入口
-// ——只读：已记事项落格 + 此刻门禁效果 + 本月事项清单）；写口仍是 schedule
-// 工具（Agent 代劳）。active = 显式选区；rail 恒可见。
+// ——只读：格 = 日号 + 黄历标签 + 事项标识点，点格下钻日视图〔全天段 + 24 小时
+// 时间轴 + 当日事项〕+ 此刻门禁效果）；写口仍是 schedule 工具（Agent 代劳）。
+// active = 显式选区；rail 恒可见。
 // ============================================================
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent } from 'vue';
@@ -27,7 +28,7 @@ export const scheduleClientPlugin = clientPlugin({
             id: 'schedule',
             order: 32, // rail 序：全局配置组——定时任务(30)之后：用户日程（月历）
             keepAlive: true, // 选区常驻（切回不重建；激活时重读快照——SchedulePanelHost）
-            comfyWidth: 420, // 7 列月历 + 事项行：格 ~56px 可容日号 + 两枚事项 chip
+            comfyWidth: 420, // 7 列月历（格 = 日号 + 农历标签 + 标识点）+ 日视图时间轴 + 事项行
             active: () => {
               try { return useUiStore().auxPanel === 'schedule'; } catch { return false; }
             },

@@ -1849,6 +1849,9 @@ importers:
       ac-schedule-core:
         specifier: workspace:*
         version: link:../ac-schedule-core
+      chinese-lunar:
+        specifier: ^0.1.4
+        version: 0.1.4
       vue:
         specifier: ^3.4.0
         version: 3.5.41(typescript@5.9.3)

@@ -3,9 +3,10 @@
 //
 // 日历格 = 周一起始的 6×7（42 格，与 kit DatePicker 同口径）；日键按浏览器本地
 // 时区（用户所在机器）——日程窗 fromMs / untilMs 是绝对时刻，跨 tz 事件照样
-// 落对格。零 vue 依赖——单测直验。
+// 落对格。每格附黄历（农历 / 节日 / 节气短标签，lunar.ts）。零 vue 依赖——单测直验。
 // ============================================================
 import type { ScheduleViewItem } from 'ac-schedule-core';
+import { almanacOf, type DayAlmanac } from './lunar.ts';
 
 export interface DayCell {
   /** 本地日键 YYYY-MM-DD */
@@ -13,12 +14,17 @@ export interface DayCell {
   day: number;
   inMonth: boolean;
   today: boolean;
+  /** 黄历短标签（1900 / 2100 之外 = null，格内不画） */
+  almanac: DayAlmanac | null;
   /** 本地日起止（epoch ms，两端含）——事件重叠判定用 */
   startMs: number;
   endMs: number;
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
+
+/** 星期名（按 Date#getDay 序：0 = 日）——月历周标题与日视图标题同源 */
+export const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'] as const;
 
 /** 本地日键 */
 export function dayKeyOf(ms: number): string {
@@ -46,6 +52,7 @@ export function monthCells(year: number, month: number, todayMs = Date.now()): D
       day: d.getDate(),
       inMonth: d.getMonth() === month,
       today: dayKeyOf(startMs) === todayKey,
+      almanac: almanacOf(d.getFullYear(), d.getMonth() + 1, d.getDate()),
       startMs,
       endMs: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - 1,
     });
@@ -58,8 +65,8 @@ function overlapping(events: ScheduleViewItem[], a: number, b: number): Schedule
   return events.filter((e) => e.fromMs <= b && e.untilMs >= a).sort((x, y) => x.fromMs - y.fromMs);
 }
 
-/** 落在某格的事件（多日事件逐格出现） */
-export function eventsOnDay(events: ScheduleViewItem[], cell: DayCell): ScheduleViewItem[] {
+/** 落在某日的事件（多日事件逐格出现；日视图传 dayRangeOf 的 range 同样可用） */
+export function eventsOnDay(events: ScheduleViewItem[], cell: Pick<DayCell, 'startMs' | 'endMs'>): ScheduleViewItem[] {
   return overlapping(events, cell.startMs, cell.endMs);
 }
 

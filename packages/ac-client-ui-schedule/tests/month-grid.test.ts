@@ -1,7 +1,7 @@
 // ============================================================
 // ac-client-ui-schedule/tests/month-grid.test.ts —— 月历网格纯函数：
-// 42 格周一起始 / 补位日 / 今天标记 / 事件落格（多日事件逐格）/ 月内事件 /
-// 月份平移跨年回绕
+// 42 格周一起始 / 补位日 / 今天标记 / 每格黄历 / 事件落格（多日事件逐格）/ 月内
+// 事件 / 月份平移跨年回绕
 // ============================================================
 import { describe, it, expect } from 'vitest';
 import type { ScheduleViewItem } from 'ac-schedule-core';
@@ -26,6 +26,17 @@ describe('monthCells', () => {
     expect(cells.find((c) => c.today)?.key).toBe('2026-12-29');
     expect(cells[1]!.endMs).toBe(endOf(2026, 11, 1));
     expect(cells[1]!.startMs).toBe(startOf(2026, 11, 1));
+  });
+
+  it('每格附黄历（lunar.ts 同口径）：初一 = 月名、节气 / 节日优先', () => {
+    const cells = monthCells(2026, 11, day(2026, 11, 29));
+    const byKey = Object.fromEntries(cells.map((c) => [c.key, c]));
+    expect(cells.every((c) => c.almanac !== null)).toBe(true);
+    expect(byKey['2026-12-09']!.almanac).toMatchObject({ label: '十一月', kind: 'month' });
+    expect(byKey['2026-12-22']!.almanac).toMatchObject({ label: '冬至', kind: 'term' });
+    expect(byKey['2026-12-25']!.almanac).toMatchObject({ label: '圣诞节', kind: 'festival' });
+    expect(byKey['2026-12-28']!.almanac).toMatchObject({ label: '二十', lunar: '十一月二十' });
+    expect(byKey['2026-12-29']!.almanac).toMatchObject({ label: '廿一', lunar: '十一月廿一' });
   });
 
   it('shiftMonth：跨年回绕', () => {
