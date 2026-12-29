@@ -133,13 +133,17 @@ watch(() => roster.activeAgentId.value, (newVal) => {
 /** 列表点击 = 明确的导航意图：① 覆盖层（运行矩阵/pair 只读视角）打开时强制选中
  *  （selectAgent 是 toggle，点"当前已选中"的 Agent 会反选成空 → App 的选中
  *  watch 只认「非空变化」不触发 → 覆盖层不退，表现为点击无变化）；② 无论选中
- *  结果如何都显式收起覆盖层（同值重选时三元组不变，watch 同样不触发）。 */
+ *  结果如何都显式收起覆盖层（同值重选时三元组不变，watch 同样不触发）。
+ *  ③ 窄屏 root 列表（cr-2199）：返回键只关 push 页不清选中，再点「已选中」的
+ *  Agent 须幂等重进——走 toggle 会反选成空，push 出无上下文的空白页；桌面保留
+ *  toggle（点已选中 = 收起选中）。 */
 function selectAgent(id: string) {
   traceSwitch('click-agent', id);
   emit('deselectGroup');
   singlesBoard?.deselectSingle();
   const overlayOpen = ui.trackingViewVisible || !!ui.pairView;
-  if (!overlayOpen || roster.activeAgentId.value !== id) roster.selectAgent(id);
+  const reenter = ui.narrow && roster.activeAgentId.value === id;
+  if (!reenter && (!overlayOpen || roster.activeAgentId.value !== id)) roster.selectAgent(id);
   // 历史加载由 ConversationView 的 activeAgentId watch 统一负责（与 single 模式对齐）
   const a = roster.agents.value.find(a => a.id === id);
   if (a?.hasActiveSession) chatStore.subscribeAgent(id);
