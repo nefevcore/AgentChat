@@ -6,7 +6,7 @@
 // （旧进程迟到的 exit 不拒新进程的在途请求）、崩溃自愈、dispose 回收。
 // 传输差异收敛在 HostTransport：怎么起进程、怎么发一条、收到的每条消息
 // 怎么交给基类。
-// 协议（与传输无关）：子 → { type:'hello', ok, ... } | { id, ok, result | error }
+// 协议（与传输无关）：子 → { type:'hello', ok, ... } | { id, ok, result | error, reason? }
 // ============================================================
 import type { ChildProcess } from 'node:child_process';
 
@@ -28,7 +28,18 @@ export interface HostMessage {
   ok?: boolean;
   result?: Record<string, unknown>;
   error?: string;
+  /** 宿主报错的分类码（执行器让路：corner / input / displaced / …，见 takeover.ts） */
+  reason?: string;
   [key: string]: unknown;
+}
+
+/** 宿主回的报错：reason 原样透出（index.ts 据此分流——让路要重截图，锁冲突不用） */
+export class HostError extends Error {
+  reason: string | undefined;
+  constructor(message: string, reason?: string) {
+    super(message);
+    this.reason = reason;
+  }
 }
 
 interface Pending {
@@ -127,7 +138,7 @@ export abstract class HostProcess {
         this.pending.delete(msg.id!);
         clearTimeout(p.timer);
         if (msg.ok) p.resolve(msg.result ?? {});
-        else p.reject(new Error(msg.error ?? this.what + '报错'));
+        else p.reject(new HostError(msg.error ?? this.what + '报错', msg.reason));
       }, (code, signal) => {
         clearTimeout(bootTimer);
         if (this.child === child) this.child = null;

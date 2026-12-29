@@ -2,10 +2,17 @@
 // ac-computer-use/src/host.ts —— 执行器宿主（子进程）：@jitsi/robotjs 独占
 //
 // 全仓库唯一加载原生桌面自动化模块的文件（N-API 预编译覆盖 win32 / darwin /
-// linux，node-gyp-build 免编译）。协议见 executor.ts。安全预检（输入动作前）：
+// linux，node-gyp-build 免编译）。协议见 executor.ts。输入动作前的用户接管仲裁
+// （cr-2187；判定 / 等待 / 文案单源 takeover.ts，本文件只做感知与执行）：
 //   · 急停手势：光标在屏幕角落（PyAutoGUI failsafe 同款）→ 拒绝执行
-//   · 用户接管：自上次动作后光标被外部移动（> USER_MOVE_PX）→ 拒绝并
-//     重新基线（用户在争抢鼠标时 Agent 让路；模型重试即恢复）
+//   · 用户接管：自上次注入后 GetLastInputInfo 推进（按键 / 点击 / 滚轮）或光标被
+//     移走 >60px → 等待用户空闲后拒绝本动作（让路）；index.ts 重截画面让模型重判；
+//     60 秒内让路 3 次 → 要求模型询问用户（取代旧的「中止后模型重试即恢复」）
+//   · 前台守卫：前台窗口与最近观察不一致（无输入也会发生：弹窗 / 应用自开对话框）
+//     → 拒绝本动作并要求重截图
+//   · 桌面锁：多个 Agent 的执行器共享同一条系统输入队列——输入动作前取租约锁
+//     （desktop-lock.ts），被占即拒绝并指名持有者
+//   · 键入中途守卫：type 分段注入，段间检测到用户输入即中止剩余文本
 // DPI 感知（cr-2143）：node 进程缺省非 DPI 感知——Windows 对其虚拟化 GetSystemMetrics
 // （2560×1440@150% → 1707×960），而屏幕 DC 的 BitBlt 给的是 1:1 物理像素：robotjs 按
 // 虚拟尺寸开位图 → 截图退化成左上角裁切（右下 1/3 丢失），鼠标 SendInput 按虚拟坐标
@@ -14,8 +21,14 @@
 // ============================================================
 import { createRequire } from 'node:module';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Point } from './actions.ts';
+import { DesktopLock, LOCK_LEASE_MS } from './desktop-lock.ts';
+import {
+  TakeoverArbiter, PauseError, waitForIdle, pauseMessage,
+  ESCALATE_COUNT, WAIT_CAP_MS, type Sense,
+} from './takeover.ts';
 import { downscaleBgra, encodePng, encodeJpeg } from './image.ts';
 
 /** robotjs 面（CJS 原生模块，createRequire 显式加载；类型就地声明——包内 d.ts 只出命名导出） */
@@ -36,15 +49,25 @@ interface RobotApi {
   screen: { capture(): { width: number; height: number; byteWidth: number; image: Buffer } };
 }
 
-/** 急停手势判定边距（px）与「用户接管」位移阈值（px） */
-const CORNER_PX = 3;
-const USER_MOVE_PX = 60;
-/** 滚动一格对应的 scrollMouse 参数量（Windows 一格 = 一个 WHEEL_DELTA；robotjs 原样透传 mouseData） */
-const SCROLL_UNIT = 120;
+type KoffiLib = { load(libPath: string): { func(sig: string): (arg?: unknown) => unknown } };
+
 /** 动作间的微等待：点击前悬停 / 按下与松开 / 多击间隔（ms） */
 const HOVER_MS = 60;
 const PRESS_MS = 30;
 const CLICK_GAP_MS = 80;
+/** 滚动一格对应的 scrollMouse 参数量（Windows 一格 = 一个 WHEEL_DELTA；robotjs 原样透传 mouseData） */
+const SCROLL_UNIT = 120;
+/** 注入后到记录基线间的沉降：SendInput 注入的事件被系统处理有毫秒级延迟，立刻读
+ *  tick 会把自己这一次注入记成「之后推进」而在下个动作误报用户输入 */
+const SETTLE_MS = 50;
+/** 键入速率（字符 / 分钟）：5000 cpm ≈ 12ms/字符，与 Anthropic computer-use-demo 的
+ *  xdotool type --delay 12 同速；全速 typeString 的同批按键会被应用吞字 / 错位（"22" → "2"、
+ *  "58⏎59" 错位，Win11 记事本可复现；仅重复处分段 20ms 仍偶发）——限速逐字符投递 */
+const TYPE_CPM = 5000;
+/** 相同连续字符分段间的额外停顿（ms） */
+const REPEAT_GAP_MS = 20;
+/** type 分段上限：段间守卫检测用户输入（用户中途开始打字 → 中止剩余文本） */
+const TYPE_CHUNK = 32;
 
 const require = createRequire(import.meta.url);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -53,31 +76,40 @@ function send(msg: Record<string, unknown>): void {
   if (process.connected) process.send?.(msg);
 }
 
-/** 进程 DPI 感知：须在首次 user32 / GDI 调用（加载 robotjs）之前；koffi 经 createRequire 懒加载，缺失即降级 */
-function setDpiAwareness(): { dpiAware: boolean; dpiAwareness: string } {
-  if (process.platform !== 'win32') return { dpiAware: false, dpiAwareness: 'non-win32' };
-  let koffi: { load(path: string): { func(sig: string): (arg?: number) => boolean } };
+/** koffi 懒加载（缺失 → undefined：DPI 感知与输入感知均降级） */
+function loadKoffi(): KoffiLib | undefined {
   try {
-    koffi = require('koffi');
+    return require('koffi') as KoffiLib;
   } catch {
-    return { dpiAware: false, dpiAwareness: 'koffi-unavailable' };
+    return undefined;
   }
+}
+const koffi = loadKoffi();
+
+/** 进程 DPI 感知：须在首次 user32 / GDI 调用（加载 robotjs）之前；koffi 缺失即降级 */
+function setDpiAwareness(k: KoffiLib | undefined): { dpiAware: boolean; dpiAwareness: string } {
+  if (process.platform !== 'win32') return { dpiAware: false, dpiAwareness: 'non-win32' };
+  if (k === undefined) return { dpiAware: false, dpiAwareness: 'koffi-unavailable' };
   try {
-    const user32 = koffi.load('user32.dll');
+    const user32 = k.load('user32.dll');
     // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4（Win10 1703+；混合 DPI 多屏下亦为物理像素）
     const ctxType = process.arch === 'ia32' ? 'int32_t' : 'int64_t';
     try {
-      if (user32.func('bool __stdcall SetProcessDpiAwarenessContext(' + ctxType + ' ctx)')(-4)) return { dpiAware: true, dpiAwareness: 'per-monitor-v2' };
+      if (user32.func('bool __stdcall SetProcessDpiAwarenessContext(' + ctxType + ' ctx)')(-4) === true) {
+        return { dpiAware: true, dpiAwareness: 'per-monitor-v2' };
+      }
     } catch {
       // 入口不存在（旧系统）→ 回落系统级感知
     }
-    return user32.func('bool __stdcall SetProcessDPIAware()')() ? { dpiAware: true, dpiAwareness: 'system' } : { dpiAware: false, dpiAwareness: 'refused' };
+    return user32.func('bool __stdcall SetProcessDPIAware()')() === true
+      ? { dpiAware: true, dpiAwareness: 'system' }
+      : { dpiAware: false, dpiAwareness: 'refused' };
   } catch (err: unknown) {
     return { dpiAware: false, dpiAwareness: 'error: ' + (err instanceof Error ? err.message : String(err)) };
   }
 }
 
-const dpi = setDpiAwareness();
+const dpi = setDpiAwareness(koffi);
 if (!dpi.dpiAware && process.platform === 'win32') {
   process.stderr.write('[computer executor] 执行器非 DPI 感知（' + dpi.dpiAwareness + '）：高缩放屏上截图退化为左上角裁切、鼠标坐标被虚拟化——点击仍按比例折算，但画面不全\n');
 }
@@ -97,24 +129,85 @@ try {
   });
   process.exit(2);
 }
-send({ type: 'hello', ok: true, platform: process.platform, arch: process.arch, screen: robot.getScreenSize(), ...dpi });
 
-/** 上次动作后的光标位置（用户接管检测的基线） */
-let lastPos: Point | undefined;
+/** 输入感知（win32 user32 经 koffi）：tick = GetLastInputInfo.dwTime，fg = 前台 hwnd；
+ *  缺失 → 全 undefined，仲裁退化为纯光标位移 */
+interface DeskSensor {
+  tick(): number | undefined;
+  fg(): number | undefined;
+}
+const NO_SENSOR: DeskSensor = { tick: () => undefined, fg: () => undefined };
+function loadSensor(): DeskSensor {
+  if (process.platform !== 'win32' || koffi === undefined) return NO_SENSOR;
+  try {
+    const user32 = koffi.load('user32.dll');
+    // LASTINPUTINFO { UINT cbSize; DWORD dwTime } = 8 字节：Buffer 直填直读
+    const getLastInputInfo = user32.func('bool __stdcall GetLastInputInfo(void *plii)');
+    const buf = Buffer.alloc(8);
+    buf.writeUInt32LE(8, 0);
+    const getForegroundWindow = user32.func('int32 __stdcall GetForegroundWindow()');
+    return {
+      tick: () => (getLastInputInfo(buf) === true ? buf.readUInt32LE(4) : undefined),
+      fg: () => {
+        const h = Number(getForegroundWindow());
+        return h === 0 ? undefined : h;
+      },
+    };
+  } catch {
+    process.stderr.write('[computer executor] 输入感知不可用（user32 经 koffi 加载失败）——让路检测退化为纯光标位移\n');
+    return NO_SENSOR;
+  }
+}
+const sensor = loadSensor();
 
-/** 输入动作前预检：急停手势 / 用户接管（见文件头） */
-function preflight(): void {
-  const { x, y } = robot.getMousePos();
-  const { width, height } = robot.getScreenSize();
-  const atCorner = (x <= CORNER_PX || x >= width - 1 - CORNER_PX) && (y <= CORNER_PX || y >= height - 1 - CORNER_PX);
-  if (atCorner) {
-    throw new Error('急停：光标位于屏幕角落 (' + x + ', ' + y + ')——用户以「甩到角落」手势中止，本动作未执行');
+send({ type: 'hello', ok: true, platform: process.platform, arch: process.arch, screen: robot.getScreenSize(), inputSense: sensor !== NO_SENSOR, ...dpi });
+
+const arbiter = new TakeoverArbiter();
+const lock = new DesktopLock(path.join(os.tmpdir(), 'agentchat-computer-use', 'desktop.lock'), { leaseMs: LOCK_LEASE_MS });
+process.on('exit', () => lock.release());
+
+function sense(): Sense {
+  return { tick: sensor.tick(), mouse: robot.getMousePos(), fg: sensor.fg() };
+}
+
+/** 记录基线（我们自己注入后 / 截图后）：此后的 tick 推进与位移都是用户的 */
+async function observe(): Promise<void> {
+  await sleep(SETTLE_MS);
+  arbiter.observe(sense());
+}
+
+/** 输入动作前预检：急停 / 用户接管（等待空闲后让路）/ 前台守卫；让路达阈值 → 要求询问用户 */
+async function preflight(): Promise<void> {
+  const s = sense();
+  const verdict = arbiter.detect(s, robot.getScreenSize());
+  if (verdict === undefined) return;
+  if (verdict.reason === 'corner' || verdict.reason === 'fg_changed') {
+    throw new PauseError(verdict.reason, pauseMessage(verdict.reason, s, { fgAt: verdict.fgAt }));
   }
-  if (lastPos !== undefined && Math.hypot(x - lastPos.x, y - lastPos.y) > USER_MOVE_PX) {
-    const from = lastPos;
-    lastPos = undefined;
-    throw new Error('检测到用户移动了鼠标（(' + from.x + ', ' + from.y + ') → (' + x + ', ' + y + ')）——本动作已中止以免争抢；如需继续请重新调用');
-  }
+  const count = arbiter.recordPause(Date.now());
+  if (count >= ESCALATE_COUNT) throw new PauseError('escalated', pauseMessage('escalated', s, { count }));
+  const { idle, waitedMs } = await waitForIdle(() => sensor.tick());
+  const reason = idle ? verdict.reason : 'busy';
+  throw new PauseError(reason, pauseMessage(reason, s, { waitedMs, capMs: WAIT_CAP_MS, from: verdict.from }));
+}
+
+/** ui_* 动作前的同款判定（不住留等待：UIA 调用本身慢；文案随结果回） */
+function probe(): Record<string, unknown> {
+  const s = sense();
+  const verdict = arbiter.detect(s, robot.getScreenSize());
+  if (verdict === undefined) return {};
+  const count = verdict.reason === 'fg_changed' ? arbiter.pausedCount(Date.now()) : arbiter.recordPause(Date.now());
+  const reason = verdict.reason !== 'fg_changed' && count >= ESCALATE_COUNT ? 'escalated' : verdict.reason;
+  return { reason, count, message: pauseMessage(reason, s, { count, fgAt: verdict.fgAt, from: verdict.from }) };
+}
+
+function ensureLock(holder: string): void {
+  const r = lock.acquire(holder);
+  if (r.ok) return;
+  const rec = r.record;
+  throw new PauseError('locked', pauseMessage('locked', sense(), {
+    holder: rec.holder, pid: rec.pid, ageMs: r.ageMs, leaseMs: LOCK_LEASE_MS,
+  }));
 }
 
 async function moveTo(point: Point | undefined): Promise<void> {
@@ -135,25 +228,31 @@ async function screenshot(params: Record<string, unknown>): Promise<Record<strin
   return { width: raster.width, height: raster.height, screen: robot.getScreenSize(), file, bytes: data.length, format };
 }
 
-/** 键入速率（字符 / 分钟）：5000 cpm ≈ 12ms/字符，与 Anthropic computer-use-demo 的
- *  xdotool type --delay 12 同速；全速 typeString 的同批按键会被应用吞字 / 错位（"22" → "2"、
- *  "58⏎59" 错位，Win11 记事本可复现；仅重复处分段 20ms 仍偶发）——限速逐字符投递 */
-const TYPE_CPM = 5000;
-/** 相同连续字符分段间的额外停顿（ms） */
-const REPEAT_GAP_MS = 20;
-
-/** type 文本：换行显式转 Return（UNICODE 直输的 0x0A 在多数控件里不生效）；限速逐字符投递，相邻重复字符处分段并停顿 */
+/** type 文本：换行显式转 Return（UNICODE 直输的 0x0A 在多数控件里不生效）；限速逐字符投递，
+ *  相邻重复字符处 / 每 TYPE_CHUNK 字符分段并停顿；段间守卫：用户中途输入 → 中止剩余文本 */
 async function typeText(text: string): Promise<void> {
   const lines = text.split('\n');
+  let typed = 0;
+  const guard = async (): Promise<void> => {
+    await sleep(REPEAT_GAP_MS);
+    const s = sense();
+    // 只看用户信号（急停 / 位移 / 输入）；我们自己的键入会让应用换前台（如下拉收起）——不算
+    const verdict = arbiter.detect(s, robot.getScreenSize(), { ignoreFg: true });
+    if (verdict !== undefined) {
+      throw new PauseError('aborted', pauseMessage('aborted', s, { typed, total: text.length }));
+    }
+    arbiter.observe(s);
+  };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     let start = 0;
     while (start < line.length) {
       let end = start + 1;
-      while (end < line.length && line[end] !== line[end - 1]) end++;
+      while (end < line.length && line[end] !== line[end - 1] && end - start < TYPE_CHUNK) end++;
       robot.typeStringDelayed(line.slice(start, end), TYPE_CPM);
+      typed += end - start;
       start = end;
-      if (start < line.length) await sleep(REPEAT_GAP_MS);
+      await guard();
     }
     if (i < lines.length - 1) robot.keyTap('enter');
   }
@@ -165,17 +264,20 @@ async function run(params: Record<string, unknown>): Promise<Record<string, unkn
     robot.updateScreenMetrics();
     return { ...robot.getScreenSize() };
   }
-  if (action === 'screenshot') return screenshot(params);
+  if (action === 'screenshot') {
+    const shot = await screenshot(params);
+    await observe();
+    return shot;
+  }
   if (action === 'cursor_position') return { ...robot.getMousePos() };
+  if (action === 'probe') return probe();
   if (action === 'wait') {
     await sleep(Math.max(0, Math.min(30_000, Number(params.ms) || 0)));
     return { waitedMs: Number(params.ms) || 0 };
   }
-  preflight();
+  await preflight();
+  ensureLock(String(params.holder ?? 'unknown'));
   const point = params.point as Point | undefined;
-  // 动作起点光标：无坐标的动作（原地点击 / 键入）不动光标——用户接管基线取起点
-  // 而非动作结束时的实际位置（动作期间被外部移动也能被下一次预检识别）
-  const startPos = robot.getMousePos();
   switch (action) {
     case 'mouse_move':
       await moveTo(point);
@@ -245,7 +347,8 @@ async function run(params: Record<string, unknown>): Promise<Record<string, unkn
     default:
       throw new Error('未知动作：' + action);
   }
-  lastPos = point ?? startPos;
+  lock.touch();
+  await observe();
   return { mouse: robot.getMousePos() };
 }
 
@@ -253,5 +356,10 @@ process.on('message', (msg: { id?: number; params?: Record<string, unknown> }) =
   if (msg.id === undefined || msg.params === undefined) return;
   run(msg.params)
     .then((result) => send({ id: msg.id, ok: true, result }))
-    .catch((err: unknown) => send({ id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) }));
+    .catch((err: unknown) => send({
+      id: msg.id,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      reason: err instanceof PauseError ? err.reason : undefined,
+    }));
 });

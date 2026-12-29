@@ -79,6 +79,7 @@ function exec(ctx: Context, args: Record<string, unknown>): Promise<ExecResult> 
 }
 
 afterEach(async () => {
+  delete process.env.FAKE_HOST_MODE;
   for (const { fibers } of booted.splice(0)) {
     for (const fiber of [...fibers].reverse()) {
       if (fiber.uid !== null) await fiber.dispose();
@@ -154,5 +155,37 @@ describe('computer 工具行', () => {
     // description 一句话意图参数在 schema——形状校验放行、照常执行（buildCommand 不透传）
     expect(props.description).toBeDefined();
     expect((await exec(ctx, { action: 'cursor_position', description: '看光标在哪' })).ok).toBe(true);
+  });
+
+  it('让路（cr-2187）：执行器回 reason → ok:false + paused + 让路后重截图注入；读类不受影响', async () => {
+    process.env.FAKE_HOST_MODE = 'takeover';
+    const { ctx, injected } = await boot();
+    const r = await exec(ctx, { action: 'left_click', coordinate: [100, 200], with_screenshot: false });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/键鼠输入/);
+    expect(r.output).toMatchObject({ action: 'left_click', paused: true, reason: 'input' });
+    // 让路重截不受 with_screenshot:false 约束——模型必须看到新画面
+    expect((r.output!.screenshot as { width: number }).width).toBe(1000);
+    expect(injected).toHaveLength(1);
+    expect(injected[0]!.message.content).toMatch(/让路重截/);
+    expect((await exec(ctx, { action: 'cursor_position' })).ok).toBe(true);
+    expect(injected).toHaveLength(1);
+  });
+
+  it('锁冲突（cr-2187）：reason locked → paused，画面未变不重截', async () => {
+    process.env.FAKE_HOST_MODE = 'locked';
+    const { ctx, injected } = await boot();
+    const r = await exec(ctx, { action: 'type', text: 'hi' });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/另一会话/);
+    expect(r.output).toMatchObject({ action: 'type', paused: true, reason: 'locked' });
+    expect(r.output!.screenshot).toBeUndefined();
+    expect(injected).toHaveLength(0);
+  });
+
+  it('桌面锁持有者标签随输入动作下发（Agent/会话）', async () => {
+    const { ctx } = await boot();
+    const r = await exec(ctx, { action: 'left_click', coordinate: [1, 1], with_screenshot: false });
+    expect((r.output!.echo as { holder: string }).holder).toBe('a1/u~a1');
   });
 });

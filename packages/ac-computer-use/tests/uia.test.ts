@@ -187,6 +187,7 @@ type R = { ok: boolean; output?: Record<string, unknown>; error?: string };
 const exec = (ctx: Context, name: string, args: Record<string, unknown>) =>
   ctx.tools.execute({ name, args, agentId: 'a1', conversationId: 'u~a1' }) as Promise<R>;
 afterEach(async () => {
+  delete process.env.FAKE_HOST_MODE;
   for (const { fibers } of booted.splice(0)) for (const f of [...fibers].reverse()) if (f.uid !== null) await f.dispose();
   for (const d of tmps.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
@@ -238,6 +239,20 @@ describe('工具行：ui_* 动作族', () => {
     expect((r.output!.window as { hwnd: number }).hwnd).toBe(4242);
     expect(String(r.output!.text)).toContain('Button "确定" #btn_ok (100,100 80×40) →ui_invoke');
     expect(String(r.output!.text)).toContain('截图像素坐标系');
+  });
+  it('让路守卫（cr-2187）：probe 回 reason → ui_* 不执行、回 paused + 重截图；ui_read 不受影响', async () => {
+    process.env.FAKE_HOST_MODE = 'takeover';
+    const { ctx, injected } = await boot('win32');
+    const r = await exec(ctx, 'ui_invoke', { name: '确定', with_screenshot: false });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/键鼠输入/);
+    expect(r.output).toMatchObject({ action: 'ui_invoke', paused: true, reason: 'input', count: 1 });
+    expect(injected).toHaveLength(1);
+    const v = await exec(ctx, 'ui_set_value', { name: '搜索框', value: 'x' });
+    expect(v.ok).toBe(false);
+    expect(v.output!.paused).toBe(true);
+    expect((await exec(ctx, 'ui_expand', { name: '确定', hwnd: 4242 })).output!.reason).toBe('input'); // 指定 hwnd 只豁免 fg_changed
+    expect((await exec(ctx, 'ui_read', {})).ok).toBe(true);
   });
   it('ui_invoke：回执带 how / target（截图坐标中心）；缺省自动截屏注入（第二次可关）', async () => {
     const { ctx, injected } = await boot('win32');
