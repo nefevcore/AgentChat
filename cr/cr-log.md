@@ -2197,4 +2197,14 @@
 - 【cr-2176 2026-12-29 归档整理请求行落账即发 context-injected 帧（直播卡 + 正在整理态不再等重拉）+ 读侧请求行恒归口整理轮 + 占位轮→真轮同键复用时流式链栏自动展开】
 - 【cr-2177 2026-12-29 自主压缩退役最小上下文闸（值不值得压由 Agent 按任务判断；空账本前置拒绝）；GUIDELINES_DIGEST 段补「收束前确认驱动：goal / timer / 完成通知」与软引导；creator 人设去双写；gen 两投影】
 - 【cr-2178 2026-12-29 system_status context 分区改回放口径活跃估算（与归档触发同源：此前只计 role=agent 发言行，tool-call-result 一条不计，仪表低估两个数量级）】
+- 【cr-2179 2026-12-29 System Prompt 预览面板段名表与 SECTION_ORDER 同步：补 GUIDELINES_DIGEST「阶段收口即压缩」等 10 段可读名、去 ENV_HOST（cr-2131 已并入 GUIDELINES_SHELL）残留；段名表抽出 client/promptSections.ts 并立同步锁测试（惯例键全覆盖——新立段未登记即红）】
+- 【cr-2180 2026-12-29 SDK 投影签名折叠：嵌套对象类型→Record<string, unknown>、>8 值字面量联合→string、形状复用折叠（cr-2130/2135）随之退役；console/lib 声明压行——PTC_SDK 块 13.1K 字符占程序化档提示词 57%，签名 8.2K 是大头】
+- 【cr-2181 2026-12-29 prompt 跨段去重：executor 段 / 面板选型末句 / timer·schedule API 语义 / 审批 veto 轴句 / 文件版本登记句 / 重启 jobs 句 / 路径分隔符 / todo 标题 / ui_* 括注——安全边界 3 处复述按用户裁决保留（冗余强化）】
+- 【cr-2182 2026-12-29 声明式延迟面：ToolDefinition.deferred——browser / computer / ui_* 恒拆出请求面（tc-base request.tools 与程序化 SDK 索引），经 invoke（tc-base）/ tools.<name>（SDK 桥）按名可达、help 目录含延迟面、SDK 块面包屑列名；llmToolFace 基线 = 发现步 − 声明式延迟（估算 / 快照同口径）；widenToolsForGating 并入 deferred（指引段按在场照出）】
+- 【cr-2183 2026-12-29 browser / computer 指引段下沉工具 help()：GUIDELINES_BROWSER / GUIDELINES_COMPUTER 退役，纪律随延迟面工具走用法面；无取回通道时 help 增量随全文出面】
+- 【cr-2184 2026-12-29 webui: 链栏收起态常显口述正文——历史回看时中间口述不再整段折进「思考过程」（收起只折思考卡/工具卡）；summary 档非末步 content 不截（口述成收起态主展示面，与 reasoning / 末步终稿同判据）】
+- 【cr-2185 2026-12-29 ac-computer-use：执行器 fork 补 windowsHide——壳由宿主 detached 拉起（DETACHED_PROCESS 无控制台），robotjs 子进程首次调用时被 Windows 新建可见控制台窗口】
+- 【cr-2186 2026-12-29 fix(webui): 步懒加载触发判据从未成立——buildTurnFromAgentMsgs 未把 runId / stepsLazy 透传到步 assistant，TurnDisplayItem.requestLazySteps 恒跳过；cr-1511 起历史摘要行永不换身（口述停在 600 字、工具参数裁值、结果占位）】
+- 【cr-2187 2026-12-29 ac-computer-use：用户抢占处理改进——输入滴答检测让路（GetLastInputInfo）+ 暂停态/空闲门控/让路后重截图 + 前台窗口守卫 + 桌面租约锁 + 连续让路升级询问，取代「模型重试即恢复」】
+- 【cr-2188 2026-12-29 注入卡小体积正文随帧：直播帧带 ≤2KB 的 contextContent，前端即时可展开不等 500ms 重拉】
 

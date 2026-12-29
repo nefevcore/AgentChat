@@ -6888,6 +6888,114 @@
     2177,
     2031
    ]
+  },
+  "2179": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#prompt"
+   ],
+   "refs": [
+    2175,
+    2177,
+    2131
+   ]
+  },
+  "2180": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#run-code"
+   ],
+   "refs": [
+    2130,
+    2135,
+    2179
+   ]
+  },
+  "2181": {
+   "status": "done",
+   "scopes": [
+    "#prompt"
+   ],
+   "refs": [
+    2179
+   ]
+  },
+  "2182": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#assembly"
+   ],
+   "refs": [
+    1951,
+    2180
+   ]
+  },
+  "2183": {
+   "status": "done",
+   "scopes": [
+    "#prompt",
+    "#tool"
+   ],
+   "refs": [
+    2182,
+    1992,
+    1797
+   ]
+  },
+  "2184": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#session"
+   ],
+   "refs": [
+    1519
+   ]
+  },
+  "2185": {
+   "status": "done",
+   "scopes": [
+    "#computer-use",
+    "#fix"
+   ],
+   "refs": [
+    1791
+   ]
+  },
+  "2186": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#session"
+   ],
+   "refs": [
+    1511,
+    2184
+   ]
+  },
+  "2187": {
+   "status": "done",
+   "scopes": [
+    "#computer-use",
+    "#takeover"
+   ],
+   "refs": [
+    1791,
+    2185
+   ]
+  },
+  "2188": {
+   "status": "done",
+   "scopes": [
+    "#webui",
+    "#session"
+   ],
+   "refs": [
+    2164
+   ]
   }
  }
 }
