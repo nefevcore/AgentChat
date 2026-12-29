@@ -2186,4 +2186,9 @@
 - 【cr-2165 2026-12-29 feat(client-ui-schedule): 月历格改标识点 + 农历/节日/节气黄历标签（chinese-lunar 复用）+ 日视图下钻（单日时间轴/全天段/前后日导航）】
 - 【cr-2166 2026-12-29 feat(client-ui-schedule): 月历只有有事项的格可下钻（空格静态 div——在月历上随意点不触发导航）】
 - 【cr-2167 2026-12-29 feat(client-ui-schedule): 月历空格保留点击反馈（hover + 按压高亮、指针手型）但不下钻】
+- 【cr-2168 2026-12-29 入向通道设置面优化：判定职位 JSON 拆为声明字段（agentId/tools/workspace/timezone 四键经 DeclaredConfigField 渲染）+ 通道清单改专属编辑器（新前端行 ac-client-ui-inbound：清单 + 表单 + 运行态；inbound/channels RPC 读面 adapters/defaults/通道未启原因/诊断）+ config/set 掩码保留合并】
+- 【cr-2169 2026-12-29 入向通道判定职位：判定工具面 / 判定工作区两键退役——由系统指定（工具面恒 DEFAULT_RECEPTION_TOOLS；工作区 <dataRoot>/reception-workspace 自动登记），判定 Agent 低权判据收敛为存在性校验】
+- 【cr-2170 2026-12-29 renderer 本地图片重写扩到裸相对路径并携带读面上下文（agentId/conversationId）——修 LLM 正文引用 screenshots/ 等工作区相对图裂图 packages/ac-client-ui-renderer/client/useMarkdown.ts】
+- 【cr-2171 2026-12-29 正文图片点击开右侧预览面板 + 预览面板图片点击弹层查看器（滚轮/双指缩放、拖拽、旋转、1:1、复位） packages/ac-client-ui-conversation/client/Message/AssistantMessage.vue,packages/ac-client-ui-workspace/client/ImageViewer.vue】
+- 【cr-2172 2026-12-29 记忆 v3：四型选型（kind）+ 问题链（thread/links/observe/expect/summary）+ 索引式快照 + 状态 TTL + dream 八动作 [#memory]】
 
