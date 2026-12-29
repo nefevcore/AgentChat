@@ -248,7 +248,7 @@ export class DreamController {
       '3. 验证欠账：有 expect 无 observe 的规则链——对照近期实际行为写 observe（hit / miss / partial）；miss 即复发，写明哪条、什么形态。',
       '4. 机制化提名：✗≥3 的链——规则已固化进脚本/字段/守门的写 fix:mechanism；没有固化就不要标。',
       '5. 环境重估：env 与当前模型/行集不符的链，写 observe:partial 注明「待重验」。',
-      '6. 合并与沉降：过期状态（until 已过）与一次性记录 → forget（reason 写原因）；无 until 的旧待办按是否仍有效判断，已失效的 forget；同一事件多份记录合并成一条；规则链的原件不 forget（attempts 留档，只折进索引）。',
+      '6. 合并与沉降：过期状态（until 已过）与一次性记录 → forget（reason 写原因）；无 until 的旧待办按是否仍有效判断，已失效的 forget；同一事件多份记录合并成一条；规则链的原件不 forget（attempts 留档，只折进索引）；被拆分/取代的旧链头只是被覆盖的索引句，不算原件——新链就位后 forget 旧链头（reason 写「拆分入 #新链」）。同一条目被多条链头 links 收编时以 seq 最大的链头为准（后写覆盖先写）。',
       '7. 跨 Agent 去重：同一事故多方各记一条的——保留一条主，其余用 ref 指回当事方条目。',
       '8. 纠错：与当前已知事实矛盾、或已被后来条目推翻的结论——写一条更正条目挂同链，再 forget 错条。',
       '',

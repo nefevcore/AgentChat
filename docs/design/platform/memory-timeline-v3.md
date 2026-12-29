@@ -50,7 +50,7 @@ SIM（Self-Improvement Memory，arXiv:2611.18856）的「问题 → 尝试 → �
 
 ### 2.3 链派生（`deriveThreads`，纯函数，每次读时现算）
 
-根 id 优先级：被他条 `links` 收编 > 显式 `thread` > `observe` 目标 > 正文合并 / 更正 / 取代 / 接 / 承 `#N` > 自开（`#seq`）。引用链传递到根（A 承 B、B 更正 C ⇒ 同归 C），环与悬空按字面 id 归组。链统计：miss / hit / partial 计数、最新成员、是否单例（`linked`）。
+根 id 优先级：被他条 `links` 收编 > 显式 `thread` > `observe` 目标 > 正文合并 / 更正 / 取代 / 接 / 承 `#N` > 自开（`#seq`）。引用链传递到根（A 承 B、B 更正 C ⇒ 同归 C），环与悬空按字面 id 归组；同一条目被多条链头收编时以 seq 最大的链头为准（后写覆盖先写——拆分清单形链头时新链自然接管成员）；links 指向已沉降 seq 时静默跳过。链统计：miss / hit / partial 计数、最新成员、是否单例（`linked`）。
 
 ### 2.4 快照（`renderSnapshot`，缺省 `layout: index`）
 
