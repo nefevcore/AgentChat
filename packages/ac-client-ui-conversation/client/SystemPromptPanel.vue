@@ -11,6 +11,8 @@
 //   · 全文（单块文本 + 行级轻着色）/ 组成（按段折叠 + 来源行 + token 占比条）；
 //     拦截链整体改写或旧宿主回执时 sections 为空 → 只呈现全文（切换钮隐藏）。
 //   · 行级着色只分色不改字节——复制出去的仍是精确全文。
+//   · 段名可读名表 / 来源行文案住 promptSections.ts（与 ac-agent-loop SECTION_ORDER
+//     的同步锁 = tests/prompt-sections.test.ts：惯例键新立未登记即红）。
 //   · 第三视图「工具面」：工具 schema 走 request.tools → provider tools[]，不进
 //     system prompt——行为纪律住 PromptSection（组成视图可审），schema 只留选型 +
 //     调用语义，按工具折叠呈现（数据 = agents/tool-defs 模型面：摘要 + 参数首分句，
@@ -26,6 +28,7 @@ import { useChatStore } from './chatStore.ts';
 import type { SystemPromptSection } from './chat-core.ts';
 import { estimateTokens, fmtTokenCount } from './tokens.ts';
 import { toolRowsOf } from './promptTools.ts';
+import { ownerLabel, sectionLabel } from './promptSections.ts';
 
 const ctx = useClientContext();
 const roster = useRosterCore();
@@ -235,47 +238,6 @@ function fallbackCopy(text: string) {
   const ok = document.execCommand('copy');
   document.body.removeChild(textarea);
   if (!ok) throw new Error('execCommand copy failed');
-}
-
-/** 段来源行展示：owner 去 ac- 前缀（「来自 ac-persona 行」→ persona）；CALLER =
- *  调用方前缀；其余 owner 缺席 = 存量快照（注册段恒有 owner） */
-function ownerLabel(owner: string | null, name: string): string {
-  if (owner !== null) return owner.replace(/^ac-/, '');
-  return name === 'CALLER' ? '调用方前缀' : '快照';
-}
-/** 段名 → 中文可读名（核心惯例段；动态段回落段名本身） */
-const SECTION_LABEL: Record<string, string> = {
-  CALLER: '调用方前缀',
-  PERSONA: '人格',
-  SUBAGENT_CONTEXT: '子 Agent 身份语境',
-  CONVERSATION: '会话上下文',
-  ENV_HOST: '宿主环境',
-  ENV_MODEL: '模型能力',
-  ENV_APPROVAL: '审批档位',
-  ENV_WORKDIR: '工作目录',
-  ENV_PLATFORM: '平台环境',
-  GUIDELINES_SHELL: '命令执行',
-  GUIDELINES_RESTART: '安全重启',
-  GUIDELINES_JOBS: '后台任务',
-  GUIDELINES_FS: '文件操作',
-  GUIDELINES_BROWSER: '浏览器',
-  GUIDELINES_TIMER: '定时任务',
-  DIRECT_IM_CONTRACT: 'IM 直答契约',
-  REFERENCE_AGENT: 'Agent 引用',
-  GUIDELINES_ASK: '不可逆操作',
-  GUIDELINES_GOAL: '目标与待办',
-  GUIDELINES_TODO: '待办清单',
-  GUIDELINES_PTC: '程序化纪律',
-  GUIDELINES_WEB: '网络结果',
-  GUIDELINES_SUBAGENT: '子 Agent 委派',
-  REFERENCE_FS: '文件引用',
-  REFERENCE_SESSION: '会话引用',
-  TERMINOLOGY: '术语约定',
-  CONDUCT: '行为规范',
-  PTC_SDK: '程序化 SDK',
-};
-function sectionLabel(name: string): string {
-  return SECTION_LABEL[name] ?? name;
 }
 </script>
 

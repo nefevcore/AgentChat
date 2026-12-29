@@ -62,6 +62,7 @@
     "vue": "^3.4.0"
   },
   "devDependencies": {
+    "ac-agent-loop": "workspace:*",
     "ac-extension-core": "workspace:*",
     "jsdom": "^25.0.0",
     "vitest": "^4.1.10"
