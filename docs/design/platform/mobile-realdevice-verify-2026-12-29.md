@@ -58,3 +58,4 @@
 - `adb shell input tap` 对底部 tab 与 ProseMirror 编辑器不生效（零时长触控），列表行与普通按钮可用；改用 CDP `Input.dispatchTouchEvent`（`wv-cdp.mjs tap <cssX> <cssY>`）即正常。
 - 开发者选项「选择调试应用」指向本 App 时，设置页回前台会触发 `set debug app` 杀进程（logcat `KillReason: set debug app`）——不是 App 崩溃；驱动测试期间把设置页离开开发者选项即可。
 - 系统弹窗按钮边界以 `uiautomator dump` 为准（截图估读偏差可达数百像素）。
+- **AGP 增量打包留洞**：同一天多次增量 `assembleDebug`（依赖集 / webui 变化）后 APK 33.7MB，字节账显示 `classes2.dex` 前有 10MB 零填充（旧 dex 区段残留）；`gradlew clean assembleDebug` 后 20.8MiB、空洞 0.01MB。分发前一律 clean 构建（`sandbox/apk-account.mjs` 可查空洞）。
