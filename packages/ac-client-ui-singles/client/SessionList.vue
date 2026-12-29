@@ -292,6 +292,13 @@ function createSession(workspaceId?: string) {
   singlesBoard?.startDraft(workspaceId
     ? { workspaceId }
     : { inheritWorkspaceOfSelected: true });
+  // 进入草稿 = 进入独立会话（cr-2203）：选中互斥 + 覆盖层收口 + 窄屏 push，与
+  // selectSingle 同口径。修前窄屏只开草稿位不 push——fresh 卡渲染在隐藏的 push
+  // 层，用户看到「点新增无反应」。
+  roster.activeAgentId.value = '';
+  groupSvc?.deselectGroup();
+  ui.exitOverlays();
+  pushMainIfNarrow();
 }
 
 /** 进入独立会话：清 Agent/群组选中（互斥），列表只切上下文，历史由 ConversationView 加载。
