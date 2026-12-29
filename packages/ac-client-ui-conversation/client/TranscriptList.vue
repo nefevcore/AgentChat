@@ -14,6 +14,7 @@ import type { DisplayItem } from './types.ts';
 import TurnDisplayItem from './Message/TurnDisplayItem.vue';
 import InjectCardHost from './Message/InjectCardHost.vue';
 import InjectGroupCard from './Message/InjectGroupCard.vue';
+import { injectPlacementOf } from './injectCardViews.ts';
 
 const props = defineProps<{
   /** 渲染管线产物（useTurnDisplayItems） */
@@ -261,7 +262,10 @@ defineExpose({
             <span class="error-separator-text">{{ item.timeText }}</span>
           </div>
           <!-- 注入卡独立降级位（前后皆无 agent 轮可挂——会话仅机制行/失败
-               run 收尾）：与挂轮卡同组件，占独立一行；外框与轮次同宽同缩进 -->
+               run 收尾）：与挂轮卡同组件，占独立一行；外框与轮次同宽同缩进。
+               timeline 挂位的卡（入站消息一类「用户侧事实」）例外：外框不加左锚
+               70% / 头像列内衬——卡自带右对齐 + 同宽上限（InboundBubble 与
+               .turn-right 同构），套在左锚盒里会被顶到 70% 线而非会话右缘 -->
           <!-- 合成组（cr-2141）：降级位的连续通用材料卡并为一组——与挂轮链头同规则 -->
           <div v-else-if="item.type === 'inject' && item.injects?.length" class="standalone-inject">
             <InjectGroupCard
@@ -272,7 +276,11 @@ defineExpose({
               @preview-file="(fp: string) => emit('preview-file', { filePath: fp, agentId: item.injects?.[0]?.agent_id, conversationId })"
             />
           </div>
-          <div v-else-if="item.type === 'inject' && item.inject" class="standalone-inject">
+          <div
+            v-else-if="item.type === 'inject' && item.inject"
+            class="standalone-inject"
+            :class="{ 'standalone-inject--timeline': injectPlacementOf(item.inject.kind) === 'timeline' }"
+          >
             <InjectCardHost
               :card="item.inject"
               :agent-id="item.inject?.agent_id"
@@ -433,6 +441,13 @@ defineExpose({
   max-width: min(100%, max(70%, 440px));
   padding-left: 42px;
 }
+/* timeline 挂位卡的降级位外框：解除左锚约束（宽度 / 内衬归卡自管——
+   InboundBubble 的 .inb-turn 与 .turn-right 同构：max-width 70% + margin-left
+   auto 贴会话右缘）。否则 margin-left:auto 只能顶到外框的 70% 线，整条右带空白 */
+.standalone-inject--timeline {
+  max-width: none;
+  padding-left: 0;
+}
 
 /* 顶部加载指示浮层：贴可视区顶缘居中的胶囊——盖在首条可见内容上，
    实底 + 阴影保证可读；z 低于回到底部按钮锚（50） */
@@ -465,5 +480,7 @@ defineExpose({
   .messages-container { padding: var(--space-2); }
   .scroll-to-bottom-anchor { right: 12px; }
   .standalone-inject { max-width: 88%; }
+  /* 同特异性、源序在后：窄屏放宽不得回灌到 timeline 变体（它恒不约束） */
+  .standalone-inject--timeline { max-width: none; }
 }
 </style>
