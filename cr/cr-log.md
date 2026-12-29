@@ -2217,4 +2217,14 @@
 - 【cr-2196 2026-12-29 fs-tools 图片内嵌指引修正：数据根内直接引用不复制（裸相对 screenshots/ 已可渲染）+ 数据根外复制目标给可照抄绝对路径——根除模型拼路径写进影子数据根 packages/ac-fs-tools/src/index.ts】
 - 【cr-2197 2026-12-29 fs-tools 图片指引去绝对路径（用户裁决：system prompt 不带本机路径/数据根）——改环境变量表达式 AGENTCHAT_DATA_ROOT，shell-tools 执行体统一注入该变量保证在场 packages/ac-fs-tools/src/index.ts,packages/ac-shell-tools/src/index.ts,packages/ac-shell-tools/src/executor.ts】
 - 【cr-2198 2026-12-29 ENV_WORKDIR 段去数据根路径：私有空间 / 未挂载工作目录 / 白名单内项改数据根相对形 + AGENTCHAT_DATA_ROOT 变量表达式，挂载根与显式 workdir 保留全路径（运营者裁决） packages/ac-shell-conversation/src/workdir-section.ts】
+- 【cr-2199 2026-12-29 窄屏 Agent 列表点已选中 Agent 被 toggle 反选 → push 出无上下文空白页（用户报告：进会话→手势返回→再进空白）；窄屏改为幂等重进，桌面保留 toggle】
+- 【cr-2200 2026-12-29 feat(singles): 会话搜索增强——搜索框扩展/清空钮 + 居中弹层全文搜索（singles/search RPC 扫账本发言/口述/思考行，标题之外按内容定位会话）】
+- 【cr-2201 2026-12-29 移动端「面」F2：面判定单源进 ui-layout（face/mobileFace + localStorage 覆盖）；降级行面感知——移动面不注册 sessionDefaults/工作区设置节、fs/shell/run-code/browser 工具卡富视图退回通用卡；「更多」加面开关】
+- 【cr-2202 2026-12-29 apps/host/tests/boot.test.ts 的 host.restart 用例在活壳环境下运行会重启真实宿主（23:37:48 宿主日志 restart_host 完成通知 sender=__creator__ 与单跑该文件重合）；需隔离宿主事实源 / 端点】
+- 【cr-2203 2026-12-30 窄屏会话列表点「新增」无导航：createSession 只开草稿位不 push 会话页（fresh 卡渲染在隐藏的 push 层 = 用户看到「无反应」）；补 exitOverlays + pushMainIfNarrow，与 selectSingle 同口径】
+- 【cr-2204 2026-12-30 docs(reports): dsh-go 架构调研与 AgentChat 移动端优化分析报告入库】
+- 【cr-2205 2026-12-30 chore(deps): pnpm-lock 同步——ac-computer-use 移除 ac-agents 依赖（cr-2183 漏锁）导致 frozen-lockfile 预检失败】
+- 【cr-2206 2026-12-30 fix(release): e2e-bundle 脚本 agents/create 载荷同步现行 config 契约（发版预检第 6 步失败）】
+- 【cr-2207 2026-12-30 test(webui): agent-settings-panel 人格弹窗关闭等待改轮询（固定 30ms 满载假红）；发版预检全量稳定】
+- 【cr-2208 2026-12-30 docs(reports): 0.9.0 发版盘点清单状态回填（已完成/剩余需风栗拍板/已弃用 + 本轮验证记录）】
 
