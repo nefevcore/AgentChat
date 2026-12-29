@@ -706,7 +706,9 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
  *  user 桩落同域）。按域取行即封闭集合——机制信（context/
  *  event 形）与轨迹族（journal 步/注入卡）天然不在 user 域发言行里。
  *  run/runMs/turnId 键保留——分页与键控复用同一行族（双视图切换不改
- *  行身份；run 键 = 成员轨迹下钻锚）。 */
+ *  行身份；run 键 = 成员轨迹下钻锚）。payload 透传：ask 作答出站行的问答
+ *  Q/A——前端 UserMessage 据此切 QA 气泡（cr-2194：cr-1737 打通了写侧与
+ *  前端转换层，漏了本投影这一跳——白名单透传链少一跳即断）。 */
 export function foldUserIm(fold: SessionFold): ViewRow[] {
   return fold.speech.flatMap((s) => {
     if (s.domain !== 'user') return [];
@@ -724,6 +726,7 @@ export function foldUserIm(fold: SessionFold): ViewRow[] {
       ...(s.deliveredAt !== undefined ? { deliveredAt: s.deliveredAt } : {}),
       ...(s.delivered !== undefined ? { delivered: s.delivered } : {}),
       ...(s.attachments !== undefined ? { attachments: s.attachments } : {}),
+      ...(s.payload !== undefined ? { payload: s.payload } : {}),
       turnId: run ?? s.messageId,
     }];
   });

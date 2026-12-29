@@ -194,6 +194,20 @@ describe('projectUserReplay（读时投影）', () => {
     expect(replay[0]!.deliveredAt).toBe(T + 5000);
   });
 
+  it('IM 视图作答行透传 payload（ask 作答出站行的问答 Q/A——前端 QA 气泡判据；cr-2194）', async () => {
+    const uuid = 'p-ask-answer';
+    const payload = { interactionId: 'dur-1', outcome: 'answered', questions: [{ question: '前缀用哪个？' }], answers: ['ZSD_CTO'] };
+    await writerOf('user', uuid).deliver({
+      role: 'agent', content: '- 「前缀用哪个？」: ZSD_CTO', agent_id: 'user', requestId: 'send-a', uuid, delivered: true, timestamp: T, payload,
+    });
+    await userOutbound(uuid, '普通发言', 'send-b', T + 1, false);
+    // 作答行带 payload（前端 isAskAnswer → QA 气泡）；普通出站行不落键（回落纯文本气泡）
+    expect(foldUserIm(foldSession(ROOT, uuid)).map((r) => [r.role, r.content, r.payload])).toEqual([
+      ['user', '- 「前缀用哪个？」: ZSD_CTO', payload],
+      ['user', '普通发言', undefined],
+    ]);
+  });
+
   it('steer 消费事实：注入记录带同 requestId（无入站行）→ 契约出站行照投', async () => {
     const uuid = 'p-steer';
     await userOutbound(uuid, '插话', 'send-s', T, true);
