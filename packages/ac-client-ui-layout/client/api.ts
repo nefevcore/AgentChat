@@ -4,6 +4,7 @@
 // sandbox/compile-channel/codemod.mjs 只是首次迁移的脚本。
 export * from './activityBarActions.ts';
 export * from './auxSidebarViews.ts';
+export * from './face.ts';
 export * from './mainViews.ts';
 export * from './perspectives.ts';
 export * from './shellBridge.ts';

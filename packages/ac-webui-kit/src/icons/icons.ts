@@ -94,6 +94,8 @@ import IconUserCog from '~icons/lucide/user-cog';
 import IconHistory from '~icons/lucide/history';
 import IconMessagesSquare from '~icons/lucide/messages-square';
 import IconMonitor from '~icons/lucide/monitor';
+// 端「面」开关象形（MobileMoreSheet「切换到手机界面」；桌面面复用 monitor）
+import IconSmartphone from '~icons/lucide/smartphone';
 import IconSquareTerminal from '~icons/lucide/square-terminal';
 import IconUsersRound from '~icons/lucide/users-round';
 import IconFolderTree from '~icons/lucide/folder-tree';
@@ -335,6 +337,8 @@ export const iconMap: Record<string, Component> = {
   'message-square': IconMessageSquare,
   // 检查更新象形（见顶部 import 注释）
   'badge-check': IconBadgeCheck,
+  // 端「面」开关象形（见顶部 import 注释）
+  smartphone: IconSmartphone,
   // 组成透视象形（System Prompt 面板段清单开关）
   layers: IconLayers,
   // subagent spawn 卡头图（见顶部 import 注释）

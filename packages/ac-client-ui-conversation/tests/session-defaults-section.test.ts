@@ -20,6 +20,9 @@ describe('默认会话设置节', () => {
     expect(index).toContain("ctx.slots.inject('settings:section', () =>");
     expect(index).toContain("id: 'webui-base-conversation.session-defaults',");
     expect(index).toContain('order: 12,');
+    // 移动面不进（cr-2201）：注册受 mobileFace 守卫——手机设置左树只留精简节
+    expect(index).toContain("if (!mobileFace.value) ctx.slots.inject('settings:section', () =>");
+    expect(index).toContain("import { useUiStore, mobileFace } from 'ac-client-ui-layout/client/api';");
     // meta 四键（选举键 / 叶词条 / 分区 / 节头说明）：源码是多行写法——压平空白后对拍
     const squash = (s: string): string => s.replace(/\s+/g, ' ');
     expect(squash(index)).toContain(squash(`meta: {

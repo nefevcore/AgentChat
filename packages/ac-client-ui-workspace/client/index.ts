@@ -18,7 +18,7 @@
 import { Service, type Context } from '@agentchat/cordis';
 import { clientPlugin, type ClientContext } from 'ac-client-runtime';
 import { defineAsyncComponent, ref, type Ref } from 'vue';
-import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
+import { mobileFace, type AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 import FilePreviewHost from './FilePreviewHost.vue';
 import WorkspaceTreeHost from './WorkspaceTreeHost.vue';
 import { usePreviewTabsStore } from './previewTabs.ts';
@@ -198,8 +198,9 @@ export const workspaceClientPlugin = clientPlugin({
     // 左树数据化：meta.label 叶词条 + order 11（Agent 设置之后、默认会话设置之前）。
     // 不贡献 meta.description（与 Agent 设置同款——自带头部 + 节根 height:100% 的
     // 「清单 + 表单」双栏节）：壳层 .sp-main 是 block 滚动面，画了节头则节根 100%
-    // 叠在节头之下溢出 → 整面板跟着滚。取值序说明住节内横幅
-    ctx.slots.inject('settings:section', () =>
+    // 叠在节头之下溢出 → 整面板跟着滚。取值序说明住节内横幅。
+    // 移动面不进（cr-2201）：工作区设置 = 桌面管理面（目录降级行「只留预览面」）
+    if (!mobileFace.value) ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-domain-workspace.settings',
         component: defineAsyncComponent(() => import('./WorkspaceSettingsHost.vue')),

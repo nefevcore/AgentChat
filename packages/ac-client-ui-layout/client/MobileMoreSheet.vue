@@ -18,6 +18,7 @@ import { ref, computed, inject, watch, onMounted, onBeforeUnmount } from 'vue';
 import { Avatar, Icon, Sheet } from '@agentchat/webui-kit';
 import { useClientContext, VIEWER_ID } from 'ac-client-runtime';
 import { useUiStore, MOBILE_TAB_PANELS, type ListPanelId } from './uiStore.ts';
+import { faceRef, switchFace, type Face } from './face.ts';
 import { useActivityBarActions, usePrimaryPanelMetas, type ActivityBarActionDef } from './activityBarActions.ts';
 import { auxSidebarRailDefs, auxBadgeText, badgeTextOf, type AuxSidebarPanelDef } from './auxSidebarViews.ts';
 import { createBackupRunner, checkUpdateOnce } from './systemActions.ts';
@@ -124,6 +125,12 @@ onMounted(async () => {
     <button class="ms-item" @click="act(() => ui.openGlobalSettings())">
       <Icon name="settings" :size="18" />
       <span>全局设置</span>
+    </button>
+    <!-- 面开关（cr-2201）：手机面 ↔ 桌面面——写 localStorage 覆盖后整页重载（行集
+         与降级行的席位贡献随面重装配）；当前面按自动判定时切到另一面、否则切回 -->
+    <button class="ms-item" @click="act(() => switchFace(faceRef === 'mobile' ? 'desktop' : 'mobile'))">
+      <Icon :name="faceRef === 'mobile' ? 'monitor' : 'smartphone'" :size="18" />
+      <span>{{ faceRef === 'mobile' ? '切换到桌面界面' : '切换到手机界面' }}</span>
     </button>
     <button class="ms-item" @click="act(backup.run)" :disabled="backup.busy.value">
       <Icon name="download" :size="18" />

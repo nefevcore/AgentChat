@@ -172,6 +172,10 @@ themeId（cr-936 主题包——可选，仅 theme 行）。
   是渲染端决策——壳在拉取后、物化前按面裁行（`apps/ui/client/mobile-face.ts`：允许表 +
   inject 闭包；面判定 = 壳桥在场 / `?face=` 覆盖，不读屏宽），被裁的行包不取、不执行、
   不占席位；boot 与 reload 同一口径，比对基线恒为裁后行集。桌面零改动。
+  **面单源住 ui-layout**（cr-2201）：`ac-client-ui-layout/client/api` 导出 `detectFace` /
+  `faceRef` / `mobileFace`（优先级 `?face=` > localStorage 覆盖〔「更多」面开关〕> 壳桥 > desktop）；
+  壳裁行与降级行的面感知同一判定——已装载的行按 `mobileFace` 在行内跳过桌面管理面的
+  席位贡献（设置节等），面在启动期定值，开关 = 写覆盖 + 整页重载。
 - 应用语义（cr-1844 2026-12-18 修正裁决五的前提）：重拉后与上次 wire 比对——
   **非隔离行的集合或 entry 变化（新增 · rev 变化 · 移除）= 整页重 boot**；
   isolated 行 entry 变化 → 重建 iframe、移除 → 回收；纯样式 / theme 行就地应用；

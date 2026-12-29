@@ -115,9 +115,10 @@
 
 ### 7.2 移动面（cr-2195）
 
-- 壳侧按端裁行：`apps/ui/client/mobile-face.ts`——允许表 = 目录「进 + 降级」25 行（正本 `reports/mobile-face-plan-draft.md` §二），面判定 = `window.AgentChatShell` 在场（本桥 `addJavascriptInterface`）或 `?face=mobile`；被裁的 11 个桌面管理面行包不经回环桥取回。机制说明见 `webui-v3.md` §4.3.3「按端选面」。
-- 不改壳桥契约、不改 wire：面只是壳的渲染决策；首开经中继取回的行包资源 68 → 46（桌面 headless 对照）。
-- 降级行的窄屏形态仍归行内媒体查询； dock 展开态返回键另见 cr-2192。
+- 壳侧按端裁行：`apps/ui/client/mobile-face.ts`——允许表 = 目录「进 + 降级」21 行（正本 `reports/mobile-face-plan-draft.md` §二；cr-2201 起 fs / shell / run-code / browser 四个纯工具卡行改不进，转录内退回 ui-tool 通用卡），面判定单源 `ac-client-ui-layout/client/face.ts`（`?face=` > localStorage 覆盖 > 本桥 `window.AgentChatShell` 在场 > desktop）；被裁的 15 个桌面管理面行包不经回环桥取回。机制说明见 `webui-v3.md` §4.3.3「按端选面」。
+- 不改壳桥契约、不改 wire：面只是壳的渲染决策；首开经中继取回的行包资源 68 → 46（F1，桌面 headless 对照）→ F2 后再少 4 行。
+- 降级行的面感知在行内（`mobileFace`）：移动面不注册「默认会话设置」「工作区设置」两节，设置左树只剩通用 / Agent 设置 / 通知 / 只读 / 远程设备；其余窄屏形态仍归行内媒体查询。
+- 「更多」Sheet 有面开关（「切换到桌面界面」/「切换到手机界面」：写 localStorage 覆盖 + 整页重载）——手机上也能退回完整桌面面；dock 展开态已消费返回键（cr-2192：先收起再退页）。
 
 ### 7.1 R6 线格式（与旧路兼容）
 

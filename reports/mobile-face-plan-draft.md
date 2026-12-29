@@ -41,9 +41,10 @@
 | ui-todo | dock-widget / tool-card | 任务进度 | 降级 | dock 折叠只读；展开态返回键 cr-2192 |
 | ui-goal | dock-widget / tool-card | 目标进度 | 降级 | dock 只读 |
 | ui-workspace | aux-sidebar / overlay / settings | 图片预览 / 文件查看 | 降级 | 只留预览面，设置节不进 |
-| ui-settings | overlay / settings:section | 设置面板 | 降级 | 移动面只渲染精简节（通知 / 只读 / 主题 / 远程设备） |
+| ui-settings | overlay / settings:section | 设置面板 | 降级 | 移动面只渲染精简节（F2 cr-2201：默认会话设置 / 工作区设置两节在行内按 mobileFace 不注册；通知 / 只读 / 远程设备 / 通用 / Agent 设置保留——「更多」头像行直达 Agent 设置） |
 | ui-remote | settings:section | 设备页 | 降级 | 只读：状态 / 审计；配对走原生面板 |
-| ui-fs / ui-shell / ui-run-code / ui-browser / ui-web | tool-card / aux-sidebar | 桌面工具结果富视图 | 降级 | 不装载即退回 ui-tool 通用卡（点名缺席降级语义） |
+| ui-fs / ui-shell / ui-run-code / ui-browser | tool-card | 桌面工具结果富视图 | 不进（F2 改，cr-2201） | 纯工具卡行：不装载即退回 ui-tool 通用卡（点名缺席降级语义）；原判「降级」但无其他席位 |
+| ui-web | tool-card / aux-sidebar | 网页搜索卡 + 搜索侧栏 | 降级 | 卡与侧栏保留（搜索结果卡手机可读） |
 | ui-quota | aux-sidebar | 额度 | 降级 | 只读小卡或并入「更多」 |
 | ui-tickets | primary-sidebar / inject-card / composer-hint | 入向工单 | 不进 | 用户裁决 2026-12-29；工单域桌面专属 |
 | ui-onboarding | activity-bar:more-menu / overlay | 新手引导向导 + 「更多」里的「新手引导」项 | 不进 | 用户裁决 2026-12-29；「更多」Sheet 本体不归此行（它只贡献「新手引导」一项），不进只少一项 |
@@ -56,7 +57,7 @@
 | ui-schedule / ui-timer / ui-usage | aux-sidebar | 日程 / 定时 / 用量 | 不进 | 首版不进，按需再开 |
 | ui-skill | （无席位，数据面） | 技能清单 RPC 客户端 | 进 | 零 UI 成本；消费方经 `client/api` 种子静态 import，装不装载无差别，保守进 |
 
-计数（2026-12-29 用户裁决后）：进 14 + 降级 11 + 不进 11 = 36 行，待核 0；移动面装载 25 行（含降级），首版可只开 14 行核心试水。
+计数（2026-12-29 用户裁决后；F2 cr-2201 调整）：进 14 + 降级 7 + 不进 15 = 36 行，待核 0；移动面装载 21 行（含降级），首版可只开 14 行核心试水。
 
 ## 三、「按端选面」机制可行性（WebUI v3）
 
@@ -79,7 +80,7 @@
 | 批 | 内容 | 测试标准 | 验证目标 |
 |---|---|---|---|
 | F1 | B1 壳侧允许表（开关 `mobileFace`，缺省关）+ inject 闭包 + 单测 | `pnpm webui:typecheck`、apps/ui 单测、成对构建 | 开关开时移动端首开经中继取回的行包数量下降 ≥ 50%（Resource Timing 对照 `mobile-realdevice-verify-2026-12-29.md` §三） |
-| F2 | 目录裁决落表（本草案 §二定稿）+ 降级行的窄屏形态 | 同上 + 真机走查 | 移动端设置左树只剩精简节；转录内工具卡退回通用卡可读 |
+| F2 ✅ 2026-12-29（cr-2201） | 目录裁决落表（本草案 §二定稿）+ 降级行的窄屏形态：面单源进 ui-layout（face.ts）；设置两节行内不注册；fs/shell/run-code/browser 改不进；「更多」面开关；dock 返回键（cr-2192） | 同上 + 真机走查 | 移动端设置左树只剩精简节；转录内工具卡退回通用卡可读 |
 | F3 | B2 声明下沉（`ac.faces.web.mobile` → wire）+ gen 链 | `node scripts/gen-row-catalog.mjs`、`pnpm test` 全量 | 允许表退役；桌面 wire 字节不变（无 mobile 位时缺省 true） |
 | F4（可选） | 原生承接 1–2 个面（仅当 F2 后仍有不达标面） | — | 报告 R11 口径 |
 

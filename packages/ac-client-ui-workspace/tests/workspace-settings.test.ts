@@ -55,6 +55,9 @@ describe('工作区设置节接线', () => {
     expect(index).toContain("ctx.slots.inject('settings:section', () =>");
     expect(index).toContain("id: 'webui-domain-workspace.settings',");
     expect(index).toContain('order: 11,');
+    // 移动面不进（cr-2201）：工作区设置 = 桌面管理面，注册受 mobileFace 守卫
+    expect(index).toContain("if (!mobileFace.value) ctx.slots.inject('settings:section', () =>");
+    expect(index).toContain("import { mobileFace, type AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';");
     const squash = (s: string): string => s.replace(/\s+/g, ' ');
     expect(squash(index)).toContain(squash(`meta: { section: 'workspaceSettings', label: '工作区设置', group: 'main' },`));
     expect(index).not.toContain("description: '挂载工作区的设置层");

@@ -29,13 +29,13 @@ describe('mobile-face · 按面裁行', () => {
   });
 
   it('mobile：允许表外裁掉、表内保留，wire 其余字段（rev / seeds / warnings）原样', () => {
-    const wire = wireOf([row('ac-client-ui-plugin-registry'), row('ac-client-ui-tool'), row('ac-client-ui-llm-pool')]);
+    const wire = wireOf([row('ac-client-ui-plugin-registry'), row('ac-client-ui-tool'), row('ac-client-ui-llm-pool'), row('ac-client-ui-shell')]);
     const sel = applyFace(wire, 'mobile');
     expect(sel.wire.rows.map((r) => r.id)).toEqual(['ac-client-ui-tool']);
-    expect(sel.dropped).toEqual(['ac-client-ui-plugin-registry', 'ac-client-ui-llm-pool']);
+    expect(sel.dropped).toEqual(['ac-client-ui-plugin-registry', 'ac-client-ui-llm-pool', 'ac-client-ui-shell']);
     expect(sel.wire.rev).toBe('test');
     expect(sel.wire.seeds).toBe(wire.seeds);
-    expect(wire.rows.length).toBe(3); // 入参不变异
+    expect(wire.rows.length).toBe(4); // 入参不变异
   });
 
   it('inject 闭包：依赖被裁的行一并裁；依赖在表内的保留；点名缺席不算', () => {
@@ -51,8 +51,9 @@ describe('mobile-face · 按面裁行', () => {
     expect(sel.wire.rows.map((r) => r.id)).toEqual(['ac-client-ui-group', 'ac-client-ui-agents', 'ac-client-ui-subagent']);
   });
 
-  it('允许表与目录一致：进 14 + 降级 11 = 25 行', () => {
-    expect(MOBILE_FACE_ROWS.size).toBe(25);
+  it('允许表与目录一致：进 14 + 降级 7 = 21 行（fs/shell/run-code/browser 纯工具卡行不进——退回通用卡）', () => {
+    expect(MOBILE_FACE_ROWS.size).toBe(21);
+    for (const id of ['ac-client-ui-fs', 'ac-client-ui-shell', 'ac-client-ui-run-code', 'ac-client-ui-browser']) expect(MOBILE_FACE_ROWS.has(id)).toBe(false);
     expect(MOBILE_FACE_ROWS.has('ac-client-theme-midnight')).toBe(true);
     expect(MOBILE_FACE_ROWS.has('ac-client-ui-conversation')).toBe(true);
   });
@@ -65,6 +66,8 @@ describe('mobile-face · 面判定', () => {
     expect(detectFace({ location: { search: '' }, AgentChatShell: { post() {} } })).toBe('mobile');
     expect(detectFace({ location: { search: '' }, AgentChatShell: {} })).toBe('desktop');
     expect(detectFace({ location: { search: '?face=bogus' } })).toBe('desktop');
+    // localStorage 覆盖（「更多」面开关写入）压过壳桥（cr-2201）
+    expect(detectFace({ location: { search: '' }, localStorage: { getItem: () => 'desktop', setItem: () => {}, removeItem: () => {} }, AgentChatShell: { post() {} } })).toBe('desktop');
   });
 });
 

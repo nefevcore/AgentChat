@@ -50,7 +50,7 @@ const PanelDockAsync = defineAsyncComponent(() => import('./PanelDock.vue'));
 // ------------------------------------------------------------
 
 import { SLOT_KEY, type MessageViewDef } from './messageViews.ts';
-import { useUiStore } from 'ac-client-ui-layout/client/api';
+import { useUiStore, mobileFace } from 'ac-client-ui-layout/client/api';
 import type { AuxSidebarPanelDef } from 'ac-client-ui-layout/client/api';
 
 /** 内置 final 消息视图出厂清单（user/assistant——内置 id 无 renderer，
@@ -440,8 +440,9 @@ export const conversationClientPlugin = clientPlugin({
     // 数据面 sessionDefaults（浏览器本地），节宿主随行装卸（settings:section
     // 选举席贡献，order 12：通用 / Agent 设置之后、模型管理之前）。本节只有
     // 新会话初值，实例级配置项一律住「通用」节。meta.description = 内容区
-    // 节头说明（壳画节头）
-    ctx.slots.inject('settings:section', () =>
+    // 节头说明（壳画节头）。移动面不进（cr-2201）：手机设置左树只留精简节——
+    // 新会话初值归桌面管理面；通知 / 只读两节照常。
+    if (!mobileFace.value) ctx.slots.inject('settings:section', () =>
       ctx.slots.register('settings:section', {
         id: 'webui-base-conversation.session-defaults',
         component: SessionDefaultsSectionAsync,
