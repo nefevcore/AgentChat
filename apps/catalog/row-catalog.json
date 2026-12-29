@@ -990,22 +990,55 @@
           "type": "boolean",
           "description": "总开关：关闭后全部外部 IM 通道停止启动（热生效）。关闭期间到达的消息按通道配置丢弃。",
           "default": true
-        },
-        {
-          "key": "inbound.reception",
-          "label": "判定职位",
-          "type": "json",
-          "description": "JSON 对象（判定职位全局一份，全部通道共用）：agentId（判定 Agent，必填；缺席 / 不存在 / 含工作类行 → 全部通道拒启）/ tools?（判定会话工具面，缺省前台工具族）/ workspace?（判定会话挂靠工作区——手册 skill 与沙箱根跟它走）/ timezone?（判定读面时区，缺省沿 settings〔timers〕.timezone）。保存后热生效（判定者变更重校验 + 重登记，通过即切换）。判定者属性只在本块配置：通道级的 receptionAgentId / receptionTools / receptionWorkspace / timezone 不再生效（配了只告警）；userIsolation 无替代配置。",
-          "default": {}
-        },
-        {
-          "key": "inbound.channels",
-          "label": "通道清单",
-          "type": "json",
-          "description": "JSON 数组，每项一个通道（入口属性）：id / adapter / allowFrom（白名单，空 = 全拒）/ credentialsRef / route 等。凭据一律走凭据引用（env: 前缀或凭据服务），勿在此写明文。保存后热重载。",
-          "default": []
         }
       ],
+      "section": "inbound",
+      "owner": "ac-inbound-row"
+    },
+    {
+      "id": "inbound-reception",
+      "label": "判定职位",
+      "fields": [
+        {
+          "key": "inbound.reception.agentId",
+          "label": "判定 Agent",
+          "type": "string",
+          "description": "判定 Agent 的 id（必填）。缺席 / 不存在 / 低权校验不过 → 全部通道拒启。低权要求二选一：Agent 行集不含工作类行（fs-tools / shell-tools / browser / subagent 等），或在「判定工具面」显式配置不含工作类工具的清单。"
+        },
+        {
+          "key": "inbound.reception.tools",
+          "label": "判定工具面",
+          "type": "list",
+          "description": "每行一个工具名。判定会话的工具面恒为此清单（与判定 Agent 行集无关，高权 Agent 入住即受限形态）；留空 = 缺省前台工具族（dispatch_task / list_conversations / send_reply / load_skill / 读面 / 记忆 / session_digest / resolve_alert）。清单含工作类工具 = 低权豁免失效。",
+          "default": [
+            "dispatch_task",
+            "list_conversations",
+            "send_reply",
+            "load_skill",
+            "read_conversation",
+            "search_history",
+            "dispatch_status",
+            "probe_path",
+            "memory_write",
+            "memory_grep",
+            "session_digest",
+            "resolve_alert"
+          ]
+        },
+        {
+          "key": "inbound.reception.workspace",
+          "label": "判定工作区",
+          "type": "string",
+          "description": "判定会话挂靠的工作区 id：手册 skill 与沙箱允许根跟它走（换判定 Agent 不丢手册）。留空 = 不挂靠。"
+        },
+        {
+          "key": "inbound.reception.timezone",
+          "label": "判定读面时区",
+          "type": "string",
+          "description": "判定输入时间戳的格式化时区（IANA 名，如 Asia/Shanghai）。留空 = 沿通用设置的时区，再缺省 Asia/Shanghai。"
+        }
+      ],
+      "description": "全部通道共用的前台判定职位：外部消息先交判定 Agent 分派到会话（一个职位一份）。保存后热生效——判定者变更重校验 + 重登记，通过即切换。",
       "section": "inbound",
       "owner": "ac-inbound-row"
     },
@@ -1378,7 +1411,7 @@
     {
       "id": "inbound",
       "label": "入向通道",
-      "description": "外部 IM 通道接入的总开关与通道清单。",
+      "description": "外部 IM 通道接入：通道清单、判定职位与总开关。",
       "order": 22,
       "owners": [
         "ac-inbound-row"

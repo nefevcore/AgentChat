@@ -1,0 +1,47 @@
+{
+  "name": "ac-client-ui-inbound",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "入向通道设置节前端行：通道清单专属编辑器（清单 + 表单 + 运行态——读面 inbound/channels RPC 每条通道为何在跑 / 没起；写面 config/set inbound.channels 整值，领域对象清单与 llmProviders / searchProviders 同类不按键声明）；总开关与判定职位由声明组在同一节下方泛化渲染（ui-settings DeclaredGroupsSection 追加）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/*": "./src/*",
+    "./client": "./client/index.ts"
+  },
+  "scripts": {
+    "test": "node ../../scripts/run-tests.mjs ."
+  },
+  "agentchat": {
+    "plugin": true
+  },
+  "ac": {
+    "faces": {
+      "web": {
+        "entry": "./client/dist/index.js",
+        "seats": [
+          "settings:section"
+        ],
+        "isolated": false
+      }
+    }
+  },
+  "dependencies": {
+    "@agentchat/webui-kit": "workspace:*",
+    "ac-client-runtime": "workspace:*",
+    "ac-client-ui-settings": "workspace:*",
+    "vue": "^3.4.0"
+  },
+  "keywords": [
+    "agentchat"
+  ],
+  "devDependencies": {
+    "@agentchat/cordis": "workspace:*",
+    "ac-extension-core": "workspace:*",
+    "vitest": "^4.1.10"
+  },
+  "files": [
+    "src",
+    "client/dist"
+  ]
+}

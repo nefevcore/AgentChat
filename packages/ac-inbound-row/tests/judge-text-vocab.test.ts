@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { DEFAULT_RECEPTION_TOOLS } from '../src/service.ts';
+import { DEFAULT_RECEPTION_TOOLS } from '../src/config.ts';
 
 const SRC = path.join(import.meta.dirname, '..', 'src');
 const read = (f: string): string => fs.readFileSync(path.join(SRC, f), 'utf8');

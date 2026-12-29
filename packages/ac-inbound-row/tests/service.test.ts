@@ -13,7 +13,8 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, Recipient } from 'a
 import { fileURLToPath } from 'node:url';
 import { writeAgentConfig } from 'ac-agents-core';
 import { isEventEnvelope } from 'ac-envelope-core';
-import { InboundService, DEFAULT_RECEPTION_TOOLS, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
+import { InboundService, checkReceptionLowPrivilege, type PostOfficeLike } from '../src/service.ts';
+import { DEFAULT_RECEPTION_TOOLS } from '../src/config.ts';
 
 const ROOT = path.join('sandbox', 'test-inbound-row-' + process.pid);
 const CATALOG = fileURLToPath(new URL('../../../apps/catalog/row-catalog.json', import.meta.url));
@@ -1439,6 +1440,80 @@ describe('inbound/list 分页与过滤', () => {
     } finally { await f2.dispose(); await f1.dispose(); }
   });
 });
+
+describe('inbound/channels 设置面板读面（cr-2168）', () => {
+  function makeRpcCtx(): { calls: Map<string, (p: unknown) => unknown>; ctx: Context } {
+    const calls = new Map<string, (p: unknown) => unknown>();
+    const ctx = new Context();
+    ctx.provide('webServer', { registerRpc: (n: string, h: (p: unknown) => unknown) => { calls.set(n, h); } } as never);
+    return { calls, ctx };
+  }
+  type View = {
+    adapters: string[]; defaults: Record<string, unknown>; diagnostics: string[];
+    reception: Record<string, unknown> | null; enabled: boolean;
+    channels: Array<{ id: string; running: boolean; problem?: string; egress?: string }>;
+  };
+
+  it('每条配置通道的运行态：在跑 / 已停用 / 适配器未知 / 凭据不可用各报各因；解析期跳过的条目不进清单', async () => {
+    const { calls, ctx } = makeRpcCtx();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) { super(c, { dataRoot: ROOT, adapterFactories: { fake: () => new FakeAdapter(), nocred: () => null } }); }
+    });
+    await Promise.all([f1, f2]);
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    try {
+      (ctx.get('config') as { set(k: string, v: unknown): void }).set('inbound', {
+        reception: RECEPTION,
+        channels: [
+          { id: 'on', adapter: 'fake', allowFrom: ['u1'] },
+          { id: 'off', adapter: 'fake', enabled: false, allowFrom: ['u1'] },
+          { id: 'ghost', adapter: 'nope', allowFrom: ['u1'] },
+          { id: 'nocred', adapter: 'nocred', allowFrom: ['u1'] },
+          { adapter: 'fake' }, // 缺 id——解析期跳过，只在诊断面
+        ],
+      });
+      const res = calls.get('inbound/channels')!({}) as View;
+      expect(res.adapters).toEqual(expect.arrayContaining(['fake', 'nocred', 'qqbot', 'webui', 'system']));
+      expect(res.reception).toEqual({ agentId: 'admin' });
+      expect(res.enabled).toBe(true);
+      expect(res.defaults.mergeWindowMs).toBe(1200);
+      expect(res.defaults.maxApprovalTier).toBe('allow-sandbox');
+      expect(res.channels.map((c) => c.id)).toEqual(['on', 'off', 'ghost', 'nocred']);
+      const by = Object.fromEntries(res.channels.map((c) => [c.id, c]));
+      expect(by.on).toMatchObject({ running: true, egress: 'self' }); // FakeAdapter 有 send → self
+      expect(by.off).toMatchObject({ running: false, problem: '已停用（enabled = false）' });
+      expect(by.ghost!.running).toBe(false);
+      expect(String(by.ghost!.problem)).toContain('适配器未知：nope');
+      expect(String(by.nocred!.problem)).toContain('凭据不可用');
+    } finally { await f2.dispose(); await f1.dispose(); }
+  });
+
+  it('判定职位缺席 → reception null + 通道 problem 指向职位不可用 + 诊断在场；总开关关闭 → enabled false + 全部「总开关已关闭」', async () => {
+    const { calls, ctx } = makeRpcCtx();
+    const f1 = ctx.plugin(class extends ConfigService { constructor(c: Context) { super(c, { root: ROOT }); } });
+    const f2 = ctx.plugin(class extends InboundService {
+      constructor(c: Context) { super(c, { dataRoot: ROOT, adapterFactories: { fake: () => new FakeAdapter() } }); }
+    });
+    await Promise.all([f1, f2]);
+    writeAgentConfig(ROOT, { id: 'admin', model: 'mock', rows: RECEPTION_ROWS });
+    try {
+      const cfg = ctx.get('config') as { set(k: string, v: unknown): void };
+      cfg.set('inbound', { channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'] }] });
+      const absent = calls.get('inbound/channels')!({}) as View;
+      expect(absent.reception).toBeNull();
+      expect(absent.channels[0]!.problem).toContain('判定职位不可用');
+      expect(absent.diagnostics.join('\n')).toContain('inbound.reception');
+      cfg.set('inbound', { reception: RECEPTION, channels: [{ id: 'qq', adapter: 'fake', allowFrom: ['u1'] }] });
+      cfg.set('settings.inbound.enabled', false);
+      const off = calls.get('inbound/channels')!({}) as View;
+      expect(off.enabled).toBe(false);
+      expect(off.reception).toEqual({ agentId: 'admin' }); // 职位本身仍就绪（与通道启停解耦）
+      expect(off.channels[0]).toMatchObject({ running: false, problem: '总开关已关闭' });
+    } finally { await f2.dispose(); await f1.dispose(); }
+  });
+});
+
 describe('§8 settings 分层开关', () => {
   it('全局 settings.inbound.enabled=false → 所有通道不启动（热生效）', async () => {
     const h = await boot();

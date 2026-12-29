@@ -17,7 +17,8 @@ import {
   removeConfigKey,
   mergeConfigDomains,
   saveConfigDomains,
-  sanitizeConfigValue,
+  maskSecrets,
+  preserveMasked,
   writeConfigKey,
   type ConfigDomains,
   type ConfigFace,
@@ -225,7 +226,7 @@ describe('config-face：save 的 replace 语义 / merge 的 patch 语义', () =>
   });
 });
 
-describe('config-face：读面掩码回填 / sanitize 纯函数', () => {
+describe('config-face：读面掩码回填 / 掩码保留合并', () => {
   it('backfillPoolMasks：凭据在场 = 掩码、缺席 = 空串', () => {
     const creds = new MemoryCredentials();
     creds.set('POOL:a', 'sk-1');
@@ -235,8 +236,41 @@ describe('config-face：读面掩码回填 / sanitize 纯函数', () => {
     expect(config.llmProviders.b).toEqual({ base_url: 'y', api_key: '' });
   });
 
-  it('sanitizeConfigValue：递归剥离对象字段位掩码（数组元素位保留——现状语义）', () => {
-    expect(sanitizeConfigValue({ a: { api_key: API_KEY_MASK, x: 1 }, nested: { api_key: API_KEY_MASK } })).toEqual({ a: { x: 1 }, nested: {} });
+  it('preserveMasked：掩码原位换回现值（对象字段 / 数组元素按 id 配对，重排不串）；现值也缺 = 不落键；非掩码值照旧', () => {
+    const current = { a: { token: 'tk-real', x: 1 }, list: [{ id: 'p', secret: 's0' }, { id: 'q', secret: 's1' }], gone: { password: 'p' } };
+    const incoming = { a: { token: API_KEY_MASK, x: 2 }, list: [{ id: 'q', secret: API_KEY_MASK }, { id: 'new', secret: API_KEY_MASK }], fresh: { api_key: API_KEY_MASK } };
+    expect(preserveMasked(current, incoming)).toEqual({
+      a: { token: 'tk-real', x: 2 }, list: [{ id: 'q', secret: 's1' }, { id: 'new' }], fresh: {},
+    });
+    // 无身份键的元素退回同下标配对
+    expect(preserveMasked([{ secret: 's0' }], [{ secret: API_KEY_MASK }])).toEqual([{ secret: 's0' }]);
+  });
+
+  it('maskSecrets 后缀匹配：驼峰凭据键（clientSecret / accessToken）同样打码；非凭据键（cacheKey / tlsPin）不动', () => {
+    expect(maskSecrets({ credentials: { appId: 'a', clientSecret: 's3' }, at: { accessToken: 't' }, cacheKey: 'k', tlsPin: 'pin', empty: { token: '' } }))
+      .toEqual({ credentials: { appId: 'a', clientSecret: API_KEY_MASK }, at: { accessToken: API_KEY_MASK }, cacheKey: 'k', tlsPin: 'pin', empty: { token: '' } });
+  });
+
+  it('config/set 整值写回不丢打码键：非池域嵌套凭据（inbound.channels[].token）掩码回传 = 不动（cr-2168）', () => {
+    const face = new MemoryConfig();
+    const creds = new MemoryCredentials();
+    face.set('inbound', { channels: [{ id: 'qq', adapter: 'fake', token: 'tk-keep', allowFrom: ['u1'] }] });
+    // 读面打码后原样回传（面板看不到真值）——改了 allowFrom、token 仍是掩码
+    write(face, creds, 'inbound', { channels: [{ id: 'qq', adapter: 'fake', token: API_KEY_MASK, allowFrom: ['u2'] }] });
+    expect(face.data.inbound).toEqual({ channels: [{ id: 'qq', adapter: 'fake', token: 'tk-keep', allowFrom: ['u2'] }] });
+    // 新增条目带掩码而现值缺 → 无可保留，不落键（也绝不把掩码字面量写进盘）
+    write(face, creds, 'inbound', { channels: [{ id: 'new', adapter: 'fake', token: API_KEY_MASK }] });
+    expect(face.data.inbound).toEqual({ channels: [{ id: 'new', adapter: 'fake' }] });
+  });
+
+  it('点路径键的现值按路径取（inbound.channels 整值写：掩码键自嵌套现值保留——首版按顶层键取值致线上凭据丢键）', () => {
+    // 内存面按顶层键存点路径字面量——写面 pathOf 取现值须先归一到顶层对象形状
+    const face = new MemoryConfig();
+    const creds = new MemoryCredentials();
+    face.data.inbound = { channels: [{ id: 'qq', adapter: 'fake', credentials: { appId: 'a', clientSecret: 'cs-keep' } }], reception: { agentId: 'admin' } };
+    write(face, creds, 'inbound.channels', [{ id: 'qq', adapter: 'fake', credentials: { appId: 'a', clientSecret: API_KEY_MASK }, allowFrom: ['u2'] }]);
+    expect(face.data['inbound.channels']).toEqual([{ id: 'qq', adapter: 'fake', credentials: { appId: 'a', clientSecret: 'cs-keep' }, allowFrom: ['u2'] }]);
+    expect((face.data.inbound as { reception: unknown }).reception).toEqual({ agentId: 'admin' }); // 兄弟键零触碰
   });
 
   it('poolProviderKey：域 → provider 名', () => {

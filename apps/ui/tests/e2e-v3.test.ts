@@ -132,7 +132,7 @@ describe('webui-v3 · 全量通（真基座文档）', () => {
 
     const wire = await (await fetch(base + '/api/ui/wire')).json() as { rows: { id: string; isolated: boolean; entry?: string }[] };
     const loadable = wire.rows.filter((r) => !r.isolated && r.entry !== undefined).length;
-    expect(loadable).toBe(34); // 全量通前置：宿主侧全部 34 行进 wire
+    expect(loadable).toBe(35); // 全量通前置：宿主侧全部 35 行进 wire
 
     const result = await bootUiClientV3({
       fetchWire: async () => (await (await fetch(base + '/api/ui/wire')).json()) as never,

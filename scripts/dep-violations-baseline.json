@@ -68,6 +68,7 @@
     "R4|ac-ui-app→ac-client-ui-desktop-storage",
     "R4|ac-ui-app→ac-client-ui-fs",
     "R4|ac-ui-app→ac-client-ui-goal",
+    "R4|ac-ui-app→ac-client-ui-inbound",
     "R4|ac-ui-app→ac-client-ui-markdown-render",
     "R4|ac-ui-app→ac-client-ui-onboarding",
     "R4|ac-ui-app→ac-client-ui-panel",

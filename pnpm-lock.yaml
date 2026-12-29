@@ -724,6 +724,9 @@ importers:
       ac-client-ui-group:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-group
+      ac-client-ui-inbound:
+        specifier: workspace:*
+        version: link:../../packages/ac-client-ui-inbound
       ac-client-ui-jobs:
         specifier: workspace:*
         version: link:../../packages/ac-client-ui-jobs
@@ -1441,6 +1444,31 @@ importers:
         specifier: ^3.4.0
         version: 3.5.41(typescript@5.9.3)
     devDependencies:
+      ac-extension-core:
+        specifier: workspace:*
+        version: link:../ac-extension-core
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@20.19.43)(jsdom@30.0.1(@noble/hashes@2.4.0)(canvas@3.2.3))(vite@8.2.1(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+
+  packages/ac-client-ui-inbound:
+    dependencies:
+      '@agentchat/webui-kit':
+        specifier: workspace:*
+        version: link:../ac-webui-kit
+      ac-client-runtime:
+        specifier: workspace:*
+        version: link:../ac-client-runtime
+      ac-client-ui-settings:
+        specifier: workspace:*
+        version: link:../ac-client-ui-settings
+      vue:
+        specifier: ^3.4.0
+        version: 3.5.41(typescript@5.9.3)
+    devDependencies:
+      '@agentchat/cordis':
+        specifier: workspace:*
+        version: link:../vendor/cordis
       ac-extension-core:
         specifier: workspace:*
         version: link:../ac-extension-core

@@ -3,8 +3,8 @@
 // config 段：白名单键 + 掩码 sanitize + 池凭据侧信道）
 //
 // 三件事，两条落盘单源：
-//   ① 可写键白名单 + 掩码 sanitize（点路径首段命中即放行；等于掩码的
-//      字段绝不回写盘）；
+//   ① 可写键白名单 + 掩码保留（点路径首段命中即放行；等于掩码的字段绝不回写盘
+//      ——写面 preserveMasked 原位换回现值，掩码 = 该字段不动）；
 //   ② 池条目 api_key 侧信道：真实 key 写 credentials/（config.json 永不
 //      落 key）——掩码 = 不动 / '' = 删（locked 密文保留）/ 新值 = 存；
 //      凭据条目名由 credentialKey 单源铸造（__GLOBAL___POOL:<NAME>_API_KEY
@@ -102,33 +102,57 @@ export function assertConfigKey(domains: ConfigDomains, key: string): void {
 }
 
 /**
- * 保存前 sanitize：递归剥离值等于掩码的字段（打码凭据绝不回写盘）。
- * 掩码字段「从 payload 消失」= 本次不表态（config/save 的池条目保持语义）。
+ * 读面深度脱敏：以 api_key / apiKey / token / secret / password 结尾的字符串字段一律
+ * 打码（后缀匹配——inbound.channels[].credentials.clientSecret 这类驼峰凭据键此前漏网，
+ * 整段 channels 经 config/get 原样进浏览器，cr-2168）。写面 preserveMasked 原位换回现值。
  */
-export function sanitizeConfigValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((v) => sanitizeConfigValue(v));
-  if (value === null || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (v === API_KEY_MASK) continue;
-    out[k] = sanitizeConfigValue(v);
-  }
-  return out;
-}
-
-/** 读面深度脱敏：任何 *key / api_key / token / secret 字段一律打码 */
 export function maskSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(maskSecrets);
   if (value === null || typeof value !== 'object') return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (/^(api_?key|token|secret|password)$/i.test(k) && typeof v === 'string' && v !== '') { out[k] = API_KEY_MASK; continue; }
+    if (/(api_?key|token|secret|password)$/i.test(k) && typeof v === 'string' && v !== '') { out[k] = API_KEY_MASK; continue; }
     out[k] = maskSecrets(v);
   }
   return out;
 }
 
 const isEntry = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * 掩码保留合并：incoming 深处的掩码值（读面 maskSecrets 打码的凭据——面板看不到
+ * 真值、只能原样回传）原位换成 current 同路径的现值；现值也缺 = 无可保留，不落键
+ * （掩码字面量绝不写盘）。「掩码 = 不动」对非池域的嵌套对象同样成立：整值写回若
+ * 按剥除处理，inbound.channels[].token 这类第三方适配器自定义凭据键会在一次保存
+ * 里静默丢失（cr-2168）。池条目 api_key 不经此处——extractPoolCredentials 已先消费。
+ *
+ * 数组元素按身份配对：带 id / name 的元素在 current 全数组里找同身份者（删改重排
+ * 后同下标已是别的对象——按下标配对会把 A 的密钥串给 B）；无身份键才退回同下标。
+ */
+export function preserveMasked(current: unknown, incoming: unknown): unknown {
+  if (incoming === API_KEY_MASK) return current;
+  if (Array.isArray(incoming)) {
+    const curList: unknown[] = Array.isArray(current) ? current : [];
+    const identityOf = (v: unknown): string | undefined => {
+      if (!isEntry(v)) return undefined;
+      const id = v.id ?? v.name;
+      return typeof id === 'string' ? id : undefined;
+    };
+    return incoming.map((v, i) => {
+      const id = identityOf(v);
+      const cur = id === undefined ? curList[i] : curList.find((c) => identityOf(c) === id);
+      return preserveMasked(cur, v) ?? null;
+    });
+  }
+  if (!isEntry(incoming)) return incoming;
+  const cur: Record<string, unknown> = isEntry(current) ? current : {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(incoming)) {
+    const merged = preserveMasked(cur[k], v);
+    if (merged !== undefined) out[k] = merged;
+  }
+  return out;
+}
 
 /**
  * 提取池条目 api_key 进凭据库并从返回值剥离（返回同形状值，可直接进
@@ -220,8 +244,19 @@ export function writeConfigKey(
   assertConfigKey(domains, key);
   if (value === undefined) throw new Error('参数 value 缺失');
   const warnings: string[] = [];
-  face.set(key, sanitizeConfigValue(extractPoolCredentials(face.all(), creds, key, value, warnings)));
+  const current = face.all();
+  face.set(key, preserveMasked(pathOf(current, key), extractPoolCredentials(current, creds, key, value, warnings)));
   return warnings;
+}
+
+/** 点路径取值（中途非对象 → undefined；与 ConfigService.get 点路径同语义——单键写的现值按同一路径取） */
+function pathOf(root: unknown, key: string): unknown {
+  let cur: unknown = root;
+  for (const part of key.split('.')) {
+    if (!isEntry(cur)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
 }
 
 /**
@@ -260,14 +295,14 @@ export function removeConfigKey(face: ConfigFace, domains: ConfigDomains, key: s
  */
 export function saveConfigDomains(face: ConfigFace, creds: PoolCredentialFace, domains: ConfigDomains, next: unknown): string[] {
   if (!isEntry(next)) throw new Error('参数 config 须为对象');
-  // 顺序要紧：sanitize 先剥掉掩码字段（= 保持不变），再对存留的池条目
-  // 提取真实 key（''/新值）——被剥掉的掩码条目不动凭据库。
-  const payload = sanitizeConfigValue(next) as Record<string, unknown>;
+  // 掩码字段经 preserveMasked 原位换回现值（= 保持不变）；池条目 api_key 的掩码
+  // 在 extractPoolCredentials 里消费——不动凭据库
+  const payload = next as Record<string, unknown>;
   const current = face.all();
   const warnings: string[] = [];
   for (const key of [...domains].sort()) {
     if (key in payload) {
-      face.set(key, extractPoolCredentials(current, creds, key, payload[key], warnings));
+      face.set(key, preserveMasked(current[key], extractPoolCredentials(current, creds, key, payload[key], warnings)));
     } else if (key in current) {
       face.delete(key);
     }
@@ -287,8 +322,8 @@ export function mergeConfigDomains(face: ConfigFace, creds: PoolCredentialFace, 
   for (const key of Object.keys(patch)) assertConfigKey(domains, key);
   const current = face.all();
   const warnings: string[] = [];
-  for (const [key, value] of Object.entries(sanitizeConfigValue(patch) as Record<string, unknown>)) {
-    face.set(key, extractPoolCredentials(current, creds, key, value, warnings));
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    face.set(key, preserveMasked(current[key], extractPoolCredentials(current, creds, key, value, warnings)));
   }
   return warnings;
 }

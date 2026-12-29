@@ -8,6 +8,8 @@
 // 缺席 / agentId 非法 → reception undefined（行侧全部通道拒启，fail-closed）。
 // 通道级不生效键（判定者 / 工具面 / 工作区 / 时区 / userIsolation）解析期列诊断
 // ——调用方告警，不静默（防「配了以为生效」）。
+// 本模块是纯数据 / 纯库：global-config.ts（构建期 gen 链 import）引 DEFAULT_RECEPTION_TOOLS
+// 作声明缺省；inbound/channels RPC 引 CHANNEL_DEFAULTS 作表单 placeholder 单源（cr-2168）。
 // ============================================================
 import { normalizeCustody, type CustodyConfig } from './custody.ts';
 import { SYSTEM_ADAPTER_ID, SYSTEM_SENDER_ID } from './system-adapter.ts';
@@ -237,7 +239,39 @@ const RETIRED_CHANNEL_KEYS = ['receptionAgentId', 'receptionTools', 'receptionWo
 /** 全局块已知键（未列出的键进诊断——拼写错误不静默） */
 const RECEPTION_KEYS = new Set(['agentId', 'tools', 'workspace', 'timezone']);
 
-const DEFAULTS = {
+/**
+ * 前台判定会话缺省工具面（能力面固化——判定会话的工具面由本清单决定，与入住者
+ * Agent 行集无关）：dispatch_task/list_conversations/send_reply——「按什么分派/在飞
+ * 什么/给用户回什么」。清单成员须同时过两面：菜单轴「有没有能力」、安全轴「不含
+ * WORK_ROWS 工作类行」。
+ * load_skill：判定会话挂靠工作区后，工作区约定目录（skills/）的手册以技能目录
+ * 注入——技能正文要经 load_skill 拉取，缺它则看得到卡片却打不开。只读加载器，不进
+ * 低权判据。
+ * session_digest：判定会话同样会触发归档整理轮，缺它时归档轮只能手工替代；守卫语义
+ * 不变（仅整理轮 meta 放行，见 ac-shell-rows/src/archive.ts）。
+ * 住本模块（纯数据）：global-config.ts 声明 inbound.reception.tools 的缺省值引用它
+ * ——构建期 gen 链 import 声明模块，被引模块不得带装载副作用（cr-2168）。
+ */
+export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
+  // 路由/回执面（notify 不在缺省面——判定账本 52:1、用例不可达；实现保留给显式配置）
+  'dispatch_task', 'list_conversations', 'send_reply',
+  // 技能（工作区手册加载）
+  'load_skill',
+  // 读面：会话历史 / 跨会话检索 / 分派状态 / 工作区侦察
+  'read_conversation', 'search_history', 'dispatch_status', 'probe_path',
+  // 记忆：写口恒落判定者自己的记忆时间线（MemoryService 的 agentId 作用域），
+  // 不碰文件/账本——路由角色需要的「记住用户偏好」
+  'memory_write', 'memory_grep',
+  // 判定会话归档整理轮的提交载体：菜单轴「有没有能力」——判定会话的 rows 由本清单
+  // 固化（toolsOverride），少了它整理轮载体缺席；可见性另由 run meta.deliverable.via 门控
+  'session_digest',
+  // 告警闭卷口（设计「告警必经判定」）：system 通道的信教判定者处置后登记闭卷——
+  // 缺省面少了它 = 教了调不了
+  'resolve_alert',
+];
+
+/** 通道级行为参数缺省（解析兜底 + inbound/channels RPC 的表单 placeholder 单源，cr-2168） */
+export const CHANNEL_DEFAULTS = {
   receptionTimeoutMs: 120_000,
   pendingTimeoutMs: 1_800_000,
   maxReplyChars: 1400,
@@ -361,7 +395,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       adapter,
       enabled: c.enabled !== false,
       allowFrom,
-      receptionTimeoutMs: num(c.receptionTimeoutMs, DEFAULTS.receptionTimeoutMs),
+      receptionTimeoutMs: num(c.receptionTimeoutMs, CHANNEL_DEFAULTS.receptionTimeoutMs),
       ...(workspaceMenu !== undefined && workspaceMenu.length > 0 ? { workspaceMenu } : {}),
       ...(mergeWindowMs !== undefined ? { mergeWindowMs } : {}),
       ...(mergeMax !== undefined ? { mergeMax } : {}),
@@ -369,9 +403,9 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
       ...(egress !== undefined ? { egress } : {}),
       ...(ticketLedger !== undefined ? { ticketLedger } : {}),
       ...(custody !== undefined ? { custody } : {}),
-      pendingTimeoutMs: num(c.pendingTimeoutMs, DEFAULTS.pendingTimeoutMs),
-      maxReplyChars: num(c.maxReplyChars, DEFAULTS.maxReplyChars),
-      maxRepliesPerPending: num(c.maxRepliesPerPending, DEFAULTS.maxRepliesPerPending),
+      pendingTimeoutMs: num(c.pendingTimeoutMs, CHANNEL_DEFAULTS.pendingTimeoutMs),
+      maxReplyChars: num(c.maxReplyChars, CHANNEL_DEFAULTS.maxReplyChars),
+      maxRepliesPerPending: num(c.maxRepliesPerPending, CHANNEL_DEFAULTS.maxRepliesPerPending),
       ...(str(c.credentialsRef) !== undefined ? { credentialsRef: str(c.credentialsRef)! } : {}),
       ...(appId !== undefined && secret !== undefined ? { credentials: { appId, clientSecret: secret } } : {}),
       route: {
@@ -385,7 +419,7 @@ export function parseInboundConfig(raw: unknown): InboundConfig {
             }
           : {}),
         allowedTargets,
-        maxApprovalTier: str(r.maxApprovalTier) ?? DEFAULTS.maxApprovalTier,
+        maxApprovalTier: str(r.maxApprovalTier) ?? CHANNEL_DEFAULTS.maxApprovalTier,
         templates,
       },
     });

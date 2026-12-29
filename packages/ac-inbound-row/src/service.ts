@@ -36,7 +36,7 @@ import type { ChannelAdapter, InboundMessage, OutboundMedia, PairingRecord, Reci
 import { issueConversationId, issueRequestId, makeEventEnvelope } from 'ac-envelope-core';
 import { createQqBotAdapter } from 'ac-im-qqbot';
 import { normalizePoolModels, splitModelRef, type LlmPoolEntry } from 'ac-llm';
-import { credentialsOf, parseInboundConfig, type InboundChannelConfig, type ReceptionConfig, type RouteTemplate } from './config.ts';
+import { CHANNEL_DEFAULTS, credentialsOf, DEFAULT_RECEPTION_TOOLS, parseInboundConfig, type InboundChannelConfig, type InboundConfig, type ReceptionConfig, type RouteTemplate } from './config.ts';
 import { readWorkspaces, runEndsOf, type RunEndSlice } from './history.ts';
 import { saveImagesIntoText } from './image.ts';
 import { createWebuiAdapter } from './webui-adapter.ts';
@@ -216,18 +216,6 @@ export interface LowPrivilegeCheck {
   error?: string;
 }
 
-/**
- * 前台判定会话缺省工具面（DEFAULT_RECEPTION_TOOLS；能力面固化——判定会话的工具面由
- * 本清单决定，与入住者 Agent 行集无关）：dispatch_task/list_conversations/send_reply
- * ——「按什么分派/在飞什么/给用户回什么」。清单成员须同时过两面：菜单轴「有没有能力」、
- * 安全轴「不含 WORK_ROWS 工作类行」。
- * load_skill：判定会话挂靠工作区后，工作区约定目录（skills/）的手册以技能目录
- * 注入——技能正文要经 load_skill 拉取，缺它则看得到卡片却打不开（手册 skill 注入
- * 在场，但工具面被固化吃掉加载入口）。只读加载器，不进低权判据。
- * session_digest：判定会话同样会触发归档整理轮（archive 行注入整理请求，要求调
- * session_digest 提交），缺它时归档轮只能手工替代；守卫语义不变（仅整理轮 meta
- * 放行，见 ac-shell-rows/src/archive.ts）。
- */
 /** 内容指纹幂等窗：平台消息 id 缺席时的去重窗口 */
 const CONTENT_DEDUPE_MS = 10 * 60_000;
 
@@ -258,25 +246,6 @@ interface DeliveryItem {
   recovered?: boolean;
 }
 
-
-export const DEFAULT_RECEPTION_TOOLS: readonly string[] = [
-  // 路由/回执面（notify 不在缺省面——判定账本 52:1、用例不可达；实现保留给显式配置）
-  'dispatch_task', 'list_conversations', 'send_reply',
-  // 技能（工作区手册加载）
-  'load_skill',
-  // 读面：会话历史 / 跨会话检索 / 分派状态 / 工作区侦察
-  'read_conversation', 'search_history', 'dispatch_status', 'probe_path',
-  // 记忆：写口恒落判定者自己的记忆时间线（MemoryService 的
-  // agentId 作用域），不碰文件/账本——路由角色需要的「记住用户偏好」
-  'memory_write', 'memory_grep',
-  // 判定会话归档整理轮的提交载体：这是菜单轴「有没有能力」——判定会话的 rows 由本清单
-  // 固化（toolsOverride），少了它整理轮载体缺席（carrierAbsent）；可见性另由 run meta.deliverable.via 门控
-  //（session-digest 能力行 discover），普通轮不见——不是死配置
-  'session_digest',
-  // 告警闭卷口（设计「告警必经判定」）：system 通道的信教判定者处置后登记闭卷——
-  // 缺省面少了它 = 教了调不了（账本 29 条告警全部只记账）
-  'resolve_alert',
-];
 
 /**
  * 判定 Agent 低权校验（双判据）：
@@ -571,6 +540,10 @@ export class InboundService extends Service {
    *  （2s），刚起跑的 run 可能尚未入镜像（宁漏不误）。每拍重建，嫌疑解除的条目自然出表 */
   private goneSeen = new Map<string, number>();
   private readonly runtimes = new Map<string, ChannelRuntime>();
+  /** 最近一次 reload 的解析产物（inbound/channels 读面：配置在、运行不在的通道也在此） */
+  private lastParsed: InboundConfig = { reception: undefined, channels: [], diagnostics: [] };
+  /** 未运行通道的原因（id → 文案）：设置面板运行态读面——「配了没起」要可见，不能只在日志里（cr-2168） */
+  private readonly problems = new Map<string, string>();
   /** 判定会话 uuid（全局一条；meta/inbound-reception.json 持久化；'' = 尚未铸造） */
   private receptionConv = '';
   /** 生效中的判定职位（ensureReception 产物；undefined = 全局块缺席 / 校验不过——通道全拒启） */
@@ -820,6 +793,52 @@ export class InboundService extends Service {
     });
     // 任务账读面与控面——账停用返回 disabled
     web.registerRpc('inbound/tickets', (p: unknown) => this.ticketsRpc(p));
+    // 设置面板「入向通道」节的运行态读面（前端行 ac-client-ui-inbound 消费；写面走
+    // config/set inbound.channels——配置本体归 config 行，本面只读）：适配器选项 /
+    // 表单缺省 / 每条配置通道的运行态与未启原因 / 解析诊断 / 判定职位 / 总开关
+    web.registerRpc('inbound/channels', () => ({
+      adapters: this.adapterIds(),
+      defaults: this.channelDefaults(),
+      channels: this.channelStates(),
+      diagnostics: this.lastParsed.diagnostics,
+      reception: this.reception === undefined ? null : {
+        agentId: this.reception.agentId,
+        ...(this.reception.workspace !== undefined ? { workspace: this.reception.workspace } : {}),
+        ...(this.reception.timezone !== undefined ? { timezone: this.reception.timezone } : {}),
+      },
+      enabled: this.globalInboundEnabled(),
+    }));
+  }
+
+  /** 通道级行为参数缺省（表单 placeholder 单源——与解析兜底同引 config.ts 常量；合并窗口两项住本模块） */
+  private channelDefaults(): Record<string, unknown> {
+    return {
+      receptionTimeoutMs: CHANNEL_DEFAULTS.receptionTimeoutMs,
+      pendingTimeoutMs: CHANNEL_DEFAULTS.pendingTimeoutMs,
+      maxReplyChars: CHANNEL_DEFAULTS.maxReplyChars,
+      maxRepliesPerPending: CHANNEL_DEFAULTS.maxRepliesPerPending,
+      maxApprovalTier: CHANNEL_DEFAULTS.maxApprovalTier,
+      mergeWindowMs: DEFAULT_MERGE_WINDOW_MS,
+      mergeMax: DEFAULT_MERGE_MAX,
+      digestMode: 'always',
+      ticketLedger: true,
+    };
+  }
+
+  /**
+   * 每条配置通道的运行态（区别于 status()——那只列在跑的运行时）：配置在而不在跑的
+   * 通道带 problem（已停用 / 职位不可用 / 总开关关 / 适配器未知或撤注册 / 凭据不可用）。
+   * 解析期被跳过的通道（缺 id / adapter、egress 非法）不在 lastParsed.channels 里——它们只在诊断里。
+   */
+  private channelStates(): Array<Record<string, unknown>> {
+    return this.lastParsed.channels.map((c) => {
+      const rt = this.runtimes.get(c.id);
+      if (rt !== undefined) {
+        return { id: c.id, adapter: c.adapter, enabled: c.enabled, running: true, egress: egressText(rt.egress), pending: this.table.activeCount(c.id) };
+      }
+      const problem = this.problems.get(c.id);
+      return { id: c.id, adapter: c.adapter, enabled: c.enabled, running: false, ...(problem !== undefined ? { problem } : {}) };
+    });
   }
 
   // ---------------- 配置与通道生命周期 ----------------
@@ -828,6 +847,8 @@ export class InboundService extends Service {
   reload(): void {
     const cfgSvc = this.ctx.get('config') as { get<T>(key: string, fallback?: T): T | undefined } | undefined;
     const parsed = parseInboundConfig(cfgSvc?.get('inbound'));
+    this.lastParsed = parsed;
+    this.problems.clear();
     for (const d of parsed.diagnostics) this.ctx.logger.warn('[inbound] ' + d);
     // 判定职位先于通道（生命周期解耦）：全局块 → 低权校验 → 铸 / 采用 uuid → 重定向表
     // → 登记。不通过：首启 error（下方通道全拒启，fail-closed）/ 热更 warn + 保留旧职位（通道照常）
@@ -843,6 +864,15 @@ export class InboundService extends Service {
         if (this.everRegistered.has(c.adapter) && !this.factories.has(c.adapter)) continue;
         wanted.set(c.id, c);
       }
+    }
+    // 未进 wanted 的通道记原因（运行态读面——与下方启动路径里 startChannel 记的
+    // 适配器未知 / 凭据不可用 合成「每条配置通道为何不在跑」）
+    for (const c of parsed.channels) {
+      if (wanted.has(c.id)) continue;
+      this.problems.set(c.id, !c.enabled ? '已停用（enabled = false）'
+        : this.reception === undefined ? '判定职位不可用——全部通道拒启'
+        : !this.globalInboundEnabled() ? '总开关已关闭'
+        : '适配器已撤注册：' + c.adapter);
     }
 
     // 停用已消失/关闭的通道
@@ -892,16 +922,19 @@ export class InboundService extends Service {
         + '）——请安装提供该适配器的插件（manifest provides.inboundAdapters 含 "' + cfg.adapter + '"，经插件面板人审授予 host 权限），或改正 adapter 取值';
       if (this.settling) throw new Error('[inbound] ' + hint);
       this.ctx.logger.error('[inbound] ' + hint);
+      this.problems.set(cfg.id, hint);
       return;
     }
     const adapter = factory(cfg);
 
     if (adapter === null) {
       this.ctx.logger.warn('[inbound] 通道 ' + cfg.id + ' 凭据不可用（credentialsRef/credentials 均未命中）——不启动');
+      this.problems.set(cfg.id, '凭据不可用（credentialsRef / credentials 均未命中）——请检查凭据引用与对应环境变量');
       return;
     }
     const rt: ChannelRuntime = { cfg, adapter, egress: resolveEgress(cfg, adapter) };
     this.runtimes.set(cfg.id, rt);
+    this.problems.delete(cfg.id);
     const log = (line: string): void => { this.ctx.logger.info('[inbound/' + cfg.id + '] ' + line); };
     log('出口 ' + egressText(rt.egress) + (cfg.egress === undefined ? '（未显式配置，按适配器能力）' : ''));
     // 崩溃/强杀恢复——上代缓冲里没投出的消息先入队（窗口照常合并），

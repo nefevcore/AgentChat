@@ -242,6 +242,15 @@ describe('宿主 web 面接线', () => {
     await rpc(ws, 'llm/pool-credential', { name: 'glm', value: '' });
     expect(readCredential(ROOT, key, '__GLOBAL___POOL:GLM_API_KEY')).toBeNull();
 
+    // ⑦ 点路径整值写的掩码保留（cr-2168）：inbound.channels[].credentials.clientSecret 读面
+    //    打码（后缀匹配）→ 面板原样回传 = 不动；现值按点路径自嵌套对象取（首版按顶层键取
+    //    致线上凭据丢键）。设置面板「入向通道」的通道编辑器就走这条路
+    await rpc(ws, 'config/set', { key: 'inbound.channels', value: [{ id: 'qq', adapter: 'qqbot', credentials: { appId: 'a', clientSecret: 'cs-e2e-keep' }, allowFrom: ['u1'] }] });
+    const gotInbound = await rpc<{ config: Record<string, any> }>(ws, 'config/get', {});
+    expect(gotInbound.config.inbound.channels[0].credentials).toEqual({ appId: 'a', clientSecret: '••••••••' });
+    await rpc(ws, 'config/set', { key: 'inbound.channels', value: [{ ...gotInbound.config.inbound.channels[0], allowFrom: ['u2'] }] });
+    expect(onDisk().inbound.channels[0]).toEqual({ id: 'qq', adapter: 'qqbot', credentials: { appId: 'a', clientSecret: 'cs-e2e-keep' }, allowFrom: ['u2'] });
+
     ws.close();
   }, 30_000);
 
