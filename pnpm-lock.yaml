@@ -4196,9 +4196,6 @@ importers:
       ac-system-events:
         specifier: workspace:*
         version: link:../ac-system-events
-      ac-text-budget:
-        specifier: workspace:*
-        version: link:../ac-text-budget
       ac-todo:
         specifier: workspace:*
         version: link:../ac-todo

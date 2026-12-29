@@ -1,7 +1,8 @@
 // ============================================================
 // 系统状态自查行单测：只注册 system_status（不提供 grep_history / read_history）
 // 覆盖：runtime 版本戳 / assembly 注册面 + 行装载 + run_face / sessions 规模 /
-// context 估算与 fail-loud / host 开卷告警折叠 + 定时器 + 服务缺席省略。
+// context 回放口径估算（v2 步伪行计入 / 压缩代边界 shadow）与 fail-loud / host 开卷告警
+// 折叠 + 定时器 + 服务缺席省略。
 // 数据根恒 sandbox（红线）。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -77,6 +78,20 @@ function writeConversation(
   return dir;
 }
 
+/** 写一份 v2 会话账本（头行 version 2 + 事件行按落盘序编 seq） */
+function writeV2Conversation(dataRoot: string, agentId: string, conversationId: string, rows: unknown[]): string {
+  const dir = path.join(dataRoot, 'agents', agentId, 'sessions', conversationId);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = [JSON.stringify({
+    type: 'session-header', version: 2, createdAt: '2026-12-29T10:00:00.000Z',
+    participants: conversationId.split('~'), kind: 'agent-pair',
+  })];
+  let seq = 0;
+  for (const row of rows) lines.push(JSON.stringify({ seq: ++seq, ...(row as Record<string, unknown>) }));
+  fs.writeFileSync(path.join(dir, 'messages.jsonl'), lines.join('\n') + '\n', 'utf-8');
+  return dir;
+}
+
 let fibers: Fiber[] = [];
 beforeEach(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
@@ -120,7 +135,7 @@ describe('system-status 行', () => {
         runtime: { pid: number; data_root: string; base_version: { shell: number | undefined; host: number | undefined }; memory: Record<string, number> };
         assembly: { tool_count: number; tools: string[]; rows: { count: number; loaded: string[] }; run_face: { count: number; tools: string[] } };
         count: number;
-        context: { replay_lines: number; estimated_tokens: { total: number } };
+        context: { ledger_rows: number; estimated_tokens: { active: number; total: number } };
         host: { alerts: { open: number; items: unknown[] }; timers: { count: number }; mcp_servers: unknown; jobs: unknown };
       };
     };
@@ -134,8 +149,8 @@ describe('system-status 行', () => {
     expect(r.output.assembly.rows.loaded).toEqual([]); // 无 boot-graph 文件 = 空清单
     expect(r.output.assembly.run_face).toMatchObject({ count: 2, tools: ['system_status', 'read'] });
     expect(r.output.count).toBe(1); // 本 agent 只有 CONV 一个会话
-    expect(r.output.context.replay_lines).toBe(3);
-    expect(r.output.context.estimated_tokens.total).toBeGreaterThan(0);
+    expect(r.output.context.ledger_rows).toBe(3);
+    expect(r.output.context.estimated_tokens.active).toBeGreaterThan(0);
     expect(r.output.host.alerts).toEqual({ open: 0, items: [] });
     expect(r.output.host.timers.count).toBe(0);
     expect(r.output.host.mcp_servers).toBeUndefined(); // mcp 行未装
@@ -201,10 +216,38 @@ describe('system-status 行', () => {
     expect(s.output.sessions[0]).toMatchObject({ conversation_id: CONV, ledger_lines: 4 }); // header + 3 行
     expect(s.output.sessions[0].bytes).toBeGreaterThan(0);
     const c = await h.tools.call('system_status', { section: 'context' }, { conversationId: CONV, agentId: SELF }) as {
-      output: { replay_lines: number; estimated_tokens: { total: number; note: string } };
+      output: { ledger_rows: number; estimated_tokens: { active: number; total: number; note: string } };
     };
-    expect(c.output.replay_lines).toBe(3);
+    expect(c.output.ledger_rows).toBe(3);
+    expect(c.output.estimated_tokens.active).toBe(c.output.estimated_tokens.total); // 无压缩代 = 全账本活跃
     expect(c.output.estimated_tokens.note).toContain('近似');
+  });
+
+  it('context 口径与归档触发同源：v2 步事件（含 tool-call-result）计入 active；压缩代边界前的行只进 total', async () => {
+    const t0 = Date.parse('2026-12-29T10:00:00.000Z');
+    const run = (id: string, base: number, fill: string, size: number): unknown[] => [
+      { type: 'step/content', run: id, step: 0, text: '查', timestamp: base },
+      { type: 'step/tool-call', run: id, step: 0, toolCallId: 'tc-' + id, name: 'read', arguments: '{}', timestamp: base },
+      { type: 'step/tool-call-result', run: id, toolCallId: 'tc-' + id, result: { ok: true, output: fill.repeat(size) }, timestamp: base + 100 },
+      { type: 'run-end', run: id, finish: 'completed', timestamp: base + 200 },
+      { type: 'message', role: 'agent', content: '答', agent_id: SELF, message_id: 'm-' + id, timestamp: base + 200 },
+    ];
+    writeV2Conversation(ROOT, SELF, CONV, [
+      ...run('r-old', t0 + 1000, 'x', 10000), // 旧代：大体积工具结果
+      { type: 'compaction', run: 'c1', boundarySeq: 5, timestamp: t0 + 2000 }, // 边界盖过旧代 5 行
+      ...run('r-new', t0 + 3000, 'y', 20000), // 新代：大体积工具结果
+    ]);
+    const h = await boot();
+    const c = await h.tools.call('system_status', { section: 'context' }, { conversationId: CONV, agentId: SELF }) as {
+      ok: boolean; output: { ledger_rows: number; estimated_tokens: { active: number; total: number } };
+    };
+    expect(c.ok).toBe(true);
+    expect(c.output.ledger_rows).toBe(11);
+    // 新代工具结果计入 active——只数发言的话这里只有几个 token
+    expect(c.output.estimated_tokens.active).toBeGreaterThan(5000);
+    // 旧代被边界 shadow：total − active ≈ 旧工具结果体量（'x'×10000 ≈ 3000）
+    expect(c.output.estimated_tokens.total - c.output.estimated_tokens.active).toBeGreaterThan(2500);
+    expect(c.output.estimated_tokens.active).toBeLessThan(c.output.estimated_tokens.total);
   });
 
   it('context 无会话上下文 / 越域键 → fail-loud（不静默）', async () => {

@@ -2,8 +2,9 @@
 // system-status.ts —— 系统状态自查能力行（不含会话历史检索：要分析历史写脚本更快）
 //
 // 分区（section）：runtime（壳进程 + 基座版本戳 + 数据根）/ assembly（注册面 +
-// 行装载状态 + 本 run 面）/ sessions（本域账本规模）/ context（当前会话回放 token
-// 估算）/ host（实例级 pull 读：开卷告警 / 本 Agent 定时器 / MCP server / 在跑 job）。
+// 行装载状态 + 本 run 面）/ sessions（本域账本规模）/ context（当前会话活跃上下文
+// 估算——回放口径、与归档触发同源）/ host（实例级 pull 读：开卷告警 / 本 Agent
+// 定时器 / MCP server / 在跑 job）。
 //
 // 口径：数据全部壳内现成源——process / ctx.tools / 数据根文件 / 软取服务（use-time
 // ctx.get，缺席即省略该项），零远程依赖，宿主缺席也照常回答；只读本域账本与公共
@@ -13,8 +14,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context, Plugin } from '@agentchat/cordis';
-import { readLedger } from 'ac-ledger';
-import { estimateTokens } from 'ac-text-budget';
+import { readDomainFacts, readLedger } from 'ac-ledger';
+import { replayTokensOfDir } from './estimate.ts';
 
 /** 会话键词法闸（对桶键 a~b / uuid / 群 gid；禁路径分隔与遍历） */
 const CONVERSATION_KEY = /^[A-Za-z0-9][A-Za-z0-9._~-]*$/;
@@ -38,24 +39,20 @@ export interface SystemStatusRowOptions {
 type ToolCall = { conversationId?: string; agentId?: string; face?: string[] };
 
 /**
- * 本 agent 会话回放文本（只读直读本域——空间不变式：读面不越域）：
- * summary.md 概要置首 + 真实发言（机制材料 context/event 是台账面，不入回放）。
+ * 本域会话上下文估算（只读直读本域——空间不变式：读面不越域）：回放口径与归档
+ * 触发同源（estimate.ts）——v2 步事件伪行（含 tool-call-result）与机制行皆计，
+ * 不是只数发言（cr-2178：此前只计 role=agent 行，20 万 token 的会话报 1.5 千）。
  * 目录/文件缺席 → undefined（调用方转 fail-loud 工具错误）。
  */
-function replayConversation(agentDir: string, conversationId: string): string[] | undefined {
-  const dir = path.join(agentDir, 'sessions', conversationId);
+function contextEstimateOf(dir: string, agentId: string): { ledgerRows: number; activeTokens: number; totalTokens: number } | undefined {
   if (!fs.existsSync(path.join(dir, 'messages.jsonl'))) return undefined;
-  const texts: string[] = [];
-  const summaryFile = path.join(dir, 'summary.md');
-  if (fs.existsSync(summaryFile)) {
-    const summary = fs.readFileSync(summaryFile, 'utf-8').trim();
-    if (summary !== '') texts.push(summary);
-  }
-  for (const row of readLedger(dir).rows) {
-    if (row.role !== 'agent') continue;
-    texts.push(row.content);
-  }
-  return texts;
+  const rows = readLedger(dir).rows;
+  const facts = readDomainFacts(dir, agentId);
+  return {
+    ledgerRows: rows.length,
+    activeTokens: replayTokensOfDir(dir, agentId, { activeOnly: true, rows, facts }),
+    totalTokens: replayTokensOfDir(dir, agentId, { rows, facts }),
+  };
 }
 
 /** 基座版本戳（profile/<proc>.yml 首行 `# ac-base-version: N`；缺席 undefined） */
@@ -134,26 +131,14 @@ export function makeSystemStatusRow(options: SystemStatusRowOptions): Plugin {
         const id = call.conversationId ?? call.agentId;
         return typeof id === 'string' && id !== '' ? id : undefined;
       };
-      /** 本域回放文本（越界/缺席 = fail-loud，不静默空集） */
-      const textsOf = (conversationId: string): string[] | { error: string } => {
-        if (!CONVERSATION_KEY.test(conversationId)) {
-          return { error: '会话键非法：' + JSON.stringify(conversationId) };
-        }
-        const texts = replayConversation(agentDir, conversationId);
-        if (texts === undefined) {
-          return { error: '本 agent 账本无该会话：' + conversationId + '（本行只读本域账本，不越域）' };
-        }
-        return texts;
-      };
-
       ctx.tools.register({
         name: 'system_status',
         description:
           '查询 AgentChat 系统运行时状态（平台开发诊断面）：runtime（壳进程 pid/uptime/内存 + 基座版本戳 + 数据根）、'
           + 'assembly（注册工具面 + 行装载状态 + 本 run 面）、sessions（本 agent 会话清单与规模）、'
-          + 'context（当前会话回放 token 估算）、host（开卷告警 / 本 Agent 定时器 / MCP server / 在跑 job——pull 现读）。'
+          + 'context（当前会话活跃上下文 token 估算——与归档触发同口径）、host（开卷告警 / 本 Agent 定时器 / MCP server / 在跑 job——pull 现读）。'
           + 'section 可选：all（缺省）/ runtime / assembly / sessions / context / host。'
-          + '上下文估算为近似值（CJK 0.6/其他 0.3 启发式），非精确计费数。',
+          + 'token 估算为回放口径近似值（CJK 0.6/其他 0.3 启发式，不含 system prompt 与工具 schema 注入面），非精确计费数。',
         parameters: {
           type: 'object',
           properties: {
@@ -241,17 +226,20 @@ export function makeSystemStatusRow(options: SystemStatusRowOptions): Plugin {
             };
             const contextOf = (conversationId: string | undefined) => {
               if (!conversationId) return { error: '缺少会话上下文（conversation_id 参数或当前会话身份）' };
-              const texts = textsOf(conversationId);
-              if (!Array.isArray(texts)) return { error: texts.error };
-              const totalTokens = texts.reduce((sum, t) => sum + estimateTokens(t), 0);
-              const recentTokens = texts.slice(-10).reduce((sum, t) => sum + estimateTokens(t), 0);
+              if (!CONVERSATION_KEY.test(conversationId)) {
+                return { error: '会话键非法：' + JSON.stringify(conversationId) };
+              }
+              const est = contextEstimateOf(path.join(agentDir, 'sessions', conversationId), options.agentId);
+              if (est === undefined) {
+                return { error: '本 agent 账本无该会话：' + conversationId + '（本行只读本域账本，不越域）' };
+              }
               return {
                 conversation_id: conversationId,
-                replay_lines: texts.length,
+                ledger_rows: est.ledgerRows,
                 estimated_tokens: {
-                  total: totalTokens,
-                  note: '近似估算（CJK 0.6/其他 0.3）——不含 system prompt 与工具 schema 注入面',
-                  recent_10_messages: recentTokens,
+                  active: est.activeTokens,
+                  total: est.totalTokens,
+                  note: '回放口径近似估算（CJK 0.6/其他 0.3），与归档触发同口径：active = 压缩代边界后仍进模型回放的行面 + 步伪行（含工具结果）；不含 system prompt 与工具 schema 注入面',
                 },
               };
             };

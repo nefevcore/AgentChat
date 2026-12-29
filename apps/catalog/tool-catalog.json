@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T14:21:52.201Z",
+  "generatedAt": "2026-12-29T08:10:04.797Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2571,7 +2571,7 @@
     },
     {
       "name": "memory_grep",
-      "description": "检索长期记忆时间线（正则 + 时间/对象/标签过滤轴；条目级分组输出）",
+      "description": "检索长期记忆时间线（正则 + 时间/对象/标签/型/问题链过滤轴；条目级分组输出）",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2594,6 +2594,28 @@
           "tag": {
             "type": "string",
             "description": "按标签过滤（可选）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "rule",
+              "record",
+              "state"
+            ],
+            "description": "按型过滤（可选）"
+          },
+          "thread": {
+            "type": "string",
+            "description": "按问题链过滤：#N / N / 外部链 id（可选；列全链）"
+          },
+          "before": {
+            "type": "number",
+            "description": "只看 seq 小于该值的条目（翻页：上次输出溢出注记里的最小 seq）"
+          },
+          "after": {
+            "type": "number",
+            "description": "只看 seq 大于该值的条目（可选）"
           }
         }
       },
@@ -2601,13 +2623,83 @@
     },
     {
       "name": "memory_write",
-      "description": "向长期记忆时间线追加一条记忆（自动铸 [日期] 前缀；跨会话可用；过时信息不必删改——写新条目自然覆盖）",
+      "description": "向长期记忆时间线追加一条记忆（自动铸 [日期] 前缀；跨会话可用；规则按问题链归档、状态限期）",
       "parameters": {
         "type": "object",
         "properties": {
           "content": {
             "type": "string",
-            "description": "记忆正文，以 [标签] 段开头（如 `[约定] 每周五同步`——标签从小词表取：约定/偏好/事实/教训/待办/档案），后接自包含的一句话或短段（未来的你只看这条就能想起来龙去脉）"
+            "description": "记忆正文，以 [标签] 段开头（如 `[约定] 每周五同步`——标签词表：约定/偏好/事实/教训/待办/档案/记录），后接自包含的一句话或短段（未来的你只看这条就能想起来龙去脉）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "rule",
+              "record",
+              "state"
+            ],
+            "description": "条目类型：identity 身份（恒注入）/ rule 规则（问题簿索引）/ record 记录（只检索）/ state 状态（限期注入，到期沉降）"
+          },
+          "thread": {
+            "type": "string",
+            "description": "问题链 id：#N（本时间线开启条 seq）或外部体系 id（cr-N / ISSUE-N / §21.x / 原则 N / goal id）；缺省自开新链"
+          },
+          "ref": {
+            "type": "string",
+            "description": "跨 Agent 条目引用 <agent>#<seq>（可选）"
+          },
+          "expect": {
+            "type": "string",
+            "description": "规则的适用条件 / 预期（可选；写后由 observe 验证）"
+          },
+          "summary": {
+            "type": "string",
+            "description": "一行索引句：根因 → 规则（≤60 字；可选；问题簿索引行直接用它）"
+          },
+          "observe": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "description": "被验证的链 id（#N 或外部 id）"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "hit",
+                  "miss",
+                  "partial"
+                ],
+                "description": "缺省 hit；miss = 复发"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "description": "验证事件（可选）"
+          },
+          "fix": {
+            "type": "string",
+            "enum": [
+              "mechanism"
+            ],
+            "description": "规则已固化进脚本/字段/守门（可选）"
+          },
+          "env": {
+            "type": "string",
+            "description": "规则成立环境：模型名@行集指纹（可选）"
+          },
+          "until": {
+            "type": "string",
+            "description": "state 的过期日 YYYY-MM-DD（可选；缺省 = 今天 + stateTtlDays）"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "收编进本链的既有条目 seq（backfill 归链用；不改原件）"
           },
           "peers": {
             "type": "array",
@@ -2966,7 +3058,7 @@
     },
     {
       "name": "session_digest",
-      "description": "会话压缩：把到此为止的会话写成一份接续用的总结并当场生效。时机由你判断——阶段收口后、开大任务前。压缩后：本轮剩余步骤仍跑在全量上下文里；从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息，被出清的细节不可回读——压前先把要留的内容写进 todo / 文件 / 记忆。归档整理轮内调用 = 提交整理结果（按归档整理请求的指令写）。会被拒绝：归档编排在途 / 10 分钟冷却内 / 活跃上下文还小（≤ 尾部保留预算 ×2，压缩无收益）/ text 为空或超长。",
+      "description": "会话压缩：把到此为止的会话写成一份接续用的总结并当场生效。压缩后：本轮剩余步骤仍跑在全量上下文里；从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息，被出清的细节不可回读。归档整理轮内调用 = 提交整理结果（按归档整理请求的指令写）。会被拒绝：归档编排在途 / 10 分钟冷却内 / 会话账本为空（总结无处落）/ text 为空或超长。时机、压前落盘与收束节奏见系统提示「阶段收口即压缩」段。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3432,7 +3524,7 @@
     },
     {
       "name": "system_status",
-      "description": "查询 AgentChat 系统运行时状态（平台开发诊断面）：runtime（壳进程 pid/uptime/内存 + 基座版本戳 + 数据根）、assembly（注册工具面 + 行装载状态 + 本 run 面）、sessions（本 agent 会话清单与规模）、context（当前会话回放 token 估算）、host（开卷告警 / 本 Agent 定时器 / MCP server / 在跑 job——pull 现读）。section 可选：all（缺省）/ runtime / assembly / sessions / context / host。上下文估算为近似值（CJK 0.6/其他 0.3 启发式），非精确计费数。",
+      "description": "查询 AgentChat 系统运行时状态（平台开发诊断面）：runtime（壳进程 pid/uptime/内存 + 基座版本戳 + 数据根）、assembly（注册工具面 + 行装载状态 + 本 run 面）、sessions（本 agent 会话清单与规模）、context（当前会话活跃上下文 token 估算——与归档触发同口径）、host（开卷告警 / 本 Agent 定时器 / MCP server / 在跑 job——pull 现读）。section 可选：all（缺省）/ runtime / assembly / sessions / context / host。token 估算为回放口径近似值（CJK 0.6/其他 0.3 启发式，不含 system prompt 与工具 schema 注入面），非精确计费数。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3860,9 +3952,6 @@
       "install_plugin",
       "unregister_plugin"
     ],
-    "session-digest": [
-      "session_digest"
-    ],
     "str-replace-editor": [
       "str_replace_editor"
     ],
@@ -3906,6 +3995,9 @@
     ],
     "run-code": [
       "run_code"
+    ],
+    "session-digest": [
+      "session_digest"
     ],
     "shell-tools": [
       "pwsh",
@@ -4627,7 +4719,7 @@
     {
       "owner": "memory",
       "event": "loop/after-run",
-      "description": "间隔 ∧（新增 ≥N ∨ 条目超阈）→ 自会话唤醒整理 run（memory_grep/write/forget 三件套落账）；水位 .dream.json",
+      "description": "间隔 ∧（新增 ≥N ∨ 条目超阈 ∨ 未链规则 ≥N ∨ 验证欠账 ≥M）→ 自会话唤醒整理 run（归链/补预期/验证/机制化提名/环境重估/合并/沉降/跨 Agent 去重）；水位 .dream.json",
       "role": "记忆整理轮 dream",
       "source": "builtin"
     },

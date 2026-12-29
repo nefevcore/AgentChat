@@ -41,8 +41,6 @@ import {
   mergeLearnedWindow,
   parseLearnedWindows,
   MODEL_WINDOWS_FILE,
-  replayProjection,
-  replayTokensFor,
   rowTsOf,
   replayTokensOf,
   resolveArchiveBudgets,
@@ -61,6 +59,7 @@ import { ARCHIVE_RUN_ORIGIN } from 'ac-core-utils'; // 整理轮成因词单源�
 import { recordOf, settingLayers } from 'ac-agents-core'; // 设置分层读取器
 import { ARCHIVE_REVIEW_REQUEST_PREFIX, ARCHIVE_REVIEW_REQUEST_SOURCE, ARCHIVE_REVIEW_RUN_PREFIX, ARCHIVE_SUMMARY_SOURCE, COMPACTION_RUN_INFIX, foldDigestOf, foldSession, foldStepsOf, isArchiveReviewResidue, readDomainFacts, readLedger, rowShadowedBy, snapBoundaryToStep, type LedgerRow } from 'ac-ledger';
 import { runSubmissionOf } from 'ac-ledger-core';
+import { replayTokensOfDir, type ReplayEstimateOptions } from './estimate.ts';
 import { SESSION_DIGEST_NAME } from './session-digest.ts';
 
 /**
@@ -446,36 +445,20 @@ export class ArchiveShellService extends Service {
     }
   }
 
-  /** 阈值估算（回放口径——replayTokensFor 纯库单源：摘要头计入〔注入形状含概要〕；
-   * viewer = 本 agent。v2 会话步级事实 = 事件行（无 role）——折叠出 steps 合成
-   * v1 段行同形伪行；概要源 = 压缩事件优先）。
-   *
-   *  opts.activeOnly：只计**活跃代**——被任一压缩代边界 shadow 的行剔除
-   *（rowShadowedBy 单源谓词：时刻放行前置 → seq 位置维 → 时刻维；无 seq 无数字
-   *  ts 的 v1 行由文件位置维兜底——此处无位置信息，保守放行）。伪行按其 run 的末
-   *  事实 seq/ts 判（与 foldLlmReplay 的 orphan slot 判定同源）。
+  /** 阈值估算（回放口径——与 system_status context 仪表同一组合口 estimate.ts：
+   *  账本读面 → replayProjection〔shadow 过滤 + v2 步伪行合成，版本判据 = 行面〕
+   *  → replayTokensFor；viewer = 本 agent）。opts.activeOnly：只计**活跃代**——
+   *  被任一压缩代边界 shadow 的行 / 步伪行剔除（rowShadowedBy 单源谓词 + run 级 /
+   *  步级判定全在投影内，与 foldLlmReplay 同口径：估算 = 注入形状）。
    *
    *  **为什么不是直读 sessionIndex**：session-index 是宿主侧行（host.yml），本行在
    *  壳进程（shell.yml）——ctx.get('sessionIndex') 跨进程恒 undefined，软取即死
    *  代码。壳侧持有账本读面（ac-ledger）足以自算：boundaries = 本域压缩代 →
    *  rowShadowedBy 过滤 → 回放口径估算。与宿主侧 activeContextTokens（索引
    *  est_tokens 累加）同语义、不同实现——两进程各自算自己需要的那份，不跨进程
-   *  递话（架构红线：能力间不传引用）。
-   *  opts.rows / facts：调用方已读过的账本行面 / 域事实直传（triggerCtxOf 一次
-   *  读面供估算与字节口径共用）。 */
-  private estimateOf(uuid: string, opts: { activeOnly?: boolean; rows?: LedgerRow[]; facts?: ReturnType<typeof readDomainFacts> } = {}): number {
-    const dir = this.sessionDir(uuid);
-    const rows = opts.rows ?? readLedger(dir).rows;
-    const facts = opts.facts ?? readDomainFacts(dir, this.agentId);
-    const fold = foldSession(this.dataRoot, uuid, [dir]);
-    // 投影单源：shadow 过滤 + 伪行合成（版本判据 = 行面）全在 ac-archive-core
-    // replayProjection。摘要头恒 null（archive-summary 行正文在 picked 内计量，
-    // 头不另发防双计）。
-    const proj = replayProjection(rows, facts, null, {
-      activeOnly: opts.activeOnly,
-      viewer: this.agentId,
-    });
-    return replayTokensFor(proj, this.agentId);
+   *  递话（架构红线：能力间不传引用）。 */
+  private estimateOf(uuid: string, opts: ReplayEstimateOptions = {}): number {
+    return replayTokensOfDir(this.sessionDir(uuid), this.agentId, opts);
   }
 
   /** 触发判定前置（maybeArchive / maybeRequestArchive 共用）：
