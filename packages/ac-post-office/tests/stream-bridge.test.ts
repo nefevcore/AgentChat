@@ -273,6 +273,22 @@ describe('ShellStreamBridge（旁带 → 前端帧）', () => {
     expect(meta.payload).toEqual(payload);
   });
 
+  // cr-2164 2026-12-29：bytes 同样在白名单外被剥落——前端据 bytes 判载入窗口
+  //（content 缺席 + bytes 在场 → 「载入中 · N KB」+ 可点开按需拉正文），漏键即
+  // 直播卡看似已就位却点不开。
+  it('上下文注入帧：bytes 过桥——前端载入态判据直达', () => {
+    const frames: FrontendFrame[] = [];
+    const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });
+    bridge.ingest({
+      stream: 'sid-1', kind: 'context-injected', source: 'datetime', label: '时间信息',
+      injectionId: 'ctx-2', run: 'run-1', bytes: 1339,
+      meta: { agent: 'alpha', conversationId: 'sid-1' },
+    });
+    const meta = frames.find((f) => f.type === 'session/context-injected')!.data.args[2] as Record<string, unknown>;
+    expect(meta.bytes).toBe(1339);
+    expect(meta.run).toBe('run-1');
+  });
+
   it('思考/工具分片透传：chunk.reasoning / chunk.toolCalls 直达前端消费面', () => {
     const frames: FrontendFrame[] = [];
     const bridge = new ShellStreamBridge({ send: (f) => frames.push(f) });

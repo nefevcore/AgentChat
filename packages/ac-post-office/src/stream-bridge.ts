@@ -183,6 +183,8 @@ export function streamFrameToFrontend(
             // 结构化载荷透传（ask 作答行的问答 Q/A + 关联键——前端据此把作答
             // 并回原提问卡；此处是白名单重建 meta，不带即整键剥落）
             ...(frame.payload !== undefined ? { payload: frame.payload } : {}),
+            // 注入体字节数（cr-2164）：前端载入态判据——此处不带即前端永远判不出载入窗口
+            ...(frame.bytes !== undefined ? { bytes: frame.bytes } : {}),
           },
         ],
       },

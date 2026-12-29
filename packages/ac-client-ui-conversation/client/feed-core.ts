@@ -644,23 +644,25 @@ export function createFeedCore(
   function noteFirstPageSettled(d: DialogFeed | undefined): void {
     if (d) d.firstPageSettleCount += 1;
   }
-  /** run 收束 → 重拉首屏。两驱动（收敛协议）：
+  /** 收束 / 注入落账 → 重拉首屏（收敛协议）：
    *  · session/run-settled 事件（settlement durable 落盘后端确证）→ delay=0
    *    即时重拉——构造保证下无赌窗；
-   *  · loop/after-run +500ms 兜底（事件丢失/旧后端/无 journal 直落 run）。
+   *  · session/context-injected 帧（注入落账，直播帧不带正文）→ delay=500
+   *    去抖重拉，权威行 contextContent 同锚吸收进直播行（卡可展开）；
+   *  · 用户点开载入中的注入卡 → loadInjectBodies 立即强制重拉（cr-2164）。
    *  期间新 run 开跑也无害——合并自带 live-wins 对齐。矩阵 pair（不含
    *  viewer）走 loadPairHistory（对桶两端寻址），直答/single 走常规
    *  loadHistory。 */
-  // 无条件重拉（两驱动同覆盖面）：一直开着的会话直播行未经历过历史合并，
+  // 无条件重拉（各驱动同覆盖面）：一直开着的会话直播行未经历过历史合并，
   // 不重拉就永远换不成权威收束行（persistedMsgId 缺失 → 分支/编辑/删除
   // 按钮要刷新页面才出现）。
   //
-  // 缩面（不整除役——服务端锚点操作 singles/fork、session/truncate 按
-  // message_id 定位，权威行仍须重拉换取；行级 seq 只是身份锚不是服务端
-  // 寻址键）：durable 确证驱动（run-settled，delay=0）刚触发过的分区，
-  // after-run 的 500ms 兜底重拉跳过——兜底只服务「run-settled 事件丢失 /
-  // 旧后端」的形态，durable 驱动已到场时它是纯冗余往返（fingerprint
-  // 短路虽省读，RPC 往返与 requestId 竞态窗口仍在）。
+  // 两个调用方（cr-2164 2026-12-29 校准）：run-settled durable 确证 delay=0；
+  // 注入帧落账 delay=500（权威行带 contextContent，同锚吸收进直播行）。
+  // 此前 delay>0 路径挂着一道「durable 驱动 2s 内跳过」守卫——它服务的是
+  // 已退役的 after-run 500ms 兜底；对注入路径纯属误伤：排队信在上一 run
+  // 收束瞬间起跑，before-run 材料帧紧跟 durable 重拉到窗 → 重拉被吞 → 直播
+  // 卡整个 run 存续期无正文、点不开。注入帧是新事实，不是冗余——守卫撤。
   //
   // 分区相关性门控：重拉只对【已落过首屏】的分区生效。后台会话
   //（定时/子 Agent/别的 Agent 自会话）的收束帧同样广播到前端——无条件
@@ -672,26 +674,39 @@ export function createFeedCore(
   // 支持指纹」（旧后端 / 桩下首屏落了也为空）。发过首屏的分区不跳（含失败
   // 回落 ready 的）：在途首屏可能早于收束行落盘读文件，重拉顶掉它才能补
   // persistedMsgId（见上方无条件重拉）。
-  const _durableReloadAt = new Map<DialogId, number>();
+  function runSettlementReload(dialogId: DialogId, conversationId: string | undefined, force = false): void {
+    const { kind, key } = parseDialogId(dialogId);
+    if (kind === 'group') return;
+    const sp = conversationId !== undefined ? parseKey(conversationId) : undefined;
+    if (kind === 'pair' && !pairHasViewer(key) && sp?.shape === 'pair') {
+      void loadPairHistory(dialogId, sp.left, sp.right, true);
+      return;
+    }
+    loadHistory(dialogId, VIEWER_ID.value, agentKeyOf(dialogId), kind === 'single' ? key : undefined, force, true);
+  }
+  // 延迟重拉去抖（cr-2164）：同拍多帧（before-run 材料 ×N 在 20ms 内连发）
+  // 只发一次首屏请求——此前每帧各起一个定时器，N 次 RPC 仅末个应答生效。
+  const _settleReloadTimer = new Map<DialogId, ReturnType<typeof setTimeout>>();
   function scheduleSettlementReload(dialogId: DialogId, conversationId: string | undefined, delayMs = 500) {
     const target = dialogs.value[dialogId];
     if (target !== undefined && target.status === 'idle') return;
-    if (delayMs > 0) {
-      const last = _durableReloadAt.get(dialogId);
-      if (last !== undefined && Date.now() - last < 2000) return; // durable 驱动刚到：兜底冗余
-    } else {
-      _durableReloadAt.set(dialogId, Date.now());
-    }
-    setTimeout(() => {
-      const { kind, key } = parseDialogId(dialogId);
-      if (kind === 'group') return;
-      const sp = conversationId !== undefined ? parseKey(conversationId) : undefined;
-      if (kind === 'pair' && !pairHasViewer(key) && sp?.shape === 'pair') {
-        void loadPairHistory(dialogId, sp.left, sp.right, true);
-        return;
-      }
-      loadHistory(dialogId, VIEWER_ID.value, agentKeyOf(dialogId), kind === 'single' ? key : undefined, false, true);
-    }, delayMs);
+    if (delayMs <= 0) { runSettlementReload(dialogId, conversationId); return; }
+    if (_settleReloadTimer.has(dialogId)) return; // 在途定时器已覆盖本拍
+    _settleReloadTimer.set(dialogId, setTimeout(() => {
+      _settleReloadTimer.delete(dialogId);
+      runSettlementReload(dialogId, conversationId);
+    }, delayMs));
+  }
+  /** 注入卡正文按需拉取（cr-2164）：直播帧按瘦身纪律不带正文，载入窗口
+   *  （落账 → 延迟重拉吸收）内卡无正文；用户点开载入中的卡 → 不等 500ms
+   *  定时器、不受指纹短路——立即强制重拉该分区首屏，同锚吸收 contextContent
+   *  后展开体自然到位（journal 落账先于用户反应，权威行已在）。 */
+  function loadInjectBodies(agent: string | undefined, conversationId: string | undefined): void {
+    const rk = routeDialog(frameAgentId(agent), conversationId);
+    if (!rk) return;
+    const pending = _settleReloadTimer.get(rk.dialogId);
+    if (pending !== undefined) { clearTimeout(pending); _settleReloadTimer.delete(rk.dialogId); }
+    runSettlementReload(rk.dialogId, conversationId, true);
   }
 
   /** 收敛指定分区到服务端权威（切回重拉与探针判死收敛共用写口）：force =
@@ -3198,6 +3213,8 @@ export function createFeedCore(
     setViewMode,
     // 步懒加载：链栏展开时按 run 拉全量 steps 换身摘要行
     loadRunSteps,
+    // 注入卡正文按需拉取（点开载入中的卡 → 立即强制重拉该分区）
+    loadInjectBodies,
     // 群成员轨迹下钻
     openMemberStream,
     // 事件

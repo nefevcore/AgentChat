@@ -16,11 +16,13 @@ describe('contextInjectedFrameOf：session/context-injected 事件 → 直播帧
     const payload = { interactionId: 'dur-1', outcome: 'answered', answers: ['A'], questions: [{ question: '继续？', options: ['A', 'B'] }] };
     const frame = contextInjectedFrameOf('sid-1', 'alpha', {
       source: 'durable-interaction', label: '已收到用户回答', origin: 'interaction', delivery: 'queue',
-      injectionId: 'ctx-1', run: 'run-1', payload,
+      injectionId: 'ctx-1', run: 'run-1', payload, bytes: 512,
     }, 'self');
     expect(frame).toEqual({
       stream: 'sid-1', kind: 'context-injected', source: 'durable-interaction',
       label: '已收到用户回答', origin: 'interaction', delivery: 'queue', injectionId: 'ctx-1', run: 'run-1', payload,
+      // bytes 随帧（cr-2164）：前端载入态判据——此前壳侧一跳漏键，直播卡无「载入中」提示
+      bytes: 512,
       meta: { agent: 'alpha', conversationId: 'sid-1' },
     });
   });

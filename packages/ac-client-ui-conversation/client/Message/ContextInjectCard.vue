@@ -15,6 +15,7 @@
 import { ref, computed, watch } from 'vue';
 import { CardFrame, Chip, formatFileSize } from '@agentchat/webui-kit';
 import { MarkdownCard } from 'ac-client-ui-renderer/client/api';
+import { useFeedStore } from '../feedStore.ts';
 import type { FileAttachment, InjectCard } from '../types.ts';
 import { isImageRef, filePreviewUrl } from '../media.ts';
 import AttachmentThumb from './AttachmentThumb.vue';
@@ -65,25 +66,31 @@ const others = computed(() => (props.card.files ?? []).filter((f) => !isImage(f)
 const thumbSrc = (f: FileAttachment): string | undefined =>
   f.text ? filePreviewUrl(f.text, { agentId: props.agentId, conversationId: props.conversationId }) : undefined;
 
-// 默认折叠（与工具卡一致：仅用户点击展开）；直播行（content 缺席）
-// 不可展开——settlement 重拉权威行后展开体自然在场。
+// 默认折叠（与工具卡一致：仅用户点击展开）。直播载入行（content 缺席 +
+// bytes 在场——直播帧按瘦身纪律不带正文，权威行靠重拉同锚吸收）同样可点：
+// 点开即亮「载入中」展开体，并经 feed.loadInjectBodies 立即强制重拉该分区
+//（cr-2164 2026-12-29：此前载入行 canExpand=false——点击无反应，且 bytes 被
+// 壳/桥白名单剥落时连「载入中」提示都没有，看似已就位却点不开）。
 // 例外：图片附件在场即默认展开（含直播行经同锚吸收补进 files 的
 // 迟到路径）；用户手动开合后展开态锁定，后续到的图片不顶开。
 // CardFrame 是受控形态（open prop + toggle 事件）：canExpand 为假时
-// toggle 不写回，展开态恒不成立（即点击无反应）。
+// toggle 不写回，展开态恒不成立。
+const feed = useFeedStore();
 const isExpanded = ref(false);
 const userToggled = ref(false);
 watch(images, (list) => { if (list.length > 0 && !userToggled.value) isExpanded.value = true; }, { immediate: true });
-const canExpand = () => !!props.card.content || images.value.length > 0 || others.value.length > 0;
+const hasBody = () => !!props.card.content || images.value.length > 0 || others.value.length > 0;
+// 直播载入态：content 缺席窗口（落账 → 重拉吸收完成）——label「载入中 · N KB」
+// + 旋转环（running 语义）；附件已在场（图片注入）即非载入
+const isLoading = () => !hasBody() && !!props.card.bytes;
+const canExpand = () => hasBody() || isLoading();
 const toggle = () => {
   if (!canExpand()) return;
   userToggled.value = true;
   isExpanded.value = !isExpanded.value;
+  // 用户手势优先：不等 500ms 延迟重拉、不受指纹短路（重拉在途互斥由 feed 持）
+  if (isExpanded.value && isLoading()) feed.loadInjectBodies(props.agentId, props.conversationId);
 };
-
-// 直播载入态：content 缺席窗口（落账 → settlement 重拉完成）
-// 显示「载入中 · N KB」+ 旋转环（running 语义）。
-const isLoading = () => !props.card.content && !!props.card.bytes;
 </script>
 
 <template>
@@ -115,6 +122,9 @@ const isLoading = () => !props.card.content && !!props.card.bytes;
     <!-- 正文对齐思考卡弱化档：sm 12px 卡内档 + markdown.css
          .md-quiet（text-2，strong/code/th 一并降）——材料是给人复核的参考信息，弱于正文 -->
     <MarkdownCard v-if="card.content" class="md-quiet" :text="card.content" />
+    <!-- 载入窗口点开（cr-2164）：展开体先亮载入占位，正文由按需重拉同锚吸收后
+         MarkdownCard 自然接替 -->
+    <div v-else-if="isLoading()" class="inject-loading">载入中…</div>
   </CardFrame>
 </template>
 
@@ -136,5 +146,12 @@ const isLoading = () => !props.card.content && !!props.card.bytes;
 
 .inject-files:not(:last-child) {
   margin-bottom: 6px;
+}
+
+/* 载入占位：弱化档（fs-2xs / text-3）——label 行旋转环 + 「载入中」meta 同拍 */
+.inject-loading {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  font-family: var(--font-ui);
 }
 </style>

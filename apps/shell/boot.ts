@@ -619,12 +619,14 @@ export type ControlFrame =
 
 /** 上下文注入事件 → 直播帧（字段清单单源——纯函数，可单测）。
  *  meta 的展示数据面逐键随帧：label / origin / delivery / injectionId / run /
- *  payload——前端据此判注入卡 kind、作答行（interactionId + outcome）并回原
- *  提问卡。会话键空或 meta 缺席 = 无帧（null）。 */
+ *  payload / bytes——前端据此判注入卡 kind、作答行（interactionId + outcome）
+ *  并回原提问卡；bytes 驱动载入态（cr-2164 2026-12-29：此前两跳白名单都漏
+ *  bytes，直播卡无「载入中」提示、看似已就位却点不开）。会话键空或 meta
+ *  缺席 = 无帧（null）。 */
 export function contextInjectedFrameOf(
   conversationId: string,
   agent: string | undefined,
-  meta: { source: string; injectionId?: string; run?: string; label?: string; origin?: string; delivery?: string; payload?: unknown } | undefined,
+  meta: { source: string; injectionId?: string; run?: string; label?: string; origin?: string; delivery?: string; payload?: unknown; bytes?: number } | undefined,
   selfAgentId: string,
 ): StreamFrame | null {
   if (conversationId === '' || meta === undefined) return null;
@@ -641,6 +643,8 @@ export function contextInjectedFrameOf(
     ...(meta.run !== undefined ? { run: meta.run } : {}),
     // 结构化载荷随帧：ask 作答行的问答 Q/A + 关联键
     ...(meta.payload !== undefined ? { payload: meta.payload } : {}),
+    // 注入体字节数随帧（cr-2164）：前端载入态判据（content 缺席 + bytes 在场）
+    ...(typeof meta.bytes === 'number' ? { bytes: meta.bytes } : {}),
     meta: { agent: agent ?? selfAgentId, conversationId },
   };
 }

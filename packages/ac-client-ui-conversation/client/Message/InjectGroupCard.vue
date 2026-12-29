@@ -5,13 +5,15 @@
 // 的上下文」）合成一张——label 行 = 「上下文注入 ×N」+ 组内标题串（单行省略，
 // title 悬浮看全），展开体 = 组内逐卡 InjectCardHost（各卡自带展开体 / 载入态
 // / error 色，单源不重实现）。默认折叠（与工具卡一致）；组内任一卡在载入窗口
-// （content 缺席）→ running 环 + 「载入中 · N KB」。独立降级位标记同
-// ContextInjectCard（kit 徽章）。分组规则归 injectSlots.groupInjectCards。
+// （content 缺席 + bytes 在场）→ running 环 + 「载入中 · N KB」，点开组头即经
+// feed.loadInjectBodies 立即按需重拉（cr-2164——组内卡点开同样触发）。独立
+// 降级位标记同 ContextInjectCard（kit 徽章）。分组规则归 injectSlots.groupInjectCards。
 // ============================================================ -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { CardFrame, formatFileSize } from '@agentchat/webui-kit';
 import InjectCardHost from './InjectCardHost.vue';
+import { useFeedStore } from '../feedStore.ts';
 import type { InjectCard } from '../types.ts';
 
 const props = defineProps<{
@@ -27,8 +29,14 @@ const emit = defineEmits<{
   previewFile: [filePath: string];
 }>();
 
+const feed = useFeedStore();
 const isExpanded = ref(false);
-const toggle = () => { isExpanded.value = !isExpanded.value; };
+// 载入窗口点开组（cr-2164）：用户手势优先——立即强制重拉该分区，组内各卡
+// 正文同锚吸收后各自可展开（组内卡的点开同样触发，feed 侧在途互斥）
+const toggle = () => {
+  isExpanded.value = !isExpanded.value;
+  if (isExpanded.value && isLoading.value) feed.loadInjectBodies(props.agentId, props.conversationId);
+};
 
 /** 组内标题串（账本序，去空）——label 行右侧弱化直出，单行省略 */
 const labelList = computed(() => props.cards.map((c) => c.label).filter(Boolean).join(' · '));
