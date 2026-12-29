@@ -92,7 +92,7 @@
 - Kotlin JVM：`gradlew -p mobile/transport test`（ShellBridgeTest / UpdateCoreTest：Range 续传、sha256 失败清残片、幂等复用；WireMuxTest；HostRegistryStateTest）。
 - Android 编译：`gradlew -p mobile/app/android compileDebugKotlin`。
 - 前端：`pnpm typecheck`、`pnpm webui:typecheck`、定向 vitest（shell-bridge / notify-bridge / remote-link notify / follow-guard / ac-wire-mux / stream-bridge）；改动通道包时成对跑 `pnpm --filter ac-ui-app build:channel` 与 `pnpm webui:build`。
-- 宿主侧核心端改动（ac-remote-link / ac-host-webui）经 `restart_host` 生效；真机验收项（键盘/Sheet/返回键/后台保活/通知直推/更新安装）见 `remote-client-relay-plan.md` §9.3（待设备）。
+- 宿主侧核心端改动（ac-remote-link / ac-host-webui）经 `restart_host` 生效；真机验收项（键盘/Sheet/返回键/后台保活/通知直推/更新安装）见 `remote-client-relay-plan.md` §9.3——首轮 2026-12-29 已跑（实录 `mobile-realdevice-verify-2026-12-29.md`，探针 `sandbox/wv-cdp.mjs` 可按 perf-plan §五口径复测）。相机依赖 CameraX ≥ 1.4（16KB 页对齐，cr-2190）；APK 内 .so 的 zip 16KB 对齐仍待 AGP ≥ 8.5.1。
 
 ## 七、P1 协议与状态能力（cr-2151～cr-2156）
 

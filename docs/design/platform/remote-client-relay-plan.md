@@ -617,7 +617,7 @@ git raw（HTTPS）取 manifest（可信），安装包从服务器取（快）�
 |---|---|---|---|
 | 9.1 | ☑ **P1 尾巴 1.2：设备页改事件驱动刷新**（cr-2149 已收口） | `RemoteDevices.vue` 订阅 `remote/device-{paired,revoked,online,offline}` 四事件驱动刷新（同 tick 合并），2s 轮询降为 10s 兜底 | 已完成 |
 | 9.2 | P1 尾巴 1.1：桌面端视觉走查待用户确认 | 设置左树「远程设备」节（order 95）；走查点＝链路状态卡（未配置引导）/ 设备列表（在线点 + 吊销）/ 配对向导三态 | 用户动作 |
-| 9.3 | 移动端 Phase③ 真机验证轮待设备 | 键盘（adjustResize）/ tab / Sheet / 返回键逐层退出；清单 `src/docs/archive/m3-realdevice-checklist.md`。2026-12-29 核对：`mobile/` 在仓内但本机无 adb 设备；壳桥/更新/通知 P0 改动走 JVM 单测 + `compileDebugKotlin`，真机复验仍待设备 | 待设备 |
+| 9.3 | 移动端 Phase③ 真机验证轮 | 首轮已跑（2026-12-29，USB 调试 + CDP 探针驱动，实录 `mobile-realdevice-verify-2026-12-29.md`）：键盘 / tab / Sheet / 返回键逐层 / 流式呈现 / 后台保活 + 通知直推 / 回前台 ☑；更新检查 ◐（清单未部署）；新开：dock 展开态返回键（cr-2192）、CameraX 运行时待人工扫码验一次、多设备并发待第二台设备 | ◐ 剩余项见实录 |
 | 9.4 | 移动端 Phase② 遗留：设置面板（SettingsPanel）窄屏仍是既有形态，未纳入 Sheet 化 | 文档自述（cr-30 实况）；按真机反馈决定是否跟进 | 待反馈 |
 | 9.5 | color-mix 残量消化 | 棘轮上限已由 **12 下调到 9**（`scripts/check-webview-baseline.mjs` L40 `CSS_COLOR_MIX_CAP = 9`）——文档旧值 12 是 cr-32 时点值；消化一处即下调本数 | 持续 |
 | 9.6 | M4：按设备审计日志 + 查询面（`remote/audit`）+ 查询 UI + 30 天不活跃标记 + 新设备/登录安全提醒已实施（cr-2150 / cr-2156 / cr-2161）；只读会话模式开关（cr-2161）；多设备并发在线真机验证仍待设备 | `ac-remote-link/src/{audit.ts,service.ts,index.ts}`；设备页审计卡片 + 30 天徽章；安全提醒经 `remote/notify`（排除触发者）；`readonlyMode.ts` | ◐ 部分（真机待设备） |
@@ -628,7 +628,7 @@ git raw（HTTPS）取 manifest（可信），安装包从服务器取（快）�
 
 **2026-12-29 移动端 P1/S1 落地（cr-2151～cr-2156，详见 `mobile-shell-bridge.md` §七）**：R7 FollowGuard（generation/snapshot/seq/revision 不变量 + 结构化 resync）；R5 `ac-wire-mux` 分层纯库（Carrier/Rpc/Mux/Client + 逻辑流，Kotlin WireMux 镜像）；R6 分片/Range/流式/取消（`http/stream-*` / `http/upload-*` + 桥侧 413 回退与大上传分片）；R8 多宿主注册表存储/切换 API（旧 PairingStore 自动迁移）；R9 原生按宿主状态存储 + 壳桥 `shell/state-get|set` + 主题镜像回填；S1 `remote/audit` 查询面、30 天不活跃标记、新设备/登录提醒、高风险方法拒转清单。
 
-**2026-12-29 收尾接线（cr-2157～cr-2161，详见 `mobile-shell-bridge.md` §7.0）**：R8 原生宿主列表/切换 UI + RemoteSession 切换重启；R5 `MuxServer` + 核心端 mux/* 路由 + 回环桥转发（旧 rpc/call 兼容）；R6 `http/stream` Mux 逻辑流端点 + 上传进度事件与 UI；R9 全键前端消费面接线（themeId/lastContext/通知偏好 + 设置「通知」节）；S1 审计卡片 UI + 只读会话模式开关。**仍待外部条件**：真机验证轮（§9.3）、多设备并发在线真机验证、SSH/LAN 直连（依赖/安全评审）；WebView 前端默认线形仍走 rpc/call（可按端点切 Mux）。
+**2026-12-29 收尾接线（cr-2157～cr-2161，详见 `mobile-shell-bridge.md` §7.0）**：R8 原生宿主列表/切换 UI + RemoteSession 切换重启；R5 `MuxServer` + 核心端 mux/* 路由 + 回环桥转发（旧 rpc/call 兼容）；R6 `http/stream` Mux 逻辑流端点 + 上传进度事件与 UI；R9 全键前端消费面接线（themeId/lastContext/通知偏好 + 设置「通知」节）；S1 审计卡片 UI + 只读会话模式开关。**仍待外部条件**：真机轮剩余项（§9.3，首轮 2026-12-29 已跑）、多设备并发在线真机验证、SSH/LAN 直连（依赖/安全评审）；WebView 前端默认线形仍走 rpc/call（可按端点切 Mux）。真机基线结论：渲染不是瓶颈（60fps / 零长任务），慢在首开行包经中继与 RPC 往返（≈110ms 底）；功能密度问题另见 `reports/mobile-face-plan-draft.md`（cr-2193）。
 
 **引用残留待收口（本域外文件，本次未改，报母任务）**：`src/README.md:895`（设计档案索引行）、
 `cr-log.md:47` 与 `cr-log.md:70`（历史 CR 记录，只读纪律）、`src/ac-remote-link/src/service.ts:666`
