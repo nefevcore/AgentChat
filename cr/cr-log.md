@@ -2191,4 +2191,10 @@
 - 【cr-2170 2026-12-29 renderer 本地图片重写扩到裸相对路径并携带读面上下文（agentId/conversationId）——修 LLM 正文引用 screenshots/ 等工作区相对图裂图 packages/ac-client-ui-renderer/client/useMarkdown.ts】
 - 【cr-2171 2026-12-29 正文图片点击开右侧预览面板 + 预览面板图片点击弹层查看器（滚轮/双指缩放、拖拽、旋转、1:1、复位） packages/ac-client-ui-conversation/client/Message/AssistantMessage.vue,packages/ac-client-ui-workspace/client/ImageViewer.vue】
 - 【cr-2172 2026-12-29 记忆 v3：四型选型（kind）+ 问题链（thread/links/observe/expect/summary）+ 索引式快照 + 状态 TTL + dream 八动作 [#memory]】
+- 【cr-2173 2026-12-29 monitor/restart：Agent id 校验复用 ac-agents-core agentDir 单源（删私藏正则 AGENT_ID_RE），预设 __<key>__ 壳可面板重启】
+- 【cr-2174 2026-12-29 前台判定会话入站气泡贴会话右缘——TranscriptList 降级位对 timeline 挂位注入卡解除左锚 70%/42px 内衬（原套在材料卡盒里，InboundBubble 的 margin-left:auto 只能顶到 70% 线、宽被压到 49%，会话右侧整条空白；材料卡不受影响） packages/ac-client-ui-conversation/client/TranscriptList.vue】
+- 【cr-2175 2026-12-29 system prompt 新增 GUIDELINES_DIGEST 段（阶段收口即压缩：时机 / 压前落盘 / 单 run 只压一次），session_digest description 收口为语义 + 指路】
+- 【cr-2176 2026-12-29 归档整理请求行落账即发 context-injected 帧（直播卡 + 正在整理态不再等重拉）+ 读侧请求行恒归口整理轮 + 占位轮→真轮同键复用时流式链栏自动展开】
+- 【cr-2177 2026-12-29 自主压缩退役最小上下文闸（值不值得压由 Agent 按任务判断；空账本前置拒绝）；GUIDELINES_DIGEST 段补「收束前确认驱动：goal / timer / 完成通知」与软引导；creator 人设去双写；gen 两投影】
+- 【cr-2178 2026-12-29 system_status context 分区改回放口径活跃估算（与归档触发同源：此前只计 role=agent 发言行，tool-call-result 一条不计，仪表低估两个数量级）】
 
