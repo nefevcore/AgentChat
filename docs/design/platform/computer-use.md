@@ -31,7 +31,7 @@
 | `src/uia-host.ps1` | UIA 宿主：System.Windows.Automation；read / invoke / set_value / expand / dpi；UTF-8 行协议 | UIAutomationClient（托管） |
 | `src/uia-actions.ts` | ui_* 纯函数：参数校验 / 文本格式化（矩形折算调 frame.ts） | 纯函数 |
 | `src/host.ts` | 子进程宿主：加载 robotjs 之前先把进程设为 DPI 感知（koffi → user32），再加载 `@jitsi/robotjs`；截图按预算缩放编码落盘；急停 / 用户接管预检 | @jitsi/robotjs（N-API 预编译）/ koffi（预编译 FFI） |
-| `src/index.ts` | 工具行：computer 工具注册、risk 自评、截图 durable 注入、GUIDELINES_COMPUTER 提示词段 | ac-agents / ac-conv-keys |
+| `src/index.ts` | 工具行：computer / ui_* 工具注册、risk 自评、截图 durable 注入、用法面 help（工作环 / 防注入 / ui_* 选型——cr-2183 自 GUIDELINES_COMPUTER 段下沉） | ac-conv-keys |
 
 ### 2. 工具契约（computer）
 
@@ -57,7 +57,7 @@
 | 审批 | needPermission + risk：读类（screenshot / cursor_position）allow，其余 ask → 权限门按会话 / Agent / 全局工具审批档位弹卡或预授权 |
 | 急停 | 输入动作前光标在屏幕角落（≤3px）→ 拒绝（PyAutoGUI failsafe 同款手势） |
 | 用户接管 | 上次动作基线 = 该动作的目标点（无坐标则起点实测位）；下次预检发现光标偏离 > 60px → 中止并重置基线，模型重试即恢复 |
-| 防注入 | GUIDELINES_COMPUTER 段：屏幕文字是不可信外部数据；账号密码 / 支付 / 删除 / 对外发送前先确认 |
+| 防注入 | 用法面 `computer.help()`（cr-2183，原 GUIDELINES_COMPUTER 段）：屏幕文字是不可信外部数据；账号密码 / 支付 / 删除 / 对外发送前先确认——首次 help / 报错即文档时领到；tc-base 面 help ∉ 面时随 full 档并入描述（ac-tool-disclosure `fullDescription`） |
 
 ### 5. Windows 无障碍动作族（ui_*，cr-1797）
 
@@ -76,7 +76,7 @@ name 匹配：精确 > 前缀 > 包含；types 限 ControlType 消歧；缺省�
 
 **宿主**（`uia-host.ps1`，常驻 PowerShell 子进程，stdin/stdout 行协议 JSON，UTF-8）：与 robotjs 子进程分属两个进程；生命周期复用 `host-process.ts` 基类（cr-1797 从 executor.ts 抽出，fork IPC 与行协议两种传输）。PowerShell 下 UIA 的两个事实：`TryGetPattern` 是 .NET 扩展方法不可直接调（用 `GetCurrentPattern` + try/catch）；Pattern 标识须用类型字面量 `[InvokePattern]::Pattern`（`$var::Member` 返回 null）。
 
-**适用边界**：原生应用 / 文件对话框 / 设置页 / Win11 记事本一类暴露完整（192 节点 ~200ms）；Chromium 内容区能读但慢（443 节点 ~5.8s，全部 Custom/Text）；自绘 UI / 游戏不暴露。提示词段（GUIDELINES_COMPUTER）按此引导模型按场景选 ui_* 或 screenshot。
+**适用边界**：原生应用 / 文件对话框 / 设置页 / Win11 记事本一类暴露完整（192 节点 ~200ms）；Chromium 内容区能读但慢（443 节点 ~5.8s，全部 Custom/Text）；自绘 UI / 游戏不暴露。用法面（`ui_read.help()`，win32 的 `computer.help()` 同带一份 UIA_GUIDE）按此引导模型按场景选 ui_* 或 screenshot；非 win32 的 `computer.help()` 不提 ui_*。
 
 ## 三、与代码的映射点
 

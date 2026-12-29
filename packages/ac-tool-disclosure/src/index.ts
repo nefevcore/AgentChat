@@ -150,12 +150,25 @@ export function resolveSummary(def: ToolSpecSource): string {
   return def.summary ?? deriveSummary(def.description);
 }
 
+/**
+ * 全文档的描述正文（cr-2183）：description + 契约 help 增量。full 档的存在理由是
+ * 「面里没有取回通道，摘要形态出现、全文为功能的契约断裂」——增量同样只在按需
+ * 披露时返回，没有通道时若只回描述原文，住 help 的用法纪律就静默丢失（browser /
+ * computer 的指引段下沉 help 后即此形态）。须纯函数（help 契约同款），前缀快照稳定。
+ */
+function fullDescription(def: ToolSpecSource): string {
+  const base = def.description ?? '';
+  const extra = def.help !== undefined ? def.help().trim() : '';
+  if (extra === '') return base;
+  return base === '' ? extra : base + '\n\n' + extra;
+}
+
 /** 单工具模型面投影（normalizeToolSpecs 的函数体；估算面 / 前缀快照同口径消费） */
 export function projectToolSpec(
   def: ToolSpecSource,
   disclosure: ToolDisclosure = {},
 ): { name: string; description?: string; parameters?: Record<string, unknown> } {
-  const description = disclosure.description === 'full' ? (def.description ?? '') : resolveSummary(def);
+  const description = disclosure.description === 'full' ? fullDescription(def) : resolveSummary(def);
   const parameters = disclosure.paramDesc === 'full' || def.parameters === undefined
     ? def.parameters
     : compactParameters(def.parameters);

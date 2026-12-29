@@ -140,9 +140,10 @@
 
 - **SDK 索引签名折叠（cr-2180）**：索引面（常驻）顶层参数对象之外的对象形一律 `Record<string, unknown>`、>8 值字面量联合 → `string`；cr-2130 / cr-2135 的形状复用折叠随之退役（嵌套一律折叠，不再比较同形）。全文面（`toolDoc`：help / 校验失败内联）照常完整展开——嵌套形状与长枚举仍可按需取，参数名 / 必填 / 短枚举留在常驻面。console / lib 声明 JSDoc 压行，lib 纪律（自包含 / 容量 / 勿解构）只住 GUIDELINES_PTC。
 - **跨段去重（cr-2181）**：GUIDELINES_SUBAGENT 角色库句去路径 / frontmatter 机制（define_executor / forget_executor 描述已载）；GUIDELINES_ASK 去面板选型末句（GUIDELINES_PANEL 单源）；GUIDELINES_TIMER / GUIDELINES_SCHEDULE 的 action 语义改指路工具描述（test / list / update / cancel / clear / status / 审批均已在描述）；GUIDELINES_FS 版本登记机制句收成「pwsh 改过的文件要重读」；GUIDELINES_RESTART 去后台任务句（GUIDELINES_JOBS + restart_shell 描述已载）；GUIDELINES_SHELL 去路径分隔符句；GUIDELINES_TODO 标题正名。
-- **裁决保留**：[安全边界] 在 web / browser / computer 三段的复述**保留**——安全边界靠冗余强化（用户裁决；§五.3「同一纪律只写一处」的显式例外）；ENV_APPROVAL 判轴句保留（既有测试锁「判轴指引恒在」）；GUIDELINES_DIGEST「被拒 = 闸没过」保留（cr-2177 刚立）。
+- **裁决保留**：[安全边界] 在 web / browser / computer 三段的复述**保留**——安全边界靠冗余强化（用户裁决；§五.3「同一纪律只写一处」的显式例外）。**续（cr-2183 2026-12-29）**：browser / computer 两段整体退役、正文（含各自的 [安全边界] 复述）下沉工具 `help()`——延迟面工具不常驻列表，为它常驻成段是错配；冗余从「每轮常驻」改为「首次 help / 报错即文档时到达」，web 段复述照旧常驻；ENV_APPROVAL 判轴句保留（既有测试锁「判轴指引恒在」）；GUIDELINES_DIGEST「被拒 = 闸没过」保留（cr-2177 刚立）。
 - 实测（restart_host + restart_shell 后面板复测，`__creator__` 程序化档）：22,949 → **21,036 字符 / 28 段（−1,913，−8.3%）**，≈8.9K → 8.3K tok；`PTC_SDK` 13,119 → 11,593（签名 8,240 → 6,903：browser 1,280 → 732、show_form 471 → 221、computer 513 → 282），非 SDK 段 9,830 → 9,441。
 - **cr-2182 声明式延迟面**（browser / computer / ui_* 不进 SDK 索引与 tc-base tools[]，invoke / `tools.<name>` 按名可达，面包屑列名）：程序化档 21,036 → **19,073 字符（−9.3%）≈ 7.6K tok**，`PTC_SDK` 11,593 → 9,630（索引 48 → 42 条）；tc-base 工具面按同口径 ≈ −10.6K 字符（三组占该面 45% → 退出）。三轮累计 22,949 → 19,073（**−16.9%**）。设计正本 run-level-slots §5.1「声明式延迟面」。
+- **cr-2183 指引段下沉 help()**（GUIDELINES_BROWSER / GUIDELINES_COMPUTER 退役，正文进 browser / computer 的契约 help；full 档并入 help 增量）：19,073 → **18,299 字符（−4.1%）≈ 7.3K tok**，段数 28 → 26。四轮累计 22,949 → 18,299（**−20.3%**），8.9K → 7.3K tok。纪律不再常驻、首次 help / 报错即文档时领到；设计正本 run-level-slots §5.1「延迟面工具的纪律归 help」。
 - 预估纠偏：审计估「签名 → ≈4.5K」偏乐观——折叠只动嵌套形状与长枚举，顶层「参数名 + 标量类型」≈6.9K 仍在（browser 33 个顶层参数）。再往下只剩「只留参数名」档（≈−5.4K 字符 ≈−2K tok，A2 未采纳）。
 
 

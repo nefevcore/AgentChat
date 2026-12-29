@@ -213,6 +213,21 @@ describe('工具行：ui_* 动作族', () => {
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/仅 win32/);
   });
+  it('用法面（cr-2183）：纪律随 help 走——win32 computer / ui_read 带 ui_* 选型，非 win32 computer 不提 ui_*；段不再注册', async () => {
+    const win = await boot('win32');
+    const computerHelp = win.ctx.tools.get('computer')!.help!();
+    expect(computerHelp).toContain('Windows 无障碍');
+    expect(computerHelp).toContain('工作环：先 screenshot');
+    expect(computerHelp).toContain('不可信外部数据');
+    expect(computerHelp).toContain('不可逆操作前先向用户确认');
+    expect(win.ctx.tools.get('ui_read')!.help!()).toContain('优先用它理解和操作界面');
+    expect(win.ctx.agentLoop.hasPromptSection('GUIDELINES_COMPUTER')).toBe(false);
+    const linux = await boot('linux');
+    const help = linux.ctx.tools.get('computer')!.help!();
+    expect(help).not.toContain('ui_read');
+    expect(help).toContain('工作环：先 screenshot');
+    expect(linux.ctx.tools.get('ui_read')!.help).toBeUndefined(); // 占位不带用法面
+  });
   it('ui_read：文本清单（截图坐标）+ 窗口回执；参数透传 types / maxNodes', async () => {
     const { ctx } = await boot('win32');
     const r = await exec(ctx, 'ui_read', { types: ['Button', 'Edit'], maxNodes: 1 });
