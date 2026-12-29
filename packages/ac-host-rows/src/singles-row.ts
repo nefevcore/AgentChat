@@ -28,7 +28,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Plugin, Context } from '@agentchat/cordis';
 import { issueConversationId, validateTitleRequestPayload, type TitleRequestPayload } from 'ac-envelope-core';
-import { conversationDirs, forkConversation, isSingleSessionId, metaSessionsDir, projectUserReplay, sessionDir, sessionRostersOf, userMetaFile } from 'ac-ledger';
+import { conversationDirs, forkConversation, isSingleSessionId, metaSessionsDir, projectUserReplay, searchLedgerText, sessionDir, sessionRostersOf, userMetaFile, type LedgerTextHit } from 'ac-ledger';
 import { isReceptionSessionOrigin, readAgentConfig } from 'ac-agents-core';
 import { SnapshotStore, SNAPSHOT_MAX_AGE_DAYS } from 'ac-file-snapshots/src/store.ts';
 import { renameWithRetry } from 'ac-plugin-core';
@@ -740,6 +740,9 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 树按工作区分桶分批展开，首屏可见的只有首桶 + 激活桶各一页；
       // 深史靠翻页 / 搜索。页大小由前端决定，服务端只设上限防误传）。
       const SINGLES_PAGE_MAX = 500;
+      /** 全文搜索（singles/search）：结果会话数上限 + 每会话带回的命中片段数 */
+      const SINGLES_SEARCH_MAX = 100;
+      const SINGLES_SEARCH_SNIPPETS = 3;
       web.registerRpc('singles/list', async (params) => {
         const p = obj(params);
         // 统一登记面分向：uuid 会话三态同形——缺省只列用户会话
@@ -808,7 +811,39 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
           .map((e) => e.view!.id);
         return { ids };
       });
-
+      // 全文搜索（cr-2200 会话列表「扩展搜索」弹层）：扫注册表内用户会话的账本
+      // 文本——哪些字段算「会话内容」归 ac-ledger searchLedgerText 单源（发言 /
+      // 口述 / 思考），分向过滤与 list 同判据。两遍：先主日志，结果未凑满 limit
+      // 再补归档段（解压是全量扫描最贵的一段——常见词在主日志就凑满，不付这段）；
+      // 候选按最近活动降序，凑满即停。每会话带 ≤3 条片段（最新在前），count =
+      // 该会话命中块数。时间片让出同 reconcileRegistry（全文扫描是 IO + 解码 +
+      // 正则，千级会话秒级——不独占事件循环）。
+      web.registerRpc('singles/search', async (params) => {
+        const p = obj(params);
+        const q = typeof p.query === 'string' ? p.query.trim() : '';
+        if (q === '') return { hits: [], scanned: 0, truncated: false };
+        const all = p.all === true;
+        const limit = typeof p.limit === 'number' && Number.isFinite(p.limit) && p.limit > 0 ? Math.min(Math.floor(p.limit), SINGLES_SEARCH_MAX) : SINGLES_SEARCH_MAX;
+        const candidates = [...registry.values()]
+          .filter((e) => e.view != null && e.view.status === 'active' && e.summary.count > 0)
+          .filter((e) => all || e.origin === undefined || e.origin === 'user')
+          .sort((a, b) => activityOf(b.view!) - activityOf(a.view!));
+        const found = new Map<string, { single: SingleView; count: number; snippets: LedgerTextHit[] }>();
+        let sliceAt = Date.now();
+        for (const pass of ['main', 'archive'] as const) {
+          for (const e of candidates) {
+            const id = e.view!.id;
+            if (pass === 'archive' && found.has(id)) continue;
+            const hits = searchLedgerText(dataRoot, id, q, { files: pass });
+            if (hits.length > 0) found.set(id, { single: withOrigin(e), count: hits.length, snippets: hits.slice(0, SINGLES_SEARCH_SNIPPETS) });
+            if (found.size >= limit) break;
+            if (Date.now() - sliceAt > 12) { await new Promise<void>((r) => setImmediate(r)); sliceAt = Date.now(); }
+          }
+          if (found.size >= limit) break;
+        }
+        const out = [...found.values()].sort((a, b) => activityOf(b.single) - activityOf(a.single));
+        return { hits: out, scanned: candidates.length, truncated: out.length >= limit };
+      });
 
       web.registerRpc('singles/create', (params) => {
         const p = obj(params);

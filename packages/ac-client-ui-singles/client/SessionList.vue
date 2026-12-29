@@ -2,7 +2,8 @@
 //
 // 布局（自上而下）：
 //   1. 新增按钮（新建会话，占满一行）
-//   2. 工具栏：搜索会话（标题过滤——树切扁平结果）— 新增工作区（纯 ICON）
+//   2. 工具栏：搜索会话（标题过滤——树切扁平结果；框内右端：清空 / 扩展——扩展
+//      弹居中全文搜索层 SessionSearchModal，标题之外扫全部会话内容）— 新增工作区（纯 ICON）
 //   3. 树列表：用户工作区为根节点（按名称排列，整行点击展开/收起，
 //      文件夹开合图标即状态；hover 显示 更多（重命名/删除）+ 新增会话），
 //      各 session 为单行叶节点（头像 - 标题 - 删除；未挂工作区的会话
@@ -23,7 +24,7 @@ import { useFeedStore } from 'ac-client-ui-conversation/client/api';
 import { useChatStore } from 'ac-client-ui-conversation/client/api';
 import { useUiStore } from 'ac-client-ui-layout/client/api';
 import { useThemeStore } from 'ac-client-ui-theme/client/api';
-import { StarAvatar, Modal, Icon, PullToRefresh, BusyRing, Tooltip, toastError } from '@agentchat/webui-kit';
+import { StarAvatar, Modal, Icon, IconAction, PullToRefresh, BusyRing, Tooltip, toastError } from '@agentchat/webui-kit';
 import { starColor } from '@agentchat/webui-kit';
 import { singleDialog } from 'ac-client-ui-conversation/client/api';
 import { traceSwitch } from 'ac-client-ui-conversation/client/api';
@@ -35,6 +36,7 @@ import { pickFolder, openLocalDir } from 'ac-client-ui-workspace/client/api';
 import { baseNameOf } from 'ac-client-ui-workspace/client/api';
 import type { Workspace } from 'ac-client-ui-workspace/client';
 import type { SingleSession } from './index.ts';
+import SessionSearchModal from './SessionSearchModal.vue';
 
 
 
@@ -155,8 +157,16 @@ async function loadMore() {
 // 搜索态接管树列表：q 非空 → 树/桶整体让位扁平结果（跨工作区、按
 // 最近活动降序，行内副标 = 最近活动时间——搜索场景按时间定位比按归属
 // 定位重要，归属（工作区 · Agent）退到悬停 title）；清空即回树视图。
-// 只搜会话标题（工作区名不参与——搜的是会话不是容器）。
+// 只搜会话标题（工作区名不参与——搜的是会话不是容器）。框内右端两钮：清空
+//（Esc 同义——此前只能手删）/ 扩展（弹 SessionSearchModal：同一关键词扩到全部
+// 会话内容，cr-2200）。清空钮空态 disabled 占位（v-if 挂卸会让扩展钮左右跳）。
 const searchQuery = ref('');
+const showFullSearch = ref(false);
+/** 全文搜索弹层点选 → 进入该会话（导航与树叶节点同一入口） */
+function onFullSearchSelect(id: string) {
+  showFullSearch.value = false;
+  selectSingle(id);
+}
 const searching = computed(() => searchQuery.value.trim() !== '');
 const searchResults = ref<SessionItem[]>([]);
 const searchBusy = ref(false);
@@ -514,11 +524,17 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- 2. 工具栏：搜索会话（标题过滤）— 间隔 — 新增工作区（纯 ICON） -->
+    <!-- 2. 工具栏：搜索会话（标题过滤；框内右端清空 / 扩展）— 间隔 — 新增工作区（纯 ICON） -->
     <div class="ws-toolbar">
       <div class="search-box">
         <Icon class="search-icon" name="search" :size="13" />
-        <input v-model="searchQuery" type="text" class="search-input" placeholder="搜索会话…" @keydown.esc="searchQuery = ''" />
+        <input v-model="searchQuery" type="text" class="search-input" placeholder="搜索会话…" aria-label="按标题搜索会话" @keydown.esc="searchQuery = ''" />
+        <div class="search-actions">
+          <IconAction icon="x" :size="12" label="清空搜索" :disabled="searchQuery === ''" @click="searchQuery = ''" />
+          <Tooltip text="扩展搜索：搜索全部会话的消息内容" placement="bottom">
+            <IconAction icon="maximize-2" :size="12" label="扩展搜索（搜索全部会话的消息内容）" suppress-title @click="showFullSearch = true" />
+          </Tooltip>
+        </div>
       </div>
       <div class="ws-toolbar-actions">
         <Tooltip text="新增工作区（登记一个文件夹白名单区域）" placement="bottom">
@@ -706,6 +722,9 @@ onUnmounted(() => {
       </div>
     </Modal>
 
+    <!-- 全文搜索弹层（居中搜索栏：预填标题搜索框当前关键词，扫全部会话内容） -->
+    <SessionSearchModal :visible="showFullSearch" :initial-query="searchQuery" @close="showFullSearch = false" @select="onFullSearchSelect" />
+
     <!-- 应用内目录浏览弹层（原生选择不可用的兜底；宿主弹窗之上：z-index 1200 > Modal 缺省 600） -->
     <EntryPickerModal :visible="wsBrowsing" mode="dir" title="选择工作区文件夹" @close="wsBrowsing = false" @pick="onPickFolder" />
 
@@ -762,11 +781,12 @@ html.dark .create-btn{background:transparent;color:var(--text-1)}
 .ws-add-btn{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border:none;border-radius:var(--r-sm);background:none;color:var(--text-3);cursor:pointer;transition:background var(--transition-fast),color var(--transition-fast)}
 .ws-add-btn:hover{background:var(--bg-hover);color:var(--primary)}
 
-/* 搜索框（标题过滤——输入即树切扁平结果，Esc 清空回树；与 AgentList
-   同款视觉语言，尺寸压到工具栏一档） */
+/* 搜索框（标题过滤——输入即树切扁平结果，Esc / 清空钮清空回树；与 AgentList
+   同款视觉语言，尺寸压到工具栏一档；右端两钮 = kit IconAction，右内距让位） */
 .search-box{flex:1;min-width:0;position:relative;display:flex;align-items:center}
 .search-icon{position:absolute;left:8px;color:var(--text-3);pointer-events:none}
-.search-input{width:100%;padding:4px 8px 4px 26px;border:1px solid var(--line);border-radius:var(--r-sm);background:transparent;color:var(--text-1);font-size:12.5px;outline:none;transition:border-color var(--transition-fast)}
+.search-input{width:100%;padding:4px 52px 4px 26px;border:1px solid var(--line);border-radius:var(--r-sm);background:transparent;color:var(--text-1);font-size:12.5px;outline:none;transition:border-color var(--transition-fast)}
+.search-actions{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px}
 .search-input:focus{border-color:var(--primary)}
 
 /* 搜索态扁平结果行（跨工作区、按最近活动降序；与树叶节点同视觉语言，

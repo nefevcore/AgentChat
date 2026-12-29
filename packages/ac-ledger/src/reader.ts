@@ -10,10 +10,39 @@ import * as zlib from 'node:zlib';
 import { type LedgerRow, type LedgerHeader, type JournalLine, type JournalStep, type JournalInject, type JournalToolResult, type ProjectedStep } from './records.ts';
 import type { LlmMessage } from 'ac-llm';
 import { readTailLines } from 'ac-core-utils'; // 文件级尾读原语（ac-core-utils 内实现）
+import { conversationDirs } from 'ac-ledger-core'; // 会话键 → 全域目录（判定者读面同枚举）
 
 interface ReadResult {
   header: LedgerHeader | null;
   rows: LedgerRow[];
+}
+
+/** 归档段文件清单（archive/history_N.jsonl〔.gz〕，段序 = 代序——history_1 最早）；
+ *  无归档目录 = 空。readArchiveRows / searchLedgerText 共用的枚举单源。 */
+function listArchiveSegments(dir: string): string[] {
+  const archiveDir = path.join(dir, 'archive');
+  let names: string[];
+  try {
+    names = fs.readdirSync(archiveDir);
+  } catch {
+    return []; // 无归档段
+  }
+  return names
+    .map((n) => ({ n, m: /^history_(\d+)\.jsonl(\.gz)?$/.exec(n) }))
+    .filter((x): x is { n: string; m: RegExpExecArray } => x.m !== null)
+    .sort((a, b) => Number(a.m[1]!) - Number(b.m[1]!))
+    .map((x) => path.join(archiveDir, x.n));
+}
+
+/** 单文件字节（.gz 段同步解压）；缺席 / 撕裂 / 损坏 = null（段不可变，损坏即历史事故）。
+ *  回 Buffer 不回文本：消费方先做字节级预筛，只为命中文件付 UTF-8 解码。 */
+function readFileMaybeGz(file: string): Buffer | null {
+  try {
+    const buf = fs.readFileSync(file);
+    return file.endsWith('.gz') ? zlib.gunzipSync(buf) : buf;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -24,26 +53,11 @@ interface ReadResult {
  * 并入即回放重新膨胀）。
  */
 export function readArchiveRows(dir: string): LedgerRow[] {
-  const archiveDir = path.join(dir, 'archive');
-  let names: string[];
-  try {
-    names = fs.readdirSync(archiveDir);
-  } catch {
-    return []; // 无归档段
-  }
-  const segments = names
-    .map((n) => ({ n, m: /^history_(\d+)\.jsonl(\.gz)?$/.exec(n) }))
-    .filter((x): x is { n: string; m: RegExpExecArray } => x.m !== null)
-    .sort((a, b) => Number(a.m[1]!) - Number(b.m[1]!)); // 段序 = 代序（history_1 最早）
   const out: LedgerRow[] = [];
-  for (const { n } of segments) {
-    let text: string;
-    try {
-      const buf = fs.readFileSync(path.join(archiveDir, n));
-      text = (n.endsWith('.gz') ? zlib.gunzipSync(buf) : buf).toString('utf-8');
-    } catch {
-      continue; // 撕裂/损坏段跳过（下一段照常——段不可变，损坏即历史事故）
-    }
+  for (const file of listArchiveSegments(dir)) {
+    const buf = readFileMaybeGz(file);
+    if (buf === null) continue; // 撕裂/损坏段跳过（下一段照常）
+    const text = buf.toString('utf-8');
     for (const line of text.split('\n')) {
       if (line.trim() === '') continue;
       try {
@@ -193,6 +207,181 @@ export function readSubcalls(dir: string): JournalToolResult[] {
   return out;
 }
 
+
+// ============================================================
+// 全文搜索读面（cr-2200 会话列表「扩展搜索」弹层——标题之外按内容定位会话）
+// ============================================================
+
+/** 命中文本块（账本一行里的一个可搜索字段） */
+export interface LedgerTextHit {
+  /** 'user' = 用户发言行（user 域出站 / agent 域入站副本）；'agent' = 对端发言 / 口述 / 思考 */
+  role: 'user' | 'agent';
+  /** message 发言行 / content 口述（步正文——末步正文即终稿）/ reasoning 思考 */
+  kind: 'message' | 'content' | 'reasoning';
+  /** 行时刻（epoch ms；存量缺键 = 0） */
+  ts: number;
+  /** 命中窗口：首个命中处前后各约 SNIPPET_RADIUS 字，换行折叠，截断处带省略号 */
+  snippet: string;
+}
+
+/** 命中窗口半径（字符数） */
+const SNIPPET_RADIUS = 80;
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 命中窗口：定位首个命中，前后各取半径；空白折叠为单空格 */
+function snippetOf(text: string, re: RegExp): string {
+  const m = re.exec(text);
+  const at = m === null ? 0 : m.index;
+  const start = Math.max(0, at - SNIPPET_RADIUS);
+  const end = Math.min(text.length, at + (m?.[0].length ?? 0) + SNIPPET_RADIUS);
+  const flat = text.slice(start, end).replace(/\s+/g, ' ');
+  return (start > 0 ? '…' : '') + flat + (end < text.length ? '…' : '');
+}
+
+/** 可搜索文本块（行内字段抽取——「哪些字段算会话内容」由此单源定） */
+interface TextBlock {
+  role: LedgerTextHit['role'];
+  kind: LedgerTextHit['kind'];
+  ts: number;
+  text: string;
+  /** 跨域去重键（requestId ?? message_id——同一条消息的 user 域出站行与 agent 域入站副本同键） */
+  key?: string;
+}
+
+function nonEmpty(v: unknown): string | null {
+  return typeof v === 'string' && v !== '' ? v : null;
+}
+
+/**
+ * 账本行 → 可搜索文本块。搜索面判据：
+ *   · 发言行（v2 type 'message' / v1 裸 role 行）的 content——agent_id 'user' 为用户发言；
+ *   · v2 步行 step/content（口述——v2 终稿正文即末步 content）、step/reasoning（思考）的 text；
+ *     v1 journal-step 行的 content / reasoning；v1 物化段行（source 'segment'）的 steps[] 口述 / 思考；
+ *   · 不参与：context 材料 / inject 注入 / 工具调用与结果 / run-end / 压缩——是机制与材料，
+ *     不是会话里「说过的话」；工具结果更是整段文件内容，纳入即噪声。
+ */
+function textBlocksOfRow(row: Record<string, unknown>): TextBlock[] {
+  const ts = typeof row.timestamp === 'number' ? row.timestamp : typeof row.ts === 'number' ? row.ts : 0;
+  const type = typeof row.type === 'string' ? row.type : '';
+  if (type === 'step/content' || type === 'step/reasoning') {
+    const text = nonEmpty(row.text);
+    return text === null ? [] : [{ role: 'agent', kind: type === 'step/content' ? 'content' : 'reasoning', ts, text }];
+  }
+  if (type === 'journal-step') {
+    const reasoning = nonEmpty(row.reasoning);
+    const content = nonEmpty(row.content);
+    return [
+      ...(reasoning === null ? [] : [{ role: 'agent' as const, kind: 'reasoning' as const, ts, text: reasoning }]),
+      ...(content === null ? [] : [{ role: 'agent' as const, kind: 'content' as const, ts, text: content }]),
+    ];
+  }
+  // 判序与 fold 的 domainFactsOf 发言行判别同序：段行 → 注入行 → 存量文本段行 → 发言
+  if (type !== '' && type !== 'message') return [];
+  if (row.role === 'context' || row.source === 'inject') return [];
+  if (row.source === 'segment') {
+    const steps = Array.isArray(row.steps) ? row.steps as Array<Record<string, unknown>> : [];
+    return steps.flatMap((s) => {
+      const reasoning = nonEmpty(s.reasoning);
+      const content = nonEmpty(s.content);
+      return [
+        ...(reasoning === null ? [] : [{ role: 'agent' as const, kind: 'reasoning' as const, ts, text: reasoning }]),
+        ...(content === null ? [] : [{ role: 'agent' as const, kind: 'content' as const, ts, text: content }]),
+      ];
+    });
+  }
+  const messageId = typeof row.message_id === 'string' ? row.message_id : '';
+  if (messageId.startsWith('seg-')) return []; // 存量文本段行（无 source 标记）——段内容已归 steps
+  const content = nonEmpty(row.content);
+  if (content === null) return [];
+  const key = nonEmpty(row.requestId) ?? (messageId !== '' ? messageId : undefined);
+  return [{ role: row.agent_id === 'user' ? 'user' : 'agent', kind: 'message', ts, text: content, ...(key !== undefined ? { key } : {}) }];
+}
+
+const isCasedChar = (ch: string): boolean => ch.toLowerCase() !== ch.toUpperCase();
+
+/**
+ * 字节预筛片段：关键词里字节最长的无大小写连续段（任何一次命中都必含它）；
+ *  UTF-8 不足 2 字节 = null——单个 ASCII 字符的片段过泛，预筛等于全过，调用方
+ *  退回解码后正则（含字母的短词只有这一条慢路径）。
+ */
+function prefilterChunk(q: string): string | null {
+  let best = '';
+  let cur = '';
+  for (const ch of q) {
+    if (isCasedChar(ch)) {
+      if (Buffer.byteLength(cur) > Buffer.byteLength(best)) best = cur;
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (Buffer.byteLength(cur) > Buffer.byteLength(best)) best = cur;
+  return Buffer.byteLength(best) >= 2 ? best : null;
+}
+
+/**
+ * 会话全文搜索：扫该会话全部域目录（agents/<domain>/sessions/<uuid>——含 user 收信
+ * 镜像域）的 messages.jsonl + 归档段 + journal 步行，按可搜索文本块匹配（大小写
+ * 不敏感，关键词按字面量），命中按行时刻降序（最新在前）截 maxHits 条。
+ * 三级漏斗（实测 1.25GB 账本：UTF-8 解码 5.2s 是大头，正则次之——预筛全在字节层）：
+ *   ① 文件字节含预筛片段（无大小写关键词即整词，字节包含 = 精确判定）才解码；
+ *   ② 解码文本过 JSON 编码态整词正则（引号 / 反斜杠 / 控制字符按 JSON.stringify
+ *      同款转义形）——无命中的文件不切行；
+ *   ③ 命中行才 JSON.parse，再按文本块精确匹配。
+ * 跨域同一条消息（requestId / message_id 同键）只计一次。纯读面、零副作用。
+ * opts.files 分面扫描：'main' = messages.jsonl + journal 步行；'archive' = 归档段
+ *（要解压——全量扫描里最贵的一段，调用方可先扫主日志凑结果、未凑满再补归档）；
+ * 缺省 = 全部。
+ */
+export function searchLedgerText(dataRoot: string, conversationId: string, query: string, opts: { maxHits?: number; files?: 'main' | 'archive' } = {}): LedgerTextHit[] {
+  const q = query.trim();
+  if (q === '') return [];
+  const maxHits = opts.maxHits ?? 200;
+  const re = new RegExp(escapeRegex(q), 'i');
+  const reRaw = new RegExp(escapeRegex(JSON.stringify(q).slice(1, -1)), 'i');
+  const chunk = prefilterChunk(q);
+  const chunkBytes = chunk === null ? null : Buffer.from(JSON.stringify(chunk).slice(1, -1), 'utf8');
+  const seen = new Set<string>();
+  const hits: LedgerTextHit[] = [];
+  const scanText = (text: string): void => {
+    if (!reRaw.test(text)) return;
+    for (const line of text.split('\n')) {
+      if (line === '' || !reRaw.test(line)) continue;
+      let parsed: unknown;
+      try { parsed = JSON.parse(line); } catch { continue; } // 撕裂行跳过
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      for (const b of textBlocksOfRow(parsed as Record<string, unknown>)) {
+        if (!re.test(b.text)) continue;
+        if (b.key !== undefined) {
+          if (seen.has(b.key)) continue;
+          seen.add(b.key);
+        }
+        hits.push({ role: b.role, kind: b.kind, ts: b.ts, snippet: snippetOf(b.text, re) });
+      }
+    }
+  };
+  let dirs: string[];
+  try {
+    dirs = conversationDirs(dataRoot, conversationId, { includeJournalOnly: true });
+  } catch {
+    return []; // 非法键等
+  }
+  for (const dir of dirs) {
+    const files = opts.files === 'archive'
+      ? listArchiveSegments(dir)
+      : [path.join(dir, 'messages.jsonl'), path.join(dir, 'journal', 'partials.jsonl'), ...(opts.files === 'main' ? [] : listArchiveSegments(dir))];
+    for (const file of files) {
+      const buf = readFileMaybeGz(file);
+      if (buf === null || (chunkBytes !== null && !buf.includes(chunkBytes))) continue;
+      scanText(buf.toString('utf-8'));
+    }
+  }
+  hits.sort((a, b) => b.ts - a.ts);
+  return hits.slice(0, maxHits);
+}
 
 export type { ProjectedStep };
 

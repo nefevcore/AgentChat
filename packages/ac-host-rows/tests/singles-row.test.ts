@@ -885,3 +885,77 @@ describe('工作区挂靠（session.register）', () => {
     expect(meta2.workspaceId).toBeUndefined();
   });
 });
+
+describe('全文搜索（singles/search，cr-2200）', () => {
+  type Hit = { single: { id: string }; count: number; snippets: Array<{ role: string; kind: string; snippet: string; ts: number }> };
+  const T = 1_700_000_000_000;
+  const userMsg = (content: string, seq: number, ts = T + seq) => ({ type: 'message', agent_id: 'user', content, requestId: 'req-' + seq, timestamp: ts });
+  const agentStep = (text: string, seq: number, ts = T + seq) => ({ type: 'step/content', run: 'run-' + seq, stepId: 'st-' + seq, text, timestamp: ts });
+  const search = (h: ReturnType<typeof boot>, params: Record<string, unknown>) => h.handlers.get('singles/search')!(params) as Promise<{ hits: Hit[]; scanned: number; truncated: boolean }>;
+
+  it('按内容命中：用户发言 / 对端口述；工具行 / 注入 / context 不算内容；片段最新在前带角色', async () => {
+    const a = sidOf('sa'); const b = sidOf('sb'); const c = sidOf('sc');
+    seedLedger(a, [userMsg('把搜索框加上清空钮', 1), agentStep('好的，搜索框已加', 2, T + 100_000)]);
+    seedLedger(b, [userMsg('别的事', 1, T + 200_000),
+      { type: 'step/tool-call', run: 'r', toolCallId: 't', name: 'edit', arguments: '{"x":"搜索框"}', timestamp: T + 201_000 },
+      { type: 'inject', run: 'r', content: 'skill 搜索框', timestamp: T + 202_000 },
+      { type: 'context', role: 'context', agent_id: 'alpha', source: 'event', content: '搜索框 事件', timestamp: T + 203_000 }]);
+    seedLedger(c, [userMsg('无关会话', 1, T + 300_000)]);
+    const out = await search(boot(false), { query: '搜索框' });
+    expect(out.hits.map((x) => x.single.id)).toEqual([a]);
+    expect(out.scanned).toBe(3);
+    expect(out.truncated).toBe(false);
+    expect(out.hits[0]!.count).toBe(2);
+    expect(out.hits[0]!.snippets).toEqual([
+      { role: 'agent', kind: 'content', snippet: '好的，搜索框已加', ts: T + 100_000 },
+      { role: 'user', kind: 'message', snippet: '把搜索框加上清空钮', ts: T + 1 },
+    ]);
+  });
+
+  it('跨域同一条消息（user 域出站 + agent 域入站，同 requestId）只计一次', async () => {
+    const a = sidOf('dup');
+    seedLedger(a, [userMsg('关键词 去重', 1)]);
+    const dir = path.join(ROOT, 'agents', 'user', 'sessions', a);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, kind: 'user', participants: ['user', 'alpha'] },
+      { type: 'message', role: 'agent', agent_id: 'user', content: '关键词 去重', requestId: 'req-1', message_id: 'req-1', timestamp: T + 1, expectsInbound: true },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const out = await search(boot(false), { query: '去重' });
+    expect(out.hits).toHaveLength(1);
+    expect(out.hits[0]!.count).toBe(1);
+  });
+
+  it('分向同 list：任务会话（origin agent:*）缺省不搜，all=true 可搜；空会话不扫', async () => {
+    const a = sidOf('task');
+    seedLedger(a, [userMsg('任务里的关键词', 1)], ['alpha', 'beta']);
+    fs.mkdirSync(path.dirname(metaFile(sidOf('empty'))), { recursive: true });
+    fs.writeFileSync(metaFile(sidOf('empty')), JSON.stringify({ id: sidOf('empty'), title: '空会话', status: 'active', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' }), 'utf-8');
+    const h = boot(false);
+    const def = await search(h, { query: '关键词' });
+    expect(def.hits).toEqual([]);
+    expect(def.scanned).toBe(0); // 空会话（零行）不进候选
+    const all = await search(h, { query: '关键词', all: true });
+    expect(all.hits.map((x) => x.single.id)).toEqual([a]);
+  });
+
+  it('limit 截断：按最近活动降序先扫、凑满即停 → truncated；空关键词 = 空', async () => {
+    for (const n of ['l1', 'l2', 'l3']) seedLedger(sidOf(n), [userMsg('都含 关键词 ' + n, 1, T + Number(n[1]))]);
+    const h = boot(false);
+    const out = await search(h, { query: '关键词', limit: 2 });
+    expect(out.hits.map((x) => x.single.id)).toEqual([sidOf('l3'), sidOf('l2')]);
+    expect(out.truncated).toBe(true);
+    expect((await search(h, { query: '关键词' })).truncated).toBe(false);
+    expect((await search(h, { query: '   ' })).hits).toEqual([]);
+  });
+
+  it('归档段补扫：主日志无命中、归档段有命中 → 第二遍带回', async () => {
+    const a = sidOf('arc');
+    seedLedger(a, [userMsg('主日志无关', 1)]);
+    const dir = sessionDir(a);
+    fs.mkdirSync(path.join(dir, 'archive'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'archive', 'history_1.jsonl'), JSON.stringify(agentStep('归档里提到 补扫词', 9)) + '\n', 'utf-8');
+    const out = await search(boot(false), { query: '补扫词' });
+    expect(out.hits.map((x) => x.single.id)).toEqual([a]);
+  });
+});

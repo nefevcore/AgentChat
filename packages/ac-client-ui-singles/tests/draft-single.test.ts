@@ -33,6 +33,8 @@ const boardTrueListRef = ref<Array<Record<string, unknown>>>([]);
 const singleGetRef = ref<Array<Record<string, unknown>>>([]);
 /** roster.clearSelection 调用计数（入口策略互斥判据） */
 let rosterCleared = 0;
+/** singles/search 桩（全文搜索回执；error 在场 = RPC 抛错） */
+let searchStub: { result?: unknown; error?: string } = {};
 
 function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
   const ctx = new Context() as unknown as Record<string, unknown>;
@@ -69,6 +71,10 @@ function makeBoard(opts: { agents?: string[]; presets?: string[] } = {}) {
       }
       if (method === 'singles/create') return { single: { id: (params as Record<string, unknown>).id, status: 'active', createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' } };
       if (method === 'singles/update') return { single: { ...(params as Record<string, unknown>) } };
+      if (method === 'singles/search') {
+        if (searchStub.error !== undefined) throw new Error(searchStub.error);
+        return searchStub.result ?? { hits: [], scanned: 0, truncated: false };
+      }
       return {};
     },
   };
@@ -98,6 +104,7 @@ beforeEach(() => {
   boardTrueListRef.value = [];
   singleGetRef.value = [];
   rosterCleared = 0;
+  searchStub = {};
 });
 
 describe('单例草稿态', () => {
@@ -491,6 +498,24 @@ describe('分页 + presence', () => {
     expect(rpcCalls.filter((c) => c.method === 'singles/list').at(-1)!.params).toMatchObject({ query: '整理' });
     expect(board.singles.value).toHaveLength(3); // 搜索态不污染列表
     expect(await board.search('   ')).toEqual([]);
+  });
+
+  it('searchContent：走 singles/search（全文搜索）不并入 singles；空串零 RPC；RPC 失败 → error 随结果带回不抛（cr-2200）', async () => {
+    boardTrueListRef.value = [mk(0), { ...mk(1), title: '整理周报' }];
+    const { board } = makeBoard();
+    await board.refresh();
+    searchStub = { result: { hits: [{ single: { ...mk(1) }, count: 2, snippets: [{ role: 'user', kind: 'message', ts: 1, snippet: '…整理…' }] }], scanned: 12, truncated: true } };
+    const r = await board.searchContent(' 整理 ');
+    expect(rpcCalls.filter((c) => c.method === 'singles/search').at(-1)!.params).toEqual({ query: '整理' });
+    expect(r).toMatchObject({ scanned: 12, truncated: true });
+    expect(r.hits).toHaveLength(1);
+    expect(r.error).toBeUndefined();
+    expect(board.singles.value).toHaveLength(2); // 搜索态不污染列表
+    const before = rpcCalls.length;
+    expect(await board.searchContent('   ')).toEqual({ hits: [], scanned: 0, truncated: false });
+    expect(rpcCalls).toHaveLength(before);
+    searchStub = { error: 'boom' };
+    expect(await board.searchContent('整理')).toMatchObject({ hits: [], scanned: 0, error: 'boom' });
   });
 
   it('mergeUpdate 维护 loadedCount：created +1 / removed -1', async () => {

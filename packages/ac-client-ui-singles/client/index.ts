@@ -242,6 +242,39 @@ export async function fetchSingleIds(rpc: Pick<RpcClientFace, 'call'>): Promise<
   return r.ids ?? [];
 }
 
+/** singles/search 命中片段（账本文本块——发言 / 口述 / 思考；ts = 行时刻） */
+export interface SingleSearchSnippet {
+  role: 'user' | 'agent';
+  kind: 'message' | 'content' | 'reasoning';
+  ts: number;
+  snippet: string;
+}
+/** singles/search 单会话命中（count = 该会话命中块数；snippets 最新在前、≤3 条） */
+export interface SingleSearchHit {
+  single: SingleSession;
+  count: number;
+  snippets: SingleSearchSnippet[];
+}
+export interface SingleSearchResult {
+  hits: SingleSearchHit[];
+  /** 扫过的候选会话数 */
+  scanned: number;
+  /** 结果按服务端上限截断（还有更多命中未列出） */
+  truncated: boolean;
+  /** 调用失败（RPC 异常）——弹层就地呈现；成功时缺席 */
+  error?: string;
+}
+
+/** 全文搜索：服务端扫全部用户会话的账本文本（all=true 含任务会话）——归 singles/search */
+export async function fetchSingleSearch(query: string, rpc: Pick<RpcClientFace, 'call'>, opts: { all?: boolean; limit?: number } = {}): Promise<SingleSearchResult> {
+  const r = await rpc.call<{ hits?: SingleSearchHit[]; scanned?: number; truncated?: boolean }>('singles/search', {
+    query,
+    ...(opts.all ? { all: true } : {}),
+    ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
+  });
+  return { hits: r.hits ?? [], scanned: r.scanned ?? 0, truncated: r.truncated ?? false };
+}
+
 /** 首屏页大小：树按工作区分桶、首桶 + 激活桶各一页（BUCKET_PAGE_SIZE=5）
  *  可见——100 条足够覆盖首屏与近期回访；深史靠「加载更多」/ 搜索。 */
 export const SINGLES_FIRST_PAGE = 100;
@@ -506,6 +539,22 @@ export class SingleBoardService extends Service {
     } catch (err: unknown) {
       console.warn('[SingleBoard] 搜索会话失败:', (err as { message?: string }).message ?? String(err));
       return [];
+    }
+  }
+
+  /**
+   * 全文搜索（会话列表「扩展搜索」弹层，cr-2200）：服务端扫全部会话的账本文本
+   *（发言 / 口述 / 思考——哪些字段算内容归服务端单源）。结果不并入 singles；
+   * 失败不抛——error 随结果带回，弹层就地呈现。
+   */
+  async searchContent(query: string): Promise<SingleSearchResult> {
+    const q = query.trim();
+    if (q === '') return { hits: [], scanned: 0, truncated: false };
+    try {
+      return await fetchSingleSearch(q, this.own.rpc);
+    } catch (err: unknown) {
+      console.warn('[SingleBoard] 全文搜索失败:', (err as { message?: string }).message ?? String(err));
+      return { hits: [], scanned: 0, truncated: false, error: (err as { message?: string }).message ?? String(err) };
     }
   }
 
