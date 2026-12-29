@@ -123,7 +123,7 @@ async function main() {
 
   // ③ 建 Agent（走 agents/create RPC）
   console.log('[e2e-bundle] ③ 建 Agent …');
-  const created = await call('agents/create', { name: 'bundle-e2e' });
+  const created = await call('agents/create', { config: { name: 'bundle-e2e' } });
   const agentId = created?.config?.id ?? created?.agent?.id ?? created?.id;
   if (!agentId) throw new Error('agents/create 未返回 id：' + JSON.stringify(created));
   console.log(`[e2e-bundle] Agent: ${agentId}`);
