@@ -6,7 +6,7 @@
   实心勾圈（--ok-status）/ in_progress kit BusyRing / pending 虚线圈 / cancelled
   叉圈（--text-3）——DSH 同款形。 -->
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, inject, onBeforeUnmount } from 'vue';
 import { DockCard, BusyRing } from '@agentchat/webui-kit';
 import TodoGlyph from './TodoGlyph.vue';
 import type { TaskTodo } from './tasks.ts';
@@ -14,6 +14,19 @@ import type { TaskTodo } from './tasks.ts';
 const props = defineProps<{ todos: TaskTodo[] }>();
 
 const collapsed = ref(true);
+
+// ── 返回键消费（cr-2192）：dock 展开态时消费返回（先收起，不退会话页）——
+// 与 Sheet / aux 全屏 Sheet「先收起再退页」同层级语义；注册通道由 AppFrame
+// provide（宽屏 / 单测缺席 = 不注册）。收起态 = 不消费，交壳判定 push 页/root 层。
+const registerBack = inject<((fn: () => boolean) => () => void) | null>('registerBackConsumer', null);
+const offBack = registerBack
+  ? registerBack(() => {
+      if (collapsed.value) return false;
+      collapsed.value = true;
+      return true;
+    })
+  : null;
+onBeforeUnmount(() => offBack?.());
 
 const counts = computed(() => {
   const done = props.todos.filter((t) => t.status === 'completed').length;
