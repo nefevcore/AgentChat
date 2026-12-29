@@ -2207,4 +2207,14 @@
 - 【cr-2186 2026-12-29 fix(webui): 步懒加载触发判据从未成立——buildTurnFromAgentMsgs 未把 runId / stepsLazy 透传到步 assistant，TurnDisplayItem.requestLazySteps 恒跳过；cr-1511 起历史摘要行永不换身（口述停在 600 字、工具参数裁值、结果占位）】
 - 【cr-2187 2026-12-29 ac-computer-use：用户抢占处理改进——输入滴答检测让路（GetLastInputInfo）+ 暂停态/空闲门控/让路后重截图 + 前台窗口守卫 + 桌面租约锁 + 连续让路升级询问，取代「模型重试即恢复」】
 - 【cr-2188 2026-12-29 注入卡小体积正文随帧：直播帧带 ≤2KB 的 contextContent，前端即时可展开不等 500ms 重拉】
+- 【cr-2189 2026-12-29 注入 bytes 正名为 UTF-8 字节数：发射点 / 账本行 / 阈值同口径（content.length 对中文低估约 3 倍）】
+- 【cr-2190 2026-12-29 移动端 16KB 页对齐：CameraX 1.3.3→1.4.x（真机 Android 17 弹「ELF 对齐失败」：libimage_processing_util_jni.so LOAD 段未对齐）】
+- 【cr-2191 2026-12-29 移动端真机验证轮实录 2026-12-29（USB 调试 + CDP 探针驱动）：§9.3 清单逐项判定 + 性能基线（60fps / 中继 RTT 110ms / 行包首开经中继）+ 测试坑沉淀】
+- 【cr-2192 2026-12-29 任务 dock 展开态不消费返回键：会话页 dock 展开时 BACK 直接退出会话（真机实测）】
+- 【cr-2193 2026-12-29 移动端「面」与功能目录草案（进 / 不进 / 降级 + WebUI v3 壳侧行过滤可行性）——reports/ 草稿待裁决】
+- 【cr-2194 2026-12-29 fix(webui): IM 视图 foldUserIm 投影透传 ask 作答 payload——QA 气泡判据链补齐服务端一跳】
+- 【cr-2195 2026-12-29 移动端「面」F1：壳侧按端过滤 wire 行（允许表 + inject 闭包 + ?face= 覆盖 + 壳桥判定），移动端不装载桌面管理面行包】
+- 【cr-2196 2026-12-29 fs-tools 图片内嵌指引修正：数据根内直接引用不复制（裸相对 screenshots/ 已可渲染）+ 数据根外复制目标给可照抄绝对路径——根除模型拼路径写进影子数据根 packages/ac-fs-tools/src/index.ts】
+- 【cr-2197 2026-12-29 fs-tools 图片指引去绝对路径（用户裁决：system prompt 不带本机路径/数据根）——改环境变量表达式 AGENTCHAT_DATA_ROOT，shell-tools 执行体统一注入该变量保证在场 packages/ac-fs-tools/src/index.ts,packages/ac-shell-tools/src/index.ts,packages/ac-shell-tools/src/executor.ts】
+- 【cr-2198 2026-12-29 ENV_WORKDIR 段去数据根路径：私有空间 / 未挂载工作目录 / 白名单内项改数据根相对形 + AGENTCHAT_DATA_ROOT 变量表达式，挂载根与显式 workdir 保留全路径（运营者裁决） packages/ac-shell-conversation/src/workdir-section.ts】
 
