@@ -94,10 +94,29 @@ describe('restartMonitorTarget', () => {
     await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, 'system')).rejects.toThrow(/supervisor/);
     await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, 'foo')).rejects.toThrow(/未知重启目标/);
     await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, '')).rejects.toThrow(/参数 target/);
-    await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, 'shell:../evil')).rejects.toThrow(/非法 Agent id/);
+    await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, 'shell:../evil')).rejects.toThrow(/路径组件/);
+    await expect(restartMonitorTarget({ dataRoot: DATA_ROOT }, 'shell:.')).rejects.toThrow(/路径组件/);
     const port = { ensureAgent: async () => ({}) };
     await expect(restartMonitorTarget({ dataRoot: DATA_ROOT, shellPort: () => port as never }, 'shell:nobody'))
       .rejects.toThrow(/Agent 目录不存在/);
+  });
+
+  it('预设 Agent（__<key>__ 词形）：id 闸不拒下划线开头——活壳照走 restart 帧（cr-2173）', async () => {
+    writeLock('__abap_dev__', process.pid);
+    const frames: Array<Record<string, unknown>> = [];
+    const res: MonitorRestartResult = await restartMonitorTarget(
+      { dataRoot: DATA_ROOT, shellPort: () => ({ ensureAgent: async () => ({}) }) as never },
+      'shell:__abap_dev__',
+      {
+        frameCall: async (_hint, frame) => {
+          frames.push(frame);
+          if (frame.ctrl === 'probe') return { bootId: 'boot-__abap_dev__', pid: process.pid, capRestart: true };
+          return {};
+        },
+      },
+    );
+    expect(res).toMatchObject({ accepted: true, target: 'shell:__abap_dev__', kind: 'shell', mode: 'graceful-restart' });
+    expect(frames.map((f) => f.ctrl)).toEqual(['probe', 'restart']);
   });
 
   it('活壳（新协议）：probe capRestart → restart 帧；不动 ensureAgent', async () => {

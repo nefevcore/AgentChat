@@ -13,6 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Context } from '@agentchat/cordis';
+import { agentDir } from 'ac-agents-core';
 import { LOCK_DEADLINE_MS, manageRoundTrip, readActivationLock, type ActivationLockInfo } from 'ac-envelope-core';
 import { probeSystemAlive, runtimeLockPath, systemHeartbeatPath } from 'ac-supervisor-core';
 import { renderSystemEvent, type SystemEvent } from 'ac-system-events';
@@ -718,8 +719,6 @@ export interface MonitorRestartOptions {
   respawnTimeoutMs?: number;
 }
 
-const AGENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
 /**
  * 等旧壳释放锁（pid 死 / 锁消失）后回调 onDead——旧壳兜底重拉用。
  * 到 deadline 锁仍在：不重拉（旧壳未退，重拉必撞单例锁），落 warn 留痕（cr-2139）。
@@ -783,14 +782,14 @@ export async function restartMonitorTarget(
     throw new Error('未知重启目标：' + target + '（支持 host / shell:<agentId>）');
   }
   const agentId = target.slice('shell:'.length);
-  if (!AGENT_ID_RE.test(agentId)) throw new Error('非法 Agent id：' + JSON.stringify(agentId));
-  const agentDir = path.join(dataRoot, 'agents', agentId);
-  if (!fs.existsSync(agentDir)) throw new Error('Agent 目录不存在：' + agentId);
+  // cr-2173：词法防线走 agents-core agentDir 单源——预设 id（__<key>__）合法，路径组件 / `.` / `..` 拒
+  const dir = agentDir(dataRoot, agentId);
+  if (!fs.existsSync(dir)) throw new Error('Agent 目录不存在：' + agentId);
   const port = deps.shellPort?.() ?? null;
   if (port === null) throw new Error('壳编排面缺席——无法重启 Agent 壳');
   const frameCall = options.frameCall
     ?? ((hint: string, frame: Record<string, unknown>, ms: number) => manageRoundTrip(hint, frame, ms));
-  const lock = readActivationLock(agentDir);
+  const lock = readActivationLock(dir);
   const alive = lock !== null && pidAlive(lock.pid);
   if (!alive) {
     // 死态 / 锁残留：走宿主拉起面（熔断态 ensureAgent/restart 会抛错——宿主重启才是解）
@@ -832,7 +831,7 @@ export async function restartMonitorTarget(
   } catch (err) {
     throw new Error('旧壳 shutdown 帧失败：' + errMessage(err));
   }
-  waitForLockDead(agentDir, options.respawnTimeoutMs ?? 10_000, options.respawnPollMs ?? 300, () => {
+  waitForLockDead(dir, options.respawnTimeoutMs ?? 10_000, options.respawnPollMs ?? 300, () => {
     void port.ensureAgent(agentId).catch((err: unknown) => {
       console.warn('[monitor] 旧壳重启后重拉失败（' + agentId + '）：' + errMessage(err));
     });
