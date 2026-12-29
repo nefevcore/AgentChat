@@ -39,6 +39,9 @@ export interface ProjectedToolDef {
   parameters?: Record<string, unknown>;
   /** 用法面（契约 help）：示例 / 踩坑；toolDoc 追加到描述之后 */
   help?: () => string;
+  /** 声明式延迟面（cr-2182）：true = 不进索引条目——面包屑列名、help 全文照常
+   *  （校验面仍含：tools.<name> 直调与 help 后调用同样可达） */
+  deferred?: boolean;
 }
 
 /** 词法 / vars 解析面再导出（实现住 ./normalize.ts——ac-run-code 行包与测试经本入口取用） */
@@ -410,13 +413,21 @@ function visibleDefs(defs: readonly ProjectedToolDef[]): ProjectedToolDef[] {
  * 输出字节确定（KV cache 前缀不变量保持）。
  */
 export function buildSdkProjection(defs: readonly ProjectedToolDef[]): string {
-  const body = visibleDefs(defs).map(indexEntry).join('\n');
+  const visible = visibleDefs(defs);
+  // 延迟面（cr-2182）：deferred:true 不进索引条目（schema 体量大、调用呈多轮簇——一次
+  // help 的成本被后续轮次摊平）；面包屑列名让模型知道它们存在，help 目录 / 全文面照常
+  //（buildToolDocs 传同一 defs）。校验面不变：tools.<name> 直调与 invoke 同样可达。
+  const deferredNames = visible.filter((d) => d.deferred === true).map((d) => d.name);
+  const body = visible.filter((d) => d.deferred !== true).map(indexEntry).join('\n');
   return [
     "// tools SDK —— 本次 run 生效工具索引（字典序；与运行时桥接同名同构）。常驻 = 摘要 + 折叠签名（参数名 / 必填 / 短枚举，可直接调用）；嵌套形状与描述全文按需 tools.help(name)",
     `declare const tools: {`,
     HELP_DECL,
     body,
     `};`,
+    ...(deferredNames.length > 0
+      ? [`// 延迟面（已授权、不在上方索引——按名可达）：${deferredNames.join(', ')}。先 tools.help(name) 取参数，再 tools.<name>(args) 调用`]
+      : []),
     RESULT_TYPE,
     // console：输出收集通道（复合返回协议——不用闭包参数 log：log 是领域高频
     // 数据名，顶层 const log = 子调用结果会静默遮蔽输出通道）：worker 内 globalThis.console

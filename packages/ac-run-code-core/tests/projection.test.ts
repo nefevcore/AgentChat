@@ -90,6 +90,18 @@ describe('buildSdkProjection（索引形态）', () => {
     expect(out).not.toMatch(/沿途 log\(/);
   });
 
+  it('声明式延迟面（cr-2182）：deferred:true 不进索引条目，面包屑列名按字典序；help 全文面照常含；无延迟面无面包屑', () => {
+    const browser = { ...READ, name: 'browser', deferred: true };
+    const computer = { ...READ, name: 'computer', deferred: true };
+    const out = buildSdkProjection([computer, READ, browser]);
+    expect(out).not.toMatch(/^  browser\(/m);
+    expect(out).not.toMatch(/^  computer\(/m);
+    expect(out).toContain('// 延迟面（已授权、不在上方索引——按名可达）：browser, computer。先 tools.help(name) 取参数，再 tools.<name>(args) 调用');
+    expect(out).toContain('  read(args: { file_path: string; offset?: number; }): Promise<ToolResult>;');
+    expect(Object.keys(buildToolDocs([browser, READ]))).toEqual(['browser', 'read']);
+    expect(buildSdkProjection([READ])).not.toContain('延迟面');
+  });
+
   it('代码块不嵌书写纪律（纪律住 ac-run-code GUIDELINES_PTC 段，块内只有 API 声明）', () => {
     const out = buildSdkProjection([READ]);
     expect(out).not.toContain('# 不是 TS 注释符');

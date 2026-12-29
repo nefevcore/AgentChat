@@ -79,7 +79,7 @@ export function apply(ctx: Context, options: EnvPulseRowOptions = {}) {
     if (call.inject === undefined) return next(); // 注入面缺席（宿主直调）——不注入（防重复）
     // 工具面门控：开发场景判据 = 重启工具在场（重启行为是开发场景专属——
     // 普通 Agent 壳无此行，门控恒假 → 不注、不初始化水位）
-    const toolFace = widenToolsForGating(ctx, agentId, convId, req.tools);
+    const toolFace = widenToolsForGating(ctx, agentId, convId, req.tools, req.deferred);
     if (!toolFace.includes('restart_host') && !toolFace.includes('restart_shell')) return next();
 
     const since = anchorOf(agentId, convId);

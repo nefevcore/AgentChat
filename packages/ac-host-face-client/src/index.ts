@@ -246,7 +246,7 @@ function placementOrNull(name: string, order: number | undefined): number | null
 function sectionProvider(
   ctx: Context,
   spec: HostFaceSectionSpec,
-): (request: { agent?: string; conversationId?: string; tools?: string[] }) => string {
+): (request: { agent?: string; conversationId?: string; tools?: string[]; deferred?: string[] }) => string {
   return (request) => {
     const gate = spec.gate;
     if (gate !== undefined) {
@@ -257,7 +257,7 @@ function sectionProvider(
         if (request.conversationId !== undefined && singles?.get(request.conversationId) !== undefined) return '';
       }
       if (gate.toolsAll !== undefined || gate.toolsAny !== undefined) {
-        const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+        const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
         if (gate.toolsAll !== undefined && !gate.toolsAll.every((t) => names.has(t))) return '';
         if (gate.toolsAny !== undefined && !gate.toolsAny.some((t) => names.has(t))) return '';
       }

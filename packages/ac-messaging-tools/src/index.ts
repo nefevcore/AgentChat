@@ -124,7 +124,7 @@ export function apply(ctx: Context) {
     text: (request) => {
       // PTC 门控面（widenToolsForGating 单源）：程序化 run 的 request.tools
       // 已收窄成 ['run_code']——按能力面展开判协作工具在场
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       return names.has('list_agents') && names.has('send_agent') ? AGENT_MENTION_GUIDE : '';
     },
   }, 'ac-messaging-tools');
@@ -150,7 +150,7 @@ export function apply(ctx: Context) {
         || group.get(gid) === undefined) {
         return '';
       }
-      const names = new Set(widenToolsForGating(ctx, agent, cid, request.tools));
+      const names = new Set(widenToolsForGating(ctx, agent, cid, request.tools, request.deferred));
       if (!names.has('send_group')) return '';
       // 段文不含群名头（`[群聊 gid「名」]`）：动态内容坐静态区致群改名后
       // 失效 355 的整个缓存，且群身份与 CONVERSATION(900) `[当前群聊]` 双写。
@@ -189,7 +189,7 @@ export function apply(ctx: Context) {
       // 1v1 viewer 对桶 + single 独立会话（uuid 键）= 用户面前的会话；
       // a~b 委托桶 / 本壳自会话同注——send_agent(user) 在委托会话里
       // = 主动私信用户（落 user 对桶，与自会话同语义）；终稿回发起方不变。
-      const names = new Set(widenToolsForGating(ctx, agent, cid, request.tools));
+      const names = new Set(widenToolsForGating(ctx, agent, cid, request.tools, request.deferred));
       if (!names.has('send_agent')) return '';
       const isDelegation = s.shape === 'pair' && !pairIncludes(cid, 'user') && cid !== pairKey(agent, agent);
       const lands = s.shape === 'uuid'
@@ -204,7 +204,7 @@ export function apply(ctx: Context) {
   ctx.agentLoop.registerPromptSection({
     name: 'TERMINOLOGY',
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       const hasCollab = COLLAB_TOOLS.some((n) => names.has(n));
       if (!hasCollab) return '';
       if (isSingleConversation(ctx, request.conversationId)) return '';
@@ -217,7 +217,7 @@ export function apply(ctx: Context) {
     name: 'GUIDELINES_COLLAB',
     text: (request) => {
       if (isSingleConversation(ctx, request.conversationId)) return '';
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       const parts: string[] = [];
       if (names.has('list_agents') && names.has('send_agent')) {
         parts.push('多Agent协作：先 list_agents 找对象，再 send_agent 发消息。对端空闲时回复文本随结果直返（reply 字段）；对端正忙时消息注入或排队，回复会作为新消息到达。wait=true 用于明确要求对方忙时也排队独立 run 等回复。');

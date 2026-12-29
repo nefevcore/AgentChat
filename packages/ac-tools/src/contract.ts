@@ -81,6 +81,16 @@ export interface ToolDefinition {
    */
   modeEntry?: string;
   /**
+   * 延迟面声明（渐进暴露轴·声明式半边，cr-2182）：true = 本工具发现了也不进
+   * 请求面（tc-base request.tools / tc-programmatic SDK 索引），经 invoke
+   * （tc-base）/ tools.<name>（SDK 桥）按名可达；help 目录态与全文面照常可见。
+   * 与 discover 正交：discover 判「可否被发现」，deferred 判「发现了要不要常驻
+   * 列表」。适用：schema 体量大、调用呈多轮簇（一次 help 的成本被后续轮次摊平）
+   * 的工具（browser / computer / ui_*）。门控（指引段按工具在场）仍算在场。
+   * 拆分前提 = invoke ∈ 投影面（fail-safe：行未装 → 照旧进 tools，不丢功能）。
+   */
+  deferred?: boolean;
+  /**
    * 交互性声明（interaction 轴）：true = 本工具执行中会挂起等待用户
    * 应答（ask_questions / 审批类）。self 会话（对角线桶 a~a——机制 run
    * 落点，无人值守）自动排除：等用户回音的操作在那里永无应答。

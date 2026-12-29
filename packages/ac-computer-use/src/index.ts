@@ -111,7 +111,7 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
     name: 'GUIDELINES_COMPUTER',
     order: 333,
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       const hasComputer = names.has('computer');
       const hasUia = UIA_TOOLS.some((t) => names.has(t));
       if (!hasComputer && !hasUia) return '';
@@ -199,6 +199,8 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
 
   ctx.tools.register({
     name: 'computer',
+    // 声明式延迟面（cr-2182，与 ui_* 同族）：调用呈多轮簇，一次 help 摊平
+    deferred: true,
     // 权限轴：鼠标 / 键盘是真实世界的非 LLM 出口通道（可操作任何桌面应用）
     needPermission: true,
     // risk 自评：读类（截屏 / 光标位置）allow；输入动作 ask——每次上抛审批链，
@@ -272,6 +274,7 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
 
     ctx.tools.register({
       name: 'ui_read',
+      deferred: true, // 声明式延迟面（cr-2182，与 computer 同族）
       needPermission: true,
       risk: () => 'allow',
       description:
@@ -299,6 +302,7 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
 
     ctx.tools.register({
       name: 'ui_invoke',
+      deferred: true, // 声明式延迟面（cr-2182，与 computer 同族）
       needPermission: true,
       risk: () => 'ask',
       description:
@@ -334,6 +338,7 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
 
     ctx.tools.register({
       name: 'ui_set_value',
+      deferred: true, // 声明式延迟面（cr-2182，与 computer 同族）
       needPermission: true,
       risk: () => 'ask',
       description:
@@ -370,6 +375,7 @@ export function apply(ctx: Context, options: ComputerRowOptions = {}) {
 
     ctx.tools.register({
       name: 'ui_expand',
+      deferred: true, // 声明式延迟面（cr-2182，与 computer 同族）
       needPermission: true,
       risk: () => 'ask',
       description:

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T08:10:04.797Z",
+  "generatedAt": "2026-12-29T09:41:37.473Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -2420,7 +2420,7 @@
     },
     {
       "name": "invoke",
-      "description": "按名调用本轮解锁的工具：有些工具不在常驻工具列表里，只在本轮按机制指令解锁（如契约指名的 submit）——它们经本工具按名调用。name = 工具名，args = 该工具的参数对象（参数形状以机制指令为准；不确定时先 help({ names: [name] }) 取用法全文，填错时错误自带用法全文）。常驻工具列表里已有的工具直接调，不经本工具；本轮没有解锁的工具时调用会明确告知。",
+      "description": "按名调用不在常驻工具列表里的工具，两类：① 延迟面工具（如 browser / computer——schema 体量大、不常驻列表；先 help({ names: [name] }) 取用法全文再调）；② 本轮按机制指令解锁的载体（如契约指名的 submit——参数形状以机制指令为准）。name = 工具名，args = 该工具的参数对象（填错时错误自带用法全文）。常驻工具列表里已有的工具直接调，不经本工具；不在本轮可调用集的工具调用会明确告知并列出可调用的。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2438,7 +2438,7 @@
         ],
         "additionalProperties": false
       },
-      "summary": "按名调用本轮解锁的工具（不在常驻列表、机制指令点名的，如 submit）；常驻工具直接调；args = 该工具参数",
+      "summary": "按名调用不在常驻列表的工具：延迟面工具（browser / computer 等，先 help 取用法）或本轮机制指令解锁的载体（如 submit）；常驻工具直接调",
       "owner": "ac-invoke",
       "discover": false
     },

@@ -97,6 +97,20 @@ describe('tools.help 按需披露', () => {
     expect(err).toContain('@param action');
   });
 
+  it('声明式延迟面（cr-2182）：deferred 工具不进 SDK 索引、面包屑列名；tools.help 照常有全文；tools.<name> 直调照常执行（校验面仍含）', { timeout: 15000 }, async () => {
+    const { ctx } = await boot();
+    ctx.tools.register({ name: 'computer', deferred: true, description: '操作电脑桌面。', parameters: { type: 'object', properties: { action: { type: 'string' } }, required: ['action'] }, execute: (args) => ({ ok: true, output: { did: args.action } }) });
+    const text = ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);
+    expect(text).not.toMatch(/^  computer\(/m);
+    expect(text).toContain('延迟面（已授权、不在上方索引——按名可达）：computer');
+    expect(text).toContain('/** 操作浏览器（CDP 直连）。 open 打开页面。 */'); // 常驻条目照旧
+    const r = await run(ctx, 'const doc = tools.help("computer"); const c = await tools.computer({ action: "screenshot" }); return { doc, did: c.output?.did };', 'tc-2182a');
+    expect(r.ok).toBe(true);
+    const v = r.output?.value as { doc?: string; did?: string };
+    expect(v.doc).toContain('操作电脑桌面。');
+    expect(v.did).toBe('screenshot');
+  });
+
   it('PTC_SDK 段为索引形态：help 声明 + 摘要 + 签名，不带 @param', async () => {
     const { ctx } = await boot();
     const text = ctx.agentLoop.sectionText('PTC_SDK', { tools: ['run_code'], agent: 'tester', conversationId: 'conv-1801' } as never);

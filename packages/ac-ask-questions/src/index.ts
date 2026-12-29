@@ -111,7 +111,7 @@ export function apply(ctx: Context) {
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_ASK',
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       if (!names.has('ask_questions')) return '';
       return "不可逆操作前询问：删除、覆盖、花钱、对外发言等不可逆或涉授权操作（含 git push --force / reset --hard / checkout -- 等破坏性命令与递归删除），先 ask_questions 确认，不要替用户决定。主动但不越权：任务范围内可主动推进（含合理后续），超出用户要求的动作（新建文件外的产出、对外发布、扩大改动面）先问再动。收到用户新消息默认是补充/纠正当前任务（继续推进），除非明确取消或换目标。无人值守会话（任务会话 / Agent 间）提问转达发起方代答——能自主决断的事不必问。";
     },

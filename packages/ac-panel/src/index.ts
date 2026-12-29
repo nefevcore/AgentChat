@@ -381,7 +381,7 @@ export function apply(ctx: Context) {
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_PANEL',
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       if (!names.has('show_form') && !names.has('show_panel')) return '';
       const names2 = names;
       const canUpdate = names2.has('update_form');

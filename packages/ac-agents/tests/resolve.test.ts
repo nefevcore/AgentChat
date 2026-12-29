@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { Context, type Fiber } from '@agentchat/cordis';
 import * as agentsRow from '../src/index.ts';
-import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, INVOKE_NAME, splitDeferredFace, isModeToolFace, widenToolsForGating, humanPresentOf, humanReachOf, humanReachable, sessionOriginOf } from '../src/index.ts';
+import { resolveToolNames, filterLlmParams, effectiveToolMode, discoverTools, narrowToolsByMode, INVOKE_NAME, splitDeferredFace, declaredDeferredNames, isModeToolFace, widenToolsForGating, humanPresentOf, humanReachOf, humanReachable, sessionOriginOf } from '../src/index.ts';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
 
@@ -148,6 +148,15 @@ describe('PTC 门控面单源（isModeToolFace / widenToolsForGating）', () => 
     // 常规面：request.tools 原样返回（含 run_code 混排的并存形态）
     const normal = widenToolsForGating(faceOf('user~prog'), 'prog', 'user~prog', ['read', 'run_code']);
     expect(normal).toEqual(['read', 'run_code']);
+    // 常规面并入延迟面（cr-2182）：声明式延迟 / run 事实进面的工具按能力仍在场——指引段照出
+    const withDeferred = widenToolsForGating(faceOf('user~prog'), 'prog', 'user~prog', ['read'], ['browser', 'computer']);
+    expect(withDeferred).toEqual(['read', 'browser', 'computer']);
+    expect(widenToolsForGating(faceOf('user~prog'), 'prog', 'user~prog', ['read'], [])).toEqual(['read']);
+  });
+
+  it('declaredDeferredNames：只收 deferred:true（声明式延迟面名集——llmToolFace 基线剔除它）', () => {
+    expect([...declaredDeferredNames([{ name: 'browser', deferred: true }, { name: 'read' }, { name: 'x', deferred: false }])]).toEqual(['browser']);
+    expect(declaredDeferredNames([]).size).toBe(0);
   });
 });
 

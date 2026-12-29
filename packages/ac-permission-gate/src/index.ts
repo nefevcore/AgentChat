@@ -93,7 +93,7 @@ export function apply(ctx: Context, options: PermissionGateRowOptions = {}) {
   ctx.agentLoop.registerPromptSection({
     name: 'ENV_APPROVAL',
     text: (request) => {
-      const names = widenToolsForGating(ctx, request.agent, request.conversationId, request.tools);
+      const names = widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred);
       const gated = names.some((n) => {
         const def = ctx.tools.getWithOwner(n);
         return def !== undefined && (def.risk !== undefined || def.needPermission === true);

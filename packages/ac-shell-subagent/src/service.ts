@@ -371,7 +371,7 @@ export class ShellSubagentService extends Service {
     this.ctx.on('loop/before-run', async (call, next) => {
       const req = call.request;
       if (req.dryRun === true || call.inject === undefined || req.agent === undefined || req.conversationId === undefined) return next();
-      if (!new Set(widenToolsForGating(this.ctx, req.agent, req.conversationId, req.tools)).has('spawn_subagent')) return next();
+      if (!new Set(widenToolsForGating(this.ctx, req.agent, req.conversationId, req.tools, req.deferred)).has('spawn_subagent')) return next();
       const list = this.executors.list().executors;
       if (list.length === 0) return next();
       const block = buildExecutorsBlock(list, this.executors.dir());
@@ -390,7 +390,7 @@ export class ShellSubagentService extends Service {
       const req = call.request;
       if (req.dryRun === true || call.inject === undefined || req.agent === undefined || req.conversationId === undefined) return next();
       if (this.isInProcessTask(req.conversationId)) return next();
-      if (!new Set(widenToolsForGating(this.ctx, req.agent, req.conversationId, req.tools)).has('spawn_subagent')) return next();
+      if (!new Set(widenToolsForGating(this.ctx, req.agent, req.conversationId, req.tools, req.deferred)).has('spawn_subagent')) return next();
       const block = renderActiveTickets(this.tickets.active(), (id) => this.tickets.downstreamBlockersOf(id));
       if (block === '') return next();
       const fp = hash16(block);
@@ -2087,7 +2087,7 @@ export function makeSubagentRow(options: SubagentRowOptions): Plugin {
       ctx.agentLoop.registerPromptSection({
         name: 'GUIDELINES_SUBAGENT',
         text: (request) => {
-          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
           if (!names.has('spawn_subagent')) return '';
           const modeToolNames = (ctx.get('tools', false) as { list(): Array<{ name: string; modeEntry?: string }> } | undefined)
             ?.list().filter((d) => d.modeEntry !== undefined).map((d) => d.name) ?? [];

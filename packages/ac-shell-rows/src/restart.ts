@@ -68,7 +68,7 @@ export function makeRestartRow(options: RestartRowOptions): Plugin {
       ctx.agentLoop.registerPromptSection({
         name: 'GUIDELINES_RESTART',
         text: (request) => {
-          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
           if (!names.has('restart_shell') && !names.has('restart_host')) return '';
           return "安全重启：装载代码不热更新——测试全绿 ≠ 运行时已生效，只改码不跑即无需重启；判据满足即自主发起，不必等用户指示，禁以杀进程替代（丢在途消息 + 崩溃熔断）。restart_shell：改了壳侧装载行（shell.yml / 你的行集点名的包）源码、install_plugin 定型插件后（新插件行需新壳装配进直调面）、壳内状态坏自愈——调用即排程但壳仍在运行：立即停止不必要的工具调用，收尾并给终稿（进度 + 重启后的下一步＝接力上下文），同一轮只调一次；收到「已重启」通知后按终稿继续，勿重做已完成步骤。restart_host：改了宿主侧装载行（host.yml 点名的包 / apps/host / 宿主侧基座文档）源码、宿主状态坏或行集目录 / 插件库变更需重载——本壳与当前 run 不受影响，调用后继续当前任务即可（终稿在宿主恢复后送达）；回执只是送达确认，crashed / 超时 ≠ 失败，「宿主已重启完成」通知到达即换代完成，无需探测宿主状态；idle 宿主只在 run 收束时写盘。";
         },

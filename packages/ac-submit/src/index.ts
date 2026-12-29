@@ -90,7 +90,7 @@ export function apply(ctx: Context) {
     text: (request) => {
       const d = request.deliverable;
       if (d === undefined || (d.via !== undefined && d.via !== SUBMIT_NAME)) return '';
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       if (!names.has(SUBMIT_NAME)) return '';
       return '显式提交：本会话的产出有机器消费者（父 Agent / 判定者），不是给人聊天——任务完成时调 submit 提交产出（result = 给消费者的完整答复；受阻时 status=blocked 并写清卡点与下一步；产出物给 artifacts 坐标）。提交后产出即登记：有补充可再提交（内容合并），没有就用一句话收束。不调 submit 的收束会被标为「未提交」、按草稿对待；过程叙述不是交付物，不要把它当终稿。';
     },

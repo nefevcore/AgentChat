@@ -159,7 +159,7 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 | `request.tools`（投影面） | 与无 run 事实的基线逐字节一致：会话条件可见的工具（含 invoke / help 自身） | `llmToolFace` = 原两步投影 → `splitDeferredFace(face, baselineDiscovered)`（ac-agents） | provider `tools[]`；loop 越面闸；`disclosureFor` |
 | `request.deferred`（延迟面） | 面中**只因 run meta 才被发现**的工具（`face − baselineDiscovered`）：非任务会话上契约指名的 `submit`（cr-1982 前还有整理轮 `session_digest`——现已进基线） | 同一次求值（基线 = 同上下文去掉 meta 再跑发现步；会话身份照算——任务会话的 submit 是会话条件可见，不拆） | loop 透传 `ToolCall.deferred` → invoke 可达集 / help 可见面 / `carrierReachable` |
 
-拆分前提 = `invoke ∈ 投影面`（fail-safe：行未装 / 受限面没收窄到 → 不拆、载体照旧进 tools——前缀失效一次，不丢功能）。模式无关：tc-programmatic 的请求面是入口集（无 invoke）→ 不拆，载体仍经 SDK 桥 `tools.<via>` 可达（cr-1936 / 1942 口径不变）；tc-none 空面。
+拆分前提 = `invoke ∈ 投影面`（fail-safe：行未装 / 受限面没收窄到 → 不拆、载体照旧进 tools——前缀失效一次，不丢功能）。模式无关：tc-programmatic 的请求面是入口集（无 invoke）→ 不拆，载体仍经 SDK 桥 `tools.<via>` 可达（cr-1936 / 1942 口径不变）；tc-none 空面。声明式延迟面（cr-2182，下段）在程序化面另走 SDK 索引剔除——`tools.<name>` 直调可达。
 
 **invoke（能力行 `ac-invoke`，discover tc-base only）**——延迟面的执行通道，与 help（全文通道）同为 tc-base 面的元工具：
 
@@ -176,6 +176,17 @@ run.deliverable = {                    // driveRun 派生：谁发起这轮、�
 **为什么不按 via 分桶冻结前缀**（§8.1 记档的根修方向）：分桶只救 system、救不了 tools；且每多一个 via 多一个桶、每桶各付一次冷前缀。invoke 把「run 事实进面」改成「run 事实进可达集」，面字节与 via 数量无关——机制加载体零前缀代价。
 
 **摘除降级**：摘 invoke 行 → 延迟面不拆、载体照旧进 tools（cr-1951 前行为）；摘 help → 压缩关（§五）；摘 session-digest → archive precheck 跳过整理轮（§2.2）、自主压缩不可用（载体回执如实拒绝 archive 行未装）。各自良定义。
+
+**声明式延迟面（cr-2182 2026-12-29）**：原轴只覆盖「run 事实进面」的工具；另一类是 **schema 体量大、调用呈多轮簇**的工具（`browser`：33 个顶层参数 ≈6.7K 字符，占 `__creator__` tc-base 工具面 22%；`computer` + `ui_*` 再占 13%）——没有 run meta 触发源，但「首次 help 的成本被后续多轮调用摊平」的判据同样成立。给 `ToolDefinition` 加 `deferred: true`（契约 ac-tools）：发现了也恒拆出请求面——与 discover 正交（discover 判可否被发现，deferred 判发现了要不要常驻列表）。落点：
+
+| 件 | 归属 | 说明 |
+|---|---|---|
+| 基线 | `conversation.llmToolFace` | 基线 = 同上下文去掉 meta 的发现步 − 声明式延迟（`declaredDeferredNames`）；无 run meta 的估算 / 快照 / 指纹同样拆——`agents/tool-defs` 与真 run 的 tools 逐字节一致（Token 仪表固定开销随之下降）；invoke ∈ 面才拆的 fail-safe 不变 |
+| 程序化面 | `buildSdkProjection` | 剔除 deferred 条目，索引块尾加面包屑列名（「延迟面：browser, computer, …——先 tools.help(name) 取参数，再 tools.<name>(args) 调用」）；校验面（`validateInvoke` 的 defs）与 help 全文面不变——`tools.<name>` 直调照常可达，不经 invoke（SDK 桥本就是按名调用，注册 invoke 进索引只会双轨——cr-1951 裁决不变） |
+| 门控 | `widenToolsForGating` | 常规面并入 `request.deferred`（调用点传第五参）——browser / computer 的指引段按「能力在场」照出（含 [安全边界] 复述）；不进 tools 数组只改用法告知方式 |
+| invoke | ac-invoke | 描述改两类（延迟面工具 / 机制载体）；可达集仍 = `call.deferred`；help 目录态与全文面含延迟面（原口径） |
+
+标注面：`browser`、`computer`、`ui_read` / `ui_invoke` / `ui_set_value` / `ui_expand`（非 win32 的 `ui_read` 占位不标——它就是给幻觉调用的可读指引）。panel 三件暂不标：`show_form` 是 ask_questions 之外唯一的结构化输入面，调用呈单发而非多轮簇，摊不平 help 成本；要标只是加一行。KV：延迟面集合随行集静态稳定 → tools / SDK 字节稳定；本 CR 上线付一次 ③ 重算。
 
 **实测边界（cr-2038 2026-12-26 排查记档）**：本轴保证的是**字节一致**（system 冻结段 + tools 基线面），不是命中率。实拍整理轮 `run-archive-run-1798257497409` cacheHit=0——它是壳重启后的首个 run（inbox 恢复补投），与前一 run 末步 hit 262656 相比 system / tools 并未因整理轮身份而变；0% 来自机制之外的两处：① 壳重启载入新码 → 任一段正文 / PTC_SDK 指纹漂移 → ③ 重算，system 字节合法地变了，谁先跑谁付（整理轮常因 inbox 恢复而恰是重启后首轮）；② 供应商侧副本亲和——同一 run 内 step 2 可 0%（紧接 step 1、同进程同字节），部分命中值恰等于某个更早请求的 prompt 长度（落到只服务过早期前缀的副本），新壳 = 新连接 → 可能落冷副本。判读口径：整理轮 0% 先查该轮是否重启后首轮 / 快照 createdAt 是否等于该轮起点（③），两者皆否再看供应商；不要据此怀疑拆分逻辑——拆分正确性由 `service.test.ts` cr-1951 用例（带 meta 轮与无 meta 轮 `request.tools` 逐字节相等）锁定。 **cr-2041 补记——③ 在机制内还有第二个来源**：singles 物化（driveRun `syncPrefixSnapshot`）此前跑在 host-face 对账（`registerSectionPrepare`，run() 入口）之前，壳重启后首 run 冻结的是契约缓存旧面，对账在 run() 内换面，下一 run（常是 inbox 补投的压缩轮）③ 自愈——同一代代码也会发生（2026-12-26 实拍：压缩轮 runId 时间戳 16:05:17.29 与快照 createdAt 16:05:17.875 同刻；deepseek 测试会话同构，命中恰断在 PTC_SDK 之前 5504 tokens）。已改序：driveRun / 预览先 `prepareSections()` 再物化，冻结的面恒为对账后的面；① / ③ 落一行壳日志（`driftedKeysOf` 逐键短哈希）。判读口径再添一步：先查「前缀快照 ③ 重算」行的 trigger / drifted 键，再决定归因。
 

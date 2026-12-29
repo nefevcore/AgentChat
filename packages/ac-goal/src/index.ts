@@ -660,7 +660,7 @@ export function apply(ctx: Context) {
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_GOAL',
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       if (!names.has('goal')) return '';
       // action/status 词形住工具参数描述（[action] 前缀映射型，模型面恒不截）；
       // 提示词只留工具描述教不了的——何时用 + blocked 纪律

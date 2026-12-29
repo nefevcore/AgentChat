@@ -4102,6 +4102,46 @@ describe('合并消费（链跑批量出队）', () => {
       expect(taskReqs()[2]).toEqual({ tools: ['gate_by_session', 'gate_by_meta'], deferred: undefined });
     } finally { await dispose(fibers); }
   }, 30_000);
+  it('声明式延迟面（cr-2182）：deferred:true 工具与 run 事实无关恒拆出请求面（估算面同样拆——与真 run 一致）；摘 invoke 行 = 照旧进 tools（降级）', async () => {
+    seedAgent('alpha');
+    const chatTools: string[][] = [];
+    const reqs: Array<{ cid?: string; tools?: string[]; deferred?: string[] }> = [];
+    const { ctx, fibers, conv } = await bootTree('alpha', undefined, undefined, undefined, chatTools);
+    try {
+      const obsFiber = ctx.plugin({
+        name: 'test-face-observer',
+        apply(c: Context) {
+          c.on('loop/before-run', (call: LoopRunCall, next: () => Promise<LoopRunResult>) => {
+            reqs.push({ cid: call.request.conversationId, tools: call.request.tools, deferred: call.request.deferred });
+            return next();
+          });
+        },
+      } as never, undefined as never);
+      fibers.push(obsFiber);
+      const disposeInvoke = ctx.tools.register({ name: 'invoke', description: '渐进调用', discover: (f) => f.toolMode === 'tc-base', execute: () => ({ ok: true }) });
+      ctx.tools.register({ name: 'browser', description: '延迟面工具', deferred: true, execute: () => ({ ok: true }) });
+      ctx.tools.register({ name: 'read', description: '常驻', execute: () => ({ ok: true }) });
+      const TASK = '0198d2c1-7a2e-7d1e-9f0a-a195100000002';
+      const INIT = 'u-cr2182-init';
+      conv.writeSessionSnapshot(TASK, { origin: 'task', tools: ['invoke', 'browser', 'read'] });
+      // 估算面（无 run meta）：声明式延迟已拆——固定开销与真 run 一致
+      expect(conv.toolDefs(TASK).names).toEqual(['invoke', 'read']);
+      const out = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't2182a', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '执行', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out).toBe('settled');
+      expect(reqs.find((r) => r.cid === TASK)).toEqual({ cid: TASK, tools: ['invoke', 'read'], deferred: ['browser'] });
+      // 摘 invoke 行（降级）：声明式延迟面同样不拆——照旧进 tools 数组（不丢功能）
+      disposeInvoke();
+      const out2 = await conv.receiveEnvelope(makeEnvelope({
+        uuid: TASK, requestId: 't2182b', sender: 'alpha', to: 'alpha', kind: 'message',
+        payload: { text: '再执行', replyConversation: INIT, meta: { origin: 'subagent' } },
+      }), { fresh: true });
+      expect(out2).toBe('settled');
+      expect(reqs.filter((r) => r.cid === TASK).at(-1)).toEqual({ cid: TASK, tools: ['browser', 'read'], deferred: undefined });
+    } finally { await dispose(fibers); }
+  }, 30_000);
   it('同壳任务 error 收束 → 发起会话回执（事件行）携带失败文案', async () => {
     seedAgent('alpha');
     const { fibers, conv } = await bootTree('alpha', undefined, undefined, new Error('LLM 响应超时（180s 无进展）'));

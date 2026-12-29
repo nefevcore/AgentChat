@@ -163,7 +163,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_SHELL',
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       const hasPwsh = names.has('pwsh');
       const hasBash = names.has('bash');
       if (!hasPwsh && !hasBash) return '';
@@ -179,7 +179,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
   ctx.agentLoop.registerPromptSection({
     name: 'GUIDELINES_JOBS',
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       if (!names.has('job') && !names.has('bash') && !names.has('pwsh')) return '';
       return "后台任务：后台命令返回 job_id——完成通知自动送达（自带输出尾部预览，多数无需查日志；要完整/更早输出才用 job logs），不要用轮询或睡眠等待。确需等待用前台命令加长 timeout（单位毫秒，300000 = 5 分钟；超 maxTimeout 会被静默截断）；前台超时 ≠ 命令死亡，会自动转后台 job 续跑（带 job_id + 输出快照）——用 job 接力，不要原样重跑；可预期的长任务（构建/测试/远程/CI）直接 background:true。收尾前收集仍在运行的相关任务结果；不再需要的及时 job kill 释放并发额度；后台在跑时继续推进独立步骤，别重复干活。后台任务不阻塞收尾：restart_shell 在本轮 run 收束后执行，不杀后台进程；持久登记让新壳按原 id 续接（宿主与壳同退才终止），重启后 job list 核对。";
     },

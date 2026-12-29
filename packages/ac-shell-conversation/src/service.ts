@@ -21,7 +21,7 @@ import type { AnyEnvelope, Delivery, Envelope, EventEnvelope } from 'ac-envelope
 import { DELIVERIES, deliver, isEventEnvelope, makeEventEnvelope, type RendezvousPaths } from 'ac-envelope-core';
 import { normalizeAttachments, readLedger, readJournal, ledgerKindOf, type InboxSnapshot, type LedgerAttachment, type LedgerKind } from 'ac-ledger';
 import { poolFallbackRef, splitModelRef } from 'ac-llm'; // 模型缺省回落单源 + name@model 引用拆分
-import { effectiveToolMode, discoverTools, narrowToolsByMode, splitDeferredFace, humanReachable, sessionOriginOf, type SessionOrigin, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影 + 档位判定单源 + 人可达谓词（peer 提问路由轴）+ 会话身份归一
+import { effectiveToolMode, discoverTools, narrowToolsByMode, splitDeferredFace, declaredDeferredNames, humanReachable, sessionOriginOf, type SessionOrigin, type ToolMode } from 'ac-agents'; // 工具调用模式收窄单源（估算与真实 run 同口径）+ 两步投影 + 档位判定单源 + 人可达谓词（peer 提问路由轴）+ 会话身份归一
 import { answerNotice } from 'ac-ask-questions'; // 应答通知正文单源（恢复面重放与主线 late-reply 同源）
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
@@ -2883,8 +2883,10 @@ export class ConversationService extends Service {
    *
    * 渐进暴露轴：带 run meta 时面拆两层——tools（进 request.tools，与无 run 事实
    * 的基线逐字节一致：KV cache 前缀不因机制轮的载体进面失效）+ deferred（只因 run meta 发现、
-   * 经 invoke 按名可达；splitDeferredFace——invoke ∈ 面才拆，否则载体照旧进 tools）。无 run
-   * meta（估算 / 快照 / 指纹）deferred 恒空。
+   * 经 invoke 按名可达；splitDeferredFace——invoke ∈ 面才拆，否则载体照旧进 tools）。
+   * 延迟面两层来源（cr-2182）：① 声明式 deferred:true——与 run 事实无关恒拆；② 只因 run meta
+   * 才被发现。基线 = 同上下文去掉 meta 的发现步 − ①。无 run meta（估算 / 快照 / 指纹）
+   * deferred 只含 ①——估算面与真 run 的 tools 逐字节一致。
    */
   private llmToolFace(
     config: AgentConfig,
@@ -2919,9 +2921,11 @@ export class ConversationService extends Service {
       );
     }
     const face = narrowToolsByMode(baseFace, discovered, allDefs, mode);
-    if (run?.meta === undefined) return { tools: face, deferred: [] };
     // 基线发现集 = 同上下文去掉 run meta（会话事实照算——任务会话的 submit 是会话条件可见，不拆）
-    return splitDeferredFace(face, discoverTools(allDefs, faceCtx));
+    // − 声明式延迟面（deferred:true 恒拆，与 meta 无关——cr-2182）；无 meta 时差异只剩声明式
+    const declared = declaredDeferredNames(allDefs);
+    const baseline = discoverTools(allDefs, faceCtx).filter((n) => !declared.has(n));
+    return splitDeferredFace(face, baseline);
   }
 
   /**

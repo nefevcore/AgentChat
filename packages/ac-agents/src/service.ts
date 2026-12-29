@@ -388,6 +388,17 @@ export function splitDeferredFace(
 }
 
 /**
+ * 声明式延迟面名集（cr-2182）：deferred:true 的工具——与 run 事实无关恒拆出请求面。
+ * 消费：conversation.llmToolFace 基线发现集剔除它（face 含、基线不含 → splitDeferredFace
+ * 落延迟面）；无 meta 的估算 / 快照 / 指纹同样剔除——面字节与真 run 一致。
+ */
+export function declaredDeferredNames(
+  allDefs: ReadonlyArray<{ name: string; deferred?: boolean }>,
+): Set<string> {
+  return new Set(allDefs.filter((d) => d.deferred === true).map((d) => d.name));
+}
+
+/**
  * 请求面是否恰为模式入口集（程序化互斥形态判定——run_code SDK 投影
  * 注入的口径；入口集 = modeEntry 声明者）：request.tools 与入口集互为
  * 子集且非空。系统提示各
@@ -415,9 +426,10 @@ export function isModeToolFace(
  * 学不到对应基线（@/# 引用约定、宿主环境、产出物引用等）。本函数在
  * 程序化 run（isModeToolFace 判定）时把门控依据换成能力面直取的展开
  * 面（形态面终滤——与 run_code 投影源同口径，跳过 include/exclude 的
- * LLM 直调面收窄）；常规面照旧原样返回请求面。消费方只做「有没有某
- * 工具」的成员判定，不消费执行面语义——门控宽度 fail-safe（声明了
- * 没授权的工具顶多多教一段指引）。能力面 = 注册面（行装载单闸），
+ * LLM 直调面收窄）；常规面照旧原样返回请求面 ∪ 延迟面（deferred——声明式延迟 /
+ * run 事实进面的工具按能力仍在场：不进 tools 数组只改用法告知方式，指引段照出，
+ * cr-2182）。消费方只做「有没有某工具」的成员判定，不消费执行面语义——门控宽度
+ * fail-safe（声明了没授权的工具顶多多教一段指引）。能力面 = 注册面（行装载单闸），
  * 不按能力词过滤工具可见性。
  */
 export function widenToolsForGating(
@@ -425,6 +437,7 @@ export function widenToolsForGating(
   agentId: string | undefined,
   conversationId: string | undefined,
   requested: ReadonlyArray<string> | undefined,
+  deferred?: ReadonlyArray<string>,
 ): string[] {
   // ctx.get 走 root-traced 无限制解析（受限调用方纪律：消费方插件行不
   // inject tools 也能取；缺席 = 空注册面）
@@ -436,8 +449,10 @@ export function widenToolsForGating(
   // 当前上下文是否发现由调用方按需求值）
   const modeToolNames = all.filter((d) => d.modeEntry !== undefined).map((d) => d.name);
   if (!isModeToolFace(requested, modeToolNames)) {
-    // 常规面：request.tools ?? 注册面全量（原门控口径不变）
-    return requested !== undefined ? [...requested] : all.map((t) => t.name);
+    // 常规面：request.tools ?? 注册面全量 ∪ 延迟面（声明式延迟 / run 事实进面的工具
+    // 仍在场——门控只问能力；无延迟面时与原口径逐字节相同）
+    const base = requested !== undefined ? [...requested] : all.map((t) => t.name);
+    return deferred !== undefined && deferred.length > 0 ? [...base, ...deferred] : base;
   }
   // 模式合成 run：注册面直取（行装载单闸——与 run_code 投影源同链；
   // 模式入口与 requiresInteraction 终滤一起排除——门控只关心能力）

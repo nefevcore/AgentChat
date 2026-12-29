@@ -142,6 +142,7 @@
 - **跨段去重（cr-2181）**：GUIDELINES_SUBAGENT 角色库句去路径 / frontmatter 机制（define_executor / forget_executor 描述已载）；GUIDELINES_ASK 去面板选型末句（GUIDELINES_PANEL 单源）；GUIDELINES_TIMER / GUIDELINES_SCHEDULE 的 action 语义改指路工具描述（test / list / update / cancel / clear / status / 审批均已在描述）；GUIDELINES_FS 版本登记机制句收成「pwsh 改过的文件要重读」；GUIDELINES_RESTART 去后台任务句（GUIDELINES_JOBS + restart_shell 描述已载）；GUIDELINES_SHELL 去路径分隔符句；GUIDELINES_TODO 标题正名。
 - **裁决保留**：[安全边界] 在 web / browser / computer 三段的复述**保留**——安全边界靠冗余强化（用户裁决；§五.3「同一纪律只写一处」的显式例外）；ENV_APPROVAL 判轴句保留（既有测试锁「判轴指引恒在」）；GUIDELINES_DIGEST「被拒 = 闸没过」保留（cr-2177 刚立）。
 - 实测（restart_host + restart_shell 后面板复测，`__creator__` 程序化档）：22,949 → **21,036 字符 / 28 段（−1,913，−8.3%）**，≈8.9K → 8.3K tok；`PTC_SDK` 13,119 → 11,593（签名 8,240 → 6,903：browser 1,280 → 732、show_form 471 → 221、computer 513 → 282），非 SDK 段 9,830 → 9,441。
+- **cr-2182 声明式延迟面**（browser / computer / ui_* 不进 SDK 索引与 tc-base tools[]，invoke / `tools.<name>` 按名可达，面包屑列名）：程序化档 21,036 → **19,073 字符（−9.3%）≈ 7.6K tok**，`PTC_SDK` 11,593 → 9,630（索引 48 → 42 条）；tc-base 工具面按同口径 ≈ −10.6K 字符（三组占该面 45% → 退出）。三轮累计 22,949 → 19,073（**−16.9%**）。设计正本 run-level-slots §5.1「声明式延迟面」。
 - 预估纠偏：审计估「签名 → ≈4.5K」偏乐观——折叠只动嵌套形状与长枚举，顶层「参数名 + 标量类型」≈6.9K 仍在（browser 33 个顶层参数）。再往下只剩「只留参数名」档（≈−5.4K 字符 ≈−2K tok，A2 未采纳）。
 
 

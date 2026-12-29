@@ -194,7 +194,7 @@ export async function apply(ctx: Context, options: SapAdtRowOptions = {}) {
     name: 'sap-adt-guide',
     order: 500,
     text: (request) => {
-      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+      const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       return [...names].some((n) => n.startsWith('adt_')) ? ADT_TOOLS_GUIDE : '';
     },
   }, 'ac-sap-adt');

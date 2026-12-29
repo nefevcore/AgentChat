@@ -12,6 +12,9 @@
 // 契约 meta / 面上下文原样继承宿主调用（与 run_code 子调用桥同形——载体守卫读 call.meta 可达），
 // submit 键冒泡并先盖子调用名（loop 见 via 已在不覆盖，消费方按 deliverable.via 校验对得上）。
 // 可见性归机制自己的入站指令（请求行正文写明载体名与调用方式）+ help 目录态（helpFace 含延迟面）。
+// 声明式延迟面（cr-2182）：deferred:true 的工具（browser / computer / ui_*——schema 体量大、
+// 调用呈多轮簇）与 run 事实载体同走延迟面；模型经 help 目录 / SDK 面包屑知道它们存在，首次
+// help 取参数的成本被后续多轮调用摊平。程序化面不经本行（SDK 桥 tools.<name> 按名直调）。
 //
 // 可见性 = discover tc-base only（与 help 同口径：tc-programmatic 的 SDK 桥 tools.<name> 本就是
 // 按名调用，注册 invoke 进索引只会双轨；tc-none 恒空面）。可达集 = call.deferred（唯一权威——
@@ -55,11 +58,11 @@ export function apply(ctx: Context) {
     name: INVOKE_NAME,
     discover: invokeVisible,
     description: [
-      '按名调用本轮解锁的工具：有些工具不在常驻工具列表里，只在本轮按机制指令解锁（如契约指名的 submit）——它们经本工具按名调用。',
-      'name = 工具名，args = 该工具的参数对象（参数形状以机制指令为准；不确定时先 help({ names: [name] }) 取用法全文，填错时错误自带用法全文）。',
-      '常驻工具列表里已有的工具直接调，不经本工具；本轮没有解锁的工具时调用会明确告知。',
+      '按名调用不在常驻工具列表里的工具，两类：① 延迟面工具（如 browser / computer——schema 体量大、不常驻列表；先 help({ names: [name] }) 取用法全文再调）；② 本轮按机制指令解锁的载体（如契约指名的 submit——参数形状以机制指令为准）。',
+      'name = 工具名，args = 该工具的参数对象（填错时错误自带用法全文）。',
+      '常驻工具列表里已有的工具直接调，不经本工具；不在本轮可调用集的工具调用会明确告知并列出可调用的。',
     ].join(''),
-    summary: '按名调用本轮解锁的工具（不在常驻列表、机制指令点名的，如 submit）；常驻工具直接调；args = 该工具参数',
+    summary: '按名调用不在常驻列表的工具：延迟面工具（browser / computer 等，先 help 取用法）或本轮机制指令解锁的载体（如 submit）；常驻工具直接调',
     parameters: INVOKE_PARAMETERS as unknown as Record<string, unknown>,
     // 外层不套缺省超时：内层按被调工具自身 timeoutMs 计（ctx.tools.execute runWithTimeout），
     // 外层再套更小缺省只会把载体自身预算架空（run_code 同款先例）

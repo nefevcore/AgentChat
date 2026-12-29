@@ -76,7 +76,7 @@ export function makeSessionDigestRow(): Plugin {
       ctx.agentLoop.registerPromptSection({
         name: 'GUIDELINES_DIGEST',
         text: (request) => {
-          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
           if (!names.has(SESSION_DIGEST_NAME)) return '';
           return "阶段收口即压缩：完成一个大阶段（里程碑交付、子任务链收束）后，或开大任务前，主动 session_digest 写一份接续总结并当场生效；上下文还小就不必压（无收益，留给收束点自动归档）——值不值按任务实际判断。压前先落盘：要留的细节（进行中的工作、待议、用户裁决、环境坐标）写进 todo / 文件 / 记忆，被出清的细节不可回读。每次都是整体重写：新总结整体取代上一份，已收口的只留一行结论 + 去处，进行中的写到可照着接续的粒度。压缩只对下一轮起效——本轮剩余步骤仍跑在全量上下文里，所以压完就收束本轮，下一阶段开新 run 才真正吃到压缩；同一 run 内重复压缩不减压（冷却会拒，通过了也只是让上一份作废——只有最后一份进下一轮回放），多阶段任务按阶段分 run。收束不等于停工：收束前确认下一阶段有驱动——跨会话长任务用 goal 登记（宿主逐轮自动推进），定时 / 条件跟进用 timer，等后台任务结果靠完成通知唤醒；没有驱动就收束，没人替你开下一轮。被拒 = 闸没过，不是故障；冷却内重试只会再被拒。";
         },
