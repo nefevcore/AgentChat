@@ -375,6 +375,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
               <AssistantMessage
                 :message="{ ...step.assistant, content: '', toolCalls: [] }"
                 :is-streaming="isThinkingStreamingNow(sIdx)" :show-copy="false" compact
+                :agent-id="turn.agent_id" :conversation-id="conversationId"
                 @preview-file="onPreviewFile"
               />
               <!-- 步内正文/工具卡相对序：textBeforeTools=true（正文分片先到）→
@@ -400,6 +401,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
                     :message="{ ...step.assistant, thinking: '', reasoning_content: '', toolCalls: [] }"
                     :show-copy="false" compact flat
                     :is-streaming="!!step.isStreaming"
+                    :agent-id="turn.agent_id" :conversation-id="conversationId"
                     @preview-file="onPreviewFile"
                   />
                 </div>
@@ -427,6 +429,7 @@ function stepKey(step: TurnStep, sIdx: number): string {
             :message="plainMsg" :is-streaming="finalIsStreaming"
             :show-actions="showActions"
             :show-fork="showFork"
+            :agent-id="turn.agent_id" :conversation-id="conversationId"
             @preview-file="onPreviewFile"
             @regenerate="onRegenerate"
             @delete-message="onDelete"

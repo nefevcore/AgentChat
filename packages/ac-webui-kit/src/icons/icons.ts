@@ -148,6 +148,12 @@ import IconMaximize2 from '~icons/lucide/maximize-2';
 // maximize-2 / minimize-2 一对 = 占满 ⇄ 还原；panel-right-close = 收起右侧列
 import IconMinimize2 from '~icons/lucide/minimize-2';
 import IconPanelRightClose from '~icons/lucide/panel-right-close';
+// 图片查看器（ac-client-ui-workspace ImageViewer）：放大 / 缩小 / 右旋 /
+// 适应窗口——左旋复用 rotate-ccw；maximize（单 maximize）= 适应窗口象形
+import IconZoomIn from '~icons/lucide/zoom-in';
+import IconZoomOut from '~icons/lucide/zoom-out';
+import IconRotateCw from '~icons/lucide/rotate-cw';
+import IconMaximize from '~icons/lucide/maximize';
 import IconCircle from '~icons/lucide/circle';
 // 问答卡选项空框（AskCard 选项行）
 import IconSquare from '~icons/lucide/square';
@@ -239,6 +245,10 @@ export const iconMap: Record<string, Component> = {
   link: IconLink,
   ban: IconBan,
   'rotate-ccw': IconRotateCcw,
+  'rotate-cw': IconRotateCw,
+  'zoom-in': IconZoomIn,
+  'zoom-out': IconZoomOut,
+  maximize: IconMaximize,
   'external-link': IconExternalLink,
   'book-open': IconBookOpen,
   'columns-2': IconColumns2, // 单栏 / 双栏对照切换

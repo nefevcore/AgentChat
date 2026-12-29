@@ -22,6 +22,7 @@ import { openLocalFile, openWith } from './fileApi.ts';
 import { useOpenWithMenu, optionsFor, effectiveMainChoice } from './openWithMenu.ts';
 import OpenWithButton from './OpenWithButton.vue';
 import OfficeView from './OfficeView.vue';
+import ImageViewer from './ImageViewer.vue';
 import { useClientContext } from 'ac-client-runtime';
 
 const props = defineProps<{
@@ -107,6 +108,9 @@ onMounted(() => { if (rpc) void menu.load(rpc); });
 /** 菜单选项（文件目标；首项系统默认）与记住的选择回落 */
 const openOptions = computed(() => optionsFor('file', menu.targets.value));
 const chosenId = computed(() => effectiveMainChoice('file', menu.targets.value, menu.remembered.value));
+
+/** 图片查看器弹层（pane 内单例：图片分支点击打开；关闭归位） */
+const viewerOpen = ref(false);
 
 /** 失败经全局 toast 呈现（错误按钮仅标记位，title 兜底） */
 function flashOpenLocalError(msg: string) {
@@ -232,9 +236,11 @@ async function doOpen(id: string) {
       />
 
       <!-- 图片预览（v-else-if 链：html/office 之后、markdown 之前；
-           imageSrc 为空（非图片/无载荷）时不渲染，链继续向后兜底） -->
+           imageSrc 为空（非图片/无载荷）时不渲染，链继续向后兜底）。
+           点击 → 查看器弹层（缩放 / 旋转 / 平移） -->
       <div v-else-if="viewKind === 'image' && imageSrc" class="fpt-image-wrap">
-        <img :src="imageSrc" :alt="fileName" class="fpt-image" />
+        <img :src="imageSrc" :alt="fileName" class="fpt-image" title="点击放大查看" @click="viewerOpen = true" />
+        <ImageViewer :visible="viewerOpen" :src="imageSrc" :name="fileName" @close="viewerOpen = false" />
       </div>
 
       <!-- Markdown 预览（沙箱 iframe：raw HTML 放行受信渲染 + 相对图片 raw 直链——
@@ -396,6 +402,7 @@ async function doOpen(id: string) {
   max-height: 100%;
   object-fit: contain;
   border-radius: var(--r-sm);
+  cursor: zoom-in; /* 可点开查看器（ToolResultBrowser 截图同语义） */
 }
 /* ── 代码视图（行式布局）：每行 = [行号][代码] 同格 ──
    wrap 态：行内折行，行高随折行数增长——行号钉在行首恒对齐；

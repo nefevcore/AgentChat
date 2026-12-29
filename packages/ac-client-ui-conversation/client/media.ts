@@ -25,6 +25,21 @@ export function filePreviewUrl(
   return '/api/workspace/raw?' + parts.join('&');
 }
 
+const RAW_LINK_MARK = '/api/workspace/raw?';
+
+/**
+ * filePreviewUrl 逆运算：raw 直链 → 文件路径（正文图片点击开预览面板——
+ * renderer 把 markdown 图片 src 重写成同端点形，见 ac-client-ui-renderer
+ * useMarkdown rawFileUrl）。相对形 / 绝对症（LLM 也可能输出 http://host/
+ * api/…）都按 query 段解析；非 raw 直链或无 path → null。不经 URL 构造
+ * （node 测试面无 location）。
+ */
+export function previewUrlPath(src: string): string | null {
+  const i = src.indexOf(RAW_LINK_MARK);
+  if (i < 0) return null;
+  return new URLSearchParams(src.slice(i + RAW_LINK_MARK.length)).get('path');
+}
+
 /**
  * 内容寻址哈希（sha1 hex 前 12 位——与服务端 saveUpload 的 hash 同算法）：
  * 粘贴/选择前算出即可对"同内容文件"去重——当前 compose 已挂或本会话

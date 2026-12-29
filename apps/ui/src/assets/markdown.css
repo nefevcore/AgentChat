@@ -283,6 +283,11 @@
     border-radius: 8px;
     margin: 8px 0;
 }
+/* 工作区图片直链（renderer 重写形，含 LLM 输出的 http://host/api/… 绝对形）
+   可点开右侧预览面板——AssistantMessage 事件委托按 src 逆解路径 */
+.markdown-body img[src*="/api/workspace/raw"] {
+    cursor: zoom-in;
+}
 
 /* ── 表格（去边框卡片化，仅横线分隔） ── */
 .markdown-body .md-table-wrapper {

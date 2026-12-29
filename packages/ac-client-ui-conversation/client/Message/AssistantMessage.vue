@@ -1,10 +1,11 @@
 <!-- AssistantMessage.vue -->
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
-import { useMarkdown } from 'ac-client-ui-renderer/client/api';
+import { useMarkdown, type MarkdownRenderEnv } from 'ac-client-ui-renderer/client/api';
 import { useChunkedMarkdown } from '../useChunkedMarkdown.ts';
 import { CollapseLabel, CollapseBody, IconAction, Tooltip } from '@agentchat/webui-kit';
 import { fmtElapsed } from '../feed.ts';
+import { previewUrlPath } from '../media.ts';
 import type { ChatMessage } from '../types.ts';
 
 const props = withDefaults(defineProps<{
@@ -20,6 +21,10 @@ const props = withDefaults(defineProps<{
     flat?: boolean;
     /** 分支按钮可见性（single 形态 + 收束行有服务端锚点时宿主传入 true） */
     showFork?: boolean;
+    /** 读面上下文（正文图片 raw 直链随链携带——数据根外的文件按会话
+     *  挂载工作区/Agent 专用空间定位，见 renderer useMarkdown render env） */
+    agentId?: string;
+    conversationId?: string;
 }>(), {
     showCopy: true,
     showActions: true,
@@ -38,6 +43,10 @@ const emit = defineEmits<{
 }>();
 
 const { render, renderPlain } = useMarkdown();
+// 读面上下文绑定进渲染（闭包读 props——每次渲染取当下值，流式期间会话切换不串）
+const renderCtx = (): MarkdownRenderEnv => ({ agentId: props.agentId, conversationId: props.conversationId });
+const renderWithCtx = (content: string) => render(content, renderCtx());
+const renderPlainWithCtx = (content: string) => renderPlain(content, renderCtx());
 
 // ── markdown 渲染结果缓存（性能优化核心） ──
 // 流式输出每次 token 都会触发重渲染；若直接在 v-html 里调 render()，
@@ -53,13 +62,13 @@ const {
   pendingText: contentPendingText,
   update: updateContentRender,
   flush: flushContentRender,
-} = useChunkedMarkdown(render);
+} = useChunkedMarkdown(renderWithCtx);
 const {
   html: reasoningHtml,
   pendingText: reasoningPendingText,
   update: updateReasoningRender,
   flush: flushReasoningRender,
-} = useChunkedMarkdown(renderPlain);
+} = useChunkedMarkdown(renderPlainWithCtx);
 
 const reasoningText = computed(() => props.message.reasoning_content || props.message.thinking || '');
 
@@ -258,8 +267,8 @@ const thinkingLabel = computed(() => {
     return thinkingPreview.value ? `${head} · ${thinkingPreview.value}` : head;
 });
 
-// markdown 内容事件委托（文件路径链接点击；代码块复制按钮归
-// 渲染管线的 document 级委托，见 useMarkdown.ts）
+// markdown 内容事件委托（文件路径链接点击 + 工作区图片点击开预览面板；
+// 代码块复制按钮归渲染管线的 document 级委托，见 useMarkdown.ts）
 const messageRoot = ref<HTMLElement | null>(null);
 
 function handleMarkdownClick(e: Event) {
@@ -269,6 +278,20 @@ function handleMarkdownClick(e: Event) {
     const fileLink = target.closest('.file-path-link') as HTMLElement | null;
     if (fileLink) {
         const path = fileLink.dataset.filePath;
+        if (path) {
+            e.preventDefault();
+            e.stopPropagation();
+            emit('previewFile', path);
+        }
+        return;
+    }
+
+    // 工作区图片点击 → 右侧预览面板（src 是 renderer 重写的 raw 直链，
+    // 逆解出 path 走同一 previewFile 链——TurnDisplayItem 补读面上下文）。
+    // 外站图 / 内嵌 data: 非工作区文件，previewUrlPath 返回 null 不处理
+    const img = target.closest('img') as HTMLImageElement | null;
+    if (img) {
+        const path = previewUrlPath(img.getAttribute('src') ?? '');
         if (path) {
             e.preventDefault();
             e.stopPropagation();

@@ -209,7 +209,7 @@ http://example.com
   });
 
   // ---- 本地图片 src 重写（多模态下行表达力）----
-  it('image：workspace 本地路径 → /api/workspace/raw 直链（files/ 前缀与绝对路径）', async () => {
+  it('image：workspace 本地路径 → /api/workspace/raw 直链（files/ 前缀、绝对路径、裸相对路径）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
     // files/ 前缀（数据根上传/Agent 专用空间约定形）——src 整体编码
@@ -222,21 +222,48 @@ http://example.com
     // 解码判定后整体重编码）
     const absBack = render('![图](C:\\Users\\x\\data\\tmp\\abc.jpg)');
     expect(absBack).toContain('src="/api/workspace/raw?path=C%3A%5CUsers%5Cx%5Cdata%5Ctmp%5Cabc.jpg"');
+    // 裸相对路径（browser 截图 relPath / 工作区相对引用——LLM 正文常见形）
+    expect(render('![入向](screenshots/shot_my880cm8.png)'))
+      .toContain('src="/api/workspace/raw?path=screenshots%2Fshot_my880cm8.png"');
+    expect(render('![图](workspace/home/screenshots/shot_my880cm8.png)'))
+      .toContain('src="/api/workspace/raw?path=workspace%2Fhome%2Fscreenshots%2Fshot_my880cm8.png"');
     // alt 文本保留
     expect(files).toContain('alt="截图"');
   });
 
-  it('image：非本地 src 一律不重写（http/data/裸相对路径/端点形不二次包裹）', async () => {
+  it('image：env 读面上下文随 raw 直链携带（agentId/conversationId）', async () => {
+    const { useMarkdown } = await import('../client/useMarkdown.ts');
+    const { render } = useMarkdown();
+    // 属性值内 & 由 markdown-it 转义为 &amp;（浏览器解析后还原——URL 正确）
+    const html = render('![图](screenshots/a.png)', { agentId: 'neko', conversationId: 'c-1' });
+    expect(html).toContain('src="/api/workspace/raw?path=screenshots%2Fa.png&amp;agentId=neko&amp;conversationId=c-1"');
+    // 不带 env：仅 path（数据根内命中）
+    expect(render('![图](screenshots/a.png)')).toContain('src="/api/workspace/raw?path=screenshots%2Fa.png"');
+  });
+
+  it('image：非文件 src 一律不重写（http/data/blob/协议相对/端点形不二次包裹）', async () => {
     const { useMarkdown } = await import('../client/useMarkdown.ts');
     const { render } = useMarkdown();
     expect(render('![外链](https://cdn.example.com/a.png)')).toContain('src="https://cdn.example.com/a.png"');
+    expect(render('![协议相对](//cdn.example.com/a.png)')).toContain('src="//cdn.example.com/a.png"');
     expect(render('![本机](http://127.0.0.1:3830/api/workspace/raw?path=files/a.jpg)'))
       .toContain('src="http://127.0.0.1:3830/api/workspace/raw?path=files/a.jpg"');
     expect(render('![内嵌](data:image/png;base64,zz)')).toContain('src="data:image/png;base64,zz"');
-    expect(render('![相对](images/pic.png)')).toContain('src="images/pic.png"');
+    expect(render('![blob](blob:https://example.com/uuid)')).toContain('src="blob:https://example.com/uuid"');
     // 已是 raw 端点形（相对形态，LLM 也可能输出）——不二次包裹
     expect(render('![已直链](/api/workspace/raw?path=files/a.jpg)'))
       .toContain('src="/api/workspace/raw?path=files/a.jpg"');
+  });
+
+  it('image：受信实例（文件预览）裸相对路径不重写——归 rewriteHtmlRefs 按文档目录补全；files/ 与绝对路径照旧', async () => {
+    const { useMarkdown } = await import('../client/useMarkdown.ts');
+    const { renderTrusted } = useMarkdown();
+    // renderer 不知道文档目录：抢先包直链会丢前缀（docs/img/logo.png → img/logo.png）
+    expect(renderTrusted('![logo](img/logo.png)')).toContain('src="img/logo.png"');
+    expect(renderTrusted('![图](screenshots/a.png)')).toContain('src="screenshots/a.png"');
+    // 数据根 / 盘符锚定形与文档目录无关——照旧重写
+    expect(renderTrusted('![图](files/a.jpg)')).toContain('src="/api/workspace/raw?path=files%2Fa.jpg"');
+    expect(renderTrusted('![图](C:/x/a.jpg)')).toContain('src="/api/workspace/raw?path=C%3A%2Fx%2Fa.jpg"');
   });
 
   // ---- 行内公式 × 模板占位符（`${` 不作公式开定界符）----

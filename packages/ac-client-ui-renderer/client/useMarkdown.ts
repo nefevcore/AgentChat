@@ -271,19 +271,43 @@ function detectClampColumns(tokens: any[], tableOpenIdx: number): boolean[] {
 }
 
 /**
- * 本地图片 src 词表（image 重写安全门）：files/ 前缀（数据根上传/Agent
- * 专用空间约定形）或 Windows 盘符/UNC/POSIX 根锚定的绝对路径。裸相对
- * 路径（images/pic.png）与 http(s)/data: 等其余 src 一律不重写——外站
- * 图与站内路由路径不得误伤。
+ * 图片 src 重写排除词表（image 重写安全门）——命中即原样输出：
+ *  - URL 协议形（http(s): 外站图 / data: 内嵌 / blob: 对象 URL）：不是
+ *    文件路径。显式清单而非泛「字母+:」匹配——Windows 盘符 C:/… 也是
+ *    「单字母 + 冒号」形，是上传引用主形态，必须重写；
+ *  - 协议相对（//cdn…）：外站图；
+ *  - 带 query/锚点（/api/workspace/raw?path=… 端点形）：已是可渲染 URL，
+ *    再包一层 raw 直链会把工作 URL 弄坏；
+ *  - /api/ 前缀：站内 API 路由不是文件路径。
+ * 其余（files/ 前缀、绝对路径含盘符形、裸相对路径 workspace/home/x.png、
+ * screenshots/x.png）一律视为工作区文件引用 → 重写为 raw 直链。裸相对
+ * 路径的基准由服务端 locateReadable 按读面上下文定位（数据根 > 会话
+ * 挂载工作区 > Agent 专用空间），根外/不存在 404——与文件预览同语义。
  */
-const LOCAL_IMAGE_SRC_RE = /^(?:files\/|[A-Za-z]:[\\/]|\\\\|\/)/;
+const IMAGE_SRC_SKIP_RE = /^(?:(?:https?|data|blob):|\/\/|\/api\/)|(?:[?#])/i;
 
 /**
- * 二次包裹守卫：带 query/锚点的 src（/api/workspace/raw?path=… 端点形）
- * 已是可渲染 URL——再包一层 raw 直链会把工作 URL 弄坏。/api/ 前缀同理
- *（站内 API 路由不是文件路径）。
+ * 受信实例（文件预览 Markdown 视图）专用放行词表：裸相对路径不重写——
+ * renderer 不知道文档所在目录，抢先包成 raw 直链会丢目录前缀（预览面
+ * 的 rewriteHtmlRefs 按文档目录补全后再包直链，是相对引用的正确归位）。
+ * files/ 前缀与绝对路径照旧重写（数据根 / 盘符锚定，与文档目录无关）。
  */
-const RAW_LINK_SKIP_RE = /(?:[?#]|^\/api\/)/;
+const PREVIEW_ABSOLUTE_IMAGE_RE = /^(?:files\/|[A-Za-z]:[\\/]|\\\\|\/)/;
+
+/** 读面上下文（raw 直链随链携带——数据根外的文件按会话挂载工作区/Agent 专用空间定位） */
+export interface MarkdownRenderEnv {
+  agentId?: string;
+  conversationId?: string;
+}
+
+/** raw 直链（与 ac-client-ui-conversation media.ts filePreviewUrl 同形——
+ *  renderer 不依赖 conversation 包，此处就地构造同端点） */
+function rawFileUrl(p: string, env?: MarkdownRenderEnv): string {
+  const parts = ['path=' + encodeURIComponent(p)];
+  if (env?.agentId) parts.push('agentId=' + encodeURIComponent(env.agentId));
+  if (env?.conversationId) parts.push('conversationId=' + encodeURIComponent(env.conversationId));
+  return '/api/workspace/raw?' + parts.join('&');
+}
 
 // ---- 创建实例工厂 ----
 let mdInstance: MarkdownIt | null = null;
@@ -331,13 +355,14 @@ function createBaseInstance(trusted = false): MarkdownIt {
         return defaultLinkOpen(tokens, idx, options, env, self);
     };
 
-    // 本地图片 src 重写（多模态下行表达力）：LLM 正文以 markdown 引用工作区图片
-    // （![图](files/x/_tmp/a.jpg) 或绝对路径）时，浏览器按页面相对路径解析必 404 裂图
-    // ——重写为 workspace raw 直链
-    //（与 UserMessage 缩略图 filePreviewUrl 同一端点单源）。绝对路径的
-    // 数据根包含判定由服务端 resolveWorkspaceFile 承担（根外 404，与文件
-    // 预览同语义）。词表安全门 LOCAL_IMAGE_SRC_RE。默认规则保留（alt 由
-    // children 内联文本渲染——renderToken 通用路径不覆盖它）。
+    // 图片 src 重写（多模态下行表达力）：LLM 正文以 markdown 引用工作区图片
+    // （![图](files/x/_tmp/a.jpg) / 绝对路径 / 裸相对 screenshots/x.png）时，
+    // 浏览器按页面相对路径解析必 404 裂图——重写为 workspace raw 直链
+    //（与 UserMessage 缩略图 filePreviewUrl 同一端点）。读面上下文经
+    // md.render(src, env) 的 env 传入（AssistantMessage 按 agentId/conversationId
+    // 供给）——数据根外的文件（会话挂载工作区/Agent 专用空间）服务端据此
+    // 定位；无 context 时仅数据根内命中。排除词表 IMAGE_SRC_SKIP_RE。默认
+    // 规则保留（alt 由 children 内联文本渲染——renderToken 通用路径不覆盖它）。
     const defaultImage = md.renderer.rules.image
         ?? ((tokens: any[], idx: number, options: any, env: any, self: any) =>
             self.renderToken(tokens[idx], idx, options));
@@ -346,13 +371,13 @@ function createBaseInstance(trusted = false): MarkdownIt {
         const srcIndex = token.attrIndex('src');
         if (srcIndex >= 0) {
             const raw = String(token.attrs[srcIndex][1] ?? '');
-            if (!RAW_LINK_SKIP_RE.test(raw)) {
+            if (!IMAGE_SRC_SKIP_RE.test(raw)) {
                 try {
                     // src 经 markdown-it normalizeLink 已百分号编码（反斜杠
-                    // → %5C 等）——解码后按词表判定，重写时整体重编码
+                    // → %5C 等）——解码后重写时整体重编码
                     const decoded = decodeURIComponent(raw);
-                    if (LOCAL_IMAGE_SRC_RE.test(decoded)) {
-                        token.attrs[srcIndex][1] = '/api/workspace/raw?path=' + encodeURIComponent(decoded);
+                    if (!trusted || PREVIEW_ABSOLUTE_IMAGE_RE.test(decoded)) {
+                        token.attrs[srcIndex][1] = rawFileUrl(decoded, env);
                     }
                 } catch { /* 畸形 % 序列——保持原样 */ }
             }
@@ -634,7 +659,9 @@ export function useMarkdown() {
     const mdPlain = getMarkdownPlainInstance();
     const mdTrusted = getMarkdownTrustedInstance();
 
-    function render(content: string): string {
+    /** env：读面上下文（agentId/conversationId）——图片 raw 直链随链携带，
+     *  服务端据此定位数据根外的文件（会话挂载工作区/Agent 专用空间） */
+    function render(content: string, env?: MarkdownRenderEnv): string {
 
 
 
@@ -649,7 +676,7 @@ export function useMarkdown() {
             // Markdown 渲染（首次遇公式懒装配 KaTeX：本次回落原文，
             //    引擎就绪后 katexVersion 递增 → 消费方重渲染补齐公式）
             if (MATH_HINT.test(trimmed)) void ensureKatex();
-            const rendered = md.render(trimmed).trimEnd();
+            const rendered = md.render(trimmed, env).trimEnd();
 
             // 后处理：正则兜底文件路径
             return linkifyFilePaths(rendered);
@@ -660,7 +687,7 @@ export function useMarkdown() {
     }
 
     /** 轻量渲染（不含 KaTeX 数学公式），用于思考内容等性能敏感场景 */
-    function renderPlain(content: string): string {
+    function renderPlain(content: string, env?: MarkdownRenderEnv): string {
 
         void hljsLanguageVersion.value; // 响应式依赖：语言补齐后消费方自动重算
 
@@ -669,7 +696,7 @@ export function useMarkdown() {
         if (!trimmed) return '';
         try {
             // Markdown 渲染
-            const rendered = mdPlain.render(trimmed).trimEnd();
+            const rendered = mdPlain.render(trimmed, env).trimEnd();
 
             // 后处理：正则兜底文件路径
             return linkifyFilePaths(rendered);
