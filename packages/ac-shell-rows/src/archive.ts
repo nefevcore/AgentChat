@@ -17,7 +17,7 @@
 //   · 整理轮并发闸（同拍至多 1 个进入请求段）+ 残留行不占保留尾部、随代出清；
 //   · 归档重建 = splitForArchive 分割 + ctx.ledger.compactFor（写权归账本 owner）；
 //   · 自主压缩（非整理轮 run 经 session_digest 载体当场走 archiveAndRebuild，
-//     四闸防滥用）与空闲压缩（空闲 45–51 分钟窗口、仅本壳内存见过的会话、
+//     三闸 + 空账本前置——cr-2177 退役最小上下文闸）与空闲压缩（空闲 45–51 分钟窗口、仅本壳内存见过的会话、
 //     60s tick 至多 1 个，idle-exit 探针按 idleCompactPending 续命）；
 //   · 失控防线：maxSteps 硬上限随 run 装配 + 编排超时兜底（等待窗 + 60s 缓冲）。
 // ============================================================
@@ -675,10 +675,14 @@ export class ArchiveShellService extends Service {
    * 自主压缩：非整理轮的 run 经 session_digest 载体自主发起——与整理轮
    * 收束点同一条边界写入路径（archiveAndRebuild：compaction 事件 + archive-summary
    * 行 + 物理回收判定），不投递整理轮、run-end 不落 submission（载体返普通回执，
-   * run 继续）。四闸（整理轮形态不受此限）：① 归档编排在途（pending——整理轮 /
-   * 另一次压缩在跑）② 10 分钟冷却（lastCompactionAt，与收束点触发同一锚）
-   * ③ 活跃估算 ≤ 2×keepBudget（压缩无收益）④ text 空 / 超长住载体行（护栏与
-   * 文案归 carrier）。闸拒绝 = ok:false + 原因与数字，无副作用；通过 = 登记 pending
+   * run 继续）。三闸 + 一道可行性前置（整理轮形态不受此限）：① 归档编排在途（pending
+   * ——整理轮 / 另一次压缩在跑）② 10 分钟冷却（lastCompactionAt，与收束点触发同一锚）
+   * ③ text 空 / 超长住载体行（护栏与文案归 carrier）；前置 = 账本为空拒绝——
+   * archiveAndRebuild 对空账本直接返回、总结无处落，放行只会给模型一张「已压缩」的
+   * 假回执（说「不能」而非「不值得」）。cr-2177 退役 cr-1982 的最小上下文闸（活跃
+   * 估算 ≤ 2×keepBudget）：固定倍数与任务体量无关——阶段收口时上下文多大算值得压，
+   * 由 Agent 按任务判断（GUIDELINES_DIGEST 段给软引导：小上下文留给收束点自动归档）；
+   * 防循环仍靠冷却锚 + 滞回窗。闸拒绝 = ok:false + 原因与数字，无副作用；通过 = 登记 pending
    *（同会话并发请求合并语义不变）→ completedOf（冷却锚 + 广播；新代落账 →
    * runCountSinceCompaction 归零、滞回窗生效）。发起 run 在飞，其行由 archiveAndRebuild
    * 的在飞 / 跨边界 run 判定天然不进本次物理回收集（见 recycleRows）。
@@ -692,11 +696,11 @@ export class ArchiveShellService extends Service {
     if (lastGen !== undefined && now - lastGen < COMPACTION_COOLDOWN_MS) {
       return { ok: false, error: '刚压缩过（' + Math.round((now - lastGen) / 1000) + ' 秒前，冷却 10 分钟）——冷却内不再重复压缩。' };
     }
-    const tokensBefore = this.estimateOf(uuid, { activeOnly: true });
-    const floor = keepBudgetOf(this.budgetsFor(uuid)) * 2;
-    if (tokensBefore <= floor) {
-      return { ok: false, error: '上下文还小，压缩无收益：活跃估算 ' + tokensBefore + ' token ≤ 门槛 ' + floor + ' token（尾部保留预算 ×2）——等上下文长大，或留给收束点自动归档。' };
+    // 可行性前置（非策略闸，cr-2177）：空账本 archiveAndRebuild 直接返回、总结无处落
+    if (readLedger(this.sessionDir(uuid)).rows.length === 0) {
+      return { ok: false, error: '会话账本为空——没有可压缩的内容，总结也无处落。要留的结论直接写进回复 / 记忆。' };
     }
+    const tokensBefore = this.estimateOf(uuid, { activeOnly: true });
     const requestedAt = Date.now();
     let archived = 0;
     const done = (async (): Promise<void> => {
@@ -796,16 +800,32 @@ export class ArchiveShellService extends Service {
       | { deliver(agentId: string, inbound: string, options?: { sender?: string; source?: string; origin?: string; conversationId?: string; requestId?: string; timeoutMs?: number; notice?: boolean; delivery?: string; meta?: Record<string, unknown>; priority?: boolean }): Promise<unknown> }
       | undefined;
     // 请求注入行落账（压缩轮指令的 durable 面——run 上下文复读自带）
-    await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {
+    const prompt = this.reviewPrompt(uuid);
+    const runId = 'run-' + requestId;
+    const admitted = await this.ctx.ledger.deliverRow(uuid, [this.agentId], 'user', {
       role: 'context',
       source: ARCHIVE_REVIEW_REQUEST_SOURCE,
-      content: this.reviewPrompt(uuid),
+      content: prompt,
       label: '归档整理请求',
       agent_id: this.agentId,
       requestId,
       uuid,
     });
-    const runId = 'run-' + requestId;
+    // 直播帧（cr-2176 2026-12-29）：请求行走 deliverRow 直落，不经 loop 消费点
+    //（无 inject-consumed 的帧发射）——此前前端要等下一次重拉才见到请求卡与
+    // 「正在整理」态（用户现场：归档请求触发时无注入上下文，跑完一步 / 整个
+    // run 才出现）。帧与落账行同锚（injectionId = requestId = 行 message_id）
+    // 同 run 键（整理轮 id 由 requestId 派生——与 fold drivenRunOf 归口同键）：
+    // 前端挂占位轮，整理轮起步后同键接替。去重落账（false）= 请求已在场，不发。
+    if (admitted) {
+      this.ctx.emit('session/context-injected', uuid, this.agentId, {
+        source: ARCHIVE_REVIEW_REQUEST_SOURCE,
+        label: '归档整理请求',
+        injectionId: requestId,
+        run: runId,
+        bytes: prompt.length,
+      });
+    }
     let resolve!: () => void;
     const settled = new Promise<void>((r) => { resolve = r; });
     this.reviewWaiters.set(runId, { uuid, requestedAt, requestId, resolve });

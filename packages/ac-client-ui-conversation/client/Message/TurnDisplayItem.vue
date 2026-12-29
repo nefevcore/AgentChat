@@ -12,7 +12,7 @@ import UserMessage from './UserMessage.vue';
 import InjectCardHost from './InjectCardHost.vue';
 import InjectGroupCard from './InjectGroupCard.vue';
 import { resolveMessageView, resolveMessageViewRenderer } from '../messageViews.ts';
-import { noteChainExpanded, chainExpandInit } from '../viewParking.ts';
+import { noteChainExpanded, chainExpandInit, chainExpandHas } from '../viewParking.ts';
 import { chainSteps } from '../feed.ts';
 import { chainLabelOf } from './chainLabel.ts';
 import { stepWindow } from './stepWindow.ts';
@@ -173,7 +173,19 @@ const chainLabel = computed(() =>
 // 工具卡/思考消息各自默认折叠），历史轮默认折叠；此后仅用户手动切换，收束
 // 时不自动折叠。停靠：初始折叠态先取停靠位（用户手动切换过的值），
 // 缺席回落默认。
-const isExpanded = ref(chainExpandInit(props.itemKey ?? '', isStreaming.value));
+const chainKey = props.itemKey ?? '';
+const parkedExpand = chainExpandHas(chainKey);
+const isExpanded = ref(chainExpandInit(chainKey, isStreaming.value));
+// 占位轮接替（cr-2176 2026-12-29）：cr-2141 的占位轮（材料先到、首步未到）
+// 在非流式态下创建 → 折叠位按「历史轮默认折叠」初始化；首步到达后同键复用
+// 本实例，流式链栏却停留在折叠态——直播期思考过程与链头注入卡全部不可见
+//（用户现场：整理轮跑完一步才见注入卡）。出生于占位形态的轮，流式链首次
+// 在场时按流式轮默认展开；用户手动切换过（本实例或停靠位）则尊重。
+const userToggled = ref(false);
+const bornAsPlaceholder = headOnly.value;
+watch(isStreaming, (live) => {
+  if (live && bornAsPlaceholder && !parkedExpand && !userToggled.value) isExpanded.value = true;
+}, { immediate: true });
 
 // 行首图标位（hover 换折叠箭头 / 链活动中让给忙指示环）与 label 行配方归 kit
 // CollapseLabel——与工具卡 / 思考行 / CardFrame 同件。
@@ -191,6 +203,7 @@ function isThinkingStreamingNow(sIdx: number): boolean {
  *  重拉把已换身的行再换成摘要行时（stepsLazy 复现）须能再次发起 */
 const lazyRequested = new Set<string>();
 function toggleExpand(): void {
+  userToggled.value = true;
   isExpanded.value = !isExpanded.value;
   // 停靠：登记用户手动切换（重挂载/切回时 chainExpandInit 取回）
   if (props.itemKey) noteChainExpanded(props.itemKey, isExpanded.value);

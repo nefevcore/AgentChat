@@ -826,12 +826,15 @@ describe('驱动行绑定（run 的入站指令行不被在途轮轨迹压住）
     expect(reqRows[0]?.agent_id).toBe(AGENT);
   });
 
-  it('视图：驱动 run 尚无事实（请求刚落、整理轮未起步）→ 保持直落卡', () => {
+  // cr-2176 2026-12-29：归档请求行恒归口——整理轮 id 由 requestId 派生且必然
+  // 到来；请求刚落、整理轮未起步的窗口此前按直落卡（无 run 键）投影，前端在
+  // 首步前走位置启发，与直播帧（archive 行落账即发、同 run 键挂占位轮）不同形。
+  it('视图：驱动 run 尚无事实（请求刚落、整理轮未起步）→ 归档请求行仍带整理轮 run 键（尾段直落，前端占位轮承接）', () => {
     seedDriven('conv-driven-view-x', false);
     const view = foldViewRecords(foldSession(ROOT, 'conv-driven-view-x'), ROOT, 'conv-driven-view-x');
     const reqRow = view.find((r) => r.message_id === 'archive-run-1');
-    expect(reqRow).toMatchObject({ role: 'context' });
-    expect(reqRow?.run).toBeUndefined();
+    expect(reqRow).toMatchObject({ role: 'context', run: 'run-archive-run-1', label: '归档整理请求' });
+    expect(view.filter((r) => r.message_id === 'archive-run-1')).toHaveLength(1); // 不重复投直落卡
   });
 });
 

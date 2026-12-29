@@ -93,6 +93,11 @@ export function chainExpandInit(turnKey: string, fallback: boolean): boolean {
   return chainExpanded.get(turnKey) ?? fallback;
 }
 
+/** 是否有用户手动切换过的登记（占位轮接替时的默认展开门——有登记即尊重用户态） */
+export function chainExpandHas(turnKey: string): boolean {
+  return chainExpanded.has(turnKey);
+}
+
 /** 测试面：清空两层（测试隔离用） */
 export function __clearViewParkingForTest(): void {
   parkedViews.clear();

@@ -23,7 +23,7 @@ export {
   COMPACTION_RUN_INFIX, isCompactionRun,
   type SessionFold,
 } from 'ac-ledger-core/src/fold-core.ts';
-import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, isArchiveReviewResidue, archiveReviewRunShadowed, stepShadowMapOf, shadowedByAny, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
+import { orderKeyOf, foldStepsOf, rowShadowedBy, foldDigestOf, foldUserReplay, emptyFold, foldFromFacts, isArchiveReviewResidue, archiveReviewRunShadowed, stepShadowMapOf, shadowedByAny, ARCHIVE_REVIEW_REQUEST_SOURCE, type SessionFold } from 'ac-ledger-core/src/fold-core.ts';
 import { RUN_FINISH_LABEL, type RunFinish } from 'ac-ledger-core/src/events-core.ts';
 // foldStepsOf 依赖注入卡（core reader-core）——壳内继续可用
 import { injectSubcallCards } from 'ac-ledger-core/src/reader-core.ts';
@@ -407,10 +407,16 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   // 直落卡按行时刻会落在在途轮步流中间；归口到驱动 run 后前端
   // 按 run 键挂到该轮头——与 foldLlmReplay 驱动行绑定
   // 同构。run 尚无事实（请求行刚落、整理轮未起步）= 保持直落卡（直播期位置即
-  // 请求时刻，起跑后刷新归位）。event 源行是分隔符语义（轮边界），不归口。
+  // 请求时刻，起跑后刷新归位）——归档请求行例外（cr-2176：整理轮 id 由
+  // requestId 派生且必然到来，恒归口）。event 源行是分隔符语义（轮边界），不归口。
   const drivenRunOf = (c: ContextEvent): string | undefined => {
     if (c.run !== undefined || c.source === 'event' || c.source === 'error' || c.requestId === undefined) return undefined;
     const run = 'run-' + c.requestId;
+    // 归档整理请求行恒归口（cr-2176 2026-12-29）：整理轮 id 由 requestId 派生
+    // 且必然到来——请求行落账到整理轮首行之间 run 尚无事实，此前按直落卡
+    //（无 run 键）投影 → 前端在首步前窗口走位置启发，与直播帧（同 run 键挂
+    // 占位轮）不同形；恒归口 → 直播 / 刷新双拍同形（前端尾段占位轮承接）。
+    if (c.source === ARCHIVE_REVIEW_REQUEST_SOURCE) return run;
     return fold.runs.has(run) ? run : undefined;
   };
   for (const c of fold.contexts) {

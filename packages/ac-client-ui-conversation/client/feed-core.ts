@@ -311,6 +311,13 @@ export function createFeedCore(
     return s.shape === 'pair' && s.left === s.right;
   }
 
+  /** 整理轮 run 键登记（cr-2176 2026-12-29）：请求帧带 run（= 整理轮 id）时按
+   *  分区登记——「正在整理」只在整理轮自身收束（run/settled.run 同键）或
+   *  archive/completed 熄灭。此前任意 run 收束都熄灭：收束点触发的归档，请求
+   *  帧之后紧跟触发 run 自己的 run/settled（ms 级）——点亮即熄灭、状态从未可见
+   *（请求帧此前根本不发，更是从未点亮）。帧无 run 键（旧后端）维持任意收束熄灭。 */
+  const archiveReviewRunOf = new Map<DialogId, string>();
+
   /** 归档整理态登记（边界帧驱动；不可变替换保响应） */
   function markArchiveReview(id: DialogId, on: boolean): void {
     const cur = archiveReviewing.value;
@@ -2947,9 +2954,15 @@ export function createFeedCore(
         const keys = routeDialog(agent, p?.conversationId);
         if (!keys) return;
         noteStreamAgent(keys);
-        // 整理轮收尾清"正在整理"标记（请求卡点亮、run 收束熄灭 +
-        // archive/completed 双保险收口；非整理分区本无标记，等价）。
-        markArchiveReview(keys.dialogId, false);
+        // 整理轮收尾清"正在整理"标记：请求帧登记了整理轮 run 键 → 只认该 run 的
+        // 收束（收束点触发的归档，请求帧之后紧跟触发 run 自己的收束帧——不能被它
+        // 熄灭）；无登记（旧后端帧）维持任意收束熄灭。archive/completed 兜底收口；
+        // 非整理分区本无标记，等价。
+        const reviewRun = archiveReviewRunOf.get(keys.dialogId);
+        if (reviewRun === undefined || reviewRun === p?.run) {
+          markArchiveReview(keys.dialogId, false);
+          archiveReviewRunOf.delete(keys.dialogId);
+        }
         const finish = String(p?.finish ?? 'error'); // 缺席不猜成成功（收束帧恒带 finish）
         if (finish === 'interrupted') {
           onInterrupted(keys.dialogId, isForActiveAgent(keys));
@@ -3018,7 +3031,12 @@ export function createFeedCore(
         // 归档整理请求卡 = "正在整理"态点亮源；archive/completed 帧收口。
         if (source === ARCHIVE_REVIEW_REQUEST_SOURCE) {
           const rk0 = routeDialog(frameAgentId(agentId), conversationId);
-          if (rk0) markArchiveReview(rk0.dialogId, true);
+          if (rk0) {
+            markArchiveReview(rk0.dialogId, true);
+            // 整理轮 run 键登记（熄灭只认它——见 archiveReviewRunOf）；帧无键则清登记
+            if (injectRun !== undefined) archiveReviewRunOf.set(rk0.dialogId, injectRun);
+            else archiveReviewRunOf.delete(rk0.dialogId);
+          }
         }
         if (anchor !== undefined) {
           const rk = routeDialog(frameAgentId(agentId), conversationId);
@@ -3029,6 +3047,20 @@ export function createFeedCore(
       case 'system/restarting': {
         // 后端重启：在途整理 run 的 after-run 不会再来——集合清空防悬挂
         if (archiveReviewing.value.size > 0) archiveReviewing.value = new Set();
+        archiveReviewRunOf.clear();
+        return;
+      }
+      case 'archive/completed': {
+        // 归档完成 → 「正在整理」收口（cr-2176）：整理轮缺席形态（载体缺席 /
+        // 投递失败直接落边界）没有 run/settled 可熄——此前该态只能靠任意 run
+        // 收束兜底误打误撞清掉；chat-core 的 onSessionArchived 只管手工压缩
+        // 反馈态，不碰 feed 的 archiveReviewing。
+        const [p] = args as [{ agentId?: string; conversationId?: string } | undefined];
+        const rk = routeDialog(frameAgentId(p?.agentId), p?.conversationId);
+        if (rk) {
+          markArchiveReview(rk.dialogId, false);
+          archiveReviewRunOf.delete(rk.dialogId);
+        }
         return;
       }
       case 'group/message-posted': {
@@ -3135,6 +3167,7 @@ export function createFeedCore(
       }
       // 断线期间整理 run 的 after-run 帧丢失——"正在整理"态一并回落
       if (archiveReviewing.value.size > 0) archiveReviewing.value = new Set();
+      archiveReviewRunOf.clear();
       // 历史对账：断线窗口丢失的帧只能
       // 靠兜底轮询（最坏一个 interval）或用户切会话补回——重连成功的这一
       // 刻是唯一确定性补偿时机。与切会话同管线（loadHistory 签名零改写），
