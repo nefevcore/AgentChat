@@ -1,4 +1,4 @@
-# ac-base-version: 20
+# ac-base-version: 21
 # shell 进程基座源文档：本档只承载骨架区——会话循环结构性前提 + 平台设施
 #（恒装面，投影 zone=skeleton）。能力定义事实源 = 各能力包 package.json
 # 的 ac.rows（构建期 aggregatePackageRows 聚合 → row-catalog.json 投影

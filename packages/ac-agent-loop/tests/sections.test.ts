@@ -37,6 +37,9 @@ describe('SECTION_ORDER 核心惯例表（惯例单源，非注册白名单）',
     expect(sectionOrder('ENV_APPROVAL')).toBe(215);
     expect(sectionOrder('ENV_APPROVAL')).toBeLessThan(sectionOrder('ENV_MODEL'));
     expect(sectionOrder('GUIDELINES_SECURITY')).toBe(331);
+    expect(sectionOrder('GUIDELINES_DIGEST')).toBe(393); // cr-2175：目标与待办之后、程序化纪律之前
+    expect(sectionOrder('GUIDELINES_TODO')).toBeLessThan(sectionOrder('GUIDELINES_DIGEST'));
+    expect(sectionOrder('GUIDELINES_DIGEST')).toBeLessThan(sectionOrder('GUIDELINES_PTC'));
   });
 
   it('段位语义分层（判据 v2）：身份(0-99) < 词汇聚簇(110-122) < 环境(200-299) < 指引(300-410) < 参考材料(450) < 会话动态(900+)', () => {

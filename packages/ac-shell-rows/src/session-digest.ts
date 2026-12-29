@@ -16,7 +16,7 @@
 // archiveAndRebuild 路径），返普通 output 回执——**不带 submit 键**（无契约 run 带
 // submit 键 = 提交即收束，ac-agent-loop stopsOnSubmit），本 run 继续跑完；下一 run
 // 起回放 = 新摘要 + keep 尾部 + 本 run 在压缩点之后的步骤（步级出清：之前的
-// 整步出清、不拆工具对——整轮回放会让长 run 的自主压缩对上下文零效果）。整理轮形态不受自主四闸限制（授权随
+// 整步出清、不拆工具对——整轮回放会让长 run 的自主压缩对上下文零效果）。整理轮形态不受自主闸限制（授权随
 // run 生灭：重启时 run 与授权同灭，天然对称；run_code 子调用继承宿主 meta）。
 //
 // 体量不引导：描述不写篇幅建议值 / 精炼提示——总结的体量
@@ -24,9 +24,13 @@
 // 带上限值与取舍指令——模型写超了才知道线在哪。上限值归 archive 预算（模型窗口派生），
 // 经 ctx.get 软取（use-time；行未装 / 服务缺席 = 不设护栏）。
 // 摘除本行的降级：archive precheck 跳过整理轮直接落边界（不白发一轮 token）；自主压缩不可用。
+// 指引归段（cr-2175）：压缩时机 / 压前落盘 / 单 run 只压一次是行为纪律（主语是 Agent），
+// 住 GUIDELINES_DIGEST 段（按载体在场门控，restart 行范式）；description 只留调用语义
+//（两形态 / 压缩后回放形态 / 闸与前置）+ 指路——两处不复写。
 // ============================================================
 import type { Context, Plugin } from '@agentchat/cordis';
 import type { ToolCall, ToolFaceContext, ToolResult } from 'ac-tools';
+import { widenToolsForGating } from 'ac-agents';
 import { deliverableOf } from 'ac-agent-loop';
 import type { CompactNowResult } from './archive.ts';
 
@@ -63,15 +67,28 @@ function selfReceipt(r: CompactNowResult): Record<string, unknown> {
 export function makeSessionDigestRow(): Plugin {
   return {
     name: 'shell-session-digest-row',
-    inject: ['tools'],
+    // agentLoop：GUIDELINES_DIGEST 段注册（start-time 读依赖必须 inject——cr-282）
+    inject: ['tools', 'agentLoop'],
     apply(ctx: Context) {
+      // ---- GUIDELINES_DIGEST 段：压缩时机与压前落盘是行为纪律，须进系统提示而非只写在工具
+      //      description（模型面只见摘要，纪律只在 help 全文面出现）；门控 = 载体在场
+      //      （程序化形态经 widenToolsForGating 展开；tc-none 面恒无 → 不出段）----
+      ctx.agentLoop.registerPromptSection({
+        name: 'GUIDELINES_DIGEST',
+        text: (request) => {
+          const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
+          if (!names.has(SESSION_DIGEST_NAME)) return '';
+          return "阶段收口即压缩：完成一个大阶段（里程碑交付、子任务链收束）后，或开大任务前，主动 session_digest 写一份接续总结并当场生效；上下文还小就不必压（无收益，留给收束点自动归档）——值不值按任务实际判断。压前先落盘：要留的细节（进行中的工作、待议、用户裁决、环境坐标）写进 todo / 文件 / 记忆，被出清的细节不可回读。每次都是整体重写：新总结整体取代上一份，已收口的只留一行结论 + 去处，进行中的写到可照着接续的粒度。压缩只对下一轮起效——本轮剩余步骤仍跑在全量上下文里，所以压完就收束本轮，下一阶段开新 run 才真正吃到压缩；同一 run 内重复压缩不减压（冷却会拒，通过了也只是让上一份作废——只有最后一份进下一轮回放），多阶段任务按阶段分 run。收束不等于停工：收束前确认下一阶段有驱动——跨会话长任务用 goal 登记（宿主逐轮自动推进），定时 / 条件跟进用 timer，等后台任务结果靠完成通知唤醒；没有驱动就收束，没人替你开下一轮。被拒 = 闸没过，不是故障；冷却内重试只会再被拒。";
+        },
+      }, 'shell-session-digest-row');
+
       const capOf = (uuid: string): number | undefined =>
         (ctx.get('archive', false) as DigestArchiveFace | undefined)?.digestCharCapOf(uuid);
       ctx.tools.register({
         name: SESSION_DIGEST_NAME,
         // 恒可见进基线面（tc-none 恒空面）——不读 deliverable.via（那会只在整理轮进面）
         discover: (f: ToolFaceContext) => f.toolMode !== 'tc-none',
-        description: '会话压缩：把到此为止的会话写成一份接续用的总结并当场生效。时机由你判断——阶段收口后、开大任务前。压缩后：本轮剩余步骤仍跑在全量上下文里；从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息，被出清的细节不可回读——压前先把要留的内容写进 todo / 文件 / 记忆。归档整理轮内调用 = 提交整理结果（按归档整理请求的指令写）。会被拒绝：归档编排在途 / 10 分钟冷却内 / 活跃上下文还小（≤ 尾部保留预算 ×2，压缩无收益）/ text 为空或超长。',
+        description: "会话压缩：把到此为止的会话写成一份接续用的总结并当场生效。压缩后：本轮剩余步骤仍跑在全量上下文里；从下一轮起回放 = 这份总结 + 本 run 在压缩点之后的步骤 + 最近消息，被出清的细节不可回读。归档整理轮内调用 = 提交整理结果（按归档整理请求的指令写）。会被拒绝：归档编排在途 / 10 分钟冷却内 / 会话账本为空（总结无处落）/ text 为空或超长。时机、压前落盘与收束节奏见系统提示「阶段收口即压缩」段。",
         parameters: {
           type: 'object',
           properties: { text: { type: 'string', description: '总结全文——写给之后的自己的交接快照（重写而非续写，按之后是否还需要取舍）：进行中的工作写到可照着接续的粒度，已收口的只留一行结论 + 去处。整理轮内按归档整理请求的指令取舍' } },

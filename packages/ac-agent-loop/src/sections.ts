@@ -57,6 +57,7 @@ export const SECTION_ORDER = {
   GUIDELINES_SUBMIT: 382, // 指引：显式提交（任务会话 submit 收束；ac-submit 骨架行）
   GUIDELINES_GOAL: 390, // 指引：目标与待办（goal）
   GUIDELINES_TODO: 391, // 指引：目标与待办（todo）
+  GUIDELINES_DIGEST: 393, // 指引：阶段收口即压缩（session_digest 时机 / 压前落盘 / 单 run 只压一次，ac-shell-rows session-digest 行；cr-2175）
   GUIDELINES_PTC: 395, // 指引：程序化纪律（run_code 书写纪律，ac-run-code——与 PTC_SDK 参考块分离）
   CONDUCT: 410, // 专业客观
   PTC_SDK: 450, // run_code SDK 投影（位于参考材料带——数 KB 投影不吃 primacy 红利）
