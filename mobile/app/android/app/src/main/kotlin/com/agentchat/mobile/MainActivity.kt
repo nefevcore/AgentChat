@@ -189,12 +189,16 @@ class MainActivity : BridgeActivity() {
         if (requestCode != SCAN_REQ || resultCode != RESULT_OK) return
         val uri = data?.getStringExtra(ScanActivity.EXTRA_RESULT_URI) ?: return
         pairingInput?.setText(uri)
+        pairingStarted = false
+        hideConnectOverlay()
         startAndLoad()
         lifecycleScope.launch { pairWith(uri) }
     }
 
-    private fun scanForPairing() {
-        startActivityForResult(Intent(this, ScanActivity::class.java), SCAN_REQ)
+    private fun scanForPairing(openAlbum: Boolean = false) {
+        val intent = Intent(this, ScanActivity::class.java)
+        if (openAlbum) intent.putExtra(ScanActivity.EXTRA_OPEN_ALBUM, true)
+        startActivityForResult(intent, SCAN_REQ)
     }
 
     /** 系统扫到 agentchat://pair 再次唤起（应用已在栈中） */
@@ -299,10 +303,10 @@ class MainActivity : BridgeActivity() {
                         showSas(st.sas)
                     }
                     LinkPhase.ERROR -> {
-                        // 终态（重连超上限/对端移除）——黑屏静默不可接受，
-                        // 覆盖层给文案 + 解除配对出口。
+                        // 终态（重连超上限/对端移除/配对失败）——黑屏静默不可接受，
+                        // 覆盖层给明确原因 + 重试/返回出口（cr-2162）。
                         setStatus(st.message ?: "连接失败")
-                        showConnectOverlay(st.message ?: "连接失败")
+                        showConnectOverlay(st.message ?: "连接失败", showRetry = true)
                     }
                     LinkPhase.IDLE -> Unit
                 }
@@ -389,7 +393,13 @@ class MainActivity : BridgeActivity() {
         // 扫码按钮：App 自带扫码——扫得 URI 自动回填配对，免跳微信/系统相机
         root.addView(Button(this).apply {
             text = "扫码"
-            setOnClickListener { scanForPairing() }
+            setOnClickListener { scanForPairing(false) }
+        }, lp)
+
+        // 从相册选二维码识别（cr-2162）：解决「二维码就在本机手机里无法自扫」
+        root.addView(Button(this).apply {
+            text = "从相册选二维码"
+            setOnClickListener { scanForPairing(true) }
         }, lp)
 
         root.addView(Button(this).apply {
@@ -397,6 +407,8 @@ class MainActivity : BridgeActivity() {
             setOnClickListener {
                 val uri = input.text.toString().trim()
                 if (uri.isEmpty()) { setStatus("请先扫码或粘贴二维码链接"); return@setOnClickListener }
+                pairingStarted = false
+                hideConnectOverlay()
                 startAndLoad()
                 lifecycleScope.launch { pairWith(uri) }
             }
@@ -541,7 +553,9 @@ class MainActivity : BridgeActivity() {
             if (ok) setStatus("已连接，正在加载…") else setStatus("核心端未确认（超时或已拒绝）")
         }.onFailure { err ->
             android.util.Log.e("MainActivity", "配对失败", err)
-            setStatus("配对失败：" + (err.message ?: "未知"))
+            val msg = "配对失败：" + (err.message ?: "未知")
+            setStatus(msg)
+            showConnectOverlay(msg, showRetry = true)
             pairingStarted = false // 允许重试
         }
     }
@@ -655,13 +669,25 @@ class MainActivity : BridgeActivity() {
 
     // ---- 连接期状态覆盖层（WebView 未加载时的用户反馈面） ----
 
-    private fun showConnectOverlay(message: String, showUnpair: Boolean = true, sas: String? = null) {
+    /** 覆盖层是否带重试/返回按钮（切换状态时需要重建覆盖层） */
+    private var overlayRetry = false
+
+    private fun showConnectOverlay(
+        message: String,
+        showUnpair: Boolean = true,
+        sas: String? = null,
+        showRetry: Boolean = false,
+    ) {
         if (connectOverlay != null) {
-            // 已在显示——只更新文案与 SAS 区
-            (connectOverlay!!.findViewWithTag<TextView>("msg"))?.text = message
-            showSasInOverlay(connectOverlay!!, sas)
-            return
+            if (showRetry == overlayRetry) {
+                // 已在显示且按钮形态一致——只更新文案与 SAS 区
+                (connectOverlay!!.findViewWithTag<TextView>("msg"))?.text = message
+                showSasInOverlay(connectOverlay!!, sas)
+                return
+            }
+            hideConnectOverlay()
         }
+        overlayRetry = showRetry
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -686,13 +712,44 @@ class MainActivity : BridgeActivity() {
         // SAS 短码区：AWAIT_CONFIRM 的覆盖层盖在配对面板之上，面板 sasView 被
         // 完全遮挡——数字必须画在用户正看着的这一层。
         addSasViewTo(root, sas)
+        // 失败出口（cr-2162）：重试配对 / 返回配对面板 / 解除配对——不再有无法退出的死覆盖层
+        if (showRetry) {
+            root.addView(Button(this).apply {
+                text = "重试配对"
+                setOnClickListener {
+                    val uri = pairingInput?.text?.toString()?.trim().orEmpty()
+                    hideConnectOverlay()
+                    if (uri.isEmpty()) {
+                        if (panel?.visibility == android.view.View.VISIBLE) setStatus("请先粘贴或重新选择二维码")
+                        else { rebuildPairingPanel(); setStatus("请先粘贴或重新选择二维码") }
+                    } else {
+                        pairingStarted = false
+                        startAndLoad()
+                        lifecycleScope.launch { pairWith(uri) }
+                    }
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(24)
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+            root.addView(Button(this).apply {
+                text = "返回配对面板"
+                setOnClickListener {
+                    hideConnectOverlay()
+                    if (panel?.visibility != android.view.View.VISIBLE) rebuildPairingPanel()
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+        }
         // 动态提示（呼吸点）——不引动画资源，文本省略号循环由系统 marquee 处理不必要，静态即可
         if (showUnpair && PairingStore(this).paired) {
             root.addView(Button(this).apply {
                 text = "解除配对并重新开始"
                 setOnClickListener { confirmUnpair() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(32)
+                topMargin = dp(16)
                 gravity = Gravity.CENTER_HORIZONTAL
             })
         }
@@ -729,6 +786,7 @@ class MainActivity : BridgeActivity() {
         val host = connectOverlay ?: return
         (host.parent as? ViewGroup)?.removeView(host)
         connectOverlay = null
+        overlayRetry = false
     }
 
     /** 解除配对确认（不可逆动作先确认）——清身份绑定 + 停链路 + 回扫码面 */
@@ -843,7 +901,20 @@ class MainActivity : BridgeActivity() {
         // 尚未建好（null）也自然跳过。
         // resumeOnline 必须显式调：startAndLoad 起服务后 ensureSession 见 session
         // 非空直接返回，链路不会被拉起。
-        if (!PairingStore(this).paired) return
+        if (!PairingStore(this).paired) {
+            // 未配对态切后台会按「锁」语义 stop 会话（cr-2162 实锤）：配对覆盖层
+            // 若还停在「正在连接你的电脑…」会永久冻住——回前台给出明确中断提示。
+            if (connectOverlay != null) {
+                hideConnectOverlay()
+                if (panel?.visibility == android.view.View.VISIBLE) {
+                    setStatus("配对已中断（应用切到了后台）——请点击「开始配对」重试")
+                } else {
+                    rebuildPairingPanel()
+                    setStatus("配对已中断（应用切到了后台）——请点击「开始配对」重试")
+                }
+            }
+            return
+        }
         val session = SessionHolder.session ?: return
         val phase = session.state.value.phase
         // watchJob 在跑 = startAndLoad 的状态流活着（服务侧 resumeOnline 也在途），

@@ -119,7 +119,13 @@ class RelayClient(
                 onClose?.invoke(reason.ifEmpty { "closed" })
             }
         })
-        withTimeout(timeoutMs) { joined.await() }
+        try {
+            withTimeout(timeoutMs) { joined.await() }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            ws?.cancel()
+            ws = null
+            throw RelayClientException("connect timeout: 加入中继房间超时（${timeoutMs}ms）")
+        }
         startHeartbeat()
     }
 
@@ -222,7 +228,11 @@ class RelayClient(
     private suspend fun nextHandshake(timeoutMs: Long = 15000): ByteArray {
         val d = CompletableDeferred<ByteArray>()
         pendingHandshake = d
-        return withTimeout(timeoutMs) { d.await() }
+        return try {
+            withTimeout(timeoutMs) { d.await() }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            throw RelayClientException("handshake timeout: 等待电脑端握手响应超时（${timeoutMs}ms）")
+        }
     }
 
     private fun sendHandshake(msg: ByteArray) {

@@ -15,7 +15,9 @@
 package agentchat.noise.android
 
 import agentchat.noise.LoopbackBridge
+import agentchat.noise.PairingQr
 import agentchat.noise.RelayClient
+import agentchat.noise.RelayClientException
 import agentchat.noise.StaticIdentity
 import agentchat.noise.Upstream
 import agentchat.noise.b64u
@@ -168,19 +170,20 @@ class RemoteSession(
      * 拿到后必须在 UI 上显示给用户——用户要在**核心端**对照同一串数字。
      */
     suspend fun startPairing(qrUri: String, deviceName: String): String {
-        val kv = parseQr(qrUri)
-        val relayUrl = kv["relay"] ?: throw IllegalArgumentException("二维码缺 relay")
-        val room = kv["room"] ?: throw IllegalArgumentException("二维码缺 room")
-        val corePub = kv["pk"] ?: throw IllegalArgumentException("二维码缺 pk")
-        val tlsPin = kv["pin"] // 可选——部署方配了才带出
-        // exp 校验：过期码拒绝——旧码重放是钓鱼面（攻击者出示
-        // 历史截图诱导连到抢先占座的房间；过期即拒，配对面缩小到 TTL 内）
-        kv["exp"]?.toLongOrNull()?.let { exp ->
-            if (System.currentTimeMillis() > exp) throw IllegalArgumentException("二维码已过期——请刷新核心端重新生成")
+        // 链接解析 + TTL 校验（cr-2162）：参数缺失/协议非法/已过期给明确中文原因
+        val info = try {
+            PairingQr.parse(qrUri)
+        } catch (e: IllegalArgumentException) {
+            _state.value = _state.value.copy(phase = LinkPhase.ERROR, message = e.message ?: "配对链接无效")
+            throw e
         }
+        val relayUrl = info.relayUrl
+        val room = info.roomId
+        val corePub = info.corePubkey
+        val tlsPin = info.tlsPin // 可选——部署方配了才带出
 
         _state.value = _state.value.copy(phase = LinkPhase.CONNECTING, relayUrl = relayUrl, message = null)
-        Log.i(TAG, "startPairing relay=" + relayUrl + " room=" + room)
+        Log.i(TAG, "startPairing relay=" + relayUrl + " room=" + room + " exp=" + info.expiresAt)
         val rc = RelayClient(tlsPin)
         rc.onPayload = { json -> dispatch(json) }
         // 原始帧观测（真机排障：区分「帧没到」与「到了没认出」）
@@ -189,10 +192,25 @@ class RemoteSession(
         val sas = try {
             rc.pairAndHandshake(relayUrl, room, unb64u(corePub), identity, deviceName)
         } catch (e: Exception) {
-            // 失败必须留痕：静默只更新 UI 时，真机排障无从下手
-            Log.e(TAG, "startPairing 失败：" + e, e)
-            _state.value = _state.value.copy(phase = LinkPhase.ERROR, message = e.message)
-            throw e
+            // 失败必须留痕且明确可定位（cr-2162）：区分超时/relay 不可达/其他
+            val rawMsg = e.message ?: e.javaClass.simpleName
+            val friendly = when {
+                rawMsg.contains("connect timeout", ignoreCase = true) ||
+                    rawMsg.contains("Failed to connect", ignoreCase = true) ||
+                    rawMsg.contains("dial", ignoreCase = true) ->
+                    "连接中继超时：$relayUrl 不可达或被当前网络拦截（$rawMsg）——请检查手机网络后重试"
+                rawMsg.contains("handshake timeout", ignoreCase = true) ||
+                    e is kotlinx.coroutines.TimeoutCancellationException ||
+                    rawMsg.contains("Timed out", ignoreCase = true) ->
+                    "等待电脑端响应超时：请确认电脑端配对邀请仍在有效期内并保持在线（中继 $relayUrl），然后重试或重新生成二维码"
+                rawMsg.contains("room-unavailable", ignoreCase = true) ->
+                    "中继房间不可用（可能已有其他设备占用或邀请已失效）——请在电脑端重新生成二维码"
+                else -> "配对连接失败：$rawMsg"
+            }
+            Log.e(TAG, "startPairing 失败：$friendly", e)
+            runCatching { rc.cancel() }
+            _state.value = _state.value.copy(phase = LinkPhase.ERROR, message = friendly)
+            throw RelayClientException(friendly)
         }
         relay = rc
         pairing.savePairing(corePub, relayUrl, tlsPin)

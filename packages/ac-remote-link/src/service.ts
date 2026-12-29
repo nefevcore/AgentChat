@@ -391,9 +391,18 @@ export class RemoteLinkService extends Service {
     };
     try {
       const outcome = await conn.connectAndHandshake(
-        { url: this.options.relayUrl, roomId, tlsPin: this.options.tlsPin || undefined },
+        {
+          url: this.options.relayUrl,
+          roomId,
+          tlsPin: this.options.tlsPin || undefined,
+          // cr-2162：配对房等待窗 = 整个配对 TTL（5 分钟）——缺省 15s 会让
+          // 核心端在用户扫码前就销毁配对连接，手机随后加入空房间永无应答
+          waitFirstMsgMs: PAIRING_TTL_MS,
+        },
         async (device, sas) => {
           // 进入 SAS 确认态——等 RPC confirmPairing
+          const active = this.pairing;
+          if (!active || Date.now() > active.expiresAt) return false;
           if (this.pairing) {
             this.pairing.state = 'sas-confirm';
             this.pairing.sas = sas;
