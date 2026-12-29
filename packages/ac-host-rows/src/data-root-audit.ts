@@ -38,6 +38,7 @@ const KNOWN_DIRS = new Set([
   'reception', // 第一层：inbound 判定会话账本（ac-inbound-row sessions/ + delegations/——必须备份）
   'screenshots', // 第一层附件：browser 截图（ac-web-tools 工作产物——必须备份）
   'browser-profile', // 第三层 p-*：browser 一次性 profile（惰性自建，随时可丢）；第一层附件 login-*：持久登录 profile（登录态，必须备份）
+  'ipc', // POSIX 运行态：unix socket 目录（listenIpcConns 惰性自建；进程停后 socket 失效，随时可丢；cr-2211）
 
   // ---- 迁居兼容窗（旧位置，读侧回落；全部迁出后移除并改 warn）----
   'groups',

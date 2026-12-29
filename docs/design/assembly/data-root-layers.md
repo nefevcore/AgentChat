@@ -8,6 +8,7 @@
 > cr-1516 2026-12-01 补录：`index/` `reception/` `screenshots/` `browser-profile/` `mcp.json` 五项写者在册、分类表与 doctor 清单此前双漏（boot 每次 5 条未知项刷屏）。
 > cr-1707 2026-12-11 更新：`browser-profile/` 改为家目录——每代浏览器一个专属子目录 `p-<pid>-<序号>/`（ISSUE-47 根修）。
 > cr-1798 2026-12-17 更新：`browser-profile/login-<agentId>/` 为持久登录 profile（第一层附件——登录态，必须备份）；按代回收只管 `p-*`（[browser-connection-modes](../platform/browser-connection-modes.md)）。
+> cr-2211 2026-12-30 补录：`ipc/`（POSIX unix socket 目录，listen 侧惰性自建、第三层运行态）。
 > 读者：新增数据域的写者（要么进本契约、要么住 meta/）、做数据根备份/清理操作的人。
 > 机器面：boot doctor（ac-host-rows data-root-audit `auditDataRootLayers`）——顶层未知项 warn。
 
@@ -48,6 +49,7 @@
 | `screenshots/` | 第一层附件 | browser 截图——ac-web-tools `browser screenshot` 工作产物（cr-1516 补录：必须备份） |
 | `browser-profile/` | 第三层运行态 | browser 临时 Chrome profile 家目录——每代浏览器一个专属子目录 `p-<拥有者 pid>-<序号>/`（ac-web-tools 惰性自建、回收时只删自己那一代；硬退壳遗留的目录由下次启动回收）。cr-1516 补录随时可丢，cr-1707 由「单一目录每次启动清空」改为按代专属；cr-1798 起 `login-<agentId>/` 子目录是持久登录 profile（第一层附件——登录态，必须备份，不按代回收） |
 | `mcp.json` | 第二层文件形 | MCP 服务器清单——ac-mcp 全局层：文件存在即整体替换基线（cr-1516 补录：必须备份，与 `config.json` 同策略） |
+| `ipc/` | 第三层运行态 | POSIX unix socket 目录（`<agentId>.sock`；listen 侧惰性自建，进程停后失效，随时可丢）——cr-2211 补录（此前仅 POSIX 实际落盘，Windows named pipe 不落目录故 doctor 未暴露） |
 
 ### meta/ 内部（第二层主存储）
 
