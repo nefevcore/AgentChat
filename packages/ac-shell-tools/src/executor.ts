@@ -356,6 +356,10 @@ export interface ExecutorDeps {
   outputDirOf?: (call: { agentId?: string; conversationId?: string }) => string | undefined;
   /** 会话粘性 cwd 记忆（key = conversationId；undefined = 不记不用） */
   stickyCwd?: Map<string, string>;
+  /** 数据根读取器（cr-2197：注入子进程 env AGENTCHAT_DATA_ROOT——命令面经
+   *  变量定位 files/<id>/_tmp 等数据根内落点，system prompt 不带具体路径；
+   *  undefined / 非串 = 不注入，子进程沿用继承环境） */
+  dataRoot?: () => unknown;
 }
 
 /**
@@ -462,8 +466,14 @@ export function executeShellCommand(
     : stickyCwdFile(logDirOf(deps));
   const { commandToRun, translatedCommand } = prepare(command, cwdFile, args.background === true);
 
-  // Python 默认 UTF-8：消除 Windows 下 print 中文的 GBK UnicodeEncodeError
-  const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
+  // Python 默认 UTF-8：消除 Windows 下 print 中文的 GBK UnicodeEncodeError。
+  // 数据根以环境变量暴露给命令面（cr-2197）：fs-tools 图片指引让模型写
+  // $env:AGENTCHAT_DATA_ROOT/files/<id>/_tmp/ 而不是具体路径（system prompt
+  // 不带本机路径）。开发态 process.env 已有同名字段（supervisor 传入）——
+  // 按运行时真值覆盖：单源，宿主 --data-root 与 env 不漂移；缺席不注入。
+  const dataRoot = deps.dataRoot?.();
+  const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1',
+    ...(typeof dataRoot === 'string' && dataRoot !== '' ? { AGENTCHAT_DATA_ROOT: dataRoot } : {}) };
   const stdin = args.stdin != null ? String(args.stdin) : undefined;
 
   // ---- 后台执行：detached spawn + 日志文件，立即返回 job_id ----

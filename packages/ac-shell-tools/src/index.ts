@@ -211,6 +211,8 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
     toolName: shellTool,
     outputDirOf,
     stickyCwd,
+    // 数据根（workspace.root，use-time 软取）→ 子进程 env AGENTCHAT_DATA_ROOT
+    dataRoot: () => (ctx.get('workspace', false) as { root?: unknown } | undefined)?.root,
     ...(options.logDir !== undefined ? { logDir: options.logDir } : {}),
   };
   ctx.tools.register({

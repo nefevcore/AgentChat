@@ -3,6 +3,7 @@
 // 全为快命令（echo/exit/cat 拦截），无真实等待——本文件墙钟 ~5s。
 // ============================================================
 import { describe, it, expect } from 'vitest';
+import { Context, Service } from '@agentchat/cordis';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as fs from 'node:fs';
@@ -235,5 +236,62 @@ describe(`ac-shell-tools ${CMD_TOOL} 前台执行`, () => {
     });
     expect(elevatedWd.ok).toBe(true);
     expect(String(elevatedWd.output?.output ?? '')).toContain('full-ok');
+  });
+});
+
+// ---- 子进程 env AGENTCHAT_DATA_ROOT（cr-2197）----
+// fs-tools 图片指引让模型写 $env:AGENTCHAT_DATA_ROOT/files/<id>/_tmp/ 而非具体
+// 路径（system prompt 不带本机路径）——变量在场性由本执行体保证：开发态
+// process.env 继承的值可能是陈旧的，按运行时 workspace.root 覆盖（单源）。
+describe('ac-shell-tools 子进程 env：AGENTCHAT_DATA_ROOT', () => {
+  const PRINT = process.platform === 'win32' ? 'Write-Output $env:AGENTCHAT_DATA_ROOT' : 'echo $AGENTCHAT_DATA_ROOT';
+  class WorkspaceStub extends Service {
+    private rootDir: string;
+    constructor(ctx: Context, root: string) { super(ctx, 'workspace'); this.rootDir = root; }
+    get root(): string { return this.rootDir; }
+    /** shell 行沙箱基准面（桩同 read-image.test：基准 = 根） */
+    sandboxWorkdir(): string { return this.rootDir; }
+    agentWorkdir(): string { return this.rootDir; }
+  }
+  async function bootWith(dataRoot: string | undefined) {
+    const root = tmpRoot();
+    const rows: Array<[unknown, unknown]> = [
+      [toolsRow, undefined], [llmRow, undefined], [loopRow, undefined], [jobsRow, undefined],
+      [shellRow, { workdir: root }],
+    ];
+    if (dataRoot !== undefined) {
+      const dr: string = dataRoot; // 闭包内保住收窄（TS 对回调里的参数不保留 narrowing）
+      const ws = class extends WorkspaceStub { constructor(c: Context) { super(c, dr); } };
+      rows.push([ws, undefined]);
+    }
+    return bootRows(rows);
+  }
+
+  it('workspace.root 在场 → 子进程变量 = 运行时数据根（覆盖继承的陈旧值）', async () => {
+    const dataRoot = registerTmp(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-shell-dr-')));
+    const prev = process.env.AGENTCHAT_DATA_ROOT;
+    process.env.AGENTCHAT_DATA_ROOT = path.join(os.tmpdir(), 'stale-inherited-root');
+    try {
+      const { ctx } = await bootWith(dataRoot);
+      const r = await exec(ctx, { name: CMD_TOOL, args: { command: PRINT } });
+      expect(r.ok).toBe(true);
+      expect(String(r.output.output).trim()).toBe(dataRoot);
+    } finally {
+      if (prev === undefined) delete process.env.AGENTCHAT_DATA_ROOT; else process.env.AGENTCHAT_DATA_ROOT = prev;
+    }
+  });
+
+  it('workspace 缺席 → 不注入（子进程沿用继承环境）', async () => {
+    const prev = process.env.AGENTCHAT_DATA_ROOT;
+    delete process.env.AGENTCHAT_DATA_ROOT;
+    try {
+      const { ctx } = await bootWith(undefined);
+      const r = await exec(ctx, { name: CMD_TOOL, args: { command: PRINT } });
+      expect(r.ok).toBe(true);
+      // executor 对空输出填「(无输出)」占位——两种形态都算「变量缺席」
+      expect(String(r.output.output).trim()).toMatch(/^(|\(无输出\))$/);
+    } finally {
+      if (prev !== undefined) process.env.AGENTCHAT_DATA_ROOT = prev;
+    }
   });
 });

@@ -237,24 +237,28 @@ describe('GUIDELINES_FS 图片内嵌指引', () => {
     expect(text).not.toContain('裸相对路径不识别');
   });
 
-  it('workspace 数据根在场：复制目标给可照抄的绝对路径（正斜杠）<root>/files/<agentId>/_tmp/ 与配套引用形', async () => {
+  it('复制目标 = 可照抄的环境变量表达式（AGENTCHAT_DATA_ROOT），不含任何本机 / 数据根路径（cr-2197 运营者裁决）', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root);
     const section = (ctx.get('agentLoop') as any).promptSections.get('GUIDELINES_FS');
     const text = section.text(FULL) as string;
-    const expectedDir = path.resolve(root, 'files', 'neko', '_tmp').replace(/\\/g, '/') + '/';
-    expect(text).toContain(expectedDir);
+    expect(text).toContain('$env:AGENTCHAT_DATA_ROOT/files/neko/_tmp/');
+    expect(text).toContain('$AGENTCHAT_DATA_ROOT/files/neko/_tmp/');
     expect(text).toContain('照抄');
     expect(text).toContain('files/neko/_tmp/<文件名>');
     expect(text).not.toContain('<本 Agent>');
+    // 不泄露：数据根路径 / 盘符形绝对路径一律不进 prompt
+    expect(text).not.toContain(root);
+    expect(text).not.toContain(path.resolve(root).replace(/\\/g, '/'));
+    expect(text).not.toMatch(/[A-Za-z]:[\\/]/);
   });
 
-  it('数据根缺席（workspace.root undefined）：回落相对形描述，不吐 undefined 路径', async () => {
+  it('数据根缺席（workspace.root undefined）：文本不变——变量表达式不依赖数据根在场，不吐 undefined', async () => {
     const root = tmpRoot();
     const { ctx } = await boot(root, { withRoot: false });
     const section = (ctx.get('agentLoop') as any).promptSections.get('GUIDELINES_FS');
     const text = section.text(FULL) as string;
-    expect(text).toContain('files/<本 Agent>/_tmp/');
+    expect(text).toContain('$env:AGENTCHAT_DATA_ROOT/files/neko/_tmp/');
     expect(text).not.toContain('undefined');
   });
 
