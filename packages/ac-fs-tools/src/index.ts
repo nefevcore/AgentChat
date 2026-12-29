@@ -65,6 +65,24 @@ function readFileHead(file: string, size: number, limit: number): Buffer {
 }
 
 /**
+ * 图片内嵌指引（cr-2196 2026-12-29）。数据根内图片直接引用、不为内嵌复制——
+ * cr-2170 起裸相对 screenshots/x.png 经读面上下文可渲染，旧文「裸相对不识别」
+ * 已过时，且它促使模型把 browser 截图搬进 _tmp：搬运要拼数据根绝对路径（cwd
+ * 是挂载工作区时数据根相对形 files/… 用不上），实拍三种失败——拼错数据根
+ * New-Item 出影子目录 / 重命名了没搬 / 正文引用名与副本名不符。数据根外的
+ * 复制目标给**可照抄**的绝对路径（正斜杠形——PowerShell 与 markdown 都认）；
+ * dataRoot / agentId 缺席回落相对形描述。
+ */
+function imageEmbedGuide(dataRoot: unknown, agentId: unknown): string {
+  const head = '图片展示：用 ![说明](路径)。数据根内图片直接引用、不要为内嵌复制文件——以下形态都能渲染：files/…（数据根相对形：上传 / read_image 返回的 ref）、screenshots/x.png（browser 截图的 relPath）、工作区内绝对路径。';
+  if (typeof dataRoot === 'string' && dataRoot !== '' && typeof agentId === 'string' && agentId !== '') {
+    const dir = path.resolve(dataRoot, 'files', agentId, '_tmp').replace(/\\/g, '/');
+    return head + '只有工作区外的图片才需先复制到本 Agent 临时图片区（目标目录绝对路径，照抄勿凭记忆拼：' + dir + '/），再按 files/' + agentId + '/_tmp/<文件名> 引用；该区 GC 按引用回收。';
+  }
+  return head + '只有工作区外的图片才需先复制到本 Agent 临时图片区 files/<本 Agent>/_tmp/（上传/截图同区，GC 按引用回收），再内嵌。';
+}
+
+/**
  * 注入即快照（cr-2121 2026-12-27）：图片落内容寻址的不可变副本
  * `<dataRoot>/files/<bucket>/_tmp/<sha1-12><ext>`（与上传 saveWorkspaceUpload
  * 同形：同内容同名、已存在即跳过），返回数据根相对 ref；dataRoot 缺席 /
@@ -295,7 +313,7 @@ type VersionsFace = {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools, request.deferred));
       if (names.has('read') && names.has('write') && names.has('edit')) {
-        return "文件操作：改现有文件用 edit——old_string 从 read 输出原样复制（自拟文本会匹配失败）；连续编辑同一段前重新 read（上次编辑的产物 ≠ 记忆中的文本）；多处独立修改并行发多个 edit。write 是整文件覆盖，只用于新建；覆盖已存在文件前必须先 read（版本保护拒绝没读过的文件）。pwsh 改过的文件要重读再 edit（版本保护会拒绝基于陈旧 read 的改写并附 diff）。找文件用 glob、搜内容用 grep，不确定位置先 glob，不凭记忆拼路径。重复/相似文本块优先用命令工具或 write 整段重写。发现文件存在非本会话的未预期内容（他人在途工作）先停下询问，不要覆盖。大文件改写：read 可能截断（size/total_lines 远超所读行数），禁「read 全文 → 内存拼改 → write 整写」；用 edit（不触碰未读区段）或命令工具原生读改写，写前核对 total_lines。图片展示：用 ![说明](路径)，仅数据根内图片可内嵌（files/… 数据根相对形；裸相对路径不识别）。数据根外图片需要展示时，先用命令工具复制到本 Agent 临时图片区 files/<本 Agent>/_tmp/（上传/截图同区，GC 按引用回收），再内嵌；否则用行内代码给原路径。";
+        return "文件操作：改现有文件用 edit——old_string 从 read 输出原样复制（自拟文本会匹配失败）；连续编辑同一段前重新 read（上次编辑的产物 ≠ 记忆中的文本）；多处独立修改并行发多个 edit。write 是整文件覆盖，只用于新建；覆盖已存在文件前必须先 read（版本保护拒绝没读过的文件）。pwsh 改过的文件要重读再 edit（版本保护会拒绝基于陈旧 read 的改写并附 diff）。找文件用 glob、搜内容用 grep，不确定位置先 glob，不凭记忆拼路径。重复/相似文本块优先用命令工具或 write 整段重写。发现文件存在非本会话的未预期内容（他人在途工作）先停下询问，不要覆盖。大文件改写：read 可能截断（size/total_lines 远超所读行数），禁「read 全文 → 内存拼改 → write 整写」；用 edit（不触碰未读区段）或命令工具原生读改写，写前核对 total_lines。" + imageEmbedGuide((ctx.get('workspace') as { root?: unknown } | undefined)?.root, request.agent) + "无法内嵌的用行内代码给原路径。";
       }
       if (names.has('read') && names.has('write') && !names.has('edit')) {
         return '文件操作：edit 不可用，修改文件需先 read 再用 write 写入完整内容。';

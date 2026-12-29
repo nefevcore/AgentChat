@@ -217,3 +217,57 @@ describe('read_image', () => {
     expect(r.error).toMatch(/run|agentLoop|活跃/);
   });
 });
+
+// ---- GUIDELINES_FS 图片内嵌指引（cr-2196）----
+// 根因实拍：旧文「裸相对不识别」+ 复制目标只给数据根相对形 → 模型把 browser
+// 截图搬进 _tmp 时凭记忆拼绝对路径（拼错数据根建影子目录 / 没搬 / 引用名不符）。
+describe('GUIDELINES_FS 图片内嵌指引', () => {
+  const FULL = { agent: 'neko', tools: ['read', 'write', 'edit'] };
+  async function sectionText(req: unknown): Promise<string> {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    const section = (ctx.get('agentLoop') as any).promptSections.get('GUIDELINES_FS');
+    return section.text(req) as string;
+  }
+
+  it('数据根内图片直接引用不复制：裸相对 screenshots/ 形明示可渲染（cr-2170 事实）', async () => {
+    const text = await sectionText(FULL);
+    expect(text).toContain('不要为内嵌复制文件');
+    expect(text).toContain('screenshots/x.png');
+    expect(text).not.toContain('裸相对路径不识别');
+  });
+
+  it('workspace 数据根在场：复制目标给可照抄的绝对路径（正斜杠）<root>/files/<agentId>/_tmp/ 与配套引用形', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    const section = (ctx.get('agentLoop') as any).promptSections.get('GUIDELINES_FS');
+    const text = section.text(FULL) as string;
+    const expectedDir = path.resolve(root, 'files', 'neko', '_tmp').replace(/\\/g, '/') + '/';
+    expect(text).toContain(expectedDir);
+    expect(text).toContain('照抄');
+    expect(text).toContain('files/neko/_tmp/<文件名>');
+    expect(text).not.toContain('<本 Agent>');
+  });
+
+  it('数据根缺席（workspace.root undefined）：回落相对形描述，不吐 undefined 路径', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root, { withRoot: false });
+    const section = (ctx.get('agentLoop') as any).promptSections.get('GUIDELINES_FS');
+    const text = section.text(FULL) as string;
+    expect(text).toContain('files/<本 Agent>/_tmp/');
+    expect(text).not.toContain('undefined');
+  });
+
+  it('agentId 缺席：同样回落相对形（不拼 files/undefined）', async () => {
+    const root = tmpRoot();
+    const { ctx } = await boot(root);
+    const section = (ctx.get('agentLoop') as any).promptSections.get('GUIDELINES_FS');
+    const text = section.text({ agent: undefined, tools: ['read', 'write', 'edit'] }) as string;
+    expect(text).toContain('<本 Agent>');
+    expect(text).not.toContain('undefined');
+  });
+
+  it('门控不变：缺 write → 空串', async () => {
+    expect(await sectionText({ agent: 'neko', tools: ['read'] })).toBe('');
+  });
+});
