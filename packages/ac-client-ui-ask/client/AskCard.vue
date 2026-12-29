@@ -5,13 +5,16 @@
 // 经 inject-card:view 席位（kind: durable-interaction）由 ac-client-ui-ask
 // 行注册；payload 缺席（旧会话）→ 全量回落通用 ContextInjectCard
 //（InjectCardHost 分流，本组件只在有 payload 时接手）。
-// 形态（方案 §2 #4）:
-//   卡头：help-circle/messages-square + 「向用户提问」/「用户已回答」/「提问未获响应」；
-//   meta = 状态词（等待中/已回答/未响应）+ 题数；
-//   体：Q 段（序号 + 灰底左条，选项缩进带 square 图标）+ A 段（check 图标前缀 + ok 底）；
-//   已回答态：作答经 interactionId 并回本卡，A 段置顶 + 默认展开。
-// 等待环用 kit BusyRing（自建环不豁免 reduced-motion）；◻/✓ 文本符号用 kit Icon；
-// 「多选」胶囊用 .ui-badge（InteractionBar 同徽章族）。
+// 形态（cr-2163）：
+//   卡头：help-circle + 恒定标题「向用户提问」——卡的身份是问题，状态不进标题；
+//   状态走 #meta 槽 kit 徽章（已回答 info / 等待中 dim / 未响应 warn），多题才画
+//   题数；等待中 label 行走 running 环（kit「执行中」语言）。
+//   体：题干 → 选项直落竖线体（左线归 CollapseBody，不嵌第二道、不设 ok 色块）。
+//   已回答态所选行 = role-selected 底 + check（OptionRow 选中态同配方——用户在
+//   dock 卡点的那行，时间线上同一张脸）、未选项弱化；自定义作答 / 跳过各补一行。
+//   已回答态默认展开：作答经 interactionId 并回本卡，所选答案直接可见；用户手动
+//   开合后不再被顶开（直播期 pending → answered 翻态亦如此）。
+// ◻/✓ 符号用 kit Icon；「多选」胶囊用 .ui-badge（InteractionBar 同徽章族）。
 // ============================================================
 import { computed, ref, watch } from 'vue';
 import { CardFrame, BusyRing, Icon } from '@agentchat/webui-kit';
@@ -26,8 +29,9 @@ const props = defineProps<{
 const outcome = computed(() => props.card.payload?.outcome ?? 'pending');
 const hasPayload = computed(() => !!props.card.payload?.questions?.length);
 const canExpand = computed(() => hasPayload.value || !!props.card.content);
-// 已回答态默认展开：作答并回本卡，所选答案直接可见，不藏在收起态后；
-// 用户手动开合后不再被顶开（直播期 pending → answered 翻态亦如此）
+const isAnswered = computed(() => outcome.value === 'answered');
+const isPending = computed(() => outcome.value === 'pending');
+// 已回答态默认展开：所选答案直接可见，不藏在收起态后
 const isExpanded = ref(outcome.value === 'answered');
 const userToggled = ref(false);
 watch(outcome, (o) => { if (o === 'answered' && !userToggled.value) isExpanded.value = true; });
@@ -35,47 +39,56 @@ function toggle(): void {
   userToggled.value = true;
   isExpanded.value = !isExpanded.value;
 }
-const statusText = computed(() => ({
-  pending: '等待中',
-  answered: '已回答',
-  timeout: '未响应',
-} as Record<string, string>)[outcome.value] ?? '');
-const title = computed(() => ({
-  pending: '向用户提问',
-  answered: '用户已回答',
-  timeout: '提问未获响应',
-} as Record<string, string>)[outcome.value] ?? '向用户提问');
-const icon = computed(() => (outcome.value === 'pending' ? 'help-circle' : 'messages-square'));
+
 const questions = computed(() => props.card.payload?.questions ?? []);
 const answers = computed(() => props.card.payload?.answers ?? []);
+
+/** 状态徽章 [kit 徽章色调, 文案]——文字 + 色调双通道 */
+const BADGE: Record<string, [string, string]> = {
+  pending: ['dim', '等待中'],
+  answered: ['info', '已回答'],
+  timeout: ['warn', '未响应'],
+};
+const badge = computed(() => (hasPayload.value ? BADGE[outcome.value] ?? null : null));
+
+/** 第 i 题的作答集合（单选归一为数组；未答 / 跳过 = 空集） */
+const pickedOf = (i: number): string[] => {
+  const a = answers.value[i];
+  if (a == null) return [];
+  return Array.isArray(a) ? a : [a];
+};
+const isSelected = (i: number, opt: string): boolean => isAnswered.value && pickedOf(i).includes(opt);
+/** 不在选项内的作答（自定义输入）——选项之后逐条补行 */
+const customOf = (i: number): string[] => pickedOf(i).filter((a) => !questions.value[i]?.options?.includes(a));
+const isSkipped = (i: number): boolean => isAnswered.value && pickedOf(i).length === 0;
 </script>
 
 <template>
   <CardFrame
     class="ask-card"
-    :title="title"
-    :icon="icon"
-    :meta="`${statusText} · ${questions.length} 题`"
+    title="向用户提问"
+    icon="help-circle"
+    :meta="hasPayload && questions.length > 1 ? `${questions.length} 题` : ''"
+    :running="isPending"
     :open="isExpanded"
     :can-expand="canExpand"
     @toggle="toggle"
   >
+    <template #meta>
+      <span v-if="badge" class="ui-badge" :class="badge[0]">{{ badge[1] }}</span>
+      <span v-if="degraded" class="ui-badge dim" title="会话内无 agent 轮可挂——独立占一行">独立上下文</span>
+    </template>
     <div v-if="hasPayload" class="ask-body">
-      <!-- A 段（已回答态置顶——答案是这张卡现在要说的事；多题带题序对位） -->
-      <div v-if="outcome === 'answered'" class="ask-sec ask-a">
-        <div v-for="(q, i) in questions" :key="i" class="ask-a-row"><span v-if="questions.length > 1" class="ask-a-idx">Q{{ i + 1 }}</span><Icon name="check" :size="12" class="ask-mark" /> {{ formatAskAnswer(answers[i]) }}</div>
-      </div>
-      <!-- Q 段（已回答态弱化为上下文） -->
-      <div class="ask-sec" :class="{ 'is-done': outcome === 'answered' }">
-        <div v-for="(q, i) in questions" :key="i" class="ask-q">
-          <div class="ask-q-head">Q{{ i + 1 }} {{ q.question }}<span v-if="q.multi" class="ui-badge dim ask-multi">多选</span></div>
-          <div v-if="q.options?.length" class="ask-opts">
-            <div v-for="(o, j) in q.options" :key="j" class="ask-opt"><Icon name="square" :size="12" class="ask-mark" /> {{ o }}</div>
-          </div>
+      <div v-for="(q, i) in questions" :key="i" class="ask-q" :class="{ 'is-done': isAnswered }">
+        <div class="ask-q-head"><span v-if="questions.length > 1" class="ask-q-idx">Q{{ i + 1 }}</span>{{ q.question }}<span v-if="q.multi" class="ui-badge dim ask-multi">多选</span></div>
+        <div v-if="q.options?.length || customOf(i).length || isSkipped(i)" class="ask-opts">
+          <div v-for="(o, j) in q.options ?? []" :key="j" class="ask-opt" :class="{ 'is-selected': isSelected(i, o) }"><Icon :name="isSelected(i, o) ? 'check' : 'square'" :size="12" class="ask-mark" />{{ o }}</div>
+          <div v-for="(a, j) in customOf(i)" :key="`c${j}`" class="ask-opt is-selected"><Icon name="check" :size="12" class="ask-mark" />{{ a }}</div>
+          <div v-if="isSkipped(i)" class="ask-opt is-skipped">{{ formatAskAnswer(null) }}</div>
         </div>
       </div>
-      <div v-if="outcome === 'timeout'" class="ask-sec ask-a is-timeout">未获响应</div>
-      <div v-else-if="outcome === 'pending'" class="ask-sec ask-a is-waiting"><BusyRing :size="12" />等待用户回答</div>
+      <div v-if="outcome === 'timeout'" class="ask-note is-timeout">未获响应</div>
+      <div v-else-if="isPending" class="ask-note"><BusyRing :size="12" />等待用户回答</div>
     </div>
     <!-- payload 缺席兜底：正文纯文本（旧会话） -->
     <pre v-else-if="card.content" class="ask-raw">{{ card.content }}</pre>
@@ -84,23 +97,25 @@ const answers = computed(() => props.card.payload?.answers ?? []);
 
 <style scoped>
 .ask-card { min-width: 0; width: 100%; }
-.ask-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ask-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ask-q { border-left: 2px solid var(--line-strong); padding: 2px 0 2px 10px; }
-.ask-q-head { font-size: var(--fs-sm); color: var(--text-1); font-weight: 500; }
-/* 已回答态：题目退为上下文（答案在上，弱化题面） */
-.ask-sec.is-done .ask-q-head { color: var(--text-2); font-weight: 400; }
-.ask-a-idx { font-size: var(--fs-2xs); color: var(--text-3); margin-right: 4px; }
+.ask-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* 题块直落竖线体；多题之间画线分隔 */
+.ask-q { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ask-q + .ask-q { padding-top: 8px; border-top: 1px solid var(--line); }
+.ask-q-head { font-size: var(--fs-sm); line-height: 1.5; color: var(--text-1); font-weight: 500; }
+/* 已回答态：题面退为上下文（所选行才是这张卡现在要说的事） */
+.ask-q.is-done .ask-q-head { color: var(--text-2); font-weight: 400; }
+.ask-q-idx { font-size: var(--fs-2xs); color: var(--text-3); margin-right: 4px; }
 /* 「多选」徽章形态归 kit .ui-badge（dim = 回执卡弱化档），此处只留题干内的位次 */
 .ask-multi { margin-left: 6px; vertical-align: 1px; }
-.ask-opts { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
-.ask-opt { font-size: var(--fs-2xs); color: var(--text-2); padding-left: 12px; }
-/* 行内图标（答案勾 / 选项空框）：按文字基线落位 */
-.ask-mark { vertical-align: -0.125em; }
-/* A 段：ok 色调底（badge.css 同 rgba 配方） */
-.ask-a { background: rgba(var(--ok-rgb), 0.08); border-radius: var(--r-sm); padding: 6px 10px; }
-.ask-a-row { font-size: var(--fs-sm); color: var(--text-1); }
-.ask-a.is-timeout { color: var(--warn); }
-.ask-a.is-waiting { color: var(--text-3); flex-direction: row; align-items: center; gap: 8px; }
+/* 选项行：缩进 8px 挂在题干下；行内图标随行色 */
+.ask-opts { display: flex; flex-direction: column; gap: 2px; }
+.ask-opt { display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); line-height: 1.5; color: var(--text-2); }
+.ask-mark { flex-shrink: 0; }
+/* 已回答态：未选项弱化；所选行 = role-selected 底（kit OptionRow 选中态同配方） */
+.ask-q.is-done .ask-opt { color: var(--text-3); }
+.ask-q.is-done .ask-opt.is-selected { background: var(--role-selected-bg); color: var(--role-selected-text); }
+/* 状态注记行：等待（环 + 弱化）/ 未响应（warn 墨色） */
+.ask-note { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-3); }
+.ask-note.is-timeout { color: var(--warn); }
 .ask-raw { margin: 0; font-size: var(--fs-sm); line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); color: var(--text-2); }
 </style>
