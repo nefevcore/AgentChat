@@ -233,7 +233,10 @@ export async function launchBrowser(options: LaunchOptions): Promise<LaunchedBro
     // 起始页 about:blank：Edge 无 URL 起动开 edge://newtab 并重定向到 ntp.msn.cn 拉
     // 信息流——起始页不是工作页（ac-browser boot 末把它转为预备页）
     'about:blank',
-    ...(options.headless === false ? [] : ['--headless=new']),
+    // 有界面（cr-2209 2026-12-30）：禁遮挡后台化——Windows 原生遮挡计算在窗口被遮挡 /
+    // 工作站锁屏时把页面标 hidden，渲染器不再接收窗口尺寸变更（innerWidth 停滞 →
+    // 「有界面视口跟随窗口」失效）。headful 契约是页面跟随窗口几何，不该受遮挡影响
+    ...(options.headless === false ? ['--disable-backgrounding-occluded-windows'] : ['--headless=new']),
     ...(options.extraArgs ?? []),
   ];
   const child = spawn(exe, args, { stdio: 'ignore', windowsHide: true });
