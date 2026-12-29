@@ -148,16 +148,22 @@ function liteRow(r: ViewRow): ViewRow {
 // —— steps 摘要档（懒加载收起态载荷） ——
 
 /**
- * 步摘要投影：链栏收起时前端只消费小字段——步数/用时/速率（runMs /
- * apiMs / usage）、思考预览（前 80 字）、工具卡标题与错误文案（name /
- * args 摘要 / 信封 ok+error）。全文 output / 长参数是展开态才渲染的大头
- * （单 run tool result 可达 1.5MB），从历史载荷剥离；展开链栏时按 run 经
- * session/steps 拉全量换身。
+ * 步摘要投影：从历史载荷剥离的只有展开态才渲染的大头——全文 output / 长参数
+ * （单 run tool result 可达 1.5MB）；主展示面（终稿 / 口述 / 思考全文）与
+ * 小字段（步数/用时/速率 runMs / apiMs / usage、工具卡标题与错误文案 name /
+ * args 摘要 / 信封 ok+error）全量随行。展开链栏时按 run 经 session/steps 拉
+ * 全量换身。
  * 判据：摘要态**不得**让任何卡进入半损态。
  *   · **末步 content 不截**——末步正文即终稿（前端 toHistoryMessages 对带
  *     steps 的行按步展开、不读行级 content；buildTurns 的 final 取末步正文），
  *     截它等于把用户看到的终稿腰斩成前 600 字。终稿是收起态的主展示面，
  *     不属于「展开态才渲染的大头」。
+ *   · **非末步 content（口述）不截**（cr-2184）——口述归属思考过程（随链栏
+ *     折叠），用户展开链栏要看到完整信息；此前截 600 字靠 session/steps 懒
+ *     加载换身补全，换身链任一环失败用户就读到半句且无任何提示（cr-2186
+ *     实锤：触发链从未成立——步 assistant 缺 runId / stepsLazy，换身从未
+ *     发出）。口述体积是信息本身的体积（与 reasoning 同
+ *     判据），性能归渲染面，不靠丢信息换。
  *   · **reasoning 不截**——思考卡的主展示面就是 reasoning 正文（展开态全文
  *     渲染），剥成 200 字预览 = 卡半损；且「已展开」入口多不经用户点击
  *     （流式轮默认展开、停靠位展开重挂载、展开态下收束重拉把直播行换成
@@ -178,7 +184,6 @@ function liteRow(r: ViewRow): ViewRow {
  * 换掉它 = 卡永远转圈（「程序执行中…」）。summary.trace 不渲染，摘要态剔除。
  */
 export const STEP_SUMMARY = {
-  contentChars: 600,
   fieldChars: 1024,
 } as const;
 
@@ -210,13 +215,10 @@ export interface StepSummaryMarker {
   bytes: number;
 }
 
-export function summarizeStep(s: ProjectedStep, isLast = false): ProjectedStep {
+export function summarizeStep(s: ProjectedStep): ProjectedStep {
   let out: ProjectedStep = s;
-  // reasoning 不截——思考卡主展示面（见上方设计注释）
-  // 末步正文 = 终稿，收起态主展示面——不截（见上方设计注释）
-  if (!isLast && s.content.length > STEP_SUMMARY.contentChars) {
-    out = { ...out, content: s.content.slice(0, STEP_SUMMARY.contentChars) };
-  }
+  // content / reasoning 不截——末步正文 = 终稿、非末步正文 = 口述（展开链栏要看全）、
+  // reasoning = 思考卡正文，都是主展示面（见上方设计注释）
   if (s.toolCalls !== undefined) {
     out = {
       ...out,
@@ -267,12 +269,11 @@ export function summarizeStep(s: ProjectedStep, isLast = false): ProjectedStep {
 function summaryRow(r: ViewRow): ViewRow {
   if (!Array.isArray(r.steps)) return r;
   const steps = r.steps as ProjectedStep[];
-  const last = steps.length - 1;
   // 行级 content 剥离——带 steps 的终稿行里它与末步 content 是同一份
   // 全文（前端对带 steps 的行按步展开、不读行级 content），summary 档
   // 每次重拉却序列化两遍（125KB 响应里各占 ~58KB）。
   // 末步全文保留（终稿主展示面），行级置空串。全量/lite 档不动（消费方契约）。
-  return { ...r, content: '', steps: steps.map((s, i) => summarizeStep(s, i === last)), stepsSummary: true };
+  return { ...r, content: '', steps: steps.map((s) => summarizeStep(s)), stepsSummary: true };
 }
 
 /** 通道通信账旧形入站行的正文前缀（message 落形：「[入] 昵称: 正文」） */

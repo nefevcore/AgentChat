@@ -64,7 +64,7 @@ describe('foldSessionCached：指纹命中复用、文件变化失效', () => {
 });
 describe('steps 摘要档 + runStepsOf 懒加载', () => {
   const LONG = 'x'.repeat(10 * 1024);
-  it('summarizeStep：content/args 截断、reasoning 全文保留，result 信封保 ok/error、output 换占位', () => {
+  it('summarizeStep：content/reasoning 全文保留（主展示面不截）、args 截断，result 信封保 ok/error、output 换占位', () => {
     const s = summarizeStep({
       content: 'c'.repeat(2000), reasoning: 'r'.repeat(2000), stepId: 'run-1:0', reasoningMs: 1234,
       toolCalls: [
@@ -73,7 +73,7 @@ describe('steps 摘要档 + runStepsOf 懒加载', () => {
         { id: 'c', name: 'tiny', arguments: '{}', result: { ok: true, output: 'small' } },
       ],
     });
-    expect(s.content).toHaveLength(STEP_SUMMARY.contentChars);
+    expect(s.content).toBe('c'.repeat(2000)); // 口述正文不截（cr-2184：展开链栏要看全）
     expect(s.reasoning).toBe('r'.repeat(2000)); // 思考卡主展示面不截
     expect(s.stepId).toBe('run-1:0'); // 小字段全留
     expect(s.reasoningMs).toBe(1234);
@@ -84,19 +84,19 @@ describe('steps 摘要档 + runStepsOf 懒加载', () => {
     expect(b!.result).toEqual({ ok: false, error: '炸了' }); // 错误信封小 → 原样
     expect(c!.result).toEqual({ ok: true, output: 'small' }); // 小结果不动
   });
-  it('末步（isLast）content 不截——终稿全量；args 照摘要、reasoning 全文', () => {
+  it('末步 content 不截——终稿全量；args 照摘要、reasoning 全文', () => {
     const s = summarizeStep({
       content: '终稿'.repeat(1000), reasoning: 'r'.repeat(2000),
       toolCalls: [{ id: 'a', name: 'read', arguments: JSON.stringify({ p: LONG }), result: { ok: true, output: { text: LONG } } }],
-    }, true);
+    });
     expect(s.content).toHaveLength(2000); // 全量
     expect(s.reasoning).toBe('r'.repeat(2000)); // reasoning 不截
     expect((JSON.parse(s.toolCalls![0]!.arguments) as { p: string }).p).toHaveLength(STEP_SUMMARY.fieldChars); // 照裁
     expect(s.toolCalls![0]!.result).toEqual({ ok: true, output: { truncated: true, bytes: expect.any(Number) } });
   });
-  it('summary 投影的带 steps 行——末步 content = 终稿全量、行级 content 剥离；非末步照截', async () => {
+  it('summary 投影的带 steps 行——末步 content = 终稿全量、行级 content 剥离；非末步口述亦全量（cr-2184）', async () => {
     const conv = 'sum-final';
-    const FINAL = '终'.repeat(2000); // > contentChars
+    const FINAL = '终'.repeat(2000); // 长终稿（此前 > contentChars）
     const w = new LedgerWriter(sessionDir(ROOT, 'alpha', conv), { participants: ['alpha', 'user'], kind: 'user' });
     await w.deliver({ role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', uuid: conv, timestamp: Date.parse('2026-12-01T10:00:00.000Z') });
     // 两步：步 0 带长口述 + 工具调用；步 1 = 末步 = 终稿正文
@@ -109,7 +109,7 @@ describe('steps 摘要档 + runStepsOf 懒加载', () => {
     await w.settle({ role: 'agent', content: FINAL, agent_id: 'alpha', requestId: 'a1', uuid: conv, run: 'run-1' }, 'run-1', 'completed');
     const sum = assembleSessionView(ROOT, conv, { steps: 'summary' }).find((r) => r.run === 'run-1' && Array.isArray(r.steps))!;
     expect(sum.stepsSummary).toBe(true);
-    expect(sum.steps![0]!.content).toHaveLength(STEP_SUMMARY.contentChars); // 非末步照截
+    expect(sum.steps![0]!.content).toBe('中途'.repeat(500)); // 非末步口述全量（cr-2184：展开态信息完整，不截）
     expect(sum.steps!.at(-1)!.content).toBe(FINAL); // 末步 = 终稿全量（前端按步展开后 final 取末步 = 完整终稿）
     expect(sum.content).toBe(''); // 行级与末步同一份全文，summary 档剥离（前端对带 steps 行不读行级）
   });
