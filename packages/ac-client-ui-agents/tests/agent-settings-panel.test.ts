@@ -529,7 +529,8 @@ describe('表单列（AgentPane）', () => {
     await tick();
     expect(contents.at(-1)).toBe('# 人格设定\n改过的内容');
     document.body.querySelector<HTMLButtonElement>('.ui-modal-close')!.click();
-    await settle(); // 关闭走 Transition 离场——等 DOM 真正移除
+    // 关闭走 Transition 离场——等 DOM 真正移除（轮询至多 1s：固定 30ms 在全量满载下会假红）
+    for (let i = 0; i < 100 && document.body.querySelector('.ui-modal') !== null; i++) await settle(1);
     expect(document.body.querySelector('.ui-modal')).toBeNull();
   });
 
