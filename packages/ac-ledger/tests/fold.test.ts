@@ -477,12 +477,12 @@ describe('context 行全量时间线准入', () => {
 });
 
 describe('渲染契约切片 A', () => {
-  it('bytes 投影派生:注入卡归口行与尾段直落行带 bytes = content.length', () => {
+  it('bytes 投影派生:注入卡归口行与尾段直落行带 bytes = UTF-8 字节数（cr-2189——与直播帧同口径，非码元数）', () => {
     seedV1();
     const view = foldViewRecords(foldSession(ROOT, UUID), ROOT, UUID);
-    // 注入卡归口行(run 键归口)
+    // 注入卡归口行(run 键归口)——三个 CJK 字符 = 9 字节（content.length 会给 3）
     const card = view.find((r) => r.role === 'context' && r.content === '插一句');
-    expect(card?.bytes).toBe('插一句'.length);
+    expect(card?.bytes).toBe(9);
   });
 });
 
@@ -543,7 +543,7 @@ describe('run 归口注入卡残留回落（run 有 end 无终稿行时卡不得
     const card = view.find((r) => r.message_id === 'ctx-dead');
     expect(card).toBeDefined();
     expect(card).toMatchObject({ role: 'context', source: 'memory-delta', label: '记忆注入', agent_id: AGENT });
-    expect(card?.bytes).toBe('（记忆时间线 delta）'.length);
+    expect(card?.bytes).toBe(27); // UTF-8 字节数（cr-2189）：码元数 13、字节 27
   });
 });
 
@@ -745,7 +745,7 @@ describe('resume 生命周期行（渲染契约切片 C）', () => {
     expect(llm.some((m) => m.content.includes('已原地续跑'))).toBe(false); // none——从未进入过模型
     const view = foldViewRecords(fold, ROOT, 'conv-resume');
     const row = view.find((r) => r.source === 'resume');
-    expect(row?.bytes).toBe('上一轮被中断，已原地续跑'.length); // 视图在场(label/bytes 数据面)——刷新可恢复
+    expect(row?.bytes).toBe(36); // UTF-8 字节数（cr-2189，码元数 12）；视图在场(label/bytes 数据面)——刷新可恢复
   });
 });
 

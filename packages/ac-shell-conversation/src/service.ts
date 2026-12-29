@@ -701,7 +701,7 @@ export class ConversationService extends Service {
         // label 缺席取首行（直播卡标题；全文由延迟重拉的权威行 contextContent
         // 承载——瘦身纪律：正文不随帧广播）
         this.ctx.emit('session/context-injected', uuid, this.agentId, {
-          source: row.injectSource ?? 'event', origin: env.origin, delivery: row.delivery, injectionId: env.requestId, bytes: text.length,
+          source: row.injectSource ?? 'event', origin: env.origin, delivery: row.delivery, injectionId: env.requestId, bytes: Buffer.byteLength(text), // UTF-8 字节数（cr-2189）
           content: text, // 正文随事件（cr-2188）：壳侧帧构造按阈值决定是否随帧
           label: row.label ?? (text.split('\n')[0] ?? '').trim(),
           ...(row.payload !== undefined ? { payload: row.payload } : {}),
@@ -2308,7 +2308,7 @@ export class ConversationService extends Service {
       injectionId,
       ...(run !== '' ? { run } : {}),
       ...(extra.label !== undefined ? { label: extra.label } : {}),
-      bytes: content.length,
+      bytes: Buffer.byteLength(content), // UTF-8 字节数（cr-2189）
       content,
       ...(extra.payload !== undefined ? { payload: extra.payload } : {}),
     });

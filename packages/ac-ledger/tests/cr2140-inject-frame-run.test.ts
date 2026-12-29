@@ -41,6 +41,7 @@ describe('消费点直播帧 run 键（cr-2140）', () => {
       expect(frames[0]).toMatchObject({ agent: 'a1', run: 'run-send-1', source: 'datetime', label: '时间信息', injectionId: 'inj-dt-1' });
       expect(frames[0]!.origin).toBeUndefined(); // 非事件信封——source 不改写为 event
       expect(frames[0]!.content).toBe('[当前时间] 2026-12-28 周一 23:03'); // 正文随事件（cr-2188），壳侧帧构造按阈值裁
+      expect(frames[0]!.bytes).toBe(38); // UTF-8 字节数（cr-2189）：该正文码元数 26、字节 38
     } finally { await h.stop(); }
   });
 });

@@ -743,8 +743,8 @@ describe('conversation 服务面（信封 → 全量 loop → settle）', () => 
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const { ctx, fibers, conv } = await bootTree('alpha', undefined, gate);
-    const injections: Array<{ source?: string; label?: string; injectionId?: string; content?: string }> = [];
-    ctx.on('session/context-injected', (_cid: string, _agent: string | undefined, meta: { source?: string; label?: string; injectionId?: string; content?: string } | undefined) => {
+    const injections: Array<{ source?: string; label?: string; injectionId?: string; content?: string; bytes?: number }> = [];
+    ctx.on('session/context-injected', (_cid: string, _agent: string | undefined, meta: { source?: string; label?: string; injectionId?: string; content?: string; bytes?: number } | undefined) => {
       if (meta !== undefined) injections.push(meta);
     });
     try {
@@ -758,6 +758,7 @@ describe('conversation 服务面（信封 → 全量 loop → settle）', () => 
       expect(ev).toMatchObject({ source: 'durable-interaction', label: '已收到用户回答' });
       expect(ev.injectionId).toMatch(/^inj-/);
       expect(ev.content).toBe('[系统通知] 你此前发起的提问已收到用户回答：…'); // 正文随事件（cr-2188）
+      expect(ev.bytes).toBe(66); // UTF-8 字节数（cr-2189）：码元数 24、字节 66
       release();
       await first;
       // 落盘：收束物化后注入行 message_id = 直播帧 injectionId（同锚）+

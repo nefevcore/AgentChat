@@ -806,7 +806,7 @@ export class ArchiveShellService extends Service {
         label: '归档整理请求',
         injectionId: requestId,
         run: runId,
-        bytes: prompt.length,
+        bytes: Buffer.byteLength(prompt), // UTF-8 字节数（cr-2189）
         content: prompt, // 正文随事件（cr-2188）：壳侧帧构造按阈值决定是否随帧
       });
     }

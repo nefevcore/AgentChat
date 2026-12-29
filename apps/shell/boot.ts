@@ -617,19 +617,21 @@ export type ControlFrame =
   /** 持有者探针：无副作用只读——bootId/pid 身份回显，锁接管裁决用；detail = 监控面板附加运行指标 */
   | { ctrl: 'probe'; detail?: boolean };
 
-/** 小体积正文随帧阈值（cr-2188 2026-12-29）：content.length ≤ 本值即随帧，
+/** 小体积正文随帧阈值（cr-2188 2026-12-29）：正文 UTF-8 字节数 ≤ 本值即随帧，
  *  前端直播卡到帧即可展开、不等 500ms 去抖 + 全量首屏重拉（取 26 字符的
- *  时间信息 / 1.2K 的归档请求一类机制材料；技能正文等大体积仍走瘦身纪律
- *  ——落账后重拉同锚吸收）。口径与 bytes 同（content.length，非 UTF-8 字节
- *  数）。发射点不裁——事件是进程内扇出，正文只是引用；阈值在此单点裁。 */
-export const INJECT_INLINE_MAX_LEN = 2048;
+ *  时间信息 / 技能目录 / 执行者清单 / 1.2K 的归档请求一类机制材料；技能正文等
+ *  大体积仍走瘦身纪律——落账后重拉同锚吸收）。口径与 bytes 同：UTF-8 字节数
+ *  （cr-2189 正名——此前 content.length 对中文低估约 3 倍，阈值随口径重标定
+ *  2048 码元 → 4096 字节，覆盖面不变）。发射点不裁——事件是进程内扇出，正文
+ *  只是引用；阈值在此单点裁。 */
+export const INJECT_INLINE_MAX_BYTES = 4096;
 
 /** 上下文注入事件 → 直播帧（字段清单单源——纯函数，可单测）。
  *  meta 的展示数据面逐键随帧：label / origin / delivery / injectionId / run /
  *  payload / bytes / content——前端据此判注入卡 kind、作答行（interactionId +
  *  outcome）并回原提问卡；bytes 驱动载入态（cr-2164 2026-12-29：此前两跳
  *  白名单都漏 bytes，直播卡无「载入中」提示、看似已就位却点不开）；content
- *  按 INJECT_INLINE_MAX_LEN 放行（cr-2188）。会话键空或 meta 缺席 = 无帧
+ *  按 INJECT_INLINE_MAX_BYTES 放行（cr-2188 / 2189）。会话键空或 meta 缺席 = 无帧
  *  （null）。 */
 export function contextInjectedFrameOf(
   conversationId: string,
@@ -655,7 +657,7 @@ export function contextInjectedFrameOf(
     ...(typeof meta.bytes === 'number' ? { bytes: meta.bytes } : {}),
     // 小体积正文随帧（cr-2188）：≤ 阈值放行，直播卡到帧即可展开；超阈值不带
     //（前端据 bytes 回落载入态，等重拉同锚吸收）
-    ...(typeof meta.content === 'string' && meta.content.length <= INJECT_INLINE_MAX_LEN ? { content: meta.content } : {}),
+    ...(typeof meta.content === 'string' && Buffer.byteLength(meta.content) <= INJECT_INLINE_MAX_BYTES ? { content: meta.content } : {}),
     meta: { agent: agent ?? selfAgentId, conversationId },
   };
 }

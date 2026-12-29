@@ -433,7 +433,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       ...(c.payload !== undefined ? { payload: c.payload } : {}),
       // 附件随注入卡透传（read_image 图片注入——前端注入卡直接渲染图片）
       ...(c.attachments !== undefined ? { attachments: c.attachments } : {}),
-      bytes: c.content.length, // bytes 投影派生（与直播帧 content.length 定义恒等）——前端兜底链 parity 前提
+      bytes: Buffer.byteLength(c.content), // bytes 投影派生：UTF-8 字节数（cr-2189，与直播帧同口径——前端兜底链 parity 前提）
       source: c.injectSource ?? (c.source !== 'event' && c.source !== 'inject' ? c.source : 'inject'),
       message_id: c.messageId,
       timestamp: c.timestamp,
@@ -452,7 +452,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         ...(ev.label !== undefined ? { label: ev.label } : {}),
         ...(ev.payload !== undefined ? { payload: ev.payload } : {}),
         ...(ev.attachments !== undefined ? { attachments: ev.attachments } : {}),
-        bytes: ev.content.length, // bytes 投影派生
+        bytes: Buffer.byteLength(ev.content), // bytes 投影派生（UTF-8 字节数，cr-2189）
         source: ev.injectSource ?? 'inject',
         // 事件成因词透传（刷新路径事件行判定 + 卡图标，与直播帧同形）
         ...(ev.origin !== undefined ? { origin: ev.origin } : {}),
@@ -607,7 +607,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       // 直落行的 agent_id='user' 是落账恒值不承载归属语义（前端若当真实
       // 归属参与挂轮判定会串台）。落盘不动，读侧归一。
       ...(c.domain === 'user' ? {} : { agent_id: c.agentId }),
-      bytes: c.content.length, // bytes 投影派生
+      bytes: Buffer.byteLength(c.content), // bytes 投影派生（UTF-8 字节数，cr-2189）
       ...(c.seq !== undefined ? { seq: c.seq } : {}),
       ...(c.deliveredAt !== undefined ? { deliveredAt: c.deliveredAt } : {}),
     });

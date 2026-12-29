@@ -48,7 +48,7 @@ export interface PSessionRecord {
   seq?: number;
   /** 送达时刻（epoch ms；投影排序键——排队信的发送时刻早于落账时刻） */
   deliveredAt?: number;
-  /** 注入体字节数（foldViewRecords 投影派生 content.length——与直播帧 bytes 定义恒等；存量行/发言行缺席） */
+  /** 注入体 UTF-8 字节数（foldViewRecords 投影派生 Buffer.byteLength——与直播帧 bytes 定义恒等；存量行/发言行缺席） */
   bytes?: number;
   /** 注入结构化载荷（context 注入行专用——问答卡的 Q/A 数据面；
    *  旧行缺席 → UI 回落纯文本正文） */
