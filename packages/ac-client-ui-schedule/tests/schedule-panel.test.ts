@@ -10,7 +10,8 @@
 //   · 门禁效果行只画有效果的徽章（全无 = 一枚 dim 说明）；
 //   · 本月事项清单 = 与所示月相交的事件（行文本 + 状态徽章 + 副行属性），行可点
 //     下钻到事项起始日；
-//   · 下钻：点日格 → 日视图（日标题 / 黄历副行 / 全天段 / 时间轴块按时间落位 /
+//   · 只有有事项的格是按钮（可下钻），空格是静态 div（点击不导航）；
+//   · 下钻：点有事项的日格 → 日视图（日标题 / 黄历副行 / 全天段 / 时间轴块按时间落位 /
 //     当日事项）；‹ › 切前后日；返回月视图落在该日所在月；日视图「今天」跳今天；
 //   · 月份导航 ‹ › / 今天。
 // ============================================================
@@ -120,6 +121,14 @@ describe('SchedulePanel（月历）', () => {
     expect(day5.getAttribute('title')).toContain('a 摘要');
     expect(dots(cellOf(root, keyOf(7)))).toHaveLength(1);
     expect(dots(cellOf(root, keyOf(8)))).toHaveLength(0);
+    // 只有有事项的格是按钮（5/6/7/15/20 = 5 枚）；空格是静态 div（无 hover / 不可聚焦），点击不下钻
+    expect(root.querySelectorAll('button.sch-cell-btn')).toHaveLength(5);
+    expect(root.querySelectorAll('.sch-cell-btn.is-static')).toHaveLength(37);
+    const empty = cellOf(root, keyOf(8)).querySelector<HTMLElement>('.sch-cell-btn')!;
+    expect(empty.tagName).toBe('DIV');
+    empty.click();
+    await tick();
+    expect(root.querySelector('.sch-grid')).not.toBeNull();
     expect(day5.textContent).not.toContain('在呼市');
     const day15 = cellOf(root, keyOf(NOW_DAY));
     expect(dots(day15)[0]!.classList.contains('is-ongoing')).toBe(true);
@@ -267,7 +276,7 @@ describe('SchedulePanel（日视图下钻）', () => {
     expect(monthLabel(root)).toBe(monthName(Y, M));
   });
 
-  it('点补位日（相邻月）下钻再返回 → 月视图落到该日所在月；今天（日视图）跳到今天', async () => {
+  it('补位日（相邻月）有事项才可下钻，返回 → 月视图落到该日所在月；日视图「今天」跳到今天并画此刻线', async () => {
     stub.result = { available: true, view: viewOf() };
     const root = mount(installRpc());
     await settle();
@@ -275,20 +284,27 @@ describe('SchedulePanel（日视图下钻）', () => {
     if (out !== null) {
       const key = out.getAttribute('title')!.slice(0, 10);
       const y = Number(key.slice(0, 4)), m = Number(key.slice(5, 7)) - 1, d = Number(key.slice(8, 10));
-      out.querySelector<HTMLButtonElement>('.sch-cell-btn')!.click();
+      // 补位日原本无事项 = 静态；给它加一条再刷新 → 变按钮可下钻
+      expect(cellOf(root, key).querySelector('.sch-cell-btn')!.tagName).toBe('DIV');
+      const v = viewOf();
+      v.events.push(item('out', new Date(y, m, d).getTime(), new Date(y, m, d + 1).getTime() - 1, { note: '邻月事' }));
+      stub.result = { available: true, view: v };
+      buttonNamed(root, '刷新').click();
+      await settle();
+      cellOf(root, key).querySelector<HTMLButtonElement>('.sch-cell-btn')!.click();
       await tick();
       expect(dayTitle(root)).toBe((m + 1) + '月' + d + '日' + WD[new Date(y, m, d).getDay()]);
       buttonNamed(root, '返回月视图').click();
       await tick();
       expect(monthLabel(root)).toBe(monthName(y, m));
+      buttonText(root, '今天').click();
+      await tick();
+      expect(monthLabel(root)).toBe(monthName(Y, M));
     }
-    // 今天：先离开当月再回来（月视图），再从日视图跳今天
-    buttonNamed(root, '下个月').click();
+    // 从有事项的日进日视图，走开一天再按「今天」→ 回到今天并画此刻线
+    cellOf(root, keyOf(5)).querySelector<HTMLButtonElement>('.sch-cell-btn')!.click();
     await tick();
-    buttonText(root, '今天').click();
-    await tick();
-    expect(monthLabel(root)).toBe(monthName(Y, M));
-    cellOf(root, dayKeyOf(now0.getTime())).querySelector<HTMLButtonElement>('.sch-cell-btn')!.click();
+    buttonNamed(root, '前一天').click();
     await tick();
     buttonNamed(root, '前一天').click();
     await tick();

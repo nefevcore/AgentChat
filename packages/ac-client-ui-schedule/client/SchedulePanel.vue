@@ -11,7 +11,7 @@
 //   · 月历格：周一起始 6×7；格内 = 日号 + 黄历短标签（节日 > 节气 > 初一月名 >
 //     农历日名，lunar.ts）+ 事项标识点（人不可达 = 琥珀状态档、进行中 = ok 状态档、
 //     其余主色；超 3 枚折 +N）——格宽有限不画事项文本，全文在 title / 清单 / 日视图；
-//     点格下钻日视图；
+//     有事项的格是按钮（点格下钻），空格是静态 div（在月历上随意点不触发导航）；
 //   · 日视图：副行（月 · 干支生肖 · 农历 · 今日节日 / 节气）+ 全天段 + 24 小时
 //     时间轴（窗按当日交集裁剪落位、重叠分泳道；今天画此刻线）+ 当日事项清单；
 //   · 清单：kit .ui-row（事项文本 + 状态徽章；副行 = 窗 + 属性）；月清单行点击 =
@@ -130,6 +130,9 @@ function shift(delta: number): void {
   cursor.value = shiftMonth(cursor.value.year, cursor.value.month, delta);
 }
 
+/** 有事项的格才可下钻（空格静态） */
+const hasEvents = (c: DayCell): boolean => (byDay.value.get(c.key) ?? []).length > 0;
+
 /** 格提示：日键 · 农历（节日 / 节气）· 事项摘要（格内不画文本，全文在此） */
 function cellTitle(c: DayCell): string {
   const a = c.almanac;
@@ -234,7 +237,14 @@ defineExpose({ reload });
               role="gridcell"
               :title="cellTitle(c)"
             >
-              <button type="button" class="sch-cell-btn" :aria-label="cellTitle(c)" @click="openDay(c.startMs)">
+              <!-- 只有有事项的格是按钮（可下钻）；空格是静态 div——在月历上随意点不触发导航 -->
+              <component
+                :is="hasEvents(c) ? 'button' : 'div'"
+                class="sch-cell-btn"
+                :class="{ 'is-static': !hasEvents(c) }"
+                v-bind="hasEvents(c) ? { type: 'button', 'aria-label': cellTitle(c) } : {}"
+                v-on="hasEvents(c) ? { click: () => openDay(c.startMs) } : {}"
+              >
                 <span class="sch-cell-top">
                   <span class="sch-day">{{ c.day }}</span>
                   <span class="sch-dots">
@@ -243,7 +253,7 @@ defineExpose({ reload });
                   </span>
                 </span>
                 <span v-if="c.almanac !== null" class="sch-lunar" :class="'is-' + c.almanac.kind">{{ c.almanac.label }}</span>
-              </button>
+              </component>
             </div>
           </div>
           <div class="sch-section-title">
@@ -330,7 +340,7 @@ defineExpose({ reload });
 }
 /* 门禁效果行：徽章族单源（kit .ui-badge ok/warn/dim） */
 .sch-gates { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0 6px; }
-/* 月历格：7 列等宽；格 = 下钻按钮：顶行日号 + 事项标识点，次行黄历标签 */
+/* 月历格：7 列等宽；有事项的格 = 下钻按钮（顶行日号 + 标识点，次行黄历标签），空格静态 */
 .sch-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .sch-wd { text-align: center; font-size: var(--fs-2xs); color: var(--text-3); padding: 2px 0; user-select: none; }
 .sch-cell { position: relative; border-radius: var(--r-sm); overflow: hidden; }
@@ -340,7 +350,8 @@ defineExpose({ reload });
   display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 50px; padding: 5px 5px 6px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.sch-cell-btn:hover { background: var(--bg-hover); }
+.sch-cell-btn:not(.is-static):hover { background: var(--bg-hover); }
+.sch-cell-btn.is-static { cursor: default; }
 /* 顶行 = 日号（左）+ 标识点（右）；次行 = 黄历标签（独占整行宽——三字节节日名也放得下） */
 .sch-cell-top { display: flex; align-items: center; justify-content: space-between; gap: 3px; min-width: 0; min-height: 14px; }
 .sch-day { flex-shrink: 0; font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
