@@ -168,7 +168,7 @@ export function apply(ctx: Context, options: ShellToolsRowOptions = {}) {
       const hasBash = names.has('bash');
       if (!hasPwsh && !hasBash) return '';
       const host = shellTool === 'pwsh'
-        ? "[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）自动翻译为等价写法（translated_command 为实际命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。pwsh 只做文件工具办不到的事（组合命令、进程、环境）。路径分隔符 \\ 或 / 均可。cd / Set-Location 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。"
+        ? "[宿主环境] 命令实际由 PowerShell 执行；简单 Unix 命令（ls/cat/grep/head/tail 等）自动翻译为等价写法（translated_command 为实际命令），复杂或不确定的命令直接写 PowerShell 原生语法（Get-ChildItem / Select-String / Get-Content 等）。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。pwsh 只做文件工具办不到的事（组合命令、进程、环境）。cd / Set-Location 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。"
         : "[宿主环境] 命令由 bash 执行。结果分轨：output 为两流时序合流，stdout / stderr 为分轨视图（空流为空串）。bash 只做文件工具办不到的事（组合命令、进程、环境）。cd 跨调用保持为后续缺省目录（结果 cwd），换目录再 cd 或传 workdir。清理进程勿终止宿主进程——即 AgentChat 后端本身（同为 node 进程，按名杀 node/pnpm 会连带终止它）。";
       return host + " 命令执行：非零退出码先读输出定位原因，修正后再继续（原样重跑大概率再次失败）；被中断的命令按已终止处理，不代表命令有错。输出超限中段截断、完整体自动落盘（结果带 output_file）——用 read 分页或 grep 定位，不必重跑。枚举/检索文件优先 glob/grep——shell 里递归整棵目录（Get-ChildItem -Recurse / find .）会爬 node_modules，CPU 满载且久无输出。";
     },

@@ -348,7 +348,7 @@ export function makeTimerFaceRow(): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_TIMER',
-          text: "主动安排：值得跟进或提醒的事项主动用 timer(action=\"set\") 安排，不必等用户指令。定时器是哑触发层：when 触发词汇（once/daily/weekly/every/source）声明何时叫醒，gates 时间门（工作日/时段/日程在场·差旅静默）限窗口，until 限次数——唤醒信只是「时间到」，要不要做、做什么由你 run 内判定。外部状态变化（如新消息）用 source 触发器（需对应 source 行 + 读授权）；test 预览触发点，list 查健康度；暂时停用用 update(entry_id, enabled:false)（保留可恢复），cancel 是删除归档别误用。",
+          text: "主动安排：值得跟进或提醒的事项主动用 timer(action=\"set\") 安排，不必等用户指令。定时器是哑触发层：when 声明何时叫醒、gates 时间门限窗口、until 限次数——唤醒信只是「时间到」，要不要做、做什么由你 run 内判定。外部状态变化（如新消息）用 source 触发器；触发词汇与各 action 语义见 timer 工具描述。",
           promise: true,
           gate: { toolsAny: ['timer'] },
         }],

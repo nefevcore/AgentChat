@@ -234,7 +234,7 @@ export function makeScheduleFaceRow(): Plugin {
         }],
         sections: [{
           name: 'GUIDELINES_SCHEDULE',
-          text: "用户提到行程 / 出差 / 休假 / 不在 / 外出等时间计划时，主动用 schedule(action=\"declare\") 落成日程——它是全体 Agent 的门禁与归因参照：expectOnline（机器会不会开）决定 timer 的 busy 门与断档归因，expectReachable（人能不能看）决定通知降噪；属性拿不准就 ask_questions 补问，别猜。行程取消 / 变更 → clear（id 或 \"latest\"）后重新 declare；status 回读核对。declare/clear 需用户审批（知情确认）。timer 门禁联动：差旅静默 = timer gates [{kind:\"busy\"}]（窗内不投、其余照投，可配 missed:\"catchup-all\" 期外补齐）；仅在场窗口投 = [{kind:\"available\"}]。",
+          text: "用户提到行程 / 出差 / 休假 / 不在 / 外出等时间计划时，主动用 schedule(action=\"declare\") 落成日程——它是全体 Agent 的门禁与归因参照：expectOnline（机器会不会开）决定 timer 的 busy 门与断档归因，expectReachable（人能不能看）决定通知降噪；属性拿不准就 ask_questions 补问，别猜。行程取消 / 变更 → clear（id 或 \"latest\"）后重新 declare（参数与审批见 schedule 工具描述）。timer 门禁联动：差旅静默 = timer gates [{kind:\"busy\"}]（窗内不投、其余照投，可配 missed:\"catchup-all\" 期外补齐）；仅在场窗口投 = [{kind:\"available\"}]。",
           promise: true,
           gate: { toolsAny: [SCHEDULE_TOOL] },
         }],

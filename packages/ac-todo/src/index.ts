@@ -190,7 +190,7 @@ export function apply(ctx: Context) {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (!names.has('todo')) return '';
-      return '目标与待办：多步工作先写 todo(action="write") 清单，随做随更新状态（开工标 in_progress、完成即标，不批量补记）；跨 run 推进时先 read 对齐当前清单再改；单步/琐碎任务不写 todo，直接做。';
+      return '待办清单：多步工作先写 todo(action="write") 清单，随做随更新状态（开工标 in_progress、完成即标，不批量补记）；跨 run 推进时先 read 对齐当前清单再改；单步/琐碎任务不写 todo，直接做。';
     },
   }, 'ac-todo');
 

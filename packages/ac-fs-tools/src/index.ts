@@ -295,7 +295,7 @@ type VersionsFace = {
     text: (request) => {
       const names = new Set(widenToolsForGating(ctx, request.agent, request.conversationId, request.tools));
       if (names.has('read') && names.has('write') && names.has('edit')) {
-        return "文件操作：改现有文件用 edit——old_string 从 read 输出原样复制（自拟文本会匹配失败）；连续编辑同一段前重新 read（上次编辑的产物 ≠ 记忆中的文本）；多处独立修改并行发多个 edit。write 是整文件覆盖，只用于新建；覆盖已存在文件前必须先 read（版本保护拒绝没读过的文件）。read 登记版本：其他流/Agent/命令改过文件后 edit/write 会被拒并附 diff——按提示重新 read 再改，不要盲试；pwsh 改过的文件同样要重读。找文件用 glob、搜内容用 grep，不确定位置先 glob，不凭记忆拼路径。重复/相似文本块优先用命令工具或 write 整段重写。发现文件存在非本会话的未预期内容（他人在途工作）先停下询问，不要覆盖。大文件改写：read 可能截断（size/total_lines 远超所读行数），禁「read 全文 → 内存拼改 → write 整写」；用 edit（不触碰未读区段）或命令工具原生读改写，写前核对 total_lines。图片展示：用 ![说明](路径)，仅数据根内图片可内嵌（files/… 数据根相对形；裸相对路径不识别）。数据根外图片需要展示时，先用命令工具复制到本 Agent 临时图片区 files/<本 Agent>/_tmp/（上传/截图同区，GC 按引用回收），再内嵌；否则用行内代码给原路径。";
+        return "文件操作：改现有文件用 edit——old_string 从 read 输出原样复制（自拟文本会匹配失败）；连续编辑同一段前重新 read（上次编辑的产物 ≠ 记忆中的文本）；多处独立修改并行发多个 edit。write 是整文件覆盖，只用于新建；覆盖已存在文件前必须先 read（版本保护拒绝没读过的文件）。pwsh 改过的文件要重读再 edit（版本保护会拒绝基于陈旧 read 的改写并附 diff）。找文件用 glob、搜内容用 grep，不确定位置先 glob，不凭记忆拼路径。重复/相似文本块优先用命令工具或 write 整段重写。发现文件存在非本会话的未预期内容（他人在途工作）先停下询问，不要覆盖。大文件改写：read 可能截断（size/total_lines 远超所读行数），禁「read 全文 → 内存拼改 → write 整写」；用 edit（不触碰未读区段）或命令工具原生读改写，写前核对 total_lines。图片展示：用 ![说明](路径)，仅数据根内图片可内嵌（files/… 数据根相对形；裸相对路径不识别）。数据根外图片需要展示时，先用命令工具复制到本 Agent 临时图片区 files/<本 Agent>/_tmp/（上传/截图同区，GC 按引用回收），再内嵌；否则用行内代码给原路径。";
       }
       if (names.has('read') && names.has('write') && !names.has('edit')) {
         return '文件操作：edit 不可用，修改文件需先 read 再用 write 写入完整内容。';
