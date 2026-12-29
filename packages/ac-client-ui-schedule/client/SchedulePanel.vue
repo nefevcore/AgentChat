@@ -11,7 +11,8 @@
 //   · 月历格：周一起始 6×7；格内 = 日号 + 黄历短标签（节日 > 节气 > 初一月名 >
 //     农历日名，lunar.ts）+ 事项标识点（人不可达 = 琥珀状态档、进行中 = ok 状态档、
 //     其余主色；超 3 枚折 +N）——格宽有限不画事项文本，全文在 title / 清单 / 日视图；
-//     有事项的格是按钮（点格下钻），空格是静态 div（在月历上随意点不触发导航）；
+//     有事项的格是按钮（点格下钻），空格是静态 div（hover / 按压有反馈但不导航——
+//     在月历上随意点不会被带走）；
 //   · 日视图：副行（月 · 干支生肖 · 农历 · 今日节日 / 节气）+ 全天段 + 24 小时
 //     时间轴（窗按当日交集裁剪落位、重叠分泳道；今天画此刻线）+ 当日事项清单；
 //   · 清单：kit .ui-row（事项文本 + 状态徽章；副行 = 窗 + 属性）；月清单行点击 =
@@ -237,7 +238,7 @@ defineExpose({ reload });
               role="gridcell"
               :title="cellTitle(c)"
             >
-              <!-- 只有有事项的格是按钮（可下钻）；空格是静态 div——在月历上随意点不触发导航 -->
+              <!-- 只有有事项的格是按钮（可下钻）；空格是静态 div——有 hover / 按压反馈，但在月历上随意点不触发导航 -->
               <component
                 :is="hasEvents(c) ? 'button' : 'div'"
                 class="sch-cell-btn"
@@ -350,8 +351,9 @@ defineExpose({ reload });
   display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 50px; padding: 5px 5px 6px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.sch-cell-btn:not(.is-static):hover { background: var(--bg-hover); }
-.sch-cell-btn.is-static { cursor: default; }
+/* 全部格都有按压反馈（hover 亮底 / 按压 = 选中角色底 / 指针手型）；空格只是不导航 */
+.sch-cell-btn:hover { background: var(--bg-hover); }
+.sch-cell-btn:active { background: var(--role-selected-bg); }
 /* 顶行 = 日号（左）+ 标识点（右）；次行 = 黄历标签（独占整行宽——三字节节日名也放得下） */
 .sch-cell-top { display: flex; align-items: center; justify-content: space-between; gap: 3px; min-width: 0; min-height: 14px; }
 .sch-day { flex-shrink: 0; font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
