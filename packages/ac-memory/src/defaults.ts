@@ -6,3 +6,12 @@
 
 /** 注入 token 预算缺省（per-Agent settings['memory'].maxTokens 覆盖） */
 export const DEFAULT_MAX_TOKENS = 2000;
+
+/** 快照布局缺省：index = 身份块 + 问题簿索引 + 最近记录（cr-2172）；legacy = 纯尾部 */
+export const DEFAULT_LAYOUT = 'index';
+
+/** memory_write 必带 kind 的缺省：关（未带时按标签推导并在回执提示；试点 Agent 开） */
+export const DEFAULT_REQUIRE_KIND = false;
+
+/** state 型未写 until 时的缺省有效期（天） */
+export const DEFAULT_STATE_TTL_DAYS = 14;

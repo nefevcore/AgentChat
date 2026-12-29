@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { estimateTokens } from 'ac-text-budget';
 import {
+  deriveThreads,
   grepEntries,
+  kindOfEntry,
   maxSeqOf,
   mintEntry,
   mintForgotten,
   parseTimeline,
   renderDelta,
   renderGrepResult,
+  renderIndexLine,
   renderSnapshot,
 } from '../src/index';
 
@@ -109,22 +112,22 @@ describe('renderSnapshot（确定性）', () => {
     expect(renderSnapshot([])).toContain('为空');
   });
 
-  it('统计行含条数/时间跨度/tags', () => {
+  it('legacy 布局：统计行含条数/时间跨度/tags', () => {
     const entries = parseTimeline(
       entry('a', '2026-11-01T00:00:00.000Z', 'x', undefined, ['约定']) +
         entry('b', '2026-12-08T00:00:00.000Z', 'y', undefined, ['偏好']),
     );
-    const out = renderSnapshot(entries);
+    const out = renderSnapshot(entries, { layout: 'legacy' });
     expect(out).toContain('2 条');
     expect(out).toContain('2026-11-01 ~ 2026-12-08');
     expect(out).toContain('tags:');
   });
 
-  it('预算整数条截断 + 溢出注记', () => {
+  it('legacy 布局：预算整数条截断 + 溢出注记', () => {
     const entries = parseTimeline(
       [1, 2, 3, 4, 5].map((i) => entry(`条目 ${i} ${'x'.repeat(400)}`, `2026-12-0${i}T00:00:00.000Z`)).join('\n'),
     );
-    const out = renderSnapshot(entries, { maxTokens: 80 });
+    const out = renderSnapshot(entries, { maxTokens: 80, layout: 'legacy' });
     expect(out).toContain('更早记忆未注入');
     // 截断后仍含最新条、不含最早条
     expect(out).toContain('条目 5');
@@ -134,6 +137,192 @@ describe('renderSnapshot（确定性）', () => {
   it('确定性：同输入同输出', () => {
     const entries = parseTimeline(entry('内容', now, 'o', ['p'], ['t']));
     expect(renderSnapshot(entries, { maxTokens: 500 })).toBe(renderSnapshot(entries, { maxTokens: 500 }));
+  });
+});
+
+
+describe('链字段（cr-2172：四型 + 问题链）', () => {
+  it('mint-parse 往返：kind/thread/ref/expect/summary/observe/fix/env/until/links 全字段；`|` 与 `-->` 净化', () => {
+    const text = mintEntry({
+      at: now, origin: 'o', seq: 9, kind: 'rule', thread: '#169', ref: 'news#463',
+      expect: '落盘时间=实时值 | 无名义时刻', summary: '时间戳一律脚本生成-->',
+      observe: { target: '#169', outcome: 'miss' }, fix: 'mechanism', env: 'glm@abc',
+      until: '2027-01-12T00:00:00.000Z', links: [186, 733], content: '[教训] 规则升级',
+    });
+    const [e] = parseTimeline(text);
+    expect(e).toMatchObject({
+      seq: 9, kind: 'rule', thread: '#169', ref: 'news#463', observe: { target: '#169', outcome: 'miss' },
+      fix: 'mechanism', env: 'glm@abc', until: '2027-01-12T00:00:00.000Z', links: [186, 733], tags: ['教训'],
+    });
+    expect(e!.expect).toBe('落盘时间=实时值 / 无名义时刻');
+    expect(e!.summary).toBe('时间戳一律脚本生成--›');
+  });
+
+  it('头字段值含 `>`（如「<名>.vN.cjs」「A > B」）整头照常解析，条目不并入前一条正文', () => {
+    const text = mintEntry({ at: now, origin: 'o', seq: 1, content: '[教训] 甲' })
+      + mintEntry({ at: now, origin: 'o', seq: 2, kind: 'rule', thread: '#2', expect: '报数前备份 tools/versions/<名>.vN.cjs；A > B 时停', summary: '报出口即冻结', links: [1], content: '[规则] 链头' });
+    const entries = parseTimeline(text);
+    expect(entries).toHaveLength(2);
+    expect(entries[1]).toMatchObject({ seq: 2, thread: '#2', expect: '报数前备份 tools/versions/<名>.vN.cjs；A > B 时停', links: [1] });
+    expect(entries[0].content).toMatch(/\[教训\] 甲$/); // 前一条正文没被后一条的头/正文污染
+    expect(entries[0].content).not.toContain('链头');
+    expect(deriveThreads(entries).threadIdOf.get(1)).toBe('#2');
+  });
+
+  it('observe 缺省 outcome=hit；非法 kind / 坏 until 忽略', () => {
+    const [a, b] = parseTimeline([
+      mintEntry({ at: now, origin: 'o', observe: { target: '#169', outcome: 'hit' }, content: '[验证] 命中' }),
+      mintEntry({ at: now, origin: 'o', kind: 'rule', until: 'not-a-date', content: '[教训] x' }),
+    ].join('\n'));
+    expect(a!.observe).toEqual({ target: '#169', outcome: 'hit' });
+    expect(b!.kind).toBe('rule');
+    expect(b!.until).toBeUndefined();
+  });
+
+  it('kind 缺省按标签推导（档案/偏好→身份，教训/约定→规则，待办→状态，事实/记录/无标签→记录）', () => {
+    const entries = parseTimeline([
+      entry('a', now, 'o', undefined, ['档案']), entry('b', now, 'o', undefined, ['教训']),
+      entry('c', now, 'o', undefined, ['待办']), entry('d', now, 'o', undefined, ['事实']), entry('e'),
+      entry('f', now, 'o', undefined, ['判据·环境']), entry('g', now, 'o', undefined, ['发现·P1']), entry('h', now, 'o', undefined, ['自造词']),
+    ].join('\n'));
+    // 复合标签取 · 前首段；词表外标签按记录
+    expect(entries.map(kindOfEntry)).toEqual(['identity', 'rule', 'state', 'record', 'record', 'rule', 'record', 'record']);
+  });
+});
+
+describe('deriveThreads（问题链派生：显式 > links 收编 > observe > 正文引用 > 自开）', () => {
+  const mk = (seq: number, content: string, extra: Partial<Parameters<typeof mintEntry>[0]> = {}): string =>
+    mintEntry({ at: now, origin: 'o', seq, ...extra, content });
+  const chain = parseTimeline([
+    mk(169, '[教训] 写时间戳先取实时值'),
+    mk(186, '[教训] 复发：手填未来值（同根因）'),
+    mk(733, '[教训] 更正 #169：started 字段取脚本完成时刻'),
+    mk(861, '[教训] 第三次复发', { kind: 'rule', thread: '#169', observe: { target: '#169', outcome: 'miss' }, summary: '时间戳一律脚本生成' }),
+    mk(900, '[记录] cr-1214 收口', { kind: 'record', thread: 'cr-1214', links: [1000, 1001], summary: 'cr-1214 真机验证 → CR 台账' }),
+    mk(1000, '[教训] 研究第 1 轮'),
+    mk(1001, '[教训] 研究第 2 轮'),
+    mk(2000, '[教训] 承 #2001'),
+    mk(2001, '[教训] 更正 #2002'),
+    mk(2002, '[教训] 原始结论'),
+  ].join('\n'));
+
+  it('显式 thread / observe 目标 / 正文「更正 #N」归同链，miss 计数与 summary 取链内最新', () => {
+    const { threads, threadIdOf } = deriveThreads(chain);
+    expect(threadIdOf.get(169)).toBe('#169');
+    expect(threadIdOf.get(733)).toBe('#169');
+    expect(threadIdOf.get(861)).toBe('#169');
+    const t = threads.find((x) => x.id === '#169')!;
+    expect(t.seqs).toEqual([169, 733, 861]);
+    expect(t).toMatchObject({ kind: 'rule', miss: 1, hit: 0, summary: '时间戳一律脚本生成', linked: true, fix: false });
+    // 孤立单例 = 未链（dream 归链对象）
+    expect(threads.find((x) => x.id === '#186')).toMatchObject({ linked: false, seqs: [186] });
+  });
+
+  it('observe 条目自带 summary 不盖掉链的规则句（索引行仍是规则，不是观察笔记）', () => {
+    const { threads } = deriveThreads(parseTimeline([
+      mk(10, '[规则] 报数先标尺子', { kind: 'rule', thread: '#10', summary: '换尺子未说→报数须标量什么/怎么切/单位' }),
+      mk(11, '[观察] 暂停期无触发', { kind: 'rule', thread: '#10', observe: { target: '#10', outcome: 'partial' }, summary: '观察：暂停期无触发，待重验' }),
+    ].join('\n')));
+    const t = threads.find((x) => x.id === '#10')!;
+    expect(renderIndexLine(t)).toBe('#10 换尺子未说→报数须标量什么/怎么切/单位 · 〜1');
+    // 纯观察链（无规则句）才用观察笔记兜底
+    const pure = deriveThreads(parseTimeline([mk(12, '[观察] 只有一条观察', { kind: 'rule', observe: { target: '#12', outcome: 'miss' }, summary: '观察：复发一次' })].join('\n'))).threads[0];
+    expect(renderIndexLine(pure)).toContain('观察：复发一次');
+  });
+
+  it('外部 thread id 原样归组；links 收编成员并入链并改型（教训→记录）', () => {
+    const { threads, kindOf } = deriveThreads(chain);
+    const t = threads.find((x) => x.id === 'cr-1214')!;
+    expect(t.seqs).toEqual([900, 1000, 1001]);
+    expect(t.kind).toBe('record');
+    expect(kindOf.get(1000)).toBe('record');
+    expect(t.linked).toBe(true);
+  });
+
+  it('引用链传递到根：承 #2001、更正 #2002 ⇒ 三条同归 #2002', () => {
+    const { threadIdOf } = deriveThreads(chain);
+    expect(threadIdOf.get(2000)).toBe('#2002');
+    expect(threadIdOf.get(2001)).toBe('#2002');
+    expect(threadIdOf.get(2002)).toBe('#2002');
+  });
+});
+
+describe('renderSnapshot index 布局（cr-2172）', () => {
+  const mk = (seq: number, content: string, extra: Partial<Parameters<typeof mintEntry>[0]> = {}): string =>
+    mintEntry({ at: now, origin: 'o', seq, ...extra, content });
+  const entries = parseTimeline([
+    mk(1, '[档案] 名册：admin、news、tester'),
+    mk(169, '[教训] 写时间戳先取实时值：落盘前 pwsh Get-Date'),
+    mk(186, '[教训] 更正 #169：started 取脚本完成时刻'),
+    mk(861, '[教训] 第三次复发', { kind: 'rule', thread: '#169', observe: { target: '#169', outcome: 'miss' }, summary: '时间戳一律脚本生成' }),
+    mk(300, '[事实] 12-29 12:30 轮巡档 结论码 S'),
+    mk(301, '[事实] 数码宝贝 12-29 官方公布续作'),
+    mk(302, '[待办] 补核 ①级', { kind: 'state', until: '2026-12-01T00:00:00.000Z' }),
+    mk(400, '[教训] 截断正确性靠界证明，不靠结果稳定。正本 note/research-methodology.md 原则六十一'),
+  ].join('\n'));
+  const NOW = Date.parse('2026-12-08T14:32:00.000Z');
+
+  it('三段：身份 / 问题簿（一链一行）/ 最近；统计行计数；溢出注记含过期状态', () => {
+    const out = renderSnapshot(entries, { now: NOW });
+    expect(out).toContain('【身份】');
+    expect(out).toContain('名册：admin、news、tester');
+    expect(out).toContain('【问题簿】');
+    expect(out).toContain('#169 时间戳一律脚本生成 · ✗1');
+    expect(out).toContain('#400 截断正确性靠界证明，不靠结果稳定 → note/research-methodology.md');
+    expect(out).toContain('【最近】');
+    expect(out).toContain('数码宝贝');
+    expect(out).toContain('规则 2 链（未链 1）· 记录 2 · 状态 0');
+    expect(out).toContain('另有 2 条未注入（含已过期状态）');
+  });
+
+  it('运行日志形态（时刻开头）不进最近段；已过期状态不注入、未过期状态注入', () => {
+    const out = renderSnapshot(entries, { now: NOW });
+    expect(out).not.toContain('轮巡档');
+    expect(out).not.toContain('补核 ①级');
+    const fresh = parseTimeline(mk(302, '[待办] 补核 ①级', { kind: 'state', until: '2027-01-01T00:00:00.000Z' }).replace('seq:302', 'seq:303'));
+    const out2 = renderSnapshot([...entries, ...fresh], { now: NOW });
+    expect(out2).toContain('补核 ①级');
+    expect(out2).toContain('状态 1');
+  });
+
+  it('问题簿排序：✗多在前，有 expect 无 observe 次之，机制化沉底', () => {
+    const ranked = parseTimeline([
+      mk(10, '[教训] 甲', { kind: 'rule', fix: 'mechanism', observe: { target: '#10', outcome: 'miss' }, summary: '甲规则' }),
+      mk(11, '[教训] 乙', { kind: 'rule', expect: '乙预期', summary: '乙规则' }),
+      mk(12, '[教训] 丙', { kind: 'rule', observe: { target: '#12', outcome: 'miss' }, summary: '丙规则' }),
+      mk(13, '[教训] 丁', { kind: 'rule', observe: { target: '#13', outcome: 'miss' }, summary: '丁规则' }),
+    ].join('\n'));
+    const out = renderSnapshot(ranked, { now: NOW });
+    const pos = (s: string): number => out.indexOf(s);
+    // ✗1（10）> 欠账（1）> 机制化沉底（-90）；同级按 id 稳定序
+    expect(pos('#12 丙规则 · ✗1')).toBeGreaterThan(0);
+    expect(pos('#13 丁规则 · ✗1')).toBeGreaterThan(pos('#12 丙规则'));
+    expect(pos('#11 乙规则 · 待验证')).toBeGreaterThan(pos('#13 丁规则'));
+    expect(pos('#10 甲规则 · ✗1 · 机制化')).toBeGreaterThan(pos('#11 乙规则'));
+  });
+
+  it('legacy 布局保留纯尾部形态（settings 回退面）', () => {
+    const out = renderSnapshot(entries, { layout: 'legacy', now: NOW });
+    expect(out).toContain('tags:');
+    expect(out).not.toContain('【问题簿】');
+    expect(out).toContain('补核 ①级'); // legacy 不看过期
+  });
+
+  it('grep kind/thread 过滤（thread 接受 169 / #169 / 外部 id）', () => {
+    expect(grepEntries(entries, { thread: '169' }).map((e) => e.seq)).toEqual([169, 186, 861]);
+    expect(grepEntries(entries, { thread: '#169' })).toHaveLength(3);
+    expect(grepEntries(entries, { kind: 'identity' }).map((e) => e.seq)).toEqual([1]);
+    expect(grepEntries(entries, { kind: 'record' }).map((e) => e.seq)).toEqual([300, 301]);
+    expect(grepEntries(entries, { thread: '169', pattern: '第三次' }).map((e) => e.seq)).toEqual([861]);
+    expect(grepEntries(entries, { thread: 'cr-999' })).toHaveLength(0);
+  });
+
+  it('grep before/after 翻页：seq 窗口 + 溢出注记给续翻游标', () => {
+    const many = parseTimeline([1, 2, 3, 4, 5, 6].map((i) => entry(`规则 ${i}`, now, 'o', undefined, ['教训'])).join('\n'));
+    const page1 = grepEntries(many, { tag: '教训', before: 5 });
+    expect(page1.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+    expect(grepEntries(many, { tag: '教训', after: 4 }).map((e) => e.seq)).toEqual([5, 6]);
+    expect(renderGrepResult(many, 4)).toContain('更早 2 条匹配未展示——memory_grep before:3 继续翻');
   });
 });
 

@@ -1,7 +1,7 @@
 // ============================================================
 // ac-memory —— 长期记忆时间线服务（memory timeline）
 //
-// 正本：docs/design/archive/platform/memory-timeline-plan.md
+// 正本：docs/design/platform/memory-timeline-v3.md（cr-2172；原始设计见 archive/platform/memory-timeline-plan.md）
 //   · 记忆归属主体 = Agent 人格（非会话桶）：单文件
 //     files/<agentId>/memory/timeline.md，条目 = 宿主铸造头注释
 //     （时间戳/origin=写入时会话标识/peers/tags）+ 正文；seq 位置派生。
@@ -17,17 +17,21 @@
 //     派生零计数器——防尾部遗忘后撞号）；水位 H = maxSeq（中间遗忘零重注）。
 //     memory_forget 把条目移入 timeline.forget.md 回收站（副本先落再删正本——
 //     崩溃窗口至多无害重复；降级行无稳定句柄拒收；forget 文件纯档案不进注入/grep）。
+//   · v3（cr-2172）：条目四型 kind（identity / rule / record / state）决定管理与注入
+//     策略；规则按问题链 thread 归档（显式 > links 收编 > observe > 正文引用），索引
+//     一链一行；状态限期（until）注入、过期交 dream 沉降；快照缺省 index 布局
+//     （settings.memory.layout='legacy' 回退纯尾部）。
 // ============================================================
 import * as fs from 'node:fs';
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
-import { grepEntries, maxSeqOf, mintEntry, mintForgotten, parseTimeline, renderDelta, renderGrepResult, renderSnapshot, type MemoryEntry } from 'ac-memory-core';
+import { grepEntries, kindOfEntry, maxSeqOf, mintEntry, mintForgotten, normalizeThreadId, parseTimeline, renderDelta, renderGrepResult, renderSnapshot, type GrepQuery, type MemoryEntry, type MemoryKind, type MemoryObserve } from 'ac-memory-core';
 import { isPresetId } from 'ac-agents-core'; // 预设词形判定单源
 import { inReplay, readAnchorMap, writeAnchorMap } from 'ac-core-utils'; // 水位锚读写 + 回放在场判定
 import { DreamController, type DreamSettings } from './dream.ts'; // 记忆整理轮
 import type {} from 'ac-agents'; // ctx.agents 可选能力类型（type-only）
-import { DEFAULT_MAX_TOKENS } from './defaults.ts';
+import { DEFAULT_LAYOUT, DEFAULT_MAX_TOKENS, DEFAULT_REQUIRE_KIND, DEFAULT_STATE_TTL_DAYS } from './defaults.ts';
 
 /** 水位锚值解析（ac-core-utils anchor-map 的 parse）：有限正数（0 = 无锚，非法类型同） */
 function parseWatermark(v: unknown): number | undefined {
@@ -51,6 +55,32 @@ export interface MemoryRowOptions {
 export interface MemorySettings {
   /** 快照/delta 注入 token 预算（快照与 delta 共用） */
   maxTokens?: number;
+  /** 快照布局（缺省 index；legacy = 纯尾部最近 M 条） */
+  layout?: 'index' | 'legacy';
+  /** memory_write 不带 kind 即拒绝（缺省关：未带时按标签推导并在回执提示） */
+  requireKind?: boolean;
+  /** state 型未写 until 时的缺省有效期（天） */
+  stateTtlDays?: number;
+  /** dream 触发/限额覆盖（DreamController 读） */
+  dream?: DreamSettings;
+}
+
+/** 写口输入（工具/服务共用）：content + 链字段（cr-2172；全部可选，缺省由 parse 侧推导） */
+export interface MemoryWriteInput {
+  content: string;
+  peers?: string[];
+  date?: string;
+  origin?: string;
+  kind?: MemoryKind;
+  thread?: string;
+  ref?: string;
+  expect?: string;
+  summary?: string;
+  observe?: MemoryObserve;
+  fix?: string;
+  env?: string;
+  until?: string;
+  links?: number[];
 }
 
 /** 记忆行 source 词汇（context 行 source 字段；锚检测与 viewer 过滤共用） */
@@ -67,10 +97,11 @@ interface WorkdirSource {
  */
 const MEMORY_GUIDE =
   '<memory-guide>\n' +
-  '你拥有跨会话的长期记忆时间线（自动注入近期内容；他源新增也会注入）。\n' +
-  '· memory_write：把值得长期记住的信息写成条目——正文以 [标签] 段开头（标签从小词表取：约定/偏好/事实/教训/待办/档案），可选 peers 标关联对方、date 回填事实发生日（整理旧资料时用，缺省=今天）。在当下就写，不要等会话结束。\n' +
-  '· 条目约定：一条 = 一件自包含的事（未来只看这条就能想起全部来龙去脉；超长叙事拆条）；日期前缀系统自动铸造，正文不要再写日期。\n' +
-  '· 过时信息不必删改：写新条目自然覆盖。确有问题的条目（错误/冗余/失效）可 memory_forget 移入遗忘归档（不再注入与检索；归档文件可恢复）。需要检索更早记忆用 memory_grep（支持时间/对象/标签过滤）。\n' +
+  '你拥有跨会话的长期记忆时间线（新会话注入 = 身份块 + 问题簿索引 + 最近记录；他源新增也会注入）。\n' +
+  '· memory_write 必带 kind（四型决定条目如何被管理）：identity 身份（铁律/关系名册/偏好，恒注入）；rule 规则（教训/口径/约定——按问题链归档，索引一行常驻）；record 记录（研究轮次/事件/运行日志/事实——只检索不注入）；state 状态（进行中的事，限期注入、到期自动沉降）。正文仍以 [标签] 段开头（约定/偏好/事实/教训/待办/档案/记录）作子分类。\n' +
+  '· 写规则先两问：违反/修正的是哪条既有链？有 → 不开新链，thread:#N 挂上（外部纠正写成 observe:{target:"#N", outcome:"miss"}）；正本在 note/台账的只写指针 + 版本戳。预期是什么 → expect。根因→规则能一句说清就写 summary（它就是索引行）。\n' +
+  '· 一条 = 一件自包含的事（未来只看这条就能想起全部来龙去脉；超长叙事拆条）；日期前缀系统自动铸造。研究轮次与运行日志写 record，不是教训。\n' +
+  '· 过时信息不必删改：规则写新条目自然修订（thread 同链）；状态到期自动沉降；确有问题的条目可 memory_forget 移入遗忘归档（可恢复）。检索更早记忆用 memory_grep（thread/kind/tag/时间过滤；超过 50 条按溢出注记的游标 before 续翻）。\n' +
   '</memory-guide>';
 
 /**
@@ -165,7 +196,9 @@ export class MemoryService extends Service {
       const H = entries.reduce((m, e) => (e.seq > m ? e.seq : m), 0);
       let S = this.anchorOf(agentId, conversationId);
       if (S > 0 && S <= H && !(await this.memoryInReplay(agentId, conversationId))) S = 0; // 回放无记忆行（压缩出清）= 无锚
-      const maxTokens = this.maxTokensFor(agentId, conversationId);
+      const settings = this.settingsOf(agentId, conversationId);
+      const maxTokens = settings.maxTokens ?? this.defaultMaxTokens;
+      const render = { maxTokens, layout: settings.layout ?? DEFAULT_LAYOUT, now: Date.now() };
       /** 注入面单写：消息进数组 + 消费点落账（包裹同源）由 loop 统一承担；
        * 锚推进 S 单调不降（水位归本服务私有，账本行不承载）。 */
       const inject = (text: string, source: string, label: string): void => {
@@ -174,13 +207,13 @@ export class MemoryService extends Service {
       };
       if (S > H) {
         // H<S（文件被人工缩短）→ 全量快照重定基线（自愈语义沿袭）
-        inject(renderSnapshot(entries, { maxTokens }), MEMORY_SNAPSHOT_SOURCE, '长期记忆快照注入');
+        inject(renderSnapshot(entries, render), MEMORY_SNAPSHOT_SOURCE, '长期记忆快照注入');
         return next();
       }
       if (S === 0 && H === 0) return next(); // 空时间线不注入（静态指引已告知 memory_write）
       if (S === 0) {
         // 无锚（新会话）→ 全量快照重定基线
-        inject(renderSnapshot(entries, { maxTokens }), MEMORY_SNAPSHOT_SOURCE, '长期记忆快照注入');
+        inject(renderSnapshot(entries, render), MEMORY_SNAPSHOT_SOURCE, '长期记忆快照注入');
         return next();
       }
       if (H > S) {
@@ -189,7 +222,7 @@ export class MemoryService extends Service {
         // prompt 抬高 15 万 token 且随每步重发——超预算只注最近 M 条 + 注记，
         // 锚仍推进到 H（预算外不追赶）。
         const delta = entries.filter((e) => e.seq > S && e.origin !== conversationId);
-        const text = renderDelta(delta, { from: S, to: H }, { maxTokens });
+        const text = renderDelta(delta, { from: S, to: H }, render);
         if (text !== undefined) {
           inject(text, MEMORY_DELTA_SOURCE, '长期记忆增量注入');
         }
@@ -239,16 +272,13 @@ export class MemoryService extends Service {
     writeAnchorMap(file, conversationId, seq, parseWatermark);
   }
 
-  private maxTokensFor(agentId: string, conversationId?: string): number {
+  /** per-Agent 记忆设置（settings['memory']；工作区层随会话键）——缺省空对象；工具面读 requireKind */
+  settingsOf(agentId: string, conversationId?: string): MemorySettings {
     const agents = this.ctx.get('agents', false) as
       | { settingsOf(id: string, name?: string, conversationId?: string): unknown }
       | undefined;
-    const cfg = agents?.settingsOf(agentId, 'memory', conversationId); // 工作区层随会话键
-    if (cfg !== undefined && cfg !== null && typeof cfg === 'object') {
-      const v = (cfg as MemorySettings).maxTokens;
-      if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
-    }
-    return this.defaultMaxTokens;
+    const cfg = agents?.settingsOf(agentId, 'memory', conversationId);
+    return cfg !== undefined && cfg !== null && typeof cfg === 'object' ? (cfg as MemorySettings) : {};
   }
 
   /**
@@ -269,7 +299,7 @@ export class MemoryService extends Service {
    * 当日 + 当前时刻，缺省=今天）。原子追加（appendFileSync——进程内工具
    * 执行串行；跨进程由数据根独占锁挡）。返回新条目 seq。
    */
-  write(agentId: string, input: { content: string; peers?: string[]; date?: string; origin?: string }): number {
+  write(agentId: string, input: MemoryWriteInput): number {
     // date 参数语义是**本地日**（YYYY-MM-DD，回填/迁移用）；时分取当下本地时刻，
     // 换算见 localDateWithCurrentTime。
     const date = input.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
@@ -277,11 +307,35 @@ export class MemoryService extends Service {
       : new Date().toISOString();
     // 物化 seq：基数 = 三维下界（见 nextSeqOf）——seq 一旦铸造永不重用。
     const seq = this.nextSeqOf(agentId);
+    // 状态型限期：未写 until → 今天 + stateTtlDays（本地日终）；写 YYYY-MM-DD → 该日终
+    let until = input.until;
+    if (input.kind === 'state') {
+      const ttlDays = this.settingsOf(agentId, input.origin).stateTtlDays ?? DEFAULT_STATE_TTL_DAYS;
+      const pad = (n: number): string => String(n).padStart(2, '0');
+      if (until === undefined) {
+        const expires = new Date(Date.now() + ttlDays * 86_400_000);
+        until = `${expires.getFullYear()}-${pad(expires.getMonth() + 1)}-${pad(expires.getDate())}`;
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+        const [y, m, d] = until.split('-').map(Number);
+        until = new Date(y, m - 1, d, 23, 59, 59, 999).toISOString(); // 本地日终
+      }
+    }
     const line = mintEntry({
       at: date,
       origin: input.origin ?? agentId,
       seq,
       ...(input.peers && input.peers.length > 0 ? { peers: input.peers } : {}),
+      ...(input.kind !== undefined ? { kind: input.kind } : {}),
+      ...(input.thread !== undefined ? { thread: normalizeThreadId(input.thread) } : {}),
+      ...(input.ref !== undefined ? { ref: input.ref } : {}),
+      ...(input.expect !== undefined ? { expect: input.expect } : {}),
+      ...(input.summary !== undefined ? { summary: input.summary } : {}),
+      ...(input.observe !== undefined ? { observe: input.observe } : {}),
+      ...(input.fix !== undefined ? { fix: input.fix } : {}),
+      ...(input.env !== undefined ? { env: input.env } : {}),
+      ...(until !== undefined ? { until } : {}),
+      ...(input.links !== undefined && input.links.length > 0 ? { links: input.links } : {}),
       content: input.content,
     });
     if (!this.persist) {
@@ -400,9 +454,13 @@ export class MemoryService extends Service {
     return kept.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
   }
 
-  /** 目标条目的头注释行（mint 形态重建——at/seq/origin/peers 与写入时同源） */
+  /** 目标条目的头注释行（mint 形态重建——at/seq/origin/peers 与链字段同写入时） */
   private headerLineOf(e: MemoryEntry): string {
-    return mintEntry({ at: e.at!, origin: e.origin ?? '', seq: e.seq, ...(e.peers && e.peers.length > 0 ? { peers: e.peers } : {}), content: '' }).split('\n')[0];
+    return mintEntry({
+      at: e.at!, origin: e.origin ?? '', seq: e.seq, ...(e.peers && e.peers.length > 0 ? { peers: e.peers } : {}),
+      kind: e.kind, thread: e.thread, ref: e.ref, expect: e.expect, summary: e.summary, observe: e.observe, fix: e.fix, env: e.env, until: e.until, links: e.links,
+      content: '',
+    }).split('\n')[0];
   }
 
   /** 物化判定：头注释带合法 seq:N（parse 侧 materialized 标记——位置派生兜底不算） */
@@ -411,7 +469,7 @@ export class MemoryService extends Service {
   }
 
   /** 过滤轴查询（memory_grep / 服务面共用） */
-  grep(agentId: string, q: { pattern?: string; since?: string; until?: string; peer?: string; tag?: string }): string {
+  grep(agentId: string, q: GrepQuery): string {
     return renderGrepResult(grepEntries(this.entries(agentId), q));
   }
 
@@ -563,11 +621,11 @@ import type { ExtensionMeta } from 'ac-extension-core';
 export const extension: ExtensionMeta = {
   name: 'memory',
   label: '记忆时间线',
-  description: '长期记忆时间线（ctx.memory）：Agent 人格单文件 timeline.md（物化单调 seq）+ checkpoint/delta 流式注入（KV 零失效）+ memory_write/memory_grep/memory_forget 工具（forget = 遗忘归档回收站语义）',
+  description: '长期记忆时间线（ctx.memory）：Agent 人格单文件 timeline.md（物化单调 seq；v3 四型 kind + 问题链 thread/links/observe/expect/summary）+ 快照 index 布局（身份块 + 问题簿索引 + 最近记录；legacy 可回退）+ checkpoint/delta 流式注入（KV 零失效）+ memory_write/memory_grep/memory_forget 工具（forget = 遗忘归档回收站语义）',
   listeners: [
     { event: 'loop/before-run', role: '静态指引注入（段注册制）', description: '字节恒定的 memory-guide（内容走 context 行协议）' },
     { event: 'loop/before-run', role: 'checkpoint/delta 注入', description: '私有水位判定（.anchors.json：H>S delta / H=S 稳态 / 无锚或 H<S 快照重定基线）+ 落账/工作数组双写 + 锚推进' },
-    { event: 'loop/after-run', role: '记忆整理轮 dream', description: '间隔 ∧（新增 ≥N ∨ 条目超阈）→ 自会话唤醒整理 run（memory_grep/write/forget 三件套落账）；水位 .dream.json' },
+    { event: 'loop/after-run', role: '记忆整理轮 dream', description: '间隔 ∧（新增 ≥N ∨ 条目超阈 ∨ 未链规则 ≥N ∨ 验证欠账 ≥M）→ 自会话唤醒整理 run（归链/补预期/验证/机制化提名/环境重估/合并/沉降/跨 Agent 去重）；水位 .dream.json' },
   ],
 };
 
@@ -586,11 +644,21 @@ export function apply(ctx: Context, options: MemoryRowOptions = {}) {
   }, 'ac-memory');
   ctx.tools.register({
     name: 'memory_write',
-    description: '向长期记忆时间线追加一条记忆（自动铸 [日期] 前缀；跨会话可用；过时信息不必删改——写新条目自然覆盖）',
+    description: '向长期记忆时间线追加一条记忆（自动铸 [日期] 前缀；跨会话可用；规则按问题链归档、状态限期）',
     parameters: {
       type: 'object',
       properties: {
-        content: { type: 'string', description: '记忆正文，以 [标签] 段开头（如 `[约定] 每周五同步`——标签从小词表取：约定/偏好/事实/教训/待办/档案），后接自包含的一句话或短段（未来的你只看这条就能想起来龙去脉）' },
+        content: { type: 'string', description: '记忆正文，以 [标签] 段开头（如 `[约定] 每周五同步`——标签词表：约定/偏好/事实/教训/待办/档案/记录），后接自包含的一句话或短段（未来的你只看这条就能想起来龙去脉）' },
+        kind: { type: 'string', enum: ['identity', 'rule', 'record', 'state'], description: '条目类型：identity 身份（恒注入）/ rule 规则（问题簿索引）/ record 记录（只检索）/ state 状态（限期注入，到期沉降）' },
+        thread: { type: 'string', description: '问题链 id：#N（本时间线开启条 seq）或外部体系 id（cr-N / ISSUE-N / §21.x / 原则 N / goal id）；缺省自开新链' },
+        ref: { type: 'string', description: '跨 Agent 条目引用 <agent>#<seq>（可选）' },
+        expect: { type: 'string', description: '规则的适用条件 / 预期（可选；写后由 observe 验证）' },
+        summary: { type: 'string', description: '一行索引句：根因 → 规则（≤60 字；可选；问题簿索引行直接用它）' },
+        observe: { type: 'object', properties: { target: { type: 'string', description: '被验证的链 id（#N 或外部 id）' }, outcome: { type: 'string', enum: ['hit', 'miss', 'partial'], description: '缺省 hit；miss = 复发' } }, required: ['target'], description: '验证事件（可选）' },
+        fix: { type: 'string', enum: ['mechanism'], description: '规则已固化进脚本/字段/守门（可选）' },
+        env: { type: 'string', description: '规则成立环境：模型名@行集指纹（可选）' },
+        until: { type: 'string', description: 'state 的过期日 YYYY-MM-DD（可选；缺省 = 今天 + stateTtlDays）' },
+        links: { type: 'array', items: { type: 'number' }, description: '收编进本链的既有条目 seq（backfill 归链用；不改原件）' },
         peers: { type: 'array', items: { type: 'string' }, description: '关联对象（端点/Agent id，可选）' },
         date: { type: 'string', description: '事实发生日 YYYY-MM-DD（可选；缺省=今天。仅历史回填/迁移整理时使用——记录当时日期而非整理日）' },
       },
@@ -600,15 +668,40 @@ export function apply(ctx: Context, options: MemoryRowOptions = {}) {
       const agentId = call.agentId;
       if (!agentId) return { ok: false, error: 'memory_write 需要会话身份（agentId 缺失）' };
       const memory = ctx.get('memory') as MemoryService;
-      const peers = Array.isArray(args.peers) ? args.peers.map(String) : undefined;
-      const date = args.date !== undefined ? String(args.date) : undefined;
+      const str = (v: unknown): string | undefined => (v === undefined || v === null ? undefined : String(v));
+      const kind = str(args.kind) as MemoryKind | undefined;
+      const origin = call.conversationId;
+      if (kind === undefined && memory.settingsOf(agentId, origin).requireKind === true) {
+        return { ok: false, error: 'memory_write 需要 kind（identity / rule / record / state）——型决定条目的管理与注入方式：规则带 thread/expect，记录只检索，状态限期' };
+      }
+      const observeArg = args.observe;
+      const observe: MemoryObserve | undefined = observeArg !== null && typeof observeArg === 'object'
+        ? { target: String((observeArg as { target: unknown }).target), outcome: ((observeArg as { outcome?: unknown }).outcome ?? 'hit') as MemoryObserve['outcome'] }
+        : undefined;
+      const links = Array.isArray(args.links) ? args.links.map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined;
       const seq = memory.write(agentId, {
         content: String(args.content ?? ''),
-        ...(peers ? { peers } : {}),
-        ...(date ? { date } : {}),
-        ...(call.conversationId ? { origin: call.conversationId } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        ...(str(args.thread) !== undefined ? { thread: str(args.thread)! } : {}),
+        ...(str(args.ref) !== undefined ? { ref: str(args.ref)! } : {}),
+        ...(str(args.expect) !== undefined ? { expect: str(args.expect)! } : {}),
+        ...(str(args.summary) !== undefined ? { summary: str(args.summary)! } : {}),
+        ...(observe !== undefined ? { observe } : {}),
+        ...(str(args.fix) !== undefined ? { fix: str(args.fix)! } : {}),
+        ...(str(args.env) !== undefined ? { env: str(args.env)! } : {}),
+        ...(str(args.until) !== undefined ? { until: str(args.until)! } : {}),
+        ...(links !== undefined && links.length > 0 ? { links } : {}),
+        ...(Array.isArray(args.peers) ? { peers: args.peers.map(String) } : {}),
+        ...(str(args.date) !== undefined ? { date: str(args.date)! } : {}),
+        ...(origin ? { origin } : {}),
       });
-      return { ok: true, output: `已写入记忆条目 #${seq}` };
+      let note = '';
+      if (kind === undefined) {
+        // 未带 kind：回执提示推导结果（requireKind 关闭时的软引导）
+        const inferred = kindOfEntry(memory.entries(agentId).find((e) => e.seq === seq)!);
+        note = `（未指定 kind，按标签推导为 ${inferred}）`;
+      }
+      return { ok: true, output: `已写入记忆条目 #${seq}${note}` };
     },
   });
   ctx.tools.register({
@@ -634,7 +727,7 @@ export function apply(ctx: Context, options: MemoryRowOptions = {}) {
   });
   ctx.tools.register({
     name: 'memory_grep',
-    description: '检索长期记忆时间线（正则 + 时间/对象/标签过滤轴；条目级分组输出）',
+    description: '检索长期记忆时间线（正则 + 时间/对象/标签/型/问题链过滤轴；条目级分组输出）',
     parameters: {
       type: 'object',
       properties: {
@@ -643,6 +736,10 @@ export function apply(ctx: Context, options: MemoryRowOptions = {}) {
         until: { type: 'string', description: '时间上界（ISO 日期，可选）' },
         peer: { type: 'string', description: '按关联对象过滤（可选）' },
         tag: { type: 'string', description: '按标签过滤（可选）' },
+        kind: { type: 'string', enum: ['identity', 'rule', 'record', 'state'], description: '按型过滤（可选）' },
+        thread: { type: 'string', description: '按问题链过滤：#N / N / 外部链 id（可选；列全链）' },
+        before: { type: 'number', description: '只看 seq 小于该值的条目（翻页：上次输出溢出注记里的最小 seq）' },
+        after: { type: 'number', description: '只看 seq 大于该值的条目（可选）' },
       },
     },
     execute: (args, call) => {
@@ -656,6 +753,10 @@ export function apply(ctx: Context, options: MemoryRowOptions = {}) {
           ...(args.until !== undefined ? { until: String(args.until) } : {}),
           ...(args.peer !== undefined ? { peer: String(args.peer) } : {}),
           ...(args.tag !== undefined ? { tag: String(args.tag) } : {}),
+          ...(args.kind !== undefined ? { kind: String(args.kind) as MemoryKind } : {}),
+          ...(args.thread !== undefined ? { thread: String(args.thread) } : {}),
+          ...(Number.isFinite(Number(args.before)) ? { before: Number(args.before) } : {}),
+          ...(Number.isFinite(Number(args.after)) ? { after: Number(args.after) } : {}),
         }) };
       } catch (err: unknown) {
         return { ok: false, error: `正则无效: ${String(err)}` };

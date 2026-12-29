@@ -20,6 +20,7 @@ import * as agentsRow from 'ac-agents';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
 import * as memoryRow from '../src/index';
+import { deriveThreads } from 'ac-memory-core';
 import * as toolsRow from 'ac-tools';
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -248,7 +249,7 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     const rows = session.rows.get('alice~a1')!;
     expect(rows).toHaveLength(1);
     expect(rows[0].source).toBe('memory-snapshot');
-    expect(rows[0].content).toContain('记忆时间线：2 条');
+    expect(rows[0].content).toContain('记忆：2 条'); // index 布局统计行（cr-2172）
     expect(rows[0].content).toContain('记忆二');
     expect(rows[0].payload).toBeUndefined(); // 注入行纯回放材料，水位不寄生 payload
     expect(tailUser()).toBe(wrapSystemReminder(rows[0].content!)); // 落账裸文，工作数组包裹 = 回放投影同字节
@@ -470,6 +471,18 @@ describe('ac-memory 注入协议（loop/before-run seam + 私有水位 .anchors�
     expect(session.rows.get('alice~a1')).toHaveLength(2);
   });
 
+  it('快照 index 布局进注入（cr-2172）：规则一链一行进问题簿、记录进最近段', async () => {
+    const ctx = await bootSession();
+    ctx.memory.write('a1', { content: '[教训] 规则甲', kind: 'rule', summary: '甲规则' });
+    ctx.memory.write('a1', { content: '[事实] 记录乙', origin: 'bob~a1' });
+    await runOnce(ctx, 'a1', 'alice~a1');
+    const session = ctx.get('session') as unknown as FakeSession;
+    const snap = session.rows.get('alice~a1')![0].content;
+    expect(snap).toContain('【问题簿】');
+    expect(snap).toContain('#1 甲规则');
+    expect(snap).toContain('【最近】');
+    expect(snap).toContain('记录乙');
+  });
 });
 
 describe('锚健壮性（脏输入自愈）', () => {
@@ -552,6 +565,71 @@ describe('工具面（memory_write / memory_grep）', () => {
     expect(r.ok).toBe(true);
     expect(String((r as { output?: unknown }).output)).toContain('#1');
   });
+});
+
+describe('v3 四型与问题链（cr-2172）', () => {
+  it('state 未写 until → 缺省有效期 = 今天 + stateTtlDays；写 YYYY-MM-DD → 该本地日终', async () => {
+    const { ctx } = await boot();
+    ctx.memory.write('a1', { content: '[待办] 补核', kind: 'state' });
+    ctx.memory.write('a1', { content: '[待办] 限时', kind: 'state', until: '2027-01-31' });
+    const [a, b] = ctx.memory.entries('a1');
+    const days = (Date.parse(a!.until!) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(13);
+    expect(days).toBeLessThan(15);
+    expect(new Date(b!.until!).getDate()).toBe(31);
+    expect(new Date(b!.until!).getHours()).toBe(23);
+  });
+
+  it('requireKind：开 → 不带 kind 拒绝并指路；关 → 按标签推导并在回执提示', async () => {
+    const strict = await boot({ withAgents: true, workspaceSettings: { 'alice~a1': { memory: { requireKind: true } } } });
+    strict.ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
+    const write = strict.ctx.tools.list().find((d) => d.name === 'memory_write')!;
+    const denied = await write.execute({ content: '[教训] 无型' }, { name: 'memory_write', agentId: 'a1', conversationId: 'alice~a1' });
+    expect(denied.ok).toBe(false);
+    expect(String(denied.error)).toContain('kind');
+    expect(strict.ctx.memory.entries('a1')).toHaveLength(0);
+    const ok = await write.execute({ content: '[教训] 有型', kind: 'rule' }, { name: 'memory_write', agentId: 'a1', conversationId: 'alice~a1' });
+    expect(ok.ok).toBe(true);
+
+    const lax = await boot({ withAgents: true });
+    lax.ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
+    const w2 = lax.ctx.tools.list().find((d) => d.name === 'memory_write')!;
+    const r = await w2.execute({ content: '[教训] 软引导' }, { name: 'memory_write', agentId: 'a1' });
+    expect(r.ok).toBe(true);
+    expect(String((r as { output?: unknown }).output)).toContain('按标签推导为 rule');
+  });
+
+  it('工具写链字段（thread/observe/expect/summary/links）落头注释；memory_grep thread 列全链', async () => {
+    const { ctx } = await boot({ withAgents: true });
+    ctx.agents.register({ id: 'a1', model: 'mock@mock-1' });
+    const w = ctx.tools.list().find((d) => d.name === 'memory_write')!;
+    const call = { name: 'memory_write', agentId: 'a1', conversationId: 'a1~a1' };
+    await w.execute({ content: '[教训] 原始', kind: 'rule', expect: '预期' }, call);
+    await w.execute({ content: '[教训] 复发', kind: 'rule', thread: '1', observe: { target: '#1', outcome: 'miss' }, summary: '根因→规则' }, call);
+    await w.execute({ content: '[教训] 研究第 1 轮' }, call);
+    await w.execute({ content: '[记录] 研究线收口', kind: 'record', thread: 'cr-7', links: [3] }, call);
+    const entries = ctx.memory.entries('a1');
+    expect(entries[1]).toMatchObject({ thread: '#1', observe: { target: '#1', outcome: 'miss' }, summary: '根因→规则' });
+    expect(entries[3]).toMatchObject({ thread: 'cr-7', links: [3] });
+    const grep = ctx.tools.list().find((d) => d.name === 'memory_grep')!;
+    const r = await grep.execute({ thread: '1' }, { name: 'memory_grep', agentId: 'a1' });
+    const out = String((r as { output?: unknown }).output);
+    expect(out).toContain('#1 ');
+    expect(out).toContain('#2 ');
+    expect(out).not.toContain('#3 ');
+    // links 收编：被标成「教训」的研究轮次按收编条改型为 record，并归外部链 cr-7
+    expect(deriveThreads(entries).kindOf.get(3)).toBe('record');
+    const r2 = await grep.execute({ thread: 'cr-7', kind: 'record' }, { name: 'memory_grep', agentId: 'a1' });
+    expect(String((r2 as { output?: unknown }).output)).toContain('#3 ');
+  });
+
+  it('带链字段的条目可 forget（头行重建含链字段——否则静默拒删）', async () => {
+    const { ctx } = await boot();
+    ctx.memory.write('a1', { content: '[教训] 带链', kind: 'rule', thread: '#9', expect: 'e', summary: 's', observe: { target: '#9', outcome: 'hit' }, env: 'm@f', links: [3] });
+    expect(ctx.memory.forget('a1', 1).ok).toBe(true);
+    expect(ctx.memory.entries('a1')).toHaveLength(0);
+  });
+
 });
 
 describe('物化 seq + memory_forget（回收站语义）', () => {
@@ -746,6 +824,33 @@ describe('记忆整理轮（dream）', () => {
     ctx.memory.write('a1', { content: '二' });
     await trigger(ctx);
     expect(delivered).toHaveLength(1);
+  });
+
+  it('未链规则 ≥N（新增不足也唤醒）→ 指令含四型盘点与归链动作（cr-2172）', async () => {
+    const root = tmpRoot();
+    const delivered: Array<Record<string, unknown>> = [];
+    const ctx = await bootDream({ root, delivered, dream: { minNewEntries: 999, minUnlinked: 3 } });
+    for (const c of ['[教训] 甲', '[教训] 乙', '[教训] 丙']) ctx.memory.write('a1', { content: c, kind: 'rule' });
+    await trigger(ctx);
+    expect(delivered).toHaveLength(1);
+    const prompt = String(delivered[0].inbound);
+    expect(prompt).toContain('规则 3 链');
+    expect(prompt).toContain('未链（孤立条目）3');
+    expect(prompt).toContain('1. 归链');
+    expect(prompt).toContain('原件不 forget');
+  });
+
+  it('验证欠账 ≥M（有 expect 无 observe）→ 唤醒', async () => {
+    const root = tmpRoot();
+    const delivered: Array<Record<string, unknown>> = [];
+    const ctx = await bootDream({ root, delivered, dream: { minNewEntries: 999, minDebts: 2 } });
+    ctx.memory.write('a1', { content: '[教训] 甲', kind: 'rule', expect: '甲预期' });
+    await trigger(ctx);
+    expect(delivered).toHaveLength(0); // 欠账 1 < 2
+    ctx.memory.write('a1', { content: '[教训] 乙', kind: 'rule', expect: '乙预期' });
+    await trigger(ctx);
+    expect(delivered).toHaveLength(1);
+    expect(String(delivered[0].inbound)).toContain('验证欠账（有预期无观察）2');
   });
 
   it('整理轮自身收束 → 记水位且不重复触发（防自激）', async () => {

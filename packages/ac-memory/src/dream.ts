@@ -22,11 +22,16 @@
 //
 // 指令纪律：给方向、不给硬性规则（强模型上固定规则反而降低记忆增益）；
 //   限额 maxSteps 防失控。
+//
+// v3（cr-2172）：触发加「未链规则 ≥N ∨ 验证欠账 ≥M」（backfill 压力源——归链/补
+//   expect 收敛后自然回落）；指令按八动作优先级给方向（归链 / 补预期与索引句 /
+//   验证欠账 / 机制化提名 / 环境重估 / 合并沉降 / 跨 Agent 去重 / 纠错），规则链
+//   原件不 forget（attempts 留档，只折进索引）。
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Context } from '@agentchat/cordis';
-import type { MemoryEntry } from 'ac-memory-core';
+import { deriveThreads, isExpired, type MemoryEntry } from 'ac-memory-core';
 
 /** dream 行配置（settings['memory'].dream 覆盖） */
 export interface DreamSettings {
@@ -40,6 +45,10 @@ export interface DreamSettings {
   maxEntries?: number;
   /** 整理 run 步数上限（缺省 20——限额防失控） */
   maxSteps?: number;
+  /** 未链规则（孤立规则条目）触发阈值（缺省 12——backfill 压力源，归链后回落） */
+  minUnlinked?: number;
+  /** 验证欠账（有 expect 无 observe 的规则链）触发阈值（缺省 5） */
+  minDebts?: number;
 }
 
 /** 记忆服务最小结构面（避免 index ↔ dream 循环依赖） */
@@ -70,6 +79,8 @@ const DEFAULT_MIN_INTERVAL_HOURS = 20;
 const DEFAULT_MIN_NEW_ENTRIES = 8;
 const DEFAULT_MAX_ENTRIES = 400;
 const DEFAULT_MAX_STEPS = 20;
+const DEFAULT_MIN_UNLINKED = 12;
+const DEFAULT_MIN_DEBTS = 5;
 /** 在途整理轮的失效窗（超窗视为投递丢失，允许重来） */
 const PENDING_TTL_MS = 15 * 60_000;
 /** 重试下界：上一次投递尝试距现在不足此值时不投（防反复重投） */
@@ -125,7 +136,9 @@ export class DreamController {
     if (Date.now() - (state.lastAttemptAt ?? 0) < RETRY_GAP_MS) return; // 重试下界
     const growth = entries.length - (state.lastEntryCount ?? 0);
     const overSize = entries.length >= (cfg.maxEntries ?? DEFAULT_MAX_ENTRIES);
-    if (growth < (cfg.minNewEntries ?? DEFAULT_MIN_NEW_ENTRIES) && !overSize) return;
+    const chain = chainStats(entries);
+    const backlog = chain.unlinked >= (cfg.minUnlinked ?? DEFAULT_MIN_UNLINKED) || chain.debts >= (cfg.minDebts ?? DEFAULT_MIN_DEBTS);
+    if (growth < (cfg.minNewEntries ?? DEFAULT_MIN_NEW_ENTRIES) && !overSize && !backlog) return;
     const conv = this.ctx.get('conversation', false) as ConversationFace | undefined;
     if (conv === undefined) return; // 会话行缺席 = 无法唤醒（静默降级）
     const now = Date.now();
@@ -133,7 +146,7 @@ export class DreamController {
     try {
       // 整理轮 = 事件（origin:'dream' 由信封本体承载，不经 meta.origin /
       // mechanism 标记转手）
-      await conv.deliver(agentId, this.promptOf(entries, state), {
+      await conv.deliver(agentId, this.promptOf(entries, state, chain), {
         origin: 'dream',
         conversationId: agentId + '~' + agentId, // 自会话：不打扰任何用户线程
         requestId: DREAM_REQUEST_PREFIX + now,
@@ -212,7 +225,7 @@ export class DreamController {
    * 整理指令（措辞按「给方向不给规则」：四类动作 + 纪律，做多少由 Agent 判断）。
    * 统计行给足定位信息（条数/时间跨度/tag 分布）——避免 Agent 为摸底而翻全量。
    */
-  private promptOf(entries: MemoryEntry[], state: DreamState): string {
+  private promptOf(entries: MemoryEntry[], state: DreamState, chain: ChainStats): string {
     const times = entries.map((e) => e.at).filter((t): t is string => t !== undefined).sort();
     const span = times.length > 0 ? times[0].slice(0, 10) + ' ~ ' + times[times.length - 1].slice(0, 10) : '时间未知';
     const tags = new Map<string, number>();
@@ -225,17 +238,43 @@ export class DreamController {
       : '从未整理';
     return [
       '[记忆整理] 这是你的睡眠期记忆整理（dream）。你的长期记忆时间线现有 ' + entries.length + ' 条（时间跨度 ' + span + '；tags：' + tagLine + '；上次整理：' + last + '）。',
-      '整理目标：让时间线在有限的注入预算下更好用——近期与高价值的完整，陈旧的沉降，重复的合并，错误的更正。',
+      '四型盘点：规则 ' + chain.rules + ' 链，其中未链（孤立条目）' + chain.unlinked + '、验证欠账（有预期无观察）' + chain.debts + '；记录 ' + chain.records + '；过期状态 ' + chain.expiredState + '。新会话只注入：身份块 + 规则索引（一链一行）+ 最近记录——规则是否在场取决于链是否归好、索引句是否一句说清。',
       '',
-      '可用手段：memory_grep（pattern 正则 / since·until 时间 / tag / peer；不传参数看最近 50 条）、memory_write（追加新条目）、memory_forget（移入遗忘归档，可恢复，reason 记原因）。',
+      '可用手段：memory_grep（thread:#N 列全链 / kind / tag / since·until；超过 50 条按溢出注记的游标 before 续翻——读全量未链规则靠它）、memory_write（带 kind / thread / expect / summary / observe / fix / links）、memory_forget（移入遗忘归档，可恢复，reason 记原因）。',
       '',
       '建议按此优先级处理（做多少由你判断，拿不准就保留）：',
-      '1. 纠错：与当前已知事实矛盾、或已被后来条目推翻的结论——写一条更正条目，再 forget 旧条。',
-      '2. 合并：同一主题散落的碎片——写一条完整自洽的合并条目，再逐条 forget 原件（reason 写「合并入 #新号」）。',
-      '3. 沉降：一次性事实、已完成的待办、只对当时有意义的过程记录——forget（reason 写原因）。',
-      '4. 精炼：反复有效的教训保留最精炼表述（注入预算有限，精炼即提升）。',
+      '1. 归链：未链的规则——同根因的挂到既有链（thread:#开启条）；散落多条的写一条带 summary/expect 的链头，用 links 收编；标成「教训」的研究轮次/运行日志 → 写一条 kind:record 的链头 links 收编（不改原件）；标成「档案」的一次性记录（某次点评原文 / 某次终态 / 某月沉降）同样收进记录链——身份段只留名册、协作关系、偏好。链 id 可用外部体系（cr-N / ISSUE-N / §21.x / 原则 N / goal id）。',
+      '2. 补预期与索引句：规则链缺 expect 的补 expect（适用条件/预期）；缺 summary 的补一条 summary（根因 → 规则一句，≤60 字）；正本在 note/台账的链只写指针 + 版本戳。',
+      '3. 验证欠账：有 expect 无 observe 的规则链——对照近期实际行为写 observe（hit / miss / partial）；miss 即复发，写明哪条、什么形态。',
+      '4. 机制化提名：✗≥3 的链——规则已固化进脚本/字段/守门的写 fix:mechanism；没有固化就不要标。',
+      '5. 环境重估：env 与当前模型/行集不符的链，写 observe:partial 注明「待重验」。',
+      '6. 合并与沉降：过期状态（until 已过）与一次性记录 → forget（reason 写原因）；无 until 的旧待办按是否仍有效判断，已失效的 forget；同一事件多份记录合并成一条；规则链的原件不 forget（attempts 留档，只折进索引）。',
+      '7. 跨 Agent 去重：同一事故多方各记一条的——保留一条主，其余用 ref 指回当事方条目。',
+      '8. 纠错：与当前已知事实矛盾、或已被后来条目推翻的结论——写一条更正条目挂同链，再 forget 错条。',
       '',
-      '纪律：不要凭空新增知识（新条目必须来自对已有条目的归纳/更正）；本次控制在 20 条操作内，做不完留给下次；这是机制任务——不要发起对话、不要等待用户，结束后用一两句话汇报（纠错/合并/沉降/精炼各几条）。',
+      '纪律：不要凭空新增知识（新条目必须来自对已有条目的归纳/更正/验证）；本次控制在 20 条操作内，按优先级做，做不完留给下次；这是机制任务——不要发起对话、不要等待用户，结束后用一两句话汇报（归链/补预期/验证/沉降各几条）。',
     ].join('\n');
   }
+}
+
+/** 四型盘点（触发判定与指令统计行共用） */
+interface ChainStats {
+  rules: number;
+  unlinked: number;
+  debts: number;
+  records: number;
+  expiredState: number;
+}
+
+function chainStats(entries: MemoryEntry[]): ChainStats {
+  const now = Date.now();
+  const { threads, kindOf } = deriveThreads(entries);
+  const rules = threads.filter((t) => t.kind === 'rule');
+  return {
+    rules: rules.length,
+    unlinked: rules.filter((t) => !t.linked).length,
+    debts: rules.filter((t) => t.expect !== undefined && t.miss + t.hit + t.partial === 0).length,
+    records: entries.filter((e) => kindOf.get(e.seq) === 'record').length,
+    expiredState: entries.filter((e) => kindOf.get(e.seq) === 'state' && isExpired(e, now)).length,
+  };
 }
