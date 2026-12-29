@@ -6,7 +6,7 @@
 // 自愈 / 回收）在 HostProcess 基类（host-process.ts，与 UIA 宿主共用），
 // 本文件只剩 fork + IPC 传输。
 // ============================================================
-import { fork, type ChildProcess, type Serializable } from 'node:child_process';
+import { fork, type ChildProcess, type ForkOptions, type Serializable } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HostProcess, type HostMessage, type HostTransport } from './host-process.ts';
 
@@ -26,6 +26,9 @@ export interface RobotExecutorOptions {
   logger?: ExecutorLogger;
 }
 
+/** fork 选项面：@types/node 的 ForkOptions 漏了 windowsHide（fork 原样透传 spawn，运行时生效） */
+type ForkSpawnOptions = ForkOptions & { windowsHide: boolean };
+
 class ForkTransport implements HostTransport {
   private readonly options: RobotExecutorOptions;
   private readonly logger: ExecutorLogger | undefined;
@@ -37,12 +40,16 @@ class ForkTransport implements HostTransport {
 
   spawn(onMessage: (msg: HostMessage) => void, onExit: (code: number | null, signal: string | null) => void): ChildProcess {
     const script = this.options.hostScript ?? fileURLToPath(new URL('./host.ts', import.meta.url));
-    const child = fork(script, [], {
+    const opts: ForkSpawnOptions = {
       execArgv: ['--experimental-strip-types'],
       serialization: 'advanced',
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       cwd: this.options.cwd ?? fileURLToPath(new URL('.', import.meta.url)),
-    });
+      // cr-2185：壳由宿主 detached 拉起（DETACHED_PROCESS，无控制台），这个控制台
+      // 子进程不给 CREATE_NO_WINDOW 就被 Windows 新建一个可见控制台窗口（每次拉起弹一次）
+      windowsHide: true,
+    };
+    const child = fork(script, [], opts);
     child.stderr?.on('data', (d: Buffer) => this.logger?.warn('[computer executor] ' + String(d).trim()));
     child.on('message', (msg: HostMessage) => onMessage(msg));
     child.on('exit', onExit);
