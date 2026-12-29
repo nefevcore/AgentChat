@@ -1,7 +1,7 @@
 # 移动端「面」与功能目录草案
 
 > 性质：实施计划草案（-plan，草稿）——移动端功能目录（进 / 不进 / 降级）与「按端选面」机制可行性；裁决后迁 `docs/design/platform/` 定稿。
-> 状态：草案待裁决 · cr-2193 2026-12-29
+> 状态：目录已裁决（2026-12-29 用户裁决 tickets / onboarding 不进、system 进），机制方案待立项 · cr-2193 2026-12-29
 > 读者：裁决移动端产品面的人（项目所有者）；实施 `apps/ui` 壳装载与移动范式的人。
 
 ## 0. 结论速查
@@ -45,18 +45,18 @@
 | ui-remote | settings:section | 设备页 | 降级 | 只读：状态 / 审计；配对走原生面板 |
 | ui-fs / ui-shell / ui-run-code / ui-browser / ui-web | tool-card / aux-sidebar | 桌面工具结果富视图 | 降级 | 不装载即退回 ui-tool 通用卡（点名缺席降级语义） |
 | ui-quota | aux-sidebar | 额度 | 降级 | 只读小卡或并入「更多」 |
-| ui-tickets | primary-sidebar / inject-card / composer-hint | 入向工单 | 待核 | 手机端是否需要工单域 |
-| ui-onboarding | activity-bar:more-menu / overlay | 「更多」菜单壳 | 待核 | 若「更多」Sheet 归此行则必须进 |
-| ui-system | overlay | 系统弹层 | 待核 | 更新 / 重启提示是否依赖 |
+| ui-tickets | primary-sidebar / inject-card / composer-hint | 入向工单 | 不进 | 用户裁决 2026-12-29；工单域桌面专属 |
+| ui-onboarding | activity-bar:more-menu / overlay | 新手引导向导 + 「更多」里的「新手引导」项 | 不进 | 用户裁决 2026-12-29；「更多」Sheet 本体不归此行（它只贡献「新手引导」一项），不进只少一项 |
+| ui-system | overlay | 版本对话框等系统弹层 | 进 | 用户裁决 2026-12-29 |
 | ui-plugin-registry | settings:section | 插件管理 | 不进 | 桌面管理面 |
 | ui-llm-pool / ui-search-pool | settings:section | 模型池 / 搜索池配置 | 不进 | 桌面管理面 |
 | ui-inbound | settings:section | 入向通道配置 | 不进 | 桌面管理面 |
 | ui-desktop-storage | settings:section | 桌面存储 | 不进 | |
 | ui-monitor | activity-bar / main | 监控 | 不进 | |
 | ui-schedule / ui-timer / ui-usage | aux-sidebar | 日程 / 定时 / 用量 | 不进 | 首版不进，按需再开 |
-| ui-skill | （无席位） | 技能 | 不进 | 待核其注入路径是否被转录依赖 |
+| ui-skill | （无席位，数据面） | 技能清单 RPC 客户端 | 进 | 零 UI 成本；消费方经 `client/api` 种子静态 import，装不装载无差别，保守进 |
 
-计数：进 12 + 降级 9 + 待核 4 + 不进 11 ≈ 36 行；移动面装载 ≈ 21 行（含降级），首版可只开 12 行核心试水。
+计数（2026-12-29 用户裁决后）：进 14 + 降级 9 + 不进 13 = 36 行，待核 0；移动面装载 23 行（含降级），首版可只开 14 行核心试水。
 
 ## 三、「按端选面」机制可行性（WebUI v3）
 
