@@ -54,6 +54,16 @@ if (process.env.AGENTCHAT_DEV_MODE !== undefined) {
   );
   delete process.env.AGENTCHAT_DEV_MODE;
 }
+// 宿主锚 / 安装面 env 渗漏防线（cr-2202）：开发/打包 shell 导出的 AGENTCHAT_HOME
+// 等覆盖变量若继承进测试，resolveAnchors 会指向 dist 安装根（测试跑在 bundle 上、
+// 静态面/壳入口指向真实安装）——确定性与数据根隔离双失。锚面一律回落源码缺省；
+// 测试要覆盖锚时在用例内自设并还原（shell-bundle / host-revive 同款）。
+for (const key of ['AGENTCHAT_HOME', 'AGENTCHAT_CATALOG', 'AGENTCHAT_TEMPLATES', 'AGENTCHAT_STATIC', 'AGENTCHAT_SHELL_BOOT', 'AGENTCHAT_VERSION_JSON', 'AGENTCHAT_EXE', 'AGENTCHAT_NO_BRANDED_EXE']) {
+  if (process.env[key] !== undefined) {
+    console.warn(`[vitest-setup-chdir] 摘除渗漏的 ${key}=${process.env[key]}（测试锚面须回落源码缺省）`);
+    delete process.env[key];
+  }
+}
 // 孤儿对账清扫默认关闭：测试进程会真枚举/真杀机器上的进程
 // ——非密封动作，测试环境一律不做；生产 boot 路径不受影响。
 process.env.AGENTCHAT_ORPHAN_REAP = 'off';

@@ -16,7 +16,17 @@ import type { HostBootResult } from '../boot.ts';
 
 const HERE = path.resolve(__dirname, '../../..');
 const CATALOG = path.join(HERE, 'apps/catalog/row-catalog.json');
-const SANDBOX = path.join(HERE, 'sandbox');
+const SANDBOX = path.resolve(HERE, 'sandbox');
+
+/** 每进程专属沙箱根（cr-2202）：固定目录会在全量 + 单跑并发时共用数据根与
+ * PostOffice IPC 端点（Windows 同名 pipe 可多实例 → 帧串线/互删）。pid 后缀
+ * 隔离 + 越界断言（只允许落在 sandbox/ 下，不得指向真实数据根）。 */
+function sandboxRoot(name: string): string {
+  const root = path.resolve(SANDBOX, `${name}-${process.pid}`);
+  if (!root.startsWith(SANDBOX + path.sep)) throw new Error('测试数据根越界（须在 sandbox/ 下）：' + root);
+  fs.rmSync(root, { recursive: true, force: true });
+  return root;
+}
 
 let host: HostBootResult | null = null;
 afterAll(async () => {
@@ -24,7 +34,7 @@ afterAll(async () => {
   host = null;
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
-const ROOT = path.join(SANDBOX, 'host-boot-test');
+const ROOT = sandboxRoot('host-boot-test');
 
 /** 宿主 agents 编辑面最小面（装配断言用——服务类型住 ac-host-rows） */
 interface HostAgentsFace {
@@ -279,8 +289,7 @@ describe('宿主 boot（单树装配面）', () => {
   });
 
   it('偏好裁剪：disable 一行 = 派生集少一行（缺行 fail-loud 已无目标行——全就位）', async () => {
-    const dataRoot = path.join(SANDBOX, 'host-boot-missing-test');
-    fs.rmSync(dataRoot, { recursive: true, force: true });
+    const dataRoot = sandboxRoot('host-boot-missing-test');
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, preferences: [{ id: 'backup', disabled: true }] });
     expect(h.rowIds).not.toContain('backup');
     expect(h.rowIds.length).toBe(35); // 全集 36 - disabled backup
@@ -291,8 +300,7 @@ describe('宿主 boot（单树装配面）', () => {
   it('装配终检 fail-loud：依赖行被显式排除 → 未激活', async () => {
     // agent-admin inject ['webServer','agents']：摘 agents 行 = 本行 PENDING
     //（双 ctx 形态下这条洞是静默的——终检即断根点）
-    const dataRoot = path.join(SANDBOX, 'host-boot-pending-test');
-    fs.rmSync(dataRoot, { recursive: true, force: true });
+    const dataRoot = sandboxRoot('host-boot-pending-test');
     await expect(bootHost({
       dataRoot,
       catalogFile: CATALOG,
@@ -309,8 +317,7 @@ describe('宿主 boot（单树装配面）', () => {
 
 describe('restart_host 完成通知 × 保留字端点闸', () => {
   it('host.restart：agentId 为保留字（user）→ accepted:false 且不落标记、不触重启；省略 agentId → 只重启不通知', async () => {
-    const dataRoot = path.join(SANDBOX, 'host-boot-restart-notify-test');
-    fs.rmSync(dataRoot, { recursive: true, force: true });
+    const dataRoot = sandboxRoot('host-boot-restart-notify-test');
     const restarts: string[] = [];
     const h = await bootHost({ dataRoot, catalogFile: CATALOG, orchestrate: false, onRestartRequest: (s) => { restarts.push(s); } });
     const desk = h.po.serviceDesk!;
@@ -329,8 +336,7 @@ describe('restart_host 完成通知 × 保留字端点闸', () => {
   });
 
   it('boot 通知段：旧代标记 sender=user（保留字）→ 跳过投递、标记已删、outbox 零死信', async () => {
-    const dataRoot = path.join(SANDBOX, 'host-boot-restart-notify-test-2');
-    fs.rmSync(dataRoot, { recursive: true, force: true });
+    const dataRoot = sandboxRoot('host-boot-restart-notify-test-2');
     fs.mkdirSync(path.join(dataRoot, '.runtime'), { recursive: true });
     fs.writeFileSync(path.join(dataRoot, '.runtime', 'restart-host-notify.json'),
       JSON.stringify({ sender: 'user', conversationId: null, requestedAt: new Date().toISOString() }), 'utf-8');
@@ -345,8 +351,7 @@ describe('restart_host 完成通知 × 保留字端点闸', () => {
 
 describe('boot viewer 投影对账自愈（读时投影固有属性）', () => {
   it('agent 账本在场 viewer 缺席 → boot 不物化；终稿层读时投影恒可读（清 viewer/ 自愈成为读面属性）', async () => {
-    const dataRoot = path.join(SANDBOX, 'host-boot-projection-test');
-    fs.rmSync(dataRoot, { recursive: true, force: true });
+    const dataRoot = sandboxRoot('host-boot-projection-test');
     // 第一层真值在场、第三层投影缺席（清 viewer/ 后的形态）
     const uuid = 'proj-1';
     const w = new LedgerWriter(path.join(dataRoot, 'agents', 'helper', 'sessions', uuid),
@@ -370,7 +375,7 @@ describe('boot viewer 投影对账自愈（读时投影固有属性）', () => {
 
 describe('host.patch.yml 用户差量层', () => {
   it('custom 停用一行 = 派生行集少一行（∪ host-rows 镜像窗口）', async () => {
-    const dataRoot = path.join('sandbox', 'test-host-custom-' + process.pid);
+    const dataRoot = sandboxRoot('test-host-custom');
     try {
       const all = await bootHost({ dataRoot: dataRoot + '-a', catalogFile: CATALOG, orchestrate: false });
       const base = all.rowIds.length;
@@ -384,6 +389,17 @@ describe('host.patch.yml 用户差量层', () => {
       await cut.close();
     } finally {
       fs.rmSync(dataRoot, { recursive: true, force: true });
+      fs.rmSync(dataRoot + '-a', { recursive: true, force: true });
+      fs.rmSync(dataRoot + '-b', { recursive: true, force: true });
     }
   }, 30000);
+});
+
+describe('测试数据根与宿主锚隔离（cr-2202）', () => {
+  it('测试进程不继承真实数据根 / 安装锚 env；沙箱根恒在 sandbox/ 下且按 pid 隔离', () => {
+    expect(process.env.AGENTCHAT_DATA_ROOT).toBeUndefined();
+    expect(process.env.AGENTCHAT_HOME).toBeUndefined();
+    expect(path.resolve(ROOT).startsWith(SANDBOX + path.sep)).toBe(true);
+    expect(ROOT.endsWith('-' + process.pid)).toBe(true);
+  });
 });
