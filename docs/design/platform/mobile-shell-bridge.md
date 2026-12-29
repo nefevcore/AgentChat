@@ -113,6 +113,12 @@
 - R9 前端接线（cr-2160）：原生状态全键回填/镜像（themeId / lastContext / notify 偏好）+ 设置「通知」节 + notifyBridge 尊重偏好。
 - S1 剩余（cr-2161）：设备页「设备审计」卡片（remote/audit）+ 只读会话模式开关（设置节 + ChatInput 禁用）。
 
+### 7.2 移动面（cr-2195）
+
+- 壳侧按端裁行：`apps/ui/client/mobile-face.ts`——允许表 = 目录「进 + 降级」25 行（正本 `reports/mobile-face-plan-draft.md` §二），面判定 = `window.AgentChatShell` 在场（本桥 `addJavascriptInterface`）或 `?face=mobile`；被裁的 11 个桌面管理面行包不经回环桥取回。机制说明见 `webui-v3.md` §4.3.3「按端选面」。
+- 不改壳桥契约、不改 wire：面只是壳的渲染决策；首开经中继取回的行包资源 68 → 46（桌面 headless 对照）。
+- 降级行的窄屏形态仍归行内媒体查询； dock 展开态返回键另见 cr-2192。
+
 ### 7.1 R6 线格式（与旧路兼容）
 
 - 旧 `http/read|write|static` 维持 4MiB 单帧上限与语义不变；客户端仅在其返回 413（>4MiB）时自动改用 `http/stream-open` → `http/stream-chunk`×N（失败 `http/stream-cancel`）。

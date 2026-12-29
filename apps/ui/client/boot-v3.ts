@@ -22,6 +22,7 @@ import { skeletonSeedsV3 } from './seeds-v3.ts';
 import { createClientModuleSystem, type ScriptLoader } from './module-system.ts';
 import { loadIsolatedRowV3, type IsolatedRowHandle } from './isolated-host-v3.ts';
 import { hostUrl } from './host-endpoint.ts';
+import { applyFace, detectFace, type Face } from './mobile-face.ts';
 
 /** 重 boot 推迟期间的重判间隔（流式窗口守卫末帧 2.5s + 本间隔 = 推迟上界） */
 export const REBOOT_RETRY_MS = 1000;
@@ -40,6 +41,8 @@ export interface BootV3Options {
   /** 重 boot 推迟门：true = 此刻不刷、每 REBOOT_RETRY_MS 重判直到放行（缺省恒放行；
    *  main.ts 接流式窗口守卫） */
   rebootBlocked?: () => boolean;
+  /** 面（缺省 detectFace()：壳桥在场 / ?face= → mobile；桌面 → desktop；测试注入） */
+  face?: Face;
 }
 
 export interface BootV3Result {
@@ -81,8 +84,15 @@ function isolatedEntryOf(rows: WireRow[], id: string): string | undefined {
  */
 export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV3Result> {
   const fetchWire = options.fetchWire ?? defaultFetchWire;
+  // 移动面：拉取后按允许表裁行（boot 与 reload 同一口径——比对基线恒为裁后行集）
+  const face = options.face ?? detectFace();
+  const fetchFaced = async (): Promise<Wire> => {
+    const sel = applyFace(await fetchWire(), face);
+    if (sel.dropped.length > 0) traceSwitch('boot-wire', `面 ${face}：裁 ${sel.dropped.length} 行（${sel.dropped.join(',')}）`);
+    return sel.wire;
+  };
   const tWire = Date.now();
-  const wire = await fetchWire();
+  const wire = await fetchFaced();
   traceSwitch('boot-wire', `wire 拉取 ${Date.now() - tWire}ms（${wire.rows.length} 行）`);
   const rowsById = new Map<string, WireRow>(wire.rows.map((r) => [r.id, r]));
   // 跨行引用一律经 <pkg>/client/api 种子（提供方声明面）；wire 行只按行 id 物化。
@@ -186,7 +196,7 @@ export async function bootUiClientV3(options: BootV3Options = {}): Promise<BootV
     rebootPage();
   };
   const reload = async (): Promise<void> => {
-    const next = await fetchWire();
+    const next = await fetchFaced();
     const before = loadableKeys(wire.rows);
     const after = loadableKeys(next.rows);
     if (before.size !== after.size || [...after].some((key) => !before.has(key))) {
