@@ -2231,4 +2231,5 @@
 - 【cr-2210 2026-12-30 塔机（spire-tower）局域网 Linux 预检机：node24+pnpm 安装 + scripts/remote-preflight.ps1】
 - 【cr-2211 2026-12-30 修复 Linux 预检暴露的 56 个测试失败 + e2e-bundle：listenIpcConns 不建 <dataRoot>/ipc 目录（POSIX bind EACCES）+ Windows 路径假设测试】
 - 【cr-2212 2026-12-30 评估通道转发（git→GitHub 中继实测验收）与判定会话「双发」机制（只读结论 + 最小改动建议）】
+- 【cr-2213 2026-12-30 按方案 A 推进 v0.9.0 发版：排查发版阻塞文件、修复 adt 仓发布 workflow 并本地提交 0.13.0 树、记录 npm 凭据受阻与 AgentChat 切换准备】
 
