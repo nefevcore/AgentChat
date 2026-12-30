@@ -651,12 +651,12 @@ export function createFeedCore(
   function noteFirstPageSettled(d: DialogFeed | undefined): void {
     if (d) d.firstPageSettleCount += 1;
   }
-  /** 收束 / 注入落账 → 重拉首屏（收敛协议）：
-   *  · session/run-settled 事件（settlement durable 落盘后端确证）→ delay=0
-   *    即时重拉——构造保证下无赌窗；
-   *  · session/context-injected 帧（注入落账，超阈值正文不随帧）→ delay=500
-   *    去抖重拉，权威行 contextContent 同锚吸收进直播行（卡可展开）；
-   *  · 用户点开载入中的注入卡 → loadInjectBodies 立即强制重拉（cr-2164）。
+  /** 收束 → 重拉首屏（收敛协议）：
+   *  · session/run-settled 事件（settlement durable 落盘后端确证）→ 即时
+   *    重拉——构造保证下无赌窗；
+   *  · 注入正文不走重拉（cr-2225：context/journaled 落盘确证帧按锚补入）；
+   *    用户点开载入中的注入卡 → loadInjectBodies 立即强制重拉（cr-2164，
+   *    丢帧兜底）。
    *  期间新 run 开跑也无害——合并自带 live-wins 对齐。矩阵 pair（不含
    *  viewer）走 loadPairHistory（对桶两端寻址），直答/single 走常规
    *  loadHistory。 */
@@ -664,12 +664,10 @@ export function createFeedCore(
   // 不重拉就永远换不成权威收束行（persistedMsgId 缺失 → 分支/编辑/删除
   // 按钮要刷新页面才出现）。
   //
-  // 两个调用方（cr-2164 2026-12-29 校准）：run-settled durable 确证 delay=0；
-  // 注入帧落账 delay=500（权威行带 contextContent，同锚吸收进直播行）。
-  // 此前 delay>0 路径挂着一道「durable 驱动 2s 内跳过」守卫——它服务的是
-  // 已退役的 after-run 500ms 兜底；对注入路径纯属误伤：排队信在上一 run
-  // 收束瞬间起跑，before-run 材料帧紧跟 durable 重拉到窗 → 重拉被吞 → 直播
-  // 卡整个 run 存续期无正文、点不开。注入帧是新事实，不是冗余——守卫撤。
+  // 两个调用方（cr-2164 2026-12-29 校准；cr-2225 2026-12-30 注入帧路径退役）：
+  // run-settled durable 确证；用户点开载入卡的手势重拉。注入帧的 500ms 去抖
+  // 重拉曾挂着一道「durable 驱动 2s 内跳过」守卫（服务已退役的 after-run 兜底，
+  // 对注入路径纯属误伤）——整条路径连守卫一起退役。
   //
   // 分区相关性门控：重拉只对【已落过首屏】的分区生效。后台会话
   //（定时/子 Agent/别的 Agent 自会话）的收束帧同样广播到前端——无条件
@@ -691,28 +689,21 @@ export function createFeedCore(
     }
     loadHistory(dialogId, VIEWER_ID.value, agentKeyOf(dialogId), kind === 'single' ? key : undefined, force, true);
   }
-  // 延迟重拉去抖（cr-2164）：同拍多帧（before-run 材料 ×N 在 20ms 内连发）
-  // 只发一次首屏请求——此前每帧各起一个定时器，N 次 RPC 仅末个应答生效。
-  const _settleReloadTimer = new Map<DialogId, ReturnType<typeof setTimeout>>();
-  function scheduleSettlementReload(dialogId: DialogId, conversationId: string | undefined, delayMs = 500) {
+  // 收束重拉入口（分区相关性门控在此：空壳分区不预拉）。cr-2225 2026-12-30 起
+  // 注入帧不再经此路径（正文由 context/journaled 落盘确证帧按锚补入），500ms
+  // 去抖定时器随之退役。
+  function scheduleSettlementReload(dialogId: DialogId, conversationId: string | undefined) {
     const target = dialogs.value[dialogId];
     if (target !== undefined && target.status === 'idle') return;
-    if (delayMs <= 0) { runSettlementReload(dialogId, conversationId); return; }
-    if (_settleReloadTimer.has(dialogId)) return; // 在途定时器已覆盖本拍
-    _settleReloadTimer.set(dialogId, setTimeout(() => {
-      _settleReloadTimer.delete(dialogId);
-      runSettlementReload(dialogId, conversationId);
-    }, delayMs));
+    runSettlementReload(dialogId, conversationId);
   }
-  /** 注入卡正文按需拉取（cr-2164）：直播帧按瘦身纪律不带正文，载入窗口
-   *  （落账 → 延迟重拉吸收）内卡无正文；用户点开载入中的卡 → 不等 500ms
-   *  定时器、不受指纹短路——立即强制重拉该分区首屏，同锚吸收 contextContent
-   *  后展开体自然到位（journal 落账先于用户反应，权威行已在）。 */
+  /** 注入卡正文按需拉取（cr-2164）：载入窗口（直播帧已到、context/journaled
+   *  落盘确证帧未到 / 丢失）内卡无正文；用户点开载入中的卡 → 不受指纹短路，
+   *  立即强制重拉该分区首屏，同锚吸收 contextContent 后展开体自然到位
+   *  （journal 落账先于用户反应，权威行已在）。cr-2225 后 = 丢帧兜底。 */
   function loadInjectBodies(agent: string | undefined, conversationId: string | undefined): void {
     const rk = routeDialog(frameAgentId(agent), conversationId);
     if (!rk) return;
-    const pending = _settleReloadTimer.get(rk.dialogId);
-    if (pending !== undefined) { clearTimeout(pending); _settleReloadTimer.delete(rk.dialogId); }
     runSettlementReload(rk.dialogId, conversationId, true);
   }
 
@@ -2453,8 +2444,8 @@ export function createFeedCore(
   /** 机制通知上屏（source='event' 入站——message-received 空闲路径与
    *  steered 忙路径共用）：系统事件行（分隔符渲染），与落盘 role:'event' /
    *  刷新历史同形。群分区同样不进（内容源 = post 行；群历史无 event 行）。
-   *  contextContent = 小体积正文随帧（cr-2188）：直播行到帧即有展开体，不等
-   *  重拉；超阈值帧缺席，仍靠重拉同锚吸收。 */
+   *  contextContent = 小体积正文随帧（cr-2188）：直播行到帧即有展开体；超阈值
+   *  由 context/journaled 落盘确证帧按锚补入（cr-2225），重拉只剩兜底。 */
   function showEventNotice(agent: string | undefined, conversationId: string | undefined, content: string, anchor?: string, injectSource?: string, injectBytes?: number, payload?: { questions?: Array<{ question: string; options?: string[]; multi?: boolean }>; answers?: Array<string | string[] | null>; outcome?: 'answered' | 'timeout'; interactionId?: string }, runId?: string, origin?: string, delivery?: 'steer' | 'queue' | 'silent', contextContent?: string): void {
     // anchor（injectionId）双重职责：消息行去重键 + 未读幂等锚
     const keys = routeDialog(agent, conversationId, agent);
@@ -3010,13 +3001,14 @@ export function createFeedCore(
         // 重拉 + 悬挂探针 + 发送 watchdog）：权威收束行替换 partial 检查点行
         // 与直播行，补 persistedMsgId 供分支/编辑/删除定位——不止覆盖「run 中
         // 做过历史合并」的分区（一直开着的会话同样需要换权威行）
-        scheduleSettlementReload(keys.dialogId, p?.conversationId, 0);
+        scheduleSettlementReload(keys.dialogId, p?.conversationId);
         return;
       }
       case 'session/context-injected': {
         // 流式运行期 context 注入可见性：技能注入等 context 行落账即通知——
         // 渲染为事件分隔行（与刷新后的 context 行同渲染位）。正文按阈值随帧
-        //（cr-2188：小体积即到、卡到帧即可展开；超阈值不广播，重拉同锚吸收）
+        //（cr-2188：小体积即到、卡到帧即可展开；超阈值不随直播帧，由紧随其后
+        // 的 context/journaled 落盘确证帧按锚补入——cr-2225）
         // ——文案 = label 直出，与刷新后 toHistoryMessages 的
         // r.label ?? r.content 同源同形（label 已是完整文案，不拼前缀）；
         // label 缺席回落摘要词。
@@ -3046,9 +3038,9 @@ export function createFeedCore(
         // 重拉后闪没）；「正在整理」态照常点亮（下方逻辑不受此门影响）。
         const imView = viewOf((routeDialog(frameAgentId(agentId), conversationId) ?? { dialogId: '' as DialogId }).dialogId);
         if (imView !== 'im') showEventNotice(frameAgentId(agentId), conversationId, text, anchor, source || undefined, injectBytes, payload, injectRun, frameOrigin, frameDelivery, frameContent);
-        // 注入落账即调度延迟重拉（500ms）：权威行带 contextContent，与直播行
-        // 同锚合并（吸收语义）后卡片即可展开。与 settlement 重拉共用同一函数
-        //（指纹短路 + requestId 守卫天然幂等，不产生风暴）。
+        // 正文 / 附件由 context/journaled 帧按锚补入（落盘确证，cr-2225）——此处
+        // 不再调度 500ms 去抖重拉：账本变化的感知不再靠猜的常数 + 全量首屏 RPC；
+        // 丢帧兜底 = 点开载入卡 loadInjectBodies 强制重拉 / 收束重拉。
         // 归档整理请求卡 = "正在整理"态点亮源；archive/completed 帧收口。
         if (source === ARCHIVE_REVIEW_REQUEST_SOURCE) {
           const rk0 = routeDialog(frameAgentId(agentId), conversationId);
@@ -3059,10 +3051,28 @@ export function createFeedCore(
             else archiveReviewRunOf.delete(rk0.dialogId);
           }
         }
-        if (anchor !== undefined) {
-          const rk = routeDialog(frameAgentId(agentId), conversationId);
-          if (rk) scheduleSettlementReload(rk.dialogId, conversationId);
-        }
+        return;
+      }
+      case 'context/journaled': {
+        // 注入 / 会话级 context 行落盘确证（ledger/event-appended 投影，cr-2225
+        // 2026-12-30）：直播卡与账本行是同一份事实的两次更新——全文 / 附件随帧
+        // 按锚原位补入，不等定时重拉。只吸收不建行：未命中直播行 = IM 档不建卡
+        // / 帧丢失 / 分区未落首屏，历史重拉覆盖；直播值不回卷（历史值不覆盖）。
+        const [p] = args as [{ agent?: string; conversationId?: string; anchor?: string; content?: string; attachments?: unknown } | undefined];
+        const agent = frameAgentId(p?.agent);
+        if (!isUserConversation(agent, p?.conversationId)) return;
+        const keys = routeDialog(agent, p?.conversationId);
+        if (!keys || typeof p?.anchor !== 'string' || !p.anchor) return;
+        const live = dialogs.value[keys.dialogId]?.rawMessages.find((m) => m.role === 'event' && m.persistedMsgId === p.anchor);
+        if (live === undefined) return;
+        const files = attachmentFilesOf(p.attachments as Array<{ kind?: string; ref?: string; filename?: string }> | undefined);
+        if (live.contextContent !== undefined && (live.files !== undefined || files === undefined)) return;
+        reviseMsg(keys.dialogId, live.id, (x) => ({
+          ...x,
+          ...(x.contextContent === undefined && typeof p.content === 'string' ? { contextContent: p.content } : {}),
+          ...(x.files === undefined && files !== undefined ? { files } : {}),
+        }));
+        bump(keys.dialogId);
         return;
       }
       case 'system/restarting': {

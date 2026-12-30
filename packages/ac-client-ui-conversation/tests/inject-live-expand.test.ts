@@ -1,16 +1,17 @@
 // ============================================================
-// inject-live-expand.test.ts —— 注入卡直播期可展开（cr-2164 2026-12-29）
+// inject-live-expand.test.ts —— 注入卡直播期可展开（cr-2164 2026-12-29 立；
+// cr-2225 2026-12-30 换机制：落盘确证投影 context/journaled 取代 500ms 去抖重拉）
 //
-// 直播帧超阈值不带正文（cr-2188 起小体积随帧）：卡可展开依赖重拉同锚吸收 contextContent。
-// 用户现场「发送消息后立即展示的注入上下文，无法点击展开」——三层根因
-// 各锁一条：
-//  ① before-run 材料帧同拍 ×N（20ms 内连发）→ 只发一次延迟重拉（去抖——
-//     此前每帧各起一个定时器，N 次 RPC 仅末个应答生效）→ 直播行吸收正文；
-//  ② 用户点开载入中的卡 → feed.loadInjectBodies 立即强制重拉（不带指纹、
-//     不等 500ms 定时器）→ 吸收；在途定时器作废不二次往返；
-//  ③ 上一 run 收束的 durable 重拉刚到、排队信紧接起跑（before-run 帧在
-//     2s 内到窗）→ 注入重拉不再被「兜底冗余」守卫吞掉（守卫已撤）；
-//  ④ cr-2188：小体积正文随帧——到帧即可展开，不等重拉；重拉照发不覆盖。
+// 用户现场「发送消息后立即展示的注入上下文，无法点击展开」三层根因各锁一条，
+// cr-2225 后的机制形态：
+//  ① before-run 材料帧（session/context-injected）只上屏、零 RPC；紧随其后
+//     的 context/journaled（账本行 fsync 后的投影）按锚把正文补进直播行——
+//     此前靠 500ms 去抖 + 全量首屏重拉同锚吸收；
+//  ② 用户点开载入中的卡 → feed.loadInjectBodies 立即强制重拉（不带指纹）
+//     → 吸收——现为丢帧兜底，之后无定时器二次往返；
+//  ③ 上一 run 收束的 durable 重拉刚到、排队信紧接起跑 → 注入路径零 RPC
+//     （此前注入重拉曾被「兜底冗余」守卫吞掉——整条路径已退役）；
+//  ④ cr-2188 小体积正文随帧——到帧即可展开；journal 帧同锚到达不覆盖不翻倍。
 // ============================================================
 import { describe, it, expect, beforeAll } from 'vitest';
 import { reactive } from 'vue';
@@ -72,69 +73,84 @@ async function setup() {
   await new Promise((r) => setTimeout(r, 30));
   const D = feedFns.directDialog('alpha');
   const fire = (type: string, args: unknown[]) => { for (const h of rpc.eventHandlers) h(type, args); };
+  // 直播帧（事件先于落盘）：只上屏 + bytes 载入态，不带正文
   const materials = () => MATS.forEach(([kind, label], i) => fire('session/context-injected', [CONV, 'alpha', { source: kind, label, injectionId: 'inj-' + (i + 1), run: R, bytes: 300 }]));
+  // 落盘确证帧（ledger/event-appended 投影——账本行 fsync 后到窗，全文随帧）
+  const journaled = () => MATS.forEach(([kind, label, body], i) => fire('context/journaled', [{ agent: 'alpha', conversationId: CONV, seq: 10 + i, anchor: 'inj-' + (i + 1), run: R, source: kind, label, content: body, ts: 1000 + i }]));
   const dialog = () => (feed as unknown as { dialogs: { value: Record<string, { rawMessages: Array<Record<string, unknown>> }> } }).dialogs.value[D as string]!;
   const liveInj = () => dialog().rawMessages.filter((m) => typeof m.persistedMsgId === 'string' && String(m.persistedMsgId).startsWith('inj-'));
-  return { rpc, feed, D, fire, materials, dialog, liveInj, calls: () => rpc.state.historyCalls.length };
+  return { rpc, feed, D, fire, materials, journaled, dialog, liveInj, calls: () => rpc.state.historyCalls.length };
 }
 
-describe('cr-2164：注入卡直播期可展开', () => {
-  it('① 同拍材料帧 ×4 → 只发一次延迟重拉（去抖）→ 直播行全部吸收 contextContent', async () => {
+describe('cr-2164 / cr-2225：注入卡直播期可展开（落盘确证投影）', () => {
+  it('① 材料帧 ×4 零 RPC；context/journaled ×4 到帧 → 直播行全部吸收 contextContent（无定时重拉）', async () => {
     const t = await setup();
     const before = t.calls();
     t.feed.append(t.D as never, { id: 'u1', role: 'user', content: '你好', agent_id: 'user', timestamp: Date.now() } as never);
     t.materials(); // before-run 帧先于 run-started 到窗
     t.fire('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', run: R }]);
-    t.rpc.state.records = authoritative();
+    expect(t.liveInj().map((m) => m.contextContent)).toEqual([undefined, undefined, undefined, undefined]); // 载入态
+    t.journaled();
+    expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body)); // 帧到即有正文
     await new Promise((r) => setTimeout(r, 650));
-    expect(t.calls() - before).toBe(1);
-    expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body));
+    expect(t.calls() - before).toBe(0); // 500ms 去抖重拉已退役
   });
 
-  it('② 点开载入中的卡 → loadInjectBodies 立即强制重拉（无指纹）→ 吸收；在途定时器作废', async () => {
+  it('② 点开载入中的卡 → loadInjectBodies 立即强制重拉（无指纹）→ 吸收；之后无二次往返（丢帧兜底）', async () => {
     const t = await setup();
     const before = t.calls();
     t.feed.append(t.D as never, { id: 'u1', role: 'user', content: '你好', agent_id: 'user', timestamp: Date.now() } as never);
-    t.materials();
-    await new Promise((r) => setTimeout(r, 40)); // 用户在 500ms 定时器到期前点开
+    t.materials(); // journal 帧丢失的形态：卡停在载入态
+    await new Promise((r) => setTimeout(r, 40));
     t.rpc.state.records = authoritative();
     t.feed.loadInjectBodies('alpha', CONV);
     await new Promise((r) => setTimeout(r, 60));
     expect(t.calls() - before).toBe(1);
     expect(t.rpc.state.historyCalls.at(-1)).not.toHaveProperty('fingerprint'); // 用户手势：不受指纹短路
     expect(t.liveInj().every((m) => m.contextContent !== undefined)).toBe(true);
-    await new Promise((r) => setTimeout(r, 600)); // 被作废的定时器不再二次往返
+    await new Promise((r) => setTimeout(r, 600));
     expect(t.calls() - before).toBe(1);
   });
 
-  it('③ 上一 run 收束的 durable 重拉刚到 → 紧接的 before-run 帧仍触发重拉（守卫已撤）', async () => {
+  it('③ 上一 run 收束的 durable 重拉刚到 → 紧接的 before-run 帧零 RPC，journal 帧照样吸收', async () => {
     const t = await setup();
     const before = t.calls();
     t.feed.append(t.D as never, { id: 'u1', role: 'user', content: '你好', agent_id: 'user', timestamp: Date.now() } as never);
     t.fire('run/settled', [{ agent: 'alpha', conversationId: CONV, run: 'run-prev', finish: 'completed', text: '上一轮' }]); // durable 重拉 delay=0
     t.materials(); // 排队信紧接起跑
     t.fire('loop/run-started', [{ agent: 'alpha', conversationId: CONV, sender: 'user', run: R }]);
-    t.rpc.state.records = authoritative();
+    t.journaled();
     await new Promise((r) => setTimeout(r, 650));
-    expect(t.calls() - before).toBe(2); // durable 1 + 注入 1（此前注入重拉被 2s 守卫吞掉）
-    expect(t.liveInj().length).toBeGreaterThan(0);
+    expect(t.calls() - before).toBe(1); // 只有 durable 那 1 次——注入路径不再重拉
+    expect(t.liveInj().length).toBe(MATS.length);
     expect(t.liveInj().every((m) => m.contextContent !== undefined)).toBe(true);
   });
 
-  // cr-2188 2026-12-29：小体积正文随帧——到帧即有 contextContent，不等 500ms
-  // 去抖 + 全量首屏重拉；重拉照发（权威行换身 / 附件 / persistedMsgId 仍需），
-  // 同锚吸收「历史值不回卷直播值」保证正文不被覆盖、行不翻倍。
-  it('④ 小体积正文随帧 → 直播行到帧即有 contextContent；重拉同锚吸收不覆盖不翻倍', async () => {
+  // cr-2188 2026-12-29：小体积正文随帧——到帧即有 contextContent；journal 帧同锚
+  // 到达不覆盖直播值（历史值不回卷直播值）、行不翻倍。
+  it('④ 小体积正文随帧 → 到帧即有 contextContent；journal 帧同锚到达不覆盖不翻倍，零 RPC', async () => {
     const t = await setup();
     const before = t.calls();
     t.feed.append(t.D as never, { id: 'u1', role: 'user', content: '你好', agent_id: 'user', timestamp: Date.now() } as never);
     MATS.forEach(([kind, label, body], i) => t.fire('session/context-injected', [CONV, 'alpha', { source: kind, label, injectionId: 'inj-' + (i + 1), run: R, bytes: body.length, content: body }]));
-    expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body)); // 帧到即有正文，零 RPC
-    expect(t.calls() - before).toBe(0);
-    t.rpc.state.records = authoritative();
-    await new Promise((r) => setTimeout(r, 650));
-    expect(t.calls() - before).toBe(1); // 去抖重拉照发一次
-    expect(t.liveInj()).toHaveLength(MATS.length); // 同锚去重：权威行吸收不翻倍
+    expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body)); // 帧到即有正文
+    t.journaled(); // 投影行正文与直播值不同也不回卷：这里同值——断言不翻倍、不改写
+    expect(t.liveInj()).toHaveLength(MATS.length);
     expect(t.liveInj().map((m) => m.contextContent)).toEqual(MATS.map(([, , body]) => body));
+    await new Promise((r) => setTimeout(r, 650));
+    expect(t.calls() - before).toBe(0);
+  });
+
+  // 只吸收不建行：无同锚直播行（IM 档不建卡 / 帧先到分区未落首屏 / 帧丢失后
+  // 用户已切走）→ 不凭投影帧建行，历史重拉覆盖。
+  it('⑤ 未命中直播行 → 不建行（IM 档与未加载分区同形）', async () => {
+    const t = await setup();
+    t.feed.setViewMode(t.D as never, 'im' as never);
+    t.materials(); // IM 档不建注入卡
+    t.journaled();
+    expect(t.liveInj()).toHaveLength(0);
+    const t2 = await setup();
+    t2.journaled(); // 分区有、直播行无
+    expect(t2.liveInj()).toHaveLength(0);
   });
 });

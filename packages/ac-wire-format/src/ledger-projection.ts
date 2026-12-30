@@ -11,11 +11,12 @@
 //   · step/tool-call-result 行 → `tool/result`（subcall 全文内联随行）；
 //   · run-end 行 → `run/settled`（finish/usage/runMs + 同批终稿 message 行
 //     的 text——收敛单事实：落盘 durable 与前端重拉同一因果链）；
-//   · inject 行不投影——直播注入卡由既有 session/context-injected 帧承载
-//     （与 journalInject 同锚同时发射；resume 路径落账的 context 行
-//     〔source='resume'〕同样不投影——帧面未被事件行全覆盖，投影它反而
-//     双渲染）；
-//   · 入站 message/context、compaction 机制行不投影（读面重拉覆盖）。
+//   · inject 行 / 会话级 context 行（role:'context'）→ `context/journaled`
+//     （落盘确证，cr-2225 2026-12-30）：anchor = message_id ?? injectionId，与
+//     fold 投影历史行同式；全文 + 附件随帧。直播卡由 session/context-injected
+//     帧先上屏——事件先于落盘，账本行到达前直播卡是唯一载体；此前靠 500ms
+//     定时重拉补正文，现在落盘即推送、前端按锚只吸收不建行（双渲染不成立）；
+//   · 入站 message、compaction 机制行不投影（读面重拉覆盖）。
 //
 // 两个时标物理承认：llm/delta 流帧不经落盘（微批仍在传输层）；本投影只管
 // durable 事实面。run/settled 前消费方须强制 flush 在途批（收敛前零在途
@@ -38,6 +39,7 @@ export interface ProjectionMeta {
 export const RUN_SETTLED_FRAME = 'run/settled';
 export const STEP_JOURNALED_FRAME = 'step/journaled';
 export const TOOL_RESULT_FRAME = 'tool/result';
+export const CONTEXT_JOURNALED_FRAME = 'context/journaled';
 
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined;
@@ -129,6 +131,32 @@ function runSettledFrame(meta: ProjectionMeta, rows: Array<Record<string, unknow
   };
 }
 
+/** inject 行 / 会话级 context 行 → context/journaled 载荷（落盘确证）：
+ *  anchor 与 fold.ts 投影历史行的 message_id 同式（前端 persistedMsgId 同锚）；
+ *  content / attachments 全文随帧——直播帧按阈值裁，durable 行多大帧多大。 */
+function contextJournaledFrame(meta: ProjectionMeta, row: Record<string, unknown>): ProjectedFrame {
+  const run = str(row.run);
+  const seq = num(row.seq);
+  return {
+    type: CONTEXT_JOURNALED_FRAME,
+    args: [{
+      agent: meta.agent,
+      conversationId: meta.conversationId,
+      ...(seq !== undefined ? { seq } : {}),
+      anchor: str(row.message_id) ?? str(row.injectionId) ?? 'jinj-' + (run ?? '') + '-' + (seq ?? 0),
+      ...(run !== undefined ? { run } : {}),
+      source: str(row.injectSource) ?? str(row.source) ?? 'inject',
+      ...(str(row.label) !== undefined ? { label: str(row.label) } : {}),
+      ...(str(row.origin) !== undefined ? { origin: str(row.origin) } : {}),
+      ...(row.payload !== undefined ? { payload: row.payload } : {}),
+      ...(row.delivered === true ? { delivered: true } : {}),
+      content: typeof row.content === 'string' ? row.content : '',
+      ...(Array.isArray(row.attachments) && row.attachments.length > 0 ? { attachments: row.attachments } : {}),
+      ...(num(row.timestamp) !== undefined ? { ts: num(row.timestamp) } : {}),
+    }],
+  };
+}
+
 /**
  * 落账切片 → 前端帧序列（纯函数核心，单测面）。同批多类行（settle 切片
  * = 终稿 + run-end）产单收束帧；步相位批产单步帧；tool-call-result 行
@@ -149,8 +177,10 @@ export function projectLedgerAppend(meta: ProjectionMeta, rows: Array<Record<str
       stepRows.push(row);
     } else if (t === 'step/tool-call-result') {
       out.push(toolResultFrame(meta, row));
+    } else if (t === 'inject' || row.role === 'context') {
+      out.push(contextJournaledFrame(meta, row));
     }
-    // inject / message / context / compaction：不投影（见文件头）
+    // message / compaction：不投影（见文件头）
   }
   if (stepRows.length > 0) out.push(stepFrame(meta, stepRows));
   return out;

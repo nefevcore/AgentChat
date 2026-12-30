@@ -52,7 +52,8 @@ export interface StreamBridgeOptions {
  * · delta 帧 → 批器入队（30ms 窗口合帧——llm/delta-batch）。
  * · 其余帧 → 先 flushNow（保序：end 前清空在途 delta），再按 kind 投影转发。
  * · ledger-event 帧 → 事件日志 append 投影转发（step/journaled · tool/result
- *   · run/settled——收敛与 durable 落盘同一因果，帧 = 事件日志的视图）。
+ *   · run/settled · context/journaled——收敛与 durable 落盘同一因果，帧 =
+ *   事件日志的视图）。
  */
 export function streamFrameToFrontend(
   frame: StreamFrame,
@@ -101,7 +102,7 @@ export function streamFrameToFrontend(
   }
   if (frame.kind === 'ledger-event') {
     // ledger-event 投影转发：落账行 → 新帧族（step/journaled · tool/result ·
-    // run/settled——seq 锚直通，帧 = 事件日志的视图）。run/settled 前强制
+    // run/settled · context/journaled——seq 锚直通，帧 = 事件日志的视图）。run/settled 前强制
     // 清空在途 delta 批（收敛前零在途——保序）。帧序 ≡ 事件行序。
     const projected = projectLedgerAppend(
       { agent: frame.meta?.agent, conversationId: frame.meta?.conversationId },

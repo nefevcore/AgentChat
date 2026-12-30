@@ -6,7 +6,7 @@
 // 收束批产唯一 run/settled（text 取同批终稿行，finish 五词原样）。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { projectLedgerAppend, RUN_SETTLED_FRAME, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME } from '../src/ledger-projection.ts';
+import { projectLedgerAppend, RUN_SETTLED_FRAME, STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME, CONTEXT_JOURNALED_FRAME } from '../src/ledger-projection.ts';
 
 const meta = { agent: 'alpha', conversationId: 'u~alpha' };
 let seq = 0;
@@ -28,7 +28,7 @@ function fullRunBatches(): Array<Array<Record<string, unknown>>> {
     [
       { type: 'step/content', run: 'r1', step: 1, stepId: 'r1:1', text: '最终', timestamp: 3, seq: next() },
     ],
-    // 注入行（不投影——但保持行序参与对拍）
+    // 注入行（→ context/journaled，帧锚本行）
     [
       { type: 'inject', run: 'r1', content: '插话', timestamp: 4, seq: next() },
     ],
@@ -50,14 +50,14 @@ describe('projectLedgerAppend（投影层）', () => {
     // 投影帧序
     const frames = batches.flatMap((rows) => projectLedgerAppend(meta, rows));
     expect(frames.map((f) => f.type)).toEqual([
-      STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME, STEP_JOURNALED_FRAME, RUN_SETTLED_FRAME,
+      STEP_JOURNALED_FRAME, TOOL_RESULT_FRAME, STEP_JOURNALED_FRAME, CONTEXT_JOURNALED_FRAME, RUN_SETTLED_FRAME,
     ]);
     // 帧锚 seq 单调（帧身份 = 事件身份——step 帧锚批末行，工具/收束帧锚本行）
     const anchors = frames.map((f) => (f.args[0] as { seq?: number }).seq);
     expect(anchors).toEqual([...anchors].sort((a, b) => (a as number) - (b as number)));
     void anchors;
-    // 逐帧锚点核对：step 帧锚批末行 seq；tool/settled 帧锚本行 seq
-    expect(anchors).toEqual([2, 3, 4, 7]);
+    // 逐帧锚点核对：step 帧锚批末行 seq；tool/context/settled 帧锚本行 seq
+    expect(anchors).toEqual([2, 3, 4, 5, 7]);
   });
 
   it('run/settled：text 取同批终稿 message 行；finish 五词原样（不并词）；error 载 errorMessage→error', () => {
@@ -130,8 +130,14 @@ describe('projectLedgerAppend（投影层）', () => {
     expect(out[0]!.args[0]).toMatchObject({ run: 'r1', step: 0, stepId: 'r1:0', seq: 2, rows });
   });
 
-  it('inject / 入站 message / compaction 机制行：不投影（读面重拉覆盖）；空批零帧', () => {
-    expect(projectLedgerAppend(meta, [{ type: 'inject', run: 'r1', content: 'x', seq: 1 }])).toEqual([]);
+  it('inject 行 / 会话级 context 行 → context/journaled（anchor 同 fold 投影式，全文随帧）；入站 message / compaction 不投影；空批零帧', () => {
+    const f = projectLedgerAppend(meta, [{ type: 'inject', run: 'r1', content: '技能正文', injectionId: 'inj-1', injectSource: 'skill', label: '已加载技能 a', payload: { k: 1 }, delivered: true, attachments: [{ kind: 'image', ref: 'files/a.png' }], timestamp: 42, seq: 7 }]);
+    expect(f).toEqual([{ type: CONTEXT_JOURNALED_FRAME, args: [{ agent: 'alpha', conversationId: 'u~alpha', seq: 7, anchor: 'inj-1', run: 'r1', source: 'skill', label: '已加载技能 a', payload: { k: 1 }, delivered: true, content: '技能正文', attachments: [{ kind: 'image', ref: 'files/a.png' }], ts: 42 }] }]);
+    // 无 injectionId 的行：回落 jinj- 式锚（fold 同式）；source 缺席回落 inject
+    expect(projectLedgerAppend(meta, [{ type: 'inject', run: 'r1', content: 'x', seq: 3 }])[0]!.args[0]).toMatchObject({ anchor: 'jinj-r1-3', source: 'inject', content: 'x' });
+    // 会话级 context 行（deliverRow 直落）：message_id 即锚，run 可缺席
+    expect(projectLedgerAppend(meta, [{ type: 'context', role: 'context', source: 'datetime', label: '时间信息', content: '[当前时间] x', message_id: 'inj-c', timestamp: 5, seq: 11 }])[0]!.args[0]).toMatchObject({ anchor: 'inj-c', source: 'datetime', label: '时间信息', content: '[当前时间] x', seq: 11 });
+    expect(projectLedgerAppend(meta, [{ type: 'message', role: 'user', content: '入站', seq: 1 }])).toEqual([]);
     expect(projectLedgerAppend(meta, [{ type: 'message', role: 'user', content: '入站', seq: 1 }])).toEqual([]);
     expect(projectLedgerAppend(meta, [{ type: 'compaction/start', run: 'r9', seq: 1 }])).toEqual([]);
     expect(projectLedgerAppend(meta, [])).toEqual([]);

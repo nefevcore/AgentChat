@@ -39,7 +39,10 @@ function rpcStub() {
   };
 }
 
-/** 注入帧上屏（锚 inj-1）→ 注入帧自调度的 500ms 延迟重拉合并权威行 → 分区消息集（直播行已吸收） */
+/** 注入帧上屏（锚 inj-1）→ 首屏重拉合并权威行 → 分区消息集（直播行已吸收）。
+ *  重拉由调用方显式触发（cr-2225 2026-12-30 起注入帧不再自调度 500ms 重拉——
+ *  正文常态由 context/journaled 落盘确证帧按锚补入，见 inject-live-expand；
+ *  本文件锁的是历史合并的同锚吸收语义：重连 / 收束 / 丢帧兜底仍走它）。 */
 async function absorbWith(injectMeta: Record<string, unknown>, records: unknown[]): Promise<Array<Record<string, unknown>>> {
   const rpc = rpcStub();
   const roster = new RosterCore();
@@ -58,8 +61,9 @@ async function absorbWith(injectMeta: Record<string, unknown>, records: unknown[
   await new Promise((r) => setTimeout(r, 40));
   // ③ 服务端权威行已落账（重拉返回同锚历史行）
   rpc.state.records = records;
-  // ④ 触发重拉：注入帧自调度的 500ms 延迟重拉
-  await new Promise((r) => setTimeout(r, 600));
+  // ④ 触发重拉：丢帧兜底的真实入口——用户点开载入卡（force + 收束同款静默重拉）
+  feed.loadInjectBodies('alpha', 'alpha~user');
+  await new Promise((r) => setTimeout(r, 60));
   const dialogs = (feed as unknown as { dialogs: { value: Record<string, { rawMessages: Array<Record<string, unknown>> }> } }).dialogs;
   return Object.values(dialogs.value).flatMap((d) => d.rawMessages);
 }
