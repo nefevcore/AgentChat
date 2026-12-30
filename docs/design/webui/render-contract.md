@@ -1,7 +1,7 @@
 # 渲染契约(render-contract)——第三阶段分析稿
 
 > 性质:设计分析稿(待裁决项见 §六)——UI 如何从落盘事实取数投影,与回放契约彻底分面。
-> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染;cr-2140/cr-2141:消费点直播帧随带 run 键 + 首步前注入卡占位轮 + 链头合成组;cr-2164:注入帧 bytes 过壳/桥白名单 + 载入中的卡点开即按需重拉 + 注入重拉去抖——见 §2.5;cr-2188:小体积正文随帧——直播注入卡到帧即可展开,不等 500ms 去抖 + 全量首屏重拉;cr-2189:注入 bytes 正名 UTF-8 字节数(发射点 / 投影 / 阈值同口径)——见 §2.5;cr-2184:summary 档口述不截——思考过程展开态信息完整,口述归属思考过程随链栏折叠——见 §2.6)· 前序:replay-contract.md(cr-1101~1108)。
+> 状态:**已实施完毕**(cr-1109 切片 A:bytes 派生+注册声明优先+数据面透传+skill 文案退役;cr-1110 切片 B:ViewRow 类型化+恒等化判据修正+face-shell 对齐;cr-1111 切片 C:resume 收编(none 机制词集)+直播行 agent_id 真值;cr-1112 切片 D:MessageSourceKind 开放化+as never ×2 退役;cr-1132 注入卡挂靠:ViewRow 时间全序+投影层 anchor 锚定+viewer 域归属归一+buildTurns 坍缩+face-shell 收编单源——见 inject-card-anchoring-plan.md;cr-1286:ViewRow 增词 turnId 键控拆轮——见 ../archive/session/session-render-pipeline-plan.md §四 P4-1;cr-1581:注入卡行 attachments 透传——read_image 图片注入直接渲染;cr-2140/cr-2141:消费点直播帧随带 run 键 + 首步前注入卡占位轮 + 链头合成组;cr-2164:注入帧 bytes 过壳/桥白名单 + 载入中的卡点开即按需重拉 + 注入重拉去抖——见 §2.5;cr-2188:小体积正文随帧——直播注入卡到帧即可展开,不等 500ms 去抖 + 全量首屏重拉;cr-2189:注入 bytes 正名 UTF-8 字节数(发射点 / 投影 / 阈值同口径)——见 §2.5;cr-2225:落盘确证投影 context/journaled 取代注入帧 500ms 定时重拉(注入 / 会话级 context 行 fsync 后投影推送,前端按锚只吸收不建行)——见 §2.5;cr-2184:summary 档口述不截——思考过程展开态信息完整,口述归属思考过程随链栏折叠——见 §2.6)· 前序:replay-contract.md(cr-1101~1108)。
 > 读者:动 foldViewRecords / web-api / historyApi / feed 的人。
 
 ## 一、现状事实(2026-11-15 复核)
@@ -10,7 +10,7 @@
 - 刷新/历史:rpc session/history → ac-host-webui/web-api → assembleSessionView → `foldViewRecords`(ac-ledger/fold.ts)→ historyApi.toHistoryMessages → feed;
   - im 档（cr-1547）：`assembleUserImView`——**user 域单域直读**（`agents/user/sessions/<id>/` 发言行：出站 + 入站；不进 foldViewRecords 全域投影，不按 delivered 词过滤）——1v1 `view:'im'` 与群 `group/history` 同一原语；轨迹档仍走全域 fold（agent 账本）；
   - cr-1509 两项成本修正:① fold 按指纹缓存(`foldSessionCached`——IO/解析大头一次成型,view 层逐次重算);② 分页单位 = **用户轮**(`pageByTurns`——user 行 + 其后非 user 行;`turns/turnOffset` 在场时优先于行级 limit/offset,pair/group/子 Agent 仍走行级)。行级 limit 把「轮」当「行」计——一个 50 步 run 折叠 1 行、短回复 1 行,页大小语义漂移,前端曾以两层 offset 换算补偿(historyPage 游标 + 页内 viewer 数校准,已退役)。
-- 直播:`session/context-injected` 帧(feed-core showEventNotice)→ run/settled 时重拉权威行汇流;
+- 直播:`session/context-injected` 帧(feed-core showEventNotice)上屏;注入 / 会话级 context 行落盘即投影 `context/journaled` 帧(cr-2225)按锚原位吸收正文 / 附件,run/settled 时重拉权威行汇流;
 - 同形机制:injectionId 同锚(帧铸 = 物化行 message_id)+ label 同源落盘(records.ts cr-707)+ payload 同源(cr-1107 起公共数据面)。
 
 **判据污染矩阵(收敛对象)**:
@@ -78,6 +78,8 @@ resume 帧改落账 context 行(source='resume',label 照旧)+ `registerReplayPo
 - **小体积正文随帧**(cr-2188,2026-12-29):cr-2164 让载入窗口可见后,用户现场「26 B 的时间信息载入这么久」——载入时长 = 固定 500ms 去抖 + 一次全量首屏 RPC 往返 + 同锚吸收,与注入体大小无关(瘦身纪律对几 KB 的技能正文成立,对几十字符的 before-run 材料是纯开销:为不广播 26 字符付出一次全量首屏)。裁决:瘦身纪律按体积分级——正文 UTF-8 字节数 ≤ 4096(`INJECT_INLINE_MAX_BYTES`;cr-2188 初立时按 `content.length ≤ 2048`,cr-2189 正名 bytes 为 UTF-8 字节数后阈值随口径重标定,覆盖面不变)的正文随 `session/context-injected` 帧过两跳白名单:四处带 bytes 的发射点(ledger 消费点 / 壳 recordContext / 事件行 / 归档请求行)恒带 content(进程内扇出零成本),壳 `contextInjectedFrameOf` 单点按阈值裁,宿主 `stream-bridge` 透传;前端 `showEventNotice` 直落直播行 `contextContent`,卡到帧即可展开、`isLoading` 不亮。超阈值不随帧,维持 cr-2164 载入态 + 重拉路径不变;注入帧的 500ms 去抖重拉照发(权威行换身 / 附件 / persistedMsgId 仍需),同锚吸收「历史值不回卷直播值」保证正文不被覆盖。
 - **注入 bytes 正名**(cr-2189,2026-12-29):`bytes` 自 cr-2164 立键起取 `content.length`(UTF-16 码元数),中文正文低估约 3 倍(截图「102 B」真身约 300 B);发射点四处 / 账本 fold 投影派生三处 / 壳侧随帧阈值统一改 `Buffer.byteLength(content)`——直播帧与刷新投影行同口径,前端 `formatFileSize` 显示即真实字节。前端对 bytes 无数值比较(仅显示 + 在场判据),零前端逻辑改动。
 - **占位轮接替与归档请求行**(cr-2176,2026-12-29):① 占位轮在非流式态下创建,链栏折叠位按「历史轮默认折叠」初始化——首步到达后同键复用组件实例,流式链停留在折叠态(链头注入卡与思考过程不可见);出生于占位形态的轮在流式链首次在场时按流式轮默认展开,用户手动切换过(本实例 / 停靠位)则尊重。② 归档整理请求行(`archive-review-request`)此前只有落账没有直播帧(deliverRow 直落不经 loop 消费点)——请求卡与「正在整理」态要等下一次重拉;现在 archive 行落账即发 `session/context-injected`(同锚同 run 键 = 整理轮 id),读侧 fold 恒归口(不要求整理 run 已有事实)——直播 / 刷新双拍同形落占位轮。正本见 ../session/compaction-v3-injection.md §8 #28。
+
+- **落盘确证投影取代定时重拉**(cr-2225,2026-12-30):cr-2188 保留的「注入帧 500ms 去抖重拉照发」退役——前端的账本变化感知不再靠猜的常数 + 全量首屏 RPC。根因:`recordContext` / 消费点「事件先于落盘」(刻意——journal IO 挡帧前会让续跑帧超车),账本行 fsync 前直播卡是唯一载体,cr-2223 之前重拉还以「run 在途」为门保留直播行 → 卡闪没。修法:落账通知链本就完整(writer.onAppend → `ledger/event-appended` → 壳 `ledger-event` 旁带 → 宿主 stream-bridge `projectLedgerAppend`),cr-976「inject 行不投影」的前提「与直播帧同锚同时发射」不成立——现在 `type:'inject'` 与 `role:'context'` 行逐行投影 `context/journaled`(anchor = message_id ?? injectionId,同 fold 投影式;content / attachments 全文随帧,不受直播帧阈值裁);前端 `case 'context/journaled'` **只吸收不建行**:命中 `persistedMsgId === anchor` 的直播行即补 contextContent / files,未命中 no-op(IM 档 / 丢帧 / 分区未落首屏 → 历史重拉覆盖)。`loadInjectBodies` 保留为丢帧兜底;cr-2223 的有锚直播行按锚保留降为对账兜底(重连 / 丢帧)。正本见 ../session/context-journaled-projection.md。
 
 ### 2.6 思考过程展开态信息完整:summary 档口述不截(cr-2184,2026-12-29)
 

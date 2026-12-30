@@ -500,7 +500,9 @@ singles 是最自包含的形态（无对端 Agent、模型覆盖恒定 = 路由
 L1 写路径   ac-shell-conversation(状态机/串行化门/inbox) → ac-agent-loop(事件) → ac-ledger writer(事件日志)
             产出：v2 单文件事件日志（cr-974）；直播帧 = 落账事件的投影转发（cr-976 B 案）
             ——壳 ledger/event-appended 旁带 → 宿主 ShellStreamBridge 投影（ac-wire-format
-            ledger-projection）→ step/journaled · tool/result · run/settled 前端帧；
+            ledger-projection）→ step/journaled · tool/result · run/settled · context/journaled 前端帧
+            （context/journaled = 注入 / 会话级 context 行落盘确证，前端按锚原位吸收——
+            context-journaled-projection.md，cr-2225）；
             llm/delta 流帧不经落盘（D3-1 两时标承认，30ms 微批仍在传输层）
 L2 存储     ac-ledger：messages.jsonl 单文件事件日志（cr-974——v1 三文件存量读兼容，§3.2）
             run-end 标记行落账即 durable（唯一收束信号——与 L1 收束帧同一因果）
