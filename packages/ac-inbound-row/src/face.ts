@@ -471,7 +471,7 @@ export function makeInboundFaceRows(options: InboundFaceOptions): Plugin {
         tools: [{
           name: 'send_reply',
           gate,
-          description: '向外部 IM 用户发一条消息：缺省锚定触发本 run 的入站来源（长任务期间的进度汇报/中间结果，无需指定收件人）；给 channel + openid 则显式指定收件人（无入站来源的主动推送——收件人须白名单成员）。两者皆无时拒绝（fail-closed）。终稿会自动回发，故只用于中间过程汇报。',
+          description: '向外部 IM 用户发一条消息：缺省锚定触发本 run 的入站来源（长任务期间的进度汇报/中间结果，无需指定收件人）；给 channel + openid 则显式指定收件人（无入站来源的主动推送——收件人须白名单成员）。两者皆无时拒绝（fail-closed）。终稿会自动回发，故只用于中间过程汇报；若最终答复已用本工具发完，终稿留空即可，不要重复发送或只写内部记账。',
           parameters: {
             type: 'object',
             properties: {
