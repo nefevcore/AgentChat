@@ -34,7 +34,7 @@ interface InboundPayload {
 }
 
 /** QQ 经典表情 faceId → Unicode emoji（零外链；未知 faceId 走名称映射/原样文本兜底） */
-const FACE_ID_EMOJI: Record<string, string> = {
+const FACE_ID_EMOJI: Record<string, string | undefined> = {
   '0': '😮', '1': '😕', '2': '😍', '3': '😶', '4': '😏', '5': '😭', '6': '😳',
   '7': '🤐', '8': '😴', '9': '😭', '10': '😅', '11': '😡', '12': '😜', '13': '😁',
   '14': '😊', '15': '😔', '16': '😎', '18': '🥰', '20': '🤭', '23': '🙄', '26': '😅',
@@ -44,7 +44,7 @@ const FACE_ID_EMOJI: Record<string, string> = {
   '173': '👍', '175': '😂', '179': '🤒', '193': '🌹', '196': '❤️', '264': '😳',
 };
 /** 表情名 → Unicode emoji（无 faceId 或旧记录按名称兜底） */
-const FACE_NAME_EMOJI: Record<string, string> = {
+const FACE_NAME_EMOJI: Record<string, string | undefined> = {
   疑问: '❓', 笔芯: '❤️', 笑哭: '😂', 摆烂: '🫠', 捂脸: '🤦', 害羞: '😳',
   微笑: '😊', 呲牙: '😁', 流泪: '😭', 赞: '👍', 爱心: '❤️',
 };
@@ -100,7 +100,8 @@ const segments = computed<BubbleSegment[]>(() => {
     if (m === null) break;
     if (m.index > last) out.push({ text: text.slice(last, m.index) });
     const token = m[0];
-    const face = faces[faceIdx] ?? faceOfToken(token);
+    const wire: InboundFaceWire | undefined = faceIdx < faces.length ? faces[faceIdx] : undefined;
+    const face: InboundFaceWire | undefined = wire ?? faceOfToken(token);
     faceIdx += 1;
     const emoji = emojiOfFace(face);
     if (emoji !== undefined) out.push({ emoji, label: face?.name ?? token });

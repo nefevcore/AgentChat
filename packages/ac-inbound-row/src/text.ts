@@ -22,7 +22,7 @@ const MAX_FACE_MARKERS = 20;
 const FACE_RE = /<faceType=(\d+),faceId="([^"]*)",ext="([^"]*)">/g;
 
 /** 常见 faceId → 名称兜底（ext 缺失/解不出名时用；覆盖实测与高频经典表情） */
-const FACE_ID_NAMES: Record<string, string> = {
+const FACE_ID_NAMES: Record<string, string | undefined> = {
   '14': '微笑', '13': '呲牙', '5': '流泪', '32': '疑问', '66': '爱心',
   '76': '赞', '85': '飞吻', '175': '捂脸', '264': '害羞',
 };

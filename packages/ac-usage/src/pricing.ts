@@ -27,7 +27,7 @@ export interface DeepSeekPriceTable {
 }
 
 /** DeepSeek 按量模型价目表（¥/百万 token；2026-11-26 官方价目表版本） */
-export const DEEPSEEK_PRICES: Record<string, DeepSeekPriceTable> = {
+export const DEEPSEEK_PRICES: Record<string, DeepSeekPriceTable | undefined> = {
   'deepseek-flash': {
     offPeak: { cacheHit: 0.02, cacheMiss: 1.0, completion: 4.0 },
     peak: { cacheHit: 0.04, cacheMiss: 2.0, completion: 8.0 },
