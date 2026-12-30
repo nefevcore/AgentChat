@@ -2232,4 +2232,18 @@
 - 【cr-2211 2026-12-30 修复 Linux 预检暴露的 56 个测试失败 + e2e-bundle：listenIpcConns 不建 <dataRoot>/ipc 目录（POSIX bind EACCES）+ Windows 路径假设测试】
 - 【cr-2212 2026-12-30 评估通道转发（git→GitHub 中继实测验收）与判定会话「双发」机制（只读结论 + 最小改动建议）】
 - 【cr-2213 2026-12-30 按方案 A 推进 v0.9.0 发版：排查发版阻塞文件、修复 adt 仓发布 workflow 并本地提交 0.13.0 树、记录 npm 凭据受阻与 AgentChat 切换准备】
+- 【cr-2214 2026-12-30 fix(ac-ledger): 视图投影零时刻注入行以 run 主行时刻为锚——去 Date.now() 兜底，迁移段注入卡不再沉底固化】
+- 【cr-2215 2026-12-30 fix(inbound): QQ 终稿补发自动重试（定时扫描+指数退避+原 msg_id 复用）+ P1 前缀/分片续发/并发锁/文案】
+- 【cr-2216 2026-12-30 fix(webui): 运行态计时锚——runStartAt 缺席且非本端发送在途时不回落陈旧 viewer 消息（判定会话 260h 读数）】
+- 【cr-2217 2026-12-30 feat(inbound-ui): QQ 入向表情名称美化 + 结构化 faces[]（ledger payload）与 WebUI 按 faceId 渲染 emoji / 未知兜底】
+- 【cr-2218 2026-12-30 fix(quota): 额度面板打磨——MiniMax 未用 5h 显示首次使用起算 / exhausted 时弱化同连接另一窗口剩100% / zhipu 非法 remaining 容错】
+- 【cr-2219 2026-12-30 feat(usage-ui): DeepSeek 日消耗面板——ac-usage byDayModelHour + 定价模块 + face-ops usage/quota-daily RPC + QuotaPanel 今日费用/昨日对比】
+- 【cr-2220 2026-12-30 docs(ops): 早间遗留结论落地——判定会话 send_reply+终稿双发口径（补提示文案）+ git→GitHub 中继落地结论】
+- 【cr-2221 2026-12-30 fix(ledger+webui): 注入消费点 run 死窗口降级直落会话级 context 行 + 落账失败记日志；前端收束重拉不再保留非在途 run 的直播注入卡（判定会话孤儿卡挂底）】
+- 【cr-2222 2026-12-30 fix(webui): 撤销 cr-2221 的直播注入卡孤儿过滤——重拉时账本行尚未可见即吞卡（闪现后消失、下次重拉才回）；直播卡在权威行可见前是唯一载体，宁重不丢】
+- 【cr-2223 2026-12-30 fix(webui): 有锚直播注入行的保留不以 run 在途为门——首屏重拉只按锚判（同锚历史行到场即让位，否则保留）；兄弟 run 收束 / 探针收敛落在权威行可见前不再吞卡】
+- 【cr-2224 2026-12-30 设计稿：上下文材料落盘确证投影（context/journaled）——注入直播卡唯一载体窗口的结构修与三方向裁决】
+- 【cr-2225 2026-12-30 feat(webui): 注入/会话级 context 行落盘后投影 context/journaled 帧携全文，前端按锚原位吸收；注入帧触发的 500ms 重拉退役（重拉回归对账本职）】
+- 【cr-2226 2026-12-30 fix(session): loop run 身份恒非空（空串视同缺席即铸）；ac-ledger 消费点 run 死窗口兜底（cr-2221）按死代码退役】
+- 【cr-2227 2026-12-31 feat(alerts): 系统告警通道分级/聚合/路由改造（方案 B）——origin/sig 分类 + 30min 聚合卷与 occurrences + 安静窗/reopen 同 id + severity 阈值与 provider 覆盖（zai-coding-cn 常态噪声全程 silent）+ 四出口 silent/judge-digest/operator/escalate + 摘要判定信 + 状态迁移日志/统计】
 
