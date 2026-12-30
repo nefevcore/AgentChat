@@ -1651,10 +1651,11 @@ export class InboundService extends Service {
     if (rt.cfg.adapter === SYSTEM_ADAPTER_ID) {
       lines.push(this.faceHasTool('dispatch_task')
         ? [
-          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch_task（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → send_reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。本条 requestId = ' + reqIds + '）',
-          '（终稿须知：按通道出口发出（none = 只落本会话通信卷；redirect = 发给配置的收件人）。简洁给结论——分派只需一句「已交给 X 处理」；无实质内容可说时宁可不发。）',
+          '（本条来自系统告警枢轴——宿主内部的告警，不是用户发言，来源无人在场：由你判断交给谁处理——① 需要诊断 / 处置 → dispatch_task（new 开会话 / continue 并入相关在飞会话；worker 收束后结束通知回本会话）；② 只需运营者知道 → send_reply（出口按通道 egress：none 只落本会话通信卷，redirect 转送到配置的收件人）；③ 无需处理 → 直接作答' + resolveHint + '。不要向来源提问。'
+            + '聚合摘要信（出口 judge-digest）默认无需动作：只调 resolve_alert 静默闭卷，不要 send_reply、不要向运营者推送；仅信内标 operator / escalate（或确需处置）才 send_reply / dispatch_task。判读只依据信内摘要（已含现场与最近发生），无需 read_conversation。本条 requestId = ' + reqIds + '）',
+          '（终稿须知：按通道出口发出（none = 只落本会话通信卷；redirect = 发给配置的收件人）。简洁给结论——分派只需一句「已交给 X 处理」；judge-digest 静默闭卷时终稿留空；无实质内容可说时宁可不发。）',
         ].join('')
-        : '（本条来自系统告警枢轴。本次未装配任务分派能力（inbound-face 行缺席）——直接作答' + resolveHint + '。本条 requestId = ' + reqIds + '）');
+        : '（本条来自系统告警枢轴。本次未装配任务分派能力（inbound-face 行缺席）——直接作答' + resolveHint + '；聚合摘要信（judge-digest）默认静默闭卷、不要 send_reply。本条 requestId = ' + reqIds + '）');
     } else if (rt.cfg.adapter === WEBUI_CHANNEL) {
       // WebUI 运营者前台——发言人是坐在电脑前的运营者（指令，不是待判定的用户消息）；
       // 终稿进本会话通信卷给运营者看，不是 IM 消息。内部 id 可提（运营者看得懂），但仍要简洁。

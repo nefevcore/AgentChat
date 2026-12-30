@@ -151,7 +151,7 @@ describe('system-status 行', () => {
     expect(r.output.count).toBe(1); // 本 agent 只有 CONV 一个会话
     expect(r.output.context.ledger_rows).toBe(3);
     expect(r.output.context.estimated_tokens.active).toBeGreaterThan(0);
-    expect(r.output.host.alerts).toEqual({ open: 0, items: [] });
+    expect(r.output.host.alerts).toEqual({ open: 0, by_severity: {}, by_origin: {}, recent_24h: { events: 0, by_origin: {}, by_provider: {} }, items: [] });
     expect(r.output.host.timers.count).toBe(0);
     expect(r.output.host.mcp_servers).toBeUndefined(); // mcp 行未装
     expect(r.output.host.jobs).toBeUndefined(); // jobs 行未装
@@ -184,10 +184,10 @@ describe('system-status 行', () => {
       seq: 1, ts: 1, event, alertId, kind: 'run-error', subject: SELF, count: 1, firstAt: 1, lastAt: 1, level: 0, route: 'notify-only', ...extra,
     });
     fs.writeFileSync(path.join(ROOT, 'meta', 'alerts.jsonl'), [
-      rec('raised', 'al-1'),
+      rec('raised', 'al-1', { origin: 'upstream', sig: 'ETIMEDOUT', severity: 'info', provider: 'deepseek', ts: Date.now() }),
       rec('repeat', 'al-1', { count: 2, lastAt: 1798257909895 }),
       rec('resolved', 'al-1', { reason: 'healthy' }),
-      rec('raised', 'al-2', { detail: 'x'.repeat(300) }),
+      rec('raised', 'al-2', { detail: 'x'.repeat(300), origin: 'platform', sig: 'UNKNOWN', severity: 'warn', ts: Date.now() }),
       'not-json-line',
     ].join('\n') + '\n');
     fs.mkdirSync(path.join(ROOT, 'agents', SELF, 'entries'), { recursive: true });
@@ -197,11 +197,14 @@ describe('system-status 行', () => {
     }));
     const h = await boot();
     const r = await h.tools.call('system_status', { section: 'host' }, {}) as {
-      output: { host: { alerts: { open: number; items: Array<Record<string, unknown>> }; timers: { count: number; enabled: number; items: Array<Record<string, unknown>> } } };
+      output: { host: { alerts: { open: number; by_severity: Record<string, number>; by_origin: Record<string, number>; recent_24h: { events: number; by_origin: Record<string, number>; by_provider: Record<string, number> }; items: Array<Record<string, unknown>> }; timers: { count: number; enabled: number; items: Array<Record<string, unknown>> } } };
     };
     expect(r.output.host.alerts.open).toBe(1); // al-1 已闭卷，al-2 在卷
+    expect(r.output.host.alerts.by_severity).toEqual({ warn: 1 });
+    expect(r.output.host.alerts.by_origin).toEqual({ platform: 1 });
+    expect(r.output.host.alerts.recent_24h.events).toBeGreaterThanOrEqual(2); // 今日 ts 的两条 raised/repeat
     expect(r.output.host.alerts.items).toHaveLength(1);
-    expect(r.output.host.alerts.items[0]).toMatchObject({ kind: 'run-error', subject: SELF });
+    expect(r.output.host.alerts.items[0]).toMatchObject({ kind: 'run-error', subject: SELF, severity: 'warn', origin: 'platform', sig: 'UNKNOWN' });
     expect(String(r.output.host.alerts.items[0].detail)).toHaveLength(160);
     expect(r.output.host.timers).toMatchObject({ count: 2, enabled: 1 });
     expect(r.output.host.timers.items[1]).toMatchObject({ id: 't2', enabled: false });

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "内部告警枢轴宿主行：告警源（run/settled 投影行文案分类 + 监护事件 host/supervise-event）→ (kind,subject) 去重 + 冷却阶梯 → judge 路由经入向通道入站（system 虚拟通道 deliverSystem，由 inbound.reception 判定者分派会话处理）或 notify-only（meta/alerts.jsonl 记账 + alert/raised 帧）；alert_resolve 能力面工具；settings.alerts.* 经 ac.globalConfig 声明",
+  "description": "内部告警枢轴宿主行：告警源（run/settled 投影行文案分类 + 监护事件 host/supervise-event）→ origin/sig 分类与分级 → upstream|provider|sig 聚合卷（30min 窗 / occurrences / 阈值）+ 安静窗 / reopen 同 id + 四出口路由（silent / judge-digest / operator / escalate；非 silent 经入向通道 system 虚拟通道 deliverSystem 投摘要判定信）→ meta/alerts.jsonl 记账 + alert/raised 帧；alert_resolve 能力面工具；settings.alerts.* 经 ac.globalConfig 声明",
   "exports": {
     ".": "./src/index.ts",
     "./src/*": "./src/*"

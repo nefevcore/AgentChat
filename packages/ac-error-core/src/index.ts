@@ -10,6 +10,8 @@
 //                            建连/握手/DNS 抖动；中止不是故障）
 //   · classifyLlmErrorText   错误文案 → HTTP 分类（只剩 message 的消费方：
 //                            ac-alerts 告警源按 run/settled 投影行文案分类）
+//   · transientNetworkCodeOfText 错误文案 → 网络层瞬时故障码（同瞬时词表单源；
+//                            ac-alerts 取错误签名 / 判上游瞬时）
 //
 // 消费方：ac-llm（瞬时错误重试判定 + HTTP 分类重试、重试日志）、
 // ac-agent-loop（run 收束错误描述）、ac-mcp-core（连接失败诊断）、
@@ -85,6 +87,28 @@ export function isTransientNetworkError(err: unknown): boolean {
     depth += 1;
   }
   return transient;
+}
+
+/**
+ * 错误文案 → 网络层瞬时故障码（单源：与 isTransientNetworkError 同一份
+ * TRANSIENT_NETWORK_CODES 词表；ac-alerts 按 run/settled 投影行文案取错误签名用）。
+ *   · 文案里的独立 token 命中瞬时码清单 → 返回该 token（如 ETIMEDOUT / ECONNRESET /
+ *     UND_ERR_CONNECT_TIMEOUT）；
+ *   · `[net-monitor]` 文案 → NET_OFFLINE（无网络连接）/ DNS（域名无法解析）；
+ *   · 裸 `fetch failed`（无码）→ FETCH_FAILED；
+ *   · 其余 → undefined。
+ */
+export function transientNetworkCodeOfText(message: string): string | undefined {
+  const tokens = message.match(/[A-Z][A-Z0-9_]{2,}/g) ?? [];
+  for (const t of tokens) {
+    if (TRANSIENT_NETWORK_CODES.has(t)) return t;
+  }
+  if (/\[net-monitor\]/.test(message)) {
+    if (/无网络连接/.test(message)) return 'NET_OFFLINE';
+    if (/域名无法解析/.test(message)) return 'DNS';
+  }
+  if (/fetch failed/i.test(message)) return 'FETCH_FAILED';
+  return undefined;
 }
 
 // ============================================================

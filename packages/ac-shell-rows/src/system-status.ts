@@ -73,32 +73,78 @@ function readJson(file: string): unknown {
   }
 }
 
-/** 开卷告警（meta/alerts.jsonl 尾部折叠：同 alertId 末行胜出，resolved 闭卷） */
-function alertsOpen(dataRoot: string): { open: number; items: unknown[] } {
+/**
+ * 开卷告警 + 聚合统计（meta/alerts.jsonl 尾部折叠：同 alertId 末行胜出，resolved 闭卷）。
+ * cr-2227：条目带 severity / origin / sig / convs 计数；另给开卷 by_severity / by_origin
+ * 与近 24h 事件统计（按 origin / provider 聚合）——持久观测面（不新增写盘文件）。
+ */
+function alertsOpen(dataRoot: string): {
+  open: number;
+  by_severity: Record<string, number>;
+  by_origin: Record<string, number>;
+  recent_24h: { events: number; by_origin: Record<string, number>; by_provider: Record<string, number> };
+  items: unknown[];
+} {
+  const empty = (): {
+    open: number; by_severity: Record<string, number>; by_origin: Record<string, number>;
+    recent_24h: { events: number; by_origin: Record<string, number>; by_provider: Record<string, number> }; items: unknown[];
+  } => ({ open: 0, by_severity: {}, by_origin: {}, recent_24h: { events: 0, by_origin: {}, by_provider: {} }, items: [] });
   let lines: string[];
   try {
     lines = fs.readFileSync(path.join(dataRoot, 'meta', 'alerts.jsonl'), 'utf-8').split('\n').filter(Boolean);
   } catch {
-    return { open: 0, items: [] };
+    return empty();
   }
   const latest = new Map<string, Record<string, unknown>>();
+  const since = Date.now() - 24 * 3600_000;
+  const recentByOrigin: Record<string, number> = {};
+  const recentByProvider: Record<string, number> = {};
+  let recentEvents = 0;
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - ALERTS_TAIL_LINES); i--) {
     try {
       const rec = JSON.parse(lines[i]) as Record<string, unknown>;
+      if (typeof rec.ts === 'number' && rec.ts >= since && typeof rec.event === 'string'
+        && rec.event !== 'resolved' && rec.event !== 'degraded') {
+        recentEvents += 1;
+        const origin = typeof rec.origin === 'string' ? rec.origin : 'other';
+        recentByOrigin[origin] = (recentByOrigin[origin] ?? 0) + 1;
+        const provider = typeof rec.provider === 'string' ? rec.provider : (rec.provider === undefined ? '-' : String(rec.provider));
+        recentByProvider[provider] = (recentByProvider[provider] ?? 0) + 1;
+      }
       if (typeof rec.alertId === 'string' && !latest.has(rec.alertId)) latest.set(rec.alertId, rec);
     } catch { /* 坏行跳过 */ }
   }
   const open = [...latest.values()].filter((r) => r.event !== 'resolved');
+  const bySeverity: Record<string, number> = {};
+  const byOrigin: Record<string, number> = {};
+  for (const r of open) {
+    const sev = typeof r.severity === 'string' ? r.severity : 'unknown';
+    bySeverity[sev] = (bySeverity[sev] ?? 0) + 1;
+    const origin = typeof r.origin === 'string' ? r.origin : 'unknown';
+    byOrigin[origin] = (byOrigin[origin] ?? 0) + 1;
+  }
   const items = open.slice(0, ITEM_LIMIT).map((r) => ({
+    alert_id: r.alertId,
     kind: r.kind,
     subject: r.subject,
+    severity: r.severity,
+    origin: r.origin,
+    sig: r.sig,
+    route: r.route,
     level: r.level,
     count: r.count,
+    convs: Array.isArray(r.convs) ? r.convs.length : undefined,
     last_at: typeof r.lastAt === 'number' ? new Date(r.lastAt).toISOString() : undefined,
     ...(typeof r.agentId === 'string' ? { agent_id: r.agentId } : {}),
     ...(typeof r.detail === 'string' ? { detail: r.detail.slice(0, LABEL_CLIP * 2) } : {}),
   }));
-  return { open: open.length, items };
+  return {
+    open: open.length,
+    by_severity: bySeverity,
+    by_origin: byOrigin,
+    recent_24h: { events: recentEvents, by_origin: recentByOrigin, by_provider: recentByProvider },
+    items,
+  };
 }
 
 /** 本 Agent 定时器（agents/<id>/entries/timer.json v3 整表；nextAt 由宿主现算，不落盘） */

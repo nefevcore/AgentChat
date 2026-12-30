@@ -715,27 +715,45 @@
           "key": "settings.alerts.enabled",
           "label": "启用告警枢轴",
           "type": "boolean",
-          "description": "总开关：关闭后不记账、不投判定（行仍在场）。告警源 = run 收束 error（LLM HTTP 文案分类：额度 / 鉴权 / 限流 / 其余异常中止）+ 宿主监护事件（心跳判死 / 崩溃退出 / 熔断）。",
+          "description": "总开关：关闭后不记账、不投判定（行仍在场）。告警源 = run 收束 error（LLM HTTP 文案分类 + 网络瞬时码 / 超时 / 流中止签名）+ 宿主监护事件（心跳判死 / 崩溃退出 / 熔断）。",
           "default": true
         },
         {
           "key": "settings.alerts.routes",
-          "label": "路由表",
+          "label": "路由覆盖（按告警类）",
           "type": "json",
-          "description": "JSON 对象：按告警类选路由——quota / auth / rate-limit / run-error / shell-crash → \"judge\"（经入向通道进判定会话，由判定者 dispatch 分派会话处理）或 \"notify-only\"（只记账 + alert/raised 帧）。缺省额度 / 鉴权 / 限流仅记账（provider 挂了判定 run 同样会挂，运营者自担回环风险可显式开 judge），异常中止 / 壳崩溃投判定。入向通道未配 system 通道时 judge 退化为仅记账。",
+          "description": "JSON 对象，按告警类显式覆盖出口（quota / auth / rate-limit / run-error / shell-crash → \"silent\" 仅记账 / \"judge-digest\" 聚合摘要进判定 / \"operator\" 告知运营者 / \"escalate\" 升级需人介入；旧值 \"judge\"→judge-digest、\"notify-only\"→silent）。缺省为空 = 按 origin/sig 规则裁断：upstream 瞬时默认 silent（阈值 digest 3 次 / escalate 10 次）；account 额度/凭据 → operator；platform 壳崩溃/未知错误 → judge-digest、熔断 → escalate。",
+          "default": {}
+        },
+        {
+          "key": "settings.alerts.rules",
+          "label": "聚合 / 阈值 / 窗口规则",
+          "type": "json",
+          "description": "JSON 对象：upstreamWindowMs（upstream 聚合窗与安静窗，缺省 1800000 = 30min）、digestThreshold（累计几次发聚合摘要，缺省 3）、escalateThreshold（累计几次升级，缺省 10）、platformQuietMs（平台/账号安静窗自动闭卷，缺省 600000 = 10min）、reopenWindowMs（闭卷后同键复现续同 alertId 的窗，缺省 1800000 = 30min）。",
           "default": {
-            "quota": "notify-only",
-            "auth": "notify-only",
-            "rate-limit": "notify-only",
-            "run-error": "judge",
-            "shell-crash": "judge"
+            "upstreamWindowMs": 1800000,
+            "digestThreshold": 3,
+            "escalateThreshold": 10,
+            "platformQuietMs": 600000,
+            "reopenWindowMs": 1800000
+          }
+        },
+        {
+          "key": "settings.alerts.providerOverrides",
+          "label": "provider 覆盖",
+          "type": "json",
+          "description": "JSON 对象：按 provider id 覆盖规则。silentTransient=true → 该 provider 的上游瞬时全程 silent（只记账计数，不叫判定、不打扰人——缺省 zai-coding-cn 为已知常态噪声）；可另配 digestThreshold / escalateThreshold / upstreamWindowMs。",
+          "default": {
+            "zai-coding-cn": {
+              "silentTransient": true
+            }
           }
         },
         {
           "key": "settings.alerts.cooldowns",
           "label": "冷却阶梯（毫秒）",
           "type": "json",
-          "description": "JSON 数组，升序正整数：同一 (告警类, 主体) 的复现在冷却窗内只累计次数不通知；冷却过期后复现才再次通知并进位到下一档（末位封顶）。缺省 5 分钟 / 15 分钟 / 60 分钟 / 360 分钟。健康信号（同 provider / 同 Agent 的 run 完成、壳重新拉起）复位到首档。",
+          "description": "JSON 数组，升序正整数：非 upstream 类（platform / account）同一 (告警类, 主体) 在冷却窗内复现只累计次数不重发；冷却过期后复现进位再处置一次（末位封顶）。缺省 5 分钟 / 15 分钟 / 60 分钟 / 360 分钟。健康信号（upstream 卷看同 provider 的 run 完成；平台类看同 agent 的 run 完成 / 壳重新拉起）或安静窗到期自动闭卷。",
           "default": [
             300000,
             900000,
@@ -747,7 +765,7 @@
           "key": "settings.alerts.maxPerHour",
           "label": "每小时判定信上限",
           "type": "number",
-          "description": "全局闸：一小时内投入向通道的判定信超过此数后，后续告警降为仅记账（防告警风暴把判定者的额度烧在告警上）。判定会话的 run 撞额度 / 鉴权错误时该告警也降为仅记账，直至健康复位。",
+          "description": "全局闸：一小时内投入向通道的非 silent 判定信超过此数后，后续告警截流为 silent（防告警风暴把判定者的额度烧在告警上）。判定会话的 run 撞额度 / 鉴权错误时该告警也降为 silent，直至健康复位。",
           "min": 1,
           "default": 6
         }
@@ -1425,7 +1443,7 @@
     {
       "id": "alerts",
       "label": "内部告警",
-      "description": "系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃）的记账与分派：judge 路由的告警经入向通道（inbound.channels 里 adapter 为 system 的通道）进入判定会话，由判定者分派会话处理；其余只记账。",
+      "description": "系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃）的分级、聚合与路由：upstream 上游瞬时按 provider+错误签名 30min 聚合成一卷，默认只记账（silent），累计到阈值才发一封聚合摘要进判定会话；account / platform 走告知运营者或升级。judge 出口的告警经入向通道（inbound.channels 里 adapter 为 system 的通道）进入判定会话，由判定者分派会话处理。",
       "order": 23,
       "owners": [
         "ac-alerts"

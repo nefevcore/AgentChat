@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 interface AlertsFace {
-  open(): Array<{ alertId: string; kind: string; subject: string; count: number; route: string }>;
+  open(): Array<{ alertId: string; kind: string; subject: string; origin?: string; sig?: string; severity?: string; count: number; route: string }>;
 }
 interface FramePayload { agentId: string; frame: { type: string; data: { args: unknown[] } } }
 
@@ -88,14 +88,20 @@ describe('内部告警枢轴 × 真宿主 boot', () => {
     expect(sections.globalConfigSections.map((s) => s.id)).toContain('alerts');
   }, 60_000);
 
-  it('402 → alerts.jsonl 1 行 + system-events 零 alert 行 + 零判定信（额度类默认 notify-only，无 outbox 信）', async () => {
+  it('upstream 瞬时（zai-coding-cn ETIMEDOUT）→ silent 记账零判定信；402（account）→ operator 判定信落 outbox；system-events 零 alert 行', async () => {
     host = await bootWithJudge();
-    settled(host, { finish: 'error', error: 'LLM HTTP 402: insufficient quota', provider: 'glm' });
+    settled(host, { finish: 'error', error: 'fetch failed ← ETIMEDOUT:', provider: 'zai-coding-cn' });
     await new Promise((r) => setTimeout(r, 50));
     expect(rows()).toHaveLength(1);
-    expect(rows()[0]).toMatchObject({ event: 'raised', kind: 'quota', subject: 'glm', route: 'notify-only' });
+    expect(rows()[0]).toMatchObject({ event: 'raised', kind: 'run-error', origin: 'upstream', sig: 'ETIMEDOUT', subject: 'zai-coding-cn', severity: 'info', route: 'silent' });
     expect(alertEvents()).toBe(0);
     expect(outboxEnvelopes()).toHaveLength(0);
+    // 402 额度耗尽 → account / operator（告知运营者）
+    settled(host, { finish: 'error', error: 'LLM HTTP 402: insufficient quota', provider: 'glm' });
+    await waitUntil(() => outboxEnvelopes().length === 1);
+    expect(rows().at(-1)).toMatchObject({ event: 'raised', kind: 'quota', subject: 'glm', origin: 'account', route: 'operator' });
+    expect(alertEvents()).toBe(0);
+    expect(String(outboxEnvelopes()[0]!.text)).toContain('需告知运营者');
   }, 60_000);
 
   it('3 个 Agent 同 provider 同挂 → 一条开卷告警 count=3（raised + 2 repeat）', async () => {
@@ -113,7 +119,7 @@ describe('内部告警枢轴 × 真宿主 boot', () => {
     host.ctx.emit('host/supervise-event', { type: 'declared-dead', agentId: 'a1', reason: 'heartbeat-lost' });
     await waitUntil(() => outboxEnvelopes().length === 1);
     expect(rows()).toHaveLength(1);
-    expect(rows()[0]).toMatchObject({ kind: 'shell-crash', subject: 'a1', route: 'judge' });
+    expect(rows()[0]).toMatchObject({ kind: 'shell-crash', subject: 'a1', origin: 'platform', sig: 'HEARTBEAT_LOST', route: 'judge-digest' });
     const letter = outboxEnvelopes()[0]!;
     expect(letter).toMatchObject({ to: 'judge', origin: 'inbound' });
     const meta = (letter.payload as { meta: Record<string, unknown> }).meta;
@@ -122,6 +128,7 @@ describe('内部告警枢轴 × 真宿主 boot', () => {
     expect(text).toContain('[入向消息 · alerts] 来自 系统告警枢轴(system)');
     expect(text).toContain('[系统告警 #1] Agent 壳崩溃 · a1');
     expect(text).toContain('本条来自系统告警枢轴');
+    expect(text).toContain('聚合摘要信（出口 judge-digest）默认无需动作');
     expect(typeof letter.uuid).toBe('string');
     // 判定会话 = inbound 行的全局判定会话（singles 注册表登记在判定者名下）
     const reg = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', String(letter.uuid) + '.json'), 'utf-8')) as { agentId?: string };
@@ -141,7 +148,7 @@ describe('内部告警枢轴 × 真宿主 boot', () => {
     host = await bootWithJudge({}, false);
     settled(host, { finish: 'error', error: 'boom' });
     await new Promise((r) => setTimeout(r, 50));
-    expect(rows()[0]).toMatchObject({ kind: 'run-error', route: 'notify-only' });
+    expect(rows()[0]).toMatchObject({ kind: 'run-error', origin: 'platform', route: 'silent' });
     expect(outboxEnvelopes()).toHaveLength(0);
     await host.close();
     host = null;
