@@ -546,7 +546,9 @@ describe('未送达出向（undelivered）：登记 / 按来源检索 / 持久�
     tick(5);
     t.markUndelivered('c', '回复 c', '拒 3');
     expect(t.get('a')?.status).toBe('pending'); // 状态语义不变——送达与否由 undelivered 单独承载
-    expect(t.get('a')?.undelivered).toEqual({ text: '回复 a', error: '拒 1', at: expect.any(Number) });
+    expect(t.get('a')?.undelivered).toEqual({
+      text: '回复 a', error: '拒 1', at: expect.any(Number), attempts: 0, nextAttemptAt: expect.any(Number),
+    });
     expect(t.undeliveredFor('qq', 'op1').map((r) => r.requestId)).toEqual(['a', 'b']); // 不串用户
     expect(t.undeliveredFor('qq', 'other').map((r) => r.requestId)).toEqual(['c']);
     t.clearUndelivered('a');
@@ -584,5 +586,53 @@ describe('未送达出向（undelivered）：登记 / 按来源检索 / 持久�
     expect(t.get('b')).toBeUndefined();
     t.clearUndelivered('a');
     expect(t.prune(1_000)).toBe(1); // 清除后照常裁
+  });
+
+  it('自动重试状态：再败保留首败时刻与原始正文、attempts 递增并按退避排 nextAttemptAt；dueUndelivered 按到期过滤', () => {
+    const t = newTable();
+    t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
+    t.markUndelivered('a', '原始正文', 'fetch failed');
+    const first = t.get('a')!.undelivered!;
+    expect(first.attempts).toBe(0);
+    expect(t.dueUndelivered(first.nextAttemptAt - 1)).toHaveLength(0);
+    expect(t.dueUndelivered(first.nextAttemptAt)).toHaveLength(1);
+    // 补发再败（attempts+1，退避拉长，原文与首败时刻不变）
+    tick(5_000);
+    t.markUndelivered('a', '【补发】带前缀', 'fetch failed(ETIMEDOUT)');
+    const second = t.get('a')!.undelivered!;
+    expect(second.text).toBe('原始正文');
+    expect(second.at).toBe(first.at);
+    expect(second.attempts).toBe(1);
+    expect(second.error).toBe('fetch failed(ETIMEDOUT)');
+    expect(second.nextAttemptAt - clock).toBe(15_000);
+  });
+
+  it('永久拒收（400 msg id expired / 403）标 terminal；达重试上限也标 terminal；后续 markUndeliveredTerminal 可追加标记', () => {
+    const t = newTable();
+    t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
+    t.markUndelivered('a', '正文', '通道 qq 发送第 1/1 片被拒：sendC2C 400 msg id expired');
+    expect(t.get('a')?.undelivered?.terminal).toBe(true);
+    expect(t.dueUndelivered(clock + 999_999)).toHaveLength(0);
+    t.register({ requestId: 'b', source: SRC, conversationId: 'conv-a' });
+    for (let i = 0; i < 6; i++) t.markUndelivered('b', '正文', 'fetch failed');
+    expect(t.get('b')?.undelivered?.attempts).toBe(5);
+    expect(t.get('b')?.undelivered?.terminal).toBeUndefined();
+    t.markUndelivered('b', '正文', 'fetch failed');
+    expect(t.get('b')?.undelivered?.terminal).toBe(true); // attempts=6 == 上限
+    t.register({ requestId: 'c', source: SRC, conversationId: 'conv-a' });
+    t.markUndelivered('c', '正文', 'fetch failed');
+    t.markUndeliveredTerminal('c');
+    expect(t.get('c')?.undelivered?.terminal).toBe(true);
+  });
+
+  it('旧形态 undelivered（无 attempts/nextAttemptAt）持久化往返补默认值，老盘面仍能自动重试', () => {
+    const t = newTable();
+    t.register({ requestId: 'a', source: SRC, conversationId: 'conv-a' });
+    const json = t.toJSON();
+    const legacy = { ...json[0], undelivered: { text: '旧正文', error: '旧原因', at: clock } };
+    const back = PairingTable.fromJSON([legacy]);
+    expect(back.get('a')?.undelivered).toEqual({
+      text: '旧正文', error: '旧原因', at: clock, attempts: 0, nextAttemptAt: clock + 5_000,
+    });
   });
 });

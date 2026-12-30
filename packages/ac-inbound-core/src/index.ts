@@ -192,12 +192,13 @@ export interface PairingRecord {
   expiredAt?: number;
   /**
    * 未送达的出向：终稿/告知分片被平台拒收后留在条目上的
-   * 「待补发」事实——正文 + 拒收原因 + 时刻。补发时机 = 该用户下一条入站
-   * 消息到达（其 msgRef 是新鲜的被动锚——主动消息配额被拒后唯一可靠的
-   * 送达通道）；补发成功即清。补发前它是「用户零回复」的唯一可查证据
-   * （配对表 status=settled 看不出原因，拒收也不止一行 warn 日志）。
+   * 「待补发」事实——正文 + 拒收原因 + 时刻 + 重试状态。补发时机两路：
+   * 定时扫描按指数退避自动重试（PASSIVE_WINDOW_MS 内复用原 msg_id），
+   * 该用户下一条入站消息到达时也用其新鲜 msgRef 兜底补发；成功即清。
+   * 补发前它是「用户零回复」的唯一可查证据（配对表 status=settled
+   * 看不出原因，拒收也不止一行 warn 日志）。
    */
-  undelivered?: { text: string; error: string; at: number };
+  undelivered?: UndeliveredRecord;
   // 通知在飞锚（最小登记）。成员资格可派生（status=settled ∧
   // 无 sentAt ∧ 无 undelivered ∧ notifiedAt 在场），但投出时刻与通知 run 的
   // 键值对是「存活/在途」事实——纯计算判不出编排方存活，登记补空隙。
@@ -288,6 +289,33 @@ export interface SettleOutcome {
   batchClosed?: string[];
 }
 
+/** 未送达出向记录（正文始终是原始正文，不含补发前缀） */
+export interface UndeliveredRecord {
+  text: string;
+  error: string;
+  /** 首次失败时刻（补发文案「原回复 HH:MM」与退避起点） */
+  at: number;
+  /** 已自动重试次数（首败记 0；每次补发再败 +1） */
+  attempts: number;
+  /** 下次允许自动重试时刻（ms） */
+  nextAttemptAt: number;
+  /** 不可再自动重试（永久拒收 / 达重试上限 / 已过被动窗）——入站兜底仍可试 */
+  terminal?: boolean;
+  /** 多片发送已成功片数（重试从该片续发，不重发已送达片） */
+  partsSent?: number;
+}
+
+/** 自动补发指数退避（ms）：5s → 15s → 45s → 2min → 5min → 10min */
+export const UNDELIVERED_BACKOFF_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000, 600_000];
+/** 最大自动重试次数（达上限标 terminal，入站兜底仍可试） */
+export const UNDELIVERED_MAX_ATTEMPTS = UNDELIVERED_BACKOFF_MS.length;
+
+/** 平台明确永久拒收的错误（重试同一 msg_id 无意义）——400 过期/非法参数、403 拒绝 */
+export function isUndeliveredTerminalError(error: string): boolean {
+  return /\b400\b[^\n]*(expired|invalid|msg.?id|param|unsupported)|^sendC2C 400 msg id expired/i.test(error)
+    || /\b403\b/.test(error);
+}
+
 /** 超时产物：行据此告知用户（可「继续」重查） */
 export interface ExpiredOutcome {
   requestId: string;
@@ -311,7 +339,11 @@ export interface PendingSummary {
 }
 
 function snapshotOf(record: PairingRecord): PairingRecord {
-  return { ...record, source: { ...record.source } };
+  return {
+    ...record,
+    source: { ...record.source },
+    ...(record.undelivered !== undefined ? { undelivered: { ...record.undelivered } } : {}),
+  };
 }
 
 export class PairingTable {
@@ -485,12 +517,57 @@ export class PairingTable {
   /**
    * 未送达登记：终稿/告知分片被平台拒收 → 正文与原因留在条目上
    * （status 不动：settled/expired 各自语义不变；「有没有送达」由本字段
-   * 单独承载——审计不必从 settled 猜）。幂等覆盖（重试再败刷新原因）。
+   * 单独承载——审计不必从 settled 猜）。幂等覆盖：重试再败保留首败
+   * 时刻与原始正文，attempts+1 并按指数退避排下次时刻；达上限或永久
+   * 拒收标 terminal。
    */
-  markUndelivered(requestId: string, text: string, error: string): void {
+  markUndelivered(requestId: string, text: string, error: string, opts: { partsSent?: number; terminal?: boolean } = {}): void {
     const record = this.records.get(requestId);
     if (record === undefined) return;
-    record.undelivered = { text, error, at: this.now() };
+    const at = this.now();
+    const prev = record.undelivered;
+    const attempts = prev === undefined ? 0 : prev.attempts + 1;
+    const delay = UNDELIVERED_BACKOFF_MS[Math.min(attempts, UNDELIVERED_BACKOFF_MS.length - 1)] ?? 600_000;
+    const terminal = opts.terminal === true || prev?.terminal === true
+      || attempts >= UNDELIVERED_MAX_ATTEMPTS || isUndeliveredTerminalError(error);
+    const partsSent = opts.partsSent ?? prev?.partsSent;
+    record.undelivered = {
+      text: prev?.text ?? text,
+      error,
+      at: prev?.at ?? at,
+      attempts,
+      nextAttemptAt: at + delay,
+      ...(partsSent !== undefined && partsSent > 0 ? { partsSent } : {}),
+      ...(terminal ? { terminal: true } : {}),
+    };
+  }
+
+  /** 标记未送达记录不可再自动重试（出被动窗等；入站兜底仍可试） */
+  markUndeliveredTerminal(requestId: string): void {
+    const record = this.records.get(requestId);
+    if (record === undefined || record.undelivered === undefined) return;
+    record.undelivered = { ...record.undelivered, terminal: true };
+  }
+
+  /** 到点的未送达条目（自动重试扫描用）：未 terminal 且 nextAttemptAt ≤ now，先积压先发 */
+  dueUndelivered(now: number): PairingRecord[] {
+    const out: PairingRecord[] = [];
+    for (const record of this.records.values()) {
+      const und = record.undelivered;
+      if (und === undefined || und.terminal === true) continue;
+      if (und.nextAttemptAt > now) continue;
+      out.push(snapshotOf(record));
+    }
+    return out.sort((a, b) => a.undelivered!.at - b.undelivered!.at);
+  }
+
+  /** 全部未送达条目（含 terminal；诊断 / 入站兜底用） */
+  allUndelivered(): PairingRecord[] {
+    const out: PairingRecord[] = [];
+    for (const record of this.records.values()) {
+      if (record.undelivered !== undefined) out.push(snapshotOf(record));
+    }
+    return out.sort((a, b) => a.undelivered!.at - b.undelivered!.at);
   }
 
   /** 补发成功 → 清未送达事实（送达后条目即「已送达」，原因已无意义） */
@@ -761,11 +838,23 @@ export class PairingTable {
       if (typeof r.settledAt === 'number') record.settledAt = r.settledAt;
       if (typeof r.sentAt === 'number') record.sentAt = r.sentAt;
       if (typeof r.expiredAt === 'number') record.expiredAt = r.expiredAt;
-      // 未送达出向随表持久化（重启不丢待补发事实）
-      const undel = r.undelivered as { text?: unknown; error?: unknown; at?: unknown } | undefined;
+      // 未送达出向随表持久化（重启不丢待补发事实与重试计数）
+      const undel = r.undelivered as Partial<UndeliveredRecord> | undefined;
       if (undel !== undefined
         && typeof undel.text === 'string' && typeof undel.error === 'string' && typeof undel.at === 'number') {
-        record.undelivered = { text: undel.text, error: undel.error, at: undel.at };
+        const attempts = typeof undel.attempts === 'number' && undel.attempts >= 0 ? Math.floor(undel.attempts) : 0;
+        const nextAttemptAt = typeof undel.nextAttemptAt === 'number'
+          ? undel.nextAttemptAt
+          : undel.at + (UNDELIVERED_BACKOFF_MS[0] ?? 5_000);
+        record.undelivered = {
+          text: undel.text,
+          error: undel.error,
+          at: undel.at,
+          attempts,
+          nextAttemptAt,
+          ...(typeof undel.partsSent === 'number' && undel.partsSent > 0 ? { partsSent: Math.floor(undel.partsSent) } : {}),
+          ...(undel.terminal === true ? { terminal: true } : {}),
+        };
       }
       // 通知在飞锚随表持久化（重启不清零——两级超时跨重启继续走）
       if (typeof r.notifiedAt === 'number') record.notifiedAt = r.notifiedAt;

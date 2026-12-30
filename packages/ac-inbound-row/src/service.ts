@@ -516,6 +516,8 @@ export class InboundService extends Service {
   // 层3 声明：重启丢失无害——频控配额重置=防轰炸软闸放宽一轮，
   // 语义是「本进程内连续 send_reply 计数」，非跨进程事实。
   private readonly replyCounts = new Map<string, number>();
+  /** 补发在飞锁（requestId）：入站兜底 flush 与定时自动重试共用——同一请求不并发重发 */
+  private readonly resendInFlight = new Set<string>();
   /** digest/通知在飞索引：requestId → 回程路由 + 起时 +
    * 终稿原文（兜底材料）+ escalation 层级（0=首轮通知，1=已发异常分析通知）
    * + conv（判定会话 uuid——通知 run 收尾兜底按它命中）。send_reply 出向命中即删除。
@@ -570,15 +572,18 @@ export class InboundService extends Service {
    * + 账本记 delivered——用户零回复、日志零痕迹。统一在此把 {ok:false}
    * 转为抛错，让各调用点的 try/catch 真正能兜住；error 带片序与平台原文。
    */
-  private async sendParts(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined): Promise<void> {
+  private async sendParts(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined, startIndex = 0): Promise<void> {
     // 以方法形式调用（不解构——类方法形态的适配器依赖 this）；send 可选面
     if (rt.adapter.send === undefined) {
       throw new Error('通道 ' + rt.cfg.id + ' 的适配器无出向能力（出口 ' + rt.egress.kind + '——转送请配 egress）');
     }
-    for (let i = 0; i < parts.length; i++) {
+    for (let i = startIndex; i < parts.length; i++) {
       const r = await rt.adapter.send(this.passiveRecipient(openid, ref), parts[i]!, ref);
       if (!r.ok) {
-        throw new Error('通道 ' + rt.cfg.id + ' 发送第 ' + (i + 1) + '/' + parts.length + ' 片被拒：' + (r.error ?? '适配器未给出原因'));
+        // 已成功片数挂在错误上——补发续发只重发未送达片（cr：多片部分失败不重发已成功片）
+        const err = new Error('通道 ' + rt.cfg.id + ' 发送第 ' + (i + 1) + '/' + parts.length + ' 片被拒：' + (r.error ?? '适配器未给出原因')) as Error & { sent?: number };
+        err.sent = i;
+        throw err;
       }
     }
   }
@@ -602,10 +607,10 @@ export class InboundService extends Service {
    * 按出口路由发送：返回实际落点（记账用；none = 未发送）。ref 是来源通道的被动锚——
    * 只对 self 有效；redirect 恒主动消息，仅 forceRef（补发路径带入的目标通道新鲜锚）可用。
    */
-  private async sendRouted(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined, forceRef?: string): Promise<{ rt: ChannelRuntime; openid: string } | undefined> {
+  private async sendRouted(rt: ChannelRuntime, openid: string, parts: string[], ref: string | undefined, forceRef?: string, startIndex = 0): Promise<{ rt: ChannelRuntime; openid: string } | undefined> {
     const target = this.egressTarget(rt, openid);
     if (target === undefined) return undefined;
-    await this.sendParts(target.rt, target.openid, parts, rt.egress.kind === 'redirect' ? forceRef : (forceRef ?? ref));
+    await this.sendParts(target.rt, target.openid, parts, rt.egress.kind === 'redirect' ? forceRef : (forceRef ?? ref), startIndex);
     return target;
   }
 
@@ -1947,10 +1952,13 @@ export class InboundService extends Service {
       target = await this.sendRouted(rt, source.openid, parts, ref, forceRef); // 按出口路由（none = 只落卷）
     } catch (err: unknown) {
       const reason = err instanceof Error ? err.message : String(err);
-      this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '）：' + reason);
-      // 拒收落条目（配对表可查：正文与原因），
-      // 等该用户下一条入站消息带来新鲜被动锚时补发（flushUndelivered）。
-      this.table.markUndelivered(requestId, text, reason);
+      const sent = typeof (err as { sent?: unknown } | null)?.sent === 'number' ? (err as { sent: number }).sent : undefined;
+      // 拒收落条目（配对表可查：原始正文与原因），后续由定时 sweepUndelivered
+      // 指数退避重用原 msg_id 自动重试，下一条入站消息的 flushUndelivered 兜底。
+      this.table.markUndelivered(requestId, text, reason, sent !== undefined ? { partsSent: sent } : {});
+      const und = this.table.get(requestId)?.undelivered;
+      this.ctx.logger.warn('[inbound] outbound 发送失败（' + requestId + '，第 ' + ((und?.attempts ?? 0) + 1) + ' 次尝试'
+        + (und?.terminal === true ? '，不再自动重试' : '') + '）：' + reason);
       this.persist();
       return;
     }
@@ -1983,15 +1991,111 @@ export class InboundService extends Service {
   private async flushUndelivered(rt: ChannelRuntime, openid: string, freshRef: string): Promise<void> {
     const backlog = this.undeliveredBacklog(rt, openid);
     for (const rec of backlog) {
-      const undel = rec.undelivered!;
+      if (this.resendInFlight.has(rec.requestId)) continue; // 并发锁：已有补发在飞
+      const recRt = this.runtimes.get(rec.source.channel); // 按条目来源通道路由（redirect 出口取目标）
+      if (recRt === undefined) continue;
+      this.resendInFlight.add(rec.requestId);
       try {
-        await this.sendOutbound(rec.requestId, { ...rec.source, msgRef: freshRef }, '【补发】此前未能送达的回复：\n' + undel.text, freshRef);
-        if (rec.undelivered !== undefined) continue; // sendOutbound 内部再败（已刷新原因）
-        this.ctx.logger.info('[inbound] 补发成功（' + rec.requestId + '，原拒收：' + undel.error + '）');
+        await this.deliverUndelivered(rec, recRt, freshRef);
       } catch (err: unknown) {
         this.ctx.logger.warn('[inbound] 补发异常（' + rec.requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+      } finally {
+        this.resendInFlight.delete(rec.requestId);
       }
     }
+  }
+
+  /**
+   * 补发定时扫描（60s 节拍）：dueUndelivered 的未送达条目按指数退避自动重试，
+   * 复用原入站 msg_id（60 分钟被动回复窗内）；出窗标 terminal 等入站兜底。
+   * 每条独立、在飞锁去重，不因单条失败影响其余。
+   */
+  private async sweepUndelivered(): Promise<void> {
+    const now = Date.now();
+    for (const rec of this.table.dueUndelivered(now)) {
+      const rt = this.runtimes.get(rec.source.channel);
+      if (rt === undefined) continue;
+      if (rec.source.msgRef === undefined || now - rec.createdAt >= PASSIVE_WINDOW_MS) {
+        this.table.markUndeliveredTerminal(rec.requestId);
+        this.persist();
+        this.ctx.logger.warn('[inbound] 补发自动重试停止（' + rec.requestId + '）：原被动回复窗已过，等该用户下一条入站兜底');
+        continue;
+      }
+      if (this.resendInFlight.has(rec.requestId)) continue;
+      this.resendInFlight.add(rec.requestId);
+      try {
+        await this.deliverUndelivered(rec, rt);
+      } catch (err: unknown) {
+        this.ctx.logger.warn('[inbound] 补发自动重试异常（' + rec.requestId + '）：' + (err instanceof Error ? err.message : String(err)));
+      } finally {
+        this.resendInFlight.delete(rec.requestId);
+      }
+    }
+  }
+
+  /** 补发文案前缀：原回复时刻 HH:MM（本地时区）——用户一眼分辨不是对新消息的回应 */
+  private resendPrefix(at: number): string {
+    const d = new Date(at);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return '【补发·原回复 ' + hh + ':' + mm + '】此前未能送达的回复：\n';
+  }
+
+  /**
+   * 统一补发出口（入站兜底 flush 与定时自动重试共用）：保留原始正文（undelivered.text
+   * 恒不带前缀），按 undelivered.partsSent 续发未成功片；成功清 undelivered/markSent，
+   * 失败刷新原因/attempts/退避时刻（不改变原文与首败时刻）。
+   */
+  private async deliverUndelivered(rec: PairingRecord, rt: ChannelRuntime, freshRef?: string): Promise<boolean> {
+    const und = rec.undelivered;
+    if (und === undefined) return true;
+    const ref = freshRef ?? this.passiveRefOf(rec.source, rec.createdAt);
+    if (ref === undefined) {
+      this.table.markUndeliveredTerminal(rec.requestId);
+      this.persist();
+      this.ctx.logger.warn('[inbound] 补发跳过（' + rec.requestId + '）：原被动窗已过，等该用户下一条入站兜底');
+      return false;
+    }
+    // redirect 出口只能用目标通道的新鲜锚（由入站兜底带入）；自动重试无目标锚 → 跳过
+    if (rt.egress.kind === 'redirect' && freshRef === undefined) return false;
+    const prefix = this.resendPrefix(und.at);
+    // 分片按原始正文切（与首次发送同切法），补发前缀挂在首个未送达片上——
+    // partsSent 是首次发送的片序，切法必须稳定才能只续发未送达片。
+    const baseParts = splitText(plainify(this.outboundText(und.text)), rt.cfg.maxReplyChars);
+    const start = Math.min(und.partsSent ?? 0, baseParts.length);
+    const parts = baseParts.slice();
+    if (parts.length > 0) {
+      const idx = Math.min(start, parts.length - 1);
+      parts[idx] = prefix + parts[idx];
+    }
+    const fullLength = prefix.length + plainify(this.outboundText(und.text)).length;
+    let target: { rt: ChannelRuntime; openid: string } | undefined;
+    try {
+      target = await this.sendRouted(rt, rec.source.openid, parts, ref, freshRef, start);
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.message : String(err);
+      const sent = typeof (err as { sent?: unknown } | null)?.sent === 'number' ? (err as { sent: number }).sent : start;
+      this.table.markUndelivered(rec.requestId, und.text, reason, { partsSent: sent });
+      const after = this.table.get(rec.requestId)?.undelivered;
+      this.ctx.logger.warn('[inbound] 补发失败（' + rec.requestId + '，第 ' + ((after?.attempts ?? 0) + 1) + ' 次尝试'
+        + (after?.terminal === true ? '，不再自动重试' : '') + '，原因：' + reason + '）');
+      this.persist();
+      return false;
+    }
+    if (target === undefined) this.ctx.logger.info('[inbound] 出口 none——补发只落通信卷（' + rec.requestId + '）');
+    for (let i = start; i < parts.length; i++) {
+      void this.recordChannelOutbound(rt, target?.openid ?? rec.source.openid, parts[i]!, rec.requestId,
+        { part: i + 1, parts: parts.length, fullLength });
+    }
+    this.table.markSent(rec.requestId);
+    this.table.clearUndelivered(rec.requestId);
+    this.replyCounts.delete(rec.requestId);
+    this.table.settleNotified(rec.requestId);
+    this.table.clearReplyAnchor(rec.requestId);
+    this.persist();
+    this.ctx.logger.info('[inbound] 补发成功（' + rec.requestId + '，第 ' + (und.attempts + 1) + ' 次尝试'
+      + (und.error !== '' ? '，原拒收：' + und.error : '') + '）');
+    return true;
   }
 
   /**
@@ -2230,6 +2334,7 @@ export class InboundService extends Service {
     this.sweepReconcile(); // 对账补结：收束帧丢失的条目按账本收束切片重放
     // 终态条文留痕期裁剪（表只增不减会膨胀 + 隐私留存）
     this.sweepDigesting(); // 摘要在飞兜底（超时直发防零通知）
+    void this.sweepUndelivered().catch(() => { /* 逐条已记日志 */ }); // 未送达出向自动重试
     this.sweepPhases(); // 看护·相位扫（读壳状态镜像判相位——丢帧已在本拍首位补结）
     const pruned = this.table.prune(PAIRING_RETENTION_MS);
     // 被动序号表随拍裁剪——超被动窗的锚无被动回复，序号随之失效

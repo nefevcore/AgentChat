@@ -145,6 +145,23 @@ interface TokenState {
   exp: number;
 }
 
+/** 出向 REST 请求超时（ms）——网络挂住时不无限 pending（补发扫描/入站 flush 不被拖死） */
+const FETCH_TIMEOUT_MS = 10_000;
+
+/** 错误文本保留 undici 的 err.cause（fetch failed 的真实原因 code/message 在 cause 上） */
+function errTextWithCause(err: unknown): string {
+  const base = err instanceof Error ? err.message : String(err);
+  const cause = err instanceof Error ? (err as Error & { cause?: unknown }).cause : undefined;
+  if (cause === undefined || cause === null) return base;
+  if (typeof cause === 'object') {
+    const c = cause as { code?: unknown; message?: unknown };
+    const detail = typeof c.code === 'string' && c.code !== '' ? c.code
+      : (typeof c.message === 'string' ? c.message : '');
+    return detail !== '' ? base + '(' + detail + ')' : base;
+  }
+  return base + '(' + String(cause) + ')';
+}
+
 async function fetchToken(cfg: QqBotConfig, state: TokenState, force: boolean, log: (l: string) => void): Promise<string> {
   const now = Date.now();
   if (!force && state.token !== '' && now < state.exp - 300_000) return state.token;
@@ -152,6 +169,7 @@ async function fetchToken(cfg: QqBotConfig, state: TokenState, force: boolean, l
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ appId: cfg.appId, clientSecret: cfg.clientSecret }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number };
   if (typeof j.access_token !== 'string' || j.access_token === '') {
@@ -435,6 +453,7 @@ async function sendC2C(
       method: 'POST',
       headers: { Authorization: 'QQBot ' + tk, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const txt = await r.text();
     if (!r.ok) {
@@ -444,7 +463,7 @@ async function sendC2C(
     const j = (txt === '' ? {} : JSON.parse(txt)) as { id?: string };
     return { ok: true, ...(typeof j.id === 'string' ? { messageId: j.id } : {}) };
   } catch (err: unknown) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: errTextWithCause(err) };
   }
 }
 
