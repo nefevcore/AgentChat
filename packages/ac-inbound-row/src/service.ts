@@ -1109,10 +1109,17 @@ export class InboundService extends Service {
     //（fail-soft：账本失败不阻断投递——记账与收发解耦）
     this.recordChannelInbound(rt, msg).catch(() => { /* 记账失败不阻断 */ });
     // 表情标记在入站边界解码（判定者没有 base64 工具，会把 [摆烂] 猜成
-    // 「捂脸」、[笔芯] 猜成「笑哭」）。原文留 raw 供审计。
+    // 「捂脸」、[笔芯] 猜成「笑哭」）。原文留 raw 供审计；结构化 faces[]
+    // 随消息与通信账 payload 并存（WebUI 按 faceId 渲染 emoji）。
     const norm = normalizeInboundText(msg.text);
+    const faces = norm.faces.length > 0 ? norm.faces : (msg.faces ?? []);
+    const deliveredMsg: InboundMessage = {
+      ...msg,
+      ...(norm.changed ? { text: norm.text } : {}),
+      ...(faces.length > 0 ? { faces } : {}),
+    };
     const item: DeliveryItem = {
-      msg: norm.changed ? { ...msg, text: norm.text } : msg,
+      msg: deliveredMsg,
       requestId,
       receptionConv,
       at: Date.now(),
@@ -2685,11 +2692,15 @@ export class InboundService extends Service {
   private async recordChannelInbound(rt: ChannelRuntime, msg: InboundMessage): Promise<void> {
     const receptionConv = this.receptionConv;
     if (receptionConv === '') return; // 判定会话未铸——跳过记账（fail-soft）
+    // 入站边界规范化：正文存可读文本（[表情:名称]）供 WebUI 气泡与判定会话
+    // 同口径；结构化 faces[] 进 payload；原始 content 留 payload.rawContent 可回溯。
+    const norm = normalizeInboundText(msg.text);
+    const faces = norm.faces.length > 0 ? norm.faces : (msg.faces ?? []);
     try {
       await this.channelLedgerOf().deliver({
         role: 'context',
         type: 'context',
-        content: msg.text,
+        content: norm.changed ? norm.text : msg.text,
         agent_id: 'channel:' + rt.cfg.id,
         requestId: rt.cfg.id + '-in-' + (msg.msgId !== '' ? msg.msgId : issueRequestId()),
         uuid: receptionConv,
@@ -2702,6 +2713,8 @@ export class InboundService extends Service {
           openid: msg.from.id,
           ...(msg.from.name !== undefined ? { name: msg.from.name } : {}),
           ...(msg.msgId !== '' ? { platformMessageId: msg.msgId } : {}),
+          ...(norm.changed ? { rawContent: msg.text } : {}),
+          ...(faces.length > 0 ? { faces } : {}),
           direction: 'in',
         },
       });

@@ -14,6 +14,11 @@ import type { InjectCard } from 'ac-client-ui-conversation/client/api';
 import { filePreviewUrl, isImageRef } from 'ac-client-ui-conversation/client/api';
 import { openidTail } from './ticketsApi.ts';
 
+interface InboundFaceWire {
+  faceType?: number;
+  faceId?: string;
+  name?: string;
+}
 interface InboundPayload {
   channel?: string;
   platform?: string;
@@ -22,6 +27,45 @@ interface InboundPayload {
   platformMessageId?: string;
   direction?: string;
   legacy?: boolean;
+  /** 结构化表情（入站边界解析；与正文 [表情:名称] 占位并存） */
+  faces?: InboundFaceWire[];
+  /** 原始未规范化 content（审计回溯） */
+  rawContent?: string;
+}
+
+/** QQ 经典表情 faceId → Unicode emoji（零外链；未知 faceId 走名称映射/原样文本兜底） */
+const FACE_ID_EMOJI: Record<string, string> = {
+  '0': '😮', '1': '😕', '2': '😍', '3': '😶', '4': '😏', '5': '😭', '6': '😳',
+  '7': '🤐', '8': '😴', '9': '😭', '10': '😅', '11': '😡', '12': '😜', '13': '😁',
+  '14': '😊', '15': '😔', '16': '😎', '18': '🥰', '20': '🤭', '23': '🙄', '26': '😅',
+  '32': '❓', '33': '😫', '34': '😝', '36': '😨', '37': '😰', '38': '😄', '39': '🤭',
+  '49': '😓', '63': '😕', '64': '😭', '66': '❤️', '67': '💔', '74': '☀️', '75': '🌙',
+  '76': '👍', '77': '👎', '78': '🤝', '79': '✌️', '85': '😘', '96': '👏', '172': '🤗',
+  '173': '👍', '175': '😂', '179': '🤒', '193': '🌹', '196': '❤️', '264': '😳',
+};
+/** 表情名 → Unicode emoji（无 faceId 或旧记录按名称兜底） */
+const FACE_NAME_EMOJI: Record<string, string> = {
+  疑问: '❓', 笔芯: '❤️', 笑哭: '😂', 摆烂: '🫠', 捂脸: '🤦', 害羞: '😳',
+  微笑: '😊', 呲牙: '😁', 流泪: '😭', 赞: '👍', 爱心: '❤️',
+};
+
+interface BubbleSegment {
+  text?: string;
+  emoji?: string;
+  label?: string;
+}
+
+/** 正文 [表情:…] 占位 → 与 faces[] 同序配对；无名/无 id 的 token 解析回名称 */
+function faceOfToken(token: string): InboundFaceWire | undefined {
+  const inner = token.slice('[表情:'.length, -1);
+  if (inner.startsWith('faceType=')) return { faceType: Number(inner.slice('faceType='.length)) || undefined };
+  return inner !== '' ? { name: inner } : undefined;
+}
+function emojiOfFace(face: InboundFaceWire | undefined): string | undefined {
+  if (face === undefined) return undefined;
+  if (face.faceId !== undefined && face.faceId !== '' && FACE_ID_EMOJI[face.faceId] !== undefined) return FACE_ID_EMOJI[face.faceId];
+  if (face.name !== undefined && FACE_NAME_EMOJI[face.name] !== undefined) return FACE_NAME_EMOJI[face.name];
+  return undefined;
 }
 
 const props = defineProps<{
@@ -42,6 +86,30 @@ const msgTail = computed(() => {
 });
 const timeText = computed(() => (props.card.ts !== undefined ? formatRelativeTime(props.card.ts) : ''));
 const content = computed(() => props.card.content ?? '');
+/** 入站气泡分段：文本段 + 表情段（已知 faceId/名称渲染 emoji，未知回退原 [表情:名称] 文本） */
+const segments = computed<BubbleSegment[]>(() => {
+  const text = content.value;
+  if (text === '') return [];
+  const faces = payload.value.faces ?? [];
+  const out: BubbleSegment[] = [];
+  const re = /\[表情:[^\]]+\]/g;
+  let last = 0;
+  let faceIdx = 0;
+  for (;;) {
+    const m = re.exec(text);
+    if (m === null) break;
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    const token = m[0];
+    const face = faces[faceIdx] ?? faceOfToken(token);
+    faceIdx += 1;
+    const emoji = emojiOfFace(face);
+    if (emoji !== undefined) out.push({ emoji, label: face?.name ?? token });
+    else out.push({ text: token });
+    last = m.index + token.length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+});
 
 // 附件（同款图片面：图片直接渲染缩略图，失败回退 chip；非图片 chip）
 const thumbFailed = ref(new Set<number>());
@@ -73,7 +141,12 @@ function onThumbError(i: number): void {
         </template>
         <Chip v-for="f in others" :key="f.text" dim icon="paperclip" :title="f.text || f.filename">{{ f.filename }}</Chip>
       </div>
-      <div v-if="content" class="inb-body">{{ content }}</div>
+      <div v-if="segments.length > 0" class="inb-body">
+        <template v-for="(seg, i) in segments" :key="i">
+          <span v-if="seg.emoji" class="inb-emoji" :title="seg.label">{{ seg.emoji }}</span>
+          <template v-else>{{ seg.text }}</template>
+        </template>
+      </div>
     </div>
   </div>
 </template>
@@ -106,6 +179,7 @@ function onThumbError(i: number): void {
   font-family: var(--font-mono); font-size: 10.5px; line-height: 1; color: var(--text-3);
 }
 .inb-body { display: block; white-space: pre-wrap; word-break: break-word; }
+.inb-emoji { font-size: 16px; line-height: 1; vertical-align: -2px; }
 .inb-files { display: flex; flex-wrap: wrap; gap: 4px; }
 .inb-files:not(:last-child) { margin-bottom: 6px; }
 .inb-file-image { display: inline-flex; cursor: pointer; border-radius: var(--r-sm); }

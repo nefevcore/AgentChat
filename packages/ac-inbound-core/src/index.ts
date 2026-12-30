@@ -51,6 +51,13 @@ export interface InboundAttachment {
   mime?: string;
 }
 
+/** 入站表情（结构化：QQ faceType/faceId + 解析名称；前端按 faceId 渲染 emoji/图） */
+export interface InboundFace {
+  faceType: number;
+  faceId: string;
+  name?: string;
+}
+
 /** 入站消息（纯图片消息 text 为空，勿以 text 判丢弃） */
 export interface InboundMessage {
   /**
@@ -61,6 +68,8 @@ export interface InboundMessage {
   from: Recipient;
   text: string;
   attachments?: InboundAttachment[];
+  /** 结构化表情（与文本占位 [表情:名称] 并存；原始标记在 raw/通信账 rawContent 可回溯） */
+  faces?: InboundFace[];
   msgId: string;
   at: number;
   /**
