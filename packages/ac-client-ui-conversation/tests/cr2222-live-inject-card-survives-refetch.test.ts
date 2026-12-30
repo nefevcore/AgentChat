@@ -116,11 +116,19 @@ describe('cr-2222：在途 run 的首屏重拉不吞直播注入卡（宁重不�
     expect(hits[0]?.contextContent).toBe('正文-时间');
   });
 
-  it('无 run 在途的重拉（既有口径）：直播尾整体让位历史行', async () => {
+  it('无 run 在途的重拉：直播尾让位历史行——有锚注入卡例外（账本无同锚行即保留，权威行到场再让位；cr-2223）', async () => {
     const t = await setup();
     t.inject('inj-x', X, '时间信息');
     t.settledX();
     await new Promise((r) => setTimeout(r, 60));
-    expect(t.ids()).not.toContain('inj-x');
+    // 账本无同锚行：直播卡是唯一载体，不以 run 在途为门（cr-2223 改口径）
+    expect(t.ids()).toContain('inj-x');
+    // 权威行到位 → 历史行胜出、单行、带正文
+    t.state.records = [...(t.state.records as unknown[]), { role: 'context', content: '正文-x', label: '时间信息', agent_id: 'alpha', message_id: 'inj-x', timestamp: 4000, source: 'datetime', run: X }];
+    t.refetch();
+    await new Promise((r) => setTimeout(r, 60));
+    const hits = t.rows().filter((m) => m.persistedMsgId === 'inj-x');
+    expect(hits.length).toBe(1);
+    expect(hits[0]?.contextContent).toBe('正文-x');
   });
 });

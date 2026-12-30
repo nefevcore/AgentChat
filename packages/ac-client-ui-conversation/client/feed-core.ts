@@ -1062,6 +1062,7 @@ export function createFeedCore(
     // ——已完成步的直播结果同样只在内存里）；历史页中同 run 的行按键识别
     // 剔除，防同一调用两张卡。
     let streamingTail: ChatMessage[] = [];
+    let strayAnchored: ChatMessage[] = []; // 有锚直播事件行：不在直播尾、历史也无同锚（cr-2223）
     if (isFirstPage) {
       // run 进行中判定：分区流式标志或任何流式占位/未闭合工具行（onStepEnd
       // 在步间短暂置 false——工具执行窗口内靠占位兜住）
@@ -1139,6 +1140,15 @@ export function createFeedCore(
           return true;
         });
       }
+      // 有锚直播事件行的保留不以 run 在途为门（cr-2223）：帧先于落盘，非在途
+      // 重拉（兄弟 run 收束 delay=0 / 探针收敛 / 切回）可能落在权威行可见之前——
+      // 按锚判：同锚历史行到场即让位（历史行自带正文；在途分支已吸收），否则
+      // 保留（唯一载体）。尾部之外（更早轮）的同类行同口径。
+      const tailIds = new Set(streamingTail.map((m) => m.id));
+      const incomingAnchors = new Set<string>();
+      for (const m of msgs) if (m.role === 'event' && m.persistedMsgId) incomingAnchors.add(m.persistedMsgId);
+      strayAnchored = d.rawMessages.filter((m) => m.role === 'event' && m.persistedMsgId !== undefined
+        && !incomingAnchors.has(m.persistedMsgId) && !tailIds.has(m.id));
     }
     // 首屏未落盘 viewer 消息保护（新会话发送后切走再切回，用户消息会丢失）：
     // 本地已上屏的 viewer 气泡若 incoming 中无同内容行
@@ -1195,9 +1205,11 @@ export function createFeedCore(
       ? d.rawMessages[d.slotOf.get(m.id)!] : m);
     // 首屏：历史块 + 活跃 run 直播尾按**时间序**归并——原样拼接会把
     // 直播期已上屏的注入行整体押到历史块之后（注入卡「始终在最下方」的根因）
-    const nextRaw = isFirstPage
-      ? (tailFresh.length > 0 && !deduped.some(m => m.isStreaming) ? mergeTimeOrdered(deduped, tailFresh) : deduped)
+    const tailKept = isFirstPage && tailFresh.length > 0 && !deduped.some(m => m.isStreaming)
+      ? mergeTimeOrdered(deduped, tailFresh)
       : deduped;
+    // 有锚直播事件行（cr-2223）不受在途门约束：按时刻归并进结果，同锚历史行到场即让位
+    const nextRaw = isFirstPage && strayAnchored.length > 0 ? mergeTimeOrdered(tailKept, strayAnchored) : tailKept;
     d.rawMessages = nextRaw.map(freezeMsg);
     rebuildSlots(d);
     // 行级 seq 水位维护：页内 max(seq) 只增不减（重放/回退页不拉低水位）
