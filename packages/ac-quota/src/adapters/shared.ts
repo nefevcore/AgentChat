@@ -57,6 +57,16 @@ export function num(raw: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** 严格数值解析：null / 空串 / 非数 / 非有限 → null（不把非法输入误当 0） */
+export function finiteNum(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().replace(/%$/, '');
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** 一位小数（百分比口径：72.0 → 72） */
 export function round1(n: number): number {
   return Math.round(n * 10) / 10;

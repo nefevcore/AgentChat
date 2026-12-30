@@ -73,6 +73,19 @@ function docHeadline(doc: QuotaDoc): string {
   }
   return doc.windows.length ? doc.windows.map(windowText).join(' · ') : '无窗口';
 }
+
+/** 重置副行：适配器给了 resetsHint（如 MiniMax 未用 5h「首次使用起算」）优先；否则按 resetsAt 报时刻 + 倒计时 */
+function windowResetText(w: QuotaWindow): string {
+  if (w.resetsHint !== undefined) return w.resetsHint;
+  if (!w.resetsAt) return '';
+  return `重置 ${fmtReset(w.resetsAt)}（${fmtCountdown(w.resetsAt)}）`;
+}
+
+/** 同连接某窗口已用尽时，弱化另一窗口的「剩 100%」（满额假象——配额已受别窗约束） */
+function isMutedWindow(doc: QuotaDoc, w: QuotaWindow): boolean {
+  if (w.exhausted || w.remainingPct < 100) return false;
+  return doc.windows.some((x) => x.exhausted);
+}
 </script>
 
 <template>
@@ -97,13 +110,13 @@ function docHeadline(doc: QuotaDoc): string {
             </div>
             <div class="qp-value" :class="levelClass(levelOfDoc(doc))">{{ docHeadline(doc) }}</div>
             <div v-if="doc.status === 'error'" class="qp-reason">{{ doc.error }}</div>
-            <div v-for="w in doc.windows" :key="w.name" class="qp-window" :class="levelClass(levelOfRemaining(w.remainingPct, w.exhausted))">
+            <div v-for="w in doc.windows" :key="w.name" class="qp-window" :class="[levelClass(levelOfRemaining(w.remainingPct, w.exhausted)), isMutedWindow(doc, w) ? 'is-muted' : '']">
               <div class="qp-wline">
                 <span class="qp-wlabel">{{ windowLabel(w.name) }}</span>
                 <Progress class="qp-bar" :value="w.remainingPct" tone="primary" />
                 <span class="qp-wtext">{{ windowText(w) }}</span>
               </div>
-              <div v-if="w.resetsAt" class="qp-wreset">重置 {{ fmtReset(w.resetsAt) }}（{{ fmtCountdown(w.resetsAt) }}）</div>
+              <div v-if="windowResetText(w)" class="qp-wreset">{{ windowResetText(w) }}</div>
             </div>
           </div>
         </div>
@@ -149,4 +162,5 @@ function docHeadline(doc: QuotaDoc): string {
 .is-dim { color: var(--text-3); }
 .qp-window.is-warn .qp-bar :deep(.ui-progress-fill) { background: var(--warn-status); }
 .qp-window.is-err .qp-bar :deep(.ui-progress-fill) { background: var(--err-status); }
+.qp-window.is-muted { opacity: 0.5; }
 </style>

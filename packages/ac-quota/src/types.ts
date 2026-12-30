@@ -36,6 +36,8 @@ export interface QuotaWindow {
   remainingPct: number;
   /** 重置时刻（ISO 8601 UTC）；null = 未知 */
   resetsAt: string | null;
+  /** 重置说明（无确切时刻时的文案，如 MiniMax 未用 5h 窗口「首次使用起算」）；缺席 = 按 resetsAt 展示 */
+  resetsHint?: string;
   /** 提供商明确报告已用尽（MiniMax status=2 / 智谱 remaining=0）——不是「剩余 0%」的同义词 */
   exhausted: boolean;
 }

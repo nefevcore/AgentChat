@@ -9,7 +9,7 @@
 // 账号无 Coding Plan → unavailable（不是失败）。核验脚本 admin/scripts/zai-quota-check.cjs；
 // 来源 zai-org/zcode。
 // ============================================================
-import { getJson, isoFromMs, liveDoc, num, originOf, QuotaFetchError, round1 } from './shared.ts';
+import { finiteNum, getJson, isoFromMs, liveDoc, num, originOf, QuotaFetchError, round1 } from './shared.ts';
 import type { QuotaAdapter, QuotaDoc, QuotaFetchInput, QuotaWindow } from '../types.ts';
 
 interface Limit { type?: string; unit?: number; number?: number; usage?: number; currentValue?: number; remaining?: number; percentage?: number; nextResetTime?: number }
@@ -27,16 +27,18 @@ function windowOf(l: Limit): QuotaWindow | null {
   else if (promptPool && unit === 6 && number === 1) { name = 'weekly'; seconds = 7 * 24 * 3600; }
   else if (type === 'TIME_LIMIT' && unit === 5 && number === 1) { name = 'monthly_tools'; seconds = null; }
   else return null;
-  const percentage = Number(l.percentage);
+  const percentage = finiteNum(l.percentage);
   const usage = num(l.usage);
-  const usedPct = l.percentage != null && Number.isFinite(percentage)
+  const usedPct = percentage !== null
     ? percentage
     : (usage > 0 ? round1((num(l.currentValue) / usage) * 100) : 0);
+  // remaining 非法（null / 空串 / 非数）不当 0——只认真正解析出的有限数 ≤0
+  const remaining = finiteNum(l.remaining);
   return {
     name, seconds, usedPct,
     remainingPct: round1(Math.max(0, 100 - usedPct)),
     resetsAt: isoFromMs(l.nextResetTime),
-    exhausted: l.remaining !== undefined && num(l.remaining) === 0,
+    exhausted: remaining !== null && remaining <= 0,
   };
 }
 

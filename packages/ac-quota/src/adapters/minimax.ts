@@ -26,7 +26,17 @@ function windowOf(name: string, seconds: number, usedRaw: unknown, statusRaw: un
   const status = num(statusRaw);
   if (status === 3) return null;
   const usedPct = num(usedRaw);
-  return { name, seconds, usedPct, remainingPct: round1(Math.max(0, 100 - usedPct)), resetsAt: isoFromMs(resetMs), exhausted: status === 2 };
+  const exhausted = status === 2;
+  // MiniMax 未使用的 5h 窗口从「首次使用」起算——end_time 随查询时刻漂移，
+  // 报确切重置时刻会误导；改给说明文案（resetsAt=null）。
+  const unusedFiveHour = name === 'five_hour' && usedPct <= 0 && !exhausted;
+  return {
+    name, seconds, usedPct,
+    remainingPct: round1(Math.max(0, 100 - usedPct)),
+    resetsAt: unusedFiveHour ? null : isoFromMs(resetMs),
+    ...(unusedFiveHour ? { resetsHint: '首次使用起算' } : {}),
+    exhausted,
+  };
 }
 
 export const minimax: QuotaAdapter = {

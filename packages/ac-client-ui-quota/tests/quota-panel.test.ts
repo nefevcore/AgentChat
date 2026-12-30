@@ -60,4 +60,27 @@ describe('额度面板用尽窗口的重置副行', () => {
     expect(rows[0]?.querySelector('.qp-wreset')).toBeNull();
     expect(text(rows[1]?.querySelector('.qp-wreset'))).toMatch(/^重置 /);
   });
+
+  it('resetsHint 优先：未用 5h 窗口副行显示「首次使用起算」（无 resetsAt 也出副行）', async () => {
+    mountPanel([win({ name: 'five_hour', seconds: 18000, usedPct: 0, remainingPct: 100, resetsAt: null, resetsHint: '首次使用起算', exhausted: false })]);
+    await nextTick();
+    await settle();
+    const rows = document.querySelectorAll('.qp-window');
+    expect(text(rows[0]?.querySelector('.qp-wreset'))).toBe('首次使用起算');
+    expect(rows[0]?.classList.contains('is-muted')).toBe(false);
+  });
+
+  it('同连接某窗口 exhausted → 另一窗口剩 100% 弱化（is-muted），非 100% 不弱化', async () => {
+    mountPanel([
+      win({ name: 'weekly', remainingPct: 0, exhausted: true }),
+      win({ name: 'five_hour', seconds: 18000, usedPct: 0, remainingPct: 100, resetsAt: null, resetsHint: '首次使用起算', exhausted: false }),
+      win({ name: 'monthly_tools', seconds: null, usedPct: 40, remainingPct: 60, resetsAt: null, exhausted: false }),
+    ]);
+    await nextTick();
+    await settle();
+    const rows = document.querySelectorAll('.qp-window');
+    expect(rows).toHaveLength(3);
+    expect(rows[1]?.classList.contains('is-muted')).toBe(true);
+    expect(rows[2]?.classList.contains('is-muted')).toBe(false);
+  });
 });

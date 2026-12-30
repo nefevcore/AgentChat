@@ -109,6 +109,18 @@ describe('MiniMax 适配器（5h / 周窗口）', () => {
     expect(doc.windows[0]).toMatchObject({ name: 'five_hour', usedPct: 100, remainingPct: 0, exhausted: true, resetsAt: null });
     await expect(minimax.fetch(input({ baseUrl: 'https://api.minimax.cn/v1', fetchImpl: fetchReturning({ base_resp: { status_code: 1016, status_msg: 'invalid api key' }, model_remains: [] }) }))).rejects.toThrow(/1016.*invalid api key/);
   });
+
+  it('未使用的 5h 窗口（used 0%）→ resetsAt=null + resetsHint=首次使用起算（不随查询时刻漂移）', async () => {
+    const doc = await minimax.fetch(input({ baseUrl: 'https://api.minimax.cn/v1', fetchImpl: fetchReturning({ base_resp: { status_code: 0 }, model_remains: [
+      { model_name: 'general', current_interval_used_percent: '0%', current_interval_status: 1, end_time: T0, current_weekly_used_percent: '30%', current_weekly_status: 1, weekly_end_time: T1 },
+    ] }) }));
+    expect(doc.windows[0]).toEqual({
+      name: 'five_hour', seconds: 18000, usedPct: 0, remainingPct: 100,
+      resetsAt: null, resetsHint: '首次使用起算', exhausted: false,
+    });
+    expect(doc.windows[1]).toMatchObject({ name: 'weekly', resetsAt: iso(T1) });
+    expect(doc.windows[1]?.resetsHint).toBeUndefined();
+  });
 });
 
 describe('智谱适配器（5h / 周 / 月工具）', () => {
@@ -145,6 +157,20 @@ describe('智谱适配器（5h / 周 / 月工具）', () => {
       ['monthly_tools', 100, 0, true],
       ['weekly', 100, 0, true],
       ['five_hour', 25, 75, false],
+    ]);
+  });
+
+  it('非法 remaining/percentage 容错：null / 空串 / 非数不炸、不误判 exhausted（不当作 0）', async () => {
+    const doc = await zhipu.fetch(input({ baseUrl: 'https://open.bigmodel.cn', fetchImpl: fetchReturning({ code: 200, data: { level: 'pro', limits: [
+      { type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 100, currentValue: 50, remaining: null, percentage: 'oops' },
+      { type: 'CREDIT_LIMIT', unit: 6, number: 1, usage: 100, currentValue: 60, remaining: '', percentage: '60' },
+      { type: 'TIME_LIMIT', unit: 5, number: 1, usage: 100, currentValue: 0, remaining: '0', percentage: null },
+    ] } }) }));
+    expect(doc.status).toBe('live');
+    expect(doc.windows.map((w) => [w.name, w.usedPct, w.exhausted])).toEqual([
+      ['five_hour', 50, false],
+      ['weekly', 60, false],
+      ['monthly_tools', 0, true],
     ]);
   });
 
@@ -224,5 +250,10 @@ describe('formatSummary（文本摘要）', () => {
   it('用尽窗口照报重置时刻（exhausted 与 resetsAt 正交）；resetsAt 缺席只报已用尽', () => {
     expect(formatSummary(result([exhausted()]))).toEqual([expect.stringMatching(/^addon \[pro\]：周 已用尽（重置 \d{2}-\d{2} \d{2}:\d{2}）$/)]); // 本地时区
     expect(formatSummary(result([exhausted({ resetsAt: null })]))).toEqual(['addon [pro]：周 已用尽']);
+  });
+
+  it('resetsHint 优先于 resetsAt（MiniMax 未用 5h「首次使用起算」）', () => {
+    const w: QuotaWindow = { name: 'five_hour', seconds: 18000, usedPct: 0, remainingPct: 100, resetsAt: null, resetsHint: '首次使用起算', exhausted: false };
+    expect(formatSummary(result([w]))).toEqual(['addon [pro]：5h 剩 100%（首次使用起算）']);
   });
 });

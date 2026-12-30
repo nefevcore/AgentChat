@@ -95,7 +95,8 @@ function fmtWindow(w: QuotaWindow): string {
   const label = WINDOW_LABEL[w.name] ?? w.name;
   const state = w.exhausted ? '已用尽' : `剩 ${w.remainingPct}%`;
   const t = fmtTime(w.resetsAt);
-  return `${label} ${state}${t ? `（重置 ${t}）` : ''}`;
+  const reset = w.resetsHint !== undefined ? `（${w.resetsHint}）` : t ? `（重置 ${t}）` : '';
+  return `${label} ${state}${reset}`;
 }
 
 /** 可读摘要（每连接一行；进程本地时区报重置时刻） */
