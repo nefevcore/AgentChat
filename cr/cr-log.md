@@ -2230,4 +2230,5 @@
 - 【cr-2209 2026-12-30 修复有界面浏览器视口跟随窗口红点：headful 启动禁遮挡后台化（锁屏/遮挡下 Chromium 不把窗口尺寸变更传到渲染器）】
 - 【cr-2210 2026-12-30 塔机（spire-tower）局域网 Linux 预检机：node24+pnpm 安装 + scripts/remote-preflight.ps1】
 - 【cr-2211 2026-12-30 修复 Linux 预检暴露的 56 个测试失败 + e2e-bundle：listenIpcConns 不建 <dataRoot>/ipc 目录（POSIX bind EACCES）+ Windows 路径假设测试】
+- 【cr-2212 2026-12-30 评估通道转发（git→GitHub 中继实测验收）与判定会话「双发」机制（只读结论 + 最小改动建议）】
 
