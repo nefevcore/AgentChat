@@ -447,6 +447,19 @@ function registerUsage(web: WebFace, ctx: Context): void {
       totals: usage.totals(),
     };
   });
+  // DeepSeek 日消耗汇总（今日 + 昨日；峰谷计价；前端 QuotaPanel 余额行下挂载）
+  web.registerRpc('usage/quota-daily', (params) => {
+    const p = obj(params);
+    const usage = ctx.get('usage') as { deepSeekDaily?: (date?: string) => unknown } | undefined;
+    if (usage === undefined) throw new Error('usage 服务未装配（usage 行不在宿主行集）——用量面不可用');
+    if (typeof usage.deepSeekDaily !== 'function') throw new Error('usage 服务不支持日消耗汇总（ac-usage 版本过旧）');
+    const date = p.date;
+    if (date !== undefined) {
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('参数 date 须为 YYYY-MM-DD');
+      return usage.deepSeekDaily(date);
+    }
+    return usage.deepSeekDaily();
+  });
 }
 
 /** 版本面：仓库 package.json + CHANGELOG.md（自更新通道 preview 轨道没有 → 显式报告） */

@@ -17,6 +17,57 @@ export async function fetchQuota(rpc: Rpc = wireRpc, provider?: string): Promise
   return rpc.call<QuotaCheckResult>('quota/check', provider ? { provider } : undefined);
 }
 
+/** DeepSeek 计费模型日消耗摘要（镜像 ac-usage DeepSeekDailySummary） */
+export interface DeepSeekDailySummary {
+  date: string;
+  runs: number;
+  steps: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheHitTokens: number;
+  cacheMissTokens: number;
+  cacheHitRate: number;
+  costCny: number;
+  peakRuns: number;
+  offPeakRuns: number;
+  costPeakCny: number;
+  costOffPeakCny: number;
+}
+
+/** usage/quota-daily RPC 返回（今日 + 昨日全天，Asia/Shanghai 自然日） */
+export interface QuotaDailyResult {
+  timezone: string;
+  generatedAt: string;
+  today: DeepSeekDailySummary;
+  yesterday: DeepSeekDailySummary;
+}
+
+/** DeepSeek 日消耗汇总（usage/quota-daily；date 缺省 = 服务端今日） */
+export async function fetchQuotaDaily(rpc: Rpc = wireRpc, date?: string): Promise<QuotaDailyResult> {
+  return rpc.call<QuotaDailyResult>('usage/quota-daily', date ? { date } : undefined);
+}
+
+/** 金额（¥ 两位小数） */
+export function fmtCny(amount: number): string {
+  return `¥${amount.toFixed(2)}`;
+}
+
+/** token 缩写（B / M / K；小于 1000 原样） */
+export function fmtTokens(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+/** 今日 vs 昨日变化（昨日 ≤0 或缺数 → 「—」） */
+export function fmtPctChange(today: number, yesterday: number): string {
+  if (!Number.isFinite(today) || !Number.isFinite(yesterday) || yesterday <= 0) return '—';
+  const pct = ((today - yesterday) / yesterday) * 100;
+  return `${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%`;
+}
+
 /** 状态档（语义色双档：status 档给色点 / 条，墨色档给文字——组件按需取） */
 export type QuotaLevel = 'ok' | 'warn' | 'err' | 'dim';
 

@@ -27,7 +27,9 @@ import { Service, type Context } from '@agentchat/cordis';
 import { ARCHIVE_RUN_ORIGIN, isArchiveReviewRun, resolveTimezone, utcDayKey, zonedDayKey, zonedHour } from 'ac-core-utils'; // 机制 run 标记/ 整理轮成因词/ 日键：文件名 UTC、桶键展示时区
 import { parseKey } from 'ac-conv-keys'; // 会话键词法单源
 import type { LoopRunResult, LoopRunUsage } from 'ac-agent-loop';
+import { DEEPSEEK_DAILY_TZ, shiftDateKey, shanghaiDateKey, summarizeDeepSeekDay, type DeepSeekDailyResult } from './pricing.ts';
 export * from './events.ts';
+export * from './pricing.ts';
 
 /** 行配置 */
 export interface UsageRowOptions {
@@ -88,6 +90,15 @@ export interface UsageDayHourAggregate extends UsageAggregate {
 export interface UsageDayModelAggregate extends UsageAggregate {
   /** YYYY-MM-DD */
   date: string;
+  model: string;
+}
+
+/** 按日 × 模型 × 小时交叉聚合桶（DeepSeek 峰谷价日消耗派生数据源） */
+export interface UsageDayModelHourAggregate extends UsageAggregate {
+  /** YYYY-MM-DD */
+  date: string;
+  /** 0-23（展示时区 tz） */
+  hour: number;
   model: string;
 }
 
@@ -256,6 +267,8 @@ export class UsageService extends Service {
   private byDayMap = new Map<string, UsageAggregate>();
   /** 日期 × 模型交叉聚合（「按模型」堆叠图数据源；键 = `${date}|${model}`） */
   private byDayModelMap = new Map<string, UsageAggregate>();
+  /** 日期 × 模型 × 小时交叉聚合（DeepSeek 峰谷日消耗；键 = `${date}|${hour}|${model}`） */
+  private byDayModelHourMap = new Map<string, UsageAggregate>();
   /** 日期 × 小时交叉聚合（负载热力图数据源；键 = `${date}|${hour}`） */
   private byDayHourMap = new Map<string, UsageAggregate>();
   /** 按会话协作流量（byPair 的 preview 收敛——会话键即桶键） */
@@ -505,7 +518,9 @@ export class UsageService extends Service {
     this.mergeAgentConv(agent, conv, usage, track);
     mergeAggregate(this.bucket(this.byDayMap, day), usage, track);
     mergeAggregate(this.bucket(this.byDayModelMap, `${day}|${model}`), usage, track);
-    mergeAggregate(this.bucket(this.byDayHourMap, `${day}|${hourOf(timestamp, this.tz)}`), usage, track);
+    const hour = hourOf(timestamp, this.tz);
+    mergeAggregate(this.bucket(this.byDayHourMap, `${day}|${hour}`), usage, track);
+    mergeAggregate(this.bucket(this.byDayModelHourMap, `${day}|${hour}|${model}`), usage, track);
     // 日 × (agent, 会话键) 行级留存（byDayPair 数据源）——分类推迟到查询时
     const dk = `${day}\u0000${agent}\u0000${conversationId ?? agent}`;
     const dayRow = this.byDayAgentConvMap.get(dk);
@@ -617,6 +632,39 @@ export class UsageService extends Service {
         return { date: key.slice(0, sep), model: key.slice(sep + 1), ...v };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.model.localeCompare(b.model));
+  }
+
+  /** 按日 × 模型 × 小时交叉聚合（date 升序、hour 升序、model 字典序快照拷贝） */
+  byDayModelHour(): UsageDayModelHourAggregate[] {
+    return [...this.byDayModelHourMap.entries()]
+      .map(([key, v]) => {
+        const sep1 = key.indexOf('|');
+        const sep2 = key.indexOf('|', sep1 + 1);
+        return {
+          date: key.slice(0, sep1),
+          hour: Number(key.slice(sep1 + 1, sep2)),
+          model: key.slice(sep2 + 1),
+          ...v,
+        };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour || a.model.localeCompare(b.model));
+  }
+
+  /**
+   * DeepSeek 日消耗汇总（今日 + 昨日，Asia/Shanghai 自然日；峰谷计价）。
+   * 数据源 = 内存聚合 byDayModelHour（默认 tz 即 Asia/Shanghai）；只计
+   * DeepSeek 按量计费模型（精确小写，排除订阅渠道 DeepSeek-Flash）。
+   */
+  deepSeekDaily(date?: string, now: number = Date.now()): DeepSeekDailyResult {
+    if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date 须为 YYYY-MM-DD');
+    const day = date ?? shanghaiDateKey(now);
+    const rows = this.byDayModelHour();
+    return {
+      timezone: DEEPSEEK_DAILY_TZ,
+      generatedAt: new Date(now).toISOString(),
+      today: summarizeDeepSeekDay(rows, day),
+      yesterday: summarizeDeepSeekDay(rows, shiftDateKey(day, -1)),
+    };
   }
 
   /** 按日 × 小时交叉聚合（负载热力图；date 升序、hour 升序快照拷贝） */
@@ -810,7 +858,7 @@ export class UsageService extends Service {
 
 declare module '@agentchat/cordis' {
   interface Context {
-    /** 用量统计服务（ac-usage 提供）：after-run 记账 + 持久回读 + 十一查询面（byAgent/byModel/byDay/byDayHour/byDayModel/byDayPair/byPair/byConversation/bySelfSession/conversationTimeline/totals） */
+    /** 用量统计服务（ac-usage 提供）：after-run 记账 + 持久回读 + 十二查询面（byAgent/byModel/byDay/byDayHour/byDayModel/byDayModelHour/byDayPair/byPair/byConversation/bySelfSession/conversationTimeline/totals）+ deepSeekDaily 日消耗派生 */
     usage: UsageService;
   }
 }

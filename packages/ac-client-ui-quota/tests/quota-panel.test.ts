@@ -84,3 +84,62 @@ describe('额度面板用尽窗口的重置副行', () => {
     expect(rows[2]?.classList.contains('is-muted')).toBe(false);
   });
 });
+
+describe('DeepSeek 余额行日消耗区块', () => {
+  const SUMMARY = (over: Partial<Record<string, unknown>>): Record<string, unknown> => ({
+    date: '2026-12-30', runs: 141, steps: 1914, inputTokens: 493_861_949, outputTokens: 1_718_307,
+    cacheHitTokens: 485_585_664, cacheMissTokens: 8_276_285, cacheHitRate: 0.9832,
+    costCny: 41.0635, peakRuns: 73, offPeakRuns: 68, costPeakCny: 32.4045, costOffPeakCny: 8.659, ...over,
+  });
+  const BALANCE: QuotaCheckResult = {
+    checkedAt: '2026-12-30T12:00:00.000Z', skipped: [],
+    results: [{
+      provider: 'deepseek', account: 'deepseek', plan: null, kind: 'balance', status: 'live', error: null,
+      retrievedAt: '2026-12-30T12:00:00.000Z', balances: [{ currency: 'CNY', amount: 977.58 }], windows: [], details: {},
+    }],
+  };
+  function mountWithDaily(dailyFail = false): void {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const app = createApp(QuotaPanel);
+    app.provide(CLIENT_CONTEXT_KEY, {
+      rpc: {
+        call: async (method: string) => {
+          if (method === 'quota/check') return BALANCE;
+          if (method === 'usage/quota-daily') {
+            if (dailyFail) throw new Error('usage 未装配');
+            return {
+              timezone: 'Asia/Shanghai', generatedAt: '2026-12-30T12:00:00.000Z',
+              today: SUMMARY({}), yesterday: SUMMARY({ date: '2026-12-29', costCny: 32.5763 }),
+            };
+          }
+          throw new Error('unknown ' + method);
+        },
+      },
+    } as never);
+    app.mount(el);
+    unmounts.push(() => { app.unmount(); el.remove(); });
+  }
+
+  it('deepseek 余额行下挂今日费用/token/run/命中率 + 昨日对比/峰谷', async () => {
+    mountWithDaily();
+    await nextTick();
+    await settle();
+    expect(document.querySelector('.qp-daily-main')?.textContent).toContain('¥41.06');
+    expect(document.querySelector('.qp-daily-main')?.textContent).toContain('141 run');
+    expect(document.querySelector('.qp-daily-main')?.textContent).toContain('495.6M tok');
+    expect(document.querySelector('.qp-daily-main')?.textContent).toContain('98.3%');
+    expect(document.querySelector('.qp-daily-sub')?.textContent).toContain('昨日全天 ¥32.58');
+    expect(document.querySelector('.qp-daily-sub')?.textContent).toContain('+26%');
+    expect(document.querySelector('.qp-daily-sub')?.textContent).toContain('峰 ¥32.40 / 闲 ¥8.66');
+  });
+
+  it('日消耗 RPC 失败不阻塞余额显示（失败态如实呈现，不当零）', async () => {
+    mountWithDaily(true);
+    await nextTick();
+    await settle();
+    expect(document.querySelector('.qp-value')?.textContent).toContain('¥977.58');
+    expect(document.querySelector('.qp-daily-main')).toBeNull();
+    expect(document.querySelector('.qp-daily-sub')?.textContent).toContain('日消耗读取失败');
+  });
+});

@@ -16,23 +16,36 @@
 import { computed, onMounted, ref } from 'vue';
 import { FeedbackNotice, IconAction, Progress } from '@agentchat/webui-kit';
 import { useClientContext } from 'ac-client-runtime';
-import { fetchQuota, fmtBalance, fmtCountdown, fmtReset, levelOfDoc, levelOfRemaining, windowLabel, type QuotaCheckResult, type QuotaDoc, type QuotaLevel, type QuotaWindow } from './quotaApi.ts';
+import { fetchQuota, fetchQuotaDaily, fmtBalance, fmtCny, fmtCountdown, fmtPctChange, fmtReset, fmtTokens, levelOfDoc, levelOfRemaining, windowLabel, type QuotaCheckResult, type QuotaDailyResult, type QuotaDoc, type QuotaLevel, type QuotaWindow } from './quotaApi.ts';
 
 const ctx = useClientContext();
 const rpc = ctx?.rpc ?? null;
 
 const result = ref<QuotaCheckResult | null>(null);
+const daily = ref<QuotaDailyResult | null>(null);
+const dailyError = ref('');
 const loading = ref(false);
 const notice = ref('');
 
 async function load() {
   if (!rpc) { result.value = null; notice.value = 'RPC 不可用'; return; }
   loading.value = true;
+  dailyError.value = '';
   try {
-    result.value = await fetchQuota(rpc);
-    notice.value = '';
-  } catch (err) {
-    notice.value = `额度读取失败：${(err as Error).message}`;
+    // 余额与日消耗并行拉取：日消耗失败不阻塞余额显示（三态不把失败当零）
+    const [quotaR, dailyR] = await Promise.allSettled([fetchQuota(rpc), fetchQuotaDaily(rpc)]);
+    if (quotaR.status === 'fulfilled') {
+      result.value = quotaR.value;
+      notice.value = '';
+    } else {
+      notice.value = `额度读取失败：${(quotaR.reason as Error).message}`;
+    }
+    if (dailyR.status === 'fulfilled') {
+      daily.value = dailyR.value;
+    } else {
+      daily.value = null;
+      dailyError.value = `日消耗读取失败：${(dailyR.reason as Error).message}`;
+    }
   } finally {
     loading.value = false;
   }
@@ -118,6 +131,17 @@ function isMutedWindow(doc: QuotaDoc, w: QuotaWindow): boolean {
               </div>
               <div v-if="windowResetText(w)" class="qp-wreset">{{ windowResetText(w) }}</div>
             </div>
+            <div v-if="doc.provider === 'deepseek' && doc.kind === 'balance'" class="qp-daily">
+              <template v-if="daily">
+                <div class="qp-daily-main">
+                  今日 {{ fmtCny(daily.today.costCny) }} · {{ daily.today.runs }} run · {{ fmtTokens(daily.today.inputTokens + daily.today.outputTokens) }} tok · 命中 {{ (daily.today.cacheHitRate * 100).toFixed(1) }}%
+                </div>
+                <div class="qp-daily-sub">
+                  昨日全天 {{ fmtCny(daily.yesterday.costCny) }}（{{ fmtPctChange(daily.today.costCny, daily.yesterday.costCny) }}）· 峰 {{ fmtCny(daily.today.costPeakCny) }} / 闲 {{ fmtCny(daily.today.costOffPeakCny) }}
+                </div>
+              </template>
+              <div v-else-if="dailyError" class="qp-daily-sub">{{ dailyError }}</div>
+            </div>
           </div>
         </div>
         <div v-if="skipped.length" class="qp-skipped">未检查（暂无适配器）：{{ skipped.join('，') }}</div>
@@ -163,4 +187,7 @@ function isMutedWindow(doc: QuotaDoc, w: QuotaWindow): boolean {
 .qp-window.is-warn .qp-bar :deep(.ui-progress-fill) { background: var(--warn-status); }
 .qp-window.is-err .qp-bar :deep(.ui-progress-fill) { background: var(--err-status); }
 .qp-window.is-muted { opacity: 0.5; }
+.qp-daily { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 2px; }
+.qp-daily-main { font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.qp-daily-sub { font-size: var(--fs-2xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
 </style>

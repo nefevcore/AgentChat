@@ -5,7 +5,7 @@
 // · 文案：重置时刻（当日只报时分）/ 倒计时 / 余额币种
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { fetchQuota, fmtBalance, fmtCountdown, fmtReset, levelOfDoc, levelOfRemaining, windowLabel } from '../client/quotaApi.ts';
+import { fetchQuota, fetchQuotaDaily, fmtBalance, fmtCny, fmtCountdown, fmtPctChange, fmtReset, fmtTokens, levelOfDoc, levelOfRemaining, windowLabel } from '../client/quotaApi.ts';
 import type { QuotaDoc, QuotaWindow } from 'ac-quota';
 
 const win = (over: Partial<QuotaWindow>): QuotaWindow => ({ name: 'weekly', seconds: 604800, usedPct: 0, remainingPct: 100, resetsAt: null, exhausted: false, ...over });
@@ -18,6 +18,27 @@ describe('fetchQuota', () => {
     await fetchQuota(rpc);
     await fetchQuota(rpc, 'deepseek');
     expect(calls).toEqual([['quota/check', undefined], ['quota/check', { provider: 'deepseek' }]]);
+  });
+
+  it('fetchQuotaDaily 调 usage/quota-daily；date 有值才带参', async () => {
+    const calls: Array<[string, unknown]> = [];
+    const rpc = { call: async <T>(m: string, p?: Record<string, unknown>) => { calls.push([m, p]); return {} as T; } };
+    await fetchQuotaDaily(rpc);
+    await fetchQuotaDaily(rpc, '2026-12-30');
+    expect(calls).toEqual([['usage/quota-daily', undefined], ['usage/quota-daily', { date: '2026-12-30' }]]);
+  });
+});
+
+describe('日消耗格式化', () => {
+  it('金额 / token 缩写 / 环比变化', () => {
+    expect(fmtCny(41.0635)).toBe('¥41.06');
+    expect(fmtTokens(495_580_256)).toBe('495.6M');
+    expect(fmtTokens(1_200_000_000)).toBe('1.20B');
+    expect(fmtTokens(2500)).toBe('2.5K');
+    expect(fmtTokens(999)).toBe('999');
+    expect(fmtPctChange(41.0635, 32.5763)).toBe('+26%');
+    expect(fmtPctChange(10, 20)).toBe('-50%');
+    expect(fmtPctChange(10, 0)).toBe('—');
   });
 });
 
