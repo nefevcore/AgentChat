@@ -3241,7 +3241,7 @@ describe('判定投递时序标注', () => {
       const text = textOf(h.po.dispatched[0]);
       expect(text).toContain('受理于 ');
       expect(text).toMatch(/受理于 \d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2} [+-]\d{2}:\d{2}，/);
-      expect(text).toMatch(/，\d+ 分前|，\d+\.\d 秒前/);
+      expect(text).toMatch(/，\d+ 分(?: \d+ 秒)?前|，\d+(?:\.\d)? 秒前/);
     } finally { await h.dispose(); }
   });
 });
@@ -3294,7 +3294,7 @@ describe('合并投递', () => {
     const h = await boot({ mergeWindowMs: 200, mergeMax: 5 });
     try {
       h.adapter.onMessage!(MSG({ msgId: 'd1', text: '早' }));
-      await new Promise((r) => setTimeout(r, 350)); // 越过窗口
+      await waitUntil(() => h.po.dispatched.length >= 1); // 等窗口到点投出（固定睡眠满载会错过）
       h.adapter.onMessage!(MSG({ msgId: 'd2', text: '晚' }));
       await waitUntil(() => h.po.dispatched.length >= 2);
       expect(h.po.dispatched.length).toBe(2);

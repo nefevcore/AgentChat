@@ -22,7 +22,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import {
-  acquireActivationLock, releaseActivationLock, socketPathFor, ensureSocketParent, writeBootProgress, readBootProgress, appendRollingLine,
+  acquireActivationLock, releaseActivationLock, socketPathFor, prepareListenAddress, writeBootProgress, readBootProgress, appendRollingLine,
   makeEventEnvelope, issueRequestId,
   AdmissionGate, FrameDecoder, encodeFrame, isStreamFrame, makeManageReply, isManageRequest,
   streamFrameFromDelta, probeActivationHolder, LOCK_HEARTBEAT_MS,
@@ -1408,9 +1408,9 @@ export async function bootShell(
       meta: { agent: change.leadId ?? args.agentId },
     });
   });
-  // POSIX 文件域 socket 父目录（<dataRoot>/ipc）须先物化（与 listenIpcConns
-  // 同一单源；shell 自持 net.createServer 不走 listenIpcConns，cr-2211）
-  ensureSocketParent(transportHint);
+  // POSIX 文件域 socket 地址准备（父目录物化 + 陈旧 socket 清理）——与
+  // listenIpcConns 同一单源（shell 自持 net.createServer 不走它，cr-2211）
+  await prepareListenAddress(transportHint);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(transportHint, () => {

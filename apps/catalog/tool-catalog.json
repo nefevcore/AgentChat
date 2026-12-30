@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T10:24:50.224Z",
+  "generatedAt": "2026-12-30T00:01:53.137Z",
   "source": "bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）",
   "tools": [
     {
@@ -1653,7 +1653,7 @@
     },
     {
       "name": "bash",
-      "description": "在 PowerShell 中执行命令并返回输出（常见 Unix 命令自动 fail-closed 翻译；background=true 转后台任务）。需要 shell 能力标签。",
+      "description": "在 bash 中执行命令并返回输出（background=true 转后台任务）。需要 shell 能力标签。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3966,10 +3966,10 @@
     ],
     "computer": [
       "computer",
-      "ui_read",
+      "ui_expand",
       "ui_invoke",
-      "ui_set_value",
-      "ui_expand"
+      "ui_read",
+      "ui_set_value"
     ],
     "fs-tools": [
       "read",
@@ -4000,8 +4000,9 @@
       "session_digest"
     ],
     "shell-tools": [
-      "pwsh",
-      "job"
+      "bash",
+      "job",
+      "pwsh"
     ],
     "submit": [
       "submit"

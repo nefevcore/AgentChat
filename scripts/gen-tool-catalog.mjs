@@ -43,10 +43,67 @@ const catalog = JSON.parse(fs.readFileSync(CATALOG, 'utf-8'));
 const toolRowIds = catalog.rows
   .filter((r) => r.tree === 'shell')
   .map((r) => r.id);
-// 平台分支差集：shell-tools 的 bash/pwsh 按 process.platform 二选一注册——
-// 本机 dump 只见其一，对账基线剔除；缺席侧从在场侧克隆补条目（同注册
-// 代码同定义，仅 name 差）。
-const PLATFORM_SWAP = new Set(['bash', 'pwsh']);
+/** 单个工具注册面投影（原生 boot 与平台补齐趟共用单源） */
+function projectTool(t) {
+  return {
+    name: t.name,
+    description: t.description ?? '',
+    parameters: t.parameters ?? {},
+    // authored 摘要：静态估算面与真 run 同派生口径需要它
+    ...(typeof t.summary === 'string' && t.summary !== '' ? { summary: t.summary } : {}),
+    owner: t.owner,
+    ...(t.requiredTags ? { requiredTags: t.requiredTags } : {}),
+    ...(t.needPermission ? { needPermission: true } : {}),
+    ...(t.discover !== undefined ? { discover: false } : {}),
+    // 模式入口标记：静态估算面按它合成扩展档入口集
+    ...(typeof t.modeEntry === 'string' && t.modeEntry !== '' ? { modeEntry: t.modeEntry } : {}),
+    ...(t.requiresInteraction ? { requiresInteraction: true } : {}),
+  };
+}
+
+/**
+ * 平台分支工具定义（快照须跨宿主平台一致）：
+ *   · ac-shell-tools：pwsh / bash 按 process.platform 二选一，描述文案也随平台分叉；
+ *   · ac-computer-use：ui_* 动作族仅 win32 注册。
+ * 缺席侧不能从在场侧克隆（会把描述与缺项一起带偏）——按各目标平台做一次
+ * 最小真装配各取定义（真注册代码单源，非手抄）。
+ */
+async function collectPlatformGatedTools() {
+  const { Context } = await import('@agentchat/cordis');
+  const toolsRow = await import('../packages/ac-tools/src/index.ts');
+  const llmRow = await import('../packages/ac-llm/src/index.ts');
+  const loopRow = await import('../packages/ac-agent-loop/src/index.ts');
+  const jobsRow = await import('../packages/ac-jobs/src/index.ts');
+  const shellRow = await import('../packages/ac-shell-tools/src/index.ts');
+  const computerRow = await import('../packages/ac-computer-use/src/index.ts');
+  const base = [[toolsRow, undefined], [llmRow, undefined], [loopRow, undefined], [jobsRow, undefined]];
+  const collect = async (platform, row, options, owner) => {
+    const prev = process.platform;
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    const ctx = new Context();
+    const fibers = [];
+    try {
+      for (const [p, c] of [...base, [row, options]]) {
+        const fiber = c === undefined ? ctx.plugin(p) : ctx.plugin(p, c);
+        await fiber;
+        fibers.push(fiber);
+      }
+      return ctx.get('tools').listWithOwner().filter((t) => t.owner === owner).map(projectTool);
+    } finally {
+      for (const f of [...fibers].reverse()) if (f.uid !== null) await f.dispose();
+      Object.defineProperty(process, 'platform', { value: prev, configurable: true });
+    }
+  };
+  const out = new Map();
+  for (const [platform, row, options, owner] of [
+    ['win32', shellRow, undefined, 'ac-shell-tools'],
+    ['linux', shellRow, undefined, 'ac-shell-tools'],
+    ['win32', computerRow, { platform: 'win32' }, 'ac-computer-use'],
+  ]) {
+    for (const t of await collect(platform, row, options, owner)) out.set(t.name, t);
+  }
+  return [...out.values()];
+}
 
 const agentId = '__tool_catalog_gen__';
 const agentDir = path.join(DATA_ROOT, 'agents', agentId);
@@ -73,20 +130,7 @@ try {
   let stable = 0;
   let lastSig = '';
   while (Date.now() < deadline) {
-    entries = tools.listWithOwner().map((t) => ({
-      name: t.name,
-      description: t.description ?? '',
-      parameters: t.parameters ?? {},
-      // authored 摘要：静态估算面与真 run 同派生口径需要它
-      ...(typeof t.summary === 'string' && t.summary !== '' ? { summary: t.summary } : {}),
-      owner: t.owner,
-      ...(t.requiredTags ? { requiredTags: t.requiredTags } : {}),
-      ...(t.needPermission ? { needPermission: true } : {}),
-      ...(t.discover !== undefined ? { discover: false } : {}),
-      // 模式入口标记：静态估算面按它合成扩展档入口集
-      ...(typeof t.modeEntry === 'string' && t.modeEntry !== '' ? { modeEntry: t.modeEntry } : {}),
-      ...(t.requiresInteraction ? { requiresInteraction: true } : {}),
-    }));
+    entries = tools.listWithOwner().map(projectTool);
     const sig = project(entries);
     stable = sig === lastSig ? stable + 1 : 0;
     lastSig = sig;
@@ -94,14 +138,23 @@ try {
     await new Promise((r) => setTimeout(r, 300));
   }
   entries.sort((a, b) => (a.name < b.name ? -1 : 1));
-  // 平台差补条目：缺席侧命令工具从在场侧克隆（同注册代码——shell-tools
-  // executor 按平台选名，定义本体同构；owner/description/parameters 一致）
-  const present = process.platform === 'win32' ? 'pwsh' : 'bash';
-  const absent = process.platform === 'win32' ? 'bash' : 'pwsh';
-  const src = entries.find((t) => t.name === present);
-  if (src !== undefined && !entries.some((t) => t.name === absent)) {
-    entries.push({ ...src, name: absent });
-    entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+  // 平台分支工具按目标平台真装配补齐/覆盖（跨宿主同快照）
+  const canonicalPlatform = await collectPlatformGatedTools();
+  const canonicalByName = new Map(canonicalPlatform.map((t) => [t.name, t]));
+  for (const [name, tool] of canonicalByName) {
+    const i = entries.findIndex((e) => e.name === name);
+    if (i >= 0) entries[i] = tool;
+    else entries.push(tool);
+  }
+  entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+  // 行 → 工具展开投影同样规范化（平台专属行取两平台并集，排序定值）
+  const rowTools = { ...boot.rowTools };
+  for (const owner of ['ac-shell-tools', 'ac-computer-use']) {
+    const rowId = owner === 'ac-shell-tools' ? 'shell-tools' : 'computer';
+    rowTools[rowId] = canonicalPlatform
+      .filter((t) => t.owner === owner)
+      .map((t) => t.name)
+      .sort();
   }
 
   // ---- 事件目录：监听器注册面 dump ----
@@ -167,8 +220,8 @@ try {
     source: 'bootShell 真装配 dump（scripts/gen-tool-catalog.mjs）',
     tools: entries,
     // 行 id → 工具名（boot 装配期 fiber 归属反查——face-shell 行展开单源；
-    // 同包多行并集）
-    rows: boot.rowTools,
+    // 同包多行并集；平台专属行经上面并集规范化）
+    rows: rowTools,
     events: eventsOut,
     eventDescs: descs,
   }, null, 2) + '\n', 'utf-8');

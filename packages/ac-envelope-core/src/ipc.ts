@@ -12,6 +12,7 @@
 // uuid 登记冲突 throw 被吞 → 壳 postReply 永挂 → activeRuns 泄漏
 //（壳 busy 永真、前端「运行中」假象）。
 // ============================================================
+import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { encodeFrame, FrameDecoder } from './frame.ts';
 import { ensureSocketParent } from './socket.ts';
@@ -60,6 +61,30 @@ export function probeIpc(address: string, timeoutMs = 2_000): Promise<boolean> {
 }
 
 /**
+ * listen 前地址准备（POSIX 文件域 socket）：物化父目录（<dataRoot>/ipc）并
+ * 清掉崩溃遗留的陈旧 socket 文件——SIGKILL 后 socket 路径不随进程消失，
+ * 重拉同址报 EADDRINUSE（Windows named pipe 无文件面、随进程释放）。活端
+ * 在场不 unlink（probeIpc 实连成功 → 留给 listen 报 EADDRINUSE 防抢址）。
+ */
+export async function prepareListenAddress(address: string): Promise<void> {
+  ensureSocketParent(address);
+  if (address.startsWith('\\\\.\\pipe\\')) return;
+  let isSock = false;
+  try {
+    isSock = fs.lstatSync(address).isSocket();
+  } catch {
+    return;
+  }
+  if (!isSock) return;
+  if (await probeIpc(address, 300)) return;
+  try {
+    fs.unlinkSync(address);
+  } catch {
+    /* 并发清理竞态——listen 仍会报错 */
+  }
+}
+
+/**
  * 起 ipc 监听（host 进程内）。onFrame 每帧回调（可异步——IpcClient
  * 逐帧等回执，无并发乱序）；返回值经 write 回帧。
  */
@@ -75,21 +100,15 @@ export function listenIpc(
  * （invalidate 广播）——返回在连 socket 集（帧写入经 encodeFrame）。
  * listenIpc 语义不变（内部委托本函数）。
  */
-export function listenIpcConns(
+export async function listenIpcConns(
   address: string,
   onFrame: (payload: unknown, senderSocket: net.Socket) => unknown | undefined | Promise<unknown | undefined>,
 ): Promise<{ server: IpcServer; conns: Set<net.Socket> }> {
+  // POSIX 文件域 socket：父目录（<dataRoot>/ipc）须先物化（否则 bind 报
+  // EACCES），崩溃遗留的陈旧 socket 文件须先清（否则重拉报 EADDRINUSE）；
+  // Windows named pipe 不走文件系统——prepareListenAddress 内部跳过（cr-2211）。
+  await prepareListenAddress(address);
   return new Promise((resolve, reject) => {
-    // POSIX 文件域 socket 要求父目录（<dataRoot>/ipc）已存在——否则 bind 报
-    // EACCES（目录缺席时内核不代为创建）；Windows named pipe 不走文件系统。
-    // 干净数据根首跑（新实例 / 隔离测试根）目录必缺席——在 listen 侧统一
-    // 物化，调用方零前置（cr-2211）。
-    try {
-      ensureSocketParent(address);
-    } catch (err) {
-      reject(err);
-      return;
-    }
     // 连接跟踪：close 时强制销毁（对端常驻连接〔壳 postReply 池〕不主动
     // 断——server.close 回调等连接断尽会永挂；关停路径强制断连安全，
     // at-least-once 由发送方重发兜底）

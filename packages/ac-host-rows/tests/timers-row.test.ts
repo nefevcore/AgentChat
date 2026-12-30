@@ -674,7 +674,8 @@ describe('排程静默死亡防线：宿主存活下的排程凭空消失', () =
     // 对桶键 alpha~beta 定向唤醒：唤醒信是 EventEnvelope——没有 sender 位，
     // registerEvent 对 pair 键形按键反演建名册，不存在「伪造 user 撞名册」冲突面。
     const sent: Array<{ uuid: string; to: string; origin?: string; sender?: unknown; delivery?: string }> = [];
-    seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 60).toISOString() }], action: { text: 'hi', conversationId: 'alpha~beta' } }]);
+    // 到刻留足 boot 时间（armedAt 之前的刻按「新条目」不回补——+60ms 慢机必错过）
+    seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 1000).toISOString() }], action: { text: 'hi', conversationId: 'alpha~beta' } }]);
     const po = new PostOffice({ dataRoot: ROOT });
     (po as unknown as { dispatch: (env: { uuid: string; to: string; origin?: string; sender?: unknown; delivery?: string }) => Promise<unknown> }).dispatch = (env) => { sent.push({ uuid: env.uuid, to: env.to, origin: env.origin, sender: env.sender, delivery: env.delivery }); return Promise.resolve([]); };
     const ctx = new Context();
@@ -699,7 +700,7 @@ describe('排程静默死亡防线：宿主存活下的排程凭空消失', () =
   }, 20_000);
 
   it('投递超时：dispatch 挂死时按失败走退避重试，不悬停整条链', async () => {
-    seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 80).toISOString() }], action: { text: 'hi' } }]);
+    seedAgent('alpha', [{ id: 'h', enabled: true, when: [{ kind: 'once', at: new Date(Date.now() + 1000).toISOString() }], action: { text: 'hi' } }]);
     const po = new PostOffice({ dataRoot: ROOT });
     // 挂死面：dispatch 返回永不 settle 的 Promise（对应 client.connect 无超时）
     (po as unknown as { dispatch: () => Promise<unknown> }).dispatch = () => new Promise(() => {});

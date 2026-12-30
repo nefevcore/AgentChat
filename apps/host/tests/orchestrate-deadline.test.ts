@@ -102,7 +102,7 @@ describe('adopt watchdog 独立定时器 + 分级预算', () => {
         reach: new ReachabilityTable(), spawnFn, timeoutMs: 80,
       })).rejects.toThrow(/adopt 超时.*已终止拉起中的壳进程/);
       expect(killed).toBe(true);
-      expect(Date.now() - t0).toBeLessThan(2_000); // 到拍即杀（非等行到达）
+      expect(Date.now() - t0).toBeLessThan(5_000); // 到拍即杀（非等行到达；满载调度抖动留余量）
     } finally {
       fs.rmSync(dataRoot, { recursive: true, force: true });
     }

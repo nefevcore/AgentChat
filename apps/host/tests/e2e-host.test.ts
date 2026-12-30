@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { makeEnvelope, waitForShellReady, manageRoundTrip } from 'ac-envelope-core';
+import { makeEnvelope, waitForShellReady, manageRoundTrip, socketPathFor } from 'ac-envelope-core';
 import { ConversationRegistry, ReachabilityTable, routeEnvelope } from 'ac-post-office';
 import { adoptShell } from '../orchestrate.ts';
 import { writeAgentConfig } from 'ac-agents-core';
@@ -72,7 +72,7 @@ describe('药丸形端到端（三步合一）', () => {
     child.stdout.on('data', () => {}); // 排水防反压（就绪判据不走 stdout 信号）
     // 就绪判据 = 锁 + probeIpc 实连
     const hint = (await waitForShellReady(path.join(ROOT, 'agents', 'alpha'), 25_000)).transportHint;
-    expect(hint).toContain('pipe'); // win32 named pipe 真值（posix 为 .sock）
+    expect(hint).toBe(socketPathFor(path.resolve(ROOT), 'alpha')); // 平台真值（win32 pipe / posix .sock）
     reach.markReachable('alpha', hint);
     // 邮局直投
     const env = makeEnvelope({

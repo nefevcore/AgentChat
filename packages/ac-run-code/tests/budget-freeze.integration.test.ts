@@ -139,14 +139,15 @@ describe('ac-run-code：预算冻结（durable-interaction 挂起期不计预算
     expect(r.interrupt).toBeUndefined();
   });
 
-  it('T2 冻结期墙钟暂停：挂起 400ms 超墙钟 150ms，应答后程序存活', { timeout: 15000 }, async () => {
-    const { ctx } = await boot(150);
+  it('T2 冻结期墙钟暂停：挂起 400ms 超墙钟 300ms，应答后程序存活', { timeout: 15000 }, async () => {
+    // 墙钟 300ms 仍小于挂起 400ms（无冻结必杀），且给 worker 起跑+挂起登记留足时间
+    const { ctx } = await boot(300);
     const pending = run(ctx, ''
       + 'const r = await tools.hang({});' + '\n'
       + 'return { ok: r.ok };',
     );
     const open = await hangOpened(ctx);
-    await sleep(400); // 无冻结时：hang dur(≥400ms) > 150ms → 应答即杀
+    await sleep(400); // 无冻结时：hang dur(≥400ms) > 300ms 墙钟 → 应答即杀
     ctx.durableInteraction.reply(open.id, { approved: true });
     const r = await pending;
     expect(r.ok).toBe(true);
