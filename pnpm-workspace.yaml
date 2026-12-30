@@ -20,12 +20,8 @@ allowBuilds:
   vue-demi: true
 minimumReleaseAgeExclude:
   - '@nefevcore/abap-adt-dsh-plugin@0.6.0'
-# @nefevcore/abap-adt-{core,mock,protocol} 0.13.0 尚未发布 npm
-# （latest=0.12.2，0.13.0 查 404），改为消费本地 pnpm pack 制品 dist-tarballs/
-# （.gitignore 拦，不入库）。三条同时覆盖：core = ac-sap-adt 直接依赖；
-# mock / protocol = 打进 tarball 后仍未改写的 0.13.0 传递依赖，必须一起指过来。
-# npm 发布后删除本段并把 ac-sap-adt 的 core 规格改回 ^0.13.0 即可。
-overrides:
-  '@nefevcore/abap-adt-core': file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
-  '@nefevcore/abap-adt-mock': file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz
-  '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
+  # 方案 A（cr-2213）：0.13.0 走 npm registry；新发布包龄低于全局 minimumReleaseAge
+  # 配置时放行（同 0.8.1 / 0.10.0 先例；依赖用户/CI 全局配置方生效）
+  - '@nefevcore/abap-adt-core@0.13.0'
+  - '@nefevcore/abap-adt-mock@0.13.0'
+  - '@nefevcore/abap-adt-protocol@0.13.0'

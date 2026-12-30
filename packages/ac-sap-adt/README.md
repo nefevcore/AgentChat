@@ -18,29 +18,18 @@ list 面可见——Agent 起名的连接不再需要看名字猜用途）；FUG
 本行只做宿主适配（工具形状归一、能力门禁、fs/credentials/config 三缝），
 **不含任何业务逻辑**——升级内核即升级两宿主。
 
-## 本地制品（cr-1706：0.13.0 未发布 npm 期间的唯一来源）
+## 引擎依赖（cr-2213 方案 A）
 
-内核 0.13.0 目前只在源仓库 `WorkDev/adt` 工作树里（`@nefevcore/abap-adt-*`
-在 npm 的 `latest` 仍是 0.12.2，`0.13.0` 查 404），本行因此消费本地
-`pnpm pack` 制品——**不发 npm 也照常升级**：
+引擎 0.13.0 走 npm registry：本包 `dependencies` 契约为
+`"@nefevcore/abap-adt-core": "^0.13.0"`（mock/protocol 由 core 的传递依赖
+解析到同版本）。此前 cr-1706 的本地 `dist-tarballs/` 制品路线已退役——
+仓库不再携带 `file:` 依赖，干净检出（CI）直接 `pnpm install` 即可。
 
-```
-# 1) 源仓库打包（三个包都要：core 直接依赖，mock/protocol 是它改写不了的
-#    0.13.0 传递依赖）
-cd <WorkDev>/adt
-pnpm --filter @nefevcore/abap-adt-protocol pack --pack-destination <AgentChat>/dist-tarballs
-pnpm --filter @nefevcore/abap-adt-mock     pack --pack-destination <AgentChat>/dist-tarballs
-pnpm --filter @nefevcore/abap-adt-core     pack --pack-destination <AgentChat>/dist-tarballs
-# 2) 接回仓库
-cd <AgentChat> && pnpm install
-```
-
-- `dist-tarballs/` 是**不入库**的本地制品位（`.gitignore` 拦）；
-- 解析入口：本包 `dependencies` 的 `file:../../dist-tarballs/…core-0.13.0.tgz`
-  + `pnpm-workspace.yaml` 的 `overrides`（mock/protocol 同指过去）；
-- 改了源仓库 lib 后：**重打 tarball → `pnpm install`**（pnpm 按 tarball
-  内容哈希识别，同版本号重打也会被认出）；
-- npm 发布 0.13.0 后：删 `overrides` 整段，本包规格改回 `^0.13.0` 再 install。
+- 三个包在 npm 的发布源是 [`nefevcore/dsh-adt`](https://github.com/nefevcore/dsh-adt)
+  的 `publish.yml`（GitHub OIDC trusted publishing）；
+- `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 白名单里保留 0.13.0
+  三件套（新发布包龄低于全局 minimumReleaseAge 配置时放行）；
+- 升级内核版本：改本包 specifier → `pnpm install` 重生成 lock → 提 PR/提交。
 
 ## 启用方式
 
