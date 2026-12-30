@@ -102,6 +102,36 @@ describe('deriveRunStatus（七态推导）', () => {
     expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'calling', sinceMs: now - 3000 });
   });
 
+  // cr-2216：runStartAt 缺席（切档/刷新后 run-started 帧不重放，靠权威 stats 或直播帧
+  // 点亮）时，末条 viewer 行其后若跟着已落账行（persistedMsgId 在场 = 历史重拉带回），
+  // 它不是当前 run 的起点——无锚不出时钟。现场：判定会话末条 viewer 行 10 天前，
+  // dock 显示「260h39m」陈旧读数。
+  it('runStartAt 缺席 + 末条 viewer 行后有已落账行（切档进来的旧 viewer 行）→ 无锚（sinceMs 0）', () => {
+    const now = Date.now();
+    const d = dialog({
+      streaming: true,
+      rawMessages: [
+        { role: 'agent', agent_id: 'user', timestamp: now - 260 * 3600_000, persistedMsgId: 'q-old' },
+        { role: 'agent', agent_id: 'alpha', timestamp: now - 3600_000, content: '旧回复', persistedMsgId: 'r-old' },
+        { role: 'agent', agent_id: 'alpha', timestamp: now - 2000, isStreaming: true, toolCalls: [{ running: true }] },
+      ],
+    });
+    expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'tooling', sinceMs: 0 });
+    // runStartAt 在场则既有 max 口径不变（机制 run 钉启动时刻）
+    expect(deriveRunStatus({ ...d, runStartAt: now - 5000 }, '', 'info')).toEqual({ kind: 'tooling', sinceMs: now - 5000 });
+  });
+
+  it('runStartAt 缺席 + 末条 viewer 行后只有直播行（本端刚发送、run-started 帧丢失窗口）→ 锚 viewer 发送时刻', () => {
+    const d = dialog({
+      streaming: true,
+      rawMessages: [
+        { role: 'agent', agent_id: 'user', timestamp: 42 },
+        { role: 'agent', agent_id: 'alpha', timestamp: 43, isStreaming: true, toolCalls: [{ running: true }] },
+      ],
+    });
+    expect(deriveRunStatus(d, '', 'info')).toEqual({ kind: 'tooling', sinceMs: 42 });
+  });
+
   it('占位已建但全空 → calling（API 往返窗口）', () => {
     const d = dialog({
       streaming: true,

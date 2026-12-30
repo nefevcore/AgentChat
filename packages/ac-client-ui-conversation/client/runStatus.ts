@@ -19,8 +19,9 @@
 //             收敛到一处）
 //   hidden    无分区 / run 不在途（组合判据，见 runInFlight）
 // 计时：全档共用 sinceMs——「整体耗时」从用户发送那一刻起算，跨档连续不归零；
-// 锚 = max(末条 viewer 消息 ts, runStartAt)——timer 唤醒/归档整理等机制 run
-// 无新 viewer 消息，钉 run 启动时刻，长会话不会显示数十小时的陈旧读数。
+// 锚见 clockAnchorOf：runStartAt 在场取 max(末条 viewer 消息 ts, runStartAt)
+//（机制 run 钉启动时刻）；缺席时末条 viewer 行只有在其后无已落账行时才是起点，
+// 否则无锚不出时钟——切档/刷新进来的旧 viewer 行不是当前 run 的起点（cr-2216）。
 // 消费方：RunStatusDockHost（feed 分区态 → 本层推导 → 纯展示卡）。
 // ============================================================
 
@@ -59,16 +60,42 @@ export interface RunStatusDialog {
     isStreaming?: boolean;
     toolCalls?: unknown[];
     files?: unknown[];
+    /** 服务端锚（历史重拉行在场；直播行/本地行刻意缺席——计时锚判据见 clockAnchorOf） */
+    persistedMsgId?: string;
   }>;
 }
 
-/** 计时起点：末条 viewer 消息 ts（sendMessage append 时刻——整体耗时锚） */
-export function lastViewerTs(d: RunStatusDialog): number {
+/** 末条 viewer 消息（sendMessage append 时刻——整体耗时锚）与其行位；缺席 null */
+function lastViewerRow(d: RunStatusDialog): { ts: number; idx: number } | null {
   for (let i = d.rawMessages.length - 1; i >= 0; i--) {
     const m = d.rawMessages[i]!;
-    if (m.agent_id === 'user' && typeof m.timestamp === 'number') return m.timestamp;
+    if (m.agent_id === 'user' && typeof m.timestamp === 'number') return { ts: m.timestamp, idx: i };
   }
-  return 0;
+  return null;
+}
+
+/** 计时起点：末条 viewer 消息 ts（整体耗时锚；无 viewer 行 = 0） */
+export function lastViewerTs(d: RunStatusDialog): number {
+  return lastViewerRow(d)?.ts ?? 0;
+}
+
+/**
+ * 计时锚。runStartAt 在场：max(末条 viewer ts, runStartAt)——机制触发 run（无新
+ * viewer 消息）钉 run 启动时刻；排队/插话的 viewer 后到消息取其发送时刻。
+ * runStartAt 缺席（run-started 帧不重放：切档/刷新后靠权威 stats 或直播帧点亮）：
+ * 末条 viewer 行只有在「其后没有任何已落账行」时才是当前 run 的起点——本端刚发送
+ * 的行后面只会跟直播占位/工具行（无服务端锚）；切档进来的旧 viewer 行后面是整段
+ * 落账行，不是起点，此时无锚不出时钟（不猜时长、不用阈值）。此前一律回落旧 viewer
+ * ts，判定会话（末条 viewer 行 10 天前）显示 260h 陈旧读数（cr-2216）。
+ */
+function clockAnchorOf(d: RunStatusDialog): number {
+  const v = lastViewerRow(d);
+  if (d.runStartAt !== undefined) return Math.max(v?.ts ?? 0, d.runStartAt);
+  if (v === null) return 0;
+  for (let i = v.idx + 1; i < d.rawMessages.length; i++) {
+    if (d.rawMessages[i]!.persistedMsgId) return 0;
+  }
+  return v.ts;
 }
 
 // ── 相位判据（全部就地推导，不依赖帧序）──
@@ -182,9 +209,7 @@ export function deriveRunStatus(
     return { kind: 'hidden' };
   }
   if (!d || !runInFlight(d)) return { kind: 'hidden' };
-  // 计时锚：max(末条 viewer ts, runStartAt)——机制触发 run（无新
-  // viewer 消息）锚定 run 启动时刻；用户 run 两者几乎同刻，语义不变。
-  const sinceMs = Math.max(lastViewerTs(d), d.runStartAt ?? 0);
+  const sinceMs = clockAnchorOf(d);
   const carrier = lastStreamingAgent(d);
   if (carrier) {
     if (carrier.content) return { kind: 'replying', sinceMs };
