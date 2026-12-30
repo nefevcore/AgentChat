@@ -4,6 +4,8 @@
 //（foldSession/foldViewRecords/foldLlmReplay）+ 全量 re-export——出口面不变。
 // ============================================================
 import type { LlmMessage } from 'ac-llm';
+import * as fs from 'node:fs';
+import { userMetaFile } from 'ac-ledger-core/src/user-core.ts';
 import { readSubcalls } from './reader.ts';
 import { sessionDir } from './writer.ts';
 import { pairIncludes } from 'ac-conv-keys'; // 会话键词法单源
@@ -354,6 +356,22 @@ function lastEventTsOf(rf: RunFactsV2): number {
   return lastTs;
 }
 
+/**
+ * 会话登记 agentId（meta/sessions/<uuid>.json——与 ledger service 的重定向会话归属
+ * 判据同源）。注入行 agent_id 的末级回落：rf.domain 是存储域名，重定向会话
+ *（reception 真身）下不是 agent id——前端 buildTurns 按归属挂轮，域名永远匹配不到
+ * 轮主（零步 run 的材料卡无人认领 → 收尾漂挂会话末轮链尾，cr-2221）。
+ * 缺席 / 非法 / 无 agentId = undefined（对桶键等无登记形态）。
+ */
+function sessionAgentOf(dataRoot: string, conversationId: string): string | undefined {
+  try {
+    const raw = JSON.parse(fs.readFileSync(userMetaFile(dataRoot, conversationId), 'utf-8')) as { agentId?: unknown } | null;
+    return raw !== null && typeof raw === 'object' && typeof raw.agentId === 'string' && raw.agentId !== '' ? raw.agentId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {
   // im 档 = user 账本直读（IM 视图 = user 域投递事实流：出站行 +
   // 入站行；轨迹档 = agent 域）——不走下方全域投影。user 域账本恒持
@@ -470,6 +488,15 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
       ...(c.seq !== undefined ? { seq: c.seq } : {}),
     });
   }
+  // run → 账本行归属（盲区行 / 注入行 agent_id 正源——镜像域与重定向域 run 事实的
+  // domain 是目录名不是发言者；同 run 的账本 speech 行 agentId 才是真实归属）
+  const speechAgentOfRun = new Map<string, string>();
+  for (const s of fold.speech) {
+    const r0 = s.run ?? s.sourceRun;
+    if (r0 !== undefined && !speechAgentOfRun.has(r0) && s.agentId !== viewerEndpoint) speechAgentOfRun.set(r0, s.agentId);
+  }
+  // 会话登记归属：零步 run（无发言行）的注入行回落到此，再回落域名
+  const sessionAgent = sessionAgentOf(dataRoot, conversationId);
   for (const rf of fold.runs.values()) {
     for (const ev of rf.events) {
       if (ev.kind !== 'inject') continue;
@@ -487,7 +514,9 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         // 无时刻事实的注入行（v1→v2 迁移边对无盖戳 journal 行的落值 0）继承
         // run 主行排序键（见 runAnchorOf）——挂其 run 首位；run 无锚落 0 守尾
         timestamp: ev.timestamp || runAnchorOf.get(ev.run) || 0,
-        agent_id: rf.domain,
+        // 归属 = 同 run 发言行的真实 agentId → 会话登记 agentId → 存储域名
+        //（与盲区行同口径；重定向域的域名不是 agent id，前端归属匹配永远落空）
+        agent_id: speechAgentOfRun.get(ev.run) ?? sessionAgent ?? rf.domain,
         run: ev.run,
         ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}),
         ...(ev.seq !== undefined ? { seq: ev.seq } : {}),
@@ -497,13 +526,6 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   // 终稿层主投影
   const all: ViewRow[] = [];
   const viewerRuns = new Set<string>();
-  // run → 账本行归属（盲区行 agent_id 正源——镜像域 run 事实的 domain
-  // 是镜像端点不是发言者；同 run 的账本 speech 行 agentId 才是真实归属）
-  const speechAgentOfRun = new Map<string, string>();
-  for (const s of fold.speech) {
-    const r0 = s.run ?? s.sourceRun;
-    if (r0 !== undefined && !speechAgentOfRun.has(r0) && s.agentId !== viewerEndpoint) speechAgentOfRun.set(r0, s.agentId);
-  }
   for (const r of replay) {
     const projected = r.role === 'peer' && r.run !== undefined ? stepsFor(r.agentId, r.run) : null;
     const finishMarks = r.run !== undefined ? finishMarksOf(r.run) : undefined;

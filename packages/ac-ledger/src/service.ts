@@ -212,11 +212,12 @@ export class LedgerService extends Service {
           // 前端判不出事件行 → subagent 回执渲染成未知注入卡。
           source: c.meta.origin !== undefined ? 'event' : c.meta.injectSource,
           injectionId,
-          // run 键随帧（cr-2140 2026-12-28）：下方 journalInject 落账恒带 run——
-          // 直播帧与刷新投影行同键，前端 buildTurns 按 run 归口（首步前到窗的
-          // before-run 材料挂占位轮、首步后挂轮头），不再剥键走位置启发降级成
-          // 「独立上下文」。与壳侧 recordContext 发射形态对齐。
-          run: runId,
+          // run 键随帧（cr-2140 2026-12-28）：下方落账恒带 run——直播帧与刷新投影行
+          // 同键，前端 buildTurns 按 run 归口（首步前到窗的 before-run 材料挂占位轮、
+          // 首步后挂轮头），不再剥键走位置启发降级成「独立上下文」。与壳侧
+          // recordContext 发射形态对齐：run 死窗口（''）时不带键——落账降级为会话级
+          // context 行（见下），帧与投影行同形（无 run 锚，刷新由 anchor 派生归位）。
+          ...(runId !== '' ? { run: runId } : {}),
           // 投递方式随帧——steer 忙路径注入在卡位（前端 delivery 判定源）
           delivery: 'steer',
           ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
@@ -228,16 +229,37 @@ export class LedgerService extends Service {
         });
         // 插话携带的附件随注入行落账（loop 传入的 LlmMessage 即真值源）
         const attachments = normalizeAttachments(c.message.attachments);
-        void this.journalInject(conversationId, runId, content, c.meta.requestId, {
-          injectionId,
-          injectSource: c.meta.injectSource,
-          ...(attachments !== undefined ? { attachments } : {}),
-          ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
-          ...(c.meta.payload !== undefined ? { payload: c.meta.payload as JournalInject['payload'] } : {}),
-          // 事件成因词随 inject 行落盘（刷新路径事件行判定 + 图标）
-          ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
-          ...(userParticipation ? { delivered: true as const } : {}),
-        }).catch(() => { /* 落账失败不阻断（直播帧已发）——fail-soft 与既有 recordContext 口径一致 */ });
+        // run 死窗口兜底（cr-2221，与壳侧 recordContext 同口径）：runId 为空时
+        // journalInject 不落账——帧已发出，不能只发帧不落账（直播卡刷新后无权威行
+        // 可同锚吸收 = 孤儿卡挂底）。降级直落会话级 context 行：requestId = injectionId
+        // → writer 以之为 message_id，与直播卡同锚，前端重拉吸收归位。
+        const persisted = runId === ''
+          ? this.deliverRow(conversationId, [this.agentId], 'user', {
+            role: 'context',
+            source: c.meta.origin !== undefined ? 'event' : c.meta.injectSource,
+            content,
+            agent_id: this.agentId,
+            requestId: injectionId,
+            ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
+            ...(c.meta.payload !== undefined ? { payload: c.meta.payload as LedgerDeliverRow['payload'] } : {}),
+            ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
+            ...(userParticipation ? { delivered: true as const } : {}),
+          })
+          : this.journalInject(conversationId, runId, content, c.meta.requestId, {
+            injectionId,
+            injectSource: c.meta.injectSource,
+            ...(attachments !== undefined ? { attachments } : {}),
+            ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
+            ...(c.meta.payload !== undefined ? { payload: c.meta.payload as JournalInject['payload'] } : {}),
+            // 事件成因词随 inject 行落盘（刷新路径事件行判定 + 图标）
+            ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
+            ...(userParticipation ? { delivered: true as const } : {}),
+          });
+        // 落账失败不阻断（直播帧已发）——fail-soft 与既有 recordContext 口径一致，
+        // 但不静默：落账行是刷新后卡片的唯一载体，丢账会让直播卡永久孤儿化，须可追溯
+        void persisted.catch((error: unknown) => {
+          this.ctx.logger.warn('[ledger] 注入落账失败（' + injectionId + ' run=' + JSON.stringify(runId) + ' conv=' + conversationId + '）：' + String(error));
+        });
       }
     });
     // usage 计量：after-run 缓存 run 级聚合（无计量步的 run 不缓存——主线

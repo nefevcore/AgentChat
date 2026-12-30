@@ -599,6 +599,42 @@ describe('零时刻注入行继承 run 主行时刻（v1→v2 迁移段，cr-221
   });
 });
 
+describe('注入行归属（cr-2221）：重定向域的域名不是 agent id', () => {
+  // 现场（判定会话）：账本住 reception/sessions/<uuid>（域目录名 = 'reception'），零步
+  // error run 的 before-run 材料行此前投影 agent_id = rf.domain = 'reception'——前端
+  // buildTurns 按归属挂轮，'reception' 永远匹配不到轮主 admin → 卡无人认领 → 收尾
+  // 漂挂会话末轮链尾（几天前的卡挂在今天回复下面）。
+  const conv = 'conv-redirect-inject';
+  const dir = path.join(ROOT, 'reception', 'sessions', conv); // 域目录名 ≠ agent id（reception 真身形态）
+  const write = (rows: unknown[]): void => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: ['admin', 'host'], kind: 'private' },
+      ...rows,
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+  };
+  const view = () => foldViewRecords(foldSession(ROOT, conv, [dir], { includeArchive: true }), ROOT, conv);
+  it('零步 run 的注入行取会话登记 agentId；有发言行取发言行 agentId；无登记回落域名', () => {
+    const T = Date.parse('2026-12-30T10:00:00.000Z');
+    write([
+      { type: 'inject', run: 'run-zero', content: '[当前时间] x', injectionId: 'inj-z', injectSource: 'datetime', timestamp: T, seq: 2 },
+      { type: 'run-end', run: 'run-zero', finish: 'error', timestamp: T + 1, seq: 3 },
+      { type: 'inject', run: 'run-ok', content: '技能正文', injectionId: 'inj-o', injectSource: 'skill', timestamp: T + 10, seq: 4 },
+      { type: 'message', role: 'agent', content: '答', agent_id: 'admin', run: 'run-ok', message_id: 'm1', timestamp: T + 20, seq: 5 },
+    ]);
+    // 无登记：零步 run 回落存储域名（既有口径）；有发言行的 run 取发言行 agentId
+    let rows = view();
+    expect(rows.find((r) => r.message_id === 'inj-z')?.agent_id).toBe('reception');
+    expect(rows.find((r) => r.message_id === 'inj-o')?.agent_id).toBe('admin');
+    // 有登记（meta/sessions/<conv>.json agentId——ledger service 归属判据同源）：零步 run 取登记 agentId
+    fs.mkdirSync(path.join(ROOT, 'meta', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'meta', 'sessions', conv + '.json'), JSON.stringify({ id: conv, agentId: 'admin' }), 'utf-8');
+    rows = view();
+    expect(rows.find((r) => r.message_id === 'inj-z')?.agent_id).toBe('admin');
+    expect(rows.find((r) => r.message_id === 'inj-o')?.agent_id).toBe('admin');
+  });
+});
+
 describe('viewer 镜像域读面归一（agent 发言不得投为 user 轮）', () => {
   /** viewer 镜像域夹具：agents/user 域镜像 journal（migrated 伪 run + 空终稿行）+ agent 域正主 */
   function seedMirror(conv: string, opts: { migratedJournal?: boolean; emptyFinal?: boolean }): void {
