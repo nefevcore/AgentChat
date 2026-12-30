@@ -190,7 +190,9 @@ export class LedgerService extends Service {
     // steer/durable/before-run）→ journalInject 落账 + 直播帧事件。
     // 落位 = 消息实际进入模型消息数组的位置（账本文件序 = 模型消息序）。
     // 直播帧事件先于落盘：emit 同步扇出，落账 await 在其后。宿主直调 run
-    //（agent 缺席）无落账面，跳过。用户参与注入打 delivered:true——判据与
+    //（agent 缺席）无落账面，跳过。run 身份恒非空（loop 铸号保证，cr-2226）——
+    // 空 / 缺席 = 无落账面，同归早退；账本行随后经 ledger/event-appended 投影
+    // context/journaled 帧把正文推回前端（cr-2225）。用户参与注入打 delivered:true——判据与
     // 开放规约见 USER_PARTICIPATION_INJECT。
     ctx.on('loop/inject-consumed', (
       agent: string | undefined,
@@ -198,7 +200,7 @@ export class LedgerService extends Service {
       runId: string | undefined,
       consumed: Array<{ message: { content?: unknown; attachments?: unknown }; meta: { injectSource: string; origin?: string; injectionId?: string; label?: string; payload?: unknown; requestId?: string; replay?: string }; sender?: unknown }>,
     ) => {
-      if (agent !== this.agentId || conversationId === undefined || runId === undefined) return;
+      if (agent !== this.agentId || conversationId === undefined || !runId) return;
       for (const c of consumed) {
         const content = String(c.message.content ?? '');
         const injectionId = c.meta.injectionId ?? 'inj-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -214,10 +216,8 @@ export class LedgerService extends Service {
           injectionId,
           // run 键随帧（cr-2140 2026-12-28）：下方落账恒带 run——直播帧与刷新投影行
           // 同键，前端 buildTurns 按 run 归口（首步前到窗的 before-run 材料挂占位轮、
-          // 首步后挂轮头），不再剥键走位置启发降级成「独立上下文」。与壳侧
-          // recordContext 发射形态对齐：run 死窗口（''）时不带键——落账降级为会话级
-          // context 行（见下），帧与投影行同形（无 run 锚，刷新由 anchor 派生归位）。
-          ...(runId !== '' ? { run: runId } : {}),
+          // 首步后挂轮头），不再剥键走位置启发降级成「独立上下文」。
+          run: runId,
           // 投递方式随帧——steer 忙路径注入在卡位（前端 delivery 判定源）
           delivery: 'steer',
           ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
@@ -229,23 +229,11 @@ export class LedgerService extends Service {
         });
         // 插话携带的附件随注入行落账（loop 传入的 LlmMessage 即真值源）
         const attachments = normalizeAttachments(c.message.attachments);
-        // run 死窗口兜底（cr-2221，与壳侧 recordContext 同口径）：runId 为空时
-        // journalInject 不落账——帧已发出，不能只发帧不落账（直播卡刷新后无权威行
-        // 可同锚吸收 = 孤儿卡挂底）。降级直落会话级 context 行：requestId = injectionId
-        // → writer 以之为 message_id，与直播卡同锚，前端重拉吸收归位。
-        const persisted = runId === ''
-          ? this.deliverRow(conversationId, [this.agentId], 'user', {
-            role: 'context',
-            source: c.meta.origin !== undefined ? 'event' : c.meta.injectSource,
-            content,
-            agent_id: this.agentId,
-            requestId: injectionId,
-            ...(c.meta.label !== undefined ? { label: c.meta.label } : {}),
-            ...(c.meta.payload !== undefined ? { payload: c.meta.payload as LedgerDeliverRow['payload'] } : {}),
-            ...(c.meta.origin !== undefined ? { origin: c.meta.origin } : {}),
-            ...(userParticipation ? { delivered: true as const } : {}),
-          })
-          : this.journalInject(conversationId, runId, content, c.meta.requestId, {
+        // 落账恒走 journalInject：run 死窗口兜底（cr-2221 的 runId==='' 降级直落）
+        // 按 cr-2226 退役——生产主路径上壳 driveRun 在 loop 前已铸 runId、loop 对
+        // 空串亦铸号（run 身份恒非空），该分支不可达；壳侧 recordContext 的「run
+        // 不活跃 → 直落会话级 context 行」是另一回事（合法无 run 态），不在此处。
+        const persisted = this.journalInject(conversationId, runId, content, c.meta.requestId, {
             injectionId,
             injectSource: c.meta.injectSource,
             ...(attachments !== undefined ? { attachments } : {}),

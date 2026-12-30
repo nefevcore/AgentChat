@@ -222,6 +222,17 @@ describe('ac-agent-loop 循环', () => {
     expect(seen.map((s) => s.stepId)).toEqual(['run-x:7', 'run-x:8']);
   });
 
+  // cr-2226 2026-12-30：空串视同缺席——loop 内 run 身份恒非空（before-run 注入
+  // 消费点据此落账；此前显式空串穿过铸点，账本行走死窗口兜底）。
+  it('runId 为空串 → 铸号（run 身份恒非空）', async () => {
+    const { ctx } = await boot([{ calls: [], chunks: () => textChunks('完成') }]);
+    const seen: LoopStepRecord[] = [];
+    ctx.on('loop/after-step', (_agent, step) => seen.push(step));
+    const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q'), runId: '' });
+    expect(result.finish).toBe('completed');
+    expect(seen[0]!.stepId).toMatch(/^run-[0-9a-z]+-[0-9a-z]+:\d+$/);
+  });
+
   it('LLM 抛错 → finish error，错误收敛进 result', async () => {
     const { ctx } = await boot([{ calls: [], chunks: () => { throw new Error('模型故障'); } }]);
     const result = await ctx.agentLoop.run({ model: 'mock-1', messages: USER('q') });

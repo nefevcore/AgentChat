@@ -408,8 +408,10 @@ export class AgentLoopService extends Service {
   async run(request: LoopRunRequest): Promise<LoopRunResult> {
     // run 身份键：缺省铸造并塞回 request——此后
     // run-started/after-run 载荷、步级 envelope、llm 流式 meta、ToolCall
-    // 全系携带同一值（before-run 档可读到；调用方自带则原样沿用）
-    if (request.runId === undefined) {
+    // 全系携带同一值（before-run 档可读到；调用方自带则原样沿用）。
+    // 空串视同缺席（cr-2226 2026-12-30）：loop 内 run 身份恒非空——before-run
+    // 注入消费点（loop/inject-consumed）据此落账，空串曾让账本行走死窗口兜底。
+    if (!request.runId) {
       request.runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     }
     // run 成因最后防线：触发面未自带 origin 时不猜——一律盖 'mechanism'

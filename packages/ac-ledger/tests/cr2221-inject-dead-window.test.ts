@@ -1,11 +1,13 @@
 // ============================================================
-// cr2221-inject-dead-window.test.ts —— 注入消费点 run 死窗口兜底 + 落账失败可追溯
+// cr2221-inject-dead-window.test.ts —— 注入消费点 run 身份 + 落账失败可追溯
 //
 // 现场（判定会话 2026-12-30）：直播收到「时间信息 / 技能目录 / 长期记忆增量注入」
-// 卡，账本却无对应 inject 行——帧先于落账发射，runId 为空时 journalInject 早退、
-// 写失败被 .catch(()=>{}) 吞掉；直播卡无权威行可同锚吸收，收束重拉后沉淀为
-// 末尾孤儿卡。与壳侧 recordContext 同口径：run 为空降级直落会话级 context 行
-//（requestId = injectionId → message_id 同锚）；落账失败记日志不静默。
+// 卡，账本却无对应 inject 行——当时按「runId 为空时 journalInject 早退」立兜底
+//（cr-2221：降级直落会话级 context 行）。cr-2226 校准：生产主路径上壳 driveRun
+// 在 loop 前已铸 'run-'+requestId、loop 对空串亦铸号（run 身份恒非空），该分支
+// 不可达——按死代码退役；消费点对空 / 缺席 runId 与 undefined 同归早退（无 run
+// 身份 = 无落账面）。壳侧 recordContext 的「run 不活跃 → 直落会话级 context 行」
+// 是合法无 run 态，不在此处。落账失败 warn 日志（cr-2221 后端半）保留。
 // ============================================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -32,28 +34,23 @@ async function rowsOf(root: string, agent: string, conv: string): Promise<Array<
   return readLedger(sessionDir(root, agent, conv)).rows as unknown as Array<Record<string, unknown>>;
 }
 
-describe('注入消费点 run 死窗口兜底（cr-2221）', () => {
-  it("runId 为空：帧不带 run 键，落账降级直落会话级 context 行且 message_id = injectionId", async () => {
+describe('注入消费点 run 身份（cr-2221 立 · cr-2226 校准）', () => {
+  it("runId 为空：无 run 身份 = 不发帧不落账（loop 铸号保证恒非空；消费点对空串 fail-closed 早退——cr-2221 的降级直落按死代码退役）", async () => {
     const h = await bootLedger(ROOT, 'a1');
     try {
       const frames: Array<Record<string, unknown>> = [];
       h.ctx.on('session/context-injected', (_cid: string, agent: string, meta: Record<string, unknown>) => { frames.push({ agent, ...meta }); });
+      const svc = (h.ctx as unknown as { ledger: { journalInject: (...a: unknown[]) => Promise<void>; deliverRow: (...a: unknown[]) => Promise<boolean> } }).ledger;
+      const ji = vi.spyOn(svc, 'journalInject');
+      const dr = vi.spyOn(svc, 'deliverRow');
       h.ctx.emit('loop/inject-consumed', 'a1', uuid, '', [{
         message: { role: 'user', content: '[当前时间] 2026-12-30 周三 20:29' },
         meta: { injectSource: 'datetime', label: '时间信息', injectionId: 'inj-dead-1', replay: 'wrapper' },
       }] as never);
       await new Promise((r) => setTimeout(r, 40)); // 落账异步面（void 链）
-      // 帧：照发（直播可见），但不带 run 键——与刷新后会话级 context 行同形（无 run 锚）
-      expect(frames).toHaveLength(1);
-      expect(frames[0]).toMatchObject({ agent: 'a1', source: 'datetime', label: '时间信息', injectionId: 'inj-dead-1' });
-      expect(frames[0]!.run).toBeUndefined();
-      // 账本：role context 行在场（此前 journalInject 对空 run 早退 = 只发帧不落账）
-      const rows = await rowsOf(ROOT, 'a1', uuid);
-      const ctxRow = rows.find((r) => r.role === 'context' && String(r.content).includes('当前时间'));
-      expect(ctxRow).toBeDefined();
-      expect(ctxRow).toMatchObject({ type: 'context', source: 'datetime', label: '时间信息', agent_id: 'a1', message_id: 'inj-dead-1' });
-      expect(ctxRow!.run).toBeUndefined();
-      expect(rows.some((r) => r.type === 'inject')).toBe(false); // 不走 journalInject（空 run 本就不落）
+      expect(frames).toHaveLength(0);
+      expect(ji).not.toHaveBeenCalled();
+      expect(dr).not.toHaveBeenCalled();
     } finally { await h.stop(); }
   });
 
