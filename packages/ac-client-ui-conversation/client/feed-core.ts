@@ -101,13 +101,6 @@ interface DialogFeed {
   runAnchorMs?: number;
   runAnchorBackendTs?: number;
   /**
-   * 在途 run 身份键（run-started 帧登记、同 run 的 run/settled 清；cr-2221）：
-   * 收束重拉保留直播尾时，注入卡只认在途 run 自己的——旧 run / 无 run 键的
-   * 直播卡不跨轮沉淀（历史行是注入正文唯一载体）。streaming 标志会被兄弟 run
-   * 的收束整清（onChatEnd 口径），本键是精确身份，不随兄弟收束漂移。
-   */
-  runId?: string;
-  /**
    * 最近一次分区活动时刻（悬挂流探针基线；bump 刷新）：streaming
    * 分区静默超阈（STREAM_STALE_PROBE_MS）→ 查 conversation/stats 权威
    * 判死活——防收尾帧永远缺席的悬挂 run 把占位/忙态无限期残留
@@ -611,7 +604,6 @@ export function createFeedCore(
     _historyOffset[historyKeyOf(id)] = 0; // 轮游标同清：空分区的落地游标必为 0
     d.status = 'idle';
     d.streaming = false;
-    d.runId = undefined; // 在途 run 登记同清（与 streaming 同拍）
     d.historyFingerprint = undefined; // 重置（归档 compact/编辑后）：下次首屏强制全量
     d.historySeqHigh = undefined; // seq 水位同清（compact 重写后 seq 空间可能重排）
     clearRunPhase(id); // 切档/淘汰清场：相位旁带走
@@ -1080,19 +1072,10 @@ export function createFeedCore(
         for (let i = d.rawMessages.length - 1; i >= 0; i--) {
           if (d.rawMessages[i].agent_id === VIEWER_ID.value) { lastUserIdx = i; break; }
         }
-        // 直播尾里的注入卡（role event 带服务端锚）只保留在途 run 自己的（cr-2221）：
-        // 历史行是注入正文的唯一载体——旧 run 的直播卡在同锚吸收后本就该让位；
-        // 账本无对应行的（落账失败 / 死窗口帧）更不能跨轮沉淀：viewer 行遥远的会话
-        //（判定会话）+ 归档轮恒在途 → 整段尾部每次重拉都保留，孤儿卡越积越多、
-        // 挂轮不上降级成末尾独立卡。在途判据 = run-started 登记的 runId ∪ 尾内流式
-        // 载体行（占位 / 未闭合工具行）携带的 runId。无服务端锚的事件行不受此限。
-        const streamingRuns = new Set<string>();
-        for (const m of d.rawMessages) {
-          if ((m.isStreaming === true || (m.role === 'tool' && !m.content)) && m.runId !== undefined) streamingRuns.add(m.runId);
-        }
-        streamingTail = d.rawMessages.slice(lastUserIdx + 1).filter((m) =>
-          !(m.role === 'event' && m.persistedMsgId !== undefined)
-          || (m.runId !== undefined && (m.runId === d.runId || streamingRuns.has(m.runId))));
+        // 直播尾整体保留，不按 run 键剔注入卡（cr-2222 撤销 cr-2221 过滤）：帧先于
+        // 落盘，重拉时直播卡可能是唯一载体——权威行可见后同锚吸收；在途登记键有损
+        //（切档 / 恢复快照 / 隐藏轮覆盖），按它剔卡即吞卡。宁重不丢。
+        streamingTail = d.rawMessages.slice(lastUserIdx + 1);
         // ── 键控单机制：直播/历史合并对齐只认身份键 ──
         // 键族 = 注入行 injectionId（→persistedMsgId 同锚）/ 工具行
         // tool_call_id / agent 步行 stepId（absorbLongerInto 长度取胜回写保
@@ -2520,8 +2503,6 @@ export function createFeedCore(
           d.streaming = true;
           bump(keys.dialogId);
         }
-        // 在途 run 身份登记（cr-2221）：收束重拉保留直播尾时注入卡的归属判据
-        d.runId = typeof request?.runId === 'string' && request.runId ? request.runId : undefined;
         // 本 run 计时状态重置（每轮 run 独立计时——严禁沿用上一轮锚；
         // run-started 先于首步 step-started/首个 delta 到达）。相位旁带
         // 同拍整清：上一轮残留相位/在途集不跨轮。
@@ -2979,10 +2960,6 @@ export function createFeedCore(
         const keys = routeDialog(agent, p?.conversationId);
         if (!keys) return;
         noteStreamAgent(keys);
-        // 在途 run 登记只认本 run 的收束帧清（cr-2221）：重叠 run（收束点触发的
-        // 归档整理轮）下，旧 run 的收束不得清掉新 run 的登记
-        const settledFeed = dialogs.value[keys.dialogId];
-        if (settledFeed && settledFeed.runId !== undefined && settledFeed.runId === p?.run) settledFeed.runId = undefined;
         // 整理轮收尾清"正在整理"标记：请求帧登记了整理轮 run 键 → 只认该 run 的
         // 收束（收束点触发的归档，请求帧之后紧跟触发 run 自己的收束帧——不能被它
         // 熄灭）；无登记（旧后端帧）维持任意收束熄灭。archive/completed 兜底收口；
