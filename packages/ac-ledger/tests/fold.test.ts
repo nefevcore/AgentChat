@@ -547,6 +547,58 @@ describe('run 归口注入卡残留回落（run 有 end 无终稿行时卡不得
   });
 });
 
+describe('零时刻注入行继承 run 主行时刻（v1→v2 迁移段，cr-2214）', () => {
+  // 迁移边对无盖戳 journal-inject 行落 timestamp 0。此前投影以 Date.now() 兜底：
+  // 全序归并里恒为最大键 → 迁移段注入卡被排到整个时间线末尾（「固化在底部」），
+  // 且两次投影值不同（非确定）。现继承 run 主行排序键：紧贴其 run 终稿之前。
+  it('零时刻注入行紧贴其 run 终稿之前落位，不沉底；两次投影同时刻', () => {
+    const conv = 'conv-zero-ts-inject';
+    const dir = sessionDir(ROOT, AGENT, conv);
+    fs.mkdirSync(dir, { recursive: true });
+    const T_OLD = Date.parse('2026-10-23T09:03:00.000Z');
+    const T_NEW = Date.parse('2026-12-30T11:32:00.000Z');
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      // 迁移 run：注入与 run-end 无时刻（0），终稿行带真实时刻
+      { type: 'inject', run: 'run-t-mig', content: '📡 热点轮巡（30m）', timestamp: 0, seq: 3 },
+      { type: 'message', role: 'agent', content: '迁移轮回复', agent_id: AGENT, run: 'run-t-mig', message_id: 'reply-t-mig', timestamp: T_OLD, seq: 6 },
+      { type: 'run-end', run: 'run-t-mig', finish: 'completed', timestamp: 0, seq: 7 },
+      // 之后的新轮：注入卡若以 now 兜底会排到它之后
+      { type: 'message', role: 'agent', content: '新轮回复', agent_id: AGENT, run: 'run-new', message_id: 'reply-new', timestamp: T_NEW, seq: 20 },
+      { type: 'run-end', run: 'run-new', finish: 'completed', timestamp: T_NEW + 1, seq: 21 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const view = foldViewRecords(foldSession(ROOT, conv), ROOT, conv);
+    const card = view.find((r) => r.role === 'context' && r.run === 'run-t-mig');
+    expect(card).toBeDefined();
+    expect(card?.timestamp).toBe(T_OLD); // 继承 run 主行时刻——不是 now、也不是 0 守尾
+    const i = view.indexOf(card!);
+    expect(view[i + 1]).toMatchObject({ role: 'assistant', run: 'run-t-mig' }); // 紧贴其 run 终稿之前
+    expect(view.at(-1)).toMatchObject({ role: 'assistant', run: 'run-new' }); // 末行仍是最新轮
+    const again = foldViewRecords(foldSession(ROOT, conv), ROOT, conv);
+    expect(again.map((r) => r.timestamp)).toEqual(view.map((r) => r.timestamp));
+  });
+
+  // run 无任何主行锚（终稿层缺席、事件全无时刻、已收束）= 盲区段不投、尾段直落：
+  // 注入卡落 0（无时刻行守尾，sortKey 既有口径）——确定而非 now
+  it('run 无锚的零时刻注入行落 0 守尾（确定性）', () => {
+    const conv = 'conv-zero-ts-orphan';
+    const dir = sessionDir(ROOT, AGENT, conv);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'messages.jsonl'), [
+      { type: 'session-header', version: 2, createdAt: 't', participants: [AGENT, 'user'], kind: 'user' },
+      { type: 'inject', run: 'run-orphan', content: '无锚注入', timestamp: 0, seq: 2 },
+      { type: 'run-end', run: 'run-orphan', finish: 'completed', timestamp: 0, seq: 3 },
+      { type: 'message', role: 'agent', content: '有锚轮', agent_id: AGENT, run: 'run-ok', message_id: 'ok', timestamp: Date.parse('2026-12-30T11:32:00.000Z'), seq: 4 },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+    const view = foldViewRecords(foldSession(ROOT, conv), ROOT, conv);
+    const card = view.find((r) => r.role === 'context' && r.run === 'run-orphan');
+    expect(card).toBeDefined();
+    expect(card?.timestamp).toBe(0);
+    const again = foldViewRecords(foldSession(ROOT, conv), ROOT, conv);
+    expect(again.map((r) => r.timestamp)).toEqual(view.map((r) => r.timestamp));
+  });
+});
+
 describe('viewer 镜像域读面归一（agent 发言不得投为 user 轮）', () => {
   /** viewer 镜像域夹具：agents/user 域镜像 journal（migrated 伪 run + 空终稿行）+ agent 域正主 */
   function seedMirror(conv: string, opts: { migratedJournal?: boolean; emptyFinal?: boolean }): void {

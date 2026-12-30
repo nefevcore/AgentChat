@@ -327,7 +327,9 @@ describe('时刻键统一：无时刻行的排序位次（旧行为等价锁）'
   };
   const T0 = Date.parse('2026-11-09T10:00:00.000Z');
 
-  it('注入行 timestamp=0（v1→v2 迁移边对无盖戳 journal 行的落值）视同 now——不排到时间线头部', () => {
+  // cr-2214：此前以 Date.now() 兜底（视同 now）——不抢首位但恒沉时间线末，迁移段
+  // 注入卡「固化在底部」且两次投影值不同；现继承 run 主行排序键：紧贴其 run 终稿之前。
+  it('注入行 timestamp=0（v1→v2 迁移边对无盖戳 journal 行的落值）继承 run 主行时刻——紧贴其 run 终稿之前，不排到时间线头部也不沉底', () => {
     writeRows('tz-inject', [
       { type: 'message', role: 'agent', content: '问', agent_id: 'user', requestId: 'q1', message_id: 'q1', timestamp: T0, seq: 1 },
       { type: 'inject', run: 'run-1', content: '插话', injectionId: 'inj-1', timestamp: 0, seq: 2 },
@@ -335,10 +337,11 @@ describe('时刻键统一：无时刻行的排序位次（旧行为等价锁）'
       { type: 'message', role: 'agent', content: '答', agent_id: 'alpha', requestId: 'r1', run: 'run-1', message_id: 'r1', timestamp: T0 + 6000, seq: 4 },
     ]);
     const out = assembleSessionView(ROOT, 'tz-inject');
-    // ev.ts 口径（timestamp || Date.now()）：0 视同 now → 注入卡落在时间线末（不抢到首位）
     expect(out.map((r) => [r.role, r.message_id])).toEqual([
-      ['user', 'q1'], ['assistant', 'r1'], ['context', 'inj-1'],
+      ['user', 'q1'], ['context', 'inj-1'], ['assistant', 'r1'],
     ]);
+    // 行时刻 = 其 run 终稿行的时刻（同键 + 稳定序 = 推入序在前），非 now
+    expect(out.find((r) => r.message_id === 'inj-1')?.timestamp).toBe(T0 + 6000);
   });
 
   it('缺 timestamp 的裸发言行：视图守尾（NaN 守尾，同 ev.ts 口径），不排到头部', () => {

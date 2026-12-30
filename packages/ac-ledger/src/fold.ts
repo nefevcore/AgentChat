@@ -342,6 +342,18 @@ export function foldViewStepsOf(f: RunFactsV2, subcalls: JournalToolResult[]): {
   return { ...p, steps: [...p.steps.slice(0, -1), { ...last, content }] };
 }
 
+/** run 末事实时刻（非 tool-result 事件 + 聚合步的最大 ts；0 = 无任何 ts 事实）
+ *  ——盲区行位次锚与零时刻注入卡的 run 锚同源。 */
+function lastEventTsOf(rf: RunFactsV2): number {
+  let lastTs = 0;
+  for (const ev of rf.events) {
+    if (ev.kind === 'tool-call-result') continue;
+    if ((ev.timestamp ?? 0) > lastTs) lastTs = ev.timestamp ?? 0;
+  }
+  if (rf.aggregated !== undefined) for (const s of rf.aggregated) if ((s.ts ?? 0) > lastTs) lastTs = s.ts ?? 0;
+  return lastTs;
+}
+
 export function foldViewRecords(fold: SessionFold, dataRoot: string, conversationId: string, opts: FoldViewOptions = {}): ViewRow[] {
   // im 档 = user 账本直读（IM 视图 = user 域投递事实流：出站行 +
   // 入站行；轨迹档 = agent 域）——不走下方全域投影。user 域账本恒持
@@ -389,8 +401,23 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
   const injectRowsOf = new Map<string, ViewRow[]>();
   const seenInjectAnchors = new Set<string>();
   const viewerOwnRequestIds = new Set<string>();
+  // run 主投影行的排序键（与全序归并 sortKey 同口径 deliveredAt ?? timestamp）：
+  // 零时刻注入行（v1→v2 迁移段对无盖戳 journal 行的落值 0）继承它作行时刻——
+  // 卡紧贴其 run 主行之前（同键 + 稳定序 = 推入序）。此前以 Date.now() 兜底：
+  // 非确定（同账本两次投影值不同）且在全序归并里恒为最大键，迁移段注入卡被排到
+  // 整个时间线末尾 = 「固化在底部」根因（cr-2214）。盲区 run（终稿层缺席）回落
+  // 末事实时刻，与盲区行同锚；两者皆无 = 0（无时刻行守尾）。
+  const runAnchorOf = new Map<string, number>();
   for (const r of replay) {
     if (r.role === 'user' && r.requestId !== undefined) viewerOwnRequestIds.add(r.requestId);
+    if (r.run === undefined) continue;
+    const key = r.deliveredAt ?? r.timestamp;
+    if (key !== undefined && key > 0 && !runAnchorOf.has(r.run)) runAnchorOf.set(r.run, key);
+  }
+  for (const [run, rf] of fold.runs) {
+    if (runAnchorOf.has(run)) continue;
+    const lastTs = lastEventTsOf(rf);
+    if (lastTs > 0) runAnchorOf.set(run, lastTs);
   }
   const projectInject = (run: string, row: ViewRow): void => {
     const anchor = String(row.message_id);
@@ -457,9 +484,9 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
         // 事件成因词透传（刷新路径事件行判定 + 卡图标，与直播帧同形）
         ...(ev.origin !== undefined ? { origin: ev.origin } : {}),
         message_id: ev.injectionId ?? 'jinj-' + ev.run + '-' + (ev.seq ?? 0),
-        // 0 = 无时刻事实的注入行（v1→v2 迁移边对无盖戳 journal 行的落值）——
-        // 沿旧口径（ev.ts || Date.now()）视同 now：注入卡挂其 run 首位而非时间线头部
-        timestamp: ev.timestamp || Date.now(),
+        // 无时刻事实的注入行（v1→v2 迁移边对无盖戳 journal 行的落值 0）继承
+        // run 主行排序键（见 runAnchorOf）——挂其 run 首位；run 无锚落 0 守尾
+        timestamp: ev.timestamp || runAnchorOf.get(ev.run) || 0,
         agent_id: rf.domain,
         run: ev.run,
         ...(ev.requestId !== undefined ? { requestId: ev.requestId } : {}),
@@ -545,12 +572,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     const p = foldViewStepsOf(rf, subcallsFor(rf.domain, run));
     if (p === null) continue;
     // 末事实 ts（foldLlmReplay 孤儿 slot 同源）——时间全序位次锚
-    let lastTs = 0;
-    for (const ev of rf.events) {
-      if (ev.kind === 'tool-call-result') continue;
-      if ((ev.timestamp ?? 0) > lastTs) lastTs = ev.timestamp ?? 0;
-    }
-    if (rf.aggregated !== undefined) for (const s of rf.aggregated) if ((s.ts ?? 0) > lastTs) lastTs = s.ts ?? 0;
+    const lastTs = lastEventTsOf(rf);
     // 已收束但无任何 ts 事实的孤儿 run 不投（foldLlmReplay 孤儿
     // slot 同判据「无 ts 事实——无锚不插」）——迁移 journal 的存量步无 ts 字段，
     // 盲区投出后排序守尾 + 无锚不去重，与真实终稿（另一 run 键承载同内容）双投，
