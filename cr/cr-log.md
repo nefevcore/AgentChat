@@ -2229,4 +2229,5 @@
 - 【cr-2208 2026-12-30 docs(reports): 0.9.0 发版盘点清单状态回填（已完成/剩余需风栗拍板/已弃用 + 本轮验证记录）】
 - 【cr-2209 2026-12-30 修复有界面浏览器视口跟随窗口红点：headful 启动禁遮挡后台化（锁屏/遮挡下 Chromium 不把窗口尺寸变更传到渲染器）】
 - 【cr-2210 2026-12-30 塔机（spire-tower）局域网 Linux 预检机：node24+pnpm 安装 + scripts/remote-preflight.ps1】
+- 【cr-2211 2026-12-30 修复 Linux 预检暴露的 56 个测试失败 + e2e-bundle：listenIpcConns 不建 <dataRoot>/ipc 目录（POSIX bind EACCES）+ Windows 路径假设测试】
 
