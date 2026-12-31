@@ -82,9 +82,17 @@ jobs:
           npm install -g npm@11
           hash -r
           npm --version
-      - name: 发布到 npm（OIDC，无需 token）
+      - name: 发布到 npm（OIDC，无需 token；仅 tag 触发，已发版本跳过——cr-2250）
+        if: github.ref_type == 'tag'
         run: |
           set -o pipefail
+          # cr-2250 workflow_dispatch 只验证不发布；重打同一 tag（修复 CI 后）时版本已在 registry，
+          # 跳过而非撞「cannot publish over previously published version」
+          PKG=$(node -p "require('./package.json').name"); VER=$(node -p "require('./package.json').version")
+          if [ "$(npm view "$PKG@$VER" version 2>/dev/null)" = "$VER" ]; then
+            echo "::notice::$PKG@$VER 已在 npm（重打 tag 场景），跳过发布"
+            exit 0
+          fi
           npm publish 2>&1 | tee npm-publish.log || {
             echo '--- npm 诊断 ---' | tee -a npm-publish.log
             npm --version | tee -a npm-publish.log

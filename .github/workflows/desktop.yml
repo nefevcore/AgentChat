@@ -37,6 +37,9 @@ jobs:
           - os: macos-latest
             targets: --mac
     runs-on: ${{ matrix.os }}
+    # cr-2250：runner 出口路由抽签——龟速路由传不完大包（curl max-time 1800 × 重试）可拖 2h+，
+    # 60 分钟封顶后 cancel + `gh run rerun --failed` 换 runner 比干等便宜
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -118,8 +121,18 @@ jobs:
           for f in desktop/release/*.exe desktop/release/*.dmg desktop/release/*.zip desktop/release/*.AppImage; do
             case "$f" in *.blockmap) continue ;; esac
             # basename 规范化：windows 腿 git-bash 下路径分隔符差异不影响 $(basename)
-            echo "$(sha256sum "$f" | awk '{print \$1}')  $(basename "$f")" >> sha-baseline/SHA256SUMS
+            # cr-2250 赋值独占一行：sha256sum / awk 失败由 set -e 接住——原先内嵌在 echo 参数里，
+            # awk 对多写的反斜杠报语法错误被吞成空哈希，三腿基准全废、换入门禁拒绝
+            hash=$(sha256sum "$f" | awk '{print $1}')
+            echo "$hash  $(basename "$f")" >> sha-baseline/SHA256SUMS
           done
+          # cr-2250 基准格式闸：至少 1 行，每行「64 位十六进制 + 两空格 + 文件名」
+          [ -s sha-baseline/SHA256SUMS ] || { echo "::error::sha256 基准为空（desktop/release 无产物？）"; exit 1; }
+          if grep -qvE '^[0-9a-f]{64}  .+' sha-baseline/SHA256SUMS; then
+            echo "::error::sha256 基准格式异常"
+            cat sha-baseline/SHA256SUMS
+            exit 1
+          fi
           cat sha-baseline/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -161,6 +174,7 @@ jobs:
     needs: build
     if: always() && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
