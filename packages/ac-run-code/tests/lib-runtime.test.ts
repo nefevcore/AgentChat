@@ -51,7 +51,8 @@ describe('lib.define 自检链', () => {
     const rt = mk();
     expect(() => rt.lib.define('aw', 'await tools.read({}); return 1;')).toThrow(/不能含 await/);
   });
-  it('容量闸：条目 32 / 总量 64KB', () => {
+  // 60s（cr-2249）：70KB 源码条目的 banned 扫描 + 试求值在 2 vCPU CI runner 满载下超 15s 缺省超时
+  it('容量闸：条目 32 / 总量 64KB', { timeout: 60_000 }, () => {
     const rt = mk();
     for (let i = 0; i < 32; i++) rt.lib.define('f' + i, 'return 1;');
     expect(() => rt.lib.define('over', 'return 1;')).toThrow(/条目数超限/);
