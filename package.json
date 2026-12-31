@@ -46,7 +46,7 @@
     "check:deps": "node scripts/check-deps.mjs",
     "release:preflight": "node scripts/release-preflight.mjs",
     "build": "pnpm -r build",
-    "build:frontend": "pnpm --filter ac-ui-app build",
+    "build:frontend": "pnpm --filter ac-ui-app build:channel && pnpm --filter ac-ui-app build",
     "build:bundle": "node scripts/build-bundle.mjs",
   "build:shell": "node scripts/build-shell-bundle.mjs"
   },
