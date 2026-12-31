@@ -2252,4 +2252,10 @@
 - 【cr-2231 2026-12-31 fix(session): 会话删除级联补清 meta 域残留（conv-settings 文件 + prefix-snapshots）】
 - 【cr-2232 2026-12-31 feat(session): 会话 GC——按最近活动自动清理超龄独立会话（ac-gc 收集器由宿主 singles 行注册，走删除级联单源；settings.sessionGc 缺省关闭、用户自行打开）】
 - 【cr-2233 2026-12-31 docs(reports): 0.9.0 发版前报告入库——塔机 CI 评估（cr-2210/2211）、QQ 补发分析（cr-2215）、QQ 表情调查（cr-2217）、DeepSeek 日用量（cr-2219）、webui-ia-redesign 设计稿；cr-2202 复验记录补记】
+- 【cr-2234 2026-12-31 chore(release): v0.9.0 口径 B——fix/0.9.1-batch 并入 0.9.0：CHANGELOG 补齐 cr-2203..cr-2233 + 日期改实际发版日、快进 main、塔机 + 本地 --clean 预检；移动端随发（bump + m* tag）】
+- 【cr-2235 2026-12-31 test(ac-browser): browser-gate 过门后真启浏览器的两用例超时对齐同文件 90s——全量并发下 Chromium 启动撞 15s 缺省假红（本机 --clean 预检 6948/6949 唯一红，单跑 9/9 绿；断言不动）】
+- 【cr-2236 2026-12-31 test: 发版预检满载时序假红批——e2e-v3 全量通 waitWire 15s→30s、timers-row 投递超时轮询 10s→20s、inbound 过期告知两处固定 sleep 改谓词轮询、compaction-index 两条 SQLite 用例显式 60s（塔机满载 5 红、空闲单跑 206/206 绿；断言不动，cr-2211 同款）】
+- 【cr-2237 2026-12-31 test(ac-host-rows): cr-2232 遗留 typecheck 错误修正——singles-gc-wiring 两处 ctx.get('webServer') 桩断言补 unknown 中转、singles-row gc 用例 frames.args 下标按同文件既有 as unknown[] 写法（vitest 不查类型、预检六步不含 typecheck，发版阶梯 typecheck 撞到）】
+- 【cr-2238 2026-12-31 test(ac-sap-adt)+catalog: 对齐 npm 0.13.0 工具面——adt_transport_diff 并入 adt_transports{diff}、adt_gateway_errors/adt_dumps 并入 adt_log_read（adt 1558148..v0.13.0 两轮整并，本地 tarball 是整并前清单）；测试期望改承载工具 + 退役名不再注册；tool-catalog 重生成】
+- 【cr-2239 2026-12-31 lint(ac-ledger): fold.ts runAnchorOf 键的多余 undefined 判断删除（no-unnecessary-condition；cr-2214 引入，发版前 lint 全量撞到）】
 
