@@ -1,0 +1,61 @@
+# 持续集成 —— 推送 main / PR 即全量验证；发布 tag 不再跑测试（cr-2253）
+#
+# 验证前移：tag 只做「构建 + 发布」。此前测试在 publish.yml 的 tag 运行里跑，2 vCPU
+# runner 上时序用例的抖动直接把发版打红（v0.9.0 第六 / 七轮：boot.test、e2e-cli.test
+# 各挂一次），而每次重打 tag 都是完整重跑。本工作流让同一提交在 main 上先过一遍，
+# tag 运行只需信 main 的结论；红了在这里重试，不碰发版。
+#
+# 步骤与 publish.yml 的构建前半段同构（install → check:deps → build:frontend → test →
+# build:bundle），多出 typecheck / lint（发版路径不跑）。前端构建先于测试：csp-audit
+# 审计的就是构建产物。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支后推先得：旧 run 取消，不排队堆积
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # 版本取自 package.json 的 packageManager
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 依赖卫生检查
+        run: pnpm check:deps
+
+      - name: 类型检查
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: 构建前端
+        run: pnpm build:frontend
+
+      - name: 测试
+        run: pnpm test
+
+      - name: 构建发布 bundle（dist/）
+        run: pnpm build:bundle

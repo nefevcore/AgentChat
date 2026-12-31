@@ -69,7 +69,11 @@ jobs:
           path: build-frontend.log
           if-no-files-found: ignore
 
-      - name: 测试
+      # cr-2253 验证前移：全量测试归 ci.yml（push main / PR 对同一提交先过一遍）；tag 运行只
+      # 构建 + 发布——2 vCPU runner 上时序用例的抖动不该把发版打红（v0.9.0 第六 / 七轮
+      # boot.test / e2e-cli.test 各挂一次，每次都是完整重跑）。手动 dispatch 仍跑测试。
+      - name: 测试（仅手动 dispatch；tag 运行由 ci.yml 在 main 上把关）
+        if: github.event_name == 'workflow_dispatch'
         run: pnpm test
 
       - name: 构建发布 bundle（dist/）
