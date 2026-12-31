@@ -2263,4 +2263,7 @@
 - 【cr-2242 2026-12-31 fix(ci): desktop.yml 打包步不走 npx——windows 腿经 Git bash 命中 pnpm sh 垫片时 \ 裸名致 cli.js 解析到仓库根（MODULE_NOT_FOUND）；改 node node_modules/electron-builder/cli.js 直调；cmd || rc=\True 形态让失败不触发 bash -e（原 EB-EXIT 与诊断块在 -e 下是死代码）】
 - 【cr-2243 2026-12-31 chore(mobile): m0.2.0 HTTPS 信任锚 downloads/mobile/manifest.json——按 App parseVersionManifest 扁平数组形态（platform/version/versionCode/url/sha256/size），sha256/size 取自 mobile.yml 52983157157 的 APK artifact；url 指服务器 /downloads/mobile/0.2.0/】
 - 【cr-2244 2026-12-31 fix(build): 根 build:frontend 配对 build:channel（先通道后主包）——CI「构建前端」只建主包致通道产物漂移门（cr-948）在 publish CI 必红；与本地预检第 3 步同口径】
+- 【cr-2245 2026-12-31 fix(ci): inbox-push.sh curl 加 --retry-all-errors——v0.9.0 第二轮 desktop macos 腿第三个 116MB 包 curl 55 Connection reset（--retry 默认不覆盖 send failure）】
+- 【cr-2246 2026-12-31 test(run-code): budget-freeze T5 墙钟/挂起预算 400/500ms → 2000/3000ms——慢 runner 的 worker 启动开销先于冻结吃掉 400ms 墙钟（CI 假红），断言不动】
+- 【cr-2247 2026-12-31 test(browser): 有界面用例加 Linux 无 DISPLAY 跳过（headfulAvailable）——GitHub runner 有 chrome 无显示器，有界面拉起即退 code=1；browserAvailable 只测 headless 探针】
 
