@@ -70,17 +70,18 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // ac-plugin-registry（install_plugin）
   'register_plugin', 'unregister_plugin', 'install_plugin',
   // ac-sap-adt（37 个 adt_* 工具：SAP ADT 直连——需 sap-adt 能力标签才可见，
-  // 但注册面无条件占名；清单由引擎 assembleAdtTools 锁定，一致性测试对账）
-  'adt_activate', 'adt_atc_exemption', 'adt_atc_runs', 'adt_batch', 'adt_check',
-  'adt_cochange', 'adt_create_destination', 'adt_data_preview', 'adt_debug',
-  'adt_dumps', 'adt_execute', 'adt_export_objects', 'adt_gateway_errors',
+  // 但注册面无条件占名；清单由引擎 assembleAdtTools 锁定，一致性测试对账。
+  // 引擎 npm 0.13.0 发布版（cr-2238）：adt_dumps / adt_gateway_errors → adt_log_read、
+  // adt_transport_diff → adt_transports{diff}；新增 adt_call / adt_keyword_doc）
+  'adt_activate', 'adt_atc_exemption', 'adt_atc_runs', 'adt_batch', 'adt_call',
+  'adt_check', 'adt_cochange', 'adt_create_destination', 'adt_data_preview',
+  'adt_debug', 'adt_execute', 'adt_export_objects', 'adt_keyword_doc',
   'adt_list_destinations', 'adt_list_gui_connections', 'adt_local_check',
-  'adt_lock_info', 'adt_object_delete', 'adt_object_edit', 'adt_object_read',
-  'adt_object_types', 'adt_object_versions', 'adt_object_write',
-  'adt_permissions', 'adt_ping', 'adt_quickfix', 'adt_release_gate',
-  'adt_run_atc', 'adt_run_unit_tests', 'adt_search', 'adt_selfcheck',
-  'adt_system_info', 'adt_transport_diff', 'adt_transports', 'adt_unlock_all',
-  'adt_version_diff', 'adt_where_used',
+  'adt_lock_info', 'adt_log_read', 'adt_object_delete', 'adt_object_edit',
+  'adt_object_read', 'adt_object_types', 'adt_object_versions', 'adt_object_write',
+  'adt_permissions', 'adt_ping', 'adt_quickfix', 'adt_release_gate', 'adt_run_atc',
+  'adt_run_unit_tests', 'adt_search', 'adt_selfcheck', 'adt_system_info',
+  'adt_transports', 'adt_unlock_all', 'adt_version_diff', 'adt_where_used',
 ];
 
 /** 常见 LLM provider 名（占名护栏：防动态插件抢注用户常用连接名——

@@ -82,15 +82,20 @@ describe('ac-sap-adt 行装配', () => {
     // 参数 schema 是标准 JSON Schema（引擎 defineTool 已转换）
     expect(def?.parameters?.type).toBe('object');
     expect(def?.parameters?.required).toContain('query');
-    // 工具目录规模（引擎 0.13：37 = 33 专用 + 4 fs_ops 门面；
-    // 其中 adt_atc_exemption/adt_transport_diff/adt_object_types/
-    // adt_quickfix/adt_gateway_errors 为 0.13 新增面）；
-    // 与 ac-plugin-core reserved.ts 占名名单精确一致——reserved-consistency 锁定
+    // 工具目录规模（引擎 0.13 npm 发布版：37 = 33 专用 + 4 fs_ops 门面；
+    // 0.13 内两轮整并：adt_dumps / adt_gateway_errors → adt_log_read、adt_transport_diff
+    // → adt_transports{diff:true}、adt_element_info / adt_format → adt_object_read{part}。
+    // 此前本地 dist-tarballs 制品是整并前清单（cr-2238 切 npm 后按发布版对齐）；
+    // 注册面 ⊆ ac-plugin-core reserved.ts 占名名单——reserved-consistency 锁定（表内允许陈旧项）
     const adtNames = (ctx as any).tools.list().filter((d: { name: string }) => d.name.startsWith('adt_'));
     expect(adtNames.length).toBeGreaterThanOrEqual(37);
-    // 新面逐一在场（数量断言挡不住「多了几个、少了那几个」）
-    for (const name of ['adt_atc_exemption', 'adt_transport_diff', 'adt_object_types', 'adt_quickfix', 'adt_gateway_errors']) {
+    // 新面逐一在场（数量断言挡不住「多了几个、少了那几个」）：整并后的承载工具 + 新参数面
+    for (const name of ['adt_atc_exemption', 'adt_object_types', 'adt_quickfix', 'adt_transports', 'adt_log_read']) {
       expect(ctx.tools.has(name)).toBe(true);
+    }
+    expect((ctx as any).tools.get('adt_transports')?.parameters?.properties).toHaveProperty('diff');
+    for (const retired of ['adt_transport_diff', 'adt_gateway_errors', 'adt_dumps']) {
+      expect(ctx.tools.has(retired)).toBe(false); // 已整并，不再独立注册
     }
   });
 
