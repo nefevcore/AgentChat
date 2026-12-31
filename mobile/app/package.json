@@ -1,6 +1,6 @@
 {
   "name": "ac-mobile-app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "AgentChat Remote 安卓 App 壳（Capacitor）——AgentChat 的远程操作端：WebView 加载 webui dist + 原生传输半边（transport 模块）",
   "scripts": {
