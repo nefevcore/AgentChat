@@ -2258,4 +2258,9 @@
 - 【cr-2237 2026-12-31 test(ac-host-rows): cr-2232 遗留 typecheck 错误修正——singles-gc-wiring 两处 ctx.get('webServer') 桩断言补 unknown 中转、singles-row gc 用例 frames.args 下标按同文件既有 as unknown[] 写法（vitest 不查类型、预检六步不含 typecheck，发版阶梯 typecheck 撞到）】
 - 【cr-2238 2026-12-31 test(ac-sap-adt)+catalog: 对齐 npm 0.13.0 工具面——adt_transport_diff 并入 adt_transports{diff}、adt_gateway_errors/adt_dumps 并入 adt_log_read（adt 1558148..v0.13.0 两轮整并，本地 tarball 是整并前清单）；测试期望改承载工具 + 退役名不再注册；tool-catalog 重生成】
 - 【cr-2239 2026-12-31 lint(ac-ledger): fold.ts runAnchorOf 键的多余 undefined 判断删除（no-unnecessary-condition；cr-2214 引入，发版前 lint 全量撞到）】
+- 【cr-2240 2026-12-31 CI 部署通道改云助手 RunCommand + nginx 收件箱：去 sshd 登录（异地登录告警归零）、GitHub 不再持 root 私钥、sha256 校验前移到换入前】
+- 【cr-2241 2026-12-31 fix(ipc): socketPathFor posix 路径超 sockaddr_un 上限（Linux 108 / macOS 104 字节）时回落 <tmpdir>/ac-ipc-<uid>-<哈希>/<agentId>.sock——v0.9.0 publish CI 在 GitHub runner 深 checkout 路径下 19 个 e2e 文件 listen EINVAL（post-office.sock 112 字节）；ensureSocketParent 回落目录 0700；win32 named pipe 不变】
+- 【cr-2242 2026-12-31 fix(ci): desktop.yml 打包步不走 npx——windows 腿经 Git bash 命中 pnpm sh 垫片时 \ 裸名致 cli.js 解析到仓库根（MODULE_NOT_FOUND）；改 node node_modules/electron-builder/cli.js 直调；cmd || rc=\True 形态让失败不触发 bash -e（原 EB-EXIT 与诊断块在 -e 下是死代码）】
+- 【cr-2243 2026-12-31 chore(mobile): m0.2.0 HTTPS 信任锚 downloads/mobile/manifest.json——按 App parseVersionManifest 扁平数组形态（platform/version/versionCode/url/sha256/size），sha256/size 取自 mobile.yml 52983157157 的 APK artifact；url 指服务器 /downloads/mobile/0.2.0/】
+- 【cr-2244 2026-12-31 fix(build): 根 build:frontend 配对 build:channel（先通道后主包）——CI「构建前端」只建主包致通道产物漂移门（cr-948）在 publish CI 必红；与本地预检第 3 步同口径】
 
