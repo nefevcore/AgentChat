@@ -453,12 +453,22 @@ export class OpenAICompletions {
       });
     try {
       armProgressTimeout();
-      const buildBody = (msgs: CompletionsMessage[]): Record<string, unknown> =>
+      // 智谱方言 tool_stream（cr-2229 2026-12-31）：让 tool_calls 参数随流逐步返回
+      //（缺省整段缓冲——见 toolStreamDialect）；调用方显式给了 tool_stream 时不覆盖
+      //（spread 序让 bodyParams 后置胜出）
+      const addToolStream =
+        !useResponses &&
+        bodyParams.tool_stream === undefined &&
+        Array.isArray(bodyParams.tools) &&
+        bodyParams.tools.length > 0 &&
+        toolStreamDialect(this.baseUrl);
+      const buildBody = (msgs: CompletionsMessage[], dropToolStream = false): Record<string, unknown> =>
         useResponses
           ? buildResponsesBody(stripTransportKeys(bodyParams), msgs, model)
           : {
               stream: true,
               stream_options: { include_usage: true },
+              ...(addToolStream && !dropToolStream ? { tool_stream: true } : {}),
               ...stripTransportKeys(bodyParams),
               messages: msgs,
               model,
@@ -466,7 +476,7 @@ export class OpenAICompletions {
       const body = buildBody(messages);
       let response = await doFetch(body);
       // 400 一次性处置（按序）：① max_tokens 改名（推理系模型指误）；
-      // ② 媒体降级重试。两路径都需要响应体文案 → 只读一次。
+      // ② tool_stream 方言回退；③ 媒体降级重试。各路径都需要响应体文案 → 只读一次。
       let errText: string | undefined;
       if (response.status === 400) errText = await response.text().catch(() => '');
       // ① OpenAI 推理系模型（o1/o3/gpt-5 等）拒收 max_tokens，400 指误改用
@@ -484,11 +494,19 @@ export class OpenAICompletions {
       ) {
         const { max_tokens, ...rest } = body;
         response = await doFetch({ ...rest, max_completion_tokens: max_tokens });
-        // 改名后仍 400 → 可能是媒体问题：刷新文案供下方 ② 判定
+        // 改名后仍 400 → 可能是方言/媒体问题：刷新文案供下方 ②/③ 判定
+        errText = response.status === 400 ? await response.text().catch(() => '') : undefined;
+      }
+      // ② tool_stream 方言回退（cr-2229）：端点对本键回 400（老模型不支持的
+      // 形态）→ 摘键重试一次；仍 400 刷新文案供 ③ 判定
+      let droppedToolStream = false;
+      if (!useResponses && response.status === 400 && errText !== undefined && addToolStream && /tool_stream/i.test(errText)) {
+        droppedToolStream = true;
+        response = await doFetch(buildBody(messages, true));
         errText = response.status === 400 ? await response.text().catch(() => '') : undefined;
       }
       if (!response.ok && response.status === 400 && mediaRefs.length > 0 && errText !== undefined) {
-        // ② 媒体降级自愈：带媒体的请求被 400 = 「这张图这轮发不
+        // ③ 媒体降级自愈：带媒体的请求被 400 = 「这张图这轮发不
         // 出去」的强信号。若就此抛出，坏引用留在账本里 → 每轮回放重发 →
         // 会话永久无法完成任何请求（毒化）。降级剔除媒体重试一次：成功即
         // 坐实 ref 为成因 → 记入 badMediaRefs，后续轮次直接跳过；仍失败则
@@ -496,7 +514,7 @@ export class OpenAICompletions {
         for (const ref of mediaRefs) this.badMediaRefs.add(ref);
         const retryMessages = (await this.materializeMessages(model, params.messages, signal))
           .map((m) => normalizeAssistantMessage(m, thinkingWireForm(this.baseUrl, model)));
-        const retry = await doFetch(buildBody(retryMessages));
+        const retry = await doFetch(buildBody(retryMessages, droppedToolStream));
         if (retry.ok) {
           response = retry;
         } else {
@@ -838,6 +856,20 @@ export function thinkingWireForm(baseUrl: string | undefined, model: string | un
   if (model !== undefined && /^(glm-|chatglm)/i.test(model)) return 'reasoning_content_optional';
   if (model !== undefined && /^deepseek/i.test(model)) return 'reasoning_content';
   return 'strip';
+}
+
+/**
+ * 流式工具调用参数的 wire 形态（cr-2229 2026-12-31）：智谱网关缺省把
+ * tool_calls 参数整段缓冲（含 JSON 校验）后一次性下发——reasoning 流完到
+ * 参数完整之间零 data 事件（连 id/name 启动帧也不提前发），大参数（~15k
+ * token 起）生成期必撞协议层 180s 无进展超时。官方 `tool_stream: true`
+ * 切换为随流逐步返回（docs.bigmodel.cn「工具流式输出」）。家族判定与
+ * thinkingWireForm 同源（连接级 baseUrl；只认官方域——代理/本地栈是否
+ * 认此键未知，400 回退兜底）。
+ */
+export function toolStreamDialect(baseUrl: string | undefined): boolean {
+  const url = urlHostname((baseUrl ?? '').toLowerCase());
+  return /(^|\.)bigmodel\.cn$/.test(url) || /(^|\.)zhipuai\.cn$/.test(url);
 }
 
 function urlHostname(url: string): string {

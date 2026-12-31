@@ -229,6 +229,73 @@ describe('OpenAICompletions', () => {
     ).rejects.toThrow(/LLM HTTP 400: .*invalid model id/);
     expect(calls).toBe(1);
   });
+
+  // cr-2229 2026-12-31：智谱网关缺省整段缓冲 tool_calls 参数（生成期零 data
+  // 事件，大参数撞 180s 无进展超时）——官方 tool_stream 切换为随流逐步返回
+  describe('tool_stream 方言（智谱端点）', () => {
+    const tools = [{ type: 'function', function: { name: 'read', parameters: { type: 'object' } } }];
+    const okSse = () => sseResponse([JSON.stringify({ choices: [{ delta: { content: 'ok' } }] }), '[DONE]']);
+
+    it('智谱域 + tools → 注入 tool_stream:true；无 tools 不注入；调用方显式给值不覆盖', async () => {
+      const bodies: any[] = [];
+      const client = new OpenAICompletions({
+        baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
+        fetchImpl: (async (_url: any, init: any) => {
+          bodies.push(JSON.parse(init.body));
+          return okSse();
+        }) as unknown as typeof fetch,
+      });
+      await client.chat({ model: 'glm-5.4', messages: [{ role: 'user', content: 'q' }], tools });
+      await client.chat({ model: 'glm-5.4', messages: [{ role: 'user', content: 'q' }] });
+      await client.chat({ model: 'glm-5.4', messages: [{ role: 'user', content: 'q' }], tools, tool_stream: false });
+      expect(bodies[0]).toMatchObject({ tool_stream: true, tools });
+      expect(bodies[1]).not.toHaveProperty('tool_stream');
+      // 显式值原样透传（spread 序：bodyParams 后置胜出）
+      expect(bodies[2]).toMatchObject({ tool_stream: false });
+    });
+
+    it('非智谱域不注入（OpenAI / DeepSeek 零影响）', async () => {
+      for (const baseUrl of ['https://api.openai.com/v1', 'https://api.deepseek.com']) {
+        const captured: { init?: any } = {};
+        const client = new OpenAICompletions({ baseUrl, fetchImpl: jsonFetch(captured, () => okSse()) });
+        await client.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }], tools });
+        expect(JSON.parse(captured.init.body)).not.toHaveProperty('tool_stream');
+      }
+    });
+
+    it('端点对 tool_stream 回 400 → 摘键重试一次（老模型不支持的形态）', async () => {
+      const bodies: any[] = [];
+      const client = new OpenAICompletions({
+        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        fetchImpl: (async (_url: any, init: any) => {
+          bodies.push(JSON.parse(init.body));
+          if (bodies.length === 1) {
+            return new Response(JSON.stringify({ error: { message: 'model does not support tool_stream' } }), { status: 400 });
+          }
+          return okSse();
+        }) as unknown as typeof fetch,
+      });
+      const result = await client.chat({ model: 'glm-4-flash', messages: [{ role: 'user', content: 'q' }], tools });
+      expect(result.text).toBe('ok');
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0].tool_stream).toBe(true);
+      expect(bodies[1]).not.toHaveProperty('tool_stream');
+      expect(bodies[1]).toMatchObject({ tools });
+    });
+
+    it('与 tool_stream 无关的 400 不触发摘键重试，原样抛错', async () => {
+      let calls = 0;
+      const client = new OpenAICompletions({
+        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        fetchImpl: (async () => {
+          calls += 1;
+          return new Response('{"error":{"message":"invalid model id"}}', { status: 400 });
+        }) as unknown as typeof fetch,
+      });
+      await expect(client.chat({ model: 'm', messages: [{ role: 'user', content: 'q' }], tools })).rejects.toThrow(/LLM HTTP 400: .*invalid model id/);
+      expect(calls).toBe(1);
+    });
+  });
 });
 
 describe('attachments 物化（多模态传输边界）', () => {
