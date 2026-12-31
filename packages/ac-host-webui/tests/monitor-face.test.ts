@@ -298,4 +298,33 @@ describe('monitor/snapshot 采集', () => {
     expect(snap.dataRoot).toBe(path.resolve(DATA_ROOT));
     expect(snap.items.some((i) => i.id === 'host')).toBe(true);
   });
+
+  it('RPC 注册：monitor/alerts 只读统计（行在场 → available:true + 统计；行缺席 → available:false）', async () => {
+    const handlers = new Map<string, (p: unknown) => unknown>();
+    registerMonitorFace({ registerRpc: (m, h) => { handlers.set(m, h); } }, stubCtx(), {
+      dataRoot: DATA_ROOT, repoRoot: REPO_ROOT,
+    });
+    expect(typeof handlers.get('monitor/alerts')).toBe('function');
+    expect(handlers.get('monitor/alerts')!({})).toMatchObject({ available: false });
+
+    const statsCtx = {
+      get: (key: string) => (key === 'alerts'
+        ? { stats: () => ({ open: { count: 1 }, last_24h: { events: 2 } }) }
+        : undefined),
+    } as unknown as Context;
+    registerMonitorFace({ registerRpc: (m, h) => { handlers.set(m, h); } }, statsCtx, {
+      dataRoot: DATA_ROOT, repoRoot: REPO_ROOT,
+    });
+    expect(handlers.get('monitor/alerts')!({})).toMatchObject({
+      available: true, open: { count: 1 }, last_24h: { events: 2 },
+    });
+
+    const badCtx = {
+      get: (key: string) => (key === 'alerts' ? { stats: () => { throw new Error('boom'); } } : undefined),
+    } as unknown as Context;
+    registerMonitorFace({ registerRpc: (m, h) => { handlers.set(m, h); } }, badCtx, {
+      dataRoot: DATA_ROOT, repoRoot: REPO_ROOT,
+    });
+    expect(handlers.get('monitor/alerts')!({})).toMatchObject({ available: false, error: 'boom' });
+  });
 });

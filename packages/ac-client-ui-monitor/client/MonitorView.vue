@@ -3,7 +3,7 @@
 // client/MonitorView.vue —— 主区进程监控视图（main 席位 #monitor）
 //
 // 结构：头部工具条 → 概览卡（宿主内存 / 壳在线与内存 sparkline / 状态计数）
-// → 进程表（host / system / shell，可展开 detail）→ 挂载服务表 → 最近系统事件。
+// → 进程表（host / system / shell，可展开 detail）→ 挂载服务表 → 内部告警（只读）→ 最近系统事件。
 // 轮询 2s；页面隐藏 / 暂停时不拉；RPC 失败保留上一拍快照并出 FeedbackNotice。
 // ============================================================
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -11,10 +11,11 @@ import { Button, ConfirmBody, FeedbackNotice, Icon, IconAction, Modal } from '@a
 import { useClientContext } from 'ac-client-runtime';
 import { closeMonitorView } from './monitorState.ts';
 import {
+  ALERT_EXIT_LABEL, ALERT_KIND_LABEL, ALERT_ORIGIN_LABEL, ALERT_SEVERITY_BADGE_CLASS, ALERT_SEVERITY_LABEL,
   DETAIL_LABEL, KIND_LABEL, STATUS_BADGE_CLASS, STATUS_LABEL,
-  canRestartItem, fetchMonitorSnapshot, fmtAge, fmtCpu, fmtDetailValue, fmtMemory, fmtTime, fmtUptime,
-  restartMonitorTarget, totalMemoryMb,
-  type MonitorEvent, type MonitorItem, type MonitorSnapshot,
+  canRestartItem, fetchMonitorAlerts, fetchMonitorSnapshot, fmtAge, fmtCounts, fmtCpu, fmtDetailValue, fmtMemory,
+  fmtTime, fmtUptime, restartMonitorTarget, totalMemoryMb,
+  type AlertOpenItem, type MonitorAlerts, type MonitorEvent, type MonitorItem, type MonitorSnapshot,
 } from './monitorApi.ts';
 import Sparkline from './Sparkline.vue';
 
@@ -25,6 +26,7 @@ const ctx = useClientContext();
 const rpc = ctx?.rpc ?? null;
 
 const snapshot = ref<MonitorSnapshot | null>(null);
+const alerts = ref<MonitorAlerts | null>(null);
 const loading = ref(false);
 const paused = ref(false);
 const error = ref('');
@@ -51,6 +53,12 @@ async function refresh(): Promise<void> {
     const shellRss = totalMemoryMb(snap.items, ['shell']);
     if (typeof shellRss === 'number') {
       shellRssHistory.value = [...shellRssHistory.value, shellRss].slice(-HISTORY_LEN);
+    }
+    try {
+      alerts.value = await fetchMonitorAlerts(rpc);
+    } catch (alertErr) {
+      // 告警面是只读旁挂：失败不打断监控快照，就地提示
+      alerts.value = { available: false, error: '告警统计读取失败：' + ((alertErr as Error).message || String(alertErr)) };
     }
   } catch (err) {
     error.value = '监控快照读取失败：' + ((err as Error).message || String(err));
@@ -152,6 +160,38 @@ const hostRss = computed(() => hostItem.value?.memory?.rssMb);
 const shellRss = computed(() => totalMemoryMb(items.value, ['shell']));
 const updatedAt = computed(() => (snapshot.value ? fmtTime(snapshot.value.generatedAt) : '—'));
 const headerTip = computed(() => (snapshot.value ? '数据根 ' + snapshot.value.dataRoot : ''));
+const alertAvailable = computed(() => alerts.value?.available === true);
+const alertOpenItems = computed<AlertOpenItem[]>(() => alerts.value?.open?.items ?? []);
+const alertOpenCount = computed(() => (alerts.value?.open?.count ?? 0));
+const alertDaily = computed(() => alerts.value?.daily ?? []);
+const alertOpenSummary = computed(() =>
+  '开卷 ' + String(alertOpenCount.value)
+  + '（' + fmtCounts(alerts.value?.open?.by_severity, ALERT_SEVERITY_LABEL) + '）'
+  + ' · 近 24h 事件 ' + String(alerts.value?.last_24h?.events ?? 0)
+  + ' / 闭卷 ' + String(alerts.value?.last_24h?.resolved ?? 0));
+const alertOriginSummary = computed(() =>
+  '近 24h：' + fmtCounts(alerts.value?.last_24h?.by_origin, ALERT_ORIGIN_LABEL)
+  + ' · provider ' + fmtCounts(alerts.value?.last_24h?.by_provider, {}, 3));
+
+function severityClass(sev: string | undefined): string {
+  return 'ui-badge ' + (ALERT_SEVERITY_BADGE_CLASS[sev ?? 'info'] ?? 'dim');
+}
+
+function severityLabel(sev: string | undefined): string {
+  return ALERT_SEVERITY_LABEL[sev ?? 'info'] ?? (sev ?? '—');
+}
+
+function alertKindLabel(kind: string): string {
+  return ALERT_KIND_LABEL[kind] ?? kind;
+}
+
+function alertExitLabel(exit: string | undefined): string {
+  return exit === undefined ? '—' : (ALERT_EXIT_LABEL[exit] ?? exit);
+}
+
+function originLabel(origin: string | undefined): string {
+  return ALERT_ORIGIN_LABEL[origin ?? 'unknown'] ?? (origin ?? '—');
+}
 
 function parentLabel(parent: string | undefined): string {
   if (!parent) return '';
@@ -352,6 +392,48 @@ function kindIcon(kind: MonitorItem['kind']): string {
 
       <section class="mp-section">
         <div class="mp-section-head">
+          <h2>内部告警</h2>
+          <span class="ui-badge info">{{ alertOpenCount }}</span>
+          <span class="mp-section-sub">{{ alertOpenSummary }}</span>
+        </div>
+        <div v-if="alerts && !alertAvailable" class="mp-empty">{{ alerts.error ?? alerts.note ?? '告警行未装载' }}</div>
+        <template v-else>
+          <div class="mp-alert-sub">{{ alertOriginSummary }}</div>
+          <div class="mp-table" role="table">
+            <div class="mp-tr mp-tr-alert mp-tr-head" role="row">
+              <span>严重度</span><span>类</span><span>归属</span><span>主体</span><span>签名</span>
+              <span>出口</span><span>次数</span><span>会话</span><span>最近</span>
+            </div>
+            <div
+              v-for="a in alertOpenItems" :key="a.alert_id" class="mp-tr mp-tr-alert mp-tr-body" role="row"
+              :title="a.detail ?? a.alert_id"
+            >
+              <span><span :class="severityClass(a.severity)">{{ severityLabel(a.severity) }}</span></span>
+              <span>{{ alertKindLabel(a.kind) }}</span>
+              <span>{{ originLabel(a.origin) }}</span>
+              <span class="mp-mono mp-clip" :title="a.subject">{{ a.subject }}</span>
+              <span class="mp-mono mp-clip" :title="a.sig ?? ''">{{ a.sig ?? '—' }}</span>
+              <span class="mp-mono">{{ alertExitLabel(a.route) }}</span>
+              <span class="mp-mono">{{ a.count }}</span>
+              <span class="mp-mono">{{ a.convs }}</span>
+              <span class="mp-mono">{{ fmtTime(a.last_at) }}</span>
+            </div>
+            <div v-if="alerts && alertOpenItems.length === 0" class="mp-empty">暂无开卷告警</div>
+            <div v-if="!alerts" class="mp-empty">{{ loading ? '读取中…' : '暂无数据' }}</div>
+          </div>
+          <div v-if="alertDaily.length > 0" class="mp-alert-daily">
+            <div class="mp-alert-daily-title">近 7 日报（事件 / 闭卷 · 主要归属 · provider）</div>
+            <div v-for="d in alertDaily" :key="d.date" class="mp-alert-day">
+              <span class="mp-mono">{{ d.date }}</span>
+              <span class="mp-mono">{{ d.events }} / {{ d.resolved }}</span>
+              <span class="mp-svc-desc">{{ fmtCounts(d.by_origin, ALERT_ORIGIN_LABEL) }} · {{ fmtCounts(d.by_provider, {}, 3) }}</span>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <section class="mp-section">
+        <div class="mp-section-head">
           <h2>最近系统事件</h2>
           <span class="ui-badge info">{{ events.length }}</span>
         </div>
@@ -445,6 +527,16 @@ function kindIcon(kind: MonitorItem['kind']): string {
   font-family: inherit;
 }
 .mp-tr-svc { grid-template-columns: minmax(180px, 1.4fr) 78px 130px minmax(140px, 1fr) 22px; min-width: 580px; }
+.mp-tr-alert {
+  width: 100%; grid-template-columns: 76px minmax(84px, 0.9fr) 54px minmax(110px, 1.3fr) minmax(84px, 1fr) 88px 44px 42px 62px;
+  min-width: 760px;
+}
+.mp-tr-alert.mp-tr-body { cursor: default; }
+.mp-section-sub { font-size: var(--fs-xs); color: var(--text-3); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-alert-sub { padding: 6px var(--space-3); font-size: var(--fs-xs); color: var(--text-3); border-bottom: 1px solid var(--line); }
+.mp-alert-daily { border-top: 1px solid var(--line); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 4px; }
+.mp-alert-daily-title { font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; }
+.mp-alert-day { display: flex; gap: var(--space-3); align-items: baseline; font-size: var(--fs-xs); color: var(--text-2); }
 .mp-tr-head {
   font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.3px;
   padding-top: 6px; padding-bottom: 6px; background: var(--bg-inset);

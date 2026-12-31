@@ -73,6 +73,17 @@ export function signalOfRunSettled(view: RunSettledView): AlertSignal | null {
   }
 }
 
+/**
+ * 旁路源：定时面断档（宿主启动自检 timer-health 发现的未解释空窗）→ 告警信号。
+ * origin = platform（平台内部定时面），主体恒 'timer'（实例级全局）；缺省 silent 只入账。
+ */
+export function signalOfTimerHealth(input: { issues: number; keys: string[]; windowHours: number }): AlertSignal {
+  const keys = input.keys.slice(0, 5).join(' ');
+  const detail = '定时面断档 ' + String(input.issues) + ' 个条目（窗口 ' + String(input.windowHours) + 'h）'
+    + (keys !== '' ? '：' + keys : '') + '；详情见 meta/timer/health.json';
+  return { kind: 'timer-health', origin: 'platform', sig: 'TIMER_GAP', subject: 'timer', detail: clipDetail(detail) };
+}
+
 /** 监护事件 → 告警信号；null = 非告警事件（adopted / respawned / idle-exit / 有意重启） */
 export function signalOfSupervise(event: SuperviseEventView): AlertSignal | null {
   switch (event.type) {

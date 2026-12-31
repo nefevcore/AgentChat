@@ -3,7 +3,7 @@
 // run/settled 投影行：finish × 文案 → kind + origin + sig；监护事件三词；健康判定。
 // ============================================================
 import { describe, it, expect } from 'vitest';
-import { signalOfRunSettled, signalOfSupervise, healthyFor, healthyForAlert, DETAIL_MAX_CHARS } from '../src/classify.ts';
+import { signalOfRunSettled, signalOfSupervise, signalOfTimerHealth, healthyFor, healthyForAlert, DETAIL_MAX_CHARS } from '../src/classify.ts';
 import { transientNetworkCodeOfText } from 'ac-error-core';
 
 describe('signalOfRunSettled（run/settled 投影行文案分类）', () => {
@@ -77,6 +77,21 @@ describe('signalOfSupervise（监护编排事件）', () => {
     expect(b!.detail).toContain('5 次');
     expect(signalOfSupervise({ type: 'adopted', agentId: 'a', bootId: 'b', transportHint: 't', pid: 1 })).toBeNull();
     expect(signalOfSupervise({ type: 'respawned', agentId: 'a', attempt: 2, delayMs: 10 })).toBeNull();
+  });
+});
+
+describe('signalOfTimerHealth（旁路源：定时面断档）', () => {
+  it('platform / TIMER_GAP / 主体 timer；detail 带条数与条目摘要（最多 5 个）', () => {
+    const s = signalOfTimerHealth({
+      issues: 2, keys: ['alpha/t1[GAP]', 'beta/t2[SILENT]', 'k3', 'k4', 'k5', 'k6'], windowHours: 6,
+    });
+    expect(s).toMatchObject({ kind: 'timer-health', origin: 'platform', sig: 'TIMER_GAP', subject: 'timer' });
+    expect(s.agentId).toBeUndefined();
+    expect(s.detail).toContain('2 个条目');
+    expect(s.detail).toContain('窗口 6h');
+    expect(s.detail).toContain('alpha/t1[GAP]');
+    expect(s.detail).not.toContain('k6'); // 只列前 5 个
+    expect(s.detail).toContain('meta/timer/health.json');
   });
 });
 

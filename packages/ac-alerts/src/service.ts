@@ -21,12 +21,13 @@ import { classifyLlmErrorText } from 'ac-error-core';
 import { settingLayers } from 'ac-agents-core';
 import { receptionAgentsOf } from 'ac-inbound-row';
 import { AlertLedger, readAlertsFile } from './backoff.ts';
-import { DETAIL_MAX_CHARS, healthyForAlert, signalOfRunSettled, signalOfSupervise } from './classify.ts';
+import { DETAIL_MAX_CHARS, healthyForAlert, signalOfRunSettled, signalOfSupervise, signalOfTimerHealth } from './classify.ts';
 import {
   ALERT_EXIT_LABELS, ALERT_KIND_LABELS, ALERTS_SETTINGS_UNIT, resolveAlertsConfig,
 } from './config.ts';
+import { buildAlertStats, type AlertStats } from './stats.ts';
 import {
-  alertsFile,
+  alertsFile, alertsStatsFile,
   type AlertExit, type AlertRecord, type AlertSignal, type AlertsConfig, type RunSettledView, type SuperviseEventView,
 } from './contract.ts';
 
@@ -84,6 +85,7 @@ export class AlertsService extends Service {
     this.cfg = resolveAlertsConfig(settingLayers(ctx).globalUnit(ALERTS_SETTINGS_UNIT));
     this.ledger = new AlertLedger(this.cfg.cooldowns);
     this.ledger.load(readAlertsFile(alertsFile(this.dataRoot)));
+    this.writeStatsFile();
     // 宿主观察面：run/settled 投影行（终稿 / 收束帧唯一宿主可见点）+ 监护编排事件
     ctx.on('post-office/frame-projected', (p: FrameProjectedPayload) => this.onFrame(p));
     ctx.on('host/supervise-event', (e) => this.onSupervise(e));
@@ -119,6 +121,28 @@ export class AlertsService extends Service {
     const row = this.ledger.resolve(alertId, this.now(), reason);
     if (row !== null) this.append(row, false);
     return row;
+  }
+
+  /** 统计投影（只读派生：从全量账行现算——WebUI 告警面板 / system_status 共用口径） */
+  stats(): AlertStats {
+    return buildAlertStats(readAlertsFile(alertsFile(this.dataRoot)), this.now());
+  }
+
+  // ---------------- 旁路源：timer-health（宿主启动自检） ----------------
+
+  /** 定时面断档并入告警账（platform / info / 缺省 silent 只入账；与 run-error 共用账本与统计） */
+  timerHealth(input: { issues: number; keys: string[]; windowHours: number }): void {
+    if (this.stopped || !this.cfg.enabled || input.issues <= 0) return;
+    this.onSignal(signalOfTimerHealth(input));
+  }
+
+  /** 定时面自检通过 → 开卷的 timer-health 卷健康复位 */
+  timerHealthHealthy(): void {
+    if (this.stopped) return;
+    this.sweep();
+    for (const row of this.ledger.resolveWhere((r) => r.kind === 'timer-health', this.now(), 'healthy')) {
+      this.append(row, false);
+    }
   }
 
   // ---------------- 配置 / 依赖面 ----------------
@@ -225,6 +249,18 @@ export class AlertsService extends Service {
       + ' count=' + String(record.count),
     );
     if (notify) this.ctx.emit('alert/raised', record);
+    this.writeStatsFile();
+  }
+
+  /** 刷新派生统计投影 meta/alerts-stats.json（fail-soft：写失败不影响告警记账） */
+  private writeStatsFile(): void {
+    try {
+      const file = alertsStatsFile(this.dataRoot);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(this.stats(), null, 2), 'utf-8');
+    } catch (err: unknown) {
+      this.ctx.logger.warn('[alerts] 统计投影写盘失败：' + (err instanceof Error ? err.message : String(err)));
+    }
   }
 
   /**

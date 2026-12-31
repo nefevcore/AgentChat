@@ -127,6 +127,119 @@ export async function fetchMonitorSnapshot(rpc: MonitorRpcLike): Promise<Monitor
   return rpc.call<MonitorSnapshot>('monitor/snapshot');
 }
 
+// ---------------- 内部告警（只读面板；契约镜像 ac-alerts/src/stats.ts + monitor/alerts RPC）----------------
+
+export interface AlertCounts {
+  events: number;
+  resolved: number;
+  by_origin: Record<string, number>;
+  by_provider: Record<string, number>;
+  by_sig: Record<string, number>;
+  by_kind: Record<string, number>;
+}
+
+export interface AlertDailyBucket extends AlertCounts {
+  date: string;
+}
+
+export interface AlertOpenItem {
+  alert_id: string;
+  kind: string;
+  subject: string;
+  origin?: string;
+  severity?: string;
+  sig?: string;
+  route?: string;
+  level?: number;
+  count: number;
+  convs: number;
+  first_at?: string;
+  last_at?: string;
+  provider?: string;
+  agent_id?: string;
+  detail?: string;
+}
+
+/** monitor/alerts 回执：available=false = 告警行未装载 / 读失败（note / error 带原因） */
+export interface MonitorAlerts {
+  available: boolean;
+  note?: string;
+  error?: string;
+  generatedAt?: string;
+  totals?: {
+    lines: number; raised: number; repeat: number; escalated: number; reopened: number;
+    degraded: number; resolved: number; resolved_by: Record<string, number>;
+  };
+  open?: {
+    count: number;
+    by_severity: Record<string, number>;
+    by_origin: Record<string, number>;
+    by_kind: Record<string, number>;
+    by_provider: Record<string, number>;
+    items: AlertOpenItem[];
+  };
+  last_24h?: AlertCounts;
+  last_7d?: AlertCounts;
+  daily?: AlertDailyBucket[];
+}
+
+export const ALERT_SEVERITY_LABEL: Record<string, string> = {
+  info: '仅记账',
+  warn: '摘要',
+  actionable: '需介入',
+};
+
+/** kit .ui-badge 语义类（err / warn / dim） */
+export const ALERT_SEVERITY_BADGE_CLASS: Record<string, string> = {
+  info: 'dim',
+  warn: 'warn',
+  actionable: 'err',
+};
+
+export const ALERT_ORIGIN_LABEL: Record<string, string> = {
+  upstream: '上游',
+  platform: '平台',
+  account: '账号',
+  unknown: '未知',
+};
+
+export const ALERT_KIND_LABEL: Record<string, string> = {
+  quota: '额度耗尽',
+  auth: '凭据失效',
+  'rate-limit': '限流',
+  'run-error': 'run 异常中止',
+  'shell-crash': 'Agent 壳崩溃',
+  'timer-health': '定时面断档',
+};
+
+export const ALERT_EXIT_LABEL: Record<string, string> = {
+  silent: '仅记账',
+  'judge-digest': '摘要→判定',
+  operator: '告知运营者',
+  escalate: '升级',
+};
+
+export async function fetchMonitorAlerts(rpc: MonitorRpcLike): Promise<MonitorAlerts> {
+  return rpc.call<MonitorAlerts>('monitor/alerts');
+}
+
+/** 计数表 → 降序前 N 项（面板摘要行） */
+export function topCounts(counts: Record<string, number> | undefined, limit = 4): Array<{ key: string; count: number }> {
+  if (counts === undefined) return [];
+  return Object.entries(counts)
+    .filter(([, n]) => typeof n === 'number' && n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([key, count]) => ({ key, count }));
+}
+
+/** 计数表 → 单行展示（"a 3 · b 2"；空 → "—"） */
+export function fmtCounts(counts: Record<string, number> | undefined, labels: Record<string, string> = {}, limit = 4): string {
+  const top = topCounts(counts, limit);
+  if (top.length === 0) return '—';
+  return top.map((e) => (labels[e.key] ?? e.key) + ' ' + String(e.count)).join(' · ');
+}
+
 export function fmtUptime(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '—';
   const s = Math.floor(ms / 1000);

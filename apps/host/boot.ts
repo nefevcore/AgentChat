@@ -732,7 +732,17 @@ if (path.resolve(process.argv[1] ?? '') === path.resolve(fileURLToPath(import.me
     hostLog('I', 'host', 'boot 完成：' + host.rowIds.length + ' 行装配（cordis 面），web 端口 ' + host.web.port);
     // 定时面启动自检：异步（不阻塞 boot），断档 → 落 health.json + 全局系统事件。
     // 「断档可能是常态，但断档不被发现不可接受」——静默断档可数小时无人察觉。
-    runTimerHealthCheck(dataRoot, hostLog);
+    // cr-2228：断档同时并入告警账（ac-alerts 行在场时；行缺席即只写系统事件）。
+    runTimerHealthCheck(dataRoot, hostLog, {
+      onIssue: (issue) => {
+        const alerts = host.ctx.get('alerts', false) as { timerHealth?: (i: typeof issue) => void } | undefined;
+        alerts?.timerHealth?.(issue);
+      },
+      onHealthy: () => {
+        const alerts = host.ctx.get('alerts', false) as { timerHealthHealthy?: () => void } | undefined;
+        alerts?.timerHealthHealthy?.();
+      },
+    });
   }).catch((err: unknown) => {
     // 数据根单写者（IPC 命名管道）或端口被占 = 这个根上已经有宿主在跑。
     // 裸栈会让人以为「切换坏了」——给可读结论 + 该往哪走。

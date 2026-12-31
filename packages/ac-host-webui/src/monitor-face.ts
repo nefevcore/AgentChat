@@ -842,12 +842,29 @@ export async function restartMonitorTarget(
   };
 }
 
+/**
+ * 告警统计面（只读派生；cr-2228）：ac-alerts 行在场时取实时统计（meta/alerts.jsonl 现算），
+ * 行缺席 → { available:false }（面板就地提示该行未装载，摘行不影响监控面）。
+ */
+export function alertsStatsOf(ctx: Context): unknown {
+  const svc = ctx.get('alerts', false) as { stats?: () => unknown } | undefined;
+  if (svc === undefined || typeof svc.stats !== 'function') {
+    return { available: false, note: '告警行（ac-alerts）未装载' };
+  }
+  try {
+    return { available: true, ...(svc.stats() as Record<string, unknown>) };
+  } catch (err) {
+    return { available: false, error: errMessage(err) };
+  }
+}
+
 /** 注册监控面 RPC（registerOpsFace 末尾调用） */
 export function registerMonitorFace(
   web: MonitorWebFace,
   ctx: Context,
   deps: Pick<MonitorDeps, 'dataRoot' | 'repoRoot' | 'shellPort' | 'requestHostRestart'>,
 ): void {
+  web.registerRpc('monitor/alerts', () => alertsStatsOf(ctx));
   web.registerRpc('monitor/snapshot', () => collectMonitorSnapshot(ctx, {
     dataRoot: deps.dataRoot,
     ...(deps.repoRoot !== undefined ? { repoRoot: deps.repoRoot } : {}),

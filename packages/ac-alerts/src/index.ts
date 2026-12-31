@@ -20,6 +20,8 @@ export { AlertsService } from './service.ts';
 export type { AlertsRowOptions, InboundLike } from './service.ts';
 export { makeAlertsFaceRow, ALERT_RESOLVE_TOOL } from './face.ts';
 export { readAlertsFile } from './backoff.ts';
+export { buildAlertStats } from './stats.ts';
+export type { AlertCounts, AlertDailyBucket, AlertOpenItem, AlertStats } from './stats.ts';
 export { ALERT_KINDS, ALERTS_SETTINGS_UNIT, resolveAlertsConfig } from './config.ts';
 export type {
   AlertExit, AlertOrigin, AlertRecord, AlertRoute, AlertSeverity, AlertSignal, AlertRules,

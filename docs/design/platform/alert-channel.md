@@ -69,11 +69,13 @@
 状态迁移日志：宿主日志每次落账一行 `[alerts] <event> <alertId> <kind>·<subject> origin=… sig=… severity=… exit=… count=…`。
 `alert/raised` 帧：载荷 = 账行（含 severity / count / origin / sig / occurrences），raise / escalated / reopened / degraded 时发出（repeat 不发）。
 `system_status.host.alerts`（ac-shell-rows）尾部折叠给开卷数、`by_severity / by_origin` 聚合、`recent_24h`（按 origin / provider 的事件计数）与开卷条目（带 severity / origin / sig / route / count / convs）。
+统计投影（cr-2228）：`packages/ac-alerts/src/stats.ts` 纯函数 `buildAlertStats(rows, now)` 从全量账行现算 totals / 开卷折叠（by_severity、by_origin、by_kind、by_provider + items）/ last_24h / last_7d / daily（最近 7 个本地日历日桶）；账本仍是唯一事实，投影可随时重建。宿主启动与每次记账后刷新派生文件 `meta/alerts-stats.json`（单写者仍是宿主；fail-soft）。只读 RPC `monitor/alerts`（`ac-host-webui/src/monitor-face.ts`，委托 `ctx.get('alerts').stats()`；行缺席 → `{available:false}`）；WebUI 进程监控主视图（`ac-client-ui-monitor`）新增「内部告警」只读小节：开卷表（严重度 / 类 / 归属 / 主体 / 签名 / 出口 / 次数 / 会话 / 最近）、开卷与近 24h 摘要、近 7 日报（事件 / 闭卷 · 归属 · provider），随 2s 轮询刷新。
+旁路源（cr-2228）：宿主启动自检 `apps/host/timer-health-check.ts` 发现未解释断档（needsAttention）时回调 `onIssue` → `AlertsService.timerHealth({issues, keys, windowHours})` → 信号 `kind:'timer-health', origin:'platform', sig:'TIMER_GAP', subject:'timer'`，缺省出口 silent / severity info 只入账（与 run-error 共用账本与统计；不叫判定、不推运营者）；自检通过回调 `onHealthy` → `timerHealthHealthy()` 健康复位开卷的 timer-health 卷。原全局系统事件 `kind='timer-health'` 保留（各 Agent 的「系统状态」注入不受影响）。
 配置（`settings.alerts.*`，经 `ac.globalConfig` 声明进设置面板「内部告警」节）：`enabled` / `routes`（按告警类显式覆盖出口，空 = 按规则）/ `rules`（窗口与阈值）/ `providerOverrides`（缺省 zai-coding-cn silentTransient）/ `cooldowns` / `maxPerHour`。
 
 ### 2.5 修复边界
 
-判定者能做的 = 自身工具面只读诊断 + dispatch_task 分派 + send_reply + `resolve_alert{alert_id, note}` 登记处置（宿主能力面贡献行 alerts-face，gate.agents = inbound.reception.agentId）。不自动重启、不切 provider——系统只记账不拆解。扩展位（C 档）：policy 引擎 / 指标与日报 / WebUI 告警面板 / timer-health 旁路源并入 / 账本轮转。
+判定者能做的 = 自身工具面只读诊断 + dispatch_task 分派 + send_reply + `resolve_alert{alert_id, note}` 登记处置（宿主能力面贡献行 alerts-face，gate.agents = inbound.reception.agentId）。不自动重启、不切 provider——系统只记账不拆解。已落（cr-2228，第二步）：timer-health 旁路源并入告警账 / `meta/alerts-stats.json` 统计投影与 `monitor/alerts` 只读 RPC / 进程监控页只读告警小节。扩展位（C 档）：policy 引擎 / 每日定时运营者摘要（定时推送）/ 完整告警页与趋势图（WebUI IA 重设计后）/ 账本轮转 / 更多旁路源（net-monitor、job 连续失败）。
 
 ## 三、与代码的映射点
 
@@ -83,6 +85,7 @@
 | 归类纯函数（origin / sig） | `packages/ac-alerts/src/classify.ts`（文案分类单源 `packages/ac-error-core/src/index.ts` `classifyLlmErrorText` + `transientNetworkCodeOfText`） |
 | 分级 / 阈值 / 出口裁断 | `packages/ac-alerts/src/policy.ts` |
 | 去重 / 聚合 / 阈值 / 安静窗 / reopen / 折叠 | `packages/ac-alerts/src/backoff.ts` |
+| 统计投影（totals / open / 24h / 7d / daily 日报桶） | `packages/ac-alerts/src/stats.ts`（派生文件 `meta/alerts-stats.json`，service.writeStatsFile） |
 | settings.alerts 解析与缺省 | `packages/ac-alerts/src/config.ts`；面板声明 `packages/ac-alerts/src/global-config.ts`（节「内部告警」） |
 | 枢轴服务（源订阅 / 阈值 / 四出口 / 记账 / 摘要信 / 安静窗扫描 / 降级 / 热更） | `packages/ac-alerts/src/service.ts`（入向通道消费面 = use-time 软取 `ctx.inbound`，结构子集 InboundLike） |
 | resolve_alert 贡献行 | `packages/ac-alerts/src/face.ts` |
@@ -91,8 +94,10 @@
 | system 入站口 / 判定提示 | `packages/ac-inbound-row/src/system-adapter.ts`；`service.ts` deliverSystem / systemChannelReady / receptionText 系统分支（judge-digest 静默闭卷指引）；`config.ts` allowFrom 缺省 |
 | 前端帧目录项 | `packages/ac-wire-format/src/bridge-events.ts` alert/raised |
 | 状态聚合读面 | `packages/ac-shell-rows/src/system-status.ts` alertsOpen（by_severity / by_origin / recent_24h） |
+| 旁路源 timer-health | `apps/host/timer-health-check.ts`（onIssue / onHealthy 回调）+ `apps/host/boot.ts`（`ctx.get('alerts')` 接线）+ `packages/ac-alerts/src/classify.ts` signalOfTimerHealth |
+| 告警只读 RPC / 面板 | `packages/ac-host-webui/src/monitor-face.ts` `alertsStatsOf` / `monitor/alerts`；`packages/ac-client-ui-monitor/client/{monitorApi.ts,MonitorView.vue}`「内部告警」小节 |
 | 装配 | `apps/catalog/profile/host.yml` 行 alerts / alerts-face；`packages/ac-host-rows/src/index.ts` HOST_ROW_FACTORIES + rowOptionsFor（dataRoot） |
 
-验证：`packages/ac-alerts/tests`（归类 / 账本聚合·阈值·安静窗·reopen / 配置 / 服务全链 / 贡献行）；`packages/ac-error-core/tests`（transientNetworkCodeOfText）；`packages/ac-inbound-row/tests/system-channel.test.ts`；`packages/ac-shell-rows/tests/system-status.test.ts`；`packages/ac-error-core`；`apps/host/tests/e2e-host-alerts.test.ts`（真宿主 boot：行集派生、upstream 瞬时 silent / account operator 落 outbox、监护事件入站链、无 system 通道退化、关闭即静默）。
+验证：`packages/ac-alerts/tests`（归类 / 账本聚合·阈值·安静窗·reopen / 统计投影 / 服务全链含 timer-health 旁路源与统计写盘 / 贡献行）；`packages/ac-error-core/tests`（transientNetworkCodeOfText）；`packages/ac-inbound-row/tests/system-channel.test.ts`；`packages/ac-shell-rows/tests/system-status.test.ts`；`packages/ac-host-webui/tests/monitor-face.test.ts`（monitor/alerts 只读 RPC）；`packages/ac-client-ui-monitor/tests`（告警词表与 monitor/alerts 数据面）；`apps/host/tests/e2e-host-alerts.test.ts`（真宿主 boot：行集派生、upstream 瞬时 silent / account operator 落 outbox、监护事件入站链、无 system 通道退化、关闭即静默）。
 
 运营者接入：`inbound.channels` 加一条 `{ "id": "alerts", "adapter": "system" }`（可配 `egress: { channel, openid }` 转送到 IM、`route.allowedTargets` 限制可分派目标）；未配置 = 非 silent 出口退化为 silent。

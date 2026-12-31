@@ -54,6 +54,10 @@ export interface TimerHealthOptions {
   hours?: number;
   /** 子进程超时（缺省 30s：内部要查 Windows 事件日志） */
   timeoutMs?: number;
+  /** 发现断档时回调（cr-2228：把断档并入告警账——同一套 origin/severity/policy，缺省只写系统事件） */
+  onIssue?: (issue: { issues: number; keys: string[]; windowHours: number }) => void;
+  /** 自检通过时回调（健康复位开卷的 timer-health 卷） */
+  onHealthy?: () => void;
 }
 
 /**
@@ -99,6 +103,7 @@ export function runTimerHealthCheck(
       }
       if (!report.needsAttention) {
         log('I', 'timer-health', '自检通过（' + report.entries + ' 个定时条目，窗口 ' + report.windowHours + 'h）');
+        try { options.onHealthy?.(); } catch { /* 回调是尽力面：不阻断自检 */ }
         return;
       }
       // 告警：日志 + 全局系统事件（每个 Agent 下次 run 都能看到）
@@ -116,6 +121,11 @@ export function runTimerHealthCheck(
         });
       } catch (e: unknown) {
         log('W', 'timer-health', '系统事件写入失败：' + String(e));
+      }
+      try {
+        options.onIssue?.({ issues: report.issues, keys, windowHours: report.windowHours });
+      } catch (e: unknown) {
+        log('W', 'timer-health', '告警账并入失败：' + String(e));
       }
     },
   );

@@ -4,8 +4,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   STATUS_LABEL, STATUS_BADGE_CLASS, KIND_LABEL,
-  canRestartItem, fetchMonitorSnapshot, fmtAge, fmtCpu, fmtDetailValue, fmtMemory, fmtTime, fmtUptime,
-  restartMonitorTarget, totalMemoryMb,
+  ALERT_SEVERITY_LABEL, ALERT_SEVERITY_BADGE_CLASS, ALERT_ORIGIN_LABEL, ALERT_KIND_LABEL, ALERT_EXIT_LABEL,
+  canRestartItem, fetchMonitorAlerts, fetchMonitorSnapshot, fmtAge, fmtCounts, fmtCpu, fmtDetailValue, fmtMemory,
+  fmtTime, fmtUptime, restartMonitorTarget, topCounts, totalMemoryMb,
   type MonitorItem,
 } from '../client/monitorApi.ts';
 
@@ -86,5 +87,30 @@ describe('monitorApi 格式化', () => {
     const res = await restartMonitorTarget(rpc, 'shell:alpha');
     expect(calls).toEqual([['monitor/restart', { target: 'shell:alpha' }]]);
     expect(res.accepted).toBe(true);
+  });
+
+  it('fetchMonitorAlerts：调用 monitor/alerts（只读统计）', async () => {
+    const calls: string[] = [];
+    const rpc = { call: async <T>(m: string) => { calls.push(m); return { available: true } as T; } };
+    await fetchMonitorAlerts(rpc);
+    expect(calls).toEqual(['monitor/alerts']);
+  });
+
+  it('topCounts / fmtCounts：降序前 N 项 + 中文词表；空 → [] / —', () => {
+    expect(topCounts({ a: 1, b: 3, c: 2 }, 2)).toEqual([{ key: 'b', count: 3 }, { key: 'c', count: 2 }]);
+    expect(topCounts(undefined)).toEqual([]);
+    expect(topCounts({ zero: 0 })).toEqual([]);
+    expect(fmtCounts({ upstream: 3, platform: 1 }, ALERT_ORIGIN_LABEL)).toBe('上游 3 · 平台 1');
+    expect(fmtCounts(undefined)).toBe('—');
+    expect(fmtCounts({ info: 2 }, ALERT_SEVERITY_LABEL)).toBe('仅记账 2');
+    expect(fmtCounts({ 'zai-coding-cn': 2 })).toBe('zai-coding-cn 2');
+  });
+
+  it('告警词表：三档严重度 / 三归属 / 六类 / 四出口', () => {
+    expect(Object.keys(ALERT_SEVERITY_LABEL).sort()).toEqual(['actionable', 'info', 'warn']);
+    expect(Object.keys(ALERT_SEVERITY_BADGE_CLASS).sort()).toEqual(['actionable', 'info', 'warn']);
+    expect(Object.keys(ALERT_ORIGIN_LABEL).sort()).toEqual(['account', 'platform', 'unknown', 'upstream']);
+    expect(Object.keys(ALERT_KIND_LABEL).sort()).toEqual(['auth', 'quota', 'rate-limit', 'run-error', 'shell-crash', 'timer-health']);
+    expect(Object.keys(ALERT_EXIT_LABEL).sort()).toEqual(['escalate', 'judge-digest', 'operator', 'silent']);
   });
 });

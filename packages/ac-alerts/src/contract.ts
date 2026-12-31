@@ -10,8 +10,11 @@
 // ============================================================
 import * as path from 'node:path';
 
-/** 告警类（四源）：额度类三词主体 = provider；后两词主体 = agentId（upstream 的 run-error 主体 = provider） */
-export type AlertKind = 'quota' | 'auth' | 'rate-limit' | 'run-error' | 'shell-crash';
+/**
+ * 告警类（五源）：额度类三词主体 = provider；run-error / shell-crash 主体 = agentId
+ *（upstream 的 run-error 主体 = provider）；timer-health 旁路源主体 = 'timer'。
+ */
+export type AlertKind = 'quota' | 'auth' | 'rate-limit' | 'run-error' | 'shell-crash' | 'timer-health';
 
 /** 归属：upstream 上游/网络/模型服务侧；platform 平台内部；account 账号级（额度 / 凭据） */
 export type AlertOrigin = 'upstream' | 'platform' | 'account';
@@ -169,4 +172,9 @@ export interface ProviderOverride {
 /** 告警账文件（meta/ 数据分层第二层；实例级事实跨 Agent——provider 额度、壳死亡） */
 export function alertsFile(dataRoot: string): string {
   return path.join(path.resolve(dataRoot), 'meta', 'alerts.jsonl');
+}
+
+/** 告警统计投影（只读派生文件，可随时从 alerts.jsonl 重建；单写者仍是宿主） */
+export function alertsStatsFile(dataRoot: string): string {
+  return path.join(path.resolve(dataRoot), 'meta', 'alerts-stats.json');
 }

@@ -10,7 +10,7 @@ import { Context, Service } from '@agentchat/cordis';
 import { ConfigService } from 'ac-config';
 import { AlertsService } from '../src/service.ts';
 import { readAlertsFile } from '../src/backoff.ts';
-import { alertsFile, type AlertRecord, type RunSettledView, type SuperviseEventView } from '../src/contract.ts';
+import { alertsFile, alertsStatsFile, type AlertRecord, type RunSettledView, type SuperviseEventView } from '../src/contract.ts';
 
 const ROOT = path.join('sandbox', 'test-alerts-svc-' + process.pid);
 const T0 = 1_700_000_000_000;
@@ -386,6 +386,62 @@ describe('监护事件源 / 处置 / 折叠 / 热更', () => {
     cfg.set('settings.alerts.enabled', false);
     h.supervise({ type: 'circuit-broken', agentId: 'zz', consecutiveCrashes: 9 });
     expect(h.rows().some((r) => r.subject === 'zz')).toBe(false);
+    await h.dispose();
+  });
+});
+
+describe('旁路源 timer-health 并入告警账（cr-2228）', () => {
+  it('断档 → platform / info / silent 只入账（零判定信）；自检通过 → 健康复位闭卷', async () => {
+    const h = await boot();
+    h.svc.timerHealth({ issues: 2, keys: ['alpha/t1[GAP]', 'beta/t2[SILENT]'], windowHours: 6 });
+    const row = h.rows()[0]!;
+    expect(row).toMatchObject({
+      event: 'raised', kind: 'timer-health', origin: 'platform', sig: 'TIMER_GAP',
+      subject: 'timer', severity: 'info', route: 'silent',
+    });
+    expect(row.agentId).toBeUndefined();
+    expect(row.detail).toContain('2 个条目');
+    expect(row.detail).toContain('alpha/t1[GAP]');
+    expect(h.inbound.letters).toHaveLength(0);
+    expect(h.svc.open()).toMatchObject([{ kind: 'timer-health' }]);
+    clock += 60_000;
+    h.svc.timerHealthHealthy();
+    expect(h.svc.open()).toHaveLength(0);
+    expect(h.rows().at(-1)).toMatchObject({ event: 'resolved', reason: 'healthy' });
+    await h.dispose();
+  });
+
+  it('issues=0 / enabled=false 不入账', async () => {
+    const h0 = await boot();
+    h0.svc.timerHealth({ issues: 0, keys: [], windowHours: 6 });
+    expect(h0.rows()).toHaveLength(0);
+    await h0.dispose();
+    const h1 = await boot({ settings: { alerts: { enabled: false } } });
+    h1.svc.timerHealth({ issues: 1, keys: ['x'], windowHours: 6 });
+    expect(h1.rows()).toHaveLength(0);
+    await h1.dispose();
+  });
+});
+
+describe('统计投影（meta/alerts-stats.json + stats()，cr-2228）', () => {
+  it('记账后刷新派生统计：开卷折叠 / 24h 按 origin·provider / 7 天日报桶', async () => {
+    const h = await boot();
+    h.settled({ finish: 'error', error: 'fetch failed ← ETIMEDOUT:', provider: 'zai-coding-cn', conversationId: 'c1' });
+    h.settled({ finish: 'error', error: 'fetch failed ← ETIMEDOUT:', provider: 'zai-coding-cn', conversationId: 'c2' });
+    h.svc.timerHealth({ issues: 1, keys: ['alpha/t1[GAP]'], windowHours: 6 });
+    const stats = h.svc.stats();
+    expect(stats.totals).toMatchObject({ lines: 3, raised: 2, repeat: 1, resolved: 0 });
+    expect(stats.open.count).toBe(2);
+    expect(stats.open.by_severity).toEqual({ info: 2 });
+    expect(stats.open.by_origin).toEqual({ upstream: 1, platform: 1 });
+    expect(stats.open.items).toHaveLength(2);
+    expect(stats.last_24h.events).toBe(3);
+    expect(stats.last_24h.by_provider['zai-coding-cn']).toBe(2);
+    expect(stats.last_24h.by_sig['ETIMEDOUT']).toBe(2);
+    expect(stats.daily).toHaveLength(7);
+    expect(stats.daily[0]!.events).toBe(3); // 当日桶
+    const file = JSON.parse(fs.readFileSync(alertsStatsFile(ROOT), 'utf-8')) as { open: { count: number } };
+    expect(file.open.count).toBe(2);
     await h.dispose();
   });
 });

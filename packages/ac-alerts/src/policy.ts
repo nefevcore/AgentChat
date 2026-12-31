@@ -91,5 +91,7 @@ export function baseExitOf(record: Pick<AlertRecord, 'kind' | 'sig'>): { exit: A
       : { exit: 'judge-digest', severity: 'warn' };
   }
   if (record.kind === 'rate-limit') return { exit: 'silent', severity: 'info' };
+  // 旁路源 timer-health：平台侧定时面断档，缺省只入账（与持久观测面共用账本与统计）
+  if (record.kind === 'timer-health') return { exit: 'silent', severity: 'info' };
   return { exit: 'judge-digest', severity: 'warn' };
 }

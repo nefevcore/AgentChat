@@ -12,7 +12,7 @@ import type { AlertExit, AlertKind, AlertRules, AlertsConfig, ProviderOverride }
 export const ALERTS_SETTINGS_UNIT = 'alerts';
 
 /** 告警类全集（路由覆盖键集；顺序 = 面板 / 文案序） */
-export const ALERT_KINDS: readonly AlertKind[] = ['quota', 'auth', 'rate-limit', 'run-error', 'shell-crash'];
+export const ALERT_KINDS: readonly AlertKind[] = ['quota', 'auth', 'rate-limit', 'run-error', 'shell-crash', 'timer-health'];
 
 /** 告警类人读词（判定信正文单源） */
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -21,6 +21,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   'rate-limit': '限流',
   'run-error': 'run 异常中止',
   'shell-crash': 'Agent 壳崩溃',
+  'timer-health': '定时面断档',
 };
 
 /** 出口人读词（判定信 / 日志） */

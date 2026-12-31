@@ -15,7 +15,7 @@ import {
 
 /** 面板落点节：内部告警——分级 / 聚合 / 四出口的告警枢轴 */
 export const globalConfigSections: GlobalConfigSection[] = [
-  { id: 'alerts', label: '内部告警', order: 23, description: '系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃）的分级、聚合与路由：upstream 上游瞬时按 provider+错误签名 30min 聚合成一卷，默认只记账（silent），累计到阈值才发一封聚合摘要进判定会话；account / platform 走告知运营者或升级。judge 出口的告警经入向通道（inbound.channels 里 adapter 为 system 的通道）进入判定会话，由判定者分派会话处理。' },
+  { id: 'alerts', label: '内部告警', order: 23, description: '系统内部告警（额度耗尽 / 凭据失效 / 限流 / run 异常中止 / Agent 壳崩溃 / 定时面断档〔timer-health 旁路源〕）的分级、聚合与路由：upstream 上游瞬时按 provider+错误签名 30min 聚合成一卷，默认只记账（silent），累计到阈值才发一封聚合摘要进判定会话；account / platform 走告知运营者或升级；timer-health 只入账（与账号共用账本与统计）。judge 出口的告警经入向通道（inbound.channels 里 adapter 为 system 的通道）进入判定会话，由判定者分派会话处理。统计投影写 meta/alerts-stats.json，WebUI 进程监控页只读展示。' },
 ];
 
 const KIND_LABELS = ALERT_KINDS.join(' / ');
@@ -39,7 +39,7 @@ export const globalConfig: GlobalConfigGroup[] = [
         label: '路由覆盖（按告警类）',
         type: 'json',
         default: DEFAULT_ROUTES,
-        description: 'JSON 对象，按告警类显式覆盖出口（' + KIND_LABELS + ' → "silent" 仅记账 / "judge-digest" 聚合摘要进判定 / "operator" 告知运营者 / "escalate" 升级需人介入；旧值 "judge"→judge-digest、"notify-only"→silent）。缺省为空 = 按 origin/sig 规则裁断：upstream 瞬时默认 silent（阈值 digest 3 次 / escalate 10 次）；account 额度/凭据 → operator；platform 壳崩溃/未知错误 → judge-digest、熔断 → escalate。',
+        description: 'JSON 对象，按告警类显式覆盖出口（' + KIND_LABELS + ' → "silent" 仅记账 / "judge-digest" 聚合摘要进判定 / "operator" 告知运营者 / "escalate" 升级需人介入；旧值 "judge"→judge-digest、"notify-only"→silent）。缺省为空 = 按 origin/sig 规则裁断：upstream 瞬时默认 silent（阈值 digest 3 次 / escalate 10 次）；account 额度/凭据 → operator；platform 壳崩溃/未知错误 → judge-digest、熔断 → escalate；timer-health → silent 只入账。',
       },
       {
         key: 'settings.' + ALERTS_SETTINGS_UNIT + '.rules',
