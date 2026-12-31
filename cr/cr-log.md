@@ -2250,4 +2250,6 @@
 - 【cr-2229 2026-12-31 fix(llm): 智谱端点流式工具调用加 tool_stream 方言（网关默认整段缓冲 tool_calls 参数，大参数生成期零 data 事件撞 180s 无进展超时）+ 400 回退】
 - 【cr-2230 2026-12-31 todo 工具条目键名执行层容错：正文别名 title/description/step/text/subject/task→content、状态别名 done/deleted/canceled/in-progress→四态、字符串条目→content；write 回传 adjusted 供模型自纠（Claude Code 键名修复先例）】
 - 【cr-2231 2026-12-31 fix(session): 会话删除级联补清 meta 域残留（conv-settings 文件 + prefix-snapshots）】
+- 【cr-2232 2026-12-31 feat(session): 会话 GC——按最近活动自动清理超龄独立会话（ac-gc 收集器由宿主 singles 行注册，走删除级联单源；settings.sessionGc 缺省关闭、用户自行打开）】
+- 【cr-2233 2026-12-31 docs(reports): 0.9.0 发版前报告入库——塔机 CI 评估（cr-2210/2211）、QQ 补发分析（cr-2215）、QQ 表情调查（cr-2217）、DeepSeek 日用量（cr-2219）、webui-ia-redesign 设计稿；cr-2202 复验记录补记】
 
