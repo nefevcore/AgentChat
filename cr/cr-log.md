@@ -2266,4 +2266,6 @@
 - 【cr-2245 2026-12-31 fix(ci): inbox-push.sh curl 加 --retry-all-errors——v0.9.0 第二轮 desktop macos 腿第三个 116MB 包 curl 55 Connection reset（--retry 默认不覆盖 send failure）】
 - 【cr-2246 2026-12-31 test(run-code): budget-freeze T5 墙钟/挂起预算 400/500ms → 2000/3000ms——慢 runner 的 worker 启动开销先于冻结吃掉 400ms 墙钟（CI 假红），断言不动】
 - 【cr-2247 2026-12-31 test(browser): 有界面用例加 Linux 无 DISPLAY 跳过（headfulAvailable）——GitHub runner 有 chrome 无显示器，有界面拉起即退 code=1；browserAvailable 只测 headless 探针】
+- 【cr-2248 2027-01-01 fix(ci): ecs-run.mjs 正文交 bash 执行（外层 POSIX sh 落临时文件再 bash）——云助手 RunShellScript 在 ECS 由 sh/dash 执行，set -o pipefail 第二行即 Illegal option（v0.9.0 第三轮 manifest job 实锤，三腿产物已入收件箱只差换入）】
+- 【cr-2249 2027-01-01 test(run-code): lib-runtime 容量闸用例超时 15s → 60s——2 vCPU runner 上 32 条 define+试求值超 15s（CI 假红，cr-2236 同族）】
 

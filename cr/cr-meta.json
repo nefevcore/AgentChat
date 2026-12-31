@@ -7515,6 +7515,26 @@
     "#release"
    ],
    "refs": []
+  },
+  "2248": {
+   "status": "done",
+   "scopes": [
+    "#ci",
+    "#release"
+   ],
+   "refs": [
+    2240
+   ]
+  },
+  "2249": {
+   "status": "done",
+   "scopes": [
+    "#test",
+    "#release"
+   ],
+   "refs": [
+    2236
+   ]
   }
  }
 }
