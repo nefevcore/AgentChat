@@ -194,14 +194,16 @@ describe('ac-run-code：预算冻结（durable-interaction 挂起期不计预算
     expect(rec?.state).toBe('closed');
   });
 
-  it('T5 墙钟冻结：挂起等待 500ms > 墙钟 400ms，看门狗暂停不杀；应答后按剩余续跑', { timeout: 15000 }, async () => {
-    const { ctx } = await boot(400);
+  // 预算取 2s/3s（cr-2246）：慢 runner（CI 2 vCPU）上 worker 启动 + 首个工具调用的开销可达
+  // 数百毫秒，400ms 墙钟会在 hang 开启冻结前就被看门狗吃掉；「挂起 > 墙钟」不变式不变
+  it('T5 墙钟冻结：挂起等待 3000ms > 墙钟 2000ms，看门狗暂停不杀；应答后按剩余续跑', { timeout: 15000 }, async () => {
+    const { ctx } = await boot(2000);
     const pending = run(ctx, ''
       + 'const r = await tools.hang({});' + '\n'
       + 'return { ok: r.ok };',
     );
     const open = await hangOpened(ctx);
-    await sleep(500); // 无冻结时：500ms > 400ms → 看门狗杀
+    await sleep(3000); // 无冻结时：3000ms > 2000ms → 看门狗杀
     ctx.durableInteraction.reply(open.id, { approved: true });
     const r = await pending;
     expect(r.ok).toBe(true); // 冻结期看门狗暂停——未杀
