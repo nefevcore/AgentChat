@@ -14,7 +14,7 @@ import * as browserRow from '../src/index.ts';
 import * as toolsRow from 'ac-tools';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
-import { profileHomes, probeBrowser, waitUntil } from './support/shell-harness.ts';
+import { headfulAvailable, profileHomes, probeBrowser, waitUntil } from './support/shell-harness.ts';
 
 const tmps: string[] = [];
 const booted: Array<{ fibers: Fiber[]; home: string }> = [];
@@ -279,7 +279,7 @@ describe.skipIf(!browserAvailable)('browser 感知-动作环', () => {
 
   // 有界面窗口（login 交接形态）——页面跟随窗口尺寸；window.open 弹窗跟随为活动页且
   // opener 不冻结；resize 显式尺寸仍可仿真、不带参数回到跟随窗口
-  it('有界面：视口跟随窗口 / window.open 弹窗跟随且 opener 不冻 / resize 缺省回跟随', async () => {
+  it.skipIf(!headfulAvailable)('有界面：视口跟随窗口 / window.open 弹窗跟随且 opener 不冻 / resize 缺省回跟随', async () => {
     const { root, page1 } = site();
     const ctx = await bootShellLike(root, { headful: true });
     await ctx.browser.run('open', { url: page1 });

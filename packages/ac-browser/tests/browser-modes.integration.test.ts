@@ -20,7 +20,7 @@ import * as agentsRow from 'ac-agents';
 import * as toolsRow from 'ac-tools';
 import * as llmRow from 'ac-llm';
 import * as loopRow from 'ac-agent-loop';
-import { profileHomes, probeBrowser, sleep, waitUntil } from './support/shell-harness.ts';
+import { headfulAvailable, profileHomes, probeBrowser, sleep, waitUntil } from './support/shell-harness.ts';
 
 const tmps: string[] = [];
 const booted: Array<{ fibers: Fiber[] }> = [];
@@ -139,7 +139,7 @@ describe.skipIf(!browserAvailable)('browser 连接模式', () => {
     await closeAndWait(ctx);
   }, 90_000);
 
-  it('settings.browser.headless=false → 有界面拉起（调试）；目录照常持久', async () => {
+  it.skipIf(!headfulAvailable)('settings.browser.headless=false → 有界面拉起（调试）；目录照常持久', async () => {
     const root = tmpRoot();
     const ctx = await bootShellLike(root, { agentId: 'carol' }, true);
     ctx.agents.register({ id: 'carol', model: 'm', settings: { browser: { headless: false } } });
@@ -153,7 +153,7 @@ describe.skipIf(!browserAvailable)('browser 连接模式', () => {
   // login → background 全流程——login 有界面重拉 + 交接态挂起回收；
   // background 落盘确认 + 无界面重拉 + 恢复页面；登录态目录全程不变。
   // 动作前即 arm exclusive：open / 恢复页在途不被空闲回收（idleTimeoutMs=200）撕断
-  it('login / background：有界面开窗 → 交接态不回收 → 回后台恢复页面', async () => {
+  it.skipIf(!headfulAvailable)('login / background：有界面开窗 → 交接态不回收 → 回后台恢复页面', async () => {
     const root = tmpRoot();
     const page = path.join(root, 'site.html');
     fs.writeFileSync(page, '<!doctype html><html><head><title>site</title></head><body><h1>Site</h1></body></html>');
@@ -196,7 +196,7 @@ describe.skipIf(!browserAvailable)('browser 连接模式', () => {
   // 起始页接管——launch 拉起的浏览器自带 about:blank 起始页，boot 末接管为预备页，
   // 首个会话页消费它而非再 createTarget：open 后 page target 只有会话页；
   // login 重拉的新一代同样（有界面窗口不多一个空白页签）
-  it('起始页接管：open 与 login 重拉后 page target 都只有会话页', async () => {
+  it.skipIf(!headfulAvailable)('起始页接管：open 与 login 重拉后 page target 都只有会话页', async () => {
     const root = tmpRoot();
     const page = path.join(root, 'site.html');
     fs.writeFileSync(page, '<!doctype html><html><head><title>site</title></head><body><h1>Site</h1></body></html>');

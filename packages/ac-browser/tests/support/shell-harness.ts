@@ -11,6 +11,15 @@ import { CdpClient, browserPidOf, closeBrowserSettled, launchBrowser, removeProf
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * 有界面（headful）用例可用性（cr-2247）：Linux 无显示器时 Chrome 有界面拉起即退
+ * （code=1）——GitHub runner 正是「有 /usr/bin/google-chrome、无 DISPLAY」的形态，
+ * probeBrowser 的 headless 探针在那里照样通过，只有有界面用例会炸。win32 / darwin
+ * 桌面恒有显示服务，不设门。
+ */
+export const headfulAvailable: boolean =
+  process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+
 /** 数据根下现存的 profile 专属目录名（p-<pid>-<序号>） */
 export function profileHomes(dataRoot: string): string[] {
   try {
