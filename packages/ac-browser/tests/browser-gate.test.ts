@@ -70,7 +70,7 @@ describe('browser 分层门禁（直读：max(Agent 档位, 会话覆盖)）', (
     const allowed = await exec(ctx, 'a1', 'user~helper', 'click');
     expect(allowed.ok).toBe(false);
     expect(String((allowed as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
-  });
+  }, 90_000); // 过门后下游真启浏览器：并发下启动可超 15s 缺省（cr-2235，与下条同口径）
 
   it('resize 归 observe 层：observe 档不拦——有浏览器则真执行、无则启动失败文案，皆非门禁文案', async () => {
     const ctx = await boot();
@@ -86,7 +86,7 @@ describe('browser 分层门禁（直读：max(Agent 档位, 会话覆盖)）', (
     const r = await exec(ctx, 'a2', 'user~helper', 'click');
     expect(r.ok).toBe(false);
     expect(String((r as { error?: unknown }).error)).not.toMatch(/层级|禁用/);
-  });
+  }, 90_000); // 同上：过门后真启浏览器（cr-2235）
 
   it('settings.browser 布尔开关不授予档位：manipulate=true 仍被拒；拒绝文案指引去 Agent 设置', async () => {
     const ctx = await boot();
