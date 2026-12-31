@@ -119,7 +119,19 @@ async function main() {
   if (!body.trim()) throw new Error('脚本为空（stdin 或 --file）');
   // --env → export 行（单引号包裹，内嵌单引号用 '\'' 转义）
   const shq = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
-  const script = args.env.map(([k, v]) => `export ${k}=${shq(v)}\n`).join('') + body;
+  // 云助手在 Linux 上以 /bin/sh（Ubuntu 即 dash）执行 RunShellScript，正文的 bash 语义（set -o pipefail /
+  // 数组 / [[ ]]）在第二行就炸（cr-2248：v0.9.0 第三轮 manifest job「set: Illegal option -o pipefail」，三腿产物
+  // 已入收件箱只差换入）。故外层只用 POSIX sh 子集：export 行 + 引用定界 heredoc 把正文落临时文件再交 bash；
+  // 退出码透传、临时文件清理。--env 的 export 留在外层，bash 子进程继承。
+  const DELIM = '__AC_ECS_RUN_BASH__';
+  if (new RegExp(`^${DELIM}$`, 'm').test(body)) throw new Error(`脚本正文不得含定界行 ${DELIM}`);
+  const script =
+    args.env.map(([k, v]) => `export ${k}=${shq(v)}\n`).join('') +
+    `__ac_script=$(mktemp /tmp/agentchat-ci-XXXXXX.sh) || exit 1\n` +
+    `cat > "$__ac_script" <<'${DELIM}'\n` +
+    `#!/usr/bin/env bash\n${body}${body.endsWith('\n') ? '' : '\n'}` +
+    `${DELIM}\n` +
+    `bash "$__ac_script"; __ac_rc=$?; rm -f "$__ac_script"; exit $__ac_rc\n`;
   if (Buffer.byteLength(script, 'utf8') > MAX_SCRIPT_BYTES) throw new Error(`脚本超过 ${MAX_SCRIPT_BYTES} 字节（RunCommand 上限）`);
 
   // Name 同地域内须唯一——拼时间戳；字符集限 [A-Za-z0-9_-]
