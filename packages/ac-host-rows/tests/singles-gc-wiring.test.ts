@@ -45,7 +45,7 @@ describe('会话 GC 收集器装配（scoped inject 可选依赖）', () => {
     const singles = ctx.plugin(makeSinglesHostRow({ dataRoot: ROOT }) as unknown as Plugin);
     await singles;
     fibers.push(singles, web);
-    return { ctx, web: ctx.get('webServer') as StubWebServer };
+    return { ctx, web: ctx.get('webServer') as unknown as StubWebServer };
   }
 
   it('gc 行后到：singles 行先激活（RPC 在册），gc 服务出现即补挂 sessions 收集器；摘除即撤', async () => {
@@ -75,7 +75,7 @@ describe('会话 GC 收集器装配（scoped inject 可选依赖）', () => {
     await offWeb;
     const offSingles = off.plugin(makeSinglesHostRow({ dataRoot: ROOT }) as unknown as Plugin);
     await offSingles;
-    expect((off.get('webServer') as StubWebServer).handlers.has('singles/list')).toBe(true);
+    expect((off.get('webServer') as unknown as StubWebServer).handlers.has('singles/list')).toBe(true);
     await offSingles.dispose();
     await offWeb.dispose();
   });

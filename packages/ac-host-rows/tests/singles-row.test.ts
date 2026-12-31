@@ -1062,8 +1062,8 @@ describe('会话 GC（ac-gc 收集器——cr-2232）', () => {
     expect(fs.existsSync(snapDir)).toBe(false); // 文件快照同清
     expect(fs.existsSync(sessionDir(sidOf('g-new')))).toBe(true);
     // removed 广播逐会话一帧（前端清单增量下线）
-    const removed = h.frames.filter((f) => f.type === 'singles/updated' && f.args?.[1] === 'removed');
-    expect(removed.map((f) => (f.args![0] as { id: string }).id).sort()).toEqual([old, archOld, emptyOld].sort());
+    const removed = h.frames.filter((f) => f.type === 'singles/updated' && (f.args as unknown[] | undefined)?.[1] === 'removed');
+    expect(removed.map((f) => ((f.args as unknown[])[0] as { id: string }).id).sort()).toEqual([old, archOld, emptyOld].sort());
     // 注册表摘条落盘：list 不再列出，新 boot 不复活
     expect(registryIds()).toEqual([sidOf('g-new')]);
     const list = await boot(false).handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
