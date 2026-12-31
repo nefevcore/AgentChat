@@ -2246,4 +2246,6 @@
 - 【cr-2225 2026-12-30 feat(webui): 注入/会话级 context 行落盘后投影 context/journaled 帧携全文，前端按锚原位吸收；注入帧触发的 500ms 重拉退役（重拉回归对账本职）】
 - 【cr-2226 2026-12-30 fix(session): loop run 身份恒非空（空串视同缺席即铸）；ac-ledger 消费点 run 死窗口兜底（cr-2221）按死代码退役】
 - 【cr-2227 2026-12-31 feat(alerts): 系统告警通道分级/聚合/路由改造（方案 B）——origin/sig 分类 + 30min 聚合卷与 occurrences + 安静窗/reopen 同 id + severity 阈值与 provider 覆盖（zai-coding-cn 常态噪声全程 silent）+ 四出口 silent/judge-digest/operator/escalate + 摘要判定信 + 状态迁移日志/统计】
+- 【cr-2228 2026-12-31 告警通道方案 B 第二步：timer-health 旁路源并入告警账 + alerts 统计投影与只读 RPC + WebUI 进程监控页只读告警面板】
+- 【cr-2229 2026-12-31 fix(llm): 智谱端点流式工具调用加 tool_stream 方言（网关默认整段缓冲 tool_calls 参数，大参数生成期零 data 事件撞 180s 无进展超时）+ 400 回退】
 
