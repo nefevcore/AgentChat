@@ -4,10 +4,11 @@
 # 产物：Windows nsis 安装包（AgentChat-Setup-x.y.z.exe）+ Linux AppImage
 #       + macOS dmg/zip（arm64 + x64 双架构，未签名——Gatekeeper 首启需右键打开）。
 #       分发（remote-client-relay-plan §4.6）：自托管下载服务器是唯一正本——
-#       三腿产物 scp 到 /var/www/agentchat/staging/<ver>/，manifest job 校验
-#       文件数齐全后原子换入 /var/www/agentchat/downloads/<ver>/，服务器侧
-#       gen-manifest 重算 manifest.json，并上传 GitHub Releases 作信任锚
-#       （secrets：SERVER_HOST/SERVER_USER/SSH_PRIVATE_KEY）。未配 secrets
+#       三腿产物经 nginx 收件箱投递（/ci-upload/ → inbox/d-<ver>__*），manifest job
+#       在服务器侧按 CI 侧 sha256 基准逐文件校验后原子换入 /var/www/agentchat/downloads/<ver>/，
+#       服务器侧 gen-manifest 重算 manifest.json，并上传 GitHub Releases 作信任锚。
+#       部署通道（cr-2240）：文件走收件箱、脚本走云助手 RunCommand——不 sshd 登录（云安全中心
+#       「非常用地登录」告警归零），GitHub 不持 root 私钥；secrets 见各步 env。未配 secrets
 #       时优雅降级：跳过上传，安装包留在 Actions artifact。
 #
 # 依赖顺序：pnpm build:frontend（apps/ui dist）→ pnpm build:bundle 产出 dist/
@@ -89,17 +90,16 @@ jobs:
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
+          CI_INBOX_URL: ${{ secrets.CI_INBOX_URL }}
+          CI_INBOX_USER: ${{ secrets.CI_INBOX_USER }}
+          CI_INBOX_PASS: ${{ secrets.CI_INBOX_PASS }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then exit 0; fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "mkdir -p /var/www/agentchat/ci-logs/$GITHUB_RUN_ID"
-          scp -i ~/.ssh/deploy_key desktop/eb-build.log "${SERVER_USER:-deploy}@$SERVER_HOST:/var/www/agentchat/ci-logs/$GITHUB_RUN_ID/${{ matrix.os }}.log" || true
+          if [ -z "${ALIBABA_CLOUD_ACCESS_KEY_ID:-}" ] || [ -z "${CI_INBOX_PASS:-}" ]; then exit 0; fi
+          bash scripts/ci/ci-logs-push.sh "${{ matrix.os }}" desktop/eb-build.log || true
           echo "日志已转存：http://$SERVER_HOST/ci-logs/$GITHUB_RUN_ID/${{ matrix.os }}.log"
 
       # ---- 三腿各传各的产物（文件名不冲突）；manifest 重算在收尾 job ----
@@ -127,19 +127,20 @@ jobs:
           path: sha-baseline/SHA256SUMS
           if-no-files-found: error
 
-      # ---- 三腿并行直推 staging ----
-      # staging = /var/www/agentchat/staging/<ver>/（不进 nginx 下载面），manifest job
-      # 校验齐后服务器本地原子换入 downloads——任一时刻下载面目录完整。
-      - name: 上传安装包到 staging（linux/macos 腿）
-        if: matrix.os != 'windows-latest'
+      # ---- 三腿并行投递收件箱（cr-2240：替代按腿 scp 到 staging）----
+      # 收件箱 = /var/www/agentchat/inbox/d-<ver>__<basename>（不进 nginx 下载面；nginx DAV 不建
+      # 多级目录，故平铺、版本拼进文件名）。本腿 sha256 基准以 d-<ver>__<os>.SHA256SUMS 随包投递，
+      # manifest job 在服务器侧逐文件校验后才换入 downloads——HTTP 明文传输的完整性闸前移到
+      # 换入之前（原先是换入后回读比对），任一时刻下载面目录完整。
+      - name: 上传安装包到收件箱
         shell: bash
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          CI_INBOX_URL: ${{ secrets.CI_INBOX_URL }}
+          CI_INBOX_USER: ${{ secrets.CI_INBOX_USER }}
+          CI_INBOX_PASS: ${{ secrets.CI_INBOX_PASS }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+          if [ -z "${CI_INBOX_PASS:-}" ]; then
             echo "::warning::未配置 secrets——跳过上传"
             exit 0
           fi
@@ -148,43 +149,11 @@ jobs:
           else
             VER="$(node -p "require('./desktop/package.json').version")"
           fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "mkdir -p /var/www/agentchat/staging/$VER"
           shopt -s nullglob
-          for f in desktop/release/*.AppImage desktop/release/*.dmg desktop/release/*.zip; do
-            echo "[push] $(basename "$f")"
-            scp -i ~/.ssh/deploy_key "$f" "${SERVER_USER:-deploy}@$SERVER_HOST:/var/www/agentchat/staging/$VER/"
-          done
-      - name: 上传安装包到 staging（windows 腿）
-        if: matrix.os == 'windows-latest'
-        shell: bash
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
-            echo "::warning::未配置 secrets——跳过上传"
-            exit 0
-          fi
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VER="${GITHUB_REF_NAME#v}"
-          else
-            VER="$(node -p "require('./desktop/package.json').version")"
-          fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "mkdir -p /var/www/agentchat/staging/$VER"
-          for f in desktop/release/*.exe; do
-            echo "[push] $(basename "$f")"
-            scp -i ~/.ssh/deploy_key "$f" "${SERVER_USER:-deploy}@$SERVER_HOST:/var/www/agentchat/staging/$VER/"
-          done
+          files=(desktop/release/*.exe desktop/release/*.AppImage desktop/release/*.dmg desktop/release/*.zip)
+          [ ${#files[@]} -ge 1 ] || { echo "::error::desktop/release 无安装包产物"; exit 1; }
+          bash scripts/ci/inbox-push.sh "d-${VER}__" "${files[@]}"
+          bash scripts/ci/inbox-push.sh "d-${VER}__${{ matrix.os }}." sha-baseline/SHA256SUMS
 
 
   # ---- 收尾：三腿产物齐后重算 manifest（消除并发写冲突）----
@@ -204,18 +173,19 @@ jobs:
           pattern: sha-baseline-*
           path: sha-baseline
           merge-multiple: true
-      # ---- staging → downloads 服务器本地换入 ----
-      # 三腿已把产物 scp 到 /var/www/agentchat/staging/<ver>/；此处校验文件数后
-      # 原子换入 downloads（旧目录挪 .old 再替换），任一时刻下载面目录完整。
-      - name: staging 换入 downloads（服务器本地原子换入）
+      # ---- 收件箱 → downloads：服务器本地校验 + 原子换入 ----
+      # 三腿已把产物投到收件箱（inbox/d-<ver>__*）；先按各腿 CI 侧 sha256 基准逐文件校验
+      #（HTTP 明文传输损坏 / 磁盘坏块 / 并发写串包在此拦下——异常包不进下载面），再归位
+      # staging 并原子换入 downloads（旧目录挪 .old 再替换），任一时刻下载面目录完整。
+      - name: 收件箱 sha256 校验 + 换入 downloads（服务器本地原子换入）
         shell: bash
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+          if [ -z "${ALIBABA_CLOUD_ACCESS_KEY_ID:-}" ]; then
             echo "::warning::未配置 secrets——跳过换入"
             exit 0
           fi
@@ -224,16 +194,31 @@ jobs:
           else
             VER="$(node -p "require('./desktop/package.json').version")"
           fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" VER="$VER" bash -s <<'SWAP'
+          node scripts/ci/ecs-run.mjs --timeout 300 --env VER="$VER" <<'SWAP'
           set -euo pipefail
+          P="d-${VER}__"
+          INBOX=/var/www/agentchat/inbox
           STG="/var/www/agentchat/staging/$VER"
           DEST="/var/www/agentchat/downloads/$VER"
-          GOT=$(ls -1 "$STG" 2>/dev/null | wc -l)
+          cd "$INBOX"
+          # 1) 三腿 sha256 基准逐文件校验（基准行「<hash>  <basename>」，文件名前补收件箱前缀）
+          shopt -s nullglob
+          sums=("$P"*.SHA256SUMS)
+          [ "${#sums[@]}" -ge 1 ] || { echo "[swap] 收件箱无 sha256 基准（${P}*.SHA256SUMS）"; exit 1; }
+          for sum in "${sums[@]}"; do
+            leg=${sum#"$P"}; leg=${leg%.SHA256SUMS}
+            sed "s|^\([0-9a-f]\{64\}\)  |\1  $P|" "$sum" | sha256sum -c - || { echo "[swap] $leg 腿 sha256 不一致，拒绝换入"; exit 1; }
+            echo "[swap] $leg 腿 sha256 OK"
+          done
+          # 2) 归位 staging（基准文件不进下载面；gen-manifest.mjs 若已投递则留给重算步）
+          rm -rf "$STG"; mkdir -p "$STG"
+          for f in "$P"*; do
+            n=${f#"$P"}
+            case $n in *.SHA256SUMS) rm -f "$f" ;; gen-manifest.mjs) ;; *) mv "$f" "$STG/$n" ;; esac
+          done
+          GOT=$(ls -1 "$STG" | wc -l)
           [ "$GOT" -ge 5 ] || { echo "[swap] staging 仅 $GOT 个文件（三腿未齐）"; exit 1; }
+          # 3) 原子换入
           rm -rf "$DEST".old
           [ -d "$DEST" ] && mv "$DEST" "$DEST".old || true
           mv "$STG" "$DEST"
@@ -242,10 +227,14 @@ jobs:
           SWAP
       - name: 读回校验（含清单转储诊断）
         shell: bash
+        env:
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
         run: |
           set -euo pipefail
           exec > >(tee verify.log) 2>&1
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+          if [ -z "${ALIBABA_CLOUD_ACCESS_KEY_ID:-}" ]; then
             echo "::warning::未配置 secrets——跳过校验"
             exit 0
           fi
@@ -260,14 +249,10 @@ jobs:
             VER=$(node -p 'require("./desktop/package.json").version')
           fi
           REMOTE_DIR="/var/www/agentchat/downloads/$VER"
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" VER="$VER" bash -s <<'RSUMS'
-          cd "/var/www/agentchat/downloads/$VER" && sha256sum * > /tmp/remote-sums.txt 2>/dev/null || true
+          # 退出码不参与判定（下方逐文件比对），故 || true；ecs-run 状态行走 stderr 仍可见
+          node scripts/ci/ecs-run.mjs --timeout 120 --env VER="$VER" <<'RSUMS' > /tmp/remote-sums.txt || true
+          cd "/var/www/agentchat/downloads/$VER" && sha256sum *
           RSUMS
-          scp -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST:/tmp/remote-sums.txt" /tmp/remote-sums.txt || true
           if [ ! -s /tmp/remote-sums.txt ]; then
             echo "::error::服务器 $REMOTE_DIR 无产物"
             exit 1
@@ -296,23 +281,37 @@ jobs:
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
+          CI_INBOX_URL: ${{ secrets.CI_INBOX_URL }}
+          CI_INBOX_USER: ${{ secrets.CI_INBOX_USER }}
+          CI_INBOX_PASS: ${{ secrets.CI_INBOX_PASS }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+          if [ -z "${ALIBABA_CLOUD_ACCESS_KEY_ID:-}" ] || [ -z "${CI_INBOX_PASS:-}" ]; then
             echo "::warning::未配置 secrets——跳过"
             exit 0
           fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          # gen-manifest 顺带同步最新脚本（--keep 3：保留最近 3 版，更旧版本目录清理——
-          # 小磁盘防膨胀；每版约 600MB，3 版 ≈ 1.8GB 上限）
-          scp -i ~/.ssh/deploy_key packages/ac-relay-server/scripts/gen-manifest.mjs "${SERVER_USER:-deploy}@$SERVER_HOST:/opt/agentchat-relay/gen-manifest.mjs"
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "node /opt/agentchat-relay/gen-manifest.mjs /var/www/agentchat/downloads --keep 3"
-          echo "manifest 已重算（三腿产物齐全，旧版本已按 --keep 3 退役）"      # ---- 信任锚上传：manifest.json 同步上传 GitHub
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(node -p "require('./desktop/package.json').version")"
+          fi
+          # gen-manifest 顺带同步最新脚本（经收件箱投递，服务器侧与线上比对后安装；--keep 3：
+          # 保留最近 3 版，更旧版本目录清理——小磁盘防膨胀；每版约 600MB，3 版 ≈ 1.8GB 上限）
+          bash scripts/ci/inbox-push.sh "d-${VER}__" packages/ac-relay-server/scripts/gen-manifest.mjs
+          node scripts/ci/ecs-run.mjs --timeout 300 --env VER="$VER" <<'GM'
+          set -euo pipefail
+          SRC="/var/www/agentchat/inbox/d-${VER}__gen-manifest.mjs"
+          if ! cmp -s "$SRC" /opt/agentchat-relay/gen-manifest.mjs; then
+            cp -p /opt/agentchat-relay/gen-manifest.mjs /opt/agentchat-relay/gen-manifest.mjs.bak-prev 2>/dev/null || true
+            install -m 644 "$SRC" /opt/agentchat-relay/gen-manifest.mjs
+          fi
+          rm -f "$SRC"
+          node /opt/agentchat-relay/gen-manifest.mjs /var/www/agentchat/downloads --keep 3
+          GM
+          echo "manifest 已重算（三腿产物齐全，旧版本已按 --keep 3 退役）"
       # Releases 本 tag release——下载面与锚分属独立信道（GitHub HTTPS + 签发
       # CA vs 自托管 HTTP），壳层更新检查双源比对，单侧被篡改即拒绝更新。
       # 仅 tag 推送发布（workflow_dispatch 无 release 语义，跳过）。
@@ -322,19 +321,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
-            echo "::warning::未配置 secrets——跳过信任锚上传"
+          if [ -z "${SERVER_HOST:-}" ]; then
+            echo "::warning::未配置 SERVER_HOST——跳过信任锚上传"
             exit 0
           fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          scp -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST:/var/www/agentchat/downloads/manifest.json" manifest.json
+          # 下载面直出的那份（nginx 对 /manifest.json 设 no-cache）——客户端看到的正是它
+          curl -fsSL "http://$SERVER_HOST/downloads/manifest.json" -o manifest.json
           # tag 可能是轻量 ref（无 release 对象）——upload 前确保 release 存在
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
           gh release upload "$GITHUB_REF_NAME" manifest.json --clobber

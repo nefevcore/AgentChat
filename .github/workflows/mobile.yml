@@ -75,50 +75,70 @@ jobs:
             apk-sha256.txt
           if-no-files-found: ignore
 
-      # ---- 上传 staging + 换入 + manifest 重算（desktop.yml 同构三步）----
-      - name: 上传 APK 到 staging
+      # ---- 部署通道（cr-2240）：产物 / 日志经 nginx 收件箱投递（scripts/ci/inbox-push.sh），脚本经
+      # 云助手 RunCommand 在服务器本地执行（scripts/ci/ecs-run.mjs）——不 sshd 登录（云安全中心
+      # 「非常用地登录」告警归零），GitHub 不持 root 私钥：只需 RunCommand 权限的 RAM AK +
+      # 收件箱密码。----
+      # 收件箱平铺：文件名 = m-<ver>__<basename>；sha256 校验前移到换入之前（HTTP 明文传输的完整性闸：
+      # CI 侧算、服务器侧验，不一致即拒绝换入）。desktop.yml 同构。
+      - name: 上传 APK 到收件箱
         shell: bash
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
+          CI_INBOX_URL: ${{ secrets.CI_INBOX_URL }}
+          CI_INBOX_USER: ${{ secrets.CI_INBOX_USER }}
+          CI_INBOX_PASS: ${{ secrets.CI_INBOX_PASS }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+          if [ -z "${CI_INBOX_PASS:-}" ]; then
             echo "::warning::未配置 secrets——跳过上传，APK 留在 artifact"
             exit 0
           fi
           VER="$(node -p "require('./mobile/app/package.json').version")"
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "mkdir -p /var/www/agentchat/staging/mobile/$VER"
-          scp -i ~/.ssh/deploy_key "AgentChat-Remote-$VER-universal.apk" "${SERVER_USER:-deploy}@$SERVER_HOST:/var/www/agentchat/staging/mobile/$VER/"
+          bash scripts/ci/inbox-push.sh "m-${VER}__" "AgentChat-Remote-$VER-universal.apk" apk-sha256.txt
 
-      - name: staging 换入 downloads 并重算 mobile manifest
+      - name: 校验 sha256 → 换入 downloads → 重算 mobile manifest（服务器本地）
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
+          CI_INBOX_URL: ${{ secrets.CI_INBOX_URL }}
+          CI_INBOX_USER: ${{ secrets.CI_INBOX_USER }}
+          CI_INBOX_PASS: ${{ secrets.CI_INBOX_PASS }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then exit 0; fi
+          if [ -z "${ALIBABA_CLOUD_ACCESS_KEY_ID:-}" ] || [ -z "${CI_INBOX_PASS:-}" ]; then exit 0; fi
           VER="$(node -p "require('./mobile/app/package.json').version")"
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          scp -i ~/.ssh/deploy_key packages/ac-relay-server/scripts/gen-manifest.mjs "${SERVER_USER:-deploy}@$SERVER_HOST:/opt/agentchat-relay/gen-manifest.mjs"
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" VER="$VER" BASE="http://$SERVER_HOST/downloads/mobile" bash -s <<'SWAP'
+          # gen-manifest 顺带同步最新脚本（随包投递，服务器侧比对后安装）
+          bash scripts/ci/inbox-push.sh "m-${VER}__" packages/ac-relay-server/scripts/gen-manifest.mjs
+          node scripts/ci/ecs-run.mjs --timeout 300 --env VER="$VER" --env BASE="http://$SERVER_HOST/downloads/mobile" <<'SWAP'
           set -euo pipefail
+          P="m-${VER}__"
+          INBOX=/var/www/agentchat/inbox
           STG="/var/www/agentchat/staging/mobile/$VER"
           DEST="/var/www/agentchat/downloads/mobile/$VER"
-          GOT=$(ls -1 "$STG" 2>/dev/null | wc -l)
+          cd "$INBOX"
+          # 1) sha256 校验（apk-sha256.txt：<hash>  <文件名>，文件名前补收件箱前缀）
+          [ -f "${P}apk-sha256.txt" ] || { echo "[swap] 缺 ${P}apk-sha256.txt"; exit 1; }
+          sed "s|^\([0-9a-f]\{64\}\)  |\1  $P|" "${P}apk-sha256.txt" | sha256sum -c - || { echo "[swap] sha256 不一致，拒绝换入"; exit 1; }
+          # 2) gen-manifest 同步（与仓库同源；保留上一版）
+          if ! cmp -s "${P}gen-manifest.mjs" /opt/agentchat-relay/gen-manifest.mjs; then
+            cp -p /opt/agentchat-relay/gen-manifest.mjs /opt/agentchat-relay/gen-manifest.mjs.bak-prev 2>/dev/null || true
+            install -m 644 "${P}gen-manifest.mjs" /opt/agentchat-relay/gen-manifest.mjs
+          fi
+          # 3) 归位 staging → 原子换入
+          rm -rf "$STG"; mkdir -p "$STG"
+          for f in "$P"*; do
+            n=${f#"$P"}
+            case $n in gen-manifest.mjs|apk-sha256.txt) rm -f "$f" ;; *) mv "$f" "$STG/$n" ;; esac
+          done
+          GOT=$(ls -1 "$STG" | wc -l)
           [ "$GOT" -ge 1 ] || { echo "[swap] staging 空（$GOT）"; exit 1; }
-          rm -rf "$DEST"
-          mv "$STG" "$DEST"
+          rm -rf "$DEST"; mv "$STG" "$DEST"
           echo "[swap] mobile/$VER 换入完成"
           node /opt/agentchat-relay/gen-manifest.mjs /var/www/agentchat/downloads/mobile --product mobile --keep 3 --base-url "$BASE"
           SWAP

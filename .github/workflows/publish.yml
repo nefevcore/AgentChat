@@ -98,19 +98,22 @@ jobs:
           name: npm-publish-diagnostic
           path: npm-publish.log
           if-no-files-found: ignore
+      # ---- 部署通道（cr-2240）：产物 / 日志经 nginx 收件箱投递（scripts/ci/inbox-push.sh），脚本经
+      # 云助手 RunCommand 在服务器本地执行（scripts/ci/ecs-run.mjs）——不 sshd 登录（云安全中心
+      # 「非常用地登录」告警归零），GitHub 不持 root 私钥：只需 RunCommand 权限的 RAM AK +
+      # 收件箱密码。----
       - name: 失败日志转存服务器（匿名可读）
         if: failure()
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          ALIBABA_CLOUD_ECS_INSTANCE_ID: ${{ secrets.ALIBABA_CLOUD_ECS_INSTANCE_ID }}
+          CI_INBOX_URL: ${{ secrets.CI_INBOX_URL }}
+          CI_INBOX_USER: ${{ secrets.CI_INBOX_USER }}
+          CI_INBOX_PASS: ${{ secrets.CI_INBOX_PASS }}
         run: |
           set -euo pipefail
-          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SSH_PRIVATE_KEY:-}" ]; then exit 0; fi
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER:-deploy}@$SERVER_HOST" "mkdir -p /var/www/agentchat/ci-logs/$GITHUB_RUN_ID"
-          scp -i ~/.ssh/deploy_key npm-publish.log "${SERVER_USER:-deploy}@$SERVER_HOST:/var/www/agentchat/ci-logs/$GITHUB_RUN_ID/publish-npm.log" || true
+          if [ -z "${ALIBABA_CLOUD_ACCESS_KEY_ID:-}" ] || [ -z "${CI_INBOX_PASS:-}" ]; then exit 0; fi
+          bash scripts/ci/ci-logs-push.sh publish-npm npm-publish.log || echo "::warning::日志转存失败（不影响主结果）"

@@ -485,6 +485,20 @@ git raw（HTTPS）取 manifest（可信），安装包从服务器取（快）�
    完全跳过签名（handleNullIdentity），未密封 bundle 在 Apple Silicon 原生
    执行被判「已损坏」（x64 走 Rosetta 宽容故不复现）——改 `"-"` ad-hoc 签名，
    降级为常规「未验证开发者」右键打开。公证（Developer ID）仍未做。
+   **2026-12-31 部署通道换代（cr-2240）**：CI 不再 sshd 登录服务器。动因：
+   GitHub 托管 runner 出口在 Azure 网段、每次 run 都是新 IP，云安全中心「非常用地
+   登录」规则（首个公网 IP 登录地记为常用；同 IP 登录满 6 次才自动转常用）下
+   每次部署必发短信告警；GitHub secrets 持 root 私钥面也太大。改为两段式：
+   ① 产物 / 日志经 nginx 收件箱投递（`/ci-upload/` → `/var/www/agentchat/inbox/`，
+   basic auth；`^~` 压过下载面的扩展名正则，`limit_except PUT`，400m 上限；nginx
+   DAV 不建多级目录，故平铺为 `d-<ver>__<basename>` / `m-<ver>__<basename>`，
+   失败日志 `<run_id>.<name>`）；② 脚本经云助手 RunCommand 在服务器本地执行
+   （`scripts/ci/ecs-run.mjs`：零依赖 ACS3-HMAC-SHA256 签名、轮询终态、透传退出码），
+   不产生登录事件。sha256 发布闸同批**前移到换入之前**（HTTP 明文传输的完整性
+   闸：服务器按各腿 CI 侧基准逐文件校验，不一致即拒绝换入），原「换入后回读
+   比对」保留为第二道。secrets：`SERVER_HOST` + 仅 RunCommand 权限、资源限定本
+   实例的 RAM AK + `CI_INBOX_URL/USER/PASS`；`SSH_PRIVATE_KEY` / `SERVER_USER`
+   退役。helpers 住 `scripts/ci/`（`ecs-run.mjs` / `inbox-push.sh` / `ci-logs-push.sh`）。
 
 **选型**（实测依据：Win 安装包 92MB、webui dist 3.9MB、安卓 APK
 预估 ~30MB——全家福 ~150MB/版本）：
