@@ -33,6 +33,8 @@ for f in "$@"; do
   name=$(basename "$f")
   bytes=$(wc -c <"$f" | tr -d ' ')
   echo "[push] $PREFIX$name ($bytes bytes)"
-  curl -fsS --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 1800 \
+  # --retry-all-errors（cr-2245）：--retry 默认只重试超时 / 5xx，不覆盖 55（send failure——
+  # 大包中途 Connection reset，v0.9.0 第二轮 macos 腿实锤）；curl ≥ 7.71，runner 自带 8.x
+  curl -fsS --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 1800 \
     -T "$f" -u "$CI_INBOX_USER:$CI_INBOX_PASS" "$CI_INBOX_URL/$(urlencode "$PREFIX$name")"
 done
