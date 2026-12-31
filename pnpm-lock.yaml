@@ -167,11 +167,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@nefevcore/abap-adt-core': file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
-  '@nefevcore/abap-adt-mock': file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz
-  '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
-
 importers:
 
   .:
@@ -3916,8 +3911,8 @@ importers:
         specifier: workspace:*
         version: link:../vendor/schemastery
       '@nefevcore/abap-adt-core':
-        specifier: file:../../dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
-        version: file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz
+        specifier: ^0.13.0
+        version: 0.13.0
       ac-sandbox-core:
         specifier: workspace:*
         version: link:../ac-sandbox-core
@@ -5831,19 +5826,16 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@nefevcore/abap-adt-core@file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz':
-    resolution: {integrity: sha512-mJb9os4d1FxaVoV77wpy5c80MV6FgIs/oBnsnCM/gLdkmbh9YaIqlf++JI7B22Vf8tzw0jaL8GF09dCVwB+jog==, tarball: file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz}
-    version: 0.13.0
+  '@nefevcore/abap-adt-core@0.13.0':
+    resolution: {integrity: sha512-/i5a1z7DIsbEmJiuxkwdP8qvQKMOpjR7PbovTava/LXu97a5twvglu/PjW1lgZ8FAYsAxM0xesZAH4FGeeef4g==}
     engines: {node: '>=20'}
 
-  '@nefevcore/abap-adt-mock@file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz':
-    resolution: {integrity: sha512-HbxrnZJsVz1GWgcnJ6qrxzZ8PG3KhGWSnhb/vvOf4XFce//6v0+lLUbUueYLEiksdGKf7m6MjzrR5EsEKo7FPQ==, tarball: file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz}
-    version: 0.13.0
+  '@nefevcore/abap-adt-mock@0.13.0':
+    resolution: {integrity: sha512-b6e84HoYlQWWdADbuLLaHSTBORF74wnOfpj85ItnznSTJ8Es76AxOd5ov4TtAzAU+4oFxCIT66uStmPEeVoU2w==}
     engines: {node: '>=20'}
 
-  '@nefevcore/abap-adt-protocol@file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz':
-    resolution: {integrity: sha512-+J2wIkW1aa8SkuA6jgb6+Drm7jBvjUuNtgklsEI03O8crpv59tsLYlBd82sHUUICL/zCFljX3zAfirX82nvsPA==, tarball: file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz}
-    version: 0.13.0
+  '@nefevcore/abap-adt-protocol@0.13.0':
+    resolution: {integrity: sha512-qaG55t8nBKiXHdoqJYriynf43kKZ1apwCZLxs6vvefqYW52RNB2SFmrSu+JXD34DyGNhJJMEoJGrxdd0rrkFkA==}
     engines: {node: '>=20'}
 
   '@noble/hashes@1.4.0':
@@ -9651,21 +9643,21 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@nefevcore/abap-adt-core@file:dist-tarballs/nefevcore-abap-adt-core-0.13.0.tgz':
+  '@nefevcore/abap-adt-core@0.13.0':
     dependencies:
       '@abaplint/core': 2.120.42
       '@deepseek-ai/cosmokit': 1.9.0
       '@deepseek-ai/schemastery': 3.19.0
-      '@nefevcore/abap-adt-mock': file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz
-      '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
+      '@nefevcore/abap-adt-mock': 0.13.0
+      '@nefevcore/abap-adt-protocol': 0.13.0
       open-rfc: 0.2.6
       yaml: 2.9.0
 
-  '@nefevcore/abap-adt-mock@file:dist-tarballs/nefevcore-abap-adt-mock-0.13.0.tgz':
+  '@nefevcore/abap-adt-mock@0.13.0':
     dependencies:
-      '@nefevcore/abap-adt-protocol': file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz
+      '@nefevcore/abap-adt-protocol': 0.13.0
 
-  '@nefevcore/abap-adt-protocol@file:dist-tarballs/nefevcore-abap-adt-protocol-0.13.0.tgz':
+  '@nefevcore/abap-adt-protocol@0.13.0':
     dependencies:
       undici: 7.29.0
 
