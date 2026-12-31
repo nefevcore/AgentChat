@@ -8,14 +8,19 @@ All notable changes to AgentChat are documented in this file.
 
 ## [0.9.0] - 2026-12-31
 
-### 0.9.0 批次摘要（0.8.16 之后，cr-1980..cr-2233）
+### 0.9.0 批次摘要（0.8.16 之后，cr-1980..cr-2238）
 - **移动端远程链路**：R1 版本化 ShellBridge 契约与事件化壳桥（cr-2146）· R2 HTTPS 清单 + 应用内 Range 续传下载 + sha256 校验安装（cr-2147）· R4 通知原生直通（cr-2148）· R8 多宿主注册表 + 原生宿主切换（cr-2154/2157）· R5 ac-wire-mux 分层与 MuxServer 逻辑流（cr-2152/2158）· R6 分片/Range/流式/取消与上传进度（cr-2153/2159）· R7 FollowGuard 不变量与 resync（cr-2151）· R9 原生按宿主状态与前端消费面（cr-2155/2160）· S1 设备审计/30 天不活跃/登录提醒/只读会话模式（cr-2150/2156/2161）· 真机 16KB ELF 对齐修复（cr-2190）与真机验证轮实录（cr-2191）。
 - **移动端「面」**：F1 壳侧按端过滤 wire 行（cr-2195）· F2 面判定单源 + 降级行面感知 + 「更多」面开关（cr-2201）· 任务 dock 展开态返回键（cr-2192）· 窄屏 Agent 列表重进空白页修复（cr-2199）· 窄屏会话列表点「新增」无导航修复（cr-2203）。
 - **用户日程域**：P0/P1 数据面 + 调度门 + 通知攒批 + WebUI 月历/日视图（cr-2142/2144/2165/2166/2167）。
 - **入向/记忆/平台**：QQ 通道图片能力（cr-2145）· 入向通道设置面与判定职位收敛（cr-2168/2169）· 记忆 v3 四型选型 + 问题链 + dream（cr-2172）· 内部告警通道（cr-1984/2015）· 前缀快照/压缩步级出清（cr-2006/2041）· 宿主级连接并发仲裁（cr-2009）。
 - **对话与 WebUI**：会话搜索增强——扩展/清空钮 + 居中弹层全文搜索（cr-2200）· 正文图片点击预览 + 弹层查看器（cr-2171）· 正文裸相对图片重写（cr-2170）· IM 视图 ask 作答透传（cr-2194）· 注入卡/链栏/步骤懒加载修复（cr-2176/2184/2186/2188）· 声明式延迟面（cr-2182/2183）· 系统提示去重与 SDK 投影签名折叠（cr-2180/2181）· fs-tools 图片指引与 ENV_WORKDIR 环境变量路径收敛（cr-2196/2197/2198）· todo 工具条目键名 / 状态别名执行层容错（cr-2230）。
 - **发版前修复批（12-30/31）**：智谱端点流式工具调用 tool_stream 方言（cr-2229）· QQ 终稿补发自动重试 + 入向表情结构化与 WebUI emoji 渲染（cr-2215/2217）· ledger 注入卡链路——零时刻注入行锚定 / 运行态计时锚 / 直播卡按锚保留 / 落盘确证投影 context/journaled（cr-2214/2216/2221/2222/2223/2224/2225/2226）· 告警通道分级 / 聚合 / 路由方案 B 两步（cr-2227/2228）· 会话删除级联补清 meta 残留 + 会话 GC（cr-2231/2232）· 额度面板打磨 + DeepSeek 日消耗面板（cr-2218/2219）。
-- **测试与发版卫生**：boot.test 沙箱数据根按进程隔离 + 宿主锚 env 渗漏防线（cr-2202）· 发版预检卫生批——锁同步 / e2e-bundle 载荷 / 测试时序 / headful 遮挡后台化（cr-2205/2206/2207/2209）· 塔机 Linux 预检机 + 56 个 Linux 专属测试失败根修（cr-2210/2211）· 发版阻塞排查与 adt npm 切换准备（cr-2213）。
+- **测试与发版卫生**：boot.test 沙箱数据根按进程隔离 + 宿主锚 env 渗漏防线（cr-2202）· 发版预检卫生批——锁同步 / e2e-bundle 载荷 / 测试时序 / headful 遮挡后台化（cr-2205/2206/2207/2209）· 塔机 Linux 预检机 + 56 个 Linux 专属测试失败根修（cr-2210/2211）· 发版阻塞排查与 adt npm 切换准备（cr-2213）· 发版口径 B（fix/0.9.1-batch 并入 0.9.0）+ 移动端 m0.2.0 随发 + abap-adt 引擎切 npm 0.13.0（cr-2234/2238）· 预检满载时序假红批 / cr-2232 遗留 typecheck 修正（cr-2235/2236/2237）。
+
+### Changed（ac-sap-adt 引擎改走 npm `@nefevcore/abap-adt-core@^0.13.0`——工具面对齐发布版，cr-2234 / cr-2238）
+- 依赖：pnpm-workspace `overrides` 三条 `file:dist-tarballs/*.tgz` 退役（.gitignore 拦的本地制品让干净检出 / CI `install --frozen-lockfile` 必红——cr-2213 查明的发版阻塞），`ac-sap-adt` core 依赖 → `^0.13.0`，`minimumReleaseAgeExclude` 补三件套；adt 仓 v0.13.0 经 publish.yml OIDC 发布（protocol → mock → core → dsh-plugin）后锁文件重生成。
+- 工具面（引擎发布版 1558148..v0.13.0 两轮整并，数量仍 37 = 33 专用 + 4 fs_ops 门面）：新增 `adt_call` / `adt_keyword_doc`；`adt_dumps` / `adt_gateway_errors` → `adt_log_read`（+trace / sqlm 源）；`adt_transport_diff` → `adt_transports{diff:true}`；`adt_element_info` / `adt_format` → `adt_object_read{part}`；`adt_system_info` +compatibility、`adt_object_types` +classificationTypes / BDEF / RAP 面。保留字表 `BUILTIN_TOOL_NAMES` 按发布版精确对齐（陈旧 3 项退役、新增 3 项补入——reserved-consistency 单向对账）；`apps/catalog/tool-catalog.json` 重生成（93 工具 / 30 事件 / 13 声明）；`ac-sap-adt` 测试改为承载工具在场 + 退役名不再注册。
+- 移动端独立版本线 `mobile/app` 0.1.0 → 0.2.0（m0.2.0，versionCode 派生 2000）随本版发布；HTTPS 信任锚 `downloads/mobile/manifest.json` 待 m0.2.0 出包后部署。
 
 ### Added（会话 GC——按最近活动自动清理超龄用户会话，ac-gc 收集器、缺省关闭，cr-2232）
 - 需求与缺省：会话是第一层真值，清不清历史是用户的决定——`settings.sessionGc.enabled` 缺省 **false**（单测锁），`maxIdleDays` 缺省 90（宽于快照 GC 的 30：会话比快照贵，宁可多留）；已归档会话同样清理（归档 = 软删，用户已表达不要它出现在列表）；不新增 RPC / 面板（dryRun 报告形态 `removed / bytes / kept / scanned` 已就位，预览面板另立 CR）。
