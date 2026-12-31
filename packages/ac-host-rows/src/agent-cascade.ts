@@ -6,8 +6,9 @@
 // （孤儿全靠人工算法追的根源）。本库把「删 agent = 删其全部会话面」收口
 // 为两段：
 //   collectAgentTraces（删树前读）→ 会话键集合 + 名册含该 agent 的群
-//   cleanupAgentTraces（删树后清）→ 对端副本 / meta / 群名册移出与成员流 /
-//                                 快照 / 未读计数
+//   cleanupAgentTraces（删树后清）→ 对端副本 / 群名册移出与成员流 + 会话键的
+//                                 全部账本外副本（清单单源 conversation-cascade：
+//                                 meta / conv-settings / 前缀快照 / 未读 / 快照）
 // 两段分离是语义要求：会话键住在将被删除的树里，树删后无法再枚举。
 //
 // 群面只清被删者自己的成员流（gid~<id>）与其他成员域内的同键副本——
@@ -17,9 +18,10 @@
 // ============================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { conversationDirs, metaSessionsDir, userMetaFile } from 'ac-ledger';
-import { clearUnread, listGroupConfigs, memberStreamKey, writeGroupConfig, type GroupConfig } from 'ac-core-utils';
+import { metaSessionsDir } from 'ac-ledger';
+import { listGroupConfigs, memberStreamKey, writeGroupConfig, type GroupConfig } from 'ac-core-utils';
 import { SnapshotStore } from 'ac-file-snapshots/src/store.ts';
+import { dropConversationSidecars } from './conversation-cascade.ts';
 
 /** 删树前收集到的会话面轨迹 */
 export interface AgentTraces {
@@ -87,20 +89,15 @@ export function cleanupAgentTraces(dataRoot: string, agentId: string, traces: Ag
   const store = new SnapshotStore({ root: path.join(dataRoot, 'file-snapshots') });
   const stats: AgentCascadeStats = { conversations: 0, peerDirs: 0, metaFiles: 0, groups: 0, snapshots: 0 };
   const touched: GroupConfig[] = [];
-  // ① 会话面：各 agent 域残留目录（含 journal-only）+ 元数据 + 快照 + 未读计数
+  // ① 会话面：各 agent 域残留目录（含 journal-only）+ 会话键的全部账本外副本
+  //    （meta 登记 / conv-settings / 前缀快照 / 未读 / 快照）——清单单源
+  //    conversation-cascade（cr-2231：手抄清单漏 conv-settings 与前缀快照）
   for (const cid of traces.conversations) {
     stats.conversations += 1;
-    for (const dir of conversationDirs(dataRoot, cid, { includeJournalOnly: true })) {
-      fs.rmSync(dir, { recursive: true, force: true });
-      stats.peerDirs += 1;
-    }
-    const metaFile = userMetaFile(dataRoot, cid);
-    if (fs.existsSync(metaFile)) {
-      fs.rmSync(metaFile, { force: true });
-      stats.metaFiles += 1;
-    }
-    stats.snapshots += store.dropConversation(cid);
-    clearUnread(dataRoot, cid);
+    const dropped = dropConversationSidecars(dataRoot, cid, store, { ledgerDirs: true });
+    stats.peerDirs += dropped.dirs;
+    if (dropped.metaFile) stats.metaFiles += 1;
+    stats.snapshots += dropped.snapshots;
   }
   // ② 群面：名册移出 + 被删者成员流快照（成员流目录 gid~<id> 只住本 agent 域，
   //    随删树已清；快照在 file-snapshots 全局目录，须显式清）

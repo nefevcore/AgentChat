@@ -28,11 +28,12 @@ import { issueRequestId, makeEnvelope } from 'ac-envelope-core';
 import { assembleUserImView, normalizeAttachments, readLedger, LedgerWriter, sessionDir, type LedgerAttachment, type LedgerRow } from 'ac-ledger';
 import { readAgentConfig } from 'ac-agents-core';
 import { SnapshotStore } from 'ac-file-snapshots/src/store.ts';
+import { dropConversationSidecars } from './conversation-cascade.ts';
 import type { PostOffice } from 'ac-post-office';
 // 群配置纯读面（ac-core-utils：壳侧 group 垫片共用读词汇——垫片 import
 // 本包即壳→宿主反向依赖；本行单源消费，写面仍在下方）
 import {
-  assertGid, clearUnread, listGroupConfigs, memberStreamKey, readGroupConfig, writeGroupConfig,
+  assertGid, listGroupConfigs, memberStreamKey, readGroupConfig, writeGroupConfig,
   type GroupConfig,
 } from 'ac-core-utils';
 
@@ -209,20 +210,19 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
         const gid = reqStr(obj(params), 'groupId');
         const group = readGroupConfig(dataRoot, gid);
         if (group === null) return { deleted: false };
-        // 成员流内容（agent 域账本目录）一并清 + user 域群账本（IM 读源）
+        // 成员流内容（agent 域账本目录）一并清 + user 域群账本（IM 读源）；
+        // 成员流键的会话面副本（快照等）经会话键清单单源 conversation-cascade
         for (const m of group.members) {
           fs.rmSync(path.join(dataRoot, 'agents', m, 'sessions', memberStreamKey(gid, m)), { recursive: true, force: true });
+          dropConversationSidecars(dataRoot, memberStreamKey(gid, m), snapshots);
         }
         fs.rmSync(path.join(dataRoot, 'agents', 'user', 'sessions', gid), { recursive: true, force: true });
         fs.rmSync(groupDir(dataRoot, gid), { recursive: true, force: true });
         // 兼容窗旧位置残留一并摘除（防旧 group.json 复活已删群）
         fs.rmSync(path.join(dataRoot, 'groups', gid), { recursive: true, force: true });
-        // 未读计数连带清：群已解散，gid 轴滞留计数 = 僵尸徽章
-        clearUnread(dataRoot, gid);
-        // 成员流快照连带清：壳内事件订阅跨进程不可达，
-        // 同进程直清本体 + 各成员流键。
-        snapshots.dropConversation(gid);
-        for (const m of group.members) snapshots.dropConversation(memberStreamKey(gid, m));
+        // 群键的会话面副本：conv-settings（cr-2231 前不碰）/ 未读（群已解散，gid 轴
+        // 滞留计数 = 僵尸徽章）/ 文件快照（壳内事件订阅跨进程不可达，同进程直清）
+        dropConversationSidecars(dataRoot, gid, snapshots);
         emit('group/deleted', gid, group);
         return { deleted: true };
       });
@@ -257,8 +257,8 @@ export function makeGroupsHostRow(options: GroupsHostRowOptions): Plugin {
         // 该成员的流内容一并清（registry 内存态由群行 boot/变更重放维护——
         // 名册权威归 setRoster 注入，无注销面）
         fs.rmSync(path.join(dataRoot, 'agents', agentId, 'sessions', memberStreamKey(gid, agentId)), { recursive: true, force: true });
-        // 成员流快照连带清（与流内容同生命周期）
-        snapshots.dropConversation(memberStreamKey(gid, agentId));
+        // 成员流键的会话面副本连带清（快照等与流内容同生命周期——清单单源 conversation-cascade）
+        dropConversationSidecars(dataRoot, memberStreamKey(gid, agentId), snapshots);
         emit('group/member-removed', gid, agentId, group);
         return { left: true };
       });

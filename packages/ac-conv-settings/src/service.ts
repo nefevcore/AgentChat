@@ -20,23 +20,11 @@ import * as path from 'node:path';
 import { Service, type Context } from '@agentchat/cordis';
 import { humanReachable } from 'ac-agents';
 import type { ConvSettings } from './contract.ts';
+import { assertConversationId, dropConvSettings, legacyDirOf, settingsDirOf } from './paths.ts';
 
 export interface ConvSettingsRowOptions {
   /** 数据根目录（缺省 AGENTCHAT_DATA_ROOT → './data'；设置目录 = <root>/meta/conv-settings） */
   root?: string;
-}
-
-/** conversationId 词法校验：非空，禁路径分隔/遍历/空白（对桶 `~` 合法） */
-function assertConversationId(conversationId: string): void {
-  if (
-    !conversationId ||
-    conversationId.includes('/') ||
-    conversationId.includes('\\') ||
-    conversationId.includes('..') ||
-    /\s/.test(conversationId)
-  ) {
-    throw new Error(`conversationId "${conversationId}" 非法（非空，禁路径分隔 / .. / 空白）`);
-  }
 }
 
 /**
@@ -112,6 +100,7 @@ const BUILTIN_KEYS: ConvSettingsKeyDef[] = [
 
 
 export class ConvSettingsService extends Service {
+  private readonly root: string;
   private readonly settingsDir: string;
   /** 兼容窗旧目录（<root>/conv-settings——读侧回落，写侧恒新目录） */
   private readonly legacyDir: string;
@@ -120,10 +109,11 @@ export class ConvSettingsService extends Service {
 
   constructor(ctx: Context, options: ConvSettingsRowOptions = {}) {
     super(ctx, 'convSettings');
-    const root = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data');
+    this.root = path.resolve(options.root ?? process.env.AGENTCHAT_DATA_ROOT ?? './data');
     // 数据分层第二层：会话设置是小而珍贵、不可重建的用户域源数据，存 meta/
-    this.settingsDir = path.join(root, 'meta', 'conv-settings');
-    this.legacyDir = path.join(root, 'conv-settings');
+    //（落点词汇单源 paths.ts——删除级联 dropConvSettings 同源）
+    this.settingsDir = settingsDirOf(this.root);
+    this.legacyDir = legacyDirOf(this.root);
     for (const def of BUILTIN_KEYS) this.keys.set(def.key, def);
   }
 
@@ -216,12 +206,10 @@ export class ConvSettingsService extends Service {
       if (typeof value === 'string') next[key] = value;
       else delete next[key]; // null/undefined = 清除
     }
+    // 全空 = 删文件：新旧两位置一并清（只清新位置会让旧文件复活旧值）——
+    // 与会话删除级联同一实现（paths.ts dropConvSettings）
     if (Object.keys(next).length > 0) this.writeSettings(conversationId, next);
-    else {
-      // 全空 = 删文件：新旧两位置一并清（只清新位置会让旧文件复活旧值）
-      fs.rmSync(this.fileOf(conversationId), { force: true });
-      fs.rmSync(this.legacyFileOf(conversationId), { force: true });
-    }
+    else dropConvSettings(this.root, conversationId);
     this.ctx.emit('conv-settings/updated', conversationId, next, Object.keys(next).length > 0 ? 'set' : 'cleared');
     return next as unknown as ConvSettings;
   }

@@ -232,3 +232,21 @@ describe('ac-conv-settings', () => {
     expect(ctx.convSettings.get('news~news').toolMode).toBe('tc-none');
   });
 });
+
+describe('dropConvSettings（会话删除级联：全键清除 = 两落点一并删）', () => {
+  it('新旧两落点一并删、幂等；路径遍历 fail-loud（空白键不拒——删除面只管路径安全）', () => {
+    const root = tmpRoot();
+    fs.mkdirSync(path.join(root, 'meta', 'conv-settings'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'conv-settings'), { recursive: true });
+    const fresh = path.join(root, 'meta', 'conv-settings', 'sid-1.json');
+    const legacy = path.join(root, 'conv-settings', 'sid-1.json');
+    fs.writeFileSync(fresh, JSON.stringify({ approval: 'allow-full', toolMode: 'tc-programmatic' }), 'utf-8');
+    fs.writeFileSync(legacy, JSON.stringify({ model: 'x@y' }), 'utf-8');
+    convSettingsRow.dropConvSettings(root, 'sid-1');
+    expect(fs.existsSync(fresh)).toBe(false);
+    expect(fs.existsSync(legacy)).toBe(false);
+    expect(() => convSettingsRow.dropConvSettings(root, 'sid-1')).not.toThrow(); // 幂等：缺席直通
+    expect(() => convSettingsRow.dropConvSettings(root, 'a/b')).toThrow(/非法/);
+    expect(() => convSettingsRow.dropConvSettings(root, '../escape')).toThrow(/非法/);
+  });
+});

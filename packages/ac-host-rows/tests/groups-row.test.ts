@@ -201,12 +201,20 @@ describe('宿主群存储行（send 扇出 + history 合并）', () => {
     await handlers.get('group/leave')!({ groupId: gid, agentId: 'beta' });
     expect(fs.existsSync(path.join(ROOT, 'agents', 'beta', 'sessions', gid + '~beta'))).toBe(false);
     expect(fs.existsSync(snapOf(gid + '~beta'))).toBe(false); // leave 级联清成员流快照
+    // delete 级联清群键 / 成员流键的会话设置（cr-2231：此前 group/delete 不碰 conv-settings）
+    const convOf = (key: string) => path.join(ROOT, 'meta', 'conv-settings', key + '.json');
+    for (const key of [gid, gid + '~alpha']) {
+      fs.mkdirSync(path.dirname(convOf(key)), { recursive: true });
+      fs.writeFileSync(convOf(key), JSON.stringify({ approval: 'allow-full' }), 'utf-8');
+    }
     await handlers.get('group/delete')!({ groupId: gid });
     expect(fs.existsSync(path.join(ROOT, 'groups', gid))).toBe(false);
     expect(fs.existsSync(path.join(ROOT, 'agents', 'alpha', 'sessions', gid + '~alpha'))).toBe(false);
     expect(fs.existsSync(path.join(ROOT, 'agents', 'user', 'sessions', gid))).toBe(false); // 群 IM 账本级联清
     expect(fs.existsSync(snapOf(gid))).toBe(false); // delete 级联清群本体快照
     expect(fs.existsSync(snapOf(gid + '~alpha'))).toBe(false); // delete 级联清成员流快照
+    expect(fs.existsSync(convOf(gid))).toBe(false); // 群键会话设置清
+    expect(fs.existsSync(convOf(gid + '~alpha'))).toBe(false); // 成员流键会话设置清
     expect(await handlers.get('group/delete')!({ groupId: gid })).toEqual({ deleted: false });
   });
 

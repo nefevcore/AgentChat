@@ -165,17 +165,35 @@ describe('session.json 迁居 meta/sessions/（数据分层）', () => {
     expect(list.singles.find((s) => s.id === sidOf('mv-2'))?.title).toBe('存量会话');
   });
 
-  it('delete 摘除 meta 元数据 + agent 域账本 + 会话快照（级联）', async () => {
+  it('delete 摘除 meta 元数据 + agent 域账本 + 会话快照 + conv-settings + 前缀快照（级联，清单单源）', async () => {
     seedLedger(sidOf('mv-3'), [{ agent_id: 'user', content: '待删' }]);
     // 预置快照目录（模拟工具写路径落下的首见快照）
     const snapDir = path.join(ROOT, 'file-snapshots', encodeURIComponent(sidOf('mv-3')));
     fs.mkdirSync(snapDir, { recursive: true });
     fs.writeFileSync(path.join(snapDir, 'a.ts.meta.json'), '{}', 'utf-8');
-    const h = boot(false);
+    // cr-2231 实锤残留：ChatInput 发送边界写的会话键（approval / toolMode 等，
+    // 非 model）与首 run 物化的前缀快照——此前只置空 model，其余随会话永久留存
+    const convFile = path.join(ROOT, 'meta', 'conv-settings', sidOf('mv-3') + '.json');
+    fs.mkdirSync(path.dirname(convFile), { recursive: true });
+    fs.writeFileSync(convFile, JSON.stringify({ toolMode: 'tc-programmatic', browserTier: 'inject', approval: 'allow-full' }), 'utf-8');
+    const legacyConvFile = path.join(ROOT, 'conv-settings', sidOf('mv-3') + '.json');
+    fs.mkdirSync(path.dirname(legacyConvFile), { recursive: true });
+    fs.writeFileSync(legacyConvFile, JSON.stringify({ model: 'x@y' }), 'utf-8');
+    const prefixSnap = path.join(ROOT, 'meta', 'prefix-snapshots', sidOf('mv-3') + '.json');
+    fs.mkdirSync(path.dirname(prefixSnap), { recursive: true });
+    fs.writeFileSync(prefixSnap, JSON.stringify({ version: 1 }), 'utf-8');
+    // 他人会话的设置不动
+    const otherConv = path.join(ROOT, 'meta', 'conv-settings', sidOf('mv-9') + '.json');
+    fs.writeFileSync(otherConv, JSON.stringify({ approval: 'ask' }), 'utf-8');
+    const h = boot(false); // convSettings 服务缺席（桩 ctx.get 恒 undefined）——级联不依赖服务句柄
     await h.handlers.get('singles/delete')!({ id: sidOf('mv-3') });
     expect(fs.existsSync(metaFile(sidOf('mv-3')))).toBe(false);
     expect(fs.existsSync(sessionDir(sidOf('mv-3')))).toBe(false);
     expect(fs.existsSync(snapDir)).toBe(false); // 快照目录级联清理
+    expect(fs.existsSync(convFile)).toBe(false); // 会话设置全键清（不只是 model）
+    expect(fs.existsSync(legacyConvFile)).toBe(false); // 兼容窗旧位同清
+    expect(fs.existsSync(prefixSnap)).toBe(false); // 前缀快照清
+    expect(fs.existsSync(otherConv)).toBe(true);
   });
 });
 

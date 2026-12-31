@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "ac-conv-keys": "workspace:*",
+    "ac-conv-settings": "workspace:*",
     "@agentchat/cordis": "workspace:*",
     "ac-host-face": "workspace:*",
     "ac-inbound-row": "workspace:*",

@@ -105,6 +105,9 @@ export type { PresetOrigin, ReconcileResult, TemplateCorpus } from './preset-ori
 import { makeAgentAdminRow } from './agent-admin-row.ts';
 export { makeAgentAdminRow };
 export type { AgentsEditFace, AdminPreviewFace, AgentAdminRowOptions } from './agent-admin-row.ts';
+// 会话键的账本外副本清单（删除级联单源：singles/delete、agent 级联、group/delete|leave 共用）
+export { dropConversationSidecars } from './conversation-cascade.ts';
+export type { DropSidecarsOptions, SidecarDropStats } from './conversation-cascade.ts';
 // agent 删除会话面级联纯库
 export { collectAgentTraces, cleanupAgentTraces } from './agent-cascade.ts';
 export type { AgentTraces, AgentCascadeStats, AgentCascadeResult } from './agent-cascade.ts';

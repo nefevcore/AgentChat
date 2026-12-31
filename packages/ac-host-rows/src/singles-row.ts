@@ -32,7 +32,8 @@ import { conversationDirs, forkConversation, isSingleSessionId, metaSessionsDir,
 import { isReceptionSessionOrigin, readAgentConfig } from 'ac-agents-core';
 import { SnapshotStore, SNAPSHOT_MAX_AGE_DAYS } from 'ac-file-snapshots/src/store.ts';
 import { renameWithRetry } from 'ac-plugin-core';
-import { DATE_SNAPSHOT_PREFIX, TITLE_MAX_LEN, clearUnread, fallbackTitle } from 'ac-core-utils';
+import { DATE_SNAPSHOT_PREFIX, TITLE_MAX_LEN, fallbackTitle } from 'ac-core-utils';
+import { dropConversationSidecars } from './conversation-cascade.ts';
 import type { HostServiceDesk } from './service-desk.ts';
 
 export interface SinglesHostRowOptions {
@@ -1016,23 +1017,15 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         return { single: view };
       });
 
-      // 硬删：会话账本（user 投影 + 各 agent 域）+ 元数据 + 模型覆盖 + 快照，一并清
+      // 硬删：会话账本（user 投影 + 各 agent 域）+ 会话键的全部账本外副本
+      // （meta 登记 / conv-settings 全键 / 前缀快照 / 未读——僵尸徽章 / 文件快照），
+      // 一并清——清单单源 conversation-cascade（cr-2231：此前只置空 model、不碰
+      // 前缀快照 → approval / toolMode 等键与快照随会话永久残留）
       web.registerRpc('singles/delete', (params) => {
         const id = reqStr(obj(params), 'id');
         assertSingleId(id);
         const before = viewOf(dataRoot, id, conv());
-        for (const dir of conversationDirs(dataRoot, id)) {
-          fs.rmSync(dir, { recursive: true, force: true });
-        }
-        // 元数据在第二层（meta/sessions/）——连带摘除
-        fs.rmSync(userMetaFile(dataRoot, id), { force: true });
-        conv()?.set(id, { model: null });
-        // 未读计数连带清：会话已不存在，滞留计数 = 永不可消的僵尸徽章
-        clearUnread(dataRoot, id);
-        // 会话快照连带清：级联口归位删除 RPC 本身——壳内事件
-        // 订阅跨进程不可达（宿主只 web.broadcast 不 emit 总线），
-        // 本行与快照根同进程直清。
-        snapshots.dropConversation(id);
+        dropConversationSidecars(dataRoot, id, snapshots, { ledgerDirs: true });
         emit(before ?? { id, agentId: '', status: 'archived', createdAt: '', updatedAt: '' }, 'removed');
         upsertEntry(id, null);
         return { deleted: true };

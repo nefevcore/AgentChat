@@ -30,4 +30,6 @@ export type * from './contract.ts';
 export type {} from './events.ts';
 
 export { ConvSettingsService } from './service.ts';
+// 会话删除级联的纯 fs 入口（宿主删除路径无服务句柄：singles/delete、agent 级联、group/delete）
+export { dropConvSettings } from './paths.ts';
 export type { ConvSettingsRowOptions, ConvSettingsKeyDef } from './service.ts';
