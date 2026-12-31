@@ -43,6 +43,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # cr-2255 electron 二进制（pnpm install 的 postinstall 下载）与 electron-builder
+      # 工具链（打包时下载）按 OS 缓存；键含 desktop/package.json + lockfile，版本变即新键、
+      # restore-keys 仍能命中旧缓存。路径跨 OS 全列（不存在的只告警），continue-on-error
+      # 让缓存层任何问题都不阻断发版。注意「构建前端」步不可去：build-bundle 不自建前端。
+      - name: 缓存 electron / electron-builder 下载
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: ${{ matrix.os }}-electron-${{ hashFiles('desktop/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ matrix.os }}-electron-
+
       - uses: pnpm/action-setup@v4 # 版本取自根 package.json 的 packageManager
 
       - uses: actions/setup-node@v4
