@@ -108,7 +108,7 @@ describe('压缩 V2 索引面（generation/est_tokens/compactions）', () => {
     } finally {
       idx.close();
     }
-  });
+  }, 60_000); // 多轮落盘 + 索引刷新，满载可超 15s 缺省（cr-2236）
 });
 describe('est_tokens 口径同源（subcall 不计）', () => {
   it('run_code 子调用结果行不计入活跃代估算（与 replayTokensOf 同源）', async () => {
@@ -136,7 +136,7 @@ describe('est_tokens 口径同源（subcall 不计）', () => {
     } finally {
       idx.close();
     }
-  });
+  }, 60_000); // 同上（cr-2236）
 });
 describe('旧三连索引面（聚合白名单 + 摘要长度回填）', () => {
   it('compaction/* 三行全不入 records；摘要长度经 summary→end 回填；代数不重复推进', () => {

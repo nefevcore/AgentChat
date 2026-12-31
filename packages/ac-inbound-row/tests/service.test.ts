@@ -3743,14 +3743,14 @@ describe('未送达出向：拒收留痕 + 下一条入站补发', () => {
       await new Promise((r) => setTimeout(r, 60));
       h.adapter.rejectWith = 'sendC2C 400';
       (h.svc as unknown as { sweepExpired(): void }).sweepExpired();
-      await new Promise((r) => setTimeout(r, 40));
+      await waitUntil(() => h.svc.pairingOf('qqb-e1')?.undelivered !== undefined); // 等 undelivered 落位（晚于 status 翻转；固定 40ms 满载不够，cr-2236）
       const rec = h.svc.pairingOf('qqb-e1')!;
       expect(rec.status).toBe('expired');
       expect(rec.undelivered?.error).toContain('sendC2C 400');
       expect(rec.undelivered?.text).toContain('超时');
       h.adapter.rejectWith = null;
       h.adapter.onMessage!(MSG({ msgId: 'e9', text: '继续' }));
-      await new Promise((r) => setTimeout(r, 80));
+      await waitUntil(() => h.svc.pairingOf('qqb-e1')?.undelivered === undefined); // 补发清账谓词化（cr-2236）
       expect(h.svc.pairingOf('qqb-e1')?.undelivered).toBeUndefined();
       expect(h.svc.pairingOf('qqb-e1')?.status).toBe('expired'); // 状态语义不变
       expect(h.adapter.sent.at(-1)?.text).toContain('超时');

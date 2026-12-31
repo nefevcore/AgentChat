@@ -717,7 +717,7 @@ describe('排程静默死亡防线：宿主存活下的排程凭空消失', () =
         lastError: Map<string, { streak: number }>;
         schedules: Map<string, () => void>;
       };
-      await waitUntil(() => internals.lastError.has('alpha/h'), 10_000);
+      await waitUntil(() => internals.lastError.has('alpha/h'), 20_000); // 塔机满载 10s 未到（cr-2236）
       const err = internals.lastError.get('alpha/h');
       expect(err).toBeDefined();
       expect(err!.streak).toBeGreaterThanOrEqual(1); // 超时按失败处置（记 streak 并排退避重试）

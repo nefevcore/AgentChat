@@ -145,7 +145,7 @@ describe('webui-v3 · 全量通（真基座文档）', () => {
     const base = 'http://127.0.0.1:' + h2.port;
     setActivePinia(createPinia());
 
-    const wire = await waitWire<{ rows: { id: string; isolated: boolean; entry?: string }[] }>(base, (w) => w.rows.filter((r) => !r.isolated && r.entry !== undefined).length >= 35);
+    const wire = await waitWire<{ rows: { id: string; isolated: boolean; entry?: string }[] }>(base, (w) => w.rows.filter((r) => !r.isolated && r.entry !== undefined).length >= 35, 30_000); // 慢机 35 行串行装载可超 15s 缺省（塔机满载实测 34，cr-2236）
     const loadable = wire.rows.filter((r) => !r.isolated && r.entry !== undefined).length;
     expect(loadable).toBe(35); // 全量通前置：宿主侧全部 35 行进 wire
 
