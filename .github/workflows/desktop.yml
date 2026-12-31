@@ -64,7 +64,11 @@ jobs:
         run: |
           set -o pipefail
           touch eb-build.log
-          { npx electron-builder ${{ matrix.targets }} --publish never; echo "EB-EXIT=$?"; } 2>&1 | tee eb-build.log
+          # 不走 npx（cr-2242）：windows 腿经 Git bash 由 PATH 命中 pnpm 的 sh 垫片时 $0 为裸名，
+          # $basedir/../electron-builder/cli.js 解析到仓库根 → MODULE_NOT_FOUND；node 直调 cli.js 不依赖垫片选择。
+          # 失败须写成 `cmd || rc=$?`：GitHub 的 bash 恒带 -e，裸命令一失败脚本即退——
+          # 原 EB-EXIT 与下方诊断块在失败场景从未执行过（死代码）。
+          { rc=0; node node_modules/electron-builder/cli.js ${{ matrix.targets }} --publish never || rc=$?; echo "EB-EXIT=$rc"; } 2>&1 | tee eb-build.log
           grep -q '^EB-EXIT=0$' eb-build.log || {
             echo '--- electron-builder 诊断 ---' | tee -a eb-build.log
             node -p '"node " + process.version + " " + process.platform' | tee -a eb-build.log
