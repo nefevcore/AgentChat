@@ -7345,6 +7345,22 @@
     "#llm"
    ],
    "refs": []
+  },
+  "2230": {
+   "status": "done",
+   "scopes": [
+    "#tool"
+   ],
+   "refs": [
+    820
+   ]
+  },
+  "2231": {
+   "status": "done",
+   "scopes": [
+    "#session"
+   ],
+   "refs": []
   }
  }
 }

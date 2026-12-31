@@ -2248,4 +2248,6 @@
 - 【cr-2227 2026-12-31 feat(alerts): 系统告警通道分级/聚合/路由改造（方案 B）——origin/sig 分类 + 30min 聚合卷与 occurrences + 安静窗/reopen 同 id + severity 阈值与 provider 覆盖（zai-coding-cn 常态噪声全程 silent）+ 四出口 silent/judge-digest/operator/escalate + 摘要判定信 + 状态迁移日志/统计】
 - 【cr-2228 2026-12-31 告警通道方案 B 第二步：timer-health 旁路源并入告警账 + alerts 统计投影与只读 RPC + WebUI 进程监控页只读告警面板】
 - 【cr-2229 2026-12-31 fix(llm): 智谱端点流式工具调用加 tool_stream 方言（网关默认整段缓冲 tool_calls 参数，大参数生成期零 data 事件撞 180s 无进展超时）+ 400 回退】
+- 【cr-2230 2026-12-31 todo 工具条目键名执行层容错：正文别名 title/description/step/text/subject/task→content、状态别名 done/deleted/canceled/in-progress→四态、字符串条目→content；write 回传 adjusted 供模型自纠（Claude Code 键名修复先例）】
+- 【cr-2231 2026-12-31 fix(session): 会话删除级联补清 meta 域残留（conv-settings 文件 + prefix-snapshots）】
 
