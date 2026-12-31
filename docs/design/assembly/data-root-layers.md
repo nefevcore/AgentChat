@@ -9,6 +9,7 @@
 > cr-1707 2026-12-11 更新：`browser-profile/` 改为家目录——每代浏览器一个专属子目录 `p-<pid>-<序号>/`（ISSUE-47 根修）。
 > cr-1798 2026-12-17 更新：`browser-profile/login-<agentId>/` 为持久登录 profile（第一层附件——登录态，必须备份）；按代回收只管 `p-*`（[browser-connection-modes](../platform/browser-connection-modes.md)）。
 > cr-2211 2026-12-30 补录：`ipc/`（POSIX unix socket 目录，listen 侧惰性自建、第三层运行态）。
+> cr-2232 2026-12-31 补录：用户会话可选按最近活动自动清理（`settings.sessionGc`，缺省关闭）——`agents/` 账本与 `meta/sessions/` 登记随同一删除级联走，见 [platform/data-gc.md](../platform/data-gc.md) §2.5。
 > 读者：新增数据域的写者（要么进本契约、要么住 meta/）、做数据根备份/清理操作的人。
 > 机器面：boot doctor（ac-host-rows data-root-audit `auditDataRootLayers`）——顶层未知项 warn。
 
@@ -29,7 +30,7 @@
 
 | 顶层项 | 层 | 说明 |
 |---|---|---|
-| `agents/` | 第一层 | 真值账本（消息/运行记录/entries）——必须备份 |
+| `agents/` | 第一层 | 真值账本（消息/运行记录/entries）——必须备份（cr-2232：用户会话可按最近活动自动清理，`settings.sessionGc` 缺省关闭；与手动删除同一级联） |
 | `meta/` | 第二层 | 用户域源数据（见下节）——必须备份 |
 | `exports/` | 第二层 | source 物化面（cr-1165：`exports/<source>/<view>/{rows.jsonl,meta.json}`——timer 源触发输入；sandbox 双禁，读授权走 inline asset 白名单）——可按源重建 |
 | `credentials/` | 第二层（特殊成员） | 加密凭据——独立隔离，备份策略不同 |
@@ -55,7 +56,7 @@
 
 | 路径 | 内容 | 迁入自 |
 |---|---|---|
-| `meta/sessions/<sid>.json` | 独立会话元数据（agentId/title/workspaceId/status） | viewer/sessions/<sid>/session.json |
+| `meta/sessions/<sid>.json` | 独立会话元数据（agentId/title/workspaceId/status）；随会话删除级联同删（手动 delete / 会话 GC） | viewer/sessions/<sid>/session.json |
 | `meta/conv-settings/<id>.json` | 会话级覆盖（model/toolMode/…，D12 单源） | conv-settings/ |
 | `meta/groups/<gid>/group.json` | 群成员表 | groups/ |
 | `meta/timer/state.json` | 定时排程状态（停机补偿依据） | timer/state.json |

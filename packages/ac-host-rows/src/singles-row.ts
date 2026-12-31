@@ -34,6 +34,8 @@ import { SnapshotStore, SNAPSHOT_MAX_AGE_DAYS } from 'ac-file-snapshots/src/stor
 import { renameWithRetry } from 'ac-plugin-core';
 import { DATE_SNAPSHOT_PREFIX, TITLE_MAX_LEN, fallbackTitle } from 'ac-core-utils';
 import { dropConversationSidecars } from './conversation-cascade.ts';
+import type { GcCollector, GcSweepResult } from 'ac-gc';
+import { SESSION_GC_COLLECTOR, sessionGcDue, sessionGcSettingsOf } from './session-gc.ts';
 import type { HostServiceDesk } from './service-desk.ts';
 
 export interface SinglesHostRowOptions {
@@ -110,6 +112,11 @@ interface ConvSettingsFace {
 interface SessionIndexFace {
   /** messages.jsonl 账面（与 ledgerFingerprint 同公式——零盘 IO） */
   messagesCatalog(): Array<{ conv: string; size: number; mtimeMs: number }>;
+}
+
+/** GC 底座注册面窄接口（ac-gc ctx.gc——可选依赖，scoped inject 内取；行缺席 = 不回收） */
+interface GcRegisterFace {
+  register(collector: GcCollector): () => void;
 }
 
 interface WebFace {
@@ -511,11 +518,15 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
       // 归宿主：删除级联已在此（跨进程不可达），GC 同进程同 store。
       // gc 异步分片（目录 mtime 预判 + 时间片让出）——同步全扫会在宿主
       // 事件循环冻结 ~9.6s（397 目录 / 17k meta），期间 RPC 全体排队。
+      /** 全局层设置单元读面（config 行可选——缺席 / 形状非法 = undefined，调用方按缺省） */
+      const settingsUnit = (key: string): Record<string, unknown> | undefined => {
+        const config = ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
+        const layer = config?.get<unknown>(key);
+        return layer !== null && typeof layer === 'object' && !Array.isArray(layer) ? layer as Record<string, unknown> : undefined;
+      };
       const gcSnapshots = async (): Promise<void> => {
         try {
-          const config = ctx.get('config', false) as { get<T>(key: string): T | undefined } | undefined;
-          const layer = config?.get<Record<string, unknown>>('settings.fileSnapshots');
-          const v = layer?.maxAgeDays;
+          const v = settingsUnit('settings.fileSnapshots')?.maxAgeDays;
           const days = typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : SNAPSHOT_MAX_AGE_DAYS;
           const r = await snapshots.gc(days);
           if (r.pruned > 0) ctx.logger.info('[file-snapshots] GC：清理 %C 个超龄会话目录（保留 %C 天）', r.pruned, days);
@@ -1031,6 +1042,57 @@ export function makeSinglesHostRow(options: SinglesHostRowOptions): Plugin {
         return { deleted: true };
       });
 
+      // ---- 会话 GC（cr-2232）：singles/delete 同一路径的自动化 ----
+      // 收集器归本行（会话主人——docs/design/platform/data-gc.md §一.2），调度 /
+      // dryRun / 报告 / 错误隔离归 ac-gc 底座。可选依赖走 scoped inject：gc 行
+      // 缺席本行照常激活（不回收 fail-soft），后到自动补挂，摘除即撤登记。
+      // 两道判：注册表驻留视图粗筛（零盘读）→ 候选回源重算复核（驻留视图可能
+      // stale——账本刚追加 / 元数据刚改写），复核仍超龄才删。只收用户会话
+      //（origin 缺席 / 'user'）：任务 / 通道 / 判定会话各有机制生命周期，不按
+      // 本判据。删除 = 级联单源 + removed 广播 + 注册表摘条（批写一次）；
+      // 附件随之成孤儿，由媒体收集器下轮按引用回收。settings.sessionGc 缺省
+      // 关闭——清历史是用户的决定。
+      ctx.inject(['gc'], (scoped: Context) => {
+        const gc = scoped.get('gc') as GcRegisterFace;
+        gc.register({
+          name: SESSION_GC_COLLECTOR,
+          description: '按最近活动清理超龄用户会话（settings.sessionGc；缺省关闭）',
+          sweep: async ({ dryRun, now }): Promise<GcSweepResult> => {
+            const settings = sessionGcSettingsOf(settingsUnit('settings.sessionGc'));
+            if (!settings.enabled) return { removed: 0, bytes: 0, note: 'disabled' };
+            /** 条目最近活动时刻（视图 lastActivity → updatedAt；无视图取账本摘要；判不出 = undefined） */
+            const activityOfEntry = (e: RegistryEntry): number | undefined => {
+              const t = e.view !== null ? activityOf(e.view) : Date.parse(e.summary.lastActivity ?? '');
+              return Number.isFinite(t) ? t : undefined;
+            };
+            const isUserSession = (e: RegistryEntry): boolean => e.origin === undefined || e.origin === 'user';
+            const scanned = registry.size;
+            let removed = 0;
+            let bytes = 0;
+            let kept = 0;
+            let dirty = false;
+            for (const [id, e] of [...registry]) {
+              if (!isUserSession(e) || !sessionGcDue(activityOfEntry(e), now, settings)) { kept += 1; continue; }
+              const fresh = buildEntry(dataRoot, id, conv());
+              if (fresh === null) { // 盘上已消失（外部删）：只摘注册表条目
+                if (!dryRun) { registry.delete(id); dirty = true; }
+                continue;
+              }
+              if (!isUserSession(fresh) || !sessionGcDue(activityOfEntry(fresh), now, settings)) { kept += 1; continue; }
+              removed += 1;
+              bytes += fresh.size; // 账本字节（快照 / 归档段不计——各归其收集器）
+              if (dryRun) continue;
+              dropConversationSidecars(dataRoot, id, snapshots, { ledgerDirs: true });
+              emit(fresh.view ?? { id, agentId: '', status: 'archived', createdAt: '', updatedAt: '' }, 'removed');
+              registry.delete(id);
+              dirty = true;
+              await new Promise<void>((r) => setImmediate(r)); // 时间片让出（逐会话 rmSync 同步）
+            }
+            if (dirty && !dryRun) writeRegistry(dataRoot, registry);
+            return { removed, bytes, kept, scanned };
+          },
+        });
+      });
     },
   };
 }

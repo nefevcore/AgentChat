@@ -1,7 +1,7 @@
 # 数据根垃圾回收底座（data-gc）
 
 > 性质：域深设计——数据根「只写不删」产物的回收判据、GC 底座（ac-gc 宿主行）与内置媒体附件收集器的终态规格。
-> 状态：现行 · cr-2122 2026-12-27 成文（前序：cr-2121 read_image 注入即快照、cr-2123 入站图转存改快照并退役 24h 保留期）
+> 状态：现行 · cr-2122 2026-12-27 成文（前序：cr-2121 read_image 注入即快照、cr-2123 入站图转存改快照并退役 24h 保留期）；cr-2232 2026-12-31 补 §2.5 会话收集器（opt-in，宿主 singles 行注册）
 > 读者：给数据根新增会堆积的产物的人、给 ac-gc 加收集器的人、排查「历史图片怎么变成了文本占位」的人。
 
 ## 一、设计目标
@@ -55,6 +55,19 @@
 
 管辖范围只有两类存储根：`files/<bucket>/_tmp/**` 与 `exports/inbound/**`；只碰**图片类扩展名**（png/jpg/jpeg/gif/webp/bmp——与 read_image / 入站图白名单同口径）的常规文件（符号链接既不删也不跟）；`_tmp` 里的非图片草稿（Agent 当草稿区写的 `.py/.cjs/.md`）、`_tmp` 之外、`exports/` 其他子树一律不动——草稿按路径被 timer / 记忆 / 后续 run 复用，账本里却没有附件引用，按本收集器判会误删。
 
+### 2.5 会话（opt-in：cr-2232 2026-12-31）
+
+会话是第一层真值，不是「只写不删的产物」——清不清历史是用户的决定：`settings.sessionGc.enabled` **缺省关闭**，用户在设置「会话」节自行打开；`maxIdleDays`（缺省 90）是保留期。收集器 `sessions` 不在 ac-gc 包内——会话的主人（删除级联单源 `conversation-cascade`、清单注册表、`singles/updated` 广播）全在宿主 singles 行，故由该行经 `ctx.inject(['gc'])` 注册（可选依赖：gc 行缺席 singles 行照常激活，后到自动补挂，摘除即撤登记）。
+
+| 面 | 规格 |
+|---|---|
+| 判据 | 最近活动（视图 `lastActivity` → `updatedAt` 回落）距今 > `maxIdleDays` 天；闭边界（恰等于）不删；活动时刻判不出 = 保留 |
+| 范围 | 清单注册表内的 **用户会话**（origin 缺席 / `user`，含已归档与空会话）；任务会话（`agent:*`）、判定会话（`agent:inbound-*`）、群成员流 / 对桶 / `sub_*` 不在此列 |
+| 两道判 | 驻留视图粗筛（零盘读）→ 候选 `buildEntry` 回源重算复核（驻留视图可能 stale：账本刚追加 / 元数据刚改写），复核仍超龄才删 |
+| 删除 | 与 `singles/delete` 同一路径：`dropConversationSidecars(ledgerDirs)` 级联单源 + `singles/updated` `removed` 逐会话广播 + 注册表摘条（一轮批写一次）；附件随之成孤儿 → 媒体收集器下轮按引用回收 |
+| 旁路 | 指向已删会话的定时任务由 timers 行 `conversationAlive` 按「会话消亡」跳过（不退避不重投）；用量流水（`usage/`）不随删（派生统计，与手动删除同口径） |
+| dryRun | 只报告 `removed / bytes / kept / scanned`，不动盘、不广播、不动注册表 |
+
 ## 三、与代码的映射点
 
 | 规格 | 代码 |
@@ -64,6 +77,7 @@
 | 媒体三态 | `packages/ac-gc/src/media.ts`（`sweepMedia` / `mediaCollector` / `DEFAULT_GC_GRACE_MS`） |
 | 底座 | `packages/ac-gc/src/service.ts`（`GcService`）+ `events.ts`（gc/ran） |
 | 宿主装配 | `apps/catalog/profile/host.yml` id=gc → `ac-host-rows` `HOST_ROW_FACTORIES` / `rowOptionsFor` |
+| 会话收集器（opt-in） | `packages/ac-host-rows/src/singles-row.ts`（`ctx.inject(['gc'])` 注册；删除路径同 `singles/delete`）+ `session-gc.ts`（缺省 / 设置读面 / 超龄判定纯函数）；设置声明 `ac-host-rows/src/global-config.ts`（节 `sessions`） |
 | 附件不可变契约 | `packages/ac-llm/src/contract.ts` LlmAttachment 注释 |
 | 快照写者 | `ac-fs-tools` read_image `snapshotImage`；`ac-inbound-row/src/image.ts` `saveImage` |
 
@@ -77,10 +91,13 @@
 - **快照住 `files/<bucket>/_tmp` 而非源目录或 Agent 工作区**：它是 AgentChat 自己的数据（与上传同类、备份排除），不污染用户挂载的工作区；`resolveFile` 数据根快路径天然受理，预设 Agent 亦可。
 - **入站图不再按 openid 分目录**：内容寻址下同内容同文件；不同用户同图共享一份是正确行为（字节相同）。原「持久化域读写双禁」选 exports/ 的理由（判定者读不到）随落位消失——判定者可按正文附注路径复看。
 - **隐私面**：入站图保留期原兼作隐私留存上限；现改为「会话在则图在」——与用户经 WebUI 上传的图同一口径（上传从不按期清理）。要删就删会话（账本行消失 → 孤儿 → 下轮回收）。
+- **会话回收 opt-in、只收用户会话**（cr-2232）：清历史是用户的决定，平台缺省全留；任务 / 通道 / 判定会话各有机制生命周期（判定会话 uuid 持久在 inbound 配置里、通道会话按 openid 绑定、任务会话挂发起会话），按空闲期一刀切会破坏机制——要收它们须另立判据（如「发起会话已删」级联），不在本收集器。
+- **会话收集器住 singles 行而非 ac-gc**（cr-2232）：删除级联 / 注册表 / 广播是会话主人的私有面（闭包在行 apply 内），ac-gc 反向依赖 ac-host-rows 成环；底座「判据归主人」的设计正是为此——ac-gc 不认识会话。
 
 ## 五、非目标与残余
 
 - `file-snapshots/`（文件版本快照，ac-file-versions）有自己的保留策略，不在本收集器管辖；若需接入，按 §2.3 注册收集器即可。
+- 任务会话 / 通道会话 / 判定会话不在会话收集器管辖（§2.5 裁决）——需另立机制生命周期判据。
 - 无运维面板 / RPC：`runAll({ dryRun: true })` 目前只有服务方法面；面板与 `gc/run` RPC 另立 CR。
 - 非图片孤儿不在本收集器：`_tmp` 草稿脚本 / 笔记、未发送的非图片上传（pdf/docx）——前者需「按路径复用」判据，后者可按上传白名单扩展本收集器扩展名集。
 - 实测（2026-12-27，本机数据根）：引用扫描 4747 文件 / 101 万行约 38 s；两类存储根下图片 245 张，引用在场 203 张，孤儿 42 张（15.2 MB）待首轮回收。

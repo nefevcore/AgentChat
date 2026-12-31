@@ -269,7 +269,7 @@ describe('宿主 web 面接线', () => {
     expect(groups.length).toBeGreaterThan(0);
     expect(groups[0].id).toBe('devMode'); // order 10 头位（排序稳定：order → owner → id）
     expect(groups.every((g) => g.owner.startsWith('ac-'))).toBe(true);
-    expect(sections.map((s) => s.id)).toEqual(['execution', 'auxModels', 'permission', 'files', 'archive', 'skill', 'browser', 'collab', 'mcp', 'inbound', 'alerts', 'remote']); // order → id（inbound 22 避模型管理叶撞值；auxModels 与 permission 同为 14，按 id 排前）
+    expect(sections.map((s) => s.id)).toEqual(['sessions', 'execution', 'auxModels', 'permission', 'files', 'archive', 'skill', 'browser', 'collab', 'mcp', 'inbound', 'alerts', 'remote']); // order → id（sessions 12 会话自动清理 cr-2232；inbound 22 避模型管理叶撞值；auxModels 与 permission 同为 14，按 id 排前）
 
 
     const sectionIds = new Set(sections.map((s) => s.id));

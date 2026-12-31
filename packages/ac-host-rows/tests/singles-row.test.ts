@@ -48,7 +48,21 @@ function seedLedger(id: string, rows: Array<Record<string, unknown>>, participan
 
 type SessionIndexFace = { messagesCatalog(): Array<{ conv: string; size: number; mtimeMs: number }> };
 
-function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
+/** 收集器窄形（sweep 由用例直投——底座调度 / 报告不在此测） */
+interface GcCollectorLike {
+  name: string;
+  sweep(ctx: { dataRoot: string; dryRun: boolean; now: number }): Promise<Record<string, unknown>>;
+}
+/** GC 底座桩：注册面捕获 */
+interface GcStub { collectors: Map<string, GcCollectorLike> }
+interface BootExtras {
+  /** 全局层设置读面桩（config 行）：键 = 设置单元名（settings.<unit> 的 <unit> 段）→ 单元对象 */
+  settings?: Record<string, unknown>;
+  /** gc 服务在场（缺席 = 注册 fiber 挂起——gc 行摘除形态，行照常激活） */
+  gc?: GcStub;
+}
+
+function boot(withDesk: boolean, sessionIndex?: SessionIndexFace, extras: BootExtras = {}) {
   const handlers = new Map<string, Handler>();
   const frames: Array<{ type: string; args?: unknown }> = [];
   const desk = new HostServiceDesk();
@@ -60,18 +74,28 @@ function boot(withDesk: boolean, sessionIndex?: SessionIndexFace) {
   // 桩 ctx：webServer + get + 最小事件面（conv-settings/updated 订阅——cordis on 形状）
   // 桩补 effect（cordis 副作用面——立即执行，清理函数不收）与静默 logger
   const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
+  const configStub = extras.settings === undefined ? undefined : { get: (key: string) => extras.settings?.[key.replace(/^settings\./, '')] };
+  const gcStub = extras.gc;
   plugin.apply({
     webServer: web,
-    get: (k: string) => (k === 'sessionIndex' ? sessionIndex ?? undefined : k === 'logger' ? silentLogger : undefined),
+    get: (k: string) => (k === 'sessionIndex' ? sessionIndex ?? undefined : k === 'config' ? configStub : k === 'logger' ? silentLogger : undefined),
     on: () => {},
     effect: (fn: () => unknown) => { fn(); },
+    // scoped inject 桩：依赖在场即同步回调，缺席 = 挂起不回调（真 fiber 语义见 singles-gc-wiring.test.ts）
+    inject: (deps: string[], cb: (scoped: unknown) => void) => {
+      if (deps.includes('gc') && gcStub === undefined) return { dispose: async () => {} };
+      cb({ get: (k: string) => (k === 'gc' && gcStub !== undefined
+        ? { register: (c: GcCollectorLike) => { gcStub.collectors.set(c.name, c); return () => { gcStub.collectors.delete(c.name); }; } }
+        : undefined) });
+      return { dispose: async () => {} };
+    },
     logger: silentLogger,
   });
   /** title.set 服务帧直投（request 档） */
   const send = (payload: Record<string, unknown>) => desk.handle({ svc: 'title.set', reqId: 'title-req', payload }, null);
   /** session.register 服务帧直投 */
   const register = (payload: Record<string, unknown>) => desk.handle({ svc: 'session.register', reqId: 'reg-req', payload }, null);
-  return { handlers, frames, send, register };
+  return { handlers, frames, send, register, gc: gcStub };
 }
 
 describe('快照按时间 GC（宿主 apply 启动钩子；异步分片）', () => {
@@ -975,5 +999,123 @@ describe('全文搜索（singles/search，cr-2200）', () => {
     fs.writeFileSync(path.join(dir, 'archive', 'history_1.jsonl'), JSON.stringify(agentStep('归档里提到 补扫词', 9)) + '\n', 'utf-8');
     const out = await search(boot(false), { query: '补扫词' });
     expect(out.hits.map((x) => x.single.id)).toEqual([a]);
+  });
+});
+
+describe('会话 GC（ac-gc 收集器——cr-2232）', () => {
+  const NOW = Date.parse('2026-12-31T12:00:00.000Z');
+  const DAY = 86_400_000;
+  const ON = { sessionGc: { enabled: true, maxIdleDays: 30 } };
+  /** 账本行时刻可控的用户会话（数值 timestamp——与 UserStub 追加形态同） */
+  const seedAt = (id: string, ageDays: number, content = '会话内容'): string => {
+    seedLedger(id, [{ type: 'message', agent_id: 'user', content, requestId: 'r-' + id, timestamp: NOW - ageDays * DAY }]);
+    return id;
+  };
+  /** 仅元数据的空会话（活动锚 = updatedAt） */
+  const seedMetaAt = (id: string, ageDays: number, extra: Record<string, unknown> = {}): string => {
+    fs.mkdirSync(path.dirname(metaFile(id)), { recursive: true });
+    const at = new Date(NOW - ageDays * DAY).toISOString();
+    fs.writeFileSync(metaFile(id), JSON.stringify({ id, status: 'active', createdAt: at, updatedAt: at, ...extra }), 'utf-8');
+    return id;
+  };
+  const sweep = (h: ReturnType<typeof boot>, dryRun = false) => h.gc!.collectors.get('sessions')!.sweep({ dataRoot: ROOT, dryRun, now: NOW });
+  const registryIds = (): string[] => Object.keys((JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'sessions', '.singles-registry.json'), 'utf-8')) as { entries: Record<string, unknown> }).entries);
+
+  it('gc 服务在场 → 收集器 sessions 在册；缺席 → 行照常激活（RPC 全在）', async () => {
+    const on: GcStub = { collectors: new Map() };
+    boot(false, undefined, { gc: on });
+    expect([...on.collectors.keys()]).toEqual(['sessions']);
+    const off = boot(false);
+    expect(off.handlers.has('singles/list')).toBe(true);
+    expect(await off.handlers.get('singles/list')!({})).toEqual({ singles: [], total: 0, hasMore: false });
+  });
+
+  it('缺省关闭：settings 缺席 → 不扫不删（note disabled）', async () => {
+    seedAt(sidOf('g-off'), 400);
+    const h = boot(false, undefined, { gc: { collectors: new Map() } });
+    const before = registryIds();
+    expect(await sweep(h)).toEqual({ removed: 0, bytes: 0, note: 'disabled' });
+    expect(fs.existsSync(sessionDir(sidOf('g-off')))).toBe(true);
+    expect(registryIds()).toEqual(before);
+  });
+
+  it('打开后：超龄用户会话删（账本目录 / meta / 会话设置 / 快照一并清）+ removed 广播 + 注册表摘条落盘；窗口内保留；重启不复活', async () => {
+    const old = seedAt(sidOf('g-old'), 120);
+    seedAt(sidOf('g-new'), 5);
+    const emptyOld = seedMetaAt(sidOf('g-empty'), 120); // 空会话：活动锚 = updatedAt
+    const archOld = seedMetaAt(sidOf('g-arch'), 120, { status: 'archived' }); // 已归档同样清理
+    const convFile = path.join(ROOT, 'meta', 'conv-settings', old + '.json');
+    fs.mkdirSync(path.dirname(convFile), { recursive: true });
+    fs.writeFileSync(convFile, JSON.stringify({ toolMode: 'tc-programmatic' }), 'utf-8');
+    const snapDir = path.join(ROOT, 'file-snapshots', encodeURIComponent(old));
+    fs.mkdirSync(snapDir, { recursive: true });
+    fs.writeFileSync(path.join(snapDir, 'a.ts.meta.json'), '{}', 'utf-8');
+    const h = boot(false, undefined, { gc: { collectors: new Map() }, settings: ON });
+    const r = await sweep(h);
+    expect(r).toMatchObject({ removed: 3, kept: 1, scanned: 4 });
+    expect(r.bytes).toBeGreaterThan(0);
+    for (const id of [old, emptyOld, archOld]) {
+      expect(fs.existsSync(sessionDir(id))).toBe(false);
+      expect(fs.existsSync(metaFile(id))).toBe(false);
+    }
+    expect(fs.existsSync(convFile)).toBe(false); // 级联单源：会话设置同清
+    expect(fs.existsSync(snapDir)).toBe(false); // 文件快照同清
+    expect(fs.existsSync(sessionDir(sidOf('g-new')))).toBe(true);
+    // removed 广播逐会话一帧（前端清单增量下线）
+    const removed = h.frames.filter((f) => f.type === 'singles/updated' && f.args?.[1] === 'removed');
+    expect(removed.map((f) => (f.args![0] as { id: string }).id).sort()).toEqual([old, archOld, emptyOld].sort());
+    // 注册表摘条落盘：list 不再列出，新 boot 不复活
+    expect(registryIds()).toEqual([sidOf('g-new')]);
+    const list = await boot(false).handlers.get('singles/list')!({}) as { singles: Array<{ id: string }> };
+    expect(list.singles.map((s) => s.id)).toEqual([sidOf('g-new')]);
+  });
+
+  it('只收用户会话：任务会话（origin agent:*）与判定会话超龄也不动', async () => {
+    // 子 Agent 任务会话：账本名册无 user → origin = agent:parent（meta 缺显式 origin 按名册解析）
+    seedLedger(sidOf('g-task'), [{ type: 'message', agent_id: 'alpha', content: '任务', requestId: 'r', timestamp: NOW - 400 * DAY }], ['alpha', 'parent']);
+    seedMetaAt(sidOf('g-judge'), 400, { origin: 'agent:inbound-qq', agentId: 'alpha' });
+    const h = boot(false, undefined, { gc: { collectors: new Map() }, settings: ON });
+    expect(await sweep(h)).toMatchObject({ removed: 0, kept: 2, scanned: 2 });
+    expect(fs.existsSync(sessionDir(sidOf('g-task')))).toBe(true);
+    expect(fs.existsSync(metaFile(sidOf('g-judge')))).toBe(true);
+  });
+
+  it('dryRun：只报告（removed 计数）不删文件、不广播、不动注册表', async () => {
+    seedAt(sidOf('g-dry'), 120);
+    const h = boot(false, undefined, { gc: { collectors: new Map() }, settings: ON });
+    const before = registryIds();
+    expect(await sweep(h, true)).toMatchObject({ removed: 1, kept: 0, scanned: 1 });
+    expect(fs.existsSync(sessionDir(sidOf('g-dry')))).toBe(true);
+    expect(h.frames).toHaveLength(0);
+    expect(registryIds()).toEqual(before);
+  });
+
+  it('候选回源复核：驻留视图超龄但盘上刚追加新行（事件未达）→ 不删', async () => {
+    const id = seedAt(sidOf('g-stale'), 120);
+    const h = boot(false, undefined, { gc: { collectors: new Map() }, settings: ON });
+    // 装载后账本追加一行新发言（绕过 ledger/viewer-appended 通知——注册表未标 stale）
+    fs.appendFileSync(path.join(sessionDir(id), 'messages.jsonl'),
+      JSON.stringify({ type: 'message', agent_id: 'user', content: '刚回来', requestId: 'r2', timestamp: NOW - DAY }) + '\n', 'utf-8');
+    expect(await sweep(h)).toMatchObject({ removed: 0, kept: 1, scanned: 1 });
+    expect(fs.existsSync(sessionDir(id))).toBe(true);
+  });
+
+  it('盘上已消失的候选（外部删）：live 只摘注册表条目、不计 removed、不广播；dryRun 连注册表都不动', async () => {
+    const id = seedAt(sidOf('g-gone'), 120);
+    const h = boot(false, undefined, { gc: { collectors: new Map() }, settings: ON });
+    fs.rmSync(sessionDir(id), { recursive: true, force: true });
+    expect(await sweep(h, true)).toMatchObject({ removed: 0 });
+    expect(registryIds()).toContain(id);
+    expect(await sweep(h)).toMatchObject({ removed: 0, kept: 0, scanned: 1 });
+    expect(registryIds()).not.toContain(id);
+    expect(h.frames).toHaveLength(0);
+  });
+
+  it('边界：恰等于保留期不删；settings 非法形状回落缺省（关闭）', async () => {
+    seedAt(sidOf('g-edge'), 30);
+    const h = boot(false, undefined, { gc: { collectors: new Map() }, settings: ON });
+    expect(await sweep(h)).toMatchObject({ removed: 0, kept: 1 });
+    const bad = boot(false, undefined, { gc: { collectors: new Map() }, settings: { sessionGc: 'on' } });
+    expect(await sweep(bad)).toMatchObject({ removed: 0, note: 'disabled' });
   });
 });

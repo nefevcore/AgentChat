@@ -55,6 +55,7 @@ describe('声明字段写入与落点对账门', () => {
       fileSnapshots: 'files', fileVersions: 'files', fsSource: 'files',
       archive: 'archive', inbound: 'inbound', 'inbound-reception': 'inbound', remoteLink: 'remote',
       alerts: 'alerts', // 内部告警组
+      sessionGc: 'sessions', // 会话自动清理（cr-2232：opt-in，缺省关闭）
     });
     // 入向通道节三分（cr-2168 / cr-2169）：总开关 + 判定职位两键是声明键（共用件写；tools / workspace
     // 由系统指定、不进声明面）；通道清单是领域对象清单——不进声明面，专属编辑器
@@ -95,6 +96,7 @@ describe('声明字段写入与落点对账门', () => {
     }
     expect(catalog.filter((g) => g.unit !== undefined).map((g) => g.id).sort()).toEqual([...unitIds].sort());
     expect(sections.map((s) => [s.id, s.label])).toEqual([
+      ['sessions', '会话'], // cr-2232：会话自动清理组（opt-in）——新会话初值另在前端「默认会话设置」节（main 区）
       ['execution', '命令与执行'], ['auxModels', '辅助模型'], ['permission', '权限审批'], ['files', '文件'], ['archive', '记忆归档'],
       ['skill', '技能'], ['browser', '浏览器'], ['collab', '协作与委派'], ['mcp', 'MCP 服务器'], ['inbound', '入向通道'], ['alerts', '内部告警'], ['remote', '远程设备'],
 
