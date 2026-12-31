@@ -341,8 +341,10 @@ jobs:
             echo "::warning::未配置 SERVER_HOST——跳过信任锚上传"
             exit 0
           fi
-          # 下载面直出的那份（nginx 对 /manifest.json 设 no-cache）——客户端看到的正是它
-          curl -fsSL "http://$SERVER_HOST/downloads/manifest.json" -o manifest.json
+          # 下载面直出的那份（nginx 对 /manifest.json 设 no-cache）——客户端看到的正是它。
+          # cr-2251：URL 是站点根 /manifest.json（location alias → downloads/manifest.json），
+          # /downloads/ 前缀下只有安装包；/downloads/manifest.json 是 404（v0.9.0 第五轮实锤）
+          curl -fsSL "http://$SERVER_HOST/manifest.json" -o manifest.json
           # tag 可能是轻量 ref（无 release 对象）——upload 前确保 release 存在
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
           gh release upload "$GITHUB_REF_NAME" manifest.json --clobber
