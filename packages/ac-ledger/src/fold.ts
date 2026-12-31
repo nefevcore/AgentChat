@@ -430,7 +430,7 @@ export function foldViewRecords(fold: SessionFold, dataRoot: string, conversatio
     if (r.role === 'user' && r.requestId !== undefined) viewerOwnRequestIds.add(r.requestId);
     if (r.run === undefined) continue;
     const key = r.deliveredAt ?? r.timestamp;
-    if (key !== undefined && key > 0 && !runAnchorOf.has(r.run)) runAnchorOf.set(r.run, key);
+    if (key > 0 && !runAnchorOf.has(r.run)) runAnchorOf.set(r.run, key);
   }
   for (const [run, rf] of fold.runs) {
     if (runAnchorOf.has(run)) continue;
