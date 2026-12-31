@@ -17,7 +17,8 @@
 //     群、独立会话（sid）、Agent 自会话（a~a）各一份，互不串扰；
 //   · 持久化归 ac-agent-store（ADR-5：entry key 'todo'，单 entry 存
 //     该 Agent 全部桶；桶数上限 32 按 updatedAt 淘汰）；
-//   · 每表上限 50 条；条目 = { content, status }，status 缺省 pending。
+//   · 每表上限 50 条；条目 = { content, status }，status 缺省 pending；条目
+//     键名/状态别名在 write 入口归一并以 adjusted 回报（cr-2230，normalizeItem）。
 //
 // 工具面（repo 惯例：单工具 + action 枚举）：
 //   todo(action=write/read) —— write 携带整表（todos 数组，空表 = 清单
@@ -60,6 +61,60 @@ const MAX_CONTENT = 1000;
 
 function isTodoStatus(v: unknown): v is TodoStatus {
   return v === 'pending' || v === 'in_progress' || v === 'completed' || v === 'cancelled';
+}
+
+// ── 条目别名归一（cr-2230）：业界 todo 工具的条目正文键并不统一——
+//    Claude Code / OpenCode / Cursor / Qwen Code 用 content，Gemini CLI 用
+//    description，Codex update_plan 用 step，Claude Task 用 subject，通用
+//    任务管理器多用 title；状态亦有变体（Copilot SQL 表 done、Claude Task
+//    deleted、美式拼写 canceled、连字符/驼峰）。模型按先验写错键名是高频
+//    失误，严格拒绝 = 白费一轮往返 + 重推理。先例：Claude Code 执行前修复
+//    相近键名（id/task_id→taskId、active_form→activeForm）。这里归一后以
+//    adjusted 回报，让模型下一轮自纠；持久形态恒为规范 { content, status }。
+/** 正文键别名（规范键优先；首见非空字符串者胜） */
+const CONTENT_ALIASES = ['content', 'title', 'description', 'step', 'text', 'subject', 'task'];
+/** 状态别名 → 规范值（deleted 在整表替换语义下 ≈ cancelled：留「不再相关」痕迹而非无痕消失） */
+const STATUS_ALIASES = new Map<string, TodoStatus>([
+  ['done', 'completed'],
+  ['deleted', 'cancelled'],
+  ['canceled', 'cancelled'],
+  ['in-progress', 'in_progress'],
+  ['inProgress', 'in_progress'],
+]);
+
+/** 单条目归一（字符串条目 = Goose 式纯文本 → content）；别名命中记入 adjusted（`todos[i].title→content`） */
+function normalizeItem(raw: unknown, i: number, adjusted: string[]): TodoItem {
+  const at = `todos[${i}]`;
+  let item: Record<string, unknown>;
+  if (typeof raw === 'string') {
+    adjusted.push(`${at}: string→content`);
+    item = { content: raw };
+  } else if (raw === null || typeof raw !== 'object') {
+    throw new Error(`${at} 须为 { content, status? } 对象`);
+  } else {
+    item = raw as Record<string, unknown>;
+  }
+  let content = '';
+  let hit = 'content';
+  for (const k of CONTENT_ALIASES) {
+    const v = item[k];
+    if (typeof v === 'string' && v.trim()) { content = v.trim(); hit = k; break; }
+  }
+  if (!content) throw new Error(`${at}.content 不能为空`);
+  if (hit !== 'content') adjusted.push(`${at}.${hit}→content`);
+  if (content.length > MAX_CONTENT) throw new Error(`${at}.content 过长（上限 ${MAX_CONTENT} 字符）`);
+  let status: TodoStatus = 'pending';
+  if (item.status !== undefined) {
+    if (isTodoStatus(item.status)) {
+      status = item.status;
+    } else {
+      const mapped = typeof item.status === 'string' ? STATUS_ALIASES.get(item.status) : undefined;
+      if (mapped === undefined) throw new Error(`${at}.status "${String(item.status)}" 非法（pending/in_progress/completed/cancelled 之一）`);
+      adjusted.push(`${at}.status ${String(item.status)}→${mapped}`);
+      status = mapped;
+    }
+  }
+  return { content, status };
 }
 
 /**
@@ -124,29 +179,19 @@ export class TodosService extends Service {
   /**
    * 整表全量重写（DSH todo_write 语义：每次发送完整清单替换旧表）。
    * 校验：数组 ≤ 50 条；content 非空（trim）≤ 1000 字符；status 枚举
-   * （缺省 pending）。空数组 = 清单清空。返回归一化后的清单。
+   * （缺省 pending）。空数组 = 清单清空。条目键名/状态别名经 normalizeItem
+   * 归一，归一动作以 adjusted 回报（canonical 输入 = 空数组）。
    */
-  write(agentId: string, key: string, items: unknown): TodoItem[] {
+  write(agentId: string, key: string, items: unknown): { items: TodoItem[]; adjusted: string[] } {
     this.assertKey(agentId, key);
     if (!Array.isArray(items)) throw new Error('todos 须为数组（整表全量重写；空数组 = 清空清单）');
     if (items.length > MAX_ITEMS) throw new Error(`todos 过长（上限 ${MAX_ITEMS} 条——拆分工作或收口已完成项）`);
-    const normalized: TodoItem[] = items.map((raw, i) => {
-      if (raw === null || typeof raw !== 'object') {
-        throw new Error(`todos[${i}] 须为 { content, status? } 对象`);
-      }
-      const item = raw as { content?: unknown; status?: unknown };
-      const content = typeof item.content === 'string' ? item.content.trim() : '';
-      if (!content) throw new Error(`todos[${i}].content 不能为空`);
-      if (content.length > MAX_CONTENT) throw new Error(`todos[${i}].content 过长（上限 ${MAX_CONTENT} 字符）`);
-      if (item.status !== undefined && !isTodoStatus(item.status)) {
-        throw new Error(`todos[${i}].status "${String(item.status)}" 非法（pending/in_progress/completed/cancelled 之一）`);
-      }
-      return { content, status: item.status !== undefined ? (item.status as TodoStatus) : 'pending' };
-    });
+    const adjusted: string[] = [];
+    const normalized = items.map((raw, i) => normalizeItem(raw, i, adjusted));
     const store = this.loadStore(agentId);
     store.buckets[key] = { items: normalized, updatedAt: new Date().toISOString() };
     this.saveStore(agentId, store);
-    return normalized.map((t) => ({ ...t }));
+    return { items: normalized.map((t) => ({ ...t })), adjusted };
   }
 }
 
@@ -237,20 +282,20 @@ export function apply(ctx: Context) {
         if (args.todos === undefined) return err('write 需要 todos 参数（整表数组；空数组 = 清空清单）');
         // write 回显整表 = 纯冗余（模型刚在参数里发来全量）；read 才是读通道。
         // 摘要形（OpenCode 式克制）：计数 + 状态分布，需确认全量时显式 read。
-        const items = service.write(agentId, key, args.todos);
+        const { items, adjusted } = service.write(agentId, key, args.todos);
         const done = items.filter((t) => t.status === 'completed').length;
         const doing = items.filter((t) => t.status === 'in_progress').length;
         const cancelled = items.filter((t) => t.status === 'cancelled').length;
         const parts = [`${done}/${items.length} 已完成`];
         if (doing > 0) parts.push(`${doing} 进行中`);
         if (cancelled > 0) parts.push(`${cancelled} 已取消`);
-        return {
-          ok: true,
-          output: {
-            count: items.length,
-            summary: items.length === 0 ? '清单已清空' : parts.join('，'),
-          },
+        const output: Record<string, unknown> = {
+          count: items.length,
+          summary: items.length === 0 ? '清单已清空' : parts.join('，'),
         };
+        // 键名修复回显：canonical 调用不带 adjusted 键（输出字节不变）
+        if (adjusted.length > 0) output.adjusted = adjusted;
+        return { ok: true, output };
       }
 
       return err(`未知 action "${action}"（write/read 之一）`);

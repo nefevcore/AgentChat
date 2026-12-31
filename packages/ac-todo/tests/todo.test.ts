@@ -28,7 +28,7 @@ class MemoryAgentStore extends Service {
   }
 }
 
-interface TodoOut { count?: number; todos?: Array<{ content: string; status: string }>; summary?: string }
+interface TodoOut { count?: number; todos?: Array<{ content: string; status: string }>; summary?: string; adjusted?: string[] }
 interface ExecRes extends ToolResult { output?: TodoOut }
 
 const booted: Array<{ ctx: Context; fibers: Fiber[] }> = [];
@@ -160,11 +160,11 @@ describe('todo 工具 · 域校验与边界', () => {
     expect(r2.ok).toBe(false);
   });
 
-  it('非法 status → 报错（含非法值回显）', async () => {
+  it('非法 status → 报错（含非法值回显；done 已是 completed 别名，用 finished）', async () => {
     const ctx = await boot();
-    const r = await exec(ctx, { action: 'write', todos: [{ content: 'x', status: 'done' }] }, { agentId: 'a1' });
+    const r = await exec(ctx, { action: 'write', todos: [{ content: 'x', status: 'finished' }] }, { agentId: 'a1' });
     expect(r.ok).toBe(false);
-    expect(r.error).toContain('done');
+    expect(r.error).toContain('finished');
   });
 
   it('cancelled 第四态：写入/回读/摘要计数（不再相关 ≠ completed ≠ 删除）', async () => {
@@ -204,6 +204,95 @@ describe('todo 工具 · 域校验与边界', () => {
     const r = await exec(ctx, { action: 'read' });
     expect(r.ok).toBe(false);
     expect(r.error).toContain('agentId');
+  });
+});
+
+describe('todo 工具 · 条目键名/状态别名归一（cr-2230，Claude Code 键名修复先例）', () => {
+  it('正文别名 title/description/step/subject → content；adjusted 回报；回读为规范形态', async () => {
+    const ctx = await boot();
+    const w = await exec(ctx, { action: 'write', todos: [
+      { title: '用 title 写的', status: 'pending' },
+      { description: 'Gemini 式 description' },
+      { step: 'Codex 式 step' },
+      { subject: 'Claude Task 式 subject' },
+    ] }, { agentId: 'a1', conversationId: 'c1' });
+    expect(w.ok).toBe(true);
+    expect(w.output?.adjusted).toEqual([
+      'todos[0].title→content',
+      'todos[1].description→content',
+      'todos[2].step→content',
+      'todos[3].subject→content',
+    ]);
+    const r = await exec(ctx, { action: 'read' }, { agentId: 'a1', conversationId: 'c1' });
+    expect(r.output?.todos).toEqual([
+      { content: '用 title 写的', status: 'pending' },
+      { content: 'Gemini 式 description', status: 'pending' },
+      { content: 'Codex 式 step', status: 'pending' },
+      { content: 'Claude Task 式 subject', status: 'pending' },
+    ]);
+  });
+
+  it('状态别名 done/deleted/canceled/in-progress/inProgress → 四态；adjusted 回报', async () => {
+    const ctx = await boot();
+    const w = await exec(ctx, { action: 'write', todos: [
+      { content: 'a', status: 'done' },
+      { content: 'b', status: 'deleted' },
+      { content: 'c', status: 'canceled' },
+      { content: 'd', status: 'in-progress' },
+      { content: 'e', status: 'inProgress' },
+    ] }, { agentId: 'a1', conversationId: 'c1' });
+    expect(w.ok).toBe(true);
+    expect(w.output?.summary).toBe('1/5 已完成，2 进行中，2 已取消');
+    expect(w.output?.adjusted).toEqual([
+      'todos[0].status done→completed',
+      'todos[1].status deleted→cancelled',
+      'todos[2].status canceled→cancelled',
+      'todos[3].status in-progress→in_progress',
+      'todos[4].status inProgress→in_progress',
+    ]);
+    const r = await exec(ctx, { action: 'read' }, { agentId: 'a1', conversationId: 'c1' });
+    expect(r.output?.todos?.map((t) => t.status)).toEqual(['completed', 'cancelled', 'cancelled', 'in_progress', 'in_progress']);
+  });
+
+  it('规范键优先：content 非空时不看别名且无 adjusted；content 空白回落 title 并报 adjusted', async () => {
+    const ctx = await boot();
+    const w = await exec(ctx, { action: 'write', todos: [{ content: '规范的', title: '不该用' }] }, { agentId: 'a1', conversationId: 'c1' });
+    expect(w.ok).toBe(true);
+    expect(w.output?.adjusted).toBeUndefined();
+    const w2 = await exec(ctx, { action: 'write', todos: [{ content: '  ', title: '回落的' }] }, { agentId: 'a1', conversationId: 'c1' });
+    expect(w2.ok).toBe(true);
+    expect(w2.output?.adjusted).toEqual(['todos[0].title→content']);
+    const r = await exec(ctx, { action: 'read' }, { agentId: 'a1', conversationId: 'c1' });
+    expect(r.output?.todos?.[0]).toEqual({ content: '回落的', status: 'pending' });
+  });
+
+  it('多别名并存按声明序首见非空者胜（title 先于 description）', async () => {
+    const ctx = await boot();
+    const w = await exec(ctx, { action: 'write', todos: [{ title: '', description: 'd', step: 's' }] }, { agentId: 'a1', conversationId: 'c1' });
+    expect(w.ok).toBe(true);
+    expect(w.output?.adjusted).toEqual(['todos[0].description→content']);
+  });
+
+  it('字符串条目（Goose 式纯文本）→ content，报 todos[i]: string→content', async () => {
+    const ctx = await boot();
+    const w = await exec(ctx, { action: 'write', todos: ['纯文本任务'] }, { agentId: 'a1', conversationId: 'c1' });
+    expect(w.ok).toBe(true);
+    expect(w.output?.adjusted).toEqual(['todos[0]: string→content']);
+    const r = await exec(ctx, { action: 'read' }, { agentId: 'a1', conversationId: 'c1' });
+    expect(r.output?.todos?.[0]).toEqual({ content: '纯文本任务', status: 'pending' });
+  });
+
+  it('别名全缺 / 非对象非字符串 / 枚举外的 blocked → 仍报错', async () => {
+    const ctx = await boot();
+    const r1 = await exec(ctx, { action: 'write', todos: [{ note: '没有正文键' }] }, { agentId: 'a1' });
+    expect(r1.ok).toBe(false);
+    expect(r1.error).toContain('content');
+    const r2 = await exec(ctx, { action: 'write', todos: [42] }, { agentId: 'a1' });
+    expect(r2.ok).toBe(false);
+    // blocked 是 Gemini/Copilot 的真实状态而非别名——本仓未采纳（档 3 候选），仍拒
+    const r3 = await exec(ctx, { action: 'write', todos: [{ content: 'x', status: 'blocked' }] }, { agentId: 'a1' });
+    expect(r3.ok).toBe(false);
+    expect(r3.error).toContain('blocked');
   });
 });
 
