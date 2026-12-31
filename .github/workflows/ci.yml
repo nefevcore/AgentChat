@@ -57,8 +57,10 @@ jobs:
       # --retry=1：全量 ~6900 用例在 2 vCPU runner 上每轮约 1 个时序用例抖动（v0.9.0 三轮：
       # boot.test 终拍 / e2e-cli 投影序 / settlement-converge ≤50ms）——首挂重跑一次，vitest
       # 标 flaky；确定性失败照样红。阈值归各用例作者裁（cr-2254 待查清单）
+      # 直接调 run-tests.mjs 而非 `pnpm test -- --retry=1`：pnpm 对「--」的转发随版本而异
+      #（runner 日志里 -- 被原样传给 vitest，--retry=1 沦为文件过滤串 = 静默失效）
       - name: 测试
-        run: pnpm test -- --retry=1
+        run: node scripts/run-tests.mjs all --retry=1
 
       - name: 构建发布 bundle（dist/）
         run: pnpm build:bundle
