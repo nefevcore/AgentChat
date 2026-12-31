@@ -264,7 +264,17 @@ describe('进程级冒烟（真起 boot.ts）', () => {
       child.stderr!.destroy();
       const lock = await waitForShellReady(path.join(ROOT, 'agents', 'dead1'), 25_000);
       expect(lock.transportHint).toBe(socketPathFor(path.resolve(ROOT), 'dead1'));
-      const progress = JSON.parse(fs.readFileSync(path.join(ROOT, 'agents', 'dead1', 'boot-progress.json'), 'utf-8'));
+      // 就绪判据（锁 + IPC 探活）早于终拍（boot.ts 完成时才写 fingerprintRoot）：慢 runner 上
+      // 就绪后终拍尚未落盘，一次性直读撞 undefined（v0.9.0 第六轮 CI 实锤）——有界轮询等终拍；
+      // 壳若中途退（回归形态：EPIPE 崩）立即跳出，交给下方断言报失败。
+      const progressFile = path.join(ROOT, 'agents', 'dead1', 'boot-progress.json');
+      const progressDeadline = Date.now() + 20_000;
+      let progress: { fingerprintRoot?: unknown } = {};
+      while (Date.now() < progressDeadline && child.exitCode === null) {
+        try { progress = JSON.parse(fs.readFileSync(progressFile, 'utf-8')); } catch { progress = {}; }
+        if (typeof progress.fingerprintRoot === 'string') break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
       expect(typeof progress.fingerprintRoot).toBe('string'); // 终拍在（无 handler 时死于中拍）
       await manageRoundTrip(lock.transportHint, { ctrl: 'system', op: 'shutdown' }, 5_000);
       const code = await new Promise<number>((resolve) => {
